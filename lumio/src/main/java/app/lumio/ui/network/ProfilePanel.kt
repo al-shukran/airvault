@@ -68,6 +68,7 @@ import app.lumio.ui.kit.CssCentre
 import app.lumio.ui.kit.WalletEmblemTone
 import app.lumio.ui.kit.cssLine
 import app.lumio.ui.kit.inLineBox
+import kotlin.math.ceil
 
 /** The width of the profile panel, from the proposal. */
 private val PANEL_WIDTH = 304.dp
@@ -265,8 +266,11 @@ fun ProfilePanel(
 private fun Sentence(text: String) {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
-    val lines = measurer.measure(text, CAPTION, constraints = Constraints(maxWidth = with(density) { (PANEL_WIDTH - ClearAirSpacing.gutter * 2).roundToPx() })).lineCount
-    Designed(SENTENCE_TOP + with(density) { CAPTION.lineHeight.toDp() } * lines + SENTENCE_BOTTOM) {
+    val measured = measurer.measure(text, CAPTION, constraints = Constraints(maxWidth = with(density) { (PANEL_WIDTH - ClearAirSpacing.gutter * 2).roundToPx() }))
+    val lines = with(density) { CAPTION.lineHeight.toDp() } * measured.lineCount
+    // At a larger font the text is taller than its lines of the mock's height, and then it reserves its own height.
+    val textHeight = if (measured.size.height > ceil(with(density) { lines.toPx() }) + 1) with(density) { measured.size.height.toDp() } else lines
+    Designed(SENTENCE_TOP + textHeight + SENTENCE_BOTTOM) {
         Text(
             text = text,
             style = CAPTION,
@@ -412,7 +416,7 @@ private fun PairAction(onClick: () -> Unit) {
 }
 
 /**
- * Lays the pair row out [PAIR_ROW_HEIGHT] tall and gives its [press] the 48 dp touch target centred on it, so a tap 1.5 dp past either edge still counts. The
+ * Lays the pair row out [PAIR_ROW_HEIGHT] tall (more when a larger font makes its words taller) and gives its [press] the 48 dp touch target centred on it, so a tap 1.5 dp past either edge still counts. The
  * press box reaches over the rows beside it, and the content inside keeps the exact pixels of a [PAIR_ROW_HEIGHT] row: the outer layout moves the box up by
  * the same inset that the inner one moves the content down.
  */
@@ -420,15 +424,18 @@ private fun Modifier.pairTouchTarget(press: Modifier): Modifier = this
     .layout { measurable, constraints ->
         val height = PAIR_ROW_HEIGHT.roundToPx()
         val target = ClearAirSpacing.touchTarget.roundToPx()
-        val placeable = measurable.measure(constraints.copy(minHeight = target, maxHeight = target))
-        layout(placeable.width, height) { placeable.place(0, (height - target) / 2) }
+        val placeable = measurable.measure(constraints.copy(minHeight = target, maxHeight = Constraints.Infinity))
+        // A larger font can make the words taller than the target; the row is then as tall as they are.
+        val row = if (placeable.height > target) placeable.height else height
+        layout(placeable.width, row) { placeable.place(0, (row - placeable.height) / 2) }
     }
     .then(press)
     .layout { measurable, constraints ->
         val height = PAIR_ROW_HEIGHT.roundToPx()
         val target = ClearAirSpacing.touchTarget.roundToPx()
-        val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
-        layout(placeable.width, target) { placeable.place(0, (target - height) / 2) }
+        val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = Constraints.Infinity))
+        val box = maxOf(target, placeable.height)
+        layout(placeable.width, box) { placeable.place(0, (box - placeable.height) / 2) }
     }
 
 /** The panel's slide: spring ζ1.0, k400, a critically damped move that settles in about 300 ms. */
