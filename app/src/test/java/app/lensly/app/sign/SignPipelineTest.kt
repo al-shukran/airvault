@@ -941,7 +941,7 @@ class SignPipelineTest {
     @Test
     fun aTamperedCallInsideAMulticallIsRefusedByTheReEncodeCheck() {
         val approve = callOf(SELECTOR_APPROVE, addressWord(RECIPIENT), uintWord(BigInteger.TEN))
-        val cbor = requestCbor(eip1559Tx(chainId = ETHEREUM, to = ROUTER, data = batchData(listOf(approve))), chainId = ETHEREUM)
+        val cbor = requestCbor(eip1559Tx(chainId = ETHEREUM, to = ROUTER, value = BigInteger.ZERO, data = batchData(listOf(approve))), chainId = ETHEREUM)
         assertIs<Prepared.Ready>(batchPipeline.prepare(parsedWith(cbor) { it }, VIEW))
 
         val relabelled = batchParse(cbor) { batch ->
@@ -958,6 +958,16 @@ class SignPipelineTest {
             "Unknown Contract Call",
             assertIs<Prepared.Refused>(pipeline.prepare(parsedWith(cbor) { it.copy(multicall = null) }, VIEW)).reason,
         )
+    }
+
+    @Test
+    fun aPayableMulticallNestedInAnAggregate3ValueCallIsRefusedBecauseItsContractIsNotKnownToForwardValue() {
+        val approve = callOf(SELECTOR_APPROVE, addressWord(RECIPIENT), uintWord(BigInteger.TEN))
+        val payable = aggregate3ValueData(ROUTER, false, BigInteger.ONE, batchData(listOf(approve)))
+        val silent = aggregate3ValueData(ROUTER, false, BigInteger.ZERO, batchData(listOf(approve)))
+
+        assertIs<Prepared.Ready>(batch(silent, to = MULTICALL3))
+        assertTrue(assertIs<Prepared.Refused>(batch(payable, to = MULTICALL3, value = BigInteger.ONE)).reason.startsWith("Lensly cannot tell how this batch splits"))
     }
 
     @Test
@@ -995,7 +1005,7 @@ class SignPipelineTest {
     @Test
     fun aMulticallReplyTamperedInTheSandboxIsRefusedAndTheHonestOneIsNot() {
         val approve = callOf(SELECTOR_APPROVE, addressWord(RECIPIENT), uintWord(BigInteger.TEN))
-        val cbor = requestCbor(eip1559Tx(chainId = ETHEREUM, to = ROUTER, data = batchData(listOf(approve))), chainId = ETHEREUM)
+        val cbor = requestCbor(eip1559Tx(chainId = ETHEREUM, to = ROUTER, value = BigInteger.ZERO, data = batchData(listOf(approve))), chainId = ETHEREUM)
         val honest = ScriptedSandbox { method, payload -> InProcessSandbox.call(method, payload) }
         val tampering = ScriptedSandbox { method, payload ->
             val parsed = assertNotNull(evmParsedOf(ParserWire.decodeScanReply(InProcessSandbox.call(method, payload))))
