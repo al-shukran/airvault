@@ -10,6 +10,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
 /**
@@ -46,6 +47,12 @@ internal fun Modifier.spacedLikeCss(spacing: Dp): Modifier = layout { measurable
  */
 internal val CssCentre = Alignment.Vertical { size, space -> (space - size) / 2 }
 
+/**
+ * Compose rounds a font's ascent up to whole pixels, so at 1.75 and 2 px per dp a text sits 0.5 to 0.8 dp under where the browser sets it in the same line
+ * box. A frame row's text is lifted by half a dp to bring it back within the frame's dp at every density.
+ */
+internal val FONT_ROUNDING = (-0.5).dp
+
 /** The height a child of [FrameColumn] takes in the frame. */
 private class FrameHeight(val height: Dp)
 
@@ -63,7 +70,7 @@ internal fun Modifier.frameHeight(height: Dp): Modifier = layoutId(FrameHeight(h
 @Composable
 internal fun FrameColumn(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Layout(content = content, modifier = modifier) { measurables, constraints ->
-        val placeables = measurables.map { it.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)) }
+        val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity)) }
         val width = if (constraints.hasBoundedWidth) constraints.maxWidth else placeables.maxOfOrNull { it.width } ?: 0
         var y = 0f
         val tops = placeables.mapIndexed { i, placeable ->

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -32,6 +33,7 @@ import app.lumio.transactions.ActivityText
 import app.lumio.transactions.TxFeedItem
 import app.lumio.ui.kit.AddressRow
 import app.lumio.ui.kit.CssCentre
+import app.lumio.ui.kit.FONT_ROUNDING
 import app.lumio.ui.kit.LocalFiat
 import app.lumio.ui.kit.inLineBox
 import java.time.ZoneId
@@ -85,7 +87,7 @@ fun ActivityRowItem(item: TxFeedItem, names: Map<String, String>, zone: ZoneId, 
             )
         }
         Spacer(Modifier.width(ClearAirSpacing.sm))
-        Column(modifier = Modifier.weight(1f).then(if (frame) Modifier.align(CssCentre) else Modifier)) {
+        Column(modifier = Modifier.weight(1f).then(if (frame) Modifier.align(CssCentre).offset(y = FONT_ROUNDING) else Modifier)) {
             Text(text = line.title, style = if (frame) ClearAirType.rowTitle.inLineBox() else ClearAirType.rowTitle, color = palette.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.Top) {
                 if (tx.status == TxStatus.PENDING) {
@@ -103,7 +105,7 @@ fun ActivityRowItem(item: TxFeedItem, names: Map<String, String>, zone: ZoneId, 
             }
         }
         Spacer(Modifier.width(ClearAirSpacing.sm))
-        Column(modifier = if (frame) Modifier.align(CssCentre) else Modifier, horizontalAlignment = Alignment.End) {
+        Column(modifier = if (frame) Modifier.align(CssCentre).offset(y = FONT_ROUNDING) else Modifier, horizontalAlignment = Alignment.End) {
             Text(
                 text = Masking.amount(line.amount, hidden = !shown),
                 style = if (frame) ClearAirType.rowValue.inLineBox() else ClearAirType.rowValue,

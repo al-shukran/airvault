@@ -30,8 +30,8 @@ fun ComposeContentTestRule.lumioSnapshot(
 ) = renderSnapshot(name, settleMs, beforeCapture, frame, fontScale, { LumenTheme { ClearAirTheme(content = it) } }, content)
 
 /** Renders [content] in the Clear Air theme at the goldens' frame, with reduced motion on, as [lumioSnapshot] does for Lumen. */
-fun ComposeContentTestRule.clearAirSnapshot(name: String, frame: DpSize? = null, content: @Composable () -> Unit) =
-    renderSnapshot(name, 0L, {}, frame, 1f, { ClearAirTheme(content = it) }, content)
+fun ComposeContentTestRule.clearAirSnapshot(name: String, frame: DpSize? = null, fontScale: Float = 1f, content: @Composable () -> Unit) =
+    renderSnapshot(name, 0L, {}, frame, fontScale, { ClearAirTheme(content = it) }, content)
 
 /** Renders a golden with reduced motion on. */
 private fun ComposeContentTestRule.renderSnapshot(

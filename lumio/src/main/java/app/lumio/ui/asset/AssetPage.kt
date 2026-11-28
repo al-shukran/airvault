@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -71,6 +72,7 @@ import app.lumio.ui.kit.ClearAirPrimaryButton
 import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.CssCentre
+import app.lumio.ui.kit.FONT_ROUNDING
 import app.lumio.ui.kit.FrameColumn
 import app.lumio.ui.kit.cssLine
 import app.lumio.ui.kit.frameHeight
@@ -162,13 +164,14 @@ internal fun AssetPage(
                     )
                     RangeRow(selected = range, onSelect = onRange, modifier = Modifier.frameHeight(RANGE_ROW))
                     if (!priceOnly) {
-                        Row(
+                        // A flow row, so at a large font size Receive drops under Send in place of being cut off at the page's edge.
+                        FlowRow(
                             modifier = Modifier
                                 .frameHeight(ACTIONS_ROW)
                                 .fillMaxWidth()
                                 .padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ACTIONS_TOP + ACTIONS_PAD, bottom = ACTIONS_PAD),
                             horizontalArrangement = Arrangement.spacedBy(ACTIONS_GAP, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically,
+                            itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (held == null || senders.isEmpty()) {
                                 ClearAirPrimaryButton(text = "Receive", onClick = { open(CoinPicker.RECEIVE) }, icon = ClearAirGlyph.RECEIVE, fullWidth = false, labelStyle = CAPSULE_STYLE)
@@ -360,9 +363,9 @@ private fun HeldRow(coin: CoinHeld, icon: @Composable (Dp) -> Unit, onClick: () 
     ) {
         ClearAirDisc { icon(ROW_LOGO) }
         Spacer(Modifier.width(ClearAirSpacing.sm))
-        Column(modifier = Modifier.weight(1f).align(CssCentre)) {
+        Column(modifier = Modifier.weight(1f).align(CssCentre).offset(y = FONT_ROUNDING)) {
             Text(text = coin.amount, style = HELD_TITLE, color = palette.ink)
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.Top) {
                 Text(
                     text = coin.summary,
                     style = HELD_CAPTION,
@@ -489,6 +492,7 @@ private val HELD_VALUE = ClearAirType.rowValue.inLineBox()
 private val HELD_CAPTION = ClearAirType.caption.inLineBox()
 private val ROW_HEIGHT = 62.dp
 private val CHAINS_GAP = 2.dp
+
 private val CHEVRON = 16.dp
 
 private const val RISE = '\u25B2'

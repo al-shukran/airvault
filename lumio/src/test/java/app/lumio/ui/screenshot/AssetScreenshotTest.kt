@@ -54,6 +54,12 @@ class AssetScreenshotTest {
     fun assetPageLight() = compose.clearAirSnapshot("asset_page_light", frame = FRAME) { EthereumPage(held = held()) }
 
     @Test
+    fun assetPageLargeFont() = compose.clearAirSnapshot("asset_page_font_1_3", frame = FRAME, fontScale = 1.3f) { EthereumPage(held = held()) }
+
+    @Test
+    fun assetPageLargestFont() = compose.clearAirSnapshot("asset_page_font_2", frame = FRAME, fontScale = 2f) { EthereumPage(held = held()) }
+
+    @Test
     fun assetPageNotHeld() = compose.clearAirSnapshot("asset_page_not_held") { EthereumPage(held = null) }
 
     @Test
