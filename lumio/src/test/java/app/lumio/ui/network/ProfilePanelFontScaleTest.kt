@@ -63,7 +63,7 @@ class ProfilePanelFontScaleTest {
         }
 
         val texts = textNodes(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode())
-        listOf("Lumio", "AirVault Companion", "NETWORKS", "Choose Test Networks", "LENSLY WALLETS", "Air 1", "Pair Another").forEach { name ->
+        listOf("Lumio", "AirVault Companion", "NETWORKS", "Choose Test Networks", "LENSLY WALLETS", "Air 1", "Pair Another Wallet").forEach { name ->
             assertTrue(texts.any { it.first == name }, "\"$name\" is not on the panel at font scale $fontScale")
         }
         texts.forEach { (text, node) ->
