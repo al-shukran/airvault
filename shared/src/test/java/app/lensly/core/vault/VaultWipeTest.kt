@@ -1,6 +1,9 @@
 package app.lensly.core.vault
 
+import app.lensly.ui.camera.PhotoStore
 import java.io.File
+import java.util.concurrent.Executor
+import java.util.concurrent.RejectedExecutionException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -67,6 +70,24 @@ class VaultWipeTest {
         assertFailsWith<VaultException> { wipeVault(layout) { throw VaultException("The Keystore refused to delete the keys.") } }
 
         assertFalse(layout.exists())
+        assertFalse(layout.photos.exists())
+    }
+
+    @Test
+    fun aSealerThatCannotBeDrainedStillLetsTheKeysAndEveryFileGo() {
+        val layout = populated()
+        var keysDeleted = false
+        val real = PhotoStore.sealer
+        PhotoStore.sealer = Executor { throw RejectedExecutionException("refused for the test") }
+        try {
+            wipeVault(layout) { keysDeleted = true }
+        } finally {
+            PhotoStore.sealer = real
+        }
+
+        assertTrue(keysDeleted, "the keys were deleted")
+        assertFalse(layout.exists())
+        assertFalse(layout.root.exists())
         assertFalse(layout.photos.exists())
     }
 
