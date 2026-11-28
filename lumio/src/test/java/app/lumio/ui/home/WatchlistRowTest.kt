@@ -1,7 +1,10 @@
 package app.lumio.ui.home
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnySibling
@@ -48,7 +51,8 @@ class WatchlistRowTest {
     private var added = 0
     private var restored = 0
 
-    private fun home(rows: List<WatchlistRow>?, footnote: String? = null) = compose.setContent {
+    private fun home(rows: List<WatchlistRow>?, footnote: String? = null, fontScale: Float = 1f) = compose.setContent {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
         ClearAirTheme {
             Column(modifier = Modifier.testTag("home")) {
                 HomeScreen(
@@ -64,6 +68,7 @@ class WatchlistRowTest {
                     onOpen = {},
                 )
             }
+        }
         }
     }
 
@@ -209,4 +214,22 @@ class WatchlistRowTest {
         // At this density the kit centres the 18 dp plus 0.5 dp below the label's centre; the mock's empty frame sets it 1 dp lower still.
         assertEquals("the plus sits 1 dp lower than the kit centres it, as the mock's empty frame has it", 1.5f, drop.value, 0.4f)
     }
+
+    /** The header's words and a row's change are moved a fraction of a dp to sit where the mock's do; at large text they must still be whole, on one line. */
+    private fun assertHeaderAndChangeWholeAt(fontScale: Float) {
+        home(listOf(row("Bitcoin", "BTC", change = 3.36)), fontScale = fontScale)
+        for (text in listOf("Market Cap", "Add", "▲ 3.36%")) {
+            val layout = compose.onNodeWithText(text, useUnmergedTree = true).layout()
+            assertEquals("$text stays on one line at $fontScale", 1, layout.lineCount)
+            assertFalse("$text is not cut at $fontScale", layout.multiParagraph.didExceedMaxLines)
+            assertTrue("$text starts inside its box at $fontScale", layout.getLineLeft(0) >= -0.5f)
+            assertTrue("$text ends inside its box at $fontScale", layout.getLineRight(0) <= layout.layoutInput.constraints.maxWidth + 0.5f)
+        }
+    }
+
+    @Test
+    fun theHeaderActionsAndTheChangeStayWholeAtLargeText() = assertHeaderAndChangeWholeAt(1.3f)
+
+    @Test
+    fun theHeaderActionsAndTheChangeStayWholeAtTheLargestText() = assertHeaderAndChangeWholeAt(2.0f)
 }

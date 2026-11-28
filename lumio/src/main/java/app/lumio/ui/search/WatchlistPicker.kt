@@ -115,11 +115,14 @@ private val TITLE = ClearAirType.rowTitle.copy(lineHeightStyle = UNTRIMMED)
 private val DETAIL = ClearAirType.body.copy(fontSize = 12.5.sp, lineHeight = 17.sp, lineHeightStyle = UNTRIMMED, letterSpacing = 0.02.em)
 
 /**
- * The mock's browser places each line's ink higher in its line than Compose does: 0.9 dp for a name and the section label, 1.4 dp for the line under a
- * name, measured on its PNGs. The text is drawn that much higher, and the layout does not move.
+ * The mock's browser places each line's ink a little differently in its line than Compose does, measured on its PNGs at 1, 1.75 and 2 px per dp:
+ * a name sits 0.4 dp higher, the line under it 0.26 dp higher, and the section label 0.28 dp lower. The text is drawn there and the layout does not
+ * move. An offset is rounded to whole pixels, so one under half a pixel moves nothing at a density too coarse for it: these keep every line within
+ * half a dp of the mock at density 1 and 2.
  */
-private val NAME_LIFT = 0.9.dp
-private val DETAIL_LIFT = 1.4.dp
+private val NAME_LIFT = 0.4.dp
+private val DETAIL_LIFT = 0.26.dp
+private val LABEL_DROP = 0.28.dp
 private val LOGO = 24.dp
 private val LABEL = ClearAirType.eyebrow.copy(lineHeightStyle = UNTRIMMED)
 
@@ -159,7 +162,7 @@ fun WatchlistPicker(
                     color = palette.ink2,
                     modifier = Modifier
                         .padding(start = ClearAirSpacing.gutter, top = 18.dp, end = ClearAirSpacing.gutter, bottom = ClearAirSpacing.xxs)
-                        .offset(y = -NAME_LIFT),
+                        .offset(y = LABEL_DROP),
                 )
             }
             if (loading) {

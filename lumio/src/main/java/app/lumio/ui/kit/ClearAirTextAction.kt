@@ -26,7 +26,7 @@ internal const val TEXT_ACTION_ICON_TAG = "text-action-icon"
 /**
  * The one secondary action of a screen: a text label in ink with no fill, and an optional [icon] before it or [trailingIcon] after it, 18 dp unless [iconSize] says otherwise. It is at least 48 dp square and
  * scales to 0.98 while pressed. A mock that sets its label at another size passes it as [style], and one that sets the leading icon lower than the label's centre passes the
- * distance as [iconDrop].
+ * distance as [iconDrop], and one that sets its ink higher than Compose does passes the distance as [labelLift].
  */
 @Composable
 fun ClearAirTextAction(
@@ -38,6 +38,7 @@ fun ClearAirTextAction(
     style: TextStyle = ClearAirType.rowTitle,
     iconSize: Dp = 18.dp,
     iconDrop: Dp = 0.dp,
+    labelLift: Dp = 0.dp,
     trailingIcon: ClearAirGlyph? = null,
 ) {
     val palette = LocalClearAirPalette.current
@@ -58,7 +59,7 @@ fun ClearAirTextAction(
                 ClearAirIcon(glyph = it, color = color, size = iconSize, modifier = Modifier.offset(y = iconDrop).testTag(TEXT_ACTION_ICON_TAG))
                 Spacer(Modifier.width(6.dp))
             }
-            Text(text = text, style = style, color = color, maxLines = 1)
+            Text(text = text, style = style, color = color, maxLines = 1, modifier = Modifier.offset(y = -labelLift))
             trailingIcon?.let {
                 Spacer(Modifier.width(6.dp))
                 ClearAirIcon(glyph = it, color = color, size = iconSize)

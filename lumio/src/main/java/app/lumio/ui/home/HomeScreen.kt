@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredSize
@@ -71,6 +72,13 @@ private val EMPTY_ACTION = 45.dp
 /** The empty state's plus sits this far below its label's centre, as the mock sets it. */
 private val EMPTY_PLUS_DROP = 1.dp
 
+/**
+ * The mock's browser sets the header's ink a little off Compose's, measured on its PNGs at 1, 1.75 and 2 px per dp: the actions' words 1 dp higher, the label
+ * 0.45 dp lower. An offset is rounded to whole pixels, so 0.45 dp moves the label one pixel at density 2 and none at 1.
+ */
+private val HEADER_ACTION_LIFT = 1.dp
+private val HEADER_LABEL_DROP = 0.45.dp
+
 /** A header action's words: Archivo 114 SemiBold at 13 sp. */
 private val headerActionStyle
     get() = ClearAirType.rowTitle.copy(fontSize = 13.sp, lineHeight = 18.sp)
@@ -131,7 +139,7 @@ fun HomeScreen(
             .height(HEADER_LINE),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ClearAirEyebrow(text = "Watchlist · ${rows.size}", top = 0.dp, bottom = 0.dp, modifier = Modifier.weight(1f))
+        ClearAirEyebrow(text = "Watchlist · ${rows.size}", top = 0.dp, bottom = 0.dp, modifier = Modifier.weight(1f).offset(y = HEADER_LABEL_DROP))
         HeaderAction(text = sort.label, glyph = ClearAirGlyph.SORT, glyphFirst = false, onClick = onSort)
         Spacer(Modifier.width(HEADER_GAP))
         HeaderAction(text = "Add", glyph = ClearAirGlyph.PLUS, glyphFirst = true, onClick = onAdd)
@@ -176,6 +184,7 @@ private fun HeaderAction(text: String, glyph: ClearAirGlyph, glyphFirst: Boolean
         icon = glyph.takeIf { glyphFirst },
         iconSize = HEADER_GLYPH,
         trailingIcon = glyph.takeUnless { glyphFirst },
+        labelLift = HEADER_ACTION_LIFT,
     )
 }
 

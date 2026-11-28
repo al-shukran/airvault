@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -49,6 +50,9 @@ private val DISC = 36.dp
 private val CHART_WIDTH = 56.dp
 private val CHART_HEIGHT = 22.dp
 private val VALUE_WIDTH = 88.dp
+
+/** The mock's browser sets the change 0.26 dp higher than Compose does, which is one pixel at density 2 and none at 1, measured on its PNGs. */
+private val CHANGE_LIFT = 0.26.dp
 
 /** The tag of a row's chart, so a test can read where it sits. */
 internal const val CHART_TAG = "watchlist-chart"
@@ -205,7 +209,9 @@ private fun PriceColumns(price: String?, change: Double?, ticks: List<Double>, v
     Spacer(Modifier.width(ClearAirSpacing.sm))
     Column(modifier = Modifier.width(valueWidth), horizontalAlignment = Alignment.End) {
         price?.let { Text(text = it, style = priceStyle, color = palette.ink, textAlign = TextAlign.End, maxLines = 1) }
-        change?.let { Text(text = changeText(it), style = changeStyle, color = changeColor(changeTone(it)), textAlign = TextAlign.End, maxLines = 1) }
+        change?.let {
+            Text(text = changeText(it), style = changeStyle, color = changeColor(changeTone(it)), textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.offset(y = -CHANGE_LIFT))
+        }
     }
 }
 
