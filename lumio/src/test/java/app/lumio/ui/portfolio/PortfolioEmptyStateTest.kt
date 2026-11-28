@@ -48,7 +48,11 @@ class PortfolioEmptyStateTest {
                     walletName = "Air 1",
                     showBalance = showBalance,
                     testnet = testnet,
+                    recent = emptyList(),
+                    names = emptyMap(),
                     zone = ZoneId.of("UTC"),
+                    onOpenActivity = {},
+                    onOpenRow = {},
                     otherSide = otherSide,
                     onReceive = onReceive,
                 )

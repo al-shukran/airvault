@@ -30,6 +30,9 @@ import app.lumio.portfolio.SentencePicker
 /** The sentence's line, as the mock sets it: 14 sp on 24 dp lines. */
 private val SENTENCE = ClearAirType.body.copy(fontSize = 14.sp, lineHeight = 24.sp)
 
+/** A phrase: the heading face (Archivo at width 114) in SemiBold, at the sentence's size and with no tracking, as the mock sets it. */
+private val PHRASE = SpanStyle(fontFamily = ClearAirType.rowTitle.fontFamily, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp)
+
 /** A phrase's dotted underline: 2 dp dots 2 dp apart, 2 dp thick, its middle 4 dp under the baseline. */
 private val DOT = 2.dp
 private val UNDERLINE_DROP = 4.dp
@@ -51,7 +54,7 @@ fun ClearAirFilterSentence(parts: List<SentencePart>, onPick: (SentencePicker) -
                     withLink(
                         LinkAnnotation.Clickable(
                             tag = part.picker.name,
-                            styles = TextLinkStyles(SpanStyle(color = palette.ink, fontWeight = FontWeight.SemiBold)),
+                            styles = TextLinkStyles(PHRASE.copy(color = palette.ink)),
                             linkInteractionListener = { onPick(part.picker) },
                         ),
                     ) { append(part.text) }

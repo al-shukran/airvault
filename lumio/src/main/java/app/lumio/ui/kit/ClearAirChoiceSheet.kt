@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -45,21 +46,28 @@ class ChoiceGroup(val label: String?, val rows: List<ChoiceRow>)
 
 /**
  * The content of a short radio sheet: a [title], then its groups of radio rows. A disabled row keeps its reason as it is, and only its title turns
- * secondary and its radio dashed. It is the content of a [ClearAirSheet], which the caller opens and closes.
+ * secondary and its radio dashed. It is the content of a [ClearAirSheet], which the caller opens and closes. A sheet that its frame sets tighter around its
+ * title or roomier under its rows gives [titleTop], [titleBottom] and [bottom].
  */
 @Composable
-fun ClearAirChoiceSheet(title: String, groups: List<ChoiceGroup>) {
+fun ClearAirChoiceSheet(
+    title: String,
+    groups: List<ChoiceGroup>,
+    titleTop: Dp = ClearAirSpacing.sm,
+    titleBottom: Dp = ClearAirSpacing.sm,
+    bottom: Dp = ClearAirSpacing.lg,
+) {
     val palette = LocalClearAirPalette.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = 560.dp)
             .verticalScroll(rememberScrollState())
-            .padding(bottom = ClearAirSpacing.lg),
+            .padding(bottom = bottom),
     ) {
         Text(
             text = title,
-            modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.sm),
+            modifier = Modifier.padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = titleTop, bottom = titleBottom),
             style = ClearAirType.titleL,
             color = palette.ink,
         )

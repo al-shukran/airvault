@@ -46,7 +46,11 @@ class PortfolioHiddenSmallTest {
                     showBalance = true,
                     hidesSmall = { usd -> usd != null && usd < 1.0 },
                     testnet = false,
+                    recent = emptyList(),
+                    names = emptyMap(),
                     zone = ZoneId.of("UTC"),
+                    onOpenActivity = {},
+                    onOpenRow = {},
                 )
             }
         }

@@ -31,6 +31,7 @@ import app.lumio.transactions.TxFeedItem
 import app.lumio.transactions.chainLabel
 import app.lumio.transactions.vaultChains
 import app.lumio.ui.home.AssetIconSpec
+import app.lumio.ui.home.chainIconOf
 import app.lumio.ui.home.tokenIcon
 import app.lumio.ui.kit.LumioTab
 import app.lumio.ui.portfolio.OtherSide
@@ -45,12 +46,16 @@ import app.lumio.watchlist.WatchedAsset
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** The most recent rows that the Portfolio tab shows under its balances. The activity page shows the rest. */
+private const val RECENT_ROWS = 3
+
 /**
- * The Portfolio tab: the balances of the side, what they are made of, and the filter sentence, whose sheets open over the whole root. The board reads the
- * caches when the side or the wallets change, so the tab shows the last read at once.
+ * The Portfolio tab: the balances of the side, what they are made of, the filter sentence, whose sheets open over the whole root, and the newest rows of
+ * the activity. The board reads the caches when the side or the wallets change, so the tab shows the last read at once.
  */
 @Composable
 internal fun PortfolioTab(navController: NavHostController, holder: VaultHolder, selection: NetworkSelection, listVersion: Int, onLock: () -> Unit) {
@@ -60,12 +65,20 @@ internal fun PortfolioTab(navController: NavHostController, holder: VaultHolder,
     val other = if (mode == NetworkMode.TESTNET) NetworkMode.MAINNET else NetworkMode.TESTNET
     val wallets = pairedWallets(navController, holder, listVersion)
     val display = rememberDisplay(app)
+    val transactions = rememberTransactions(app)
+    val scope = rememberCoroutineScope()
     var filter by remember { mutableStateOf(PortfolioFilter()) }
     var picker by remember { mutableStateOf(demoPicker()) }
     var otherSide by remember { mutableStateOf<OtherSide?>(null) }
     // The Portfolio covers the wallet the profile panel chose, as Home does, and the first paired wallet until the owner chooses one.
     val active = wallets.active(selection) { it.id }
-    LaunchedEffect(board, mode, active?.id, listVersion) { board?.readHoldings(mode, active?.id) }
+    LaunchedEffect(board, mode, active?.id, listVersion, transactions.activityIncludesSpam) {
+        // The holdings and the activity are read side by side, so a slow price source holds back neither.
+        coroutineScope {
+            launch { board?.readHoldings(mode, active?.id) }
+            launch { board?.readActivity(mode, active?.id, ActivityFilter(), includeSpam = transactions.activityIncludesSpam) }
+        }
+    }
     // The first holding with funds on the other side, for the card that an empty side shows. The board keeps only the side it shows.
     LaunchedEffect(board, other, active?.id, listVersion) {
         otherSide = app.lumioVault()?.let { vault ->
@@ -97,11 +110,16 @@ internal fun PortfolioTab(navController: NavHostController, holder: VaultHolder,
             showBalance = display.showAssets,
             hidesSmall = display::hidesSmallBalance,
             testnet = mode == NetworkMode.TESTNET,
+            recent = board?.activity?.items.orEmpty().take(RECENT_ROWS),
+            names = board?.activity?.names.orEmpty(),
             zone = ZoneId.systemDefault(),
+            onOpenActivity = { navController.navigate(LumioRoute.ACTIVITY) },
+            onOpenRow = { item -> openTransaction(scope, navController, board, wallets, item) },
             otherSide = otherSide,
             onReceive = receive,
             iconOf = { row -> portfolioIcon(app, row) },
             chainIconsOf = { row -> row.networks.map { AssetRows.nativeIcon(it, row.coin, app.registry::network) } },
+            badgeOf = { row -> portfolioBadge(app, row) },
             networkName = { network -> app.registry.network(Networks.evmIdOf(network.chain))?.name ?: network.name },
         )
     }
@@ -233,6 +251,13 @@ private fun familyIcon(app: LumioApp, family: ChainFamily): AssetIconSpec = when
     ChainFamily.BTC -> AssetIconSpec.Bitcoin
     ChainFamily.SOL -> AssetIconSpec.Solana
     ChainFamily.ALGO -> AssetIconSpec.Algorand
+}
+
+/** The badge of a Portfolio row: a token on one network wears that network's logo, and any other row none. */
+private fun portfolioBadge(app: LumioApp, row: PortfolioRow): AssetIconSpec? {
+    if (row.contract == null || row.merged) return null
+    val network = row.networks.first()
+    return chainIconOf(app.registry, Networks.evmIdOf(network.chain), network.name)
 }
 
 private fun portfolioIcon(app: LumioApp, row: PortfolioRow): AssetIconSpec {

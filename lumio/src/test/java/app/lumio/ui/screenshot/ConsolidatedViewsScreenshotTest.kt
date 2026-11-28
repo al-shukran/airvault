@@ -33,6 +33,7 @@ import app.lumio.portfolio.holdingOf
 import app.lumio.transactions.ActivityFilter
 import app.lumio.transactions.TxFeedItem
 import app.lumio.ui.home.AssetIconSpec
+import app.lumio.ui.home.chainIconOf
 import app.lumio.ui.home.tokenIcon
 import app.lumio.ui.kit.LumioTab
 import app.lumio.ui.kit.WalletEmblemTone
@@ -74,7 +75,7 @@ class ConsolidatedViewsScreenshotTest {
     /** Bitcoin's price is from earlier today and USDC's from another day, so both rows show their time. */
     @Test
     fun portfolioStalePrices() = compose.portfolioFrame("portfolio_stale_prices") {
-        PortfolioSample(PortfolioFilter(), sampleStaleHoldings(), nowMs = SAMPLE_NOW_MS)
+        PortfolioSample(PortfolioFilter(), sampleStaleHoldings(), nowMs = SAMPLE_NOW_MS, recent = sampleActivity().take(2))
     }
 
     @Test
@@ -241,9 +242,14 @@ internal fun ComposeContentTestRule.portfolioFrame(
     }
 }
 
-/** The Portfolio tab with the sample balances under [filter]. */
+/** The Portfolio tab with the sample balances under [filter]. The approved frames end above the Activity section, so a golden shows its rows only when given [recent]. */
 @Composable
-internal fun PortfolioSample(filter: PortfolioFilter, holdings: List<PortfolioHolding> = sampleHoldings(), nowMs: Long = System.currentTimeMillis()) {
+internal fun PortfolioSample(
+    filter: PortfolioFilter,
+    holdings: List<PortfolioHolding> = sampleHoldings(),
+    nowMs: Long = System.currentTimeMillis(),
+    recent: List<TxFeedItem> = emptyList(),
+) {
     PortfolioScreen(
         holdings = holdings,
         nowMs = nowMs,
@@ -253,9 +259,14 @@ internal fun PortfolioSample(filter: PortfolioFilter, holdings: List<PortfolioHo
         showBalance = true,
         hidesSmall = { usd -> usd != null && usd < SAMPLE_SMALL },
         testnet = false,
+        recent = recent,
+        names = sampleNames(),
         zone = ZoneOffset.UTC,
+        onOpenActivity = {},
+        onOpenRow = {},
         iconOf = ::sampleIcon,
         chainIconsOf = { row -> row.networks.map { AssetRows.nativeIcon(it, row.coin, registry::network) } },
+        badgeOf = { row -> if (row.contract != null && !row.merged) chainIconOf(registry, Networks.evmIdOf(row.networks.first().chain), row.coin) else null },
         networkName = { network -> if (network == SampleArbitrum) "Arbitrum" else network.name },
     )
 }
@@ -270,7 +281,11 @@ internal fun PortfolioEmpty() {
         walletName = "Air 1",
         showBalance = true,
         testnet = false,
+        recent = emptyList(),
+        names = sampleNames(),
         zone = ZoneOffset.UTC,
+        onOpenActivity = {},
+        onOpenRow = {},
         otherSide = OtherSide(amount = "12.5 MON", network = "Monad Testnet", testnet = true, icon = AssetIconSpec.Chain(registry.network(10143L)), onSwitch = {}),
         onReceive = {},
     )

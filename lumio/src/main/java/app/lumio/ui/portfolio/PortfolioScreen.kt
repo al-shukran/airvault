@@ -14,10 +14,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -55,7 +57,9 @@ import app.lumio.portfolio.PortfolioRow
 import app.lumio.portfolio.PortfolioView
 import app.lumio.portfolio.SentencePicker
 import app.lumio.portfolio.sentence
+import app.lumio.transactions.TxFeedItem
 import app.lumio.ui.home.AssetDisc
+import app.lumio.ui.home.AssetIcon
 import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.home.ChainDots
 import app.lumio.ui.home.letterOf
@@ -73,10 +77,12 @@ import app.lumio.ui.kit.ClearAirPrimaryButton
 import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirTestnetHatch
+import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.HiddenSmallLine
 import app.lumio.ui.kit.LocalFiat
 import app.lumio.ui.kit.ROW_DESCRIPTION
 import app.lumio.ui.kit.inLineBox
+import app.lumio.ui.transactions.ActivityRowItem
 import java.time.ZoneId
 
 /**
@@ -94,61 +100,97 @@ fun PortfolioScreen(
     showBalance: Boolean,
     hidesSmall: (Double?) -> Boolean = { false },
     testnet: Boolean,
+    recent: List<TxFeedItem>,
+    names: Map<String, String>,
     zone: ZoneId,
     nowMs: Long = System.currentTimeMillis(),
+    onOpenActivity: () -> Unit,
+    onOpenRow: (TxFeedItem) -> Unit,
     otherSide: OtherSide? = null,
     onReceive: (() -> Unit)? = null,
     iconOf: (PortfolioRow) -> AssetIconSpec = { AssetIconSpec.Letter(letterOf(it.coin)) },
     chainIconsOf: (PortfolioRow) -> List<AssetIconSpec> = { emptyList() },
+    badgeOf: (PortfolioRow) -> AssetIconSpec? = { null },
     networkName: (NetworkId) -> String = { it.name },
 ) {
     var showSmall by rememberSaveable { mutableStateOf(false) }
-    if (holdings != null && PortfolioView.isEmpty(holdings)) {
-        EmptyBalances(walletName = walletName, testnet = testnet, showBalance = showBalance, otherSide = otherSide, onReceive = onReceive)
-        return
-    }
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = ClearAirSpacing.xxl)) {
-        // The hero is centred over its numerals, with its eyebrow over it.
-        ClearAirEyebrow(
-            text = "$walletName · Total Balance",
-            modifier = Modifier.align(Alignment.CenterHorizontally).padding(horizontal = ClearAirSpacing.gutter),
-            top = EYEBROW_TOP,
-            bottom = 0.dp,
-        )
-        if (holdings == null) return@Column
-        val total = PortfolioView.total(holdings)
-        ClearAirAmount(
-            // Funds with no price have no total, so the hero says so and the rows below show the coins.
-            text = total.usd?.let { LocalFiat.current.amount(it) } ?: "—",
-            hidden = !showBalance,
-            style = ClearAirType.hero.inLineBox(),
-            modifier = Modifier.align(Alignment.CenterHorizontally).padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = HERO_TOP),
-        )
-        ClearAirChangeLine(
-            changePct = total.changePct,
-            changeUsd = total.changeUsd,
-            shown = showBalance,
-            modifier = Modifier.align(Alignment.CenterHorizontally).padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = CHANGE_TOP),
-        )
-        AllocationLine(slices = PortfolioView.allocation(holdings))
-        ClearAirFilterSentence(parts = filter.sentence(), onPick = onPick, modifier = Modifier.padding(top = SENTENCE_TOP))
-        // Small balances are left out of the list only: the total above still counts every asset.
-        val rows = PortfolioView.rows(holdings, filter)
-        val listed = if (showSmall) rows else rows.filterNot { hidesSmall(it.usd) }
-        Spacer(Modifier.height(LIST_TOP))
-        listed.forEachIndexed { index, row ->
-            val chains = if (row.merged) chainIconsOf(row) else emptyList()
-            ClearAirRow(
-                title = row.title,
-                description = describe(row, showBalance, networkName),
-                descriptionSuffix = if (chains.isEmpty()) null else ({ ChainDots(chains) }),
-                leading = { AssetDisc(iconOf(row)) },
-                trailing = { RowValue(row = row, shown = showBalance, zone = zone, nowMs = nowMs) },
-                divider = index > 0,
-                lineBox = true,
+        if (holdings != null && PortfolioView.isEmpty(holdings)) {
+            EmptyBalances(walletName = walletName, testnet = testnet, showBalance = showBalance, otherSide = otherSide, onReceive = onReceive)
+        } else {
+            // The hero is centred over its numerals, with its eyebrow over it.
+            ClearAirEyebrow(
+                text = "$walletName · Total Balance",
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(horizontal = ClearAirSpacing.gutter),
+                top = EYEBROW_TOP,
+                bottom = 0.dp,
             )
+            if (holdings == null) return@Column
+            val total = PortfolioView.total(holdings)
+            ClearAirAmount(
+                // Funds with no price have no total, so the hero says so and the rows below show the coins.
+                text = total.usd?.let { LocalFiat.current.amount(it) } ?: "—",
+                hidden = !showBalance,
+                style = ClearAirType.hero.inLineBox(),
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = HERO_TOP),
+            )
+            ClearAirChangeLine(
+                changePct = total.changePct,
+                changeUsd = total.changeUsd,
+                shown = showBalance,
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = CHANGE_TOP),
+            )
+            AllocationLine(slices = PortfolioView.allocation(holdings))
+            ClearAirFilterSentence(parts = filter.sentence(), onPick = onPick, modifier = Modifier.padding(top = SENTENCE_TOP))
+            // Small balances are left out of the list only: the total above still counts every asset.
+            val rows = PortfolioView.rows(holdings, filter)
+            val listed = if (showSmall) rows else rows.filterNot { hidesSmall(it.usd) }
+            Spacer(Modifier.height(LIST_TOP))
+            listed.forEachIndexed { index, row ->
+                val chains = if (row.merged) chainIconsOf(row) else emptyList()
+                ClearAirRow(
+                    title = row.title,
+                    description = describe(row, showBalance, networkName),
+                    descriptionSuffix = if (chains.isEmpty()) null else ({ Box(Modifier.offset(y = CHAIN_DOTS_LIFT)) { ChainDots(chains) } }),
+                    leading = { BadgedDisc(icon = iconOf(row), badge = badgeOf(row)) },
+                    trailing = { RowValue(row = row, shown = showBalance, zone = zone, nowMs = nowMs) },
+                    divider = index > 0,
+                    lineBox = true,
+                )
+            }
+            if (listed.isEmpty() && rows.isNotEmpty()) HiddenSmallLine(count = rows.size, onShow = { showSmall = true })
         }
-        if (listed.isEmpty() && rows.isNotEmpty()) HiddenSmallLine(count = rows.size, onShow = { showSmall = true })
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.xl),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ClearAirEyebrow(text = "Activity", modifier = Modifier.weight(1f))
+            ClearAirTextAction(text = "All", onClick = onOpenActivity)
+        }
+        for (item in recent) {
+            ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpenRow(item) })
+        }
+    }
+}
+
+/**
+ * A row's disc with, when [badge] is given, the logo of the network its token is on: an 18 dp disc of the page's colour that hangs 4 dp past the disc's
+ * bottom right, with the logo at 13 dp in it.
+ */
+@Composable
+private fun BadgedDisc(icon: AssetIconSpec, badge: AssetIconSpec?) {
+    Box(modifier = Modifier.size(DISC)) {
+        AssetDisc(icon)
+        if (badge != null) {
+            Box(
+                modifier = Modifier
+                    .offset(BADGE_OFFSET, BADGE_OFFSET)
+                    .size(BADGE)
+                    .clip(CircleShape)
+                    .background(LocalClearAirPalette.current.background),
+                contentAlignment = Alignment.Center,
+            ) { AssetIcon(spec = badge, size = BADGE_LOGO) }
+        }
     }
 }
 
@@ -172,13 +214,23 @@ fun PortfolioSheet(
         ClearAirChoiceSheet(
             title = "Chains",
             groups = listOf(ChoiceGroup(null, chainRows(holdings.orEmpty(), filter, accounts, showBalance, LocalFiat.current, familyIcon, pick))),
+            titleTop = SHEET_TITLE_TOP,
+            titleBottom = SHEET_TITLE_BOTTOM,
+            bottom = SHEET_BOTTOM,
         )
     }
     ClearAirSheet(visible = picker == SentencePicker.GROUPING, onClose = onClose) {
-        ClearAirChoiceSheet(title = "Grouping", groups = listOf(ChoiceGroup(null, groupingRows(filter, pick))))
+        ClearAirChoiceSheet(
+            title = "Grouping",
+            groups = listOf(ChoiceGroup(null, groupingRows(filter, pick))),
+            titleTop = SHEET_TITLE_TOP,
+            titleBottom = SHEET_TITLE_BOTTOM,
+            bottom = SHEET_BOTTOM,
+        )
     }
     ClearAirSheet(visible = picker == SentencePicker.SORT, onClose = onClose) {
-        ClearAirChoiceSheet(title = "Sort Balances", groups = sortGroups(filter, pick))
+        ClearAirChoiceSheet(title = "Sort Balances", groups = sortGroups(filter, pick), titleTop = SHEET_TITLE_TOP,
+            titleBottom = SHEET_TITLE_BOTTOM, bottom = SHEET_BOTTOM)
     }
 }
 
@@ -198,10 +250,7 @@ fun demoPicker(): SentencePicker? = when {
 private fun EmptyBalances(walletName: String, testnet: Boolean, showBalance: Boolean, otherSide: OtherSide?, onReceive: (() -> Unit)?) {
     val palette = LocalClearAirPalette.current
     val side = if (testnet) "Testnet" else "Mainnet"
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = ClearAirSpacing.gutter),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(SLAB_TOP))
         EmptySlab()
         Text(
@@ -463,12 +512,12 @@ private fun sortGroups(filter: PortfolioFilter, pick: (PortfolioFilter) -> Unit)
 
 /** The gap under the top bar to the eyebrow's line box, and from the eyebrow to the hero's, as the mock sets them. */
 private val EYEBROW_TOP = 9.dp
-private val HERO_TOP = 16.dp
-private val CHANGE_TOP = 4.dp
+private val HERO_TOP = 12.dp
+private val CHANGE_TOP = 0.dp
 private val BAR_TOP = 14.dp
 private val LEGEND_TOP = 8.dp
 private val SENTENCE_TOP = 10.dp
-private val LIST_TOP = 14.dp
+private val LIST_TOP = 18.dp
 
 /** The allocation bar: 6 dp segments with 3 dp corners and 3 dp between them. */
 private val ALLOCATION_HEIGHT = 6.dp
@@ -497,6 +546,20 @@ private val CARD_SIDE = 15.dp
 private val CARD_VERTICAL = 14.dp
 private val CARD_CORNER = 18.dp
 private val CHEVRON = 16.dp
+
+/** The Portfolio's sheets: 11 dp over the title, 6 dp from it to the first row, and 66 dp under the last row, down to the screen's bottom edge as the frames draw them. */
+private val SHEET_TITLE_TOP = 11.dp
+private val SHEET_TITLE_BOTTOM = 6.dp
+private val SHEET_BOTTOM = 66.dp
+
+/** A row's disc and the badge on it: the disc is 36 dp, the badge 18 dp with a 13 dp logo, 22 dp from the disc's top left. */
+private val DISC = 36.dp
+private val BADGE = 18.dp
+private val BADGE_LOGO = 13.dp
+private val BADGE_OFFSET = 22.dp
+
+/** The chain dots sit 2 dp higher than the row centres them, as the frame has them. */
+private val CHAIN_DOTS_LIFT = (-2).dp
 
 /** The compass of the All Chains row, drawn at 19 dp as a list row's glyph. */
 private val COMPASS = 19.dp
