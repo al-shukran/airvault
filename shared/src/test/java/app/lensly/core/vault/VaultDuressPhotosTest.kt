@@ -584,6 +584,72 @@ class VaultDuressPhotosTest {
         assertEquals(emptyList(), layout.photos.walkTopDown().filter { it.isFile }.toList(), "no copy brought a photo back")
     }
 
+    @Test
+    fun aWipeStopsTheCopiesOfARunThatIsStillQueuedToStart() {
+        val session = unlocked(APP)
+        session.createWallet()
+        shoot()
+        val keys = trackKeyCopies()
+        val copies = AtomicInteger()
+        resealHookForTesting = { copies.incrementAndGet() }
+        // The sealer is held, so the start of the copies and the wipe's wait both queue behind it, in that order.
+        val held = CountDownLatch(1)
+        val real = PhotoStore.sealer
+        val queuedByTests = CountDownLatch(2)
+        real.execute { held.await(30, TimeUnit.SECONDS) }
+        PhotoStore.sealer = Executor { task ->
+            real.execute(task)
+            if (Thread.currentThread().name != "lensly-seal") queuedByTests.countDown()
+        }
+        try {
+            val setup = FutureTask { runCatching { runBlocking { vault.setDuress(session, DURESS.toCharArray()) { it.createWallet() } } } }
+            Thread(setup).start()
+            // The setup queues its start; only then does the wipe begin, so the start is the first of the two tasks in the queue.
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+            while (queuedByTests.count == 2L && System.nanoTime() < deadline) Thread.onSpinWait()
+            val wipe = FutureTask { vault.wipe() }
+            Thread(wipe).start()
+            assertTrue(queuedByTests.await(30, TimeUnit.SECONDS), "the wipe queued its wait behind the start")
+            held.countDown()
+            wipe.get(30, TimeUnit.SECONDS)
+            setup.get(30, TimeUnit.SECONDS)
+        } finally {
+            held.countDown()
+            PhotoStore.sealer = real
+        }
+        try {
+            awaitSealer()
+        } finally {
+            resealHookForTesting = null
+            keyCopyForTesting = null
+        }
+        session.close()
+
+        assertEquals(0, copies.get(), "no copy ran after the wipe, so none could write a twin into the photos it erased")
+        assertTrue(!layout.exists(), "the vault is gone")
+        assertEquals(emptyList(), layout.photos.walkTopDown().filter { it.isFile }.toList(), "no copy brought a photo back")
+        assertAllZero(keys)
+    }
+
+    @Test
+    fun anErrorInACopyStillZeroesEveryKeyCopyOfTheRun() {
+        val session = unlocked(APP)
+        session.createWallet()
+        shoot()
+        val keys = trackKeyCopies()
+        resealHookForTesting = { throw StackOverflowError("thrown by the test") }
+        try {
+            assertEquals(DuressResult.Enabled, runBlocking { vault.setDuress(session, DURESS.toCharArray()) { it.createWallet() } })
+            awaitSealer()
+        } finally {
+            resealHookForTesting = null
+            keyCopyForTesting = null
+        }
+        session.close()
+
+        assertAllZero(keys)
+    }
+
     /**
      * Wipes the vault on its own thread while a copy is held on the sealer, and lets the copy go once the wipe waits for it. Returns whether
      * the wipe was still waiting at that point, that is, whether it did not end before the copy did.

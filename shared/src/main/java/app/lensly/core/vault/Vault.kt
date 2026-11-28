@@ -754,10 +754,11 @@ class Vault constructor(
         val realPhotoKey = session.photoPrivateKey()?.tracked() ?: return
         val onEnd = clearMarkAfter(session.copyOfVaultKey().tracked(), session.side, decoyPublicKey)
         val decoySide = 1 - session.side
+        val generation = photoCopyGeneration.incrementAndGet()
         try {
             PhotoStore.sealer.execute {
                 try {
-                    startPhotoCopies(layout, decoySide, decoyPublicKey, realPhotoKey, onEnd)
+                    startPhotoCopies(layout, decoySide, decoyPublicKey, realPhotoKey, generation, onEnd)
                 } catch (e: Exception) {
                     // The mark stays and the next unlock tries again. The keys were zeroed.
                 }
@@ -1962,9 +1963,6 @@ internal fun deviceIsEmulator(): Boolean {
 fun wipeVault(layout: VaultLayout, deleteKeys: () -> Unit) {
     // Every run of photo copies still queued stops at its next task, which ends it and zeroes its keys.
     photoCopyGeneration.incrementAndGet()
-    // A copy that is already past that check cannot be stopped, so the erase waits for it: it could otherwise write a twin between the
-    // overwrite of the photos folder and its deletion, and that file would be deleted without being overwritten.
-    PhotoStore.whileNoSaveRuns {}
     val markerFailure = try {
         markWipe(layout)
         null
@@ -1977,6 +1975,14 @@ fun wipeVault(layout: VaultLayout, deleteKeys: () -> Unit) {
     } catch (e: Exception) {
         // Any failure, not only a Keystore one, still lets the files go.
         e as? VaultException ?: VaultException("The vault keys could not be deleted.", e)
+    }
+    // A copy that is already past that check cannot be stopped, so the erase waits for it: it could otherwise write a twin between the
+    // overwrite of the photos folder and its deletion, and that file would be deleted without being overwritten. The keys are already gone,
+    // so a long video seal delays only the files, and a sealer that fails to drain never keeps the vault.
+    try {
+        PhotoStore.whileNoSaveRuns {}
+    } catch (e: Exception) {
+        if (e is InterruptedException) Thread.currentThread().interrupt()
     }
     // Each file is overwritten before it is deleted, so no record, key file, pool slot or photo survives in the storage.
     // A pass over the records folder (see [VaultRecordNames.rewriteAll]) must not put a record back, so the files go under its lock.
@@ -2058,10 +2064,12 @@ private fun dropSidePhotos(
     onEnd: (completed: Boolean) -> Unit = {},
 ) {
     var started = false
+    // The generation is taken when the start is queued, not when it runs, so a wipe that comes between stops this run's copies too.
+    val generation = photoCopyGeneration.incrementAndGet()
     try {
         PhotoStore.whileNoSaveRuns {
             started = true
-            startPhotoCopies(layout, side, keyFile, realPhotoKey, onEnd)
+            startPhotoCopies(layout, side, keyFile, realPhotoKey, generation, onEnd)
         }
     } catch (e: Throwable) {
         // A task that the sealer refused never ran, so nothing else zeroes the keys. Once it has run, [startPhotoCopies] has done it.
@@ -2079,8 +2087,18 @@ internal var keyCopyForTesting: ((ByteArray) -> Unit)? = null
 
 private fun ByteArray.tracked(): ByteArray = also { keyCopyForTesting?.invoke(it) }
 
-/** The first half of [dropSidePhotos]. It runs on the sealer and queues the copies. See there for the arguments. */
-private fun startPhotoCopies(layout: VaultLayout, side: Int, keyFile: ByteArray, realPhotoKey: ByteArray?, onEnd: (Boolean) -> Unit) {
+/**
+ * The first half of [dropSidePhotos]. It runs on the sealer and queues the copies. See there for the arguments. [generation] was taken
+ * when the start was queued, so a run that an earlier call queued, or a wipe, stops that run at its next task.
+ */
+private fun startPhotoCopies(
+    layout: VaultLayout,
+    side: Int,
+    keyFile: ByteArray,
+    realPhotoKey: ByteArray?,
+    generation: Long,
+    onEnd: (Boolean) -> Unit,
+) {
     val folder = layout.photoDir(side)
     val source = layout.photoDir(1 - side)
     try {
@@ -2112,8 +2130,7 @@ private fun startPhotoCopies(layout: VaultLayout, side: Int, keyFile: ByteArray,
             }
             photo to copy
         }
-        // The generation is taken here, on the sealer, so a run that an earlier call queued stops at its next task.
-        runPhotoCopies(photoCopyGeneration.incrementAndGet(), copies) { completed ->
+        runPhotoCopies(generation, copies) { completed ->
             try {
                 onEnd(completed)
             } finally {
@@ -2155,6 +2172,14 @@ private fun runPhotoCopies(generation: Long, copies: List<Pair<File, () -> Unit>
                             if (photo.exists()) copy()
                         } catch (e: Exception) {
                             // See above.
+                        } catch (e: Throwable) {
+                            // An Error ends the run, and its keys are zeroed first.
+                            try {
+                                end(false)
+                            } catch (x: Throwable) {
+                                e.addSuppressed(x)
+                            }
+                            throw e
                         }
                         queue(index + 1)
                         queuedNext = true
