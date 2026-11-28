@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -300,10 +301,12 @@ private fun ChangeLine(change: PriceChange, modifier: Modifier = Modifier) {
             append(change.text.drop(if (arrow != null) 1 else 0))
         }
     }
-    Box(modifier = modifier) {
-        Text(text = text, style = CHANGE_STYLE, color = color)
+    // The arrow grows with the font, as the transparent glyph it stands in for does, so it stays beside the words at a large font size.
+    val scale = LocalDensity.current.fontScale
+    Box(modifier = modifier.padding(horizontal = ClearAirSpacing.gutter)) {
+        Text(text = text, style = CHANGE_STYLE, color = color, modifier = Modifier.testTag(CHANGE_TAG))
         if (arrow != null) {
-            Canvas(modifier = Modifier.offset(x = ARROW_LEFT, y = ARROW_TOP).size(ARROW_WIDTH, ARROW_HEIGHT)) {
+            Canvas(modifier = Modifier.offset(x = ARROW_LEFT * scale, y = ARROW_TOP * scale).size(ARROW_WIDTH * scale, ARROW_HEIGHT * scale)) {
                 val path = Path().apply {
                     if (arrow == FALL) {
                         moveTo(0f, 0f); lineTo(size.width, 0f); lineTo(size.width / 2, size.height)
@@ -499,11 +502,12 @@ private const val RISE = '\u25B2'
 private const val FALL = '\u25BC'
 
 /** The arrow's triangle in the frame: 8.8 dp wide and 9 dp high, 3.8 dp under the line's top and 0.3 dp before the text. */
-private val ARROW_WIDTH = 8.8.dp
+internal val ARROW_WIDTH = 8.8.dp
 private val ARROW_HEIGHT = 9.dp
-private val ARROW_LEFT = (-0.3).dp
+internal val ARROW_LEFT = (-0.3).dp
 private val ARROW_TOP = 3.8.dp
 
 /** The test tag of the price chart. */
 internal const val CHART_TAG = "asset-chart"
+internal const val CHANGE_TAG = "asset-change"
 
