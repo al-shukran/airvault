@@ -102,11 +102,12 @@ class BitcoinReviewTest {
     }
 
     @Test
-    fun aLockTimeFromTheThresholdUpIsAUtcDateAndTime() {
-        assertEquals("15 Jan 2027 08:00 UTC", lockTimeText(1_800_000_000L))
+    fun aLockTimeFromTheThresholdUpIsAUtcDateAndTimeToTheSecond() {
+        assertEquals("15 Jan 2027 08:00:00 UTC", lockTimeText(1_800_000_000L))
+        assertEquals("15 Jan 2027 08:00:30 UTC", lockTimeText(1_800_000_030L))
         assertEquals(
-            "The transaction cannot confirm before 15 Jan 2027 08:00 UTC.",
-            warningText(BtcWarning.LockTime(1_800_000_000L)),
+            "The transaction cannot confirm before 15 Jan 2027 08:00:30 UTC.",
+            warningText(BtcWarning.LockTime(1_800_000_030L)),
         )
     }
 
