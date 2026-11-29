@@ -183,7 +183,7 @@ private fun SolanaRequestReview.sentence(): SummaryPart {
             SummaryPart.Send(lamportsText(only.lamports), "SOL", accountText(only.from), accountText(only.to))
         is SolanaInstruction.TokenTransferChecked -> SummaryPart.Send(
             decimalText(only.amount, only.decimals),
-            tokenOf(only.mint)?.symbol ?: "of an unknown token",
+            tokenOf(only.mint)?.symbol ?: unknownTokenText(only.decimals),
             accountText(only.authority),
             accountText(only.destination),
         )
@@ -444,9 +444,13 @@ private fun decimalText(amount: ULong, decimals: Int): String =
  */
 private fun tokenAmountText(amount: ULong, decimals: Int, token: SolanaToken?): String {
     val number = decimalText(amount, decimals)
-    if (token != null) return "$number ${token.symbol}"
+    return if (token == null) "$number ${unknownTokenText(decimals)}" else "$number ${token.symbol}"
+}
+
+/** The name of an unlisted token, with the decimal places its amount is written with. */
+private fun unknownTokenText(decimals: Int): String {
     val places = if (decimals == 1) "1 decimal" else "$decimals decimals"
-    return "$number of an unknown token ($places)"
+    return "of an unknown token ($places)"
 }
 
 /** The name of a token, with its symbol in brackets. When the name is the symbol, the symbol alone. */
