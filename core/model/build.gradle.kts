@@ -17,6 +17,8 @@ kotlin {
 }
 
 dependencies {
+    // The coverage check of a review is decided by the Rust island that :core:islands calls (islands/src/coverage.rs).
+    implementation(project(":core:islands"))
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)
 }

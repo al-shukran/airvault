@@ -1,31 +1,98 @@
 # FS-656: Shown Equals Signed
 
-Issue #656 asks that a user sees exactly what they sign. It has three properties. Property 1 (every signed field is shown or excluded with a reason) and property 2 (every row shows the correct value) are not yet proved. Property 3 (a request is signed only when that same request was reviewed and approved) is in force and tested, as specified below.
+Issue #656 asks that a user sees exactly what they sign. It has three properties. Property 1 (every signed field is shown or excluded with a reason) has its mechanical part proved: the coverage decision (FS-656-P1). Whether each chain decodes every signed field is tested, not proved. Property 2 (every row shows the correct value) is not yet proved (FS-656-P2). Property 3 (a request is signed only when that same request was reviewed and approved) is in force and tested, as specified below.
 
 ## FS-656-P1 Field Coverage
 
 ### Purpose
 
-Every field of the bytes a signature covers appears in the review rows, or is excluded with a stated reason.
+Every field of the bytes a signature covers is shown in a row of the review, or is excluded with a stated reason. A review that leaves a decoded field unaccounted for is blocked. The coverage decision is proved here, and it covers the mechanical part of #656 property 1.
+
+### State
+
+- `coverage::uncovered(decoded, shown, excluded)` (islands/src/coverage.rs) takes three lists of field numbers and returns how many distinct numbers in `decoded` are in neither `shown` nor `excluded`.
+- Kotlin numbers the fields of one review and calls `Islands.coverageUncovered` (`Review.uncoveredCount`, core/model). `Review.checked` adds the BLOCK warning when the count is not zero. The review screen's approval gate reads the same count.
+- The rule has no state: the same three lists always give the same count.
+
+### Preconditions
+
+- None. The lists may have any length, in any order, and may repeat a number. The proofs bound each list (see Verification Criteria).
+
+### Postconditions
+
+- POST-1: the count is zero exactly when every number in `decoded` is in `shown` or in `excluded`.
+- POST-2: the count is the number of distinct numbers in `decoded` that neither `shown` nor `excluded` holds. The proof states that count a second way.
+- POST-3: the function returns, with no panic and no overflow.
+
+### Invariants
+
+- INV-1: adding a number to `shown` or to `excluded` never raises the count.
+- INV-2: adding to `decoded` a number that neither `shown` nor `excluded` holds makes the count positive.
+
+### Verification Criteria
+
+- Each POST and INV has a Kani harness that reports VERIFIED, with no `kani::assume` beyond the list bounds and the premise of each INV.
+- Bounds: each list is a symbolic array of four numbers with a symbolic length of at most four. A harness that adds a number to a list first bounds that list at three, so the extended list still has at most four. The rule judges each decoded number only by its membership in the other two lists, and the code runs one loop body for every decoded number. A bounded check over four numbers therefore covers every branch. This is an argument for longer lists, not a proof of them: a longer list runs the same body.
+
+### Verification Method
+
+- Kani bounded model checking: `cd islands && cargo kani --output-format=terse -j`. CI: the `kani` step of pr-ok runs every harness that `islands/kani-nightly.txt` does not list, when `islands/` changes. The six coverage harnesses are listed there, so nightly.yml's `kani` job runs them and the pull request gate does not.
+- Tested, not proved: the JNI export reads the three `int[]` arguments through the JNI function table (islands/src/jni.rs). `CoverageUncoveredTest` checks the island against the Kotlin set difference on 2,000 generated number sets. `ReviewCoverageTest` checks `checked()` with and without an unshown field.
+
+#### P1 Chain Decoded Sets (Tested, Not Proved)
+
+Each chain's decoded set should hold every field its signed bytes carry. Only the Bitcoin case has a test of the fields themselves:
+
+- Bitcoin: `BitcoinReviewTest.theVersionAndEachInputsPreviousOutputAndSighashAreDecodedAndExcluded` checks that the version and each input's previous output and sighash type are decoded and excluded, and that removing the exclusions blocks the review.
+- EVM (`EvmReviewTest`, `EvmTypedReviewTest`), Solana (`SolanaReviewRowsTest`, `SolanaOriginTest`) and Algorand (`AlgorandReviewTest`) check that every decoded field of their reviews is shown or excluded. They do not check that the decoded set equals the signed fields.
+
+### Traceability
+
+| Item | Harness or test | Code |
+| :--- | :--- | :--- |
+| POST-1 | `zero_exactly_when_every_decoded_id_is_shown_or_excluded` (nightly) | `islands/src/coverage.rs` |
+| POST-2 | `count_equals_spec_for_every_bounded_input` (nightly) | `islands/src/coverage.rs` |
+| POST-3 | `never_panics_and_counts_at_most_the_decoded_ids` (nightly) | `islands/src/coverage.rs` |
+| INV-1 | `adding_a_shown_id_never_raises_the_count` (nightly), `adding_an_excluded_id_never_raises_the_count` (nightly) | `islands/src/coverage.rs` |
+| INV-2 | `a_decoded_id_nothing_covers_makes_the_count_positive` (nightly) | `islands/src/coverage.rs` |
+| The Kotlin decision | `CoverageUncoveredTest`, `ReviewCoverageTest` | `core/model/src/main/kotlin/app/airvault/core/model/Review.kt` (`uncoveredCount`, `checked`) |
+| The Bitcoin fields (P1 chain set) | `BitcoinReviewTest.theVersionAndEachInputsPreviousOutputAndSighashAreDecodedAndExcluded` | `chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BitcoinReview.kt` (`decodedFields`, `excludedFields`) |
+
+### Assumptions
+
+- Kotlin gives one number to each field of one review, and the same field gets the same number in all three lists (`Review.uncoveredCount`, tested by `ReviewCoverageTest`).
+- The JNI array reads pass the three lists unchanged (islands/src/jni.rs). They are tested, not proved, and the function-table indexes they use are those of the JDK's `jni.h`.
+- The Bitcoin sighash exclusion holds because the signer refuses every sighash type other than ALL (DEFAULT on taproot) for each input it signs, and signs only inputs it owns (`BtcSigner.review` and `BtcSigner.sign`). The refusal is tested by `BtcSignerRefusalTest.sighashOtherThanAllIsRefusedForAnOwnedInput`, not proved.
+
+### Trusted Base
+
+The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds one entry of its own: the JNI array reads (the function-table indexes and the copy of each `int[]`), which are tested, not proved.
+
+### Out of Scope
+
+- Property 2 (row values): see FS-656-P2.
+- Whether the decoded sets of the EVM, Solana and Algorand reviews equal their signed fields. Only the Bitcoin case is tested field by field.
 
 ### Status
 
-Partly proved: tested, not proved. The signed bytes are rebuilt from the covered fields for every fixture of these tests:
+The coverage decision is proved: six harnesses over lists of at most four numbers, run nightly and not in the PR gate. The chain decoded sets are tested, not proved. The Bitcoin gap of #1816 is fixed: the version, each input's previous output and each input's sighash type are decoded, and each is excluded with a reason.
+
+The signed bytes are rebuilt from the covered fields for every fixture of these tests:
 
 - Algorand, `AlgoSignedBytesFromReviewTest` (`shared/src/test/java/app/lensly/core/algorand/AlgoSignedBytesFromReviewTest.kt`): the py-algorand-sdk vectors, and two transactions the review tests build (a payment with a lease, a group, a note and a close-to, and an opt-in with a lease and a group). The four vectors the review refuses are checked against their refusal reasons.
 - EVM, `EvmSignedBytesFromReviewTest` (`chains/evm/signer/src/test/kotlin/app/airvault/chains/evm/signer/EvmSignedBytesFromReviewTest.kt`): legacy, EIP-2930 and EIP-1559 transfers, the seven decoded calls, and an unknown call under the Warn policy.
 
-Not yet tested: EVM multicalls, registry steps, personal messages and typed data; Solana, whose signer has no message encoder; and Bitcoin, whose review tests carry no signed bytes and whose decoded set has no version, outpoint, sighash or spent script.
+Not yet tested: EVM multicalls, registry steps, personal messages and typed data; Solana, whose signer has no message encoder; and Bitcoin, whose review tests carry no signed bytes and whose decoded set has no spent script.
 
 ## FS-656-P2 Row Values
 
 ### Purpose
 
-Every review row shows the correct value for its field, not only the correct field name.
+Every review row shows the correct value for its field, not only the correct field name. It covers #656 property 2.
 
 ### Status
 
-Not yet proved — field-coverage island in a follow-up PR.
+Not yet proved. Each chain's row values are covered by that chain's review tests only. No island is involved.
 
 ## FS-656-P3 Approval Binding
 
@@ -97,4 +164,4 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 ### Status
 
-Property 3 is in force: `appSign` refuses any request whose header or body differs from the one approved, before any key is opened, and the tests above check it. Property 1 is partly tested (FS-656-P1 names the fixtures) and not proved. Property 2 is not yet proved: field-coverage island in a follow-up PR.
+Property 3 is in force: `appSign` refuses any request whose header or body differs from the one approved, before any key is opened, and the tests above check it. The coverage decision of property 1 is proved (FS-656-P1). Property 2 is not yet proved (FS-656-P2).

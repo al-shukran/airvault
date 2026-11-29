@@ -85,8 +85,9 @@ jobs:
       - name: Static guards
         run: scripts/ci/run-step.sh static
 
-      # Kani proves the Bitcoin fee island (islands/src/fee.rs) for every input. It runs only when a file under islands/ changed against
-      # the base (scripts/ci/islands-needed.sh). A push compares with the commit it replaces, and any doubt runs the proof.
+      # Kani proves the islands (islands/src/): every harness except the slow ones listed in islands/kani-nightly.txt, which nightly.yml
+      # runs. It runs only when a file under islands/ changed against the base (scripts/ci/islands-needed.sh). A push compares with the
+      # commit it replaces, and any doubt runs the proof.
       - name: Decide whether Kani runs
         id: kani-scope
         env:
