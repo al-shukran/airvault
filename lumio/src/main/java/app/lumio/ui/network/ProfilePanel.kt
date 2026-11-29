@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -38,7 +39,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -57,10 +61,14 @@ import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
 import app.lumio.ui.kit.ClearAirSegmented
 import app.lumio.ui.kit.ClearAirWalletEmblem
+import app.lumio.ui.kit.Designed
+import app.lumio.ui.kit.RowStack
+import app.lumio.ui.kit.designedHeight
 import app.lumio.ui.kit.CssCentre
 import app.lumio.ui.kit.WalletEmblemTone
 import app.lumio.ui.kit.cssLine
 import app.lumio.ui.kit.inLineBox
+import kotlin.math.ceil
 
 /** The width of the profile panel, from the proposal. */
 private val PANEL_WIDTH = 304.dp
@@ -104,6 +112,15 @@ private val PAIR_TITLE: TextStyle = ClearAirType.rowTitle.copy(lineHeight = 21.s
 private val EYEBROW_LINE = 14.dp
 private val SENTENCE_TOP = 10.dp
 private val SENTENCE_BOTTOM = 12.dp
+
+/**
+ * The heights the mock gives the blocks above a row: the head (10 dp, the 43 dp of its two lines and 8 dp), each eyebrow (its top space, the line and 4 dp) and the
+ * control's track. The panel is a [RowStack], so each of these is placed by its designed height, as the rows are (#1742).
+ */
+private val BRAND_HEIGHT = 61.dp
+private val NETWORKS_EYEBROW_HEIGHT = 14.dp + EYEBROW_LINE + ClearAirSpacing.xxs
+private val WALLETS_EYEBROW_HEIGHT = 10.dp + EYEBROW_LINE + ClearAirSpacing.xxs
+private val SEGMENTED_HEIGHT = 43.dp
 
 /** The EVM test network that Send starts on, which the sentence marks as the default. */
 private const val EVM_DEFAULT = "Monad Testnet"
@@ -164,7 +181,7 @@ fun ProfilePanel(
             enter = if (reduced) fadeIn(tween(ClearAirMotion.CROSS_FADE_MS)) else slideInHorizontally(panelOffset) { -it },
             exit = if (reduced) fadeOut(tween(ClearAirMotion.CROSS_FADE_MS)) else slideOutHorizontally(panelOffset) { -it },
         ) {
-            Column(
+            RowStack(
                 modifier = Modifier
                     .fillMaxHeight()
                     .width(PANEL_WIDTH)
@@ -174,7 +191,7 @@ fun ProfilePanel(
                     .navigationBarsPadding()
                     .verticalScroll(rememberScrollState()),
             ) {
-                Brand()
+                Designed(BRAND_HEIGHT) { Brand() }
                 PanelRow(
                     title = "Scan to Pay",
                     description = scanNote ?: "Send to a scanned address",
@@ -186,8 +203,8 @@ fun ProfilePanel(
                         }
                     },
                 )
-                ClearAirEyebrow("Networks", modifier = Modifier.padding(start = ClearAirSpacing.gutter, top = 14.dp, bottom = ClearAirSpacing.xxs).cssLine(EYEBROW_LINE), top = 0.dp, bottom = 0.dp)
-                Column(modifier = Modifier.padding(start = ClearAirSpacing.gutter, top = ClearAirSpacing.xxs, end = ClearAirSpacing.gutter)) {
+                Designed(NETWORKS_EYEBROW_HEIGHT) { PanelEyebrow("Networks", top = 14.dp) }
+                Designed(ClearAirSpacing.xxs + SEGMENTED_HEIGHT) {
                     ClearAirSegmented(
                         options = NetworkMode.entries,
                         selected = mode,
@@ -196,11 +213,12 @@ fun ProfilePanel(
                             onMode(next)
                             onDismiss()
                         },
+                        modifier = Modifier.padding(start = ClearAirSpacing.gutter, top = ClearAirSpacing.xxs, end = ClearAirSpacing.gutter),
                     )
-                    // The mock draws the sentence on the Testnet side only.
-                    if (mode == NetworkMode.TESTNET) {
-                        Text(text = networkSentence, style = CAPTION, color = palette.ink2, modifier = Modifier.padding(top = SENTENCE_TOP, bottom = SENTENCE_BOTTOM))
-                    }
+                }
+                // The mock draws the sentence on the Testnet side only.
+                if (mode == NetworkMode.TESTNET) {
+                    Sentence(networkSentence)
                 }
                 PanelRow(
                     title = "Choose Test Networks",
@@ -212,7 +230,7 @@ fun ProfilePanel(
                         onTestNetworks()
                     },
                 )
-                ClearAirEyebrow("Lensly Wallets", modifier = Modifier.padding(start = ClearAirSpacing.gutter, top = 10.dp, bottom = ClearAirSpacing.xxs).cssLine(EYEBROW_LINE), top = 0.dp, bottom = 0.dp)
+                Designed(WALLETS_EYEBROW_HEIGHT) { PanelEyebrow("Lensly Wallets", top = 10.dp) }
                 wallets.forEachIndexed { index, wallet ->
                     val chosen = wallet.id == activeWalletId
                     PanelRow(
@@ -237,6 +255,37 @@ fun ProfilePanel(
             }
         }
     }
+}
+
+/**
+ * The sentence under the control, [SENTENCE_TOP] under it and [SENTENCE_BOTTOM] above the next row. Each line is rounded up to a whole pixel, which at a fractional density
+ * is more than the mock's line, so the block's designed height is its lines of the mock's line height, and its count of lines is the one the text itself wraps to. The
+ * space above the text is rounded down, as the half pixel the lines have over their design is not added to it as well.
+ */
+@Composable
+private fun Sentence(text: String) {
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val measured = measurer.measure(text, CAPTION, constraints = Constraints(maxWidth = with(density) { (PANEL_WIDTH - ClearAirSpacing.gutter * 2).roundToPx() }))
+    val lines = with(density) { CAPTION.lineHeight.toDp() } * measured.lineCount
+    // At a larger font the text is taller than its lines of the mock's height, and then it reserves its own height.
+    val textHeight = if (measured.size.height > ceil(with(density) { lines.toPx() }) + 1) with(density) { measured.size.height.toDp() } else lines
+    Designed(SENTENCE_TOP + textHeight + SENTENCE_BOTTOM) {
+        Text(
+            text = text,
+            style = CAPTION,
+            color = LocalClearAirPalette.current.ink2,
+            modifier = Modifier
+                .offset { IntOffset(0, SENTENCE_TOP.toPx().toInt()) }
+                .padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter),
+        )
+    }
+}
+
+/** An eyebrow of the panel, [top] under what is above it, in a line box of [EYEBROW_LINE] and [ClearAirSpacing.xxs] above what follows. */
+@Composable
+private fun PanelEyebrow(text: String, top: Dp) {
+    ClearAirEyebrow(text, modifier = Modifier.padding(start = ClearAirSpacing.gutter, top = top, bottom = ClearAirSpacing.xxs).cssLine(EYEBROW_LINE), top = 0.dp, bottom = 0.dp)
 }
 
 /** The panel's head: the mark, then "Lumio" and "AirVault Companion" beside it, 10 dp under the status bar as the mock sets them. */
@@ -283,6 +332,7 @@ private fun PanelRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .designedHeight(minHeight)
             .defaultMinSize(minHeight = minHeight)
             .then(if (divider) Modifier.divider(palette.hairline) else Modifier)
             .then(tap)
@@ -366,7 +416,7 @@ private fun PairAction(onClick: () -> Unit) {
 }
 
 /**
- * Lays the pair row out [PAIR_ROW_HEIGHT] tall and gives its [press] the 48 dp touch target centred on it, so a tap 1.5 dp past either edge still counts. The
+ * Lays the pair row out [PAIR_ROW_HEIGHT] tall (more when a larger font makes its words taller) and gives its [press] the 48 dp touch target centred on it, so a tap 1.5 dp past either edge still counts. The
  * press box reaches over the rows beside it, and the content inside keeps the exact pixels of a [PAIR_ROW_HEIGHT] row: the outer layout moves the box up by
  * the same inset that the inner one moves the content down.
  */
@@ -374,15 +424,18 @@ private fun Modifier.pairTouchTarget(press: Modifier): Modifier = this
     .layout { measurable, constraints ->
         val height = PAIR_ROW_HEIGHT.roundToPx()
         val target = ClearAirSpacing.touchTarget.roundToPx()
-        val placeable = measurable.measure(constraints.copy(minHeight = target, maxHeight = target))
-        layout(placeable.width, height) { placeable.place(0, (height - target) / 2) }
+        val placeable = measurable.measure(constraints.copy(minHeight = target, maxHeight = Constraints.Infinity))
+        // A larger font can make the words taller than the target; the row is then as tall as they are.
+        val row = if (placeable.height > target) placeable.height else height
+        layout(placeable.width, row) { placeable.place(0, (row - placeable.height) / 2) }
     }
     .then(press)
     .layout { measurable, constraints ->
         val height = PAIR_ROW_HEIGHT.roundToPx()
         val target = ClearAirSpacing.touchTarget.roundToPx()
-        val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
-        layout(placeable.width, target) { placeable.place(0, (target - height) / 2) }
+        val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = Constraints.Infinity))
+        val box = maxOf(target, placeable.height)
+        layout(placeable.width, box) { placeable.place(0, (box - placeable.height) / 2) }
     }
 
 /** The panel's slide: spring ζ1.0, k400, a critically damped move that settles in about 300 ms. */
