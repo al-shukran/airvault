@@ -141,6 +141,9 @@ object BtcPsbt {
         return tx
     }
 
+    /** The previous output that each input of [psbt] spends, in input order: its script and amount, or null for an input that names none. */
+    fun spentOutputs(psbt: Psbt): List<TxOut?> = psbt.inputs.map { it.spentOutput() }
+
     private fun Input.spentOutput(): TxOut? = when (this) {
         is Input.WitnessInput.PartiallySignedWitnessInput -> txOut
         is Input.WitnessInput.FinalizedWitnessInput -> txOut

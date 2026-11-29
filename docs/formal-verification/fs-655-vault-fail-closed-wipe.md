@@ -113,9 +113,10 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 - Property 3 (nothing a remote app, QR code or network message sends can cause the wipe) is guarded, not proved. The island takes no
   remote input, but the source of each input is Kotlin code that this proof does not cover. `scripts/ci/check-vault-entry-callers.sh`
   fails on a new caller of the vault entry points or the failure store, on a listed caller that is an exported component, and on a
-  listed caller in a QR, UR or network package. It checks the callers, not how the inputs reach them. **Debug exception:**
-  `lumio/src/debug/java/app/lumio/DebugDemoSeed.kt` is listed, because in debug builds an exported launcher intent can reach its unlock
-  on an emulator (#1822). On a phone, `debugEmulatorVault` refuses before any vault call, so the path does nothing there.
+  listed caller in a QR, UR or network package. It checks the callers, not how the inputs reach them. **Debug caller:**
+  `lumio/src/debug/java/app/lumio/DebugDemoSeed.kt` is listed as a debug-only caller. Only the shell starts the seed: `DebugDemoActivity`
+  is exported only behind `android.permission.DUMP`, which the shell holds and no app can, and the launcher never reads the seed's extras.
+  On a phone, `debugEmulatorVault` refuses before any vault call, so the path does nothing there.
 - That every unlock path makes the check (not guarded). The order of the steps in `Vault.checkPasswordLocked` is guarded by
   `VaultEraseOrderTest`, not proved: each unverifiable saved state erases before any password is stretched. The example
   `VaultEraseTest.aRestoredOlderPairErasesTheVaultAtTheNextAttemptEvenWithTheRightPassword` is a test too.
@@ -126,5 +127,5 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 ### Status
 
 Proved: POST-1 to POST-7 and INV-1 to INV-3. INV-4 holds by the signatures. For #655, properties 1, 2 and 4 are proved for the decision.
-Property 3 is guarded (static guard + tests, not proved), with the debug exception under Out of Scope. The order of the steps is
+Property 3 is guarded (static guard + tests, not proved), with the debug caller under Out of Scope. The order of the steps is
 guarded by `VaultEraseOrderTest`, not proved. The in-memory lock case (a lock whose save fails, then a restart) is tested, no defect.

@@ -1,0 +1,100 @@
+# FS-661: Pairing and Transport Acceptance
+
+#661 asks that four properties of the pairing hold. This specification restates each one against the checks that exist, says which of them Kani proves and which tests guard, and records what is not proved.
+
+## FS-661-ACC Acceptance of Pairing Messages
+
+### Restated Properties
+
+#661 asks for four properties. Here is each one, as the code checks it.
+
+- **P1, read-back.** A pairing decodes to the pairing that was encoded. The codec is Kotlin with Brotli compression, which is outside a Kani proof. It is tested: `PairingCodecTest` round-trips fixed pairings and, as a property, 100 generated pairings (`generatedPairingsDecodeToWhatWasEncoded`), and `PairImportRoundTripTest` round-trips the import of a pairing on Lumio.
+- **P2, a message from a different pairing is rejected.** On Lensly, a sign request is refused when it names another wallet, an account the wallet does not have, or an address that is not the account's. On Lumio, a signature is refused when it is not by the paired account, which for Bitcoin means that it spends the account's coins. The acceptance rule is proved, and each chain's facts are tested.
+- **P3, a changed or forged message is rejected.** On Lumio, a signature is refused when it answers another request, or does not verify over the bytes it signs. For Bitcoin, the previous outputs it carries must also be the coins of the plan, so a signature over a forged amount or script is refused. The acceptance rule is proved, and the cases are tested.
+- **P4, no message is accepted without the pairing it claims to belong to.** Lumio builds each send plan from its stored pair record, and checks each response against that plan only. A wallet with no record has no plan, so it cannot start a send. This is structural. It is not proved, and no test states it as a property.
+
+### State
+
+- The island is a pure, stateless, deterministic function, `transport::accept_request(w, a, m)` and `transport::accept_response(q, v, p)`, in `islands/src/transport.rs`. It returns `ACCEPT` (0) or a set of reason bits.
+- The inputs are facts that Kotlin computes, each a boolean:
+  - for a sign request: `w`, the request names this wallet's master fingerprint; `a`, the request names an account of this wallet; `m`, the requested address, if the request names one, is the account's address;
+  - for a signature answering a request: `q`, it answers this request; `v`, it verifies over the bytes it signs; `p`, its signer is the paired account.
+- The storage of the pair record and the crypto that computes the facts are outside the island.
+
+### Preconditions
+
+- None. Each function is total on booleans.
+
+#### Guaranteed by Callers, Not Relied on by the Proof
+
+- The facts are computed by the call sites listed under Assumptions, and they hold as those call sites describe.
+
+### Postconditions
+
+- POST-1: `accept_request` returns `ACCEPT` exactly when `w`, `a` and `m` all hold.
+- POST-2: `accept_response` returns `ACCEPT` exactly when `q`, `v` and `p` all hold.
+- POST-3: each false fact sets exactly its own bit, and no other bit: `DIFFERENT_WALLET`, `UNKNOWN_ACCOUNT` and `ADDRESS_MISMATCH` for a request, `OTHER_REQUEST`, `BAD_SIGNATURE` and `NOT_PAIRED_ACCOUNT` for a response.
+- POST-4: the result sets only the defined bits.
+
+### Invariants
+
+Each invariant holds for every input.
+
+- INV-1: a reason bit is set exactly when its fact is false. Each fact has one bit.
+- INV-2: a result is `ACCEPT` exactly when no reason bit is set, which is when every fact holds.
+
+### Verification Criteria
+
+- Each POST and INV has a Kani harness that reports VERIFIED over all inputs, with no `kani::assume`.
+- A mutation check on a scratch copy of the crate, not committed: flipping `!wallet_matches` in `accept_request`, and flipping `!signature_verifies` in `accept_response`, each makes its harness FAIL.
+- pr-ok fails if any harness fails.
+
+### Verification Method
+
+- Kani bit-precise bounded model checking. The island has no loops, so the check is complete for every input.
+- Command: `cd islands && cargo kani`. CI: the `kani` step of pr-ok, which runs when `islands/` changes.
+- Supporting evidence, which is not proof: the per-chain tests. On Lumio, `EvmSendTest`, `SolanaSendTest`, `AlgorandSendTest` and `BtcSendRoundTripTest` (the rejections of another request, of a signature by another key, and, for Bitcoin, of a previous output of another amount and of another account's script). On Lensly, `SignPipelineTest` and `VaultSignPortsTest` (another wallet, another address, an unknown account), and `BtcSendRoundTripTest` for the Bitcoin selection. The round trips are `PairingCodecTest` and `PairImportRoundTripTest`.
+
+### Traceability
+
+| Item | Harness | Code |
+| :--- | :--- | :--- |
+| POST-1, POST-3 (request), INV-1, INV-2 (request) | `request_is_accepted_iff_every_fact_holds` | `islands/src/transport.rs` |
+| POST-4 (request) | `request_sets_only_defined_bits` | `islands/src/transport.rs` |
+| POST-2, POST-3 (response), INV-1, INV-2 (response) | `response_is_accepted_iff_every_fact_holds` | `islands/src/transport.rs` |
+| POST-4 (response) | `response_sets_only_defined_bits` | `islands/src/transport.rs` |
+
+### Assumptions
+
+The facts of each call site are as follows. A fact that does not apply at a call site is passed as true, and the reason is given.
+
+- **Lensly, EVM sign request** (`app/src/main/java/app/lensly/app/sign/SignPipeline.kt`). `w` is the request's source fingerprint equal to the wallet's master fingerprint. `a` is the derivation path naming a key of the wallet. `m` is the requested address, when the request names one, equal to the key's address. A Single Key wallet has no fingerprint or account, so it passes `w` and `a` as true, and `m` is the requested address against its only address.
+- **Lensly, Solana and Algorand sign requests** (`app/src/main/java/app/lensly/ui/flow/VaultSignPorts.kt`). Only `w` is decided at the gate. `a` and `m` are passed as true, because the account and address are checked by `SolanaRequestCheck` and `AlgorandRequestCheck`, which the gate precedes.
+- **Lensly, Bitcoin sign request** (`app/src/main/java/app/lensly/app/WalletStore.kt`, `bitcoinReview`). `w` is that some input of the PSBT names the wallet's master fingerprint. `a` is that `BtcAccountSelection` returns an Account. A selection that refuses (`NoStoredAccount`, `NetworkMismatch`, `SeveralAccounts`) makes `a` false, and the rejection raises that refusal, so the owner sees the same reason as before. `m` is true, because a Bitcoin request names no address for the island to compare: the coins it spends are the selected Account's, and each input names the key that signs it. The check that several wallets of the vault claim the request stays at the gate, before the review, because it spans wallets and the island is per wallet.
+- **Lumio, EVM response** (`lumio/src/main/java/app/lumio/evm/EvmSend.kt`). `q` is the request ID equal to the request's. `v` is that the signature recovers to an address, and it is checked only after `encodeSigned` accepts the signature's form. `p` is the recovered address equal to the sending account.
+- **Lumio, Algorand response** (`lumio/src/main/java/app/lumio/send/algorand/AlgorandSend.kt`). `q` is the request ID equal to the request's. `v` is `AlgoSignedTxn.verify` of the signature over the transaction bytes, with the plan's signer. `p` is true when the answer names no public key, and otherwise that key equals the plan's signer.
+- **Lumio, Solana response** (`lumio/src/main/java/app/lumio/send/solana/SolanaSend.kt`). `q` is the request ID equal to the plan's. `v` is `Ed25519Signer.verify` against the plan's account key. `p` is true, because `v` is checked against the paired account's own key, so a valid signature is by the paired account.
+- **Lumio, Bitcoin response** (`lumio/src/main/java/app/lumio/btc/BtcSend.kt`, `signed`). `q` is that the answer's transaction ID, inputs, outputs and every input's previous output (script and amount, `BtcPsbt.spentOutputs`) equal the plan's. The previous outputs are those the plan's coins fix, so they are the stored account's. `v` is that `BtcPsbt.finalizeAndExtract` succeeds, which checks each signature against the previous outputs the answer carries. `p` is that every input's previous output script equals the plan's, so the signed inputs spend the stored account's coins. A `q` or `p` that fails refuses with "This signature is for a different transaction." before the signatures are checked. A `v` that fails keeps the words that finalizing gives.
+- The pair record is the source of the signer and address of each plan. Lensly's EVM signer checks `m` against the key it derives from the request's path.
+
+### Trusted Base
+
+The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds these entries of its own:
+
+- the secp256k1 public key recovery and the Ed25519 and Algorand signature verification of the libraries each chain uses;
+- the BIP32 derivation of the account keys and addresses;
+- the PSBT parser and the script interpreter that `BtcPsbt.finalizeAndExtract` runs;
+- the Kotlin computation of the facts above (tested, not proved).
+
+### Out of Scope
+
+- A MAC or a pairing ID. The released format has neither, and adding one changes the format. Without one, P2 and P3 rest on the signer and the request ID alone.
+- A Kani proof of the codec (P1). The codec is Kotlin with Brotli, and it is tested instead.
+
+### Status
+
+Proved: POST-1 to POST-4 and INV-1 to INV-2, for the acceptance rules. Routed through the island: the Lensly EVM sign request; the Lensly Solana, Algorand and Bitcoin sign requests; the Lumio EVM, Algorand, Solana and Bitcoin responses.
+
+Tested: the per-chain rejections listed under Verification Method, the generated-pairing round trip (P1), and the Bitcoin regressions of a previous output of another amount and of another account's script, which the code before this specification accepted and which are now refused.
+
+Not proved, and not tested as a property: P4, which holds by construction of the send plan.

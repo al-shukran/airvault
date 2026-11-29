@@ -215,6 +215,35 @@ class PairingCodecTest {
         assertTrue(refusalOf { PairingCodec.decode(smaller, null) }.isNotEmpty())
     }
 
+    /**
+     * A property over generated pairings, for FS-661 P1: each pairing is the realistic one with a random subset of its accounts, and random
+     * names, labels and groups, all drawn from a seed. Every pairing must decode to what was encoded. A failure names its seed.
+     */
+    @Test
+    fun generatedPairingsDecodeToWhatWasEncoded() {
+        val base = RealisticPairing.payload()
+        val letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 éßжд中"
+        val groups = listOf("Family", "Trading", "Cold", "Ünïcode")
+        fun text(random: Random, max: Int): String =
+            (0 until random.nextInt(1, max + 1)).map { letters[random.nextInt(letters.length)] }.joinToString("").trim().ifEmpty { "A" }
+        for (seed in 0 until 100) {
+            val random = Random(seed)
+            val accounts = base.accounts.filter { random.nextBoolean() }.ifEmpty { base.accounts.take(1) }.map { account ->
+                account.copy(
+                    name = text(random, 16),
+                    label = if (random.nextBoolean()) text(random, 12) else null,
+                    group = if (random.nextBoolean()) groups[random.nextInt(groups.size)] else null,
+                )
+            }
+            val payload = base.copy(accounts = accounts)
+            try {
+                assertSamePayload(payload, roundTrip(payload))
+            } catch (failure: AssertionError) {
+                throw AssertionError("The generated pairing of seed $seed does not decode to what was encoded: ${failure.message}", failure)
+            }
+        }
+    }
+
     private fun roundTrip(payload: PairingPayload): PairingPayload = PairingCodec.decode(PairingCodec.encode(payload, null), null)
 
     /** The payload with every account replaced by [transform]. */

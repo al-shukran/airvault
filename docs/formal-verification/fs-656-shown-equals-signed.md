@@ -77,6 +77,13 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 The coverage decision is proved: six harnesses over lists of at most four numbers, run nightly and not in the PR gate. The chain decoded sets are tested, not proved. The Bitcoin gap of #1816 is fixed: the version, each input's previous output and each input's sighash type are decoded, and each is excluded with a reason.
 
+The signed bytes are rebuilt from the covered fields for every fixture of these tests:
+
+- Algorand, `AlgoSignedBytesFromReviewTest` (`shared/src/test/java/app/lensly/core/algorand/AlgoSignedBytesFromReviewTest.kt`): the py-algorand-sdk vectors, and two transactions the review tests build (a payment with a lease, a group, a note and a close-to, and an opt-in with a lease and a group). The four vectors the review refuses are checked against their refusal reasons.
+- EVM, `EvmSignedBytesFromReviewTest` (`chains/evm/signer/src/test/kotlin/app/airvault/chains/evm/signer/EvmSignedBytesFromReviewTest.kt`): legacy, EIP-2930 and EIP-1559 transfers, the seven decoded calls, and an unknown call under the Warn policy.
+
+Not yet tested: EVM multicalls, registry steps, personal messages and typed data; Solana, whose signer has no message encoder; and Bitcoin, whose review tests carry no signed bytes and whose decoded set has no spent script.
+
 ## FS-656-P2 Row Values
 
 ### Purpose

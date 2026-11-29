@@ -6,6 +6,7 @@ import app.lensly.core.btc.BtcFixtures
 import app.lensly.core.btc.BtcNetwork
 import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.airvault.chains.bitcoin.signer.BtcReview
+import app.airvault.chains.bitcoin.signer.InputVerificationPolicy
 import app.airvault.chains.bitcoin.signer.toReview
 import app.airvault.core.model.Approval
 import app.airvault.core.model.ChainId
@@ -18,6 +19,9 @@ import com.sparrowwallet.hummingbird.UR
 import com.sparrowwallet.hummingbird.URDecoder
 import com.sparrowwallet.hummingbird.UREncoder
 import fr.acinq.bitcoin.Satoshi
+import fr.acinq.bitcoin.TxOut
+import fr.acinq.bitcoin.psbt.Input
+import fr.acinq.bitcoin.psbt.Psbt
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -112,6 +116,51 @@ class BtcSendRoundTripTest {
         val plan = planOf(account, coin, amount = 30_000L)
         val other = planOf(account, coin, amount = 31_000L)
         val answer = URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(other.psbt).ur)
+        val refusal = assertFailsWith<IllegalArgumentException> { BtcSend.signed(plan, answer) }
+        assertEquals("This signature is for a different transaction.", refusal.message)
+    }
+
+    /** [psbt] with the previous output of its one input replaced by [previous], as a wallet that states that output would send it. */
+    private fun withPreviousOutput(psbt: Psbt, previous: TxOut): Psbt = psbt.copy(
+        inputs = psbt.inputs.map { input -> (input as Input.WitnessInput.PartiallySignedWitnessInput).copy(txOut = previous) },
+    )
+
+    /**
+     * A signature over a previous output that states another amount than the coin does. The unsigned transaction is the plan's, and the
+     * signature verifies under the stated output, so Lumio must refuse it before it finalizes the answer.
+     */
+    @Test
+    fun aSignatureOverAPreviousOutputOfAnotherAmountIsRefused() {
+        val (account, coin) = funded(ScriptType.NATIVE_SEGWIT)
+        val plan = planOf(account, coin)
+        val real = coin.previous.txOut[0]
+        val request = BtcFixtures.psbt(listOf(BtcFixtures.Spend(coin.previous, account, 0, 0)), plan.tx.txOut, withPreviousTransaction = false)
+        val forged = withPreviousOutput(request, TxOut(Satoshi(real.amount.sat + 1), real.publicKeyScript))
+        val signer = BtcFixtures.signerOf(account, PairFixtures.seed, inputPolicy = InputVerificationPolicy.SEGWIT_WITNESS_UTXO_WITH_WARNING)
+        // The owner ticks the unverified amounts, as the review asks, before Lensly signs an amount it cannot check.
+        val answer = URDecoder.decode(signer.sign(forged, unverifiedAmountsConfirmed = true).ur)
+
+        val refusal = assertFailsWith<IllegalArgumentException> { BtcSend.signed(plan, answer) }
+        assertEquals("This signature is for a different transaction.", refusal.message)
+    }
+
+    /**
+     * A signature by a key of another account over the script of that account, on the coin the plan spends. The signature verifies under the
+     * stated output, but the key is not the stored account's, so Lumio must refuse it.
+     */
+    @Test
+    fun aSignatureByAnotherAccountOverItsOwnScriptOnThePlannedCoinIsRefused() {
+        val (account, coin) = funded(ScriptType.NATIVE_SEGWIT)
+        val plan = planOf(account, coin)
+        val other = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1)
+        val real = coin.previous.txOut[0]
+        val otherScript = BtcFixtures.funding(other, 0, 0, real.amount.sat).txOut[0].publicKeyScript
+        val request = BtcFixtures.psbt(listOf(BtcFixtures.Spend(coin.previous, other, 0, 0)), plan.tx.txOut, withPreviousTransaction = false)
+        val forged = withPreviousOutput(request, TxOut(real.amount, otherScript))
+        val signer = BtcFixtures.signerOf(other, PairFixtures.seed, inputPolicy = InputVerificationPolicy.SEGWIT_WITNESS_UTXO_WITH_WARNING)
+        // The owner ticks the unverified amounts, as the review asks, before Lensly signs an amount it cannot check.
+        val answer = URDecoder.decode(signer.sign(forged, unverifiedAmountsConfirmed = true).ur)
+
         val refusal = assertFailsWith<IllegalArgumentException> { BtcSend.signed(plan, answer) }
         assertEquals("This signature is for a different transaction.", refusal.message)
     }

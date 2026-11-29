@@ -400,7 +400,7 @@ class SignFlowAlgorandTest {
         }
     }
 
-    private companion object {
+    internal companion object {
         const val WALLET = "algorand-wallet"
 
         /** A path of Bitcoin's coin type, which no Algorand key scope covers. */

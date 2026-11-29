@@ -6,7 +6,7 @@
 
 A chain app asks the core to derive or sign a key under a path, and names a curve. The core allows the request only when a key scope of the app on that curve covers the path. That decision is the run-time check in `ScopedKeyAccess` (`core/signer-api/src/main/kotlin/app/airvault/core/signer/ScopedKeyAccess.kt`). It is now decided by the island `allows` in `islands/src/scope.rs`, which Kani proves.
 
-This specification covers #657 property 2 for the core layer: no request reaches a key outside its allowed path range or on the wrong curve. The other three properties of #657 are structural, and Out of Scope lists what guards each one today.
+This specification covers #657 property 2 for the core layer: no request reaches a key outside its allowed path range or on the wrong curve. Property 1 is guarded at registry construction by tests (see Guarded at Registry Construction). Properties 3 and 4 are structural (see Out of Scope).
 
 ### State
 
@@ -95,13 +95,23 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 - the JNI slot numbers of the three functions named under Assumptions, which the JVM tests check;
 - the Kotlin encoder, which is tested, not proved.
 
+### Guarded at Registry Construction (Tests, Not Proved)
+
+#657 property 1, a chain app requests only paths of its own blockchain, is guarded when `ChainRegistry` loads an app. The guard is tested, not proved. Each check refuses the manifest, and each has tests in `core/model/src/test/kotlin/app/airvault/core/model/ChainRegistryTest.kt`:
+
+- Coin type: `checkKeyScope` requires each coin-type level to be hardened and to name one of the app's own networks' `slip44` values (spec 2.2, rule 2). Test: `rejectsKeyPathsThatBreakRulesOneToFour`.
+- Curve: `checkCurves` requires each key scope to use a curve that its networks' namespace allows. The table is `CURVES_BY_NAMESPACE` in `ChainRegistry.kt`: SECP256K1 for `bip122` and `eip155`, ED25519_SLIP10 for `solana`, and ED25519_BIP32 for `algorand`. A namespace missing from the table is refused. Tests: `rejectsAKeyScopeOnTheCurveOfAnotherNamespace` and `rejectsANamespaceWithNoKeyCurve`.
+- Purpose: `checkKeyScope` requires the purpose level, level 0 of each path, to be hardened and one of 44, 49, 84 or 86. Test: `rejectsAPurposeLevelOutsideBip44To86`.
+- Overlap: `checkSharedKeys` refuses overlapping prefixes on one curve between two apps unless one lists the other in `sharesKeysWith` (spec 2.2, rule 5). Test: `rejectsOverlappingKeysOnOneCurveUnlessTheAppsLinkThem`.
+
+The four installed manifests (Bitcoin, EVM, Solana and Algorand) pass these checks. `ConformanceKitTest.everySignerPassesTheManifestChecks` runs each one through the registry.
+
 ### Out of Scope
 
-- #657 property 1, a chain app requests only paths of its own blockchain. It is structural. Today the manifest checks of `ChainRegistry` guard it. `checkKeyScope` requires each coin-type level to be hardened and to name one of the app's own networks, and `checkSharedKeys` refuses overlapping prefixes on one curve between two apps unless they share keys (spec 2.2, rules 1 to 5). Those checks run when the registry loads an app. They are not machine-checked here.
 - #657 property 3, no chain app obtains raw private key bytes, the seed or the mnemonic. It is structural. Today the `KeyAccess` interface returns public keys and signatures. It gives private key bytes only inside `withPrivateKey`, which requires `Capability.RAW_PRIVATE_KEY` and zeroes the bytes when the block returns (KeyAccess.kt).
 - #657 property 4, only the core signs, and only the approved request. It is structural. Today `ScopedKeyAccess` checks each of its five key methods before it delegates (`ScopedKeyAccessTest`), and the chain signers take the `Approval` of the request they sign.
 - The derivation and signing arithmetic of each curve (BIP-32, SLIP-10, secp256k1 and Ed25519). It is not in this island.
 
 ### Status
 
-Partly proved. Property 2 is proved for the core check: POST-1 to POST-5 and INV-1 and INV-2 hold within the bounds above, and six harnesses report VERIFIED. Properties 1, 3 and 4 are structural and are listed under Out of Scope. The `kani` step of the `ci` workflow reruns the proofs on every change to `islands/`.
+Partly proved. Property 2 is proved for the core check: POST-1 to POST-5 and INV-1 and INV-2 hold within the bounds above, and six harnesses report VERIFIED. Property 1 is guarded at registry construction by tests, not proved. Properties 3 and 4 are structural and are listed under Out of Scope. The `kani` step of the `ci` workflow reruns the proofs on every change to `islands/`.

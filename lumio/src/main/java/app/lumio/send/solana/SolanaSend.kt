@@ -1,6 +1,7 @@
 package app.lumio.send.solana
 
 import app.airvault.chains.solana.signer.SolCluster
+import app.airvault.core.islands.Islands
 import app.airvault.chains.solana.wallet.SolanaWallet
 import app.airvault.chains.solana.signer.SolSignRequest
 import app.airvault.chains.solana.signer.SolSignType
@@ -294,8 +295,14 @@ object SolanaSend {
             is SolSignature.Result.Ok -> decoded.signature
             is SolSignature.Result.Rejected -> throw IllegalArgumentException("This code is not a signature from Lensly.")
         }
-        require(answer.requestId.contentEquals(plan.requestId)) { "This signature is for a different request." }
-        require(Ed25519Signer.verify(plan.account.key, plan.message, answer.signature)) {
+        val reasons = Islands.acceptResponse(
+            answersThisRequest = answer.requestId.contentEquals(plan.requestId),
+            // The signature is checked against the account's own key, so a valid signature is by the paired account.
+            signatureVerifies = Ed25519Signer.verify(plan.account.key, plan.message, answer.signature),
+            signerIsPairedAccount = true,
+        )
+        require((reasons and Islands.OTHER_REQUEST) == 0) { "This signature is for a different request." }
+        require((reasons and Islands.BAD_SIGNATURE) == 0) {
             "This signature does not match the account. Scan the signature that Lensly shows for this send."
         }
         return SolanaSignedSend(
