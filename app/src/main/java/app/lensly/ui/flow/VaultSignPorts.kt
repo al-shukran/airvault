@@ -19,9 +19,12 @@ import app.airvault.core.model.Approval
 import app.airvault.core.model.AppId
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.Curve
+import app.airvault.core.islands.Islands
 import app.airvault.core.signer.AppRequest
+import app.airvault.core.signer.EcdsaSignature
 import app.airvault.core.signer.KeyAccess
 import app.airvault.core.signer.Path
+import app.airvault.core.signer.PublicKey
 import app.airvault.core.signer.SignerRef
 import app.airvault.core.signer.ScopedKeyAccess
 import app.airvault.core.signer.SignerApp
@@ -219,7 +222,10 @@ internal class VaultSignPorts(
         val masterFingerprint = wallet.masterFingerprint ?: return@withContext AppPrepared.Refused(ALGORAND_NO_ACCOUNTS)
         val sourceFingerprint = request.sourceFingerprint
             ?: return@withContext AppPrepared.Refused("The request does not say which wallet it is for")
-        if (sourceFingerprint != masterFingerprint) return@withContext AppPrepared.Refused("This request is for a different wallet")
+        // The wallet is the only fact this gate decides. The account and the address are checked by the Algorand request check.
+        if (Islands.acceptRequest(sourceFingerprint == masterFingerprint, accountKnown = true, addressMatches = true) != Islands.ACCEPT) {
+            return@withContext AppPrepared.Refused("This request is for a different wallet")
+        }
         val keys = readWallet { WalletStore(it).algorandKeys(walletId) }
         val checked = guardedCheck(ALGORAND_UNREADABLE, { AlgorandRequestCheck.Result.Refused(it) }) {
             AlgorandRequestCheck.check(request, keys, AsaCatalogHolder.get(context))
@@ -262,7 +268,10 @@ internal class VaultSignPorts(
         val masterFingerprint = wallet.masterFingerprint ?: return@withContext AppPrepared.Refused(SOLANA_NO_ACCOUNTS)
         val sourceFingerprint = request.sourceFingerprint
             ?: return@withContext AppPrepared.Refused("The request does not say which wallet it is for")
-        if (sourceFingerprint != masterFingerprint) return@withContext AppPrepared.Refused("This request is for a different wallet")
+        // The wallet is the only fact this gate decides. The account and the address are checked by the Solana request check.
+        if (Islands.acceptRequest(sourceFingerprint == masterFingerprint, accountKnown = true, addressMatches = true) != Islands.ACCEPT) {
+            return@withContext AppPrepared.Refused("This request is for a different wallet")
+        }
         val keys = readWallet { WalletStore(it).solanaKeys(walletId) }
         val unknownCalls = readWallet { SettingsStore(it).load().unknownCallPolicy }
         val checked = guardedCheck(SOLANA_UNREADABLE, { SolanaRequestCheck.Result.Refused(it) }) {
@@ -407,7 +416,8 @@ internal class VaultSignPorts(
             if (!approval.approves(ready.request.canonicalBytes())) throw IllegalArgumentException(NOT_THE_APPROVED_REQUEST)
             val signer = signerOfApp(session, ready.request.header.app) ?: throw IllegalArgumentException(UNKNOWN_REQUEST)
             val response = WalletStore(session).withKeys(ready.walletId) { keys ->
-                signer.sign(ready.request, approval, reviewedKeys(session, ready, ScopedKeyAccess(signer.manifest.keys, keys)))
+                val scoped = ScopedKeyAccess(signer.manifest.keys, keys, signer.manifest.capabilities)
+                signer.sign(ready.request, approval, reviewedKeys(session, ready, scoped))
             }
             partsOf(framesOf(UR(response.urType, response.cbor), DEFAULT_MAX_FRAGMENT))
         } catch (e: CancellationException) {
@@ -544,8 +554,29 @@ internal class VaultSignPorts(
  * stores for the reviewed account: a key that is not [stored] signs nothing.
  */
 internal class StoredKeyAccess(private val keys: KeyAccess, private val stored: ByteArray) : KeyAccess by keys {
+    override fun publicKey(curve: Curve, path: Path): PublicKey = keys.publicKey(curve, path).also { requireStored(it.bytes) }
+
+    override fun signEcdsaSecp256k1(path: Path, digest32: ByteArray): EcdsaSignature {
+        requireStored(keys.publicKey(Curve.SECP256K1, path).bytes)
+        return keys.signEcdsaSecp256k1(path, digest32)
+    }
+
+    override fun signSchnorrBip340(path: Path, digest32: ByteArray, tweak: ByteArray?): ByteArray {
+        requireStored(keys.publicKey(Curve.SECP256K1, path).bytes)
+        return keys.signSchnorrBip340(path, digest32, tweak)
+    }
+
     override fun signEd25519(curve: Curve, path: Path, message: ByteArray): ByteArray {
-        if (!keys.publicKey(curve, path).bytes.contentEquals(stored)) throw IllegalArgumentException(SOLANA_KEY_MISMATCH)
+        requireStored(keys.publicKey(curve, path).bytes)
         return keys.signEd25519(curve, path, message)
+    }
+
+    override fun <T> withPrivateKey(curve: Curve, path: Path, block: (ByteArray) -> T): T {
+        requireStored(keys.publicKey(curve, path).bytes)
+        return keys.withPrivateKey(curve, path, block)
+    }
+
+    private fun requireStored(key: ByteArray) {
+        if (!key.contentEquals(stored)) throw IllegalArgumentException(SOLANA_KEY_MISMATCH)
     }
 }

@@ -8,8 +8,8 @@ name: nightly
 # tests), and `screenshots`, `fuzz` and `emulator` need it, so a master that does not lint or compile stops there. On a master
 # push only `build` and then `screenshots` run: one job at a time. `screenshots` re-records the Roborazzi goldens on the Linux
 # runner (the image they must come from), and a changed golden goes to the goldens-refresh pull request for review rather than
-# failing the run. `full` (the R8 build and OWASP), `fuzz` (real fuzzing) and `emulator` (instrumented tests and benchmarks)
-# are schedule-only. A scheduled run on an unchanged master runs `full` only (`changes`).
+# failing the run. `full` (the R8 build and OWASP), `fuzz` (real fuzzing), `emulator` (instrumented tests and benchmarks) and
+# `kani` (every Kani proof) are schedule-only. A scheduled run on an unchanged master runs `full` only (`changes`).
 #
 # Nightly saves no build cache: its setup-gradle steps run with cache-disabled or cache-read-only. `build` saves the dependency
 # cache only on a miss, under the key ci.yml uses.
@@ -434,12 +434,37 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # Every Kani proof of the islands (islands/), the slow ones included. The pull request gate (ci.yml, `kani`) leaves out the harnesses
+  # listed in islands/kani-nightly.txt, so this job reruns them. It restores Kani by the key ci.yml uses and saves nothing: a cache
+  # miss installs Kani for this run only. A scheduled run skips it when master has not changed, as it skips `build`.
+  kani:
+    needs: changes
+    if: ${{ !cancelled() && github.event_name != 'push' && needs.changes.outputs.skip != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore Kani
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.kani
+            ~/.cargo/bin/cargo-kani
+            ~/.cargo/bin/kani*
+          key: kani-0.68.0-${{ runner.os }}
+
+      - name: Kani, every harness
+        run: scripts/ci/run-step.sh kani-full
+
   report:
     # Guideline 2.5: one issue per failing check, named for the check. A run that fails a check with an open issue comments on
     # that issue instead. This one job reads the needs results, so parallel failures cannot open several issues.
     # Only master reports: a manual run on a branch cannot restore master's dependency cache once the branch changes a Gradle file
     # (fuzz fails on that miss by design), and it checks code that is not on master, so its failures are not master's.
-    needs: [build, full, screenshots, fuzz, emulator]
+    needs: [build, full, screenshots, fuzz, emulator, kani]
     if: failure() && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 5

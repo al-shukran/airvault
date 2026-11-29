@@ -35,7 +35,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
- * Debug-only demo data mode. `adb shell am start -n app.lumio/.MainActivity --ez debugDemoData true --es debugScreen p1-00` swaps every network
+ * Debug-only demo data mode. `adb shell am start -n app.lumio/.DebugDemoActivity --ez debugDemoData true --es debugScreen p1-00` swaps every network
  * source for the fixtures of the approved mockups (see [DemoProvider]) and opens the mockup frame `p1-00` directly. The extra `debugProfile`
  * (`full`, `empty`, `offline`, `error`, `slow`) changes how the sources answer. It works on an emulator only, as [DebugDemoSeed] does.
  *

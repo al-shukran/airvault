@@ -1,5 +1,6 @@
 package app.airvault.core.model
 
+import app.airvault.core.islands.Islands
 import java.math.BigDecimal
 import java.math.BigInteger
 
@@ -159,11 +160,27 @@ fun Review.unaccounted(): Set<FieldPath> {
 }
 
 /**
+ * The number of decoded fields that no row shows and no exclusion names, as the coverage island counts them (islands/src/coverage.rs).
+ * Each field of the review gets a number, assigned in the order the review names the fields, so the island compares numbers. Zero when
+ * every decoded field is accounted for.
+ */
+fun Review.uncoveredCount(): Int {
+    val numbers = HashMap<FieldPath, Int>()
+    fun numberOf(field: FieldPath): Int = numbers.getOrPut(field) { numbers.size }
+    val shown = facts + sections.flatMap { it.rows } + listOfNotNull(network.row)
+    return Islands.coverageUncovered(
+        decoded = coverage.decoded.map(::numberOf).toIntArray(),
+        shown = shown.mapNotNull { it.field?.let(::numberOf) }.toIntArray(),
+        excluded = coverage.excluded.keys.map(::numberOf).toIntArray(),
+    )
+}
+
+/**
  * The review checked for what stops it being signed (spec 3.2). A warning that [stopsSigning] is a BLOCK, so the screen refuses it as it refuses
- * any block. A decoded field no row shows adds a BLOCK warning of its own.
+ * any block. A decoded field no row shows adds a BLOCK warning of its own, and [uncoveredCount] decides whether one is due.
  */
 fun Review.checked(): Review {
     val stopped = warnings.map { if (it.stopsSigning) it.copy(level = Danger.BLOCK) else it }
-    if (unaccounted().isEmpty()) return copy(warnings = stopped)
+    if (uncoveredCount() == 0) return copy(warnings = stopped)
     return copy(warnings = stopped + Warning(Danger.BLOCK, "coverage", "This request has fields the app did not show.", null))
 }

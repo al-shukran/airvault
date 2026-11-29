@@ -5,8 +5,9 @@ import java.nio.file.Files
 
 /**
  * The Rust islands in islands/ (crate `airvault-islands`), called through hand-written JNI. Each island holds one decision that Kani
- * proves, in its own file under islands/src/ (fee.rs, vault.rs, scope.rs and steps.rs). This object only passes the inputs across and reads the
- * answer back. The native library is packaged by each app's build, and the JVM unit tests load the host build.
+ * proves, in its own file under islands/src/ (fee.rs, transport.rs, vault.rs, scope.rs, steps.rs and coverage.rs). This object only
+ * passes the inputs across and reads the answer back. The native library is packaged by each app's build, and the JVM unit tests load
+ * the host build.
  */
 object Islands {
     /** Bit 0 of [btcFeeWarnings]: the fee rate is above the limit. */
@@ -14,6 +15,27 @@ object Islands {
 
     /** Bit 1 of [btcFeeWarnings]: the fee share is above the limit. */
     const val HIGH_FEE_SHARE = 2
+
+    /** The result of [acceptRequest] and [acceptResponse] for an accepted message: no reason is set. */
+    const val ACCEPT = 0
+
+    /** Bit 0 of [acceptRequest]: the request names another wallet than this one. */
+    const val DIFFERENT_WALLET = 1
+
+    /** Bit 1 of [acceptRequest]: the derivation path names no account of this wallet. */
+    const val UNKNOWN_ACCOUNT = 2
+
+    /** Bit 2 of [acceptRequest]: the address the request names is not the address of its account. */
+    const val ADDRESS_MISMATCH = 4
+
+    /** Bit 0 of [acceptResponse]: the signature answers another request. */
+    const val OTHER_REQUEST = 1
+
+    /** Bit 1 of [acceptResponse]: the signature does not verify over the bytes it signs. */
+    const val BAD_SIGNATURE = 2
+
+    /** Bit 2 of [acceptResponse]: the signer is not the paired account. */
+    const val NOT_PAIRED_ACCOUNT = 4
 
     /** The answer of [beforePassword] and [afterWrongTry] that lets the attempt go on. */
     const val PROCEED = 0
@@ -46,6 +68,20 @@ object Islands {
     external fun btcFeeWarnings(rate: Int, share: Int, fee: Long, paid: Long, vsize: Long): Int
 
     /**
+     * Whether a sign request on Lensly is accepted: [ACCEPT], or the reasons [DIFFERENT_WALLET], [UNKNOWN_ACCOUNT] and
+     * [ADDRESS_MISMATCH]. The rule is in islands/src/transport.rs. A fact that does not apply to a chain is passed as true.
+     */
+    @JvmStatic
+    external fun acceptRequest(walletMatches: Boolean, accountKnown: Boolean, addressMatches: Boolean): Int
+
+    /**
+     * Whether a signature that answers a request on Lumio is accepted: [ACCEPT], or the reasons [OTHER_REQUEST], [BAD_SIGNATURE] and
+     * [NOT_PAIRED_ACCOUNT]. The rule is in islands/src/transport.rs. A fact that does not apply to a chain is passed as true.
+     */
+    @JvmStatic
+    external fun acceptResponse(answersThisRequest: Boolean, signatureVerifies: Boolean, signerIsPairedAccount: Boolean): Int
+
+    /**
      * Before the password is checked: [ERASE] when the header or the key file does not verify, or when [failures] is the tamper count;
      * otherwise [PROCEED]. The rules are those of `FailureDelay`; the proof in islands/src/vault.rs holds for every input.
      */
@@ -75,7 +111,8 @@ object Islands {
      * Whether the steps of one whitelisted call may be shown, as the reasons in islands/src/steps.rs: 0 when they may, and otherwise the
      * bits of the reasons they may not. [decoded] holds the id of every value the call decodes, [consumed] the ids its steps read, [exempt]
      * the ids its steps leave unshown with a reason, [lineCount] the number of step lines, and [warningCount] the number of their
-     * warnings. [described] is false when no describer produced the steps. The proof there holds for every input.
+     * warnings. [described] is false when no describer produced the steps. The proof there holds for lists of up to four ids each, and
+     * for every count.
      */
     @JvmStatic
     external fun stepsCheck(
@@ -86,4 +123,12 @@ object Islands {
         warningCount: Int,
         described: Boolean,
     ): Int
+
+    /**
+     * The number of fields a review leaves unaccounted for: each id in [decoded] that is in neither [shown] nor [excluded], counted once.
+     * Zero means every decoded field is shown or excluded. Kotlin numbers the fields of one review. The proof in islands/src/coverage.rs
+     * holds for lists of up to four numbers each.
+     */
+    @JvmStatic
+    external fun coverageUncovered(decoded: IntArray, shown: IntArray, excluded: IntArray): Int
 }

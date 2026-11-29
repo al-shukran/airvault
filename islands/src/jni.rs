@@ -1,9 +1,9 @@
 //! The JNI exports of the islands: the only code that sees the Java side. They decide nothing. Each export passes its values to the
-//! island function of the same name and returns the answer. The symbol is `Java_<package>_<class>_<method>` for the static native
-//! method `app.airvault.core.islands.Islands.<method>`, so its first two arguments are the JNI environment and the class.
+//! island function of the same name and returns the answer. The symbol is `Java_<package>_<class>_<method>` for a static native method
+//! of `app.airvault.core.islands.Islands`, so the first two arguments are the JNI environment and the class. A `jboolean` is a `u8`.
 //!
-//! `keyScopeAllows` and `stepsCheck` are the exceptions to "the same name": they copy their arrays out of the JVM, through the JNI function
-//! table, and pass them to `scope::allows` and `steps::check`.
+//! `keyScopeAllows`, `stepsCheck` and `coverageUncovered` are the exceptions to "the same name": each copies its arrays out of the JVM,
+//! through the JNI function table, and passes them to `scope::allows`, `steps::check` and `coverage::uncovered`.
 use core::ffi::c_void;
 
 #[no_mangle]
@@ -17,6 +17,36 @@ pub extern "system" fn Java_app_airvault_core_islands_Islands_btcFeeWarnings(
     vsize: i64,
 ) -> i32 {
     crate::fee::warnings(rate, share, fee, paid, vsize) as i32
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_airvault_core_islands_Islands_acceptRequest(
+    _env: *mut core::ffi::c_void,
+    _class: *mut core::ffi::c_void,
+    wallet_matches: u8,
+    account_known: u8,
+    address_matches: u8,
+) -> i32 {
+    crate::transport::accept_request(
+        wallet_matches != 0,
+        account_known != 0,
+        address_matches != 0,
+    ) as i32
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_airvault_core_islands_Islands_acceptResponse(
+    _env: *mut core::ffi::c_void,
+    _class: *mut core::ffi::c_void,
+    answers_this_request: u8,
+    signature_verifies: u8,
+    signer_is_paired_account: u8,
+) -> i32 {
+    crate::transport::accept_response(
+        answers_this_request != 0,
+        signature_verifies != 0,
+        signer_is_paired_account != 0,
+    ) as i32
 }
 
 /// A Kotlin `Boolean` crosses as a `jboolean`, an unsigned byte that is 0 or 1.
@@ -142,4 +172,24 @@ unsafe fn copy_longs(env: *mut c_void, array: *mut c_void) -> Option<Vec<u64>> {
     let mut elements = vec![0i64; usize::try_from(length).ok()?];
     function::<LongArrayRegionFn>(env, GET_LONG_ARRAY_REGION)(env, array, 0, length, elements.as_mut_ptr());
     Some(elements.into_iter().map(|element| element as u64).collect())
+}
+
+/// The number of fields a review leaves unaccounted for (islands/src/coverage.rs). Each array is a Java `int[]` of field numbers.
+///
+/// # Safety
+///
+/// The JVM calls this with a live JNI environment and array references of the calling thread, as for `keyScopeAllows`.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_coverageUncovered(
+    env: *mut c_void,
+    _class: *mut c_void,
+    decoded: *mut c_void,
+    shown: *mut c_void,
+    excluded: *mut c_void,
+) -> i32 {
+    // A null array cannot be checked, so nothing is accounted for: the review is blocked, never signed.
+    let (Some(decoded), Some(shown), Some(excluded)) = (copy_ints(env, decoded), copy_ints(env, shown), copy_ints(env, excluded)) else {
+        return i32::MAX;
+    };
+    crate::coverage::uncovered(&decoded, &shown, &excluded).min(i32::MAX as u32) as i32
 }

@@ -41,7 +41,7 @@ adb -s "$serial" shell pm grant "$PKG" android.permission.CAMERA >/dev/null 2>&1
 # The seed logs under its own tag. The log is cleared first, so only this launch's lines are read.
 adb -s "$serial" logcat -c
 start="$(date +%s)"
-output="$(adb -s "$serial" shell am start -n "$PKG/.MainActivity" --es debugDemoSeed "'$DEMO_MNEMONIC'")"
+output="$(adb -s "$serial" shell am start -n "$PKG/.DebugDemoActivity" --es debugDemoSeed "'$DEMO_MNEMONIC'")"
 case "$output" in
     *Error*) echo "emu-ready: launch failed on $serial: $output" >&2; exit 1 ;;
 esac
