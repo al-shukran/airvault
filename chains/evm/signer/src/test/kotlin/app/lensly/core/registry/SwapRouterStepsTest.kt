@@ -233,7 +233,7 @@ class SwapRouterStepsTest {
     }
 
     @Test
-    fun aSwapWithAPriceLimitIsShownAsUnreadable() {
+    fun aSwapWithAPriceLimitWarnsAsUnreadable() {
         // The USDT to USDC swap of the vector, with a price limit set. The limit can stop the swap before its amount is spent.
         val args = singlePoolArgs(
             USDT,
@@ -249,12 +249,12 @@ class SwapRouterStepsTest {
             CallSteps.describe(STEP_REGISTRY, 1, SWAP_ROUTER, EXACT_INPUT_SINGLE, EXACT_INPUT_SINGLE_SIG, SENDER_EXACT_INPUT_SINGLE, BigInteger.ZERO, args),
         )
 
-        assertEquals(listOf(UNREADABLE_CALL), steps.lines)
-        assertEquals(emptyList(), steps.warnings)
+        assertEquals(emptyList(), steps.lines)
+        assertEquals(listOf(UNREADABLE_CALL), steps.warnings)
     }
 
     @Test
-    fun aFeeWiderThanAUint24IsShownAsUnreadable() {
+    fun aFeeWiderThanAUint24WarnsAsUnreadable() {
         val args = singlePoolArgs(
             USDT,
             USDC,
@@ -269,8 +269,8 @@ class SwapRouterStepsTest {
             CallSteps.describe(STEP_REGISTRY, 1, SWAP_ROUTER, EXACT_INPUT_SINGLE, EXACT_INPUT_SINGLE_SIG, SENDER_EXACT_INPUT_SINGLE, BigInteger.ZERO, args),
         )
 
-        assertEquals(listOf(UNREADABLE_CALL), steps.lines)
-        assertEquals(emptyList(), steps.warnings)
+        assertEquals(emptyList(), steps.lines)
+        assertEquals(listOf(UNREADABLE_CALL), steps.warnings)
     }
 
     @Test

@@ -87,7 +87,8 @@ class StepLedgerTest {
 
     /** The rule of islands/src/steps.rs, written again here so that the island is checked against a second reading of it. */
     private fun reference(decoded: IntArray, consumed: IntArray, exempt: IntArray, lines: Int, warnings: Int, described: Boolean): Int {
-        val unaccounted = decoded.any { it !in consumed && it !in exempt }
+        val warningsOnly = lines == 0 && warnings >= 1
+        val unaccounted = !warningsOnly && decoded.any { it !in consumed && it !in exempt }
         val unknown = (consumed + exempt).any { it !in decoded }
         val noLines = lines == 0 && warnings == 0
         return (if (!described) notDescribed else 0) or (if (noLines) 2 else 0) or (if (unaccounted) unread else 0) or

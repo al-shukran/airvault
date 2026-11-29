@@ -10,7 +10,7 @@ pub const NOT_DESCRIBED: u32 = 1;
 /// The steps have neither a line nor a warning, so the call would show nothing.
 pub const NO_LINES: u32 = 2;
 
-/// A decoded value is neither read by the steps nor exempt.
+/// A decoded value is neither read by the steps nor exempt. Steps that are warnings with no line show no value, so they are not checked.
 pub const UNREAD: u32 = 4;
 
 /// A read or exempt id is not one of the decoded values.
@@ -19,7 +19,7 @@ pub const UNKNOWN_ID: u32 = 8;
 /// 0 when the steps of the call may be shown. Otherwise the bits of the reasons they may not: [NOT_DESCRIBED], [NO_LINES], [UNREAD] and
 /// [UNKNOWN_ID]. `decoded` holds the id of every decoded value, `consumed` the ids the steps read, and `exempt` the ids the steps leave
 /// unshown with a reason. `line_count` is the number of step lines, `warning_count` the number of their warnings, and `described` says
-/// whether a describer produced the steps.
+/// whether a describer produced the steps. Steps that are warnings with no line show no value, so [UNREAD] is not set for them.
 pub fn check(decoded: &[u32], consumed: &[u32], exempt: &[u32], line_count: u32, warning_count: u32, described: bool) -> u32 {
     let mut reasons = 0;
     if !described {
@@ -28,7 +28,8 @@ pub fn check(decoded: &[u32], consumed: &[u32], exempt: &[u32], line_count: u32,
     if line_count == 0 && warning_count == 0 {
         reasons |= NO_LINES;
     }
-    if !all_in_either(decoded, consumed, exempt) {
+    let warnings_only = line_count == 0 && warning_count >= 1;
+    if !warnings_only && !all_in_either(decoded, consumed, exempt) {
         reasons |= UNREAD;
     }
     if !(all_in(consumed, decoded) && all_in(exempt, decoded)) {
@@ -113,6 +114,16 @@ mod tests {
     }
 
     #[test]
+    fn warnings_without_lines_are_kept_even_when_a_value_is_unread() {
+        assert_eq!(check(&[0, 1], &[0], &[], 0, 1, true), 0);
+    }
+
+    #[test]
+    fn an_unread_value_next_to_a_line_is_refused_even_with_a_warning() {
+        assert_eq!(check(&[0, 1], &[0], &[], 1, 1, true), UNREAD);
+    }
+
+    #[test]
     fn a_call_no_describer_matched_is_refused_even_with_no_values() {
         assert_eq!(check(&[], &[], &[], 0, 0, false), NOT_DESCRIBED | NO_LINES);
     }
@@ -188,8 +199,8 @@ mod proofs {
         ok
     }
 
-    /// (a) POST-1: the answer is 0 exactly when the steps are described, have a line or a warning, read or exempt every decoded value,
-    /// and name no other id.
+    /// (a) POST-1: the answer is 0 exactly when the steps are described, have a line or a warning, name no other id, and read or exempt
+    /// every decoded value unless they are warnings with no line.
     #[kani::proof]
     #[kani::unwind(6)]
     fn zero_exactly_when_every_condition_holds() {
@@ -198,14 +209,15 @@ mod proofs {
         let (exempt, e) = any_ids();
         let (lines, warnings, described): (u32, u32, bool) = (kani::any(), kani::any(), kani::any());
         let (decoded, consumed, exempt) = (&decoded[..n], &consumed[..c], &exempt[..e]);
+        let warnings_only = lines == 0 && warnings >= 1;
         let ok = described
             && (lines >= 1 || warnings >= 1)
-            && every_decoded_is_read_or_exempt(decoded, consumed, exempt)
+            && (warnings_only || every_decoded_is_read_or_exempt(decoded, consumed, exempt))
             && every_read_or_exempt_is_decoded(decoded, consumed, exempt);
         assert_eq!(check(decoded, consumed, exempt, lines, warnings, described) == 0, ok);
     }
 
-    /// (b1) POST-2: UNREAD is set exactly when a decoded value is neither read nor exempt.
+    /// (b1) POST-2: UNREAD is set exactly when a decoded value is neither read nor exempt, and the steps are not warnings with no line.
     #[kani::proof]
     #[kani::unwind(6)]
     fn unread_is_set_exactly_when_a_decoded_value_is_unaccounted() {
@@ -215,7 +227,8 @@ mod proofs {
         let (lines, warnings, described): (u32, u32, bool) = (kani::any(), kani::any(), kani::any());
         let (decoded, consumed, exempt) = (&decoded[..n], &consumed[..c], &exempt[..e]);
         let reasons = check(decoded, consumed, exempt, lines, warnings, described);
-        assert_eq!(reasons & UNREAD != 0, !every_decoded_is_read_or_exempt(decoded, consumed, exempt));
+        let warnings_only = lines == 0 && warnings >= 1;
+        assert_eq!(reasons & UNREAD != 0, !warnings_only && !every_decoded_is_read_or_exempt(decoded, consumed, exempt));
     }
 
     /// (b2) POST-2: each of the other reason bits is set for its own cause, and no bit outside the four is ever set.
