@@ -67,11 +67,19 @@ class AssetFrameTest {
     private var primary = Color.Unspecified
     private var allTaps = 0
 
-    private fun show(held: CoinHeld? = HELD, priceOnly: Boolean = false, senders: Boolean = true, range: ChartFrame = ChartFrame.D1, priceText: String? = "$4,285.70") {
+    private fun show(
+        held: CoinHeld? = HELD,
+        priceOnly: Boolean = false,
+        senders: Boolean = true,
+        range: ChartFrame = ChartFrame.D1,
+        priceText: String? = "$4,285.70",
+        density: Float = 3f,
+        fontScale: Float = 1f,
+    ) {
         logoSizes.clear()
         allTaps = 0
         compose.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(3f)) {
+            CompositionLocalProvider(LocalDensity provides Density(density, fontScale)) {
                 ClearAirTheme {
                     val palette = LocalClearAirPalette.current
                     paper = palette.background
@@ -159,6 +167,47 @@ class AssetFrameTest {
         val receive = boundsOf("Receive")
         assertTrue(receive.left > send.right)
         assertEquals(36f, send.left / 3f, 1f)
+    }
+
+    @Test
+    fun theSectionsKeepTheFramesTopsAtThePhonesDensity() {
+        // At 1.75 px per dp, 2 dp is 3.5 px: a column that rounds each height on its own drifts a few dp by the activity, which the whole-pixel densities hide.
+        show(density = 1.75f)
+        val send = compose.onNode(hasText("Send ETH")).fetchSemanticsNode().boundsInRoot
+        assertEquals(400.8f, send.top / 1.75f, 1f)
+        val yours = compose.onNodeWithText("YOUR ETH").fetchSemanticsNode().boundsInRoot
+        assertEquals(477.5f, yours.top / 1.75f, 1f)
+    }
+
+    /** The distance in dp from the change arrow's right edge to the first digit at [fontScale]; asserts the line starts inside the page's gutter. */
+    private fun changeArrowGap(fontScale: Float): Float {
+        show(density = 1.75f, fontScale = fontScale)
+        val node = compose.onNodeWithTag(CHANGE_TAG, useUnmergedTree = true).fetchSemanticsNode()
+        val digit = node.boundsInRoot.left + node.textLayout().getBoundingBox(2).left
+        val arrowRight = compose.onNodeWithTag(ARROW_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.right
+        assertTrue(node.boundsInRoot.left >= 20f * 1.75f - 1f, "the line starts outside the page's gutter")
+        return (digit - arrowRight) / 1.75f
+    }
+
+    @Test
+    fun theChangeArrowStaysBesideItsWordsAtANormalFontSize() {
+        val gap = changeArrowGap(1f)
+        assertTrue(gap in 0f..FRAME_ARROW_GAP + 1f, "the arrow is $gap dp from its words")
+    }
+
+    @Test
+    fun theChangeArrowStaysBesideItsWordsAtALargeFontSize() {
+        val gap = changeArrowGap(2f)
+        assertTrue(gap <= 2 * FRAME_ARROW_GAP + 1f, "the arrow is $gap dp from its words at font 2.0")
+    }
+
+    @Test
+    fun receiveIsNotCutOffAtALargeFontSize() {
+        show(density = 1.75f, fontScale = 2f)
+        val receive = compose.onNode(hasText("Receive"), useUnmergedTree = true).fetchSemanticsNode()
+        val layout = receive.textLayout()
+        assertTrue(layout.layoutInput.constraints.maxWidth >= layout.multiParagraph.maxIntrinsicWidth, "Receive is given less width than its text, and is cut off")
+        assertTrue(receive.boundsInRoot.right <= 360f * 1.75f, "Receive reaches past the page")
     }
 
     @Test
@@ -278,3 +327,6 @@ class AssetFrameTest {
         val HELD = CoinHeld(amount = "22.23 ETH", summary = "5 accounts · 3 chains", value = "$95,271.11")
     }
 }
+
+/** The gap in dp between the change arrow and the first digit at the normal font size, read from the page as built to the frame. */
+private const val FRAME_ARROW_GAP = 6f
