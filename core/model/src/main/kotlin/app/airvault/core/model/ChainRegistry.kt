@@ -96,7 +96,7 @@ class ChainRegistry<A : ChainApp>(private val apps: List<A>) {
             }
             val purpose = parts.getOrNull(0)
             require(purpose is PathPart.Fixed && purpose.hardened && purpose.index in PURPOSE_LEVELS) {
-                "$where: the purpose level must be hardened and one of $PURPOSE_LEVELS (spec 2.2)"
+                "$where: the purpose level must be hardened and one of $PURPOSE_LEVELS (spec 2.2 rule 7)"
             }
         }
     }
@@ -110,11 +110,11 @@ class ChainRegistry<A : ChainApp>(private val apps: List<A>) {
             val namespace = network.chainId.namespace
             val curves = CURVES_BY_NAMESPACE[namespace]
             require(curves != null) {
-                "${m.id}: network ${network.chainId} uses namespace $namespace, which has no key curve in CURVES_BY_NAMESPACE"
+                "${m.id}: network ${network.chainId} uses namespace $namespace, which has no key curve in CURVES_BY_NAMESPACE (spec 2.2 rule 8)"
             }
             for (scope in m.keys) {
                 require(scope.curve in curves) {
-                    "${m.id}: key scope ${scope.curve} is not allowed on namespace $namespace, which allows $curves (spec 2.2)"
+                    "${m.id}: key scope ${scope.curve} is not allowed on namespace $namespace, which allows $curves (spec 2.2 rule 8)"
                 }
             }
         }
