@@ -135,13 +135,18 @@ the callers matter, and a new caller needs a review under it before it is listed
 
 ## Unlock stretch — `check-unlock-stretch.sh`
 
-Runs in the `static` step, with no Gradle. It reads `shared/src/main/java/app/lensly/core/vault/Vault.kt` (or the file it is given) and
-follows the calls and `::` references from `checkPasswordLocked`, the unlock path, stopping at `unlockSoftKey`. It fails when a function on
-that path names `deriveSoftKey`, `deriveStoredKey`, `opensSlot`, `calibrateKdf` or `argon2`, and when the path never reaches
-`unlockSoftKey`. Comments are ignored; string literals are read, so a string on that path that names one of those words is flagged too. The
-check is by name within `Vault.kt`, so a stretch made by another file, or through a
-function value passed in from outside, is not seen. FS-655 (`docs/formal-verification/fs-655-vault-fail-closed-wipe.md`) states what the
-guard does and does not establish.
+Runs in the `static` step, with no Gradle. It reads the tokens of `shared/src/main/java/app/lensly/core/vault/Vault.kt` (or the file it is
+given), and checks four rules. (a) A name that reaches a password stretch (`deriveSoftKey`, `deriveStoredKey`, `opensSlot`,
+`calibrateKdf`, `KdfCalibration`, `argon2*`, the PBKDF2 and scrypt names, and reflection) is named only inside a Vault function on its
+allowed list, each with a reason; `unlockSoftKey` names only `deriveSoftKey`. (b) Every `unlockSoftKey` takes `FailureChecked` or
+`FailureCheck.Refused` first. (c) `FailureChecked` is built by one factory, `of`, which only `checkFailureStateLocked` calls. (d) The
+declarations reached from `checkPasswordLocked`, by any name they contain, stop at `unlockSoftKey` and reach no allowed non-unlock
+function.
+
+It is a text check, not a type check. Declarations are found from their keywords at any indentation, annotated or not, and bodies from
+their braces. Comments and plain string text are ignored; the code inside a string template (`${...}`) is read. It cannot see a stretch
+under a name it does not list, such as a new KDF primitive or one defined in another file. The type token is the primary guarantee; this
+guard checks the names a type cannot see. FS-655 (`docs/formal-verification/fs-655-vault-fail-closed-wipe.md`) states what it establishes.
 
 ## Extended kinds — `run-extended.sh <kind>`
 

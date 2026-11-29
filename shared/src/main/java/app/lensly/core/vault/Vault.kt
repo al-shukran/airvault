@@ -995,14 +995,21 @@ class Vault constructor(
     /**
      * The proof that the saved state was checked (see [checkFailureStateLocked]): the header and the key file verify, no erase is due, and the
      * try is counted and saved. The password is stretched only with one ([unlockSoftKey]), so no unlock stretch can come before the count is
-     * saved (FS-655). Only [checkFailureStateLocked] makes one, and the class is private to [Vault].
+     * saved (FS-655). The constructor is private to this class, so [of] is the only way to make one, and [checkFailureStateLocked] is its only
+     * caller.
      */
-    private class FailureChecked(
+    private class FailureChecked private constructor(
         val header: VaultHeader,
         val contents: VaultKeyFile.Contents,
         val store: FailureStore,
         val counted: FailureState,
-    )
+    ) {
+        companion object {
+            /** Makes the token. Only [checkFailureStateLocked] calls it, after the count is saved. */
+            fun of(header: VaultHeader, contents: VaultKeyFile.Contents, store: FailureStore, counted: FailureState): FailureChecked =
+                FailureChecked(header, contents, store, counted)
+        }
+    }
 
     /** What [checkFailureStateLocked] found. Only [Counted] lets a password be stretched for an unlock. */
     private sealed interface FailureCheck {
@@ -1162,7 +1169,7 @@ class Vault constructor(
         } catch (e: IOException) {
             return FailureCheck.Refused(header)
         }
-        return FailureCheck.Counted(FailureChecked(header, contents, store, counted))
+        return FailureCheck.Counted(FailureChecked.of(header, contents, store, counted))
     }
 
     /** The wrong try that [counted] holds: the owner's last allowed one erases the vault, and any other is refused. */

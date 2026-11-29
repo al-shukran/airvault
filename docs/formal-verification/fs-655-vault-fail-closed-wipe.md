@@ -7,7 +7,8 @@
 The vault never unlocks on saved state that cannot be checked. When that happens, it wipes itself on the next unlock attempt, before
 any password is checked. A wrong try wipes it at the owner's chosen limit, and a changed clock or reboot count cannot stop that. It
 covers #655 properties 1, 2 and 4 for the decision. Property 3 is guarded, not proved. The unlock stretch takes a token only the failure
-check makes (type-enforced), and no raw stretch sits inside the unlock path (static guard). That every unlock path makes the check is not
+check makes (type-enforced). A text guard, the primary guarantee being the token, checks that no unlock path names a raw stretch outside
+`unlockSoftKey`. That every unlock path makes the check is not
 guarded (see Verification Method and Out of Scope).
 
 ### State
@@ -71,13 +72,18 @@ Each invariant holds for every input that its premise allows.
 - Command: `cd islands && cargo kani`. CI: the `kani` step, which runs when `islands/` changes.
 - Supporting evidence, which is not proof: `FailureWipeIslandTest` (the constants, the boundaries and the mapping of the answers),
   `FailureDelayTest`, `FailureStoreTest`, `EraseRuleTest`, `VaultEraseTest`, `VaultWipeRecoveryTest` and `VaultIoFailureTest`.
-- Type enforcement: the unlock stretch (`Vault.unlockSoftKey`) takes the `FailureChecked` token, and only `Vault.checkFailureStateLocked`
-  makes one, after the count is saved. An unlock stretch before the check does not compile.
-- Static guard: `scripts/ci/check-unlock-stretch.sh` follows the calls and `::` references from `Vault.checkPasswordLocked` and fails if a
-  function on that path names `deriveSoftKey`, `deriveStoredKey`, `opensSlot`, `calibrateKdf` or `argon2`, or if the path never reaches
-  `unlockSoftKey`. A refused try's spend also goes through `unlockSoftKey`, on a fixed input, so the guard needs no exception. Supporting
-  evidence, which is not proof: `VaultEraseOrderTest` (zero password stretches on each unverifiable state) and `VaultStretchTokenTest`
-  (each stretch sees its own try already counted).
+- Type enforcement: the unlock stretch (`Vault.unlockSoftKey`) takes a `FailureChecked` token or a `FailureCheck.Refused` outcome. The
+  token's constructor is private to `FailureChecked`, so its factory `FailureChecked.of` is the only way to make one, and only
+  `Vault.checkFailureStateLocked` calls it, after the count is saved. A password stretch through `unlockSoftKey` before the check does not
+  compile.
+- Static guard, a text check: `scripts/ci/check-unlock-stretch.sh` reads the tokens of `Vault.kt` and checks four rules. (a) A name that
+  reaches a password stretch (`deriveSoftKey`, `deriveStoredKey`, `opensSlot`, `calibrateKdf`, `KdfCalibration`, `argon2*`, the PBKDF2 and
+  scrypt names, and reflection) is named only inside a Vault function on its allowed list, each with a reason; `unlockSoftKey` names only
+  `deriveSoftKey`. (b) Every `unlockSoftKey` takes `FailureChecked` or `FailureCheck.Refused` first. (c) `FailureChecked` is built by one
+  factory, `of`, which only `checkFailureStateLocked` calls. (d) The declarations reached from `checkPasswordLocked`, by any name they
+  contain, stop at `unlockSoftKey` and reach no allowed non-unlock function. A refused try's spend also goes through `unlockSoftKey`, on
+  a fixed input, so the guard needs no exception. Supporting evidence, which is not proof: `VaultEraseOrderTest` (zero password stretches
+  on each unverifiable state) and `VaultStretchTokenTest` (each stretch sees its own try already counted).
 - Guards, which are checks and not proof: `scripts/ci/check-vault-entry-callers.sh` with its self-test cases in
   `scripts/ci/selftest-guards.sh` (the callers of the entry points).
 
@@ -96,7 +102,7 @@ Each invariant holds for every input that its premise allows.
 | INV-4 | the signatures: no clock or boot count is an input | `islands/src/vault.rs` |
 | Property 3 (guarded, not proved) | `scripts/ci/check-vault-entry-callers.sh`, its self-test cases, and the allowlist `scripts/ci/vault-entry-callers.txt` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` and the listed callers |
 | Order of the checks before an unlock stretch (type-enforced) | `FailureChecked` token: `unlockSoftKey` takes it, only `checkFailureStateLocked` makes it. Tests: `VaultEraseOrderTest`, `VaultStretchTokenTest` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` (`checkFailureStateLocked`, `unlockSoftKey`) |
-| No raw stretch inside the unlock path (static guard) | `scripts/ci/check-unlock-stretch.sh` and its self-test cases in `scripts/ci/selftest-guards.sh` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` (`checkPasswordLocked` and the functions it reaches) |
+| No unlock path names a raw stretch outside `unlockSoftKey` (text-based static guard, four rules) | `scripts/ci/check-unlock-stretch.sh` and its self-test cases in `scripts/ci/selftest-guards.sh` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` (`checkPasswordLocked` and the functions it reaches) |
 
 ### Assumptions
 
@@ -129,10 +135,13 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
   is exported only behind `android.permission.DUMP`, which the shell holds and no app can, and the launcher never reads the seed's extras.
   On a phone, `debugEmulatorVault` refuses before any vault call, so the path does nothing there.
 - That every unlock path makes the check is not guarded. A new unlock path that does not call `checkPasswordLocked`, and stretches
-  nothing, is seen by no check here. The token covers the unlock stretch, and the static guard covers the names it lists, so a new
-  stretch function under another name is not seen until the list grows. The guard reads `Vault.kt` by name and does not follow a value
-  passed in from outside it. The new-password stretches (`deriveStoredKey`, `opensSlot` and `calibrateKdf`) take no token and are not
-  reached from the unlock path. `VaultEraseOrderTest` tests the zero-stretch cases. The example
+  nothing, is seen by no check here.
+- The static guard is a text check, and the token is the primary guarantee. It reads names and brace structure, not types. It sees a
+  stretch only under a name it lists, so a new KDF primitive, a stretch defined in another file, or a name that is not in its list is not
+  seen until the list grows. Reflection is listed by name only. It ignores comments and plain string text, and it reads the code of string
+  templates. The allowed list names the new-password stretches (`deriveStoredKey`, `opensSlot`, `calibrateKdf`, and the creation, rekey and
+  duress functions); they take no token and are not reached from the unlock path, which rule (d) checks. `VaultEraseOrderTest` tests the
+  zero-stretch cases. The example
   `VaultEraseTest.aRestoredOlderPairErasesTheVaultAtTheNextAttemptEvenWithTheRightPassword` is a test too.
 - The clock and boot-count rules of `FailureDelay.kt` (threats 4 to 9). They decide whether a try is refused. They never reduce the count.
   `EraseRuleTest.theNthWrongTryErasesAfterABackwardClockStep` and `EraseRuleTest.theNthWrongTryErasesAfterTheBootCountGoesBack` test
@@ -142,6 +151,7 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 Proved: POST-1 to POST-7 and INV-1 to INV-3. INV-4 holds by the signatures. For #655, properties 1, 2 and 4 are proved for the decision.
 Property 3 is guarded (static guard + tests, not proved), with the debug caller under Out of Scope. The unlock stretch takes the
-`FailureChecked` token, which only the failure check makes (type-enforced). No raw stretch sits inside the unlock path (static guard,
-`scripts/ci/check-unlock-stretch.sh`). `VaultEraseOrderTest` and `VaultStretchTokenTest` test the runtime behaviour. That every unlock path
+`FailureChecked` token, which only the failure check makes (type-enforced). A text guard (`scripts/ci/check-unlock-stretch.sh`, limits under
+Out of Scope) checks that no unlock path names a raw stretch outside `unlockSoftKey`. `VaultEraseOrderTest` and `VaultStretchTokenTest`
+test the runtime behaviour. That every unlock path
 makes the check is not guarded. The in-memory lock case (a lock whose save fails, then a restart) is tested, no defect.
