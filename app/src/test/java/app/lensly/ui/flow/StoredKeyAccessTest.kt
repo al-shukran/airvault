@@ -67,6 +67,18 @@ class StoredKeyAccessTest {
     }
 
     @Test
+    fun aSchnorrSignatureIsRefusedWhenTheKeyIsNotTheStoredKey() {
+        val keys = FakeKeys(other)
+
+        val refused = assertFailsWith<IllegalArgumentException> {
+            StoredKeyAccess(keys, stored).signSchnorrBip340(path, byteArrayOf(9), null)
+        }
+
+        assertEquals("Key does not match account", refused.message)
+        assertEquals(0, keys.schnorr)
+    }
+
+    @Test
     fun aPrivateKeyIsGivenWhenItIsTheStoredKey() {
         val keys = FakeKeys(stored)
 
@@ -95,6 +107,7 @@ class StoredKeyAccessTest {
         var signed = 0
         var ecdsa = 0
         var privateKeyBlocks = 0
+        var schnorr = 0
 
         override fun publicKey(curve: Curve, path: Path): PublicKey = PublicKey(curve, key)
 
@@ -103,7 +116,10 @@ class StoredKeyAccessTest {
             return EcdsaSignature(digest32, digest32, 0)
         }
 
-        override fun signSchnorrBip340(path: Path, digest32: ByteArray, tweak: ByteArray?): ByteArray = error("not used")
+        override fun signSchnorrBip340(path: Path, digest32: ByteArray, tweak: ByteArray?): ByteArray {
+            schnorr++
+            return digest32
+        }
 
         override fun signEd25519(curve: Curve, path: Path, message: ByteArray): ByteArray {
             signed++

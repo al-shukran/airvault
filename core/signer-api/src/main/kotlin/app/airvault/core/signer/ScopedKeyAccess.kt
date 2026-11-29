@@ -88,18 +88,19 @@ class ScopedKeyAccess(
     }
 
     override fun <T> withPrivateKey(curve: Curve, path: Path, block: (ByteArray) -> T): T {
-        if (Capability.RAW_PRIVATE_KEY !in capabilities) refuse(curve, path)
+        if (Capability.RAW_PRIVATE_KEY !in capabilities) {
+            refuse(KeyScopeViolation(curve, path, "The app did not declare the raw private key capability"))
+        }
         requireInScope(curve, path)
         return delegate.withPrivateKey(curve, path, block)
     }
 
     private fun requireInScope(curve: Curve, path: Path) {
-        if (!scopes.allows(curve, path)) refuse(curve, path)
+        if (!scopes.allows(curve, path)) refuse(KeyScopeViolation(curve, path))
     }
 
     /** Tells [onViolation] of a refused call, then throws it. */
-    private fun refuse(curve: Curve, path: Path): Nothing {
-        val violation = KeyScopeViolation(curve, path)
+    private fun refuse(violation: KeyScopeViolation): Nothing {
         onViolation(violation)
         throw violation
     }

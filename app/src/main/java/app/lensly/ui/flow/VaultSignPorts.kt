@@ -561,6 +561,11 @@ internal class StoredKeyAccess(private val keys: KeyAccess, private val stored: 
         return keys.signEcdsaSecp256k1(path, digest32)
     }
 
+    override fun signSchnorrBip340(path: Path, digest32: ByteArray, tweak: ByteArray?): ByteArray {
+        requireStored(keys.publicKey(Curve.SECP256K1, path).bytes)
+        return keys.signSchnorrBip340(path, digest32, tweak)
+    }
+
     override fun signEd25519(curve: Curve, path: Path, message: ByteArray): ByteArray {
         requireStored(keys.publicKey(curve, path).bytes)
         return keys.signEd25519(curve, path, message)

@@ -81,6 +81,7 @@ class ScopedKeyAccessTest {
             withoutCapability.withPrivateKey(Curve.ED25519_BIP32, path("m/44'/283'/0'/0/0")) { blockRan = true }
         }
 
+        assertEquals("The app did not declare the raw private key capability", thrown.message)
         assertEquals(listOf(thrown), reported)
         assertEquals(0, delegate.calls)
         assertFalse(blockRan)
@@ -100,9 +101,10 @@ class ScopedKeyAccessTest {
     fun withPrivateKeyStillRefusesAPathOutsideScopeWhenTheCapabilityIsDeclared() {
         val withCapability = ScopedKeyAccess(scopes, delegate, setOf(Capability.RAW_PRIVATE_KEY))
 
-        assertFailsWith<KeyScopeViolation> {
+        val thrown = assertFailsWith<KeyScopeViolation> {
             withCapability.withPrivateKey(Curve.ED25519_BIP32, path("m/44'/284'/0'/0/0")) { it.size }
         }
+        assertEquals("m/44'/284'/0'/0/0 is outside every key scope of ED25519_BIP32", thrown.message)
         assertEquals(0, delegate.calls)
     }
 
