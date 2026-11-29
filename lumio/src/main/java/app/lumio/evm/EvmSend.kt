@@ -5,6 +5,7 @@ import app.airvault.chains.evm.signer.EthSignRequest
 import app.airvault.chains.evm.signer.TxType
 import app.airvault.chains.evm.signer.UnsignedTx
 import app.airvault.chains.evm.wallet.EvmWallet
+import app.airvault.core.islands.Islands
 import app.lensly.core.evm.TxSigner
 import app.lensly.core.ur.EthSignature
 import app.lensly.core.wallet.toHex
@@ -178,10 +179,17 @@ object EvmSend {
             is EthSignature.Result.Ok -> parsed.signature
             is EthSignature.Result.Rejected -> throw IllegalArgumentException("This code is not a signature from Lensly.")
         }
-        if (!answer.requestId.contentEquals(requestId)) throw SignatureForAnotherSend("This signature answers a different request.")
         val raw = send.tx.encodeSigned(answer.signature)
-            ?: throw IllegalArgumentException("This signature is not one for an EIP-1559 transaction.")
-        if (TxSigner.recoverSigner(send.payload, answer.signature) != send.from) {
+        // The signer is the address the signature recovers to. Only a signature of the EIP-1559 form, which encodeSigned checks, is recovered.
+        val signer = raw?.let { TxSigner.recoverSigner(send.payload, answer.signature) }
+        val reasons = Islands.acceptResponse(
+            answersThisRequest = answer.requestId.contentEquals(requestId),
+            signatureVerifies = signer != null,
+            signerIsPairedAccount = signer == send.from,
+        )
+        if ((reasons and Islands.OTHER_REQUEST) != 0) throw SignatureForAnotherSend("This signature answers a different request.")
+        if (raw == null) throw IllegalArgumentException("This signature is not one for an EIP-1559 transaction.")
+        if ((reasons and (Islands.BAD_SIGNATURE or Islands.NOT_PAIRED_ACCOUNT)) != 0) {
             throw SignatureForAnotherSend("This signature is from a different account.")
         }
         return raw

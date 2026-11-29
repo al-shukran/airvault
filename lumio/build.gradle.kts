@@ -130,6 +130,7 @@ tasks.withType<Test>().configureEach {
 
 dependencies {
     implementation(project(":shared"))
+    implementation(project(":core:islands"))
 
     // Chain apps compiled into Lumio: each chain's wallet module is one dependency here.
     implementation(project(":chains:algorand:wallet"))

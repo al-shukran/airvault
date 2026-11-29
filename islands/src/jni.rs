@@ -1,7 +1,7 @@
 //! The JNI exports of the islands: the only code that sees the Java side. They decide nothing. Each export passes its values to the
-//! island function of the same name and returns the answer. The symbol is `Java_<package>_<class>_<method>` for the static native
-//! method `app.airvault.core.islands.Islands.<method>`, so its first two arguments are the JNI environment and the class. A `u64`
-//! travels as the `Long` with the same bits, so a value above `Long.MAX_VALUE` is passed and returned as the same unsigned value.
+//! island function of the same name and returns the answer. The symbol is `Java_<package>_<class>_<method>` for a static native method
+//! of `app.airvault.core.islands.Islands`, so the first two arguments are the JNI environment and the class. A `jboolean` is a `u8`.
+//! A `u64` travels as the `Long` with the same bits, so a value above `Long.MAX_VALUE` is passed and returned as the same unsigned value.
 //!
 //! `keyScopeAllows` is the exception to "the same name": it copies its two arrays out of the JVM, through the JNI function table, and
 //! passes them to `scope::allows`.
@@ -18,6 +18,36 @@ pub extern "system" fn Java_app_airvault_core_islands_Islands_btcFeeWarnings(
     vsize: i64,
 ) -> i32 {
     crate::fee::warnings(rate, share, fee, paid, vsize) as i32
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_airvault_core_islands_Islands_acceptRequest(
+    _env: *mut core::ffi::c_void,
+    _class: *mut core::ffi::c_void,
+    wallet_matches: u8,
+    account_known: u8,
+    address_matches: u8,
+) -> i32 {
+    crate::transport::accept_request(
+        wallet_matches != 0,
+        account_known != 0,
+        address_matches != 0,
+    ) as i32
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_airvault_core_islands_Islands_acceptResponse(
+    _env: *mut core::ffi::c_void,
+    _class: *mut core::ffi::c_void,
+    answers_this_request: u8,
+    signature_verifies: u8,
+    signer_is_paired_account: u8,
+) -> i32 {
+    crate::transport::accept_response(
+        answers_this_request != 0,
+        signature_verifies != 0,
+        signer_is_paired_account != 0,
+    ) as i32
 }
 
 /// A Kotlin `Boolean` crosses as a `jboolean`, an unsigned byte that is 0 or 1.

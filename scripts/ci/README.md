@@ -131,7 +131,7 @@ Runs in the `static` step, with no Gradle. It fails when a shipped source file c
 `scripts/ci/vault-entry-callers.txt`. Each listed file needs a one-line reason. Every source set counts except the test sets. A listed
 file also fails when it declares an exported component of an `AndroidManifest`, or lies under a QR, UR or network package that the
 list's header names. The guard checks the callers only. FS-655 (`docs/formal-verification/fs-655-vault-fail-closed-wipe.md`) states why
-the callers matter, and a new caller needs a review under it before it is listed. The list holds one exception, `DebugDemoSeed.kt` (debug builds, #1822), and the entry for it goes when #1822 is fixed.
+the callers matter, and a new caller needs a review under it before it is listed. The one debug caller, `DebugDemoSeed.kt`, is driven only by the shell: `DebugDemoActivity` starts it, and that activity is exported only behind `android.permission.DUMP`.
 
 ## Extended kinds — `run-extended.sh <kind>`
 

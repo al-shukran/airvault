@@ -37,8 +37,11 @@ interface KeyAccess {
 }
 
 /**
- * A key request named a path that no key scope of its curve covers (spec 2.2 rule 6). The core logs it in the review
- * record.
+ * A key request the core refused (spec 2.2 rule 6), with the reason in its message. By default the reason is that no key scope of
+ * the curve covers the path. The core logs it in the review record.
  */
-class KeyScopeViolation(val curve: Curve, val path: Path) :
-    RuntimeException("$path is outside every key scope of $curve")
+class KeyScopeViolation(
+    val curve: Curve,
+    val path: Path,
+    message: String = "$path is outside every key scope of $curve",
+) : RuntimeException(message)
