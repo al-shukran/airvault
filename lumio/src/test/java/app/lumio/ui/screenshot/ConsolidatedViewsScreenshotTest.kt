@@ -84,6 +84,19 @@ class ConsolidatedViewsScreenshotTest {
     @Test
     fun portfolioEmptyOnMainnet() = compose.portfolioFrame("portfolio_empty") { PortfolioEmpty() }
 
+    /** The balances and the empty side at the system's larger font sizes: each text grows and wraps, and none is cut. */
+    @Test
+    fun portfolioBalancesLargeFont() = compose.portfolioFrame("portfolio_balances_font_1_3", fontScale = 1.3f) { PortfolioSample(PortfolioFilter()) }
+
+    @Test
+    fun portfolioBalancesLargestFont() = compose.portfolioFrame("portfolio_balances_font_2", fontScale = 2f) { PortfolioSample(PortfolioFilter()) }
+
+    @Test
+    fun portfolioEmptyLargeFont() = compose.portfolioFrame("portfolio_empty_font_1_3", fontScale = 1.3f) { PortfolioEmpty() }
+
+    @Test
+    fun portfolioEmptyLargestFont() = compose.portfolioFrame("portfolio_empty_font_2", fontScale = 2f) { PortfolioEmpty() }
+
     /** The chain sheet open over the whole Portfolio, top bar and tab bar included: as tall as its rows, at the bottom, each row led by its logo. */
     @Test
     fun chainChoices() = compose.portfolioFrame("portfolio_chain_sheet", sheet = SentencePicker.CHAIN) { PortfolioSample(PortfolioFilter(), sheetOpen = true) }
@@ -197,14 +210,15 @@ private val GESTURE_AREA = 24.dp
 
 /**
  * A golden of the Portfolio tab in the approved frame's 360 × 740 dp: the root top bar titled "Portfolio", [content], the tab bar, and the gesture
- * area. [sheet] opens that picker's sheet over the whole root, as the app's root draws a tab's sheet, for [filter].
+ * area. [sheet] opens that picker's sheet over the whole root, as the app's root draws a tab's sheet, for [filter]. [fontScale] is the system font size.
  */
 internal fun ComposeContentTestRule.portfolioFrame(
     name: String,
     filter: PortfolioFilter = PortfolioFilter(),
     sheet: SentencePicker? = null,
+    fontScale: Float = 1f,
     content: @Composable ColumnScope.() -> Unit,
-) = lumioSnapshot(name = name, frame = DpSize(360.dp, 740.dp)) {
+) = lumioSnapshot(name = name, frame = DpSize(360.dp, 740.dp), fontScale = fontScale) {
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f)) {
             LumioRootScreen(
