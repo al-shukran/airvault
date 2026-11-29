@@ -136,6 +136,10 @@ private val LABEL_DROP = 0.28.dp
 private val LOGO = 24.dp
 private val LABEL = ClearAirType.eyebrow.copy(lineHeightStyle = UNTRIMMED)
 
+/** The section label's block: 18 dp above its 14 dp line and 4 dp under it, so the first row starts 36 dp under the search field, as the mock's does. */
+private val LABEL_TOP = 18.dp
+private val LABEL_BLOCK = LABEL_TOP + 14.dp + ClearAirSpacing.xxs
+
 /** The mock sets the rank in its own mono line box, which reaches 1 dp lower than the name's; a name line that ends in a rank is that much taller. */
 private val RANK_LINE_EXTRA = 1.dp
 private val STAR_BOX = 44.dp
@@ -175,18 +179,19 @@ fun WatchlistPicker(
                         style = LABEL,
                         color = palette.ink2,
                         modifier = Modifier
-                            .padding(start = ClearAirSpacing.gutter, top = 18.dp, end = ClearAirSpacing.gutter, bottom = ClearAirSpacing.xxs)
+                            .designedRow(designs.pixels(0, density))
+                            .padding(start = ClearAirSpacing.gutter, top = LABEL_TOP, end = ClearAirSpacing.gutter, bottom = ClearAirSpacing.xxs)
                             .offset(y = LABEL_DROP),
                     )
                 }
                 if (loading) {
-                    items(LOADING_ROWS) { index -> LoadingRow(divider = index > 0, height = designs.pixels(index, density)) }
+                    items(LOADING_ROWS) { index -> LoadingRow(divider = index > 0, height = designs.pixels(1 + index, density)) }
                 }
                 itemsIndexed(rows, key = { _, row -> row.asset.toString() }) { index, row ->
                     PickerRowItem(
                         row = row,
                         divider = index > 0,
-                        height = designs.pixels(loadingRows + index, density),
+                        height = designs.pixels(1 + loadingRows + index, density),
                         image = image,
                         onToggle = { onToggle(row.asset) },
                     )
@@ -211,14 +216,14 @@ internal fun pickerRowHeight(lines: Int, ranked: Boolean): Dp {
     return maxOf(ROW_HEIGHT, (name + if (ranked) 1 else 0).dp)
 }
 
-/** The designed top and height of each row of a list, in dp from the list's first row. */
+/** The designed top and height of each block of a list, in dp from the list's top: the section label, then its rows. */
 private class RowDesigns(private val tops: List<Dp>, private val heights: List<Dp>) {
-    /** The whole pixels that row [index] is drawn at on [density], so that it starts where its design does (see [snappedHeight]). */
+    /** The whole pixels that block [index] (0 is the label) is drawn at on [density], so that it starts where its design does (see [snappedHeight]). */
     fun pixels(index: Int, density: Density): Int = with(density) { snappedHeight(tops[index].toPx(), heights[index].toPx()) }
 }
 
 /**
- * The designs of the rows of a list: [loadingRows] rows of a first load, then one per entry of [rows]. While the owner searches ([measured]) a result is
+ * The designs of the blocks of a list: the section label, [loadingRows] rows of a first load, then one per entry of [rows]. While the owner searches ([measured]) a result is
  * as tall as its name's lines at [width] and its rank make it. The top list is not measured: each of its rows is [ROW_HEIGHT] tall.
  */
 @Composable
@@ -231,7 +236,7 @@ private fun rememberRowDesigns(rows: List<PickerRow>, loadingRows: Int, measured
         width.roundToPx() - 2 * ClearAirSpacing.gutter.roundToPx() - DISC.roundToPx() - 2 * ClearAirSpacing.sm.roundToPx() - STAR_BOX.roundToPx()
     }
     return remember(rows, loadingRows, measured, nameWidth, density.fontScale) {
-        val heights = List(loadingRows) { ROW_HEIGHT } + rows.map { row ->
+        val heights = listOf(LABEL_BLOCK) + List(loadingRows) { ROW_HEIGHT } + rows.map { row ->
             if (!measured) {
                 ROW_HEIGHT
             } else {
@@ -256,14 +261,13 @@ private fun pickerTitle(name: String, rank: String?, rankColor: Color): Annotate
 }
 
 /**
- * Holds a row at [height] whole pixels, where its design has it. The row's content is centred in that, so a pixel of rounding costs nothing; a row whose
- * content is more than a pixel taller, as a larger font makes it, grows to its content, and no text is cut.
+ * Holds a block at [height] whole pixels, where its design has it. Its content is at least that tall, so a row centres its content in it. Content a pixel
+ * taller, which is the rounding of its parts, is drawn whole and reaches a pixel into the next block; content more than a pixel taller, as a larger font
+ * makes it, grows the block. No text is cut.
  */
 private fun Modifier.designedRow(height: Int): Modifier = layout { measurable, constraints ->
-    val natural = measurable.maxIntrinsicHeight(constraints.maxWidth)
-    val rowHeight = if (natural > height + 1) natural else height
-    val placeable = measurable.measure(constraints.copy(minHeight = rowHeight, maxHeight = rowHeight))
-    layout(placeable.width, rowHeight) { placeable.place(0, 0) }
+    val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = maxOf(height, constraints.maxHeight)))
+    layout(placeable.width, if (placeable.height > height + 1) placeable.height else height) { placeable.place(0, 0) }
 }
 
 /** The frame of a row: its [height] in pixels, the gutters, and the divider on its top edge, which starts where the text does. */

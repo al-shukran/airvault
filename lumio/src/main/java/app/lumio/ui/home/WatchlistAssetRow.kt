@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -27,6 +28,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -127,7 +129,8 @@ private fun chartColor(tone: ChangeTone): Color = if (tone == ChangeTone.FLAT) L
  * shortened: a long one wraps and the row grows around it. The ticker line is left out when it is the same as the name. A null [price] or [change] is
  * absent, never zero, and fewer than two [ticks] leave the slot empty. With [prices] false, as on a test network, the chart and the column are left out.
  * A [divider] is the hairline on the row's top edge, from the text to the gutter. A list passes the [valueWidth] of [valueColumnWidth], so a price
- * wider than the column widens it on every row, and no price is ever cut.
+ * wider than the column widens it on every row, and no price is ever cut. A list passes its [width] too, so the row knows its name's lines and its designed
+ * height before it is laid out.
  */
 @Composable
 fun WatchlistAssetRow(
@@ -142,8 +145,17 @@ fun WatchlistAssetRow(
     divider: Boolean = false,
     prices: Boolean = true,
     valueWidth: Dp = VALUE_WIDTH,
+    width: Dp? = null,
 ) {
-    WatchRow(onClick = onClick, divider = divider, modifier = modifier, leading = logo, title = name, detail = tickerLine(name, ticker)) {
+    // The name's column is the row less its gutters, its disc and the space after it, and the chart and the value column with their spaces, in whole pixels as
+    // the row lays them out.
+    val nameWidth = width?.let {
+        with(LocalDensity.current) {
+            val values = if (prices) 2 * ClearAirSpacing.sm.roundToPx() + CHART_WIDTH.roundToPx() + valueWidth.roundToPx() else 0
+            it.roundToPx() - 2 * ClearAirSpacing.gutter.roundToPx() - DISC.roundToPx() - ClearAirSpacing.sm.roundToPx() - values
+        }
+    }
+    WatchRow(onClick = onClick, divider = divider, modifier = modifier, leading = logo, title = name, detail = tickerLine(name, ticker), nameWidth = nameWidth) {
         if (prices) PriceColumns(price = price, change = change, ticks = ticks, valueWidth = valueWidth)
     }
 }
@@ -164,7 +176,11 @@ fun AddToWatchlistRow(onClick: () -> Unit, modifier: Modifier = Modifier, divide
     WatchRow(onClick = onClick, divider = divider, modifier = modifier, leading = { DashedDisc() }, title = "Add to Watchlist", detail = "Any coin, token or fund")
 }
 
-/** The frame of a watchlist row: at least 62 dp, the gutter on each side, the disc, the two lines, then [trailing]. It scales to 0.98 while pressed. */
+/**
+ * The frame of a watchlist row: at least 62 dp, the gutter on each side, the disc, the two lines, then [trailing]. It scales to 0.98 while pressed. Its
+ * designed height is its name's lines at [nameWidth] px over the ticker's with 8 dp above and below, 93 dp for a three-line name as the mock's is, so a
+ * row stack places the rows under a long name where the mock does at any density. With no [nameWidth] it is designed at 62 dp and grows with its name.
+ */
 @Composable
 private fun WatchRow(
     onClick: () -> Unit,
@@ -173,12 +189,21 @@ private fun WatchRow(
     leading: @Composable () -> Unit,
     title: String,
     detail: String?,
+    nameWidth: Int? = null,
     trailing: @Composable () -> Unit = {},
 ) {
     val palette = LocalClearAirPalette.current
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val designed = remember(title, detail != null, nameWidth, density) {
+        with(density) {
+            val lines = nameWidth?.let { measurer.measure(title.breakableAfterHyphens(), nameStyle, constraints = Constraints(maxWidth = it)).lineCount } ?: 1
+            maxOf(ROW_HEIGHT, nameStyle.lineHeight.toDp() * lines + (if (detail != null) tickerStyle.lineHeight.toDp() else 0.dp) + ClearAirSpacing.xs * 2)
+        }
+    }
     Row(
         modifier = modifier
-            .designedHeight(ROW_HEIGHT)
+            .designedHeight(designed)
             .fillMaxWidth()
             .drawBehind {
                 if (divider) {

@@ -3,7 +3,7 @@ package app.lumio.ui.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,13 +14,22 @@ import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lensly.ui.theme.ClearAirSpacing
@@ -32,6 +41,7 @@ import app.lumio.ui.kit.ClearAirIcon
 import app.lumio.ui.kit.ClearAirPrimaryButton
 import app.lumio.ui.kit.PRIMARY_CAPSULE_HEIGHT
 import app.lumio.ui.kit.ClearAirTextAction
+import app.lumio.ui.kit.Gap
 import app.lumio.ui.kit.RowStack
 import app.lumio.ui.kit.designedHeight
 import app.lumio.watchlist.WatchedAsset
@@ -125,57 +135,58 @@ fun HomeScreen(
     logo: @Composable (WatchlistRow) -> Unit = { AssetDisc(it.icon) },
 ) {
     val palette = LocalClearAirPalette.current
-    RowStack(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().designedHeight(ACTIONS_HEIGHT, exact = true).padding(top = ACTIONS_TOP).padding(vertical = ACTIONS_BAND),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(ACTIONS_GAP, Alignment.CenterHorizontally),
-        ) {
-            ClearAirPrimaryButton(text = "Send", onClick = onSend, modifier = Modifier.width(SEND_WIDTH), icon = ClearAirGlyph.SEND, fullWidth = false, labelStyle = ClearAirType.button)
-            ClearAirTextAction(text = "Receive", onClick = onReceive, icon = ClearAirGlyph.RECEIVE, modifier = Modifier.padding(horizontal = TEXT_ACTION_SIDE))
-        }
-        notice?.let { Text(text = it, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter), style = ClearAirType.body, color = palette.rose) }
-        if (rows == null) return@RowStack
-        if (rows.isEmpty()) {
-            EmptyWatchlist(onAdd = onAdd, onRestore = onRestore)
-            return@RowStack
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .designedHeight(HEADER_HEIGHT)
-                .padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = HEADER_TOP, bottom = HEADER_BOTTOM)
-                .height(HEADER_LINE),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ClearAirEyebrow(text = "Watchlist · ${rows.size}", top = 0.dp, bottom = 0.dp, modifier = Modifier.weight(1f).offset(y = HEADER_LABEL_DROP))
-            HeaderAction(text = sort.label, glyph = ClearAirGlyph.SORT, glyphFirst = false, onClick = onSort)
-            Spacer(Modifier.width(HEADER_GAP))
-            HeaderAction(text = "Add", glyph = ClearAirGlyph.PLUS, glyphFirst = true, onClick = onAdd)
-        }
-        val valueWidth = valueColumnWidth(rows.map { it.priceUsd }, rows.map { it.change24hPct })
-        rows.forEachIndexed { index, row ->
-            WatchlistAssetRow(
-                name = row.name,
-                ticker = row.ticker,
-                price = row.priceUsd,
-                change = row.change24hPct,
-                ticks = row.ticks,
-                logo = { logo(row) },
-                onClick = { onOpen(row.asset) },
-                divider = index > 0,
-                prices = !testnet,
-                valueWidth = valueWidth,
-            )
-        }
-        AddToWatchlistRow(onClick = onAdd)
-        footnote?.let {
-            Text(
-                text = it,
-                style = ClearAirType.small.whole(),
-                color = palette.ink2,
-                modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = FOOTNOTE_TOP, bottom = FOOTNOTE_BOTTOM),
-            )
+    // The width tells each block how many lines its text takes, so the stack has its designed height before it lays it out.
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val width = maxWidth
+        RowStack(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().designedHeight(ACTIONS_HEIGHT, exact = true).padding(top = ACTIONS_TOP).padding(vertical = ACTIONS_BAND),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(ACTIONS_GAP, Alignment.CenterHorizontally),
+            ) {
+                ClearAirPrimaryButton(text = "Send", onClick = onSend, modifier = Modifier.width(SEND_WIDTH), icon = ClearAirGlyph.SEND, fullWidth = false, labelStyle = ClearAirType.button)
+                ClearAirTextAction(text = "Receive", onClick = onReceive, icon = ClearAirGlyph.RECEIVE, modifier = Modifier.padding(horizontal = TEXT_ACTION_SIDE))
+            }
+            notice?.let { Text(text = it, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter), style = ClearAirType.body, color = palette.rose) }
+            if (rows == null) return@RowStack
+            if (rows.isEmpty()) {
+                EmptyWatchlist(width = width, onAdd = onAdd, onRestore = onRestore)
+                return@RowStack
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .designedHeight(HEADER_HEIGHT)
+                    .padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = HEADER_TOP, bottom = HEADER_BOTTOM)
+                    .height(HEADER_LINE),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ClearAirEyebrow(text = "Watchlist · ${rows.size}", top = 0.dp, bottom = 0.dp, modifier = Modifier.weight(1f).offset(y = HEADER_LABEL_DROP))
+                HeaderAction(text = sort.label, glyph = ClearAirGlyph.SORT, glyphFirst = false, onClick = onSort)
+                Spacer(Modifier.width(HEADER_GAP))
+                HeaderAction(text = "Add", glyph = ClearAirGlyph.PLUS, glyphFirst = true, onClick = onAdd)
+            }
+            val valueWidth = valueColumnWidth(rows.map { it.priceUsd }, rows.map { it.change24hPct })
+            rows.forEachIndexed { index, row ->
+                WatchlistAssetRow(
+                    name = row.name,
+                    ticker = row.ticker,
+                    price = row.priceUsd,
+                    change = row.change24hPct,
+                    ticks = row.ticks,
+                    logo = { logo(row) },
+                    onClick = { onOpen(row.asset) },
+                    divider = index > 0,
+                    prices = !testnet,
+                    valueWidth = valueWidth,
+                    width = width,
+                )
+            }
+            AddToWatchlistRow(onClick = onAdd)
+            footnote?.let {
+                DesignedText(text = it, style = ClearAirType.small.whole(), color = palette.ink2, top = FOOTNOTE_TOP, width = width)
+                Gap(FOOTNOTE_BOTTOM)
+            }
         }
     }
 }
@@ -198,34 +209,63 @@ private fun HeaderAction(text: String, glyph: ClearAirGlyph, glyphFirst: Boolean
     )
 }
 
-/** The empty watchlist: the star mark with its spark, the title, what a watchlist is for, and the two ways to fill it. */
+/**
+ * The empty watchlist: the star mark with its spark, the title, what a watchlist is for, and the two ways to fill it, centred. Each part is a block of
+ * Home's row stack at its designed height, so the actions sit where the mock has them at any density.
+ */
 @Composable
-private fun EmptyWatchlist(onAdd: () -> Unit, onRestore: () -> Unit) {
+private fun EmptyWatchlist(width: Dp, onAdd: () -> Unit, onRestore: () -> Unit) {
     val palette = LocalClearAirPalette.current
-    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(modifier = Modifier.padding(top = EMPTY_TOP).size(EMPTY_MARK).background(palette.raised, CircleShape), contentAlignment = Alignment.Center) {
-            ClearAirIcon(glyph = ClearAirGlyph.STAR, color = palette.ink, size = EMPTY_GLYPH)
-            Box(modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 8.dp).size(EMPTY_SPARK), contentAlignment = Alignment.Center) {
-                Box(modifier = Modifier.requiredSize(EMPTY_SPARK_RING).rotate(45f).background(palette.background))
-                Box(modifier = Modifier.requiredSize(EMPTY_SPARK).rotate(45f).background(palette.spark))
-            }
+    Gap(EMPTY_TOP)
+    Box(modifier = Modifier.fillMaxWidth().designedHeight(EMPTY_MARK, exact = true).wrapContentSize().size(EMPTY_MARK).background(palette.raised, CircleShape), contentAlignment = Alignment.Center) {
+        ClearAirIcon(glyph = ClearAirGlyph.STAR, color = palette.ink, size = EMPTY_GLYPH)
+        Box(modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 8.dp).size(EMPTY_SPARK), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.requiredSize(EMPTY_SPARK_RING).rotate(45f).background(palette.background))
+            Box(modifier = Modifier.requiredSize(EMPTY_SPARK).rotate(45f).background(palette.spark))
         }
-        Text(
-            text = "Your Watchlist Is Empty",
-            style = ClearAirType.titleXL.whole(),
-            color = palette.ink,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = EMPTY_TITLE_TOP, start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter),
-        )
-        Text(
-            text = "Add any coin, token or fund to follow its price here. Removing one never touches your accounts.",
-            style = ClearAirType.body.whole(),
-            color = palette.ink2,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = EMPTY_BODY_TOP, start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter),
-        )
-        Spacer(Modifier.height(EMPTY_ACTIONS_TOP))
+    }
+    DesignedText(text = "Your Watchlist Is Empty", style = ClearAirType.titleXL.whole(), color = palette.ink, top = EMPTY_TITLE_TOP, width = width, textAlign = TextAlign.Center)
+    DesignedText(
+        text = "Add any coin, token or fund to follow its price here. Removing one never touches your accounts.",
+        style = ClearAirType.body.whole(),
+        color = palette.ink2,
+        top = EMPTY_BODY_TOP,
+        width = width,
+        textAlign = TextAlign.Center,
+    )
+    Gap(EMPTY_ACTIONS_TOP)
+    Box(modifier = Modifier.fillMaxWidth().designedHeight(EMPTY_ACTION, exact = true), contentAlignment = Alignment.Center) {
         ClearAirTextAction(text = "Add to Watchlist", onClick = onAdd, icon = ClearAirGlyph.PLUS, iconDrop = EMPTY_PLUS_DROP, modifier = Modifier.height(EMPTY_ACTION))
+    }
+    Box(modifier = Modifier.fillMaxWidth().designedHeight(EMPTY_ACTION, exact = true), contentAlignment = Alignment.Center) {
         ClearAirTextAction(text = "Restore Top Coins", onClick = onRestore, modifier = Modifier.height(EMPTY_ACTION))
     }
+}
+
+/**
+ * A text of Home's row stack inside the gutters of a [width] wide stack, [top] under the block above: a block of its designed height, its lines of [style]
+ * under that space, so the stack places what follows where the mock does at any density. Its own pixels may round a pixel taller; that pixel reaches into
+ * the space under it, and the text is drawn whole.
+ */
+@Composable
+private fun DesignedText(text: String, style: TextStyle, color: Color, top: Dp, width: Dp, textAlign: TextAlign? = null) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val height = remember(text, style, width, density) {
+        with(density) {
+            val lines = measurer.measure(text, style, constraints = Constraints(maxWidth = width.roundToPx() - 2 * ClearAirSpacing.gutter.roundToPx())).lineCount
+            top + style.lineHeight.toDp() * lines
+        }
+    }
+    Text(
+        text = text,
+        style = style,
+        color = color,
+        textAlign = textAlign,
+        modifier = Modifier
+            .fillMaxWidth()
+            .designedHeight(height, exact = true, grows = true)
+            .wrapContentHeight(Alignment.Top, unbounded = true)
+            .padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = top),
+    )
 }
