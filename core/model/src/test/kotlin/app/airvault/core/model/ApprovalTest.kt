@@ -32,15 +32,15 @@ class ApprovalTest {
 
     @Test
     fun aReviewWithNoCheckIsApprovableAtOnce() {
-        assertNotNull(Approval.of(review(), emptySet(), body))
+        assertNotNull(Approval.of(review(), emptySet(), WALLET, ACCOUNT, body))
     }
 
     @Test
     fun aDangerWithACheckCannotBeApprovedUntilItIsTicked() {
         val dangerous = review(unlimited)
 
-        assertNull(Approval.of(dangerous, emptySet(), body))
-        val approval = assertNotNull(Approval.of(dangerous, setOf(UNLIMITED_CHECK), body))
+        assertNull(Approval.of(dangerous, emptySet(), WALLET, ACCOUNT, body))
+        val approval = assertNotNull(Approval.of(dangerous, setOf(UNLIMITED_CHECK), WALLET, ACCOUNT, body))
         assertEquals(listOf(UNLIMITED_CHECK), approval.acknowledged)
     }
 
@@ -48,21 +48,21 @@ class ApprovalTest {
     fun aDangerWithNoCheckCannotBeApprovedEvenWhenEveryOtherCheckIsTicked() {
         val unnamed = Warning(Danger.DANGER, "evm.unnamed", "This cannot be acknowledged.")
 
-        assertNull(Approval.of(review(unnamed), emptySet(), body))
-        assertNull(Approval.of(review(unnamed, unlimited), setOf(UNLIMITED_CHECK), body))
+        assertNull(Approval.of(review(unnamed), emptySet(), WALLET, ACCOUNT, body))
+        assertNull(Approval.of(review(unnamed, unlimited), setOf(UNLIMITED_CHECK), WALLET, ACCOUNT, body))
     }
 
     @Test
     fun aCautionThatNamesACheckIsHeldToItTooAsTheReviewScreenHasAlwaysHeldIt() {
-        assertNull(Approval.of(review(unknown), emptySet(), body))
+        assertNull(Approval.of(review(unknown), emptySet(), WALLET, ACCOUNT, body))
     }
 
     @Test
     fun everyCheckTheReviewNamesMustBeTicked() {
         val both = review(unlimited, unknown)
 
-        assertNull(Approval.of(both, setOf(UNLIMITED_CHECK), body))
-        assertNotNull(Approval.of(both, setOf(UNLIMITED_CHECK, UNKNOWN_CHECK), body))
+        assertNull(Approval.of(both, setOf(UNLIMITED_CHECK), WALLET, ACCOUNT, body))
+        assertNotNull(Approval.of(both, setOf(UNLIMITED_CHECK, UNKNOWN_CHECK), WALLET, ACCOUNT, body))
     }
 
     @Test
@@ -70,45 +70,72 @@ class ApprovalTest {
         val twice = review(unlimited, unlimited.copy(message = "A second approval is unlimited."))
 
         assertEquals(listOf(UNLIMITED_CHECK), twice.checkLabels())
-        assertNotNull(Approval.of(twice, setOf(UNLIMITED_CHECK), body))
+        assertNotNull(Approval.of(twice, setOf(UNLIMITED_CHECK), WALLET, ACCOUNT, body))
     }
 
     @Test
     fun aBlockIsNeverApprovableEvenWhenEveryCheckIsTicked() {
         val block = Warning(Danger.BLOCK, "coverage", "This request has fields the app did not show.")
 
-        assertNull(Approval.of(review(unlimited, block), setOf(UNLIMITED_CHECK), body))
+        assertNull(Approval.of(review(unlimited, block), setOf(UNLIMITED_CHECK), WALLET, ACCOUNT, body))
     }
 
     @Test
     fun ticksForChecksTheReviewDoesNotNameDoNoHarm() {
-        assertNotNull(Approval.of(review(), setOf("I understand something else."), body))
+        assertNotNull(Approval.of(review(), setOf("I understand something else."), WALLET, ACCOUNT, body))
     }
 
     /** The approval signs the request bytes it was given for, and not a request that differs by one byte or by a suffix (#656). */
     @Test
     fun anApprovalSignsOnlyTheRequestBytesItWasGivenFor() {
-        val approval = assertNotNull(Approval.of(review(), emptySet(), body))
+        val approval = assertNotNull(Approval.of(review(), emptySet(), WALLET, ACCOUNT, body))
         val oneByteChanged = body.copyOf().also { it[0] = (it[0] + 1).toByte() }
 
-        assertTrue(approval.approves(body))
-        assertTrue(approval.approves(body.copyOf()))
-        assertFalse(approval.approves(oneByteChanged))
-        assertFalse(approval.approves(body + byteArrayOf(0)))
-        assertFalse(approval.approves(ByteArray(0)))
+        assertTrue(approval.approves(WALLET, ACCOUNT, body))
+        assertTrue(approval.approves(WALLET, ACCOUNT, body.copyOf()))
+        assertFalse(approval.approves(WALLET, ACCOUNT, oneByteChanged))
+        assertFalse(approval.approves(WALLET, ACCOUNT, body + byteArrayOf(0)))
+        assertFalse(approval.approves(WALLET, ACCOUNT, ByteArray(0)))
     }
 
-    /** The digest is the SHA-256 of the request bytes, so the check is a fixed function of them and of nothing the approval holds. */
+    /** The approval is for one wallet: the same request of another wallet, with identical bytes, is not approved (#656). */
     @Test
-    fun theRequestDigestIsTheSha256OfTheRequestBytes() {
-        val approval = assertNotNull(Approval.of(review(), emptySet(), "abc".toByteArray()))
+    fun anApprovalForOneWalletRefusesTheSameRequestOfAnotherWallet() {
+        val approval = assertNotNull(Approval.of(review(), emptySet(), WALLET, ACCOUNT, body))
 
-        assertEquals(SHA256_OF_ABC, approval.requestDigest.joinToString("") { "%02x".format(it.toInt() and 0xff) })
+        assertFalse(approval.approves("another wallet", ACCOUNT, body))
+    }
+
+    /**
+     * The approval is for one account, or for no account when none signs. The same request of another account, or of no account, with identical
+     * bytes, is not approved (#656).
+     */
+    @Test
+    fun anApprovalForOneAccountRefusesTheSameRequestOfAnotherAccount() {
+        val approval = assertNotNull(Approval.of(review(), emptySet(), WALLET, ACCOUNT, body))
+        val forNoAccount = assertNotNull(Approval.of(review(), emptySet(), WALLET, null, body))
+
+        assertFalse(approval.approves(WALLET, ACCOUNT + 1, body))
+        assertFalse(approval.approves(WALLET, null, body))
+        assertFalse(forNoAccount.approves(WALLET, ACCOUNT, body))
+    }
+
+    /**
+     * The approved digest is the SHA-256 of the contract: the tag "airvault-approval-v1", the wallet as a length (00 00 00 06) and its UTF-8 bytes,
+     * the account as a presence flag (01) and a number (00 00 00 07), then the request bytes "abc" (#656). The vector pins the layout.
+     */
+    @Test
+    fun theApprovedDigestIsTheSha256OfTheDomainSeparatedContract() {
+        val approval = assertNotNull(Approval.of(review(), emptySet(), "wallet", 7, "abc".toByteArray()))
+
+        assertEquals(SHA256_OF_CONTRACT, approval.approvedDigest.joinToString("") { "%02x".format(it.toInt() and 0xff) })
     }
 
     private companion object {
+        const val WALLET = "wallet"
+        const val ACCOUNT = 0
         const val UNLIMITED_CHECK = "I understand this approval is unlimited."
         const val UNKNOWN_CHECK = "I understand this call."
-        const val SHA256_OF_ABC = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        const val SHA256_OF_CONTRACT = "5322c44a249daf06dddd763afaa4334fd561b6c56e4daf3dd338f66cae33e052"
     }
 }
