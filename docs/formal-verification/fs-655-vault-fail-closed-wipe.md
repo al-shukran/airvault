@@ -8,8 +8,8 @@ The vault never unlocks on saved state that cannot be checked. When that happens
 any password is checked. A wrong try wipes it at the owner's chosen limit, and a changed clock or reboot count cannot stop that. It
 covers #655 properties 1, 2 and 4 for the decision. Property 3 is guarded, not proved. The unlock stretch takes a token only the failure
 check makes (type-enforced). A text guard, the primary guarantee being the token, checks that no unlock path names a raw stretch outside
-`unlockSoftKey`. That every unlock path makes the check is not
-guarded (see Verification Method and Out of Scope).
+`unlockSoftKey`, and that every Vault function that takes a password checks it first (a static guard, not proved). A key-only unlock
+(`unlockWithVaultKey`) is not covered (see Out of Scope).
 
 ### State
 
@@ -76,13 +76,16 @@ Each invariant holds for every input that its premise allows.
   token's constructor is private to `FailureChecked`, so its factory `FailureChecked.of` is the only way to make one, and only
   `Vault.checkFailureStateLocked` calls it, after the count is saved. A password stretch through `unlockSoftKey` before the check does not
   compile.
-- Static guard, a text check: `scripts/ci/check-unlock-stretch.sh` reads the tokens of `Vault.kt` and checks four rules. (a) A name that
+- Static guard, a text check: `scripts/ci/check-unlock-stretch.sh` reads the tokens of `Vault.kt` and checks five rules. (a) A name that
   reaches a password stretch (`deriveSoftKey`, `deriveStoredKey`, `opensSlot`, `calibrateKdf`, `KdfCalibration`, `argon2*`, the PBKDF2 and
   scrypt names, and reflection) is named only inside a Vault function on its allowed list, each with a reason; `unlockSoftKey` names only
   `deriveSoftKey`. (b) Every `unlockSoftKey` takes `FailureChecked` or `FailureCheck.Refused` first. (c) `FailureChecked` is built by one
   factory, `of`, which only `checkFailureStateLocked` calls. (d) The declarations reached from `checkPasswordLocked`, by any name they
   contain, stop at `unlockSoftKey` and reach no allowed non-unlock function. A refused try's spend also goes through `unlockSoftKey`, on
-  a fixed input, so the guard needs no exception. Supporting evidence, which is not proof: `VaultEraseOrderTest` (zero password stretches
+  a fixed input, so the guard needs no exception. (e) Every Vault function that takes a password (a `CharArray` or `String` parameter
+  named `pass*` or `pin`) is on rule (a)'s list, is `unlockSoftKey`, is on the non-unlock list (`create`, `rekey` and `setDuress`, each
+  with its reason: they take no check because they make a password or take an open session), or reaches `checkPasswordLocked` before its
+  body names `openSessionLocked`. Supporting evidence, which is not proof: `VaultEraseOrderTest` (zero password stretches
   on each unverifiable state) and `VaultStretchTokenTest` (each stretch sees its own try already counted).
 - Guards, which are checks and not proof: `scripts/ci/check-vault-entry-callers.sh` with its self-test cases in
   `scripts/ci/selftest-guards.sh` (the callers of the entry points).
@@ -102,7 +105,7 @@ Each invariant holds for every input that its premise allows.
 | INV-4 | the signatures: no clock or boot count is an input | `islands/src/vault.rs` |
 | Property 3 (guarded, not proved) | `scripts/ci/check-vault-entry-callers.sh`, its self-test cases, and the allowlist `scripts/ci/vault-entry-callers.txt` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` and the listed callers |
 | Order of the checks before an unlock stretch (type-enforced) | `FailureChecked` token: `unlockSoftKey` takes it, only `checkFailureStateLocked` makes it. Tests: `VaultEraseOrderTest`, `VaultStretchTokenTest` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` (`checkFailureStateLocked`, `unlockSoftKey`) |
-| No unlock path names a raw stretch outside `unlockSoftKey` (text-based static guard, four rules) | `scripts/ci/check-unlock-stretch.sh` and its self-test cases in `scripts/ci/selftest-guards.sh` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` (`checkPasswordLocked` and the functions it reaches) |
+| No unlock path names a raw stretch outside `unlockSoftKey`, and every password function checks it first (text-based static guard, rules a to e) | `scripts/ci/check-unlock-stretch.sh` and its self-test cases in `scripts/ci/selftest-guards.sh` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` (`checkPasswordLocked` and the functions it reaches) |
 
 ### Assumptions
 
@@ -134,8 +137,10 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
   `lumio/src/debug/java/app/lumio/DebugDemoSeed.kt` is listed as a debug-only caller. Only the shell starts the seed: `DebugDemoActivity`
   is exported only behind `android.permission.DUMP`, which the shell holds and no app can, and the launcher never reads the seed's extras.
   On a phone, `debugEmulatorVault` refuses before any vault call, so the path does nothing there.
-- That every unlock path makes the check is not guarded. A new unlock path that does not call `checkPasswordLocked`, and stretches
-  nothing, is seen by no check here.
+- A key-only unlock is not guarded. `unlockWithVaultKey` (Lumio's biometric unlock) takes a vault key, not a password, and does not call
+  `checkPasswordLocked`. It counts no try, by design, since the biometric lockout limits those tries (see its doc comment). Rule (e)
+  checks password functions only, so this path is seen by no check here, and neither is a new key-only unlock path. A new password
+  function that does not reach `checkPasswordLocked` is rejected by rule (e).
 - The static guard is a text check, and the token is the primary guarantee. It reads names and brace structure, not types. It sees a
   stretch only under a name it lists, so a new KDF primitive, a stretch defined in another file, or a name that is not in its list is not
   seen until the list grows. Reflection is listed by name only. It ignores comments and plain string text, and it reads the code of string
@@ -152,6 +157,6 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 Proved: POST-1 to POST-7 and INV-1 to INV-3. INV-4 holds by the signatures. For #655, properties 1, 2 and 4 are proved for the decision.
 Property 3 is guarded (static guard + tests, not proved), with the debug caller under Out of Scope. The unlock stretch takes the
 `FailureChecked` token, which only the failure check makes (type-enforced). A text guard (`scripts/ci/check-unlock-stretch.sh`, limits under
-Out of Scope) checks that no unlock path names a raw stretch outside `unlockSoftKey`. `VaultEraseOrderTest` and `VaultStretchTokenTest`
-test the runtime behaviour. That every unlock path
-makes the check is not guarded. The in-memory lock case (a lock whose save fails, then a restart) is tested, no defect.
+Out of Scope) checks that no unlock path names a raw stretch outside `unlockSoftKey`, and that every password function checks the
+password first. `VaultEraseOrderTest` and `VaultStretchTokenTest` test the runtime behaviour. A key-only unlock is not covered (Out of
+Scope). The in-memory lock case (a lock whose save fails, then a restart) is tested, no defect.
