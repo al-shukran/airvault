@@ -182,6 +182,8 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)
+    // Secp256k1, the test-only raw-key signer that the evm signer's test fixtures hold (shared's wallet and signer tests use it).
+    testImplementation(testFixtures(project(":chains:evm:signer")))
 
     // Jazzer fuzz targets. See the note above on fuzzLane.
     testImplementation(libs.jazzer.junit)
