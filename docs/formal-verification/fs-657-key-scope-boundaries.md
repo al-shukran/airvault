@@ -104,6 +104,8 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 - Purpose: `checkKeyScope` requires the purpose level, level 0 of each path, to be hardened and one of 44, 49, 84 or 86. Test: `rejectsAPurposeLevelOutsideBip44To86`.
 - Overlap: `checkSharedKeys` refuses overlapping prefixes on one curve between two apps unless one lists the other in `sharesKeysWith` (spec 2.2, rule 5). Test: `rejectsOverlappingKeysOnOneCurveUnlessTheAppsLinkThem`.
 
+`ChainRegistryKeyScopePropertyTest` states rules 1 to 5, 7 and 8 as a reference written from the spec text. On 2000 seeded random sets of apps, it checks that the registry refuses a set exactly when the reference does, that each refusal cites a rule the set breaks, and that each path an app can request lies under its own scopes, uses its own coin type, and lies under no scope of an unlinked app on the same curve.
+
 The four installed manifests (Bitcoin, EVM, Solana and Algorand) pass these checks. `ConformanceKitTest.everySignerPassesTheManifestChecks` runs each one through the registry.
 
 ### Out of Scope
@@ -114,4 +116,4 @@ The four installed manifests (Bitcoin, EVM, Solana and Algorand) pass these chec
 
 ### Status
 
-Partly proved. Property 2 is proved for the core check: POST-1 to POST-5 and INV-1 and INV-2 hold within the bounds above, and six harnesses report VERIFIED. Property 1 is guarded at registry construction by tests, not proved. Properties 3 and 4 are structural and are listed under Out of Scope. The `kani` step of the `ci` workflow reruns the proofs on every change to `islands/`.
+Partly proved. Property 2 is proved for the core check: POST-1 to POST-5 and INV-1 and INV-2 hold within the bounds above, and six harnesses report VERIFIED. Property 1 is tested as a generated property against the spec 2.2 rules (`ChainRegistryKeyScopePropertyTest`), not proved. The per-path check that a request lies under one of its app's scopes is the `allows` decision that scope.rs proves. Properties 3 and 4 are structural and are listed under Out of Scope. The `kani` step of the `ci` workflow reruns the proofs on every change to `islands/`.
