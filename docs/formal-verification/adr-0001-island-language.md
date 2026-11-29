@@ -1,4 +1,4 @@
-# ADR 0001: Rust islands proved with Kani, called through hand-written JNI
+# ADR 0001: Rust Islands Proved with Kani, Called through Hand-Written JNI
 
 Status: accepted for the Bitcoin fee warnings (issue #1807, part of #658 and #1805).
 
@@ -31,7 +31,7 @@ cover every input.
   no benefit here: the export only marshals five integers.
 - A hand-written export is one function with one signature, which is cheaper to review than generated bindings.
 
-## Residual trusted base
+## Residual Trusted Base
 
 The proofs establish the island's rule for its inputs, given that the following are correct:
 
