@@ -157,9 +157,11 @@ class EvmReviewBuilder(
             } else {
                 emptyList()
             }
+            val value = messageValue(bytes)
+            val label = if (value is DisplayValue.Message) "Message (Text)" else "Message (Hex)"
             sections += ReviewSection(
                 "Message",
-                listOf(ReviewRow("Message", messageValue(bytes), decode("evm.message"))) + hashRows +
+                listOf(ReviewRow(label, value, decode("evm.message"))) + hashRows +
                     ReviewRow("Size", DisplayValue.Text(sizeText(bytes)), decode("evm.message")),
             )
             printableMessage(bytes)?.let(::lighterReview)?.let { lighter ->
