@@ -4,6 +4,7 @@
 #   check-cleartext-sources.sh   cleartext allowed outside src/debug/ (#1406, #1441)
 #   check-address-short.sh       a local short-address helper outside AddressGroups (#1684, #1766, #1767, #1768, #1769)
 #   check-vault-entry-callers.sh a shipped file calls a vault entry point or the failure store without being listed (FS-655)
+#   check-key-access-callers.sh  a shipped file calls withPrivateKey, builds an unscoped KeyAccess or signs with a chain primitive without being listed (FS-657)
 #   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the always-run pr-ok (#1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493)
 #   close-refresh-pr.sh          the refresh pull request is closed and the comment posted once (#1396, #1443)
@@ -934,6 +935,78 @@ vault_tree 'app/src/main/java/A.kt'
 vault_source app/src/main/java/A.kt 'fun a(holder: Holder) = holder.vault.wipe()'
 expect_error_naming "an entry with no reason" scripts/ci/vault-entry-callers.txt "$callers" "$work/tree"
 expect_pass "the repository sources" "$callers"
+
+# --- check-key-access-callers.sh: each case is a fixture tree with its own allowlist and sources (FS-657, properties 3 and 4).
+key_callers=$root/scripts/ci/check-key-access-callers.sh
+key_tree() {
+    # key_tree <entry lines>: a fresh tree whose allowlist has a header and the entry lines.
+    rm -rf "$work/tree"
+    mkdir -p "$work/tree/scripts/ci"
+    printf '%s\n' "# Fixture header." "$1" >"$work/tree/scripts/ci/key-access-callers.txt"
+}
+key_source() {
+    # key_source <path> <source text>: one source file of the fixture tree.
+    mkdir -p "$work/tree/$(dirname "$1")"
+    printf '%s\n' "$2" >"$work/tree/$1"
+}
+key_tree ''
+key_source app/src/main/java/A.kt 'fun a(keys: KeyAccess, path: Path) = keys.signEcdsaSecp256k1(path, digest)'
+expect_pass "a KeyAccess parameter and its signing calls" "$key_callers" "$work/tree"
+key_tree 'app/src/main/java/A.kt # the sign port'
+key_source app/src/main/java/A.kt 'fun a(store: WalletStore) = store.withKeys(id) { keys -> keys.withPrivateKey(curve, path) { it } }'
+expect_pass "a listed withPrivateKey call" "$key_callers" "$work/tree"
+key_tree ''
+key_source app/src/main/java/B.kt 'fun b(keys: KeyAccess, path: Path) = keys.withPrivateKey(curve, path) { it.size }'
+expect_error_naming "an unlisted withPrivateKey call" app/src/main/java/B.kt "$key_callers" "$work/tree"
+key_tree ''
+key_source app/src/main/java/C.kt '// withPrivateKey is refused without the capability, and the bytes are zeroed after the block'
+expect_pass "withPrivateKey in a comment" "$key_callers" "$work/tree"
+key_source app/src/main/java/D.kt 'fun d(inner: KeyAccess) = ScopedKeyAccess(scopes, inner)'
+expect_pass "wrapping a KeyAccess in ScopedKeyAccess" "$key_callers" "$work/tree"
+key_source shared/src/main/java/app/lensly/core/wallet/Keys.kt 'class Keys(private val seed: ByteArray) : KeyAccess {'
+expect_error_naming "a class that implements KeyAccess" shared/src/main/java/app/lensly/core/wallet/Keys.kt "$key_callers" "$work/tree"
+key_source app/src/main/java/E.kt 'val wrapped = object : KeyAccess by inner {}'
+expect_error_naming "an object that implements KeyAccess" app/src/main/java/E.kt "$key_callers" "$work/tree"
+key_source app/src/main/java/F.kt 'fun keysOf(id: String): KeyAccess = WalletKeyAccess(seed)'
+expect_error_naming "a function that returns a KeyAccess" app/src/main/java/F.kt "$key_callers" "$work/tree"
+key_source app/src/main/java/G.kt 'fun g(seed: ByteArray) = WalletKeyAccess(seed)'
+expect_error_naming "a WalletKeyAccess built outside the core" app/src/main/java/G.kt "$key_callers" "$work/tree"
+key_source app/src/main/java/H.kt 'fun h(key: ByteArray) = SingleKeyAccess(key, path)'
+expect_error_naming "a SingleKeyAccess built outside the core" app/src/main/java/H.kt "$key_callers" "$work/tree"
+key_source app/src/main/java/I.kt 'fun i(inner: KeyAccess) = StoredKeyAccess(inner, stored)'
+expect_error_naming "a StoredKeyAccess built outside the core" app/src/main/java/I.kt "$key_callers" "$work/tree"
+key_source app/src/debug/java/J.kt 'fun j(keys: KeyAccess, path: Path) = keys.withPrivateKey(curve, path) { it }'
+expect_error_naming "withPrivateKey in a debug source set" app/src/debug/java/J.kt "$key_callers" "$work/tree"
+key_tree ''
+key_source shared/src/test/java/app/lensly/K.kt 'fun k(keys: KeyAccess, path: Path) = keys.withPrivateKey(curve, path) { it }'
+expect_pass "withPrivateKey in a test source set" "$key_callers" "$work/tree"
+key_source shared/src/testFixtures/kotlin/app/lensly/L.kt 'fun l(keys: KeyAccess, path: Path) = keys.withPrivateKey(curve, path) { it }'
+expect_pass "withPrivateKey in a testFixtures source set" "$key_callers" "$work/tree"
+key_source chains/evm/signer/src/main/kotlin/app/lensly/core/evm/M.kt 'fun m(hash: ByteArray, key: ByteArray) = ECKeyPair.create(BigInteger(1, key)).sign(hash)'
+expect_error_naming "ECKeyPair signing in chains main code" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/M.kt "$key_callers" "$work/tree"
+key_source chains/bitcoin/signer/src/main/kotlin/N.kt 'fun n(seed: ByteArray) = Bip32ECKeyPair.generateKeyPair(seed)'
+expect_error_naming "Bip32ECKeyPair in chains main code" chains/bitcoin/signer/src/main/kotlin/N.kt "$key_callers" "$work/tree"
+key_source chains/evm/signer/src/main/kotlin/O.kt 'fun o(h: ByteArray, k: ByteArray) = Secp256k1.sign(h, k)'
+expect_error_naming "Secp256k1.sign in chains main code" chains/evm/signer/src/main/kotlin/O.kt "$key_callers" "$work/tree"
+key_source chains/solana/signer/src/main/kotlin/P.kt 'fun p(k: ByteArray, m: ByteArray) = Ed25519Signer.sign(k, m)'
+expect_error_naming "Ed25519Signer in chains main code" chains/solana/signer/src/main/kotlin/P.kt "$key_callers" "$work/tree"
+key_source chains/bitcoin/signer/src/main/kotlin/Q.kt 'fun q(d: ByteArray, k: ECKey) = Crypto.signSchnorr(d, k, null, null)'
+expect_error_naming "Crypto.signSchnorr in chains main code" chains/bitcoin/signer/src/main/kotlin/Q.kt "$key_callers" "$work/tree"
+key_source chains/evm/signer/src/main/kotlin/R.kt 'fun r(msg: ByteArray, pair: ECKeyPair) = Sign.signMessage(msg, pair, false)'
+expect_error_naming "Sign.signMessage in chains main code" chains/evm/signer/src/main/kotlin/R.kt "$key_callers" "$work/tree"
+key_tree ''
+key_source chains/evm/signer/src/main/kotlin/S.kt 'fun s(keys: KeyAccess, path: Path, d: ByteArray) = keys.signEcdsaSecp256k1(path, d)'
+expect_pass "a chain signing through KeyAccess" "$key_callers" "$work/tree"
+key_source chains/evm/signer/src/testFixtures/kotlin/app/lensly/core/evm/T.kt 'fun t(hash: ByteArray, key: ByteArray) = ECKeyPair.create(BigInteger(1, key)).sign(hash)'
+expect_pass "a chain signing primitive in testFixtures" "$key_callers" "$work/tree"
+key_source chains/evm/signer/src/test/kotlin/app/airvault/chains/evm/signer/U.kt 'fun u(hash: ByteArray, key: ByteArray) = ECKeyPair.create(BigInteger(1, key)).sign(hash)'
+expect_pass "a chain signing primitive in a test source set" "$key_callers" "$work/tree"
+key_tree 'app/src/main/java/Gone.kt # removed'
+expect_error_naming "a listed file that matches no pattern" app/src/main/java/Gone.kt "$key_callers" "$work/tree"
+key_tree 'app/src/main/java/A.kt'
+key_source app/src/main/java/A.kt 'fun a(keys: KeyAccess, path: Path) = keys.withPrivateKey(curve, path) { it }'
+expect_error_naming "an entry with no reason" scripts/ci/key-access-callers.txt "$key_callers" "$work/tree"
+expect_pass "the repository sources" "$key_callers"
 
 if [ "$failed" -ne 0 ]; then
     exit 1

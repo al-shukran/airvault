@@ -31,7 +31,7 @@ Gradle. A push to master, a failed diff and an empty list run it. Nightly runs e
 | Step | Runs | Where |
 |---|---|---|
 | `resolve` | `./gradlew resolveAll`, the only online step; retried when a repository is unreachable | `ci.yml` and nightly `build`, on a dependency-cache miss |
-| `static` | `bash -n` on every script, `check-test-network.sh`, `check-mnemonics.sh`, `check-cleartext-sources.sh`, `check-address-short.sh`, `check-vault-entry-callers.sh`, `check-workflow-guards.sh`, `selftest-guards.sh` | `ci.yml` |
+| `static` | `bash -n` on every script, `check-test-network.sh`, `check-mnemonics.sh`, `check-cleartext-sources.sh`, `check-address-short.sh`, `check-vault-entry-callers.sh`, `check-key-access-callers.sh`, `check-workflow-guards.sh`, `selftest-guards.sh` | `ci.yml` |
 | `kani` | `cargo kani list` names the harnesses of `islands/`; `cargo kani --exact --output-format=terse -j` runs every one except the names in `islands/kani-nightly.txt`. `kani-full` runs them all with `cargo kani --output-format=terse -j`. Installs Kani 0.68.0 with `cargo install --locked kani-verifier` and `cargo kani setup` when `cargo-kani` is missing; `ci.yml` caches `~/.kani` and the cargo-kani binaries by version. Runs only when `islands-needed.sh` finds a changed file under `islands/` | `ci.yml`; `kani-full` in nightly `kani` |
 | `manifest` | merged manifests (no INTERNET or ACCESS_NETWORK_STATE in `:app`, Lumio's allow-list), no OkHttp on `:app`'s release classpath | `ci.yml` |
 | `compile` | the main and unit-test code of `:app`, `:lumio`, `:shared` and every pure JVM module with a `src/test` set | `ci.yml` |
@@ -132,6 +132,17 @@ Runs in the `static` step, with no Gradle. It fails when a shipped source file c
 file also fails when it declares an exported component of an `AndroidManifest`, or lies under a QR, UR or network package that the
 list's header names. The guard checks the callers only. FS-655 (`docs/formal-verification/fs-655-vault-fail-closed-wipe.md`) states why
 the callers matter, and a new caller needs a review under it before it is listed. The one debug caller, `DebugDemoSeed.kt`, is driven only by the shell: `DebugDemoActivity` starts it, and that activity is exported only behind `android.permission.DUMP`.
+
+## Key access callers — `check-key-access-callers.sh`
+
+Runs in the `static` step, with no Gradle. It fails when a shipped source file calls `withPrivateKey` (the only `KeyAccess` call that
+hands raw private key bytes to a caller), implements or returns a `KeyAccess` (`: KeyAccess`, `KeyAccess by`), constructs
+`WalletKeyAccess`, `SingleKeyAccess` or `StoredKeyAccess`, or, under `chains/`, uses a signing primitive (web3j's `ECKeyPair`,
+`Bip32ECKeyPair`, `Sign.signMessage`; bouncycastle's Ed25519 and ECDSA signers and private key parameters; bitcoin-kmp's
+`Crypto.signSchnorr`; `Secp256k1.sign`). The file must be listed in `scripts/ci/key-access-callers.txt` with a one-line reason. Every
+source set counts except the test sets: `test`, `androidTest` and `testFixtures`. The guard never scans `src/testFixtures`. The guard
+checks the callers only. FS-657 (`docs/formal-verification/fs-657-key-scope-boundaries.md`) states why they matter, and a new caller
+needs a review under it before it is listed.
 
 ## Extended kinds — `run-extended.sh <kind>`
 
