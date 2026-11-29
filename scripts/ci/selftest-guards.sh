@@ -3,6 +3,7 @@
 # python3, no Gradle and no network. Runs in the static step of ci.yml (run-step.sh static), so a guard that stops rejecting a case fails a pull request.
 #   check-cleartext-sources.sh   cleartext allowed outside src/debug/ (#1406, #1441)
 #   check-address-short.sh       a local short-address helper outside AddressGroups (#1684, #1766, #1767, #1768, #1769)
+#   check-vault-entry-callers.sh a shipped file calls a vault entry point or the failure store without being listed (FS-655)
 #   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the always-run pr-ok (#1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493)
 #   close-refresh-pr.sh          the refresh pull request is closed and the comment posted once (#1396, #1443)
@@ -871,6 +872,68 @@ expect_kani false "no file of the islands" app/src/main/java/app/lensly/Foo.kt s
 expect_kani false "an empty list"
 [ "$("$islands_needed" 0000000000000000000000000000000000000001 2>/dev/null)" = true ] || fail "islands-needed.sh did not run Kani when the diff failed"
 [ "$("$islands_needed" 2>/dev/null)" = true ] || fail "islands-needed.sh did not run Kani with no base commit"
+
+# --- check-vault-entry-callers.sh: each case is a fixture tree with its own allowlist and sources (FS-655).
+callers=$root/scripts/ci/check-vault-entry-callers.sh
+vault_tree() {
+    # vault_tree <entry lines>: a fresh tree whose allowlist has a header that names two packages, and the entry lines.
+    rm -rf "$work/tree"
+    mkdir -p "$work/tree/scripts/ci"
+    printf '%s\n' "# Fixture header." "#   shared/src/main/java/app/lensly/core/qr/" "#   lumio/src/main/java/app/lumio/data/" "$1" \
+        >"$work/tree/scripts/ci/vault-entry-callers.txt"
+}
+vault_source() {
+    # vault_source <path> <source text>: one source file of the fixture tree.
+    mkdir -p "$work/tree/$(dirname "$1")"
+    printf '%s\n' "$2" >"$work/tree/$1"
+}
+expect_error_naming() {
+    # expect_error_naming <name> <path> <command...>: the guard rejects, and its error names the path.
+    local name=$1 path=$2 output
+    shift 2
+    if output=$("$@" 2>&1); then
+        fail "$name was accepted"
+    elif ! grep -q "error:.*$path" <<<"$output"; then
+        fail "$name was rejected without naming $path: $output"
+    fi
+}
+vault_tree 'app/src/main/java/A.kt # the owner flow'
+vault_source app/src/main/java/A.kt 'fun a(holder: Holder) = holder.vault.wipe()'
+expect_pass "a listed caller" "$callers" "$work/tree"
+vault_source app/src/main/java/B.kt 'fun b(holder: Holder, p: CharArray) = holder.vault.unlock(p)'
+expect_error_naming "an extra caller" app/src/main/java/B.kt "$callers" "$work/tree"
+vault_tree ''
+vault_source app/src/main/java/C.kt 'fun c(biometric: Biometric, holder: Holder) = biometric.unlock(holder.vault)'
+vault_source app/src/main/java/D.kt '// holder.vault.wipe() runs only after the App Password is checked'
+vault_source app/src/main/java/E.kt 'fun e(slot: Slot) = slot.state.recordedFailures'
+expect_pass "another receiver, a call in a comment and a field read" "$callers" "$work/tree"
+vault_tree ''
+vault_source shared/src/test/java/app/lensly/T.kt 'fun t(vault: Vault) = vault.wipe()'
+expect_pass "a test source set" "$callers" "$work/tree"
+vault_source lumio/src/debug/java/app/lumio/DebugCaller.kt 'fun d(vault: Vault, p: CharArray) = vault.unlock(p)'
+expect_error_naming "a caller in a debug source set" lumio/src/debug/java/app/lumio/DebugCaller.kt "$callers" "$work/tree"
+vault_tree ''
+vault_source app/src/main/java/F.kt 'fun f(dir: File, keys: KeystoreBackend) = FailureStore(dir, keys)'
+expect_error_naming "a FailureStore built outside the vault" app/src/main/java/F.kt "$callers" "$work/tree"
+vault_tree ''
+vault_source app/src/main/java/G.kt 'fun g(slot: Slot) = slot.store.recordLimits(slot.state, null, 3, clock)'
+expect_error_naming "a failure store mutator outside the vault" app/src/main/java/G.kt "$callers" "$work/tree"
+vault_tree 'app/src/main/java/app/lensly/Gate.kt # the gate'
+vault_source app/src/main/AndroidManifest.xml '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application><activity android:name=".Gate" android:exported="true"/></application></manifest>'
+vault_source app/src/main/java/app/lensly/Gate.kt 'package app.lensly
+class Gate(private val holder: Holder) { fun wipe() = holder.vault.wipe() }'
+expect_error_naming "a listed caller that is an exported activity" app/src/main/java/app/lensly/Gate.kt "$callers" "$work/tree"
+vault_source app/src/main/AndroidManifest.xml '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application><activity android:name=".Gate" android:exported="false"><intent-filter/></activity></application></manifest>'
+expect_pass "a listed caller whose activity is not exported" "$callers" "$work/tree"
+vault_tree 'shared/src/main/java/app/lensly/core/qr/Scan.kt # a scan'
+vault_source shared/src/main/java/app/lensly/core/qr/Scan.kt 'fun s(holder: Holder) = holder.vault.wipe()'
+expect_error_naming "a listed caller in a QR package" shared/src/main/java/app/lensly/core/qr/Scan.kt "$callers" "$work/tree"
+vault_tree 'app/src/main/java/Gone.kt # removed'
+expect_error_naming "an entry that calls nothing" app/src/main/java/Gone.kt "$callers" "$work/tree"
+vault_tree 'app/src/main/java/A.kt'
+vault_source app/src/main/java/A.kt 'fun a(holder: Holder) = holder.vault.wipe()'
+expect_error_naming "an entry with no reason" scripts/ci/vault-entry-callers.txt "$callers" "$work/tree"
+expect_pass "the repository sources" "$callers"
 
 if [ "$failed" -ne 0 ]; then
     exit 1

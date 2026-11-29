@@ -199,6 +199,8 @@ class Vault constructor(
      */
     private val onErased: () -> Unit = {},
     private val random: SecureRandom = SecureRandom(),
+    /** Stretches a password into a key. The tests count its calls, so a try that is refused before the password is checked derives nothing. */
+    private val argon2: (CharArray, ByteArray, KdfParams) -> ByteArray = Argon2Kdf::derive,
 ) {
     constructor(context: Context, clock: Clock = RealClock, onErased: () -> Unit = {}) : this(context, clock, null, onErased)
 
@@ -1629,7 +1631,7 @@ class Vault constructor(
      * blocks, so a caller runs it on [Dispatchers.Default]. The caller zeroes the result.
      */
     private fun deriveSoftKey(password: CharArray, salt: ByteArray, kdf: KdfParams): ByteArray {
-        val stretched = Argon2Kdf.derive(password, salt, kdf)
+        val stretched = argon2(password, salt, kdf)
         try {
             val bound = keystore(HARDWARE_FAILURE) { keys.slotMac(stretched) }
             val ikm = stretched + bound
