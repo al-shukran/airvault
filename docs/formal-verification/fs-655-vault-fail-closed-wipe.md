@@ -178,6 +178,7 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 - That every unlock path makes the check (not guarded). The order of the steps in `Vault.checkPasswordLocked` is guarded by
   `VaultEraseOrderTest`, not proved: each unverifiable saved state erases before any password is stretched. The example
   `VaultEraseTest.aRestoredOlderPairErasesTheVaultAtTheNextAttemptEvenWithTheRightPassword` is a test too.
+- The biometric unlock (`unlockWithVaultKey`) erases a key file whose two slots both name the vault key, as `VaultSlotBindingTest.aKeyFileThatNamesTheVaultKeyTwiceErasesOnTheBiometricPath` tests. It cannot see the narrower shape the password path catches, two slots that share one software blob with different tags, because it has no soft key.
 - A reboot that the saved failure shows closes the learning week (DLY-9). A reboot is shown only when the monotonic reading after it is below the reading saved with the last failure. After a reboot whose reading has already passed the saved one, a boot count set back to the saved value (possible from adb shell) is read as current, so the learning-week cap can apply again. The wipe limit still bounds the number of tries.
   The boot-count rule (DLY-6) compares the current count only with the count saved with the last failure, so it proves only a count below the saved one. Tracked in #1853.
 - The clock readings are one pair per decision, read by Kotlin. The proof says nothing about how far they are from the true time, and it
