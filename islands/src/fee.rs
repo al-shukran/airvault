@@ -64,4 +64,28 @@ mod proofs {
         let (rate, share, fee, paid, vsize) = inputs();
         let _ = warnings(rate, share, fee, paid, vsize);
     }
-}
+
+    /// INV-2: a value exactly on a limit never warns. A fee equal to `rate * vsize` gives no rate warning, and `100 * fee` equal
+    /// to `share * paid` gives no share warning.
+    #[kani::proof]
+    fn on_limit_never_warns() {
+        let (rate, share, fee, paid, vsize) = inputs();
+        let mask = warnings(rate, share, fee, paid, vsize);
+        if i128::from(fee) == i128::from(rate) * i128::from(vsize) {
+            assert_eq!(mask & HIGH_FEE_RATE, 0);
+        }
+        if i128::from(fee) * 100 == i128::from(share) * i128::from(paid) {
+            assert_eq!(mask & HIGH_FEE_SHARE, 0);
+        }
+    }
+
+    /// INV-3: a higher fee never loses a warning. The only premise is the order of the two fees.
+    #[kani::proof]
+    fn monotone_in_fee() {
+        let (rate, share, _, paid, vsize) = inputs();
+        let (low, high): (i64, i64) = (kani::any(), kani::any());
+        kani::assume(low <= high);
+        let low_mask = warnings(rate, share, low, paid, vsize);
+        let high_mask = warnings(rate, share, high, paid, vsize);
+        assert_eq!(low_mask & !high_mask, 0);
+    }}

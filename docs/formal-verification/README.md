@@ -1,0 +1,19 @@
+# Formal Verification
+
+## What Counts as a Proof
+
+A property is proved only when Kani checks the shipped island against the specification, and CI reruns that check. Tests and fuzzing are supporting evidence. They do not prove a property.
+
+## Method
+
+The apps stay Kotlin. Each property's decision lives in a small Rust island in `islands/`, proved with Kani, and Kotlin calls it through hand-written JNI that decides nothing. Verified Rust already ships in Android apps (Signal's hax-verified ratchet), and Kani is bit-precise and complete for loop-free code over every input.
+
+## Trusted Base Shared by Every Proof
+
+A proof holds only if each of these is correct: rustc and LLVM, the NDK linker, the JNI binding and the Kotlin mapping of results (tested, not proved), kotlinc, D8/R8, ART, and the specification itself.
+
+## Specifications
+
+| Issue | Specification | Status |
+| :--- | :--- | :--- |
+| #658 | [FS-658: Fee and Amount Arithmetic](fs-658-fee-and-amount-arithmetic.md) | Partly proved |

@@ -1,8 +1,8 @@
 # Islands
 
 The Rust islands behind AirVault's proved decisions. The crate is `airvault-islands` (library `airvault_islands`) and has no
-dependencies. The decision and why it is built this way are in
-[docs/formal-verification/adr-0001-island-language.md](../docs/formal-verification/adr-0001-island-language.md).
+dependencies. What a proof means here, and the specifications, are in
+[docs/formal-verification/README.md](../docs/formal-verification/README.md).
 
 | File | What it holds |
 | :--- | :--- |
@@ -33,7 +33,7 @@ cargo kani setup
 cargo kani
 ```
 
-Three harnesses run: the bits equal the rules for every input, only the two defined bits are set, and no input panics or overflows.
+Five harnesses run: the bits equal the rules for every input, only the two defined bits are set, no input panics or overflows, a value exactly on a limit never warns, and a higher fee never removes a warning. The property that a higher limit never adds a warning (INV-4) is not machine-checked yet (#1811).
 Each one reports VERIFIED. `scripts/ci/run-step.sh kani` runs the same commands in CI, when a file under `islands/` changes.
 
 ## Rules
