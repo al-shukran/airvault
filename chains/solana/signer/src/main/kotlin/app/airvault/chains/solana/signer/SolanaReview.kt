@@ -82,6 +82,18 @@ private object Fields {
     val space = FieldPath("solana.space")
     val data = FieldPath("solana.data")
     val accounts = FieldPath("solana.accounts")
+    val version = FieldPath("solana.version")
+    val numReadonlySigned = FieldPath("solana.numReadonlySignedAccounts")
+    val numReadonlyUnsigned = FieldPath("solana.numReadonlyUnsignedAccounts")
+    val accountKeys = FieldPath("solana.accountKeys")
+    val writable = FieldPath("solana.writable")
+    val unusedWritable = FieldPath("solana.unusedWritable")
+    val programIndex = FieldPath("solana.programIndex")
+    val accountIndices = FieldPath("solana.accountIndices")
+    val addressTableLookups = FieldPath("solana.addressTableLookups")
+    val instructionKind = FieldPath("solana.instructionKind")
+    val sysvar = FieldPath("solana.sysvar")
+    val createPrograms = FieldPath("solana.createPrograms")
 }
 
 /**
@@ -90,6 +102,7 @@ private object Fields {
  */
 fun SolanaRequestReview.toReview(): Review {
     val chain = clusterChain(cluster)
+    val decoded = decodedFields()
     return Review(
         title = "Review",
         chain = chain,
@@ -99,7 +112,7 @@ fun SolanaRequestReview.toReview(): Review {
         facts = facts(),
         sections = listOf(ReviewSection(if (message == null) "Message" else "Instructions", rows(chain))),
         warnings = warnings.map(::warningOf),
-        coverage = Coverage(decoded = decodedFields(), excluded = excludedFields()),
+        coverage = Coverage(decoded = decoded, excluded = excludedFields().filterKeys { it in decoded }),
     ).checked()
 }
 
@@ -485,6 +498,16 @@ private fun SolanaRequestReview.decodedFields(): Set<FieldPath> = buildSet {
         add(Fields.instructions)
         if (otherRequiredSigners.isNotEmpty()) add(Fields.otherSigner)
         if (unusedAccounts.isNotEmpty()) add(Fields.unusedAccount)
+        // The signed header, key table and instruction indices: each is named here, so the review shows it or excludes it with its reason.
+        add(Fields.version)
+        add(Fields.numReadonlySigned)
+        add(Fields.numReadonlyUnsigned)
+        add(Fields.accountKeys)
+        add(Fields.writable)
+        add(Fields.programIndex)
+        add(Fields.accountIndices)
+        if (unusedAccounts.isNotEmpty()) add(Fields.unusedWritable)
+        if (message.version == SolanaMessage.Version.V0) add(Fields.addressTableLookups)
     }
     instructions.forEach { addAll(decodedFieldsOf(it)) }
 }
@@ -492,20 +515,21 @@ private fun SolanaRequestReview.decodedFields(): Set<FieldPath> = buildSet {
 /** The fields one instruction decodes: its program, and each field of its shape. */
 private fun decodedFieldsOf(instruction: SolanaInstruction): Set<FieldPath> = buildSet {
     add(Fields.program)
+    if (instruction !is SolanaInstruction.Raw) add(Fields.instructionKind)
     when (instruction) {
         is SolanaInstruction.SystemTransfer -> addAll(listOf(Fields.from, Fields.to, Fields.lamports))
         is SolanaInstruction.TokenTransfer -> addAll(listOf(Fields.source, Fields.destination, Fields.authority, Fields.amount))
         is SolanaInstruction.TokenTransferChecked ->
             addAll(listOf(Fields.source, Fields.mint, Fields.destination, Fields.authority, Fields.amount, Fields.decimals))
         is SolanaInstruction.AssociatedTokenCreate ->
-            addAll(listOf(Fields.payer, Fields.account, Fields.owner, Fields.mint, Fields.idempotent))
+            addAll(listOf(Fields.payer, Fields.account, Fields.owner, Fields.mint, Fields.idempotent, Fields.createPrograms))
         is SolanaInstruction.SetComputeUnitLimit -> add(Fields.units)
         is SolanaInstruction.SetComputeUnitPrice -> add(Fields.microLamports)
         is SolanaInstruction.SetHeapSize -> add(Fields.heapBytes)
         is SolanaInstruction.SetAccountDataLimit -> add(Fields.dataLimitBytes)
-        is SolanaInstruction.AdvanceNonce -> addAll(listOf(Fields.nonceAccount, Fields.authority))
+        is SolanaInstruction.AdvanceNonce -> addAll(listOf(Fields.nonceAccount, Fields.authority, Fields.sysvar))
         is SolanaInstruction.CreateNonceAccount -> {
-            addAll(listOf(Fields.funder, Fields.account, Fields.lamports, Fields.authority))
+            addAll(listOf(Fields.funder, Fields.account, Fields.lamports, Fields.authority, Fields.sysvar))
             if (instruction.seed != null) addAll(listOf(Fields.seedBase, Fields.seedText))
         }
         is SolanaInstruction.TokenApprove -> {
@@ -522,7 +546,7 @@ private fun decodedFieldsOf(instruction: SolanaInstruction): Set<FieldPath> = bu
         }
         is SolanaInstruction.SystemCreateAccount -> addAll(listOf(Fields.funder, Fields.account, Fields.lamports, Fields.space, Fields.owner))
         is SolanaInstruction.SystemAssign -> addAll(listOf(Fields.account, Fields.owner))
-        is SolanaInstruction.WithdrawNonce -> addAll(listOf(Fields.nonceAccount, Fields.to, Fields.authority, Fields.lamports))
+        is SolanaInstruction.WithdrawNonce -> addAll(listOf(Fields.nonceAccount, Fields.to, Fields.authority, Fields.lamports, Fields.sysvar))
         is SolanaInstruction.AuthorizeNonce -> addAll(listOf(Fields.nonceAccount, Fields.newAuthority, Fields.authority))
         is SolanaInstruction.Raw -> {
             add(Fields.data)
@@ -531,7 +555,50 @@ private fun decodedFieldsOf(instruction: SolanaInstruction): Set<FieldPath> = bu
     }
 }
 
-/** The decoded fields that the review does not show, with the reason it does not. */
+/** The reason for the header counts, the account roles and the writable flags: they decide only whether an account may be modified. */
+private const val ROLE_REASON =
+    "decide only whether the transaction may modify an account; the shown program, data and account order decide where value goes; " +
+        "a wrong flag makes it fail, not redirect"
+
+/** The reason for the key table and the indices: each key is shown by address in its row, and the order only encodes which key a row names. */
+private const val KEY_ORDER_REASON =
+    "each key is shown by address in its row; the table order and the indices only encode which key a row names"
+
+/** The reason for the version byte: a v0 message with no lookups means the same as a legacy one, and its lookups are shown in their rows. */
+private const val VERSION_REASON = "same meaning, encoding only: a v0 message names its lookup tables in its rows"
+
+/** The reason for a v0 message's lookup tables: each slot is shown by table and index in its row, and the grouping only encodes it. */
+private const val LOOKUP_REASON = "each slot is shown by table and index in its account row; the grouping and order only encode it"
+
+/** The reason for an account that no instruction uses: no program receives it, so its writable flag changes nothing it does. */
+private const val UNUSED_REASON = "referenced by no instruction, so no program receives the account"
+
+/** The reason for an instruction's kind and layout: its row names the kind, and the decoder reads only that exact layout. */
+private const val KIND_REASON =
+    "the row names the instruction's kind, and the decoder reads only that kind's exact layout, whose values the rows show"
+
+/** The reason for a sysvar account: the decoder reads the instruction only when the account is that sysvar. */
+private const val SYSVAR_REASON = "the decoder reads this instruction only when the account is the named system sysvar"
+
+/** The reason for the accounts a create calls: the decoder reads the create only with the System Program and an SPL token program. */
+private const val CREATE_PROGRAMS_REASON = "the decoder reads this create only with the System Program and an SPL token program"
+
+/**
+ * The decoded fields that the review does not show, each with the reason it does not. A decoded field that no row shows must name its reason
+ * here, or the review blocks the request, so every signed field of the message is named either by a row or here.
+ */
 private fun SolanaRequestReview.excludedFields(): Map<FieldPath, String> = buildMap {
     put(Fields.decimals, "the Token Transfer row shows the amount in the token's decimal places")
+    put(Fields.version, VERSION_REASON)
+    put(Fields.numReadonlySigned, ROLE_REASON)
+    put(Fields.numReadonlyUnsigned, ROLE_REASON)
+    put(Fields.writable, ROLE_REASON)
+    put(Fields.unusedWritable, UNUSED_REASON)
+    put(Fields.accountKeys, KEY_ORDER_REASON)
+    put(Fields.programIndex, KEY_ORDER_REASON)
+    put(Fields.accountIndices, KEY_ORDER_REASON)
+    put(Fields.addressTableLookups, LOOKUP_REASON)
+    put(Fields.instructionKind, KIND_REASON)
+    put(Fields.sysvar, SYSVAR_REASON)
+    put(Fields.createPrograms, CREATE_PROGRAMS_REASON)
 }
