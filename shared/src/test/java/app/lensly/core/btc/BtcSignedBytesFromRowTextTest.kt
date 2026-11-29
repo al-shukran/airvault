@@ -1,21 +1,20 @@
 package app.lensly.core.btc
 
-import app.airvault.chains.bitcoin.bitcoinManifest
 import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.airvault.chains.bitcoin.signer.BtcReview
 import app.airvault.chains.bitcoin.signer.InputVerificationPolicy
-import app.airvault.chains.bitcoin.signer.toReview
 import app.airvault.core.model.AddressGroups
 import app.airvault.core.model.DisplayValue
 import app.airvault.core.model.FieldPath
-import app.airvault.core.model.NetworkLabel
 import app.airvault.core.model.Review
 import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.text
-import app.airvault.core.signer.EcdsaSignature
-import app.airvault.core.signer.KeyAccess
-import app.airvault.core.signer.Path
-import app.lensly.core.wallet.WalletKeyAccess
+import app.lensly.core.btc.BtcSignedFixtures.chain
+import app.lensly.core.btc.BtcSignedFixtures.fixtures
+import app.lensly.core.btc.BtcSignedFixtures.reviewOf
+import app.lensly.core.btc.BtcSignedFixtures.seed
+import app.lensly.core.btc.BtcSignedFixtures.signedRequest
+import app.lensly.core.btc.BtcSignedFixtures.testnet4
 import fr.acinq.bitcoin.ByteVector
 import fr.acinq.bitcoin.PublicKey
 import fr.acinq.bitcoin.Satoshi
@@ -42,7 +41,7 @@ import org.junit.Test
  * for its row (the value's text, an address grouped as AddressGroups draws it, and the row's notes), by a parser written here from the display
  * rules. Each owned input's digest is rebuilt from the values read back and the named exclusions, and must equal the digest the signer hashes.
  *
- * The fixtures and the signing helper are copies of those in [BtcSignedBytesFromReviewTest], so keep the two in step.
+ * The fixtures and the signing helper are [BtcSignedFixtures], which [BtcSignedBytesFromReviewTest] shares.
  *
  * Named exclusions: no row shows the version, an input's previous output, an input's sighash type, or an input's spent script. Each is named
  * from the request, and the claim its exclusion makes is checked: the sighash is a standard one (SIGHASH_REASON), and an owned input spends the
@@ -50,33 +49,10 @@ import org.junit.Test
  *
  * Display rounding, with its rule. The Network Fee row (BTC) and the Fee row (sat) are exact, and so is every input and output amount. The Fee
  * Rate row is derived and not signed: it is in tenths of a sat per vbyte, rounded up as islands/src/fee.rs computes it, ceil(10 * fee / vsize).
- * The test recomputes it from the fee and the estimated size the rows show. The Locktime row is not exact for a Unix-time locktime, which it
- * shows to the minute; [aLockTimeWithSecondsIsReadBackExactly] fails for that reason.
+ * The test recomputes it from the fee and the estimated size the rows show. The Locktime row shows a Unix-time locktime to the second,
+ * so it is exact too. [aLockTimeWithSecondsIsReadBackExactly] is its regression test (#1863).
  */
 class BtcSignedBytesFromRowTextTest {
-    private val seed = BitcoinVectors.seed()
-    private val testnet4 = BtcNetwork.TESTNET4
-    private val chain = bitcoinManifest.networks.single { it.testnet }.chainId
-    private val headerLabel = NetworkLabel(name = TESTNET4_NAME, testnet = true, detail = null)
-
-    /** A PSBT, the account whose keys sign its owned inputs, and the input policy the request is reviewed under. */
-    private class Fixture(val name: String, val psbt: Psbt, val account: BtcAccount, val policy: InputVerificationPolicy)
-
-    /** A key access that records each digest the signer passes to a signature, in signing order. */
-    private class RecordingKeys(private val inner: KeyAccess) : KeyAccess by inner {
-        val digests = mutableListOf<ByteArray>()
-
-        override fun signEcdsaSecp256k1(path: Path, digest32: ByteArray): EcdsaSignature {
-            digests += digest32
-            return inner.signEcdsaSecp256k1(path, digest32)
-        }
-
-        override fun signSchnorrBip340(path: Path, digest32: ByteArray, tweak: ByteArray?): ByteArray {
-            digests += digest32
-            return inner.signSchnorrBip340(path, digest32, tweak)
-        }
-    }
-
     /** A row as the screen draws it: its field, its label, the text of its value, and its notes. */
     private class ShownRow(val field: String?, val label: String, val text: String, val notes: List<String>)
 
@@ -162,8 +138,8 @@ class BtcSignedBytesFromRowTextTest {
     }
 
     /**
-     * The Locktime row shows a Unix-time locktime to the minute, so the seconds of the signed locktime are shown nowhere on the screen. This test
-     * reads the row back and fails until the row shows the signed locktime exactly. Tracked by #1863.
+     * Regression test for #1863. The Locktime row used to show a Unix-time locktime to the minute, so the seconds of the
+     * signed locktime were shown nowhere on the screen. The row now shows them, and this test reads the locktime back exactly.
      */
     @Test
     fun aLockTimeWithSecondsIsReadBackExactly() {
@@ -174,7 +150,7 @@ class BtcSignedBytesFromRowTextTest {
             BtcFixtures.paying(account, paid = 30_000L, change = 60_000L),
             lockTime = LOCK_TIME_WITH_SECONDS,
         )
-        val fixture = Fixture("NATIVE_SEGWIT locktime $LOCK_TIME_WITH_SECONDS", psbt, account, InputVerificationPolicy.STRICT)
+        val fixture = SignedFixture("NATIVE_SEGWIT locktime $LOCK_TIME_WITH_SECONDS", psbt, account, InputVerificationPolicy.STRICT)
         val (parsed, btc, _) = signedRequest(fixture)
         assertEquals(
             parsed.global.tx.lockTime,
@@ -182,22 +158,6 @@ class BtcSignedBytesFromRowTextTest {
             "the Locktime row does not show the signed locktime",
         )
     }
-
-    private fun signedRequest(fixture: Fixture): Triple<Psbt, BtcReview, List<ByteArray>> {
-        val parsed = BtcPsbt.parse(Psbt.write(fixture.psbt).toByteArray())
-        val account = fixture.account
-        val keys = RecordingKeys(WalletKeyAccess(seed))
-        val signer = BtcSigner(account.network, account.scriptType, account.accountIndex, account.masterFingerprint, keys, fixture.policy)
-        val review = signer.sign(parsed, unverifiedAmountsConfirmed = true).review
-        return Triple(parsed, review, keys.digests)
-    }
-
-    private fun reviewOf(btc: BtcReview, fixture: Fixture): Review = btc.toReview(
-        chain = chain,
-        network = headerLabel,
-        scriptType = fixture.account.scriptType.name,
-        from = fixture.account.receiveAddress(0),
-    )
 
     /**
      * The digest of each input the screen says Lensly signs, rebuilt from the values the rows read back and the named exclusions. The key of an
@@ -380,7 +340,7 @@ class BtcSignedBytesFromRowTextTest {
         return sequence
     }
 
-    /** "Block 800000", or "14 Nov 2023 22:13 UTC" for a Unix time, read to the minute the row shows. */
+    /** "Block 800000", or "14 Nov 2023 22:13:21 UTC" for a Unix time, read to the second the row shows. */
     private fun lockTimeOf(text: String): Long {
         BLOCK_TEXT.matchEntire(text)?.let { match ->
             val height = match.groupValues[1].toLong()
@@ -388,8 +348,8 @@ class BtcSignedBytesFromRowTextTest {
             return height
         }
         val match = requireNotNull(DATE_TEXT.matchEntire(text)) { "\"$text\" is not a locktime" }
-        val (day, month, year, hour, minute) = match.destructured
-        val time = LocalDateTime.of(year.toInt(), MONTHS.indexOf(month) + 1, day.toInt(), hour.toInt(), minute.toInt())
+        val (day, month, year, hour, minute, second) = match.destructured
+        val time = LocalDateTime.of(year.toInt(), MONTHS.indexOf(month) + 1, day.toInt(), hour.toInt(), minute.toInt(), second.toInt())
         return time.toEpochSecond(ZoneOffset.UTC)
     }
 
@@ -482,34 +442,6 @@ class BtcSignedBytesFromRowTextTest {
         sections = sections.map { section -> section.copy(rows = section.rows.map(change)) },
     )
 
-    private fun fixtures(): List<Fixture> = buildList<Fixture> {
-        for (type in ScriptType.entries) {
-            val account = BtcAccount.fromSeed(seed, testnet4, type)
-            for (withPrevious in listOf(true, false)) {
-                // A legacy input always carries its previous transaction, so it has no witness-only variant.
-                if (type == ScriptType.LEGACY && !withPrevious) continue
-                val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
-                val psbt = BtcFixtures.psbt(
-                    listOf(spend),
-                    BtcFixtures.paying(account, paid = 30_000L, change = 60_000L),
-                    withPreviousTransaction = withPrevious,
-                )
-                // A witness UTXO alone verifies nothing, so only the weaker input policy reviews it.
-                val policy = if (withPrevious) InputVerificationPolicy.STRICT else InputVerificationPolicy.SEGWIT_WITNESS_UTXO_WITH_WARNING
-                add(Fixture("${type.name} previousTransaction=$withPrevious", psbt, account, policy))
-            }
-        }
-        val account = BtcAccount.fromSeed(seed, testnet4, ScriptType.NATIVE_SEGWIT)
-        val foreign = BtcAccount.fromSeed(ByteArray(16) { 9 }, testnet4, ScriptType.NATIVE_SEGWIT)
-        val spends = listOf(
-            BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 40_000L, salt = 1), account, 0, 0),
-            BtcFixtures.Spend(BtcFixtures.funding(foreign, 0, 0, 30_000L, salt = 2), foreign, 0, 0),
-            BtcFixtures.Spend(BtcFixtures.funding(account, 1, 2, 70_000L, salt = 3), account, 1, 2),
-        )
-        val psbt = BtcFixtures.psbt(spends, BtcFixtures.paying(account, paid = 100_000L, change = 35_000L))
-        add(Fixture("NATIVE_SEGWIT two owned inputs and a foreign input", psbt, account, InputVerificationPolicy.STRICT))
-    }
-
     private companion object {
         const val TESTNET4_NAME = "Bitcoin Testnet4"
         const val TESTNET4_HRP = "tb"
@@ -526,7 +458,7 @@ class BtcSignedBytesFromRowTextTest {
         /** A locktime below this is a block height, and from it up a Unix time (BIP65). */
         const val LOCK_TIME_THRESHOLD = 500_000_000L
 
-        /** A Unix-time locktime whose seconds the Locktime row does not show. */
+        /** A Unix-time locktime with a whole second, which the Locktime row must show exactly. */
         const val LOCK_TIME_WITH_SECONDS = 1_700_000_001L
 
         /** The first sequence that does not signal replace-by-fee (BIP125). */
@@ -550,7 +482,7 @@ class BtcSignedBytesFromRowTextTest {
         val VSIZE_TEXT = Regex("(0|[1-9][0-9]*) vB")
         val SEQUENCE_TEXT = Regex("0x([0-9A-F]{8}), replace-by-fee (on|off)")
         val BLOCK_TEXT = Regex("Block (0|[1-9][0-9]*)")
-        val DATE_TEXT = Regex("(\\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\\d{4}) (\\d{2}):(\\d{2}) UTC")
+        val DATE_TEXT = Regex("(\\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\\d{4}) (\\d{2}):(\\d{2}):(\\d{2}) UTC")
         val CHANGE_NOTE = Regex("Your change, at change index (0|[1-9][0-9]*)")
         val INPUT_AMOUNT = Regex("bitcoin\\.input\\.\\d+\\.amount")
         val OUTPUT_AMOUNT = Regex("bitcoin\\.output\\.\\d+\\.amount")
