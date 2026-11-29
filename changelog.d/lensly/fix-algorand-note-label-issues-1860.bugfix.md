@@ -1,0 +1,1 @@
+An Algorand note now says whether it is shown as text or as hex. Before, a text note that looked like hex, such as 0x00, read the same as a binary note, so two different transactions looked alike on the review screen.
