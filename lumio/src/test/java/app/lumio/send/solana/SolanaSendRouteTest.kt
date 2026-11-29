@@ -47,6 +47,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -105,6 +106,7 @@ class SolanaSendRouteTest {
                         accountId = wallet.accountId,
                         mode = NetworkMode.TESTNET,
                         onLock = {},
+                        io = Dispatchers.Unconfined,
                     )
                 }
             }
@@ -164,6 +166,7 @@ class SolanaSendRouteTest {
                     mode = NetworkMode.TESTNET,
                     onLock = {},
                     startKey = startKey,
+                    io = Dispatchers.Unconfined,
                 )
             }
         }
