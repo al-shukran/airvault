@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
@@ -54,7 +55,7 @@ private val ACTIONS_BAND = 6.dp
 /** The height of Send and Receive's band: the space above it, the capsule that is its tallest part, and the band under the capsule. */
 private val ACTIONS_HEIGHT = ACTIONS_TOP + PRIMARY_CAPSULE_HEIGHT + ACTIONS_BAND * 2
 
-/** The width of the Send capsule, which hugs "Send", and the gap between it and Receive. */
+/** The width of the Send capsule, which hugs "Send" and grows with a larger font, and the gap between it and Receive. */
 private val SEND_WIDTH = 129.dp
 private val ACTIONS_GAP = 18.dp
 
@@ -144,7 +145,7 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(ACTIONS_GAP, Alignment.CenterHorizontally),
             ) {
-                ClearAirPrimaryButton(text = "Send", onClick = onSend, modifier = Modifier.width(SEND_WIDTH), icon = ClearAirGlyph.SEND, fullWidth = false, labelStyle = ClearAirType.button)
+                ClearAirPrimaryButton(text = "Send", onClick = onSend, modifier = Modifier.widthIn(min = SEND_WIDTH), icon = ClearAirGlyph.SEND, fullWidth = false, labelStyle = ClearAirType.button)
                 ClearAirTextAction(text = "Receive", onClick = onReceive, icon = ClearAirGlyph.RECEIVE, modifier = Modifier.padding(horizontal = TEXT_ACTION_SIDE))
             }
             notice?.let { Text(text = it, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter), style = ClearAirType.body, color = palette.rose) }
