@@ -116,7 +116,7 @@ class SolanaSignerTest {
     private fun approval(request: AppRequest): Approval {
         val sol = assertIs<SolSignRequest.Result.Ok>(SolSignRequest.decode(request.body)).request
         val checked = assertIs<SolanaRequestCheck.Result.Ok>(SolanaRequestCheck.check(sol, listOf(SIGNER)))
-        return requireNotNull(Approval.of(checked.review.toReview(), emptySet(), request.canonicalBytes()))
+        return requireNotNull(Approval.of(checked.review.toReview(), emptySet(), "wallet", 0, request.canonicalBytes()))
     }
 
     /** Key access whose derived key for every path is [derived]. It records each message it signs, so a test sees whether a key was used. */

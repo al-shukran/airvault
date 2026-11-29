@@ -3,8 +3,9 @@
 //! of `app.airvault.core.islands.Islands`, so the first two arguments are the JNI environment and the class. A `jboolean` is a `u8`.
 //! A `u64` travels as the `Long` with the same bits, so a value above `Long.MAX_VALUE` is passed and returned as the same unsigned value.
 //!
-//! `keyScopeAllows`, `stepsCheck`, `coverageUncovered` and `cborCheck` are the exceptions to "the same name": each copies its arrays out of
-//! the JVM, through the JNI function table, and passes them to `scope::allows`, `steps::check`, `coverage::uncovered` and `cbor::check`.
+//! `keyScopeAllows`, `stepsCheck`, `coverageUncovered`, `approvalVerdict` and `cborCheck` are the exceptions to "the same name": each copies
+//! its arrays out of the JVM through the JNI function table, and passes them to `scope::allows`, `steps::check`, `coverage::uncovered`,
+//! `approval::verdict` and `cbor::check`.
 use core::ffi::c_void;
 
 #[no_mangle]
@@ -118,7 +119,7 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_cborCheck(
     let (Ok(max_depth), Ok(max_items)) = (u32::try_from(max_depth), u32::try_from(max_items)) else {
         return crate::cbor::BAD_ARGUMENT as i32;
     };
-    let input = copy_bytes(env, bytes);
+    let input = copy_bytes(env, bytes).unwrap_or_default();
     crate::cbor::check(&input, max_depth, max_items, strict_key_order != 0) as i32
 }
 
@@ -148,14 +149,14 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_stepsCheck(
 
 /// The slots of the JNI function table (JNINativeInterface) that the export calls, counted from 0 as the JNI specification numbers them.
 const GET_ARRAY_LENGTH: usize = 171;
+const GET_BYTE_ARRAY_REGION: usize = 200;
 const GET_INT_ARRAY_REGION: usize = 203;
 const GET_LONG_ARRAY_REGION: usize = 204;
-const GET_BYTE_ARRAY_REGION: usize = 200;
 
 type ArrayLengthFn = unsafe extern "system" fn(*mut c_void, *mut c_void) -> i32;
+type ByteArrayRegionFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, i32, *mut i8);
 type IntArrayRegionFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, i32, *mut i32);
 type LongArrayRegionFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, i32, *mut i64);
-type ByteArrayRegionFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, i32, *mut i8);
 
 /// The function in slot `index` of the JNI function table of `env`, as the function type `F`.
 ///
@@ -198,19 +199,19 @@ unsafe fn copy_longs(env: *mut c_void, array: *mut c_void) -> Option<Vec<u64>> {
     Some(elements.into_iter().map(|element| element as u64).collect())
 }
 
-/// The elements of a Java `byte[]`, as bit patterns. A null reference has none.
+/// The elements of a Java `byte[]`, as bit patterns. None for a null reference.
 ///
 /// # Safety
 ///
 /// `env` is a live JNI environment, and `array` is null or a live `byte[]` reference of the calling thread.
-unsafe fn copy_bytes(env: *mut c_void, array: *mut c_void) -> Vec<u8> {
+unsafe fn copy_bytes(env: *mut c_void, array: *mut c_void) -> Option<Vec<u8>> {
     if array.is_null() {
-        return Vec::new();
+        return None;
     }
     let length = function::<ArrayLengthFn>(env, GET_ARRAY_LENGTH)(env, array);
-    let mut elements = vec![0i8; usize::try_from(length).unwrap_or(0)];
+    let mut elements = vec![0i8; usize::try_from(length).ok()?];
     function::<ByteArrayRegionFn>(env, GET_BYTE_ARRAY_REGION)(env, array, 0, length, elements.as_mut_ptr());
-    elements.into_iter().map(|element| element as u8).collect()
+    Some(elements.into_iter().map(|element| element as u8).collect())
 }
 
 #[no_mangle]
@@ -288,4 +289,23 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_coverageUnc
         return i32::MAX;
     };
     crate::coverage::uncovered(&decoded, &shown, &excluded).min(i32::MAX as u32) as i32
+}
+
+/// The sign-time approval check (islands/src/approval.rs, FS-656 P3). Each argument is a Java `byte[]` digest. A null array is refused.
+///
+/// # Safety
+///
+/// The JVM calls this with a live JNI environment and array references of the calling thread, as for `keyScopeAllows`.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_approvalVerdict(
+    env: *mut c_void,
+    _class: *mut c_void,
+    approved: *mut c_void,
+    requested: *mut c_void,
+) -> i32 {
+    // A null digest cannot be checked, so the request is refused and nothing is signed.
+    let (Some(approved), Some(requested)) = (copy_bytes(env, approved), copy_bytes(env, requested)) else {
+        return crate::approval::NOT_APPROVED_REQUEST as i32;
+    };
+    crate::approval::verdict(&approved, &requested) as i32
 }
