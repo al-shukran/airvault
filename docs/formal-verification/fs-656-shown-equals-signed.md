@@ -57,6 +57,7 @@ Each chain's decoded set should hold every field its signed bytes carry. Only th
 | INV-2 | `a_decoded_id_nothing_covers_makes_the_count_positive` (nightly) | `islands/src/coverage.rs` |
 | The Kotlin decision | `CoverageUncoveredTest`, `ReviewCoverageTest` | `core/model/src/main/kotlin/app/airvault/core/model/Review.kt` (`uncoveredCount`, `checked`) |
 | The Bitcoin fields (P1 chain set) | `BitcoinReviewTest.theVersionAndEachInputsPreviousOutputSighashAndScriptAreDecodedAndExcluded`, `BtcSignedBytesFromReviewTest` | `chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BitcoinReview.kt` (`decodedFields`, `excludedFields`) |
+| The EVM message and typed-data fields (P1 chain set) | `EvmPersonalMessageSignedBytesFromReviewTest`, `EvmTypedDataSignedBytesFromReviewTest` | `chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmReview.kt` (`message`, `typed`), `EvmTypedReview.kt` (`typedPart`) |
 
 ### Assumptions
 
@@ -72,7 +73,7 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 ### Out of Scope
 
 - Property 2 (row values): see FS-656-P2.
-- Whether the decoded sets of the EVM, Solana and Algorand reviews equal their signed fields. Only the Bitcoin case is tested field by field.
+- Whether the decoded sets of the EVM transaction, Solana and Algorand reviews equal their signed fields. The Bitcoin case, EVM personal messages and EVM typed data are tested field by field.
 
 ### Status
 
@@ -82,6 +83,8 @@ The signed bytes are rebuilt from the covered fields for every fixture of these 
 
 - Algorand, `AlgoSignedBytesFromReviewTest` (`shared/src/test/java/app/lensly/core/algorand/AlgoSignedBytesFromReviewTest.kt`): the py-algorand-sdk vectors, and two transactions the review tests build (a payment with a lease, a group, a note and a close-to, and an opt-in with a lease and a group). The four vectors the review refuses are checked against their refusal reasons.
 - EVM, `EvmSignedBytesFromReviewTest` (`chains/evm/signer/src/test/kotlin/app/airvault/chains/evm/signer/EvmSignedBytesFromReviewTest.kt`): legacy, EIP-2930 and EIP-1559 transfers, the seven decoded calls, and an unknown call under the Warn policy.
+- EVM personal messages, `EvmPersonalMessageSignedBytesFromReviewTest` (`chains/evm/signer/src/test/kotlin/app/airvault/chains/evm/signer/EvmPersonalMessageSignedBytesFromReviewTest.kt`): nine messages, ASCII text with and without a chain, bytes that are not UTF-8 (shown as hex), an empty message, a 32-byte printable message and a 32-byte hash, multi-byte text, a line break and a tab, and a 300-byte message. The EIP-191 digest of the bytes read back from the Message row equals the digest `MessageSigner` passes to its key. The one exclusion is the header's chain ID, and removing it blocks the review.
+- EVM typed data (EIP-712), `EvmTypedDataSignedBytesFromReviewTest` (`chains/evm/signer/src/test/kotlin/app/airvault/chains/evm/signer/EvmTypedDataSignedBytesFromReviewTest.kt`): ten documents: an ERC-2612 Permit, the Permit2 single, transfer and batch layouts, a permit whose domain names no chain, a mail message under a chain-only domain, an EIP-3009 transfer with a bytes32 nonce, a struct inside an array, a bytes20 value, and a domain with a salt. A test-only EIP-712 encoder, written from the standard, rebuilds the domain separator and the message hash from the decoded values of the covered fields. The rebuilt digest equals the digest `TypedDataSigner` passes to its key, and the rebuilt hashes equal the Domain Hash and Message Hash rows. Every typed field is shown in a row, and the one exclusion is the header's chain ID, which removing blocks the review.
 - Solana, `SolanaSignedBytesFromReviewTest` (`shared/src/test/java/app/lensly/core/solana/SolanaSignedBytesFromReviewTest.kt`, encoder `SolanaTestEncoder` beside it): the ten reviewed vectors of `vectors/solana` that the review tests use, covering a SOL transfer, SPL and Token-2022 transfers, a compute-budget and priority-fee message, a v0 message, an unknown program and a maximum-size message. The two v0 vectors that send to a lookup-table account are refused by design, and the test checks that refusal. Every signed field of each message is shown by a row or excluded with its reason. The exclusions, each with its reason in `SolanaReview.kt`, are: the version byte (same meaning, encoding only); the two read-only header counts and each account's writable flag (these decide only whether an account may be written; the shown program, data and accounts decide what each instruction does, so another flag either makes the transaction fail or leaves its effect unchanged; it cannot change where value goes); an account no instruction uses; the key table order and the instruction indices (each key is shown by address in its row or is excluded under its own reason; the order only encodes which key a row names); a v0 message's lookup structure (each slot is shown by table and index); an instruction's kind and layout (its row names the kind); the sysvar accounts of the nonce instructions (the decoder reads them only as those sysvars); and the System and token program accounts of an associated token account create (the decoder reads the create only with those). The writable flags and the read-only counts are the exclusion for owner review. A test flips one signer from writable to read-only on a constructed TransferChecked and checks that the rows stay identical, and another removes each exclusion in turn and checks that the review blocks the request.
 
 - Bitcoin, `BtcSignedBytesFromReviewTest` (`shared/src/test/java/app/lensly/core/btc/BtcSignedBytesFromReviewTest.kt`): eight PSBTs parsed from real bytes, one per Script Type with and without the previous transaction, and a request with two owned inputs and a foreign input. The digest of each owned input, rebuilt from the values on covered paths alone, equals the digest the signer passes to its keys.
@@ -92,7 +95,7 @@ The Bitcoin exclusions, each with its reason in `BitcoinReview.kt`:
 - the spent script of an owned input (`OWNED_SCRIPT_REASON`): the signer signs it only when the script is the account's own key script;
 - the spent script of a foreign input (`FOREIGN_SCRIPT_REASON`): the wallet does not sign that input.
 
-Not yet tested: EVM multicalls, registry steps, personal messages and typed data. Bitcoin's non-default sighash types are refused for owned inputs (`BtcRefusal.SighashNotAll`), so no signed fixture carries one.
+Not yet tested: EVM multicalls and registry steps. Bitcoin's non-default sighash types are refused for owned inputs (`BtcRefusal.SighashNotAll`), so no signed fixture carries one.
 
 ## FS-656-P2 Row Values
 
@@ -102,7 +105,9 @@ Every review row shows the correct value for its field, not only the correct fie
 
 ### Status
 
-Not yet proved. Each chain's row values are covered by that chain's review tests only. No island is involved.
+Not yet proved. Tested for EVM transactions: the values are read back from the displayed rows by `EvmSignedBytesFromRowTextTest`, and the transaction is rebuilt from them. The other chains' rebuild tests read decoded values, which is evidence for property 1 only, so their row values remain to be tested. No island is involved.
+
+Tested, not proved: the rebuild-from-review tests of Algorand (`AlgoSignedBytesFromReviewTest`), EVM (`EvmSignedBytesFromReviewTest` for transactions, `EvmPersonalMessageSignedBytesFromReviewTest` for messages, `EvmTypedDataSignedBytesFromReviewTest` for typed data), Solana (`SolanaSignedBytesFromReviewTest`) and Bitcoin (`BtcSignedBytesFromReviewTest`) rebuild the signed bytes from the fields that rows show or exclusions name, so a signed field with neither fails them (FS-656-P1). Most of them read those values from the decoded transaction, message, document or PSBT, not from the rows, so a row that shows a wrong value does not fail them. Two places do compare shown values: the personal-message test reads its message from the Message row, and the typed-data test compares its rebuilt Domain Hash and Message Hash with the rows that show them. Row values are therefore not proved.
 
 ## FS-656-P3 Approval Binding
 
