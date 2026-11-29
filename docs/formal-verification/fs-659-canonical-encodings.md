@@ -94,7 +94,7 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 ### Status
 
-- Kani harnesses for POST-1, INV-1 to INV-3 (the head level, every length) and POST-4 (two-pair maps of 5 bytes). The CI `kani` step must report each of them VERIFIED. At the time of this change, `head_never_panics` (9 s) and `accepted_head_is_its_shortest_encoding` (24 s) were verified locally; the others are pending, as the PR description lists.
+- Kani harnesses for POST-1, INV-1 to INV-3 (the head level, every length) and POST-4 (two-pair maps of 5 bytes). The five head-level harnesses run in the pull request gate; each was verified locally by `cargo kani --exact`, in 2 to 4 s. The POST-4 harness takes 1463 s on CI, so it is listed in `islands/kani-nightly.txt` and the nightly `kani-full` run verifies it, not the pull request gate.
 - Established by enumeration, not by Kani, for inputs of up to three bytes: POST-2 and POST-3.
 - Open: POST-2 and POST-3 for longer inputs. A Kani harness over symbolic 4-byte inputs of `check` did not finish within 30 minutes on the shared machine, and the bounded harnesses for larger inputs were not attempted.
 - Harness times and results are in the PR description.
