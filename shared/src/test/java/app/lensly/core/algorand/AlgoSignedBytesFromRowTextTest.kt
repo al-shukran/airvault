@@ -136,7 +136,8 @@ class AlgoSignedBytesFromRowTextTest {
             "Valid until Round" -> put("lastValid", uintOf(row.text))
             "Lease" -> put("lease", bytesOf(row.text))
             "Group ID" -> put("group", bytesOf(row.text))
-            "Note" -> put("note", noteOf(row.text))
+            "Note (Text)" -> put("note", row.text.toByteArray(Charsets.UTF_8))
+            "Note (Hex)" -> put("note", bytesOf(row.text))
             "Close Remainder To", "Close Holding To" -> put("closeTo", addressOf(row.text))
             else -> error("no display rule reads the row \"${row.label}\"")
         }
@@ -335,9 +336,6 @@ class AlgoSignedBytesFromRowTextTest {
         require(BYTES_TEXT.matches(text)) { "\"$text\" is not hex bytes" }
         return ByteArray((text.length - 2) / 2) { text.substring(2 + 2 * it, 4 + 2 * it).toInt(16).toByte() }
     }
-
-    /** A note reads as text when it is text, and as hex bytes when its shown text is hex, which is how the screen writes bytes. */
-    private fun noteOf(text: String): ByteArray = if (BYTES_TEXT.matches(text)) bytesOf(text) else text.toByteArray(Charsets.UTF_8)
 
     /** The receiver's address with one character changed, as a checksum-breaking typo would be. */
     private fun alteredCharacter(value: DisplayValue?): DisplayValue.Address {

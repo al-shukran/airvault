@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+# Fails when a file that ships reaches raw private key bytes, builds or returns an unscoped KeyAccess, or, under chains/, uses a
+# signing primitive, and the file is not listed in scripts/ci/key-access-callers.txt (FS-657, properties 3 and 4).
+#
+# What is scanned: every .kt and .java file of the repository (the extension is matched case-insensitively), except files under a test
+# source set: src/test, src/androidTest, src/testFixtures and their Debug, Release and Benchmark variants. A build directory or a dot
+# directory is skipped only outside a src directory. A symbolic link is refused, since the walk cannot tell what it leads to.
+#
+# Before matching, the text is decoded (\uXXXX escapes, which Java applies before it tokenises), its comments are blanked, and the
+# whitespace around each '.' is removed, so a member chain split over lines still matches. Line numbers in a failure refer to the file.
+#
+# Rules. A rule's name is printed with each match and is the name selftest-guards.sh uses for its fixtures:
+#   raw-key              withPrivateKey, the only KeyAccess call that hands raw private key bytes to a caller
+#   keyaccess-supertype  a class, object or interface whose supertypes include KeyAccess: ': KeyAccess' or 'extends' or 'implements',
+#                        with generics or a fully qualified name
+#   keyaccess-return     a function or Java method that returns a KeyAccess
+#   keyaccess-new       a Java anonymous 'new KeyAccess(' ...
+#   holder-construct     a construction of WalletKeyAccess, SingleKeyAccess or StoredKeyAccess, the unscoped holders of a seed or a key
+#   alias                an import alias or a typealias of a KeyAccess type (everywhere) or of a signing type (under chains/)
+#   chain-primitive      under chains/: web3j's ECKeyPair and Bip32ECKeyPair, bouncycastle's Ed25519 and ECDSA signers and private key
+#                        parameters, every Sign.sign* (web3j) and every Crypto.sign* (bitcoin-kmp): a chain signs only through KeyAccess
+#   chain-secp256k1      under chains/: any use of Secp256k1, the raw-key signer, whatever the member or the call form
+#   chain-library        under chains/: the web3j Credentials, ECKeyPair, Bip32ECKeyPair and TransactionEncoder types, bouncycastle signers
+#                        and private key parameters, java.security signatures and keys, and javax.crypto. The bare web3j Sign and
+#                        bitcoin-kmp Crypto are not listed: their non-signing members (recovery, message hashes, curve parameters,
+#                        Taproot tweaks) are used by chain code, and their signing members are listed above
+#
+# Known limits. An allowlisted file is exempt as a whole, so a new use inside it passes; its review is the control. A reflective lookup
+# built from a computed name, and a raw key read through an accessor other than withPrivateKey (such as HdWallet.privateKey, outside
+# chains/), are not matched. This is a guard, not a proof: FS-657 property 3 also rests on the chain modules' dependency boundary
+# (scripts/ci/check-chains-dependencies.sh), which keeps a chain from reaching the key holders at all.
+#
+# KEY_ACCESS_GUARD_SKIP_RULE=<rule> is read only by selftest-guards.sh, to show that one rule's fixture fails only because of that rule.
+#
+# Usage: scripts/ci/check-key-access-callers.sh [root]   (root defaults to the repository root)
+set -euo pipefail
+
+root=${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
+
+python3 -I - "$root" <<'PY'
+import bisect
+import os
+import re
+import sys
+
+root = sys.argv[1]
+allowlist = "scripts/ci/key-access-callers.txt"
+spec = "docs/formal-verification/fs-657-key-scope-boundaries.md"
+skipped = set(os.environ.get("KEY_ACCESS_GUARD_SKIP_RULE", "").split(",")) - {""}
+TEST_SETS = {"test", "androidTest", "testFixtures"} | {
+    f"{base}{variant}" for base in ("test", "androidTest", "testFixtures") for variant in ("Debug", "Release", "Benchmark")
+}
+KEY_HOLDERS = {"KeyAccess", "WalletKeyAccess", "SingleKeyAccess", "StoredKeyAccess"}
+SIGNING_TYPES = {
+    "ECKeyPair", "Bip32ECKeyPair", "Credentials", "Sign", "TransactionEncoder", "Secp256k1", "Crypto", "Ed25519Signer",
+    "Ed25519PrivateKeyParameters", "ECDSASigner", "ECPrivateKeyParameters", "Signature", "PrivateKey", "KeyFactory",
+}
+RULES = {
+    "raw-key": re.compile(r"\bwithPrivateKey\b"),
+    "keyaccess-return": re.compile(r"\bfun\b[^{=\n]*\)\s*:\s*(?:[\w.]+\.)?KeyAccess\b|\b(?:[\w.]+\.)?KeyAccess\s+\w+\s*\("),
+    "keyaccess-new": re.compile(r"\bnew\s+(?:[\w.]+\.)?KeyAccess\s*\("),
+    "holder-construct": re.compile(r"\b(?:WalletKeyAccess|SingleKeyAccess|StoredKeyAccess)\s*\("),
+}
+CHAIN_RULES = {
+    "chain-primitive": re.compile(
+        r"\b(?:ECKeyPair|Bip32ECKeyPair|Ed25519Signer|Ed25519PrivateKeyParameters|ECDSASigner|ECPrivateKeyParameters)\b"
+        r"|\bSign\.sign\w*|\bCrypto\.sign\w*"
+    ),
+    "chain-secp256k1": re.compile(r"\bSecp256k1\b"),
+    "chain-library": re.compile(
+        r"\borg\.web3j\.crypto\.(?:Credentials|ECKeyPair|Bip32ECKeyPair|TransactionEncoder)\b"
+        r"|\borg\.bouncycastle\.crypto\.(?:signers\.|params\.\w*PrivateKeyParameters\b)"
+        r"|\bjava\.security\.(?:Signature|PrivateKey|KeyFactory)\b"
+        r"|\bjavax\.crypto\."
+    ),
+}
+IMPORT_ALIAS = re.compile(r"\bimport\s+(?:[\w.]+\.)?(\w+)\s+as\s+\w+")
+TYPEALIAS = re.compile(r"\btypealias\s+\w+\s*=\s*(?:[\w.]+\.)?(\w+)\b")
+DECLARATION = re.compile(r"\b(?:class|interface|object)\b")
+TOKEN = re.compile(r"->|[A-Za-z_$][\w$]*|\s+|.", re.S)
+UNICODE = re.compile(r"\\u+([0-9a-fA-F]{4})")
+DOTS = re.compile(r"\s*\.\s*")
+COMMENT = re.compile(r'//[^\n]*|/\*.*?\*/|"""(?:.|\n)*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\\\'\n])\'', re.S)
+errors = []
+
+
+def error(message):
+    errors.append(f"check-key-access-callers: error: {message}")
+
+
+def is_test(relative):
+    parts = relative.split("/")
+    return any(parts[i] == "src" and parts[i + 1] in TEST_SETS for i in range(len(parts) - 1))
+
+
+def scanned_files():
+    for directory, subdirs, names in os.walk(root):
+        inside_src = "src" in os.path.relpath(directory, root).split(os.sep)
+        for name in sorted(subdirs):
+            path = os.path.join(directory, name)
+            if os.path.islink(path):
+                error(f"{os.path.relpath(path, root)} is a symbolic link. The guard cannot judge what it leads to, so a link is refused")
+            elif not inside_src and (name == "build" or name.startswith(".")):
+                subdirs.remove(name)
+        for name in sorted(names):
+            path = os.path.join(directory, name)
+            if os.path.islink(path):
+                error(f"{os.path.relpath(path, root)} is a symbolic link. The guard cannot judge what it leads to, so a link is refused")
+            elif name.lower().endswith((".kt", ".java")):
+                yield os.path.relpath(path, root).replace(os.sep, "/"), path
+
+
+def strip_comments(text):
+    return COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m.group()) if m.group().startswith(("//", "/*")) else m.group(), text)
+
+
+def collapse_dots(text):
+    """The text without the whitespace around each '.', and the offsets that map its positions back to the input."""
+    pieces, starts, origins = [], [], []
+    length = position = 0
+    for match in DOTS.finditer(text):
+        piece = text[position:match.start()]
+        starts.append(length)
+        origins.append(position)
+        pieces.append(piece)
+        length += len(piece)
+        starts.append(length)
+        origins.append(match.start())
+        pieces.append(".")
+        length += 1
+        position = match.end()
+    starts.append(length)
+    origins.append(position)
+    pieces.append(text[position:])
+    return "".join(pieces), starts, origins
+
+
+def supertype_span(code, start):
+    """The text that names a declaration's supertypes: after ':' (Kotlin) or 'extends' or 'implements' (Java), up to its body."""
+    depth = 0
+    for token in TOKEN.finditer(code, start):
+        word = token.group()
+        if word.isspace():
+            continue
+        if depth == 0 and word in ("{", ";"):
+            return ""
+        if depth == 0 and word in (":", "extends", "implements"):
+            body = re.search(r"[{;]|\n\s*\n", code[token.end():token.end() + 1000])
+            return code[token.end():token.end() + (body.start() if body else 1000)]
+        if word in ("(", "[", "<"):
+            depth += 1
+        elif word in (")", "]", ">"):
+            depth = max(0, depth - 1)
+    return ""
+
+
+def scan(relative, text):
+    stage = strip_comments(UNICODE.sub(lambda m: chr(int(m.group(1), 16)), text))
+    code, starts, origins = collapse_dots(stage)
+
+    def line_of(offset):
+        index = bisect.bisect_right(starts, offset) - 1
+        return stage.count("\n", 0, origins[index] + offset - starts[index]) + 1
+
+    rules = dict(RULES)
+    if relative.startswith("chains/"):
+        rules.update(CHAIN_RULES)
+    found = []
+
+    def add(offset, rule, shown):
+        if rule not in skipped:
+            found.append((line_of(offset), rule, shown))
+
+    for rule, pattern in rules.items():
+        for match in pattern.finditer(code):
+            add(match.start(), rule, " ".join(match.group().split()))
+    for match in DECLARATION.finditer(code):
+        if code[max(0, match.start() - 2):match.start()].endswith(("::", ".")):
+            continue
+        if re.search(r"\bKeyAccess\b", supertype_span(code, match.end())):
+            add(match.start(), "keyaccess-supertype", "a supertype is KeyAccess")
+    for pattern in (IMPORT_ALIAS, TYPEALIAS):
+        for match in pattern.finditer(code):
+            name = match.group(1)
+            if name in KEY_HOLDERS or (relative.startswith("chains/") and name in SIGNING_TYPES):
+                add(match.start(), "alias", " ".join(match.group().split()))
+    return sorted(found)
+
+
+# Each entry is "<path> # <reason>".
+entries = {}
+with open(os.path.join(root, allowlist), encoding="utf-8") as listing:
+    for number, raw in enumerate(listing, 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        path, _, reason = line.partition("#")
+        if not reason.strip():
+            error(f"{allowlist}:{number}: the entry for {path.strip()} has no reason after '#'")
+        entries[path.strip()] = reason.strip()
+
+callers = {}
+for relative, path in scanned_files():
+    if is_test(relative):
+        continue
+    with open(path, encoding="utf-8") as source:
+        found = scan(relative, source.read())
+    if found:
+        callers[relative] = found
+
+for relative in sorted(callers.keys() - entries.keys()):
+    where = ", ".join(f"line {line} {rule} {shown}" for line, rule, shown in callers[relative])
+    error(f"{relative} reaches raw key material, builds or returns an unscoped KeyAccess, or signs with a primitive ({where}) and is "
+          f"not in {allowlist}. A new use needs a review under FS-657 ({spec}) and a line in {allowlist} with its reason")
+for relative in sorted(entries.keys() - callers.keys()):
+    error(f"{relative} is in {allowlist}, but no shipped file there matches a key access pattern. Remove its line")
+
+if errors:
+    print("\n".join(errors), file=sys.stderr)
+    sys.exit(1)
+print(f"check-key-access-callers: {len(callers)} shipped file(s) match a key access pattern, all listed in {allowlist}")
+PY

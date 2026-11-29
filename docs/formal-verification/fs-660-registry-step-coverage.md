@@ -10,7 +10,7 @@ This specification covers the four properties of issue #660 for the registry's s
 
 - Property 1, every supported call produces a review step. Proved as at least one step (a line or a warning), not exactly one.
 - Property 2, no amount, token or recipient is left out of the steps. Proved for the island's rule, that every decoded value is read or exempt, in steps that show a line. The ledger's registration and reads are tested.
-- Property 3, no amount is counted twice. Tested, not proved.
+- Property 3, no amount is counted twice. Tested, not proved. `held` in `chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt` (line 82) maps each token address to a `BigInteger` amount, or to null when the amount is unknown. The native coin sent with the call is held from the start (line 91). A step that leaves an amount in the router adds it to a known entry (line 186). A step that spends an amount removes the entry when the amount is at least the held amount, and otherwise stores the remainder (line 203). `spendFromRouterIfHeld` spends only when the held amount is at least the amount (line 209). An unknown entry is cleared only by a step that takes all of it (lines 196-198). The leftover flag is `held.isNotEmpty()` (line 175), and it raises the DANGER warning in `chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmReview.kt` (line 621). So each amount a step leaves in the router is added once, a later step takes out at most what is held, and anything left is warned. It is not proved because the decision is unbounded `BigInteger` arithmetic keyed by token. One decoded amount is deliberately spent as ETH and kept as WETH (`UniversalRouterSteps.kt`, lines 309-310), which the id-based steps island does not model. A fixed-width island would have to refuse `uint256` values above its width, which is a behaviour change. It is tested by `SwapRouterStepsTest.ethSentWithAMulticallThatNoStepUsesIsLeftInTheRouter` and `SwapRouterStepsTest.aSwapPaidInWethSpendsOnlyTheEthItNeedsAndTheRestIsLeftUntilARefund` (lines 673-689), and by the `leavesInRouter` assertions in `UniversalRouterStepsTest` and `V4SwapStepsTest`.
 - Property 4, an unsupported call is shown as unsupported rather than skipped. Proved for the island, which never accepts steps that no describer produced. The unreadable line is tested.
 
 ### State
@@ -46,7 +46,7 @@ Let `Rule(D, C, E, lines, warnings, described)` mean that `described` holds, tha
 
 How these relate to issue #660:
 
-- Property 1 is POST-1 with "at least one line or warning". The island does not count lines, so "exactly one review step" is not proved. A describer may show several steps for one call, for example one for each action of a batch.
+- Property 1 is POST-1 with "at least one line or warning". The island does not count lines, so "exactly one review step" is not proved. A describer may show several steps for one call, for example one for each action of a batch. "Exactly one" is met as at least one shown step (POST-1, proved) plus no amount counted twice (property 3, tested); the spec does not prove that a call yields a single line.
 - Property 2 is POST-1 and POST-2 (`UNREAD`): no decoded value goes unshown without a reason, in steps that show a line. Steps that are warnings with no line show no value, so nothing in them can be misstated, and their warning carries the message. A bulker whose action and data counts differ is the case: it reverts before it reads any action, and its steps are its warning alone. Whether a value is an amount, a token or a recipient, and whether the step that reads it names it, is the describers' job and is tested.
 - Property 4 is POST-3. The Kotlin side maps every non-zero answer, including "no describer matched", to the unreadable line.
 
@@ -128,7 +128,7 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 ### Out of Scope
 
 - Property 1's "exactly one": the island does not count lines. Whether each line is the right step for its call is not proved.
-- Property 3, no amount counted twice. The router's `held` map (`StepCall.kt`) records what a router step leaves in the router and takes out what a later step pays out, so one amount is not counted twice. That logic is tested by the router tests and is not proved.
+- Property 3, no amount counted twice. Not proved. The Purpose list states what the router's `held` map (`StepCall.kt`) guarantees and why it is tested.
 - The wording and placement of steps and warnings, and the arithmetic that formats the amounts they show.
 - Exemptions beyond the table above. Each new exemption needs its own stated reason and its own review.
 

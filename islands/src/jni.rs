@@ -82,6 +82,82 @@ pub extern "system" fn Java_app_airvault_core_islands_Islands_nextFailures(
     crate::vault::next_failures(previous as u32) as i32
 }
 
+/// The failure-delay exports. Each reads the packed input of `delay::from_longs` from a Java `long[]` of 13 entries (the layout is in
+/// islands/src/delay.rs). A null or mis-sized array is refused in the direction that lengthens the wait: the wait is `i64::MAX`, the served
+/// time `i64::MIN` (a clock set back, which locks the state) and the remaining wait `i64::MAX`, so no malformed input shortens a wait.
+///
+/// # Safety
+///
+/// The JVM calls these with a live JNI environment, a class reference and an array reference of the calling thread.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_failureWaitMs(
+    env: *mut c_void,
+    _class: *mut c_void,
+    input: *mut c_void,
+) -> i64 {
+    match copy_longs(env, input).as_deref().and_then(crate::delay::from_longs) {
+        Some(input) => crate::delay::wait_ms(&input),
+        None => i64::MAX,
+    }
+}
+
+/// See `failureWaitMs`: the served time, refused as `i64::MIN` when the array is malformed.
+///
+/// # Safety
+///
+/// As `failureWaitMs`.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_failureElapsedMs(
+    env: *mut c_void,
+    _class: *mut c_void,
+    input: *mut c_void,
+) -> i64 {
+    match copy_longs(env, input).as_deref().and_then(crate::delay::from_longs) {
+        Some(input) => crate::delay::elapsed_ms(&input),
+        None => i64::MIN,
+    }
+}
+
+/// See `failureWaitMs`: the remaining wait, refused as `i64::MAX` when the array is malformed.
+///
+/// # Safety
+///
+/// As `failureWaitMs`.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_failureRemainingMs(
+    env: *mut c_void,
+    _class: *mut c_void,
+    input: *mut c_void,
+) -> i64 {
+    match copy_longs(env, input).as_deref().and_then(crate::delay::from_longs) {
+        Some(input) => crate::delay::remaining_ms(&input),
+        None => i64::MAX,
+    }
+}
+
+/// The cap in force for a learning week flag and a configured cap, in milliseconds (`delay::cap_ms`).
+#[no_mangle]
+pub extern "system" fn Java_app_airvault_core_islands_Islands_failureCapMs(
+    _env: *mut core::ffi::c_void,
+    _class: *mut core::ffi::c_void,
+    learning_week: u8,
+    configured_cap_ms: i64,
+) -> i64 {
+    crate::delay::cap_ms(learning_week != 0, configured_cap_ms)
+}
+
+/// The delay after `failures` wrong tries, in milliseconds (`delay::delay_for`).
+#[no_mangle]
+pub extern "system" fn Java_app_airvault_core_islands_Islands_failureDelayFor(
+    _env: *mut core::ffi::c_void,
+    _class: *mut core::ffi::c_void,
+    failures: i32,
+    learning_week: u8,
+    configured_cap_ms: i64,
+) -> i64 {
+    crate::delay::delay_for(failures, learning_week != 0, configured_cap_ms)
+}
+
 /// The `keyScopeAllows` export: whether some key scope on `curve` covers the path. `path` is a Java `int[]` of steps in BIP-32 form
 /// (bit 31 set when hardened), and `scopes` a Java `long[]` in the flat form of `scope::allows`. A null array is refused.
 ///
