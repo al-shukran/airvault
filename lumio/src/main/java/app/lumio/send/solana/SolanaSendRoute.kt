@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -172,13 +173,7 @@ internal fun SolanaSendRoute(
     val network = if (mode == NetworkMode.TESTNET) SOLANA_DEVNET else SOLANA_MAINNET
     // The account N of the wallet, from the public key the pairing holds. Its private key stays with Lensly.
     val account by produceState<SolanaSendAccount?>(initialValue = null, session, walletId, accountId) {
-        value = onVault(null) {
-            PairedWallets.list(session).firstOrNull { it.id == walletId }?.let { wallet ->
-                WalletAccounts.indexOf(wallet, accountId)?.let { index ->
-                    SolanaSendAccount(index, wallet.solana[index], wallet.fingerprint.toInt())
-                }
-            }
-        }
+        value = onVault(null) { loadSolanaSend(PairedWallets.list(session), walletId, accountId) }
     }
     // The paired wallet, whose accounts and Address Book the recipient page offers and whose Address Book the send names its recipients from.
     val wallets by produceState<List<PairedWallet>>(initialValue = emptyList(), session) {
@@ -685,6 +680,17 @@ internal fun SolanaSendRoute(
             onLock = onLock,
         )
     }
+}
+
+/**
+ * The account of the send and its place in the wallet, read from the [wallets] the vault holds. Null when the wallet is not there or holds no account at
+ * that address, so the send loads nothing.
+ */
+@VisibleForTesting
+internal fun loadSolanaSend(wallets: List<PairedWallet>, walletId: String, accountId: AccountId): SolanaSendAccount? {
+    val wallet = wallets.firstOrNull { it.id == walletId } ?: return null
+    val index = WalletAccounts.indexOf(wallet, accountId) ?: return null
+    return SolanaSendAccount(index, wallet.solana[index], wallet.fingerprint.toInt())
 }
 
 /**
