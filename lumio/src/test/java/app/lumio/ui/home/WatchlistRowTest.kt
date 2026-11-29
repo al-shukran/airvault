@@ -284,10 +284,10 @@ class WatchlistRowTest {
         assertEquals("Restore Top Coins", one.single(), phone.single(), 0.5f)
     }
 
-    /** The header's words and a row's change are moved a fraction of a dp to sit where the mock's do; at large text they must still be whole, on one line. */
+    /** Send, the header's words and a row's change must be whole, on one line, at large text: Send's capsule grows, and the others are moved a fraction of a dp to sit where the mock's do. */
     private fun assertHeaderAndChangeWholeAt(fontScale: Float) {
         home(listOf(row("Bitcoin", "BTC", change = 3.36)), fontScale = fontScale)
-        for (text in listOf("Market Cap", "Add", "▲ 3.36%")) {
+        for (text in listOf("Send", "Market Cap", "Add", "▲ 3.36%")) {
             val layout = compose.onNodeWithText(text, useUnmergedTree = true).layout()
             assertEquals("$text stays on one line at $fontScale", 1, layout.lineCount)
             assertFalse("$text is not cut at $fontScale", layout.multiParagraph.didExceedMaxLines)
