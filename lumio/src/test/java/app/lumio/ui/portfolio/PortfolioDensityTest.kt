@@ -10,6 +10,9 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import app.lumio.ui.kit.TESTNET_HATCH_TAG
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.ClearAirTheme
@@ -68,5 +71,19 @@ class PortfolioDensityTest {
         val drift = drift(listOf("Nothing on", "has no mainnet", "TESTNET", "Receive on")) { PortfolioEmpty() }
 
         drift.forEach { (text, dp) -> assertEquals("'$text' at 1.75 px per dp, in dp from its place at 1", 0f, dp, 0.5f) }
+    }
+
+    /**
+     * The other side's card is the frame's box: a 1 dp border around the testnet band and a 62 dp row, 88 dp in all, so the band starts at 377 and the Receive
+     * capsule at 488 (p1-25). Drawn over its border and in a 65 dp row, the band sat a dp high and the capsule a dp low.
+     */
+    @Test
+    fun theReceiveCapsuleSits111DpUnderTheTestnetBandAtTheFramesDensity() {
+        compose.setContent { ClearAirTheme { Box(Modifier.requiredSize(360.dp, 740.dp)) { PortfolioEmpty() } } }
+
+        val band = compose.onNodeWithTag(TESTNET_HATCH_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+        val capsule = compose.onNodeWithText("Receive on Mainnet").fetchSemanticsNode().boundsInRoot.top
+
+        assertEquals(111f, capsule - band, 0.01f)
     }
 }
