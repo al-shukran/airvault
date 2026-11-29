@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -103,7 +104,7 @@ import org.web3j.utils.Numeric
  * What a send reads from the open vault: the wallet, the address that sends, the settings, the chains that are on, and the tokens that the sending
  * address holds in the balance cache.
  */
-private class SendContext(
+internal class SendContext(
     val wallet: PairedWallet,
     /** The place of the sending account among the wallet's Ethereum accounts. */
     val index: Int,
@@ -118,7 +119,7 @@ private class SendContext(
 )
 
 /** [Missing] when the wallet, its EVM account or the address is not in the open vault, otherwise the context. */
-private sealed interface SendLoad {
+internal sealed interface SendLoad {
     data object Missing : SendLoad
 
     class Ready(val context: SendContext) : SendLoad
@@ -718,7 +719,8 @@ private fun bitcoinHint(text: String): String? =
  * Reads the send's wallet, address and chains from the open vault, with the tokens each chain lists and the tokens the address holds in the
  * balance cache. The chains are the enabled ones on the side [mode] chooses, as on the wallet's portfolio. It runs off the main thread.
  */
-private fun loadSend(app: LumioApp, session: VaultSession, walletId: String, account: AccountId, mode: NetworkMode): SendLoad = runCatching {
+@VisibleForTesting
+internal fun loadSend(app: LumioApp, session: VaultSession, walletId: String, account: AccountId, mode: NetworkMode): SendLoad = runCatching {
     val wallets = PairedWallets.list(session)
     val wallet = wallets.firstOrNull { it.id == walletId } ?: return@runCatching SendLoad.Missing
     val index = WalletAccounts.indexOf(wallet, account) ?: return@runCatching SendLoad.Missing

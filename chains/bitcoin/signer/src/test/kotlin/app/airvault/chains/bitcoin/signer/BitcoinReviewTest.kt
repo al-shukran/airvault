@@ -323,14 +323,19 @@ class BitcoinReviewTest {
     }
 
     /**
-     * The version, and each input's previous output and sighash type, are in the signed bytes, so the review decodes them and the coverage
-     * check sees them. Each one is excluded with its reason, so the review is not blocked for it. With the exclusions removed, the check
-     * blocks the review for exactly those three fields.
+     * The version, and each input's previous output, sighash type and spent script, are in the signed bytes, so the review decodes them
+     * and the coverage check sees them. Each one is excluded with its reason, so the review is not blocked for it. With the exclusions
+     * removed, the check blocks the review for exactly those four fields.
      */
     @Test
-    fun theVersionAndEachInputsPreviousOutputAndSighashAreDecodedAndExcluded() {
+    fun theVersionAndEachInputsPreviousOutputSighashAndScriptAreDecodedAndExcluded() {
         val review = reviewOf(request(feeSats = 10_000L).copy(inputs = listOf(BtcReviewInput(0, first, 40_000L, true, owned, 0xFFFFFFFDL))))
-        val fields = setOf(FieldPath("bitcoin.version"), FieldPath("bitcoin.input.0.prevout"), FieldPath("bitcoin.input.0.sighash"))
+        val fields = setOf(
+            FieldPath("bitcoin.version"),
+            FieldPath("bitcoin.input.0.prevout"),
+            FieldPath("bitcoin.input.0.sighash"),
+            FieldPath("bitcoin.input.0.script"),
+        )
         assertTrue(review.coverage.decoded.containsAll(fields), review.coverage.decoded.toString())
         assertEquals(fields, review.coverage.excluded.keys)
         assertTrue(review.unaccounted().isEmpty())
