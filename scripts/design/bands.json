@@ -5227,4 +5227,1033 @@
 }
 ]
 }
+,
+"watchlist_picker_light": {
+"ref": [
+251,
+246,
+236
+],
+"ymax": 851.0,
+"elements": [
+{
+"id": "e0",
+"what": "icon",
+"x": 19,
+"top": 19.0,
+"bottom": 33.0
+},
+{
+"id": "e1",
+"what": "Add to Watchlist",
+"x": 58,
+"top": 19.0,
+"bottom": 33.0
+},
+{
+"id": "e2",
+"what": "icon",
+"x": 370,
+"top": 18.0,
+"bottom": 35.0
+},
+{
+"id": "e4",
+"what": "icon",
+"x": 32,
+"top": 75.0,
+"bottom": 90.0
+},
+{
+"id": "e5",
+"what": "Name or ticker",
+"x": 62,
+"top": 76.0,
+"bottom": 88.0
+},
+{
+"id": "e6",
+"what": "TOP BY MARKET CAP",
+"x": 20,
+"top": 127.0,
+"bottom": 135.0
+},
+{
+"id": "e7",
+"what": "box",
+"x": 20,
+"top": 161.0,
+"bottom": 185.0
+},
+{
+"id": "e8",
+"what": "icon",
+"x": 26,
+"top": 161.0,
+"bottom": 185.0
+},
+{
+"id": "e9",
+"what": "Bitcoin",
+"x": 68,
+"top": 157.0,
+"bottom": 170.0
+},
+{
+"id": "e10",
+"what": "#1",
+"x": 127.84,
+"top": 160.0,
+"bottom": 169.0
+},
+{
+"id": "e11",
+"what": "BTC",
+"x": 68,
+"top": 178.0,
+"bottom": 188.0
+},
+{
+"id": "e12",
+"what": "icon",
+"x": 358,
+"top": 164.0,
+"bottom": 181.0
+},
+{
+"id": "e13",
+"what": "box",
+"x": 20,
+"top": 226.0,
+"bottom": 245.0
+},
+{
+"id": "e14",
+"what": "icon",
+"x": 26.5,
+"top": 226.0,
+"bottom": 245.0
+},
+{
+"id": "e15",
+"what": "Ethereum",
+"x": 68,
+"top": 219.0,
+"bottom": 232.0
+},
+{
+"id": "e16",
+"what": "#2",
+"x": 150.2,
+"top": 222.0,
+"bottom": 231.0
+},
+{
+"id": "e17",
+"what": "ETH",
+"x": 68,
+"top": 240.0,
+"bottom": 249.0
+},
+{
+"id": "e18",
+"what": "icon",
+"x": 358,
+"top": 226.0,
+"bottom": 243.0
+},
+{
+"id": "e19",
+"what": "box",
+"x": 20,
+"top": 287.0,
+"bottom": 307.0
+},
+{
+"id": "e20",
+"what": "icon",
+"x": 26,
+"top": 287.0,
+"bottom": 307.0
+},
+{
+"id": "e21",
+"what": "Tether",
+"x": 68,
+"top": 282.0,
+"bottom": 294.0
+},
+{
+"id": "e22",
+"what": "#3",
+"x": 123.25,
+"top": 284.0,
+"bottom": 293.0
+},
+{
+"id": "e23",
+"what": "USDT",
+"x": 68,
+"top": 302.0,
+"bottom": 312.0
+},
+{
+"id": "e24",
+"what": "icon",
+"x": 358,
+"top": 288.0,
+"bottom": 305.0
+},
+{
+"id": "e25",
+"what": "box",
+"x": 20,
+"top": 347.0,
+"bottom": 371.0
+},
+{
+"id": "e26",
+"what": "icon",
+"x": 26,
+"top": 347.0,
+"bottom": 371.0
+},
+{
+"id": "e27",
+"what": "BNB",
+"x": 68,
+"top": 353.0,
+"bottom": 364.0
+},
+{
+"id": "e28",
+"what": "#4",
+"x": 109.3,
+"top": 355.0,
+"bottom": 364.0
+},
+{
+"id": "e29",
+"what": "icon",
+"x": 358,
+"top": 350.0,
+"bottom": 367.0
+},
+{
+"id": "e30",
+"what": "box",
+"x": 20,
+"top": 409.0,
+"bottom": 433.0
+},
+{
+"id": "e31",
+"what": "icon",
+"x": 26,
+"top": 409.0,
+"bottom": 433.0
+},
+{
+"id": "e32",
+"what": "USD Coin",
+"x": 68,
+"top": 405.0,
+"bottom": 418.0
+},
+{
+"id": "e33",
+"what": "#5",
+"x": 149.72,
+"top": 408.0,
+"bottom": 417.0
+},
+{
+"id": "e34",
+"what": "USDC",
+"x": 68,
+"top": 426.0,
+"bottom": 436.0
+},
+{
+"id": "e35",
+"what": "icon",
+"x": 358,
+"top": 412.0,
+"bottom": 429.0
+},
+{
+"id": "e36",
+"what": "box",
+"x": 20,
+"top": 471.0,
+"bottom": 495.0
+},
+{
+"id": "e37",
+"what": "icon",
+"x": 26,
+"top": 471.0,
+"bottom": 495.0
+},
+{
+"id": "e38",
+"what": "XRP",
+"x": 68,
+"top": 477.0,
+"bottom": 488.0
+},
+{
+"id": "e39",
+"what": "#6",
+"x": 108.28,
+"top": 479.0,
+"bottom": 488.0
+},
+{
+"id": "e40",
+"what": "icon",
+"x": 358,
+"top": 474.0,
+"bottom": 491.0
+},
+{
+"id": "e41",
+"what": "box",
+"x": 20,
+"top": 543.0,
+"bottom": 552.0
+},
+{
+"id": "e42",
+"what": "icon",
+"x": 27,
+"top": 543.0,
+"bottom": 552.0
+},
+{
+"id": "e43",
+"what": "Solana",
+"x": 68,
+"top": 529.0,
+"bottom": 542.0
+},
+{
+"id": "e44",
+"what": "#7",
+"x": 127.41,
+"top": 532.0,
+"bottom": 541.0
+},
+{
+"id": "e45",
+"what": "SOL",
+"x": 68,
+"top": 550.0,
+"bottom": 560.0
+},
+{
+"id": "e46",
+"what": "icon",
+"x": 358,
+"top": 536.0,
+"bottom": 553.0
+},
+{
+"id": "e47",
+"what": "box",
+"x": 20,
+"top": 595.0,
+"bottom": 619.0
+},
+{
+"id": "e48",
+"what": "icon",
+"x": 26,
+"top": 595.0,
+"bottom": 619.0
+},
+{
+"id": "e49",
+"what": "Figure Heloc",
+"x": 68,
+"top": 591.0,
+"bottom": 606.0
+},
+{
+"id": "e50",
+"what": "#8",
+"x": 173.2,
+"top": 594.0,
+"bottom": 604.0
+},
+{
+"id": "e51",
+"what": "FIGR_HELOC",
+"x": 68,
+"top": 612.0,
+"bottom": 622.0
+},
+{
+"id": "e52",
+"what": "icon",
+"x": 358,
+"top": 598.0,
+"bottom": 615.0
+},
+{
+"id": "e53",
+"what": "box",
+"x": 20,
+"top": 657.0,
+"bottom": 681.0
+},
+{
+"id": "e54",
+"what": "icon",
+"x": 26,
+"top": 657.0,
+"bottom": 681.0
+},
+{
+"id": "e55",
+"what": "TRON",
+"x": 68,
+"top": 654.0,
+"bottom": 665.0
+},
+{
+"id": "e56",
+"what": "#9",
+"x": 122,
+"top": 656.0,
+"bottom": 665.0
+},
+{
+"id": "e57",
+"what": "TRX",
+"x": 68,
+"top": 674.0,
+"bottom": 683.0
+},
+{
+"id": "e58",
+"what": "icon",
+"x": 358,
+"top": 660.0,
+"bottom": 677.0
+},
+{
+"id": "e59",
+"what": "box",
+"x": 20,
+"top": 719.0,
+"bottom": 743.0
+},
+{
+"id": "e60",
+"what": "icon",
+"x": 26,
+"top": 719.0,
+"bottom": 743.0
+},
+{
+"id": "e61",
+"what": "Hyperliquid",
+"x": 68,
+"top": 716.0,
+"bottom": 730.0
+},
+{
+"id": "e62",
+"what": "#10",
+"x": 161.94,
+"top": 718.0,
+"bottom": 727.0
+},
+{
+"id": "e63",
+"what": "HYPE",
+"x": 68,
+"top": 736.0,
+"bottom": 745.0
+},
+{
+"id": "e64",
+"what": "icon",
+"x": 358,
+"top": 722.0,
+"bottom": 739.0
+},
+{
+"id": "e65",
+"what": "box",
+"x": 20,
+"top": 781.0,
+"bottom": 805.0
+},
+{
+"id": "e66",
+"what": "icon",
+"x": 26,
+"top": 781.0,
+"bottom": 805.0
+},
+{
+"id": "e67",
+"what": "Zcash",
+"x": 68,
+"top": 778.0,
+"bottom": 790.0
+},
+{
+"id": "e68",
+"what": "#11",
+"x": 121.81,
+"top": 780.0,
+"bottom": 789.0
+},
+{
+"id": "e69",
+"what": "ZEC",
+"x": 68,
+"top": 798.0,
+"bottom": 808.0
+},
+{
+"id": "e70",
+"what": "icon",
+"x": 358,
+"top": 784.0,
+"bottom": 801.0
+},
+{
+"id": "e73",
+"what": "Monero",
+"x": 68,
+"top": 840.0,
+"bottom": 851.0
+},
+{
+"id": "e74",
+"what": "#12",
+"x": 133.05,
+"top": 842.0,
+"bottom": 851.0
+}
+]
+},
+"watchlist_picker_dark": {
+"ref": [
+21,
+19,
+23
+],
+"ymax": 851.0,
+"elements": [
+{
+"id": "e0",
+"what": "icon",
+"x": 19,
+"top": 19.0,
+"bottom": 33.0
+},
+{
+"id": "e1",
+"what": "Add to Watchlist",
+"x": 58,
+"top": 19.0,
+"bottom": 33.0
+},
+{
+"id": "e2",
+"what": "icon",
+"x": 370,
+"top": 18.0,
+"bottom": 35.0
+},
+{
+"id": "e4",
+"what": "icon",
+"x": 32,
+"top": 58.0,
+"bottom": 106.0
+},
+{
+"id": "e5",
+"what": "Name or ticker",
+"x": 62,
+"top": 58.0,
+"bottom": 106.0
+},
+{
+"id": "e6",
+"what": "TOP BY MARKET CAP",
+"x": 20,
+"top": 127.0,
+"bottom": 135.0
+},
+{
+"id": "e7",
+"what": "box",
+"x": 20,
+"top": 155.0,
+"bottom": 191.0
+},
+{
+"id": "e8",
+"what": "icon",
+"x": 26,
+"top": 155.0,
+"bottom": 191.0
+},
+{
+"id": "e9",
+"what": "Bitcoin",
+"x": 68,
+"top": 157.0,
+"bottom": 170.0
+},
+{
+"id": "e10",
+"what": "#1",
+"x": 127.84,
+"top": 160.0,
+"bottom": 169.0
+},
+{
+"id": "e11",
+"what": "BTC",
+"x": 68,
+"top": 178.0,
+"bottom": 188.0
+},
+{
+"id": "e12",
+"what": "icon",
+"x": 358,
+"top": 164.0,
+"bottom": 181.0
+},
+{
+"id": "e13",
+"what": "box",
+"x": 20,
+"top": 217.0,
+"bottom": 253.0
+},
+{
+"id": "e14",
+"what": "icon",
+"x": 26.5,
+"top": 217.0,
+"bottom": 253.0
+},
+{
+"id": "e15",
+"what": "Ethereum",
+"x": 68,
+"top": 219.0,
+"bottom": 232.0
+},
+{
+"id": "e16",
+"what": "#2",
+"x": 150.2,
+"top": 222.0,
+"bottom": 231.0
+},
+{
+"id": "e17",
+"what": "ETH",
+"x": 68,
+"top": 240.0,
+"bottom": 249.0
+},
+{
+"id": "e18",
+"what": "icon",
+"x": 358,
+"top": 226.0,
+"bottom": 243.0
+},
+{
+"id": "e19",
+"what": "box",
+"x": 20,
+"top": 279.0,
+"bottom": 315.0
+},
+{
+"id": "e20",
+"what": "icon",
+"x": 26,
+"top": 279.0,
+"bottom": 315.0
+},
+{
+"id": "e21",
+"what": "Tether",
+"x": 68,
+"top": 282.0,
+"bottom": 294.0
+},
+{
+"id": "e22",
+"what": "#3",
+"x": 123.25,
+"top": 284.0,
+"bottom": 293.0
+},
+{
+"id": "e23",
+"what": "USDT",
+"x": 68,
+"top": 302.0,
+"bottom": 312.0
+},
+{
+"id": "e24",
+"what": "icon",
+"x": 358,
+"top": 288.0,
+"bottom": 305.0
+},
+{
+"id": "e25",
+"what": "box",
+"x": 20,
+"top": 341.0,
+"bottom": 377.0
+},
+{
+"id": "e26",
+"what": "icon",
+"x": 26,
+"top": 341.0,
+"bottom": 377.0
+},
+{
+"id": "e27",
+"what": "BNB",
+"x": 68,
+"top": 353.0,
+"bottom": 364.0
+},
+{
+"id": "e28",
+"what": "#4",
+"x": 109.3,
+"top": 355.0,
+"bottom": 364.0
+},
+{
+"id": "e29",
+"what": "icon",
+"x": 358,
+"top": 350.0,
+"bottom": 367.0
+},
+{
+"id": "e30",
+"what": "box",
+"x": 20,
+"top": 403.0,
+"bottom": 439.0
+},
+{
+"id": "e31",
+"what": "icon",
+"x": 26,
+"top": 403.0,
+"bottom": 439.0
+},
+{
+"id": "e32",
+"what": "USD Coin",
+"x": 68,
+"top": 405.0,
+"bottom": 418.0
+},
+{
+"id": "e33",
+"what": "#5",
+"x": 149.72,
+"top": 408.0,
+"bottom": 417.0
+},
+{
+"id": "e34",
+"what": "USDC",
+"x": 68,
+"top": 426.0,
+"bottom": 436.0
+},
+{
+"id": "e35",
+"what": "icon",
+"x": 358,
+"top": 412.0,
+"bottom": 429.0
+},
+{
+"id": "e36",
+"what": "box",
+"x": 20,
+"top": 465.0,
+"bottom": 501.0
+},
+{
+"id": "e37",
+"what": "icon",
+"x": 26,
+"top": 465.0,
+"bottom": 501.0
+},
+{
+"id": "e38",
+"what": "XRP",
+"x": 68,
+"top": 477.0,
+"bottom": 488.0
+},
+{
+"id": "e39",
+"what": "#6",
+"x": 108.28,
+"top": 479.0,
+"bottom": 488.0
+},
+{
+"id": "e40",
+"what": "icon",
+"x": 358,
+"top": 474.0,
+"bottom": 491.0
+},
+{
+"id": "e41",
+"what": "box",
+"x": 20,
+"top": 527.0,
+"bottom": 563.0
+},
+{
+"id": "e42",
+"what": "icon",
+"x": 27,
+"top": 527.0,
+"bottom": 563.0
+},
+{
+"id": "e43",
+"what": "Solana",
+"x": 68,
+"top": 529.0,
+"bottom": 542.0
+},
+{
+"id": "e44",
+"what": "#7",
+"x": 127.41,
+"top": 532.0,
+"bottom": 541.0
+},
+{
+"id": "e45",
+"what": "SOL",
+"x": 68,
+"top": 550.0,
+"bottom": 560.0
+},
+{
+"id": "e46",
+"what": "icon",
+"x": 358,
+"top": 536.0,
+"bottom": 553.0
+},
+{
+"id": "e47",
+"what": "box",
+"x": 20,
+"top": 589.0,
+"bottom": 625.0
+},
+{
+"id": "e48",
+"what": "icon",
+"x": 26,
+"top": 589.0,
+"bottom": 625.0
+},
+{
+"id": "e49",
+"what": "Figure Heloc",
+"x": 68,
+"top": 591.0,
+"bottom": 606.0
+},
+{
+"id": "e50",
+"what": "#8",
+"x": 173.2,
+"top": 594.0,
+"bottom": 604.0
+},
+{
+"id": "e51",
+"what": "FIGR_HELOC",
+"x": 68,
+"top": 612.0,
+"bottom": 622.0
+},
+{
+"id": "e52",
+"what": "icon",
+"x": 358,
+"top": 598.0,
+"bottom": 615.0
+},
+{
+"id": "e53",
+"what": "box",
+"x": 20,
+"top": 651.0,
+"bottom": 687.0
+},
+{
+"id": "e54",
+"what": "icon",
+"x": 26,
+"top": 651.0,
+"bottom": 687.0
+},
+{
+"id": "e55",
+"what": "TRON",
+"x": 68,
+"top": 654.0,
+"bottom": 665.0
+},
+{
+"id": "e56",
+"what": "#9",
+"x": 122,
+"top": 656.0,
+"bottom": 665.0
+},
+{
+"id": "e57",
+"what": "TRX",
+"x": 68,
+"top": 674.0,
+"bottom": 683.0
+},
+{
+"id": "e58",
+"what": "icon",
+"x": 358,
+"top": 660.0,
+"bottom": 677.0
+},
+{
+"id": "e59",
+"what": "box",
+"x": 20,
+"top": 713.0,
+"bottom": 749.0
+},
+{
+"id": "e60",
+"what": "icon",
+"x": 26,
+"top": 713.0,
+"bottom": 749.0
+},
+{
+"id": "e61",
+"what": "Hyperliquid",
+"x": 68,
+"top": 716.0,
+"bottom": 730.0
+},
+{
+"id": "e62",
+"what": "#10",
+"x": 161.94,
+"top": 718.0,
+"bottom": 727.0
+},
+{
+"id": "e63",
+"what": "HYPE",
+"x": 68,
+"top": 736.0,
+"bottom": 745.0
+},
+{
+"id": "e64",
+"what": "icon",
+"x": 358,
+"top": 722.0,
+"bottom": 739.0
+},
+{
+"id": "e65",
+"what": "box",
+"x": 20,
+"top": 775.0,
+"bottom": 811.0
+},
+{
+"id": "e66",
+"what": "icon",
+"x": 26,
+"top": 775.0,
+"bottom": 811.0
+},
+{
+"id": "e67",
+"what": "Zcash",
+"x": 68,
+"top": 778.0,
+"bottom": 790.0
+},
+{
+"id": "e68",
+"what": "#11",
+"x": 121.81,
+"top": 780.0,
+"bottom": 789.0
+},
+{
+"id": "e69",
+"what": "ZEC",
+"x": 68,
+"top": 798.0,
+"bottom": 808.0
+},
+{
+"id": "e70",
+"what": "icon",
+"x": 358,
+"top": 784.0,
+"bottom": 801.0
+},
+{
+"id": "e73",
+"what": "Monero",
+"x": 68,
+"top": 840.0,
+"bottom": 851.0
+},
+{
+"id": "e74",
+"what": "#12",
+"x": 133.05,
+"top": 842.0,
+"bottom": 851.0
+}
+]
+}
 }

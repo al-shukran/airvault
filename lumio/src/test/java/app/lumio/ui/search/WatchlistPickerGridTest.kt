@@ -66,6 +66,16 @@ class WatchlistPickerGridTest {
     }
 
     @Test
+    fun theResultsStayOnTheirDesignAtThePhonesDensity() {
+        // The results are 74, 74, 74, 74, 94 and 73 dp, so they start 0, 74, 148, 222, 296 and 390 dp below the first. At 1.75 px a dp each rounds to whole
+        // pixels, and a result that rounds its own height would drift from the one above.
+        val rows = rows(density = 1.75f) { PickerFixtures.Search() }
+        val first = rows.first().first
+        val designed = listOf(0.0, 74.0, 148.0, 222.0, 296.0, 390.0)
+        rows.zip(designed).forEachIndexed { index, (row, top) -> assertEquals("result ${index + 1}", top, (row.first - first).toDouble(), 0.3) }
+    }
+
+    @Test
     fun aResultGrowsWithItsNameAndARankedLastLineIsOneDpTaller() {
         val rows = rows { PickerFixtures.Search() }
 

@@ -51,8 +51,8 @@ class WatchlistRowTest {
     private var added = 0
     private var restored = 0
 
-    private fun home(rows: List<WatchlistRow>?, footnote: String? = null, fontScale: Float = 1f) = compose.setContent {
-        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+    private fun home(rows: List<WatchlistRow>?, footnote: String? = null, fontScale: Float = 1f, density: Float? = null) = compose.setContent {
+        CompositionLocalProvider(LocalDensity provides Density(density ?: LocalDensity.current.density, fontScale)) {
         ClearAirTheme {
             Column(modifier = Modifier.testTag("home")) {
                 HomeScreen(
@@ -203,6 +203,16 @@ class WatchlistRowTest {
         val lines = (name.top + ticker.bottom) / 2
         val centre = (chart.top + chart.bottom) / 2
         assertEquals("the chart's centre is the row's centre, as the mock's is, not above it", lines.value, centre.value, 0.6f)
+    }
+
+    @Config(qualifiers = "w630dp-h4000dp")
+    @Test
+    fun theWatchlistStartsOnItsDesignAtThePhonesDensity() {
+        // Send's band is 74 dp and the header 43 dp, so the first row starts at 117 dp and its centre is 148 dp. At 1.75 px a dp a header that
+        // rounds its own height starts the row 0.6 dp lower.
+        home(listOf(row("Bitcoin", "BTC")), density = 1.75f)
+        val chart = compose.onNodeWithTag(CHART_TAG, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals("the first row's centre", 148f, ((chart.top + chart.bottom) / 2).value, 0.3f)
     }
 
     @Test

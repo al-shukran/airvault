@@ -30,14 +30,19 @@ import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
 import app.lumio.ui.kit.ClearAirPrimaryButton
+import app.lumio.ui.kit.PRIMARY_CAPSULE_HEIGHT
 import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.RowStack
+import app.lumio.ui.kit.designedHeight
 import app.lumio.watchlist.WatchedAsset
 import app.lumio.watchlist.WatchlistSort
 
 /** The space above Send and Receive, under the top bar, and the band they sit in. */
 private val ACTIONS_TOP = 10.dp
 private val ACTIONS_BAND = 6.dp
+
+/** The height of Send and Receive's band: the space above it, the capsule that is its tallest part, and the band under the capsule. */
+private val ACTIONS_HEIGHT = ACTIONS_TOP + PRIMARY_CAPSULE_HEIGHT + ACTIONS_BAND * 2
 
 /** The width of the Send capsule, which hugs "Send", and the gap between it and Receive. */
 private val SEND_WIDTH = 129.dp
@@ -51,6 +56,7 @@ private val HEADER_TOP = 18.dp
 private val HEADER_BOTTOM = 4.dp
 private val HEADER_LINE = 21.dp
 private val HEADER_GAP = 14.dp
+private val HEADER_HEIGHT = HEADER_TOP + HEADER_LINE + HEADER_BOTTOM
 
 /** The glyph of a header action. */
 private val HEADER_GLYPH = 14.dp
@@ -121,7 +127,7 @@ fun HomeScreen(
     val palette = LocalClearAirPalette.current
     RowStack(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = ACTIONS_TOP).padding(vertical = ACTIONS_BAND),
+            modifier = Modifier.fillMaxWidth().designedHeight(ACTIONS_HEIGHT, exact = true).padding(top = ACTIONS_TOP).padding(vertical = ACTIONS_BAND),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(ACTIONS_GAP, Alignment.CenterHorizontally),
         ) {
@@ -137,6 +143,7 @@ fun HomeScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .designedHeight(HEADER_HEIGHT)
                 .padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = HEADER_TOP, bottom = HEADER_BOTTOM)
                 .height(HEADER_LINE),
             verticalAlignment = Alignment.CenterVertically,
