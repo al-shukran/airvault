@@ -121,6 +121,7 @@ internal fun PortfolioTab(navController: NavHostController, holder: VaultHolder,
             chainIconsOf = { row -> row.networks.map { AssetRows.nativeIcon(it, row.coin, app.registry::network) } },
             badgeOf = { row -> portfolioBadge(app, row) },
             networkName = { network -> app.registry.network(Networks.evmIdOf(network.chain))?.name ?: network.name },
+            sheetOpen = picker != null,
         )
     }
 }

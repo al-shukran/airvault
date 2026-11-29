@@ -112,6 +112,7 @@ fun PortfolioScreen(
     chainIconsOf: (PortfolioRow) -> List<AssetIconSpec> = { emptyList() },
     badgeOf: (PortfolioRow) -> AssetIconSpec? = { null },
     networkName: (NetworkId) -> String = { it.name },
+    sheetOpen: Boolean = false,
 ) {
     var showSmall by rememberSaveable { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = ClearAirSpacing.xxl)) {

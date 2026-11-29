@@ -86,12 +86,12 @@ class ConsolidatedViewsScreenshotTest {
 
     /** The chain sheet open over the whole Portfolio, top bar and tab bar included: as tall as its rows, at the bottom, each row led by its logo. */
     @Test
-    fun chainChoices() = compose.portfolioFrame("portfolio_chain_sheet", sheet = SentencePicker.CHAIN) { PortfolioSample(PortfolioFilter()) }
+    fun chainChoices() = compose.portfolioFrame("portfolio_chain_sheet", sheet = SentencePicker.CHAIN) { PortfolioSample(PortfolioFilter(), sheetOpen = true) }
 
     /** The grouping sheet over the Portfolio of Solana alone, where grouping is disabled and says why. */
     @Test
     fun groupingDisabledForOneChain() = compose.portfolioFrame("portfolio_grouping_sheet", PortfolioFilter(chain = ChainFamily.SOL), SentencePicker.GROUPING) {
-        PortfolioSample(PortfolioFilter(chain = ChainFamily.SOL))
+        PortfolioSample(PortfolioFilter(chain = ChainFamily.SOL), sheetOpen = true)
     }
 
     @Test
@@ -249,6 +249,7 @@ internal fun PortfolioSample(
     holdings: List<PortfolioHolding> = sampleHoldings(),
     nowMs: Long = System.currentTimeMillis(),
     recent: List<TxFeedItem> = emptyList(),
+    sheetOpen: Boolean = false,
 ) {
     PortfolioScreen(
         holdings = holdings,
@@ -268,6 +269,7 @@ internal fun PortfolioSample(
         chainIconsOf = { row -> row.networks.map { AssetRows.nativeIcon(it, row.coin, registry::network) } },
         badgeOf = { row -> if (row.contract != null && !row.merged) chainIconOf(registry, Networks.evmIdOf(row.networks.first().chain), row.coin) else null },
         networkName = { network -> if (network == SampleArbitrum) "Arbitrum" else network.name },
+        sheetOpen = sheetOpen,
     )
 }
 
