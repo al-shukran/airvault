@@ -8,7 +8,8 @@ dependencies. What a proof means here, and the specifications, are in
 | :--- | :--- |
 | `src/fee.rs` | The Bitcoin fee warnings of `BtcFeeThresholds.warnings`, and the Kani proofs in `#[cfg(kani)] mod proofs`. |
 | `src/transport.rs` | The acceptance rules of a sign request on Lensly and of a signature answering it on Lumio (FS-661), and their Kani proofs. |
-| `src/jni.rs` | The JNI exports: `btcFeeWarnings`, `acceptRequest` and `acceptResponse`. They marshal their inputs and decide nothing. |
+| `src/vault.rs` | The vault's wipe decision (FS-655): `before_password`, `after_wrong_try` and `next_failures`, and the Kani proofs in `#[cfg(kani)] mod proofs`. |
+| `src/jni.rs` | The JNI exports, one per island function: `btcFeeWarnings`, `acceptRequest`, `acceptResponse`, `beforePassword`, `afterWrongTry` and `nextFailures`. They marshal values and decide nothing. |
 | `src/lib.rs` | The crate root. |
 | `rust-toolchain.toml` | Pins rustc 1.98.1 and the two Android targets. rustup reads the pin from the working directory, so run cargo here. |
 
@@ -34,7 +35,7 @@ cargo kani setup
 cargo kani
 ```
 
-Nine harnesses run. Five prove the fee warnings: the bits equal the rules for every input, only the two defined bits are set, no input panics or overflows, a value exactly on a limit never warns, and a higher fee never removes a warning. The property that a higher limit never adds a warning (INV-4) is not machine-checked yet (#1811). Four prove the acceptance rules of FS-661: a request or a response is accepted exactly when every fact holds, each false fact sets its own bit, and only the defined bits are set.
+Seventeen harnesses run. For the fee decision (`fee.rs`): the bits equal the rules for every input, only the two defined bits are set, no input panics or overflows, a value exactly on a limit never warns, and a higher fee never removes a warning. For the vault's wipe decision (`vault.rs`, FS-655): the answers equal their rules for every input, an unverified fact or the tamper count erases before the password, an erase count erases exactly when the count reaches it, an erase count outside 3 to 20 erases, the n-th wrong try erases and no earlier one does, the count only grows up to its cap, and no input panics or overflows. For the acceptance rules (`transport.rs`, FS-661): a request or a response is accepted exactly when every fact holds, each false fact sets its own bit, and only the defined bits are set. The property that a higher limit never adds a warning (INV-4) is not machine-checked yet (#1811).
 Each one reports VERIFIED. `scripts/ci/run-step.sh kani` runs the same commands in CI, when a file under `islands/` changes.
 
 ## Rules

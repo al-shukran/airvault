@@ -1,5 +1,7 @@
 package app.lensly.core.vault
 
+import app.airvault.core.islands.Islands
+
 /*
  * Threat model for the Failure Delay. The attacker holds the phone, can edit the app's files (root, or a restored backup), reboot
  * it, set its clocks, write Settings.Global.BOOT_COUNT, and make the Keystore or the storage fail. Each attack and its defence:
@@ -169,15 +171,25 @@ class FailureDelay(
 
         /**
          * True once [state] has had its last allowed wrong try, so the vault is erased. A state with no verified copy counts as at the
-         * erase threshold, because [FailureStore.TAMPER_FAILURES] is above every erase count (threat 15).
+         * erase threshold, because [FailureStore.TAMPER_FAILURES] is above every erase count (threat 15). The island decides it, and it
+         * erases an erase count outside the range the owner may choose (islands/src/vault.rs).
          */
-        fun erases(state: FailureState): Boolean = state.failures >= state.wipeAfter
+        fun erases(state: FailureState): Boolean = Islands.afterWrongTry(state.failures, state.wipeAfter) == Islands.ERASE
 
         /**
          * True for the state that no copy verifies, which [FailureStore] gives the tamper count. The unlock attempt erases the vault
          * before it checks the password, so an unverified state is never used to open the vault (threat 15).
          */
-        fun unverified(state: FailureState): Boolean = state.failures >= FailureStore.TAMPER_FAILURES
+        fun unverified(state: FailureState): Boolean =
+            erasesBeforePassword(headerVerified = true, keyFileVerified = true, failures = state.failures)
+
+        /**
+         * True when an unlock attempt erases the vault before it checks the password, on the facts known so far: [headerVerified] (the
+         * vault header verifies), [keyFileVerified] (the key file is the one last written and reads as one) and [failures] (the count of
+         * the saved state). The island decides it (islands/src/vault.rs), for every combination of the facts.
+         */
+        fun erasesBeforePassword(headerVerified: Boolean, keyFileVerified: Boolean, failures: Int): Boolean =
+            Islands.beforePassword(headerVerified, keyFileVerified, failures) == Islands.ERASE
 
         /**
          * The tries left before the vault is erased, when that is [WARN_TRIES_LEFT] or fewer and a wrong try has been made. Null
