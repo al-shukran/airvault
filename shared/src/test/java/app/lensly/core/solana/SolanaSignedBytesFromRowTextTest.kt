@@ -16,11 +16,9 @@ import app.airvault.core.model.text
 import app.lensly.core.ur.PathStep
 import fr.acinq.bitcoin.Base58
 import java.math.BigDecimal
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.Test
 
@@ -36,9 +34,8 @@ import org.junit.Test
  * Named exclusions, taken from the decoder: the version, the header counts, the key table, the lookup tables, the program and account
  * indices of each instruction, and its kind. Their values are not on screen, so the test does not read them back.
  *
- * Not read back: a checked token amount. It shows its amount in the decimal places of its token, and for a token the list does not hold no
- * row names those places, so its base units are not on screen. The test reads the base units of a plain amount only, and fails on a checked
- * one (see [Rows.baseUnits]).
+ * A token amount is read back in base units. A plain row shows base units. A checked row for a token the list does not hold names its decimal
+ * places in brackets, and the test scales the amount by them (see [Rows.tokenAmount]).
  */
 class SolanaSignedBytesFromRowTextTest {
     private val payer = Base58.decode(SolanaVectors.PAYER)
@@ -73,7 +70,7 @@ class SolanaSignedBytesFromRowTextTest {
         assertTrue(outcome.exceptionOrNull()?.message.orEmpty().contains("\"To\""), outcome.exceptionOrNull()?.message)
     }
 
-    /** One digit of a shown amount changed rebuilds other bytes. */
+    /** One digit of a shown amount changes the amount, so the rebuild differs from the signed bytes and does not refuse. */
     @Test
     fun aChangedDigitOfAShownAmountRebuildsOtherBytes() {
         val review = reviewed(SOL_FIXTURE)!!
@@ -81,23 +78,20 @@ class SolanaSignedBytesFromRowTextTest {
         val signed = SolanaVectors[SOL_FIXTURE]
         assertContentEquals(signed, rebuildFrom(review, shown))
         val altered = shown.withRowText("SOL Transfer", bumpFirstDigit(shown.textOf("SOL Transfer")))
-        val outcome = runCatching { rebuildFrom(review, altered) }
-        assertTrue(outcome.isFailure || !outcome.getOrThrow().contentEquals(signed), "a changed amount rebuilt the signed bytes")
+        val rebuilt = rebuildFrom(review, altered)
+        assertFalse(rebuilt.contentEquals(signed), "a changed amount rebuilt the signed bytes")
     }
 
-    /**
-     * One digit of a shown compute-unit price changed rebuilds other bytes. No reviewed fixture sets a price without also a checked token
-     * transfer, whose base units the rows do not show, so the transfer here is built alone: a SOL transfer with a price.
-     */
+    /** One digit of a shown compute-unit price changes the price, so the rebuild differs from the signed bytes and does not refuse. */
     @Test
     fun aChangedDigitOfAShownComputePriceRebuildsOtherBytes() {
-        val signed = priceAndTransfer(price = 1_000L)
-        val review = reviewOf(signed)
+        val review = reviewed(PRICE_FIXTURE)!!
         val shown = review.toReview()
+        val signed = SolanaVectors[PRICE_FIXTURE]
         assertContentEquals(signed, rebuildFrom(review, shown))
         val altered = shown.withRowText("Compute Price", bumpFirstDigit(shown.textOf("Compute Price")))
-        val outcome = runCatching { rebuildFrom(review, altered) }
-        assertTrue(outcome.isFailure || !outcome.getOrThrow().contentEquals(signed), "a changed compute price rebuilt the signed bytes")
+        val rebuilt = rebuildFrom(review, altered)
+        assertFalse(rebuilt.contentEquals(signed), "a changed compute price rebuilt the signed bytes")
     }
 
     /** The review of a fixture, or null when the review refuses it for the reason [refused] names. */
@@ -109,34 +103,6 @@ class SolanaSignedBytesFromRowTextTest {
                 null
             }
         }
-
-    /** The review of signed bytes the review accepts, for the payer's account. */
-    private fun reviewOf(signData: ByteArray): SolanaRequestReview =
-        assertIs<SolanaRequestCheck.Result.Ok>(SolanaRequestCheck.check(request(signData), listOf(payer))).review
-
-    /** A legacy message: a 1.5 SOL transfer from the payer, and a compute-unit price of [price] micro-lamports, set before it. */
-    private fun priceAndTransfer(price: Long): ByteArray = SolanaTestEncoder.encode(
-        v0 = false,
-        numRequiredSignatures = 1,
-        numReadonlySigned = 0,
-        numReadonlyUnsigned = 2,
-        keys = listOf(
-            payer,
-            Base58.decode(SolanaVectors.RECIPIENT),
-            Base58.decode(SolanaVectors.SYSTEM),
-            Base58.decode(SolanaVectors.COMPUTE_BUDGET),
-        ),
-        recentBlockhash = Base58.decode(SolanaVectors.BLOCKHASH),
-        instructions = listOf(
-            SolanaTestEncoder.Compiled(programIndex = 3, accountIndices = emptyList(), data = byteArrayOf(3) + le(price, 8)),
-            SolanaTestEncoder.Compiled(programIndex = 2, accountIndices = listOf(0, 1), data = le(2, 4) + le(1_500_000_000L, 8)),
-        ),
-        lookups = emptyList(),
-    )
-
-    /** [value] in [bytes] little-endian bytes. */
-    private fun le(value: Long, bytes: Int): ByteArray =
-        ByteBuffer.allocate(bytes).order(ByteOrder.LITTLE_ENDIAN).apply { if (bytes == 4) putInt(value.toInt()) else putLong(value) }.array()
 
     /** The text with its first digit changed to the next digit, so the number it shows changes and stays a number. */
     private fun bumpFirstDigit(text: String): String {
@@ -229,13 +195,14 @@ class SolanaSignedBytesFromRowTextTest {
                 rows.account("To")
             }
             is SolanaInstruction.TokenTransfer -> {
-                values.field("solana.amount", rows.baseUnits("Token Transfer"))
+                values.amount(rows, "Token Transfer")
                 rows.account("From Token Account")
                 rows.account("To Token Account")
                 rows.account("Authority")
             }
             is SolanaInstruction.TokenTransferChecked -> {
-                values.field("solana.amount", rows.baseUnits("Token Transfer"))
+                values.amount(rows, "Token Transfer")
+                check(values.containsKey(FieldPath("solana.decimals"))) { "\"Token Transfer\" shows base units, but a checked transfer names its decimals" }
                 rows.account("Mint")
                 rows.account("From Token Account")
                 rows.account("To Token Account")
@@ -269,7 +236,7 @@ class SolanaSignedBytesFromRowTextTest {
                 rows.account("Paid by")
             }
             is SolanaInstruction.TokenApprove -> {
-                values.field("solana.amount", rows.baseUnits("Token Approval"))
+                values.amount(rows, "Token Approval")
                 rows.account("Delegate")
                 rows.account("Token Account")
                 rows.account("Owner")
@@ -288,7 +255,7 @@ class SolanaSignedBytesFromRowTextTest {
                 rows.account("Owner")
             }
             is SolanaInstruction.TokenBurn -> {
-                values.field("solana.amount", rows.baseUnits("Token Burn"))
+                values.amount(rows, "Token Burn")
                 rows.account("Mint")
                 rows.account("From Token Account")
                 rows.account("Authority")
@@ -398,17 +365,15 @@ class SolanaSignedBytesFromRowTextTest {
         fun lamports(label: String): ULong = scaled(number(label, "SOL"), LAMPORT_DECIMALS)
 
         /**
-         * The base units of a token amount, read from a plain row, which names no mint and so shows base units. A checked row shows its
-         * amount in the decimal places of its token. For a token the list does not hold, no row names those places, so its base units are
-         * not on screen, and the read fails here.
+         * A token amount the row shows, in base units, with the decimal places a checked row names. A plain row names no mint and shows base
+         * units. A checked row for a token the list does not hold shows its amount and its decimal places in brackets, which scale it.
          */
-        fun baseUnits(label: String): ULong {
+        fun tokenAmount(label: String): Pair<ULong, Int?> {
             val text = text(label)
-            check(text.endsWith(BASE_UNITS_SUFFIX)) {
-                "\"$label\" shows \"$text\", not base units: its decimal places are on screen for no token the list does not hold, so its " +
-                    "base units are not read back"
-            }
-            return text.removeSuffix(BASE_UNITS_SUFFIX).toULong()
+            if (text.endsWith(BASE_UNITS_SUFFIX)) return text.removeSuffix(BASE_UNITS_SUFFIX).toULong() to null
+            val match = UNKNOWN_TOKEN_AMOUNT.matchEntire(text) ?: error("\"$label\" shows \"$text\", which is no token amount the review writes")
+            val (number, places) = match.destructured
+            return scaled(number, places.toInt()) to places.toInt()
         }
 
         /** A fee the fact row shows in lamports, with the "up to" a bound prints in front of it. */
@@ -419,14 +384,27 @@ class SolanaSignedBytesFromRowTextTest {
         put(FieldPath(path), value)
     }
 
+    /** The amount a token row shows, in base units, and the decimal places it names when it is checked. */
+    private fun MutableMap<FieldPath, Any>.amount(rows: Rows, label: String) {
+        val (amount, decimals) = rows.tokenAmount(label)
+        field("solana.amount", amount)
+        if (decimals != null) field("solana.decimals", decimals)
+    }
+
     private companion object {
         /** The fixture with one SOL transfer, and no token or compute budget instruction. */
         const val SOL_FIXTURE = "legacy-sol-transfer"
+
+        /** The fixture with a compute limit of 300,000 units and a price of 25,000 micro-lamports per unit, and a checked transfer of an unknown token. */
+        const val PRICE_FIXTURE = "spl-compute-transfer-checked"
 
         const val LAMPORT_DECIMALS = 9
         const val UP_TO = "up to "
         const val NO_NEW_AUTHORITY = "None (the authority is removed for good)"
         const val BASE_UNITS_SUFFIX = " base units, decimals unknown"
+
+        /** A checked amount of a token the list does not hold: its number, and the decimal places in brackets. */
+        val UNKNOWN_TOKEN_AMOUNT = Regex("([0-9.]+) of an unknown token \\((\\d+) decimals?\\)")
 
         /** The rows that name an account of the message as a whole. */
         val ACCOUNT_LABELS = setOf("Signer", "Fee Payer", "Other Required Signer", "Unused Account", "Unused Lookup Account")
