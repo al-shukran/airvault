@@ -1,6 +1,8 @@
 package app.lumio.ui.kit
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,6 +23,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -46,11 +52,12 @@ private val DISC = 36.dp
 /** The description's size: one step under [ClearAirType.body], as a row's second line is drawn. */
 internal val ROW_DESCRIPTION = ClearAirType.body.copy(fontSize = 12.5.sp, lineHeight = 17.sp)
 
-/** The gap between a description and its suffix: the 6 dp the suffix is set off by, less the 4 dp its first logo is pulled back by. */
-private val SUFFIX_GAP = 2.dp
-
 /** A [lineBox] row's description sits 1 dp lower than its line box puts it, as the approved Explore frame has it, in whole pixels rounded down so a fractional density does not add its rounding to the row's. */
 private val LINE_BOX_DESCRIPTION_NUDGE = 1.dp
+
+/** The [ClearAirRow] description's suffix, after a word joiner that keeps it on its last word's line. */
+private const val SUFFIX = "suffix"
+private const val WORD_JOINER = '\u2060'
 
 /** The index after a title, such as the "#5" of an account, in the mono face. */
 private val INDEX = ClearAirType.address.copy(fontSize = 11.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium)
@@ -58,7 +65,7 @@ private val INDEX = ClearAirType.address.copy(fontSize = 11.5.sp, lineHeight = 1
 /**
  * A row of a list: an optional [leading] logo, monogram or glyph disc, a [title], a [description] under it when given, an optional [trailing] value, and a
  * chevron when the row opens something ([onClick]). The row is 62 dp at least and grows with its text, which wraps and is never cut. A [descriptionSuffix]
- * sits after the description's text on its line, such as a row of chain logos. A [descriptionLine] takes the place of the [description] when its parts are
+ * is drawn in the description's text right after its last word, such as a row of chain logos, so it follows that word when the description wraps. A [descriptionLine] takes the place of the [description] when its parts are
  * separate elements, such as a status glyph, its word and a note. A [tag] and an [index] follow the title. A [divider] is a hairline on the
  * row's top edge, which starts at the text when the row has a [leading] mark and at the gutter when it has none, so a list sets it on every row but the
  * first. A [lineBox] row sets its title and description in the line box of the mock's browser, centred as its flex row centres them, as the approved
@@ -72,7 +79,7 @@ fun ClearAirRow(
     modifier: Modifier = Modifier,
     description: String? = null,
     descriptionLine: (@Composable RowScope.() -> Unit)? = null,
-    descriptionSuffix: (@Composable () -> Unit)? = null,
+    descriptionSuffix: InlineTextContent? = null,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
@@ -132,17 +139,21 @@ fun ClearAirRow(
             if (descriptionLine != null) {
                 Row(modifier = descriptionModifier, verticalAlignment = Alignment.CenterVertically, content = descriptionLine)
             } else if (description != null) {
-                Row(modifier = descriptionModifier, verticalAlignment = Alignment.CenterVertically) {
+                if (descriptionSuffix == null) {
+                    Text(text = description, style = descriptionStyle, color = palette.ink2, modifier = descriptionModifier.spokenMint(description))
+                } else {
+                    // The word joiner keeps the suffix on its last word's line; the description is spoken without the suffix's placeholder.
                     Text(
-                        text = description,
+                        text = buildAnnotatedString {
+                            append(description)
+                            append(WORD_JOINER)
+                            appendInlineContent(SUFFIX)
+                        },
+                        inlineContent = mapOf(SUFFIX to descriptionSuffix),
                         style = descriptionStyle,
                         color = palette.ink2,
-                        modifier = (if (descriptionSuffix == null) Modifier else Modifier.weight(1f, fill = false)).spokenMint(description),
+                        modifier = descriptionModifier.spokenMint(description).semantics { text = AnnotatedString(description) },
                     )
-                    if (descriptionSuffix != null) {
-                        Spacer(Modifier.width(SUFFIX_GAP))
-                        descriptionSuffix()
-                    }
                 }
             } else if (address != null) {
                 AddressLine(address = address, modifier = Modifier.padding(top = ADDRESS_GAP))

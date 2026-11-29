@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,6 +39,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -68,6 +72,7 @@ import app.lumio.ui.home.AssetDisc
 import app.lumio.ui.home.AssetIcon
 import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.home.ChainDots
+import app.lumio.ui.home.chainDotsSize
 import app.lumio.ui.home.letterOf
 import app.lumio.ui.kit.ChoiceGroup
 import app.lumio.ui.kit.ChoiceRow
@@ -174,7 +179,7 @@ fun PortfolioScreen(
                         ClearAirRow(
                             title = row.title,
                             description = describe(row, showBalance, networkName),
-                            descriptionSuffix = if (chains.isEmpty()) null else ({ Box(Modifier.offset(y = CHAIN_DOTS_LIFT)) { ChainDots(chains) } }),
+                            descriptionSuffix = if (chains.isEmpty()) null else chainDotsInline(chains),
                             leading = { BadgedDisc(icon = iconOf(row), badge = badgeOf(row)) },
                             trailing = { RowValue(row = row, shown = showBalance, zone = zone, nowMs = nowMs) },
                             divider = index > 0,
@@ -199,6 +204,14 @@ fun PortfolioScreen(
             ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpenRow(item) })
         }
     }
+}
+
+/** A row's chain dots in its description's text, [CHAIN_DOTS_GAP] after its last word, lifted by [CHAIN_DOTS_LIFT] from the line's centre. */
+@Composable
+private fun chainDotsInline(chains: List<AssetIconSpec>): InlineTextContent {
+    val dots = chainDotsSize(chains.size)
+    val placeholder = with(LocalDensity.current) { Placeholder((CHAIN_DOTS_GAP + dots.width).toSp(), dots.height.toSp(), PlaceholderVerticalAlign.Center) }
+    return InlineTextContent(placeholder) { Box(Modifier.padding(start = CHAIN_DOTS_GAP).offset(y = CHAIN_DOTS_LIFT)) { ChainDots(chains) } }
 }
 
 /**
@@ -449,7 +462,8 @@ private fun Modifier.designedLines(line: TextUnit): Modifier = layout { measurab
 
 /**
  * The value at the end of a row: its amount in dollars, and under it its change in the secondary colour. A value made from a last-known price shows in
- * the secondary colour, and the time of that price, such as "as of 14:05", follows the last-known change on its line: "▲ 1.82% · as of 14:05".
+ * the secondary colour, and the time of that price, such as "as of 14:05", is a line of its own under the change, so the value is no wider than its
+ * amount and the row's description keeps its line.
  */
 @Composable
 private fun RowValue(row: PortfolioRow, shown: Boolean, zone: ZoneId, nowMs: Long) {
@@ -465,21 +479,22 @@ private fun RowValue(row: PortfolioRow, shown: Boolean, zone: ZoneId, nowMs: Lon
         )
         val change = row.change24h?.let(PortfolioFormat::change)
         val asOf = staleAsOfMs?.let { PortfolioFormat.asOf(it, nowMs, zone) }
-        val note = listOfNotNull(change, asOf).joinToString(" · ")
-        if (note.isNotEmpty()) Text(text = note, style = ROW_CHANGE, color = palette.ink2, textAlign = TextAlign.End, modifier = Modifier.offset(y = -VALUE_LIFT))
+        listOfNotNull(change, asOf).forEach { note ->
+            Text(text = note, style = ROW_CHANGE, color = palette.ink2, textAlign = TextAlign.End, modifier = Modifier.offset(y = -VALUE_LIFT))
+        }
     }
 }
 
 /**
  * The line under a row's title: its amount of coins with the coin, then how many networks it adds up, that it is bridged, how many accounts hold it on
- * its one network, or, for a token on one network, that network's name ([networkName]).
+ * its one network, or, for a token on one network, that network's name ([networkName]). A count is bound to its word, so a wrap falls at the "·".
  */
 private fun describe(row: PortfolioRow, shown: Boolean, networkName: (NetworkId) -> String): String {
     val coins = Masking.amount(PortfolioFormat.coins(row.amount), hidden = !shown)
     val where = when {
-        row.merged -> "${row.networks.size} chains"
+        row.merged -> "${row.networks.size}${NBSP}chains"
         row.bridged -> "Bridged"
-        row.holdings > 1 -> "${row.holdings} accounts"
+        row.holdings > 1 -> "${row.holdings}${NBSP}accounts"
         row.contract != null -> networkName(row.networks.first())
         else -> null
     }
@@ -643,8 +658,14 @@ private val BADGE = 18.dp
 private val BADGE_LOGO = 13.dp
 private val BADGE_OFFSET = 22.dp
 
-/** The chain dots sit 2 dp higher than the row centres them, as the frame has them. */
+/**
+ * The chain dots sit 2 dp higher than the line centres them, as the frame has them, 2 dp after the description: the 6 dp they are set off by, less the
+ * 4 dp their first logo is pulled back by.
+ */
 private val CHAIN_DOTS_LIFT = (-2).dp
+private val CHAIN_DOTS_GAP = 2.dp
+
+private const val NBSP = '\u00A0'
 
 /**
  * The mock's browser sets a row's name, the line under it, and its value and change a little higher in their lines than Compose does, measured on its PNGs at

@@ -56,8 +56,8 @@ internal fun canHold(account: WalletAccount, asset: WatchedAsset): Boolean =
 /** The name of [account] as the Asset page writes it: the owner's name, else its label, else its network. */
 internal fun accountName(account: WalletAccount): String = account.name ?: account.label ?: account.networkName
 
-/** The line under an account's name: its wallet's name and its index, as `Lumio #0`. The address is a line of its own. */
-internal fun accountDetail(walletName: String, account: WalletAccount): String = "$walletName #${account.index}"
+/** The line under an account's name: its wallet's name and its index, as `Lumio #0`, the index bound to the name so it never wraps alone. The address is a line of its own. */
+internal fun accountDetail(walletName: String, account: WalletAccount): String = "$walletName\u00A0#${account.index}"
 
 /**
  * A coin's holdings as [holdingsOf] reads them, one group per chain. Chains are in name order, as the design lists them, and each chain's accounts are
