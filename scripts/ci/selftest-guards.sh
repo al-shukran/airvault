@@ -4,7 +4,7 @@
 #   check-cleartext-sources.sh   cleartext allowed outside src/debug/ (#1406, #1441)
 #   check-address-short.sh       a local short-address helper outside AddressGroups (#1684, #1766, #1767, #1768, #1769)
 #   check-vault-entry-callers.sh a shipped file calls a vault entry point or the failure store without being listed (FS-655)
-#   check-unlock-stretch.sh      the unlock path of Vault.kt stretches a password only through unlockSoftKey (FS-655)
+#   check-unlock-stretch.sh      the unlock path of Vault.kt stretches a password only through unlockSoftKey, and every password function checks it first (FS-655)
 #   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the always-run pr-ok (#1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493)
 #   close-refresh-pr.sh          the refresh pull request is closed and the comment posted once (#1396, #1443)
@@ -1020,6 +1020,21 @@ stretch_base '        // deriveSoftKey(password, salt, kdf) is reached only thro
 expect_pass "a comment that names a stretch" "$stretch_guard" "$work/Vault.kt"
 stretch_base '        val note = "deriveSoftKey and rekeyLocked are named here as plain text"' '' '' >"$work/Vault.kt"
 expect_pass "plain string text that names a stretch" "$stretch_guard" "$work/Vault.kt"
+# Rule (e): a function that takes a password reaches checkPasswordLocked before it opens a session, or is on the non-unlock list.
+stretch_case "a password function that opens a session without the check" \
+    "openFast takes a password and does not reach checkPasswordLocked" \
+    '' '    fun openFast(password: CharArray): Checked = openSessionLocked(password)' ''
+stretch_case "a password function that opens a session before the check" \
+    "lateOpen opens a session before checkPasswordLocked is reached" \
+    '' '    fun lateOpen(password: CharArray): Checked {
+        openSessionLocked(password)
+        return checkPasswordLocked(password)
+    }' ''
+stretch_base '' '    fun viaHelper(password: CharArray): Checked = checkedHelper(password)
+    private fun checkedHelper(password: CharArray): Checked = checkPasswordLocked(password)' '' >"$work/Vault.kt"
+expect_pass "a password function that reaches the check through a helper" "$stretch_guard" "$work/Vault.kt"
+stretch_base '' '    fun create(password: CharArray): Checked = createLocked(password)' '' >"$work/Vault.kt"
+expect_pass "a creation function on the non-unlock list that takes a password and opens nothing" "$stretch_guard" "$work/Vault.kt"
 
 # The real vault, and variants of it. Each variant injects one bypass the guard must reject; the anchors must each occur once.
 python3 -I - "$root/shared/src/main/java/app/lensly/core/vault/Vault.kt" "$work/mutants" <<'PY'
@@ -1050,6 +1065,12 @@ def add_helper(text, src):
     return text.replace(HELPER_MARK, src + "\n" + HELPER_MARK, 1)
 
 
+def add_member(text, src):
+    member_mark = "    fun exists(): Boolean = layout.exists()\n"
+    once(text, member_mark)
+    return text.replace(member_mark, member_mark + src + "\n", 1)
+
+
 mutants = {
     "v1_this_prefix": add_helper(add_call(base, "        val leak = this.leakHelper(password)"),
                                  "    private fun leakHelper(password: CharArray): ByteArray = " + STRETCH),
@@ -1070,6 +1091,15 @@ mutants = {
                                  "    private fun leakBare(password: CharArray): ByteArray = " + STRETCH),
     "accept_comment": add_call(base, "        // " + STRETCH + " is what the unlock path reaches, through unlockSoftKey only"),
     "accept_plain_string": add_call(base, '        val note = "deriveSoftKey and rekeyLocked are named here as plain text"'),
+    "p3_unlock_fast": add_member(base, "    suspend fun unlockFast(password: CharArray): UnlockResult =\n"
+                                       "        UnlockResult.Unlocked(openSessionLocked(vaultKeyOf(password), 0, finishPromotion = false))"),
+    "p4_unlock_late": add_member(base, "    suspend fun unlockLate(password: CharArray): UnlockResult {\n"
+                                       "        val session = openSessionLocked(vaultKeyOf(password), 0, finishPromotion = false)\n"
+                                       "        checkPasswordLocked(password, promote = false)\n"
+                                       "        return UnlockResult.Unlocked(session)\n"
+                                       "    }"),
+    "accept_unlock_checked": add_member(base, "    suspend fun unlockChecked(password: CharArray): Checked =\n"
+                                             "        checkPasswordLocked(password, promote = false)"),
 }
 for name, text in mutants.items():
     (out / (name + ".kt")).write_text(text, encoding="utf-8")
@@ -1092,6 +1122,11 @@ expect_error_naming "the real vault with a bare helper that stretches" "named in
     "$stretch_guard" "$work/mutants/p2_bare_helper.kt"
 expect_pass "the real vault with a comment that names the stretch" "$stretch_guard" "$work/mutants/accept_comment.kt"
 expect_pass "the real vault with plain string text that names the stretch" "$stretch_guard" "$work/mutants/accept_plain_string.kt"
+expect_error_naming "the real vault with a public unlock that opens a session without checkPasswordLocked" \
+    "unlockFast takes a password and does not reach checkPasswordLocked" "$stretch_guard" "$work/mutants/p3_unlock_fast.kt"
+expect_error_naming "the real vault with a public unlock that opens a session before checkPasswordLocked" \
+    "unlockLate opens a session before checkPasswordLocked is reached" "$stretch_guard" "$work/mutants/p4_unlock_late.kt"
+expect_pass "the real vault with a public unlock that checks the password first" "$stretch_guard" "$work/mutants/accept_unlock_checked.kt"
 expect_pass "the repository vault" "$stretch_guard"
 
 if [ "$failed" -ne 0 ]; then
