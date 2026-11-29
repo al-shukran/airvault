@@ -105,7 +105,7 @@ Every review row shows the correct value for its field, not only the correct fie
 
 ### Status
 
-Not yet proved. Tested for EVM transactions: the values are read back from the displayed rows by `EvmSignedBytesFromRowTextTest`, and the transaction is rebuilt from them. The other chains' rebuild tests read decoded values, which is evidence for property 1 only, so their row values remain to be tested. No island is involved.
+Not yet proved. Tested for EVM transactions and Solana: the values are read back from the displayed rows by `EvmSignedBytesFromRowTextTest` and `SolanaSignedBytesFromRowTextTest`, and the transaction is rebuilt from them. The other chains' rebuild tests read decoded values, which is evidence for property 1 only, so their row values remain to be tested. No island is involved.
 
 Solana: tested, values read back from the displayed rows (SolanaSignedBytesFromRowTextTest).
 
