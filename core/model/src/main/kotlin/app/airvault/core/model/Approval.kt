@@ -1,5 +1,6 @@
 package app.airvault.core.model
 
+import app.airvault.core.islands.Islands
 import java.security.MessageDigest
 
 /**
@@ -35,7 +36,8 @@ class Approval private constructor(val review: Review, val acknowledged: List<St
 
     /**
      * True when [requestBytes] is the encoding of exactly the request this approval was given for (#656). A request that changed after its review,
-     * in its header or its body, however small the change, is not approved, so nothing is signed for it.
+     * in its header or its body, however small the change, is not approved, so nothing is signed for it. The island decides the comparison of the
+     * two digests (islands/src/approval.rs, FS-656 P3); this class computes only the digest of the request.
      */
-    fun approves(requestBytes: ByteArray): Boolean = MessageDigest.isEqual(requestDigest, digestOf(requestBytes))
+    fun approves(requestBytes: ByteArray): Boolean = Islands.approvalVerdict(requestDigest, digestOf(requestBytes)) == Islands.APPROVED
 }
