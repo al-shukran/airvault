@@ -74,9 +74,16 @@ object Islands {
     /**
      * Whether the steps of one whitelisted call may be shown, as the reasons in islands/src/steps.rs: 0 when they may, and otherwise the
      * bits of the reasons they may not. [decoded] holds the id of every value the call decodes, [consumed] the ids its steps read, [exempt]
-     * the ids its steps leave unshown with a reason, and [lineCount] the number of step lines. [described] is false when no describer
-     * produced the steps. The proof there holds for every input.
+     * the ids its steps leave unshown with a reason, [lineCount] the number of step lines, and [warningCount] the number of their
+     * warnings. [described] is false when no describer produced the steps. The proof there holds for every input.
      */
     @JvmStatic
-    external fun stepsCheck(decoded: IntArray, consumed: IntArray, exempt: IntArray, lineCount: Int, described: Boolean): Int
+    external fun stepsCheck(
+        decoded: IntArray,
+        consumed: IntArray,
+        exempt: IntArray,
+        lineCount: Int,
+        warningCount: Int,
+        described: Boolean,
+    ): Int
 }

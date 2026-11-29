@@ -60,7 +60,11 @@ data class CallSteps(
                     null
                 }
             }
-            val verdict = ledger.verdict(described = steps != null, lineCount = steps?.lines?.size ?: 0)
+            val verdict = ledger.verdict(
+                described = steps != null,
+                lineCount = steps?.lines?.size ?: 0,
+                warningCount = steps?.warnings?.size ?: 0,
+            )
             return steps?.takeIf { verdict == 0 } ?: CallSteps(listOf(UNREADABLE_CALL), emptyList())
         }
     }

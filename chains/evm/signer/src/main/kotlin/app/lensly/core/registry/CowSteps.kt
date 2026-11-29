@@ -19,10 +19,12 @@ internal object CowSteps {
     private const val UID_BYTES = 56
     private const val SHORT_HEAD = 4
     private const val SHORT_TAIL = 4
+    private const val REVOCATION_REASON = "A revocation is not described: no revocation was in the transactions Lensly has vectors for."
 
     /** The steps of [call] when it is an approved CoW pre-signature on mainnet, and null for any other call. */
     fun describe(call: StepCall, selector: String, signature: String): CallSteps? {
         if (call.chainId != MAINNET || call.contract != SETTLEMENT || selector != SELECTOR || signature != SIGNATURE) return null
+        call.exempt(1, REVOCATION_REASON)
         val uid = call.bytes(0)
         if (uid.size != UID_BYTES) return CallSteps(emptyList(), listOf(UNREADABLE_CALL))
         val owner = "0x" + uid.copyOfRange(DIGEST_BYTES, DIGEST_BYTES + OWNER_BYTES).toHex()

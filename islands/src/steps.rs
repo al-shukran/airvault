@@ -1,13 +1,13 @@
 //! The registry's step coverage decision (FS-660). A whitelisted contract call is described by Kotlin steps that read its decoded values
 //! through a ledger: each decoded value is either read by the steps or exempt with a stated reason. `check` answers, for one call,
-//! whether its steps may be shown. It sees only the ledger's ids and the number of step lines, never the text of a step.
+//! whether its steps may be shown. It sees only the ledger's ids and the number of step lines and warnings, never the text of a step.
 //! Kotlin passes the ids through `jni` and shows the call as unreadable whenever the answer is not 0.
 #![forbid(unsafe_code)]
 
 /// The describer found no steps for the call: no describer matched, or a describer threw.
 pub const NOT_DESCRIBED: u32 = 1;
 
-/// The steps have no lines, so the call would show nothing.
+/// The steps have neither a line nor a warning, so the call would show nothing.
 pub const NO_LINES: u32 = 2;
 
 /// A decoded value is neither read by the steps nor exempt.
@@ -18,13 +18,14 @@ pub const UNKNOWN_ID: u32 = 8;
 
 /// 0 when the steps of the call may be shown. Otherwise the bits of the reasons they may not: [NOT_DESCRIBED], [NO_LINES], [UNREAD] and
 /// [UNKNOWN_ID]. `decoded` holds the id of every decoded value, `consumed` the ids the steps read, and `exempt` the ids the steps leave
-/// unshown with a reason. `line_count` is the number of step lines, and `described` says whether a describer produced the steps.
-pub fn check(decoded: &[u32], consumed: &[u32], exempt: &[u32], line_count: u32, described: bool) -> u32 {
+/// unshown with a reason. `line_count` is the number of step lines, `warning_count` the number of their warnings, and `described` says
+/// whether a describer produced the steps.
+pub fn check(decoded: &[u32], consumed: &[u32], exempt: &[u32], line_count: u32, warning_count: u32, described: bool) -> u32 {
     let mut reasons = 0;
     if !described {
         reasons |= NOT_DESCRIBED;
     }
-    if line_count == 0 {
+    if line_count == 0 && warning_count == 0 {
         reasons |= NO_LINES;
     }
     if !all_in_either(decoded, consumed, exempt) {
@@ -78,42 +79,47 @@ mod tests {
 
     #[test]
     fn steps_that_read_every_value_may_be_shown() {
-        assert_eq!(check(&[0, 1, 2], &[2, 0, 1], &[], 1, true), 0);
+        assert_eq!(check(&[0, 1, 2], &[2, 0, 1], &[], 1, 0, true), 0);
     }
 
     #[test]
     fn a_value_exempt_with_a_reason_counts_as_accounted_for() {
-        assert_eq!(check(&[0, 1], &[0], &[1], 2, true), 0);
+        assert_eq!(check(&[0, 1], &[0], &[1], 2, 0, true), 0);
     }
 
     #[test]
     fn an_unread_value_is_refused() {
-        assert_eq!(check(&[0, 1], &[0], &[], 1, true), UNREAD);
+        assert_eq!(check(&[0, 1], &[0], &[], 1, 0, true), UNREAD);
     }
 
     #[test]
     fn a_read_id_that_was_not_decoded_is_refused() {
-        assert_eq!(check(&[0], &[0, 7], &[], 1, true), UNKNOWN_ID);
+        assert_eq!(check(&[0], &[0, 7], &[], 1, 0, true), UNKNOWN_ID);
     }
 
     #[test]
     fn an_exempt_id_that_was_not_decoded_is_refused() {
-        assert_eq!(check(&[0], &[0], &[3], 1, true), UNKNOWN_ID);
+        assert_eq!(check(&[0], &[0], &[3], 1, 0, true), UNKNOWN_ID);
     }
 
     #[test]
-    fn steps_without_lines_are_refused() {
-        assert_eq!(check(&[], &[], &[], 0, true), NO_LINES);
+    fn steps_without_lines_or_warnings_are_refused() {
+        assert_eq!(check(&[], &[], &[], 0, 0, true), NO_LINES);
+    }
+
+    #[test]
+    fn steps_with_a_warning_and_no_line_may_be_shown() {
+        assert_eq!(check(&[0], &[0], &[], 0, 1, true), 0);
     }
 
     #[test]
     fn a_call_no_describer_matched_is_refused_even_with_no_values() {
-        assert_eq!(check(&[], &[], &[], 0, false), NOT_DESCRIBED | NO_LINES);
+        assert_eq!(check(&[], &[], &[], 0, 0, false), NOT_DESCRIBED | NO_LINES);
     }
 
     #[test]
     fn a_call_that_was_not_described_is_refused_even_when_every_value_is_read() {
-        assert_eq!(check(&[0], &[0], &[], 1, false), NOT_DESCRIBED);
+        assert_eq!(check(&[0], &[0], &[], 1, 0, false), NOT_DESCRIBED);
     }
 }
 
@@ -182,21 +188,21 @@ mod proofs {
         ok
     }
 
-    /// (a) POST-1: the answer is 0 exactly when the steps are described, have a line, read or exempt every decoded value, and name no
-    /// other id.
+    /// (a) POST-1: the answer is 0 exactly when the steps are described, have a line or a warning, read or exempt every decoded value,
+    /// and name no other id.
     #[kani::proof]
     #[kani::unwind(6)]
     fn zero_exactly_when_every_condition_holds() {
         let (decoded, n) = any_ids();
         let (consumed, c) = any_ids();
         let (exempt, e) = any_ids();
-        let (lines, described): (u32, bool) = (kani::any(), kani::any());
+        let (lines, warnings, described): (u32, u32, bool) = (kani::any(), kani::any(), kani::any());
         let (decoded, consumed, exempt) = (&decoded[..n], &consumed[..c], &exempt[..e]);
         let ok = described
-            && lines >= 1
+            && (lines >= 1 || warnings >= 1)
             && every_decoded_is_read_or_exempt(decoded, consumed, exempt)
             && every_read_or_exempt_is_decoded(decoded, consumed, exempt);
-        assert_eq!(check(decoded, consumed, exempt, lines, described) == 0, ok);
+        assert_eq!(check(decoded, consumed, exempt, lines, warnings, described) == 0, ok);
     }
 
     /// (b1) POST-2: UNREAD is set exactly when a decoded value is neither read nor exempt.
@@ -206,9 +212,9 @@ mod proofs {
         let (decoded, n) = any_ids();
         let (consumed, c) = any_ids();
         let (exempt, e) = any_ids();
-        let (lines, described): (u32, bool) = (kani::any(), kani::any());
+        let (lines, warnings, described): (u32, u32, bool) = (kani::any(), kani::any(), kani::any());
         let (decoded, consumed, exempt) = (&decoded[..n], &consumed[..c], &exempt[..e]);
-        let reasons = check(decoded, consumed, exempt, lines, described);
+        let reasons = check(decoded, consumed, exempt, lines, warnings, described);
         assert_eq!(reasons & UNREAD != 0, !every_decoded_is_read_or_exempt(decoded, consumed, exempt));
     }
 
@@ -219,11 +225,11 @@ mod proofs {
         let (decoded, n) = any_ids();
         let (consumed, c) = any_ids();
         let (exempt, e) = any_ids();
-        let (lines, described): (u32, bool) = (kani::any(), kani::any());
+        let (lines, warnings, described): (u32, u32, bool) = (kani::any(), kani::any(), kani::any());
         let (decoded, consumed, exempt) = (&decoded[..n], &consumed[..c], &exempt[..e]);
-        let reasons = check(decoded, consumed, exempt, lines, described);
+        let reasons = check(decoded, consumed, exempt, lines, warnings, described);
         assert_eq!(reasons & NOT_DESCRIBED != 0, !described);
-        assert_eq!(reasons & NO_LINES != 0, lines == 0);
+        assert_eq!(reasons & NO_LINES != 0, lines == 0 && warnings == 0);
         assert_eq!(reasons & UNKNOWN_ID != 0, !every_read_or_exempt_is_decoded(decoded, consumed, exempt));
         assert_eq!(reasons & !(NOT_DESCRIBED | NO_LINES | UNREAD | UNKNOWN_ID), 0);
     }
@@ -235,8 +241,8 @@ mod proofs {
         let (decoded, n) = any_ids();
         let (consumed, c) = any_ids();
         let (exempt, e) = any_ids();
-        let lines: u32 = kani::any();
-        let reasons = check(&decoded[..n], &consumed[..c], &exempt[..e], lines, false);
+        let (lines, warnings): (u32, u32) = (kani::any(), kani::any());
+        let reasons = check(&decoded[..n], &consumed[..c], &exempt[..e], lines, warnings, false);
         assert!(reasons & NOT_DESCRIBED != 0);
     }
 
@@ -247,8 +253,8 @@ mod proofs {
         let (decoded, n) = any_ids();
         let (consumed, c) = any_ids();
         let (exempt, e) = any_ids();
-        let (lines, described): (u32, bool) = (kani::any(), kani::any());
-        let reasons = check(&decoded[..n], &consumed[..c], &exempt[..e], lines, described);
+        let (lines, warnings, described): (u32, u32, bool) = (kani::any(), kani::any(), kani::any());
+        let reasons = check(&decoded[..n], &consumed[..c], &exempt[..e], lines, warnings, described);
         assert!(reasons <= NOT_DESCRIBED | NO_LINES | UNREAD | UNKNOWN_ID);
     }
 }

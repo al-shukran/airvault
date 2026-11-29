@@ -71,8 +71,8 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_keyScopeAll
 }
 
 /// The `stepsCheck` export: the answer of `steps::check` for one call. `decoded`, `consumed` and `exempt` are Java `int[]`s of ledger ids,
-/// `lineCount` is the number of step lines, and `described` a Kotlin `Boolean`. A null array is refused as not described, so the call is
-/// shown as unreadable.
+/// `lineCount` and `warningCount` are the numbers of step lines and warnings, and `described` a Kotlin `Boolean`. A null array is refused
+/// as not described, so the call is shown as unreadable.
 ///
 /// # Safety
 ///
@@ -85,12 +85,13 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_stepsCheck(
     consumed: *mut c_void,
     exempt: *mut c_void,
     line_count: i32,
+    warning_count: i32,
     described: u8,
 ) -> i32 {
     let (Some(decoded), Some(consumed), Some(exempt)) = (copy_ints(env, decoded), copy_ints(env, consumed), copy_ints(env, exempt)) else {
-        return crate::steps::check(&[], &[], &[], 0, false) as i32;
+        return crate::steps::check(&[], &[], &[], 0, 0, false) as i32;
     };
-    crate::steps::check(&decoded, &consumed, &exempt, line_count as u32, described != 0) as i32
+    crate::steps::check(&decoded, &consumed, &exempt, line_count as u32, warning_count as u32, described != 0) as i32
 }
 
 /// The slots of the JNI function table (JNINativeInterface) that the export calls, counted from 0 as the JNI specification numbers them.

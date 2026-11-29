@@ -43,13 +43,14 @@ internal class StepLedger {
 
     /**
      * The island's answer for the steps of a call: 0 when they may be shown. [described] says whether a describer produced them, and
-     * [lineCount] is the number of their lines. See islands/src/steps.rs for the rule.
+     * [lineCount] and [warningCount] are the numbers of their lines and warnings. See islands/src/steps.rs for the rule.
      */
-    fun verdict(described: Boolean, lineCount: Int): Int = Islands.stepsCheck(
+    fun verdict(described: Boolean, lineCount: Int, warningCount: Int): Int = Islands.stepsCheck(
         decoded = leaves.map { it.id }.toIntArray(),
         consumed = leaves.filter { it.isRead }.map { it.id }.toIntArray(),
         exempt = leaves.filter { it.exemption != null }.map { it.id }.toIntArray(),
         lineCount = lineCount,
+        warningCount = warningCount,
         described = described,
     )
 

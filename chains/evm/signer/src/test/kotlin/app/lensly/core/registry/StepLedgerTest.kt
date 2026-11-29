@@ -72,22 +72,25 @@ class StepLedgerTest {
             val consumed = IntArray(random.nextInt(0, 5)) { random.nextInt(0, 6) }
             val exempt = IntArray(random.nextInt(0, 5)) { random.nextInt(0, 6) }
             val lines = random.nextInt(0, 3)
+            val warnings = random.nextInt(0, 3)
             val described = random.nextBoolean()
-            val expected = reference(decoded, consumed, exempt, lines, described)
+            val expected = reference(decoded, consumed, exempt, lines, warnings, described)
 
             assertEquals(
                 expected,
-                Islands.stepsCheck(decoded, consumed, exempt, lines, described),
-                "decoded=${decoded.toList()} consumed=${consumed.toList()} exempt=${exempt.toList()} lines=$lines described=$described",
+                Islands.stepsCheck(decoded, consumed, exempt, lines, warnings, described),
+                "decoded=${decoded.toList()} consumed=${consumed.toList()} exempt=${exempt.toList()} " +
+                    "lines=$lines warnings=$warnings described=$described",
             )
         }
     }
 
     /** The rule of islands/src/steps.rs, written again here so that the island is checked against a second reading of it. */
-    private fun reference(decoded: IntArray, consumed: IntArray, exempt: IntArray, lines: Int, described: Boolean): Int {
+    private fun reference(decoded: IntArray, consumed: IntArray, exempt: IntArray, lines: Int, warnings: Int, described: Boolean): Int {
         val unaccounted = decoded.any { it !in consumed && it !in exempt }
         val unknown = (consumed + exempt).any { it !in decoded }
-        return (if (!described) notDescribed else 0) or (if (lines == 0) 2 else 0) or (if (unaccounted) unread else 0) or
+        val noLines = lines == 0 && warnings == 0
+        return (if (!described) notDescribed else 0) or (if (noLines) 2 else 0) or (if (unaccounted) unread else 0) or
             (if (unknown) 8 else 0)
     }
 
@@ -102,7 +105,7 @@ class StepLedgerTest {
             null
         }
 
-        assertEquals(0, ledger.verdict(described = true, lineCount = 1))
+        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
     }
 
     @Test
@@ -116,7 +119,7 @@ class StepLedgerTest {
             CallSteps(listOf("a step"), emptyList())
         }
 
-        assertEquals(unread, ledger.verdict(described = true, lineCount = 1))
+        assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
     }
 
     @Test
@@ -125,10 +128,10 @@ class StepLedgerTest {
         val list = ledger.register(listOf(param("amounts", "uint256[]", AbiValue.Items(listOf(word(BigInteger.ONE), word(BigInteger.TWO))))))
 
         list[0].items()
-        assertEquals(unread, ledger.verdict(described = true, lineCount = 1))
+        assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
 
         list[0].items().forEach { it.word() }
-        assertEquals(0, ledger.verdict(described = true, lineCount = 1))
+        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
     }
 
     @Test
@@ -138,7 +141,7 @@ class StepLedgerTest {
 
         list[0].exempt("The hints are checkpoint indices, not amounts.")
 
-        assertEquals(0, ledger.verdict(described = true, lineCount = 1))
+        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
     }
 
     @Test
