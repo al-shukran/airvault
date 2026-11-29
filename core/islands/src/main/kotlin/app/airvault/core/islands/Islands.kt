@@ -43,6 +43,12 @@ object Islands {
     /** The answer of [beforePassword] and [afterWrongTry] that erases the vault. */
     const val ERASE = 1
 
+    /** The result of [approvalVerdict] for an approved request: the two digests are equal byte for byte. */
+    const val APPROVED = 0
+
+    /** Bit 0 of [approvalVerdict]: the request is not the one the owner approved, so its digest differs from the approved one. */
+    const val NOT_APPROVED_REQUEST = 1
+
     /**
      * The JVM binds a native library to one class loader; Robolectric's sandbox and the test loader each define Islands, so JVM tests
      * load a private copy per loader. Android never sets this property.
@@ -157,4 +163,12 @@ object Islands {
      */
     @JvmStatic
     external fun coverageUncovered(decoded: IntArray, shown: IntArray, excluded: IntArray): Int
+
+    /**
+     * Whether the digest of the request being signed, [requested], is the digest the owner approved, [approved]: [APPROVED] when the two
+     * are equal byte for byte, otherwise [NOT_APPROVED_REQUEST]. Both are SHA-256 digests, computed in Kotlin. The proof in
+     * islands/src/approval.rs holds for digests of up to 32 bytes.
+     */
+    @JvmStatic
+    external fun approvalVerdict(approved: ByteArray, requested: ByteArray): Int
 }

@@ -287,7 +287,7 @@ class EvmSignerTest {
             warnings = emptyList(),
             coverage = Coverage(decoded = emptySet(), excluded = emptyMap()),
         )
-        return requireNotNull(Approval.of(review, emptySet(), ByteArray(0)))
+        return requireNotNull(Approval.of(review, emptySet(), "wallet", 0, ByteArray(0)))
     }
 
     /** The review EvmReviewBuilder builds for [request] from the account of [KEY]. */
@@ -296,7 +296,7 @@ class EvmSignerTest {
 
     /** The approval of [review], the review of [request], by an owner who ticks every check it names. */
     private fun tickedApproval(review: Review, request: AppRequest): Approval =
-        requireNotNull(Approval.of(review, review.checkLabels().toSet(), request.canonicalBytes()))
+        requireNotNull(Approval.of(review, review.checkLabels().toSet(), "wallet", 0, request.canonicalBytes()))
 
     /** The text of the one row named [label] that [approval] shows. */
     private fun shownBy(approval: Approval, label: String): String =

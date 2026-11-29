@@ -57,7 +57,7 @@ class BitcoinSignTest {
             from = native.receiveAddress(0),
         )
         val encoding = request(listOf(nativeAccount)).canonicalBytes()
-        return checkNotNull(Approval.of(review, emptySet(), encoding))
+        return checkNotNull(Approval.of(review, emptySet(), "wallet", 0, encoding))
     }
 
     @Test
