@@ -1,5 +1,6 @@
 package app.airvault.chains.bitcoin.signer
 
+import app.airvault.core.islands.Islands
 import fr.acinq.bitcoin.KeyPath
 import fr.acinq.bitcoin.OutPoint
 
@@ -36,9 +37,12 @@ data class BtcReview(
     val lockTimeEnforced: Boolean
         get() = lockTime != 0L && inputs.any { it.sequence != FINAL_SEQUENCE }
 
-    /** The fee rate in satoshis per vbyte, or null while the fee is unknown. It divides by [estimatedVsize], so it is an estimate. */
-    val feeRateSatPerVb: Double?
-        get() = feeSats?.let { it.toDouble() / estimatedVsize }
+    /**
+     * The fee rate in tenths of a satoshi per vbyte, rounded up by the island, or null while the fee is unknown. It divides by
+     * [estimatedVsize], so it is an estimate.
+     */
+    val feeRateTenths: Long?
+        get() = feeSats?.let { Islands.feeRateTenths(it, estimatedVsize) }
 }
 
 /** A locktime below this is a block height, and a locktime from it up is a Unix time (BIP65). */

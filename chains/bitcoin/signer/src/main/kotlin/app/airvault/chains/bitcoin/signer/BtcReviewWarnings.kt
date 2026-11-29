@@ -29,11 +29,17 @@ sealed class BtcWarning {
     /** Inputs the online side did not mark, so their inscriptions and runes were not checked. Lensly cannot check them offline. */
     data object RiskUnchecked : BtcWarning()
 
-    /** The fee rate, in satoshis per vbyte, is above the owner's limit of [thresholdSatPerVb]. */
-    data class HighFeeRate(val satPerVb: Double, val thresholdSatPerVb: Int) : BtcWarning()
+    /**
+     * The fee rate is above the owner's limit of [thresholdSatPerVb]. [satPerVbTenths] is the rate in tenths of a satoshi per vbyte,
+     * rounded up by the island, so the text never shows less than the real rate.
+     */
+    data class HighFeeRate(val satPerVbTenths: Long, val thresholdSatPerVb: Int) : BtcWarning()
 
-    /** The fee is [percent] per cent of the amount the request sends to others, above the owner's limit of [thresholdPercent]. */
-    data class HighFeeShare(val percent: Double, val thresholdPercent: Int) : BtcWarning()
+    /**
+     * The fee is above the owner's limit of [thresholdPercent] per cent of the amount the request sends to others. [percentTenths] is
+     * that share in tenths of a per cent, rounded up by the island.
+     */
+    data class HighFeeShare(val percentTenths: Long, val thresholdPercent: Int) : BtcWarning()
 
     /**
      * The transaction cannot confirm before [lockTime], a block height or a Unix time. The lock holds whenever it is enforced, so

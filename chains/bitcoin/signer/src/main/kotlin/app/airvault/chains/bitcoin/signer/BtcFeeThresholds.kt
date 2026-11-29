@@ -15,17 +15,18 @@ data class BtcFeeThresholds(
 ) {
     /**
      * The WARN notices of a review whose fee is [feeSats], whose outputs that are not the owner's change send [paidSats] in all, and
-     * whose estimated size is [estimatedVsize] vbytes. A fee rate is checked against the estimate, as the review shows it.
+     * whose estimated size is [estimatedVsize] vbytes. A fee rate is checked against the estimate, as the review shows it. The values the
+     * notices carry are rounded up to a tenth by the island, so the text never shows less than the real value.
      */
     fun warnings(feeSats: Long, paidSats: Long, estimatedVsize: Long): List<BtcWarning> {
         // The decision is the island's, proved for every input (islands/src/fee.rs). Here its bits become the notices.
         val bits = Islands.btcFeeWarnings(highFeeRateSatPerVb, feeSharePercent, feeSats, paidSats, estimatedVsize)
         return buildList {
             if ((bits and Islands.HIGH_FEE_RATE) != 0) {
-                add(BtcWarning.HighFeeRate(feeSats.toDouble() / estimatedVsize, highFeeRateSatPerVb))
+                add(BtcWarning.HighFeeRate(Islands.feeRateTenths(feeSats, estimatedVsize), highFeeRateSatPerVb))
             }
             if ((bits and Islands.HIGH_FEE_SHARE) != 0) {
-                add(BtcWarning.HighFeeShare(feeSats.toDouble() * PER_CENT / paidSats, feeSharePercent))
+                add(BtcWarning.HighFeeShare(Islands.feeShareTenths(feeSats, paidSats), feeSharePercent))
             }
         }
     }
@@ -45,8 +46,6 @@ data class BtcFeeThresholds(
 
         /** The limits the core starts from: 200 sat/vB, and a tenth of the amount sent. */
         val DEFAULT = BtcFeeThresholds(highFeeRateSatPerVb = 200, feeSharePercent = 10)
-
-        private const val PER_CENT = 100L
 
         /** The limits for the two values, or null when either is outside its range. */
         fun of(highFeeRateSatPerVb: Int, feeSharePercent: Int): BtcFeeThresholds? =
