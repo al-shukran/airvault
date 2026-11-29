@@ -31,7 +31,7 @@ Gradle. A push to master, a failed diff and an empty list run it. Nightly runs e
 | Step | Runs | Where |
 |---|---|---|
 | `resolve` | `./gradlew resolveAll`, the only online step; retried when a repository is unreachable | `ci.yml` and nightly `build`, on a dependency-cache miss |
-| `static` | `bash -n` on every script, `check-test-network.sh`, `check-mnemonics.sh`, `check-cleartext-sources.sh`, `check-address-short.sh`, `check-workflow-guards.sh`, `selftest-guards.sh` | `ci.yml` |
+| `static` | `bash -n` on every script, `check-test-network.sh`, `check-mnemonics.sh`, `check-cleartext-sources.sh`, `check-address-short.sh`, `check-vault-entry-callers.sh`, `check-workflow-guards.sh`, `selftest-guards.sh` | `ci.yml` |
 | `kani` | `cargo kani list` names the harnesses of `islands/`; `cargo kani --exact --output-format=terse -j` runs every one except the names in `islands/kani-nightly.txt`. `kani-full` runs them all with `cargo kani --output-format=terse -j`. Installs Kani 0.68.0 with `cargo install --locked kani-verifier` and `cargo kani setup` when `cargo-kani` is missing; `ci.yml` caches `~/.kani` and the cargo-kani binaries by version. Runs only when `islands-needed.sh` finds a changed file under `islands/` | `ci.yml`; `kani-full` in nightly `kani` |
 | `manifest` | merged manifests (no INTERNET or ACCESS_NETWORK_STATE in `:app`, Lumio's allow-list), no OkHttp on `:app`'s release classpath | `ci.yml` |
 | `compile` | the main and unit-test code of `:app`, `:lumio`, `:shared` and every pure JVM module with a `src/test` set | `ci.yml` |
@@ -122,6 +122,16 @@ nothing else is allowed.
 ```bash
 scripts/ci/check-mnemonics.sh   # prints the count of files checked, or each file:line hit and exits 1
 ```
+
+## Vault entry callers — `check-vault-entry-callers.sh`
+
+Runs in the `static` step, with no Gradle. It fails when a shipped source file calls `Vault.wipe`, `unlock`, `unlockWithVaultKey`,
+`verify` or `setFailureLimits` on a receiver whose name ends in `vault`, or uses the failure store (its constructor, `recordKeyFile`,
+`recordFailure`, `recordSuccess`, `recordLimits`, `FailureStore.forget`), and the file is not listed in
+`scripts/ci/vault-entry-callers.txt`. Each listed file needs a one-line reason. Every source set counts except the test sets. A listed
+file also fails when it declares an exported component of an `AndroidManifest`, or lies under a QR, UR or network package that the
+list's header names. The guard checks the callers only. FS-655 (`docs/formal-verification/fs-655-vault-fail-closed-wipe.md`) states why
+the callers matter, and a new caller needs a review under it before it is listed. The list holds one exception, `DebugDemoSeed.kt` (debug builds, #1822), and the entry for it goes when #1822 is fixed.
 
 ## Extended kinds — `run-extended.sh <kind>`
 
