@@ -66,6 +66,13 @@ class WatchlistPickerGridTest {
     }
 
     @Test
+    fun theFirstRowStartsOnItsDesignAtThePhonesDensity() {
+        // The label's block is 36 dp, 63 px at 1.75 px a dp; its 18 dp, 14 dp and 4 dp rounded one by one make 64 px and start the rows 0.57 dp low.
+        // The bar and the search field above it round 0.29 dp low, so the first row starts within 0.3 dp of 182 dp.
+        assertEquals(182.0, rows(density = 1.75f) { PickerFixtures.Top() }.first().first.toDouble(), 0.3)
+    }
+
+    @Test
     fun theResultsStayOnTheirDesignAtThePhonesDensity() {
         // The results are 74, 74, 74, 74, 94 and 73 dp, so they start 0, 74, 148, 222, 296 and 390 dp below the first. At 1.75 px a dp each rounds to whole
         // pixels, and a result that rounds its own height would drift from the one above.

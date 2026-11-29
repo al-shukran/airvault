@@ -2,6 +2,10 @@ package app.lumio.ui.home
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -17,6 +21,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -223,6 +228,60 @@ class WatchlistRowTest {
         val drop = (plus.top + plus.bottom) / 2 - (label.top + label.bottom) / 2
         // At this density the kit centres the 18 dp plus 0.5 dp below the label's centre; the mock's empty frame sets it 1 dp lower still.
         assertEquals("the plus sits 1 dp lower than the kit centres it, as the mock's empty frame has it", 1.5f, drop.value, 0.4f)
+    }
+
+    /**
+     * Home at the mock's 411 dp at [density] px a dp, which a test changes to draw the same Home at another density. The names and the empty state's title
+     * wrap the same at 1 and at 1.75 px a dp at this width; at 360 dp the title takes two lines at one and one at the other.
+     */
+    private fun homeAt(density: MutableFloatState, rows: List<WatchlistRow>, footnote: String? = null) = compose.setContent {
+        CompositionLocalProvider(LocalDensity provides Density(density.floatValue)) {
+            ClearAirTheme {
+                Column(modifier = Modifier.requiredWidth(411.dp)) {
+                    HomeScreen(rows, WatchlistSort.MARKET_CAP, false, footnote, {}, {}, {}, {}, {}, {})
+                }
+            }
+        }
+    }
+
+    /** The middle of [interaction] in dp from the top, as drawn at [density]. */
+    private fun middle(interaction: SemanticsNodeInteraction, density: Float) = interaction.fetchSemanticsNode().boundsInRoot.center.y / density
+
+    /** Where [parts] sit at 1 px a dp, the mock's own scale, and at the phone's 1.75, in dp. */
+    private fun atOneAndThePhones(density: MutableFloatState, parts: () -> List<SemanticsNodeInteraction>): Pair<List<Float>, List<Float>> {
+        val one = parts().map { middle(it, 1f) }
+        density.floatValue = 1.75f
+        compose.waitForIdle()
+        return one to parts().map { middle(it, 1.75f) }
+    }
+
+    @Config(qualifiers = "w720dp-h4000dp")
+    @Test
+    fun longNamesAndTheFootnoteStayOnTheirDesignAtThePhonesDensity() {
+        // A three-line name over its ticker is 93 dp, 162.75 px at 1.75 px a dp. A row as tall as its rounded lines is 163 px and puts each row under it 0.14 dp
+        // lower, and a footnote as tall as its rounded lines another half pixel, so after eight such rows the footnote sits more than 1 dp low.
+        val names = listOf(
+            "Spiko Amundi Overnight Swap Fund", "BlackRock USD Institutional Digital Liquidity Fund", "Janus Henderson Anemoy AAA CLO Fund",
+            "Ondo Short-Term U.S. Government Bond Fund", "Tradable APAC Diversified Financial Fund",
+        )
+        val rows = List(8) { row(names[it % names.size], "T$it", index = it) }
+        val footnote = "Prices from CoinGecko at 12:30, change over 24 hours."
+        val density = mutableFloatStateOf(1f)
+        homeAt(density, rows, footnote)
+        val (one, phone) = atOneAndThePhones(density) {
+            listOf(compose.onAllNodesWithTag(CHART_TAG, useUnmergedTree = true)[7], compose.onNodeWithText(footnote, useUnmergedTree = true))
+        }
+        listOf("the last row", "the footnote").forEachIndexed { index, part -> assertEquals(part, one[index], phone[index], 0.6f) }
+    }
+
+    @Config(qualifiers = "w720dp-h4000dp")
+    @Test
+    fun theEmptyStateStaysOnItsDesignAtThePhonesDensity() {
+        // The parts of the empty state each round to whole pixels at 1.75 px a dp; stacked one under another they put Restore Top Coins 1 dp low.
+        val density = mutableFloatStateOf(1f)
+        homeAt(density, emptyList())
+        val (one, phone) = atOneAndThePhones(density) { listOf(compose.onNodeWithText("Restore Top Coins", useUnmergedTree = true)) }
+        assertEquals("Restore Top Coins", one.single(), phone.single(), 0.5f)
     }
 
     /** The header's words and a row's change are moved a fraction of a dp to sit where the mock's do; at large text they must still be whole, on one line. */
