@@ -22,7 +22,7 @@ import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.Warning
 import app.airvault.core.model.checkLabels
 import app.airvault.core.model.text
-import app.airvault.core.model.unaccounted
+import app.airvault.core.model.uncoveredCount
 import app.lensly.app.AddressNotes
 import app.lensly.app.SigningAccount
 import app.lensly.app.addressEnds
@@ -85,7 +85,7 @@ fun ReviewScreen(
                 ReviewActions(
                     hint = readHint(read) ?: tickHint(owed),
                     approvable = read.read && owed == 0 && review.warnings.none { it.level == Danger.BLOCK } &&
-                        review.unaccounted().isEmpty(),
+                        review.uncoveredCount() == 0,
                     onApprove = onApprove,
                     onReject = onReject,
                 )
