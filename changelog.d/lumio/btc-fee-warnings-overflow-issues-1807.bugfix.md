@@ -1,0 +1,1 @@
+A Bitcoin review now warns about its fee exactly when the fee is above the fee-rate limit or the fee-share limit, for any amount. Before, a very large fee or a very large size could make the check warn when the fee was fine, or stay silent when the fee was too high.

@@ -123,6 +123,33 @@ subprojects {
     }
 }
 
+// The Bitcoin fee check is a Rust island (islands/, crate airvault-islands), proved with Kani in islands/src/fee.rs. The JVM unit
+// tests load its host build, and every Test task of every project depends on it. The apps package their Android builds in their
+// own build files (gradle/islands-android.gradle.kts). The build runs in islands/, where rust-toolchain.toml pins the toolchain:
+// rustup reads the pin from the working directory, not from --manifest-path.
+val islandsHostDir = file("islands/target/release").absolutePath
+val islandsHostLibrary = file("islands/target/release/" + System.mapLibraryName("airvault_islands"))
+val cargoExecutable = File(System.getProperty("user.home"), ".cargo/bin/cargo").takeIf { it.exists() }?.absolutePath ?: "cargo"
+
+val cargoHostBuild by tasks.registering(Exec::class) {
+    group = "build"
+    description = "Builds the host library of the Rust islands, which the JVM unit tests load."
+    workingDir("islands")
+    inputs.files(fileTree("islands") { exclude("target/**") })
+    outputs.file(islandsHostLibrary)
+    commandLine(cargoExecutable, "build", "--release", "--locked")
+}
+
+subprojects {
+    tasks.withType<Test>().configureEach {
+        dependsOn(cargoHostBuild)
+        // The library is an input, so a change to the Rust code reruns the tests that call it, even when their Kotlin is unchanged.
+        inputs.file(islandsHostLibrary)
+        // The directory of the host library. Islands copies it per class loader (core/islands), so the JVM needs no java.library.path.
+        systemProperty("airvault.islands.testLibDir", islandsHostDir)
+    }
+}
+
 // resolveAll resolves every resolvable configuration of every project and every buildscript classpath. That covers the
 // robolectricSdk configuration above, which holds the Robolectric android-all jar the tests read. CI runs it online on a
 // dependency-cache miss to fill the Gradle module cache; every other CI step runs with --offline against that cache, so a

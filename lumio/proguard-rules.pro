@@ -10,6 +10,12 @@
 -keep class org.web3j.utils.** { *; }
 -keep class fr.acinq.bitcoin.** { *; }
 
+# The Bitcoin fee check calls the Rust islands (islands/) through JNI. The JNI symbol is built from the class and method names, and
+# the init block loads the library, so R8 keeps the class with its name, its initializer and its native methods.
+-keep class app.airvault.core.islands.Islands {
+    *;
+}
+
 # hummingbird (UR, for the pairing, the send requests and the signatures) and brotli's Java decoder (the version-2 pairing body).
 # Neither library ships rules. Both are reached through pairing and send flows, which the release smoke test cannot drive.
 -keep class com.sparrowwallet.hummingbird.** { *; }

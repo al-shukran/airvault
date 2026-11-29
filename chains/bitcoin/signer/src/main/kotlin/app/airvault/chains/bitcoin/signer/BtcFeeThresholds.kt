@@ -1,5 +1,7 @@
 package app.airvault.chains.bitcoin.signer
 
+import app.airvault.core.islands.Islands
+
 /**
  * The owner's fee limits for a Bitcoin review. A review shows a WARN notice when its fee rate is above [highFeeRateSatPerVb], and
  * when its fee is above [feeSharePercent] per cent of the amount the request sends to others. A value on the limit is not above
@@ -15,13 +17,16 @@ data class BtcFeeThresholds(
      * The WARN notices of a review whose fee is [feeSats], whose outputs that are not the owner's change send [paidSats] in all, and
      * whose estimated size is [estimatedVsize] vbytes. A fee rate is checked against the estimate, as the review shows it.
      */
-    fun warnings(feeSats: Long, paidSats: Long, estimatedVsize: Long): List<BtcWarning> = buildList {
-        if (estimatedVsize > 0 && feeSats > highFeeRateSatPerVb.toLong() * estimatedVsize) {
-            add(BtcWarning.HighFeeRate(feeSats.toDouble() / estimatedVsize, highFeeRateSatPerVb))
-        }
-        // A request that sends nothing to others has no amount to take a share of, so only the fee rate is checked for it.
-        if (paidSats > 0 && feeSats * PER_CENT > feeSharePercent.toLong() * paidSats) {
-            add(BtcWarning.HighFeeShare(feeSats.toDouble() * PER_CENT / paidSats, feeSharePercent))
+    fun warnings(feeSats: Long, paidSats: Long, estimatedVsize: Long): List<BtcWarning> {
+        // The decision is the island's, proved for every input (islands/src/fee.rs). Here its bits become the notices.
+        val bits = Islands.btcFeeWarnings(highFeeRateSatPerVb, feeSharePercent, feeSats, paidSats, estimatedVsize)
+        return buildList {
+            if ((bits and Islands.HIGH_FEE_RATE) != 0) {
+                add(BtcWarning.HighFeeRate(feeSats.toDouble() / estimatedVsize, highFeeRateSatPerVb))
+            }
+            if ((bits and Islands.HIGH_FEE_SHARE) != 0) {
+                add(BtcWarning.HighFeeShare(feeSats.toDouble() * PER_CENT / paidSats, feeSharePercent))
+            }
         }
     }
 

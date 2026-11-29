@@ -18,6 +18,7 @@ steps:
   compile        the main and unit-test code of :app, :lumio, :shared and of every pure JVM module with tests
   unit           every unit test except the Roborazzi pixel tests of :app and :lumio and the fuzz targets
   fuzz           the Jazzer seed replays (app.lensly.fuzz.*), in their own JVM with -PfuzzLane
+  kani           the Kani proofs of the Rust islands (islands/src/fee.rs), with no Gradle; ci.yml runs it only when islands/ changed
   lint           lintReportDebug of the main sources of :app, :lumio and :shared (nightly)
   apk            the Lumio debug APK, :lumio:assembleDebug (nightly)
   android-tests  androidTest and benchmark compile of :app and :lumio (nightly)
@@ -164,6 +165,18 @@ run_fuzz() {
     gradle :shared:testDebugUnitTest --tests 'app.lensly.fuzz.*' --fail-fast -PfuzzLane
 }
 
+# Kani proves the islands' decisions for every input (islands/src/fee.rs). ci.yml caches Kani by KANI_VERSION (~/.kani and the
+# cargo-kani binaries), and a cache miss installs it here. The proofs run in islands/, where rust-toolchain.toml pins the toolchain.
+KANI_VERSION=0.68.0
+run_kani() {
+    if ! command -v cargo-kani >/dev/null 2>&1; then
+        cargo install --locked kani-verifier --version "$KANI_VERSION"
+    fi
+    # Idempotent and quick once Kani's CBMC and toolchain are present, so a cache hit runs it as well.
+    cargo kani setup
+    (cd "$ROOT/islands" && cargo kani)
+}
+
 # Lint analyses the main sources of each module; the unit-test, androidTest and test-fixture analyses are left out. Lint still
 # compiles each module and the modules it depends on, because it analyses the compiled classes.
 run_lint() {
@@ -189,6 +202,7 @@ case "$step" in
     compile) run_compile ;;
     unit) run_unit ;;
     fuzz) run_fuzz ;;
+    kani) run_kani ;;
     lint) run_lint ;;
     apk) run_apk ;;
     android-tests) run_android_tests ;;

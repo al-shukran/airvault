@@ -22,6 +22,8 @@ dependencies {
     api(libs.bitcoin.kmp)
     // The address codec that the signer serves is the one in :chains:bitcoin:common.
     implementation(project(":chains:bitcoin:common"))
+    // The fee warnings are decided by the Rust island that :core:islands calls (islands/src/fee.rs).
+    implementation(project(":core:islands"))
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)

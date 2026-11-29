@@ -79,4 +79,23 @@ class BtcFeeThresholdsTest {
         assertEquals(BtcFeeThresholds(200, 1), BtcFeeThresholds.of(200, 1))
         assertEquals(BtcFeeThresholds(200, 100), BtcFeeThresholds.of(200, 100))
     }
+
+    @Test
+    fun aRateLimitTimesAHugeSizeDoesNotWrapIntoAFalseWarning() {
+        // 10,000 sat/vB times 922,337,203,685,478 vbytes is past Long.MAX_VALUE, so a Long product wraps below zero. A fee of 0 is
+        // not above the limit, so the review has no warning (issue #1807).
+        val limits = BtcFeeThresholds(highFeeRateSatPerVb = 10_000, feeSharePercent = 10)
+        assertEquals(emptyList(), limits.warnings(feeSats = 0, paidSats = 0, estimatedVsize = 922_337_203_685_478))
+    }
+
+    @Test
+    fun aFeeTimesOneHundredPastLongMaxDoesNotHideAShareWarning() {
+        // 92,233,720,368,547,759 sat times 100 is past Long.MAX_VALUE, so a Long product wraps below zero. That fee is far above
+        // 1 per cent of the 1 sat paid, so the review warns about the share (issue #1807).
+        val limits = BtcFeeThresholds(highFeeRateSatPerVb = 200, feeSharePercent = 1)
+        assertEquals(
+            listOf(BtcWarning.HighFeeShare(92_233_720_368_547_759.0 * 100 / 1, 1)),
+            limits.warnings(feeSats = 92_233_720_368_547_759, paidSats = 1, estimatedVsize = 0),
+        )
+    }
 }

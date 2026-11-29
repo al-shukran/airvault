@@ -6,6 +6,8 @@
 
 local.properties
 **/build/
+# Cargo output of the Rust islands (islands/): the host and Android libraries, rebuilt by Gradle and by `cargo build`
+/islands/target/
 *.iml
 .gradle/
 .kotlin/

@@ -15,21 +15,24 @@ master starts no run, so push a commit to start the gate.
 
 1. DCO (`scripts/dco_check.py`, pull requests only).
 2. `static`: no Gradle.
-3. The secrets scan (gitleaks over the commits of the event) and dependency review (pull requests only, once
+3. `kani` (`islands-needed.sh` decides): only when a file under `islands/` changed. It installs Kani on a cache miss and proves the
+   islands' decisions for every input. It needs no Gradle.
+4. The secrets scan (gitleaks over the commits of the event) and dependency review (pull requests only, once
    `DEPENDENCY_GRAPH_ENABLED=true`).
-4. The dependency cache, and `resolve` on a miss.
-5. `manifest`, `compile`, `unit`, `fuzz`.
+5. The dependency cache, and `resolve` on a miss.
+6. `manifest`, `compile`, `unit`, `fuzz`.
 
-A pull request that changes no Kotlin or Android build input skips steps 4 and 5 (and the Java and Gradle setup before them) at step
+A pull request that changes no Kotlin or Android build input skips steps 5 and 6 (and the Java and Gradle setup before them) at step
 level; `pr-ok` itself always runs. `gradle-needed.sh <base-sha>` decides: Gradle runs when any changed file is under
-a Gradle module directory, is a `.kt`, `.kts` or `.java` file, is under `gradle/`, `build-logic/`, `buildSrc/` or `licenses/`, or is `gradlew*`,
-`gradle.properties` or a root settings or build file. Docs, changelog fragments, `scripts/` and `.github/` do not run Gradle. A push
-to master, a failed diff and an empty list run it. Nightly runs everything.
+a Gradle module directory, is a `.kt`, `.kts` or `.java` file, is under `gradle/`, `build-logic/`, `buildSrc/`, `licenses/` or `islands/`,
+or is `gradlew*`, `gradle.properties` or a root settings or build file. Docs, changelog fragments, `scripts/` and `.github/` do not run
+Gradle. A push to master, a failed diff and an empty list run it. Nightly runs everything.
 
 | Step | Runs | Where |
 |---|---|---|
 | `resolve` | `./gradlew resolveAll`, the only online step; retried when a repository is unreachable | `ci.yml` and nightly `build`, on a dependency-cache miss |
 | `static` | `bash -n` on every script, `check-test-network.sh`, `check-mnemonics.sh`, `check-cleartext-sources.sh`, `check-address-short.sh`, `check-workflow-guards.sh`, `selftest-guards.sh` | `ci.yml` |
+| `kani` | `cargo kani` in `islands/`: the proofs of the Bitcoin fee island (`src/fee.rs`) for every input. Installs Kani 0.68.0 with `cargo install --locked kani-verifier` and `cargo kani setup` when `cargo-kani` is missing; `ci.yml` caches `~/.kani` and the cargo-kani binaries by that version. Runs only when `islands-needed.sh` finds a changed file under `islands/` | `ci.yml` |
 | `manifest` | merged manifests (no INTERNET or ACCESS_NETWORK_STATE in `:app`, Lumio's allow-list), no OkHttp on `:app`'s release classpath | `ci.yml` |
 | `compile` | the main and unit-test code of `:app`, `:lumio`, `:shared` and every pure JVM module with a `src/test` set | `ci.yml` |
 | `unit` | every unit test with `--fail-fast` (it fails first when `app`, `lumio` or `shared` has no `src/test` folder with a `*Test.kt` file, which Gradle would pass as NO-SOURCE), except the pixel tests of `:app` and `:lumio` (`-PskipScreenshotTests` leaves out `*ScreenshotTest`) and the fuzz targets | `ci.yml`; nightly `build` on the schedule |

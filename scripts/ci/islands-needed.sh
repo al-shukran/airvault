@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Decides whether the Kani step of the pull request gate (ci.yml) runs. Prints true or false on stdout and one log line on stderr.
+#
+# Usage: scripts/ci/islands-needed.sh <base-sha>   the files changed since <base-sha> (git diff base...HEAD)
+#        scripts/ci/islands-needed.sh --files      the changed file names on stdin, one per line (the self-test uses this)
+#
+# Kani runs (true) when a changed file is under islands/, the Rust islands whose decisions it proves. It also runs when the base is
+# empty (a push with no earlier commit) or when the diff fails: any doubt runs the proof. The result is never an error.
+set -uo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+cd "$root" || exit 0
+
+if [ "${1:-}" = "--files" ]; then
+    files=$(cat)
+elif [ -n "${1:-}" ]; then
+    if ! files=$(git diff --name-only --no-renames "$1...HEAD" 2>/dev/null); then
+        echo "islands-needed: the diff against $1 failed, so Kani runs" >&2
+        echo true
+        exit 0
+    fi
+else
+    echo "islands-needed: no base commit (a push), so Kani runs" >&2
+    echo true
+    exit 0
+fi
+
+if grep -q -E '^islands/' <<<"$files"; then
+    echo "islands-needed: a file under islands/ changed, so Kani runs" >&2
+    echo true
+else
+    echo "Kani skipped: no file under islands/ changed" >&2
+    echo false
+fi
