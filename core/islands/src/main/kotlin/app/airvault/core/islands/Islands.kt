@@ -105,4 +105,12 @@ object Islands {
      */
     @JvmStatic
     external fun keyScopeAllows(curve: Int, path: IntArray, scopes: LongArray): Boolean
+
+    /**
+     * The number of fields a review leaves unaccounted for: each id in [decoded] that is in neither [shown] nor [excluded], counted once.
+     * Zero means every decoded field is shown or excluded. Kotlin numbers the fields of one review. The proof in islands/src/coverage.rs
+     * holds for lists of up to four numbers each.
+     */
+    @JvmStatic
+    external fun coverageUncovered(decoded: IntArray, shown: IntArray, excluded: IntArray): Int
 }

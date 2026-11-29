@@ -13,6 +13,8 @@
 - **P3, a changed or forged message is rejected.** On Lumio, a signature is refused when it answers another request, or does not verify over the bytes it signs. For Bitcoin, the previous outputs it carries must also be the coins of the plan, so a signature over a forged amount or script is refused. The acceptance rule is proved, and the cases are tested.
 - **P4, no message is accepted without the pairing it claims to belong to.** Lumio builds each send plan from its stored pair record, and checks each response against that plan only. A wallet with no record has no plan, so it cannot start a send. This is structural. It is not proved. It is tested as a generated property at each acceptance point, for the pairing each one checks (see Status).
 
+**Identity of a pairing.** A pairing has two wire encodings, and both stay readable. The encoder stores the body compressed (envelope encoding 2) when that is smaller, and as it is (encoding 0) otherwise. Lumio must import every pairing Lensly wrote, so the decoder accepts both, and the encoder's choice is not changed. A pairing's identity is its decoded body, never its wire bytes, so anything that compares, hashes or deduplicates pairings must use the decoded fields. `PairingPayload` is not compared with `==`, because `AccountExport` and `PublicKey` are plain classes that compare by reference. `theCompressedAndTheStoredWireFormsOfOneBodyDecodeToTheSamePayload` in `PairingCodecTest` pins that both encodings decode to the same payload.
+
 ### State
 
 - The island is a pure, stateless, deterministic function, `transport::accept_request(w, a, m)` and `transport::accept_response(q, v, p)`, in `islands/src/transport.rs`. It returns `ACCEPT` (0) or a set of reason bits.

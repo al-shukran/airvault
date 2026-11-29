@@ -46,12 +46,12 @@ Let `covers(P, p)` mean that prefix `P` has no more levels than path `p` has ste
 
 - Every POST and INV has a Kani harness that reports VERIFIED within the bounds stated under Verification Method, with no `kani::assume` beyond those bounds.
 - A mutation of the rule makes a harness fail. Checked: changing `levels.len() > path.len()` to `levels.len() >= path.len()` in `covers` (islands/src/scope.rs) makes POST-1 fail.
-- pr-ok runs `cargo kani` whenever a file under `islands/` changes.
+- pr-ok runs `cargo kani` whenever a file under `islands/` changes, except the harnesses listed in `islands/kani-nightly.txt`, which nightly.yml runs.
 
 ### Verification Method
 
 - Kani bit-precise bounded model checking, with Kani 0.68.0 and the toolchain pinned in `islands/rust-toolchain.toml`. Every harness unwinds its loops 8 times. Kani's unwinding assertions check that the bound covers every iteration.
-- Command: `cd islands && cargo kani`. CI runs it in the `kani` step.
+- Command: `cd islands && cargo kani --output-format=terse -j`. CI runs every harness not listed in `islands/kani-nightly.txt` in the `kani` step of pr-ok, and nightly.yml's `kani` job runs all of them.
 - The island uses indexed `while` loops rather than iterator chains. Kani unrolls each loop, and iterator adapters made the proof about ten times slower with the same rule.
 - Bounds of each harness:
   - (a) POST-1: paths of one to six steps. Up to two prefixes, each of up to five levels, on any curve codes. Indices in 0 to 2^31 − 1.
@@ -71,12 +71,12 @@ Let `covers(P, p)` mean that prefix `P` has no more levels than path `p` has ste
 
 | Item | Harness | Code |
 | :--- | :--- | :--- |
-| POST-1 | `allows_equals_the_rule_for_every_well_formed_input` | `islands/src/scope.rs` |
-| POST-2 | `a_curve_no_prefix_declares_is_refused` | `islands/src/scope.rs` |
+| POST-1 | `allows_equals_the_rule_for_every_well_formed_input` (nightly) | `islands/src/scope.rs` |
+| POST-2 | `a_curve_no_prefix_declares_is_refused` (nightly) | `islands/src/scope.rs` |
 | POST-3 | `a_fixed_level_that_differs_from_its_step_refuses_the_path` | `islands/src/scope.rs` |
-| POST-4 | `an_empty_or_overlong_path_is_refused`, `a_malformed_scope_list_is_refused` | `islands/src/scope.rs` |
-| POST-5, INV-2 | `no_input_panics` | `islands/src/scope.rs` |
-| INV-1 | `a_malformed_scope_list_is_refused` | `islands/src/scope.rs` |
+| POST-4 | `an_empty_or_overlong_path_is_refused`, `a_malformed_scope_list_is_refused` (nightly) | `islands/src/scope.rs` |
+| POST-5, INV-2 | `no_input_panics` (nightly) | `islands/src/scope.rs` |
+| INV-1 | `a_malformed_scope_list_is_refused` (nightly) | `islands/src/scope.rs` |
 
 ### Assumptions
 
