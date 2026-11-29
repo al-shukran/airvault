@@ -1,11 +1,27 @@
 package app.lumio.ui.home
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnySibling
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -16,6 +32,7 @@ import app.lensly.ui.theme.ClearAirPalette
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.data.net.NetworkId
+import app.lumio.ui.kit.TEXT_ACTION_ICON_TAG
 import app.lumio.watchlist.WatchedAsset
 import app.lumio.watchlist.WatchlistSort
 import org.junit.Assert.assertEquals
@@ -39,14 +56,15 @@ class WatchlistRowTest {
     private var added = 0
     private var restored = 0
 
-    private fun home(rows: List<WatchlistRow>?) = compose.setContent {
+    private fun home(rows: List<WatchlistRow>?, footnote: String? = null, fontScale: Float = 1f, density: Float? = null) = compose.setContent {
+        CompositionLocalProvider(LocalDensity provides Density(density ?: LocalDensity.current.density, fontScale)) {
         ClearAirTheme {
-            Column {
+            Column(modifier = Modifier.testTag("home")) {
                 HomeScreen(
                     rows = rows,
                     sort = WatchlistSort.MARKET_CAP,
                     testnet = false,
-                    footnote = null,
+                    footnote = footnote,
                     onSend = {},
                     onReceive = {},
                     onSort = {},
@@ -55,6 +73,7 @@ class WatchlistRowTest {
                     onOpen = {},
                 )
             }
+        }
         }
     }
 
@@ -148,4 +167,138 @@ class WatchlistRowTest {
         compose.onNodeWithText("Add to Watchlist").performClick()
         assertEquals(2, added)
     }
+
+    @Test
+    fun aHyphenInANameLetsTheLineBreakAfterIt() {
+        home(listOf(row("Ondo Short-Term U.S. Government Bond Fund", "OUSG")))
+        val layout = compose.onNodeWithText("Ondo", substring = true, useUnmergedTree = true).layout()
+        val text = layout.layoutInput.text.text
+        val first = text.substring(layout.getLineStart(0), layout.getLineEnd(0)).replace("\u200B", "").trim()
+        assertEquals("the first line ends after the hyphen, as the mock's does", "Ondo Short-", first)
+    }
+
+    @Test
+    fun sendIsSetInTheCapsuleLabelSize() {
+        home(null)
+        assertEquals(15.5.sp, compose.onNodeWithText("Send", useUnmergedTree = true).layout().layoutInput.style.fontSize)
+    }
+
+    @Test
+    fun theFootnoteKeepsThirtyTwoDpBelowIt() {
+        val footnote = "Prices from CoinGecko at 12:30, change over 24 hours."
+        home(listOf(row("Bitcoin", "BTC")), footnote = footnote)
+        val below = compose.onNodeWithTag("home").getUnclippedBoundsInRoot().bottom - compose.onNodeWithText(footnote).getUnclippedBoundsInRoot().bottom
+        assertEquals("the space under the footnote, as the mock's end frame has it", 32f, below.value, 0.5f)
+    }
+
+    @Test
+    fun theEmptyStateActionsStartNineteenDpUnderItsText() {
+        home(emptyList())
+        val body = compose.onNodeWithText("Add any coin, token or fund", substring = true).getUnclippedBoundsInRoot()
+        val add = compose.onNodeWithText("Add to Watchlist").getUnclippedBoundsInRoot()
+        assertEquals("the space between the body and the first action", 19f, (add.top - body.bottom).value, 0.5f)
+    }
+
+    @Test
+    fun theChartIsCentredOnTheRowsTwoLines() {
+        home(listOf(row("Bitcoin", "BTC")))
+        val name = compose.onNodeWithText("Bitcoin", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val ticker = compose.onNodeWithText("BTC", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val chart = compose.onNodeWithTag(CHART_TAG, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val lines = (name.top + ticker.bottom) / 2
+        val centre = (chart.top + chart.bottom) / 2
+        assertEquals("the chart's centre is the row's centre, as the mock's is, not above it", lines.value, centre.value, 0.6f)
+    }
+
+    @Config(qualifiers = "w630dp-h4000dp")
+    @Test
+    fun theWatchlistStartsOnItsDesignAtThePhonesDensity() {
+        // Send's band is 74 dp and the header 43 dp, so the first row starts at 117 dp and its centre is 148 dp. At 1.75 px a dp a header that
+        // rounds its own height starts the row 0.6 dp lower.
+        home(listOf(row("Bitcoin", "BTC")), density = 1.75f)
+        val chart = compose.onNodeWithTag(CHART_TAG, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals("the first row's centre", 148f, ((chart.top + chart.bottom) / 2).value, 0.3f)
+    }
+
+    @Test
+    fun theEmptyStatePlusSitsOneDpLowerThanTheKitCentresIt() {
+        home(emptyList())
+        val label = compose.onNodeWithText("Add to Watchlist").getUnclippedBoundsInRoot()
+        val plus = compose.onNode(hasTestTag(TEXT_ACTION_ICON_TAG) and hasAnySibling(hasText("Add to Watchlist")), useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val drop = (plus.top + plus.bottom) / 2 - (label.top + label.bottom) / 2
+        // At this density the kit centres the 18 dp plus 0.5 dp below the label's centre; the mock's empty frame sets it 1 dp lower still.
+        assertEquals("the plus sits 1 dp lower than the kit centres it, as the mock's empty frame has it", 1.5f, drop.value, 0.4f)
+    }
+
+    /**
+     * Home at the mock's 411 dp at [density] px a dp, which a test changes to draw the same Home at another density. The names and the empty state's title
+     * wrap the same at 1 and at 1.75 px a dp at this width; at 360 dp the title takes two lines at one and one at the other.
+     */
+    private fun homeAt(density: MutableFloatState, rows: List<WatchlistRow>, footnote: String? = null) = compose.setContent {
+        CompositionLocalProvider(LocalDensity provides Density(density.floatValue)) {
+            ClearAirTheme {
+                Column(modifier = Modifier.requiredWidth(411.dp)) {
+                    HomeScreen(rows, WatchlistSort.MARKET_CAP, false, footnote, {}, {}, {}, {}, {}, {})
+                }
+            }
+        }
+    }
+
+    /** The middle of [interaction] in dp from the top, as drawn at [density]. */
+    private fun middle(interaction: SemanticsNodeInteraction, density: Float) = interaction.fetchSemanticsNode().boundsInRoot.center.y / density
+
+    /** Where [parts] sit at 1 px a dp, the mock's own scale, and at the phone's 1.75, in dp. */
+    private fun atOneAndThePhones(density: MutableFloatState, parts: () -> List<SemanticsNodeInteraction>): Pair<List<Float>, List<Float>> {
+        val one = parts().map { middle(it, 1f) }
+        density.floatValue = 1.75f
+        compose.waitForIdle()
+        return one to parts().map { middle(it, 1.75f) }
+    }
+
+    @Config(qualifiers = "w720dp-h4000dp")
+    @Test
+    fun longNamesAndTheFootnoteStayOnTheirDesignAtThePhonesDensity() {
+        // A three-line name over its ticker is 93 dp, 162.75 px at 1.75 px a dp. A row as tall as its rounded lines is 163 px and puts each row under it 0.14 dp
+        // lower, and a footnote as tall as its rounded lines another half pixel, so after eight such rows the footnote sits more than 1 dp low.
+        val names = listOf(
+            "Spiko Amundi Overnight Swap Fund", "BlackRock USD Institutional Digital Liquidity Fund", "Janus Henderson Anemoy AAA CLO Fund",
+            "Ondo Short-Term U.S. Government Bond Fund", "Tradable APAC Diversified Financial Fund",
+        )
+        val rows = List(8) { row(names[it % names.size], "T$it", index = it) }
+        val footnote = "Prices from CoinGecko at 12:30, change over 24 hours."
+        val density = mutableFloatStateOf(1f)
+        homeAt(density, rows, footnote)
+        val (one, phone) = atOneAndThePhones(density) {
+            listOf(compose.onAllNodesWithTag(CHART_TAG, useUnmergedTree = true)[7], compose.onNodeWithText(footnote, useUnmergedTree = true))
+        }
+        listOf("the last row", "the footnote").forEachIndexed { index, part -> assertEquals(part, one[index], phone[index], 0.6f) }
+    }
+
+    @Config(qualifiers = "w720dp-h4000dp")
+    @Test
+    fun theEmptyStateStaysOnItsDesignAtThePhonesDensity() {
+        // The parts of the empty state each round to whole pixels at 1.75 px a dp; stacked one under another they put Restore Top Coins 1 dp low.
+        val density = mutableFloatStateOf(1f)
+        homeAt(density, emptyList())
+        val (one, phone) = atOneAndThePhones(density) { listOf(compose.onNodeWithText("Restore Top Coins", useUnmergedTree = true)) }
+        assertEquals("Restore Top Coins", one.single(), phone.single(), 0.5f)
+    }
+
+    /** Send, the header's words and a row's change must be whole, on one line, at large text: Send's capsule grows, and the others are moved a fraction of a dp to sit where the mock's do. */
+    private fun assertHeaderAndChangeWholeAt(fontScale: Float) {
+        home(listOf(row("Bitcoin", "BTC", change = 3.36)), fontScale = fontScale)
+        for (text in listOf("Send", "Market Cap", "Add", "▲ 3.36%")) {
+            val layout = compose.onNodeWithText(text, useUnmergedTree = true).layout()
+            assertEquals("$text stays on one line at $fontScale", 1, layout.lineCount)
+            assertFalse("$text is not cut at $fontScale", layout.multiParagraph.didExceedMaxLines)
+            assertTrue("$text starts inside its box at $fontScale", layout.getLineLeft(0) >= -0.5f)
+            assertTrue("$text ends inside its box at $fontScale", layout.getLineRight(0) <= layout.layoutInput.constraints.maxWidth + 0.5f)
+        }
+    }
+
+    @Test
+    fun theHeaderActionsAndTheChangeStayWholeAtLargeText() = assertHeaderAndChangeWholeAt(1.3f)
+
+    @Test
+    fun theHeaderActionsAndTheChangeStayWholeAtTheLargestText() = assertHeaderAndChangeWholeAt(2.0f)
 }

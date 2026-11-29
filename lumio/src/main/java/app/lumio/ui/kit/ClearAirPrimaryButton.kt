@@ -23,7 +23,7 @@ import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 
 /** The height of the primary capsule. */
-private val CAPSULE_HEIGHT = 52.dp
+internal val PRIMARY_CAPSULE_HEIGHT = 52.dp
 
 /** The side padding of a capsule that hugs its label. */
 private val HUG_PADDING = 30.dp
@@ -40,7 +40,7 @@ fun ClearAirPrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier 
     Box(
         modifier = modifier
             .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier)
-            .height(CAPSULE_HEIGHT)
+            .height(PRIMARY_CAPSULE_HEIGHT)
             .lumioPress(
                 scale = ClearAirMotion.PRESS_SCALE,
                 enabled = enabled,
