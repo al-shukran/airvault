@@ -111,7 +111,8 @@ data class ParserLimits(
 class DecodeBudget(
     /** Names the parser in the refusal reason, for example "CBOR". */
     private val name: String,
-    private val maxItems: Int,
+    /** The most items one decode may charge. The canonical CBOR check gets the same limit. */
+    val maxItems: Int,
     private val maxNanos: Long = ParserLimits.DECODE_BUDGET_NANOS,
     private val nanoTime: () -> Long = DecodeClock.nanoTime,
 ) {
