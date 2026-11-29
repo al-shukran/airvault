@@ -27,6 +27,7 @@ import app.lumio.transactions.ActivityFilter
 import app.lumio.transactions.TxDetail
 import app.lumio.transactions.TxFeedItem
 import app.lumio.ui.asset.AccountHolding
+import app.lumio.ui.asset.accountDetail
 import app.lumio.ui.asset.ChainHolding
 import app.lumio.ui.asset.HoldingsPage
 import app.lumio.ui.home.AssetIconSpec
@@ -236,8 +237,8 @@ class AddressGroupsScreenshotTest {
                     ChoiceGroup(
                         null,
                         listOf(
-                            ChoiceRow(title = accountName, onPick = {}, detail = "$walletName #0", address = own, trailing = "4 ETH"),
-                            ChoiceRow(title = "FelixStone", onPick = {}, detail = "$walletName #1", address = vitalik, trailing = "1 ETH"),
+                            ChoiceRow(title = accountName, onPick = {}, detail = accountDetail(walletName, ethereum), address = own, trailing = "4 ETH"),
+                            ChoiceRow(title = "FelixStone", onPick = {}, detail = accountDetail(walletName, ethereum.copy(index = 1)), address = vitalik, trailing = "1 ETH"),
                         ),
                     ),
                 ),

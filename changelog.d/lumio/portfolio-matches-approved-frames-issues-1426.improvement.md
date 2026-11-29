@@ -1,0 +1,1 @@
+The Portfolio's balances, empty page and chain and grouping sheets now look as designed: a tighter total and allocation bar with a coin legend, the filter phrases in the heading face, a logo on every chain row, Wrapped Ether with its own logo and a badge for the network a token is on, and the sheets drawn over the whole screen.

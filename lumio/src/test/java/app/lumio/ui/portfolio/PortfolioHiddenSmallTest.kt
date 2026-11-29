@@ -41,9 +41,8 @@ class PortfolioHiddenSmallTest {
                 PortfolioScreen(
                     holdings = holdings,
                     filter = PortfolioFilter(),
-                    onFilter = {},
+                    onPick = {},
                     walletName = "Air 1",
-                    accounts = emptyMap(),
                     showBalance = true,
                     hidesSmall = { usd -> usd != null && usd < 1.0 },
                     testnet = false,

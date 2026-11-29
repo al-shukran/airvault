@@ -11,6 +11,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.LocalClearAirPalette
 
@@ -19,8 +21,14 @@ private val DOT = 15.dp
 private val LOGO = 12.5.dp
 private val RING = 1.5.dp
 
+/** The tag of a row of [ChainDots], for tests that read where the dots sit. */
+internal const val CHAIN_DOTS_TAG = "chain-dots"
+
 /** How far each dot overlaps the one before it. */
 private val OVERLAP = 4.dp
+
+/** The size [ChainDots] takes for [count] dots: their row's width, each overlapping the one before it, and one dot's height. */
+internal fun chainDotsSize(count: Int): DpSize = DpSize(DOT * count - OVERLAP * (count - 1).coerceAtLeast(0), DOT)
 
 /**
  * The logo of each chain of a row, small and overlapping, in the order [icons] gives them. It follows the row's description on its line. Each dot has a
@@ -29,7 +37,7 @@ private val OVERLAP = 4.dp
 @Composable
 fun ChainDots(icons: List<AssetIconSpec>) {
     val page = LocalClearAirPalette.current.background
-    Row(horizontalArrangement = Arrangement.spacedBy(-OVERLAP)) {
+    Row(modifier = Modifier.testTag(CHAIN_DOTS_TAG), horizontalArrangement = Arrangement.spacedBy(-OVERLAP)) {
         icons.forEach { icon ->
             Box(
                 modifier = Modifier

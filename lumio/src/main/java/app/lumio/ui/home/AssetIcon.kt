@@ -136,8 +136,8 @@ internal fun assetIconSpec(asset: HomeAsset, network: NetworkEntry?, token: Toke
     else -> AssetIconSpec.Letter(letterOf(asset.symbol))
 }
 
-/** True when the registry names a logo for [token] and Lensly ships it. */
-private fun hasLogo(token: TokenEntry): Boolean = token.icon?.let { tokenIconDrawables.containsKey(it) } == true
+/** True when the registry names a logo for [token] and Lensly ships it, or Lumio ships its own, as it does for Wrapped Ether. */
+private fun hasLogo(token: TokenEntry): Boolean = token.icon?.let { tokenIconDrawables.containsKey(it) } == true || isWrappedEther(token)
 
 /** The icon of an ERC-20 row: the token's logo when Lensly ships it, else a letter, so a token never shows a chain logo. */
 internal fun tokenIcon(token: TokenEntry?, network: NetworkEntry?, symbol: String): AssetIconSpec =
@@ -159,7 +159,7 @@ data class LumioMark(@DrawableRes val res: Int, val share: Float = 1f, val round
 
 /**
  * The mark Lumio draws for [spec] in place of the shared logo, for the coins whose coin-list art Lumio ships: Bitcoin, Ether, Tether, BNB, USD Coin,
- * Solana and HyperEVM's HYPE. Each is drawn at the share of the 24 dp logo slot the approved mock gives it. Null for every other logo. Lensly keeps the
+ * Solana and HyperEVM's HYPE, and Wrapped Ether, whose logo the registry does not name. Each is drawn at the share of the 24 dp logo slot the approved mock gives it. Null for every other logo. Lensly keeps the
  * shared marks.
  */
 internal fun lumioMarkOf(spec: AssetIconSpec): LumioMark? = when (spec) {
@@ -171,14 +171,19 @@ internal fun lumioMarkOf(spec: AssetIconSpec): LumioMark? = when (spec) {
         HYPER_EVM -> LumioMark(R.drawable.lumio_mark_hyperevm, round = true)
         else -> null
     }
-    is AssetIconSpec.Token -> when (spec.token.icon) {
-        USDC_ICON -> LumioMark(R.drawable.lumio_mark_usdc, round = true)
-        USDT_ICON -> LumioMark(R.drawable.lumio_mark_tether)
+    is AssetIconSpec.Token -> when {
+        spec.token.icon == USDC_ICON -> LumioMark(R.drawable.lumio_mark_usdc, round = true)
+        spec.token.icon == USDT_ICON -> LumioMark(R.drawable.lumio_mark_tether)
+        isWrappedEther(spec.token) -> LumioMark(R.drawable.lumio_mark_weth, round = true)
         else -> null
     }
     else -> null
 }
 
+/** A registry token that is Wrapped Ether: the registry lists only the real contracts, so its symbol is enough. */
+private fun isWrappedEther(token: TokenEntry): Boolean = token.symbol == WETH
+
+private const val WETH = "WETH"
 private const val ETHEREUM = 1L
 private const val BNB_CHAIN = 56L
 private const val HYPER_EVM = 999L

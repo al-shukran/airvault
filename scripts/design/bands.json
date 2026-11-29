@@ -5226,8 +5226,7 @@
 "bottom": 646.0
 }
 ]
-}
-,
+},
 "watchlist_picker_light": {
 "ref": [
 251,
@@ -6253,6 +6252,1616 @@
 "x": 133.05,
 "top": 842.0,
 "bottom": 851.0
+}
+]
+},
+"portfolio_balances": {
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e0",
+"what": "box",
+"x": 12,
+"top": 8.0,
+"bottom": 44.0
+},
+{
+"id": "e1",
+"what": "icon",
+"x": 16,
+"top": 8.0,
+"bottom": 44.0
+},
+{
+"id": "e2",
+"what": "Portfolio",
+"x": 58,
+"top": 19.0,
+"bottom": 33.0
+},
+{
+"id": "e3",
+"what": "icon",
+"x": 275,
+"top": 18.0,
+"bottom": 35.0
+},
+{
+"id": "e4",
+"what": "icon",
+"x": 319,
+"top": 18.0,
+"bottom": 35.0
+},
+{
+"id": "e5",
+"what": "AIR 1 \u00b7 TOTAL BALANCE",
+"x": 111.34,
+"top": 63.0,
+"bottom": 71.0
+},
+{
+"id": "e6",
+"what": "149,769",
+"x": 51.92,
+"top": 99.0,
+"bottom": 137.0
+},
+{
+"id": "e7",
+"what": "$",
+"x": 38.08,
+"top": 98.0,
+"bottom": 117.0
+},
+{
+"id": "e9",
+"what": "\u25bc 1.15% \u00b7 \u2212$1,728.13 Today",
+"x": 81.97,
+"top": 154.0,
+"bottom": 164.0
+},
+{
+"id": "e10",
+"what": "box",
+"x": 20,
+"top": 182.0,
+"bottom": 188.0
+},
+{
+"id": "e11",
+"what": "box",
+"x": 228.27,
+"top": 182.0,
+"bottom": 188.0
+},
+{
+"id": "e12",
+"what": "box",
+"x": 278.53,
+"top": 182.0,
+"bottom": 188.0
+},
+{
+"id": "e13",
+"what": "box",
+"x": 326.94,
+"top": 182.0,
+"bottom": 188.0
+},
+{
+"id": "e14",
+"what": "ETH 66%",
+"x": 46.48,
+"top": 199.0,
+"bottom": 208.0
+},
+{
+"id": "e15",
+"what": "BTC 15%",
+"x": 118.8,
+"top": 199.0,
+"bottom": 208.0
+},
+{
+"id": "e16",
+"what": "USDC 15%",
+"x": 191.11,
+"top": 199.0,
+"bottom": 209.0
+},
+{
+"id": "e17",
+"what": "Other 4%",
+"x": 270.31,
+"top": 199.0,
+"bottom": 208.0
+},
+{
+"id": "e19",
+"what": "all chains",
+"x": 73.11,
+"top": 226.0,
+"bottom": 238.0
+},
+{
+"id": "e20",
+"what": "grouped by asset",
+"x": 148.89,
+"top": 228.0,
+"bottom": 242.0
+},
+{
+"id": "e21",
+"what": "balance",
+"x": 20,
+"top": 250.0,
+"bottom": 262.0
+},
+{
+"id": "e22",
+"what": "box",
+"x": 20,
+"top": 300.0,
+"bottom": 336.0
+},
+{
+"id": "e23",
+"what": "icon",
+"x": 27.5,
+"top": 300.0,
+"bottom": 336.0
+},
+{
+"id": "e24",
+"what": "Ethereum",
+"x": 68,
+"top": 302.0,
+"bottom": 315.0
+},
+{
+"id": "e25",
+"what": "22.23 ETH \u00b7 3 chains",
+"x": 68,
+"top": 322.0,
+"bottom": 331.0
+},
+{
+"id": "e26",
+"what": "icon",
+"x": 177.58,
+"top": 320.0,
+"bottom": 333.0
+},
+{
+"id": "e27",
+"what": "icon",
+"x": 188.58,
+"top": 320.0,
+"bottom": 333.0
+},
+{
+"id": "e28",
+"what": "$95,271.11",
+"x": 258.8,
+"top": 301.0,
+"bottom": 316.0
+},
+{
+"id": "e29",
+"what": "\u25bc 2.41%",
+"x": 291.27,
+"top": 322.0,
+"bottom": 331.0
+},
+{
+"id": "e30",
+"what": "box",
+"x": 20,
+"top": 362.0,
+"bottom": 398.0
+},
+{
+"id": "e31",
+"what": "icon",
+"x": 27.5,
+"top": 362.0,
+"bottom": 398.0
+},
+{
+"id": "e32",
+"what": "Bitcoin",
+"x": 68,
+"top": 364.0,
+"bottom": 377.0
+},
+{
+"id": "e33",
+"what": "0.2104 BTC \u00b7 2 accounts",
+"x": 68,
+"top": 384.0,
+"bottom": 394.0
+},
+{
+"id": "e34",
+"what": "$22,811.64",
+"x": 258.8,
+"top": 363.0,
+"bottom": 378.0
+},
+{
+"id": "e35",
+"what": "\u25b2 1.82%",
+"x": 291.27,
+"top": 384.0,
+"bottom": 393.0
+},
+{
+"id": "e36",
+"what": "box",
+"x": 20,
+"top": 424.0,
+"bottom": 460.0
+},
+{
+"id": "e37",
+"what": "icon",
+"x": 27.5,
+"top": 424.0,
+"bottom": 460.0
+},
+{
+"id": "e38",
+"what": "USD Coin",
+"x": 68,
+"top": 426.0,
+"bottom": 439.0
+},
+{
+"id": "e39",
+"what": "20,100 USDC \u00b7 2 chains",
+"x": 68,
+"top": 446.0,
+"bottom": 457.0
+},
+{
+"id": "e40",
+"what": "$20,100.00",
+"x": 258.8,
+"top": 425.0,
+"bottom": 440.0
+},
+{
+"id": "e41",
+"what": "0.00%",
+"x": 305.19,
+"top": 445.0,
+"bottom": 456.0
+},
+{
+"id": "e42",
+"what": "box",
+"x": 20,
+"top": 486.0,
+"bottom": 522.0
+},
+{
+"id": "e43",
+"what": "icon",
+"x": 27.5,
+"top": 486.0,
+"bottom": 522.0
+},
+{
+"id": "e44",
+"what": "Solana",
+"x": 68,
+"top": 488.0,
+"bottom": 501.0
+},
+{
+"id": "e45",
+"what": "31.5 SOL",
+"x": 68,
+"top": 508.0,
+"bottom": 518.0
+},
+{
+"id": "e46",
+"what": "$5,802.30",
+"x": 266.91,
+"top": 487.0,
+"bottom": 502.0
+},
+{
+"id": "e47",
+"what": "\u25b2 4.10%",
+"x": 291.27,
+"top": 508.0,
+"bottom": 517.0
+},
+{
+"id": "e48",
+"what": "box",
+"x": 20,
+"top": 548.0,
+"bottom": 584.0
+},
+{
+"id": "e49",
+"what": "icon",
+"x": 27.5,
+"top": 548.0,
+"bottom": 584.0
+},
+{
+"id": "e50",
+"what": "box",
+"x": 42,
+"top": 549.0,
+"bottom": 584.0
+},
+{
+"id": "e51",
+"what": "icon",
+"x": 44.5,
+"top": 549.0,
+"bottom": 584.0
+},
+{
+"id": "e52",
+"what": "WETH",
+"x": 68,
+"top": 551.0,
+"bottom": 562.0
+},
+{
+"id": "e53",
+"what": "0.85 WETH \u00b7 Arbitrum",
+"x": 68,
+"top": 570.0,
+"bottom": 580.0
+},
+{
+"id": "e54",
+"what": "$3,642.85",
+"x": 266.91,
+"top": 549.0,
+"bottom": 564.0
+},
+{
+"id": "e55",
+"what": "\u25bc 2.41%",
+"x": 291.27,
+"top": 570.0,
+"bottom": 579.0
+},
+{
+"id": "e57",
+"what": "Home",
+"x": 25.17,
+"top": 701.0,
+"bottom": 710.0
+},
+{
+"id": "e58",
+"what": "icon",
+"x": 27.69,
+"top": 675.0,
+"bottom": 693.0
+},
+{
+"id": "e59",
+"what": "Accounts",
+"x": 87.47,
+"top": 701.0,
+"bottom": 710.0
+},
+{
+"id": "e60",
+"what": "icon",
+"x": 98.09,
+"top": 674.0,
+"bottom": 693.0
+},
+{
+"id": "e61",
+"what": "Portfolio",
+"x": 158.98,
+"top": 701.0,
+"bottom": 710.0
+},
+{
+"id": "e62",
+"what": "icon",
+"x": 168.48,
+"top": 675.0,
+"bottom": 692.0
+},
+{
+"id": "e63",
+"what": "Explore",
+"x": 232.45,
+"top": 701.0,
+"bottom": 711.0
+},
+{
+"id": "e64",
+"what": "icon",
+"x": 238.89,
+"top": 674.0,
+"bottom": 693.0
+},
+{
+"id": "e65",
+"what": "Settings",
+"x": 301.63,
+"top": 701.0,
+"bottom": 710.0
+}
+]
+},
+"portfolio_balances_light": {
+"ref": [
+251,
+246,
+236
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e0",
+"what": "box",
+"x": 12,
+"top": 17.0,
+"bottom": 35.0
+},
+{
+"id": "e1",
+"what": "icon",
+"x": 16,
+"top": 17.0,
+"bottom": 35.0
+},
+{
+"id": "e2",
+"what": "Portfolio",
+"x": 58,
+"top": 19.0,
+"bottom": 33.0
+},
+{
+"id": "e3",
+"what": "icon",
+"x": 275,
+"top": 18.0,
+"bottom": 35.0
+},
+{
+"id": "e4",
+"what": "icon",
+"x": 319,
+"top": 18.0,
+"bottom": 35.0
+},
+{
+"id": "e5",
+"what": "AIR 1 \u00b7 TOTAL BALANCE",
+"x": 111.34,
+"top": 63.0,
+"bottom": 71.0
+},
+{
+"id": "e6",
+"what": "149,769",
+"x": 51.92,
+"top": 99.0,
+"bottom": 137.0
+},
+{
+"id": "e7",
+"what": "$",
+"x": 38.08,
+"top": 98.0,
+"bottom": 117.0
+},
+{
+"id": "e9",
+"what": "\u25bc 1.15% \u00b7 \u2212$1,728.13 Today",
+"x": 81.97,
+"top": 154.0,
+"bottom": 164.0
+},
+{
+"id": "e10",
+"what": "box",
+"x": 20,
+"top": 182.0,
+"bottom": 188.0
+},
+{
+"id": "e11",
+"what": "box",
+"x": 228.27,
+"top": 182.0,
+"bottom": 188.0
+},
+{
+"id": "e12",
+"what": "box",
+"x": 278.53,
+"top": 182.0,
+"bottom": 188.0
+},
+{
+"id": "e13",
+"what": "box",
+"x": 326.94,
+"top": 182.0,
+"bottom": 188.0
+},
+{
+"id": "e14",
+"what": "ETH 66%",
+"x": 46.48,
+"top": 199.0,
+"bottom": 208.0
+},
+{
+"id": "e15",
+"what": "BTC 15%",
+"x": 118.8,
+"top": 199.0,
+"bottom": 208.0
+},
+{
+"id": "e16",
+"what": "USDC 15%",
+"x": 191.11,
+"top": 199.0,
+"bottom": 208.0
+},
+{
+"id": "e17",
+"what": "Other 4%",
+"x": 270.31,
+"top": 199.0,
+"bottom": 208.0
+},
+{
+"id": "e19",
+"what": "all chains",
+"x": 73.11,
+"top": 226.0,
+"bottom": 238.0
+},
+{
+"id": "e20",
+"what": "grouped by asset",
+"x": 148.89,
+"top": 228.0,
+"bottom": 242.0
+},
+{
+"id": "e21",
+"what": "balance",
+"x": 20,
+"top": 250.0,
+"bottom": 262.0
+},
+{
+"id": "e22",
+"what": "box",
+"x": 20,
+"top": 309.0,
+"bottom": 326.0
+},
+{
+"id": "e23",
+"what": "icon",
+"x": 27.5,
+"top": 309.0,
+"bottom": 326.0
+},
+{
+"id": "e24",
+"what": "Ethereum",
+"x": 68,
+"top": 302.0,
+"bottom": 315.0
+},
+{
+"id": "e25",
+"what": "22.23 ETH \u00b7 3 chains",
+"x": 68,
+"top": 322.0,
+"bottom": 331.0
+},
+{
+"id": "e26",
+"what": "icon",
+"x": 177.58,
+"top": 320.0,
+"bottom": 333.0
+},
+{
+"id": "e27",
+"what": "icon",
+"x": 188.58,
+"top": 320.0,
+"bottom": 333.0
+},
+{
+"id": "e28",
+"what": "$95,271.11",
+"x": 258.8,
+"top": 301.0,
+"bottom": 316.0
+},
+{
+"id": "e29",
+"what": "\u25bc 2.41%",
+"x": 291.27,
+"top": 322.0,
+"bottom": 331.0
+},
+{
+"id": "e30",
+"what": "box",
+"x": 20,
+"top": 372.0,
+"bottom": 387.0
+},
+{
+"id": "e31",
+"what": "icon",
+"x": 27.5,
+"top": 372.0,
+"bottom": 387.0
+},
+{
+"id": "e32",
+"what": "Bitcoin",
+"x": 68,
+"top": 364.0,
+"bottom": 377.0
+},
+{
+"id": "e33",
+"what": "0.2104 BTC \u00b7 2 accounts",
+"x": 68,
+"top": 384.0,
+"bottom": 394.0
+},
+{
+"id": "e34",
+"what": "$22,811.64",
+"x": 258.8,
+"top": 363.0,
+"bottom": 378.0
+},
+{
+"id": "e35",
+"what": "\u25b2 1.82%",
+"x": 291.27,
+"top": 384.0,
+"bottom": 393.0
+},
+{
+"id": "e36",
+"what": "box",
+"x": 20,
+"top": 433.0,
+"bottom": 450.0
+},
+{
+"id": "e37",
+"what": "icon",
+"x": 27.5,
+"top": 433.0,
+"bottom": 450.0
+},
+{
+"id": "e38",
+"what": "USD Coin",
+"x": 68,
+"top": 426.0,
+"bottom": 439.0
+},
+{
+"id": "e39",
+"what": "20,100 USDC \u00b7 2 chains",
+"x": 68,
+"top": 446.0,
+"bottom": 457.0
+},
+{
+"id": "e40",
+"what": "$20,100.00",
+"x": 258.8,
+"top": 425.0,
+"bottom": 440.0
+},
+{
+"id": "e41",
+"what": "0.00%",
+"x": 305.19,
+"top": 446.0,
+"bottom": 455.0
+},
+{
+"id": "e42",
+"what": "box",
+"x": 20,
+"top": 502.0,
+"bottom": 505.0
+},
+{
+"id": "e43",
+"what": "icon",
+"x": 27.5,
+"top": 502.0,
+"bottom": 505.0
+},
+{
+"id": "e44",
+"what": "Solana",
+"x": 68,
+"top": 488.0,
+"bottom": 501.0
+},
+{
+"id": "e45",
+"what": "31.5 SOL",
+"x": 68,
+"top": 508.0,
+"bottom": 518.0
+},
+{
+"id": "e46",
+"what": "$5,802.30",
+"x": 266.91,
+"top": 487.0,
+"bottom": 502.0
+},
+{
+"id": "e47",
+"what": "\u25b2 4.10%",
+"x": 291.27,
+"top": 508.0,
+"bottom": 517.0
+},
+{
+"id": "e48",
+"what": "box",
+"x": 20,
+"top": 557.0,
+"bottom": 574.0
+},
+{
+"id": "e49",
+"what": "icon",
+"x": 27.5,
+"top": 557.0,
+"bottom": 574.0
+},
+{
+"id": "e50",
+"what": "box",
+"x": 42,
+"top": 573.0,
+"bottom": 584.0
+},
+{
+"id": "e51",
+"what": "icon",
+"x": 44.5,
+"top": 573.0,
+"bottom": 584.0
+},
+{
+"id": "e52",
+"what": "WETH",
+"x": 68,
+"top": 551.0,
+"bottom": 562.0
+},
+{
+"id": "e53",
+"what": "0.85 WETH \u00b7 Arbitrum",
+"x": 68,
+"top": 570.0,
+"bottom": 580.0
+},
+{
+"id": "e54",
+"what": "$3,642.85",
+"x": 266.91,
+"top": 549.0,
+"bottom": 564.0
+},
+{
+"id": "e55",
+"what": "\u25bc 2.41%",
+"x": 291.27,
+"top": 570.0,
+"bottom": 579.0
+},
+{
+"id": "e57",
+"what": "Home",
+"x": 25.17,
+"top": 701.0,
+"bottom": 709.0
+},
+{
+"id": "e58",
+"what": "icon",
+"x": 27.69,
+"top": 675.0,
+"bottom": 693.0
+},
+{
+"id": "e59",
+"what": "Accounts",
+"x": 87.47,
+"top": 701.0,
+"bottom": 710.0
+},
+{
+"id": "e60",
+"what": "icon",
+"x": 98.09,
+"top": 674.0,
+"bottom": 693.0
+},
+{
+"id": "e61",
+"what": "Portfolio",
+"x": 158.98,
+"top": 701.0,
+"bottom": 709.0
+},
+{
+"id": "e62",
+"what": "icon",
+"x": 168.48,
+"top": 675.0,
+"bottom": 692.0
+},
+{
+"id": "e63",
+"what": "Explore",
+"x": 232.45,
+"top": 701.0,
+"bottom": 711.0
+},
+{
+"id": "e64",
+"what": "icon",
+"x": 238.89,
+"top": 674.0,
+"bottom": 693.0
+},
+{
+"id": "e65",
+"what": "Settings",
+"x": 301.63,
+"top": 701.0,
+"bottom": 710.0
+}
+]
+},
+"portfolio_empty": {
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e0",
+"what": "box",
+"x": 12,
+"top": 8.0,
+"bottom": 44.0
+},
+{
+"id": "e1",
+"what": "icon",
+"x": 16,
+"top": 8.0,
+"bottom": 44.0
+},
+{
+"id": "e2",
+"what": "Portfolio",
+"x": 58,
+"top": 19.0,
+"bottom": 33.0
+},
+{
+"id": "e3",
+"what": "icon",
+"x": 319,
+"top": 18.0,
+"bottom": 35.0
+},
+{
+"id": "e8",
+"what": "TESTNET",
+"x": 155.5,
+"top": 376.0,
+"bottom": 401.0
+},
+{
+"id": "e9",
+"what": "box",
+"x": 35,
+"top": 414.0,
+"bottom": 450.0
+},
+{
+"id": "e10",
+"what": "icon",
+"x": 42.5,
+"top": 414.0,
+"bottom": 450.0
+},
+{
+"id": "e11",
+"what": "12.5 MON on Testnet",
+"x": 83,
+"top": 417.0,
+"bottom": 429.0
+},
+{
+"id": "e12",
+"what": "Monad Testnet \u00b7 tap to switch sides",
+"x": 83,
+"top": 437.0,
+"bottom": 447.0
+},
+{
+"id": "e13",
+"what": "icon",
+"x": 309,
+"top": 427.0,
+"bottom": 437.0
+},
+{
+"id": "e14",
+"what": "Receive on Mainnet",
+"x": 111.77,
+"top": 488.0,
+"bottom": 540.0
+},
+{
+"id": "e15",
+"what": "box",
+"x": 55.77,
+"top": 489.0,
+"bottom": 539.0
+},
+{
+"id": "e16",
+"what": "icon",
+"x": 85.77,
+"top": 488.0,
+"bottom": 540.0
+},
+{
+"id": "e18",
+"what": "Home",
+"x": 25.17,
+"top": 701.0,
+"bottom": 710.0
+},
+{
+"id": "e19",
+"what": "icon",
+"x": 27.69,
+"top": 675.0,
+"bottom": 693.0
+},
+{
+"id": "e20",
+"what": "Accounts",
+"x": 87.47,
+"top": 701.0,
+"bottom": 710.0
+},
+{
+"id": "e21",
+"what": "icon",
+"x": 98.09,
+"top": 674.0,
+"bottom": 693.0
+},
+{
+"id": "e22",
+"what": "Portfolio",
+"x": 158.98,
+"top": 701.0,
+"bottom": 710.0
+},
+{
+"id": "e23",
+"what": "icon",
+"x": 168.48,
+"top": 675.0,
+"bottom": 692.0
+},
+{
+"id": "e24",
+"what": "Explore",
+"x": 232.45,
+"top": 701.0,
+"bottom": 711.0
+},
+{
+"id": "e25",
+"what": "icon",
+"x": 238.89,
+"top": 674.0,
+"bottom": 693.0
+},
+{
+"id": "e26",
+"what": "Settings",
+"x": 301.63,
+"top": 701.0,
+"bottom": 710.0
+}
+]
+},
+"portfolio_chain_sheet": {
+"ref": null,
+"ymax": 740,
+"elements": [
+{
+"id": "e0",
+"what": "box",
+"x": 12,
+"top": 17.0,
+"bottom": 35.0
+},
+{
+"id": "e1",
+"what": "icon",
+"x": 16,
+"top": 17.0,
+"bottom": 35.0
+},
+{
+"id": "e2",
+"what": "Portfolio",
+"x": 58,
+"top": 19.0,
+"bottom": 33.0
+},
+{
+"id": "e3",
+"what": "icon",
+"x": 275,
+"top": 18.0,
+"bottom": 35.0
+},
+{
+"id": "e4",
+"what": "icon",
+"x": 319,
+"top": 18.0,
+"bottom": 35.0
+},
+{
+"id": "e5",
+"what": "AIR 1 \u00b7 TOTAL BALANCE",
+"x": 111.34,
+"top": 63.0,
+"bottom": 71.0
+},
+{
+"id": "e6",
+"what": "149,769",
+"x": 51.92,
+"top": 99.0,
+"bottom": 137.0
+},
+{
+"id": "e7",
+"what": "$",
+"x": 38.08,
+"top": 98.0,
+"bottom": 117.0
+},
+{
+"id": "e9",
+"what": "\u25bc 1.15% \u00b7 \u2212$1,728.13 Today",
+"x": 81.97,
+"top": 154.0,
+"bottom": 164.0
+},
+{
+"id": "e10",
+"what": "box",
+"x": 20,
+"top": 182.0,
+"bottom": 188.0
+},
+{
+"id": "e11",
+"what": "box",
+"x": 228.27,
+"top": 182.0,
+"bottom": 188.0
+},
+{
+"id": "e12",
+"what": "box",
+"x": 278.53,
+"top": 182.0,
+"bottom": 188.0
+},
+{
+"id": "e13",
+"what": "box",
+"x": 326.94,
+"top": 182.0,
+"bottom": 188.0
+},
+{
+"id": "e15",
+"what": "all chains",
+"x": 73.11,
+"top": 211.0,
+"bottom": 223.0
+},
+{
+"id": "e16",
+"what": "grouped by asset",
+"x": 148.89,
+"top": 213.0,
+"bottom": 227.0
+},
+{
+"id": "e17",
+"what": "balance",
+"x": 20,
+"top": 235.0,
+"bottom": 247.0
+},
+{
+"id": "e20",
+"what": "box",
+"x": 162,
+"top": 312.0,
+"bottom": 328.0
+},
+{
+"id": "e21",
+"what": "Chains",
+"x": 20,
+"top": 340.0,
+"bottom": 356.0
+},
+{
+"id": "e22",
+"what": "box",
+"x": 20,
+"top": 389.0,
+"bottom": 404.0
+},
+{
+"id": "e23",
+"what": "icon",
+"x": 28.5,
+"top": 389.0,
+"bottom": 404.0
+},
+{
+"id": "e24",
+"what": "All Chains",
+"x": 68,
+"top": 381.0,
+"bottom": 393.0
+},
+{
+"id": "e25",
+"what": "Grouped by asset",
+"x": 68,
+"top": 401.0,
+"bottom": 411.0
+},
+{
+"id": "e26",
+"what": "$149,769.10",
+"x": 216.67,
+"top": 388.0,
+"bottom": 403.0
+},
+{
+"id": "e27",
+"what": "box",
+"x": 318,
+"top": 385.0,
+"bottom": 407.0
+},
+{
+"id": "e28",
+"what": "box",
+"x": 20,
+"top": 450.0,
+"bottom": 467.0
+},
+{
+"id": "e29",
+"what": "icon",
+"x": 27.5,
+"top": 450.0,
+"bottom": 467.0
+},
+{
+"id": "e30",
+"what": "Ethereum",
+"x": 68,
+"top": 443.0,
+"bottom": 456.0
+},
+{
+"id": "e31",
+"what": "Ethereum and its L2s",
+"x": 68,
+"top": 462.0,
+"bottom": 473.0
+},
+{
+"id": "e32",
+"what": "$120,728.66",
+"x": 216.67,
+"top": 450.0,
+"bottom": 465.0
+},
+{
+"id": "e33",
+"what": "box",
+"x": 318,
+"top": 447.0,
+"bottom": 469.0
+},
+{
+"id": "e34",
+"what": "box",
+"x": 20,
+"top": 513.0,
+"bottom": 528.0
+},
+{
+"id": "e35",
+"what": "icon",
+"x": 27.5,
+"top": 513.0,
+"bottom": 528.0
+},
+{
+"id": "e36",
+"what": "Bitcoin",
+"x": 68,
+"top": 505.0,
+"bottom": 518.0
+},
+{
+"id": "e37",
+"what": "2 accounts",
+"x": 68,
+"top": 525.0,
+"bottom": 535.0
+},
+{
+"id": "e38",
+"what": "$22,811.64",
+"x": 224.8,
+"top": 512.0,
+"bottom": 527.0
+},
+{
+"id": "e39",
+"what": "box",
+"x": 318,
+"top": 509.0,
+"bottom": 531.0
+},
+{
+"id": "e40",
+"what": "box",
+"x": 20,
+"top": 581.0,
+"bottom": 584.0
+},
+{
+"id": "e41",
+"what": "icon",
+"x": 27.5,
+"top": 581.0,
+"bottom": 584.0
+},
+{
+"id": "e42",
+"what": "Solana",
+"x": 68,
+"top": 567.0,
+"bottom": 580.0
+},
+{
+"id": "e43",
+"what": "1 account",
+"x": 68,
+"top": 587.0,
+"bottom": 597.0
+},
+{
+"id": "e44",
+"what": "$5,802.30",
+"x": 232.91,
+"top": 574.0,
+"bottom": 589.0
+},
+{
+"id": "e45",
+"what": "box",
+"x": 318,
+"top": 571.0,
+"bottom": 593.0
+},
+{
+"id": "e46",
+"what": "box",
+"x": 20,
+"top": 637.0,
+"bottom": 652.0
+},
+{
+"id": "e47",
+"what": "icon",
+"x": 27.5,
+"top": 637.0,
+"bottom": 652.0
+},
+{
+"id": "e48",
+"what": "Algorand",
+"x": 68,
+"top": 629.0,
+"bottom": 644.0
+},
+{
+"id": "e49",
+"what": "17 accounts",
+"x": 68,
+"top": 649.0,
+"bottom": 659.0
+},
+{
+"id": "e50",
+"what": "$426.50",
+"x": 249.16,
+"top": 636.0,
+"bottom": 651.0
+},
+{
+"id": "e51",
+"what": "box",
+"x": 318,
+"top": 633.0,
+"bottom": 655.0
+}
+]
+},
+"portfolio_grouping_sheet": {
+"ref": null,
+"ymax": 740,
+"elements": [
+{
+"id": "e0",
+"what": "box",
+"x": 12,
+"top": 17.0,
+"bottom": 35.0
+},
+{
+"id": "e1",
+"what": "icon",
+"x": 16,
+"top": 17.0,
+"bottom": 35.0
+},
+{
+"id": "e2",
+"what": "Portfolio",
+"x": 58,
+"top": 19.0,
+"bottom": 33.0
+},
+{
+"id": "e3",
+"what": "icon",
+"x": 275,
+"top": 18.0,
+"bottom": 35.0
+},
+{
+"id": "e4",
+"what": "icon",
+"x": 319,
+"top": 18.0,
+"bottom": 35.0
+},
+{
+"id": "e5",
+"what": "AIR 1 \u00b7 TOTAL BALANCE",
+"x": 111.34,
+"top": 63.0,
+"bottom": 71.0
+},
+{
+"id": "e6",
+"what": "149,769",
+"x": 51.92,
+"top": 99.0,
+"bottom": 137.0
+},
+{
+"id": "e7",
+"what": "$",
+"x": 38.08,
+"top": 98.0,
+"bottom": 117.0
+},
+{
+"id": "e9",
+"what": "\u25bc 1.15% \u00b7 \u2212$1,728.13 Today",
+"x": 81.97,
+"top": 154.0,
+"bottom": 164.0
+},
+{
+"id": "e10",
+"what": "box",
+"x": 20,
+"top": 182.0,
+"bottom": 188.0
+},
+{
+"id": "e11",
+"what": "box",
+"x": 228.27,
+"top": 182.0,
+"bottom": 188.0
+},
+{
+"id": "e12",
+"what": "box",
+"x": 278.53,
+"top": 182.0,
+"bottom": 188.0
+},
+{
+"id": "e13",
+"what": "box",
+"x": 326.94,
+"top": 182.0,
+"bottom": 188.0
+},
+{
+"id": "e15",
+"what": "Solana",
+"x": 73.11,
+"top": 211.0,
+"bottom": 223.0
+},
+{
+"id": "e16",
+"what": "box",
+"x": 20,
+"top": 301.0,
+"bottom": 304.0
+},
+{
+"id": "e17",
+"what": "icon",
+"x": 27.5,
+"top": 301.0,
+"bottom": 304.0
+},
+{
+"id": "e18",
+"what": "Solana",
+"x": 68,
+"top": 287.0,
+"bottom": 300.0
+},
+{
+"id": "e19",
+"what": "31.5 SOL",
+"x": 68,
+"top": 307.0,
+"bottom": 316.0
+},
+{
+"id": "e20",
+"what": "$5,802.30",
+"x": 266.91,
+"top": 286.0,
+"bottom": 301.0
+},
+{
+"id": "e21",
+"what": "\u25b2 4.10%",
+"x": 291.27,
+"top": 307.0,
+"bottom": 316.0
+},
+{
+"id": "e24",
+"what": "box",
+"x": 162,
+"top": 496.0,
+"bottom": 512.0
+},
+{
+"id": "e25",
+"what": "Grouping",
+"x": 20,
+"top": 524.0,
+"bottom": 540.0
+},
+{
+"id": "e26",
+"what": "Grouped by Asset",
+"x": 20,
+"top": 565.0,
+"bottom": 578.0
+},
+{
+"id": "e27",
+"what": "Grouping needs all chains",
+"x": 20,
+"top": 585.0,
+"bottom": 595.0
+},
+{
+"id": "e28",
+"what": "box",
+"x": 318,
+"top": 569.0,
+"bottom": 591.0
+},
+{
+"id": "e29",
+"what": "Not Grouped",
+"x": 20,
+"top": 628.0,
+"bottom": 640.0
+},
+{
+"id": "e30",
+"what": "Each chain's balance on its own row",
+"x": 20,
+"top": 647.0,
+"bottom": 657.0
+},
+{
+"id": "e31",
+"what": "box",
+"x": 318,
+"top": 631.0,
+"bottom": 653.0
 }
 ]
 }

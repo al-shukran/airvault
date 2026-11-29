@@ -76,8 +76,8 @@ class AssetIconSpecTest {
     }
 
     @Test
-    fun everyDefaultTokenShowsItsOwnLogoExceptWrappedEther() {
-        // WETH has no logo in the registry, and the bundled list has no logo for it. It shows a letter until a licensed logo is added.
+    fun everyDefaultTokenShowsItsOwnLogo() {
+        // WETH has no logo in the registry. Lumio ships its own for it, so no default token shows a letter.
         val defaults = TokenCatalog.parse(File("src/main/assets/tokens/default-tokens.json").readText())
         val lettered = mutableSetOf<String>()
 
@@ -90,7 +90,7 @@ class AssetIconSpecTest {
             if (spec is AssetIconSpec.Letter) lettered += token.symbol
         }
 
-        assertEquals(setOf("WETH"), lettered)
+        assertEquals(emptySet<String>(), lettered)
     }
 
     @Test
@@ -101,7 +101,7 @@ class AssetIconSpecTest {
     }
 
     @Test
-    fun lumioDrawsTheMocksArtForItsSevenCoinsAndKeepsTheOtherLogos() {
+    fun lumioDrawsTheMocksArtForItsCoinsAndKeepsTheOtherLogos() {
         assertEquals(LumioMark(app.lumio.R.drawable.lumio_mark_bitcoin, round = true), lumioMarkOf(AssetIconSpec.Bitcoin))
         assertEquals(LumioMark(app.lumio.R.drawable.lumio_mark_solana, share = 22f / 24f), lumioMarkOf(AssetIconSpec.Solana))
         assertEquals(LumioMark(app.lumio.R.drawable.lumio_mark_ethereum, share = 23f / 24f), lumioMarkOf(AssetIconSpec.Chain(ethereum)))
@@ -110,6 +110,7 @@ class AssetIconSpecTest {
         assertEquals(LumioMark(app.lumio.R.drawable.lumio_mark_usdc, round = true), lumioMarkOf(AssetIconSpec.Token(registryToken(1L, "USDC"), ethereum)))
         assertEquals(LumioMark(app.lumio.R.drawable.lumio_mark_tether), lumioMarkOf(AssetIconSpec.Token(registryToken(1L, "USDT"), ethereum)))
         assertEquals(null, lumioMarkOf(AssetIconSpec.Chain(registry.network(8453L))))
+        assertEquals(LumioMark(app.lumio.R.drawable.lumio_mark_weth, round = true), lumioMarkOf(AssetIconSpec.Token(registryToken(42161L, "WETH"), registry.network(42161L))))
         assertEquals(null, lumioMarkOf(AssetIconSpec.Token(registryToken(1L, "DAI"), ethereum)))
         assertEquals(null, lumioMarkOf(AssetIconSpec.Algorand))
     }
