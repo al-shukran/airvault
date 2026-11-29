@@ -126,12 +126,12 @@ private val DETAIL = ClearAirType.body.copy(fontSize = 12.5.sp, lineHeight = 17.
 
 /**
  * The mock's browser places each line's ink a little differently in its line than Compose does, measured on its PNGs at 1, 1.75 and 2 px per dp:
- * a name sits 0.4 dp higher, the line under it 0.26 dp higher, and the section label 0.28 dp lower. The text is drawn there and the layout does not
- * move. An offset is rounded to whole pixels, so one under half a pixel moves nothing at a density too coarse for it: these keep every line within
- * half a dp of the mock at density 1 and 2.
+ * a name over a second line sits 0.4 dp higher, the second line 0.3 dp higher, and the section label 0.28 dp lower; a name alone in its row sits where
+ * Compose centres it. The text is drawn there and the layout does not move. An offset is rounded to whole pixels, so one under half a pixel moves
+ * nothing at a density too coarse for it: the second line moves one pixel at 1.75 and 2 px a dp and none at 1.
  */
 private val NAME_LIFT = 0.4.dp
-private val DETAIL_LIFT = 0.26.dp
+private val DETAIL_LIFT = 0.3.dp
 private val LABEL_DROP = 0.28.dp
 private val LOGO = 24.dp
 private val LABEL = ClearAirType.eyebrow.copy(lineHeightStyle = UNTRIMMED)
@@ -321,13 +321,14 @@ private fun PickerRowItem(row: PickerRow, divider: Boolean, height: Int, image: 
         Spacer(Modifier.width(ClearAirSpacing.sm))
         Column(modifier = Modifier.weight(1f)) {
             val rank = rankText(row.rank)
+            val detail = pickerDetail(row)
             Text(
                 text = pickerTitle(row.name, rank, palette.ink2),
                 style = TITLE,
                 color = palette.ink,
-                modifier = Modifier.offset(y = -NAME_LIFT).then(if (rank != null) Modifier.padding(bottom = RANK_LINE_EXTRA) else Modifier),
+                modifier = Modifier.offset(y = if (detail != null) -NAME_LIFT else 0.dp).then(if (rank != null) Modifier.padding(bottom = RANK_LINE_EXTRA) else Modifier),
             )
-            pickerDetail(row)?.let { Text(text = it, style = DETAIL, color = palette.ink2, modifier = Modifier.offset(y = -DETAIL_LIFT)) }
+            detail?.let { Text(text = it, style = DETAIL, color = palette.ink2, modifier = Modifier.offset(y = -DETAIL_LIFT)) }
         }
         Spacer(Modifier.width(ClearAirSpacing.sm))
         Box(

@@ -244,8 +244,8 @@ private fun EmptyWatchlist(width: Dp, onAdd: () -> Unit, onRestore: () -> Unit) 
 
 /**
  * A text of Home's row stack inside the gutters of a [width] wide stack, [top] under the block above: a block of its designed height, its lines of [style]
- * under that space, so the stack places what follows where the mock does at any density. Its own pixels may round a pixel taller; that pixel reaches into
- * the space under it, and the text is drawn whole.
+ * at the current font scale under that space, so the stack places what follows where the mock does at any density and font size. Its lines' own pixels
+ * round up half a pixel each at 1.75 px a dp; those pixels reach into the space under the block, and the text is drawn whole.
  */
 @Composable
 private fun DesignedText(text: String, style: TextStyle, color: Color, top: Dp, width: Dp, textAlign: TextAlign? = null) {
@@ -264,7 +264,7 @@ private fun DesignedText(text: String, style: TextStyle, color: Color, top: Dp, 
         textAlign = textAlign,
         modifier = Modifier
             .fillMaxWidth()
-            .designedHeight(height, exact = true, grows = true)
+            .designedHeight(height, exact = true)
             .wrapContentHeight(Alignment.Top, unbounded = true)
             .padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = top),
     )

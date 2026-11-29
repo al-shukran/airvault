@@ -54,8 +54,8 @@ private val CHART_WIDTH = 56.dp
 private val CHART_HEIGHT = 22.dp
 private val VALUE_WIDTH = 88.dp
 
-/** The mock's browser sets the change 0.26 dp higher than Compose does, which is one pixel at density 2 and none at 1, measured on its PNGs. */
-private val CHANGE_LIFT = 0.26.dp
+/** The mock's browser sets the change about 0.3 dp higher than Compose does, measured on its PNGs: one pixel at 1.75 and 2 px a dp and none at 1. */
+private val CHANGE_LIFT = 0.3.dp
 
 /** The tag of a row's chart, so a test can read where it sits. */
 internal const val CHART_TAG = "watchlist-chart"
