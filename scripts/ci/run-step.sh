@@ -174,9 +174,10 @@ run_fuzz() {
 KANI_VERSION=0.68.0
 KANI_NIGHTLY="$ROOT/islands/kani-nightly.txt"
 
-# The harness names of the islands, one per line: the Harness column of `cargo kani list`.
+# The harness names of the islands, one per line: the Harness column of `cargo kani list`. The list build needs -Z stubbing (cbor.rs
+# stubs decode_head), which the metadata in islands/Cargo.toml does not reach; the runs read that metadata.
 kani_listed() {
-    (cd "$ROOT/islands" && cargo kani list) | awk -F'|' '$3 ~ /^ *airvault_islands *$/ { gsub(/^ +| +$/, "", $4); print $4 }'
+    (cd "$ROOT/islands" && cargo kani list -Z stubbing) | awk -F'|' '$3 ~ /^ *airvault_islands *$/ { gsub(/^ +| +$/, "", $4); print $4 }'
 }
 
 # The names in islands/kani-nightly.txt, one per line. Blank lines and # comments are left out.

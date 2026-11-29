@@ -346,6 +346,114 @@ mod proofs {
         }
     }
 
+    /// A buffer of up to 16 bytes with its length: the input of the head step lemmas. A head reads at most nine of them.
+    fn bounded_input() -> ([u8; 16], usize) {
+        let buf: [u8; 16] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= 16);
+        (buf, len)
+    }
+
+    /// Clause (a) of the head step lemma: an accepted head is in range and its bytes are its shortest encoding.
+    fn head_is_shortest_form(bytes: &[u8], result: &Result<Head, u32>) -> bool {
+        match result {
+            Ok(head) => {
+                head.major < 8
+                    && head.arg < TWO_POW_63
+                    && head.len <= 9
+                    && head.len <= bytes.len()
+                    && encode_head(head.major, head.arg).0[..head.len] == bytes[..head.len]
+            }
+            Err(_) => true,
+        }
+    }
+
+    /// Clause (b): an accepted head advances the reader by exactly its encoded length.
+    fn head_advance_is_its_length(result: &Result<Head, u32>) -> bool {
+        match result {
+            Ok(head) => encode_head(head.major, head.arg).1 == head.len,
+            Err(_) => true,
+        }
+    }
+
+    /// Clause (c): an accepted head lies inside its buffer, so the step never reads past it.
+    fn head_stays_in_buffer(bytes: &[u8], result: &Result<Head, u32>) -> bool {
+        match result {
+            Ok(head) => head.len <= bytes.len(),
+            Err(_) => true,
+        }
+    }
+
+    /// Clause (d): a refused head is refused with one of the codes that a head can produce.
+    fn head_refusal_is_listed(result: &Result<Head, u32>) -> bool {
+        match result {
+            Ok(_) => true,
+            Err(code) => matches!(*code, NOT_SHORTEST | INDEFINITE | UNSUPPORTED_TYPE | UINT_TOO_LARGE | TRUNCATED),
+        }
+    }
+
+    /// Step lemma, clause (a), for every buffer of up to 16 bytes: an accepted head is the shortest encoding of its value.
+    #[kani::proof]
+    #[kani::unwind(12)]
+    fn head_step_is_its_shortest_encoding() {
+        let (buf, len) = bounded_input();
+        let bytes = &buf[..len];
+        assert!(head_is_shortest_form(bytes, &decode_head(bytes)));
+    }
+
+    /// Step lemma, clause (b): an accepted head advances the reader by exactly its encoded length.
+    #[kani::proof]
+    #[kani::unwind(12)]
+    fn head_step_advances_by_its_encoded_length() {
+        let (buf, len) = bounded_input();
+        assert!(head_advance_is_its_length(&decode_head(&buf[..len])));
+    }
+
+    /// Step lemma, clause (c): an accepted head lies inside its buffer.
+    #[kani::proof]
+    #[kani::unwind(12)]
+    fn head_step_stays_in_its_buffer() {
+        let (buf, len) = bounded_input();
+        let bytes = &buf[..len];
+        assert!(head_stays_in_buffer(bytes, &decode_head(bytes)));
+    }
+
+    /// Step lemma, clause (d): a refused head is refused with a code that a head can produce.
+    #[kani::proof]
+    #[kani::unwind(12)]
+    fn head_step_refuses_with_a_listed_code() {
+        let (buf, len) = bounded_input();
+        assert!(head_refusal_is_listed(&decode_head(&buf[..len])));
+    }
+
+    /// The stub the walk proof uses for `decode_head`: any result that the head step lemmas allow, kept to the bounds that `check`
+    /// relies on. The four `head_step_*` harnesses prove that `decode_head` meets the full contract, which implies these bounds, so
+    /// the stub over-approximates `decode_head`.
+    fn decode_head_model(bytes: &[u8]) -> Result<Head, u32> {
+        if kani::any() {
+            let head = Head { major: kani::any(), arg: kani::any(), len: kani::any() };
+            kani::assume(head.major < 8);
+            kani::assume(head.len >= 1 && head.len <= 9 && head.len <= bytes.len());
+            Ok(head)
+        } else {
+            let code: u32 = kani::any();
+            kani::assume(matches!(code, NOT_SHORTEST | INDEFINITE | UNSUPPORTED_TYPE | UINT_TOO_LARGE | TRUNCATED));
+            Err(code)
+        }
+    }
+
+    /// POST-2 for every input of up to four bytes, at the production limits and in both key modes: `check` never panics. Its heads
+    /// come from `decode_head_model`, so the walk does not unfold them.
+    #[kani::proof]
+    #[kani::stub(decode_head, decode_head_model)]
+    #[kani::unwind(7)]
+    fn check_never_panics_on_up_to_four_bytes() {
+        let buf: [u8; 4] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= 4);
+        let strict: bool = kani::any();
+        assert!(check(&buf[..len], MAX_DEPTH, 256, strict) <= BAD_ARGUMENT);
+    }
 }
 
 #[cfg(test)]
