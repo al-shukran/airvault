@@ -1,7 +1,6 @@
 package app.lensly.core.registry
 
 import app.airvault.abi.AbiDecoder
-import app.airvault.abi.AbiValue
 import app.airvault.abi.CallDecode
 import app.airvault.abi.DecodedParam
 import app.airvault.abi.WhitelistParam
@@ -37,6 +36,7 @@ internal object SwapRouterSteps {
     private const val SWEEPS_TO = "sweeps the router's tokens to"
     private const val FEE_TO = "pays the fee to"
     private val MAX_FEE_BIPS: BigInteger = BigInteger.valueOf(100)
+    private const val DEADLINE_REASON = "The router checks the deadline before it runs the calls, so the steps do not show it."
 
     /** The cut a fee call takes: [bips] of the balance, in basis points, paid to [recipient] first. */
     private class Fee(val bips: BigInteger, val recipient: String)
@@ -95,7 +95,12 @@ internal object SwapRouterSteps {
         if (call.chainId != MAINNET || call.contract != ROUTER) return null
         return when (selector) {
             MULTICALL -> if (signature == MULTICALL_SIGNATURE) multicall(call, call.items(0)) else null
-            MULTICALL_DEADLINE -> if (signature == MULTICALL_DEADLINE_SIGNATURE) multicall(call, call.items(1)) else null
+            MULTICALL_DEADLINE -> if (signature == MULTICALL_DEADLINE_SIGNATURE) {
+                call.exempt(0, DEADLINE_REASON)
+                multicall(call, call.items(1))
+            } else {
+                null
+            }
             else -> CALLS[selector]?.takeIf { it.signature == signature }?.let { known ->
                 known.describe(call) ?: CallSteps(emptyList(), listOf(UNREADABLE_CALL))
             }
@@ -103,7 +108,7 @@ internal object SwapRouterSteps {
     }
 
     /** The steps of a multicall's [items], which are its calls in order. */
-    private fun multicall(call: StepCall, items: List<AbiValue>): CallSteps {
+    private fun multicall(call: StepCall, items: List<StepValue>): CallSteps {
         if (items.isEmpty()) return CallSteps(listOf("No calls: the router does nothing"), emptyList())
         val lines = ArrayList<String>()
         val warnings = ArrayList<String>()
@@ -125,7 +130,7 @@ internal object SwapRouterSteps {
         if (selector == MULTICALL || selector == MULTICALL_DEADLINE) return unreadable(selector, input)
         val known = CALLS[selector] ?: return unknown(selector, input)
         val decoded = decode(input, known.layout) ?: return unreadable(selector, input)
-        return known.describe(call.inner(decoded)) ?: unreadable(selector, input)
+        return call.ledger.nested { known.describe(call.inner(decoded)) } ?: unreadable(selector, input)
     }
 
     /** The arguments of [input], read with [layout] (which the input's selector precedes), or null when they do not decode. */

@@ -22,9 +22,9 @@ data class CallSteps(
         /**
          * The steps of the approved call with [selector] and [signature] to [contract] on [chainId], whose decoded arguments are [params]
          * as the sandbox read them. [from] is the signing address, [caller] the address the contract sees as its message sender (the batch
-         * contract inside a batch), and [value] the native amount the call sends. Null when Lensly does not
-         * describe that contract and selector, or the network is not in [registry], so the review shows only the approved meaning and the
-         * raw arguments.
+         * contract inside a batch), and [value] the native amount the call sends. The steps are shown only when the island (FS-660) finds
+         * that they have a line and read or exempt every decoded value. Otherwise, and when no describer or network applies, the call is
+         * shown as [UNREADABLE_CALL] with its raw arguments.
          */
         fun describe(
             registry: Registry,
@@ -36,19 +36,36 @@ data class CallSteps(
             value: BigInteger,
             params: List<DecodedParam>,
             caller: String = from,
-        ): CallSteps? {
-            val network = registry.network(chainId) ?: return null
-            val call = StepCall(registry, network, contract.lowercase(), from.lowercase(), value, params, caller.lowercase())
-            // An approved call whose arguments do not have the shape its entry names warns, and never reaches the sign flow as a crash.
-            return try {
-                UniversalRouterSteps.describe(call, selector.lowercase(), signature)
-                    ?: SwapRouterSteps.describe(call, selector.lowercase(), signature)
-                    ?: ProtocolSteps.describe(call, selector.lowercase(), signature)
-                    ?: BulkerSteps.describe(call, selector.lowercase(), signature)
-                    ?: CowSteps.describe(call, selector.lowercase(), signature)
-            } catch (e: RuntimeException) {
-                CallSteps(emptyList(), listOf(UNREADABLE_CALL))
+        ): CallSteps {
+            val ledger = StepLedger()
+            val steps = registry.network(chainId)?.let { network ->
+                try {
+                    val call = StepCall(
+                        registry,
+                        network,
+                        contract.lowercase(),
+                        from.lowercase(),
+                        value,
+                        params,
+                        caller.lowercase(),
+                        ledger = ledger,
+                    )
+                    UniversalRouterSteps.describe(call, selector.lowercase(), signature)
+                        ?: SwapRouterSteps.describe(call, selector.lowercase(), signature)
+                        ?: ProtocolSteps.describe(call, selector.lowercase(), signature)
+                        ?: BulkerSteps.describe(call, selector.lowercase(), signature)
+                        ?: CowSteps.describe(call, selector.lowercase(), signature)
+                } catch (e: RuntimeException) {
+                    // An approved call whose arguments do not have the shape its entry names is unreadable, not a crash in the sign flow.
+                    null
+                }
             }
+            val verdict = ledger.verdict(
+                described = steps != null,
+                lineCount = steps?.lines?.size ?: 0,
+                warningCount = steps?.warnings?.size ?: 0,
+            )
+            return steps?.takeIf { verdict == 0 } ?: CallSteps(listOf(UNREADABLE_CALL), emptyList())
         }
     }
 }
