@@ -56,7 +56,7 @@ class BitcoinScreenshotTest {
     fun bitcoinReviewWithFeeWarnings() = compose.snapshot("bitcoin_review_fee_warnings") {
         BitcoinReviewAt(
             review = warnedReview().copy(
-                feeWarnings = listOf(BtcWarning.HighFeeRate(285.7, 200), BtcWarning.HighFeeShare(41.7, 10)),
+                feeWarnings = listOf(BtcWarning.HighFeeRate(2_857, 200), BtcWarning.HighFeeShare(417, 10)),
             ),
         )
     }
