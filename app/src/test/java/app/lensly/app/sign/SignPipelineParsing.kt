@@ -33,7 +33,7 @@ private const val ONE_FRAME = 64 * 1024
  */
 fun signFramesOf(ready: Prepared.Ready, key: ByteArray): List<String> {
     val request = appRequestOf(ready.request)
-    val approval = requireNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet()))
+    val approval = requireNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), request.body))
     val path = Path(request.header.signers.single().path.ifEmpty { EvmSigner.singleKeyPath.steps })
     val response = EvmSigner.sign(request, approval, SingleKeyAccess(key.copyOf(), path))
     return partsOf(framesOf(UR(response.urType, response.cbor), DEFAULT_MAX_FRAGMENT))

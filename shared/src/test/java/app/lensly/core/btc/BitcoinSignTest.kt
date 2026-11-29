@@ -55,7 +55,8 @@ class BitcoinSignTest {
             scriptType = "Native segwit",
             from = native.receiveAddress(0),
         )
-        return checkNotNull(Approval.of(review, emptySet()))
+        val body = BtcPsbt.requestBody(BtcPsbt.UR_TYPE, Psbt.write(psbt).toByteArray())
+        return checkNotNull(Approval.of(review, emptySet(), body))
     }
 
     @Test

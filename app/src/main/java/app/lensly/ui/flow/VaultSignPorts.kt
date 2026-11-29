@@ -109,6 +109,9 @@ private const val EVM_UNREADABLE = "This Ethereum request could not be reviewed.
 /** The refusal of an Algorand request that could not be reviewed for a reason other than its rules. Nothing is signed for it. */
 private const val ALGORAND_UNREADABLE = "This Algorand request could not be reviewed. Nothing was signed."
 
+/** The refusal of a request whose bytes are not the ones its approval was given for. Nothing is signed for it (#656). */
+private const val NOT_THE_APPROVED_REQUEST = "This request changed after you approved it. Nothing was signed."
+
 /**
  * Runs one check of a request on its way to a review. A RuntimeException the check throws becomes the refusal [refused] makes of
  * [unreadable], so a check that fails unexpectedly refuses the request and never escapes the sign flow. A cancellation and a
@@ -394,11 +397,13 @@ internal class VaultSignPorts(
     /**
      * Signs the approved request through its app's `SignerApp.sign`, with the wallet's key access scoped to the app's key scopes, so a path outside
      * them throws [KeyScopeViolation] before any key is derived. The seed is zeroed inside [WalletStore.withKeys]. A Bitcoin refusal reads as the
-     * refusal of any other app: its reason is the message.
+     * refusal of any other app: its reason is the message. The request must be the exact bytes [approval] was given for, or nothing is signed and
+     * no key is opened (#656).
      */
     override suspend fun appSign(ready: AppPrepared.Ready, approval: Approval): List<String> = withContext(Dispatchers.Default) {
         val session = holder.openSession() ?: throw WalletUnavailable()
         try {
+            if (!approval.approves(ready.request.body)) throw IllegalArgumentException(NOT_THE_APPROVED_REQUEST)
             val signer = signerOfApp(session, ready.request.header.app) ?: throw IllegalArgumentException(UNKNOWN_REQUEST)
             val response = WalletStore(session).withKeys(ready.walletId) { keys ->
                 signer.sign(ready.request, approval, reviewedKeys(session, ready, ScopedKeyAccess(signer.manifest.keys, keys)))

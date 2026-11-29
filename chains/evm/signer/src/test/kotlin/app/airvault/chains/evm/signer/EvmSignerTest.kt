@@ -191,14 +191,14 @@ class EvmSignerTest {
         val request = AppRequest(requestOf(agentJson(MONAD), MONAD, dataType = DataType.TYPED_DATA).header, body)
         val review = assertIs<EvmReviewResult.Ok>(REVIEWS.review(EvmRequestBody.decode(body), senderOf(KEY))).review
 
-        assertRefusedWithoutSigning(request, tickedApproval(review))
+        assertRefusedWithoutSigning(request, tickedApproval(review, request))
     }
 
     /** A typed request signs when the approved review shows the domain separator and the message hash that it signs, each in full. */
     @Test
     fun aTypedRequestSignsWhenTheReviewShowsTheHashesItSigns() {
         val request = requestOf(agentJson(MONAD), MONAD, dataType = DataType.TYPED_DATA)
-        val approval = tickedApproval(reviewOf(request))
+        val approval = tickedApproval(reviewOf(request), request)
         val typed = typedDataOf(request)
 
         val signature = signatureOf(EvmSigner.sign(request, approval, FakeKeys(KEY)))
@@ -212,7 +212,7 @@ class EvmSignerTest {
     @Test
     fun aTypedRequestSignsOnTheChainItsDomainNamesWhenTheHeaderNamesAnother() {
         val request = requestOf(agentJson(HYPERLIQUID_CHAIN), ARBITRUM, dataType = DataType.TYPED_DATA)
-        val approval = tickedApproval(reviewOf(request))
+        val approval = tickedApproval(reviewOf(request), request)
 
         val signature = signatureOf(EvmSigner.sign(request, approval, FakeKeys(KEY)))
 
@@ -228,7 +228,7 @@ class EvmSignerTest {
             if (row.label == DOMAIN_HASH_LABEL) row.copy(value = DisplayValue.Text(OTHER_HASH, mono = true)) else row
         }
 
-        assertRefusedWithoutSigning(request, tickedApproval(altered))
+        assertRefusedWithoutSigning(request, tickedApproval(altered, request))
     }
 
     /** A review that shows another message hash than the one the request signs is refused, and nothing is signed. */
@@ -239,7 +239,7 @@ class EvmSignerTest {
             if (row.label == MESSAGE_HASH_LABEL) row.copy(value = DisplayValue.Text(OTHER_HASH, mono = true)) else row
         }
 
-        assertRefusedWithoutSigning(request, tickedApproval(altered))
+        assertRefusedWithoutSigning(request, tickedApproval(altered, request))
     }
 
     /** A review without a hash row has nothing to check the signed hash against, so it signs nothing. */
@@ -248,7 +248,7 @@ class EvmSignerTest {
         val request = requestOf(agentJson(MONAD), MONAD, dataType = DataType.TYPED_DATA)
         val missing = reviewOf(request).withRows { row -> row.takeUnless { it.label == MESSAGE_HASH_LABEL } }
 
-        assertRefusedWithoutSigning(request, tickedApproval(missing))
+        assertRefusedWithoutSigning(request, tickedApproval(missing, request))
     }
 
     /** The request as the parser makes it: its body is the parsed request, and its header names the path the request names. */
@@ -270,7 +270,10 @@ class EvmSignerTest {
         return AppRequest(header, EvmRequestBody.encode(EvmRequestParser.parsedOf(request)))
     }
 
-    /** The approval of a review that names [sender] as its From, with no warning to tick. */
+    /**
+     * The approval of a review that names [sender] as its From, with no warning to tick. The review is built by hand for no request, so the approval
+     * names no request bytes: these tests check the signer's own rules, and the sign port checks the request bytes (#656).
+     */
     private fun approvalOf(chainId: Long, sender: String): Approval {
         val chain = ChainId("eip155:$chainId")
         val review = Review(
@@ -283,15 +286,16 @@ class EvmSignerTest {
             warnings = emptyList(),
             coverage = Coverage(decoded = emptySet(), excluded = emptyMap()),
         )
-        return requireNotNull(Approval.of(review, emptySet()))
+        return requireNotNull(Approval.of(review, emptySet(), ByteArray(0)))
     }
 
     /** The review EvmReviewBuilder builds for [request] from the account of [KEY]. */
     private fun reviewOf(request: AppRequest): Review =
         assertIs<EvmReviewResult.Ok>(REVIEWS.review(EvmRequestBody.decode(request.body), senderOf(KEY))).review
 
-    /** The approval of [review] by an owner who ticks every check it names. */
-    private fun tickedApproval(review: Review): Approval = requireNotNull(Approval.of(review, review.checkLabels().toSet()))
+    /** The approval of [review], the review of [request], by an owner who ticks every check it names. */
+    private fun tickedApproval(review: Review, request: AppRequest): Approval =
+        requireNotNull(Approval.of(review, review.checkLabels().toSet(), request.body))
 
     /** The text of the one row named [label] that [approval] shows. */
     private fun shownBy(approval: Approval, label: String): String =

@@ -76,7 +76,7 @@ class AlgorandSignerTest {
     private val approval: Approval = run {
         val algo = assertIs<AlgoSignRequest.Result.Ok>(AlgoSignRequest.decode(requestCbor())).request
         val checked = assertIs<AlgorandRequestCheck.Result.Ok>(AlgorandRequestCheck.check(algo, listOf(SENDER)))
-        assertNotNull(Approval.of(checked.review.toReview(), emptySet()))
+        assertNotNull(Approval.of(checked.review.toReview(), emptySet(), request.body))
     }
 
     /** Key access whose derived key for every path is [derived]. It records each message it signs, so a test sees whether a key was used. */

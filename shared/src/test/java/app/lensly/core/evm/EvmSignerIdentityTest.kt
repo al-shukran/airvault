@@ -157,8 +157,8 @@ class EvmSignerIdentityTest {
         val parsed = EvmRequestParser.parsedOf(request)
         val sender = AccountAddresses.addressOfPrivateKey(key)
         val review = if (dataType == DataType.TYPED_DATA) typedReviewOf(parsed, sender) else reviewOf(chain, sender)
-        val approval = requireNotNull(Approval.of(review, review.checkLabels().toSet()))
         val body = EvmRequestBody.encode(parsed)
+        val approval = requireNotNull(Approval.of(review, review.checkLabels().toSet(), body))
         val keys = ScopedKeyAccess(evmManifest.keys, SingleKeyAccess(key, EvmSigner.singleKeyPath))
         return signatureOf(EvmSigner.sign(AppRequest(header, body), approval, keys).cbor)
     }
