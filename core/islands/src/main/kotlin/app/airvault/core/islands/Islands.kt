@@ -122,6 +122,35 @@ object Islands {
     external fun nextFailures(previous: Int): Int
 
     /**
+     * The wait that the last failure starts, in milliseconds, for the decision packed in [input] (13 longs, laid out as `FailureDelay`
+     * packs them and islands/src/delay.rs unpacks them). A malformed input gives `Long.MAX_VALUE`. The rules are in islands/src/delay.rs.
+     */
+    @JvmStatic
+    external fun failureWaitMs(input: LongArray): Long
+
+    /**
+     * The part of the wait served since the last failure, in milliseconds, for the decision packed in [input] (islands/src/delay.rs). A
+     * malformed input gives `Long.MIN_VALUE`, which reads as a clock set back.
+     */
+    @JvmStatic
+    external fun failureElapsedMs(input: LongArray): Long
+
+    /**
+     * The wait still to run, in milliseconds, for the decision packed in [input] (islands/src/delay.rs): zero when the attempt is not blocked.
+     * A malformed input gives `Long.MAX_VALUE`.
+     */
+    @JvmStatic
+    external fun failureRemainingMs(input: LongArray): Long
+
+    /** The cap in force, in milliseconds: the learning cap while [learningWeek] holds, otherwise [configuredCapMs] (islands/src/delay.rs). */
+    @JvmStatic
+    external fun failureCapMs(learningWeek: Boolean, configuredCapMs: Long): Long
+
+    /** The delay after [failures] consecutive failed checks, in milliseconds (islands/src/delay.rs). */
+    @JvmStatic
+    external fun failureDelayFor(failures: Int, learningWeek: Boolean, configuredCapMs: Long): Long
+
+    /**
      * Whether some key scope on the curve covers the path, as `ScopedKeyAccess` decides it. [curve] is the curve's code, [path] the
      * steps in BIP-32 form (bit 31 set when hardened), and [scopes] the prefixes in the flat form of islands/src/scope.rs. The proof
      * there states its bounds.
