@@ -15,6 +15,27 @@ object Islands {
     /** Bit 1 of [btcFeeWarnings]: the fee share is above the limit. */
     const val HIGH_FEE_SHARE = 2
 
+    /** The result of [acceptRequest] and [acceptResponse] for an accepted message: no reason is set. */
+    const val ACCEPT = 0
+
+    /** Bit 0 of [acceptRequest]: the request names another wallet than this one. */
+    const val DIFFERENT_WALLET = 1
+
+    /** Bit 1 of [acceptRequest]: the derivation path names no account of this wallet. */
+    const val UNKNOWN_ACCOUNT = 2
+
+    /** Bit 2 of [acceptRequest]: the address the request names is not the address of its account. */
+    const val ADDRESS_MISMATCH = 4
+
+    /** Bit 0 of [acceptResponse]: the signature answers another request. */
+    const val OTHER_REQUEST = 1
+
+    /** Bit 1 of [acceptResponse]: the signature does not verify over the bytes it signs. */
+    const val BAD_SIGNATURE = 2
+
+    /** Bit 2 of [acceptResponse]: the signer is not the paired account. */
+    const val NOT_PAIRED_ACCOUNT = 4
+
     /** The answer of [beforePassword] and [afterWrongTry] that lets the attempt go on. */
     const val PROCEED = 0
 
@@ -44,6 +65,20 @@ object Islands {
      */
     @JvmStatic
     external fun btcFeeWarnings(rate: Int, share: Int, fee: Long, paid: Long, vsize: Long): Int
+
+    /**
+     * Whether a sign request on Lensly is accepted: [ACCEPT], or the reasons [DIFFERENT_WALLET], [UNKNOWN_ACCOUNT] and
+     * [ADDRESS_MISMATCH]. The rule is in islands/src/transport.rs. A fact that does not apply to a chain is passed as true.
+     */
+    @JvmStatic
+    external fun acceptRequest(walletMatches: Boolean, accountKnown: Boolean, addressMatches: Boolean): Int
+
+    /**
+     * Whether a signature that answers a request on Lumio is accepted: [ACCEPT], or the reasons [OTHER_REQUEST], [BAD_SIGNATURE] and
+     * [NOT_PAIRED_ACCOUNT]. The rule is in islands/src/transport.rs. A fact that does not apply to a chain is passed as true.
+     */
+    @JvmStatic
+    external fun acceptResponse(answersThisRequest: Boolean, signatureVerifies: Boolean, signerIsPairedAccount: Boolean): Int
 
     /**
      * Before the password is checked: [ERASE] when the header or the key file does not verify, or when [failures] is the tamper count;
