@@ -43,7 +43,7 @@ Every field of the bytes a signature covers is shown in a row of the review, or 
 
 Each chain's decoded set should hold every field its signed bytes carry. Only the Bitcoin case has a test of the fields themselves:
 
-- Bitcoin: `BitcoinReviewTest.theVersionAndEachInputsPreviousOutputAndSighashAreDecodedAndExcluded` checks that the version and each input's previous output and sighash type are decoded and excluded, and that removing the exclusions blocks the review.
+- Bitcoin: `BitcoinReviewTest.theVersionAndEachInputsPreviousOutputSighashAndScriptAreDecodedAndExcluded` checks that the version and each input's previous output and sighash type are decoded and excluded, and that removing the exclusions blocks the review. `BtcSignedBytesFromReviewTest` (`shared/src/test/java/app/lensly/core/btc/BtcSignedBytesFromReviewTest.kt`) checks the Bitcoin decoded set against real PSBT bytes: every field a signed digest commits to is shown or excluded, the spent script included, and removing any one exclusion blocks the review.
 - EVM (`EvmReviewTest`, `EvmTypedReviewTest`), Solana (`SolanaReviewRowsTest`, `SolanaOriginTest`) and Algorand (`AlgorandReviewTest`) check that every decoded field of their reviews is shown or excluded. They do not check that the decoded set equals the signed fields.
 
 ### Traceability
@@ -56,13 +56,14 @@ Each chain's decoded set should hold every field its signed bytes carry. Only th
 | INV-1 | `adding_a_shown_id_never_raises_the_count` (nightly), `adding_an_excluded_id_never_raises_the_count` (nightly) | `islands/src/coverage.rs` |
 | INV-2 | `a_decoded_id_nothing_covers_makes_the_count_positive` (nightly) | `islands/src/coverage.rs` |
 | The Kotlin decision | `CoverageUncoveredTest`, `ReviewCoverageTest` | `core/model/src/main/kotlin/app/airvault/core/model/Review.kt` (`uncoveredCount`, `checked`) |
-| The Bitcoin fields (P1 chain set) | `BitcoinReviewTest.theVersionAndEachInputsPreviousOutputAndSighashAreDecodedAndExcluded` | `chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BitcoinReview.kt` (`decodedFields`, `excludedFields`) |
+| The Bitcoin fields (P1 chain set) | `BitcoinReviewTest.theVersionAndEachInputsPreviousOutputSighashAndScriptAreDecodedAndExcluded`, `BtcSignedBytesFromReviewTest` | `chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BitcoinReview.kt` (`decodedFields`, `excludedFields`) |
 
 ### Assumptions
 
 - Kotlin gives one number to each field of one review, and the same field gets the same number in all three lists (`Review.uncoveredCount`, tested by `ReviewCoverageTest`).
 - The JNI array reads pass the three lists unchanged (islands/src/jni.rs). They are tested, not proved, and the function-table indexes they use are those of the JDK's `jni.h`.
 - The Bitcoin sighash exclusion holds because the signer refuses every sighash type other than ALL (DEFAULT on taproot) for each input it signs, and signs only inputs it owns (`BtcSigner.review` and `BtcSigner.sign`). The refusal is tested by `BtcSignerRefusalTest.sighashOtherThanAllIsRefusedForAnOwnedInput`, not proved.
+- The Bitcoin spent-script exclusion holds because the signer signs an owned input only when its spent script is the script of the account's own key at its derivation path (`BtcSigner.ownerOf`, which runs before any signature is made), and it signs no input the wallet does not own (`BtcSigner.sign`). A nested input's redeem script is fixed by its spent script, which commits to it by hash. The exclusion is tested by `BtcSignedBytesFromReviewTest`, not proved.
 
 ### Trusted Base
 
@@ -75,14 +76,23 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 ### Status
 
-The coverage decision is proved: six harnesses over lists of at most four numbers, run nightly and not in the PR gate. The chain decoded sets are tested, not proved. The Bitcoin gap of #1816 is fixed: the version, each input's previous output and each input's sighash type are decoded, and each is excluded with a reason.
+The coverage decision is proved: six harnesses over lists of at most four numbers, run nightly and not in the PR gate. The chain decoded sets are tested, not proved. The Bitcoin gap of #1816 is fixed: the version, each input's previous output and each input's sighash type are decoded, and each is excluded with a reason. The spent script of each input is decoded too and excluded with a reason, which closes the gap of #1838.
 
 The signed bytes are rebuilt from the covered fields for every fixture of these tests:
 
 - Algorand, `AlgoSignedBytesFromReviewTest` (`shared/src/test/java/app/lensly/core/algorand/AlgoSignedBytesFromReviewTest.kt`): the py-algorand-sdk vectors, and two transactions the review tests build (a payment with a lease, a group, a note and a close-to, and an opt-in with a lease and a group). The four vectors the review refuses are checked against their refusal reasons.
 - EVM, `EvmSignedBytesFromReviewTest` (`chains/evm/signer/src/test/kotlin/app/airvault/chains/evm/signer/EvmSignedBytesFromReviewTest.kt`): legacy, EIP-2930 and EIP-1559 transfers, the seven decoded calls, and an unknown call under the Warn policy.
+- Solana, `SolanaSignedBytesFromReviewTest` (`shared/src/test/java/app/lensly/core/solana/SolanaSignedBytesFromReviewTest.kt`, encoder `SolanaTestEncoder` beside it): the ten reviewed vectors of `vectors/solana` that the review tests use, covering a SOL transfer, SPL and Token-2022 transfers, a compute-budget and priority-fee message, a v0 message, an unknown program and a maximum-size message. The two v0 vectors that send to a lookup-table account are refused by design, and the test checks that refusal. Every signed field of each message is shown by a row or excluded with its reason. The exclusions, each with its reason in `SolanaReview.kt`, are: the version byte (same meaning, encoding only); the two read-only header counts and each account's writable flag (these decide only whether an account may be written; the shown program, data and accounts decide what each instruction does, so another flag either makes the transaction fail or leaves its effect unchanged; it cannot change where value goes); an account no instruction uses; the key table order and the instruction indices (each key is shown by address in its row or is excluded under its own reason; the order only encodes which key a row names); a v0 message's lookup structure (each slot is shown by table and index); an instruction's kind and layout (its row names the kind); the sysvar accounts of the nonce instructions (the decoder reads them only as those sysvars); and the System and token program accounts of an associated token account create (the decoder reads the create only with those). The writable flags and the read-only counts are the exclusion for owner review. A test flips one signer from writable to read-only on a constructed TransferChecked and checks that the rows stay identical, and another removes each exclusion in turn and checks that the review blocks the request.
 
-Not yet tested: EVM multicalls, registry steps, personal messages and typed data; Solana, whose signer has no message encoder; and Bitcoin, whose review tests carry no signed bytes and whose decoded set has no spent script.
+- Bitcoin, `BtcSignedBytesFromReviewTest` (`shared/src/test/java/app/lensly/core/btc/BtcSignedBytesFromReviewTest.kt`): eight PSBTs parsed from real bytes, one per Script Type with and without the previous transaction, and a request with two owned inputs and a foreign input. The digest of each owned input, rebuilt from the values on covered paths alone, equals the digest the signer passes to its keys.
+
+The Bitcoin exclusions, each with its reason in `BitcoinReview.kt`:
+
+- the version (`VERSION_REASON`), the previous output (`PREVOUT_REASON`) and the sighash type (`SIGHASH_REASON`) of every input;
+- the spent script of an owned input (`OWNED_SCRIPT_REASON`): the signer signs it only when the script is the account's own key script;
+- the spent script of a foreign input (`FOREIGN_SCRIPT_REASON`): the wallet does not sign that input.
+
+Not yet tested: EVM multicalls, registry steps, personal messages and typed data. Bitcoin's non-default sighash types are refused for owned inputs (`BtcRefusal.SighashNotAll`), so no signed fixture carries one.
 
 ## FS-656-P2 Row Values
 

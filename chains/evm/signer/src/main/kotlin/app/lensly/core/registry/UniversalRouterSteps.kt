@@ -1,7 +1,6 @@
 package app.lensly.core.registry
 
 import app.airvault.abi.AbiDecoder
-import app.airvault.abi.AbiValue
 import app.airvault.abi.CallDecode
 import app.airvault.abi.WhitelistParam
 import app.airvault.chains.evm.signer.ContractCall
@@ -30,6 +29,10 @@ internal object UniversalRouterSteps {
     private const val ALLOW_REVERT_NOTE = " (if it fails, the rest of the batch still runs)"
     private const val SELECTOR_BYTES = 4
     private const val SWAP_OUTPUT = "pays the swap output to"
+    private const val DEADLINE_REASON = "The router checks the deadline before it runs the commands, so the steps do not show it."
+    private const val PERMIT_SIGNATURE_REASON = "Permit2 checks the signature against the permit, so the steps do not show it."
+    private const val PERMIT_NONCE_REASON = "Permit2 checks the nonce against its stored nonce, so the steps do not show it."
+    private const val SIG_DEADLINE_REASON = "Permit2 checks the signature deadline when the permit is used, so the steps do not show it."
 
     /** CONTRACT_BALANCE in ActionConstants: an amount that means the whole balance the router holds. */
     private val CONTRACT_BALANCE: BigInteger = BigInteger.ONE.shiftLeft(255)
@@ -70,6 +73,7 @@ internal object UniversalRouterSteps {
     fun describe(call: StepCall, selector: String, signature: String): CallSteps? {
         val dialect = DEPLOYMENTS[call.chainId to call.contract] ?: return null
         if (selector != EXECUTE_SELECTOR || signature != EXECUTE_SIGNATURE) return null
+        call.exempt(2, DEADLINE_REASON)
         val commands = call.bytes(0)
         val inputs = call.items(1).map { it.bytes() }
         if (commands.size != inputs.size) {
@@ -115,10 +119,12 @@ internal object UniversalRouterSteps {
             )
         }
         // A known command whose input does not decode is shown as raw input too, and it warns the same way.
-        val step = try {
-            decode(type, input, call)
-        } catch (e: RuntimeException) {
-            null
+        val step = call.ledger.nested {
+            try {
+                decode(type, input, call)
+            } catch (e: RuntimeException) {
+                null
+            }
         }
         return step ?: CallSteps(
             listOf("Command $command could not be read: raw input 0x${input.toHex()}"),
@@ -146,7 +152,7 @@ internal object UniversalRouterSteps {
     }
 
     private fun v3Swap(input: ByteArray, call: StepCall, exactIn: Boolean): CallSteps? {
-        val values = read(input, if (exactIn) V3_EXACT_IN else V3_EXACT_OUT) ?: return null
+        val values = read(input, call, if (exactIn) V3_EXACT_IN else V3_EXACT_OUT) ?: return null
         val route = v3Route(values[3].bytes()) ?: return null
         val recipient = values[0].address()
         val amount = values[1].word()
@@ -177,7 +183,7 @@ internal object UniversalRouterSteps {
     }
 
     private fun v2Swap(input: ByteArray, call: StepCall, exactIn: Boolean): CallSteps? {
-        val values = read(input, if (exactIn) V2_EXACT_IN else V2_EXACT_OUT) ?: return null
+        val values = read(input, call, if (exactIn) V2_EXACT_IN else V2_EXACT_OUT) ?: return null
         val path = values[3].items().map { it.address() }
         if (path.size < 2) return null
         val recipient = values[0].address()
@@ -199,7 +205,7 @@ internal object UniversalRouterSteps {
     }
 
     private fun permit2Transfer(input: ByteArray, call: StepCall): CallSteps? {
-        val values = read(input, PERMIT2_TRANSFER) ?: return null
+        val values = read(input, call, PERMIT2_TRANSFER) ?: return null
         val token = values[0].address()
         val recipient = values[1].address()
         val amount = values[2].word()
@@ -209,25 +215,30 @@ internal object UniversalRouterSteps {
     }
 
     private fun permitBatch(input: ByteArray, call: StepCall): CallSteps? {
-        val values = read(input, PERMIT2_BATCH) ?: return null
+        val values = read(input, call, PERMIT2_BATCH) ?: return null
         // The batch is (details, spender, sigDeadline), and each detail is (token, amount, expiration, nonce).
         val batch = values[0].items()
+        batch[2].exempt(SIG_DEADLINE_REASON)
+        values[1].exempt(PERMIT_SIGNATURE_REASON)
         return permitSteps(call, batch[1].address(), batch[0].items().map { it.items() })
     }
 
     private fun permitSingle(input: ByteArray, call: StepCall): CallSteps? {
-        val values = read(input, PERMIT2_SINGLE) ?: return null
+        val values = read(input, call, PERMIT2_SINGLE) ?: return null
         // The single permit is (details, spender, sigDeadline), and the details are (token, amount, expiration, nonce).
         val single = values[0].items()
+        single[2].exempt(SIG_DEADLINE_REASON)
+        values[1].exempt(PERMIT_SIGNATURE_REASON)
         return permitSteps(call, single[1].address(), listOf(single[0].items()))
     }
 
     /** One approval line per permit detail. An amount that [ContractCall.isUnlimited] reads as unlimited warns. */
-    private fun permitSteps(call: StepCall, spender: String, details: List<List<AbiValue>>): CallSteps {
+    private fun permitSteps(call: StepCall, spender: String, details: List<List<StepValue>>): CallSteps {
         val who = if (spender == call.contract) "the Universal Router" else shortAddress(spender)
         val lines = ArrayList<String>()
         val warnings = ArrayList<String>()
         details.forEach { detail ->
+            detail[3].exempt(PERMIT_NONCE_REASON)
             val token = detail[0].address()
             val amount = detail[1].word()
             val until = untilText(detail[2].word())
@@ -243,7 +254,7 @@ internal object UniversalRouterSteps {
     }
 
     private fun sweep(input: ByteArray, call: StepCall): CallSteps? {
-        val values = read(input, TOKEN_RECIPIENT_AMOUNT) ?: return null
+        val values = read(input, call, TOKEN_RECIPIENT_AMOUNT) ?: return null
         val token = values[0].address()
         val recipient = values[1].address()
         val minimum = values[2].word()
@@ -254,7 +265,7 @@ internal object UniversalRouterSteps {
     }
 
     private fun transfer(input: ByteArray, call: StepCall): CallSteps? {
-        val values = read(input, TOKEN_RECIPIENT_AMOUNT) ?: return null
+        val values = read(input, call, TOKEN_RECIPIENT_AMOUNT) ?: return null
         val token = values[0].address()
         val recipient = values[1].address()
         val name = call.recipientName(recipient)
@@ -271,7 +282,7 @@ internal object UniversalRouterSteps {
     }
 
     private fun payPortion(input: ByteArray, call: StepCall): CallSteps? {
-        val values = read(input, TOKEN_RECIPIENT_AMOUNT) ?: return null
+        val values = read(input, call, TOKEN_RECIPIENT_AMOUNT) ?: return null
         val token = values[0].address()
         val recipient = values[1].address()
         val bips = values[2].word()
@@ -282,7 +293,7 @@ internal object UniversalRouterSteps {
     }
 
     private fun wrapEth(input: ByteArray, call: StepCall): CallSteps? {
-        val values = read(input, RECIPIENT_AMOUNT) ?: return null
+        val values = read(input, call, RECIPIENT_AMOUNT) ?: return null
         val recipient = values[0].address()
         val amount = values[1].word()
         val what = if (amount == CONTRACT_BALANCE) {
@@ -307,7 +318,7 @@ internal object UniversalRouterSteps {
     }
 
     private fun unwrapWeth(input: ByteArray, call: StepCall): CallSteps? {
-        val values = read(input, RECIPIENT_AMOUNT) ?: return null
+        val values = read(input, call, RECIPIENT_AMOUNT) ?: return null
         val recipient = values[0].address()
         val minimum = values[1].word()
         val least = if (minimum.signum() == 0) "" else " (at least ${call.wrappedAmount(minimum)})"
@@ -320,7 +331,7 @@ internal object UniversalRouterSteps {
     }
 
     private fun permit2TransferBatch(input: ByteArray, call: StepCall): CallSteps? {
-        val values = read(input, PERMIT2_TRANSFER_BATCH) ?: return null
+        val values = read(input, call, PERMIT2_TRANSFER_BATCH) ?: return null
         // Each detail is (from, to, amount, token). Permit2 takes the recipient as it is, so it is not mapped as the router's flags are.
         val details = values[0].items().map { it.items() }
         if (details.isEmpty()) return CallSteps(listOf("Transfer nothing via Permit2"), emptyList())
@@ -336,7 +347,7 @@ internal object UniversalRouterSteps {
     }
 
     private fun balanceCheck(input: ByteArray, call: StepCall): CallSteps? {
-        val values = read(input, BALANCE_CHECK) ?: return null
+        val values = read(input, call, BALANCE_CHECK) ?: return null
         val owner = call.who(values[0].address())
         val token = values[1].address()
         val minimum = values[2].word()
@@ -352,10 +363,13 @@ internal object UniversalRouterSteps {
         return notes.joinToString("") { ", $it" }
     }
 
-    /** The inputs of a command, read with [layout]. The selector the decoder expects is four zero bytes. Null when they do not decode. */
-    private fun read(input: ByteArray, layout: List<WhitelistParam>): List<AbiValue>? {
+    /**
+     * The inputs of a command, read with [layout] and registered in the ledger of [call]. The selector the decoder expects is four zero
+     * bytes. Null when they do not decode.
+     */
+    private fun read(input: ByteArray, call: StepCall, layout: List<WhitelistParam>): List<StepValue>? {
         val calldata = ByteArray(SELECTOR_BYTES) + input
-        return (AbiDecoder.decode(calldata, layout) as? CallDecode.Ok)?.params?.map { it.value }
+        return (AbiDecoder.decode(calldata, layout) as? CallDecode.Ok)?.let { call.ledger.register(it.params) }
     }
 
     private fun params(vararg fields: Pair<String, String>): List<WhitelistParam> =

@@ -233,7 +233,7 @@ class SwapRouterStepsTest {
     }
 
     @Test
-    fun aSwapWithAPriceLimitIsNotReadAndWarns() {
+    fun aSwapWithAPriceLimitWarnsAsUnreadable() {
         // The USDT to USDC swap of the vector, with a price limit set. The limit can stop the swap before its amount is spent.
         val args = singlePoolArgs(
             USDT,
@@ -254,7 +254,7 @@ class SwapRouterStepsTest {
     }
 
     @Test
-    fun aFeeWiderThanAUint24IsNotReadAndWarns() {
+    fun aFeeWiderThanAUint24WarnsAsUnreadable() {
         val args = singlePoolArgs(
             USDT,
             USDC,
@@ -269,6 +269,7 @@ class SwapRouterStepsTest {
             CallSteps.describe(STEP_REGISTRY, 1, SWAP_ROUTER, EXACT_INPUT_SINGLE, EXACT_INPUT_SINGLE_SIG, SENDER_EXACT_INPUT_SINGLE, BigInteger.ZERO, args),
         )
 
+        assertEquals(emptyList(), steps.lines)
         assertEquals(listOf(UNREADABLE_CALL), steps.warnings)
     }
 
@@ -340,7 +341,7 @@ class SwapRouterStepsTest {
     }
 
     @Test
-    fun aSignatureOtherThanTheApprovedOneIsNotDescribed() {
+    fun aSignatureOtherThanTheApprovedOneIsShownAsUnreadable() {
         // The flattened form of exactInputSingle is not the approved signature, so Lensly does not describe the call.
         val args = singlePoolArgs(
             USDT,
@@ -352,7 +353,8 @@ class SwapRouterStepsTest {
             BigInteger.ZERO,
         )
 
-        assertNull(
+        assertEquals(
+            listOf(UNREADABLE_CALL),
             CallSteps.describe(
                 STEP_REGISTRY,
                 1,
@@ -362,12 +364,12 @@ class SwapRouterStepsTest {
                 SENDER_EXACT_INPUT_SINGLE,
                 BigInteger.ZERO,
                 args,
-            ),
+            ).lines,
         )
     }
 
     @Test
-    fun aCallToAnotherContractWithTheSameSelectorIsNotDescribed() {
+    fun aCallToAnotherContractWithTheSameSelectorIsShownAsUnreadable() {
         val args = singlePoolArgs(
             USDT,
             USDC,
@@ -378,7 +380,8 @@ class SwapRouterStepsTest {
             BigInteger.ZERO,
         )
 
-        assertNull(
+        assertEquals(
+            listOf(UNREADABLE_CALL),
             CallSteps.describe(
                 STEP_REGISTRY,
                 1,
@@ -388,7 +391,7 @@ class SwapRouterStepsTest {
                 SENDER_EXACT_INPUT_SINGLE,
                 BigInteger.ZERO,
                 args,
-            ),
+            ).lines,
         )
     }
 

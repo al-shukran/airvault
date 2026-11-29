@@ -41,6 +41,11 @@ private const val NO_ADDRESS_NOTE = "No address. The script is not paid to an ad
 private const val VERSION_REASON = "the version does not change the amounts or where they go"
 private const val PREVOUT_REASON = "the previous output names the coin the input spends, and its amount is shown"
 private const val SIGHASH_REASON = "Lensly signs only with the standard signature type, which covers all inputs and outputs"
+private const val OWNED_SCRIPT_REASON =
+    "the signer signs this input only when its spent script is this account's own key script, so the reviewed account fixes it"
+private const val FOREIGN_SCRIPT_REASON =
+    "this wallet does not sign it; a script other than the real one makes the signature invalid rather than changing what it pays " +
+        "(BIP-341 sha_scriptpubkeys / the input's own signer)"
 private const val OP_RETURN_OPCODE: Byte = 0x6a
 private const val OP_PUSHDATA1_OPCODE: Byte = 0x4c
 private const val OP_PUSHDATA2_OPCODE: Byte = 0x4d
@@ -107,12 +112,12 @@ private fun BtcReview.sentence(from: String): SummaryPart {
  */
 private fun BtcReview.facts(): List<ReviewRow> {
     val fee = feeSats
-    val rate = feeRateSatPerVb
+    val rate = feeRateTenths
     val total = totalSats()
     val change = changeBackSats()
     return listOf(
         ReviewRow("Network Fee", fee?.let(::amount) ?: DisplayValue.Text("Unknown"), FEE),
-        ReviewRow("Fee Rate", DisplayValue.Text(rate?.let { String.format(Locale.ROOT, "%.1f sat/vB", it) } ?: "Unknown"), FEE_RATE),
+        ReviewRow("Fee Rate", DisplayValue.Text(rate?.let { "${tenthsText(it)} sat/vB" } ?: "Unknown"), FEE_RATE),
         ReviewRow("Total", total?.let(::amount) ?: DisplayValue.Text("Unknown"), TOTAL),
         ReviewRow("Change Back", if (change > 0) amount(change) else DisplayValue.Text("None"), CHANGE),
     )
@@ -181,8 +186,8 @@ private fun inputNotes(input: BtcReviewInput): List<String> = buildList {
 }
 
 /**
- * The fields the parser read from this request: the version, each input's previous output, amount, sequence and sighash type, each
- * output's amount and its address or, with no address, its script, and the locktime.
+ * The fields the parser read from this request: the version, each input's previous output, amount, sequence, sighash type and spent script,
+ * each output's amount and its address or, with no address, its script, and the locktime.
  */
 private fun BtcReview.decodedFields(): Set<FieldPath> = buildSet {
     add(VERSION)
@@ -191,6 +196,7 @@ private fun BtcReview.decodedFields(): Set<FieldPath> = buildSet {
         add(inputField(it.index, "amount"))
         add(inputField(it.index, "sequence"))
         add(inputField(it.index, "sighash"))
+        add(inputField(it.index, "script"))
     }
     outputs.forEach { output ->
         add(outputField(output.index, "amount"))
@@ -200,14 +206,16 @@ private fun BtcReview.decodedFields(): Set<FieldPath> = buildSet {
 }
 
 /**
- * The decoded fields that no row shows, with the reason each one is not shown. The version, each previous output and each sighash type are
- * in the signed bytes, and the reasons say what the owner needs to know about them.
+ * The decoded fields that no row shows, with the reason each one is not shown. The version, each previous output, each sighash type
+ * and each spent script are in the signed bytes, and the reasons say what the owner needs to know about them. An owned input's spent
+ * script is the account's own script; a foreign input's is one the wallet does not sign.
  */
 private fun BtcReview.excludedFields(): Map<FieldPath, String> = buildMap {
     put(VERSION, VERSION_REASON)
     inputs.forEach {
         put(inputField(it.index, "prevout"), PREVOUT_REASON)
         put(inputField(it.index, "sighash"), SIGHASH_REASON)
+        put(inputField(it.index, "script"), if (it.ownerPath != null) OWNED_SCRIPT_REASON else FOREIGN_SCRIPT_REASON)
     }
 }
 
@@ -292,10 +300,10 @@ fun warningText(warning: BtcWarning): String = when (warning) {
     is BtcWarning.UnknownChange ->
         "${warning.count} output(s) name a key of this wallet but do not pay this account's change. Check where they go."
     is BtcWarning.HighFeeRate ->
-        "The fee rate is ${String.format(Locale.ROOT, "%.1f", warning.satPerVb)} sat/vB, above your limit of " +
+        "The fee rate is ${tenthsText(warning.satPerVbTenths)} sat/vB, above your limit of " +
             "${warning.thresholdSatPerVb} sat/vB."
     is BtcWarning.HighFeeShare ->
-        "The fee is ${String.format(Locale.ROOT, "%.1f", warning.percent)}% of the amount sent to others, above your limit " +
+        "The fee is ${tenthsText(warning.percentTenths)}% of the amount sent to others, above your limit " +
             "of ${warning.thresholdPercent}%."
     is BtcWarning.DustOutputs ->
         "${warning.count} output(s) pay less than $DUST_LIMIT_SATS sats, the dust limit. The network may not relay them."
@@ -304,6 +312,9 @@ fun warningText(warning: BtcWarning): String = when (warning) {
         "Input ${warning.index} (${outPointText(warning.outPoint)}) is marked as carrying an inscription or rune. Spending it may burn it."
     is BtcWarning.RiskUnchecked -> "Inputs were not checked for inscriptions or runes."
 }
+
+/** Tenths as the review writes them: 2001 is "200.1". Whole numbers only, so no decimal rounding happens here. */
+internal fun tenthsText(tenths: Long): String = "${tenths / 10}.${tenths % 10}"
 
 /** The point a locktime holds the transaction until: "block N" for a block height, else the UTC date and time of a Unix time. */
 internal fun lockTimePoint(lockTime: Long): String =

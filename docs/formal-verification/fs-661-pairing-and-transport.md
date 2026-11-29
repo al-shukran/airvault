@@ -8,7 +8,7 @@
 
 #661 asks for four properties. Here is each one, as the code checks it.
 
-- **P1, read-back.** A pairing decodes to the pairing that was encoded. The codec is Kotlin with Brotli compression, which is outside a Kani proof. It is tested: `PairingCodecTest` round-trips fixed pairings and, as a property, 100 generated pairings (`generatedPairingsDecodeToWhatWasEncoded`), and `PairImportRoundTripTest` round-trips the import of a pairing on Lumio.
+- **P1, read-back.** A pairing decodes to the pairing that was encoded. The codec is Kotlin with Brotli compression, which is outside a Kani proof. It is tested: `PairingCodecTest` round-trips fixed pairings and, as a property, 100 generated pairings (`generatedPairingsDecodeToWhatWasEncoded`), `PairImportRoundTripTest` round-trips the import of a pairing on Lumio, and, as a property over 200 generated pairings, `PairReadBackPropertyTest` reads each one back through Lumio's import and wallet records.
 - **P2, a message from a different pairing is rejected.** On Lensly, a sign request is refused when it names another wallet, an account the wallet does not have, or an address that is not the account's. On Lumio, a signature is refused when it is not by the paired account, which for Bitcoin means that it spends the account's coins. The acceptance rule is proved, and each chain's facts are tested.
 - **P3, a changed or forged message is rejected.** On Lumio, a signature is refused when it answers another request, or does not verify over the bytes it signs. For Bitcoin, the previous outputs it carries must also be the coins of the plan, so a signature over a forged amount or script is refused. The acceptance rule is proved, and the cases are tested.
 - **P4, no message is accepted without the pairing it claims to belong to.** Lumio builds each send plan from its stored pair record, and checks each response against that plan only. A wallet with no record has no plan, so it cannot start a send. This is structural. It is not proved. It is tested as a generated property at each acceptance point, for the pairing each one checks (see Status).
@@ -55,7 +55,7 @@ Each invariant holds for every input.
 
 - Kani bit-precise bounded model checking. The island has no loops, so the check is complete for every input.
 - Command: `cd islands && cargo kani`. CI: the `kani` step of pr-ok, which runs when `islands/` changes.
-- Supporting evidence, which is not proof: the per-chain tests. On Lumio, `EvmSendTest`, `SolanaSendTest`, `AlgorandSendTest` and `BtcSendRoundTripTest` (the rejections of another request, of a signature by another key, and, for Bitcoin, of a previous output of another amount and of another account's script). On Lensly, `SignPipelineTest` and `VaultSignPortsTest` (another wallet, another address, an unknown account), and `BtcSendRoundTripTest` for the Bitcoin selection. The round trips are `PairingCodecTest` and `PairImportRoundTripTest`.
+- Supporting evidence, which is not proof: the per-chain tests. On Lumio, `EvmSendTest`, `SolanaSendTest`, `AlgorandSendTest` and `BtcSendRoundTripTest` (the rejections of another request, of a signature by another key, and, for Bitcoin, of a previous output of another amount and of another account's script). On Lensly, `SignPipelineTest` and `VaultSignPortsTest` (another wallet, another address, an unknown account), and `BtcSendRoundTripTest` for the Bitcoin selection. The round trips are `PairingCodecTest`, `PairImportRoundTripTest` and `PairReadBackPropertyTest`.
 
 ### Traceability
 

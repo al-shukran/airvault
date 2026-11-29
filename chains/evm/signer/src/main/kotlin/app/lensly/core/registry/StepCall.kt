@@ -1,8 +1,6 @@
 package app.lensly.core.registry
 
-import app.airvault.abi.AbiValue
 import app.airvault.abi.DecodedParam
-import app.airvault.abi.hexBytesOrNull
 import app.airvault.chains.evm.signer.MULTICALL3_ADDRESS
 import app.airvault.core.model.AddressGroups
 import app.lensly.core.wallet.toHex
@@ -22,7 +20,6 @@ internal const val MSG_SENDER = "0x0000000000000000000000000000000000000001"
 internal const val ADDRESS_THIS = "0x0000000000000000000000000000000000000002"
 
 private const val ADDRESS_BYTES = 20
-private const val ADDRESS_HEX = 40
 
 private val UNTIL: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'").withZone(ZoneOffset.UTC)
 private val MAX_INSTANT_SECONDS: BigInteger = BigInteger.valueOf(Instant.MAX.epochSecond)
@@ -62,18 +59,6 @@ internal fun groupDigits(decimal: String): String {
 /** [bips] basis points as a percentage, such as 0.5% for 50. */
 internal fun percentOf(bips: BigInteger): String = Amounts.format(bips, 2) + "%"
 
-/** A word read as an unsigned number. */
-internal fun AbiValue.word(): BigInteger = BigInteger((this as AbiValue.Word).hex, 16)
-
-/** A word read as an address, in lowercase 0x form. */
-internal fun AbiValue.address(): String = "0x" + (this as AbiValue.Word).hex.takeLast(ADDRESS_HEX)
-
-/** The fields of a tuple, or the items of an array. */
-internal fun AbiValue.items(): List<AbiValue> = (this as AbiValue.Items).items
-
-/** The bytes of a bytes value. */
-internal fun AbiValue.bytes(): ByteArray = checkNotNull(hexBytesOrNull((this as AbiValue.Dynamic).hex)) { "not bytes" }
-
 /** The bytes of a Uniswap v3 path or the like, read as the address at [at]. */
 internal fun ByteArray.addressAt(at: Int): String = "0x" + copyOfRange(at, at + ADDRESS_BYTES).toHex()
 
@@ -92,10 +77,15 @@ internal class StepCall(
     val contract: String,
     val from: String,
     val sent: BigInteger,
-    private val params: List<DecodedParam>,
+    params: List<DecodedParam>,
     val caller: String = from,
     private val held: MutableMap<String, BigInteger?> = LinkedHashMap(),
+    /** The ledger the values of [params] are registered in, which the steps read (FS-660). A call inside this one shares it. */
+    val ledger: StepLedger = StepLedger(),
 ) {
+    /** The values of [params], registered in [ledger] when the call is built. */
+    private val values: List<StepValue> = ledger.register(params)
+
     init {
         // The native coin sent with the call is in the router until a step spends or takes it out. A call inside it sends none.
         if (sent.signum() > 0) held[NATIVE_COIN] = sent
@@ -106,15 +96,21 @@ internal class StepCall(
     /** The wrapped native coin's symbol, such as WETH on Ethereum: W and the native symbol. */
     val wrappedSymbol: String get() = "W${network.nativeSymbol}"
 
-    fun uint(index: Int): BigInteger = params[index].value.word()
+    fun uint(index: Int): BigInteger = values[index].word()
 
-    fun address(index: Int): String = params[index].value.address()
+    fun address(index: Int): String = values[index].address()
 
-    fun bool(index: Int): Boolean = params[index].value.word() == BigInteger.ONE
+    fun bool(index: Int): Boolean = values[index].bool()
 
-    fun bytes(index: Int): ByteArray = params[index].value.bytes()
+    fun bytes(index: Int): ByteArray = values[index].bytes()
 
-    fun items(index: Int): List<AbiValue> = params[index].value.items()
+    fun items(index: Int): List<StepValue> = values[index].items()
+
+    /** Leaves the value at [index] unshown, for [reason]: the steps do not read it, and the reason says why that is right. */
+    fun exempt(index: Int, reason: String) = values[index].exempt(reason)
+
+    /** Leaves the values at [indices] unshown, for [reason]. */
+    fun exempt(indices: IntRange, reason: String) = indices.forEach { values[it].exempt(reason) }
 
     /** The name of [token]: the native symbol for the zero address, the registered symbol, or the short address when unregistered. */
     fun symbolOf(token: String): String = if (token == NATIVE_COIN) {
@@ -234,7 +230,7 @@ internal class StepCall(
     fun checked(steps: CallSteps): CallSteps = steps.copy(leavesInRouter = leavesInRouter)
 
     /** A call the same contract makes with [params], sharing what the steps so far left in the router. */
-    fun inner(params: List<DecodedParam>): StepCall = StepCall(registry, network, contract, from, BigInteger.ZERO, params, caller, held)
+    fun inner(params: List<DecodedParam>): StepCall = StepCall(registry, network, contract, from, BigInteger.ZERO, params, caller, held, ledger)
 
     /**
      * The steps of one line that pays [recipient], as [what] reads in "This <what> <address>, not you". A recipient that is not the signer
