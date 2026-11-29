@@ -6,7 +6,7 @@
 
 A chain app asks the core to derive or sign a key under a path, and names a curve. The core allows the request only when a key scope of the app on that curve covers the path. That decision is the run-time check in `ScopedKeyAccess` (`core/signer-api/src/main/kotlin/app/airvault/core/signer/ScopedKeyAccess.kt`). It is now decided by the island `allows` in `islands/src/scope.rs`, which Kani proves.
 
-This specification covers #657 property 2 for the core layer: no request reaches a key outside its allowed path range or on the wrong curve. Property 1 is guarded at registry construction by tests (see Guarded at Registry Construction). Properties 3 and 4 are guarded by a static check (see Guarded by a Static Check).
+This specification covers #657 property 2 for the core layer: no request reaches a key outside its allowed path range or on the wrong curve. Property 1 is tested as a generated property against spec 2.2 and guarded at registry construction, not proved (see Guarded at Registry Construction). Properties 3 and 4 are guarded by static checks, not proved (see Guarded by a Static Check).
 
 ### State
 
@@ -97,7 +97,7 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 ### Guarded at Registry Construction (Tests, Not Proved)
 
-#657 property 1, a chain app requests only paths of its own blockchain, is guarded when `ChainRegistry` loads an app. The guard is tested, not proved. Each check refuses the manifest, and each has tests in `core/model/src/test/kotlin/app/airvault/core/model/ChainRegistryTest.kt`:
+#657 property 1, a chain app requests only paths of its own blockchain, is guarded when `ChainRegistry` loads an app, and tested as a generated property (`ChainRegistryKeyScopePropertyTest`, below). The guard is tested, not proved. Each check refuses the manifest, and each has tests in `core/model/src/test/kotlin/app/airvault/core/model/ChainRegistryTest.kt`:
 
 - Coin type: `checkKeyScope` requires each coin-type level to be hardened and to name one of the app's own networks' `slip44` values (spec 2.2, rule 2). Test: `rejectsKeyPathsThatBreakRulesOneToFour`.
 - Curve: `checkCurves` requires each key scope to use a curve that its networks' namespace allows. The table is `CURVES_BY_NAMESPACE` in `ChainRegistry.kt`: SECP256K1 for `bip122` and `eip155`, ED25519_SLIP10 for `solana`, and ED25519_BIP32 for `algorand`. A namespace missing from the table is refused. Tests: `rejectsAKeyScopeOnTheCurveOfAnotherNamespace` and `rejectsANamespaceWithNoKeyCurve`.
@@ -128,4 +128,4 @@ Known limits. A whole allowlisted file is exempt, so a new use inside it passes;
 
 ### Status
 
-Partly proved. Property 2 is proved for the core check: POST-1 to POST-5 and INV-1 and INV-2 hold within the bounds above, and six harnesses report VERIFIED. Property 1 is tested as a generated property against the spec 2.2 rules (`ChainRegistryKeyScopePropertyTest`), not proved. The per-path check that a request lies under one of its app's scopes is the `allows` decision that scope.rs proves. Properties 3 and 4 are guarded by two static checks with self-tests, `scripts/ci/check-key-access-callers.sh` and `scripts/ci/check-chains-dependencies.sh`, and are not proved. The `kani` step of the `ci` workflow reruns the proofs on every change to `islands/`.
+Partly proved. Property 2 is proved for the core check: POST-1 to POST-5 and INV-1 and INV-2 hold within the bounds above, and six harnesses report VERIFIED. Property 1 is tested as a generated property against the spec 2.2 rules (`ChainRegistryKeyScopePropertyTest`) and guarded at registry construction, not proved. The per-path check that a request lies under one of its app's scopes is the `allows` decision that scope.rs proves. Properties 3 and 4 are guarded by two static checks with self-tests, `scripts/ci/check-key-access-callers.sh` and `scripts/ci/check-chains-dependencies.sh`, and are not proved. The `kani` step of the `ci` workflow reruns the proofs on every change to `islands/`.

@@ -66,6 +66,21 @@ Each invariant holds for every input.
 | POST-2, POST-3 (response), INV-1, INV-2 (response) | `response_is_accepted_iff_every_fact_holds` | `islands/src/transport.rs` |
 | POST-4 (response) | `response_sets_only_defined_bits` | `islands/src/transport.rs` |
 
+### Properties to Proof Obligations
+
+Each #661 property maps to the obligations below. A property with no obligation listed under it is not proved by a POST or INV.
+
+- **P1, read-back: tested (generated round trip).** No POST or INV. The codec is outside Kani (see Out of Scope).
+- **P2, a message from a different pairing is rejected.**
+  - Sign request (Lensly): POST-1 (accepted only when all three facts hold), POST-3 for `DIFFERENT_WALLET`, `UNKNOWN_ACCOUNT` and `ADDRESS_MISMATCH`, and INV-2 for the request. All are in `request_is_accepted_iff_every_fact_holds`.
+  - Signature (Lumio): POST-2 (accepted only when `p` holds), POST-3 for `NOT_PAIRED_ACCOUNT`, and INV-2 for the response. All are in `response_is_accepted_iff_every_fact_holds`.
+  - Limits: for the Lensly Solana and Algorand requests, `a` and `m` are passed as true, so the island decides only `w`. Their account and address refusals come from `SolanaRequestCheck` and `AlgorandRequestCheck`, which are tested, not proved. For the Lumio Solana response, `p` is passed as true, so a signature by another key is refused by `v` (`BAD_SIGNATURE`), not by `NOT_PAIRED_ACCOUNT`.
+- **P3, a changed or forged message is rejected.**
+  - Signature (Lumio): POST-2 (accepted only when `q` and `v` hold), POST-3 for `OTHER_REQUEST` (`q`) and `BAD_SIGNATURE` (`v`), and INV-2 for the response. All are in `response_is_accepted_iff_every_fact_holds`.
+  - Bitcoin forged amount or script: the island receives `q`, which Kotlin computes in `lumio/src/main/java/app/lumio/btc/BtcSend.kt` (`signed`) by comparing the answer with the plan, including each input's previous output. POST-2 and POST-3 prove that a false `q` is refused. The computation of `q` is tested (`BtcSendRoundTripTest`), not proved.
+  - Gap: no POST or INV covers P3 for a Lensly sign request. The facts `w`, `a` and `m` say which wallet, account and address a request names, not whether its bytes were changed. The Lensly tests listed under Verification Method cover another wallet, address or account, which is P2, not a changed request.
+- **P4, no message is accepted without the pairing it claims to belong to: tested as a generated property; holds by construction; not proved.** No POST or INV. See Status.
+
 ### Assumptions
 
 The facts of each call site are as follows. A fact that does not apply at a call site is passed as true, and the reason is given.
