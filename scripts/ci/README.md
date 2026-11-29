@@ -31,7 +31,7 @@ Gradle. A push to master, a failed diff and an empty list run it. Nightly runs e
 | Step | Runs | Where |
 |---|---|---|
 | `resolve` | `./gradlew resolveAll`, the only online step; retried when a repository is unreachable | `ci.yml` and nightly `build`, on a dependency-cache miss |
-| `static` | `bash -n` on every script, `check-test-network.sh`, `check-mnemonics.sh`, `check-cleartext-sources.sh`, `check-address-short.sh`, `check-vault-entry-callers.sh`, `check-workflow-guards.sh`, `selftest-guards.sh` | `ci.yml` |
+| `static` | `bash -n` on every script, `check-test-network.sh`, `check-mnemonics.sh`, `check-cleartext-sources.sh`, `check-address-short.sh`, `check-vault-entry-callers.sh`, `check-unlock-stretch.sh`, `check-workflow-guards.sh`, `selftest-guards.sh` | `ci.yml` |
 | `kani` | `cargo kani list` names the harnesses of `islands/`; `cargo kani --exact --output-format=terse -j` runs every one except the names in `islands/kani-nightly.txt`. `kani-full` runs them all with `cargo kani --output-format=terse -j`. Installs Kani 0.68.0 with `cargo install --locked kani-verifier` and `cargo kani setup` when `cargo-kani` is missing; `ci.yml` caches `~/.kani` and the cargo-kani binaries by version. Runs only when `islands-needed.sh` finds a changed file under `islands/` | `ci.yml`; `kani-full` in nightly `kani` |
 | `manifest` | merged manifests (no INTERNET or ACCESS_NETWORK_STATE in `:app`, Lumio's allow-list), no OkHttp on `:app`'s release classpath | `ci.yml` |
 | `compile` | the main and unit-test code of `:app`, `:lumio`, `:shared` and every pure JVM module with a `src/test` set | `ci.yml` |
@@ -132,6 +132,16 @@ Runs in the `static` step, with no Gradle. It fails when a shipped source file c
 file also fails when it declares an exported component of an `AndroidManifest`, or lies under a QR, UR or network package that the
 list's header names. The guard checks the callers only. FS-655 (`docs/formal-verification/fs-655-vault-fail-closed-wipe.md`) states why
 the callers matter, and a new caller needs a review under it before it is listed. The one debug caller, `DebugDemoSeed.kt`, is driven only by the shell: `DebugDemoActivity` starts it, and that activity is exported only behind `android.permission.DUMP`.
+
+## Unlock stretch — `check-unlock-stretch.sh`
+
+Runs in the `static` step, with no Gradle. It reads `shared/src/main/java/app/lensly/core/vault/Vault.kt` (or the file it is given) and
+follows the calls and `::` references from `checkPasswordLocked`, the unlock path, stopping at `unlockSoftKey`. It fails when a function on
+that path names `deriveSoftKey`, `deriveStoredKey`, `opensSlot`, `calibrateKdf` or `argon2`, and when the path never reaches
+`unlockSoftKey`. Comments are ignored; string literals are read, so a string on that path that names one of those words is flagged too. The
+check is by name within `Vault.kt`, so a stretch made by another file, or through a
+function value passed in from outside, is not seen. FS-655 (`docs/formal-verification/fs-655-vault-fail-closed-wipe.md`) states what the
+guard does and does not establish.
 
 ## Extended kinds — `run-extended.sh <kind>`
 

@@ -4,6 +4,7 @@
 #   check-cleartext-sources.sh   cleartext allowed outside src/debug/ (#1406, #1441)
 #   check-address-short.sh       a local short-address helper outside AddressGroups (#1684, #1766, #1767, #1768, #1769)
 #   check-vault-entry-callers.sh a shipped file calls a vault entry point or the failure store without being listed (FS-655)
+#   check-unlock-stretch.sh      the unlock path of Vault.kt stretches a password only through unlockSoftKey (FS-655)
 #   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the always-run pr-ok (#1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493)
 #   close-refresh-pr.sh          the refresh pull request is closed and the comment posted once (#1396, #1443)
@@ -934,6 +935,81 @@ vault_tree 'app/src/main/java/A.kt'
 vault_source app/src/main/java/A.kt 'fun a(holder: Holder) = holder.vault.wipe()'
 expect_error_naming "an entry with no reason" scripts/ci/vault-entry-callers.txt "$callers" "$work/tree"
 expect_pass "the repository sources" "$callers"
+
+# --- check-unlock-stretch.sh: each case is a fixture Vault.kt, so one line of the unlock path changes at a time (FS-655).
+stretch_guard=$root/scripts/ci/check-unlock-stretch.sh
+vault_fixture() {
+    # vault_fixture <call line> <member lines>: an unlock path that also has <call line>, with <member lines> as extra members.
+    printf '%s\n' \
+        'class Vault {' \
+        '    private suspend fun checkPasswordLocked(password: CharArray): Checked {' \
+        '        val token = checkFailureStateLocked()' \
+        '        val key = withContext(Dispatchers.Default) { unlockSoftKey(token, password) }' \
+        "$1" \
+        '        return Checked.Refused' \
+        '    }' \
+        '    private fun checkFailureStateLocked(): FailureCheck = FailureCheck.Erased' \
+        '    private fun unlockSoftKey(token: FailureChecked, password: CharArray): ByteArray =' \
+        '        deriveSoftKey(password, token.header.salt, token.header.kdf)' \
+        '    private fun deriveSoftKey(password: CharArray, salt: ByteArray, kdf: KdfParams): ByteArray =' \
+        '        argon2(password, salt, kdf)' \
+        '    private fun createLocked(password: CharArray): Checked {' \
+        '        deriveSoftKey(password, salt, kdf)' \
+        '        return Checked.Erased' \
+        '    }' \
+        "$2" \
+        '}' >"$work/Vault.kt"
+}
+vault_fixture '' ''
+expect_pass "an unlock path that stretches only through unlockSoftKey, with a raw stretch elsewhere" "$stretch_guard" "$work/Vault.kt"
+vault_fixture '        deriveSoftKey(password, token.header.salt, token.header.kdf)' ''
+expect_error_naming "a raw stretch in checkPasswordLocked" "checkPasswordLocked is on the unlock path and names deriveSoftKey" \
+    "$stretch_guard" "$work/Vault.kt"
+vault_fixture '        spendKdfTime(password)' '    private fun spendKdfTime(password: CharArray) {
+        deriveSoftKey(password, salt, kdf)
+    }'
+expect_error_naming "a raw stretch in a helper the unlock path calls" "spendKdfTime is on the unlock path and names deriveSoftKey" \
+    "$stretch_guard" "$work/Vault.kt"
+vault_fixture '        spendKdfTime(password)' '    private fun spendKdfTime(
+        password: CharArray,
+    ): Unit {
+        deriveSoftKey(password, salt, kdf)
+    }'
+expect_error_naming "a raw stretch after a multi-line signature" "spendKdfTime is on the unlock path and names deriveSoftKey" \
+    "$stretch_guard" "$work/Vault.kt"
+vault_fixture '        val stretch = ::deriveSoftKey' ''
+expect_error_naming "a reference to the raw stretch" "checkPasswordLocked is on the unlock path and names deriveSoftKey" \
+    "$stretch_guard" "$work/Vault.kt"
+vault_fixture '        holder.deriveSoftKey(password, salt, kdf)' ''
+expect_error_naming "a raw stretch through another receiver" "checkPasswordLocked is on the unlock path and names deriveSoftKey" \
+    "$stretch_guard" "$work/Vault.kt"
+vault_fixture '        deriveStoredKey(password, salt, kdf)' ''
+expect_error_naming "a non-unlock stretch reached from the unlock path" "checkPasswordLocked is on the unlock path and names deriveStoredKey" \
+    "$stretch_guard" "$work/Vault.kt"
+vault_fixture '        // deriveSoftKey(password, salt, kdf) would skip unlockSoftKey, so it is not called here' ''
+expect_pass "a comment that names the raw stretch" "$stretch_guard" "$work/Vault.kt"
+cat >"$work/Vault.kt" <<'KT'
+class Vault {
+    private suspend fun checkPasswordLocked(password: CharArray): Checked = checkFailureStateLocked()
+    private fun checkFailureStateLocked(): Checked = Checked.Erased
+    private fun unlockSoftKey(token: FailureChecked, password: CharArray): ByteArray = argon2(password, token.salt, token.kdf)
+}
+KT
+expect_error_naming "an unlock path that never reaches unlockSoftKey" "checkPasswordLocked does not reach unlockSoftKey" \
+    "$stretch_guard" "$work/Vault.kt"
+cat >"$work/Vault.kt" <<'KT'
+class Vault {
+    private fun unlockSoftKey(token: FailureChecked, password: CharArray): ByteArray = argon2(password, token.salt, token.kdf)
+}
+KT
+expect_error_naming "a vault without checkPasswordLocked" "checkPasswordLocked is not declared" "$stretch_guard" "$work/Vault.kt"
+cat >"$work/Vault.kt" <<'KT'
+class Vault {
+    private suspend fun checkPasswordLocked(password: CharArray): Checked = Checked.Refused
+}
+KT
+expect_error_naming "a vault without unlockSoftKey" "unlockSoftKey is not declared" "$stretch_guard" "$work/Vault.kt"
+expect_pass "the repository vault" "$stretch_guard"
 
 if [ "$failed" -ne 0 ]; then
     exit 1

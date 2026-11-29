@@ -1051,7 +1051,7 @@ class Vault constructor(
             is FailureCheck.Counted -> check.token
             // During a delay the password is not checked, so it counts as neither a pass nor a failure. The KDF still runs
             // once, on a fixed input, so a refused attempt takes as long as a real one.
-            is FailureCheck.Refused -> return refusedAfterSpendingKdfTime(check.header, derivations)
+            is FailureCheck.Refused -> return refusedAfterSpendingKdfTime(check, derivations)
             FailureCheck.Erased -> return Checked.Erased
         }
         val contents = token.contents
@@ -1440,8 +1440,8 @@ class Vault constructor(
     }
 
     /** [spendKdfTime], then the refusal. A slot key that is gone for good leaves a vault no password opens, so that is erased instead. */
-    private suspend fun refusedAfterSpendingKdfTime(header: VaultHeader, derivations: Int): Checked = try {
-        spendKdfTime(header, derivations)
+    private suspend fun refusedAfterSpendingKdfTime(refused: FailureCheck.Refused, derivations: Int): Checked = try {
+        spendKdfTime(refused, derivations)
         Checked.Refused
     } catch (e: VaultKeyInvalidatedException) {
         eraseLocked()
@@ -1449,19 +1449,13 @@ class Vault constructor(
     }
 
     /**
-     * [derivations] derivations with the vault's own parameters and salt, on a fixed input that is not secret. The results are
-     * discarded. Runs on [Dispatchers.Default]. It never takes a password, and a refused try has no [FailureChecked] token, so it
-     * spends the time without one (see [FailureCheck.Refused]).
+     * [derivations] stretches of a refused try, each through [unlockSoftKey] on its fixed input, which is not secret. The results are
+     * discarded. Runs on [Dispatchers.Default].
      */
-    private suspend fun spendKdfTime(header: VaultHeader, derivations: Int) {
-        val fixedInput = CALIBRATION_PASSWORD.toCharArray()
-        try {
-            repeat(derivations) {
-                val out = withContext(Dispatchers.Default) { deriveSoftKey(fixedInput, header.salt, header.kdf) }
-                Arrays.fill(out, 0)
-            }
-        } finally {
-            Arrays.fill(fixedInput, '\u0000')
+    private suspend fun spendKdfTime(refused: FailureCheck.Refused, derivations: Int) {
+        repeat(derivations) {
+            val out = withContext(Dispatchers.Default) { unlockSoftKey(refused) }
+            Arrays.fill(out, 0)
         }
     }
 
@@ -1698,6 +1692,20 @@ class Vault constructor(
      */
     private fun unlockSoftKey(token: FailureChecked, password: CharArray): ByteArray =
         deriveSoftKey(password, token.header.salt, token.header.kdf)
+
+    /**
+     * The stretch of a refused try: [CALIBRATION_PASSWORD], a fixed input that is not secret, under the header that [refused] verified. It spends
+     * the time of a real attempt and never stretches a password. Only [checkFailureStateLocked] makes a [FailureCheck.Refused], so the spend comes
+     * after the erase decisions. Runs like [deriveSoftKey].
+     */
+    private fun unlockSoftKey(refused: FailureCheck.Refused): ByteArray {
+        val fixedInput = CALIBRATION_PASSWORD.toCharArray()
+        try {
+            return deriveSoftKey(fixedInput, refused.header.salt, refused.header.kdf)
+        } finally {
+            Arrays.fill(fixedInput, '\u0000')
+        }
+    }
 
     /** [deriveSoftKey] of the NFC form of [password], the form every new or changed password is stored from. */
     private fun deriveStoredKey(password: CharArray, salt: ByteArray, kdf: KdfParams): ByteArray {
