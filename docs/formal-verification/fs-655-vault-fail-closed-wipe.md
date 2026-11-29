@@ -174,9 +174,8 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 - That every unlock path makes the check (not guarded). The order of the steps in `Vault.checkPasswordLocked` is guarded by
   `VaultEraseOrderTest`, not proved: each unverifiable saved state erases before any password is stretched. The example
   `VaultEraseTest.aRestoredOlderPairErasesTheVaultAtTheNextAttemptEvenWithTheRightPassword` is a test too.
-- The boot-count rule (DLY-6) compares the current count only with the count saved with the last failure. A count equal to the saved one
-  is accepted as the current count, so the rule proves nothing about a reboot whose save came before it. The learning week (item 16)
-  relies on the count recorded at creation, so it is not proved against that case either. The proof covers a count below the saved one.
+- After the last failure is saved and the phone restarts, a boot count set back to the saved value (possible from adb shell) is read as current, so the learning-week cap can apply again. The wipe limit still bounds the number of tries.
+  The boot-count rule (DLY-6) compares the current count only with the count saved with the last failure, so it proves only a count below the saved one. Tracked in #1853.
 - The clock readings are one pair per decision, read by Kotlin. The proof says nothing about how far they are from the true time, and it
   relies on the monotonic reading to bound the served time (DLY-2, DLY-4).
 - The stored state, its MAC, its copies and its locks in `FailureStore` (including `lockAsTampered`) are tested, not proved.
