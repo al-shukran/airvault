@@ -538,6 +538,23 @@ class SolanaReviewRowsTest {
         assertFalse(SolanaWarning.CLOSE_TO_OTHER_ADDRESS in review(3, listOf(1, 0, 0), byteArrayOf(9)).warnings)
     }
 
+    /** Two checked transfers of an unlisted token that differ only in decimal places name those places, so their headlines differ. */
+    @Test
+    fun anUnlistedTokensHeadlineNamesItsDecimalPlaces() {
+        // Keys: 0 signer and authority, 1 source, 2 destination, 3 mint, 4 Token. TransferChecked (12): [source, mint, destination,
+        // authority], u64 amount, decimals.
+        fun checkedTransfer(amount: Long, decimals: Byte) = transaction(
+            legacy(
+                keys = listOf(key(1), key(3), key(9), key(4), TOKEN, SYSTEM, RECENT_BLOCKHASHES, RENT),
+                instructions = listOf(Instruction(4, listOf(1, 3, 2, 0), byteArrayOf(12) + le64(amount) + byteArrayOf(decimals))),
+                readonly = 4,
+            ),
+        )
+        assertEquals("Send 2 of an unknown token (6 decimals) from ${address(1)} to ${address(9)}?", solanaSentence(checkedTransfer(2_000_000L, 6)))
+        assertEquals("Send 2 of an unknown token (0 decimals) from ${address(1)} to ${address(9)}?", solanaSentence(checkedTransfer(2L, 0)))
+        assertEquals("Send 2 of an unknown token (1 decimal) from ${address(1)} to ${address(9)}?", solanaSentence(checkedTransfer(20L, 1)))
+    }
+
     /** An instruction Lensly does not read could do anything, so beside a transfer the headline is not a send. */
     @Test
     fun aRawInstructionBesideATransferKeepsTheHeadlineNeutral() {
