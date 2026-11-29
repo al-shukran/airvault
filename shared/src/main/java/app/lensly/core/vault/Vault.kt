@@ -1020,7 +1020,11 @@ class Vault constructor(
         if (!layout.exists()) return Checked.Refused
         // A header that does not verify is unverifiable, so the vault is erased before the password is checked, as an unverifiable failure
         // state is (see [FailureDelay]). A header of another format version does not verify either (see [VaultHeader.decodeFile]).
-        val header = verifiedHeader() ?: run {
+        // The island decides on the facts known so far. Only the header is read here, so the key file and the count pass as verified and
+        // are checked at their own steps. The null test narrows the type, and it erases too: no password is checked without a header.
+        val header = verifiedHeader()
+        val eraseOnHeader = FailureDelay.erasesBeforePassword(headerVerified = header != null, keyFileVerified = true, failures = 0)
+        if (eraseOnHeader || header == null) {
             eraseLocked()
             return Checked.Erased
         }
@@ -1037,7 +1041,14 @@ class Vault constructor(
         // A promotion that a crash cut short is finished or undone before the key file is read (see [recoverPromotionLocked]).
         recoverPromotionLocked(check.state.keyFileDigest)
         // A key file that is not the one last written, or that cannot be read as a key file, is unverifiable too (see [verifiedKeyFile]).
-        val contents = verifiedKeyFile(check.state) ?: run {
+        // With the key file read, every fact is known, and the island decides on all of them. The null test narrows the type, as at the header.
+        val contents = verifiedKeyFile(check.state)
+        val eraseOnKeyFile = FailureDelay.erasesBeforePassword(
+            headerVerified = true,
+            keyFileVerified = contents != null,
+            failures = check.state.failures,
+        )
+        if (eraseOnKeyFile || contents == null) {
             eraseLocked()
             return Checked.Erased
         }

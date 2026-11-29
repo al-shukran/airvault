@@ -111,6 +111,8 @@ dependencies {
     api(project(":chains:solana:signer"))
     // The Bitcoin PSBT codec, the bitcoin manifest and the crypto-psbt parser live in chains/bitcoin/signer.
     api(project(":chains:bitcoin:signer"))
+    // The erase decisions of the vault are made by the Rust island that :core:islands calls (islands/src/vault.rs).
+    implementation(project(":core:islands"))
 
     // Compose, activity and coroutines types are part of this module's public API, so they reach :app as api.
     api(platform(libs.androidx.compose.bom))

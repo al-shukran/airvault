@@ -5,8 +5,8 @@ import java.nio.file.Files
 
 /**
  * The Rust islands in islands/ (crate `airvault-islands`), called through hand-written JNI. Each island holds one decision that is
- * proved for every input. The decision is proved in islands/src/fee.rs with Kani; this object only passes the inputs across and
- * reads the answer back. The native library is packaged by each app's build, and the JVM unit tests load the host build.
+ * proved for every input. The decisions are proved in islands/src/ with Kani; this object only passes the inputs across and reads the
+ * answer back. The native library is packaged by each app's build, and the JVM unit tests load the host build.
  */
 object Islands {
     /** Bit 0 of [btcFeeWarnings]: the fee rate is above the limit. */
@@ -14,6 +14,12 @@ object Islands {
 
     /** Bit 1 of [btcFeeWarnings]: the fee share is above the limit. */
     const val HIGH_FEE_SHARE = 2
+
+    /** The answer of [beforePassword] and [afterWrongTry] that lets the attempt go on. */
+    const val PROCEED = 0
+
+    /** The answer of [beforePassword] and [afterWrongTry] that erases the vault. */
+    const val ERASE = 1
 
     /**
      * The JVM binds a native library to one class loader; Robolectric's sandbox and the test loader each define Islands, so JVM tests
@@ -38,4 +44,22 @@ object Islands {
      */
     @JvmStatic
     external fun btcFeeWarnings(rate: Int, share: Int, fee: Long, paid: Long, vsize: Long): Int
+
+    /**
+     * Before the password is checked: [ERASE] when the header or the key file does not verify, or when [failures] is the tamper count;
+     * otherwise [PROCEED]. The rules are those of `FailureDelay`; the proof in islands/src/vault.rs holds for every input.
+     */
+    @JvmStatic
+    external fun beforePassword(headerVerified: Boolean, keyFileVerified: Boolean, failures: Int): Int
+
+    /**
+     * After a wrong try that brings the count to [failures]: [ERASE] when the count has reached [wipeAfter], or when [wipeAfter] is
+     * outside the range the owner may choose; otherwise [PROCEED]. The proof in islands/src/vault.rs holds for every input.
+     */
+    @JvmStatic
+    external fun afterWrongTry(failures: Int, wipeAfter: Int): Int
+
+    /** The count after one more wrong try: [previous] plus one, never above the most counted. The proof in islands/src/vault.rs holds. */
+    @JvmStatic
+    external fun nextFailures(previous: Int): Int
 }
