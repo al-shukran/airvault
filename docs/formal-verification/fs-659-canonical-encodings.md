@@ -62,6 +62,26 @@ A request that Lensly signs must be exactly the bytes the owner approves, and tw
 | POST-4 | `accepted_two_pair_maps_have_increasing_keys` | `islands/src/cbor.rs` |
 | Refusals of #1806 | `non_shortest_arguments_are_refused_in_every_size`, `map_keys_must_strictly_increase_by_encoded_bytes`, `CborTest` | `islands/src/cbor.rs`, `core/signer-api/.../Cbor.kt` |
 
+### Properties to Proof Obligations
+
+Each #659 property maps to the obligations below. A property with no obligation listed under it is not proved by a POST or INV.
+
+- **P1, one correct encoding: partly proved.** POST-1 and INV-1 (`each_admitted_value_has_one_encoding`, `accepted_head_is_its_shortest_encoding`) show that every head the check admits is the only accepted encoding of its value, at every length. Key order is proved only for two-pair maps of 5 bytes (POST-4). That the request samples have an accepted canonical encoding is tested by `keystone_requests_are_accepted_in_both_key_modes`.
+- **P2, decode then encode gives the same bytes: tested, not proved.** `everyAcceptedSeedIsWrittenBackByteForByte` (the fuzz-seed differential test) and `reencodingDecodedItemIsIdentical` in `CborTest`. POST-1 proves only the head part: an accepted head is written back as the same bytes.
+- **P3, no second, different encoding: partly proved.** INV-2 and INV-3 refuse every non-shortest, indefinite and reserved head (`non_shortest_head_is_refused`, `indefinite_and_reserved_heads_are_refused`). POST-4 covers two-pair maps of 5 bytes (nightly). Strict key order, duplicates included, for other maps is tested (`map_keys_must_strictly_increase_by_encoded_bytes`, `strictKeyOrderRefusesUnsortedAndDuplicateKeys`).
+- **P4, invalid or unusual bytes are rejected: partly proved.**
+  - Proved:
+    - A head that is not the shortest form of its argument is refused, whatever input holds it, for majors 0 to 6 and arguments of 1, 2, 4 and 8 bytes (INV-2, `non_shortest_head_is_refused`).
+    - An indefinite length, or additional information 28 to 31, is refused for every major (INV-3, `indefinite_and_reserved_heads_are_refused`).
+    - Every head that `decode_head` accepts is in range and in its shortest form, and every head refusal carries one of the codes a head can produce (head step lemma, clauses a and d).
+    - `check` returns a code and never panics, for every input of up to four bytes, in both key modes (POST-2, `check_never_panics_on_up_to_four_bytes`). This harness runs in the nightly run, not the pull request gate (`islands/kani-nightly.txt`).
+  - Tested, not proved:
+    - Whole-input rejection beyond those bounds: truncation, depth and item limits, invalid UTF-8, negative integers, floats, simple values other than false and true, and integers of 2^63 or more (`CborTest.rejectsUnsupportedOrTruncatedInput`, `rejectsNestingDeeperThanEight`, `refusesMoreItemsThanTheCountLimitWithAReason`, and the Rust `unsupported_and_malformed_items_are_refused` and `depth_and_item_limits_are_exact`).
+    - Trailing bytes: POST-3 is enumerated only for inputs of up to two bytes followed by one more byte, and POST-2 only up to three bytes (`check_on_every_input_of_up_to_three_bytes`).
+    - Key order outside the request parsers is not enforced by design (see Compatibility of Released Producers), so an unsorted map in a released pairing is read, not rejected.
+    - The Kotlin mapping of refusal codes, and the JNI binding (trusted base).
+  - Out of scope: UR framing, the transport bytes around the CBOR payload. `check` does not read them, so a malformed frame is not part of P4.
+
 ### Compatibility of Released Producers
 
 Shortest form is enforced for every decode. Key order is enforced only for the request payloads, because one released producer writes unsorted keys. The producers were checked by diffing their encoder files between `lensly-v1.0.0`, `lensly-v1.1.0`, `lensly-v1.2.0`, `lensly-v1.3.0`, `lumio-v1.0.0`, `lumio-v1.1.0` and `origin/master`.
