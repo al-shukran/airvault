@@ -63,7 +63,7 @@ class AlgorandReviewRowsTest {
                 "Fee" to "0.001000 ALGO",
                 "Valid from Round" to "50000000",
                 "Valid until Round" to "50001000",
-                "Note" to "rent for March",
+                "Note (Text)" to "rent for March",
                 "Close Remainder To" to CLOSE_ADDRESS,
             ),
             algorandRows(review),
@@ -89,7 +89,7 @@ class AlgorandReviewRowsTest {
     fun aNoteThatIsNotPrintableShowsItsBytesAsHex() {
         val review = reviewOf(PAY_NOTE_CLOSE.replace(NOTE_BIN, "c4020001"))
 
-        assertEquals("0x0001", algorandRows(review).single { it.first == "Note" }.second)
+        assertEquals("0x0001", algorandRows(review).single { it.first == "Note (Hex)" }.second)
     }
 
     @Test
@@ -116,7 +116,7 @@ class AlgorandReviewRowsTest {
 
     @Test
     fun aTransactionWithoutANoteShowsNoNoteRow() {
-        assertEquals(emptyList(), algorandRows(reviewOf(PAY_BASIC)).filter { it.first == "Note" })
+        assertEquals(emptyList(), algorandRows(reviewOf(PAY_BASIC)).filter { it.first.startsWith("Note") })
     }
 
     @Test

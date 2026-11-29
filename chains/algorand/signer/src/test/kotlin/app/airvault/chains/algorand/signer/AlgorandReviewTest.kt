@@ -90,10 +90,23 @@ class AlgorandReviewTest {
     fun aNoteWithAnUnassignedCharacterShowsItsBytes() {
         val note = "rent".toByteArray(Charsets.UTF_8) + String(Character.toChars(0xE0002)).toByteArray(Charsets.UTF_8)
 
-        val row = reviewOf(payment(note = note)).sections.flatMap { it.rows }.single { it.label == "Note" }
+        val row = reviewOf(payment(note = note)).sections.flatMap { it.rows }.single { it.label == "Note (Hex)" }
 
         assertEquals("0x72656e74f3a08082", row.value.text())
     }
+
+    /** The text note "0x00" and the binary note of byte 0x00 both read "0x00": only the label tells the two rows apart. */
+    @Test
+    fun aTextNoteThatLooksLikeHexIsLabelledDifferentlyFromABinaryNote() {
+        val text = noteRows(payment(note = "0x00".toByteArray(Charsets.UTF_8)))
+        val binary = noteRows(payment(note = byteArrayOf(0)))
+
+        assertEquals(listOf("Note (Text)" to "0x00"), text)
+        assertEquals(listOf("Note (Hex)" to "0x00"), binary)
+    }
+
+    private fun noteRows(txn: AlgoTxn): List<Pair<String, String>> =
+        reviewOf(txn).sections.flatMap { it.rows }.filter { it.label.startsWith("Note") }.map { it.label to it.value.text() }
 
     @Test
     fun anOptInIsTitledAsOneAndShowsNoReceiver() {

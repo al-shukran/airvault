@@ -93,7 +93,7 @@ class EvmPersonalMessageSignedBytesFromReviewTest {
      * evm.message is read. A review with no such row signs nothing it shows, so the rebuild stops with the field named.
      */
     private fun shownMessage(reviewed: Review): ByteArray {
-        val row = reviewed.sections.flatMap { it.rows }.singleOrNull { it.field == FieldPath("evm.message") && it.label == "Message" }
+        val row = reviewed.sections.flatMap { it.rows }.singleOrNull { it.field == FieldPath("evm.message") && it.label.startsWith("Message (") }
         return when (val value = row?.value) {
             is DisplayValue.Message -> value.text.toByteArray(StandardCharsets.UTF_8)
             is DisplayValue.Bytes -> value.bytes

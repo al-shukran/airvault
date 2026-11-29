@@ -3,6 +3,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.serialization)
+    // src/testFixtures holds Secp256k1, a test-only raw-key signer that this module's tests and :shared's tests both use. It never ships.
+    id("java-test-fixtures")
 }
 
 // Android modules that depend on this code compile to Java 21, so the pure-JVM chain modules do too.
@@ -27,6 +29,14 @@ dependencies {
     implementation(libs.web3j.crypto) {
         // tuweni-bytes (via web3j crypto) declares org.connid and kotlin-stdlib-jdk8 1.8.21 for nothing it runs here. The jdk7/jdk8
         // stdlib split has been empty since Kotlin 1.8, and resolving its 1.8.21 jar intermittently failed CI ("Could not find").
+        exclude(group = "org.connid")
+        exclude(group = "io.vertx")
+        exclude(group = "io.netty")
+        exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib-jdk7")
+        exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib-jdk8")
+    }
+    // Secp256k1 in src/testFixtures signs with web3j's ECKeyPair, so the fixtures compile against the same crypto module and the same excludes.
+    testFixturesImplementation(libs.web3j.crypto) {
         exclude(group = "org.connid")
         exclude(group = "io.vertx")
         exclude(group = "io.netty")
