@@ -39,7 +39,7 @@ Each invariant holds for every input.
 - INV-1: no intermediate value overflows.
 - INV-2: a value exactly on a limit never warns. `f = r·v` gives no rate warning, and `100·f = s·p` gives no share warning.
 - INV-3, monotone in the fee: if `f₁ ≤ f₂` (everything else equal), every bit set for `f₁` is set for `f₂`.
-- INV-4, monotone in the limits: if `r₁ ≤ r₂` and `s₁ ≤ s₂`, every bit set for `(r₂, s₂)` is set for `(r₁, s₁)`. Status: open, not yet machine-checked (#1811).
+- INV-4, monotone in the limits: if `r₁ ≤ r₂` and `s₁ ≤ s₂`, every bit set for `(r₂, s₂)` is set for `(r₁, s₁)`. Status: proved (#1811), see Verification Method.
 
 ### Verification Criteria
 
@@ -51,6 +51,10 @@ Each invariant holds for every input.
 
 - Kani bit-precise bounded model checking. The island has no loops, so the check is complete for every input, not sampled.
 - Command: `cd islands && cargo kani`. CI: the pr-ok step `kani`, which runs when `islands/` changes.
+- INV-4 is not checked by one harness over both limits. That harness calls `warnings` twice, so the solver must relate two 128-bit products with different factors, and it did not finish in over 30 minutes (#1811). Instead, two lemma harnesses each check one product, and a short deduction finishes the proof:
+  - `rate_limit_product_monotone`: if `v > 0` and `r₁ ≤ r₂`, then `(r₂ − r₁)·v ≥ 0`.
+  - `share_limit_product_monotone`: if `p > 0` and `s₁ ≤ s₂`, then `(s₂ − s₁)·p ≥ 0`.
+  Each product is exact in i128. Here `|r|` and `|s|` are at most 2³¹, and `|v|` and `|p|` are at most 2⁶³, so every product has magnitude below 2⁹⁵ and none overflows (`never_panics_or_overflows` covers this for `warnings`). Over the integers, `r₂·v − r₁·v = (r₂ − r₁)·v ≥ 0`, so `r₁·v ≤ r₂·v`. If `f > r₂·v`, then `f > r₁·v`, so a rate warning under `(r₂, s₂)` is a rate warning under `(r₁, s₁)`. The share rule works the same way with `p`. If `v ≤ 0` or `p ≤ 0`, that rule does not warn at either limit. `mask_equals_spec_for_all_inputs` ties the bits of `warnings` to the rules for every input, so the argument holds for the shipped function.
 - Supporting evidence, which is not proof: `BtcFeeThresholdsTest` (including the #1807 cases) and `BtcFeeWarningsDifferentialTest` (200,000 random inputs against BigInteger).
 
 ### Traceability
@@ -62,7 +66,7 @@ Each invariant holds for every input.
 | POST-4, INV-1 | `never_panics_or_overflows` | `islands/src/fee.rs` |
 | INV-2 | `on_limit_never_warns` | `islands/src/fee.rs` |
 | INV-3 | `monotone_in_fee` | `islands/src/fee.rs` |
-| INV-4 | open (#1811) | `islands/src/fee.rs` |
+| INV-4 | `rate_limit_product_monotone`, `share_limit_product_monotone`, with `mask_equals_spec_for_all_inputs` | `islands/src/fee.rs` |
 
 ### Assumptions
 
@@ -85,7 +89,7 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 ### Status
 
-Proved for POST-1 to POST-4 and INV-1 to INV-3. INV-4 is open (#1811). The `kani` step of the `ci` workflow reruns the proofs on every change to `islands/`: [ci workflow runs](https://github.com/al-shukran/airvault/actions/workflows/ci.yml).
+Proved for POST-1 to POST-4 and INV-1 to INV-4. The `kani` step of the `ci` workflow reruns the proofs on every change to `islands/`: [ci workflow runs](https://github.com/al-shukran/airvault/actions/workflows/ci.yml).
 
 Fixed by this proof: #1807 (`Long` overflow in the old Kotlin), with its two concrete inputs:
 
