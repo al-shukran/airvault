@@ -410,9 +410,9 @@ object PairingCodec {
             uint(1) to entryIdItem(entry.id),
             uint(2) to entryAddressItem(entry.address),
             uint(3) to Cbor.Text(entry.name),
-            uint(5) to Cbor.Text(entry.group),
         )
         entry.label?.let { entries += uint(4) to Cbor.Text(it) }
+        entries += uint(5) to Cbor.Text(entry.group)
         return Cbor.Dict(entries)
     }
 

@@ -3,14 +3,15 @@
 //! of `app.airvault.core.islands.Islands`, so the first two arguments are the JNI environment and the class. A `jboolean` is a `u8`.
 //! A `u64` travels as the `Long` with the same bits, so a value above `Long.MAX_VALUE` is passed and returned as the same unsigned value.
 //!
-//! `keyScopeAllows`, `stepsCheck`, `coverageUncovered` and `approvalVerdict` are the exceptions to "the same name": each copies its arrays out
-//! of the JVM through the JNI function table, and passes them to `scope::allows`, `steps::check`, `coverage::uncovered` and `approval::verdict`.
+//! `keyScopeAllows`, `stepsCheck`, `coverageUncovered`, `approvalVerdict` and `cborCheck` are the exceptions to "the same name": each copies
+//! its arrays out of the JVM through the JNI function table, and passes them to `scope::allows`, `steps::check`, `coverage::uncovered`,
+//! `approval::verdict` and `cbor::check`.
 use core::ffi::c_void;
 
 #[no_mangle]
 pub extern "system" fn Java_app_airvault_core_islands_Islands_btcFeeWarnings(
-    _env: *mut core::ffi::c_void,
-    _class: *mut core::ffi::c_void,
+    _env: *mut c_void,
+    _class: *mut c_void,
     rate: i32,
     share: i32,
     fee: i64,
@@ -175,6 +176,27 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_keyScopeAll
         return 0;
     };
     crate::scope::allows(curve as u32, &path, &scopes) as u8
+}
+
+/// The `cborCheck` export: the canonical check of the item that fills `bytes` (see `cbor::check`). `strict_key_order` is a `jboolean`.
+///
+/// # Safety
+///
+/// The JVM calls this with a live JNI environment, a class reference and array references of the calling thread.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_cborCheck(
+    env: *mut c_void,
+    _class: *mut c_void,
+    bytes: *mut c_void,
+    max_depth: i32,
+    max_items: i32,
+    strict_key_order: u8,
+) -> i32 {
+    let (Ok(max_depth), Ok(max_items)) = (u32::try_from(max_depth), u32::try_from(max_items)) else {
+        return crate::cbor::BAD_ARGUMENT as i32;
+    };
+    let input = copy_bytes(env, bytes).unwrap_or_default();
+    crate::cbor::check(&input, max_depth, max_items, strict_key_order != 0) as i32
 }
 
 /// The `stepsCheck` export: the answer of `steps::check` for one call. `decoded`, `consumed` and `exempt` are Java `int[]`s of ledger ids,

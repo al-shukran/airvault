@@ -43,6 +43,22 @@ object Islands {
     /** The answer of [beforePassword] and [afterWrongTry] that erases the vault. */
     const val ERASE = 1
 
+    /** The result of [cborCheck] for an item it accepts. */
+    const val CBOR_OK = 0
+
+    /** The refusal codes of [cborCheck], one for each rule the item can break. They are the constants of islands/src/cbor.rs. */
+    const val CBOR_NOT_SHORTEST = 1
+    const val CBOR_KEY_ORDER = 2
+    const val CBOR_UNSUPPORTED_TYPE = 3
+    const val CBOR_INDEFINITE = 4
+    const val CBOR_UINT_TOO_LARGE = 5
+    const val CBOR_TRUNCATED = 6
+    const val CBOR_TRAILING = 7
+    const val CBOR_DEPTH = 8
+    const val CBOR_ITEMS = 9
+    const val CBOR_BAD_UTF8 = 10
+    const val CBOR_BAD_ARGUMENT = 11
+
     /** The result of [approvalVerdict] for an approved request: the two digests are equal byte for byte. */
     const val APPROVED = 0
 
@@ -141,6 +157,14 @@ object Islands {
      */
     @JvmStatic
     external fun keyScopeAllows(curve: Int, path: IntArray, scopes: LongArray): Boolean
+
+    /**
+     * The canonical check of the CBOR item that fills [bytes]: [CBOR_OK], or the code of the first rule it breaks. Every argument
+     * must be in its shortest form. With [strictKeyOrder], every map's keys must be strictly increasing by their encodings. The
+     * proof in islands/src/cbor.rs holds for every input.
+     */
+    @JvmStatic
+    external fun cborCheck(bytes: ByteArray, maxDepth: Int, maxItems: Int, strictKeyOrder: Boolean): Int
 
     /**
      * Whether the steps of one whitelisted call may be shown, as the reasons in islands/src/steps.rs: 0 when they may, and otherwise the
