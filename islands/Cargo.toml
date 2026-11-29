@@ -23,3 +23,7 @@ lto = true
 panic = "abort"
 strip = true
 codegen-units = 1
+
+[package.metadata.kani]
+# The walk proof of `check` stubs `decode_head` (FS-659), which Kani allows only with its unstable stubbing feature.
+unstable = { stubbing = true }
