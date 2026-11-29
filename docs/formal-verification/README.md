@@ -16,6 +16,7 @@ A proof holds only if each of these is correct: rustc and LLVM, the NDK linker, 
 
 | Issue | Specification | Status |
 | :--- | :--- | :--- |
+| #657 | [FS-657: Key Scope Boundaries](fs-657-key-scope-boundaries.md) | Partly proved |
 | #658 | [FS-658: Fee and Amount Arithmetic](fs-658-fee-and-amount-arithmetic.md) | Partly proved |
 | #655 | [FS-655: Vault Fail-Closed Wipe](fs-655-vault-fail-closed-wipe.md) | Partly proved |
 | #656 | [FS-656: Shown Equals Signed](fs-656-shown-equals-signed.md) | In progress |

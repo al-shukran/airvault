@@ -18,6 +18,8 @@ kotlin {
 
 dependencies {
     api(project(":core:model"))
+    // The key-scope check is decided by the Rust island that :core:islands calls (islands/src/scope.rs).
+    implementation(project(":core:islands"))
     // framesOf and the UR codecs expose the hummingbird UR type.
     api(libs.sparrowwallet.hummingbird)
 

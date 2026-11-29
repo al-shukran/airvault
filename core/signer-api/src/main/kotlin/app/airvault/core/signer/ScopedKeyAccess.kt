@@ -1,20 +1,58 @@
 package app.airvault.core.signer
 
+import app.airvault.core.islands.Islands
 import app.airvault.core.model.Curve
 import app.airvault.core.model.KeyScope
 import app.airvault.core.model.PathPart
-import app.airvault.core.model.PathTemplate
 
-/** Whether this prefix covers [path]: the path is at least as deep, and every level of the prefix matches it. */
-fun PathTemplate.covers(path: Path): Boolean =
-    path.steps.size >= parts.size && parts.withIndex().all { (level, part) ->
-        val step = path.steps[level]
-        part.hardened == step.hardened && (part !is PathPart.Fixed || part.index == step.index)
+/**
+ * Whether some scope on [curve] covers [path] (spec 2.2). The decision is the island's, proved in islands/src/scope.rs. This
+ * function encodes the scopes and the path for it, and decides nothing itself.
+ */
+fun List<KeyScope>.allows(curve: Curve, path: Path): Boolean {
+    // The island reads a step as a BIP-32 index in bits 0 to 30. No decoder makes a negative index, and a path with one is refused.
+    if (path.steps.any { it.index < 0 }) return false
+    val steps = path.steps.map { it.index or hardenedBit(it.hardened) }.toIntArray()
+    return Islands.keyScopeAllows(curve.islandCode(), steps, encodeScopes(this))
+}
+
+/**
+ * The scopes in the flat form of islands/src/scope.rs: for each prefix, its curve, its number of levels and its levels. A prefix with
+ * more levels than a key path has covers no path the island decides, so it is left out.
+ */
+private fun encodeScopes(scopes: List<KeyScope>): LongArray = buildList<Long> {
+    for (scope in scopes) {
+        for (prefix in scope.pathPrefixes) {
+            if (prefix.parts.size > MAX_PATH_LEVELS) continue
+            add(scope.curve.islandCode().toLong())
+            add(prefix.parts.size.toLong())
+            prefix.parts.forEach { add(encodeLevel(it)) }
+        }
     }
+}.toLongArray()
 
-/** Whether some scope on [curve] covers [path] (spec 2.2). */
-fun List<KeyScope>.allows(curve: Curve, path: Path): Boolean =
-    any { scope -> scope.curve == curve && scope.pathPrefixes.any { it.covers(path) } }
+/** The depth limit of a key path (`MAX_PATH_STEPS` in KeyPath.kt). */
+private const val MAX_PATH_LEVELS = 16
+
+/** A level as the island reads it: a fixed index in BIP-32 form in bits 0 to 31, or a wildcard with bit 32 set and no index bits. */
+private fun encodeLevel(part: PathPart): Long = when (part) {
+    is PathPart.Fixed -> (part.index or hardenedBit(part.hardened)).toLong() and LOW_32_BITS
+    is PathPart.Wildcard -> WILDCARD_FLAG or (hardenedBit(part.hardened).toLong() and LOW_32_BITS)
+}
+
+private const val LOW_32_BITS = 0xFFFF_FFFFL
+
+private const val WILDCARD_FLAG = 1L shl 32
+
+/** Bit 31 of a BIP-32 index, the hardened bit. */
+private fun hardenedBit(hardened: Boolean): Int = if (hardened) Int.MIN_VALUE else 0
+
+/** The code of a curve in the island's call. These codes are the only ones; a new curve needs a new code here. */
+private fun Curve.islandCode(): Int = when (this) {
+    Curve.SECP256K1 -> 0
+    Curve.ED25519_SLIP10 -> 1
+    Curve.ED25519_BIP32 -> 2
+}
 
 /**
  * The core's run-time check (spec 2.2 rule 6). Each call names a curve and a path. A request that no scope allows
