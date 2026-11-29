@@ -122,6 +122,8 @@ The core validates every `KeyScope` when it loads an app. Loading fails if any r
 4. `ED25519_SLIP10` paths are hardened at every level. SLIP-10 Ed25519 has no non-hardened derivation.
 5. Two installed apps may not declare overlapping prefixes on the same curve, unless one is the declared owner and the other lists it in `sharesKeysWith` (for example, an EVM vendor app for one L2 that reuses `m/44'/60'`). Overlap without that link fails the build.
 6. Every signing call is checked against the scope at run time, not only at load time. A path outside the scope throws `KeyScopeViolation`, and the core logs it in the review record.
+7. The purpose level (index 0, the first level after `m`) is hardened and is one of 44, 49, 84 or 86, for BIP-44, BIP-49, BIP-84 and BIP-86. A path with any other purpose, such as `m/45'/…`, is refused, because an app must not start a key tree of its own under an unlisted purpose.
+8. Each key scope's curve must be one that the namespace of every network of the app allows: `SECP256K1` for `bip122` and `eip155`, `ED25519_SLIP10` for `solana`, and `ED25519_BIP32` for `algorand`. The table is `CURVES_BY_NAMESPACE` in `ChainRegistry.kt`. A curve outside a network's list is refused, and so is a network whose namespace is not in the table, so a new namespace needs its row added there. Each chain derives its keys on one curve, so a key on another curve is not that chain's key.
 
 Why rule 6 matters: Ledger Security Bulletin 014 described Bitcoin-derivative apps (for example Litecoin) that could derive Bitcoin keys because path limits were not enforced at signing time. Source (LSB 014, published 2020-08-04): <https://donjon.ledger.com/lsb/014/>. The Bitcoin app's fix in 1.4.6 is an in-app warning only.
 
