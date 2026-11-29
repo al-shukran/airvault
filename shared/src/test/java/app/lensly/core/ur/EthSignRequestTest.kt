@@ -251,9 +251,13 @@ class EthSignRequestTest {
         return Cbor.Tagged(tagged.tag, Cbor.Dict(fields + (Cbor.Uint(key) to value)))
     }
 
-    /** A valid request with one more map key, [key], which the codec does not read. */
+    /**
+     * A valid request with one more map key, [key], which the codec does not read. The key takes its ascending place, so the
+     * request is canonical and the refusal is for the key alone.
+     */
     private fun payloadWithKey(key: Long): ByteArray {
         val fields = assertIs<Cbor.Dict>(Cbor.decode(payload())).entries
-        return Cbor.encode(Cbor.Dict(fields + (Cbor.Uint(key) to Cbor.Uint(1L))))
+        val withKey = (fields + (Cbor.Uint(key) to Cbor.Uint(1L))).sortedBy { (it.first as Cbor.Uint).value }
+        return Cbor.encode(Cbor.Dict(withKey))
     }
 }

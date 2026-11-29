@@ -22,6 +22,8 @@ dependencies {
     implementation(project(":core:islands"))
     // framesOf and the UR codecs expose the hummingbird UR type.
     api(libs.sparrowwallet.hummingbird)
+    // Cbor.decode runs the canonical check of the islands (islands/src/cbor.rs) before it reads the item.
+    implementation(project(":core:islands"))
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)

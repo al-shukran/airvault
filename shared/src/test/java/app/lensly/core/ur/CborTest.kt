@@ -3,6 +3,7 @@ package app.lensly.core.ur
 import app.lensly.core.parse.DecodeBudget
 import app.lensly.core.parse.ParserLimits
 import app.lensly.core.wallet.toHex
+import app.lensly.fuzz.FuzzSeeds
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -81,5 +82,81 @@ class CborTest {
         val payload = Cbor.encode(Cbor.Arr(List(20) { Cbor.Uint(it.toLong()) }))
         val error = assertFailsWith<MalformedPayloadException> { Cbor.decode(payload, budget) }
         assertTrue(error.message!!.contains("time budget"), error.message)
+    }
+
+    // #1806: the reader accepted an argument that was not in its shortest form, for example 0x18 0x05 for 5.
+    @Test
+    fun refusesEveryArgumentThatIsNotInItsShortestForm() {
+        val cases = mapOf(
+            "one-byte integer" to "1805",
+            "two-byte integer" to "190005",
+            "four-byte integer" to "1a00000005",
+            "eight-byte integer" to "1b0000000000000005",
+            "one-byte array count" to "9800",
+            "one-byte byte string length" to "5800",
+            "one-byte tag number" to "d80100",
+        )
+        for ((name, hex) in cases) {
+            assertFailsWith<MalformedPayloadException>(name) { Cbor.decode(Numeric.hexStringToByteArray(hex)) }
+        }
+        assertEquals(24L, (Cbor.decode(Numeric.hexStringToByteArray("1818")) as Cbor.Uint).value)
+    }
+
+    // #1806: the reader accepted map keys in any order and repeated keys. The canonical order is requested by the request payloads.
+    @Test
+    fun strictKeyOrderRefusesUnsortedAndDuplicateKeys() {
+        val unsorted = Numeric.hexStringToByteArray("a202000100") // {2: 0, 1: 0}
+        val duplicate = Numeric.hexStringToByteArray("a201000100") // {1: 0, 1: 0}
+        assertEquals(2, (Cbor.decode(unsorted) as Cbor.Dict).entries.size)
+        assertEquals(2, (Cbor.decode(duplicate) as Cbor.Dict).entries.size)
+        val unsortedError = assertFailsWith<MalformedPayloadException> { Cbor.decode(unsorted, strictKeyOrder = true) }
+        assertEquals("CBOR map keys are not in strictly increasing order", unsortedError.message)
+        assertFailsWith<MalformedPayloadException> { Cbor.decode(duplicate, strictKeyOrder = true) }
+    }
+
+    @Test
+    fun strictKeyOrderComparesTheEncodingsOfKeys() {
+        // RFC 8949 section 4.2.1 sorts by the encoded bytes: "b" (61 62) before "aa" (62 61 61), and 1 (01) before 24 (18 18).
+        Cbor.decode(Numeric.hexStringToByteArray("a261620162616102"), strictKeyOrder = true)
+        Cbor.decode(Numeric.hexStringToByteArray("a20100181800"), strictKeyOrder = true)
+        assertFailsWith<MalformedPayloadException> {
+            Cbor.decode(Numeric.hexStringToByteArray("a262616101616202"), strictKeyOrder = true)
+        }
+        assertFailsWith<MalformedPayloadException> {
+            Cbor.decode(Numeric.hexStringToByteArray("a21818000100"), strictKeyOrder = true)
+        }
+    }
+
+    // Released Lensly 1.3.0 wrote an Address Book entry with a label as keys 1, 2, 3, 5, 4. Its pairing still reads by default.
+    @Test
+    fun releasedUnsortedPairingKeysStillDecodeByDefault() {
+        val released = Cbor.Dict(
+            listOf(
+                Cbor.Uint(1) to Cbor.Text("id"),
+                Cbor.Uint(2) to Cbor.Text("address"),
+                Cbor.Uint(3) to Cbor.Text("name"),
+                Cbor.Uint(5) to Cbor.Text(""),
+                Cbor.Uint(4) to Cbor.Text("label"),
+            ),
+        )
+        val bytes = Cbor.encode(released)
+        assertEquals(5, (Cbor.decode(bytes) as Cbor.Dict).entries.size)
+        assertFailsWith<MalformedPayloadException> { Cbor.decode(bytes, strictKeyOrder = true) }
+    }
+
+    @Test
+    fun everyAcceptedSeedIsWrittenBackByteForByte() {
+        // #659 P2: an item the reader accepts re-encodes to the bytes it was read from.
+        var accepted = 0
+        for (seed in FuzzSeeds.bytes("cbor")) {
+            val item = try {
+                Cbor.decode(seed)
+            } catch (e: MalformedPayloadException) {
+                continue
+            }
+            assertEquals(seed.toHex(), Cbor.encode(item).toHex())
+            accepted++
+        }
+        assertTrue(accepted > 0, "no seed was accepted")
     }
 }

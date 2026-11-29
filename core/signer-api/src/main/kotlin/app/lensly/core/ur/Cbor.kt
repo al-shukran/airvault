@@ -1,5 +1,6 @@
 package app.lensly.core.ur
 
+import app.airvault.core.islands.Islands
 import app.lensly.core.parse.DecodeBudget
 import app.lensly.core.parse.ParserLimits
 import java.io.ByteArrayOutputStream
@@ -20,8 +21,9 @@ const val UUID_TAG = 37L
  * The CBOR subset that Lensly's UR types use.
  *
  * Decoding is strict. Indefinite lengths, floats, simple values other than booleans, negative integers,
- * integers of 2^63 or more, and nesting deeper than [ParserLimits.MAX_CBOR_DEPTH] are rejected. A payload with more
- * than [ParserLimits.MAX_CBOR_ITEMS] items, or one that runs past its decode budget, is rejected too. Every declared
+ * integers of 2^63 or more, and nesting deeper than [ParserLimits.MAX_CBOR_DEPTH] are rejected. Every argument must be in
+ * its shortest form, and with `strictKeyOrder` the keys of a map must be strictly increasing (see [decode]). A payload with
+ * more than [ParserLimits.MAX_CBOR_ITEMS] items, or one that runs past its decode budget, is rejected too. Every declared
  * length is checked against the bytes that remain before anything is allocated.
  */
 sealed class Cbor {
@@ -39,15 +41,49 @@ sealed class Cbor {
     class Tagged(val tag: Long, val value: Cbor) : Cbor()
 
     companion object {
-        /** Decodes exactly one item that fills all of [bytes]. Throws [MalformedPayloadException] otherwise. */
+        /**
+         * The islands library loads when Cbor is first used, which is before a caller builds its [DecodeBudget]: a load inside a
+         * decode would count against that budget, which is wall-clock time. The empty item is refused as truncated, so the call
+         * only confirms that the library answers.
+         */
+        @Suppress("unused")
+        private val islandsLoaded: Boolean =
+            Islands.cborCheck(ByteArray(0), ParserLimits.MAX_CBOR_DEPTH, ParserLimits.MAX_CBOR_ITEMS, false) == Islands.CBOR_TRUNCATED
+
+        /**
+         * Decodes exactly one item that fills all of [bytes]. Throws [MalformedPayloadException] otherwise.
+         *
+         * The canonical check of islands/src/cbor.rs runs first. It refuses every argument that is not in its shortest form, and,
+         * with [strictKeyOrder], every map whose keys are not strictly increasing by their encodings (RFC 8949 section 4.2.1).
+         * Only the request payloads ask for the key order. A pairing that a released Lensly wrote has unsorted keys, so its
+         * reader does not.
+         */
         fun decode(
             bytes: ByteArray,
             budget: DecodeBudget = DecodeBudget("CBOR", ParserLimits.MAX_CBOR_ITEMS),
+            strictKeyOrder: Boolean = false,
         ): Cbor {
+            val refusal = Islands.cborCheck(bytes, ParserLimits.MAX_CBOR_DEPTH, budget.maxItems, strictKeyOrder)
+            if (refusal != Islands.CBOR_OK) malformed(refusalReason(refusal, budget.maxItems))
             val reader = Reader(bytes, budget)
             val item = reader.read(0)
             if (reader.position != bytes.size) malformed("trailing bytes after CBOR item")
             return item
+        }
+
+        /** The message for a refusal of the canonical check, which names the rule that the item breaks. */
+        private fun refusalReason(code: Int, maxItems: Int): String = when (code) {
+            Islands.CBOR_NOT_SHORTEST -> "CBOR integer is not in its shortest form"
+            Islands.CBOR_KEY_ORDER -> "CBOR map keys are not in strictly increasing order"
+            Islands.CBOR_UNSUPPORTED_TYPE -> "unsupported CBOR type or simple value"
+            Islands.CBOR_INDEFINITE -> "unsupported CBOR length encoding"
+            Islands.CBOR_UINT_TOO_LARGE -> "CBOR integer exceeds 2^63"
+            Islands.CBOR_TRUNCATED -> "truncated CBOR"
+            Islands.CBOR_TRAILING -> "trailing bytes after CBOR item"
+            Islands.CBOR_DEPTH -> "CBOR nested deeper than ${ParserLimits.MAX_CBOR_DEPTH}"
+            Islands.CBOR_ITEMS -> "CBOR has more than $maxItems items"
+            Islands.CBOR_BAD_UTF8 -> "CBOR text is not valid UTF-8"
+            else -> "CBOR is refused by the canonical check (code $code)"
         }
 
         fun encode(item: Cbor): ByteArray {
