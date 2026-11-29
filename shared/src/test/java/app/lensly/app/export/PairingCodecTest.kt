@@ -216,6 +216,23 @@ class PairingCodecTest {
     }
 
     /**
+     * The canonical identity of a pairing is its decoded body (FS-661 P1). A body that compresses smaller has two wire forms, compressed and
+     * stored as it is, and both must decode to the same payload. Both forms are built here by hand from one body, so the test does not depend
+     * on the encoder's choice.
+     */
+    @Test
+    fun theCompressedAndTheStoredWireFormsOfOneBodyDecodeToTheSamePayload() {
+        val payload = RealisticPairing.payload()
+        val body = storedBodyOf(PairingCodec.encode(payload, null))
+        val packed = DeflateStandIn.compress(body)
+        assertTrue("the body must compress smaller for both forms to exist", packed.size < body.size)
+        val stored = envelope(VERSION, body, encoding = 0L)
+        val compressed = envelope(VERSION, packed, encoding = 2L)
+        assertSamePayload(payload, PairingCodec.decode(stored, null))
+        assertSamePayload(payload, PairingCodec.decode(compressed, DeflateStandIn))
+    }
+
+    /**
      * A property over generated pairings, for FS-661 P1: each pairing is the realistic one with a random subset of its accounts, and random
      * names, labels and groups, all drawn from a seed. Every pairing must decode to what was encoded. A failure names its seed.
      */
@@ -283,9 +300,17 @@ class PairingCodecTest {
         return ""
     }
 
-    /** The envelope of [version] that holds [body] as it is, which the reader checks before it reads the body. */
-    private fun envelope(version: Long, body: ByteArray): ByteArray =
-        Cbor.encode(Cbor.Dict(listOf(uint(1) to uint(version), uint(6) to uint(0), uint(7) to Cbor.Bytes(body))))
+    /** The body that the envelope [envelope] stores, as it is stored: compressed when its encoding says so. */
+    private fun storedBodyOf(envelope: ByteArray): ByteArray {
+        val root = Cbor.decode(envelope, DecodeBudget("CBOR", ParserLimits.MAX_PAIRING_ITEMS)) as Cbor.Dict
+        return ((root.entries.first { (key, _) -> (key as Cbor.Uint).value == 7L }.second) as Cbor.Bytes).value
+    }
+
+    /**
+     * The envelope of [version] that holds [body] with [encoding] (0 as it is, 2 compressed), which the reader checks before it reads the body.
+     */
+    private fun envelope(version: Long, body: ByteArray, encoding: Long = 0L): ByteArray =
+        Cbor.encode(Cbor.Dict(listOf(uint(1) to uint(version), uint(6) to uint(encoding), uint(7) to Cbor.Bytes(body))))
 
     private fun encodingOf(envelope: ByteArray): Long {
         val root = Cbor.decode(envelope, DecodeBudget("CBOR", ParserLimits.MAX_PAIRING_ITEMS)) as Cbor.Dict
