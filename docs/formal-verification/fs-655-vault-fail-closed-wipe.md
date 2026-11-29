@@ -7,8 +7,11 @@
 The vault never unlocks on saved state that cannot be checked. When that happens, it wipes itself on the next unlock attempt, before
 any password is checked. A wrong try wipes it at the owner's chosen limit, and a changed clock or reboot count cannot stop that. It
 covers #655 properties 1, 2 and 4 for the decision, and the clock and boot-count rules of the failure delay (threats 4 to 9 of
-`FailureDelay.kt`), which decide whether a try is refused and how long it waits. Property 3, and the order of the steps that call the
-decision, are guarded, not proved (see Verification Method and Out of Scope).
+`FailureDelay.kt`), which decide whether a try is refused and how long it waits. Property 3 is guarded, not proved. The order of the
+steps inside the failure check is tested, not proved. The unlock stretch takes a token only the failure check makes (type-enforced).
+A text guard, the primary guarantee being the token, checks that no unlock path names a raw stretch outside `unlockSoftKey`, and that
+every Vault function that takes a password checks it first (a static guard, not proved). A key-only unlock (`unlockWithVaultKey`) is not
+covered (see Verification Method and Out of Scope).
 
 For the wait, a wall-clock change or a boot count below the saved one never shortens the wait (DLY-3, DLY-6). A boot count set back after a restart is the known limitation under Out of Scope.
 
@@ -108,8 +111,23 @@ Each invariant holds for every input that its premise allows.
   `FailureDelayTest`, `FailureDelayDecisionTest` (the two cases the island fixed, at the Kotlin boundary), `FailureDelayDifferentialTest`
   (2,000 seeded cases of the island against a Kotlin reference written from the threat model), `FailureStoreTest`, `EraseRuleTest`,
   `VaultEraseTest`, `VaultWipeRecoveryTest` and `VaultIoFailureTest`.
-- Guards, which are checks and not proof: `VaultEraseOrderTest` (the order of the checks, with zero password stretches), and
-  `scripts/ci/check-vault-entry-callers.sh` with its self-test cases in `scripts/ci/selftest-guards.sh` (the callers of the entry points).
+- Type enforcement: the unlock stretch (`Vault.unlockSoftKey`) takes a `FailureChecked` token or a `FailureCheck.Refused` outcome. The
+  token's constructor is private to `FailureChecked`, so its factory `FailureChecked.of` is the only way to make one, and only
+  `Vault.checkFailureStateLocked` calls it, after the count is saved. A password stretch through `unlockSoftKey` before the check does not
+  compile.
+- Static guard, a text check: `scripts/ci/check-unlock-stretch.sh` reads the tokens of `Vault.kt` and checks five rules. (a) A name that
+  reaches a password stretch (`deriveSoftKey`, `deriveStoredKey`, `opensSlot`, `calibrateKdf`, `KdfCalibration`, `argon2*`, the PBKDF2 and
+  scrypt names, and reflection) is named only inside a Vault function on its allowed list, each with a reason; `unlockSoftKey` names only
+  `deriveSoftKey`. (b) Every `unlockSoftKey` takes `FailureChecked` or `FailureCheck.Refused` first. (c) `FailureChecked` is built by one
+  factory, `of`, which only `checkFailureStateLocked` calls. (d) The declarations reached from `checkPasswordLocked`, by any name they
+  contain, stop at `unlockSoftKey` and reach no allowed non-unlock function. A refused try's spend also goes through `unlockSoftKey`, on
+  a fixed input, so the guard needs no exception. (e) Every Vault function that takes a password (a `CharArray` or `String` parameter
+  named `pass*` or `pin`) is on rule (a)'s list, is `unlockSoftKey`, is on the non-unlock list (`create`, `rekey` and `setDuress`, each
+  with its reason: they take no check because they make a password or take an open session), or reaches `checkPasswordLocked` before its
+  body names `openSessionLocked`. Supporting evidence, which is not proof: `VaultEraseOrderTest` (zero password stretches on each
+  unverifiable state) and `VaultStretchTokenTest` (each stretch sees its own try already counted).
+- Guards, which are checks and not proof: `scripts/ci/check-vault-entry-callers.sh` with its self-test cases in
+  `scripts/ci/selftest-guards.sh` (the callers of the entry points).
 
 ### Traceability
 
@@ -136,6 +154,8 @@ Each invariant holds for every input that its premise allows.
 | DLY-9 (threat 16, #1853) | `after_a_detected_reboot_the_learning_week_never_applies` | `islands/src/delay.rs` |
 | Property 3 (guarded, not proved) | `scripts/ci/check-vault-entry-callers.sh`, its self-test cases, and the allowlist `scripts/ci/vault-entry-callers.txt` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` and the listed callers |
 | Order of the checks (guarded, not proved) | `VaultEraseOrderTest` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` (`checkPasswordLocked`) |
+| Order of the checks before an unlock stretch (type-enforced) | `FailureChecked` token: `unlockSoftKey` takes it, only `checkFailureStateLocked` makes it. Tests: `VaultEraseOrderTest`, `VaultStretchTokenTest` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` (`checkFailureStateLocked`, `unlockSoftKey`) |
+| No unlock path names a raw stretch outside `unlockSoftKey`, and every password function checks it first (text-based static guard, rules a to e) | `scripts/ci/check-unlock-stretch.sh` and its self-test cases in `scripts/ci/selftest-guards.sh` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` (`checkPasswordLocked` and the functions it reaches) |
 
 ### Assumptions
 
@@ -150,17 +170,20 @@ Each invariant holds for every input that its premise allows.
   a wait.
 - Kotlin computes the facts and the counts from the MAC-checked failure state and the header and key file reads (`FailureDelay.kt`,
   `FailureStore.kt`, `Vault.kt`). Those reads are tested, not proved.
-- The steps of `Vault.checkPasswordLocked` run in this order: the header, then the delay check and the count, then the key file, then the
-  count is saved, and only then is the password derived. This order is not proved. `VaultEraseOrderTest` tests it (see Out of
-  Scope).
+- The steps that check the saved state run in this order: the header, then the delay check, then the key file, then the count is saved
+  (`Vault.checkFailureStateLocked`). Only that step makes the `FailureChecked` token, and the unlock stretch takes it, so an unlock derives
+  the password only after the count is saved. The compiler enforces the token. The order of the steps inside `Vault.checkPasswordLocked`
+  is not proved; `VaultEraseOrderTest` tests it (see Out of Scope).
 
 ### Trusted Base
 
-The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds six entries of its own:
+The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds seven entries of its own:
 
 - the Kotlin mapping of the answers to `FailureDelay.unverified`, `erases` and `erasesBeforePassword` (tested, not proved);
 - the Kotlin computation of the facts and the counts from the stored copies (tested, not proved);
-- the order of the steps in `Vault.checkPasswordLocked` (tested, not proved).
+- the steps of `Vault.checkFailureStateLocked` that run before the count is saved (tested, not proved). The token itself is enforced by the
+  compiler.
+- the static guard `scripts/ci/check-unlock-stretch.sh`, which reads names in `Vault.kt` (tested by its self-test cases, not proved).
 - the callers of the vault entry points and of the failure store (guarded by a static check, not proved).
 - the reading of the clocks and of `Settings.Global.BOOT_COUNT`, and their packing into the `long[]` (`FailureDelay.packed`, tested by
   `FailureDelayDifferentialTest`, not proved).
@@ -175,8 +198,16 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
   `lumio/src/debug/java/app/lumio/DebugDemoSeed.kt` is listed as a debug-only caller. Only the shell starts the seed: `DebugDemoActivity`
   is exported only behind `android.permission.DUMP`, which the shell holds and no app can, and the launcher never reads the seed's extras.
   On a phone, `debugEmulatorVault` refuses before any vault call, so the path does nothing there.
-- That every unlock path makes the check (not guarded). The order of the steps in `Vault.checkPasswordLocked` is guarded by
-  `VaultEraseOrderTest`, not proved: each unverifiable saved state erases before any password is stretched. The example
+- A key-only unlock is not guarded. `unlockWithVaultKey` (Lumio's biometric unlock) takes a vault key, not a password, and does not call
+  `checkPasswordLocked`. It counts no try, by design, since the biometric lockout limits those tries (see its doc comment). Rule (e)
+  checks password functions only, so this path is seen by no check here, and neither is a new key-only unlock path. A new password
+  function that does not reach `checkPasswordLocked` is rejected by rule (e).
+- The static guard is a text check, and the token is the primary guarantee. It reads names and brace structure, not types. It sees a
+  stretch only under a name it lists, so a new KDF primitive, a stretch defined in another file, or a name that is not in its list is not
+  seen until the list grows. Reflection is listed by name only. It ignores comments and plain string text, and it reads the code of string
+  templates. The allowed list names the new-password stretches (`deriveStoredKey`, `opensSlot`, `calibrateKdf`, and the creation, rekey and
+  duress functions); they take no token and are not reached from the unlock path, which rule (d) checks. `VaultEraseOrderTest` tests the
+  zero-stretch cases. The example
   `VaultEraseTest.aRestoredOlderPairErasesTheVaultAtTheNextAttemptEvenWithTheRightPassword` is a test too.
 - The biometric unlock (`unlockWithVaultKey`) erases a key file whose two slots both name the vault key, as `VaultSlotBindingTest.aKeyFileThatNamesTheVaultKeyTwiceErasesOnTheBiometricPath` tests. It cannot see the narrower shape the password path catches, two slots that share one software blob with different tags, because it has no soft key.
 - A reboot that the saved failure shows closes the learning week (DLY-9). A reboot is shown only when the monotonic reading after it is below the reading saved with the last failure. After a reboot whose reading has already passed the saved one, a boot count set back to the saved value (possible from adb shell) is read as current, so the learning-week cap can apply again. The wipe limit still bounds the number of tries.
@@ -190,6 +221,4 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 Proved: POST-1 to POST-7 and INV-1 to INV-3 for the wipe decision, and DLY-1 to DLY-9 for the failure delay, with INV-4 and INV-5 holding by
 the signatures. For #655, properties 1, 2 and 4 are proved for the decision, including the clock and boot-count rules at the level of the
 decision. Two defects found while proving them are fixed by the delay island: a wall clock set far into the past wrapped the served-time
-arithmetic, and a boot count below the saved one did not restore the full cap at the decision (issue #1849). The claim proved for the failure delay is exactly this: a wall-clock change or a boot count below the saved one never shortens the wait. Issue #1853 is partly fixed: a restart that the saved failure shows keeps the learning week closed (DLY-9), and a restart that it does not show stays under Out of Scope. Property 3 is guarded (static
-guard + tests, not proved), with the debug caller under Out of Scope. The order of the steps is guarded by `VaultEraseOrderTest`, not
-proved. The in-memory lock case (a lock whose save fails, then a restart) is tested, no defect.
+arithmetic, and a boot count below the saved one did not restore the full cap at the decision (issue #1849). The claim proved for the failure delay is exactly this: a wall-clock change or a boot count below the saved one never shortens the wait. Issue #1853 is partly fixed: a restart that the saved failure shows keeps the learning week closed (DLY-9), and a restart that it does not show stays under Out of Scope. Property 3 is guarded (static guard + tests, not proved), with the debug caller under Out of Scope. The unlock stretch takes the `FailureChecked` token, which only the failure check makes (type-enforced). A text guard (`scripts/ci/check-unlock-stretch.sh`, limits under Out of Scope) checks that no unlock path names a raw stretch outside `unlockSoftKey`, and that every password function checks the password first. The order of the steps before the unlock stretch is type-enforced; the order of the steps inside the failure check is guarded by `VaultEraseOrderTest` and `VaultStretchTokenTest`, not proved. A key-only unlock is not covered (Out of Scope). The in-memory lock case (a lock whose save fails, then a restart) is tested, no defect.
