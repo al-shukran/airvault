@@ -1,5 +1,6 @@
 package app.lensly.core.vault
 
+import app.airvault.core.islands.Islands
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -104,7 +105,7 @@ internal class FailureStore(
         }
         // The lock this process wrote last is kept while the copies still hold exactly those bytes. Without this, a Keystore that cannot
         // read the key of that lock would lock again at every load, and the owner could never get through.
-        if (written != null && written.state.failures >= TAMPER_FAILURES && onDisk(primary, written.bytes) && onDisk(backup, written.bytes)) {
+        if (written != null && FailureDelay.unverified(written.state) && onDisk(primary, written.bytes) && onDisk(backup, written.bytes)) {
             return written.state
         }
         return lockIfWriting(mayWrite, clock, highestSeq, verified)
@@ -148,7 +149,7 @@ internal class FailureStore(
         save(
             previous.copy(
                 seq = previous.seq + 1,
-                failures = minOf(previous.failures + 1, MAX_FAILURES),
+                failures = Islands.nextFailures(previous.failures),
                 lastFailureWallMs = clock.wallMillis(),
                 lastFailureElapsedMs = clock.elapsedMillis(),
                 // A new wait has served nothing, whatever the state it follows. The save takes this boot's count and reads 0.
@@ -462,9 +463,6 @@ internal class FailureStore(
          * state erases (see [FailureDelay.unverified]). Any count from 41 on gives the full cap.
          */
         const val TAMPER_FAILURES = 64
-
-        /** Upper bound on the stored failure count, so the count cannot overflow. */
-        private const val MAX_FAILURES = 1_000_000
 
         private val MAGIC = "LNFS".toByteArray(Charsets.US_ASCII)
 

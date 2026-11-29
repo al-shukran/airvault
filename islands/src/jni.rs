@@ -1,6 +1,6 @@
-//! The JNI export of the fee island: the only code that sees the Java side. It decides nothing. It passes the five inputs to
-//! `fee::warnings` and returns the bits. The symbol is `Java_<package>_<class>_<method>` for the static native method
-//! `app.airvault.core.islands.Islands.btcFeeWarnings`, so its first two arguments are the JNI environment and the class.
+//! The JNI exports of the islands: the only code that sees the Java side. They decide nothing. Each export passes its values to the
+//! island function of the same name and returns the answer. The symbol is `Java_<package>_<class>_<method>` for the static native
+//! method `app.airvault.core.islands.Islands.<method>`, so its first two arguments are the JNI environment and the class.
 #[no_mangle]
 pub extern "system" fn Java_app_airvault_core_islands_Islands_btcFeeWarnings(
     _env: *mut core::ffi::c_void,
@@ -12,4 +12,35 @@ pub extern "system" fn Java_app_airvault_core_islands_Islands_btcFeeWarnings(
     vsize: i64,
 ) -> i32 {
     crate::fee::warnings(rate, share, fee, paid, vsize) as i32
+}
+
+/// A Kotlin `Boolean` crosses as a `jboolean`, an unsigned byte that is 0 or 1.
+#[no_mangle]
+pub extern "system" fn Java_app_airvault_core_islands_Islands_beforePassword(
+    _env: *mut core::ffi::c_void,
+    _class: *mut core::ffi::c_void,
+    header_verified: u8,
+    key_file_verified: u8,
+    failures: i32,
+) -> i32 {
+    crate::vault::before_password(header_verified != 0, key_file_verified != 0, failures as u32) as i32
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_airvault_core_islands_Islands_afterWrongTry(
+    _env: *mut core::ffi::c_void,
+    _class: *mut core::ffi::c_void,
+    failures: i32,
+    wipe_after: i32,
+) -> i32 {
+    crate::vault::after_wrong_try(failures as u32, wipe_after as u32) as i32
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_airvault_core_islands_Islands_nextFailures(
+    _env: *mut core::ffi::c_void,
+    _class: *mut core::ffi::c_void,
+    previous: i32,
+) -> i32 {
+    crate::vault::next_failures(previous as u32) as i32
 }

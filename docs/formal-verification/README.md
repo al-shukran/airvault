@@ -17,3 +17,4 @@ A proof holds only if each of these is correct: rustc and LLVM, the NDK linker, 
 | Issue | Specification | Status |
 | :--- | :--- | :--- |
 | #658 | [FS-658: Fee and Amount Arithmetic](fs-658-fee-and-amount-arithmetic.md) | Partly proved |
+| #655 | [FS-655: Vault Fail-Closed Wipe](fs-655-vault-fail-closed-wipe.md) | Partly proved |
