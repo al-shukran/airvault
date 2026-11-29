@@ -371,7 +371,7 @@ class EvmReviewBuilder(
                     functionRow(gap.signature)
                     valueRow(tx.value, always = false)
                     sections += ReviewSection("Arguments", rowsOf(approvedDetails(gap, calldata), "evm.data", 0))
-                    gap.steps?.lines?.takeIf { it.isNotEmpty() }?.let { lines ->
+                    gap.steps.lines.takeIf { it.isNotEmpty() }?.let { lines ->
                         sections += ReviewSection("Steps", lines.map { ReviewRow(it, null, null) }, SectionStyle.Steps)
                     }
                     warnings += approvedWarnings(gap, FieldPath("evm.data.function"))
@@ -494,7 +494,7 @@ class EvmReviewBuilder(
                                 flags + approvedDetails(gap, inner.calldata),
                                 note = null,
                             )
-                            gap.steps?.lines?.forEach { rows += ReviewRow(it, null, null, level) }
+                            gap.steps.lines.forEach { rows += ReviewRow(it, null, null, level) }
                             warnings += approvedWarnings(gap, FieldPath("$prefix.function"), batched = !callerOfCalls.equals(sender, ignoreCase = true))
                         }
                         is Gap.Unknown -> {
@@ -553,7 +553,7 @@ class EvmReviewBuilder(
                     val shown = if (row.isAddress) DisplayValue.Address(chain, row.text) else DisplayValue.Text(row.text)
                     ParamRow(row.label, shown, "arg[$index]")
                 }
-            } + steps?.addresses.orEmpty().map { ParamRow("Recipient", DisplayValue.Address(chain, checksum(it)), null) }
+            } + steps.addresses.map { ParamRow("Recipient", DisplayValue.Address(chain, checksum(it)), null) }
             return Gap.Approved(
                 signature = entry.signature,
                 function = entry.signature.substringBefore('('),
@@ -618,9 +618,9 @@ class EvmReviewBuilder(
                 ),
             )
             if (gap.proxy != null) add(Warning(Danger.DANGER, CODE_PROXY, PROXY_WARNING, field, ACK_UPGRADE))
-            if (gap.steps?.leavesInRouter == true) add(Warning(Danger.DANGER, CODE_ROUTER_LEFTOVER, ROUTER_LEFTOVER_WARNING, field, ACK_ROUTER_LEFTOVER))
-            val paysOther = batched && gap.steps?.addresses?.isNotEmpty() == true
-            gap.steps?.warnings?.forEach {
+            if (gap.steps.leavesInRouter) add(Warning(Danger.DANGER, CODE_ROUTER_LEFTOVER, ROUTER_LEFTOVER_WARNING, field, ACK_ROUTER_LEFTOVER))
+            val paysOther = batched && gap.steps.addresses.isNotEmpty()
+            gap.steps.warnings.forEach {
                 add(if (paysOther) Warning(Danger.DANGER, CODE_STEPS, it, field, ACK_STEP_PAYEE) else Warning(Danger.CAUTION, CODE_STEPS, it, field))
             }
         }
@@ -959,7 +959,7 @@ private sealed interface Gap {
         val meaning: String,
         val params: List<ParamRow>,
         val proxy: ProxyBinding?,
-        val steps: CallSteps?,
+        val steps: CallSteps,
     ) : Gap
 
     class Unknown(val selector: String) : Gap

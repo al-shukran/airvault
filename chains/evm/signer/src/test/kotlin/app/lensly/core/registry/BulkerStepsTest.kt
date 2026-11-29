@@ -178,4 +178,21 @@ class BulkerStepsTest {
             assertTrue(steps.lines.isNotEmpty() || steps.warnings.isNotEmpty())
         }
     }
+
+    @Test
+    fun aBatchWhoseActionsAndDataDifferWarnsAndShowsNoStepLine() {
+        // The bulker reverts before it runs any action, so the call's steps are the warning alone. Neither the actions nor the data are read.
+        val action = "ACTION_SUPPLY_NATIVE_TOKEN".toByteArray(Charsets.US_ASCII).copyOf(WORD).toHex()
+        val params = listOf(
+            DecodedParam(BULKER_PARAMS[0], AbiValue.Items(listOf(AbiValue.Word(action), AbiValue.Word(action)))),
+            DecodedParam(BULKER_PARAMS[1], AbiValue.Items(listOf(AbiValue.Dynamic("00".repeat(WORD))))),
+        )
+
+        val steps = assertNotNull(
+            CallSteps.describe(STEP_REGISTRY, 1, BULKER, BULKER_SELECTOR, BULKER_SIGNATURE, SIGNER, BigInteger.ZERO, params),
+        )
+
+        assertEquals(emptyList(), steps.lines)
+        assertEquals(listOf("The bulker call has 2 actions and 1 data items, so the bulker would revert"), steps.warnings)
+    }
 }

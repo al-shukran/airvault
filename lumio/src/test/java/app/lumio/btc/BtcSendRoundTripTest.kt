@@ -18,10 +18,13 @@ import app.lumio.pair.PairFixtures
 import com.sparrowwallet.hummingbird.UR
 import com.sparrowwallet.hummingbird.URDecoder
 import com.sparrowwallet.hummingbird.UREncoder
+import com.sparrowwallet.hummingbird.registry.CryptoPSBT
 import fr.acinq.bitcoin.Satoshi
 import fr.acinq.bitcoin.TxOut
 import fr.acinq.bitcoin.psbt.Input
 import fr.acinq.bitcoin.psbt.Psbt
+import java.io.ByteArrayOutputStream
+import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -170,6 +173,105 @@ class BtcSendRoundTripTest {
         val (account, coin) = funded(ScriptType.NATIVE_SEGWIT)
         val plan = planOf(account, coin)
         assertFailsWith<IllegalArgumentException> { BtcSend.signed(plan, URDecoder.decode(BtcPsbt.encodeUr(plan.psbt))) }
+    }
+
+    private val pairingCases = 200
+
+    /**
+     * P4 for Lumio's Bitcoin answer. The answer is accepted only when its inputs spend the stored account's coin under the request the plan made. For
+     * every seed the answer is signed by another account over that account's own script on the planned coin, or it answers another request. Each is refused.
+     */
+    @Test
+    fun aSignatureWithoutItsPairingIsRefusedForEverySeed() {
+        val (account, coin) = funded(ScriptType.NATIVE_SEGWIT)
+        val plan = planOf(account, coin)
+        val real = coin.previous.txOut[0]
+        for (seed in 0 until pairingCases) {
+            val random = Random(seed)
+            val other = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1 + random.nextInt(3))
+            val otherScript = BtcFixtures.funding(other, 0, 0, real.amount.sat).txOut[0].publicKeyScript
+            val request = BtcFixtures.psbt(listOf(BtcFixtures.Spend(coin.previous, other, 0, 0)), plan.tx.txOut, withPreviousTransaction = false)
+            val forged = withPreviousOutput(request, TxOut(real.amount, otherScript))
+            val otherSigner = BtcFixtures.signerOf(other, PairFixtures.seed, inputPolicy = InputVerificationPolicy.SEGWIT_WITNESS_UTXO_WITH_WARNING)
+            val anotherAccount = URDecoder.decode(otherSigner.sign(forged, unverifiedAmountsConfirmed = true).ur)
+            val anotherRequest = planOf(account, coin, amount = 30_000L + 1 + random.nextInt(5_000))
+            val answerToAnotherRequest = URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(anotherRequest.psbt).ur)
+            try {
+                for ((case, answer) in listOf("another account" to anotherAccount, "another request" to answerToAnotherRequest)) {
+                    val refusal = assertFailsWith<IllegalArgumentException>(case) { BtcSend.signed(plan, answer) }
+                    assertEquals("This signature is for a different transaction.", refusal.message, case)
+                }
+            } catch (failure: AssertionError) {
+                throw AssertionError("The pairing property failed at seed $seed: ${failure.message}", failure)
+            }
+        }
+    }
+
+    /**
+     * P4 for Lumio's Bitcoin answer, with the fields that state the previous output of each input taken out. The answer must state the stored
+     * account's coin for each input, so for every seed the stored account's answer with those fields taken out is refused.
+     */
+    @Test
+    fun aSignatureWithoutThePreviousOutputOfItsPairingIsRefusedForEverySeed() {
+        val (account, coin) = funded(ScriptType.NATIVE_SEGWIT)
+        for (seed in 0 until pairingCases) {
+            val plan = planOf(account, coin, amount = 30_000L + Random(seed).nextInt(5_000))
+            val answer = URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(plan.psbt).ur)
+            val withoutPrevious = CryptoPSBT(withoutPreviousOutputs(Psbt.write(BtcPsbt.fromUr(answer)).toByteArray())).toUR()
+            try {
+                val refusal = assertFailsWith<IllegalArgumentException> { BtcSend.signed(plan, withoutPrevious) }
+                assertEquals("This signature is for a different transaction.", refusal.message)
+            } catch (failure: AssertionError) {
+                throw AssertionError("The pairing property failed at seed $seed: ${failure.message}", failure)
+            }
+        }
+    }
+
+    /**
+     * [psbt] in its BIP174 bytes, with each input's previous output taken out of its map: the non-witness UTXO (key 0x00) and the witness UTXO
+     * (key 0x01). Lensly's answer carries both, so a parser that found either one would still read the previous output. The bytes are the magic, which
+     * is 5 bytes ("psbt" and 0xFF), then the global map, then one map per input, then the output maps. Each map is a list of fields, each a key and a
+     * value with a length byte, and it ends with a zero byte. A plan has one input, and every length here is below 0xFD, so one byte gives each length.
+     */
+    private fun withoutPreviousOutputs(psbt: ByteArray): ByteArray {
+        var at = 5
+        fun length(): Int = (psbt[at++].toInt() and 0xFF).also { require(it < 0xFD) { "This fixture reads short lengths only." } }
+
+        // Calls [onField] with the start and the end of each field of the map at [at], and moves past the map's zero byte.
+        fun readMap(onField: (start: Int, key: ByteArray, end: Int) -> Unit) {
+            while (true) {
+                val start = at
+                val keyLength = length()
+                if (keyLength == 0) return
+                val key = psbt.copyOfRange(at, at + keyLength)
+                at += keyLength
+                val valueLength = length()
+                at += valueLength
+                onField(start, key, at)
+            }
+        }
+
+        val out = ByteArrayOutputStream()
+        var copied = 0
+        readMap { _, _, _ -> }
+        // The previous-output keys are input keys of type 0x00 and 0x01, each with no key data.
+        readMap { start, key, end ->
+            if (key.contentEquals(byteArrayOf(0x00)) || key.contentEquals(byteArrayOf(0x01))) {
+                out.write(psbt, copied, start - copied)
+                copied = end
+            }
+        }
+        out.write(psbt, copied, psbt.size - copied)
+        return out.toByteArray()
+    }
+
+    /** The unaltered answer of the stored account, for the plan's own request, is accepted and finalizes, so the property above is not vacuous. */
+    @Test
+    fun theUnalteredAnswerOfItsPairingIsAcceptedAsTheControl() {
+        val (account, coin) = funded(ScriptType.NATIVE_SEGWIT)
+        val plan = planOf(account, coin)
+        val answer = URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(plan.psbt).ur)
+        assertTrue(BtcFixtures.verifies(BtcSend.signed(plan, answer), listOf(coin.previous.txOut[0])))
     }
 
     @Test

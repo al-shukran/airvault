@@ -9,6 +9,7 @@ import app.lensly.core.solana.SolanaAccount
 import app.lensly.core.solana.SolanaNonce
 import app.airvault.chains.solana.signer.SolanaRequestCheck
 import app.lensly.core.solana.SolanaTransaction
+import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.PathStep
 import app.lensly.core.ur.SolSignatureEncoder
 import app.lensly.core.ur.UrScanner
@@ -660,6 +661,50 @@ class SolanaSendTest {
     /** An initialized nonce account's 80 bytes: version 1, state 1, the authority, the nonce value, then a fee of 5000 lamports per signature. */
     private fun nonceAccount(authority: ByteArray, nonce: ByteArray): ByteArray =
         ByteBuffer.allocate(80).order(ByteOrder.LITTLE_ENDIAN).putInt(1).putInt(1).put(authority).put(nonce).putLong(5_000L).array()
+
+    private val pairingCases = 200
+
+    /**
+     * P4 for Lumio's Solana answer. The answer is accepted only for the request the plan made and with the key of the paired account. For every seed
+     * the answer is by another key of the wallet, answers another request, or names no request. Each is refused before anything is sent.
+     */
+    @Test
+    fun aSignatureWithoutItsPairingIsRefusedForEverySeed() {
+        val plan = plan()
+        for (seed in 0 until pairingCases) {
+            val random = Random(seed)
+            val at = random.nextInt(requestId.size)
+            val otherRequest = requestId.copyOf().also { it[at] = (it[at] + 1 + random.nextInt(255)).toByte() }
+            try {
+                val cases = listOf(
+                    Triple("a key of another account of the wallet", answerOf(requestId, Ed25519Signer.sign(privateKeyOf(random.nextInt(2)), plan.message)), "does not match the account"),
+                    Triple("another request", answerOf(otherRequest, Ed25519Signer.sign(privateKeyOf(accountIndex), plan.message)), "different request"),
+                    Triple("no request ID", withoutRequestId(answerOf(requestId, Ed25519Signer.sign(privateKeyOf(accountIndex), plan.message))), "not a signature from Lensly"),
+                )
+                for ((case, answer, expected) in cases) {
+                    val refusal = assertFailsWith<IllegalArgumentException>(case) { SolanaSend.signed(plan, answer) }
+                    assertTrue(refusal.message.orEmpty().contains(expected), "$case: ${refusal.message}")
+                }
+                assertEquals(0, server.requestCount, "A refused answer reached the network.")
+            } catch (failure: AssertionError) {
+                throw AssertionError("The pairing property failed at seed $seed: ${failure.message}", failure)
+            }
+        }
+    }
+
+    /** The answer [ur] with its request ID field taken out: a message that names no request. */
+    private fun withoutRequestId(ur: UR): UR {
+        val fields = (Cbor.decode(ur.cborBytes) as Cbor.Dict).entries.filterNot { (field, _) -> (field as Cbor.Uint).value == 1L }
+        return UR(ur.type, Cbor.encode(Cbor.Dict(fields)))
+    }
+
+    /** The unaltered answer of the paired account, for the plan's own request, is assembled, so the property above is not vacuous. */
+    @Test
+    fun theUnalteredAnswerOfItsPairingIsAcceptedAsTheControl() {
+        val plan = plan()
+        val signed = SolanaSend.signed(plan, answerOf(requestId, Ed25519Signer.sign(privateKeyOf(accountIndex), plan.message)))
+        assertTrue(signed.raw.isNotEmpty())
+    }
 
     @Test
     fun theExplorerLinkNamesTheDevnetClusterAndNamesNoClusterOnMainnet() {

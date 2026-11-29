@@ -21,6 +21,8 @@ dependencies {
     api(project(":core:signer-api"))
     api(project(":chains:evm:common"))
     api(project(":abi"))
+    // The step coverage check is decided by the Rust island that :core:islands calls (islands/src/steps.rs).
+    implementation(project(":core:islands"))
     // Keccak-256, EIP-55 checksums and the ABI-free helpers of the transaction and typed data codecs come from web3j's crypto module.
     implementation(libs.web3j.crypto) {
         // tuweni-bytes (via web3j crypto) declares org.connid and kotlin-stdlib-jdk8 1.8.21 for nothing it runs here. The jdk7/jdk8

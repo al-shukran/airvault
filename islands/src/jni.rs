@@ -3,9 +3,8 @@
 //! of `app.airvault.core.islands.Islands`, so the first two arguments are the JNI environment and the class. A `jboolean` is a `u8`.
 //! A `u64` travels as the `Long` with the same bits, so a value above `Long.MAX_VALUE` is passed and returned as the same unsigned value.
 //!
-//! `keyScopeAllows` and `coverageUncovered` are the exceptions to "the same name": each copies its arrays out of the JVM, through the JNI
-//! function table, and passes them to `scope::allows` and `coverage::uncovered`. `cborCheck` copies its byte array the same way and passes
-//! it to `cbor::check`.
+//! `keyScopeAllows`, `stepsCheck`, `coverageUncovered` and `cborCheck` are the exceptions to "the same name": each copies its arrays out of
+//! the JVM, through the JNI function table, and passes them to `scope::allows`, `steps::check`, `coverage::uncovered` and `cbor::check`.
 use core::ffi::c_void;
 
 #[no_mangle]
@@ -121,6 +120,30 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_cborCheck(
     };
     let input = copy_bytes(env, bytes);
     crate::cbor::check(&input, max_depth, max_items, strict_key_order != 0) as i32
+}
+
+/// The `stepsCheck` export: the answer of `steps::check` for one call. `decoded`, `consumed` and `exempt` are Java `int[]`s of ledger ids,
+/// `lineCount` and `warningCount` are the numbers of step lines and warnings, and `described` a Kotlin `Boolean`. A null array is refused
+/// as not described, so the call is shown as unreadable.
+///
+/// # Safety
+///
+/// The JVM calls this with a live JNI environment, a class reference and array references of the calling thread.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_stepsCheck(
+    env: *mut c_void,
+    _class: *mut c_void,
+    decoded: *mut c_void,
+    consumed: *mut c_void,
+    exempt: *mut c_void,
+    line_count: i32,
+    warning_count: i32,
+    described: u8,
+) -> i32 {
+    let (Some(decoded), Some(consumed), Some(exempt)) = (copy_ints(env, decoded), copy_ints(env, consumed), copy_ints(env, exempt)) else {
+        return crate::steps::check(&[], &[], &[], 0, 0, false) as i32;
+    };
+    crate::steps::check(&decoded, &consumed, &exempt, line_count as u32, warning_count as u32, described != 0) as i32
 }
 
 /// The slots of the JNI function table (JNINativeInterface) that the export calls, counted from 0 as the JNI specification numbers them.

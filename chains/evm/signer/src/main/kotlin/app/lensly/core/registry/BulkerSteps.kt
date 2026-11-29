@@ -1,7 +1,6 @@
 package app.lensly.core.registry
 
 import app.airvault.abi.AbiDecoder
-import app.airvault.abi.AbiValue
 import app.airvault.abi.CallDecode
 import app.airvault.abi.WhitelistParam
 import app.airvault.abi.hexBytesOrNull
@@ -25,7 +24,7 @@ internal object BulkerSteps {
     private const val ASCII_TO = 0x7e
 
     /** One action: the layout of its data, and the steps it reads from the decoded values, or null when it does not describe them. */
-    private class Action(val layout: List<WhitelistParam>, val describe: (List<AbiValue>) -> CallSteps?)
+    private class Action(val layout: List<WhitelistParam>, val describe: (List<StepValue>) -> CallSteps?)
 
     private val MARKET_AND_TO_AND_ASSET_AND_AMOUNT = listOf(
         WhitelistParam("comet", "address"),
@@ -64,11 +63,11 @@ internal object BulkerSteps {
         val warnings = ArrayList<String>()
         val addresses = LinkedHashSet<String>()
         names.indices.forEach { index ->
-            val word = (names[index] as AbiValue.Word).hex
+            val word = names[index].hex()
             val name = actionName(word)
             val raw = data[index].bytes().toHex()
             val action = actionFor(name, call)
-            val steps = action?.let { readAndDescribe(it, data[index].bytes()) }
+            val steps = action?.let { call.ledger.nested { readAndDescribe(it, data[index].bytes(), call) } }
             if (steps == null) {
                 val label = name ?: "0x$word"
                 lines += if (action == null) {
@@ -96,15 +95,15 @@ internal object BulkerSteps {
     }
 
     /** The steps of one action from its data, or null when the data does not decode or the action does not describe it. */
-    private fun readAndDescribe(action: Action, input: ByteArray): CallSteps? {
+    private fun readAndDescribe(action: Action, input: ByteArray, call: StepCall): CallSteps? {
         val values = when (val decoded = AbiDecoder.decode(ByteArray(SELECTOR_BYTES) + input, action.layout)) {
-            is CallDecode.Ok -> decoded.params.map { it.value }
+            is CallDecode.Ok -> call.ledger.register(decoded.params)
             is CallDecode.Refused -> return null
         }
         return action.describe(values)
     }
 
-    private fun supplyAsset(call: StepCall, v: List<AbiValue>): CallSteps? {
+    private fun supplyAsset(call: StepCall, v: List<StepValue>): CallSteps? {
         val market = ProtocolSteps.compoundMarket(MAINNET, v[0].address()) ?: return null
         val to = v[1].address()
         val asset = v[2].address()
@@ -113,7 +112,7 @@ internal object BulkerSteps {
         return call.steps(listOf(line), "supplies to" to to)
     }
 
-    private fun supplyNative(call: StepCall, v: List<AbiValue>): CallSteps? {
+    private fun supplyNative(call: StepCall, v: List<StepValue>): CallSteps? {
         val market = ProtocolSteps.compoundMarket(MAINNET, v[0].address()) ?: return null
         val amount = v[2].word()
         if (market.base != WETH_MAINNET) return null
@@ -128,7 +127,7 @@ internal object BulkerSteps {
         return call.steps(listOf(line), "supplies to" to to)
     }
 
-    private fun withdrawNative(call: StepCall, v: List<AbiValue>): CallSteps? {
+    private fun withdrawNative(call: StepCall, v: List<StepValue>): CallSteps? {
         val market = ProtocolSteps.compoundMarket(MAINNET, v[0].address()) ?: return null
         if (market.base != WETH_MAINNET) return null
         val to = v[1].address()
@@ -138,7 +137,7 @@ internal object BulkerSteps {
     }
 
     /** A withdrawal of any asset the market holds, from the caller's balance to [to]. A market it does not know is not described. */
-    private fun withdrawAsset(call: StepCall, v: List<AbiValue>): CallSteps? {
+    private fun withdrawAsset(call: StepCall, v: List<StepValue>): CallSteps? {
         val market = ProtocolSteps.compoundMarket(MAINNET, v[0].address()) ?: return null
         val to = v[1].address()
         val asset = v[2].address()

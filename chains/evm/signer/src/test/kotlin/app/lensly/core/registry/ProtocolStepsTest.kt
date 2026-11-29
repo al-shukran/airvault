@@ -452,10 +452,10 @@ class ProtocolStepsTest {
     }
 
     @Test
-    fun aCallWithAnotherSignatureOrNetworkIsNotDescribed() {
-        assertNull(CallSteps.describe(STEP_REGISTRY, 1, AAVE_POOL, "0x617ba037", "supply(address,uint256)", SIGNER, BigInteger.ZERO, emptyList()))
-        assertNull(CallSteps.describe(STEP_REGISTRY, 10, AAVE_POOL, "0x617ba037", "supply(address,uint256,address,uint16)", SIGNER, BigInteger.ZERO, emptyList()))
-        assertNull(CallSteps.describe(STEP_REGISTRY, 1, AAVE_POOL, "0x00000000", "unknown()", SIGNER, BigInteger.ZERO, emptyList()))
+    fun aCallWithAnotherSignatureOrNetworkIsShownAsUnreadable() {
+        assertEquals(listOf(UNREADABLE_CALL), CallSteps.describe(STEP_REGISTRY, 1, AAVE_POOL, "0x617ba037", "supply(address,uint256)", SIGNER, BigInteger.ZERO, emptyList()).lines)
+        assertEquals(listOf(UNREADABLE_CALL), CallSteps.describe(STEP_REGISTRY, 10, AAVE_POOL, "0x617ba037", "supply(address,uint256,address,uint16)", SIGNER, BigInteger.ZERO, emptyList()).lines)
+        assertEquals(listOf(UNREADABLE_CALL), CallSteps.describe(STEP_REGISTRY, 1, AAVE_POOL, "0x00000000", "unknown()", SIGNER, BigInteger.ZERO, emptyList()).lines)
     }
 
     @Test

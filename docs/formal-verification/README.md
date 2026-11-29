@@ -22,3 +22,4 @@ A proof holds only if each of these is correct: rustc and LLVM, the NDK linker, 
 | #655 | [FS-655: Vault Fail-Closed Wipe](fs-655-vault-fail-closed-wipe.md) | Partly proved; property 3 and the order guarded |
 | #656 | [FS-656: Shown Equals Signed](fs-656-shown-equals-signed.md) | Partly proved |
 | #659 | [FS-659: Canonical Encodings](fs-659-canonical-encodings.md) | CBOR part proved |
+| #660 | [FS-660: Registry Step Coverage](fs-660-registry-step-coverage.md) | Partly proved |
