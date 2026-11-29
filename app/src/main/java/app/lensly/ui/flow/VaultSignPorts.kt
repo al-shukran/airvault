@@ -407,13 +407,15 @@ internal class VaultSignPorts(
     /**
      * Signs the approved request through its app's `SignerApp.sign`, with the wallet's key access scoped to the app's key scopes, so a path outside
      * them throws [KeyScopeViolation] before any key is derived. The seed is zeroed inside [WalletStore.withKeys]. A Bitcoin refusal reads as the
-     * refusal of any other app: its reason is the message. The request, its header and its body, must be the one [approval] was given for, or
-     * nothing is signed and no key is opened (#656).
+     * refusal of any other app: its reason is the message. The request, its header and its body, and the wallet and account that sign it, must be
+     * the ones [approval] was given for, or nothing is signed and no key is opened (#656).
      */
     override suspend fun appSign(ready: AppPrepared.Ready, approval: Approval): List<String> = withContext(Dispatchers.Default) {
         val session = holder.openSession() ?: throw WalletUnavailable()
         try {
-            if (!approval.approves(ready.request.canonicalBytes())) throw IllegalArgumentException(NOT_THE_APPROVED_REQUEST)
+            if (!approval.approves(ready.walletId, ready.accountIndex, ready.request.canonicalBytes())) {
+                throw IllegalArgumentException(NOT_THE_APPROVED_REQUEST)
+            }
             val signer = signerOfApp(session, ready.request.header.app) ?: throw IllegalArgumentException(UNKNOWN_REQUEST)
             val response = WalletStore(session).withKeys(ready.walletId) { keys ->
                 val scoped = ScopedKeyAccess(signer.manifest.keys, keys, signer.manifest.capabilities)

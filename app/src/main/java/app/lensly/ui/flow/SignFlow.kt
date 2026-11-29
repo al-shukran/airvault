@@ -182,7 +182,13 @@ class SignFlow(
      */
     fun approve() {
         val step = current.value as? SignStep.AppReview ?: return
-        val approval = Approval.of(step.ready.review, checks.value, step.ready.request.canonicalBytes()) ?: return
+        val approval = Approval.of(
+            step.ready.review,
+            checks.value,
+            step.ready.walletId,
+            step.ready.accountIndex,
+            step.ready.request.canonicalBytes(),
+        ) ?: return
         current.value = SignStep.AppConfirming(step.ready, approval, busy = false)
     }
 

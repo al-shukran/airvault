@@ -1,6 +1,7 @@
 //! The sign-time approval check (FS-656 P3). A request is signed only when its digest is the digest the owner approved. Kotlin takes the
-//! SHA-256 of the request's encoding when the approval is made, and again when the request is about to be signed, and passes both digests
-//! here. The island decides by comparing them byte for byte, so a digest of another length is never equal.
+//! SHA-256 of the approved contract (the wallet, the account and the request's encoding) when the approval is made, and again for the wallet,
+//! account and request about to be signed, and passes both digests here. The island decides by comparing them byte for byte, so a digest of
+//! another length is never equal.
 #![forbid(unsafe_code)]
 
 /// The result of [`verdict`] when the two digests are equal byte for byte: no reason is set.
