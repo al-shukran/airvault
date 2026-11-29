@@ -61,7 +61,7 @@ class AssetHoldingsTest {
         assertEquals(listOf("Arbitrum", "Ethereum"), chains.map { it.chain })
         assertEquals(listOf(BigDecimal("13.23"), BigDecimal("1")), chains.map { it.total })
         assertEquals(listOf("PulsarNova", "FelixStone"), chains.first().accounts.map { it.name })
-        assertEquals("Air 1 #5", chains.first().accounts.first().detail)
+        assertEquals("Air 1\u00A0#5", chains.first().accounts.first().detail, "the index is bound to the name, so it never wraps alone")
         assertEquals(accounts[2].address, chains.first().accounts.first().address, "the address is a line of its own, not part of the detail")
     }
 
