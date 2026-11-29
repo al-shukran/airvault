@@ -36,16 +36,16 @@ class WatchlistPickerGridTest {
     @get:Rule
     val compose = createComposeRule()
 
-    /** The top and the height of each row, in dp, drawn at 2 px a dp. */
-    private fun rows(content: @Composable () -> Unit): List<Pair<Float, Float>> {
+    /** The top and the height of each row, in dp, drawn at [density] px a dp. */
+    private fun rows(density: Float = 2f, content: @Composable () -> Unit): List<Pair<Float, Float>> {
         compose.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(2f)) {
+            CompositionLocalProvider(LocalDensity provides Density(density)) {
                 ClearAirTheme { Box(Modifier.requiredSize(PickerFixtures.PHONE).testTag(PHONE_TAG)) { content() } }
             }
         }
         // The phone is larger than the test window, which centres it, so each top is read from the phone's own top.
         val phone = compose.onAllNodesWithTag(PHONE_TAG).fetchSemanticsNodes().single().boundsInRoot.top
-        return compose.onAllNodesWithTag(PICKER_ROW_TAG).fetchSemanticsNodes().map { (it.boundsInRoot.top - phone) / 2f to it.boundsInRoot.height / 2f }
+        return compose.onAllNodesWithTag(PICKER_ROW_TAG).fetchSemanticsNodes().map { (it.boundsInRoot.top - phone) / density to it.boundsInRoot.height / density }
     }
 
     @Test
@@ -55,6 +55,14 @@ class WatchlistPickerGridTest {
 
         assertEquals(182f, rows.first().first)
         assertEquals(List(rows.size) { 62f }, rows.map { it.second })
+    }
+
+    @Test
+    fun theTopListRowsStayOnTheirDesignAtThePhonesDensity() {
+        // At 1.75 px a dp a 62 dp row is 108.5 px. A row that rounds itself up to 109 px would put each row 0.29 dp lower than the last.
+        val rows = rows(density = 1.75f) { PickerFixtures.Top() }.filter { (top, height) -> top + height < PickerFixtures.PHONE.height.value }
+        val first = rows.first().first
+        rows.forEachIndexed { index, (top, _) -> assertEquals("row ${index + 1}", 62.0 * index, (top - first).toDouble(), 0.3) }
     }
 
     @Test
