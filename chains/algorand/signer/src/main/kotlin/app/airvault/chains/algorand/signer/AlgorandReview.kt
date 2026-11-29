@@ -182,7 +182,7 @@ private fun AlgorandRequestReview.rows(chain: ChainId): List<ReviewRow> = buildL
     add(ReviewRow("Valid until Round", DisplayValue.Number(txn.lastValid.toBig()), Fields.lastValid))
     txn.lease?.let { add(ReviewRow("Lease", DisplayValue.Bytes(it), Fields.lease)) }
     txn.group?.let { add(ReviewRow("Group ID", DisplayValue.Bytes(it), Fields.group)) }
-    noteValue(txn.note)?.let { add(ReviewRow("Note", it, Fields.note)) }
+    noteValue(txn.note)?.let { add(ReviewRow(if (it is DisplayValue.Text) "Note (Text)" else "Note (Hex)", it, Fields.note)) }
     closeTo?.let {
         val label = if (txn is Payment) "Close Remainder To" else "Close Holding To"
         add(ReviewRow(label, addressOf(chain, it), Fields.closeTo))
