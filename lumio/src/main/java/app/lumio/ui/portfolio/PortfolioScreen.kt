@@ -81,6 +81,7 @@ import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.HiddenSmallLine
 import app.lumio.ui.kit.LocalFiat
 import app.lumio.ui.kit.ROW_DESCRIPTION
+import app.lumio.ui.kit.RowStack
 import app.lumio.ui.kit.inLineBox
 import app.lumio.ui.transactions.ActivityRowItem
 import java.time.ZoneId
@@ -147,19 +148,22 @@ fun PortfolioScreen(
             val rows = PortfolioView.rows(holdings, filter)
             val listed = if (showSmall) rows else rows.filterNot { hidesSmall(it.usd) }
             Spacer(Modifier.height(LIST_TOP))
-            listed.forEachIndexed { index, row ->
-                val chains = if (row.merged) chainIconsOf(row) else emptyList()
-                ClearAirRow(
-                    title = row.title,
-                    description = describe(row, showBalance, networkName),
-                    descriptionSuffix = if (chains.isEmpty()) null else ({ Box(Modifier.offset(y = CHAIN_DOTS_LIFT)) { ChainDots(chains) } }),
-                    leading = { BadgedDisc(icon = iconOf(row), badge = badgeOf(row)) },
-                    trailing = { RowValue(row = row, shown = showBalance, zone = zone, nowMs = nowMs) },
-                    divider = index > 0,
-                    lineBox = true,
-                    titleLift = TITLE_LIFT,
-                    descriptionLift = DETAIL_LIFT,
-                )
+            // The rows are stacked by their designed heights, so a row's half pixel does not add up row after row at a fractional density.
+            RowStack(modifier = Modifier.fillMaxWidth()) {
+                listed.forEachIndexed { index, row ->
+                    val chains = if (row.merged) chainIconsOf(row) else emptyList()
+                    ClearAirRow(
+                        title = row.title,
+                        description = describe(row, showBalance, networkName),
+                        descriptionSuffix = if (chains.isEmpty()) null else ({ Box(Modifier.offset(y = CHAIN_DOTS_LIFT)) { ChainDots(chains) } }),
+                        leading = { BadgedDisc(icon = iconOf(row), badge = badgeOf(row)) },
+                        trailing = { RowValue(row = row, shown = showBalance, zone = zone, nowMs = nowMs) },
+                        divider = index > 0,
+                        lineBox = true,
+                        titleLift = TITLE_LIFT,
+                        descriptionLift = DETAIL_LIFT,
+                    )
+                }
             }
             if (listed.isEmpty() && rows.isNotEmpty()) HiddenSmallLine(count = rows.size, onShow = { showSmall = true })
         }
