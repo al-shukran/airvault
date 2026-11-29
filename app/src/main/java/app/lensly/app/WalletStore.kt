@@ -1,6 +1,7 @@
 package app.lensly.app
 
 import app.airvault.chains.evm.signer.EvmSigner
+import app.airvault.core.islands.Islands
 import app.airvault.core.signer.KeyAccess
 import app.airvault.core.signer.Path
 import app.lensly.app.export.BrotliCompressor
@@ -728,6 +729,12 @@ class WalletStore(private val session: VaultSession) {
      * @throws BtcRefusedException when a rule refuses the request. Nothing is derived for signing then.
      * @throws IllegalArgumentException if the wallet is missing or is a Single Key, which has no Bitcoin account.
      */
+    /** True when some input of [psbt] names [fingerprint], a wallet's master fingerprint, in an ECDSA or a taproot derivation. */
+    private fun namesWallet(psbt: Psbt, fingerprint: Long): Boolean = psbt.inputs.any { input ->
+        input.derivationPaths.values.any { it.masterKeyFingerprint == fingerprint } ||
+            input.taprootDerivationPaths.values.any { it.masterKeyFingerprint == fingerprint }
+    }
+
     fun bitcoinReview(
         id: String,
         psbt: Psbt,
@@ -741,7 +748,16 @@ class WalletStore(private val session: VaultSession) {
         val seed = seedOf(id)
         try {
             val accounts = stored.map { BtcAccount.fromSeed(seed, it.network, it.scriptType, it.index) }
-            val account = BtcAccountSelection.select(accounts, psbt)
+            // BtcAccountSelection is the fact source: it finds the Account that the request spends from, or says why none can be. The island
+            // states the rule (FS-661). A rejection raises the selection's own refusal, so the owner sees the same reason as before.
+            val chosen = runCatching { BtcAccountSelection.select(accounts, psbt) }
+            val reasons = Islands.acceptRequest(
+                walletMatches = namesWallet(psbt, accounts.first().masterFingerprint),
+                accountKnown = chosen.isSuccess,
+                addressMatches = true,
+            )
+            if (reasons != Islands.ACCEPT) throw chosen.exceptionOrNull() ?: error("A rejected request has a refusal from the selection")
+            val account = chosen.getOrThrow()
             val keys = WalletKeyAccess(seed)
             val review = BtcSigner(
                 account.network,

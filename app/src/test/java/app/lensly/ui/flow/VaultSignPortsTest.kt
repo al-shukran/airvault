@@ -44,6 +44,8 @@ import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
 import fr.acinq.bitcoin.psbt.Psbt
 import app.airvault.core.signer.AppRequest
+import app.airvault.chains.algorand.AlgoSignRequest
+import app.airvault.chains.algorand.signer.AlgorandRequestParser
 import app.airvault.core.signer.ParseOutcome
 import app.lensly.app.VaultHolder
 import app.lensly.app.WalletStore
@@ -86,6 +88,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -194,6 +197,24 @@ class VaultSignPortsTest {
         try {
             val ports = VaultSignPorts(context, holderOf(session))
             val request = solanaRequest(legacyTransfer(ByteArray(32) { 1 }), fingerprintOf(ports) xor 1)
+
+            val prepared = runBlocking { ports.appPrepare(id, request) }
+
+            assertEquals("This request is for a different wallet", assertIs<AppPrepared.Refused>(prepared).reason)
+        } finally {
+            session.close()
+        }
+    }
+
+    /** An Algorand request that names another wallet's fingerprint is refused before any key is read, as a Solana request is. */
+    @Test
+    fun anAlgorandRequestForAnotherWalletIsRefused() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            assertNotEquals(SignFlowAlgorandTest.FINGERPRINT, fingerprintOf(ports))
+            val cbor = SignFlowAlgorandTest.requestCbor(SignFlowAlgorandTest.PAY_BASIC)
+            val request = assertIs<ParseOutcome.Parsed>(AlgorandRequestParser.parse(AlgoSignRequest.UR_TYPE, cbor, ParserLimits())).request
 
             val prepared = runBlocking { ports.appPrepare(id, request) }
 
