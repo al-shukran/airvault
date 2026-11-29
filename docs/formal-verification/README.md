@@ -20,6 +20,6 @@ A proof holds only if each of these is correct: rustc and LLVM, the NDK linker, 
 | #658 | [FS-658: Fee and Amount Arithmetic](fs-658-fee-and-amount-arithmetic.md) | Bitcoin fee warnings are proved except the exact tenths ceilings (POST-5, POST-6) and the key links that rest on them (INV-5, INV-6), which are tested, not machine-checked; Solana's base fee and capped sum are proved, and its priority fee (SOL-POST-2) is tested, not machine-checked; property 3 (fee never above amount) is out of scope for every chain; EVM and Algorand arithmetic has no island and is covered by unit tests (see its Status) |
 | #661 | [FS-661: Pairing and Transport Acceptance](fs-661-pairing-and-transport.md) | Partly proved |
 | #655 | [FS-655: Vault Fail-Closed Wipe](fs-655-vault-fail-closed-wipe.md) | Partly proved; property 3 and the order guarded |
-| #656 | [FS-656: Shown Equals Signed](fs-656-shown-equals-signed.md) | Partly proved: property 3 (the sign-time approval check) and the field-coverage decision of property 1 are proved |
+| #656 | [FS-656: Shown Equals Signed](fs-656-shown-equals-signed.md) | Partly proved: property 3 (the sign-time approval check) and the field-coverage decision of property 1 are proved. Rebuild-from-review tests for Algorand, EVM (transactions, messages, typed data), Solana and Bitcoin are tested evidence for property 2, not a proof |
 | #659 | [FS-659: Canonical Encodings](fs-659-canonical-encodings.md) | CBOR part proved |
 | #660 | [FS-660: Registry Step Coverage](fs-660-registry-step-coverage.md) | Partly proved |
