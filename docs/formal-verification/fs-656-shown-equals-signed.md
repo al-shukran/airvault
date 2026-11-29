@@ -26,67 +26,70 @@ Not yet proved — field-coverage island in a follow-up PR.
 
 ### Purpose
 
-A signature is made only for the request that was reviewed and approved. The approval is bound to the exact request bytes its review was built from, and the signing call checks that binding before any key is opened. It covers #656 property 3.
+A signature is made only for the request that was reviewed and approved. The approval is bound to the whole request its review was built from, its header and its body, and the signing call checks that binding before any key is opened. It covers #656 property 3.
 
 ### State
 
-- `Approval` (core/model) holds the review, the acknowledged checks and `requestDigest`, the SHA-256 of the request body the review was built from. Only `Approval.of` creates one. It exists only in memory: the sign flow holds it in `SignStep.AppConfirming` and passes it to `VaultSignPorts.appSign`. Only its `acknowledged` list is recorded.
-- `AppRequest` (core/signer-api) carries the `body` bytes that the signer receives.
+- `Approval` (core/model) holds the review, the acknowledged checks and `requestDigest`, the SHA-256 of the canonical encoding of the request its review was built from. Only `Approval.of` creates one. It exists only in memory: the sign flow holds it in `SignStep.AppConfirming` and passes it to `VaultSignPorts.appSign`. Only its `acknowledged` list is recorded.
+- `AppRequest.canonicalBytes` (core/signer-api) is that encoding. It writes the header field by field (the app, the chain, the kind, and each signer's fingerprint and derivation path, then the request ID), then the body. Each text or byte field is preceded by its length, each count by a number, and each optional value by a presence flag.
 
 ### Preconditions
 
-- The approval is made with `Approval.of(review, ticked, requestBody)`, where `review` was built from `requestBody`. `SignFlow.approve` passes the body of the reviewed step's request.
+- The approval is made with `Approval.of(review, ticked, requestBytes)`, where `requestBytes` is the canonical encoding of the request the review was built from. `SignFlow.approve` passes the encoding of the reviewed step's request.
 - The sign call receives the `AppPrepared.Ready` that holds the reviewed request.
 
 ### Postconditions
 
-- POST-1: `VaultSignPorts.appSign(ready, approval)` signs only when `approval.approves(ready.request.body)`. Otherwise it throws `IllegalArgumentException` before `WalletStore.withKeys` opens any key, so no signature is produced. The sign flow records that refusal under the request's wallet, as it records other refusals before signing.
-- POST-2: `approves(b)` holds if and only if `b` is byte for byte the body the approval was made from, up to a SHA-256 collision.
+- POST-1: `VaultSignPorts.appSign(ready, approval)` signs only when `approval.approves(ready.request.canonicalBytes())`. Otherwise it throws `IllegalArgumentException` before `WalletStore.withKeys` opens any key, so no signature is produced. The sign flow records that refusal under the request's wallet, as it records other refusals before signing.
+- POST-2: `approves(e)` holds if and only if `e` is the encoding the approval was made from, up to a SHA-256 collision.
 
 ### Invariants
 
 - INV-1: `requestDigest` is computed once, when the approval is made, and never changes.
 - INV-2: no signature is made except through `appSign`, which runs the check first (see Traceability).
+- INV-3: the encoding covers every field of the header (`RequestHeader`, `SignerRef` and `PathStep`) and the body, and distinct requests have distinct encodings, because every variable-length part is length-prefixed.
 
 ### Verification Criteria
 
-- `ApprovalTest` shows that an approval signs the exact bytes it was given for and refuses a one-byte change, a longer body and an empty body, and that the digest is SHA-256 (the test vector for `abc`).
+- `AppRequestBytesTest` changes each field of the header and the body in turn, and finds no two equal encodings. It also shows that a byte moved from the body into the request ID changes the encoding.
+- `ApprovalTest` shows that an approval signs exactly the bytes it was given for and refuses a one-byte change, a longer input and an empty input, and that the digest is SHA-256 (the test vector for `abc`).
 - `VaultSignPortsTest.anApprovalSignsNoOtherRequestOfTheSameAccountAndChain` approves one transfer, refuses a second transfer from the same account on the same chain, and still signs the approved one.
-- The second test fails on the code before the check existed, which signed the second transfer.
+- `VaultSignPortsTest.anApprovalSignsNoOtherFingerprintOfTheSameRequest` and `VaultSignPortsTest.anApprovalSignsNoOtherSignerPathOfTheSameRequest` refuse a request that differs from the approved one only in its header. The fingerprint test fails on the body-only binding, which signed that request.
+- `VaultSignPortsTest.aRequestForAKeyOutsideTheEvmScopeIsRefusedWhenItIsSigned` shows that a forged header is refused before any key is derived. `VaultSignPortsTest.aRequestForAKeyOutsideTheEvmScopeIsRefusedByTheKeyAccessWhenItWasApproved` shows that the key scope still refuses an out-of-scope key once the owner has approved that request.
 
 ### Verification Method
 
-- Verified by construction and by unit tests, not by Kani. The check is one comparison, in core, at the single place that calls `SignerApp.sign`. No island is involved, so property 3 has no machine-checked proof yet.
-- Run the test classes named in Verification Criteria with the unit tests of `:core:model`, `:app` and `:shared`.
+- Verified by construction and by unit tests, not by Kani. The encoding and the check are plain code, and the check sits at the one place that calls `SignerApp.sign`. No island is involved, so property 3 has no machine-checked proof yet.
+- Run the test classes named in Verification Criteria with the unit tests of `:core:signer-api`, `:core:model`, `:app` and `:shared`.
 
 ### Traceability
 
 | Item | Test | Code |
 | :--- | :--- | :--- |
-| POST-1 | `anApprovalSignsNoOtherRequestOfTheSameAccountAndChain` | `app/src/main/java/app/lensly/ui/flow/VaultSignPorts.kt` (`appSign`) |
+| POST-1, INV-2 | `anApprovalSignsNoOtherRequestOfTheSameAccountAndChain`, `anApprovalSignsNoOtherFingerprintOfTheSameRequest`, `anApprovalSignsNoOtherSignerPathOfTheSameRequest` | `app/src/main/java/app/lensly/ui/flow/VaultSignPorts.kt` (`appSign`) |
 | POST-2, INV-1 | `anApprovalSignsOnlyTheRequestBytesItWasGivenFor`, `theRequestDigestIsTheSha256OfTheRequestBytes` | `core/model/src/main/kotlin/app/airvault/core/model/Approval.kt` |
+| INV-3 | `everyFieldOfTheHeaderAndTheBodyChangesTheEncoding`, `aByteMovedFromTheBodyIntoTheRequestIdChangesTheEncoding` | `core/signer-api/src/main/kotlin/app/airvault/core/signer/AppRequestBytes.kt` (`canonicalBytes`) |
 | The approval is made from the reviewed request | Covered by the sign flow tests | `app/src/main/java/app/lensly/ui/flow/SignFlow.kt` (`approve`) |
-| INV-2: the only caller of `SignerApp.sign` | Covered by the test above | `app/src/main/java/app/lensly/ui/flow/VaultSignPorts.kt` (`appSign`) |
 
 ### Assumptions
 
-- The sign call receives the same `AppPrepared.Ready` the approval was made from. The sign flow holds both in `SignStep.AppConfirming`, and `appSign` reads `ready.request.body`.
+- The sign call receives the same `AppPrepared.Ready` the approval was made from. The sign flow holds both in `SignStep.AppConfirming`, and `appSign` reads `ready.request`.
 - No code persists or sends an `Approval`. The sign flow records only its `acknowledged` list.
 - A chain app's `sign` receives the request unchanged. `AppRequest` is an immutable data class.
 
 ### Trusted Base
 
-The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds two entries of its own:
+The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds three entries of its own:
 
 - SHA-256 as `java.security.MessageDigest` implements it on the JVM and on Android (trusted, not proved);
-- `MessageDigest.isEqual`, which compares the two digests.
+- `MessageDigest.isEqual`, which compares the two digests;
+- the encoding in `canonicalBytes` is tested, not proved, to cover every field it is meant to cover.
 
 ### Out of Scope
 
-- The request header is not in the digest. The digest covers the body bytes only, as this specification decides. The header holds the signer path, the chain, the kind and the request ID, and each chain app checks them against the body or the review. EVM compares the signing key's address with the review's From row. Algorand requires the header path to equal the body's derivation path and the key to be the transaction's sender. Solana signs with the stored key of the reviewed account. Bitcoin requires exactly one named account on the request's chain. A change to the header alone is therefore not covered by the digest. `VaultSignPortsTest.aRequestForAKeyOutsideTheEvmScopeIsRefusedWhenItIsSigned` shows such a change. Whether the digest should also cover the header is open.
 - Property 1 and property 2 (see their sections above).
-- The chain apps' own checks, which are unchanged.
+- The chain apps' own checks, which are unchanged. They still run after the approval check, for example EVM's check that the signing key is the review's From row.
 
 ### Status
 
-Property 3 is in force: `appSign` refuses any request other than the approved one, before any key is opened, and the tests above check it. Property 1 and property 2 are not yet proved: field-coverage island in a follow-up PR.
+Property 3 is in force: `appSign` refuses any request whose header or body differs from the one approved, before any key is opened, and the tests above check it. Property 1 and property 2 are not yet proved: field-coverage island in a follow-up PR.

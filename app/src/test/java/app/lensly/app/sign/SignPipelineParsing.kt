@@ -15,6 +15,7 @@ import app.airvault.core.signer.Path
 import app.airvault.core.signer.RequestHeader
 import app.airvault.core.signer.RequestKind
 import app.airvault.core.signer.SignerRef
+import app.airvault.core.signer.canonicalBytes
 import app.airvault.core.signer.UNKNOWN_REQUEST
 import app.lensly.app.export.partsOf
 import app.lensly.core.parse.ScanReply
@@ -33,7 +34,7 @@ private const val ONE_FRAME = 64 * 1024
  */
 fun signFramesOf(ready: Prepared.Ready, key: ByteArray): List<String> {
     val request = appRequestOf(ready.request)
-    val approval = requireNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), request.body))
+    val approval = requireNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), request.canonicalBytes()))
     val path = Path(request.header.signers.single().path.ifEmpty { EvmSigner.singleKeyPath.steps })
     val response = EvmSigner.sign(request, approval, SingleKeyAccess(key.copyOf(), path))
     return partsOf(framesOf(UR(response.urType, response.cbor), DEFAULT_MAX_FRAGMENT))

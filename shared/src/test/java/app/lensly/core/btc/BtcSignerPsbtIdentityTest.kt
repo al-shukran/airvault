@@ -11,6 +11,7 @@ import app.airvault.core.signer.AppRequest
 import app.airvault.core.signer.RequestHeader
 import app.airvault.core.signer.RequestKind
 import app.airvault.core.signer.SignerRef
+import app.airvault.core.signer.canonicalBytes
 import app.lensly.core.btc.BtcFixtures.withInputEntries
 import app.lensly.core.ur.PathStep
 import app.lensly.core.wallet.WalletKeyAccess
@@ -131,7 +132,7 @@ class BtcSignerPsbtIdentityTest {
                 BtcPsbt.requestBody(BtcPsbt.UR_TYPE, Psbt.write(psbt).toByteArray()),
             )
 
-            val response = BitcoinSigner().sign(request, checkNotNull(Approval.of(review, emptySet(), request.body)), WalletKeyAccess(seed))
+            val response = BitcoinSigner().sign(request, checkNotNull(Approval.of(review, emptySet(), request.canonicalBytes())), WalletKeyAccess(seed))
             val signed = BtcPsbt.fromUr(UR(response.urType, response.cbor))
 
             assertContentEquals(

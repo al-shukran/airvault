@@ -14,6 +14,7 @@ import app.airvault.core.signer.AppRequest
 import app.airvault.core.signer.RequestHeader
 import app.airvault.core.signer.RequestKind
 import app.airvault.core.signer.SignerRef
+import app.airvault.core.signer.canonicalBytes
 import app.lensly.core.ur.PathStep
 import app.lensly.core.wallet.WalletKeyAccess
 import com.sparrowwallet.hummingbird.UR
@@ -55,8 +56,8 @@ class BitcoinSignTest {
             scriptType = "Native segwit",
             from = native.receiveAddress(0),
         )
-        val body = BtcPsbt.requestBody(BtcPsbt.UR_TYPE, Psbt.write(psbt).toByteArray())
-        return checkNotNull(Approval.of(review, emptySet(), body))
+        val encoding = request(listOf(nativeAccount)).canonicalBytes()
+        return checkNotNull(Approval.of(review, emptySet(), encoding))
     }
 
     @Test

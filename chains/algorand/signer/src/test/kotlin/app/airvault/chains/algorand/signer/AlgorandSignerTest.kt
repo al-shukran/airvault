@@ -6,6 +6,7 @@ import app.airvault.chains.algorand.bytesToSign
 import app.airvault.core.model.Approval
 import app.airvault.core.model.Curve
 import app.airvault.core.signer.AppRequest
+import app.airvault.core.signer.canonicalBytes
 import app.airvault.core.signer.EcdsaSignature
 import app.airvault.core.signer.KeyAccess
 import app.airvault.core.signer.ParseOutcome
@@ -76,7 +77,7 @@ class AlgorandSignerTest {
     private val approval: Approval = run {
         val algo = assertIs<AlgoSignRequest.Result.Ok>(AlgoSignRequest.decode(requestCbor())).request
         val checked = assertIs<AlgorandRequestCheck.Result.Ok>(AlgorandRequestCheck.check(algo, listOf(SENDER)))
-        assertNotNull(Approval.of(checked.review.toReview(), emptySet(), request.body))
+        assertNotNull(Approval.of(checked.review.toReview(), emptySet(), request.canonicalBytes()))
     }
 
     /** Key access whose derived key for every path is [derived]. It records each message it signs, so a test sees whether a key was used. */

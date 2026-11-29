@@ -6,6 +6,7 @@ import app.airvault.core.model.Review as CoreReview
 import app.airvault.core.signer.AppRequest
 import app.airvault.core.signer.KeyScopeViolation
 import app.airvault.core.signer.UNKNOWN_REQUEST
+import app.airvault.core.signer.canonicalBytes
 import app.lensly.app.WalletApp
 import app.lensly.app.sign.AppPrepared
 import app.lensly.app.sign.AppReviewEntry
@@ -181,7 +182,7 @@ class SignFlow(
      */
     fun approve() {
         val step = current.value as? SignStep.AppReview ?: return
-        val approval = Approval.of(step.ready.review, checks.value, step.ready.request.body) ?: return
+        val approval = Approval.of(step.ready.review, checks.value, step.ready.request.canonicalBytes()) ?: return
         current.value = SignStep.AppConfirming(step.ready, approval, busy = false)
     }
 

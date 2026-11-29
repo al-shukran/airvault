@@ -26,6 +26,7 @@ import app.airvault.core.signer.ScopedKeyAccess
 import app.airvault.core.signer.SignResponse
 import app.airvault.core.signer.allows
 import app.airvault.core.signer.SignerRef
+import app.airvault.core.signer.canonicalBytes
 import app.lensly.core.evm.Secp256k1
 import app.lensly.core.evm.TxSigner
 import app.lensly.core.evm.TypedDataSigner
@@ -295,7 +296,7 @@ class EvmSignerTest {
 
     /** The approval of [review], the review of [request], by an owner who ticks every check it names. */
     private fun tickedApproval(review: Review, request: AppRequest): Approval =
-        requireNotNull(Approval.of(review, review.checkLabels().toSet(), request.body))
+        requireNotNull(Approval.of(review, review.checkLabels().toSet(), request.canonicalBytes()))
 
     /** The text of the one row named [label] that [approval] shows. */
     private fun shownBy(approval: Approval, label: String): String =
