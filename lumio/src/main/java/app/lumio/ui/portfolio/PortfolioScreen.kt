@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -83,6 +84,7 @@ import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirTestnetHatch
 import app.lumio.ui.kit.ClearAirTextAction
+import app.lumio.ui.kit.CssCentre
 import app.lumio.ui.kit.Designed
 import app.lumio.ui.kit.Gap
 import app.lumio.ui.kit.HiddenSmallLine
@@ -298,7 +300,7 @@ private fun EmptyBalances(walletName: String, testnet: Boolean, showBalance: Boo
         )
         otherSide?.let {
             Gap(CARD_TOP)
-            Block((if (it.testnet) TESTNET_HATCH_HEIGHT else 0.dp) + CARD_VERTICAL * 2 + CARD_TEXT) { OtherSideCard(other = it, shown = showBalance) }
+            Block(CARD_BORDER * 2 + (if (it.testnet) TESTNET_HATCH_HEIGHT else 0.dp) + CARD_ROW) { OtherSideCard(other = it, shown = showBalance) }
         }
         onReceive?.let { receive ->
             Gap(ClearAirSpacing.lg)
@@ -329,11 +331,12 @@ private fun OtherSideCard(other: OtherSide, shown: Boolean) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .border(1.dp, palette.hairline, shape)
-            .lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = other.onSwitch),
+            .border(CARD_BORDER, palette.hairline, shape)
+            .lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = other.onSwitch)
+            .padding(CARD_BORDER),
     ) {
         if (other.testnet) ClearAirTestnetHatch(text = "TESTNET")
-        Row(modifier = Modifier.padding(horizontal = CARD_SIDE, vertical = CARD_VERTICAL), verticalAlignment = Alignment.CenterVertically) {
+        Row(modifier = Modifier.heightIn(min = CARD_ROW).padding(horizontal = CARD_SIDE), verticalAlignment = CssCentre) {
             AssetDisc(other.icon)
             Spacer(Modifier.width(ClearAirSpacing.sm))
             Column(modifier = Modifier.weight(1f)) {
@@ -612,12 +615,15 @@ private val SLAB_TOP = 56.dp
 private val EMPTY_TITLE_TOP = 29.dp
 private val EMPTY_BODY_TOP = 12.dp
 private val CARD_TOP = 19.dp
-private val CARD_SIDE = 15.dp
-private val CARD_VERTICAL = 14.dp
 private val CARD_CORNER = 18.dp
 
-/** The card's two lines (a 20 dp name over a 17 dp line), and the Receive capsule's height, which the empty side's blocks are stacked by. */
-private val CARD_TEXT = 37.dp
+/**
+ * Inside the card's 1 dp border, as the frame's box sets it: the testnet band, then a 62 dp row with 14 dp at its sides. The card and the Receive capsule's
+ * 52 dp are the heights the empty side's blocks are stacked by.
+ */
+private val CARD_BORDER = 1.dp
+private val CARD_ROW = 62.dp
+private val CARD_SIDE = 14.dp
 private val BUTTON_HEIGHT = 52.dp
 private val CHEVRON = 16.dp
 

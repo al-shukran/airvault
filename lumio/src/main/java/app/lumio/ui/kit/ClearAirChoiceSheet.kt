@@ -58,19 +58,22 @@ fun ClearAirChoiceSheet(
     bottom: Dp = ClearAirSpacing.lg,
 ) {
     val palette = LocalClearAirPalette.current
-    Column(
+    // Stacked by designed heights, so the rows' half pixels do not add up and lift a sheet that is anchored at the bottom at a fractional density.
+    RowStack(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = 560.dp)
             .verticalScroll(rememberScrollState())
             .padding(bottom = bottom),
     ) {
+        Gap(titleTop)
         Text(
             text = title,
-            modifier = Modifier.padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = titleTop, bottom = titleBottom),
+            modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter),
             style = ClearAirType.titleL,
             color = palette.ink,
         )
+        Gap(titleBottom)
         for (group in groups) {
             group.label?.let { ClearAirEyebrow(text = it, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.xs)) }
             group.rows.forEachIndexed { index, row -> ChoiceRowItem(row, divider = index > 0) }
@@ -86,7 +89,7 @@ private fun ChoiceRowItem(row: ChoiceRow, divider: Boolean) {
         minHeight = ROW_HEIGHT,
         addressInset = 0.dp,
         footerAddress = row.address.takeIf { row.detail != null },
-        modifier = Modifier.drawBehind {
+        modifier = Modifier.designedHeight(ROW_HEIGHT).drawBehind {
             if (divider) {
                 val inset = ClearAirSpacing.gutter.toPx()
                 drawLine(palette.hairline, Offset(inset, 0f), Offset(size.width - inset, 0f), strokeWidth = 1.dp.toPx())
