@@ -7,7 +7,8 @@ dependencies. What a proof means here, and the specifications, are in
 | File | What it holds |
 | :--- | :--- |
 | `src/fee.rs` | The Bitcoin fee warnings of `BtcFeeThresholds.warnings`, and the Kani proofs in `#[cfg(kani)] mod proofs`. |
-| `src/jni.rs` | The one JNI export, `Java_app_airvault_core_islands_Islands_btcFeeWarnings`. It marshals five integers and decides nothing. |
+| `src/transport.rs` | The acceptance rules of a sign request on Lensly and of a signature answering it on Lumio (FS-661), and their Kani proofs. |
+| `src/jni.rs` | The JNI exports: `btcFeeWarnings`, `acceptRequest` and `acceptResponse`. They marshal their inputs and decide nothing. |
 | `src/lib.rs` | The crate root. |
 | `rust-toolchain.toml` | Pins rustc 1.98.1 and the two Android targets. rustup reads the pin from the working directory, so run cargo here. |
 
@@ -33,7 +34,7 @@ cargo kani setup
 cargo kani
 ```
 
-Five harnesses run: the bits equal the rules for every input, only the two defined bits are set, no input panics or overflows, a value exactly on a limit never warns, and a higher fee never removes a warning. The property that a higher limit never adds a warning (INV-4) is not machine-checked yet (#1811).
+Nine harnesses run. Five prove the fee warnings: the bits equal the rules for every input, only the two defined bits are set, no input panics or overflows, a value exactly on a limit never warns, and a higher fee never removes a warning. The property that a higher limit never adds a warning (INV-4) is not machine-checked yet (#1811). Four prove the acceptance rules of FS-661: a request or a response is accepted exactly when every fact holds, each false fact sets its own bit, and only the defined bits are set.
 Each one reports VERIFIED. `scripts/ci/run-step.sh kani` runs the same commands in CI, when a file under `islands/` changes.
 
 ## Rules

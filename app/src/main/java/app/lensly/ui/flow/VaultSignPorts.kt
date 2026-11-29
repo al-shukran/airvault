@@ -19,6 +19,7 @@ import app.airvault.core.model.Approval
 import app.airvault.core.model.AppId
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.Curve
+import app.airvault.core.islands.Islands
 import app.airvault.core.signer.AppRequest
 import app.airvault.core.signer.KeyAccess
 import app.airvault.core.signer.Path
@@ -215,7 +216,10 @@ internal class VaultSignPorts(
         val masterFingerprint = wallet.masterFingerprint ?: return@withContext AppPrepared.Refused(ALGORAND_NO_ACCOUNTS)
         val sourceFingerprint = request.sourceFingerprint
             ?: return@withContext AppPrepared.Refused("The request does not say which wallet it is for")
-        if (sourceFingerprint != masterFingerprint) return@withContext AppPrepared.Refused("This request is for a different wallet")
+        // The wallet is the only fact this gate decides. The account and the address are checked by the Algorand request check.
+        if (Islands.acceptRequest(sourceFingerprint == masterFingerprint, accountKnown = true, addressMatches = true) != Islands.ACCEPT) {
+            return@withContext AppPrepared.Refused("This request is for a different wallet")
+        }
         val keys = readWallet { WalletStore(it).algorandKeys(walletId) }
         val checked = guardedCheck(ALGORAND_UNREADABLE, { AlgorandRequestCheck.Result.Refused(it) }) {
             AlgorandRequestCheck.check(request, keys, AsaCatalogHolder.get(context))
@@ -258,7 +262,10 @@ internal class VaultSignPorts(
         val masterFingerprint = wallet.masterFingerprint ?: return@withContext AppPrepared.Refused(SOLANA_NO_ACCOUNTS)
         val sourceFingerprint = request.sourceFingerprint
             ?: return@withContext AppPrepared.Refused("The request does not say which wallet it is for")
-        if (sourceFingerprint != masterFingerprint) return@withContext AppPrepared.Refused("This request is for a different wallet")
+        // The wallet is the only fact this gate decides. The account and the address are checked by the Solana request check.
+        if (Islands.acceptRequest(sourceFingerprint == masterFingerprint, accountKnown = true, addressMatches = true) != Islands.ACCEPT) {
+            return@withContext AppPrepared.Refused("This request is for a different wallet")
+        }
         val keys = readWallet { WalletStore(it).solanaKeys(walletId) }
         val unknownCalls = readWallet { SettingsStore(it).load().unknownCallPolicy }
         val checked = guardedCheck(SOLANA_UNREADABLE, { SolanaRequestCheck.Result.Refused(it) }) {
