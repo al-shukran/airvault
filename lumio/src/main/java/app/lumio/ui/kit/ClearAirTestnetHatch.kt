@@ -21,7 +21,7 @@ import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 
 /** The height of the testnet band, from the proposal. */
-private val BAND_HEIGHT = 24.dp
+internal val TESTNET_HATCH_HEIGHT = 24.dp
 
 /** The test tag of the testnet band, so a screen test can find it. */
 const val TESTNET_HATCH_TAG = "testnet-hatch"
@@ -40,7 +40,7 @@ fun ClearAirTestnetHatch(text: String, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(BAND_HEIGHT)
+            .height(TESTNET_HATCH_HEIGHT)
             .testTag(TESTNET_HATCH_TAG)
             .clipToBounds()
             .drawBehind { drawHatch(palette.testHatch) },

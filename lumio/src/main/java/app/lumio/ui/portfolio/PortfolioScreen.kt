@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,8 +36,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -78,13 +83,19 @@ import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirTestnetHatch
 import app.lumio.ui.kit.ClearAirTextAction
+import app.lumio.ui.kit.Designed
+import app.lumio.ui.kit.Gap
 import app.lumio.ui.kit.HiddenSmallLine
 import app.lumio.ui.kit.LocalFiat
 import app.lumio.ui.kit.ROW_DESCRIPTION
 import app.lumio.ui.kit.RowStack
+import app.lumio.ui.kit.TESTNET_HATCH_HEIGHT
+import app.lumio.ui.kit.designedHeight
 import app.lumio.ui.kit.inLineBox
 import app.lumio.ui.transactions.ActivityRowItem
 import java.time.ZoneId
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /**
  * The Portfolio tab: the total of the side, what it is made of, and the balances that the filter sentence describes. Each underlined phrase opens its
@@ -120,51 +131,59 @@ fun PortfolioScreen(
         if (holdings != null && PortfolioView.isEmpty(holdings)) {
             EmptyBalances(walletName = walletName, testnet = testnet, showBalance = showBalance, otherSide = otherSide, onReceive = onReceive)
         } else {
-            // The hero is centred over its numerals, with its eyebrow over it.
-            ClearAirEyebrow(
-                text = "$walletName · Total Balance",
-                modifier = Modifier.align(Alignment.CenterHorizontally).padding(horizontal = ClearAirSpacing.gutter),
-                top = EYEBROW_TOP,
-                bottom = 0.dp,
-            )
-            if (holdings == null) return@Column
-            val total = PortfolioView.total(holdings)
-            ClearAirAmount(
-                // Funds with no price have no total, so the hero says so and the rows below show the coins.
-                text = total.usd?.let { LocalFiat.current.amount(it) } ?: "—",
-                hidden = !showBalance,
-                style = ClearAirType.hero.inLineBox(),
-                modifier = Modifier.align(Alignment.CenterHorizontally).padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = HERO_TOP),
-            )
-            ClearAirChangeLine(
-                changePct = total.changePct,
-                changeUsd = total.changeUsd,
-                shown = showBalance,
-                modifier = Modifier.align(Alignment.CenterHorizontally).padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = CHANGE_TOP),
-            )
-            AllocationLine(slices = PortfolioView.allocation(holdings), legend = !sheetOpen)
-            ClearAirFilterSentence(parts = filter.sentence(), onPick = onPick, modifier = Modifier.padding(top = SENTENCE_TOP))
             // Small balances are left out of the list only: the total above still counts every asset.
-            val rows = PortfolioView.rows(holdings, filter)
+            val rows = holdings?.let { PortfolioView.rows(it, filter) }.orEmpty()
             val listed = if (showSmall) rows else rows.filterNot { hidesSmall(it.usd) }
-            Spacer(Modifier.height(LIST_TOP))
-            // The rows are stacked by their designed heights, so a row's half pixel does not add up row after row at a fractional density.
+            // The blocks and rows are stacked by their designed heights, so a half pixel of each does not add up down the page at a fractional density.
             RowStack(modifier = Modifier.fillMaxWidth()) {
-                listed.forEachIndexed { index, row ->
-                    val chains = if (row.merged) chainIconsOf(row) else emptyList()
-                    ClearAirRow(
-                        title = row.title,
-                        description = describe(row, showBalance, networkName),
-                        descriptionSuffix = if (chains.isEmpty()) null else ({ Box(Modifier.offset(y = CHAIN_DOTS_LIFT)) { ChainDots(chains) } }),
-                        leading = { BadgedDisc(icon = iconOf(row), badge = badgeOf(row)) },
-                        trailing = { RowValue(row = row, shown = showBalance, zone = zone, nowMs = nowMs) },
-                        divider = index > 0,
-                        lineBox = true,
-                        titleLift = TITLE_LIFT,
-                        descriptionLift = DETAIL_LIFT,
-                    )
+                // The hero is centred over its numerals, with its eyebrow over it.
+                Gap(EYEBROW_TOP)
+                Block(EYEBROW_LINE) {
+                    ClearAirEyebrow(text = "$walletName · Total Balance", modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter), top = 0.dp, bottom = 0.dp)
+                }
+                if (holdings != null) {
+                    val total = PortfolioView.total(holdings)
+                    Gap(HERO_TOP)
+                    Block(HERO_LINE) {
+                        ClearAirAmount(
+                            // Funds with no price have no total, so the hero says so and the rows below show the coins.
+                            text = total.usd?.let { LocalFiat.current.amount(it) } ?: "—",
+                            hidden = !showBalance,
+                            style = ClearAirType.hero.inLineBox(),
+                            modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter),
+                        )
+                    }
+                    if (total.changePct != null && total.changeUsd != null) {
+                        Block(CHANGE_LINE) {
+                            ClearAirChangeLine(
+                                changePct = total.changePct,
+                                changeUsd = total.changeUsd,
+                                shown = showBalance,
+                                modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter),
+                            )
+                        }
+                    }
+                    AllocationLine(slices = PortfolioView.allocation(holdings), legend = !sheetOpen)
+                    Gap(SENTENCE_TOP)
+                    ClearAirFilterSentence(parts = filter.sentence(), onPick = onPick)
+                    Gap(LIST_TOP)
+                    listed.forEachIndexed { index, row ->
+                        val chains = if (row.merged) chainIconsOf(row) else emptyList()
+                        ClearAirRow(
+                            title = row.title,
+                            description = describe(row, showBalance, networkName),
+                            descriptionSuffix = if (chains.isEmpty()) null else ({ Box(Modifier.offset(y = CHAIN_DOTS_LIFT)) { ChainDots(chains) } }),
+                            leading = { BadgedDisc(icon = iconOf(row), badge = badgeOf(row)) },
+                            trailing = { RowValue(row = row, shown = showBalance, zone = zone, nowMs = nowMs) },
+                            divider = index > 0,
+                            lineBox = true,
+                            titleLift = TITLE_LIFT,
+                            descriptionLift = DETAIL_LIFT,
+                        )
+                    }
                 }
             }
+            if (holdings == null) return@Column
             if (listed.isEmpty() && rows.isNotEmpty()) HiddenSmallLine(count = rows.size, onShow = { showSmall = true })
         }
         Row(
@@ -257,33 +276,42 @@ fun demoPicker(): SentencePicker? = when {
 private fun EmptyBalances(walletName: String, testnet: Boolean, showBalance: Boolean, otherSide: OtherSide?, onReceive: (() -> Unit)?) {
     val palette = LocalClearAirPalette.current
     val side = if (testnet) "Testnet" else "Mainnet"
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(SLAB_TOP))
-        EmptySlab()
+    // Stacked by designed heights as the balances are, so the card and the capsule sit where the frame has them at a fractional density.
+    RowStack(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter)) {
+        Gap(SLAB_TOP)
+        Block(SLAB_HEIGHT) { EmptySlab() }
+        Gap(EMPTY_TITLE_TOP)
         Text(
             text = "Nothing on $side Yet",
-            modifier = Modifier.padding(top = EMPTY_TITLE_TOP),
+            modifier = Modifier.fillMaxWidth().designedLines(ClearAirType.titleXL.lineHeight),
             style = ClearAirType.titleXL.inLineBox(),
             color = palette.ink,
             textAlign = TextAlign.Center,
         )
+        Gap(EMPTY_BODY_TOP)
         Text(
             text = "$walletName has no ${side.lowercase()} balances so far. That's normal for a new wallet. Anything you receive shows up here within seconds.",
-            modifier = Modifier.padding(top = EMPTY_BODY_TOP),
+            modifier = Modifier.fillMaxWidth().designedLines(ClearAirType.body.lineHeight),
             style = ClearAirType.body.inLineBox(),
             color = palette.ink2,
             textAlign = TextAlign.Center,
         )
-        otherSide?.let { OtherSideCard(other = it, shown = showBalance) }
+        otherSide?.let {
+            Gap(CARD_TOP)
+            Block((if (it.testnet) TESTNET_HATCH_HEIGHT else 0.dp) + CARD_VERTICAL * 2 + CARD_TEXT) { OtherSideCard(other = it, shown = showBalance) }
+        }
         onReceive?.let { receive ->
-            ClearAirPrimaryButton(
-                text = "Receive on $side",
-                onClick = receive,
-                icon = ClearAirGlyph.RECEIVE,
-                fullWidth = false,
-                labelStyle = ClearAirType.button,
-                modifier = Modifier.padding(top = ClearAirSpacing.lg, bottom = ClearAirSpacing.xl),
-            )
+            Gap(ClearAirSpacing.lg)
+            Block(BUTTON_HEIGHT) {
+                ClearAirPrimaryButton(
+                    text = "Receive on $side",
+                    onClick = receive,
+                    icon = ClearAirGlyph.RECEIVE,
+                    fullWidth = false,
+                    labelStyle = ClearAirType.button,
+                )
+            }
+            Gap(ClearAirSpacing.xl)
         }
     }
 }
@@ -300,7 +328,6 @@ private fun OtherSideCard(other: OtherSide, shown: Boolean) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = CARD_TOP)
             .clip(shape)
             .border(1.dp, palette.hairline, shape)
             .lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = other.onSwitch),
@@ -349,7 +376,7 @@ data class OtherSide(val amount: String, val network: String, val testnet: Boole
 /**
  * The allocation line: the three largest coins and the rest, each a rounded segment in ink at its own strength with a gap between them, and under it a
  * legend that gives each coin a square of its segment's strength and its share. The legend is centred and wraps rather than cuts a long ticker, and is
- * drawn only when [legend] is set; without it the space over the legend stays.
+ * drawn only when [legend] is set; without it the space over the legend stays. It is a part of the Portfolio's [RowStack].
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -357,10 +384,12 @@ private fun AllocationLine(slices: List<AllocationSlice>, legend: Boolean) {
     val palette = LocalClearAirPalette.current
     if (slices.isEmpty()) return
     fun strength(index: Int) = palette.ink.copy(alpha = STRENGTHS[index.coerceAtMost(STRENGTHS.lastIndex)])
+    Gap(BAR_TOP)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = BAR_TOP)
+            .designedHeight(ALLOCATION_HEIGHT, exact = true)
+            .padding(horizontal = ClearAirSpacing.gutter)
             .height(ALLOCATION_HEIGHT),
         horizontalArrangement = Arrangement.spacedBy(SEGMENT_GAP),
     ) {
@@ -374,21 +403,45 @@ private fun AllocationLine(slices: List<AllocationSlice>, legend: Boolean) {
             )
         }
     }
-    if (legend) FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = LEGEND_TOP),
-        horizontalArrangement = Arrangement.spacedBy(LEGEND_GAP, Alignment.CenterHorizontally),
-    ) {
-        slices.forEachIndexed { index, slice ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(modifier = Modifier.size(LEGEND_SWATCH).clip(RoundedCornerShape(LEGEND_SWATCH_CORNER)).background(strength(index)))
-                Spacer(Modifier.width(LEGEND_SWATCH_GAP))
-                Text(text = "${slice.label} ${Math.round(slice.share * PERCENT)}%", style = LEGEND, color = palette.ink2, maxLines = 1)
+    // Behind a sheet the frames leave the legend's line out and keep the space over it.
+    Gap(LEGEND_TOP)
+    if (legend) {
+        Block(LEGEND_LINE) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter),
+                horizontalArrangement = Arrangement.spacedBy(LEGEND_GAP, Alignment.CenterHorizontally),
+            ) {
+                slices.forEachIndexed { index, slice ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(modifier = Modifier.size(LEGEND_SWATCH).clip(RoundedCornerShape(LEGEND_SWATCH_CORNER)).background(strength(index)))
+                        Spacer(Modifier.width(LEGEND_SWATCH_GAP))
+                        Text(text = "${slice.label} ${Math.round(slice.share * PERCENT)}%", style = LEGEND, color = palette.ink2, maxLines = 1)
+                    }
+                }
             }
         }
-    } else {
-        // Behind a sheet the frames leave the legend's line out and keep the space over it.
-        Spacer(Modifier.height(LEGEND_TOP))
     }
+}
+
+/**
+ * [content] centred in a block of the frame's [height] in a [RowStack]. The content keeps its own pixels and may hang the part of a pixel that its rounding
+ * adds past the block, so none of it is cut.
+ */
+@Composable
+private fun Block(height: Dp, content: @Composable BoxScope.() -> Unit) = Designed(height) {
+    Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true), contentAlignment = Alignment.TopCenter, content = content)
+}
+
+/**
+ * Gives a text of whole lines of [line] the height of its lines in dp, rounded once, in place of each line's whole pixels: a 22 dp line is 38.5 px at 1.75 px
+ * a dp, which a text draws as 39, so three lines would end 1.5 px under their design. A text that is not whole lines of [line] keeps its own height.
+ */
+private fun Modifier.designedLines(line: TextUnit): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val linePx = ceil(line.toPx()).toInt()
+    val lines = placeable.height / linePx
+    val height = if (lines > 0 && placeable.height % linePx == 0) (lines * line.toPx()).roundToInt() else placeable.height
+    layout(placeable.width, height) { placeable.place(0, 0) }
 }
 
 /**
@@ -525,11 +578,16 @@ private fun sortGroups(filter: PortfolioFilter, pick: (PortfolioFilter) -> Unit)
 /** The gap under the top bar to the eyebrow's line box, and from the eyebrow to the hero's, as the mock sets them. */
 private val EYEBROW_TOP = 9.dp
 private val HERO_TOP = 12.dp
-private val CHANGE_TOP = 0.dp
 private val BAR_TOP = 14.dp
 private val LEGEND_TOP = 8.dp
 private val SENTENCE_TOP = 10.dp
 private val LIST_TOP = 18.dp
+
+/** The heights of the eyebrow, the hero, its change line and the legend: the frame's text boxes, which the blocks are stacked by. */
+private val EYEBROW_LINE = 12.dp
+private val HERO_LINE = 66.dp
+private val CHANGE_LINE = 17.dp
+private val LEGEND_LINE = 15.dp
 
 /** The allocation bar: 6 dp segments with 3 dp corners and 3 dp between them. */
 private val ALLOCATION_HEIGHT = 6.dp
@@ -557,6 +615,10 @@ private val CARD_TOP = 19.dp
 private val CARD_SIDE = 15.dp
 private val CARD_VERTICAL = 14.dp
 private val CARD_CORNER = 18.dp
+
+/** The card's two lines (a 20 dp name over a 17 dp line), and the Receive capsule's height, which the empty side's blocks are stacked by. */
+private val CARD_TEXT = 37.dp
+private val BUTTON_HEIGHT = 52.dp
 private val CHEVRON = 16.dp
 
 /**
