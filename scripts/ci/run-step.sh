@@ -18,7 +18,9 @@ steps:
   compile        the main and unit-test code of :app, :lumio, :shared and of every pure JVM module with tests
   unit           every unit test except the Roborazzi pixel tests of :app and :lumio and the fuzz targets
   fuzz           the Jazzer seed replays (app.lensly.fuzz.*), in their own JVM with -PfuzzLane
-  kani           the Kani proofs of the Rust islands (islands/src/fee.rs), with no Gradle; ci.yml runs it only when islands/ changed
+  kani           the Kani proofs of the Rust islands in parallel, without the slow harnesses in islands/kani-nightly.txt; no Gradle;
+                 ci.yml runs it only when islands/ changed
+  kani-full      every Kani proof in parallel, the slow ones included (nightly.yml)
   lint           lintReportDebug of the main sources of :app, :lumio and :shared (nightly)
   apk            the Lumio debug APK, :lumio:assembleDebug (nightly)
   android-tests  androidTest and benchmark compile of :app and :lumio (nightly)
@@ -165,16 +167,50 @@ run_fuzz() {
     gradle :shared:testDebugUnitTest --tests 'app.lensly.fuzz.*' --fail-fast -PfuzzLane
 }
 
-# Kani proves the islands' decisions for every input (islands/src/fee.rs). ci.yml caches Kani by KANI_VERSION (~/.kani and the
-# cargo-kani binaries), and a cache miss installs it here. The proofs run in islands/, where rust-toolchain.toml pins the toolchain.
+# Kani proves the islands' decisions (islands/src/), in islands/, where rust-toolchain.toml pins the toolchain. A harness that
+# islands/kani-nightly.txt lists is too slow for the pull request gate: `kani` leaves it out, and `kani-full` runs every harness.
+# ci.yml caches Kani by KANI_VERSION (~/.kani and the cargo-kani binaries), and a cache miss installs it here.
 KANI_VERSION=0.68.0
+KANI_NIGHTLY="$ROOT/islands/kani-nightly.txt"
+
+# The harness names of the islands, one per line: the Harness column of `cargo kani list`.
+kani_listed() {
+    (cd "$ROOT/islands" && cargo kani list) | awk -F'|' '$3 ~ /^ *airvault_islands *$/ { gsub(/^ +| +$/, "", $4); print $4 }'
+}
+
+# The names in islands/kani-nightly.txt, one per line. Blank lines and # comments are left out.
+kani_nightly() {
+    grep -v -E '^[[:space:]]*(#|$)' "$KANI_NIGHTLY" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' || true
+}
+
+# $1 is kani (the pull request gate: every harness but the nightly ones) or kani-full (every harness).
 run_kani() {
+    local mode="$1" all nightly name
     if ! command -v cargo-kani >/dev/null 2>&1; then
         cargo install --locked kani-verifier --version "$KANI_VERSION"
     fi
     # Idempotent and quick once Kani's CBMC and toolchain are present, so a cache hit runs it as well.
     cargo kani setup
-    (cd "$ROOT/islands" && cargo kani)
+    # Kani 0.68 runs --jobs only with the terse output format.
+    if [ "$mode" = kani-full ]; then
+        (cd "$ROOT/islands" && cargo kani --output-format=terse -j)
+        return 0
+    fi
+    [ -f "$KANI_NIGHTLY" ] || { echo "run-step: $KANI_NIGHTLY is missing" >&2; exit 1; }
+    all="$(kani_listed)"
+    [ -n "$all" ] || { echo "run-step: cargo kani list names no harness" >&2; exit 1; }
+    nightly="$(kani_nightly)"
+    while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        grep -qxF -- "$name" <<< "$all" || { echo "run-step: $KANI_NIGHTLY names $name, which cargo kani does not list" >&2; exit 1; }
+    done <<< "$nightly"
+    local -a gate=()
+    while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        grep -qxF -- "$name" <<< "$nightly" || gate+=(--harness "$name")
+    done <<< "$all"
+    [ "${#gate[@]}" -gt 0 ] || { echo "run-step: every harness is nightly, so the pull request gate has none" >&2; exit 1; }
+    (cd "$ROOT/islands" && cargo kani --exact --output-format=terse -j "${gate[@]}")
 }
 
 # Lint analyses the main sources of each module; the unit-test, androidTest and test-fixture analyses are left out. Lint still
@@ -202,7 +238,8 @@ case "$step" in
     compile) run_compile ;;
     unit) run_unit ;;
     fuzz) run_fuzz ;;
-    kani) run_kani ;;
+    kani) run_kani kani ;;
+    kani-full) run_kani kani-full ;;
     lint) run_lint ;;
     apk) run_apk ;;
     android-tests) run_android_tests ;;

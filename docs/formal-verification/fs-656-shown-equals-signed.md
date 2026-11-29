@@ -36,7 +36,7 @@ Every field of the bytes a signature covers is shown in a row of the review, or 
 
 ### Verification Method
 
-- Kani bounded model checking: `cd islands && cargo kani`. CI: the `kani` step of pr-ok, which runs when `islands/` changes, as for FS-658.
+- Kani bounded model checking: `cd islands && cargo kani --output-format=terse -j`. CI: the `kani` step of pr-ok runs every harness that `islands/kani-nightly.txt` does not list, when `islands/` changes. The six coverage harnesses are listed there, so nightly.yml's `kani` job runs them and the pull request gate does not.
 - Tested, not proved: the JNI export reads the three `int[]` arguments through the JNI function table (islands/src/jni.rs). `CoverageUncoveredTest` checks the island against the Kotlin set difference on 2,000 generated number sets. `ReviewCoverageTest` checks `checked()` with and without an unshown field.
 
 #### P1 Chain Decoded Sets (Tested, Not Proved)
@@ -50,11 +50,11 @@ Each chain's decoded set should hold every field its signed bytes carry. Only th
 
 | Item | Harness or test | Code |
 | :--- | :--- | :--- |
-| POST-1 | `zero_exactly_when_every_decoded_id_is_shown_or_excluded` | `islands/src/coverage.rs` |
-| POST-2 | `count_equals_spec_for_every_bounded_input` | `islands/src/coverage.rs` |
-| POST-3 | `never_panics_and_counts_at_most_the_decoded_ids` | `islands/src/coverage.rs` |
-| INV-1 | `adding_a_shown_id_never_raises_the_count`, `adding_an_excluded_id_never_raises_the_count` | `islands/src/coverage.rs` |
-| INV-2 | `a_decoded_id_nothing_covers_makes_the_count_positive` | `islands/src/coverage.rs` |
+| POST-1 | `zero_exactly_when_every_decoded_id_is_shown_or_excluded` (nightly) | `islands/src/coverage.rs` |
+| POST-2 | `count_equals_spec_for_every_bounded_input` (nightly) | `islands/src/coverage.rs` |
+| POST-3 | `never_panics_and_counts_at_most_the_decoded_ids` (nightly) | `islands/src/coverage.rs` |
+| INV-1 | `adding_a_shown_id_never_raises_the_count` (nightly), `adding_an_excluded_id_never_raises_the_count` (nightly) | `islands/src/coverage.rs` |
+| INV-2 | `a_decoded_id_nothing_covers_makes_the_count_positive` (nightly) | `islands/src/coverage.rs` |
 | The Kotlin decision | `CoverageUncoveredTest`, `ReviewCoverageTest` | `core/model/src/main/kotlin/app/airvault/core/model/Review.kt` (`uncoveredCount`, `checked`) |
 | The Bitcoin fields (P1 chain set) | `BitcoinReviewTest.theVersionAndEachInputsPreviousOutputAndSighashAreDecodedAndExcluded` | `chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BitcoinReview.kt` (`decodedFields`, `excludedFields`) |
 
@@ -75,7 +75,7 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 ### Status
 
-The coverage decision is proved: six harnesses over lists of at most four numbers. The chain decoded sets are tested, not proved. The Bitcoin gap of #1816 is fixed: the version, each input's previous output and each input's sighash type are decoded, and each is excluded with a reason.
+The coverage decision is proved: six harnesses over lists of at most four numbers, run nightly and not in the PR gate. The chain decoded sets are tested, not proved. The Bitcoin gap of #1816 is fixed: the version, each input's previous output and each input's sighash type are decoded, and each is excluded with a reason.
 
 ## FS-656-P2 Row Values
 

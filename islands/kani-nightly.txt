@@ -1,0 +1,9 @@
+# Kani harnesses that run nightly, not in the pull request gate. A harness slower than about 60 s on CI goes here, and the gate runs the
+# rest. `scripts/ci/run-step.sh kani` leaves these out; `kani-full` (nightly.yml) runs every harness, these included. One harness per
+# line, by the name `cargo kani list` prints in its Harness column. Blank lines and lines that start with # are ignored.
+coverage::proofs::count_equals_spec_for_every_bounded_input
+coverage::proofs::zero_exactly_when_every_decoded_id_is_shown_or_excluded
+coverage::proofs::adding_a_shown_id_never_raises_the_count
+coverage::proofs::adding_an_excluded_id_never_raises_the_count
+coverage::proofs::a_decoded_id_nothing_covers_makes_the_count_positive
+coverage::proofs::never_panics_and_counts_at_most_the_decoded_ids
