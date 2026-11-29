@@ -20,3 +20,4 @@ A proof holds only if each of these is correct: rustc and LLVM, the NDK linker, 
 | #658 | [FS-658: Fee and Amount Arithmetic](fs-658-fee-and-amount-arithmetic.md) | Partly proved |
 | #655 | [FS-655: Vault Fail-Closed Wipe](fs-655-vault-fail-closed-wipe.md) | Partly proved; property 3 and the order guarded |
 | #656 | [FS-656: Shown Equals Signed](fs-656-shown-equals-signed.md) | In progress |
+| #660 | [FS-660: Registry Step Coverage](fs-660-registry-step-coverage.md) | Partly proved |
