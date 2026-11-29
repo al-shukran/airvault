@@ -1,6 +1,7 @@
 //! The JNI exports of the islands: the only code that sees the Java side. They decide nothing. Each export passes its values to the
 //! island function of the same name and returns the answer. The symbol is `Java_<package>_<class>_<method>` for the static native
-//! method `app.airvault.core.islands.Islands.<method>`, so its first two arguments are the JNI environment and the class.
+//! method `app.airvault.core.islands.Islands.<method>`, so its first two arguments are the JNI environment and the class. A `u64`
+//! travels as the `Long` with the same bits, so a value above `Long.MAX_VALUE` is passed and returned as the same unsigned value.
 //!
 //! `keyScopeAllows` is the exception to "the same name": it copies its two arrays out of the JVM, through the JNI function table, and
 //! passes them to `scope::allows`.
@@ -118,4 +119,61 @@ unsafe fn copy_longs(env: *mut c_void, array: *mut c_void) -> Option<Vec<u64>> {
     let mut elements = vec![0i64; usize::try_from(length).ok()?];
     function::<LongArrayRegionFn>(env, GET_LONG_ARRAY_REGION)(env, array, 0, length, elements.as_mut_ptr());
     Some(elements.into_iter().map(|element| element as u64).collect())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_airvault_core_islands_Islands_feeRateTenths(
+    _env: *mut core::ffi::c_void,
+    _class: *mut core::ffi::c_void,
+    fee: i64,
+    vsize: i64,
+) -> i64 {
+    crate::fee::fee_rate_tenths(fee, vsize)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_airvault_core_islands_Islands_feeShareTenths(
+    _env: *mut core::ffi::c_void,
+    _class: *mut core::ffi::c_void,
+    fee: i64,
+    paid: i64,
+) -> i64 {
+    crate::fee::fee_share_tenths(fee, paid)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_airvault_core_islands_Islands_solanaBaseFee(
+    _env: *mut core::ffi::c_void,
+    _class: *mut core::ffi::c_void,
+    signatures: i64,
+    lamports_per_signature: i64,
+) -> i64 {
+    crate::solana_fee::base_fee(signatures as u64, lamports_per_signature as u64) as i64
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_airvault_core_islands_Islands_solanaPriorityFee(
+    _env: *mut core::ffi::c_void,
+    _class: *mut core::ffi::c_void,
+    units: i64,
+    micro_lamports_per_unit: i64,
+) -> i64 {
+    crate::solana_fee::priority_fee(units as u64, micro_lamports_per_unit as u64) as i64
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_airvault_core_islands_Islands_solanaMaxFee(
+    _env: *mut core::ffi::c_void,
+    _class: *mut core::ffi::c_void,
+    signatures: i64,
+    lamports_per_signature: i64,
+    units: i64,
+    micro_lamports_per_unit: i64,
+) -> i64 {
+    crate::solana_fee::max_fee(
+        signatures as u64,
+        lamports_per_signature as u64,
+        units as u64,
+        micro_lamports_per_unit as u64,
+    ) as i64
 }

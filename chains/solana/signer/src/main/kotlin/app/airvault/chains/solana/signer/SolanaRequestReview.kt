@@ -1,11 +1,11 @@
 package app.airvault.chains.solana.signer
 
+import app.airvault.core.islands.Islands
 import app.airvault.core.model.isSingleLinePrintable
 import app.lensly.core.registry.SolanaFees
 import app.lensly.core.registry.UnknownCallPolicy
 import app.lensly.core.ur.PathStep
 import fr.acinq.bitcoin.Base58
-import java.math.BigInteger
 
 /** A warning the review shows beside a Solana request. The owner reads each one before the request can be signed. */
 enum class SolanaWarning {
@@ -106,39 +106,50 @@ class SolanaRequestReview internal constructor(
 
     /**
      * The priority fee in lamports: the compute price times the units the transaction pays for. Those are the limit it sets. With no limit
-     * they are the defaults of its instructions, see [defaultUnits]. Zero when the transaction sets no price.
+     * they are the defaults of its instructions, see [defaultUnits]. Zero when the transaction sets no price. The island rounds it up.
      */
     val priorityFeeLamports: ULong
-        get() {
-            val price = instructions.filterIsInstance<SolanaInstruction.SetComputeUnitPrice>().singleOrNull() ?: return 0uL
-            return priorityFee(computeUnitLimit ?: defaultUnits(), price.microLamports)
-        }
+        get() = priorityFee(feeUnits, priceMicroLamports)
 
     /** Whether [priorityFeeLamports] is an upper bound rather than the exact fee: the transaction sets a price and no limit. */
     val priorityFeeIsBound: Boolean
         get() = computeUnitLimit == null && instructions.any { it is SolanaInstruction.SetComputeUnitPrice }
 
     /**
-     * The base fee in lamports: [SolanaFees.lamportsPerSignature] for each signature the transaction requires, and for each signature a
-     * signature-verify instruction (Ed25519, secp256k1 or secp256r1) checks. The network reads that count from the first data byte of the
-     * instruction, and counts 0 when the data is empty. Zero for a message. The sum cannot wrap: a transaction holds far fewer than 2^16
-     * instructions of 255 signatures each, and [SolanaFees] caps the fee of one far below 2^64 / 2^24.
+     * The base fee in lamports: [SolanaFees.lamportsPerSignature] for each signature the network charges, see [chargedSignatures]. Zero for
+     * a message. The island computes it, capped at the largest u64.
      */
     val baseFeeLamports: ULong
+        get() = Islands.solanaBaseFee(chargedSignatures, fees.lamportsPerSignature).toULong()
+
+    /**
+     * The most the transaction can cost in fees: the base fee and the priority fee, capped at the largest u64. It is exact unless
+     * [priorityFeeIsBound] is set. The island computes it.
+     */
+    val maxFeeLamports: ULong
+        get() = Islands.solanaMaxFee(chargedSignatures, fees.lamportsPerSignature, feeUnits.toLong(), priceMicroLamports.toLong()).toULong()
+
+    /**
+     * The signatures the network charges the base fee for: those the transaction requires, and those each signature-verify instruction
+     * (Ed25519, secp256k1 or secp256r1) checks. The network reads that count from the first data byte of the instruction, and counts 0
+     * when the data is empty. Zero for a message.
+     */
+    private val chargedSignatures: Long
         get() {
-            val tx = message ?: return 0uL
+            val tx = message ?: return 0L
             val verified = tx.instructions
                 .filter { tx.account(it.programIdIndex).let { program -> SIGNATURE_VERIFY_PROGRAMS.any(program::isStatic) } }
                 .sumOf { (it.data.firstOrNull()?.toInt() ?: 0) and 0xff }
-            return (tx.header.numRequiredSignatures + verified).toULong() * fees.lamportsPerSignature.toULong()
+            return (tx.header.numRequiredSignatures + verified).toLong()
         }
 
-    /**
-     * The most the transaction can cost in fees: the base fee and the priority fee, capped at the largest u64 when their sum would wrap. It is
-     * exact unless [priorityFeeIsBound] is set.
-     */
-    val maxFeeLamports: ULong
-        get() = (baseFeeLamports + priorityFeeLamports).let { if (it < baseFeeLamports) ULong.MAX_VALUE else it }
+    /** The compute price the transaction sets, in micro-lamports per unit, or 0 when it sets none. */
+    private val priceMicroLamports: ULong
+        get() = instructions.filterIsInstance<SolanaInstruction.SetComputeUnitPrice>().singleOrNull()?.microLamports ?: 0uL
+
+    /** The units the priority fee is charged on: the limit the transaction sets, else the defaults of its instructions, see [defaultUnits]. */
+    private val feeUnits: UInt
+        get() = computeUnitLimit ?: defaultUnits()
 
     /** The recent blockhash of a transaction, in base58. For a durable nonce it is the nonce's stored value. Null for a message. */
     val recentBlockhash: String?
@@ -221,16 +232,11 @@ class SolanaRequestReview internal constructor(
 }
 
 /**
- * The priority fee of [units] compute units at [microLamportsPerUnit] micro-lamports each, in lamports. The fee is rounded up to a whole
- * lamport and capped at the largest u64, as `get_prioritization_fee` in Agave's compute-budget crate does.
+ * The priority fee of [units] compute units at [microLamportsPerUnit] micro-lamports each, in lamports. The island rounds the fee up to a
+ * whole lamport and caps it at the largest u64, as `get_prioritization_fee` in Agave's compute-budget crate does.
  */
-fun priorityFee(units: UInt, microLamportsPerUnit: ULong): ULong {
-    val micro = BigInteger(microLamportsPerUnit.toString()).multiply(BigInteger(units.toString()))
-    val lamports = micro.add(MICRO_LAMPORTS_PER_LAMPORT.subtract(BigInteger.ONE)).divide(MICRO_LAMPORTS_PER_LAMPORT)
-    return if (lamports.bitLength() > ULong.SIZE_BITS) ULong.MAX_VALUE else lamports.toLong().toULong()
-}
-
-private val MICRO_LAMPORTS_PER_LAMPORT: BigInteger = BigInteger.valueOf(1_000_000)
+fun priorityFee(units: UInt, microLamportsPerUnit: ULong): ULong =
+    Islands.solanaPriorityFee(units.toLong(), microLamportsPerUnit.toLong()).toULong()
 
 /** The Ed25519, secp256k1 and secp256r1 signature-verify programs. The network charges the base fee for each signature they check. */
 private val SIGNATURE_VERIFY_PROGRAMS = listOf(

@@ -78,7 +78,7 @@ class BtcReviewWarningsTest {
             lockTime = 0L,
         )
         assertEquals(listOf(BtcWarning.RiskUnchecked, BtcWarning.UnknownChange(1)), review.warnings())
-        assertEquals(500.0, review.feeRateSatPerVb)
+        assertEquals(5_000L, review.feeRateTenths)
     }
 
     @Test
