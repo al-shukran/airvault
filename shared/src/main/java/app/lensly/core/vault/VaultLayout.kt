@@ -281,12 +281,17 @@ internal object VaultKeyFile {
     fun sealedPartOf(slot: ByteArray): ByteArray = slot.copyOfRange(NONCE_BYTES + TAG_BYTES, slot.size)
 
     /** The index of the slot that [vaultKey] names, or -1 if none does. */
-    fun ownerIndex(contents: Contents, vaultKey: ByteArray): Int =
-        contents.slots.indexOfFirst { slot ->
-            val nonce = slot.copyOfRange(0, NONCE_BYTES)
-            val tag = slot.copyOfRange(NONCE_BYTES, NONCE_BYTES + TAG_BYTES)
-            MessageDigest.isEqual(tag, tagOf(vaultKey, nonce))
-        }
+    fun ownerIndex(contents: Contents, vaultKey: ByteArray): Int = contents.slots.indexOfFirst { isOwnerSlot(it, vaultKey) }
+
+    /** How many slots [vaultKey] names. Two or more means the file is damaged, and [Vault.unlockWithVaultKey] erases it. */
+    fun ownerCount(contents: Contents, vaultKey: ByteArray): Int = contents.slots.count { isOwnerSlot(it, vaultKey) }
+
+    /** Whether [slot] is one that [vaultKey] names: its tag is the one [vaultKey] makes for the slot's nonce. */
+    private fun isOwnerSlot(slot: ByteArray, vaultKey: ByteArray): Boolean {
+        val nonce = slot.copyOfRange(0, NONCE_BYTES)
+        val tag = slot.copyOfRange(NONCE_BYTES, NONCE_BYTES + TAG_BYTES)
+        return MessageDigest.isEqual(tag, tagOf(vaultKey, nonce))
+    }
 
     private fun tagOf(vaultKey: ByteArray, nonce: ByteArray): ByteArray {
         val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(vaultKey, "HmacSHA256")) }
