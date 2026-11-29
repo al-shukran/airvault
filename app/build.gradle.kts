@@ -190,6 +190,7 @@ dependencies {
     // Chain apps compiled into Lensly; see shared/src/main/java/app/lensly/chains/InstalledSigners.kt.
     implementation(project(":chains:algorand:signer"))
     implementation(project(":chains:bitcoin:signer"))
+    implementation(project(":core:islands"))
 
     // Lensly-only screens, navigation and view models.
     implementation(libs.androidx.navigation.compose)

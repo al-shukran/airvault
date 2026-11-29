@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Debug-only: a demo vault with a fixed App Password and the pairing of a throwaway wallet, so Lumio's screens open on an emulator without a
- * camera, a password keypad or a physical Lensly. Launch with `adb shell am start -n app.lumio/.MainActivity --es debugDemoSeed "'<24 words>'"`; the mnemonic is never committed.
+ * camera, a password keypad or a physical Lensly. Launch with `adb shell am start -n app.lumio/.DebugDemoActivity --es debugDemoSeed "'<24 words>'"`; the mnemonic is never committed.
  *
  * The vault is created when none exists, and opened when it holds this password. The pairing is decoded by the scan, so it is checked as a
  * camera scan checks it, then saved as the review saves it. Testnet is selected, and the Ethereum and native balances are read as a first sync
@@ -34,7 +34,7 @@ import kotlinx.coroutines.withContext
  *
  * It runs on an emulator only. On any other device it does nothing, so the fixed password never reaches a phone.
  *
- * This file lives in the debug source set only. The release and benchmark stubs ignore the extra, so their builds never contain its name.
+ * This file lives in the debug source set only, so release and benchmark builds never contain its name.
  */
 internal object DebugDemoSeed {
     private const val EXTRA = "debugDemoSeed"

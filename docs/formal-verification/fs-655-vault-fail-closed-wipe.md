@@ -6,8 +6,8 @@
 
 The vault never unlocks on saved state that cannot be checked. When that happens, it wipes itself on the next unlock attempt, before
 any password is checked. A wrong try wipes it at the owner's chosen limit, and a changed clock or reboot count cannot stop that. It
-covers #655 properties 1, 2 and 4 for the decision. Property 3, and the order of the steps that call the decision, are out of scope
-(see Out of Scope).
+covers #655 properties 1, 2 and 4 for the decision. Property 3, and the order of the steps that call the decision, are guarded, not
+proved (see Verification Method and Out of Scope).
 
 ### State
 
@@ -70,6 +70,8 @@ Each invariant holds for every input that its premise allows.
 - Command: `cd islands && cargo kani`. CI: the `kani` step, which runs when `islands/` changes.
 - Supporting evidence, which is not proof: `FailureWipeIslandTest` (the constants, the boundaries and the mapping of the answers),
   `FailureDelayTest`, `FailureStoreTest`, `EraseRuleTest`, `VaultEraseTest`, `VaultWipeRecoveryTest` and `VaultIoFailureTest`.
+- Guards, which are checks and not proof: `VaultEraseOrderTest` (the order of the checks, with zero password stretches), and
+  `scripts/ci/check-vault-entry-callers.sh` with its self-test cases in `scripts/ci/selftest-guards.sh` (the callers of the entry points).
 
 ### Traceability
 
@@ -84,6 +86,8 @@ Each invariant holds for every input that its premise allows.
 | POST-7, INV-3 | `never_panics_or_overflows` | `islands/src/vault.rs` |
 | INV-1, INV-2 | `count_only_grows_and_stays_within_the_cap` | `islands/src/vault.rs` |
 | INV-4 | the signatures: no clock or boot count is an input | `islands/src/vault.rs` |
+| Property 3 (guarded, not proved) | `scripts/ci/check-vault-entry-callers.sh`, its self-test cases, and the allowlist `scripts/ci/vault-entry-callers.txt` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` and the listed callers |
+| Order of the checks (guarded, not proved) | `VaultEraseOrderTest` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` (`checkPasswordLocked`) |
 
 ### Assumptions
 
@@ -92,22 +96,30 @@ Each invariant holds for every input that its premise allows.
 - Kotlin computes the facts and the counts from the MAC-checked failure state and the header and key file reads (`FailureDelay.kt`,
   `FailureStore.kt`, `Vault.kt`). Those reads are tested, not proved.
 - The steps of `Vault.checkPasswordLocked` run in this order: the header, then the delay check and the count, then the key file, then the
-  count is saved, and only then is the password derived. This order is not proved (see Out of Scope).
+  count is saved, and only then is the password derived. This order is not proved. `VaultEraseOrderTest` tests it (see Out of
+  Scope).
 
 ### Trusted Base
 
-The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds three entries of its own:
+The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds four entries of its own:
 
 - the Kotlin mapping of the answers to `FailureDelay.unverified`, `erases` and `erasesBeforePassword` (tested, not proved);
 - the Kotlin computation of the facts and the counts from the stored copies (tested, not proved);
 - the order of the steps in `Vault.checkPasswordLocked` (tested, not proved).
+- the callers of the vault entry points and of the failure store (guarded by a static check, not proved).
 
 ### Out of Scope
 
-- Property 3 (nothing a remote app, QR code or network message sends can cause the wipe). The island takes no remote input, but the source
-  of each input is Kotlin code that this proof does not cover, and no machine check covers it yet.
-- The order of the steps in `Vault.checkPasswordLocked`, and that every unlock path makes the check. The vault tests exercise the order
-  (for example `VaultEraseTest.aRestoredOlderPairErasesTheVaultAtTheNextAttemptEvenWithTheRightPassword`), but no guard enforces it.
+- Property 3 (nothing a remote app, QR code or network message sends can cause the wipe) is guarded, not proved. The island takes no
+  remote input, but the source of each input is Kotlin code that this proof does not cover. `scripts/ci/check-vault-entry-callers.sh`
+  fails on a new caller of the vault entry points or the failure store, on a listed caller that is an exported component, and on a
+  listed caller in a QR, UR or network package. It checks the callers, not how the inputs reach them. **Debug caller:**
+  `lumio/src/debug/java/app/lumio/DebugDemoSeed.kt` is listed as a debug-only caller. Only the shell starts the seed: `DebugDemoActivity`
+  is exported only behind `android.permission.DUMP`, which the shell holds and no app can, and the launcher never reads the seed's extras.
+  On a phone, `debugEmulatorVault` refuses before any vault call, so the path does nothing there.
+- That every unlock path makes the check (not guarded). The order of the steps in `Vault.checkPasswordLocked` is guarded by
+  `VaultEraseOrderTest`, not proved: each unverifiable saved state erases before any password is stretched. The example
+  `VaultEraseTest.aRestoredOlderPairErasesTheVaultAtTheNextAttemptEvenWithTheRightPassword` is a test too.
 - The clock and boot-count rules of `FailureDelay.kt` (threats 4 to 9). They decide whether a try is refused. They never reduce the count.
   `EraseRuleTest.theNthWrongTryErasesAfterABackwardClockStep` and `EraseRuleTest.theNthWrongTryErasesAfterTheBootCountGoesBack` test
   them, but they are not proved.
@@ -115,4 +127,5 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 ### Status
 
 Proved: POST-1 to POST-7 and INV-1 to INV-3. INV-4 holds by the signatures. For #655, properties 1, 2 and 4 are proved for the decision.
-Property 3 and the order of the steps are not.
+Property 3 is guarded (static guard + tests, not proved), with the debug caller under Out of Scope. The order of the steps is
+guarded by `VaultEraseOrderTest`, not proved. The in-memory lock case (a lock whose save fails, then a restart) is tested, no defect.

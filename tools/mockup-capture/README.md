@@ -16,7 +16,7 @@ part of the mockups, then the frame number, as in the rendered mockup PNGs), its
 
 ## What the debug build does
 
-Launch extras of `app.lumio/.MainActivity`:
+Launch extras of `app.lumio/.DebugDemoActivity`, the entry that only the shell can start:
 
 | Extra | Effect |
 | :---- | :----- |

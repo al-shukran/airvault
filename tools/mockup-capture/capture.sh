@@ -86,7 +86,7 @@ while IFS=$'\t' read -r id themes _title; do
         # The launch logs "opened <id>" when the frame is on screen, or why the seed did not run (an old process still dying). Then one retry.
         for attempt in 1 2 3; do
             adb_ logcat -c
-            adb_ shell am start -W -n "$PKG/.MainActivity" --ez debugDemoData true --es debugScreen "$id" --es debugProfile "$(profile_of "$id")" >/dev/null
+            adb_ shell am start -W -n "$PKG/.DebugDemoActivity" --ez debugDemoData true --es debugScreen "$id" --es debugProfile "$(profile_of "$id")" >/dev/null
             for _ in $(seq 1 60); do
                 log="$(adb_ logcat -d -s DebugDemoData:I DebugDemoSeed:E || true)"
                 case "$log" in *"opened $id"*|*"not seeded"*|*"could not be seeded"*) break ;; esac

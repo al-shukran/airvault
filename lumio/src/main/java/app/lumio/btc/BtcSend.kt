@@ -4,6 +4,7 @@ import app.lensly.core.btc.BtcCoin
 import app.lensly.core.btc.BtcFeeRate
 import app.lensly.core.btc.BtcNetwork
 import app.airvault.chains.bitcoin.signer.BtcPsbt
+import app.airvault.core.islands.Islands
 import app.lensly.core.btc.BtcUnsignedPsbt
 import app.lensly.core.btc.BtcWatchOnlyAccount
 import app.lumio.data.cache.CachePolicy
@@ -266,9 +267,11 @@ object BtcSend {
     }
 
     /**
-     * The signed transaction that [ur] carries for [plan]. The answer must be a `ur:crypto-psbt` whose unsigned transaction is the one
-     * [plan] made, so the inputs and outputs are the ones the owner was shown, and every input must carry Lensly's signature. Throws
-     * IllegalArgumentException, with the owner's words, for any other answer.
+     * The signed transaction that [ur] carries for [plan], accepted by the island of FS-661. The answer must be a `ur:crypto-psbt` for the
+     * plan's transaction: the same inputs and outputs, and for every input the same previous output (script and amount) as the coin the plan
+     * spends from the account. Those previous outputs are checked before the signatures, because a signature verifies under the previous
+     * outputs the answer itself carries. Every input must then carry Lensly's signature. Throws IllegalArgumentException, with the owner's
+     * words, for any other answer.
      */
     fun signed(plan: BtcSendPlan, ur: UR): Transaction {
         val psbt = try {
@@ -276,8 +279,26 @@ object BtcSend {
         } catch (e: IllegalArgumentException) {
             throw IllegalArgumentException("This code is not a signed request from Lensly.", e)
         }
-        require(psbt.global.tx.txid == plan.tx.txid) { "This signature is for a different transaction." }
-        val tx = BtcPsbt.finalizeAndExtract(psbt)
+        val planned = BtcPsbt.spentOutputs(plan.psbt)
+        val carried = BtcPsbt.spentOutputs(psbt)
+        val answers = psbt.global.tx.txid == plan.tx.txid &&
+            psbt.global.tx.txIn.map { it.outPoint } == plan.tx.txIn.map { it.outPoint } &&
+            psbt.global.tx.txOut == plan.tx.txOut &&
+            carried == planned
+        // The plan's coins are the stored account's, so an answer whose previous outputs carry their scripts spends the account's coins.
+        val spendsAccountCoins = carried.size == planned.size &&
+            carried.indices.all { carried[it]?.publicKeyScript == planned[it]?.publicKeyScript }
+        val finalized = runCatching { BtcPsbt.finalizeAndExtract(psbt) }
+        val reasons = Islands.acceptResponse(
+            answersThisRequest = answers,
+            signatureVerifies = finalized.isSuccess,
+            signerIsPairedAccount = spendsAccountCoins,
+        )
+        if ((reasons and (Islands.OTHER_REQUEST or Islands.NOT_PAIRED_ACCOUNT)) != 0) {
+            throw IllegalArgumentException("This signature is for a different transaction.")
+        }
+        // A signature that does not verify keeps the words that finalizing it gives.
+        val tx = finalized.getOrElse { throw it }
         require(tx.txOut == plan.tx.txOut && tx.txIn.map { it.outPoint } == plan.tx.txIn.map { it.outPoint }) {
             "The signed transaction does not pay the outputs that you made."
         }

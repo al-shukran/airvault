@@ -1,0 +1,29 @@
+# Callers of the vault entry points, for check-vault-entry-callers.sh. A shipped source file that calls Vault.wipe, unlock,
+# unlockWithVaultKey, verify or setFailureLimits on a vault, or that uses the failure store, must be listed here with one reason.
+# FS-655 (docs/formal-verification/fs-655-vault-fail-closed-wipe.md) rests on these callers: nothing a remote app, a QR code or a
+# network message sends may reach a wipe, so a new caller needs a review under FS-655 before it is listed.
+#
+# A listed file fails the guard when it declares an exported Activity, Service, BroadcastReceiver or ContentProvider of an
+# AndroidManifest, or when it lies under one of the packages below, which decode QR or UR codes or talk to the network:
+#   shared/src/main/java/app/lensly/core/qr/
+#   shared/src/main/java/app/lensly/core/ur/
+#   shared/src/main/java/app/lensly/ui/qr/
+#   shared/src/main/java/app/lensly/ui/camera/
+#   shared/src/main/java/app/lensly/app/export/
+#   core/signer-api/src/main/kotlin/app/lensly/core/ur/
+#   lumio/src/main/java/app/lumio/pair/
+#   lumio/src/main/java/app/lumio/ui/scan/
+#   lumio/src/main/java/app/lumio/btc/
+#   lumio/src/main/java/app/lumio/data/
+#   lumio/src/main/java/app/lumio/evm/
+#
+# Each entry is "<path> # <reason>", with the reason on the same line.
+shared/src/main/java/app/lensly/core/vault/Vault.kt # the vault itself: owns the entry points and drives the failure store
+shared/src/main/java/app/lensly/core/vault/BiometricUnlock.kt # unlocks with the vault key that the biometric key releases
+shared/src/main/java/app/lensly/ui/navigation/GalleryGate.kt # the gallery's password gate: unlocks with the password the owner types
+shared/src/main/java/app/lensly/ui/navigation/HiddenArea.kt # the hidden area's password gate: unlocks with the password the owner types
+shared/src/main/java/app/lensly/ui/flow/AppPasswordCheck.kt # the App Password check that the owner's flows share: verifies the password
+app/src/main/java/app/lensly/ui/flow/VaultShredPorts.kt # the owner's Shred flow: wipes the vault after the App Password is checked
+app/src/main/java/app/lensly/ui/navigation/FailureCapRoutes.kt # the failure limits screen behind the App Password: saves the cap and erase count
+lumio/src/main/java/app/lumio/LumioReset.kt # the Lumio reset: wipes the vault when the owner asks for a reset
+lumio/src/debug/java/app/lumio/DebugDemoSeed.kt # debug only, shell-only trigger: DebugDemoActivity runs the seed and is exported only behind android.permission.DUMP
