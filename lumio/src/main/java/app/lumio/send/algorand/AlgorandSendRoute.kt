@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -169,9 +170,8 @@ internal fun AlgorandSendRoute(
     val wallets by produceState<List<PairedWallet>>(initialValue = emptyList(), session) {
         value = onVault(emptyList()) { PairedWallets.list(session) }
     }
-    val wallet = wallets.firstOrNull { it.id == walletId } ?: return
+    val (wallet, accountIndex) = loadAlgorandSend(wallets, walletId, account) ?: return
     val own = remember(wallets) { ownAccountsOf(wallets) }
-    val accountIndex = WalletAccounts.indexOf(wallet, account) ?: return
     val signer = wallet.algorand[accountIndex]
     val address = AlgorandAccount.addressOf(signer)
     val network = if (mode.holds(ALGORAND_TESTNET.testnet)) ALGORAND_TESTNET else ALGORAND_MAINNET
@@ -588,6 +588,17 @@ internal fun AlgorandSendRoute(
             onLock = onLock,
         )
     }
+}
+
+/**
+ * The wallet of the send and the place of its account in that wallet, read from the [wallets] the vault holds. Null when the wallet is not there or holds
+ * no account at that address, so the send loads nothing.
+ */
+@VisibleForTesting
+internal fun loadAlgorandSend(wallets: List<PairedWallet>, walletId: String, account: AccountId): Pair<PairedWallet, Int>? {
+    val wallet = wallets.firstOrNull { it.id == walletId } ?: return null
+    val accountIndex = WalletAccounts.indexOf(wallet, account) ?: return null
+    return wallet to accountIndex
 }
 
 /**
