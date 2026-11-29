@@ -24,8 +24,10 @@ Run from the repo root. These wrap the Gradle commands in the guideline.
 On an emulator, Lumio's debug build opens at its demo wallet with no camera, password keypad or physical Lensly:
 
 ```sh
-adb -s emulator-5554 shell am start -n app.lumio/.MainActivity --es debugDemoSeed "'$DEMO_MNEMONIC'"
+adb -s emulator-5554 shell am start -n app.lumio/.DebugDemoActivity --es debugDemoSeed "'$DEMO_MNEMONIC'"
 ```
+
+Only the shell can start `DebugDemoActivity`: it is exported behind `android.permission.DUMP`, which adb's shell holds and no app can hold. The launcher ignores the seed's extras, so no other app's intent reaches the demo vault.
 
 It creates the demo vault with a fixed App Password, or opens it when it already holds that password. It pairs the throwaway wallet whose 24 words you pass in `DEMO_MNEMONIC` (keep them out of the repository), selects testnet, reads its balances and opens the wallet over the Wallets home. The code is in the debug source sets only (`lumio/src/debug` and `shared/src/debug`), so release and benchmark builds ignore the extra. On a device that is not an emulator the seed does nothing. The emulator's vault uses a Keystore key that needs no screen lock, as the instrumented tests do. `scripts/emu-ready.sh` installs the debug build, sends this command, waits for the seed to open the wallet, and checks the account list on screen; `FRESH=1` starts from a new vault.
 

@@ -10,6 +10,15 @@
         <activity
             android:name=".MainActivity"
             android:launchMode="singleTop" />
+        <!--
+            The demo seed's entry (DebugDemoActivity). Only the shell starts it: adb's shell holds android.permission.DUMP and no app can hold it.
+            It finishes at once after it starts Lumio, so it never shows a window.
+        -->
+        <activity
+            android:name=".DebugDemoActivity"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:theme="@android:style/Theme.NoDisplay" />
     </application>
 
 </manifest>
