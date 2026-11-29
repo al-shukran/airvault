@@ -90,12 +90,12 @@ data class FailureState(
 )
 
 /**
- * Failure-delay policy for App Password checks.
+ * Failure-delay policy for App Password checks. The island in islands/src/delay.rs decides every wait, served time and remaining wait from
+ * the saved state, the two clock readings and the boot count, passed as plain values. This class packs them and reads the answers back.
  *
- * After `failures >= 1` consecutive failed checks the delay is `min(cap, BASE_DELAY_MS * 2^(failures - 1))`,
- * and it is zero with no failures. While the learning week is proven to run (see [learningWeekOpen]) the cap is [LEARNING_CAP_MS]
- * (or [configuredCapMs] if that is smaller). Otherwise it is [configuredCapMs], and so is the wait of a clock anomaly
- * (see [FailureState.fullCapWait]).
+ * After `failures >= 1` consecutive failed checks the delay is `min(cap, BASE_DELAY_MS * 2^(failures - 1))`, and it is zero with no failures.
+ * While the learning week is proven to run the cap is [LEARNING_CAP_MS] (or [configuredCapMs] if that is smaller). Otherwise it is
+ * [configuredCapMs], and so is the wait of a clock anomaly (see [FailureState.fullCapWait]) and of a boot count that went down.
  */
 class FailureDelay(
     private val vaultCreatedWallMs: Long,
@@ -106,49 +106,25 @@ class FailureDelay(
     }
 
     /** The cap in force: the learning cap while the learning week runs, otherwise the configured cap. */
-    fun capMs(learningWeek: Boolean): Long = if (learningWeek) minOf(LEARNING_CAP_MS, configuredCapMs) else configuredCapMs
+    fun capMs(learningWeek: Boolean): Long = Islands.failureCapMs(learningWeek, configuredCapMs)
 
     /** The delay that follows [failures] consecutive failed checks, with the learning week running or not. */
-    fun delayFor(failures: Int, learningWeek: Boolean): Long {
-        if (failures <= 0) return 0L
-        val cap = capMs(learningWeek)
-        val exponent = failures - 1
-        if (exponent >= MAX_EXPONENT) return cap
-        return minOf(cap, BASE_DELAY_MS shl exponent)
-    }
+    fun delayFor(failures: Int, learningWeek: Boolean): Long = Islands.failureDelayFor(failures, learningWeek, configuredCapMs)
 
     /**
      * The wait that [state]'s last failure starts, as seen at [clock]'s time: zero with no failures. [bootCount] is the device's current
-     * `Settings.Global.BOOT_COUNT`, or null when it could not be read.
+     * `Settings.Global.BOOT_COUNT`, or null when it could not be read. The learning week is proven to run only when the boot count is the
+     * one recorded at creation, and it never runs after a count that went down (islands/src/delay.rs).
      */
-    fun waitFor(state: FailureState, clock: Clock, bootCount: Int? = null): Long = when {
-        state.fullCapWait -> configuredCapMs
-        state.failures <= 0 -> 0L
-        else -> delayFor(state.failures, learningWeekOpen(state, clock, bootCount))
-    }
+    fun waitFor(state: FailureState, clock: Clock, bootCount: Int? = null): Long =
+        Islands.failureWaitMs(packed(state, clock, bootCount, configuredCapMs, vaultCreatedWallMs))
 
-    /**
-     * True while the delay that follows [state]'s last failure has not yet run out. [bootCount] is the device's current
-     * `Settings.Global.BOOT_COUNT`, or null when it could not be read.
-     */
-    fun isBlocked(state: FailureState, clock: Clock, bootCount: Int? = null): Boolean {
-        val delay = waitFor(state, clock, bootCount)
-        return delay > 0 && elapsedSinceFailure(state, clock, bootCount) < delay
-    }
+    /** The wait still to run at [clock]'s time, in milliseconds: zero when the attempt is not blocked. [bootCount] is as for [waitFor]. */
+    fun remainingMs(state: FailureState, clock: Clock, bootCount: Int? = null): Long =
+        Islands.failureRemainingMs(packed(state, clock, bootCount, configuredCapMs, vaultCreatedWallMs))
 
-    /**
-     * True only when the learning week is proven to run. The proof is the monotonic time since the vault was made, read within the boot
-     * it was made in: the boot count must still be the one recorded at creation, which shows that no reboot came since. A reboot leaves
-     * a gap that no clock measures, so it is not credited, and the week is not proven. A wall clock that reads before the vault was made
-     * is not believed either. Anything missing or unproven means the owner's cap.
-     */
-    private fun learningWeekOpen(state: FailureState, clock: Clock, bootCount: Int?): Boolean {
-        val createdElapsedMs = state.createdElapsedMs ?: return false
-        val createdBootCount = state.createdBootCount ?: return false
-        if (bootCount != createdBootCount) return false
-        val age = clock.elapsedMillis() - createdElapsedMs
-        return age >= 0 && age < LEARNING_PERIOD_MS && clock.wallMillis() >= vaultCreatedWallMs
-    }
+    /** True while the delay that follows [state]'s last failure has not yet run out. [bootCount] is as for [waitFor]. */
+    fun isBlocked(state: FailureState, clock: Clock, bootCount: Int? = null): Boolean = remainingMs(state, clock, bootCount) > 0
 
     companion object {
         const val BASE_DELAY_MS = 10_000L
@@ -201,8 +177,12 @@ class FailureDelay(
                 state.failures > 0 && !state.succeededSinceFailure && it in 1..WARN_TRIES_LEFT
             }
 
-        /** From this exponent on, `BASE_DELAY_MS shl exponent` exceeds every cap, so the cap applies. */
-        private const val MAX_EXPONENT = 40
+        /** Bits of the flags entry that [packed] passes to islands/src/delay.rs. */
+        private const val FULL_CAP_WAIT = 1L
+        private const val STORED_BOOT_PRESENT = 2L
+        private const val CREATED_ELAPSED_PRESENT = 4L
+        private const val CREATED_BOOT_PRESENT = 8L
+        private const val NOW_BOOT_PRESENT = 16L
 
         /**
          * Milliseconds of the wait served since the failure recorded in [state], as the least that the clocks allow. It is never more
@@ -218,25 +198,49 @@ class FailureDelay(
          * is tampering, which [FailureStore] detects with [bootCountWentBack]. A negative result means the wall clock moved backwards
          * past the failure, which [FailureStore] also treats as tampering.
          */
-        fun elapsedSinceFailure(state: FailureState, clock: Clock, bootCount: Int? = null): Long {
-            val monotonicNow = clock.elapsedMillis()
-            val wallElapsed = clock.wallMillis() - state.lastFailureWallMs
-            val savedAt = state.lastFailureElapsedMs + state.elapsedAtSave
-            if (monotonicNow < savedAt) {
-                // The clock restarted: the time since this boot is real time that passed after the save.
-                val continued = state.elapsedAtSave + monotonicNow
-                return if (state.bootCount != null) continued else minOf(wallElapsed, continued)
-            }
-            val monotonicElapsed = monotonicNow - state.lastFailureElapsedMs
-            val storedBootCount = state.bootCount
-            if (storedBootCount != null && bootCount != null && bootCount > storedBootCount) return monotonicElapsed
-            return minOf(monotonicElapsed, wallElapsed)
-        }
+        fun elapsedSinceFailure(state: FailureState, clock: Clock, bootCount: Int? = null): Long =
+            // The cap and the creation time do not enter the served time, so they are passed as 0.
+            Islands.failureElapsedMs(packed(state, clock, bootCount, configuredCapMs = 0L, vaultCreatedWallMs = 0L))
 
         /** True when the device reports a boot count below the one recorded with [state], which no reboot can cause. */
         fun bootCountWentBack(state: FailureState, bootCount: Int?): Boolean {
             val stored = state.bootCount ?: return false
             return bootCount != null && bootCount < stored
+        }
+
+        /**
+         * The decision's inputs in the layout that islands/src/delay.rs unpacks: the flags (the bits above, set for a full-cap wait and for
+         * each optional value that is present), the failure count, the stored, created and current boot counts (0 when absent), the last
+         * failure's wall and monotonic times, the elapsed time saved into the wait, the created monotonic time (0 when absent), the cap, the
+         * vault's creation wall time, and the wall and monotonic clocks. The clocks are read once, here.
+         */
+        private fun packed(
+            state: FailureState,
+            clock: Clock,
+            bootCount: Int?,
+            configuredCapMs: Long,
+            vaultCreatedWallMs: Long,
+        ): LongArray {
+            val flags = (if (state.fullCapWait) FULL_CAP_WAIT else 0L) or
+                (if (state.bootCount != null) STORED_BOOT_PRESENT else 0L) or
+                (if (state.createdElapsedMs != null) CREATED_ELAPSED_PRESENT else 0L) or
+                (if (state.createdBootCount != null) CREATED_BOOT_PRESENT else 0L) or
+                (if (bootCount != null) NOW_BOOT_PRESENT else 0L)
+            return longArrayOf(
+                flags,
+                state.failures.toLong(),
+                (state.bootCount ?: 0).toLong(),
+                (state.createdBootCount ?: 0).toLong(),
+                (bootCount ?: 0).toLong(),
+                state.lastFailureWallMs,
+                state.lastFailureElapsedMs,
+                state.elapsedAtSave,
+                state.createdElapsedMs ?: 0L,
+                configuredCapMs,
+                vaultCreatedWallMs,
+                clock.wallMillis(),
+                clock.elapsedMillis(),
+            )
         }
     }
 }
