@@ -1,0 +1,1 @@
+The Asset page matches its approved design: its activity rows end with how long ago they happened, the page's sections sit where the design puts them on every phone, and Receive is no longer cut off at a large font size.
