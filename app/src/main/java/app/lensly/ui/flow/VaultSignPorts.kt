@@ -21,8 +21,10 @@ import app.airvault.core.model.ChainId
 import app.airvault.core.model.Curve
 import app.airvault.core.islands.Islands
 import app.airvault.core.signer.AppRequest
+import app.airvault.core.signer.EcdsaSignature
 import app.airvault.core.signer.KeyAccess
 import app.airvault.core.signer.Path
+import app.airvault.core.signer.PublicKey
 import app.airvault.core.signer.SignerRef
 import app.airvault.core.signer.ScopedKeyAccess
 import app.airvault.core.signer.SignerApp
@@ -414,7 +416,8 @@ internal class VaultSignPorts(
             if (!approval.approves(ready.request.canonicalBytes())) throw IllegalArgumentException(NOT_THE_APPROVED_REQUEST)
             val signer = signerOfApp(session, ready.request.header.app) ?: throw IllegalArgumentException(UNKNOWN_REQUEST)
             val response = WalletStore(session).withKeys(ready.walletId) { keys ->
-                signer.sign(ready.request, approval, reviewedKeys(session, ready, ScopedKeyAccess(signer.manifest.keys, keys)))
+                val scoped = ScopedKeyAccess(signer.manifest.keys, keys, signer.manifest.capabilities)
+                signer.sign(ready.request, approval, reviewedKeys(session, ready, scoped))
             }
             partsOf(framesOf(UR(response.urType, response.cbor), DEFAULT_MAX_FRAGMENT))
         } catch (e: CancellationException) {
@@ -551,8 +554,29 @@ internal class VaultSignPorts(
  * stores for the reviewed account: a key that is not [stored] signs nothing.
  */
 internal class StoredKeyAccess(private val keys: KeyAccess, private val stored: ByteArray) : KeyAccess by keys {
+    override fun publicKey(curve: Curve, path: Path): PublicKey = keys.publicKey(curve, path).also { requireStored(it.bytes) }
+
+    override fun signEcdsaSecp256k1(path: Path, digest32: ByteArray): EcdsaSignature {
+        requireStored(keys.publicKey(Curve.SECP256K1, path).bytes)
+        return keys.signEcdsaSecp256k1(path, digest32)
+    }
+
+    override fun signSchnorrBip340(path: Path, digest32: ByteArray, tweak: ByteArray?): ByteArray {
+        requireStored(keys.publicKey(Curve.SECP256K1, path).bytes)
+        return keys.signSchnorrBip340(path, digest32, tweak)
+    }
+
     override fun signEd25519(curve: Curve, path: Path, message: ByteArray): ByteArray {
-        if (!keys.publicKey(curve, path).bytes.contentEquals(stored)) throw IllegalArgumentException(SOLANA_KEY_MISMATCH)
+        requireStored(keys.publicKey(curve, path).bytes)
         return keys.signEd25519(curve, path, message)
+    }
+
+    override fun <T> withPrivateKey(curve: Curve, path: Path, block: (ByteArray) -> T): T {
+        requireStored(keys.publicKey(curve, path).bytes)
+        return keys.withPrivateKey(curve, path, block)
+    }
+
+    private fun requireStored(key: ByteArray) {
+        if (!key.contentEquals(stored)) throw IllegalArgumentException(SOLANA_KEY_MISMATCH)
     }
 }
