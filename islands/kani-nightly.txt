@@ -12,3 +12,5 @@ scope::proofs::allows_equals_the_rule_for_every_well_formed_input
 scope::proofs::a_curve_no_prefix_declares_is_refused
 scope::proofs::a_malformed_scope_list_is_refused
 scope::proofs::no_input_panics
+# FS-659: the two-pair map proof took 1463 s on CI. The other cbor proofs stay in the PR gate.
+cbor::proofs::accepted_two_pair_maps_have_increasing_keys
