@@ -347,5 +347,6 @@ internal fun BtcReview.changeBackSats(): Long = outputs.filter { it.isOwnChange 
 /** What leaves the wallet: the sats sent to others, plus the fee. Null while the fee is unknown. */
 internal fun BtcReview.totalSats(): Long? = feeSats?.let { sentToOthersSats() + it }
 
+/** Shown to the second: the signed locktime is exact, so a minute would hide part of it (#1863). */
 private val LOCK_TIME_DATE: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("d MMM yyyy HH:mm 'UTC'", Locale.ROOT).withZone(ZoneOffset.UTC)
+    DateTimeFormatter.ofPattern("d MMM yyyy HH:mm:ss 'UTC'", Locale.ROOT).withZone(ZoneOffset.UTC)

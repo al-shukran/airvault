@@ -31,7 +31,7 @@ Gradle. A push to master, a failed diff and an empty list run it. Nightly runs e
 | Step | Runs | Where |
 |---|---|---|
 | `resolve` | `./gradlew resolveAll`, the only online step; retried when a repository is unreachable | `ci.yml` and nightly `build`, on a dependency-cache miss |
-| `static` | `bash -n` on every script, `check-test-network.sh`, `check-mnemonics.sh`, `check-cleartext-sources.sh`, `check-address-short.sh`, `check-vault-entry-callers.sh`, `check-key-access-callers.sh`, `check-chains-dependencies.sh`, `check-workflow-guards.sh`, `selftest-guards.sh` | `ci.yml` |
+| `static` | `bash -n` on every script, `check-test-network.sh`, `check-mnemonics.sh`, `check-cleartext-sources.sh`, `check-address-short.sh`, `check-vault-entry-callers.sh`, `check-unlock-stretch.sh`, `check-key-access-callers.sh`, `check-chains-dependencies.sh`, `check-workflow-guards.sh`, `selftest-guards.sh` | `ci.yml` |
 | `kani` | `cargo kani list` names the harnesses of `islands/`; `cargo kani --exact --output-format=terse -j` runs every one except the names in `islands/kani-nightly.txt`. `kani-full` runs them all with `cargo kani --output-format=terse -j`. Installs Kani 0.68.0 with `cargo install --locked kani-verifier` and `cargo kani setup` when `cargo-kani` is missing; `ci.yml` caches `~/.kani` and the cargo-kani binaries by version. Runs only when `islands-needed.sh` finds a changed file under `islands/` | `ci.yml`; `kani-full` in nightly `kani` |
 | `manifest` | merged manifests (no INTERNET or ACCESS_NETWORK_STATE in `:app`, Lumio's allow-list), no OkHttp on `:app`'s release classpath | `ci.yml` |
 | `compile` | the main and unit-test code of `:app`, `:lumio`, `:shared` and every pure JVM module with a `src/test` set | `ci.yml` |
@@ -133,6 +133,22 @@ file also fails when it declares an exported component of an `AndroidManifest`, 
 list's header names. The guard checks the callers only. FS-655 (`docs/formal-verification/fs-655-vault-fail-closed-wipe.md`) states why
 the callers matter, and a new caller needs a review under it before it is listed. The one debug caller, `DebugDemoSeed.kt`, is driven only by the shell: `DebugDemoActivity` starts it, and that activity is exported only behind `android.permission.DUMP`.
 
+## Unlock stretch — `check-unlock-stretch.sh`
+
+Runs in the `static` step, with no Gradle. It reads the tokens of `shared/src/main/java/app/lensly/core/vault/Vault.kt` (or the file it is
+given), and checks five rules. (a) A name that reaches a password stretch (`deriveSoftKey`, `deriveStoredKey`, `opensSlot`,
+`calibrateKdf`, `KdfCalibration`, `argon2*`, the PBKDF2 and scrypt names, and reflection) is named only inside a Vault function on its
+allowed list, each with a reason; `unlockSoftKey` names only `deriveSoftKey`. (b) Every `unlockSoftKey` takes `FailureChecked` or
+`FailureCheck.Refused` first. (c) `FailureChecked` is built by one factory, `of`, which only `checkFailureStateLocked` calls. (d) The
+declarations reached from `checkPasswordLocked`, by any name they contain, stop at `unlockSoftKey` and reach no allowed non-unlock
+function. (e) Every Vault function that takes a password (a `CharArray` or `String` parameter named `pass*` or `pin`) is on the rule (a)
+list, is `unlockSoftKey`, is on the non-unlock list (`create`, `rekey`, `setDuress`), or reaches `checkPasswordLocked` before its body
+names `openSessionLocked`. A key-only unlock (`unlockWithVaultKey`) takes no password, so (e) does not check it.
+
+It is a text check, not a type check. Declarations are found from their keywords at any indentation, annotated or not, and bodies from
+their braces. Comments and plain string text are ignored; the code inside a string template (`${...}`) is read. It cannot see a stretch
+under a name it does not list, such as a new KDF primitive or one defined in another file. The type token is the primary guarantee; this
+guard checks the names a type cannot see. FS-655 (`docs/formal-verification/fs-655-vault-fail-closed-wipe.md`) states what it establishes.
 ## Key access callers — `check-key-access-callers.sh`
 
 Runs in the `static` step, with no Gradle. It fails when a file that ships reaches a raw key, an unscoped `KeyAccess` or, under

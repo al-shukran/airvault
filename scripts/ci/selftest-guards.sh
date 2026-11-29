@@ -4,6 +4,7 @@
 #   check-cleartext-sources.sh   cleartext allowed outside src/debug/ (#1406, #1441)
 #   check-address-short.sh       a local short-address helper outside AddressGroups (#1684, #1766, #1767, #1768, #1769)
 #   check-vault-entry-callers.sh a shipped file calls a vault entry point or the failure store without being listed (FS-655)
+#   check-unlock-stretch.sh      the unlock path of Vault.kt stretches a password only through unlockSoftKey, and every password function checks it first (FS-655)
 #   check-key-access-callers.sh  a shipped file calls withPrivateKey, builds an unscoped KeyAccess or signs with a chain primitive without being listed (FS-657)
 #   check-chains-dependencies.sh a chain module depends on an unlisted module or library, reaches shared, app or lumio, or puts testFixtures on main (FS-657)
 #   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the always-run pr-ok (#1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
@@ -937,6 +938,198 @@ vault_source app/src/main/java/A.kt 'fun a(holder: Holder) = holder.vault.wipe()
 expect_error_naming "an entry with no reason" scripts/ci/vault-entry-callers.txt "$callers" "$work/tree"
 expect_pass "the repository sources" "$callers"
 
+# --- check-unlock-stretch.sh: small vaults and variants of the real file, each with its verdict (FS-655).
+stretch_guard=$root/scripts/ci/check-unlock-stretch.sh
+stretch_base() {
+    # stretch_base <call lines> <member lines> <top-level lines>: a small vault that passes, with the three parts added at their places.
+    printf '%s\n' \
+        'class Vault {' \
+        '    private suspend fun checkPasswordLocked(password: CharArray): Checked {' \
+        '        val token = checkFailureStateLocked()' \
+        '        val key = withContext(Dispatchers.Default) { unlockSoftKey(token, password) }' \
+        "$1" \
+        '        return Checked.Refused' \
+        '    }' \
+        '    private fun checkFailureStateLocked(): FailureCheck =' \
+        '        FailureCheck.Counted(FailureChecked.of(header))' \
+        '    private fun unlockSoftKey(token: FailureChecked, password: CharArray): ByteArray =' \
+        '        deriveSoftKey(password, token.header.salt, token.header.kdf)' \
+        '    private fun unlockSoftKey(refused: FailureCheck.Refused): ByteArray =' \
+        '        deriveSoftKey(CALIBRATION_PASSWORD.toCharArray(), refused.header.salt, refused.header.kdf)' \
+        '    private fun deriveSoftKey(password: CharArray, salt: ByteArray, kdf: KdfParams): ByteArray =' \
+        '        argon2(password, salt, kdf)' \
+        '    private fun createLocked(password: CharArray): Checked {' \
+        '        deriveSoftKey(password, salt, kdf)' \
+        '        return Checked.Erased' \
+        '    }' \
+        '    private class FailureChecked private constructor(val header: VaultHeader) {' \
+        '        companion object {' \
+        '            fun of(header: VaultHeader): FailureChecked = FailureChecked(header)' \
+        '        }' \
+        '    }' \
+        "$2" \
+        '}' \
+        "$3"
+}
+stretch_case() {
+    # stretch_case <name> <expected text> <call lines> <member lines> <top-level lines>: the guard must reject the vault, naming the text.
+    stretch_base "$3" "$4" "$5" >"$work/Vault.kt"
+    expect_error_naming "$1" "$2" "$stretch_guard" "$work/Vault.kt"
+}
+stretch_base '' '' '' >"$work/Vault.kt"
+expect_pass "a small vault whose only stretch is unlockSoftKey, with the raw stretch in creation" "$stretch_guard" "$work/Vault.kt"
+stretch_case "a raw stretch in checkPasswordLocked" "named in fun checkPasswordLocked" \
+    '        deriveSoftKey(password, salt, kdf)' '' ''
+stretch_case "a helper the unlock path calls by a bare name" "named in fun leakBare" \
+    '        leakBare(password)' '    private fun leakBare(password: CharArray): ByteArray = deriveSoftKey(password, salt, kdf)' ''
+stretch_case "a helper the unlock path calls with this." "named in fun leakHelper" \
+    '        val leak = this.leakHelper(password)' '    private fun leakHelper(password: CharArray): ByteArray = deriveSoftKey(password, salt, kdf)' ''
+stretch_case "a top-level function that stretches" "named in fun leakTop" \
+    '        leakTop(password)' '' 'private fun leakTop(password: CharArray): ByteArray = argon2(password, salt, kdf)'
+stretch_case "a lambda-valued property that stretches" "named in prop leakProp" \
+    '        leakProp(password)' '    private val leakProp: (CharArray) -> ByteArray = { p -> deriveSoftKey(p, salt, kdf) }' ''
+stretch_case "a companion function that stretches" "named in fun leakCo" \
+    '        leakCo(password)' '    companion object {
+        fun leakCo(password: CharArray): ByteArray = deriveSoftKey(password, salt, kdf)
+    }' ''
+stretch_case "an annotated function that stretches" "named in fun leakAnn" \
+    '        leakAnn(password)' '    @Suppress("unused") private fun leakAnn(password: CharArray): ByteArray = deriveSoftKey(password, salt, kdf)' ''
+stretch_case "a second unlockSoftKey that takes a raw password" "unlockSoftKey takes CharArray first" \
+    '        unlockSoftKey(password)' '    private fun unlockSoftKey(password: CharArray): ByteArray = deriveSoftKey(password, salt, kdf)' ''
+stretch_case "a stretch inside a string template" "named in fun checkPasswordLocked" \
+    '        val note = "${deriveSoftKey(password, salt, kdf)}"' '' ''
+stretch_case "a reference to the raw stretch" "named in fun checkPasswordLocked" \
+    '        val stretch = ::deriveSoftKey' '' ''
+stretch_case "a local function that stretches" "named in fun local" \
+    '        fun local(p: CharArray): ByteArray = deriveSoftKey(p, salt, kdf)' '' ''
+stretch_case "an init block that stretches" "named in fun init" \
+    '' '    init { deriveSoftKey(password, salt, kdf) }' ''
+stretch_case "a non-unlock function reached from the unlock path" "rekeyLocked is reached from checkPasswordLocked" \
+    '        rekeyLocked(password)' '    private fun rekeyLocked(password: CharArray): Checked = Checked.Erased' ''
+stretch_case "a second FailureChecked construction" "FailureChecked( is called 2 time" \
+    '' '    private fun other(): FailureChecked = FailureChecked(header)' ''
+stretch_case "FailureChecked.of called outside checkFailureStateLocked" "FailureChecked.of( must be called exactly once" \
+    '' '    private fun other2(): FailureChecked = FailureChecked.of(header)' ''
+stretch_base '' '' '' | sed 's/ private constructor(/(/' >"$work/Vault.kt"
+expect_error_naming "a FailureChecked constructor that is not private" "constructor of FailureChecked must be private" "$stretch_guard" "$work/Vault.kt"
+stretch_base '' '' '' | grep -v 'unlockSoftKey(token, password)' >"$work/Vault.kt"
+expect_error_naming "an unlock path that never reaches unlockSoftKey" "checkPasswordLocked does not reach unlockSoftKey" "$stretch_guard" "$work/Vault.kt"
+stretch_base '' '' '' | sed 's/checkPasswordLocked/checkOther/g' >"$work/Vault.kt"
+expect_error_naming "a vault without checkPasswordLocked" "checkPasswordLocked is not declared" "$stretch_guard" "$work/Vault.kt"
+stretch_base '' '' '' | sed 's/unlockSoftKey/unlockOther/g' >"$work/Vault.kt"
+expect_error_naming "a vault without unlockSoftKey" "unlockSoftKey is not declared" "$stretch_guard" "$work/Vault.kt"
+stretch_base '        // deriveSoftKey(password, salt, kdf) is reached only through unlockSoftKey' '' '' >"$work/Vault.kt"
+expect_pass "a comment that names a stretch" "$stretch_guard" "$work/Vault.kt"
+stretch_base '        val note = "deriveSoftKey and rekeyLocked are named here as plain text"' '' '' >"$work/Vault.kt"
+expect_pass "plain string text that names a stretch" "$stretch_guard" "$work/Vault.kt"
+# Rule (e): a function that takes a password reaches checkPasswordLocked before it opens a session, or is on the non-unlock list.
+stretch_case "a password function that opens a session without the check" \
+    "openFast takes a password and does not reach checkPasswordLocked" \
+    '' '    fun openFast(password: CharArray): Checked = openSessionLocked(password)' ''
+stretch_case "a password function that opens a session before the check" \
+    "lateOpen opens a session before checkPasswordLocked is reached" \
+    '' '    fun lateOpen(password: CharArray): Checked {
+        openSessionLocked(password)
+        return checkPasswordLocked(password)
+    }' ''
+stretch_base '' '    fun viaHelper(password: CharArray): Checked = checkedHelper(password)
+    private fun checkedHelper(password: CharArray): Checked = checkPasswordLocked(password)' '' >"$work/Vault.kt"
+expect_pass "a password function that reaches the check through a helper" "$stretch_guard" "$work/Vault.kt"
+stretch_base '' '    fun create(password: CharArray): Checked = createLocked(password)' '' >"$work/Vault.kt"
+expect_pass "a creation function on the non-unlock list that takes a password and opens nothing" "$stretch_guard" "$work/Vault.kt"
+
+# The real vault, and variants of it. Each variant injects one bypass the guard must reject; the anchors must each occur once.
+python3 -I - "$root/shared/src/main/java/app/lensly/core/vault/Vault.kt" "$work/mutants" <<'PY'
+import pathlib
+import sys
+
+base = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+out = pathlib.Path(sys.argv[2])
+out.mkdir(parents=True, exist_ok=True)
+CALL_MARK = "        val derivations = if (nfc == null) 1 else 2\n"
+HELPER_MARK = "    /** The wrong try that [counted] holds"
+CLASS_MARK = "    private companion object {\n"
+STRETCH = "deriveSoftKey(password, ByteArray(16), KdfParams(0, 0, 0))"
+
+
+def once(text, mark):
+    assert text.count(mark) == 1, f"the anchor occurs {text.count(mark)} times: {mark!r}"
+    return text
+
+
+def add_call(text, line):
+    once(text, CALL_MARK)
+    return text.replace(CALL_MARK, CALL_MARK + line + "\n", 1)
+
+
+def add_helper(text, src):
+    once(text, HELPER_MARK)
+    return text.replace(HELPER_MARK, src + "\n" + HELPER_MARK, 1)
+
+
+def add_member(text, src):
+    member_mark = "    fun exists(): Boolean = layout.exists()\n"
+    once(text, member_mark)
+    return text.replace(member_mark, member_mark + src + "\n", 1)
+
+
+mutants = {
+    "v1_this_prefix": add_helper(add_call(base, "        val leak = this.leakHelper(password)"),
+                                 "    private fun leakHelper(password: CharArray): ByteArray = " + STRETCH),
+    "v2_toplevel": add_call(base, "        val leak = leakTop(password)")
+    + "\nprivate fun leakTop(password: CharArray): ByteArray = " + STRETCH.replace("deriveSoftKey", "argon2") + "\n",
+    "v3_lambda_property": add_helper(add_call(base, "        val leak = leakProp(password)"),
+                                     "    private val leakProp: (CharArray) -> ByteArray = { p -> "
+                                     + STRETCH.replace("password", "p") + " }"),
+    "v4_companion": add_call(once(base, CLASS_MARK).replace(
+        CLASS_MARK, CLASS_MARK + "        fun leakCo(password: CharArray): ByteArray = " + STRETCH + "\n", 1),
+        "        val leak = leakCo(password)"),
+    "v5_annotated": add_call(add_helper(base, '    @Suppress("unused") private fun leakAnn(password: CharArray): ByteArray = ' + STRETCH),
+                             "        val leak = leakAnn(password)"),
+    "v6_overload": add_call(add_helper(base, "    private fun unlockSoftKey(password: CharArray): ByteArray = " + STRETCH),
+                            "        val leak = unlockSoftKey(password)"),
+    "p1_direct": add_call(base, "        val leak = " + STRETCH),
+    "p2_bare_helper": add_helper(add_call(base, "        val leak = leakBare(password)"),
+                                 "    private fun leakBare(password: CharArray): ByteArray = " + STRETCH),
+    "accept_comment": add_call(base, "        // " + STRETCH + " is what the unlock path reaches, through unlockSoftKey only"),
+    "accept_plain_string": add_call(base, '        val note = "deriveSoftKey and rekeyLocked are named here as plain text"'),
+    "p3_unlock_fast": add_member(base, "    suspend fun unlockFast(password: CharArray): UnlockResult =\n"
+                                       "        UnlockResult.Unlocked(openSessionLocked(vaultKeyOf(password), 0, finishPromotion = false))"),
+    "p4_unlock_late": add_member(base, "    suspend fun unlockLate(password: CharArray): UnlockResult {\n"
+                                       "        val session = openSessionLocked(vaultKeyOf(password), 0, finishPromotion = false)\n"
+                                       "        checkPasswordLocked(password, promote = false)\n"
+                                       "        return UnlockResult.Unlocked(session)\n"
+                                       "    }"),
+    "accept_unlock_checked": add_member(base, "    suspend fun unlockChecked(password: CharArray): Checked =\n"
+                                             "        checkPasswordLocked(password, promote = false)"),
+}
+for name, text in mutants.items():
+    (out / (name + ".kt")).write_text(text, encoding="utf-8")
+PY
+expect_error_naming "the real vault with a helper that stretches, called with this." "named in fun leakHelper" \
+    "$stretch_guard" "$work/mutants/v1_this_prefix.kt"
+expect_error_naming "the real vault with a top-level function that stretches" "named in fun leakTop" \
+    "$stretch_guard" "$work/mutants/v2_toplevel.kt"
+expect_error_naming "the real vault with a lambda-valued property that stretches" "named in prop leakProp" \
+    "$stretch_guard" "$work/mutants/v3_lambda_property.kt"
+expect_error_naming "the real vault with a companion function that stretches" "named in fun leakCo" \
+    "$stretch_guard" "$work/mutants/v4_companion.kt"
+expect_error_naming "the real vault with an annotated function that stretches" "named in fun leakAnn" \
+    "$stretch_guard" "$work/mutants/v5_annotated.kt"
+expect_error_naming "the real vault with a second unlockSoftKey that takes a raw password" "unlockSoftKey takes CharArray first" \
+    "$stretch_guard" "$work/mutants/v6_overload.kt"
+expect_error_naming "the real vault with a direct raw stretch in checkPasswordLocked" "named in fun checkPasswordLocked" \
+    "$stretch_guard" "$work/mutants/p1_direct.kt"
+expect_error_naming "the real vault with a bare helper that stretches" "named in fun leakBare" \
+    "$stretch_guard" "$work/mutants/p2_bare_helper.kt"
+expect_pass "the real vault with a comment that names the stretch" "$stretch_guard" "$work/mutants/accept_comment.kt"
+expect_pass "the real vault with plain string text that names the stretch" "$stretch_guard" "$work/mutants/accept_plain_string.kt"
+expect_error_naming "the real vault with a public unlock that opens a session without checkPasswordLocked" \
+    "unlockFast takes a password and does not reach checkPasswordLocked" "$stretch_guard" "$work/mutants/p3_unlock_fast.kt"
+expect_error_naming "the real vault with a public unlock that opens a session before checkPasswordLocked" \
+    "unlockLate opens a session before checkPasswordLocked is reached" "$stretch_guard" "$work/mutants/p4_unlock_late.kt"
+expect_pass "the real vault with a public unlock that checks the password first" "$stretch_guard" "$work/mutants/accept_unlock_checked.kt"
+expect_pass "the repository vault" "$stretch_guard"
 # --- check-key-access-callers.sh: each case is a fresh fixture tree with its own allowlist (FS-657, properties 3 and 4).
 key_callers=$root/scripts/ci/check-key-access-callers.sh
 key_tree() {

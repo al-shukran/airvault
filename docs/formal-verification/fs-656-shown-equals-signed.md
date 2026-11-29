@@ -105,7 +105,14 @@ Every review row shows the correct value for its field, not only the correct fie
 
 ### Status
 
-Not yet proved. Tested for EVM transactions and Solana: the values are read back from the displayed rows by `EvmSignedBytesFromRowTextTest` and `SolanaSignedBytesFromRowTextTest`, and the transaction is rebuilt from them. Algorand: tested, values read back from the displayed rows (`AlgoSignedBytesFromRowTextTest`). The other chains' rebuild tests read decoded values, which is evidence for property 1 only, so their row values remain to be tested. No island is involved.
+Not yet proved. Tested for EVM transactions: the values are read back from the displayed rows by `EvmSignedBytesFromRowTextTest`, and the transaction is rebuilt from them. Bitcoin, Solana and Algorand are tested below. The remaining rebuild tests read most values from decoded data, not the rows, which is evidence for property 1 only, so their row values remain to be tested. No island is involved.
+
+Bitcoin: tested, values read back from the displayed rows by `BtcSignedBytesFromRowTextTest` (`everyFixtureIsRebuiltFromTheValuesItsRowsShow` and `theDerivedRowsAgreeWithTheValuesTheyCameFrom`), with each owned digest rebuilt from them.
+
+Solana: tested, values read back from the displayed rows (SolanaSignedBytesFromRowTextTest).
+
+Algorand: tested, values read back from the displayed rows (`AlgoSignedBytesFromRowTextTest`).
+
 
 Tested, not proved: the rebuild-from-review tests of Algorand (`AlgoSignedBytesFromReviewTest`), EVM (`EvmSignedBytesFromReviewTest` for transactions, `EvmPersonalMessageSignedBytesFromReviewTest` for messages, `EvmTypedDataSignedBytesFromReviewTest` for typed data), Solana (`SolanaSignedBytesFromReviewTest`) and Bitcoin (`BtcSignedBytesFromReviewTest`) rebuild the signed bytes from the fields that rows show or exclusions name, so a signed field with neither fails them (FS-656-P1). Most of them read those values from the decoded transaction, message, document or PSBT, not from the rows, so a row that shows a wrong value does not fail them. Two places do compare shown values: the personal-message test reads its message from the Message row, and the typed-data test compares its rebuilt Domain Hash and Message Hash with the rows that show them. Row values are therefore not proved.
 
