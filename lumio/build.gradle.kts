@@ -24,6 +24,9 @@ android {
         }
     }
 
+    // The NDK of the Rust islands (islands/), the same pin as :app, so both apps build the library with one toolchain.
+    ndkVersion = "29.0.14206865"
+
     defaultConfig {
         applicationId = "app.lumio"
         minSdk = 31
@@ -99,6 +102,13 @@ android {
         }
     }
 }
+
+// The Rust islands (islands/) behind the Bitcoin fee check: built with the app's minSdk and NDK, and packaged into its jniLibs. The
+// script holds the build; these lines pass it the two values of this android block and add its generated jniLibs folder.
+extra["islandsMinSdk"] = android.defaultConfig.minSdk
+extra["islandsNdkVersion"] = android.ndkVersion
+apply(from = rootProject.file("gradle/islands-android.gradle.kts"))
+android.sourceSets["main"].jniLibs.srcDir(extra["islandsJniLibs"] as File)
 
 // Screenshot tests write PNGs here, and they are committed. Record with :lumio:recordRoborazziDebug;
 // check against the committed PNGs with :lumio:verifyRoborazziDebug.

@@ -110,6 +110,13 @@ android {
     }
 }
 
+// The Rust islands (islands/) behind the Bitcoin fee check: built with the app's minSdk and NDK, and packaged into its jniLibs. The
+// script holds the build; these lines pass it the two values of this android block and add its generated jniLibs folder.
+extra["islandsMinSdk"] = android.defaultConfig.minSdk
+extra["islandsNdkVersion"] = android.ndkVersion
+apply(from = rootProject.file("gradle/islands-android.gradle.kts"))
+android.sourceSets["main"].jniLibs.srcDir(extra["islandsJniLibs"] as File)
+
 // `testBuildType` stays "debug". Setting it to "benchmark" is the usual recipe, and it would give
 // :app:connectedBenchmarkAndroidTest, but it also moves every instrumented test (guideline 1.3 and 1.6) onto the
 // benchmark variant and removes :app:connectedDebugAndroidTest. Instead, the benchmark variant gets its own androidTest

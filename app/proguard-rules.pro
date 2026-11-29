@@ -9,6 +9,12 @@
     native <methods>;
 }
 
+# The Bitcoin fee check calls the Rust islands (islands/) through JNI. The JNI symbol is built from the class and method names, and
+# the init block loads the library, so R8 keeps the class with its name, its initializer and its native methods.
+-keep class app.airvault.core.islands.Islands {
+    *;
+}
+
 # web3j and bitcoin-kmp. Lensly uses their public API (org.web3j.crypto, org.web3j.utils, fr.acinq.bitcoin). The signing and key
 # code of both is kept whole rather than traced: a class it loses would fail at sign time, where the launch smoke test does not reach.
 -keep class org.web3j.crypto.** { *; }
