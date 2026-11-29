@@ -1,0 +1,25 @@
+[package]
+name = "airvault-islands"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "AirVault's verified decision islands, called from Kotlin through JNI. The Bitcoin fee warnings are proved with Kani in src/fee.rs."
+
+# No dependencies, on purpose: the build needs no network and no registry, and the proofs cover this crate's code alone.
+[dependencies]
+
+[lib]
+name = "airvault_islands"
+crate-type = ["cdylib", "rlib"]
+
+[lints.rust]
+# The proofs are compiled only under `cargo kani`, which sets this cfg.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true
+codegen-units = 1

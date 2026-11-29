@@ -1,0 +1,46 @@
+# Islands
+
+The Rust islands behind AirVault's proved decisions. The crate is `airvault-islands` (library `airvault_islands`) and has no
+dependencies. The decision and why it is built this way are in
+[docs/formal-verification/adr-0001-island-language.md](../docs/formal-verification/adr-0001-island-language.md).
+
+| File | What it holds |
+| :--- | :--- |
+| `src/fee.rs` | The Bitcoin fee warnings of `BtcFeeThresholds.warnings`, and the Kani proofs in `#[cfg(kani)] mod proofs`. |
+| `src/jni.rs` | The one JNI export, `Java_app_airvault_core_islands_Islands_btcFeeWarnings`. It marshals five integers and decides nothing. |
+| `src/lib.rs` | The crate root. |
+| `rust-toolchain.toml` | Pins rustc 1.98.1 and the two Android targets. rustup reads the pin from the working directory, so run cargo here. |
+
+## Build
+
+Run cargo from this directory, so that rustup applies the pin:
+
+```sh
+cargo build --release --locked
+```
+
+Gradle builds the host library for the JVM unit tests (`cargoHostBuild` in the root `build.gradle.kts`). Each app builds its Android
+libraries (`cargoAndroidBuild` and `copyIslandsJniLibs`, from `gradle/islands-android.gradle.kts`) with the NDK clang of its pinned
+`ndkVersion`, for `arm64-v8a` and `x86_64`.
+
+## Prove
+
+Kani 0.68.0 checks the proofs. Install it once, then run the proofs from this directory:
+
+```sh
+cargo install --locked kani-verifier --version 0.68.0
+cargo kani setup
+cargo kani
+```
+
+Three harnesses run: the bits equal the rules for every input, only the two defined bits are set, and no input panics or overflows.
+Each one reports VERIFIED. `scripts/ci/run-step.sh kani` runs the same commands in CI, when a file under `islands/` changes.
+
+## Rules
+
+- **No island logic in Kotlin.** Kotlin only maps the bits of an island to the values it shows. A new decision goes into an island,
+  with a proof, and the Kotlin side calls it.
+- **A rule change changes its proof in the same commit.** The spec in `fee.rs` states the rule; the implementation must match it for
+  every input.
+- **No dependencies.** The crate has no registry dependency, so the proofs cover this code alone and the build needs no network. The
+  JNI export is written by hand.

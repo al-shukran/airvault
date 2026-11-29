@@ -1,0 +1,6 @@
+# The toolchain that builds the islands and runs Kani: the stable release the proofs were checked with, rustc 1.98.1.
+# rustup reads this file from the working directory, so run cargo from islands/ for the pin to apply.
+[toolchain]
+channel = "1.98.1"
+profile = "minimal"
+targets = ["aarch64-linux-android", "x86_64-linux-android"]
