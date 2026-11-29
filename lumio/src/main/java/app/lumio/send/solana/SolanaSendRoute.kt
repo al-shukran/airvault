@@ -84,6 +84,7 @@ import fr.acinq.bitcoin.Base58
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.math.RoundingMode
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -156,6 +157,7 @@ internal fun SolanaSendRoute(
     mode: NetworkMode,
     onLock: () -> Unit,
     startKey: String = SolanaAssets.SOL_KEY,
+    io: CoroutineContext = Dispatchers.IO,
 ) {
     LocalSendStartKey.current?.invoke("solana", startKey)
     val app = LocalContext.current.applicationContext as LumioApp
@@ -242,7 +244,7 @@ internal fun SolanaSendRoute(
     // The balance, the coins and the setup's rent are read once the account is known: SOL, then the SPL tokens that the account holds. A failed token read leaves SOL alone.
     LaunchedEffect(account) {
         val from = account ?: return@LaunchedEffect
-        val read = withContext(Dispatchers.IO) {
+        val read = withContext(io) {
             val sol = runCatching { scheduler.run(NativeBalance(network, from.address), Priority.FOREGROUND) }.getOrNull()
             val tokens = runCatching { scheduler.run(SplTokenBalances(network, from.address), Priority.FOREGROUND) }.getOrDefault(emptyList())
             Triple(sol, SolanaAssets.choices(tokens, ChainHoldings.solanaNames(app)), setupRentOf(from))
@@ -264,7 +266,7 @@ internal fun SolanaSendRoute(
         busy = true
         notice = null
         scope.launch {
-            val outcome = withContext(Dispatchers.IO) {
+            val outcome = withContext(io) {
                 runCatching {
                     val to = SolanaSendInput.recipient(recipient)
                     val units = if (asset.token == null) {
@@ -320,7 +322,7 @@ internal fun SolanaSendRoute(
         busy = true
         notice = null
         scope.launch {
-            val outcome = withContext(Dispatchers.IO) {
+            val outcome = withContext(io) {
                 runCatching { SolanaSend.setupAt(scheduler, network, from, current.rentLamports) }
             }
             busy = false
@@ -355,7 +357,7 @@ internal fun SolanaSendRoute(
         scanBusy = true
         scanNotice = SCAN_READ
         scope.launch {
-            val signed = withContext(Dispatchers.IO) { runCatching { SolanaSend.signed(current.plan, ur) } }
+            val signed = withContext(io) { runCatching { SolanaSend.signed(current.plan, ur) } }
             scanBusy = false
             signed.fold(
                 onFailure = { error ->
@@ -367,7 +369,7 @@ internal fun SolanaSendRoute(
                     val machine = SubmitMachine(
                         signed = send,
                         broadcast = { signedSend ->
-                            withContext(Dispatchers.IO) {
+                            withContext(io) {
                                 // A setup whose blockhash has run out is not sent: the owner is told so, and the setup is started again.
                                 current.plan.window?.let { SolanaSend.requireUnexpired(scheduler, network, it) }
                                 SolanaSend.broadcast(scheduler, network, signedSend)
@@ -420,10 +422,10 @@ internal fun SolanaSendRoute(
         }
         step = SolanaSendStep.Recipient
         scope.launch {
-            balance = withContext(Dispatchers.IO) {
+            balance = withContext(io) {
                 runCatching { scheduler.run(NativeBalance(network, from.address), Priority.FOREGROUND) }.getOrNull()
             }
-            setupRent = withContext(Dispatchers.IO) { setupRentOf(from) }
+            setupRent = withContext(io) { setupRentOf(from) }
         }
     }
 
