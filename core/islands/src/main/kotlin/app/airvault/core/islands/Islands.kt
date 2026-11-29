@@ -131,4 +131,12 @@ object Islands {
     /** The most a Solana transaction can cost in fees: the base fee plus the priority fee, capped at u64 (islands/src/solana_fee.rs). */
     @JvmStatic
     external fun solanaMaxFee(signatures: Long, lamportsPerSignature: Long, units: Long, microLamportsPerUnit: Long): Long
+
+    /**
+     * The number of fields a review leaves unaccounted for: each id in [decoded] that is in neither [shown] nor [excluded], counted once.
+     * Zero means every decoded field is shown or excluded. Kotlin numbers the fields of one review. The proof in islands/src/coverage.rs
+     * holds for lists of up to four numbers each.
+     */
+    @JvmStatic
+    external fun coverageUncovered(decoded: IntArray, shown: IntArray, excluded: IntArray): Int
 }

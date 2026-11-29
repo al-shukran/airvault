@@ -3,8 +3,8 @@
 //! of `app.airvault.core.islands.Islands`, so the first two arguments are the JNI environment and the class. A `jboolean` is a `u8`.
 //! A `u64` travels as the `Long` with the same bits, so a value above `Long.MAX_VALUE` is passed and returned as the same unsigned value.
 //!
-//! `keyScopeAllows` is the exception to "the same name": it copies its two arrays out of the JVM, through the JNI function table, and
-//! passes them to `scope::allows`.
+//! `keyScopeAllows` and `coverageUncovered` are the exceptions to "the same name": each copies its arrays out of the JVM, through the JNI
+//! function table, and passes them to `scope::allows` and `coverage::uncovered`.
 use core::ffi::c_void;
 
 #[no_mangle]
@@ -206,4 +206,24 @@ pub extern "system" fn Java_app_airvault_core_islands_Islands_solanaMaxFee(
         units as u64,
         micro_lamports_per_unit as u64,
     ) as i64
+}
+
+/// The number of fields a review leaves unaccounted for (islands/src/coverage.rs). Each array is a Java `int[]` of field numbers.
+///
+/// # Safety
+///
+/// The JVM calls this with a live JNI environment and array references of the calling thread, as for `keyScopeAllows`.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_coverageUncovered(
+    env: *mut c_void,
+    _class: *mut c_void,
+    decoded: *mut c_void,
+    shown: *mut c_void,
+    excluded: *mut c_void,
+) -> i32 {
+    // A null array cannot be checked, so nothing is accounted for: the review is blocked, never signed.
+    let (Some(decoded), Some(shown), Some(excluded)) = (copy_ints(env, decoded), copy_ints(env, shown), copy_ints(env, excluded)) else {
+        return i32::MAX;
+    };
+    crate::coverage::uncovered(&decoded, &shown, &excluded).min(i32::MAX as u32) as i32
 }

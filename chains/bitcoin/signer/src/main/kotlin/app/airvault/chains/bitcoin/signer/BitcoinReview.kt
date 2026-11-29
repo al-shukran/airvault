@@ -38,6 +38,9 @@ private const val UNKNOWN_FEE_NOTE = "Unknown until every input amount is verifi
 private const val SIZE_NOTE = "Estimated from the unsigned request, so the signed size may differ by a few vbytes."
 private const val NOT_ENFORCED_NOTE = "Not enforced, because every input is final."
 private const val NO_ADDRESS_NOTE = "No address. The script is not paid to an address."
+private const val VERSION_REASON = "the version does not change the amounts or where they go"
+private const val PREVOUT_REASON = "the previous output names the coin the input spends, and its amount is shown"
+private const val SIGHASH_REASON = "Lensly signs only with the standard signature type, which covers all inputs and outputs"
 private const val OP_RETURN_OPCODE: Byte = 0x6a
 private const val OP_PUSHDATA1_OPCODE: Byte = 0x4c
 private const val OP_PUSHDATA2_OPCODE: Byte = 0x4d
@@ -50,6 +53,7 @@ private val CHANGE = FieldPath("bitcoin.change")
 private val SCRIPT_TYPE = FieldPath("bitcoin.script-type")
 private val SIZE = FieldPath("bitcoin.size")
 private val LOCK_TIME = FieldPath("bitcoin.locktime")
+private val VERSION = FieldPath("bitcoin.version")
 
 private fun inputField(index: Int, name: String) = FieldPath("bitcoin.input.$index.$name")
 
@@ -73,7 +77,7 @@ fun BtcReview.toReview(
     facts = facts(),
     sections = listOf(inputsSection(), outputsSection(chain), transactionSection(scriptType)),
     warnings = warnings().map { warningOf(it, requiresConfirmation, riskCheck()) },
-    coverage = Coverage(decoded = decodedFields(), excluded = emptyMap()),
+    coverage = Coverage(decoded = decodedFields(), excluded = excludedFields()),
 ).checked()
 
 /**
@@ -177,16 +181,34 @@ private fun inputNotes(input: BtcReviewInput): List<String> = buildList {
 }
 
 /**
- * The fields the parser read from this request: each input's amount and sequence, each output's amount and its address or, with no
- * address, its script, and the locktime.
+ * The fields the parser read from this request: the version, each input's previous output, amount, sequence and sighash type, each
+ * output's amount and its address or, with no address, its script, and the locktime.
  */
 private fun BtcReview.decodedFields(): Set<FieldPath> = buildSet {
-    inputs.forEach { add(inputField(it.index, "amount")); add(inputField(it.index, "sequence")) }
+    add(VERSION)
+    inputs.forEach {
+        add(inputField(it.index, "prevout"))
+        add(inputField(it.index, "amount"))
+        add(inputField(it.index, "sequence"))
+        add(inputField(it.index, "sighash"))
+    }
     outputs.forEach { output ->
         add(outputField(output.index, "amount"))
         add(outputField(output.index, if (output.address != null) "address" else "script"))
     }
     add(LOCK_TIME)
+}
+
+/**
+ * The decoded fields that no row shows, with the reason each one is not shown. The version, each previous output and each sighash type are
+ * in the signed bytes, and the reasons say what the owner needs to know about them.
+ */
+private fun BtcReview.excludedFields(): Map<FieldPath, String> = buildMap {
+    put(VERSION, VERSION_REASON)
+    inputs.forEach {
+        put(inputField(it.index, "prevout"), PREVOUT_REASON)
+        put(inputField(it.index, "sighash"), SIGHASH_REASON)
+    }
 }
 
 /**
