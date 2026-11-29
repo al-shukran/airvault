@@ -89,7 +89,7 @@ import java.time.ZoneId
  * The Portfolio tab: the total of the side, what it is made of, and the balances that the filter sentence describes. Each underlined phrase opens its
  * radio sheet through [onPick] ([PortfolioSheet] draws it over the whole root). [holdings] is null until the side is read, so the tab shows its frame and
  * no number. A row that adds up several networks shows their logos ([chainIconsOf]) after its description, and a token on one network names it
- * ([networkName]).
+ * ([networkName]). While a picker sheet is open over it ([sheetOpen]), the allocation legend is left off, as the sheet frames draw it.
  */
 @Composable
 fun PortfolioScreen(
@@ -141,7 +141,7 @@ fun PortfolioScreen(
                 shown = showBalance,
                 modifier = Modifier.align(Alignment.CenterHorizontally).padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = CHANGE_TOP),
             )
-            AllocationLine(slices = PortfolioView.allocation(holdings))
+            AllocationLine(slices = PortfolioView.allocation(holdings), legend = !sheetOpen)
             ClearAirFilterSentence(parts = filter.sentence(), onPick = onPick, modifier = Modifier.padding(top = SENTENCE_TOP))
             // Small balances are left out of the list only: the total above still counts every asset.
             val rows = PortfolioView.rows(holdings, filter)
@@ -342,11 +342,12 @@ data class OtherSide(val amount: String, val network: String, val testnet: Boole
 
 /**
  * The allocation line: the three largest coins and the rest, each a rounded segment in ink at its own strength with a gap between them, and under it a
- * legend that gives each coin a square of its segment's strength and its share. The legend is centred and wraps rather than cuts a long ticker.
+ * legend that gives each coin a square of its segment's strength and its share. The legend is centred and wraps rather than cuts a long ticker, and is
+ * drawn only when [legend] is set.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AllocationLine(slices: List<AllocationSlice>) {
+private fun AllocationLine(slices: List<AllocationSlice>, legend: Boolean) {
     val palette = LocalClearAirPalette.current
     if (slices.isEmpty()) return
     fun strength(index: Int) = palette.ink.copy(alpha = STRENGTHS[index.coerceAtMost(STRENGTHS.lastIndex)])
@@ -367,7 +368,7 @@ private fun AllocationLine(slices: List<AllocationSlice>) {
             )
         }
     }
-    FlowRow(
+    if (legend) FlowRow(
         modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = LEGEND_TOP),
         horizontalArrangement = Arrangement.spacedBy(LEGEND_GAP, Alignment.CenterHorizontally),
     ) {
