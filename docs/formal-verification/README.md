@@ -19,6 +19,6 @@ A proof holds only if each of these is correct: rustc and LLVM, the NDK linker, 
 | #657 | [FS-657: Key Scope Boundaries](fs-657-key-scope-boundaries.md) | Partly proved |
 | #658 | [FS-658: Fee and Amount Arithmetic](fs-658-fee-and-amount-arithmetic.md) | Proved, except the exact ceilings and the Solana priority fee, which are tested, not machine-checked (see its Status) |
 | #661 | [FS-661: Pairing and Transport Acceptance](fs-661-pairing-and-transport.md) | Partly proved |
-| #655 | [FS-655: Vault Fail-Closed Wipe](fs-655-vault-fail-closed-wipe.md) | Partly proved; property 3 and the order guarded |
+| #655 | [FS-655: Vault Fail-Closed Wipe](fs-655-vault-fail-closed-wipe.md) | Partly proved; property 3 guarded; the order enforced by types |
 | #656 | [FS-656: Shown Equals Signed](fs-656-shown-equals-signed.md) | Partly proved |
 | #660 | [FS-660: Registry Step Coverage](fs-660-registry-step-coverage.md) | Partly proved |

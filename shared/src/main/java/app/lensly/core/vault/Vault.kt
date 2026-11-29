@@ -993,6 +993,30 @@ class Vault constructor(
     }
 
     /**
+     * The proof that the saved state was checked (see [checkFailureStateLocked]): the header and the key file verify, no erase is due, and the
+     * try is counted and saved. The password is stretched only with one ([unlockSoftKey]), so no unlock stretch can come before the count is
+     * saved (FS-655). Only [checkFailureStateLocked] makes one, and the class is private to [Vault].
+     */
+    private class FailureChecked(
+        val header: VaultHeader,
+        val contents: VaultKeyFile.Contents,
+        val store: FailureStore,
+        val counted: FailureState,
+    )
+
+    /** What [checkFailureStateLocked] found. Only [Counted] lets a password be stretched for an unlock. */
+    private sealed interface FailureCheck {
+        /** The state verifies and the try is counted and saved. */
+        class Counted(val token: FailureChecked) : FailureCheck
+
+        /** A Failure Delay refuses the try, or its count cannot be saved. The password is not checked, and nothing is erased. */
+        class Refused(val header: VaultHeader) : FailureCheck
+
+        /** The state does not verify, so the vault was erased before any password was stretched. */
+        data object Erased : FailureCheck
+    }
+
+    /**
      * Checks [password] against the Failure Delay and against both slots. A password that opens the decoy slot is a wrong password unless
      * [promote], which only [unlock] sets: then the result holds the decoy slot, and the caller promotes it. The result is [Checked.Refused]
      * when the attempt is refused:
@@ -1020,57 +1044,23 @@ class Vault constructor(
      */
     private suspend fun checkPasswordLocked(password: CharArray, nfc: CharArray?, promote: Boolean): Checked {
         if (!layout.exists()) return Checked.Refused
-        // A header that does not verify is unverifiable, so the vault is erased before the password is checked, as an unverifiable failure
-        // state is (see [FailureDelay]). A header of another format version does not verify either (see [VaultHeader.decodeFile]).
-        // The island decides on the facts known so far. Only the header is read here, so the key file and the count pass as verified and
-        // are checked at their own steps. The null test narrows the type, and it erases too: no password is checked without a header.
-        val header = verifiedHeader()
-        val eraseOnHeader = FailureDelay.erasesBeforePassword(headerVerified = header != null, keyFileVerified = true, failures = 0)
-        if (eraseOnHeader || header == null) {
-            eraseLocked()
-            return Checked.Erased
-        }
-        val store = failureStore()
-        // The Failure Delay check. While the wait runs, the time it has served is saved, so a reboot continues the wait.
-        val check = store.checkDelay(clock, header.createdAtWallMs)
-        // No copy of the failure state verifies, so the count is unknown and the erase threshold counts as reached. The vault is
-        // erased before the password is checked (FailureDelay threat 15). A vault that does not exist returned above, so a fresh
-        // install is not erased.
-        if (FailureDelay.unverified(check.state)) {
-            eraseLocked()
-            return Checked.Erased
-        }
-        // A promotion that a crash cut short is finished or undone before the key file is read (see [recoverPromotionLocked]).
-        recoverPromotionLocked(check.state.keyFileDigest)
-        // A key file that is not the one last written, or that cannot be read as a key file, is unverifiable too (see [verifiedKeyFile]).
-        // With the key file read, every fact is known, and the island decides on all of them. The null test narrows the type, as at the header.
-        val contents = verifiedKeyFile(check.state)
-        val eraseOnKeyFile = FailureDelay.erasesBeforePassword(
-            headerVerified = true,
-            keyFileVerified = contents != null,
-            failures = check.state.failures,
-        )
-        if (eraseOnKeyFile || contents == null) {
-            eraseLocked()
-            return Checked.Erased
-        }
-        // During a delay the password is not checked, so it counts as neither a pass nor a failure. The KDF still runs
-        // once, on a fixed input, so a refused attempt takes as long as a real one.
+        // The saved state is checked, and the try counted, before any password is stretched. Only that check makes the token the stretch
+        // takes (see [FailureChecked]), so a stretch cannot come first.
         val derivations = if (nfc == null) 1 else 2
-        if (check.blocked) return refusedAfterSpendingKdfTime(header, derivations)
-        // The try is counted before the KDF and the verdict, so a try that a restart or an error cuts short still counts (FailureDelay
-        // threat 15). A count that cannot be saved gives no verdict: the password is not checked, and the try is refused (threat 11).
-        val counted = try {
-            store.recordFailure(check.state, clock)
-        } catch (e: VaultException) {
-            return refusedAfterSpendingKdfTime(header, derivations)
-        } catch (e: IOException) {
-            return refusedAfterSpendingKdfTime(header, derivations)
+        val token = when (val check = checkFailureStateLocked()) {
+            is FailureCheck.Counted -> check.token
+            // During a delay the password is not checked, so it counts as neither a pass nor a failure. The KDF still runs
+            // once, on a fixed input, so a refused attempt takes as long as a real one.
+            is FailureCheck.Refused -> return refusedAfterSpendingKdfTime(check.header, derivations)
+            FailureCheck.Erased -> return Checked.Erased
         }
+        val contents = token.contents
+        val store = token.store
+        val counted = token.counted
 
         // A slot key that is gone for good, as a hardware key is, leaves a vault that no password opens: it is erased.
         val typedKey = try {
-            withContext(Dispatchers.Default) { deriveSoftKey(password, header.salt, header.kdf) }
+            withContext(Dispatchers.Default) { unlockSoftKey(token, password) }
         } catch (e: VaultKeyInvalidatedException) {
             eraseLocked()
             return Checked.Erased
@@ -1078,7 +1068,7 @@ class Vault constructor(
         var nfcKey: ByteArray? = null
         var handedKey: ByteArray? = null
         try {
-            nfcKey = nfc?.let { form -> withContext(Dispatchers.Default) { deriveSoftKey(form, header.salt, header.kdf) } }
+            nfcKey = nfc?.let { form -> withContext(Dispatchers.Default) { unlockSoftKey(token, form) } }
             val typedOpened = slotsOpenedBy(typedKey, contents)
             val nfcOpened = if (nfcKey == null) emptyList() else slotsOpenedBy(nfcKey, contents)
             val useNfc = typedOpened.isEmpty() && nfcOpened.isNotEmpty()
@@ -1119,6 +1109,60 @@ class Vault constructor(
             if (handedKey !== typedKey) Arrays.fill(typedKey, 0)
             if (nfcKey != null && handedKey !== nfcKey) Arrays.fill(nfcKey, 0)
         }
+    }
+
+    /**
+     * The step that checks the saved state and counts the try, before any password is stretched. A header, a failure state or a key file that
+     * does not verify erases the vault, and a Failure Delay refuses the try without counting it. Otherwise the try is counted and saved, and
+     * only then is the [FailureChecked] token made. Nothing else makes one, so an unlock stretch comes only after the count is saved (FS-655).
+     */
+    private fun checkFailureStateLocked(): FailureCheck {
+        // A header that does not verify is unverifiable, so the vault is erased before the password is checked, as an unverifiable failure
+        // state is (see [FailureDelay]). A header of another format version does not verify either (see [VaultHeader.decodeFile]).
+        // The island decides on the facts known so far. Only the header is read here, so the key file and the count pass as verified and
+        // are checked at their own steps. The null test narrows the type, and it erases too: no password is checked without a header.
+        val header = verifiedHeader()
+        val eraseOnHeader = FailureDelay.erasesBeforePassword(headerVerified = header != null, keyFileVerified = true, failures = 0)
+        if (eraseOnHeader || header == null) {
+            eraseLocked()
+            return FailureCheck.Erased
+        }
+        val store = failureStore()
+        // The Failure Delay check. While the wait runs, the time it has served is saved, so a reboot continues the wait.
+        val check = store.checkDelay(clock, header.createdAtWallMs)
+        // No copy of the failure state verifies, so the count is unknown and the erase threshold counts as reached. The vault is
+        // erased before the password is checked (FailureDelay threat 15). A vault that does not exist returned above, so a fresh
+        // install is not erased.
+        if (FailureDelay.unverified(check.state)) {
+            eraseLocked()
+            return FailureCheck.Erased
+        }
+        // A promotion that a crash cut short is finished or undone before the key file is read (see [recoverPromotionLocked]).
+        recoverPromotionLocked(check.state.keyFileDigest)
+        // A key file that is not the one last written, or that cannot be read as a key file, is unverifiable too (see [verifiedKeyFile]).
+        // With the key file read, every fact is known, and the island decides on all of them. The null test narrows the type, as at the header.
+        val contents = verifiedKeyFile(check.state)
+        val eraseOnKeyFile = FailureDelay.erasesBeforePassword(
+            headerVerified = true,
+            keyFileVerified = contents != null,
+            failures = check.state.failures,
+        )
+        if (eraseOnKeyFile || contents == null) {
+            eraseLocked()
+            return FailureCheck.Erased
+        }
+        // A refused try is not counted, so it makes no token.
+        if (check.blocked) return FailureCheck.Refused(header)
+        // The try is counted before the KDF and the verdict, so a try that a restart or an error cuts short still counts (FailureDelay
+        // threat 15). A count that cannot be saved gives no verdict: the password is not checked, and the try is refused (threat 11).
+        val counted = try {
+            store.recordFailure(check.state, clock)
+        } catch (e: VaultException) {
+            return FailureCheck.Refused(header)
+        } catch (e: IOException) {
+            return FailureCheck.Refused(header)
+        }
+        return FailureCheck.Counted(FailureChecked(header, contents, store, counted))
     }
 
     /** The wrong try that [counted] holds: the owner's last allowed one erases the vault, and any other is refused. */
@@ -1406,7 +1450,8 @@ class Vault constructor(
 
     /**
      * [derivations] derivations with the vault's own parameters and salt, on a fixed input that is not secret. The results are
-     * discarded. Runs on [Dispatchers.Default].
+     * discarded. Runs on [Dispatchers.Default]. It never takes a password, and a refused try has no [FailureChecked] token, so it
+     * spends the time without one (see [FailureCheck.Refused]).
      */
     private suspend fun spendKdfTime(header: VaultHeader, derivations: Int) {
         val fixedInput = CALIBRATION_PASSWORD.toCharArray()
@@ -1628,7 +1673,8 @@ class Vault constructor(
     /**
      * The software key of a slot: `K_sw = HKDF-SHA256(Argon2id(password, salt) || HMAC(slot key, Argon2id(password, salt)), info = SLOT_INFO)`.
      * The HMAC runs in the device's Keystore on the stretched password, so each guess needs the full Argon2 work and this device. The call
-     * blocks, so a caller runs it on [Dispatchers.Default]. The caller zeroes the result.
+     * blocks, so a caller runs it on [Dispatchers.Default]. The caller zeroes the result. An unlock does not call it: it stretches through
+     * [unlockSoftKey], which takes the [FailureChecked] token.
      */
     private fun deriveSoftKey(password: CharArray, salt: ByteArray, kdf: KdfParams): ByteArray {
         val stretched = argon2(password, salt, kdf)
@@ -1645,6 +1691,13 @@ class Vault constructor(
             Arrays.fill(stretched, 0)
         }
     }
+
+    /**
+     * The stretch of an unlock: [password], or its NFC form, under the header that [token] verified. It takes the [FailureChecked] token, which only
+     * [checkFailureStateLocked] makes after the count is saved, so an unlock cannot stretch a password before the check. Runs like [deriveSoftKey].
+     */
+    private fun unlockSoftKey(token: FailureChecked, password: CharArray): ByteArray =
+        deriveSoftKey(password, token.header.salt, token.header.kdf)
 
     /** [deriveSoftKey] of the NFC form of [password], the form every new or changed password is stored from. */
     private fun deriveStoredKey(password: CharArray, salt: ByteArray, kdf: KdfParams): ByteArray {

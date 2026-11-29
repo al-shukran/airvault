@@ -6,8 +6,8 @@
 
 The vault never unlocks on saved state that cannot be checked. When that happens, it wipes itself on the next unlock attempt, before
 any password is checked. A wrong try wipes it at the owner's chosen limit, and a changed clock or reboot count cannot stop that. It
-covers #655 properties 1, 2 and 4 for the decision. Property 3, and the order of the steps that call the decision, are guarded, not
-proved (see Verification Method and Out of Scope).
+covers #655 properties 1, 2 and 4 for the decision. Property 3 is guarded, not proved. The order of the steps that call the decision is
+enforced by the type system (see Verification Method and Out of Scope).
 
 ### State
 
@@ -70,8 +70,11 @@ Each invariant holds for every input that its premise allows.
 - Command: `cd islands && cargo kani`. CI: the `kani` step, which runs when `islands/` changes.
 - Supporting evidence, which is not proof: `FailureWipeIslandTest` (the constants, the boundaries and the mapping of the answers),
   `FailureDelayTest`, `FailureStoreTest`, `EraseRuleTest`, `VaultEraseTest`, `VaultWipeRecoveryTest` and `VaultIoFailureTest`.
-- Guards, which are checks and not proof: `VaultEraseOrderTest` (the order of the checks, with zero password stretches), and
-  `scripts/ci/check-vault-entry-callers.sh` with its self-test cases in `scripts/ci/selftest-guards.sh` (the callers of the entry points).
+- Type enforcement: the unlock stretch (`Vault.unlockSoftKey`) takes the `FailureChecked` token, and only `Vault.checkFailureStateLocked`
+  makes one, after the count is saved. An unlock stretch before the check does not compile. Supporting evidence, which is not proof: `VaultEraseOrderTest` (zero
+  password stretches on each unverifiable state) and `VaultStretchTokenTest` (each stretch sees its own try already counted).
+- Guards, which are checks and not proof: `scripts/ci/check-vault-entry-callers.sh` with its self-test cases in
+  `scripts/ci/selftest-guards.sh` (the callers of the entry points).
 
 ### Traceability
 
@@ -87,7 +90,7 @@ Each invariant holds for every input that its premise allows.
 | INV-1, INV-2 | `count_only_grows_and_stays_within_the_cap` | `islands/src/vault.rs` |
 | INV-4 | the signatures: no clock or boot count is an input | `islands/src/vault.rs` |
 | Property 3 (guarded, not proved) | `scripts/ci/check-vault-entry-callers.sh`, its self-test cases, and the allowlist `scripts/ci/vault-entry-callers.txt` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` and the listed callers |
-| Order of the checks (guarded, not proved) | `VaultEraseOrderTest` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` (`checkPasswordLocked`) |
+| Order of the checks before an unlock stretch (type-enforced) | `FailureChecked` token: `unlockSoftKey` takes it, only `checkFailureStateLocked` makes it. Tests: `VaultEraseOrderTest`, `VaultStretchTokenTest` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` (`checkFailureStateLocked`, `unlockSoftKey`) |
 
 ### Assumptions
 
@@ -95,9 +98,9 @@ Each invariant holds for every input that its premise allows.
   `islands/src/jni.rs`).
 - Kotlin computes the facts and the counts from the MAC-checked failure state and the header and key file reads (`FailureDelay.kt`,
   `FailureStore.kt`, `Vault.kt`). Those reads are tested, not proved.
-- The steps of `Vault.checkPasswordLocked` run in this order: the header, then the delay check and the count, then the key file, then the
-  count is saved, and only then is the password derived. This order is not proved. `VaultEraseOrderTest` tests it (see Out of
-  Scope).
+- The steps that check the saved state run in this order: the header, then the delay check, then the key file, then the count is saved
+  (`Vault.checkFailureStateLocked`). Only that step makes the `FailureChecked` token, and the unlock stretch takes it, so an unlock derives
+  the password only after the count is saved. The compiler enforces the token; the order of the factory's own steps is tested, not proved.
 
 ### Trusted Base
 
@@ -105,7 +108,8 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 - the Kotlin mapping of the answers to `FailureDelay.unverified`, `erases` and `erasesBeforePassword` (tested, not proved);
 - the Kotlin computation of the facts and the counts from the stored copies (tested, not proved);
-- the order of the steps in `Vault.checkPasswordLocked` (tested, not proved).
+- the steps of `Vault.checkFailureStateLocked` that run before the count is saved (tested, not proved). The token itself is enforced by the
+  compiler.
 - the callers of the vault entry points and of the failure store (guarded by a static check, not proved).
 
 ### Out of Scope
@@ -117,8 +121,10 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
   `lumio/src/debug/java/app/lumio/DebugDemoSeed.kt` is listed as a debug-only caller. Only the shell starts the seed: `DebugDemoActivity`
   is exported only behind `android.permission.DUMP`, which the shell holds and no app can, and the launcher never reads the seed's extras.
   On a phone, `debugEmulatorVault` refuses before any vault call, so the path does nothing there.
-- That every unlock path makes the check (not guarded). The order of the steps in `Vault.checkPasswordLocked` is guarded by
-  `VaultEraseOrderTest`, not proved: each unverifiable saved state erases before any password is stretched. The example
+- That every unlock path makes the check (not guarded). The token covers the unlock stretch only. The new-password stretches
+  (`deriveStoredKey`, `opensSlot` and the calibration) and the fixed-input refusal spend (`spendKdfTime`) take no token, and they never
+  stretch an unlock password. Nothing in the type system stops `Vault` from calling `deriveSoftKey` inside `checkPasswordLocked`, so that
+  stays a review rule. `VaultEraseOrderTest` tests the zero-stretch cases. The example
   `VaultEraseTest.aRestoredOlderPairErasesTheVaultAtTheNextAttemptEvenWithTheRightPassword` is a test too.
 - The clock and boot-count rules of `FailureDelay.kt` (threats 4 to 9). They decide whether a try is refused. They never reduce the count.
   `EraseRuleTest.theNthWrongTryErasesAfterABackwardClockStep` and `EraseRuleTest.theNthWrongTryErasesAfterTheBootCountGoesBack` test
@@ -127,5 +133,6 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 ### Status
 
 Proved: POST-1 to POST-7 and INV-1 to INV-3. INV-4 holds by the signatures. For #655, properties 1, 2 and 4 are proved for the decision.
-Property 3 is guarded (static guard + tests, not proved), with the debug caller under Out of Scope. The order of the steps is
-guarded by `VaultEraseOrderTest`, not proved. The in-memory lock case (a lock whose save fails, then a restart) is tested, no defect.
+Property 3 is guarded (static guard + tests, not proved), with the debug caller under Out of Scope. The order of the steps before an unlock
+stretch is enforced by the type system (the `FailureChecked` token), and `VaultEraseOrderTest` and `VaultStretchTokenTest` test it. The
+in-memory lock case (a lock whose save fails, then a restart) is tested, no defect.
