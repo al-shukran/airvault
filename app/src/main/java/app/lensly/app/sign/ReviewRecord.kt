@@ -137,7 +137,8 @@ fun bitcoinRecordFactsOf(reviewed: BitcoinReviewed, review: Review): BitcoinReco
         accountAddress = reviewed.account.firstReceiveAddress,
         outputs = outputs.take(MAX_RECORD_OUTPUTS).map { BitcoinRecordOutput(it.address, it.amountSats, it.isOwnChange) },
         feeSats = reviewed.review.feeSats,
-        feeRateSatPerVb = reviewed.review.feeRateSatPerVb,
+        // Tenths over ten: the rate the review shows, which the history's "%.1f" writes back exactly.
+        feeRateSatPerVb = reviewed.review.feeRateTenths?.let { it / 10.0 },
         notices = review.warnings.map { BitcoinRecordNotice(NoticeLevel.WARN, it.message) },
         outputsNotKept = (outputs.size - MAX_RECORD_OUTPUTS).coerceAtLeast(0),
     )

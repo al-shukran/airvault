@@ -13,7 +13,7 @@ class BtcFeeThresholdsTest {
         // 141 vbytes at 200 sat/vB is 28,200 sat exactly.
         assertEquals(emptyList(), limits.warnings(feeSats = 28_200, paidSats = 0, estimatedVsize = 141))
         assertEquals(
-            listOf(BtcWarning.HighFeeRate(28_201.0 / 141, 200)),
+            listOf(BtcWarning.HighFeeRate(2_001, 200)),
             limits.warnings(feeSats = 28_201, paidSats = 0, estimatedVsize = 141),
         )
     }
@@ -23,7 +23,7 @@ class BtcFeeThresholdsTest {
         // 10 per cent of 50,000 sat paid is 5,000 sat exactly.
         assertEquals(emptyList(), limits.warnings(feeSats = 5_000, paidSats = 50_000, estimatedVsize = 1_000))
         assertEquals(
-            listOf(BtcWarning.HighFeeShare(5_001.0 * 100 / 50_000, 10)),
+            listOf(BtcWarning.HighFeeShare(101, 10)),
             limits.warnings(feeSats = 5_001, paidSats = 50_000, estimatedVsize = 1_000),
         )
     }
@@ -49,7 +49,7 @@ class BtcFeeThresholdsTest {
     @Test
     fun aRateLimitIsCheckedWithAnyPositiveSize() {
         assertEquals(
-            listOf(BtcWarning.HighFeeRate(1_000.0, 200)),
+            listOf(BtcWarning.HighFeeRate(10_000, 200)),
             limits.warnings(feeSats = 1_000, paidSats = 0, estimatedVsize = 1),
         )
     }
@@ -91,10 +91,11 @@ class BtcFeeThresholdsTest {
     @Test
     fun aFeeTimesOneHundredPastLongMaxDoesNotHideAShareWarning() {
         // 92,233,720,368,547,759 sat times 100 is past Long.MAX_VALUE, so a Long product wraps below zero. That fee is far above
-        // 1 per cent of the 1 sat paid, so the review warns about the share (issue #1807).
+        // 1 per cent of the 1 sat paid, so the review warns about the share (issue #1807). That fee is above the 21 million BTC the
+        // signer allows, and its share in tenths of a per cent is past Long.MAX_VALUE, so the island saturates the value shown.
         val limits = BtcFeeThresholds(highFeeRateSatPerVb = 200, feeSharePercent = 1)
         assertEquals(
-            listOf(BtcWarning.HighFeeShare(92_233_720_368_547_759.0 * 100 / 1, 1)),
+            listOf(BtcWarning.HighFeeShare(Long.MAX_VALUE, 1)),
             limits.warnings(feeSats = 92_233_720_368_547_759, paidSats = 1, estimatedVsize = 0),
         )
     }
