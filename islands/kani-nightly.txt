@@ -7,3 +7,8 @@ coverage::proofs::adding_a_shown_id_never_raises_the_count
 coverage::proofs::adding_an_excluded_id_never_raises_the_count
 coverage::proofs::a_decoded_id_nothing_covers_makes_the_count_positive
 coverage::proofs::never_panics_and_counts_at_most_the_decoded_ids
+# FS-657: the key-scope proofs slower than about 60 s. The other two scope proofs stay in the PR gate.
+scope::proofs::allows_equals_the_rule_for_every_well_formed_input
+scope::proofs::a_curve_no_prefix_declares_is_refused
+scope::proofs::a_malformed_scope_list_is_refused
+scope::proofs::no_input_panics
