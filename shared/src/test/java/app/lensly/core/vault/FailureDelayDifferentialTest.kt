@@ -47,6 +47,29 @@ class FailureDelayDifferentialTest {
         }
     }
 
+    /**
+     * The review's case of issue #1853, as a fixed example of the reference and the island: the restart is shown by the saved failure, so the
+     * owner's 60 s cap applies whatever the boot count reads.
+     */
+    @Test
+    fun theReviewsRestartCaseGivesTheOwnersCap() {
+        val state = FailureState(
+            seq = 1,
+            failures = 4,
+            lastFailureWallMs = 1_000_000L,
+            lastFailureElapsedMs = 3_000L,
+            bootCount = 4,
+            createdElapsedMs = 1_000L,
+            createdBootCount = 4,
+        )
+        val clock = FakeClock(wall = 1_001_000L, elapsed = 2_000L)
+        val expected = Reference.decide(state, clock.wallMillis(), clock.elapsedMillis(), 4, 0L, 60_000L)
+        assertEquals(60_000L, expected.wait, "the reference")
+        val delay = FailureDelay(0L, 60_000L)
+        assertEquals(expected.wait, delay.waitFor(state, clock, 4), "the island's wait")
+        assertEquals(expected.remaining, delay.remainingMs(state, clock, 4), "the island's remaining wait")
+    }
+
     /** The rules of the failure delay, written from the threat model with saturating sums and differences. */
     private object Reference {
         class Decision(val wait: Long, val elapsed: Long, val remaining: Long)
@@ -64,11 +87,18 @@ class FailureDelayDifferentialTest {
             return nowBoot != null && nowBoot < saved
         }
 
-        /** The learning week runs only on the creation count, inside the week, with the wall clock not before the vault, and never after a drop. */
+        /** A reboot that the saved failure shows: the monotonic reading is below the time saved with the last failure (threat 4). */
+        private fun rebooted(state: FailureState, nowElapsed: Long): Boolean =
+            nowElapsed < satAdd(state.lastFailureElapsedMs, state.elapsedAtSave)
+
+        /**
+         * The learning week runs only on the creation count, inside the week, with the wall clock not before the vault, and never after a drop
+         * or after a reboot that the saved failure shows (issue #1853).
+         */
         private fun learningWeek(state: FailureState, nowWall: Long, nowElapsed: Long, nowBoot: Int?, vaultWall: Long): Boolean {
             val created = state.createdElapsedMs ?: return false
             val createdBoot = state.createdBootCount ?: return false
-            if (wentDown(state, nowBoot) || nowBoot != createdBoot) return false
+            if (rebooted(state, nowElapsed) || wentDown(state, nowBoot) || nowBoot != createdBoot) return false
             val age = satSub(nowElapsed, created)
             return age >= 0 && age < FailureDelay.LEARNING_PERIOD_MS && nowWall >= vaultWall
         }
