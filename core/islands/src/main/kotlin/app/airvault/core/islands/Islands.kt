@@ -5,7 +5,7 @@ import java.nio.file.Files
 
 /**
  * The Rust islands in islands/ (crate `airvault-islands`), called through hand-written JNI. Each island holds one decision that Kani
- * proves, in its own file under islands/src/ (fee.rs, vault.rs and scope.rs). This object only passes the inputs across and reads the
+ * proves, in its own file under islands/src/ (fee.rs, vault.rs, scope.rs and steps.rs). This object only passes the inputs across and reads the
  * answer back. The native library is packaged by each app's build, and the JVM unit tests load the host build.
  */
 object Islands {
@@ -70,4 +70,13 @@ object Islands {
      */
     @JvmStatic
     external fun keyScopeAllows(curve: Int, path: IntArray, scopes: LongArray): Boolean
+
+    /**
+     * Whether the steps of one whitelisted call may be shown, as the reasons in islands/src/steps.rs: 0 when they may, and otherwise the
+     * bits of the reasons they may not. [decoded] holds the id of every value the call decodes, [consumed] the ids its steps read, [exempt]
+     * the ids its steps leave unshown with a reason, and [lineCount] the number of step lines. [described] is false when no describer
+     * produced the steps. The proof there holds for every input.
+     */
+    @JvmStatic
+    external fun stepsCheck(decoded: IntArray, consumed: IntArray, exempt: IntArray, lineCount: Int, described: Boolean): Int
 }

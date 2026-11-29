@@ -2,8 +2,8 @@
 //! island function of the same name and returns the answer. The symbol is `Java_<package>_<class>_<method>` for the static native
 //! method `app.airvault.core.islands.Islands.<method>`, so its first two arguments are the JNI environment and the class.
 //!
-//! `keyScopeAllows` is the exception to "the same name": it copies its two arrays out of the JVM, through the JNI function table, and
-//! passes them to `scope::allows`.
+//! `keyScopeAllows` and `stepsCheck` are the exceptions to "the same name": they copy their arrays out of the JVM, through the JNI function
+//! table, and pass them to `scope::allows` and `steps::check`.
 use core::ffi::c_void;
 
 #[no_mangle]
@@ -68,6 +68,29 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_keyScopeAll
         return 0;
     };
     crate::scope::allows(curve as u32, &path, &scopes) as u8
+}
+
+/// The `stepsCheck` export: the answer of `steps::check` for one call. `decoded`, `consumed` and `exempt` are Java `int[]`s of ledger ids,
+/// `lineCount` is the number of step lines, and `described` a Kotlin `Boolean`. A null array is refused as not described, so the call is
+/// shown as unreadable.
+///
+/// # Safety
+///
+/// The JVM calls this with a live JNI environment, a class reference and array references of the calling thread.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_stepsCheck(
+    env: *mut c_void,
+    _class: *mut c_void,
+    decoded: *mut c_void,
+    consumed: *mut c_void,
+    exempt: *mut c_void,
+    line_count: i32,
+    described: u8,
+) -> i32 {
+    let (Some(decoded), Some(consumed), Some(exempt)) = (copy_ints(env, decoded), copy_ints(env, consumed), copy_ints(env, exempt)) else {
+        return crate::steps::check(&[], &[], &[], 0, false) as i32;
+    };
+    crate::steps::check(&decoded, &consumed, &exempt, line_count as u32, described != 0) as i32
 }
 
 /// The slots of the JNI function table (JNINativeInterface) that the export calls, counted from 0 as the JNI specification numbers them.

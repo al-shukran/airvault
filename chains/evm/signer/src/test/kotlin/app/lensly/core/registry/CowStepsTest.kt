@@ -53,17 +53,15 @@ class CowStepsTest {
     }
 
     @Test
-    fun aRevocationIsNotReadAndWarns() {
+    fun aRevocationIsShownAsUnreadable() {
         val revoke = vectorParams().mapIndexed { index, param ->
             if (index == 1) DecodedParam(param.param, AbiValue.Word("00".repeat(WORD))) else param
         }
 
-        val steps = assertNotNull(
-            CallSteps.describe(STEP_REGISTRY, 1, COW_SETTLEMENT, PRE_SIGN_SELECTOR, PRE_SIGN_SIGNATURE, OWNER, BigInteger.ZERO, revoke),
-        )
+        val steps = CallSteps.describe(STEP_REGISTRY, 1, COW_SETTLEMENT, PRE_SIGN_SELECTOR, PRE_SIGN_SIGNATURE, OWNER, BigInteger.ZERO, revoke)
 
-        assertEquals(emptyList(), steps.lines)
-        assertEquals(listOf("Lensly cannot read this call. Its raw arguments are shown under Details."), steps.warnings)
+        assertEquals(listOf(UNREADABLE_CALL), steps.lines)
+        assertEquals(emptyList(), steps.warnings)
     }
 
     @Test

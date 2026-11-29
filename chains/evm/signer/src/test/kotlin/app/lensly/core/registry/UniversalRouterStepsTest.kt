@@ -389,11 +389,11 @@ class UniversalRouterStepsTest {
     }
 
     @Test
-    fun aCallThatIsNotAnApprovedRouterExecuteIsNotDescribed() {
+    fun aCallThatIsNotAnApprovedRouterExecuteIsShownAsUnreadable() {
         val empty = emptyList<DecodedParam>()
-        assertNull(CallSteps.describe(STEP_REGISTRY, 1, "0x1111111111111111111111111111111111111111", EXECUTE, EXECUTE_SIGNATURE, SIGNER, BigInteger.ZERO, empty))
-        assertNull(CallSteps.describe(STEP_REGISTRY, 1, UR_V1_2, "0x24856bc3", "execute(bytes,bytes[])", SIGNER, BigInteger.ZERO, empty))
-        assertNull(CallSteps.describe(STEP_REGISTRY, 56, UR_V1_2, EXECUTE, EXECUTE_SIGNATURE, SIGNER, BigInteger.ZERO, empty))
+        assertEquals(listOf(UNREADABLE_CALL), CallSteps.describe(STEP_REGISTRY, 1, "0x1111111111111111111111111111111111111111", EXECUTE, EXECUTE_SIGNATURE, SIGNER, BigInteger.ZERO, empty).lines)
+        assertEquals(listOf(UNREADABLE_CALL), CallSteps.describe(STEP_REGISTRY, 1, UR_V1_2, "0x24856bc3", "execute(bytes,bytes[])", SIGNER, BigInteger.ZERO, empty).lines)
+        assertEquals(listOf(UNREADABLE_CALL), CallSteps.describe(STEP_REGISTRY, 56, UR_V1_2, EXECUTE, EXECUTE_SIGNATURE, SIGNER, BigInteger.ZERO, empty).lines)
     }
 
     @Test
