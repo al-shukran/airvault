@@ -4,7 +4,10 @@
 #       reason; unlockSoftKey may name only deriveSoftKey;
 #   (b) every unlockSoftKey takes FailureChecked or FailureCheck.Refused first, so only the check can start a stretch;
 #   (c) FailureChecked is made by one factory, FailureChecked.of, which only checkFailureStateLocked calls;
-#   (d) the functions reached from checkPasswordLocked stop at unlockSoftKey and reach no non-unlock function on the allowed list.
+#   (d) the functions reached from checkPasswordLocked stop at unlockSoftKey and reach no non-unlock function on the allowed list;
+#   (e) every Vault function that takes a password reaches checkPasswordLocked before it opens a session (openSessionLocked), or is on
+#       the non-unlock list with a reason. A function that opens a session from a vault key with no password (unlockWithVaultKey) takes
+#       no password, so (e) does not check it.
 # Declarations are found from their keywords at any indentation, annotated or not, and bodies are read by their braces. Comments and
 # plain string text are ignored; the code inside a string template (${...}) is read. The guard reads names. It does not type-check, and
 # it cannot see a stretch under a name it does not list, or one that another file defines. The type token is the primary guarantee.
@@ -43,7 +46,15 @@ ALLOWED = {
     "setDuressLocked": "duress password set after unlock",
     "argon2": "the injected KDF; its constructor default is Argon2Kdf::derive",
 }
+# The Vault functions that take a password and are not unlocks, each with its reason. Rule (e) does not check them.
+NON_UNLOCK = {
+    "create": "vault creation: a new password, with no session to open",
+    "rekey": "password change after unlock: it takes the open session, so it opens nothing",
+    "setDuress": "duress password set after unlock: it takes the open session, so it opens nothing",
+}
+PASSWORD = re.compile(r"pass|^pin$", re.IGNORECASE)
 ENTRY = "checkPasswordLocked"
+OPENS = "openSessionLocked"
 STRETCH = "unlockSoftKey"
 CHECK = "checkFailureStateLocked"
 TOKEN = "FailureChecked"
@@ -256,6 +267,33 @@ def first_parameter_type(unit):
     return "".join(parts)
 
 
+def takes_password(unit):
+    # A parameter named like a password (password, newPassword, duressPassword) and typed CharArray or String.
+    j = unit.start + 1
+    while j < unit.end and not is_op(j, "("):
+        j += 1
+    parameters, current, depth = [], [], 0
+    for i in range(j + 1, count):
+        if is_op(i, "(", "<", "[", "{"):
+            depth += 1
+        elif is_op(i, ")", ">", "]", "}"):
+            if depth == 0:
+                break
+            depth -= 1
+        elif depth == 0 and is_op(i, ","):
+            parameters.append(current)
+            current = []
+            continue
+        current.append(i)
+    parameters.append(current)
+    for parameter in parameters:
+        colons = [pos for pos, k in enumerate(parameter) if is_op(k, ":")]
+        if colons and colons[0] > 0 and PASSWORD.search(texts[parameter[colons[0] - 1]]) and \
+                {texts[k] for k in parameter[colons[0] + 1:] if kinds[k] == "id"} & {"CharArray", "String"}:
+            return True
+    return False
+
+
 vaults = [u for u in by_name.get("Vault", []) if u.kind == "type"]
 if len(vaults) != 1:
     problem("Vault must be declared exactly once")
@@ -351,9 +389,53 @@ for unit in sorted(reached, key=lambda u: u.start):
 if not any(unit in allowed and unit.name == STRETCH for unit in reached):
     problem(f"{ENTRY} does not reach {STRETCH}, so no unlock stretch is checked (FS-655)")
 
+# Rule (e): a password is checked before a session opens. The functions that reach checkPasswordLocked are found by the names they
+# contain, as rule (d) finds the unlock path. A function that takes a password is exempt if it is on rule (a)'s list, is unlockSoftKey
+# (rule b), or is on NON_UNLOCK; any other must reach checkPasswordLocked, and must reach it before its body names openSessionLocked.
+for name in NON_UNLOCK:
+    if len([u for u in by_name.get(name, []) if inside(u, vault)]) > 1:
+        problem(f"{name} is declared more than once inside Vault; each name on the non-unlock list is declared at most once (FS-655)")
+vault_funs = [u for u in units if u.kind == "fun" and inside(u, vault)]
+
+
+def names_in(unit):
+    low = bisect.bisect_left(occurrence_index, unit.start)
+    high = bisect.bisect_left(occurrence_index, unit.end)
+    return [other for _, name in occurrences[low:high] for other in by_name.get(name, []) if inside(other, vault)]
+
+
+checkers = set(entries)
+grew = True
+while grew:
+    grew = False
+    for unit in vault_funs:
+        if unit not in checkers and any(other in checkers for other in names_in(unit)):
+            checkers.add(unit)
+            grew = True
+checked = 0
+for unit in vault_funs:
+    if unit.name in (ENTRY, STRETCH) or unit in allowed or unit.name in NON_UNLOCK or not takes_password(unit):
+        continue
+    if unit not in checkers:
+        problem(f"line {line_of(unit.start)}: {unit.name} takes a password and does not reach {ENTRY}, so it verifies a password without "
+                f"the failure check (FS-655). Only {ENTRY} may check a password; a function that takes one and opens nothing belongs on the "
+                f"non-unlock list")
+        continue
+    low = bisect.bisect_left(occurrence_index, unit.start)
+    high = bisect.bisect_left(occurrence_index, unit.end)
+    first_open = next((index for index, name in occurrences[low:high] if name == OPENS), None)
+    # The declaration's own name is not a call: a checker names itself at its head, so it is skipped here.
+    first_check = next((index for index, name in occurrences[low:high]
+                        if name != unit.name and any(other in checkers for other in by_name.get(name, []))), None)
+    if first_open is not None and (first_check is None or first_open < first_check):
+        problem(f"line {line_of(first_open)}: {unit.name} opens a session before {ENTRY} is reached. A password is checked before any "
+                f"key is opened (FS-655)")
+    checked += 1
+
 if errors:
     print("\n".join(errors), file=sys.stderr)
     sys.exit(1)
 print(f"check-unlock-stretch: {path}: {len(allowed)} allowed declaration(s) hold every password-stretch name; the unlock path reaches "
-      f"{len(reached)} declaration(s), and none of them is a non-unlock stretch")
+      f"{len(reached)} declaration(s), and none of them is a non-unlock stretch; {checked} password-taking function(s) check the "
+      f"password before any session opens")
 PY
