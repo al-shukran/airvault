@@ -7,6 +7,7 @@ import app.airvault.core.model.AddressResult
 import app.airvault.core.model.Approval
 import app.airvault.core.model.Curve
 import app.airvault.core.signer.AppRequest
+import app.airvault.core.signer.canonicalBytes
 import app.airvault.core.signer.EcdsaSignature
 import app.airvault.core.signer.KeyAccess
 import app.airvault.core.signer.KeyScopeViolation
@@ -115,7 +116,7 @@ class SolanaSignerTest {
     private fun approval(request: AppRequest): Approval {
         val sol = assertIs<SolSignRequest.Result.Ok>(SolSignRequest.decode(request.body)).request
         val checked = assertIs<SolanaRequestCheck.Result.Ok>(SolanaRequestCheck.check(sol, listOf(SIGNER)))
-        return requireNotNull(Approval.of(checked.review.toReview(), emptySet()))
+        return requireNotNull(Approval.of(checked.review.toReview(), emptySet(), request.canonicalBytes()))
     }
 
     /** Key access whose derived key for every path is [derived]. It records each message it signs, so a test sees whether a key was used. */

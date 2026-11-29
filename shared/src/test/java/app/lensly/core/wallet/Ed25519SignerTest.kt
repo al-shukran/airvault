@@ -8,6 +8,7 @@ import app.airvault.chains.solana.signer.SolanaSigner
 import app.airvault.chains.solana.signer.toReview
 import app.airvault.core.model.Approval
 import app.airvault.core.signer.ParseOutcome
+import app.airvault.core.signer.canonicalBytes
 import app.lensly.core.parse.ParserLimits
 import app.lensly.core.solana.SolanaVectors
 import app.lensly.core.ur.Cbor
@@ -103,7 +104,7 @@ class Ed25519SignerTest {
             val request = assertIs<ParseOutcome.Parsed>(SolanaRequestParser.parse(SolSignRequest.UR_TYPE, cbor, ParserLimits())).request
             val sol = assertIs<SolSignRequest.Result.Ok>(SolSignRequest.decode(cbor)).request
             val review = assertIs<SolanaRequestCheck.Result.Ok>(SolanaRequestCheck.check(sol, listOf(payer))).review
-            val approval = requireNotNull(Approval.of(review.toReview(), emptySet()))
+            val approval = requireNotNull(Approval.of(review.toReview(), emptySet(), request.canonicalBytes()))
 
             val response = SolanaSigner.sign(request, approval, WalletKeyAccess(seed))
 
