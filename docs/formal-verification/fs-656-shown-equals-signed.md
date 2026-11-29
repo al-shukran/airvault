@@ -10,7 +10,12 @@ Every field of the bytes a signature covers appears in the review rows, or is ex
 
 ### Status
 
-Not yet proved — field-coverage island in a follow-up PR.
+Partly proved: tested, not proved. The signed bytes are rebuilt from the covered fields for every fixture of these tests:
+
+- Algorand, `AlgoSignedBytesFromReviewTest` (`shared/src/test/java/app/lensly/core/algorand/AlgoSignedBytesFromReviewTest.kt`): the py-algorand-sdk vectors, and two transactions the review tests build (a payment with a lease, a group, a note and a close-to, and an opt-in with a lease and a group). The four vectors the review refuses are checked against their refusal reasons.
+- EVM, `EvmSignedBytesFromReviewTest` (`chains/evm/signer/src/test/kotlin/app/airvault/chains/evm/signer/EvmSignedBytesFromReviewTest.kt`): legacy, EIP-2930 and EIP-1559 transfers, the seven decoded calls, and an unknown call under the Warn policy.
+
+Not yet tested: EVM multicalls, registry steps, personal messages and typed data; Solana, whose signer has no message encoder; and Bitcoin, whose review tests carry no signed bytes and whose decoded set has no version, outpoint, sighash or spent script.
 
 ## FS-656-P2 Row Values
 
@@ -92,4 +97,4 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 ### Status
 
-Property 3 is in force: `appSign` refuses any request whose header or body differs from the one approved, before any key is opened, and the tests above check it. Property 1 and property 2 are not yet proved: field-coverage island in a follow-up PR.
+Property 3 is in force: `appSign` refuses any request whose header or body differs from the one approved, before any key is opened, and the tests above check it. Property 1 is partly tested (FS-656-P1 names the fixtures) and not proved. Property 2 is not yet proved: field-coverage island in a follow-up PR.
