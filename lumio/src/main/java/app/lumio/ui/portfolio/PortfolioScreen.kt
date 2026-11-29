@@ -223,7 +223,7 @@ fun PortfolioSheet(
             groups = listOf(ChoiceGroup(null, chainRows(holdings.orEmpty(), filter, accounts, showBalance, LocalFiat.current, familyIcon, pick))),
             titleTop = SHEET_TITLE_TOP,
             titleBottom = SHEET_TITLE_BOTTOM,
-            bottom = SHEET_BOTTOM,
+            bottom = CHAIN_SHEET_BOTTOM,
         )
     }
     ClearAirSheet(visible = picker == SentencePicker.GROUPING, onClose = onClose) {
@@ -232,7 +232,7 @@ fun PortfolioSheet(
             groups = listOf(ChoiceGroup(null, groupingRows(filter, pick))),
             titleTop = SHEET_TITLE_TOP,
             titleBottom = SHEET_TITLE_BOTTOM,
-            bottom = SHEET_BOTTOM,
+            bottom = GROUPING_SHEET_BOTTOM,
         )
     }
     ClearAirSheet(visible = picker == SentencePicker.SORT, onClose = onClose) {
@@ -349,7 +349,7 @@ data class OtherSide(val amount: String, val network: String, val testnet: Boole
 /**
  * The allocation line: the three largest coins and the rest, each a rounded segment in ink at its own strength with a gap between them, and under it a
  * legend that gives each coin a square of its segment's strength and its share. The legend is centred and wraps rather than cuts a long ticker, and is
- * drawn only when [legend] is set.
+ * drawn only when [legend] is set; without it the space over the legend stays.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -385,6 +385,9 @@ private fun AllocationLine(slices: List<AllocationSlice>, legend: Boolean) {
                 Text(text = "${slice.label} ${Math.round(slice.share * PERCENT)}%", style = LEGEND, color = palette.ink2, maxLines = 1)
             }
         }
+    } else {
+        // Behind a sheet the frames leave the legend's line out and keep the space over it.
+        Spacer(Modifier.height(LEGEND_TOP))
     }
 }
 
@@ -556,10 +559,15 @@ private val CARD_VERTICAL = 14.dp
 private val CARD_CORNER = 18.dp
 private val CHEVRON = 16.dp
 
-/** The Portfolio's sheets: 11 dp over the title, 6 dp from it to the first row, and 66 dp under the last row, down to the screen's bottom edge as the frames draw them. */
+/**
+ * The Portfolio's sheets: 11 dp over the title, 6 dp from it to the first row, and under the last row down to the screen's bottom edge 65 dp in the chain
+ * sheet's frame, 67 dp in the grouping sheet's, and 66 dp in the sort sheet, which has no frame of its own.
+ */
 private val SHEET_TITLE_TOP = 11.dp
 private val SHEET_TITLE_BOTTOM = 6.dp
 private val SHEET_BOTTOM = 66.dp
+private val CHAIN_SHEET_BOTTOM = 65.dp
+private val GROUPING_SHEET_BOTTOM = 67.dp
 
 /** A row's disc and the badge on it: the disc is 36 dp, the badge 18 dp with a 13 dp logo, 22 dp from the disc's top left. */
 private val DISC = 36.dp
