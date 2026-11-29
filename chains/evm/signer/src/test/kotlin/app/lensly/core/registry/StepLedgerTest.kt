@@ -1,0 +1,155 @@
+package app.lensly.core.registry
+
+import app.airvault.abi.AbiValue
+import app.airvault.abi.DecodedParam
+import app.airvault.abi.WhitelistParam
+import app.airvault.core.islands.Islands
+import java.math.BigInteger
+import kotlin.random.Random
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+import org.junit.Test
+
+/** The steps of a call whose decoded values they do not all read or exempt are the one unreadable line (FS-660). */
+class StepLedgerTest {
+    private val aavePool = "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2"
+    private val aaveSupply = "0x617ba037"
+    private val aaveSupplySignature = "supply(address,uint256,address,uint16)"
+
+    /** The island's reasons, as islands/src/steps.rs numbers them. */
+    private val notDescribed = 1
+    private val unread = 4
+
+    private fun param(name: String, type: String, value: AbiValue) = DecodedParam(WhitelistParam(name, type), value)
+
+    private fun word(value: BigInteger) = AbiValue.Word(value.toString(16).padStart(64, '0'))
+
+    private fun address(address: String) = AbiValue.Word(address.removePrefix("0x").padStart(64, '0'))
+
+    /** The four arguments of Aave's supply, as the pool decodes them. */
+    private fun supplyArguments(): List<DecodedParam> = listOf(
+        param("asset", "address", address(USDC)),
+        param("amount", "uint256", word(BigInteger.valueOf(1_000_000))),
+        param("onBehalfOf", "address", address(SIGNER)),
+        param("referralCode", "uint16", word(BigInteger.ZERO)),
+    )
+
+    private fun describe(params: List<DecodedParam>, signature: String = aaveSupplySignature): CallSteps =
+        CallSteps.describe(STEP_REGISTRY, 1, aavePool, aaveSupply, signature, SIGNER, BigInteger.ZERO, params)
+
+    @Test
+    fun aWhitelistedCallWithNoMatchingDescriberIsShownAsUnreadable() {
+        val steps = describe(supplyArguments(), signature = "supply(address,uint256)")
+
+        assertEquals(listOf(UNREADABLE_CALL), steps.lines)
+        assertTrue(steps.warnings.isEmpty())
+    }
+
+    @Test
+    fun aDescriberThatThrowsIsShownAsUnreadable() {
+        // The asset is a list, not an address, so the describer throws while it reads that argument.
+        val params = supplyArguments().toMutableList()
+        params[0] = param("asset", "address", AbiValue.Items(emptyList()))
+
+        assertEquals(listOf(UNREADABLE_CALL), describe(params).lines)
+    }
+
+    @Test
+    fun aDecodedValueThatTheStepsNeverReadIsShownAsUnreadable() {
+        // The describer reads four arguments. The fifth is decoded and never read, so the steps cannot show every value.
+        val withExtra = supplyArguments() + param("extra", "uint256", word(BigInteger.ONE))
+
+        assertEquals(listOf(UNREADABLE_CALL), describe(withExtra).lines)
+        assertTrue(describe(supplyArguments()).lines.single().startsWith("Supply "))
+    }
+
+    @Test
+    fun theIslandGivesTheRuleOfTheLedgerForEveryInput() {
+        val random = Random(660)
+        repeat(20_000) {
+            val decoded = IntArray(random.nextInt(0, 5)) { random.nextInt(0, 6) }
+            val consumed = IntArray(random.nextInt(0, 5)) { random.nextInt(0, 6) }
+            val exempt = IntArray(random.nextInt(0, 5)) { random.nextInt(0, 6) }
+            val lines = random.nextInt(0, 3)
+            val warnings = random.nextInt(0, 3)
+            val described = random.nextBoolean()
+            val expected = reference(decoded, consumed, exempt, lines, warnings, described)
+
+            assertEquals(
+                expected,
+                Islands.stepsCheck(decoded, consumed, exempt, lines, warnings, described),
+                "decoded=${decoded.toList()} consumed=${consumed.toList()} exempt=${exempt.toList()} " +
+                    "lines=$lines warnings=$warnings described=$described",
+            )
+        }
+    }
+
+    /** The rule of islands/src/steps.rs, written again here so that the island is checked against a second reading of it. */
+    private fun reference(decoded: IntArray, consumed: IntArray, exempt: IntArray, lines: Int, warnings: Int, described: Boolean): Int {
+        val warningsOnly = lines == 0 && warnings >= 1
+        val unaccounted = !warningsOnly && decoded.any { it !in consumed && it !in exempt }
+        val unknown = (consumed + exempt).any { it !in decoded }
+        val noLines = lines == 0 && warnings == 0
+        return (if (!described) notDescribed else 0) or (if (noLines) 2 else 0) or (if (unaccounted) unread else 0) or
+            (if (unknown) 8 else 0)
+    }
+
+    @Test
+    fun aValueRegisteredInANestedDecodeThatIsRolledBackIsNotCounted() {
+        val ledger = StepLedger()
+        val top = ledger.register(listOf(param("amount", "uint256", word(BigInteger.ONE))))
+        top[0].word()
+
+        ledger.nested<CallSteps> {
+            ledger.register(listOf(param("inner", "uint256", word(BigInteger.TWO))))
+            null
+        }
+
+        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
+    }
+
+    @Test
+    fun aValueOfANestedDecodeThatIsNotReadIsReported() {
+        val ledger = StepLedger()
+        val top = ledger.register(listOf(param("amount", "uint256", word(BigInteger.ONE))))
+        top[0].word()
+
+        ledger.nested {
+            ledger.register(listOf(param("inner", "uint256", word(BigInteger.TWO))))
+            CallSteps(listOf("a step"), emptyList())
+        }
+
+        assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
+    }
+
+    @Test
+    fun aListIsReadThroughItsValuesAndNotByItself() {
+        val ledger = StepLedger()
+        val list = ledger.register(listOf(param("amounts", "uint256[]", AbiValue.Items(listOf(word(BigInteger.ONE), word(BigInteger.TWO))))))
+
+        list[0].items()
+        assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
+
+        list[0].items().forEach { it.word() }
+        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
+    }
+
+    @Test
+    fun exemptingAListExemptsEveryValueInIt() {
+        val ledger = StepLedger()
+        val list = ledger.register(listOf(param("hints", "uint256[]", AbiValue.Items(listOf(word(BigInteger.ONE))))))
+
+        list[0].exempt("The hints are checkpoint indices, not amounts.")
+
+        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
+    }
+
+    @Test
+    fun anExemptionStatesItsReason() {
+        val ledger = StepLedger()
+        val values = ledger.register(listOf(param("nonce", "uint48", word(BigInteger.ONE))))
+
+        assertFailsWith<IllegalArgumentException> { values[0].exempt(" ") }
+    }
+}

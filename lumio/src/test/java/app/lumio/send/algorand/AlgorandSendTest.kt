@@ -10,6 +10,7 @@ import app.airvault.chains.algorand.AlgoAddress
 import app.lensly.core.algorand.AlgoSignedTxn
 import app.lensly.core.algorand.AlgorandAccount
 import app.lensly.core.ur.AlgoSignatureEncoder
+import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.UrScanner
 import app.lumio.data.MonotonicClock
 import app.lumio.data.provider.AlgorandSuggestedParams
@@ -318,6 +319,53 @@ class AlgorandSendTest {
         val error = assertFailsWith<IllegalArgumentException> { AlgorandSend.broadcast(scheduler(this), plan, signed) }
 
         assertTrue(checkNotNull(error.message).contains("different transaction id"))
+    }
+
+    private val pairingCases = 200
+
+    /**
+     * P4 for Lumio's Algorand answer. The answer is accepted only for the request the plan made and with the key of the paired account. For every seed
+     * the answer names another account's key, answers another request, or names no request. Each is refused, and nothing is sent.
+     */
+    @Test
+    fun aSignatureWithoutItsPairingIsRefusedForEverySeed() {
+        val plan = plan()
+        val signature = sign(bytesToSign(plan.txnBytes))
+        val wrongRequest = "This signature answers a different request. Scan the signature for this send."
+        val notASignature = "That code is not a signature from Lensly. Scan the signature that Lensly shows."
+        for (seed in 0 until pairingCases) {
+            val random = Random(seed)
+            val at = random.nextInt(requestId.size)
+            val otherRequest = requestId.copyOf().also { it[at] = (it[at] + 1 + random.nextInt(255)).toByte() }
+            try {
+                val otherKey = Ed25519PrivateKeyParameters(ByteArray(32) { (10 + random.nextInt(200)).toByte() }, 0).generatePublicKey().encoded
+                val cases = listOf(
+                    Triple("another account", signatureUr(requestId, signature, publicKey = otherKey), "This signature is from another account."),
+                    Triple("another request", signatureUr(otherRequest, signature), wrongRequest),
+                    Triple("no request ID", withoutRequestId(signatureUr(requestId, signature)), notASignature),
+                )
+                for ((case, ur, expected) in cases) {
+                    val error = assertFailsWith<IllegalArgumentException>(case) { AlgorandSend.signed(plan, requestId, ur) }
+                    assertEquals(expected, error.message, case)
+                }
+            } catch (failure: AssertionError) {
+                throw AssertionError("The pairing property failed at seed $seed: ${failure.message}", failure)
+            }
+        }
+    }
+
+    /** The answer [ur] with its request ID field taken out: a message that names no request. */
+    private fun withoutRequestId(ur: UR): UR {
+        val fields = (Cbor.decode(ur.cborBytes) as Cbor.Dict).entries.filterNot { (field, _) -> (field as Cbor.Uint).value == 1L }
+        return UR(ur.type, Cbor.encode(Cbor.Dict(fields)))
+    }
+
+    /** The unaltered signature of the plan's account, for the plan's own request, is assembled, so the property above is not vacuous. */
+    @Test
+    fun theUnalteredSignatureOfItsPairingIsAcceptedAsTheControl() {
+        val plan = plan()
+        val signature = sign(bytesToSign(plan.txnBytes))
+        assertContentEquals(AlgoSignedTxn.assemble(plan.txnBytes, signature), AlgorandSend.signed(plan, requestId, signatureUr(requestId, signature)))
     }
 
     @Test

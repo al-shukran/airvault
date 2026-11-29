@@ -45,6 +45,7 @@ import app.lensly.core.btc.ScriptType
 import fr.acinq.bitcoin.psbt.Psbt
 import app.airvault.core.signer.AppRequest
 import app.airvault.chains.algorand.AlgoSignRequest
+import app.airvault.chains.algorand.AlgoSignType
 import app.airvault.chains.algorand.signer.AlgorandRequestParser
 import app.airvault.core.signer.canonicalBytes
 import app.airvault.core.signer.ParseOutcome
@@ -85,6 +86,7 @@ import org.web3j.utils.Numeric
 import java.io.File
 import java.math.BigInteger
 import java.security.GeneralSecurityException
+import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -740,6 +742,273 @@ class VaultSignPortsTest {
      * header the parser makes for those inputs, with the PSBT's own bytes as its body. The parser is not run here, since Robolectric cannot decode
      * the `crypto-psbt` CBOR (hummingbird needs a newer cbor than the Robolectric classpath has).
      */
+    private val pairingCases = 200
+    private val readyOutcome = "ready"
+    private val unreadableOutcome = "unreadable"
+
+    /**
+     * P4 for a Lensly EVM sign request. The review reads only the wallet and the account the request names, so for every seed the request is refused
+     * when it names another wallet's fingerprint, an account the wallet does not have, or no wallet; or it names a wallet that was removed; or the
+     * vault holds no wallet at all. The wallets of the vault are the same afterwards.
+     */
+    @Test
+    fun anEthereumRequestWithoutItsPairingIsRefusedForEverySeed() {
+        val (session, id) = sessionWithWallet()
+        val emptySession = emptySession()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val empty = VaultSignPorts(context, holderOf(emptySession))
+            val fingerprint = fingerprintOf(ports)
+            val gone = removedWalletOf(session)
+            val walletsBefore = WalletStore(session).list().map { it.id }
+            for (n in 0 until pairingCases) {
+                val random = Random(n)
+                val foreign = fingerprint xor (1 + random.nextInt(Int.MAX_VALUE - 1))
+                val cases = listOf(
+                    Triple(
+                        "another wallet's fingerprint",
+                        reviewOutcome(ports, id, evmRequest(transfer(MONAD), MONAD, fingerprint = foreign)),
+                        "This request is for a different wallet",
+                    ),
+                    Triple(
+                        "an account the wallet does not have",
+                        reviewOutcome(ports, id, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprint, account = 1L + random.nextInt(50))),
+                        "Unknown account",
+                    ),
+                    Triple(
+                        "no wallet fingerprint",
+                        reviewOutcome(ports, id, evmRequest(transfer(MONAD), MONAD, fingerprint = null)),
+                        "The request does not say which wallet it is for",
+                    ),
+                    Triple("a removed wallet", reviewOutcome(ports, gone, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprint)), unreadableOutcome),
+                    Triple("a vault with no wallet", reviewOutcome(empty, id, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprint)), unreadableOutcome),
+                )
+                for ((case, outcome, expected) in cases) assertEquals(expected, outcome, "seed $n: $case")
+            }
+            assertEquals(walletsBefore, WalletStore(session).list().map { it.id }, "A refused request changed the vault.")
+        } finally {
+            session.close()
+            emptySession.close()
+        }
+    }
+
+    /** The EVM request of the wallet's own account, naming its own fingerprint, is reviewed, so the property above is not vacuous. */
+    @Test
+    fun anEthereumRequestWithItsPairingIsReviewedAsTheControl() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            reviewed(ports, id, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprintOf(ports)))
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * P4 for a Lensly Solana sign request, as for the EVM request: for every seed a request that names another wallet's fingerprint, names no
+     * fingerprint, names a removed wallet, or is read by a vault with no wallet is refused, and the vault keeps its wallets.
+     */
+    @Test
+    fun aSolanaRequestWithoutItsPairingIsRefusedForEverySeed() {
+        val (session, id) = sessionWithWallet()
+        val emptySession = emptySession()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val empty = VaultSignPorts(context, holderOf(emptySession))
+            val fingerprint = fingerprintOf(ports)
+            val gone = removedWalletOf(session)
+            val walletsBefore = WalletStore(session).list().map { it.id }
+            val payer = SolanaAccount.publicKey(seed(), 0)
+            for (n in 0 until pairingCases) {
+                val foreign = fingerprint xor (1 + Random(n).nextInt(Int.MAX_VALUE - 1))
+                val cases = listOf(
+                    Triple(
+                        "another wallet's fingerprint",
+                        reviewOutcome(ports, id, solanaRequest(legacyTransfer(payer), foreign)),
+                        "This request is for a different wallet",
+                    ),
+                    Triple(
+                        "no wallet fingerprint",
+                        reviewOutcome(ports, id, solanaRequestWithoutFingerprint(legacyTransfer(payer))),
+                        "The request does not say which wallet it is for",
+                    ),
+                    Triple("a removed wallet", reviewOutcome(ports, gone, solanaRequest(legacyTransfer(payer), fingerprint)), unreadableOutcome),
+                    Triple("a vault with no wallet", reviewOutcome(empty, id, solanaRequest(legacyTransfer(payer), fingerprint)), unreadableOutcome),
+                )
+                for ((case, outcome, expected) in cases) assertEquals(expected, outcome, "seed $n: $case")
+            }
+            assertEquals(walletsBefore, WalletStore(session).list().map { it.id }, "A refused request changed the vault.")
+        } finally {
+            session.close()
+            emptySession.close()
+        }
+    }
+
+    /** The Solana request of the wallet's own account, naming its own fingerprint, is reviewed, so the property above is not vacuous. */
+    @Test
+    fun aSolanaRequestWithItsPairingIsReviewedAsTheControl() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            reviewed(ports, id, solanaRequest(legacyTransfer(SolanaAccount.publicKey(seed(), 0)), fingerprintOf(ports)))
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * P4 for a Lensly Algorand sign request. The gate reads the wallet the request names before anything else about it, so for every seed a request
+     * naming another wallet, no wallet, a removed wallet, or a vault with no wallet is refused, and the vault keeps its wallets.
+     */
+    @Test
+    fun anAlgorandRequestWithoutItsPairingIsRefusedForEverySeed() {
+        val (session, id) = sessionWithWallet()
+        val emptySession = emptySession()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val empty = VaultSignPorts(context, holderOf(emptySession))
+            val fingerprint = fingerprintOf(ports)
+            val gone = removedWalletOf(session)
+            val walletsBefore = WalletStore(session).list().map { it.id }
+            for (n in 0 until pairingCases) {
+                val foreign = fingerprint xor (1 + Random(n).nextInt(Int.MAX_VALUE - 1))
+                val cases = listOf(
+                    Triple("another wallet's fingerprint", reviewOutcome(ports, id, algorandRequest(foreign)), "This request is for a different wallet"),
+                    Triple("no wallet fingerprint", reviewOutcome(ports, id, algorandRequest(null)), "The request does not say which wallet it is for"),
+                    Triple("a removed wallet", reviewOutcome(ports, gone, algorandRequest(fingerprint)), unreadableOutcome),
+                    Triple("a vault with no wallet", reviewOutcome(empty, id, algorandRequest(fingerprint)), unreadableOutcome),
+                )
+                for ((case, outcome, expected) in cases) assertEquals(expected, outcome, "seed $n: $case")
+            }
+            assertEquals(walletsBefore, WalletStore(session).list().map { it.id }, "A refused request changed the vault.")
+        } finally {
+            session.close()
+            emptySession.close()
+        }
+    }
+
+    /**
+     * The Algorand request naming this wallet's fingerprint passes the wallet check. The request's transaction is not this wallet's account, so a later
+     * check may still refuse it; the control shows only that no pairing refusal is raised for the request that names its own wallet.
+     */
+    @Test
+    fun anAlgorandRequestWithItsPairingPassesTheWalletCheckAsTheControl() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val outcome = reviewOutcome(ports, id, algorandRequest(fingerprintOf(ports)))
+            assertNotEquals("This request is for a different wallet", outcome)
+            assertNotEquals("The request does not say which wallet it is for", outcome)
+            assertNotEquals(unreadableOutcome, outcome)
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * P4 for a Lensly Bitcoin sign request. The request's inputs are reviewed for the wallet only when they belong to it. For every seed the inputs of
+     * another wallet are not reviewed for this one, whichever of its accounts they spend, and a removed wallet or a vault with no wallet is unreadable.
+     */
+    @Test
+    fun aBitcoinRequestWithoutItsPairingIsRefusedForEverySeed() {
+        val (session, id) = sessionWithWallet()
+        val emptySession = emptySession()
+        try {
+            WalletStore(session).addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, BulkCap.DEFAULT.accounts)
+            val ports = VaultSignPorts(context, holderOf(session))
+            val empty = VaultSignPorts(context, holderOf(emptySession))
+            val gone = removedWalletOf(session)
+            val account = BtcAccount.fromSeed(seed(), BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0)
+            val own = bitcoinRequest(paidPsbt(account), account.masterFingerprint.toInt())
+            val otherSeed = Mnemonic.of(List(23) { "zoo" } + "vote").use { it.deriveSeed("") }
+            val walletsBefore = WalletStore(session).list().map { it.id }
+            for (n in 0 until pairingCases) {
+                val other = BtcAccount.fromSeed(otherSeed, BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, Random(n).nextInt(4))
+                val foreign = bitcoinRequest(paidPsbt(other), other.masterFingerprint.toInt())
+                assertNotEquals(readyOutcome, reviewOutcome(ports, id, foreign), "seed $n: the inputs of another wallet were reviewed")
+                assertEquals(unreadableOutcome, reviewOutcome(ports, gone, own), "seed $n: a removed wallet")
+                assertEquals(unreadableOutcome, reviewOutcome(empty, id, own), "seed $n: a vault with no wallet")
+            }
+            assertEquals(walletsBefore, WalletStore(session).list().map { it.id }, "A refused request changed the vault.")
+        } finally {
+            session.close()
+            emptySession.close()
+        }
+    }
+
+    /** The Bitcoin request whose inputs belong to this wallet is reviewed, so the property above is not vacuous. */
+    @Test
+    fun aBitcoinRequestWithItsPairingIsReviewedAsTheControl() {
+        val (session, id) = sessionWithWallet()
+        try {
+            WalletStore(session).addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, BulkCap.DEFAULT.accounts)
+            val ports = VaultSignPorts(context, holderOf(session))
+            val account = BtcAccount.fromSeed(seed(), BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0)
+            reviewed(ports, id, bitcoinRequest(paidPsbt(account), account.masterFingerprint.toInt()))
+        } finally {
+            session.close()
+        }
+    }
+
+    /** The outcome of reviewing [request] against wallet [walletId] of [ports]: the reason it is refused, [readyOutcome], or [unreadableOutcome]. */
+    private fun reviewOutcome(ports: VaultSignPorts, walletId: String, request: AppRequest): String = try {
+        when (val prepared = runBlocking { ports.appPrepare(walletId, request) }) {
+            is AppPrepared.Refused -> prepared.reason
+            else -> readyOutcome
+        }
+    } catch (e: WalletUnavailable) {
+        unreadableOutcome
+    }
+
+    /** A vault session holding no wallet. The caller closes it. */
+    private fun emptySession(): VaultSession = VaultSession(VaultLayout(tmp.newFolder()), MemoryKeystore(), ByteArray(32) { (it + 9).toByte() })
+
+    /** Adds a wallet to [session] and removes it again, so the id it returns names a pairing that the vault no longer holds. */
+    private fun removedWalletOf(session: VaultSession): String {
+        val id = WalletStore(session).create(name = "GONE", deviceGenerated = false, words = words, passphrase = otherPassphrase, nowMs = 2L)
+        WalletStore(session).delete(id)
+        return id
+    }
+
+    /** The PSBT that spends the coin of [account] for a payment of 30,000 sat, with 60,000 sat back as change, as the wallet sends it. */
+    private fun paidPsbt(account: BtcAccount): Psbt {
+        val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
+        return BtcFixtures.psbt(listOf(spend), BtcFixtures.paying(account, paid = 30_000L, change = 60_000L))
+    }
+
+    /** A Solana request for [signData] whose key path names no wallet fingerprint, as a wallet that leaves it out sends. */
+    private fun solanaRequestWithoutFingerprint(signData: ByteArray): AppRequest {
+        val components = listOf(44L to true, 501L to true, 0L to true).flatMap { (index, hardened) -> listOf(Cbor.Uint(index), Cbor.Bool(hardened)) }
+        val fields = listOf(
+            Cbor.Uint(1L) to Cbor.Tagged(37, Cbor.Bytes(SolanaRequestFixtures.REQUEST_ID)),
+            Cbor.Uint(2L) to Cbor.Bytes(signData),
+            Cbor.Uint(3L) to Cbor.Tagged(304, Cbor.Dict(listOf(Cbor.Uint(1L) to Cbor.Arr(components)))),
+            Cbor.Uint(5L) to Cbor.Text("solflare"),
+            Cbor.Uint(6L) to Cbor.Uint(1L),
+        )
+        val cbor = Cbor.encode(Cbor.Dict(fields))
+        return assertIs<ParseOutcome.Parsed>(SolanaRequestParser.parse(SolSignRequest.UR_TYPE, cbor, ParserLimits())).request
+    }
+
+    /** An Algorand request for the transaction of [SignFlowAlgorandTest.SIGN_DATA] that names [fingerprint], or names no wallet when it is null. */
+    private fun algorandRequest(fingerprint: Int?): AppRequest {
+        val components = listOf(44L to true, 283L to true, 0L to true, 0L to false, 0L to false).flatMap { (index, hardened) -> listOf(Cbor.Uint(index), Cbor.Bool(hardened)) }
+        val keypath = buildList<Pair<Cbor, Cbor>> {
+            add(Cbor.Uint(1L) to Cbor.Arr(components))
+            fingerprint?.let { add(Cbor.Uint(2L) to Cbor.Uint(it.toLong() and 0xFFFF_FFFFL)) }
+        }
+        val fields = listOf(
+            Cbor.Uint(1L) to Cbor.Tagged(37, Cbor.Bytes(SignFlowAlgorandTest.REQUEST_ID)),
+            Cbor.Uint(2L) to Cbor.Bytes(SignFlowAlgorandTest.SIGN_DATA),
+            Cbor.Uint(3L) to Cbor.Tagged(304, Cbor.Dict(keypath)),
+            Cbor.Uint(4L) to Cbor.Text(""),
+            Cbor.Uint(5L) to Cbor.Text("lumio"),
+            Cbor.Uint(6L) to Cbor.Uint(AlgoSignType.TRANSACTION.wire.toLong()),
+        )
+        val cbor = Cbor.encode(Cbor.Dict(fields))
+        return assertIs<ParseOutcome.Parsed>(AlgorandRequestParser.parse(AlgoSignRequest.UR_TYPE, cbor, ParserLimits())).request
+    }
+
     private fun bitcoinRequest(psbt: Psbt, vararg fingerprints: Int, urType: String = "crypto-psbt"): AppRequest = AppRequest(
         RequestHeader(
             app = bitcoinManifest.id,

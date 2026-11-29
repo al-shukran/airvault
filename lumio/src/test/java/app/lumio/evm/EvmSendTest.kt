@@ -6,6 +6,7 @@ import app.airvault.chains.evm.wallet.EvmWallet
 import app.lensly.app.export.partsOf
 import app.lensly.core.evm.EvmFixtures
 import app.lensly.core.evm.TxSigner
+import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.EthSignRequestEncoder
 import app.lensly.core.ur.EthSignatureEncoder
 import app.lensly.core.ur.PathStep
@@ -17,6 +18,7 @@ import app.lensly.core.wallet.toHex
 import app.lumio.tokens.Token
 import com.sparrowwallet.hummingbird.UR
 import java.math.BigInteger
+import kotlin.random.Random
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -270,6 +272,53 @@ class EvmSendTest {
             listOf(PathStep(44, true), PathStep(60, true), PathStep(4, true), PathStep(0, false), PathStep(0, false)),
             EvmWallet.pathOf(4),
         )
+    }
+
+    private val pairingCases = 200
+
+    /**
+     * P4 for Lumio's EVM answer. The answer is accepted only with the pairing it claims: the request the plan made and the key of the paired account.
+     * For every seed the answer is by a key of another wallet, answers another request, or names no request. Each is refused, and no transaction is
+     * returned to send.
+     */
+    @Test
+    fun aSignatureWithoutItsPairingIsRefusedForEverySeed() {
+        val send = sendOf()
+        val requestId = ByteArray(16) { 0x33 }
+        val otherWallet = HdWallet(Mnemonic.toSeed(List(23) { "zoo" } + "vote"))
+        for (seed in 0 until pairingCases) {
+            val random = Random(seed)
+            val at = random.nextInt(requestId.size)
+            val otherRequest = requestId.copyOf().also { it[at] = (it[at] + 1 + random.nextInt(255)).toByte() }
+            try {
+                val cases = listOf(
+                    Triple("a key of another wallet", scannedSignature(answerParts(send, requestId, otherWallet.privateKey(random.nextInt(4)))), "This signature is from a different account."),
+                    Triple("another request", scannedSignature(answerParts(send, otherRequest, key)), "This signature answers a different request."),
+                    Triple("no request ID", withoutRequestId(scannedSignature(answerParts(send, requestId, key))), "This code is not a signature from Lensly."),
+                )
+                for ((case, ur, expected) in cases) {
+                    val refusal = assertFailsWith<IllegalArgumentException>(case) { EvmSend.signed(send, requestId, ur) }
+                    assertEquals(expected, refusal.message, case)
+                }
+            } catch (failure: AssertionError) {
+                throw AssertionError("The pairing property failed at seed $seed: ${failure.message}", failure)
+            }
+        }
+    }
+
+    /** The answer [ur] with its request ID field taken out: a message that names no request. */
+    private fun withoutRequestId(ur: UR): UR {
+        val fields = (Cbor.decode(ur.cborBytes) as Cbor.Dict).entries.filterNot { (field, _) -> (field as Cbor.Uint).value == 1L }
+        return UR(ur.type, Cbor.encode(Cbor.Dict(fields)))
+    }
+
+    /** The unaltered answer of the sending account, for the request the plan made, is accepted, so the property above is not vacuous. */
+    @Test
+    fun theUnalteredAnswerOfItsPairingIsAcceptedAsTheControl() {
+        val send = sendOf()
+        val requestId = ByteArray(16) { 0x33 }
+        val raw = EvmSend.signed(send, requestId, scannedSignature(answerParts(send, requestId, key)))
+        assertEquals(0x02, raw[0].toInt() and 0xFF)
     }
 
     private companion object {

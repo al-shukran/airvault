@@ -1,0 +1,1 @@
+When an approved call's steps could not account for every argument it carries, Lensly used to leave the Steps out of the review. It now shows the unreadable line under Steps, with the raw arguments under Details, and signing is unchanged.

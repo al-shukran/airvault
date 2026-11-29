@@ -2,12 +2,14 @@ package app.airvault.chains.bitcoin.signer
 
 import app.airvault.core.model.Approval
 import app.airvault.core.model.ChainId
+import app.airvault.core.model.Coverage
 import app.airvault.core.model.Danger
 import app.airvault.core.model.FieldPath
 import app.airvault.core.model.NetworkLabel
 import app.airvault.core.model.Review
 import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.checkLabels
+import app.airvault.core.model.checked
 import app.airvault.core.model.text
 import app.airvault.core.model.unaccounted
 import fr.acinq.bitcoin.ByteVector32
@@ -318,5 +320,27 @@ class BitcoinReviewTest {
             warningText(BtcWarning.RiskMarkedInput(3, second)),
         )
         assertEquals("Inputs were not checked for inscriptions or runes.", warningText(BtcWarning.RiskUnchecked))
+    }
+
+    /**
+     * The version, and each input's previous output, sighash type and spent script, are in the signed bytes, so the review decodes them
+     * and the coverage check sees them. Each one is excluded with its reason, so the review is not blocked for it. With the exclusions
+     * removed, the check blocks the review for exactly those four fields.
+     */
+    @Test
+    fun theVersionAndEachInputsPreviousOutputSighashAndScriptAreDecodedAndExcluded() {
+        val review = reviewOf(request(feeSats = 10_000L).copy(inputs = listOf(BtcReviewInput(0, first, 40_000L, true, owned, 0xFFFFFFFDL))))
+        val fields = setOf(
+            FieldPath("bitcoin.version"),
+            FieldPath("bitcoin.input.0.prevout"),
+            FieldPath("bitcoin.input.0.sighash"),
+            FieldPath("bitcoin.input.0.script"),
+        )
+        assertTrue(review.coverage.decoded.containsAll(fields), review.coverage.decoded.toString())
+        assertEquals(fields, review.coverage.excluded.keys)
+        assertTrue(review.unaccounted().isEmpty())
+        val unexcluded = review.copy(warnings = emptyList(), coverage = Coverage(review.coverage.decoded, emptyMap())).checked()
+        assertEquals(fields, unexcluded.unaccounted())
+        assertEquals(listOf(Danger.BLOCK), unexcluded.warnings.map { it.level })
     }
 }

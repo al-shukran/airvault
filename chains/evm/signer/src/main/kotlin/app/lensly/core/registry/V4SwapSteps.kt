@@ -1,7 +1,6 @@
 package app.lensly.core.registry
 
 import app.airvault.abi.AbiDecoder
-import app.airvault.abi.AbiValue
 import app.airvault.abi.CallDecode
 import app.airvault.abi.WhitelistParam
 import java.math.BigInteger
@@ -34,6 +33,9 @@ internal object V4SwapSteps {
 
     private const val SELECTOR_BYTES = 4
     private const val NO_HOOK = "0x0000000000000000000000000000000000000000"
+    private const val TICK_SPACING_REASON = "The pool is named by its currencies and fee, so the steps do not show its tick spacing."
+    private const val HOOK_DATA_REASON = "The hook is shown by its address, and the steps do not show the data passed to it."
+    private const val NATIVE_PAYER_REASON = "A native coin comes from the router whoever is named as payer, so the steps do not show the flag."
 
     /** LPFeeLibrary.MAX_LP_FEE, in hundredths of a bip: 1,000,000 is 100%. */
     private val MAX_LP_FEE: BigInteger = BigInteger.valueOf(1_000_000)
@@ -56,7 +58,7 @@ internal object V4SwapSteps {
     private val INPUT = params("actions" to "bytes", "params" to "bytes[]")
 
     /** One action: the layout its params decode with, and the steps it reads from them, or null when they cannot be read. */
-    private class Action(val layout: List<WhitelistParam>, val describe: (StepCall, List<AbiValue>) -> CallSteps?)
+    private class Action(val layout: List<WhitelistParam>, val describe: (StepCall, List<StepValue>) -> CallSteps?)
 
     private val ACTIONS: Map<Int, Action> = mapOf(
         0x06 to Action(params("params" to SINGLE)) { c, v -> singlePool(c, v, exactIn = true) },
@@ -72,7 +74,7 @@ internal object V4SwapSteps {
 
     /** The steps of a V4_SWAP [input], one per action, or null when the input or any of its actions cannot be read. */
     fun describe(input: ByteArray, call: StepCall): CallSteps? {
-        val values = read(input, INPUT) ?: return null
+        val values = read(input, call, INPUT) ?: return null
         val actions = values[0].bytes()
         val params = values[1].items()
         if (actions.size > MAX_ACTIONS || actions.size != params.size) return null
@@ -91,21 +93,21 @@ internal object V4SwapSteps {
 
     private fun action(id: Int, input: ByteArray, call: StepCall): CallSteps? {
         val known = ACTIONS[id] ?: return null
-        val values = read(input, known.layout) ?: return null
+        val values = read(input, call, known.layout) ?: return null
         return known.describe(call, values)
     }
 
-    /** The values of [input] read with [layout] as calldata with no selector, or null when they do not decode. */
-    private fun read(input: ByteArray, layout: List<WhitelistParam>): List<AbiValue>? {
+    /** The values of [input] read with [layout] as calldata with no selector, registered in the ledger of [call], or null when they do not decode. */
+    private fun read(input: ByteArray, call: StepCall, layout: List<WhitelistParam>): List<StepValue>? {
         val calldata = ByteArray(SELECTOR_BYTES) + input
-        return (AbiDecoder.decode(calldata, layout) as? CallDecode.Ok)?.params?.map { it.value }
+        return (AbiDecoder.decode(calldata, layout) as? CallDecode.Ok)?.let { call.ledger.register(it.params) }
     }
 
     /**
      * A swap through one pool, whose struct is (poolKey, zeroForOne, amount, limit, hookData). The pool key must be ordered as the pool
      * manager orders it, and its fee must be a static one, so a pool that cannot exist is not read.
      */
-    private fun singlePool(c: StepCall, v: List<AbiValue>, exactIn: Boolean): CallSteps? {
+    private fun singlePool(c: StepCall, v: List<StepValue>, exactIn: Boolean): CallSteps? {
         val s = v[0].items()
         val key = s[0].items()
         val currency0 = key[0].address()
@@ -114,6 +116,8 @@ internal object V4SwapSteps {
         if (currency0 >= currency1 || fee > MAX_LP_FEE) return null
         val (tokenIn, tokenOut) = if (s[1].word() == BigInteger.ONE) currency0 to currency1 else currency1 to currency0
         val route = Route(listOf(tokenIn, tokenOut), listOf(fee.toInt()))
+        key[3].exempt(TICK_SPACING_REASON)
+        s[4].exempt(HOOK_DATA_REASON)
         return trade(c, route, listOf(key[4].address()), s[2].word(), s[3].word(), exactIn)
     }
 
@@ -121,13 +125,17 @@ internal object V4SwapSteps {
      * A swap through a path of pools, whose struct is (currency, path, amount, limit). An exact input starts at its currency, and each
      * pool is the hop to its intermediate currency. An exact output ends at its currency, and the path lists the input of each pool first.
      */
-    private fun path(c: StepCall, v: List<AbiValue>, exactIn: Boolean): CallSteps? {
+    private fun path(c: StepCall, v: List<StepValue>, exactIn: Boolean): CallSteps? {
         val s = v[0].items()
         val hops = s[1].items().map { it.items() }
         if (hops.isEmpty() || hops.size > MAX_HOPS || hops.any { it[1].word() > MAX_LP_FEE }) return null
         val intermediates = hops.map { it[0].address() }
         val tokens = if (exactIn) listOf(s[0].address()) + intermediates else intermediates + s[0].address()
         val route = Route(tokens, hops.map { it[1].word().toInt() })
+        hops.forEach { hop ->
+            hop[2].exempt(TICK_SPACING_REASON)
+            hop[4].exempt(HOOK_DATA_REASON)
+        }
         return trade(c, route, hops.map { it[3].address() }, s[2].word(), s[3].word(), exactIn)
     }
 
@@ -173,7 +181,7 @@ internal object V4SwapSteps {
      * Pays a stated amount, or the router's whole debt when zero, to the pool manager. The payer is the signer or the router, and a native
      * coin is paid from the router's own balance, so it names no payer.
      */
-    private fun settle(c: StepCall, v: List<AbiValue>): CallSteps {
+    private fun settle(c: StepCall, v: List<StepValue>): CallSteps {
         val currency = v[0].address()
         val amount = v[1].word()
         val what = when (amount) {
@@ -181,6 +189,8 @@ internal object V4SwapSteps {
             BigInteger.ZERO -> "all ${c.symbolOf(currency)} the router owes"
             else -> c.amount(amount, currency)
         }
+        // A native coin comes from the router whoever is named as payer, so the payer flag is not shown for it.
+        if (currency == NATIVE_COIN) v[2].exempt(NATIVE_PAYER_REASON)
         val payer = when {
             currency == NATIVE_COIN -> ""
             v[2].word() == BigInteger.ONE -> " from ${c.callerName}"
@@ -199,7 +209,7 @@ internal object V4SwapSteps {
      * Pays the whole debt of [currency], which must not exceed the stated maximum. The signer pays an ERC-20, and a native coin comes
      * from the router.
      */
-    private fun settleAll(c: StepCall, v: List<AbiValue>): CallSteps {
+    private fun settleAll(c: StepCall, v: List<StepValue>): CallSteps {
         val currency = v[0].address()
         val maximum = v[1].word()
         val limit = if (maximum == MAX_UINT256) " (no limit)" else " (at most ${c.amount(maximum, currency)})"
@@ -208,7 +218,7 @@ internal object V4SwapSteps {
     }
 
     /** Takes a stated amount, or the router's whole credit when zero, from the pool manager to [recipient]. */
-    private fun take(c: StepCall, v: List<AbiValue>): CallSteps {
+    private fun take(c: StepCall, v: List<StepValue>): CallSteps {
         val currency = v[0].address()
         val recipient = v[1].address()
         val amount = v[2].word()
@@ -218,7 +228,7 @@ internal object V4SwapSteps {
     }
 
     /** Takes the whole credit of [currency] to the signer, which must be at least the stated minimum. */
-    private fun takeAll(c: StepCall, v: List<AbiValue>): CallSteps {
+    private fun takeAll(c: StepCall, v: List<StepValue>): CallSteps {
         val currency = v[0].address()
         val minimum = v[1].word()
         val least = if (minimum.signum() == 0) "" else " (at least ${c.amount(minimum, currency)})"
@@ -227,7 +237,7 @@ internal object V4SwapSteps {
     }
 
     /** Takes a share, in basis points, of the whole credit of [currency] to [recipient]. A share above the whole is not read. */
-    private fun takePortion(c: StepCall, v: List<AbiValue>): CallSteps? {
+    private fun takePortion(c: StepCall, v: List<StepValue>): CallSteps? {
         val currency = v[0].address()
         val recipient = v[1].address()
         val bips = v[2].word()
