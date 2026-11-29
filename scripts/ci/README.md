@@ -31,7 +31,7 @@ Gradle. A push to master, a failed diff and an empty list run it. Nightly runs e
 | Step | Runs | Where |
 |---|---|---|
 | `resolve` | `./gradlew resolveAll`, the only online step; retried when a repository is unreachable | `ci.yml` and nightly `build`, on a dependency-cache miss |
-| `static` | `bash -n` on every script, `check-test-network.sh`, `check-mnemonics.sh`, `check-cleartext-sources.sh`, `check-address-short.sh`, `check-vault-entry-callers.sh`, `check-workflow-guards.sh`, `selftest-guards.sh` | `ci.yml` |
+| `static` | `bash -n` on every script, `check-test-network.sh`, `check-mnemonics.sh`, `check-cleartext-sources.sh`, `check-address-short.sh`, `check-vault-entry-callers.sh`, `check-key-access-callers.sh`, `check-chains-dependencies.sh`, `check-workflow-guards.sh`, `selftest-guards.sh` | `ci.yml` |
 | `kani` | `cargo kani list` names the harnesses of `islands/`; `cargo kani --exact --output-format=terse -j` runs every one except the names in `islands/kani-nightly.txt`. `kani-full` runs them all with `cargo kani --output-format=terse -j`. Installs Kani 0.68.0 with `cargo install --locked kani-verifier` and `cargo kani setup` when `cargo-kani` is missing; `ci.yml` caches `~/.kani` and the cargo-kani binaries by version. Runs only when `islands-needed.sh` finds a changed file under `islands/` | `ci.yml`; `kani-full` in nightly `kani` |
 | `manifest` | merged manifests (no INTERNET or ACCESS_NETWORK_STATE in `:app`, Lumio's allow-list), no OkHttp on `:app`'s release classpath | `ci.yml` |
 | `compile` | the main and unit-test code of `:app`, `:lumio`, `:shared` and every pure JVM module with a `src/test` set | `ci.yml` |
@@ -132,6 +132,41 @@ Runs in the `static` step, with no Gradle. It fails when a shipped source file c
 file also fails when it declares an exported component of an `AndroidManifest`, or lies under a QR, UR or network package that the
 list's header names. The guard checks the callers only. FS-655 (`docs/formal-verification/fs-655-vault-fail-closed-wipe.md`) states why
 the callers matter, and a new caller needs a review under it before it is listed. The one debug caller, `DebugDemoSeed.kt`, is driven only by the shell: `DebugDemoActivity` starts it, and that activity is exported only behind `android.permission.DUMP`.
+
+## Key access callers — `check-key-access-callers.sh`
+
+Runs in the `static` step, with no Gradle. It fails when a file that ships reaches a raw key, an unscoped `KeyAccess` or, under
+`chains/`, a signing primitive, and the file is not listed in `scripts/ci/key-access-callers.txt` with a one-line reason. The rules are
+named in the script's header and in the failure message: `raw-key` (`withPrivateKey`), `keyaccess-supertype` (a class, object or
+interface with `KeyAccess` as a supertype, in Kotlin or Java, with generics or a full name), `keyaccess-return`, `keyaccess-new`,
+`holder-construct` (`WalletKeyAccess`, `SingleKeyAccess`, `StoredKeyAccess`), `alias` (an import alias or typealias of those, and of
+signing types under `chains/`), `chain-primitive` (`ECKeyPair`, `Bip32ECKeyPair`, the bouncycastle signers, every `Sign.sign*` and
+`Crypto.sign*`), `chain-secp256k1` and `chain-library`. Before matching, the text is decoded and comments are blanked. The whitespace
+around each `.` is removed, so a split member chain still matches.
+
+Every `.kt` and `.java` file is scanned, case-insensitively, except files under a test source set (`test`, `androidTest`,
+`testFixtures` and their `Debug`, `Release` and `Benchmark` variants). A build or dot directory is skipped only outside a `src`
+directory. A symbolic link is refused.
+
+Known limits: an allowlisted file is exempt as a whole, so a new use inside it passes, and its review is the control. A reflective
+lookup built from a computed name is not matched. A raw key read through an accessor other than `withPrivateKey` (for example
+`HdWallet.privateKey`, outside `chains/`) is not matched. The signing-primitive and library rules apply under `chains/` only: `shared/`,
+`app/` and `lumio/` are the core's modules, and `check-chains-dependencies.sh` keeps a chain module from reaching them. The guard is not
+a proof. FS-657 property 3 also rests on `check-chains-dependencies.sh`, which keeps a chain module from reaching the key holders. The
+`selftest-guards.sh` fixtures show that
+each rule is needed: `KEY_ACCESS_GUARD_SKIP_RULE` is read only there, to clear one rule and check that its fixture passes.
+
+## Chain dependencies — `check-chains-dependencies.sh`
+
+Runs in the `static` step, with no Gradle. It reads every `build.gradle.kts` and fails when a chain module (`chains/**`) declares a
+dependency that `scripts/ci/chains-dependencies.txt` does not list with a reason, uses a literal `group:name:version` coordinate, or
+has a dependency form the guard cannot read. A chain module's project dependencies, and everything they reach through the project
+graph, must lie under `chains/`, `core/` or `abi/`. A `testFixtures(...)` dependency must not sit in `api`, `implementation`,
+`compileOnly` or `runtimeOnly` of any module, since test-only classes must not reach the main or release classpath.
+
+Known limits: a version-catalog entry is checked by name, so a catalog change that points an existing name at another artifact passes,
+and reviewing `gradle/libs.versions.toml` covers that. A `project(...)` built at run time is not read. Adding a chain dependency is a
+review (FS-657 property 3), and its line in the list carries the reason.
 
 ## Extended kinds — `run-extended.sh <kind>`
 

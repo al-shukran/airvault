@@ -225,11 +225,7 @@ internal class FailureStore(
     fun remainingWaitMs(clock: Clock, vaultCreatedWallMs: Long): Long {
         val state = read(clock, mayWrite = false) ?: return 0L
         if (FailureDelay.unverified(state)) return 0L
-        val policy = FailureDelay(vaultCreatedWallMs, FailureDelay.configuredCapFor(state))
-        val bootCount = currentBootCount()
-        if (!policy.isBlocked(state, clock, bootCount)) return 0L
-        val wait = policy.waitFor(state, clock, bootCount)
-        return (wait - FailureDelay.elapsedSinceFailure(state, clock, bootCount)).coerceIn(0L, wait)
+        return FailureDelay(vaultCreatedWallMs, FailureDelay.configuredCapFor(state)).remainingMs(state, clock, currentBootCount())
     }
 
     /**

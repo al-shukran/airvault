@@ -1,0 +1,78 @@
+# Dependencies of the chain modules, for check-chains-dependencies.sh. Each line is "<module> <dependency> # <reason>", where the dependency
+# is a project path (":core:model") or a version-catalog entry ("libs.junit"). A chain module may depend on, directly or transitively,
+# only on modules under chains/, core/ and abi/, and on the libraries below. A new library in a chain module is a new signing surface
+# (FS-657 property 3, docs/formal-verification/fs-657-key-scope-boundaries.md), so it needs a review and a line here.
+#
+# The signing of every chain goes through KeyAccess (core:signer-api), never through a library. The bouncycastle and bitcoin-kmp lines
+# are for hashes, codecs and types; check-key-access-callers.sh flags their signing calls under chains/.
+
+chains/_template/common :core:model # the chain's domain types: manifests, key scopes and the registry rules
+chains/_template/common libs.junit # unit tests only
+chains/_template/common libs.kotlin.test # unit tests only
+chains/_template/signer :core:signer-api # the signer contract: SignerApp, KeyAccess and ScopedKeyAccess
+chains/_template/signer :chains:_template:common # the template's shared types
+chains/_template/signer libs.junit # unit tests only
+chains/_template/signer libs.kotlin.test # unit tests only
+chains/_template/wallet :core:wallet-api # the wallet contract; a wallet module holds no key material
+chains/_template/wallet :chains:_template:common # the template's shared types
+chains/_template/wallet libs.junit # unit tests only
+chains/_template/wallet libs.kotlin.test # unit tests only
+chains/algorand/common :core:model # the chain's domain types: manifests, key scopes and the registry rules
+chains/algorand/common :core:signer-api # the signer contract the Algorand types are used with
+chains/algorand/common libs.bouncycastle.bcprov.jdk18on # the SHA-512/256 address checksum, a hash; its Ed25519 signing is not used here
+chains/algorand/common libs.junit # unit tests only
+chains/algorand/common libs.kotlin.test # unit tests only
+chains/algorand/signer :core:signer-api # the signer contract: the Ed25519 signature comes from KeyAccess.signEd25519
+chains/algorand/signer :chains:algorand:common # the Algorand transaction types and the request codec
+chains/algorand/signer libs.kotlinx.serialization.json # the JSON of the registry catalog entries
+chains/algorand/signer libs.junit # unit tests only
+chains/algorand/signer libs.kotlin.test # unit tests only
+chains/algorand/wallet :core:wallet-api # the wallet contract; a wallet module holds no key material
+chains/algorand/wallet :chains:algorand:common # the Algorand address and account types
+chains/algorand/wallet libs.junit # unit tests only
+chains/algorand/wallet libs.kotlin.test # unit tests only
+chains/bitcoin/common :core:model # the chain's domain types: manifests, key scopes and the registry rules
+chains/bitcoin/common libs.bitcoin.kmp # bitcoin-kmp's script, address and key-path types; no signing
+chains/bitcoin/signer :core:signer-api # the signer contract: Schnorr and ECDSA signatures come from KeyAccess
+chains/bitcoin/signer :chains:bitcoin:common # the Bitcoin manifest and address rules
+chains/bitcoin/signer :core:islands # the Rust islands that decide the step coverage (no keys)
+chains/bitcoin/signer libs.bitcoin.kmp # the PSBT and Taproot types the signer's public API is built from; signing goes through KeyAccess
+chains/bitcoin/signer libs.junit # unit tests only
+chains/bitcoin/signer libs.kotlin.test # unit tests only
+chains/bitcoin/wallet :core:wallet-api # the wallet contract; a wallet module holds no key material
+chains/bitcoin/wallet :chains:bitcoin:common # the Bitcoin address rules
+chains/bitcoin/wallet libs.junit # unit tests only
+chains/bitcoin/wallet libs.kotlin.test # unit tests only
+chains/evm/common :core:model # the chain's domain types: manifests, key scopes and the registry rules
+chains/evm/common :core:signer-api # the signer contract the EVM types are used with
+chains/evm/common libs.bouncycastle.bcprov.jdk18on # Keccak-256 and the EIP-55 checksum, hashes only
+chains/evm/common libs.junit # unit tests only
+chains/evm/common libs.kotlin.test # unit tests only
+chains/evm/signer :core:signer-api # the signer contract: every EVM signature comes from KeyAccess.signEcdsaSecp256k1
+chains/evm/signer :chains:evm:common # the EVM address and manifest rules
+chains/evm/signer :abi # the ABI codec of contract calls
+chains/evm/signer :core:islands # the Rust islands that decide the step coverage (no keys)
+chains/evm/signer libs.web3j.crypto # Keccak, the ABI-free helpers, and the recovery and message hash in TxSigner and MessageSigner; no signing (the test fixtures use it for Secp256k1)
+chains/evm/signer libs.kotlinx.serialization.json # the JSON of the registry catalog entries
+chains/evm/signer libs.bouncycastle.bcprov.jdk18on # pins bouncycastle's transitive version for this module; no class of it is used
+chains/evm/signer libs.junit # unit tests only
+chains/evm/signer libs.kotlin.test # unit tests only
+chains/evm/wallet :core:wallet-api # the wallet contract; a wallet module holds no key material
+chains/evm/wallet :chains:evm:common # the EVM address rules
+chains/evm/wallet libs.junit # unit tests only
+chains/evm/wallet libs.kotlin.test # unit tests only
+chains/solana/common :core:model # the chain's domain types: manifests, key scopes and the registry rules
+chains/solana/common libs.bitcoin.kmp # base58 and the Solana key types from bitcoin-kmp; no signing
+chains/solana/common libs.junit # unit tests only
+chains/solana/common libs.kotlin.test # unit tests only
+chains/solana/signer :core:signer-api # the signer contract: the Ed25519 signature comes from KeyAccess.signEd25519
+chains/solana/signer :chains:solana:common # the Solana address and manifest rules
+chains/solana/signer :core:islands # the Rust islands that decide the step coverage (no keys)
+chains/solana/signer libs.bitcoin.kmp # the base58 and key types of the Solana message codec; no signing
+chains/solana/signer libs.kotlinx.serialization.json # the JSON of the registry catalog entries
+chains/solana/signer libs.junit # unit tests only
+chains/solana/signer libs.kotlin.test # unit tests only
+chains/solana/wallet :core:wallet-api # the wallet contract; a wallet module holds no key material
+chains/solana/wallet :chains:solana:common # the Solana address rules
+chains/solana/wallet libs.junit # unit tests only
+chains/solana/wallet libs.kotlin.test # unit tests only

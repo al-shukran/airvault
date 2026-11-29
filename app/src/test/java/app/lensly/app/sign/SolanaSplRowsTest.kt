@@ -81,7 +81,7 @@ class SolanaSplRowsTest {
     fun anUnlistedMintShowsItsAmountInUnitsOfAnUnknownTokenAndNoName() {
         val rows = solanaRows(review("spl-compute-transfer-checked"))
 
-        assertEquals("Token Transfer" to "2 of an unknown token", rows.first { it.first == "Token Transfer" })
+        assertEquals("Token Transfer" to "2 of an unknown token (6 decimals)", rows.first { it.first == "Token Transfer" })
         assertEquals("Token" to "Unknown token", rows.first { it.first == "Token" })
         assertEquals("Mint" to SolanaSplFixtures.USDC, rows.first { it.first == "Mint" })
     }
