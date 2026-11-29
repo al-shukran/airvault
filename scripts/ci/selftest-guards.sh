@@ -7,6 +7,7 @@
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493)
 #   close-refresh-pr.sh          the refresh pull request is closed and the comment posted once (#1396, #1443)
 #   gradle-needed.sh             Gradle runs for a build input, a diff that fails or an empty list, and is skipped for docs and CI scripts
+#   islands-needed.sh            Kani runs for a change under islands/, a diff that fails or an empty base, and is skipped otherwise
 #   run-step.sh require_unit_tests  every module has a *Test.kt under src/test/java or src/test/kotlin, not under resources (#1625)
 #
 # Usage: scripts/ci/selftest-guards.sh
@@ -850,10 +851,26 @@ expect_gradle true "a licence file" licenses/THIRD-PARTY-NOTICES.txt
 expect_gradle true "gradle.properties" gradle.properties
 expect_gradle true "the root build file" build.gradle.kts
 expect_gradle true "the wrapper script" gradlew
+expect_gradle true "a file of the Rust islands" islands/src/fee.rs
 expect_gradle true "an empty list"
 expect_gradle true "an empty line" ""
 [ "$("$gradle_needed" 0000000000000000000000000000000000000001 2>/dev/null)" = true ] || fail "gradle-needed.sh did not run Gradle when the diff failed"
 [ "$("$gradle_needed" 2>/dev/null)" = true ] || fail "gradle-needed.sh did not run Gradle with no base commit"
+
+# --- islands-needed.sh: Kani runs when a file under islands/ changed, and when the base or the diff cannot be trusted.
+islands_needed=$root/scripts/ci/islands-needed.sh
+expect_kani() {
+    # expect_kani <true|false> <name> <changed file>...
+    local want=$1 name=$2 got
+    shift 2
+    got=$(printf '%s\n' "$@" | "$islands_needed" --files 2>/dev/null) || got="the script failed"
+    [ "$got" = "$want" ] || fail "islands-needed.sh said '$got' for $name, not $want"
+}
+expect_kani true "a file of the islands" islands/src/fee.rs islands/Cargo.lock
+expect_kani false "no file of the islands" app/src/main/java/app/lensly/Foo.kt scripts/ci/run-step.sh
+expect_kani false "an empty list"
+[ "$("$islands_needed" 0000000000000000000000000000000000000001 2>/dev/null)" = true ] || fail "islands-needed.sh did not run Kani when the diff failed"
+[ "$("$islands_needed" 2>/dev/null)" = true ] || fail "islands-needed.sh did not run Kani with no base commit"
 
 if [ "$failed" -ne 0 ]; then
     exit 1

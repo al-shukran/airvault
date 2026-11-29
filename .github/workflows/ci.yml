@@ -1,8 +1,8 @@
 name: ci
 
 # The blocking gate for pull requests and master: one job, `pr-ok`, the single required check. Its steps run in order, cheapest
-# first, and the job stops at the first failing step: DCO, the static guards (no Gradle), the secrets scan, dependency review,
-# the dependency cache, the manifest guards, compile, the unit tests, then the fuzz seed replays. A pull request that changes no
+# first, and the job stops at the first failing step: DCO, the static guards (no Gradle), Kani when islands/ changed, the secrets scan,
+# dependency review, the dependency cache, the manifest guards, compile, the unit tests, then the fuzz seed replays. A pull request that changes no
 # Kotlin or Android build input (scripts/ci/gradle-needed.sh) skips every Gradle step, at step level: the job itself always runs.
 # One job per pull request keeps the load predictable: 15 open pull requests hold at most 15 runners, under the account's 20-job ceiling.
 # Lint, screenshot goldens, the APK and androidTest compile, the R8 build, OWASP, real fuzzing and the emulator runs are in
@@ -84,6 +84,30 @@ jobs:
       # No Gradle: bash -n on every script, the test-network, mnemonic, cleartext and workflow guards, and the guard self-test.
       - name: Static guards
         run: scripts/ci/run-step.sh static
+
+      # Kani proves the Bitcoin fee island (islands/src/fee.rs) for every input. It runs only when a file under islands/ changed against
+      # the base (scripts/ci/islands-needed.sh). A push compares with the commit it replaces, and any doubt runs the proof.
+      - name: Decide whether Kani runs
+        id: kani-scope
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: echo "islands=$(scripts/ci/islands-needed.sh "$BASE_SHA")" >> "$GITHUB_OUTPUT"
+
+      # Kani is cached by its version. A hit restores the install; a miss installs it in the Kani step (scripts/ci/run-step.sh kani).
+      - name: Restore Kani
+        id: kani-cache
+        if: steps.kani-scope.outputs.islands == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.kani
+            ~/.cargo/bin/cargo-kani
+            ~/.cargo/bin/kani*
+          key: kani-0.68.0-${{ runner.os }}
+
+      - name: Kani
+        if: steps.kani-scope.outputs.islands == 'true'
+        run: scripts/ci/run-step.sh kani
 
       # gitleaks CLI instead of gitleaks-action: the action v3 requires a license key for organization repositories
       # (GITLEAKS_LICENSE), and this repository has none. The tarball is checked against the SHA-256 published with the release.

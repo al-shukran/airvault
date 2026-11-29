@@ -13,7 +13,7 @@ Run from the repo root. These wrap the Gradle commands in the guideline.
 
 | Command | What it runs |
 |---|---|
-| `scripts/ci/run-step.sh <step>` | One CI step. The gate (`ci.yml`) runs `static`, `manifest`, `compile`, `unit` and `fuzz` in that order; nightly runs `lint`, `apk` and `android-tests`. `resolve` is the online dependency fetch the others need first. |
+| `scripts/ci/run-step.sh <step>` | One CI step. The gate (`ci.yml`) runs `static`, `kani` (only when `islands/` changed), `manifest`, `compile`, `unit` and `fuzz` in that order; nightly runs `lint`, `apk` and `android-tests`. `resolve` is the online dependency fetch the others need first. |
 | `scripts/ci/run-extended.sh <kind>` | One nightly layer. Kinds: `instrumented`, `e2e`, `screenshot-testing`, `perf`, `security`, `fuzz`. |
 | `scripts/ci/fuzz-nightly.sh` | Jazzer targets, 15 min each. Slow: CI only. |
 | `scripts/ci/benchmark-gate.sh <result.json>` | Compares a benchmark result against the reference-device baseline; fails past 10% regression. `--record` rewrites the baseline. |

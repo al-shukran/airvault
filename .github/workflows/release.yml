@@ -85,6 +85,11 @@ jobs:
             echo "module=$module"
           } >> "$GITHUB_OUTPUT"
 
+      # The islands (islands/) are packaged into the APK, so the Android targets are added before Gradle. Run in islands/, where
+      # rust-toolchain.toml pins the toolchain: rustup reads the pin from the working directory.
+      - name: Rust targets for the islands
+        run: cd islands && rustup target add aarch64-linux-android x86_64-linux-android
+
       # The release build type has no signingConfig, so this APK is unsigned. The sign job signs it.
       - name: Build the release APK with R8
         env:
