@@ -15,10 +15,13 @@ import app.airvault.core.model.Review
 import app.airvault.core.model.checked
 import app.lensly.core.ur.PathStep
 import fr.acinq.bitcoin.Base58
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.junit.Test
@@ -91,9 +94,31 @@ class SolanaSignedBytesFromReviewTest {
         }
     }
 
+    /**
+     * Pins the claim the read-only signer exclusion rests on. A constructed TransferChecked has two signers: the payer, and the authority,
+     * which TransferChecked does not write. Flipping the authority from writable to read-only changes the signed bytes, and the rows stay
+     * identical, because the header count that encodes the flip is not shown. The exclusion is what covers it.
+     */
+    @Test
+    fun flippingAWritableSignerToReadOnlyLeavesTheRowsIdentical() {
+        val writable = transferChecked(readOnlySigners = 0)
+        val readOnly = transferChecked(readOnlySigners = 1)
+        val original = reviewOf(writable)
+        val flipped = reviewOf(readOnly)
+        assertTrue(original.instructions.single() is SolanaInstruction.TokenTransferChecked, "the fixture is a TransferChecked")
+        assertFalse(writable.contentEquals(readOnly), "the flip changes the signed bytes")
+        assertEquals(original.toReview().facts, flipped.toReview().facts, "a flipped signer changes the facts")
+        assertEquals(original.toReview().sections, flipped.toReview().sections, "a flipped signer changes the rows")
+        assertEquals(original.toReview().summary, flipped.toReview().summary, "a flipped signer changes the summary")
+        assertTrue(
+            flipped.toReview().coverage.excluded.containsKey(FieldPath("solana.numReadonlySignedAccounts")),
+            "the read-only signer count is excluded, not shown",
+        )
+    }
+
     /** The review of a fixture, or null when the review refuses it for the reason [refused] names. */
     private fun reviewed(name: String): SolanaRequestReview? =
-        when (val outcome = SolanaRequestCheck.check(request(name), listOf(payer))) {
+        when (val outcome = SolanaRequestCheck.check(request(SolanaVectors[name]), listOf(payer))) {
             is SolanaRequestCheck.Result.Ok -> outcome.review
             is SolanaRequestCheck.Result.Refused -> {
                 assertEquals(refused[name], outcome.reason, "$name is refused for another reason")
@@ -101,15 +126,50 @@ class SolanaSignedBytesFromReviewTest {
             }
         }
 
-    private fun request(name: String) = SolSignRequest(
+    private fun request(signData: ByteArray) = SolSignRequest(
         requestId = null,
-        signData = SolanaVectors[name],
+        signData = signData,
         derivationPath = listOf(PathStep(44, true), PathStep(501, true), PathStep(0, true)),
         sourceFingerprint = null,
         address = null,
         origin = null,
         signType = SolSignType.TRANSACTION,
     )
+
+    /** The review of signed bytes that the review accepts, for the payer's account. */
+    private fun reviewOf(signData: ByteArray): SolanaRequestReview =
+        assertIs<SolanaRequestCheck.Result.Ok>(SolanaRequestCheck.check(request(signData), listOf(payer))).review
+
+    /**
+     * A 1.5 USDC TransferChecked from the source token account to the destination, signed by the payer and by the authority. [readOnlySigners]
+     * is the header's count of read-only signers: 0 makes the authority writable, 1 makes it read-only. Only that count differs between them.
+     */
+    private fun transferChecked(readOnlySigners: Int): ByteArray {
+        val amount = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(1_500_000L).array()
+        return SolanaTestEncoder.encode(
+            v0 = false,
+            numRequiredSignatures = 2,
+            numReadonlySigned = readOnlySigners,
+            numReadonlyUnsigned = 2,
+            keys = listOf(
+                payer,
+                Base58.decode(SolanaVectors.OWNER),
+                Base58.decode(SolanaVectors.SOURCE),
+                Base58.decode(SolanaVectors.ATA_DST),
+                Base58.decode(SolanaVectors.USDC),
+                Base58.decode(SolanaVectors.TOKEN),
+            ),
+            recentBlockhash = Base58.decode(SolanaVectors.BLOCKHASH),
+            instructions = listOf(
+                SolanaTestEncoder.Compiled(
+                    programIndex = 5,
+                    accountIndices = listOf(2, 4, 3, 1),
+                    data = byteArrayOf(12) + amount + byteArrayOf(6),
+                ),
+            ),
+            lookups = emptyList(),
+        )
+    }
 
     /** Every path a row shows or an exclusion names. */
     private fun Review.coveredFields(): Set<FieldPath> =

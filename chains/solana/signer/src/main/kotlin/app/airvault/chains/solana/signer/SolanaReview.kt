@@ -555,14 +555,17 @@ private fun decodedFieldsOf(instruction: SolanaInstruction): Set<FieldPath> = bu
     }
 }
 
-/** The reason for the header counts, the account roles and the writable flags: they decide only whether an account may be modified. */
+/**
+ * The reason for the header counts, the account roles and the writable flags. They decide only whether an account may be written. The
+ * decoded programs never branch on the flag, so another flag makes the transaction fail or leaves its effect unchanged.
+ */
 private const val ROLE_REASON =
-    "decide only whether the transaction may modify an account; the shown program, data and account order decide where value goes; " +
-        "a wrong flag makes it fail, not redirect"
+    "these decide only whether an account may be written; the shown program, data and accounts decide what each instruction does, " +
+        "so another flag either makes the transaction fail or leaves its effect unchanged; it cannot change where value goes"
 
-/** The reason for the key table and the indices: each key is shown by address in its row, and the order only encodes which key a row names. */
+/** The reason for the key table and the indices: each key is shown by its row or excluded under its own reason. */
 private const val KEY_ORDER_REASON =
-    "each key is shown by address in its row; the table order and the indices only encode which key a row names"
+    "each key is shown by address in its row or is excluded under its own reason; the order only encodes which key a row names"
 
 /** The reason for the version byte: a v0 message with no lookups means the same as a legacy one, and its lookups are shown in their rows. */
 private const val VERSION_REASON = "same meaning, encoding only: a v0 message names its lookup tables in its rows"
