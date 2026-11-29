@@ -622,13 +622,25 @@ class EvmReviewTest {
 
         assertEquals("Sign Message", review.title)
         val message = review.sections.single { it.heading == "Message" }.rows
-        assertEquals("hello", message.single { it.label == "Message" }.value.text())
+        assertEquals("hello", message.single { it.label == "Message (Text)" }.value.text())
         assertEquals("5 characters, 5 bytes", message.single { it.label == "Size" }.value.text())
         assertTrue(review.facts.isEmpty())
         // The request names a chain, so the review also says the signature is valid on every chain.
         assertEquals(listOf("evm.personal-message", "evm.personal-message.chain"), review.warnings.map { it.code })
         assertEquals(listOf(Danger.CAUTION, Danger.CAUTION), review.warnings.map { it.level })
     }
+
+    /** The text "0x00" and the bytes 0x00 both read "0x00": the row label is the only thing that tells them apart. */
+    @Test
+    fun aPersonalMessageTextThatLooksLikeHexIsLabelledDifferentlyFromItsBytes() {
+        assertEquals(listOf("Message (Text)" to "0x00"), messageRows("0x00".toByteArray()))
+        assertEquals(listOf("Message (Hex)" to "0x00"), messageRows(byteArrayOf(0)))
+    }
+
+    private fun messageRows(signData: ByteArray): List<Pair<String, String>> =
+        reviewOf(personalParsed(signData)).sections.single { it.heading == "Message" }.rows
+            .filter { it.label.startsWith("Message (") }
+            .map { it.label to it.value.text() }
 
     @Test
     fun aPersonalMessageThatNamesNoChainShowsNoNetworkAndSaysItIsNotBoundToOne() {
@@ -648,7 +660,7 @@ class EvmReviewTest {
         assertEquals("Sign Message", review.title)
         assertEquals(ChainId("eip155:1"), review.chain)
         assertEquals(NetworkLabel("Any Chain", testnet = false, detail = null), review.network)
-        assertEquals("hello", review.sections.single { it.heading == "Message" }.rows.single { it.label == "Message" }.value.text())
+        assertEquals("hello", review.sections.single { it.heading == "Message" }.rows.single { it.label == "Message (Text)" }.value.text())
         val chainWarning = review.warnings.single { it.code == "evm.personal-message.chain" }
         assertEquals(Danger.CAUTION, chainWarning.level)
         assertEquals(
@@ -1338,7 +1350,7 @@ class EvmReviewTest {
     fun aPersonalMessageThatIsNotReadableTextShowsItsBytes() {
         val rows = reviewOf(personalParsed(byteArrayOf(0xff.toByte(), 0xfe.toByte(), 0x00))).sections.single { it.heading == "Message" }.rows
 
-        assertEquals("0xfffe00", rows.single { it.label == "Message" }.value.text())
+        assertEquals("0xfffe00", rows.single { it.label == "Message (Hex)" }.value.text())
         assertEquals("3 bytes", rows.single { it.label == "Size" }.value.text())
     }
 

@@ -151,7 +151,7 @@ internal val sampleMessageReview = Review(
         ReviewSection(
             "Message",
             listOf(
-                ReviewRow("Message", DisplayValue.Message("Sign in to Lensly on 11 Nov 2026"), null),
+                ReviewRow("Message (Text)", DisplayValue.Message("Sign in to Lensly on 11 Nov 2026"), null),
                 ReviewRow("Size", DisplayValue.Text("32 characters, 32 bytes"), null),
             ),
         ),
