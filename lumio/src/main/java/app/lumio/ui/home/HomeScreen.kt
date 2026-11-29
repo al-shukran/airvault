@@ -31,6 +31,7 @@ import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
 import app.lumio.ui.kit.ClearAirPrimaryButton
 import app.lumio.ui.kit.ClearAirTextAction
+import app.lumio.ui.kit.RowStack
 import app.lumio.watchlist.WatchedAsset
 import app.lumio.watchlist.WatchlistSort
 
@@ -118,55 +119,57 @@ fun HomeScreen(
     logo: @Composable (WatchlistRow) -> Unit = { AssetDisc(it.icon) },
 ) {
     val palette = LocalClearAirPalette.current
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = ACTIONS_TOP).padding(vertical = ACTIONS_BAND),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(ACTIONS_GAP, Alignment.CenterHorizontally),
-    ) {
-        ClearAirPrimaryButton(text = "Send", onClick = onSend, modifier = Modifier.width(SEND_WIDTH), icon = ClearAirGlyph.SEND, fullWidth = false, labelStyle = ClearAirType.button)
-        ClearAirTextAction(text = "Receive", onClick = onReceive, icon = ClearAirGlyph.RECEIVE, modifier = Modifier.padding(horizontal = TEXT_ACTION_SIDE))
-    }
-    notice?.let { Text(text = it, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter), style = ClearAirType.body, color = palette.rose) }
-    if (rows == null) return
-    if (rows.isEmpty()) {
-        EmptyWatchlist(onAdd = onAdd, onRestore = onRestore)
-        return
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = HEADER_TOP, bottom = HEADER_BOTTOM)
-            .height(HEADER_LINE),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ClearAirEyebrow(text = "Watchlist · ${rows.size}", top = 0.dp, bottom = 0.dp, modifier = Modifier.weight(1f).offset(y = HEADER_LABEL_DROP))
-        HeaderAction(text = sort.label, glyph = ClearAirGlyph.SORT, glyphFirst = false, onClick = onSort)
-        Spacer(Modifier.width(HEADER_GAP))
-        HeaderAction(text = "Add", glyph = ClearAirGlyph.PLUS, glyphFirst = true, onClick = onAdd)
-    }
-    val valueWidth = valueColumnWidth(rows.map { it.priceUsd }, rows.map { it.change24hPct })
-    rows.forEachIndexed { index, row ->
-        WatchlistAssetRow(
-            name = row.name,
-            ticker = row.ticker,
-            price = row.priceUsd,
-            change = row.change24hPct,
-            ticks = row.ticks,
-            logo = { logo(row) },
-            onClick = { onOpen(row.asset) },
-            divider = index > 0,
-            prices = !testnet,
-            valueWidth = valueWidth,
-        )
-    }
-    AddToWatchlistRow(onClick = onAdd)
-    footnote?.let {
-        Text(
-            text = it,
-            style = ClearAirType.small.whole(),
-            color = palette.ink2,
-            modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = FOOTNOTE_TOP, bottom = FOOTNOTE_BOTTOM),
-        )
+    RowStack(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = ACTIONS_TOP).padding(vertical = ACTIONS_BAND),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(ACTIONS_GAP, Alignment.CenterHorizontally),
+        ) {
+            ClearAirPrimaryButton(text = "Send", onClick = onSend, modifier = Modifier.width(SEND_WIDTH), icon = ClearAirGlyph.SEND, fullWidth = false, labelStyle = ClearAirType.button)
+            ClearAirTextAction(text = "Receive", onClick = onReceive, icon = ClearAirGlyph.RECEIVE, modifier = Modifier.padding(horizontal = TEXT_ACTION_SIDE))
+        }
+        notice?.let { Text(text = it, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter), style = ClearAirType.body, color = palette.rose) }
+        if (rows == null) return@RowStack
+        if (rows.isEmpty()) {
+            EmptyWatchlist(onAdd = onAdd, onRestore = onRestore)
+            return@RowStack
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = HEADER_TOP, bottom = HEADER_BOTTOM)
+                .height(HEADER_LINE),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ClearAirEyebrow(text = "Watchlist · ${rows.size}", top = 0.dp, bottom = 0.dp, modifier = Modifier.weight(1f).offset(y = HEADER_LABEL_DROP))
+            HeaderAction(text = sort.label, glyph = ClearAirGlyph.SORT, glyphFirst = false, onClick = onSort)
+            Spacer(Modifier.width(HEADER_GAP))
+            HeaderAction(text = "Add", glyph = ClearAirGlyph.PLUS, glyphFirst = true, onClick = onAdd)
+        }
+        val valueWidth = valueColumnWidth(rows.map { it.priceUsd }, rows.map { it.change24hPct })
+        rows.forEachIndexed { index, row ->
+            WatchlistAssetRow(
+                name = row.name,
+                ticker = row.ticker,
+                price = row.priceUsd,
+                change = row.change24hPct,
+                ticks = row.ticks,
+                logo = { logo(row) },
+                onClick = { onOpen(row.asset) },
+                divider = index > 0,
+                prices = !testnet,
+                valueWidth = valueWidth,
+            )
+        }
+        AddToWatchlistRow(onClick = onAdd)
+        footnote?.let {
+            Text(
+                text = it,
+                style = ClearAirType.small.whole(),
+                color = palette.ink2,
+                modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = FOOTNOTE_TOP, bottom = FOOTNOTE_BOTTOM),
+            )
+        }
     }
 }
 

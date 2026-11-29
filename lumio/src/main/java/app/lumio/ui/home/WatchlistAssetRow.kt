@@ -38,6 +38,7 @@ import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
+import app.lumio.ui.kit.designedHeight
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -177,6 +178,7 @@ private fun WatchRow(
     val palette = LocalClearAirPalette.current
     Row(
         modifier = modifier
+            .designedHeight(ROW_HEIGHT)
             .fillMaxWidth()
             .drawBehind {
                 if (divider) {

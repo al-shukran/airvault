@@ -6,9 +6,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -22,8 +23,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +50,8 @@ import app.lumio.ui.kit.ClearAirDisc
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
 import app.lumio.ui.kit.ClearAirPageTopBar
+import app.lumio.ui.kit.RowStack
+import app.lumio.ui.kit.designedHeight
 import app.lumio.watchlist.WatchedAsset
 import java.text.NumberFormat
 import java.util.Locale
@@ -154,21 +155,19 @@ fun WatchlistPicker(
         ClearAirPageTopBar(title = "Add to Watchlist", backLabel = "Home", onBack = onBack, onLock = onLock)
         SearchField(query = query, onQuery = onQuery, placeholder = "Name or ticker")
         notice?.let { Text(text = it, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter), style = ClearAirType.body, color = palette.rose) }
-        LazyColumn(modifier = Modifier.fillMaxWidth()) {
-            item(key = "label") {
-                Text(
-                    text = label.uppercase(),
-                    style = LABEL,
-                    color = palette.ink2,
-                    modifier = Modifier
-                        .padding(start = ClearAirSpacing.gutter, top = 18.dp, end = ClearAirSpacing.gutter, bottom = ClearAirSpacing.xxs)
-                        .offset(y = LABEL_DROP),
-                )
-            }
+        RowStack(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            Text(
+                text = label.uppercase(),
+                style = LABEL,
+                color = palette.ink2,
+                modifier = Modifier
+                    .padding(start = ClearAirSpacing.gutter, top = 18.dp, end = ClearAirSpacing.gutter, bottom = ClearAirSpacing.xxs)
+                    .offset(y = LABEL_DROP),
+            )
             if (loading) {
-                items(LOADING_ROWS) { index -> LoadingRow(divider = index > 0) }
+                repeat(LOADING_ROWS) { index -> LoadingRow(divider = index > 0) }
             }
-            itemsIndexed(rows, key = { _, row -> row.asset.toString() }) { index, row ->
+            rows.forEachIndexed { index, row ->
                 PickerRowItem(row = row, divider = index > 0, image = image, onToggle = { onToggle(row.asset) })
             }
         }
@@ -188,6 +187,7 @@ private fun RowFrame(divider: Boolean, modifier: Modifier = Modifier, content: @
     val inset = ClearAirSpacing.gutter + DISC + ClearAirSpacing.sm
     Row(
         modifier = modifier
+            .designedHeight(ROW_HEIGHT)
             .fillMaxWidth()
             .drawBehind {
                 if (divider) {
