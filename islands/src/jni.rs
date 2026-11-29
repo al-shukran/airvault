@@ -3,13 +3,13 @@
 //! method `app.airvault.core.islands.Islands.<method>`, so its first two arguments are the JNI environment and the class.
 //!
 //! `keyScopeAllows` is the exception to "the same name": it copies its two arrays out of the JVM, through the JNI function table, and
-//! passes them to `scope::allows`.
+//! passes them to `scope::allows`. `cborCheck` copies its byte array the same way and passes it to `cbor::check`.
 use core::ffi::c_void;
 
 #[no_mangle]
 pub extern "system" fn Java_app_airvault_core_islands_Islands_btcFeeWarnings(
-    _env: *mut core::ffi::c_void,
-    _class: *mut core::ffi::c_void,
+    _env: *mut c_void,
+    _class: *mut c_void,
     rate: i32,
     share: i32,
     fee: i64,
@@ -70,14 +70,37 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_keyScopeAll
     crate::scope::allows(curve as u32, &path, &scopes) as u8
 }
 
+/// The `cborCheck` export: the canonical check of the item that fills `bytes` (see `cbor::check`). `strict_key_order` is a `jboolean`.
+///
+/// # Safety
+///
+/// The JVM calls this with a live JNI environment, a class reference and array references of the calling thread.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_cborCheck(
+    env: *mut c_void,
+    _class: *mut c_void,
+    bytes: *mut c_void,
+    max_depth: i32,
+    max_items: i32,
+    strict_key_order: u8,
+) -> i32 {
+    let (Ok(max_depth), Ok(max_items)) = (u32::try_from(max_depth), u32::try_from(max_items)) else {
+        return crate::cbor::BAD_ARGUMENT as i32;
+    };
+    let input = copy_bytes(env, bytes);
+    crate::cbor::check(&input, max_depth, max_items, strict_key_order != 0) as i32
+}
+
 /// The slots of the JNI function table (JNINativeInterface) that the export calls, counted from 0 as the JNI specification numbers them.
 const GET_ARRAY_LENGTH: usize = 171;
 const GET_INT_ARRAY_REGION: usize = 203;
 const GET_LONG_ARRAY_REGION: usize = 204;
+const GET_BYTE_ARRAY_REGION: usize = 200;
 
 type ArrayLengthFn = unsafe extern "system" fn(*mut c_void, *mut c_void) -> i32;
 type IntArrayRegionFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, i32, *mut i32);
 type LongArrayRegionFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, i32, *mut i64);
+type ByteArrayRegionFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, i32, *mut i8);
 
 /// The function in slot `index` of the JNI function table of `env`, as the function type `F`.
 ///
@@ -118,4 +141,19 @@ unsafe fn copy_longs(env: *mut c_void, array: *mut c_void) -> Option<Vec<u64>> {
     let mut elements = vec![0i64; usize::try_from(length).ok()?];
     function::<LongArrayRegionFn>(env, GET_LONG_ARRAY_REGION)(env, array, 0, length, elements.as_mut_ptr());
     Some(elements.into_iter().map(|element| element as u64).collect())
+}
+
+/// The elements of a Java `byte[]`, as bit patterns. A null reference has none.
+///
+/// # Safety
+///
+/// `env` is a live JNI environment, and `array` is null or a live `byte[]` reference of the calling thread.
+unsafe fn copy_bytes(env: *mut c_void, array: *mut c_void) -> Vec<u8> {
+    if array.is_null() {
+        return Vec::new();
+    }
+    let length = function::<ArrayLengthFn>(env, GET_ARRAY_LENGTH)(env, array);
+    let mut elements = vec![0i8; usize::try_from(length).unwrap_or(0)];
+    function::<ByteArrayRegionFn>(env, GET_BYTE_ARRAY_REGION)(env, array, 0, length, elements.as_mut_ptr());
+    elements.into_iter().map(|element| element as u8).collect()
 }

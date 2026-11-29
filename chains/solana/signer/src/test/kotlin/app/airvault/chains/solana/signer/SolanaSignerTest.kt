@@ -155,7 +155,8 @@ class SolanaSignerTest {
         if (requestId != null) fields += Cbor.Uint(1L) to Cbor.Tagged(37, Cbor.Bytes(requestId))
         if (address != null) fields += Cbor.Uint(4L) to Cbor.Bytes(address)
         if (cluster != null) fields += Cbor.Uint(7L) to Cbor.Text(cluster)
-        return Cbor.encode(Cbor.Dict(fields))
+        // The keys are written in ascending order, as every producer writes them, so the request is canonical.
+        return Cbor.encode(Cbor.Dict(fields.sortedBy { (it.first as Cbor.Uint).value }))
     }
 
     private companion object {

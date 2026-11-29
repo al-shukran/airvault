@@ -93,7 +93,7 @@ class AlgoSignRequest(
             }
 
         private fun parse(urCbor: ByteArray): AlgoSignRequest {
-            val fields = fieldsOf(Cbor.decode(urCbor))
+            val fields = fieldsOf(Cbor.decode(urCbor, strictKeyOrder = true))
 
             val requestId = requestIdOf(fields[1L] ?: malformed("requestId is missing"))
 

@@ -178,6 +178,15 @@ class PairingCodecTest {
         assertTrue(refusalOf { PairingCodec.encode(payload, null) }.contains("group"))
     }
 
+    // #659: an Address Book entry with a label was written as keys 1, 2, 3, 5, 4. Its keys are written in ascending order now.
+    @Test
+    fun anAddressBookEntryIsWrittenWithItsKeysInAscendingOrder() {
+        val payload = RealisticPairing.payload().copy(addressBook = listOf(entry(0)))
+        val envelope = Cbor.decode(PairingCodec.encode(payload, null)) as Cbor.Dict
+        val body = (envelope.entries.first { (key, _) -> (key as Cbor.Uint).value == 7L }.second as Cbor.Bytes).value
+        Cbor.decode(body, strictKeyOrder = true)
+    }
+
     @Test
     fun aBookOfMoreThanTheCapIsRefusedByTheEncoder() {
         val payload = RealisticPairing.payload().copy(addressBook = List(PairingCodec.MAX_ADDRESS_BOOK + 1) { entry(it) })
