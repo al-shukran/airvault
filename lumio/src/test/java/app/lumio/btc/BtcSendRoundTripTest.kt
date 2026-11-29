@@ -22,6 +22,7 @@ import fr.acinq.bitcoin.Satoshi
 import fr.acinq.bitcoin.TxOut
 import fr.acinq.bitcoin.psbt.Input
 import fr.acinq.bitcoin.psbt.Psbt
+import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -170,6 +171,47 @@ class BtcSendRoundTripTest {
         val (account, coin) = funded(ScriptType.NATIVE_SEGWIT)
         val plan = planOf(account, coin)
         assertFailsWith<IllegalArgumentException> { BtcSend.signed(plan, URDecoder.decode(BtcPsbt.encodeUr(plan.psbt))) }
+    }
+
+    private val pairingCases = 200
+
+    /**
+     * P4 for Lumio's Bitcoin answer. The answer is accepted only when its inputs spend the stored account's coin under the request the plan made. For
+     * every seed the answer is signed by another account over that account's own script on the planned coin, or it answers another request. Each is refused.
+     */
+    @Test
+    fun aSignatureWithoutItsPairingIsRefusedForEverySeed() {
+        val (account, coin) = funded(ScriptType.NATIVE_SEGWIT)
+        val plan = planOf(account, coin)
+        val real = coin.previous.txOut[0]
+        for (seed in 0 until pairingCases) {
+            val random = Random(seed)
+            val other = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1 + random.nextInt(3))
+            val otherScript = BtcFixtures.funding(other, 0, 0, real.amount.sat).txOut[0].publicKeyScript
+            val request = BtcFixtures.psbt(listOf(BtcFixtures.Spend(coin.previous, other, 0, 0)), plan.tx.txOut, withPreviousTransaction = false)
+            val forged = withPreviousOutput(request, TxOut(real.amount, otherScript))
+            val otherSigner = BtcFixtures.signerOf(other, PairFixtures.seed, inputPolicy = InputVerificationPolicy.SEGWIT_WITNESS_UTXO_WITH_WARNING)
+            val anotherAccount = URDecoder.decode(otherSigner.sign(forged, unverifiedAmountsConfirmed = true).ur)
+            val anotherRequest = planOf(account, coin, amount = 30_000L + 1 + random.nextInt(5_000))
+            val answerToAnotherRequest = URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(anotherRequest.psbt).ur)
+            try {
+                for ((case, answer) in listOf("another account" to anotherAccount, "another request" to answerToAnotherRequest)) {
+                    val refusal = assertFailsWith<IllegalArgumentException>(case) { BtcSend.signed(plan, answer) }
+                    assertEquals("This signature is for a different transaction.", refusal.message, case)
+                }
+            } catch (failure: AssertionError) {
+                throw AssertionError("The pairing property failed at seed $seed: ${failure.message}", failure)
+            }
+        }
+    }
+
+    /** The unaltered answer of the stored account, for the plan's own request, is accepted and finalizes, so the property above is not vacuous. */
+    @Test
+    fun theUnalteredAnswerOfItsPairingIsAcceptedAsTheControl() {
+        val (account, coin) = funded(ScriptType.NATIVE_SEGWIT)
+        val plan = planOf(account, coin)
+        val answer = URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(plan.psbt).ur)
+        assertTrue(BtcFixtures.verifies(BtcSend.signed(plan, answer), listOf(coin.previous.txOut[0])))
     }
 
     @Test
