@@ -119,7 +119,7 @@ fun ClearAirRow(
                     text = title,
                     style = titleStyle,
                     color = if (destructive) palette.rose else palette.ink,
-                    modifier = Modifier.weight(1f, fill = false).spokenMint(title),
+                    modifier = Modifier.weight(1f, fill = false).spokenMint(title).offset(y = -titleLift),
                 )
                 if (index != null) {
                     Text(text = index, style = INDEX, color = palette.ink2, maxLines = 1, modifier = Modifier.padding(start = ClearAirSpacing.xxs))
@@ -128,7 +128,7 @@ fun ClearAirRow(
                     ClearAirTag(text = tag, modifier = Modifier.padding(start = 6.dp))
                 }
             }
-            val descriptionModifier = if (lineBox) Modifier.offset { IntOffset(0, LINE_BOX_DESCRIPTION_NUDGE.toPx().toInt()) } else Modifier
+            val descriptionModifier = (if (lineBox) Modifier.offset { IntOffset(0, LINE_BOX_DESCRIPTION_NUDGE.toPx().toInt()) } else Modifier).offset(y = -descriptionLift)
             if (descriptionLine != null) {
                 Row(modifier = descriptionModifier, verticalAlignment = Alignment.CenterVertically, content = descriptionLine)
             } else if (description != null) {

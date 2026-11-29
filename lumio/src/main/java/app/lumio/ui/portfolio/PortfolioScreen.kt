@@ -157,6 +157,8 @@ fun PortfolioScreen(
                     trailing = { RowValue(row = row, shown = showBalance, zone = zone, nowMs = nowMs) },
                     divider = index > 0,
                     lineBox = true,
+                    titleLift = TITLE_LIFT,
+                    descriptionLift = DETAIL_LIFT,
                 )
             }
             if (listed.isEmpty() && rows.isNotEmpty()) HiddenSmallLine(count = rows.size, onShow = { showSmall = true })
@@ -396,11 +398,12 @@ private fun RowValue(row: PortfolioRow, shown: Boolean, zone: ZoneId, nowMs: Lon
             style = ClearAirType.rowValue.inLineBox(),
             color = if (staleAsOfMs == null) palette.ink else palette.ink2,
             textAlign = TextAlign.End,
+            modifier = Modifier.offset(y = -VALUE_LIFT),
         )
         val change = row.change24h?.let(PortfolioFormat::change)
         val asOf = staleAsOfMs?.let { PortfolioFormat.asOf(it, nowMs, zone) }
         val note = listOfNotNull(change, asOf).joinToString(" · ")
-        if (note.isNotEmpty()) Text(text = note, style = ROW_CHANGE, color = palette.ink2, textAlign = TextAlign.End)
+        if (note.isNotEmpty()) Text(text = note, style = ROW_CHANGE, color = palette.ink2, textAlign = TextAlign.End, modifier = Modifier.offset(y = -VALUE_LIFT))
     }
 }
 
@@ -562,6 +565,15 @@ private val BADGE_OFFSET = 22.dp
 
 /** The chain dots sit 2 dp higher than the row centres them, as the frame has them. */
 private val CHAIN_DOTS_LIFT = (-2).dp
+
+/**
+ * The mock's browser sets a row's name, the line under it, and its value and change a little higher in their lines than Compose does, measured on its PNGs at
+ * 1 and 2 px per dp. An offset is rounded to whole pixels: the name and the value move 1 dp, one pixel at density 1 and two at 2, and the line under the name
+ * moves 1.4 dp, one pixel at density 1 and three at 2.
+ */
+private val TITLE_LIFT = 1.dp
+private val DETAIL_LIFT = 1.4.dp
+private val VALUE_LIFT = 1.dp
 
 /** The compass of the All Chains row, drawn at 19 dp as a list row's glyph. */
 private val COMPASS = 19.dp
