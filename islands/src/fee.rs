@@ -88,4 +88,26 @@ mod proofs {
         let low_mask = warnings(rate, share, low, paid, vsize);
         let high_mask = warnings(rate, share, high, paid, vsize);
         assert_eq!(low_mask & !high_mask, 0);
-    }}
+    }
+
+    /// INV-4, the rate limit. The product that the rate rule compares is monotone in the limit: for `v > 0` and `r1 <= r2`,
+    /// `(r2 - r1) * v >= 0`, so `r1 * v <= r2 * v`. It has one product, so the solver never relates two multipliers.
+    #[kani::proof]
+    fn rate_limit_product_monotone() {
+        let (r1, r2): (i32, i32) = (kani::any(), kani::any());
+        let v: i64 = kani::any();
+        kani::assume(r1 <= r2);
+        kani::assume(v > 0);
+        assert!((i128::from(r2) - i128::from(r1)) * i128::from(v) >= 0);
+    }
+
+    /// INV-4, the share limit: the same lemma for `s1 <= s2` and `paid > 0`, giving `s1 * paid <= s2 * paid`.
+    #[kani::proof]
+    fn share_limit_product_monotone() {
+        let (s1, s2): (i32, i32) = (kani::any(), kani::any());
+        let paid: i64 = kani::any();
+        kani::assume(s1 <= s2);
+        kani::assume(paid > 0);
+        assert!((i128::from(s2) - i128::from(s1)) * i128::from(paid) >= 0);
+    }
+}

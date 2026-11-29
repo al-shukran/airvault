@@ -1,6 +1,11 @@
 //! The JNI exports of the islands: the only code that sees the Java side. They decide nothing. Each export passes its values to the
 //! island function of the same name and returns the answer. The symbol is `Java_<package>_<class>_<method>` for a static native method
 //! of `app.airvault.core.islands.Islands`, so the first two arguments are the JNI environment and the class. A `jboolean` is a `u8`.
+//!
+//! `keyScopeAllows` is the exception to "the same name": it copies its two arrays out of the JVM, through the JNI function table, and
+//! passes them to `scope::allows`.
+use core::ffi::c_void;
+
 #[no_mangle]
 pub extern "system" fn Java_app_airvault_core_islands_Islands_btcFeeWarnings(
     _env: *mut core::ffi::c_void,
@@ -73,4 +78,74 @@ pub extern "system" fn Java_app_airvault_core_islands_Islands_nextFailures(
     previous: i32,
 ) -> i32 {
     crate::vault::next_failures(previous as u32) as i32
+}
+
+/// The `keyScopeAllows` export: whether some key scope on `curve` covers the path. `path` is a Java `int[]` of steps in BIP-32 form
+/// (bit 31 set when hardened), and `scopes` a Java `long[]` in the flat form of `scope::allows`. A null array is refused.
+///
+/// # Safety
+///
+/// The JVM calls this with a live JNI environment, a class reference and array references of the calling thread.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_keyScopeAllows(
+    env: *mut c_void,
+    _class: *mut c_void,
+    curve: i32,
+    path: *mut c_void,
+    scopes: *mut c_void,
+) -> u8 {
+    let (Some(path), Some(scopes)) = (copy_ints(env, path), copy_longs(env, scopes)) else {
+        return 0;
+    };
+    crate::scope::allows(curve as u32, &path, &scopes) as u8
+}
+
+/// The slots of the JNI function table (JNINativeInterface) that the export calls, counted from 0 as the JNI specification numbers them.
+const GET_ARRAY_LENGTH: usize = 171;
+const GET_INT_ARRAY_REGION: usize = 203;
+const GET_LONG_ARRAY_REGION: usize = 204;
+
+type ArrayLengthFn = unsafe extern "system" fn(*mut c_void, *mut c_void) -> i32;
+type IntArrayRegionFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, i32, *mut i32);
+type LongArrayRegionFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, i32, *mut i64);
+
+/// The function in slot `index` of the JNI function table of `env`, as the function type `F`.
+///
+/// # Safety
+///
+/// `env` is a live JNI environment, and slot `index` holds a function of the type `F`.
+unsafe fn function<F: Copy>(env: *mut c_void, index: usize) -> F {
+    let table = *(env as *const *const *const c_void);
+    let slot = *table.add(index);
+    std::mem::transmute_copy::<*const c_void, F>(&slot)
+}
+
+/// The elements of a Java `int[]`, as bit patterns. None for a null reference.
+///
+/// # Safety
+///
+/// `env` is a live JNI environment, and `array` is null or a live `int[]` reference of the calling thread.
+unsafe fn copy_ints(env: *mut c_void, array: *mut c_void) -> Option<Vec<u32>> {
+    if array.is_null() {
+        return None;
+    }
+    let length = function::<ArrayLengthFn>(env, GET_ARRAY_LENGTH)(env, array);
+    let mut elements = vec![0i32; usize::try_from(length).ok()?];
+    function::<IntArrayRegionFn>(env, GET_INT_ARRAY_REGION)(env, array, 0, length, elements.as_mut_ptr());
+    Some(elements.into_iter().map(|element| element as u32).collect())
+}
+
+/// The elements of a Java `long[]`, as bit patterns. None for a null reference.
+///
+/// # Safety
+///
+/// `env` is a live JNI environment, and `array` is null or a live `long[]` reference of the calling thread.
+unsafe fn copy_longs(env: *mut c_void, array: *mut c_void) -> Option<Vec<u64>> {
+    if array.is_null() {
+        return None;
+    }
+    let length = function::<ArrayLengthFn>(env, GET_ARRAY_LENGTH)(env, array);
+    let mut elements = vec![0i64; usize::try_from(length).ok()?];
+    function::<LongArrayRegionFn>(env, GET_LONG_ARRAY_REGION)(env, array, 0, length, elements.as_mut_ptr());
+    Some(elements.into_iter().map(|element| element as u64).collect())
 }

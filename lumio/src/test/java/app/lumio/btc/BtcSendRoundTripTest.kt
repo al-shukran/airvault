@@ -93,7 +93,7 @@ class BtcSendRoundTripTest {
         val signer = BtcFixtures.signerOf(account, PairFixtures.seed)
         val review = reviewOf(signer.review(plan.psbt), account)
         assertEquals(Danger.DANGER, review.warnings.single { it.code == "bitcoin.risk-marked" }.level)
-        assertNull(Approval.of(review, emptySet()), "the owner ticks the mark before the request signs")
+        assertNull(Approval.of(review, emptySet(), ByteArray(0)), "the owner ticks the mark before the request signs")
 
         val answer = URDecoder.decode(signer.sign(plan.psbt).ur)
         assertEquals(listOf(BtcPsbt.RISK_MARK), BtcPsbt.fromUr(answer).inputs.single().unknown)

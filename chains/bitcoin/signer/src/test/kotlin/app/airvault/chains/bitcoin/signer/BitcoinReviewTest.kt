@@ -149,7 +149,7 @@ class BitcoinReviewTest {
         val warning = review.warnings.single { it.code == UNVERIFIED_AMOUNTS_CODE }
         assertEquals(Danger.CAUTION, warning.level)
         assertEquals(emptyList(), review.checkLabels())
-        assertNotNull(Approval.of(review, emptySet()))
+        assertNotNull(Approval.of(review, emptySet(), ByteArray(0)))
     }
 
     @Test
@@ -260,8 +260,8 @@ class BitcoinReviewTest {
         assertEquals("bitcoin.risk-marked", warning.code)
         assertEquals(FieldPath("bitcoin.input.0.amount"), warning.field)
         assertEquals(listOf(warning.acknowledge), review.checkLabels())
-        assertNull(Approval.of(review, emptySet()))
-        assertNotNull(Approval.of(review, setOf(checkNotNull(warning.acknowledge))))
+        assertNull(Approval.of(review, emptySet(), ByteArray(0)))
+        assertNotNull(Approval.of(review, setOf(checkNotNull(warning.acknowledge)), ByteArray(0)))
     }
 
     @Test
@@ -296,8 +296,8 @@ class BitcoinReviewTest {
             "${firstText}, ${secondText}."
         assertEquals(listOf(check, check), rows.map { it.acknowledge })
         assertEquals(listOf(check), review.checkLabels())
-        assertNull(Approval.of(review, emptySet()))
-        assertNotNull(Approval.of(review, setOf(check)))
+        assertNull(Approval.of(review, emptySet(), ByteArray(0)))
+        assertNotNull(Approval.of(review, setOf(check), ByteArray(0)))
     }
 
     @Test
@@ -307,8 +307,8 @@ class BitcoinReviewTest {
         )
         val two = one.copy(inputs = one.inputs + BtcReviewInput(1, second, 20_000L, true, owned, 0xFFFFFFFDL, riskMarked = true))
         val ticked = reviewOf(one).checkLabels().toSet()
-        assertNotNull(Approval.of(reviewOf(one), ticked))
-        assertNull(Approval.of(reviewOf(two), ticked))
+        assertNotNull(Approval.of(reviewOf(one), ticked, ByteArray(0)))
+        assertNull(Approval.of(reviewOf(two), ticked, ByteArray(0)))
     }
 
     @Test

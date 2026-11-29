@@ -9,7 +9,8 @@ dependencies. What a proof means here, and the specifications, are in
 | `src/fee.rs` | The Bitcoin fee warnings of `BtcFeeThresholds.warnings`, and the Kani proofs in `#[cfg(kani)] mod proofs`. |
 | `src/transport.rs` | The acceptance rules of a sign request on Lensly and of a signature answering it on Lumio (FS-661), and their Kani proofs. |
 | `src/vault.rs` | The vault's wipe decision (FS-655): `before_password`, `after_wrong_try` and `next_failures`, and the Kani proofs in `#[cfg(kani)] mod proofs`. |
-| `src/jni.rs` | The JNI exports, one per island function: `btcFeeWarnings`, `acceptRequest`, `acceptResponse`, `beforePassword`, `afterWrongTry` and `nextFailures`. They marshal values and decide nothing. |
+| `src/scope.rs` | The key-scope check of `ScopedKeyAccess` (`allows`) and its flat encoding, the unit tests, and the Kani proofs in `#[cfg(kani)] mod proofs`. |
+| `src/jni.rs` | The JNI exports, one per island function: `btcFeeWarnings`, `acceptRequest`, `acceptResponse`, `beforePassword`, `afterWrongTry`, `nextFailures` and `keyScopeAllows` (it copies two arrays out and passes them on). They marshal values and decide nothing. |
 | `src/lib.rs` | The crate root. |
 | `rust-toolchain.toml` | Pins rustc 1.98.1 and the two Android targets. rustup reads the pin from the working directory, so run cargo here. |
 
@@ -35,7 +36,8 @@ cargo kani setup
 cargo kani
 ```
 
-Seventeen harnesses run. For the fee decision (`fee.rs`): the bits equal the rules for every input, only the two defined bits are set, no input panics or overflows, a value exactly on a limit never warns, and a higher fee never removes a warning. For the vault's wipe decision (`vault.rs`, FS-655): the answers equal their rules for every input, an unverified fact or the tamper count erases before the password, an erase count erases exactly when the count reaches it, an erase count outside 3 to 20 erases, the n-th wrong try erases and no earlier one does, the count only grows up to its cap, and no input panics or overflows. For the acceptance rules (`transport.rs`, FS-661): a request or a response is accepted exactly when every fact holds, each false fact sets its own bit, and only the defined bits are set. The property that a higher limit never adds a warning (INV-4) is not machine-checked yet (#1811).
+The harnesses prove the following. For the fee decision (`fee.rs`): the bits equal the rules for every input, only the two defined bits are set, no input panics or overflows, a value exactly on a limit never warns, a higher fee never removes a warning, and two lemmas: for a positive amount, each limit's product never shrinks as the limit grows. With the bits-equal-rules harness, the lemmas prove that a higher limit never adds a warning (INV-4). The [FS-658 specification](../docs/formal-verification/fs-658-fee-and-amount-arithmetic.md) gives the argument. For the acceptance rules (`transport.rs`, FS-661): a request or a response is accepted exactly when every fact holds, each false fact sets its own bit, and only the defined bits are set. For the vault's wipe decision (`vault.rs`, FS-655): the answers equal their rules for every input, an unverified fact or the tamper count erases before the password, an erase count erases exactly when the count reaches it, an erase count outside 3 to 20 erases, the n-th wrong try erases and no earlier one does, the count only grows up to its cap, and no input panics or overflows. For the key-scope decision (`scope.rs`, FS-657): `allows` equals the rule for every well-formed input within the bounds stated in `src/scope.rs` and in [FS-657](../docs/formal-verification/fs-657-key-scope-boundaries.md), a curve that no scope declares is refused, a fixed level that differs from its step refuses the path, an empty, overlong or malformed input is refused, and no input panics.
+
 Each one reports VERIFIED. `scripts/ci/run-step.sh kani` runs the same commands in CI, when a file under `islands/` changes.
 
 ## Rules

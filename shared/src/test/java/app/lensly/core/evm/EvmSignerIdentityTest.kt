@@ -26,6 +26,7 @@ import app.airvault.core.signer.RequestHeader
 import app.airvault.core.signer.RequestKind
 import app.airvault.core.signer.ScopedKeyAccess
 import app.airvault.core.signer.SignerRef
+import app.airvault.core.signer.canonicalBytes
 import app.lensly.core.registry.Registry
 import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.PathStep
@@ -157,10 +158,10 @@ class EvmSignerIdentityTest {
         val parsed = EvmRequestParser.parsedOf(request)
         val sender = AccountAddresses.addressOfPrivateKey(key)
         val review = if (dataType == DataType.TYPED_DATA) typedReviewOf(parsed, sender) else reviewOf(chain, sender)
-        val approval = requireNotNull(Approval.of(review, review.checkLabels().toSet()))
-        val body = EvmRequestBody.encode(parsed)
+        val appRequest = AppRequest(header, EvmRequestBody.encode(parsed))
+        val approval = requireNotNull(Approval.of(review, review.checkLabels().toSet(), appRequest.canonicalBytes()))
         val keys = ScopedKeyAccess(evmManifest.keys, SingleKeyAccess(key, EvmSigner.singleKeyPath))
-        return signatureOf(EvmSigner.sign(AppRequest(header, body), approval, keys).cbor)
+        return signatureOf(EvmSigner.sign(appRequest, approval, keys).cbor)
     }
 
     /** The signature in an eth-signature payload, which is key 2 of its map. */
