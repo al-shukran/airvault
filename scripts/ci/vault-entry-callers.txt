@@ -26,4 +26,4 @@ shared/src/main/java/app/lensly/ui/flow/AppPasswordCheck.kt # the App Password c
 app/src/main/java/app/lensly/ui/flow/VaultShredPorts.kt # the owner's Shred flow: wipes the vault after the App Password is checked
 app/src/main/java/app/lensly/ui/navigation/FailureCapRoutes.kt # the failure limits screen behind the App Password: saves the cap and erase count
 lumio/src/main/java/app/lumio/LumioReset.kt # the Lumio reset: wipes the vault when the owner asks for a reset
-lumio/src/debug/java/app/lumio/DebugDemoSeed.kt # debug builds only: an exported launcher intent reaches its unlock on an emulator (#1822), so this entry stays until #1822 removes that path
+lumio/src/debug/java/app/lumio/DebugDemoSeed.kt # debug only, shell-only trigger: DebugDemoActivity runs the seed and is exported only behind android.permission.DUMP

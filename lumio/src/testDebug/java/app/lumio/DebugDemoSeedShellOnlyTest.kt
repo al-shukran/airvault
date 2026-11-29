@@ -1,0 +1,62 @@
+package app.lumio
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import androidx.test.core.app.ApplicationProvider
+import app.lumio.demo.DemoFixtures
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
+
+/**
+ * The demo seed unlocks the demo vault with its fixed password, so only the shell may start it (#1822). The launcher, which any app can
+ * start, ignores the seed's extras, and the entry that runs the seed is exported only behind a permission that the shell holds and no app does.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = LumioApp::class)
+class DebugDemoSeedShellOnlyTest {
+    private val context: Context get() = ApplicationProvider.getApplicationContext()
+
+    @Test
+    fun theLauncherIgnoresTheSeedExtras() {
+        val intent = Intent(context, MainActivity::class.java)
+            .putExtra("debugDemoSeed", DemoFixtures.MNEMONIC)
+            .putExtra("debugDemoData", true)
+            .putExtra("debugScreen", "p1-00")
+        Robolectric.buildActivity(MainActivity::class.java, intent).create()
+
+        // The seed runs on another thread, so the launcher is given time to start it before its absence is believed.
+        val seedStarted = waitUntil(SEED_WAIT_MS) { ShadowLog.getLogsForTag(SEED_TAG).isNotEmpty() }
+        assertFalse(seedStarted, "the launcher started the demo seed, which unlocks the demo vault; logs=" + ShadowLog.getLogs().map { it.tag + ":" + it.msg })
+    }
+
+    @Test
+    fun theDemoEntryIsStartableOnlyByTheShell() {
+        val entry = context.packageManager.getActivityInfo(ComponentName(context, ENTRY), 0)
+        assertTrue(entry.exported, "the entry must be exported, so that the shell can start it")
+        assertEquals("android.permission.DUMP", entry.permission, "DUMP is held by the shell and by no app")
+    }
+
+    private fun waitUntil(timeoutMs: Long, condition: () -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (!condition() && System.currentTimeMillis() < deadline) Thread.sleep(POLL_MS)
+        return condition()
+    }
+
+    private companion object {
+        /** The class of the debug entry that starts the seed from the shell. It does not exist until the fix adds it. */
+        const val ENTRY = "app.lumio.DebugDemoActivity"
+
+        /** The tag that [DebugDemoSeed] logs under, whenever a launch reaches it. */
+        const val SEED_TAG = "DebugDemoSeed"
+        const val SEED_WAIT_MS = 3_000L
+        const val POLL_MS = 20L
+    }
+}
