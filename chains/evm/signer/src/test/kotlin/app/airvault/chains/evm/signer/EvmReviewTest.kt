@@ -1374,8 +1374,8 @@ class EvmReviewTest {
 
         assertEquals(Danger.DANGER, review.warnings.single { it.code == "evm.personal-message.hash" }.level)
         val rows = review.sections.single { it.heading == "Message" }.rows
-        assertEquals(text, rows.single { it.label == "Message" }.value.text())
-        assertEquals("0x" + "61".repeat(32), rows.single { it.label == "Message Bytes" }.value.text())
+        assertEquals(text, rows.single { it.label == "Message (Text)" }.value.text())
+        assertEquals("0x" + "61".repeat(32),rows.single { it.label == "Message Bytes" }.value.text())
     }
 
     @Test
@@ -1407,7 +1407,7 @@ class EvmReviewTest {
     fun aPersonalMessageCountsCharactersAndBytesApart() {
         val rows = reviewOf(personalParsed("café".toByteArray(Charsets.UTF_8))).sections.single { it.heading == "Message" }.rows
 
-        assertEquals("café", rows.single { it.label == "Message" }.value.text())
+        assertEquals("café", rows.single { it.label == "Message (Text)" }.value.text())
         assertEquals("4 characters, 5 bytes", rows.single { it.label == "Size" }.value.text())
     }
 
@@ -1417,7 +1417,7 @@ class EvmReviewTest {
 
         val rows = reviewOf(personalParsed(text.toByteArray())).sections.single { it.heading == "Message" }.rows
 
-        assertEquals(text, rows.single { it.label == "Message" }.value.text())
+        assertEquals(text, rows.single { it.label == "Message (Text)" }.value.text())
         assertEquals("300 characters, 300 bytes", rows.single { it.label == "Size" }.value.text())
     }
 
@@ -1428,7 +1428,7 @@ class EvmReviewTest {
 
         val rows = reviewOf(personalParsed(signed)).sections.single { it.heading == "Message" }.rows
 
-        assertEquals("0x5369676e20696ef3a08181", rows.single { it.label == "Message" }.value.text())
+        assertEquals("0x5369676e20696ef3a08181", rows.single { it.label == "Message (Hex)" }.value.text())
         assertEquals("11 bytes", rows.single { it.label == "Size" }.value.text())
     }
 
