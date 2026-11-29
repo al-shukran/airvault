@@ -71,6 +71,7 @@ object Islands {
     @JvmStatic
     external fun keyScopeAllows(curve: Int, path: IntArray, scopes: LongArray): Boolean
 
+    /**
      * The fee rate of a Bitcoin review in tenths of a satoshi per vbyte, rounded up: the ceiling of `10 * fee / vsize`. The review shows
      * this value, so the rate it shows is never below the real one (islands/src/fee.rs).
      */
