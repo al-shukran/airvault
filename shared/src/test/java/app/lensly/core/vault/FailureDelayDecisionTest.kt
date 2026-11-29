@@ -56,4 +56,24 @@ class FailureDelayDecisionTest {
         assertEquals(10_000L, FailureDelay.MIN_CAP_MS)
         assertEquals(3_600_000L, FailureDelay.MAX_CAP_MS)
     }
+
+    /**
+     * The review's case of issue #1853: created at boot 4, one second after the boot. Four wrong tries saved at boot 4 after 3 s of uptime,
+     * then a restart in which the count reads 4 again and the uptime is 2 s. The saved failure shows the restart, so the owner's 60 s cap applies.
+     */
+    @Test
+    fun aRestartWithTheBootCountSetBackKeepsTheOwnersCap() {
+        val state = FailureState(
+            seq = 1,
+            failures = 4,
+            lastFailureWallMs = 1_000_000L,
+            lastFailureElapsedMs = 3_000L,
+            bootCount = 4,
+            createdElapsedMs = 1_000L,
+            createdBootCount = 4,
+        )
+        val delay = FailureDelay(vaultCreatedWallMs = 0L, configuredCapMs = 60_000L)
+        val restarted = FakeClock(wall = 1_001_000L, elapsed = 2_000L)
+        assertEquals(60_000L, delay.waitFor(state, restarted, bootCount = 4), "a restart the saved failure shows keeps the owner's cap")
+    }
 }

@@ -72,6 +72,7 @@ For the wait, a wall-clock change or a boot count below the saved one never shor
   wait. The learning week never runs after such a count. With zero failures, a count below the saved one still gives the full cap. This is intended: the lock that such a count triggers in `FailureStore` also restarts the full cap.
 - DLY-7: the wait is at most the documented maximum, `MAX_CAP_MS`, for every configured cap the constructor admits.
 - DLY-8: no input panics, and no sum, difference or shift overflows, for every `Input`.
+- DLY-9 (threat 16, issue #1853): after a reboot that the saved failure shows, the learning week never applies, whatever the boot count reads, so a boot count set back to its creation value cannot shorten the wait.
 
 ### Invariants
 
@@ -90,8 +91,8 @@ Each invariant holds for every input that its premise allows.
 
 - Every POST and every DLY has a Kani harness that reports VERIFIED, and so does every INV except INV-4 and INV-5, which hold by the
   signatures. The only `kani::assume` calls are the case premises of POST-3, POST-4 and POST-5, the case premises of DLY-2 to DLY-6 (a
-  restart, no restart, a backward step, a count below the saved one, a count above it), the cap premise of DLY-7, and the cap premise of
-  INV-1 and INV-2.
+  restart, no restart, a backward step, a count below the saved one, a count above it), the case premise of DLY-9 (a reboot that the saved
+  failure shows), the cap premise of DLY-7, and the cap premise of INV-1 and INV-2.
 - A mutation of the comparison in `after_wrong_try` (`<` to `<=`) or in the tamper test of `before_password` (`<` to `<=`) makes its
   harness FAIL. For the delay, each harness was checked against a copy of `delay.rs` with its rule broken (a backward step that adds to
   the served time, a count below the saved one that keeps the normal wait, a shift by 64 or more, and so on); each such copy FAILS the
@@ -132,6 +133,7 @@ Each invariant holds for every input that its premise allows.
 | DLY-6 (threat 9) | `a_count_below_the_saved_one_gives_the_full_cap`, `a_lower_boot_count_never_shortens_the_wait` | `islands/src/delay.rs` |
 | DLY-7 | `wait_never_exceeds_the_documented_maximum` | `islands/src/delay.rs` |
 | DLY-8 | `never_panics` | `islands/src/delay.rs` |
+| DLY-9 (threat 16, #1853) | `after_a_detected_reboot_the_learning_week_never_applies` | `islands/src/delay.rs` |
 | Property 3 (guarded, not proved) | `scripts/ci/check-vault-entry-callers.sh`, its self-test cases, and the allowlist `scripts/ci/vault-entry-callers.txt` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` and the listed callers |
 | Order of the checks (guarded, not proved) | `VaultEraseOrderTest` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` (`checkPasswordLocked`) |
 
@@ -176,7 +178,7 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 - That every unlock path makes the check (not guarded). The order of the steps in `Vault.checkPasswordLocked` is guarded by
   `VaultEraseOrderTest`, not proved: each unverifiable saved state erases before any password is stretched. The example
   `VaultEraseTest.aRestoredOlderPairErasesTheVaultAtTheNextAttemptEvenWithTheRightPassword` is a test too.
-- After the last failure is saved and the phone restarts, a boot count set back to the saved value (possible from adb shell) is read as current, so the learning-week cap can apply again. The wipe limit still bounds the number of tries.
+- A reboot that the saved failure shows closes the learning week (DLY-9). A reboot is shown only when the monotonic reading after it is below the reading saved with the last failure. After a reboot whose reading has already passed the saved one, a boot count set back to the saved value (possible from adb shell) is read as current, so the learning-week cap can apply again. The wipe limit still bounds the number of tries.
   The boot-count rule (DLY-6) compares the current count only with the count saved with the last failure, so it proves only a count below the saved one. Tracked in #1853.
 - The clock readings are one pair per decision, read by Kotlin. The proof says nothing about how far they are from the true time, and it
   relies on the monotonic reading to bound the served time (DLY-2, DLY-4).
@@ -184,9 +186,9 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 ### Status
 
-Proved: POST-1 to POST-7 and INV-1 to INV-3 for the wipe decision, and DLY-1 to DLY-8 for the failure delay, with INV-4 and INV-5 holding by
+Proved: POST-1 to POST-7 and INV-1 to INV-3 for the wipe decision, and DLY-1 to DLY-9 for the failure delay, with INV-4 and INV-5 holding by
 the signatures. For #655, properties 1, 2 and 4 are proved for the decision, including the clock and boot-count rules at the level of the
 decision. Two defects found while proving them are fixed by the delay island: a wall clock set far into the past wrapped the served-time
-arithmetic, and a boot count below the saved one did not restore the full cap at the decision (issue #1849). The claim proved for the failure delay is exactly this: a wall-clock change or a boot count below the saved one never shortens the wait. Property 3 is guarded (static
+arithmetic, and a boot count below the saved one did not restore the full cap at the decision (issue #1849). The claim proved for the failure delay is exactly this: a wall-clock change or a boot count below the saved one never shortens the wait. Issue #1853 is partly fixed: a restart that the saved failure shows keeps the learning week closed (DLY-9), and a restart that it does not show stays under Out of Scope. Property 3 is guarded (static
 guard + tests, not proved), with the debug caller under Out of Scope. The order of the steps is guarded by `VaultEraseOrderTest`, not
 proved. The in-memory lock case (a lock whose save fails, then a restart) is tested, no defect.

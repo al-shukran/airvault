@@ -119,11 +119,18 @@ fn went_back(input: &Input) -> bool {
     matches!((input.stored_boot, input.now_boot), (Some(stored), Some(now)) if now < stored)
 }
 
+/// Whether the monotonic clock reads below the time saved with the last failure: a reboot since that save, which the saved failure shows
+/// (threat 4). A reboot whose reading has already passed the saved time is not shown.
+fn rebooted_since_the_save(input: &Input) -> bool {
+    input.now_elapsed_ms < input.last_failure_elapsed_ms.saturating_add(input.elapsed_at_save_ms)
+}
+
 /// Whether the learning week is proven to run (`FailureDelay.learningWeekOpen`). The boot count must be the one recorded at creation, which
 /// shows that no reboot came since, the monotonic time since creation must lie inside the week, and the wall clock must not read before the
-/// vault was made. A count that went down never opens it.
+/// vault was made. A count that went down never opens it, and neither does a reboot that the saved failure shows: a count set back after such
+/// a reboot cannot reopen the week (issue #1853).
 fn learning_week_open(input: &Input) -> bool {
-    if went_back(input) {
+    if went_back(input) || rebooted_since_the_save(input) {
         return false;
     }
     match (input.created_elapsed_ms, input.created_boot, input.now_boot) {
@@ -154,8 +161,7 @@ pub fn wait_ms(input: &Input) -> i64 {
 /// so only the monotonic time counts then.
 pub fn elapsed_ms(input: &Input) -> i64 {
     let wall_elapsed = input.now_wall_ms.saturating_sub(input.last_failure_wall_ms);
-    let saved_at = input.last_failure_elapsed_ms.saturating_add(input.elapsed_at_save_ms);
-    if input.now_elapsed_ms < saved_at {
+    if rebooted_since_the_save(input) {
         let continued = input.elapsed_at_save_ms.saturating_add(input.now_elapsed_ms);
         return if input.stored_boot.is_some() { continued } else { wall_elapsed.min(continued) };
     }
@@ -268,6 +274,27 @@ mod tests {
         assert_eq!(wait_ms(&unpacked), 60_000);
         assert!(from_longs(&[0; 12]).is_none());
     }
+
+    /// The review's case of issue #1853: created at boot 4, one second after the boot. Four wrong tries saved at boot 4 after 3 s of uptime,
+    /// then a restart in which the count reads 4 again and the uptime is 2 s. The saved failure shows the restart (2 s is below 3 s), so the
+    /// learning week stays closed and the owner's 60 s cap applies.
+    #[test]
+    fn a_restart_with_the_count_set_back_keeps_the_owners_cap() {
+        let restarted = Input {
+            failures: 4,
+            stored_boot: Some(4),
+            created_boot: Some(4),
+            created_elapsed_ms: Some(1_000),
+            last_failure_wall_ms: 1_000_000,
+            last_failure_elapsed_ms: 3_000,
+            configured_cap_ms: 60_000,
+            now_boot: Some(4),
+            now_wall_ms: 1_001_000,
+            now_elapsed_ms: 2_000,
+            ..one_failure()
+        };
+        assert_eq!(wait_ms(&restarted), 60_000);
+    }
 }
 
 #[cfg(kani)]
@@ -299,11 +326,6 @@ mod proofs {
             now_wall_ms: kani::any(),
             now_elapsed_ms: kani::any(),
         }
-    }
-
-    /// The monotonic clock reads below the save time: a reboot since the last save (threat 4).
-    fn rebooted_since_the_save(input: &Input) -> bool {
-        input.now_elapsed_ms < input.last_failure_elapsed_ms.saturating_add(input.elapsed_at_save_ms)
     }
 
     /// (c) The wait never exceeds the documented maximum, which is the cap the owner may choose: the constructor of `FailureDelay` admits
@@ -409,5 +431,14 @@ mod proofs {
         if input.created_boot.is_some() && input.created_boot != Some(raised) {
             assert!(!learning_week_open(&input));
         }
+    }
+
+    /// (threat 16, issue #1853) After a reboot that the saved failure shows, the learning week never applies, whatever the boot count reads:
+    /// a boot count set back to its creation value cannot shorten the wait.
+    #[kani::proof]
+    fn after_a_detected_reboot_the_learning_week_never_applies() {
+        let input = any_input();
+        kani::assume(rebooted_since_the_save(&input));
+        assert!(!learning_week_open(&input));
     }
 }

@@ -47,7 +47,7 @@ import app.airvault.core.islands.Islands
  *    this case: its state verifies from creation, and no vault means no attempt.
  * 16. Set the clock back into the first week: the learning cap needs proof that the vault is still in its first week. The proof is the
  *     monotonic time since the vault was made, read within the boot it was made in. The boot count recorded then must still be the
- *     current one, which shows no reboot since, so a reboot ends the week for good and an unreadable count ends it while it is
+ *     current one, which shows no reboot since, so a reboot that the saved failure shows ends the week for good, and an unreadable count ends it while it is
  *     unreadable. A clock that reads before the vault was made ends it too. Without the proof the owner's cap applies, so the wall
  *     clock never opens the learning week.
  * 17. Open the Decoy Vault with the Duress Password: the right password is counted like any try (item 11), and the unlock promotes the
@@ -114,7 +114,8 @@ class FailureDelay(
     /**
      * The wait that [state]'s last failure starts, as seen at [clock]'s time: zero with no failures. [bootCount] is the device's current
      * `Settings.Global.BOOT_COUNT`, or null when it could not be read. The learning week is proven to run only when the boot count is the
-     * one recorded at creation, and it never runs after a count that went down (islands/src/delay.rs).
+     * one recorded at creation, and it never runs after a count that went down or after a reboot that the saved failure shows
+     * (islands/src/delay.rs).
      */
     fun waitFor(state: FailureState, clock: Clock, bootCount: Int? = null): Long =
         Islands.failureWaitMs(packed(state, clock, bootCount, configuredCapMs, vaultCreatedWallMs))
