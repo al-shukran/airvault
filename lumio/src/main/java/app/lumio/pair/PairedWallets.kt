@@ -183,10 +183,11 @@ object PairedWallets {
     internal fun isKept(session: VaultSession): Boolean = synchronized(kept) { kept.containsKey(session) }
 
     /**
-     * The paired wallet in folder [id], or null when the folder is not paired. It reads that folder only, where [list] reads every folder. Its
-     * [PairedWallet.addressBook] is empty: [list] is the read that holds the Address Book.
+     * The paired wallet in folder [id], or null when the folder is not paired or the owner removed it. A folder that [list] does not list is null
+     * without reading its key. It reads that folder only, where [list] reads every folder. Its [PairedWallet.addressBook] is empty: [list] is the
+     * read that holds the Address Book.
      */
-    fun get(session: VaultSession, id: String): PairedWallet? = readOrNull(session, id)
+    fun get(session: VaultSession, id: String): PairedWallet? = if (id in session.listWallets()) readOrNull(session, id) else null
 
     /**
      * Stores [pairing], as Lensly exported it. Lensly is the source of truth: the names, labels and groups, the accounts, the keys and the
