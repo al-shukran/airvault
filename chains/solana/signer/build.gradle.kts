@@ -23,6 +23,8 @@ dependencies {
     // Base58 for the account keys a message names, from the bitcoin-kmp library that :shared already ships.
     implementation(libs.bitcoin.kmp)
     implementation(libs.kotlinx.serialization.json)
+    // The fee of a review is computed by the Rust island that :core:islands calls (islands/src/solana_fee.rs).
+    implementation(project(":core:islands"))
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)

@@ -5,9 +5,9 @@ import java.nio.file.Files
 
 /**
  * The Rust islands in islands/ (crate `airvault-islands`), called through hand-written JNI. Each island holds one decision that Kani
- * proves, in its own file under islands/src/ (fee.rs, transport.rs, vault.rs, scope.rs, steps.rs and coverage.rs). This object only
- * passes the inputs across and reads the answer back. The native library is packaged by each app's build, and the JVM unit tests load
- * the host build.
+ * proves, in its own file under islands/src/ (fee.rs, solana_fee.rs, transport.rs, vault.rs, scope.rs, steps.rs and coverage.rs).
+ * This object only passes the inputs across and reads the answer back. The native library is packaged by each app's build, and the
+ * JVM unit tests load the host build.
  */
 object Islands {
     /** Bit 0 of [btcFeeWarnings]: the fee rate is above the limit. */
@@ -123,6 +123,32 @@ object Islands {
         warningCount: Int,
         described: Boolean,
     ): Int
+
+    /**
+     * The fee rate of a Bitcoin review in tenths of a satoshi per vbyte, rounded up: the ceiling of `10 * fee / vsize`. The review shows
+     * this value, so the rate it shows is never below the real one (islands/src/fee.rs).
+     */
+    @JvmStatic
+    external fun feeRateTenths(fee: Long, vsize: Long): Long
+
+    /** The fee share of a Bitcoin review in tenths of a per cent, rounded up: the ceiling of `1000 * fee / paid` (islands/src/fee.rs). */
+    @JvmStatic
+    external fun feeShareTenths(fee: Long, paid: Long): Long
+
+    /**
+     * The base fee of a Solana transaction in lamports: [signatures] times [lamportsPerSignature], capped at the largest u64
+     * (islands/src/solana_fee.rs). A u64 travels as the Long with the same bits, here and in the results of the three Solana functions.
+     */
+    @JvmStatic
+    external fun solanaBaseFee(signatures: Long, lamportsPerSignature: Long): Long
+
+    /** The priority fee in lamports of [units] compute units at [microLamportsPerUnit], rounded up to a whole lamport and capped at u64. */
+    @JvmStatic
+    external fun solanaPriorityFee(units: Long, microLamportsPerUnit: Long): Long
+
+    /** The most a Solana transaction can cost in fees: the base fee plus the priority fee, capped at u64 (islands/src/solana_fee.rs). */
+    @JvmStatic
+    external fun solanaMaxFee(signatures: Long, lamportsPerSignature: Long, units: Long, microLamportsPerUnit: Long): Long
 
     /**
      * The number of fields a review leaves unaccounted for: each id in [decoded] that is in neither [shown] nor [excluded], counted once.

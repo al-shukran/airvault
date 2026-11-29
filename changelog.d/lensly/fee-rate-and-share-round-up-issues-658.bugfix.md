@@ -1,0 +1,1 @@
+A Bitcoin review now shows its fee rate and fee share rounded up to a tenth, so a shown value is never below the real one: a fee share of 10.04 per cent reads 10.1%, not 10.0%, beside a limit of 10%, and the history shows the same rate.
