@@ -102,7 +102,7 @@ Every review row shows the correct value for its field, not only the correct fie
 
 ### Status
 
-Not yet proved. Each chain's row values are covered by that chain's review tests only. No island is involved.
+Not yet proved. Tested for EVM transactions: the values are read back from the displayed rows by `EvmSignedBytesFromRowTextTest`, and the transaction is rebuilt from them. The other chains' rebuild tests read decoded values, which is evidence for property 1 only, so their row values remain to be tested. No island is involved.
 
 ## FS-656-P3 Approval Binding
 
