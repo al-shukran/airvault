@@ -10,6 +10,8 @@ covers #655 properties 1, 2 and 4 for the decision, and the clock and boot-count
 `FailureDelay.kt`), which decide whether a try is refused and how long it waits. Property 3, and the order of the steps that call the
 decision, are guarded, not proved (see Verification Method and Out of Scope).
 
+For the wait, a wall-clock change or a boot count below the saved one never shortens the wait (DLY-3, DLY-6). A boot count set back after a restart is the known limitation under Out of Scope.
+
 ### State
 
 - The wipe island is three pure, stateless, deterministic functions in `islands/src/vault.rs`:
@@ -67,7 +69,7 @@ decision, are guarded, not proved (see Verification Method and Out of Scope).
 - DLY-5 (threat 8): a count raised above the saved one without a reboot gives a served time equal to the monotonic time since the failure,
   whatever the wall clock reads. The same rule closes the learning week when the count differs from the one recorded at creation.
 - DLY-6 (threat 9): a count below the saved one gives the full cap, and a count lowered below the saved one never shortens the remaining
-  wait. The learning week never runs after such a count.
+  wait. The learning week never runs after such a count. With zero failures, a count below the saved one still gives the full cap. This is intended: the lock that such a count triggers in `FailureStore` also restarts the full cap.
 - DLY-7: the wait is at most the documented maximum, `MAX_CAP_MS`, for every configured cap the constructor admits.
 - DLY-8: no input panics, and no sum, difference or shift overflows, for every `Input`.
 
@@ -185,6 +187,6 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 Proved: POST-1 to POST-7 and INV-1 to INV-3 for the wipe decision, and DLY-1 to DLY-8 for the failure delay, with INV-4 and INV-5 holding by
 the signatures. For #655, properties 1, 2 and 4 are proved for the decision, including the clock and boot-count rules at the level of the
 decision. Two defects found while proving them are fixed by the delay island: a wall clock set far into the past wrapped the served-time
-arithmetic, and a boot count below the saved one did not restore the full cap at the decision (issue #1849). Property 3 is guarded (static
+arithmetic, and a boot count below the saved one did not restore the full cap at the decision (issue #1849). The claim proved for the failure delay is exactly this: a wall-clock change or a boot count below the saved one never shortens the wait. Property 3 is guarded (static
 guard + tests, not proved), with the debug caller under Out of Scope. The order of the steps is guarded by `VaultEraseOrderTest`, not
 proved. The in-memory lock case (a lock whose save fails, then a restart) is tested, no defect.
