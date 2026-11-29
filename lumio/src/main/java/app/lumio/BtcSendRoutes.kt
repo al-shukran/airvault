@@ -3,6 +3,7 @@ package app.lumio
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,6 +26,7 @@ import app.lensly.app.isolated
 import app.lensly.app.plainLabel
 import app.lensly.app.plainName
 import app.lensly.core.btc.BtcNetwork
+import app.lensly.core.vault.VaultSession
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
@@ -157,8 +159,7 @@ internal fun BtcSendRoute(
     // The account [account] of the wallet, on the side the owner chose: a mainnet send never opens a testnet account, and a testnet send never a mainnet one.
     val load by produceState<BtcSendLoad?>(initialValue = null, session, walletId, account, mode) {
         value = withContext(Dispatchers.IO) {
-            val index = PairedWallets.get(session, walletId)?.let { WalletAccounts.indexOf(it, account) }
-            index?.let { bitcoinAccountRef(session, walletId, it, mode) }?.let { BtcSendLoad.Ready(it) } ?: BtcSendLoad.Missing
+            bitcoinSendAccount(session, walletId, account, mode)?.let { BtcSendLoad.Ready(it) } ?: BtcSendLoad.Missing
         }
     }
     // The paired wallets, for the names of the review: the Address Book of the wallet that holds the plan's account.
@@ -590,6 +591,16 @@ internal fun BtcSendRoute(
             )
         }
     }
+}
+
+/**
+ * The Bitcoin account of the wallet [walletId] that [account] names, on [mode]'s side. Null when the vault holds no such account there, so the send loads
+ * nothing.
+ */
+@VisibleForTesting
+internal fun bitcoinSendAccount(session: VaultSession, walletId: String, account: AccountId, mode: NetworkMode): BtcAccountRef? {
+    val index = PairedWallets.get(session, walletId)?.let { WalletAccounts.indexOf(it, account) } ?: return null
+    return bitcoinAccountRef(session, walletId, index, mode)
 }
 
 /** The name of a Bitcoin network on the send pages. */
