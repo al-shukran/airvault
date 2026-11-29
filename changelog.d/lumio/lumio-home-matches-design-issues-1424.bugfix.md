@@ -1,0 +1,1 @@
+The Home tab and Add to Watchlist match their approved design: Send and Receive, the watchlist header, the rows and the footnote sit where the design puts them on every phone, including phones with a fractional screen density such as 1.75, where the rows no longer drift down the screen one after another.

@@ -28,6 +28,12 @@ internal fun Modifier.designedHeight(height: Dp, exact: Boolean = false, grows: 
 /** The part of a pixel that a height may be short of a whole pixel and still count as it, for the rounding of a density that is not a power of two. */
 private const val ROUNDING_SLACK = 0.001f
 
+/**
+ * The whole pixels that a block [height] px tall takes when it starts at [top] px of its design, so that its bottom lands on a whole pixel as its top
+ * does: a row of 108.5 px takes 109 px and then 108, and each row starts where its design does, however many rows there are.
+ */
+internal fun snappedHeight(top: Float, height: Float): Int = (top + height).roundToInt() - top.roundToInt()
+
 /** An empty space of [height] in a [RowStack]. */
 @Composable
 internal fun Gap(height: Dp) = Spacer(Modifier.designedHeight(height, exact = true))
@@ -59,7 +65,7 @@ internal fun RowStack(modifier: Modifier = Modifier, content: @Composable () -> 
                 !(declared.grows && height != null && loose.hasBoundedWidth && measurable.maxIntrinsicHeight(loose.maxWidth) > ceil(height) + 1)
             // An exact child fills the space between its top and the next, so the stack ends where its design does. Any other is the same pixels tall wherever it
             // sits, the design rounded up, so what a row centres in itself sits the same in each row, and the row is not 108 px tall here and 109 there.
-            val snapped = height?.let { if (exact) (designed + it).roundToInt() - top else ceil(it - ROUNDING_SLACK).toInt() }
+            val snapped = height?.let { if (exact) snappedHeight(designed, it) else ceil(it - ROUNDING_SLACK).toInt() }
             val placeable = measurable.measure(
                 when {
                     declared == null || snapped == null -> loose

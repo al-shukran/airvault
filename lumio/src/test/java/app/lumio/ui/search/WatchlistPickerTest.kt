@@ -1,5 +1,11 @@
 package app.lumio.ui.search
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -13,6 +19,7 @@ import app.lumio.ui.home.AssetIconSpec
 import app.lumio.watchlist.WatchedAsset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -101,4 +108,38 @@ class WatchlistPickerTest {
         assertEquals("DOGE · 1 more token shares this name", pickerDetail(row("Department Of Government Efficiency", "DOGE", sameName = 1)))
         assertEquals("BCSBGC3 · Unranked", pickerDetail(row("Backed Swiss Domestic Government Bond 0-3", "BCSBGC3", MarketRank.Unranked)))
     }
+
+    /** The label and the line under a name are drawn a fraction of a dp off their layout to sit where the mock's do; at large text each must still be whole, on one line. */
+    private fun assertLabelAndDetailWholeAt(fontScale: Float) {
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                ClearAirTheme {
+                    WatchlistPicker(
+                        query = "government",
+                        onQuery = {},
+                        label = "Results · 6",
+                        rows = listOf(row("Bitcoin", "BTC", MarketRank.Place(1))),
+                        onToggle = {},
+                        onBack = {},
+                        onLock = {},
+                        image = { null },
+                    )
+                }
+            }
+        }
+        for (text in listOf("RESULTS · 6", "BTC")) {
+            val results = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().config
+                .getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results)
+            val layout = results.single()
+            assertEquals("$text stays on one line at $fontScale", 1, layout.lineCount)
+            assertTrue("$text ends inside its box at $fontScale", layout.getLineRight(0) <= layout.layoutInput.constraints.maxWidth + 0.5f)
+        }
+    }
+
+    @Test
+    fun theLabelAndTheLineUnderANameStayWholeAtLargeText() = assertLabelAndDetailWholeAt(1.3f)
+
+    @Test
+    fun theLabelAndTheLineUnderANameStayWholeAtTheLargestText() = assertLabelAndDetailWholeAt(2.0f)
 }

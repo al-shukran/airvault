@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -21,11 +22,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -37,6 +40,7 @@ import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
+import app.lumio.ui.kit.designedHeight
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -50,8 +54,11 @@ private val CHART_WIDTH = 56.dp
 private val CHART_HEIGHT = 22.dp
 private val VALUE_WIDTH = 88.dp
 
-/** The chart sits this far above the row's centre line, as the mock's does, so its ink centres on the price and change beside it. */
-private val CHART_LIFT = 0.75.dp
+/** The mock's browser sets the change about 0.3 dp higher than Compose does, measured on its PNGs: one pixel at 1.75 and 2 px a dp and none at 1. */
+private val CHANGE_LIFT = 0.3.dp
+
+/** The tag of a row's chart, so a test can read where it sits. */
+internal const val CHART_TAG = "watchlist-chart"
 
 /** The add row's dashed ring: its stroke, its dash and gap, and its plus. */
 private val ADD_STROKE = 1.5.dp
@@ -93,6 +100,11 @@ internal fun changeText(percent: Double): String {
     }
 }
 
+private val HYPHEN_BETWEEN_LETTERS = Regex("(?<=\\p{L})-(?=\\p{L})")
+
+/** [this] with a break opportunity after each hyphen between letters, as the mock's browser breaks "Short-Term" after "Short-": Android's line breaker does not. */
+internal fun String.breakableAfterHyphens(): String = replace(HYPHEN_BETWEEN_LETTERS, "-\u200B")
+
 /** The second line of a row: the [ticker], or null when it is the same as the [name], as BNB's is, so the row keeps its one-line height. */
 internal fun tickerLine(name: String, ticker: String): String? = ticker.takeIf { it.isNotBlank() && it != name }
 
@@ -117,7 +129,8 @@ private fun chartColor(tone: ChangeTone): Color = if (tone == ChangeTone.FLAT) L
  * shortened: a long one wraps and the row grows around it. The ticker line is left out when it is the same as the name. A null [price] or [change] is
  * absent, never zero, and fewer than two [ticks] leave the slot empty. With [prices] false, as on a test network, the chart and the column are left out.
  * A [divider] is the hairline on the row's top edge, from the text to the gutter. A list passes the [valueWidth] of [valueColumnWidth], so a price
- * wider than the column widens it on every row, and no price is ever cut.
+ * wider than the column widens it on every row, and no price is ever cut. A list passes its [width] too, so the row knows its name's lines and its designed
+ * height before it is laid out.
  */
 @Composable
 fun WatchlistAssetRow(
@@ -132,8 +145,17 @@ fun WatchlistAssetRow(
     divider: Boolean = false,
     prices: Boolean = true,
     valueWidth: Dp = VALUE_WIDTH,
+    width: Dp? = null,
 ) {
-    WatchRow(onClick = onClick, divider = divider, modifier = modifier, leading = logo, title = name, detail = tickerLine(name, ticker)) {
+    // The name's column is the row less its gutters, its disc and the space after it, and the chart and the value column with their spaces, in whole pixels as
+    // the row lays them out.
+    val nameWidth = width?.let {
+        with(LocalDensity.current) {
+            val values = if (prices) 2 * ClearAirSpacing.sm.roundToPx() + CHART_WIDTH.roundToPx() + valueWidth.roundToPx() else 0
+            it.roundToPx() - 2 * ClearAirSpacing.gutter.roundToPx() - DISC.roundToPx() - ClearAirSpacing.sm.roundToPx() - values
+        }
+    }
+    WatchRow(onClick = onClick, divider = divider, modifier = modifier, leading = logo, title = name, detail = tickerLine(name, ticker), nameWidth = nameWidth) {
         if (prices) PriceColumns(price = price, change = change, ticks = ticks, valueWidth = valueWidth)
     }
 }
@@ -154,7 +176,11 @@ fun AddToWatchlistRow(onClick: () -> Unit, modifier: Modifier = Modifier, divide
     WatchRow(onClick = onClick, divider = divider, modifier = modifier, leading = { DashedDisc() }, title = "Add to Watchlist", detail = "Any coin, token or fund")
 }
 
-/** The frame of a watchlist row: at least 62 dp, the gutter on each side, the disc, the two lines, then [trailing]. It scales to 0.98 while pressed. */
+/**
+ * The frame of a watchlist row: at least 62 dp, the gutter on each side, the disc, the two lines, then [trailing]. It scales to 0.98 while pressed. Its
+ * designed height is its name's lines at [nameWidth] px over the ticker's with 8 dp above and below, 93 dp for a three-line name as the mock's is, so a
+ * row stack places the rows under a long name where the mock does at any density. With no [nameWidth] it is designed at 62 dp and grows with its name.
+ */
 @Composable
 private fun WatchRow(
     onClick: () -> Unit,
@@ -163,11 +189,21 @@ private fun WatchRow(
     leading: @Composable () -> Unit,
     title: String,
     detail: String?,
+    nameWidth: Int? = null,
     trailing: @Composable () -> Unit = {},
 ) {
     val palette = LocalClearAirPalette.current
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val designed = remember(title, detail != null, nameWidth, density) {
+        with(density) {
+            val lines = nameWidth?.let { measurer.measure(title.breakableAfterHyphens(), nameStyle, constraints = Constraints(maxWidth = it)).lineCount } ?: 1
+            maxOf(ROW_HEIGHT, nameStyle.lineHeight.toDp() * lines + (if (detail != null) tickerStyle.lineHeight.toDp() else 0.dp) + ClearAirSpacing.xs * 2)
+        }
+    }
     Row(
         modifier = modifier
+            .designedHeight(designed)
             .fillMaxWidth()
             .drawBehind {
                 if (divider) {
@@ -183,7 +219,7 @@ private fun WatchRow(
         Box(modifier = Modifier.size(DISC), contentAlignment = Alignment.Center) { leading() }
         Spacer(Modifier.width(ClearAirSpacing.sm))
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = nameStyle, color = palette.ink)
+            Text(text = title.breakableAfterHyphens(), style = nameStyle, color = palette.ink)
             detail?.let { Text(text = it, style = tickerStyle, color = palette.ink2) }
         }
         trailing()
@@ -196,11 +232,13 @@ private fun PriceColumns(price: String?, change: Double?, ticks: List<Double>, v
     val palette = LocalClearAirPalette.current
     val tone = change?.let(::changeTone) ?: ticks.takeIf { it.size >= 2 }?.let { changeTone((it.last() - it.first()) / it.first() * 100) } ?: ChangeTone.FLAT
     Spacer(Modifier.width(ClearAirSpacing.sm))
-    TickChart(values = ticks, color = chartColor(tone), modifier = Modifier.offset(y = -CHART_LIFT).size(CHART_WIDTH, CHART_HEIGHT))
+    TickChart(values = ticks, color = chartColor(tone), modifier = Modifier.testTag(CHART_TAG).size(CHART_WIDTH, CHART_HEIGHT))
     Spacer(Modifier.width(ClearAirSpacing.sm))
     Column(modifier = Modifier.width(valueWidth), horizontalAlignment = Alignment.End) {
         price?.let { Text(text = it, style = priceStyle, color = palette.ink, textAlign = TextAlign.End, maxLines = 1) }
-        change?.let { Text(text = changeText(it), style = changeStyle, color = changeColor(changeTone(it)), textAlign = TextAlign.End, maxLines = 1) }
+        change?.let {
+            Text(text = changeText(it), style = changeStyle, color = changeColor(changeTone(it)), textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.offset(y = -CHANGE_LIFT))
+        }
     }
 }
 
