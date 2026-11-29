@@ -494,7 +494,7 @@ class SolanaReviewRowsTest {
             // CloseAccount (9): [account, destination, owner]. Burn (8): [account, mint, authority]. BurnChecked (15) adds decimals.
             Triple(review(4, listOf(1, 2, 0), byteArrayOf(9)), "Remaining SOL To" to address(9), false),
             Triple(review(4, listOf(1, 3, 0), byteArrayOf(8) + le64(5L)), "Token Burn" to "5 base units, decimals unknown", false),
-            Triple(review(4, listOf(1, 3, 0), byteArrayOf(15) + le64(5L) + byteArrayOf(0)), "Token Burn" to "5 of an unknown token", false),
+            Triple(review(4, listOf(1, 3, 0), byteArrayOf(15) + le64(5L) + byteArrayOf(0)), "Token Burn" to "5 of an unknown token (0 decimals)", false),
             // WithdrawNonceAccount (5): [nonce, to, RecentBlockhashes, Rent, authority], u64 lamports. AuthorizeNonceAccount (7): [nonce,
             // authority], the new authority. Assign (1): [account], the new owner. CreateAccount (0): [funder, new], lamports, space, owner.
             Triple(review(5, listOf(1, 2, 6, 7, 0), le32(5) + le64(2_000_000_000L)), "Nonce Withdrawal" to "2 SOL", false),
