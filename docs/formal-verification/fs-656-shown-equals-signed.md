@@ -1,6 +1,6 @@
 # FS-656: Shown Equals Signed
 
-Issue #656 asks that a user sees exactly what they sign. It has three properties. Property 1 (every signed field is shown or excluded with a reason) has its mechanical part proved: the coverage decision (FS-656-P1). Whether each chain decodes every signed field is tested, not proved. Property 2 (every row shows the correct value) is not yet proved (FS-656-P2). Property 3 (a request is signed only when that same request was reviewed and approved) is in force and tested, as specified below.
+Issue #656 asks that a user sees exactly what they sign. It has three properties. Property 1 (every signed field is shown or excluded with a reason) has its mechanical part proved: the coverage decision (FS-656-P1). Whether each chain decodes every signed field is tested, not proved. Property 2 (every row shows the correct value) is not yet proved (FS-656-P2). Property 3 (a request is signed only when that same request was reviewed and approved) is proved for the approval check (FS-656-P3), and its encoding and wiring are tested, as specified below.
 
 ## FS-656-P1 Field Coverage
 
@@ -108,48 +108,55 @@ Not yet proved. Each chain's row values are covered by that chain's review tests
 
 ### Purpose
 
-A signature is made only for the request that was reviewed and approved. The approval is bound to the whole request its review was built from, its header and its body, and the signing call checks that binding before any key is opened. It covers #656 property 3.
+A signature is made only for the request that was reviewed and approved, for the wallet and the account that were approved. The approval is bound to a contract that names the wallet ID, the account index and the whole request its review was built from, its header and its body, and the signing call checks that binding before any key is opened. It covers #656 property 3.
 
 ### State
 
-- `Approval` (core/model) holds the review, the acknowledged checks and `requestDigest`, the SHA-256 of the canonical encoding of the request its review was built from. Only `Approval.of` creates one. It exists only in memory: the sign flow holds it in `SignStep.AppConfirming` and passes it to `VaultSignPorts.appSign`. Only its `acknowledged` list is recorded.
+- `Approval` (core/model) holds the review, the acknowledged checks and `approvedDigest`, the SHA-256 of the approved contract: a fixed tag, the wallet ID, the account index (a presence flag, then the number when there is one) and the canonical encoding of the request its review was built from (`contractOf`). Only `Approval.of` creates one. It exists only in memory: the sign flow holds it in `SignStep.AppConfirming` and passes it to `VaultSignPorts.appSign`. Only its `acknowledged` list is recorded.
 - `AppRequest.canonicalBytes` (core/signer-api) is that encoding. It writes the header field by field (the app, the chain, the kind, and each signer's fingerprint and derivation path, then the request ID), then the body. Each text or byte field is preceded by its length, each count by a number, and each optional value by a presence flag.
+- `approval::verdict` (islands/src/approval.rs) decides the comparison: `APPROVED` (0) when the approved digest and the digest of the contract being signed are equal byte for byte, otherwise `NOT_APPROVED_REQUEST` (bit 0). `Approval.approves` calls it through `Islands.approvalVerdict`. The SHA-256 digests are computed in Kotlin.
 
 ### Preconditions
 
-- The approval is made with `Approval.of(review, ticked, requestBytes)`, where `requestBytes` is the canonical encoding of the request the review was built from. `SignFlow.approve` passes the encoding of the reviewed step's request.
+- The approval is made with `Approval.of(review, ticked, walletId, accountIndex, requestBytes)`, where `walletId` and `accountIndex` are those of the `AppPrepared.Ready` the review was built from (`accountIndex` is null for a key that is no account's), and `requestBytes` is the canonical encoding of its request. `SignFlow.approve` passes them from the reviewed step.
 - The sign call receives the `AppPrepared.Ready` that holds the reviewed request.
 
 ### Postconditions
 
-- POST-1: `VaultSignPorts.appSign(ready, approval)` signs only when `approval.approves(ready.request.canonicalBytes())`. Otherwise it throws `IllegalArgumentException` before `WalletStore.withKeys` opens any key, so no signature is produced. The sign flow records that refusal under the request's wallet, as it records other refusals before signing.
-- POST-2: `approves(e)` holds if and only if `e` is the encoding the approval was made from, up to a SHA-256 collision.
+- POST-1: `VaultSignPorts.appSign(ready, approval)` signs only when `approval.approves(ready.walletId, ready.accountIndex, ready.request.canonicalBytes())`. Otherwise it throws `IllegalArgumentException` before `WalletStore.withKeys` opens any key, so no signature is produced. The sign flow records that refusal under the request's wallet, as it records other refusals before signing.
+- POST-2: `approves(w, a, e)` holds if and only if `w`, `a` and `e` are the wallet, the account and the request encoding the approval was made from, up to a SHA-256 collision.
+- POST-3: `approval::verdict(approved, requested)` returns `APPROVED` exactly when the two digests are equal byte for byte, the same length and the same bytes, and `NOT_APPROVED_REQUEST` otherwise. No input panics. Kani proves it for digests of up to 32 bytes.
 
 ### Invariants
 
-- INV-1: `requestDigest` is computed once, when the approval is made, and never changes.
+- INV-1: `approvedDigest` is computed once, when the approval is made, and never changes.
 - INV-2: no signature is made except through `appSign`, which runs the check first (see Traceability).
 - INV-3: the encoding covers every field of the header (`RequestHeader`, `SignerRef` and `PathStep`) and the body, and distinct requests have distinct encodings, because every variable-length part is length-prefixed.
+- INV-4: the contract covers the wallet ID and the account index as well as the request, and distinct (wallet, account, request) triples have distinct contracts: the wallet is length-prefixed, the account carries a presence flag, and the request comes last.
 
 ### Verification Criteria
 
+- Each POST-3 claim has a Kani harness in `islands/src/approval.rs` that reports VERIFIED, over digests of up to 32 bytes each (`LONGEST`, the SHA-256 length), with no `kani::assume` beyond that bound, the lengths, and the one differing byte: `approved_exactly_when_the_digests_are_equal` (POST-3, and the approved case in both directions), `a_single_differing_byte_is_refused` (a single byte in either digest), `digests_of_different_lengths_are_refused` (the length part of the one condition) and `never_panics_and_returns_a_defined_verdict`.
 - `AppRequestBytesTest` changes each field of the header and the body in turn, and finds no two equal encodings. It also shows that a byte moved from the body into the request ID changes the encoding.
-- `ApprovalTest` shows that an approval signs exactly the bytes it was given for and refuses a one-byte change, a longer input and an empty input, and that the digest is SHA-256 (the test vector for `abc`).
+- `ApprovalTest` shows that an approval signs exactly the bytes it was given for and refuses a one-byte change, a longer input and an empty input. `anApprovalForOneWalletRefusesTheSameRequestOfAnotherWallet` and `anApprovalForOneAccountRefusesTheSameRequestOfAnotherAccount` refuse the same request, with identical bytes, for another wallet, another account or no account. `theApprovedDigestIsTheSha256OfTheDomainSeparatedContract` pins the layout of the contract with a test vector.
+- `VaultSignPortsTest.anApprovalRefusesTheSameRequestOfAnotherWalletOrAccount` signs a ready for another wallet and a ready for another account, with the approved request's bytes, and refuses both before any key is opened.
 - `VaultSignPortsTest.anApprovalSignsNoOtherRequestOfTheSameAccountAndChain` approves one transfer, refuses a second transfer from the same account on the same chain, and still signs the approved one.
 - `VaultSignPortsTest.anApprovalSignsNoOtherFingerprintOfTheSameRequest` and `VaultSignPortsTest.anApprovalSignsNoOtherSignerPathOfTheSameRequest` refuse a request that differs from the approved one only in its header. The fingerprint test fails on the body-only binding, which signed that request.
 - `VaultSignPortsTest.aRequestForAKeyOutsideTheEvmScopeIsRefusedWhenItIsSigned` shows that a forged header is refused before any key is derived. `VaultSignPortsTest.aRequestForAKeyOutsideTheEvmScopeIsRefusedByTheKeyAccessWhenItWasApproved` shows that the key scope still refuses an out-of-scope key once the owner has approved that request.
 
 ### Verification Method
 
-- Verified by construction and by unit tests, not by Kani. The encoding and the check are plain code, and the check sits at the one place that calls `SignerApp.sign`. No island is involved, so property 3 has no machine-checked proof yet.
+- Kani proves the comparison: `cd islands && cargo kani --exact --harness approval::proofs::<name>` for each harness named above. The pull request gate runs them, since `islands/kani-nightly.txt` does not list them.
+- Tested, not proved: the encoding, the SHA-256 digests and the JNI copy of the two digests. `ApprovalVerdictTest` checks `Islands.approvalVerdict` against `MessageDigest.isEqual` on 1,000 seeded pairs of digests. `ApprovalTest` and `VaultSignPortsTest` check the approval through `Approval.approves` and `appSign`.
 - Run the test classes named in Verification Criteria with the unit tests of `:core:signer-api`, `:core:model`, `:app` and `:shared`.
 
 ### Traceability
 
 | Item | Test | Code |
 | :--- | :--- | :--- |
-| POST-1, INV-2 | `anApprovalSignsNoOtherRequestOfTheSameAccountAndChain`, `anApprovalSignsNoOtherFingerprintOfTheSameRequest`, `anApprovalSignsNoOtherSignerPathOfTheSameRequest` | `app/src/main/java/app/lensly/ui/flow/VaultSignPorts.kt` (`appSign`) |
-| POST-2, INV-1 | `anApprovalSignsOnlyTheRequestBytesItWasGivenFor`, `theRequestDigestIsTheSha256OfTheRequestBytes` | `core/model/src/main/kotlin/app/airvault/core/model/Approval.kt` |
+| POST-1, INV-2 | `anApprovalSignsNoOtherRequestOfTheSameAccountAndChain`, `anApprovalSignsNoOtherFingerprintOfTheSameRequest`, `anApprovalSignsNoOtherSignerPathOfTheSameRequest`, `anApprovalRefusesTheSameRequestOfAnotherWalletOrAccount` | `app/src/main/java/app/lensly/ui/flow/VaultSignPorts.kt` (`appSign`) |
+| POST-2, INV-1, INV-4 | `anApprovalSignsOnlyTheRequestBytesItWasGivenFor`, `anApprovalForOneWalletRefusesTheSameRequestOfAnotherWallet`, `anApprovalForOneAccountRefusesTheSameRequestOfAnotherAccount`, `theApprovedDigestIsTheSha256OfTheDomainSeparatedContract` | `core/model/src/main/kotlin/app/airvault/core/model/Approval.kt` (`of`, `approves`, `contractOf`) |
+| POST-3 | `approved_exactly_when_the_digests_are_equal`, `a_single_differing_byte_is_refused`, `digests_of_different_lengths_are_refused`, `never_panics_and_returns_a_defined_verdict` (Kani, `approval::proofs`); `ApprovalVerdictTest` (the JNI mapping) | `islands/src/approval.rs` (`verdict`), `islands/src/jni.rs` (`approvalVerdict`), `core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt` (`approvalVerdict`) |
 | INV-3 | `everyFieldOfTheHeaderAndTheBodyChangesTheEncoding`, `aByteMovedFromTheBodyIntoTheRequestIdChangesTheEncoding` | `core/signer-api/src/main/kotlin/app/airvault/core/signer/AppRequestBytes.kt` (`canonicalBytes`) |
 | The approval is made from the reviewed request | Covered by the sign flow tests | `app/src/main/java/app/lensly/ui/flow/SignFlow.kt` (`approve`) |
 
@@ -158,14 +165,16 @@ A signature is made only for the request that was reviewed and approved. The app
 - The sign call receives the same `AppPrepared.Ready` the approval was made from. The sign flow holds both in `SignStep.AppConfirming`, and `appSign` reads `ready.request`.
 - No code persists or sends an `Approval`. The sign flow records only its `acknowledged` list.
 - A chain app's `sign` receives the request unchanged. `AppRequest` is an immutable data class.
+- Both digests are SHA-256 digests, 32 bytes long, which is the only length Kotlin passes. The Kani proofs cover every length up to 32, and they compare the lengths too.
 
 ### Trusted Base
 
-The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds three entries of its own:
+The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds four entries of its own:
 
 - SHA-256 as `java.security.MessageDigest` implements it on the JVM and on Android (trusted, not proved);
-- `MessageDigest.isEqual`, which compares the two digests;
-- the encoding in `canonicalBytes` is tested, not proved, to cover every field it is meant to cover.
+- the JNI copy of the two digests into the island (`copy_bytes` and `approvalVerdict` in islands/src/jni.rs), which is tested, not proved; its slots are `GetArrayLength` (171) and `GetByteArrayRegion` (200) in the JDK's jni.h;
+- the encoding in `canonicalBytes` is tested, not proved, to cover every field it is meant to cover;
+- the contract encoding `contractOf` (core/model, Approval.kt) is tested, not proved: its layout is pinned by `theApprovedDigestIsTheSha256OfTheDomainSeparatedContract`.
 
 ### Out of Scope
 
@@ -174,4 +183,4 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 ### Status
 
-Property 3 is in force: `appSign` refuses any request whose header or body differs from the one approved, before any key is opened, and the tests above check it. The coverage decision of property 1 is proved (FS-656-P1). Property 2 is not yet proved (FS-656-P2).
+Property 3 is proved for the approval check: `approval::verdict` approves a request exactly when its digest equals the approved digest byte for byte, for digests of up to 32 bytes. The approved digest is the SHA-256 of the contract, which names the wallet, the account and the request, so `appSign` refuses any request whose header or body differs from the one approved, and any request for another wallet or account, before any key is opened. It does so through `Approval.approves`, which asks the island. The encoding and the JNI mapping are tested, as listed above. The coverage decision of property 1 is proved (FS-656-P1). Property 2 is not yet proved (FS-656-P2).

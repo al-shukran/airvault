@@ -240,7 +240,7 @@ class VaultSignPortsTest {
             val ports = VaultSignPorts(context, holderOf(session))
             val message = legacyTransfer(SolanaAccount.publicKey(seed(), 1))
             val ready = reviewed(ports, id, solanaRequest(message, fingerprintOf(ports), index = 1L))
-            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.request.canonicalBytes()))
+            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
 
             val signature = signatureOf(runBlocking { ports.appSign(ready, approval) })
 
@@ -259,11 +259,39 @@ class VaultSignPortsTest {
             WalletStore(session).addSolanaAccounts(id, 1, BulkCap.DEFAULT.accounts)
             val ports = VaultSignPorts(context, holderOf(session))
             val ready = reviewed(ports, id, solanaRequest(legacyTransfer(SolanaAccount.publicKey(seed(), 0)), fingerprintOf(ports)))
-            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.request.canonicalBytes()))
+            // The owner approved the request for account 5, which the wallet holds no key for, so the key access is what refuses it.
+            val outside = ready.copy(accountIndex = 5)
+            val approval = assertNotNull(Approval.of(outside.review, outside.review.checkLabels().toSet(), outside.walletId, outside.accountIndex, outside.request.canonicalBytes()))
 
             assertFailsWith<IllegalArgumentException> {
-                runBlocking { ports.appSign(ready.copy(accountIndex = 5), approval) }
+                runBlocking { ports.appSign(outside, approval) }
             }
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * An approval names the wallet and the account that sign the request, as well as the request (#656). The same request of another wallet, or of
+     * another account, is refused before any key is opened.
+     */
+    @Test
+    fun anApprovalRefusesTheSameRequestOfAnotherWalletOrAccount() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val ready = reviewed(ports, id, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprintOf(ports)))
+            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
+
+            val otherWallet = assertFailsWith<IllegalArgumentException> {
+                runBlocking { ports.appSign(ready.copy(walletId = "another wallet"), approval) }
+            }
+            val otherAccount = assertFailsWith<IllegalArgumentException> {
+                runBlocking { ports.appSign(ready.copy(accountIndex = (ready.accountIndex ?: -1) + 1), approval) }
+            }
+
+            assertEquals("This request changed after you approved it. Nothing was signed.", otherWallet.message)
+            assertEquals("This request changed after you approved it. Nothing was signed.", otherAccount.message)
         } finally {
             session.close()
         }
@@ -322,7 +350,7 @@ class VaultSignPortsTest {
             val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
             val psbt = BtcFixtures.psbt(listOf(spend), BtcFixtures.paying(account, paid = 30_000L, change = 60_000L))
             val ready = reviewed(ports, id, bitcoinRequest(psbt, account.masterFingerprint.toInt()))
-            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.request.canonicalBytes()))
+            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
 
             assertEquals(expectedFrames(ready.request, approval), runBlocking { ports.appSign(ready, approval) })
         } finally {
@@ -341,7 +369,7 @@ class VaultSignPortsTest {
             val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
             val psbt = BtcFixtures.psbt(listOf(spend), BtcFixtures.paying(account, paid = 30_000L, change = 60_000L))
             val ready = reviewed(ports, id, bitcoinRequest(psbt, account.masterFingerprint.toInt(), urType = "psbt"))
-            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.request.canonicalBytes()))
+            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
 
             val frames = runBlocking { ports.appSign(ready, approval) }
 
@@ -368,7 +396,7 @@ class VaultSignPortsTest {
             val psbt = BtcFixtures.psbt(spends, BtcFixtures.paying(ours, paid = 30_000L, change = 110_000L))
             val fingerprints = listOf(ours.masterFingerprint.toInt(), outside.masterFingerprint.toInt())
             val ready = reviewed(ports, id, bitcoinRequest(psbt, *fingerprints.toIntArray()))
-            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.request.canonicalBytes()))
+            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
 
             assertEquals(listOf(fingerprintOf(ports)), ready.request.header.signers.map { it.fingerprint })
             assertEquals(expectedFrames(ready.request, approval), runBlocking { ports.appSign(ready, approval) })
@@ -414,7 +442,7 @@ class VaultSignPortsTest {
             val ports = VaultSignPorts(context, holderOf(session))
             val psbt = BtcFixtures.psbt(listOf(spend), BtcFixtures.paying(account, paid = 30_000L, change = 60_000L))
             val ready = reviewed(ports, id, bitcoinRequest(psbt, account.masterFingerprint.toInt()))
-            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.request.canonicalBytes()))
+            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
             SettingsStore(session).save(AppSettings().withBitcoinSigningSource(SigningSourcePolicy.COMPANION_ONLY))
 
             val refused = assertFailsWith<IllegalArgumentException> { runBlocking { ports.appSign(ready, approval) } }
@@ -518,7 +546,7 @@ class VaultSignPortsTest {
             )
             val header = ready.request.header.copy(signers = listOf(SignerRef(fingerprint, indexAtCount)))
             val forged = ready.copy(request = ready.request.copy(header = header))
-            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.request.canonicalBytes()))
+            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
 
             assertFailsWith<IllegalArgumentException> { runBlocking { ports.appSign(forged, approval) } }
         } finally {
@@ -587,7 +615,7 @@ class VaultSignPortsTest {
         try {
             val ports = VaultSignPorts(context, holderOf(session))
             val ready = reviewed(ports, id, hyperliquidRequest(fingerprintOf(ports)))
-            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.request.canonicalBytes()))
+            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
 
             assertEquals(ChainId("eip155:1337"), ready.review.chain)
             assertEquals(expectedTypedFrames(HYPERLIQUID_AGENT, walletKey(0)), runBlocking { ports.appSign(ready, approval) })
@@ -604,7 +632,7 @@ class VaultSignPortsTest {
             val ports = VaultSignPorts(context, holderOf(session))
             val ready = reviewed(ports, id, hyperliquidRequest(fingerprintOf(ports)))
             val tampered = ready.review.copy(chain = ChainId("eip155:$ARBITRUM"))
-            val approval = assertNotNull(Approval.of(tampered, tampered.checkLabels().toSet(), ready.request.canonicalBytes()))
+            val approval = assertNotNull(Approval.of(tampered, tampered.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
 
             val refused = assertFailsWith<IllegalArgumentException> { runBlocking { ports.appSign(ready, approval) } }
 
@@ -628,7 +656,7 @@ class VaultSignPortsTest {
             val ready = reviewed(ports, id, request)
             // The review stays the one the owner saw. Only the path the header names changes, to m/44'/60'/0'/1/0: the EVM scope holds branch 0 only.
             val forged = ready.copy(request = withKeyOutsideTheEvmScope(request, fingerprint))
-            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.request.canonicalBytes()))
+            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
 
             val refused = assertFailsWith<IllegalArgumentException> { runBlocking { ports.appSign(forged, approval) } }
 
@@ -647,7 +675,7 @@ class VaultSignPortsTest {
             val fingerprint = fingerprintOf(ports)
             val ready = reviewed(ports, id, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprint))
             val forged = ready.copy(request = withKeyOutsideTheEvmScope(ready.request, fingerprint))
-            val approval = assertNotNull(Approval.of(forged.review, forged.review.checkLabels().toSet(), forged.request.canonicalBytes()))
+            val approval = assertNotNull(Approval.of(forged.review, forged.review.checkLabels().toSet(), forged.walletId, forged.accountIndex, forged.request.canonicalBytes()))
 
             assertFailsWith<KeyScopeViolation> { runBlocking { ports.appSign(forged, approval) } }
         } finally {
@@ -674,7 +702,7 @@ class VaultSignPortsTest {
             val fingerprint = fingerprintOf(ports)
             val approved = reviewed(ports, id, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprint))
             val other = reviewed(ports, id, evmRequest(transfer(MONAD, value = BigInteger.valueOf(2)), MONAD, fingerprint = fingerprint))
-            val approval = assertNotNull(Approval.of(approved.review, approved.review.checkLabels().toSet(), approved.request.canonicalBytes()))
+            val approval = assertNotNull(Approval.of(approved.review, approved.review.checkLabels().toSet(), approved.walletId, approved.accountIndex, approved.request.canonicalBytes()))
 
             val refused = assertFailsWith<IllegalArgumentException> { runBlocking { ports.appSign(other, approval) } }
 
@@ -697,7 +725,7 @@ class VaultSignPortsTest {
             val ports = VaultSignPorts(context, holderOf(session))
             val fingerprint = fingerprintOf(ports)
             val approved = reviewed(ports, id, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprint))
-            val approval = assertNotNull(Approval.of(approved.review, approved.review.checkLabels().toSet(), approved.request.canonicalBytes()))
+            val approval = assertNotNull(Approval.of(approved.review, approved.review.checkLabels().toSet(), approved.walletId, approved.accountIndex, approved.request.canonicalBytes()))
             val signer = approved.request.header.signers.single()
             val otherHeader = approved.request.header.copy(signers = listOf(signer.copy(fingerprint = fingerprint xor 1)))
             val other = approved.copy(request = approved.request.copy(header = otherHeader))
@@ -719,7 +747,7 @@ class VaultSignPortsTest {
             val ports = VaultSignPorts(context, holderOf(session))
             val fingerprint = fingerprintOf(ports)
             val approved = reviewed(ports, id, evmRequest(transfer(MONAD), MONAD, fingerprint = fingerprint))
-            val approval = assertNotNull(Approval.of(approved.review, approved.review.checkLabels().toSet(), approved.request.canonicalBytes()))
+            val approval = assertNotNull(Approval.of(approved.review, approved.review.checkLabels().toSet(), approved.walletId, approved.accountIndex, approved.request.canonicalBytes()))
             val accountOne = listOf(
                 PathStep(44, hardened = true), PathStep(60, hardened = true), PathStep(1, hardened = true),
                 PathStep(0, hardened = false), PathStep(0, hardened = false),
@@ -1079,7 +1107,7 @@ class VaultSignPortsTest {
     /** The frames [ports] answers [request] with, once it is reviewed and every check of its review is ticked. */
     private fun signedFrames(ports: VaultSignPorts, id: String, request: AppRequest): List<String> {
         val ready = reviewed(ports, id, request)
-        val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.request.canonicalBytes()))
+        val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
         return runBlocking { ports.appSign(ready, approval) }
     }
 
