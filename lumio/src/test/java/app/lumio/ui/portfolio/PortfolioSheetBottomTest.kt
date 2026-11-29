@@ -1,0 +1,58 @@
+package app.lumio.ui.portfolio
+
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.getBoundsInRoot
+import app.lensly.ui.theme.ClearAirTheme
+import app.lumio.portfolio.PortfolioFilter
+import app.lumio.portfolio.SentencePicker
+import app.lumio.ui.home.AssetIconSpec
+import app.lumio.ui.screenshot.sampleHoldings
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Each Portfolio sheet ends under its last row as its frame draws it: 65 dp from the chain sheet's last row to the screen's bottom edge (p2-05), and 67 dp
+ * from the grouping sheet's (p2-06). With one space for both, the chain sheet's rows sat a dp high and the grouping sheet's a dp low.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w360dp-h740dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class PortfolioSheetBottomTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private fun spaceUnderTheLastRow(picker: SentencePicker): Float {
+        compose.setContent {
+            ClearAirTheme {
+                PortfolioSheet(
+                    picker = picker,
+                    onClose = {},
+                    holdings = sampleHoldings(),
+                    filter = PortfolioFilter(),
+                    onFilter = {},
+                    accounts = emptyMap(),
+                    showBalance = true,
+                    familyIcon = { AssetIconSpec.Letter("C") },
+                )
+            }
+        }
+        compose.waitForIdle()
+        val rows = compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).fetchSemanticsNodes()
+        return compose.onRoot().getBoundsInRoot().bottom.value - rows.maxOf { it.boundsInRoot.bottom }
+    }
+
+    @Test
+    fun theChainSheetEnds65DpUnderItsLastRow() = assertEquals(65f, spaceUnderTheLastRow(SentencePicker.CHAIN), 0.01f)
+
+    @Test
+    fun theGroupingSheetEnds67DpUnderItsLastRow() = assertEquals(67f, spaceUnderTheLastRow(SentencePicker.GROUPING), 0.01f)
+}
