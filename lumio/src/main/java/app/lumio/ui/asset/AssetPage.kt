@@ -306,7 +306,7 @@ private fun ChangeLine(change: PriceChange, modifier: Modifier = Modifier) {
     Box(modifier = modifier.padding(horizontal = ClearAirSpacing.gutter)) {
         Text(text = text, style = CHANGE_STYLE, color = color, modifier = Modifier.testTag(CHANGE_TAG))
         if (arrow != null) {
-            Canvas(modifier = Modifier.offset(x = ARROW_LEFT * scale, y = ARROW_TOP * scale).size(ARROW_WIDTH * scale, ARROW_HEIGHT * scale)) {
+            Canvas(modifier = Modifier.offset(x = ARROW_LEFT * scale, y = ARROW_TOP * scale).size(ARROW_WIDTH * scale, ARROW_HEIGHT * scale).testTag(ARROW_TAG)) {
                 val path = Path().apply {
                     if (arrow == FALL) {
                         moveTo(0f, 0f); lineTo(size.width, 0f); lineTo(size.width / 2, size.height)
@@ -502,12 +502,14 @@ private const val RISE = '\u25B2'
 private const val FALL = '\u25BC'
 
 /** The arrow's triangle in the frame: 8.8 dp wide and 9 dp high, 3.8 dp under the line's top and 0.3 dp before the text. */
-internal val ARROW_WIDTH = 8.8.dp
+private val ARROW_WIDTH = 8.8.dp
 private val ARROW_HEIGHT = 9.dp
-internal val ARROW_LEFT = (-0.3).dp
+private val ARROW_LEFT = (-0.3).dp
 private val ARROW_TOP = 3.8.dp
 
 /** The test tag of the price chart. */
 internal const val CHART_TAG = "asset-chart"
 internal const val CHANGE_TAG = "asset-change"
+/** The test tag of the change line's drawn arrow. */
+internal const val ARROW_TAG = "asset-change-arrow"
 

@@ -184,7 +184,7 @@ class AssetFrameTest {
         show(density = 1.75f, fontScale = fontScale)
         val node = compose.onNodeWithTag(CHANGE_TAG, useUnmergedTree = true).fetchSemanticsNode()
         val digit = node.boundsInRoot.left + node.textLayout().getBoundingBox(2).left
-        val arrowRight = node.boundsInRoot.left + (ARROW_LEFT + ARROW_WIDTH).value * fontScale * 1.75f
+        val arrowRight = compose.onNodeWithTag(ARROW_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.right
         assertTrue(node.boundsInRoot.left >= 20f * 1.75f - 1f, "the line starts outside the page's gutter")
         return (digit - arrowRight) / 1.75f
     }
