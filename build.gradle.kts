@@ -145,7 +145,8 @@ subprojects {
         dependsOn(cargoHostBuild)
         // The library is an input, so a change to the Rust code reruns the tests that call it, even when their Kotlin is unchanged.
         inputs.file(islandsHostLibrary)
-        systemProperty("java.library.path", islandsHostDir)
+        // The directory of the host library. Islands copies it per class loader (core/islands), so the JVM needs no java.library.path.
+        systemProperty("airvault.islands.testLibDir", islandsHostDir)
     }
 }
 

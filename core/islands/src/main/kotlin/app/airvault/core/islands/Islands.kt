@@ -1,5 +1,8 @@
 package app.airvault.core.islands
 
+import java.io.File
+import java.nio.file.Files
+
 /**
  * The Rust islands in islands/ (crate `airvault-islands`), called through hand-written JNI. Each island holds one decision that is
  * proved for every input. The decision is proved in islands/src/fee.rs with Kani; this object only passes the inputs across and
@@ -12,8 +15,21 @@ object Islands {
     /** Bit 1 of [btcFeeWarnings]: the fee share is above the limit. */
     const val HIGH_FEE_SHARE = 2
 
+    /**
+     * The JVM binds a native library to one class loader; Robolectric's sandbox and the test loader each define Islands, so JVM tests
+     * load a private copy per loader. Android never sets this property.
+     */
     init {
-        System.loadLibrary("airvault_islands")
+        val testLibDir = System.getProperty("airvault.islands.testLibDir")
+        if (testLibDir == null) {
+            System.loadLibrary("airvault_islands")
+        } else {
+            val source = File(testLibDir, System.mapLibraryName("airvault_islands"))
+            val copy = Files.createTempFile("airvault_islands", "." + source.extension).toFile()
+            copy.deleteOnExit()
+            source.copyTo(copy, overwrite = true)
+            System.load(copy.absolutePath)
+        }
     }
 
     /**
