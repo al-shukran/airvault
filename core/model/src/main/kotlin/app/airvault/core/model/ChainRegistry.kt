@@ -2,6 +2,17 @@ package app.airvault.core.model
 
 private val UR_TYPE_FORMAT = Regex("[a-z0-9-]+")
 
+/** The curves each CAIP-2 namespace derives keys on (spec 2.2). A namespace missing here is refused. */
+private val CURVES_BY_NAMESPACE: Map<String, Set<Curve>> = mapOf(
+    "bip122" to setOf(Curve.SECP256K1),
+    "eip155" to setOf(Curve.SECP256K1),
+    "solana" to setOf(Curve.ED25519_SLIP10),
+    "algorand" to setOf(Curve.ED25519_BIP32),
+)
+
+/** The purpose levels a key path may start with: BIP-44, BIP-49, BIP-84 and BIP-86 (spec 2.2). */
+private val PURPOSE_LEVELS = setOf(44, 49, 84, 86)
+
 /**
  * The apps one phone app is built with, indexed for lookup (spec 2.4). Lensly uses `ChainRegistry<SignerApp>` and
  * Lumio uses `ChainRegistry<WalletApp>`.
@@ -63,6 +74,7 @@ class ChainRegistry<A : ChainApp>(private val apps: List<A>) {
             require(UR_TYPE_FORMAT.matches(type.type)) { "${m.id}: UR type ${type.type} is malformed (spec 7.2)" }
         }
         for (scope in m.keys) checkKeyScope(m, scope)
+        checkCurves(m)
         checkFields(m)
     }
 
@@ -81,6 +93,29 @@ class ChainRegistry<A : ChainApp>(private val apps: List<A>) {
             }
             require(scope.curve != Curve.ED25519_SLIP10 || parts.all { it.hardened }) {
                 "$where: ED25519_SLIP10 paths must be hardened at every level (spec 2.2 rule 4)"
+            }
+            val purpose = parts.getOrNull(0)
+            require(purpose is PathPart.Fixed && purpose.hardened && purpose.index in PURPOSE_LEVELS) {
+                "$where: the purpose level must be hardened and one of $PURPOSE_LEVELS (spec 2.2)"
+            }
+        }
+    }
+
+    /**
+     * Each network's namespace must be in [CURVES_BY_NAMESPACE], and each key scope must use one of the curves its
+     * namespace allows. It runs after [checkKeyScope], so a manifest that breaks the key path rules keeps their messages.
+     */
+    private fun checkCurves(m: ChainManifest) {
+        for (network in m.networks) {
+            val namespace = network.chainId.namespace
+            val curves = CURVES_BY_NAMESPACE[namespace]
+            require(curves != null) {
+                "${m.id}: network ${network.chainId} uses namespace $namespace, which has no key curve in CURVES_BY_NAMESPACE"
+            }
+            for (scope in m.keys) {
+                require(scope.curve in curves) {
+                    "${m.id}: key scope ${scope.curve} is not allowed on namespace $namespace, which allows $curves (spec 2.2)"
+                }
             }
         }
     }
