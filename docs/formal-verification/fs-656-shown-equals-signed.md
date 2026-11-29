@@ -103,6 +103,7 @@ Every review row shows the correct value for its field, not only the correct fie
 ### Status
 
 Not yet proved. Each chain's row values are covered by that chain's review tests only. No island is involved.
+Algorand: tested, values read back from the displayed rows (AlgoSignedBytesFromRowTextTest).
 
 ## FS-656-P3 Approval Binding
 
