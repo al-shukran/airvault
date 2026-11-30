@@ -250,7 +250,8 @@ internal fun BtcSendRoute(
                     val to = BtcSendInput.recipient(recipient, network)
                     val sats = BtcSendInput.amountSats(amount)
                     val rate = BtcSendInput.feeRate(feeRate.ifBlank { BtcSend.formatFeeRate(suggestedRate ?: FALLBACK_FEE_RATE_SAT_PER_VB) })
-                    val pool = spendable ?: readSpendable()
+                    // The coins are read again here, not reused from the Amount page, so a coin spent since then is not planned.
+                    val pool = readSpendable()
                     pool to BtcSend.plan(selected.account, pool, to, sats, rate)
                 }
             }
@@ -326,8 +327,7 @@ internal fun BtcSendRoute(
                         signed = tx,
                         broadcast = { signedTx ->
                             withContext(Dispatchers.IO) {
-                                BtcSend.broadcast(app.scheduler, planNetwork, signedTx)
-                                    .also { BtcSend.reserveChange(current.plan, vault.addressStatsOf(planNetwork.networkId())) }
+                                BtcSend.broadcastPlan(app.scheduler, current.plan, signedTx, vault.addressStatsOf(planNetwork.networkId()))
                             }
                         },
                         describe = { error -> SubmitFailure(ownerWords(error, BROADCAST_FAILED)) },

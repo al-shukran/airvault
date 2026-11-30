@@ -39,9 +39,12 @@ data class EsploraAddressStats(val chain: EsploraSide, val mempool: EsploraSide)
 @Serializable
 data class EsploraPrevout(val address: String?, val valueSats: Long)
 
-/** One input of a transaction. A coinbase input has no previous output. */
+/**
+ * One input of a transaction: the previous output it spends, and the outpoint it spends by [txid] and [vout]. A coinbase input has no previous
+ * output, and its outpoint is null.
+ */
 @Serializable
-data class EsploraInput(val prevout: EsploraPrevout?)
+data class EsploraInput(val prevout: EsploraPrevout?, val txid: String? = null, val vout: Int? = null)
 
 /** One output of a transaction. [address] is null for a script with no address, such as OP_RETURN. */
 @Serializable
@@ -99,10 +102,12 @@ internal object EsploraParse {
         EsploraTx(
             txid = tx.str("txid"),
             inputs = tx.arr("vin").map { input ->
-                val prevout = (input.jsonObject["prevout"] as? JsonObject)?.let { p ->
+                val spend = input.jsonObject
+                val prevout = (spend["prevout"] as? JsonObject)?.let { p ->
                     EsploraPrevout(address = p.optStr("scriptpubkey_address"), valueSats = p.sats("value"))
                 }
-                EsploraInput(prevout)
+                // A coinbase input's index is past the range of an output index, so it has no outpoint.
+                EsploraInput(prevout, txid = spend.optStr("txid"), vout = spend.optLong("vout")?.takeIf { it in 0..Int.MAX_VALUE }?.toInt())
             },
             outputs = tx.arr("vout").map { out ->
                 val o = out.jsonObject

@@ -431,6 +431,86 @@ class BtcSendNetworkTest {
         }
     }
 
+    /** Two confirmed outputs of receive address 0, of 100,000 and 50,000 sat, with their raw transactions. Returns them in that order. */
+    private fun fundTwo(): Pair<Transaction, Transaction> {
+        val large = BtcFixtures.funding(account, 0, 0, 100_000L)
+        val small = BtcFixtures.funding(account, 0, 0, 50_000L)
+        listOf(large, small).forEach { raw[it.txid.toString()] = Transaction.write(it).toHex() }
+        fake.stats[watch.receiveAddress(0)] = addressJson(chain = side(fundedSum = 150_000L, fundedCount = 2, txCount = 2))
+        fake.utxos[watch.receiveAddress(0)] = """[{"txid":"${large.txid}","vout":0,"value":100000,"status":{"confirmed":true,"block_height":850000}},""" +
+            """{"txid":"${small.txid}","vout":0,"value":50000,"status":{"confirmed":true,"block_height":850000}}]"""
+        return large to small
+    }
+
+    /** The answer of `GET /address/{address}/txs` that lists one unconfirmed transaction spending [txid]:[vout] of receive address 0. */
+    private fun unconfirmedSpend(txid: String, vout: Int, valueSats: Long): String =
+        """[{"txid":"${"b".repeat(64)}","vin":[{"txid":"$txid","vout":$vout,"prevout":{"scriptpubkey_address":"${watch.receiveAddress(0)}","value":$valueSats}}],""" +
+            """"vout":[{"scriptpubkey_address":"${watch.receiveAddress(1)}","value":${valueSats - 1_000}}],"status":{"confirmed":false}}]"""
+
+    private val pendingRefusal = "A send that hasn't confirmed yet is using these coins. Wait for it, or speed it up."
+
+    @Test
+    fun aCoinThatAnUnconfirmedSendSpendsIsNotSpentAgainAndTheSendIsRefused() = runBlocking<Unit> {
+        val spend = fund()
+        fake.txs[watch.receiveAddress(0)] = unconfirmedSpend(spend.funding.txid.toString(), 0, 100_000L)
+        val recipient = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1).receiveAddress(5)
+
+        val spendable = BtcSend.spendable(watch, scheduler())
+
+        assertTrue(spendable.coins.isEmpty(), "the only coin is spent by the pending send")
+        val error = assertFailsWith<IllegalArgumentException> { BtcSend.plan(watch, spendable, recipient, 30_000L, 2.0) }
+        assertEquals(pendingRefusal, error.message)
+    }
+
+    @Test
+    fun aPendingSpendOfOneOfTwoCoinsLeavesTheOtherToBeSpent() = runBlocking<Unit> {
+        val (large, small) = fundTwo()
+        fake.txs[watch.receiveAddress(0)] = unconfirmedSpend(large.txid.toString(), 0, 100_000L)
+        val recipient = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1).receiveAddress(5)
+
+        val plan = BtcSend.plan(watch, BtcSend.spendable(watch, scheduler()), recipient, 30_000L, 2.0)
+
+        assertEquals(listOf(50_000L), plan.coins.map { it.valueSats })
+        assertEquals(listOf(small.txid.toString()), plan.tx.txIn.map { it.outPoint.txid.toString() })
+    }
+
+    @Test
+    fun aCoinSpentAfterTheAmountPageReadIsNotPlannedAtReview() = runBlocking<Unit> {
+        val spend = fund()
+        val recipient = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1).receiveAddress(5)
+        assertEquals(1, BtcSend.spendable(watch, scheduler()).coins.size, "the Amount page reads the coin")
+        // A send of the coin is made after that read. The server lists it as unconfirmed, and still lists the coin as unspent.
+        fake.txs[watch.receiveAddress(0)] = unconfirmedSpend(spend.funding.txid.toString(), 0, 100_000L)
+
+        val review = BtcSend.spendable(watch, scheduler())
+
+        assertTrue(review.coins.isEmpty(), "review reads the coins again, so the spent coin is not planned")
+        assertFailsWith<IllegalArgumentException> { BtcSend.plan(watch, review, recipient, 30_000L, 2.0) }
+    }
+
+    @Test
+    fun aBroadcastWhoseOutcomeIsUnknownReservesTheChangeAddress() = runBlocking<Unit> {
+        val (plan, tx) = signedSend()
+        // The server answers with another transaction id, so the outcome of the broadcast cannot be read.
+        answerToPost = { MockResponse.Builder().body("${"f".repeat(64)}\n").build() }
+        val memo = ConcurrentHashMap<String, MemoStats>()
+
+        assertFailsWith<IllegalArgumentException> { BtcSend.broadcastPlan(scheduler(), plan, tx, memo, nowMs = 1_000L) }
+
+        assertEquals(true, memo.getValue(watch.changeAddress(0)).reading.used)
+    }
+
+    @Test
+    fun aBroadcastThatTheServerRefusesReservesNoChangeAddress() = runBlocking<Unit> {
+        val (plan, tx) = signedSend()
+        answerToPost = { MockResponse.Builder().code(400).body("bad-txns-inputs-missingorspent").build() }
+        val memo = ConcurrentHashMap<String, MemoStats>()
+
+        assertFailsWith<BtcReadException> { BtcSend.broadcastPlan(scheduler(), plan, tx, memo, nowMs = 1_000L) }
+
+        assertEquals(emptyMap(), memo.toMap())
+    }
+
     private fun ordIndexer(): OrdIndexer = OrdIndexer(Http(OkHttpClient()), server.url("/ord"), budgetMs = 2_000L)
 
     @Test

@@ -12,6 +12,7 @@ import app.lumio.data.cache.CacheUse
 import app.lumio.data.cache.DEFAULT_SHORT_TTL_MS
 import app.lumio.data.cache.jsonCodec
 import app.lumio.data.provider.AddressStats
+import app.lumio.data.provider.AddressTxs
 import app.lumio.data.provider.AddressUtxos
 import app.lumio.data.provider.Broadcast
 import app.lumio.data.provider.ProviderError
@@ -70,6 +71,7 @@ internal val FEE_RATE_RANGE_WORDS = String.format(Locale.ROOT, "%,d to %,d", MIN
 enum class BtcReadStep(val words: String) {
     ADDRESS_HISTORY("reading the address history of the account"),
     UNSPENT_OUTPUTS("listing the unspent outputs"),
+    ACCOUNT_TRANSACTIONS("reading the transactions of the account"),
     PREVIOUS_TRANSACTIONS("reading the transactions that the send spends"),
     FEE_ESTIMATE("reading the fee estimate"),
     BROADCAST("sending the transaction"),
@@ -125,8 +127,14 @@ private suspend fun <T> attempt(read: suspend () -> T): T = try {
     throw ProviderError.Transient(e)
 }
 
-/** The unspent outputs of one account that a send may spend, and the change index a send pays its change to: the first unused change address. */
-class BtcSpendable(val coins: List<BtcCoin>, val nextChangeIndex: Int)
+/**
+ * The unspent outputs of one account that a send may spend, and the change index a send pays its change to: the first unused change address.
+ * [heldByPendingSend] is true when a confirmed output was left out, because an unconfirmed transaction of the account already spends it.
+ */
+class BtcSpendable(val coins: List<BtcCoin>, val nextChangeIndex: Int, val heldByPendingSend: Boolean = false)
+
+/** The refusal when the coins that are left cannot pay a send, because an unconfirmed send of the account already spends the others. */
+private const val PENDING_SPEND_WORDS = "A send that hasn't confirmed yet is using these coins. Wait for it, or speed it up."
 
 /**
  * A send from one account, as far as Lumio can build it without a key: the coins it spends, the fee and the change, and the unsigned PSBT
@@ -166,8 +174,9 @@ object BtcSend {
     /**
      * The confirmed unspent outputs of [account], each with the derivation of its key, and the first change index that has never been used.
      * It reads the same chains as the scan, with the gap limit, and never a balance that the scan would not reach. Unconfirmed outputs are
-     * left out, so a send never spends an output that a node may not yet relay. With an [indexer], each output that it marks is a coin with the risk
-     * mark (spec 5.5). Without one, no coin is marked.
+     * left out, so a send never spends an output that a node may not yet relay. Confirmed outputs that an unconfirmed transaction of the account
+     * already spends are left out too, so a send never replaces one that is still pending. With an [indexer], each output that it marks is a coin
+     * with the risk mark (spec 5.5). Without one, no coin is marked.
      */
     suspend fun spendable(
         account: BtcWatchOnlyAccount,
@@ -194,11 +203,20 @@ object BtcSend {
             receive.await() to change.await()
         }
         val funded = receive.used.map { RECEIVE_BRANCH to it } + change.used.map { CHANGE_BRANCH to it }
-        val listed = funded.filter { it.second.reading.balance != 0L }.flatMap { (branch, hit) ->
+        val holders = funded.filter { it.second.reading.balance != 0L }
+        val confirmed = holders.flatMap { (branch, hit) ->
             readStep(BtcReadStep.UNSPENT_OUTPUTS) { scheduler.run(AddressUtxos(net, hit.address), Priority.FOREGROUND) }
                 .filter { it.blockHeight != null }
                 .map { Triple(branch, hit.index, it) }
         }
+        // The server may still list an output that an unconfirmed send of the account spends, so the account's transactions are asked of the
+        // server afresh, not from a reading that may be a minute old. Each holding address is asked once.
+        val spentPending = holders.flatMap { (_, hit) ->
+            readStep(BtcReadStep.ACCOUNT_TRANSACTIONS) { scheduler.run(AddressTxs(net, hit.address), Priority.FOREGROUND) }
+        }.filter { it.blockHeight == null }
+            .flatMap { tx -> tx.inputs.mapNotNull { input -> input.txid?.let { txid -> input.vout?.let { txid to it } } } }
+            .toSet()
+        val listed = confirmed.filter { (_, _, utxo) -> (utxo.txid to utxo.vout) !in spentPending }
         val previous = listed.map { it.third.txid }.distinct().associateWith { txid ->
             val raw = readStep(BtcReadStep.PREVIOUS_TRANSACTIONS) { scheduler.run(RawTx(net, txid), Priority.FOREGROUND) }
             val tx = Transaction.read(raw)
@@ -214,7 +232,7 @@ object BtcSend {
         val usedChange = change.used.map { it.index }.toSet()
         val fresh = statsOf(cached = false)
         val nextChangeIndex = generateSequence(0) { it + 1 }.first { it !in usedChange && !fresh(account.changeAddress(it)).used }
-        return BtcSpendable(coins, nextChangeIndex)
+        return BtcSpendable(coins, nextChangeIndex, heldByPendingSend = listed.size < confirmed.size)
     }
 
     /**
@@ -246,8 +264,13 @@ object BtcSend {
             TxOut(Satoshi(amountSats), recipientScript),
             change?.let { TxOut(Satoshi(it), changeScript) },
         )
-        val pick = chooseCoins(spendable.coins, amountSats, feeRateSatPerVb) { coins, withChange ->
-            BtcFeeRate.estimatedVsize(BtcUnsignedPsbt.transaction(coins, outputs(if (withChange) 0L else null)), account.scriptType)
+        val pick = try {
+            chooseCoins(spendable.coins, amountSats, feeRateSatPerVb) { coins, withChange ->
+                BtcFeeRate.estimatedVsize(BtcUnsignedPsbt.transaction(coins, outputs(if (withChange) 0L else null)), account.scriptType)
+            }
+        } catch (e: IllegalArgumentException) {
+            if (!spendable.heldByPendingSend) throw e
+            throw IllegalArgumentException(PENDING_SPEND_WORDS, e)
         }
         val withChange = pick.changeSats > 0
         val psbt = BtcUnsignedPsbt.build(account, pick.coins, outputs(if (withChange) pick.changeSats else null))
@@ -323,6 +346,36 @@ object BtcSend {
     }
 
     /**
+     * Broadcasts [tx], the signed transaction of [plan], and returns its id. The plan's change address is reserved in [memo] when the broadcast
+     * succeeds, and also when its outcome is unknown, because the transaction may have reached the network. A refusal by the server reserves nothing.
+     */
+    suspend fun broadcastPlan(
+        scheduler: Scheduler,
+        plan: BtcSendPlan,
+        tx: Transaction,
+        memo: ConcurrentMap<String, MemoStats>,
+        nowMs: Long = System.currentTimeMillis(),
+    ): String {
+        val reported = try {
+            broadcast(scheduler, plan.network, tx)
+        } catch (e: Exception) {
+            if (mayHaveBroadcast(e)) reserveChange(plan, memo, nowMs)
+            throw e
+        }
+        reserveChange(plan, memo, nowMs)
+        return reported
+    }
+
+    /**
+     * True unless [error] is the server's refusal of a transaction. A timeout, an answer that cannot be read, or an error with no server answer
+     * behind it may still have broadcast the transaction.
+     */
+    internal fun mayHaveBroadcast(error: Throwable): Boolean {
+        val failure = generateSequence(error) { it.cause }.firstNotNullOfOrNull { it as? ProviderError } ?: return true
+        return failure is ProviderError.Transient || failure is ProviderError.Unreadable
+    }
+
+    /**
      * Where the fee rate of a send starts. It is the server's estimate for the target that is about 30 minutes (three blocks). Without that
      * target, it is the next longer target within an hour, else the next shorter one. The rate is rounded up and kept from 1 to 1000 sat/vB, the
      * range the fee field accepts. When the server gives no estimate within an hour, the rate is [FALLBACK_FEE_RATE_SAT_PER_VB], and
@@ -351,7 +404,7 @@ object BtcSend {
         val outputs = listOf(TxOut(Satoshi(total), recipientScript))
         val vsize = BtcFeeRate.estimatedVsize(BtcUnsignedPsbt.transaction(spendable.coins, outputs), account.scriptType)
         val max = total - feeFor(vsize, feeRateSatPerVb)
-        require(max >= DUST_SATS) { "The confirmed balance does not cover the fee." }
+        require(max >= DUST_SATS) { if (spendable.heldByPendingSend) PENDING_SPEND_WORDS else "The confirmed balance does not cover the fee." }
         return max
     }
 
