@@ -204,7 +204,7 @@ internal fun AlgorandSendRoute(
     val isAlgo = selected.assetId == null
     // The fee of an ALGO send and the most that can be sent, both worked out from the loaded parameters. An asset's most is what the account holds.
     val feeEstimate: BigInteger? = if (loaded != null && to != null && isAlgo) {
-        runCatching { AlgorandSend.estimateFee(loaded, signer, to, BigInteger.ONE) }.getOrNull()
+        runCatching { algorandAmountFee(loaded, signer, to, amount) }.getOrNull()
     } else {
         null
     }
@@ -663,6 +663,14 @@ private fun assetDetail(asset: AlgorandAsset): String = when (val held = asset.h
     null -> if (asset.assetId == null) "Native Coin" else "No balance on this address"
     else -> "Balance ${AlgorandAssets.text(held, asset.decimals)} ${asset.symbol}"
 }
+
+/**
+ * The fee the Amount page shows for an ALGO send of the amount typed as [amount]: the fee of that amount, which the signed transaction carries, since
+ * the size of the transaction and so its fee grow with the amount. Before an amount is typed, the fee of 1 microAlgo is shown.
+ */
+@VisibleForTesting
+internal fun algorandAmountFee(funds: AlgorandFunds, signer: ByteArray, to: ByteArray, amount: String): BigInteger =
+    AlgorandSend.estimateFee(funds, signer, to, runCatching { AlgorandSend.microAlgos(amount) }.getOrDefault(BigInteger.ONE))
 
 /** The reason [text] cannot be sent in [asset], given the most that can be: null when it can, or when nothing is typed yet. */
 internal fun amountError(text: String, asset: AlgorandAsset, max: BigInteger?): String? {
