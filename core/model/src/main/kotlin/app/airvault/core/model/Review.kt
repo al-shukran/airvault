@@ -123,7 +123,7 @@ fun DisplayValue?.text(): String = when (this) {
     is DisplayValue.Number -> value.toString()
     is DisplayValue.Text -> text
     is DisplayValue.Message -> text
-    is DisplayValue.Bytes -> "0x" + bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    is DisplayValue.Bytes -> "0x" + hexText(bytes)
 }
 
 private fun scaled(baseUnits: BigInteger, decimals: Int, symbol: String?): String =
@@ -153,6 +153,38 @@ fun trimmedText(units: BigInteger, decimals: Int): String {
     if (fraction.signum() == 0) return "$sign$whole"
     val digits = fraction.toString().padStart(decimals, '0').trimEnd('0')
     return "$sign$whole.$digits"
+}
+
+// The digit of each value 0 to 15, for hexText (lowercase) and hex32Upper (capitals).
+private const val HEX = "0123456789abcdef"
+private const val HEX_UPPER = "0123456789ABCDEF"
+
+/**
+ * [bytes] as lowercase hex, two digits a byte, with no prefix: a byte of 15 is "0f" and a byte of -1 is "ff". islands/lean/Hex.lean proves
+ * that reading this text the hex way gives back [bytes] exactly, so two byte strings never show the same text (FS-656-P2). That file pins
+ * these lines: change them only together with it.
+ */
+fun hexText(bytes: ByteArray): String {
+    val text = CharArray(2 * bytes.size)
+    for ((index, byte) in bytes.withIndex()) {
+        val b = byte.toInt()
+        text[2 * index] = HEX[(b shr 4) and 15]
+        text[2 * index + 1] = HEX[b and 15]
+    }
+    return String(text)
+}
+
+/**
+ * [value] as eight upper-case hex digits: 0xFFFFFFFD is "FFFFFFFD". A number outside 32 bits is refused. islands/lean/Hex.lean proves that
+ * reading this text the hex way gives back [value] exactly. That file pins these lines: change them only together with it.
+ */
+fun hex32Upper(value: Long): String {
+    require(value in 0..0xFFFFFFFFL) { "value is not a 32-bit number" }
+    val text = CharArray(8)
+    for (digit in 0 until 8) {
+        text[digit] = HEX_UPPER[((value shr (28 - 4 * digit)) and 15L).toInt()]
+    }
+    return String(text)
 }
 
 /**
