@@ -1,0 +1,1 @@
+Lumio re-reads your Bitcoin coins when you review a send, so a send left open for a while no longer uses coins spent in the meantime, and an unclear broadcast still keeps its change address from being reused.
