@@ -37,3 +37,8 @@ router::proofs::apply_changes_only_the_slot_of_its_token
 router::proofs::apply_wrap_changes_only_the_slots_of_its_two_tokens
 router::proofs::apply_writes_the_rule_result_into_its_slot
 router::proofs::apply_wrap_writes_the_rule_result_into_its_slots
+# FS-660 router ledger harnesses not yet timed on the final code (the PR-gate Kani step was cancelled at its time budget with them in it);
+# nightly until timed under 4 minutes on claudeserver02. leftover_is_exactly_a_present_entry ran over 7 minutes before it was stopped.
+router::proofs::leftover_is_exactly_a_present_entry
+router::proofs::overflow_and_malformed_fail_closed
+router::proofs::accounting_is_exact_over_four_ops
