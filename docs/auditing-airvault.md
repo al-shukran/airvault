@@ -248,6 +248,12 @@ These are checks, not findings. Close each one as Held, Confirmed (with a findin
 - [ ] `release.yml`: the master-reachability guard runs before the keystore secrets are read.
 - [ ] Accessibility and clipboard: record what a test accessibility service reads on each vault screen, and confirm no secret reaches the clipboard. Do not assume `FLAG_SECURE` covers accessibility.
 
+### 5.5 Dependency Verification
+
+Gradle checks every resolved artifact against `gradle/verification-metadata.xml`: a SHA-256 for each artifact, and a PGP signature where the publisher signs (`verify-signatures` is `true`). Signatures are checked only against the keys in `gradle/verification-keyring.keys`; key servers are disabled. A tampered or unlisted artifact fails the build with "Dependency verification failed". To check it, run `./gradlew --dependency-verification strict help` with one entry's SHA-256 edited in a scratch copy of the file; the build must fail.
+
+After a dependency or plugin bump, regenerate the file on a clean Gradle home (`-g <empty dir>`), outside `/tmp` on noexec hosts, with `--write-verification-metadata pgp,sha256 --export-keys` and every task that CI resolves (see `.github/workflows/ci.yml` and `scripts/ci/run-step.sh`). Then run the same tasks with `--dependency-verification strict`. Commit the metadata and the keyring together. Do not add `<trusted-artifacts>` wildcards.
+
 ## 6. Attack Disciplines
 
 Each discipline has a goal, a checklist, and attack ideas. For each idea, hypothesize the attack, design a test, execute it, and record one result: Held, Confirmed, Hypothesis, or Gap. "Not tried" is always a Gap, never Held.
@@ -450,7 +456,7 @@ Attack ideas: race the unlock through every reachable path and count the recorde
 
 Goal: the APK the owner installs is the APK built from the reviewed commit, with the reviewed toolchain, and no path changes it unseen.
 
-- [ ] `gradle/verification-metadata.xml` covers every artifact the release uses, including plugins. Record any unverified artifact. Reproduce coverage with `./gradlew --offline --dependency-verification=strict :app:assembleRelease --rerun-tasks`; a missing checksum fails the build. `verify-signatures` is `false`, so the file pins bytes, not publishers.
+- [ ] `gradle/verification-metadata.xml` covers every artifact the release uses, including plugins. Record any unverified artifact. Reproduce coverage with `./gradlew --offline --dependency-verification=strict :app:assembleRelease --rerun-tasks`; a missing checksum fails the build. `verify-signatures` is `true` and keys come only from `gradle/verification-keyring.keys` (section 5.5), so the file pins bytes and publishers.
 - [ ] The wrapper JAR matches the official checksum (`distributionSha256Sum`). `gradle/libs.versions.toml` pins every version. `ndkVersion` matches the CI image.
 - [ ] `CMakeLists.txt` pins the upstream Brotli SHA-256. Check whether the build downloads that tarball or uses the vendored tree, and whether the two match.
 - [ ] Every `uses:` in `.github/workflows/` is pinned to a full commit SHA. At this commit every workflow is; check each on every run. Permissions are least-privilege, and checkouts use `persist-credentials: false`.
