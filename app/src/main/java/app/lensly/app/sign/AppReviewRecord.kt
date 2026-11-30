@@ -18,8 +18,8 @@ import app.airvault.core.signer.RequestKind
 import app.lensly.app.AddressNotes
 import app.lensly.app.SigningAccount
 import app.lensly.app.addressesIn
-import app.lensly.core.parse.WireException
 import app.lensly.core.wallet.toHex
+import app.lensly.ui.flow.guardedDecode
 import java.security.MessageDigest
 
 /**
@@ -109,24 +109,23 @@ fun appReviewRecordOf(entry: AppReviewEntry, atMs: Long, origin: String?, dataHa
  * tag, so its hash is of the transaction the owner was shown. For Ethereum it is the signed data.
  */
 internal fun appRequestFactsOf(request: AppRequest): Pair<String?, String> = when (request.header.app) {
-    algorandManifest.id -> when (val decoded = AlgoSignRequest.decode(request.body)) {
+    algorandManifest.id -> when (val decoded = guardedDecode(null) { AlgoSignRequest.decode(request.body) }) {
         is AlgoSignRequest.Result.Ok -> decoded.request.origin to sha256Hex(decoded.request.signData)
-        is AlgoSignRequest.Result.Rejected -> null to sha256Hex(request.body)
+        is AlgoSignRequest.Result.Rejected, null -> null to sha256Hex(request.body)
     }
-    solanaManifest.id -> when (val decoded = SolSignRequest.decode(request.body)) {
+    solanaManifest.id -> when (val decoded = guardedDecode(null) { SolSignRequest.decode(request.body) }) {
         is SolSignRequest.Result.Ok -> decoded.request.origin to sha256Hex(decoded.request.signData)
-        is SolSignRequest.Result.Rejected -> null to sha256Hex(request.body)
+        is SolSignRequest.Result.Rejected, null -> null to sha256Hex(request.body)
     }
     evmManifest.id -> evmFactsOf(request)
-    bitcoinManifest.id -> null to sha256Hex(BtcPsbt.requestPsbt(request.body))
+    bitcoinManifest.id -> null to sha256Hex(guardedDecode(null) { BtcPsbt.requestPsbt(request.body) } ?: request.body)
     else -> null to sha256Hex(request.body)
 }
 
 /** The origin an Ethereum request names, and the SHA-256 of its signed data. A body that does not decode keeps the hash of the body. */
-private fun evmFactsOf(request: AppRequest): Pair<String?, String> = try {
-    EvmRequestBody.decode(request.body).request.let { it.origin to sha256Hex(it.signData) }
-} catch (e: WireException) {
-    null to sha256Hex(request.body)
+private fun evmFactsOf(request: AppRequest): Pair<String?, String> {
+    val parsed = guardedDecode(null) { EvmRequestBody.decode(request.body) } ?: return null to sha256Hex(request.body)
+    return parsed.request.origin to sha256Hex(parsed.request.signData)
 }
 
 private fun sha256Hex(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
