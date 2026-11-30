@@ -1,0 +1,1 @@
+A custom EVM RPC address is now checked for its chain the first time Lumio reads from it in each session. An address that answers for another chain is refused, so balances and history from another network can no longer show as this chain's.

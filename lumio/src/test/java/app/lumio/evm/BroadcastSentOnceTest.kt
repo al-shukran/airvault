@@ -35,6 +35,7 @@ class BroadcastSentOnceTest {
     @Test
     fun aBroadcastOnAPooledConnectionThatTheServerDropsIsSentOnceAndItsOutcomeIsUnknown() {
         val reads = testReads(EvmSettings(rpc = mapOf(1L to rpcInUse(server.url("/").toString()))))
+        server.enqueue(answer("\"0x1\""))
         server.enqueue(answer("\"0x7\""))
         server.enqueue(MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build())
         server.enqueue(answer("\"$hash\""))
@@ -42,7 +43,7 @@ class BroadcastSentOnceTest {
 
         val failure = assertThrows(RpcFailure::class.java) { runBlocking { reads.broadcast(chain, byteArrayOf(0x02)) } }
 
-        assertEquals(2, server.requestCount)
+        assertEquals("eth_chainId, the nonce read, and one broadcast", 3, server.requestCount)
         assertFalse(generateSequence<Throwable>(failure) { it.cause }.filterIsInstance<ProviderError.Transient>().first().neverSent)
         assertTrue(outcomeUnknown(failure))
     }

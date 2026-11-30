@@ -51,7 +51,7 @@ interface Codec<T> {
  * A result's cache key and policy, with the codec for its type. The scheduler reads and fills the cache with it. [keep] says whether a fresh result
  * is stored at all: a confirmed transaction is kept for good only once it has enough confirmations, for example.
  */
-class CacheUse<T>(val policy: CachePolicy, val key: String, val codec: Codec<T>, val keep: (T) -> Boolean = { true })
+class CacheUse<T>(val policy: CachePolicy, val key: String, val codec: Codec<T>, val keep: suspend (T) -> Boolean = { true })
 
 /**
  * The two keys of the cache. [mac] names the entries, and [enc] seals their values. Both come from the open vault session, so a locked vault

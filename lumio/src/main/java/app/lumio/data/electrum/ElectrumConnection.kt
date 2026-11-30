@@ -1,5 +1,6 @@
 package app.lumio.data.electrum
 
+import app.lumio.data.provider.MAX_ANSWER_BYTES
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.IOException
@@ -135,7 +136,7 @@ class ElectrumConnection private constructor(
     private fun readReplies(input: BufferedReader) {
         try {
             while (true) {
-                val line = input.readLine() ?: break
+                val line = input.readBoundedLine() ?: break
                 if (line.isNotBlank()) dispatch(Json.parseToJsonElement(line))
             }
             fail(ElectrumError.Transport("${server.host} closed the connection"))
@@ -231,6 +232,24 @@ private fun connectTls(server: ElectrumServer, connectTimeoutMs: Long): SSLSocke
     } catch (e: Exception) {
         runCatching { tcp.close() }
         throw ElectrumError.Transport("cannot open a TLS connection to ${server.host}", e)
+    }
+}
+
+/**
+ * The next line, ended as [BufferedReader.readLine] ends one, or null at the end of the stream. A line longer than [MAX_ANSWER_BYTES] characters is
+ * refused as soon as it passes the cap, so an endless line cannot grow the buffer without limit.
+ */
+private fun BufferedReader.readBoundedLine(): String? {
+    val line = StringBuilder()
+    while (true) {
+        when (val c = read()) {
+            -1 -> return if (line.isEmpty()) null else line.toString()
+            '\n'.code, '\r'.code -> return line.toString()
+            else -> {
+                if (line.length >= MAX_ANSWER_BYTES) throw IOException("a line is longer than $MAX_ANSWER_BYTES characters")
+                line.append(c.toChar())
+            }
+        }
     }
 }
 

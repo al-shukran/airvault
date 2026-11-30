@@ -7,6 +7,8 @@ import app.lumio.data.cache.jsonCodec
 import app.lumio.data.electrum.ElectrumPool
 import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.Block
+import app.lumio.data.provider.BlockHashAt
+import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.Tx
 import app.lumio.data.scan.QueuedJob
 import app.lumio.data.sched.Priority
@@ -86,14 +88,28 @@ suspend fun Scheduler.block(net: NetworkId, hash: String, priority: Priority = P
     run(Block(net, hash), priority, CacheUse(CachePolicy.Immutable, "block/${net.chain}/$hash", jsonCodec()))
 
 /**
- * The transaction [txid] of [net], read at chain tip [tipHeight]. Only a transaction with [FINAL_CONFIRMATIONS] confirmations is cached for good.
- * Until then the status is read again, since a reorg or a fresh block can still change it.
+ * The transaction [txid] of [net], read at chain tip [tipHeight]. Only a transaction with [FINAL_CONFIRMATIONS] confirmations, in a block that the
+ * provider also reports at its height, is cached for good. Until then the status is read again, since a reorg or a fresh block can still change it.
  */
 suspend fun Scheduler.transaction(net: NetworkId, txid: String, tipHeight: Long, priority: Priority = Priority.VISIBLE) =
     run(
         Tx(net, txid),
         priority,
         CacheUse(CachePolicy.Immutable, "tx/${net.chain}/$txid", jsonCodec()) { status ->
-            status.confirmationsAt(tipHeight) >= FINAL_CONFIRMATIONS
+            status.confirmationsAt(tipHeight) >= FINAL_CONFIRMATIONS && isBlockAtItsHeight(net, status, priority)
         },
     )
+
+/**
+ * True when the provider reports the block that [status] names as the block at the status's height. A provider that does not answer, or answers
+ * another hash, leaves the status unkept: it is still returned, but read again next time.
+ */
+private suspend fun Scheduler.isBlockAtItsHeight(net: NetworkId, status: EsploraTxStatus, priority: Priority): Boolean {
+    val height = status.blockHeight ?: return false
+    val hash = status.blockHash ?: return false
+    return try {
+        run(BlockHashAt(net, height), priority).equals(hash, ignoreCase = true)
+    } catch (e: ProviderError) {
+        false
+    }
+}

@@ -89,6 +89,7 @@ class FirstSyncLeftEarlyShowsBalancesTest {
                 gate.await()
                 val body = request.body?.utf8().orEmpty()
                 val result = when {
+                    body.contains("eth_chainId") -> "0x" + MONAD_TESTNET.toString(16)
                     body.contains("eth_getBalance") -> {
                         balanceReads.incrementAndGet()
                         "0x1"

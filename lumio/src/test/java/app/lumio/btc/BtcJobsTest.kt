@@ -43,13 +43,29 @@ class BtcJobsTest {
     fun aTransactionWithSixConfirmationsIsReadOnceAndThenServedFromTheCache() = runBlocking {
         val provider = provider()
         provider.outcomes.add(app.lumio.btc.EsploraTxStatus(txid, confirmed = true, blockHeight = 100L, blockHash = hash, blockTimeSec = 1L))
+        provider.outcomes.add(hash)
         val scheduler = scheduler(provider, cache(), this)
 
         val first = scheduler.transaction(net, txid, tipHeight = 105L)
         val second = scheduler.transaction(net, txid, tipHeight = 105L)
 
         assertEquals(first, second)
-        assertEquals(1, provider.calls, "six confirmations make the answer final, so it is not asked for again")
+        assertEquals(2, provider.calls, "six confirmations in the block the provider reports at height 100 make the status final: the status and that block are asked for once")
+    }
+
+    @Test
+    fun aFinalStatusWhoseBlockTheProviderDoesNotReportAtItsHeightIsReadAgain() = runBlocking {
+        val provider = provider()
+        repeat(2) {
+            provider.outcomes.add(app.lumio.btc.EsploraTxStatus(txid, confirmed = true, blockHeight = 100L, blockHash = hash, blockTimeSec = 1L))
+            provider.outcomes.add("0".repeat(64))
+        }
+        val scheduler = scheduler(provider, cache(), this)
+
+        scheduler.transaction(net, txid, tipHeight = 105L)
+        scheduler.transaction(net, txid, tipHeight = 105L)
+
+        assertEquals(4, provider.calls, "a block the provider does not report at height 100 leaves the status unkept, so it is read again")
     }
 
     @Test

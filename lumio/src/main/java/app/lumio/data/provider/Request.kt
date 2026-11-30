@@ -203,6 +203,13 @@ class Block(net: NetworkId, val hash: String) : Request<EsploraBlock>(net, Ops.B
     }
 }
 
+/** The hash of the block at [height]. A final transaction's block is checked against it before the status is kept for good. */
+class BlockHashAt(net: NetworkId, val height: Long) : Request<String>(net, Ops.BTC_BLOCK) {
+    init {
+        require(height >= 0) { "Not a block height." }
+    }
+}
+
 /** The status of the transaction [txid]. */
 class Tx(net: NetworkId, val txid: String) : Request<EsploraTxStatus>(net, Ops.BTC_TX) {
     init {
