@@ -1,7 +1,7 @@
 name: ci
 
 # The blocking gate for pull requests and master: one job, `pr-ok`, the single required check. Its steps run in order, cheapest
-# first, and the job stops at the first failing step: DCO, the static guards (no Gradle), Kani when islands/ changed, the secrets scan,
+# first, and the job stops at the first failing step: the Gradle wrapper check, DCO, the static guards (no Gradle), Kani when islands/ changed, the secrets scan,
 # dependency review, the dependency cache, the manifest guards, compile, the unit tests, then the fuzz seed replays. A pull request that changes no
 # Kotlin or Android build input (scripts/ci/gradle-needed.sh) skips every Gradle step, at step level: the job itself always runs.
 # One job per pull request keeps the load predictable: 15 open pull requests hold at most 15 runners, under the account's 20-job ceiling.
@@ -63,14 +63,22 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Every commit of the pull request carries a Signed-off-by trailer. The pull request's own copy of dco_check.py runs with a
-      # read-only token, so a pull request can change its own DCO result. Branch protection requires only the pr-ok check and no
-      # review, so a pull request that edits this file or scripts/ci/ is covered only by reading its diff before the merge.
+      # The committed gradle-wrapper.jar must be the official one. distributionSha256Sum checks only the Gradle zip, not the jar (#1941).
+      - name: Gradle wrapper
+        uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      # Every commit of the pull request carries a Signed-off-by trailer. The check runs dco_check.py from the base branch, not the
+      # pull request's own copy, so a pull request cannot change its own DCO result (#1942). Branch protection requires only the pr-ok
+      # check and no review, so a pull request that edits this file or scripts/ci/ is covered only by reading its diff before the merge.
       - name: DCO
         if: github.event_name == 'pull_request'
         env:
+          BASE_REF: ${{ github.base_ref }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/dco_check.py
+        run: |
+          git fetch -q --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+          git show "origin/${BASE_REF}:scripts/dco_check.py" > "$RUNNER_TEMP/dco_check.py"
+          python3 -I "$RUNNER_TEMP/dco_check.py"
 
       # A reminder, not a gate: a master push that changed product code without a changelog fragment gets a warning.
       - name: Changelog fragments reminder
