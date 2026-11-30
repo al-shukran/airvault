@@ -7,28 +7,34 @@
 # directory is skipped only outside a src directory. A symbolic link is refused, since the walk cannot tell what it leads to.
 #
 # Before matching, the text is decoded (\uXXXX escapes, which Java applies before it tokenises), its comments are blanked, and the
-# whitespace around each '.' is removed, so a member chain split over lines still matches. Line numbers in a failure refer to the file.
+# whitespace around each '.' is removed, so a member chain split over lines still matches. The chain-key-type name and a Kotlin return
+# type are read with the contents of string literals blanked, so UI text such as "Signature Deadline" is not a use; a ${...} template
+# keeps its code. Line numbers in a failure refer to the file.
 #
 # Rules. A rule's name is printed with each match and is the name selftest-guards.sh uses for its fixtures:
 #   raw-key              withPrivateKey, the only KeyAccess call that hands raw private key bytes to a caller
 #   keyaccess-supertype  a class, object or interface whose supertypes include KeyAccess: ': KeyAccess' or 'extends' or 'implements',
 #                        with generics or a fully qualified name
-#   keyaccess-return     a function or Java method that returns a KeyAccess
+#   keyaccess-return     a Kotlin function, whose return type follows the balanced parameter list (so default values and wrapped lines
+#                        do not hide it), or a Java method that returns a KeyAccess
 #   keyaccess-new       a Java anonymous 'new KeyAccess(' ...
 #   holder-construct     a construction of WalletKeyAccess, SingleKeyAccess or StoredKeyAccess, the unscoped holders of a seed or a key
 #   alias                an import alias or a typealias of a KeyAccess type (everywhere) or of a signing type (under chains/)
 #   chain-primitive      under chains/: web3j's ECKeyPair and Bip32ECKeyPair, bouncycastle's Ed25519 and ECDSA signers and private key
 #                        parameters, every Sign.sign* (web3j) and every Crypto.sign* (bitcoin-kmp): a chain signs only through KeyAccess
 #   chain-secp256k1      under chains/: any use of Secp256k1, the raw-key signer, whatever the member or the call form
+#   chain-key-type       under chains/: the simple names PrivateKey, Signature, KeyPairGenerator, KeyFactory, ECPrivateKey, Cipher and
+#                        PKCS8EncodedKeySpec, in every form (simple, qualified, imported, wildcard or aliased)
 #   chain-library        under chains/: the web3j Credentials, ECKeyPair, Bip32ECKeyPair and TransactionEncoder types, bouncycastle signers
-#                        and private key parameters, java.security signatures and keys, and javax.crypto. The bare web3j Sign and
-#                        bitcoin-kmp Crypto are not listed: their non-signing members (recovery, message hashes, curve parameters,
-#                        Taproot tweaks) are used by chain code, and their signing members are listed above
+#                        and private key parameters, java.security signatures and keys, javax.crypto, and a wildcard java.security import.
+#                        The bare web3j Sign and bitcoin-kmp Crypto are not listed: their non-signing members (recovery, message hashes,
+#                        curve parameters, Taproot tweaks) are used by chain code, and their signing members are listed above
 #
 # Known limits. An allowlisted file is exempt as a whole, so a new use inside it passes; its review is the control. A reflective lookup
 # built from a computed name, and a raw key read through an accessor other than withPrivateKey (such as HdWallet.privateKey, outside
 # chains/), are not matched. This is a guard, not a proof: FS-657 property 3 also rests on the chain modules' dependency boundary
-# (scripts/ci/check-chains-dependencies.sh), which keeps a chain from reaching the key holders at all.
+# (scripts/ci/check-chains-dependencies.sh), which keeps a chain from reaching the key holders at all. A Kotlin parameter list starts at
+# the first '(' after 'fun', so a generic bound that itself holds parentheses hides the return type.
 #
 # KEY_ACCESS_GUARD_SKIP_RULE=<rule> is read only by selftest-guards.sh, to show that one rule's fixture fails only because of that rule.
 #
@@ -54,10 +60,11 @@ KEY_HOLDERS = {"KeyAccess", "WalletKeyAccess", "SingleKeyAccess", "StoredKeyAcce
 SIGNING_TYPES = {
     "ECKeyPair", "Bip32ECKeyPair", "Credentials", "Sign", "TransactionEncoder", "Secp256k1", "Crypto", "Ed25519Signer",
     "Ed25519PrivateKeyParameters", "ECDSASigner", "ECPrivateKeyParameters", "Signature", "PrivateKey", "KeyFactory",
+    "KeyPairGenerator", "ECPrivateKey", "Cipher", "PKCS8EncodedKeySpec",
 }
 RULES = {
     "raw-key": re.compile(r"\bwithPrivateKey\b"),
-    "keyaccess-return": re.compile(r"\bfun\b[^{=\n]*\)\s*:\s*(?:[\w.]+\.)?KeyAccess\b|\b(?:[\w.]+\.)?KeyAccess\s+\w+\s*\("),
+    "keyaccess-return": re.compile(r"\b(?:[\w.]+\.)?KeyAccess\s+\w+\s*\("),
     "keyaccess-new": re.compile(r"\bnew\s+(?:[\w.]+\.)?KeyAccess\s*\("),
     "holder-construct": re.compile(r"\b(?:WalletKeyAccess|SingleKeyAccess|StoredKeyAccess)\s*\("),
 }
@@ -71,6 +78,7 @@ CHAIN_RULES = {
         r"\borg\.web3j\.crypto\.(?:Credentials|ECKeyPair|Bip32ECKeyPair|TransactionEncoder)\b"
         r"|\borg\.bouncycastle\.crypto\.(?:signers\.|params\.\w*PrivateKeyParameters\b)"
         r"|\bjava\.security\.(?:Signature|PrivateKey|KeyFactory)\b"
+        r"|\bimport\s+java\.security\.\*"
         r"|\bjavax\.crypto\."
     ),
 }
@@ -81,6 +89,12 @@ TOKEN = re.compile(r"->|[A-Za-z_$][\w$]*|\s+|.", re.S)
 UNICODE = re.compile(r"\\u+([0-9a-fA-F]{4})")
 DOTS = re.compile(r"\s*\.\s*")
 COMMENT = re.compile(r'//[^\n]*|/\*.*?\*/|"""(?:.|\n)*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\\\'\n])\'', re.S)
+KEY_TYPE_NAME = re.compile(r"\b(?:PrivateKey|Signature|KeyPairGenerator|KeyFactory|ECPrivateKey|Cipher|PKCS8EncodedKeySpec)\b")
+CHAR_LITERAL = re.compile(r"'(?:\\.|[^'\\\n])'")
+RAW_QUOTES = re.compile(r'"""+')
+KOTLIN_FUN = re.compile(r"\bfun\b")
+PARAMETERS_START = re.compile(r"[({;=]")
+KOTLIN_KEY_ACCESS_RETURN = re.compile(r"\s*:\s*(?:\w+\s*\.\s*)*KeyAccess\b")
 errors = []
 
 
@@ -154,9 +168,88 @@ def supertype_span(code, start):
     return ""
 
 
+def blank_strings(text):
+    """The text with the contents of each string literal blanked and its quotes kept. A ${...} template keeps its code, and every
+    character keeps its place, so offsets and line numbers are those of the input."""
+    out = []
+    frames = [["code", 0, False]]  # [kind, open braces, is a ${...} template], the innermost last
+    i = 0
+    while i < len(text):
+        kind, depth, template = frames[-1]
+        if kind == "code":
+            char = CHAR_LITERAL.match(text, i)
+            if text.startswith('"""', i):
+                frames.append(["raw", 0, False])
+                out.append('"""')
+                i += 3
+            elif text[i] == '"':
+                frames.append(["str", 0, False])
+                out.append('"')
+                i += 1
+            elif char:
+                out.append(char.group())
+                i = char.end()
+            else:
+                if text[i] == "{":
+                    frames[-1][1] += 1
+                elif text[i] == "}" and template and depth == 0:
+                    frames.pop()
+                elif text[i] == "}" and depth:
+                    frames[-1][1] -= 1
+                out.append(text[i])
+                i += 1
+        elif text.startswith("${", i):
+            frames.append(["code", 0, True])
+            out.append("${")
+            i += 2
+        elif kind == "raw" and text.startswith('"""', i):
+            run = RAW_QUOTES.match(text, i).group()  # the closing delimiter is the run of quotes, so '""""' ends a string of one quote
+            frames.pop()
+            out.append(run)
+            i += len(run)
+        elif kind == "str" and text[i] == '"':
+            frames.pop()
+            out.append('"')
+            i += 1
+        elif kind == "str" and text[i] == "\n":
+            frames.pop()  # a regular string does not span lines, so an unclosed one ends with its line
+            out.append("\n")
+            i += 1
+        elif kind == "str" and text[i] == "\\":
+            out.append(re.sub(r"[^\n]", " ", text[i:i + 2]))
+            i += 2
+        else:
+            out.append("\n" if text[i] == "\n" else " ")
+            i += 1
+    return "".join(out)
+
+
+def kotlin_key_access_returns(text):
+    """The (start, end) of each Kotlin function whose return type is KeyAccess. The return type follows the parameter list, which is
+    read to its balancing ')', so a default value or a wrapped line inside the list does not hide it."""
+    found = []
+    for match in KOTLIN_FUN.finditer(text):
+        opening = PARAMETERS_START.search(text, match.end())
+        if opening is None or opening.group() != "(":
+            continue
+        depth = 0
+        for index in range(opening.start(), len(text)):
+            if text[index] == "(":
+                depth += 1
+            elif text[index] == ")":
+                depth -= 1
+                if depth == 0:
+                    returned = KOTLIN_KEY_ACCESS_RETURN.match(text, index + 1)
+                    if returned:
+                        found.append((match.start(), returned.end()))
+                    break
+    return found
+
+
 def scan(relative, text):
     stage = strip_comments(UNICODE.sub(lambda m: chr(int(m.group(1), 16)), text))
     code, starts, origins = collapse_dots(stage)
+    unquoted = blank_strings(stage)  # the same offsets and lines as stage, with string literal contents blanked
 
     def line_of(offset):
         index = bisect.bisect_right(starts, offset) - 1
@@ -171,9 +264,18 @@ def scan(relative, text):
         if rule not in skipped:
             found.append((line_of(offset), rule, shown))
 
+    def add_unquoted(offset, rule, shown):
+        if rule not in skipped:
+            found.append((stage.count("\n", 0, offset) + 1, rule, shown))
+
     for rule, pattern in rules.items():
         for match in pattern.finditer(code):
             add(match.start(), rule, " ".join(match.group().split()))
+    if relative.startswith("chains/"):
+        for match in KEY_TYPE_NAME.finditer(unquoted):
+            add_unquoted(match.start(), "chain-key-type", match.group())
+    for start, end in kotlin_key_access_returns(unquoted):
+        add_unquoted(start, "keyaccess-return", " ".join(stage[start:end].split()))
     for match in DECLARATION.finditer(code):
         if code[max(0, match.start() - 2):match.start()].endswith(("::", ".")):
             continue
