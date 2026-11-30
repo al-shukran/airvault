@@ -7,6 +7,7 @@ import android.hardware.biometrics.BiometricPrompt
 import android.os.CancellationSignal
 import java.io.File
 import java.security.GeneralSecurityException
+import java.security.MessageDigest
 import java.security.ProviderException
 import javax.crypto.Cipher
 import kotlinx.coroutines.CancellationException
@@ -56,7 +57,7 @@ interface BiometricCrypto {
 /**
  * Lumio's opt-in biometric unlock. The real Vault Key is sealed under the public half of a Keystore key pair, and its private half needs a
  * strong biometric for every use. Only the ciphertext is kept, in [BLOB_FILE_NAME] in the vault's folder. That file exists exactly while
- * biometric unlock is on: it is written only once the key is sealed, and it is deleted when the setting goes off, when the key is
+ * biometric unlock is on: it is written only once the owner's biometric has opened the seal, and it is deleted when the setting goes off, when the key is
  * invalidated, or when the vault is wiped. The password always works, and it is never replaced.
  *
  * The Vault Key is the secret the password opens. It is copied only to seal it and to unlock, and each copy is zeroed after use. A Duress
@@ -79,9 +80,9 @@ class BiometricUnlock internal constructor(
     fun canEnable(): Boolean = crypto.available()
 
     /**
-     * Turns biometric unlock on for the real vault that [session] has open. The owner's biometric seals the Vault Key first, and the
-     * setting is on only once that has worked. What is sealed is the Vault Key and the session's side (see [VaultSession.side]). Returns
-     * false, and leaves it off, when the device has no strong biometric or the owner does not pass.
+     * Turns biometric unlock on for the real vault that [session] has open. The Vault Key and the session's side (see [VaultSession.side]) are
+     * sealed, and then the owner's biometric must open the seal, which proves the sensor and the key work. Nothing is written unless it does.
+     * Returns false, and leaves it off, when the device has no strong biometric or the owner does not pass.
      */
     suspend fun enable(session: VaultSession): Boolean {
         if (!crypto.available()) return false
@@ -92,6 +93,17 @@ class BiometricUnlock internal constructor(
             plain = session.withKeyLocked { key -> key.copyOf(key.size + 1).also { it[key.size] = session.side.toByte() } }
             if (!withContext(Dispatchers.IO) { crypto.createKey() }) return false
             val wrapped = withContext(Dispatchers.IO) { crypto.wrap(plain) }
+            // The owner's biometric must open the seal before anything is written. The opened copy is zeroed whatever it holds.
+            val opened = crypto.unwrap(wrapped)
+            val proved = try {
+                opened != null && MessageDigest.isEqual(opened, plain)
+            } finally {
+                opened?.fill(0)
+            }
+            if (!proved) {
+                discardKey()
+                return false
+            }
             withContext(Dispatchers.IO) { writeAtomically(file, wrapped.iv + wrapped.ciphertext) }
             return true
         } catch (e: CancellationException) {

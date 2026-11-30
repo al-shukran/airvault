@@ -683,7 +683,12 @@ class Vault constructor(
         }
         // The sealed Vault Key of biometric unlock holds the old vault's key, which the commit has made useless. It is sealed again for the
         // promoted vault now, not with the cleanup, so no window is left in which the old one exists.
-        resealBiometricUnlock(opened.vaultKey + VaultRole.sideOf(opened.role).toByte())
+        val sealedPlain = opened.vaultKey + VaultRole.sideOf(opened.role).toByte()
+        try {
+            resealBiometricUnlock(sealedPlain)
+        } finally {
+            Arrays.fill(sealedPlain, 0.toByte())
+        }
         // The state is written even when it cannot be read back: the commit stands, and a count that stays is the stricter one.
         bestEffort { opened.store.recordSuccess(opened.store.load(clock), clock) }
         return true

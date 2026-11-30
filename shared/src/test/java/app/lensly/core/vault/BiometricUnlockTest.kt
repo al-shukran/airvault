@@ -84,6 +84,34 @@ class BiometricUnlockTest {
     }
 
     @Test
+    fun enablingWritesTheSealedKeyOnlyAfterThePromptOpensIt() {
+        val session = openApp()
+        val file = File(layout.root, BiometricUnlock.BLOB_FILE_NAME)
+        var sealedWhenPrompted: Boolean? = null
+        biometric.onPrompt = { sealedWhenPrompted = file.exists() }
+
+        assertTrue(runBlocking { unlock.enable(session) })
+        session.close()
+
+        assertEquals(false, sealedWhenPrompted, "no sealed key is written before the owner's prompt has opened it")
+        assertTrue(file.exists())
+        assertTrue(unlock.isOn())
+    }
+
+    @Test
+    fun aDeclinedPromptWhenEnablingWritesNothing() {
+        biometric.passes = false
+        val session = openApp()
+
+        assertFalse(runBlocking { unlock.enable(session) })
+        session.close()
+
+        assertFalse(File(layout.root, BiometricUnlock.BLOB_FILE_NAME).exists())
+        assertFalse(unlock.isOn())
+        assertFalse(biometric.keyMade)
+    }
+
+    @Test
     fun aFailedSealLeavesItOffWithNoKey() {
         biometric.sealFails = true
         val session = openApp()
@@ -349,6 +377,7 @@ class BiometricUnlockTest {
         var passes = true
         var keyMade = false
         var sealFails = false
+        var onPrompt: (() -> Unit)? = null
         var failure: Exception? = null
         var substitute: ByteArray? = null
         var wrappedPlain: ByteArray? = null
@@ -370,6 +399,7 @@ class BiometricUnlockTest {
         }
 
         override suspend fun unwrap(wrapped: WrappedKey): ByteArray? {
+            onPrompt?.invoke()
             failure?.let { throw it }
             return if (passes) substitute ?: FakeBiometricSeal.open(wrapped.ciphertext) else null
         }
