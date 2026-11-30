@@ -9,8 +9,7 @@ import org.junit.Test
  * Every main-process decode of request bytes in the files below is a call inside a guardedDecode call, so a decoder that throws an Error refuses
  * the request and does not crash the app (#1910). The check reads the source text, so it sees the calls as they are written. The guard's own
  * behaviour is tested in GuardedDecodeTest. The decodes of the sign path are not listed: each signer decodes in its decode, which runs before the keys
- * open, and the scans further down cover the key scope of VaultSignPorts and each signer's sign body. They do not reach BtcSigner, which re-encodes the
- * scriptCode of a legacy input under the keys, nor the Solana request check, which decodes the instruction data of a transaction under the keys.
+ * open. The scans below cover the key scope of VaultSignPorts, each signer's sign body, BtcSigner and the Solana request check's sign path.
  */
 class GuardedDecodeSitesTest {
     @Test
@@ -54,6 +53,22 @@ class GuardedDecodeSitesTest {
         assertEquals(emptyList<String>(), callsWithin(code, keyScopeDecoders, scopes), "$path decodes inside withKeys, as line: decoder")
     }
 
+    /** bitcoinReview parses the output scripts before seedOf opens the keys, and nothing under the keys parses a script (#1930). */
+    @Test
+    fun bitcoinReviewParsesTheScriptsBeforeTheKeysOpen() {
+        val path = "src/main/java/app/lensly/app/WalletStore.kt"
+        val file = File(path)
+        assertTrue(file.isFile, "$path is not found from ${File("").absolutePath}")
+        val code = codeOf(file.readText())
+        val review = bodyOf(code, "fun bitcoinReview(")
+        val open = code.indexOf("seedOf(id)", review.first)
+        assertTrue(open > review.first, "$path has no seedOf call in bitcoinReview")
+        val parsedBeforeKeys = callsWithin(code, listOf("BtcParsedScripts.of("), listOf(review.first until open))
+        assertTrue(parsedBeforeKeys.isNotEmpty(), "$path does not parse the scripts before seedOf")
+        val parsedUnderKeys = callsWithin(code, bitcoinKeyScopeDecoders, listOf(open..review.last))
+        assertEquals(emptyList<String>(), parsedUnderKeys, "$path parses a script under the keys, as line: decoder")
+    }
+
     /** A signer's sign body calls no decoder: each decode is in its decode, which runs before the keys open (#1910). */
     @Test
     fun noSignerDecodesInsideSign() {
@@ -64,6 +79,34 @@ class GuardedDecodeSitesTest {
             val sign = listOf(bodyOf(code, "fun sign("))
             assertEquals(emptyList<String>(), callsWithin(code, signDecoders, sign), "$path decodes inside sign, as line: decoder")
         }
+    }
+
+    /** BtcSigner reads no script on its sign path: sign takes the scripts that BtcParsedScripts read before the keys opened (#1910). */
+    @Test
+    fun btcSignerDecodesNothingOnItsSignPath() {
+        val path = "../chains/bitcoin/signer/src/main/kotlin/app/lensly/core/btc/BtcSigner.kt"
+        val file = File(path)
+        assertTrue(file.isFile, "$path is not found from ${File("").absolutePath}")
+        val code = codeOf(file.readText())
+        // review(psbt) is the review path's own read of the scripts. Sign calls review(psbt, scripts), which reads none.
+        val reviewPath = bodyOf(code, "fun review(psbt: Psbt): BtcReview {")
+        val signPath = listOf(0 until reviewPath.first, reviewPath.last + 1 until code.length)
+        assertEquals(emptyList<String>(), callsWithin(code, btcSignDecoders, signPath), "$path decodes on its sign path, as line: decoder")
+    }
+
+    /** The sign path of the Solana request check reads no instruction under the keys: SolanaSigner.decode reads them first (#1910). */
+    @Test
+    fun solanaRequestCheckSignPathDecodesNothing() {
+        val path = "../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaRequestReview.kt"
+        val file = File(path)
+        assertTrue(file.isFile, "$path is not found from ${File("").absolutePath}")
+        val code = codeOf(file.readText())
+        val transaction = bodyOf(code, "private fun transaction(")
+        val messageToSign = bodyOf(code, "private fun messageToSign(")
+        assertEquals(emptyList<String>(), callsWithin(code, solanaSignDecoders, listOf(transaction, messageToSign)), "$path decodes on its sign path")
+        // The checkSigner overload that the signer calls takes the decoded instructions as a parameter, and decodes none.
+        val checkSigner = bodyOf(code, "instructions: List<SolanaInstruction>,")
+        assertEquals(emptyList<String>(), callsWithin(code, solanaSignDecoders, listOf(checkSigner)), "$path decodes in its sign-time checkSigner")
     }
 
     /** The decoders that each file calls on request bytes before a signature, by path from the module directory. */
@@ -87,10 +130,20 @@ class GuardedDecodeSitesTest {
         ),
         "src/main/java/app/lensly/app/sign/ReviewRecord.kt" to listOf("BtcPsbt.requestPsbt("),
         "src/main/java/app/lensly/app/sign/WalletMatch.kt" to listOf("isForSingleKey(", "refusalBeforeRouting("),
+        "src/main/java/app/lensly/app/WalletStore.kt" to listOf("BtcParsedScripts.of("),
     )
 
     /** The decoders a signer's sign must not call: the request is decoded before the keys open, and sign runs under them. */
     private val signDecoders = listOf("decode(", "parse(", "requestPsbt(", "requestUrType(")
+
+    /** The decoders the sign path of BtcSigner must not call. The byte form of addressFromPublicKeyScript parses a script. */
+    private val btcSignDecoders = signDecoders + listOf("addressFromPublicKeyScript(", "BtcParsedScripts.of(")
+
+    /** The decoders the key scope of bitcoinReview must not call: the output scripts are parsed before the keys open (#1930). */
+    private val bitcoinKeyScopeDecoders = listOf("Script.parse(", "addressFromPublicKeyScript(", "BtcParsedScripts.of(")
+
+    /** The decoders the sign path of the Solana request check must not call. */
+    private val solanaSignDecoders = signDecoders + listOf("decodeInstructions(", "instructionsOf(", "readSignData(")
 
     /** The decoders the key scope of VaultSignPorts must not call. */
     private val keyScopeDecoders = listOf("decode(", "parse(", "requestPsbt(", "requestUrType(", "checkSolana(", "SignPipeline(", "AlgorandRequestCheck.check(")

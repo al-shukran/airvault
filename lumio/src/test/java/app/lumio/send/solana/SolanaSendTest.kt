@@ -551,7 +551,7 @@ class SolanaSendTest {
     fun aSendRefusedForAMovedNonceSaysTheNonceMovedAndNeverClaimsAge() {
         val failure = solanaFailure(ProviderError.Fatal(JsonRpc.BLOCKHASH_REFUSED_MESSAGE), setup = false)
 
-        assertEquals(NONCE_MOVED, failure.message)
+        assertEquals("Your other pending send used this nonce. Prepare this send again.", failure.message)
         assertFalse(failure.retryable)
         assertFalse(failure.message.contains("too old"))
     }

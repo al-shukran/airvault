@@ -1,5 +1,6 @@
 package app.lumio.btc
 
+import app.airvault.chains.bitcoin.signer.BtcParsedScripts
 import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.lensly.core.btc.BtcAccount
 import app.lensly.core.btc.BtcCoin
@@ -164,7 +165,7 @@ class BtcSendNetworkTest {
         val coin = BtcCoin(spend.funding, 0, 0, 0)
         val recipient = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1).receiveAddress(5)
         val plan = BtcSend.plan(watch, BtcSpendable(listOf(coin), nextChangeIndex = 0), recipient, 30_000L, 2.0)
-        val tx = BtcSend.signed(plan, URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(plan.psbt).ur))
+        val tx = BtcSend.signed(plan, URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(plan.psbt, BtcParsedScripts.of(plan.psbt)).ur))
         return plan to tx
     }
 
@@ -524,7 +525,7 @@ class BtcSendNetworkTest {
         val recipient = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1).receiveAddress(5)
         val plan = BtcSend.plan(watch, spendable, recipient, 30_000L, 2.0)
         assertTrue(plan.psbt.inputs.single().unknown.isEmpty(), "an unmarked input carries no mark, so Lensly shows its caution")
-        val tx = BtcSend.signed(plan, URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(plan.psbt).ur))
+        val tx = BtcSend.signed(plan, URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(plan.psbt, BtcParsedScripts.of(plan.psbt)).ur))
         assertEquals(plan.tx.txOut, tx.txOut)
     }
 

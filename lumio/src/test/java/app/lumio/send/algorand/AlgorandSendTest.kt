@@ -141,6 +141,17 @@ class AlgorandSendTest {
     }
 
     @Test
+    fun useMaxSettlesTheFeeOfTheMaximumAmountSoTheReviewAcceptsIt() {
+        // With a fee per byte, an amount of 1 microAlgo and the maximum encode to different sizes, so their fees differ.
+        val costly = AlgorandFunds(balance = BigInteger.valueOf(10_000_000L), params = params.copy(feePerByte = 10L))
+
+        val max = checkNotNull(AlgorandSend.maxSendable(costly, signer, recipient))
+
+        assertEquals(costly.balance - costly.minimum, max + plan(max, costly).fee)
+        assertFailsWith<IllegalArgumentException> { plan(max + BigInteger.ONE, costly) }
+    }
+
+    @Test
     fun aValidAddressIsARecipientAndAChangedCharacterIsNot() {
         val address = AlgoAddress.encode(recipient)
         assertEquals(null, AlgorandSend.recipientError(address))

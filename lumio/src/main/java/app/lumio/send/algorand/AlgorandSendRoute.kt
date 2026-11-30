@@ -210,7 +210,7 @@ internal fun AlgorandSendRoute(
     }
     val maxUnits: BigInteger? = when {
         loaded == null -> null
-        isAlgo -> feeEstimate?.let { AlgorandSend.maxMicro(loaded, it) }
+        isAlgo -> to?.let { AlgorandSend.maxSendable(loaded, signer, it) }
         else -> selected.held
     }
     val amountError = amountError(amount, selected, maxUnits)

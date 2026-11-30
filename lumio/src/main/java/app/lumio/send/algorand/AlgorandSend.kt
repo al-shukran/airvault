@@ -123,6 +123,20 @@ object AlgorandSend {
     fun maxMicro(funds: AlgorandFunds, fee: BigInteger): BigInteger =
         (funds.balance - funds.minimum - fee).max(BigInteger.ZERO)
 
+    /**
+     * The most that can be sent from [funds] by [signer] to [to], with the fee of that same amount: the size of the transaction depends on the amount,
+     * so the fee is settled for the maximum itself. Null when it does not settle within the fee rounds.
+     */
+    fun maxSendable(funds: AlgorandFunds, signer: ByteArray, to: ByteArray): BigInteger? {
+        var max = maxMicro(funds, estimateFee(funds, signer, to, BigInteger.ONE))
+        repeat(FEE_ROUNDS) {
+            val next = maxMicro(funds, estimateFee(funds, signer, to, max))
+            if (next == max) return max
+            max = next
+        }
+        return null
+    }
+
     /** The network's balance of [address], the parameters of the next transaction and the assets it has opted in to, read through [scheduler]. */
     suspend fun funds(scheduler: Scheduler, network: NetworkId, address: String): AlgorandFunds {
         val balance = scheduler.run(NativeBalance(network, address), Priority.FOREGROUND)

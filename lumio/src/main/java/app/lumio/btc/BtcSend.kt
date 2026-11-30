@@ -177,6 +177,9 @@ object BtcSend {
      * left out, so a send never spends an output that a node may not yet relay. Confirmed outputs that an unconfirmed transaction of the account
      * already spends are left out too, so a send never replaces one that is still pending. With an [indexer], each output that it marks is a coin
      * with the risk mark (spec 5.5). Without one, no coin is marked.
+     *
+     * Trust: an output that the indexer does not mark is a plain bitcoin coin for the send, so an indexer that answers wrongly can make the send spend
+     * an inscribed or rune coin. See [OrdIndexer] for the trust placed in its answers (issue #1898).
      */
     suspend fun spendable(
         account: BtcWatchOnlyAccount,

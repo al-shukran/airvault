@@ -41,11 +41,9 @@ interface SignerApp<D : Any> : ChainApp {
     fun decode(request: AppRequest): D
 
     /**
-     * Signs the request that [decoded] holds, which [approval] reviewed (spec 3.2). The body is in [decoded], so sign decodes no request byte, with two
-     * exceptions under the keys: Bitcoin's BtcSigner parses the scriptCode of a legacy (non-witness) input from the reviewed spent script, and the
-     * Solana request check decodes the instruction data of a transaction. [keys] is scoped to this app's key scopes by the core, so a path outside
-     * them throws [KeyScopeViolation]. The app checks that the key it signs with is the one the request names. An app that has not moved to the one
-     * sign flow refuses, since its own step signs it.
+     * Signs the request that [decoded] holds, which [approval] reviewed (spec 3.2). The body is in [decoded], so sign decodes no request byte.
+     * [keys] is scoped to this app's key scopes by the core, so a path outside them throws [KeyScopeViolation]. The app checks that the key it signs
+     * with is the one the request names. An app that has not moved to the one sign flow refuses, since its own step signs it.
      */
     fun sign(decoded: D, approval: Approval, keys: KeyAccess): SignResponse =
         throw UnsupportedOperationException("This app does not sign through the one sign flow yet.")

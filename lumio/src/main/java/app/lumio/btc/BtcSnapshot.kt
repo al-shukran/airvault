@@ -43,6 +43,11 @@ data class BtcSnapshot(
      * and [nextReceiveIndex] may point at an unread index. A complete scan sets it back to true.
      */
     val complete: Boolean = true,
+    /**
+     * The highest index that each chain used, as this scan found it. [BtcStore.save] and the transaction sync raise the account's window with it (see
+     * [BtcUsedIndexes]). It is not stored with the snapshot, so a snapshot read back from the cache holds [BtcUsed.NONE].
+     */
+    val highestUsed: BtcUsed = BtcUsed.NONE,
 ) {
     /** The confirmations of [tx] at the tip this scan saw. An unconfirmed transaction has none. */
     fun confirmations(tx: BtcTx): Long = tx.blockHeight?.let { maxOf(0L, tipHeight - it + 1) } ?: 0L

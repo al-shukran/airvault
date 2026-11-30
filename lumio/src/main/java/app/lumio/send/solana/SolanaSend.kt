@@ -98,7 +98,7 @@ sealed interface SolanaNoncePath {
 internal const val SETUP_EXPIRED = "The setup is too old for the network, so no nonce account was made. Start the setup again. Sign and scan back within about a minute."
 
 /** What the owner reads when a send is refused because the nonce it names has moved since the send was prepared. */
-internal const val NONCE_MOVED = "The network refused the send: this account's nonce changed after the send was prepared. Make the send again."
+internal const val NONCE_MOVED = "Your other pending send used this nonce. Prepare this send again."
 
 /** What the owner reads when the account at the nonce address is not an initialized nonce account of this account. */
 internal const val NONCE_UNUSABLE = "The nonce account of this account cannot be used for a send."
