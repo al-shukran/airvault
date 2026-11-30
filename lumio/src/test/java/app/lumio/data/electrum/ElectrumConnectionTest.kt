@@ -1,5 +1,6 @@
 package app.lumio.data.electrum
 
+import app.lumio.data.provider.MAX_ANSWER_BYTES
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -93,6 +94,17 @@ class ElectrumConnectionTest {
             val pinnedToOther = ElectrumServer("localhost", Trust.Pinned(TestIdentities.other.spkiSha256), 100, fake.port)
             assertFailsWith<ElectrumError.Transport> { ElectrumConnection.open(pinnedToOther, 5_000, 5_000) }
             assertTrue(fake.lineSizes.isEmpty())
+        }
+    }
+
+    @Test
+    fun aReplyLineLongerThanTheAnswerCapFailsTheRequestAndClosesTheConnection(): Unit = runBlocking {
+        // Valid JSON, so without the cap the reader would take it whole and the call would succeed.
+        val oversized = JsonPrimitive("a".repeat(MAX_ANSWER_BYTES.toInt() + 1))
+        FakeElectrum(identity, answer = { _, _ -> Answer.Reply(oversized) }).use { fake ->
+            val connection = ElectrumConnection.open(server(fake.port), 5_000, 5_000)
+            assertFailsWith<ElectrumError.Transport> { connection.batch(calls(listOf("x"))) }
+            assertFalse(connection.isAlive)
         }
     }
 
