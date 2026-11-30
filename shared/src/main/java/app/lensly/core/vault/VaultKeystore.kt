@@ -10,14 +10,23 @@ import android.security.keystore.StrongBoxUnavailableException
 import app.lensly.shared.BuildConfig
 import java.io.IOException
 import java.security.GeneralSecurityException
+import java.security.Key
+import java.security.KeyFactory
+import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.KeyStoreException
+import java.security.PrivateKey
 import java.security.ProviderException
+import java.security.spec.MGF1ParameterSpec
+import java.security.spec.X509EncodedKeySpec
 import java.util.Collections
+import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.Mac
 import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.OAEPParameterSpec
+import javax.crypto.spec.PSource
 
 /**
  * Keystore keys used by the vault. All of them are non-exportable.
@@ -42,8 +51,9 @@ import javax.crypto.SecretKeyFactory
  *   the folder's key file (see [WalletFolder]). Deleting the key makes that folder's key file unreadable, even with the Vault Key.
  * - `k5`: AES-256-GCM. It wraps the private photo key of photos taken before the first setup
  *   (see [PendingPhotoKey]). The vault takes that key over when it is created, and the key is deleted with it.
- * - `k6`: AES-256-GCM. It seals the Vault Key for Lumio's biometric unlock (see [BiometricUnlock]). Each use needs
- *   a strong biometric, and a new enrollment invalidates the key.
+ * - `k6`: RSA-2048 key pair. It seals the Vault Key for Lumio's biometric unlock (see [BiometricUnlock]). Sealing uses the public
+ *   half in software, so it needs no prompt. Unsealing uses the private half, and each use needs a strong biometric. A new
+ *   enrollment invalidates the key.
  */
 internal object VaultKeystore {
     const val HARDWARE_KEY_ALIAS = "k1"
@@ -69,6 +79,10 @@ internal object VaultKeystore {
     private const val PROBE_ALIAS = "k4"
     private const val BIOMETRIC_KEY_ALIAS = "k6"
     private const val PROVIDER = "AndroidKeyStore"
+    private const val BIOMETRIC_TRANSFORMATION = "RSA/ECB/OAEPWithSHA-256AndMGF1Padding"
+
+    /** The OAEP parameters of biometric unlock. MGF1 is SHA-1, the Keystore's default, so the spec names it for both directions. */
+    private val BIOMETRIC_OAEP = OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA1, PSource.PSpecified.DEFAULT)
 
     /**
      * Replaces the hardware wrapping key. Tries StrongBox first and falls back to the TEE. With [userAuth] it needs a screen lock
@@ -114,18 +128,49 @@ internal object VaultKeystore {
         get(HARDWARE_KEY_ALIAS) ?: throw VaultKeyInvalidatedException("The vault's hardware key is missing from the Keystore.")
 
     /**
-     * Creates the key that seals the Vault Key for biometric unlock, replacing any key there. Each use needs a strong biometric, and a new
-     * enrollment invalidates the key. It is TEE-backed, like the other keys that are not the hardware key.
+     * Creates the RSA key pair that seals the Vault Key for biometric unlock, replacing any key there. Sealing uses the public half and
+     * needs no prompt. Each unseal needs a strong biometric, and a new enrollment invalidates the key. It is TEE-backed, like the other keys
+     * that are not the hardware key.
      */
-    fun createBiometricKey(): SecretKey = createAesKey(BIOMETRIC_KEY_ALIAS, "biometric unlock key") {
-        setUserAuthenticationRequired(true)
-        setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
-        setInvalidatedByBiometricEnrollment(true)
+    fun createBiometricKey() {
+        delete(BIOMETRIC_KEY_ALIAS)
+        val pair = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, PROVIDER).apply {
+            initialize(
+                KeyGenParameterSpec.Builder(BIOMETRIC_KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setKeySize(2048)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_RSA_OAEP)
+                    .setDigests(KeyProperties.DIGEST_SHA256)
+                    .setIsStrongBoxBacked(false)
+                    .setUserAuthenticationRequired(true)
+                    .setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
+                    .setInvalidatedByBiometricEnrollment(true)
+                    .build(),
+            )
+        }.generateKeyPair()
+        val level = KeyFactory.getInstance(pair.private.algorithm, PROVIDER).getKeySpec(pair.private, KeyInfo::class.java).securityLevel
+        if (KeystorePolicy.verdict(isHardwareBacked(level), BuildConfig.DEBUG, deviceIsEmulator()) == KeystoreVerdict.Refused) {
+            delete(BIOMETRIC_KEY_ALIAS)
+            throw GeneralSecurityException("The biometric unlock key is not hardware-backed.")
+        }
     }
 
-    /** The key that seals the Vault Key for biometric unlock. Throws if it has been removed. */
-    fun biometricKey(): SecretKey =
-        get(BIOMETRIC_KEY_ALIAS) ?: throw VaultException("The biometric unlock key is missing from the Keystore.")
+    /**
+     * The bytes that the biometric unlock file holds for [plain]: [plain] under the public half of the biometric key, in software, so no
+     * prompt is needed. Null when there is no biometric key.
+     */
+    fun sealBiometric(plain: ByteArray): ByteArray? {
+        val certificate = keyStore().getCertificate(BIOMETRIC_KEY_ALIAS) ?: return null
+        val publicKey = KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(certificate.publicKey.encoded))
+        return biometricCipher(Cipher.ENCRYPT_MODE, publicKey).doFinal(plain)
+    }
+
+    /** The cipher that seals and unseals biometric unlock. It is initialized for [mode] with [key]. */
+    internal fun biometricCipher(mode: Int, key: Key): Cipher =
+        Cipher.getInstance(BIOMETRIC_TRANSFORMATION).apply { init(mode, key, BIOMETRIC_OAEP) }
+
+    /** The private half of the biometric key, which unseals the file. Throws if it has been removed. */
+    fun biometricPrivateKey(): PrivateKey = keyStore().getKey(BIOMETRIC_KEY_ALIAS, null) as? PrivateKey
+        ?: throw VaultException("The biometric unlock key is missing from the Keystore.")
 
     /** Deletes the biometric unlock key, if the Keystore holds one. */
     fun deleteBiometricKey() = delete(BIOMETRIC_KEY_ALIAS)

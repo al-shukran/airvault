@@ -68,6 +68,8 @@ class UnlockBiometricTest {
         val session = assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(PASSWORD.toCharArray()) }).session
         assertTrue(runBlocking { unlock.enable(session) })
         session.close()
+        // Turning it on opens the seal once, to prove it works. The unlock prompts that the tests count start from here.
+        biometric.prompts = 0
     }
 
     private fun showUnlockPage(biometricUnlock: BiometricUnlock? = unlock) {
@@ -174,7 +176,7 @@ class UnlockBiometricTest {
 
         override fun createKey(): Boolean = true
 
-        override suspend fun wrap(plain: ByteArray): WrappedKey = WrappedKey(ByteArray(12) { (it + 1).toByte() }, xor(plain))
+        override fun wrap(plain: ByteArray): WrappedKey = WrappedKey(ByteArray(0), xor(plain))
 
         override suspend fun unwrap(wrapped: WrappedKey): ByteArray? {
             prompts++

@@ -100,6 +100,12 @@ interface KeystoreBackend {
     /** Deletes the key that seals the Vault Key for biometric unlock, if there is one. A backend without one has nothing to delete. */
     fun deleteBiometricKey() {}
 
+    /**
+     * The bytes that the biometric unlock file holds for [plain], sealed under the biometric key without a prompt. Null when there is no
+     * biometric key.
+     */
+    fun biometricSeal(plain: ByteArray): ByteArray?
+
     /** The `KeyInfo.securityLevel` that the Keystore reports for [key]. */
     fun securityLevel(key: SecretKey): Int
 
@@ -184,6 +190,8 @@ internal class AndroidKeystoreBackend(
     override fun deleteAll() = VaultKeystore.deleteAll()
 
     override fun deleteBiometricKey() = VaultKeystore.deleteBiometricKey()
+
+    override fun biometricSeal(plain: ByteArray): ByteArray? = VaultKeystore.sealBiometric(plain)
 
     override fun securityLevel(key: SecretKey): Int = VaultKeystore.securityLevel(key)
 
