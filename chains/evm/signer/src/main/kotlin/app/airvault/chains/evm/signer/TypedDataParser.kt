@@ -31,12 +31,15 @@ object TypedDataParser {
     }
 
     /**
-     * Reads [document] as UTF-8 JSON in the EIP-712 format. A refusal is one fixed sentence: the document chooses its member, type and
-     * value names, and a refusal must not show any of them.
+     * Reads [document] as UTF-8 JSON in the EIP-712 format. A refusal is one fixed sentence, except a [FixedTypedDataRefusal], whose text
+     * names no part of the document and is shown as it is. The document chooses its member, type and value names, and a refusal must not
+     * show any of them.
      */
     fun parse(document: ByteArray): Result = try {
         val reader = Document(decodeUtf8(document))
         Result.Ok(reader.build(), reader.unsigned)
+    } catch (e: FixedTypedDataRefusal) {
+        Result.Rejected(e.message ?: NOT_MATCHING_ITS_TYPES)
     } catch (e: IllegalArgumentException) {
         Result.Rejected(NOT_MATCHING_ITS_TYPES)
     } catch (e: RuntimeException) {
@@ -465,14 +468,22 @@ internal fun checkDomainMembersAtomic(types: Map<String, List<TypedField>>) {
 internal fun checkDomainChainId(types: Map<String, List<TypedField>>, domain: TypedValue.StructValue) {
     val members = types.getValue(EIP712_DOMAIN)
     members.firstOrNull { it.name == "chainId" }?.let { chainId ->
-        require(chainId.type == "uint256") { "The domain chain ID must be a uint256" }
+        if (chainId.type != "uint256") throw FixedTypedDataRefusal("The domain chain ID must be a uint256")
         val value = (domain.fields.getValue("chainId") as TypedValue.IntValue).value
-        require(value.signum() > 0 && value.bitLength() < 63) { "The domain chain ID is outside the range Lensly reads" }
+        if (value.signum() <= 0 || value.bitLength() >= 63) {
+            throw FixedTypedDataRefusal("The domain chain ID is outside the range Lensly reads")
+        }
     }
     members.firstOrNull { it.name == "verifyingContract" }?.let {
         require(it.type == "address") { "The domain verifying contract must be an address" }
     }
 }
+
+/**
+ * A refusal whose text is fixed and names no part of the document, so [TypedDataParser.parse] shows its message as it is. A chain ID that
+ * Lensly cannot read says what is wrong with the chain ID, which the owner needs to see.
+ */
+internal class FixedTypedDataRefusal(message: String) : IllegalArgumentException(message)
 
 /**
  * A colon in a type name, as Hyperliquid names its actions, is read only in a domain that has a product label. The parser and the wire decode of a

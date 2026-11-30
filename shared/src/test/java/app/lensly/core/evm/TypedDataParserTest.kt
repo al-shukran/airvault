@@ -129,8 +129,8 @@ class TypedDataParserTest {
     }
 
     @Test
-    fun aChainIdOfZeroIsRefused() {
-        assertEquals(MISMATCH, refusal(doc(domain = """{"chainId":0}""")))
+    fun aChainIdOfZeroIsRefusedWithTheChainIdMessage() {
+        assertEquals("The domain chain ID is outside the range Lensly reads", refusal(doc(domain = """{"chainId":0}""")))
     }
 
     @Test

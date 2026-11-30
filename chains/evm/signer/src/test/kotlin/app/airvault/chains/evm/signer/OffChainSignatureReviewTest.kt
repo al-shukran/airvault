@@ -722,6 +722,14 @@ class OffChainSignatureReviewTest {
         assertEquals("This typed data does not match the types it declares.", refusedReason(unlabelled, ARBITRUM))
     }
 
+    /** A domain chain ID Lensly cannot read is refused with the chain-ID message, which says what is wrong with it. */
+    @Test
+    fun aDomainChainIdLenslyCannotReadShowsTheChainIdMessage() {
+        val unreadable = USD_SEND.replace("\"chainId\":421614", "\"chainId\":0")
+
+        assertEquals("The domain chain ID is outside the range Lensly reads", refusedReason(unreadable, ARBITRUM))
+    }
+
     @Test
     fun aNestedMessageShowsEveryFieldWholeAndInItsOrder() {
         val review = reviewed(NESTED_BATCH, ARBITRUM)
