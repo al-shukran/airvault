@@ -2,15 +2,15 @@
 # Every short display of an address goes through AddressGroups (core/model), so an EVM 0x address reads in groups of 4 on every screen (#1684).
 # Only app/, lumio/, shared/, core/, chains/ and abi/ are checked. Fails when a Kotlin or Java file under a module's shipped source set
 # (src/main or src/release), outside the exceptions below, holds an ellipsis and cuts a string, which is how a local 4...4 helper is written:
-#   - an ellipsis is "…", "...", "..", a \u2026 escape, 0x2026, Typography.ellipsis, or a name (val NAME(: Type)? =) set from one of these;
-#   - a cut is two slicing calls (take, takeLast, drop, dropLast, substring, slice, removeRange, subSequence, a %.Ns width) or a substring(0, ..);
+#   - an ellipsis is "…", "...", "..", a \u2026 escape, 0x2026, 8230 (also toChar, toChars or %c), dots built from characters or joined strings, any-case typography.ellipsis, or a name (val NAME(: Type)? =) set from one of these in any checked file;
+#   - a cut is two slicing calls (take, takeLast, drop, dropLast, substring, slice, removeRange, subSequence, chunked, windowed, a %.Ns width, a regex .{n} count, or a function reference such as String::takeLast) or a substring(0, ..);
 #   - one unit is one function (to its closing brace or the end of its expression body) or the code between functions, so a lambda or a val
 #     after a function is its own unit; a function that spreads the work over helpers is caught by the file rule: an ellipsis, a head slice
 #     (take, substring(0, ..), dropLast) and a tail slice (takeLast, drop, substring(n)) anywhere in the file's checked code (#1766-#1769).
 #
 # The exceptions name the functions that never show an 0x address: AddressGroups.short and ends, the Solana review (base58 only), the sentence
-# helper of the Lensly review (it shortens non-0x addresses only, after an 0x address has gone to AddressGroups), and the CoW order digest, which is
-# a hash; AddressLine only splits the text AddressGroups wrote at its ellipsis, plainNameOf cuts a name and dynamicText previews call bytes. Only the function itself is exempt, and only while its name is declared once in the file, so an overload or the code after it is checked.
+# helper of the Lensly review (it shortens non-0x addresses only, after an 0x address has gone to AddressGroups), the CoW order digest and the seed
+# ceremony's commitment preview, which are hashes; AddressLine only splits the text AddressGroups wrote at its ellipsis, plainNameOf cuts a name and dynamicText previews call bytes. Only the function itself is exempt, and only while its name is declared once in the file, so an overload or the code after it is checked.
 #
 # Usage: scripts/ci/check-address-short.sh [root]   (root defaults to the repository root)
 set -euo pipefail
@@ -30,6 +30,7 @@ EXEMPT = {
     "lumio/src/main/java/app/lumio/ui/kit/AddressLine.kt": {"AddressLine"},
     "shared/src/main/java/app/lensly/app/PlainName.kt": {"plainNameOf"},
     "chains/evm/signer/src/main/kotlin/app/lensly/core/registry/AbiRows.kt": {"dynamicText"},
+    "app/src/main/java/app/lensly/ui/wallet/CeremonyModel.kt": {"previewHex"},
 }
 CHECKED = {"app", "lumio", "shared", "core", "chains", "abi"}
 SHIPPED = {"main", "release"}
@@ -37,12 +38,15 @@ SKIP_DIRS = {".git", ".gradle", "build", "node_modules"}
 FUN = re.compile(r"\bfun\b")
 FUN_NAME = re.compile(r"fun\s+(?:<[^>]*>\s*)?(?:[A-Za-z_][\w.]*\.)?([A-Za-z_]\w*)\s*\(")
 FUN_ANON = re.compile(r"fun\s*\(")
-ELLIPSIS = r'…|"\.\.\.?|"[^"\n]*\.\.\.|0[xX]2026|\bTypography\.ellipsis\b'
+ELLIPSIS = r'…|"\.\.\.?|"[^"\n]*\.\.\.|0[xX]2026|\b8230\b|\'\.\'\s*,\s*\'\.\'|"\.+"\s*(?:\+\s*"\.+"|\.repeat\s*\(\s*3\s*\))|(?i:typography)\.ellipsis\b'
 ELLIPSIS_CONSTANT = re.compile(r"\b(?:val|var|String)\s+(\w+)\s*(?::\s*[\w.<>?]+\s*)?=[^\n]*(?:" + ELLIPSIS + ")")
+TOP_LEVEL_CONSTANT = re.compile(r"^(?:(?:private|internal|public)\s+)?(?:const\s+)?val\s+(\w+)\s*(?::\s*[\w.<>?]+\s*)?=[^\n]*(?:" + ELLIPSIS + ")", re.M)
 UNICODE_ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})")
-SLICE = re.compile(r"\b(?:take|takeLast|drop|dropLast|substring|slice|removeRange|subSequence)\s*\(|%\.\d+s")
-HEAD = re.compile(r"\b(?:take|dropLast)\s*\(|\bsubstring\s*\(\s*0\s*,|%\.\d+s")
-TAIL = re.compile(r"\b(?:takeLast|drop)\s*\(|\bsubstring\s*\(\s*[^0\s)]|%\.\d+s")
+REGEX_COUNT = r"\.\{\d+(?:,\d*)?\}"
+SLICE = re.compile(r"\b(?:take|takeLast|drop|dropLast|substring|slice|removeRange|subSequence|chunked|windowed)\s*\(|::\s*(?:take|takeLast|drop|dropLast|substring|slice|removeRange|subSequence|chunked|windowed)\b|%\.\d+s|" + REGEX_COUNT)
+ZERO = r"0(?:[xX]0+)?[lL]?"
+HEAD = re.compile(r"\b(?:take|dropLast)\s*\(|::\s*(?:take|dropLast|substring)\b|\bsubstring\s*\(\s*" + ZERO + r"\s*,|%\.\d+s|" + REGEX_COUNT)
+TAIL = re.compile(r"\b(?:takeLast|drop)\s*\(|::\s*(?:takeLast|drop|substring)\b|\bsubstring\s*\((?!\s*" + ZERO + r"\s*,)|%\.\d+s|" + REGEX_COUNT)
 SUBSTRING_FROM_ZERO = re.compile(r"\bsubstring\s*\(\s*0\s*,\s*(?:0[xX][0-9a-fA-F]+|\d+|[A-Z][A-Z0-9_]*)\s*\)")
 SKIP = re.compile(r'//[^\n]*|/\*.*?\*/|"""(?:.|\n)*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\\\'\n])\'', re.S)
 CONTINUES = re.compile(r"\s*(?:[.+\-*/%&|?:]|else\b)")
@@ -149,6 +153,7 @@ def units(text):
         cursor = end
 
 
+sources = []
 for directory, subdirs, files in os.walk(root):
     subdirs[:] = [d for d in subdirs if d not in SKIP_DIRS]
     parts = os.path.relpath(directory, root).split(os.sep)
@@ -165,19 +170,25 @@ for directory, subdirs, files in os.walk(root):
         relative = os.path.relpath(path, root).replace(os.sep, "/")
         with open(path, encoding="utf-8") as source:
             text = UNICODE_ESCAPE.sub(lambda m: chr(int(m.group(1), 16)), source.read())
-        text = strip_comments(text)
-        names = set(ELLIPSIS_CONSTANT.findall(text))
-        parts = list(units(text))
-        declared = [name for _, name, _ in parts if name]
-        checked = []
-        for line, function, chunk in parts:
-            if function in EXEMPT.get(relative, ()) and declared.count(function) == 1:
-                continue
-            checked.append(chunk)
-            if is_cut(chunk, names):
-                hits.append(f"{relative}:{line}")
-        if not any(hit.startswith(relative + ":") for hit in hits) and is_split_cut("\n".join(checked), names):
-            hits.append(f"{relative}:1")
+        sources.append((relative, strip_comments(text)))
+
+# A top-level constant may hold the ellipsis in one file and be cut in another, so those names are collected over every checked file.
+shared = set()
+for _, text in sources:
+    shared.update(TOP_LEVEL_CONSTANT.findall(text))
+for relative, text in sources:
+    names = shared | set(ELLIPSIS_CONSTANT.findall(text))
+    parts = list(units(text))
+    declared = [name for _, name, _ in parts if name]
+    checked = []
+    for line, function, chunk in parts:
+        if function in EXEMPT.get(relative, ()) and declared.count(function) == 1:
+            continue
+        checked.append(chunk)
+        if is_cut(chunk, names):
+            hits.append(f"{relative}:{line}")
+    if not any(hit.startswith(relative + ":") for hit in hits) and is_split_cut("\n".join(checked), names):
+        hits.append(f"{relative}:1")
 
 if hits:
     print("check-address-short: error: a local short-address helper; write the address with AddressGroups.short, ends or group:", file=sys.stderr)
