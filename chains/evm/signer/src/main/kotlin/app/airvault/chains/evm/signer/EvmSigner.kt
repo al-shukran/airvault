@@ -37,8 +37,11 @@ private const val NO_SENDER = "The approved review names no sender."
 /** The reason for a key that is not the sender the review shows, so nothing is signed for the request. */
 private const val SENDER_MISMATCH = "Key does not match account"
 
-/** The reason for typed data whose hashes the approved review does not show, so nothing is signed for the request. */
-private const val HASHES_MISMATCH = "The review does not show the hashes of the typed data it signs."
+/**
+ * The reason for typed data whose hashes the approved review does not show, or that the request's signData does not read to, so nothing is
+ * signed for the request. The app's prepare gives the same reason for the second case.
+ */
+const val HASHES_MISMATCH = "The review does not show the hashes of the typed data it signs."
 
 /** The reason for a request that does not name exactly one signer, whose key the sign takes its path from. */
 private const val NOT_ONE_SIGNER = "The request does not name exactly one signer."
@@ -86,7 +89,8 @@ object EvmSigner : SignerApp {
     /**
      * Signs the request of [request] that [approval] reviewed, with the key at the path its header names, and answers with the `eth-signature`.
      * The request is read again from its body. The key must be the sender the review shows, so a key of another account signs nothing. The
-     * signature covers the data the review shows: the transaction or message of the body, and the typed data that signData reads to.
+     * signature covers the data the review shows: the transaction or message of the body, and the typed data of the body. The app checks,
+     * before any key is opened, that signData reads to that typed data, so signData is not read here (#1910).
      */
     override fun sign(request: AppRequest, approval: Approval, keys: KeyAccess): SignResponse {
         val parsed = EvmRequestBody.decode(request.body)
@@ -105,10 +109,11 @@ object EvmSigner : SignerApp {
             DataType.TRANSACTION, DataType.TYPED_TRANSACTION -> TxSigner.signatureOf(signData, txOf(parsed), signDigest)
             DataType.PERSONAL_MESSAGE -> MessageSigner.signatureOf(signData, signDigest)
             DataType.TYPED_DATA -> {
-                // The signature covers the typed data signData reads to, so that data is read again here and must be the reviewed data.
-                val typed = when (val result = TypedDataParser.parse(signData)) {
+                // The signature covers the typed data of the body, which the approved review shows. It is not parsed from signData here.
+                val typed = when (val result = parsed.typed) {
                     is TypedDataParser.Result.Ok -> result.data
                     is TypedDataParser.Result.Rejected -> throw IllegalArgumentException(result.reason)
+                    null -> throw IllegalArgumentException(CANNOT_BE_READ)
                 }
                 requireReviewedHashes(approval.review, typed)
                 TypedDataSigner.signatureOf(typed, signDigest)

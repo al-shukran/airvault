@@ -32,6 +32,9 @@ internal sealed interface Answer {
 
     /** Closes the connection without a reply. */
     data object Hangup : Answer
+
+    /** Writes [text] as the whole reply line, in place of a JSON-RPC answer. */
+    class Raw(val text: String) : Answer
 }
 
 /**
@@ -85,6 +88,7 @@ internal class FakeElectrum(
                     lineSizes += requests.size
                     val replies = mutableListOf<JsonObject>()
                     var hangup = false
+                    var raw: String? = null
                     for (request in requests) {
                         val id = request.getValue("id")
                         val method = request.getValue("method").jsonPrimitive.content
@@ -97,6 +101,7 @@ internal class FakeElectrum(
                         when (outcome) {
                             is Answer.Reply -> replies += reply(id, result = outcome.value)
                             is Answer.Fail -> replies += reply(id, error = outcome.message)
+                            is Answer.Raw -> raw = outcome.text
                             Answer.Silent -> Unit
                             Answer.Hangup -> hangup = true
                         }
@@ -104,7 +109,9 @@ internal class FakeElectrum(
                     if (hangup) break
                     if (notifications) output.write(NOTIFICATION + "\n")
                     val ordered = batchOrder(replies)
-                    if (ordered.isNotEmpty()) {
+                    if (raw != null) {
+                        output.write(raw + "\n")
+                    } else if (ordered.isNotEmpty()) {
                         val out: JsonElement = if (message is JsonArray) JsonArray(ordered) else ordered.single()
                         output.write(out.toString() + "\n")
                     }

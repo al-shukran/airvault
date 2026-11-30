@@ -1,0 +1,1 @@
+A Bitcoin transaction now shows as confirmed for good only after the block it names is the block the provider reports at that height. A status for another transaction is refused, so a misbehaving provider can no longer make a payment look settled.

@@ -160,10 +160,10 @@ class RpcProvidersTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val body = request.body?.utf8().orEmpty()
-                return if (body.contains("eth_getBalance")) {
-                    MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":"0x2a"}""").build()
-                } else {
-                    MockResponse.Builder().code(400).build()
+                return when {
+                    body.contains("eth_chainId") -> MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":"0x1"}""").build()
+                    body.contains("eth_getBalance") -> MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":"0x2a"}""").build()
+                    else -> MockResponse.Builder().code(400).build()
                 }
             }
         }
@@ -176,6 +176,7 @@ class RpcProvidersTest {
 
         assertEquals(BigInteger.valueOf(42), balance)
         assertEquals("POST", server.takeRequest().method)
+        assertEquals("the balance read follows the chain check", "POST", server.takeRequest().method)
     }
 
     @Test

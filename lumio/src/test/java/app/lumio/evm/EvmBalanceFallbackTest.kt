@@ -55,6 +55,17 @@ class EvmBalanceFallbackTest {
         }
     }
 
+    /** Answers eth_chainId with chain 1, which the owner's address is checked against, and the other calls in order, then 500 for any with no answer left. */
+    private fun rpcAnswers(vararg responses: MockResponse): Dispatcher {
+        val queue = ArrayDeque(responses.toList())
+        return object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.body?.utf8().orEmpty().contains("\"eth_chainId\"") -> MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":"0x1"}""").build()
+                else -> queue.removeFirstOrNull() ?: MockResponse.Builder().code(500).build()
+            }
+        }
+    }
+
     private fun dataBalance(wei: String) = MockResponse.Builder().body("""{"status":"1","message":"OK","result":"$wei"}""").build()
 
     private fun rpcBalance(wei: Int) = MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":"0x${wei.toString(16)}"}""").build()
@@ -91,13 +102,13 @@ class EvmBalanceFallbackTest {
     @Test
     fun aRateLimitedDataProviderIsCooledAndTheRpcProviderAnswersInItsPlace() = runBlocking {
         data.dispatcher = answers(MockResponse.Builder().code(429).setHeader("Retry-After", "60").build())
-        rpc.dispatcher = answers(rpcBalance(42), rpcBalance(42))
+        rpc.dispatcher = rpcAnswers(rpcBalance(42), rpcBalance(42))
         val reads = reads()
 
         assertEquals(BigInteger.valueOf(42), reads.balance(chain, address))
         assertEquals(BigInteger.valueOf(42), reads.balance(chain, address))
         assertEquals(1, data.requestCount)
-        assertEquals(2, rpc.requestCount)
+        assertEquals(3, rpc.requestCount, "eth_chainId once, then one eth_getBalance per read")
     }
 
     @Test
@@ -106,7 +117,7 @@ class EvmBalanceFallbackTest {
             MockResponse.Builder().code(429).setHeader("Retry-After", "60").build(),
             dataBalance("9"),
         )
-        rpc.dispatcher = answers(rpcBalance(42))
+        rpc.dispatcher = rpcAnswers(rpcBalance(42))
         val clock = FakeClock()
         val reads = reads(clock)
 
@@ -114,16 +125,16 @@ class EvmBalanceFallbackTest {
         clock.now = 61_000L
         assertEquals(BigInteger.valueOf(9), reads.balance(chain, address))
         assertEquals(2, data.requestCount)
-        assertEquals(1, rpc.requestCount)
+        assertEquals(2, rpc.requestCount, "eth_chainId and the one eth_getBalance")
     }
 
     @Test
     fun preferRpcSendsTheBalanceReadToTheRpcProviderOnly() = runBlocking {
         data.dispatcher = answers(dataBalance("7"))
-        rpc.dispatcher = answers(rpcBalance(42))
+        rpc.dispatcher = rpcAnswers(rpcBalance(42))
 
         assertEquals(BigInteger.valueOf(42), reads(preferRpc = true).balance(chain, address))
         assertEquals(0, data.requestCount)
-        assertEquals(1, rpc.requestCount)
+        assertEquals(2, rpc.requestCount, "eth_chainId and the one eth_getBalance")
     }
 }

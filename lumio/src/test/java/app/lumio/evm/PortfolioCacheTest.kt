@@ -34,10 +34,12 @@ class PortfolioCacheTest {
         VaultSession(VaultLayout(tmp.root), keys, ByteArray(32) { (it * 7 + 3).toByte() })
     }
     private val server = MockWebServer()
+    private val optimismServer = MockWebServer()
 
     @After
     fun stop() {
         server.close()
+        optimismServer.close()
     }
 
     /** Answers the reads from a fake endpoint: one ETH on each address in one Multicall3 call. */
@@ -46,6 +48,7 @@ class PortfolioCacheTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val body = request.body?.utf8().orEmpty()
                 val result = when {
+                    body.contains("eth_chainId") -> "0x1"
                     body.contains("eth_call") -> Reply.aggregate(listOf(true to Reply.uint(1_000_000_000_000_000_000L), true to Reply.uint(1_000_000_000_000_000_000L)))
                     else -> return MockResponse.Builder().code(400).build()
                 }
@@ -53,6 +56,18 @@ class PortfolioCacheTest {
             }
         }
         server.start()
+    }
+
+    /** Answers eth_chainId with [chainId], and every other call with one token balance of 5 units. */
+    private fun answerTokenReads(endpoint: MockWebServer, chainId: Long) {
+        endpoint.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val body = request.body?.utf8().orEmpty()
+                val result = if (body.contains("eth_chainId")) "0x" + chainId.toString(16) else Reply.aggregate(listOf(true to Reply.uint(5L)))
+                return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":"$result"}""").build()
+            }
+        }
+        endpoint.start()
     }
 
     private val mainnet = EvmChain(1L, "Ethereum", "ETH", 18, testnet = false, explorerUrl = null)
@@ -93,15 +108,14 @@ class PortfolioCacheTest {
 
     @Test
     fun aTokenRefreshOfTwoWalletsOnTwoChainsStoresEveryReadInTheCache() {
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                val result = Reply.aggregate(listOf(true to Reply.uint(5L)))
-                return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":"$result"}""").build()
-            }
-        }
-        server.start()
-        val url = server.url("/").toString()
-        val settings = EvmSettings(addressCount = 1, enabled = setOf(1L, 10L), rpc = mapOf(1L to rpcInUse(url), 10L to rpcInUse(url)))
+        // Each chain has its own endpoint, and each endpoint answers eth_chainId with its own chain.
+        answerTokenReads(server, chainId = 1L)
+        answerTokenReads(optimismServer, chainId = 10L)
+        val settings = EvmSettings(
+            addressCount = 1,
+            enabled = setOf(1L, 10L),
+            rpc = mapOf(1L to rpcInUse(server.url("/").toString()), 10L to rpcInUse(optimismServer.url("/").toString())),
+        )
         val optimism = EvmChain(10L, "Optimism", "ETH", 18, testnet = false, explorerUrl = null)
         val usdc = "0x" + "aa".repeat(20)
         val wallets = listOf(wallet, wallet.copy(id = "w2"))

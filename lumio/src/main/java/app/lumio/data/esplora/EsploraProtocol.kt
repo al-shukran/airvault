@@ -9,6 +9,7 @@ import app.lumio.data.provider.AddressStats
 import app.lumio.data.provider.AddressTxs
 import app.lumio.data.provider.AddressUtxos
 import app.lumio.data.provider.Block
+import app.lumio.data.provider.BlockHashAt
 import app.lumio.data.provider.Broadcast
 import app.lumio.data.provider.FeeEstimates
 import app.lumio.data.provider.Http
@@ -58,7 +59,8 @@ object EsploraProtocol {
                     .map { Utxo(it.txid, it.vout, it.valueSats, it.blockHeight) }
                 is FeeEstimates -> EsploraParse.feeEstimates(get(http, "$base/fee-estimates", notFoundIsAnswer = false))
                 is Block -> EsploraParse.block(get(http, "$base/block/${req.hash}", notFoundIsAnswer = true))
-                is Tx -> EsploraParse.txStatus(get(http, "$base/tx/${req.txid}", notFoundIsAnswer = true))
+                is BlockHashAt -> EsploraParse.blockHash(get(http, "$base/block-height/${req.height}", notFoundIsAnswer = true))
+                is Tx -> EsploraParse.txStatus(get(http, "$base/tx/${req.txid}", notFoundIsAnswer = true), req.txid)
                 is RawTx -> EsploraParse.rawTx(get(http, "$base/tx/${req.txid}/hex", notFoundIsAnswer = true))
                 is Broadcast -> try {
                     EsploraParse.broadcastTxid(post(http, "$base/tx", req.raw.toHex()))

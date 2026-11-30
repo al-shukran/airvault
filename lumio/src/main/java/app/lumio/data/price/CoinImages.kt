@@ -9,6 +9,7 @@ import app.lumio.data.provider.fetchBytes
 import app.lumio.data.provider.noRedirects
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 
@@ -57,7 +58,7 @@ class CoinImages(
         val store = cache() ?: return null.also { remember(null, null, null) }
         remember(store, url, null)?.let { return Loaded(it) }
         demo(url)?.let { bytes -> remember(store, url, bytes); return Loaded(bytes) }
-        val address = url.toHttpUrlOrNull()?.takeIf { it.scheme == "https" && it.host in IMAGE_HOSTS } ?: return null
+        val address = url.toHttpUrlOrNull()?.takeIf { isCoinImageUrl(it) } ?: return null
         val key = "coin-image:$url"
         val kept = try {
             store.get(CachePolicy.LastKnown, key)?.value
@@ -105,9 +106,6 @@ class CoinImages(
     }
 
     private companion object {
-        /** The hosts the market source serves its logos from. */
-        val IMAGE_HOSTS = setOf("coin-images.coingecko.com", "assets.coingecko.com")
-
         /** The largest logo read, in bytes. */
         const val IMAGE_LIMIT_BYTES = 256L * 1024
 
@@ -115,3 +113,9 @@ class CoinImages(
         const val MEMORY_IMAGES = 256
     }
 }
+
+/** The hosts the market source serves its logos from. */
+private val IMAGE_HOSTS = setOf("coin-images.coingecko.com", "assets.coingecko.com")
+
+/** Whether [url] is an HTTPS URL on one of the market source's image hosts. Every coin logo is read only through this check. */
+internal fun isCoinImageUrl(url: HttpUrl): Boolean = url.scheme == "https" && url.host in IMAGE_HOSTS

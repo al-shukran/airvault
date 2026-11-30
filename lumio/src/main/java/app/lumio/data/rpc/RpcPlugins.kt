@@ -3,6 +3,7 @@ package app.lumio.data.rpc
 import app.lumio.data.config.Limits
 import app.lumio.data.config.ProviderConfig
 import app.lumio.data.net.NetworkId
+import app.lumio.data.net.Networks
 import app.lumio.data.provider.Broadcast
 import app.lumio.data.provider.Http
 import app.lumio.data.provider.Kind
@@ -12,6 +13,7 @@ import app.lumio.data.provider.Provider
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.Request
 import app.lumio.data.provider.Trait
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -207,6 +209,9 @@ class Tenderly : EvmRpcProvider("tenderly", setOf(Trait.KEYLESS, Trait.FALLBACK_
  * privacy claim, and it states no limit, so its rates are the defaults.
  */
 class CustomRpc(override val allowLocalHttp: Boolean) : EvmRpcProvider(ID, emptySet(), PUBLIC_LIMITS) {
+    /** The endpoints whose chain ID has matched. Only a match is recorded, so an endpoint on another chain is asked again on the next call. */
+    private val chainChecked = ConcurrentHashMap.newKeySet<String>()
+
     override fun endpoint(net: NetworkId, cfg: ProviderConfig): String? {
         val raw = cfg.chainUrls[net.name] ?: return null
         return try {
@@ -214,6 +219,21 @@ class CustomRpc(override val allowLocalHttp: Boolean) : EvmRpcProvider(ID, empty
         } catch (e: IllegalArgumentException) {
             null
         }
+    }
+
+    /**
+     * Calls the endpoint for [req] once its chain ID is known to be the chain of [req]. An endpoint is asked for its chain ID before its first call, so
+     * an endpoint that serves another chain is refused before anything is read from it, and a match holds for the rest of the session.
+     */
+    override suspend fun <T> execute(req: Request<T>, cfg: ProviderConfig, http: Http): T {
+        val url = endpoint(req.net, cfg) ?: throw ProviderError.Unsupported()
+        if (url !in chainChecked) {
+            val expected = Networks.evmIdOf(req.net.chain)
+            val actual = withContext(Dispatchers.IO) { EvmCalls.chainId(http.client, url, allowLocalHttp) }
+            if (actual != expected) throw ProviderError.Fatal("The endpoint reports chain $actual, not $expected.")
+            chainChecked += url
+        }
+        return super.execute(req, cfg, http)
     }
 
     companion object {

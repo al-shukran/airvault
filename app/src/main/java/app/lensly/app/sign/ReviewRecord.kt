@@ -6,6 +6,7 @@ import app.airvault.core.model.Danger
 import app.airvault.core.model.Review
 import app.lensly.app.BitcoinReviewed
 import app.lensly.core.wallet.toHex
+import app.lensly.ui.flow.guardedDecode
 import app.lensly.ui.sign.scriptTypeName
 import java.security.MessageDigest
 
@@ -173,7 +174,7 @@ fun bitcoinReviewRecordOf(entry: AppReviewEntry, atMs: Long): ReviewRecord {
         params = emptyList(),
         origin = null,
         refusal = entry.refusal,
-        dataHash = bitcoinDataHash(BtcPsbt.requestPsbt(entry.request.body)),
+        dataHash = bitcoinDataHash(guardedDecode(null) { BtcPsbt.requestPsbt(entry.request.body) } ?: entry.request.body),
         requestHash = requestHashOf(entry.request),
         bitcoin = facts?.let { shown -> shown.copy(notices = shown.notices + listOfNotNull(block?.let { BitcoinRecordNotice(NoticeLevel.BLOCK, it) })) },
         // The checks the owner ticked: on a signed request, the approval's checks, which are the review's checkLabels.

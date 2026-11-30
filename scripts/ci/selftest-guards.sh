@@ -2,6 +2,7 @@
 # Checks the CI guards against broken inputs: each case must make its guard fail, and the real files must still pass. Needs yq and
 # python3, no Gradle and no network. Runs in the static step of ci.yml (run-step.sh static), so a guard that stops rejecting a case fails a pull request.
 #   check-cleartext-sources.sh   cleartext allowed outside src/debug/ (#1406, #1441)
+#   check-release-log-identifiers.sh a release Log call naming a wallet id, key, path, address, xpub, txid or amount outside BuildConfig.DEBUG (#1905)
 #   check-address-short.sh       a local short-address helper outside AddressGroups (#1684, #1766, #1767, #1768, #1769)
 #   check-vault-entry-callers.sh a shipped file calls a vault entry point or the failure store without being listed (FS-655)
 #   check-unlock-stretch.sh      the unlock path of Vault.kt stretches a password only through unlockSoftKey, and every password function checks it first (FS-655)
@@ -1384,6 +1385,39 @@ deps_build chains/evm/signer/build.gradle 'dependencies {
 }'
 expect_error_naming "a Groovy build script in a chain module" chains/evm/signer/build.gradle "$deps_check" "$work/tree"
 expect_pass "the repository build files" "$deps_check"
+
+# --- check-release-log-identifiers.sh: each variant is one Kotlin file in a fresh tree.
+logids=$root/scripts/ci/check-release-log-identifiers.sh
+log_tree() {
+    # log_tree <path> <Kotlin text>: a tree with one source file at <path>.
+    rm -rf "$work/tree"
+    mkdir -p "$work/tree/$(dirname "$1")"
+    printf '%s\n' "$2" >"$work/tree/$1"
+}
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'class Probe { fun f(snapshot: Any) { Log.w("P", "scan of ${snapshot.key} is big") } }'
+expect_fail "an account key in a release log" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'Log.w("P", "scan is ${encoded.size} bytes",
+    "${derivationPath}")'
+expect_fail "a derivation path on a continuation line" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'if (BuildConfig.DEBUG) {
+    Log.d("P", "account ${walletId}")
+} else {
+    Log.w("P", "account $address")
+}'
+expect_fail "an address after a debug block closes" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'if (BuildConfig.DEBUG) {
+    Log.d("P", "account ${walletId}")
+}'
+expect_pass "a wallet id inside a BuildConfig.DEBUG block" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'if (BuildConfig.DEBUG) Log.d("P", "account $address")'
+expect_pass "an address on a BuildConfig.DEBUG statement" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'Log.d("P", "host=${request.url.host} ms=${ms} ${keystore}")'
+expect_pass "identifiers that are not sensitive" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt '// Log.w("P", "${walletId}")'
+expect_pass "a commented-out log line" "$logids" "$work/tree"
+log_tree lumio/src/debug/java/app/lumio/Probe.kt 'Log.w("P", "${walletId}")'
+expect_pass "a src/debug source set" "$logids" "$work/tree"
+expect_pass "the repository sources" "$logids"
 
 if [ "$failed" -ne 0 ]; then
     exit 1

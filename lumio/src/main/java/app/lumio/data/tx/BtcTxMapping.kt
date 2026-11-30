@@ -17,12 +17,12 @@ val BTC_ASSET = TxAsset(contract = null, symbol = "BTC", name = "Bitcoin", decim
  * - otherwise it is OUT, and the amount is the value of the outputs that go to other addresses. The fee is known only when every input is the account's.
  */
 fun EsploraTx.toLumioTx(account: String, net: NetworkId, tipHeight: Long, observedAtMs: Long): LumioTx {
-    val fromAccount = inputs.sumOf { input -> input.prevout?.takeIf { it.address == account }?.valueSats ?: 0L }
-    val toAccount = outputs.sumOf { output -> output.takeIf { it.address == account }?.valueSats ?: 0L }
+    val fromAccount = inputs.sumExact { input -> input.prevout?.takeIf { it.address == account }?.valueSats ?: 0L }
+    val toAccount = outputs.sumExact { output -> output.takeIf { it.address == account }?.valueSats ?: 0L }
     val toOthers = outputs.filter { it.address != account }
     val allInputsMine = inputs.isNotEmpty() && inputs.all { it.prevout?.address == account }
-    val totalIn = inputs.sumOf { input -> input.prevout?.valueSats ?: 0L }
-    val totalOut = outputs.sumOf { it.valueSats }
+    val totalIn = inputs.sumExact { input -> input.prevout?.valueSats ?: 0L }
+    val totalOut = outputs.sumExact { it.valueSats }
     val direction = when {
         fromAccount == 0L -> TxDirection.IN
         allInputsMine && toOthers.all { it.valueSats == 0L } -> TxDirection.SELF
@@ -42,7 +42,7 @@ fun EsploraTx.toLumioTx(account: String, net: NetworkId, tipHeight: Long, observ
     }
     val amount = when (direction) {
         TxDirection.IN, TxDirection.SELF -> toAccount
-        TxDirection.OUT -> toOthers.sumOf { it.valueSats }
+        TxDirection.OUT -> toOthers.sumExact { it.valueSats }
     }
     val confirmed = blockHeight != null
     return LumioTx(
@@ -65,3 +65,6 @@ fun EsploraTx.toLumioTx(account: String, net: NetworkId, tipHeight: Long, observ
 }
 
 private const val MILLIS = 1_000L
+
+/** The sum of [value] over this list. [Math.addExact] throws on overflow instead of wrapping, so a sum is never silently wrong. */
+private inline fun <T> List<T>.sumExact(value: (T) -> Long): Long = fold(0L) { total, item -> Math.addExact(total, value(item)) }

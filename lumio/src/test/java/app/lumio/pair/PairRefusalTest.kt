@@ -36,11 +36,18 @@ class PairRefusalTest {
     }
 
     @Test
+    fun aLongUnknownUrTypeIsNotShownInTheRefusal() {
+        val type = "x-" + "a".repeat(5_000)
+
+        assertEquals("This is not a pairing code from Lensly. The code type is not supported.", refusalOf(UR(type, byteArrayOf(0x01))))
+    }
+
+    @Test
     fun theOldPairingNameIsRefusedEvenWhenItsCodeIsWhole() {
         val code = PairingCodec.encode(pairing(listOf(account(0))), brotli = null)
 
         assertEquals(
-            "This is not a pairing code from Lensly. ur:x-lensly-pairing is not supported.",
+            "This is not a pairing code from Lensly. The code type is not supported.",
             refusalOf(UR("x-lensly-pairing", code)),
         )
     }
@@ -51,7 +58,7 @@ class PairRefusalTest {
 
         val step = scanToEnd(listOf(UREncoder.encode(UR("x-lensly-pairing", code))))
 
-        assertEquals(ScanStep.Refused("This is not a pairing code from Lensly. ur:x-lensly-pairing is not supported."), step)
+        assertEquals(ScanStep.Refused("This is not a pairing code from Lensly. The code type is not supported."), step)
     }
 
     @Test
