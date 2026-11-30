@@ -149,7 +149,7 @@ class EvmReviewBuilder(
         }
 
         private fun message(): Review {
-            val bytes = request.signData
+            val bytes = messageBytesOf(EvmMessageField.Message(request.signData))
             header += ReviewRow("Type", DisplayValue.Text(PERSONAL_MESSAGE_TYPE), null)
             // A 32-byte message may be a hash that happens to read as text, so its bytes are always shown, next to the text.
             val hashRows = if (bytes.size == WORD_BYTES && printableMessage(bytes) != null) {

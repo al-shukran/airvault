@@ -3,6 +3,7 @@ package app.lensly.core.evm
 import app.airvault.chains.evm.evmManifest
 import app.airvault.chains.evm.signer.DataType
 import app.airvault.chains.evm.signer.EthSignRequest
+import app.airvault.chains.evm.signer.EvmMessageField
 import app.airvault.chains.evm.signer.EvmRequestBody
 import app.airvault.chains.evm.signer.EvmRequestParser
 import app.airvault.chains.evm.signer.EvmReviewBuilder
@@ -131,7 +132,7 @@ class EvmSignerIdentityTest {
     private fun signedByTheSigner(key: ByteArray, dataType: DataType, signData: ByteArray): ByteArray = when (dataType) {
         DataType.TRANSACTION, DataType.TYPED_TRANSACTION ->
             assertIs<TxSignResult.Signed>(TxSigner.sign(signData, dataType, key)).signature
-        DataType.PERSONAL_MESSAGE -> MessageSigner.signatureOf(signData, EvmFixtures.singleKeySigner(key))
+        DataType.PERSONAL_MESSAGE -> MessageSigner.signatureOf(EvmMessageField.Message(signData), EvmFixtures.singleKeySigner(key))
         DataType.TYPED_DATA -> TypedDataSigner.signatureOf(typedOf(signData), EvmFixtures.singleKeySigner(key))
     }
 

@@ -104,7 +104,7 @@ class EvmPersonalMessageSignedBytesFromReviewTest {
     /** The digest the signer hashes for [message]: the digest [MessageSigner] passes to its key. */
     private fun signedDigest(message: ByteArray): ByteArray {
         var digest: ByteArray? = null
-        MessageSigner.signatureOf(message) { hash ->
+        MessageSigner.signatureOf(EvmMessageField.Message(message)) { hash ->
             digest = hash
             EcdsaSignature(ByteArray(32), ByteArray(32), 0)
         }
