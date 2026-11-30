@@ -21,11 +21,12 @@ data class TxNote(val txId: String, val text: String, val updatedAt: Long)
  * The transaction history of the open vault, in Room: one row per transaction per account, the terms that search reads, and the comments.
  *
  * The row's payload is the whole [LumioTx], sealed. Its name, and every account, asset and word the index names, is a keyed hash, so the database holds
- * no transaction id, address, memo or comment in the clear. The plain columns are the scalars that filter and sort need. [put] never replaces a settled
+ * no transaction id, address, memo, comment, network, time, amount or status in the clear. [put] never replaces a settled
  * row, that is, one that is final on its network, so a later read cannot change it. A pending row is replaced by its newer form. [dropPending] removes the
  * pending rows that the network no longer lists, and no settled row.
  *
- * [page] and [count] apply a [TxQuery]. Each search word must match a term of the transaction or of its comment. Sorting is stable, so paging never repeats a row.
+ * [page] and [count] apply a [TxQuery]. The SQL selects by account, asset, spam and the search words, which are keyed hashes. The opened payloads are then
+ * filtered and sorted in memory. Each search word must match a term of the transaction or of its comment. Sorting is stable, so paging never repeats a row.
  */
 class TxStore(private val dao: TxDao, private val keys: TxKeys) {
     /** Writes [txs]. Each transaction is stored under its id and its account, and a settled one is left as it is. */
@@ -48,7 +49,8 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
         val net = networkKey(network)
         val kept = keep.mapTo(HashSet()) { keys.name(TX_LABEL, it).asList() }
         for (row in dao.rowsOf(accountKey)) {
-            if (row.network == net && row.status == PENDING && row.txId.asList() !in kept) dao.removeRow(row.txId, row.accountKey)
+            val tx = open(row) ?: continue
+            if (networkKey(tx.network) == net && tx.status == TxStatus.PENDING && row.txId.asList() !in kept) dao.removeRow(row.txId, row.accountKey)
         }
     }
 
@@ -63,8 +65,7 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
 
     /**
      * Deletes every row and comment that does not open under [keys], then the terms that name nothing. The rows of a vault that a Duress Password unlock
-     * replaced are sealed under a key that no session holds, and their plain columns (network, time, amount, asset, direction, status) would stay readable
-     * in the database. Run once when the vault opens, as the cache and the scan queue are (see `Cache.purgeUnreadable`). A row that opens but does not
+     * replaced are sealed under a key that no session holds, and their keyed hashes would stay in the database. Run once when the vault opens, as the cache and the scan queue are (see `Cache.purgeUnreadable`). A row that opens but does not
      * decode is kept: only a row that no session can open is the old vault's. The log is then truncated, so it holds no copy of the pages that held the
      * deleted rows, and this runs last of the purges for that reason. A truncated log is emptied, not erased: the file system may keep its freed blocks
      * until they are reused, as it does for every shredded file.
@@ -88,20 +89,21 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
     /** The transactions that [query] matches, in its order, from [offset] on, at most [limit] of them. */
     suspend fun page(query: TxQuery, offset: Int, limit: Int): List<LumioTx> {
         require(offset >= 0 && limit >= 1) { "A page starts at 0 or later and holds at least one row." }
-        val args = ArrayList<Any?>()
-        val where = where(query, args)
-        val order = if (query.descending) "DESC" else "ASC"
-        args += limit.toLong()
-        args += offset.toLong()
-        val sql = "SELECT t.* FROM tx t WHERE $where ORDER BY ${query.sort.column} $order, t.txId ASC, t.accountKey ASC LIMIT ? OFFSET ?"
-        return dao.page(SimpleSQLiteQuery(sql, args.toTypedArray())).mapNotNull { open(it) }
+        return matching(query).drop(offset).take(limit).map { it.tx }
     }
 
     /** The number of transactions that [query] matches. */
-    suspend fun count(query: TxQuery): Int {
+    suspend fun count(query: TxQuery): Int = matching(query).size
+
+    /** The rows that [query] matches, opened, filtered and sorted. A row that does not open is left out. */
+    private suspend fun matching(query: TxQuery): List<Hit> {
         val args = ArrayList<Any?>()
         val where = where(query, args)
-        return dao.count(SimpleSQLiteQuery("SELECT COUNT(*) FROM tx t WHERE $where", args.toTypedArray()))
+        val networks = query.networks.map { networkKey(it) }
+        return dao.matching(SimpleSQLiteQuery("SELECT t.* FROM tx t WHERE $where", args.toTypedArray()))
+            .mapNotNull { row -> open(row)?.let { Hit(row, it) } }
+            .filter { fits(query, networks, it.tx) }
+            .sortedWith(order(query))
     }
 
     /** Sets the comment on [txId] to [text], stamped [updatedAt]. A blank [text] clears the comment. */
@@ -133,13 +135,6 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
         txId = txId,
         accountKey = accountKey,
         assetKey = keys.name(ASSET_LABEL, assetNameOf(TxAssetRef(tx.network, tx.asset.contract))),
-        network = networkKey(tx.network),
-        timestampMs = tx.timestampMs,
-        amountKey = TxAmounts.key(tx.amount, tx.asset.decimals),
-        feeKey = TxAmounts.key(tx.fee ?: BigInteger.ZERO, feeDecimals(tx.network)),
-        assetSymbol = tx.asset.symbol,
-        direction = tx.direction.name,
-        status = tx.status.name,
         spam = tx.spam,
         settled = tx.status != TxStatus.PENDING && tx.confirmations >= finalityOf(tx.network),
         payload = Aead.seal(keys.encKey, rowAad(txId, accountKey), json.encodeToString(LumioTx.serializer(), tx).encodeToByteArray()),
@@ -156,37 +151,9 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
             clauses += "t.accountKey IN (${marks(query.accounts.size)})"
             query.accounts.forEach { args += accountKeyOf(it) }
         }
-        if (query.networks.isNotEmpty()) {
-            clauses += "t.network IN (${marks(query.networks.size)})"
-            query.networks.forEach { args += networkKey(it) }
-        }
         if (query.assets.isNotEmpty()) {
             clauses += "t.assetKey IN (${marks(query.assets.size)})"
             query.assets.forEach { args += keys.name(ASSET_LABEL, assetNameOf(it)) }
-        }
-        query.fromMs?.let {
-            clauses += "t.timestampMs >= ?"
-            args += it
-        }
-        query.untilMs?.let {
-            clauses += "t.timestampMs < ?"
-            args += it
-        }
-        if (query.directions.isNotEmpty()) {
-            clauses += "t.direction IN (${marks(query.directions.size)})"
-            query.directions.forEach { args += it.name }
-        }
-        if (query.statuses.isNotEmpty()) {
-            clauses += "t.status IN (${marks(query.statuses.size)})"
-            query.statuses.forEach { args += it.name }
-        }
-        query.amountAbove?.let {
-            clauses += "t.amountKey > ?"
-            args += TxAmounts.keyOf(it)
-        }
-        query.amountBelow?.let {
-            clauses += "t.amountKey < ?"
-            args += TxAmounts.keyOf(it)
         }
         if (!query.includeSpam) clauses += "t.spam = 0"
         val words = TxTerms.of(query.text)
@@ -217,6 +184,25 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
         } catch (e: IllegalArgumentException) {
             null
         }
+    }
+
+    /** [tx] passes the filters of [query] that the SQL does not apply. [networks] are the network names that [query] asks for. */
+    private fun fits(query: TxQuery, networks: List<String>, tx: LumioTx): Boolean =
+        (networks.isEmpty() || networkKey(tx.network) in networks) &&
+            (query.fromMs?.let { tx.timestampMs >= it } ?: true) &&
+            (query.untilMs?.let { tx.timestampMs < it } ?: true) &&
+            (query.directions.isEmpty() || tx.direction in query.directions) &&
+            (query.statuses.isEmpty() || tx.status in query.statuses) &&
+            (query.amountAbove?.let { amountKeyOf(tx) > TxAmounts.keyOf(it) } ?: true) &&
+            (query.amountBelow?.let { amountKeyOf(tx) < TxAmounts.keyOf(it) } ?: true)
+
+    /** The sort of [query]: its field, in its direction, then the ids of the rows, ascending, so rows that tie keep a fixed order. */
+    private fun order(query: TxQuery): Comparator<Hit> {
+        val column = columnOf(query.sort)
+        val byField = if (query.descending) column.reversed() else column
+        return Comparator<Hit> { a, b -> byField.compare(a.tx, b.tx) }
+            .thenComparator { a, b -> compareBlobs(a.row.txId, b.row.txId) }
+            .thenComparator { a, b -> compareBlobs(a.row.accountKey, b.row.accountKey) }
     }
 
     /** True when the payload of [row] opens under the key, whatever it holds. */
@@ -264,8 +250,10 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
     @Serializable
     private class CommentPayload(val txId: String, val text: String)
 
+    /** A row that matched, with its opened transaction. */
+    private class Hit(val row: TxRow, val tx: LumioTx)
+
     companion object {
-        private const val PENDING = "PENDING"
         private const val NATIVE = "native"
         private const val TX_LABEL = "tx"
         private const val ACCOUNT_LABEL = "account"
@@ -300,6 +288,36 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
 
         /** The network's name in the table: its family and its chain. */
         internal fun networkKey(net: NetworkId): String = "${net.idPrefix}:${net.name}"
+
+        /** The amount of [tx] as the sort and the amount filters compare it: its base units, keyed to a fixed width. */
+        private fun amountKeyOf(tx: LumioTx): String = TxAmounts.key(tx.amount, tx.asset.decimals)
+
+        /** The fee of [tx] as the sort compares it, in the network's native decimals. */
+        private fun feeKeyOf(tx: LumioTx): String = TxAmounts.key(tx.fee ?: BigInteger.ZERO, feeDecimals(tx.network))
+
+        /** The field that [sort] orders by. Asset symbols compare without case, as SQLite's NOCASE collation does: only ASCII letters fold. */
+        private fun columnOf(sort: TxSort): Comparator<LumioTx> = when (sort) {
+            TxSort.TIMESTAMP -> compareBy<LumioTx> { it.timestampMs }
+            TxSort.AMOUNT -> compareBy<LumioTx> { amountKeyOf(it) }
+            TxSort.FEE -> compareBy<LumioTx> { feeKeyOf(it) }
+            TxSort.ASSET -> compareBy<LumioTx> { asciiFolded(it.asset.symbol) }
+            TxSort.DIRECTION -> compareBy<LumioTx> { it.direction.name }
+            TxSort.STATUS -> compareBy<LumioTx> { it.status.name }
+            TxSort.NETWORK -> compareBy<LumioTx> { networkKey(it.network) }
+        }
+
+        private fun asciiFolded(text: String): String = buildString(text.length) {
+            for (c in text) append(if (c in 'A'..'Z') c + ('a' - 'A') else c)
+        }
+
+        /** Unsigned byte order, then length, which is how SQLite compares two blobs. */
+        private fun compareBlobs(a: ByteArray, b: ByteArray): Int {
+            for (i in 0 until minOf(a.size, b.size)) {
+                val diff = (a[i].toInt() and 0xff) - (b[i].toInt() and 0xff)
+                if (diff != 0) return diff
+            }
+            return a.size - b.size
+        }
 
         private fun marks(n: Int): String = List(n) { "?" }.joinToString(", ")
     }
