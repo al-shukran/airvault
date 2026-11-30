@@ -25,10 +25,14 @@ internal class VaultRevealPorts(
         val session = holder.openSession() ?: return@withContext SecretLoad.Locked
         try {
             when (val secret = WalletStore(session).secret(walletId)) {
-                // The words go into a Mnemonic that the RevealedSecret owns, and wipes when the secret is cleared.
-                is WalletSecret.Mnemonic -> SecretLoad.Loaded(
-                    RevealedSecret.ofMnemonic(Mnemonic.of(secret.words), secret.passphrase),
-                )
+                // The words go into a Mnemonic that the RevealedSecret owns, and wipes when the secret is cleared. The
+                // passphrase becomes text here, because the screen shows it as text.
+                is WalletSecret.Mnemonic -> try {
+                    val mnemonic = Mnemonic.ofChars(secret.words)
+                    SecretLoad.Loaded(RevealedSecret.ofMnemonic(mnemonic, secret.passphrase?.let { String(it) }))
+                } finally {
+                    secret.wipe()
+                }
                 is WalletSecret.SingleKey -> SecretLoad.Loaded(RevealedSecret.ofKey(secret.privateKey))
                 null -> SecretLoad.Unavailable
             }

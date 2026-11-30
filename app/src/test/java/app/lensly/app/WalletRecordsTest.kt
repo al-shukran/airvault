@@ -112,13 +112,22 @@ class WalletRecordsTest {
     @Test
     fun secretRoundTripWithAndWithoutPassphrase() {
         val plain = assertIs<WalletSecret.Mnemonic>(WalletRecords.decodeSecret(WalletRecords.encodeSecret(words, null)))
-        assertEquals(words, plain.words)
+        assertEquals(words, plain.words.map { String(it) })
         assertNull(plain.passphrase)
 
         val withPassphrase = assertIs<WalletSecret.Mnemonic>(
             WalletRecords.decodeSecret(WalletRecords.encodeSecret(words, "TREZOR")),
         )
-        assertEquals("TREZOR", withPassphrase.passphrase)
+        assertEquals("TREZOR", withPassphrase.passphrase?.let { String(it) })
+    }
+
+    @Test
+    fun secretDecodesEveryCharacterWriteUtfWrote() {
+        // Two-byte and three-byte UTF-8, a NUL (two bytes in writeUTF's modified UTF-8), and a surrogate pair.
+        val passphrase = "Ωé\u0000😀 ㎍"
+        val encoded = WalletRecords.encodeSecret(words, passphrase)
+        val decoded = assertIs<WalletSecret.Mnemonic>(WalletRecords.decodeSecret(encoded))
+        assertEquals(passphrase, decoded.passphrase?.let { String(it) })
     }
 
     @Test

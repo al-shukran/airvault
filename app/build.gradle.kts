@@ -116,6 +116,8 @@ extra["islandsMinSdk"] = android.defaultConfig.minSdk
 extra["islandsNdkVersion"] = android.ndkVersion
 apply(from = rootProject.file("gradle/islands-android.gradle.kts"))
 android.sourceSets["main"].jniLibs.srcDir(extra["islandsJniLibs"] as File)
+// The published BIP39 vectors that the unit tests read, so the device run checks the same file as the JVM run.
+android.sourceSets["androidTest"].assets.srcDir("../shared/src/test/resources/vectors")
 
 // `testBuildType` stays "debug". Setting it to "benchmark" is the usual recipe, and it would give
 // :app:connectedBenchmarkAndroidTest, but it also moves every instrumented test (guideline 1.3 and 1.6) onto the

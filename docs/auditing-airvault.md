@@ -333,6 +333,7 @@ Goal: trace each key, nonce, tag, derivation, and comparison from its origin to 
 - [ ] secp256k1: deterministic nonces, low-S normalization (EIP-2, BIP-146), recovery ID, public key form. Identify which code signs: native libsecp256k1 or Kotlin.
 - [ ] Each chain's signing domain: the Algorand transaction prefix; Solana message bytes exactly as reviewed; EIP-191 and EIP-712 prefixes, domain separators, and nested type hashing.
 - [ ] Secret lifetime: key material is zeroed in a `finally` block. Every secret `String` is listed, with the reason it cannot be zeroed. Trace `Mnemonic`, `HdWallet`, `PrivateKey`, `EvmKey`, and `WalletKeyAccess`.
+  - Recovery words and passphrase on the signing path (#1916): they are carried from the record to the seed in character arrays, and the seed comes from Lensly's own PBKDF2-HMAC-SHA512 over bytes, so no `String` of the words is made there. `WalletStore.withKeys` and the other signing helpers zero them. Strings and copies that remain: (a) a non-ASCII passphrase, which `java.text.Normalizer` copies to a `String` both for its NFKD check and to normalize it (ASCII passphrases never leave the arrays); (b) the text the reveal screen shows, the passphrase `String` and the words that the `Mnemonic` list view returns; (c) the HMAC key copy that the JCE keeps, since `SecretKeySpec` clones the key and `Mac` keeps its pads; (d) the `BigInteger` that `Mnemonic` uses for the checksum step.
 - [ ] `BigInteger` work on private scalars in Kotlin code: list each use for the timing review (6.9).
 
 Attack ideas:
