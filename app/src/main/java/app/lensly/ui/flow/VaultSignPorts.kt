@@ -13,7 +13,6 @@ import app.airvault.chains.evm.evmManifest
 import app.airvault.chains.evm.signer.DataType
 import app.airvault.chains.evm.signer.EvmSigner
 import app.airvault.chains.evm.signer.EvmRequestBody
-import app.airvault.chains.evm.signer.HASHES_MISMATCH
 import app.airvault.chains.evm.signer.ParsedRequest
 import app.airvault.chains.evm.signer.TypedDataParser
 import app.airvault.chains.solana.signer.SolSignRequest
@@ -123,6 +122,9 @@ private const val ALGORAND_UNREADABLE = "This Algorand request could not be revi
 /** The refusal of a request whose header or body is not the one its approval was given for. Nothing is signed for it (#656). */
 private const val NOT_THE_APPROVED_REQUEST = "This request changed after you approved it. Nothing was signed."
 
+/** The refusal of a typed-data request whose signData asks to sign other data than its body carries. Nothing is signed for it (#2020). */
+private const val SIGN_DATA_BODY_MISMATCH = "This request asks to sign different data from what it contains."
+
 /**
  * Runs one main-process decode or check of request bytes that the Parser Sandbox has accepted. Any failure of [decode], an Error such as a
  * StackOverflowError included, gives [failed]: the refusal, or the fallback, that the site gives for bytes it cannot read. The decoders read
@@ -171,7 +173,7 @@ private fun typedDataRefusalOf(parsed: ParsedRequest): String? {
         is TypedDataParser.Result.Ok -> {
             val same = read.data.domainSeparator().contentEquals(carried.domainSeparator()) &&
                 read.data.messageHash().contentEquals(carried.messageHash())
-            if (same) null else HASHES_MISMATCH
+            if (same) null else SIGN_DATA_BODY_MISMATCH
         }
     }
 }

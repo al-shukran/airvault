@@ -5,6 +5,7 @@ import app.airvault.chains.evm.signer.DataType
 import app.airvault.chains.evm.signer.EthSignRequest
 import app.airvault.chains.evm.signer.EvmRequestBody
 import app.airvault.chains.evm.signer.EvmRequestParser
+import app.airvault.chains.evm.signer.HASHES_MISMATCH
 import app.airvault.chains.evm.signer.ParsedRequest
 import app.airvault.chains.evm.signer.TypedDataParser
 import app.airvault.chains.evm.signer.UnsignedTx
@@ -58,6 +59,7 @@ import app.lensly.app.installAll
 import app.lensly.app.sign.AppPrepared
 import app.lensly.app.sign.AppReviewEntry
 import app.lensly.app.sign.ReviewOutcome
+import app.lensly.app.sign.ReviewRecord
 import app.lensly.core.parse.ParserLimits
 import app.lensly.core.solana.SolanaAccount
 import app.lensly.core.vault.CreateResult
@@ -685,7 +687,16 @@ class VaultSignPortsTest {
 
             val refused = assertIs<AppPrepared.Refused>(runBlocking { ports.appPrepare(id, mismatched) })
 
-            assertEquals("The review does not show the hashes of the typed data it signs.", refused.reason)
+            assertEquals("This request asks to sign different data from what it contains.", refused.reason)
+            assertNotEquals(HASHES_MISMATCH, refused.reason)
+            var recorded: ReviewRecord? = null
+            val recording = VaultSignPorts(context, holderOf(session), writeRecord = { _, _, record -> recorded = record })
+            runBlocking {
+                recording.recordApp(
+                    AppReviewEntry(id, ReviewOutcome.REFUSED, mismatched, reviewed = null, acknowledged = emptyList(), refusal = refused.reason),
+                )
+            }
+            assertEquals("This request asks to sign different data from what it contains.", recorded?.refusal)
         } finally {
             session.close()
         }
@@ -997,18 +1008,31 @@ class VaultSignPortsTest {
     }
 
     /**
-     * The Algorand request naming this wallet's fingerprint passes the wallet check. The request's transaction is not this wallet's account, so a later
-     * check may still refuse it; the control shows only that no pairing refusal is raised for the request that names its own wallet.
+     * The Algorand request naming this wallet's fingerprint is reviewed Ready, as the EVM, Solana and Bitcoin controls are, so a gate that refuses
+     * every Algorand request with another reason fails here.
      */
     @Test
     fun anAlgorandRequestWithItsPairingPassesTheWalletCheckAsTheControl() {
         val (session, id) = sessionWithWallet()
         try {
             val ports = VaultSignPorts(context, holderOf(session))
-            val outcome = reviewOutcome(ports, id, algorandRequest(fingerprintOf(ports)))
-            assertNotEquals("This request is for a different wallet", outcome)
-            assertNotEquals("The request does not say which wallet it is for", outcome)
-            assertNotEquals(unreadableOutcome, outcome)
+            reviewed(ports, id, algorandRequest(fingerprintOf(ports)))
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * The Algorand request for this wallet's transaction, naming another wallet's fingerprint in place of this wallet's, is refused as a request for
+     * another wallet. The wallet check in algorandPrepare decides it before any key is read, so this fails if that check is removed.
+     */
+    @Test
+    fun anAlgorandRequestNamingAnotherWalletsFingerprintIsForAnotherWallet() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val prepared = runBlocking { ports.appPrepare(id, algorandRequest(fingerprintOf(ports) xor 1)) }
+            assertEquals("This request is for a different wallet", assertIs<AppPrepared.Refused>(prepared).reason)
         } finally {
             session.close()
         }
@@ -1034,7 +1058,7 @@ class VaultSignPortsTest {
             for (n in 0 until pairingCases) {
                 val other = BtcAccount.fromSeed(otherSeed, BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, Random(n).nextInt(4))
                 val foreign = bitcoinRequest(paidPsbt(other), other.masterFingerprint.toInt())
-                assertNotEquals(readyOutcome, reviewOutcome(ports, id, foreign), "seed $n: the inputs of another wallet were reviewed")
+                assertEquals(BtcRefusal.NoStoredAccount.reason, reviewOutcome(ports, id, foreign), "seed $n: the inputs of another wallet were reviewed")
                 assertEquals(unreadableOutcome, reviewOutcome(ports, gone, own), "seed $n: a removed wallet")
                 assertEquals(unreadableOutcome, reviewOutcome(empty, id, own), "seed $n: a vault with no wallet")
             }
