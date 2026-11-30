@@ -1,5 +1,7 @@
 package app.airvault.core.model
 
+import app.airvault.core.islands.Islands
+
 private val UR_TYPE_FORMAT = Regex("[a-z0-9-]+")
 
 /** The curves each CAIP-2 namespace derives keys on (spec 2.2). A namespace missing here is refused. */
@@ -73,68 +75,54 @@ class ChainRegistry<A : ChainApp>(private val apps: List<A>) {
         for (type in m.requestTypes + m.responseTypes) {
             require(UR_TYPE_FORMAT.matches(type.type)) { "${m.id}: UR type ${type.type} is malformed (spec 7.2)" }
         }
-        for (scope in m.keys) checkKeyScope(m, scope)
-        checkCurves(m)
+        checkKeyScopes(m)
         checkFields(m)
     }
 
-    private fun checkKeyScope(m: ChainManifest, scope: KeyScope) {
-        val coinTypes = m.networks.map { it.slip44 }.toSet()
-        for (prefix in scope.pathPrefixes) {
-            val parts = prefix.parts
-            val where = "${m.id}: key path ${prefix.text}"
-            require(parts.any { it.hardened }) { "$where has no hardened level (spec 2.2 rule 1)" }
-            val coin = parts.getOrNull(1)
-            require(coin is PathPart.Fixed && coin.hardened && coin.index in coinTypes) {
-                "$where: the coin-type level must be hardened and one of $coinTypes (spec 2.2 rule 2)"
-            }
-            require(parts.withIndex().all { (level, part) -> part !is PathPart.Wildcard || level >= 2 }) {
-                "$where: a wildcard is allowed only at the account level and below (spec 2.2 rule 3)"
-            }
-            require(scope.curve != Curve.ED25519_SLIP10 || parts.all { it.hardened }) {
-                "$where: ED25519_SLIP10 paths must be hardened at every level (spec 2.2 rule 4)"
-            }
-            val purpose = parts.getOrNull(0)
-            require(purpose is PathPart.Fixed && purpose.hardened && purpose.index in PURPOSE_LEVELS) {
-                "$where: the purpose level must be hardened and one of $PURPOSE_LEVELS (spec 2.2 rule 7)"
-            }
+    /**
+     * Spec 2.2 rules 1 to 4, 7 and 8 for one manifest. The island `Islands.registryManifestRule` decides the first rule that the
+     * manifest breaks and where it breaks (islands/src/registry.rs). This builds the refusal text from that place.
+     */
+    private fun checkKeyScopes(m: ChainManifest) {
+        val at = LongArray(4)
+        val rule = Islands.registryManifestRule(encodeManifest(m), at)
+        if (rule == ACCEPTED) return
+        if (rule in CAPACITY_NETWORKS..CAPACITY_LEVELS) refuseCapacity(rule, m.id.value)
+        if (rule == 8) refuseCurve(m, scope = at[0], network = at[1].toInt())
+        val prefix = keyPrefixes(m)[at[0].toInt()].second
+        refuse(keyPathMessage(rule, m, prefix))
+    }
+
+    /** Spec 2.2 rule 8 for one network: its namespace has a key curve, and the scope [scope] names one of them (NO_LOCATION: none). */
+    private fun refuseCurve(m: ChainManifest, scope: Long, network: Int): Nothing {
+        val chain = m.networks[network].chainId
+        val namespace = chain.namespace
+        val curves = CURVES_BY_NAMESPACE[namespace]
+        if (scope == NO_LOCATION || curves == null) {
+            refuse(
+                "${m.id}: network $chain uses namespace $namespace, which has no key curve in CURVES_BY_NAMESPACE (spec 2.2 rule 8)",
+            )
         }
+        refuse(
+            "${m.id}: key scope ${m.keys[scope.toInt()].curve} is not allowed on namespace $namespace, which allows $curves (spec 2.2 rule 8)",
+        )
     }
 
     /**
-     * Each network's namespace must be in [CURVES_BY_NAMESPACE], and each key scope must use one of the curves its
-     * namespace allows. It runs after [checkKeyScope], so a manifest that breaks the key path rules keeps their messages.
+     * Spec 2.2 rule 5 across the installed apps. The island `Islands.registrySharedRule` decides the first overlap of two apps that
+     * do not link their keys, and where it is (islands/src/registry.rs). This builds the refusal text from that place.
      */
-    private fun checkCurves(m: ChainManifest) {
-        for (network in m.networks) {
-            val namespace = network.chainId.namespace
-            val curves = CURVES_BY_NAMESPACE[namespace]
-            require(curves != null) {
-                "${m.id}: network ${network.chainId} uses namespace $namespace, which has no key curve in CURVES_BY_NAMESPACE (spec 2.2 rule 8)"
-            }
-            for (scope in m.keys) {
-                require(scope.curve in curves) {
-                    "${m.id}: key scope ${scope.curve} is not allowed on namespace $namespace, which allows $curves (spec 2.2 rule 8)"
-                }
-            }
-        }
-    }
-
-    /** Spec 2.2 rule 5: two apps may not derive overlapping paths on one curve unless one lists the other. */
     private fun checkSharedKeys(manifests: List<ChainManifest>) {
-        for ((i, a) in manifests.withIndex()) {
-            for (b in manifests.drop(i + 1)) {
-                if (b.id in a.sharesKeysWith || a.id in b.sharesKeysWith) continue
-                for (scopeA in a.keys) for (scopeB in b.keys) {
-                    if (scopeA.curve != scopeB.curve) continue
-                    for (pa in scopeA.pathPrefixes) for (pb in scopeB.pathPrefixes) {
-                        require(!overlaps(pa, pb)) {
-                            "${a.id} and ${b.id} overlap on ${scopeA.curve}: ${pa.text}, ${pb.text} (spec 2.2 rule 5)"
-                        }
-                    }
-                }
-            }
-        }
+        val at = LongArray(4)
+        val rule = Islands.registrySharedRule(encodeSet(manifests), at)
+        if (rule == ACCEPTED) return
+        if (rule == CAPACITY_APPS) refuse("The registry holds at most $MAX_APPS chain apps")
+        check(rule == 5) { "the registry encoding of the installed apps is malformed (island rule $rule)" }
+        val a = manifests[at[0].toInt()]
+        val b = manifests[at[1].toInt()]
+        val (scopeA, pa) = keyPrefixes(a)[at[2].toInt()]
+        val pb = keyPrefixes(b)[at[3].toInt()].second
+        refuse("${a.id} and ${b.id} overlap on ${scopeA.curve}: ${pa.text}, ${pb.text} (spec 2.2 rule 5)")
     }
 
     private fun checkFields(m: ChainManifest) {
@@ -160,8 +148,121 @@ class ChainRegistry<A : ChainApp>(private val apps: List<A>) {
     }
 }
 
-/** Two prefixes overlap when some path starts with both: each level pair agrees on hardening, and fixed indices agree. */
-private fun overlaps(a: PathTemplate, b: PathTemplate): Boolean =
-    a.parts.zip(b.parts).all { (x, y) ->
-        x.hardened == y.hardened && (x !is PathPart.Fixed || y !is PathPart.Fixed || x.index == y.index)
+/** The island's verdict for a manifest or a set that breaks no rule. */
+private const val ACCEPTED = 0
+
+/**
+ * The island's verdicts for input beyond the limits it decides (CAPACITY_* in islands/src/registry.rs), and those limits. The limits are
+ * product limits, and they sit well above the shipped registry.
+ */
+private const val CAPACITY_APPS = 10
+private const val CAPACITY_NETWORKS = 11
+private const val CAPACITY_SCOPES = 12
+private const val CAPACITY_PREFIXES = 13
+private const val CAPACITY_LEVELS = 14
+private const val MAX_APPS = 16
+private const val MAX_NETWORKS = 8
+private const val MAX_SCOPES = 4
+private const val MAX_PREFIXES = 16
+private const val MAX_LEVELS = 8
+
+/** Refuses an app that is beyond one of the per-app limits, with the limit it breaks. */
+private fun refuseCapacity(rule: Int, id: String): Nothing = refuse(
+    when (rule) {
+        CAPACITY_NETWORKS -> "$id: a chain app holds at most $MAX_NETWORKS networks"
+        CAPACITY_SCOPES -> "$id: a chain app holds at most $MAX_SCOPES key scopes"
+        CAPACITY_PREFIXES -> "$id: a key scope holds at most $MAX_PREFIXES key paths"
+        else -> "$id: a key path holds at most $MAX_LEVELS levels"
+    },
+)
+
+/** The island's location for a part that does not apply (NONE in islands/src/registry.rs). */
+private const val NO_LOCATION = -1L
+
+/** Bit 32 of a level in the island's encoding: the level is hardened. */
+private const val HARDENED_BIT = 1L shl 32
+
+/** Bit 33 of a level in the island's encoding: the level is a wildcard. */
+private const val WILDCARD_BIT = 1L shl 33
+
+private fun refuse(message: String): Nothing = throw IllegalArgumentException(message)
+
+/** The prefixes of [m] in the island's order: scope by scope, each with its key scope. */
+private fun keyPrefixes(m: ChainManifest): List<Pair<KeyScope, PathTemplate>> =
+    m.keys.flatMap { scope -> scope.pathPrefixes.map { scope to it } }
+
+/** The refusal text of spec 2.2 rules 1 to 4 and 7 for [prefix] of [m]. */
+private fun keyPathMessage(rule: Int, m: ChainManifest, prefix: PathTemplate): String {
+    val where = "${m.id}: key path ${prefix.text}"
+    return when (rule) {
+        1 -> "$where has no hardened level (spec 2.2 rule 1)"
+        2 -> "$where: the coin-type level must be hardened and one of ${m.networks.map { it.slip44 }.toSet()} (spec 2.2 rule 2)"
+        3 -> "$where: a wildcard is allowed only at the account level and below (spec 2.2 rule 3)"
+        4 -> "$where: ED25519_SLIP10 paths must be hardened at every level (spec 2.2 rule 4)"
+        7 -> "$where: the purpose level must be hardened and one of $PURPOSE_LEVELS (spec 2.2 rule 7)"
+        else -> error("the registry encoding of ${m.id} is malformed (island rule $rule)")
     }
+}
+
+/** The code of a curve in the island's encoding (islands/src/registry.rs): the codes that ScopedKeyAccess uses too. */
+private fun Curve.islandCode(): Long = when (this) {
+    Curve.SECP256K1 -> 0L
+    Curve.ED25519_SLIP10 -> 1L
+    Curve.ED25519_BIP32 -> 2L
+}
+
+/** The curves that a namespace allows, as a bit mask over the island codes; 0 for a namespace with no entry. */
+private fun allowedCurves(namespace: String): Long =
+    CURVES_BY_NAMESPACE[namespace]?.fold(0L) { mask, curve -> mask or (1L shl curve.islandCode().toInt()) } ?: 0L
+
+/** A level in the island's encoding: the index, with bit 32 set when hardened, or bit 33 set for a wildcard (whose index is 0). */
+private fun levelWord(part: PathPart): Long = when (part) {
+    is PathPart.Fixed -> part.index.toLong() or (if (part.hardened) HARDENED_BIT else 0L)
+    is PathPart.Wildcard -> WILDCARD_BIT or (if (part.hardened) HARDENED_BIT else 0L)
+}
+
+/**
+ * One manifest in the island's encoding (islands/src/registry.rs): the number of networks, their coin types, the curves their
+ * namespaces allow, the number of key scopes, their curves, their prefix counts, and then each prefix as its level count and levels.
+ */
+internal fun encodeManifest(m: ChainManifest): LongArray {
+    val words = mutableListOf<Long>()
+    words += m.networks.size.toLong()
+    m.networks.forEach { words += it.slip44.toLong() and 0xFFFF_FFFFL }
+    m.networks.forEach { words += allowedCurves(it.chainId.namespace) }
+    words += m.keys.size.toLong()
+    m.keys.forEach { words += it.curve.islandCode() }
+    m.keys.forEach { words += it.pathPrefixes.size.toLong() }
+    for (scope in m.keys) {
+        for (prefix in scope.pathPrefixes) {
+            words += prefix.parts.size.toLong()
+            prefix.parts.forEach { words += levelWord(it) }
+        }
+    }
+    return words.toLongArray()
+}
+
+/**
+ * A set of apps in the island's encoding (islands/src/registry.rs): the number of apps, the word count of each, the apps, and the
+ * pairs of apps that link their keys with sharesKeysWith, each as (i, j) with i < j.
+ */
+internal fun encodeSet(manifests: List<ChainManifest>): LongArray {
+    val apps = manifests.map { encodeManifest(it) }
+    val words = mutableListOf(apps.size.toLong())
+    apps.forEach { words += it.size.toLong() }
+    apps.forEach { app -> app.forEach { words += it } }
+    val links = mutableListOf<Pair<Int, Int>>()
+    for (i in manifests.indices) {
+        for (j in i + 1 until manifests.size) {
+            val a = manifests[i]
+            val b = manifests[j]
+            if (b.id in a.sharesKeysWith || a.id in b.sharesKeysWith) links += i to j
+        }
+    }
+    words += links.size.toLong()
+    links.forEach { (i, j) ->
+        words += i.toLong()
+        words += j.toLong()
+    }
+    return words.toLongArray()
+}
