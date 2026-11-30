@@ -10,6 +10,7 @@ import app.airvault.chains.solana.signer.solanaWarningText
 import app.airvault.chains.solana.signer.toReview
 import app.airvault.chains.solana.solanaManifest
 import app.airvault.core.model.Danger
+import app.airvault.core.model.FieldPath
 import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.text
 import app.airvault.core.model.unaccounted
@@ -553,6 +554,33 @@ class SolanaReviewRowsTest {
         assertEquals("Send 2 of an unknown token (6 decimals) from ${address(1)} to ${address(9)}?", solanaSentence(checkedTransfer(2_000_000L, 6)))
         assertEquals("Send 2 of an unknown token (0 decimals) from ${address(1)} to ${address(9)}?", solanaSentence(checkedTransfer(2L, 0)))
         assertEquals("Send 2 of an unknown token (1 decimal) from ${address(1)} to ${address(9)}?", solanaSentence(checkedTransfer(20L, 1)))
+    }
+
+    /** The decimals exclusion names every amount row that shows the decimal places: a checked transfer, approval or burn. */
+    @Test
+    fun theDecimalsExclusionNamesEveryAmountRowThatShowsThem() {
+        // Keys as in anUnlistedTokensHeadlineNamesItsDecimalPlaces. TransferChecked (12), ApproveChecked (13) and BurnChecked (15) each
+        // take the amount and then the decimals.
+        fun checkedInstruction(accounts: List<Int>, data: ByteArray) = transaction(
+            legacy(
+                keys = listOf(key(1), key(3), key(9), key(4), TOKEN, SYSTEM, RECENT_BLOCKHASHES, RENT),
+                instructions = listOf(Instruction(4, accounts, data)),
+                readonly = 4,
+            ),
+        )
+        val reason = "the amount row (Token Transfer, Token Approval or Token Burn) shows the amount in the decimal places the instruction " +
+            "names: a known token by its symbol, an unknown token in brackets"
+        val labels = listOf(
+            checkedInstruction(listOf(1, 3, 2, 0), byteArrayOf(12) + le64(2_000_000L) + byteArrayOf(6)),
+            checkedInstruction(listOf(1, 3, 2, 0), byteArrayOf(13) + le64(1_000L) + byteArrayOf(6)),
+            checkedInstruction(listOf(1, 3, 0), byteArrayOf(15) + le64(5L) + byteArrayOf(6)),
+        ).map { request ->
+            val review = request.toReview()
+            assertEquals(reason, review.coverage.excluded[FieldPath("solana.decimals")])
+            review.sections.flatMap { it.rows }.single { it.field == FieldPath("solana.amount") }.label
+        }
+        assertEquals(listOf("Token Transfer", "Token Approval", "Token Burn"), labels)
+        labels.forEach { assertTrue(reason.contains(it), it) }
     }
 
     /** An instruction Lensly does not read could do anything, so beside a transfer the headline is not a send. */
