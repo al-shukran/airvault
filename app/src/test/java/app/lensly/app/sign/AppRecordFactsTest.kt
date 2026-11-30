@@ -103,6 +103,7 @@ class AppRecordFactsTest {
             addressChain = SOLANA_DEVNET,
             counterparties = emptyList(),
             addressNotes = emptyMap(),
+            acceptance = acceptedRequest(),
         )
         return appReviewRecordOf(
             AppReviewEntry(WALLET, ReviewOutcome.SIGNED, request, reviewed, acknowledged = listOf("Check A"), refusal = null),

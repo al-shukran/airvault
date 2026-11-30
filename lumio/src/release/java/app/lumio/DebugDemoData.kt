@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.navigation.NavHostController
 import app.lumio.data.provider.Provider
 import app.lumio.network.NetworkMode
+import app.airvault.core.islands.PairedSignature
 import app.lumio.send.SubmitMachine
 
 /** Stub: this build has no demo data mode, so every source is the real one and no extra opens a screen. */
@@ -32,7 +33,7 @@ internal object DebugDemoData {
     /** The pairing that a Pair Review frame shows before any scan, or null. */
     fun pairing(): PairingPayload? = null
 
-    fun signedMachine(failed: Boolean): SubmitMachine<ByteArray, String> = throw UnsupportedOperationException()
+    fun signedMachine(failed: Boolean): SubmitMachine<PairedSignature<ByteArray>, String> = throw UnsupportedOperationException()
 
     fun lastChanceSeconds(seconds: Int, stage: String?): Int = seconds
 

@@ -1,0 +1,84 @@
+package app.airvault.core.islands
+
+import java.lang.reflect.Modifier
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+/**
+ * The factories of the acceptance tokens. Each one gives a token exactly when the island answers ACCEPT for its facts, and otherwise
+ * the reason bits of the island's rule. The rules are proved in islands/src/transport.rs; these tests cover the mapping of the facts
+ * and reasons.
+ */
+class PairingAcceptanceTest {
+    /** The reason bits that the facts of a request leave unmet, in the order of [Islands.acceptRequest]. */
+    private fun requestReasons(wallet: Boolean, account: Boolean, address: Boolean): Int =
+        (if (wallet) 0 else Islands.DIFFERENT_WALLET) or
+            (if (account) 0 else Islands.UNKNOWN_ACCOUNT) or
+            (if (address) 0 else Islands.ADDRESS_MISMATCH)
+
+    /** The reason bits that the facts of a response leave unmet, in the order of [Islands.acceptResponse]. */
+    private fun responseReasons(answers: Boolean, verifies: Boolean, paired: Boolean): Int =
+        (if (answers) 0 else Islands.OTHER_REQUEST) or
+            (if (verifies) 0 else Islands.BAD_SIGNATURE) or
+            (if (paired) 0 else Islands.NOT_PAIRED_ACCOUNT)
+
+    @Test
+    fun aRequestIsAcceptedOnlyWhenEveryFactHoldsAndOtherwiseGivesItsReasons() {
+        for (facts in 0 until 8) {
+            val wallet = facts and 1 != 0
+            val account = facts and 2 != 0
+            val address = facts and 4 != 0
+            val verdict = RequestAcceptance.decide(walletMatches = wallet, accountKnown = account, addressMatches = address)
+            if (wallet && account && address) {
+                assertIs<Verdict.Accepted<RequestAcceptance>>(verdict)
+            } else {
+                assertEquals(requestReasons(wallet, account, address), assertIs<Verdict.Refused>(verdict).reasons)
+            }
+        }
+    }
+
+    @Test
+    fun aResponseIsAcceptedOnlyWhenEveryFactHoldsAndOtherwiseGivesItsReasons() {
+        for (facts in 0 until 8) {
+            val answers = facts and 1 != 0
+            val verifies = facts and 2 != 0
+            val paired = facts and 4 != 0
+            val verdict = ResponseAcceptance.decide(
+                answersThisRequest = answers,
+                signatureVerifies = verifies,
+                signerIsPairedAccount = paired,
+            )
+            if (answers && verifies && paired) {
+                assertIs<Verdict.Accepted<ResponseAcceptance>>(verdict)
+            } else {
+                assertEquals(responseReasons(answers, verifies, paired), assertIs<Verdict.Refused>(verdict).reasons)
+            }
+        }
+    }
+
+    @Test
+    fun aPairedSignatureKeepsItsValueAndTheAcceptanceOfItsResponse() {
+        val accepted = assertIs<Verdict.Accepted<ResponseAcceptance>>(ResponseAcceptance.decide(true, true, true))
+        val paired = PairedSignature.of(accepted.acceptance, byteArrayOf(1, 2, 3))
+        assertSame(accepted.acceptance, paired.acceptance)
+        assertContentEquals(byteArrayOf(1, 2, 3), paired.value)
+    }
+
+    /**
+     * The constructors are private, so a token or a paired signature can be made only by the companion of its own class. This reads the
+     * constructor modifiers and builds nothing by reflection; the compiler enforces the same rule for every other caller.
+     */
+    @Test
+    fun theTokensHavePrivateConstructorsSoOnlyTheirFactoriesMakeThem() {
+        for (type in listOf(RequestAcceptance::class.java, ResponseAcceptance::class.java, PairedSignature::class.java)) {
+            // The compiler adds a synthetic constructor so that the companion can call the private one; source code cannot call it.
+            val declared = type.declaredConstructors.filterNot { it.isSynthetic }
+            assertTrue(declared.isNotEmpty(), type.name)
+            assertTrue(declared.all { Modifier.isPrivate(it.modifiers) }, type.name)
+        }
+    }
+}

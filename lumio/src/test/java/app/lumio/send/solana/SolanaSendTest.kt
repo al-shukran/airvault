@@ -407,11 +407,11 @@ class SolanaSendTest {
         val plan = setupPlan(SetupWindow(lastValidBlockHeight = 100L))
         val signed = SolanaSend.signed(plan, answerOf(requestId, Ed25519Signer.sign(privateKeyOf(accountIndex), plan.message)))
         server.enqueue(answer("100"))
-        server.enqueue(answer("\"${signed.signature}\""))
+        server.enqueue(answer("\"${signed.value.signature}\""))
 
         SolanaSend.requireUnexpired(scheduler(), SOLANA_DEVNET, assertNotNull(plan.window))
 
-        assertEquals(signed.signature, SolanaSend.broadcast(scheduler(), SOLANA_DEVNET, signed))
+        assertEquals(signed.value.signature, SolanaSend.broadcast(scheduler(), SOLANA_DEVNET, signed))
         assertEquals(2, server.requestCount)
     }
 
@@ -456,8 +456,8 @@ class SolanaSendTest {
         val signed = SolanaSend.signed(plan, answerOf(requestId, signature))
 
         assertEquals(Ed25519Signer.SIGNATURE_BYTES, signature.size)
-        assertEquals(Base58.encode(signature), signed.signature)
-        assertContentEquals(SolanaTransaction.signed(listOf(signature), plan.message), signed.raw)
+        assertEquals(Base58.encode(signature), signed.value.signature)
+        assertContentEquals(SolanaTransaction.signed(listOf(signature), plan.message), signed.value.raw)
     }
 
     @Test
@@ -503,14 +503,14 @@ class SolanaSendTest {
     fun theSignedTransactionIsSentAsBase64() = runBlocking {
         val plan = plan()
         val signed = SolanaSend.signed(plan, answerOf(requestId, Ed25519Signer.sign(privateKeyOf(accountIndex), plan.message)))
-        server.enqueue(answer("\"${signed.signature}\""))
+        server.enqueue(answer("\"${signed.value.signature}\""))
 
         val reported = SolanaSend.broadcast(scheduler(), SOLANA_DEVNET, signed)
 
-        assertEquals(signed.signature, reported)
+        assertEquals(signed.value.signature, reported)
         val body = server.takeRequest().body?.utf8().orEmpty()
         assertTrue(body.contains("\"method\":\"sendTransaction\""))
-        assertTrue(body.contains("[\"${Base64.getEncoder().encodeToString(signed.raw)}\",{\"encoding\":\"base64\"}]"))
+        assertTrue(body.contains("[\"${Base64.getEncoder().encodeToString(signed.value.raw)}\",{\"encoding\":\"base64\"}]"))
     }
 
     @Test
@@ -703,7 +703,7 @@ class SolanaSendTest {
     fun theUnalteredAnswerOfItsPairingIsAcceptedAsTheControl() {
         val plan = plan()
         val signed = SolanaSend.signed(plan, answerOf(requestId, Ed25519Signer.sign(privateKeyOf(accountIndex), plan.message)))
-        assertTrue(signed.raw.isNotEmpty())
+        assertTrue(signed.value.raw.isNotEmpty())
     }
 
     @Test

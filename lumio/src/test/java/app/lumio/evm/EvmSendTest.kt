@@ -187,7 +187,7 @@ class EvmSendTest {
         val requestId = ByteArray(16) { 0x33 }
         val signature = TxSigner.signatureOf(send.payload, send.tx, EvmFixtures.singleKeySigner(key))
 
-        val raw = EvmSend.signed(send, requestId, scannedSignature(answerParts(send, requestId, key)))
+        val raw = EvmSend.signed(send, requestId, scannedSignature(answerParts(send, requestId, key))).value
 
         assertEquals(0x02, raw[0].toInt() and 0xFF)
         assertContentEquals(assertNotNull(send.tx.encodeSigned(signature)), raw)
@@ -214,7 +214,7 @@ class EvmSendTest {
         val requestId = ByteArray(16) { 0x77 }
         val signature = TxSigner.signatureOf(send.payload, send.tx, EvmFixtures.singleKeySigner(key))
 
-        val raw = EvmSend.signed(send, requestId, scannedSignature(answerParts(send, requestId, key)))
+        val raw = EvmSend.signed(send, requestId, scannedSignature(answerParts(send, requestId, key))).value
 
         assertContentEquals(assertNotNull(send.tx.encodeSigned(signature)), raw)
     }
@@ -317,7 +317,7 @@ class EvmSendTest {
     fun theUnalteredAnswerOfItsPairingIsAcceptedAsTheControl() {
         val send = sendOf()
         val requestId = ByteArray(16) { 0x33 }
-        val raw = EvmSend.signed(send, requestId, scannedSignature(answerParts(send, requestId, key)))
+        val raw = EvmSend.signed(send, requestId, scannedSignature(answerParts(send, requestId, key))).value
         assertEquals(0x02, raw[0].toInt() and 0xFF)
     }
 

@@ -8,6 +8,9 @@ import app.airvault.chains.algorand.wallet.AlgorandWallet
 import app.lensly.app.export.partsOf
 import app.airvault.chains.algorand.AlgoAddress
 import app.airvault.core.islands.Islands
+import app.airvault.core.islands.PairedSignature
+import app.airvault.core.islands.ResponseAcceptance
+import app.airvault.core.islands.Verdict
 import app.lensly.core.algorand.AlgoSignedTxn
 import app.lensly.core.algorand.AlgoTxnEncoder
 import app.lensly.core.ur.AlgoSignature
@@ -205,30 +208,39 @@ object AlgorandSend {
      * public key over "TX" and the transaction bytes before anything is sent: a signature for another request, another account, or another
      * transaction is refused, with the reason.
      */
-    fun signed(plan: AlgorandSendPlan, requestId: ByteArray, ur: UR): ByteArray {
+    fun signed(plan: AlgorandSendPlan, requestId: ByteArray, ur: UR): PairedSignature<ByteArray> {
         val answer: AlgoSignature = when (val result = AlgoSignature.decode(ur)) {
             is AlgoSignature.Result.Ok -> result.signature
             is AlgoSignature.Result.Rejected -> throw IllegalArgumentException(NOT_A_SIGNATURE)
         }
-        val reasons = Islands.acceptResponse(
+        val verdict = ResponseAcceptance.decide(
             answersThisRequest = answer.requestId.contentEquals(requestId),
             signatureVerifies = AlgoSignedTxn.verify(plan.signer, plan.txnBytes, answer.signature),
             // An answer that names a public key must name the account's. One that names none is checked by its signature alone.
             signerIsPairedAccount = answer.publicKey?.contentEquals(plan.signer) ?: true,
         )
-        require((reasons and Islands.OTHER_REQUEST) == 0) { WRONG_REQUEST }
-        require((reasons and Islands.NOT_PAIRED_ACCOUNT) == 0) { WRONG_ACCOUNT }
-        require((reasons and Islands.BAD_SIGNATURE) == 0) { WRONG_SIGNATURE }
-        return AlgoSignedTxn.assemble(plan.txnBytes, answer.signature)
+        return when (verdict) {
+            is Verdict.Accepted -> PairedSignature.of(verdict.acceptance, AlgoSignedTxn.assemble(plan.txnBytes, answer.signature))
+            is Verdict.Refused -> throw refusalOf(verdict.reasons)
+        }
     }
+
+    /** The refusal of a signature that the island refused: another request, then another account, then a signature that does not verify. */
+    private fun refusalOf(reasons: Int): IllegalArgumentException = IllegalArgumentException(
+        when {
+            (reasons and Islands.OTHER_REQUEST) != 0 -> WRONG_REQUEST
+            (reasons and Islands.NOT_PAIRED_ACCOUNT) != 0 -> WRONG_ACCOUNT
+            else -> WRONG_SIGNATURE
+        },
+    )
 
     /**
      * Sends [signed] on the plan's network and returns the transaction ID. The network must report the ID of the plan's transaction, so the owner is
      * never sent to a transaction that Lumio did not sign.
      */
-    suspend fun broadcast(scheduler: Scheduler, plan: AlgorandSendPlan, signed: ByteArray): String {
+    suspend fun broadcast(scheduler: Scheduler, plan: AlgorandSendPlan, signed: PairedSignature<ByteArray>): String {
         val expected = AlgoSignedTxn.txid(plan.txnBytes)
-        val reported = scheduler.run(Broadcast(plan.network, signed), Priority.FOREGROUND)
+        val reported = scheduler.run(Broadcast(plan.network, signed.value), Priority.FOREGROUND)
         // The network accepted the broadcast, so the transaction may be on it: the cause marks the outcome unknown.
         if (reported != expected) throw IllegalArgumentException(WRONG_TXID, ProviderError.Unreadable(WRONG_TXID))
         return reported

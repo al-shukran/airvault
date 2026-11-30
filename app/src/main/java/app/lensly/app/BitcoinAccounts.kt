@@ -1,5 +1,6 @@
 package app.lensly.app
 
+import app.airvault.core.islands.RequestAcceptance
 import app.airvault.core.signer.Path
 import app.lensly.core.btc.BtcAccount
 import app.lensly.core.btc.BtcNetwork
@@ -16,6 +17,8 @@ data class BitcoinReviewed(
     val review: BtcReview,
     /** The account that signs, as the review names it: its name, its wallet's name and its first receive address. */
     val signer: SigningAccount,
+    /** The island's acceptance of the request, from [RequestAcceptance.decide]. [WalletStore.bitcoinReview] gives one only for an accepted request. */
+    val acceptance: RequestAcceptance,
     /** What the Address Book and the wallet's own Bitcoin accounts say of each output address, keyed by [addressKeyOf]. */
     val addressNotes: Map<String, AddressNotes> = emptyMap(),
 )

@@ -332,10 +332,10 @@ internal fun AlgorandSendRoute(
                     scanReading = null
                     scanNotice = AlgorandSend.ownerWords(error, SIGNATURE_FAILED)
                 },
-                onSuccess = { bytes ->
+                onSuccess = { paired ->
                     val machine = SubmitMachine(
-                        signed = bytes,
-                        broadcast = { signedBytes -> withContext(Dispatchers.IO) { AlgorandSend.broadcast(scheduler, current.plan, signedBytes) } },
+                        signed = paired,
+                        broadcast = { sent -> withContext(Dispatchers.IO) { AlgorandSend.broadcast(scheduler, current.plan, sent) } },
                         describe = ::algorandFailure,
                     )
                     notice = null

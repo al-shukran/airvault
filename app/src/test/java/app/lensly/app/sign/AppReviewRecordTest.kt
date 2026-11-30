@@ -42,6 +42,7 @@ class AppReviewRecordTest {
             addressChain = algorandManifest.networks.first { !it.testnet }.chainId,
             counterparties = emptyList(),
             addressNotes = emptyMap(),
+            acceptance = acceptedRequest(),
         )
 
         val record = appReviewRecordOf(
@@ -86,6 +87,7 @@ class AppReviewRecordTest {
             addressChain = algorandManifest.networks.first { !it.testnet }.chainId,
             counterparties = emptyList(),
             addressNotes = emptyMap(),
+            acceptance = acceptedRequest(),
         )
 
         val record = appReviewRecordOf(

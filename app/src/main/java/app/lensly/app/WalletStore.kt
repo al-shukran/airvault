@@ -1,7 +1,8 @@
 package app.lensly.app
 
 import app.airvault.chains.evm.signer.EvmSigner
-import app.airvault.core.islands.Islands
+import app.airvault.core.islands.RequestAcceptance
+import app.airvault.core.islands.Verdict
 import app.airvault.core.signer.KeyAccess
 import app.airvault.core.signer.Path
 import app.lensly.app.export.BrotliCompressor
@@ -763,12 +764,15 @@ class WalletStore(
             // BtcAccountSelection is the fact source: it finds the Account that the request spends from, or says why none can be. The island
             // states the rule (FS-661). A rejection raises the selection's own refusal, so the owner sees the same reason as before.
             val chosen = runCatching { BtcAccountSelection.select(accounts, psbt) }
-            val reasons = Islands.acceptRequest(
+            val verdict = RequestAcceptance.decide(
                 walletMatches = namesWallet(psbt, accounts.first().masterFingerprint),
                 accountKnown = chosen.isSuccess,
                 addressMatches = true,
             )
-            if (reasons != Islands.ACCEPT) throw chosen.exceptionOrNull() ?: error("A rejected request has a refusal from the selection")
+            val acceptance = when (verdict) {
+                is Verdict.Accepted -> verdict.acceptance
+                is Verdict.Refused -> throw chosen.exceptionOrNull() ?: error("A rejected request has a refusal from the selection")
+            }
             val account = chosen.getOrThrow()
             val keys = WalletKeyAccess(seed)
             val review = BtcSigner(
@@ -790,7 +794,7 @@ class WalletStore(
                 address = record.firstReceiveAddress,
             )
             val notes = addressNotesOf(listOf(signer.address) + review.outputs.mapNotNull { it.address }, BITCOIN_FAMILY, internal, book)
-            return BitcoinReviewed(record, review, signer, notes)
+            return BitcoinReviewed(record, review, signer, acceptance, notes)
         } finally {
             seed.fill(0)
         }
