@@ -1,0 +1,190 @@
+package app.lensly.ui.screenshot
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import app.airvault.core.model.Review
+import app.airvault.core.model.SectionStyle
+import app.lensly.ui.sign.keepAddressesWhole
+import app.lensly.ui.theme.LumenTheme
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.web3j.crypto.Keys
+
+/**
+ * The Universal Router reviews with the caution rows for their unshown values, as the approved frames of the FV review rows show them:
+ * the Permit2 execute and the V4 swap. Each is recorded at the top, at the banner and at the end of its list, by day and by night, and
+ * normal and at stress (360 dp at font scale 1.3). The fixtures are the calldata of StepVectors.UR_MULTI_STEP and UR_V2_V4.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = SCREENSHOT_QUALIFIERS)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class SignRowsScreenshotTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val permit by lazy { realReviewOf(UR_PERMIT2_TO, UR_PERMIT2_CALLDATA) }
+    private val v4 by lazy { realReviewOf(Keys.toChecksumAddress(UR_V2_TO), UR_V4_SWAP_CALLDATA) }
+
+    @Test
+    fun urPermit2TopDayNormal() = compose.snapshotRows("ur_permit2_top_day_normal", permit, Position.TOP, stress = false)
+
+    @Test
+    fun urPermit2BannerDayNormal() = compose.snapshotRows("ur_permit2_banner_day_normal", permit, Position.BANNER, stress = false)
+
+    @Test
+    fun urPermit2EndDayNormal() = compose.snapshotRows("ur_permit2_end_day_normal", permit, Position.END, stress = false)
+
+    @Test
+    fun urPermit2TopDayStress() = compose.snapshotRows("ur_permit2_top_day_stress", permit, Position.TOP, stress = true)
+
+    @Test
+    fun urPermit2BannerDayStress() = compose.snapshotRows("ur_permit2_banner_day_stress", permit, Position.BANNER, stress = true)
+
+    @Test
+    fun urPermit2EndDayStress() = compose.snapshotRows("ur_permit2_end_day_stress", permit, Position.END, stress = true)
+
+    @Test
+    fun v4SwapTopDayNormal() = compose.snapshotRows("v4_swap_top_day_normal", v4, Position.TOP, stress = false)
+
+    @Test
+    fun v4SwapBannerDayNormal() = compose.snapshotRows("v4_swap_banner_day_normal", v4, Position.BANNER, stress = false)
+
+    @Test
+    fun v4SwapEndDayNormal() = compose.snapshotRows("v4_swap_end_day_normal", v4, Position.END, stress = false)
+
+    @Test
+    fun v4SwapTopDayStress() = compose.snapshotRows("v4_swap_top_day_stress", v4, Position.TOP, stress = true)
+
+    @Test
+    fun v4SwapBannerDayStress() = compose.snapshotRows("v4_swap_banner_day_stress", v4, Position.BANNER, stress = true)
+
+    @Test
+    fun v4SwapEndDayStress() = compose.snapshotRows("v4_swap_end_day_stress", v4, Position.END, stress = true)
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun urPermit2TopNightNormal() = compose.snapshotRows("ur_permit2_top_night_normal", permit, Position.TOP, stress = false)
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun urPermit2BannerNightNormal() = compose.snapshotRows("ur_permit2_banner_night_normal", permit, Position.BANNER, stress = false)
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun urPermit2EndNightNormal() = compose.snapshotRows("ur_permit2_end_night_normal", permit, Position.END, stress = false)
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun urPermit2TopNightStress() = compose.snapshotRows("ur_permit2_top_night_stress", permit, Position.TOP, stress = true)
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun urPermit2BannerNightStress() = compose.snapshotRows("ur_permit2_banner_night_stress", permit, Position.BANNER, stress = true)
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun urPermit2EndNightStress() = compose.snapshotRows("ur_permit2_end_night_stress", permit, Position.END, stress = true)
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun v4SwapTopNightNormal() = compose.snapshotRows("v4_swap_top_night_normal", v4, Position.TOP, stress = false)
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun v4SwapBannerNightNormal() = compose.snapshotRows("v4_swap_banner_night_normal", v4, Position.BANNER, stress = false)
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun v4SwapEndNightNormal() = compose.snapshotRows("v4_swap_end_night_normal", v4, Position.END, stress = false)
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun v4SwapTopNightStress() = compose.snapshotRows("v4_swap_top_night_stress", v4, Position.TOP, stress = true)
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun v4SwapBannerNightStress() = compose.snapshotRows("v4_swap_banner_night_stress", v4, Position.BANNER, stress = true)
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun v4SwapEndNightStress() = compose.snapshotRows("v4_swap_end_night_stress", v4, Position.END, stress = true)
+}
+
+/** Where a frame's list is scrolled: the top, the banner's title, or the last step, which holds the end of the list in view. */
+private enum class Position { TOP, BANNER, END }
+
+private const val ROWS_TAG = "lensly-sign-rows-review"
+private const val ROWS_DENSITY = 1.75f
+private const val ROWS_FRAMES = 6
+private const val STRESS_WIDTH_DP = 360f
+private const val STRESS_FONT_SCALE = 1.3f
+
+/** The Universal Router V1.2 and V2 deployments on Ethereum, as the approved reviews name them. */
+private const val UR_PERMIT2_TO = "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD"
+private const val UR_V2_TO = "0x66a9893cc07d91d95644aedd05d03f95e1dba8af"
+
+/**
+ * One review frame, as [ComposeContentTestRule.snapshotSettled] renders it, with its list scrolled to [position]. Normal is 720 px wide at
+ * 1.75 px per dp. Stress is 360 dp wide at font scale 1.3. The banner's title counts the review's warnings, as the banner shows them.
+ */
+private fun ComposeContentTestRule.snapshotRows(name: String, review: Review, position: Position, stress: Boolean) {
+    mainClock.autoAdvance = false
+    val width = if (stress) STRESS_WIDTH_DP.dp else (720f / ROWS_DENSITY).dp
+    val fontScale = if (stress) STRESS_FONT_SCALE else 1f
+    setContent {
+        CompositionLocalProvider(LocalDensity provides Density(ROWS_DENSITY, fontScale)) {
+            LumenTheme {
+                Box(
+                    modifier = Modifier
+                        .testTag(ROWS_TAG)
+                        .requiredSize(width = width, height = (1600f / ROWS_DENSITY).dp)
+                        .background(MaterialTheme.colorScheme.background),
+                ) {
+                    EvmReviewScreen(review = review)
+                }
+            }
+        }
+    }
+    repeat(ROWS_FRAMES) {
+        waitForIdle()
+        mainClock.advanceTimeByFrame()
+    }
+    val target = when (position) {
+        Position.TOP -> null
+        Position.BANNER -> review.warnings.size.let { count ->
+            if (count == 1) "1 Warning — Review before Signing" else "$count Warnings — Review before Signing"
+        }
+        Position.END -> keepAddressesWhole(review.sections.single { it.style == SectionStyle.Steps }.rows.last().label)
+    }
+    if (target != null) {
+        // performScrollTo applies the scroll through the frame clock, so the clock must advance while it runs.
+        mainClock.autoAdvance = true
+        onNodeWithText(target).performScrollTo()
+        waitForIdle()
+        mainClock.autoAdvance = false
+        repeat(ROWS_FRAMES) {
+            waitForIdle()
+            mainClock.advanceTimeByFrame()
+        }
+    }
+    waitForIdle()
+    onNodeWithTag(ROWS_TAG).captureRoboImage(filePath = "$SCREENSHOT_DIR/$name.png")
+}
