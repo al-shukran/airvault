@@ -597,7 +597,7 @@ private const val CREATE_PROGRAMS_REASON = "the decoder reads this create only w
  * here, or the review blocks the request, so every signed field of the message is named either by a row or here.
  */
 private fun SolanaRequestReview.excludedFields(): Map<FieldPath, String> = buildMap {
-    put(Fields.decimals, "the Token Transfer row shows the amount in the decimal places the transfer names: a known token by its symbol, an unknown token in brackets")
+    put(Fields.decimals, "the amount row (Token Transfer, Token Approval or Token Burn) shows the amount in the decimal places the instruction names: a known token by its symbol, an unknown token in brackets")
     put(Fields.version, VERSION_REASON)
     put(Fields.numReadonlySigned, ROLE_REASON)
     put(Fields.numReadonlyUnsigned, ROLE_REASON)
