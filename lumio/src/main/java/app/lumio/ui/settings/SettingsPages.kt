@@ -116,7 +116,7 @@ const val BIOMETRIC_UNLOCK_HELP = "To use your fingerprint, leave the password e
 /**
  * The Security page: the App Password, whose row opens its change, the Duress Password, whose row opens its set and reads "Set" once it is set, and Device Protection, whose switch turns Biometric Unlock off, or on after the App
  * Password step, the Hidden Entry Gesture, whose row opens the choice of another gesture, and Auto-Lock, whose row opens the choice of when Lumio locks
- * itself. Every change asks for the App Password first: [checkPassword] checks it, and [onAutoLock] applies a checked choice. The switch is unavailable
+ * itself. Every change except turning off Device Protection asks for the App Password first: [checkPassword] checks it, and [onAutoLock] applies a checked choice. The switch is unavailable
  * until the phone has a strong biometric enrolled, and its row says why.
  */
 @Composable
@@ -185,7 +185,7 @@ fun SecuritySettingsPage(
         )
         RowDivider(indent = ROW_DIVIDER_INDENT)
         AutoLockRow(current = lock.autoLock, onOpen = { sheetOpen = true })
-        ClearAirNote(text = "Each change asks for your current password first.", modifier = Modifier.padding(top = ClearAirSpacing.sm))
+        ClearAirNote(text = "Every change except turning off Device Protection asks for your current password first.", modifier = Modifier.padding(top = ClearAirSpacing.sm))
     }
 }
 
