@@ -179,6 +179,45 @@ kotlin lumio/src/main/java/A.kt $'/** Shows "a..." for a long name. */\nfun s(a:
 expect_pass "an ellipsis in a comment and a range" "$address_short" "$work/tree"
 kotlin lumio/src/main/java/A.kt $'fun name(a: String) = a.take(8) + "…"\nfun trim(a: String) = a.dropLast(1)'
 expect_pass "a name cut and a dropLast with no tail slice to join" "$address_short" "$work/tree"
+# Bypasses from #1790: an ellipsis constant in another file, a decimal code point, a tail cut by a hex literal, a variable, an extension or a
+# function reference, a lower-case Typography.ellipsis, chunked, a regex replace with capture groups, and dots joined from strings.
+two_files() {
+    # two_files <source one> <source two>: a Lumio tree with each source in its own file.
+    rm -rf "$work/tree"
+    mkdir -p "$work/tree/lumio/src/main/java"
+    printf '%s\n' "$1" >"$work/tree/lumio/src/main/java/A.kt"
+    printf '%s\n' "$2" >"$work/tree/lumio/src/main/java/B.kt"
+}
+two_files 'const val ELLIPSIS = "…"' 'fun s(a: String) = a.take(6) + ELLIPSIS + a.takeLast(4)'
+expect_fail "an ellipsis constant declared in another file" "$address_short" "$work/tree"
+two_files 'const val ELLIPSIS = "…"' 'fun s(a: String) = a.take(6) + ELLIPSIS'
+expect_pass "an ellipsis constant in another file with one cut" "$address_short" "$work/tree"
+kotlin lumio/src/main/java/A.kt 'fun s(a: String) = a.take(6) + 8230.toChar() + a.takeLast(4)'
+expect_fail "an ellipsis built from the decimal 8230" "$address_short" "$work/tree"
+kotlin lumio/src/main/java/A.kt 'fun s(a: String) = a.take(6) + "%c".format(8230) + a.takeLast(4)'
+expect_fail "an ellipsis built by formatting 8230" "$address_short" "$work/tree"
+kotlin lumio/src/main/java/A.kt "fun s(a: String) = a.take(6) + String(charArrayOf('.', '.', '.')) + a.takeLast(4)"
+expect_fail "an ellipsis built from three dot characters" "$address_short" "$work/tree"
+kotlin lumio/src/main/java/A.kt 'fun s(a: String) = a.take(6) + "." + "." + "." + a.takeLast(4)'
+expect_fail "an ellipsis built from dot strings joined with +" "$address_short" "$work/tree"
+kotlin lumio/src/main/java/A.kt 'fun s(a: String) = a.take(6) + ".".repeat(3) + a.takeLast(4)'
+expect_fail "an ellipsis built with repeat(3)" "$address_short" "$work/tree"
+kotlin lumio/src/main/java/A.kt $'fun head(a: String) = a.take(6)\nfun tail(a: String) = a.substring(0x26)\nfun s(a: String) = head(a) + "…" + tail(a)'
+expect_fail "a tail cut written as substring(0x26)" "$address_short" "$work/tree"
+kotlin lumio/src/main/java/A.kt 'fun s(a: String): String { val rest = a.substring(38); return a.take(6) + "…" + rest }'
+expect_fail "a tail cut held in a variable" "$address_short" "$work/tree"
+kotlin lumio/src/main/java/A.kt $'fun String.tail(): String = substring(38)\nfun s(a: String) = a.take(6) + "…" + a.tail()'
+expect_fail "a tail cut in an extension function" "$address_short" "$work/tree"
+kotlin lumio/src/main/java/A.kt $'val tail: (String, Int) -> String = String::takeLast\nfun s(a: String) = a.take(6) + "…" + tail(a, 4)'
+expect_fail "a tail cut by a takeLast function reference" "$address_short" "$work/tree"
+kotlin lumio/src/main/java/A.kt 'fun s(a: String) = a.take(6) + MaterialTheme.typography.ellipsis + a.takeLast(4)'
+expect_fail "a lower case typography.ellipsis" "$address_short" "$work/tree"
+kotlin lumio/src/main/java/A.kt 'fun s(a: String) = a.chunked(6).first() + "…" + a.chunked(4).last()'
+expect_fail "a chunked head and tail" "$address_short" "$work/tree"
+kotlin lumio/src/main/java/A.kt 'fun count(a: List<Int>) = a.chunked(8).size'
+expect_pass "chunked with no ellipsis" "$address_short" "$work/tree"
+kotlin lumio/src/main/java/A.kt 'fun s(a: String) = Regex("^(.{6}).*(.{4})$").replace(a, "$1…$2")'
+expect_fail "a regex replace with capture groups" "$address_short" "$work/tree"
 expect_pass "the repository sources" "$address_short"
 
 # --- check-workflow-guards.sh: each mutation is applied to a copy of the real workflows.
