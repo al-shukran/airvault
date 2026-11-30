@@ -1077,6 +1077,8 @@ stretch_base '' '    fun viaHelper(password: CharArray): Checked = checkedHelper
 expect_pass "a password function that reaches the check through a helper" "$stretch_guard" "$work/Vault.kt"
 stretch_base '' '    fun create(password: CharArray): Checked = createLocked(password)' '' >"$work/Vault.kt"
 expect_pass "a creation function on the non-unlock list that takes a password and opens nothing" "$stretch_guard" "$work/Vault.kt"
+stretch_case "a non-unlock function that opens a session with no failure check" "rekey opens a session before checkPasswordLocked is reached" \
+    '' '    fun rekey(session: VaultSession, newPassword: CharArray): Checked = openSessionLocked(vaultKeyOf(newPassword), 0, false)' ''
 
 # The real vault, and variants of it. Each variant injects one bypass the guard must reject; the anchors must each occur once.
 python3 -I - "$root/shared/src/main/java/app/lensly/core/vault/Vault.kt" "$work/mutants" <<'PY'

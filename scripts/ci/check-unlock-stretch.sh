@@ -5,9 +5,10 @@
 #   (b) every unlockSoftKey takes FailureChecked or FailureCheck.Refused first, so only the check can start a stretch;
 #   (c) FailureChecked is made by one factory, FailureChecked.of, which only checkFailureStateLocked calls;
 #   (d) the functions reached from checkPasswordLocked stop at unlockSoftKey and reach no non-unlock function on the allowed list;
-#   (e) every Vault function that takes a password reaches checkPasswordLocked before it opens a session (openSessionLocked), or is on
-#       the non-unlock list with a reason. A function that opens a session from a vault key with no password (unlockWithVaultKey) takes
-#       no password, so (e) does not check it.
+#   (e) every Vault function that takes a password opens no session (openSessionLocked) before it reaches checkPasswordLocked. Only a
+#       function on the allowed list or the non-unlock list is excused from reaching the check, with a reason; it is never excused from
+#       this order. A function that opens a session from a vault key with no password (unlockWithVaultKey) takes no password, so (e)
+#       does not check it.
 # Declarations are found from their keywords at any indentation, annotated or not, and bodies are read by their braces. Comments and
 # plain string text are ignored; the code inside a string template (${...}) is read. The guard reads names. It does not type-check, and
 # it cannot see a stretch under a name it does not list, or one that another file defines. The type token is the primary guarantee.
@@ -34,7 +35,8 @@ RAW = re.compile(
     r"|SecretKeyFactory|PBEKeySpec|getDeclaredMethod|getDeclaredField|isAccessible)$",
     re.IGNORECASE,
 )
-# The Vault declarations that may name a RAW stretch, each with its reason. Each is declared at most once inside Vault.
+# The Vault declarations that may name a RAW stretch, each with its reason. Each is declared at most once inside Vault. Listing one says
+# a stretch is allowed, not that a session may open before the check (rule e still applies).
 # unlockSoftKey is allowed as well, but only with FailureChecked or FailureCheck.Refused as its first parameter (rule b).
 ALLOWED = {
     "deriveSoftKey": "the primitive: Argon2, then the Keystore slot MAC, then HKDF",
@@ -46,7 +48,8 @@ ALLOWED = {
     "setDuressLocked": "duress password set after unlock",
     "argon2": "the injected KDF; its constructor default is Argon2Kdf::derive",
 }
-# The Vault functions that take a password and are not unlocks, each with its reason. Rule (e) does not check them.
+# The Vault functions that take a password and are not unlocks, each with its reason. Rule (e) does not require them to reach the check,
+# but a session one of them opens is still checked: it may open only after checkPasswordLocked is reached.
 NON_UNLOCK = {
     "create": "vault creation: a new password, with no session to open",
     "rekey": "password change after unlock: it takes the open session, so it opens nothing",
@@ -390,8 +393,9 @@ if not any(unit in allowed and unit.name == STRETCH for unit in reached):
     problem(f"{ENTRY} does not reach {STRETCH}, so no unlock stretch is checked (FS-655)")
 
 # Rule (e): a password is checked before a session opens. The functions that reach checkPasswordLocked are found by the names they
-# contain, as rule (d) finds the unlock path. A function that takes a password is exempt if it is on rule (a)'s list, is unlockSoftKey
-# (rule b), or is on NON_UNLOCK; any other must reach checkPasswordLocked, and must reach it before its body names openSessionLocked.
+# contain, as rule (d) finds the unlock path. A function that takes a password must not open a session before checkPasswordLocked is
+# reached. Only a function on rule (a)'s list, unlockSoftKey (rule b) or NON_UNLOCK is excused from reaching checkPasswordLocked at all.
+# checkPasswordLocked is the check itself, so it is not examined here.
 for name in NON_UNLOCK:
     if len([u for u in by_name.get(name, []) if inside(u, vault)]) > 1:
         problem(f"{name} is declared more than once inside Vault; each name on the non-unlock list is declared at most once (FS-655)")
@@ -414,9 +418,10 @@ while grew:
             grew = True
 checked = 0
 for unit in vault_funs:
-    if unit.name in (ENTRY, STRETCH) or unit in allowed or unit.name in NON_UNLOCK or not takes_password(unit):
+    if unit.name == ENTRY or not takes_password(unit):
         continue
-    if unit not in checkers:
+    excused = unit in allowed or unit.name in NON_UNLOCK
+    if unit not in checkers and not excused:
         problem(f"line {line_of(unit.start)}: {unit.name} takes a password and does not reach {ENTRY}, so it verifies a password without "
                 f"the failure check (FS-655). Only {ENTRY} may check a password; a function that takes one and opens nothing belongs on the "
                 f"non-unlock list")
