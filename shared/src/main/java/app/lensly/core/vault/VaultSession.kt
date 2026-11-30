@@ -791,6 +791,7 @@ class VaultSession constructor(
 
     /** Makes this vault's photo key pair if it has none, and returns the public half. Writes no key file, so a caller can choose when. */
     internal fun ensurePhotoKeyRecord(): ByteArray = synchronized(this) {
+        photoKeyHookForTesting?.invoke()
         val privateKey = photoPrivateKey()
             ?: MediaEnvelope.newPrivateKey().also { putVaultRecord(VaultRecordNames.PHOTO_KEY, it) }
         try {
@@ -834,6 +835,7 @@ class VaultSession constructor(
      * @throws VaultException when the vault has no photo key record.
      */
     internal fun setPhotoCopiesPending(decoyPublicKey: ByteArray?): Unit = synchronized(this) {
+        photoMarkHookForTesting?.invoke(decoyPublicKey)
         val record = getVaultRecord(VaultRecordNames.PHOTO_KEY) ?: throw VaultException("The vault has no photo key.")
         val next = record.copyOfRange(0, minOf(record.size, MediaEnvelope.KEY_BYTES)) + (decoyPublicKey ?: ByteArray(0))
         try {
@@ -965,6 +967,14 @@ class VaultSession constructor(
         }
     }
 }
+
+/** Test hook: called with the key that [VaultSession.setPhotoCopiesPending] writes, or null for a clear. A throw fails that write. */
+@Volatile
+internal var photoMarkHookForTesting: ((ByteArray?) -> Unit)? = null
+
+/** Test hook: called when [VaultSession.ensurePhotoKeyRecord] runs. A throw fails it. */
+@Volatile
+internal var photoKeyHookForTesting: (() -> Unit)? = null
 
 internal fun encodeBlob(sealed: ByteArray): ByteArray = byteArrayOf(BLOB_VERSION) + sealed
 
