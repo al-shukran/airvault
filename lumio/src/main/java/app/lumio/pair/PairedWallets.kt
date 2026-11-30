@@ -14,6 +14,9 @@ import app.lensly.core.solana.SolanaAccount
 import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultSession
 import app.lensly.core.vault.WalletRecordNames
+import app.lumio.btc.BtcAccountRef
+import app.lumio.btc.BtcUsed
+import app.lumio.btc.BtcUsedIndexes
 import app.lumio.data.net.Networks
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -39,6 +42,7 @@ data class PairedAccount(val index: Int, val address: String, val name: String?,
  * for an account that has its Auto-Name, which [bitcoinNameAt], [solanaNameAt] and [algorandNameAt] build from [autoNameBase] and the account index. They are empty only for a
  * wallet built without them. Ethereum accounts carry their names in [evmAccounts].
  * [bookRank] is how recently the wallet's Address Book was paired: the higher, the later. A wallet with no book has -1.
+ * [bitcoinUsed] holds the highest used index of each Bitcoin account, in account order, as [BtcUsedIndexes] keeps it. It sets how far [bitcoinKeys] reach.
  */
 data class PairedWallet(
     val id: String,
@@ -55,12 +59,16 @@ data class PairedWallet(
     val solanaNames: List<String?> = emptyList(),
     val algorandNames: List<String?> = emptyList(),
     val bookRank: Int = -1,
+    val bitcoinUsed: List<BtcUsed> = emptyList(),
 ) {
     /**
-     * The address keys of each Bitcoin account, from [BtcAddressKeys]. They are read when the wallet is built, on the thread that reads it, so no screen
-     * derives them. A copy with other accounts reads its own keys, and an account derived before is read from the cache, not derived again.
+     * The address keys of each Bitcoin account, from [BtcAddressKeys]: its addresses out to the window of its [bitcoinUsed]. They are read when the wallet
+     * is built, on the thread that reads it, so no screen derives them. A copy with other accounts gives their [bitcoinUsed] too, and an account derived
+     * before is read from the cache, not derived again.
      */
-    val bitcoinKeys: List<List<String>> = bitcoin.map { BtcAddressKeys.of(id, it) }
+    val bitcoinKeys: List<List<String>> = bitcoin.mapIndexed { index, account ->
+        BtcAddressKeys.of(id, account, bitcoinUsed.getOrElse(index) { BtcUsed.NONE }.window)
+    }
 
     /** The address of each Ethereum account, in account order. Empty when the wallet holds no Ethereum account. */
     val evmAddresses: List<String>
@@ -101,7 +109,7 @@ fun sharedAddressBook(wallets: List<PairedWallet>): List<AddressBookEntry> =
 
 /**
  * The keys of the addresses that a transaction of a Bitcoin account may be stored under: its receive and its change address, at each index within the
- * scan's gap limit. Each account's keys are derived once and kept, so a wallet read again derives nothing. Derivation costs two public-key derivations per
+ * account's window (see [BtcUsed.window]). Each account's keys are derived once for each window and kept, so a wallet read again derives nothing. Derivation costs two public-key derivations per
  * address, and it runs when a wallet is read, on the background thread that reads it. A screen reads [PairedWallet.bitcoinKeys] and never derives.
  */
 internal object BtcAddressKeys {
@@ -173,21 +181,23 @@ object PairedWallets {
             PairAddressBooks.clear(session)
             emptyMap()
         }
-        // The wallets are read once per write: each read costs a Keystore call, and every screen asks for them.
+        // The wallets are read once per write: each read costs a Keystore call, and every screen asks for them. A scan raises an account's highest used
+        // index without a wallet write, and a vault record write does not move the write count, so the indexes are read at each list and compared.
         val ids = session.listWallets()
         val writes = session.writeCount
+        val used = BtcUsedIndexes.read(session)
         val (cached, forgotten) = synchronized(kept) { kept[session] to forgets }
-        val wallets = cached?.takeIf { it.writes == writes && it.ids == ids }?.wallets
-            ?: ids.mapNotNull { id -> readOrNull(session, id) }.also {
+        val wallets = cached?.takeIf { it.writes == writes && it.ids == ids && it.used == used }?.wallets
+            ?: ids.mapNotNull { id -> readOrNull(session, id, used) }.also {
                 // A forget since this read began means the session was locked: keep nothing, or a lock would not drop it.
-                synchronized(kept) { if (forgets == forgotten) kept[session] = Kept(writes, ids, it) }
+                synchronized(kept) { if (forgets == forgotten) kept[session] = Kept(writes, ids, used, it) }
             }
         val rank = books.keys.withIndex().associate { it.value to it.index }
         return wallets.map { it.copy(addressBook = books[it.id].orEmpty(), bookRank = rank[it.id] ?: -1) }.sortedBy { it.createdAtMs }
     }
 
-    /** The wallets read at a write count, for the session that read them. A closed session drops out with its key. */
-    internal class Kept(val writes: Long, val ids: List<String>, val wallets: List<PairedWallet>)
+    /** The wallets read at a write count and highest used indexes, for the session that read them. A closed session drops out with its key. */
+    internal class Kept(val writes: Long, val ids: List<String>, val used: Map<String, BtcUsed>, val wallets: List<PairedWallet>)
 
     /** Internal for tests only: production code must not touch it outside [list] and [forget]. */
     internal val kept = java.util.WeakHashMap<VaultSession, Kept>()
@@ -211,7 +221,8 @@ object PairedWallets {
      * without reading its key. It reads that folder only, where [list] reads every folder. Its [PairedWallet.addressBook] is empty: [list] is the
      * read that holds the Address Book.
      */
-    fun get(session: VaultSession, id: String): PairedWallet? = if (id in session.listWallets()) readOrNull(session, id) else null
+    fun get(session: VaultSession, id: String): PairedWallet? =
+        if (id in session.listWallets()) readOrNull(session, id, BtcUsedIndexes.read(session)) else null
 
     /**
      * Stores [pairing], as Lensly exported it. Lensly is the source of truth: the names, labels and groups, the accounts, the keys and the
@@ -283,8 +294,8 @@ object PairedWallets {
      * authenticates but does not read belongs to another format, and reading or pairing another wallet must not remove it. Such a folder
      * reads as unpaired. A pairing with its fingerprint replaces it when its META record reads (see [unreadableWith]).
      */
-    private fun readOrNull(session: VaultSession, id: String): PairedWallet? = try {
-        read(session, id)
+    private fun readOrNull(session: VaultSession, id: String, used: Map<String, BtcUsed>): PairedWallet? = try {
+        read(session, id, used)
     } catch (e: IllegalArgumentException) {
         null
     }
@@ -302,8 +313,11 @@ object PairedWallets {
         meta?.takeIf { it.fingerprint == fingerprint }?.let { id to it.createdAtMs }
     }
 
-    /** The paired wallet in folder [id], or null when the folder has no META record. A record that does not read in full throws. */
-    private fun read(session: VaultSession, id: String): PairedWallet? {
+    /**
+     * The paired wallet in folder [id], or null when the folder has no META record. A record that does not read in full throws. [used] holds the highest
+     * used index of each Bitcoin account, which sets the addresses that the wallet recognises (see [BtcUsedIndexes]).
+     */
+    private fun read(session: VaultSession, id: String, used: Map<String, BtcUsed>): PairedWallet? {
         // One call reads every record of the folder, so the wallet's key is unwrapped once, not once per record.
         val records = session.getRecords(
             id,
@@ -336,6 +350,7 @@ object PairedWallets {
             bitcoinNames = meta.bitcoinNames,
             solanaNames = meta.solanaNames,
             algorandNames = meta.algorandNames,
+            bitcoinUsed = bitcoin.map { used[BtcAccountRef(id, it).key] ?: BtcUsed.NONE },
         )
     }
 }

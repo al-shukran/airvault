@@ -13,9 +13,10 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The last known balance of each account: its last scan, kept in the Lumio cache under the last-known policy. It stays until a newer scan replaces
- * it. A screen reads it at once when it opens, so a balance shows before any server answers.
+ * it. A screen reads it at once when it opens, so a balance shows before any server answers. Each scan also raises the account's highest used index
+ * in [usedIndexes], which sets the addresses the account recognises as its own.
  */
-class BtcStore(private val cache: Cache) {
+class BtcStore(private val cache: Cache, private val usedIndexes: BtcUsedIndexes) {
 
     /** The last scan of the account [key], or null when there is none, or the stored copy does not read. */
     suspend fun snapshot(key: String): BtcSnapshot? = try {
@@ -29,10 +30,12 @@ class BtcStore(private val cache: Cache) {
     private val oversized = ConcurrentHashMap.newKeySet<String>()
 
     /**
-     * Stores [snapshot] in place of the earlier scan of its account. A scan too large for one cache value is not stored, and the earlier saved
-     * scan of that account is removed, so the account shows no balance until its next scan. The skip is logged once per account.
+     * Stores [snapshot] in place of the earlier scan of its account, and raises the account's highest used index to the one the scan found. A scan too
+     * large for one cache value is not stored, and the earlier saved scan of that account is removed, so the account shows no balance until its next
+     * scan. The skip is logged once per account.
      */
     suspend fun save(snapshot: BtcSnapshot) {
+        usedIndexes.raise(snapshot.key, snapshot.highestUsed)
         val encoded = SnapshotCodec.encode(listOf(snapshot))
         if (encoded.size > MAX_VALUE_BYTES) {
             if (oversized.add(snapshot.key)) Log.w("BtcStore", "a scan is ${encoded.size} bytes, over the ${MAX_VALUE_BYTES} byte cache limit, so it is not kept")
@@ -44,10 +47,11 @@ class BtcStore(private val cache: Cache) {
     }
 
     /**
-     * Drops the stored scans of accounts that are no longer paired, so a deleted wallet leaves no balance behind. [keys] are the paired accounts. The
-     * last-known entries that are not scans, such as the prices, are not this store's to drop, so they stay.
+     * Drops the stored scans and the highest used indexes of accounts that are no longer paired, so a deleted wallet leaves no balance or address
+     * behind. [keys] are the paired accounts. The last-known entries that are not scans, such as the prices, are not this store's to drop, so they stay.
      */
     suspend fun retain(keys: Set<String>) {
+        usedIndexes.retain(keys)
         cache.retainStored(CachePolicy.LastKnown) { bytes ->
             try {
                 SnapshotCodec.decode(bytes).keys.all { it in keys }

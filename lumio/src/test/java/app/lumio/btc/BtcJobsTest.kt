@@ -1,5 +1,8 @@
 package app.lumio.btc
 
+import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.VaultLayout
+import app.lensly.core.vault.VaultSession
 import app.lumio.data.FakeClock
 import app.lumio.data.FakeKvDao
 import app.lumio.data.FakeProvider
@@ -17,7 +20,9 @@ import kotlin.test.assertEquals
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /** A block is cached for good, and a transaction only once it has six confirmations. An unconfirmed one is read again. */
 class BtcJobsTest {
@@ -25,7 +30,15 @@ class BtcJobsTest {
     private val txid = "e".repeat(64)
     private val hash = "f".repeat(64)
 
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val session by lazy { VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it * 7 + 3).toByte() }) }
+
     private fun cache() = Cache(FakeKvDao(), CacheKeys(ByteArray(32) { 1 }, ByteArray(32) { 2 }), FakeClock(1_000L))
+
+    /** A store over [cache] whose highest used indexes are kept in the vault of [session]. */
+    private fun storeOf(cache: Cache = cache()) = BtcStore(cache, BtcUsedIndexes(session))
 
     private fun provider() = FakeProvider("blockstream", networks = setOf(net), ops = setOf(Ops.BTC_TX, Ops.BTC_BLOCK))
 
@@ -94,7 +107,7 @@ class BtcJobsTest {
 
     @Test
     fun aLastKnownBalanceOfAnAccountNoLongerPairedIsDropped() = runBlocking {
-        val store = BtcStore(cache())
+        val store = storeOf()
         store.save(lastKnown("wallet-1_TESTNET4_NATIVE_SEGWIT"))
         store.save(lastKnown("wallet-2_TESTNET4_NATIVE_SEGWIT"))
 
@@ -109,7 +122,7 @@ class BtcJobsTest {
         val cache = cache()
         val price = "{\"usd\":3000.0}".toByteArray()
         cache.put(CachePolicy.LastKnown, "native-price:ETH", price)
-        val store = BtcStore(cache)
+        val store = storeOf(cache)
         store.save(lastKnown("wallet-1_TESTNET4_NATIVE_SEGWIT"))
 
         store.retain(emptySet())
@@ -120,7 +133,7 @@ class BtcJobsTest {
 
     @Test
     fun aScanTooLargeForTheCacheIsSkippedNotThrown() = runBlocking {
-        val store = BtcStore(cache())
+        val store = storeOf()
         val huge = lastKnown("wallet-1_TESTNET4_NATIVE_SEGWIT").copy(utxos = List(15_000) { BtcUtxo("%064x".format(it), it, 1_000L, 1L) })
 
         store.save(huge)
@@ -130,7 +143,7 @@ class BtcJobsTest {
 
     @Test
     fun aScanTooLargeForTheCacheRemovesTheOlderSavedScan() = runBlocking {
-        val store = BtcStore(cache())
+        val store = storeOf()
         val key = "wallet-1_TESTNET4_NATIVE_SEGWIT"
         store.save(lastKnown(key))
         val huge = lastKnown(key).copy(utxos = List(15_000) { BtcUtxo("%064x".format(it), it, 1_000L, 1L) })
