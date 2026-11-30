@@ -1364,6 +1364,30 @@ deps_build app/build.gradle.kts 'dependencies {
     androidTestImplementation(testFixtures(project(":shared")))
 }'
 expect_pass "testFixtures on testImplementation and androidTestImplementation" "$deps_check" "$work/tree"
+# testFixtures on every non-test configuration, variant-prefixed ones included (#2005).
+deps_tree ''
+deps_build app/build.gradle.kts 'dependencies {
+    releaseImplementation(testFixtures(project(":chains:evm:signer")))
+}'
+expect_error_naming "testFixtures on releaseImplementation" app/build.gradle.kts "$deps_check" "$work/tree"
+deps_tree ''
+deps_build app/build.gradle.kts 'dependencies {
+    debugImplementation(testFixtures(project(":chains:evm:signer")))
+}'
+expect_error_naming "testFixtures on debugImplementation" app/build.gradle.kts "$deps_check" "$work/tree"
+deps_tree ''
+deps_build app/build.gradle.kts 'dependencies {
+    stagingRuntimeOnly(testFixtures(project(":chains:evm:signer")))
+    debugApi(testFixtures(project(":chains:evm:signer")))
+    kapt(testFixtures(project(":chains:evm:signer")))
+}'
+expect_error_naming "testFixtures on stagingRuntimeOnly" app/build.gradle.kts "$deps_check" "$work/tree"
+deps_tree ''
+deps_build app/build.gradle.kts 'dependencies {
+    testFixturesApi(testFixtures(project(":chains:evm:signer")))
+    androidTestImplementation(testFixtures(project(":chains:evm:signer")))
+}'
+expect_pass "testFixtures on testFixturesApi and androidTestImplementation" "$deps_check" "$work/tree"
 deps_tree 'chains/evm/signer :core:model # the domain types'
 deps_chain 'dependencies {
     api(project(":core:model"))
