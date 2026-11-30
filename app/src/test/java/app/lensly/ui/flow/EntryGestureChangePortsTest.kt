@@ -1,6 +1,7 @@
 package app.lensly.ui.flow
 
 import android.content.Context
+import app.lensly.app.AppSettings
 import app.lensly.app.DecoyVault
 import app.lensly.app.EntryGestureHolder
 import app.lensly.app.EntryGestureStore
@@ -58,7 +59,7 @@ class EntryGestureChangePortsTest {
         runBlocking {
             assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
             val real = open(APP)
-            assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { DecoyVault.populate(it) })
+            assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { DecoyVault.populate(it, AppSettings()) })
             real.close()
         }
         ports = EntryGestureChangePorts(holder, gestures)

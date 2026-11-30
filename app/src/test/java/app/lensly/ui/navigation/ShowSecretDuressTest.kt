@@ -10,6 +10,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import app.lensly.app.AppSettings
 import app.lensly.app.DecoyVault
 import app.lensly.app.VaultHolder
 import app.lensly.core.vault.Clock
@@ -76,7 +77,7 @@ class ShowSecretDuressTest {
             assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
             val real = unlock(APP)
             val wallet = real.createWallet()
-            assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { DecoyVault.populate(it) })
+            assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { DecoyVault.populate(it, AppSettings()) })
             holder.adopt(real, holder.unlockEpoch())
             wallet
         }
@@ -110,12 +111,12 @@ class ShowSecretDuressTest {
         val (decoyWallet, secondDecoy) = runBlocking {
             assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
             val real = unlock(APP)
-            assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { DecoyVault.populate(it) })
+            assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { DecoyVault.populate(it, AppSettings()) })
             real.close()
             // The Duress Password unlocks the decoy, which is the vault from then on and is opened under that same password.
             val promoted = unlock(DURESS)
             val decoy = promoted.listWallets().single()
-            assertEquals(DuressResult.Enabled, vault.setDuress(promoted, SECOND.toCharArray()) { DecoyVault.populate(it) })
+            assertEquals(DuressResult.Enabled, vault.setDuress(promoted, SECOND.toCharArray()) { DecoyVault.populate(it, AppSettings()) })
             holder.adopt(promoted, holder.unlockEpoch())
             decoy to promoted.side
         }

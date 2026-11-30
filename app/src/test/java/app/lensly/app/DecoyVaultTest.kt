@@ -1,5 +1,6 @@
 package app.lensly.app
 
+import app.lensly.core.registry.UnknownCallPolicy
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
@@ -22,7 +23,7 @@ class DecoyVaultTest {
 
     /** The seed words of the one wallet [session] holds after the populate step ran. */
     private fun populatedWords(session: VaultSession): List<String> {
-        DecoyVault.populate(session)
+        DecoyVault.populate(session, AppSettings())
         val store = WalletStore(session)
         val wallet = store.list().single()
         assertEquals(DecoyVault.WALLET_NAME, wallet.name)
@@ -37,6 +38,21 @@ class DecoyVaultTest {
 
         assertEquals(24, words.size)
         assertEquals(1, WalletStore(session).list().size)
+        session.close()
+    }
+
+    @Test
+    fun thePopulateStepSavesTheOwnersSettingsIntoTheDecoy() {
+        val session = decoy("settings", seed = 19)
+        val settings = AppSettings(
+            hideDelay = HideDelay(minMs = 200L, maxMs = 2_000L),
+            unknownCallPolicy = UnknownCallPolicy.REFUSE,
+        )
+
+        DecoyVault.populate(session, settings)
+
+        assertEquals(settings, SettingsStore(session).load())
+        assertEquals(DecoyVault.WALLET_NAME, WalletStore(session).list().single().name)
         session.close()
     }
 
