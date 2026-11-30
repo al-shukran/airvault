@@ -796,8 +796,8 @@ class Vault constructor(
     /**
      * The session of the vault under [vaultKey], on [side]. The session takes its own copy of the key. The steps that bring the files to
      * the layout run here, and a step that fails is run again by the next unlock. Only an [unlock] ([finishPromotion]) finishes the cleanup
-     * of a promotion: a password check, or a biometric unlock, opens a session that touches nothing of the kind. A claim whose mark cannot
-     * be written is not run again: the vault is erased and null is returned (see [markClaimed]).
+     * of a promotion: a password check, or a biometric unlock, opens a session that touches nothing of the kind. A claim that fails at any
+     * step, or whose mark cannot be written, is not run again: the vault is erased and null is returned (see [markClaimed]).
      */
     private fun openSessionLocked(vaultKey: ByteArray, side: Int, finishPromotion: Boolean): VaultSession? {
         val session = VaultSession(layout, keys, vaultKey.copyOf(), side = side, pad = WalletPad(layout, keys, vaultKey, side))
@@ -815,13 +815,18 @@ class Vault constructor(
             session.promotionPending = true
             // Only the first unlock after the commit claims and resets. A marker that outlives it is not a reason to patch a record
             // that has been damaged since: that record is unverifiable, as in any other vault.
-            if (state == PromotionMarker.PENDING) bestEffort {
-                session.withKeyLocked { claimMissingRecords(it) }
-                unmarked = !markClaimed()
+            // A claim that throws at any step stays unmarked, because [bestEffort] swallows the throw before [markClaimed] runs.
+            if (state == PromotionMarker.PENDING) {
+                unmarked = true
+                bestEffort {
+                    session.withKeyLocked { claimMissingRecords(it) }
+                    unmarked = !markClaimed()
+                }
             }
         }
         // Left unmarked, the next unlock would claim again over a record damaged since, so the vault is erased instead, as an unverifiable
-        // one is. Nothing opens. The erase runs outside [bestEffort], which would otherwise swallow its failure and return the session.
+        // one is. That covers a claim that failed at any step. Nothing opens. The erase runs outside [bestEffort], which would otherwise
+        // swallow its failure and return the session.
         if (unmarked) {
             session.close()
             eraseLocked()
