@@ -16,7 +16,8 @@ import fr.acinq.bitcoin.psbt.Psbt
 
 /**
  * The fixtures of the Bitcoin signed-bytes tests, on testnet4: eight single-input PSBTs, one per Script Type with and without its previous
- * transaction, and a request with two owned inputs and a foreign input. [signedRequest] signs one with a signer whose keys record each digest.
+ * transaction, a request with two owned inputs and a foreign input, and two requests that differ only in locktime (a block height and a
+ * date). [signedRequest] signs one with a signer whose keys record each digest.
  * The signed-bytes tests of [BtcSignedBytesFromReviewTest] and [BtcSignedBytesFromRowTextTest] share these fixtures.
  */
 internal object BtcSignedFixtures {
@@ -51,6 +52,16 @@ internal object BtcSignedFixtures {
         )
         val psbt = BtcFixtures.psbt(spends, BtcFixtures.paying(account, paid = 100_000L, change = 35_000L))
         add(SignedFixture("NATIVE_SEGWIT two owned inputs and a foreign input", psbt, account, InputVerificationPolicy.STRICT))
+        // The Locktime row reads a locktime below the threshold as a block height and from it up as a date: both readings are rebuilt.
+        for (lockTime in listOf(499_999_999L, 500_000_000L)) {
+            val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
+            val psbt = BtcFixtures.psbt(
+                listOf(spend),
+                BtcFixtures.paying(account, paid = 30_000L, change = 60_000L),
+                lockTime = lockTime,
+            )
+            add(SignedFixture("NATIVE_SEGWIT locktime $lockTime", psbt, account, InputVerificationPolicy.STRICT))
+        }
     }
 
     /** The parsed request, its review, and the digest each owned input's signature was made over, in signing order. */
