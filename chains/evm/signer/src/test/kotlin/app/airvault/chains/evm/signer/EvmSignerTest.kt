@@ -175,24 +175,46 @@ class EvmSignerTest {
     }
 
     /**
-     * A body whose typed data is other than the data signData reads to is refused, even when its review shows the body's own hashes. The signature
-     * covers signData, so signData is read again at sign time, and the review must show the hashes of that read.
+     * A typed request signs the typed data its body carries, which the review shows. signData is not read at sign time, so a signData that no
+     * typed-data parser reads still signs the body's data, and the signature is the one that data gives (#1910). The app checks, before the review,
+     * that signData reads to the body's data (VaultSignPortsTest).
      */
     @Test
-    fun aTypedRequestIsRefusedWhenItsBodyHoldsOtherTypedDataThanItsSignData() {
-        val other = typedDataOf(requestOf(agentJson(HYPERLIQUID_CHAIN), ARBITRUM, dataType = DataType.TYPED_DATA))
-        val body = EvmRequestBody.encode(
-            ParsedRequest(
-                EthSignRequest(REQUEST_ID, agentJson(MONAD), DataType.TYPED_DATA, MONAD, emptyList(), null, null, null),
-                tx = null,
-                call = null,
-                typed = TypedDataParser.Result.Ok(other),
-            ),
+    fun aTypedRequestSignsTheTypedDataOfItsBodyWithoutReadingItsSignData() {
+        val valid = requestOf(agentJson(MONAD), MONAD, dataType = DataType.TYPED_DATA)
+        val parsed = EvmRequestBody.decode(valid.body)
+        val unreadable = EthSignRequest(
+            parsed.request.requestId,
+            "not typed data".toByteArray(Charsets.UTF_8),
+            DataType.TYPED_DATA,
+            parsed.request.chainId,
+            parsed.request.derivationPath,
+            parsed.request.sourceFingerprint,
+            parsed.request.address,
+            parsed.request.origin,
         )
-        val request = AppRequest(requestOf(agentJson(MONAD), MONAD, dataType = DataType.TYPED_DATA).header, body)
-        val review = assertIs<EvmReviewResult.Ok>(REVIEWS.review(EvmRequestBody.decode(body), senderOf(KEY))).review
+        val request = AppRequest(valid.header, EvmRequestBody.encode(parsed.copy(request = unreadable)))
+        val approval = tickedApproval(reviewOf(request), request)
 
-        assertRefusedWithoutSigning(request, tickedApproval(review, request))
+        val signature = signatureOf(EvmSigner.sign(request, approval, FakeKeys(KEY)))
+
+        assertContentEquals(TypedDataSigner.signatureOf(typedDataOf(valid), keySigner(KEY)), signature)
+    }
+
+    /**
+     * Each typed request gives the signature that its signData gives under the typed-data parser, byte for byte, as the sign path gave it before
+     * the body's typed data was signed (#1910).
+     */
+    @Test
+    fun aTypedRequestSignsTheSignatureItsSignDataGivesForEachFixture() {
+        for ((signData, chainId) in listOf(agentJson(MONAD) to MONAD, agentJson(HYPERLIQUID_CHAIN) to ARBITRUM)) {
+            val request = requestOf(signData, chainId, dataType = DataType.TYPED_DATA)
+            val fromSignData = assertIs<TypedDataParser.Result.Ok>(TypedDataParser.parse(signData)).data
+
+            val signature = signatureOf(EvmSigner.sign(request, tickedApproval(reviewOf(request), request), FakeKeys(KEY)))
+
+            assertContentEquals(TypedDataSigner.signatureOf(fromSignData, keySigner(KEY)), signature)
+        }
     }
 
     /** A typed request signs when the approved review shows the domain separator and the message hash that it signs, each in full. */

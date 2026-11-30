@@ -10,8 +10,12 @@ import app.airvault.chains.bitcoin.signer.BtcRefusedException
 import app.airvault.chains.bitcoin.signer.NOT_A_PSBT
 import app.airvault.chains.bitcoin.bitcoinManifest
 import app.airvault.chains.evm.evmManifest
+import app.airvault.chains.evm.signer.DataType
 import app.airvault.chains.evm.signer.EvmSigner
 import app.airvault.chains.evm.signer.EvmRequestBody
+import app.airvault.chains.evm.signer.HASHES_MISMATCH
+import app.airvault.chains.evm.signer.ParsedRequest
+import app.airvault.chains.evm.signer.TypedDataParser
 import app.airvault.chains.solana.signer.SolSignRequest
 import app.airvault.chains.solana.signer.toReview
 import app.airvault.chains.solana.solanaManifest
@@ -72,7 +76,6 @@ import app.airvault.chains.algorand.signer.AlgorandRequestCheck
 import app.lensly.core.parse.CANNOT_BE_READ
 import app.lensly.core.parse.RequestParser
 import app.lensly.core.parse.ScanReply
-import app.lensly.core.parse.WireException
 import app.lensly.core.registry.SolanaFees
 import app.lensly.core.registry.UnknownCallPolicy
 import app.airvault.chains.solana.signer.SolanaRequestCheck
@@ -117,17 +120,40 @@ private const val ALGORAND_UNREADABLE = "This Algorand request could not be revi
 private const val NOT_THE_APPROVED_REQUEST = "This request changed after you approved it. Nothing was signed."
 
 /**
- * Runs one check of a request on its way to a review. A RuntimeException the check throws becomes the refusal [refused] makes of
- * [unreadable], so a check that fails unexpectedly refuses the request and never escapes the sign flow. A cancellation and a
- * [WalletUnavailable] propagate, as the flow handles them. Every chain's prepare runs its check through here, so a new chain cannot
- * leave its check unguarded.
+ * Runs one main-process decode or check of request bytes that the Parser Sandbox has accepted. Any failure of [decode], an Error such as a
+ * StackOverflowError included, gives [failed]: the refusal, or the fallback, that the site gives for bytes it cannot read. The decoders read
+ * the core's ParserLimits, as the sandbox does, so no limit is passed here. A cancellation, a [WalletUnavailable] and a [ReviewNotSaved]
+ * propagate, as the flow handles them. Every main-process decode of request bytes goes through here, so no decode is left unguarded (#1910).
  */
-internal inline fun <T> guardedCheck(unreadable: String, refused: (String) -> T, check: () -> T): T = try {
-    check()
+internal inline fun <T> guardedDecode(failed: T, decode: () -> T): T = try {
+    decode()
 } catch (e: CancellationException) {
     throw e
-} catch (e: RuntimeException) {
-    refused(unreadable)
+} catch (e: WalletUnavailable) {
+    throw e
+} catch (e: ReviewNotSaved) {
+    throw e
+} catch (e: Throwable) {
+    failed
+}
+
+/**
+ * The refusal of a typed-data request whose signData does not read to the typed data its body carries, or null when they agree, and for every
+ * other request. The review shows the body's typed data and the signature covers it, so signData must read to that same data. The sign path no
+ * longer reads signData (#1910), so this check runs before any key is opened, and a read that fails refuses the request as unreadable.
+ */
+private fun typedDataRefusalOf(parsed: ParsedRequest): String? {
+    if (parsed.request.dataType != DataType.TYPED_DATA) return null
+    val carried = (parsed.typed as? TypedDataParser.Result.Ok)?.data ?: return EVM_UNREADABLE
+    val read = guardedDecode(TypedDataParser.Result.Rejected(EVM_UNREADABLE)) { TypedDataParser.parse(parsed.request.signData) }
+    return when (read) {
+        is TypedDataParser.Result.Rejected -> read.reason
+        is TypedDataParser.Result.Ok -> {
+            val same = read.data.domainSeparator().contentEquals(carried.domainSeparator()) &&
+                read.data.messageHash().contentEquals(carried.messageHash())
+            if (same) null else HASHES_MISMATCH
+        }
+    }
 }
 
 /**
@@ -210,7 +236,8 @@ internal class VaultSignPorts(
      * the Algorand public keys the wallet stores, so the seed is not read here. A request the rules refuse is [AppPrepared.Refused].
      */
     private suspend fun algorandPrepare(walletId: String, appRequest: AppRequest): AppPrepared = withContext(Dispatchers.IO) {
-        val request = when (val decoded = AlgoSignRequest.decode(appRequest.body)) {
+        val decoded = guardedDecode(AlgoSignRequest.Result.Rejected(ALGORAND_UNREADABLE)) { AlgoSignRequest.decode(appRequest.body) }
+        val request = when (decoded) {
             is AlgoSignRequest.Result.Ok -> decoded.request
             is AlgoSignRequest.Result.Rejected -> return@withContext AppPrepared.Refused(decoded.reason)
         }
@@ -227,7 +254,7 @@ internal class VaultSignPorts(
             return@withContext AppPrepared.Refused("This request is for a different wallet")
         }
         val keys = readWallet { WalletStore(it).algorandKeys(walletId) }
-        val checked = guardedCheck(ALGORAND_UNREADABLE, { AlgorandRequestCheck.Result.Refused(it) }) {
+        val checked = guardedDecode(AlgorandRequestCheck.Result.Refused(ALGORAND_UNREADABLE)) {
             AlgorandRequestCheck.check(request, keys, AsaCatalogHolder.get(context))
         }
         when (checked) {
@@ -255,7 +282,8 @@ internal class VaultSignPorts(
      * [AppPrepared.Refused].
      */
     private suspend fun solanaPrepare(walletId: String, appRequest: AppRequest): AppPrepared = withContext(Dispatchers.IO) {
-        val request = when (val decoded = SolSignRequest.decode(appRequest.body)) {
+        val decoded = guardedDecode(SolSignRequest.Result.Rejected(SOLANA_UNREADABLE)) { SolSignRequest.decode(appRequest.body) }
+        val request = when (decoded) {
             is SolSignRequest.Result.Ok -> decoded.request
             is SolSignRequest.Result.Rejected -> return@withContext AppPrepared.Refused(decoded.reason)
         }
@@ -274,7 +302,7 @@ internal class VaultSignPorts(
         }
         val keys = readWallet { WalletStore(it).solanaKeys(walletId) }
         val unknownCalls = readWallet { SettingsStore(it).load().unknownCallPolicy }
-        val checked = guardedCheck(SOLANA_UNREADABLE, { SolanaRequestCheck.Result.Refused(it) }) {
+        val checked = guardedDecode(SolanaRequestCheck.Result.Refused(SOLANA_UNREADABLE)) {
             checkSolana(request, keys, SolanaTokensHolder.get(context), unknownCalls, RegistryHolder.get(context).solanaFees)
         }
         when (checked) {
@@ -302,11 +330,8 @@ internal class VaultSignPorts(
      * wallets is refused as [BtcRefusal.SeveralAccounts], since one signature cannot cover both. A request the rules refuse is [AppPrepared.Refused].
      */
     private suspend fun bitcoinPrepare(walletId: String, appRequest: AppRequest): AppPrepared = withContext(Dispatchers.IO) {
-        val parsed = try {
-            BtcPsbt.parse(BtcPsbt.requestPsbt(appRequest.body))
-        } catch (e: RuntimeException) {
-            return@withContext AppPrepared.Refused(NOT_A_PSBT)
-        }
+        val parsed = guardedDecode(null) { BtcPsbt.parse(BtcPsbt.requestPsbt(appRequest.body)) }
+            ?: return@withContext AppPrepared.Refused(NOT_A_PSBT)
         val wallet = readWallet { session ->
             val listed = WalletStore(session).list()
             val position = listed.indexOfFirst { it.id == walletId }
@@ -366,22 +391,20 @@ internal class VaultSignPorts(
      * rules refuse is [AppPrepared.Refused], with the undecoded call the refusal shows, if any.
      */
     private suspend fun evmPrepare(walletId: String, appRequest: AppRequest): AppPrepared = withContext(Dispatchers.IO) {
-        val parsed = try {
-            EvmRequestBody.decode(appRequest.body)
-        } catch (e: WireException) {
-            return@withContext AppPrepared.Refused(CANNOT_BE_READ)
-        }
+        val parsed = guardedDecode(null) { EvmRequestBody.decode(appRequest.body) }
+            ?: return@withContext AppPrepared.Refused(CANNOT_BE_READ)
         val wallet = readWallet { session ->
             val listed = WalletStore(session).list()
             val position = listed.indexOfFirst { it.id == walletId }
             if (position < 0) null else viewOf(session, listed[position], position)
         }
         val settings = readWallet { SettingsStore(it).load() }
-        val prepared = guardedCheck(EVM_UNREADABLE, { Prepared.Refused(it) }) {
+        val prepared = guardedDecode(Prepared.Refused(EVM_UNREADABLE)) {
             SignPipeline(RegistryHolder.get(context), parser, settings.proxyPolicy, settings.unknownCallPolicy).prepare(parsed, wallet)
         }
         when (prepared) {
             is Prepared.Ready -> {
+                typedDataRefusalOf(parsed)?.let { return@withContext AppPrepared.Refused(it) }
                 val counterparties = evmCounterparties(prepared.review)
                 // The review does not read the path of a Single Key request, so the signature is made at the path of its one key.
                 val request = if (wallet.masterFingerprint == null) {

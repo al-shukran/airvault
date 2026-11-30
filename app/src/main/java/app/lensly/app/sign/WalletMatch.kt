@@ -4,7 +4,9 @@ import app.airvault.core.signer.AppRequest
 import app.airvault.core.signer.SignerApp
 import app.airvault.core.signer.SignerRef
 import app.lensly.chains.installedSignerOf
+import app.lensly.core.parse.CANNOT_BE_READ
 import app.lensly.core.wallet.toHex
+import app.lensly.ui.flow.guardedDecode
 
 /** Which wallets of a vault a request is for. */
 sealed interface WalletMatch {
@@ -30,14 +32,19 @@ fun routeScan(request: AppRequest, wallets: List<WalletView>): WalletMatch {
             if (wallet.masterFingerprint != null) {
                 request.header.signers.any { namesWallet(app, it, wallet) }
             } else {
-                app?.isForSingleKey(request, wallet.addressAt(0, 0)) == true
+                // An app that cannot read the request does not say it is for this wallet, so the wallet is not matched.
+                guardedDecode(false) { app?.isForSingleKey(request, wallet.addressAt(0, 0)) == true }
             }
         },
     )
 }
 
-/** The refusal that the app of [request] makes of it before any wallet is looked for, or null when it makes none. */
-fun routingRefusalOf(request: AppRequest): String? = installedSignerOf(request.header.app)?.refusalBeforeRouting(request)
+/**
+ * The refusal that the app of [request] makes of it before any wallet is looked for, or null when it makes none. A request the app cannot read
+ * is refused as unreadable.
+ */
+fun routingRefusalOf(request: AppRequest): String? =
+    guardedDecode(CANNOT_BE_READ) { installedSignerOf(request.header.app)?.refusalBeforeRouting(request) }
 
 /**
  * True when [signer], a key an app request asks for, is one of [wallet]'s keys: the wallet's master fingerprint is the signer's, and the app says

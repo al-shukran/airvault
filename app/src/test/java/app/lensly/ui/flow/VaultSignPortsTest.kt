@@ -3,7 +3,9 @@ package app.lensly.ui.flow
 import android.content.Context
 import app.airvault.chains.evm.signer.DataType
 import app.airvault.chains.evm.signer.EthSignRequest
+import app.airvault.chains.evm.signer.EvmRequestBody
 import app.airvault.chains.evm.signer.EvmRequestParser
+import app.airvault.chains.evm.signer.ParsedRequest
 import app.airvault.chains.evm.signer.TypedDataParser
 import app.airvault.chains.evm.signer.UnsignedTx
 import app.airvault.chains.solana.signer.SolSignRequest
@@ -643,6 +645,60 @@ class VaultSignPortsTest {
     }
 
     /**
+     * A typed request whose body holds other typed data than its signData is refused when it is prepared, before any key is opened. The review would
+     * show the body's data and the signature covers it, so the signData the request asks to sign must read to that same data (#1910).
+     */
+    @Test
+    fun aTypedRequestWhoseBodyHoldsOtherTypedDataThanItsSignDataIsRefusedWhenItIsPrepared() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val signed = hyperliquidRequest(fingerprintOf(ports))
+            reviewed(ports, id, signed)
+            val other = assertIs<TypedDataParser.Result.Ok>(TypedDataParser.parse(OTHER_AGENT.toByteArray(Charsets.UTF_8)))
+            val mismatched = AppRequest(signed.header, EvmRequestBody.encode(EvmRequestBody.decode(signed.body).copy(typed = other)))
+
+            val refused = assertIs<AppPrepared.Refused>(runBlocking { ports.appPrepare(id, mismatched) })
+
+            assertEquals("The review does not show the hashes of the typed data it signs.", refused.reason)
+        } finally {
+            session.close()
+        }
+    }
+
+    /** A typed request whose signData does not read as typed data is refused when it is prepared, with the reason the parser gives for that signData. */
+    @Test
+    fun aTypedRequestWhoseSignDataDoesNotReadIsRefusedWithTheParsersReasonWhenItIsPrepared() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val signed = hyperliquidRequest(fingerprintOf(ports))
+            val parsed = EvmRequestBody.decode(signed.body)
+            val notTypedData = "not typed data".toByteArray(Charsets.UTF_8)
+            val request = parsed.request
+            val unreadable = EthSignRequest(
+                request.requestId,
+                notTypedData,
+                request.dataType,
+                request.chainId,
+                request.derivationPath,
+                request.sourceFingerprint,
+                request.address,
+                request.origin,
+            )
+            val reason = assertIs<TypedDataParser.Result.Rejected>(TypedDataParser.parse(notTypedData)).reason
+
+            val refused = assertIs<AppPrepared.Refused>(
+                runBlocking { ports.appPrepare(id, AppRequest(signed.header, EvmRequestBody.encode(parsed.copy(request = unreadable)))) },
+            )
+
+            assertEquals(reason, refused.reason)
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
      * A request whose header names a key outside the EVM scope is refused before any key is derived, since the owner approved the request without that
      * header (#656). The key access refuses such a key when the owner approves that very request: see the test after this one.
      */
@@ -1204,5 +1260,11 @@ class VaultSignPortsTest {
             """{"name":"verifyingContract","type":"address"}]},"primaryType":"Agent","domain":{"chainId":1337,"name":"Exchange",""" +
             """"verifyingContract":"0x0000000000000000000000000000000000000000","version":"1"},"message":{"source":"a",""" +
             """"connectionId":"0xf528daee6a0bd11407b483cfcd9a48c56884180b70ee86f124053e5fc1bf4d57"}}"""
+
+        /** The same Agent message with another connection ID: its domain is the same, and its message hash is not. */
+        val OTHER_AGENT: String = HYPERLIQUID_AGENT.replace(
+            "0xf528daee6a0bd11407b483cfcd9a48c56884180b70ee86f124053e5fc1bf4d57",
+            "0x" + "ab".repeat(32),
+        )
     }
 }
