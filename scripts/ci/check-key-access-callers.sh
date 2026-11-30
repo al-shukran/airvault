@@ -33,8 +33,9 @@
 # Known limits. An allowlisted file is exempt as a whole, so a new use inside it passes; its review is the control. A reflective lookup
 # built from a computed name, and a raw key read through an accessor other than withPrivateKey (such as HdWallet.privateKey, outside
 # chains/), are not matched. This is a guard, not a proof: FS-657 property 3 also rests on the chain modules' dependency boundary
-# (scripts/ci/check-chains-dependencies.sh), which keeps a chain from reaching the key holders at all. A Kotlin parameter list starts at
-# the first '(' after 'fun', so a generic bound that itself holds parentheses hides the return type.
+# (scripts/ci/check-chains-dependencies.sh), which keeps a chain from reaching the key holders at all. A Kotlin parameter list is found
+# after the optional type-parameter list, so a bound's parentheses do not hide the return type; a receiver with parentheses (a function
+# type receiver) still does.
 #
 # KEY_ACCESS_GUARD_SKIP_RULE=<rule> is read only by selftest-guards.sh, to show that one rule's fixture fails only because of that rule.
 #
@@ -94,6 +95,7 @@ CHAR_LITERAL = re.compile(r"'(?:\\.|[^'\\\n])'")
 RAW_QUOTES = re.compile(r'"""+')
 KOTLIN_FUN = re.compile(r"\bfun\b")
 PARAMETERS_START = re.compile(r"[({;=]")
+TYPE_PARAMETERS_START = re.compile(r"\s*<")
 KOTLIN_KEY_ACCESS_RETURN = re.compile(r"\s*:\s*(?:\w+\s*\.\s*)*KeyAccess\b")
 errors = []
 
@@ -224,12 +226,34 @@ def blank_strings(text):
     return "".join(out)
 
 
+def after_type_parameters(text, index):
+    """The index after the type-parameter list that follows 'fun' at index, or index when there is none. A bound may hold parentheses,
+    an arrow or nested angle brackets, so each '->' is skipped as one token and the list is read to its balancing '>'."""
+    opening = TYPE_PARAMETERS_START.match(text, index)
+    if opening is None:
+        return index
+    depth = 0
+    position = opening.end() - 1
+    while position < len(text):
+        if text.startswith("->", position):
+            position += 2
+            continue
+        if text[position] == "<":
+            depth += 1
+        elif text[position] == ">":
+            depth -= 1
+            if depth == 0:
+                return position + 1
+        position += 1
+    return index
+
+
 def kotlin_key_access_returns(text):
     """The (start, end) of each Kotlin function whose return type is KeyAccess. The return type follows the parameter list, which is
     read to its balancing ')', so a default value or a wrapped line inside the list does not hide it."""
     found = []
     for match in KOTLIN_FUN.finditer(text):
-        opening = PARAMETERS_START.search(text, match.end())
+        opening = PARAMETERS_START.search(text, after_type_parameters(text, match.end()))
         if opening is None or opening.group() != "(":
             continue
         depth = 0
