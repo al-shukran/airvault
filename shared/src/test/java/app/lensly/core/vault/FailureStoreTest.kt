@@ -30,8 +30,8 @@ class FailureStoreTest {
     /** Where the cap starts in a record: magic (4) + version (1) + seq (8) + failures (4) + wall (8) + elapsed (8). */
     private val capOffset = 33
 
-    /** The MAC-covered part of a record: everything before the 32-byte MAC. */
-    private val payloadBytes = 71
+    /** Where the succeeded flag sits in a record: the reboot flag and the 32-byte key-file digest follow it, at the end of the payload. */
+    private val succeededFlagOffset = FailureStore.PAYLOAD_SIZE - 34
 
     /** The magic that opens every record. */
     private val magic = "LNFS".toByteArray(Charsets.US_ASCII)
@@ -969,7 +969,7 @@ class FailureStoreTest {
         store.recordSuccess(store.load(clock), clock)
         for (file in listOf(dir.primary(), dir.backup())) {
             val bytes = file.readBytes()
-            bytes[payloadBytes - 1] = (bytes[payloadBytes - 1].toInt() xor 0x01).toByte()
+            bytes[succeededFlagOffset] = (bytes[succeededFlagOffset].toInt() xor 0x01).toByte()
             file.writeBytes(bytes)
         }
 
@@ -983,12 +983,24 @@ class FailureStoreTest {
         val dir = File(tmp.root, "vault")
         val clock = FakeClock()
         open(dir).initialize(clock)
-        // Version 5 had the same fields without the succeeded flag. This copy has that layout under version 5, and its MAC verifies
-        // under its own key, so only the version and the length keep it from being read.
-        val payload = dir.primary().readBytes().copyOfRange(0, payloadBytes - 1)
-        payload[magic.size] = 5
-        val seq = ByteBuffer.wrap(payload).getLong(magic.size + 1)
-        val old = payload + macOf(keys.failureMacKey(seq)!!, payload)
+        // A record with the production layout and a valid MAC under its own key, with the given version byte. Only the version differs.
+        fun recordWithVersion(version: Byte): ByteArray {
+            val payload = dir.primary().readBytes().copyOfRange(0, FailureStore.PAYLOAD_SIZE)
+            payload[magic.size] = version
+            val seq = ByteBuffer.wrap(payload).getLong(magic.size + 1)
+            return payload + macOf(keys.failureMacKey(seq)!!, payload)
+        }
+
+        // Control: the same record with the version this build writes is accepted, so the refusal below comes from the version check.
+        val current = dir.primary().readBytes()[magic.size]
+        val accepted = recordWithVersion(current)
+        dir.primary().writeBytes(accepted)
+        dir.backup().writeBytes(accepted)
+        FailureStore.forget(dir)
+        assertFalse(FailureDelay.unverified(open(dir).load(clock)))
+
+        // A version 5 copy has the same length and a valid MAC, so only the version keeps it from being read.
+        val old = recordWithVersion(5)
         dir.primary().writeBytes(old)
         dir.backup().writeBytes(old)
         FailureStore.forget(dir)
