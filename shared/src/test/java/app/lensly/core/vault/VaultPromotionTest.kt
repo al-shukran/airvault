@@ -905,12 +905,13 @@ class VaultPromotionTest {
         val deadlockGuardSeconds = 60L
         val parked = CompletableFuture<Unit>()
         val release = CountDownLatch(1)
+        val guardFired = AtomicBoolean(false)
         var calls = 0
         vault = Vault(layout, keys, clock, KDF)
         vault.syncMarkerFolder = { dir ->
             if (++calls == 3) {
                 parked.complete(Unit)
-                release.await(deadlockGuardSeconds, TimeUnit.SECONDS)
+                guardFired.set(!release.await(deadlockGuardSeconds, TimeUnit.SECONDS))
             }
             syncDirectory(dir)
         }
@@ -921,7 +922,8 @@ class VaultPromotionTest {
             CompletableFuture.anyOf(parked, cleanupEnded).get(deadlockGuardSeconds, TimeUnit.SECONDS)
             assertTrue(parked.isDone, "the cleanup reached its last step")
             val listing = Executors.newSingleThreadExecutor().submit<List<String>> { promoted.listWallets() }
-            assertEquals(1, listing.get(deadlockGuardSeconds, TimeUnit.SECONDS).size, "the promoted vault answers while the cleanup runs")
+            assertEquals(1, listing.get(2, TimeUnit.SECONDS).size, "the promoted vault answers while the cleanup runs")
+            assertFalse(guardFired.get(), "the deadlock guard fired, so the listing only answered because the cleanup freed the session lock")
         } finally {
             release.countDown()
         }
