@@ -26,7 +26,7 @@ class AlgoSignature(
         /** Decodes a scanned ur:algo-signature. A UR of any other type is rejected. */
         fun decode(ur: UR): Result {
             if (ur.type != AlgoSignatureEncoder.UR_TYPE) {
-                return Result.Rejected("UR type ${ur.type} is not ${AlgoSignatureEncoder.UR_TYPE}")
+                return Result.Rejected("This QR code is not an Algorand signature.")
             }
             return try {
                 Result.Ok(parse(ur.cborBytes))
