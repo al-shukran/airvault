@@ -28,6 +28,7 @@ import app.lumio.ui.kit.ClearAirStatusMark
 import app.lumio.ui.kit.ClearAirStopSlider
 import app.lumio.ui.kit.ClearAirTone
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.roundToLong
 
 /**
@@ -98,14 +99,17 @@ fun SendFeeRateSheet(
     }
 }
 
-/** The rate of [stop] for the server's [suggested] rate: its half, itself or its double, as a whole number of sat/vB and never below one. */
+/**
+ * The rate of [stop] for the server's [suggested] rate, as a whole number of sat/vB and never below one.
+ * Slow rounds its half down, so it never exceeds half the suggestion; Normal is the suggestion and Fast its double, both rounded.
+ */
 internal fun stopRate(suggested: Double, stop: FeeStop): Double {
-    val factor = when (stop) {
-        FeeStop.Slow -> 0.5
-        FeeStop.Normal -> 1.0
-        FeeStop.Fast -> 2.0
+    val rate = when (stop) {
+        FeeStop.Slow -> floor(suggested / 2)
+        FeeStop.Normal -> suggested.roundToLong().toDouble()
+        FeeStop.Fast -> (suggested * 2).roundToLong().toDouble()
     }
-    return (suggested * factor).roundToLong().coerceAtLeast(1L).toDouble()
+    return rate.coerceAtLeast(1.0)
 }
 
 /** The stop the [rate] sits nearest to, by its distance from each stop's rate. */
