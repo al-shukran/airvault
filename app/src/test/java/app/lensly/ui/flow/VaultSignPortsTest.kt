@@ -328,7 +328,7 @@ class VaultSignPortsTest {
         runBlocking {
             assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
             val real = (vault.unlock(APP.toCharArray()) as UnlockResult.Unlocked).session
-            assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { DecoyVault.populate(it) })
+            assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { DecoyVault.populate(it, AppSettings()) })
             real.close()
         }
         return vault

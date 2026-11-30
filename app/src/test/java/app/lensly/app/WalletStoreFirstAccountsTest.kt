@@ -74,7 +74,7 @@ class WalletStoreFirstAccountsTest {
 
     @Test
     fun aDecoyWalletHasBitcoinOnly() {
-        DecoyVault.populate(session)
+        DecoyVault.populate(session, AppSettings())
 
         assertEquals(setOf(WalletApp.BITCOIN), store.installedApps(session.listWallets().single()))
     }

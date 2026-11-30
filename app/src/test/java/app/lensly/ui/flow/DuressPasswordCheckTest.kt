@@ -1,5 +1,6 @@
 package app.lensly.ui.flow
 
+import app.lensly.app.AppSettings
 import app.lensly.app.DecoyVault
 import app.lensly.app.VaultHolder
 import app.lensly.core.vault.CreateResult
@@ -51,7 +52,7 @@ class DuressPasswordCheckTest {
             assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
             val real = (vault.unlock(APP.toCharArray()) as UnlockResult.Unlocked).session
             realWallet = real.createWallet()
-            assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { DecoyVault.populate(it) })
+            assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { DecoyVault.populate(it, AppSettings()) })
             real.close()
         }
     }

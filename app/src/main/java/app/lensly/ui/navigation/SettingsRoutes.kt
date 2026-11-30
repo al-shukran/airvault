@@ -338,7 +338,8 @@ private suspend fun setDuressWith(holder: VaultHolder, password: CharArray): Cha
             return@withContext ChangeOutcome.Locked
         }
         try {
-            when (val result = holder.vault.setDuress(session, password, DecoyVault::populate)) {
+            val settings = SettingsStore(session).load()
+            when (val result = holder.vault.setDuress(session, password) { DecoyVault.populate(it, settings) }) {
                 DuressResult.Enabled -> ChangeOutcome.Changed
                 is DuressResult.PolicyRejected -> ChangeOutcome.Refused(result.reason)
                 DuressResult.SameAsAppPassword -> ChangeOutcome.SameAsApp
