@@ -485,6 +485,8 @@ Goal: find whether secret-dependent timing, I/O, or UI behavior tells an observe
 
 Channels: the password check (correct, wrong, decoy, wrong length); the save pattern of a passing try against a failing one (item 12); slot selection (`ownerIndex`); gesture reaction; the wait-versus-reject shape of the gate (CoverGateLook on Lensly against Lumio's unlock screen, which can show a countdown where a rejection only shakes); Keystore call time (StrongBox against TEE, real key against decoy); signing time in Kotlin code paths; per-key timing in the in-app keyboard.
 
+Known password-check difference (`Vault.kt`, `checkPasswordLocked`): a correct or decoy password runs one hardware-backed unwrap after the password stretch, and a wrong password returns before it. The stretch is the same for all three and dominates the cost; the unwrap is far less than a stretch, and its measurement is open in #1937.
+
 Method: take at least 10,000 samples per condition on a quiet test device, with airplane mode on, fixed brightness, and the same app state. Use a fixed-versus-random t-test (dudect style) or a rank test. Report the statistic, the sample count, and the noise floor from a control condition that must show no difference. A difference counts only if it reproduces on two runs on two different days. If the run budget cannot span two days, record device timing channels as Gaps with that reason; do not attempt a one-day Confirmed timing claim.
 
 ### 6.10 Denial of Service Leading to Loss
