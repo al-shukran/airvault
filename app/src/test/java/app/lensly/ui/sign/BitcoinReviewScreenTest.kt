@@ -83,7 +83,7 @@ class BitcoinReviewScreenTest {
     fun theUnverifiedAmountsAskForAStandardCheckboxInsideTheBanner() {
         show(unverifiedRequest())
 
-        compose.onNodeWithText("3 warnings — review before signing").assertExists()
+        compose.onNodeWithText("3 Warnings — Review before Signing").assertExists()
         compose.onNodeWithText("I have checked the unverified input amounts").assertExists()
         compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox)).assertExists()
     }
@@ -109,7 +109,7 @@ class BitcoinReviewScreenTest {
         // The request fits on screen, and its warnings have no check, so the fit is the whole read.
         show(externalInputRequest())
 
-        compose.onNodeWithText("2 warnings — review before signing").assertExists()
+        compose.onNodeWithText("2 Warnings — Review before Signing").assertExists()
         compose.onNodeWithText("Inputs").assertExists()
         compose.onNodeWithTag(HOLD_TO_SIGN_TAG).assertIsEnabled()
     }
@@ -130,7 +130,7 @@ class BitcoinReviewScreenTest {
     fun aRequestWithNoMarkedInputSaysItsInputsWereNotCheckedAndShowsEveryInputAtOnce() {
         show(cleanRequest())
 
-        compose.onNodeWithText("1 warning — review before signing").assertExists()
+        compose.onNodeWithText("1 Warning — Review before Signing").assertExists()
         compose.onNodeWithText("Inputs were not checked for inscriptions or runes.").assertExists()
         compose.onNodeWithTag(HOLD_TO_SIGN_TAG).assertIsEnabled()
         compose.onNodeWithText("Input 0").assertExists()
@@ -140,7 +140,7 @@ class BitcoinReviewScreenTest {
     fun aMarkedInputIsADangerRowThatTheOwnerTicksBeforeItSigns() {
         show(riskMarkedRequest())
 
-        compose.onNodeWithText("1 warning — review before signing").assertExists()
+        compose.onNodeWithText("1 Warning — Review before Signing").assertExists()
         val outPoint = outPointOf(0).txid
         compose.onNodeWithText("Input 0 ($outPoint:0) is marked as carrying an inscription or rune. Spending it may burn it.").assertExists()
         compose.onNodeWithText("I understand spending 1 marked input(s) may burn any inscription or rune they carry: $outPoint:0.").assertExists()

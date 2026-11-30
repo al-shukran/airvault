@@ -352,7 +352,7 @@ internal fun RiskBanner(items: List<RiskItem>, modifier: Modifier = Modifier) {
     }
     val color = if (items.maxOf { it.tone } == BannerTone.Error) MaterialTheme.colorScheme.error else LocalLumenPalette.current.warning
     val count = items.size
-    val title = if (count == 1) "1 warning — review before signing" else "$count warnings — review before signing"
+    val title = if (count == 1) "1 Warning — Review before Signing" else "$count Warnings — Review before Signing"
     val shape = MaterialTheme.shapes.medium
     Column(
         modifier = modifier

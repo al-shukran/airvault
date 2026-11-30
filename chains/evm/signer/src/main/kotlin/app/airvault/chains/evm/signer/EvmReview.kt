@@ -612,21 +612,26 @@ class EvmReviewBuilder(
          * reach the signer.
          */
         private fun approvedWarnings(gap: Gap.Approved, field: FieldPath, batched: Boolean = false): List<Warning> = buildList {
-            add(
-                Warning(
-                    Danger.CAUTION,
-                    CODE_WHITELIST,
-                    "Lensly cannot read this call. The signed list approves it: ${gap.meaning}",
-                    field,
-                    ACK_WHITELIST,
-                ),
-            )
+            // A call with described steps needs no "cannot read" caution or tick: its steps say what it does.
+            if (!gap.steps.described) {
+                add(
+                    Warning(
+                        Danger.CAUTION,
+                        CODE_WHITELIST,
+                        "Lensly cannot read this call. The signed list approves it: ${gap.meaning}",
+                        field,
+                        ACK_WHITELIST,
+                    ),
+                )
+            }
             if (gap.proxy != null) add(Warning(Danger.DANGER, CODE_PROXY, PROXY_WARNING, field, ACK_UPGRADE))
             if (gap.steps.leavesInRouter) add(Warning(Danger.DANGER, CODE_ROUTER_LEFTOVER, ROUTER_LEFTOVER_WARNING, field, ACK_ROUTER_LEFTOVER))
             val paysOther = batched && gap.steps.addresses.isNotEmpty()
             gap.steps.warnings.forEach {
                 add(if (paysOther) Warning(Danger.DANGER, CODE_STEPS, it, field, ACK_STEP_PAYEE) else Warning(Danger.CAUTION, CODE_STEPS, it, field))
             }
+            // A value the steps leave unshown gets its caution row after the other warnings, with no check to tick.
+            gap.steps.unshown.forEach { add(Warning(Danger.CAUTION, CODE_STEPS, it, field)) }
         }
 
         /** The review of one call, as the owner reads it: what it does, its arguments and the warnings it earns. */
