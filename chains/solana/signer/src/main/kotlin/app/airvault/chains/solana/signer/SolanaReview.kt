@@ -41,7 +41,7 @@ private const val ORIGIN_NOTE = "Named by the wallet. Lensly cannot verify it."
 private const val CLAIMED_ORIGIN_LABEL = "Claimed by Request (Not Verified)"
 
 /** The decoded fields of a Solana request, as the review names them. */
-private object Fields {
+internal object Fields {
     val signer = FieldPath("solana.signer")
     val origin = FieldPath("solana.origin")
     val cluster = FieldPath("solana.cluster")
@@ -519,7 +519,7 @@ private fun SolanaRequestReview.decodedFields(): Set<FieldPath> = buildSet {
 }
 
 /** The fields one instruction decodes: its program, and each field of its shape. */
-private fun decodedFieldsOf(instruction: SolanaInstruction): Set<FieldPath> = buildSet {
+internal fun decodedFieldsOf(instruction: SolanaInstruction): Set<FieldPath> = buildSet {
     add(Fields.program)
     if (instruction !is SolanaInstruction.Raw) add(Fields.instructionKind)
     when (instruction) {
