@@ -9,11 +9,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
@@ -669,6 +673,42 @@ private fun ComposeContentTestRule.scrollToEnd() {
 
 private const val ALIGN_STEPS = 6
 
+/**
+ * Scrolls the review so the row or heading labelled [label] sits at the top edge of the scroll area, as the approved Domain frames show it.
+ * [performScrollTo] alone bottom-aligns the row, so this scrolls by the measured gap in one exact [SemanticsActions.ScrollBy], which leaves no
+ * fling to overshoot. It fails if the row still sits more than 4 dp from the top edge.
+ */
+private fun ComposeContentTestRule.scrollToTop(label: String) {
+    onNodeWithText(label).performScrollTo()
+    waitForIdle()
+    val scroll = onNode(hasScrollAction())
+    fun gap(): Float = onNodeWithText(label).fetchSemanticsNode().boundsInRoot.top - scroll.fetchSemanticsNode().boundsInRoot.top
+    scroll.performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy -> scrollBy(0f, gap()) }
+    waitForIdle()
+    val residual = gap()
+    check(residual in -4f * REVIEW_DENSITY..4f * REVIEW_DENSITY) {
+        "$label sits ${residual / REVIEW_DENSITY} dp from the top edge of the scroll area"
+    }
+}
+
+/**
+ * Scrolls the review to the list's end, where the real list clamps, and asserts that the list is there and [label] is fully visible.
+ * The approved normal Domain frames scroll past the end of the list, so their heading cannot reach the top edge (see the PR's differences).
+ */
+private fun ComposeContentTestRule.scrollToEndShowing(label: String) {
+    onNodeWithText(label).performScrollTo()
+    waitForIdle()
+    val scroll = onNode(hasScrollAction())
+    val range = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+    scroll.performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy -> scrollBy(0f, range.maxValue() - range.value()) }
+    waitForIdle()
+    val atEnd = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+    check(atEnd.maxValue() - atEnd.value() <= 0.5f) { "the list stops at ${atEnd.value()} of ${atEnd.maxValue()}, not at its end" }
+    val viewport = scroll.fetchSemanticsNode().boundsInRoot
+    val heading = onNodeWithText(label).fetchSemanticsNode().boundsInRoot
+    check(heading.top >= viewport.top && heading.bottom <= viewport.bottom) { "$label is not fully visible in the scroll area" }
+}
+
 /** The size of a review frame at the phone's width, 720 x 1600 px, as [snapshotScrolled] draws it. */
 private val REVIEW_FRAME = DpSize((720f / REVIEW_DENSITY).dp, (1600f / REVIEW_DENSITY).dp)
 
@@ -881,7 +921,7 @@ class SignScreenshotTest {
     fun eip712EmptyArrayTop() = compose.snapshotSettled("eip712_empty_array_top") { TypedReviewScreen(review = typedReviewOf(BATCH_JSON)) }
 
     @Test
-    fun eip712EmptyArrayDomain() = compose.snapshotFramed("eip712_empty_array_domain", REVIEW_FRAME, 1f, { withClock { onNodeWithText("Domain").performScrollTo() } }) {
+    fun eip712EmptyArrayDomain() = compose.snapshotFramed("eip712_empty_array_domain", REVIEW_FRAME, 1f, { withClock { scrollToEndShowing("Domain") } }) {
         TypedReviewScreen(review = typedReviewOf(BATCH_JSON))
     }
 
@@ -896,7 +936,7 @@ class SignScreenshotTest {
 
     @Test
     @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
-    fun eip712EmptyArrayDomainNight() = compose.snapshotFramed("eip712_empty_array_domain_night", REVIEW_FRAME, 1f, { withClock { onNodeWithText("Domain").performScrollTo() } }) {
+    fun eip712EmptyArrayDomainNight() = compose.snapshotFramed("eip712_empty_array_domain_night", REVIEW_FRAME, 1f, { withClock { scrollToEndShowing("Domain") } }) {
         TypedReviewScreen(review = typedReviewOf(BATCH_JSON))
     }
 
@@ -912,7 +952,7 @@ class SignScreenshotTest {
     }
 
     @Test
-    fun eip712EmptyArrayDomainStress() = compose.snapshotStressWith("eip712_empty_array_domain_stress", { withClock { onNodeWithText("Domain").performScrollTo() } }) {
+    fun eip712EmptyArrayDomainStress() = compose.snapshotStressWith("eip712_empty_array_domain_stress", { withClock { scrollToTop("Domain") } }) {
         TypedReviewScreen(review = typedReviewOf(BATCH_JSON))
     }
 
@@ -929,7 +969,7 @@ class SignScreenshotTest {
 
     @Test
     @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
-    fun eip712EmptyArrayDomainStressNight() = compose.snapshotStressWith("eip712_empty_array_domain_stress_night", { withClock { onNodeWithText("Domain").performScrollTo() } }) {
+    fun eip712EmptyArrayDomainStressNight() = compose.snapshotStressWith("eip712_empty_array_domain_stress_night", { withClock { scrollToTop("Domain") } }) {
         TypedReviewScreen(review = typedReviewOf(BATCH_JSON))
     }
 
