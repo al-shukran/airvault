@@ -281,6 +281,9 @@ private const val UR_BATCH_CALLDATA =
 
 private const val UR_V1_2 = "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD"
 
+/** The Universal Router V2 deployment, whose approved V4 swap review the rows screenshots show. */
+private const val UR_V2 = "0x66a9893cc07d91d95644aedd05d03f95e1dba8af"
+
 /** The account that sent the batch, which its steps name as "you". */
 private const val UR_SIGNER = "0x0bf93ea5a1fa4ce3dd22c7ffd314462d3869777f"
 
@@ -391,6 +394,16 @@ private val APPROVED_ENTRIES = listOf(
     ),
     WhitelistEntry(
         chainId = 1L,
+        contract = UR_V2.lowercase(),
+        selector = "0x3593564c",
+        signature = "execute(bytes,bytes[],uint256)",
+        meaning = "Uniswap Universal Router: run a batch of swap and transfer commands in one call. " +
+            "The commands and inputs are shown as raw bytes, not decoded.",
+        params = listOf(WhitelistParam("commands", "bytes"), WhitelistParam("inputs", "bytes[]"), WhitelistParam("deadline", "uint256")),
+        upgradeable = false,
+    ),
+    WhitelistEntry(
+        chainId = 1L,
         contract = AAVE_POOL.lowercase(),
         selector = "0x617ba037",
         signature = "supply(address,uint256,address,uint16)",
@@ -410,7 +423,7 @@ private val APPROVED_ENTRIES = listOf(
  * The review the app builds for the call [calldata] to [to] on Ethereum, from a legacy transaction signed by [UR_SIGNER]: the real
  * [EvmReviewBuilder] with the approved entries above (Aave is an upgradeable proxy, so the owner has chosen to warn and confirm), so its rows, fee, warnings and Recipient row are the ones the sign flow shows.
  */
-internal fun realReviewOf(to: String, calldata: String): Review {
+internal fun realReviewOf(to: String, calldata: String, from: String = UR_SIGNER): Review {
     val tx = UnsignedTx(
         type = TxType.LEGACY_EIP155,
         chainId = BigInteger.ONE,
@@ -438,7 +451,7 @@ internal fun realReviewOf(to: String, calldata: String): Review {
         { data, params -> AbiDecoder.decode(data, params) },
         ProxyPolicy.WARN_AND_CONFIRM,
     )
-    val result = builder.review(EvmRequestParser.parsedOf(request), UR_SIGNER)
+    val result = builder.review(EvmRequestParser.parsedOf(request), from)
     return (result as? EvmReviewResult.Ok ?: error("the sample is refused: ${(result as? EvmReviewResult.Refused)?.reason}")).review
 }
 
