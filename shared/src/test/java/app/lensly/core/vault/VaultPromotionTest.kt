@@ -677,6 +677,27 @@ class VaultPromotionTest {
         decoy.key.fill(0)
     }
 
+    /**
+     * A claim that fails before its mark is written is not left to the next unlock either: the claim is run again over a record damaged in
+     * between. The vault is erased instead. Here the claim fails at its first write, a spare that cannot be renamed onto the record.
+     */
+    @Test
+    fun aClaimThatFailsBeforeItsMarkErasesTheVaultSoNoLaterUnlockClaimsAgain() {
+        create(P1)
+        val real = unlocked(P1)
+        val decoy = setDuress(real, P2)
+        real.close()
+        // A folder stands where the claimed record goes, so the spare cannot be renamed onto it and the claim throws before its mark.
+        val record = File(layout.vaultRecords, VaultRecordNames.fileName(decoy.key, "settings"))
+        record.delete()
+        record.mkdirs()
+
+        assertEquals(UnlockResult.Erased, attempt(P2))
+
+        assertFalse(vault.exists())
+        decoy.key.fill(0)
+    }
+
     /** The folder is synced while the claimed mark is in place, so the sync is the one that makes the mark durable. */
     @Test
     fun theFolderIsSyncedWithTheClaimedMarkInPlace() {
