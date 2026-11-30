@@ -1,0 +1,69 @@
+package app.lumio.btc
+
+import app.lensly.core.btc.BtcAccount
+import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.VaultLayout
+import app.lensly.core.vault.VaultSession
+import kotlin.test.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/** The highest used index of each Bitcoin account, the vault record that keeps it, and the window it sets. */
+class BtcUsedIndexesTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val session by lazy { VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it * 7 + 3).toByte() }) }
+
+    @Test
+    fun aWindowIsTheHighestUsedIndexAndTheGapAfterIt() {
+        assertEquals(BtcAccount.GAP_LIMIT, BtcUsed.NONE.window, "an account with no use keeps the gap from index 0")
+        assertEquals(20 + 1 + BtcAccount.GAP_LIMIT, BtcUsed(receive = 20).window)
+        assertEquals(25 + 1 + BtcAccount.GAP_LIMIT, BtcUsed(receive = 3, change = 25).window, "either chain counts")
+    }
+
+    @Test
+    fun aMissingRecordReadsAsNoIndexForAnyAccount() {
+        assertEquals(emptyMap<String, BtcUsed>(), BtcUsedIndexes.read(session))
+    }
+
+    @Test
+    fun aRecordThatDoesNotParseReadsAsNoIndexForAnyAccount() {
+        session.putVaultRecord(BtcUsedIndexes.RECORD, "not a record".encodeToByteArray())
+
+        assertEquals(emptyMap<String, BtcUsed>(), BtcUsedIndexes.read(session))
+    }
+
+    @Test
+    fun aRaisedIndexIsStoredAndHeldWhenTheVaultOpensAgain() {
+        BtcUsedIndexes(session).raise("wallet-1_MAINNET", BtcUsed(receive = 20, change = 3))
+
+        assertEquals(mapOf("wallet-1_MAINNET" to BtcUsed(receive = 20, change = 3)), BtcUsedIndexes.read(session))
+
+        // A reopened vault holds the stored index, so a scan that reads less keeps it.
+        BtcUsedIndexes(session).raise("wallet-1_MAINNET", BtcUsed(receive = 5))
+
+        assertEquals(BtcUsed(receive = 20, change = 3), BtcUsedIndexes.read(session)["wallet-1_MAINNET"])
+    }
+
+    @Test
+    fun aRaiseNeverLowersAChainAndRaisesTheOther() {
+        val used = BtcUsedIndexes(session)
+        used.raise("wallet-1_MAINNET", BtcUsed(receive = 20))
+        used.raise("wallet-1_MAINNET", BtcUsed(receive = 5, change = 9))
+
+        assertEquals(BtcUsed(receive = 20, change = 9), BtcUsedIndexes.read(session)["wallet-1_MAINNET"])
+    }
+
+    @Test
+    fun retainDropsTheAccountsThatAreNoLongerPaired() {
+        val used = BtcUsedIndexes(session)
+        used.raise("wallet-1_MAINNET", BtcUsed(receive = 20))
+        used.raise("wallet-2_MAINNET", BtcUsed(change = 4))
+
+        used.retain(setOf("wallet-1_MAINNET"))
+
+        assertEquals(mapOf("wallet-1_MAINNET" to BtcUsed(receive = 20)), BtcUsedIndexes.read(session))
+    }
+}

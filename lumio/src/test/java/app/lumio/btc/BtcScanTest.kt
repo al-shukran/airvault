@@ -3,6 +3,9 @@ package app.lumio.btc
 import app.lensly.core.btc.BtcAccount
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
+import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.VaultLayout
+import app.lensly.core.vault.VaultSession
 import app.lumio.data.FakeClock
 import app.lumio.data.FakeKvDao
 import app.lumio.data.MonotonicClock
@@ -46,7 +49,9 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.After
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /** The chain tip that the fake Electrum server reports, apart from the 850000 of the fake Esplora. */
 private const val ELECTRUM_TIP = 850_123L
@@ -62,6 +67,14 @@ class BtcScanTest {
     private val second = FakeEsplora()
     private val serverA = MockWebServer()
     private val serverB = MockWebServer()
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val session by lazy { VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it * 7 + 3).toByte() }) }
+
+    /** A store over a fresh cache whose highest used indexes are kept in the vault of [session]. */
+    private fun storeOf() = BtcStore(Cache(FakeKvDao(), CacheKeys(ByteArray(32) { 1 }, ByteArray(32) { 2 }), FakeClock(1_000L)), BtcUsedIndexes(session))
 
     @Before
     fun start() {
@@ -117,6 +130,19 @@ class BtcScanTest {
         assertTrue(asked in 41..60, "the scan asked for $asked addresses")
         assertEquals((1..steps.size).toList(), steps.sorted(), "each address asked for is reported once, as the scan goes")
         assertTrue(first.statsRequests().isNotEmpty() && second.statsRequests().isNotEmpty(), "the two servers share the requests")
+    }
+
+    @Test
+    fun aScanReportsTheHighestIndexUsedOnEachChain() = runBlocking {
+        fund(sats = 120_000L)
+        // Receive index 2 is used past the unused index 1, so the walk reaches it, and the highest receive index is 2.
+        for (server in listOf(first, second)) {
+            server.stats[account.receiveAddress(2)] = addressJson(chain = side(fundedSum = 1_000L, fundedCount = 1, txCount = 1))
+        }
+
+        val snapshot = scanAccount(ref, this.scheduler(), Priority.VISIBLE, nowMs = 5_000L)
+
+        assertEquals(BtcUsed(receive = 2, change = BtcUsed.NO_INDEX), snapshot.highestUsed)
     }
 
     @Test
@@ -183,7 +209,7 @@ class BtcScanTest {
             server.stats[account.receiveAddress(2)] = addressJson(chain = side(fundedSum = 30_000L, fundedCount = 1, txCount = 1))
             server.failing += account.receiveAddress(4)
         }
-        val store = BtcStore(Cache(FakeKvDao(), CacheKeys(ByteArray(32) { 1 }, ByteArray(32) { 2 }), FakeClock(1_000L)))
+        val store = storeOf()
         val job = QueuedJob(1L, ScanJob("wallet-1", ref.account.network.networkId(), ref.key, Priority.VISIBLE))
 
         assertFailsWith<ProviderError.Transient> {
@@ -204,7 +230,7 @@ class BtcScanTest {
             server.stats[account.receiveAddress(0)] = addressJson(chain = side(fundedSum = 120_000L, fundedCount = 1, txCount = 1))
             server.stats[account.receiveAddress(2)] = addressJson(chain = side(fundedSum = 30_000L, fundedCount = 1, txCount = 1))
         }
-        val store = BtcStore(Cache(FakeKvDao(), CacheKeys(ByteArray(32) { 1 }, ByteArray(32) { 2 }), FakeClock(1_000L)))
+        val store = storeOf()
         val job = QueuedJob(1L, ScanJob("wallet-1", ref.account.network.networkId(), ref.key, Priority.VISIBLE))
         scanJob(job, listOf(ref), scheduler(), store, AddressStatsCache(), nowMs = { 1_000L }, step = {})
 
@@ -239,7 +265,7 @@ class BtcScanTest {
     fun aFailedUtxoReadKeepsTheStoredUtxos() = runBlocking {
         // The complete scan reads the balance and one unspent output of address 0. Then only the UTXO requests of that address fail.
         fund(sats = 120_000L)
-        val store = BtcStore(Cache(FakeKvDao(), CacheKeys(ByteArray(32) { 1 }, ByteArray(32) { 2 }), FakeClock(1_000L)))
+        val store = storeOf()
         val job = QueuedJob(1L, ScanJob("wallet-1", ref.account.network.networkId(), ref.key, Priority.VISIBLE))
         scanJob(job, listOf(ref), this.scheduler(), store, AddressStatsCache(), nowMs = { 1_000L }, step = {})
         val stored = store.snapshot(ref.key)
@@ -261,7 +287,7 @@ class BtcScanTest {
         for (server in listOf(first, second)) {
             server.stats[account.receiveAddress(0)] = addressJson(chain = side(fundedSum = 120_000L, fundedCount = 1, txCount = 1))
         }
-        val store = BtcStore(Cache(FakeKvDao(), CacheKeys(ByteArray(32) { 1 }, ByteArray(32) { 2 }), FakeClock(1_000L)))
+        val store = storeOf()
         val job = QueuedJob(1L, ScanJob("wallet-1", ref.account.network.networkId(), ref.key, Priority.VISIBLE))
         scanJob(job, listOf(ref), this.scheduler(), store, AddressStatsCache(), nowMs = { 1_000L }, step = {})
 

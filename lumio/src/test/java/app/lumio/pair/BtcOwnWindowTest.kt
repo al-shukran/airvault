@@ -1,0 +1,128 @@
+package app.lumio.pair
+
+import app.lensly.app.addressKeyOf
+import app.lensly.core.btc.BtcAccount
+import app.lensly.core.btc.BtcNetwork
+import app.lensly.core.btc.ScriptType
+import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.VaultLayout
+import app.lensly.core.vault.VaultSession
+import app.lumio.btc.BtcAccountRef
+import app.lumio.btc.BtcSnapshot
+import app.lumio.btc.BtcStore
+import app.lumio.btc.BtcUsed
+import app.lumio.btc.BtcUsedIndexes
+import app.lumio.data.FakeClock
+import app.lumio.data.FakeKvDao
+import app.lumio.data.cache.Cache
+import app.lumio.data.cache.CacheKeys
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/**
+ * The Bitcoin addresses that a paired wallet recognises as its own. An account recognises its addresses out to its highest used index and the gap
+ * after it. A vault with no record recognises only the gap from index 0, as Lumio 1.1.0 did.
+ */
+class BtcOwnWindowTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val session by lazy { VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it * 7 + 3).toByte() }) }
+    private val used by lazy { BtcUsedIndexes(session) }
+    private val bitcoin = PairFixtures.account(PairFixtures.seed, BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT)
+
+    /** Pairs [bitcoin] as "Cold storage" and returns the id of its wallet. */
+    private fun pair(): String = PairedWallets.save(
+        session,
+        PairFixtures.payloadOf(listOf(PairFixtures.bitcoinAccount(bitcoin, "Cold storage"))),
+        nowMs = 100L,
+    ).id
+
+    /** The name that the paired wallets give [address], or null when they do not recognise it as one of their own. */
+    private fun nameOf(address: String): String? = ownAccountsOf(PairedWallets.list(session))[addressKeyOf(address)]?.displayName
+
+    /** Stores a scan of [bitcoin] in wallet [walletId] that found [highest] in use, through the store a scan writes to. */
+    private fun scanFound(walletId: String, highest: BtcUsed) {
+        val cache = Cache(FakeKvDao(), CacheKeys(ByteArray(32) { 1 }, ByteArray(32) { 2 }), FakeClock(1_000L))
+        val ref = BtcAccountRef(walletId, bitcoin)
+        runBlocking {
+            BtcStore(cache, used).save(
+                BtcSnapshot(
+                    key = ref.key,
+                    identity = bitcoin.receiveAddress(0),
+                    scannedAtMs = 1_000L,
+                    tipHeight = 1L,
+                    confirmedSats = 0L,
+                    unconfirmedSats = 0L,
+                    nextReceiveIndex = 0,
+                    utxos = emptyList(),
+                    transactions = emptyList(),
+                    highestUsed = highest,
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun aReceiveAddressPastTheGapIsRecognisedOnceTheAccountHasUsedTheIndexBeforeIt() {
+        val walletId = pair()
+        assertNull(nameOf(bitcoin.receiveAddress(25)))
+
+        scanFound(walletId, BtcUsed(receive = 20))
+
+        assertEquals("Cold storage", nameOf(bitcoin.receiveAddress(25)))
+        assertEquals("the last index of the gap after 20", "Cold storage", nameOf(bitcoin.receiveAddress(40)))
+        assertNull(nameOf(bitcoin.receiveAddress(41)))
+    }
+
+    @Test
+    fun aChangeAddressPastTheGapIsRecognisedToo() {
+        val walletId = pair()
+
+        scanFound(walletId, BtcUsed(change = 20))
+
+        assertEquals("Cold storage", nameOf(bitcoin.changeAddress(25)))
+        assertNull(nameOf(bitcoin.changeAddress(41)))
+    }
+
+    @Test
+    fun anAddressThatAnotherWalletOwnsStaysForeign() {
+        val walletId = pair()
+        scanFound(walletId, BtcUsed(receive = 20, change = 20))
+        val other = PairFixtures.account(PairFixtures.otherSeed, BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT)
+
+        assertNull(nameOf(other.receiveAddress(25)))
+        assertNull(nameOf(other.changeAddress(25)))
+    }
+
+    @Test
+    fun aVaultWithNoRecordRecognisesTheGapFromIndexZeroAsLumio11Did() {
+        pair()
+
+        assertEquals(emptyMap<String, BtcUsed>(), BtcUsedIndexes.read(session))
+        assertEquals("Cold storage", nameOf(bitcoin.receiveAddress(BtcAccount.GAP_LIMIT - 1)))
+        assertEquals("Cold storage", nameOf(bitcoin.changeAddress(BtcAccount.GAP_LIMIT - 1)))
+        assertNull(nameOf(bitcoin.receiveAddress(BtcAccount.GAP_LIMIT)))
+        assertNull(nameOf(bitcoin.changeAddress(BtcAccount.GAP_LIMIT)))
+    }
+
+    @Test
+    fun aScanThatRaisesAnIndexRefreshesTheWalletListAndDerivesOnceForTheNewWindow() {
+        val walletId = pair()
+        PairedWallets.list(session)
+        val before = BtcAddressKeys.derivations
+        repeat(3) { PairedWallets.list(session) }
+        assertEquals("a read that finds nothing new derives nothing", 0, BtcAddressKeys.derivations - before)
+
+        scanFound(walletId, BtcUsed(receive = 20))
+
+        assertEquals("Cold storage", nameOf(bitcoin.receiveAddress(25)))
+        assertEquals("the new window is derived once for the account", 1, BtcAddressKeys.derivations - before)
+        repeat(3) { PairedWallets.list(session) }
+        assertEquals("a later read derives nothing more", 1, BtcAddressKeys.derivations - before)
+    }
+}

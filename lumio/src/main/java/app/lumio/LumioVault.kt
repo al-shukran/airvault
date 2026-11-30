@@ -4,6 +4,7 @@ import app.lensly.app.SessionAttachment
 import app.lensly.core.vault.VaultSession
 import app.lumio.btc.AddressStatsCache
 import app.lumio.btc.BtcStore
+import app.lumio.btc.BtcUsedIndexes
 import app.lumio.data.Clock
 import app.lumio.data.WallClock
 import app.lumio.data.cache.Cache
@@ -58,8 +59,11 @@ class LumioVault(
     /** The address readings that this session's scans, transaction feed and sends have taken. Memory only, and it goes with the vault. */
     val addressStats = AddressStatsCache()
 
+    /** The highest used index of each paired Bitcoin account, read as the vault opens. [store] raises it as the scans find more. */
+    internal val usedIndexes = BtcUsedIndexes(session)
+
     /** The last known balances, read from the cache. */
-    val store: BtcStore = BtcStore(cache)
+    val store: BtcStore = BtcStore(cache, usedIndexes)
 
     @Volatile
     private var providerConfigs: Map<String, ProviderConfig> = ProviderConfigStore(session).load()

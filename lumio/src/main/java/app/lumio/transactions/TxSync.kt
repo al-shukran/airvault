@@ -36,7 +36,7 @@ object TxSync {
         for (ref in plan.btc) {
             val net = ref.account.network.networkId()
             attempt {
-                scanAccount(
+                val scanned = scanAccount(
                     ref = ref,
                     scheduler = app.scheduler,
                     priority = Priority.VISIBLE,
@@ -50,6 +50,8 @@ object TxSync {
                         onStored()
                     },
                 )
+                // The addresses this scan turned up are recognised from now on, as a balance scan's are (see BtcStore.save).
+                vault.usedIndexes.raise(ref.key, scanned.highestUsed)
             }
             onStored()
         }

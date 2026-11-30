@@ -69,6 +69,8 @@ internal object VaultRecordNames {
         "lumio-providers" to 1024, "lumio-transaction-settings" to 1024,
         // Lists that the owner grows: dozens of entries.
         "address-book" to 4096, "lumio-address-books" to 4096, "lumio-custom-tokens" to 4096, "lumio-watchlist" to 4096,
+        // One entry of about 100 bytes for each Bitcoin account that a wallet pairs, up to eight a wallet.
+        "lumio-btc-used" to 4096,
         // Caches that hold one read of about 200 bytes for every address of every paired wallet on every chain.
         "lumio-balance-cache" to 16384, "lumio-native-balance-cache" to 16384, "lumio-token-balances" to 16384,
     )

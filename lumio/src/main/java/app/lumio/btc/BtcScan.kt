@@ -233,6 +233,10 @@ suspend fun scanAccount(
                 )
                 .take(RECENT_TX_COUNT),
             addresses = used.map { it.address },
+            highestUsed = BtcUsed(
+                receive = receiveUsed.maxOfOrNull { it.index } ?: BtcUsed.NO_INDEX,
+                change = changeUsed.maxOfOrNull { it.index } ?: BtcUsed.NO_INDEX,
+            ),
         )
     }
     // Electrum reads the walk and the unspent outputs when it can. An account that it fails to read is read from Esplora below.
