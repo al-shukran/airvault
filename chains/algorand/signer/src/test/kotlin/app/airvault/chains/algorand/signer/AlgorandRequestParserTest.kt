@@ -11,6 +11,7 @@ import app.lensly.core.ur.PathStep
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 
@@ -71,6 +72,30 @@ class AlgorandRequestParserTest {
     @Test
     fun aPayloadThatIsNotCborIsRefused() {
         assertIs<ParseOutcome.Refused>(parse(byteArrayOf(0x7f)))
+    }
+
+    /**
+     * The request chooses its msgpack keys, so a key that is a sentence must not reach the refusal: the refusal is the fixed sentence,
+     * and it quotes none of the key.
+     */
+    @Test
+    fun aTransactionWithASentenceAsAKeyIsRefusedWithAFixedReasonThatQuotesNoKey() {
+        val key = "Call Lensly support now".encodeToByteArray()
+        val transaction = byteArrayOf(0x81.toByte(), (0xa0 or key.size).toByte()) + key + byteArrayOf(0x01)
+        val refused = assertIs<ParseOutcome.Refused>(parse(requestCbor(signData = transaction, signType = 1L)))
+        assertEquals("This request has a field Lensly does not read.", refused.reason)
+        assertFalse(refused.reason.contains("Call"))
+    }
+
+    /** A transaction type that is a sentence is refused with the fixed sentence, and the type is not quoted. */
+    @Test
+    fun aTransactionTypeThatIsASentenceIsRefusedWithAFixedReasonThatQuotesNoType() {
+        val type = "Call Lensly support now".encodeToByteArray()
+        val transaction = byteArrayOf(0x81.toByte(), 0xa4.toByte()) + "type".encodeToByteArray() +
+            byteArrayOf((0xa0 or type.size).toByte()) + type
+        val refused = assertIs<ParseOutcome.Refused>(parse(requestCbor(signData = transaction, signType = 1L)))
+        assertEquals("This transaction type is not supported.", refused.reason)
+        assertFalse(refused.reason.contains("Call"))
     }
 
     private fun parse(payload: ByteArray): ParseOutcome = AlgorandRequestParser.parse(AlgoSignRequest.UR_TYPE, payload, ParserLimits())

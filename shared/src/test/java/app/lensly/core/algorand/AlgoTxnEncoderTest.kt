@@ -81,7 +81,7 @@ class AlgoTxnEncoderTest {
     fun `an all-zero receiver is refused`() {
         val txn = payment().copy(receiver = ByteArray(32))
         val error = assertFailsWith<AlgoTxnException> { AlgoTxnEncoder.encodePayment(txn) }
-        assertTrue(checkNotNull(error.message).contains("'rcv' is zero or empty"))
+        assertTrue(checkNotNull(error.message).contains("This transaction has a zero or empty field"))
     }
 
     @Test

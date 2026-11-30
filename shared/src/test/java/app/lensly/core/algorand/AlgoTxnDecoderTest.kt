@@ -160,14 +160,14 @@ class AlgoTxnDecoderTest {
 
     @Test
     fun `application call from the SDK is refused`() {
-        assertRefused(AlgoTxnVectors.refused("appl_noop"), "unsupported field 'apid'")
+        assertRefused(AlgoTxnVectors.refused("appl_noop"), "This request has a field Lensly does not read.")
     }
 
     @Test
     fun `refused SDK encodings with a zero value are refused`() {
-        assertRefused(AlgoTxnVectors.refused("zero_amount_present"), "'amt' is zero or empty")
-        assertRefused(AlgoTxnVectors.refused("zero_address_present"), "'close' is zero or empty")
-        assertRefused(AlgoTxnVectors.refused("empty_note_present"), "'note' is zero or empty")
+        assertRefused(AlgoTxnVectors.refused("zero_amount_present"), "This transaction has a zero or empty field")
+        assertRefused(AlgoTxnVectors.refused("zero_address_present"), "This transaction has a zero or empty field")
+        assertRefused(AlgoTxnVectors.refused("empty_note_present"), "This transaction has a zero or empty field")
     }
 
     @Test
@@ -179,27 +179,27 @@ class AlgoTxnDecoderTest {
 
     @Test
     fun `an application call with only header fields is refused by its type`() {
-        assertRefused(paymentWith("type" to str("appl"), "rcv" to null, "amt" to null), "transaction type 'appl'")
+        assertRefused(paymentWith("type" to str("appl"), "rcv" to null, "amt" to null), "This transaction type is not supported.")
     }
 
     @Test
     fun `transaction types other than pay and axfer are refused`() {
         for (type in listOf("keyreg", "acfg", "afrz", "stpf", "hb")) {
-            assertRefused(paymentWith("type" to str(type)), "transaction type '$type' cannot be reviewed")
+            assertRefused(paymentWith("type" to str(type)), "This transaction type is not supported.")
         }
     }
 
     @Test
     fun `integers that are not in the shortest encoding are refused`() {
-        assertRefused(paymentWith("fee" to byteArrayOf(0xcc.toByte(), 5)), "'fee' is not canonical")
-        assertRefused(paymentWith("fee" to byteArrayOf(0xcd.toByte(), 0, 0xff.toByte())), "'fee' is not canonical")
+        assertRefused(paymentWith("fee" to byteArrayOf(0xcc.toByte(), 5)), "not in its shortest form")
+        assertRefused(paymentWith("fee" to byteArrayOf(0xcd.toByte(), 0, 0xff.toByte())), "not in its shortest form")
         assertRefused(
             paymentWith("fv" to byteArrayOf(0xce.toByte(), 0, 0, 0xff.toByte(), 0xff.toByte())),
-            "'fv' is not canonical",
+            "not in its shortest form",
         )
         assertRefused(
             paymentWith("amt" to byteArrayOf(0xcf.toByte()) + ByteArray(4) + ByteArray(4) { 0xff.toByte() }),
-            "'amt' is not canonical",
+            "not in its shortest form",
         )
     }
 
@@ -207,32 +207,32 @@ class AlgoTxnDecoderTest {
     fun `strings, binary data and maps with a longer header than needed are refused`() {
         assertRefused(
             paymentWith("gen" to byteArrayOf(0xd9.toByte(), 3, 'a'.code.toByte(), 'b'.code.toByte(), 'c'.code.toByte())),
-            "'gen' is not canonical",
+            "not in its shortest form",
         )
-        assertRefused(paymentWith("snd" to byteArrayOf(0xc5.toByte(), 0, 32) + KEY_A), "'snd' is not canonical")
+        assertRefused(paymentWith("snd" to byteArrayOf(0xc5.toByte(), 0, 32) + KEY_A), "not in its shortest form")
         val sorted = paymentFields().toList().sortedBy { it.first }
         assertRefused(byteArrayOf(0xde.toByte(), 0, sorted.size.toByte()) + encodedEntries(sorted), "map is not canonical")
     }
 
     @Test
     fun `signed, negative, float, boolean and array values are refused`() {
-        assertRefused(paymentWith("fee" to byteArrayOf(0xd0.toByte(), 5)), "'fee' must be an unsigned integer")
-        assertRefused(paymentWith("fee" to byteArrayOf(0xff.toByte())), "'fee' must be an unsigned integer")
-        assertRefused(paymentWith("fee" to byteArrayOf(0xcb.toByte()) + ByteArray(8)), "'fee' must be an unsigned integer")
-        assertRefused(paymentWith("amt" to byteArrayOf(0xc3.toByte())), "'amt' must be an unsigned integer")
-        assertRefused(paymentWith("fee" to byteArrayOf(0x91.toByte(), 5)), "'fee' must be an unsigned integer")
+        assertRefused(paymentWith("fee" to byteArrayOf(0xd0.toByte(), 5)), "This transaction has a value of the wrong type.")
+        assertRefused(paymentWith("fee" to byteArrayOf(0xff.toByte())), "This transaction has a value of the wrong type.")
+        assertRefused(paymentWith("fee" to byteArrayOf(0xcb.toByte()) + ByteArray(8)), "This transaction has a value of the wrong type.")
+        assertRefused(paymentWith("amt" to byteArrayOf(0xc3.toByte())), "This transaction has a value of the wrong type.")
+        assertRefused(paymentWith("fee" to byteArrayOf(0x91.toByte(), 5)), "This transaction has a value of the wrong type.")
     }
 
     @Test
     fun `zero and empty values written out are refused`() {
-        assertRefused(paymentWith("amt" to uint(0)), "'amt' is zero or empty")
-        assertRefused(paymentWith("fee" to uint(0)), "'fee' is zero or empty")
-        assertRefused(paymentWith("rcv" to bin(ByteArray(32))), "'rcv' is zero or empty")
-        assertRefused(paymentWith("close" to bin(ByteArray(32))), "'close' is zero or empty")
-        assertRefused(paymentWith("note" to bin(ByteArray(0))), "'note' is zero or empty")
-        assertRefused(paymentWith("gen" to str("")), "'gen' is zero or empty")
-        assertRefused(assetWith("aamt" to uint(0)), "'aamt' is zero or empty")
-        assertRefused(assetWith("arcv" to bin(ByteArray(32))), "'arcv' is zero or empty")
+        assertRefused(paymentWith("amt" to uint(0)), "This transaction has a zero or empty field")
+        assertRefused(paymentWith("fee" to uint(0)), "This transaction has a zero or empty field")
+        assertRefused(paymentWith("rcv" to bin(ByteArray(32))), "This transaction has a zero or empty field")
+        assertRefused(paymentWith("close" to bin(ByteArray(32))), "This transaction has a zero or empty field")
+        assertRefused(paymentWith("note" to bin(ByteArray(0))), "This transaction has a zero or empty field")
+        assertRefused(paymentWith("gen" to str("")), "This transaction has a zero or empty field")
+        assertRefused(assetWith("aamt" to uint(0)), "This transaction has a zero or empty field")
+        assertRefused(assetWith("arcv" to bin(ByteArray(32))), "This transaction has a zero or empty field")
     }
 
     @Test
@@ -241,7 +241,7 @@ class AlgoTxnDecoderTest {
         assertRefused(paymentWith("snd" to null), "missing required field 'snd'")
         assertRefused(paymentWith("fv" to null), "missing required field 'fv'")
         assertRefused(paymentWith("lv" to null), "missing required field 'lv'")
-        assertRefused(paymentWith("lv" to uint(0)), "'lv' is zero or empty")
+        assertRefused(paymentWith("lv" to uint(0)), "This transaction has a zero or empty field")
         assertRefused(paymentWith("gh" to null), "missing required field 'gh'")
         assertRefused(paymentWith("rcv" to null), "missing required field 'rcv'")
         assertRefused(assetWith("xaid" to null), "missing required field 'xaid'")
@@ -250,18 +250,18 @@ class AlgoTxnDecoderTest {
 
     @Test
     fun `fields that another transaction type uses are refused`() {
-        assertRefused(paymentWith("aamt" to uint(5)), "field 'aamt' is not used by pay transactions")
-        assertRefused(assetWith("amt" to uint(5)), "field 'amt' is not used by axfer transactions")
+        assertRefused(paymentWith("aamt" to uint(5)), "This transaction has a field its type does not use.")
+        assertRefused(assetWith("amt" to uint(5)), "This transaction has a field its type does not use.")
     }
 
     @Test
     fun `unknown fields are refused`() {
-        assertRefused(paymentWith("foo" to str("bar")), "unsupported field 'foo'")
+        assertRefused(paymentWith("foo" to str("bar")), "This request has a field Lensly does not read.")
     }
 
     @Test
     fun `genesis ID must be valid UTF-8`() {
-        assertRefused(paymentWith("gen" to byteArrayOf(0xa2.toByte(), 0xff.toByte(), 0x61)), "'gen' is not valid UTF-8")
+        assertRefused(paymentWith("gen" to byteArrayOf(0xa2.toByte(), 0xff.toByte(), 0x61)), "This transaction has text that is not valid UTF-8.")
     }
 
     @Test
@@ -285,20 +285,20 @@ class AlgoTxnDecoderTest {
     fun `note of 1024 bytes is accepted and 1025 is refused`() {
         val accepted = AlgoTxnDecoder.decode(paymentWith("note" to bin(ByteArray(1024) { 0x41 })))
         assertEquals(1024, (accepted as Payment).note.size)
-        assertRefused(paymentWith("note" to bin(ByteArray(1025) { 0x41 })), "'note' is 1025 bytes; the limit is 1024")
+        assertRefused(paymentWith("note" to bin(ByteArray(1025) { 0x41 })), "This transaction has a value longer than its limit.")
     }
 
     @Test
     fun `genesis ID of 128 bytes is accepted and 129 is refused`() {
         val accepted = AlgoTxnDecoder.decode(paymentWith("gen" to str("g".repeat(128))))
         assertEquals(128, (accepted as Payment).genesisId.length)
-        assertRefused(paymentWith("gen" to str("g".repeat(129))), "'gen' is 129 bytes; the limit is 128")
+        assertRefused(paymentWith("gen" to str("g".repeat(129))), "This transaction has a value longer than its limit.")
     }
 
     @Test
     fun `32-byte fields must be exactly 32 bytes`() {
-        assertRefused(paymentWith("rekey" to bin(ByteArray(31) { 1 })), "'rekey' is 31 bytes; it must be 32")
-        assertRefused(paymentWith("lx" to bin(ByteArray(33) { 1 })), "'lx' is 33 bytes; the limit is 32")
+        assertRefused(paymentWith("rekey" to bin(ByteArray(31) { 1 })), "This transaction has a field of the wrong length.")
+        assertRefused(paymentWith("lx" to bin(ByteArray(33) { 1 })), "This transaction has a value longer than its limit.")
     }
 
     @Test
