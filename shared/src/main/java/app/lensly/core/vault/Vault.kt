@@ -120,6 +120,9 @@ class VaultAuthRequiredException(message: String, cause: Throwable? = null) : Va
 /** Android deleted the hardware key, because the screen lock was removed or changed. The vault cannot be opened any more. */
 class VaultKeyInvalidatedException(message: String, cause: Throwable? = null) : VaultException(message, cause)
 
+/** What the promotion marker records for a `unlock.bin`: nothing pending, a promotion pending, or one pending and claimed. */
+private enum class PromotionMarker { NONE, PENDING, CLAIMED }
+
 /** The promotion's new `unlock.bin` could not be put in place after the state named it. The next unlock does it (see [Vault.recoverPromotionLocked]). */
 private class PromotionUnfinishedException(cause: Throwable) : VaultException("The promoted vault key file is not in place yet.", cause)
 
@@ -574,6 +577,8 @@ class Vault constructor(
                             return CreateResult.DeviceUnsupported
                         }
                         writeAtomically(layout.vaultKey, keyFile)
+                        // The marker is random from the start, so a vault that never had a Duress Password holds one like any other.
+                        overwritePromotionMarker()
                         // The record folder starts with its full set of files, so a Decoy Vault never adds one.
                         writeRecordPlaceholders(vaultKey)
                         // The store starts with its full set of wallet folders, so it never shows an empty one.
@@ -690,15 +695,24 @@ class Vault constructor(
     }
 
     /**
-     * Writes the promotion marker as [text] and makes its rename and the new file's directory entry durable. The commit writes the digest
-     * of the new `unlock.bin` before anything changes, so a crash is found by the next unlock (see [recoverPromotionLocked] and
-     * [VaultLayout.promotionMarker]). A failure here stops the commit before the old file is touched. The claim writes the same marker
-     * with [CLAIMED_MARK] added (see [markClaimed]).
+     * Writes the promotion marker for the new `unlock.bin` with [digest] and makes its rename and the new file's directory entry durable. The
+     * commit writes it before anything changes, so a crash is found by the next unlock (see [recoverPromotionLocked] and
+     * [VaultLayout.promotionMarker]). A failure here stops the commit before the old file is touched. The claim writes the claimed marker
+     * for the same digest (see [markClaimed]).
      */
-    private fun writePromotionMarker(text: String) {
-        writeAtomically(layout.promotionMarker, text.toByteArray(Charsets.US_ASCII))
+    private fun writePromotionMarker(digest: String) = writeMarker(markerMac("pending", digest))
+
+    /** Writes [bytes] as the promotion marker, and makes the rename durable. */
+    private fun writeMarker(bytes: ByteArray) {
+        writeAtomically(layout.promotionMarker, bytes)
         syncMarkerFolder(layout.root)
     }
+
+    /**
+     * Overwrites the marker with fresh random bytes, durably, so that no promotion is pending. A file that is only ever overwritten never
+     * shows whether a promotion happened. Throws when the write fails, and then the marker stays as it was.
+     */
+    private fun overwritePromotionMarker() = writeMarker(ByteArray(MARKER_BYTES).also { random.nextBytes(it) })
 
     /**
      * Records in the marker that the promoted vault's records are claimed, durably, so no later unlock resets one. Returns false when the
@@ -708,7 +722,7 @@ class Vault constructor(
         val marker = layout.promotionMarker
         val committedAt = marker.lastModified()
         val written = try {
-            writePromotionMarker(markerText() + CLAIMED_MARK)
+            writeMarker(markerMac("claimed", inPlaceDigest()))
             true
         } catch (e: IOException) {
             false
@@ -719,10 +733,36 @@ class Vault constructor(
         return written
     }
 
-    /** Removes the marker of a commit that did not happen. Nothing is overwritten: the `unlock.bin` in place is still the vault's. */
-    private fun dropPromotionMarker() {
-        layout.promotionMarker.delete()
+    /**
+     * Overwrites the marker of a commit that did not happen. Nothing is removed: the `unlock.bin` in place is still the vault's. A failed
+     * overwrite is left to the next unlock, which finds the marker naming a temp file that is gone, and that matches nothing.
+     */
+    private fun dropPromotionMarker() = bestEffort { overwritePromotionMarker() }
+
+    /**
+     * The marker's content for [digest] under [label]: an HMAC in the Keystore of a domain-separated input, so the marker is random bytes to
+     * anyone without this device's key. A Keystore fault throws [VaultException].
+     */
+    private fun markerMac(label: String, digest: String): ByteArray =
+        keystore(MARKER_UNCHECKED) { keys.slotMac("lensly-promote-v1|$label|$digest".toByteArray(Charsets.US_ASCII)) }
+
+    /**
+     * What the marker says about the `unlock.bin` with [digest]: a promotion pending for it, a pending promotion that is claimed, or
+     * neither. A missing marker says neither. The comparison is constant time.
+     */
+    private fun markerState(digest: String): PromotionMarker {
+        val marker = layout.promotionMarker
+        if (!marker.isFile) return PromotionMarker.NONE
+        val bytes = readVaultFile(marker)
+        return when {
+            MessageDigest.isEqual(bytes, markerMac("pending", digest)) -> PromotionMarker.PENDING
+            MessageDigest.isEqual(bytes, markerMac("claimed", digest)) -> PromotionMarker.CLAIMED
+            else -> PromotionMarker.NONE
+        }
     }
+
+    /** The SHA-256 of the `unlock.bin` in place. */
+    private fun inPlaceDigest(): String = VaultKeyFile.digestOf(readVaultFile(layout.vaultKey))
 
     /** Overwrites and deletes the sealed Vault Key of biometric unlock, and deletes its Keystore key. Safe to run again. */
     private fun dropBiometricUnlock() {
@@ -743,16 +783,22 @@ class Vault constructor(
     private fun openSessionLocked(vaultKey: ByteArray, side: Int, finishPromotion: Boolean): VaultSession? {
         val session = VaultSession(layout, keys, vaultKey.copyOf(), side = side, pad = WalletPad(layout, keys, vaultKey, side))
         var unmarked = false
+        // Null when the marker cannot be read, and then the marker is left as it is.
+        val state = try {
+            promotionOf(session)
+        } catch (e: IOException) {
+            null
+        } catch (e: VaultException) {
+            null
+        }
         // A promoted decoy that a kill left without record files takes spares over before anything writes a record, so none is added.
-        if (finishPromotion) bestEffort {
-            if (isPromotedBy(session)) {
-                session.promotionPending = true
-                // Only the first unlock after the commit claims and resets. A marker that outlives it is not a reason to patch a record
-                // that has been damaged since: that record is unverifiable, as in any other vault.
-                if (!markerText().endsWith(CLAIMED_MARK)) {
-                    session.withKeyLocked { claimMissingRecords(it) }
-                    unmarked = !markClaimed()
-                }
+        if (finishPromotion && state != null && state != PromotionMarker.NONE) {
+            session.promotionPending = true
+            // Only the first unlock after the commit claims and resets. A marker that outlives it is not a reason to patch a record
+            // that has been damaged since: that record is unverifiable, as in any other vault.
+            if (state == PromotionMarker.PENDING) bestEffort {
+                session.withKeyLocked { claimMissingRecords(it) }
+                unmarked = !markClaimed()
             }
         }
         // Left unmarked, the next unlock would claim again over a record damaged since, so the vault is erased instead, as an unverifiable
@@ -762,6 +808,8 @@ class Vault constructor(
             eraseLocked()
             return null
         }
+        // Every unlock with no promotion pending refreshes the marker, so its age says nothing about the last promotion. A pending one is kept.
+        if (state == PromotionMarker.NONE) bestEffort { overwritePromotionMarker() }
         // The Review Record pool gets its first batch back when it is missing.
         bestEffort { session.ensureReviewPool() }
         // The wallet folders and the free-slot list are brought to the layout on every unlock.
@@ -773,7 +821,7 @@ class Vault constructor(
         PhotoStore.sealer.execute { bestEffort { repairPhotoFolders(layout) } }
         // The copies of a Duress Password that a kill cut short are made again, here and not at the decoy's unlock, which has no key for them.
         if (finishPromotion) bestEffort { resumePhotoCopies(session) }
-        if (finishPromotion) startPromotionCleanup(session)
+        if (session.promotionPending) startPromotionCleanup(session)
         return session
     }
 
@@ -847,7 +895,7 @@ class Vault constructor(
      * marker for the next unlock. [finishPromotionLocked] is idempotent.
      */
     private fun startPromotionCleanup(session: VaultSession) {
-        if (skipCleanupForTesting || !layout.promotionMarker.exists()) return
+        if (skipCleanupForTesting) return
         cleanup = cleanupScope.launch {
             mutex.withLock {
                 try {
@@ -863,9 +911,9 @@ class Vault constructor(
 
     /**
      * Finishes the promotion that [VaultLayout.promotionMarker] records, for the vault of [session]: everything that the promoted key does not
-     * own is turned into what a vault that never had a Duress Password holds, and then the marker goes. A marker that names a file other than
-     * the `unlock.bin` in place is from a commit that never happened, and only the marker goes. Without a marker this does nothing. Every
-     * step can be run again after a crash, and the marker goes last.
+     * own is turned into what a vault that never had a Duress Password holds, and then the marker is overwritten with random bytes. A marker
+     * that is not pending for the `unlock.bin` in place is from a commit that never happened, and nothing is done. Every step can be run
+     * again after a crash, and the marker is overwritten last.
      *
      * The old vault's wallets are released into the promoted vault's free-slot list, wallet by wallet, and their Keystore keys go. Its record
      * files become spares, the photo copies of the old vault that no promoted photo has a twin for are shredded, and the sealed Vault Key of
@@ -877,34 +925,28 @@ class Vault constructor(
      * @throws IOException or [VaultException] when a step fails, and then the marker stays.
      */
     private fun finishPromotionLocked(session: VaultSession) {
-        if (!isPromotedBy(session)) return
+        if (promotionOf(session) == PromotionMarker.NONE) return
         val marker = layout.promotionMarker
         purgeOldVault(session)
         shredTwinlessPhotos(layout, session.side)
         // The commit dropped the old vault's sealed key already, so this is the backstop for a drop that failed. A sealed key newer than the marker
         // was made by the promoted vault's owner after the commit, and it stays.
         if (File(layout.root, BiometricUnlock.BLOB_FILE_NAME).lastModified() <= marker.lastModified()) dropBiometricUnlock()
-        if (!marker.delete() && marker.exists()) throw VaultException("The promotion marker could not be removed.")
+        overwritePromotionMarker()
+        session.promotionPending = false
     }
 
-    /** The digest that the promotion marker names, without the mark that the records are claimed. */
-    private fun markedDigest(): String = markerText().removeSuffix(CLAIMED_MARK)
-
-    private fun markerText(): String = String(readVaultFile(layout.promotionMarker), Charsets.US_ASCII)
-
     /**
-     * True when a promotion left its marker and the vault of [session] is the one it made. A marker that names another `unlock.bin` is
-     * dropped. Only the vault that the promotion made opens the file, so no other key's files are ever taken for the old vault's.
+     * The promotion that the marker records for the vault of [session]: [PromotionMarker.PENDING] or [PromotionMarker.CLAIMED] when the
+     * marker holds the mark of the `unlock.bin` in place and the session owns that key, and [PromotionMarker.NONE] otherwise. Only the vault
+     * that the promotion made opens the file, so no other key's files are ever taken for the old vault's.
      */
-    private fun isPromotedBy(session: VaultSession): Boolean {
-        val marker = layout.promotionMarker
-        if (!marker.isFile) return false
+    private fun promotionOf(session: VaultSession): PromotionMarker {
         val keyFile = readVaultFile(layout.vaultKey)
-        if (VaultKeyFile.digestOf(keyFile) != markedDigest()) {
-            dropPromotionMarker()
-            return false
-        }
-        return session.withKeyLocked { key -> VaultKeyFile.ownerIndex(VaultKeyFile.decode(keyFile), key) >= 0 }
+        val state = markerState(VaultKeyFile.digestOf(keyFile))
+        if (state == PromotionMarker.NONE) return state
+        val owned = session.withKeyLocked { key -> VaultKeyFile.ownerIndex(VaultKeyFile.decode(keyFile), key) >= 0 }
+        return if (owned) state else PromotionMarker.NONE
     }
 
     /**
@@ -1695,21 +1737,24 @@ class Vault constructor(
      * @throws VaultException when the roll forward fails: the next unlock tries again, and nothing is erased meanwhile.
      */
     private fun recoverPromotionLocked(stateDigest: String) {
-        val marker = layout.promotionMarker
-        if (!marker.isFile) return
-        val named = markedDigest()
-        val inPlace = VaultKeyFile.digestOf(readVaultFile(layout.vaultKey))
-        if (inPlace == named) return
+        // Only a temp file is left to finish or undo. Without one the marker is not read, so a password check makes no Keystore call.
         val prefix = "${layout.vaultKey.name}."
-        val temp = layout.root.listFiles().orEmpty().firstOrNull { file ->
-            file.isFile && file.name.startsWith(prefix) && file.name.endsWith(".tmp") &&
+        val temps = layout.root.listFiles().orEmpty().filter { file -> file.isFile && file.name.startsWith(prefix) && file.name.endsWith(".tmp") }
+        if (temps.isEmpty()) return
+        val inPlace = inPlaceDigest()
+        if (markerState(inPlace) != PromotionMarker.NONE) return
+        // The marker holds no digest, so the temp file it names is the one whose digest the marker marks as pending.
+        val (temp, named) = temps.asSequence()
+            .mapNotNull { file ->
                 try {
-                    VaultKeyFile.digestOf(file.readBytes()) == named
+                    file to VaultKeyFile.digestOf(file.readBytes())
                 } catch (e: IOException) {
-                    false
+                    null
                 }
-        }
-        if (stateDigest == named && temp != null) {
+            }
+            .firstOrNull { (_, digest) -> markerState(digest) != PromotionMarker.NONE }
+            ?: return
+        if (stateDigest == named) {
             try {
                 rollForwardKeyFile(temp)
             } catch (e: IOException) {
@@ -1717,7 +1762,7 @@ class Vault constructor(
             }
         } else if (stateDigest == inPlace) {
             dropPromotionMarker()
-            temp?.delete()
+            temp.delete()
         }
     }
 
@@ -2028,7 +2073,8 @@ class Vault constructor(
         const val UNKNOWN_SECURITY_LEVEL = -1
         const val HARDWARE_FAILURE = "The vault's hardware key cannot unwrap the vault key."
         const val HEADER_UNVERIFIED = "The vault header does not verify."
-        const val CLAIMED_MARK = "+claimed"
+        const val MARKER_BYTES = 32
+        const val MARKER_UNCHECKED = "The promotion marker cannot be checked."
         const val CALIBRATION_PASSWORD = "lensly calibration"
         val SLOT_INFO = "lensly-vault-slot-v$VAULT_FORMAT_VERSION".toByteArray(Charsets.US_ASCII)
 

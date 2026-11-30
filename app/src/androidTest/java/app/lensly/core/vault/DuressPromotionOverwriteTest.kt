@@ -66,11 +66,7 @@ class DuressPromotionOverwriteTest {
         return (result as UnlockResult.Unlocked).session
     }
 
-    private fun awaitCleanup() {
-        val deadline = System.nanoTime() + 30_000_000_000L
-        while (layout.promotionMarker.exists() && System.nanoTime() < deadline) Thread.sleep(50)
-        assertFalse("the cleanup of the promotion finished", layout.promotionMarker.exists())
-    }
+    private fun awaitCleanup() = runBlocking { vault.awaitCleanup() }
 
     private fun filesBelow(dir: File): List<File> = dir.listFiles().orEmpty().flatMap { if (it.isDirectory) filesBelow(it) else listOf(it) }
 
