@@ -15,7 +15,7 @@ pub fn base_fee(signatures: u64, lamports_per_signature: u64) -> u64 {
 
 /// The priority fee in lamports: `units · micro_lamports_per_unit` micro-lamports, rounded up to a whole lamport and capped at `u64::MAX`.
 pub fn priority_fee(units: u64, micro_lamports_per_unit: u64) -> u64 {
-    cap(micro(units, micro_lamports_per_unit).div_ceil(MICRO_LAMPORTS_PER_LAMPORT))
+    cap(lamports_rounded_up(micro(units, micro_lamports_per_unit)))
 }
 
 /// The most the transaction can cost in fees: the base fee plus the priority fee, saturating at `u64::MAX`.
@@ -26,6 +26,13 @@ pub fn max_fee(signatures: u64, lamports_per_signature: u64, units: u64, micro_l
 /// The product of the units and the price, in micro-lamports. Both are `u64`, so the product fits in a u128.
 fn micro(units: u64, micro_lamports_per_unit: u64) -> u128 {
     u128::from(units) * u128::from(micro_lamports_per_unit)
+}
+
+/// `⌈micro_lamports / 1 000 000⌉`, the whole lamports the micro-lamports round up to, from the quotient and the remainder.
+/// `islands/lean/Ceilings.lean` proves it is the ceiling and never wraps, for every u128, and fails when this body changes (FS-658).
+fn lamports_rounded_up(micro_lamports: u128) -> u128 {
+    let (quotient, remainder) = (micro_lamports / MICRO_LAMPORTS_PER_LAMPORT, micro_lamports % MICRO_LAMPORTS_PER_LAMPORT);
+    quotient + u128::from(remainder != 0)
 }
 
 /// `value`, capped at `u64::MAX`.
@@ -69,6 +76,33 @@ mod proofs {
         let _ = priority_fee(units, micro_price);
         let _ = max_fee(signatures, lamports, units, micro_price);
     }
+
+    /// `lamports_rounded_up` replaced by its specification: some `q` with `x ≤ q · 10⁶ < x + 10⁶`, which only `⌈x / 10⁶⌉` satisfies.
+    /// The products are checked, so a `q` whose product wraps is never chosen; the real ceiling's product is below `x + 10⁶`, which fits
+    /// in u128 for every `x` the stub admits. `islands/lean/Ceilings.lean` proves that `lamports_rounded_up` returns the ceiling without
+    /// wrapping, for every u128, so what holds for the stub holds for the function (FS-658).
+    fn lamports_rounded_up_spec(micro_lamports: u128) -> u128 {
+        assert!(micro_lamports <= u128::MAX - MICRO_LAMPORTS_PER_LAMPORT);
+        let q: u128 = kani::any();
+        let product = q.checked_mul(MICRO_LAMPORTS_PER_LAMPORT);
+        kani::assume(product.is_some_and(|p| micro_lamports <= p && p < micro_lamports + MICRO_LAMPORTS_PER_LAMPORT));
+        q
+    }
+
+    /// SOL-POST-2, for every `units` and every price: the priority fee is `⌈units · price / 10⁶⌉`, capped at `u64::MAX`. Above the cap
+    /// it is the cap; at or below it, it is the ceiling.
+    #[kani::proof]
+    #[kani::stub(lamports_rounded_up, lamports_rounded_up_spec)]
+    fn priority_fee_is_the_capped_exact_ceiling() {
+        let (units, price): (u64, u64) = (kani::any(), kani::any());
+        let exact = u128::from(units) * u128::from(price);
+        let shown = u128::from(priority_fee(units, price));
+        if exact > CAP * MICRO_LAMPORTS_PER_LAMPORT {
+            assert_eq!(shown, CAP);
+        } else {
+            assert!(exact <= shown * MICRO_LAMPORTS_PER_LAMPORT && shown * MICRO_LAMPORTS_PER_LAMPORT < exact + MICRO_LAMPORTS_PER_LAMPORT);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -76,8 +110,8 @@ mod tests {
     use super::*;
 
     /// A differential check of the priority fee against the exact ceiling in u128, capped at `u64::MAX`, over seeded samples of every
-    /// magnitude and the edge values. It is the evidence for SOL-POST-2 (both bounds), where the Kani proofs do not finish in 60 minutes
-    /// (FS-658): tested, not machine-checked.
+    /// magnitude and the edge values. Supporting evidence: SOL-POST-2 is proved by `priority_fee_is_the_capped_exact_ceiling` with
+    /// `islands/lean/Ceilings.lean` (FS-658).
     #[test]
     fn priority_fee_equals_the_exact_capped_ceiling_over_seeded_samples() {
         let mut state: u64 = 0x9E37_79B9_7F4A_7C15;

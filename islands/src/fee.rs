@@ -69,6 +69,8 @@ fn in_share_domain(fee: i64, paid: i64) -> bool {
 }
 
 /// `⌈n / d⌉` for `d ≥ 1`, from the quotient and the remainder. Inside the money domain `n` is at most 2.1 · 10^18, so this fits in u64.
+/// `islands/lean/Ceilings.lean` proves it is the ceiling and never wraps, for every `n` and every `d ≥ 1`, and fails when this body
+/// changes (FS-658).
 fn ceil_div(n: u64, d: u64) -> u64 {
     let (quotient, remainder) = (n / d, n % d);
     quotient + u64::from(remainder != 0)
@@ -190,6 +192,45 @@ mod proofs {
         kani::assume(paid > 0);
         assert!((i128::from(s2) - i128::from(s1)) * i128::from(paid) >= 0);
     }
+
+    /// Whether `q` is `⌈n / d⌉`: `n ≤ q · d < n + d`, in u128, where neither side can wrap. For `d ≥ 1` exactly one `q` satisfies it.
+    fn is_ceiling(q: u64, n: u64, d: u64) -> bool {
+        let (product, n, d) = (u128::from(q) * u128::from(d), u128::from(n), u128::from(d));
+        n <= product && product < n + d
+    }
+
+    /// `ceil_div` replaced by its specification: it checks `d ≥ 1` at the call and returns some `q` that [`is_ceiling`]. Only the
+    /// ceiling satisfies that, and `islands/lean/Ceilings.lean` proves that `ceil_div` returns it without wrapping, for every `n` and
+    /// every `d ≥ 1`, so what holds for the stub holds for `ceil_div` (FS-658). Kani cannot check `ceil_div` itself: its 64-bit
+    /// divider does not finish in CBMC.
+    fn ceil_div_spec(n: u64, d: u64) -> u64 {
+        assert!(d >= 1);
+        let q: u64 = kani::any();
+        kani::assume(is_ceiling(q, n, d));
+        q
+    }
+
+    /// POST-5, for every input of the money domain: the rate shown is not negative and is `⌈10 · f / v⌉`.
+    #[kani::proof]
+    #[kani::stub(ceil_div, ceil_div_spec)]
+    fn shown_rate_is_the_exact_ceiling() {
+        let (fee, vsize): (i64, i64) = (kani::any(), kani::any());
+        kani::assume(in_rate_domain(fee, vsize));
+        let shown = fee_rate_tenths(fee, vsize);
+        assert!(shown >= 0);
+        assert!(is_ceiling(shown as u64, 10 * fee as u64, vsize as u64));
+    }
+
+    /// POST-6, for every input of the money domain: the share shown is not negative and is `⌈1000 · f / p⌉`.
+    #[kani::proof]
+    #[kani::stub(ceil_div, ceil_div_spec)]
+    fn shown_share_is_the_exact_ceiling() {
+        let (fee, paid): (i64, i64) = (kani::any(), kani::any());
+        kani::assume(in_share_domain(fee, paid));
+        let shown = fee_share_tenths(fee, paid);
+        assert!(shown >= 0);
+        assert!(is_ceiling(shown as u64, 1000 * fee as u64, paid as u64));
+    }
 }
 
 #[cfg(test)]
@@ -197,7 +238,8 @@ mod tests {
     use super::*;
 
     /// A differential check of the shown values against exact u128 ceilings, over seeded samples of the money domain and the edge values.
-    /// It is the evidence for the ceilings where a Kani harness does not finish in its time (FS-658): tested, not machine-checked.
+    /// Supporting evidence: the ceilings are proved by `shown_rate_is_the_exact_ceiling` and `shown_share_is_the_exact_ceiling` with
+    /// `islands/lean/Ceilings.lean` (FS-658).
     #[test]
     fn shown_tenths_equal_exact_ceilings_over_seeded_samples() {
         let mut state: u64 = 0x2545_F491_4F6C_DD1D;
@@ -228,8 +270,8 @@ mod tests {
         assert_eq!(fee_share_tenths(5, 0), i64::MAX);
     }
 
-    /// INV-5 and INV-6 over seeded samples at the limits: a fee that warns shows above its limit, `10 · rate` or `10 · share`. They follow
-    /// from the lower bounds of POST-5 and POST-6, which are tested here and not machine-checked (FS-658).
+    /// INV-5 and INV-6 over seeded samples at the limits: a fee that warns shows above its limit, `10 · rate` or `10 · share`. Supporting
+    /// evidence: they follow from the lower bounds of POST-5 and POST-6 and the gap lemmas, which are proved (FS-658).
     #[test]
     fn warned_fees_show_above_their_limits_over_seeded_samples() {
         let mut state: u64 = 0x5851_F42D_4C95_7F2D;

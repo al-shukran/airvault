@@ -450,7 +450,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # Every Kani proof of the islands (islands/), the slow ones included. The pull request gate (ci.yml, `kani`) leaves out the harnesses
+  # Every Kani proof of the islands (islands/), the slow ones included, and the Lean proofs they build on (islands/lean/). The pull request gate (ci.yml, `kani`) leaves out the harnesses
   # listed in islands/kani-nightly.txt, so this job reruns them. It restores Kani by the key ci.yml uses and saves nothing: a cache
   # miss installs Kani for this run only. A scheduled run skips it when master has not changed, as it skips `build`.
   kani:
@@ -471,6 +471,9 @@ jobs:
             ~/.cargo/bin/cargo-kani
             ~/.cargo/bin/kani*
           key: kani-0.68.0-${{ runner.os }}
+
+      - name: Lean
+        run: scripts/ci/run-step.sh lean
 
       - name: Kani, every harness
         run: scripts/ci/run-step.sh kani-full

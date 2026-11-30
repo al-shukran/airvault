@@ -113,6 +113,12 @@ jobs:
             ~/.cargo/bin/kani*
           key: kani-0.68.0-${{ runner.os }}
 
+      # Lean 4 proves the ceilings that the FS-658 Kani proofs replace by their specification (islands/lean/). It runs with Kani, first,
+      # since it takes seconds.
+      - name: Lean
+        if: steps.kani-scope.outputs.islands == 'true'
+        run: scripts/ci/run-step.sh lean
+
       - name: Kani
         if: steps.kani-scope.outputs.islands == 'true'
         run: scripts/ci/run-step.sh kani
