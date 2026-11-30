@@ -703,12 +703,26 @@ class FailureStoreTest {
         val clock = FakeClock()
         open(dir).initialize(clock)
 
-        // A record this app would never write: the MAC is valid, but 1 ms is below the 1 s minimum.
-        val payload = dir.primary().readBytes().copyOfRange(0, payloadBytes)
-        ByteBuffer.wrap(payload).putLong(capOffset, 1L)
-        val record = payload + macOf(keys.failureMacKey(1L)!!, payload)
-        dir.primary().writeBytes(record)
-        dir.backup().writeBytes(record)
+        // A record with the production layout and a valid MAC for the given cap, so only the cap can refuse it.
+        fun recordWithCap(cap: Long): ByteArray {
+            val payload = dir.primary().readBytes().copyOfRange(0, FailureStore.PAYLOAD_SIZE)
+            ByteBuffer.wrap(payload).putLong(capOffset, cap)
+            val seq = ByteBuffer.wrap(payload).getLong(magic.size + 1)
+            return payload + macOf(keys.failureMacKey(seq)!!, payload)
+        }
+
+        // Control: the same record with an in-range cap is accepted, so the refusal below comes from the cap check.
+        val accepted = recordWithCap(FailureDelay.DEFAULT_CAP_MS)
+        dir.primary().writeBytes(accepted)
+        dir.backup().writeBytes(accepted)
+        val loaded = open(dir).load(clock)
+        assertEquals(0, loaded.failures)
+        assertEquals(FailureDelay.DEFAULT_CAP_MS, loaded.capMs)
+
+        // A record this app would never write: the MAC is valid, but 1 ms is below the 10 s minimum.
+        val outOfRange = recordWithCap(1L)
+        dir.primary().writeBytes(outOfRange)
+        dir.backup().writeBytes(outOfRange)
 
         // Neither copy verifies, so the cap is the strictest one allowed.
         val locked = open(dir).load(clock)

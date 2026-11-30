@@ -497,7 +497,8 @@ internal class FailureStore(
          * magic (4), version (1), seq (8), failures (4), wall (8), elapsed (8), cap (8), boot count (4), time served (8), erase count (4),
          * creation reading (8), creation boot count (4), full-cap flag (1), succeeded flag (1), reboot flag (1), key file digest (32, zeros for none).
          */
-        private const val PAYLOAD_SIZE = 4 + 1 + 8 + 4 + 8 + 8 + 8 + 4 + 8 + 4 + 8 + 4 + 1 + 1 + 1 + DIGEST_BYTES
+        // Internal so the tests build records with the production layout (#2044).
+        internal const val PAYLOAD_SIZE = 4 + 1 + 8 + 4 + 8 + 8 + 8 + 4 + 8 + 4 + 8 + 4 + 1 + 1 + 1 + DIGEST_BYTES
         private const val MAC_SIZE = 32
 
         private const val STATE_UNAVAILABLE = "The Failure Delay state could not be read or written through the Keystore."
