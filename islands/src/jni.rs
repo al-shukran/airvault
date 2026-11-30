@@ -230,12 +230,14 @@ const GET_BYTE_ARRAY_REGION: usize = 200;
 const GET_INT_ARRAY_REGION: usize = 203;
 const GET_LONG_ARRAY_REGION: usize = 204;
 const SET_LONG_ARRAY_REGION: usize = 212;
+const EXCEPTION_CHECK: usize = 228;
 
 type ArrayLengthFn = unsafe extern "system" fn(*mut c_void, *mut c_void) -> i32;
 type ByteArrayRegionFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, i32, *mut i8);
 type IntArrayRegionFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, i32, *mut i32);
 type LongArrayRegionFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, i32, *mut i64);
 type SetLongArrayRegionFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, i32, *const i64);
+type ExceptionCheckFn = unsafe extern "system" fn(*mut c_void) -> u8;
 
 /// The function in slot `index` of the JNI function table of `env`, as the function type `F`.
 ///
@@ -275,6 +277,10 @@ unsafe fn copy_longs(env: *mut c_void, array: *mut c_void) -> Option<Vec<u64>> {
     let length = function::<ArrayLengthFn>(env, GET_ARRAY_LENGTH)(env, array);
     let mut elements = vec![0i64; usize::try_from(length).ok()?];
     function::<LongArrayRegionFn>(env, GET_LONG_ARRAY_REGION)(env, array, 0, length, elements.as_mut_ptr());
+    // A pending exception means the copy is not trustworthy (a bad reference or region), so the caller refuses the input.
+    if function::<ExceptionCheckFn>(env, EXCEPTION_CHECK)(env) != 0 {
+        return None;
+    }
     Some(elements.into_iter().map(|element| element as u64).collect())
 }
 
