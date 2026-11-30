@@ -87,7 +87,7 @@ object PairImport {
         PairingCodec.UR_TYPE -> checked(ur)
         // A seed is private material, whatever the owner meant to export, so it gets the private-key refusal.
         "crypto-seed" -> throw PairingRefusal(PRIVATE_KEY_REFUSAL)
-        else -> throw PairingRefusal("$NOT_A_PAIRING ur:${ur.type} is not supported.")
+        else -> throw PairingRefusal("$NOT_A_PAIRING The code type is not supported.")
     }
 
     private fun checked(ur: UR): PairingPayload {
