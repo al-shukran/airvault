@@ -34,7 +34,7 @@ class AlgorandSignerTest {
     fun aSenderThatIsNotTheKeyDerivedForItsPathIsRefusedAtSign() {
         val keys = FakeKeys(derived = OTHER_KEY)
 
-        val refused = assertFailsWith<IllegalArgumentException> { AlgorandSigner.sign(request, approval, keys) }
+        val refused = assertFailsWith<IllegalArgumentException> { AlgorandSigner.sign(AlgorandSigner.decode(request), approval, keys) }
 
         assertEquals(AlgorandRequestCheck.NOT_THIS_SENDER, refused.message)
         assertTrue(keys.signed.isEmpty(), "A refused request signs nothing")
@@ -45,7 +45,7 @@ class AlgorandSignerTest {
     fun aTransactionSignsWithTheKeyDerivedForItsSender() {
         val keys = FakeKeys(derived = SENDER)
 
-        val response = AlgorandSigner.sign(request, approval, keys)
+        val response = AlgorandSigner.sign(AlgorandSigner.decode(request), approval, keys)
 
         assertEquals(AlgoSignResponse.UR_TYPE, response.urType)
         assertContentEquals(bytesToSign(TXN), keys.signed.single())
@@ -62,7 +62,7 @@ class AlgorandSignerTest {
             AlgorandRequestParser.parse(AlgoSignRequest.UR_TYPE, requestCbor(REKEY_TXN), ParserLimits()),
         ).request
 
-        val refused = assertFailsWith<IllegalArgumentException> { AlgorandSigner.sign(rekey, approval, keys) }
+        val refused = assertFailsWith<IllegalArgumentException> { AlgorandSigner.sign(AlgorandSigner.decode(rekey), approval, keys) }
 
         assertEquals(AlgorandRequestCheck.REKEY_REFUSED, refused.message)
         assertTrue(keys.signed.isEmpty(), "A refused request signs nothing")

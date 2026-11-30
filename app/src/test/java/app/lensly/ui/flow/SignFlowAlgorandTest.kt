@@ -391,7 +391,7 @@ class SignFlowAlgorandTest {
             signCalls++
             val keys = ScopedKeyAccess(algorandManifest.keys, WalletKeyAccess(SEED))
             if (outOfScope) keys.signEd25519(Curve.ED25519_BIP32, OTHER_COIN_PATH, ByteArray(0))
-            val response = AlgorandSigner.sign(ready.request, approval, keys)
+            val response = AlgorandSigner.sign(AlgorandSigner.decode(ready.request), approval, keys)
             return partsOf(framesOf(UR(response.urType, response.cbor), DEFAULT_MAX_FRAGMENT))
         }
 

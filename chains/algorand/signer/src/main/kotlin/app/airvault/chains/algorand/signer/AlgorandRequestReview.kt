@@ -158,6 +158,22 @@ object AlgorandRequestCheck {
         } catch (e: AlgoTxnException) {
             return Result.Refused(e.message ?: UNREADABLE_TRANSACTION)
         }
+        return checkSigner(signData, txn, index, signer, requestId, assets, origin)
+    }
+
+    /**
+     * [checkSigner] for [txn], the transaction that [signData] reads to, which the caller decoded before any key was opened. The rules are the
+     * same as for [signData] read here, so a signer that checks [txn] refuses what the review refused.
+     */
+    fun checkSigner(
+        signData: ByteArray,
+        txn: AlgoTxn,
+        index: Int,
+        signer: ByteArray,
+        requestId: ByteArray? = null,
+        assets: AsaCatalog = AsaCatalog.EMPTY,
+        origin: String? = null,
+    ): Result {
         if (txn.rekeyTo != null) return Result.Refused(REKEY_REFUSED)
         if (!txn.sender.contentEquals(signer)) return Result.Refused(NOT_THIS_SENDER)
         if (txn is AssetTransfer && txn.assetSender != null) return Result.Refused(CLAWBACK_REFUSED)

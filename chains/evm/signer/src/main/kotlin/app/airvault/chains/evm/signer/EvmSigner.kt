@@ -49,7 +49,7 @@ private const val NOT_ONE_SIGNER = "The request does not name exactly one signer
 /**
  * The Lensly (signer) side of the EVM chain app: its manifest, its request parser, its address codec, and the signing of an approved request.
  */
-object EvmSigner : SignerApp {
+object EvmSigner : SignerApp<EvmDecoded> {
     override val manifest: ChainManifest = evmManifest
 
     override val parser: RequestParser = EvmRequestParser
@@ -86,14 +86,18 @@ object EvmSigner : SignerApp {
         ),
     )
 
+    /** The body of [request], which [sign] signs, read before any key is opened. A body that does not read throws, as [EvmRequestBody.decode] does. */
+    override fun decode(request: AppRequest): EvmDecoded = EvmDecoded(request, EvmRequestBody.decode(request.body))
+
     /**
-     * Signs the request of [request] that [approval] reviewed, with the key at the path its header names, and answers with the `eth-signature`.
-     * The request is read again from its body. The key must be the sender the review shows, so a key of another account signs nothing. The
-     * signature covers the data the review shows: the transaction or message of the body, and the typed data of the body. The app checks,
-     * before any key is opened, that signData reads to that typed data, so signData is not read here (#1910).
+     * Signs the request that [decoded] holds, which [approval] reviewed, with the key at the path its header names, and answers with the
+     * `eth-signature`. The key must be the sender the review shows, so a key of another account signs nothing. The signature covers the data the
+     * review shows: the transaction or message of the body, and the typed data of the body. The app checks, before any key is opened, that
+     * signData reads to that typed data, so signData is not read here (#1910).
      */
-    override fun sign(request: AppRequest, approval: Approval, keys: KeyAccess): SignResponse {
-        val parsed = EvmRequestBody.decode(request.body)
+    override fun sign(decoded: EvmDecoded, approval: Approval, keys: KeyAccess): SignResponse {
+        val request = decoded.request
+        val parsed = decoded.parsed
         // The approval must be of the review this body gets, on the chain reviewChainId names. For typed data that is the
         // domain's chain, not the header's.
         val reviewChain = reviewChainId(parsed) ?: throw IllegalArgumentException(NO_NETWORK)
@@ -122,6 +126,9 @@ object EvmSigner : SignerApp {
         return SignResponse(EvmSignResponse.UR_TYPE, EvmSignResponse.cbor(requestId, signature))
     }
 }
+
+/** An EVM request read before any key is opened: the request, and the body that [EvmRequestBody.decode] reads from it. */
+class EvmDecoded(val request: AppRequest, val parsed: ParsedRequest)
 
 /** The EIP-55 address of the key whose 33-byte compressed public key is [compressed]. */
 private fun addressOf(compressed: ByteArray): String {

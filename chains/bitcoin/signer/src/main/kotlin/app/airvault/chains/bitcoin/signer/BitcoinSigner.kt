@@ -16,6 +16,7 @@ import app.airvault.core.signer.SignerRef
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.BtcSigner
 import app.lensly.core.btc.ScriptType
+import fr.acinq.bitcoin.psbt.Psbt
 
 /**
  * The Lensly side of the Bitcoin chain app: its manifest, its request parser, its address codec and the signing of an approved request.
@@ -30,7 +31,7 @@ class BitcoinSigner(
     private val inputPolicy: InputVerificationPolicy = InputVerificationPolicy.STRICT,
     private val sourcePolicy: SigningSourcePolicy = SigningSourcePolicy.ANY,
     private val feeThresholds: BtcFeeThresholds = BtcFeeThresholds.DEFAULT,
-) : SignerApp {
+) : SignerApp<BitcoinDecoded> {
     override val manifest: ChainManifest = bitcoinManifest
 
     override val parser: RequestParser = BitcoinRequestParser
@@ -42,21 +43,31 @@ class BitcoinSigner(
         storedAccountPaths.any { it.steps == signer.path.take(ACCOUNT_DEPTH) }
 
     /**
-     * Signs the approved PSBT of [request] with the keys of the one account its header names, and answers with the signed PSBT under the UR type
-     * the request used. The request is read again from its body, and the approval must be for the request's chain. The signer reviews the PSBT
-     * against that account, signs the inputs the account owns, and refuses the request as the review does, under this signer's policies. A
-     * request that names no account, or more than one, is refused.
+     * Reads the request before any key is opened: the UR type it was sent under, and the PSBT its body holds. A body that does not read as a PSBT
+     * is refused as unreadable.
      */
-    override fun sign(request: AppRequest, approval: Approval, keys: KeyAccess): SignResponse {
-        val psbt = BtcPsbt.parse(BtcPsbt.requestPsbt(request.body))
+    override fun decode(request: AppRequest): BitcoinDecoded =
+        BitcoinDecoded(request, BtcPsbt.requestUrType(request.body), BtcPsbt.parse(BtcPsbt.requestPsbt(request.body)))
+
+    /**
+     * Signs the approved PSBT that [decoded] holds with the keys of the one account the request's header names, and answers with the signed PSBT
+     * under the UR type the request used. The approval must be for the request's chain. The signer reviews the PSBT against that account, signs the
+     * inputs the account owns, and refuses the request as the review does, under this signer's policies. A request that names no account, or more
+     * than one, is refused.
+     */
+    override fun sign(decoded: BitcoinDecoded, approval: Approval, keys: KeyAccess): SignResponse {
+        val request = decoded.request
         require(approval.review.chain == request.header.chain) { "The approval is for another chain." }
         val account = accountOf(request.header.signers)
         require(chainIdOf(account.network) == request.header.chain) { ACCOUNT_CHAIN_REFUSED }
         val signer = BtcSigner(account.network, account.scriptType, account.accountIndex, account.fingerprint, keys, inputPolicy, sourcePolicy, feeThresholds)
-        val signed = signer.sign(psbt, unverifiedAmountsConfirmed = UNVERIFIED_CHECK in approval.acknowledged)
-        return SignResponse(BtcPsbt.requestUrType(request.body), BtcPsbt.cborOf(signed.psbt))
+        val signed = signer.sign(decoded.psbt, unverifiedAmountsConfirmed = UNVERIFIED_CHECK in approval.acknowledged)
+        return SignResponse(decoded.urType, BtcPsbt.cborOf(signed.psbt))
     }
 }
+
+/** A Bitcoin request read before any key is opened: the request, the UR type it was sent under, and the PSBT its body holds. */
+class BitcoinDecoded(val request: AppRequest, val urType: String, val psbt: Psbt)
 
 /** The reason for a signer that is not the master fingerprint of an account path m/purpose'/coin'/account' of a Bitcoin script type. */
 private const val ACCOUNT_REFUSED = "The request does not name a Bitcoin account of the form m/purpose'/coin'/account'."

@@ -1106,7 +1106,7 @@ class VaultSignPortsTest {
 
     /** The frames of the response [BitcoinSigner] makes for [request] under [approval], signed with the test wallet's keys. */
     private fun expectedFrames(request: AppRequest, approval: Approval): List<String> {
-        val response = BitcoinSigner().sign(request, approval, WalletKeyAccess(seed()))
+        val response = BitcoinSigner().sign(BitcoinSigner().decode(request), approval, WalletKeyAccess(seed()))
         return partsOf(framesOf(UR(response.urType, response.cbor), DEFAULT_MAX_FRAGMENT))
     }
 

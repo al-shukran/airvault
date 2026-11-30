@@ -51,7 +51,7 @@ fun routingRefusalOf(request: AppRequest): String? =
  * the wallet holds the account the signer names. A request from an account the wallet does not hold is for no wallet. A request of an app that
  * is not installed names no account, so the fingerprint alone decides for it.
  */
-private fun namesWallet(app: SignerApp?, signer: SignerRef, wallet: WalletView): Boolean {
+private fun namesWallet(app: SignerApp<*>?, signer: SignerRef, wallet: WalletView): Boolean {
     val fingerprint = wallet.masterFingerprint ?: return false
     if (signer.fingerprint != fingerprint) return false
     return app?.namesStoredAccount(signer, wallet.storedAccountPaths) ?: true

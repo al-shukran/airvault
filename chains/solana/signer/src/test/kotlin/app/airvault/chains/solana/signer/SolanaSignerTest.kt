@@ -41,7 +41,7 @@ class SolanaSignerTest {
     fun aTransactionIsSignedWithTheKeyOfItsNamedAccountAndAnswersWithItsRequestId() {
         val keys = FakeKeys(derived = SIGNER)
 
-        val response = SolanaSigner.sign(request(), approval(request()), keys)
+        val response = SolanaSigner.sign(SolanaSigner.decode(request()), approval(request()), keys)
 
         assertEquals(SolSignResponse.UR_TYPE, response.urType)
         assertContentEquals(MESSAGE, keys.signed.single())
@@ -56,7 +56,7 @@ class SolanaSignerTest {
         val named = request(address = SIGNER)
         val keys = FakeKeys(derived = OTHER_KEY)
 
-        val refused = assertFailsWith<IllegalArgumentException> { SolanaSigner.sign(named, approval(named), keys) }
+        val refused = assertFailsWith<IllegalArgumentException> { SolanaSigner.sign(SolanaSigner.decode(named), approval(named), keys) }
 
         assertEquals(SolanaRequestCheck.DIFFERENT_ADDRESS, refused.message)
         assertTrue(keys.signed.isEmpty(), "A refused request signs nothing")
@@ -67,7 +67,7 @@ class SolanaSignerTest {
     fun aKeyThatDoesNotSignTheTransactionSignsNothing() {
         val keys = FakeKeys(derived = OTHER_KEY)
 
-        val refused = assertFailsWith<IllegalArgumentException> { SolanaSigner.sign(request(), approval(request()), keys) }
+        val refused = assertFailsWith<IllegalArgumentException> { SolanaSigner.sign(SolanaSigner.decode(request()), approval(request()), keys) }
 
         assertEquals(SolanaRequestCheck.NOT_A_SIGNER, refused.message)
         assertTrue(keys.signed.isEmpty())
@@ -78,7 +78,7 @@ class SolanaSignerTest {
         val devnet = request(cluster = "devnet")
         val keys = FakeKeys(derived = SIGNER)
 
-        val refused = assertFailsWith<IllegalArgumentException> { SolanaSigner.sign(devnet, approval(request()), keys) }
+        val refused = assertFailsWith<IllegalArgumentException> { SolanaSigner.sign(SolanaSigner.decode(devnet), approval(request()), keys) }
 
         assertEquals("The approval is for another chain.", refused.message)
         assertEquals(SOLANA_DEVNET, devnet.header.chain)
@@ -90,7 +90,7 @@ class SolanaSignerTest {
         val unnamed = request(requestId = null)
         val keys = FakeKeys(derived = SIGNER)
 
-        assertFailsWith<IllegalArgumentException> { SolanaSigner.sign(unnamed, approval(unnamed), keys) }
+        assertFailsWith<IllegalArgumentException> { SolanaSigner.sign(SolanaSigner.decode(unnamed), approval(unnamed), keys) }
 
         assertTrue(keys.signed.isEmpty())
     }
@@ -101,7 +101,7 @@ class SolanaSignerTest {
         val keys = FakeKeys(derived = SIGNER)
         val scoped = ScopedKeyAccess(scopes = emptyList(), delegate = keys)
 
-        assertFailsWith<KeyScopeViolation> { SolanaSigner.sign(request(), approval(request()), scoped) }
+        assertFailsWith<KeyScopeViolation> { SolanaSigner.sign(SolanaSigner.decode(request()), approval(request()), scoped) }
 
         assertTrue(keys.signed.isEmpty())
     }

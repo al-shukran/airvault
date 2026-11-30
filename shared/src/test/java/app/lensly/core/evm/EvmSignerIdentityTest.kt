@@ -161,7 +161,7 @@ class EvmSignerIdentityTest {
         val appRequest = AppRequest(header, EvmRequestBody.encode(parsed))
         val approval = requireNotNull(Approval.of(review, review.checkLabels().toSet(), "wallet", 0, appRequest.canonicalBytes()))
         val keys = ScopedKeyAccess(evmManifest.keys, SingleKeyAccess(key, EvmSigner.singleKeyPath))
-        return signatureOf(EvmSigner.sign(appRequest, approval, keys).cbor)
+        return signatureOf(EvmSigner.sign(EvmSigner.decode(appRequest), approval, keys).cbor)
     }
 
     /** The signature in an eth-signature payload, which is key 2 of its map. */

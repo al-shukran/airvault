@@ -106,7 +106,7 @@ class Ed25519SignerTest {
             val review = assertIs<SolanaRequestCheck.Result.Ok>(SolanaRequestCheck.check(sol, listOf(payer))).review
             val approval = requireNotNull(Approval.of(review.toReview(), emptySet(), "wallet", 0, request.canonicalBytes()))
 
-            val response = SolanaSigner.sign(request, approval, WalletKeyAccess(seed))
+            val response = SolanaSigner.sign(SolanaSigner.decode(request), approval, WalletKeyAccess(seed))
 
             val walletSignature = SolanaAccount.node(seed, 0).use { node ->
                 val key = node.privateKey()

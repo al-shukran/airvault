@@ -8,7 +8,7 @@ import app.lensly.core.parse.WireException
  * The Lensly (signer) side of a chain app. Its member for review is added by the change that owns its types (spec 3.2). Until then it
  * carries the chain-app contract, the request parser and the signing call.
  */
-interface SignerApp : ChainApp {
+interface SignerApp<D : Any> : ChainApp {
     /** Parses this app's requests. It runs in the Parser Sandbox, with no key access (spec 3.2). */
     val parser: RequestParser
 
@@ -34,11 +34,17 @@ interface SignerApp : ChainApp {
     fun namesStoredAccount(signer: SignerRef, storedAccountPaths: List<Path>): Boolean = true
 
     /**
-     * Signs a request the owner approved (spec 3.2). [keys] is scoped to this app's key scopes by the core, so a path outside them throws
-     * [KeyScopeViolation]. The app checks that the key it signs with is the one the request names. An app that has not moved to the one
-     * sign flow refuses, since its own step signs it.
+     * Decodes the body of [request] for [sign] (spec 3.2). The core runs it before any key is opened, so no request byte is read while the keys
+     * are in memory. An app keeps each reason it refuses the body for in the value it returns, and [sign] gives that reason.
      */
-    fun sign(request: AppRequest, approval: Approval, keys: KeyAccess): SignResponse =
+    fun decode(request: AppRequest): D = throw UnsupportedOperationException("This app does not sign through the one sign flow yet.")
+
+    /**
+     * Signs the request that [decoded] holds, which [approval] reviewed (spec 3.2). It reads no request byte: the body is in [decoded]. [keys] is
+     * scoped to this app's key scopes by the core, so a path outside them throws [KeyScopeViolation]. The app checks that the key it signs with is
+     * the one the request names. An app that has not moved to the one sign flow refuses, since its own step signs it.
+     */
+    fun sign(decoded: D, approval: Approval, keys: KeyAccess): SignResponse =
         throw UnsupportedOperationException("This app does not sign through the one sign flow yet.")
 }
 

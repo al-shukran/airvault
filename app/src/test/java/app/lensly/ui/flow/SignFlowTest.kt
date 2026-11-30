@@ -175,7 +175,7 @@ private class FakePorts(
         if (unreadable) throw WalletUnavailable()
         signCalls++
         signGate?.await()
-        val response = EvmSigner.sign(ready.request, approval, ScopedKeyAccess(evmManifest.keys, keysOf()))
+        val response = EvmSigner.sign(EvmSigner.decode(ready.request), approval, ScopedKeyAccess(evmManifest.keys, keysOf()))
         return partsOf(framesOf(UR(response.urType, response.cbor), DEFAULT_MAX_FRAGMENT))
     }
 

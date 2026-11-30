@@ -62,7 +62,7 @@ class BitcoinSignTest {
 
     @Test
     fun anApprovedRequestAnswersWithTheSignedPsbtThatTheSignerMakes() {
-        val response = BitcoinSigner().sign(request(listOf(nativeAccount)), approval(), WalletKeyAccess(seed))
+        val response = BitcoinSigner().sign(BitcoinSigner().decode(request(listOf(nativeAccount))), approval(), WalletKeyAccess(seed))
         val expected = BtcFixtures.signerOf(native, seed).sign(psbt).psbt
         assertEquals(BtcPsbt.UR_TYPE, response.urType)
         assertEquals(BtcPsbt.encodeUr(expected), UREncoder.encode(UR(response.urType, response.cbor)))
@@ -72,7 +72,7 @@ class BitcoinSignTest {
     @Test
     fun aRequestUnderThePsbtNameIsAnsweredUnderThePsbtName() {
         val expected = BtcFixtures.signerOf(native, seed).sign(psbt).psbt
-        val response = BitcoinSigner().sign(request(listOf(nativeAccount), urType = BtcPsbt.PSBT_UR_TYPE), approval(), WalletKeyAccess(seed))
+        val response = BitcoinSigner().sign(BitcoinSigner().decode(request(listOf(nativeAccount), urType = BtcPsbt.PSBT_UR_TYPE)), approval(), WalletKeyAccess(seed))
         assertEquals(BtcPsbt.PSBT_UR_TYPE, response.urType)
         assertContentEquals(BtcPsbt.cborOf(expected), response.cbor)
     }
@@ -80,11 +80,11 @@ class BitcoinSignTest {
     @Test
     fun aRequestThatNamesNoAccountOrSeveralIsRefused() {
         val none = assertFailsWith<BtcRefusedException> {
-            BitcoinSigner().sign(request(emptyList()), approval(), WalletKeyAccess(seed))
+            BitcoinSigner().sign(BitcoinSigner().decode(request(emptyList())), approval(), WalletKeyAccess(seed))
         }
         assertEquals(BtcRefusal.NothingToSign, none.refusal)
         val several = assertFailsWith<BtcRefusedException> {
-            BitcoinSigner().sign(request(listOf(nativeAccount, otherAccount)), approval(), WalletKeyAccess(seed))
+            BitcoinSigner().sign(BitcoinSigner().decode(request(listOf(nativeAccount, otherAccount))), approval(), WalletKeyAccess(seed))
         }
         assertEquals(BtcRefusal.SeveralAccounts, several.refusal)
     }
@@ -92,7 +92,7 @@ class BitcoinSignTest {
     @Test
     fun anApprovalForAnotherChainIsRefused() {
         assertFailsWith<IllegalArgumentException> {
-            BitcoinSigner().sign(request(listOf(nativeAccount)), approval(mainnet), WalletKeyAccess(seed))
+            BitcoinSigner().sign(BitcoinSigner().decode(request(listOf(nativeAccount))), approval(mainnet), WalletKeyAccess(seed))
         }
     }
 
@@ -101,9 +101,11 @@ class BitcoinSignTest {
     fun theOwnersSourcePolicyDecidesWhetherTheSignerSigns() {
         val request = request(listOf(nativeAccount))
         val refused = assertFailsWith<BtcRefusedException> {
-            BitcoinSigner(sourcePolicy = SigningSourcePolicy.COMPANION_ONLY).sign(request, approval(), WalletKeyAccess(seed))
+            BitcoinSigner(sourcePolicy = SigningSourcePolicy.COMPANION_ONLY).let { signer ->
+                signer.sign(signer.decode(request), approval(), WalletKeyAccess(seed))
+            }
         }
         assertEquals(BtcRefusal.SourceExcluded, refused.refusal)
-        assertEquals(BtcPsbt.UR_TYPE, BitcoinSigner().sign(request, approval(), WalletKeyAccess(seed)).urType)
+        assertEquals(BtcPsbt.UR_TYPE, BitcoinSigner().sign(BitcoinSigner().decode(request), approval(), WalletKeyAccess(seed)).urType)
     }
 }
