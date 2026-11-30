@@ -26,13 +26,16 @@ object SolanaSigner : SignerApp<SolanaDecoded> {
 
     override val addresses: AddressCodec = SolanaAddressCodec
 
-    /** Reads the request before any key is opened: its sign request, and its sign data as the review reads it. */
+    /**
+     * Reads the request before any key is opened: its sign request, its sign data as the review reads it, and the instructions of that sign data.
+     */
     override fun decode(request: AppRequest): SolanaDecoded {
         val sol = when (val decoded = SolSignRequest.decode(request.body)) {
             is SolSignRequest.Result.Ok -> decoded.request
             is SolSignRequest.Result.Rejected -> return SolanaDecoded.Rejected(decoded.reason)
         }
-        return SolanaDecoded.Ok(request, sol, SolanaRequestCheck.readSignData(sol))
+        val signData = SolanaRequestCheck.readSignData(sol)
+        return SolanaDecoded.Ok(request, sol, signData, SolanaRequestCheck.instructionsOf(signData))
     }
 
     /**
@@ -53,7 +56,7 @@ object SolanaSigner : SignerApp<SolanaDecoded> {
         require(sol.derivationPath == path.steps) { SolanaRequestCheck.PATH_REFUSED }
         val index = SolanaRequestCheck.accountIndexOf(path.steps) ?: throw IllegalArgumentException(SolanaRequestCheck.PATH_REFUSED)
         val key = keys.publicKey(Curve.ED25519_SLIP10, path).bytes
-        val checked = SolanaRequestCheck.checkSigner(sol, ok.signData, index, key)
+        val checked = SolanaRequestCheck.checkSigner(sol, ok.signData, ok.instructions, index, key)
         if (checked is SolanaRequestCheck.Result.Refused) throw IllegalArgumentException(checked.reason)
         val signature = keys.signEd25519(Curve.ED25519_SLIP10, path, sol.signData)
         return SignResponse(SolSignResponse.UR_TYPE, SolSignResponse.cbor(requestId, signature))
@@ -62,7 +65,13 @@ object SolanaSigner : SignerApp<SolanaDecoded> {
 
 /** A sol-sign-request read before any key is opened. A refusal of the read is kept as its reason, which [SolanaSigner.sign] throws. */
 sealed interface SolanaDecoded {
-    class Ok(val request: AppRequest, val sol: SolSignRequest, val signData: SolanaRequestCheck.SignData) : SolanaDecoded
+    class Ok(
+        val request: AppRequest,
+        val sol: SolSignRequest,
+        val signData: SolanaRequestCheck.SignData,
+        /** The instructions of [signData] as the review reads them, decoded before any key is opened. */
+        val instructions: List<SolanaInstruction>,
+    ) : SolanaDecoded
 
     class Rejected(val reason: String) : SolanaDecoded
 }

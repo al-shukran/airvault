@@ -1,6 +1,7 @@
 package app.lensly.core.btc
 
 import app.airvault.chains.bitcoin.signer.BtcFeeThresholds
+import app.airvault.chains.bitcoin.signer.BtcParsedScripts
 import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.airvault.chains.bitcoin.signer.BtcRefusal
 import app.airvault.chains.bitcoin.signer.BtcRefusedException
@@ -14,7 +15,6 @@ import app.airvault.core.model.Curve
 import app.airvault.core.signer.KeyAccess
 import app.airvault.core.signer.Path
 import app.lensly.core.ur.PathStep
-import fr.acinq.bitcoin.Bitcoin
 import fr.acinq.bitcoin.ByteVector
 import fr.acinq.bitcoin.DeterministicWallet
 import fr.acinq.bitcoin.KeyPath
@@ -67,9 +67,17 @@ class BtcSigner(
 
     /**
      * The review of [psbt]: every input with its verified amount and owner, every output with its own-change label, and the fee.
-     * Throws [BtcRefusedException] when a rule refuses the request.
+     * Throws [BtcRefusedException] when a rule refuses the request. It reads the scripts of [psbt] itself, as [BtcParsedScripts.of] does.
      */
     fun review(psbt: Psbt): BtcReview {
+        return review(psbt, BtcParsedScripts.of(psbt))
+    }
+
+    /**
+     * [review] of [psbt], with the scripts of [psbt] that [BtcParsedScripts.of] read before any key was opened. [sign] calls this form, so the
+     * review reads no script of the request itself.
+     */
+    fun review(psbt: Psbt, scripts: BtcParsedScripts): BtcReview {
         if (sourcePolicy == SigningSourcePolicy.COMPANION_ONLY && !BtcPsbt.hasCompanionMarker(psbt)) {
             refuse(BtcRefusal.SourceExcluded)
         }
@@ -101,10 +109,7 @@ class BtcSigner(
             val changeIndex = changeIndexByScript[txOut.publicKeyScript.toHex()]
             BtcReviewOutput(
                 index = index,
-                address = Bitcoin.addressFromPublicKeyScript(
-                    network.chain.chainHash,
-                    txOut.publicKeyScript.toByteArray(),
-                ).right,
+                address = scripts.addressOf(index, network.chain.chainHash),
                 amountSats = txOut.amount.sat,
                 isOwnChange = changeIndex != null,
                 changeIndex = changeIndex,
@@ -138,13 +143,14 @@ class BtcSigner(
             output.taprootDerivationPaths.values.any { it.masterKeyFingerprint == fingerprint }
 
     /**
-     * Reviews [psbt] and then signs every input this Account owns. Returns the review and the PSBT with the new signatures.
+     * Reviews [psbt] and then signs every input this Account owns. Returns the review and the PSBT with the new signatures. [scripts] are the
+     * scripts of [psbt] that [BtcParsedScripts.of] read before any key was opened, so signing reads no byte of the request.
      *
      * A policy that needs confirmation of unverified amounts refuses unless [unverifiedAmountsConfirmed] is true, which the caller
      * sets only after the owner has confirmed those amounts on screen.
      */
-    fun sign(psbt: Psbt, unverifiedAmountsConfirmed: Boolean = false): BtcSignedPsbt {
-        val review = review(psbt)
+    fun sign(psbt: Psbt, scripts: BtcParsedScripts, unverifiedAmountsConfirmed: Boolean = false): BtcSignedPsbt {
+        val review = review(psbt, scripts)
         if (review.requiresConfirmation && !unverifiedAmountsConfirmed) refuse(BtcRefusal.ConfirmationRequired)
         val owned = review.inputs.filter { it.ownerPath != null }
         if (owned.isEmpty()) refuse(BtcRefusal.NothingToSign)
@@ -153,7 +159,7 @@ class BtcSigner(
         for (input in owned) {
             val path = checkNotNull(input.ownerPath)
             if (signed.inputs[input.index].isFinalized()) refuse(BtcRefusal.AlreadyFinalized(input.index))
-            signed = signInput(signed, input.index, path, spent)
+            signed = signInput(signed, input.index, path, spent, scripts)
         }
         return BtcSignedPsbt(review, signed)
     }
@@ -163,12 +169,13 @@ class BtcSigner(
      * signature goes into, follow the kind of input, as Psbt.sign picks them: a non-witness input takes the legacy digest, a witness input
      * is signed as P2WPKH or as a P2TR key path, and any other input is refused.
      */
-    private fun signInput(psbt: Psbt, index: Int, owner: KeyPath, spent: List<Spent>): Psbt {
+    private fun signInput(psbt: Psbt, index: Int, owner: KeyPath, spent: List<Spent>, scripts: BtcParsedScripts): Psbt {
         val path = toPath(owner.path)
         val publicKey = PublicKey(keys.publicKey(Curve.SECP256K1, path).bytes)
         val tx = psbt.global.tx
         val signed: Input = when (val input = psbt.inputs[index]) {
-            is Input.NonWitnessInput.PartiallySignedNonWitnessInput -> signNonWitness(index, input, path, publicKey, tx, spent[index])
+            is Input.NonWitnessInput.PartiallySignedNonWitnessInput ->
+                signNonWitness(index, input, path, publicKey, tx, spent[index], scripts.scriptCodeOf(index))
             is Input.WitnessInput.PartiallySignedWitnessInput -> signWitness(index, input, path, publicKey, tx, spent)
             else -> refuse(BtcRefusal.SigningFailed(index, "the input is not one this signer signs"))
         }
@@ -177,7 +184,7 @@ class BtcSigner(
 
     /**
      * Signs a non-witness input with the legacy digest. The script code is the input's redeem script, which must be the script the output
-     * pays, and otherwise the output's own script.
+     * pays, and otherwise the output's own script, which [BtcParsedScripts] read before any key was opened.
      */
     private fun signNonWitness(
         index: Int,
@@ -186,10 +193,11 @@ class BtcSigner(
         publicKey: PublicKey,
         tx: Transaction,
         spent: Spent,
+        ownScriptCode: ByteArray?,
     ): Input {
         val redeem = input.redeemScript
         val scriptCode = if (redeem == null) {
-            Script.write(Script.parse(ByteVector(spent.script)))
+            ownScriptCode ?: refuse(BtcRefusal.SigningFailed(index, "the output's script does not parse"))
         } else {
             if (!Script.write(Script.pay2sh(redeem)).contentEquals(spent.script)) {
                 refuse(BtcRefusal.SigningFailed(index, "the redeem script does not match the output"))

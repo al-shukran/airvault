@@ -369,9 +369,17 @@ object SolanaRequestCheck {
     }
 
     /**
-     * Checks [request] against account [index], whose public key is [signer]. [check] calls it with the key of the wallet's stored account. The
-     * signer also calls it at sign time with the key the key access derived, so a key that is not the account the request names signs nothing,
-     * under the same rules that the review applied.
+     * The instructions of the transaction that [signData] holds, decoded as the review reads them. A message, or a request whose bytes do not
+     * read as a transaction, has none. Nothing is refused here: [SolanaSigner.decode] calls this before any key is opened.
+     */
+    fun instructionsOf(signData: SignData): List<SolanaInstruction> = when (signData) {
+        is SignData.Transaction -> (signData.message as? SolanaMessage.Result.Ok)?.message?.decodeInstructions().orEmpty()
+        is SignData.Message -> emptyList()
+    }
+
+    /**
+     * Checks [request] against account [index], whose public key is [signer]. [check] calls it with the key of the wallet's stored account. It
+     * reads the instructions of [signData] itself, as [instructionsOf] does.
      */
     fun checkSigner(
         request: SolSignRequest,
@@ -381,17 +389,36 @@ object SolanaRequestCheck {
         tokens: SolanaTokenList = SolanaTokenList.EMPTY,
         unknownCalls: UnknownCallPolicy = UnknownCallPolicy.WARN,
         fees: SolanaFees = SolanaFees.DEFAULT,
+    ): Result = checkSigner(request, signData, instructionsOf(signData), index, signer, tokens, unknownCalls, fees)
+
+    /**
+     * Checks [request] against account [index], whose public key is [signer], with the [instructions] of [signData] that [instructionsOf] decoded
+     * before any key was opened. The signer calls it at sign time with the key the key access derived, so a key that is not the account the request
+     * names signs nothing, under the same rules that the review applied. It decodes no request byte.
+     */
+    fun checkSigner(
+        request: SolSignRequest,
+        signData: SignData,
+        instructions: List<SolanaInstruction>,
+        index: Int,
+        signer: ByteArray,
+        tokens: SolanaTokenList = SolanaTokenList.EMPTY,
+        unknownCalls: UnknownCallPolicy = UnknownCallPolicy.WARN,
+        fees: SolanaFees = SolanaFees.DEFAULT,
     ): Result {
         val named = request.address
         if (named != null && !named.contentEquals(signer)) return Result.Refused(DIFFERENT_ADDRESS)
         return when (signData) {
-            is SignData.Transaction -> transaction(signData.message, index, signer, tokens, unknownCalls, request.cluster, request.origin, fees)
+            is SignData.Transaction -> transaction(
+                signData.message, instructions, index, signer, tokens, unknownCalls, request.cluster, request.origin, fees,
+            )
             is SignData.Message -> messageToSign(signData, index, signer, tokens, request.cluster, request.origin, fees)
         }
     }
 
     private fun transaction(
         decoded: SolanaMessage.Result,
+        instructions: List<SolanaInstruction>,
         index: Int,
         signer: ByteArray,
         tokens: SolanaTokenList,
@@ -407,7 +434,6 @@ object SolanaRequestCheck {
         val keys = message.accountKeys
         if (keys.map { it.toList() }.toSet().size != keys.size) return Result.Refused(DUPLICATE_ACCOUNT)
         if (keys.take(message.header.numRequiredSignatures).none { it.contentEquals(signer) }) return Result.Refused(NOT_A_SIGNER)
-        val instructions = message.decodeInstructions()
         if (instructions.count { it is SolanaInstruction.SetComputeUnitLimit } > 1 ||
             instructions.count { it is SolanaInstruction.SetComputeUnitPrice } > 1
         ) {
