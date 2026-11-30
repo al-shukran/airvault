@@ -142,7 +142,7 @@ private fun ReviewRowView(
     val value = row.value
     when {
         step != null -> ReviewStep(number = step, text = row.label, modifier = indent)
-        value == null -> ReviewHeading(label = row.label, modifier = indent)
+        value == null -> ReviewHeading(label = row.label, modifier = indent, spokenLabel = row.spokenLabel)
         value is DisplayValue.Message -> MessageBlock(label = row.label, text = value.text, modifier = indent)
         else -> {
             val text = value.text()
