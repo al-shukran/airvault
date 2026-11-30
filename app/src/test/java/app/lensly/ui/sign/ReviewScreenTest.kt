@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -186,6 +187,15 @@ class ReviewScreenTest {
         setScreen(review(sections = listOf(ReviewSection("Transaction", listOf(row)))))
         compose.onNodeWithText("Message").assertExists()
         compose.onNodeWithText(message).assertExists()
+    }
+
+    /** The "(none)" row of an empty array is one node that a screen reader reads as "items, none", so it names the field. */
+    @Test
+    fun anEmptyArrayNoneRowIsOneNodeReadAsItsFieldAndNone() {
+        val heading = ReviewRow("items (uint256[])", value = null, field = FieldPath("eip712.items"))
+        val none = ReviewRow("(none)", value = null, field = FieldPath("eip712.items"), depth = 1, spokenLabel = "items, none")
+        setScreen(review(sections = listOf(ReviewSection("Message", listOf(heading, none)))))
+        compose.onNodeWithContentDescription("items, none").assertExists()
     }
 
     @Test
