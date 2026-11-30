@@ -30,15 +30,20 @@ object TypedDataParser {
         class Rejected(val reason: String) : Result
     }
 
-    /** Reads [document] as UTF-8 JSON in the EIP-712 format. */
+    /**
+     * Reads [document] as UTF-8 JSON in the EIP-712 format. A refusal is one fixed sentence: the document chooses its member, type and
+     * value names, and a refusal must not show any of them.
+     */
     fun parse(document: ByteArray): Result = try {
         val reader = Document(decodeUtf8(document))
         Result.Ok(reader.build(), reader.unsigned)
     } catch (e: IllegalArgumentException) {
-        Result.Rejected(e.message ?: CANNOT_BE_READ)
+        Result.Rejected(NOT_MATCHING_ITS_TYPES)
     } catch (e: RuntimeException) {
         Result.Rejected(CANNOT_BE_READ)
     }
+
+    private const val NOT_MATCHING_ITS_TYPES = "This typed data does not match the types it declares."
 }
 
 private val ROOT_MEMBERS = setOf("types", "primaryType", "domain", "message")

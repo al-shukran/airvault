@@ -158,7 +158,7 @@ class TypedDataPipelineTest {
     fun aTypedDocumentThatDoesNotParseIsRefusedWithTheParsersReason() {
         val refused = assertIs<Prepared.Refused>(prepared(SHIPPED_PIPELINE, """{"types":{},"message":{}}"""))
 
-        assertEquals("the document is missing primaryType", refused.reason)
+        assertEquals("This typed data does not match the types it declares.", refused.reason)
     }
 
     @Test
