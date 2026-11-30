@@ -361,49 +361,19 @@ class VaultPromotionTest {
     }
 
     @Test
-    fun theSealedKeyOfBiometricUnlockAndItsKeystoreKeyAreGoneAtTheCommitEvenWhenTheCleanupNeverRuns() {
+    fun theSealedKeyOfBiometricUnlockIsSealedForThePromotedVaultAtTheCommitEvenWhenTheCleanupNeverRuns() {
         create(P1)
         val real = unlocked(P1)
         setDuress(real, P2).key.fill(0)
         real.close()
         val sealedKey = File(layout.root, BiometricUnlock.BLOB_FILE_NAME).apply { writeBytes(ByteArray(64) { 7 }) }
-        assertFalse(keys.biometricKeyDeleted)
 
         vault.skipCleanupForTesting = true
-        unlocked(P2).close()
+        val promoted = unlocked(P2)
 
         assertTrue(promotionMarked(), "the cleanup did not run")
-        assertFalse(sealedKey.exists(), "the sealed Vault Key of the old vault is gone with the commit")
-        assertTrue(keys.biometricKeyDeleted, "its Keystore key is gone with the commit")
-    }
-
-    @Test
-    fun theCleanupKeepsASealedKeyThatWasMadeAfterTheCommitAndDropsOneThatWasLeftBefore() {
-        create(P1)
-        val real = unlocked(P1)
-        setDuress(real, P2).key.fill(0)
-        real.close()
-        vault.skipCleanupForTesting = true
-        unlocked(P2).close()
-        val sealedKey = File(layout.root, BiometricUnlock.BLOB_FILE_NAME)
-        val promotedAt = layout.promotionMarker.lastModified()
-
-        // Biometric unlock turned on after the commit: newer than the marker.
-        sealedKey.writeBytes(ByteArray(64) { 7 })
-        sealedKey.setLastModified(promotedAt + 60_000L)
-        FailureStore.forget(layout.root)
-        vault = Vault(layout, keys, clock, KDF)
-        unlocked(P2).also { awaitCleanup() }.close()
-        assertFalse(promotionMarked())
-        assertTrue(sealedKey.exists(), "a sealed key that the owner made after the promotion is not the old vault's")
-
-        // The old vault's sealed key, left by a drop that failed: older than the marker.
-        layout.promotionMarker.writeBytes(markerBytes("pending", VaultKeyFile.digestOf(layout.vaultKey.readBytes())))
-        sealedKey.setLastModified(layout.promotionMarker.lastModified() - 60_000L)
-        FailureStore.forget(layout.root)
-        vault = Vault(layout, keys, clock, KDF)
-        unlocked(P2).also { awaitCleanup() }.close()
-        assertFalse(sealedKey.exists(), "the backstop drops the old vault's sealed key")
+        assertContentEquals(keys.biometricSeal(promoted.copyOfVaultKey() + promoted.side.toByte()), sealedKey.readBytes())
+        promoted.close()
     }
 
     @Test
@@ -774,10 +744,10 @@ class VaultPromotionTest {
 
         val session = unlocked(P2)
 
-        // The commit stands and every step after it ran: the new file is in place, the sealed key is gone, the count is clear.
+        // The commit stands and every step after it ran: the new file is in place, the sealed key is sealed again, the count is clear.
         assertTrue(promotionMarked(), "the marker is the mark of the promotion")
         assertEquals(emptyList(), keyFileTemps())
-        assertFalse(sealedKey.exists())
+        assertFalse(sealedKey.readBytes().contentEquals(ByteArray(64) { 7 }), "the sealed key is sealed again for the promoted vault")
         assertEquals(0, vault.failureCountForTesting())
         assertEquals(decoy.wallets, session.listWallets())
         session.close()
@@ -908,23 +878,21 @@ class VaultPromotionTest {
         real.createWallet()
         setDuress(real, P2).key.fill(0)
         real.close()
-        // The second call of this is the cleanup's: it runs after the purge, so it must run outside the session's lock.
-        // The test waits for the cleanup to park or to end, whichever comes first, so no clock decides the result. The guard only
-        // stops a deadlock from hanging the test; a healthy run never reaches it.
+        // The third call of this is the cleanup's last step, after the purge: it must run outside the session's lock. The commit and the
+        // claim each write the marker first. The test waits for the cleanup to park or to end, whichever comes first, so no clock decides
+        // the result. The guard only stops a deadlock from hanging the test; a healthy run never reaches it.
         val deadlockGuardSeconds = 60L
         val parked = CompletableFuture<Unit>()
         val release = CountDownLatch(1)
         var calls = 0
-        val slow = object : KeystoreBackend by keys {
-            override fun deleteBiometricKey() {
-                if (++calls == 2) {
-                    parked.complete(Unit)
-                    release.await(deadlockGuardSeconds, TimeUnit.SECONDS)
-                }
-                keys.deleteBiometricKey()
+        vault = Vault(layout, keys, clock, KDF)
+        vault.syncMarkerFolder = { dir ->
+            if (++calls == 3) {
+                parked.complete(Unit)
+                release.await(deadlockGuardSeconds, TimeUnit.SECONDS)
             }
+            syncDirectory(dir)
         }
-        vault = Vault(layout, slow, clock, KDF)
 
         val promoted = unlocked(P2)
         val cleanupEnded = CompletableFuture.runAsync { awaitCleanup() }
@@ -949,14 +917,12 @@ class VaultPromotionTest {
         real.close()
         val sawPhotoStep = CountDownLatch(1)
         var calls = 0
-        val watching = object : KeystoreBackend by keys {
-            override fun deleteBiometricKey() {
-                // The cleanup's call comes after its photo step.
-                if (++calls == 2) sawPhotoStep.countDown()
-                keys.deleteBiometricKey()
-            }
+        vault = Vault(layout, keys, clock, KDF)
+        vault.syncMarkerFolder = { dir ->
+            // The third call is the cleanup's last step, which comes after its photo step. The commit and the claim write the marker first.
+            if (++calls == 3) sawPhotoStep.countDown()
+            syncDirectory(dir)
         }
-        vault = Vault(layout, watching, clock, KDF)
         layout.makePhotoFolders()
         // A cover save that is half done: the photo is in the old lane, and its twin is not in the promoted lane yet.
         val started = CountDownLatch(1)

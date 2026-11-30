@@ -10,6 +10,9 @@ import javax.crypto.SecretKey
  * logic runs against these keys, and the device-only parts are covered by the instrumented tests.
  */
 class MemoryKeystore : KeystoreBackend {
+    /** When false, [biometricSeal] returns null, as a Keystore with no biometric key does. */
+    var biometricKeyPresent = true
+
     private var hardware: SecretKey? = null
     private var slotKey: SecretKey? = null
     private var headerKey: SecretKey? = null
@@ -38,6 +41,8 @@ class MemoryKeystore : KeystoreBackend {
     override fun deleteBiometricKey() {
         biometricKeyDeleted = true
     }
+
+    override fun biometricSeal(plain: ByteArray): ByteArray? = if (biometricKeyPresent) FakeBiometricSeal.seal(plain) else null
 
     override fun createHardwareKey(): SecretKey = newAesKey().also { hardware = it }
 
@@ -167,4 +172,18 @@ class MemoryKeystore : KeystoreBackend {
         /** `KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT`, so the vault treats the test key as hardware-backed. */
         const val TRUSTED_ENVIRONMENT = 1
     }
+}
+
+/**
+ * The stand-in for the biometric seal of [VaultKeystore.sealBiometric]: a fixed pad, which is reversible, so a test can open a sealed file and
+ * see which key it holds. Shared by [MemoryKeystore] and the fake biometric crypto.
+ */
+object FakeBiometricSeal {
+    private val pad = ByteArray(64) { (it * 37 + 11).toByte() }
+
+    fun seal(plain: ByteArray): ByteArray = xor(plain)
+
+    fun open(sealed: ByteArray): ByteArray = xor(sealed)
+
+    private fun xor(bytes: ByteArray): ByteArray = ByteArray(bytes.size) { (bytes[it].toInt() xor pad[it].toInt()).toByte() }
 }

@@ -9,7 +9,6 @@ import java.io.File
 import java.security.GeneralSecurityException
 import java.security.ProviderException
 import javax.crypto.Cipher
-import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -28,7 +27,7 @@ sealed interface BiometricOutcome {
     data object TurnedOff : BiometricOutcome
 }
 
-/** The Vault Key sealed under the biometric key: the IV, then the ciphertext with its GCM tag. */
+/** The Vault Key sealed under the biometric key: the IV (empty for RSA), then the ciphertext. */
 class WrappedKey(val iv: ByteArray, val ciphertext: ByteArray)
 
 /**
@@ -42,8 +41,8 @@ interface BiometricCrypto {
     /** Replaces the biometric key. False when the Keystore refuses a key that is not hardware-backed. */
     fun createKey(): Boolean
 
-    /** Asks for the owner's biometric, then wraps [plain] under the key. Null when the owner does not pass. Throws if the key is missing. */
-    suspend fun wrap(plain: ByteArray): WrappedKey?
+    /** Seals [plain] under the biometric key's public half. No prompt. Throws if the key is missing. */
+    fun wrap(plain: ByteArray): WrappedKey
 
     /**
      * Asks for the owner's biometric, then unwraps [wrapped]. Null when the owner does not pass. Throws if the key is missing or invalidated.
@@ -55,13 +54,14 @@ interface BiometricCrypto {
 }
 
 /**
- * Lumio's opt-in biometric unlock. The real Vault Key is sealed under a Keystore key that needs a strong biometric for every use, and only
- * the IV and the ciphertext are kept, in [BLOB_FILE_NAME] in the vault's folder. That file exists exactly while biometric unlock is on: it
- * is written only after the owner's biometric has sealed the key, and it is deleted when the setting goes off, when the key is
+ * Lumio's opt-in biometric unlock. The real Vault Key is sealed under the public half of a Keystore key pair, and its private half needs a
+ * strong biometric for every use. Only the ciphertext is kept, in [BLOB_FILE_NAME] in the vault's folder. That file exists exactly while
+ * biometric unlock is on: it is written only once the key is sealed, and it is deleted when the setting goes off, when the key is
  * invalidated, or when the vault is wiped. The password always works, and it is never replaced.
  *
  * The Vault Key is the secret the password opens. It is copied only to seal it and to unlock, and each copy is zeroed after use. A Duress
- * Password unlock promotes the Decoy Vault and removes the sealed key with the old vault's other files, so biometric unlock is then off.
+ * Password unlock promotes the Decoy Vault and seals the promoted Vault Key in the file again, so biometric unlock stays on for it when
+ * the real vault had it on (see `Vault.promoteLocked`).
  */
 class BiometricUnlock internal constructor(
     private val file: File,
@@ -91,10 +91,7 @@ class BiometricUnlock internal constructor(
             // Built inside the lock from the session's own key, so no separate copy of the Vault Key exists to be left behind.
             plain = session.withKeyLocked { key -> key.copyOf(key.size + 1).also { it[key.size] = session.side.toByte() } }
             if (!withContext(Dispatchers.IO) { crypto.createKey() }) return false
-            val wrapped = crypto.wrap(plain) ?: run {
-                discardKey()
-                return false
-            }
+            val wrapped = withContext(Dispatchers.IO) { crypto.wrap(plain) }
             withContext(Dispatchers.IO) { writeAtomically(file, wrapped.iv + wrapped.ciphertext) }
             return true
         } catch (e: CancellationException) {
@@ -159,19 +156,16 @@ class BiometricUnlock internal constructor(
 
     private suspend fun readWrapped(): WrappedKey = withContext(Dispatchers.IO) {
         val bytes = file.readBytes()
-        require(bytes.size > IV_BYTES) { "The sealed Vault Key is damaged." }
-        WrappedKey(bytes.copyOf(IV_BYTES), bytes.copyOfRange(IV_BYTES, bytes.size))
+        require(bytes.isNotEmpty()) { "The sealed Vault Key is damaged." }
+        WrappedKey(ByteArray(0), bytes)
     }
 
     /** Deletes the biometric key after a seal that did not finish, so nothing is left that a later unlock could use. */
     private suspend fun discardKey() = withContext(NonCancellable + Dispatchers.IO) { crypto.deleteKey() }
 
     companion object {
-        /** The sealed Vault Key, in the vault's folder: the IV, then the ciphertext. */
+        /** The sealed Vault Key, in the vault's folder: the RSA ciphertext. */
         const val BLOB_FILE_NAME = "aux.bin"
-
-        /** The GCM IV that the Keystore cipher generates. */
-        private const val IV_BYTES = 12
 
         private const val KEY_BYTES = VaultKeyFile.KEY_BYTES
     }
@@ -195,20 +189,13 @@ internal class AndroidBiometricCrypto(private val context: Context) : BiometricC
         false
     }
 
-    override suspend fun wrap(plain: ByteArray): WrappedKey? {
-        val cipher = withContext(Dispatchers.IO) {
-            Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, VaultKeystore.biometricKey()) }
-        }
-        val authorized = authorize(cipher) ?: return null
-        return WrappedKey(authorized.iv, authorized.doFinal(plain))
-    }
+    override fun wrap(plain: ByteArray): WrappedKey = WrappedKey(
+        ByteArray(0),
+        VaultKeystore.sealBiometric(plain) ?: throw VaultException("The biometric unlock key is missing from the Keystore."),
+    )
 
     override suspend fun unwrap(wrapped: WrappedKey): ByteArray? {
-        val cipher = withContext(Dispatchers.IO) {
-            Cipher.getInstance(TRANSFORMATION).apply {
-                init(Cipher.DECRYPT_MODE, VaultKeystore.biometricKey(), GCMParameterSpec(GCM_TAG_BITS, wrapped.iv))
-            }
-        }
+        val cipher = withContext(Dispatchers.IO) { VaultKeystore.biometricCipher(Cipher.DECRYPT_MODE, VaultKeystore.biometricPrivateKey()) }
         val authorized = authorize(cipher) ?: return null
         return authorized.doFinal(wrapped.ciphertext)
     }
@@ -255,8 +242,4 @@ internal class AndroidBiometricCrypto(private val context: Context) : BiometricC
         }
     }
 
-    private companion object {
-        const val TRANSFORMATION = "AES/GCM/NoPadding"
-        const val GCM_TAG_BITS = 128
-    }
 }

@@ -29,6 +29,7 @@ class BiometricUnlockTest {
 
     private val clock = FakeClock()
     private lateinit var layout: VaultLayout
+    private lateinit var keystore: MemoryKeystore
     private lateinit var vault: Vault
     private lateinit var biometric: FakeBiometric
     private lateinit var unlock: BiometricUnlock
@@ -36,7 +37,8 @@ class BiometricUnlockTest {
     @Before
     fun setUp() {
         layout = VaultLayout(File(tmp.root, "vault"), File(tmp.root, "photos"))
-        vault = Vault(layout, MemoryKeystore(), clock, KDF)
+        keystore = MemoryKeystore()
+        vault = Vault(layout, keystore, clock, KDF)
         biometric = FakeBiometric()
         unlock = BiometricUnlock(File(layout.root, BiometricUnlock.BLOB_FILE_NAME), biometric)
         assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
@@ -82,8 +84,8 @@ class BiometricUnlockTest {
     }
 
     @Test
-    fun aCancelledEnableLeavesItOffWithNoKey() {
-        biometric.passes = false
+    fun aFailedSealLeavesItOffWithNoKey() {
+        biometric.sealFails = true
         val session = openApp()
 
         assertFalse(runBlocking { unlock.enable(session) })
@@ -157,23 +159,55 @@ class BiometricUnlockTest {
     }
 
     @Test
-    fun aDuressUnlockPromotesTheDecoyAndTurnsItOffForTheVaultThatWentAway() {
+    fun aDuressUnlockSealsTheSealedKeyAgainForThePromotedVaultAndBiometricUnlockOpensIt() {
         val real = openApp()
         assertTrue(runBlocking { unlock.enable(real) })
         assertEquals(DuressResult.Enabled, runBlocking { vault.setDuress(real, DURESS.toCharArray()) { decoy -> decoy.createWallet() } })
         real.close()
 
         val promoted = assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(DURESS.toCharArray()) }).session
+        val promotedKey = promoted.copyOfVaultKey()
+        promoted.close()
         runBlocking { vault.awaitCleanup() }
 
-        assertEquals(1, promoted.side)
-        assertFalse(unlock.isOn(), "the sealed key of the old vault is removed with its files")
-        assertEquals(BiometricOutcome.Declined, runBlocking { unlock.unlock(vault) })
-        promoted.close()
+        assertTrue(unlock.isOn(), "biometric unlock stays on for the promoted vault")
+        assertContentEquals(promotedKey + 1.toByte(), FakeBiometricSeal.open(File(layout.root, BiometricUnlock.BLOB_FILE_NAME).readBytes()))
+        val opened = assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session
+        assertEquals(1, opened.side)
+        assertContentEquals(promotedKey, opened.copyOfVaultKey())
+        opened.close()
     }
 
     @Test
-    fun theSealedKeyIsGoneAtTheCommitWithoutTheCleanupAndACopyOfItOpensNothing() {
+    fun aPromotionWithBiometricUnlockOffLeavesNoSealedKey() {
+        val real = openApp()
+        assertEquals(DuressResult.Enabled, runBlocking { vault.setDuress(real, DURESS.toCharArray()) { decoy -> decoy.createWallet() } })
+        real.close()
+
+        assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(DURESS.toCharArray()) }).session.close()
+        runBlocking { vault.awaitCleanup() }
+
+        assertFalse(File(layout.root, BiometricUnlock.BLOB_FILE_NAME).exists())
+        assertFalse(unlock.isOn())
+    }
+
+    @Test
+    fun aFailedResealAtThePromotionDropsTheOldSealedKey() {
+        val real = openApp()
+        assertTrue(runBlocking { unlock.enable(real) })
+        assertEquals(DuressResult.Enabled, runBlocking { vault.setDuress(real, DURESS.toCharArray()) { decoy -> decoy.createWallet() } })
+        real.close()
+        keystore.biometricKeyPresent = false
+
+        assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(DURESS.toCharArray()) }).session.close()
+        runBlocking { vault.awaitCleanup() }
+
+        assertFalse(File(layout.root, BiometricUnlock.BLOB_FILE_NAME).exists(), "no sealed key of the old vault is left")
+        assertFalse(unlock.isOn())
+    }
+
+    @Test
+    fun theSealedKeyOfAPromotionWithoutTheCleanupIsTheOneSealedForThePromotedVault() {
         val real = openApp()
         assertTrue(runBlocking { unlock.enable(real) })
         assertEquals(DuressResult.Enabled, runBlocking { vault.setDuress(real, DURESS.toCharArray()) { decoy -> decoy.createWallet() } })
@@ -185,7 +219,8 @@ class BiometricUnlockTest {
         val promoted = assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(DURESS.toCharArray()) }).session
         promoted.close()
 
-        assertFalse(unlock.isOn(), "no sealed key is left once the commit is in, whether or not the cleanup runs")
+        assertTrue(unlock.isOn(), "the sealed key is sealed again at the commit, whether or not the cleanup runs")
+        assertFalse(file.readBytes().contentEquals(copy), "the old vault's sealed key is replaced")
         // A copy of the old sealed key, put back, holds the old vault's key: it opens nothing and turns itself off.
         file.writeBytes(copy)
         assertEquals(BiometricOutcome.TurnedOff, runBlocking { unlock.unlock(vault) })
@@ -308,16 +343,16 @@ class BiometricUnlockTest {
         part.indices.all { this[start + it] == part[it] }
     }
 
-    /** Stands in for the biometric key: a fixed pad in place of the Keystore cipher, and a prompt that passes or fails as the test says. */
+    /** Stands in for the biometric key: [FakeBiometricSeal] in place of the RSA seal, and a prompt that passes or fails as the test says. */
     private class FakeBiometric : BiometricCrypto {
         var canUse = true
         var passes = true
         var keyMade = false
+        var sealFails = false
         var failure: Exception? = null
         var substitute: ByteArray? = null
         var wrappedPlain: ByteArray? = null
         var plainArray = ByteArray(0)
-        private val pad = ByteArray(64) { (it * 37 + 11).toByte() }
 
         override fun available(): Boolean = canUse
 
@@ -326,23 +361,22 @@ class BiometricUnlockTest {
             return true
         }
 
-        override suspend fun wrap(plain: ByteArray): WrappedKey? {
+        override fun wrap(plain: ByteArray): WrappedKey {
             check(keyMade) { "No biometric key." }
+            if (sealFails) throw GeneralSecurityException("The seal failed.")
             plainArray = plain
             wrappedPlain = plain.copyOf()
-            return if (passes) WrappedKey(ByteArray(12) { (it + 1).toByte() }, xor(plain)) else null
+            return WrappedKey(ByteArray(0), FakeBiometricSeal.seal(plain))
         }
 
         override suspend fun unwrap(wrapped: WrappedKey): ByteArray? {
             failure?.let { throw it }
-            return if (passes) substitute ?: xor(wrapped.ciphertext) else null
+            return if (passes) substitute ?: FakeBiometricSeal.open(wrapped.ciphertext) else null
         }
 
         override fun deleteKey() {
             keyMade = false
         }
-
-        private fun xor(bytes: ByteArray): ByteArray = ByteArray(bytes.size) { (bytes[it].toInt() xor pad[it].toInt()).toByte() }
     }
 
     private companion object {

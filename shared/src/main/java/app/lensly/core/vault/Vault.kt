@@ -681,9 +681,9 @@ class Vault constructor(
             dropPromotionMarker()
             return false
         }
-        // The vault key that the sealed Vault Key of biometric unlock holds is the old vault's, and the commit has made it useless. The blob
-        // and its key go now, not with the cleanup, so no window is left in which they exist.
-        bestEffort { dropBiometricUnlock() }
+        // The sealed Vault Key of biometric unlock holds the old vault's key, which the commit has made useless. It is sealed again for the
+        // promoted vault now, not with the cleanup, so no window is left in which the old one exists.
+        resealBiometricUnlock(opened.vaultKey + VaultRole.sideOf(opened.role).toByte())
         // The state is written even when it cannot be read back: the commit stands, and a count that stays is the stricter one.
         bestEffort { opened.store.recordSuccess(opened.store.load(clock), clock) }
         return true
@@ -767,6 +767,25 @@ class Vault constructor(
             sealedKey.delete()
         }
         keystoreOrNull { keys.deleteBiometricKey() }
+    }
+
+    /**
+     * Seals [plain], the promoted Vault Key and its side, in place of the old vault's sealed key, when there is one. A seal that fails
+     * drops the old file and its key instead, so no sealed key of the old vault is left. Nothing is written when biometric unlock is off.
+     */
+    private fun resealBiometricUnlock(plain: ByteArray) {
+        val sealedKey = File(layout.root, BiometricUnlock.BLOB_FILE_NAME)
+        if (!sealedKey.exists()) return
+        val sealed = keystoreOrNull { keys.biometricSeal(plain) }
+        if (sealed != null) {
+            try {
+                writeAtomically(sealedKey, sealed)
+                return
+            } catch (e: IOException) {
+                // Dropped below, as a seal that fails is.
+            }
+        }
+        bestEffort { dropBiometricUnlock() }
     }
 
     /**
@@ -911,8 +930,7 @@ class Vault constructor(
      * again after a crash, and the marker is overwritten last.
      *
      * The old vault's wallets are released into the promoted vault's free-slot list, wallet by wallet, and their Keystore keys go. Its record
-     * files become spares, the photo copies of the old vault that no promoted photo has a twin for are shredded, and the sealed Vault Key of
-     * biometric unlock and its key go. Its review pool files are overwritten and deleted, since the promoted vault has a pool batch of its
+     * files become spares, and the photo copies of the old vault that no promoted photo has a twin for are shredded. Its review pool files are overwritten and deleted, since the promoted vault has a pool batch of its
      * own. The caller holds the vault's
      * lock. The session's lock is taken for one wallet folder or one file at a time, after the list of what to remove was made under it, so
      * a wallet or a record that the session writes meanwhile is never taken for the old vault's.
@@ -921,12 +939,8 @@ class Vault constructor(
      */
     private fun finishPromotionLocked(session: VaultSession) {
         if (promotionOf(session) == PromotionMarker.NONE) return
-        val marker = layout.promotionMarker
         purgeOldVault(session)
         shredTwinlessPhotos(layout, session.side)
-        // The commit dropped the old vault's sealed key already, so this is the backstop for a drop that failed. A sealed key newer than the marker
-        // was made by the promoted vault's owner after the commit, and it stays.
-        if (File(layout.root, BiometricUnlock.BLOB_FILE_NAME).lastModified() <= marker.lastModified()) dropBiometricUnlock()
         overwritePromotionMarker()
         session.promotionPending = false
     }

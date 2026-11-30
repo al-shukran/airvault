@@ -174,7 +174,7 @@ class UnlockBiometricTest {
 
         override fun createKey(): Boolean = true
 
-        override suspend fun wrap(plain: ByteArray): WrappedKey = WrappedKey(ByteArray(12) { (it + 1).toByte() }, xor(plain))
+        override fun wrap(plain: ByteArray): WrappedKey = WrappedKey(ByteArray(0), xor(plain))
 
         override suspend fun unwrap(wrapped: WrappedKey): ByteArray? {
             prompts++
