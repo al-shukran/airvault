@@ -34,6 +34,7 @@ import app.lumio.home.HomeFormat
 import app.lumio.transactions.TxFeedItem
 import app.lumio.ui.home.AssetDisc
 import app.lumio.ui.kit.AddressLine
+import app.lumio.ui.kit.canonicalAddress
 import app.lumio.ui.kit.ClearAirAmount
 import app.lumio.ui.kit.ClearAirCapsuleSmall
 import app.lumio.ui.kit.ClearAirEyebrow
@@ -180,7 +181,8 @@ private fun AccountIdentity(line: String, address: String) {
 @Composable
 private fun AccountAddress(address: String) {
     val palette = LocalClearAirPalette.current
-    val copy = rememberCopyAction(value = address, label = "Address")
+    val canonical = canonicalAddress(address)
+    val copy = rememberCopyAction(value = canonical, label = "Address")
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -191,7 +193,7 @@ private fun AccountAddress(address: String) {
         if (copy.copied) {
             Text(text = "Address copied", style = ClearAirType.label, color = palette.ink2)
         } else {
-            AddressLine(address = address, color = palette.ink, ellipsisColor = palette.ink2, modifier = Modifier.weight(1f, fill = false))
+            AddressLine(address = canonical, color = palette.ink, ellipsisColor = palette.ink2, modifier = Modifier.weight(1f, fill = false))
             Spacer(Modifier.width(ClearAirSpacing.xs))
             ClearAirIcon(glyph = ClearAirGlyph.COPY, color = palette.ink2)
         }

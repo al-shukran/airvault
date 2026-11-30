@@ -51,18 +51,21 @@ private const val NO_BREAK = '\u00A0'
 private const val ELLIPSIS = "…"
 
 /**
- * [address] as a row writes it: [AddressGroups.ends], the groups and the ellipsis joined by no-break spaces, so the only place where a line may break is
- * after the ellipsis. A group is never split and the address has no line limit. An EVM address is in its EIP-55 checksum case, whatever case it was
- * stored in.
+ * The form of [address] that Lumio shows and copies: an EVM address in its EIP-55 checksum case, whatever case it was stored in, and any other address as
+ * it is stored. Every place that shows or copies an account's address reads it through here, so the header and its copy cannot differ.
  */
-internal fun addressLineText(address: String): String = unbroken(AddressGroups.ends(checksummed(address)))
+internal fun canonicalAddress(address: String): String = if (EVM_ADDRESS.matches(address)) Keys.toChecksumAddress(address) else address
+
+/**
+ * [address] as a row writes it: [AddressGroups.ends], the groups and the ellipsis joined by no-break spaces, so the only place where a line may break is
+ * after the ellipsis. A group is never split and the address has no line limit. The address is [canonicalAddress].
+ */
+internal fun addressLineText(address: String): String = unbroken(AddressGroups.ends(canonicalAddress(address)))
 
 /** A transaction hash as a row writes it: the groups of [addressLineText], with the hash's own case. */
 internal fun hashLineText(hash: String): String = unbroken(AddressGroups.ends(hash))
 
 private val EVM_ADDRESS = Regex("0x[0-9a-fA-F]{40}")
-
-private fun checksummed(address: String): String = if (EVM_ADDRESS.matches(address)) Keys.toChecksumAddress(address) else address
 
 private fun unbroken(ends: String): String = ends.replace(' ', NO_BREAK).replace("$ELLIPSIS$NO_BREAK", "$ELLIPSIS ")
 
@@ -70,7 +73,7 @@ private fun unbroken(ends: String): String = ends.replace(' ', NO_BREAK).replace
  * What a screen reader says of [address]: [lead], then each group spelled out character by character and the groups set off by commas, with the ellipsis
  * read as "to", as in "address 0 x F 2 7 8, c F 5 9, to f 2 5 C, 1 c d b". A null [lead] leaves it out.
  */
-internal fun spokenAddress(address: String, lead: String? = "address "): AnnotatedString = spoken(AddressGroups.ends(checksummed(address)), lead)
+internal fun spokenAddress(address: String, lead: String? = "address "): AnnotatedString = spoken(AddressGroups.ends(canonicalAddress(address)), lead)
 
 /** What a screen reader says of a transaction [hash]: its groups verbatim, as [spokenAddress] says an address, with no lead. */
 internal fun spokenHash(hash: String): AnnotatedString = spoken(AddressGroups.ends(hash), lead = null)
