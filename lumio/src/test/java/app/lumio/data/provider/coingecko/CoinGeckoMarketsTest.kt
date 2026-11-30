@@ -115,4 +115,23 @@ class CoinGeckoMarketsTest {
         assertEquals("true", list.queryParameter("include_platform"))
         assertEquals(1, charges.get())
     }
+
+    @Test
+    fun aPlatformIsMappedToItsNetworkByTheBundledTableNotByItsChainIdentifier() {
+        server.enqueue(
+            MockResponse.Builder().body(
+                """[{"id":"ethereum","chain_identifier":56},{"id":"base","chain_identifier":1},{"id":"unknown-chain","chain_identifier":1}]""",
+            ).build(),
+        )
+        server.enqueue(
+            MockResponse.Builder().body(
+                """[{"id":"wrapped","symbol":"w","name":"Wrapped","platforms":{"ethereum":"0xaaa","base":"0xbbb","unknown-chain":"0xccc"}}]""",
+            ).build(),
+        )
+
+        assertEquals(
+            listOf(DirectoryCoin("wrapped", "Wrapped", "w", mapOf("eip155:1" to "0xaaa", "eip155:8453" to "0xbbb"))),
+            call(CoinDirectoryRead()).coins,
+        )
+    }
 }

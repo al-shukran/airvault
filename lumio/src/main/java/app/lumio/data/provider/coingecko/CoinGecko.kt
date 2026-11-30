@@ -6,6 +6,7 @@ import app.lumio.data.config.ProviderConfig
 import app.lumio.data.net.Networks
 import app.lumio.data.net.NetworkId
 import app.lumio.data.price.NativeCoins
+import app.lumio.data.price.isCoinImageUrl
 import app.lumio.data.provider.FiatQuote
 import app.lumio.data.provider.FiatRates
 import app.lumio.data.provider.LogoImage
@@ -76,7 +77,8 @@ import okhttp3.Request as HttpRequest
  * - Directory. `GET https://api.coingecko.com/api/v3/asset_platforms` and `GET https://api.coingecko.com/api/v3/coins/list?include_platform=true`
  *   are in the same overview. The first answers `[{"id","chain_identifier",..},..]`, where `chain_identifier` is the EVM chain id or null. The second
  *   answers `[{"id","symbol","name","platforms":{"{platform}":"{contract}",..}},..]`; it was 3.9 MB on 2026-11-26, so it is read up to
- *   [DIRECTORY_LIMIT_BYTES]. A platform is kept when it has a chain id, or it is `solana` or `algorand`, and it is keyed by the network's CAIP-2 id.
+ *   [DIRECTORY_LIMIT_BYTES]. A platform is kept when [NETWORKS] names its network: the network comes from the bundled table, never from `chain_identifier`,
+ *   and an unknown platform is ignored. Each network is keyed by its CAIP-2 id.
  * - Authentication: https://docs.coingecko.com/demo/reference/authentication names the demo header `x-cg-demo-api-key` on the demo host.
  * - Limits: https://docs.coingecko.com/docs/errors-and-rate-limits states 100 calls a minute on the demo plan, and IP-based limits without a key, with no
  *   figure. Every request counts, including the failed ones. A coin the source does not know is left out of the answer, which is
@@ -199,16 +201,8 @@ class CoinGeckoProvider : Provider {
         val base = checkNotNull(providerBase(cfg.baseUrl, BASE))
         val platformsUrl = base.newBuilder().addPathSegment("asset_platforms").build()
         val networks = answerArray(fetchText(http.noRedirects(), request(cfg, platformsUrl), banMs = null)).mapNotNull { element ->
-            val platform = element.asObject()
-            val id = platform["id"].text()
-            val chainId = platform["chain_identifier"].present()?.whole(min = 1L, max = Long.MAX_VALUE)
-            val network = when {
-                chainId != null -> Networks.evm(chainId).caip2
-                id == "solana" -> Networks.SOL_MAINNET.caip2
-                id == "algorand" -> Networks.ALGO_MAINNET.caip2
-                else -> null
-            }
-            network?.let { id to it }
+            val id = element.asObject()["id"].text()
+            NETWORKS[id]?.let { id to it }
         }.toMap()
         http.charge()
         val coinsUrl = base.newBuilder().addPathSegment("coins").addPathSegment("list").addQueryParameter("include_platform", "true").build()
@@ -231,7 +225,7 @@ class CoinGeckoProvider : Provider {
     /**
      * The logo of the token that [req] names: the image that its record names, read from the image's own URL. The record and the image are read
      * without the key, since the image is served from a host that takes none. A record the source does not have is [ProviderError.NotFound]. The
-     * image must be HTTPS, and it is charged to the rate bucket as the second request of the call.
+     * image must be HTTPS on an image host that [isCoinImageUrl] allows, and it is charged to the rate bucket as the second request of the call.
      */
     private suspend fun logo(req: TokenLogo, cfg: ProviderConfig, http: Http): LogoImage {
         val platform = checkNotNull(platformOf(req.net))
@@ -242,8 +236,8 @@ class CoinGeckoProvider : Provider {
             .addPathSegment(req.contract.lowercase())
             .build()
         val image = answerObject(fetchText(http.noRedirects(), request(cfg, url), banMs = null, notFoundIsAnswer = true))["image"].asObject()
-        val imageUrl = (image["small"].present() ?: image["thumb"]).text().toHttpUrlOrNull()?.takeIf { it.scheme == "https" }
-            ?: throw ProviderError.Fatal("The logo URL is not an HTTPS URL.")
+        val imageUrl = (image["small"].present() ?: image["thumb"]).text().toHttpUrlOrNull()?.takeIf { isCoinImageUrl(it) }
+            ?: throw ProviderError.Fatal("The logo URL is not an HTTPS URL on an image host.")
         http.charge()
         return LogoImage(fetchBytes(http.noRedirects(), HttpRequest.Builder().url(imageUrl).get().build(), LOGO_LIMIT_BYTES))
     }
@@ -273,6 +267,10 @@ private val PLATFORMS: Map<Long, String> = mapOf(
     42161L to "arbitrum-one",
     43114L to "avalanche",
 )
+
+/** The network of each platform that Lumio serves, by platform ID: the EVM mainnets of [PLATFORMS], Solana and Algorand. */
+private val NETWORKS: Map<String, String> = PLATFORMS.entries.associate { (chainId, platform) -> platform to Networks.evm(chainId).caip2 } +
+    mapOf("solana" to Networks.SOL_MAINNET.caip2, "algorand" to Networks.ALGO_MAINNET.caip2)
 
 /** The largest directory answer that is read, in bytes: four times its size on 2026-11-26. */
 private const val DIRECTORY_LIMIT_BYTES = 16L * 1024 * 1024

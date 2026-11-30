@@ -219,10 +219,22 @@ class CoinGeckoProviderTest {
         assertTrue(served.isEmpty())
     }
 
-    /** A client whose image host answers [image] with no network, so a logo URL can be HTTPS. Its requests are listed in [served]. */
+    @Test
+    fun aLogoOnAnotherHostThanTheImageHostsIsRefusedBeforeItIsFetched() {
+        server.enqueue(MockResponse.Builder().body("""{"image":{"small":"https://evil.example/img/small.png"}}""").build())
+        val served = ArrayList<HttpUrl>()
+
+        assertFailsWith<ProviderError.Fatal> { call(TokenLogo(ETH, USDC), client = logoHttp("logo-bytes".encodeToByteArray(), served)) }
+        assertTrue(served.isEmpty())
+    }
+
+    /**
+     * A client whose other hosts answer [image] with no network, so a logo URL can be HTTPS and a logo on any host is caught here instead of
+     * reaching the network. Its requests to those hosts are listed in [served].
+     */
     private fun logoHttp(image: ByteArray, served: MutableList<HttpUrl>, charges: AtomicInteger = AtomicInteger()): Http = Http(
         OkHttpClient.Builder().callTimeout(5, TimeUnit.SECONDS).addInterceptor { chain ->
-            if (chain.request().url.host != IMAGE_HOST) return@addInterceptor chain.proceed(chain.request())
+            if (chain.request().url.host == server.url("/").host) return@addInterceptor chain.proceed(chain.request())
             served.add(chain.request().url)
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK").body(image.toResponseBody()).build()
         }.build(),
@@ -238,7 +250,7 @@ class CoinGeckoProviderTest {
     private companion object {
         const val DEMO_KEY = "demo-key"
         const val USDC = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
-        const val IMAGE_HOST = "img.example"
+        const val IMAGE_HOST = "coin-images.coingecko.com"
     }
 
     @Test
