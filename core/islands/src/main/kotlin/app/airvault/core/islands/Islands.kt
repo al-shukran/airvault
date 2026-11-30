@@ -224,4 +224,22 @@ object Islands {
      */
     @JvmStatic
     external fun approvalVerdict(approved: ByteArray, requested: ByteArray): Int
+
+    /**
+     * The first rule of spec 2.2 that one app breaks, among rules 1 to 4, 7 and 8, as islands/src/registry.rs decides it: 0 when
+     * none does, otherwise the rule number, or 11 to 14 when the app is beyond one of its size limits. [words] is the app's encoding, and
+     * [at] (four longs) receives where the rule breaks: the global index of the prefix for rules 1 to 4 and 7, and for rule 8 the scope
+     * (-1 for an unknown namespace) and the network. The proof there states its bounds (FS-657).
+     */
+    @JvmStatic
+    external fun registryManifestRule(words: LongArray, at: LongArray): Int
+
+    /**
+     * The first overlap of two apps that do not link their keys, which is spec 2.2 rule 5, as islands/src/registry.rs decides it: 0
+     * when there is none, 5 for the overlap, 9 for a malformed encoding, or 10 when the set has more apps than the island decides. [at]
+     * (four longs) receives the two apps, and the global indexes of the two overlapping prefixes. [words] is the set's encoding, and the
+     * proof there states its bounds (FS-657).
+     */
+    @JvmStatic
+    external fun registrySharedRule(words: LongArray, at: LongArray): Int
 }

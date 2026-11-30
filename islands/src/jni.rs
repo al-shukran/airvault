@@ -3,9 +3,10 @@
 //! of `app.airvault.core.islands.Islands`, so the first two arguments are the JNI environment and the class. A `jboolean` is a `u8`.
 //! A `u64` travels as the `Long` with the same bits, so a value above `Long.MAX_VALUE` is passed and returned as the same unsigned value.
 //!
-//! `keyScopeAllows`, `stepsCheck`, `coverageUncovered`, `approvalVerdict` and `cborCheck` are the exceptions to "the same name": each copies
-//! its arrays out of the JVM through the JNI function table, and passes them to `scope::allows`, `steps::check`, `coverage::uncovered`,
-//! `approval::verdict` and `cbor::check`.
+//! `keyScopeAllows`, `stepsCheck`, `coverageUncovered`, `approvalVerdict`, `cborCheck`, `registryManifestRule` and `registrySharedRule` are
+//! the exceptions to "the same name": each copies its arrays out of the JVM through the JNI function table, and passes them to
+//! `scope::allows`, `steps::check`, `coverage::uncovered`, `approval::verdict`, `cbor::check`, `registry::check_manifest` and
+//! `registry::check_shared`. The last two also write their location into the `long[4]` they are given.
 use core::ffi::c_void;
 
 #[no_mangle]
@@ -228,11 +229,15 @@ const GET_ARRAY_LENGTH: usize = 171;
 const GET_BYTE_ARRAY_REGION: usize = 200;
 const GET_INT_ARRAY_REGION: usize = 203;
 const GET_LONG_ARRAY_REGION: usize = 204;
+const SET_LONG_ARRAY_REGION: usize = 212;
+const EXCEPTION_CHECK: usize = 228;
 
 type ArrayLengthFn = unsafe extern "system" fn(*mut c_void, *mut c_void) -> i32;
 type ByteArrayRegionFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, i32, *mut i8);
 type IntArrayRegionFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, i32, *mut i32);
 type LongArrayRegionFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, i32, *mut i64);
+type SetLongArrayRegionFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, i32, *const i64);
+type ExceptionCheckFn = unsafe extern "system" fn(*mut c_void) -> u8;
 
 /// The function in slot `index` of the JNI function table of `env`, as the function type `F`.
 ///
@@ -272,6 +277,10 @@ unsafe fn copy_longs(env: *mut c_void, array: *mut c_void) -> Option<Vec<u64>> {
     let length = function::<ArrayLengthFn>(env, GET_ARRAY_LENGTH)(env, array);
     let mut elements = vec![0i64; usize::try_from(length).ok()?];
     function::<LongArrayRegionFn>(env, GET_LONG_ARRAY_REGION)(env, array, 0, length, elements.as_mut_ptr());
+    // A pending exception means the copy is not trustworthy (a bad reference or region), so the caller refuses the input.
+    if function::<ExceptionCheckFn>(env, EXCEPTION_CHECK)(env) != 0 {
+        return None;
+    }
     Some(elements.into_iter().map(|element| element as u64).collect())
 }
 
@@ -288,6 +297,21 @@ unsafe fn copy_bytes(env: *mut c_void, array: *mut c_void) -> Option<Vec<u8>> {
     let mut elements = vec![0i8; usize::try_from(length).ok()?];
     function::<ByteArrayRegionFn>(env, GET_BYTE_ARRAY_REGION)(env, array, 0, length, elements.as_mut_ptr());
     Some(elements.into_iter().map(|element| element as u8).collect())
+}
+
+/// Writes `values` into the first elements of a Java `long[]`. A null reference is skipped, so the caller gets no answer for it.
+///
+/// # Safety
+///
+/// `env` is a live JNI environment, and `array` is null or a live `long[]` reference of the calling thread with room for `values`.
+unsafe fn set_longs(env: *mut c_void, array: *mut c_void, values: &[i64]) {
+    if array.is_null() {
+        return;
+    }
+    let Ok(length) = i32::try_from(values.len()) else {
+        return;
+    };
+    function::<SetLongArrayRegionFn>(env, SET_LONG_ARRAY_REGION)(env, array, 0, length, values.as_ptr());
 }
 
 #[no_mangle]
@@ -384,4 +408,48 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_approvalVer
         return crate::approval::NOT_APPROVED_REQUEST as i32;
     };
     crate::approval::verdict(&approved, &requested) as i32
+}
+
+/// The `registryManifestRule` export: the first rule of spec 2.2 that one app breaks, among rules 1 to 4, 7 and 8, or 0 when none does
+/// (`registry::check_manifest`). `words` is the app's encoding as a Java `long[]`. `at` is a Java `long[4]` that receives where the rule
+/// breaks, with -1 for a part that does not apply. A null array is refused as malformed.
+///
+/// # Safety
+///
+/// The JVM calls this with a live JNI environment and array references of the calling thread, as for `keyScopeAllows`.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_registryManifestRule(
+    env: *mut c_void,
+    _class: *mut c_void,
+    words: *mut c_void,
+    at: *mut c_void,
+) -> i32 {
+    let Some(words) = copy_longs(env, words) else {
+        return crate::registry::MALFORMED as i32;
+    };
+    let verdict = crate::registry::check_manifest(&words);
+    set_longs(env, at, &verdict.at.map(|location| location as i64));
+    verdict.rule as i32
+}
+
+/// The `registrySharedRule` export: the first overlap of two apps that do not link their keys (spec 2.2 rule 5), or 0 when there is none
+/// (`registry::check_shared`). `words` is the set's encoding as a Java `long[]`, and `at` a Java `long[4]` that receives the two apps and
+/// the global indexes of the two overlapping prefixes. A null array is refused as malformed.
+///
+/// # Safety
+///
+/// The JVM calls this with a live JNI environment and array references of the calling thread, as for `keyScopeAllows`.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_registrySharedRule(
+    env: *mut c_void,
+    _class: *mut c_void,
+    words: *mut c_void,
+    at: *mut c_void,
+) -> i32 {
+    let Some(words) = copy_longs(env, words) else {
+        return crate::registry::MALFORMED as i32;
+    };
+    let verdict = crate::registry::check_shared(&words);
+    set_longs(env, at, &verdict.at.map(|location| location as i64));
+    verdict.rule as i32
 }
