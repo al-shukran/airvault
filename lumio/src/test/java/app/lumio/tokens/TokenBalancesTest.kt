@@ -103,6 +103,10 @@ class TokenBalancesOverRpcTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val body = Json.parseToJsonElement(request.body?.utf8().orEmpty()).let { it as JsonObject }
+                // The owner's address is checked for its chain before its first read.
+                if ((body["method"] as JsonPrimitive).content == "eth_chainId") {
+                    return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":"0x1"}""").build()
+                }
                 val params = body["params"] as JsonArray
                 val transaction = params[0] as JsonObject
                 calls += transaction

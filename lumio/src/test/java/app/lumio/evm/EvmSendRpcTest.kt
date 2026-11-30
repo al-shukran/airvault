@@ -58,6 +58,8 @@ class EvmSendRpcTest {
         answers["eth_feeHistory"] = "{\"baseFeePerGas\":[\"0x3b9aca00\",\"0x3b9aca00\"]}"
         answers["eth_maxPriorityFeePerGas"] = "\"0x3b9aca00\""
         answers["eth_estimateGas"] = "\"0x5208\""
+        // The owner's address is checked for its chain before its first read.
+        answers["eth_chainId"] = "\"0x1\""
     }
 
     @After
@@ -297,7 +299,7 @@ class EvmSendRpcTest {
 
         runBlocking { EvmSendLanding(reads(), send).landing(HASH) }
 
-        assertEquals(listOf("eth_getTransactionCount", "eth_getTransactionReceipt"), methodsCalled())
-        assertEquals(true, bodies.first().contains("\"latest\""))
+        assertEquals(listOf("eth_chainId", "eth_getTransactionCount", "eth_getTransactionReceipt"), methodsCalled())
+        assertEquals(true, bodies.first { it.contains("eth_getTransactionCount") }.contains("\"latest\""))
     }
 }
