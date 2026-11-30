@@ -73,7 +73,7 @@ internal fun msgpackUInt(value: ULong): ByteArray = when {
 }
 
 /** A string in its shortest msgpack format: fixstr, str8, str16 or str32, over the UTF-8 bytes. */
-internal fun msgpackStr(text: String): ByteArray {
+fun msgpackStr(text: String): ByteArray {
     val bytes = text.toByteArray(Charsets.UTF_8)
     val n = bytes.size
     val header = when {
@@ -86,7 +86,7 @@ internal fun msgpackStr(text: String): ByteArray {
 }
 
 /** Binary data in its shortest msgpack format: bin8, bin16 or bin32. */
-internal fun msgpackBin(bytes: ByteArray): ByteArray {
+fun msgpackBin(bytes: ByteArray): ByteArray {
     val n = bytes.size
     val header = when {
         n < 0x100 -> byteArrayOf(0xc4.toByte(), n.toByte())
