@@ -187,7 +187,7 @@ KANI_BUNDLE_SHA256=32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae784
 KANI_NIGHTLY="$ROOT/islands/kani-nightly.txt"
 
 # The harness names of the islands, one per line: the Harness column of `cargo kani list`. The list build needs -Z stubbing (cbor.rs
-# stubs decode_head), which the metadata in islands/Cargo.toml does not reach; the runs read that metadata.
+# stubs is_utf8 and bytes_ge), which the metadata in islands/Cargo.toml does not reach; the runs read that metadata.
 kani_listed() {
     (cd "$ROOT/islands" && cargo kani list -Z stubbing) | awk -F'|' '$3 ~ /^ *airvault_islands *$/ { gsub(/^ +| +$/, "", $4); print $4 }'
 }
