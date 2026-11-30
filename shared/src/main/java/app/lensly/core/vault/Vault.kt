@@ -65,8 +65,9 @@ sealed interface UnlockResult {
     data object Rejected : UnlockResult
 
     /**
-     * The password was wrong, and that try was the last one the owner allows, so the vault was erased. Nothing is left to open,
-     * and the caller leaves the vault as it would after a wipe.
+     * The password was wrong, and that try was the last one the owner allows, so the vault was erased. A right password erases it too when
+     * the claim of a promotion cannot be recorded on disk (see [Vault.unlock]). Nothing is left to open, and the caller leaves the vault
+     * as it would after a wipe.
      */
     data object Erased : UnlockResult
 }
@@ -245,6 +246,9 @@ class Vault constructor(
 
     /** Syncs the folder of the vault before a promotion overwrites the old `unlock.bin`. Tests swap it to fail, or to see the order. */
     internal var syncPromotionFolder: (File) -> Unit = ::syncDirectory
+
+    /** Syncs the folder after the promotion marker is renamed, the claimed mark included. Tests swap it to fail, or to see the order. */
+    internal var syncMarkerFolder: (File) -> Unit = ::syncDirectory
 
     /**
      * Waits for the cleanup that the last unlock started. A caller that opens a session only to read from it keeps the session open until
@@ -635,7 +639,9 @@ class Vault constructor(
             try {
                 // Only [promote] lets a decoy slot through the check. Its vault becomes the vault, on the side it already has.
                 if (VaultRole.isDecoy(opened.role) && !promoteLocked(opened)) return UnlockResult.Rejected
-                return UnlockResult.Unlocked(openSessionLocked(opened.vaultKey, VaultRole.sideOf(opened.role), finishPromotion = promote))
+                val session = openSessionLocked(opened.vaultKey, VaultRole.sideOf(opened.role), finishPromotion = promote)
+                    ?: return UnlockResult.Erased
+                return UnlockResult.Unlocked(session)
             } finally {
                 opened.close()
             }
@@ -684,21 +690,33 @@ class Vault constructor(
     }
 
     /**
-     * Names the new `unlock.bin` by its [digest] before anything changes, and makes the marker and the new file's directory entry durable.
-     * From then on a crash is found by the next unlock (see [recoverPromotionLocked] and [VaultLayout.promotionMarker]). A failure here
-     * stops the commit before the old file is touched.
+     * Writes the promotion marker as [text] and makes its rename and the new file's directory entry durable. The commit writes the digest
+     * of the new `unlock.bin` before anything changes, so a crash is found by the next unlock (see [recoverPromotionLocked] and
+     * [VaultLayout.promotionMarker]). A failure here stops the commit before the old file is touched. The claim writes the same marker
+     * with [CLAIMED_MARK] added (see [markClaimed]).
      */
-    private fun writePromotionMarker(digest: String) {
-        writeAtomically(layout.promotionMarker, digest.toByteArray(Charsets.US_ASCII))
-        syncDirectory(layout.root)
+    private fun writePromotionMarker(text: String) {
+        writeAtomically(layout.promotionMarker, text.toByteArray(Charsets.US_ASCII))
+        syncMarkerFolder(layout.root)
     }
 
-    /** Records in the marker that the promoted vault's records are claimed, durably, so no later unlock resets one. */
-    private fun markClaimed() {
+    /**
+     * Records in the marker that the promoted vault's records are claimed, durably, so no later unlock resets one. Returns false when the
+     * mark cannot be written or made durable, and then the caller erases the vault.
+     */
+    private fun markClaimed(): Boolean {
         val marker = layout.promotionMarker
         val committedAt = marker.lastModified()
-        writeAtomically(marker, (markerText() + CLAIMED_MARK).toByteArray(Charsets.US_ASCII))
-        marker.setLastModified(committedAt)
+        val written = try {
+            writePromotionMarker(markerText() + CLAIMED_MARK)
+            true
+        } catch (e: IOException) {
+            false
+        } catch (e: VaultException) {
+            false
+        }
+        if (written) marker.setLastModified(committedAt)
+        return written
     }
 
     /** Removes the marker of a commit that did not happen. Nothing is overwritten: the `unlock.bin` in place is still the vault's. */
@@ -719,10 +737,12 @@ class Vault constructor(
     /**
      * The session of the vault under [vaultKey], on [side]. The session takes its own copy of the key. The steps that bring the files to
      * the layout run here, and a step that fails is run again by the next unlock. Only an [unlock] ([finishPromotion]) finishes the cleanup
-     * of a promotion: a password check, or a biometric unlock, opens a session that touches nothing of the kind.
+     * of a promotion: a password check, or a biometric unlock, opens a session that touches nothing of the kind. A claim whose mark cannot
+     * be written is not run again: the vault is erased and null is returned (see [markClaimed]).
      */
-    private fun openSessionLocked(vaultKey: ByteArray, side: Int, finishPromotion: Boolean): VaultSession {
+    private fun openSessionLocked(vaultKey: ByteArray, side: Int, finishPromotion: Boolean): VaultSession? {
         val session = VaultSession(layout, keys, vaultKey.copyOf(), side = side, pad = WalletPad(layout, keys, vaultKey, side))
+        var unmarked = false
         // A promoted decoy that a kill left without record files takes spares over before anything writes a record, so none is added.
         if (finishPromotion) bestEffort {
             if (isPromotedBy(session)) {
@@ -731,9 +751,16 @@ class Vault constructor(
                 // that has been damaged since: that record is unverifiable, as in any other vault.
                 if (!markerText().endsWith(CLAIMED_MARK)) {
                     session.withKeyLocked { claimMissingRecords(it) }
-                    markClaimed()
+                    unmarked = !markClaimed()
                 }
             }
+        }
+        // Left unmarked, the next unlock would claim again over a record damaged since, so the vault is erased instead, as an unverifiable
+        // one is. Nothing opens. The erase runs outside [bestEffort], which would otherwise swallow its failure and return the session.
+        if (unmarked) {
+            session.close()
+            eraseLocked()
+            return null
         }
         // The Review Record pool gets its first batch back when it is missing.
         bestEffort { session.ensureReviewPool() }

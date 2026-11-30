@@ -677,6 +677,52 @@ class VaultPromotionTest {
         decoy.key.fill(0)
     }
 
+    /**
+     * A claim whose mark cannot be made durable is not left to the next unlock, which would claim again over a record damaged in between.
+     * The vault is erased instead, so no later unlock finds a record to reset.
+     */
+    @Test
+    fun aClaimedMarkThatCannotBeSyncedErasesTheVaultSoNoLaterUnlockClaimsAgain() {
+        create(P1)
+        val real = unlocked(P1)
+        val decoy = setDuress(real, P2)
+        real.close()
+        val record = File(layout.vaultRecords, VaultRecordNames.fileName(decoy.key, "settings"))
+        vault.syncMarkerFolder = { dir ->
+            if (String(layout.promotionMarker.readBytes(), Charsets.US_ASCII).endsWith("+claimed")) {
+                // The record is damaged after the claim, while the mark is not yet durable.
+                record.writeBytes(record.readBytes().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() })
+                throw IOException("the folder cannot be synced")
+            }
+            syncDirectory(dir)
+        }
+
+        assertEquals(UnlockResult.Erased, attempt(P2))
+
+        assertFalse(vault.exists())
+        assertFalse(record.exists(), "the damaged record is erased, not reset")
+        decoy.key.fill(0)
+    }
+
+    /** The folder is synced while the claimed mark is in place, so the sync is the one that makes the mark durable. */
+    @Test
+    fun theFolderIsSyncedWithTheClaimedMarkInPlace() {
+        create(P1)
+        val real = unlocked(P1)
+        setDuress(real, P2).key.fill(0)
+        real.close()
+        vault.skipCleanupForTesting = true
+        val synced = mutableListOf<String>()
+        vault.syncMarkerFolder = { dir ->
+            synced += String(layout.promotionMarker.readBytes(), Charsets.US_ASCII)
+            syncDirectory(dir)
+        }
+
+        unlocked(P2).close()
+
+        assertTrue(markerDigest() + "+claimed" in synced, "the claimed mark is synced in place: $synced")
+    }
+
     /** A marker that is not exactly the digest, or the digest and one mark, names no file: it is dropped and nothing it says is believed. */
     @Test
     fun aMalformedMarkerIsDroppedAndNeverClaimsOrCleansAnything() {
