@@ -157,10 +157,7 @@ class SolanaSignedBytesFromRowTextTest {
         values.field("solana.accountKeys", message.accountKeys)
         values.field("solana.recentBlockhash", Base58.decode(head.text("Recent Blockhash")))
         if (message.version == SolanaMessage.Version.V0) {
-            values.field(
-                "solana.addressTableLookups",
-                message.addressTableLookups.map { SolanaTestEncoder.Lookup(it.tableKey, it.writableIndexes, it.readonlyIndexes) },
-            )
+            values.field("solana.addressTableLookups", message.addressTableLookups)
         }
 
         val groups = compiledGroups(message, review.instructions)
