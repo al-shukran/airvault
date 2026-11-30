@@ -8,7 +8,9 @@ import org.junit.Test
 /**
  * Every main-process decode of request bytes in the files below is a call inside a guardedDecode call, so a decoder that throws an Error refuses
  * the request and does not crash the app (#1910). The check reads the source text, so it sees the calls as they are written. The guard's own
- * behaviour is tested in GuardedDecodeTest. The decodes of the sign path itself are not listed: they run under the keys, and a later change moves them.
+ * behaviour is tested in GuardedDecodeTest. The decodes of the sign path are not listed: each signer decodes in its decode, which runs before the keys
+ * open, and the scans further down cover the key scope of VaultSignPorts and each signer's sign body. They do not reach BtcSigner, which re-encodes the
+ * scriptCode of a legacy input under the keys, nor the Solana request check, which decodes the instruction data of a transaction under the keys.
  */
 class GuardedDecodeSitesTest {
     @Test
@@ -52,7 +54,7 @@ class GuardedDecodeSitesTest {
         assertEquals(emptyList<String>(), callsWithin(code, keyScopeDecoders, scopes), "$path decodes inside withKeys, as line: decoder")
     }
 
-    /** A signer's sign runs under the keys, so it reads no request byte: each decode is in its decode (#1910). */
+    /** A signer's sign body calls no decoder: each decode is in its decode, which runs before the keys open (#1910). */
     @Test
     fun noSignerDecodesInsideSign() {
         for (path in signerFiles) {

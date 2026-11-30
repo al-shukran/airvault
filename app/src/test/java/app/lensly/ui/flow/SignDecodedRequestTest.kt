@@ -16,6 +16,7 @@ import app.airvault.core.signer.SignerRef
 import app.airvault.core.signer.canonicalBytes
 import app.lensly.core.parse.CANNOT_BE_READ
 import app.lensly.core.wallet.WalletKeyAccess
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import org.junit.Test
@@ -50,14 +51,16 @@ class SignDecodedRequestTest {
     )
 
     @Test
-    fun decodeRunsBeforeTheKeysOpen() {
+    fun decodeRunsBeforeTheKeysOpenAndReadsTheApprovedBody() {
         val events = mutableListOf<String>()
-        val response = signDecodedRequest(RecordingSigner(events), request, approval) { sign ->
+        val bodies = mutableListOf<ByteArray>()
+        val response = signDecodedRequest(RecordingSigner(events, bodies), request, approval) { sign ->
             events += "open"
             sign(WalletKeyAccess(ByteArray(64)))
         }
 
         assertEquals(listOf("decode", "open", "sign:decoded"), events)
+        assertContentEquals(request.body, bodies.single())
         assertEquals(RecordingSigner.UR_TYPE, response.urType)
     }
 
@@ -66,7 +69,7 @@ class SignDecodedRequestTest {
         for (failure in listOf(StackOverflowError(), IllegalStateException("decoder bug"))) {
             val events = mutableListOf<String>()
             val refused = assertFailsWith<IllegalArgumentException> {
-                signDecodedRequest(RecordingSigner(events, failure), request, approval) { sign ->
+                signDecodedRequest(RecordingSigner(events, mutableListOf(), failure), request, approval) { sign ->
                     events += "open"
                     sign(WalletKeyAccess(ByteArray(64)))
                 }
@@ -77,9 +80,13 @@ class SignDecodedRequestTest {
         }
     }
 
-    /** A chain app that records what decode and sign are given. Its chain-app members are the EVM signer's, which these tests do not use. */
+    /**
+     * A chain app that records the steps in [events], and the body that decode reads in [bodies]. Its chain-app members are the EVM signer's, which
+     * these tests do not use.
+     */
     private class RecordingSigner(
         private val events: MutableList<String>,
+        private val bodies: MutableList<ByteArray>,
         private val failure: Throwable? = null,
     ) : SignerApp<String> {
         override val manifest = EvmSigner.manifest
@@ -88,6 +95,7 @@ class SignDecodedRequestTest {
 
         override fun decode(request: AppRequest): String {
             events += "decode"
+            bodies += request.body
             failure?.let { throw it }
             return "decoded"
         }

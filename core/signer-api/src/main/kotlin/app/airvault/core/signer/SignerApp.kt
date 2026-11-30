@@ -34,15 +34,18 @@ interface SignerApp<D : Any> : ChainApp {
     fun namesStoredAccount(signer: SignerRef, storedAccountPaths: List<Path>): Boolean = true
 
     /**
-     * Decodes the body of [request] for [sign] (spec 3.2). The core runs it before any key is opened, so no request byte is read while the keys
-     * are in memory. An app keeps each reason it refuses the body for in the value it returns, and [sign] gives that reason.
+     * Decodes the body of [request] for [sign] (spec 3.2). The core runs it before any key is opened. An app that can name its refusal returns it in
+     * the value it gives back, and [sign] throws it, as Algorand and Solana do. An app whose decoder throws when the body does not read, as EVM and
+     * Bitcoin do, is refused as unreadable: the guard that runs this function maps the throw to CANNOT_BE_READ.
      */
-    fun decode(request: AppRequest): D = throw UnsupportedOperationException("This app does not sign through the one sign flow yet.")
+    fun decode(request: AppRequest): D
 
     /**
-     * Signs the request that [decoded] holds, which [approval] reviewed (spec 3.2). It reads no request byte: the body is in [decoded]. [keys] is
-     * scoped to this app's key scopes by the core, so a path outside them throws [KeyScopeViolation]. The app checks that the key it signs with is
-     * the one the request names. An app that has not moved to the one sign flow refuses, since its own step signs it.
+     * Signs the request that [decoded] holds, which [approval] reviewed (spec 3.2). The body is in [decoded], so sign decodes no request byte, with two
+     * exceptions under the keys: Bitcoin's BtcSigner parses the scriptCode of a legacy (non-witness) input from the reviewed spent script, and the
+     * Solana request check decodes the instruction data of a transaction. [keys] is scoped to this app's key scopes by the core, so a path outside
+     * them throws [KeyScopeViolation]. The app checks that the key it signs with is the one the request names. An app that has not moved to the one
+     * sign flow refuses, since its own step signs it.
      */
     fun sign(decoded: D, approval: Approval, keys: KeyAccess): SignResponse =
         throw UnsupportedOperationException("This app does not sign through the one sign flow yet.")

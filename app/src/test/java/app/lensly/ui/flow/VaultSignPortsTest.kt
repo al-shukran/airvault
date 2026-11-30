@@ -47,6 +47,7 @@ import app.lensly.core.btc.ScriptType
 import fr.acinq.bitcoin.psbt.Psbt
 import app.airvault.core.signer.AppRequest
 import app.airvault.chains.algorand.AlgoSignRequest
+import app.airvault.chains.algorand.bytesToSign
 import app.airvault.chains.algorand.AlgoSignType
 import app.airvault.chains.algorand.signer.AlgorandRequestParser
 import app.airvault.core.signer.canonicalBytes
@@ -355,6 +356,30 @@ class VaultSignPortsTest {
             val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
 
             assertEquals(expectedFrames(ready.request, approval), runBlocking { ports.appSign(ready, approval) })
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * The algo-signature of an approved Algorand request verifies over "TX" and the transaction the request carries, with the key the wallet stores
+     * for the reviewed account, and with no other key of the wallet.
+     */
+    @Test
+    fun anAlgorandSignatureVerifiesOverTheSignedBytesWithTheStoredKeyOfTheReviewedAccount() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val store = WalletStore(session)
+            store.addAlgorandAccounts(id, 2, BulkCap.DEFAULT.accounts)
+            val ports = VaultSignPorts(context, holderOf(session))
+            val ready = reviewed(ports, id, algorandRequest(fingerprintOf(ports)))
+            val approval = assertNotNull(Approval.of(ready.review, ready.review.checkLabels().toSet(), ready.walletId, ready.accountIndex, ready.request.canonicalBytes()))
+
+            val answer = SignFlowAlgorandTest.algorandSignatureOf(runBlocking { ports.appSign(ready, approval) })
+
+            val signed = bytesToSign(SignFlowAlgorandTest.SIGN_DATA)
+            assertTrue(Ed25519Signer.verify(store.algorandKeys(id)[0], signed, answer.signature))
+            assertFalse(Ed25519Signer.verify(store.algorandKeys(id)[1], signed, answer.signature))
         } finally {
             session.close()
         }
