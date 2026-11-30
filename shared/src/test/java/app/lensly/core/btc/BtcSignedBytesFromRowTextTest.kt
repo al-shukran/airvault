@@ -350,7 +350,9 @@ class BtcSignedBytesFromRowTextTest {
         val match = requireNotNull(DATE_TEXT.matchEntire(text)) { "\"$text\" is not a locktime" }
         val (day, month, year, hour, minute, second) = match.destructured
         val time = LocalDateTime.of(year.toInt(), MONTHS.indexOf(month) + 1, day.toInt(), hour.toInt(), minute.toInt(), second.toInt())
-        return time.toEpochSecond(ZoneOffset.UTC)
+        return time.toEpochSecond(ZoneOffset.UTC).also { epoch ->
+            require(epoch >= LOCK_TIME_THRESHOLD) { "\"$text\" is a date below the threshold" }
+        }
     }
 
     /** The scriptPubKey of a testnet4 address: bech32 or bech32m when it starts with "tb1", else base58 P2PKH or P2SH. */
