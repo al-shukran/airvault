@@ -1,6 +1,8 @@
 package app.lensly.ui.flow
 
+import app.airvault.chains.algorand.signer.AlgorandSigner
 import app.airvault.chains.evm.signer.EvmSigner
+import app.airvault.chains.solana.signer.SolanaSigner
 import app.airvault.core.model.Approval
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.Coverage
@@ -78,6 +80,30 @@ class SignDecodedRequestTest {
             assertEquals(CANNOT_BE_READ, refused.message)
             assertEquals(listOf("decode"), events)
         }
+    }
+
+    @Test
+    fun anUndecodableSolanaBodyRefusesWithoutOpeningTheKeys() {
+        assertRefusedBeforeAnyKeyOpens(SolanaSigner, request.copy(header = request.header.copy(app = SolanaSigner.manifest.id)))
+    }
+
+    @Test
+    fun anUndecodableAlgorandBodyRefusesWithoutOpeningTheKeys() {
+        assertRefusedBeforeAnyKeyOpens(AlgorandSigner, request.copy(header = request.header.copy(app = AlgorandSigner.manifest.id)))
+    }
+
+    /** Solana and Algorand return a body they cannot read as a value, not a throw, so the refusal is checked on that value before any key opens. */
+    private fun <D : Any> assertRefusedBeforeAnyKeyOpens(signer: SignerApp<D>, undecodable: AppRequest) {
+        val events = mutableListOf<String>()
+        val refused = assertFailsWith<IllegalArgumentException> {
+            signDecodedRequest(signer, undecodable, approval) { sign ->
+                events += "open"
+                sign(WalletKeyAccess(ByteArray(64)))
+            }
+        }
+
+        assertEquals(CANNOT_BE_READ, refused.message)
+        assertEquals(emptyList<String>(), events)
     }
 
     /**
