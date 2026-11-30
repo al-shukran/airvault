@@ -103,6 +103,9 @@ private val AAVE_REPAY_WITH_PERMIT = listOf(
     WhitelistParam("permitS", "bytes32"),
 )
 
+/** The arguments of `claimWithdrawals(uint256[],uint256[])`: the request ids, then the checkpoint hints. */
+private val CLAIM_PARAMS = listOf(WhitelistParam("_requestIds", "uint256[]"), WhitelistParam("_hints", "uint256[]"))
+
 /** The steps of a real [calldata] to [contract], decoded with [params] as the sandbox decodes an approved call. */
 private fun stepsOf(
     calldata: String,
@@ -727,6 +730,19 @@ class ProtocolStepsTest {
         )
 
         assertEquals(listOf("Claim the ETH of Lido withdrawal request #141654 to you"), steps.lines)
+    }
+
+    @Test
+    fun everyValueTheLidoClaimLeavesUnshownHasOneCautionRow() {
+        // The one withdrawal hint is the value the steps leave unshown: one row, and the ledger counts exactly that one exemption.
+        val ledger = StepLedger()
+        val params = (AbiDecoder.decode(Numeric.hexStringToByteArray(StepVectors.LIDO_CLAIM_WITHDRAWALS), CLAIM_PARAMS) as CallDecode.Ok).params
+        val call = StepCall(STEP_REGISTRY, assertNotNull(STEP_REGISTRY.network(1)), LIDO_QUEUE, SIGNER, BigInteger.ZERO, params, ledger = ledger)
+
+        assertNotNull(ProtocolSteps.describe(call, "0xe3afe0a3", "claimWithdrawals(uint256[],uint256[])"))
+
+        assertEquals(1, ledger.exemptCount())
+        assertEquals(listOf("Withdrawal hints not shown. The queue reads them as checkpoint indices, not amounts."), ledger.unshownRows())
     }
 
     private companion object {

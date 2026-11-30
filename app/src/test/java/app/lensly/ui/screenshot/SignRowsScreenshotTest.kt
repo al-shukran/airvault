@@ -40,8 +40,8 @@ class SignRowsScreenshotTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private val permit by lazy { realReviewOf(UR_PERMIT2_TO, UR_PERMIT2_CALLDATA) }
-    private val v4 by lazy { realReviewOf(Keys.toChecksumAddress(UR_V2_TO), UR_V4_SWAP_CALLDATA) }
+    private val permit by lazy { realReviewOf(UR_PERMIT2_TO, UR_PERMIT2_CALLDATA, ROWS_SIGNER_ADDRESS) }
+    private val v4 by lazy { realReviewOf(Keys.toChecksumAddress(UR_V2_TO), UR_V4_SWAP_CALLDATA, ROWS_SIGNER_ADDRESS) }
 
     @Test
     fun urPermit2TopDayNormal() = compose.snapshotRows("ur_permit2_top_day_normal", permit, Position.TOP, stress = false)
@@ -158,7 +158,7 @@ private fun ComposeContentTestRule.snapshotRows(name: String, review: Review, po
                         .requiredSize(width = width, height = (1600f / ROWS_DENSITY).dp)
                         .background(MaterialTheme.colorScheme.background),
                 ) {
-                    EvmReviewScreen(review = review)
+                    RowsReviewScreen(review = review)
                 }
             }
         }

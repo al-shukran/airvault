@@ -414,7 +414,7 @@ private val APPROVED_ENTRIES = listOf(
  * The review the app builds for the call [calldata] to [to] on Ethereum, from a legacy transaction signed by [UR_SIGNER]: the real
  * [EvmReviewBuilder] with the approved entries above (Aave is an upgradeable proxy, so the owner has chosen to warn and confirm), so its rows, fee, warnings and Recipient row are the ones the sign flow shows.
  */
-internal fun realReviewOf(to: String, calldata: String): Review {
+internal fun realReviewOf(to: String, calldata: String, from: String = UR_SIGNER): Review {
     val tx = UnsignedTx(
         type = TxType.LEGACY_EIP155,
         chainId = BigInteger.ONE,
@@ -442,7 +442,7 @@ internal fun realReviewOf(to: String, calldata: String): Review {
         { data, params -> AbiDecoder.decode(data, params) },
         ProxyPolicy.WARN_AND_CONFIRM,
     )
-    val result = builder.review(EvmRequestParser.parsedOf(request), UR_SIGNER)
+    val result = builder.review(EvmRequestParser.parsedOf(request), from)
     return (result as? EvmReviewResult.Ok ?: error("the sample is refused: ${(result as? EvmReviewResult.Refused)?.reason}")).review
 }
 

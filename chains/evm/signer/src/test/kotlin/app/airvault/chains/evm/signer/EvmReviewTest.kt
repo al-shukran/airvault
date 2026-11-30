@@ -1493,7 +1493,6 @@ class EvmReviewTest {
         )
     }
 
-    /** The CAUTIONs a personal message of [path] gets, as their texts: none when [path] is null. */
     @Test
     fun aPermitInARouterCallShowsOneCautionRowForEachValueTheStepsLeaveUnshownInSignedOrder() {
         val router = urEntry().copy(contract = UR_V1_2)
@@ -1557,6 +1556,21 @@ class EvmReviewTest {
         assertEquals(emptyList(), unshownRowsOf(review))
     }
 
+    @Test
+    fun aCallWhoseStepsAreWarningsOnlyKeepsItsCannotReadCautionAndItsTick() {
+        // One command with two inputs: the router would revert, so the steps are a warning with no line.
+        val calldata = urExecute(byteArrayOf(0x00), listOf(urSwapInput(SENDER), urSwapInput(SENDER)))
+
+        val review = reviewOf(txParsed(UR_V2_TX, calldata), builder(REGISTRY.withWhitelist(listOf(urEntry()))))
+
+        assertTrue(review.warnings.any { it.message == "The router call has 1 commands and 2 inputs, so the router would revert" })
+        val approved = review.warnings.single { it.code == "evm.whitelisted-call" }
+        assertEquals(Danger.CAUTION, approved.level)
+        assertTrue(approved.message.startsWith("Lensly cannot read this call. The signed list approves it: "))
+        assertEquals(ACK_WHITELIST, approved.acknowledge)
+    }
+
+    /** The CAUTIONs a personal message of [path] gets, as their texts: none when [path] is null. */
     private fun bip44CautionsOf(path: String?): List<String> =
         assertIs<EvmReviewResult.Ok>(builder().review(personalParsed("hi".toByteArray()), SENDER, path)).review.warnings
             .filter { it.code == "evm.bip44-address" }.map { it.message }

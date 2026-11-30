@@ -1,5 +1,39 @@
 package app.lensly.ui.screenshot
 
+import androidx.compose.runtime.Composable
+import app.airvault.core.model.Review
+import app.lensly.app.AddressNotes
+import app.lensly.app.EVM_FAMILY
+import app.lensly.app.InternalAccount
+import app.lensly.app.SigningAccount
+import app.lensly.app.addressKeyOf
+import app.lensly.ui.sign.ReviewScreen
+
+/** The address of the approved frames' signing account, which the review names as "you" (EIP-55 checksummed). */
+internal const val ROWS_SIGNER_ADDRESS = "0xF278cF59F82eDcf871d630F28EcC8056f25C1cdb"
+
+/** The signing account of the approved frames: "Preview 0" in the wallet "Preview". */
+internal val ROWS_SIGNER = SigningAccount(name = "Preview 0", walletName = "Preview", address = ROWS_SIGNER_ADDRESS)
+
+/** [ReviewScreen] with [ROWS_SIGNER] as the signing account on Ethereum, as the approved frames show it. */
+@Composable
+internal fun RowsReviewScreen(review: Review) {
+    ReviewScreen(
+        review = review,
+        signer = ROWS_SIGNER,
+        addressNotes = mapOf(
+            addressKeyOf(ROWS_SIGNER_ADDRESS) to AddressNotes(
+                internal = InternalAccount(displayName = null, autoName = "Preview 0", label = null),
+                entry = null,
+            ),
+        ),
+        addressChain = EVM_FAMILY,
+        onApprove = {},
+        onReject = {},
+        networks = EVM_NETWORKS,
+    )
+}
+
 /** The Universal Router execute of the approved Permit2 review: a permit, a V3 swap and an unwrap, as StepVectors.UR_MULTI_STEP. */
 internal const val UR_PERMIT2_CALLDATA =
     "0x3593564c00000000000000000000000000000000000000000000000000000000000000600000000000000000000000" +
