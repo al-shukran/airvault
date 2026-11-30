@@ -318,6 +318,10 @@ unsafe fn copy_bytes(env: *mut c_void, array: *mut c_void) -> Option<Vec<u8>> {
     let length = function::<ArrayLengthFn>(env, GET_ARRAY_LENGTH)(env, array);
     let mut elements = vec![0i8; usize::try_from(length).ok()?];
     function::<ByteArrayRegionFn>(env, GET_BYTE_ARRAY_REGION)(env, array, 0, length, elements.as_mut_ptr());
+    // A pending exception means the copy is not trustworthy (a bad reference or region), so the caller refuses the input.
+    if function::<ExceptionCheckFn>(env, EXCEPTION_CHECK)(env) != 0 {
+        return None;
+    }
     Some(elements.into_iter().map(|element| element as u8).collect())
 }
 
@@ -519,5 +523,30 @@ mod tests {
 
         RAISE.with(|raise| raise.set(true));
         assert_eq!(unsafe { copy_ints(env, array) }, None);
+    }
+
+    /// Fills the byte buffer, then leaves an exception pending when `RAISE` is set, as a failing JVM copy does.
+    unsafe extern "system" fn byte_region_copy(_env: *mut c_void, _array: *mut c_void, _start: i32, _len: i32, buffer: *mut i8) {
+        *buffer = 7;
+        *buffer.add(1) = -1;
+        let raise = RAISE.with(|raise| raise.get());
+        PENDING.with(|pending| pending.set(raise));
+    }
+
+    #[test]
+    fn copy_bytes_refuses_when_the_region_copy_leaves_an_exception_pending() {
+        let mut table = vec![std::ptr::null::<c_void>(); EXCEPTION_CHECK + 1];
+        table[GET_ARRAY_LENGTH] = length_of_two as *const c_void;
+        table[GET_BYTE_ARRAY_REGION] = byte_region_copy as *const c_void;
+        table[EXCEPTION_CHECK] = exception_check as *const c_void;
+        let table_ptr = table.as_ptr();
+        let env = std::ptr::addr_of!(table_ptr) as *mut c_void;
+        let array = std::ptr::NonNull::<c_void>::dangling().as_ptr();
+
+        RAISE.with(|raise| raise.set(false));
+        assert_eq!(unsafe { copy_bytes(env, array) }, Some(vec![7, 255]));
+
+        RAISE.with(|raise| raise.set(true));
+        assert_eq!(unsafe { copy_bytes(env, array) }, None);
     }
 }
