@@ -45,10 +45,9 @@ class SingleKeyAccessTest {
     }
 
     @Test
-    fun itHoldsNoOtherKeyAndNeverHandsOutItsRawKey() {
+    fun itHoldsNoOtherKey() {
         assertFailsWith<UnsupportedOperationException> { keys.signSchnorrBip340(EvmSigner.singleKeyPath, ByteArray(32), null) }
         assertFailsWith<UnsupportedOperationException> { keys.signEd25519(Curve.ED25519_SLIP10, EvmSigner.singleKeyPath, ByteArray(0)) }
-        assertFailsWith<UnsupportedOperationException> { keys.withPrivateKey(Curve.SECP256K1, EvmSigner.singleKeyPath) { it } }
         assertFailsWith<IllegalArgumentException> { keys.publicKey(Curve.ED25519_SLIP10, EvmSigner.singleKeyPath) }
     }
 

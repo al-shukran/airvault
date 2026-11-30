@@ -33,7 +33,7 @@ import fr.acinq.bitcoin.byteVector64
  *   `m/44'/60'/account'/0/0` and the BIP44 address key at `m/44'/60'/0'/0/index`, each below [accountCount]. They answer an ECDSA signature
  *   and a public key, and nothing else. The default count of zero holds no Ethereum key, which a Bitcoin or Solana caller does not need.
  *
- * The raw private key is never handed out: [withPrivateKey] is unsupported.
+ * The raw private key is never handed out: [KeyAccess] has no method that returns one.
  */
 class WalletKeyAccess(private val seed: ByteArray, private val accountCount: Int = 0) : KeyAccess {
     override fun publicKey(curve: Curve, path: Path): PublicKey = when (curve) {
@@ -67,9 +67,6 @@ class WalletKeyAccess(private val seed: ByteArray, private val accountCount: Int
         Curve.ED25519_SLIP10 -> signSolana(path, message)
         else -> withAccount(curve, path) { key -> Ed25519Signer.sign(key.kL, message) }
     }
-
-    override fun <T> withPrivateKey(curve: Curve, path: Path, block: (ByteArray) -> T): T =
-        throw UnsupportedOperationException("This wallet's key access does not hand out raw private keys.")
 
     private fun <T> withAccount(curve: Curve, path: Path, use: (LedgerEd25519.Key) -> T): T {
         val key = LedgerEd25519.algorandAccount(seed, algorandAccountOf(curve, path))

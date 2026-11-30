@@ -151,7 +151,4 @@ private object DerivingKeys : KeyAccess {
 
     override fun signEd25519(curve: Curve, path: Path, message: ByteArray): ByteArray =
         TODO("the kit derives public keys only")
-
-    override fun <T> withPrivateKey(curve: Curve, path: Path, block: (ByteArray) -> T): T =
-        TODO("the kit derives public keys only")
 }
