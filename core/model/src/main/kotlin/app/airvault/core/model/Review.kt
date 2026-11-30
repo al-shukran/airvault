@@ -2,6 +2,11 @@ package app.airvault.core.model
 
 import app.airvault.core.islands.Islands
 import java.math.BigInteger
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** A field the review shows or accounts for, dotted, for example `algorand.amount`. */
 @JvmInline
@@ -188,6 +193,21 @@ fun hex32Upper(value: Long): String {
     }
     return String(text)
 }
+
+// The last second DATE can write, LocalDateTime.MAX in UTC: 31 Dec +999999999, 23:59:59 UTC. Instant.MAX is a year later, and the formatter
+// throws for every second in between.
+private val LAST_DATE_SECOND: BigInteger = BigInteger.valueOf(LocalDateTime.MAX.toEpochSecond(ZoneOffset.UTC))
+private val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm:ss 'UTC'", Locale.ENGLISH).withZone(ZoneOffset.UTC)
+
+/**
+ * [seconds] since the epoch as a UTC date and time to the second, such as "17 Mar 2030, 17:46:40 UTC", or "N (not a date)" when DATE cannot
+ * write it: below zero or after [LAST_DATE_SECOND]. It is not truncated to a Long first, which would show a different date.
+ * islands/lean/DateText.lean proves that the date text and "N (not a date)" are never a prefix of each other, and that a reader gets N back
+ * from the second (FS-656-P2). That file pins these lines: change them only together with it.
+ */
+fun dateText(seconds: BigInteger): String =
+    if (seconds.signum() < 0 || seconds > LAST_DATE_SECOND) "$seconds (not a date)"
+    else DATE.format(Instant.ofEpochSecond(seconds.toLong()))
 
 /**
  * A warning the review shows. [level] is the app's choice; the core enforces what each level means (spec 3.2). [acknowledge] is the label of a
