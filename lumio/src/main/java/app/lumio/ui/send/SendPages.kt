@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -421,37 +423,34 @@ fun SendReviewPage(
 private val TEXT_ROWS = setOf("Network", "From", "Asset")
 
 /**
- * An address in rows of five groups, the groups of four that every screen breaks an address into, so Lensly and Lumio break it in the same places.
- * The `0x` of an EVM address leads the first row in ink3, and the first and last groups are bold ink, because that is where people compare.
+ * An address in the groups of four that every screen breaks an address into, so Lensly and Lumio break it in the same places. The groups flow in as many
+ * per line as fit, and a line breaks only between two groups. The `0x` of an EVM address leads the first line in ink3, and the first and last groups are
+ * bold ink, because that is where people compare.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AddressGrid(address: String, modifier: Modifier = Modifier) {
     val palette = LocalClearAirPalette.current
     val prefix = if (address.startsWith("0x")) "0x" else ""
     val groups = address.removePrefix(prefix).chunked(ADDRESS_GROUP)
     val style = ClearAirType.rowValue.copy(fontSize = 16.sp, lineHeight = 25.sp)
-    Column(modifier = modifier.fillMaxWidth()) {
-        groups.chunked(GRID_COLUMNS).forEachIndexed { rowIndex, row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                if (prefix.isNotEmpty()) {
-                    Text(text = prefix, style = style, color = if (rowIndex == 0) palette.ink3 else Color.Transparent)
-                }
-                row.forEachIndexed { column, group ->
-                    val index = rowIndex * GRID_COLUMNS + column
-                    val edge = index == 0 || index == groups.lastIndex
-                    Text(
-                        text = group,
-                        style = if (edge) style.copy(fontWeight = FontWeight.Bold) else style,
-                        color = if (edge) palette.ink else palette.ink2,
-                    )
-                }
-            }
+    // Each group is one item of a flow, so a line breaks only between groups and never inside one (#1972).
+    FlowRow(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+        if (prefix.isNotEmpty()) {
+            Text(text = prefix, style = style, color = palette.ink3)
+        }
+        groups.forEachIndexed { index, group ->
+            val edge = index == 0 || index == groups.lastIndex
+            Text(
+                text = group,
+                style = if (edge) style.copy(fontWeight = FontWeight.Bold) else style,
+                color = if (edge) palette.ink else palette.ink2,
+            )
         }
     }
 }
 
 private const val ADDRESS_GROUP = 4
-private const val GRID_COLUMNS = 5
 
 /**
  * The Show to Lensly page, step 4 of 5: the request as an animated code on a white card, so it reads in either theme, with the words that say the
