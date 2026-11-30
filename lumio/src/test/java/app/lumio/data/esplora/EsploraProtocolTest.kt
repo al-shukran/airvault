@@ -52,6 +52,7 @@ class EsploraProtocolTest {
     private val address = "tb1qexampleaddressforatestonly0123456789"
     private val txid = "c".repeat(64)
     private val blockHash = "d".repeat(64)
+    private val SUPPLY = 2_100_000_000_000_000L
 
     @Before
     fun start() {
@@ -273,6 +274,41 @@ class EsploraProtocolTest {
         reply(200, "<html>")
         assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(BlockHashAt(testnet4, 850_000L), base(), http) }
     }
+
+    @Test
+    fun anAmountOutsideTheCoinSupplyIsRefusedAndTheSupplyItselfIsNot(): Unit = runBlocking {
+        reply(200, transactionsJson(inputSats = SUPPLY, outputSats = SUPPLY))
+        assertEquals(SUPPLY, EsploraProtocol.execute(AddressTxs(testnet4, address), base(), http).single().outputs.single().valueSats)
+
+        reply(200, transactionsJson(inputSats = -1, outputSats = 1))
+        assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(AddressTxs(testnet4, address), base(), http) }
+
+        reply(200, transactionsJson(inputSats = SUPPLY + 1, outputSats = 1))
+        assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(AddressTxs(testnet4, address), base(), http) }
+    }
+
+    @Test
+    fun outputsThatAddUpPastTheCoinSupplyAreRefused(): Unit = runBlocking {
+        // Each output is within the supply, and their sum is not.
+        reply(200, """[{"txid":"$txid","status":{"confirmed":false},"vin":[],"vout":[{"scriptpubkey_address":"$address","value":$SUPPLY},""" +
+            """{"scriptpubkey_address":"$address","value":1}]}]""")
+
+        assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(AddressTxs(testnet4, address), base(), http) }
+    }
+
+    @Test
+    fun aNegativeOrHugeAddressTotalIsRefused(): Unit = runBlocking {
+        reply(200, addressJson(chain = side(fundedSum = -1)))
+        assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(AddressStats(testnet4, address), base(), http) }
+
+        reply(200, addressJson(chain = side(fundedSum = SUPPLY + 1)))
+        assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(AddressStats(testnet4, address), base(), http) }
+    }
+
+    /** `GET /address/{address}/txs` with one transaction: one input of [inputSats] and one output of [outputSats]. */
+    private fun transactionsJson(inputSats: Long, outputSats: Long): String =
+        """[{"txid":"$txid","status":{"confirmed":false},"vin":[{"prevout":{"scriptpubkey_address":"$address","value":$inputSats}}],""" +
+            """"vout":[{"scriptpubkey_address":"$address","value":$outputSats}]}]"""
 
     @Test
     fun feeEstimatesAndTheTipAreParsed(): Unit = runBlocking {

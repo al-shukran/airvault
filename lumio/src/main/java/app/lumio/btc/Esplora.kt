@@ -1,6 +1,7 @@
 package app.lumio.btc
 
 import java.io.IOException
+import java.math.BigInteger
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -82,6 +83,9 @@ data class EsploraTxStatus(
 /** A server answer that Lumio cannot use: a body that is not the Esplora format, or a body that is too large. */
 class EsploraException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
+/** The most sats any amount in an Esplora answer may hold: the whole supply of 21 million bitcoin. */
+private const val MAX_SATS = 2_100_000_000_000_000L
+
 /** The parsers of the Esplora answers. Each one rejects an answer that lacks a field it needs, rather than guessing at it. */
 internal object EsploraParse {
     fun addressStats(text: String): EsploraAddressStats = guard(text) { root ->
@@ -96,17 +100,17 @@ internal object EsploraParse {
             txid = tx.str("txid"),
             inputs = tx.arr("vin").map { input ->
                 val prevout = (input.jsonObject["prevout"] as? JsonObject)?.let { p ->
-                    EsploraPrevout(address = p.optStr("scriptpubkey_address"), valueSats = p.long("value"))
+                    EsploraPrevout(address = p.optStr("scriptpubkey_address"), valueSats = p.sats("value"))
                 }
                 EsploraInput(prevout)
             },
             outputs = tx.arr("vout").map { out ->
                 val o = out.jsonObject
-                EsploraOutput(address = o.optStr("scriptpubkey_address"), valueSats = o.long("value"))
+                EsploraOutput(address = o.optStr("scriptpubkey_address"), valueSats = o.sats("value"))
             },
             blockHeight = if (confirmed) status.optLong("block_height") else null,
             blockTimeSec = if (confirmed) status.optLong("block_time") else null,
-        )
+        ).also { checkTotals(it) }
     }
 
     fun utxos(text: String): List<EsploraUtxo> = guardList(text) { item ->
@@ -116,7 +120,7 @@ internal object EsploraParse {
         EsploraUtxo(
             txid = utxo.str("txid"),
             vout = utxo.long("vout").also { require(it in 0..Int.MAX_VALUE) { "vout out of range" } }.toInt(),
-            valueSats = utxo.long("value"),
+            valueSats = utxo.sats("value"),
             blockHeight = if (confirmed) status.optLong("block_height") else null,
         )
     }
@@ -179,11 +183,18 @@ internal object EsploraParse {
 
     private fun side(o: JsonObject): EsploraSide = EsploraSide(
         fundedCount = o.long("funded_txo_count"),
-        fundedSum = o.long("funded_txo_sum"),
+        fundedSum = o.sats("funded_txo_sum"),
         spentCount = o.long("spent_txo_count"),
-        spentSum = o.long("spent_txo_sum"),
+        spentSum = o.sats("spent_txo_sum"),
         txCount = o.long("tx_count"),
     )
+
+    /** A transaction whose inputs, or whose outputs, add up past the coin supply is not real: it is refused, so no sum after it can overflow. */
+    private fun checkTotals(tx: EsploraTx) {
+        val supply = BigInteger.valueOf(MAX_SATS)
+        require(tx.inputs.sumOf { BigInteger.valueOf(it.prevout?.valueSats ?: 0L) } <= supply) { "the inputs are out of range" }
+        require(tx.outputs.sumOf { BigInteger.valueOf(it.valueSats) } <= supply) { "the outputs are out of range" }
+    }
 
     private inline fun <T> guard(text: String, block: (JsonObject) -> T): T = try {
         block(Json.parseToJsonElement(text).jsonObject)
@@ -222,6 +233,9 @@ internal object EsploraParse {
 
     private fun JsonObject.long(key: String): Long =
         (this[key] as? JsonPrimitive)?.longOrNull ?: throw IllegalArgumentException("missing number $key")
+
+    /** An amount in sats, which is never negative and never more than the coin supply. */
+    private fun JsonObject.sats(key: String): Long = long(key).also { require(it in 0..MAX_SATS) { "amount $key is out of range" } }
 
     private fun JsonObject.optLong(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
 
