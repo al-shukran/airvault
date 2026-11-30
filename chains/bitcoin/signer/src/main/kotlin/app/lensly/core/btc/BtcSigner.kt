@@ -8,8 +8,10 @@ import app.airvault.chains.bitcoin.signer.BtcRefusedException
 import app.airvault.chains.bitcoin.signer.BtcReview
 import app.airvault.chains.bitcoin.signer.BtcReviewInput
 import app.airvault.chains.bitcoin.signer.BtcReviewOutput
+import app.airvault.chains.bitcoin.signer.BtcSigned
 import app.airvault.chains.bitcoin.signer.InputVerificationPolicy
 import app.airvault.chains.bitcoin.signer.SigningSourcePolicy
+import app.airvault.chains.bitcoin.signer.signedFields
 import app.airvault.chains.bitcoin.signer.warnings
 import app.airvault.core.model.Curve
 import app.airvault.core.signer.KeyAccess
@@ -20,11 +22,9 @@ import fr.acinq.bitcoin.DeterministicWallet
 import fr.acinq.bitcoin.KeyPath
 import fr.acinq.bitcoin.OutPoint
 import fr.acinq.bitcoin.PublicKey
-import fr.acinq.bitcoin.Satoshi
 import fr.acinq.bitcoin.Script
 import fr.acinq.bitcoin.SigHash
 import fr.acinq.bitcoin.Transaction
-import fr.acinq.bitcoin.TxOut
 import fr.acinq.bitcoin.byteVector64
 import fr.acinq.bitcoin.psbt.Input
 import fr.acinq.bitcoin.psbt.Output
@@ -98,7 +98,17 @@ class BtcSigner(
                 refuse(BtcRefusal.SegwitWithoutWitness(index))
             }
             if (owner != null && !sighashIsAll(input)) refuse(BtcRefusal.SighashNotAll(index))
-            BtcReviewInput(index, txIn.outPoint, spent.amountSats, spent.verified, owner, txIn.sequence, riskMarked = BtcPsbt.isRiskMarked(input))
+            BtcReviewInput(
+                index,
+                txIn.outPoint,
+                spent.amountSats,
+                spent.verified,
+                owner,
+                txIn.sequence,
+                riskMarked = BtcPsbt.isRiskMarked(input),
+                spentScript = ByteVector(spent.script),
+                sighash = input.sighashType,
+            )
         }
         // The user's own Change Output is a change-path address of this Account within the known index range. Any other
         // path or index, including every receive address, is an outside Address.
@@ -133,6 +143,7 @@ class BtcSigner(
             requiresConfirmation = inputPolicy == InputVerificationPolicy.SEGWIT_WITNESS_UTXO_WITH_WARNING && !allVerified,
             estimatedVsize = estimatedVsize,
             lockTime = tx.lockTime,
+            version = tx.version,
             feeWarnings = feeSats?.let { feeThresholds.warnings(it, paidSats, estimatedVsize) }.orEmpty(),
         )
     }
@@ -154,12 +165,15 @@ class BtcSigner(
         if (review.requiresConfirmation && !unverifiedAmountsConfirmed) refuse(BtcRefusal.ConfirmationRequired)
         val owned = review.inputs.filter { it.ownerPath != null }
         if (owned.isEmpty()) refuse(BtcRefusal.NothingToSign)
-        val spent = spentOutputs(psbt)
+        // Every digest hashes what the reviewed fields build, and only that (FS-656-P2). A PSBT whose transaction they do not rebuild exactly
+        // would get signatures for another transaction, so it is refused before any signature is made.
+        val fields = BtcSigned(review.signedFields())
+        if (fields.transaction != psbt.global.tx) refuse(BtcRefusal.SigningFailed(0, "the reviewed fields do not rebuild the transaction"))
         var signed = psbt
         for (input in owned) {
             val path = checkNotNull(input.ownerPath)
             if (signed.inputs[input.index].isFinalized()) refuse(BtcRefusal.AlreadyFinalized(input.index))
-            signed = signInput(signed, input.index, path, spent, scripts)
+            signed = signInput(signed, input.index, path, fields)
         }
         return BtcSignedPsbt(review, signed)
     }
@@ -169,14 +183,12 @@ class BtcSigner(
      * signature goes into, follow the kind of input, as Psbt.sign picks them: a non-witness input takes the legacy digest, a witness input
      * is signed as P2WPKH or as a P2TR key path, and any other input is refused.
      */
-    private fun signInput(psbt: Psbt, index: Int, owner: KeyPath, spent: List<Spent>, scripts: BtcParsedScripts): Psbt {
+    private fun signInput(psbt: Psbt, index: Int, owner: KeyPath, fields: BtcSigned): Psbt {
         val path = toPath(owner.path)
         val publicKey = PublicKey(keys.publicKey(Curve.SECP256K1, path).bytes)
-        val tx = psbt.global.tx
         val signed: Input = when (val input = psbt.inputs[index]) {
-            is Input.NonWitnessInput.PartiallySignedNonWitnessInput ->
-                signNonWitness(index, input, path, publicKey, tx, spent[index], scripts.scriptCodeOf(index))
-            is Input.WitnessInput.PartiallySignedWitnessInput -> signWitness(index, input, path, publicKey, tx, spent)
+            is Input.NonWitnessInput.PartiallySignedNonWitnessInput -> signNonWitness(index, input, path, publicKey, fields)
+            is Input.WitnessInput.PartiallySignedWitnessInput -> signWitness(index, input, path, publicKey, fields)
             else -> refuse(BtcRefusal.SigningFailed(index, "the input is not one this signer signs"))
         }
         return psbt.copy(inputs = psbt.inputs.mapIndexed { i, old -> if (i == index) signed else old })
@@ -184,28 +196,28 @@ class BtcSigner(
 
     /**
      * Signs a non-witness input with the legacy digest. The script code is the input's redeem script, which must be the script the output
-     * pays, and otherwise the output's own script, which [BtcParsedScripts] read before any key was opened.
+     * pays, and otherwise the spent script itself, which [ownerOf] checked is this account's own P2PKH script.
      */
     private fun signNonWitness(
         index: Int,
         input: Input.NonWitnessInput.PartiallySignedNonWitnessInput,
         path: Path,
         publicKey: PublicKey,
-        tx: Transaction,
-        spent: Spent,
-        ownScriptCode: ByteArray?,
+        fields: BtcSigned,
     ): Input {
+        val spent = fields.spent[index]
+        val spentScript = spent.publicKeyScript.toByteArray()
         val redeem = input.redeemScript
         val scriptCode = if (redeem == null) {
-            ownScriptCode ?: refuse(BtcRefusal.SigningFailed(index, "the output's script does not parse"))
+            spentScript
         } else {
-            if (!Script.write(Script.pay2sh(redeem)).contentEquals(spent.script)) {
+            if (!Script.write(Script.pay2sh(redeem)).contentEquals(spentScript)) {
                 refuse(BtcRefusal.SigningFailed(index, "the redeem script does not match the output"))
             }
             Script.write(redeem)
         }
-        val sighash = input.sighashType ?: SigHash.SIGHASH_ALL
-        val digest = tx.hashForSigning(index, scriptCode, sighash, Satoshi(spent.amountSats), SIGVERSION_BASE)
+        val sighash = fields.sighashOf(index) ?: SigHash.SIGHASH_ALL
+        val digest = fields.transaction.hashForSigning(index, scriptCode, sighash, spent.amount, SIGVERSION_BASE)
         return input.copy(partialSigs = input.partialSigs + partialSig(path, publicKey, digest, sighash))
     }
 
@@ -215,15 +227,14 @@ class BtcSigner(
         input: Input.WitnessInput.PartiallySignedWitnessInput,
         path: Path,
         publicKey: PublicKey,
-        tx: Transaction,
-        spent: List<Spent>,
+        fields: BtcSigned,
     ): Input {
-        val script = input.txOut.publicKeyScript.toByteArray()
+        val script = fields.spent[index].publicKeyScript.toByteArray()
         val redeem = input.redeemScript?.let { Script.write(it) }
         return when {
-            Script.isPay2wpkh(script) -> signP2wpkh(index, input, script, path, publicKey, tx)
-            Script.isPay2tr(script) -> signTaprootKeyPath(index, input, path, tx, spent)
-            isNestedP2wpkh(script, input) -> signP2wpkh(index, input, checkNotNull(redeem), path, publicKey, tx)
+            Script.isPay2wpkh(script) -> signP2wpkh(index, input, script, path, publicKey, fields)
+            Script.isPay2tr(script) -> signTaprootKeyPath(index, input, path, fields)
+            isNestedP2wpkh(script, input) -> signP2wpkh(index, input, checkNotNull(redeem), path, publicKey, fields)
             else -> refuse(BtcRefusal.SigningFailed(index, "the output's script is not one this signer signs"))
         }
     }
@@ -238,11 +249,11 @@ class BtcSigner(
         program: ByteArray,
         path: Path,
         publicKey: PublicKey,
-        tx: Transaction,
+        fields: BtcSigned,
     ): Input {
         val scriptCode = Script.write(Script.pay2pkh(program.copyOfRange(2, 22)))
-        val sighash = input.sighashType ?: SigHash.SIGHASH_ALL
-        val digest = tx.hashForSigning(index, scriptCode, sighash, input.txOut.amount, SIGVERSION_WITNESS_V0)
+        val sighash = fields.sighashOf(index) ?: SigHash.SIGHASH_ALL
+        val digest = fields.transaction.hashForSigning(index, scriptCode, sighash, fields.spent[index].amount, SIGVERSION_WITNESS_V0)
         return input.copy(partialSigs = input.partialSigs + partialSig(path, publicKey, digest, sighash))
     }
 
@@ -255,13 +266,11 @@ class BtcSigner(
         index: Int,
         input: Input.WitnessInput.PartiallySignedWitnessInput,
         path: Path,
-        tx: Transaction,
-        spent: List<Spent>,
+        fields: BtcSigned,
     ): Input {
         if (input.taprootInternalKey == null) refuse(BtcRefusal.SigningFailed(index, "the taproot input has no internal key"))
-        val prevouts = spent.map { TxOut(Satoshi(it.amountSats), ByteVector(it.script)) }
-        val sighash = input.sighashType ?: SigHash.SIGHASH_DEFAULT
-        val digest = tx.hashForSigningTaprootKeyPath(index, prevouts, sighash)
+        val sighash = fields.sighashOf(index) ?: SigHash.SIGHASH_DEFAULT
+        val digest = fields.transaction.hashForSigningTaprootKeyPath(index, fields.spent, sighash)
         val signature = keys.signSchnorrBip340(path, digest.toByteArray(), null)
         val appended = if (sighash == SigHash.SIGHASH_DEFAULT) signature else signature + sighash.toByte()
         return input.copy(taprootKeySignature = ByteVector(appended))
@@ -275,11 +284,6 @@ class BtcSigner(
     }
 
     private class Spent(val amountSats: Long, val verified: Boolean, val script: ByteArray)
-
-    /** The output each input of [psbt] spends, read the way [review] reads it. */
-    private fun spentOutputs(psbt: Psbt): List<Spent> = psbt.global.tx.txIn.mapIndexed { index, txIn ->
-        spentOutput(index, txIn.outPoint, psbt.inputs[index])
-    }
 
     /**
      * The output an input spends. A previous transaction verifies the amount. A witness_utxo alone verifies nothing, and it is

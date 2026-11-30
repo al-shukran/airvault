@@ -129,7 +129,19 @@ fun DisplayValue?.text(): String = when (this) {
 }
 
 private fun scaled(baseUnits: BigInteger, decimals: Int, symbol: String?): String =
-    BigDecimal(baseUnits).movePointLeft(decimals).setScale(decimals).toPlainString() + (symbol?.let { " $it" } ?: "")
+    decimalText(baseUnits, decimals) + (symbol?.let { " $it" } ?: "")
+
+/**
+ * [units] base units written with every one of [decimals] places: 150000000 at eight places is "1.50000000", and -5 at two is "-0.05".
+ * islands/lean/Amounts.lean proves that reading this text the decimal way gives back [units] exactly, so two amounts never show the same
+ * text (FS-656-P2). That file pins these lines: change them only together with it.
+ */
+internal fun decimalText(units: BigInteger, decimals: Int): String {
+    require(decimals >= 0) { "decimals is negative" }
+    val sign = if (units.signum() < 0) "-" else ""
+    val (whole, part) = units.abs().divideAndRemainder(BigInteger.TEN.pow(decimals))
+    return if (decimals == 0) "$sign$whole" else "$sign$whole." + part.toString().padStart(decimals, '0')
+}
 
 /**
  * A warning the review shows. [level] is the app's choice; the core enforces what each level means (spec 3.2). [acknowledge] is the label of a
