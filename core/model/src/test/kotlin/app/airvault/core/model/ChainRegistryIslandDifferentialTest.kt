@@ -3,35 +3,38 @@ package app.airvault.core.model
 import app.airvault.core.islands.Islands
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.fail
 
 /**
- * The island of spec 2.2 (islands/src/registry.rs) against the spec reference [specViolations], on 1000 seeded random sets of apps.
- * The island refuses a set exactly when the spec breaks a rule, and the rule it reports is one the set breaks. The registry refuses
- * with that same rule, because its refusal text cites it.
+ * The island of spec 2.2 (islands/src/registry.rs) against the spec reference, on 1000 seeded random sets of apps. The island's rule is
+ * the first rule the reference finds broken, in the order ChainRegistry checks them ([firstViolation]), and the registry refuses with that
+ * rule, because its refusal text cites it. [specViolations] gives the set of rules the sets break, and the two agree on whether a set breaks
+ * any rule.
  */
 class ChainRegistryIslandDifferentialTest {
     @Test
-    fun theIslandDecidesWhatTheSpecReferenceDecides() {
+    fun theIslandRefusesWithTheFirstRuleTheSpecBreaksInCodeOrder() {
         var accepted = 0
         var refused = 0
         repeat(CASES) { case ->
             val seed = SEED + case
             val manifests = randomRegistry(Random(seed))
-            val broken = specViolations(manifests)
-            val island = islandRule(manifests)
             val where = "seed=$seed: ${manifests.map { it.id.value }}"
-            if (broken.isEmpty()) {
-                if (island != 0) fail("$where: the island refuses by rule $island, but spec 2.2 breaks no rule")
-                if (refusalOf(manifests) != null) fail("$where: the registry refuses, but the island accepts")
+            val broken = specViolations(manifests)
+            val first = firstViolation(manifests)
+            val island = islandRule(manifests)
+            if ((first == 0) != broken.isEmpty()) fail("$where: firstViolation is $first, but spec 2.2 breaks rules $broken")
+            if (first != 0 && first !in broken) fail("$where: the first broken rule $first is not one the set breaks ($broken)")
+            assertEquals(first, island, "$where: the island does not refuse with the first rule broken in ChainRegistry's order")
+            val refusal = refusalOf(manifests)
+            if (first == 0) {
+                if (refusal != null) fail("$where: the registry refuses, but the island accepts")
                 accepted++
             } else {
-                if (island == 0) fail("$where: the island accepts, but spec 2.2 breaks rules $broken")
-                if (island !in broken) fail("$where: the island refuses by rule $island, which the set does not break ($broken)")
-                val refusal = refusalOf(manifests) ?: fail("$where: the island refuses by rule $island, but the registry accepts")
-                if (!refusal.message.orEmpty().endsWith("(spec 2.2 rule $island)")) {
-                    fail("$where: the registry refuses with '${refusal.message}', not with rule $island")
-                }
+                val message = refusal?.message.orEmpty()
+                if (refusal == null) fail("$where: the island refuses by rule $island, but the registry accepts")
+                if (!message.endsWith("(spec 2.2 rule $island)")) fail("$where: the registry refuses with '$message', not with rule $island")
                 refused++
             }
         }

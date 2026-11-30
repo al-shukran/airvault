@@ -40,6 +40,47 @@ internal fun specViolations(apps: List<ChainManifest>): Set<Int> {
     return broken
 }
 
+/**
+ * The first rule of spec 2.2 that [apps] break, in the order `ChainRegistry` checks them: for each app in order, rules 1, 2, 3, 4 and 7 on
+ * each prefix (scope by scope), then rule 8 on each network and each key scope; then rule 5 on each pair of apps, in order, that does not
+ * link its keys, with the scopes of the pair in order and then their prefixes. Returns 0 when no rule is broken.
+ */
+internal fun firstViolation(apps: List<ChainManifest>): Int {
+    for (app in apps) {
+        val coinTypes = app.networks.map { it.slip44 }.toSet()
+        for (scope in app.keys) for (prefix in scope.pathPrefixes) {
+            firstPrefixViolation(scope.curve, prefix, coinTypes)?.let { return it }
+        }
+        for (network in app.networks) {
+            if (network.chainId.namespace !in SPEC_CURVES) return 8
+            for (scope in app.keys) if (SPEC_CURVES[network.chainId.namespace] != scope.curve) return 8
+        }
+    }
+    for ((i, a) in apps.withIndex()) for (b in apps.drop(i + 1)) {
+        if (linked(a, b)) continue
+        for (scopeA in a.keys) for (scopeB in b.keys) {
+            if (scopeA.curve != scopeB.curve) continue
+            for (prefixA in scopeA.pathPrefixes) for (prefixB in scopeB.pathPrefixes) {
+                if (startsWithBoth(prefixA, prefixB)) return 5
+            }
+        }
+    }
+    return 0
+}
+
+/** The first of rules 1, 2, 3, 4 and 7 that [prefix] breaks on a key scope of [curve], or null when it breaks none. */
+private fun firstPrefixViolation(curve: Curve, prefix: PathTemplate, coinTypes: Set<Int>): Int? {
+    val levels = prefix.parts
+    if (levels.none { it.hardened }) return 1
+    val coin = levels.getOrNull(1)
+    if (coin !is PathPart.Fixed || !coin.hardened || coin.index !in coinTypes) return 2
+    if (levels.withIndex().any { (level, part) -> part is PathPart.Wildcard && level < 2 }) return 3
+    if (curve == Curve.ED25519_SLIP10 && levels.any { !it.hardened }) return 4
+    val purpose = levels.getOrNull(0)
+    if (purpose !is PathPart.Fixed || !purpose.hardened || purpose.index !in SPEC_PURPOSES) return 7
+    return null
+}
+
 /** Rule 5: some path starts with both prefixes, which needs each level pair to agree on hardening, and on index when both are fixed. */
 internal fun startsWithBoth(a: PathTemplate, b: PathTemplate): Boolean =
     a.parts.zip(b.parts).all { (x, y) ->
@@ -159,7 +200,7 @@ private val SPEC_CURVES = mapOf(
 
 /** Spec 2.2 rule 7: the purpose levels BIP-44, BIP-49, BIP-84 and BIP-86. */
 private val SPEC_PURPOSES = listOf(44, 49, 84, 86)
-private val COIN_POOL = listOf(0, 60, 283, 501)
+private val COIN_POOL = listOf(0, 60, 283, 501, Int.MAX_VALUE)
 private val UNLISTED_COINS = listOf(1, 2, 1017)
 private val UNLISTED_PURPOSES = listOf(0, 45, 48, 1017)
-private val ACCOUNT_INDEXES = listOf(0, 1, 2)
+private val ACCOUNT_INDEXES = listOf(0, 1, 2, Int.MAX_VALUE)
