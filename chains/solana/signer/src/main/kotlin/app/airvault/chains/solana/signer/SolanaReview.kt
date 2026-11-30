@@ -183,7 +183,7 @@ private fun SolanaRequestReview.sentence(): SummaryPart {
             SummaryPart.Send(lamportsText(only.lamports), "SOL", accountText(only.from), accountText(only.to))
         is SolanaInstruction.TokenTransferChecked -> SummaryPart.Send(
             decimalText(only.amount, only.decimals),
-            tokenOf(only.mint)?.symbol ?: "of an unknown token",
+            tokenOf(only.mint)?.symbol ?: unknownTokenText(only.decimals),
             accountText(only.authority),
             accountText(only.destination),
         )
@@ -440,11 +440,17 @@ private fun decimalText(amount: ULong, decimals: Int): String =
 
 /**
  * An amount in a token's units, with the token's symbol when the token is known. An unknown token's amount keeps the decimals the
- * transfer names, which the chain checks, and says the token is unknown.
+ * transfer names, which the chain checks, says the token is unknown, and names the decimal places the amount is written with.
  */
 private fun tokenAmountText(amount: ULong, decimals: Int, token: SolanaToken?): String {
     val number = decimalText(amount, decimals)
-    return if (token == null) "$number of an unknown token" else "$number ${token.symbol}"
+    return if (token == null) "$number ${unknownTokenText(decimals)}" else "$number ${token.symbol}"
+}
+
+/** The name of an unlisted token, with the decimal places its amount is written with. */
+private fun unknownTokenText(decimals: Int): String {
+    val places = if (decimals == 1) "1 decimal" else "$decimals decimals"
+    return "of an unknown token ($places)"
 }
 
 /** The name of a token, with its symbol in brackets. When the name is the symbol, the symbol alone. */
@@ -591,7 +597,7 @@ private const val CREATE_PROGRAMS_REASON = "the decoder reads this create only w
  * here, or the review blocks the request, so every signed field of the message is named either by a row or here.
  */
 private fun SolanaRequestReview.excludedFields(): Map<FieldPath, String> = buildMap {
-    put(Fields.decimals, "the Token Transfer row shows the amount in the token's decimal places")
+    put(Fields.decimals, "the Token Transfer row shows the amount in the decimal places the transfer names: a known token by its symbol, an unknown token in brackets")
     put(Fields.version, VERSION_REASON)
     put(Fields.numReadonlySigned, ROLE_REASON)
     put(Fields.numReadonlyUnsigned, ROLE_REASON)

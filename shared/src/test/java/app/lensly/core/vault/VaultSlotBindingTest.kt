@@ -1,8 +1,10 @@
 package app.lensly.core.vault
 
 import java.io.File
+import java.security.SecureRandom
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
@@ -99,6 +101,30 @@ class VaultSlotBindingTest {
         assertFalse(layout.exists())
     }
 
+    @Test
+    fun aKeyFileThatNamesTheVaultKeyTwiceErasesOnTheBiometricPath() {
+        val session = unlocked(APP)
+        val vaultKey = session.copyOfVaultKey()
+        session.close()
+        // The owner's slot is written into both places. The digest is recorded, so the file verifies and only the duplicate is wrong.
+        val contents = VaultKeyFile.decode(layout.vaultKey.readBytes())
+        val owner = contents.slots[VaultKeyFile.ownerIndex(contents, vaultKey)]
+        writeKeyFile(VaultKeyFile.encode(listOf(owner, owner), SecureRandom()))
+
+        assertEquals(null, runBlocking { vault.unlockWithVaultKey(vaultKey, 0) })
+        assertFalse(layout.exists())
+    }
+
+    @Test
+    fun aKeyFileWithADecoySlotStillUnlocksOnTheBiometricPath() {
+        val real = unlocked(APP)
+        assertEquals(DuressResult.Enabled, setDuress(real))
+        val vaultKey = real.copyOfVaultKey()
+        real.close()
+
+        assertNotNull(runBlocking { vault.unlockWithVaultKey(vaultKey, 0) }).close()
+    }
+
     private fun unlocked(password: String): VaultSession {
         val result = attempt(password)
         assertTrue(result is UnlockResult.Unlocked, "Expected Unlocked but was $result")
@@ -109,6 +135,13 @@ class VaultSlotBindingTest {
 
     private fun setDuress(session: VaultSession): DuressResult = runBlocking {
         vault.setDuress(session, DURESS.toCharArray()) { decoy -> decoy.createWallet() }
+    }
+
+    /** Writes [bytes] as the key file and records its digest, as a commit does, so the file still verifies. */
+    private fun writeKeyFile(bytes: ByteArray) {
+        layout.vaultKey.writeBytes(bytes)
+        val store = FailureStore(layout.root, keys)
+        store.recordKeyFile(store.load(clock), VaultKeyFile.digestOf(bytes), clock)
     }
 
     /** Overwrites one byte of [file], as an edited copy would leave it. */

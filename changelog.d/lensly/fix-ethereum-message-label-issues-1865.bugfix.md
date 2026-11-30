@@ -1,0 +1,1 @@
+An Ethereum message now says whether it is shown as text or as hex. Before, a text message that looked like hex, such as 0x00, read the same as the bytes of that hex, so the review could not tell them apart.

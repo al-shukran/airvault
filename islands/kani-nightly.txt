@@ -16,3 +16,5 @@ scope::proofs::no_input_panics
 registry::proofs::check_manifest_never_panics_on_any_words
 # FS-659: the two-pair map proof took 1463 s on CI. The other cbor proofs stay in the PR gate.
 cbor::proofs::accepted_two_pair_maps_have_increasing_keys
+# FS-659: the four-byte walk of check took 384 s to 508 s locally. The head step lemmas stay in the PR gate.
+cbor::proofs::check_never_panics_on_up_to_four_bytes

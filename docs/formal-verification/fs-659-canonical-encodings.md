@@ -25,7 +25,7 @@ A request that Lensly signs must be exactly the bytes the owner approves, and tw
 ### Postconditions
 
 - POST-1 (heads, every length): every head that `check` accepts is the shortest encoding of its value, and the only accepted encoding of that value. A head is at most nine bytes, so this holds for every head of an input of any length.
-- POST-2 (no panic): `check` returns, and never panics, for every input of up to three bytes, at the production limits and in both key modes. This is established by enumerating every such input in a unit test. Kani does not check `check` for longer inputs (see Status).
+- POST-2 (no panic): `check` returns, and never panics, for every input of up to four bytes, at the production limits and in both key modes. Kani proves the four-byte bound by a walk over `check` in which `decode_head` is replaced by a stub that the head step lemmas justify (see Verification Method). Every input of up to three bytes is also enumerated in a unit test. Kani does not check `check` for longer inputs (see Status).
 - POST-3 (exact item): an accepted item fills its input. One more byte after it makes the input trailing. Established by enumeration for inputs of up to two bytes followed by any byte.
 - POST-4 (key order, bounded): among maps of two keys and two values that are single-byte unsigned integers (5 bytes), an accepted map has its first key below its second. A repeated key is refused.
 
@@ -43,8 +43,9 @@ A request that Lensly signs must be exactly the bytes the owner approves, and tw
 
 ### Verification Method
 
-- Kani bit-precise bounded model checking, with Kani 0.68.0 and rustc 1.98.1. The head harnesses cover every buffer of 0 to 9 bytes, and a head is at most nine bytes, so they cover every head of every input. The two-pair harness covers the 5-byte maps (POST-4). Kani did not finish a harness over symbolic `check` inputs of 4 bytes within 30 minutes, so POST-2 and POST-3 rest on the enumeration test of inputs of up to three bytes.
+- Kani bit-precise bounded model checking, with Kani 0.68.0 and rustc 1.98.1. The head harnesses cover every buffer of 0 to 9 bytes, and a head is at most nine bytes, so they cover every head of every input. The two-pair harness covers the 5-byte maps (POST-4). An unstubbed harness over symbolic 4-byte inputs of `check` did not finish within 30 minutes, so POST-2 for four bytes is proved compositionally (see Lemma structure), and POST-3 rests on the enumeration test of inputs of up to two bytes followed by any byte.
 - Why the head proofs cover every input: `check` reads each head only through `decode_head`, and a head is at most nine bytes. So POST-1 and INV-1 to INV-3 hold for every head of an input of any length. The bounded harnesses cover the structure of containers, key order and the trailing rule only for the sizes stated above.
+- Lemma structure of the four-byte proof of POST-2. (1) The head step lemma: four harnesses, over every buffer of up to 16 bytes, for `decode_head`. `head_step_is_its_shortest_encoding` (clause a): an accepted head has a major below 8, an argument below 2^63, a length of 1 to 9 inside the buffer, and bytes equal to the shortest encoding of its value. `head_step_advances_by_its_encoded_length` (clause b): the length is the length of that encoding. `head_step_stays_in_its_buffer` (clause c): the head lies inside the buffer. `head_step_refuses_with_a_listed_code` (clause d): a refusal is one of the codes a head produces. (2) The walk, `check_never_panics_on_up_to_four_bytes`: `decode_head` is replaced by `decode_head_model`, which returns any result that the bounds of clauses a to c allow (a major below 8, a length of 1 to 9 inside the buffer, any argument), or a refusal code that clause d lists. Every real result of `decode_head` is one of these, so the walk covers `check` on every input of up to four bytes, at `MAX_DEPTH` and 256 items, in both key modes. Its unwinding bound of 7 covers the at most five steps of a four-byte input. The stub is `kani::stub`, not `kani::stub_verified`, because a verified stub needs the return type to implement `kani::Arbitrary`, and `Result<Head, u32>` does not. The stub needs Kani's unstable `stubbing` feature: `islands/Cargo.toml` enables it for `cargo kani`, and `scripts/ci/run-step.sh` passes `-Z stubbing` to `cargo kani list`, which does not read that setting.
 - Command: `cd islands && cargo kani`. CI reruns it when a file under `islands/` changes.
 - Supporting evidence, not proof: the Rust unit tests; the Kotlin differential test over the CBOR fuzz seeds, which checks `encode(decode(b)) == b` for every accepted seed (#659 P2); and the Keystone vectors.
 
@@ -55,9 +56,31 @@ A request that Lensly signs must be exactly the bytes the owner approves, and tw
 | POST-1, INV-1 | `head_never_panics`, `accepted_head_is_its_shortest_encoding`, `each_admitted_value_has_one_encoding` | `islands/src/cbor.rs` |
 | INV-2 | `non_shortest_head_is_refused` | `islands/src/cbor.rs` |
 | INV-3 | `indefinite_and_reserved_heads_are_refused` | `islands/src/cbor.rs` |
-| POST-2, POST-3 (enumeration, not Kani) | `check_on_every_input_of_up_to_three_bytes` | `islands/src/cbor.rs` |
+| POST-2 up to three bytes, POST-3 up to two bytes and one more (enumeration, not Kani) | `check_on_every_input_of_up_to_three_bytes` | `islands/src/cbor.rs` |
+| Head step lemma, clauses a to d | `head_step_is_its_shortest_encoding`, `head_step_advances_by_its_encoded_length`, `head_step_stays_in_its_buffer`, `head_step_refuses_with_a_listed_code` | `islands/src/cbor.rs` |
+| POST-2 up to four bytes (walk, `decode_head_model` as the stub) | `check_never_panics_on_up_to_four_bytes` | `islands/src/cbor.rs` |
 | POST-4 | `accepted_two_pair_maps_have_increasing_keys` | `islands/src/cbor.rs` |
 | Refusals of #1806 | `non_shortest_arguments_are_refused_in_every_size`, `map_keys_must_strictly_increase_by_encoded_bytes`, `CborTest` | `islands/src/cbor.rs`, `core/signer-api/.../Cbor.kt` |
+
+### Properties to Proof Obligations
+
+Each #659 property maps to the obligations below. A property with no obligation listed under it is not proved by a POST or INV.
+
+- **P1, one correct encoding: partly proved.** POST-1 and INV-1 (`each_admitted_value_has_one_encoding`, `accepted_head_is_its_shortest_encoding`) show that every head the check admits is the only accepted encoding of its value, at every length. Key order is proved only for two-pair maps of 5 bytes (POST-4). That the request samples have an accepted canonical encoding is tested by `keystone_requests_are_accepted_in_both_key_modes`.
+- **P2, decode then encode gives the same bytes: tested, not proved.** `everyAcceptedSeedIsWrittenBackByteForByte` (the fuzz-seed differential test) and `reencodingDecodedItemIsIdentical` in `CborTest`. POST-1 proves only the head part: an accepted head is written back as the same bytes.
+- **P3, no second, different encoding: partly proved.** INV-2 and INV-3 refuse every non-shortest, indefinite and reserved head (`non_shortest_head_is_refused`, `indefinite_and_reserved_heads_are_refused`). POST-4 covers two-pair maps of 5 bytes (nightly). Strict key order, duplicates included, for other maps is tested (`map_keys_must_strictly_increase_by_encoded_bytes`, `strictKeyOrderRefusesUnsortedAndDuplicateKeys`).
+- **P4, invalid or unusual bytes are rejected: partly proved.**
+  - Proved:
+    - A head that is not the shortest form of its argument is refused, whatever input holds it, for majors 0 to 6 and arguments of 1, 2, 4 and 8 bytes (INV-2, `non_shortest_head_is_refused`).
+    - An indefinite length, or additional information 28 to 31, is refused for every major (INV-3, `indefinite_and_reserved_heads_are_refused`).
+    - Every head that `decode_head` accepts is in range and in its shortest form, and every head refusal carries one of the codes a head can produce (head step lemma, clauses a and d).
+    - `check` returns a code and never panics, for every input of up to four bytes, in both key modes (POST-2, `check_never_panics_on_up_to_four_bytes`). This harness runs in the nightly run, not the pull request gate (`islands/kani-nightly.txt`).
+  - Tested, not proved:
+    - Whole-input rejection beyond those bounds: truncation, depth and item limits, invalid UTF-8, negative integers, floats, simple values other than false and true, and integers of 2^63 or more (`CborTest.rejectsUnsupportedOrTruncatedInput`, `rejectsNestingDeeperThanEight`, `refusesMoreItemsThanTheCountLimitWithAReason`, and the Rust `unsupported_and_malformed_items_are_refused` and `depth_and_item_limits_are_exact`).
+    - Trailing bytes: POST-3 is enumerated only for inputs of up to two bytes followed by one more byte, and POST-2 only up to three bytes (`check_on_every_input_of_up_to_three_bytes`).
+    - Key order outside the request parsers is not enforced by design (see Compatibility of Released Producers), so an unsorted map in a released pairing is read, not rejected.
+    - The Kotlin mapping of refusal codes, and the JNI binding (trusted base).
+  - Out of scope: UR framing, the transport bytes around the CBOR payload. `check` does not read them, so a malformed frame is not part of P4.
 
 ### Compatibility of Released Producers
 
@@ -78,6 +101,7 @@ The encoder of Lensly's CBOR (`Cbor.kt`) is unchanged since `lensly-v1.0.0`, so 
 - JNI copies the byte array unchanged. `islands/src/jni.rs` calls `GetArrayLength` (slot 171) and `GetByteArrayRegion` (slot 200) of the JNI function table, as the NDK's `jni.h` numbers them.
 - The Kotlin reader reads the same items as the check accepts. This is tested, not proved, by `CborTest` and the fuzz-seed differential test.
 - The three request parsers (`EthSignRequest`, `SolSignRequest`, `AlgoSignRequest`) are the only callers that pass `strictKeyOrder = true`.
+- Kani's stubbing replaces `decode_head` by `decode_head_model` as the four-byte walk assumes. The model returns only results that the head step lemmas allow for the real `decode_head`, so the walk covers the real `check` on the inputs it names.
 
 ### Trusted Base
 
@@ -95,7 +119,9 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 ### Status
 
 - Kani harnesses for POST-1, INV-1 to INV-3 (the head level, every length) and POST-4 (two-pair maps of 5 bytes). The five head-level harnesses run in the pull request gate; each was verified locally by `cargo kani --exact`, in 2 to 4 s. The POST-4 harness takes 1463 s on CI, so it is listed in `islands/kani-nightly.txt` and the nightly `kani-full` run verifies it, not the pull request gate.
-- Established by enumeration, not by Kani, for inputs of up to three bytes: POST-2 and POST-3.
-- Open: POST-2 and POST-3 for longer inputs. A Kani harness over symbolic 4-byte inputs of `check` did not finish within 30 minutes on the shared machine, and the bounded harnesses for larger inputs were not attempted.
+- Kani harnesses for the head step lemma (clauses a to d, every buffer of up to 16 bytes): four harnesses, 2 to 4 s each, in the pull request gate.
+- Kani harness for POST-2 at four bytes, `check_never_panics_on_up_to_four_bytes`: 384 s to 508 s locally (the host was shared), so it is listed in `islands/kani-nightly.txt`. Three mutants fail as they should: removing the shortest-form refusal in `decode_head` fails `head_step_is_its_shortest_encoding`, writing a head one byte short fails `head_step_advances_by_its_encoded_length`, and advancing `check` one byte too far fails the walk with an overflow on `bytes.len() - pos`.
+- Established by enumeration, not by Kani: POST-2 for inputs of up to three bytes, and POST-3 for inputs of up to two bytes followed by any byte.
+- Open: POST-2 for inputs longer than four bytes, and POST-3 for longer inputs. POST-3 compares the walks of two prefixes of one buffer, so the stub must fix every head's value and length (clauses a and b in full). With that stub, the four-byte walk at unwinding 10 did not finish in 20 minutes, so POST-3 was not attempted.
 - Harness times and results are in the PR description.
 - Fixed by this proof: #1806, with the examples of its unit tests and `CborTest`.

@@ -6,7 +6,7 @@
 
 A chain app asks the core to derive or sign a key under a path, and names a curve. The core allows the request only when a key scope of the app on that curve covers the path. That decision is the run-time check in `ScopedKeyAccess` (`core/signer-api/src/main/kotlin/app/airvault/core/signer/ScopedKeyAccess.kt`). It is now decided by the island `allows` in `islands/src/scope.rs`, which Kani proves.
 
-This specification covers #657 property 2 for the core layer: no request reaches a key outside its allowed path range or on the wrong curve. Property 1 is guarded at registry construction by tests (see Guarded at Registry Construction). Properties 3 and 4 are structural (see Out of Scope).
+This specification covers #657 property 2 for the core layer: no request reaches a key outside its allowed path range or on the wrong curve. Property 1 is tested as a generated property against spec 2.2 and guarded at registry construction, not proved (see Guarded at Registry Construction). Properties 3 and 4 are guarded by static checks, not proved (see Guarded by a Static Check).
 
 ### State
 
@@ -97,7 +97,7 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 ### Guarded at Registry Construction (Tests, Not Proved)
 
-#657 property 1, a chain app requests only paths of its own blockchain, is guarded when `ChainRegistry` loads an app. The guard is tested, not proved. Each check refuses the manifest, and each has tests in `core/model/src/test/kotlin/app/airvault/core/model/ChainRegistryTest.kt`:
+#657 property 1, a chain app requests only paths of its own blockchain, is guarded when `ChainRegistry` loads an app, and tested as a generated property (`ChainRegistryKeyScopePropertyTest`, below). The guard is tested, not proved. Each check refuses the manifest, and each has tests in `core/model/src/test/kotlin/app/airvault/core/model/ChainRegistryTest.kt`:
 
 - Coin type: `checkKeyScope` requires each coin-type level to be hardened and to name one of the app's own networks' `slip44` values (spec 2.2, rule 2). Test: `rejectsKeyPathsThatBreakRulesOneToFour`.
 - Curve: `checkCurves` requires each key scope to use a curve that its networks' namespace allows. The table is `CURVES_BY_NAMESPACE` in `ChainRegistry.kt`: SECP256K1 for `bip122` and `eip155`, ED25519_SLIP10 for `solana`, and ED25519_BIP32 for `algorand`. A namespace missing from the table is refused. Tests: `rejectsAKeyScopeOnTheCurveOfAnotherNamespace` and `rejectsANamespaceWithNoKeyCurve`.
@@ -108,12 +108,24 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 The four installed manifests (Bitcoin, EVM, Solana and Algorand) pass these checks. `ConformanceKitTest.everySignerPassesTheManifestChecks` runs each one through the registry.
 
+### Guarded by a Static Check (Static, Not Proved)
+
+#657 property 3, no chain app obtains raw private key bytes, the seed or the mnemonic, and property 4, only the core signs and only the approved request, are guarded by `scripts/ci/check-key-access-callers.sh` (static, with self-tests in `scripts/ci/selftest-guards.sh`), not proved. The check fails when a shipped file that is not listed in `scripts/ci/key-access-callers.txt`:
+
+- calls `withPrivateKey`, the only `KeyAccess` method that gives raw private key bytes to a caller. It requires `Capability.RAW_PRIVATE_KEY`, and the bytes are zeroed when the block returns (KeyAccess.kt);
+- implements or returns a `KeyAccess`, or constructs `WalletKeyAccess`, `SingleKeyAccess` or `StoredKeyAccess`, the unscoped holders of a seed or a private key. Only `ScopedKeyAccess` wraps them with the app's scopes;
+- under `chains/`, uses a signing primitive: web3j's `ECKeyPair`, `Bip32ECKeyPair`, `Sign.sign*`, bouncycastle's Ed25519 and ECDSA signers, bitcoin-kmp's `Crypto.sign*`, or `Secp256k1`, the raw-key signer. A chain app signs only through `signEcdsaSecp256k1`, `signSchnorrBip340` and `signEd25519`, which `ScopedKeyAccess` checks before it delegates.
+
+The text rules are matched after decoding `\uXXXX` escapes, blanking comments and joining each member chain split over lines. They also resolve import aliases and typealiases. Each listed file has a reason in the allowlist. The scan covers every `.kt` and `.java` file except the test source sets (`test`, `androidTest`, `testFixtures` and their `Debug`, `Release` and `Benchmark` variants), so a test-only helper in `src/testFixtures` is not production code, and a file with a name that ships is scanned.
+
+A second static check, `scripts/ci/check-chains-dependencies.sh`, guards the boundary the text rules rely on. A chain module's dependencies are listed with reasons in `scripts/ci/chains-dependencies.txt`. A chain module may reach, directly or through the project graph, only `chains/`, `core/` and `abi/`, so it cannot reach the key holders in `shared/`, `app/` or `lumio/`. `testFixtures` is never a main dependency, so the test-only raw-key signer cannot reach the release classpath.
+
+Known limits. A whole allowlisted file is exempt, so a new use inside it passes; its review is the control. The text rules do not match a reflective lookup built from a computed name, nor a raw key read through an accessor other than `withPrivateKey`, such as `HdWallet.privateKey` outside `chains/`. The signing-primitive and library rules apply under `chains/` only: `shared/`, `app/` and `lumio/` are the core's modules, and a chain module cannot reach them. A catalog entry that changes its artifact is caught only in review of `gradle/libs.versions.toml`. The two checks are a guard, not a proof: property 3 and property 4 hold for the code they scan, and they are not a proof that no other route exists.
+
 ### Out of Scope
 
-- #657 property 3, no chain app obtains raw private key bytes, the seed or the mnemonic. It is structural. Today the `KeyAccess` interface returns public keys and signatures. It gives private key bytes only inside `withPrivateKey`, which requires `Capability.RAW_PRIVATE_KEY` and zeroes the bytes when the block returns (KeyAccess.kt).
-- #657 property 4, only the core signs, and only the approved request. It is structural. Today `ScopedKeyAccess` checks each of its five key methods before it delegates (`ScopedKeyAccessTest`), and the chain signers take the `Approval` of the request they sign.
 - The derivation and signing arithmetic of each curve (BIP-32, SLIP-10, secp256k1 and Ed25519). It is not in this island.
 
 ### Status
 
-Partly proved. Property 2 is proved for the core check: POST-1 to POST-5 and INV-1 and INV-2 hold within the bounds above, and six harnesses report VERIFIED. Property 1 is tested as a generated property against the spec 2.2 rules (`ChainRegistryKeyScopePropertyTest`), not proved. The per-path check that a request lies under one of its app's scopes is the `allows` decision that scope.rs proves. Properties 3 and 4 are structural and are listed under Out of Scope. The `kani` step of the `ci` workflow reruns the proofs on every change to `islands/`.
+Partly proved. Property 2 is proved for the core check: POST-1 to POST-5 and INV-1 and INV-2 hold within the bounds above, and six harnesses report VERIFIED. Property 1 is tested as a generated property against the spec 2.2 rules (`ChainRegistryKeyScopePropertyTest`) and guarded at registry construction, not proved. The per-path check that a request lies under one of its app's scopes is the `allows` decision that scope.rs proves. Properties 3 and 4 are guarded by two static checks with self-tests, `scripts/ci/check-key-access-callers.sh` and `scripts/ci/check-chains-dependencies.sh`, and are not proved. The `kani` step of the `ci` workflow reruns the proofs on every change to `islands/`.
