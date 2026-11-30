@@ -32,6 +32,11 @@ private val TXID = Regex("[0-9a-fA-F]{64}")
  * `GET <base>/output/<txid>:<vout>`, and an output whose answer names an inscription or a rune is marked (spec 5.5). Nothing is asked without a
  * server, so the owner's outputs reach no server by default. A lookup that fails, times out or does not parse leaves its output unmarked, and
  * Lensly then shows its caution.
+ *
+ * Trust: a "not marked" answer is trusted as it stands. An output that is not marked is an ordinary coin to coin selection, so an indexer that
+ * answers wrongly, saying an inscribed or rune output is not marked, makes a send spend that coin as plain bitcoin. A failed lookup gives no answer,
+ * and its output is left unmarked too, so a send cannot tell it from a "not marked" answer. Nothing checks the indexer's answers against a second
+ * source; the owner's choice of indexer is the trust (issue #1898).
  */
 class OrdIndexer(http: Http, private val base: HttpUrl, private val budgetMs: Long = INDEXER_BUDGET_MS) {
     // No redirect is followed: an answer that moves the lookup to another host would send the owner's outputs there.
