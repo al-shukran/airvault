@@ -1,6 +1,7 @@
 package app.airvault.chains.bitcoin.signer
 
 import app.airvault.core.islands.Islands
+import fr.acinq.bitcoin.ByteVector
 import fr.acinq.bitcoin.KeyPath
 import fr.acinq.bitcoin.OutPoint
 
@@ -25,6 +26,11 @@ data class BtcReview(
     val lockTime: Long,
     /** The fee WARN notices, against the owner's [BtcFeeThresholds]. Empty while the fee is unknown. */
     val feeWarnings: List<BtcWarning> = emptyList(),
+    /**
+     * The transaction's version. [BtcSigner.review] sets it from the request, and the signer refuses a transaction that [signedFields] does not
+     * rebuild exactly. The default serves reviews built by hand in tests.
+     */
+    val version: Long = DEFAULT_VERSION,
 ) {
     /** True when every input amount was verified against its previous transaction. */
     val allInputsVerified: Boolean
@@ -51,8 +57,11 @@ const val LOCK_TIME_THRESHOLD = 500_000_000L
 /** The sequence of an input that is final: with it, the transaction's locktime is not enforced. */
 const val FINAL_SEQUENCE = 0xFFFFFFFFL
 
+/** The version of a review built by hand. */
+const val DEFAULT_VERSION = 2L
+
 /** The first sequence that does not signal replace-by-fee (BIP125). */
-private const val NO_RBF_SEQUENCE = 0xFFFFFFFEL
+internal const val NO_RBF_SEQUENCE = 0xFFFFFFFEL
 
 /**
  * One input of the request. [outPoint] is the output it spends. [ownerPath] is the full path of the key that signs it, or null for an input
@@ -67,6 +76,10 @@ data class BtcReviewInput(
     val ownerPath: KeyPath?,
     val sequence: Long,
     val riskMarked: Boolean = false,
+    /** The script of the output the input spends. [BtcSigner.review] sets it; the default serves reviews built by hand in tests. */
+    val spentScript: ByteVector = ByteVector.empty,
+    /** The sighash type the input names, or null when it names none. */
+    val sighash: Int? = null,
 ) {
     /** True when the sequence signals replace-by-fee, so the owner can bump the fee of the request after it is sent. */
     val replaceableByFee: Boolean

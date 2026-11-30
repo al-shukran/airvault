@@ -105,7 +105,13 @@ Every review row shows the correct value for its field, not only the correct fie
 
 ### Status
 
-Not yet proved. Tested for EVM transactions: the values are read back from the displayed rows by `EvmSignedBytesFromRowTextTest`, and the transaction is rebuilt from them. Bitcoin, Solana and Algorand are tested below. The remaining rebuild tests read most values from decoded data, not the rows, which is evidence for property 1 only, so their row values remain to be tested. No island is involved.
+Bitcoin is built so the compiler ties each row to the signed value, and the amount text is proved:
+
+- Compiled: `BtcSignedField` (`chains/bitcoin/signer/.../BtcSignedField.kt`) lists every value a Bitcoin digest commits to. The signer hashes only what `BtcSigned` builds from that list (`BtcSigner.sign`, which refuses a PSBT whose transaction the list does not rebuild exactly), and the review turns each field into a row or an exclusion with one exhaustive `when` (`accounted` in `BitcoinReview.kt`), from which its coverage sets are derived. A new kind of signed value does not compile until the review shows it or states why not.
+- Proved: the text of every `DisplayValue.Amount` with decimals (`decimalText` and `scaled`, core/model `Review.kt`). `islands/lean/Amounts.lean` proves that reading the text the decimal way gives back the amount exactly, for every integer amount and every number of places (`read_decimalText`), so two amounts never show the same text (`amountText_injective`). The file pins the Kotlin lines it transcribes. Trusted: `BigInteger.toString`, `divideAndRemainder` and `padStart`. `DecimalTextTest` shows the text is the one the earlier BigDecimal form wrote.
+- Not yet proved for Bitcoin: the sequence, script, address and locktime texts (hex, bitcoin-kmp's address encoder, the date formatter).
+
+The other chains are not yet proved. Tested for EVM transactions: the values are read back from the displayed rows by `EvmSignedBytesFromRowTextTest`, and the transaction is rebuilt from them. Bitcoin, Solana and Algorand are tested below. The remaining rebuild tests read most values from decoded data, not the rows, which is evidence for property 1 only, so their row values remain to be tested. No island is involved.
 
 Bitcoin: tested, values read back from the displayed rows by `BtcSignedBytesFromRowTextTest` (`everyFixtureIsRebuiltFromTheValuesItsRowsShow` and `theDerivedRowsAgreeWithTheValuesTheyCameFrom`), with each owned digest rebuilt from them.
 

@@ -115,8 +115,8 @@ class BitcoinReviewTest {
     fun aSequenceShowsItsHexAndItsReplaceByFeeState() {
         val rbf = BtcReviewInput(0, first, 100_000L, amountVerified = true, ownerPath = null, sequence = 0xFFFFFFFDL)
         val final = rbf.copy(sequence = 0xFFFFFFFFL)
-        assertEquals("0xFFFFFFFD, replace-by-fee on", sequenceText(rbf))
-        assertEquals("0xFFFFFFFF, replace-by-fee off", sequenceText(final))
+        assertEquals("0xFFFFFFFD, replace-by-fee on", sequenceText(rbf.sequence))
+        assertEquals("0xFFFFFFFF, replace-by-fee off", sequenceText(final.sequence))
     }
 
     @Test
