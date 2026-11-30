@@ -50,7 +50,7 @@ object AlgorandSigner : SignerApp<AlgorandDecoded> {
     /**
      * Signs the approved transaction that [decoded] holds with the Ed25519 key of the path its header names, and answers with the `algo-signature`.
      * The transaction is checked under the same rules as its review: the key must be the transaction's sender, and the transaction must not rekey,
-     * clawback or name another network. The signature covers "TX" followed by the signed bytes.
+     * clawback or name another network. The signature covers "TX" followed by the bytes [AlgoSigned] builds from the review's signed fields.
      */
     override fun sign(decoded: AlgorandDecoded, approval: Approval, keys: KeyAccess): SignResponse {
         val ok = when (decoded) {
@@ -64,9 +64,18 @@ object AlgorandSigner : SignerApp<AlgorandDecoded> {
         require(algo.derivationPath == path.steps) { AlgorandRequestCheck.PATH_REFUSED }
         val index = AlgorandRequestCheck.accountIndexOf(path.steps) ?: throw IllegalArgumentException(AlgorandRequestCheck.PATH_REFUSED)
         val account = keys.publicKey(Curve.ED25519_BIP32, path).bytes
-        val checked = AlgorandRequestCheck.checkSigner(algo.signData, ok.txn, index, account)
-        if (checked is AlgorandRequestCheck.Result.Refused) throw IllegalArgumentException(checked.reason)
-        val signature = keys.signEd25519(Curve.ED25519_BIP32, path, bytesToSign(algo.signData))
+        val review = when (val checked = AlgorandRequestCheck.checkSigner(algo.signData, ok.txn, index, account)) {
+            is AlgorandRequestCheck.Result.Ok -> checked.review
+            is AlgorandRequestCheck.Result.Refused -> throw IllegalArgumentException(checked.reason)
+        }
+        // The signed bytes are built from the review's signed fields alone, and must be the bytes the owner reviewed: fail closed.
+        val signed = try {
+            AlgoSigned(review.signedFields()).bytes
+        } catch (e: AlgoTxnException) {
+            throw IllegalArgumentException(AlgorandRequestCheck.UNREADABLE_TRANSACTION, e)
+        }
+        require(signed.contentEquals(algo.signData)) { AlgorandRequestCheck.UNREADABLE_TRANSACTION }
+        val signature = keys.signEd25519(Curve.ED25519_BIP32, path, bytesToSign(signed))
         return SignResponse(AlgoSignResponse.UR_TYPE, AlgoSignResponse.cbor(algo.requestId, signature, account))
     }
 }
