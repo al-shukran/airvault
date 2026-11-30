@@ -26,7 +26,7 @@ class DecoyVaultTest {
         val store = WalletStore(session)
         val wallet = store.list().single()
         assertEquals(DecoyVault.WALLET_NAME, wallet.name)
-        return (store.secret(wallet.id) as WalletSecret.Mnemonic).words
+        return (store.secret(wallet.id) as WalletSecret.Mnemonic).words.map { String(it) }
     }
 
     @Test

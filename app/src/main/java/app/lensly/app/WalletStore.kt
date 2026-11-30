@@ -40,6 +40,7 @@ import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
+import java.io.UTFDataFormatException
 import java.util.Arrays
 
 /** The mask of an unsigned 32-bit value, which a master fingerprint is when it is read as a Long. */
@@ -127,10 +128,16 @@ class EthereumAccounts(val meta: WalletMeta, val profiles: Map<Int, AccountProfi
 /** The secret part of a wallet, as it is stored. */
 sealed interface WalletSecret {
     /**
-     * The 24 words, and the BIP39 passphrase (null when there is none). The words and the passphrase are Strings, which
-     * cannot be zeroed. They are dropped as soon as the wallet has been used.
+     * The 24 words, each in its own character array, and the BIP39 passphrase (null when there is none). [wipe] zeroes
+     * them, and the caller wipes them once the wallet has been used.
      */
-    class Mnemonic(val words: List<String>, val passphrase: String?) : WalletSecret
+    class Mnemonic(val words: List<CharArray>, val passphrase: CharArray?) : WalletSecret {
+        /** Zeroes the words and the passphrase. */
+        fun wipe() {
+            words.forEach { it.fill('\u0000') }
+            passphrase?.fill('\u0000')
+        }
+    }
 
     /** The 32-byte private key. The caller zeroes it once it has been used. */
     class SingleKey(val privateKey: ByteArray) : WalletSecret
@@ -170,7 +177,11 @@ sealed interface WalletSecret {
  *
  * Every call does file or crypto work, so none of them belongs on the main thread.
  */
-class WalletStore(private val session: VaultSession) {
+class WalletStore(
+    private val session: VaultSession,
+    /** Test seam: called with each secret that [secret] reads, so a test can inspect its arrays after the call. */
+    private val secretSeam: (WalletSecret) -> Unit = {},
+) {
 
     /** Complete wallets whose metadata reads cleanly, oldest first. A wallet whose first accounts are not written yet is not listed. */
     fun list(): List<WalletMeta> = session.listWallets()
@@ -225,7 +236,7 @@ class WalletStore(private val session: VaultSession) {
     fun secret(id: String): WalletSecret? {
         val bytes = session.getRecord(id, WalletRecords.SECRET) ?: return null
         try {
-            return WalletRecords.decodeSecret(bytes)
+            return WalletRecords.decodeSecret(bytes).also(secretSeam)
         } finally {
             bytes.fill(0)
         }
@@ -425,8 +436,7 @@ class WalletStore(private val session: VaultSession) {
         val start = before.accountCount
         if (start + count > PairingCodec.MAX_ETHEREUM_ACCOUNTS) throw EthereumCapReached()
         val indices = BulkPolicy.indexRange(start, count)
-        val secret = mnemonicSecret(id)
-        val seed = Mnemonic.of(secret.words).use { it.deriveSeed(secret.passphrase.orEmpty()) }
+        val seed = seedOf(id)
         val keys = try {
             // A failure in any of them stops the run here, before anything is saved.
             BulkRun.accountKeys(HdWallet(seed), indices, onProgress)
@@ -495,8 +505,7 @@ class WalletStore(private val session: VaultSession) {
         val existing = bitcoinAccounts(id)
         if (existing.size + count > PairingCodec.MAX_BITCOIN_ACCOUNTS) throw BitcoinCapReached()
         val indices = BulkPolicy.indexRange(nextBitcoinIndex(existing, scriptType, network), count)
-        val secret = mnemonicSecret(id)
-        val seed = Mnemonic.of(secret.words).use { it.deriveSeed(secret.passphrase.orEmpty()) }
+        val seed = seedOf(id)
         val derived = try {
             bitcoinAccountRecords(seed, network, scriptType, indices, onProgress)
         } finally {
@@ -705,8 +714,7 @@ class WalletStore(private val session: VaultSession) {
         // Checked before the seed is derived. Lumio refuses a pairing with no account, so none is built.
         val installed = installedApps(id)
         if (installed.isEmpty()) throw NoAppsInstalled()
-        val secret = mnemonicSecret(id)
-        val seed = Mnemonic.of(secret.words).use { it.deriveSeed(secret.passphrase.orEmpty()) }
+        val seed = seedOf(id)
         try {
             val fingerprint = HdWallet(seed).masterFingerprint.toLong() and UINT32_MASK
             val accounts = WalletApp.entries.filter { it in installed }
@@ -803,17 +811,19 @@ class WalletStore(private val session: VaultSession) {
 
     /**
      * Runs [use] with the key access of wallet [id] (spec 3.2). Each call derives the key it asks for from the wallet's seed. The seed is derived
-     * here and zeroed before this returns, on every path. A Single Key wallet has no seed: its one key is the account of [EvmSigner.singleKeyPath],
+     * here and zeroed before this returns, on every path, and so are the words and the passphrase. A Single Key wallet has no seed: its one key is the account of [EvmSigner.singleKeyPath],
      * so [use] gets a [SingleKeyAccess] of that key, and the key is zeroed before this returns.
      */
     fun <T> withKeys(id: String, use: (KeyAccess) -> T): T = when (val secret = requireNotNull(secret(id)) { "No wallet $id." }) {
-        is WalletSecret.Mnemonic -> {
-            val seed = Mnemonic.of(secret.words).use { it.deriveSeed(secret.passphrase.orEmpty()) }
+        is WalletSecret.Mnemonic -> try {
+            val seed = seedOf(secret)
             try {
                 use(WalletKeyAccess(seed, requireNotNull(meta(id)) { "No wallet $id." }.accountCount))
             } finally {
                 seed.fill(0)
             }
+        } finally {
+            secret.wipe()
         }
         is WalletSecret.SingleKey -> try {
             use(SingleKeyAccess(secret.privateKey, EvmSigner.singleKeyPath))
@@ -822,10 +832,18 @@ class WalletStore(private val session: VaultSession) {
         }
     }
 
+    /** The BIP39 seed of [secret], which the caller zeroes. The caller wipes [secret] too. */
+    private fun seedOf(secret: WalletSecret.Mnemonic): ByteArray =
+        Mnemonic.ofChars(secret.words).use { it.deriveSeed(secret.passphrase ?: CharArray(0)) }
+
     /** The BIP39 seed of wallet [id], which the caller zeroes. Throws for a wallet that is missing or is a Single Key. */
     private fun seedOf(id: String): ByteArray {
         val secret = mnemonicSecret(id)
-        return Mnemonic.of(secret.words).use { it.deriveSeed(secret.passphrase.orEmpty()) }
+        try {
+            return seedOf(secret)
+        } finally {
+            secret.wipe()
+        }
     }
 
     /**
@@ -834,14 +852,16 @@ class WalletStore(private val session: VaultSession) {
      */
     fun addresses(id: String, count: Int): List<String> {
         return when (val secret = requireNotNull(secret(id)) { "No wallet $id." }) {
-            is WalletSecret.Mnemonic -> {
-                val seed = Mnemonic.of(secret.words).use { it.deriveSeed(secret.passphrase.orEmpty()) }
+            is WalletSecret.Mnemonic -> try {
+                val seed = seedOf(secret)
                 try {
                     val wallet = HdWallet(seed)
                     (0 until count).map { index -> wallet.address(index) }
                 } finally {
                     seed.fill(0)
                 }
+            } finally {
+                secret.wipe()
             }
             is WalletSecret.SingleKey -> try {
                 require(count == 1) { SINGLE_KEY_ONE_ACCOUNT }
@@ -1589,9 +1609,15 @@ internal object WalletRecords {
             MNEMONIC_SECRET_VERSION -> {
                 val count = input.readUnsignedByte()
                 require(count in 1..MAX_WORDS) { "Word count out of range." }
-                val words = List(count) { input.readUTF() }
-                val passphrase = if (input.readBoolean()) input.readUTF() else null
-                WalletSecret.Mnemonic(words, passphrase)
+                val words = ArrayList<CharArray>(count)
+                var built = false
+                try {
+                    repeat(count) { words += readUtfChars(input) }
+                    val passphrase = if (input.readBoolean()) readUtfChars(input) else null
+                    WalletSecret.Mnemonic(words, passphrase).also { built = true }
+                } finally {
+                    if (!built) words.forEach { it.fill('\u0000') }
+                }
             }
             SINGLE_KEY_SECRET_VERSION -> {
                 val key = ByteArray(PrivateKey.BYTES).also { input.readFully(it) }
@@ -1618,6 +1644,43 @@ internal object WalletRecords {
 
     internal inline fun <T> readBytes(bytes: ByteArray, read: (DataInputStream) -> T): T =
         DataInputStream(ByteArrayInputStream(bytes)).use(read)
+
+    /**
+     * Reads one string that writeUTF wrote, from the same bytes readUTF reads, into a character array the caller
+     * zeroes. No String is made, because a String cannot be zeroed.
+     */
+    private fun readUtfChars(input: DataInputStream): CharArray {
+        val length = input.readUnsignedShort()
+        val bytes = ByteArray(length)
+        val chars = CharArray(length) // a character takes at least one byte, so this holds them all
+        var count = 0
+        try {
+            input.readFully(bytes)
+            var at = 0
+            while (at < length) {
+                val lead = bytes[at].toInt() and 0xff
+                val size = when (lead shr 4) {
+                    in 0..7 -> 1
+                    12, 13 -> 2
+                    14 -> 3
+                    else -> throw UTFDataFormatException("Malformed UTF-8 in a wallet secret.")
+                }
+                if (at + size > length) throw UTFDataFormatException("Malformed UTF-8 in a wallet secret.")
+                val code = when (size) {
+                    1 -> lead
+                    2 -> ((lead and 0x1f) shl 6) or (bytes[at + 1].toInt() and 0x3f)
+                    else -> ((lead and 0x0f) shl 12) or ((bytes[at + 1].toInt() and 0x3f) shl 6) or
+                        (bytes[at + 2].toInt() and 0x3f)
+                }
+                chars[count++] = code.toChar()
+                at += size
+            }
+            return chars.copyOf(count)
+        } finally {
+            bytes.fill(0)
+            chars.fill('\u0000')
+        }
+    }
 
     private fun writeField(out: DataOutputStream, bytes: ByteArray) {
         out.writeInt(bytes.size)
