@@ -7,12 +7,12 @@ import app.airvault.abi.WhitelistParam
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.Coverage
 import app.airvault.core.model.Danger
-import app.airvault.core.model.stopsSigning
 import app.airvault.core.model.DisplayValue
 import app.airvault.core.model.FieldPath
 import app.airvault.core.model.NetworkLabel
 import app.airvault.core.model.Review
 import app.airvault.core.model.checked
+import app.airvault.core.model.stopsSigning
 import app.airvault.core.model.text
 import app.airvault.core.model.unaccounted
 import app.lensly.core.registry.DenylistCondition
@@ -24,6 +24,7 @@ import app.lensly.core.registry.NetworkKind
 import app.lensly.core.registry.ProxyBinding
 import app.lensly.core.registry.ProxyPolicy
 import app.lensly.core.registry.Registry
+import app.lensly.core.registry.StepVectors
 import app.lensly.core.registry.TokenEntry
 import app.lensly.core.registry.UnknownCallPolicy
 import app.lensly.core.registry.WhitelistEntry
@@ -40,7 +41,6 @@ import kotlin.test.assertTrue
 import org.web3j.crypto.Hash
 import org.web3j.crypto.Keys
 import org.web3j.utils.Numeric
-import app.lensly.core.registry.StepVectors
 
 private const val USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
 private const val USDC_LOWER = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"

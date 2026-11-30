@@ -413,7 +413,6 @@ class UniversalRouterStepsTest {
         }
     }
 
-    /** Whether the router still holds tokens after a call made of [commands] and their [inputs], as a swap of WETH to USDC leaves them. */
     @Test
     fun everyValueTheStepsLeaveUnshownHasOneCautionRow() {
         // The permit's nonce, signature deadline and signature, then the router deadline: four. The V4 swap adds its tick spacing and hook data.
@@ -429,6 +428,7 @@ class UniversalRouterStepsTest {
         }
     }
 
+    /** Whether the router still holds tokens after a call made of [commands] and their [inputs], as a swap of WETH to USDC leaves them. */
     private fun leaves(commands: ByteArray, inputs: List<ByteArray>): Boolean =
         assertNotNull(stepsOfParts(UR_V2, commands, inputs)).leavesInRouter
 

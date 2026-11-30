@@ -57,16 +57,16 @@ internal class StepLedger {
         described = described,
     )
 
-    /** How many values the steps leave unshown, each with its stated reason. */
-    fun exemptCount(): Int = leaves.count { it.exemption != null }
+    /** How many caution rows the exempt values make: one for each [Exemption], however many values share it. */
+    fun exemptCount(): Int = leaves.mapNotNull { it.exemption }.distinct().size
 
     /**
-     * One caution row per value the steps leave unshown, in signed order: "<Value> not shown. <reason>". The values nested in the call come
-     * first, in decode order, and the call's own arguments last. A value whose name repeats in the call gets its ordinal, such as "Second
-     * pool tick spacing not shown."
+     * One caution row per [Exemption] the steps leave unshown, in signed order: "<Value> not shown. <reason>". The values nested in the call
+     * come first, in decode order, and the call's own arguments last. A value whose name repeats in the call gets its ordinal, such as
+     * "Second pool tick spacing not shown."
      */
     fun unshownRows(): List<String> {
-        val exemptions = leaves.sortedBy { it.topLevel }.mapNotNull { it.exemption }
+        val exemptions = leaves.sortedBy { it.topLevel }.mapNotNull { it.exemption }.distinct()
         val repeats = exemptions.groupingBy { it.name }.eachCount()
         val seen = HashMap<String, Int>()
         return exemptions.map { exemption ->
@@ -92,10 +92,13 @@ private fun ordinal(n: Int): String = ORDINAL_WORDS.getOrNull(n - 1) ?: when {
 }
 
 /**
- * A value a step leaves unshown. [name] is what the owner sees the value called, such as "Permit nonce", and [reason] says in one plain
- * sentence why the steps do not show it. The review shows each one as a caution row, "<name> not shown. <reason>".
+ * A reason a step leaves a value unshown. [name] is what the owner sees the value called, such as "Permit nonce", and [reason] says in one
+ * plain sentence why the steps do not show it. The review shows each Exemption as one caution row, "<name> not shown. <reason>".
+ *
+ * Exemptions compare by identity: the values that hold one instance share one row, such as a permit's v, r and s. A value that needs a row
+ * of its own gets a new instance at its call, such as each nonce of a batch permit.
  */
-internal data class Exemption(val name: String, val reason: String) {
+internal class Exemption(val name: String, val reason: String) {
     init {
         require(name.isNotBlank()) { "an exemption names its value" }
         require(reason.isNotBlank()) { "an exemption states its reason" }

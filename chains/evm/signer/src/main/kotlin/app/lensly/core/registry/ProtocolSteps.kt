@@ -29,11 +29,15 @@ internal object ProtocolSteps {
     private const val REPAYS_DEBT_OF = "repays the debt of"
     private const val NO_ADDRESS = "0x0000000000000000000000000000000000000000"
 
-    /** The deadline and the signature (v, r, s) of a permit, which the pool checks against the approval. */
-    private val PERMIT_FIELDS = 4..7
-    private val PERMIT_EXEMPTION = Exemption("Permit deadline and signature", "The pool checks the permit's deadline and signature, so the steps do not show them.")
-    private val GATEWAY_EXEMPTION = Exemption("Gateway argument", "The gateway does not use this argument, so the steps do not show it.")
-    private val HINTS_EXEMPTION = Exemption("Withdrawal hints", "The queue reads them as checkpoint indices, not amounts.")
+    /** The deadline (index 4) and the signature (v, r, s: indices 5..7) of a permit, which the pool checks against the approval. */
+    private const val PERMIT_DEADLINE = 4
+    private val PERMIT_SIGNATURE = 5..7
+    private val PERMIT_DEADLINE_EXEMPTION = Exemption("Permit deadline", "The pool checks it before it uses the permit.")
+    private val PERMIT_SIGNATURE_EXEMPTION = Exemption("Permit signature", "The pool checks it against the permit.")
+    private val GATEWAY_EXEMPTION = Exemption("Gateway argument", "The gateway does not use it.")
+    /** Each withdrawal hint is one value, so each gets its own [Exemption] at its call. */
+    private const val HINT_NAME = "Withdrawal hint"
+    private const val HINT_REASON = "The queue checks it, and it cannot change what you receive."
 
     /** Aave's variable interest rate mode. `BigInteger.TWO` needs a newer API level than the module's minimum, so it is built here. */
     private val VARIABLE_RATE: BigInteger = BigInteger.valueOf(2)
@@ -112,13 +116,15 @@ internal object ProtocolSteps {
     /** The permit variants of the pool's actions: the same action, approved by a signature in the call instead of an earlier approval. */
     private val AAVE_PERMIT: Map<String, Known> = mapOf(
         "0x02c205f0" to Known("supplyWithPermit(address,uint256,address,uint16,uint256,uint8,bytes32,bytes32)") { c ->
-            c.exempt(PERMIT_FIELDS, PERMIT_EXEMPTION)
+            c.exempt(PERMIT_DEADLINE, PERMIT_DEADLINE_EXEMPTION)
+            c.exempt(PERMIT_SIGNATURE, PERMIT_SIGNATURE_EXEMPTION)
             val line = "Supply ${c.amount(c.uint(1), c.address(0))} to $AAVE_V3 on behalf of ${c.who(c.address(2))}" +
                 "${referral(c.uint(3))}, approved by a signed permit"
             c.steps(listOf(line), SUPPLIES_TO to c.address(2))
         },
         "0xee3e210b" to Known("repayWithPermit(address,uint256,uint256,address,uint256,uint8,bytes32,bytes32)") { c ->
-            c.exempt(PERMIT_FIELDS, PERMIT_EXEMPTION)
+            c.exempt(PERMIT_DEADLINE, PERMIT_DEADLINE_EXEMPTION)
+            c.exempt(PERMIT_SIGNATURE, PERMIT_SIGNATURE_EXEMPTION)
             val mode = c.uint(2)
             val line = "Repay ${amountOrAll(c, c.uint(1), c.address(0))} to $AAVE_V3 at ${rateText(mode)} " +
                 "on behalf of ${c.who(c.address(3))}, approved by a signed permit"
@@ -244,7 +250,7 @@ internal object ProtocolSteps {
             CallSteps(lines.ifEmpty { listOf("Request no Lido withdrawals") }, warnings)
         },
         "0xe3afe0a3" to Known("claimWithdrawals(uint256[],uint256[])") { c ->
-            c.exempt(1, HINTS_EXEMPTION)
+            c.items(1).forEach { it.exempt(Exemption(HINT_NAME, HINT_REASON)) }
             val ids = c.items(0).map { "#" + it.word() }
             val noun = if (ids.size == 1) "request" else "requests"
             val line = if (ids.isEmpty()) {

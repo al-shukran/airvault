@@ -109,7 +109,7 @@ internal class StepCall(
     /** Leaves the value at [index] unshown, for [exemption]: the steps do not read it, and its reason says why that is right. */
     fun exempt(index: Int, exemption: Exemption) = values[index].exempt(exemption)
 
-    /** Leaves the values at [indices] unshown, for [exemption]. */
+    /** Leaves the values at [indices] unshown under the one [exemption], so they share one caution row. */
     fun exempt(indices: IntRange, exemption: Exemption) = indices.forEach { values[it].exempt(exemption) }
 
     /** The name of [token]: the native symbol for the zero address, the registered symbol, or the short address when unregistered. */

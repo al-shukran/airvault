@@ -31,8 +31,9 @@ internal object UniversalRouterSteps {
     private const val SWAP_OUTPUT = "pays the swap output to"
     private val DEADLINE_EXEMPTION = Exemption("Router deadline", "The router checks it before it runs the commands.")
     private val PERMIT_SIGNATURE_EXEMPTION = Exemption("Permit signature", "Permit2 checks it against the permit.")
-    private val PERMIT_NONCE_EXEMPTION = Exemption("Permit nonce", "Permit2 checks it against its stored nonce.")
     private val SIG_DEADLINE_EXEMPTION = Exemption("Permit signature deadline", "Permit2 checks it when the permit is used.")
+    /** Each detail of a batch permit has its own nonce, so each gets its own [Exemption]. */
+    private fun nonceExemption() = Exemption("Permit nonce", "Permit2 checks it against its stored nonce.")
 
     /** CONTRACT_BALANCE in ActionConstants: an amount that means the whole balance the router holds. */
     private val CONTRACT_BALANCE: BigInteger = BigInteger.ONE.shiftLeft(255)
@@ -238,7 +239,7 @@ internal object UniversalRouterSteps {
         val lines = ArrayList<String>()
         val warnings = ArrayList<String>()
         details.forEach { detail ->
-            detail[3].exempt(PERMIT_NONCE_EXEMPTION)
+            detail[3].exempt(nonceExemption())
             val token = detail[0].address()
             val amount = detail[1].word()
             val until = untilText(detail[2].word())

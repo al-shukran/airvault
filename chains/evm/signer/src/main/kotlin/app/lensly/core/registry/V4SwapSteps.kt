@@ -33,8 +33,9 @@ internal object V4SwapSteps {
 
     private const val SELECTOR_BYTES = 4
     private const val NO_HOOK = "0x0000000000000000000000000000000000000000"
-    private val TICK_SPACING_EXEMPTION = Exemption("Pool tick spacing", "The pool is named by its tokens and fee.")
-    private val HOOK_DATA_EXEMPTION = Exemption("Hook data", "The hook is named by its address.")
+    /** Each pool of a route and each hook has its own row, so each call makes its own [Exemption]. */
+    private fun tickSpacingExemption() = Exemption("Pool tick spacing", "The pool is named by its tokens and fee.")
+    private fun hookDataExemption() = Exemption("Hook data", "The hook is named by its address.")
     private val NATIVE_PAYER_EXEMPTION = Exemption("Payer flag", "A native coin always comes from the router.")
 
     /** LPFeeLibrary.MAX_LP_FEE, in hundredths of a bip: 1,000,000 is 100%. */
@@ -116,8 +117,8 @@ internal object V4SwapSteps {
         if (currency0 >= currency1 || fee > MAX_LP_FEE) return null
         val (tokenIn, tokenOut) = if (s[1].word() == BigInteger.ONE) currency0 to currency1 else currency1 to currency0
         val route = Route(listOf(tokenIn, tokenOut), listOf(fee.toInt()))
-        key[3].exempt(TICK_SPACING_EXEMPTION)
-        s[4].exempt(HOOK_DATA_EXEMPTION)
+        key[3].exempt(tickSpacingExemption())
+        s[4].exempt(hookDataExemption())
         return trade(c, route, listOf(key[4].address()), s[2].word(), s[3].word(), exactIn)
     }
 
@@ -133,8 +134,8 @@ internal object V4SwapSteps {
         val tokens = if (exactIn) listOf(s[0].address()) + intermediates else intermediates + s[0].address()
         val route = Route(tokens, hops.map { it[1].word().toInt() })
         hops.forEach { hop ->
-            hop[2].exempt(TICK_SPACING_EXEMPTION)
-            hop[4].exempt(HOOK_DATA_EXEMPTION)
+            hop[2].exempt(tickSpacingExemption())
+            hop[4].exempt(hookDataExemption())
         }
         return trade(c, route, hops.map { it[3].address() }, s[2].word(), s[3].word(), exactIn)
     }

@@ -8,18 +8,28 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.airvault.core.model.Review
-import app.airvault.core.model.SectionStyle
-import app.lensly.ui.sign.keepAddressesWhole
+import app.lensly.ui.sign.HOLD_TO_SIGN_TAG
 import app.lensly.ui.theme.LumenTheme
 import com.github.takahirom.roborazzi.captureRoboImage
+import kotlin.math.abs
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -128,14 +138,23 @@ class SignRowsScreenshotTest {
     fun v4SwapEndNightStress() = compose.snapshotRows("v4_swap_end_night_stress", v4, Position.END, stress = true)
 }
 
-/** Where a frame's list is scrolled: the top, the banner's title, or the last step, which holds the end of the list in view. */
+/**
+ * Where a frame's list is scrolled: the top, the banner with its end [BANNER_GAP_DP] above the list's bottom edge, or the list's true end,
+ * where Hold to Sign is enabled.
+ */
 private enum class Position { TOP, BANNER, END }
 
 private const val ROWS_TAG = "lensly-sign-rows-review"
 private const val ROWS_DENSITY = 1.75f
+private const val STRESS_DENSITY = 2.625f
 private const val ROWS_FRAMES = 6
 private const val STRESS_WIDTH_DP = 360f
+private const val STRESS_HEIGHT_DP = 800f
 private const val STRESS_FONT_SCALE = 1.3f
+private const val BANNER_GAP_DP = 16f
+private const val SCROLL_TO_END_PX = 100_000f
+private const val SCROLL_TIMEOUT_MS = 5_000L
+private const val TICK_HINT = "Tick the checkbox above to sign"
 
 /** The Universal Router V1.2 and V2 deployments on Ethereum, as the approved reviews name them. */
 private const val UR_PERMIT2_TO = "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD"
@@ -143,19 +162,21 @@ private const val UR_V2_TO = "0x66a9893cc07d91d95644aedd05d03f95e1dba8af"
 
 /**
  * One review frame, as [ComposeContentTestRule.snapshotSettled] renders it, with its list scrolled to [position]. Normal is 720 px wide at
- * 1.75 px per dp. Stress is 360 dp wide at font scale 1.3. The banner's title counts the review's warnings, as the banner shows them.
+ * 1.75 px per dp, 914 dp tall. Stress is 360 dp by 800 dp at 2.625 px per dp, at font scale 1.3 (945 by 2100 px).
  */
 private fun ComposeContentTestRule.snapshotRows(name: String, review: Review, position: Position, stress: Boolean) {
     mainClock.autoAdvance = false
+    val density = if (stress) STRESS_DENSITY else ROWS_DENSITY
     val width = if (stress) STRESS_WIDTH_DP.dp else (720f / ROWS_DENSITY).dp
+    val height = if (stress) STRESS_HEIGHT_DP.dp else (1600f / ROWS_DENSITY).dp
     val fontScale = if (stress) STRESS_FONT_SCALE else 1f
     setContent {
-        CompositionLocalProvider(LocalDensity provides Density(ROWS_DENSITY, fontScale)) {
+        CompositionLocalProvider(LocalDensity provides Density(density, fontScale)) {
             LumenTheme {
                 Box(
                     modifier = Modifier
                         .testTag(ROWS_TAG)
-                        .requiredSize(width = width, height = (1600f / ROWS_DENSITY).dp)
+                        .requiredSize(width = width, height = height)
                         .background(MaterialTheme.colorScheme.background),
                 ) {
                     RowsReviewScreen(review = review)
@@ -163,28 +184,61 @@ private fun ComposeContentTestRule.snapshotRows(name: String, review: Review, po
             }
         }
     }
+    settle()
+    when (position) {
+        Position.TOP -> Unit
+        Position.BANNER -> scrollBannerEndAboveListBottom(review.warnings.last().message, density)
+        Position.END -> scrollListToEnd()
+    }
+    waitForIdle()
+    onNodeWithTag(ROWS_TAG).captureRoboImage(filePath = "$SCREENSHOT_DIR/$name.png")
+}
+
+/** Steps the frame clock so the content draws and lays out. */
+private fun ComposeContentTestRule.settle() {
     repeat(ROWS_FRAMES) {
         waitForIdle()
         mainClock.advanceTimeByFrame()
     }
-    val target = when (position) {
-        Position.TOP -> null
-        Position.BANNER -> review.warnings.size.let { count ->
-            if (count == 1) "1 Warning — Review before Signing" else "$count Warnings — Review before Signing"
-        }
-        Position.END -> keepAddressesWhole(review.sections.single { it.style == SectionStyle.Steps }.rows.last().label)
-    }
-    if (target != null) {
-        // performScrollTo applies the scroll through the frame clock, so the clock must advance while it runs.
-        mainClock.autoAdvance = true
-        onNodeWithText(target).performScrollTo()
-        waitForIdle()
-        mainClock.autoAdvance = false
-        repeat(ROWS_FRAMES) {
-            waitForIdle()
-            mainClock.advanceTimeByFrame()
-        }
-    }
-    waitForIdle()
-    onNodeWithTag(ROWS_TAG).captureRoboImage(filePath = "$SCREENSHOT_DIR/$name.png")
+}
+
+/** The review's scrolling list: the one node with a vertical scroll position. */
+private fun ComposeContentTestRule.onList() =
+    onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).onFirst()
+
+/**
+ * Scrolls the list by [dy] pixels, down when positive, and waits until the scroll position reaches the target, clamped to the list's range.
+ * The clock runs meanwhile, since the scroll animates over frames.
+ */
+private fun ComposeContentTestRule.scrollListBy(dy: Float) {
+    fun scrollRange() = onList().fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+    val target = (scrollRange().value() + dy).coerceIn(0f, scrollRange().maxValue())
+    mainClock.autoAdvance = true
+    onList().performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> assertTrue(scroll(0f, dy)) }
+    waitUntil(timeoutMillis = SCROLL_TIMEOUT_MS) { abs(scrollRange().value() - target) < 1f }
+    mainClock.autoAdvance = false
+    settle()
+}
+
+/**
+ * Scrolls the list to its true end: the scroll position reaches its maximum, so the last step and the end of the list show. Hold to Sign is
+ * then enabled, with no tick hint, as the approved end frames show it.
+ */
+private fun ComposeContentTestRule.scrollListToEnd() {
+    scrollListBy(SCROLL_TO_END_PX)
+    val range = onList().fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+    assertEquals(range.maxValue(), range.value())
+    onNodeWithTag(HOLD_TO_SIGN_TAG).assertIsEnabled()
+    onAllNodesWithText(TICK_HINT).assertCountEquals(0)
+}
+
+/** Scrolls the list so the banner's last row [lastRow] ends [BANNER_GAP_DP] above the list's bottom edge, so every caution row shows. */
+private fun ComposeContentTestRule.scrollBannerEndAboveListBottom(lastRow: String, density: Float) {
+    // boundsInRoot is clipped to the visible list, so a row below the list reads as empty. Its position and size are not clipped.
+    val row = onNodeWithText(lastRow).fetchSemanticsNode()
+    val rowBottom = row.positionInRoot.y + row.size.height
+    val list = onList().fetchSemanticsNode()
+    val listBottom = list.positionInRoot.y + list.size.height - BANNER_GAP_DP * density
+    scrollListBy(rowBottom - listBottom)
+    onNodeWithText(lastRow).assertIsDisplayed()
 }
