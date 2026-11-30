@@ -155,7 +155,7 @@ class VaultFormatChangedException : VaultException(VAULT_FORMAT_CHANGED)
  *
  * `unlock.bin` holds two slots: one for the real vault and one for the Decoy Vault that a Duress Password opens. Its size
  * never changes (see [VaultKeyFile]). [unlock] derives `K_sw` once and tries it on both slots, so the Duress Password
- * costs what the App Password costs, and a refused password costs the same.
+ * costs what the App Password costs. A wrong password pays the same stretch and skips only the hardware unwrap that a real or decoy password runs.
  *
  * Unlocking with the Duress Password erases the real vault and promotes the decoy to be the vault: [unlock] commits a new `unlock.bin`
  * that holds the decoy's key under the same password in a real slot and random bytes in the other, so the old vault key is gone from that
@@ -1064,8 +1064,8 @@ class Vault constructor(
      * checked. Otherwise the try is counted first, so a try that a restart or an error cuts short still counts. A password that opens
      * neither slot is a wrong try, and it is [Checked.Refused] too, unless it is the owner's last allowed wrong try: that erases the
      * vault instead, and the result is [Checked.Erased]. Otherwise the result holds the slot the password opened, and the caller closes
-     * it. Both slots are tried with the one derivation, so the decoy costs what the real vault costs, and a refused password costs the
-     * same as either.
+     * it. Both slots are tried with the one derivation, so the decoy costs what the real vault costs. A wrong password pays the same stretch and skips only the hardware unwrap that a
+     * real or decoy password runs.
      */
     private suspend fun checkPasswordLocked(password: CharArray, promote: Boolean): Checked {
         val nfc = PasswordForm.nfcOrNull(password)
@@ -1079,8 +1079,10 @@ class Vault constructor(
     /**
      * The check of [checkPasswordLocked], with [nfc], the NFC form of [password], or null when [password] is NFC already. A password that
      * is not NFC derives two keys, the typed text's and its NFC form's, always both and in that order, so the cost depends on the form
-     * typed and never on the outcome: a real, a decoy and a wrong password cost the same, and the try is counted once. The typed text's key
-     * wins when both open a slot, so a vault made from the raw text keeps opening. A vault made now holds the NFC form.
+     * typed and never on the outcome: a real, a decoy and a wrong password pay the same stretches, and the try is counted once. The stretch
+     * dominates the cost. A real or decoy password then runs one hardware-backed unwrap that a wrong password skips, a difference of one
+     * hardware unwrap, far less than a stretch. The typed text's key wins when both open a slot, so a vault made from the raw text keeps
+     * opening. A vault made now holds the NFC form.
      */
     private suspend fun checkPasswordLocked(password: CharArray, nfc: CharArray?, promote: Boolean): Checked {
         if (!layout.exists()) return Checked.Refused
