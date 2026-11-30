@@ -73,6 +73,15 @@ class RecordingFileTest {
     }
 
     @Test
+    fun aScratchFileThatIsNotKeptIsShredded() {
+        // The camera screen shreds the scratch file this way when a recording is not saved.
+        val file = newFile(bytes = 16)
+
+        assertTrue(shredFile(file))
+        assertFalse(file.exists())
+    }
+
+    @Test
     fun aRecordingThatFailedForAnotherReasonIsRemovedAndFailed() {
         val file = newFile(bytes = 16)
 

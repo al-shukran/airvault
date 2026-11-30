@@ -65,6 +65,17 @@ class PhotoStoreTest {
     }
 
     @Test
+    fun aVideoThatCannotBeSealedIsStillShreddedFromTheRecording() {
+        // No key file yet, so the seal fails. The plain recording must go anyway.
+        val store = PhotoStore.of(layout(), side = 0)
+        val recording = folder.newFile("recording.mp4").apply { writeBytes(Random(7).nextBytes(500)) }
+
+        assertFalse(store.saveVideo(recording, nowMs = 2_000L))
+
+        assertFalse(recording.exists())
+    }
+
+    @Test
     fun listShowsPhotosAndVideosNewestFirst() {
         val store = keyedStore(folder.root)
         store.savePhoto(jpeg(4), nowMs = 1_000L)
