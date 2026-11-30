@@ -178,6 +178,10 @@ run_fuzz() {
 # islands/kani-nightly.txt lists is too slow for the pull request gate: `kani` leaves it out, and `kani-full` runs every harness.
 # ci.yml caches Kani by KANI_VERSION (~/.kani and the cargo-kani binaries), and a cache miss installs it here.
 KANI_VERSION=0.68.0
+# The CBMC release bundle that `cargo kani setup` unpacks. Setup would download it unchecked, so run_kani downloads it, checks this
+# SHA-256 (the digest GitHub publishes for the asset) and hands the file to setup with --use-local-bundle (#1943).
+KANI_BUNDLE_URL="https://github.com/model-checking/kani/releases/download/kani-$KANI_VERSION/kani-$KANI_VERSION-x86_64-unknown-linux-gnu.tar.gz"
+KANI_BUNDLE_SHA256=32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae7843d3
 KANI_NIGHTLY="$ROOT/islands/kani-nightly.txt"
 
 # The harness names of the islands, one per line: the Harness column of `cargo kani list`. The list build needs -Z stubbing (cbor.rs
@@ -197,8 +201,14 @@ run_kani() {
     if ! command -v cargo-kani >/dev/null 2>&1; then
         cargo install --locked kani-verifier --version "$KANI_VERSION"
     fi
-    # Idempotent and quick once Kani's CBMC and toolchain are present, so a cache hit runs it as well.
-    cargo kani setup
+    # Idempotent and quick once Kani's CBMC and toolchain are present, so a cache hit runs it as well. It needs the bundle file, so
+    # the download happens here, each time setup runs.
+    local bundle_dir bundle
+    bundle_dir="${RUNNER_TEMP:-$(mktemp -d)}"
+    bundle="$bundle_dir/kani-$KANI_VERSION-x86_64-unknown-linux-gnu.tar.gz"
+    curl -sSfL -o "$bundle" "$KANI_BUNDLE_URL"
+    echo "$KANI_BUNDLE_SHA256  $bundle" | sha256sum -c -
+    cargo kani setup --use-local-bundle "$bundle"
     # Kani 0.68 runs --jobs only with the terse output format.
     if [ "$mode" = kani-full ]; then
         (cd "$ROOT/islands" && cargo kani --output-format=terse -j)
