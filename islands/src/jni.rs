@@ -136,6 +136,24 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_failureRema
     }
 }
 
+/// The reboot latch that a save writes for the decision in the packed `input`, as `delay::reboot_latch` gives it. A null or mis-sized
+/// array gives true, which keeps the full wait.
+///
+/// # Safety
+///
+/// As `failureWaitMs`.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_failureRebootLatch(
+    env: *mut c_void,
+    _class: *mut c_void,
+    input: *mut c_void,
+) -> u8 {
+    match copy_longs(env, input).as_deref().and_then(crate::delay::from_longs) {
+        Some(input) => crate::delay::reboot_latch(&input) as u8,
+        None => 1,
+    }
+}
+
 /// The cap in force for a learning week flag and a configured cap, in milliseconds (`delay::cap_ms`).
 #[no_mangle]
 pub extern "system" fn Java_app_airvault_core_islands_Islands_failureCapMs(

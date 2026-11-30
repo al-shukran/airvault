@@ -75,7 +75,7 @@ For the wait, a wall-clock change or a boot count below the saved one never shor
   wait. The learning week never runs after such a count. With zero failures, a count below the saved one still gives the full cap. This is intended: the lock that such a count triggers in `FailureStore` also restarts the full cap.
 - DLY-7: the wait is at most the documented maximum, `MAX_CAP_MS`, for every configured cap the constructor admits.
 - DLY-8: no input panics, and no sum, difference or shift overflows, for every `Input`.
-- DLY-9 (threat 16, issue #1853): after a reboot that the saved failure shows, the learning week never applies, whatever the boot count reads, so a boot count set back to its creation value cannot shorten the wait.
+- DLY-9 (threat 16, issues #1853 and #1996): after a reboot that the saved failure shows, or that an earlier save latched, the learning week never applies until a right password clears the latch, whatever the boot count reads, so a boot count set back to its creation value cannot shorten the wait. A save writes the latch. A right password clears it with the failure count, and a new record starts without it.
 
 ### Invariants
 
@@ -95,7 +95,7 @@ Each invariant holds for every input that its premise allows.
 - Every POST and every DLY has a Kani harness that reports VERIFIED, and so does every INV except INV-4 and INV-5, which hold by the
   signatures. The only `kani::assume` calls are the case premises of POST-3, POST-4 and POST-5, the case premises of DLY-2 to DLY-6 (a
   restart, no restart, a backward step, a count below the saved one, a count above it), the case premise of DLY-9 (a reboot that the saved
-  failure shows), the cap premise of DLY-7, and the cap premise of INV-1 and INV-2.
+  failure shows, or a latched one), the cap premise of DLY-7, and the cap premise of INV-1 and INV-2.
 - A mutation of the comparison in `after_wrong_try` (`<` to `<=`) or in the tamper test of `before_password` (`<` to `<=`) makes its
   harness FAIL. For the delay, each harness was checked against a copy of `delay.rs` with its rule broken (a backward step that adds to
   the served time, a count below the saved one that keeps the normal wait, a shift by 64 or more, and so on); each such copy FAILS the

@@ -142,6 +142,13 @@ object Islands {
     @JvmStatic
     external fun failureRemainingMs(input: LongArray): Long
 
+    /**
+     * The reboot latch for the decision packed in [input] (islands/src/delay.rs): true when a reboot shows now or an earlier save latched
+     * one. A save writes it, and it never goes back. A malformed input gives true, which keeps the full wait.
+     */
+    @JvmStatic
+    external fun failureRebootLatch(input: LongArray): Boolean
+
     /** The cap in force, in milliseconds: the learning cap while [learningWeek] holds, otherwise [configuredCapMs] (islands/src/delay.rs). */
     @JvmStatic
     external fun failureCapMs(learningWeek: Boolean, configuredCapMs: Long): Long

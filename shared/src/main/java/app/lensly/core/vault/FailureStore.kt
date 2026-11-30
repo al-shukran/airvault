@@ -22,7 +22,7 @@ import javax.crypto.SecretKey
  * lists is tampered. A deletion that the Keystore refuses does not fail the save, because the new pair is already on disk. The next
  * load or save deletes the keys that are left.
  *
- * The cap, the boot count, the time the wait had already run, the reading and boot count at creation, and the two flags are in
+ * The cap, the boot count, the time the wait had already run, the reading and boot count at creation, and the three flags are in
  * the MAC-protected payload. Each check made while a wait runs saves the time served so far (see [checkDelay]), so a reboot
  * continues the wait.
  *
@@ -159,6 +159,8 @@ internal class FailureStore(
                 fullCapWait = false,
                 // A wrong try ends the run of right passwords, so the tries-left warning comes back.
                 succeededSinceFailure = false,
+                // The times below move onto this boot, which would erase a reboot that they show, so the latch is taken from them first.
+                rebootSeen = FailureDelay.rebootLatch(previous, clock),
             ),
             clock,
         )
@@ -167,10 +169,11 @@ internal class FailureStore(
      * Clears the failure count after a right password that opened the real vault, and marks the success (see
      * [FailureState.succeededSinceFailure]). The vault saves the count before the password is checked (see [recordFailure]), so a right
      * password makes this save as well. The state is written even when there was nothing to clear, so the reset costs the same two writes
-     * and fsyncs as a failed check's save. The vault calls this after the hardware step.
+     * and fsyncs as a failed check's save. The reboot latch (see [FailureDelay.rebootLatch]) is cleared with the count. The vault calls
+     * this after the hardware step.
      */
     fun recordSuccess(counted: FailureState, clock: Clock): FailureState =
-        saveSuccess(counted.copy(seq = counted.seq + 1, failures = 0), clock)
+        saveSuccess(counted.copy(seq = counted.seq + 1, failures = 0, rebootSeen = false), clock)
 
     /**
      * Saves a state after a right password. The count is already saved, so a Keystore that refuses this key does not refuse the password.
@@ -270,6 +273,8 @@ internal class FailureStore(
             // The success mark of the kept copy stays with its count, so a lock does not bring back a warning that a success hid.
             succeededSinceFailure = kept?.succeededSinceFailure == true,
             keyFileDigest = kept?.keyFileDigest.orEmpty(),
+            // A reboot that a verified copy shows stays latched, so the lock does not reopen the learning week.
+            rebootSeen = verified.any { FailureDelay.rebootLatch(it, clock) },
         )
         return trySave(locked, clock) ?: locked.also { PENDING[seenKey] = it }
     }
@@ -369,6 +374,8 @@ internal class FailureStore(
             elapsedAtSave = served,
             lastFailureWallMs = clock.wallMillis() - served,
             lastFailureElapsedMs = clock.elapsedMillis() - served,
+            // The times above move onto this boot, which would erase a reboot that they show, so the latch is taken from them first.
+            rebootSeen = FailureDelay.rebootLatch(state, clock),
         )
     }
 
@@ -421,11 +428,16 @@ internal class FailureStore(
             TRUE_ON_DISK -> true
             else -> return null
         }
+        val rebootSeen = when (buffer.get()) {
+            FALSE_ON_DISK -> false
+            TRUE_ON_DISK -> true
+            else -> return null
+        }
         val digest = ByteArray(DIGEST_BYTES).also { buffer.get(it) }
         val keyFileDigest = if (digest.all { it == 0.toByte() }) "" else digest.joinToString("") { "%02x".format(it.toInt() and 0xff) }
         return FailureState(
             seq, failures, lastFailureWallMs, lastFailureElapsedMs, capMs, bootCount, elapsedAtSave, wipeAfter,
-            createdElapsedMs, createdBootCount, fullCapWait, succeededSinceFailure, keyFileDigest,
+            createdElapsedMs, createdBootCount, fullCapWait, succeededSinceFailure, keyFileDigest, rebootSeen,
         )
     }
 
@@ -445,6 +457,7 @@ internal class FailureStore(
             .putInt(state.createdBootCount ?: NO_BOOT_COUNT)
             .put(if (state.fullCapWait) TRUE_ON_DISK else FALSE_ON_DISK)
             .put(if (state.succeededSinceFailure) TRUE_ON_DISK else FALSE_ON_DISK)
+            .put(if (state.rebootSeen) TRUE_ON_DISK else FALSE_ON_DISK)
             .put(if (state.keyFileDigest.isEmpty()) ByteArray(DIGEST_BYTES) else state.keyFileDigest.chunked(2).map { it.toInt(16).toByte() }.toByteArray())
             .array()
         return payload + keystore(STATE_UNAVAILABLE) { macOf(key, payload) }
@@ -463,7 +476,7 @@ internal class FailureStore(
         private val MAGIC = "LNFS".toByteArray(Charsets.US_ASCII)
 
         /** The layout of a copy that this build writes and reads. A copy of any other version is not a copy, and no older layout is read. */
-        private const val VERSION: Byte = 7
+        private const val VERSION: Byte = 8
 
         /** The cap on disk when the owner chose Default. Zero is outside the offered range, so it cannot be a real cap. */
         private const val NO_CAP_ON_DISK = 0L
@@ -474,7 +487,7 @@ internal class FailureStore(
         /** The creation reading on disk when it was not known. The monotonic clock never reads below zero. */
         private const val NO_CREATED_ON_DISK = -1L
 
-        /** The flags on disk, one byte each: the full-cap flag, then the succeeded flag. */
+        /** The flags on disk, one byte each: the full-cap flag, the succeeded flag, then the reboot flag. */
         private const val FALSE_ON_DISK: Byte = 0
         private const val TRUE_ON_DISK: Byte = 1
 
@@ -482,9 +495,9 @@ internal class FailureStore(
 
         /**
          * magic (4), version (1), seq (8), failures (4), wall (8), elapsed (8), cap (8), boot count (4), time served (8), erase count (4),
-         * creation reading (8), creation boot count (4), full-cap flag (1), succeeded flag (1), key file digest (32, zeros for none).
+         * creation reading (8), creation boot count (4), full-cap flag (1), succeeded flag (1), reboot flag (1), key file digest (32, zeros for none).
          */
-        private const val PAYLOAD_SIZE = 4 + 1 + 8 + 4 + 8 + 8 + 8 + 4 + 8 + 4 + 8 + 4 + 1 + 1 + DIGEST_BYTES
+        private const val PAYLOAD_SIZE = 4 + 1 + 8 + 4 + 8 + 8 + 8 + 4 + 8 + 4 + 8 + 4 + 1 + 1 + 1 + DIGEST_BYTES
         private const val MAC_SIZE = 32
 
         private const val STATE_UNAVAILABLE = "The Failure Delay state could not be read or written through the Keystore."
