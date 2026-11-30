@@ -41,8 +41,7 @@ env:
     ~/.gradle/caches/jars-*
 
 # A newer push to a pull request cancels its running gate and frees the runner. Master pushes share one group and
-# queue, never cancel: a running push always finishes, so no two runs replace the build cache at once, and master-red.yml always
-# sees a finished run of the newest master it judges. A push that waits behind a newer one is replaced by it (GitHub keeps one
+# queue, never cancel: a running push always finishes, and master-red.yml always sees a finished run of the newest master it judges. A push that waits behind a newer one is replaced by it (GitHub keeps one
 # pending run per group), and the newer commit contains it and is verified.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
@@ -56,7 +55,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: read # DCO reads the commits of the pull request
-      actions: write # a master push deletes the build-cache key it replaces; no other event deletes anything
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,8 +65,9 @@ jobs:
       - name: Gradle wrapper
         uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
-      # Every commit of the pull request carries a Signed-off-by trailer. The check runs dco_check.py from the base branch, not the
-      # pull request's own copy, so a pull request cannot change its own DCO result (#1942). Branch protection requires only the pr-ok
+      # Every commit of the pull request carries a Signed-off-by trailer. The step runs the base branch's copy of dco_check.py, never the
+      # pull request's own, so a pull request cannot change its own DCO result (#1942). The copy reads the pull request's commits with
+      # GITHUB_TOKEN, which holds only the read permissions this job grants. Branch protection requires only the pr-ok
       # check and no review, so a pull request that edits this file or scripts/ci/ is covered only by reading its diff before the merge.
       - name: DCO
         if: github.event_name == 'pull_request'
@@ -187,13 +186,15 @@ jobs:
         run: scripts/ci/run-step.sh resolve
 
       # The build cache that master saves. The configuration cache is not saved: it records the JDK home path, which differs
-      # between runner images.
+      # between runner images. Each master push saves its own bc-master-<run id> entry, so the key never hits and restore-keys
+      # restores the newest entry.
       - name: Restore the Gradle build cache
         if: steps.scope.outputs.gradle == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.gradle/caches/build-cache-1
-          key: bc-master
+          key: bc-master-${{ github.run_id }}
+          restore-keys: bc-master-
 
       # A master push adds its new outputs to the entry, so an unpruned entry grows with each push. On a master push, the entries
       # the run does not read or store are dropped before the save.
@@ -236,19 +237,10 @@ jobs:
         if: always() && github.event_name == 'push'
         run: scripts/ci/prune-build-cache.sh prune
 
-      # GitHub cache entries cannot be overwritten, so the push deletes the key before it saves it again.
-      - name: Delete the build cache this run replaces
-        id: replace
-        if: always() && github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          KEY: bc-master
-        run: gh cache list --ref refs/heads/master --key "$KEY" --limit 100 --json id,key --jq '.[] | select(.key == env.KEY) | .id' | xargs -r -n1 gh cache delete
-
+      # The key is unique per run, because a cache entry cannot be overwritten. nightly.yml keeps only the newest entry.
       - name: Save the Gradle build cache
-        if: always() && github.event_name == 'push' && steps.replace.outcome == 'success'
+        if: always() && github.event_name == 'push'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.gradle/caches/build-cache-1
-          key: bc-master
+          key: bc-master-${{ github.run_id }}

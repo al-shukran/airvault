@@ -70,6 +70,22 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
+  # The only job with actions: write. ci.yml runs pull request code and never deletes a cache, so the master pushes save one
+  # bc-master-<run id> entry each and this scheduled run deletes all but the newest. It needs no other job, so a failure here
+  # cannot skip the checks.
+  prune-build-cache:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete every build-cache entry but the newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh cache list --key bc-master- --sort created_at --order desc --limit 100 --json id --jq '.[1:][].id' | xargs -r -n1 gh cache delete
+
   # Resolves the dependencies (online on a cache miss only, as ci.yml does), so the jobs after it restore a complete cache, then
   # runs the cheap checks in order: lint, the Lumio debug APK, the androidTest and benchmark compile, and on the schedule the unit
   # tests (ci.yml already ran them on the pull request and on the master push).
