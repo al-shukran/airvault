@@ -192,6 +192,11 @@ sealed class BtcRefusal {
         override val reason: String
             get() = "Input $inputIndex could not be signed: $detail"
     }
+
+    /** The request's body is not a PSBT that the signer can read. */
+    data object NotAPsbt : BtcRefusal() {
+        override val reason: String = NOT_A_PSBT
+    }
 }
 
 /** Thrown when a rule refuses a Bitcoin request. Nothing is signed when it is thrown. */

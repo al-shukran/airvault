@@ -1,6 +1,7 @@
 package app.lensly.core.btc
 
 import app.airvault.chains.bitcoin.bitcoinManifest
+import app.airvault.chains.bitcoin.signer.BtcParsedScripts
 import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.airvault.chains.bitcoin.signer.BtcReview
 import app.airvault.chains.bitcoin.signer.InputVerificationPolicy
@@ -58,7 +59,7 @@ internal object BtcSignedFixtures {
         val account = fixture.account
         val keys = RecordingKeys(WalletKeyAccess(seed))
         val signer = BtcSigner(account.network, account.scriptType, account.accountIndex, account.masterFingerprint, keys, fixture.policy)
-        val review = signer.sign(parsed, unverifiedAmountsConfirmed = true).review
+        val review = signer.sign(parsed, BtcParsedScripts.of(parsed), unverifiedAmountsConfirmed = true).review
         return Triple(parsed, review, keys.digests)
     }
 

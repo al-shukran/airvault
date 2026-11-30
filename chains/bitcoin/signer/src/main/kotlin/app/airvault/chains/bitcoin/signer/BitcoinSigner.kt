@@ -43,11 +43,13 @@ class BitcoinSigner(
         storedAccountPaths.any { it.steps == signer.path.take(ACCOUNT_DEPTH) }
 
     /**
-     * Reads the request before any key is opened: the UR type it was sent under, and the PSBT its body holds. A body that does not read as a PSBT
-     * is refused as unreadable.
+     * Reads the request before any key is opened: the UR type it was sent under, the PSBT its body holds, and the scripts of that PSBT that the
+     * signer reads as bytes. A body that does not read as a PSBT is refused as unreadable.
      */
-    override fun decode(request: AppRequest): BitcoinDecoded =
-        BitcoinDecoded(request, BtcPsbt.requestUrType(request.body), BtcPsbt.parse(BtcPsbt.requestPsbt(request.body)))
+    override fun decode(request: AppRequest): BitcoinDecoded {
+        val psbt = BtcPsbt.parse(BtcPsbt.requestPsbt(request.body))
+        return BitcoinDecoded(request, BtcPsbt.requestUrType(request.body), psbt, BtcParsedScripts.of(psbt))
+    }
 
     /**
      * Signs the approved PSBT that [decoded] holds with the keys of the one account the request's header names, and answers with the signed PSBT
@@ -61,13 +63,15 @@ class BitcoinSigner(
         val account = accountOf(request.header.signers)
         require(chainIdOf(account.network) == request.header.chain) { ACCOUNT_CHAIN_REFUSED }
         val signer = BtcSigner(account.network, account.scriptType, account.accountIndex, account.fingerprint, keys, inputPolicy, sourcePolicy, feeThresholds)
-        val signed = signer.sign(decoded.psbt, unverifiedAmountsConfirmed = UNVERIFIED_CHECK in approval.acknowledged)
+        val signed = signer.sign(decoded.psbt, decoded.scripts, unverifiedAmountsConfirmed = UNVERIFIED_CHECK in approval.acknowledged)
         return SignResponse(decoded.urType, BtcPsbt.cborOf(signed.psbt))
     }
 }
 
-/** A Bitcoin request read before any key is opened: the request, the UR type it was sent under, and the PSBT its body holds. */
-class BitcoinDecoded(val request: AppRequest, val urType: String, val psbt: Psbt)
+/**
+ * A Bitcoin request read before any key is opened: the request, the UR type it was sent under, the PSBT its body holds, and the scripts of that PSBT.
+ */
+class BitcoinDecoded(val request: AppRequest, val urType: String, val psbt: Psbt, val scripts: BtcParsedScripts)
 
 /** The reason for a signer that is not the master fingerprint of an account path m/purpose'/coin'/account' of a Bitcoin script type. */
 private const val ACCOUNT_REFUSED = "The request does not name a Bitcoin account of the form m/purpose'/coin'/account'."

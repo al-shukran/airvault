@@ -1,6 +1,7 @@
 package app.lensly.core.btc
 
 import app.airvault.chains.bitcoin.signer.BitcoinSigner
+import app.airvault.chains.bitcoin.signer.BtcParsedScripts
 import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.airvault.chains.bitcoin.signer.BtcRefusal
 import app.airvault.chains.bitcoin.signer.BtcRefusedException
@@ -63,7 +64,7 @@ class BitcoinSignTest {
     @Test
     fun anApprovedRequestAnswersWithTheSignedPsbtThatTheSignerMakes() {
         val response = BitcoinSigner().sign(BitcoinSigner().decode(request(listOf(nativeAccount))), approval(), WalletKeyAccess(seed))
-        val expected = BtcFixtures.signerOf(native, seed).sign(psbt).psbt
+        val expected = BtcFixtures.signerOf(native, seed).sign(psbt, BtcParsedScripts.of(psbt)).psbt
         assertEquals(BtcPsbt.UR_TYPE, response.urType)
         assertEquals(BtcPsbt.encodeUr(expected), UREncoder.encode(UR(response.urType, response.cbor)))
     }
@@ -71,7 +72,7 @@ class BitcoinSignTest {
     /** A request is answered under the UR type it used: `psbt` for the registry's name, and `crypto-psbt` for the retired one. */
     @Test
     fun aRequestUnderThePsbtNameIsAnsweredUnderThePsbtName() {
-        val expected = BtcFixtures.signerOf(native, seed).sign(psbt).psbt
+        val expected = BtcFixtures.signerOf(native, seed).sign(psbt, BtcParsedScripts.of(psbt)).psbt
         val response = BitcoinSigner().sign(BitcoinSigner().decode(request(listOf(nativeAccount), urType = BtcPsbt.PSBT_UR_TYPE)), approval(), WalletKeyAccess(seed))
         assertEquals(BtcPsbt.PSBT_UR_TYPE, response.urType)
         assertContentEquals(BtcPsbt.cborOf(expected), response.cbor)

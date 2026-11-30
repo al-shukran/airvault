@@ -15,6 +15,7 @@ import app.lensly.core.btc.BtcAccount
 import app.lensly.core.btc.BtcAccountSelection
 import app.airvault.chains.bitcoin.signer.BtcFeeThresholds
 import app.lensly.core.btc.BtcNetwork
+import app.airvault.chains.bitcoin.signer.BtcParsedScripts
 import app.airvault.chains.bitcoin.signer.BtcRefusal
 import app.airvault.chains.bitcoin.signer.BtcRefusedException
 import app.lensly.core.btc.BtcSigner
@@ -34,6 +35,7 @@ import app.lensly.core.wallet.BulkRun
 import app.lensly.core.wallet.HdWallet
 import app.lensly.core.wallet.Mnemonic
 import app.lensly.core.wallet.PrivateKey
+import app.lensly.ui.flow.guardedDecode
 import fr.acinq.bitcoin.psbt.Psbt
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -753,6 +755,8 @@ class WalletStore(
     ): BitcoinReviewed {
         val stored = bitcoinAccounts(id)
         if (stored.isEmpty()) throw BtcRefusedException(BtcRefusal.NoStoredAccount)
+        // The output scripts are parsed before seedOf opens the keys, so no script of the request is parsed under them (#1930).
+        val scripts = guardedDecode<BtcParsedScripts?>(null) { BtcParsedScripts.of(psbt) } ?: throw BtcRefusedException(BtcRefusal.NotAPsbt)
         val seed = seedOf(id)
         try {
             val accounts = stored.map { BtcAccount.fromSeed(seed, it.network, it.scriptType, it.index) }
@@ -776,7 +780,7 @@ class WalletStore(
                 inputPolicy,
                 sourcePolicy,
                 feeThresholds,
-            ).review(psbt)
+            ).review(psbt, scripts)
             val record = stored.first { it.key == Triple(account.scriptType, account.network, account.accountIndex) }
             val internal = internalAccountsOf(this, id) + ownBitcoinAccounts(id, stored, accounts)
             val owner = meta(id)

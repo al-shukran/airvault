@@ -1,6 +1,7 @@
 package app.lensly.core.btc
 
 import app.airvault.chains.bitcoin.signer.BitcoinSigner
+import app.airvault.chains.bitcoin.signer.BtcParsedScripts
 import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.airvault.chains.bitcoin.signer.InputVerificationPolicy
 import app.airvault.chains.bitcoin.bitcoinManifest
@@ -55,7 +56,7 @@ class BtcSignerPsbtIdentityTest {
                         InputVerificationPolicy.SEGWIT_WITNESS_UTXO_WITH_WARNING
                     }
 
-                    val signed = BtcFixtures.signerOf(account, seed, policy).sign(psbt, unverifiedAmountsConfirmed = true).psbt
+                    val signed = BtcFixtures.signerOf(account, seed, policy).sign(psbt, BtcParsedScripts.of(psbt), unverifiedAmountsConfirmed = true).psbt
 
                     val label = "${type.name} sighash=$sighash previousTransaction=$withPrevious"
                     assertFalse(Psbt.write(signed).toByteArray().contentEquals(Psbt.write(psbt).toByteArray()), "$label: nothing was signed")
@@ -78,7 +79,7 @@ class BtcSignerPsbtIdentityTest {
         // Inputs total 140,000 sats and outputs total 135,000 sats.
         val psbt = BtcFixtures.psbt(spends, BtcFixtures.paying(account, paid = 100_000L, change = 35_000L))
 
-        val signed = BtcFixtures.signerOf(account, seed).sign(psbt).psbt
+        val signed = BtcFixtures.signerOf(account, seed).sign(psbt, BtcParsedScripts.of(psbt)).psbt
 
         assertFalse(Psbt.write(signed).toByteArray().contentEquals(Psbt.write(psbt).toByteArray()), "nothing was signed")
         assertContentEquals(
@@ -97,13 +98,13 @@ class BtcSignerPsbtIdentityTest {
         val marked = plain.withInputEntries(0, listOf(BtcPsbt.RISK_MARK))
 
         val signer = BtcFixtures.signerOf(account, seed)
-        val signed = signer.sign(marked).psbt
+        val signed = signer.sign(marked, BtcParsedScripts.of(marked)).psbt
 
         assertContentEquals(
             Psbt.write(oracle(marked, listOf(0 to spend))).toByteArray(),
             Psbt.write(signed).toByteArray(),
         )
-        assertEquals(signer.sign(plain).psbt.inputs[0].partialSigs, signed.inputs[0].partialSigs)
+        assertEquals(signer.sign(plain, BtcParsedScripts.of(plain)).psbt.inputs[0].partialSigs, signed.inputs[0].partialSigs)
         assertEquals(listOf(BtcPsbt.RISK_MARK), signed.inputs[0].unknown)
     }
 
