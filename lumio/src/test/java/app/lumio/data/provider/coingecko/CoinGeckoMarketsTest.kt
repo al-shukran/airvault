@@ -75,6 +75,17 @@ class CoinGeckoMarketsTest {
     }
 
     @Test
+    fun aCoinWhoseLogoIsOnAnotherHostIsKeptWithNoLogo() {
+        server.enqueue(
+            MockResponse.Builder().body(
+                """[{"id":"evil","symbol":"e","name":"Evil","image":"https://evil.example/large/x.png","market_cap_rank":2}]""",
+            ).build(),
+        )
+
+        assertEquals(listOf(MarketCoin("evil", "Evil", "e", 2, null)), call(TopCoins()).coins)
+    }
+
+    @Test
     fun theDirectoryKeysEachContractByItsNetworkAndDropsNetworksWithNoChainId() {
         server.enqueue(
             MockResponse.Builder().body(

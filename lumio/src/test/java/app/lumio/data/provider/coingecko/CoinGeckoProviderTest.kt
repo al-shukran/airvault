@@ -211,20 +211,20 @@ class CoinGeckoProviderTest {
     }
 
     @Test
-    fun aLogoOverPlainHttpIsRefusedBeforeItIsFetched() {
+    fun aLogoOverPlainHttpIsDroppedAsNoLogoBeforeItIsFetched() {
         server.enqueue(MockResponse.Builder().body("""{"image":{"small":"http://$IMAGE_HOST/img/small.png"}}""").build())
         val served = ArrayList<HttpUrl>()
 
-        assertFailsWith<ProviderError.Fatal> { call(TokenLogo(ETH, USDC), client = logoHttp("logo-bytes".encodeToByteArray(), served)) }
+        assertFailsWith<ProviderError.NotFound> { call(TokenLogo(ETH, USDC), client = logoHttp("logo-bytes".encodeToByteArray(), served)) }
         assertTrue(served.isEmpty())
     }
 
     @Test
-    fun aLogoOnAnotherHostThanTheImageHostsIsRefusedBeforeItIsFetched() {
+    fun aLogoOnAnotherHostThanTheImageHostsIsDroppedAsNoLogoBeforeItIsFetched() {
         server.enqueue(MockResponse.Builder().body("""{"image":{"small":"https://evil.example/img/small.png"}}""").build())
         val served = ArrayList<HttpUrl>()
 
-        assertFailsWith<ProviderError.Fatal> { call(TokenLogo(ETH, USDC), client = logoHttp("logo-bytes".encodeToByteArray(), served)) }
+        assertFailsWith<ProviderError.NotFound> { call(TokenLogo(ETH, USDC), client = logoHttp("logo-bytes".encodeToByteArray(), served)) }
         assertTrue(served.isEmpty())
     }
 

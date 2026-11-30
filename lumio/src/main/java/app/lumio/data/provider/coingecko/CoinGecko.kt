@@ -224,8 +224,9 @@ class CoinGeckoProvider : Provider {
 
     /**
      * The logo of the token that [req] names: the image that its record names, read from the image's own URL. The record and the image are read
-     * without the key, since the image is served from a host that takes none. A record the source does not have is [ProviderError.NotFound]. The
-     * image must be HTTPS on an image host that [isCoinImageUrl] allows, and it is charged to the rate bucket as the second request of the call.
+     * without the key, since the image is served from a host that takes none. A record the source does not have is [ProviderError.NotFound], and so is
+     * an image that [isCoinImageUrl] does not allow: that logo is dropped, so the token shows no logo and one bad URL does not fail the load. The image
+     * is charged to the rate bucket as the second request of the call.
      */
     private suspend fun logo(req: TokenLogo, cfg: ProviderConfig, http: Http): LogoImage {
         val platform = checkNotNull(platformOf(req.net))
@@ -237,7 +238,7 @@ class CoinGeckoProvider : Provider {
             .build()
         val image = answerObject(fetchText(http.noRedirects(), request(cfg, url), banMs = null, notFoundIsAnswer = true))["image"].asObject()
         val imageUrl = (image["small"].present() ?: image["thumb"]).text().toHttpUrlOrNull()?.takeIf { isCoinImageUrl(it) }
-            ?: throw ProviderError.Fatal("The logo URL is not an HTTPS URL on an image host.")
+            ?: throw ProviderError.NotFound()
         http.charge()
         return LogoImage(fetchBytes(http.noRedirects(), HttpRequest.Builder().url(imageUrl).get().build(), LOGO_LIMIT_BYTES))
     }
@@ -275,9 +276,9 @@ private val NETWORKS: Map<String, String> = PLATFORMS.entries.associate { (chain
 /** The largest directory answer that is read, in bytes: four times its size on 2026-11-26. */
 private const val DIRECTORY_LIMIT_BYTES = 16L * 1024 * 1024
 
-/** The 64 px logo of a coin whose `large` logo URL is [url], or null when [url] is not an HTTPS URL. */
+/** The 64 px logo of a coin whose `large` logo URL is [url], or null when [url] is not an allowed image URL (see [isCoinImageUrl]). */
 internal fun smallImage(url: String): String? =
-    url.toHttpUrlOrNull()?.takeIf { it.scheme == "https" }?.toString()?.replace("/large/", "/small/")
+    url.toHttpUrlOrNull()?.takeIf { isCoinImageUrl(it) }?.toString()?.replace("/large/", "/small/")
 
 /** The largest logo image that is read, in bytes. A larger image is a fatal answer. */
 private const val LOGO_LIMIT_BYTES = 512L * 1024L
