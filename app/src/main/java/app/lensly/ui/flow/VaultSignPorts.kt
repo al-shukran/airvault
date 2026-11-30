@@ -461,7 +461,7 @@ internal class VaultSignPorts(
             val signer = signerOfApp(session, ready.request.header.app) ?: throw IllegalArgumentException(UNKNOWN_REQUEST)
             val response = signDecodedRequest(signer, ready.request, approval) { sign ->
                 WalletStore(session).withKeys(ready.walletId) { keys ->
-                    val scoped = ScopedKeyAccess(signer.manifest.keys, keys, signer.manifest.capabilities)
+                    val scoped = ScopedKeyAccess(signer.manifest.keys, keys)
                     sign(reviewedKeys(session, ready, scoped))
                 }
             }
@@ -615,11 +615,6 @@ internal class StoredKeyAccess(private val keys: KeyAccess, private val stored: 
     override fun signEd25519(curve: Curve, path: Path, message: ByteArray): ByteArray {
         requireStored(keys.publicKey(curve, path).bytes)
         return keys.signEd25519(curve, path, message)
-    }
-
-    override fun <T> withPrivateKey(curve: Curve, path: Path, block: (ByteArray) -> T): T {
-        requireStored(keys.publicKey(curve, path).bytes)
-        return keys.withPrivateKey(curve, path, block)
     }
 
     private fun requireStored(key: ByteArray) {

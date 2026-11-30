@@ -1,7 +1,6 @@
 package app.airvault.core.signer
 
 import app.airvault.core.islands.Islands
-import app.airvault.core.model.Capability
 import app.airvault.core.model.Curve
 import app.airvault.core.model.KeyScope
 import app.airvault.core.model.PathPart
@@ -57,13 +56,11 @@ private fun Curve.islandCode(): Int = when (this) {
 
 /**
  * The core's run-time check (spec 2.2 rule 6). Each call names a curve and a path. A request that no scope allows
- * throws [KeyScopeViolation] before [delegate] sees it. [withPrivateKey] also needs [Capability.RAW_PRIVATE_KEY] (spec 2.3).
+ * throws [KeyScopeViolation] before [delegate] sees it.
  */
 class ScopedKeyAccess(
     private val scopes: List<KeyScope>,
     private val delegate: KeyAccess,
-    /** The capabilities the app's manifest declares. Without [Capability.RAW_PRIVATE_KEY], [withPrivateKey] is refused. */
-    private val capabilities: Set<Capability> = emptySet(),
     /** Told of each refused call before it throws, so the caller can log it in the review record (spec 2.2 rule 6). */
     private val onViolation: (KeyScopeViolation) -> Unit = {},
 ) : KeyAccess {
@@ -85,14 +82,6 @@ class ScopedKeyAccess(
     override fun signEd25519(curve: Curve, path: Path, message: ByteArray): ByteArray {
         requireInScope(curve, path)
         return delegate.signEd25519(curve, path, message)
-    }
-
-    override fun <T> withPrivateKey(curve: Curve, path: Path, block: (ByteArray) -> T): T {
-        if (Capability.RAW_PRIVATE_KEY !in capabilities) {
-            refuse(KeyScopeViolation(curve, path, "The app did not declare the raw private key capability"))
-        }
-        requireInScope(curve, path)
-        return delegate.withPrivateKey(curve, path, block)
     }
 
     private fun requireInScope(curve: Curve, path: Path) {

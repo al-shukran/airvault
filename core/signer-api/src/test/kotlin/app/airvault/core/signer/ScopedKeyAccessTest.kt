@@ -1,6 +1,5 @@
 package app.airvault.core.signer
 
-import app.airvault.core.model.Capability
 import app.airvault.core.model.Curve
 import app.airvault.core.model.KeyScope
 import app.airvault.core.model.PathTemplate
@@ -8,7 +7,6 @@ import app.lensly.core.ur.PathStep
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 
 class ScopedKeyAccessTest {
     private val scopes = listOf(
@@ -54,7 +52,6 @@ class ScopedKeyAccessTest {
         assertFailsWith<KeyScopeViolation> { keys.signEcdsaSecp256k1(outside, ByteArray(32)) }
         assertFailsWith<KeyScopeViolation> { keys.signSchnorrBip340(outside, ByteArray(32), null) }
         assertFailsWith<KeyScopeViolation> { keys.signEd25519(Curve.ED25519_BIP32, outside, ByteArray(0)) }
-        assertFailsWith<KeyScopeViolation> { keys.withPrivateKey(Curve.ED25519_BIP32, outside) { it.size } }
         assertEquals(0, delegate.calls)
     }
 
@@ -68,43 +65,6 @@ class ScopedKeyAccessTest {
 
         assertEquals(listOf(thrown), reported)
         assertEquals(outside.toString(), thrown.path.toString())
-        assertEquals(0, delegate.calls)
-    }
-
-    @Test
-    fun refusesWithPrivateKeyWithoutTheRawPrivateKeyCapabilityBeforeTheDelegateSeesIt() {
-        val reported = mutableListOf<KeyScopeViolation>()
-        val withoutCapability = ScopedKeyAccess(scopes, delegate) { reported += it }
-        var blockRan = false
-
-        val thrown = assertFailsWith<KeyScopeViolation> {
-            withoutCapability.withPrivateKey(Curve.ED25519_BIP32, path("m/44'/283'/0'/0/0")) { blockRan = true }
-        }
-
-        assertEquals("The app did not declare the raw private key capability", thrown.message)
-        assertEquals(listOf(thrown), reported)
-        assertEquals(0, delegate.calls)
-        assertFalse(blockRan)
-    }
-
-    @Test
-    fun forwardsWithPrivateKeyInScopeWhenTheManifestDeclaresTheRawPrivateKeyCapability() {
-        val withCapability = ScopedKeyAccess(scopes, delegate, setOf(Capability.RAW_PRIVATE_KEY))
-
-        val size = withCapability.withPrivateKey(Curve.ED25519_BIP32, path("m/44'/283'/0'/0/0")) { it.size }
-
-        assertEquals(32, size)
-        assertEquals(1, delegate.calls)
-    }
-
-    @Test
-    fun withPrivateKeyStillRefusesAPathOutsideScopeWhenTheCapabilityIsDeclared() {
-        val withCapability = ScopedKeyAccess(scopes, delegate, setOf(Capability.RAW_PRIVATE_KEY))
-
-        val thrown = assertFailsWith<KeyScopeViolation> {
-            withCapability.withPrivateKey(Curve.ED25519_BIP32, path("m/44'/284'/0'/0/0")) { it.size }
-        }
-        assertEquals("m/44'/284'/0'/0/0 is outside every key scope of ED25519_BIP32", thrown.message)
         assertEquals(0, delegate.calls)
     }
 
@@ -142,10 +102,5 @@ private class CountingKeys : KeyAccess {
     override fun signEd25519(curve: Curve, path: Path, message: ByteArray): ByteArray {
         calls++
         return ByteArray(64)
-    }
-
-    override fun <T> withPrivateKey(curve: Curve, path: Path, block: (ByteArray) -> T): T {
-        calls++
-        return block(ByteArray(32))
     }
 }

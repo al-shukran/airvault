@@ -78,35 +78,10 @@ class StoredKeyAccessTest {
         assertEquals(0, keys.schnorr)
     }
 
-    @Test
-    fun aPrivateKeyIsGivenWhenItIsTheStoredKey() {
-        val keys = FakeKeys(stored)
-
-        val key = StoredKeyAccess(keys, stored).withPrivateKey(Curve.ED25519_SLIP10, path) { it }
-
-        assertContentEquals(stored, key)
-        assertEquals(1, keys.privateKeyBlocks)
-    }
-
-    @Test
-    fun aPrivateKeyIsNotGivenWhenItIsNotTheStoredKey() {
-        val keys = FakeKeys(other)
-        var blockRan = false
-
-        val refused = assertFailsWith<IllegalArgumentException> {
-            StoredKeyAccess(keys, stored).withPrivateKey(Curve.ED25519_SLIP10, path) { blockRan = true }
-        }
-
-        assertEquals("Key does not match account", refused.message)
-        assertEquals(0, keys.privateKeyBlocks)
-        assertFalse(blockRan)
-    }
-
     /** Answers with the key [key], echoes each message as its signature, and counts the calls that reach it. */
     private class FakeKeys(private val key: ByteArray) : KeyAccess {
         var signed = 0
         var ecdsa = 0
-        var privateKeyBlocks = 0
         var schnorr = 0
 
         override fun publicKey(curve: Curve, path: Path): PublicKey = PublicKey(curve, key)
@@ -124,11 +99,6 @@ class StoredKeyAccessTest {
         override fun signEd25519(curve: Curve, path: Path, message: ByteArray): ByteArray {
             signed++
             return message
-        }
-
-        override fun <T> withPrivateKey(curve: Curve, path: Path, block: (ByteArray) -> T): T {
-            privateKeyBlocks++
-            return block(key)
         }
     }
 }

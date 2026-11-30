@@ -4,8 +4,7 @@
 # reach a chain app, and only the core signs, and only the approved request. A new caller needs a review under that spec before it is listed.
 #
 # Each entry is "<path> # <reason>", with the reason on the same line.
-core/signer-api/src/main/kotlin/app/airvault/core/signer/KeyAccess.kt # the interface: declares withPrivateKey, the only call that hands out raw private key bytes
-core/signer-api/src/main/kotlin/app/airvault/core/signer/ScopedKeyAccess.kt # the core's check: wraps each app's KeyAccess and refuses withPrivateKey without the capability
+core/signer-api/src/main/kotlin/app/airvault/core/signer/ScopedKeyAccess.kt # the core's check: wraps each app's KeyAccess and refuses every call outside the app's key scopes
 shared/src/main/java/app/lensly/core/wallet/WalletKeyAccess.kt # the seed-backed KeyAccess of a mnemonic wallet: the core wraps it in ScopedKeyAccess before any app sees it
 shared/src/main/java/app/lensly/core/wallet/SingleKeyAccess.kt # the KeyAccess of a Single Key wallet: the core wraps it in ScopedKeyAccess before any app sees it
 app/src/main/java/app/lensly/app/WalletStore.kt # builds the wallet's unscoped KeyAccess and passes it only to withKeys, whose one caller scopes it

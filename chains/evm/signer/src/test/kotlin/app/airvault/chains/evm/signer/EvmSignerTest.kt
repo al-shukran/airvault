@@ -380,8 +380,6 @@ class EvmSignerTest {
         override fun signSchnorrBip340(path: Path, digest32: ByteArray, tweak: ByteArray?): ByteArray = error("not used by EVM")
 
         override fun signEd25519(curve: Curve, path: Path, message: ByteArray): ByteArray = error("not used by EVM")
-
-        override fun <T> withPrivateKey(curve: Curve, path: Path, block: (ByteArray) -> T): T = error("not used by EVM")
     }
 
     private companion object {

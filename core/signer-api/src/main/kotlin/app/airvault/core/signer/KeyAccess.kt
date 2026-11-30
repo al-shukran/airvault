@@ -20,8 +20,8 @@ class PublicKey(val curve: Curve, val bytes: ByteArray)
 class EcdsaSignature(val r: ByteArray, val s: ByteArray, val recoveryId: Int)
 
 /**
- * The key access a chain app gets (spec 3.2). Key material exists only inside these calls and is zeroed after. The app
- * never sees the seed or the mnemonic.
+ * The key access a chain app gets (spec 3.2). Key material exists only inside these calls and is zeroed after. No method returns
+ * a private key, the seed or the mnemonic, so a chain module, which compiles against this interface only, cannot name one (FS-657).
  */
 interface KeyAccess {
     fun publicKey(curve: Curve, path: Path): PublicKey
@@ -31,9 +31,6 @@ interface KeyAccess {
     fun signSchnorrBip340(path: Path, digest32: ByteArray, tweak: ByteArray?): ByteArray
 
     fun signEd25519(curve: Curve, path: Path, message: ByteArray): ByteArray
-
-    /** Only with Capability.RAW_PRIVATE_KEY. The bytes are zeroed when [block] returns. */
-    fun <T> withPrivateKey(curve: Curve, path: Path, block: (ByteArray) -> T): T
 }
 
 /**

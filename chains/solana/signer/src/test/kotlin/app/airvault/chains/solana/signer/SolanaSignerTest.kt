@@ -134,8 +134,6 @@ class SolanaSignerTest {
 
         override fun signSchnorrBip340(path: Path, digest32: ByteArray, tweak: ByteArray?): ByteArray = error("not used by Solana")
 
-        override fun <T> withPrivateKey(curve: Curve, path: Path, block: (ByteArray) -> T): T = error("not used by Solana")
-
         companion object {
             /** The signature the fake gives for any message: a fixed 64 bytes, so the response can be checked against it. */
             val SIGNATURE = ByteArray(64) { 0x5a }

@@ -45,6 +45,30 @@ buildscript {
     }
 }
 
+// FS-657: a chain module reaches only modules under chains/, core/ and abi/, so the key holders in :shared, :app and :lumio are never
+// on its classpath and it cannot name them. Checked on Gradle's own dependency model, after every project is configured, so every way of
+// declaring a dependency counts. Every configuration of a chain module is followed, then the non-test configurations of each module it
+// reaches. scripts/ci/check-chains-dependencies.sh stays as the second net and lists the libraries.
+gradle.projectsEvaluated {
+    fun allowedForChains(path: String) = path.startsWith(":chains:") || path.startsWith(":core:") || path == ":abi"
+    fun Project.projectDependencies(withTests: Boolean): List<String> = configurations
+        .filter { withTests || !(it.name.startsWith("test") || it.name.startsWith("androidTest")) }
+        .flatMap { configuration -> configuration.dependencies.withType<ProjectDependency>().map { it.path } }
+        .distinct()
+    rootProject.subprojects.filter { it.path.startsWith(":chains:") }.forEach { chain ->
+        val reached = mutableSetOf<String>()
+        val pending = ArrayDeque(chain.projectDependencies(withTests = true).map { it to chain.path })
+        while (pending.isNotEmpty()) {
+            val (path, via) = pending.removeFirst()
+            if (!reached.add(path)) continue
+            check(allowedForChains(path)) {
+                "${chain.path} reaches $path through $via: a chain module may depend only on modules under chains/, core/ and abi/ (FS-657)"
+            }
+            pending += project(path).projectDependencies(withTests = false).map { it to path }
+        }
+    }
+}
+
 // Alert 27: androidx.benchmark pulls wire-runtime 6.4.0 onto the app's benchmark androidTest classpath, not
 // the shipped runtime. 6.4.5 is the first patched release; pin Wire 7.2.2, the latest release. wire has no entry on
 // releaseRuntimeClasspath, so the app's shipped dependencies stay exactly as they are.

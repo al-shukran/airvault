@@ -69,13 +69,10 @@ class WalletKeyAccessTest {
     }
 
     @Test
-    fun theAlgorandPathIsNotABitcoinKeyAndTheRawPrivateKeyIsNeverHanded() {
+    fun theAlgorandPathIsNotABitcoinKey() {
         val keys = WalletKeyAccess(seed)
 
         assertFailsWith<IllegalArgumentException> { keys.signEcdsaSecp256k1(WalletKeyAccess.algorandPath(0), ByteArray(32)) }
-        assertFailsWith<UnsupportedOperationException> {
-            keys.withPrivateKey(Curve.SECP256K1, btcPath(ScriptType.NATIVE_SEGWIT, 0, 0, 0)) { it }
-        }
     }
 
     @Test

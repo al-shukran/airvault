@@ -12,7 +12,7 @@
 # keeps its code. Line numbers in a failure refer to the file.
 #
 # Rules. A rule's name is printed with each match and is the name selftest-guards.sh uses for its fixtures:
-#   raw-key              withPrivateKey, the only KeyAccess call that hands raw private key bytes to a caller
+#   raw-key              withPrivateKey, the raw-key call KeyAccess no longer declares; a key holder must not add it back
 #   keyaccess-supertype  a class, object or interface whose supertypes include KeyAccess: ': KeyAccess' or 'extends' or 'implements',
 #                        with generics or a fully qualified name
 #   keyaccess-return     a Kotlin function, whose return type follows the balanced parameter list (so default values and wrapped lines
