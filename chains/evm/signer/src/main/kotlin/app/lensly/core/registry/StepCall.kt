@@ -84,7 +84,7 @@ internal class StepCall(
     val ledger: StepLedger = StepLedger(),
 ) {
     /** The values of [params], registered in [ledger] when the call is built. */
-    private val values: List<StepValue> = ledger.register(params)
+    private val values: List<StepValue> = ledger.register(params, topLevel = true)
 
     init {
         // The native coin sent with the call is in the router until a step spends or takes it out. A call inside it sends none.
@@ -106,11 +106,11 @@ internal class StepCall(
 
     fun items(index: Int): List<StepValue> = values[index].items()
 
-    /** Leaves the value at [index] unshown, for [reason]: the steps do not read it, and the reason says why that is right. */
-    fun exempt(index: Int, reason: String) = values[index].exempt(reason)
+    /** Leaves the value at [index] unshown, for [exemption]: the steps do not read it, and its reason says why that is right. */
+    fun exempt(index: Int, exemption: Exemption) = values[index].exempt(exemption)
 
-    /** Leaves the values at [indices] unshown, for [reason]. */
-    fun exempt(indices: IntRange, reason: String) = indices.forEach { values[it].exempt(reason) }
+    /** Leaves the values at [indices] unshown, for [exemption]. */
+    fun exempt(indices: IntRange, exemption: Exemption) = indices.forEach { values[it].exempt(exemption) }
 
     /** The name of [token]: the native symbol for the zero address, the registered symbol, or the short address when unregistered. */
     fun symbolOf(token: String): String = if (token == NATIVE_COIN) {

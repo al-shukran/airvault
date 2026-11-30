@@ -29,10 +29,10 @@ internal object UniversalRouterSteps {
     private const val ALLOW_REVERT_NOTE = " (if it fails, the rest of the batch still runs)"
     private const val SELECTOR_BYTES = 4
     private const val SWAP_OUTPUT = "pays the swap output to"
-    private const val DEADLINE_REASON = "The router checks the deadline before it runs the commands, so the steps do not show it."
-    private const val PERMIT_SIGNATURE_REASON = "Permit2 checks the signature against the permit, so the steps do not show it."
-    private const val PERMIT_NONCE_REASON = "Permit2 checks the nonce against its stored nonce, so the steps do not show it."
-    private const val SIG_DEADLINE_REASON = "Permit2 checks the signature deadline when the permit is used, so the steps do not show it."
+    private val DEADLINE_EXEMPTION = Exemption("Router deadline", "The router checks it before it runs the commands.")
+    private val PERMIT_SIGNATURE_EXEMPTION = Exemption("Permit signature", "Permit2 checks it against the permit.")
+    private val PERMIT_NONCE_EXEMPTION = Exemption("Permit nonce", "Permit2 checks it against its stored nonce.")
+    private val SIG_DEADLINE_EXEMPTION = Exemption("Permit signature deadline", "Permit2 checks it when the permit is used.")
 
     /** CONTRACT_BALANCE in ActionConstants: an amount that means the whole balance the router holds. */
     private val CONTRACT_BALANCE: BigInteger = BigInteger.ONE.shiftLeft(255)
@@ -73,7 +73,7 @@ internal object UniversalRouterSteps {
     fun describe(call: StepCall, selector: String, signature: String): CallSteps? {
         val dialect = DEPLOYMENTS[call.chainId to call.contract] ?: return null
         if (selector != EXECUTE_SELECTOR || signature != EXECUTE_SIGNATURE) return null
-        call.exempt(2, DEADLINE_REASON)
+        call.exempt(2, DEADLINE_EXEMPTION)
         val commands = call.bytes(0)
         val inputs = call.items(1).map { it.bytes() }
         if (commands.size != inputs.size) {
@@ -218,8 +218,8 @@ internal object UniversalRouterSteps {
         val values = read(input, call, PERMIT2_BATCH) ?: return null
         // The batch is (details, spender, sigDeadline), and each detail is (token, amount, expiration, nonce).
         val batch = values[0].items()
-        batch[2].exempt(SIG_DEADLINE_REASON)
-        values[1].exempt(PERMIT_SIGNATURE_REASON)
+        batch[2].exempt(SIG_DEADLINE_EXEMPTION)
+        values[1].exempt(PERMIT_SIGNATURE_EXEMPTION)
         return permitSteps(call, batch[1].address(), batch[0].items().map { it.items() })
     }
 
@@ -227,8 +227,8 @@ internal object UniversalRouterSteps {
         val values = read(input, call, PERMIT2_SINGLE) ?: return null
         // The single permit is (details, spender, sigDeadline), and the details are (token, amount, expiration, nonce).
         val single = values[0].items()
-        single[2].exempt(SIG_DEADLINE_REASON)
-        values[1].exempt(PERMIT_SIGNATURE_REASON)
+        single[2].exempt(SIG_DEADLINE_EXEMPTION)
+        values[1].exempt(PERMIT_SIGNATURE_EXEMPTION)
         return permitSteps(call, single[1].address(), listOf(single[0].items()))
     }
 
@@ -238,7 +238,7 @@ internal object UniversalRouterSteps {
         val lines = ArrayList<String>()
         val warnings = ArrayList<String>()
         details.forEach { detail ->
-            detail[3].exempt(PERMIT_NONCE_REASON)
+            detail[3].exempt(PERMIT_NONCE_EXEMPTION)
             val token = detail[0].address()
             val amount = detail[1].word()
             val until = untilText(detail[2].word())

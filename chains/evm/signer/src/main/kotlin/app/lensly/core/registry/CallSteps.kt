@@ -17,6 +17,10 @@ data class CallSteps(
     val warnings: List<String>,
     val addresses: List<String> = emptyList(),
     val leavesInRouter: Boolean = false,
+    /** Whether a describer produced these steps and the island accepted them, so the call is shown as described. */
+    val described: Boolean = false,
+    /** The caution rows of the values these steps leave unshown, in signed order (see [StepLedger.unshownRows]). */
+    val unshown: List<String> = emptyList(),
 ) {
     companion object {
         /**
@@ -65,7 +69,8 @@ data class CallSteps(
                 lineCount = steps?.lines?.size ?: 0,
                 warningCount = steps?.warnings?.size ?: 0,
             )
-            return steps?.takeIf { verdict == 0 } ?: CallSteps(listOf(UNREADABLE_CALL), emptyList())
+            return steps?.takeIf { verdict == 0 }?.copy(described = true, unshown = ledger.unshownRows())
+                ?: CallSteps(listOf(UNREADABLE_CALL), emptyList())
         }
     }
 }

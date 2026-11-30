@@ -20,13 +20,16 @@ private const val NOT_A_VALUE = -1
 internal class StepLedger {
     private val leaves = ArrayList<StepValue>()
 
-    /** [params] as step values, each word or bytes value below them registered as a ledger value. */
-    fun register(params: List<DecodedParam>): List<StepValue> = params.map { wrap(it.value) }
+    /**
+     * [params] as step values, each word or bytes value below them registered as a ledger value. [topLevel] marks the arguments of the call
+     * itself, which the caution rows list after the values nested in them.
+     */
+    fun register(params: List<DecodedParam>, topLevel: Boolean = false): List<StepValue> = params.map { wrap(it.value, topLevel) }
 
-    private fun wrap(value: AbiValue): StepValue = if (value is AbiValue.Items) {
-        StepValue(value, value.items.map { wrap(it) }, id = NOT_A_VALUE)
+    private fun wrap(value: AbiValue, topLevel: Boolean): StepValue = if (value is AbiValue.Items) {
+        StepValue(value, value.items.map { wrap(it, topLevel) }, id = NOT_A_VALUE, topLevel = topLevel)
     } else {
-        StepValue(value, emptyList(), id = leaves.size).also { leaves += it }
+        StepValue(value, emptyList(), id = leaves.size, topLevel = topLevel).also { leaves += it }
     }
 
     /**
@@ -54,6 +57,49 @@ internal class StepLedger {
         described = described,
     )
 
+    /** How many values the steps leave unshown, each with its stated reason. */
+    fun exemptCount(): Int = leaves.count { it.exemption != null }
+
+    /**
+     * One caution row per value the steps leave unshown, in signed order: "<Value> not shown. <reason>". The values nested in the call come
+     * first, in decode order, and the call's own arguments last. A value whose name repeats in the call gets its ordinal, such as "Second
+     * pool tick spacing not shown."
+     */
+    fun unshownRows(): List<String> {
+        val exemptions = leaves.sortedBy { it.topLevel }.mapNotNull { it.exemption }
+        val repeats = exemptions.groupingBy { it.name }.eachCount()
+        val seen = HashMap<String, Int>()
+        return exemptions.map { exemption ->
+            val n = seen.merge(exemption.name, 1, Int::plus)!!
+            if (repeats.getValue(exemption.name) == 1) {
+                "${exemption.name} not shown. ${exemption.reason}"
+            } else {
+                "${ordinal(n)} ${exemption.name.replaceFirstChar { it.lowercase() }} not shown. ${exemption.reason}"
+            }
+        }
+    }
+}
+
+private val ORDINAL_WORDS = listOf("First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth", "Tenth")
+
+/** [n] as a word from First to Tenth, then as a numeral with its suffix, such as 11th or 21st. */
+private fun ordinal(n: Int): String = ORDINAL_WORDS.getOrNull(n - 1) ?: when {
+    n % 100 in 11..13 -> "${n}th"
+    n % 10 == 1 -> "${n}st"
+    n % 10 == 2 -> "${n}nd"
+    n % 10 == 3 -> "${n}rd"
+    else -> "${n}th"
+}
+
+/**
+ * A value a step leaves unshown. [name] is what the owner sees the value called, such as "Permit nonce", and [reason] says in one plain
+ * sentence why the steps do not show it. The review shows each one as a caution row, "<name> not shown. <reason>".
+ */
+internal data class Exemption(val name: String, val reason: String) {
+    init {
+        require(name.isNotBlank()) { "an exemption names its value" }
+        require(reason.isNotBlank()) { "an exemption states its reason" }
+    }
 }
 
 /**
@@ -65,13 +111,15 @@ internal class StepValue(
     private val items: List<StepValue>,
     /** The ledger id of a word or bytes value, its position in decode order, or -1 for an array or tuple. */
     val id: Int,
+    /** Whether this value is an argument of the call itself rather than one nested in an array or tuple. */
+    val topLevel: Boolean,
 ) {
     /** Whether a step has read this value. */
     var isRead: Boolean = false
         private set
 
-    /** Why this value is left unshown with no read, or null when it is not exempt. */
-    var exemption: String? = null
+    /** What the steps leave this value unshown for, or null when it is not exempt. */
+    var exemption: Exemption? = null
         private set
 
     fun word(): BigInteger = BigInteger(hex(), 16)
@@ -94,12 +142,11 @@ internal class StepValue(
     }
 
     /**
-     * Leaves this value unshown, with [reason] the step states for not reading it (for example, a field the router checks but does not
+     * Leaves this value unshown, with [exemption] the step states for not reading it (for example, a field the router checks but does not
      * show). An array or tuple exempts every value in it.
      */
-    fun exempt(reason: String) {
-        require(reason.isNotBlank()) { "an exemption states its reason" }
-        if (id == NOT_A_VALUE) items.forEach { it.exempt(reason) } else exemption = reason
+    fun exempt(exemption: Exemption) {
+        if (id == NOT_A_VALUE) items.forEach { it.exempt(exemption) } else this.exemption = exemption
     }
 
     private companion object {
