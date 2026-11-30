@@ -12,19 +12,53 @@ import app.airvault.core.signer.EcdsaSignature
 import app.airvault.core.signer.KeyAccess
 import app.airvault.core.signer.Path
 import app.lensly.core.wallet.WalletKeyAccess
+import fr.acinq.bitcoin.ByteVector
+import fr.acinq.bitcoin.Satoshi
+import fr.acinq.bitcoin.TxOut
 import fr.acinq.bitcoin.psbt.Psbt
 
 /**
- * The fixtures of the Bitcoin signed-bytes tests, on testnet4: eight single-input PSBTs, one per Script Type with and without its previous
- * transaction, a request with two owned inputs and a foreign input, and two requests that differ only in locktime (a block height and a
- * date). [signedRequest] signs one with a signer whose keys record each digest.
+ * The fixtures of the Bitcoin signed-bytes tests, on testnet4 and on mainnet: eight single-input PSBTs, one per Script Type with and without its
+ * previous transaction, a request with two owned inputs and a foreign input, two requests that differ only in locktime (a block height and a
+ * date), a testnet4 request that pays a P2WSH output, and a mainnet request that pays one output of each address type. [signedRequest] signs
+ * one with a signer whose keys record each digest.
  * The signed-bytes tests of [BtcSignedBytesFromReviewTest] and [BtcSignedBytesFromRowTextTest] share these fixtures.
  */
 internal object BtcSignedFixtures {
     val seed: ByteArray = BitcoinVectors.seed()
     val testnet4: BtcNetwork = BtcNetwork.TESTNET4
-    val chain = bitcoinManifest.networks.single { it.testnet }.chainId
-    val network = NetworkLabel(name = "Bitcoin Testnet4", testnet = true, detail = null)
+
+    /** A public BIP test vector: an address, and the scriptPubKey it pays (BIP-13, BIP-173 and BIP-350). */
+    class BipVector(val address: String, val script: ByteArray)
+
+    /** The testnet4 P2WSH address of BIP-173, which pays the 32-byte witness program of the mainnet one. */
+    val testnetP2wsh = BipVector(
+        "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sl5k7",
+        BitcoinVectors.hexBytes("00201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262"),
+    )
+
+    /** One mainnet vector per address type, in output order: P2PKH, P2SH, P2WPKH, P2WSH and P2TR. */
+    val mainnetVectors: List<BipVector> = listOf(
+        BipVector("1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH", BitcoinVectors.hexBytes("76a914751e76e8199196d454941c45d1b3a323f1433bd688ac")),
+        BipVector("3EktnHQD7RiAE6uzMj2ZifT9YgRrkSgzQX", BitcoinVectors.hexBytes("a9148f55563b9a19f321c211e9b9f38cdf686ea0784587")),
+        BipVector("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", BitcoinVectors.hexBytes("0014751e76e8199196d454941c45d1b3a323f1433bd6")),
+        BipVector(
+            "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3",
+            BitcoinVectors.hexBytes("00201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262"),
+        ),
+        BipVector(
+            "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0",
+            BitcoinVectors.hexBytes("512079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"),
+        ),
+    )
+
+    /** The chain and the network label a review of [network] shows, as the manifest names them. */
+    fun chainOf(network: BtcNetwork) = manifestOf(network).chainId
+
+    fun labelOf(network: BtcNetwork): NetworkLabel =
+        manifestOf(network).let { NetworkLabel(name = it.name, testnet = it.testnet, detail = null) }
+
+    private fun manifestOf(network: BtcNetwork) = bitcoinManifest.networks.single { it.testnet == (network == BtcNetwork.TESTNET4) }
 
     fun fixtures(): List<SignedFixture> = buildList<SignedFixture> {
         for (type in ScriptType.entries) {
@@ -62,6 +96,22 @@ internal object BtcSignedFixtures {
             )
             add(SignedFixture("NATIVE_SEGWIT locktime $lockTime", psbt, account, InputVerificationPolicy.STRICT))
         }
+        val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
+        val p2wsh = BtcFixtures.psbt(
+            listOf(spend),
+            listOf(
+                TxOut(Satoshi(30_000L), ByteVector(testnetP2wsh.script)),
+                TxOut(Satoshi(60_000L), ByteVector(account.scriptPubKey(1, 0))),
+            ),
+        )
+        add(SignedFixture("NATIVE_SEGWIT P2WSH output", p2wsh, account, InputVerificationPolicy.STRICT))
+        // One output of each address type on mainnet, then the change back to the mainnet account.
+        val mainnet = BtcAccount.fromSeed(seed, BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT)
+        val mainnetSpend = BtcFixtures.Spend(BtcFixtures.funding(mainnet, 0, 0, 100_000L), mainnet, 0, 0)
+        val mainnetOutputs = mainnetVectors.map { TxOut(Satoshi(6_000L), ByteVector(it.script)) } +
+            TxOut(Satoshi(60_000L), ByteVector(mainnet.scriptPubKey(1, 0)))
+        val mainnetPsbt = BtcFixtures.psbt(listOf(mainnetSpend), mainnetOutputs)
+        add(SignedFixture("NATIVE_SEGWIT mainnet outputs of every address type", mainnetPsbt, mainnet, InputVerificationPolicy.STRICT))
     }
 
     /** The parsed request, its review, and the digest each owned input's signature was made over, in signing order. */
@@ -75,8 +125,8 @@ internal object BtcSignedFixtures {
     }
 
     fun reviewOf(btc: BtcReview, fixture: SignedFixture): Review = btc.toReview(
-        chain = chain,
-        network = network,
+        chain = chainOf(fixture.account.network),
+        network = labelOf(fixture.account.network),
         scriptType = fixture.account.scriptType.name,
         from = fixture.account.receiveAddress(0),
     )

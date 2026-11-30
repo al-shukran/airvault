@@ -133,10 +133,10 @@ private fun BtcReview.accounted(field: BtcSignedField, chain: ChainId): Accounte
             "Output ${field.output}",
             amount(field.sats),
             outputField(field.output, "amount"),
-            notes = if (outputs[field.output].address == null) listOf(NO_ADDRESS_NOTE) else emptyList(),
+            notes = if (field.address == null) listOf(NO_ADDRESS_NOTE) else emptyList(),
         ),
     )
-    is BtcSignedField.OutputScript -> Accounted.Shown(Section.OUTPUTS, scriptRow(outputs[field.output], field.script.toByteArray(), chain))
+    is BtcSignedField.OutputScript -> Accounted.Shown(Section.OUTPUTS, scriptRow(field, outputs[field.output], chain))
     is BtcSignedField.LockTime -> Accounted.Shown(
         Section.TRANSACTION,
         ReviewRow(
@@ -187,12 +187,12 @@ private fun BtcReview.facts(): List<ReviewRow> {
 }
 
 /**
- * The row of an output's script: its address, which the PSBT's own parse of this script gave ([BtcParsedScripts.addressOf]), or the script itself
- * when it pays no address.
+ * The row of an output's script: the address the signed script pays, which the field carries, or the script itself when it pays no address.
+ * The change note comes from the review's output, which says whether the output is the owner's own change.
  */
-private fun scriptRow(output: BtcReviewOutput, script: ByteArray, chain: ChainId): ReviewRow {
-    val address = output.address
-    if (address == null) return ReviewRow("Script", DisplayValue.Text(scriptText(script)), outputField(output.index, "script"))
+private fun scriptRow(field: BtcSignedField.OutputScript, output: BtcReviewOutput, chain: ChainId): ReviewRow {
+    val address = field.address
+    if (address == null) return ReviewRow("Script", DisplayValue.Text(scriptText(field.script.toByteArray())), outputField(output.index, "script"))
     val change = if (output.isOwnChange) listOf("Your change, at change index ${output.changeIndex}") else emptyList()
     return ReviewRow("Address", DisplayValue.Address(chain, address), outputField(output.index, "address"), notes = change)
 }
