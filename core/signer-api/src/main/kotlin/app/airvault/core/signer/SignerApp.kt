@@ -8,7 +8,7 @@ import app.lensly.core.parse.WireException
  * The Lensly (signer) side of a chain app. Its member for review is added by the change that owns its types (spec 3.2). Until then it
  * carries the chain-app contract, the request parser and the signing call.
  */
-interface SignerApp : ChainApp {
+interface SignerApp<D : Any> : ChainApp {
     /** Parses this app's requests. It runs in the Parser Sandbox, with no key access (spec 3.2). */
     val parser: RequestParser
 
@@ -34,11 +34,20 @@ interface SignerApp : ChainApp {
     fun namesStoredAccount(signer: SignerRef, storedAccountPaths: List<Path>): Boolean = true
 
     /**
-     * Signs a request the owner approved (spec 3.2). [keys] is scoped to this app's key scopes by the core, so a path outside them throws
-     * [KeyScopeViolation]. The app checks that the key it signs with is the one the request names. An app that has not moved to the one
+     * Decodes the body of [request] for [sign] (spec 3.2). The core runs it before any key is opened. An app that can name its refusal returns it in
+     * the value it gives back, and [sign] throws it, as Algorand and Solana do. An app whose decoder throws when the body does not read, as EVM and
+     * Bitcoin do, is refused as unreadable: the guard that runs this function maps the throw to CANNOT_BE_READ.
+     */
+    fun decode(request: AppRequest): D
+
+    /**
+     * Signs the request that [decoded] holds, which [approval] reviewed (spec 3.2). The body is in [decoded], so sign decodes no request byte, with two
+     * exceptions under the keys: Bitcoin's BtcSigner parses the scriptCode of a legacy (non-witness) input from the reviewed spent script, and the
+     * Solana request check decodes the instruction data of a transaction. [keys] is scoped to this app's key scopes by the core, so a path outside
+     * them throws [KeyScopeViolation]. The app checks that the key it signs with is the one the request names. An app that has not moved to the one
      * sign flow refuses, since its own step signs it.
      */
-    fun sign(request: AppRequest, approval: Approval, keys: KeyAccess): SignResponse =
+    fun sign(decoded: D, approval: Approval, keys: KeyAccess): SignResponse =
         throw UnsupportedOperationException("This app does not sign through the one sign flow yet.")
 }
 

@@ -132,7 +132,7 @@ class BtcSignerPsbtIdentityTest {
                 BtcPsbt.requestBody(BtcPsbt.UR_TYPE, Psbt.write(psbt).toByteArray()),
             )
 
-            val response = BitcoinSigner().sign(request, checkNotNull(Approval.of(review, emptySet(), "wallet", 0, request.canonicalBytes())), WalletKeyAccess(seed))
+            val response = BitcoinSigner().sign(BitcoinSigner().decode(request), checkNotNull(Approval.of(review, emptySet(), "wallet", 0, request.canonicalBytes())), WalletKeyAccess(seed))
             val signed = BtcPsbt.fromUr(UR(response.urType, response.cbor))
 
             assertContentEquals(

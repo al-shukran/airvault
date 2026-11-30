@@ -346,7 +346,26 @@ object SolanaRequestCheck {
         if (request.origin?.let(::isSingleLinePrintable) == false) return Result.Refused(UNREADABLE_ORIGIN)
         val index = accountIndexOf(request.derivationPath) ?: return Result.Refused(PATH_REFUSED)
         val signer = accountKeys.getOrNull(index) ?: return Result.Refused(UNKNOWN_ACCOUNT)
-        return checkSigner(request, index, signer, tokens, unknownCalls, fees)
+        return checkSigner(request, readSignData(request), index, signer, tokens, unknownCalls, fees)
+    }
+
+    /**
+     * The sign data of a request, read before any key is opened: a transaction message, or an off-chain message and whether the bytes also read as a
+     * transaction. A read that fails is kept in the value, and the check that applies the rules gives its refusal.
+     */
+    sealed interface SignData {
+        class Transaction(val message: SolanaMessage.Result) : SignData
+
+        class Message(val asTransaction: Boolean, val offchain: SolanaOffchainMessage.Result) : SignData
+    }
+
+    /** The sign data of [request], read as [checkSigner] checks it. Nothing is refused here. */
+    fun readSignData(request: SolSignRequest): SignData = when (request.signType) {
+        SolSignType.TRANSACTION -> SignData.Transaction(SolanaMessage.decode(request.signData))
+        SolSignType.MESSAGE -> SignData.Message(
+            asTransaction = SolanaMessage.decode(request.signData) is SolanaMessage.Result.Ok,
+            offchain = SolanaOffchainMessage.parse(request.signData),
+        )
     }
 
     /**
@@ -356,6 +375,7 @@ object SolanaRequestCheck {
      */
     fun checkSigner(
         request: SolSignRequest,
+        signData: SignData,
         index: Int,
         signer: ByteArray,
         tokens: SolanaTokenList = SolanaTokenList.EMPTY,
@@ -364,15 +384,14 @@ object SolanaRequestCheck {
     ): Result {
         val named = request.address
         if (named != null && !named.contentEquals(signer)) return Result.Refused(DIFFERENT_ADDRESS)
-        return when (request.signType) {
-            SolSignType.TRANSACTION ->
-                transaction(request.signData, index, signer, tokens, unknownCalls, request.cluster, request.origin, fees)
-            SolSignType.MESSAGE -> messageToSign(request.signData, index, signer, tokens, request.cluster, request.origin, fees)
+        return when (signData) {
+            is SignData.Transaction -> transaction(signData.message, index, signer, tokens, unknownCalls, request.cluster, request.origin, fees)
+            is SignData.Message -> messageToSign(signData, index, signer, tokens, request.cluster, request.origin, fees)
         }
     }
 
     private fun transaction(
-        bytes: ByteArray,
+        decoded: SolanaMessage.Result,
         index: Int,
         signer: ByteArray,
         tokens: SolanaTokenList,
@@ -381,7 +400,7 @@ object SolanaRequestCheck {
         origin: String?,
         fees: SolanaFees,
     ): Result {
-        val message = when (val decoded = SolanaMessage.decode(bytes)) {
+        val message = when (decoded) {
             is SolanaMessage.Result.Ok -> decoded.message
             is SolanaMessage.Result.Rejected -> return Result.Refused(UNREADABLE_TRANSACTION)
         }
@@ -442,7 +461,7 @@ object SolanaRequestCheck {
      * are refused whatever their format, so a signature Lensly makes over a message is never a transaction signature.
      */
     private fun messageToSign(
-        bytes: ByteArray,
+        signData: SignData.Message,
         index: Int,
         signer: ByteArray,
         tokens: SolanaTokenList,
@@ -450,8 +469,8 @@ object SolanaRequestCheck {
         origin: String?,
         fees: SolanaFees,
     ): Result {
-        if (SolanaMessage.decode(bytes) is SolanaMessage.Result.Ok) return Result.Refused(TRANSACTION_AS_MESSAGE)
-        val offchain = when (val parsed = SolanaOffchainMessage.parse(bytes)) {
+        if (signData.asTransaction) return Result.Refused(TRANSACTION_AS_MESSAGE)
+        val offchain = when (val parsed = signData.offchain) {
             is SolanaOffchainMessage.Result.Ok -> parsed.message
             is SolanaOffchainMessage.Result.Rejected -> return Result.Refused(parsed.reason)
         }

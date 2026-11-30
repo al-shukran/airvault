@@ -8,7 +8,9 @@ import org.junit.Test
 /**
  * Every main-process decode of request bytes in the files below is a call inside a guardedDecode call, so a decoder that throws an Error refuses
  * the request and does not crash the app (#1910). The check reads the source text, so it sees the calls as they are written. The guard's own
- * behaviour is tested in GuardedDecodeTest. The decodes of the sign path itself are not listed: they run under the keys, and a later change moves them.
+ * behaviour is tested in GuardedDecodeTest. The decodes of the sign path are not listed: each signer decodes in its decode, which runs before the keys
+ * open, and the scans further down cover the key scope of VaultSignPorts and each signer's sign body. They do not reach BtcSigner, which re-encodes the
+ * scriptCode of a legacy input under the keys, nor the Solana request check, which decodes the instruction data of a transaction under the keys.
  */
 class GuardedDecodeSitesTest {
     @Test
@@ -42,6 +44,28 @@ class GuardedDecodeSitesTest {
         assertEquals(emptyList<String>(), unguardedCalls(code, listOf(decoder)))
     }
 
+    /** The key scope of VaultSignPorts runs under the keys, so nothing in it decodes a request: the request is decoded before the keys open (#1910). */
+    @Test
+    fun theKeyScopeOfVaultSignPortsDecodesNothing() {
+        val path = "src/main/java/app/lensly/ui/flow/VaultSignPorts.kt"
+        val code = codeOf(File(path).readText())
+        val scopes = callRanges(code, "withKeys")
+        assertTrue(scopes.isNotEmpty(), "$path has no withKeys call to scan")
+        assertEquals(emptyList<String>(), callsWithin(code, keyScopeDecoders, scopes), "$path decodes inside withKeys, as line: decoder")
+    }
+
+    /** A signer's sign body calls no decoder: each decode is in its decode, which runs before the keys open (#1910). */
+    @Test
+    fun noSignerDecodesInsideSign() {
+        for (path in signerFiles) {
+            val file = File(path)
+            assertTrue(file.isFile, "$path is not found from ${File("").absolutePath}")
+            val code = codeOf(file.readText())
+            val sign = listOf(bodyOf(code, "fun sign("))
+            assertEquals(emptyList<String>(), callsWithin(code, signDecoders, sign), "$path decodes inside sign, as line: decoder")
+        }
+    }
+
     /** The decoders that each file calls on request bytes before a signature, by path from the module directory. */
     private val decodeSites = mapOf(
         "src/main/java/app/lensly/ui/flow/VaultSignPorts.kt" to listOf(
@@ -65,6 +89,34 @@ class GuardedDecodeSitesTest {
         "src/main/java/app/lensly/app/sign/WalletMatch.kt" to listOf("isForSingleKey(", "refusalBeforeRouting("),
     )
 
+    /** The decoders a signer's sign must not call: the request is decoded before the keys open, and sign runs under them. */
+    private val signDecoders = listOf("decode(", "parse(", "requestPsbt(", "requestUrType(")
+
+    /** The decoders the key scope of VaultSignPorts must not call. */
+    private val keyScopeDecoders = listOf("decode(", "parse(", "requestPsbt(", "requestUrType(", "checkSolana(", "SignPipeline(", "AlgorandRequestCheck.check(")
+
+    /** The signers whose sign bodies are scanned, by path from the module directory. */
+    private val signerFiles = listOf(
+        "../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmSigner.kt",
+        "../chains/algorand/signer/src/main/kotlin/app/airvault/chains/algorand/signer/AlgorandSigner.kt",
+        "../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaSigner.kt",
+        "../chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BitcoinSigner.kt",
+    )
+
+    /** The index range of the body of the first function whose header is [header], from its opening brace to its closing one. */
+    private fun bodyOf(code: String, header: String): IntRange {
+        val start = code.indexOf(header)
+        assertTrue(start >= 0, "no $header in the code")
+        val open = code.indexOf('{', start)
+        return open..closeOf(code, open)
+    }
+
+    /** The calls to [decoders] in [code] that lie inside one of [ranges], each as "line: decoder". */
+    private fun callsWithin(code: String, decoders: List<String>, ranges: List<IntRange>): List<String> =
+        decoders.flatMap { decoder ->
+            callsOf(code, decoder).filter { at -> ranges.any { at in it } }.map { at -> "${lineOf(code, at)}: $decoder" }
+        }
+
     /** The calls to [decoders] in [code] that no guardedDecode call covers, each as "line: decoder". */
     private fun unguardedCalls(code: String, decoders: List<String>): List<String> {
         val guarded = guardedRanges(code)
@@ -73,12 +125,15 @@ class GuardedDecodeSitesTest {
         }
     }
 
-    /** The index ranges of the guardedDecode calls in [code]. Each covers its argument list and the lambda that follows the list on its line. */
-    private fun guardedRanges(code: String): List<IntRange> {
+    /** The index ranges of the guardedDecode calls in [code]. */
+    private fun guardedRanges(code: String): List<IntRange> = callRanges(code, GUARD)
+
+    /** The index ranges of the calls to [name] in [code]. Each covers its argument list and the lambda that follows the list on its line. */
+    private fun callRanges(code: String, name: String): List<IntRange> {
         val ranges = mutableListOf<IntRange>()
-        var at = code.indexOf(GUARD)
+        var at = code.indexOf(name)
         while (at >= 0) {
-            var next = at + GUARD.length
+            var next = at + name.length
             if (next < code.length && code[next] == '<') next = closeOf(code, next) + 1
             next = skipBlanks(code, next)
             if (next < code.length && code[next] == '(') {
@@ -87,7 +142,7 @@ class GuardedDecodeSitesTest {
                 if (lambda < code.length && code[lambda] == '{') end = closeOf(code, lambda) + 1
                 ranges += at until end
             }
-            at = code.indexOf(GUARD, at + GUARD.length)
+            at = code.indexOf(name, at + name.length)
         }
         return ranges
     }

@@ -264,7 +264,7 @@ class SignFlowSolanaTest {
         override suspend fun appSign(ready: AppPrepared.Ready, approval: Approval): List<String> {
             signCalls++
             signRefusal?.let { throw IllegalArgumentException(it) }
-            val response = SolanaSigner.sign(ready.request, approval, ScopedKeyAccess(solanaManifest.keys, WalletKeyAccess(SEED)))
+            val response = SolanaSigner.sign(SolanaSigner.decode(ready.request), approval, ScopedKeyAccess(solanaManifest.keys, WalletKeyAccess(SEED)))
             return partsOf(framesOf(UR(response.urType, response.cbor), DEFAULT_MAX_FRAGMENT))
         }
 

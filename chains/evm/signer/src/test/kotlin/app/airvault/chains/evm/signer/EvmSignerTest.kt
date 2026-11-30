@@ -68,7 +68,7 @@ class EvmSignerTest {
         val tx = assertIs<UnsignedTx.Result.Ok>(UnsignedTx.decode(unsigned, DataType.TRANSACTION)).tx
         val keys = FakeKeys(KEY)
 
-        val signature = signatureOf(EvmSigner.sign(requestOf(unsigned, MONAD), approvalOf(MONAD, senderOf(KEY)), keys))
+        val signature = signatureOf(EvmSigner.sign(EvmSigner.decode(requestOf(unsigned, MONAD)), approvalOf(MONAD, senderOf(KEY)), keys))
 
         assertContentEquals(TxSigner.signatureOf(unsigned, tx, keySigner(KEY)), signature)
         assertEquals(66, signature.size)
@@ -81,7 +81,7 @@ class EvmSignerTest {
     fun aRequestIsSignedWithTheKeyOfTheAccountItsPathNames() {
         val keys = FakeKeys(KEY)
 
-        EvmSigner.sign(requestOf(legacyPayload(), MONAD, path = account(3)), approvalOf(MONAD, senderOf(KEY)), keys)
+        EvmSigner.sign(EvmSigner.decode(requestOf(legacyPayload(), MONAD, path = account(3))), approvalOf(MONAD, senderOf(KEY)), keys)
 
         assertEquals(listOf(Path(account(3))), keys.signedPaths)
     }
@@ -92,7 +92,7 @@ class EvmSignerTest {
         val keys = FakeKeys(KEY)
 
         val refusal = assertFailsWith<IllegalArgumentException> {
-            EvmSigner.sign(requestOf(legacyPayload(), MONAD), approvalOf(MONAD, senderOf(OTHER_KEY)), keys)
+            EvmSigner.sign(EvmSigner.decode(requestOf(legacyPayload(), MONAD)), approvalOf(MONAD, senderOf(OTHER_KEY)), keys)
         }
 
         assertEquals("Key does not match account", refusal.message)
@@ -128,7 +128,7 @@ class EvmSignerTest {
         )
 
         assertFailsWith<KeyScopeViolation> {
-            EvmSigner.sign(requestOf(legacyPayload(), MONAD, path = outside), approvalOf(MONAD, senderOf(KEY)), scoped)
+            EvmSigner.sign(EvmSigner.decode(requestOf(legacyPayload(), MONAD, path = outside)), approvalOf(MONAD, senderOf(KEY)), scoped)
         }
 
         assertTrue(keys.signedPaths.isEmpty())
@@ -140,7 +140,7 @@ class EvmSignerTest {
         val keys = FakeKeys(KEY)
 
         val refusal = assertFailsWith<IllegalArgumentException> {
-            EvmSigner.sign(requestOf(legacyPayload(), MONAD), approvalOf(1L, senderOf(KEY)), keys)
+            EvmSigner.sign(EvmSigner.decode(requestOf(legacyPayload(), MONAD)), approvalOf(1L, senderOf(KEY)), keys)
         }
 
         assertEquals("The approval is for another chain.", refusal.message)
@@ -152,7 +152,7 @@ class EvmSignerTest {
         val keys = FakeKeys(KEY)
 
         assertFailsWith<IllegalArgumentException> {
-            EvmSigner.sign(requestOf(legacyPayload(), MONAD, requestId = null), approvalOf(MONAD, senderOf(KEY)), keys)
+            EvmSigner.sign(EvmSigner.decode(requestOf(legacyPayload(), MONAD, requestId = null)), approvalOf(MONAD, senderOf(KEY)), keys)
         }
 
         assertTrue(keys.signedPaths.isEmpty())
@@ -167,7 +167,7 @@ class EvmSignerTest {
 
         for (named in listOf(emptyList<SignerRef>(), signers + signers)) {
             val refusal = assertFailsWith<IllegalArgumentException> {
-                EvmSigner.sign(request.copy(header = request.header.copy(signers = named)), approvalOf(MONAD, senderOf(KEY)), keys)
+                EvmSigner.sign(EvmSigner.decode(request.copy(header = request.header.copy(signers = named))), approvalOf(MONAD, senderOf(KEY)), keys)
             }
             assertEquals("The request does not name exactly one signer.", refusal.message)
         }
@@ -196,7 +196,7 @@ class EvmSignerTest {
         val request = AppRequest(valid.header, EvmRequestBody.encode(parsed.copy(request = unreadable)))
         val approval = tickedApproval(reviewOf(request), request)
 
-        val signature = signatureOf(EvmSigner.sign(request, approval, FakeKeys(KEY)))
+        val signature = signatureOf(EvmSigner.sign(EvmSigner.decode(request), approval, FakeKeys(KEY)))
 
         assertContentEquals(TypedDataSigner.signatureOf(typedDataOf(valid), keySigner(KEY)), signature)
     }
@@ -211,7 +211,7 @@ class EvmSignerTest {
             val request = requestOf(signData, chainId, dataType = DataType.TYPED_DATA)
             val fromSignData = assertIs<TypedDataParser.Result.Ok>(TypedDataParser.parse(signData)).data
 
-            val signature = signatureOf(EvmSigner.sign(request, tickedApproval(reviewOf(request), request), FakeKeys(KEY)))
+            val signature = signatureOf(EvmSigner.sign(EvmSigner.decode(request), tickedApproval(reviewOf(request), request), FakeKeys(KEY)))
 
             assertContentEquals(TypedDataSigner.signatureOf(fromSignData, keySigner(KEY)), signature)
         }
@@ -224,7 +224,7 @@ class EvmSignerTest {
         val approval = tickedApproval(reviewOf(request), request)
         val typed = typedDataOf(request)
 
-        val signature = signatureOf(EvmSigner.sign(request, approval, FakeKeys(KEY)))
+        val signature = signatureOf(EvmSigner.sign(EvmSigner.decode(request), approval, FakeKeys(KEY)))
 
         assertEquals(hashText(typed.domainSeparator()), shownBy(approval, DOMAIN_HASH_LABEL))
         assertEquals(hashText(typed.messageHash()), shownBy(approval, MESSAGE_HASH_LABEL))
@@ -237,7 +237,7 @@ class EvmSignerTest {
         val request = requestOf(agentJson(HYPERLIQUID_CHAIN), ARBITRUM, dataType = DataType.TYPED_DATA)
         val approval = tickedApproval(reviewOf(request), request)
 
-        val signature = signatureOf(EvmSigner.sign(request, approval, FakeKeys(KEY)))
+        val signature = signatureOf(EvmSigner.sign(EvmSigner.decode(request), approval, FakeKeys(KEY)))
 
         assertEquals(ChainId("eip155:$HYPERLIQUID_CHAIN"), approval.review.chain)
         assertContentEquals(TypedDataSigner.signatureOf(typedDataOf(request), keySigner(KEY)), signature)
@@ -336,7 +336,7 @@ class EvmSignerTest {
     private fun assertRefusedWithoutSigning(request: AppRequest, approval: Approval) {
         val keys = FakeKeys(KEY)
 
-        val refusal = assertFailsWith<IllegalArgumentException> { EvmSigner.sign(request, approval, keys) }
+        val refusal = assertFailsWith<IllegalArgumentException> { EvmSigner.sign(EvmSigner.decode(request), approval, keys) }
 
         assertEquals(HASHES_REFUSAL, refusal.message)
         assertTrue(keys.signedPaths.isEmpty(), "A refused request signs nothing")

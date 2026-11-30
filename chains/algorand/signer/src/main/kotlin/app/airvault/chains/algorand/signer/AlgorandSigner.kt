@@ -3,6 +3,7 @@ package app.airvault.chains.algorand.signer
 import app.airvault.chains.algorand.AlgoSignRequest
 import app.airvault.chains.algorand.AlgoSignResponse
 import app.airvault.chains.algorand.AlgoSignType
+import app.airvault.chains.algorand.AlgoTxn
 import app.airvault.chains.algorand.AlgorandAddressCodec
 import app.airvault.chains.algorand.algorandManifest
 import app.airvault.chains.algorand.bytesToSign
@@ -21,7 +22,7 @@ import app.airvault.core.signer.SignerApp
  * The Lensly side of the Algorand chain app: its manifest, its request parser, its address rules every Algorand side shares, and the signing of
  * an approved request.
  */
-object AlgorandSigner : SignerApp {
+object AlgorandSigner : SignerApp<AlgorandDecoded> {
     override val manifest: ChainManifest = algorandManifest
 
     override val parser: RequestParser = AlgorandRequestParser
@@ -29,24 +30,50 @@ object AlgorandSigner : SignerApp {
     override val addresses: AddressCodec = AlgorandAddressCodec
 
     /**
-     * Signs the approved transaction of [request] with the Ed25519 key of the path its header names, and answers with the `algo-signature`. The
-     * request is read again from its body, and the transaction is checked under the same rules as its review: the key must be the transaction's
-     * sender, and the transaction must not rekey, clawback or name another network. The signature covers "TX" followed by the signed bytes.
+     * Reads the request before any key is opened: its sign request, and the transaction its sign data reads to. A request to sign a message is
+     * refused here, since Lensly signs only transactions.
      */
-    override fun sign(request: AppRequest, approval: Approval, keys: KeyAccess): SignResponse {
+    override fun decode(request: AppRequest): AlgorandDecoded {
         val algo = when (val decoded = AlgoSignRequest.decode(request.body)) {
             is AlgoSignRequest.Result.Ok -> decoded.request
-            is AlgoSignRequest.Result.Rejected -> throw IllegalArgumentException(decoded.reason)
+            is AlgoSignRequest.Result.Rejected -> return AlgorandDecoded.Rejected(decoded.reason)
         }
-        require(algo.signType == AlgoSignType.TRANSACTION) { AlgorandRequestCheck.NOT_A_TRANSACTION }
+        if (algo.signType != AlgoSignType.TRANSACTION) return AlgorandDecoded.Rejected(AlgorandRequestCheck.NOT_A_TRANSACTION)
+        val txn = try {
+            AlgoTxnDecoder.decode(algo.signData)
+        } catch (e: AlgoTxnException) {
+            return AlgorandDecoded.Rejected(e.message ?: AlgorandRequestCheck.UNREADABLE_TRANSACTION)
+        }
+        return AlgorandDecoded.Ok(request, algo, txn)
+    }
+
+    /**
+     * Signs the approved transaction that [decoded] holds with the Ed25519 key of the path its header names, and answers with the `algo-signature`.
+     * The transaction is checked under the same rules as its review: the key must be the transaction's sender, and the transaction must not rekey,
+     * clawback or name another network. The signature covers "TX" followed by the signed bytes.
+     */
+    override fun sign(decoded: AlgorandDecoded, approval: Approval, keys: KeyAccess): SignResponse {
+        val ok = when (decoded) {
+            is AlgorandDecoded.Ok -> decoded
+            is AlgorandDecoded.Rejected -> throw IllegalArgumentException(decoded.reason)
+        }
+        val request = ok.request
+        val algo = ok.algo
         require(approval.review.chain == request.header.chain) { "The approval is for another chain." }
         val path = Path(request.header.signers.singleOrNull()?.path ?: throw IllegalArgumentException(AlgorandRequestCheck.PATH_REFUSED))
         require(algo.derivationPath == path.steps) { AlgorandRequestCheck.PATH_REFUSED }
         val index = AlgorandRequestCheck.accountIndexOf(path.steps) ?: throw IllegalArgumentException(AlgorandRequestCheck.PATH_REFUSED)
         val account = keys.publicKey(Curve.ED25519_BIP32, path).bytes
-        val checked = AlgorandRequestCheck.checkSigner(algo.signData, index, account)
+        val checked = AlgorandRequestCheck.checkSigner(algo.signData, ok.txn, index, account)
         if (checked is AlgorandRequestCheck.Result.Refused) throw IllegalArgumentException(checked.reason)
         val signature = keys.signEd25519(Curve.ED25519_BIP32, path, bytesToSign(algo.signData))
         return SignResponse(AlgoSignResponse.UR_TYPE, AlgoSignResponse.cbor(algo.requestId, signature, account))
     }
+}
+
+/** An Algorand request read before any key is opened. A refusal of the read is kept as its reason, which [AlgorandSigner.sign] throws. */
+sealed interface AlgorandDecoded {
+    class Ok(val request: AppRequest, val algo: AlgoSignRequest, val txn: AlgoTxn) : AlgorandDecoded
+
+    class Rejected(val reason: String) : AlgorandDecoded
 }

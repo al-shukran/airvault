@@ -69,7 +69,7 @@ object InProcessParser : RequestParser {
      * The reply for a complete [ur] of a type that an installed app parses: the request the app parses it to, or the reason it is refused.
      * The parser runs under the core's limits. A parser that throws is refused, so an app cannot crash the sandbox.
      */
-    private fun appReply(app: SignerApp, ur: UR): ScanReply = try {
+    private fun appReply(app: SignerApp<*>, ur: UR): ScanReply = try {
         when (val outcome = app.parser.parse(ur.type, ur.cborBytes, ParserLimits())) {
             is ParseOutcome.Parsed -> ScanReply.App(outcome.request)
             is ParseOutcome.Refused -> ScanReply.Refused(outcome.reason, outcome.request)

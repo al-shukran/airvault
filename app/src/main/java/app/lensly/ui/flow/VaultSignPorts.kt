@@ -31,6 +31,7 @@ import app.airvault.core.signer.Path
 import app.airvault.core.signer.PublicKey
 import app.airvault.core.signer.SignerRef
 import app.airvault.core.signer.ScopedKeyAccess
+import app.airvault.core.signer.SignResponse
 import app.airvault.core.signer.SignerApp
 import app.airvault.core.signer.UNKNOWN_REQUEST
 import app.airvault.core.signer.canonicalBytes
@@ -135,6 +136,20 @@ internal inline fun <T> guardedDecode(failed: T, decode: () -> T): T = try {
     throw e
 } catch (e: Throwable) {
     failed
+}
+
+/**
+ * Decodes [request] with [signer] under [guardedDecode], then signs the decoded request with the keys that [openKeys] hands to it. [openKeys] runs
+ * only after the decode, so a body that does not decode is refused as unreadable before any key is opened (#1910).
+ */
+internal fun <D : Any> signDecodedRequest(
+    signer: SignerApp<D>,
+    request: AppRequest,
+    approval: Approval,
+    openKeys: ((KeyAccess) -> SignResponse) -> SignResponse,
+): SignResponse {
+    val decoded = guardedDecode<D?>(null) { signer.decode(request) } ?: throw IllegalArgumentException(CANNOT_BE_READ)
+    return openKeys { keys -> signer.sign(decoded, approval, keys) }
 }
 
 /**
@@ -440,9 +455,11 @@ internal class VaultSignPorts(
                 throw IllegalArgumentException(NOT_THE_APPROVED_REQUEST)
             }
             val signer = signerOfApp(session, ready.request.header.app) ?: throw IllegalArgumentException(UNKNOWN_REQUEST)
-            val response = WalletStore(session).withKeys(ready.walletId) { keys ->
-                val scoped = ScopedKeyAccess(signer.manifest.keys, keys, signer.manifest.capabilities)
-                signer.sign(ready.request, approval, reviewedKeys(session, ready, scoped))
+            val response = signDecodedRequest(signer, ready.request, approval) { sign ->
+                WalletStore(session).withKeys(ready.walletId) { keys ->
+                    val scoped = ScopedKeyAccess(signer.manifest.keys, keys, signer.manifest.capabilities)
+                    sign(reviewedKeys(session, ready, scoped))
+                }
             }
             partsOf(framesOf(UR(response.urType, response.cbor), DEFAULT_MAX_FRAGMENT))
         } catch (e: CancellationException) {
@@ -460,7 +477,7 @@ internal class VaultSignPorts(
      * owner's Bitcoin policies, so a signature is made under the policies its review was made under. The installed instance holds the core
      * defaults, and it is never used to sign a Bitcoin request.
      */
-    private fun signerOfApp(session: VaultSession, app: AppId): SignerApp? {
+    private fun signerOfApp(session: VaultSession, app: AppId): SignerApp<*>? {
         val installed = installedSignerOf(app) ?: return null
         if (installed !is BitcoinSigner) return installed
         val settings = SettingsStore(session).load()
