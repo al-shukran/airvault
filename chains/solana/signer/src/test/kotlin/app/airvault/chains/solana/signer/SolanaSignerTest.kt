@@ -106,9 +106,36 @@ class SolanaSignerTest {
         assertTrue(keys.signed.isEmpty())
     }
 
-    /** The request as the parser reads it: a legacy transaction for account 0 of [PATH], with the given [address] or [cluster] when set. */
-    private fun request(requestId: ByteArray? = REQUEST_ID, address: ByteArray? = null, cluster: String? = null): AppRequest {
-        val parsed = SolanaRequestParser.parse(SolSignRequest.UR_TYPE, requestCbor(requestId, address, cluster), ParserLimits())
+    /**
+     * A signed field the review reads differently from the bytes the request carries: the signature would cover a message the owner was not
+     * shown, so the signer refuses it and signs nothing.
+     */
+    @Test
+    fun aSignedFieldThatDiffersFromTheRequestBytesIsRefused() {
+        val original = request(message = twoAccounts(ACCOUNT))
+        val sol = assertIs<SolSignRequest.Result.Ok>(SolSignRequest.decode(original.body)).request
+        val changed = SolanaRequestCheck.SignData.Transaction(SolanaMessage.decode(twoAccounts(CHANGED_ACCOUNT)))
+        val keys = FakeKeys(derived = SIGNER)
+
+        val refused = assertFailsWith<IllegalArgumentException> {
+            SolanaSigner.sign(SolanaDecoded.Ok(original, sol, changed, emptyList()), approval(original), keys)
+        }
+
+        assertEquals(SolanaRequestCheck.UNREADABLE_TRANSACTION, refused.message)
+        assertTrue(keys.signed.isEmpty(), "A refused request signs nothing")
+    }
+
+    /**
+     * The request as the parser reads it: a legacy transaction for account 0 of [PATH], which is [MESSAGE] unless [message] is given, with the
+     * given [address] or [cluster] when set.
+     */
+    private fun request(
+        requestId: ByteArray? = REQUEST_ID,
+        address: ByteArray? = null,
+        cluster: String? = null,
+        message: ByteArray = MESSAGE,
+    ): AppRequest {
+        val parsed = SolanaRequestParser.parse(SolSignRequest.UR_TYPE, requestCbor(requestId, address, cluster, message), ParserLimits())
         return assertIs<ParseOutcome.Parsed>(parsed).request
     }
 
@@ -140,12 +167,12 @@ class SolanaSignerTest {
         }
     }
 
-    /** A sol-sign-request on account 0 of 44'/501'/0', for the legacy transaction [MESSAGE] that [SIGNER] signs. */
-    private fun requestCbor(requestId: ByteArray?, address: ByteArray?, cluster: String?): ByteArray {
+    /** A sol-sign-request on account 0 of 44'/501'/0', for the legacy transaction [message] that [SIGNER] signs. */
+    private fun requestCbor(requestId: ByteArray?, address: ByteArray?, cluster: String?, message: ByteArray): ByteArray {
         val components = PATH.flatMap { listOf(Cbor.Uint(it.index.toLong()), Cbor.Bool(it.hardened)) }
         val keypath = Cbor.Tagged(304, Cbor.Dict(listOf(Cbor.Uint(1L) to Cbor.Arr(components), Cbor.Uint(2L) to Cbor.Uint(FINGERPRINT))))
         val fields = mutableListOf<Pair<Cbor, Cbor>>(
-            Cbor.Uint(2L) to Cbor.Bytes(MESSAGE),
+            Cbor.Uint(2L) to Cbor.Bytes(message),
             Cbor.Uint(3L) to keypath,
             Cbor.Uint(5L) to Cbor.Text("solflare"),
             Cbor.Uint(6L) to Cbor.Uint(1L),
@@ -170,5 +197,12 @@ class SolanaSignerTest {
 
         /** A legacy transaction with one signer, [SIGNER], no instructions and a zero blockhash: the smallest message the parser accepts. */
         val MESSAGE: ByteArray = byteArrayOf(1, 0, 0, 1) + SIGNER + ByteArray(32) + byteArrayOf(0)
+
+        /** The key of the second account of [twoAccounts], and the key that a changed message gives that account instead. */
+        val ACCOUNT = ByteArray(32) { 0x33 }
+        val CHANGED_ACCOUNT = ByteArray(32) { 0x44 }
+
+        /** A legacy transaction with one signer, [SIGNER], one read-only account, [second], and no instruction. */
+        fun twoAccounts(second: ByteArray): ByteArray = byteArrayOf(1, 0, 1, 2) + SIGNER + second + ByteArray(32) + byteArrayOf(0)
     }
 }
