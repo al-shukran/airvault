@@ -2,6 +2,8 @@ package app.lumio.evm
 
 import app.airvault.chains.evm.signer.DataType
 import app.airvault.chains.evm.signer.EthSignRequest
+import app.airvault.chains.evm.signer.EvmSigned
+import app.airvault.chains.evm.signer.signedFields
 import app.airvault.chains.evm.wallet.EvmWallet
 import app.lensly.app.export.partsOf
 import app.lensly.core.evm.EvmFixtures
@@ -84,7 +86,12 @@ class EvmSendTest {
 
     /** The frames of Lensly's answer to [requestId] for [send], signed with [signingKey]. */
     private fun answerParts(send: PreparedSend, requestId: ByteArray, signingKey: ByteArray): List<String> =
-        partsOf(EthSignatureEncoder.encode(requestId, TxSigner.signatureOf(send.payload, send.tx, EvmFixtures.singleKeySigner(signingKey))))
+        partsOf(
+            EthSignatureEncoder.encode(
+                requestId,
+                TxSigner.signatureOf(send.payload, EvmSigned(send.tx.signedFields()), EvmFixtures.singleKeySigner(signingKey)),
+            ),
+        )
 
     @Test
     fun aChecksummedRecipientIsKeptAndTheSpaceAroundItIsTrimmed() {
@@ -185,7 +192,7 @@ class EvmSendTest {
     fun aSignatureFromTheSendingAccountBecomesTheSignedTransaction() {
         val send = sendOf()
         val requestId = ByteArray(16) { 0x33 }
-        val signature = TxSigner.signatureOf(send.payload, send.tx, EvmFixtures.singleKeySigner(key))
+        val signature = TxSigner.signatureOf(send.payload, EvmSigned(send.tx.signedFields()), EvmFixtures.singleKeySigner(key))
 
         val raw = EvmSend.signed(send, requestId, scannedSignature(answerParts(send, requestId, key))).value
 
@@ -212,7 +219,7 @@ class EvmSendTest {
             tokenBalance = BigInteger.TEN.pow(9),
         )
         val requestId = ByteArray(16) { 0x77 }
-        val signature = TxSigner.signatureOf(send.payload, send.tx, EvmFixtures.singleKeySigner(key))
+        val signature = TxSigner.signatureOf(send.payload, EvmSigned(send.tx.signedFields()), EvmFixtures.singleKeySigner(key))
 
         val raw = EvmSend.signed(send, requestId, scannedSignature(answerParts(send, requestId, key))).value
 
@@ -251,7 +258,7 @@ class EvmSendTest {
     fun aSignatureWithARecoveryIdThatIsNotForATypedTransactionIsRefused() {
         val send = sendOf()
         val requestId = ByteArray(16) { 0x66 }
-        val signature = TxSigner.signatureOf(send.payload, send.tx, EvmFixtures.singleKeySigner(key))
+        val signature = TxSigner.signatureOf(send.payload, EvmSigned(send.tx.signedFields()), EvmFixtures.singleKeySigner(key))
         val legacyStyle = EthSignatureEncoder.encode(requestId, signature.copyOf(64) + byteArrayOf(27))
 
         assertEquals(

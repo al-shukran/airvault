@@ -70,7 +70,7 @@ class EvmSignerTest {
 
         val signature = signatureOf(EvmSigner.sign(EvmSigner.decode(requestOf(unsigned, MONAD)), approvalOf(MONAD, senderOf(KEY)), keys))
 
-        assertContentEquals(TxSigner.signatureOf(unsigned, tx, keySigner(KEY)), signature)
+        assertContentEquals(TxSigner.signatureOf(unsigned, EvmSigned(tx.signedFields()), keySigner(KEY)), signature)
         assertEquals(66, signature.size)
         val v = BigInteger(1, signature.copyOfRange(64, 66)).toInt()
         assertTrue(v == 20321 || v == 20322, "v must be 20321 or 20322, was $v")

@@ -276,12 +276,14 @@ class EvmReviewBuilder(
         private fun requestedChain(requestChain: Long?): String = requestChain?.let { "chain ID $it" } ?: "no chain ID"
 
         private fun transaction(): Review {
-            val tx = when (val result = parsed.tx) {
+            val decoded = when (val result = parsed.tx) {
                 is UnsignedTx.Result.Ok -> result.tx
                 is UnsignedTx.Result.Rejected -> throw Refusal(result.reason)
                 null -> throw Refusal(CANNOT_BE_READ)
             }
-            // The review shows the fields of tx, so they must rebuild the bytes that get signed. Otherwise it shows another transaction.
+            // The review shows the transaction that the signature covers: EvmSigned builds it from the fields of the decoded one. Those fields
+            // must rebuild the bytes that get signed. Otherwise it shows another transaction.
+            val tx = EvmSigned(decoded.signedFields()).tx
             if (tx.encode()?.contentEquals(request.signData) != true) throw Refusal(CANNOT_BE_READ)
             if (tx.chainId != BigInteger.valueOf(chainId)) {
                 throw Refusal("The transaction is for chain ${tx.chainId}, but the request is for chain $chainId")
