@@ -77,7 +77,7 @@ Each invariant holds for every input.
 - A first INV-4 harness related two 128-bit products and did not finish in over 30 minutes (#1811), so each lemma now has one product. The domains above keep every product in u64, and each bound is one product or one division.
 - Command: `cd islands && cargo kani`, and `cd islands && lean lean/Ceilings.lean` with Lean 4.35.0. CI: the pr-ok steps `lean` and `kani`, which run when `islands/` changes, and the nightly `kani` job.
 - Supporting evidence, which is not proof: the island's differential tests `shown_tenths_equal_exact_ceilings_over_seeded_samples` (the formula, so POST-5 and POST-6) and `warned_fees_show_above_their_limits_over_seeded_samples` (INV-5 and INV-6); `BtcFeeThresholdsTest` (including the #1807 cases), `BtcFeeDisplayTest` (the text for a share of 10.04 per cent and a rate of 200.007 sat/vB), `BtcFeeWarningsDifferentialTest` (200,000 random inputs against BigInteger), and the review tests of `BitcoinReviewTest`.
-- Why the divisions are not proved in Kani: every attempt to check a ceiling through CBMC's divider timed out. Division-free statements of the bounds over the money domain timed out under CaDiCaL and Kissat (20-minute cap); even the bare identity `(n/d)*d + n%d == n` timed out at Bitcoin widths (n < 2^55, d < 2^20), while the 16-bit and 8-bit versions verified in 67 s. Function contracts for `ceil_div` (u64) and `lamports_rounded_up` (u128) timed out under CaDiCaL and Kissat (20 minutes each) and under Z3 through CBMC's SMT back end (Z3_RESULT). Bitwuzla, in Kani 0.68, returned VERIFICATION FAILED with 0 failed checks, which is a back-end error, not a verdict.
+- Why the divisions are not proved in Kani: every attempt to check a ceiling through CBMC's divider timed out. Division-free statements of the bounds over the money domain timed out under CaDiCaL and Kissat (20-minute cap); even the bare identity `(n/d)*d + n%d == n` timed out at Bitcoin widths (n < 2^55, d < 2^20), while the 16-bit and 8-bit versions verified in 67 s. Function contracts for `ceil_div` (u64) and `lamports_rounded_up` (u128) timed out under CaDiCaL and Kissat (20 minutes each) and the u64 contract also timed out under Z3 5.4.1 through CBMC's SMT back end (25-minute cap). Bitwuzla, in Kani 0.68, returned VERIFICATION FAILED with 0 failed checks, which is a back-end error, not a verdict.
 
 #### The Exact Ceilings
 
@@ -100,8 +100,8 @@ Times are the CBMC verification times measured locally on the branch, with a 60-
 | INV-2 | `on_limit_never_warns` | PR gate | 69 s |
 | INV-3 | `monotone_in_fee` | PR gate | 65 s |
 | INV-4 | `rate_limit_product_monotone` and `share_limit_product_monotone`, with `mask_equals_spec_for_all_inputs` | PR gate | 0.7 s and 0.7 s |
-| POST-5, both bounds | `shown_rate_is_the_exact_ceiling`, with `ceil_div_is_the_ceiling` and `ceil_div_never_wraps` (Lean, `islands/lean/Ceilings.lean`) | PR gate (Kani and Lean) | RATE_TIME |
-| POST-6, both bounds | `shown_share_is_the_exact_ceiling`, with the same Lean theorems | PR gate (Kani and Lean) | SHARE_TIME |
+| POST-5, both bounds | `shown_rate_is_the_exact_ceiling`, with `ceil_div_is_the_ceiling` and `ceil_div_never_wraps` (Lean, `islands/lean/Ceilings.lean`) | PR gate (Kani and Lean) | 19 s |
+| POST-6, both bounds | `shown_share_is_the_exact_ceiling`, with the same Lean theorems | PR gate (Kani and Lean) | 30 s |
 | `ceil_div` meets its specification | `ceil_div_is_the_ceiling` and `ceil_div_never_wraps` (Lean) | PR gate (`lean`) | under 1 s for the file |
 | POST-7 | `tenths_fail_closed_outside_the_money_domain` | PR gate | 0.3 s |
 | INV-5 | `shown_rate_gap_times_size_is_nonnegative` (0.9 s), with `mask_equals_spec_for_all_inputs` and the lower bound of POST-5 | PR gate | - |
@@ -175,7 +175,7 @@ Times as for FS-658-BTC.
 | Item | Harness | Tier | Time |
 | :--- | :--- | :--- | :--- |
 | SOL-POST-1 | `base_fee_is_the_capped_product` | PR gate | 74 s |
-| SOL-POST-2, both bounds and the cap | `priority_fee_is_the_capped_exact_ceiling`, with `lamports_rounded_up_is_the_ceiling` and `lamports_rounded_up_never_wraps` (Lean, `islands/lean/Ceilings.lean`) | PRIO_TIER | PRIO_TIME |
+| SOL-POST-2, both bounds and the cap | `priority_fee_is_the_capped_exact_ceiling`, with `lamports_rounded_up_is_the_ceiling` and `lamports_rounded_up_never_wraps` (Lean, `islands/lean/Ceilings.lean`) | PR gate (Kani and Lean) | 38 s |
 | SOL-POST-3 | `capped_parts_add_to_the_capped_sum`, with SOL-POST-1 and SOL-POST-2 | PR gate | 0.3 s |
 | SOL-INV-1 | `fees_never_panic_or_overflow` | PR gate | 11 s |
 | SOL-INV-2 | SOL-POST-1 and SOL-POST-2, with the monotone steps above | as SOL-POST-2 | - |
