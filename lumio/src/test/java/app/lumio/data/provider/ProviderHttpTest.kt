@@ -44,6 +44,15 @@ class ProviderHttpTest {
     }
 
     @Test
+    fun aValidAnswerNestedTooDeepIsTransientLikeAnyBrokenAnswer() {
+        // Valid JSON of 65,536 levels. It is read like an answer that is not JSON of the right kind, so it is transient, not a value to use.
+        val nested = "[".repeat(65_536) + "]".repeat(65_536)
+
+        assertFailsWith<ProviderError.Transient> { answerArray(nested) }
+        assertFailsWith<ProviderError.Transient> { answerObject("""{"result":$nested}""") }
+    }
+
+    @Test
     fun aBodyAtTheLimitIsReadAndOneByteMoreIsFatal() {
         server.enqueue(MockResponse.Builder().body(Buffer().write(ByteArray(LIMIT))).build())
         server.enqueue(MockResponse.Builder().body(Buffer().write(ByteArray(LIMIT + 1))).build())

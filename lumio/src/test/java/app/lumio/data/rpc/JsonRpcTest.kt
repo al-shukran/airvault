@@ -132,6 +132,14 @@ class JsonRpcTest {
     }
 
     @Test
+    fun aValidAnswerNestedTooDeepIsUnreadable() {
+        // Valid JSON within the answer limit, with 32,000 levels of arrays in the result.
+        val nested = "[".repeat(32_000) + "]".repeat(32_000)
+
+        assertTrue(refusal(MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":$nested}""").build()) is ProviderError.Unreadable)
+    }
+
+    @Test
     fun anEndpointThatDoesNotAnswerIsTransient() {
         server.close()
 
