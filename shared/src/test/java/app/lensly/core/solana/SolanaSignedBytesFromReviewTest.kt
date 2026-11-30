@@ -7,6 +7,7 @@ import app.airvault.chains.solana.signer.SolanaMessage
 import app.airvault.chains.solana.signer.SolanaMessageAccount
 import app.airvault.chains.solana.signer.SolanaRequestCheck
 import app.airvault.chains.solana.signer.SolanaRequestReview
+import app.airvault.chains.solana.signer.decodeInstructions
 import app.airvault.chains.solana.signer.toReview
 import app.airvault.core.model.Coverage
 import app.airvault.core.model.Danger
@@ -48,6 +49,29 @@ class SolanaSignedBytesFromReviewTest {
             val carried = carried(review)
             assertEquals(emptySet(), carried.paths - covered, "$name: signed fields that no row shows and no exclusion names")
             assertContentEquals(SolanaVectors[name], carried.rebuild(covered), "$name: rebuilt bytes differ")
+        }
+    }
+
+    /**
+     * The production encoder lays out each decoded instruction the way the test encoder does, from the same values, on every encoder fixture.
+     * The review is not needed: a fixture the review refuses still decodes, and its instructions are laid out the same way.
+     */
+    @Test
+    fun everyDecodedInstructionHasTheSameDataFromTheProductionAndTheTestEncoder() {
+        for (name in encoderFixtures) {
+            val message = assertIs<SolanaMessage.Result.Ok>(SolanaMessage.decode(SolanaVectors[name]), name).message
+            val decoded = message.decodeInstructions()
+            val groups = compiledGroups(message, decoded)
+            decoded.forEachIndexed { index, instruction ->
+                if (instruction is SolanaInstruction.Raw) return@forEachIndexed
+                val testData = SolanaTestEncoder.dataOf(carriedInstruction(instruction, groups[index], message))
+                val productionData = SolanaMessageEncoder.data(instruction)
+                assertEquals(
+                    testData.map { it.toList() },
+                    productionData.map { it.toList() },
+                    "$name: the data of ${instruction.javaClass.simpleName} differs",
+                )
+            }
         }
     }
 
@@ -146,28 +170,32 @@ class SolanaSignedBytesFromReviewTest {
      */
     private fun transferChecked(readOnlySigners: Int): ByteArray {
         val amount = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(1_500_000L).array()
-        return SolanaTestEncoder.encode(
-            v0 = false,
-            numRequiredSignatures = 2,
-            numReadonlySigned = readOnlySigners,
-            numReadonlyUnsigned = 2,
-            keys = listOf(
-                payer,
-                Base58.decode(SolanaVectors.OWNER),
-                Base58.decode(SolanaVectors.SOURCE),
-                Base58.decode(SolanaVectors.ATA_DST),
-                Base58.decode(SolanaVectors.USDC),
-                Base58.decode(SolanaVectors.TOKEN),
-            ),
-            recentBlockhash = Base58.decode(SolanaVectors.BLOCKHASH),
-            instructions = listOf(
-                SolanaTestEncoder.Compiled(
-                    programIndex = 5,
-                    accountIndices = listOf(2, 4, 3, 1),
-                    data = byteArrayOf(12) + amount + byteArrayOf(6),
+        return SolanaMessageEncoder.encode(
+            SolanaMessage(
+                version = SolanaMessage.Version.LEGACY,
+                header = SolanaMessage.Header(
+                    numRequiredSignatures = 2,
+                    numReadonlySignedAccounts = readOnlySigners,
+                    numReadonlyUnsignedAccounts = 2,
                 ),
+                accountKeys = listOf(
+                    payer,
+                    Base58.decode(SolanaVectors.OWNER),
+                    Base58.decode(SolanaVectors.SOURCE),
+                    Base58.decode(SolanaVectors.ATA_DST),
+                    Base58.decode(SolanaVectors.USDC),
+                    Base58.decode(SolanaVectors.TOKEN),
+                ),
+                recentBlockhash = Base58.decode(SolanaVectors.BLOCKHASH),
+                instructions = listOf(
+                    SolanaMessage.CompiledInstruction(
+                        programIdIndex = 5,
+                        accountIndices = listOf(2, 4, 3, 1),
+                        data = byteArrayOf(12) + amount + byteArrayOf(6),
+                    ),
+                ),
+                addressTableLookups = emptyList(),
             ),
-            lookups = emptyList(),
         )
     }
 
@@ -230,10 +258,7 @@ class SolanaSignedBytesFromReviewTest {
             values.field("solana.unusedWritable", unused.map { message.isWritable(it) })
         }
         if (message.version == SolanaMessage.Version.V0) {
-            values.field(
-                "solana.addressTableLookups",
-                message.addressTableLookups.map { SolanaTestEncoder.Lookup(it.tableKey, it.writableIndexes, it.readonlyIndexes) },
-            )
+            values.field("solana.addressTableLookups", message.addressTableLookups)
         }
         return values
     }
