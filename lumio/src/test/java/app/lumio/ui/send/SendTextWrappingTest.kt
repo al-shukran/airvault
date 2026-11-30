@@ -103,6 +103,11 @@ class SendTextWrappingTest {
             assertEquals(1, layout.lineCount, "the group \"$group\" is split over ${layout.lineCount} lines")
             assertFitsItsBox(node, layout, "the group \"$group\"")
         }
+        val first = nodes.first { it.first == groups.first() }.second
+        val secondLine = nodes.map { it.second }
+            .filter { it.positionInRoot.y > first.positionInRoot.y + 1f }
+            .minWith(compareBy({ it.positionInRoot.y }, { it.positionInRoot.x }))
+        assertEquals(first.positionInRoot.x, secondLine.positionInRoot.x, 0.5f, "the second line does not start under the first line")
     }
 
     /** A send whose fee cap is far above any fee a person pays, so the fee amount on the sheet is as long as a fee can read. */

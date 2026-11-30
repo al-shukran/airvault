@@ -9,8 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +28,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -53,6 +54,9 @@ import app.lumio.ui.kit.ClearAirStatusMark
 import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.ClearAirTone
 import app.lumio.ui.shell.LumioPageScreen
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
 
 /** The five steps of a send, in the order the owner goes through them: Recipient, Amount, Review, Lensly Signs, Send. */
 internal const val STEP_RECIPIENT = 0
@@ -423,34 +427,49 @@ fun SendReviewPage(
 private val TEXT_ROWS = setOf("Network", "From", "Asset")
 
 /**
- * An address in the groups of four that every screen breaks an address into, so Lensly and Lumio break it in the same places. The groups flow in as many
- * per line as fit, and a line breaks only between two groups. The `0x` of an EVM address leads the first line in ink3, and the first and last groups are
- * bold ink, because that is where people compare.
+ * An address in the groups of four that every screen breaks an address into, so Lensly and Lumio break it in the same places. Rows of five groups, as the
+ * design has them; a narrower width takes fewer per row. A line breaks only between two groups. The `0x` of an EVM address leads the first line in ink3,
+ * and the first and last groups are bold ink, because that is where people compare.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AddressGrid(address: String, modifier: Modifier = Modifier) {
     val palette = LocalClearAirPalette.current
     val prefix = if (address.startsWith("0x")) "0x" else ""
     val groups = address.removePrefix(prefix).chunked(ADDRESS_GROUP)
     val style = ClearAirType.rowValue.copy(fontSize = 16.sp, lineHeight = 25.sp)
-    // Each group is one item of a flow, so a line breaks only between groups and never inside one (#1972).
-    FlowRow(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-        if (prefix.isNotEmpty()) {
-            Text(text = prefix, style = style, color = palette.ink3)
-        }
-        groups.forEachIndexed { index, group ->
-            val edge = index == 0 || index == groups.lastIndex
-            Text(
-                text = group,
-                style = if (edge) style.copy(fontWeight = FontWeight.Bold) else style,
-                color = if (edge) palette.ink else palette.ink2,
-            )
+    val edgeStyle = style.copy(fontWeight = FontWeight.Bold)
+    val measurer = rememberTextMeasurer()
+    val gap = 11.dp
+    // A line holds up to five whole groups, and fewer when the width beside the prefix's column takes no more (#1972). A line breaks only between groups,
+    // and a later line starts with a transparent prefix of the same width, so its groups line up under the first line's.
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val gapPx = with(LocalDensity.current) { gap.toPx() }
+        val groupPx = maxOf(measurer.measure("0000", style).size.width, measurer.measure("0000", edgeStyle).size.width).toFloat()
+        val slotPx = if (prefix.isEmpty()) 0f else measurer.measure(prefix, style).size.width + gapPx
+        val fits = floor((constraints.maxWidth - slotPx + gapPx) / (groupPx + gapPx)).toInt()
+        val perLine = min(GRID_COLUMNS, max(1, fits))
+        Column {
+            groups.chunked(perLine).forEachIndexed { lineIndex, line ->
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    if (prefix.isNotEmpty()) {
+                        Text(text = prefix, style = style, color = if (lineIndex == 0) palette.ink3 else Color.Transparent)
+                    }
+                    line.forEachIndexed { column, group ->
+                        val edge = lineIndex * perLine + column == 0 || lineIndex * perLine + column == groups.lastIndex
+                        Text(
+                            text = group,
+                            style = if (edge) edgeStyle else style,
+                            color = if (edge) palette.ink else palette.ink2,
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
 private const val ADDRESS_GROUP = 4
+private const val GRID_COLUMNS = 5
 
 /**
  * The Show to Lensly page, step 4 of 5: the request as an animated code on a white card, so it reads in either theme, with the words that say the
