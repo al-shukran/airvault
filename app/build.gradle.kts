@@ -131,6 +131,7 @@ androidComponents {
             // what makes :app:connectedBenchmarkAndroidTest and :app:assembleBenchmarkAndroidTest exist at all.
             variantBuilder.enableAndroidTest = true
             // Release-like builds cannot be profiled; the benchmark runner needs this to collect timings.
+            // Test builds only: never install a benchmark APK on a phone that holds real keys (#1918).
             variantBuilder.profileable = true
         }
     }
