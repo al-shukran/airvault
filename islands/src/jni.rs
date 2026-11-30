@@ -262,6 +262,10 @@ unsafe fn copy_ints(env: *mut c_void, array: *mut c_void) -> Option<Vec<u32>> {
     let length = function::<ArrayLengthFn>(env, GET_ARRAY_LENGTH)(env, array);
     let mut elements = vec![0i32; usize::try_from(length).ok()?];
     function::<IntArrayRegionFn>(env, GET_INT_ARRAY_REGION)(env, array, 0, length, elements.as_mut_ptr());
+    // A pending exception means the copy is not trustworthy (a bad reference or region), so the caller refuses the input.
+    if function::<ExceptionCheckFn>(env, EXCEPTION_CHECK)(env) != 0 {
+        return None;
+    }
     Some(elements.into_iter().map(|element| element as u32).collect())
 }
 
@@ -452,4 +456,50 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_registrySha
     let verdict = crate::registry::check_shared(&words);
     set_longs(env, at, &verdict.at.map(|location| location as i64));
     verdict.rule as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    thread_local! {
+        /// Whether the next region copy of the fake JVM raises an exception.
+        static RAISE: Cell<bool> = const { Cell::new(false) };
+        /// Whether an exception is pending in the fake JVM.
+        static PENDING: Cell<bool> = const { Cell::new(false) };
+    }
+
+    unsafe extern "system" fn length_of_two(_env: *mut c_void, _array: *mut c_void) -> i32 {
+        2
+    }
+
+    /// Fills the buffer, then leaves an exception pending when `RAISE` is set, as a failing JVM copy does.
+    unsafe extern "system" fn region_copy(_env: *mut c_void, _array: *mut c_void, _start: i32, _len: i32, buffer: *mut i32) {
+        *buffer = 7;
+        *buffer.add(1) = 9;
+        let raise = RAISE.with(|raise| raise.get());
+        PENDING.with(|pending| pending.set(raise));
+    }
+
+    unsafe extern "system" fn exception_check(_env: *mut c_void) -> u8 {
+        PENDING.with(|pending| pending.get()) as u8
+    }
+
+    #[test]
+    fn copy_ints_refuses_when_the_region_copy_leaves_an_exception_pending() {
+        let mut table = vec![std::ptr::null::<c_void>(); EXCEPTION_CHECK + 1];
+        table[GET_ARRAY_LENGTH] = length_of_two as *const c_void;
+        table[GET_INT_ARRAY_REGION] = region_copy as *const c_void;
+        table[EXCEPTION_CHECK] = exception_check as *const c_void;
+        let table_ptr = table.as_ptr();
+        let env = std::ptr::addr_of!(table_ptr) as *mut c_void;
+        let array = std::ptr::NonNull::<c_void>::dangling().as_ptr();
+
+        RAISE.with(|raise| raise.set(false));
+        assert_eq!(unsafe { copy_ints(env, array) }, Some(vec![7, 9]));
+
+        RAISE.with(|raise| raise.set(true));
+        assert_eq!(unsafe { copy_ints(env, array) }, None);
+    }
 }
