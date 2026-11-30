@@ -337,9 +337,8 @@ class Vault constructor(
     /**
      * Opens the real vault from its Vault Key, for Lumio's biometric unlock, which keeps that key sealed under a biometric key (see
      * [BiometricUnlock]), and the [side] it was made on (see [VaultSession.side]). The key must name a slot of this vault's key file, or nothing opens and the result is null. A key file that names the key in both of its slots is damaged, and it is erased. No password is
-     * checked, so no try is counted. An open clears the count of wrong passwords, as the right App Password does, so wrong tries made
-     * while the owner only uses biometric unlock do not pile up toward the erase. The session takes its own copy of [vaultKey], and the
-     * caller zeroes its own.
+     * checked, so no try is counted. An open leaves the count of wrong passwords and any tamper lock as they are: only a right App
+     * Password clears them. The session takes its own copy of [vaultKey], and the caller zeroes its own.
      */
     suspend fun unlockWithVaultKey(vaultKey: ByteArray, side: Int): VaultSession? =
         withContext(Dispatchers.IO) {
@@ -371,10 +370,6 @@ class Vault constructor(
                 if (VaultKeyFile.ownerCount(contents, vaultKey) > 1) {
                     eraseLocked()
                     return@withLock null
-                }
-                // A state that does not verify is left for the next password try, which erases the vault (FailureDelay threat 15).
-                bestEffort {
-                    if (state != null && state.failures > 0 && !FailureDelay.unverified(state)) store.recordSuccess(state, clock)
                 }
                 openSessionLocked(vaultKey, side, finishPromotion = false)
             }

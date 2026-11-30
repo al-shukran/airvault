@@ -220,7 +220,7 @@ class BiometricUnlockTest {
     }
 
     @Test
-    fun aBiometricUnlockClearsTheWrongPasswordCount() {
+    fun aBiometricUnlockKeepsTheWrongPasswordCount() {
         val session = openApp()
         assertTrue(runBlocking { unlock.enable(session) })
         session.close()
@@ -229,6 +229,27 @@ class BiometricUnlockTest {
 
         assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session.close()
 
+        assertEquals(1, vault.failureCountForTesting())
+    }
+
+    @Test
+    fun aTamperLockSurvivesABiometricUnlockAndAPasswordUnlockClearsIt() {
+        val session = openApp()
+        assertTrue(runBlocking { unlock.enable(session) })
+        session.close()
+        assertEquals(UnlockResult.Rejected, runBlocking { vault.unlock(WRONG.toCharArray()) })
+        // Damage the primary copy of the wrong-try record. Its backup still verifies, so the vault locks as tampered.
+        val primary = File(layout.root, FailureStore.PRIMARY_FILE_NAME)
+        primary.writeBytes(primary.readBytes().also { it[it.lastIndex] = (it.last().toInt() xor 0x01).toByte() })
+
+        assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session.close()
+
+        // The lock still holds after the biometric unlock: a password try is refused during the wait.
+        assertEquals(1, vault.failureCountForTesting())
+        assertEquals(UnlockResult.Rejected, runBlocking { vault.unlock(APP.toCharArray()) })
+        // The wait ends, and a right App Password clears the lock and the count.
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(APP.toCharArray()) }).session.close()
         assertEquals(0, vault.failureCountForTesting())
     }
 
