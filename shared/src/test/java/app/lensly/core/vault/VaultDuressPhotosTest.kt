@@ -440,6 +440,37 @@ class VaultDuressPhotosTest {
     }
 
     @Test
+    fun aNewDuressPasswordWhoseOwnPhotoKeyCannotBeMadeIsNotEnabledAndLeavesNoMark() {
+        val session = unlocked(APP)
+        session.createWallet()
+        shoot()
+        // Duress Password A is set and its copies never finish, so the real vault keeps A's mark.
+        photoCopiesKilledForTesting = true
+        try {
+            assertEquals(DuressResult.Enabled, runBlocking { vault.setDuress(session, DURESS.toCharArray()) { it.createWallet() } })
+            awaitSealer()
+        } finally {
+            photoCopiesKilledForTesting = false
+        }
+        assertNotNull(session.photoCopiesPending(), "the real vault holds A's mark")
+
+        // B's own photo key cannot be made, so B is not enabled, and A's mark goes with the failed setup.
+        photoKeyHookForTesting = { throw IOException("forced") }
+        try {
+            assertEquals(DuressResult.Failed, runBlocking { vault.setDuress(session, DURESS_TWO.toCharArray()) { it.createWallet() } })
+        } finally {
+            photoKeyHookForTesting = null
+        }
+        awaitSealer()
+        assertNull(session.photoCopiesPending(), "no mark for A remains")
+        session.close()
+
+        val opened = runBlocking { vault.unlock(DURESS_TWO.toCharArray()) }
+        assertTrue(opened !is UnlockResult.Unlocked, "the failed Duress Password opens nothing")
+        unlocked(APP).close()
+    }
+
+    @Test
     fun aWipeStopsTheQueuedCopiesAtOnceAndZeroesTheirKeys() {
         val session = unlocked(APP)
         session.createWallet()
