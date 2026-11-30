@@ -61,9 +61,9 @@ Each invariant holds for every input.
 
 ### Verification Criteria
 
-- Every POST and INV that Kani proves reports VERIFIED over its domain, or is proved by the composition of such harnesses that the Traceability table names. The exact ceilings (POST-5 and POST-6) are not machine-checked: no Kani harness for them is in the repository, and the machine-check attempt of 2026-11-30 timed out (see Verification Method), so differential tests test them, and INV-5 and INV-6 rest on their lower bounds.
-- POST-5 and POST-6 are two bounds each. From below, `t·v ≥ 10·f`, and from above, `t·v < 10·f + v`, which is `(t − 1)·v < 10·f`. Together they determine `t` as the ceiling. The island is the quotient-and-remainder form of the ceiling, and no Kani harness for either bound or for the formula is in the repository. `shown_tenths_equal_exact_ceilings_over_seeded_samples` checks the formula, and so both bounds, on 200,000 seeded samples of the money domain and its edges. That is tested, not machine-checked.
-- INV-5 follows from `mask_equals_spec_for_all_inputs`, the lower bound of POST-5 (tested, not machine-checked) and the gap lemma `shown_rate_gap_times_size_is_nonnegative` (proved). When the rate warns, `v > 0` and `f > r·v`. Outside `D_rate` the shown rate is `i64::MAX`, above `10·r`. Inside it, suppose `t ≤ 10·r`. The gap lemma gives `(10·r − t)·v ≥ 0`, so `t·v ≤ 10·r·v`; the lower bound gives `10·f ≤ t·v`, so `10·f ≤ 10·r·v`, which contradicts `f > r·v`. INV-6 is the same with `100·f > s·p`, `1000·f`, `10·s`, `shown_share_gap_times_amount_is_nonnegative` (proved) and the lower bound of POST-6 (tested). `warned_fees_show_above_their_limits_over_seeded_samples` checks INV-5 and INV-6 directly, at the limits.
+- Every POST and INV that Kani proves reports VERIFIED over its domain, or is proved by the composition of such harnesses, and of the Lean theorems of `islands/lean/Ceilings.lean`, that the Traceability table names.
+- POST-5 and POST-6 are two bounds each. From below, `t·v ≥ 10·f`, and from above, `t·v < 10·f + v`, which is `(t − 1)·v < 10·f`. Together they determine `t` as the ceiling: if `q₁ < q₂` both met them, `q₂·v ≥ q₁·v + v ≥ 10·f + v`. They are proved in two parts (see [The Exact Ceilings](#the-exact-ceilings)): Kani proves `shown_rate_is_the_exact_ceiling` and `shown_share_is_the_exact_ceiling` with `ceil_div` replaced by its specification, and Lean proves that `ceil_div` meets that specification for every input.
+- INV-5 follows from `mask_equals_spec_for_all_inputs`, the lower bound of POST-5 (proved) and the gap lemma `shown_rate_gap_times_size_is_nonnegative` (proved). When the rate warns, `v > 0` and `f > r·v`. Outside `D_rate` the shown rate is `i64::MAX`, above `10·r`. Inside it, suppose `t ≤ 10·r`. The gap lemma gives `(10·r − t)·v ≥ 0`, so `t·v ≤ 10·r·v`; the lower bound gives `10·f ≤ t·v`, so `10·f ≤ 10·r·v`, which contradicts `f > r·v`. INV-6 is the same with `100·f > s·p`, `1000·f`, `10·s`, `shown_share_gap_times_amount_is_nonnegative` (proved) and the lower bound of POST-6 (proved). `warned_fees_show_above_their_limits_over_seeded_samples` checks INV-5 and INV-6 directly, at the limits.
 - INV-4 is proved from `mask_equals_spec_for_all_inputs` and the two lemmas `rate_limit_product_monotone` and `share_limit_product_monotone`. For `v > 0` and `r₁ ≤ r₂`, `(r₂ − r₁)·v ≥ 0`, so `r₁·v ≤ r₂·v`; for `paid > 0` and `s₁ ≤ s₂`, `s₁·paid ≤ s₂·paid`. If the rate warns at `(r₂, v, f)`, then `f > r₂·v ≥ r₁·v`, so it warns at `(r₁, v, f)`. The share is the same with `100·f`. Each lemma has one product, and each premise is the condition the rule already requires (`vsize > 0`, `paid > 0`).
 - POST-7 is proved by `tenths_fail_closed_outside_the_money_domain`.
 - The assumptions are the premises of the statements and no others. The exact-ceiling statements and the key-link lemmas assume their domains (`D_rate`, `D_share`, and the parsed ranges of `r` and `s`). The INV-4 lemmas assume `r₁ ≤ r₂` (or `s₁ ≤ s₂`) and `v > 0` (or `paid > 0`). INV-3 assumes its ordering premise. The warnings harnesses assume nothing.
@@ -72,12 +72,21 @@ Each invariant holds for every input.
 
 ### Verification Method
 
-- Kani bit-precise bounded model checking. The island has no loops, so the check is complete over each harness's domain, not sampled.
+- Kani bit-precise bounded model checking. The island has no loops, so the check is complete over each harness's domain, not sampled. The two divisions (`ceil_div` and `lamports_rounded_up`) are proved in Lean 4 instead, and Kani replaces them by their specification (see The Exact Ceilings).
 - The PR gate (the `kani` step of pr-ok, `ci.yml`) runs every harness. Each one takes under 80 seconds on the branch, and the gate runs them in about five minutes. A harness that takes longer than 3 minutes goes to the nightly run, listed in `islands/kani-nightly.txt` (#1820). A harness that does not finish in 60 minutes is dropped, and its property is tested, not machine-checked (see Traceability).
 - A first INV-4 harness related two 128-bit products and did not finish in over 30 minutes (#1811), so each lemma now has one product. The domains above keep every product in u64, and each bound is one product or one division.
-- Command: `cd islands && cargo kani`. CI: the pr-ok step `kani`, which runs when `islands/` changes.
+- Command: `cd islands && cargo kani`, and `cd islands && lean lean/Ceilings.lean` with Lean 4.35.0. CI: the pr-ok steps `lean` and `kani`, which run when `islands/` changes, and the nightly `kani` job.
 - Supporting evidence, which is not proof: the island's differential tests `shown_tenths_equal_exact_ceilings_over_seeded_samples` (the formula, so POST-5 and POST-6) and `warned_fees_show_above_their_limits_over_seeded_samples` (INV-5 and INV-6); `BtcFeeThresholdsTest` (including the #1807 cases), `BtcFeeDisplayTest` (the text for a share of 10.04 per cent and a rate of 200.007 sat/vB), `BtcFeeWarningsDifferentialTest` (200,000 random inputs against BigInteger), and the review tests of `BitcoinReviewTest`.
-- Machine-check attempt, 2026-11-30, for the exact ceilings (POST-5 and POST-6) and the priority-fee ceiling (SOL-POST-2). The bounds were written as division-free statements over the money domain and its widths, and checked with CaDiCaL and Kissat under a 20-minute cap. Every full-domain harness timed out. Even the bare identity `(n/d)*d + n%d == n` timed out at Bitcoin widths (n < 2^55, d < 2^20), while the 16-bit and 8-bit versions verified in 67 s, so the divider circuit is the limit. Bitwuzla, in Kani 0.68, returned VERIFICATION FAILED with 0 failed checks; that is a backend error, not a verdict. Both ceilings therefore stay tested, not machine-checked.
+- Why the divisions are not proved in Kani: every attempt to check a ceiling through CBMC's divider timed out. Division-free statements of the bounds over the money domain timed out under CaDiCaL and Kissat (20-minute cap); even the bare identity `(n/d)*d + n%d == n` timed out at Bitcoin widths (n < 2^55, d < 2^20), while the 16-bit and 8-bit versions verified in 67 s. Function contracts for `ceil_div` (u64) and `lamports_rounded_up` (u128) timed out under CaDiCaL and Kissat (20 minutes each) and the u64 contract also timed out under Z3 5.4.1 through CBMC's SMT back end (25-minute cap). Bitwuzla, in Kani 0.68, returned VERIFICATION FAILED with 0 failed checks, which is a back-end error, not a verdict.
+
+#### The Exact Ceilings
+
+POST-5, POST-6 and SOL-POST-2 are each proved in two parts.
+
+1. Kani proves the caller with the division replaced by its specification. `ceil_div_spec` (in `fee.rs`) checks `d ≥ 1` at the call and returns some u64 `q` with `n ≤ q·d < n + d`, in u128, where neither side wraps. `lamports_rounded_up_spec` (in `solana_fee.rs`) checks `x ≤ 2^128 − 1 − 10⁶` at the call and returns some u128 `q` whose checked product `q·10⁶` does not overflow and satisfies `x ≤ q·10⁶ < x + 10⁶`. Over every input of the harness's domain, Kani then proves the property: the dividend is computed without overflow, the shown i64 is not negative, and it meets both bounds (Bitcoin); or the priority fee is the cap above `u64::MAX·10⁶` micro-lamports and meets both bounds at or below it (Solana).
+2. Lean proves that the division meets that specification. `islands/lean/Ceilings.lean` transcribes `ceil_div` into Lean's `UInt64` and `lamports_rounded_up` into `BitVec 128`, and proves, for every input (every u64 `n` and `d ≥ 1`; every u128 `x`): the `+` of the body never wraps, so the Rust never panics (`ceil_div_never_wraps`, `lamports_rounded_up_never_wraps`), and the result `q` satisfies `n ≤ q·d < n + d` (`ceil_div_is_the_ceiling`, `lamports_rounded_up_is_the_ceiling`). The theorems use only Lean's three standard axioms (`propext`, `Classical.choice`, `Quot.sound`), and the file is checked with `set_option warningAsError true`, so a `sorry` fails it. Its last command reads `src/fee.rs` and `src/solana_fee.rs` and fails when they no longer contain the transcribed lines verbatim.
+
+The composition: the value that the real function returns satisfies the specification (part 2), and the call meets the stub's precondition (part 1 checks it; for Solana, `units·price ≤ (2^64 − 1)^2`, below the bound, and then the real `q·10⁶ < x + 10⁶ < 2^128`, so its checked product does not overflow). So every run of the real code is one of the runs that Kani checked with the stub, and the property holds for it. The specification has exactly one solution, so the stub admits nothing else.
 
 ### Traceability
 
@@ -91,16 +100,12 @@ Times are the CBMC verification times measured locally on the branch, with a 60-
 | INV-2 | `on_limit_never_warns` | PR gate | 69 s |
 | INV-3 | `monotone_in_fee` | PR gate | 65 s |
 | INV-4 | `rate_limit_product_monotone` and `share_limit_product_monotone`, with `mask_equals_spec_for_all_inputs` | PR gate | 0.7 s and 0.7 s |
-| POST-5, the formula | `shown_tenths_equal_exact_ceilings_over_seeded_samples` (differential test, `islands/src/fee.rs`) | dropped: tested, not machine-checked | - |
-| POST-5, from below | the same test | dropped: tested, not machine-checked | - |
-| POST-5, from above | the same test | dropped: tested, not machine-checked | - |
-| POST-6, the formula | the same test (its share half) | dropped: tested, not machine-checked | - |
-| POST-6, from below | the same test (its share half) | dropped: tested, not machine-checked | - |
-| POST-6, from above | the same test (its share half) | dropped: tested, not machine-checked | - |
+| POST-5, both bounds | `shown_rate_is_the_exact_ceiling`, with `ceil_div_is_the_ceiling` and `ceil_div_never_wraps` (Lean, `islands/lean/Ceilings.lean`) | PR gate (Kani and Lean) | 19 s |
+| POST-6, both bounds | `shown_share_is_the_exact_ceiling`, with the same Lean theorems | PR gate (Kani and Lean) | 30 s |
+| `ceil_div` meets its specification | `ceil_div_is_the_ceiling` and `ceil_div_never_wraps` (Lean) | PR gate (`lean`) | under 1 s for the file |
 | POST-7 | `tenths_fail_closed_outside_the_money_domain` | PR gate | 0.3 s |
-| INV-5 | `shown_rate_gap_times_size_is_nonnegative` (0.9 s), with the lower bound of POST-5 | dropped: tested, not machine-checked | - |
-| INV-6 | `shown_share_gap_times_amount_is_nonnegative` (0.9 s), with the lower bound of POST-6 | dropped: tested, not machine-checked | - |
-| INV-5 and INV-6, at the limits | `warned_fees_show_above_their_limits_over_seeded_samples` (differential test) | dropped: tested, not machine-checked | - |
+| INV-5 | `shown_rate_gap_times_size_is_nonnegative` (0.9 s), with `mask_equals_spec_for_all_inputs` and the lower bound of POST-5 | PR gate | - |
+| INV-6 | `shown_share_gap_times_amount_is_nonnegative` (0.9 s), with `mask_equals_spec_for_all_inputs` and the lower bound of POST-6 | PR gate | - |
 
 ### Assumptions
 
@@ -113,7 +118,8 @@ Times are the CBMC verification times measured locally on the branch, with a 60-
 
 The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds one entry of its own:
 
-- the Kotlin mapping of the bits and the tenths to `BtcWarning` and to text (tested, not proved).
+- the Kotlin mapping of the bits and the tenths to `BtcWarning` and to text (tested, not proved);
+- for POST-5, POST-6 and SOL-POST-2: the Lean 4.35.0 kernel and elaborator, Kani's stubbing (`kani::stub`), and the transcription in `islands/lean/Ceilings.lean`: that Rust's `/`, `%` and non-wrapping `+` on u64 and u128 are those of Lean's `UInt64` and `BitVec 128`, and that `u64::from` and `u128::from` of a `bool` are 1 for true and 0 for false. The file pins the transcribed Rust text, so a change to it fails the check.
 
 ### Out of Scope
 
@@ -122,7 +128,7 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 ### Status
 
-Proved for POST-1 to POST-4, POST-7, and INV-1 to INV-4 (INV-4 from its two lemmas). Tested, not machine-checked: the exact ceilings POST-5 and POST-6, and with them INV-5 and INV-6. No Kani harness for them is in the repository, and the machine-check attempt of 2026-11-30 timed out (see Verification Method). The `kani` step of the `ci` workflow reruns the PR-gate proofs on every change to `islands/`: [ci workflow runs](https://github.com/al-shukran/airvault/actions/workflows/ci.yml).
+Proved for POST-1 to POST-7 and INV-1 to INV-6: INV-4 from its two lemmas, the exact ceilings POST-5 and POST-6 by Kani with the Lean proof of `ceil_div` (see The Exact Ceilings), and INV-5 and INV-6 from their lower bounds and gap lemmas. The `lean` and `kani` steps of the `ci` workflow rerun the PR-gate proofs on every change to `islands/`: [ci workflow runs](https://github.com/al-shukran/airvault/actions/workflows/ci.yml).
 
 Fixed by this proof:
 
@@ -135,7 +141,7 @@ Fixed by this proof:
 
 ### Purpose
 
-The Solana review shows its base fee, its priority fee and its max fee, the most the transaction can cost in fees. The three are computed by the island in `islands/src/solana_fee.rs`, so P1 is proved for them, and P2 is proved for the base fee and tested for the priority fee and the max fee that includes it. P4 does not apply: a Solana fee has no limit to warn about.
+The Solana review shows its base fee, its priority fee and its max fee, the most the transaction can cost in fees. The three are computed by the island in `islands/src/solana_fee.rs`, so P1 and P2 are proved for them. P4 does not apply: a Solana fee has no limit to warn about.
 
 ### State
 
@@ -157,10 +163,10 @@ The Solana review shows its base fee, its priority fee and its max fee, the most
 
 ### Verification Criteria and Method
 
-- Every SOL-POST and SOL-INV that Kani proves reports VERIFIED over all inputs, or is proved by the composition that the Traceability table names. SOL-POST-2 is not machine-checked: no Kani harness for it is in the repository, and the attempt of 2026-11-30 timed out (see FS-658-BTC Verification Method), so a differential test tests it, and the priority term of SOL-POST-3 and SOL-INV-2 rest on it. No harness assumes anything.
+- Every SOL-POST and SOL-INV that Kani proves reports VERIFIED over all inputs, or is proved by the composition that the Traceability table names. SOL-POST-2 is proved in two parts, as POST-5 is (see FS-658-BTC, The Exact Ceilings): `priority_fee_is_the_capped_exact_ceiling` replaces `lamports_rounded_up` by its specification, and Lean proves `lamports_rounded_up_is_the_ceiling` and `lamports_rounded_up_never_wraps` for every u128. No harness assumes anything but the stub's specification.
 - SOL-POST-3 is the composition of SOL-POST-1, SOL-POST-2 and `capped_parts_add_to_the_capped_sum`. `max_fee` is the saturating sum of `base_fee` and `priority_fee`, both capped, and the lemma shows that this is `min(x + y, u64::MAX)` for the exact `x = s·l` and `y = ⌈u·m / 10⁶⌉`.
 - SOL-INV-2 is the composition of the three monotone steps. `s·l` rises with `s` and with `l`, and `u·m` rises with `u` and with `m`, since the factors are non-negative and the products do not wrap. The ceiling does not fall as its dividend rises: if `x₁ ≤ x₂` and `P₁ = ⌈x₁ / 10⁶⌉ ≥ P₂ + 1`, where `P₂ = ⌈x₂ / 10⁶⌉`, then `P₁·10⁶ ≥ x₂ + 10⁶ ≥ x₁ + 10⁶`, which contradicts `P₁·10⁶ < x₁ + 10⁶` (SOL-POST-2, from above). The capped sum rises with each part.
-- Command: `cd islands && cargo kani`, as for FS-658-BTC.
+- Command: `cd islands && cargo kani` and `cd islands && lean lean/Ceilings.lean`, as for FS-658-BTC.
 
 ### Traceability
 
@@ -169,11 +175,10 @@ Times as for FS-658-BTC.
 | Item | Harness | Tier | Time |
 | :--- | :--- | :--- | :--- |
 | SOL-POST-1 | `base_fee_is_the_capped_product` | PR gate | 74 s |
-| SOL-POST-2, from below | `priority_fee_equals_the_exact_capped_ceiling_over_seeded_samples` (differential test, `islands/src/solana_fee.rs`) | dropped: tested, not machine-checked | - |
-| SOL-POST-2, from above | the same test | dropped: tested, not machine-checked | - |
-| SOL-POST-3 | `capped_parts_add_to_the_capped_sum`, with SOL-POST-1 and SOL-POST-2 | PR gate for the capped sum; the priority term is tested | 0.3 s |
+| SOL-POST-2, both bounds and the cap | `priority_fee_is_the_capped_exact_ceiling`, with `lamports_rounded_up_is_the_ceiling` and `lamports_rounded_up_never_wraps` (Lean, `islands/lean/Ceilings.lean`) | PR gate (Kani and Lean) | 38 s |
+| SOL-POST-3 | `capped_parts_add_to_the_capped_sum`, with SOL-POST-1 and SOL-POST-2 | PR gate | 0.3 s |
 | SOL-INV-1 | `fees_never_panic_or_overflow` | PR gate | 11 s |
-| SOL-INV-2 | SOL-POST-1 and SOL-POST-2 (from above, tested), with the monotone steps above | dropped: tested, not machine-checked | - |
+| SOL-INV-2 | SOL-POST-1 and SOL-POST-2, with the monotone steps above | as SOL-POST-2 | - |
 
 ### Assumptions
 
@@ -188,7 +193,7 @@ Times as for FS-658-BTC.
 
 ### Status
 
-Proved for SOL-POST-1, the capped sum of SOL-POST-3, and SOL-INV-1, with the tiers of the Traceability table. SOL-POST-2, the exact priority fee, is tested, not machine-checked, and SOL-INV-2 rests on it, so P2 for the priority fee is tested. P4 does not apply: there are no Solana fee limits. P3 is out of scope, as for every chain.
+Proved for SOL-POST-1 to SOL-POST-3 and SOL-INV-1 and SOL-INV-2, with the tiers of the Traceability table. SOL-POST-2, the exact priority fee, is proved by Kani with the Lean proof of `lamports_rounded_up`, so P2 for the priority fee is proved. P4 does not apply: there are no Solana fee limits. P3 is out of scope, as for every chain.
 
 ## FS-658-EVM EVM Fee
 
