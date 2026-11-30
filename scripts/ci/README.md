@@ -71,9 +71,9 @@ Runs that never start a job:
   properties, every `*.gradle.kts`, `settings.gradle.kts` and `gradle.properties`. A miss resolves online and saves the key at the
   end of a green job, so a pull request that changes the dependency files saves its own key, which `cache-cleanup.yml` deletes when
   the pull request closes.
-- `bc-master` holds `~/.gradle/caches/build-cache-1`. Only a push to master saves it, even when a step fails. GitHub cache entries
-  cannot be overwritten, so the push deletes the key and saves it again. Master pushes queue in one concurrency group, so no two of
-  them replace the key at once. A pull request restores the key and saves nothing. A master push saves only the entries its run
+- `bc-master-<run id>` entries hold `~/.gradle/caches/build-cache-1`. Only a push to master saves one, even when a step fails. A pull
+  request and a push restore the newest `bc-master-` entry (restore-keys), and a pull request saves nothing. The scheduled
+  `prune-build-cache` job of `nightly.yml` deletes all but the newest entry, the only job with `actions: write`. A master push saves only the entries its run
   read or stored (`prune-build-cache.sh`: every entry gets an access time of 1970 after the restore, and the entries not read since
   are deleted before the save). Unpruned, an entry grew to 2.3 GB in two days (#1115).
 - GitHub evicts least recently used entries over 10 GB per repository. After an eviction the next run compiles cold, which is
