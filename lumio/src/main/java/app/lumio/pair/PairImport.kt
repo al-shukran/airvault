@@ -57,7 +57,8 @@ object PairImport {
         Networks.ALGORAND to MAX_ALGORAND_ACCOUNTS,
     )
 
-    private const val NOT_A_PAIRING = "This is not a pairing code from Lensly."
+    /** The refusal of a code that is not a pairing of Lensly, shown for every such code, including one whose check fails unexpectedly. */
+    internal const val NOT_A_PAIRING = "This is not a pairing code from Lensly."
     private const val NO_ACCOUNTS = "The code holds no account key."
     private const val NOT_IN_SCOPE = "The code's key is not a key of its chain: its path is outside the key scopes of the chain."
     private const val NOT_WATCH_ONLY = "The code's key does not match its chain: a chain code is for watch-only extended keys only."
@@ -87,7 +88,7 @@ object PairImport {
         PairingCodec.UR_TYPE -> checked(ur)
         // A seed is private material, whatever the owner meant to export, so it gets the private-key refusal.
         "crypto-seed" -> throw PairingRefusal(PRIVATE_KEY_REFUSAL)
-        else -> throw PairingRefusal("$NOT_A_PAIRING ur:${ur.type} is not supported.")
+        else -> throw PairingRefusal("$NOT_A_PAIRING The code type is not supported.")
     }
 
     private fun checked(ur: UR): PairingPayload {

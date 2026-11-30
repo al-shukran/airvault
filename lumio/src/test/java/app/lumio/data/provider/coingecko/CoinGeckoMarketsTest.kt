@@ -75,6 +75,17 @@ class CoinGeckoMarketsTest {
     }
 
     @Test
+    fun aCoinWhoseLogoIsOnAnotherHostIsKeptWithNoLogo() {
+        server.enqueue(
+            MockResponse.Builder().body(
+                """[{"id":"evil","symbol":"e","name":"Evil","image":"https://evil.example/large/x.png","market_cap_rank":2}]""",
+            ).build(),
+        )
+
+        assertEquals(listOf(MarketCoin("evil", "Evil", "e", 2, null)), call(TopCoins()).coins)
+    }
+
+    @Test
     fun theDirectoryKeysEachContractByItsNetworkAndDropsNetworksWithNoChainId() {
         server.enqueue(
             MockResponse.Builder().body(
@@ -114,5 +125,24 @@ class CoinGeckoMarketsTest {
         assertEquals("/api/v3/coins/list", list.encodedPath)
         assertEquals("true", list.queryParameter("include_platform"))
         assertEquals(1, charges.get())
+    }
+
+    @Test
+    fun aPlatformIsMappedToItsNetworkByTheBundledTableNotByItsChainIdentifier() {
+        server.enqueue(
+            MockResponse.Builder().body(
+                """[{"id":"ethereum","chain_identifier":56},{"id":"base","chain_identifier":1},{"id":"unknown-chain","chain_identifier":1}]""",
+            ).build(),
+        )
+        server.enqueue(
+            MockResponse.Builder().body(
+                """[{"id":"wrapped","symbol":"w","name":"Wrapped","platforms":{"ethereum":"0xaaa","base":"0xbbb","unknown-chain":"0xccc"}}]""",
+            ).build(),
+        )
+
+        assertEquals(
+            listOf(DirectoryCoin("wrapped", "Wrapped", "w", mapOf("eip155:1" to "0xaaa", "eip155:8453" to "0xbbb"))),
+            call(CoinDirectoryRead()).coins,
+        )
     }
 }
