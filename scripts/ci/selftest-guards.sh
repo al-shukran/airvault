@@ -1293,6 +1293,33 @@ key_tree 'app/src/main/java/app/lensly/app/A.kt'
 key_source app/src/main/java/app/lensly/app/A.kt 'fun a(keys: KeyAccess, p: Path) = keys.withPrivateKey(c, p) { it }'
 expect_error_naming "an entry with no reason" scripts/ci/key-access-callers.txt "$key_callers" "$work/tree"
 expect_pass "the repository sources" "$key_callers"
+# --- check-key-access-callers.sh (#2001, #2004): signing types in every form under chains/, string literal contents, return types.
+key_fail "fr.acinq PrivateKey as a fully qualified name under chains" chains/bitcoin/signer/src/main/kotlin/app/lensly/core/btc/K1.kt 'fun k1(d: ByteArray) = fr.acinq.bitcoin.PrivateKey(d).value'
+key_fail "fr.acinq PrivateKey as an explicit import under chains" chains/bitcoin/signer/src/main/kotlin/app/lensly/core/btc/K2.kt $'import fr.acinq.bitcoin.PrivateKey\nfun k2(d: ByteArray) = PrivateKey(d).value'
+key_fail "fr.acinq PrivateKey through a wildcard import under chains" chains/bitcoin/signer/src/main/kotlin/app/lensly/core/btc/K3.kt $'import fr.acinq.bitcoin.*\nfun k3(d: ByteArray) = PrivateKey(d).value'
+key_fail "fr.acinq PrivateKey as an alias under chains" chains/bitcoin/signer/src/main/kotlin/app/lensly/core/btc/K4.kt $'import fr.acinq.bitcoin.PrivateKey as PK\nfun k4(d: ByteArray) = PK(d).value'
+key_fail "java.security Signature as a fully qualified name under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/K5.kt 'fun k5(d: ByteArray) = java.security.Signature.getInstance("SHA256withECDSA")'
+key_fail "java.security Signature as an explicit import under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/K6.kt $'import java.security.Signature\nfun k6() = Signature.getInstance("SHA256withECDSA")'
+key_fail "java.security Signature through a wildcard import under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/K7.kt $'import java.security.*\nfun k7() = Signature.getInstance("SHA256withECDSA")'
+key_fail "java.security Signature as an alias under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/K8.kt $'import java.security.Signature as JS\nfun k8() = JS.getInstance("SHA256withECDSA")'
+key_fail "KeyPairGenerator as a fully qualified name under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/K9.kt 'fun k9() = java.security.KeyPairGenerator.getInstance("EC")'
+key_fail "KeyPairGenerator as an explicit import under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/K10.kt $'import java.security.KeyPairGenerator\nfun k10() = KeyPairGenerator.getInstance("EC")'
+key_fail "KeyPairGenerator through a wildcard import under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/K11.kt $'import java.security.*\nfun k11() = KeyPairGenerator.getInstance("EC")'
+key_fail "KeyPairGenerator as an alias under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/K12.kt $'import java.security.KeyPairGenerator as KPG\nfun k12() = KPG.getInstance("EC")'
+key_rule chain-key-type chains/evm/signer/src/main/kotlin/app/lensly/core/evm/K13.kt 'fun k13(d: ByteArray) = PrivateKey(d)'
+key_fail "a wildcard java.security import under chains with no key type used" chains/solana/signer/src/main/kotlin/app/lensly/core/sol/K14.kt $'import java.security.*\nfun k14() = 1'
+key_fail "a wildcard javax.crypto import under chains" chains/solana/signer/src/main/kotlin/app/lensly/core/sol/K15.kt $'import javax.crypto.*\nfun k15() = 1'
+key_pass "MessageDigest imported under chains" chains/solana/common/src/main/kotlin/app/lensly/core/sol/Digest.kt $'import java.security.MessageDigest\nfun digest(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b)'
+key_pass "a string literal naming Signature under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/Ui.kt 'val title = "Signature Deadline"'
+key_pass "a raw string literal naming Signature under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/Ui2.kt 'val raw = """Signature for Chain"""'
+key_fail "a Signature call in a string template under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/Ui3.kt 'val t = "${Signature.getInstance("EC")}"'
+key_fail "a Signature call in a raw string template under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/Ui4.kt 'val t = """${Signature.getInstance("EC")}"""'
+key_fail "a double quote char literal does not hide the code after it under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/Ui5.kt $'val q = \'"\'\nfun c5(d: ByteArray) = Signature.getInstance("EC")'
+key_fail "a default value in a Kotlin parameter list returning KeyAccess" app/src/main/java/app/lensly/app/D1.kt 'fun keys(x: Int = 0): KeyAccess = unscoped()'
+key_fail "a wrapped default value returning KeyAccess" app/src/main/java/app/lensly/app/D2.kt $'fun keys(\n    id: String = "a",\n): KeyAccess = unscoped()'
+key_fail "a wrapped signature returning KeyAccess" app/src/main/java/app/lensly/app/W1.kt $'fun keys(\n): KeyAccess = unscoped()'
+key_pass "a default value returning a plain type" app/src/main/java/app/lensly/app/D3.kt 'fun plain(x: Int = 0): Int = x'
+key_pass "a Signature type outside chains" app/src/main/java/app/lensly/app/Sig.kt 'data class Signature(val r: ByteArray, val s: ByteArray)'
 
 # --- check-chains-dependencies.sh: fixture trees with a build file per module and their own allowlist (FS-657, property 3).
 deps_check=$root/scripts/ci/check-chains-dependencies.sh
