@@ -35,7 +35,14 @@ class PairScan {
         return try {
             ScanStep.Complete(PairImport.of(ur))
         } catch (e: IllegalArgumentException) {
-            ScanStep.Refused(e.message ?: "This is not a Lensly pairing code.")
+            ScanStep.Refused(e.message ?: NOT_A_PAIRING)
+        } catch (e: RuntimeException) {
+            // A check that is not a refusal must not escape the camera callback: the code is refused as not a pairing.
+            ScanStep.Refused(NOT_A_PAIRING)
         }
+    }
+
+    private companion object {
+        const val NOT_A_PAIRING = "This is not a Lensly pairing code."
     }
 }
