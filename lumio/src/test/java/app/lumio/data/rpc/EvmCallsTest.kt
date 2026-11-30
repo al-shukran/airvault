@@ -38,7 +38,9 @@ class EvmCallsTest {
                 val body = request.body?.utf8().orEmpty()
                 bodies.add(body)
                 val method = Regex("\"method\":\"([^\"]+)\"").find(body)?.groupValues?.get(1).orEmpty()
-                val result = answers[method] ?: return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"nope"}}""").build()
+                // The latest count is answered under its own key when a test sets one, so the pending and latest counts can differ.
+                val key = if (method == "eth_getTransactionCount" && body.contains("\"latest\"")) LATEST_COUNT else method
+                val result = answers[key] ?: answers[method] ?: return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"nope"}}""").build()
                 return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":$result}""").build()
             }
         }
@@ -46,6 +48,11 @@ class EvmCallsTest {
     }
 
     private val answers = HashMap<String, String>()
+
+    private companion object {
+        const val LATEST_COUNT = "eth_getTransactionCount latest"
+        const val REFUSAL = "The network gave an account count lower than its confirmed one. Try again or switch provider."
+    }
 
     @After
     fun stop() {
@@ -92,7 +99,43 @@ class EvmCallsTest {
         answers["eth_getTransactionCount"] = "\"0x5\""
 
         assertEquals(5L, run(Nonce(ETH, address, pending = true)))
-        assertTrue(bodies.single().contains("\"params\":[\"$address\",\"pending\"]"))
+        assertTrue(bodies.any { it.contains("\"params\":[\"$address\",\"pending\"]") })
+    }
+
+    @Test
+    fun aPendingNonceBelowTheLatestOneIsRefused() {
+        answers[LATEST_COUNT] = "\"0x5\""
+        answers["eth_getTransactionCount"] = "\"0x4\""
+
+        val failure = assertThrows(ProviderError.Fatal::class.java) { run(Nonce(ETH, address, pending = true)) }
+        assertEquals(REFUSAL, failure.message)
+    }
+
+    @Test
+    fun aPendingNonceEqualToTheLatestOneIsAccepted() {
+        answers[LATEST_COUNT] = "\"0x5\""
+        answers["eth_getTransactionCount"] = "\"0x5\""
+
+        assertEquals(5L, run(Nonce(ETH, address, pending = true)))
+    }
+
+    @Test
+    fun aPendingNonceAboveTheLatestOneIsAcceptedAndTheLatestCountIsReadFirst() {
+        answers[LATEST_COUNT] = "\"0x5\""
+        answers["eth_getTransactionCount"] = "\"0x7\""
+
+        assertEquals(7L, run(Nonce(ETH, address, pending = true)))
+        assertEquals(2, bodies.size)
+        assertTrue(bodies[0].contains("\"latest\""))
+        assertTrue(bodies[1].contains("\"pending\""))
+    }
+
+    @Test
+    fun aLatestCountThatIsNotAQuantityFailsThePendingNonce() {
+        answers[LATEST_COUNT] = "\"nope\""
+        answers["eth_getTransactionCount"] = "\"0x7\""
+
+        assertThrows(ProviderError.Fatal::class.java) { run(Nonce(ETH, address, pending = true)) }
     }
 
     @Test

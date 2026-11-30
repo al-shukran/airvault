@@ -45,7 +45,7 @@ internal object EvmCalls {
             JsonRpc.call(client, url, method, params, allowLocalHttp, nullIsAnswer)
         val result: Any? = when (req) {
             is NativeBalance -> quantity(call("eth_getBalance", strings(address(req.address), LATEST)))
-            is Nonce -> count(call("eth_getTransactionCount", strings(address(req.address), if (req.pending) PENDING else LATEST)))
+            is Nonce -> nonce(address(req.address), req.pending) { method, params -> call(method, params) }
             is TxReceipt -> receipt(call("eth_getTransactionReceipt", strings(req.hash), nullIsAnswer = true))
             is EstimateGas -> {
                 address(req.from)
@@ -111,6 +111,19 @@ internal object EvmCalls {
         if (element is JsonNull) return null
         val status = (element as? JsonObject)?.get("status") ?: throw ProviderError.Fatal("The endpoint sent no receipt status.")
         return EvmReceipt(success = quantity(status) == BigInteger.ONE)
+    }
+
+    /**
+     * The transaction count of [address] from one endpoint. A pending count is refused when it is below the latest count that the same endpoint
+     * reports: a send built on it would replace a transaction the owner already sent. The latest count is read first, so a block mined between the
+     * two reads cannot make a healthy endpoint look impossible.
+     */
+    private fun nonce(address: String, pending: Boolean, call: (String, JsonArray) -> JsonElement): Long {
+        if (!pending) return count(call("eth_getTransactionCount", strings(address, LATEST)))
+        val latest = count(call("eth_getTransactionCount", strings(address, LATEST)))
+        val next = count(call("eth_getTransactionCount", strings(address, PENDING)))
+        if (next < latest) throw ProviderError.Fatal("The network gave an account count lower than its confirmed one. Try again or switch provider.")
+        return next
     }
 
     private fun count(element: JsonElement): Long {

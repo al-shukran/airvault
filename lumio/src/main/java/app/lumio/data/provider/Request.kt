@@ -36,7 +36,10 @@ class TipHeight(net: NetworkId) : Request<Long>(net, Ops.BTC_TIP_HEIGHT)
 /** The native coin balance of [address] in the chain's base unit, at the latest block. */
 class NativeBalance(net: NetworkId, val address: String) : Request<BigInteger>(net, OpKey.on(net, "nativeBalance"))
 
-/** The transaction count of [address]: the nonce of the next transaction when [pending] is true, else the count at the latest block. */
+/**
+ * The transaction count of [address]: the nonce of the next transaction when [pending] is true, else the count at the latest block. A pending count
+ * below the latest count is refused.
+ */
 class Nonce(net: NetworkId, val address: String, val pending: Boolean) : Request<Long>(net, Ops.EVM_NONCE)
 
 /** The receipt of the transaction [hash] on [net]: null while the network has not included it. */
