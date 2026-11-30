@@ -12,6 +12,7 @@ import app.airvault.core.model.ReviewSection
 import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.Warning
 import app.airvault.core.model.checked
+import app.airvault.core.model.hex32Upper
 import app.airvault.core.model.text
 import app.airvault.core.model.trimmedAmount
 import app.lensly.core.wallet.toHex
@@ -324,7 +325,7 @@ internal fun lockTimeText(lockTime: Long): String =
 
 /** An input's sequence and its replace-by-fee state, for the input's row. */
 internal fun sequenceText(sequence: Long): String {
-    val hex = String.format(Locale.ROOT, "0x%08X", sequence)
+    val hex = "0x" + hex32Upper(sequence)
     return "$hex, replace-by-fee ${if (sequence < NO_RBF_SEQUENCE) "on" else "off"}"
 }
 

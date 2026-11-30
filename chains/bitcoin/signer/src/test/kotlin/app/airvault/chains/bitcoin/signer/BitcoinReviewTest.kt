@@ -16,6 +16,8 @@ import fr.acinq.bitcoin.ByteVector32
 import fr.acinq.bitcoin.KeyPath
 import fr.acinq.bitcoin.OutPoint
 import fr.acinq.bitcoin.TxHash
+import java.util.Locale
+import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -117,6 +119,16 @@ class BitcoinReviewTest {
         val final = rbf.copy(sequence = 0xFFFFFFFFL)
         assertEquals("0xFFFFFFFD, replace-by-fee on", sequenceText(rbf.sequence))
         assertEquals("0xFFFFFFFF, replace-by-fee off", sequenceText(final.sequence))
+    }
+
+    /** The sequence text is the one `String.format("0x%08X")` wrote before it moved to hex32Upper, for sequences of every value. */
+    @Test
+    fun theSequenceHexIsTheOneTheOldFormatWrote() {
+        val random = Random(656)
+        repeat(20_000) {
+            val sequence = random.nextLong(0, 1L shl 32)
+            assertEquals(String.format(Locale.ROOT, "0x%08X", sequence), sequenceText(sequence).substringBefore(","), "$sequence")
+        }
     }
 
     @Test
