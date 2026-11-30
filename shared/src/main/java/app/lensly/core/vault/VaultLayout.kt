@@ -10,7 +10,7 @@ import javax.crypto.spec.SecretKeySpec
 
 /**
  * On-disk layout under `noBackupFilesDir/data/`:
- * `header.bin`, `unlock.bin`, `failures.bin`, `failures.bak`, `spare.bin`, `wipe.bin` (only while an erase is under way), `promote.bin` (only while a promotion's cleanup is pending), `records/`
+ * `header.bin`, `unlock.bin`, `failures.bin`, `failures.bak`, `spare.bin`, `wipe.bin` (only while an erase is under way), `promote.bin` (always: random bytes, or the mark of a promotion whose cleanup is pending), `records/`
  * (records that belong to one vault as a whole, such as settings), `review-pool/` (the Review Records of every wallet, in equal-size files outside the wallet
  * folders, see [ReviewPool]), and `items/<id>/` holding the key file and the other records.
  *
@@ -122,10 +122,12 @@ class VaultLayout(
     fun photoKeyFile(side: Int): File = File(photos, "$side.bin")
 
     /**
-     * Written before an unlock replaces `unlock.bin` to promote the Decoy Vault (see [Vault.unlock]), holding the SHA-256 of the new file,
-     * and removed once the old vault's files are gone. A crash between the marker and the replace is recovered by the next unlock: the new
-     * file waits in a temp file beside `unlock.bin` (named `unlock.bin.<random>.tmp`) and is renamed into place, or, when the commit never
-     * got as far as the failure state, the marker and the temp file are removed.
+     * Always 32 bytes, so that a file listing shows nothing of a promotion. Random bytes, refreshed by each unlock, unless a promotion is
+     * pending. A pending promotion writes the HMAC, in the Keystore, of the SHA-256 of the new `unlock.bin` (see [Vault.unlock]), and the claimed
+     * promotion writes the HMAC of the same digest under another label. Without the device's Keystore key the bytes are indistinguishable from
+     * random. The mark is overwritten with random bytes once the old vault's files are gone. A crash between the marker and the replace is
+     * recovered by the next unlock: the new file waits in a temp file beside `unlock.bin` (named `unlock.bin.<random>.tmp`), which the marker
+     * is checked against, and is renamed into place, or, when the commit never got as far as the failure state, the temp file is removed.
      */
     val promotionMarker = File(root, "promote.bin")
 

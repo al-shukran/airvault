@@ -20,6 +20,7 @@ import app.lensly.core.vault.FailureDelay
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.promotionMarkedIn
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
@@ -60,13 +61,14 @@ class ShowSecretDuressTest {
 
     private val clock = HoldableClock()
     private lateinit var layout: VaultLayout
+    private val keys = MemoryKeystore()
     private lateinit var vault: Vault
     private lateinit var holder: VaultHolder
     private lateinit var nav: NavHostController
 
     private fun setUp() {
         layout = VaultLayout(File(tmp.root, "vault"))
-        vault = Vault(layout, MemoryKeystore(), clock, KDF)
+        vault = Vault(layout, keys, clock, KDF)
         holder = VaultHolder(vault)
     }
 
@@ -89,7 +91,7 @@ class ShowSecretDuressTest {
 
         assertSame(session, holder.openSession())
         assertContentEquals(keyFile, layout.vaultKey.readBytes())
-        assertFalse(layout.promotionMarker.exists())
+        assertFalse(promotionMarkedIn(layout, keys))
         assertEquals(listOf(realWallet), session!!.listWallets())
 
         // The same screen takes the App Password, so the refusal above is the check's and not a screen that never answers.
@@ -129,7 +131,7 @@ class ShowSecretDuressTest {
 
         assertSame(session, holder.openSession())
         assertContentEquals(keyFile, layout.vaultKey.readBytes())
-        assertFalse(layout.promotionMarker.exists())
+        assertFalse(promotionMarkedIn(layout, keys))
         assertEquals(listOf(decoyWallet), session!!.listWallets())
         assertEquals(secondDecoy, session.side)
 
@@ -213,8 +215,8 @@ class ShowSecretDuressTest {
     /** The cleanup that a promotion leaves removes its marker last. */
     private fun awaitCleanup() {
         val deadline = System.nanoTime() + 30_000_000_000L
-        while (layout.promotionMarker.exists() && System.nanoTime() < deadline) Thread.sleep(50)
-        assertFalse(layout.promotionMarker.exists(), "the cleanup of the promotion finished")
+        while (promotionMarkedIn(layout, keys) && System.nanoTime() < deadline) Thread.sleep(50)
+        assertFalse(promotionMarkedIn(layout, keys), "the cleanup of the promotion finished")
     }
 
     /**

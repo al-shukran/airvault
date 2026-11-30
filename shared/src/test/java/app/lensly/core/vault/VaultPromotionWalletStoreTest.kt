@@ -44,7 +44,7 @@ class VaultPromotionWalletStoreTest {
         val finished = unlock(P2)
         runBlocking { vault.awaitCleanup() }
 
-        assertFalse(layout.promotionMarker.exists())
+        assertFalse(promotionMarkedIn(layout, keys))
         assertEquals(WALLET_SLOT_STEP, layout.wallets.list().orEmpty().size)
         assertTrue(made in finished.listWallets())
         finished.close()
@@ -60,7 +60,7 @@ class VaultPromotionWalletStoreTest {
         real.close()
         vault.skipCleanupForTesting = true
         unlock(P2).close()
-        assertTrue(layout.promotionMarker.exists())
+        assertTrue(promotionMarkedIn(layout, keys))
         return layout.wallets.list().orEmpty().size
     }
 

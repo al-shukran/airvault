@@ -662,7 +662,8 @@ class VaultFormatV4Test {
 
     private fun recording(keys: KeystoreBackend, inputs: MutableList<ByteArray>): KeystoreBackend = object : KeystoreBackend by keys {
         override fun slotMac(message: ByteArray): ByteArray {
-            inputs += message.copyOf()
+            // The promotion marker's check is a Keystore MAC too, but it is not a password guess, so it is not recorded.
+            if (!String(message, Charsets.ISO_8859_1).startsWith("lensly-promote-v1|")) inputs += message.copyOf()
             return keys.slotMac(message)
         }
     }

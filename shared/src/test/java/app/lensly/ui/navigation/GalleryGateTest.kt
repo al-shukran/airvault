@@ -6,6 +6,7 @@ import app.lensly.core.vault.FailureDelay
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.promotionMarkedIn
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
@@ -33,12 +34,13 @@ class GalleryGateTest {
 
     private val clock = FakeClock()
     private lateinit var layout: VaultLayout
+    private val keys = MemoryKeystore()
     private lateinit var vault: Vault
 
     @Before
     fun setUp() {
         layout = VaultLayout(File(tmp.root, "vault"), File(tmp.root, "photos"))
-        vault = Vault(layout, MemoryKeystore(), clock, KDF)
+        vault = Vault(layout, keys, clock, KDF)
         createVaultWithDuress()
     }
 
@@ -64,7 +66,7 @@ class GalleryGateTest {
         assertEquals(0, vault.failureCountForTesting())
         // The real vault is gone: a new key file is in place, the cleanup finished before the gallery returned, and the App Password opens nothing.
         assertTrue(!oldKeyFile.contentEquals(layout.vaultKey.readBytes()))
-        assertTrue(!layout.promotionMarker.exists())
+        assertTrue(!promotionMarkedIn(layout, keys))
         assertNull(galleryAfterDelay(APP))
         // The gallery is the promoted vault's: the Duress Password opens it, and the cover's next photo is listed there too.
         val next = saveCoverPhoto()

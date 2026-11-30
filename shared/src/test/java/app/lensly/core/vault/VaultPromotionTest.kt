@@ -5,6 +5,7 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.file.Files
+import java.security.MessageDigest
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -79,7 +80,7 @@ class VaultPromotionTest {
         val keyFile = layout.vaultKey.readBytes()
         assertRejected(verify(P3))
         assertContentEquals(keyFile, layout.vaultKey.readBytes())
-        assertFalse(layout.promotionMarker.exists())
+        assertFalse(promotionMarked())
         val reopened = unlocked(P2)
         assertEquals(decoy.wallets, reopened.listWallets())
         reopened.close()
@@ -147,7 +148,7 @@ class VaultPromotionTest {
         vault.skipCleanupForTesting = true
         unlocked(P2).close()
         // The commit is in place and the cleanup never ran: the marker names the key file, and the old wallet's folder is still there.
-        assertEquals(VaultKeyFile.digestOf(layout.vaultKey.readBytes()), markerDigest())
+        assertTrue(promotionMarked(), "the marker is the mark of the promotion")
         assertTrue(layout.walletKeyFile(realWallet).isFile)
         assertRejected(attempt(P1))
 
@@ -156,7 +157,7 @@ class VaultPromotionTest {
         val promoted = unlocked(P2)
         awaitCleanup()
 
-        assertFalse(layout.promotionMarker.exists())
+        assertFalse(promotionMarked())
         assertEquals(decoy.wallets, promoted.listWallets())
         assertFalse(ownsWallet(keys, layout, realKey, realWallet))
         assertTrue(WalletFolder.isUnused(layout.walletDir(realWallet)))
@@ -173,14 +174,14 @@ class VaultPromotionTest {
         val wallet = real.createWallet()
         setDuress(real, P2).key.fill(0)
         real.close()
-        layout.promotionMarker.writeBytes(VaultKeyFile.digestOf(ByteArray(4)).toByteArray(Charsets.US_ASCII))
+        layout.promotionMarker.writeBytes(markerBytes("pending", VaultKeyFile.digestOf(ByteArray(4))))
         val keyFile = layout.vaultKey.readBytes()
 
         vault = Vault(layout, keys, clock, KDF)
         val session = unlocked(P1)
         awaitCleanup()
 
-        assertFalse(layout.promotionMarker.exists())
+        assertFalse(promotionMarked())
         assertContentEquals(keyFile, layout.vaultKey.readBytes())
         assertEquals(listOf(wallet), session.listWallets())
         session.close()
@@ -206,13 +207,13 @@ class VaultPromotionTest {
             vault.skipCleanupForTesting = generation == 1
             session = unlocked(P[generation + 1])
             if (generation == 1) {
-                assertTrue(layout.promotionMarker.exists())
+                assertTrue(promotionMarked())
                 session.close()
                 vault = Vault(layout, keys, clock, KDF)
                 session = unlocked(P[generation + 1])
             }
             awaitCleanup()
-            assertFalse(layout.promotionMarker.exists())
+            assertFalse(promotionMarked())
         }
 
         for (older in 0 until 4) assertRejected(attempt(P[older]))
@@ -240,7 +241,7 @@ class VaultPromotionTest {
         promoted.close()
 
         // The old vault is gone, and the new decoy was not taken for part of it.
-        assertFalse(layout.promotionMarker.exists())
+        assertFalse(promotionMarked())
         assertFalse(ownsWallet(keys, layout, realKey, realWallet))
         assertEquals(next.wallets, walletsOf(P3))
         realKey.fill(0)
@@ -289,7 +290,7 @@ class VaultPromotionTest {
         armed = false
 
         assertContentEquals(keyFile, layout.vaultKey.readBytes())
-        assertFalse(layout.promotionMarker.exists())
+        assertFalse(promotionMarked())
         val reopened = unlocked(P1)
         assertEquals(listOf(wallet), reopened.listWallets())
         reopened.close()
@@ -307,6 +308,7 @@ class VaultPromotionTest {
         real.close()
         val keyFile = layout.vaultKey.readBytes()
         // A folder with a file in it stands where the marker goes, so the marker cannot be written.
+        layout.promotionMarker.delete()
         File(layout.promotionMarker, "in-the-way").apply { parentFile.mkdirs() }.writeBytes(byteArrayOf(1))
 
         assertRejected(attempt(P2))
@@ -333,7 +335,7 @@ class VaultPromotionTest {
         clock.advance(FailureDelay.MAX_CAP_MS + 1)
 
         assertContentEquals(keyFile, layout.vaultKey.readBytes())
-        assertFalse(layout.promotionMarker.exists())
+        assertFalse(promotionMarked())
         val reopened = unlocked(P1)
         assertEquals(listOf(wallet), reopened.listWallets())
         assertEquals(0, reopened.side)
@@ -370,7 +372,7 @@ class VaultPromotionTest {
         vault.skipCleanupForTesting = true
         unlocked(P2).close()
 
-        assertTrue(layout.promotionMarker.exists(), "the cleanup did not run")
+        assertTrue(promotionMarked(), "the cleanup did not run")
         assertFalse(sealedKey.exists(), "the sealed Vault Key of the old vault is gone with the commit")
         assertTrue(keys.biometricKeyDeleted, "its Keystore key is gone with the commit")
     }
@@ -392,11 +394,11 @@ class VaultPromotionTest {
         FailureStore.forget(layout.root)
         vault = Vault(layout, keys, clock, KDF)
         unlocked(P2).also { awaitCleanup() }.close()
-        assertFalse(layout.promotionMarker.exists())
+        assertFalse(promotionMarked())
         assertTrue(sealedKey.exists(), "a sealed key that the owner made after the promotion is not the old vault's")
 
         // The old vault's sealed key, left by a drop that failed: older than the marker.
-        layout.promotionMarker.writeBytes(VaultKeyFile.digestOf(layout.vaultKey.readBytes()).toByteArray(Charsets.US_ASCII))
+        layout.promotionMarker.writeBytes(markerBytes("pending", VaultKeyFile.digestOf(layout.vaultKey.readBytes())))
         sealedKey.setLastModified(layout.promotionMarker.lastModified() - 60_000L)
         FailureStore.forget(layout.root)
         vault = Vault(layout, keys, clock, KDF)
@@ -420,13 +422,13 @@ class VaultPromotionTest {
         awaitCleanup()
         (checked as UnlockResult.Unlocked).session.close()
 
-        assertTrue(layout.promotionMarker.exists(), "a password check leaves the cleanup to the next unlock")
+        assertTrue(promotionMarked(), "a password check leaves the cleanup to the next unlock")
         assertTrue(layout.walletKeyFile(realWallet).isFile)
 
         val promoted = unlocked(P2)
         awaitCleanup()
         promoted.close()
-        assertFalse(layout.promotionMarker.exists())
+        assertFalse(promotionMarked())
         assertTrue(WalletFolder.isUnused(layout.walletDir(realWallet)))
     }
 
@@ -445,7 +447,7 @@ class VaultPromotionTest {
         unlocked(P2).close()
 
         // The cleanup never ran, so a kill or a lock right after the commit finds nothing of the old file.
-        assertTrue(layout.promotionMarker.exists())
+        assertTrue(promotionMarked())
         assertEquals(oldBytes.size, spy.length().toInt())
         assertFalse(spy.readBytes().contentEquals(oldBytes), "the old unlock.bin was overwritten, not only unlinked")
     }
@@ -491,7 +493,7 @@ class VaultPromotionTest {
         assertFailsWith<Killed> { attempt(P2) }
 
         // The marker and the new file are on disk, and the old file is still the vault's.
-        assertTrue(layout.promotionMarker.exists())
+        assertTrue(promotionMarked())
         assertEquals(1, keyFileTemps().size)
         assertContentEquals(keyFile, layout.vaultKey.readBytes())
         FailureStore.forget(layout.root)
@@ -500,7 +502,7 @@ class VaultPromotionTest {
         awaitCleanup()
 
         assertEquals(listOf(wallet), reopened.listWallets())
-        assertFalse(layout.promotionMarker.exists())
+        assertFalse(promotionMarked())
         assertEquals(emptyList(), keyFileTemps(), "the new file of a commit that never happened is removed")
         assertContentEquals(keyFile, layout.vaultKey.readBytes(), "the live file was never overwritten")
         reopened.close()
@@ -531,7 +533,7 @@ class VaultPromotionTest {
         armed = true
         assertFailsWith<Killed> { attempt(P2) }
         armed = false
-        assertTrue(layout.promotionMarker.exists())
+        assertTrue(promotionMarked())
         assertContentEquals(oldBytes, layout.vaultKey.readBytes(), "nothing was overwritten yet")
 
         assertPromotedAfterReopen(oldBytes, decoy)
@@ -622,7 +624,7 @@ class VaultPromotionTest {
 
         assertEquals(0, overwrites, "nothing is overwritten while the state may not be durable")
         assertContentEquals(oldBytes, layout.vaultKey.readBytes())
-        assertTrue(layout.promotionMarker.exists())
+        assertTrue(promotionMarked())
         assertEquals(1, keyFileTemps().size)
         assertPromotedAfterReopen(oldBytes, decoy)
     }
@@ -640,13 +642,13 @@ class VaultPromotionTest {
         first.putVaultRecord("settings", byteArrayOf(7))
         val file = File(layout.vaultRecords, VaultRecordNames.fileName(first.copyOfVaultKey(), "settings"))
         first.close()
-        assertTrue(layout.promotionMarker.exists())
+        assertTrue(promotionMarked())
         val damaged = file.readBytes().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() }
         file.writeBytes(damaged)
 
         val again = unlocked(P2)
 
-        assertTrue(layout.promotionMarker.exists())
+        assertTrue(promotionMarked())
         assertContentEquals(damaged, file.readBytes(), "a later unlock leaves a damaged record alone")
         assertTrue(runCatching { again.getVaultRecord("settings") }.exceptionOrNull() is VaultException)
         again.close()
@@ -666,14 +668,14 @@ class VaultPromotionTest {
         val file = File(layout.vaultRecords, VaultRecordNames.fileName(first.copyOfVaultKey(), "settings"))
         first.close()
         // The mark is lost, as when the kill came before its rename.
-        layout.promotionMarker.writeBytes(markerDigest().toByteArray(Charsets.US_ASCII))
+        layout.promotionMarker.writeBytes(markerBytes("pending", inPlaceDigest()))
         val damaged = file.readBytes().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() }
         file.writeBytes(damaged)
 
         val again = unlocked(P2)
 
         assertFalse(damaged.contentEquals(file.readBytes()), "the claim ran again and reset the record")
-        assertTrue(String(layout.promotionMarker.readBytes(), Charsets.US_ASCII).endsWith("+claimed"))
+        assertTrue(markIs("claimed"), "the claimed mark is in place")
         again.close()
         decoy.key.fill(0)
     }
@@ -690,7 +692,7 @@ class VaultPromotionTest {
         real.close()
         val record = File(layout.vaultRecords, VaultRecordNames.fileName(decoy.key, "settings"))
         vault.syncMarkerFolder = { dir ->
-            if (String(layout.promotionMarker.readBytes(), Charsets.US_ASCII).endsWith("+claimed")) {
+            if (markIs("claimed")) {
                 // The record is damaged after the claim, while the mark is not yet durable.
                 record.writeBytes(record.readBytes().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() })
                 throw IOException("the folder cannot be synced")
@@ -715,20 +717,27 @@ class VaultPromotionTest {
         vault.skipCleanupForTesting = true
         val synced = mutableListOf<String>()
         vault.syncMarkerFolder = { dir ->
-            synced += String(layout.promotionMarker.readBytes(), Charsets.US_ASCII)
+            synced += listOf("pending", "claimed").firstOrNull { markIs(it) } ?: "none"
             syncDirectory(dir)
         }
 
         unlocked(P2).close()
 
-        assertTrue(markerDigest() + "+claimed" in synced, "the claimed mark is synced in place: $synced")
+        assertTrue("claimed" in synced, "the claimed mark is synced in place: $synced")
     }
 
-    /** A marker that is not exactly the digest, or the digest and one mark, names no file: it is dropped and nothing it says is believed. */
+    /** A marker that is not the mark of the vault's digest, in any length or label, is taken for none: it claims and cleans nothing. */
     @Test
     fun aMalformedMarkerIsDroppedAndNeverClaimsOrCleansAnything() {
-        val bad = listOf("+claimed+claimed", "+claimed ", "+CLAIMED", "+claime", "\n+claimed", "+claimed\u0000", "+")
-        bad.forEachIndexed { index, suffix ->
+        val digest = VaultKeyFile.digestOf(ByteArray(4))
+        val bad = listOf<() -> ByteArray>(
+            { ByteArray(MARKER_SIZE) { 7 } },
+            { markerBytes("pending", digest) },
+            { markerBytes("other", inPlaceDigest()) },
+            { markerBytes("pending", inPlaceDigest()).copyOf(MARKER_SIZE - 1) },
+            { markerBytes("pending", inPlaceDigest()) + byteArrayOf(0) },
+        )
+        bad.forEachIndexed { index, bytes ->
             layout = layoutAt("v$index")
             vault = Vault(layout, keys, clock, KDF)
             create(P1)
@@ -740,7 +749,7 @@ class VaultPromotionTest {
             first.putVaultRecord("settings", byteArrayOf(7))
             val file = File(layout.vaultRecords, VaultRecordNames.fileName(first.copyOfVaultKey(), "settings"))
             first.close()
-            layout.promotionMarker.writeBytes((markerDigest() + suffix).toByteArray(Charsets.ISO_8859_1))
+            layout.promotionMarker.writeBytes(bytes().also { check(it.isNotEmpty()) })
             val keyFile = layout.vaultKey.readBytes()
             val damaged = file.readBytes().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() }
             file.writeBytes(damaged)
@@ -748,9 +757,9 @@ class VaultPromotionTest {
             vault = Vault(layout, keys, clock, KDF)
             val again = unlocked(P2)
 
-            assertFalse(layout.promotionMarker.exists(), "marker with suffix [$suffix] is dropped")
+            assertFalse(promotionMarked(), "marker [$index] is not a mark of the vault and is dropped")
             assertContentEquals(keyFile, layout.vaultKey.readBytes())
-            assertContentEquals(damaged, file.readBytes(), "nothing is claimed for [$suffix]")
+            assertContentEquals(damaged, file.readBytes(), "nothing is claimed for [$index]")
             again.close()
             decoy.key.fill(0)
         }
@@ -766,7 +775,7 @@ class VaultPromotionTest {
         val session = unlocked(P2)
 
         // The commit stands and every step after it ran: the new file is in place, the sealed key is gone, the count is clear.
-        assertEquals(VaultKeyFile.digestOf(layout.vaultKey.readBytes()), markerDigest())
+        assertTrue(promotionMarked(), "the marker is the mark of the promotion")
         assertEquals(emptyList(), keyFileTemps())
         assertFalse(sealedKey.exists())
         assertEquals(0, vault.failureCountForTesting())
@@ -798,7 +807,7 @@ class VaultPromotionTest {
             layout.root.setWritable(true)
         }
 
-        assertTrue(layout.promotionMarker.exists())
+        assertTrue(promotionMarked())
         assertEquals(1, keyFileTemps().size)
         assertEquals(emptyList(), filesHolding(oldBytes))
         assertPromotedAfterReopen(oldBytes, decoy)
@@ -818,7 +827,7 @@ class VaultPromotionTest {
         vault = Vault(layout, keys, clock, KDF)
         assertEquals(UnlockResult.Erased, attempt(P2))
         assertFalse(vault.exists())
-        assertFalse(layout.promotionMarker.exists())
+        assertFalse(promotionMarked())
         decoy.key.fill(0)
     }
 
@@ -875,14 +884,14 @@ class VaultPromotionTest {
 
         val kept = wallets.count { ownsWallet(keys, layout, realKey, it) }
         assertTrue(kept in 1 until wallets.size, "the purge stopped half way: $kept of ${wallets.size} old wallets are still there")
-        assertTrue(layout.promotionMarker.exists(), "an unfinished cleanup keeps its marker")
+        assertTrue(promotionMarked(), "an unfinished cleanup keeps its marker")
 
         FailureStore.forget(layout.root)
         vault = Vault(layout, keys, clock, KDF)
         val again = unlocked(P2)
         awaitCleanup()
 
-        assertFalse(layout.promotionMarker.exists())
+        assertFalse(promotionMarked())
         assertEquals(decoy.wallets, again.listWallets())
         assertTrue(wallets.all { WalletFolder.isUnused(layout.walletDir(it)) })
         assertFalse(ownsWallet(keys, layout, realKey, wallets[0]))
@@ -928,7 +937,7 @@ class VaultPromotionTest {
             release.countDown()
         }
         awaitCleanup()
-        assertFalse(layout.promotionMarker.exists())
+        assertFalse(promotionMarked())
         promoted.close()
     }
 
@@ -968,7 +977,7 @@ class VaultPromotionTest {
         awaitCleanup()
 
         assertTrue(File(layout.photoDir(0), "new").exists() && File(layout.photoDir(1), "new").exists(), "the saved photo kept its twin")
-        assertFalse(layout.promotionMarker.exists())
+        assertFalse(promotionMarked())
         promoted.close()
     }
 
@@ -1008,7 +1017,7 @@ class VaultPromotionTest {
         val cleanupMs = (System.nanoTime() - cleanupStart) / 1_000_000
         println("promotion with 16 wallets: unlock ${promoteMs} ms, cleanup ${cleanupMs} ms, $reads reads, longest wait of one read ${worstMs} ms")
 
-        assertFalse(layout.promotionMarker.exists())
+        assertFalse(promotionMarked())
         // The store keeps the folder count it grew to for 16 wallets, so it is compared apart from the folders: each is the decoy's wallet or unused.
         val after = shape(layout, keys)
         assertEquals(fresh.rootFiles, after.rootFiles)
@@ -1023,6 +1032,53 @@ class VaultPromotionTest {
     }
 
     /** A process that dies at the point where it is thrown: nothing catches it, so no cleanup after it runs. */
+    @Test
+    fun aVaultThatNeverHadADuressPasswordHasAFixedSizeMarker() {
+        create(P1)
+        assertEquals(MARKER_SIZE, layout.promotionMarker.readBytes().size)
+
+        unlocked(P1).close()
+
+        assertEquals(MARKER_SIZE, layout.promotionMarker.readBytes().size)
+    }
+
+    @Test
+    fun aPendingPromotionLeavesAFixedSizeMarkerThatHoldsNoDigestOfTheVaultFile() {
+        create(P1)
+        val real = unlocked(P1)
+        setDuress(real, P2).key.fill(0)
+        real.close()
+        vault.skipCleanupForTesting = true
+
+        unlocked(P2).close()
+
+        val marker = layout.promotionMarker.readBytes()
+        val keyFile = layout.vaultKey.readBytes()
+        assertEquals(MARKER_SIZE, marker.size)
+        assertFalse(marker.contentEquals(MessageDigest.getInstance("SHA-256").digest(keyFile)), "the raw digest of unlock.bin")
+        assertFalse(String(marker, Charsets.ISO_8859_1).contains(VaultKeyFile.digestOf(keyFile)), "the hex digest of unlock.bin")
+        assertTrue(promotionMarked(), "the promotion is still pending for the vault in place")
+    }
+
+    @Test
+    fun aFinishedCleanupReplacesThePendingMarkerWithRandomBytes() {
+        create(P1)
+        val real = unlocked(P1)
+        setDuress(real, P2).key.fill(0)
+        real.close()
+        vault.skipCleanupForTesting = true
+        unlocked(P2).close()
+        val pending = layout.promotionMarker.readBytes()
+
+        vault.skipCleanupForTesting = false
+        unlocked(P2).also { awaitCleanup() }.close()
+
+        val finished = layout.promotionMarker.readBytes()
+        assertEquals(MARKER_SIZE, finished.size)
+        assertFalse(finished.contentEquals(pending), "the pending bytes are overwritten")
+        assertFalse(promotionMarked(), "no promotion is pending once the cleanup is done")
+    }
+
     private class Killed : Error()
 
     private fun create(password: String) {
@@ -1083,7 +1139,7 @@ class VaultPromotionTest {
 
         assertEquals(decoy.wallets, promoted.listWallets())
         assertEquals(1, promoted.side)
-        assertFalse(layout.promotionMarker.exists())
+        assertFalse(promotionMarked())
         assertEquals(emptyList(), keyFileTemps())
         assertEquals(emptyList(), filesHolding(oldBytes), "the old unlock.bin is nowhere on disk")
         promoted.close()
@@ -1100,8 +1156,26 @@ class VaultPromotionTest {
 
     private fun awaitCleanup() = runBlocking { vault.awaitCleanup() }
 
-    /** The digest that the promotion marker names, whether or not the records are marked claimed. */
-    private fun markerDigest() = String(layout.promotionMarker.readBytes(), Charsets.US_ASCII).removeSuffix("+claimed")
+    /** The SHA-256 hex digest of the `unlock.bin` in place. */
+    private fun inPlaceDigest() = VaultKeyFile.digestOf(layout.vaultKey.readBytes())
+
+    /** The marker's bytes for [label] and [digest], made with the test Keystore in the format of `Vault.markerMac`. */
+    private fun markerBytes(label: String, digest: String): ByteArray =
+        keys.slotMac("lensly-promote-v1|$label|$digest".toByteArray(Charsets.US_ASCII))
+
+    /** True when the marker is the mark [label] of [digest], by default the `unlock.bin` in place. */
+    private fun markIs(label: String, digest: String = inPlaceDigest()): Boolean =
+        layout.promotionMarker.isFile && MessageDigest.isEqual(layout.promotionMarker.readBytes(), markerBytes(label, digest))
+
+    /**
+     * True while a promotion is pending or claimed: the marker is the mark of the `unlock.bin` in place, or of a temp file that a commit
+     * left beside it (a commit that a kill cut short, before its rename).
+     */
+    private fun promotionMarked(): Boolean {
+        val inPlace = if (layout.vaultKey.isFile) listOf(inPlaceDigest()) else emptyList()
+        val digests = inPlace + keyFileTemps().map { VaultKeyFile.digestOf(it.readBytes()) }
+        return digests.any { markIs("pending", it) || markIs("claimed", it) }
+    }
 
     /** The decoy that [setDuress] made: its key and wallet ids, as populate saw them. The caller zeroes the key. */
     private class Decoy(val key: ByteArray, val wallets: List<String>)
@@ -1197,6 +1271,7 @@ class VaultPromotionTest {
     }
 
     private companion object {
+        const val MARKER_SIZE = 32
         const val P1 = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
         const val P2 = "Hj3\$kP9wQz!Lm6Tn2Ysd"
         const val P3 = "Gh5%Rt8!Yu2#Pk6@Ws3Fn"

@@ -9,6 +9,7 @@ import app.lensly.core.vault.FailureDelay
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.promotionMarkedIn
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
@@ -39,6 +40,7 @@ class DuressPasswordCheckTest {
 
     private val clock = FakeClock()
     private lateinit var layout: VaultLayout
+    private val keys = MemoryKeystore()
     private lateinit var vault: Vault
     private lateinit var holder: VaultHolder
     private lateinit var realWallet: String
@@ -46,7 +48,7 @@ class DuressPasswordCheckTest {
     @Before
     fun setUp() {
         layout = VaultLayout(File(tmp.root, "vault"))
-        vault = Vault(layout, MemoryKeystore(), clock, KDF)
+        vault = Vault(layout, keys, clock, KDF)
         holder = VaultHolder(vault)
         runBlocking {
             assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
@@ -77,7 +79,7 @@ class DuressPasswordCheckTest {
 
         // The real vault is as it was: same key file, no marker, and the App Password still opens its wallet.
         assertContentEquals(keyFile, layout.vaultKey.readBytes())
-        assertFalse(layout.promotionMarker.exists())
+        assertFalse(promotionMarkedIn(layout, keys))
         assertEquals(PasswordCheck.Accepted, runBlocking { checkAppPassword(holder, APP.toCharArray()) })
         holder.lock()
         clock.advance(FailureDelay.MAX_CAP_MS + 1)
