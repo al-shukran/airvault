@@ -1,5 +1,6 @@
 package app.lumio.ui.receive
 
+import app.lensly.app.InternalAccount
 import app.lensly.app.addressKeyOf
 import app.lensly.app.autoAccountName
 import app.lensly.app.plainName
@@ -23,7 +24,7 @@ import app.lumio.wallets.WalletAccount
  * keyed by its asset ID, which the Receive carries so that it can ask whether the account has opted in to the asset.
  */
 internal fun receiveStartOf(row: AssetRowModel, account: WalletAccount, wallets: List<PairedWallet>): ReceiveAnswers {
-    val receiveAccount = receiveAccountOf(account, wallets)
+    val receiveAccount = receiveAccountOf(account, wallets, ownAccountsOf(wallets))
     val network = ReceiveNetwork(name = row.network, icon = row.icon, accounts = listOf(receiveAccount))
     val coin = ReceiveCoin(
         symbol = row.symbol,
@@ -47,7 +48,7 @@ internal fun receiveNativeStartOf(
     icon: AssetIconSpec,
     wallets: List<PairedWallet>,
 ): ReceiveAnswers {
-    val receiveAccount = receiveAccountOf(account, wallets)
+    val receiveAccount = receiveAccountOf(account, wallets, ownAccountsOf(wallets))
     val network = ReceiveNetwork(name = account.networkName, icon = icon, accounts = listOf(receiveAccount))
     val receiveCoin = ReceiveCoin(
         symbol = coin.symbol,
@@ -75,7 +76,7 @@ internal fun receiveCoinStartOf(
     held: Boolean,
     wallets: List<PairedWallet>,
 ): ReceiveAnswers {
-    val receiveAccount = receiveAccountOf(account, wallets)
+    val receiveAccount = receiveAccountOf(account, wallets, ownAccountsOf(wallets))
     val receiveNetwork = ReceiveNetwork(name = network.name, icon = networkIcon, accounts = listOf(receiveAccount))
     val coin = ReceiveCoin(symbol = symbol, name = name, subtitle = "", held = held, icon = icon, networks = listOf(receiveNetwork))
     return ReceiveAnswers(coin = coin, network = receiveNetwork, account = receiveAccount)
@@ -85,11 +86,12 @@ internal fun receiveCoinStartOf(
  * The coins that Home's Receive offers: the native coin of each of [accounts], in the order they first appear, with the accounts that take it. A coin
  * is under Your Assets when one of its accounts holds some. [icon] draws a coin on its network, and an account with no coin on the side is left out.
  */
-internal fun receiveCoinsOf(accounts: List<WalletAccount>, wallets: List<PairedWallet>, icon: (AccountCoin) -> AssetIconSpec): List<ReceiveCoin> =
-    accounts.filter { it.coin != null }.groupBy { it.coin!!.symbol }.map { (symbol, group) ->
+internal fun receiveCoinsOf(accounts: List<WalletAccount>, wallets: List<PairedWallet>, icon: (AccountCoin) -> AssetIconSpec): List<ReceiveCoin> {
+    val own = ownAccountsOf(wallets)
+    return accounts.filter { it.coin != null }.groupBy { it.coin!!.symbol }.map { (symbol, group) ->
         val coin = group.first().coin!!
         val coinIcon = icon(coin)
-        val receiveAccounts = group.map { receiveAccountOf(it, wallets) }
+        val receiveAccounts = group.map { receiveAccountOf(it, wallets, own) }
         val count = group.size
         ReceiveCoin(
             symbol = symbol,
@@ -100,12 +102,13 @@ internal fun receiveCoinsOf(accounts: List<WalletAccount>, wallets: List<PairedW
             networks = listOf(ReceiveNetwork(name = group.first().networkName, icon = coinIcon, accounts = receiveAccounts)),
         )
     }
+}
 
-/** The account as Lensly names it, with the label and group that its pairing sent. */
-private fun receiveAccountOf(account: WalletAccount, wallets: List<PairedWallet>): ReceiveAccount {
+/** The account as Lensly names it, with the label and group that its pairing sent. [own] is [ownAccountsOf] of [wallets]. */
+private fun receiveAccountOf(account: WalletAccount, wallets: List<PairedWallet>, own: Map<String, InternalAccount>): ReceiveAccount {
     val wallet = wallets.firstOrNull { it.id == account.walletId }
     val key = addressKeyOf(account.address)
-    val named = ownAccountsOf(wallets)[key]
+    val named = own[key]
     return ReceiveAccount(
         name = named?.plainName() ?: autoAccountName(wallet?.autoNameBase.orEmpty(), account.index),
         label = named?.label,

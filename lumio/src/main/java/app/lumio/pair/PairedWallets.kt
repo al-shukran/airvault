@@ -15,6 +15,8 @@ import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultSession
 import app.lensly.core.vault.WalletRecordNames
 import app.lumio.data.net.Networks
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /** The chain families a paired wallet can hold. */
 enum class PairChain { EVM, BITCOIN, SOLANA, ALGORAND }
@@ -32,6 +34,7 @@ data class PairedAccount(val index: Int, val address: String, val name: String?,
  * [addressBook] is the Address Book that Lensly sent with the pairing, in the order it was sent. It is empty when there is none.
  * [solana] holds the public key of each Solana account, 32 bytes, in account order. Lumio shows each one's base58 address.
  * [algorand] holds the public key of each Algorand account, 32 bytes, in account order. Lumio shows each one's address.
+ * [bitcoinKeys] holds the address keys of each Bitcoin account, in account order, as [BtcAddressKeys.of] derives them.
  * [bitcoinNames], [solanaNames] and [algorandNames] are the names Lensly's owner gave those accounts, one per account in account order, and null
  * for an account that has its Auto-Name, which [bitcoinNameAt], [solanaNameAt] and [algorandNameAt] build from [autoNameBase] and the account index. They are empty only for a
  * wallet built without them. Ethereum accounts carry their names in [evmAccounts].
@@ -53,6 +56,12 @@ data class PairedWallet(
     val algorandNames: List<String?> = emptyList(),
     val bookRank: Int = -1,
 ) {
+    /**
+     * The address keys of each Bitcoin account, from [BtcAddressKeys]. They are read when the wallet is built, on the thread that reads it, so no screen
+     * derives them. A copy with other accounts reads its own keys, and an account derived before is read from the cache, not derived again.
+     */
+    val bitcoinKeys: List<List<String>> = bitcoin.map { BtcAddressKeys.of(id, it) }
+
     /** The address of each Ethereum account, in account order. Empty when the wallet holds no Ethereum account. */
     val evmAddresses: List<String>
         get() = evmAccounts.map { it.address }
@@ -91,19 +100,33 @@ fun sharedAddressBook(wallets: List<PairedWallet>): List<AddressBookEntry> =
     wallets.sortedBy { it.bookRank }.flatMap { it.addressBook }.associateBy { it.id }.values.toList()
 
 /**
- * The key of each address that a transaction of this Bitcoin account may be stored under: its receive and its change address, as far as the scan's
- * gap limit reaches. Read lazily, so a lookup stops at its first match.
+ * The keys of the addresses that a transaction of a Bitcoin account may be stored under: its receive and its change address, at each index within the
+ * scan's gap limit. Each account's keys are derived once and kept, so a wallet read again derives nothing. Derivation costs two public-key derivations per
+ * address, and it runs when a wallet is read, on the background thread that reads it. A screen reads [PairedWallet.bitcoinKeys] and never derives.
  */
-fun BtcWatchOnlyAccount.addressKeys(): Sequence<String> = sequence {
-    for (index in 0 until BtcAccount.GAP_LIMIT) {
-        yield(addressKeyOf(receiveAddress(index)))
-        yield(addressKeyOf(changeAddress(index)))
-    }
+internal object BtcAddressKeys {
+    private data class Key(val walletId: String, val descriptor: String, val window: Int)
+
+    private val keys = ConcurrentHashMap<Key, List<String>>()
+    private val count = AtomicInteger()
+
+    /** How many derivations have run, one per account and window. A test reads it to show that a read derives nothing again. */
+    internal val derivations: Int get() = count.get()
+
+    /** The keys of [account] on wallet [walletId] within [window] indexes. The first call for a key derives them; later calls read them. */
+    fun of(walletId: String, account: BtcWatchOnlyAccount, window: Int = BtcAccount.GAP_LIMIT): List<String> =
+        keys.computeIfAbsent(Key(walletId, account.descriptor, window)) {
+            count.incrementAndGet()
+            (0 until window).flatMap { index -> listOf(addressKeyOf(account.receiveAddress(index)), addressKeyOf(account.changeAddress(index))) }
+        }
+
+    /** Forgets every derived key, so a wipe keeps none. */
+    fun clear() = keys.clear()
 }
 
 /**
  * The accounts of [wallets], each keyed by [addressKeyOf] its address, with the name and label the pairing sent for it: an Ethereum, Solana or
- * Algorand account by its address, and a Bitcoin account by each of its [addressKeys], since a transaction is stored under every address it touched.
+ * Algorand account by its address, and a Bitcoin account by each of its [PairedWallet.bitcoinKeys], since a transaction is stored under every address it touched.
  * An account with no name keeps its Auto-Name, as Lensly names it.
  */
 fun ownAccountsOf(wallets: List<PairedWallet>): Map<String, InternalAccount> = buildMap {
@@ -112,9 +135,9 @@ fun ownAccountsOf(wallets: List<PairedWallet>): Map<String, InternalAccount> = b
             val autoName = autoAccountName(wallet.autoNameBase, account.index)
             put(addressKeyOf(account.address), InternalAccount(displayName = account.name, autoName = autoName, label = account.label))
         }
-        wallet.bitcoin.forEachIndexed { index, account ->
+        wallet.bitcoin.forEachIndexed { index, _ ->
             val named = InternalAccount(wallet.bitcoinNames.getOrNull(index), wallet.bitcoinAutoNameAt(index), null)
-            account.addressKeys().forEach { put(it, named) }
+            wallet.bitcoinKeys[index].forEach { put(it, named) }
         }
         wallet.solana.forEachIndexed { index, key ->
             put(addressKeyOf(SolanaAccount.addressOf(key)), InternalAccount(wallet.solanaNames.getOrNull(index), autoAccountName(wallet.autoNameBase, index), null))
@@ -172,12 +195,13 @@ object PairedWallets {
     /** How many times [forget] ran, guarded by [kept]. A [list] that began before a forget does not store what it read. */
     private var forgets = 0L
 
-    /** Drops the wallets kept for [session], so no read of them outlives a lock. [LumioVault.wipe] calls it. */
+    /** Drops the wallets kept for [session] and the derived Bitcoin keys, so no read of them outlives a lock. [LumioVault.wipe] calls it. */
     fun forget(session: VaultSession) {
         synchronized(kept) {
             forgets++
             kept.remove(session)
         }
+        BtcAddressKeys.clear()
     }
 
     internal fun isKept(session: VaultSession): Boolean = synchronized(kept) { kept.containsKey(session) }

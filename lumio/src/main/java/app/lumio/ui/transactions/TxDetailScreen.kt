@@ -54,7 +54,6 @@ import app.lumio.data.tx.TxStatus
 import app.lumio.data.net.Networks
 import app.lumio.home.Masking
 import app.lumio.pair.PairedWallet
-import app.lumio.pair.addressKeys
 import app.lumio.portfolio.PortfolioFormat
 import app.lumio.transactions.ActivityText
 import app.lumio.transactions.TxDetail
@@ -236,7 +235,7 @@ internal fun unnamedFaceOf(wallet: PairedWallet?, address: String): AccountFace 
     if (wallet == null) return AccountFace.UNKNOWN
     val key = addressKeyOf(address)
     val place = wallet.evmAccounts.firstOrNull { addressKeyOf(it.address) == key }?.let { Networks.EIP155 to it.index }
-        ?: wallet.bitcoin.indexOfFirst { key in it.addressKeys() }
+        ?: wallet.bitcoinKeys.indexOfFirst { key in it }
             .takeIf { it >= 0 }?.let { Networks.BIP122 to it }
         ?: wallet.solana.indexOfFirst { addressKeyOf(SolanaAccount.addressOf(it)) == key }.takeIf { it >= 0 }?.let { Networks.SOLANA to it }
         ?: wallet.algorand.indexOfFirst { addressKeyOf(AlgorandAccount.addressOf(it)) == key }.takeIf { it >= 0 }?.let { Networks.ALGORAND to it }
