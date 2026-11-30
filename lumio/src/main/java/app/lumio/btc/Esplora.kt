@@ -92,7 +92,12 @@ private const val MAX_SATS = 2_100_000_000_000_000L
 /** The parsers of the Esplora answers. Each one rejects an answer that lacks a field it needs, rather than guessing at it. */
 internal object EsploraParse {
     fun addressStats(text: String): EsploraAddressStats = guard(text) { root ->
-        EsploraAddressStats(side(root.obj("chain_stats")), side(root.obj("mempool_stats")))
+        val chain = side(root.obj("chain_stats"))
+        val mempool = side(root.obj("mempool_stats"))
+        // A mempool side may spend more than it funds (a pending spend of confirmed coins), but the confirmed chain may not, and the total may not be negative.
+        require(chain.net >= 0) { "the confirmed spend is more than was funded" }
+        require(chain.net + mempool.net >= 0) { "the balance is negative" }
+        EsploraAddressStats(chain, mempool)
     }
 
     fun txs(text: String): List<EsploraTx> = guardList(text) { item ->

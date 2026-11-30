@@ -305,6 +305,30 @@ class EsploraProtocolTest {
         assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(AddressStats(testnet4, address), base(), http) }
     }
 
+    @Test
+    fun aConfirmedSpendOfMoreThanWasFundedIsRefused(): Unit = runBlocking {
+        reply(200, addressJson(chain = side(fundedSum = 1_000, spentSum = 1_001)))
+        assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(AddressStats(testnet4, address), base(), http) }
+    }
+
+    @Test
+    fun aCombinedBalanceBelowZeroIsRefused(): Unit = runBlocking {
+        reply(200, addressJson(chain = side(fundedSum = 1_000, spentSum = 1_000), mempool = side(spentSum = 1)))
+        assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(AddressStats(testnet4, address), base(), http) }
+    }
+
+    @Test
+    fun aPendingSpendOfConfirmedCoinsIsAcceptedAndNetted(): Unit = runBlocking {
+        reply(200, addressJson(chain = side(fundedSum = 1_000), mempool = side(spentSum = 400)))
+        assertEquals(600L, EsploraProtocol.execute(AddressStats(testnet4, address), base(), http).balance)
+    }
+
+    @Test
+    fun aSpendOfExactlyWhatWasFundedIsAcceptedAsZero(): Unit = runBlocking {
+        reply(200, addressJson(chain = side(fundedSum = 1_000, spentSum = 1_000)))
+        assertEquals(0L, EsploraProtocol.execute(AddressStats(testnet4, address), base(), http).balance)
+    }
+
     /** `GET /address/{address}/txs` with one transaction: one input of [inputSats] and one output of [outputSats]. */
     private fun transactionsJson(inputSats: Long, outputSats: Long): String =
         """[{"txid":"$txid","status":{"confirmed":false},"vin":[{"prevout":{"scriptpubkey_address":"$address","value":$inputSats}}],""" +
