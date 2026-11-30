@@ -8,15 +8,21 @@ import app.airvault.chains.solana.signer.SolanaInstruction
 import app.airvault.chains.solana.signer.SolanaMessage
 import app.airvault.chains.solana.signer.SolanaMessageAccount
 import app.airvault.chains.solana.signer.SolanaRequestCheck
+import app.airvault.chains.solana.signer.SolanaSigned
+import app.airvault.chains.solana.signer.SolanaSignedField
+import app.airvault.chains.solana.signer.signedFields
 import app.airvault.chains.solana.signer.toReview
 import app.airvault.core.model.Coverage
 import app.airvault.core.model.text
+import app.airvault.core.model.unaccounted
 import app.lensly.core.ur.PathStep
 import fr.acinq.bitcoin.Base58
 import java.io.File
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import kotlin.test.fail
 import org.junit.Test
 
@@ -50,6 +56,52 @@ class SolanaReviewSnapshotTest {
         val review = assertIs<SolanaRequestCheck.Result.Ok>(SolanaRequestCheck.check(request, listOf(Base58.decode(SolanaVectors.PAYER)))).review.toReview()
         assertEquals("Signs a transaction with 0 instructions.", review.summary.text())
         assertEquals("0", review.facts.single { it.label == "Instructions" }.value.text())
+    }
+
+    /** Each accepted transaction holds one field per signed value: its header, keys and blockhash, each decoded instruction and each lookup. */
+    @Test
+    fun signedFieldsHoldNoFactValue() {
+        for ((name, request) in cases()) {
+            if (request.signType != SolSignType.TRANSACTION) continue
+            val outcome = SolanaRequestCheck.check(request, listOf(Base58.decode(SolanaVectors.PAYER)))
+            val review = (outcome as? SolanaRequestCheck.Result.Ok)?.review ?: continue
+            val expected: Map<String, Int> = buildMap {
+                for (kind in listOf("Version", "RequiredSignatures", "ReadonlySigned", "ReadonlyUnsigned", "AccountKeys", "RecentBlockhash")) {
+                    put(kind, 1)
+                }
+                if (review.instructions.isNotEmpty()) put("Instruction", review.instructions.size)
+                val lookups = review.message!!.addressTableLookups.size
+                if (lookups > 0) put("Lookup", lookups)
+            }
+            assertEquals(expected, review.signedFields().groupingBy { it::class.simpleName!! }.eachCount(), name)
+        }
+    }
+
+    /** A nonce setup is one decoded instruction that stands for two compiled instructions: one field, one row, and a count of two. */
+    @Test
+    fun aNonceSetupIsOneInstructionFieldOverTwoCompiledInstructions() {
+        val request = cases().single { it.first == "create-nonce-plain" }.second
+        val review = assertIs<SolanaRequestCheck.Result.Ok>(SolanaRequestCheck.check(request, listOf(Base58.decode(SolanaVectors.PAYER)))).review
+        val field = review.signedFields().filterIsInstance<SolanaSignedField.Instruction>().single()
+        assertEquals(2, field.programIndex.size)
+        assertEquals(2, field.accountIndices.size)
+        assertIs<SolanaInstruction.CreateNonceAccount>(field.decoded)
+        val reviewed = review.toReview()
+        assertEquals("2", reviewed.facts.single { it.label == "Instructions" }.value.text())
+        assertEquals(1, reviewed.sections.single().rows.count { it.label == "Create a Nonce Account" })
+    }
+
+    /** A transaction with no instructions signs its keys and its blockhash: no instruction field, nothing unaccounted, the same bytes. */
+    @Test
+    fun aTransactionWithNoInstructionsIsReviewedAndSignsItsKeysAndBlockhash() {
+        val request = cases().single { it.first == "zero-instructions" }.second
+        val review = assertIs<SolanaRequestCheck.Result.Ok>(SolanaRequestCheck.check(request, listOf(Base58.decode(SolanaVectors.PAYER)))).review
+        val reviewed = review.toReview()
+        assertEquals("Signs a transaction with 0 instructions.", reviewed.summary.text())
+        assertEquals("0", reviewed.facts.single { it.label == "Instructions" }.value.text())
+        assertTrue(review.signedFields().none { it is SolanaSignedField.Instruction })
+        assertTrue(reviewed.unaccounted().isEmpty(), reviewed.unaccounted().toString())
+        assertContentEquals(request.signData, SolanaSigned(review.signedFields()).bytes)
     }
 
     /** The text of one case: its refusal, or its review with the coverage sets sorted. */

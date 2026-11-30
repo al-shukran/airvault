@@ -60,7 +60,7 @@ val SolanaSignedField.paths: Set<FieldPath>
         is SolanaSignedField.ReadonlyUnsigned -> setOf(Fields.numReadonlyUnsigned)
         is SolanaSignedField.AccountKeys -> setOf(Fields.accountKeys)
         is SolanaSignedField.RecentBlockhash -> setOf(Fields.recentBlockhash)
-        is SolanaSignedField.Instruction -> decodedFieldsOf(decoded) + setOf(Fields.programIndex, Fields.accountIndices)
+        is SolanaSignedField.Instruction -> instructionPaths(decoded) + setOf(Fields.programIndex, Fields.accountIndices)
         is SolanaSignedField.Lookup -> setOf(Fields.addressTableLookups)
     }
 
