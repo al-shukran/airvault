@@ -235,20 +235,31 @@ run_kani() {
 
 # Lean 4 proves the arithmetic that Kani's divider cannot finish: islands/lean/Ceilings.lean proves the ceilings of fee.rs and
 # solana_fee.rs at full width, and the Kani harnesses of FS-658 replace those functions by the specification it proves. Core Lean
-# only, so the check is the one release below. run_lean downloads it and checks this SHA-256 (the digest GitHub publishes for the asset).
+# only, so the check is the one release below. run_lean downloads it on a cache miss and checks this SHA-256 (the digest GitHub publishes for the asset).
 LEAN_VERSION=4.35.0
 LEAN_BUNDLE_URL="https://github.com/leanprover/lean4/releases/download/v$LEAN_VERSION/lean-$LEAN_VERSION-linux.tar.zst"
 LEAN_BUNDLE_SHA256=7289597a44543246c9227b8cae501767e095ce17f6d448b95fc4a8dc97268f6d
 
+# ci.yml and nightly.yml cache ~/.cache/lean-<version> by version. A hit skips the download, but its binary must still report
+# LEAN_VERSION; otherwise the bundle is downloaded, its SHA-256 checked, and extracted there.
 run_lean() {
-    local dir
-    dir="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/lean.XXXXXX")"
-    curl -sSfL -o "$dir/lean.tar.zst" "$LEAN_BUNDLE_URL"
-    echo "$LEAN_BUNDLE_SHA256  $dir/lean.tar.zst" | sha256sum -c -
-    tar --zstd -xf "$dir/lean.tar.zst" -C "$dir"
+    local home="$HOME/.cache/lean-$LEAN_VERSION" lean_bin
+    lean_bin="$home/lean-$LEAN_VERSION-linux/bin/lean"
+    if [ -x "$lean_bin" ] && "$lean_bin" --version | grep -q "version $LEAN_VERSION,"; then
+        echo "run-step: Lean $LEAN_VERSION restored from the cache, not downloaded"
+    else
+        local dir
+        dir="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/lean.XXXXXX")"
+        echo "run-step: downloading Lean $LEAN_VERSION"
+        curl -sSfL -o "$dir/lean.tar.zst" "$LEAN_BUNDLE_URL"
+        echo "$LEAN_BUNDLE_SHA256  $dir/lean.tar.zst" | sha256sum -c -
+        rm -rf "$home"
+        mkdir -p "$home"
+        tar --zstd -xf "$dir/lean.tar.zst" -C "$home"
+    fi
     local file
     for file in "$ROOT"/islands/lean/*.lean; do
-        (cd "$ROOT/islands" && "$dir/lean-$LEAN_VERSION-linux/bin/lean" "lean/$(basename "$file")")
+        (cd "$ROOT/islands" && "$lean_bin" "lean/$(basename "$file")")
     done
 }
 

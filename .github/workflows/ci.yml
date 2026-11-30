@@ -113,6 +113,14 @@ jobs:
             ~/.cargo/bin/kani*
           key: kani-0.68.0-${{ runner.os }}
 
+      # Lean is cached by its version, as Kani is. A hit skips the download in the Lean step (scripts/ci/run-step.sh lean).
+      - name: Restore Lean
+        if: steps.kani-scope.outputs.islands == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/lean-4.35.0
+          key: lean-4.35.0-${{ runner.os }}
+
       # Lean 4 proves the ceilings that the FS-658 Kani proofs replace by their specification (islands/lean/). It runs with Kani, first,
       # since it takes seconds.
       - name: Lean
