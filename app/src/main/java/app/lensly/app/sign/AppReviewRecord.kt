@@ -15,6 +15,7 @@ import app.airvault.core.model.text
 import app.airvault.core.model.Review as CoreReview
 import app.airvault.core.signer.AppRequest
 import app.airvault.core.signer.RequestKind
+import app.airvault.core.signer.canonicalBytes
 import app.lensly.app.AddressNotes
 import app.lensly.app.SigningAccount
 import app.lensly.app.addressesIn
@@ -98,6 +99,7 @@ fun appReviewRecordOf(entry: AppReviewEntry, atMs: Long, origin: String?, dataHa
         origin = origin,
         refusal = entry.refusal,
         dataHash = dataHash,
+        requestHash = requestHashOf(entry.request),
         acknowledged = entry.acknowledged,
         warnings = facts?.warnings.orEmpty(),
     )
@@ -130,6 +132,9 @@ private fun evmFactsOf(request: AppRequest): Pair<String?, String> = try {
 }
 
 private fun sha256Hex(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
+
+/** The SHA-256 of the request's canonical bytes, in hex (see [ReviewRecord.requestHash]). */
+internal fun requestHashOf(request: AppRequest): String = sha256Hex(request.canonicalBytes())
 
 /**
  * The rows a record keeps: the facts, such as the network's cluster and the fees, then the rows the owner read. All of them up to

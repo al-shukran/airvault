@@ -338,4 +338,41 @@ class ReviewHistoryTest {
 
         assertEquals(listOf(unknownFee), history.list(wallet))
     }
+
+    private fun refusalOf(atMs: Long, requestHash: String) =
+        reviewOf(atMs, outcome = ReviewOutcome.REFUSED).copy(requestHash = requestHash)
+
+    @Test
+    fun theSameRefusedRequestScannedTenTimesIsRecordedOnce() {
+        val wallet = newWallet("MAIN")
+
+        repeat(10) { history.append(wallet, refusalOf(atMs = 1_000L + it, requestHash = "cd".repeat(32))) }
+
+        assertEquals(listOf(1_000L), history.list(wallet).map { it.atMs })
+    }
+
+    /** Two requests can sign the same data under other origins. Each is its own request, so each refusal is recorded. */
+    @Test
+    fun refusalsOfTheSameSignedDataButDifferentRequestsAreBothRecorded() {
+        val wallet = newWallet("MAIN")
+        val sameData = "ef".repeat(32)
+
+        history.append(wallet, refusalOf(atMs = 1_000L, requestHash = "a".repeat(64)).copy(dataHash = sameData, origin = "https://one.example"))
+        history.append(wallet, refusalOf(atMs = 2_000L, requestHash = "b".repeat(64)).copy(dataHash = sameData, origin = "https://two.example"))
+
+        assertEquals(listOf(2_000L, 1_000L), history.list(wallet).map { it.atMs })
+    }
+
+    @Test
+    fun sixtyDistinctRefusalsKeepTheNewestFiftyAndEverySignedRecord() {
+        val wallet = newWallet("MAIN")
+        val signed = List(3) { reviewOf(atMs = it + 1L) }
+        signed.forEach { history.append(wallet, it) }
+
+        (1..60).forEach { history.append(wallet, refusalOf(atMs = 100L + it, requestHash = "%064d".format(it))) }
+
+        val records = history.list(wallet)
+        assertEquals(signed, records.filter { it.outcome == ReviewOutcome.SIGNED }.reversed())
+        assertEquals((11..60).map { 100L + it }, records.filter { it.outcome == ReviewOutcome.REFUSED }.map { it.atMs }.sorted())
+    }
 }
