@@ -8,6 +8,7 @@ import app.lumio.data.net.Networks
 import app.lumio.data.provider.AddressStats
 import app.lumio.data.provider.AddressTxs
 import app.lumio.data.provider.Block
+import app.lumio.data.provider.BlockHashAt
 import app.lumio.data.provider.Broadcast
 import app.lumio.data.provider.FeeEstimates
 import app.lumio.data.provider.Http
@@ -254,6 +255,23 @@ class EsploraProtocolTest {
         reply(200, """{"txid":"$txid","status":{"confirmed":false}}""")
         val pending = EsploraProtocol.execute(Tx(testnet4, txid), base(), http)
         assertEquals(0L, pending.confirmationsAt(tipHeight = 850_005L))
+    }
+
+    @Test
+    fun aStatusOfAnotherTransactionIsRefused(): Unit = runBlocking {
+        reply(200, """{"txid":"${"e".repeat(64)}","status":{"confirmed":false}}""")
+
+        assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(Tx(testnet4, txid), base(), http) }
+    }
+
+    @Test
+    fun aBlockHashAtAHeightIsReadAndAnAnswerThatIsNotAHashIsRefused(): Unit = runBlocking {
+        reply(200, "$blockHash\n")
+        assertEquals(blockHash, EsploraProtocol.execute(BlockHashAt(testnet4, 850_000L), base(), http))
+        assertEquals("/api/block-height/850000", server.takeRequest().target)
+
+        reply(200, "<html>")
+        assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(BlockHashAt(testnet4, 850_000L), base(), http) }
     }
 
     @Test

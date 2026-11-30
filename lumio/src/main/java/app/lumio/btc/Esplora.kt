@@ -155,11 +155,21 @@ internal object EsploraParse {
         EsploraBlock(hash = root.str("id"), height = root.long("height"), timestampSec = root.long("timestamp"))
     }
 
-    fun txStatus(text: String): EsploraTxStatus = guard(text) { root ->
+    /** The block hash that `GET /block-height/{height}` answers with: 64 hex digits of text. Lowercase. */
+    fun blockHash(text: String): String {
+        val hash = text.trim()
+        if (!TXID.matches(hash)) throw EsploraException("The server's answer is not a block hash.")
+        return hash.lowercase()
+    }
+
+    /** The status of [requested], which the answer must name: a status for another transaction is refused. */
+    fun txStatus(text: String, requested: String): EsploraTxStatus = guard(text) { root ->
+        val txid = root.str("txid")
+        require(txid.equals(requested, ignoreCase = true)) { "the answer is for another transaction" }
         val status = root.obj("status")
         val confirmed = status.bool("confirmed")
         EsploraTxStatus(
-            txid = root.str("txid"),
+            txid = txid,
             confirmed = confirmed,
             blockHeight = if (confirmed) status.optLong("block_height") else null,
             blockHash = if (confirmed) status.optStr("block_hash") else null,
