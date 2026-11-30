@@ -2,8 +2,10 @@ package app.lensly.core.evm
 
 import app.airvault.chains.evm.signer.AccessListEntry
 import app.airvault.chains.evm.signer.DataType
+import app.airvault.chains.evm.signer.EvmSigned
 import app.airvault.chains.evm.signer.TxType
 import app.airvault.chains.evm.signer.UnsignedTx
+import app.airvault.chains.evm.signer.signedFields
 import java.math.BigInteger
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -160,7 +162,8 @@ class UnsignedTxPayloadTest {
     fun aSignatureIsNeverMadeOverBytesOtherThanTheTransactionPayload() {
         val tx = decoded(legacy("0x"), DataType.TRANSACTION)
 
-        assertFailsWith<IllegalArgumentException> { TxSigner.signatureOf(legacy("0x12"), tx, EvmFixtures.singleKeySigner(privateKey())) }
-        assertEquals(65, TxSigner.signatureOf(legacy("0x"), tx, EvmFixtures.singleKeySigner(privateKey())).size)
+        val signed = EvmSigned(tx.signedFields())
+        assertFailsWith<IllegalArgumentException> { TxSigner.signatureOf(legacy("0x12"), signed, EvmFixtures.singleKeySigner(privateKey())) }
+        assertEquals(65, TxSigner.signatureOf(legacy("0x"), signed, EvmFixtures.singleKeySigner(privateKey())).size)
     }
 }
