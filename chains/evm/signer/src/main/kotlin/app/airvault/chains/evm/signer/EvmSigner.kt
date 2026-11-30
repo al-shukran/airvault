@@ -111,7 +111,7 @@ object EvmSigner : SignerApp<EvmDecoded> {
         val signData = parsed.request.signData
         val signature = when (parsed.request.dataType) {
             DataType.TRANSACTION, DataType.TYPED_TRANSACTION -> TxSigner.signatureOf(signData, txOf(parsed), signDigest)
-            DataType.PERSONAL_MESSAGE -> MessageSigner.signatureOf(signData, signDigest)
+            DataType.PERSONAL_MESSAGE -> MessageSigner.signatureOf(EvmMessageField.Message(signData), signDigest)
             DataType.TYPED_DATA -> {
                 // The signature covers the typed data of the body, which the approved review shows. It is not parsed from signData here.
                 val typed = when (val result = parsed.typed) {
