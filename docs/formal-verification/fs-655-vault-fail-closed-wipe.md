@@ -75,7 +75,7 @@ For the wait, a wall-clock change or a boot count below the saved one never shor
   wait. The learning week never runs after such a count. With zero failures, a count below the saved one still gives the full cap. This is intended: the lock that such a count triggers in `FailureStore` also restarts the full cap.
 - DLY-7: the wait is at most the documented maximum, `MAX_CAP_MS`, for every configured cap the constructor admits.
 - DLY-8: no input panics, and no sum, difference or shift overflows, for every `Input`.
-- DLY-9 (threat 16, issues #1853 and #1996): after a reboot that the saved failure shows, or that an earlier save latched, the learning week never applies, whatever the boot count reads, so a boot count set back to its creation value cannot shorten the wait. A save writes the latch, and only a new record starts without it.
+- DLY-9 (threat 16, issues #1853 and #1996): after a reboot that the saved failure shows, or that an earlier save latched, the learning week never applies until a right password clears the latch, whatever the boot count reads, so a boot count set back to its creation value cannot shorten the wait. A save writes the latch. A right password clears it with the failure count, and a new record starts without it.
 
 ### Invariants
 

@@ -48,8 +48,8 @@ import app.airvault.core.islands.Islands
  * 16. Set the clock back into the first week: the learning cap needs proof that the vault is still in its first week. The proof is the
  *     monotonic time since the vault was made, read within the boot it was made in. The boot count recorded then must still be the
  *     current one, which shows no reboot since, so a reboot that the saved failure shows, or that a save latched (`rebootSeen`), ends the
- *     week for good, and an unreadable count ends it while it is unreadable. A clock that reads before the vault was made ends it too.
- *     Without the proof the owner's cap applies, so the wall
+ *     week until a right password clears the latch, and an unreadable count ends it while it is unreadable. A clock that reads before
+ *     the vault was made ends it too. Without the proof the owner's cap applies, so the wall
  *     clock never opens the learning week.
  * 17. Open the Decoy Vault with the Duress Password: the right password is counted like any try (item 11), and the unlock promotes the
  *     decoy to be the vault. Its success clears the count like any right password, once the promotion is committed, so a promotion
@@ -73,7 +73,7 @@ import app.airvault.core.islands.Islands
  * [succeededSinceFailure] is true once a right password has opened the vault, either vault, since the last wrong try. It hides the
  * tries-left warning (see [triesLeftToWarn]).
  * [rebootSeen] is true once a save has latched a reboot that the saved failure showed (see [FailureDelay.rebootLatch]). Every save
- * writes it, and only a new record starts without it.
+ * writes it. A right password clears it with the failure count (see [FailureStore.recordSuccess]), and a new record starts without it.
  */
 data class FailureState(
     val seq: Long,
@@ -90,7 +90,7 @@ data class FailureState(
     val succeededSinceFailure: Boolean = false,
     /** SHA-256 in hex of the `unlock.bin` last written, or empty when none is recorded. An older copy of the file does not match it. */
     val keyFileDigest: String = "",
-    /** True once a save has latched a reboot that the saved failure showed. See [FailureDelay.rebootLatch]. */
+    /** True once a save has latched a reboot that the saved failure showed, until a right password clears it. See [FailureDelay.rebootLatch]. */
     val rebootSeen: Boolean = false,
 )
 

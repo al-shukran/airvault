@@ -131,8 +131,8 @@ fn rebooted_since_the_save(input: &Input) -> bool {
 }
 
 /// The reboot latch that a save writes with this decision: set when an earlier save latched a reboot, or when the saved failure shows one
-/// now. It only goes on. A save moves the failure's times onto this boot, which erases the reboot those times showed, so the latch is what
-/// keeps it (issue #1996).
+/// now. The decision never clears a set latch; a right password clears it in the failure record. A save moves the failure's times onto
+/// this boot, which erases the reboot those times showed, so the latch is what keeps it (issue #1996).
 pub fn reboot_latch(input: &Input) -> bool {
     input.reboot_seen || rebooted_since_the_save(input)
 }

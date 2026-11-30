@@ -169,10 +169,11 @@ internal class FailureStore(
      * Clears the failure count after a right password that opened the real vault, and marks the success (see
      * [FailureState.succeededSinceFailure]). The vault saves the count before the password is checked (see [recordFailure]), so a right
      * password makes this save as well. The state is written even when there was nothing to clear, so the reset costs the same two writes
-     * and fsyncs as a failed check's save. The vault calls this after the hardware step.
+     * and fsyncs as a failed check's save. The reboot latch (see [FailureDelay.rebootLatch]) is cleared with the count. The vault calls
+     * this after the hardware step.
      */
     fun recordSuccess(counted: FailureState, clock: Clock): FailureState =
-        saveSuccess(counted.copy(seq = counted.seq + 1, failures = 0), clock)
+        saveSuccess(counted.copy(seq = counted.seq + 1, failures = 0, rebootSeen = false), clock)
 
     /**
      * Saves a state after a right password. The count is already saved, so a Keystore that refuses this key does not refuse the password.

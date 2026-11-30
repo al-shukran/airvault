@@ -851,6 +851,43 @@ class FailureStoreTest {
     }
 
     @Test
+    fun aRightPasswordAfterALatchedRebootRestoresTheLearningCapForTheNextWrongTries() {
+        // Issue #1996. Created 1 s into boot 4, a wrong try 3 s in, then a restart shown at 2 s, with the count reading 4 throughout.
+        // The save in the new boot latches the reboot. Once the wait has run out, the right password clears the latch with the count,
+        // so two wrong tries in the same boot wait the 10 s learning cap again, not the owner's 20 s.
+        val dir = File(tmp.root, "vault")
+        val clock = FakeClock()
+        val store = open(dir) { 4 }
+        clock.elapsed = 1_000L
+        store.initialize(clock)
+        clock.elapsed = 3_000L
+        store.recordFailure(store.load(clock), clock)
+
+        FailureStore.forget(dir)
+        clock.elapsed = 2_000L
+        clock.wall += 2_000L
+        val saved = open(dir) { 4 }
+        saved.recordFailure(saved.load(clock), clock)
+
+        // Two wrong tries wait 20 s under the owner's 60 s cap. The right password comes after the wait, and its count is saved first.
+        clock.advance(20_000)
+        val unlocking = open(dir) { 4 }
+        val check = unlocking.checkDelay(clock, FakeClock.START_WALL)
+        assertFalse(check.blocked)
+        unlocking.recordSuccess(unlocking.recordFailure(check.state, clock), clock)
+        val afterSuccess = open(dir) { 4 }.load(clock)
+        assertEquals(0, afterSuccess.failures)
+        assertFalse(afterSuccess.rebootSeen)
+
+        // The next two wrong tries are in the same boot, and the learning week still proves, so they wait the 10 s learning cap.
+        val tries = open(dir) { 4 }
+        var state = afterSuccess
+        repeat(2) { state = tries.recordFailure(state, clock) }
+        clock.advance(10_000)
+        assertFalse(open(dir) { 4 }.checkDelay(clock, FakeClock.START_WALL).blocked)
+    }
+
+    @Test
     fun aForwardClockJumpDoesNotShortenAPendingWait() {
         val dir = File(tmp.root, "vault")
         val clock = FakeClock()
