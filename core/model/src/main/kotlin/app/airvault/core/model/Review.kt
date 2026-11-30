@@ -83,7 +83,8 @@ enum class SectionStyle { Rows, Steps }
  * One label and the value it shows. [value] is null for a row that shows only its label: a heading over the rows under it, or a step. [field]
  * is the decoded field the row shows, which the coverage check reads. It is null for a row that shows no decoded field, so a heading or a step
  * never accounts for one. [depth] indents the row under the rows above it; 0 is the section's own level. [notes] are short sentences under
- * the value, for what the owner should know about it, such as whether Lensly signs an input.
+ * the value, for what the owner should know about it, such as whether Lensly signs an input. [spokenLabel] is what a screen reader says for a row
+ * with no value, when that differs from [label]: the empty array's "(none)" row is read as "items, none".
  */
 data class ReviewRow(
     val label: String,
@@ -91,6 +92,7 @@ data class ReviewRow(
     val field: FieldPath?,
     val depth: Int = 0,
     val notes: List<String> = emptyList(),
+    val spokenLabel: String? = null,
 )
 
 /** A value a review shows. [text] is the one way it becomes text, so every screen and every record shows it alike. */

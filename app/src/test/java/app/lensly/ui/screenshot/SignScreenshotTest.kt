@@ -9,12 +9,19 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import app.airvault.abi.AbiDecoder
 import app.airvault.abi.CallDecode
@@ -48,7 +55,9 @@ import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.Warning
 import app.airvault.core.signer.AppRequest
 import app.airvault.core.signer.UNKNOWN_REQUEST
+import app.lensly.app.EVM_FAMILY
 import app.lensly.app.SOLANA_FAMILY
+import app.lensly.app.SigningAccount
 import app.lensly.app.WalletApp
 import app.lensly.app.sign.AppPrepared
 import app.lensly.app.sign.AppReviewEntry
@@ -580,6 +589,192 @@ private fun solanaReviewOf(name: String, tokens: SolanaTokenList): SolanaRequest
     return (checked as SolanaRequestCheck.Result.Ok).review
 }
 
+/** The account that signs the typed-data frames, whose address the From row shows. */
+private const val TYPED_SIGNER = "0xF278cF59F82eDcf871d630F28EcC8056f25C1cdb"
+
+/** The account the approved typed-data frames name: account Preview 0 in wallet Preview. */
+private val TYPED_EVM_SIGNER = SigningAccount(name = "Preview 0", walletName = "Preview", address = TYPED_SIGNER)
+
+private const val TYPED_DOMAIN_TYPES = """{"name":"name","type":"string"},{"name":"version","type":"string"},""" +
+    """{"name":"chainId","type":"uint256"},{"name":"verifyingContract","type":"address"}"""
+
+/** The approved EIP-712 Batch (#1855): a domain named Sample Batch, an empty `items` array, two amounts and a deadline. */
+private val BATCH_JSON = """{"types":{"EIP712Domain":[$TYPED_DOMAIN_TYPES],""" +
+    """"Batch":[{"name":"owner","type":"address"},{"name":"items","type":"uint256[]"},{"name":"amounts","type":"uint256[]"},""" +
+    """{"name":"deadline","type":"uint256"}]},"primaryType":"Batch",""" +
+    """"domain":{"name":"Sample Batch","version":"1","chainId":1,"verifyingContract":"0x1111111111111111111111111111111111111111"},""" +
+    """"message":{"owner":"$TYPED_SIGNER","items":[],"amounts":["25000000","1000000"],"deadline":"1900000000"}}"""
+
+/** A USDC ERC-2612 Permit with a deadline of 1900000000 (17 Mar 2030, 17:46:40 UTC), the Deadline row of the approved strip (#1997 O1). */
+private val PERMIT_JSON = """{"types":{"EIP712Domain":[$TYPED_DOMAIN_TYPES],""" +
+    """"Permit":[{"name":"owner","type":"address"},{"name":"spender","type":"address"},{"name":"value","type":"uint256"},""" +
+    """{"name":"nonce","type":"uint256"},{"name":"deadline","type":"uint256"}]},"primaryType":"Permit",""" +
+    """"domain":{"name":"USD Coin","version":"2","chainId":1,"verifyingContract":"$USDC"},""" +
+    """"message":{"owner":"$TYPED_SIGNER","spender":"0x1111111111111111111111111111111111111111","value":"1000000","nonce":"0",""" +
+    """"deadline":"1900000000"}}"""
+
+/** A Hyperliquid withdrawal whose destination is the address of the approved strip, unchanged (#1997 O2). */
+private val HYPERLIQUID_DESTINATION_JSON = """{"types":{"HyperliquidTransaction:Withdraw":[{"name":"hyperliquidChain","type":"string"},""" +
+    """{"name":"destination","type":"string"},{"name":"amount","type":"string"},{"name":"time","type":"uint64"}],""" +
+    """"EIP712Domain":[$TYPED_DOMAIN_TYPES]},"primaryType":"HyperliquidTransaction:Withdraw",""" +
+    """"domain":{"name":"HyperliquidSignTransaction","version":"1","chainId":421614,"verifyingContract":"0x0000000000000000000000000000000000000000"},""" +
+    """"message":{"type":"withdraw3","destination":"0xabcdef0123456789abcdef0123456789abcdef01","amount":"1","time":1687816341423,""" +
+    """"signatureChainId":"0x66eee","hyperliquidChain":"Mainnet"}}"""
+
+/** A message with a memo that is printable text and a tag that holds one non-printable character (#2055 O3). */
+private val NON_PRINTABLE_JSON = """{"types":{"Note":[{"name":"memo","type":"string"},{"name":"tag","type":"string"}]},""" +
+    """"primaryType":"Note","domain":{"name":"Shop","chainId":1},""" +
+    """"message":{"memo":"0x01 (not printable)","tag":"\u0001"}}"""
+
+/** The review the app builds for the typed data [json] signed by [TYPED_SIGNER] on [chainId]: the real [EvmReviewBuilder]. */
+private fun typedReviewOf(json: String, chainId: Long = 1L): Review {
+    val request = EthSignRequest(
+        requestId = null,
+        signData = json.toByteArray(Charsets.UTF_8),
+        dataType = DataType.TYPED_DATA,
+        chainId = chainId,
+        derivationPath = listOf(PathStep(44, true), PathStep(60, true), PathStep(0, true), PathStep(0, false), PathStep(0, false)),
+        sourceFingerprint = null,
+        address = null,
+        origin = null,
+    )
+    val builder = EvmReviewBuilder(UR_REGISTRY, { data, params -> AbiDecoder.decode(data, params) }, ProxyPolicy.WARN_AND_CONFIRM)
+    val result = builder.review(EvmRequestParser.parsedOf(request), TYPED_SIGNER, derivationPath = "m/44'/60'/0'/0/0")
+    return (result as? EvmReviewResult.Ok ?: error("the sample is refused: ${(result as? EvmReviewResult.Refused)?.reason}")).review
+}
+
+/** The EVM review of a typed-data message as the approved frames draw it: the account Preview 0 signs it, and no Address Book entry names it. */
+@Composable
+private fun TypedReviewScreen(review: Review) {
+    ReviewScreen(
+        review = review,
+        signer = TYPED_EVM_SIGNER,
+        addressNotes = emptyMap(),
+        addressChain = EVM_FAMILY,
+        onApprove = {},
+        onReject = {},
+        networks = EVM_NETWORKS,
+    )
+}
+
+/** [review] reduced to the rows labelled [labels] in section [heading], as the approved row strips show only those rows. */
+private fun rowsOf(review: Review, heading: String, vararg labels: String): Review {
+    val section = review.sections.single { it.heading == heading }
+    return review.copy(
+        summary = emptyList(),
+        facts = emptyList(),
+        warnings = emptyList(),
+        sections = listOf(section.copy(rows = section.rows.filter { it.label in labels })),
+    )
+}
+
+/** Runs [action] with the frame clock advancing, since a scroll gesture applies through it, then stops the clock again. */
+private fun ComposeContentTestRule.withClock(action: ComposeContentTestRule.() -> Unit) {
+    mainClock.autoAdvance = true
+    action()
+    waitForIdle()
+    mainClock.autoAdvance = false
+}
+
+/** Scrolls the review to its end, where the approved End frame shows the last row and an enabled Hold to Sign. */
+private fun ComposeContentTestRule.scrollToEnd() {
+    repeat(ALIGN_STEPS) {
+        onNodeWithTag(REVIEW_TAG).performTouchInput { swipeUp(startY = height * 0.5f, endY = height * 0.05f, durationMillis = 300) }
+        waitForIdle()
+    }
+}
+
+private const val ALIGN_STEPS = 6
+
+/**
+ * Scrolls the review so the row or heading labelled [label] sits at the top edge of the scroll area, as the approved Domain frames show it.
+ * [performScrollTo] alone bottom-aligns the row, so this scrolls by the measured gap in one exact [SemanticsActions.ScrollBy], which leaves no
+ * fling to overshoot. It fails if the row still sits more than 4 dp from the top edge.
+ */
+private fun ComposeContentTestRule.scrollToTop(label: String) {
+    onNodeWithText(label).performScrollTo()
+    waitForIdle()
+    val scroll = onNode(hasScrollAction())
+    fun gap(): Float = onNodeWithText(label).fetchSemanticsNode().boundsInRoot.top - scroll.fetchSemanticsNode().boundsInRoot.top
+    scroll.performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy -> scrollBy(0f, gap()) }
+    waitForIdle()
+    val residual = gap()
+    check(residual in -4f * REVIEW_DENSITY..4f * REVIEW_DENSITY) {
+        "$label sits ${residual / REVIEW_DENSITY} dp from the top edge of the scroll area"
+    }
+}
+
+/**
+ * Scrolls the review to the list's end, where the real list clamps, and asserts that the list is there and [label] is fully visible.
+ * The approved normal Domain frames scroll past the end of the list, so their heading cannot reach the top edge (see the PR's differences).
+ */
+private fun ComposeContentTestRule.scrollToEndShowing(label: String) {
+    onNodeWithText(label).performScrollTo()
+    waitForIdle()
+    val scroll = onNode(hasScrollAction())
+    val range = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+    scroll.performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy -> scrollBy(0f, range.maxValue() - range.value()) }
+    waitForIdle()
+    val atEnd = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+    check(atEnd.maxValue() - atEnd.value() <= 0.5f) { "the list stops at ${atEnd.value()} of ${atEnd.maxValue()}, not at its end" }
+    val viewport = scroll.fetchSemanticsNode().boundsInRoot
+    val heading = onNodeWithText(label).fetchSemanticsNode().boundsInRoot
+    check(heading.top >= viewport.top && heading.bottom <= viewport.bottom) { "$label is not fully visible in the scroll area" }
+}
+
+/** The size of a review frame at the phone's width, 720 x 1600 px, as [snapshotScrolled] draws it. */
+private val REVIEW_FRAME = DpSize((720f / REVIEW_DENSITY).dp, (1600f / REVIEW_DENSITY).dp)
+
+/**
+ * A review frame like [snapshotScrolled]'s, but of [frame] at [fontScale], and without the vault lock that [snapshot] draws in its top bar,
+ * as the approved frames show none. [scroll] runs once the entrance has settled, and the frame is captured after it.
+ */
+private fun ComposeContentTestRule.snapshotFramed(
+    name: String,
+    frame: DpSize,
+    fontScale: Float,
+    scroll: ComposeContentTestRule.() -> Unit,
+    content: @Composable () -> Unit,
+) {
+    mainClock.autoAdvance = false
+    setContent {
+        CompositionLocalProvider(LocalDensity provides Density(REVIEW_DENSITY, fontScale)) {
+            LumenTheme {
+                Box(
+                    modifier = Modifier
+                        .testTag(REVIEW_TAG)
+                        .requiredSize(width = frame.width, height = frame.height)
+                        .background(MaterialTheme.colorScheme.background),
+                ) {
+                    content()
+                }
+            }
+        }
+    }
+    repeat(REVIEW_FRAMES) {
+        waitForIdle()
+        mainClock.advanceTimeByFrame()
+    }
+    scroll()
+    repeat(REVIEW_FRAMES) {
+        waitForIdle()
+        mainClock.advanceTimeByFrame()
+    }
+    waitForIdle()
+    onNodeWithTag(REVIEW_TAG).captureRoboImage(filePath = "$SCREENSHOT_DIR/$name.png")
+}
+
+/** A typed-data review frame at the stress size: 360 dp wide at font scale 1.3, with [scroll] run before the capture. */
+private fun ComposeContentTestRule.snapshotStressWith(name: String, scroll: ComposeContentTestRule.() -> Unit, content: @Composable () -> Unit) =
+    snapshotFramed(name, DpSize(360.dp, 800.dp), 1.3f, scroll, content)
+
+/**
+ * A typed-data review frame at the stress size: 360 dp wide at font scale 1.3, scrolled so the row labelled [label] is in view. A null
+ * [label] keeps the top of the review.
+ */
+private fun ComposeContentTestRule.snapshotStress(name: String, label: String?, content: @Composable () -> Unit) =
+    snapshotStressWith(name, { if (label != null) withClock { onNodeWithText(label).performScrollTo() } }, content)
+
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = SCREENSHOT_QUALIFIERS)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -732,6 +927,131 @@ class SignScreenshotTest {
     @Test
     @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
     fun refusedUnknownRequestNight() = compose.snapshotUnknownRequestRefusal("sign_refused_unknown_request_night")
+
+    // The approved EIP-712 Batch with an empty array (#1855), and the Permit deadline, Address and non-printable rows of the approved
+    // row strips (#1997 O1, O2 and #2055 O3). Each frame is the real review of its fixture, at the phone size and at 360 dp, font 1.3.
+    @Test
+    fun eip712EmptyArrayTop() = compose.snapshotSettled("eip712_empty_array_top") { TypedReviewScreen(review = typedReviewOf(BATCH_JSON)) }
+
+    @Test
+    fun eip712EmptyArrayDomain() = compose.snapshotFramed("eip712_empty_array_domain", REVIEW_FRAME, 1f, { withClock { scrollToEndShowing("Domain") } }) {
+        TypedReviewScreen(review = typedReviewOf(BATCH_JSON))
+    }
+
+    @Test
+    fun eip712EmptyArrayEnd() = compose.snapshotFramed("eip712_empty_array_end", REVIEW_FRAME, 1f, { withClock { scrollToEnd() } }) {
+        TypedReviewScreen(review = typedReviewOf(BATCH_JSON))
+    }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun eip712EmptyArrayTopNight() = compose.snapshotSettled("eip712_empty_array_top_night") { TypedReviewScreen(review = typedReviewOf(BATCH_JSON)) }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun eip712EmptyArrayDomainNight() = compose.snapshotFramed("eip712_empty_array_domain_night", REVIEW_FRAME, 1f, { withClock { scrollToEndShowing("Domain") } }) {
+        TypedReviewScreen(review = typedReviewOf(BATCH_JSON))
+    }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun eip712EmptyArrayEndNight() = compose.snapshotFramed("eip712_empty_array_end_night", REVIEW_FRAME, 1f, { withClock { scrollToEnd() } }) {
+        TypedReviewScreen(review = typedReviewOf(BATCH_JSON))
+    }
+
+    @Test
+    fun eip712EmptyArrayTopStress() = compose.snapshotStress("eip712_empty_array_top_stress", null) {
+        TypedReviewScreen(review = typedReviewOf(BATCH_JSON))
+    }
+
+    @Test
+    fun eip712EmptyArrayDomainStress() = compose.snapshotStressWith("eip712_empty_array_domain_stress", { withClock { scrollToTop("Domain") } }) {
+        TypedReviewScreen(review = typedReviewOf(BATCH_JSON))
+    }
+
+    @Test
+    fun eip712EmptyArrayEndStress() = compose.snapshotStressWith("eip712_empty_array_end_stress", { withClock { scrollToEnd() } }) {
+        TypedReviewScreen(review = typedReviewOf(BATCH_JSON))
+    }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun eip712EmptyArrayTopStressNight() = compose.snapshotStress("eip712_empty_array_top_stress_night", null) {
+        TypedReviewScreen(review = typedReviewOf(BATCH_JSON))
+    }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun eip712EmptyArrayDomainStressNight() = compose.snapshotStressWith("eip712_empty_array_domain_stress_night", { withClock { scrollToTop("Domain") } }) {
+        TypedReviewScreen(review = typedReviewOf(BATCH_JSON))
+    }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun eip712EmptyArrayEndStressNight() = compose.snapshotStressWith("eip712_empty_array_end_stress_night", { withClock { scrollToEnd() } }) {
+        TypedReviewScreen(review = typedReviewOf(BATCH_JSON))
+    }
+
+    /** O1: the Deadline row of a Permit shows its date to the second. */
+    @Test
+    fun strip01DeadlineDay() = compose.snapshotScrolled("strip_o1_deadline", "Deadline") { TypedReviewScreen(review = rowsOf(typedReviewOf(PERMIT_JSON), "Summary", "Deadline")) }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun strip01DeadlineNight() = compose.snapshotScrolled("strip_o1_deadline_night", "Deadline") {
+        TypedReviewScreen(review = rowsOf(typedReviewOf(PERMIT_JSON), "Summary", "Deadline"))
+    }
+
+    @Test
+    fun strip01DeadlineStress() = compose.snapshotStress("strip_o1_deadline_stress", "Deadline") { TypedReviewScreen(review = rowsOf(typedReviewOf(PERMIT_JSON), "Summary", "Deadline")) }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun strip01DeadlineStressNight() = compose.snapshotStress("strip_o1_deadline_stress_night", "Deadline") {
+        TypedReviewScreen(review = rowsOf(typedReviewOf(PERMIT_JSON), "Summary", "Deadline"))
+    }
+
+    /** O2: a string member that is an address is an address row in its signed characters. */
+    @Test
+    fun strip02DestinationDay() = compose.snapshotScrolled("strip_o2_destination", "destination (string)") {
+        TypedReviewScreen(review = rowsOf(typedReviewOf(HYPERLIQUID_DESTINATION_JSON, chainId = 421614L), "Message", "destination (string)"))
+    }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun strip02DestinationNight() = compose.snapshotScrolled("strip_o2_destination_night", "destination (string)") {
+        TypedReviewScreen(review = rowsOf(typedReviewOf(HYPERLIQUID_DESTINATION_JSON, chainId = 421614L), "Message", "destination (string)"))
+    }
+
+    @Test
+    fun strip02DestinationStress() = compose.snapshotStress("strip_o2_destination_stress", "destination (string)") {
+        TypedReviewScreen(review = rowsOf(typedReviewOf(HYPERLIQUID_DESTINATION_JSON, chainId = 421614L), "Message", "destination (string)"))
+    }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun strip02DestinationStressNight() = compose.snapshotStress("strip_o2_destination_stress_night", "destination (string)") {
+        TypedReviewScreen(review = rowsOf(typedReviewOf(HYPERLIQUID_DESTINATION_JSON, chainId = 421614L), "Message", "destination (string)"))
+    }
+
+    /** O3: a printable string shows in quotes, and a non-printable one shows its hex with a "Not printable" note. */
+    @Test
+    fun strip03TextDay() = compose.snapshotScrolled("strip_o3_text", "tag (string)") { TypedReviewScreen(review = rowsOf(typedReviewOf(NON_PRINTABLE_JSON), "Message", "memo (string)", "tag (string)")) }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun strip03TextNight() = compose.snapshotScrolled("strip_o3_text_night", "tag (string)") {
+        TypedReviewScreen(review = rowsOf(typedReviewOf(NON_PRINTABLE_JSON), "Message", "memo (string)", "tag (string)"))
+    }
+
+    @Test
+    fun strip03TextStress() = compose.snapshotStress("strip_o3_text_stress", "tag (string)") { TypedReviewScreen(review = rowsOf(typedReviewOf(NON_PRINTABLE_JSON), "Message", "memo (string)", "tag (string)")) }
+
+    @Test
+    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    fun strip03TextStressNight() = compose.snapshotStress("strip_o3_text_stress_night", "tag (string)") {
+        TypedReviewScreen(review = rowsOf(typedReviewOf(NON_PRINTABLE_JSON), "Message", "memo (string)", "tag (string)"))
+    }
 }
 
 /** A UR type that no app of this build reads, as a request from a newer Lumio carries. */

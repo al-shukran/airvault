@@ -48,14 +48,15 @@ internal fun typedPart(
     val domain = typed.types.getValue(EIP712_DOMAIN).map { member ->
         val field = FieldPath("eip712.domain.${member.name}")
         decoded += field
-        val text = valueText(member.type, typed.domain.fields.getValue(member.name))
+        val value = typed.domain.fields.getValue(member.name)
+        val text = valueText(member.type, value)
         when (member.name) {
-            "name" -> ReviewRow("Name", DisplayValue.Text(text), field)
-            "version" -> ReviewRow("Version", DisplayValue.Text(text), field)
+            "name" -> ReviewRow("Name", DisplayValue.Text(text), field, notes = notesOf(value))
+            "version" -> ReviewRow("Version", DisplayValue.Text(text), field, notes = notesOf(value))
             "chainId" -> ReviewRow("Chain ID", DisplayValue.Text("$text ($domainNetworkName)"), field)
             "verifyingContract" -> ReviewRow("Verifying Contract", DisplayValue.Address(chain, text), field)
             "salt" -> ReviewRow("Salt", DisplayValue.Text(text), field)
-            else -> ReviewRow(member.name, DisplayValue.Text(text), field)
+            else -> ReviewRow(member.name, DisplayValue.Text(text), field, notes = notesOf(value))
         }
     }
     val permit = permitSummary(typed, registry, chainId, chain)
@@ -67,10 +68,10 @@ internal fun typedPart(
         if (address == null) {
             addRows(member.name, member.name, member.type, value, 0, typed.types, chain, fields, decoded)
         } else {
-            // The signed value stays the string. Only its display changes: checksummed, grouped and matched like any other address.
+            // The signed value stays the string. Only its display changes: shown as an address row, grouped, in the signed characters and case.
             val field = FieldPath("eip712.${member.name}")
             decoded += field
-            fields += ReviewRow("${member.name} (${member.type})", DisplayValue.Address(chain, Keys.toChecksumAddress(address)), field)
+            fields += ReviewRow("${member.name} (${member.type})", DisplayValue.Address(chain, address), field)
         }
     }
     return TypedPart(
@@ -100,8 +101,15 @@ private fun addRows(
     when {
         TypedData.isArray(type) -> {
             rows += ReviewRow("$label ($type)", null, null, depth)
+            val items = (value as TypedValue.ArrayValue).items
+            if (items.isEmpty()) {
+                // The array's length is signed, so an empty array is a decoded field that its row shows.
+                val field = FieldPath("eip712.$path")
+                decoded += field
+                rows += ReviewRow("(none)", null, field, depth + 1, spokenLabel = "$label, none")
+            }
             val element = TypedData.elementOf(type)
-            (value as TypedValue.ArrayValue).items.forEachIndexed { index, item ->
+            items.forEachIndexed { index, item ->
                 addRows("[$index]", "$path[$index]", element, item, depth + 1, types, chain, rows, decoded)
             }
         }
@@ -126,7 +134,7 @@ private fun addRows(
             val field = FieldPath("eip712.$path")
             decoded += field
             val shown = if (type == "address") DisplayValue.Address(chain, valueText(type, value)) else DisplayValue.Text(valueText(type, value))
-            rows += ReviewRow("$label ($type)", shown, field, depth)
+            rows += ReviewRow("$label ($type)", shown, field, depth, notes = notesOf(value))
         }
     }
 }
@@ -136,22 +144,41 @@ private fun valueText(type: String, value: TypedValue): String = when (value) {
     is TypedValue.IntValue -> value.value.toString()
     is TypedValue.BytesValue -> if (type == "address") checksumOf(value.bytes) else "0x" + value.bytes.toHex()
     is TypedValue.FlagValue -> value.value.toString()
-    is TypedValue.TextValue -> if (value.value.isEmpty()) "(empty)" else printableOrHex(value.value)
+    is TypedValue.TextValue -> if (value.value.isEmpty()) "(empty)" else quotedOrHex(value.value)
     is TypedValue.StructValue, is TypedValue.ArrayValue -> error("the parser reads only atomic values here")
 }
+
+private const val NOT_PRINTABLE_NOTE = "Not printable"
+
+/** The note a value's row carries: a text the review shows as hex says so under its value, outside the value. */
+private fun notesOf(value: TypedValue): List<String> {
+    val text = (value as? TypedValue.TextValue)?.value ?: return emptyList()
+    return if (text.isNotEmpty() && printableEscaped(text) == null) listOf(NOT_PRINTABLE_NOTE) else emptyList()
+}
+
+/**
+ * [text] as a typed review shows a string: in straight double quotes when every character is printable, otherwise its UTF-8 bytes in hex.
+ * Hex never starts with a quote, so the two forms never show the same text.
+ */
+private fun quotedOrHex(text: String): String = printableEscaped(text)?.let { "\"$it\"" } ?: utf8Hex(text)
 
 /**
  * [text] as a review shows it: the text itself when every character is printable, otherwise its UTF-8 bytes in hex. A backslash, a line
  * break, a tab and the Unicode line and paragraph separators are escaped, so the text stays on one line and two different strings never
  * show the same.
  */
-internal fun printableOrHex(text: String): String =
+internal fun printableOrHex(text: String): String = printableEscaped(text) ?: (utf8Hex(text) + " (not printable)")
+
+/** [text] with its backslash, line break, tab and Unicode line and paragraph separators escaped, or null when a character is not printable. */
+private fun printableEscaped(text: String): String? =
     if (isPrintableText(text)) {
         text.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
             .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
     } else {
-        "0x" + text.toByteArray(StandardCharsets.UTF_8).toHex() + " (not printable)"
+        null
     }
+
+private fun utf8Hex(text: String): String = "0x" + text.toByteArray(StandardCharsets.UTF_8).toHex()
 
 private fun checksumOf(bytes: ByteArray): String = Keys.toChecksumAddress("0x" + bytes.toHex())
 
@@ -233,7 +260,7 @@ private val PERMIT_NESTED_LAYOUTS: Map<String, List<Pair<String, String>>> = map
 )
 
 private val MAX_INSTANT_SECONDS: BigInteger = BigInteger.valueOf(Instant.MAX.epochSecond)
-private val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm 'UTC'", Locale.ENGLISH).withZone(ZoneOffset.UTC)
+private val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm:ss 'UTC'", Locale.ENGLISH).withZone(ZoneOffset.UTC)
 
 /**
  * The summary of a Permit (ERC-2612) or Permit2 payload: its token, spender, amount and deadline. Null for any other payload, and for a
