@@ -63,12 +63,15 @@ class SignRowsScreenshotTest {
     fun urPermit2EndDayNormal() = compose.snapshotRows("ur_permit2_end_day_normal", permit, Position.END, stress = false)
 
     @Test
+    @Config(qualifiers = STRESS_QUALIFIERS)
     fun urPermit2TopDayStress() = compose.snapshotRows("ur_permit2_top_day_stress", permit, Position.TOP, stress = true)
 
     @Test
+    @Config(qualifiers = STRESS_QUALIFIERS)
     fun urPermit2BannerDayStress() = compose.snapshotRows("ur_permit2_banner_day_stress", permit, Position.BANNER, stress = true)
 
     @Test
+    @Config(qualifiers = STRESS_QUALIFIERS)
     fun urPermit2EndDayStress() = compose.snapshotRows("ur_permit2_end_day_stress", permit, Position.END, stress = true)
 
     @Test
@@ -81,12 +84,15 @@ class SignRowsScreenshotTest {
     fun v4SwapEndDayNormal() = compose.snapshotRows("v4_swap_end_day_normal", v4, Position.END, stress = false)
 
     @Test
+    @Config(qualifiers = STRESS_QUALIFIERS)
     fun v4SwapTopDayStress() = compose.snapshotRows("v4_swap_top_day_stress", v4, Position.TOP, stress = true)
 
     @Test
+    @Config(qualifiers = STRESS_QUALIFIERS)
     fun v4SwapBannerDayStress() = compose.snapshotRows("v4_swap_banner_day_stress", v4, Position.BANNER, stress = true)
 
     @Test
+    @Config(qualifiers = STRESS_QUALIFIERS)
     fun v4SwapEndDayStress() = compose.snapshotRows("v4_swap_end_day_stress", v4, Position.END, stress = true)
 
     @Test
@@ -102,15 +108,15 @@ class SignRowsScreenshotTest {
     fun urPermit2EndNightNormal() = compose.snapshotRows("ur_permit2_end_night_normal", permit, Position.END, stress = false)
 
     @Test
-    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    @Config(qualifiers = STRESS_NIGHT_QUALIFIERS)
     fun urPermit2TopNightStress() = compose.snapshotRows("ur_permit2_top_night_stress", permit, Position.TOP, stress = true)
 
     @Test
-    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    @Config(qualifiers = STRESS_NIGHT_QUALIFIERS)
     fun urPermit2BannerNightStress() = compose.snapshotRows("ur_permit2_banner_night_stress", permit, Position.BANNER, stress = true)
 
     @Test
-    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    @Config(qualifiers = STRESS_NIGHT_QUALIFIERS)
     fun urPermit2EndNightStress() = compose.snapshotRows("ur_permit2_end_night_stress", permit, Position.END, stress = true)
 
     @Test
@@ -126,15 +132,15 @@ class SignRowsScreenshotTest {
     fun v4SwapEndNightNormal() = compose.snapshotRows("v4_swap_end_night_normal", v4, Position.END, stress = false)
 
     @Test
-    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    @Config(qualifiers = STRESS_NIGHT_QUALIFIERS)
     fun v4SwapTopNightStress() = compose.snapshotRows("v4_swap_top_night_stress", v4, Position.TOP, stress = true)
 
     @Test
-    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    @Config(qualifiers = STRESS_NIGHT_QUALIFIERS)
     fun v4SwapBannerNightStress() = compose.snapshotRows("v4_swap_banner_night_stress", v4, Position.BANNER, stress = true)
 
     @Test
-    @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
+    @Config(qualifiers = STRESS_NIGHT_QUALIFIERS)
     fun v4SwapEndNightStress() = compose.snapshotRows("v4_swap_end_night_stress", v4, Position.END, stress = true)
 }
 
@@ -151,6 +157,9 @@ private const val ROWS_FRAMES = 6
 private const val STRESS_WIDTH_DP = 360f
 private const val STRESS_HEIGHT_DP = 800f
 private const val STRESS_FONT_SCALE = 1.3f
+/** A window of 360 x 800 dp at 420 dpi (2.625 px per dp), so a stress frame fits its window: 945 x 2100 px. */
+private const val STRESS_QUALIFIERS = "w360dp-h800dp-port-420dpi"
+private const val STRESS_NIGHT_QUALIFIERS = "w360dp-h800dp-port-night-420dpi"
 private const val BANNER_GAP_DP = 16f
 private const val SCROLL_TO_END_PX = 100_000f
 private const val SCROLL_TIMEOUT_MS = 5_000L
