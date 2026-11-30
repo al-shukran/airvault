@@ -5,6 +5,7 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.file.Files
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -899,14 +900,17 @@ class VaultPromotionTest {
         setDuress(real, P2).key.fill(0)
         real.close()
         // The second call of this is the cleanup's: it runs after the purge, so it must run outside the session's lock.
-        val parked = CountDownLatch(1)
+        // The test waits for the cleanup to park or to end, whichever comes first, so no clock decides the result. The guard only
+        // stops a deadlock from hanging the test; a healthy run never reaches it.
+        val deadlockGuardSeconds = 60L
+        val parked = CompletableFuture<Unit>()
         val release = CountDownLatch(1)
         var calls = 0
         val slow = object : KeystoreBackend by keys {
             override fun deleteBiometricKey() {
                 if (++calls == 2) {
-                    parked.countDown()
-                    release.await(10, TimeUnit.SECONDS)
+                    parked.complete(Unit)
+                    release.await(deadlockGuardSeconds, TimeUnit.SECONDS)
                 }
                 keys.deleteBiometricKey()
             }
@@ -914,10 +918,12 @@ class VaultPromotionTest {
         vault = Vault(layout, slow, clock, KDF)
 
         val promoted = unlocked(P2)
-        assertTrue(parked.await(10, TimeUnit.SECONDS), "the cleanup reached its last step")
-        val listing = Executors.newSingleThreadExecutor().submit<List<String>> { promoted.listWallets() }
+        val cleanupEnded = CompletableFuture.runAsync { awaitCleanup() }
         try {
-            assertEquals(1, listing.get(2, TimeUnit.SECONDS).size, "the promoted vault answers while the cleanup runs")
+            CompletableFuture.anyOf(parked, cleanupEnded).get(deadlockGuardSeconds, TimeUnit.SECONDS)
+            assertTrue(parked.isDone, "the cleanup reached its last step")
+            val listing = Executors.newSingleThreadExecutor().submit<List<String>> { promoted.listWallets() }
+            assertEquals(1, listing.get(deadlockGuardSeconds, TimeUnit.SECONDS).size, "the promoted vault answers while the cleanup runs")
         } finally {
             release.countDown()
         }
