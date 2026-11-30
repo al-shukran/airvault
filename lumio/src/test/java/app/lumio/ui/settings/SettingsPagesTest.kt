@@ -323,11 +323,11 @@ class SettingsPagesTest {
 
         // The page scrolls: the lock section sits below the fold of the test's small window, so the row is scrolled to first.
         compose.onNodeWithText("Immediately").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Only turning off Biometric Unlock does not ask for your current password.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Every change except turning off Device Protection asks for your current password first.").performScrollTo().assertIsDisplayed()
     }
 
     /**
-     * The note names the one Security change that applies without the App Password. Turning Biometric Unlock off reports at once, with no step in
+     * The note names the one Security change that applies without the App Password. Turning Device Protection off reports at once, with no step in
      * between. Auto-Lock is the other kind: its choice waits for the App Password in its dialog. The rest open a step of their own on their routes.
      */
     @Test
@@ -351,7 +351,7 @@ class SettingsPagesTest {
             }
         }
 
-        compose.onNodeWithText("Only turning off Biometric Unlock does not ask for your current password.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Every change except turning off Device Protection asks for your current password first.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Device Protection").performScrollTo().performClick()
         assertEquals(false, biometricChange)
 
