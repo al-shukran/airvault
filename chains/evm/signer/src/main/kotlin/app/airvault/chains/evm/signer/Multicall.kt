@@ -77,17 +77,19 @@ enum class MulticallShape(
 private class MalformedBatch : RuntimeException()
 
 /**
- * The calls of [calldata] when it is a multicall whose batch the Parser Sandbox reads. Null for other calldata, and for a batch that
- * is malformed or larger than [ParserLimits.MAX_NESTED_NODES] calls. Such a call is undecodable, so the whitelist decides it.
+ * The calls of [calldata] when it is a multicall whose batch the Parser Sandbox reads. Null for other calldata, for a batch that is
+ * malformed or larger than [ParserLimits.MAX_NESTED_NODES] calls, and for a batch whose calls do not encode back to exactly [calldata].
+ * Such a call is undecodable, so the whitelist decides it.
  */
 fun multicallOf(calldata: ByteArray): Multicall? {
     val shape = MulticallShape.of(calldata) ?: return null
     val budget = DecodeBudget("multicall", ParserLimits.MAX_NESTED_NODES)
-    return try {
+    val batch = try {
         readBatch(shape, calldata.copyOfRange(SELECTOR_BYTES, calldata.size), budget)
     } catch (e: MalformedBatch) {
-        null
+        return null
     }
+    return batch.takeIf { encodesAs(calldata, it) != null }
 }
 
 /**
@@ -160,7 +162,10 @@ private fun decoded(
     calldata: ByteArray,
     budget: DecodeBudget,
 ): InnerCall {
-    val nested = MulticallShape.of(calldata)?.let { readBatch(it, calldata.copyOfRange(SELECTOR_BYTES, calldata.size), budget) }
+    // A nested batch is read only when its calls encode back to exactly its calldata, as a top-level batch is.
+    val nested = MulticallShape.of(calldata)
+        ?.let { readBatch(it, calldata.copyOfRange(SELECTOR_BYTES, calldata.size), budget) }
+        ?.takeIf { encodesAs(calldata, it) != null }
     val call = if (nested == null) ContractCall.decode(calldata) else null
     return InnerCall(target, allowFailure, value, calldata, call, nested)
 }

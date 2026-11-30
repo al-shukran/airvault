@@ -62,6 +62,9 @@ sealed class ContractCall(val name: String, val signature: String) {
         return args.fold(Numeric.hexStringToByteArray(selector)) { all, word -> all + word }
     }
 
+    /** True when this call encodes to exactly [calldata]: the bytes it was decoded from, or the bytes a review checks it against. */
+    fun encodesTo(calldata: ByteArray): Boolean = encode()?.contentEquals(calldata) == true
+
     companion object {
         /** 2^256 - 1, the "unlimited allowance" value most contracts use. */
         val MAX_UINT256: BigInteger = BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE)
@@ -90,11 +93,12 @@ sealed class ContractCall(val name: String, val signature: String) {
 
         /**
          * Decodes calldata with one of the selectors above. Returns null for any other selector, for an argument count other
-         * than the signature's, for an address word whose top 12 bytes are not zero, and for a bool word that is not 0 or 1.
+         * than the signature's, for an address word whose top 12 bytes are not zero, for a bool word that is not 0 or 1, and for
+         * calldata that the decoded call does not encode back to exactly ([encodesTo]).
          */
         fun decode(data: ByteArray): ContractCall? {
             if (data.size < SELECTOR_BYTES) return null
-            return when (data.copyOfRange(0, SELECTOR_BYTES).toHex()) {
+            val call = when (data.copyOfRange(0, SELECTOR_BYTES).toHex()) {
                 TRANSFER -> argsOf(data, 2)?.let { (to, value) -> address(to)?.let { Transfer(it, uint(value)) } }
                 APPROVE -> argsOf(data, 2)?.let { (spender, value) -> address(spender)?.let { Approve(it, uint(value)) } }
                 TRANSFER_FROM -> argsOf(data, 3)?.let { (from, to, value) ->
@@ -114,6 +118,8 @@ sealed class ContractCall(val name: String, val signature: String) {
                 }
                 else -> null
             }
+            // A call is decoded only when its encoding is exactly the calldata, so the labels shown are the bytes that get signed.
+            return call?.takeIf { it.encodesTo(data) }
         }
 
         /** The [count] 32-byte words after the selector, or null unless the calldata holds exactly that many. */
