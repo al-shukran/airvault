@@ -189,6 +189,29 @@ class TxStoreTest {
     }
 
     @Test
+    fun aNetworkFilterKeepsTheTransactionsOfTheNetworksAsked() {
+        seed()
+
+        assertEquals(listOf(7, 6, 4, 2, 3, 1), query(TxQuery(accounts = setOf(me), networks = setOf(ETH))).numbers())
+        assertEquals(emptyList(), query(TxQuery(accounts = setOf(me), networks = setOf(btc))).numbers())
+    }
+
+    @Test
+    fun theTableNamesNoScalarOfATransactionAndTheFileHoldsNoPlaintextOfIt() = runBlocking {
+        val asset = TxAsset(null, "PLAINSYM", "Plain Coin", 6)
+        val amount = BigInteger.valueOf(123_456_789L)
+        store.put(listOf(tx(1, 1_000L, amount, asset = asset)))
+        val columns = database.openHelper.readableDatabase.query("SELECT * FROM tx").use { it.columnNames.toList() }
+        assertEquals(listOf("txId", "accountKey", "assetKey", "spam", "settled", "payload"), columns)
+
+        database.close()
+        val bytes = File(tmp.root, "tx.db").readBytes()
+        listOf("PLAINSYM", "Plain Coin", TxAmounts.key(amount, 6)).forEach { secret ->
+            assertFalse(bytes.containsBytes(secret.toByteArray()), "$secret must not be in the file in clear")
+        }
+    }
+
+    @Test
     fun aSettledTransactionIsNeverReplaced() {
         runBlocking { store.put(listOf(rows[1])) }
 
@@ -319,8 +342,7 @@ class TxStoreTest {
         val row = database.txs().rowsPage(1, 0).single()
         // Sealed under the open key and the row's own name, but the payload is not a transaction.
         val damaged = TxRow(
-            row.txId, row.accountKey, row.assetKey, row.network, row.timestampMs, row.amountKey, row.feeKey, row.assetSymbol, row.direction,
-            row.status, row.spam, row.settled,
+            row.txId, row.accountKey, row.assetKey, row.spam, row.settled,
             Aead.seal(keys().encKey, "lumio-tx-row-v1".toByteArray() + row.txId + row.accountKey, "{not a transaction".toByteArray()),
         )
         database.txs().insertRow(damaged)
@@ -334,10 +356,11 @@ class TxStoreTest {
     fun purgeUnreadableLeavesNoPlainColumnOfADeletedRowInTheDatabaseOrItsLog() = runBlocking {
         val older = TxStore(database.txs(), keys(seed = 2))
         older.put(listOf(tx(1, 1_000L, oneEth, asset = TxAsset(null, "REMNANTSYM", "Remnant Coin", 18))))
+        // The keyed hash that names the deleted row: it is a plain column, and it must not outlive the purge in the file or its log.
+        val marker = database.txs().rowsPage(10, 0).single().txId
         store.put(listOf(rows[2]))
-        val marker = "REMNANTSYM".toByteArray()
         val files = listOf(File(tmp.root, "tx.db"), File(tmp.root, "tx.db-wal"))
-        assertEquals(true, files.any { it.exists() && it.readBytes().containsBytes(marker) }, "the symbol is in the files before the purge")
+        assertEquals(true, files.any { it.exists() && it.readBytes().containsBytes(marker) }, "the name of the row is in the files before the purge")
 
         store.purgeUnreadable()
 

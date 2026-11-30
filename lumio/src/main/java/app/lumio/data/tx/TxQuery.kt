@@ -3,15 +3,15 @@ package app.lumio.data.tx
 import app.lumio.data.net.NetworkId
 import java.math.BigDecimal
 
-/** The fields that a history can be sorted by. [column] is the SQL expression over the table's alias `t`. */
-enum class TxSort(internal val column: String) {
-    TIMESTAMP("t.timestampMs"),
-    AMOUNT("t.amountKey"),
-    FEE("t.feeKey"),
-    ASSET("t.assetSymbol COLLATE NOCASE"),
-    DIRECTION("t.direction"),
-    STATUS("t.status"),
-    NETWORK("t.network"),
+/** The fields that a history can be sorted by. The store sorts them in memory, over the opened transactions. */
+enum class TxSort {
+    TIMESTAMP,
+    AMOUNT,
+    FEE,
+    ASSET,
+    DIRECTION,
+    STATUS,
+    NETWORK,
 }
 
 /** One asset: the native coin of [network] when [contract] is null, or an ERC-20 token of that network at [contract]. */
