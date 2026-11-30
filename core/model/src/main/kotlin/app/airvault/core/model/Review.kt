@@ -1,7 +1,6 @@
 package app.airvault.core.model
 
 import app.airvault.core.islands.Islands
-import java.math.BigDecimal
 import java.math.BigInteger
 
 /** A field the review shows or accounts for, dotted, for example `algorand.amount`. */
@@ -64,8 +63,7 @@ fun List<SummaryPart>.text(): String = joinToString("") { part ->
  * An amount in base units with [decimals] places, as whole units with no trailing zeros. It is exact: 400000 at six places is "0.4", and
  * 1000000 at six places is "1".
  */
-fun trimmedAmount(baseUnits: BigInteger, decimals: Int): String =
-    BigDecimal(baseUnits).movePointLeft(decimals).stripTrailingZeros().toPlainString()
+fun trimmedAmount(baseUnits: BigInteger, decimals: Int): String = trimmedText(baseUnits, decimals)
 
 /**
  * The network a review is for: its name, whether it is a testnet, and its raw detail under the name, such as the genesis ID. [row] is a row the
@@ -141,6 +139,20 @@ internal fun decimalText(units: BigInteger, decimals: Int): String {
     val sign = if (units.signum() < 0) "-" else ""
     val (whole, part) = units.abs().divideAndRemainder(BigInteger.TEN.pow(decimals))
     return if (decimals == 0) "$sign$whole" else "$sign$whole." + part.toString().padStart(decimals, '0')
+}
+
+/**
+ * [units] base units with [decimals] places, as whole units with no trailing zeros: 400000 at six places is "0.4", and 1000000 at six
+ * places is "1". islands/lean/Amounts.lean proves that reading this text the decimal way gives back [units] exactly. That file pins these
+ * lines: change them only together with it.
+ */
+fun trimmedText(units: BigInteger, decimals: Int): String {
+    require(decimals >= 0) { "decimals is negative" }
+    val sign = if (units.signum() < 0) "-" else ""
+    val (whole, fraction) = units.abs().divideAndRemainder(BigInteger.TEN.pow(decimals))
+    if (fraction.signum() == 0) return "$sign$whole"
+    val digits = fraction.toString().padStart(decimals, '0').trimEnd('0')
+    return "$sign$whole.$digits"
 }
 
 /**

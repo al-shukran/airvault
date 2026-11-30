@@ -15,8 +15,9 @@ import app.airvault.core.model.ReviewSection
 import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.Warning
 import app.airvault.core.model.checked
+import app.airvault.core.model.trimmedText
 import fr.acinq.bitcoin.Base58
-import java.math.BigDecimal
+import java.math.BigInteger
 
 /** The label the owner ticks for an instruction Lensly does not read. Sentence case, beside its checkbox. */
 private const val UNDERSTAND = "I understand Lensly cannot say what this does."
@@ -435,8 +436,7 @@ private fun shortAddress(address: String): String =
 /** A lamport count as SOL, with no trailing zeros. */
 private fun lamportsText(lamports: ULong): String = decimalText(lamports, LAMPORT_DECIMALS)
 
-private fun decimalText(amount: ULong, decimals: Int): String =
-    BigDecimal(amount.toString()).movePointLeft(decimals).stripTrailingZeros().toPlainString()
+private fun decimalText(amount: ULong, decimals: Int): String = trimmedText(BigInteger(amount.toString()), decimals)
 
 /**
  * An amount in a token's units, with the token's symbol when the token is known. An unknown token's amount keeps the decimals the
