@@ -824,6 +824,33 @@ class FailureStoreTest {
     }
 
     @Test
+    fun aWrongTrySavedInANewBootKeepsTheRebootSoACountSetBackDoesNotReopenTheLearningCap() {
+        // Issue #1996. Created 1 s into boot 4, one wrong try 3 s in, then a restart that the monotonic clock shows at 2 s. The count
+        // reads its creation value (4) throughout. The save in the new boot replaced the times that showed the reboot, so the learning
+        // cap came back. The owner's 60 s cap waits 20 s after two wrong tries, and the learning cap would wait 10 s.
+        val dir = File(tmp.root, "vault")
+        val clock = FakeClock()
+        val store = open(dir) { 4 }
+        clock.elapsed = 1_000L
+        store.initialize(clock)
+        clock.elapsed = 3_000L
+        store.recordFailure(store.load(clock), clock)
+
+        FailureStore.forget(dir)
+        clock.elapsed = 2_000L
+        clock.wall += 2_000L
+        val saved = open(dir) { 4 }
+        assertEquals(2, saved.recordFailure(saved.load(clock), clock).failures)
+
+        clock.advance(10_000)
+        assertTrue(open(dir) { 4 }.checkDelay(clock, FakeClock.START_WALL).blocked)
+        clock.advance(9_999)
+        assertTrue(open(dir) { 4 }.checkDelay(clock, FakeClock.START_WALL).blocked)
+        clock.advance(1)
+        assertFalse(open(dir) { 4 }.checkDelay(clock, FakeClock.START_WALL).blocked)
+    }
+
+    @Test
     fun aForwardClockJumpDoesNotShortenAPendingWait() {
         val dir = File(tmp.root, "vault")
         val clock = FakeClock()

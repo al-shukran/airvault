@@ -47,8 +47,9 @@ import app.airvault.core.islands.Islands
  *    this case: its state verifies from creation, and no vault means no attempt.
  * 16. Set the clock back into the first week: the learning cap needs proof that the vault is still in its first week. The proof is the
  *     monotonic time since the vault was made, read within the boot it was made in. The boot count recorded then must still be the
- *     current one, which shows no reboot since, so a reboot that the saved failure shows ends the week for good, and an unreadable count ends it while it is
- *     unreadable. A clock that reads before the vault was made ends it too. Without the proof the owner's cap applies, so the wall
+ *     current one, which shows no reboot since, so a reboot that the saved failure shows, or that a save latched (`rebootSeen`), ends the
+ *     week for good, and an unreadable count ends it while it is unreadable. A clock that reads before the vault was made ends it too.
+ *     Without the proof the owner's cap applies, so the wall
  *     clock never opens the learning week.
  * 17. Open the Decoy Vault with the Duress Password: the right password is counted like any try (item 11), and the unlock promotes the
  *     decoy to be the vault. Its success clears the count like any right password, once the promotion is committed, so a promotion
@@ -71,6 +72,8 @@ import app.airvault.core.islands.Islands
  * [fullCapWait] is true after a clock or boot-count anomaly whose copies verified: the wait then runs the full cap, whatever the count.
  * [succeededSinceFailure] is true once a right password has opened the vault, either vault, since the last wrong try. It hides the
  * tries-left warning (see [triesLeftToWarn]).
+ * [rebootSeen] is true once a save has latched a reboot that the saved failure showed (see [FailureDelay.rebootLatch]). Every save
+ * writes it, and only a new record starts without it.
  */
 data class FailureState(
     val seq: Long,
@@ -87,6 +90,8 @@ data class FailureState(
     val succeededSinceFailure: Boolean = false,
     /** SHA-256 in hex of the `unlock.bin` last written, or empty when none is recorded. An older copy of the file does not match it. */
     val keyFileDigest: String = "",
+    /** True once a save has latched a reboot that the saved failure showed. See [FailureDelay.rebootLatch]. */
+    val rebootSeen: Boolean = false,
 )
 
 /**
@@ -184,6 +189,7 @@ class FailureDelay(
         private const val CREATED_ELAPSED_PRESENT = 4L
         private const val CREATED_BOOT_PRESENT = 8L
         private const val NOW_BOOT_PRESENT = 16L
+        private const val REBOOT_SEEN = 32L
 
         /**
          * Milliseconds of the wait served since the failure recorded in [state], as the least that the clocks allow. It is never more
@@ -202,6 +208,13 @@ class FailureDelay(
         fun elapsedSinceFailure(state: FailureState, clock: Clock, bootCount: Int? = null): Long =
             // The cap and the creation time do not enter the served time, so they are passed as 0.
             Islands.failureElapsedMs(packed(state, clock, bootCount, configuredCapMs = 0L, vaultCreatedWallMs = 0L))
+
+        /**
+         * True when [state] shows a reboot at [clock]'s time, or has latched one that an earlier save saw (islands/src/delay.rs). A save
+         * writes the latch with the state it moves onto this boot, so the reboot stays known after that save.
+         */
+        fun rebootLatch(state: FailureState, clock: Clock): Boolean =
+            Islands.failureRebootLatch(packed(state, clock, bootCount = null, configuredCapMs = 0L, vaultCreatedWallMs = 0L))
 
         /** True when the device reports a boot count below the one recorded with [state], which no reboot can cause. */
         fun bootCountWentBack(state: FailureState, bootCount: Int?): Boolean {
@@ -226,7 +239,8 @@ class FailureDelay(
                 (if (state.bootCount != null) STORED_BOOT_PRESENT else 0L) or
                 (if (state.createdElapsedMs != null) CREATED_ELAPSED_PRESENT else 0L) or
                 (if (state.createdBootCount != null) CREATED_BOOT_PRESENT else 0L) or
-                (if (bootCount != null) NOW_BOOT_PRESENT else 0L)
+                (if (bootCount != null) NOW_BOOT_PRESENT else 0L) or
+                (if (state.rebootSeen) REBOOT_SEEN else 0L)
             return longArrayOf(
                 flags,
                 state.failures.toLong(),

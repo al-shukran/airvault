@@ -25,18 +25,22 @@ const MAX_EXPONENT: i32 = 40;
 /// The number of entries in the packed input that `from_longs` reads.
 pub const INPUT_LEN: usize = 13;
 
-/// Bits of the flags entry of the packed input: whether the wait runs the full cap, and which optional values are present.
+/// Bits of the flags entry of the packed input: whether the wait runs the full cap, which optional values are present, and whether an
+/// earlier save latched a reboot (`reboot_seen`).
 const FULL_CAP_WAIT: u64 = 1;
 const STORED_BOOT_PRESENT: u64 = 2;
 const CREATED_ELAPSED_PRESENT: u64 = 4;
 const CREATED_BOOT_PRESENT: u64 = 8;
 const NOW_BOOT_PRESENT: u64 = 16;
+const REBOOT_SEEN: u64 = 32;
 
 /// The decision's inputs: the saved failure state, the vault's creation time and the configured cap, and the clocks and the boot count now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Input {
     /// `fullCapWait`: a clock or boot-count anomaly whose copies verified, so the wait runs the full cap.
     pub full_cap_wait: bool,
+    /// `rebootSeen`: a reboot that an earlier save latched (see `reboot_latch`). No decision clears it.
+    pub reboot_seen: bool,
     /// `failures`: the consecutive wrong tries.
     pub failures: i32,
     /// `bootCount`: the boot count saved with the state, or None when the device did not report it.
@@ -76,6 +80,7 @@ pub fn from_longs(v: &[u64]) -> Option<Input> {
     let present = |bit: u64| flags & bit != 0;
     Some(Input {
         full_cap_wait: present(FULL_CAP_WAIT),
+        reboot_seen: present(REBOOT_SEEN),
         failures: long(1) as i32,
         stored_boot: present(STORED_BOOT_PRESENT).then(|| long(2) as i32),
         created_boot: present(CREATED_BOOT_PRESENT).then(|| long(3) as i32),
@@ -125,12 +130,19 @@ fn rebooted_since_the_save(input: &Input) -> bool {
     input.now_elapsed_ms < input.last_failure_elapsed_ms.saturating_add(input.elapsed_at_save_ms)
 }
 
+/// The reboot latch that a save writes with this decision: set when an earlier save latched a reboot, or when the saved failure shows one
+/// now. It only goes on. A save moves the failure's times onto this boot, which erases the reboot those times showed, so the latch is what
+/// keeps it (issue #1996).
+pub fn reboot_latch(input: &Input) -> bool {
+    input.reboot_seen || rebooted_since_the_save(input)
+}
+
 /// Whether the learning week is proven to run (`FailureDelay.learningWeekOpen`). The boot count must be the one recorded at creation, which
 /// shows that no reboot came since, the monotonic time since creation must lie inside the week, and the wall clock must not read before the
-/// vault was made. A count that went down never opens it, and neither does a reboot that the saved failure shows: a count set back after such
-/// a reboot cannot reopen the week (issue #1853).
+/// vault was made. A count that went down never opens it, and neither does a reboot that the saved failure shows or an earlier save
+/// latched: a count set back after such a reboot cannot reopen the week (issues #1853 and #1996).
 fn learning_week_open(input: &Input) -> bool {
-    if went_back(input) || rebooted_since_the_save(input) {
+    if went_back(input) || reboot_latch(input) {
         return false;
     }
     match (input.created_elapsed_ms, input.created_boot, input.now_boot) {
@@ -194,6 +206,7 @@ mod tests {
     fn one_failure() -> Input {
         Input {
             full_cap_wait: false,
+            reboot_seen: false,
             failures: 1,
             stored_boot: None,
             created_boot: None,
@@ -295,6 +308,37 @@ mod tests {
         };
         assert_eq!(wait_ms(&restarted), 60_000);
     }
+
+    /// A latch an earlier save set keeps the owner's cap. The save moved the failure's times onto this boot, so no reboot shows in them,
+    /// and the count reads its creation value, so the learning week would run without the latch.
+    #[test]
+    fn a_latched_reboot_keeps_the_owners_cap_after_a_save_moved_the_times() {
+        let latched = Input {
+            failures: 2,
+            reboot_seen: true,
+            stored_boot: Some(4),
+            created_boot: Some(4),
+            created_elapsed_ms: Some(1_000),
+            last_failure_wall_ms: 1_001_000,
+            last_failure_elapsed_ms: 2_000,
+            configured_cap_ms: 60_000,
+            vault_created_wall_ms: 1_000_000,
+            now_boot: Some(4),
+            now_wall_ms: 1_001_000,
+            now_elapsed_ms: 2_000,
+            ..one_failure()
+        };
+        assert_eq!(wait_ms(&latched), 20_000);
+        assert_eq!(wait_ms(&Input { reboot_seen: false, ..latched }), 10_000);
+    }
+
+    /// The flags entry carries the latch in bit 32, and no other bit sets it.
+    #[test]
+    fn the_reboot_latch_is_read_from_its_flag_bit() {
+        let latched: [u64; INPUT_LEN] = [REBOOT_SEEN, 1, 0, 0, 0, 0, 0, 0, 0, 60_000, 0, 0, 0];
+        assert!(from_longs(&latched).expect("13 entries").reboot_seen);
+        assert!(!from_longs(&[0; INPUT_LEN]).expect("13 entries").reboot_seen);
+    }
 }
 
 #[cfg(kani)]
@@ -313,6 +357,7 @@ mod proofs {
     fn any_input() -> Input {
         Input {
             full_cap_wait: kani::any(),
+            reboot_seen: kani::any(),
             failures: kani::any(),
             stored_boot: any_optional_i32(),
             created_boot: any_optional_i32(),
@@ -440,5 +485,48 @@ mod proofs {
         let input = any_input();
         kani::assume(rebooted_since_the_save(&input));
         assert!(!learning_week_open(&input));
+    }
+
+    /// (threat 16, issue #1996) A reboot that an earlier save latched closes the learning week, whatever the saved times and boot counts read.
+    #[kani::proof]
+    fn a_latched_reboot_keeps_the_learning_week_closed() {
+        let mut input = any_input();
+        input.reboot_seen = true;
+        assert!(!learning_week_open(&input));
+    }
+
+    /// (issue #1996) The latch only goes on: a decision never drops a latch that was set.
+    #[kani::proof]
+    fn the_reboot_latch_is_never_lost() {
+        let input = any_input();
+        assert!(!input.reboot_seen || reboot_latch(&input));
+    }
+
+    /// (issue #1996) A reboot that the saved failure shows sets the latch, which the save that the decision feeds then writes.
+    #[kani::proof]
+    fn a_detected_reboot_sets_the_reboot_latch() {
+        let input = any_input();
+        kani::assume(rebooted_since_the_save(&input));
+        assert!(reboot_latch(&input));
+    }
+
+    /// (threat 16, issue #1996) The latch one decision returns keeps the learning week closed after the save that writes it. The save moves
+    /// the failure's times onto this boot as `FailureStore.stamped` does, so the next decision reads no reboot from those times, and the
+    /// latch alone must close the week, whatever the boot counts read.
+    #[kani::proof]
+    fn a_latch_set_by_one_save_keeps_the_learning_week_closed_after_the_next_save() {
+        let first = any_input();
+        kani::assume(rebooted_since_the_save(&first));
+        let served: i64 = kani::any();
+        kani::assume(served >= 0);
+        let now_elapsed: i64 = kani::any();
+        let second = Input {
+            reboot_seen: reboot_latch(&first),
+            last_failure_elapsed_ms: now_elapsed.saturating_sub(served),
+            elapsed_at_save_ms: served,
+            now_elapsed_ms: now_elapsed,
+            ..any_input()
+        };
+        assert!(!learning_week_open(&second));
     }
 }
