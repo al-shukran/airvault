@@ -5,6 +5,8 @@ import app.airvault.chains.evm.signer.EvmReviewBuilder
 import app.airvault.chains.evm.signer.EvmReviewResult
 import app.airvault.chains.evm.signer.ParsedRequest
 import app.airvault.core.islands.Islands
+import app.airvault.core.islands.RequestAcceptance
+import app.airvault.core.islands.Verdict
 import app.airvault.core.model.DisplayValue
 import app.airvault.core.model.Review
 import app.airvault.core.model.ReviewRow
@@ -24,6 +26,7 @@ sealed interface Prepared {
     /**
      * The review the owner reads, built by [EvmReviewBuilder] from the request that gets signed. [signer] is the account that signs, and
      * [addressNotes] are the notes of the review's addresses, which the port reads. [key] is the key that signs, which [walletId] holds.
+     * [acceptance] is the island's acceptance of [request].
      * Nothing is signed here: the sign flow signs the approved request through the chain app.
      */
     data class Ready(
@@ -32,6 +35,7 @@ sealed interface Prepared {
         val request: EthSignRequest,
         val key: EvmKey,
         val walletId: String,
+        val acceptance: RequestAcceptance,
         val addressNotes: Map<String, AddressNotes> = emptyMap(),
     ) : Prepared {
         /** The account whose own key signs, or null for a BIP44 address key, which belongs to no account of the wallet. */
@@ -80,14 +84,22 @@ class SignPipeline(
         val key: EvmKey
         val address: String
         val path: String?
+        val acceptance: RequestAcceptance
         if (masterFingerprint == null) {
             val requestedAddress = request.address
                 ?: return Prepared.Refused("The request does not say which address to sign with")
             key = EvmKey.SINGLE_KEY
             address = wallet.addressAt(key.account, key.index)
             // A Single Key wallet has no fingerprint and no account, so only the requested address can refuse the request.
-            requestRefusal(Islands.acceptRequest(walletMatches = true, accountKnown = true, addressMatches = sameAddress(requestedAddress, address)))
-                ?.let { return Prepared.Refused(it) }
+            val verdict = RequestAcceptance.decide(
+                walletMatches = true,
+                accountKnown = true,
+                addressMatches = sameAddress(requestedAddress, address),
+            )
+            acceptance = when (verdict) {
+                is Verdict.Accepted -> verdict.acceptance
+                is Verdict.Refused -> return Prepared.Refused(requestRefusal(verdict.reasons))
+            }
             path = null
         } else {
             val sourceFingerprint = request.sourceFingerprint
@@ -96,12 +108,15 @@ class SignPipeline(
             val foundAddress = found?.let { wallet.addressAt(it.account, it.index) }
             val requestedAddress = request.address
             // An address the request does not name is not compared, and no address is derived for an unknown account.
-            val reasons = Islands.acceptRequest(
+            val verdict = RequestAcceptance.decide(
                 walletMatches = sourceFingerprint == masterFingerprint,
                 accountKnown = found != null,
                 addressMatches = requestedAddress == null || foundAddress == null || sameAddress(requestedAddress, foundAddress),
             )
-            requestRefusal(reasons)?.let { return Prepared.Refused(it) }
+            acceptance = when (verdict) {
+                is Verdict.Accepted -> verdict.acceptance
+                is Verdict.Refused -> return Prepared.Refused(requestRefusal(verdict.reasons))
+            }
             key = checkNotNull(found) { "An accepted request names a known account" }
             address = checkNotNull(foundAddress) { "An accepted account has an address" }
             path = key.path
@@ -119,17 +134,17 @@ class SignPipeline(
                 request = request,
                 key = key,
                 walletId = wallet.id,
+                acceptance = acceptance,
             )
             is EvmReviewResult.Refused -> Prepared.Refused(result.reason, result.rows)
         }
     }
 
     /**
-     * The refusal of a request that [Islands.acceptRequest] rejects, or null when it is accepted. The reason is the first of the checks
-     * that fail, in the order they have always been reported: the wallet, then the account, then the address.
+     * The refusal of a request that [RequestAcceptance.decide] refuses, for its [reasons]. The reason is the first of the checks that fail,
+     * in the order they have always been reported: the wallet, then the account, then the address.
      */
-    private fun requestRefusal(reasons: Int): String? = when {
-        reasons == Islands.ACCEPT -> null
+    private fun requestRefusal(reasons: Int): String = when {
         (reasons and Islands.DIFFERENT_WALLET) != 0 -> "This request is for a different wallet"
         (reasons and Islands.UNKNOWN_ACCOUNT) != 0 -> "Unknown account"
         else -> "This request is for a different address"

@@ -6,6 +6,9 @@ import app.airvault.chains.evm.signer.TxType
 import app.airvault.chains.evm.signer.UnsignedTx
 import app.airvault.chains.evm.wallet.EvmWallet
 import app.airvault.core.islands.Islands
+import app.airvault.core.islands.PairedSignature
+import app.airvault.core.islands.ResponseAcceptance
+import app.airvault.core.islands.Verdict
 import app.lensly.core.evm.TxSigner
 import app.lensly.core.ur.EthSignature
 import app.lensly.core.wallet.toHex
@@ -102,6 +105,7 @@ private fun callOf(to: String, valueWei: BigInteger, token: Token?): Call =
 /** A send from one address of a paired wallet, as the owner builds it, and the sign request and answer that go with it. */
 object EvmSend {
     private const val MISMATCH = "The endpoint reported a different transaction hash. Check the explorer before you send again."
+    private const val NOT_EIP1559 = "This signature is not one for an EIP-1559 transaction."
 
     /** The gas of a plain transfer. It is the fallback when the endpoint refuses to estimate the gas. */
     const val TRANSFER_GAS = 21_000L
@@ -170,11 +174,12 @@ object EvmSend {
     class SignatureForAnotherSend(message: String) : IllegalArgumentException(message)
 
     /**
-     * The raw signed transaction that [ur] answers for [send]. Throws IllegalArgumentException, with the owner's words, when [ur] is not
-     * a signature for this request: another type, another request ID, a signature that is not an EIP-1559 signature, or a signer other than
-     * the account that sends. A signature for another request or another account throws [SignatureForAnotherSend].
+     * The raw signed transaction that [ur] answers for [send], with the island's acceptance of the answer. Throws IllegalArgumentException,
+     * with the owner's words, when [ur] is not a signature for this request: another type, another request ID, a signature that is not an
+     * EIP-1559 signature, or a signer other than the account that sends. A signature for another request or another account throws
+     * [SignatureForAnotherSend].
      */
-    fun signed(send: PreparedSend, requestId: ByteArray, ur: UR): ByteArray {
+    fun signed(send: PreparedSend, requestId: ByteArray, ur: UR): PairedSignature<ByteArray> {
         val answer = when (val parsed = EthSignature.decode(ur)) {
             is EthSignature.Result.Ok -> parsed.signature
             is EthSignature.Result.Rejected -> throw IllegalArgumentException("This code is not a signature from Lensly.")
@@ -182,25 +187,34 @@ object EvmSend {
         val raw = send.tx.encodeSigned(answer.signature)
         // The signer is the address the signature recovers to. Only a signature of the EIP-1559 form, which encodeSigned checks, is recovered.
         val signer = raw?.let { TxSigner.recoverSigner(send.payload, answer.signature) }
-        val reasons = Islands.acceptResponse(
+        val verdict = ResponseAcceptance.decide(
             answersThisRequest = answer.requestId.contentEquals(requestId),
             signatureVerifies = signer != null,
             signerIsPairedAccount = signer == send.from,
         )
-        if ((reasons and Islands.OTHER_REQUEST) != 0) throw SignatureForAnotherSend("This signature answers a different request.")
-        if (raw == null) throw IllegalArgumentException("This signature is not one for an EIP-1559 transaction.")
-        if ((reasons and (Islands.BAD_SIGNATURE or Islands.NOT_PAIRED_ACCOUNT)) != 0) {
-            throw SignatureForAnotherSend("This signature is from a different account.")
+        return when (verdict) {
+            is Verdict.Accepted -> PairedSignature.of(verdict.acceptance, raw ?: throw IllegalArgumentException(NOT_EIP1559))
+            is Verdict.Refused -> throw refusalOf(verdict.reasons, isEip1559 = raw != null)
         }
-        return raw
     }
 
     /**
-     * Broadcasts the signed transaction [raw] on [chain] and returns its hash. The endpoint must report the hash of [raw], so the owner is
-     * never sent to a transaction that Lumio did not sign. The broadcast is routed by the scheduler: with an MEV-protected provider healthy, only
-     * such a provider receives it.
+     * The refusal of a signature that the island refused, for its [reasons]. The first reason that applies wins, in the order they have
+     * always been reported: another request, then a form that is not EIP-1559, then another account.
      */
-    suspend fun broadcast(reads: EvmReads, chain: EvmChain, raw: ByteArray): String {
+    private fun refusalOf(reasons: Int, isEip1559: Boolean): Exception = when {
+        (reasons and Islands.OTHER_REQUEST) != 0 -> SignatureForAnotherSend("This signature answers a different request.")
+        !isEip1559 -> IllegalArgumentException(NOT_EIP1559)
+        else -> SignatureForAnotherSend("This signature is from a different account.")
+    }
+
+    /**
+     * Broadcasts the signed transaction [signed] on [chain] and returns its hash. The endpoint must report the hash of its bytes, so the
+     * owner is never sent to a transaction that Lumio did not sign. The broadcast is routed by the scheduler: with an MEV-protected
+     * provider healthy, only such a provider receives it.
+     */
+    suspend fun broadcast(reads: EvmReads, chain: EvmChain, signed: PairedSignature<ByteArray>): String {
+        val raw = signed.value
         val expected = "0x" + Hash.sha3(raw).toHex()
         val reported = reads.broadcast(chain, raw)
         if (reported != expected) {

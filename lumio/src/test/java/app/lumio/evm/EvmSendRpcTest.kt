@@ -1,6 +1,7 @@
 package app.lumio.evm
 
 import app.lensly.core.wallet.toHex
+import app.lumio.acceptedSignature
 import app.lumio.send.Landing
 import app.lumio.send.outcomeUnknown
 import app.lumio.tokens.Erc20
@@ -143,14 +144,14 @@ class EvmSendRpcTest {
         val expected = "0x" + Hash.sha3(raw).toHex()
         answers["eth_sendRawTransaction"] = "\"$expected\""
 
-        assertEquals(expected, runBlocking { EvmSend.broadcast(reads(), chain, raw) })
+        assertEquals(expected, runBlocking { EvmSend.broadcast(reads(), chain, acceptedSignature(raw)) })
     }
 
     @Test
     fun aBroadcastThatReportsAnotherHashIsRefused() {
         answers["eth_sendRawTransaction"] = "\"0x" + "ab".repeat(32) + "\""
 
-        val failure = assertThrows(RpcFailure::class.java) { runBlocking { EvmSend.broadcast(reads(), chain, byteArrayOf(0x02)) } }
+        val failure = assertThrows(RpcFailure::class.java) { runBlocking { EvmSend.broadcast(reads(), chain, acceptedSignature(byteArrayOf(0x02))) } }
         assertEquals(RpcFailure.Reason.MALFORMED, failure.reason)
         assertTrue(outcomeUnknown(failure))
     }
@@ -159,7 +160,7 @@ class EvmSendRpcTest {
     fun aBroadcastThatTheEndpointRefusesIsAnRpcError() {
         failing.add("eth_sendRawTransaction")
 
-        val failure = assertThrows(RpcFailure::class.java) { runBlocking { EvmSend.broadcast(reads(), chain, byteArrayOf(0x02)) } }
+        val failure = assertThrows(RpcFailure::class.java) { runBlocking { EvmSend.broadcast(reads(), chain, acceptedSignature(byteArrayOf(0x02))) } }
         assertEquals(RpcFailure.Reason.ERROR, failure.reason)
         assertFalse(outcomeUnknown(failure))
     }
@@ -170,7 +171,7 @@ class EvmSendRpcTest {
         failing.add("eth_sendRawTransaction")
         for (wording in listOf("already known", "ALREADY KNOWN", "known transaction", "already imported", "AlreadyKnown")) {
             failureMessage = wording
-            assertEquals(wording, "0x" + Hash.sha3(raw).toHex(), runBlocking { EvmSend.broadcast(reads(), chain, raw) })
+            assertEquals(wording, "0x" + Hash.sha3(raw).toHex(), runBlocking { EvmSend.broadcast(reads(), chain, acceptedSignature(raw)) })
         }
         assertEquals(5, bodies.count { it.contains("eth_sendRawTransaction") })
     }
@@ -180,7 +181,7 @@ class EvmSendRpcTest {
         failing.add("eth_sendRawTransaction")
         for (wording in listOf("replacement transaction underpriced", "nonce too low")) {
             failureMessage = wording
-            val failure = assertThrows(RpcFailure::class.java) { runBlocking { EvmSend.broadcast(reads(), chain, byteArrayOf(0x02)) } }
+            val failure = assertThrows(RpcFailure::class.java) { runBlocking { EvmSend.broadcast(reads(), chain, acceptedSignature(byteArrayOf(0x02))) } }
             assertEquals(wording, RpcFailure.Reason.ERROR, failure.reason)
         }
     }
@@ -190,7 +191,7 @@ class EvmSendRpcTest {
         failing.add("eth_sendRawTransaction")
         failureMessage = "unknown transaction"
 
-        val failure = assertThrows(RpcFailure::class.java) { runBlocking { EvmSend.broadcast(reads(), chain, byteArrayOf(0x02)) } }
+        val failure = assertThrows(RpcFailure::class.java) { runBlocking { EvmSend.broadcast(reads(), chain, acceptedSignature(byteArrayOf(0x02))) } }
         assertEquals(RpcFailure.Reason.ERROR, failure.reason)
     }
 
@@ -198,7 +199,7 @@ class EvmSendRpcTest {
     fun aBroadcastAnswerThatIsNotAHashIsRefused() {
         answers["eth_sendRawTransaction"] = "\"0x1234\""
 
-        val failure = assertThrows(RpcFailure::class.java) { runBlocking { EvmSend.broadcast(reads(), chain, byteArrayOf(0x02)) } }
+        val failure = assertThrows(RpcFailure::class.java) { runBlocking { EvmSend.broadcast(reads(), chain, acceptedSignature(byteArrayOf(0x02))) } }
         assertEquals(RpcFailure.Reason.ERROR, failure.reason)
     }
 

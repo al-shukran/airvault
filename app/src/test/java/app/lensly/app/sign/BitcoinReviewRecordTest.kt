@@ -54,7 +54,8 @@ class BitcoinReviewRecordTest {
             addressChain = BITCOIN_FAMILY,
             counterparties = review.outputs.mapNotNull { it.address },
             addressNotes = emptyMap(),
-            bitcoin = bitcoinRecordFactsOf(BitcoinReviewed(record, review, SAMPLE_SIGNER), core),
+            acceptance = acceptedRequest(),
+            bitcoin = bitcoinRecordFactsOf(BitcoinReviewed(record, review, SAMPLE_SIGNER, acceptedRequest()), core),
         )
     }
 

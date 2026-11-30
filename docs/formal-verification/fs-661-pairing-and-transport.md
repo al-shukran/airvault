@@ -99,6 +99,29 @@ The facts of each call site are as follows. A fact that does not apply at a call
 - **Lumio, Bitcoin response** (`lumio/src/main/java/app/lumio/btc/BtcSend.kt`, `signed`). `q` is that the answer's transaction ID, inputs, outputs and every input's previous output (script and amount, `BtcPsbt.spentOutputs`) equal the plan's. The previous outputs are those the plan's coins fix, so they are the stored account's. `v` is that `BtcPsbt.finalizeAndExtract` succeeds, which checks each signature against the previous outputs the answer carries. `p` is that every input's previous output script equals the plan's, so the signed inputs spend the stored account's coins. A `q` or `p` that fails refuses with "This signature is for a different transaction." before the signatures are checked. A `v` that fails keeps the words that finalizing gives.
 - The pair record is the source of the signer and address of each plan. Lensly's EVM signer checks `m` against the key it derives from the request's path.
 
+### Consumers Require an Accepted Verdict (#661(b))
+
+No code acts on a message that the island did not accept. The Kotlin factories are `RequestAcceptance.decide` (`app/.../SignPipeline.kt` and the other Lensly sites), which calls `Islands.acceptRequest`, and `ResponseAcceptance.decide`, which calls `Islands.acceptResponse`. Each returns `Verdict.Accepted`, holding its token, only when the island answers ACCEPT. Otherwise it returns `Verdict.Refused` with the reason bits, and the caller refuses in the order the reasons have always been reported. In the repository, only the two factories call the island's accept rules, and only they build a `Verdict.Accepted`; the rules stay public, so this is a convention that a review checks. The file is `core/islands/src/main/kotlin/app/airvault/core/islands/PairingAcceptance.kt`.
+
+Why the compiler gives the guarantee. `RequestAcceptance` and `ResponseAcceptance` have private constructors, and each is built only in its own companion factory. `PairedSignature<T>` also has a private constructor, and its companion `of` takes a `ResponseAcceptance`, so a paired signature can exist only after the island accepted its response. Kotlin rejects a direct construction from any other file or module, with "it is private in", and the factory tests check that the constructors stay private. Then the types carry the rule:
+
+- Every Lensly `Prepared.Ready`, `AppPrepared.Ready` and `BitcoinReviewed` takes a `RequestAcceptance` as a required constructor argument, so none can be built without one.
+- Every Lumio `broadcast` takes a `PairedSignature<T>`, so no broadcast can run without an accepted response.
+
+The compiler does not check that the facts were computed from the stored pairing. That binding is by construction: each call computes its facts in the function that holds the plan, from the pair record the plan was built from (P4, Status). A token carries no data, so the binding relies on that structure, not on the types. The repository has no compile-fail harness. The visibility argument is the guarantee, and `PairingAcceptanceTest` checks the factories and the constructor modifiers.
+
+The nine island call sites, each now reached only through a factory:
+
+1. `SignPipeline.prepare`, single key: `RequestAcceptance.decide` (`app/src/main/java/app/lensly/app/sign/SignPipeline.kt`).
+2. `SignPipeline.prepare`, mnemonic: `RequestAcceptance.decide` (the same file).
+3. `WalletStore.bitcoinReview`: `RequestAcceptance.decide` (`app/src/main/java/app/lensly/app/WalletStore.kt`).
+4. `VaultSignPorts.algorandPrepare`: `RequestAcceptance.decide` (`app/src/main/java/app/lensly/ui/flow/VaultSignPorts.kt`).
+5. `VaultSignPorts.solanaPrepare`: `RequestAcceptance.decide` (the same file).
+6. `EvmSend.signed`: `ResponseAcceptance.decide` (`lumio/src/main/java/app/lumio/evm/EvmSend.kt`).
+7. `BtcSend.signed`: `ResponseAcceptance.decide` (`lumio/src/main/java/app/lumio/btc/BtcSend.kt`).
+8. `AlgorandSend.signed`: `ResponseAcceptance.decide` (`lumio/src/main/java/app/lumio/send/algorand/AlgorandSend.kt`).
+9. `SolanaSend.signed`: `ResponseAcceptance.decide` (`lumio/src/main/java/app/lumio/send/solana/SolanaSend.kt`).
+
 ### Trusted Base
 
 The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds these entries of its own:

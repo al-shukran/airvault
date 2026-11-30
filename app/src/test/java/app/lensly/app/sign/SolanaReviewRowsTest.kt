@@ -712,6 +712,7 @@ class SolanaReviewRowsTest {
                 addressChain = SOLANA_FAMILY,
                 counterparties = counterpartiesOf(it.toReview()),
                 addressNotes = emptyMap(),
+                acceptance = acceptedRequest(),
             )
         }
         val (origin, dataHash) = appRequestFactsOf(request)

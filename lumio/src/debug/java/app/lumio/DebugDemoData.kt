@@ -9,6 +9,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
+import app.airvault.core.islands.PairedSignature
+import app.airvault.core.islands.ResponseAcceptance
+import app.airvault.core.islands.Verdict
 import app.airvault.core.model.AccountId
 import app.lensly.app.export.PairingPayload
 import app.lensly.app.vaultHolder
@@ -111,11 +114,17 @@ internal object DebugDemoData {
     } ?: if (screen?.id == "p1-10") "recipient" else null
 
     /** A signed send of the demo: its broadcast answers with the transaction's hash, or fails as a refused one does. */
-    fun signedMachine(failed: Boolean): SubmitMachine<ByteArray, String> = SubmitMachine(
-        signed = ByteArray(1),
-        broadcast = { raw -> if (failed) throw IOException("The demo network refused the transaction.") else "0x" + raw.joinToString("") { "%02x".format(it) }.padEnd(64, 'a') },
+    fun signedMachine(failed: Boolean): SubmitMachine<PairedSignature<ByteArray>, String> = SubmitMachine(
+        signed = PairedSignature.of(demoAcceptance(), ByteArray(1)),
+        broadcast = { signed -> if (failed) throw IOException("The demo network refused the transaction.") else "0x" + signed.value.joinToString("") { "%02x".format(it) }.padEnd(64, 'a') },
         describe = { SubmitFailure("The transaction could not be sent. Check the balance, then try again.") },
     )
+
+    /** The island's acceptance of the demo's signature. Its facts are all true, so the island accepts them. */
+    private fun demoAcceptance(): ResponseAcceptance {
+        val verdict = ResponseAcceptance.decide(answersThisRequest = true, signatureVerifies = true, signerIsPairedAccount = true)
+        return (verdict as Verdict.Accepted<ResponseAcceptance>).acceptance
+    }
 
     /** The Last Chance countdown: held long while the frame is Last Chance, so the page can be captured, and zero for the frames after it, which send at once. */
     fun lastChanceSeconds(seconds: Int, stage: String?): Int = when (stage) {

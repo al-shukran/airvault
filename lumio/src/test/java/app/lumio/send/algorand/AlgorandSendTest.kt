@@ -12,6 +12,7 @@ import app.lensly.core.algorand.AlgorandAccount
 import app.lensly.core.ur.AlgoSignatureEncoder
 import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.UrScanner
+import app.lumio.acceptedSignature
 import app.lumio.data.MonotonicClock
 import app.lumio.data.provider.AlgorandSuggestedParams
 import app.lumio.data.provider.AsaHolding
@@ -279,7 +280,7 @@ class AlgorandSendTest {
 
         val signed = AlgorandSend.signed(plan, requestId, signatureUr(requestId, signature))
 
-        assertContentEquals(AlgoSignedTxn.assemble(plan.txnBytes, signature), signed)
+        assertContentEquals(AlgoSignedTxn.assemble(plan.txnBytes, signature), signed.value)
     }
 
     @Test
@@ -352,7 +353,7 @@ class AlgorandSendTest {
         val signed = AlgoSignedTxn.assemble(plan.txnBytes, ByteArray(64) { 1 })
         server.enqueue(MockResponse.Builder().body("""{"txId":"${AlgoSignedTxn.txid(plan.txnBytes)}"}""").build())
 
-        val txid = AlgorandSend.broadcast(scheduler(this), plan, signed)
+        val txid = AlgorandSend.broadcast(scheduler(this), plan, acceptedSignature(signed))
 
         assertEquals(AlgoSignedTxn.txid(plan.txnBytes), txid)
         assertContentEquals(signed, server.takeRequest().body?.toByteArray() ?: ByteArray(0))
@@ -364,7 +365,7 @@ class AlgorandSendTest {
         val signed = AlgoSignedTxn.assemble(plan.txnBytes, ByteArray(64) { 1 })
         server.enqueue(MockResponse.Builder().body("""{"txId":"${AlgoSignedTxn.txid(plan(BigInteger.TEN).txnBytes)}"}""").build())
 
-        val error = assertFailsWith<IllegalArgumentException> { AlgorandSend.broadcast(scheduler(this), plan, signed) }
+        val error = assertFailsWith<IllegalArgumentException> { AlgorandSend.broadcast(scheduler(this), plan, acceptedSignature(signed)) }
 
         assertTrue(checkNotNull(error.message).contains("different transaction id"))
     }
@@ -413,7 +414,7 @@ class AlgorandSendTest {
     fun theUnalteredSignatureOfItsPairingIsAcceptedAsTheControl() {
         val plan = plan()
         val signature = sign(bytesToSign(plan.txnBytes))
-        assertContentEquals(AlgoSignedTxn.assemble(plan.txnBytes, signature), AlgorandSend.signed(plan, requestId, signatureUr(requestId, signature)))
+        assertContentEquals(AlgoSignedTxn.assemble(plan.txnBytes, signature), AlgorandSend.signed(plan, requestId, signatureUr(requestId, signature)).value)
     }
 
     @Test

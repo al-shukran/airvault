@@ -2,6 +2,7 @@ package app.lumio.btc
 
 import app.airvault.chains.bitcoin.signer.BtcParsedScripts
 import app.airvault.chains.bitcoin.signer.BtcPsbt
+import app.airvault.core.islands.PairedSignature
 import app.lensly.core.btc.BtcAccount
 import app.lensly.core.btc.BtcCoin
 import app.lensly.core.btc.BtcFixtures
@@ -160,7 +161,7 @@ class BtcSendNetworkTest {
     }
 
     /** A plan that spends the funding and its signed transaction, as Lensly answers it. */
-    private fun signedSend(): Pair<BtcSendPlan, Transaction> {
+    private fun signedSend(): Pair<BtcSendPlan, PairedSignature<Transaction>> {
         val spend = fund()
         val coin = BtcCoin(spend.funding, 0, 0, 0)
         val recipient = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1).receiveAddress(5)
@@ -186,11 +187,12 @@ class BtcSendNetworkTest {
 
     @Test
     fun aSignedTransactionIsPostedAsHexAndItsIdIsChecked() = runBlocking<Unit> {
-        val (_, tx) = signedSend()
+        val (_, signed) = signedSend()
+        val tx = signed.value
         posted.clear()
         answerToPost = { MockResponse.Builder().body("${tx.txid}\n").build() }
 
-        val txid = BtcSend.broadcast(scheduler(), testnet4, tx)
+        val txid = BtcSend.broadcast(scheduler(), testnet4, signed)
 
         assertEquals(tx.txid.toString(), txid)
         assertEquals(listOf(Transaction.write(tx).toHex()), posted.toList())
@@ -526,7 +528,7 @@ class BtcSendNetworkTest {
         val plan = BtcSend.plan(watch, spendable, recipient, 30_000L, 2.0)
         assertTrue(plan.psbt.inputs.single().unknown.isEmpty(), "an unmarked input carries no mark, so Lensly shows its caution")
         val tx = BtcSend.signed(plan, URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(plan.psbt, BtcParsedScripts.of(plan.psbt)).ur))
-        assertEquals(plan.tx.txOut, tx.txOut)
+        assertEquals(plan.tx.txOut, tx.value.txOut)
     }
 
     @Test

@@ -8,6 +8,7 @@ import app.airvault.chains.evm.evmManifest
 import app.airvault.chains.evm.signer.EvmRequestBody
 import app.airvault.chains.solana.signer.SolSignRequest
 import app.airvault.chains.solana.solanaManifest
+import app.airvault.core.islands.RequestAcceptance
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.recordFacts
@@ -31,7 +32,7 @@ sealed interface AppPrepared {
     /**
      * The request names an account of the wallet and passed every rule. [request] is the parsed request, which the app signs. [accountIndex] is
      * the account that signs, or null for a key that is no account's, such as a BIP44 address key. [signer] is its name and address, and
-     * [counterparties] the addresses the review names, looked up on [addressChain].
+     * [counterparties] the addresses the review names, looked up on [addressChain]. [acceptance] is the island's acceptance of [request].
      */
     data class Ready(
         val walletId: String,
@@ -42,6 +43,7 @@ sealed interface AppPrepared {
         val addressChain: ChainId,
         val counterparties: List<String>,
         val addressNotes: Map<String, AddressNotes>,
+        val acceptance: RequestAcceptance,
         /** What the review of a Bitcoin request showed of its PSBT, which its Review Record keeps. Null for every other app. */
         val bitcoin: BitcoinRecordFacts? = null,
     ) : AppPrepared

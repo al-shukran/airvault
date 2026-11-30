@@ -321,10 +321,10 @@ internal fun BtcSendRoute(
                     scanReading = null
                     scanNotice = ownerWords(error, SIGNATURE_FAILED)
                 },
-                onSuccess = { tx ->
+                onSuccess = { paired ->
                     val planNetwork = current.plan.network
                     val machine = SubmitMachine(
-                        signed = tx,
+                        signed = paired,
                         broadcast = { signedTx ->
                             withContext(Dispatchers.IO) {
                                 BtcSend.broadcastPlan(app.scheduler, current.plan, signedTx, vault.addressStatsOf(planNetwork.networkId()))
