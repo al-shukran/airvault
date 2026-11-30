@@ -30,3 +30,10 @@ cbor::proofs::step_refuses_only_for_the_named_condition
 cbor::proofs::step_walk_matches_the_reference_check_on_up_to_three_bytes
 # 107 s
 cbor::proofs::is_utf8_never_panics_on_any_length
+# FS-660 router ledger, the induction's frame and link lemmas (islands/src/router.rs). Each takes over 4 minutes on claudeserver02, so it runs
+# nightly: apply_changes_only_the_slot_of_its_token 468 s; apply_wrap_changes_only_the_slots_of_its_two_tokens 330 s;
+# apply_writes_the_rule_result_into_its_slot 816 s; apply_wrap_writes_the_rule_result_into_its_slots 296 s.
+router::proofs::apply_changes_only_the_slot_of_its_token
+router::proofs::apply_wrap_changes_only_the_slots_of_its_two_tokens
+router::proofs::apply_writes_the_rule_result_into_its_slot
+router::proofs::apply_wrap_writes_the_rule_result_into_its_slots
