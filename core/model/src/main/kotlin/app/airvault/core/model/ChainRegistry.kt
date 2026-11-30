@@ -86,26 +86,7 @@ class ChainRegistry<A : ChainApp>(private val apps: List<A>) {
     private fun checkKeyScopes(m: ChainManifest) {
         val at = LongArray(4)
         val rule = Islands.registryManifestRule(encodeManifest(m), at)
-        if (rule == ACCEPTED) return
-        if (rule in CAPACITY_NETWORKS..CAPACITY_LEVELS) refuseCapacity(rule, m.id.value)
-        if (rule == 8) refuseCurve(m, scope = at[0], network = at[1].toInt())
-        val prefix = keyPrefixes(m)[at[0].toInt()].second
-        refuse(keyPathMessage(rule, m, prefix))
-    }
-
-    /** Spec 2.2 rule 8 for one network: its namespace has a key curve, and the scope [scope] names one of them (NO_LOCATION: none). */
-    private fun refuseCurve(m: ChainManifest, scope: Long, network: Int): Nothing {
-        val chain = m.networks[network].chainId
-        val namespace = chain.namespace
-        val curves = CURVES_BY_NAMESPACE[namespace]
-        if (scope == NO_LOCATION || curves == null) {
-            refuse(
-                "${m.id}: network $chain uses namespace $namespace, which has no key curve in CURVES_BY_NAMESPACE (spec 2.2 rule 8)",
-            )
-        }
-        refuse(
-            "${m.id}: key scope ${m.keys[scope.toInt()].curve} is not allowed on namespace $namespace, which allows $curves (spec 2.2 rule 8)",
-        )
+        manifestRefusal(m, rule, at)?.let { throw it }
     }
 
     /**
@@ -115,14 +96,7 @@ class ChainRegistry<A : ChainApp>(private val apps: List<A>) {
     private fun checkSharedKeys(manifests: List<ChainManifest>) {
         val at = LongArray(4)
         val rule = Islands.registrySharedRule(encodeSet(manifests), at)
-        if (rule == ACCEPTED) return
-        if (rule == CAPACITY_APPS) refuse("The registry holds at most $MAX_APPS chain apps")
-        check(rule == 5) { "the registry encoding of the installed apps is malformed (island rule $rule)" }
-        val a = manifests[at[0].toInt()]
-        val b = manifests[at[1].toInt()]
-        val (scopeA, pa) = keyPrefixes(a)[at[2].toInt()]
-        val pb = keyPrefixes(b)[at[3].toInt()].second
-        refuse("${a.id} and ${b.id} overlap on ${scopeA.curve}: ${pa.text}, ${pb.text} (spec 2.2 rule 5)")
+        sharedRefusal(manifests, rule, at)?.let { throw it }
     }
 
     private fun checkFields(m: ChainManifest) {
@@ -149,32 +123,34 @@ class ChainRegistry<A : ChainApp>(private val apps: List<A>) {
 }
 
 /** The island's verdict for a manifest or a set that breaks no rule. */
-private const val ACCEPTED = 0
+internal const val ACCEPTED = 0
+
+/** The island's verdict for an encoding that does not parse. The encoder never produces one, so it is a defect of the encoder. */
+internal const val MALFORMED = 9
 
 /**
  * The island's verdicts for input beyond the limits it decides (CAPACITY_* in islands/src/registry.rs), and those limits. The limits are
  * product limits, and they sit well above the shipped registry.
  */
-private const val CAPACITY_APPS = 10
-private const val CAPACITY_NETWORKS = 11
-private const val CAPACITY_SCOPES = 12
-private const val CAPACITY_PREFIXES = 13
-private const val CAPACITY_LEVELS = 14
-private const val MAX_APPS = 16
-private const val MAX_NETWORKS = 8
-private const val MAX_SCOPES = 4
-private const val MAX_PREFIXES = 16
-private const val MAX_LEVELS = 8
+internal const val CAPACITY_APPS = 10
+internal const val CAPACITY_NETWORKS = 11
+internal const val CAPACITY_SCOPES = 12
+internal const val CAPACITY_PREFIXES = 13
+internal const val CAPACITY_LEVELS = 14
+internal const val MAX_APPS = 16
+internal const val MAX_NETWORKS = 8
+internal const val MAX_SCOPES = 4
+internal const val MAX_PREFIXES = 16
+internal const val MAX_LEVELS = 8
 
-/** Refuses an app that is beyond one of the per-app limits, with the limit it breaks. */
-private fun refuseCapacity(rule: Int, id: String): Nothing = refuse(
-    when (rule) {
-        CAPACITY_NETWORKS -> "$id: a chain app holds at most $MAX_NETWORKS networks"
-        CAPACITY_SCOPES -> "$id: a chain app holds at most $MAX_SCOPES key scopes"
-        CAPACITY_PREFIXES -> "$id: a key scope holds at most $MAX_PREFIXES key paths"
-        else -> "$id: a key path holds at most $MAX_LEVELS levels"
-    },
-)
+/** The plain message for an app beyond one of its per-app limits, with the limit it breaks. */
+internal fun capacityMessage(rule: Int, id: String): String = when (rule) {
+    CAPACITY_NETWORKS -> "$id: a chain app holds at most $MAX_NETWORKS networks"
+    CAPACITY_SCOPES -> "$id: a chain app holds at most $MAX_SCOPES key scopes"
+    CAPACITY_PREFIXES -> "$id: a key scope holds at most $MAX_PREFIXES key paths"
+    CAPACITY_LEVELS -> "$id: a key path holds at most $MAX_LEVELS levels"
+    else -> error("the island returned rule $rule, which is not a per-app limit")
+}
 
 /** The island's location for a part that does not apply (NONE in islands/src/registry.rs). */
 private const val NO_LOCATION = -1L
@@ -185,7 +161,49 @@ private const val HARDENED_BIT = 1L shl 32
 /** Bit 33 of a level in the island's encoding: the level is a wildcard. */
 private const val WILDCARD_BIT = 1L shl 33
 
-private fun refuse(message: String): Nothing = throw IllegalArgumentException(message)
+/**
+ * The refusal that the island's verdict [rule] for [m] names, or null when [rule] is ACCEPTED. [at] is the location the island reports; it
+ * is read only for a verdict that names one, so a malformed verdict is refused before any location is used. The function does not call
+ * the island, so each verdict is tested on its own (ChainRegistryRefusalTest).
+ */
+internal fun manifestRefusal(m: ChainManifest, rule: Int, at: LongArray): IllegalArgumentException? = when (rule) {
+    ACCEPTED -> null
+    MALFORMED -> IllegalArgumentException("${m.id}: the registry encoding of this chain app is malformed (islands/src/registry.rs)")
+    CAPACITY_NETWORKS, CAPACITY_SCOPES, CAPACITY_PREFIXES, CAPACITY_LEVELS -> IllegalArgumentException(capacityMessage(rule, m.id.value))
+    8 -> curveRefusal(m, scope = at[0], network = at[1].toInt())
+    1, 2, 3, 4, 7 -> IllegalArgumentException(keyPathMessage(rule, m, keyPrefixes(m)[at[0].toInt()].second))
+    else -> throw IllegalStateException("the island returned rule $rule for a chain app")
+}
+
+/** The refusal that the island's verdict [rule] for the installed apps names, or null when [rule] is ACCEPTED (see [manifestRefusal]). */
+internal fun sharedRefusal(manifests: List<ChainManifest>, rule: Int, at: LongArray): IllegalArgumentException? = when (rule) {
+    ACCEPTED -> null
+    MALFORMED -> IllegalArgumentException("the registry encoding of the installed apps is malformed (islands/src/registry.rs)")
+    CAPACITY_APPS -> IllegalArgumentException("The registry holds at most $MAX_APPS chain apps")
+    5 -> {
+        val a = manifests[at[0].toInt()]
+        val b = manifests[at[1].toInt()]
+        val (scopeA, pa) = keyPrefixes(a)[at[2].toInt()]
+        val pb = keyPrefixes(b)[at[3].toInt()].second
+        IllegalArgumentException("${a.id} and ${b.id} overlap on ${scopeA.curve}: ${pa.text}, ${pb.text} (spec 2.2 rule 5)")
+    }
+    else -> throw IllegalStateException("the island returned rule $rule for the installed apps")
+}
+
+/** Spec 2.2 rule 8 for network [network] of [m]: its namespace has a key curve, and key scope [scope] uses one of them (NO_LOCATION: none). */
+private fun curveRefusal(m: ChainManifest, scope: Long, network: Int): IllegalArgumentException {
+    val chain = m.networks[network].chainId
+    val namespace = chain.namespace
+    val curves = CURVES_BY_NAMESPACE[namespace]
+    if (scope == NO_LOCATION || curves == null) {
+        return IllegalArgumentException(
+            "${m.id}: network $chain uses namespace $namespace, which has no key curve in CURVES_BY_NAMESPACE (spec 2.2 rule 8)",
+        )
+    }
+    return IllegalArgumentException(
+        "${m.id}: key scope ${m.keys[scope.toInt()].curve} is not allowed on namespace $namespace, which allows $curves (spec 2.2 rule 8)",
+    )
+}
 
 /** The prefixes of [m] in the island's order: scope by scope, each with its key scope. */
 private fun keyPrefixes(m: ChainManifest): List<Pair<KeyScope, PathTemplate>> =
