@@ -48,7 +48,9 @@ class EvmSendRpcTest {
                 bodies += body
                 val method = Regex("\"method\":\"([^\"]+)\"").find(body)?.groupValues?.get(1).orEmpty()
                 if (method in failing) return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"$failureMessage"}}""").build()
-                val result = answers[method] ?: return MockResponse.Builder().code(400).build()
+                // The latest count is answered under its own key when a test sets one, so the pending and latest counts can differ.
+                val key = if (method == "eth_getTransactionCount" && body.contains("\"latest\"")) "eth_getTransactionCount latest" else method
+                val result = answers[key] ?: answers[method] ?: return MockResponse.Builder().code(400).build()
                 return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"result":$result}""").build()
             }
         }
@@ -90,6 +92,24 @@ class EvmSendRpcTest {
         assertEquals(BigInteger.valueOf(3_000_000_000L), send.maxFeePerGas)
         assertEquals(BigInteger.valueOf(21_000L), send.gasLimit)
         assertEquals(BigInteger.TEN.pow(18), send.balanceWei)
+    }
+
+    @Test
+    fun aSendWhosePendingNonceIsBelowTheConfirmedOneIsRefusedBeforeItsGasIsRead() {
+        answers["eth_getTransactionCount latest"] = "\"0x9\""
+
+        val failure = assertThrows(RpcFailure::class.java) { runBlocking { EvmSend.prepare(reads(), chain, from, 0, to, oneCent) } }
+
+        assertEquals(RpcFailure.Reason.ERROR, failure.reason)
+        assertEquals("The network gave an account count lower than its confirmed one. Try again or switch provider.", failure.message)
+        assertEquals(false, methodsCalled().contains("eth_estimateGas"))
+    }
+
+    @Test
+    fun aSendWhosePendingNonceIsAboveTheConfirmedOneIsPreparedFromThePendingCount() {
+        answers["eth_getTransactionCount latest"] = "\"0x5\""
+
+        assertEquals(7L, runBlocking { EvmSend.prepare(reads(), chain, from, 0, to, oneCent) }.nonce)
     }
 
     @Test
