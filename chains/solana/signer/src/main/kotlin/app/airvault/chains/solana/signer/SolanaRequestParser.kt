@@ -26,7 +26,7 @@ private val SOLANA_LIMITS = ParserLimits(
  */
 object SolanaRequestParser : RequestParser {
     override fun parse(urType: String, cbor: ByteArray, limits: ParserLimits): ParseOutcome {
-        if (urType != SolSignRequest.UR_TYPE) return ParseOutcome.Refused("UR type $urType is not ${SolSignRequest.UR_TYPE}")
+        if (urType != SolSignRequest.UR_TYPE) return ParseOutcome.Refused(SolSignRequest.WRONG_UR_TYPE)
         val effective = limits.lowerTo(SOLANA_LIMITS)
         if (cbor.size > effective.maxPayloadBytes) return ParseOutcome.Refused("payload exceeds ${effective.maxPayloadBytes} bytes")
         val request = when (val decoded = SolSignRequest.decode(cbor)) {

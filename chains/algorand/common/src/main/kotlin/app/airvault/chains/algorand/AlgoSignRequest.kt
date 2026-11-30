@@ -57,6 +57,9 @@ class AlgoSignRequest(
     companion object {
         const val UR_TYPE = "algo-sign-request"
 
+        /** The reason for a scanned UR of another type. It names no type, because the scanned QR code chooses it. */
+        const val WRONG_UR_TYPE = "This QR code is not an Algorand signing request."
+
         /** The reason for an origin with a character Lensly cannot show. EVM and Solana refuse such an origin with the same words. */
         const val UNREADABLE_ORIGIN = "The request names an origin with a character Lensly cannot show."
 
@@ -89,7 +92,7 @@ class AlgoSignRequest(
             if (ur.type == UR_TYPE) {
                 decode(ur.cborBytes)
             } else {
-                Result.Rejected("UR type ${ur.type} is not $UR_TYPE")
+                Result.Rejected(WRONG_UR_TYPE)
             }
 
         private fun parse(urCbor: ByteArray): AlgoSignRequest {

@@ -25,7 +25,7 @@ class EthSignature(
         /** Decodes a scanned ur:eth-signature. A UR of any other type is rejected. */
         fun decode(ur: UR): Result {
             if (ur.type != EthSignatureEncoder.UR_TYPE) {
-                return Result.Rejected("UR type ${ur.type} is not ${EthSignatureEncoder.UR_TYPE}")
+                return Result.Rejected("This QR code is not an Ethereum signature.")
             }
             return try {
                 Result.Ok(parse(ur.cborBytes))

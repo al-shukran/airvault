@@ -26,7 +26,7 @@ class SolSignature(
         /** Decodes a scanned ur:sol-signature. A UR of any other type is rejected. */
         fun decode(ur: UR): Result {
             if (ur.type != SolSignatureEncoder.UR_TYPE) {
-                return Result.Rejected("UR type ${ur.type} is not ${SolSignatureEncoder.UR_TYPE}")
+                return Result.Rejected("This QR code is not a Solana signature.")
             }
             return try {
                 Result.Ok(parse(ur.cborBytes))

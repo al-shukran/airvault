@@ -2,6 +2,7 @@ package app.lensly.core.ur
 
 import com.sparrowwallet.hummingbird.UR
 import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -56,7 +57,7 @@ class SolSignatureTest {
     fun otherUrTypesAreRejected() {
         val request = UR("sol-sign-request", Numeric.hexStringToByteArray(keystoneCbor))
 
-        assertTrue(assertIs<SolSignature.Result.Rejected>(SolSignature.decode(request)).reason.contains("is not sol-signature"))
+        assertEquals("This QR code is not a Solana signature.", assertIs<SolSignature.Result.Rejected>(SolSignature.decode(request)).reason)
     }
 
     @Test

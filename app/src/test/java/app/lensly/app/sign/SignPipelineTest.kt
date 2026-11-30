@@ -530,7 +530,7 @@ class SignPipelineTest {
     @Test
     fun typedDataThatDoesNotParseIsRefusedWithTheParsersReason() {
         val typed = "{\"types\":{},\"message\":{}}".toByteArray(Charsets.UTF_8)
-        assertEquals("the document is missing primaryType", refusal(requestCbor(typed, dataType = 2)))
+        assertEquals("This typed data does not match the types it declares.", refusal(requestCbor(typed, dataType = 2)))
     }
 
     @Test

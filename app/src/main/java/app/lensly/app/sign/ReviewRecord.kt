@@ -116,6 +116,11 @@ data class ReviewRecord(
     val refusal: String?,
     /** The SHA-256 of the reviewed data, in hex. */
     val dataHash: String,
+    /**
+     * The SHA-256 of the request's canonical bytes, in hex: its header and its body. Two records share it only when they are the same
+     * request, so a refusal is kept once per request. Null for a record that was not made from a request.
+     */
+    val requestHash: String? = null,
     /** What a Bitcoin review showed of the PSBT. Null for every other record. */
     val bitcoin: BitcoinRecordFacts? = null,
     /** The checks the owner ticked before the signature, by label. Empty for every record that was not signed. */
@@ -170,6 +175,7 @@ fun bitcoinReviewRecordOf(entry: AppReviewEntry, atMs: Long): ReviewRecord {
         origin = null,
         refusal = entry.refusal,
         dataHash = bitcoinDataHash(guardedDecode(null) { BtcPsbt.requestPsbt(entry.request.body) } ?: entry.request.body),
+        requestHash = requestHashOf(entry.request),
         bitcoin = facts?.let { shown -> shown.copy(notices = shown.notices + listOfNotNull(block?.let { BitcoinRecordNotice(NoticeLevel.BLOCK, it) })) },
         // The checks the owner ticked: on a signed request, the approval's checks, which are the review's checkLabels.
         acknowledged = entry.acknowledged,

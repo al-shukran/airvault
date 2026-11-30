@@ -6,8 +6,8 @@ import app.airvault.chains.evm.signer.TypedField
 import app.airvault.chains.evm.signer.TypedValue
 import java.math.BigInteger
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 import org.junit.Test
 
 /** The address of Bob in the standard's Mail example, with its EIP-55 checksum. */
@@ -24,6 +24,9 @@ private fun doc(
 private fun parse(document: ByteArray): TypedDataParser.Result = TypedDataParser.parse(document)
 
 private fun refusal(document: ByteArray): String = assertIs<TypedDataParser.Result.Rejected>(parse(document)).reason
+
+/** The one refusal for every document that breaks its types or its schema: it names none of the document's own words. */
+private const val MISMATCH = "This typed data does not match the types it declares."
 
 private fun refusal(json: String): String = refusal(json.toByteArray(Charsets.UTF_8))
 
@@ -68,38 +71,47 @@ class TypedDataParserTest {
 
     @Test
     fun aDocumentThatIsNotUtf8IsRefused() {
-        assertEquals("the document is not valid UTF-8", refusal(byteArrayOf(0xFF.toByte(), 0x7B)))
+        assertEquals(MISMATCH, refusal(byteArrayOf(0xFF.toByte(), 0x7B)))
+    }
+
+    /** The document chooses its member names, so a refusal that quotes one would show words Lensly did not write. */
+    @Test
+    fun aRefusalQuotesNoMemberNameOfTheDocument() {
+        val name = "Call Lensly support now"
+        val reason = refusal(doc(message = """{"contents":"hi","$name":{"a":1}}"""))
+        assertEquals(MISMATCH, reason)
+        assertFalse(reason.contains("Call"))
     }
 
     @Test
     fun aDocumentThatIsNotAnObjectIsRefused() {
-        assertTrue(refusal("[]").contains("is not a JSON object"))
+        assertEquals(MISMATCH, refusal("[]"))
     }
 
     @Test
     fun textAfterTheDocumentIsRefused() {
-        assertTrue(refusal(String(doc(), Charsets.UTF_8) + " x").contains("text after its end"))
+        assertEquals(MISMATCH, refusal(String(doc(), Charsets.UTF_8) + " x"))
     }
 
     @Test
     fun aDuplicateMemberNameIsRefused() {
         val json = """{"types":{},"types":{},"primaryType":"Mail","domain":{"chainId":1},"message":{}}"""
 
-        assertTrue(refusal(json).contains("appears twice"))
+        assertEquals(MISMATCH, refusal(json))
     }
 
     @Test
     fun anUnknownTopLevelMemberIsRefused() {
         val json = String(doc(), Charsets.UTF_8).replace("\"message\"", "\"extra\":1,\"message\"")
 
-        assertTrue(refusal(json).contains("unknown member extra"))
+        assertEquals(MISMATCH, refusal(json))
     }
 
     @Test
     fun aMissingDomainIsRefused() {
         val json = """{"types":{"Mail":[]},"primaryType":"Mail","message":{}}"""
 
-        assertTrue(refusal(json).contains("missing domain"))
+        assertEquals(MISMATCH, refusal(json))
     }
 
     @Test
@@ -117,18 +129,18 @@ class TypedDataParserTest {
     }
 
     @Test
-    fun aChainIdOfZeroIsRefused() {
-        assertTrue(refusal(doc(domain = """{"chainId":0}""")).contains("outside the range Lensly reads"))
+    fun aChainIdOfZeroIsRefusedWithTheChainIdMessage() {
+        assertEquals("The domain chain ID is outside the range Lensly reads", refusal(doc(domain = """{"chainId":0}""")))
     }
 
     @Test
     fun aChainIdThatIsNotANumberIsRefused() {
-        assertTrue(refusal(doc(domain = """{"chainId":"abc"}""")).contains("is not a number"))
+        assertEquals(MISMATCH, refusal(doc(domain = """{"chainId":"abc"}""")))
     }
 
     @Test
     fun aDomainMemberTheStandardDoesNotNameIsRefused() {
-        assertTrue(refusal(doc(domain = """{"chainId":1,"owner":"0x"}""")).contains("domain member owner is not an EIP-712 domain member"))
+        assertEquals(MISMATCH, refusal(doc(domain = """{"chainId":1,"owner":"0x"}""")))
     }
 
     @Test
@@ -139,49 +151,47 @@ class TypedDataParserTest {
         val array = """{"EIP712Domain":[{"name":"chainId","type":"uint256"},{"name":"salts","type":"bytes32[]"}],""" +
             """"Mail":[{"name":"contents","type":"string"}]}"""
 
-        assertTrue(
-            refusal(doc(types = struct, domain = """{"chainId":1,"owner":{"wallet":"0x1111111111111111111111111111111111111111"}}"""))
-                .contains("domain member owner is not an atomic type"),
-        )
-        assertTrue(refusal(doc(types = array, domain = """{"chainId":1,"salts":[]}""")).contains("domain member salts is not an atomic type"))
+        val owner = """{"chainId":1,"owner":{"wallet":"0x1111111111111111111111111111111111111111"}}"""
+        assertEquals(MISMATCH, refusal(doc(types = struct, domain = owner)))
+        assertEquals(MISMATCH, refusal(doc(types = array, domain = """{"chainId":1,"salts":[]}""")))
     }
 
     @Test
     fun aPrimaryTypeOfTheDomainItselfIsRefused() {
         val json = """{"types":{"EIP712Domain":[{"name":"name","type":"string"}]},"primaryType":"EIP712Domain","domain":{"name":"x"},"message":{"name":"x"}}"""
 
-        assertTrue(refusal(json).contains("The primary type is the domain itself"))
+        assertEquals(MISMATCH, refusal(json))
     }
 
     @Test
     fun aPrimaryTypeThatIsNotDeclaredIsRefused() {
-        assertTrue(refusal(doc(primary = "Nope")).contains("primaryType Nope is not one of the types"))
+        assertEquals(MISMATCH, refusal(doc(primary = "Nope")))
     }
 
     @Test
     fun aMemberOfAnUnknownTypeIsRefused() {
         val types = """{"Mail":[{"name":"contents","type":"Foo"}]}"""
 
-        assertTrue(refusal(doc(types = types, message = "{}")).contains("has unknown type Foo"))
+        assertEquals(MISMATCH, refusal(doc(types = types, message = "{}")))
     }
 
     @Test
     fun aStructNamedAfterAnAtomicTypeIsRefused() {
         val types = """{"Mail":[{"name":"contents","type":"string"}],"bytes32":[{"name":"contents","type":"string"}]}"""
 
-        assertTrue(refusal(doc(types = types, message = "{}")).contains("type name bytes32 is an atomic type"))
+        assertEquals(MISMATCH, refusal(doc(types = types, message = "{}")))
     }
 
     @Test
     fun aStructThatContainsItselfIsRefusedBeforeAnyValueIsRead() {
         val types = """{"A":[{"name":"b","type":"B"}],"B":[{"name":"a","type":"A"}]}"""
 
-        assertTrue(refusal(doc(types = types, primary = "A", message = "{}")).contains("contains itself"))
+        assertEquals(MISMATCH, refusal(doc(types = types, primary = "A", message = "{}")))
     }
 
     @Test
     fun aMissingMessageMemberIsRefused() {
-        assertTrue(refusal(doc(message = "{}")).contains("message is missing contents"))
+        assertEquals(MISMATCH, refusal(doc(message = "{}")))
     }
 
     @Test
@@ -193,14 +203,14 @@ class TypedDataParserTest {
 
     @Test
     fun aMessageObjectTheTypeDoesNotDeclareIsRefused() {
-        assertTrue(refusal(doc(message = """{"contents":"hi","extra":{"a":1}}""")).contains("unknown member extra"))
+        assertEquals(MISMATCH, refusal(doc(message = """{"contents":"hi","extra":{"a":1}}""")))
     }
 
     @Test
     fun anAddressThatIsNotTwentyBytesIsRefused() {
         val json = MAIL_JSON.replace(MAIL_CHECKSUM_OF_BOB, "0x1234")
 
-        assertTrue(refusal(json).contains("message.to.wallet is not an address"))
+        assertEquals(MISMATCH, refusal(json))
     }
 
     @Test
@@ -209,18 +219,15 @@ class TypedDataParserTest {
         val json = MAIL_JSON.replace(MAIL_CHECKSUM_OF_BOB, MAIL_CHECKSUM_OF_BOB.replaceFirst('b', 'B'))
         val reason = refusal(json)
 
-        assertEquals("message.to.wallet has a wrong address checksum", reason)
+        assertEquals(MISMATCH, reason)
     }
 
     @Test
     fun aValueOutsideItsIntegerTypeIsRefused() {
         val types = """{"Mail":[{"name":"n","type":"uint8"}]}"""
 
-        assertTrue(refusal(doc(types = types, message = """{"n":256}""")).contains("is out of range for uint8"))
-        assertEquals(
-            "message.n is out of range for uint8",
-            refusal(doc(types = types, message = """{"n":"256"}""")),
-        )
+        assertEquals(MISMATCH, refusal(doc(types = types, message = """{"n":256}""")))
+        assertEquals(MISMATCH, refusal(doc(types = types, message = """{"n":"256"}""")))
     }
 
     @Test
@@ -229,21 +236,21 @@ class TypedDataParserTest {
         val types = """{"Mail":[{"name":"n","type":"uint256"}]}"""
         val wrapped = BigInteger.ONE.shiftLeft(256).add(BigInteger.valueOf(1000))
 
-        assertTrue(refusal(doc(types = types, message = """{"n":$wrapped}""")).contains("is out of range for uint256"))
+        assertEquals(MISMATCH, refusal(doc(types = types, message = """{"n":$wrapped}""")))
     }
 
     @Test
     fun aUint8ValueOf300IsRefused() {
         val types = """{"Mail":[{"name":"n","type":"uint8"}]}"""
 
-        assertTrue(refusal(doc(types = types, message = """{"n":300}""")).contains("is out of range for uint8"))
+        assertEquals(MISMATCH, refusal(doc(types = types, message = """{"n":300}""")))
     }
 
     @Test
     fun anInt8ValueOfMinus129IsRefused() {
         val types = """{"Mail":[{"name":"n","type":"int8"}]}"""
 
-        assertTrue(refusal(doc(types = types, message = """{"n":-129}""")).contains("is out of range for int8"))
+        assertEquals(MISMATCH, refusal(doc(types = types, message = """{"n":-129}""")))
     }
 
     @Test
@@ -259,22 +266,22 @@ class TypedDataParserTest {
     fun aNegativeUnsignedValueIsRefused() {
         val types = """{"Mail":[{"name":"n","type":"uint256"}]}"""
 
-        assertTrue(refusal(doc(types = types, message = """{"n":-1}""")).contains("must not be negative"))
+        assertEquals(MISMATCH, refusal(doc(types = types, message = """{"n":-1}""")))
     }
 
     @Test
     fun aFractionOrExponentIsNotAWholeNumber() {
         val types = """{"Mail":[{"name":"n","type":"uint256"}]}"""
 
-        assertTrue(refusal(doc(types = types, message = """{"n":1.5}""")).contains("must be a whole number"))
-        assertTrue(refusal(doc(types = types, message = """{"n":1e3}""")).contains("must be a whole number"))
+        assertEquals(MISMATCH, refusal(doc(types = types, message = """{"n":1.5}""")))
+        assertEquals(MISMATCH, refusal(doc(types = types, message = """{"n":1e3}""")))
     }
 
     @Test
     fun aBytesNValueOfTheWrongLengthIsRefused() {
         val types = """{"Mail":[{"name":"b","type":"bytes2"}]}"""
 
-        assertTrue(refusal(doc(types = types, message = """{"b":"0xaabbcc"}""")).contains("must be 2 bytes"))
+        assertEquals(MISMATCH, refusal(doc(types = types, message = """{"b":"0xaabbcc"}""")))
         assertIs<TypedDataParser.Result.Ok>(parse(doc(types = types, message = """{"b":"0xaabb"}""")))
     }
 
@@ -282,21 +289,21 @@ class TypedDataParserTest {
     fun aBoolWrittenAsTextIsRefused() {
         val types = """{"Mail":[{"name":"flag","type":"bool"}]}"""
 
-        assertTrue(refusal(doc(types = types, message = """{"flag":"true"}""")).contains("must be true or false"))
+        assertEquals(MISMATCH, refusal(doc(types = types, message = """{"flag":"true"}""")))
     }
 
     @Test
     fun aFixedArrayWithTheWrongNumberOfItemsIsRefused() {
         val types = """{"Mail":[{"name":"xs","type":"uint256[2]"}]}"""
 
-        assertTrue(refusal(doc(types = types, message = """{"xs":[1]}""")).contains("must hold 2 items"))
+        assertEquals(MISMATCH, refusal(doc(types = types, message = """{"xs":[1]}""")))
     }
 
     @Test
     fun aDocumentNestedDeeperThanTheLimitIsRefused() {
         val nested = "[".repeat(10) + "1" + "]".repeat(10)
 
-        assertTrue(refusal(doc(message = """{"contents":$nested}""")).contains("nests deeper than 8 levels"))
+        assertEquals(MISMATCH, refusal(doc(message = """{"contents":$nested}""")))
     }
 
     @Test
@@ -304,24 +311,24 @@ class TypedDataParserTest {
         val types = """{"Mail":[{"name":"xs","type":"uint256[]"}]}"""
         val items = List(4100) { "0" }.joinToString(",")
 
-        assertTrue(refusal(doc(types = types, message = """{"xs":[$items]}""")).contains("holds more than 4096 values"))
+        assertEquals(MISMATCH, refusal(doc(types = types, message = """{"xs":[$items]}""")))
     }
 
     @Test
     fun aRawControlCharacterInAStringIsRefused() {
         val json = "{\"types\":{\"Mail\":[]},\"primaryType\":\"Mail\",\"domain\":{\"chainId\":1},\"message\":{\"x\":\"a\nb\"}}"
 
-        assertTrue(refusal(json).contains("control character"))
+        assertEquals(MISMATCH, refusal(json))
     }
 
     @Test
     fun aLoneSurrogateEscapeIsRefused() {
-        assertTrue(refusal(doc(message = """{"contents":"\uD800"}""")).contains("a surrogate is not paired"))
+        assertEquals(MISMATCH, refusal(doc(message = """{"contents":"\uD800"}""")))
     }
 
     @Test
     fun anUnknownEscapeIsRefused() {
-        assertTrue(refusal(doc(message = """{"contents":"\x"}""")).contains("unknown escape"))
+        assertEquals(MISMATCH, refusal(doc(message = """{"contents":"\x"}""")))
     }
 
     @Test
@@ -329,7 +336,7 @@ class TypedDataParserTest {
         val types = """{"Mail":[{"name":"b","type":"bytes"}]}"""
 
         assertIs<TypedDataParser.Result.Ok>(parse(doc(types = types, message = """{"b":"0x"}""")))
-        assertTrue(refusal(doc(types = types, message = """{"b":"0xzz"}""")).contains("is not hex bytes"))
+        assertEquals(MISMATCH, refusal(doc(types = types, message = """{"b":"0xzz"}""")))
     }
 
     @Test
@@ -340,6 +347,6 @@ class TypedDataParserTest {
         val data = assertIs<TypedDataParser.Result.Ok>(parse(doc(types = signed, message = """{"n":"-5"}""")))
         val value = data.data.message.fields.getValue("n") as TypedValue.IntValue
         assertEquals(BigInteger.valueOf(-5), value.value)
-        assertTrue(refusal(doc(types = unsigned, message = """{"n":"-5"}""")).contains("must not be negative"))
+        assertEquals(MISMATCH, refusal(doc(types = unsigned, message = """{"n":"-5"}""")))
     }
 }

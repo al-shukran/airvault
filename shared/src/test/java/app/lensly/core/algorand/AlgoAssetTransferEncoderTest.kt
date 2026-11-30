@@ -95,6 +95,6 @@ class AlgoAssetTransferEncoderTest {
             assetSender = null,
         )
         val refused = assertIs<AlgoTxnException>(runCatching { AlgoTxnEncoder.encodeAssetTransfer(txn) }.exceptionOrNull())
-        assertTrue(refused.message.orEmpty().contains("xaid"), refused.message)
+        assertTrue(refused.message.orEmpty().contains("This transaction has a zero or empty field"), refused.message)
     }
 }

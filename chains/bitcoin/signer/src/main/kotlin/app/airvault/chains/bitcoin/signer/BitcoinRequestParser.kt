@@ -66,7 +66,7 @@ private fun pathStep(child: Long): PathStep =
 object BitcoinRequestParser : RequestParser {
     override fun parse(urType: String, cbor: ByteArray, limits: ParserLimits): ParseOutcome {
         if (urType !in BtcPsbt.REQUEST_UR_TYPES) {
-            return ParseOutcome.Refused("UR type $urType is not ${BtcPsbt.PSBT_UR_TYPE} or ${BtcPsbt.UR_TYPE}")
+            return ParseOutcome.Refused("This QR code is not a Bitcoin signing request.")
         }
         // The size is checked before the PSBT is decoded, as the other parsers do, so an oversized payload is never read.
         if (cbor.size > limits.maxPayloadBytes) return ParseOutcome.Refused("payload exceeds ${limits.maxPayloadBytes} bytes")

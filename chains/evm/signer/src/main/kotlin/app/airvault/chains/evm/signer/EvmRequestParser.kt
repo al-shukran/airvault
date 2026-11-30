@@ -50,7 +50,7 @@ internal fun reviewChainId(parsed: ParsedRequest): Long? =
  */
 object EvmRequestParser : RequestParser {
     override fun parse(urType: String, cbor: ByteArray, limits: ParserLimits): ParseOutcome {
-        if (urType != EthSignRequest.UR_TYPE) return ParseOutcome.Refused("UR type $urType is not ${EthSignRequest.UR_TYPE}")
+        if (urType != EthSignRequest.UR_TYPE) return ParseOutcome.Refused(EthSignRequest.WRONG_UR_TYPE)
         val effective = limits.lowerTo(EVM_LIMITS)
         if (cbor.size > effective.maxPayloadBytes) return ParseOutcome.Refused("payload exceeds ${effective.maxPayloadBytes} bytes")
         val request = when (val decoded = EthSignRequest.decode(cbor)) {

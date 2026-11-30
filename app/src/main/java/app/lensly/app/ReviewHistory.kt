@@ -18,6 +18,9 @@ import java.util.UUID
 /** One Review Record with the wallet it belongs to. */
 data class WalletReviewRecord(val walletId: String, val record: ReviewRecord)
 
+/** The refusal records a wallet keeps. A refusal past this many replaces the oldest refusal; signed and cancelled records are never replaced. */
+private const val MAX_REFUSALS = 50
+
 /**
  * The Review Records of the wallets that an open [VaultSession] holds. Each record is one slot in the shared Review Record pool,
  * sealed under the wallet's Per-Wallet Key. So Delete Wallet and Wipe overwrite it with the wallet, and a session reads only
@@ -25,15 +28,33 @@ data class WalletReviewRecord(val walletId: String, val record: ReviewRecord)
  */
 class ReviewHistory(private val session: VaultSession) {
 
-    /** Stores [record] as a new Review Record of wallet [walletId]. */
+    /**
+     * Stores [record] as a Review Record of wallet [walletId]. A refusal is not stored again when the wallet already holds a refusal of the
+     * same request, which is the same [ReviewRecord.requestHash]. When the wallet holds [MAX_REFUSALS] refusals, a new one replaces the oldest.
+     */
     fun append(walletId: String, record: ReviewRecord) {
         val bytes = ReviewRecordCodec.encode(record)
         try {
-            session.putReview(walletId, REVIEW_RECORD_PREFIX + UUID.randomUUID(), bytes)
+            if (record.outcome != ReviewOutcome.REFUSED) {
+                session.putReview(walletId, newName(), bytes)
+                return
+            }
+            val refusals = refusalsOf(walletId)
+            val request = record.requestHash
+            if (request != null && refusals.any { (_, kept) -> kept.requestHash == request }) return
+            val name = if (refusals.size < MAX_REFUSALS) newName() else refusals.minBy { (_, kept) -> kept.atMs }.first
+            session.putReview(walletId, name, bytes)
         } finally {
             bytes.fill(0)
         }
     }
+
+    private fun newName(): String = REVIEW_RECORD_PREFIX + UUID.randomUUID()
+
+    /** The refusal records of wallet [walletId] with their pool names. A record that cannot be read is left out. */
+    private fun refusalsOf(walletId: String): List<Pair<String, ReviewRecord>> = session.reviewRecords(walletId)
+        .mapNotNull { (name, bytes) -> decodeOrNull(bytes)?.let { name to it } }
+        .filter { (_, kept) -> kept.outcome == ReviewOutcome.REFUSED }
 
     /**
      * The Review Records of wallet [walletId], newest first. A record that cannot be read is left out. A wallet this session cannot
@@ -70,7 +91,7 @@ class ReviewHistory(private val session: VaultSession) {
  * warnings shown.
  */
 internal object ReviewRecordCodec {
-    private const val VERSION = 7
+    private const val VERSION = 8
     private const val MAX_TEXT_BYTES = 1 shl 20
     private const val MAX_ROWS = 256
     private const val MAX_OUTPUTS = 4096
@@ -95,6 +116,7 @@ internal object ReviewRecordCodec {
         out.writeOptional(record.origin) { writeText(it) }
         out.writeOptional(record.refusal) { writeText(it) }
         out.writeText(record.dataHash)
+        out.writeOptional(record.requestHash) { writeText(it) }
         out.writeOptional(record.bitcoin) { writeBitcoin(it) }
         out.writeTexts(record.acknowledged)
         out.writeWarnings(record.warnings)
@@ -118,6 +140,7 @@ internal object ReviewRecordCodec {
         val origin = input.readOptional { readText() }
         val refusal = input.readOptional { readText() }
         val dataHash = input.readText()
+        val requestHash = input.readOptional { readText() }
         val bitcoin = input.readOptional { readBitcoin() }
         val acknowledged = input.readTexts()
         val warnings = input.readWarnings()
@@ -137,6 +160,7 @@ internal object ReviewRecordCodec {
             origin = origin,
             refusal = refusal,
             dataHash = dataHash,
+            requestHash = requestHash,
             bitcoin = bitcoin,
             acknowledged = acknowledged,
             warnings = warnings,

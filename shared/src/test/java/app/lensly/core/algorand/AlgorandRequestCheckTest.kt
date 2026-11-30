@@ -69,7 +69,7 @@ class AlgorandRequestCheckTest {
 
     @Test
     fun anUnknownTransactionTypeIsRefused() {
-        assertTrue(refusalOf(paymentWith("type" to str("keyreg"))).contains("cannot be reviewed"))
+        assertTrue(refusalOf(paymentWith("type" to str("keyreg"))).contains("This transaction type is not supported."))
         assertIs<AlgorandRequestCheck.Result.Refused>(checkOf(AlgoTxnVectors.refused("appl_noop"), listOf(KEY_A)))
     }
 

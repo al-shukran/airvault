@@ -60,7 +60,7 @@ class EvmRequestParserTest {
     fun aUrOfAnotherTypeIsRefused() {
         val outcome = EvmRequestParser.parse("crypto-psbt", ByteArray(1), ParserLimits())
 
-        assertEquals("UR type crypto-psbt is not eth-sign-request", assertIs<ParseOutcome.Refused>(outcome).reason)
+        assertEquals("This QR code is not an Ethereum signing request.", assertIs<ParseOutcome.Refused>(outcome).reason)
     }
 
     @Test

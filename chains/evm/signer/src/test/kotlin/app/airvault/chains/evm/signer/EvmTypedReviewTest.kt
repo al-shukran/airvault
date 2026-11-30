@@ -287,7 +287,7 @@ class EvmTypedReviewTest {
             val result = EvmReviewBuilder(TYPED_REGISTRY, { calldata, params -> AbiDecoder.decode(calldata, params) })
                 .review(typedRequest(permitJson().replace("\"Permit\"", "\"$name\"")), sender = OWNER)
 
-            assertTrue(assertIs<EvmReviewResult.Refused>(result).reason.endsWith("is not an identifier"), name)
+            assertEquals("This typed data does not match the types it declares.", assertIs<EvmReviewResult.Refused>(result).reason, name)
         }
     }
 

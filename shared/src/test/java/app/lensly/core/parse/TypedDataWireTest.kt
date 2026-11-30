@@ -62,7 +62,7 @@ class TypedDataWireTest {
         val decoded = EvmRequestBody.decode(EvmRequestBody.encode(parsed))
 
         assertEquals(
-            "the document is missing primaryType",
+            "This typed data does not match the types it declares.",
             assertIs<TypedDataParser.Result.Rejected>(decoded.typed).reason,
         )
     }

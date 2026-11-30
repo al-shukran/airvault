@@ -6,7 +6,7 @@ import app.airvault.chains.algorand.Payment
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 
-/** A transaction that [AlgoTxnDecoder] refused. The message names the field and the rule. */
+/** A transaction that [AlgoTxnDecoder] refused. The message names the rule, and quotes nothing from the request. */
 class AlgoTxnException(message: String) : Exception(message)
 
 /**
@@ -45,6 +45,14 @@ object AlgoTxnDecoder {
 
     private enum class Kind { UINT, BYTES32, NOTE, TEXT }
 
+    // The refusals name no key, type or field of the request: the request chooses those words, so a fixed sentence is shown instead.
+    private const val UNKNOWN_FIELD = "This request has a field Lensly does not read."
+    private const val UNSUPPORTED_TYPE = "This transaction type is not supported."
+    private const val FIELD_NOT_USED = "This transaction has a field its type does not use."
+    private const val ZERO_OR_EMPTY = "This transaction has a zero or empty field, which canonical encoding leaves out."
+    private const val WRONG_LENGTH = "This transaction has a field of the wrong length."
+    private const val NOT_UTF8 = "This transaction has text that is not valid UTF-8."
+
     /** Every field this decoder knows, with the value shape it must have. */
     private val FIELD_KINDS: Map<String, Kind> = mapOf(
         "type" to Kind.TEXT, "snd" to Kind.BYTES32, "fee" to Kind.UINT, "fv" to Kind.UINT, "lv" to Kind.UINT,
@@ -72,7 +80,7 @@ object AlgoTxnDecoder {
         val fields = LinkedHashMap<String, Any>(count)
         var previous: ByteArray? = null
         repeat(count) {
-            val keyBytes = reader.readStr("key", MAX_KEY_BYTES)
+            val keyBytes = reader.readStr(MAX_KEY_BYTES)
             previous?.let { last ->
                 if (lexicographicOrder(last, keyBytes) >= 0) {
                     throw AlgoTxnException("map keys must be unique and in lexicographic order")
@@ -80,24 +88,24 @@ object AlgoTxnDecoder {
             }
             previous = keyBytes
             val key = String(keyBytes, Charsets.UTF_8)
-            val kind = FIELD_KINDS[key] ?: throw AlgoTxnException("unsupported field '$key'")
-            fields[key] = readValue(reader, key, kind)
+            val kind = FIELD_KINDS[key] ?: throw AlgoTxnException(UNKNOWN_FIELD)
+            fields[key] = readValue(reader, kind)
         }
         if (!reader.atEnd()) throw AlgoTxnException("bytes follow the transaction map")
         return build(fields)
     }
 
-    private fun readValue(reader: CanonicalMsgpackReader, key: String, kind: Kind): Any = when (kind) {
-        Kind.UINT -> reader.readUInt(key).also { if (it == 0UL) throw zero(key) }
-        Kind.BYTES32 -> reader.readBin(key, 32).also {
-            if (it.isEmpty()) throw zero(key)
-            if (it.size != 32) throw AlgoTxnException("'$key' is ${it.size} bytes; it must be 32")
-            if (it.all { byte -> byte == 0.toByte() }) throw zero(key)
+    private fun readValue(reader: CanonicalMsgpackReader, kind: Kind): Any = when (kind) {
+        Kind.UINT -> reader.readUInt().also { if (it == 0UL) throw zero() }
+        Kind.BYTES32 -> reader.readBin(32).also {
+            if (it.isEmpty()) throw zero()
+            if (it.size != 32) throw AlgoTxnException(WRONG_LENGTH)
+            if (it.all { byte -> byte == 0.toByte() }) throw zero()
         }
-        Kind.NOTE -> reader.readBin(key, MAX_NOTE_BYTES).also { if (it.isEmpty()) throw zero(key) }
-        Kind.TEXT -> reader.readStr(key, MAX_GENESIS_ID_BYTES)
-            .also { if (it.isEmpty()) throw zero(key) }
-            .let { utf8(it, key) }
+        Kind.NOTE -> reader.readBin(MAX_NOTE_BYTES).also { if (it.isEmpty()) throw zero() }
+        Kind.TEXT -> reader.readStr(MAX_GENESIS_ID_BYTES)
+            .also { if (it.isEmpty()) throw zero() }
+            .let { utf8(it) }
     }
 
     private fun build(f: Map<String, Any>): AlgoTxn {
@@ -105,11 +113,9 @@ object AlgoTxnDecoder {
         val allowed = when (type) {
             "pay" -> PAYMENT_FIELDS
             "axfer" -> ASSET_TRANSFER_FIELDS
-            else -> throw AlgoTxnException("transaction type '$type' cannot be reviewed; only pay and axfer can")
+            else -> throw AlgoTxnException(UNSUPPORTED_TYPE)
         }
-        f.keys.firstOrNull { it !in allowed }?.let {
-            throw AlgoTxnException("field '$it' is not used by $type transactions")
-        }
+        if (f.keys.any { it !in allowed }) throw AlgoTxnException(FIELD_NOT_USED)
         val firstValid = f.requiredUInt("fv")
         val lastValid = f.requiredUInt("lv")
         if (firstValid > lastValid) {
@@ -149,12 +155,12 @@ object AlgoTxnDecoder {
 
     private fun missing(key: String) = AlgoTxnException("missing required field '$key'")
 
-    private fun zero(key: String) = AlgoTxnException("'$key' is zero or empty; canonical msgpack leaves it out")
+    private fun zero() = AlgoTxnException(ZERO_OR_EMPTY)
 
-    private fun utf8(bytes: ByteArray, key: String): String =
+    private fun utf8(bytes: ByteArray): String =
         try {
             Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
         } catch (e: CharacterCodingException) {
-            throw AlgoTxnException("'$key' is not valid UTF-8")
+            throw AlgoTxnException(NOT_UTF8)
         }
 }

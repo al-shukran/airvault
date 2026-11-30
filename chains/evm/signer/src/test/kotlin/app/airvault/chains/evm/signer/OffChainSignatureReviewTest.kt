@@ -676,7 +676,7 @@ class OffChainSignatureReviewTest {
         val json = l1Agent("a", DUMMY_CONNECTION_ID)
             .replace("\"domain\":{\"chainId\":1337,", "\"domain\":{\"chainId\":1337,\"salt\":\"0x${"11".repeat(32)}\",")
 
-        assertEquals("domain has an unknown member salt", refusedReason(json, 1337L))
+        assertEquals("This typed data does not match the types it declares.", refusedReason(json, 1337L))
     }
 
     @Test
@@ -710,7 +710,7 @@ class OffChainSignatureReviewTest {
         // A domain that claims Hyperliquid on any other chain is not the trusted domain: it is refused, not labelled.
         for (chainId in listOf(1L, 1337L, 421615L)) {
             val other = USD_SEND.replace("\"chainId\":421614", "\"chainId\":$chainId")
-            assertEquals("a type name with a colon is read only in a labelled off-chain domain", refusedReason(other, ARBITRUM), "chain $chainId")
+            assertEquals("This typed data does not match the types it declares.", refusedReason(other, ARBITRUM), "chain $chainId")
         }
     }
 
@@ -719,7 +719,15 @@ class OffChainSignatureReviewTest {
         // The usdSend action on a domain no label names. Only a labelled off-chain domain may name its types with a colon.
         val unlabelled = USD_SEND.replace("HyperliquidSignTransaction", "Other Signer")
 
-        assertEquals("a type name with a colon is read only in a labelled off-chain domain", refusedReason(unlabelled, ARBITRUM))
+        assertEquals("This typed data does not match the types it declares.", refusedReason(unlabelled, ARBITRUM))
+    }
+
+    /** A domain chain ID Lensly cannot read is refused with the chain-ID message, which says what is wrong with it. */
+    @Test
+    fun aDomainChainIdLenslyCannotReadShowsTheChainIdMessage() {
+        val unreadable = USD_SEND.replace("\"chainId\":421614", "\"chainId\":0")
+
+        assertEquals("The domain chain ID is outside the range Lensly reads", refusedReason(unreadable, ARBITRUM))
     }
 
     @Test
@@ -758,7 +766,7 @@ class OffChainSignatureReviewTest {
         assertEquals(listOf("Unsigned: memo" to "hi"), notSignedOnPermit.map { it.label to it.value.text() })
         // A nested object the message adds is still refused.
         val nested = USD_SEND.replace("\"hyperliquidChain\":\"Testnet\"", "\"hyperliquidChain\":\"Testnet\",\"memo\":{\"a\":\"b\"}")
-        assertEquals("message has an unknown member memo", refusedReason(nested, ARBITRUM))
+        assertEquals("This typed data does not match the types it declares.", refusedReason(nested, ARBITRUM))
     }
 
     @Test
