@@ -99,11 +99,8 @@ class TypedData(
         }
     }
 
-    /** hashStruct of [value] as [type]: keccak256(typeHash ‖ encodeData). */
-    fun hashStruct(type: String, value: TypedValue.StructValue): ByteArray {
-        val typeHash = Hash.sha3(encodeType(type).toByteArray(StandardCharsets.UTF_8))
-        return Hash.sha3(typeHash + encodeData(type, value))
-    }
+    /** hashStruct of [value] as [type]: keccak256(typeHash ‖ the word of each member), folded from [value] by [HashAlgebra]. */
+    fun hashStruct(type: String, value: TypedValue.StructValue): ByteArray = fold(type, value, HashAlgebra())
 
     private fun collectStructs(type: String, into: MutableSet<String>) {
         for (field in types.getValue(type)) {
@@ -112,23 +109,19 @@ class TypedData(
         }
     }
 
-    private fun encodeData(type: String, value: TypedValue.StructValue): ByteArray {
-        val out = ByteArrayOutputStream()
-        for (field in types.getValue(type)) {
-            out.write(encodeValue(field.type, value.fields.getValue(field.name)))
-        }
-        return out.toByteArray()
-    }
+    /**
+     * The EIP-712 hash algebra: an atomic value is its 32-byte word, a struct is keccak256(typeHash ‖ its members' words), and an array is
+     * keccak256 of its items' words.
+     */
+    private inner class HashAlgebra : TypedAlgebra<ByteArray> {
+        override fun leaf(path: String, type: String, value: TypedValue): ByteArray = encodeAtomic(type, value)
 
-    /** One 32-byte word of encodeData: the value of an atomic type, the hash of a dynamic or struct value. */
-    private fun encodeValue(type: String, value: TypedValue): ByteArray = when {
-        isArray(type) -> {
-            val out = ByteArrayOutputStream()
-            for (item in (value as TypedValue.ArrayValue).items) out.write(encodeValue(elementOf(type), item))
-            Hash.sha3(out.toByteArray())
+        override fun struct(path: String, type: String, members: List<Pair<String, ByteArray>>): ByteArray {
+            val typeHash = Hash.sha3(encodeType(type).toByteArray(StandardCharsets.UTF_8))
+            return Hash.sha3(typeHash + concat(members.map { it.second }))
         }
-        type in types -> hashStruct(type, value as TypedValue.StructValue)
-        else -> encodeAtomic(type, value)
+
+        override fun array(path: String, type: String, items: List<ByteArray>): ByteArray = Hash.sha3(concat(items))
     }
 
     private fun encodeAtomic(type: String, value: TypedValue): ByteArray = when {
@@ -265,3 +258,44 @@ class TypedData(
         private fun fail(message: String): Nothing = throw IllegalArgumentException(message)
     }
 }
+
+/**
+ * How [fold] reduces a typed value to one result of type [T]. [leaf] reduces an atomic value, [struct] a struct from the results of its members
+ * in the order the struct declares them, and [array] an array from the results of its items in order. Each node comes with its path: a member
+ * is its name, a member of a struct is the struct's path, a dot and its name, and an item is its array's path and its index in brackets. The
+ * value that [fold] starts from has the empty path.
+ */
+interface TypedAlgebra<T> {
+    fun leaf(path: String, type: String, value: TypedValue): T
+
+    fun struct(path: String, type: String, members: List<Pair<String, T>>): T
+
+    fun array(path: String, type: String, items: List<T>): T
+}
+
+/**
+ * Reduces [value], a value of [type], through [algebra]: each atomic value is a leaf, each array is reduced from its items and each struct
+ * from its members. Hashing and showing both run through this one traversal, so neither can skip a member that the other reduces.
+ */
+fun <T> TypedData.fold(type: String, value: TypedValue, algebra: TypedAlgebra<T>): T = foldAt("", type, value, algebra)
+
+private fun <T> TypedData.foldAt(path: String, type: String, value: TypedValue, algebra: TypedAlgebra<T>): T = when {
+    TypedData.isArray(type) -> {
+        val items = (value as TypedValue.ArrayValue).items.mapIndexed { index, item ->
+            foldAt("$path[$index]", TypedData.elementOf(type), item, algebra)
+        }
+        algebra.array(path, type, items)
+    }
+    type in types -> {
+        val struct = value as TypedValue.StructValue
+        val members = types.getValue(type).map { field ->
+            val memberPath = if (path.isEmpty()) field.name else "$path.${field.name}"
+            field.name to foldAt(memberPath, field.type, struct.fields.getValue(field.name), algebra)
+        }
+        algebra.struct(path, type, members)
+    }
+    else -> algebra.leaf(path, type, value)
+}
+
+/** The bytes of [parts] one after another. */
+private fun concat(parts: List<ByteArray>): ByteArray = ByteArrayOutputStream().apply { parts.forEach { write(it) } }.toByteArray()
