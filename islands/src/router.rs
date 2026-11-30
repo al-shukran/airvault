@@ -1,0 +1,949 @@
+//! The router ledger of the registry's step coverage (FS-660, property 3). A router call leaves amounts in the router, and a later step
+//! takes some out. The ledger replays those effects in describe order, so that each amount is counted once: what a step takes out, what
+//! the router still holds and what became unknown add up to what was put in, for every token. Kotlin decides which ops a call emits (the
+//! describers stay in Kotlin); this module decides what each op does to the amounts. `report` gives the bits the steps read.
+//!
+//! An amount is an unsigned 320-bit integer, which holds the sum of any real call's amounts (each a 256-bit uint256). A sum that does not
+//! fit in 320 bits sets [OVERFLOW] instead of wrapping, so the proof of the accounting needs no bound on the length of a log: a log whose
+//! sums would not fit is refused. The ledger holds at most [SLOTS] distinct tokens at once; a token beyond them sets [OVERFLOW] and is not
+//! stored. A log that sets [OVERFLOW] or [MALFORMED] is refused, and the accounting is proved for every other log.
+#![forbid(unsafe_code)]
+
+/// The number of distinct tokens the ledger holds at once.
+pub const SLOTS: usize = 8;
+
+/// The op that puts `amount` of `token` in the router, which a step pays to the router with a known amount.
+pub const KEEP: u32 = 1;
+/// The op that puts an amount of `token` in the router that is not known, such as a swap's output.
+pub const KEEP_UNKNOWN: u32 = 2;
+/// The op that takes all of `token` out of the router.
+pub const TAKE_ALL: u32 = 3;
+/// The op that takes `amount` of `token` out of the router, and no more than the router holds.
+pub const SPEND: u32 = 4;
+/// The op that takes `amount` of `token` out of the router only when the router is known to hold at least that much.
+pub const SPEND_IF_HELD: u32 = 5;
+/// The op that takes some unknown part of `token` out of the router, so only a later [TAKE_ALL] takes the rest.
+pub const SPEND_UNKNOWN: u32 = 6;
+/// The op that wraps the native coin the router holds into `token`, which is never the native coin. `flag` says the router holds `token`
+/// from an earlier step, and the wrap leaves the wrapped amount unknown.
+pub const WRAP_ETH: u32 = 7;
+
+/// The query token has an entry.
+pub const PRESENT: u32 = 1;
+/// The query token is held as a known amount that is at least the query amount.
+pub const KNOWN_AT_LEAST: u32 = 2;
+/// Some entry is present after the ops: the router keeps something.
+pub const LEFTOVER: u32 = 4;
+/// A token needed a slot when none was free, or a sum did not fit in 320 bits. The call is refused.
+pub const OVERFLOW: u32 = 8;
+/// The ops or the amounts are not well formed. The call is refused, and the report also has [LEFTOVER].
+pub const MALFORMED: u32 = 16;
+
+/// An unsigned integer of 320 bits: five 64-bit limbs, the least significant first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Amount(pub [u64; 5]);
+
+impl Amount {
+    pub const ZERO: Amount = Amount([0; 5]);
+
+    /// The amount of a 32-byte big-endian uint256.
+    pub fn from_be32(bytes: &[u8; 32]) -> Amount {
+        let word = |index: usize| {
+            let mut limb = [0u8; 8];
+            limb.copy_from_slice(&bytes[8 * index..8 * index + 8]);
+            u64::from_be_bytes(limb)
+        };
+        Amount([word(3), word(2), word(1), word(0), 0])
+    }
+
+    /// The sum, or None when it does not fit in 320 bits.
+    pub fn checked_add(self, other: Amount) -> Option<Amount> {
+        let mut limbs = [0u64; 5];
+        let mut carry = false;
+        for (index, limb) in limbs.iter_mut().enumerate() {
+            let (sum, first) = self.0[index].overflowing_add(other.0[index]);
+            let (sum, second) = sum.overflowing_add(u64::from(carry));
+            *limb = sum;
+            carry = first || second;
+        }
+        (!carry).then_some(Amount(limbs))
+    }
+
+    /// The difference. The caller ensures that `self` is at least `other`.
+    pub fn minus(self, other: Amount) -> Amount {
+        let mut limbs = [0u64; 5];
+        let mut borrow = false;
+        for (index, limb) in limbs.iter_mut().enumerate() {
+            let (difference, first) = self.0[index].overflowing_sub(other.0[index]);
+            let (difference, second) = difference.overflowing_sub(u64::from(borrow));
+            *limb = difference;
+            borrow = first || second;
+        }
+        Amount(limbs)
+    }
+
+    /// Whether `self` is at least `other`.
+    pub fn at_least(self, other: Amount) -> bool {
+        self.0.iter().rev().cmp(other.0.iter().rev()).is_ge()
+    }
+
+    pub fn is_zero(self) -> bool {
+        self.0 == [0; 5]
+    }
+}
+
+/// One op of a router log: its code, the token it names, its flag (used by [WRAP_ETH] only) and its amount (zero when it has none).
+#[derive(Clone, Copy, Debug)]
+pub struct Op {
+    pub kind: u32,
+    pub token: u32,
+    pub flag: bool,
+    pub amount: Amount,
+}
+
+/// What the ledger knows of a token: a known amount, or an amount that is not known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Held {
+    Unknown,
+    Known(Amount),
+}
+
+/// The entry of one token in the ledger.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Entry {
+    token: u32,
+    held: Held,
+}
+
+/// The ledger: an entry for each token it holds, at most [SLOTS] of them, and the overflow flag.
+#[derive(Clone, Copy)]
+struct Table {
+    entries: [Option<Entry>; SLOTS],
+    overflow: bool,
+}
+
+impl Table {
+    fn empty() -> Table {
+        Table { entries: [None; SLOTS], overflow: false }
+    }
+
+    /// What the ledger holds for `token`, or None when the token has no entry.
+    fn held(&self, token: u32) -> Option<Held> {
+        self.entries.iter().flatten().find(|entry| entry.token == token).map(|entry| entry.held)
+    }
+
+    /// Gives `token` the held amount `held`, in its entry or in a free slot. Without a free slot the overflow flag is set and nothing is
+    /// stored.
+    fn set(&mut self, token: u32, held: Held) {
+        if let Some(entry) = self.entries.iter_mut().flatten().find(|entry| entry.token == token) {
+            entry.held = held;
+        } else if let Some(slot) = self.entries.iter_mut().find(|slot| slot.is_none()) {
+            *slot = Some(Entry { token, held });
+        } else {
+            self.overflow = true;
+        }
+    }
+
+    /// Removes the entry of `token`, if it has one.
+    fn remove(&mut self, token: u32) {
+        for slot in self.entries.iter_mut() {
+            if matches!(slot, Some(entry) if entry.token == token) {
+                *slot = None;
+            }
+        }
+    }
+
+    /// Whether every slot is taken: a token that needs one then overflows the ledger.
+    fn is_full(&self) -> bool {
+        self.entries.iter().all(Option::is_some)
+    }
+
+    /// Gives `token` the entry `held`, or removes its entry when `held` is None. The caller has checked for a free slot.
+    fn write(&mut self, token: u32, held: Option<Held>) {
+        match held {
+            Some(held) => self.set(token, held),
+            None => self.remove(token),
+        }
+    }
+
+    /// Applies one op with the rules of [change] and [wrap]. Returns false, and changes nothing, when the op has a code the ledger does not
+    /// know or when it wraps the native coin, which is malformed. An op that overflows the ledger is not applied: the flag is set instead.
+    fn apply(&mut self, native: u32, op: &Op) -> bool {
+        let full = self.is_full();
+        if op.kind == WRAP_ETH {
+            if op.token == native {
+                return false;
+            }
+            let (native_after, wrapped_after, overflow) = wrap(self.held(native), self.held(op.token), op.flag, full);
+            if overflow {
+                self.overflow = true;
+            } else {
+                self.write(native, native_after);
+                self.write(op.token, wrapped_after);
+            }
+            return true;
+        }
+        match change(self.held(op.token), op, full) {
+            Some((after, overflow)) => {
+                if overflow {
+                    self.overflow = true;
+                } else {
+                    self.write(op.token, after);
+                }
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn any_present(&self) -> bool {
+        self.entries.iter().any(Option::is_some)
+    }
+
+    /// The report bits for the query, see the constants above.
+    fn report(&self, query_token: u32, query_amount: Amount) -> u32 {
+        let mut bits = 0;
+        match self.held(query_token) {
+            None => {}
+            Some(Held::Unknown) => bits |= PRESENT,
+            Some(Held::Known(known)) => {
+                bits |= PRESENT;
+                if known.at_least(query_amount) {
+                    bits |= KNOWN_AT_LEAST;
+                }
+            }
+        }
+        if self.any_present() {
+            bits |= LEFTOVER;
+        }
+        if self.overflow {
+            bits |= OVERFLOW;
+        }
+        bits
+    }
+}
+
+/// The rule of one op on the entry of the token it names, for every op but WRAP_ETH (FS-660 1.3): the entry after the op, and whether the op
+/// overflows the ledger. A token with no entry needs a free slot, and `full` says there is none. A sum must fit in 320 bits. None for a
+/// code the rule does not cover.
+fn change(entry: Option<Held>, op: &Op, full: bool) -> Option<(Option<Held>, bool)> {
+    let amount = op.amount;
+    Some(match (op.kind, entry) {
+        (KEEP, _) if amount.is_zero() => (entry, false),
+        (KEEP, None) => (Some(Held::Known(amount)), full),
+        (KEEP, Some(Held::Known(known))) => match known.checked_add(amount) {
+            Some(sum) => (Some(Held::Known(sum)), false),
+            None => (entry, true),
+        },
+        (KEEP, Some(Held::Unknown)) => (entry, false),
+        (KEEP_UNKNOWN, _) => (Some(Held::Unknown), entry.is_none() && full),
+        (TAKE_ALL, _) => (None, false),
+        (SPEND, Some(Held::Known(known))) => (spent(known, amount), false),
+        (SPEND_IF_HELD, Some(Held::Known(known))) if known.at_least(amount) => (spent(known, amount), false),
+        (SPEND | SPEND_IF_HELD, _) => (entry, false),
+        (SPEND_UNKNOWN, Some(Held::Known(_))) => (Some(Held::Unknown), false),
+        (SPEND_UNKNOWN, _) => (entry, false),
+        _ => return None,
+    })
+}
+
+/// What is left of a known amount once `amount` is spent from it: nothing when `amount` is at least `known`, otherwise the rest.
+fn spent(known: Amount, amount: Amount) -> Option<Held> {
+    if amount.at_least(known) {
+        None
+    } else {
+        Some(Held::Known(known.minus(amount)))
+    }
+}
+
+/// WRAP_ETH on the entries of the native coin and of the wrapped token: their entries after the wrap, and whether it overflows. Nothing
+/// changes when the router holds no native coin. Otherwise the native coin becomes unknown, and so does the wrapped token when `flag` says
+/// the router holds it from an earlier step, or when it has an entry. A wrapped token with no entry needs a free slot, and `full` says
+/// there is none.
+fn wrap(native: Option<Held>, wrapped: Option<Held>, flag: bool, full: bool) -> (Option<Held>, Option<Held>, bool) {
+    if native.is_none() {
+        return (native, wrapped, false);
+    }
+    if flag || wrapped.is_some() {
+        (Some(Held::Unknown), Some(Held::Unknown), wrapped.is_none() && full)
+    } else {
+        (Some(Held::Unknown), wrapped, false)
+    }
+}
+
+/// The ledger after `ops` in order, or None when an op is malformed.
+fn replay(native: u32, ops: &[Op]) -> Option<Table> {
+    let mut table = Table::empty();
+    for op in ops {
+        if !table.apply(native, op) {
+            return None;
+        }
+    }
+    Some(table)
+}
+
+/// The report bits of the log `ops` (the native coin is `native`) for the query `query_token` with `query_amount`. A malformed log gives
+/// [MALFORMED] with [LEFTOVER].
+pub fn report(native: u32, ops: &[Op], query_token: u32, query_amount: Amount) -> u32 {
+    match replay(native, ops) {
+        Some(table) => table.report(query_token, query_amount),
+        None => MALFORMED | LEFTOVER,
+    }
+}
+
+/// [report] for the flat arrays the JNI export passes. Op `i` is `kinds[i]`, `tokens[i]` and `flags[i] != 0`, with the 32-byte big-endian
+/// amount at `amounts[32 * i..]`, and the query amount is 32 bytes. Arrays of unequal length, an amount that is not 32 bytes and a query
+/// amount that is not 32 bytes are malformed, as is an op code the ledger does not know.
+pub fn report_flat(
+    native: u32,
+    kinds: &[u32],
+    tokens: &[u32],
+    flags: &[u32],
+    amounts: &[u8],
+    query_token: u32,
+    query_amount: &[u8],
+) -> u32 {
+    let count = kinds.len();
+    let Ok(query_amount) = <&[u8; 32]>::try_from(query_amount) else {
+        return MALFORMED | LEFTOVER;
+    };
+    if tokens.len() != count || flags.len() != count || count.checked_mul(32) != Some(amounts.len()) {
+        return MALFORMED | LEFTOVER;
+    }
+    let mut ops = Vec::with_capacity(count);
+    for (((&kind, &token), &flag), chunk) in kinds.iter().zip(tokens).zip(flags).zip(amounts.chunks_exact(32)) {
+        let Ok(bytes) = <&[u8; 32]>::try_from(chunk) else {
+            return MALFORMED | LEFTOVER;
+        };
+        ops.push(Op { kind, token, flag: flag != 0, amount: Amount::from_be32(bytes) });
+    }
+    report(native, &ops, query_token, Amount::from_be32(query_amount))
+}
+
+/// Whether the exact sum of `values` is `total`. A sum that does not fit in 320 bits is not `total`.
+pub fn sums_to(values: &[Amount], total: Amount) -> bool {
+    let mut sum = Amount::ZERO;
+    for value in values {
+        match sum.checked_add(*value) {
+            Some(next) => sum = next,
+            None => return false,
+        }
+    }
+    sum == total
+}
+
+/// [sums_to] for the flat arrays the JNI export passes: `values` is the 32-byte big-endian amounts one after another, and `total` is one
+/// 32-byte amount. Malformed arrays are not equal, so the batch is refused.
+pub fn sums_to_flat(values: &[u8], total: &[u8]) -> bool {
+    let Ok(total) = <&[u8; 32]>::try_from(total) else {
+        return false;
+    };
+    if values.len() % 32 != 0 {
+        return false;
+    }
+    let mut amounts = Vec::with_capacity(values.len() / 32);
+    for chunk in values.chunks_exact(32) {
+        let Ok(bytes) = <&[u8; 32]>::try_from(chunk) else {
+            return false;
+        };
+        amounts.push(Amount::from_be32(bytes));
+    }
+    sums_to(&amounts, Amount::from_be32(total))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NATIVE: u32 = 10;
+    const TOKEN: u32 = 20;
+
+    fn amount(value: u64) -> Amount {
+        Amount([value, 0, 0, 0, 0])
+    }
+
+    fn op(kind: u32, token: u32, value: u64) -> Op {
+        Op { kind, token, flag: false, amount: amount(value) }
+    }
+
+    #[test]
+    fn keep_adds_to_a_known_amount_and_creates_an_entry() {
+        let ops = [op(KEEP, TOKEN, 5), op(KEEP, TOKEN, 7)];
+        assert_eq!(report(NATIVE, &ops, TOKEN, amount(12)), PRESENT | KNOWN_AT_LEAST | LEFTOVER);
+        assert_eq!(report(NATIVE, &ops, TOKEN, amount(13)), PRESENT | LEFTOVER);
+    }
+
+    #[test]
+    fn keep_of_zero_creates_no_entry() {
+        assert_eq!(report(NATIVE, &[op(KEEP, TOKEN, 0)], TOKEN, amount(0)), 0);
+    }
+
+    #[test]
+    fn keep_into_an_unknown_entry_stays_unknown() {
+        let ops = [op(KEEP_UNKNOWN, TOKEN, 0), op(KEEP, TOKEN, 5)];
+        assert_eq!(report(NATIVE, &ops, TOKEN, amount(1)), PRESENT | LEFTOVER);
+    }
+
+    #[test]
+    fn keep_unknown_forgets_the_known_amount() {
+        let ops = [op(KEEP, TOKEN, 5), op(KEEP_UNKNOWN, TOKEN, 0)];
+        assert_eq!(report(NATIVE, &ops, TOKEN, amount(1)), PRESENT | LEFTOVER);
+    }
+
+    #[test]
+    fn take_all_removes_the_entry_and_its_amount() {
+        let ops = [op(KEEP, TOKEN, 5), op(TAKE_ALL, TOKEN, 0)];
+        assert_eq!(report(NATIVE, &ops, TOKEN, amount(0)), 0);
+    }
+
+    #[test]
+    fn spend_takes_no_more_than_is_held() {
+        let partial = [op(KEEP, TOKEN, 5), op(SPEND, TOKEN, 3)];
+        assert_eq!(report(NATIVE, &partial, TOKEN, amount(2)), PRESENT | KNOWN_AT_LEAST | LEFTOVER);
+        assert_eq!(report(NATIVE, &partial, TOKEN, amount(3)), PRESENT | LEFTOVER);
+        assert_eq!(report(NATIVE, &[op(KEEP, TOKEN, 5), op(SPEND, TOKEN, 5)], TOKEN, amount(0)), 0);
+        assert_eq!(report(NATIVE, &[op(KEEP, TOKEN, 5), op(SPEND, TOKEN, 9)], TOKEN, amount(0)), 0);
+    }
+
+    #[test]
+    fn spend_if_held_spends_only_when_the_held_amount_is_enough() {
+        let enough = [op(KEEP, TOKEN, 5), op(SPEND_IF_HELD, TOKEN, 3)];
+        assert_eq!(report(NATIVE, &enough, TOKEN, amount(2)), PRESENT | KNOWN_AT_LEAST | LEFTOVER);
+        let short = [op(KEEP, TOKEN, 5), op(SPEND_IF_HELD, TOKEN, 9)];
+        assert_eq!(report(NATIVE, &short, TOKEN, amount(5)), PRESENT | KNOWN_AT_LEAST | LEFTOVER);
+    }
+
+    #[test]
+    fn spend_unknown_clears_a_known_amount_and_spend_leaves_an_unknown_one_alone() {
+        let known = [op(KEEP, TOKEN, 5), op(SPEND_UNKNOWN, TOKEN, 0)];
+        assert_eq!(report(NATIVE, &known, TOKEN, amount(1)), PRESENT | LEFTOVER);
+        let unknown = [op(KEEP_UNKNOWN, TOKEN, 0), op(SPEND, TOKEN, 3)];
+        assert_eq!(report(NATIVE, &unknown, TOKEN, amount(0)), PRESENT | LEFTOVER);
+    }
+
+    #[test]
+    fn wrap_turns_the_native_entry_unknown_and_the_token_only_when_it_is_held_or_flagged() {
+        let kept = [op(KEEP, NATIVE, 5), op(WRAP_ETH, TOKEN, 0)];
+        assert_eq!(report(NATIVE, &kept, NATIVE, amount(1)), PRESENT | LEFTOVER);
+        assert_eq!(report(NATIVE, &kept, TOKEN, amount(0)), LEFTOVER);
+        let flagged = [op(KEEP, NATIVE, 5), Op { flag: true, ..op(WRAP_ETH, TOKEN, 0) }];
+        assert_eq!(report(NATIVE, &flagged, TOKEN, amount(0)), PRESENT | LEFTOVER);
+        assert_eq!(report(NATIVE, &[op(WRAP_ETH, TOKEN, 0)], TOKEN, amount(0)), 0);
+    }
+
+    #[test]
+    fn a_ninth_distinct_token_sets_overflow_and_is_not_stored() {
+        let mut ops: Vec<Op> = (1..=8).map(|token| op(KEEP, token, 1)).collect();
+        assert_eq!(report(NATIVE, &ops, 1, amount(1)), PRESENT | KNOWN_AT_LEAST | LEFTOVER);
+        ops.push(op(KEEP, 9, 1));
+        assert_eq!(report(NATIVE, &ops, 9, amount(0)), LEFTOVER | OVERFLOW);
+    }
+
+    #[test]
+    fn a_sum_above_320_bits_sets_overflow() {
+        let max = Amount([u64::MAX; 5]);
+        let ops = [Op { kind: KEEP, token: TOKEN, flag: false, amount: max }, Op { kind: KEEP, token: TOKEN, flag: false, amount: amount(1) }];
+        assert_eq!(report(NATIVE, &ops, TOKEN, amount(0)), PRESENT | KNOWN_AT_LEAST | LEFTOVER | OVERFLOW);
+    }
+
+    #[test]
+    fn a_wrap_of_the_native_coin_and_an_unknown_op_code_are_malformed() {
+        assert_eq!(report(NATIVE, &[op(WRAP_ETH, NATIVE, 0)], TOKEN, amount(0)), MALFORMED | LEFTOVER);
+        assert_eq!(report(NATIVE, &[op(99, TOKEN, 0)], TOKEN, amount(0)), MALFORMED | LEFTOVER);
+    }
+
+    #[test]
+    fn report_flat_refuses_arrays_of_unequal_length_and_amounts_that_are_not_32_bytes() {
+        let mut five = [0u8; 32];
+        five[31] = 5;
+        assert_eq!(report_flat(NATIVE, &[KEEP], &[], &[0], &five, TOKEN, &five), MALFORMED | LEFTOVER);
+        assert_eq!(report_flat(NATIVE, &[KEEP], &[TOKEN], &[0], &five[1..], TOKEN, &five), MALFORMED | LEFTOVER);
+        assert_eq!(report_flat(NATIVE, &[KEEP], &[TOKEN], &[0], &five, TOKEN, &five[1..]), MALFORMED | LEFTOVER);
+        assert_eq!(
+            report_flat(NATIVE, &[KEEP], &[TOKEN], &[0], &five, TOKEN, &five),
+            PRESENT | KNOWN_AT_LEAST | LEFTOVER
+        );
+    }
+
+    #[test]
+    fn from_be32_reads_the_first_byte_as_the_most_significant() {
+        let mut top = [0u8; 32];
+        top[0] = 0x80;
+        assert_eq!(Amount::from_be32(&top), Amount([0, 0, 0, 0x8000_0000_0000_0000, 0]));
+        let mut low = [0u8; 32];
+        low[31] = 1;
+        assert_eq!(Amount::from_be32(&low), amount(1));
+    }
+
+    #[test]
+    fn amount_arithmetic_is_exact_and_refuses_a_sum_above_320_bits() {
+        assert_eq!(amount(5).minus(amount(2)), amount(3));
+        assert_eq!(Amount([u64::MAX; 5]).checked_add(amount(1)), None);
+        assert_eq!(amount(2).checked_add(amount(3)), Some(amount(5)));
+        assert!(amount(3).at_least(amount(3)));
+        assert!(!amount(2).at_least(amount(3)));
+    }
+
+    #[test]
+    fn sums_to_is_exact_and_refuses_malformed_arrays() {
+        assert!(sums_to(&[amount(2), amount(3)], amount(5)));
+        assert!(!sums_to(&[amount(2), amount(3)], amount(6)));
+        assert!(!sums_to(&[Amount([u64::MAX; 5]), amount(1)], Amount([u64::MAX; 5])));
+        let zero = [0u8; 32];
+        assert!(sums_to_flat(&[], &zero));
+        assert!(!sums_to_flat(&[0u8; 33], &zero));
+        assert!(!sums_to_flat(&zero, &zero[1..]));
+    }
+}
+
+/// Every harness unwinds 50 times. Kani compares arrays of `u64` byte by byte (a `memcmp` of 40 bytes for an [`Amount`]), so the bound must
+/// be above 40. The per-op proofs run over one entry and the fullness of the ledger, which are all an op reads of it. The ledger itself
+/// is proved over logs of at most four ops, from an empty ledger.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    fn any_amount() -> Amount {
+        Amount(kani::any())
+    }
+
+    /// An amount a call can name: a uint256, so its top limb is zero.
+    fn any_uint256() -> Amount {
+        let limbs: [u64; 5] = kani::any();
+        kani::assume(limbs[4] == 0);
+        Amount(limbs)
+    }
+
+    /// An entry in any state: absent, unknown, or a known amount of any width.
+    fn any_entry() -> Option<Held> {
+        match kani::any::<u8>() % 3 {
+            0 => None,
+            1 => Some(Held::Unknown),
+            _ => Some(Held::Known(any_amount())),
+        }
+    }
+
+    /// The amount an entry shows: its known amount, or zero when it is unknown or absent.
+    fn shown(entry: Option<Held>) -> Amount {
+        match entry {
+            Some(Held::Known(amount)) => amount,
+            _ => Amount::ZERO,
+        }
+    }
+
+    /// The smaller of two amounts.
+    fn least(a: Amount, b: Amount) -> Amount {
+        if b.at_least(a) { a } else { b }
+    }
+
+    /// The amounts a single-token op moves for its token, by FS-660 1.3: (deposited, removed, dropped).
+    fn moves(entry: Option<Held>, op: &Op) -> (Amount, Amount, Amount) {
+        let zero = Amount::ZERO;
+        let a = op.amount;
+        match (op.kind, entry) {
+            (KEEP, _) if a.is_zero() => (zero, zero, zero),
+            (KEEP, Some(Held::Unknown)) => (a, zero, a),
+            (KEEP, _) => (a, zero, zero),
+            (KEEP_UNKNOWN, _) => (zero, zero, shown(entry)),
+            (TAKE_ALL, _) => (zero, shown(entry), zero),
+            (SPEND, Some(Held::Known(k))) => (zero, least(a, k), zero),
+            (SPEND_IF_HELD, Some(Held::Known(k))) if k.at_least(a) => (zero, least(a, k), zero),
+            (SPEND_UNKNOWN, Some(Held::Known(k))) => (zero, zero, k),
+            _ => (zero, zero, zero),
+        }
+    }
+
+    /// The entry after one op on its token, and whether the op overflows: the rule of FS-660 1.3, transcribed separately from `change`.
+    fn expected(entry: Option<Held>, op: &Op, full: bool) -> (Option<Held>, bool) {
+        let a = op.amount;
+        match (op.kind, entry) {
+            (KEEP, _) if a.is_zero() => (entry, false),
+            (KEEP, None) => (Some(Held::Known(a)), full),
+            (KEEP, Some(Held::Known(k))) => match k.checked_add(a) {
+                Some(sum) => (Some(Held::Known(sum)), false),
+                None => (entry, true),
+            },
+            (KEEP, Some(Held::Unknown)) => (entry, false),
+            (KEEP_UNKNOWN, _) => (Some(Held::Unknown), entry.is_none() && full),
+            (TAKE_ALL, _) => (None, false),
+            (SPEND, Some(Held::Known(k))) => (if a.at_least(k) { None } else { Some(Held::Known(k.minus(a))) }, false),
+            (SPEND_IF_HELD, Some(Held::Known(k))) if k.at_least(a) => {
+                (if a.at_least(k) { None } else { Some(Held::Known(k.minus(a))) }, false)
+            }
+            (SPEND_UNKNOWN, Some(Held::Known(_))) => (Some(Held::Unknown), false),
+            _ => (entry, false),
+        }
+    }
+
+    /// Checks one single-token op on one entry, with the ledger full or not: the overflow flag; when there is no overflow, the entry after
+    /// the op; and that the amounts balance, so what the entry showed plus what the op deposited is what it now shows plus what the op
+    /// removed and dropped.
+    fn check_single(entry: Option<Held>, op: &Op, full: bool) {
+        let (after, overflow) = change(entry, op, full).unwrap();
+        let (expected_after, expected_overflow) = expected(entry, op, full);
+        assert_eq!(overflow, expected_overflow);
+        if !overflow {
+            assert_eq!(after, expected_after);
+            let (deposited, removed, dropped) = moves(entry, op);
+            let left = shown(entry).checked_add(deposited).unwrap();
+            let right = shown(after).checked_add(removed).unwrap().checked_add(dropped).unwrap();
+            assert_eq!(left, right);
+        }
+    }
+
+    /// Checks WRAP_ETH on the entries of the native coin and of another token, with the ledger full or not.
+    fn check_wrap(native: Option<Held>, wrapped: Option<Held>, flag: bool, full: bool) {
+        let (native_after, wrapped_after, overflow) = wrap(native, wrapped, flag, full);
+        let wraps = native.is_some() && (flag || wrapped.is_some());
+        assert_eq!(overflow, wraps && wrapped.is_none() && full);
+        if !overflow {
+            assert_eq!(native_after, if native.is_some() { Some(Held::Unknown) } else { native });
+            assert_eq!(wrapped_after, if wraps { Some(Held::Unknown) } else { wrapped });
+            // The native coin's known amount is dropped, and the wrapped token's when it is wrapped.
+            assert_eq!(shown(native), shown(native_after).checked_add(shown(native)).unwrap());
+            let dropped = if wraps { shown(wrapped) } else { Amount::ZERO };
+            assert_eq!(shown(wrapped), shown(wrapped_after).checked_add(dropped).unwrap());
+        }
+    }
+
+    /// KEEP follows its rule on every entry state, with the ledger full or not: a known amount grows by the deposit, an unknown one drops
+    /// it, and an entry with no free slot to go in overflows.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn keep_follows_its_rule() {
+        let op = Op { kind: KEEP, token: 0, flag: false, amount: any_uint256() };
+        check_single(any_entry(), &op, kani::any());
+    }
+
+    /// SPEND and SPEND_IF_HELD take out exactly the smaller of the amount and what is held, remove the entry exactly when the amount is at
+    /// least what is held, and leave the rest held, so no amount is taken twice.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn spend_takes_at_most_what_is_held() {
+        let kind = if kani::any() { SPEND } else { SPEND_IF_HELD };
+        let op = Op { kind, token: 0, flag: false, amount: any_uint256() };
+        check_single(any_entry(), &op, kani::any());
+    }
+
+    /// TAKE_ALL, KEEP_UNKNOWN, SPEND_UNKNOWN and WRAP_ETH follow their rules on every entry state, with the ledger full or not.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn take_all_unknown_and_wrap_follow_their_rules() {
+        let full: bool = kani::any();
+        match kani::any::<u8>() % 4 {
+            0 => check_single(any_entry(), &Op { kind: TAKE_ALL, token: 0, flag: false, amount: Amount::ZERO }, full),
+            1 => check_single(any_entry(), &Op { kind: KEEP_UNKNOWN, token: 0, flag: false, amount: Amount::ZERO }, full),
+            2 => check_single(any_entry(), &Op { kind: SPEND_UNKNOWN, token: 0, flag: false, amount: any_uint256() }, full),
+            _ => check_wrap(any_entry(), any_entry(), kani::any(), full),
+        }
+    }
+
+    /// The amount arithmetic the rules use is exact: a sum is the exact sum when it fits in 320 bits and is refused otherwise, and the
+    /// difference of a larger amount adds back to it.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn amount_arithmetic_is_exact() {
+        let a = any_amount();
+        let b = any_amount();
+        let exact = wide_sum(a, b);
+        match a.checked_add(b) {
+            Some(sum) => {
+                assert_eq!(exact[5], 0);
+                assert_eq!(sum.0, [exact[0], exact[1], exact[2], exact[3], exact[4]]);
+            }
+            None => assert!(exact[5] != 0),
+        }
+        let ge = a.0.iter().rev().cmp(b.0.iter().rev()).is_ge();
+        assert_eq!(a.at_least(b), ge);
+        if ge {
+            assert_eq!(a.minus(b).checked_add(b), Some(a));
+        }
+    }
+
+    /// The exact sum of two amounts in six limbs, by 128-bit carries of its own.
+    fn wide_sum(a: Amount, b: Amount) -> [u64; 6] {
+        let mut out = [0u64; 6];
+        let mut carry: u128 = 0;
+        for index in 0..5 {
+            let total = u128::from(a.0[index]) + u128::from(b.0[index]) + carry;
+            out[index] = total as u64;
+            carry = total >> 64;
+        }
+        out[5] = carry as u64;
+        out
+    }
+
+    /// The accounting over any log of at most four ops on the native coin (token 0) and the tokens 1 and 2: each token balances, so what the
+    /// log deposited is what it removed, dropped and still holds. The ledger starts empty and never overflows here, so every sum is exact.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn accounting_is_exact_over_four_ops() {
+        let native: u32 = 0;
+        let mut table = Table::empty();
+        let mut deposited = [Amount::ZERO; 3];
+        let mut removed = [Amount::ZERO; 3];
+        let mut dropped = [Amount::ZERO; 3];
+        for _ in 0..4 {
+            let kind: u32 = kani::any();
+            kani::assume((KEEP..=WRAP_ETH).contains(&kind));
+            let token: u32 = kani::any();
+            kani::assume(token <= 2);
+            kani::assume(kind != WRAP_ETH || token != native);
+            let op = Op { kind, token, flag: kani::any(), amount: any_uint256() };
+            let before_token = table.held(token);
+            let before_native = table.held(native);
+            if kind == WRAP_ETH {
+                let wraps = before_native.is_some() && (op.flag || before_token.is_some());
+                let index = native as usize;
+                dropped[index] = dropped[index].checked_add(shown(before_native)).unwrap();
+                if wraps {
+                    let index = token as usize;
+                    dropped[index] = dropped[index].checked_add(shown(before_token)).unwrap();
+                }
+            } else {
+                let (dep, rem, drop) = moves(before_token, &op);
+                let index = token as usize;
+                deposited[index] = deposited[index].checked_add(dep).unwrap();
+                removed[index] = removed[index].checked_add(rem).unwrap();
+                dropped[index] = dropped[index].checked_add(drop).unwrap();
+            }
+            assert!(table.apply(native, &op));
+            assert!(!table.overflow);
+        }
+        for index in 0..3 {
+            let held = shown(table.held(index as u32));
+            let released = removed[index].checked_add(dropped[index]).unwrap().checked_add(held).unwrap();
+            assert_eq!(deposited[index], released);
+        }
+    }
+
+    /// LEFTOVER is set exactly when some entry is present after the ops (FS-660 POST-6), for any log of at most four ops.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn leftover_is_exactly_a_present_entry() {
+        let native: u32 = kani::any();
+        let mut ops = [Op { kind: KEEP, token: 0, flag: false, amount: Amount::ZERO }; 4];
+        for op in ops.iter_mut() {
+            let kind: u32 = kani::any();
+            kani::assume((KEEP..=WRAP_ETH).contains(&kind));
+            *op = Op { kind, token: kani::any(), flag: kani::any(), amount: any_uint256() };
+            kani::assume(kind != WRAP_ETH || op.token != native);
+        }
+        let query: u32 = kani::any();
+        let amount = any_uint256();
+        // Each length is a call of its own, so every loop over the ops runs a fixed number of times.
+        match kani::any::<u8>() % 5 {
+            0 => check_leftover(native, &ops[..0], query, amount),
+            1 => check_leftover(native, &ops[..1], query, amount),
+            2 => check_leftover(native, &ops[..2], query, amount),
+            3 => check_leftover(native, &ops[..3], query, amount),
+            _ => check_leftover(native, &ops[..4], query, amount),
+        }
+    }
+
+    /// LEFTOVER of the report of `ops` is set exactly when the ledger after them holds an entry.
+    fn check_leftover(native: u32, ops: &[Op], query: u32, amount: Amount) {
+        let bits = report(native, ops, query, amount);
+        let table = replay(native, ops).unwrap();
+        assert_eq!(bits & LEFTOVER != 0, table.any_present());
+    }
+
+    /// A ninth distinct token sets OVERFLOW and is not stored, and a sum above 320 bits is refused the same way. A report has only the five
+    /// defined bits, and a log with an unknown op code is malformed.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn overflow_and_malformed_fail_closed() {
+        let native: u32 = kani::any();
+        let token: u32 = kani::any();
+        kani::assume(token >= SLOTS as u32);
+        let mut full = Table::empty();
+        for index in 0..SLOTS {
+            full.entries[index] = Some(Entry { token: index as u32, held: Held::Unknown });
+        }
+        let mut ninth = full;
+        assert!(ninth.apply(native, &Op { kind: KEEP_UNKNOWN, token, flag: false, amount: Amount::ZERO }));
+        assert!(ninth.overflow);
+        assert!(ninth.held(token).is_none());
+
+        let known = any_amount();
+        let amount = any_uint256();
+        if known.checked_add(amount).is_none() {
+            let (after, overflow) = change(Some(Held::Known(known)), &Op { kind: KEEP, token, flag: false, amount }, false).unwrap();
+            assert!(overflow);
+            assert_eq!(after, Some(Held::Known(known)));
+        }
+
+        let kind: u32 = kani::any();
+        let ops = [
+            Op { kind, token, flag: kani::any(), amount: any_uint256() },
+            Op { kind: KEEP, token, flag: false, amount: any_uint256() },
+        ];
+        let bits = report(native, &ops, token, any_uint256());
+        assert_eq!(bits & !(PRESENT | KNOWN_AT_LEAST | LEFTOVER | OVERFLOW | MALFORMED), 0);
+        if !(KEEP..=WRAP_ETH).contains(&kind) {
+            assert_eq!(bits, MALFORMED | LEFTOVER);
+        }
+    }
+
+    /// sums_to is exactly the rule: the exact sum of up to four amounts is the total, and a sum above 320 bits is not.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn sums_to_is_exact() {
+        let values = [any_amount(), any_amount(), any_amount(), any_amount()];
+        let total = any_amount();
+        // Each length is a call of its own, so every loop over the values runs a fixed number of times.
+        match kani::any::<u8>() % 5 {
+            0 => check_sums(&values[..0], total),
+            1 => check_sums(&values[..1], total),
+            2 => check_sums(&values[..2], total),
+            3 => check_sums(&values[..3], total),
+            _ => check_sums(&values[..4], total),
+        }
+    }
+
+    /// `sums_to` of `values` is `total` exactly when their exact sum, in six limbs, is `total` with no sixth limb.
+    fn check_sums(values: &[Amount], total: Amount) {
+        let mut exact = [0u64; 6];
+        for value in values {
+            let mut carry: u128 = 0;
+            for index in 0..5 {
+                let sum = u128::from(exact[index]) + u128::from(value.0[index]) + carry;
+                exact[index] = sum as u64;
+                carry = sum >> 64;
+            }
+            exact[5] = exact[5].wrapping_add(carry as u64);
+        }
+        let want = exact == [total.0[0], total.0[1], total.0[2], total.0[3], total.0[4], 0];
+        assert_eq!(sums_to(values, total), want);
+    }
+
+    fn any_held() -> Held {
+        if kani::any() { Held::Known(any_amount()) } else { Held::Unknown }
+    }
+
+    /// A ledger whose slots hold any entries for distinct tokens, and no overflow yet.
+    fn any_table() -> Table {
+        let mut table = Table::empty();
+        for index in 0..SLOTS {
+            if kani::any() {
+                table.entries[index] = Some(Entry { token: kani::any(), held: any_held() });
+            }
+        }
+        for first in 0..SLOTS {
+            for second in first + 1..SLOTS {
+                if let (Some(a), Some(b)) = (table.entries[first], table.entries[second]) {
+                    kani::assume(a.token != b.token);
+                }
+            }
+        }
+        table
+    }
+
+    /// One op of a single token, of any of the six kinds that name only their token.
+    fn any_single_token_op() -> Op {
+        let kind: u32 = match kani::any::<u8>() % 6 {
+            0 => KEEP,
+            1 => KEEP_UNKNOWN,
+            2 => TAKE_ALL,
+            3 => SPEND,
+            4 => SPEND_IF_HELD,
+            _ => SPEND_UNKNOWN,
+        };
+        Op { kind, token: kani::any(), flag: false, amount: any_uint256() }
+    }
+
+    /// The frame of `apply` for one op of a single token (the induction step of FS-660 POST-6): the op changes at most the slot that holds
+    /// its token, or the first free slot when the token has none. Every other slot is unchanged, and the overflow flag only rises.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn apply_changes_only_the_slot_of_its_token() {
+        let op = any_single_token_op();
+        let pre = any_table();
+        let mut home = None;
+        let mut free = None;
+        for index in 0..SLOTS {
+            match pre.entries[index] {
+                Some(entry) if entry.token == op.token => home = home.or(Some(index)),
+                Some(_) => {}
+                None => free = free.or(Some(index)),
+            }
+        }
+        let mut post = pre;
+        assert!(post.apply(kani::any(), &op));
+        for index in 0..SLOTS {
+            let touched = Some(index) == home || (home.is_none() && Some(index) == free);
+            if !touched {
+                assert_eq!(post.entries[index], pre.entries[index]);
+            }
+        }
+        assert!(!pre.overflow || post.overflow);
+    }
+
+    /// The frame of `apply` for WRAP_ETH (the induction step of FS-660 POST-6): the wrap changes at most the slot of the native coin, the slot
+    /// of the wrapped token, or the first free slot when the wrapped token has none. Every other slot is unchanged.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn apply_wrap_changes_only_the_slots_of_its_two_tokens() {
+        let native: u32 = kani::any();
+        let op = Op { kind: WRAP_ETH, token: kani::any(), flag: kani::any(), amount: Amount::ZERO };
+        kani::assume(op.token != native);
+        let pre = any_table();
+        let mut native_home = None;
+        let mut token_home = None;
+        let mut free = None;
+        for index in 0..SLOTS {
+            match pre.entries[index] {
+                Some(entry) if entry.token == native => native_home = native_home.or(Some(index)),
+                Some(entry) if entry.token == op.token => token_home = token_home.or(Some(index)),
+                Some(_) => {}
+                None => free = free.or(Some(index)),
+            }
+        }
+        let mut post = pre;
+        assert!(post.apply(native, &op));
+        for index in 0..SLOTS {
+            let touched = Some(index) == native_home
+                || Some(index) == token_home
+                || (token_home.is_none() && Some(index) == free);
+            if !touched {
+                assert_eq!(post.entries[index], pre.entries[index]);
+            }
+        }
+        assert!(!pre.overflow || post.overflow);
+    }
+
+    /// The write of `apply` for one op of a single token (the link between the frame and the rule, FS-660 POST-6): with no overflow, the
+    /// token's entry after the op is the entry the rule gives, and the overflow flag rises exactly when the rule overflows.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn apply_writes_the_rule_result_into_its_slot() {
+        let op = any_single_token_op();
+        let pre = any_table();
+        let (after, overflow) = change(pre.held(op.token), &op, pre.is_full()).unwrap();
+        let mut post = pre;
+        assert!(post.apply(kani::any(), &op));
+        assert_eq!(post.overflow, pre.overflow || overflow);
+        if !overflow {
+            assert_eq!(post.held(op.token), after);
+        }
+    }
+
+    /// The write of `apply` for WRAP_ETH (the same link): with no overflow, the native coin's entry and the wrapped token's entry are the
+    /// entries the wrap rule gives.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn apply_wrap_writes_the_rule_result_into_its_slots() {
+        let native: u32 = kani::any();
+        let op = Op { kind: WRAP_ETH, token: kani::any(), flag: kani::any(), amount: Amount::ZERO };
+        kani::assume(op.token != native);
+        let pre = any_table();
+        let (native_after, wrapped_after, overflow) = wrap(pre.held(native), pre.held(op.token), op.flag, pre.is_full());
+        let mut post = pre;
+        assert!(post.apply(native, &op));
+        assert_eq!(post.overflow, pre.overflow || overflow);
+        if !overflow {
+            assert_eq!(post.held(native), native_after);
+            assert_eq!(post.held(op.token), wrapped_after);
+        }
+    }
+}

@@ -249,4 +249,29 @@ object Islands {
      */
     @JvmStatic
     external fun registrySharedRule(words: LongArray, at: LongArray): Int
+
+    /**
+     * The report of the router ledger for one call, as islands/src/router.rs decides it (FS-660 POST-5 and POST-6). [kinds], [tokens] and
+     * [flags] hold one entry per op in describe order, with [flags] 0 or 1, and [amounts] holds each op's amount as 32 big-endian bytes, one
+     * after another. [queryAmount] is 32 big-endian bytes. The result is a bit set: the query token has an entry, its known amount is at
+     * least the query amount, some entry is left, a token or a sum overflowed, or the input was malformed. Malformed input is reported
+     * with the leftover bit and the malformed bit, so the call is refused.
+     */
+    @JvmStatic
+    external fun routerReport(
+        native: Int,
+        kinds: IntArray,
+        tokens: IntArray,
+        flags: IntArray,
+        amounts: ByteArray,
+        queryToken: Int,
+        queryAmount: ByteArray,
+    ): Int
+
+    /**
+     * Whether the 32-byte big-endian amounts in [values] (one after another) sum exactly to [total], as islands/src/router.rs decides it. A
+     * sum that does not fit in 320 bits, and malformed input, are not equal, so the batch is refused.
+     */
+    @JvmStatic
+    external fun routerSumsTo(values: ByteArray, total: ByteArray): Boolean
 }
