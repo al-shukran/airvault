@@ -17,6 +17,7 @@ import app.airvault.chains.evm.signer.HASHES_MISMATCH
 import app.airvault.chains.evm.signer.ParsedRequest
 import app.airvault.chains.evm.signer.TypedDataParser
 import app.airvault.chains.solana.signer.SolSignRequest
+import app.airvault.chains.solana.signer.SolanaDecoded
 import app.airvault.chains.solana.signer.toReview
 import app.airvault.chains.solana.solanaManifest
 import app.airvault.core.model.Approval
@@ -73,6 +74,7 @@ import app.lensly.app.sign.evmCounterparties
 import app.lensly.app.visualIdentity
 import app.lensly.chains.installedSignerOf
 import app.lensly.ui.sign.bitcoinReviewOf
+import app.airvault.chains.algorand.signer.AlgorandDecoded
 import app.airvault.chains.algorand.signer.AlgorandRequestCheck
 import app.lensly.core.parse.CANNOT_BE_READ
 import app.lensly.core.parse.RequestParser
@@ -149,6 +151,8 @@ internal fun <D : Any> signDecodedRequest(
     openKeys: ((KeyAccess) -> SignResponse) -> SignResponse,
 ): SignResponse {
     val decoded = guardedDecode<D?>(null) { signer.decode(request) } ?: throw IllegalArgumentException(CANNOT_BE_READ)
+    // Solana and Algorand return a body they cannot read as a Rejected value, not a throw, so that refusal is checked here too.
+    if (decoded is SolanaDecoded.Rejected || decoded is AlgorandDecoded.Rejected) throw IllegalArgumentException(CANNOT_BE_READ)
     return openKeys { keys -> signer.sign(decoded, approval, keys) }
 }
 
