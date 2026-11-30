@@ -35,7 +35,7 @@ class BtcStore(private val cache: Cache) {
     suspend fun save(snapshot: BtcSnapshot) {
         val encoded = SnapshotCodec.encode(listOf(snapshot))
         if (encoded.size > MAX_VALUE_BYTES) {
-            if (oversized.add(snapshot.key)) Log.w("BtcStore", "scan of ${snapshot.key} is ${encoded.size} bytes, over the cache limit, so it is not kept")
+            if (oversized.add(snapshot.key)) Log.w("BtcStore", "a scan is ${encoded.size} bytes, over the ${MAX_VALUE_BYTES} byte cache limit, so it is not kept")
             cache.delete(CachePolicy.LastKnown, nameOf(snapshot.key))
             return
         }
