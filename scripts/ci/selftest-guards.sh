@@ -1225,6 +1225,10 @@ key_fail "a Java interface extending KeyAccess" app/src/main/java/app/lensly/app
 # keyaccess-return: a function or a Java method returning KeyAccess.
 key_fail "a fully qualified KeyAccess return type" app/src/main/java/app/lensly/app/R.kt 'fun keys(): app.airvault.core.signer.KeyAccess = unscoped'
 key_fail "a Java method returning KeyAccess" app/src/main/java/app/lensly/app/M.java 'class B { KeyAccess keys() { return store.keys(); } }'
+key_fail "a KeyAccess return after a type parameter whose bound holds parentheses" app/src/main/java/app/lensly/app/G1.kt 'fun <T : () -> Unit> keys(): KeyAccess = unscoped()'
+key_fail "a KeyAccess return after a type parameter with nested angle brackets" app/src/main/java/app/lensly/app/G2.kt 'fun <T : Comparable<T>> keys(x: T = y): KeyAccess = unscoped()'
+key_fail "a KeyAccess return from an extension with a type parameter" app/src/main/java/app/lensly/app/G3.kt 'fun <T> String.keys(): KeyAccess = unscoped()'
+key_pass "a generic function returning another type" app/src/main/java/app/lensly/app/G4.kt 'fun <T : () -> Unit> keys(): Store<T> = store()'
 # alias: import aliases and typealiases of KeyAccess types everywhere, and of signing types under chains/.
 key_fail "an alias of KeyAccess used as a supertype" app/src/main/java/app/lensly/app/A2.kt $'import app.airvault.core.signer.KeyAccess as KA\nabstract class Evil : KA'
 key_fail "a typealias of KeyAccess" app/src/main/java/app/lensly/app/A3.kt 'typealias KA = KeyAccess'
