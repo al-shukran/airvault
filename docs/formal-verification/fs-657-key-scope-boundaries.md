@@ -6,7 +6,7 @@
 
 A chain app asks the core to derive or sign a key under a path, and names a curve. The core allows the request only when a key scope of the app on that curve covers the path. That decision is the run-time check in `ScopedKeyAccess` (`core/signer-api/src/main/kotlin/app/airvault/core/signer/ScopedKeyAccess.kt`). It is now decided by the island `allows` in `islands/src/scope.rs`, which Kani proves.
 
-This specification covers #657 property 2 for the core layer: no request reaches a key outside its allowed path range or on the wrong curve. Property 1 is tested as a generated property against spec 2.2 and guarded at registry construction, not proved (see Guarded at Registry Construction). Properties 3 and 4 are guarded by static checks, not proved (see Guarded by a Static Check).
+This specification covers #657 property 2 for the core layer: no request reaches a key outside its allowed path range or on the wrong curve. Property 1 is decided at registry construction by the islands in `islands/src/registry.rs`. Its rules and their predicates are proved at full width. The composition over apps and sets is tested, not proved (see Registry Construction). Properties 3 and 4 are guarded by static checks, not proved (see Guarded by a Static Check).
 
 ### State
 
@@ -77,6 +77,12 @@ Let `covers(P, p)` mean that prefix `P` has no more levels than path `p` has ste
 | POST-4 | `an_empty_or_overlong_path_is_refused`, `a_malformed_scope_list_is_refused` (nightly) | `islands/src/scope.rs` |
 | POST-5, INV-2 | `no_input_panics` (nightly) | `islands/src/scope.rs` |
 | INV-1 | `a_malformed_scope_list_is_refused` (nightly) | `islands/src/scope.rs` |
+| REG-1 (rules 1 to 4 and 7 on one prefix) | `prefix_rules_equal_the_spec_for_every_bounded_prefix` | `islands/src/registry.rs` |
+| REG-2 (an accepted prefix takes its own coin type) | `an_accepted_prefix_takes_only_its_own_coin_type` | `islands/src/registry.rs` |
+| REG-3 (rule 8 for one network and scope) | `allows_equals_the_spec_for_every_mask_and_curve` | `islands/src/registry.rs` |
+| REG-4 (rule 5 for two prefixes) | `two_prefixes_overlap_exactly_when_some_path_covers_both` | `islands/src/registry.rs` |
+| REG-5 (no panic on six words) | `check_manifest_never_panics_on_any_words` (nightly) | `islands/src/registry.rs` |
+| Composition of rules 1 to 5, 7 and 8 over apps and sets | not proved; tested by `ChainRegistryIslandDifferentialTest` and `ChainRegistryKeyScopePropertyTest` | `islands/src/registry.rs`, `ChainRegistry.kt` |
 
 ### Assumptions
 
@@ -95,14 +101,34 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 - the JNI slot numbers of the three functions named under Assumptions, which the JVM tests check;
 - the Kotlin encoder, which is tested, not proved.
 
-### Guarded at Registry Construction (Tests, Not Proved)
+### Registry Construction (Property 1: Rules Proved, Composition Tested)
 
-#657 property 1, a chain app requests only paths of its own blockchain, is guarded when `ChainRegistry` loads an app, and tested as a generated property (`ChainRegistryKeyScopePropertyTest`, below). The guard is tested, not proved. Each check refuses the manifest, and each has tests in `core/model/src/test/kotlin/app/airvault/core/model/ChainRegistryTest.kt`:
+#657 property 1, a chain app requests only paths of its own blockchain, is guarded when `ChainRegistry` loads an app. Two islands in `islands/src/registry.rs` decide the key-scope rules of spec 2.2. `check_manifest` decides rules 1 to 4, 7 and 8 for one app, in the order `ChainRegistry.checkManifest` checks them. `check_shared` decides rule 5 across a set of apps, in the order `ChainRegistry.checkSharedKeys` checks them. Each returns the first rule broken and where it breaks, and Kotlin builds the refusal text from that place, so the refusal texts are unchanged. Each app is parsed once into fixed-capacity arrays. An input beyond the limits (16 apps, 8 networks, 4 key scopes, 16 prefixes per key scope and 8 levels per prefix) is refused with a CAPACITY verdict, 10 to 14, and Kotlin reports each limit as a plain message.
 
-- Coin type: `checkKeyScope` requires each coin-type level to be hardened and to name one of the app's own networks' `slip44` values (spec 2.2, rule 2). Test: `rejectsKeyPathsThatBreakRulesOneToFour`.
-- Curve: `checkCurves` requires each key scope to use a curve that its networks' namespace allows. The table is `CURVES_BY_NAMESPACE` in `ChainRegistry.kt`: SECP256K1 for `bip122` and `eip155`, ED25519_SLIP10 for `solana`, and ED25519_BIP32 for `algorand`. A namespace missing from the table is refused. Tests: `rejectsAKeyScopeOnTheCurveOfAnotherNamespace` and `rejectsANamespaceWithNoKeyCurve`.
-- Purpose: `checkKeyScope` requires the purpose level, level 0 of each path, to be hardened and one of 44, 49, 84 or 86. Test: `rejectsAPurposeLevelOutsideBip44To86`.
-- Overlap: `checkSharedKeys` refuses overlapping prefixes on one curve between two apps unless one lists the other in `sharesKeysWith` (spec 2.2, rule 5). Test: `rejectsOverlappingKeysOnOneCurveUnlessTheAppsLinkThem`.
+**Proved** (Kani, at full width of one prefix or one pair of prefixes):
+
+- `prefix_rules_equal_the_spec_for_every_bounded_prefix` (REG-1): rules 1, 2, 3, 4 and 7 on one prefix, in the spec's order, for up to 6 levels, up to 3 coin types and any curve code.
+- `an_accepted_prefix_takes_only_its_own_coin_type` (REG-2): a prefix that those rules accept leads only to paths whose coin-type level is hardened and is one of the app's own coin types, for paths of up to 6 steps.
+- `allows_equals_the_spec_for_every_mask_and_curve` (REG-3): rule 8 for one network and one key scope: the namespace's mask lists the curve, for any mask and any curve code.
+- `two_prefixes_overlap_exactly_when_some_path_covers_both` (REG-4): rule 5 for two prefixes of up to 6 levels: they overlap exactly when some path covers both, shown by a witness path.
+- `check_manifest_never_panics_on_any_words` (REG-5): for any six words, `check_manifest` returns a verdict whose rule the island defines, with no panic and no out-of-bounds access. This is a bounded claim, and it runs nightly (`islands/kani-nightly.txt`).
+
+**Not proved**: the composition of those predicates over the prefixes of an app, the networks and key scopes of an app, and the pairs of apps and of their scopes and prefixes in a set. `check_manifest` returns at the first prefix or network that breaks a rule, and `check_shared` returns at the first overlapping pair, so each verdict depends on loops over those items. The composition harnesses (one app at the shipped sizes, split into its prefix loop and its rule-8 loop, a set of two apps, a set of three apps, and a no-panic harness for `check_shared`) each ran past their 20-minute limit on the final code, and the prefix loop once ran out of memory. No composition harness is in the tree. `check_shared` has no proved panic freedom. Property 1 is therefore: rules and their predicates proved (full width); the manifest/set composition is tested by the 1000-seed differential test and the generated property; not proved.
+
+**Loop argument** (an argument, not a proof): each loop body is one of the proved predicates, and each loop reads only the item at its own index. `check_manifest` applies the prefix rule (REG-1, REG-2) to each prefix of each scope in order, then the rule-8 check (REG-3) to each network and key scope in order. `check_shared` applies the overlap predicate (REG-4) to each pair of prefixes of each pair of scopes on one curve, for each unlinked pair of apps, in order. The first refusal of each loop is the first broken rule in the order that `ChainRegistry` checks, so the verdict is that rule, and the loop bounds are the capacity limits.
+
+**Bounds and the shipped registry**: the predicate proofs cover the shipped registry's sizes. The four shipped apps (Bitcoin, EVM, Solana and Algorand) each have one key scope (the proofs allow up to 2 scopes). Bitcoin's scope has 8 prefixes (the predicates hold for each prefix, so the count does not change them), and no shipped prefix has more than 5 levels (the proofs allow 6). The shipped apps have at most 3 networks (the proofs allow 3). A larger registry, up to the capacity limits, is covered by the differential test, not by the proof.
+
+**Assumptions**: the Kotlin encoder `encodeManifest` and `encodeSet` in `ChainRegistry.kt` gives curve codes 0 to 2, the codes `ScopedKeyAccess` uses. It gives each network the mask of the curves its namespace allows in `CURVES_BY_NAMESPACE` (0 for an unknown namespace), masks each slip44 value to 32 bits, and gives the pairs of apps that link their keys through `sharesKeysWith`, in either direction. The JNI exports `registryManifestRule` and `registrySharedRule` copy their arrays in and write the location into a `long[4]` through the JNI function table, slot 212 (`SetLongArrayRegion`). The JVM tests call the exports.
+
+**Tests**: `ChainRegistryTest` covers the refusal rules and messages. `ChainRegistryKeyScopePropertyTest` checks 2000 seeded sets: the registry refuses exactly when the spec reference breaks a rule. `ChainRegistryIslandDifferentialTest` checks 1000 seeded sets: the island agrees with the reference, and the registry's refusal cites the island's rule. The unit tests of `islands/src/registry.rs` cover the rules, the malformed inputs, the capacity limits, and 20,000 random well-formed apps that parse.
+
+The refusal rules have these tests in `core/model/src/test/kotlin/app/airvault/core/model/ChainRegistryTest.kt`:
+
+- Coin type (rule 2, decided by `check_manifest`): requires each coin-type level to be hardened and to name one of the app's own networks' `slip44` values (spec 2.2, rule 2). Test: `rejectsKeyPathsThatBreakRulesOneToFour`.
+- Curve (rule 8, decided by `check_manifest`): requires each key scope to use a curve that its networks' namespace allows. The table is `CURVES_BY_NAMESPACE` in `ChainRegistry.kt`: SECP256K1 for `bip122` and `eip155`, ED25519_SLIP10 for `solana`, and ED25519_BIP32 for `algorand`. A namespace missing from the table is refused. Tests: `rejectsAKeyScopeOnTheCurveOfAnotherNamespace` and `rejectsANamespaceWithNoKeyCurve`.
+- Purpose (rule 7, decided by `check_manifest`): requires the purpose level, level 0 of each path, to be hardened and one of 44, 49, 84 or 86. Test: `rejectsAPurposeLevelOutsideBip44To86`.
+- Overlap (rule 5, decided by `check_shared`): refuses overlapping prefixes on one curve between two apps unless one lists the other in `sharesKeysWith` (spec 2.2, rule 5). Test: `rejectsOverlappingKeysOnOneCurveUnlessTheAppsLinkThem`.
 
 `ChainRegistryKeyScopePropertyTest` states rules 1 to 5, 7 and 8 as a reference written from the spec text. On 2000 seeded random sets of apps, it checks that the registry refuses a set exactly when the reference does, that each refusal cites a rule the set breaks, and that each path an app can request lies under its own scopes, uses its own coin type, and lies under no scope of an unlinked app on the same curve.
 
@@ -128,4 +154,4 @@ Known limits. A whole allowlisted file is exempt, so a new use inside it passes;
 
 ### Status
 
-Partly proved. Property 2 is proved for the core check: POST-1 to POST-5 and INV-1 and INV-2 hold within the bounds above, and six harnesses report VERIFIED. Property 1 is tested as a generated property against the spec 2.2 rules (`ChainRegistryKeyScopePropertyTest`) and guarded at registry construction, not proved. The per-path check that a request lies under one of its app's scopes is the `allows` decision that scope.rs proves. Properties 3 and 4 are guarded by two static checks with self-tests, `scripts/ci/check-key-access-callers.sh` and `scripts/ci/check-chains-dependencies.sh`, and are not proved. The `kani` step of the `ci` workflow reruns the proofs on every change to `islands/`.
+Partly proved. Property 2 is proved for the core check: POST-1 to POST-5 and INV-1 and INV-2 hold within the bounds above, and six harnesses report VERIFIED. Property 1: rules and their predicates proved (full width); the manifest and set composition is tested by the 1000-seed differential test and the generated property (`ChainRegistryKeyScopePropertyTest`); not proved. The islands in `islands/src/registry.rs` decide the rules at registry construction. The per-path check that a request lies under one of its app's scopes is the `allows` decision that scope.rs proves. Properties 3 and 4 are guarded by two static checks with self-tests, `scripts/ci/check-key-access-callers.sh` and `scripts/ci/check-chains-dependencies.sh`, and are not proved. The `kani` step of the `ci` workflow reruns the proofs on every change to `islands/`.
