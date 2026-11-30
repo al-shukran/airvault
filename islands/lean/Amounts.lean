@@ -6,6 +6,9 @@ appends the unit's symbol. Every review row of type `DisplayValue.Amount` with d
 every integer amount and every number of places, that a reader who reads the text the usual decimal way gets back exactly the
 amount the signature commits to (`read_amountText`), so two different amounts never show the same text (`amountText_injective`).
 
+`trimmedText` (the same file) writes the same amount with its trailing zeros dropped: `Amounts.format` (chains/evm), `trimmedAmount` and
+the Solana amount text. `read_trimmedText` proves that reading it gives back the same amount.
+
 The Kotlin is transcribed below over lists of characters. `BigInteger.toString()` of a number that is not negative is its decimal
 digits with no leading zero (`dec`), `divideAndRemainder` of a number that is not negative is `/` and `%` on the naturals, and
 `padStart(d, '0')` puts zeros in front up to length `d` (`pad`). Those three JDK functions are the trusted base of this proof.
@@ -136,6 +139,52 @@ def decimalText (d : Nat) (z : Int) : List Char :=
 def amountText (d : Nat) (symbol : Option (List Char)) (z : Int) : List Char :=
   decimalText d z ++ (match symbol with | some s => ' ' :: s | none => [])
 
+/-! ## The trimmed text of an amount -/
+
+/-- The text without its trailing zeros: `trimEnd('0')` of `trimmedText` in `Review.kt`. -/
+def trimZeros (l : List Char) : List Char := (l.reverse.dropWhile (fun c => c == '0')).reverse
+
+/-- `v ≥ 0` base units at `d` places with no trailing zeros: `trimmedText` for a number that is not negative. With no non-zero
+place there is no point. -/
+def trimmedUnsigned (d v : Nat) : List Char :=
+  if v % 10 ^ d = 0 then dec (v / 10 ^ d) else dec (v / 10 ^ d) ++ ['.'] ++ trimZeros (pad d (dec (v % 10 ^ d)))
+
+/-- `trimmedText(units, decimals)` of `Review.kt`: a minus sign for a negative amount, then the trimmed text of its size. -/
+def trimmedText (d : Nat) (z : Int) : List Char :=
+  (if z < 0 then ['-'] else []) ++ trimmedUnsigned d z.natAbs
+
+/-- The zeros that `trimEnd('0')` removes come last: the text is its trimmed text followed by zeros. -/
+theorem trimZeros_decomp (l : List Char) : ∃ k, l = trimZeros l ++ List.replicate k '0' := by
+  have hsplit := List.takeWhile_append_dropWhile (p := fun c : Char => c == '0') (l := l.reverse)
+  have hl : l = (l.reverse.dropWhile fun c => c == '0').reverse ++ (l.reverse.takeWhile fun c => c == '0').reverse := by
+    rw [← List.reverse_append, hsplit, List.reverse_reverse]
+  have hz : ∀ c ∈ (l.reverse.takeWhile fun c => c == '0').reverse, c = '0' := by
+    intro c hc
+    rw [List.mem_reverse] at hc
+    have hall := List.all_takeWhile (p := fun c : Char => c == '0') (l := l.reverse)
+    exact beq_iff_eq.mp (List.all_eq_true.mp hall c hc)
+  have hrep := List.eq_replicate_of_mem hz
+  rw [List.length_reverse] at hrep
+  refine ⟨(l.reverse.takeWhile fun c => c == '0').length, ?_⟩
+  rw [hrep] at hl
+  exact hl
+
+theorem trimZeros_no_minus (l : List Char) (h : '-' ∉ l) : '-' ∉ trimZeros l := by
+  intro hm
+  apply h
+  obtain ⟨k, hk⟩ := trimZeros_decomp l
+  rw [hk]
+  exact List.mem_append_left _ hm
+
+theorem val_append_replicate (A : List Char) (k : Nat) : val (A ++ List.replicate k '0') = val A * 10 ^ k := by
+  induction k with
+  | zero => simp [val]
+  | succ k ih =>
+    have h0 : digitVal '0' = 0 := rfl
+    rw [List.replicate_succ', ← List.append_assoc]
+    unfold val at ih ⊢
+    rw [foldl_val_append, ih, h0, Nat.add_zero, Nat.pow_succ, Nat.mul_assoc]
+
 /-! ## How a reader reads it -/
 
 /-- The text before the first `.`, and the text after it, or nothing when the text has no `.`. -/
@@ -150,6 +199,14 @@ theorem splitDot_append (a b : List Char) (h : '.' ∉ a) : splitDot (a ++ '.' :
     have hc : c ≠ '.' := fun e => h (by simp [e])
     have hcs : '.' ∉ cs := fun m => h (List.mem_cons_of_mem _ m)
     simp [splitDot, hc, ih hcs]
+
+/-- Text with no point has nothing to split at. -/
+theorem splitDot_none (l : List Char) (h : '.' ∉ l) : splitDot l = none := by
+  induction l with
+  | nil => rfl
+  | cons c cs ih =>
+    have hc : c ≠ '.' := fun e => h (by simp [e])
+    simp [splitDot, hc, ih (fun m => h (List.mem_cons_of_mem _ m))]
 
 /-- The number of base units a reader reads at `d` places: whole units, then each place after the point worth a tenth of the one
 before it. The places after the point may be fewer than `d` (a missing place is a zero), never more. -/
@@ -174,15 +231,7 @@ theorem readUnsigned_unsignedText (d v : Nat) : readUnsigned d (unsignedText d v
   unfold unsignedText readUnsigned
   by_cases hd : d = 0
   · subst hd
-    have : splitDot (dec v) = none := by
-      generalize hs : dec v = s
-      have hn : '.' ∉ s := hs ▸ dec_no_dot v
-      clear hs
-      induction s with
-      | nil => rfl
-      | cons c cs ih =>
-        have hc : c ≠ '.' := fun e => hn (by simp [e])
-        simp [splitDot, hc, ih (fun m => hn (List.mem_cons_of_mem _ m))]
+    have : splitDot (dec v) = none := splitDot_none _ (dec_no_dot v)
     simp [this, val_dec]
   · have hpos : 1 ≤ d := by omega
     have hlt : v % 10 ^ d < 10 ^ d := Nat.mod_lt _ (Nat.pow_pos (by decide : 0 < 10))
@@ -192,17 +241,14 @@ theorem readUnsigned_unsignedText (d v : Nat) : readUnsigned d (unsignedText d v
     rw [Nat.mul_comm]
     exact congrArg some (Nat.div_add_mod v (10 ^ d))
 
-/-- What the review shows is what is signed: reading the text of any amount at `d` places gives back that amount. -/
-theorem read_decimalText (d : Nat) (z : Int) : readDecimal d (decimalText d z) = some z := by
-  unfold decimalText
+/-- A signed amount reads back when its unsigned text has no minus sign and reads back to the size of the amount. -/
+theorem readDecimal_sign (d : Nat) (z : Int) (s : List Char) (hm : '-' ∉ s) (hr : readUnsigned d s = some z.natAbs) :
+    readDecimal d ((if z < 0 then ['-'] else []) ++ s) = some z := by
   by_cases hz : z < 0
-  · simp only [hz, ite_true, List.singleton_append, readDecimal, readUnsigned_unsignedText]
+  · simp only [hz, ite_true, List.singleton_append, readDecimal, hr]
     simp
     rcases Int.natAbs_eq z with h | h <;> omega
   · simp only [hz, ite_false, List.nil_append]
-    have hm := unsignedText_no_minus d z.natAbs
-    generalize hs : unsignedText d z.natAbs = s at hm
-    have hr : readUnsigned d s = some z.natAbs := hs ▸ readUnsigned_unsignedText d z.natAbs
     match s, hm, hr with
     | [], _, hr => simp [readDecimal, hr]; rcases Int.natAbs_eq z with h | h <;> omega
     | c :: cs, hm, hr =>
@@ -213,6 +259,10 @@ theorem read_decimalText (d : Nat) (z : Int) : readDecimal d (decimalText d z) =
         exact absurd (List.cons.inj heq).1 hc
       · simp [hr]; rcases Int.natAbs_eq z with h | h <;> omega
 
+/-- What the review shows is what is signed: reading the text of any amount at `d` places gives back that amount. -/
+theorem read_decimalText (d : Nat) (z : Int) : readDecimal d (decimalText d z) = some z :=
+  readDecimal_sign d z _ (unsignedText_no_minus d z.natAbs) (readUnsigned_unsignedText d z.natAbs)
+
 /-- Two different amounts never show the same text, at the same places and with the same symbol. -/
 theorem amountText_injective (d : Nat) (symbol : Option (List Char)) (z₁ z₂ : Int)
     (h : amountText d symbol z₁ = amountText d symbol z₂) : z₁ = z₂ := by
@@ -221,6 +271,46 @@ theorem amountText_injective (d : Nat) (symbol : Option (List Char)) (z₁ z₂ 
   have := read_decimalText d z₁
   rw [h', read_decimalText d z₂] at this
   exact (Option.some.inj this).symm
+
+theorem trimmedUnsigned_no_minus (d v : Nat) : '-' ∉ trimmedUnsigned d v := by
+  unfold trimmedUnsigned
+  split
+  · exact dec_no_minus _
+  · simp only [List.mem_append, List.mem_singleton, not_or]
+    exact ⟨⟨dec_no_minus _, by decide⟩, trimZeros_no_minus _ (pad_no_minus _ _ (dec_no_minus _))⟩
+
+theorem readUnsigned_trimmedUnsigned (d v : Nat) : readUnsigned d (trimmedUnsigned d v) = some v := by
+  unfold trimmedUnsigned readUnsigned
+  by_cases hr : v % 10 ^ d = 0
+  · have hv : v = v / 10 ^ d * 10 ^ d := by
+      have h := Nat.div_add_mod v (10 ^ d)
+      rw [hr, Nat.add_zero, Nat.mul_comm] at h
+      exact h.symm
+    rw [ite_eq_left hr, splitDot_none _ (dec_no_dot _), val_dec]
+    exact congrArg some hv.symm
+  · have hpos : 1 ≤ d := Nat.pos_of_ne_zero fun h => hr (by rw [h, Nat.pow_zero, Nat.mod_one])
+    have hlt : v % 10 ^ d < 10 ^ d := Nat.mod_lt _ (Nat.pow_pos (by decide : 0 < 10))
+    have hlen := pad_length d _ (dec_length_le _ d hpos hlt)
+    obtain ⟨k, hk⟩ := trimZeros_decomp (pad d (dec (v % 10 ^ d)))
+    have hval : val (trimZeros (pad d (dec (v % 10 ^ d)))) * 10 ^ k = v % 10 ^ d := by
+      have h := congrArg val hk
+      rw [val_pad, val_dec, val_append_replicate] at h
+      exact h.symm
+    have hklen : (trimZeros (pad d (dec (v % 10 ^ d)))).length + k = d := by
+      have h := congrArg List.length hk
+      rw [hlen, List.length_append, List.length_replicate] at h
+      omega
+    have hq : (trimZeros (pad d (dec (v % 10 ^ d)))).length ≤ d := by omega
+    have hkd : d - (trimZeros (pad d (dec (v % 10 ^ d)))).length = k := by omega
+    have hv : v / 10 ^ d * 10 ^ d + v % 10 ^ d = v := by
+      rw [Nat.mul_comm]
+      exact Nat.div_add_mod v (10 ^ d)
+    rw [ite_eq_right hr, List.append_assoc, List.singleton_append, splitDot_append _ _ (dec_no_dot _)]
+    simp only [hq, ite_true, val_dec, hkd, hval, hv]
+
+/-- What the review shows is what is signed, for trimmed amounts: reading the trimmed text gives back the amount exactly. -/
+theorem read_trimmedText (d : Nat) (z : Int) : readDecimal d (trimmedText d z) = some z :=
+  readDecimal_sign d z _ (trimmedUnsigned_no_minus d z.natAbs) (readUnsigned_trimmedUnsigned d z.natAbs)
 
 /-! ## The Kotlin the definitions above transcribe -/
 
@@ -235,6 +325,15 @@ def transcribed : List (String × String) := [
 "),
   ("../core/model/src/main/kotlin/app/airvault/core/model/Review.kt", "private fun scaled(baseUnits: BigInteger, decimals: Int, symbol: String?): String =
     decimalText(baseUnits, decimals) + (symbol?.let { \" $it\" } ?: \"\")
+"),
+  ("../core/model/src/main/kotlin/app/airvault/core/model/Review.kt", "fun trimmedText(units: BigInteger, decimals: Int): String {
+    require(decimals >= 0) { \"decimals is negative\" }
+    val sign = if (units.signum() < 0) \"-\" else \"\"
+    val (whole, fraction) = units.abs().divideAndRemainder(BigInteger.TEN.pow(decimals))
+    if (fraction.signum() == 0) return \"$sign$whole\"
+    val digits = fraction.toString().padStart(decimals, '0').trimEnd('0')
+    return \"$sign$whole.$digits\"
+}
 ")]
 
 /- Fails the check when the Kotlin file no longer contains, verbatim, the lines proved above: a change to either function must
