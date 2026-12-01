@@ -76,7 +76,7 @@ prime_tasks=(
     :app:testDebugUnitTest :app:processReleaseMainManifest :app:verifyRoborazziDebug
     :app:compileDebugAndroidTestKotlin :app:compileBenchmarkKotlin :app:compileBenchmarkAndroidTestKotlin
     :lumio:testDebugUnitTest :lumio:verifyRoborazziDebug :lumio:compileDebugAndroidTestKotlin :lumio:compileBenchmarkKotlin
-    :lumio:assembleDebug :shared:testDebugUnitTest :vault:testDebugUnitTest lintDebug
+    :lumio:assembleDebug :shared:testDebugUnitTest :vault:testDebugUnitTest :vault-gate:testDebugUnitTest lintDebug
 )
 
 run_resolve() {
@@ -136,7 +136,7 @@ run_manifest() {
 
 run_compile() {
     local -a tasks=(:app:compileDebugUnitTestKotlin :lumio:compileDebugUnitTestKotlin :shared:compileDebugUnitTestKotlin
-        :vault:compileDebugUnitTestKotlin)
+        :vault:compileDebugUnitTestKotlin :vault-gate:compileDebugUnitTestKotlin)
     local m
     while IFS= read -r m; do
         tasks+=("$m:testClasses")
@@ -145,10 +145,10 @@ run_compile() {
 }
 
 # Gradle reports NO-SOURCE, and passes, for a module whose src/test folder was renamed or removed, so the unit step would go green
-# with no tests. Each of the four Android library and app modules must keep a test source file.
+# with no tests. Each of the five Android library and app modules must keep a test source file.
 require_unit_tests() {
     local module
-    for module in app lumio shared vault; do
+    for module in app lumio shared vault vault-gate; do
         if [ -z "$(find "$module/src/test/java" "$module/src/test/kotlin" -type f -name '*Test.kt' -print -quit 2>/dev/null)" ]; then
             echo "error: no *Test.kt file under $module/src/test/java or $module/src/test/kotlin; the unit step would pass with no $module tests" >&2
             exit 1
@@ -165,6 +165,7 @@ run_unit() {
         :lumio:testDebugUnitTest --fail-fast
         :shared:testDebugUnitTest --fail-fast
         :vault:testDebugUnitTest --fail-fast
+        :vault-gate:testDebugUnitTest --fail-fast
     )
     local m
     while IFS= read -r m; do
@@ -268,11 +269,12 @@ run_lean() {
 # Lint analyses the main sources of each module; the unit-test, androidTest and test-fixture analyses are left out. Lint still
 # compiles each module and the modules it depends on, because it analyses the compiled classes.
 run_lint() {
-    gradle :app:lintReportDebug :lumio:lintReportDebug :shared:lintReportDebug :vault:lintReportDebug \
+    gradle :app:lintReportDebug :lumio:lintReportDebug :shared:lintReportDebug :vault:lintReportDebug :vault-gate:lintReportDebug \
         -x :app:lintAnalyzeDebugUnitTest -x :app:lintAnalyzeDebugAndroidTest \
         -x :lumio:lintAnalyzeDebugUnitTest -x :lumio:lintAnalyzeDebugAndroidTest \
         -x :shared:lintAnalyzeDebugUnitTest -x :shared:lintAnalyzeDebugAndroidTest -x :shared:lintAnalyzeDebugTestFixtures \
-        -x :vault:lintAnalyzeDebugUnitTest -x :vault:lintAnalyzeDebugAndroidTest -x :vault:lintAnalyzeDebugTestFixtures
+        -x :vault:lintAnalyzeDebugUnitTest -x :vault:lintAnalyzeDebugAndroidTest -x :vault:lintAnalyzeDebugTestFixtures \
+        -x :vault-gate:lintAnalyzeDebugUnitTest -x :vault-gate:lintAnalyzeDebugAndroidTest -x :vault-gate:lintAnalyzeDebugTestFixtures
 }
 
 run_apk() {

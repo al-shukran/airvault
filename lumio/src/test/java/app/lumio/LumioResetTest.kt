@@ -135,7 +135,7 @@ class LumioResetTest {
         assertTrue(databaseFile.isFile)
 
         // The caller closes the database first, as LumioApp does.
-        eraseLumioStores(gate, databaseFile, receiveShares, lock)
+        eraseLumioStores(gate, vault, databaseFile, receiveShares, lock)
 
         assertNull(gate.openSession())
         assertFalse(vault.exists())
@@ -160,7 +160,7 @@ class LumioResetTest {
         layout.wallets.setWritable(false)
         try {
             assumeFalse(layout.wallets.canWrite())
-            assertFailsWith<VaultException> { eraseLumioStores(gate, databaseFile, receiveShares, lock) }
+            assertFailsWith<VaultException> { eraseLumioStores(gate, vault, databaseFile, receiveShares, lock) }
         } finally {
             layout.wallets.setWritable(true)
         }

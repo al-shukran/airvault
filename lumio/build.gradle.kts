@@ -130,7 +130,10 @@ tasks.withType<Test>().configureEach {
 
 dependencies {
     implementation(project(":shared"))
-    // The vault, VaultGate and the gate screens (FS-655 property 3: :shared cannot name them).
+    // VaultGate and the gate screens.
+    implementation(project(":vault-gate"))
+    // The vault itself, which Lumio's Reset and biometric unlock still name. FS-655 property 3 is guarded, not compiled, for Lumio until it
+    // reaches the vault only through :vault-gate.
     implementation(project(":vault"))
     implementation(project(":core:islands"))
 
@@ -164,8 +167,8 @@ dependencies {
 
     // Unit tests on Robolectric. The JUnit 4 tests run on the Vintage engine, as they do in :app.
     testImplementation(testFixtures(project(":shared")))
-    // testVaultGate and instrumentedVault: the vault fixtures.
-    testImplementation(testFixtures(project(":vault")))
+    // testVaultGate: the gate fixture.
+    testImplementation(testFixtures(project(":vault-gate")))
     // Keys on the JVM need the native secp256k1 that :shared's own unit tests load.
     testImplementation(libs.secp256k1.kmp.jni.jvm)
     testImplementation(libs.junit)

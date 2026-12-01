@@ -78,7 +78,9 @@ import okhttp3.OkHttpClient
  * one scan queue and one scan runner, all shared by every screen.
  */
 class LumioApp : Application(), VaultApplication {
-    override val vaultGate: VaultGate by lazy { VaultGate(this, onErased = ::onVaultErased, attach = ::openVault) }
+    /** The vault. Reset Lumio wipes it (see [eraseLumio]), and every other call reaches it through [vaultGate]. */
+    private val vault: Vault by lazy { Vault(this, onErased = ::onVaultErased) }
+    override val vaultGate: VaultGate by lazy { VaultGate(vault, attach = ::openVault) }
     override val entryGestureHolder: EntryGestureHolder by lazy { EntryGestureHolder(EntryGestureStore.open(this)) }
 
     /** The lock choices of Settings → Security. They sit outside the vault, because the cover reads them before the vault opens. */
@@ -350,7 +352,7 @@ class LumioApp : Application(), VaultApplication {
     /** Reset Lumio: closes the database, then erases every Lumio store on this phone, see [eraseLumioStores]. The next vault opens a new database. */
     fun eraseLumio() {
         closeDatabase()
-        eraseLumioStores(vaultGate, databaseFile(), receiveShareDir(this), lockSettings)
+        eraseLumioStores(vaultGate, vault, databaseFile(), receiveShareDir(this), lockSettings)
     }
 
     /** The vault erased itself after a wrong try or an unverifiable file, so its folder is gone, with the database in it. See [eraseAfterVaultErase]. */

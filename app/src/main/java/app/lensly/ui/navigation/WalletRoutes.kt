@@ -1192,4 +1192,4 @@ internal suspend fun whileUnlocked(
 
 /** A warning chip in debug builds when the keystore is software-only, as on the emulator. Release builds never show it. */
 private fun debugKeystoreNotice(gate: VaultGate): String? =
-    if (BuildConfig.DEBUG && !gate.vault.deviceSecurity().hardwareBacked) "Software keystore" else null
+    if (BuildConfig.DEBUG && !gate.deviceSecurity().hardwareBacked) "Software keystore" else null

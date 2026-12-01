@@ -23,7 +23,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.lensly.core.vault.FailureDelay
 import app.lensly.ui.components.LenslyScreen
 import app.lensly.ui.components.PillButton
 import app.lensly.ui.components.SettingsIsland
@@ -50,7 +49,7 @@ enum class FailureCapChoice(val label: String, val capMs: Long) {
 
     /** The settings row's value, such as "Up to 1 min". The default cap says so. */
     val summary: String
-        get() = "Up to ${formatWait(capMs)}" + if (capMs == FailureDelay.DEFAULT_CAP_MS) " (default)" else ""
+        get() = "Up to ${formatWait(capMs)}" + if (capMs == FailureLimits.DEFAULT_CAP_MS) " (default)" else ""
 
     companion object {
         /** The default cap, 1 min, which a vault that has never saved one uses. */
@@ -58,7 +57,7 @@ enum class FailureCapChoice(val label: String, val capMs: Long) {
 
         /** The choice a saved cap stands for. A missing cap is the default. The app saves only these caps, so any other value reads as the default. */
         fun of(capMs: Long?): FailureCapChoice {
-            val cap = capMs ?: FailureDelay.DEFAULT_CAP_MS
+            val cap = capMs ?: FailureLimits.DEFAULT_CAP_MS
             return entries.firstOrNull { it.capMs == cap } ?: DEFAULT
         }
     }
@@ -177,7 +176,7 @@ private fun ChooseContent(
                 selected = shown,
                 label = { it.label },
                 onSelect = onSelect,
-                caption = { if (it.capMs == FailureDelay.DEFAULT_CAP_MS) "Default" else null },
+                caption = { if (it.capMs == FailureLimits.DEFAULT_CAP_MS) "Default" else null },
             )
             if (shown != null) {
                 Spacer(Modifier.height(LenslySpacing.md))
@@ -191,13 +190,13 @@ private fun ChooseContent(
                 selected = shownErase,
                 label = { "$it tries" },
                 onSelect = onSelectErase,
-                caption = { if (it == FailureDelay.DEFAULT_WIPE_AFTER) "Default" else null },
+                caption = { if (it == FailureLimits.DEFAULT_WIPE_AFTER) "Default" else null },
             )
         }
         Spacer(Modifier.height(LenslySpacing.xs))
         Text(
             text = "After this many wrong tries in a row, Lensly erases this vault. It warns you " +
-                "${FailureDelay.WARN_TRIES_LEFT} tries before that. This cannot be turned off.",
+                "${FailureLimits.WARN_TRIES_LEFT} tries before that. This cannot be turned off.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -205,7 +204,7 @@ private fun ChooseContent(
 }
 
 /** The erase counts the owner may choose: 3 to 20 wrong tries in a row. */
-private val ERASE_OPTIONS: List<Int> = (FailureDelay.MIN_WIPE_AFTER..FailureDelay.MAX_WIPE_AFTER).toList()
+private val ERASE_OPTIONS: List<Int> = (FailureLimits.MIN_WIPE_AFTER..FailureLimits.MAX_WIPE_AFTER).toList()
 
 /**
  * The waits after the first wrong tries under [choice], one bar to each. The bars grow toward the longest wait, and a bar at the
@@ -269,8 +268,7 @@ private const val STEP_TRIES = 5
  * out, so each wait is the one the choice sets, not the 10 s cap of the first week.
  */
 internal fun waitSteps(choice: FailureCapChoice): List<Long> {
-    val policy = FailureDelay(vaultCreatedWallMs = 0L, configuredCapMs = choice.capMs)
-    return (1..STEP_TRIES).map { policy.delayFor(it, learningWeek = false) }
+    return (1..STEP_TRIES).map { FailureLimits.delayFor(it, choice.capMs) }
 }
 
 /** A wait as the choices name it: "10 s", "1 min", "80 s", "1 h". */

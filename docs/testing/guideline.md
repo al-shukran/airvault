@@ -106,7 +106,7 @@ Each fixed bug lands with a failing test in the layer where it was found. Nightl
 | 3 | Secrets scan, dependency review | gitleaks over the commits of the event; `dependency-review-action` fails on a high-severity finding (pull requests only). |
 | 4 | Dependencies | Restores the dependency cache; on a miss, `resolve` fetches every configuration online with retries. Every later step runs `--offline`. |
 | 5 | `manifest` | `check-manifest.sh` (`:app` offline, `:lumio` allow-list), the release manifest of `:app`, no OkHttp on its release classpath. |
-| 6 | `compile` | The main and unit-test code of `:app`, `:lumio`, `:shared`, `:vault` and every pure JVM module with tests. |
+| 6 | `compile` | The main and unit-test code of `:app`, `:lumio`, `:shared`, `:vault`, `:vault-gate` and every pure JVM module with tests. |
 | 7 | `unit` | Every unit test, with `-PskipScreenshotTests` (the Roborazzi pixel tests of `:app` and `:lumio` are recorded nightly, 2.5). |
 | 8 | `fuzz` | The Jazzer seed replays, in their own JVM through `-PfuzzLane`. |
 
