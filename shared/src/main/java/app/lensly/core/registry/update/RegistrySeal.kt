@@ -1,6 +1,6 @@
 package app.lensly.core.registry.update
 
-import app.lensly.core.vault.KeystoreBackend
+import app.lensly.core.vault.RegistryKeys
 import app.lensly.core.vault.keystoreCall
 import app.lensly.core.vault.keystoreOrNull
 import app.lensly.core.vault.macOf
@@ -75,7 +75,7 @@ internal object RegistrySeal {
     private const val ID_SIZE = TrustedKey.ID_BYTES * 2
     private const val MAC_SIZE = 32
 
-    fun read(dir: File, keys: KeystoreBackend): Reading {
+    fun read(dir: File, keys: RegistryKeys): Reading {
         val newest = keystoreOrNull { keys.registryMacKeySeqs() } ?: return Reading.Unverified
         val file = File(dir, FILE)
         if (!file.isFile) return if (newest.isEmpty()) Reading.Unsealed else Reading.Unverified
@@ -111,10 +111,10 @@ internal object RegistrySeal {
     fun matches(bytes: ByteArray, sha256: ByteArray): Boolean = !sha256.contentEquals(NONE) && MessageDigest.isEqual(digest(bytes), sha256)
 
     /** The highest floor the Keystore holds a key for, or null when it holds none. Throws when the Keystore cannot list them. */
-    fun newestFloor(keys: KeystoreBackend): Long? = keystoreCall { keys.registryMacKeySeqs() }.maxOrNull()
+    fun newestFloor(keys: RegistryKeys): Long? = keystoreCall { keys.registryMacKeySeqs() }.maxOrNull()
 
     /** Makes the key for [seal]'s floor and returns the bytes of the seal under it. Every other key stays until [commit]. */
-    fun create(seal: Seal, keys: KeystoreBackend): ByteArray = keystoreCall {
+    fun create(seal: Seal, keys: RegistryKeys): ByteArray = keystoreCall {
         val revoked = seal.revokedKeys.sorted()
         val payload = ByteBuffer.allocate(FIXED_SIZE + Int.SIZE_BYTES + revoked.size * ID_SIZE)
             .putLong(seal.floor).putLong(seal.whitelistSequence).putLong(seal.denylistSequence)
@@ -124,7 +124,7 @@ internal object RegistrySeal {
     }
 
     /** Deletes every key but the one of [keepFloor]. A Keystore error is ignored: a key left behind is deleted by the next install. */
-    fun keepOnly(keepFloor: Long?, keys: KeystoreBackend) {
+    fun keepOnly(keepFloor: Long?, keys: RegistryKeys) {
         keystoreOrNull { keys.deleteRegistryMacKeysExcept(keepFloor) }
     }
 }

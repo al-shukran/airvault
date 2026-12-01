@@ -29,7 +29,7 @@ class VaultFormatV4Test {
     val tmp = TemporaryFolder()
 
     /** One vault with its own folder, clock and Keystore. */
-    private inner class Rig(name: String, folder: File = File(tmp.root, name), wrap: (KeystoreBackend) -> KeystoreBackend = { it }) {
+    private inner class Rig(name: String, folder: File = File(tmp.root, name), wrap: (VaultKeys) -> VaultKeys = { it }) {
         val clock = FakeClock()
         val keys = MemoryKeystore()
         val layout = VaultLayout(folder)
@@ -529,7 +529,7 @@ class VaultFormatV4Test {
         var oldBackup = ByteArray(0)
         // The first save after the vault is armed finds its backup copy blocked, as a full disk would leave it. The next one finds room.
         val rig = Rig("a", folder, wrap = { keys ->
-            object : KeystoreBackend by keys {
+            object : VaultKeys by keys {
                 override fun createFailureMacKey(seq: Long): SecretKey {
                     if (armed && saves++ == 0) {
                         oldBackup = backup.readBytes()
@@ -660,7 +660,7 @@ class VaultFormatV4Test {
         assertFalse(rig.vault.unwrapsTo(softKey, hardwareKey, keyOnly, vaultKey, 0))
     }
 
-    private fun recording(keys: KeystoreBackend, inputs: MutableList<ByteArray>): KeystoreBackend = object : KeystoreBackend by keys {
+    private fun recording(keys: VaultKeys, inputs: MutableList<ByteArray>): VaultKeys = object : VaultKeys by keys {
         override fun slotMac(message: ByteArray): ByteArray {
             // The promotion marker's check is a Keystore MAC too, but it is not a password guess, so it is not recorded.
             if (!String(message, Charsets.ISO_8859_1).startsWith("lensly-promote-v1|")) inputs += message.copyOf()
