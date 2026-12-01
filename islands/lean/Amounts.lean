@@ -7,7 +7,8 @@ every integer amount and every number of places, that a reader who reads the tex
 amount the signature commits to (`read_amountText`), so two different amounts never show the same text (`amountText_injective`).
 
 `trimmedText` (the same file) writes the same amount with its trailing zeros dropped: `Amounts.format` (chains/evm), `trimmedAmount` and
-the Solana amount text. `read_trimmedText` proves that reading it gives back the same amount.
+the Solana amount text. `read_trimmedText` proves that reading it gives back the same amount, and `read_amountsFormat` and
+`amountsFormat_injective` prove it of `Amounts.format`, whose whole object is pinned.
 
 The Kotlin is transcribed below over lists of characters. `BigInteger.toString()` of a number that is not negative is its decimal
 digits with no leading zero (`dec`), `divideAndRemainder` of a number that is not negative is `/` and `%` on the naturals, and
@@ -391,6 +392,31 @@ theorem read_suffixedTrimmed (d : Nat) (z : Int) (s : List Char) :
     readDecimal d (beforeSpace (trimmedText d z ++ ' ' :: s)) = some z := by
   rw [beforeSpace_suffix _ _ (trimmedText_no_space d z), read_trimmedText]
 
+/-! ## `Amounts.format`
+
+`Amounts.format(wei, decimals)` (`chains/evm/signer/.../registry/Amounts.kt`) refuses a negative amount and otherwise returns
+`trimmedText(wei, decimals)`. The pin below holds the whole `Amounts` object and its import of `trimmedText` from `core/model`, so
+the call cannot be rerouted to another function of that name, and the result is the text `read_trimmedText` proves. -/
+
+/-- `Amounts.format(wei, decimals)`: `none` where the Kotlin throws (a negative amount), else `trimmedText`. -/
+def amountsFormat (d : Nat) (z : Int) : Option (List Char) :=
+  if z < 0 then none else some (trimmedText d z)
+
+/-- What `Amounts.format` returns reads back to the amount it was given. -/
+theorem read_amountsFormat (d : Nat) (z : Int) (s : List Char) (h : amountsFormat d z = some s) : readDecimal d s = some z := by
+  unfold amountsFormat at h
+  split at h
+  · exact absurd h (by simp)
+  · rw [← Option.some.inj h]
+    exact read_trimmedText d z
+
+/-- Two different amounts never get the same text from `Amounts.format` at the same places. -/
+theorem amountsFormat_injective (d : Nat) (z₁ z₂ : Int) (s : List Char)
+    (h₁ : amountsFormat d z₁ = some s) (h₂ : amountsFormat d z₂ = some s) : z₁ = z₂ := by
+  have := read_amountsFormat d z₁ s h₁
+  rw [read_amountsFormat d z₂ s h₂] at this
+  exact (Option.some.inj this).symm
+
 /-! ## The Kotlin the definitions above transcribe -/
 
 /-- Each file, and the lines of it that a definition above transcribes. -/
@@ -415,6 +441,20 @@ def transcribed : List (String × String) := [
 }
 "),
   ("../core/model/src/main/kotlin/app/airvault/core/model/Review.kt", r#"is DisplayValue.Amount -> if (decimals == null) "$baseUnits base units" else scaled(baseUnits, decimals, symbol)
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Amounts.kt", r#"import app.airvault.core.model.trimmedText
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Amounts.kt", r#"object Amounts {
+    /**
+     * Formats [wei] as a decimal with [decimals] fractional digits, dropping trailing fractional zeros.
+     * Examples: (0, 18) -> "0", (1, 18) -> "0.000000000000000001", (1_500_000, 6) -> "1.5".
+     */
+    fun format(wei: BigInteger, decimals: Int): String {
+        require(wei.signum() >= 0) { "amount must not be negative" }
+        require(decimals >= 0) { "decimals must not be negative" }
+        return trimmedText(wei, decimals)
+    }
+}
 "#),
   ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmReview.kt", r#"if (shape.hasValue) inner.value?.let { add(ParamRow("value (uint256)", DisplayValue.Text(nativeAmount(it)), "callValue")) }
 "#),
