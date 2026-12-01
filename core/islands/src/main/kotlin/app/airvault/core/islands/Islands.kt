@@ -217,14 +217,24 @@ object Islands {
     external fun cborCheck(bytes: ByteArray, maxDepth: Int, maxItems: Int, strictKeyOrder: Boolean): Int
 
     /**
-     * Whether the steps of one whitelisted call may be shown, as the reasons in islands/src/steps.rs: 0 when they may, and otherwise the
-     * bits of the reasons they may not. [decoded] holds the id of every value the call decodes, [consumed] the ids its steps read, [exempt]
-     * the ids its steps leave unshown with a reason, [lineCount] the number of step lines, and [warningCount] the number of their
-     * warnings. [described] is false when no describer produced the steps. The proof there holds for lists of up to four ids each, and
-     * for every count.
+     * Whether the steps of one whitelisted call may be shown, as islands/src/steps.rs decides it (FS-660 POST-1 to POST-4). [decoded]
+     * holds the id of every value the call decodes, [consumed] the ids its steps read, [exempt] the ids its steps leave unshown with a
+     * reason, [lineCount] the number of step lines, and [warningCount] the number of their warnings. [described] is false when no
+     * describer produced the steps. The proofs there hold for lists of any length and every count, and those in islands/src/jni.rs that
+     * the export passes these arguments to the island unchanged.
      */
+    fun stepsVerdict(
+        decoded: IntArray,
+        consumed: IntArray,
+        exempt: IntArray,
+        lineCount: Int,
+        warningCount: Int,
+        described: Boolean,
+    ): StepsVerdict = StepsVerdict.of(stepsCheck(decoded, consumed, exempt, lineCount, warningCount, described))
+
+    /** The island's answer for [stepsVerdict]: 0 when the steps may be shown, and otherwise the bits of the reasons they may not. */
     @JvmStatic
-    external fun stepsCheck(
+    private external fun stepsCheck(
         decoded: IntArray,
         consumed: IntArray,
         exempt: IntArray,
@@ -305,12 +315,25 @@ object Islands {
     /**
      * The report of the router ledger for one call, as islands/src/router.rs decides it (FS-660 POST-5 and POST-6). [kinds], [tokens] and
      * [flags] hold one entry per op in describe order, with [flags] 0 or 1, and [amounts] holds each op's amount as 32 big-endian bytes, one
-     * after another. [queryAmount] is 32 big-endian bytes. The result is a bit set: the query token has an entry, its known amount is at
-     * least the query amount, some entry is left, a token or a sum overflowed, or the input was malformed. Malformed input is reported
-     * with the leftover bit and the malformed bit, so the call is refused.
+     * after another. [queryAmount] is 32 big-endian bytes. A log the island refuses (a token or a sum overflowed, or the input was
+     * malformed) is [RouterReport.Refused], so the call is refused.
+     */
+    fun routerLogReport(
+        native: Int,
+        kinds: IntArray,
+        tokens: IntArray,
+        flags: IntArray,
+        amounts: ByteArray,
+        queryToken: Int,
+        queryAmount: ByteArray,
+    ): RouterReport = RouterReport.of(routerReport(native, kinds, tokens, flags, amounts, queryToken, queryAmount))
+
+    /**
+     * The island's answer for [routerLogReport], a bit set: [RouterReport.PRESENT], [RouterReport.KNOWN_AT_LEAST], [RouterReport.LEFTOVER],
+     * [RouterReport.OVERFLOW] and [RouterReport.MALFORMED]. Malformed input is reported with the leftover bit and the malformed bit.
      */
     @JvmStatic
-    external fun routerReport(
+    private external fun routerReport(
         native: Int,
         kinds: IntArray,
         tokens: IntArray,
@@ -358,4 +381,59 @@ object Islands {
      */
     @JvmStatic
     external fun pairingNamesFit(walletName: Int, base: Int, names: IntArray): Boolean
+}
+
+/**
+ * The island's answer for the steps of one call ([Islands.stepsVerdict], islands/src/steps.rs). The island's answer reaches Kotlin only
+ * through [of], so every answer is one of these two cases, and every answer but 0 refuses.
+ */
+sealed interface StepsVerdict {
+    /** The island answered 0: the steps may be shown. */
+    data object Shown : StepsVerdict
+
+    /** The island answered the bits of the [reasons] the steps may not be shown, so the call is shown as unreadable. */
+    data class Refused(val reasons: Int) : StepsVerdict
+
+    companion object {
+        internal fun of(answer: Int): StepsVerdict = if (answer == 0) Shown else Refused(answer)
+    }
+}
+
+/**
+ * The island's report of a router log ([Islands.routerLogReport], islands/src/router.rs). The island's answer reaches Kotlin only through
+ * [of], so every answer is one of these two cases: it is [Read] only when it holds no bit but [PRESENT], [KNOWN_AT_LEAST] and
+ * [LEFTOVER], and every other answer, [OVERFLOW], [MALFORMED] or a bit the island never sets, is [Refused].
+ */
+sealed interface RouterReport {
+    /** The island refused the log, with the [bits] it answered: the call is shown as unreadable. */
+    data class Refused(val bits: Int) : RouterReport
+
+    /**
+     * The island read the log: the query token has an entry ([present]), it is held as a known amount that is at least the query amount
+     * ([knownAtLeast]), and some entry is left in the router ([leftover]).
+     */
+    data class Read(val present: Boolean, val knownAtLeast: Boolean, val leftover: Boolean) : RouterReport
+
+    companion object {
+        /** Bit 0 of the island's answer: the query token has an entry in the router. */
+        const val PRESENT = 1
+
+        /** Bit 1: the query token is held as a known amount that is at least the query amount. */
+        const val KNOWN_AT_LEAST = 2
+
+        /** Bit 2: some entry is left in the router. */
+        const val LEFTOVER = 4
+
+        /** Bit 3: the log needs more distinct tokens than the island holds, or a sum does not fit in 320 bits. */
+        const val OVERFLOW = 8
+
+        /** Bit 4: the log is malformed. */
+        const val MALFORMED = 16
+
+        internal fun of(bits: Int): RouterReport = if ((bits and (PRESENT or KNOWN_AT_LEAST or LEFTOVER).inv()) != 0) {
+            Refused(bits)
+        } else {
+            Read(present = (bits and PRESENT) != 0, knownAtLeast = (bits and KNOWN_AT_LEAST) != 0, leftover = (bits and LEFTOVER) != 0)
+        }
+    }
 }

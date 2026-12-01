@@ -1,6 +1,7 @@
 package app.lensly.core.registry
 
 import app.airvault.core.islands.Islands
+import app.airvault.core.islands.RouterReport
 import java.io.ByteArrayOutputStream
 import java.math.BigInteger
 import kotlin.random.Random
@@ -46,25 +47,25 @@ class RouterLedgerDifferentialTest {
     fun aNinthDistinctTokenInTheRouterOverflowsTheLogAndAnEighthDoesNot() {
         val eight = OpLog()
         repeat(8) { eight.append(RouterOp.KEEP_UNKNOWN, distinctToken(it)) }
-        assertEquals(0, eight.report(distinctToken(0)) and RouterReport.OVERFLOW)
+        assertTrue(eight.report(distinctToken(0)) is RouterReport.Read)
 
         val nine = OpLog()
         repeat(9) { nine.append(RouterOp.KEEP_UNKNOWN, distinctToken(it)) }
-        assertEquals(RouterReport.OVERFLOW, nine.report(distinctToken(0)) and RouterReport.OVERFLOW)
+        assertEquals(RouterReport.OVERFLOW, (nine.report(distinctToken(0)) as RouterReport.Refused).bits and RouterReport.OVERFLOW)
     }
 
     @Test
     fun theNativeCoinSentWithACallIsKeptInTheRouterOnceHoweverOftenKeepSentRuns() {
         val sent = BigInteger.valueOf(5)
         val call = StepCall(STEP_REGISTRY, assertNotNull(STEP_REGISTRY.network(1)), WETH, SIGNER, sent, emptyList())
-        assertEquals(0, call.routerReport(NATIVE_COIN) and RouterReport.PRESENT, "nothing is kept before keepSent")
+        assertFalse(read(call.routerReport(NATIVE_COIN), "before keepSent").present, "nothing is kept before keepSent")
 
         call.keepSent()
         call.keepSent()
 
         // Kept twice, the router would hold 10 and know it holds at least 6.
-        assertEquals(RouterReport.KNOWN_AT_LEAST, call.routerReport(NATIVE_COIN, sent) and RouterReport.KNOWN_AT_LEAST)
-        assertEquals(0, call.routerReport(NATIVE_COIN, sent + BigInteger.ONE) and RouterReport.KNOWN_AT_LEAST)
+        assertTrue(read(call.routerReport(NATIVE_COIN, sent), "kept once").knownAtLeast)
+        assertFalse(read(call.routerReport(NATIVE_COIN, sent + BigInteger.ONE), "kept once").knownAtLeast)
     }
 
     @Test
@@ -142,7 +143,7 @@ class RouterLedgerDifferentialTest {
                 // The wrap names a token other than the native coin it wraps. It reads whether the router holds ETH before it appends.
                 val wrapped = tokens.drop(1).random(random)
                 val strands = random.nextBoolean()
-                val present = (log.report(NATIVE_COIN) and RouterReport.PRESENT) != 0
+                val present = read(log.report(NATIVE_COIN), "before the wrap").present
                 log.append(RouterOp.WRAP_ETH, wrapped, flag = strands)
                 assertEquals(reference.wrapEthInstead(wrapped, strands), present)
             }
@@ -153,13 +154,18 @@ class RouterLedgerDifferentialTest {
     private fun assertSameLedger(log: OpLog, reference: ReferenceLedger, where: String) {
         tokens.forEach { token ->
             probes.forEach { probe ->
-                val bits = log.report(token, probe)
-                assertEquals(reference.present(token), (bits and RouterReport.PRESENT) != 0, "$where: presence of $token")
-                assertEquals(reference.knownAtLeast(token, probe), (bits and RouterReport.KNOWN_AT_LEAST) != 0, "$where: $probe of $token")
+                val report = read(log.report(token, probe), where)
+                assertEquals(reference.present(token), report.present, "$where: presence of $token")
+                assertEquals(reference.knownAtLeast(token, probe), report.knownAtLeast, "$where: $probe of $token")
             }
         }
-        assertEquals(0, log.report(NATIVE_COIN) and (RouterReport.OVERFLOW or RouterReport.MALFORMED), "$where: refused log")
-        assertEquals(reference.leavesInRouter, (log.report(NATIVE_COIN) and RouterReport.LEFTOVER) != 0, "$where: leftover")
+        assertEquals(reference.leavesInRouter, read(log.report(NATIVE_COIN), where).leftover, "$where: leftover")
+    }
+
+    /** [report], which the island must read, not refuse. */
+    private fun read(report: RouterReport, where: String): RouterReport.Read {
+        assertTrue(report is RouterReport.Read, "$where: refused log $report")
+        return report
     }
 
     private fun randomAmount(random: Random): BigInteger = when (random.nextInt(5)) {
@@ -252,7 +258,7 @@ class RouterLedgerDifferentialTest {
             amounts.write(amount.toUint256())
         }
 
-        fun report(queryToken: String, queryAmount: BigInteger = BigInteger.ZERO): Int = Islands.routerReport(
+        fun report(queryToken: String, queryAmount: BigInteger = BigInteger.ZERO): RouterReport = Islands.routerLogReport(
             0,
             kinds.toIntArray(),
             tokens.toIntArray(),
