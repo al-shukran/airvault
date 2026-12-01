@@ -1,5 +1,6 @@
 package app.airvault.chains.solana.signer
 
+import app.airvault.core.model.FieldPath
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 
@@ -20,6 +21,19 @@ sealed interface SolanaOffchainField {
 
     /** The message text, which the envelope carries as its body. */
     class Text(val text: String) : SolanaOffchainField
+}
+
+/**
+ * The review fields that show this value, for a message that [signer] signs. The `when` has no `else`, so a new kind does not compile until it
+ * names its paths, and the review's decoded set is these paths (FS-656-P1). The signers list names this account, shown as the Signer, and
+ * any other key, shown as an Other Signer.
+ */
+fun SolanaOffchainField.paths(signer: ByteArray): Set<FieldPath> = when (this) {
+    is SolanaOffchainField.ApplicationDomain -> setOf(Fields.applicationDomain)
+    is SolanaOffchainField.Format -> setOf(Fields.format)
+    is SolanaOffchainField.Signers ->
+        if (keys.all { it.contentEquals(signer) }) setOf(Fields.signer) else setOf(Fields.signer, Fields.otherSigner)
+    is SolanaOffchainField.Text -> setOf(Fields.text)
 }
 
 /** Every signed value of this message, in the order its envelope encodes them: the application domain, the format, the signers and the text. */
