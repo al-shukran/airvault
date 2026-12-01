@@ -35,7 +35,10 @@ class DecodedSetSnapshotTest {
         val want = expected.lines()
         val got = actual.lines()
         val line = (0 until maxOf(want.size, got.size)).first { want.getOrNull(it) != got.getOrNull(it) }
-        fail("snapshot differs at line ${line + 1}\n  snapshot: ${want.getOrNull(line)}\n  actual:   ${got.getOrNull(line)}\nthe actual text is in $ACTUAL")
+        fail(
+            "snapshot differs at line ${line + 1}\n  snapshot: ${want.getOrNull(line)}\n  actual:   ${got.getOrNull(line)}\n" +
+                "the actual text is in $ACTUAL",
+        )
     }
 
     /** Every Bitcoin signed-bytes fixture, reviewed as its tests review it. */
