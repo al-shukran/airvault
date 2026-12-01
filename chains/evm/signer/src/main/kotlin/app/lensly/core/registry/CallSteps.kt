@@ -11,28 +11,6 @@ internal const val UNREADABLE_CALL = "Lensly cannot read this call. Its raw argu
  * its steps raise. The other properties flatten [step] in order.
  */
 class CallSteps internal constructor(internal val step: Step) {
-    /**
-     * The steps of a describer not yet converted to [Step]: each of [lines] becomes one [Step.Line], and the first carries [warnings],
-     * [addresses] and [unreadCommands], so the flattened lists are exactly these. With no line, [warnings] become one [Step.Unread].
-     */
-    @Deprecated("Migration only (#660): build a Step and pass it to CallSteps(step).")
-    @Suppress("DEPRECATION")
-    internal constructor(
-        lines: List<String>,
-        warnings: List<String>,
-        addresses: List<String> = emptyList(),
-        unreadCommands: List<String> = emptyList(),
-    ) : this(
-        when {
-            lines.isNotEmpty() -> Step.Batch.unconverted(
-                lines.mapIndexed { i, text -> if (i == 0) Step.Line(text, warnings, addresses, unreadCommands) else Step.Line(text) },
-            )
-            addresses.isNotEmpty() || unreadCommands.isNotEmpty() -> error("Steps with no line pay no account and hold no unread command")
-            warnings.isNotEmpty() -> Step.Unread(warnings)
-            else -> Step.Batch.unconverted(emptyList())
-        },
-    )
-
     private val leaves: List<Step> = leavesOf(step)
 
     /** The steps in the order the contract or router runs them, one plain sentence each: the text of every [Step.Line]. */
