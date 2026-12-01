@@ -427,12 +427,14 @@ class SwapRouterStepsTest {
             )
             val call = StepCall(STEP_REGISTRY, network, SWAP_ROUTER, SENDER_EXACT_INPUT_SINGLE, BigInteger.ZERO, args)
 
-            val steps = assertNotNull(
-                if (exactIn) {
-                    SwapRouterSteps.describe(call, EXACT_INPUT_SINGLE, EXACT_INPUT_SINGLE_SIG)
-                } else {
-                    SwapRouterSteps.describe(call, EXACT_OUTPUT_SINGLE, EXACT_OUTPUT_SINGLE_SIG)
-                },
+            val steps = CallSteps(
+                assertNotNull(
+                    if (exactIn) {
+                        SwapRouterSteps.describe(call, EXACT_INPUT_SINGLE, EXACT_INPUT_SINGLE_SIG)
+                    } else {
+                        SwapRouterSteps.describe(call, EXACT_OUTPUT_SINGLE, EXACT_OUTPUT_SINGLE_SIG)
+                    },
+                ),
             )
             assertTrue(steps.lines.isNotEmpty() || steps.warnings.isNotEmpty())
         }
@@ -454,7 +456,7 @@ class SwapRouterStepsTest {
             val args = listOf(DecodedParam(MULTICALL_PARAMS[0], AbiValue.Items(items)))
             val call = StepCall(STEP_REGISTRY, network, SWAP_ROUTER, SENDER_EXACT_INPUT_SINGLE, BigInteger.ZERO, args)
 
-            val steps = assertNotNull(SwapRouterSteps.describe(call, MULTICALL, MULTICALL_SIG))
+            val steps = CallSteps(assertNotNull(SwapRouterSteps.describe(call, MULTICALL, MULTICALL_SIG)))
             assertTrue(steps.lines.isNotEmpty() || steps.warnings.isNotEmpty())
         }
     }

@@ -45,7 +45,7 @@ internal object SwapRouterSteps {
     private fun fee(bips: BigInteger, recipient: String): Fee? = Fee(bips, recipient).takeIf { bips.signum() > 0 && bips <= MAX_FEE_BIPS }
 
     /** A call the router runs: its signature, the layout of its arguments, and the steps it reads from them. */
-    private class Call(val signature: String, val layout: List<WhitelistParam>, val describe: (StepCall) -> CallSteps?)
+    private class Call(val signature: String, val layout: List<WhitelistParam>, val describe: (StepCall) -> Step?)
 
     private val CALLS: Map<String, Call> = mapOf(
         "0x04e45aaf" to Call("exactInputSingle($SINGLE)", params("params" to SINGLE)) { singlePool(it, exactIn = true) },
@@ -90,8 +90,8 @@ internal object SwapRouterSteps {
      */
     fun delegatesItsBatch(chainId: Long, contract: String): Boolean = chainId == MAINNET && contract.lowercase() == ROUTER
 
-    /** The steps of [call] when it is an approved SwapRouter02 call on mainnet, and null for any other call. */
-    fun describe(call: StepCall, selector: String, signature: String): CallSteps? {
+    /** The step of [call] when it is an approved SwapRouter02 call on mainnet, and null for any other call. */
+    fun describe(call: StepCall, selector: String, signature: String): Step? {
         if (call.chainId != MAINNET || call.contract != ROUTER) return null
         call.keepSent()
         return when (selector) {
@@ -103,28 +103,19 @@ internal object SwapRouterSteps {
                 null
             }
             else -> CALLS[selector]?.takeIf { it.signature == signature }?.let { known ->
-                known.describe(call) ?: CallSteps(emptyList(), listOf(UNREADABLE_CALL))
+                known.describe(call) ?: Step.Unread(listOf(UNREADABLE_CALL))
             }
         }
     }
 
-    /** The steps of a multicall's [items], which are its calls in order. */
-    private fun multicall(call: StepCall, items: List<StepValue>): CallSteps {
-        if (items.isEmpty()) return CallSteps(listOf("No calls: the router does nothing"), emptyList())
-        val lines = ArrayList<String>()
-        val warnings = ArrayList<String>()
-        val addresses = ArrayList<String>()
-        items.forEach { item ->
-            val steps = callSteps(call, item.bytes())
-            lines += steps.lines
-            warnings += steps.warnings
-            addresses += steps.addresses
-        }
-        return CallSteps(lines, warnings, addresses.distinct())
+    /** The steps of a multicall's [items], which are its calls in order: one step per call, and an empty multicall as its own line. */
+    private fun multicall(call: StepCall, items: List<StepValue>): Step {
+        if (items.isEmpty()) return Step.Line("No calls: the router does nothing")
+        return Step.Batch.each(items) { _, item -> callStep(call, item.bytes()) }
     }
 
-    /** The steps of one call inside a multicall: its selector names it, and its arguments are read with the layout it names. */
-    private fun callSteps(call: StepCall, input: ByteArray): CallSteps {
+    /** The step of one call inside a multicall: its selector names it, and its arguments are read with the layout it names. */
+    private fun callStep(call: StepCall, input: ByteArray): Step {
         if (input.size < SELECTOR_BYTES) return unreadable("0x", input)
         val selector = "0x" + input.copyOf(SELECTOR_BYTES).toHex()
         // A multicall inside a multicall has no real transaction behind it, so it is shown as raw input.
@@ -138,18 +129,18 @@ internal object SwapRouterSteps {
     private fun decode(input: ByteArray, layout: List<WhitelistParam>): List<DecodedParam>? =
         (AbiDecoder.decode(input, layout) as? CallDecode.Ok)?.params
 
-    private fun unknown(selector: String, input: ByteArray): CallSteps = CallSteps(
-        listOf("Unknown router call $selector: raw input 0x${input.toHex()}"),
+    private fun unknown(selector: String, input: ByteArray): Step = Step.Line(
+        "Unknown router call $selector: raw input 0x${input.toHex()}",
         listOf("Lensly cannot read router call $selector in this multicall. Its raw input is under Details."),
     )
 
-    private fun unreadable(selector: String, input: ByteArray): CallSteps = CallSteps(
-        listOf("Router call $selector could not be read: raw input 0x${input.toHex()}"),
+    private fun unreadable(selector: String, input: ByteArray): Step = Step.Line(
+        "Router call $selector could not be read: raw input 0x${input.toHex()}",
         listOf("Lensly cannot read the input of router call $selector. Its raw input is under Details."),
     )
 
     /** A swap through one pool: the struct is (tokenIn, tokenOut, fee, recipient, amount, limit, sqrtPriceLimitX96). */
-    private fun singlePool(c: StepCall, exactIn: Boolean): CallSteps? {
+    private fun singlePool(c: StepCall, exactIn: Boolean): Step? {
         val p = c.items(0)
         if (p[6].word().signum() != 0) return null
         // A pool fee is a uint24, so a larger value is not a fee the pool can have.
@@ -160,7 +151,7 @@ internal object SwapRouterSteps {
     }
 
     /** A swap through a path of pools: the struct is (path, recipient, amount, limit). An exact-output path lists its output first. */
-    private fun multiHop(c: StepCall, exactIn: Boolean): CallSteps? {
+    private fun multiHop(c: StepCall, exactIn: Boolean): Step? {
         val p = c.items(0)
         val route = v3Route(p[0].bytes()) ?: return null
         val trade = if (exactIn) route else route.reversed()
@@ -171,7 +162,7 @@ internal object SwapRouterSteps {
      * One swap, as the signer reads it: an exact input is spent for at least its minimum, and an exact output is bought for at most its
      * maximum. An exact input of zero spends the balance the router holds.
      */
-    private fun swap(c: StepCall, route: Route, recipient: String, amount: BigInteger, limit: BigInteger, exactIn: Boolean): CallSteps {
+    private fun swap(c: StepCall, route: Route, recipient: String, amount: BigInteger, limit: BigInteger, exactIn: Boolean): Step {
         val tokenIn = route.tokens.first()
         val tokenOut = route.tokens.last()
         val sentence = if (exactIn) {
@@ -190,7 +181,7 @@ internal object SwapRouterSteps {
         // pool instead. An exact output pays pool to pool, so its hops never pass through the router.
         if (exactIn && WETH_MAINNET in route.tokens.drop(1).dropLast(1)) c.wrapEthInstead(WETH_MAINNET, strands = true)
         c.keepInRouter(tokenOut, recipient)
-        return CallSteps(c.paying("$sentence ${via(c, V3, route)}$to", "pays the swap output to", recipient))
+        return c.paying("$sentence ${via(c, V3, route)}$to", "pays the swap output to", recipient)
     }
 
     /**
@@ -203,7 +194,7 @@ internal object SwapRouterSteps {
     }
 
     /** Unwraps all the WETH the router holds, if at least the minimum, and sends the ETH to [recipient] less any [fee]. A null [recipient] is the message sender. */
-    private fun unwrapWeth(c: StepCall, minimum: BigInteger, recipient: String?, fee: Fee? = null): CallSteps {
+    private fun unwrapWeth(c: StepCall, minimum: BigInteger, recipient: String?, fee: Fee? = null): Step {
         val least = if (minimum.signum() == 0) "" else " (at least ${c.wrappedAmount(minimum)})"
         if (recipient != c.contract) c.emptyRouterOf(WETH_MAINNET)
         val to = recipient?.let(c::who) ?: c.callerName
@@ -212,7 +203,7 @@ internal object SwapRouterSteps {
     }
 
     /** Sends all [token] the router holds to [recipient] less any [fee], if at least the minimum. A null [recipient] is the message sender. */
-    private fun sweepToken(c: StepCall, token: String, minimum: BigInteger, recipient: String?, fee: Fee? = null): CallSteps {
+    private fun sweepToken(c: StepCall, token: String, minimum: BigInteger, recipient: String?, fee: Fee? = null): Step {
         val least = if (minimum.signum() == 0) "" else " (at least ${c.amount(minimum, token)})"
         if (recipient != c.contract) c.emptyRouterOf(token)
         val to = recipient?.let(c::who) ?: c.callerName
@@ -223,21 +214,19 @@ internal object SwapRouterSteps {
     private fun feeText(c: StepCall, fee: Fee?): String = fee?.let { ", less a ${percentOf(it.bips)} fee for ${c.who(it.recipient)}" }.orEmpty()
 
     /** The steps of a call that pays [recipient] and any [fee] recipient. The router takes a given address as it is: no flag is mapped. */
-    private fun payout(c: StepCall, line: String, what: String, recipient: String?, fee: Fee?): CallSteps {
+    private fun payout(c: StepCall, line: String, what: String, recipient: String?, fee: Fee?): Step {
         val main = if (recipient == null) c.paying(line, what, MSG_SENDER) else c.payingAddress(line, what, recipient)
-        val fees = fee?.let { c.payingAddress(line, FEE_TO, it.recipient) } ?: return CallSteps(main)
-        return CallSteps(Step.Line(main.text, main.warnings + fees.warnings, (main.addresses + fees.addresses).distinct()))
+        val fees = fee?.let { c.payingAddress(line, FEE_TO, it.recipient) } ?: return main
+        return Step.Line(main.text, main.warnings + fees.warnings, (main.addresses + fees.addresses).distinct())
     }
 
     /** Sends all the native coin the router holds to the message sender. */
-    private fun refund(c: StepCall): CallSteps {
+    private fun refund(c: StepCall): Step {
         c.emptyRouterOf(NATIVE_COIN)
-        return CallSteps(
-            c.paying(
-                "Refund all ${c.network.nativeSymbol} the router holds to ${c.callerName}",
-                "refunds the router's ${c.network.nativeSymbol} to",
-                MSG_SENDER,
-            ),
+        return c.paying(
+            "Refund all ${c.network.nativeSymbol} the router holds to ${c.callerName}",
+            "refunds the router's ${c.network.nativeSymbol} to",
+            MSG_SENDER,
         )
     }
 
