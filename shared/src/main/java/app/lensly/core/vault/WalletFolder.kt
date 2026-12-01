@@ -27,8 +27,9 @@ import javax.crypto.SecretKey
  * || AES-GCM_folder(inner)`. The key id is random and names no wallet. Deleting the Keystore key makes the file unreadable, even with the
  * Vault Key, so a shred does not depend on the storage erasing old bytes. Every folder has a key. An unused slot's inner layer is random
  * bytes sealed under its own key, so every outer layer opens and the keys do not show which folders hold wallets.
+ * Used by :vault's tests.
  */
-internal object WalletFolder {
+object WalletFolder {
     /** The record of the wallet's kind, name and creation time. */
     const val META = "meta"
 

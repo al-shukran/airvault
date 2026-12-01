@@ -16,6 +16,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.test.core.app.ApplicationProvider
 import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
@@ -59,7 +60,7 @@ class FirstSyncNavigationTest {
     private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), clock, KDF) }
     private val context: Context get() = ApplicationProvider.getApplicationContext()
     private val database by lazy { LumioDatabase.open(context, File(tmp.root, "lumio.db")) }
-    private val gate by lazy { VaultGate(vault, attach = { LumioVault(it, database) }) }
+    private val gate by lazy { testVaultGate(vault, attach = { LumioVault(it, database) }) }
     private val draft = PairDraft()
     private lateinit var nav: NavHostController
     private lateinit var walletId: String

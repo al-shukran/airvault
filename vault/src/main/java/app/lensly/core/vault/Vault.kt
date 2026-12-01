@@ -2471,6 +2471,22 @@ private fun repairPhotoFolders(layout: VaultLayout) {
     }
 }
 
+/**
+ * Shreds the files of the other side's photo folder that the folder of [side] holds no file of the same name for. The cover saves every
+ * photo twice under one name, so a vault that never had a Duress Password holds a twin of each of its photos. After a promotion the old
+ * vault's folder is the twin folder, and a file there without a twin was deleted from the promoted vault's gallery, which a never-promoted
+ * vault does not show. The rest stay: no key opens them. The listing runs on the thread that seals the cover's photos (see
+ * [PhotoStore.whileNoSaveRuns]), so a photo saved meanwhile keeps its twin and a file half written is not listed. The shredding runs after it.
+ */
+internal fun shredTwinlessPhotos(layout: VaultLayout, side: Int, shred: (File) -> Unit = ::shredPhotoFile) {
+    val twinless = PhotoStore.whileNoSaveRuns {
+        val kept = layout.photoDir(side).list().orEmpty().toSet()
+        layout.photoDir(1 - side).listFiles().orEmpty().filter { it.name !in kept }
+    }
+    // Outside the sealer: a new photo has a new name, so none of these files gains a twin, and the vault's lock is not held while a video seals.
+    twinless.forEach(shred)
+}
+
 internal fun shredPhotoFile(file: File) {
     overwriteFiles(file)
     file.deleteRecursively()

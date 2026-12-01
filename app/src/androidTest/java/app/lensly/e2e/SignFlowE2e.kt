@@ -25,6 +25,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.lensly.app.VaultGate
 import app.lensly.app.WalletApp
 import app.lensly.app.WalletStore
+import app.lensly.app.testVaultGate
 import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.UrScanner
 import app.lensly.core.vault.CreateResult
@@ -117,7 +118,7 @@ internal class SignRouteDriver(
 
     /** Shows the route for the wallet, and reads back the view model it made. */
     fun open() {
-        val gate = VaultGate(vault)
+        val gate = testVaultGate(vault)
         gate.adopt(wallet.session, gate.unlockEpoch())
         checkScannable(frames.first())
         // The route makes its own view model. Reading it back under the route's own key observes the step the real screens are on.

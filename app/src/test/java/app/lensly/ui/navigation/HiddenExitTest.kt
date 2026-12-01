@@ -8,6 +8,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultHeader
@@ -38,7 +39,7 @@ class HiddenExitTest {
     fun leavingTheHiddenAreaKeepsTheDraftScreenAliveThroughItsFade() {
         val context = RuntimeEnvironment.getApplication()
         writeVaultOnDisk(context)
-        val gate = VaultGate(Vault(context))
+        val gate = testVaultGate(Vault(context))
 
         lateinit var nav: NavHostController
         compose.setContent {

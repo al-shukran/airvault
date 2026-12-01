@@ -538,16 +538,3 @@ private inline fun <T> keystore(message: String, block: () -> T): T = try {
 } catch (e: IOException) {
     throw VaultException(message, e)
 }
-
-/** Runs a Keystore call on a path that must not fail: a Keystore error gives null. */
-internal inline fun <T> keystoreOrNull(block: () -> T): T? = try {
-    block()
-} catch (e: GeneralSecurityException) {
-    null
-} catch (e: ProviderException) {
-    null
-} catch (e: IOException) {
-    null
-} catch (e: VaultException) {
-    null
-}

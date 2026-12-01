@@ -1,6 +1,7 @@
 package app.lumio
 
 import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.DuressResult
 import app.lensly.core.vault.FakeClock
@@ -61,7 +62,7 @@ class DuressUnlockClearsRealRowsTest {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), clock, KdfParams(memoryKiB = 8 * 1024, iterations = 1))
         assertEquals(CreateResult.Created, vault.create(REAL.toCharArray()))
         val real = unlocked(vault.unlock(REAL.toCharArray()))
-        val gate = VaultGate(vault)
+        val gate = testVaultGate(vault)
         gate.adopt(real, gate.unlockEpoch())
         // The decoy that the promotion makes the vault has rows of its own, which the real vault's purge must leave alone.
         val seedDatabase = LumioDatabase.open(app, lumioDatabaseFile(VaultLayout.of(app)))

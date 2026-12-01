@@ -1101,7 +1101,7 @@ stretch_case "a KeyOnly named in a string template" "KeyOnly is named in a strin
     '' '    private fun describeGate(k: ByteArray, s: Int): String = "${OpenGate.KeyOnly(k, s)}"' ''
 
 # The real vault, and variants of it. Each variant injects one bypass the guard must reject; the anchors must each occur once.
-python3 -I - "$root/shared/src/main/java/app/lensly/core/vault/Vault.kt" "$work/mutants" <<'PY'
+python3 -I - "$root/vault/src/main/java/app/lensly/core/vault/Vault.kt" "$work/mutants" <<'PY'
 import pathlib
 import sys
 

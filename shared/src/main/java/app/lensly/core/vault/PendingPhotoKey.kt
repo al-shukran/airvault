@@ -125,6 +125,6 @@ internal fun ensurePendingPhotoKey(context: Context) {
     PendingPhotoKey.ensure(VaultLayout.of(context), AndroidKeystoreBackend(context.applicationContext))
 }
 
-/** [PendingPhotoKey.read] for the app's vault folder and Keystore. The caller zeroes the result. */
-internal fun readPendingPhotoKey(context: Context): ByteArray? =
+/** [PendingPhotoKey.read] for the app's vault folder and Keystore. The caller zeroes the result. Used by :vault. */
+fun readPendingPhotoKey(context: Context): ByteArray? =
     PendingPhotoKey.read(VaultLayout.of(context), AndroidKeystoreBackend(context.applicationContext))

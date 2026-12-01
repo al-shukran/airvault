@@ -18,11 +18,11 @@
 #   lumio/src/main/java/app/lumio/evm/
 #
 # Each entry is "<path> # <reason>", with the reason on the same line.
-shared/src/main/java/app/lensly/core/vault/Vault.kt # the vault itself: owns the entry points and drives the failure store
-shared/src/main/java/app/lensly/core/vault/BiometricUnlock.kt # unlocks with the vault key that the biometric key releases
-shared/src/main/java/app/lensly/ui/navigation/GalleryGate.kt # the gallery's password gate: unlocks with the password the owner types
-shared/src/main/java/app/lensly/ui/navigation/HiddenArea.kt # the hidden area's password gate: unlocks with the password the owner types
-shared/src/main/java/app/lensly/ui/flow/AppPasswordCheck.kt # the App Password check that the owner's flows share: verifies the password
+vault/src/main/java/app/lensly/core/vault/Vault.kt # the vault itself: owns the entry points and drives the failure store
+vault/src/main/java/app/lensly/core/vault/BiometricUnlock.kt # unlocks with the vault key that the biometric key releases
+vault/src/main/java/app/lensly/ui/navigation/GalleryGate.kt # the gallery's password gate: unlocks with the password the owner types
+vault/src/main/java/app/lensly/ui/navigation/HiddenArea.kt # the hidden area's password gate: unlocks with the password the owner types
+vault/src/main/java/app/lensly/ui/flow/AppPasswordCheck.kt # the App Password check that the owner's flows share: verifies the password
 app/src/main/java/app/lensly/ui/flow/VaultShredPorts.kt # the owner's Shred flow: wipes the vault after the App Password is checked
 app/src/main/java/app/lensly/ui/navigation/FailureCapRoutes.kt # the failure limits screen behind the App Password: saves the cap and erase count
 lumio/src/main/java/app/lumio/LumioReset.kt # the Lumio reset: wipes the vault when the owner asks for a reset

@@ -4,7 +4,7 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
-import app.lensly.app.CoverApplication
+import app.lensly.app.VaultApplication
 import app.lensly.app.EntryGestureHolder
 import app.lensly.app.EntryGestureStore
 import app.lensly.app.SessionAttachment
@@ -77,7 +77,7 @@ import okhttp3.OkHttpClient
  * material. Its vault is the App Password gate, and it keeps no wallet secret. The Bitcoin data path is one scheduler over the Esplora providers,
  * one scan queue and one scan runner, all shared by every screen.
  */
-class LumioApp : Application(), CoverApplication {
+class LumioApp : Application(), VaultApplication {
     override val vaultGate: VaultGate by lazy { VaultGate(this, onErased = ::onVaultErased, attach = ::openVault) }
     override val entryGestureHolder: EntryGestureHolder by lazy { EntryGestureHolder(EntryGestureStore.open(this)) }
 

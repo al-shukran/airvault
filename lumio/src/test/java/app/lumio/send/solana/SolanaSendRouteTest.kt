@@ -16,6 +16,7 @@ import app.airvault.core.model.AccountId
 import app.lensly.app.VaultGate
 import app.lensly.app.export.PairingCodec
 import app.lensly.app.export.PairingPayload
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
@@ -193,7 +194,7 @@ class SolanaSendRouteTest {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), clock, KDF)
         return runBlocking {
             assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
-            val gate = VaultGate(vault)
+            val gate = testVaultGate(vault)
             val session = unlocked(vault.unlock(OPENER.toCharArray()))
             gate.adopt(session, gate.unlockEpoch())
             val payload = PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Main"), PairFixtures.solanaAccount(0, "Solana 0")))

@@ -13,6 +13,7 @@ import app.lensly.app.SessionReads
 import app.lensly.app.VaultGate
 import app.lensly.app.WalletApp
 import app.lensly.app.WalletStore
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
@@ -54,7 +55,7 @@ class InstalledAppRoutesTest {
     fun openVault() {
         val session = VaultSession(VaultLayout(tmp.root), keys, key.copyOf())
         store = WalletStore(session)
-        gate = VaultGate(Vault(VaultLayout(tmp.root), keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))) { SessionReads(it) }
+        gate = testVaultGate(Vault(VaultLayout(tmp.root), keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))) { SessionReads(it) }
         assertTrue(gate.adopt(session, gate.unlockEpoch()))
     }
 

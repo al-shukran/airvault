@@ -48,7 +48,7 @@ class WipeGestureTest {
         prefs = RuntimeEnvironment.getApplication().getSharedPreferences(EntryGestureStore.FILE, Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
         vault = Vault(VaultLayout(File(tmp.root, "vault")), keys, clock, KDF)
-        gate = VaultGate(vault)
+        gate = testVaultGate(vault)
         gestures = EntryGestureHolder(EntryGestureStore(prefs))
     }
 

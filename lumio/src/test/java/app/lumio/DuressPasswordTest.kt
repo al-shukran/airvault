@@ -1,6 +1,7 @@
 package app.lumio
 
 import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
@@ -66,7 +67,7 @@ class DuressPasswordTest {
             return memory.folderKey(keyId)
         }
     }
-    private val gate: VaultGate by lazy { VaultGate(vault) }
+    private val gate: VaultGate by lazy { testVaultGate(vault) }
 
     @Test
     fun theDuressPasswordOpensAnEmptyLumioAndTheAppPasswordOpensTheWallets() = runBlocking {

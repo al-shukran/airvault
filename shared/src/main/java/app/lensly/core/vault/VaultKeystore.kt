@@ -54,8 +54,9 @@ import javax.crypto.spec.PSource
  * - `k6`: RSA-2048 key pair. It seals the Vault Key for Lumio's biometric unlock (see [BiometricUnlock]). Sealing uses the public
  *   half in software, so it needs no prompt. Unsealing uses the private half, and each use needs a strong biometric. A new
  *   enrollment invalidates the key.
+ * Used by :vault.
  */
-internal object VaultKeystore {
+object VaultKeystore {
     const val HARDWARE_KEY_ALIAS = "k1"
 
     /** How long one device authentication lets the hardware key be used. A later use asks for one again. */
@@ -164,8 +165,8 @@ internal object VaultKeystore {
         return biometricCipher(Cipher.ENCRYPT_MODE, publicKey).doFinal(plain)
     }
 
-    /** The cipher that seals and unseals biometric unlock. It is initialized for [mode] with [key]. */
-    internal fun biometricCipher(mode: Int, key: Key): Cipher =
+    /** The cipher that seals and unseals biometric unlock. It is initialized for [mode] with [key]. Used by :vault. */
+    fun biometricCipher(mode: Int, key: Key): Cipher =
         Cipher.getInstance(BIOMETRIC_TRANSFORMATION).apply { init(mode, key, BIOMETRIC_OAEP) }
 
     /** The private half of the biometric key, which unseals the file. Throws if it has been removed. */

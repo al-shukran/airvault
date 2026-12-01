@@ -3,6 +3,7 @@ package app.lensly.ui.flow
 import app.lensly.app.AppSettings
 import app.lensly.app.DecoyVault
 import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.DuressResult
 import app.lensly.core.vault.FailureDelay
@@ -49,7 +50,7 @@ class DuressPasswordCheckTest {
     fun setUp() {
         layout = VaultLayout(File(tmp.root, "vault"))
         vault = Vault(layout, keys, clock, KDF)
-        gate = VaultGate(vault)
+        gate = testVaultGate(vault)
         runBlocking {
             assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
             val real = (vault.unlock(APP.toCharArray()) as UnlockResult.Unlocked).session

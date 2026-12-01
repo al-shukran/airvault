@@ -1,5 +1,8 @@
 package app.lensly.ui.navigation
 
+/** Idle time in the hidden area after which Lensly's vault locks. It is the timeout of [LockPolicy.LENSLY]. */
+const val INACTIVITY_LOCK_MS = 2 * 60 * 1000L
+
 /**
  * When the cover locks without the owner asking. [LENSLY] is the policy Lensly has always had: every stop of the app locks the
  * vault, and two minutes without a touch in the hidden area lock it. Lumio builds its own from its settings.

@@ -1,6 +1,7 @@
 package app.lensly.core.vault
 
 import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.ui.flow.BiometricEnableAppPorts
 import app.lensly.ui.flow.BiometricEnableFlow
 import app.lensly.ui.flow.BiometricEnableOutcome
@@ -318,7 +319,7 @@ class BiometricUnlockTest {
 
     @Test
     fun aWrongAppPasswordSealsNothing() {
-        val gate = VaultGate(vault)
+        val gate = testVaultGate(vault)
         assertTrue(gate.adopt(openApp(), gate.unlockEpoch()))
         val flow = BiometricEnableFlow(BiometricEnableAppPorts(gate, unlock))
 
@@ -331,7 +332,7 @@ class BiometricUnlockTest {
 
     @Test
     fun theRightAppPasswordThenRunsThePromptAndTurnsItOn() {
-        val gate = VaultGate(vault)
+        val gate = testVaultGate(vault)
         assertTrue(gate.adopt(openApp(), gate.unlockEpoch()))
         val flow = BiometricEnableFlow(BiometricEnableAppPorts(gate, unlock))
 

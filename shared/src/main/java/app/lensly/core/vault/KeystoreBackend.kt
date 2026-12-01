@@ -1,6 +1,7 @@
 package app.lensly.core.vault
 
 import android.content.Context
+import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.ProviderException
 import javax.crypto.SecretKey
@@ -128,14 +129,28 @@ internal inline fun <T> keystoreCall(block: () -> T): T = try {
     throw VaultException("The Keystore could not complete a key operation.", e)
 }
 
+/** Runs a Keystore call on a path that must not fail: a Keystore error gives null. Used by :vault. */
+inline fun <T> keystoreOrNull(block: () -> T): T? = try {
+    block()
+} catch (e: GeneralSecurityException) {
+    null
+} catch (e: ProviderException) {
+    null
+} catch (e: IOException) {
+    null
+} catch (e: VaultException) {
+    null
+}
+
 /** The app's Keystore, for the callers outside this package that need one, such as the registry store. */
 fun androidKeystore(context: Context): KeystoreBackend = AndroidKeystoreBackend(context.applicationContext)
 
 /**
  * The app's backend: the non-exportable keys in the Android Keystore, through [VaultKeystore]. [hardwareKeyUserAuth] is true in the
  * app; only [app.lensly.core.vault.instrumentedVault] passes false.
+ * Used by :vault.
  */
-internal class AndroidKeystoreBackend(
+class AndroidKeystoreBackend(
     private val context: Context,
     private val hardwareKeyUserAuth: Boolean = true,
 ) : KeystoreBackend {

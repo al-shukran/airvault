@@ -160,8 +160,9 @@ class VaultLayout(
 /**
  * A public key whose private half is thrown away, in the place of a key file that no key of its own has filled yet. It is made as a real
  * key is, since uniform random bytes differ from one in the top bit of the last byte, which an X25519 public key never sets.
+ * Used by :vault.
  */
-internal fun placeholderPhotoKey(): ByteArray {
+fun placeholderPhotoKey(): ByteArray {
     val privateKey = MediaEnvelope.newPrivateKey()
     try {
         return MediaEnvelope.publicKeyOf(privateKey)
@@ -175,8 +176,9 @@ internal fun placeholderPhotoKey(): ByteArray {
  * (0 or 1) picks the vault's section of the wallet pad and its photo folder, and stays with the vault for good: when a Duress Password
  * promotes the Decoy Vault, the decoy keeps its side and becomes the real vault there, so no photo or pad data moves. A vault's decoy
  * sits on the other side. Roles 1 and 2 are the first real vault and its decoy.
+ * Used by :vault.
  */
-internal object VaultRole {
+object VaultRole {
     const val REAL_SIDE_0: Byte = 1
     const val DECOY_SIDE_1: Byte = 2
     const val REAL_SIDE_1: Byte = 3
@@ -199,8 +201,9 @@ internal object VaultRole {
 /**
  * The vault format version. `header.bin` and `unlock.bin` both hold it after their magic, and the slot key label names it (see [Vault]).
  * A vault with a file of any other version is unverifiable, so an unlock erases it, and nothing is migrated (see [VaultFormatChangedException]).
+ * Used by :vault.
  */
-internal const val VAULT_FORMAT_VERSION: Byte = 5
+const val VAULT_FORMAT_VERSION: Byte = 5
 
 /**
  * Contents of `unlock.bin`, which holds one slot for the real vault and one for the decoy vault that a Duress Password
@@ -210,8 +213,9 @@ internal const val VAULT_FORMAT_VERSION: Byte = 5
  * its own slot by that tag, so it never needs to open the other slot to know which one is its own. While no Duress
  * Password is set, the decoy slot is random bytes of the same length. The slots are written in random order, so the
  * file shows neither which slot is the real one nor whether a decoy exists.
+ * Used by :vault.
  */
-internal object VaultKeyFile {
+object VaultKeyFile {
     private val MAGIC = "LNVK".toByteArray(Charsets.US_ASCII)
     private const val VERSION: Byte = VAULT_FORMAT_VERSION
     private const val PREFIX_BYTES = 4 + 1

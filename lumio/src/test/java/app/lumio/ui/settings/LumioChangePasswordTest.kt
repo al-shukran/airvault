@@ -1,6 +1,7 @@
 package app.lumio.ui.settings
 
 import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
@@ -31,7 +32,7 @@ class LumioChangePasswordTest {
     private val clock = FakeClock()
     // Lazy, because the rule creates the temporary folder only after the test instance is built.
     private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), clock, KDF) }
-    private val gate by lazy { VaultGate(vault) }
+    private val gate by lazy { testVaultGate(vault) }
 
     @Test
     fun aPasswordChangeKeepsTheRecordsAndTheOldPasswordStopsWorking() = runBlocking {

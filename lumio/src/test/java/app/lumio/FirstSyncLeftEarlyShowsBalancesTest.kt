@@ -16,6 +16,7 @@ import androidx.navigation.navArgument
 import androidx.test.core.app.ApplicationProvider
 import android.os.Looper
 import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
@@ -71,7 +72,7 @@ class FirstSyncLeftEarlyShowsBalancesTest {
     private val clock = FakeClock()
     private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), clock, KDF) }
     private val database by lazy { LumioDatabase.open(context, File(tmp.root, "lumio.db")) }
-    private val vaultGate by lazy { VaultGate(vault, attach = { LumioVault(it, database) }) }
+    private val vaultGate by lazy { testVaultGate(vault, attach = { LumioVault(it, database) }) }
     private val draft = PairDraft()
     private lateinit var nav: NavHostController
 

@@ -6,6 +6,7 @@ import app.lensly.app.DecoyVault
 import app.lensly.app.EntryGestureHolder
 import app.lensly.app.EntryGestureStore
 import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.DuressResult
 import app.lensly.core.vault.FakeClock
@@ -55,7 +56,7 @@ class EntryGestureChangePortsTest {
         gestures = EntryGestureHolder(store)
 
         vault = Vault(VaultLayout(File(tmp.root, "vault")), MemoryKeystore(), clock, KDF)
-        gate = VaultGate(vault)
+        gate = testVaultGate(vault)
         runBlocking {
             assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
             val real = open(APP)

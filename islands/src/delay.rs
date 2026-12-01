@@ -3,7 +3,7 @@
 //! and passes them as plain integers (`from_longs`, through `jni`); this file decides. Every sum and difference saturates, so no input
 //! panics and no arithmetic wraps. A clock change can keep or lengthen a wait, and it never shortens one.
 //!
-//! The constants are the ones `FailureDelay` in shared/src/main/java/app/lensly/core/vault/FailureDelay.kt names.
+//! The constants are the ones `FailureDelay` in vault/src/main/java/app/lensly/core/vault/FailureDelay.kt names.
 #![forbid(unsafe_code)]
 
 /// The first wait after one wrong try, in milliseconds. Each further wrong try doubles it, up to the cap.

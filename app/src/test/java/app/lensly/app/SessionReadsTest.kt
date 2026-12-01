@@ -67,7 +67,7 @@ class SessionReadsTest {
 
     @Test
     fun lockingTheHolderDropsTheKeptReads() {
-        val gate = VaultGate(Vault(VaultLayout(tmp.root), keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))) { SessionReads(it) }
+        val gate = testVaultGate(Vault(VaultLayout(tmp.root), keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))) { SessionReads(it) }
         val epoch = gate.unlockEpoch()
         assertTrue(gate.adopt(VaultSession(VaultLayout(tmp.root), keys, key.copyOf()), epoch))
         assertNotNull(gate.sessionReads(), "An open session has its reads.")
@@ -134,7 +134,7 @@ class SessionReadsTest {
     @Test
     fun lockingWipesTheKeptEthereumView() {
         val id = newWallet("FIRST")
-        val gate = VaultGate(Vault(VaultLayout(tmp.root), keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))) { SessionReads(it) }
+        val gate = testVaultGate(Vault(VaultLayout(tmp.root), keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))) { SessionReads(it) }
         val epoch = gate.unlockEpoch()
         assertTrue(gate.adopt(VaultSession(VaultLayout(tmp.root), keys, key.copyOf()), epoch))
         val reads = requireNotNull(gate.sessionReads())
