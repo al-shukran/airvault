@@ -1,5 +1,6 @@
 package app.airvault.chains.algorand.signer
 
+import app.airvault.chains.algorand.AlgoTxn
 import app.airvault.chains.algorand.AssetTransfer
 import app.airvault.chains.algorand.Payment
 import app.lensly.core.algorand.AlgoTxnEncoder
@@ -85,11 +86,48 @@ fun AlgorandRequestReview.signedFields(): List<AlgoSignedField> = buildList {
 }
 
 /**
+ * The msgpack key [AlgoTxnEncoder] writes this value under, in an asset transfer when [assetTransfer] is true and in a payment otherwise. The
+ * `when` is exhaustive, so a new kind of signed value does not compile until it names its key.
+ */
+internal fun AlgoSignedField.key(assetTransfer: Boolean): String = when (this) {
+    is AlgoSignedField.Type -> "type"
+    is AlgoSignedField.Sender -> "snd"
+    is AlgoSignedField.Fee -> "fee"
+    is AlgoSignedField.FirstValid -> "fv"
+    is AlgoSignedField.LastValid -> "lv"
+    is AlgoSignedField.GenesisId -> "gen"
+    is AlgoSignedField.GenesisHash -> "gh"
+    is AlgoSignedField.Lease -> "lx"
+    is AlgoSignedField.Group -> "grp"
+    is AlgoSignedField.Note -> "note"
+    is AlgoSignedField.Receiver -> if (assetTransfer) "arcv" else "rcv"
+    is AlgoSignedField.Amount -> if (assetTransfer) "aamt" else "amt"
+    is AlgoSignedField.AssetId -> "xaid"
+    is AlgoSignedField.CloseTo -> if (assetTransfer) "aclose" else "close"
+}
+
+/**
+ * The fields of this list that the signed bytes carry: those whose key [AlgoTxnEncoder] writes for the transaction [AlgoSigned] builds from
+ * this list, so a zero fee or an empty note, which the canonical encoding leaves out, is not among them. Every key the encoding writes is the
+ * key of one of these fields.
+ */
+internal fun List<AlgoSignedField>.written(): List<AlgoSignedField> {
+    val txn = AlgoSigned(this).txn
+    val keys = AlgoTxnEncoder.writtenKeys(txn)
+    val written = filter { it.key(txn is AssetTransfer) in keys }
+    check(written.mapTo(HashSet()) { it.key(txn is AssetTransfer) } == keys) { "a key the encoding writes is no signed field's key" }
+    return written
+}
+
+/**
  * What an Algorand signature hashes, built from [fields] and nothing else: the canonical msgpack of the transaction they spell out. A field
  * that is missing or repeated is refused, and so is an asset ID on a payment, so no value reaches the signature unless it is one of [fields].
  */
 class AlgoSigned(fields: List<AlgoSignedField>) {
-    /** The canonical msgpack of the transaction. An account signs it after the "TX" tag. */
+    /** The transaction [fields] spell out, and nothing else. */
+    val txn: AlgoTxn
+
+    /** The canonical msgpack of [txn]. An account signs it after the "TX" tag. */
     val bytes: ByteArray
 
     init {
@@ -107,44 +145,44 @@ class AlgoSigned(fields: List<AlgoSignedField>) {
         val receiver = fields.one<AlgoSignedField.Receiver>().address
         val amount = fields.one<AlgoSignedField.Amount>().units
         val closeTo = fields.one<AlgoSignedField.CloseTo>().address
-        bytes = if (type.assetTransfer) {
-            AlgoTxnEncoder.encodeAssetTransfer(
-                AssetTransfer(
-                    sender = sender,
-                    fee = fee,
-                    firstValid = firstValid,
-                    lastValid = lastValid,
-                    genesisId = genesisId,
-                    genesisHash = genesisHash,
-                    note = note,
-                    lease = lease,
-                    group = group,
-                    rekeyTo = null,
-                    assetId = fields.one<AlgoSignedField.AssetId>().id,
-                    amount = amount,
-                    receiver = receiver,
-                    closeTo = closeTo,
-                    assetSender = null,
-                ),
+        txn = if (type.assetTransfer) {
+            AssetTransfer(
+                sender = sender,
+                fee = fee,
+                firstValid = firstValid,
+                lastValid = lastValid,
+                genesisId = genesisId,
+                genesisHash = genesisHash,
+                note = note,
+                lease = lease,
+                group = group,
+                rekeyTo = null,
+                assetId = fields.one<AlgoSignedField.AssetId>().id,
+                amount = amount,
+                receiver = receiver,
+                closeTo = closeTo,
+                assetSender = null,
             )
         } else {
-            AlgoTxnEncoder.encodePayment(
-                Payment(
-                    sender = sender,
-                    fee = fee,
-                    firstValid = firstValid,
-                    lastValid = lastValid,
-                    genesisId = genesisId,
-                    genesisHash = genesisHash,
-                    note = note,
-                    lease = lease,
-                    group = group,
-                    rekeyTo = null,
-                    receiver = receiver,
-                    amount = amount,
-                    closeTo = closeTo,
-                ),
+            Payment(
+                sender = sender,
+                fee = fee,
+                firstValid = firstValid,
+                lastValid = lastValid,
+                genesisId = genesisId,
+                genesisHash = genesisHash,
+                note = note,
+                lease = lease,
+                group = group,
+                rekeyTo = null,
+                receiver = receiver,
+                amount = amount,
+                closeTo = closeTo,
             )
+        }
+        bytes = when (val t = txn) {
+            is Payment -> AlgoTxnEncoder.encodePayment(t)
+            is AssetTransfer -> AlgoTxnEncoder.encodeAssetTransfer(t)
         }
     }
 }
