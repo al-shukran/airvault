@@ -128,14 +128,14 @@ class UniversalRouterStepsTest {
 
         assertEquals(
             listOf(
-                "Approve the Universal Router to spend USDC amount unlimited until 2026-11-29 00:27 UTC",
+                "Approve the Universal Router to spend USDC amount unlimited until 2026-11-29 00:27:41 UTC",
                 "Swap exactly 10,000 USDC for ≥ 4.491011881166149117 WETH via Uniswap v3 (0.05%), paid by you, kept in the router",
                 "Unwrap all WETH the router holds → ETH for you (at least 4.491011881166149117 WETH)",
             ),
             steps.lines,
         )
         assertEquals(
-            listOf("Unlimited approval: the Universal Router can spend all of your USDC until 2026-11-29 00:27 UTC"),
+            listOf("Unlimited approval: the Universal Router can spend all of your USDC until 2026-11-29 00:27:41 UTC"),
             steps.warnings,
         )
     }
@@ -180,7 +180,7 @@ class UniversalRouterStepsTest {
 
         assertEquals(
             listOf(
-                "Approve the Universal Router to spend 0xc8Fb 80fC … 8888 8888 amount 7756377918158211619 base units until 2026-11-16 05:46 UTC",
+                "Approve the Universal Router to spend 0xc8Fb 80fC … 8888 8888 amount 7756377918158211619 base units until 2026-11-16 05:46:59 UTC",
                 "Swap exactly 7756377918158211619 base units of 0xc8Fb 80fC … 8888 8888 for ≥ 0.000736805214329485 ETH via Uniswap v4 (0%)",
                 "Pay all 0xc8Fb 80fC … 8888 8888 the router owes from you to Uniswap v4 (at most 7756377918158211619 base units of 0xc8Fb 80fC … 8888 8888)",
                 "Take all ETH owed to the router from Uniswap v4 to you",
@@ -196,7 +196,7 @@ class UniversalRouterStepsTest {
         val steps = assertNotNull(stepsOf(StepVectors.UR_V2_V4, UR_V1_2))
 
         assertEquals(
-            "Approve 0x66a9 893c … e1dB A8Af to spend 0xc8Fb 80fC … 8888 8888 amount 7756377918158211619 base units until 2026-11-16 05:46 UTC",
+            "Approve 0x66a9 893c … e1dB A8Af to spend 0xc8Fb 80fC … 8888 8888 amount 7756377918158211619 base units until 2026-11-16 05:46:59 UTC",
             steps.lines[0],
         )
         assertTrue(steps.lines[1].startsWith("Unknown command 0x10: raw input 0x"), steps.lines[1])

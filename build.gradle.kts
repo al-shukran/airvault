@@ -71,8 +71,8 @@ gradle.projectsEvaluated {
 
 // FS-655: the vault is reached only through :vault-gate, and Lumio's through :lumio-gate. Checked like the chain rule above, on the
 // non-test configurations of every module: only :vault-gate and :lumio-gate may depend on :vault, only :lumio may depend on :lumio-gate
-// (its Reset wipes without a password), and :shared, :core:*, :chains:*, :abi and :tools:* may not depend on :vault-gate. Test source
-// sets are not checked: test setup builds real vaults.
+// (its Reset wipes without a password), neither gate may expose :vault through an api bucket, and :shared, :core:*, :chains:*, :abi and
+// :tools:* may not depend on :vault-gate. Test source sets are not checked: test setup builds real vaults.
 // Only the declaration configurations count (implementation, api, ...). The resolvable classpaths AGP derives, such as
 // debugAndroidTestCompileClasspath, also list a module's own testFixtures, which is not a dependency anyone declared.
 gradle.projectsEvaluated {
@@ -86,6 +86,10 @@ gradle.projectsEvaluated {
                     if (dependency.path == ":vault") {
                         check(module.path == ":vault-gate" || module.path == ":lumio-gate") {
                             "${module.path} ${configuration.name} depends on :vault: only :vault-gate and :lumio-gate may depend on the vault (FS-655)"
+                        }
+                        // A gate's api buckets (api, compileOnlyApi and variant buckets such as debugApi) would hand :vault to its users.
+                        check(!(configuration.name == "api" || configuration.name.endsWith("Api"))) {
+                            "${module.path} ${configuration.name} exposes :vault: a gate must use implementation so the vault stays off its users' classpath (FS-655)"
                         }
                     }
                     if (dependency.path == ":lumio-gate") {
@@ -127,6 +131,26 @@ subprojects {
             "org.bouncycastle:bcpkix-jdk18on:1.87",
             "com.google.guava:guava:33.8.0-jre",
         )
+    }
+}
+
+// FS-655 property 3b: an App Password is an OwnerPassword, whose private constructor only the in-app keyboard's taps reach. A private
+// constructor that a companion or a lambda calls gets a public synthetic twin in the bytecode, and Kotlin code that suppresses
+// INVISIBLE_REFERENCE compiles a call to that twin. Every Kotlin compilation therefore treats error suppression as an error, and refuses to
+// run when a build file has changed that or turned warnings off. Java cannot name a synthetic constructor. Reflection stays residual R1.
+subprojects {
+    tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask<*>>().configureEach {
+        val refuseErrorSuppression = "-Xwarning-level=ERROR_SUPPRESSION:error"
+        compilerOptions.freeCompilerArgs.add(refuseErrorSuppression)
+        val freeArgs = compilerOptions.freeCompilerArgs
+        val warningsOff = compilerOptions.suppressWarnings
+        val taskPath = path
+        doFirst {
+            val args = freeArgs.get().filter { "ERROR_SUPPRESSION" in it || it == "-nowarn" }
+            check(args == listOf(refuseErrorSuppression) && !warningsOff.get()) {
+                "$taskPath must compile with $refuseErrorSuppression and with warnings on (FS-655 property 3b); it has $args"
+            }
+        }
     }
 }
 

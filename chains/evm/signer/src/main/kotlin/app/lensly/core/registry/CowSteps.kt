@@ -52,7 +52,7 @@ internal object CowSteps {
 
     /**
      * The order a UID of [UID_BYTES] bytes names, as the line shows it: its digest shortened to its first and last 4 hex digits, its owner
-     * as [StepCall.who] names it, and its expiry, such as "0x1234…abcd for you, valid until 2026-11-29 00:27 UTC".
+     * as [StepCall.who] names it, and its expiry, such as "0x1234…abcd for you, valid until 2026-11-29 00:27:00 UTC".
      */
     internal fun orderText(call: StepCall, uid: ByteArray): String {
         require(uid.size == UID_BYTES) { "not an order UID" }
