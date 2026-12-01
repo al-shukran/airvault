@@ -139,10 +139,11 @@ How these relate to issue #660:
 
 ### Trusted Base
 
-The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds two entries of its own:
+The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds three entries of its own:
 
 - the JNI function table slots 171 and 203, which the JVM tests check through the export;
-- the Kotlin describers, which choose the router ops and the wording of the steps; they are tested, not proved.
+- the Kotlin describers, which choose the router ops and the wording of the steps; they are tested, not proved;
+- the router command-to-effect table (`StepCall.apply` over `RouterEffect`, `chains/evm/signer/src/main/kotlin/app/lensly/core/registry/RouterEffect.kt`), as a model of the named Uniswap contracts. Each branch cites the upstream file and lines it models at pinned commits: for SwapRouter02, Uniswap/swap-router-contracts v1.3.0 `c696aada49b33c8e764e6f0bd0a0a56bd8aa455f` (v1.1.0 `8fe4f086cee7c08f0bdb6ebe20c9ab615921c65f` has the same router contracts) and Uniswap/v3-periphery v1.3.0 `80f26c86c57b8a5e4b913f42844d4c8bd274d058` (v1.2.0 `42d7ed83c0608b210d89c1b9f115de682b3e6365` differs only in function visibility).
 
 ### Out of Scope
 
