@@ -133,7 +133,7 @@ private fun BtcReview.accounted(field: BtcSignedField, chain: ChainId): Accounte
             "Output ${field.output}",
             amount(field.sats),
             outputField(field.output, "amount"),
-            notes = if (field.address == null) listOf(NO_ADDRESS_NOTE) else emptyList(),
+            notes = if (field.paid is BtcOutputScript.Raw) listOf(NO_ADDRESS_NOTE) else emptyList(),
         ),
     )
     is BtcSignedField.OutputScript -> Accounted.Shown(Section.OUTPUTS, scriptRow(field, outputs[field.output], chain))
@@ -187,14 +187,17 @@ private fun BtcReview.facts(): List<ReviewRow> {
 }
 
 /**
- * The row of an output's script: the address the signed script pays, which the field carries, or the script itself when it pays no address.
- * The change note comes from the review's output, which says whether the output is the owner's own change.
+ * The row of an output's script: the address of a [BtcOutputScript.Paid] script, which encodes back to exactly the signed script, or the
+ * script itself. The change note comes from the review's output, which says whether the output is the owner's own change.
  */
-private fun scriptRow(field: BtcSignedField.OutputScript, output: BtcReviewOutput, chain: ChainId): ReviewRow {
-    val address = field.address
-    if (address == null) return ReviewRow("Script", DisplayValue.Text(scriptText(field.script.toByteArray())), outputField(output.index, "script"))
-    val change = if (output.isOwnChange) listOf("Your change, at change index ${output.changeIndex}") else emptyList()
-    return ReviewRow("Address", DisplayValue.Address(chain, address), outputField(output.index, "address"), notes = change)
+private fun scriptRow(field: BtcSignedField.OutputScript, output: BtcReviewOutput, chain: ChainId): ReviewRow = when (val paid = field.paid) {
+    is BtcOutputScript.Raw -> ReviewRow("Script", DisplayValue.Text(scriptText(paid.script.toByteArray())), outputField(output.index, "script"))
+    is BtcOutputScript.Paid -> ReviewRow(
+        "Address",
+        DisplayValue.Address(chain, paid.address),
+        outputField(output.index, "address"),
+        notes = if (output.isOwnChange) listOf("Your change, at change index ${output.changeIndex}") else emptyList(),
+    )
 }
 
 /** The Transaction section's rows that show no signed value: the script type, the fee and the size. The locktime row follows them. */

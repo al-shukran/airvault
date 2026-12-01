@@ -55,7 +55,7 @@ internal object BulkerSteps {
         if (names.size != data.size) {
             return Step.Unread(listOf("The bulker call has ${names.size} actions and ${data.size} data items, so the bulker would revert"))
         }
-        if (names.isEmpty()) return Step.Line("No actions: the bulker does nothing")
+        if (names.isEmpty()) return line { text("No actions: the bulker does nothing") }
         // One step per action: the names and data have the same count, so each data item pairs with the name at its index.
         return Step.Batch.each(data) { index, item -> actionStep(call, names[index], item) }
     }
@@ -74,7 +74,10 @@ internal object BulkerSteps {
         } else {
             "Bulker action $label could not be read: raw input 0x$raw"
         }
-        return Step.Line(line, listOf("Lensly cannot read bulker action $label. Its raw input is under Details."))
+        return line {
+            text(line)
+            warning("Lensly cannot read bulker action $label. Its raw input is under Details.")
+        }
     }
 
     /** The name in an action word: ASCII text, then zero bytes. Null when the word is not a name. */
@@ -101,7 +104,7 @@ internal object BulkerSteps {
         val asset = v[2].address()
         val collateral = if (asset == market.base) "" else " as collateral"
         val line = "Supply ${call.amount(v[3].word(), asset)}$collateral to Compound V3 (${market.symbol}) for ${call.who(to)}"
-        return call.steps(line, "supplies to" to to)
+        return call.steps("supplies to" to to) { text(line) }
     }
 
     private fun supplyNative(call: StepCall, v: List<StepValue>): Step.Line? {
@@ -116,7 +119,7 @@ internal object BulkerSteps {
         } else {
             "Supply ${call.nativeAmount(amount)} to Compound V3 (${market.symbol}) for ${call.who(to)}"
         }
-        return call.steps(line, "supplies to" to to)
+        return call.steps("supplies to" to to) { text(line) }
     }
 
     private fun withdrawNative(call: StepCall, v: List<StepValue>): Step.Line? {
@@ -125,7 +128,7 @@ internal object BulkerSteps {
         val to = v[1].address()
         val amount = v[2].word()
         val what = if (amount == ContractCall.MAX_UINT256) "all ${call.network.nativeSymbol}" else call.nativeAmount(amount)
-        return call.steps("Withdraw $what from Compound V3 (${market.symbol}) to ${call.who(to)}", "withdraws to" to to)
+        return call.steps("withdraws to" to to) { text("Withdraw $what from Compound V3 (${market.symbol}) to ${call.who(to)}") }
     }
 
     /** A withdrawal of any asset the market holds, from the caller's balance to [to]. A market it does not know is not described. */
@@ -136,6 +139,6 @@ internal object BulkerSteps {
         val amount = v[3].word()
         val collateral = if (asset == market.base) "" else " collateral"
         val what = if (amount == ContractCall.MAX_UINT256) "all ${call.symbolOf(asset)}" else call.amount(amount, asset)
-        return call.steps("Withdraw $what$collateral from Compound V3 (${market.symbol}) to ${call.who(to)}", "withdraws to" to to)
+        return call.steps("withdraws to" to to) { text("Withdraw $what$collateral from Compound V3 (${market.symbol}) to ${call.who(to)}") }
     }
 }

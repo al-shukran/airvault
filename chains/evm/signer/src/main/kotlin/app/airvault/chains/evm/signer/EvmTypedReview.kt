@@ -118,7 +118,7 @@ private fun domainRow(chain: ChainId, domainNetworkName: String, path: String, t
         "version" -> ReviewRow("Version", DisplayValue.Text(text), field, notes = notesOf(value))
         "chainId" -> ReviewRow("Chain ID", DisplayValue.Text("$text ($domainNetworkName)"), field)
         "verifyingContract" -> ReviewRow("Verifying Contract", DisplayValue.Address(chain, text), field)
-        "salt" -> ReviewRow("Salt", DisplayValue.Text(text), field)
+        "salt" -> ReviewRow("Salt", DisplayValue.Text(text), field, notes = notesOf(value))
         else -> ReviewRow(path, DisplayValue.Text(text), field, notes = notesOf(value))
     }
 }
@@ -141,8 +141,9 @@ private fun notesOf(value: TypedValue): List<String> {
 /**
  * [text] as a typed review shows a string: in straight double quotes when every character is printable, otherwise its UTF-8 bytes in hex.
  * Hex never starts with a quote, so the two forms never show the same text.
+ * A quote inside the string is written as `\"`, so the first quote a reader meets that is not escaped is the closing one.
  */
-private fun quotedOrHex(text: String): String = printableEscaped(text)?.let { "\"$it\"" } ?: utf8Hex(text)
+private fun quotedOrHex(text: String): String = printableEscaped(text)?.let { "\"" + it.replace("\"", "\\\"") + "\"" } ?: utf8Hex(text)
 
 /**
  * [text] as a review shows it: the text itself when every character is printable, otherwise its UTF-8 bytes in hex. A backslash, a line

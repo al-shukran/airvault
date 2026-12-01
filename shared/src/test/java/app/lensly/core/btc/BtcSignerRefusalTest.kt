@@ -130,6 +130,18 @@ class BtcSignerRefusalTest {
     }
 
     @Test
+    fun scriptsReadFromAnotherRequestAreRefused() {
+        val spend = BtcFixtures.Spend(BtcFixtures.funding(native, 0, 0, 100_000L), native, 0, 0)
+        val psbt = BtcFixtures.psbt(listOf(spend), outputs(native, 90_000L))
+        val other = BtcFixtures.psbt(listOf(spend), listOf(TxOut(Satoshi(90_000L), ByteVector(native.scriptPubKey(0, 6)))))
+        val signer = BtcFixtures.signerOf(native, seed)
+        assertFailsWith<IllegalArgumentException> { signer.review(psbt, BtcParsedScripts.of(other)) }
+        assertFailsWith<IllegalArgumentException> { signer.sign(psbt, BtcParsedScripts.of(other)) }
+        // Scripts read from the same request are accepted.
+        signer.review(psbt, BtcParsedScripts.of(psbt))
+    }
+
+    @Test
     fun outputsWorthMoreThanTheVerifiedInputsAreRefused() {
         val spend = BtcFixtures.Spend(BtcFixtures.funding(native, 0, 0, 100_000L), native, 0, 0)
         val psbt = BtcFixtures.psbt(listOf(spend), outputs(native, 200_000L))

@@ -85,7 +85,7 @@ internal class StepCall(
     params: List<DecodedParam>,
     val caller: String = from,
     /** The router ops of this call and of the calls inside it, which the island replays (FS-660). A call inside this one shares it. */
-    internal val router: RouterLog = RouterLog(),
+    private val router: RouterLog = RouterLog(),
     /** The ledger the values of [params] are registered in, which the steps read (FS-660). A call inside this one shares it. */
     val ledger: StepLedger = StepLedger(),
 ) {
@@ -97,12 +97,23 @@ internal class StepCall(
     /** The wrapped native coin's symbol, such as WETH on Ethereum: W and the native symbol. */
     val wrappedSymbol: String get() = "W${network.nativeSymbol}"
 
+    /** The argument at [index], read with a `peek` accessor for a decision and shown by [Step.Line.Builder.shown]. */
+    fun arg(index: Int): StepValue = values[index]
+
+    @Suppress("DEPRECATION")
+    @Deprecated(MARKS)
     fun uint(index: Int): BigInteger = values[index].word()
 
+    @Suppress("DEPRECATION")
+    @Deprecated(MARKS)
     fun address(index: Int): String = values[index].address()
 
+    @Suppress("DEPRECATION")
+    @Deprecated(MARKS)
     fun bool(index: Int): Boolean = values[index].bool()
 
+    @Suppress("DEPRECATION")
+    @Deprecated(MARKS)
     fun bytes(index: Int): ByteArray = values[index].bytes()
 
     fun items(index: Int): List<StepValue> = values[index].items()
@@ -175,39 +186,42 @@ internal class StepCall(
     /** Whether a step has left a token in the router that no later step has taken out, where anyone can take it. */
     val leavesInRouter: Boolean get() = (router.report(NATIVE_COIN) and RouterLog.LEFTOVER) != 0
 
+    /** The router report of this call's log for [token] and [amount], as [RouterLog.report] answers it. [ShownSteps.of] reads the leftover with it. */
+    internal fun routerReport(token: String = NATIVE_COIN, amount: BigInteger = BigInteger.ZERO): Int = router.report(token, amount)
+
     /** A step that pays an unknown amount of [token] to [recipient]: the flag 0x…02 or the router's own address keeps it in the router. */
-    fun keepInRouter(token: String, recipient: String) {
+    private fun keepInRouter(token: String, recipient: String) {
         if (paid(recipient) == ADDRESS_THIS) router.append(RouterOp.KEEP_UNKNOWN, token)
     }
 
     /** A step that pays [amount] of [token] to [recipient], such as a wrap of a stated amount: it adds to any amount of [token] already known there. */
-    fun keepInRouter(token: String, amount: BigInteger, recipient: String) {
+    private fun keepInRouter(token: String, amount: BigInteger, recipient: String) {
         if (paid(recipient) == ADDRESS_THIS && amount.signum() != 0) router.append(RouterOp.KEEP, token, amount = amount)
     }
 
     /** A step that takes all [token], or only [amount] of it, out of the router to [recipient]: the router itself leaves it there. */
-    fun takeFromRouter(token: String, recipient: String, amount: BigInteger? = null) {
+    private fun takeFromRouter(token: String, recipient: String, amount: BigInteger? = null) {
         if (paid(recipient) == ADDRESS_THIS) return
         if (amount == null) emptyRouterOf(token) else spendFromRouter(token, amount)
     }
 
     /** A step that spends or unwraps all [token] the router holds, so none is left. */
-    fun emptyRouterOf(token: String) {
+    private fun emptyRouterOf(token: String) {
         router.append(RouterOp.TAKE_ALL, token)
     }
 
     /** A step that spends [amount] of [token] from the router: it takes out the amount a wrap left there, and no more than that. */
-    fun spendFromRouter(token: String, amount: BigInteger) {
+    private fun spendFromRouter(token: String, amount: BigInteger) {
         router.append(RouterOp.SPEND, token, amount = amount)
     }
 
     /** A step that spends [amount] of [token] only if the router is known to hold at least that much, as a swap paid in WETH spends ETH. */
-    fun spendFromRouterIfHeld(token: String, amount: BigInteger) {
+    private fun spendFromRouterIfHeld(token: String, amount: BigInteger) {
         router.append(RouterOp.SPEND_IF_HELD, token, amount = amount)
     }
 
     /** A step that spends some unknown part of the [token] the router holds, so only a step that takes all of it takes the rest out. */
-    fun spendUnknownFromRouter(token: String) {
+    private fun spendUnknownFromRouter(token: String) {
         router.append(RouterOp.SPEND_UNKNOWN, token)
     }
 
@@ -216,7 +230,7 @@ internal class StepCall(
      * the WETH where it is. [strands] says the router holds WETH from an earlier hop, which is not known to be held otherwise. Returns
      * whether the router holds ETH, so the swap is read this way.
      */
-    fun wrapEthInstead(token: String, strands: Boolean): Boolean {
+    private fun wrapEthInstead(token: String, strands: Boolean): Boolean {
         val present = (router.report(NATIVE_COIN) and RouterLog.PRESENT) != 0
         router.append(RouterOp.WRAP_ETH, token, flag = strands)
         return present
@@ -399,27 +413,35 @@ internal class StepCall(
     fun inner(params: List<DecodedParam>): StepCall = StepCall(registry, network, contract, from, BigInteger.ZERO, params, caller, router, ledger)
 
     /**
-     * The step of one [line] that pays [recipient], as [what] reads in "This <what> <address>, not you". A recipient that is not the signer
-     * and not the router earns the warning and its full address as a row, so it gets the grouping, its names and the lookalike check.
+     * The step of one action, shown as [sentence], that pays [recipient], as [what] reads in "This <what> <address>, not you". A recipient
+     * that is not the signer and not the router earns the warning and its full address as a row, so it gets the grouping, its names and the
+     * lookalike check.
      */
-    fun paying(line: String, what: String, recipient: String): Step.Line =
-        if (paid(recipient) == ADDRESS_THIS) Step.Line(line) else payingAddress(line, what, paid(recipient))
+    fun paying(sentence: String, what: String, recipient: String): Step.Line =
+        if (paid(recipient) == ADDRESS_THIS) line { text(sentence) } else payingAddress(sentence, what, paid(recipient))
 
     /**
-     * The step of one action, shown as [line], that pays or credits other accounts. Each of [others] is an action and the account it reaches,
-     * as [notYou] reads them, and an account that is not the signer earns its warning after [warnings]. Inside a batch those accounts are
-     * also address rows, which makes the review warn of them as a DANGER; outside a batch the step is the line and warnings alone.
+     * The step of one action, the line [write] writes, that pays or credits other accounts. Each of [others] is an action and the account it
+     * reaches, as [notYou] reads them, and an account that is not the signer earns its warning after the warnings [write] adds. Inside a
+     * batch those accounts are also address rows, which makes the review warn of them as a DANGER; outside a batch the step is the line and
+     * warnings alone.
      */
-    fun steps(line: String, vararg others: Pair<String, String>, warnings: List<String> = emptyList()): Step.Line {
+    fun steps(vararg others: Pair<String, String>, write: Step.Line.Builder.() -> Unit): Step.Line {
         val paid = others.filter { it.second != from }
-        val rows = if (caller == from) emptyList() else paid.map { it.second }.distinct()
-        return Step.Line(line, warnings + paid.flatMap { (what, address) -> notYou(from, what, address) }, rows)
+        return line {
+            write()
+            paid.forEach { (what, account) -> notYou(from, what, account).forEach { warning(it) } }
+            if (caller != from) paid.map { it.second }.distinct().forEach { addressRow(it) }
+        }
     }
 
-    /** [paying] for an [address] the router takes as it is, with no flag mapped. */
-    fun payingAddress(line: String, what: String, address: String): Step.Line {
-        val other = address != from
-        return Step.Line(line, if (other) notYou(from, what, address) else emptyList(), if (other) listOf(address) else emptyList())
+    /** [paying] for an [account] the router takes as it is, with no flag mapped. */
+    fun payingAddress(sentence: String, what: String, account: String): Step.Line = line {
+        text(sentence)
+        if (account != from) {
+            notYou(from, what, account).forEach { warning(it) }
+            addressRow(account)
+        }
     }
 
     private fun decimalsOf(token: String): Int? = if (token == NATIVE_COIN) {

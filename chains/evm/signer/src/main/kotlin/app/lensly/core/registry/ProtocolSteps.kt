@@ -41,6 +41,13 @@ internal object ProtocolSteps {
 
     /** Aave's variable interest rate mode. `BigInteger.TWO` needs a newer API level than the module's minimum, so it is built here. */
     private val VARIABLE_RATE: BigInteger = BigInteger.valueOf(2)
+    private val RATE = Display.Choice(mapOf(VARIABLE_RATE to "a variable rate", BigInteger.ONE to "a stable rate"))
+
+    /** The wordings that name a value: the whole balance, the collateral flag and the e-mode category 0. */
+    private val ALL = Display.Choice(mapOf(ContractCall.MAX_UINT256 to "all"))
+    private val ALL_ETH_OWED = Display.Choice(mapOf(ContractCall.MAX_UINT256 to "all ETH owed"))
+    private val COLLATERAL = Display.Choice(mapOf(BigInteger.ONE to "Use", BigInteger.ZERO to "Stop using"))
+    private val EMODE_OFF = Display.Choice(mapOf(BigInteger.ZERO to "Turn off"))
     private fun emodeWarning(c: StepCall) = "Efficiency mode changes the limits and liquidation thresholds of ${c.callerOwn} Aave V3 positions"
 
     private val AAVE_POOLS: List<Pair<Long, String>> = listOf(
@@ -78,38 +85,63 @@ internal object ProtocolSteps {
 
     private val AAVE: Map<String, Known> = mapOf(
         "0x617ba037" to Known("supply(address,uint256,address,uint16)") { c ->
-            val line = "Supply ${c.amount(c.uint(1), c.address(0))} to $AAVE_V3 on behalf of ${c.who(c.address(2))}${referral(c.uint(3))}"
-            c.steps(line, SUPPLIES_TO to c.address(2))
+            c.steps(SUPPLIES_TO to c.arg(2).peekAddress()) {
+                text("Supply ")
+                shown(c.arg(1), Display.Amount(c, c.arg(0)))
+                text(" to $AAVE_V3 on behalf of ")
+                shown(c.arg(2), Display.Who(c))
+                referral(c.arg(3))
+            }
         },
         "0x69328dec" to Known("withdraw(address,uint256,address)") { c ->
-            val line = "Withdraw ${amountOrAll(c, c.uint(1), c.address(0))} from $AAVE_V3 to ${c.who(c.address(2))}"
-            c.steps(line, WITHDRAWS_TO to c.address(2))
+            c.steps(WITHDRAWS_TO to c.arg(2).peekAddress()) {
+                text("Withdraw ")
+                amountOrAll(c, c.arg(1), c.arg(0))
+                text(" from $AAVE_V3 to ")
+                shown(c.arg(2), Display.Who(c))
+            }
         },
         "0xa415bcad" to Known("borrow(address,uint256,uint256,uint16,address)") { c ->
-            val mode = c.uint(2)
-            val line = "Borrow ${c.amount(c.uint(1), c.address(0))} from $AAVE_V3 at ${rateText(mode)} " +
-                "on behalf of ${c.who(c.address(4))}${referral(c.uint(3))}"
-            c.steps(line, "sends the borrowed funds to" to c.caller, warnings = rateWarnings(mode))
+            c.steps("sends the borrowed funds to" to c.caller) {
+                text("Borrow ")
+                shown(c.arg(1), Display.Amount(c, c.arg(0)))
+                text(" from $AAVE_V3 at ")
+                rate(c.arg(2))
+                text(" on behalf of ")
+                shown(c.arg(4), Display.Who(c))
+                referral(c.arg(3))
+            }
         },
         "0x573ade81" to Known("repay(address,uint256,uint256,address)") { c ->
-            val mode = c.uint(2)
-            val line = "Repay ${amountOrAll(c, c.uint(1), c.address(0))} to $AAVE_V3 at ${rateText(mode)} " +
-                "on behalf of ${c.who(c.address(3))}"
-            c.steps(line, REPAYS_DEBT_OF to c.address(3), warnings = rateWarnings(mode))
+            c.steps(REPAYS_DEBT_OF to c.arg(3).peekAddress()) {
+                text("Repay ")
+                amountOrAll(c, c.arg(1), c.arg(0))
+                text(" to $AAVE_V3 at ")
+                rate(c.arg(2))
+                text(" on behalf of ")
+                shown(c.arg(3), Display.Who(c))
+            }
         },
         "0x5a3b74b9" to Known("setUserUseReserveAsCollateral(address,bool)") { c ->
-            val symbol = c.symbolOf(c.address(0))
-            val line = if (c.bool(1)) "Use $symbol as collateral on $AAVE_V3" else "Stop using $symbol as collateral on $AAVE_V3"
-            Step.Line(line)
+            line {
+                shown(c.arg(1), COLLATERAL)
+                text(" ")
+                shown(c.arg(0), Display.Symbol(c))
+                text(" as collateral on $AAVE_V3")
+            }
         },
         "0x28530a47" to Known("setUserEMode(uint8)") { c ->
-            val category = c.uint(0)
-            val line = if (category.signum() == 0) {
-                "Turn off efficiency mode on $AAVE_V3"
-            } else {
-                "Set efficiency mode on $AAVE_V3 to category $category"
+            val category = c.arg(0)
+            line {
+                if (category.peekWord().signum() == 0) {
+                    shown(category, EMODE_OFF)
+                    text(" efficiency mode on $AAVE_V3")
+                } else {
+                    text("Set efficiency mode on $AAVE_V3 to category ")
+                    shown(category, Display.Raw)
+                }
+                warning(emodeWarning(c))
             }
-            Step.Line(line, listOf(emodeWarning(c)))
         },
     )
 
@@ -118,23 +150,37 @@ internal object ProtocolSteps {
         "0x02c205f0" to Known("supplyWithPermit(address,uint256,address,uint16,uint256,uint8,bytes32,bytes32)") { c ->
             c.exempt(PERMIT_DEADLINE, PERMIT_DEADLINE_EXEMPTION)
             c.exempt(PERMIT_SIGNATURE, PERMIT_SIGNATURE_EXEMPTION)
-            val line = "Supply ${c.amount(c.uint(1), c.address(0))} to $AAVE_V3 on behalf of ${c.who(c.address(2))}" +
-                "${referral(c.uint(3))}, approved by a signed permit"
-            c.steps(line, SUPPLIES_TO to c.address(2))
+            c.steps(SUPPLIES_TO to c.arg(2).peekAddress()) {
+                text("Supply ")
+                shown(c.arg(1), Display.Amount(c, c.arg(0)))
+                text(" to $AAVE_V3 on behalf of ")
+                shown(c.arg(2), Display.Who(c))
+                referral(c.arg(3))
+                text(", approved by a signed permit")
+            }
         },
         "0xee3e210b" to Known("repayWithPermit(address,uint256,uint256,address,uint256,uint8,bytes32,bytes32)") { c ->
             c.exempt(PERMIT_DEADLINE, PERMIT_DEADLINE_EXEMPTION)
             c.exempt(PERMIT_SIGNATURE, PERMIT_SIGNATURE_EXEMPTION)
-            val mode = c.uint(2)
-            val line = "Repay ${amountOrAll(c, c.uint(1), c.address(0))} to $AAVE_V3 at ${rateText(mode)} " +
-                "on behalf of ${c.who(c.address(3))}, approved by a signed permit"
-            c.steps(line, REPAYS_DEBT_OF to c.address(3), warnings = rateWarnings(mode))
+            c.steps(REPAYS_DEBT_OF to c.arg(3).peekAddress()) {
+                text("Repay ")
+                amountOrAll(c, c.arg(1), c.arg(0))
+                text(" to $AAVE_V3 at ")
+                rate(c.arg(2))
+                text(" on behalf of ")
+                shown(c.arg(3), Display.Who(c))
+                text(", approved by a signed permit")
+            }
         },
         "0x2dad97d4" to Known("repayWithATokens(address,uint256,uint256)") { c ->
-            val mode = c.uint(2)
-            val token = c.address(0)
-            val line = "Repay ${amountOrAll(c, c.uint(1), token)} to $AAVE_V3 at ${rateText(mode)}, paid from ${c.callerOwn} supplied ${c.symbolOf(token)}"
-            Step.Line(line, rateWarnings(mode))
+            line {
+                text("Repay ")
+                amountOrAll(c, c.arg(1), c.arg(0))
+                text(" to $AAVE_V3 at ")
+                rate(c.arg(2))
+                text(", paid from ${c.callerOwn} supplied ")
+                shown(c.arg(0), Display.Symbol(c))
+            }
         },
     )
 
@@ -145,40 +191,64 @@ internal object ProtocolSteps {
     private val AAVE_GATEWAY: Map<String, Known> = mapOf(
         "0x474cf53d" to Known("depositETH(address,address,uint16)") { c ->
             c.exempt(0, GATEWAY_EXEMPTION)
-            val line = "Supply ${c.nativeAmount(c.sent)} to $AAVE_V3 as WETH on behalf of ${c.who(c.address(1))}${referral(c.uint(2))}"
-            c.steps(line, SUPPLIES_TO to c.address(1))
+            c.steps(SUPPLIES_TO to c.arg(1).peekAddress()) {
+                text("Supply ${c.nativeAmount(c.sent)} to $AAVE_V3 as WETH on behalf of ")
+                shown(c.arg(1), Display.Who(c))
+                referral(c.arg(2))
+            }
         },
         "0x80500d20" to Known("withdrawETH(address,uint256,address)") { c ->
             c.exempt(0, GATEWAY_EXEMPTION)
-            val line = "Withdraw ${nativeOrAll(c, c.uint(1))} from $AAVE_V3 to ${c.who(c.address(2))}"
-            c.steps(line, WITHDRAWS_TO to c.address(2))
+            c.steps(WITHDRAWS_TO to c.arg(2).peekAddress()) {
+                text("Withdraw ")
+                nativeOrAll(c, c.arg(1))
+                text(" from $AAVE_V3 to ")
+                shown(c.arg(2), Display.Who(c))
+            }
         },
         "0xbcc3c255" to Known("repayETH(address,uint256,address)") { c ->
             c.exempt(0, GATEWAY_EXEMPTION)
-            val amount = c.uint(1)
-            val what = if (amount == ContractCall.MAX_UINT256) "all ETH owed" else "up to ${c.nativeAmount(amount)}"
-            val line = "Repay $what to $AAVE_V3 at a variable rate on behalf of ${c.who(c.address(2))}, sending " +
-                "${c.nativeAmount(c.sent)} (any excess is refunded)"
-            c.steps(line, REPAYS_DEBT_OF to c.address(2))
+            val amount = c.arg(1)
+            c.steps(REPAYS_DEBT_OF to c.arg(2).peekAddress()) {
+                text("Repay ")
+                if (amount.peekWord() == ContractCall.MAX_UINT256) {
+                    shown(amount, ALL_ETH_OWED)
+                } else {
+                    text("up to ")
+                    shown(amount, Display.Native(c))
+                }
+                text(" to $AAVE_V3 at a variable rate on behalf of ")
+                shown(c.arg(2), Display.Who(c))
+                text(", sending ${c.nativeAmount(c.sent)} (any excess is refunded)")
+            }
         },
         "0xe74f7b85" to Known("borrowETH(address,uint256,uint16)") { c ->
             c.exempt(0, GATEWAY_EXEMPTION)
-            val line = "Borrow ${c.nativeAmount(c.uint(1))} from $AAVE_V3 at a variable rate, sent to ${c.callerName}${referral(c.uint(2))}"
-            c.steps(line, "sends the borrowed ETH to" to c.caller)
+            c.steps("sends the borrowed ETH to" to c.caller) {
+                text("Borrow ")
+                shown(c.arg(1), Display.Native(c))
+                text(" from $AAVE_V3 at a variable rate, sent to ${c.callerName}")
+                referral(c.arg(2))
+            }
         },
     )
 
     private fun compound(market: CompoundMarket): Map<String, Known> = mapOf(
         "0xf2b9fdb8" to Known("supply(address,uint256)") { c ->
-            val asset = c.address(0)
-            val collateral = if (asset == market.base) "" else " as collateral"
-            Step.Line("Supply ${c.amount(c.uint(1), asset)}$collateral to Compound V3 (${market.symbol})")
+            val asset = c.arg(0)
+            line {
+                text("Supply ")
+                shown(c.arg(1), Display.Amount(c, asset))
+                text("${collateral(market, asset, " as collateral")} to Compound V3 (${market.symbol})")
+            }
         },
         "0xf3fef3a3" to Known("withdraw(address,uint256)") { c ->
-            val asset = c.address(0)
-            val collateral = if (asset == market.base) "" else " collateral"
-            val what = amountOrAll(c, c.uint(1), asset)
-            Step.Line("Withdraw $what$collateral from Compound V3 (${market.symbol})")
+            val asset = c.arg(0)
+            line {
+                text("Withdraw ")
+                amountOrAll(c, c.arg(1), asset)
+                text("${collateral(market, asset, " collateral")} from Compound V3 (${market.symbol})")
+            }
         },
     )
 
@@ -188,11 +258,14 @@ internal object ProtocolSteps {
      */
     private fun compoundWithdrawTo(market: CompoundMarket): Map<String, Known> = mapOf(
         "0xc3b35a7e" to Known("withdrawTo(address,address,uint256)") { c ->
-            val to = c.address(0)
-            val asset = c.address(1)
-            val collateral = if (asset == market.base) "" else " collateral"
-            val line = "Withdraw ${amountOrAll(c, c.uint(2), asset)}$collateral from Compound V3 (${market.symbol}) to ${c.who(to)}"
-            c.steps(line, WITHDRAWS_TO to to)
+            val to = c.arg(0)
+            val asset = c.arg(1)
+            c.steps(WITHDRAWS_TO to to.peekAddress()) {
+                text("Withdraw ")
+                amountOrAll(c, c.arg(2), asset)
+                text("${collateral(market, asset, " collateral")} from Compound V3 (${market.symbol}) to ")
+                shown(to, Display.Who(c))
+            }
         },
     )
 
@@ -202,78 +275,129 @@ internal object ProtocolSteps {
      */
     private fun compoundAccounts(market: CompoundMarket): Map<String, Known> = mapOf(
         "0x4232cd63" to Known("supplyTo(address,address,uint256)") { c ->
-            val dst = c.address(0)
-            val asset = c.address(1)
-            val collateral = if (asset == market.base) "" else " as collateral"
-            val recipient = if (dst == c.caller) "" else " for ${c.who(dst)}"
-            c.steps("Supply ${c.amount(c.uint(2), asset)}$collateral to Compound V3 (${market.symbol})$recipient", SUPPLIES_TO to dst)
+            val dst = c.arg(0)
+            val asset = c.arg(1)
+            c.steps(SUPPLIES_TO to dst.peekAddress()) {
+                text("Supply ")
+                shown(c.arg(2), Display.Amount(c, asset))
+                text("${collateral(market, asset, " as collateral")} to Compound V3 (${market.symbol})")
+                if (dst.peekAddress() == c.caller) {
+                    readOnlyToDecide(dst)
+                } else {
+                    text(" for ")
+                    shown(dst, Display.Who(c))
+                }
+            }
         },
         "0x26441318" to Known("withdrawFrom(address,address,address,uint256)") { c ->
-            val src = c.address(0)
-            val to = c.address(1)
-            val asset = c.address(2)
-            val collateral = if (asset == market.base) "" else " collateral"
-            val account = if (src == c.caller) "" else " of ${c.who(src)}"
-            val line = "Withdraw ${amountOrAll(c, c.uint(3), asset)}$collateral from Compound V3 (${market.symbol})$account to ${c.who(to)}"
-            c.steps(line, "withdraws from" to src, WITHDRAWS_TO to to)
+            val src = c.arg(0)
+            val to = c.arg(1)
+            val asset = c.arg(2)
+            c.steps("withdraws from" to src.peekAddress(), WITHDRAWS_TO to to.peekAddress()) {
+                text("Withdraw ")
+                amountOrAll(c, c.arg(3), asset)
+                text("${collateral(market, asset, " collateral")} from Compound V3 (${market.symbol})")
+                if (src.peekAddress() == c.caller) {
+                    readOnlyToDecide(src)
+                } else {
+                    text(" of ")
+                    shown(src, Display.Who(c))
+                }
+                text(" to ")
+                shown(to, Display.Who(c))
+            }
         },
     )
 
     private val LIDO: Map<String, Known> = mapOf(
         "0xa1903eab" to Known("submit(address)") { c ->
-            val referral = c.address(0)
-            val note = if (referral == NO_ADDRESS) "" else " (referral ${shortAddress(referral)})"
-            Step.Line("Stake ${c.nativeAmount(c.sent)} with Lido for stETH$note")
+            val referral = c.arg(0)
+            line {
+                text("Stake ${c.nativeAmount(c.sent)} with Lido for stETH")
+                if (referral.peekAddress() == NO_ADDRESS) {
+                    readOnlyToDecide(referral)
+                } else {
+                    text(" (referral ")
+                    shown(referral, Display.ShortAddress)
+                    text(")")
+                }
+            }
         },
     )
 
     /** wstETH: the wrap of stETH into it, and its unwrap. Lido's stETH is the token the wrap takes, and it is named by its address. */
     private val WSTETH: Map<String, Known> = mapOf(
         "0xea598cb0" to Known("wrap(uint256)") { c ->
-            Step.Line("Wrap ${c.amount(c.uint(0), LIDO_CONTRACT)} into wstETH")
+            line {
+                text("Wrap ")
+                shown(c.arg(0), Display.Amount(c, LIDO_CONTRACT))
+                text(" into wstETH")
+            }
         },
         "0xde0e9a3e" to Known("unwrap(uint256)") { c ->
-            Step.Line("Unwrap ${c.amount(c.uint(0), LIDO_WSTETH)} into stETH")
+            line {
+                text("Unwrap ")
+                shown(c.arg(0), Display.Amount(c, LIDO_WSTETH))
+                text(" into stETH")
+            }
         },
     )
 
     /** Lido's withdrawal queue: a request for stETH to be paid out as ETH, and the claim of a finished request. */
     private val LIDO_WITHDRAWALS: Map<String, Known> = mapOf(
         "0xd6681042" to Known("requestWithdrawals(uint256[],address)") { c ->
-            val owner = c.address(1)
+            val owner = c.arg(1)
             val amounts = c.items(0)
             // One step per request. The owner of every request is the same account, so its warning is said once, by the first request.
-            val warnings = if (owner == c.from) emptyList() else listOf(
-                "The withdrawal belongs to ${shortAddress(owner)}, which claims the ETH, not you",
+            val warnings = if (owner.peekAddress() == c.from) emptyList() else listOf(
+                "The withdrawal belongs to ${shortAddress(owner.peekAddress())}, which claims the ETH, not you",
             )
             if (amounts.isEmpty()) {
-                Step.Line("Request no Lido withdrawals")
+                line {
+                    text("Request no Lido withdrawals")
+                    readOnlyToDecide(owner)
+                }
             } else {
                 Step.Batch.each(amounts) { index, amount ->
-                    val line = "Request a withdrawal of ${c.amount(amount.word(), LIDO_CONTRACT)} as ETH for ${c.who(owner)}"
-                    Step.Line(line, if (index == 0) warnings else emptyList())
+                    line {
+                        text("Request a withdrawal of ")
+                        shown(amount, Display.Amount(c, LIDO_CONTRACT))
+                        text(" as ETH for ")
+                        shown(owner, Display.Who(c))
+                        if (index == 0) warnings.forEach { warning(it) }
+                    }
                 }
             }
         },
         "0xe3afe0a3" to Known("claimWithdrawals(uint256[],uint256[])") { c ->
             c.items(1).forEach { it.exempt(Exemption(HINT_NAME, HINT_REASON)) }
-            val ids = c.items(0).map { "#" + it.word() }
-            val noun = if (ids.size == 1) "request" else "requests"
-            val line = if (ids.isEmpty()) {
-                "Claim no Lido withdrawals"
-            } else {
-                "Claim the ETH of Lido withdrawal $noun ${ids.joinToString(", ")} to ${c.callerName}"
+            val ids = c.items(0)
+            c.steps("sends the claimed ETH to" to c.caller) {
+                if (ids.isEmpty()) {
+                    text("Claim no Lido withdrawals")
+                } else {
+                    text("Claim the ETH of Lido withdrawal ${if (ids.size == 1) "request" else "requests"} ")
+                    ids.forEachIndexed { index, id ->
+                        if (index > 0) text(", ")
+                        text("#")
+                        shown(id, Display.Raw)
+                    }
+                    text(" to ${c.callerName}")
+                }
             }
-            c.steps(line, "sends the claimed ETH to" to c.caller)
         },
     )
 
     private val WRAPPED: Map<String, Known> = mapOf(
         "0xd0e30db0" to Known("deposit()") { c ->
-            Step.Line("Wrap ${c.nativeAmount(c.sent)} → ${c.wrappedSymbol}")
+            line { text("Wrap ${c.nativeAmount(c.sent)} → ${c.wrappedSymbol}") }
         },
         "0x2e1a7d4d" to Known("withdraw(uint256)") { c ->
-            Step.Line("Unwrap ${c.wrappedAmount(c.uint(0))} → ${c.network.nativeSymbol}")
+            line {
+                text("Unwrap ")
+                shown(c.arg(0), Display.Wrapped(c))
+                text(" → ${c.network.nativeSymbol}")
+            }
         },
     )
 
@@ -305,19 +429,60 @@ internal object ProtocolSteps {
     }
 
     /** An amount of the whole balance reads as "all" of the token, and any other as its quantity. */
-    private fun amountOrAll(c: StepCall, amount: BigInteger, token: String): String =
-        if (amount == ContractCall.MAX_UINT256) "all ${c.symbolOf(token)}" else c.amount(amount, token)
+    private fun Step.Line.Builder.amountOrAll(c: StepCall, amount: StepValue, token: StepValue) {
+        if (amount.peekWord() == ContractCall.MAX_UINT256) {
+            shown(amount, ALL)
+            text(" ")
+            shown(token, Display.Symbol(c))
+        } else {
+            shown(amount, Display.Amount(c, token))
+        }
+    }
 
     /** An amount of the whole balance reads as "all" of the native coin, and any other as its quantity. */
-    private fun nativeOrAll(c: StepCall, amount: BigInteger): String =
-        if (amount == ContractCall.MAX_UINT256) "all ${c.network.nativeSymbol}" else c.nativeAmount(amount)
+    private fun Step.Line.Builder.nativeOrAll(c: StepCall, amount: StepValue) {
+        if (amount.peekWord() == ContractCall.MAX_UINT256) {
+            shown(amount, ALL)
+            text(" ${c.network.nativeSymbol}")
+        } else {
+            shown(amount, Display.Native(c))
+        }
+    }
 
-    private fun referral(code: BigInteger): String = if (code.signum() == 0) "" else " (referral code $code)"
+    /** A referral code other than 0 is shown after the action; 0, no referral, adds no text. */
+    private fun Step.Line.Builder.referral(code: StepValue) {
+        if (code.peekWord().signum() == 0) {
+            readOnlyToDecide(code)
+        } else {
+            text(" (referral code ")
+            shown(code, Display.Raw)
+            text(")")
+        }
+    }
 
-    private fun rateText(mode: BigInteger): String = when (mode) {
-        VARIABLE_RATE -> "a variable rate"
-        BigInteger.ONE -> "a stable rate"
-        else -> "interest rate mode $mode"
+    /** Aave's rate mode: 2 and 1 by name, and any other mode as its number, with the warning that the pool reverts on it. */
+    private fun Step.Line.Builder.rate(mode: StepValue) {
+        when (mode.peekWord()) {
+            VARIABLE_RATE, BigInteger.ONE -> shown(mode, RATE)
+            else -> {
+                text("interest rate mode ")
+                shown(mode, Display.Raw)
+            }
+        }
+        rateWarnings(mode.peekWord()).forEach { warning(it) }
+    }
+
+    /** [words] when [asset] is not the market's base token, which makes it collateral, and nothing for the base token. */
+    private fun collateral(market: CompoundMarket, asset: StepValue, words: String): String =
+        if (asset.peekAddress() == market.base) "" else words
+
+    /**
+     * Marks [value] read though no line shows it: a value whose wording leaves it out, such as a referral code of 0. Each such value is
+     * listed in #660 for an exemption or a wording, and this goes when the deprecated marking accessors do.
+     */
+    @Suppress("DEPRECATION")
+    private fun readOnlyToDecide(value: StepValue) {
+        value.hex()
     }
 
     private fun rateWarnings(mode: BigInteger): List<String> =

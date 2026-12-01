@@ -1,9 +1,11 @@
 package app.lensly.core.btc
 
+import fr.acinq.bitcoin.Bitcoin
 import fr.acinq.bitcoin.ByteVector
 import fr.acinq.bitcoin.ByteVector32
 import fr.acinq.bitcoin.KeyPath
 import fr.acinq.bitcoin.OutPoint
+import fr.acinq.bitcoin.Script
 import fr.acinq.bitcoin.TxHash
 import fr.acinq.bitcoin.psbt.DataEntry
 import kotlin.test.assertEquals
@@ -11,6 +13,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import app.airvault.chains.bitcoin.signer.BtcFeeThresholds
+import app.airvault.chains.bitcoin.signer.BtcOutputScript
 import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.airvault.chains.bitcoin.signer.BtcReview
 import app.airvault.chains.bitcoin.signer.BtcReviewInput
@@ -70,7 +73,7 @@ class BtcReviewWarningsTest {
                 BtcReviewInput(0, someOutPoint, 100_000L, amountVerified = true, ownerPath = KeyPath(listOf(0L)), sequence = 0xFFFFFFFDL),
             ),
             outputs = listOf(
-                BtcReviewOutput(0, "tb1q-example", 50_000L, isOwnChange = false, changeIndex = null, claimsOwnKey = true),
+                BtcReviewOutput(0, paid(account.receiveAddress(5)), 50_000L, isOwnChange = false, changeIndex = null, claimsOwnKey = true),
             ),
             feeSats = 50_000L,
             requiresConfirmation = false,
@@ -89,10 +92,10 @@ class BtcReviewWarningsTest {
                 BtcReviewInput(0, someOutPoint, 100_000L, amountVerified = true, ownerPath = KeyPath(listOf(0L)), sequence = 0xFFFFFFFDL),
             ),
             outputs = listOf(
-                BtcReviewOutput(0, "tb1q-example", 545L, isOwnChange = false, changeIndex = null),
+                BtcReviewOutput(0, paid(account.receiveAddress(5)), 545L, isOwnChange = false, changeIndex = null),
                 // The output at the dust limit is a payment the network relays, and an OP_RETURN has no address to pay.
-                BtcReviewOutput(1, "tb1q-example", 546L, isOwnChange = false, changeIndex = null),
-                BtcReviewOutput(2, null, 0L, isOwnChange = false, changeIndex = null),
+                BtcReviewOutput(1, paid(account.receiveAddress(5)), 546L, isOwnChange = false, changeIndex = null),
+                BtcReviewOutput(2, BtcOutputScript.Raw(ByteVector.fromHex("6a")), 0L, isOwnChange = false, changeIndex = null),
             ),
             feeSats = 99_455L,
             requiresConfirmation = false,
@@ -222,4 +225,9 @@ class BtcReviewWarningsTest {
         val review = BtcFixtures.signerOf(account, seed).review(psbt)
         assertEquals(listOf(BtcWarning.RiskMarkedInput(0, OutPoint(spend.funding.hash, 0L))), review.warnings())
     }
+}
+
+/** The output script that pays [address] on testnet4, which the review shows as that address. */
+private fun paid(address: String): BtcOutputScript = BtcNetwork.TESTNET4.chain.chainHash.let { chain ->
+    BtcOutputScript.of(ByteVector(Script.write(Bitcoin.addressToPublicKeyScript(chain, address).right!!)), chain)
 }

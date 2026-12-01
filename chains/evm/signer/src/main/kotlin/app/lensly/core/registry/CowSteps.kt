@@ -23,24 +23,42 @@ internal object CowSteps {
     /** The steps of [call] when it is an approved CoW pre-signature on mainnet, and null for any other call. */
     fun describe(call: StepCall, selector: String, signature: String): CallSteps? {
         if (call.chainId != MAINNET || call.contract != SETTLEMENT || selector != SELECTOR || signature != SIGNATURE) return null
-        val uid = call.bytes(0)
-        if (uid.size != UID_BYTES) return CallSteps(Step.Unread(listOf(UNREADABLE_CALL)))
-        val owner = "0x" + uid.copyOfRange(DIGEST_BYTES, DIGEST_BYTES + OWNER_BYTES).toHex()
+        val uid = call.arg(0)
+        val bytes = uid.peekBytes()
+        if (bytes.size != UID_BYTES) return CallSteps(Step.Unread(listOf(UNREADABLE_CALL)))
+        val owner = ownerOf(bytes)
         // The settlement takes the pre-signature from its message sender, which inside a batch is the batch contract.
         if (owner != call.caller) {
             val warning = "This pre-signs an order owned by ${call.who(owner)}, not ${call.callerName}, so the call reverts"
             return CallSteps(Step.Unread(listOf(warning)))
         }
+        // A revocation is not read: no revocation was in the transactions Lensly has vectors for.
+        val signed = call.arg(1)
+        if (!signed.peekBool()) return CallSteps(Step.Unread(listOf(UNREADABLE_CALL)))
+        return CallSteps(
+            line {
+                shown(signed, PRE_SIGN)
+                text(" CoW order ")
+                shown(uid, Display.CowOrder(call))
+                warning("Solvers may fill this order on its terms until it expires. Revoke it to cancel.")
+            },
+        )
+    }
+
+    /** The wording of the signed flag: 1 pre-signs the order. A revocation, 0, is not read, so it has no wording. */
+    private val PRE_SIGN = Display.Choice(mapOf(BigInteger.ONE to "Pre-sign"))
+
+    private fun ownerOf(uid: ByteArray): String = "0x" + uid.copyOfRange(DIGEST_BYTES, DIGEST_BYTES + OWNER_BYTES).toHex()
+
+    /**
+     * The order a UID of [UID_BYTES] bytes names, as the line shows it: its digest shortened to its first and last 4 hex digits, its owner
+     * as [StepCall.who] names it, and its expiry, such as "0x1234…abcd for you, valid until 2026-11-29 00:27 UTC".
+     */
+    internal fun orderText(call: StepCall, uid: ByteArray): String {
+        require(uid.size == UID_BYTES) { "not an order UID" }
         val digest = "0x" + uid.copyOfRange(0, DIGEST_BYTES).toHex()
         val order = digest.take(SHORT_HEAD + 2) + "…" + digest.takeLast(SHORT_TAIL)
-        // A revocation is not read: no revocation was in the transactions Lensly has vectors for.
-        if (!call.bool(1)) return CallSteps(Step.Unread(listOf(UNREADABLE_CALL)))
         val validTo = BigInteger(1, uid.copyOfRange(DIGEST_BYTES + OWNER_BYTES, UID_BYTES))
-        return CallSteps(
-            Step.Line(
-                "Pre-sign CoW order $order for ${call.callerName}, valid until ${untilText(validTo)}",
-                listOf("Solvers may fill this order on its terms until it expires. Revoke it to cancel."),
-            ),
-        )
+        return "$order for ${call.who(ownerOf(uid))}, valid until ${untilText(validTo)}"
     }
 }

@@ -10,6 +10,7 @@ import app.airvault.chains.bitcoin.signer.BtcReviewInput
 import app.airvault.chains.bitcoin.signer.BtcReviewOutput
 import app.airvault.chains.bitcoin.signer.BtcSigned
 import app.airvault.chains.bitcoin.signer.InputVerificationPolicy
+import app.airvault.chains.bitcoin.signer.NOT_THIS_REQUEST
 import app.airvault.chains.bitcoin.signer.SigningSourcePolicy
 import app.airvault.chains.bitcoin.signer.signedFields
 import app.airvault.chains.bitcoin.signer.warnings
@@ -75,7 +76,7 @@ class BtcSigner(
 
     /**
      * [review] of [psbt], with the scripts of [psbt] that [BtcParsedScripts.of] read before any key was opened. [sign] calls this form, so the
-     * review reads no script of the request itself.
+     * review reads no script of the request itself. Throws IllegalArgumentException when [scripts] are not the output scripts of [psbt].
      */
     fun review(psbt: Psbt, scripts: BtcParsedScripts): BtcReview {
         if (sourcePolicy == SigningSourcePolicy.COMPANION_ONLY && !BtcPsbt.hasCompanionMarker(psbt)) {
@@ -117,14 +118,15 @@ class BtcSigner(
         }
         val outputs = tx.txOut.mapIndexed { index, txOut ->
             val changeIndex = changeIndexByScript[txOut.publicKeyScript.toHex()]
+            val output = scripts.outputOf(index, network.chain.chainHash)
+            require(output.script == txOut.publicKeyScript) { NOT_THIS_REQUEST }
             BtcReviewOutput(
                 index = index,
-                address = scripts.addressOf(index, network.chain.chainHash),
+                output = output,
                 amountSats = txOut.amount.sat,
                 isOwnChange = changeIndex != null,
                 changeIndex = changeIndex,
                 claimsOwnKey = psbt.outputs.getOrNull(index)?.let { claimsFingerprint(it, masterFingerprint) } ?: false,
-                script = txOut.publicKeyScript.toByteArray(),
             )
         }
         val allVerified = inputs.all { it.amountVerified }
