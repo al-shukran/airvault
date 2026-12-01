@@ -6,6 +6,7 @@ import app.airvault.core.model.DisplayValue
 import app.airvault.core.model.FieldPath
 import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.Warning
+import app.airvault.core.model.boolText
 import app.airvault.core.model.dateText
 import app.airvault.core.model.isPrintableText
 import app.lensly.core.registry.Amounts
@@ -125,7 +126,7 @@ private fun domainRow(chain: ChainId, domainNetworkName: String, path: String, t
 private fun valueText(type: String, value: TypedValue): String = when (value) {
     is TypedValue.IntValue -> value.value.toString()
     is TypedValue.BytesValue -> if (type == "address") checksumOf(value.bytes) else "0x" + value.bytes.toHex()
-    is TypedValue.FlagValue -> value.value.toString()
+    is TypedValue.FlagValue -> boolText(value.value)
     is TypedValue.TextValue -> if (value.value.isEmpty()) "(empty)" else quotedOrHex(value.value)
     is TypedValue.StructValue, is TypedValue.ArrayValue -> error("the parser reads only atomic values here")
 }

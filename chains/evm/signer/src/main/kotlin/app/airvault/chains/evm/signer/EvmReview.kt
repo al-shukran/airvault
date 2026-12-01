@@ -17,6 +17,7 @@ import app.airvault.core.model.ReviewSection
 import app.airvault.core.model.SectionStyle
 import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.Warning
+import app.airvault.core.model.boolText
 import app.airvault.core.model.checked
 import app.airvault.core.model.isPrintableText
 import app.airvault.core.model.isSingleLinePrintable
@@ -739,7 +740,7 @@ class EvmReviewBuilder(
                 )
                 is ContractCall.SetApprovalForAll -> CallPart(
                     function = call.name,
-                    params = listOf(addressParam("operator", call.operator), ParamRow("approved", text("${call.approved}"), "approved")),
+                    params = listOf(addressParam("operator", call.operator), ParamRow("approved", text(boolText(call.approved)), "approved")),
                     warnings = if (call.approved) {
                         listOf(CallWarning(Danger.DANGER, CODE_ALL_NFTS, ALL_NFTS_WARNING, ACK_ALL_NFTS, "approved"))
                     } else {
@@ -798,7 +799,7 @@ class EvmReviewBuilder(
             ParamRow(label, DisplayValue.Address(chain, checksum(address)), label)
 
         private fun flagsOf(shape: MulticallShape, inner: InnerCall): List<ParamRow> = buildList {
-            if (shape.hasAllowFailure) add(ParamRow("allowFailure (bool)", DisplayValue.Text("${inner.allowFailure}"), "allowFailure"))
+            if (shape.hasAllowFailure) add(ParamRow("allowFailure (bool)", DisplayValue.Text(boolText(checkNotNull(inner.allowFailure))), "allowFailure"))
             if (shape.hasValue) inner.value?.let { add(ParamRow("value (uint256)", DisplayValue.Text(nativeAmount(it)), "callValue")) }
         }
 
