@@ -1,6 +1,5 @@
 package app.airvault.chains.evm.signer
 
-import app.airvault.abi.AbiDecoder
 import app.airvault.abi.CallDecode
 import app.airvault.abi.WhitelistParam
 import app.airvault.chains.evm.CALLDATA_HASH_LABEL
@@ -335,14 +334,14 @@ class EvmReviewBuilder(
         /** A decoded contract call on [to]. A token call sends no native currency, so the request is refused when it does. */
         private fun callTransaction(tx: UnsignedTx, to: String, calldata: ByteArray, call: ContractCall): Pair<String, List<SummaryPart>> {
             // The labels are shown only when the decoded call is exactly the calldata that gets signed.
-            if (!call.encodesTo(calldata)) throw Refusal(CANNOT_BE_READ)
+            val checked = CheckedCall.of(call, calldata) ?: throw Refusal(CANNOT_BE_READ)
             if (tx.value.signum() != 0) throw Refusal("Token calls must not send native currency")
             targetRow("Contract", to)
             functionRow(call.signature)
             valueRow(tx.value, always = false)
             // A contract outside the registry is an unknown token. Its decimals are not known, so its amounts stay raw.
             val token = registry.token(chainId, to)
-            val part = callPart(call, to, token)
+            val part = callPart(checked, to, token)
             sections += ReviewSection("Arguments", rowsOf(part.params, "evm.data", 0) + noteRows(part.note))
             part.warnings.forEach { warnings += it.toWarning("evm.data") }
             if (part.unregistered) warnings += registryWarning(TOKEN_UNREGISTERED, FieldPath("evm.to"))
@@ -414,7 +413,8 @@ class EvmReviewBuilder(
             calldata: ByteArray,
             multicall: Multicall,
         ): Pair<String, List<SummaryPart>> {
-            val shape = encodesAs(calldata, multicall) ?: throw Refusal(CANNOT_BE_READ)
+            val batch = CheckedBatch.of(multicall, calldata) ?: throw Refusal(CANNOT_BE_READ)
+            val shape = batch.shape
             if (multicall.deepestLevel() > ParserLimits.MAX_NESTED_DEPTH) throw Refusal(TOO_DEEP_REFUSAL)
             if (multicall.callCount() > ParserLimits.MAX_NESTED_CALLS) throw Refusal(TOO_MANY_CALLS_REFUSAL)
             targetRow("Contract", to)
@@ -423,7 +423,7 @@ class EvmReviewBuilder(
             multicall.deadline?.let { header += ReviewRow(DEADLINE_LABEL, DisplayValue.Number(it), decode("evm.data.deadline")) }
             valueRow(tx.value, always = false)
             val rows = ArrayList<ReviewRow>()
-            checkCalls(to, shape, multicall, tx.value, caller = sender, level = 1, parent = "evm.data", rows = rows)
+            checkCalls(to, batch, tx.value, caller = sender, level = 1, parent = "evm.data", rows = rows)
             if (rows.isNotEmpty()) sections += ReviewSection("Calls", rows)
             val summary = listOf(SummaryPart.Text("Runs ${multicall.callCount()} calls in one transaction."))
             return shape.function to summary
@@ -440,14 +440,15 @@ class EvmReviewBuilder(
          */
         private fun checkCalls(
             to: String,
-            shape: MulticallShape,
-            multicall: Multicall,
+            batch: CheckedBatch,
             value: BigInteger,
             caller: String,
             level: Int,
             parent: String,
             rows: MutableList<ReviewRow>,
         ) {
+            val shape = batch.shape
+            val multicall = batch.batch
             val delegates = !shape.hasTarget && SwapRouterSteps.delegatesItsBatch(chainId, to)
             val callerOfCalls = if (delegates) caller else to
             // A `multicall` passes value to its calls only if its contract chooses to, so unless it is known to delegate the split is unknown.
@@ -477,16 +478,16 @@ class EvmReviewBuilder(
                 val lone = inner.call
                 when {
                     nested != null && isBatchContract(contract, inner.calldata) -> {
-                        val nestedShape = encodesAs(inner.calldata, nested) ?: throw Refusal(CANNOT_BE_READ)
+                        val nestedBatch = CheckedBatch.of(nested, inner.calldata) ?: throw Refusal(CANNOT_BE_READ)
                         val proxyRows = batchProxyRows(contract, inner.calldata, sent, FieldPath("$prefix.function"))
-                        callRows(rows, prefix, index, level, nestedShape.function, target, flags + proxyRows, note = null)
+                        callRows(rows, prefix, index, level, nestedBatch.shape.function, target, flags + proxyRows, note = null)
                         nested.deadline?.let { rows += ReviewRow(DEADLINE_LABEL, DisplayValue.Number(it), decode("$prefix.deadline"), level) }
-                        checkCalls(contract, nestedShape, nested, sent, callerOfCalls, level + 1, prefix, rows)
+                        checkCalls(contract, nestedBatch, sent, callerOfCalls, level + 1, prefix, rows)
                     }
                     lone != null -> {
                         // The labels are shown only when the decoded call is exactly the calldata that gets signed.
-                        if (!lone.encodesTo(inner.calldata)) throw Refusal(CANNOT_BE_READ)
-                        val part = callPart(lone, contract, registry.token(chainId, contract), callerOfCalls)
+                        val checked = CheckedCall.of(lone, inner.calldata) ?: throw Refusal(CANNOT_BE_READ)
+                        val part = callPart(checked, contract, registry.token(chainId, contract), callerOfCalls)
                         callRows(rows, prefix, index, level, part.function, target, flags + part.params, part.note)
                         part.warnings.forEach { warnings += it.toWarning(prefix) }
                         if (part.unregistered) warnings += registryWarning(TOKEN_UNREGISTERED, FieldPath("$prefix.function"))
@@ -552,10 +553,10 @@ class EvmReviewBuilder(
             // The decoder must answer with exactly the params the entry declares, in their order.
             if (arguments.map { it.param } != entry.params) throw Refusal(CANNOT_BE_READ, details)
             // The labels are shown only when the decoded values are exactly the arguments that get signed.
-            if (AbiDecoder.encode(arguments)?.contentEquals(argumentsOf(calldata)) != true) throw Refusal(CANNOT_BE_READ, details)
+            val checked = CheckedArguments.of(arguments, calldata) ?: throw Refusal(CANNOT_BE_READ, details)
             val token = registry.token(chainId, contract)
-            val steps = CallSteps.describe(registry, chainId, contract, entry.selector, entry.signature, sender, value, arguments, caller)
-            val params = arguments.flatMapIndexed { index, argument ->
+            val steps = CallSteps.describe(registry, chainId, contract, entry.selector, entry.signature, sender, value, checked.arguments, caller)
+            val params = checked.arguments.flatMapIndexed { index, argument ->
                 AbiRows.typed(argument) { amount ->
                     if (token != null && argument.param.name in AMOUNT_PARAMS) amountText(amount, token) else null
                 }.map { row ->
@@ -641,7 +642,8 @@ class EvmReviewBuilder(
         }
 
         /** The review of one call, as the owner reads it: what it does, its arguments and the warnings it earns. */
-        private fun callPart(call: ContractCall, contract: String, token: TokenEntry?, caller: String = sender): CallPart {
+        private fun callPart(checked: CheckedCall, contract: String, token: TokenEntry?, caller: String = sender): CallPart {
+            val call = checked.call
             val symbol = token?.symbol
             val note = if (token == null) UNKNOWN_DECIMALS_NOTE else null
             val unregistered = token == null
@@ -1132,7 +1134,7 @@ private fun assumedEighteen(wei: BigInteger): String {
 private fun maxFeeWei(tx: UnsignedTx): BigInteger = tx.gasLimit * checkNotNull(tx.gasPrice ?: tx.maxFeePerGas)
 
 /** The arguments of [calldata], which is what follows its selector. A calldata shorter than a selector has none. */
-private fun argumentsOf(calldata: ByteArray): ByteArray = calldata.copyOfRange(minOf(SELECTOR_BYTES, calldata.size), calldata.size)
+internal fun argumentsOf(calldata: ByteArray): ByteArray = calldata.copyOfRange(minOf(SELECTOR_BYTES, calldata.size), calldata.size)
 
 private fun checksum(address: String): String = Keys.toChecksumAddress(address)
 
