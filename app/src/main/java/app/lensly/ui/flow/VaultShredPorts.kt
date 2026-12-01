@@ -1,16 +1,16 @@
 package app.lensly.ui.flow
 
-import app.lensly.app.EntryGestureHolder
 import app.lensly.app.VaultGate
 import app.lensly.app.WalletStore
 import app.lensly.core.vault.VaultException
 import java.io.IOException
-import java.security.GeneralSecurityException
-import java.security.ProviderException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+
+// The app's ShredPorts for Delete Wallet and Remove Duress Password. Wipe, the one that erases the whole vault, is WipeVaultPorts in
+// :vault-gate, which checks the App Password itself before it wipes.
 
 /**
  * The app's [ShredPorts] for Delete Wallet. The App Password goes through [checkAppPassword], and the erase crypto-shreds
@@ -46,32 +46,6 @@ internal class DeleteWalletPorts(
     }
 }
 
-/** The app's [ShredPorts] for Wipe. The App Password goes through [checkAppPassword]. The wipe removes the whole vault and resets the Hidden Entry Gesture. */
-internal class WipeVaultPorts(
-    private val gate: VaultGate,
-    private val gestures: EntryGestureHolder? = null,
-) : ShredPorts {
-
-    override suspend fun checkPassword(password: CharArray): PasswordCheck = checkAppPassword(gate, password)
-
-    /** Locks first, so the Vault Key is zeroed before any file goes. NonCancellable, so a wipe that has started runs to its end. */
-    override suspend fun erase(): ShredOutcome = withContext(Dispatchers.IO + NonCancellable) {
-        gate.lock()
-        try {
-            gate.vault.wipe()
-            val gestureReset = gestures?.reset() ?: true
-            // A reset that failed leaves the old gesture in place, so the wipe is not reported as complete.
-            if (gestureReset) ShredOutcome.ERASED else ShredOutcome.UNAVAILABLE
-        } catch (e: VaultException) {
-            ShredOutcome.UNAVAILABLE
-        } catch (e: GeneralSecurityException) {
-            ShredOutcome.UNAVAILABLE
-        } catch (e: ProviderException) {
-            ShredOutcome.UNAVAILABLE
-        }
-    }
-}
-
 /**
  * The app's [ShredPorts] for Remove Duress Password. The App Password goes through [checkAppPassword]. The erase removes the
  * Duress Password, through the open session. NonCancellable, so a removal that has started runs to its end.
@@ -83,7 +57,7 @@ internal class RemoveDuressPorts(private val gate: VaultGate) : ShredPorts {
     override suspend fun erase(): ShredOutcome = withContext(Dispatchers.IO + NonCancellable) {
         val session = gate.openSession() ?: return@withContext ShredOutcome.LOCKED
         try {
-            gate.vault.removeDuress(session)
+            gate.removeDuress(session)
             ShredOutcome.ERASED
         } catch (e: CancellationException) {
             throw e

@@ -28,7 +28,6 @@ import app.airvault.chains.bitcoin.signer.InputVerificationPolicy
 import app.airvault.chains.bitcoin.signer.SigningSourcePolicy
 import app.lensly.core.registry.ProxyPolicy
 import app.lensly.core.vault.DuressResult
-import app.lensly.core.vault.FailureDelay
 import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.settings.BitcoinPolicyScreen
@@ -37,6 +36,7 @@ import app.lensly.ui.settings.ChangeCopy
 import app.lensly.ui.settings.ChangeOutcome
 import app.lensly.ui.settings.ChangePasswordFlow
 import app.lensly.ui.settings.FailureCapChoice
+import app.lensly.ui.settings.FailureLimits
 import app.lensly.ui.settings.FeeWarningScreen
 import app.lensly.ui.settings.HideDelayScreen
 import app.lensly.ui.settings.NoticeBlock
@@ -82,7 +82,7 @@ private fun SettingsRoute(navController: NavHostController, gate: VaultGate) {
     var settings by remember { mutableStateOf<AppSettings?>(null) }
     var catalog by remember { mutableStateOf<Catalog?>(null) }
     var failureCap by remember { mutableStateOf<FailureCapChoice?>(null) }
-    var failureErase by remember { mutableStateOf(FailureDelay.DEFAULT_WIPE_AFTER) }
+    var failureErase by remember { mutableStateOf(FailureLimits.DEFAULT_WIPE_AFTER) }
     var proxyPolicy by remember { mutableStateOf<ProxyPolicy?>(null) }
 
     LaunchedEffect(session) {
@@ -339,7 +339,7 @@ private suspend fun setDuressWith(gate: VaultGate, password: CharArray): ChangeO
         }
         try {
             val settings = SettingsStore(session).load()
-            when (val result = gate.vault.setDuress(session, password) { DecoyVault.populate(it, settings) }) {
+            when (val result = gate.setDuress(session, password) { DecoyVault.populate(it, settings) }) {
                 DuressResult.Enabled -> ChangeOutcome.Changed
                 is DuressResult.PolicyRejected -> ChangeOutcome.Refused(result.reason)
                 DuressResult.SameAsAppPassword -> ChangeOutcome.SameAsApp

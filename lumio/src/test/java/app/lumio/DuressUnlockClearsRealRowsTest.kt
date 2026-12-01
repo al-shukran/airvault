@@ -68,7 +68,7 @@ class DuressUnlockClearsRealRowsTest {
         val seedDatabase = LumioDatabase.open(app, lumioDatabaseFile(VaultLayout.of(app)))
         assertEquals(
             DuressResult.Enabled,
-            gate.vault.setDuress(gate.openSession()!!, DURESS.toCharArray()) { decoy ->
+            gate.setDuress(gate.openSession()!!, DURESS.toCharArray()) { decoy ->
                 decoy.createWallet()
                 runBlocking { seed(LumioVault(decoy, seedDatabase), DECOY_TX, "decoy memo", "3500") }
             },

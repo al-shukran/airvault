@@ -13,13 +13,13 @@ import androidx.compose.runtime.setValue
 import androidx.navigation.NavHostController
 import app.lensly.app.VaultGate
 import app.lensly.core.vault.FailureCapResult
-import app.lensly.core.vault.FailureDelay
 import app.lensly.core.vault.VaultException
 import app.lensly.ui.gate.PasswordBuffer
 import app.lensly.ui.gate.eraseWarning
 import app.lensly.ui.settings.FailureCapChoice
 import app.lensly.ui.settings.FailureCapScreen
 import app.lensly.ui.settings.FailureCapStep
+import app.lensly.ui.settings.FailureLimits
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -146,7 +146,7 @@ internal enum class FailureCapOutcome {
 internal suspend fun saveFailureLimits(gate: VaultGate, password: CharArray, capMs: Long?, eraseAfter: Int): FailureCapOutcome =
     withContext(NonCancellable) {
         try {
-            when (gate.vault.setFailureLimits(password, capMs, eraseAfter)) {
+            when (gate.saveFailureLimits(password, capMs, eraseAfter)) {
                 FailureCapResult.Saved -> FailureCapOutcome.Saved
                 FailureCapResult.Rejected -> FailureCapOutcome.Rejected
                 FailureCapResult.Erased -> FailureCapOutcome.Erased
@@ -159,7 +159,7 @@ internal suspend fun saveFailureLimits(gate: VaultGate, password: CharArray, cap
 /** The cap in force as a choice. A vault that cannot be read shows Default, and nothing is saved from that reading. */
 internal suspend fun readFailureCap(gate: VaultGate): FailureCapChoice =
     try {
-        FailureCapChoice.of(gate.vault.failureDelayCapMs())
+        FailureCapChoice.of(gate.failureDelayCapMs())
     } catch (e: VaultException) {
         FailureCapChoice.DEFAULT
     }
@@ -167,7 +167,7 @@ internal suspend fun readFailureCap(gate: VaultGate): FailureCapChoice =
 /** The erase count in force, read as [readFailureCap] reads the cap. A vault that cannot be read shows the default. */
 internal suspend fun readEraseAfter(gate: VaultGate): Int =
     try {
-        gate.vault.failureEraseAfter()
+        gate.failureEraseAfter()
     } catch (e: VaultException) {
-        FailureDelay.DEFAULT_WIPE_AFTER
+        FailureLimits.DEFAULT_WIPE_AFTER
     }

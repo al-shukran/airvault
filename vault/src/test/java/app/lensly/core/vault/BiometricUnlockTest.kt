@@ -1,11 +1,5 @@
 package app.lensly.core.vault
 
-import app.lensly.app.VaultGate
-import app.lensly.app.testVaultGate
-import app.lensly.ui.flow.BiometricEnableAppPorts
-import app.lensly.ui.flow.BiometricEnableFlow
-import app.lensly.ui.flow.BiometricEnableOutcome
-import app.lensly.ui.flow.BiometricEnableStep
 import java.io.File
 import java.security.GeneralSecurityException
 import kotlin.test.assertContentEquals
@@ -315,31 +309,6 @@ class BiometricUnlockTest {
         clock.advance(FailureDelay.MAX_CAP_MS + 1)
         assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(APP.toCharArray()) }).session.close()
         assertEquals(0, vault.failureCountForTesting())
-    }
-
-    @Test
-    fun aWrongAppPasswordSealsNothing() {
-        val gate = testVaultGate(vault)
-        assertTrue(gate.adopt(openApp(), gate.unlockEpoch()))
-        val flow = BiometricEnableFlow(BiometricEnableAppPorts(gate, unlock))
-
-        runBlocking { flow.submitPassword(WRONG.toCharArray()) }
-
-        assertEquals(BiometricEnableStep.Password(busy = false), flow.state.value)
-        assertFalse(unlock.isOn())
-        assertFalse(biometric.keyMade)
-    }
-
-    @Test
-    fun theRightAppPasswordThenRunsThePromptAndTurnsItOn() {
-        val gate = testVaultGate(vault)
-        assertTrue(gate.adopt(openApp(), gate.unlockEpoch()))
-        val flow = BiometricEnableFlow(BiometricEnableAppPorts(gate, unlock))
-
-        runBlocking { flow.submitPassword(APP.toCharArray()) }
-
-        assertEquals(BiometricEnableStep.Ended(BiometricEnableOutcome.ON), flow.state.value)
-        assertTrue(unlock.isOn())
     }
 
     /**

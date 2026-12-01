@@ -34,7 +34,7 @@ class CoverWordingTest {
 
     private fun coverFiles(): List<File> =
         checkNotNull(CAMERA_DIR.listFiles { file -> file.extension == "kt" }) { "no camera sources at $CAMERA_DIR" }.toList() +
-            COVER_SOURCES.map { File(SHARED_LENSLY, it) } + VAULT_COVER_SOURCES.map { File(VAULT_LENSLY, it) }
+            COVER_SOURCES.map { File(SHARED_LENSLY, it) } + VAULT_GATE_COVER_SOURCES.map { File(VAULT_GATE_LENSLY, it) }
 
     private companion object {
         /** Words that name what the vault holds. Whole words, plurals included, so "design" and "keyboard" pass. */
@@ -47,7 +47,7 @@ class CoverWordingTest {
         val token = Regex("\"(?:[^\"\\\\]|\\\\.)*\"|//.*")
 
         val SHARED_LENSLY = File("../shared/src/main/java/app/lensly")
-        val VAULT_LENSLY = File("../vault/src/main/java/app/lensly")
+        val VAULT_GATE_LENSLY = File("../vault-gate/src/main/java/app/lensly")
         val CAMERA_DIR = File(SHARED_LENSLY, "ui/camera")
 
         /** The cover's other sources in :shared: the gate, the device prompt and the components the cover draws with. */
@@ -66,8 +66,8 @@ class CoverWordingTest {
             "ui/components/SecureKeyboard.kt",
         )
 
-        /** The cover's sources in :vault: the navigation around the camera, and the gallery gate. */
-        val VAULT_COVER_SOURCES = listOf("ui/navigation/CoverNavHost.kt", "ui/navigation/GalleryGate.kt")
+        /** The cover's sources in :vault-gate: the navigation around the camera, and the gallery gate. */
+        val VAULT_GATE_COVER_SOURCES = listOf("ui/navigation/CoverNavHost.kt", "ui/navigation/GalleryGate.kt")
 
         /** The string literals in [file], comments left out. */
         fun literalsIn(file: File): List<String> = file.readLines()

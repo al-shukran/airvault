@@ -33,7 +33,7 @@ sealed interface ShredStep {
     data class Ended(val outcome: ShredOutcome) : ShredStep
 }
 
-/** What [ShredFlow] asks of the app. [VaultShredPorts.kt] holds the app's implementations, and tests use fakes. */
+/** What [ShredFlow] asks of the app. [WipeVaultPorts] and the app's VaultShredPorts.kt hold the implementations, and tests use fakes. */
 interface ShredPorts {
     /** Checks the App Password through the gate's unlock, so the Failure Delay applies. The caller keeps [password]. */
     suspend fun checkPassword(password: CharArray): PasswordCheck

@@ -189,8 +189,8 @@ dependencies {
     // Domain code (core/*) and the screens and components that Lumio reuses live in :shared, with their Compose, web3j,
     // camera and crypto dependencies. See shared/build.gradle.kts.
     implementation(project(":shared"))
-    // The vault, VaultGate and the gate screens (FS-655 property 3: :shared cannot name them).
-    implementation(project(":vault"))
+    // VaultGate and the gate screens. :vault stays off this compile classpath, so no :app source can name the vault (FS-655 property 3).
+    implementation(project(":vault-gate"))
 
     // Chain apps compiled into Lensly; see shared/src/main/java/app/lensly/chains/InstalledSigners.kt.
     implementation(project(":chains:algorand:signer"))
@@ -203,8 +203,9 @@ dependencies {
 
     // Unit tests. The shared test fixtures (fakes and helpers that more than one app uses) come from :shared.
     testImplementation(testFixtures(project(":shared")))
-    // testVaultGate and instrumentedVault: the vault fixtures.
-    testImplementation(testFixtures(project(":vault")))
+    // Tests build real vaults, and gates around them with testVaultGate. Test source sets only: :app main never sees :vault.
+    testImplementation(project(":vault"))
+    testImplementation(testFixtures(project(":vault-gate")))
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)
     // The export and sign tests decode UR payloads with the same library the shared code uses.
@@ -251,8 +252,10 @@ dependencies {
     androidTestImplementation(libs.sparrowwallet.hummingbird)
     // The demo pairing and its golden frames are shared with :shared's tests.
     androidTestImplementation(testFixtures(project(":shared")))
-    // testVaultGate and instrumentedVault: the vault fixtures.
+    // instrumentedVault and testVaultGate: the vault and gate fixtures.
+    androidTestImplementation(project(":vault"))
     androidTestImplementation(testFixtures(project(":vault")))
+    androidTestImplementation(testFixtures(project(":vault-gate")))
 
     // AndroidX Benchmark puts `androidx.benchmark.IsolationActivity` in the *app* APK's manifest, not the test APK's:
     // AndroidBenchmarkRunner launches it by name in the app under test. So the library has to be on the benchmark

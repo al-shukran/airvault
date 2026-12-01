@@ -26,7 +26,6 @@ import app.lensly.core.registry.TokenEntry
 import app.lensly.core.registry.UnknownCallPolicy
 import app.lensly.core.registry.WalletEntry
 import app.lensly.core.registry.WhitelistEntry
-import app.lensly.core.vault.FailureDelay
 import app.lensly.core.wallet.BulkCap
 import app.lensly.ui.camera.EntryGesture
 import app.lensly.ui.components.ChainIcon
@@ -78,7 +77,7 @@ fun SettingsScreen(
     entryGesture: EntryGesture = EntryGesture.DEFAULT,
     onEntryGesture: () -> Unit = {},
     failureDelayCap: FailureCapChoice?,
-    failureEraseAfter: Int = FailureDelay.DEFAULT_WIPE_AFTER,
+    failureEraseAfter: Int = FailureLimits.DEFAULT_WIPE_AFTER,
     onFailureDelayCap: () -> Unit,
     catalog: Catalog?,
     onNetworks: () -> Unit,

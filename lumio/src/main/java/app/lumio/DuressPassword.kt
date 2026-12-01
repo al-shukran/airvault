@@ -36,7 +36,7 @@ suspend fun setLumioDuressPassword(gate: VaultGate, current: String?, password: 
     return withContext(NonCancellable) {
         val session = gate.openSession() ?: return@withContext PasswordChange.Locked
         try {
-            when (val result = gate.vault.setDuress(session, password.toCharArray(), ::populateDecoy)) {
+            when (val result = gate.setDuress(session, password.toCharArray(), ::populateDecoy)) {
                 DuressResult.Enabled -> tickDuress(session)
                 is DuressResult.PolicyRejected -> PasswordChange.NewPassword(
                     if (result.reason == PolicyReason.TOO_SHORT) NewPasswordProblem.TooShort else NewPasswordProblem.TooWeak,

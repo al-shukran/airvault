@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The vault's gate. Components and the application element stay in each app's manifest. -->
+<manifest />

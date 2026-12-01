@@ -19,6 +19,7 @@ import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.WrappedKey
+import app.lensly.core.vault.testBiometricUnlock
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -61,7 +62,7 @@ class UnlockBiometricTest {
         layout = VaultLayout(File(tmp.root, "vault"), File(tmp.root, "photos"))
         vault = Vault(layout, MemoryKeystore(), FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
         assertEquals(CreateResult.Created, runBlocking { vault.create(PASSWORD.toCharArray()) })
-        unlock = BiometricUnlock(File(layout.root, BiometricUnlock.BLOB_FILE_NAME), biometric)
+        unlock = testBiometricUnlock(File(layout.root, BiometricUnlock.BLOB_FILE_NAME), biometric)
         gate = testVaultGate(vault)
     }
 
