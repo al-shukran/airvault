@@ -8,6 +8,10 @@ import java.math.BigInteger
  * The named ways a step line shows one decoded value (FS-660 property 2). [Step.Line.Builder.shown] writes a value only through one of
  * these, so every value a line counts as shown has its text in the line. Each kind reads its value with the non-marking `peek` accessors;
  * the line, not the display, records the value as shown. Every kind is declared here, so the set is read in one place.
+ *
+ * A line records a value as shown only through an [Identifying] display, whose text tells the value apart from every other value it can
+ * write (COMPILED: [Step.Line.Builder.shown] and [Step.Line.Builder.warningShowing] take only that type). A display that is not
+ * [Identifying] could write text, but no line could count its value as shown.
  */
 internal sealed interface Display {
     /** The text of [value]. */
@@ -16,8 +20,18 @@ internal sealed interface Display {
     /** The values this display shows besides the one it writes, such as the token an [Amount] names by its symbol. */
     val alsoShown: List<StepValue> get() = emptyList()
 
-    /** An amount of a token, such as 1,234.5 USDC, or its raw integer and short address when the token is unregistered. */
-    class Amount private constructor(private val call: StepCall, private val token: String, override val alsoShown: List<StepValue>) : Display {
+    /**
+     * A display whose text differs for every value it writes, so the text identifies its value: two values never share one text. A line
+     * counts a value as shown only through one of these ([Step.Line.Builder.shown], [Step.Line.Builder.warningShowing]). An account named
+     * by a router flag (0x…01, 0x…02) shares its name with the account the flag stands for, as the router reads the two as one account.
+     */
+    sealed interface Identifying : Display
+
+    /**
+     * An amount of a token, such as 1,234.5 USDC, or its raw integer and full address when the token is unregistered. The amount is exact,
+     * and the token is named as [StepCall.symbolOf] names it, by a name that stands for that token alone.
+     */
+    class Amount private constructor(private val call: StepCall, private val token: String, override val alsoShown: List<StepValue>) : Identifying {
         /** An amount of the token at the address [token] holds, which it shows by its symbol too. */
         constructor(call: StepCall, token: StepValue) : this(call, token.peekAddress(), listOf(token))
 
@@ -33,31 +47,25 @@ internal sealed interface Display {
         override fun text(value: StepValue): String = call.amount(value.peekWord(), token)
     }
 
-    /** A token address by its symbol, or its short address when it is unregistered. */
-    class Symbol(private val call: StepCall) : Display {
+    /** A token address by its symbol when that symbol names it alone, and otherwise in full (see [StepCall.symbolOf]). */
+    class Symbol(private val call: StepCall) : Identifying {
         override fun text(value: StepValue): String = call.symbolOf(value.peekAddress())
     }
 
     /** An amount of the native coin, such as 0.5 ETH. */
-    class Native(private val call: StepCall) : Display {
+    class Native(private val call: StepCall) : Identifying {
         override fun text(value: StepValue): String = call.nativeAmount(value.peekWord())
     }
 
     /** An amount of the wrapped native coin, such as 0.5 WETH. */
-    class Wrapped(private val call: StepCall) : Display {
+    class Wrapped(private val call: StepCall) : Identifying {
         override fun text(value: StepValue): String = call.wrappedAmount(value.peekWord())
     }
 
-    /** An account: "you", the batch that calls the contract, or its short address (see [StepCall.who]). */
-    class Who(private val call: StepCall) : Display {
+    /** An account: "you", the batch that calls the contract, or its full address (see [StepCall.who]). */
+    class Who(private val call: StepCall) : Identifying {
         override fun text(value: StepValue): String = call.who(value.peekAddress())
     }
-
-    /**
-     * A display whose text differs for every value it writes, so the text identifies its value: two values never share one text. A
-     * warning that counts values as shown takes only these (see [Step.Line.Builder.warningShowing]).
-     */
-    sealed interface Identifying : Display
 
     /** An address in full, its EIP-55 checksum in groups of 4, as an address row shows it (see [fullAddress]). */
     object FullAddress : Identifying {
@@ -68,42 +76,44 @@ internal sealed interface Display {
      * Where a swap sends its output, when that is not the signer: "kept in the router" or "sent to <name>" (see [StepCall.destination]). A
      * recipient that pays the signer has no destination to show; the step leaves it unshown as [Default.RECIPIENT_SIGNER] instead.
      */
-    class Destination(private val call: StepCall) : Display {
+    class Destination(private val call: StepCall) : Identifying {
         override fun text(value: StepValue): String = requireNotNull(call.destination(value.peekAddress())) { "the signer is not a destination" }
     }
 
     /**
      * A recipient as a router step names it: "you", "the router" for the flag 0x…02 or the router's own address, the batch that calls the
-     * router, or its short address (see [StepCall.recipientName]).
+     * router, or its full address (see [StepCall.recipientName]).
      */
-    class RecipientName(private val call: StepCall) : Display {
+    class RecipientName(private val call: StepCall) : Identifying {
         override fun text(value: StepValue): String = call.recipientName(value.peekAddress())
     }
 
-    /** The spender of a Universal Router Permit2 approval: the router itself by name, and any other spender by its short address. */
-    class Spender(private val call: StepCall) : Display {
+    /** The spender of a Universal Router Permit2 approval: the router itself by name, and any other spender by its full address. */
+    class Spender(private val call: StepCall) : Identifying {
         override fun text(value: StepValue): String = UniversalRouterSteps.spenderName(call, value.peekAddress())
     }
 
     /** Seconds since the epoch as a UTC date and time, such as 2026-11-29 00:27:00 UTC, or the raw number when no clock holds it (see [untilText]). */
-    object Date : Display {
+    object Date : Identifying {
         override fun text(value: StepValue): String = untilText(value.peekWord())
     }
 
     /**
-     * The amount of an approval of [token]: "unlimited" when [ContractCall.isUnlimited] reads it so, and otherwise its quantity in the
-     * token's decimals, or its raw base units when they are unknown (see [StepCall.quantity]). The line names the token on its own.
+     * The amount of an approval of [token] in a field whose largest value is [unlimited], such as a Permit2 uint160 amount, which Permit2
+     * never spends down: "unlimited" for that one value, and any other amount exactly, as its quantity in the token's decimals, or its raw
+     * base units when they are unknown (see [StepCall.quantity]). The line names the token on its own. A large amount below the largest
+     * still warns ([ContractCall.isUnlimited]), but its line shows the amount itself.
      */
-    class Allowance(private val call: StepCall, private val token: String) : Display {
+    class Allowance(private val call: StepCall, private val token: String, private val unlimited: BigInteger) : Identifying {
         override fun text(value: StepValue): String =
-            value.peekWord().let { if (ContractCall.isUnlimited(it)) "unlimited" else call.quantity(it, token) }
+            value.peekWord().let { if (it == unlimited) "unlimited" else call.quantity(it, token) }
     }
 
     /**
      * A bytes value that holds nothing, by [words] that say so, such as "No commands": its bytes are exactly [nothing], no bytes at all or
      * [EMPTY_LIST]. Any other value holds something, and is not shown this way.
      */
-    class Empty(private val words: String, private val nothing: ByteArray = ByteArray(0)) : Display {
+    class Empty(private val words: String, private val nothing: ByteArray = ByteArray(0)) : Identifying {
         override fun text(value: StepValue): String {
             require(value.peekBytes().contentEquals(nothing)) { "not empty" }
             return words
@@ -116,12 +126,12 @@ internal sealed interface Display {
     }
 
     /** Basis points as a percentage, such as 0.5% for 50 (see [percentOf]). */
-    object Percent : Display {
+    object Percent : Identifying {
         override fun text(value: StepValue): String = percentOf(value.peekWord())
     }
 
     /** A Uniswap v3 pool fee, a uint24 in hundredths of a bip, as a percentage such as 0.05% (see [feeText]). A wider value is not a fee. */
-    object PoolFee : Display {
+    object PoolFee : Identifying {
         private const val UINT24_BITS = 24
 
         override fun text(value: StepValue): String {
@@ -132,11 +142,11 @@ internal sealed interface Display {
     }
 
     /**
-     * A Uniswap v3 path of one pool or more, as [via] names it in trade order: "via Uniswap v3 (0.3%)" for one pool, and each pool's tokens
-     * and fee for more. An exact-output path lists its output first, so it is read from the other end. A path that is not whole pools is
-     * not a path.
+     * A Uniswap v3 path of one pool or more, as [via] names it in trade order: each pool's tokens and fee, such as "via Uniswap v3: WETH →
+     * USDC (0.05%)". An exact-output path lists its output first, so it is read from the other end. A path that is not whole pools is not
+     * a path.
      */
-    class V3Path(private val call: StepCall, private val exactIn: Boolean) : Display {
+    class V3Path(private val call: StepCall, private val exactIn: Boolean) : Identifying {
         override fun text(value: StepValue): String {
             val route = requireNotNull(v3Route(value.peekBytes())) { "not a v3 path" }
             return via(call, "Uniswap v3", if (exactIn) route else route.reversed())
@@ -144,15 +154,17 @@ internal sealed interface Display {
     }
 
     /** A word as its decimal integer, such as a request number or a category. */
-    object Raw : Display {
+    object Raw : Identifying {
         override fun text(value: StepValue): String = value.peekWord().toString()
     }
 
     /**
      * A word that selects the wording, such as "Use" for a flag of 1 and "Stop using" for 0. Each value it shows has its own text, so the
-     * wording names the value; a value [texts] does not hold is a describer error, which shows the call as unreadable.
+     * wording names the value; a value [texts] does not hold is a describer error, which shows the call as unreadable. A selector, command
+     * or action part is shown by the first words of the branch it chose, and two parts that choose the same first words choose lines that
+     * differ in the rest of their words (StepLinesTellPartsApartTest).
      */
-    class Choice(private val texts: Map<BigInteger, String>) : Display {
+    class Choice(private val texts: Map<BigInteger, String>) : Identifying {
         init {
             require(texts.isNotEmpty()) { "a choice names at least one value" }
             require(texts.values.none { it.isBlank() }) { "a choice names each value with text" }
@@ -163,23 +175,23 @@ internal sealed interface Display {
     }
 
     /** A bytes value as 0x and its lowercase hex, such as the raw input of an action Lensly cannot read. */
-    object Hex : Display {
+    object Hex : Identifying {
         override fun text(value: StepValue): String = "0x" + value.peekBytes().toHex()
     }
 
     /** A Compound V3 market by its symbol, such as cWETHv3, on the call's network. A market Lensly does not know is a describer error. */
-    class CompoundMarketSymbol(private val call: StepCall) : Display {
+    class CompoundMarketSymbol(private val call: StepCall) : Identifying {
         override fun text(value: StepValue): String =
             requireNotNull(ProtocolSteps.compoundMarket(call.chainId, value.peekAddress())) { "not a known market" }.symbol
     }
 
     /** A Compound V3 bulker action word: its ASCII name, or 0x and its 64 hex digits when it is not a name (see [BulkerSteps.actionLabel]). */
-    object BulkerAction : Display {
+    object BulkerAction : Identifying {
         override fun text(value: StepValue): String = BulkerSteps.actionLabel(value.peekHex())
     }
 
-    /** A CoW Protocol order UID: its digest, owner and expiry (see [CowSteps.orderText]). */
-    class CowOrder(private val call: StepCall) : Display {
+    /** A CoW Protocol order UID: its digest in full, its owner and its expiry (see [CowSteps.orderText]). */
+    class CowOrder(private val call: StepCall) : Identifying {
         override fun text(value: StepValue): String = CowSteps.orderText(call, value.peekBytes())
     }
 }

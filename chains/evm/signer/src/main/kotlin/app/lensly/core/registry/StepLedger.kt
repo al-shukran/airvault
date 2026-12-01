@@ -110,15 +110,15 @@ internal class StepLedger {
      * COMPILED): a word or bytes value takes the next id of [ledger], and an array or tuple makes a value of each of its items, in decode
      * order. [StepLedger.add] is private to the ledger, so only this constructor registers a value.
      *
-     * A value decoded from the bytes of another ([arguments], [call], [eachByte]) names that value in [decodedFrom]. Only those three set
-     * it, through the private constructor, and only from the bytes of the value they are called on (FS-660 property 2, COMPILED).
+     * A value decoded from the bytes of another ([arguments], [call], [eachByte], [split]) names that value in [decodedFrom]. Only those four
+     * set it, through the private constructor, and only from the bytes of the value they are called on (FS-660 property 2, COMPILED).
      */
     class Value private constructor(
         private val ledger: StepLedger,
         private val value: AbiValue,
         /** Whether this value is an argument of the call itself rather than one nested in an array or tuple. */
         val topLevel: Boolean,
-        /** The bytes value whose bytes this value was decoded from by [arguments], [call] or [eachByte], or null for a value of the call's own arguments. */
+        /** The value whose bytes this value was decoded from by [arguments], [call], [eachByte] or [split], or null for a value of the call's own arguments. */
         internal val decodedFrom: Value?,
     ) {
         internal constructor(ledger: StepLedger, value: AbiValue, topLevel: Boolean) : this(ledger, value, topLevel, decodedFrom = null)
@@ -203,6 +203,18 @@ internal class StepLedger {
          */
         fun eachByte(): List<Value> =
             peekBytes().map { Value(ledger, AbiValue.Word("%064x".format(it.toInt() and BYTE_MASK)), topLevel = false, decodedFrom = this) }
+
+        /**
+         * This word as two parts: its bits in [mask], then the rest of its bits, each a word registered in the ledger as a value decoded from
+         * this one, such as a router command byte as its command type and its flags. While the parts are in the ledger, this value counts as
+         * read, as for [arguments]: the two parts hold disjoint bits whose union is exactly this word, so a step that shows or exempts each
+         * part accounts for all of it.
+         */
+        fun split(mask: BigInteger): Pair<Value, Value> {
+            val word = peekWord()
+            fun part(bits: BigInteger) = Value(ledger, AbiValue.Word("%064x".format(bits)), topLevel = false, decodedFrom = this)
+            return part(word.and(mask)) to part(word.andNot(mask))
+        }
 
         /** The fields of a tuple, or the items of an array. Reading them marks nothing: each value they hold is read on its own. */
         fun items(): List<Value> {

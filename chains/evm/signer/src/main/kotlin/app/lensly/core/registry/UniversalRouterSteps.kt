@@ -2,6 +2,7 @@ package app.lensly.core.registry
 
 import app.airvault.abi.WhitelistParam
 import app.airvault.chains.evm.signer.ContractCall
+import java.math.BigInteger
 
 /**
  * Steps for `execute(bytes,bytes[],uint256)` on the Uniswap Universal Router. The router runs each command in `commands` on the input at
@@ -17,7 +18,7 @@ import app.airvault.chains.evm.signer.ContractCall
  * Each command that moves the router's tokens is one [RouterEffect], which [StepCall.apply] records and shows.
  *
  * Each line shows every value its command decodes (FS-660 property 2). `commands` is read one byte at a time ([StepValue.eachByte]), and
- * each command's line shows its byte by its first words; each input is read from its own bytes ([StepValue.arguments]), and its line
+ * each command's line shows its command type by its first words, with any flags of the byte left unshown with their reason ([commandType]); each input is read from its own bytes ([StepValue.arguments]), and its line
  * shows each argument by a [Display]. A command Lensly does not read shows its input raw. Four values that hold the one value that changes
  * nothing are left unshown as a [Default], with no caution row: a minimum of 0, a recipient that pays the signer, a payer flag of false
  * (the router pays), and the spender of a batch permit that holds no details. The v4 swap (command 0x10) hands its byte and its input to
@@ -32,9 +33,16 @@ internal object UniversalRouterSteps {
     private const val COMMAND_MASK = 0x3f
     private const val ALLOW_REVERT_FLAG = 0x80
     private const val ALLOW_REVERT_NOTE = " (if it fails, the rest of the batch still runs)"
+
+    /** The largest Permit2 amount, type(uint160).max, which Permit2 never spends down: an unlimited allowance. */
+    private val MAX_UINT160: BigInteger = BigInteger.ONE.shiftLeft(160).subtract(BigInteger.ONE)
     private val DEADLINE_EXEMPTION = Exemption("Router deadline", "The router checks it before it runs the commands.")
     private val PERMIT_SIGNATURE_EXEMPTION = Exemption("Permit signature", "Permit2 checks it against the permit.")
     private val SIG_DEADLINE_EXEMPTION = Exemption("Permit signature deadline", "Permit2 checks it when the permit is used.")
+    private val COMMAND_FLAGS_EXEMPTION = Exemption(
+        "Command flags",
+        "The router reads only the allow-revert flag from them, and a line notes it where it lets the rest of the batch run after a failure.",
+    )
     /** Each detail of a batch permit has its own nonce, so each gets its own [Exemption]. */
     private fun nonceExemption() = Exemption("Permit nonce", "Permit2 checks it against its stored nonce.")
 
@@ -116,23 +124,31 @@ internal object UniversalRouterSteps {
         // Each command is a part of its own, which the step of that command shows, so the steps show every byte of `commands`.
         val parts = commands.eachByte()
         return Step.Batch.each(inputs) { index, input ->
-            val part = parts[index]
-            val command = part.peekWord().toInt()
-            val type = command and COMMAND_MASK
-            val step = stepOf(dialect, type, part, input, call)
-            if (command and ALLOW_REVERT_FLAG != 0 && failsWithoutRevert(dialect, type)) noted(step) else step
+            val command = parts[index].peekWord().toInt()
+            val type = commandType(parts[index])
+            val step = stepOf(dialect, command and COMMAND_MASK, type, input, call)
+            if (command and ALLOW_REVERT_FLAG != 0 && failsWithoutRevert(dialect, command and COMMAND_MASK)) noted(step) else step
         }
     }
 
     /**
-     * The first words of the line of the command [part] holds, as a choice keyed on its exact byte: the router reads only its low six bits
-     * and the allow-revert flag, so a byte with bit 0x40 set reads as its command, as the router runs it.
+     * The part of the command byte [part] that its line shows: the byte itself when it holds only a command type, and otherwise its type,
+     * split from its flags ([StepValue.split]), which are left unshown with their reason. The router reads the type from the low six bits
+     * and only the allow-revert flag from the rest, so a line that shows the type identifies the command the router runs.
      */
-    internal fun commandVerb(part: StepValue): Display =
-        Display.Choice(mapOf(part.peekWord() to COMMAND_VERBS.getValue(part.peekWord().toInt() and COMMAND_MASK)))
+    private fun commandType(part: StepValue): StepValue {
+        if (part.peekWord().toInt() and COMMAND_MASK.inv() == 0) return part
+        val (type, flags) = part.split(BigInteger.valueOf(COMMAND_MASK.toLong()))
+        flags.exempt(COMMAND_FLAGS_EXEMPTION)
+        return type
+    }
 
-    /** The command type of [part] as its 0x hex, keyed on its exact byte, as the lines of a command Lensly cannot read name it. */
-    private fun numbered(part: StepValue): Display = Display.Choice(mapOf(part.peekWord() to hexOf(part.peekWord().toInt() and COMMAND_MASK)))
+    /** The first words of the line of the command type [type] holds ([commandType]), as a choice keyed on that type. */
+    internal fun commandVerb(type: StepValue): Display.Identifying =
+        Display.Choice(mapOf(type.peekWord() to COMMAND_VERBS.getValue(type.peekWord().toInt())))
+
+    /** The command type [type] holds ([commandType]) as its 0x hex, as the lines of a command Lensly cannot read name it. */
+    private fun numbered(type: StepValue): Display.Identifying = Display.Choice(mapOf(type.peekWord() to hexOf(type.peekWord().toInt())))
 
     private fun hexOf(type: Int): String = "0x" + "%02x".format(type)
 
@@ -243,7 +259,7 @@ internal object UniversalRouterSteps {
                 text("nothing: the permit holds no details")
             }
         }
-        return Step.Batch.each(details) { _, detail -> permitLine(call, part, batch[1], detail.items()) }
+        return Step.Batch.each(details) { _, detail -> permitLine(call, part, batch[1], detail.items(), inBatch = true) }
     }
 
     private fun permitSingle(part: StepValue, input: StepValue, call: StepCall): Step? {
@@ -252,18 +268,19 @@ internal object UniversalRouterSteps {
         val single = values[0].items()
         single[2].exempt(SIG_DEADLINE_EXEMPTION)
         values[1].exempt(PERMIT_SIGNATURE_EXEMPTION)
-        return permitLine(call, part, single[1], single[0].items())
+        return permitLine(call, part, single[1], single[0].items(), inBatch = false)
     }
 
-    /** How an approval names [spender]: the router itself by name, and any other spender by its short address. */
+    /** How an approval names [spender]: the router itself by name, and any other spender by its full address. */
     internal fun spenderName(call: StepCall, spender: String): String =
-        if (spender == call.contract) "the Universal Router" else shortAddress(spender)
+        if (spender == call.contract) "the Universal Router" else fullAddress(spender)
 
     /**
      * The approval line of one permit [detail] to [spender], which the command [part] chose. An amount that [ContractCall.isUnlimited]
-     * reads as unlimited warns.
+     * reads as unlimited warns. A detail of a batch permit ([inBatch]) ends with words that say so, which tell its line apart from the
+     * single permit of the same detail.
      */
-    private fun permitLine(call: StepCall, part: StepValue, spender: StepValue, detail: List<StepValue>): Step {
+    private fun permitLine(call: StepCall, part: StepValue, spender: StepValue, detail: List<StepValue>, inBatch: Boolean): Step {
         detail[3].exempt(nonceExemption())
         val (token, amount, expiration) = detail
         return line {
@@ -272,9 +289,10 @@ internal object UniversalRouterSteps {
             text(" to spend ")
             shown(token, Display.Symbol(call))
             text(" amount ")
-            shown(amount, Display.Allowance(call, token.peekAddress()))
+            shown(amount, Display.Allowance(call, token.peekAddress(), unlimited = MAX_UINT160))
             text(" until ")
             shown(expiration, Display.Date)
+            if (inBatch) text(", in a batch permit")
             if (ContractCall.isUnlimited(amount.peekWord())) {
                 val who = spenderName(call, spender.peekAddress())
                 warning("${ContractCall.UNLIMITED_APPROVAL_PREFIX} $who can spend all of your ${call.symbolOf(token.peekAddress())} until ${untilText(expiration.peekWord())}")

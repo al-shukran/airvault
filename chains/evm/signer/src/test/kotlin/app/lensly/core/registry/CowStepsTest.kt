@@ -10,6 +10,7 @@ import java.math.BigInteger
 import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.junit.Test
@@ -37,8 +38,24 @@ class CowStepsTest {
             CallSteps.describe(STEP_REGISTRY, 1, COW_SETTLEMENT, PRE_SIGN_SELECTOR, PRE_SIGN_SIGNATURE, OWNER, BigInteger.ZERO, vectorParams()),
         )
 
-        assertEquals(listOf("Pre-sign CoW order 0x9153…8843 for you, valid until 2026-11-16 03:43:35 UTC"), steps.lines)
+        assertEquals(listOf("Pre-sign CoW order 0x9153 4a42 a731 bf5c 3dc1 05cd 8b7d 5b28 c415 9209 d90d b698 fa33 033b 85f5 8843 for you, valid until 2026-11-16 03:43:35 UTC"), steps.lines)
         assertEquals(listOf("Solvers may fill this order on its terms until it expires. Revoke it to cancel."), steps.warnings)
+    }
+
+    @Test
+    fun twoOrdersThatShareTheEndsOfTheirDigestShowDifferentLines() {
+        val params = vectorParams()
+        val uid = (params[0].value as AbiValue.Dynamic).hex
+        // A byte in the middle of the 32-byte digest, which a digest cut to its ends does not show.
+        val other = uid.substring(0, 32) + (if (uid[32] == '0') '1' else '0') + uid.substring(33)
+        fun line(hex: String) = assertNotNull(
+            CallSteps.describe(
+                STEP_REGISTRY, 1, COW_SETTLEMENT, PRE_SIGN_SELECTOR, PRE_SIGN_SIGNATURE, OWNER, BigInteger.ZERO,
+                listOf(DecodedParam(params[0].param, AbiValue.Dynamic(hex)), params[1]),
+            ),
+        ).lines.single()
+
+        assertNotEquals(line(uid), line(other))
     }
 
     @Test
