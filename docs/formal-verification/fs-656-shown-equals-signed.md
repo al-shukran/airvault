@@ -208,12 +208,13 @@ A signature is made only for the request that was reviewed and approved, for the
 
 - INV-1: `approvedDigest` is computed once, when the approval is made, and never changes.
 - INV-2: no signature is made except through `appSign`, which runs the check first (see Traceability).
-- INV-3: the encoding covers every field of the header (`RequestHeader`, `SignerRef` and `PathStep`) and the body, and distinct requests have distinct encodings, because every variable-length part is length-prefixed.
-- INV-4: the contract covers the wallet ID and the account index as well as the request, and distinct (wallet, account, request) triples have distinct contracts: the wallet is length-prefixed, the account carries a presence flag, and the request comes last.
+- INV-3: the encoding covers every field of the header (`RequestHeader`, `SignerRef` and `PathStep`) and the body, and distinct requests have distinct encodings, because every variable-length part is length-prefixed. Lean proves it (`read_canonicalBytes`, `canonicalBytes_injective`).
+- INV-4: the contract covers the wallet ID and the account index as well as the request, and distinct (wallet, account, request) triples have distinct contracts: the wallet is length-prefixed, the account carries a presence flag, and the request comes last. Lean proves it (`read_contractOf`, `contractOf_injective`, `approval_contract_injective`).
 
 ### Verification Criteria
 
 - Each POST-3 claim has a Kani harness in `islands/src/approval.rs` that reports VERIFIED, over digests of up to 32 bytes each (`LONGEST`, the SHA-256 length), with no `kani::assume` beyond that bound, the lengths, and the one differing byte: `approved_exactly_when_the_digests_are_equal` (POST-3, and the approved case in both directions), `a_single_differing_byte_is_refused` (a single byte in either digest), `digests_of_different_lengths_are_refused` (the length part of the one condition) and `never_panics_and_returns_a_defined_verdict`.
+- `islands/lean/RequestBytes.lean` transcribes `canonicalBytes`, its three writers and `contractOf` with `fourBytes` and `CONTRACT_TAG`, and gives a reader for each that reads a length or count and then that many items, a presence flag and then the value, and a kind by its wire number. `read_canonicalBytes` proves that the reader gets back every field of every request from its encoding, whatever bytes follow it, so `canonicalBytes_injective` (INV-3). `read_contractOf` proves the same for the wallet ID, the account index and the request bytes of a contract, so `contractOf_injective` (INV-4), and `approval_contract_injective` proves that two different (wallet, account, request) triples never have the same contract. The theorems hold for every value a Kotlin field can hold: every number is an `Int`'s 32 bits, and every size fits in an `Int`. The file's last command fails if `AppRequestBytes.kt`, `Approval.kt`, `RequestParser.kt` (`AppRequest`, `RequestHeader`, `RequestKind`, `SignerRef`) or `KeyPath.kt` (`PathStep`) no longer contains the transcribed lines verbatim; the `RequestKind` entries and the tag are spelled from the model's own values.
 - `AppRequestBytesTest` changes each field of the header and the body in turn, and finds no two equal encodings. It also shows that a byte moved from the body into the request ID changes the encoding.
 - `ApprovalTest` shows that an approval signs exactly the bytes it was given for and refuses a one-byte change, a longer input and an empty input. `anApprovalForOneWalletRefusesTheSameRequestOfAnotherWallet` and `anApprovalForOneAccountRefusesTheSameRequestOfAnotherAccount` refuse the same request, with identical bytes, for another wallet, another account or no account. `theApprovedDigestIsTheSha256OfTheDomainSeparatedContract` pins the layout of the contract with a test vector.
 - `VaultSignPortsTest.anApprovalRefusesTheSameRequestOfAnotherWalletOrAccount` signs a ready for another wallet and a ready for another account, with the approved request's bytes, and refuses both before any key is opened.
@@ -224,7 +225,8 @@ A signature is made only for the request that was reviewed and approved, for the
 ### Verification Method
 
 - Kani proves the comparison: `cd islands && cargo kani --exact --harness approval::proofs::<name>` for each harness named above. The pull request gate runs them, since `islands/kani-nightly.txt` does not list them.
-- Tested, not proved: the encoding, the SHA-256 digests and the JNI copy of the two digests. `ApprovalVerdictTest` checks `Islands.approvalVerdict` against `MessageDigest.isEqual` on 1,000 seeded pairs of digests. `ApprovalTest` and `VaultSignPortsTest` check the approval through `Approval.approves` and `appSign`.
+- Lean proves the two encodings: `lean lean/RequestBytes.lean` from `islands/` (the pull request gate runs every file in `islands/lean`).
+- Tested, not proved: the SHA-256 digests and the JNI copy of the two digests. `ApprovalVerdictTest` checks `Islands.approvalVerdict` against `MessageDigest.isEqual` on 1,000 seeded pairs of digests. `ApprovalTest` and `VaultSignPortsTest` check the approval through `Approval.approves` and `appSign`.
 - Run the test classes named in Verification Criteria with the unit tests of `:core:signer-api`, `:core:model`, `:app` and `:shared`.
 
 ### Traceability
@@ -232,9 +234,9 @@ A signature is made only for the request that was reviewed and approved, for the
 | Item | Test | Code |
 | :--- | :--- | :--- |
 | POST-1, INV-2 | `anApprovalSignsNoOtherRequestOfTheSameAccountAndChain`, `anApprovalSignsNoOtherFingerprintOfTheSameRequest`, `anApprovalSignsNoOtherSignerPathOfTheSameRequest`, `anApprovalRefusesTheSameRequestOfAnotherWalletOrAccount` | `app/src/main/java/app/lensly/ui/flow/VaultSignPorts.kt` (`appSign`) |
-| POST-2, INV-1, INV-4 | `anApprovalSignsOnlyTheRequestBytesItWasGivenFor`, `anApprovalForOneWalletRefusesTheSameRequestOfAnotherWallet`, `anApprovalForOneAccountRefusesTheSameRequestOfAnotherAccount`, `theApprovedDigestIsTheSha256OfTheDomainSeparatedContract` | `core/model/src/main/kotlin/app/airvault/core/model/Approval.kt` (`of`, `approves`, `contractOf`) |
+| POST-2, INV-1, INV-4 | `contractOf_injective`, `approval_contract_injective` (Lean, `islands/lean/RequestBytes.lean`); `anApprovalSignsOnlyTheRequestBytesItWasGivenFor`, `anApprovalForOneWalletRefusesTheSameRequestOfAnotherWallet`, `anApprovalForOneAccountRefusesTheSameRequestOfAnotherAccount`, `theApprovedDigestIsTheSha256OfTheDomainSeparatedContract` | `core/model/src/main/kotlin/app/airvault/core/model/Approval.kt` (`of`, `approves`, `contractOf`) |
 | POST-3 | `approved_exactly_when_the_digests_are_equal`, `a_single_differing_byte_is_refused`, `digests_of_different_lengths_are_refused`, `never_panics_and_returns_a_defined_verdict` (Kani, `approval::proofs`); `ApprovalVerdictTest` (the JNI mapping) | `islands/src/approval.rs` (`verdict`), `islands/src/jni.rs` (`approvalVerdict`), `core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt` (`approvalVerdict`) |
-| INV-3 | `everyFieldOfTheHeaderAndTheBodyChangesTheEncoding`, `aByteMovedFromTheBodyIntoTheRequestIdChangesTheEncoding` | `core/signer-api/src/main/kotlin/app/airvault/core/signer/AppRequestBytes.kt` (`canonicalBytes`) |
+| INV-3 | `read_canonicalBytes`, `canonicalBytes_injective` (Lean, `islands/lean/RequestBytes.lean`); `everyFieldOfTheHeaderAndTheBodyChangesTheEncoding`, `aByteMovedFromTheBodyIntoTheRequestIdChangesTheEncoding` | `core/signer-api/src/main/kotlin/app/airvault/core/signer/AppRequestBytes.kt` (`canonicalBytes`) |
 | The approval is made from the reviewed request | Covered by the sign flow tests | `app/src/main/java/app/lensly/ui/flow/SignFlow.kt` (`approve`) |
 
 ### Assumptions
@@ -246,12 +248,11 @@ A signature is made only for the request that was reviewed and approved, for the
 
 ### Trusted Base
 
-The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds four entries of its own:
+The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds three entries of its own:
 
 - SHA-256 as `java.security.MessageDigest` implements it on the JVM and on Android (trusted, not proved);
 - the JNI copy of the two digests into the island (`copy_bytes` and `approvalVerdict` in islands/src/jni.rs), which is tested, not proved; its slots are `GetArrayLength` (171) and `GetByteArrayRegion` (200) in the JDK's jni.h;
-- the encoding in `canonicalBytes` is tested, not proved, to cover every field it is meant to cover;
-- the contract encoding `contractOf` (core/model, Approval.kt) is tested, not proved: its layout is pinned by `theApprovedDigestIsTheSha256OfTheDomainSeparatedContract`.
+- the encoding in `canonicalBytes` and the contract encoding `contractOf` are proved (INV-3, INV-4) over the bytes they write. Trusted, not proved: the JDK's `DataOutputStream` and `ByteArrayOutputStream` write what their documentation says (`writeInt` four bytes, the most significant first; `writeBoolean` 1 or 0; `write` the bytes unchanged, or the low eight bits of an `Int`), and `toByteArray(Charsets.UTF_8)` gives different bytes for the different app IDs, chain IDs and wallet IDs Lensly holds. It does for every string without an unpaired surrogate; app and chain IDs are ASCII by their formats (`AppId`, `ChainId`), and wallet IDs are UUID text (`VaultSession.createWallet`).
 
 ### Out of Scope
 
@@ -260,4 +261,4 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 ### Status
 
-Property 3 is proved for the approval check: `approval::verdict` approves a request exactly when its digest equals the approved digest byte for byte, for digests of up to 32 bytes. The approved digest is the SHA-256 of the contract, which names the wallet, the account and the request, so `appSign` refuses any request whose header or body differs from the one approved, and any request for another wallet or account, before any key is opened. It does so through `Approval.approves`, which asks the island. The encoding and the JNI mapping are tested, as listed above. The coverage decision of property 1 is proved (FS-656-P1). Property 2 is not yet proved (FS-656-P2).
+Property 3 is proved for the approval check: `approval::verdict` approves a request exactly when its digest equals the approved digest byte for byte, for digests of up to 32 bytes. The approved digest is the SHA-256 of the contract, which names the wallet, the account and the request, so `appSign` refuses any request whose header or body differs from the one approved, and any request for another wallet or account, before any key is opened. It does so through `Approval.approves`, which asks the island. The request encoding and the contract are proved injective in Lean (INV-3, INV-4); the JNI mapping is tested, as listed above. The coverage decision of property 1 is proved (FS-656-P1). Property 2 is not yet proved (FS-656-P2).
