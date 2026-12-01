@@ -3,6 +3,7 @@ package app.lensly.core.registry
 import app.airvault.abi.DecodedParam
 import app.airvault.chains.evm.signer.MULTICALL3_ADDRESS
 import app.airvault.core.islands.Islands
+import app.airvault.core.islands.RouterReport
 import app.airvault.core.model.AddressGroups
 import app.lensly.core.wallet.toHex
 import java.io.ByteArrayOutputStream
@@ -213,7 +214,7 @@ internal class StepCall private constructor(
     }
 
     /** The router report of this call's log for [token] and [amount], as the island answers it for the log. [ShownSteps.of] reads the leftover with it. */
-    internal fun routerReport(token: String = NATIVE_COIN, amount: BigInteger = BigInteger.ZERO): Int = router.report(token, amount)
+    internal fun routerReport(token: String = NATIVE_COIN, amount: BigInteger = BigInteger.ZERO): RouterReport = router.report(token, amount)
 
     /** A step that pays an unknown amount of [token] to [recipient]: the flag 0x…02 or the router's own address keeps it in the router. */
     private fun keepInRouter(token: String, recipient: String) {
@@ -257,7 +258,11 @@ internal class StepCall private constructor(
      * whether the router holds ETH, so the swap is read this way.
      */
     private fun wrapEthInstead(token: String, strands: Boolean): Boolean {
-        val present = (router.report(NATIVE_COIN) and RouterReport.PRESENT) != 0
+        // A refused log stays refused, so the call is unreadable whichever way this swap is read.
+        val present = when (val report = router.report(NATIVE_COIN)) {
+            is RouterReport.Read -> report.present
+            is RouterReport.Refused -> false
+        }
         router.append(RouterOp.WRAP_ETH, token, flag = strands)
         return present
     }
@@ -494,8 +499,8 @@ internal class StepCall private constructor(
             amounts.write(amount.toUint256())
         }
 
-        /** The bits of the report for [queryToken] and [queryAmount], named by [RouterReport] (islands/src/router.rs). */
-        fun report(queryToken: String, queryAmount: BigInteger = BigInteger.ZERO): Int = Islands.routerReport(
+        /** The island's report for [queryToken] and [queryAmount] (islands/src/router.rs). */
+        fun report(queryToken: String, queryAmount: BigInteger = BigInteger.ZERO): RouterReport = Islands.routerLogReport(
             NATIVE_ID,
             kinds.toIntArray(),
             tokens.toIntArray(),
@@ -536,24 +541,6 @@ internal enum class RouterOp(val code: Int) {
 
     /** Wraps the native coin the router holds into the token. The flag says the router already holds the token from an earlier step. */
     WRAP_ETH(7),
-}
-
-/** The bits of a router log's report ([StepCall.routerReport]), with the values of islands/src/router.rs. */
-internal object RouterReport {
-    /** Bit 0: the query token has an entry in the router. */
-    const val PRESENT = 1
-
-    /** Bit 1: the query token is held as a known amount that is at least the query amount. */
-    const val KNOWN_AT_LEAST = 2
-
-    /** Bit 2: some entry is left in the router. */
-    const val LEFTOVER = 4
-
-    /** Bit 3: the log needs more distinct tokens than the island holds, or a sum does not fit in 320 bits. */
-    const val OVERFLOW = 8
-
-    /** Bit 4: the log is malformed. */
-    const val MALFORMED = 16
 }
 
 /** The number of bytes in a uint256 word. */
