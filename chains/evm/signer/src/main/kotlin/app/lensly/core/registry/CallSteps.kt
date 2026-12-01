@@ -30,8 +30,9 @@ data class CallSteps(
          * The steps of the approved call with [selector] and [signature] to [contract] on [chainId], whose decoded arguments are [params]
          * as the sandbox read them. [from] is the signing address, [caller] the address the contract sees as its message sender (the batch
          * contract inside a batch), and [value] the native amount the call sends. The steps are shown only when the island (FS-660) finds
-         * that they have a line and read or exempt every decoded value. Otherwise, and when no describer or network applies, the call is
-         * shown as [UNREADABLE_CALL] with its raw arguments.
+         * that they have a line, read or exempt every decoded value, and keep the amounts they leave in the router within the island's
+         * limits (FS-660 POST-5 and POST-6). Otherwise, and when no describer or network applies, the call is shown as [UNREADABLE_CALL]
+         * with its raw arguments.
          */
         fun describe(
             registry: Registry,
@@ -45,6 +46,7 @@ data class CallSteps(
             caller: String = from,
         ): CallSteps {
             val ledger = StepLedger()
+            val router = RouterLog()
             val steps = registry.network(chainId)?.let { network ->
                 try {
                     val call = StepCall(
@@ -55,6 +57,7 @@ data class CallSteps(
                         value,
                         params,
                         caller.lowercase(),
+                        router = router,
                         ledger = ledger,
                     )
                     UniversalRouterSteps.describe(call, selector.lowercase(), signature)
@@ -72,7 +75,9 @@ data class CallSteps(
                 lineCount = steps?.lines?.size ?: 0,
                 warningCount = steps?.warnings?.size ?: 0,
             )
-            return steps?.takeIf { verdict == 0 }
+            // The island refuses a router log that needs more tokens than it holds, a sum beyond 320 bits, or a malformed log (FS-660).
+            val refused = (router.report(NATIVE_COIN) and (RouterLog.OVERFLOW or RouterLog.MALFORMED)) != 0
+            return steps?.takeIf { verdict == 0 && !refused }
                 ?.let { it.copy(described = it.lines.isNotEmpty(), unshown = ledger.unshownRows()) }
                 ?: CallSteps(listOf(UNREADABLE_CALL), emptyList())
         }

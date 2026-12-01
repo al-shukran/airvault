@@ -490,6 +490,15 @@ class EvmReviewTest {
     }
 
     @Test
+    fun anAggregate3ValueBatchWhoseValuesWrapPast256BitsIsRefused() {
+        // The values add up to 2^256 + 1, which wraps to 1 in 256 bits, the amount sent. Only an exact sum refuses the batch.
+        val maxUint256 = BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE)
+        val batch = lidoBatch(MulticallShape.AGGREGATE3_VALUE, maxUint256, BigInteger.TWO)
+
+        refusalOf(txParsed(MULTICALL3, batch, value = BigInteger.ONE), builder(REGISTRY.withWhitelist(listOf(lidoEntry()))))
+    }
+
+    @Test
     fun anAggregate3BatchThatSendsAmountsShowsNoValueAndStrandsIt() {
         val batch = lidoBatch(MulticallShape.AGGREGATE3, null, null)
 
