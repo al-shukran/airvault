@@ -15,7 +15,7 @@ private const val NOT_A_VALUE = -1
  * or tuple is not a value of its own: a step reads it through [StepValue.items], and the values in it count as they are read. [verdict]
  * asks the island whether the steps of the call may be shown.
  *
- * One ledger belongs to one approved call and is shared by the calls inside it, as the shared held map of [StepCall] is.
+ * One ledger belongs to one approved call and is shared by the calls inside it, as the router log of [StepCall] is.
  */
 internal class StepLedger {
     private val leaves = ArrayList<StepValue>()
@@ -24,13 +24,7 @@ internal class StepLedger {
      * [params] as step values, each word or bytes value below them registered as a ledger value. [topLevel] marks the arguments of the call
      * itself, which the caution rows list after the values nested in them.
      */
-    fun register(params: List<DecodedParam>, topLevel: Boolean = false): List<StepValue> = params.map { wrap(it.value, topLevel) }
-
-    private fun wrap(value: AbiValue, topLevel: Boolean): StepValue = if (value is AbiValue.Items) {
-        StepValue(value, value.items.map { wrap(it, topLevel) }, id = NOT_A_VALUE, topLevel = topLevel)
-    } else {
-        StepValue(value, emptyList(), id = leaves.size, topLevel = topLevel).also { leaves += it }
-    }
+    fun register(params: List<DecodedParam>, topLevel: Boolean = false): List<StepValue> = params.map { StepValue(this, it.value, topLevel) }
 
     /**
      * [describe], with the values it registers rolled back when it returns null. A step that cannot be read shows its own line, and its
@@ -78,7 +72,78 @@ internal class StepLedger {
             }
         }
     }
+
+    /** Adds the word or bytes value [value] to the ledger and returns its id. Only [Value] calls it, when it is made. */
+    private fun add(value: Value): Int = leaves.size.also { leaves += value }
+
+    /**
+     * One decoded value that a step reads, from a [StepLedger]. A word or bytes value is read through [word], [address], [bool], [hex] or
+     * [bytes], and each marks it read. An array or tuple is read through [items], which marks nothing: each value in it is read on its own.
+     *
+     * A value registers itself in [ledger] when it is made, so no step value exists that a ledger does not hold (FS-660 property 2,
+     * COMPILED): a word or bytes value takes the next id of [ledger], and an array or tuple makes a value of each of its items, in decode
+     * order. [StepLedger.add] is private to the ledger, so only this constructor registers a value.
+     */
+    class Value internal constructor(
+        ledger: StepLedger,
+        private val value: AbiValue,
+        /** Whether this value is an argument of the call itself rather than one nested in an array or tuple. */
+        val topLevel: Boolean,
+    ) {
+        private val items: List<Value> = when (value) {
+            is AbiValue.Items -> value.items.map { Value(ledger, it, topLevel) }
+            is AbiValue.Word, is AbiValue.Dynamic -> emptyList()
+        }
+
+        /** The ledger id of a word or bytes value, its position in decode order, or -1 for an array or tuple. */
+        val id: Int = when (value) {
+            is AbiValue.Items -> NOT_A_VALUE
+            is AbiValue.Word, is AbiValue.Dynamic -> ledger.add(this)
+        }
+
+        /** Whether a step has read this value. */
+        var isRead: Boolean = false
+            private set
+
+        /** What the steps leave this value unshown for, or null when it is not exempt. */
+        var exemption: Exemption? = null
+            private set
+
+        fun word(): BigInteger = BigInteger(hex(), 16)
+
+        /** A word read as an address, in lowercase 0x form. */
+        fun address(): String = "0x" + hex().takeLast(ADDRESS_HEX)
+
+        /** A word as its 64 hex digits. */
+        fun hex(): String = (value as AbiValue.Word).hex.also { isRead = true }
+
+        fun bool(): Boolean = word() == BigInteger.ONE
+
+        /** The bytes of a bytes value. */
+        fun bytes(): ByteArray = checkNotNull(hexBytesOrNull((value as AbiValue.Dynamic).hex)) { "not bytes" }.also { isRead = true }
+
+        /** The fields of a tuple, or the items of an array. Reading them marks nothing: each value they hold is read on its own. */
+        fun items(): List<Value> {
+            check(value is AbiValue.Items) { "not a list" }
+            return items
+        }
+
+        /**
+         * Leaves this value unshown, with [exemption] the step states for not reading it (for example, a field the router checks but does not
+         * show). An array or tuple exempts every value in it.
+         */
+        fun exempt(exemption: Exemption) {
+            if (id == NOT_A_VALUE) items.forEach { it.exempt(exemption) } else this.exemption = exemption
+        }
+
+        private companion object {
+            const val ADDRESS_HEX = 40
+        }
+    }
 }
+
+/** A value of a [StepLedger], as the describers name it. */
+internal typealias StepValue = StepLedger.Value
 
 private val ORDINAL_WORDS = listOf("First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth", "Tenth")
 
@@ -102,57 +167,5 @@ internal class Exemption(val name: String, val reason: String) {
     init {
         require(name.isNotBlank()) { "an exemption names its value" }
         require(reason.isNotBlank()) { "an exemption states its reason" }
-    }
-}
-
-/**
- * One decoded value that a step reads, from a [StepLedger]. A word or bytes value is read through [word], [address], [bool], [hex] or
- * [bytes], and each marks it read. An array or tuple is read through [items], which marks nothing: each value in it is read on its own.
- */
-internal class StepValue(
-    private val value: AbiValue,
-    private val items: List<StepValue>,
-    /** The ledger id of a word or bytes value, its position in decode order, or -1 for an array or tuple. */
-    val id: Int,
-    /** Whether this value is an argument of the call itself rather than one nested in an array or tuple. */
-    val topLevel: Boolean,
-) {
-    /** Whether a step has read this value. */
-    var isRead: Boolean = false
-        private set
-
-    /** What the steps leave this value unshown for, or null when it is not exempt. */
-    var exemption: Exemption? = null
-        private set
-
-    fun word(): BigInteger = BigInteger(hex(), 16)
-
-    /** A word read as an address, in lowercase 0x form. */
-    fun address(): String = "0x" + hex().takeLast(ADDRESS_HEX)
-
-    /** A word as its 64 hex digits. */
-    fun hex(): String = (value as AbiValue.Word).hex.also { isRead = true }
-
-    fun bool(): Boolean = word() == BigInteger.ONE
-
-    /** The bytes of a bytes value. */
-    fun bytes(): ByteArray = checkNotNull(hexBytesOrNull((value as AbiValue.Dynamic).hex)) { "not bytes" }.also { isRead = true }
-
-    /** The fields of a tuple, or the items of an array. Reading them marks nothing: each value they hold is read on its own. */
-    fun items(): List<StepValue> {
-        check(value is AbiValue.Items) { "not a list" }
-        return items
-    }
-
-    /**
-     * Leaves this value unshown, with [exemption] the step states for not reading it (for example, a field the router checks but does not
-     * show). An array or tuple exempts every value in it.
-     */
-    fun exempt(exemption: Exemption) {
-        if (id == NOT_A_VALUE) items.forEach { it.exempt(exemption) } else this.exemption = exemption
-    }
-
-    private companion object {
-        const val ADDRESS_HEX = 40
     }
 }

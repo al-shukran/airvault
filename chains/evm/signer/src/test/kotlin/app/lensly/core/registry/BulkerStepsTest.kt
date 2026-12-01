@@ -24,7 +24,7 @@ private const val WORD = 32
 private val BULKER_PARAMS = listOf(WhitelistParam("actions", "bytes32[]"), WhitelistParam("data", "bytes[]"))
 
 /** The steps of a real bulker [calldata] sent by [from] with [sent] native coin, decoded as the sandbox decodes an approved call. */
-private fun stepsOf(calldata: String, from: String, sent: BigInteger = BigInteger.ZERO): CallSteps? {
+private fun stepsOf(calldata: String, from: String, sent: BigInteger = BigInteger.ZERO): ShownSteps? {
     val decoded = (AbiDecoder.decode(Numeric.hexStringToByteArray(calldata), BULKER_PARAMS) as CallDecode.Ok).params
     return CallSteps.describe(STEP_REGISTRY, 1, BULKER, BULKER_SELECTOR, BULKER_SIGNATURE, from, sent, decoded)
 }

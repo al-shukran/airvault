@@ -112,19 +112,19 @@ Each invariant holds for every input that its premise allows.
   (2,000 seeded cases of the island against a Kotlin reference written from the threat model), `FailureStoreTest`, `EraseRuleTest`,
   `VaultEraseTest`, `VaultWipeRecoveryTest` and `VaultIoFailureTest`.
 - Type enforcement: the unlock stretch (`Vault.unlockSoftKey`) takes a `FailureChecked` token or a `FailureCheck.Refused` outcome. The
-  token's constructor is private to `FailureChecked`, so its factory `FailureChecked.of` is the only way to make one, and only
-  `Vault.checkFailureStateLocked` calls it, after the count is saved. A password stretch through `unlockSoftKey` before the check does not
-  compile.
+  token's constructor is private to `FailureChecked`, so its factory `FailureChecked.count`, which saves the count, is the only way to make
+  one, and only `Vault.checkFailureStateLocked` calls it, after the count is saved. A password stretch through `unlockSoftKey` before the
+  check does not compile. A session opens only through a sealed `OpenGate`: a password only from an `OpenedSlot`, which takes the token, so
+  no session opens on a password before the count is saved (compiled).
 - Static guard, a text check: `scripts/ci/check-unlock-stretch.sh` reads the tokens of `Vault.kt` and checks five rules. (a) A name that
   reaches a password stretch (`deriveSoftKey`, `deriveStoredKey`, `opensSlot`, `calibrateKdf`, `KdfCalibration`, `argon2*`, the PBKDF2 and
   scrypt names, and reflection) is named only inside a Vault function on its allowed list, each with a reason; `unlockSoftKey` names only
   `deriveSoftKey`. (b) Every `unlockSoftKey` takes `FailureChecked` or `FailureCheck.Refused` first. (c) `FailureChecked` is built by one
-  factory, `of`, which only `checkFailureStateLocked` calls. (d) The declarations reached from `checkPasswordLocked`, by any name they
+  factory, `count`, which only `checkFailureStateLocked` calls. (d) The declarations reached from `checkPasswordLocked`, by any name they
   contain, stop at `unlockSoftKey` and reach no allowed non-unlock function. A refused try's spend also goes through `unlockSoftKey`, on
-  a fixed input, so the guard needs no exception. (e) Every Vault function that takes a password (a `CharArray` or `String` parameter
-  named `pass*` or `pin`) is on rule (a)'s list, is `unlockSoftKey`, is on the non-unlock list (`create`, `rekey` and `setDuress`, each
-  with its reason: they take no check because they make a password or take an open session), or reaches `checkPasswordLocked` before its
-  body names `openSessionLocked`. Supporting evidence, which is not proof: `VaultEraseOrderTest` (zero password stretches on each
+  a fixed input, so the guard needs no exception. (e) `OpenGate.KeyOnly`, the gate of a session opened from a vault key with no password,
+  is constructed exactly once, inside `unlockWithVaultKey`, and no string template names it. Supporting evidence, which is not proof:
+  `VaultEraseOrderTest` (zero password stretches on each
   unverifiable state) and `VaultStretchTokenTest` (each stretch sees its own try already counted).
 - Guards, which are checks and not proof: `scripts/ci/check-vault-entry-callers.sh` with its self-test cases in
   `scripts/ci/selftest-guards.sh` (the callers of the entry points).
@@ -154,8 +154,8 @@ Each invariant holds for every input that its premise allows.
 | DLY-9 (threat 16, #1853) | `after_a_detected_reboot_the_learning_week_never_applies` | `islands/src/delay.rs` |
 | Property 3 (guarded, not proved) | `scripts/ci/check-vault-entry-callers.sh`, its self-test cases, and the allowlist `scripts/ci/vault-entry-callers.txt` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` and the listed callers |
 | Order of the checks (guarded, not proved) | `VaultEraseOrderTest` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` (`checkPasswordLocked`) |
-| Order of the checks before an unlock stretch (type-enforced) | `FailureChecked` token: `unlockSoftKey` takes it, only `checkFailureStateLocked` makes it. Tests: `VaultEraseOrderTest`, `VaultStretchTokenTest` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` (`checkFailureStateLocked`, `unlockSoftKey`) |
-| No unlock path names a raw stretch outside `unlockSoftKey`, and every password function checks it first (text-based static guard, rules a to e) | `scripts/ci/check-unlock-stretch.sh` and its self-test cases in `scripts/ci/selftest-guards.sh` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` (`checkPasswordLocked` and the functions it reaches) |
+| Order of the checks before an unlock stretch and before a session (type-enforced) | `FailureChecked` token: `unlockSoftKey` takes it, only `checkFailureStateLocked` makes it, and `OpenGate.Password` takes an `OpenedSlot` that holds it. Tests: `VaultEraseOrderTest`, `VaultStretchTokenTest` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` (`checkFailureStateLocked`, `unlockSoftKey`, `openSessionLocked`) |
+| No unlock path names a raw stretch outside `unlockSoftKey`, and only `unlockWithVaultKey` builds the key-only gate (text-based static guard, rules a to e) | `scripts/ci/check-unlock-stretch.sh` and its self-test cases in `scripts/ci/selftest-guards.sh` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` (`checkPasswordLocked` and the functions it reaches, `unlockWithVaultKey`) |
 
 ### Assumptions
 
@@ -172,7 +172,8 @@ Each invariant holds for every input that its premise allows.
   `FailureStore.kt`, `Vault.kt`). Those reads are tested, not proved.
 - The steps that check the saved state run in this order: the header, then the delay check, then the key file, then the count is saved
   (`Vault.checkFailureStateLocked`). Only that step makes the `FailureChecked` token, and the unlock stretch takes it, so an unlock derives
-  the password only after the count is saved. The compiler enforces the token. The order of the steps inside `Vault.checkPasswordLocked`
+  the password only after the count is saved, and a password opens a session only from an `OpenedSlot` that holds the token
+  (`OpenGate.Password`). The compiler enforces the token and the gate. The order of the steps inside `Vault.checkPasswordLocked`
   is not proved; `VaultEraseOrderTest` tests it (see Out of Scope).
 
 ### Trusted Base
@@ -200,8 +201,9 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
   On a phone, `debugEmulatorVault` refuses before any vault call, so the path does nothing there.
 - A key-only unlock is not guarded. `unlockWithVaultKey` (Lumio's biometric unlock) takes a vault key, not a password, and does not call
   `checkPasswordLocked`. It counts no try, by design, since the biometric lockout limits those tries (see its doc comment). Rule (e)
-  checks password functions only, so this path is seen by no check here, and neither is a new key-only unlock path. A new password
-  function that does not reach `checkPasswordLocked` is rejected by rule (e).
+  checks only that `OpenGate.KeyOnly` is built once, inside `unlockWithVaultKey`, so a second key-only gate is rejected. What that function
+  does with the key is not checked here. A new password function that opens a session must still hold an `OpenedSlot`, which takes the
+  `FailureChecked` token, so the count is saved first; whether it also reaches `checkPasswordLocked` is no longer checked by any guard.
 - The static guard is a text check, and the token is the primary guarantee. It reads names and brace structure, not types. It sees a
   stretch only under a name it lists, so a new KDF primitive, a stretch defined in another file, or a name that is not in its list is not
   seen until the list grows. Reflection is listed by name only. It ignores comments and plain string text, and it reads the code of string
@@ -221,4 +223,4 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 Proved: POST-1 to POST-7 and INV-1 to INV-3 for the wipe decision, and DLY-1 to DLY-9 for the failure delay, with INV-4 and INV-5 holding by
 the signatures. For #655, properties 1, 2 and 4 are proved for the decision, including the clock and boot-count rules at the level of the
 decision. Two defects found while proving them are fixed by the delay island: a wall clock set far into the past wrapped the served-time
-arithmetic, and a boot count below the saved one did not restore the full cap at the decision (issue #1849). The claim proved for the failure delay is exactly this: a wall-clock change or a boot count below the saved one never shortens the wait. Issue #1853 is partly fixed: a restart that the saved failure shows keeps the learning week closed (DLY-9), and a restart that it does not show stays under Out of Scope. Property 3 is guarded (static guard + tests, not proved), with the debug caller under Out of Scope. The unlock stretch takes the `FailureChecked` token, which only the failure check makes (type-enforced). A text guard (`scripts/ci/check-unlock-stretch.sh`, limits under Out of Scope) checks that no unlock path names a raw stretch outside `unlockSoftKey`, and that every password function checks the password first. The order of the steps before the unlock stretch is type-enforced; the order of the steps inside the failure check is guarded by `VaultEraseOrderTest` and `VaultStretchTokenTest`, not proved. A key-only unlock is not covered (Out of Scope). The in-memory lock case (a lock whose save fails, then a restart) is tested, no defect.
+arithmetic, and a boot count below the saved one did not restore the full cap at the decision (issue #1849). The claim proved for the failure delay is exactly this: a wall-clock change or a boot count below the saved one never shortens the wait. Issue #1853 is partly fixed: a restart that the saved failure shows keeps the learning week closed (DLY-9), and a restart that it does not show stays under Out of Scope. Property 3 is guarded (static guard + tests, not proved), with the debug caller under Out of Scope. The unlock stretch takes the `FailureChecked` token, which only the failure check makes, and a password opens a session only through an `OpenedSlot` that holds it (type-enforced). A text guard (`scripts/ci/check-unlock-stretch.sh`, limits under Out of Scope) checks that no unlock path names a raw stretch outside `unlockSoftKey`, and that only `unlockWithVaultKey` builds the key-only gate. The order of the steps before the unlock stretch is type-enforced; the order of the steps inside the failure check is guarded by `VaultEraseOrderTest` and `VaultStretchTokenTest`, not proved. A key-only unlock is not covered (Out of Scope). The in-memory lock case (a lock whose save fails, then a restart) is tested, no defect.
