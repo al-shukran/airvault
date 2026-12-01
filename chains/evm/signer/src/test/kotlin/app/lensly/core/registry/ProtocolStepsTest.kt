@@ -9,6 +9,7 @@ import app.lensly.core.wallet.toHex
 import java.math.BigInteger
 import kotlin.random.Random
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -239,22 +240,50 @@ class ProtocolStepsTest {
     }
 
     @Test
-    fun anAaveBorrowInAnUnknownRateModeWarns() {
-        val input = call(
-            "0xa415bcad",
-            abiAddressWord(USDC),
-            abiWord(BigInteger.valueOf(1_000_000L)),
-            abiWord(BigInteger.valueOf(3L)),
-            abiWord(BigInteger.ZERO),
-            abiAddressWord(SIGNER),
-        )
-
-        val steps = assertNotNull(
-            stepsOf(input, AAVE_POOL, "0xa415bcad", "borrow(address,uint256,uint256,uint16,address)", AAVE_BORROW),
-        )
-
-        assertEquals(listOf("Borrow 1 USDC from Aave V3 at interest rate mode 3 on behalf of you"), steps.lines)
-        assertEquals(listOf("Lensly does not know Aave interest rate mode 3, which the pool reverts"), steps.warnings)
+    fun anAaveBorrowOrRepaymentAtAnyRateModeButVariableIsShownAsRefused() {
+        // The pool runs only the variable rate, mode 2 (ValidationLogic.sol :139, :177): mode 1, once stable, and mode 3 both revert.
+        fun refusal(mode: Long) = "Aave V3 refuses this call: it asks for interest rate mode $mode, and the pool allows only the variable rate"
+        val amount = abiWord(BigInteger.valueOf(1_000_000L))
+        val permit = arrayOf(abiWord(BigInteger.ONE), abiWord(BigInteger.valueOf(27L)), abiWord(BigInteger.valueOf(2L)), abiWord(BigInteger.TEN))
+        for (mode in listOf(1L, 3L)) {
+            val rate = abiWord(BigInteger.valueOf(mode))
+            val calls = listOf(
+                stepsOf(
+                    call("0xa415bcad", abiAddressWord(USDC), amount, rate, abiWord(BigInteger.ZERO), abiAddressWord(SIGNER)),
+                    AAVE_POOL,
+                    "0xa415bcad",
+                    "borrow(address,uint256,uint256,uint16,address)",
+                    AAVE_BORROW,
+                ),
+                stepsOf(
+                    call("0x573ade81", abiAddressWord(USDC), amount, rate, abiAddressWord(SIGNER)),
+                    AAVE_POOL,
+                    "0x573ade81",
+                    "repay(address,uint256,uint256,address)",
+                    AAVE_REPAY,
+                ),
+                stepsOf(
+                    call("0xee3e210b", abiAddressWord(USDC), amount, rate, abiAddressWord(SIGNER), *permit),
+                    AAVE_POOL,
+                    "0xee3e210b",
+                    "repayWithPermit(address,uint256,uint256,address,uint256,uint8,bytes32,bytes32)",
+                    AAVE_REPAY_WITH_PERMIT,
+                ),
+                stepsOf(
+                    call("0x2dad97d4", abiAddressWord(USDC), amount, rate),
+                    AAVE_POOL,
+                    "0x2dad97d4",
+                    "repayWithATokens(address,uint256,uint256)",
+                    AAVE_REPAY_WITH_ATOKENS,
+                ),
+            )
+            calls.forEach { steps ->
+                assertNotNull(steps)
+                assertEquals(emptyList(), steps.lines, "mode $mode")
+                assertEquals(listOf(refusal(mode)), steps.warnings, "mode $mode")
+                assertFalse(steps.described, "mode $mode")
+            }
+        }
     }
 
     @Test
@@ -719,6 +748,53 @@ class ProtocolStepsTest {
             steps.lines,
         )
         assertEquals(emptyList(), steps.warnings)
+    }
+
+    @Test
+    fun aLidoWithdrawalRequestWithTheZeroOwnerIsOwnedByTheCaller() {
+        // The queue makes its caller the owner when the owner is the zero address (WithdrawalQueue.sol :130), so the signer owns it.
+        val params = listOf(
+            DecodedParam(REQUEST_PARAMS[0], AbiValue.Items(listOf(uintWord(1000)))),
+            DecodedParam(REQUEST_PARAMS[1], AbiValue.Word("00".repeat(32))),
+        )
+        val steps = CallSteps.describe(STEP_REGISTRY, 1, LIDO_QUEUE, "0xd6681042", "requestWithdrawals(uint256[],address)", SIGNER, BigInteger.ZERO, params)
+
+        assertEquals(
+            listOf("Request a withdrawal of 1000 base units of 0xae7a b965 20DE 3A18 E5e1 11B5 EaAb 0953 12D7 fE84 as ETH for you"),
+            steps.lines,
+        )
+        assertEquals(emptyList(), steps.warnings)
+        assertEquals(emptyList(), steps.unshown)
+        assertTrue(steps.described)
+
+        // Inside a batch the caller is the batch contract, which then owns the request, and the review says it is not the signer.
+        val batched = CallSteps.describe(
+            STEP_REGISTRY, 1, LIDO_QUEUE, "0xd6681042", "requestWithdrawals(uint256[],address)", SIGNER, BigInteger.ZERO, params, caller = STRANGER,
+        )
+        assertEquals(
+            listOf("Request a withdrawal of 1000 base units of 0xae7a b965 20DE 3A18 E5e1 11B5 EaAb 0953 12D7 fE84 as ETH for ${fullAddress(STRANGER)}"),
+            batched.lines,
+        )
+        assertEquals(listOf("The withdrawal belongs to ${shortAddress(STRANGER)}, which claims the ETH, not you"), batched.warnings)
+    }
+
+    @Test
+    fun theCompoundCallsOnAnotherAccountAreNotReadOnTheWethMarket() {
+        // The candidate entries approve supplyTo and withdrawFrom on cUSDCv3 only, so on cWETHv3 they are unknown calls.
+        val supplyTo = listOf(
+            DecodedParam(COMPOUND_SUPPLY_TO[0], AbiValue.Word(SIGNER.removePrefix("0x").padStart(64, '0'))),
+            DecodedParam(COMPOUND_SUPPLY_TO[1], AbiValue.Word(WETH.removePrefix("0x").padStart(64, '0'))),
+            DecodedParam(COMPOUND_SUPPLY_TO[2], uintWord(1000)),
+        )
+        val withdrawFrom = listOf(DecodedParam(COMPOUND_WITHDRAW_FROM[0], AbiValue.Word(SIGNER.removePrefix("0x").padStart(64, '0')))) +
+            supplyTo.mapIndexed { i, p -> DecodedParam(COMPOUND_WITHDRAW_FROM[i + 1], p.value) }
+        fun describe(market: String, selector: String, signature: String, params: List<DecodedParam>) =
+            ProtocolSteps.describe(StepCall(STEP_REGISTRY, assertNotNull(STEP_REGISTRY.network(1)), market, SIGNER, BigInteger.ZERO, params), selector, signature)
+
+        assertNull(describe(CWETH_V3, "0x4232cd63", "supplyTo(address,address,uint256)", supplyTo))
+        assertNull(describe(CWETH_V3, "0x26441318", "withdrawFrom(address,address,address,uint256)", withdrawFrom))
+        assertNotNull(describe(CUSDC_V3, "0x4232cd63", "supplyTo(address,address,uint256)", supplyTo))
+        assertNotNull(describe(CUSDC_V3, "0x26441318", "withdrawFrom(address,address,address,uint256)", withdrawFrom))
     }
 
     @Test

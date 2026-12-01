@@ -9,13 +9,11 @@ by an `Exemption` or a `Default`. This file proves that choice equal to the cont
 
 - `every_call_chooses_the_contracts_effect`: for any chain id, any contract address and any selector, the describer reads the call
   exactly when a candidate entry approves it and the contract runs it (`spec`), with the contract's signature, builds the line `spec`
-  names, and fills each part with the value the contract uses in that role, except the three gaps below.
+  names, and fills each part with the value the contract uses in that role, except the gap below.
+- `the_describer_reads_only_the_rate_mode_the_pool_runs`: the Aave rate mode the describer names (`VARIABLE_RATE`, the only wording of
+  `RATE`) is the one mode the pool runs; `refusedRate`, pinned below, shows a borrow or repayment at any other mode as refused.
 - `a_compound_supply_of_all_is_read_as_its_amount` (#2352): Compound V3 `supply` and `supplyTo` of 2^256 - 1 of the base token repay
   the account's whole debt, and the describer shows the amount as it is.
-- `a_withdrawal_owner_of_zero_is_read_as_the_zero_address` (#2353): Lido's queue makes the caller the owner of a request whose owner is
-  the zero address, and the describer shows the zero address as the owner.
-- `the_weth_market_reads_two_calls_no_entry_approves` (#2354): the describer reads `supplyTo` and `withdrawFrom` on the cWETHv3
-  market, where no candidate entry approves them. Its choice for them is the market's own.
 
 `spec` models each contract at a pinned commit, and it is TRUSTED as that model (FS-660 Trusted Base): Aave V3 aave-dao/aave-v3-origin
 8305565ae342f1773c42cd2e4593f175fe5968a0 (`src/contracts/protocol/pool/Pool.sol`, `src/contracts/protocol/libraries/logic/
@@ -118,6 +116,8 @@ inductive Src where
   | konst (name addr : String)
   /-- What an amount of 2^256 - 1 means: `"all"` (`amountOrAll`, `nativeOrAll`) or `"the amount"`. -/
   | means (meaning : String)
+  /-- The bound `val` `name`, or `fallback` when it holds the zero address. -/
+  | orZero (name : String) (fallback : Src)
 
 /-- The path into the decoded arguments a source reads, through the lambda's bindings. -/
 def Src.path (binds : List (String × Src)) : Src → Option (List Seg)
@@ -139,6 +139,9 @@ def Src.name (params : List (String × Abi)) (binds : List (String × Src)) : Sr
   | .wrapped => "this contract"
   | .konst _ a => a
   | .means m => m
+  | .orZero n fb =>
+    let own := (((Src.bound n).path binds).bind (nameIn params)).getD "?"
+    own ++ ", or " ++ fb.name params binds ++ " when " ++ own ++ " is the zero address"
   | s => ((s.path binds).bind (nameIn params)).getD "?"
 
 /-- The choice made for one call: the signature it is read with, the line built (its first words), and the contract's name of the
@@ -234,6 +237,11 @@ def aaveRepay : Spec := ⟨"repay",
   [("asset", address), ("amount", uint256), ("interestRateMode", uint256), ("onBehalfOf", address)], "Repay",
   [("pays: repays the debt of", "onBehalfOf"), ("amount", "amount"), ("amount token", "asset"), ("at max", "all"),
    ("rate", "interestRateMode"), ("on behalf of", "onBehalfOf")]⟩
+
+/-- The interest rate mode the pool runs: `borrow`, `repay`, `repayWithPermit` and `repayWithATokens` convert `interestRateMode` to
+`DataTypes.InterestRateMode` (Pool.sol :221, :248, :286, :320; NONE, __DEPRECATED, VARIABLE: a larger number reverts), and
+`validateBorrow` (ValidationLogic.sol :138-141) and `validateRepay` (:175-178) require VARIABLE, so every other mode reverts. -/
+def poolRateMode : Nat := 2
 
 /-- `setUserUseReserveAsCollateral` (Pool.sol :330): turns the use of the caller's supplied `asset` as collateral on or off. -/
 def aaveCollateral : Spec := ⟨"setUserUseReserveAsCollateral", [("asset", address), ("useAsCollateral", boolean)], "as collateral",
@@ -406,6 +414,12 @@ def lidoContract : String := "0xae7ab96520de3a18e5e111b5eaab095312d7fe84"
 def lidoWsteth : String := "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0"
 def lidoQueue : String := "0x889edc2edab5f40e902b864ad4d7ade8e412f9b1"
 
+/-- `VARIABLE_RATE`: the one rate mode `RATE` names; `refusedRate` shows a call at any other mode as refused. -/
+def variableRate : Nat := 2
+
+/-- The market where `compoundAccounts(market)` is read: `COMPOUND_ACCOUNTS_MARKET`. -/
+def compoundAccountsMarket : Nat × String := (1, "0xc3d688b66703497daa19211eedff47f25384cdc3")
+
 /-- `PERMIT_DEADLINE` and `PERMIT_SIGNATURE`: the index of a permit's deadline, and the range of its v, r and s. -/
 def permitDeadline : Nat := 4
 def permitSignature : Nat × Nat := (5, 7)
@@ -516,7 +530,7 @@ def wsteth : List (String × Known) :=
 /-- `LIDO_WITHDRAWALS`: the queue's request and claim. -/
 def lidoWithdrawals : List (String × Known) :=
   [("0xd6681042", ⟨"requestWithdrawals(uint256[],address)", "Request a withdrawal of", [("owner", .arg 1), ("amounts", .items 0)],
-     [("owner warned unless it is", .signer), ("owner", .bound "owner"), ("amount", .item "amounts" "amount"),
+     [("owner warned unless it is", .signer), ("owner", .orZero "owner" .caller), ("amount", .item "amounts" "amount"),
       ("amount token", .konst "LIDO_CONTRACT" lidoContract), ("at max", .means "the amount")]⟩),
    ("0xe3afe0a3", ⟨"claimWithdrawals(uint256[],uint256[])", "Claim", [("ids", .items 0)],
      [("hint exempt", .items 1), ("pays: sends the claimed ETH to", .caller), ("request id", .item "ids" "id")]⟩)]
@@ -564,20 +578,23 @@ inductive Put where
   | each (list : String) (keys : List (Nat × String)) (t : Table)
   /-- `put(<chain>L to <const>, <tables joined by +>)`, the constant holding `addr`. -/
   | one (chain : Nat) (const addr : String) (ts : List Table)
-  /-- The Compound markets: each `all`, plus `mainnet` on chain 1. -/
-  | markets (list : String) (keys : List (Nat × String)) (all : Table) (mainnet : List Table)
+  /-- The Compound markets: each `all`, plus `mainnet` on chain 1, plus `extra` on the market `only`, named by the constant `onlyName`. -/
+  | markets (list : String) (keys : List (Nat × String)) (all : Table) (mainnet : List Table) (onlyName : String) (only : Nat × String)
+      (extra : Table)
 
 def Put.entries : Put → List ((Nat × String) × List (String × Known))
   | .each _ ks t => ks.map fun k => (k, t.calls)
   | .one c _ a ts => [((c, a), joinTables ts)]
-  | .markets _ ks all main => ks.map fun k => (k, plus all.calls (if k.1 == 1 then joinTables main else []))
+  | .markets _ ks all main _ only extra =>
+    ks.map fun k => (k, plus (plus all.calls (if k.1 == 1 then joinTables main else [])) (if k == only then extra.calls else []))
 
 /-- `BY_CONTRACT`, statement by statement. -/
 def byContract : List Put :=
   [.each "AAVE_POOLS" aavePools tAave,
    .one 1 "AAVE_POOL_MAINNET" aavePoolMainnet [tAave, tAavePermit],
    .one 1 "AAVE_WETH_GATEWAY" aaveWethGateway [tAaveGateway],
-   .markets "COMPOUND_MARKETS" (compoundMarkets.map (·.1)) tCompound [tCompoundWithdrawTo, tCompoundAccounts],
+   .markets "COMPOUND_MARKETS" (compoundMarkets.map (·.1)) tCompound [tCompoundWithdrawTo] "COMPOUND_ACCOUNTS_MARKET" compoundAccountsMarket
+     tCompoundAccounts,
    .each "WRAPPED_NATIVE" wrappedNative tWrapped,
    .one 1 "LIDO_CONTRACT" lidoContract [tLido],
    .one 1 "LIDO_WSTETH" lidoWsteth [tWsteth],
@@ -601,9 +618,8 @@ def supplyGaps : List ((Nat × String) × String) :=
    ((8453, "0xb125e6687d4313864e53df431d5425969c15eb2f"), "0xf2b9fdb8"),
    ((42161, "0x9c4ec768c28520b50860ea7a15bd7213a9ff58bf"), "0xf2b9fdb8"), (cUsdc, "0x4232cd63")]
 
-/-- The calls `every_call_chooses_the_contracts_effect` leaves to the three gap theorems. -/
-def gaps : List ((Nat × String) × String) :=
-  supplyGaps ++ [((1, "0x889edc2edab5f40e902b864ad4d7ade8e412f9b1"), "0xd6681042"), (cWeth, "0x4232cd63"), (cWeth, "0x26441318")]
+/-- The calls `every_call_chooses_the_contracts_effect` leaves to the gap theorem. -/
+def gaps : List ((Nat × String) × String) := supplyGaps
 
 /-- Every (network and address, selector) either side reads. -/
 def specPairs : List ((Nat × String) × String) := specCalls.flatMap fun (k, cs) => cs.map fun (s, _) => (k, s)
@@ -652,7 +668,7 @@ theorem every_listed_call_chooses_the_contracts_effect :
   decide
 
 /-- For any network, contract address and selector, the describer reads the call exactly when a candidate entry approves it, and then
-with the contract's signature, line and value for each role, except the gaps the three theorems below state. -/
+with the contract's signature, line and value for each role, except the gap the theorem below states. -/
 theorem every_call_chooses_the_contracts_effect :
     ∀ k s, gaps.contains (k, s) = false → agree (model k s) (spec k s) = true := by
   intro k s hg
@@ -670,22 +686,8 @@ theorem a_compound_supply_of_all_is_read_as_its_amount :
       roleOf "at max" (model p.1 p.2) (spec p.1 p.2) = (some "the amount", some cometSupplyAll) := by
   decide
 
-set_option maxRecDepth 8192 in
-/-- #2353: Lido's queue makes the caller the owner of a request whose owner is the zero address, and the describer shows the zero
-address as the owner (and warns that it is not the signer). Every other part of the choice is the queue's. -/
-theorem a_withdrawal_owner_of_zero_is_read_as_the_zero_address :
-    agreeBut ["owner"] (model (1, lidoQueue) "0xd6681042") (spec (1, lidoQueue) "0xd6681042") = true ∧
-      roleOf "owner" (model (1, lidoQueue) "0xd6681042") (spec (1, lidoQueue) "0xd6681042") = (some "_owner", some queueOwner) := by
-  decide
-
-set_option maxRecDepth 8192 in
-/-- #2354: the describer reads `supplyTo` and `withdrawFrom` on the cWETHv3 market, which no candidate entry approves. Its choice for
-them is the Comet's, as the entries approve it on cUSDCv3, apart from the supply of all (#2352). -/
-theorem the_weth_market_reads_two_calls_no_entry_approves :
-    spec cWeth "0x4232cd63" = none ∧ spec cWeth "0x26441318" = none ∧
-      agreeBut ["at max"] (model cWeth "0x4232cd63") (spec cUsdc "0x4232cd63") = true ∧
-      agree (model cWeth "0x26441318") (spec cUsdc "0x26441318") = true := by
-  decide
+/-- The Aave rate mode the describer names, the only one `RATE` holds and `refusedRate` lets through, is the one the pool runs. -/
+theorem the_describer_reads_only_the_rate_mode_the_pool_runs : variableRate = poolRateMode := rfl
 
 -- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
 
@@ -808,7 +810,7 @@ def Src.kt : Src → String
   | .items i => "c.items(" ++ toString i ++ ")"
   | .idx i => toString i
   | .konstIdx n _ | .range n _ _ | .konst n _ => n
-  | .bound n | .item _ n => n
+  | .bound n | .item _ n | .orZero n _ => n
   | .sent => "c.sent"
   | .caller => "c.caller"
   | .signer => "c.from"
@@ -818,6 +820,11 @@ def Src.kt : Src → String
 def r (k : Known) (role : String) : String := match k.uses.lookup role with
   | some s => s.kt
   | none => "?"
+
+/-- The Kotlin of the fallback of role `role` of `k`, read when its value is the zero address. -/
+def fb (k : Known) (role : String) : String := match k.uses.lookup role with
+  | some (.orZero _ s) => s.kt
+  | _ => "?"
 
 def bd (k : Known) (n : String) : String := "val " ++ n ++ " = " ++ match k.binds.lookup n with
   | some s => s.kt
@@ -867,11 +874,11 @@ def supplyLines (k : Known) (permit : Bool) : List String :=
 
 def repayLines (k : Known) (permit : Bool) : List String :=
   (if permit then permitLines k else []) ++
-  ["            c.steps(REPAYS_DEBT_OF to " ++ r k "pays: repays the debt of" ++ ".peekAddress()) {",
+  ["            refusedRate(" ++ r k "rate" ++ ") ?: c.steps(REPAYS_DEBT_OF to " ++ r k "pays: repays the debt of" ++ ".peekAddress()) {",
    "                text(\"" ++ k.kind ++ " \")",
    "                " ++ amt k,
    "                text(\" to $AAVE_V3 at \")",
-   "                rate(" ++ r k "rate" ++ ")",
+   "                shown(" ++ r k "rate" ++ ", RATE)",
    "                text(\" on behalf of \")",
    "                shown(" ++ r k "on behalf of" ++ ", Display.Who(c))"] ++
   (if permit then ["                text(\", approved by a signed permit\")"] else []) ++
@@ -894,11 +901,12 @@ def body (selector : String) (k : Known) : List String :=
      "                shown(" ++ r k "to" ++ ", Display.Who(c))",
      "            }"]
   | "0xa415bcad" =>
-    ["            c.steps(\"sends the borrowed funds to\" to " ++ r k "pays: sends the borrowed funds to" ++ ") {",
+    ["            refusedRate(" ++ r k "rate" ++ ") ?: c.steps(\"sends the borrowed funds to\" to " ++ r k "pays: sends the borrowed funds to" ++
+       ") {",
      "                text(\"" ++ k.kind ++ " \")",
      "                " ++ amt k,
      "                text(\" from $AAVE_V3 at \")",
-     "                rate(" ++ r k "rate" ++ ")",
+     "                shown(" ++ r k "rate" ++ ", RATE)",
      "                text(\" on behalf of \")",
      "                shown(" ++ r k "on behalf of" ++ ", Display.Who(c))",
      "                referral(c, " ++ r k "referral" ++ ")",
@@ -926,11 +934,11 @@ def body (selector : String) (k : Known) : List String :=
   | "0x02c205f0" => supplyLines k true
   | "0xee3e210b" => repayLines k true
   | "0x2dad97d4" =>
-    ["            line {",
+    ["            refusedRate(" ++ r k "rate" ++ ") ?: line {",
      "                text(\"" ++ k.kind ++ " \")",
      "                " ++ amt k,
      "                text(\" to $AAVE_V3 at \")",
-     "                rate(" ++ r k "rate" ++ ")",
+     "                shown(" ++ r k "rate" ++ ", RATE)",
      "                text(\", paid from ${c.callerOwn} supplied \")",
      "                shown(" ++ r k "paid from supplied" ++ ", Display.Symbol(c))",
      "            }"]
@@ -1049,9 +1057,12 @@ def body (selector : String) (k : Known) : List String :=
   | "0xd6681042" =>
     ["            " ++ bd k "owner",
      "            " ++ bd k "amounts",
+     "            // The queue makes its caller the owner of the requests when the owner is the zero address (WithdrawalQueue.sol :130).",
+     "            val callerOwns = " ++ r k "owner" ++ ".peekAddress() == NO_ADDRESS",
+     "            val ownerAddress = if (callerOwns) " ++ fb k "owner" ++ " else " ++ r k "owner" ++ ".peekAddress()",
      "            // One step per request. The owner of every request is the same account, so its warning is said once, by the first request.",
-     "            val warnings = if (" ++ r k "owner" ++ ".peekAddress() == " ++ r k "owner warned unless it is" ++ ") emptyList() else listOf(",
-     "                \"The withdrawal belongs to ${shortAddress(" ++ r k "owner" ++ ".peekAddress())}, which claims the ETH, not you\",",
+     "            val warnings = if (ownerAddress == " ++ r k "owner warned unless it is" ++ ") emptyList() else listOf(",
+     "                \"The withdrawal belongs to ${shortAddress(ownerAddress)}, which claims the ETH, not you\",",
      "            )",
      "            if (amounts.isEmpty()) {",
      "                line {",
@@ -1059,12 +1070,13 @@ def body (selector : String) (k : Known) : List String :=
      "                    " ++ r k "owner" ++ ".unshownAsDefault(Default.WITHDRAWAL_OWNER_NO_REQUEST, c)",
      "                }",
      "            } else {",
+     "                if (callerOwns) " ++ r k "owner" ++ ".unshownAsDefault(Default.WITHDRAWAL_OWNER_CALLER, c)",
      "                Step.Batch.each(amounts) { index, " ++ r k "amount" ++ " ->",
      "                    line {",
      "                        text(\"" ++ k.kind ++ " \")",
      "                        " ++ amt k,
      "                        text(\" as ETH for \")",
-     "                        shown(" ++ r k "owner" ++ ", Display.Who(c))",
+     "                        if (callerOwns) text(c.who(ownerAddress)) else shown(" ++ r k "owner" ++ ", Display.Who(c))",
      "                        if (index == 0) warnings.forEach { warning(it) }",
      "                    }",
      "                }",
@@ -1105,9 +1117,10 @@ def tablesKt (ts : List Table) : String := " + ".intercalate (ts.map (·.name))
 def Put.kt : Put → List String
   | .each l _ t => ["        " ++ l ++ ".forEach { put(it, " ++ t.name ++ ") }"]
   | .one c n _ ts => ["        put(" ++ toString c ++ "L to " ++ n ++ ", " ++ tablesKt ts ++ ")"]
-  | .markets l _ all main =>
+  | .markets l _ all main onlyName _ extra =>
     ["        " ++ l ++ ".forEach { (key, market) ->",
-     "            put(key, " ++ all.name ++ " + if (key.first == 1L) " ++ tablesKt main ++ " else emptyMap())",
+     "            val mainnet = if (key.first == 1L) " ++ tablesKt main ++ " else emptyMap()",
+     "            put(key, " ++ all.name ++ " + mainnet + if (key == " ++ onlyName ++ ") " ++ extra.name ++ " else emptyMap())",
      "        }"]
 
 def byContractText : String :=
@@ -1164,17 +1177,17 @@ def referralText : String := lines [
   "        }",
   "    }"]
 
-def rateText : String := lines [
-  "    private fun Step.Line.Builder.rate(mode: StepValue) {",
-  "        when (mode.peekWord()) {",
-  "            VARIABLE_RATE, BigInteger.ONE -> shown(mode, RATE)",
-  "            else -> {",
-  "                text(\"interest rate mode \")",
-  "                shown(mode, Display.Raw)",
-  "            }",
-  "        }",
-  "        rateWarnings(mode.peekWord()).forEach { warning(it) }",
+def refusedRateText : String := lines [
+  "    private fun refusedRate(mode: StepValue): Step? = if (mode.peekWord() == VARIABLE_RATE) {",
+  "        null",
+  "    } else {",
+  "        val asked = mode.peekWord()",
+  "        Step.Unread(listOf(\"Aave V3 refuses this call: it asks for interest rate mode $asked, and the pool allows only the variable rate\"))",
   "    }"]
+
+def rateKonstText : String := lines [
+  "    private val VARIABLE_RATE: BigInteger = BigInteger.valueOf(" ++ toString variableRate ++ ")",
+  "    private val RATE = Display.Choice(mapOf(VARIABLE_RATE to \"a variable rate\"))"]
 
 def collateralFunText : String := lines [
   "    private fun collateral(market: CompoundMarket, asset: StepValue, words: String): String =",
@@ -1188,10 +1201,12 @@ def transcribed : List String :=
   [konstText "AAVE_POOL_MAINNET" aavePoolMainnet, konstText "AAVE_WETH_GATEWAY" aaveWethGateway,
    "    private const val PERMIT_DEADLINE = " ++ toString permitDeadline,
    "    private val PERMIT_SIGNATURE = " ++ toString permitSignature.1 ++ ".." ++ toString permitSignature.2,
-   pairList "AAVE_POOLS" aavePools, marketsText, pairList "WRAPPED_NATIVE" wrappedNative,
+   pairList "AAVE_POOLS" aavePools, marketsText, pairList "WRAPPED_NATIVE" wrappedNative, rateKonstText,
+   "    private val COMPOUND_ACCOUNTS_MARKET: Pair<Long, String> = " ++ toString compoundAccountsMarket.1 ++ "L to \"" ++
+     compoundAccountsMarket.2 ++ "\"",
    konstText "LIDO_CONTRACT" lidoContract, konstText "LIDO_WSTETH" lidoWsteth, konstText "LIDO_QUEUE" lidoQueue] ++
   tables.map Table.text ++
-  [byContractText, describeText, amountOrAllText, nativeOrAllText, referralText, rateText, collateralFunText]
+  [byContractText, describeText, amountOrAllText, nativeOrAllText, referralText, refusedRateText, collateralFunText]
 
 /-! ## Self-checks of the rendering -/
 
@@ -1228,7 +1243,8 @@ def renderingProblems : List String := tables.flatMap fun t => t.calls.flatMap f
   let bumped := lines (body s k.bump)
   let literal := (["c.arg(", "c.items(", "c.exempt("].flatMap fun p => after bumped p).filterMap fun rest =>
     if rest.startsWith "100" || rest.startsWith "PERMIT_" then none else some s!"{s}: an index is written in the Kotlin: {rest.take 12}"
-  let unknown := if (text.splitOn "?").length > 1 then [s!"{s}: a part is not in the model"] else []
+  -- Kotlin's elvis ` ?: ` is code; any other `?` is a part the model does not hold.
+  let unknown := if ((text.replace " ?: " " ").splitOn "?").length > 1 then [s!"{s}: a part is not in the model"] else []
   roles ++ binds ++ kind ++ literal ++ unknown
 
 /-- The candidate entries of `candidate-whitelist.json` whose contract `spec` names: each (network, contract, selector, signature), read
