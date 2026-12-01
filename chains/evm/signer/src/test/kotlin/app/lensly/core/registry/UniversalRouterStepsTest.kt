@@ -413,6 +413,21 @@ class UniversalRouterStepsTest {
         }
     }
 
+    @Test
+    fun everyValueTheStepsLeaveUnshownHasOneCautionRow() {
+        // The permit's nonce, signature deadline and signature, then the router deadline: four. The V4 swap adds its tick spacing and hook data.
+        val fixtures = listOf(Triple(StepVectors.UR_MULTI_STEP, UR_V1_2, 4), Triple(StepVectors.UR_V2_V4, UR_V2, 6))
+        fixtures.forEach { (calldata, contract, expected) ->
+            val ledger = StepLedger()
+            val decoded = (AbiDecoder.decode(Numeric.hexStringToByteArray(calldata), EXECUTE_PARAMS) as CallDecode.Ok).params
+            val call = StepCall(STEP_REGISTRY, assertNotNull(STEP_REGISTRY.network(1)), contract, SIGNER, BigInteger.ZERO, decoded, ledger = ledger)
+
+            assertNotNull(UniversalRouterSteps.describe(call, EXECUTE, EXECUTE_SIGNATURE))
+            assertEquals(expected, ledger.exemptCount())
+            assertEquals(ledger.exemptCount(), ledger.unshownRows().size)
+        }
+    }
+
     /** Whether the router still holds tokens after a call made of [commands] and their [inputs], as a swap of WETH to USDC leaves them. */
     private fun leaves(commands: ByteArray, inputs: List<ByteArray>): Boolean =
         assertNotNull(stepsOfParts(UR_V2, commands, inputs)).leavesInRouter

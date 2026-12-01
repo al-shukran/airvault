@@ -9,12 +9,14 @@ import app.airvault.core.model.FieldPath
 import app.airvault.core.model.Review
 import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.text
-import app.lensly.core.btc.BtcSignedFixtures.chain
+import app.lensly.core.btc.BtcSignedFixtures.chainOf
 import app.lensly.core.btc.BtcSignedFixtures.fixtures
+import app.lensly.core.btc.BtcSignedFixtures.mainnetVectors
 import app.lensly.core.btc.BtcSignedFixtures.reviewOf
 import app.lensly.core.btc.BtcSignedFixtures.seed
 import app.lensly.core.btc.BtcSignedFixtures.signedRequest
 import app.lensly.core.btc.BtcSignedFixtures.testnet4
+import app.lensly.core.btc.BtcSignedFixtures.testnetP2wsh
 import fr.acinq.bitcoin.ByteVector
 import fr.acinq.bitcoin.PublicKey
 import fr.acinq.bitcoin.Satoshi
@@ -60,6 +62,9 @@ class BtcSignedBytesFromRowTextTest {
 
     private class ShownOutput(val address: String, val script: ByteArray, val amount: Long, val changeIndex: Int?)
 
+    /** How a network's addresses read: the bech32 prefix, and the base58 version bytes of its P2PKH and P2SH addresses. */
+    private class Encoding(val hrp: String, val p2pkh: Int, val p2sh: Int)
+
     /** The request as the screen shows it, each value read back from the text of its row. */
     private class Shown(
         val scriptType: String,
@@ -103,7 +108,7 @@ class BtcSignedBytesFromRowTextTest {
         val reviewed = reviewOf(btc, fixture)
         val address = reviewed.rowOf("bitcoin.output.0.address").value as DisplayValue.Address
         val changed = reviewed.mapRows { row ->
-            if (row.field == FieldPath("bitcoin.output.0.address")) row.copy(value = DisplayValue.Address(chain, alterLast(address.address))) else row
+            if (row.field == FieldPath("bitcoin.output.0.address")) row.copy(value = DisplayValue.Address(chainOf(fixture.account.network), alterLast(address.address))) else row
         }
         val refused = assertFailsWith<IllegalArgumentException> { rebuildOwnedDigests(changed, parsed, btc, fixture.account) }
         assertTrue(refused.message.orEmpty().contains("checksum"), refused.message)
@@ -135,6 +140,38 @@ class BtcSignedBytesFromRowTextTest {
         val changed = reviewed.copy(network = reviewed.network.copy(name = "Bitcoin Testnet3"))
         val refused = assertFailsWith<IllegalArgumentException> { rebuildOwnedDigests(changed, parsed, btc, fixture.account) }
         assertTrue(refused.message.orEmpty().contains("Bitcoin Testnet3"), refused.message)
+    }
+
+    /** The P2WSH output shows the address BIP-173 names, and the script read back from that row is the script the transaction pays. */
+    @Test
+    fun aP2wshOutputShowsItsBipAddressAndReadsBackItsScript() {
+        val fixture = fixtures().first { it.name == "NATIVE_SEGWIT P2WSH output" }
+        val (parsed, btc, _) = signedRequest(fixture)
+        val reviewed = reviewOf(btc, fixture)
+        assertEquals(AddressGroups.group(testnetP2wsh.address), reviewed.shownText("bitcoin.output.0.address"), "the P2WSH output row")
+        assertContentEquals(parsed.global.tx.txOut[0].publicKeyScript.toByteArray(), reviewed.read().outputs[0].script)
+    }
+
+    /**
+     * Each mainnet output shows the address its BIP vector names, grouped as AddressGroups draws it, and the script read back from that row is
+     * the script the transaction pays. The vectors cover P2PKH, P2SH, P2WPKH, P2WSH and P2TR.
+     */
+    @Test
+    fun eachMainnetOutputShowsItsBipAddressAndReadsBackItsScript() {
+        val fixture = fixtures().first { it.account.network == BtcNetwork.MAINNET }
+        val (parsed, btc, _) = signedRequest(fixture)
+        val reviewed = reviewOf(btc, fixture)
+        mainnetVectors.forEachIndexed { j, vector ->
+            assertEquals(AddressGroups.group(vector.address), reviewed.shownText("bitcoin.output.$j.address"), "the mainnet output $j row")
+        }
+        val shown = reviewed.read()
+        assertEquals(parsed.global.tx.txOut.size, shown.outputs.size, "the rows show another number of outputs")
+        shown.outputs.forEachIndexed { j, output ->
+            assertContentEquals(parsed.global.tx.txOut[j].publicKeyScript.toByteArray(), output.script, "the script read back from output $j")
+        }
+        mainnetVectors.forEachIndexed { j, vector ->
+            assertContentEquals(vector.script, shown.outputs[j].script, "output $j does not pay the script of its BIP vector")
+        }
     }
 
     /**
@@ -228,9 +265,12 @@ class BtcSignedBytesFromRowTextTest {
 
     private fun Review.rowOf(field: String): ReviewRow = (facts + sections.flatMap { it.rows }).single { it.field?.value == field }
 
+    /** The text the screen draws for the row of [field]. */
+    private fun Review.shownText(field: String): String = shownRows().single { it.field == field }.text
+
     /** The request as the screen draws it: each value is read back from the text of its row, and the notes say whether Lensly signs it. */
     private fun Review.read(): Shown {
-        require(network.name == TESTNET4_NAME && network.testnet) { "\"${network.name}\" is not a network this test reads" }
+        val encoding = requireNotNull(ENCODINGS[network.name]) { "\"${network.name}\" is not a network this test reads" }
         val rows = shownRows()
         fun row(field: String): ShownRow = rows.single { it.field == field }
         fun optional(text: String, parse: (String) -> Long): Long? = if (text == UNKNOWN) null else parse(text)
@@ -251,7 +291,7 @@ class BtcSignedBytesFromRowTextTest {
             val text = addressOf(address.text)
             ShownOutput(
                 address = text,
-                script = scriptOf(text),
+                script = scriptOf(text, encoding),
                 amount = btcOf(row("bitcoin.output.$j.amount").text),
                 changeIndex = address.notes.firstNotNullOfOrNull { CHANGE_NOTE.matchEntire(it)?.groupValues?.get(1)?.toInt() },
             )
@@ -355,29 +395,29 @@ class BtcSignedBytesFromRowTextTest {
         }
     }
 
-    /** The scriptPubKey of a testnet4 address: bech32 or bech32m when it starts with "tb1", else base58 P2PKH or P2SH. */
-    private fun scriptOf(address: String): ByteArray =
-        if (address.startsWith("${TESTNET4_HRP}1")) segwitScript(address) else base58Script(address)
+    /** The scriptPubKey of an address of [encoding]'s network: bech32 or bech32m when it starts with its prefix, else base58 P2PKH or P2SH. */
+    private fun scriptOf(address: String, encoding: Encoding): ByteArray =
+        if (address.startsWith("${encoding.hrp}1")) segwitScript(address, encoding.hrp) else base58Script(address, encoding)
 
     /** The scriptPubKey of a bech32 (witness version 0) or bech32m (later versions) address, checked against its checksum (BIP173, BIP350). */
-    private fun segwitScript(address: String): ByteArray {
+    private fun segwitScript(address: String, hrp: String): ByteArray {
         require(address == address.lowercase()) { "\"$address\" is not in lowercase" }
-        val data = address.substring(TESTNET4_HRP.length + 1).map { c ->
+        val data = address.substring(hrp.length + 1).map { c ->
             BECH32_ALPHABET.indexOf(c).also { require(it >= 0) { "\"$address\" has \"$c\", which no bech32 address uses" } }
         }
         require(data.size > BECH32_CHECKSUM_LENGTH) { "\"$address\" is too short" }
         val version = data.first()
         require(version <= 16) { "\"$address\" has witness version $version" }
         val constant = if (version == 0) BECH32_CONST else BECH32M_CONST
-        require(polymod(hrpExpand(TESTNET4_HRP) + data) == constant) { "\"$address\" has a bad checksum" }
+        require(polymod(hrpExpand(hrp) + data) == constant) { "\"$address\" has a bad checksum" }
         val program = fiveBitToBytes(data.subList(1, data.size - BECH32_CHECKSUM_LENGTH))
         require(program.size == 20 || program.size == 32) { "\"$address\" has a witness program of ${program.size} bytes" }
         val opcode = if (version == 0) 0 else 0x50 + version
         return bytesOf(opcode, program.size) + program
     }
 
-    /** The scriptPubKey of a testnet4 base58 P2PKH or P2SH address, checked against its 4-byte checksum (the double SHA-256 of its payload). */
-    private fun base58Script(address: String): ByteArray {
+    /** The scriptPubKey of a base58 P2PKH or P2SH address of [encoding]'s network, checked against its 4-byte checksum (double SHA-256). */
+    private fun base58Script(address: String, encoding: Encoding): ByteArray {
         var number = BigInteger.ZERO
         for (c in address) {
             val digit = BASE58_ALPHABET.indexOf(c)
@@ -393,9 +433,9 @@ class BtcSignedBytesFromRowTextTest {
         require(checksum.contentEquals(decoded.copyOfRange(payload.size, decoded.size))) { "\"$address\" has a bad checksum" }
         val hash = payload.copyOfRange(1, payload.size)
         return when (payload[0].toInt() and 0xFF) {
-            P2PKH_TESTNET -> bytesOf(0x76, 0xa9, 0x14) + hash + bytesOf(0x88, 0xac)
-            P2SH_TESTNET -> bytesOf(0xa9, 0x14) + hash + bytesOf(0x87)
-            else -> throw IllegalArgumentException("\"$address\" is not a testnet4 P2PKH or P2SH address")
+            encoding.p2pkh -> bytesOf(0x76, 0xa9, 0x14) + hash + bytesOf(0x88, 0xac)
+            encoding.p2sh -> bytesOf(0xa9, 0x14) + hash + bytesOf(0x87)
+            else -> throw IllegalArgumentException("\"$address\" is not a P2PKH or P2SH address of its network")
         }
     }
 
@@ -446,7 +486,13 @@ class BtcSignedBytesFromRowTextTest {
 
     private companion object {
         const val TESTNET4_NAME = "Bitcoin Testnet4"
-        const val TESTNET4_HRP = "tb"
+        const val MAINNET_NAME = "Bitcoin"
+
+        /** The address encodings the read-back knows, by the network name the review shows. */
+        val ENCODINGS = mapOf(
+            TESTNET4_NAME to Encoding(hrp = "tb", p2pkh = 0x6f, p2sh = 0xc4),
+            MAINNET_NAME to Encoding(hrp = "bc", p2pkh = 0x00, p2sh = 0x05),
+        )
         const val UNKNOWN = "Unknown"
         const val NONE = "None"
         const val OWNED_NOTE = "Owned by this wallet, so Lensly signs it"
@@ -466,8 +512,6 @@ class BtcSignedBytesFromRowTextTest {
         /** The first sequence that does not signal replace-by-fee (BIP125). */
         const val RBF_LIMIT = 0xFFFFFFFEL
 
-        const val P2PKH_TESTNET = 0x6f
-        const val P2SH_TESTNET = 0xc4
         const val BASE58_RADIX = 58L
         const val BASE58_ADDRESS_BYTES = 25
         const val BASE58_CHECKSUM_BYTES = 4

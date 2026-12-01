@@ -29,9 +29,11 @@ sealed interface BtcSignedField {
     /** The sighash type the input names, or null when it names none, so the signer's default applies. */
     data class Sighash(val input: Int, val sighash: Int?) : BtcSignedField
 
-    data class OutputAmount(val output: Int, val sats: Long) : BtcSignedField
+    /** The amount of the output, and the address its script pays (null for a script with no address), as [OutputScript] carries it. */
+    data class OutputAmount(val output: Int, val sats: Long, val address: String?) : BtcSignedField
 
-    data class OutputScript(val output: Int, val script: ByteVector) : BtcSignedField
+    /** The locking script of the output, and the address it pays, read from that script by the signer; null for a script with no address. */
+    data class OutputScript(val output: Int, val script: ByteVector, val address: String?) : BtcSignedField
 
     data class LockTime(val lockTime: Long) : BtcSignedField
 }
@@ -47,8 +49,8 @@ fun BtcReview.signedFields(): List<BtcSignedField> = buildList {
         add(BtcSignedField.Sighash(it.index, it.sighash))
     }
     outputs.forEach {
-        add(BtcSignedField.OutputAmount(it.index, it.amountSats))
-        add(BtcSignedField.OutputScript(it.index, ByteVector(it.script)))
+        add(BtcSignedField.OutputAmount(it.index, it.amountSats, it.address))
+        add(BtcSignedField.OutputScript(it.index, ByteVector(it.script), it.address))
     }
     add(BtcSignedField.LockTime(lockTime))
 }

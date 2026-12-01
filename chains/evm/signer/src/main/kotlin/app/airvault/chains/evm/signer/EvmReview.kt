@@ -149,7 +149,7 @@ class EvmReviewBuilder(
         }
 
         private fun message(): Review {
-            val bytes = request.signData
+            val bytes = messageBytesOf(EvmMessageField.Message(request.signData))
             header += ReviewRow("Type", DisplayValue.Text(PERSONAL_MESSAGE_TYPE), null)
             // A 32-byte message may be a hash that happens to read as text, so its bytes are always shown, next to the text.
             val hashRows = if (bytes.size == WORD_BYTES && printableMessage(bytes) != null) {
@@ -276,12 +276,14 @@ class EvmReviewBuilder(
         private fun requestedChain(requestChain: Long?): String = requestChain?.let { "chain ID $it" } ?: "no chain ID"
 
         private fun transaction(): Review {
-            val tx = when (val result = parsed.tx) {
+            val decoded = when (val result = parsed.tx) {
                 is UnsignedTx.Result.Ok -> result.tx
                 is UnsignedTx.Result.Rejected -> throw Refusal(result.reason)
                 null -> throw Refusal(CANNOT_BE_READ)
             }
-            // The review shows the fields of tx, so they must rebuild the bytes that get signed. Otherwise it shows another transaction.
+            // The review shows the transaction that the signature covers: EvmSigned builds it from the fields of the decoded one. Those fields
+            // must rebuild the bytes that get signed. Otherwise it shows another transaction.
+            val tx = EvmSigned(decoded.signedFields()).tx
             if (tx.encode()?.contentEquals(request.signData) != true) throw Refusal(CANNOT_BE_READ)
             if (tx.chainId != BigInteger.valueOf(chainId)) {
                 throw Refusal("The transaction is for chain ${tx.chainId}, but the request is for chain $chainId")
@@ -312,12 +314,17 @@ class EvmReviewBuilder(
             header += ReviewRow("Nonce", DisplayValue.Number(tx.nonce), decode("evm.nonce"))
             facts += feeRows(tx)
             feeNote(tx)?.let { facts += ReviewRow("Fee Note", DisplayValue.Text(it), null) }
-            if (tx.accessList.isNotEmpty()) sections += accessListSection(tx.accessList)
+            if (tx.accessList.isNotEmpty()) {
+                sections += accessListSection(tx.accessList)
+            } else {
+                excluded[decode("evm.accessList")] = "the transaction has no access list"
+            }
             return assemble(title, summary, heading = "Transaction")
         }
 
         /** A native transfer: its value in the network's coin, to [to]. A native transfer shows its value even at zero. */
         private fun nativeTransaction(tx: UnsignedTx, to: String): Pair<String, List<SummaryPart>> {
+            excluded[decode("evm.data.calldata")] = "a native transfer carries no calldata"
             targetRow("To", to)
             valueRow(tx.value, always = true)
             val title = if (isHyperEvm(chainId) && isHypeSystemAddress(to)) MOVE_TO_HYPERCORE else "Native Transfer"
@@ -327,7 +334,7 @@ class EvmReviewBuilder(
         /** A decoded contract call on [to]. A token call sends no native currency, so the request is refused when it does. */
         private fun callTransaction(tx: UnsignedTx, to: String, calldata: ByteArray, call: ContractCall): Pair<String, List<SummaryPart>> {
             // The labels are shown only when the decoded call is exactly the calldata that gets signed.
-            if (call.encode()?.contentEquals(calldata) != true) throw Refusal(CANNOT_BE_READ)
+            if (!call.encodesTo(calldata)) throw Refusal(CANNOT_BE_READ)
             if (tx.value.signum() != 0) throw Refusal("Token calls must not send native currency")
             targetRow("Contract", to)
             functionRow(call.signature)
@@ -477,7 +484,7 @@ class EvmReviewBuilder(
                     }
                     lone != null -> {
                         // The labels are shown only when the decoded call is exactly the calldata that gets signed.
-                        if (lone.encode()?.contentEquals(inner.calldata) != true) throw Refusal(CANNOT_BE_READ)
+                        if (!lone.encodesTo(inner.calldata)) throw Refusal(CANNOT_BE_READ)
                         val part = callPart(lone, contract, registry.token(chainId, contract), callerOfCalls)
                         callRows(rows, prefix, index, level, part.function, target, flags + part.params, part.note)
                         part.warnings.forEach { warnings += it.toWarning(prefix) }
@@ -610,21 +617,26 @@ class EvmReviewBuilder(
          * reach the signer.
          */
         private fun approvedWarnings(gap: Gap.Approved, field: FieldPath, batched: Boolean = false): List<Warning> = buildList {
-            add(
-                Warning(
-                    Danger.CAUTION,
-                    CODE_WHITELIST,
-                    "Lensly cannot read this call. The signed list approves it: ${gap.meaning}",
-                    field,
-                    ACK_WHITELIST,
-                ),
-            )
+            // A call with described steps needs no "cannot read" caution or tick: its steps say what it does.
+            if (!gap.steps.described) {
+                add(
+                    Warning(
+                        Danger.CAUTION,
+                        CODE_WHITELIST,
+                        "Lensly cannot read this call. The signed list approves it: ${gap.meaning}",
+                        field,
+                        ACK_WHITELIST,
+                    ),
+                )
+            }
             if (gap.proxy != null) add(Warning(Danger.DANGER, CODE_PROXY, PROXY_WARNING, field, ACK_UPGRADE))
             if (gap.steps.leavesInRouter) add(Warning(Danger.DANGER, CODE_ROUTER_LEFTOVER, ROUTER_LEFTOVER_WARNING, field, ACK_ROUTER_LEFTOVER))
             val paysOther = batched && gap.steps.addresses.isNotEmpty()
             gap.steps.warnings.forEach {
                 add(if (paysOther) Warning(Danger.DANGER, CODE_STEPS, it, field, ACK_STEP_PAYEE) else Warning(Danger.CAUTION, CODE_STEPS, it, field))
             }
+            // A value the steps leave unshown gets its caution row after the other warnings, with no check to tick.
+            gap.steps.unshown.forEach { add(Warning(Danger.CAUTION, CODE_STEPS, it, field)) }
         }
 
         /** The review of one call, as the owner reads it: what it does, its arguments and the warnings it earns. */

@@ -219,6 +219,19 @@ class SwapRouterStepsTest {
     }
 
     @Test
+    fun everyValueTheDeadlineMulticallLeavesUnshownHasOneCautionRow() {
+        // The deadline is the value the steps leave unshown: one row, and the ledger counts exactly that one exemption.
+        val ledger = StepLedger()
+        val params = (AbiDecoder.decode(Numeric.hexStringToByteArray(StepVectors.SWAP_ROUTER_DEADLINE_MULTICALL_REFUND), DEADLINE_PARAMS) as CallDecode.Ok).params
+        val call = StepCall(STEP_REGISTRY, assertNotNull(STEP_REGISTRY.network(1)), SWAP_ROUTER, SENDER_REFUND, BigInteger.ZERO, params, ledger = ledger)
+
+        assertNotNull(SwapRouterSteps.describe(call, MULTICALL_DEADLINE, MULTICALL_DEADLINE_SIG))
+
+        assertEquals(1, ledger.exemptCount())
+        assertEquals(listOf("Router deadline not shown. The router checks it before it runs the calls."), ledger.unshownRows())
+    }
+
+    @Test
     fun aMulticallInsideAMulticallIsNotReadAndWarns() {
         // No real transaction holds a multicall inside a multicall, so the inner one stays raw. This input is built to test that path.
         val inner = MULTICALL.removePrefix("0x") + "00".repeat(ABI_WORD * 2)

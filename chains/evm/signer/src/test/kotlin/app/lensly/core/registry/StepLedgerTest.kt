@@ -140,7 +140,7 @@ class StepLedgerTest {
         val ledger = StepLedger()
         val list = ledger.register(listOf(param("hints", "uint256[]", AbiValue.Items(listOf(word(BigInteger.ONE))))))
 
-        list[0].exempt("The hints are checkpoint indices, not amounts.")
+        list[0].exempt(Exemption("Withdrawal hints", "The queue reads them as checkpoint indices, not amounts."))
 
         assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
     }
@@ -150,6 +150,6 @@ class StepLedgerTest {
         val ledger = StepLedger()
         val values = ledger.register(listOf(param("nonce", "uint48", word(BigInteger.ONE))))
 
-        assertFailsWith<IllegalArgumentException> { values[0].exempt(" ") }
+        assertFailsWith<IllegalArgumentException> { values[0].exempt(Exemption("Nonce", " ")) }
     }
 }

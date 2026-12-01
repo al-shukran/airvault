@@ -43,13 +43,22 @@ private val TYPED_REGISTRY = Registry(
 private val TYPED_PATH = listOf(PathStep(44, true), PathStep(60, true), PathStep(0, true), PathStep(0, false), PathStep(0, false))
 
 /** An ERC-2612 Permit for [OWNER] on [chainId] for [value] of [token], which is USDC unless the test names another contract. */
-private fun permitJson(chainId: Long = 1, value: String = "1000000", token: String = TYPED_USDC): String =
+private fun permitJson(chainId: Long = 1, value: String = "1000000", token: String = TYPED_USDC, deadline: String = "1900000000"): String =
     """{"types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"version","type":"string"},""" +
         """{"name":"chainId","type":"uint256"},{"name":"verifyingContract","type":"address"}],""" +
         """"Permit":[{"name":"owner","type":"address"},{"name":"spender","type":"address"},{"name":"value","type":"uint256"},""" +
         """{"name":"nonce","type":"uint256"},{"name":"deadline","type":"uint256"}]},"primaryType":"Permit",""" +
         """"domain":{"name":"USD Coin","version":"2","chainId":$chainId,"verifyingContract":"$token"},""" +
-        """"message":{"owner":"$OWNER","spender":"$TYPED_SPENDER","value":"$value","nonce":"0","deadline":"1900000000"}}"""
+        """"message":{"owner":"$OWNER","spender":"$TYPED_SPENDER","value":"$value","nonce":"0","deadline":"$deadline"}}"""
+
+/** The approved Batch fixture: a domain named Sample Batch, a `uint256[]` named items holding [items], and two amounts and a deadline. */
+private fun batchJson(items: String = "[]"): String =
+    """{"types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"version","type":"string"},""" +
+        """{"name":"chainId","type":"uint256"},{"name":"verifyingContract","type":"address"}],""" +
+        """"Batch":[{"name":"owner","type":"address"},{"name":"items","type":"uint256[]"},{"name":"amounts","type":"uint256[]"},""" +
+        """{"name":"deadline","type":"uint256"}]},"primaryType":"Batch",""" +
+        """"domain":{"name":"Sample Batch","version":"1","chainId":1,"verifyingContract":"0x1111111111111111111111111111111111111111"},""" +
+        """"message":{"owner":"$OWNER","items":$items,"amounts":["25000000","1000000"],"deadline":"1900000000"}}"""
 
 /** A Permit2 PermitSingle of USDC for [amount], with a memo member the Permit2 layout does not have. */
 private fun permitSingleWithMemoJson(amount: String): String =
@@ -157,13 +166,13 @@ class EvmTypedReviewTest {
 
         assertEquals("Permit", review.title)
         assertEquals("Typed data (EIP-712)", rowOf(review, "Request", "Type").value.text())
-        assertEquals("USD Coin", rowOf(review, "Domain", "Name").value.text())
-        assertEquals("2", rowOf(review, "Domain", "Version").value.text())
+        assertEquals("\"USD Coin\"", rowOf(review, "Domain", "Name").value.text())
+        assertEquals("\"2\"", rowOf(review, "Domain", "Version").value.text())
         assertEquals("1 (Ethereum)", rowOf(review, "Domain", "Chain ID").value.text())
         assertEquals("USD Coin (USDC) $TYPED_USDC_CHECKSUM", rowOf(review, "Summary", "Token").value.text())
         assertEquals(TYPED_SPENDER, rowOf(review, "Summary", "Spender").value.text())
         assertEquals("1 USDC", rowOf(review, "Summary", "Amount").value.text())
-        assertEquals("17 Mar 2030, 17:46 UTC", rowOf(review, "Summary", "Deadline").value.text())
+        assertEquals("17 Mar 2030, 17:46:40 UTC", rowOf(review, "Summary", "Deadline").value.text())
         assertTrue(review.warnings.isEmpty())
     }
 
@@ -263,10 +272,10 @@ class EvmTypedReviewTest {
         val review = typedReview(mailJson())
 
         assertEquals("Mail", review.title)
-        assertEquals("Mailer", rowOf(review, "Domain", "Name").value.text())
+        assertEquals("\"Mailer\"", rowOf(review, "Domain", "Name").value.text())
         assertEquals("1 (Ethereum)", rowOf(review, "Domain", "Chain ID").value.text())
         assertEquals(OWNER, rowOf(review, "Message", "from (address)").value.text().lowercase())
-        assertEquals("Hello", rowOf(review, "Message", "contents (string)").value.text())
+        assertEquals("\"Hello\"", rowOf(review, "Message", "contents (string)").value.text())
         assertEquals("42", rowOf(review, "Message", "amount (uint256)").value.text())
         assertTrue(review.sections.none { it.heading == "Summary" }, "no summary is guessed for a message that is not a permit")
         assertTrue(review.warnings.isEmpty())
@@ -302,9 +311,65 @@ class EvmTypedReviewTest {
     /** U+E0001 is a language tag. It draws nothing, so the string reads "Hello" while the signed bytes hold more: the string shows its bytes. */
     @Test
     fun aTypedStringWithAnInvisibleTagCharacterShowsItsBytes() {
-        val review = typedReview(mailJson(contents = "Hello" + String(Character.toChars(0xE0001))))
+        val row = rowOf(typedReview(mailJson(contents = "Hello" + String(Character.toChars(0xE0001)))), "Message", "contents (string)")
 
-        assertEquals("0x48656c6c6ff3a08081 (not printable)", rowOf(review, "Message", "contents (string)").value.text())
+        assertEquals("0x48656c6c6ff3a08081", row.value.text())
+        assertEquals(listOf("Not printable"), row.notes)
+    }
+
+    /** (b) A printable string that reads like the hex form of a non-printable one shows in quotes and no note, so the two never match. */
+    @Test
+    fun aPrintableStringShownInQuotesDiffersFromANonPrintableOneShownAsHex() {
+        val printable = rowOf(typedReview(mailJson(contents = "0x01 (not printable)")), "Message", "contents (string)")
+        val nonPrintable = rowOf(typedReview(mailJson(contents = "\\u0001")), "Message", "contents (string)")
+
+        assertEquals("\"0x01 (not printable)\"", printable.value.text())
+        assertEquals(emptyList(), printable.notes)
+        assertEquals("0x01", nonPrintable.value.text())
+        assertEquals(listOf("Not printable"), nonPrintable.notes)
+    }
+
+    /** (a) An empty array shows a "(none)" row under its heading, on the array's field path, and the row is read as "items, none". */
+    @Test
+    fun anEmptyArrayShowsANoneRowOnItsFieldPath() {
+        val rows = typedReview(batchJson(items = "[]")).sections.single { it.heading == "Message" }.rows
+
+        val heading = rows.single { it.label == "items (uint256[])" }
+        val none = rows[rows.indexOf(heading) + 1]
+        assertEquals("(none)", none.label)
+        assertEquals(null, none.value)
+        assertEquals(heading.depth + 1, none.depth)
+        assertEquals(FieldPath("eip712.items"), none.field)
+        assertEquals("items, none", none.spokenLabel)
+    }
+
+    /** A filled array shows no "(none)" row, and its items are shown as before. */
+    @Test
+    fun aFilledArrayShowsNoNoneRow() {
+        val rows = typedReview(batchJson(items = """["7"]""")).sections.single { it.heading == "Message" }.rows
+
+        assertTrue(rows.none { it.label == "(none)" })
+        assertEquals("7", rows[rows.indexOf(rows.single { it.label == "items (uint256[])" }) + 1].value.text())
+    }
+
+    /** (c) A deadline is shown to the second, and the second before a whole minute is shown too. */
+    @Test
+    fun aDeadlineIsShownToTheSecond() {
+        assertEquals("17 Mar 2030, 17:46:39 UTC", rowOf(typedReview(permitJson(deadline = "1899999999")), "Summary", "Deadline").value.text())
+        assertEquals("17 Mar 2030, 17:46:40 UTC", rowOf(typedReview(permitJson()), "Summary", "Deadline").value.text())
+    }
+
+    /** #2083: the last second the formatter writes is a date, and the next one, which made it throw, is shown as its number. */
+    @Test
+    fun aDeadlineAfterTheLastWritableSecondIsShownAsItsNumber() {
+        assertEquals(
+            "31 Dec +999999999, 23:59:59 UTC",
+            rowOf(typedReview(permitJson(deadline = "31556889832780799")), "Summary", "Deadline").value.text(),
+        )
+        assertEquals(
+            "31556889832780800 (not a date)",
+            rowOf(typedReview(permitJson(deadline = "31556889832780800")), "Summary", "Deadline").value.text(),
+        )
     }
 
     @Test

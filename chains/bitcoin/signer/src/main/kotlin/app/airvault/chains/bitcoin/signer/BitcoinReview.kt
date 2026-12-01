@@ -12,6 +12,7 @@ import app.airvault.core.model.ReviewSection
 import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.Warning
 import app.airvault.core.model.checked
+import app.airvault.core.model.hex32Upper
 import app.airvault.core.model.text
 import app.airvault.core.model.trimmedAmount
 import app.lensly.core.wallet.toHex
@@ -132,10 +133,10 @@ private fun BtcReview.accounted(field: BtcSignedField, chain: ChainId): Accounte
             "Output ${field.output}",
             amount(field.sats),
             outputField(field.output, "amount"),
-            notes = if (outputs[field.output].address == null) listOf(NO_ADDRESS_NOTE) else emptyList(),
+            notes = if (field.address == null) listOf(NO_ADDRESS_NOTE) else emptyList(),
         ),
     )
-    is BtcSignedField.OutputScript -> Accounted.Shown(Section.OUTPUTS, scriptRow(outputs[field.output], field.script.toByteArray(), chain))
+    is BtcSignedField.OutputScript -> Accounted.Shown(Section.OUTPUTS, scriptRow(field, outputs[field.output], chain))
     is BtcSignedField.LockTime -> Accounted.Shown(
         Section.TRANSACTION,
         ReviewRow(
@@ -186,12 +187,12 @@ private fun BtcReview.facts(): List<ReviewRow> {
 }
 
 /**
- * The row of an output's script: its address, which the PSBT's own parse of this script gave ([BtcParsedScripts.addressOf]), or the script itself
- * when it pays no address.
+ * The row of an output's script: the address the signed script pays, which the field carries, or the script itself when it pays no address.
+ * The change note comes from the review's output, which says whether the output is the owner's own change.
  */
-private fun scriptRow(output: BtcReviewOutput, script: ByteArray, chain: ChainId): ReviewRow {
-    val address = output.address
-    if (address == null) return ReviewRow("Script", DisplayValue.Text(scriptText(script)), outputField(output.index, "script"))
+private fun scriptRow(field: BtcSignedField.OutputScript, output: BtcReviewOutput, chain: ChainId): ReviewRow {
+    val address = field.address
+    if (address == null) return ReviewRow("Script", DisplayValue.Text(scriptText(field.script.toByteArray())), outputField(output.index, "script"))
     val change = if (output.isOwnChange) listOf("Your change, at change index ${output.changeIndex}") else emptyList()
     return ReviewRow("Address", DisplayValue.Address(chain, address), outputField(output.index, "address"), notes = change)
 }
@@ -324,7 +325,7 @@ internal fun lockTimeText(lockTime: Long): String =
 
 /** An input's sequence and its replace-by-fee state, for the input's row. */
 internal fun sequenceText(sequence: Long): String {
-    val hex = String.format(Locale.ROOT, "0x%08X", sequence)
+    val hex = "0x" + hex32Upper(sequence)
     return "$hex, replace-by-fee ${if (sequence < NO_RBF_SEQUENCE) "on" else "off"}"
 }
 

@@ -103,6 +103,9 @@ private val AAVE_REPAY_WITH_PERMIT = listOf(
     WhitelistParam("permitS", "bytes32"),
 )
 
+/** The arguments of `claimWithdrawals(uint256[],uint256[])`: the request ids, then the checkpoint hints. */
+private val CLAIM_PARAMS = listOf(WhitelistParam("_requestIds", "uint256[]"), WhitelistParam("_hints", "uint256[]"))
+
 /** The steps of a real [calldata] to [contract], decoded with [params] as the sandbox decodes an approved call. */
 private fun stepsOf(
     calldata: String,
@@ -119,6 +122,9 @@ private fun stepsOf(
 
 /** The calldata of [selector] followed by [words], which are each one 32-byte argument. */
 private fun call(selector: String, vararg words: ByteArray): String = selector + words.joinToString("") { it.toHex() }
+
+/** A uint256 argument of [value], as one 32-byte word. */
+private fun uintWord(value: Int): AbiValue.Word = AbiValue.Word(value.toString(16).padStart(64, '0'))
 
 class ProtocolStepsTest {
 
@@ -727,6 +733,73 @@ class ProtocolStepsTest {
         )
 
         assertEquals(listOf("Claim the ETH of Lido withdrawal request #141654 to you"), steps.lines)
+    }
+
+    @Test
+    fun everyValueTheLidoClaimLeavesUnshownHasOneCautionRow() {
+        // The one withdrawal hint is the value the steps leave unshown: one row, and the ledger counts exactly that one exemption.
+        val ledger = StepLedger()
+        val params = (AbiDecoder.decode(Numeric.hexStringToByteArray(StepVectors.LIDO_CLAIM_WITHDRAWALS), CLAIM_PARAMS) as CallDecode.Ok).params
+        val call = StepCall(STEP_REGISTRY, assertNotNull(STEP_REGISTRY.network(1)), LIDO_QUEUE, SIGNER, BigInteger.ZERO, params, ledger = ledger)
+
+        assertNotNull(ProtocolSteps.describe(call, "0xe3afe0a3", "claimWithdrawals(uint256[],uint256[])"))
+
+        assertEquals(1, ledger.exemptCount())
+        assertEquals(listOf("Withdrawal hint not shown. The queue checks it, and it cannot change what you receive."), ledger.unshownRows())
+    }
+
+    @Test
+    fun aLidoClaimOfTwoRequestsShowsAHintRowForEachRequestInOrder() {
+        // Each request's hint is its own value, so each gets its own row, with an ordinal, and the row repeats no other text.
+        val ledger = StepLedger()
+        val params = listOf(
+            DecodedParam(CLAIM_PARAMS[0], AbiValue.Items(listOf(uintWord(141654), uintWord(141655)))),
+            DecodedParam(CLAIM_PARAMS[1], AbiValue.Items(listOf(uintWord(1), uintWord(1)))),
+        )
+        val call = StepCall(STEP_REGISTRY, assertNotNull(STEP_REGISTRY.network(1)), LIDO_QUEUE, SIGNER, BigInteger.ZERO, params, ledger = ledger)
+
+        assertNotNull(ProtocolSteps.describe(call, "0xe3afe0a3", "claimWithdrawals(uint256[],uint256[])"))
+
+        assertEquals(2, ledger.exemptCount())
+        assertEquals(
+            listOf(
+                "First withdrawal hint not shown. The queue checks it, and it cannot change what you receive.",
+                "Second withdrawal hint not shown. The queue checks it, and it cannot change what you receive.",
+            ),
+            ledger.unshownRows(),
+        )
+    }
+
+    @Test
+    fun anAaveSupplyWithAPermitShowsOneRowForItsDeadlineAndOneForItsSignature() {
+        // Transaction 0xf8d3cce7: the deadline is one row, and the permit's v, r and s are one row, the signature.
+        val steps = assertNotNull(
+            stepsOf(
+                StepVectors.POOL_SUPPLY_WITH_PERMIT,
+                AAVE_POOL,
+                "0x02c205f0",
+                "supplyWithPermit(address,uint256,address,uint16,uint256,uint8,bytes32,bytes32)",
+                listOf(
+                    WhitelistParam("asset", "address"),
+                    WhitelistParam("amount", "uint256"),
+                    WhitelistParam("onBehalfOf", "address"),
+                    WhitelistParam("referralCode", "uint16"),
+                    WhitelistParam("deadline", "uint256"),
+                    WhitelistParam("permitV", "uint8"),
+                    WhitelistParam("permitR", "bytes32"),
+                    WhitelistParam("permitS", "bytes32"),
+                ),
+                from = "0xba0e4165cf59aa8c9c5720fb85e48e777891c2d1",
+            ),
+        )
+
+        assertEquals(
+            listOf(
+                "Permit deadline not shown. The pool checks it before it uses the permit.",
+                "Permit signature not shown. The pool checks it against the permit.",
+            ),
+            steps.unshown,
+        )
     }
 
     private companion object {

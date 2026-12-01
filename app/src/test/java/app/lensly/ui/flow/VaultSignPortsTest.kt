@@ -6,9 +6,11 @@ import app.airvault.chains.evm.signer.EthSignRequest
 import app.airvault.chains.evm.signer.EvmRequestBody
 import app.airvault.chains.evm.signer.EvmRequestParser
 import app.airvault.chains.evm.signer.HASHES_MISMATCH
+import app.airvault.chains.evm.signer.EvmSigned
 import app.airvault.chains.evm.signer.ParsedRequest
 import app.airvault.chains.evm.signer.TypedDataParser
 import app.airvault.chains.evm.signer.UnsignedTx
+import app.airvault.chains.evm.signer.signedFields
 import app.airvault.chains.solana.signer.SolSignRequest
 import app.airvault.chains.solana.signer.SolanaRequestParser
 import app.airvault.core.model.Approval
@@ -1244,7 +1246,8 @@ class VaultSignPortsTest {
     /** The frames the sign path gave for the transaction [signData] under [key], before the sign flow moved to the chain app. */
     private fun expectedEvmFrames(signData: ByteArray, key: ByteArray): List<String> {
         val tx = assertIs<UnsignedTx.Result.Ok>(UnsignedTx.decode(signData, DataType.TRANSACTION)).tx
-        return partsOf(EthSignatureEncoder.encode(EVM_REQUEST_ID, TxSigner.signatureOf(signData, tx, EvmFixtures.singleKeySigner(key))))
+        val signed = EvmSigned(tx.signedFields())
+        return partsOf(EthSignatureEncoder.encode(EVM_REQUEST_ID, TxSigner.signatureOf(signData, signed, EvmFixtures.singleKeySigner(key))))
     }
 
     /** The private key of account [index] of the test wallet. */

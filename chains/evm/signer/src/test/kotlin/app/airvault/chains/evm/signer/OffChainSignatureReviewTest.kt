@@ -1,5 +1,6 @@
 package app.airvault.chains.evm.signer
 
+import app.airvault.core.model.AddressGroups
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.Danger
 import app.airvault.core.model.DisplayValue
@@ -18,6 +19,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.web3j.crypto.Keys
@@ -218,10 +220,12 @@ private fun cautionTexts(review: Review): List<String> = cautionsOf(review).map 
 private fun chainCaution(chain: String, name: String, requested: String): String =
     "The signature is valid on chain ID $chain ($name), and the request names $requested. Check that chain before you sign."
 
-/** Asserts that a row shows [expected] whole, and that no row abbreviates a value with an ellipsis. */
+/**
+ * Asserts that a row shows [expected] whole, in quotes when it is a string, and that no row abbreviates a value with an ellipsis.
+ */
 private fun assertShownWhole(review: Review, expected: String) {
     val texts = rowsOf(review).map { it.value.text() }
-    assertTrue(expected in texts, "no row shows the full text")
+    assertTrue(expected in texts || "\"$expected\"" in texts, "no row shows the full text")
     assertFalse(texts.any { "…" in it || "..." in it }, "a row is abbreviated with an ellipsis")
 }
 
@@ -314,8 +318,8 @@ class OffChainSignatureReviewTest {
         assertEquals(listOf("I understand this lets another party take a fee on my orders."), dangersOf(review).map { it.acknowledge })
         assertNoStoppingWarning(review)
         val message = review.sections.single { it.heading == "Message" }.rows.associateBy { it.label }
-        assertEquals("0.1%", message.getValue("maxFeeRate (string)").value.text())
-        assertEquals(DisplayValue.Address(ChainId("eip155:421614"), AGENT_CHECKSUM), message.getValue("builder (string)").value)
+        assertEquals("\"0.1%\"", message.getValue("maxFeeRate (string)").value.text())
+        assertEquals(DisplayValue.Address(ChainId("eip155:421614"), AGENT), message.getValue("builder (string)").value)
     }
 
     @Test
@@ -347,14 +351,14 @@ class OffChainSignatureReviewTest {
 
         val review = reviewed(sendAsset(AGENT).replace(""""fromSubAccount":""""", """"fromSubAccount":"$AGENT""""), ARBITRUM)
         val row = review.sections.single { it.heading == "Message" }.rows.single { it.label == "fromSubAccount (string)" }
-        assertEquals(DisplayValue.Address(ChainId("eip155:421614"), AGENT_CHECKSUM), row.value)
+        assertEquals(DisplayValue.Address(ChainId("eip155:421614"), AGENT), row.value)
         assertEquals(listOf(SUB_ACCOUNT_TEXT), cautionsOf(review).map { it.message }.filter { it == SUB_ACCOUNT_TEXT })
         assertTrue(cautionsOf(review).any { it.acknowledge == "I understand this sends from a sub-account." })
         assertNoStoppingWarning(review)
     }
 
     @Test
-    fun aHyperliquidDestinationThatIsAnAddressIsShownAsAChecksummedAddressRow() {
+    fun aHyperliquidDestinationThatIsAnAddressIsShownInItsSignedCase() {
         val withdraw = userSigned(
             "HyperliquidTransaction:Withdraw",
             TRANSFER_FIELDS,
@@ -363,12 +367,48 @@ class OffChainSignatureReviewTest {
         )
         val row = reviewed(withdraw, ARBITRUM).sections.single { it.heading == "Message" }.rows.single { it.label == "destination (string)" }
 
-        assertEquals(DisplayValue.Address(ChainId("eip155:421614"), AGENT_CHECKSUM), row.value)
-        // Other string members stay text, and a destination that is not an address stays text.
+        assertEquals(DisplayValue.Address(ChainId("eip155:421614"), AGENT), row.value)
+        // Other string members stay quoted text, and a destination that is not an address stays quoted text.
         val notAddress = withdraw.replace(AGENT, "not an address")
         val other = reviewed(notAddress, ARBITRUM).sections.single { it.heading == "Message" }.rows.associateBy { it.label }
-        assertEquals(DisplayValue.Text("not an address"), other.getValue("destination (string)").value)
-        assertEquals(DisplayValue.Text("1"), other.getValue("amount (string)").value)
+        assertEquals(DisplayValue.Text("\"not an address\""), other.getValue("destination (string)").value)
+        assertEquals(DisplayValue.Text("\"1\""), other.getValue("amount (string)").value)
+    }
+
+    /** (d) Two address-like strings that differ only in case show different text, and each shows its signed characters in groups of four. */
+    @Test
+    fun addressLikeStringsDifferingOnlyInCaseShowDifferentlyInTheirSignedCase() {
+        val lower = AGENT
+        val upper = "0x" + AGENT.removePrefix("0x").uppercase()
+        val rows = listOf(lower, upper).map { signed ->
+            val json = userSigned(
+                "HyperliquidTransaction:Withdraw",
+                TRANSFER_FIELDS,
+                """"type":"withdraw3","destination":"$signed","amount":"1","time":1687816341423,"signatureChainId":"0x66eee",""" +
+                    """"hyperliquidChain":"Mainnet"""",
+            )
+            reviewed(json, ARBITRUM).sections.single { it.heading == "Message" }.rows.single { it.label == "destination (string)" }
+        }
+
+        assertNotEquals(rows[0].value.text(), rows[1].value.text())
+        assertEquals(AddressGroups.group(lower), AddressGroups.group(rows[0].value.text()))
+        assertEquals(AddressGroups.group(upper), AddressGroups.group(rows[1].value.text()))
+    }
+
+    /** (e) A 0x string that is not 0x and 40 hex digits stays a quoted text row, whatever member it is. */
+    @Test
+    fun aZeroXStringThatIsNotAnAddressStaysAQuotedTextRow() {
+        val shortHex = "0x" + "ab".repeat(19)
+        val json = userSigned(
+            "HyperliquidTransaction:Withdraw",
+            TRANSFER_FIELDS,
+            """"type":"withdraw3","destination":"$shortHex","amount":"1","time":1687816341423,"signatureChainId":"0x66eee",""" +
+                """"hyperliquidChain":"Mainnet"""",
+        )
+        val row = reviewed(json, ARBITRUM).sections.single { it.heading == "Message" }.rows.single { it.label == "destination (string)" }
+
+        assertEquals(DisplayValue.Text("\"$shortHex\""), row.value)
+        assertEquals(emptyList(), row.notes)
     }
 
     @Test
@@ -384,8 +424,8 @@ class OffChainSignatureReviewTest {
         assertEquals("HyperliquidTransaction:UsdSend", review.title)
         noteOf(review, HYPERLIQUID_L1_LABEL, HL_NOTE)
         val message = review.sections.single { it.heading == "Message" }.rows.associate { it.label to it.value.text() }
-        assertEquals(AGENT_CHECKSUM, message["destination (string)"])
-        assertEquals("1", message["amount (string)"])
+        assertEquals(AGENT, message["destination (string)"])
+        assertEquals("\"1\"", message["amount (string)"])
         assertEquals("1687816341423", message["time (uint64)"])
         assertEquals(
             listOf("Unsigned: type" to "usdSend", "Unsigned: signatureChainId" to "0x66eee"),
@@ -425,7 +465,7 @@ class OffChainSignatureReviewTest {
         // An address field is shown in its checksum case, and each field's label names its type.
         val message = review.sections.single { it.heading == "Message" }.rows.associate { it.label to it.value.text() }
         assertEquals(AGENT_CHECKSUM, message["agentAddress (address)"])
-        assertEquals("example", message["agentName (string)"])
+        assertEquals("\"example\"", message["agentName (string)"])
         assertEquals(listOf(APPROVE_TEXT), dangersOf(review).map { it.message })
         assertEquals(listOf("I understand this lets another key act for this account."), dangersOf(review).map { it.acknowledge })
         assertNoStoppingWarning(review)
@@ -598,8 +638,8 @@ class OffChainSignatureReviewTest {
         // The label adds to the review: every field of the message is still shown, and the signature still carries its CAUTION.
         val message = review.sections.single { it.heading == "Message" }.rows.associate { it.label to it.value.text() }
         assertEquals(HYPE_SYSTEM, message["destination (string)"])
-        assertEquals("HYPE:0x0d01dc56dcaaca66ad901c959b4011ec", message["token (string)"])
-        assertEquals("1", message["amount (string)"])
+        assertEquals("\"HYPE:0x0d01dc56dcaaca66ad901c959b4011ec\"", message["token (string)"])
+        assertEquals("\"1\"", message["amount (string)"])
         assertTrue(HL_CAUTION in cautionTexts(review))
         assertNoStoppingWarning(review)
     }
@@ -610,8 +650,8 @@ class OffChainSignatureReviewTest {
 
         assertEquals("Move to HyperEVM", review.title)
         val message = review.sections.single { it.heading == "Message" }.rows.associate { it.label to it.value.text() }
-        assertEquals(Keys.toChecksumAddress(TOKEN_SYSTEM), message["destination (string)"])
-        assertEquals("spot", message["sourceDex (string)"])
+        assertEquals(TOKEN_SYSTEM, message["destination (string)"])
+        assertEquals("\"spot\"", message["sourceDex (string)"])
         assertTrue(HL_CAUTION in cautionTexts(review))
         assertNoStoppingWarning(review)
     }
@@ -688,7 +728,7 @@ class OffChainSignatureReviewTest {
             assertTrue(HL_CAUTION in cautionTexts(review), "chain $chainId has the Hyperliquid caution")
             noteOf(review, HYPERLIQUID_L1_LABEL, HL_NOTE)
             val destination = review.sections.single { it.heading == "Message" }.rows.single { it.label == "destination (string)" }
-            assertEquals(DisplayValue.Address(ChainId("eip155:$chainId"), AGENT_CHECKSUM), destination.value, "chain $chainId")
+            assertEquals(DisplayValue.Address(ChainId("eip155:$chainId"), AGENT), destination.value, "chain $chainId")
 
             val mainnet = reviewed(spotSend(AGENT).replace("\"chainId\":421614", "\"chainId\":$chainId"), ARBITRUM)
             assertEquals("Hyperliquid Mainnet", rowsOf(mainnet).single { it.label == "Network" }.value.text(), "chain $chainId")
@@ -738,13 +778,13 @@ class OffChainSignatureReviewTest {
         val leaves = rows.mapNotNull { row -> row.value?.let { row.label to it.text() } }
         assertEquals(
             listOf(
-                "memo (string)" to MEMO,
+                "memo (string)" to "\"$MEMO\"",
                 "asset (address)" to SENDER,
-                "note (string)" to NOTE,
+                "note (string)" to "\"$NOTE\"",
                 "asset (address)" to AGENT_CHECKSUM,
-                "note (string)" to "short",
+                "note (string)" to "\"short\"",
                 "reference (bytes32)" to REFERENCE,
-                "text (string)" to TERMS,
+                "text (string)" to "\"$TERMS\"",
             ),
             leaves,
         )
@@ -1012,7 +1052,7 @@ class OffChainSignatureReviewTest {
 
         noteOf(review, HYPERLIQUID_L1_LABEL, HL_NOTE)
         val rows = review.sections.single { it.heading == "Message" }.rows.associateBy { it.label }
-        assertEquals(DisplayValue.Address(ChainId("eip155:$ARBITRUM"), AGENT_CHECKSUM), rows.getValue("destinationRecipient (string)").value)
+        assertEquals(DisplayValue.Address(ChainId("eip155:$ARBITRUM"), AGENT), rows.getValue("destinationRecipient (string)").value)
         assertEquals("0xdeadbeef", rows.getValue("data (bytes)").value.text())
         assertEquals("1", rows.getValue("destinationChainId (uint32)").value.text())
         assertEquals("200000", rows.getValue("gasLimit (uint64)").value.text())
@@ -1034,7 +1074,7 @@ class OffChainSignatureReviewTest {
 
             val rows = review.sections.single { it.heading == "Message" }.rows.associate { it.label to it.value.text() }
             assertEquals("100000000", rows["wei (uint64)"], type)
-            assertEquals("Mainnet", rows["hyperliquidChain (string)"], type)
+            assertEquals("\"Mainnet\"", rows["hyperliquidChain (string)"], type)
             assertTrue(HL_CAUTION in cautionTexts(review), type)
             assertTrue(cautionsOf(review).none { it.code == "evm.typed.other-type" }, type)
         }

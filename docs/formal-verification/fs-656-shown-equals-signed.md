@@ -103,24 +103,70 @@ Not yet tested: EVM multicalls and registry steps. Bitcoin's non-default sighash
 
 Every review row shows the correct value for its field, not only the correct field name. It covers #656 property 2.
 
+The property has four parts. Each chain states which of them is compiled, proved or trusted:
+
+- P2-a, COMPILED: the bytes a key signs are built from one list of the chain's sealed signed-field values, and nothing else.
+- P2-b, COMPILED: the review builds its rows for the signed values from the same list. For Bitcoin, Algorand and Solana, one exhaustive `when` maps each value to a shown row or an excluded field with a reason, so a new kind of field does not compile until it is shown or excluded. For the EVM chains, the rows read their values from the transaction or message that the list builds.
+- P2-c, PROVED: each shown value's text comes from a display function. A Lean proof shows that a reader who reads the text gets back exactly the value, so two different values never show the same text.
+- P2-d, TRUSTED: the chain's encoder, hash and address codec turn the list into signed bytes and addresses. These are named in the Trusted Base below.
+
+Together, two requests whose shown rows are equal sign the same value for every shown field. Every signed field is shown or excluded with its stated reason. The read-back tests stay as regression tests. They are not the proof.
+
+### Property Text Per Chain
+
+| Chain | Sealed signed fields | Signed bytes built from them | Shown values | Excluded, each with its reason |
+| :--- | :--- | :--- | :--- | :--- |
+| Bitcoin | `BtcSignedField`: version, previous output, input amount, sequence, spent script, sighash, output amount, output script, locktime | `BtcSigned`: the transaction, the spent outputs and the sighash, hashed by bitcoin-kmp | Amounts, sequence, output address or script, locktime | Version, previous output, sighash, spent script (existing reasons) |
+| EVM transaction | `EvmTxField`: type, chain ID, nonce, to, value, data, gas limit, gas price, priority fee, max fee, access list | `EvmSigned(fields).tx`, RLP-encoded, hashed with keccak | Value and fees, nonce, gas limit, chain ID, to address, data (decoded call rows, or calldata hex) | Type (implied by the fee rows), access list (existing reason) |
+| EVM personal message | `EvmMessageField.Message`: the message bytes | The EIP-191 digest of those bytes | The message, as text or hex | Header chain ID (existing reason) |
+| EVM typed data | One fold over the document (`TypedData.fold`), with one leaf for each `TypedValue` | The EIP-712 digest, from the hash algebra of the same fold | Integers, addresses, bytes, booleans, strings, dates | Header chain ID (existing reason) |
+| Solana transaction | `SolanaSignedField`: version, required signatures, read-only counts, account keys, recent blockhash, instructions, lookups | `SolanaMessageEncoder` output, signed with Ed25519 | Amounts, addresses, raw data, instruction fields | Version byte, role flags, key order, instruction indices, lookup structure, instruction kind, sysvars, associated token account system accounts (existing reasons) |
+| Solana off-chain message | None: it is not a transaction | The `sol.signData` bytes, unchanged (see Known Gaps) | Domain, format, signers, text | None |
+| Algorand | `AlgoSignedField`: one object per msgpack key (type, sender, receiver, amount, fee, rounds, genesis, note, lease, group, close-to, asset ID, and the rest) | `AlgoTxnEncoder` output with the "TX" prefix, signed with Ed25519 | Amounts, round and asset IDs, addresses, note, lease and group | The existing `excludedFields()` reasons |
+
 ### Status
 
-Bitcoin is built so the compiler ties each row to the signed value, and the amount text is proved:
+One line per chain. COMPILED, PROVED, TRUSTED and TESTED are used as defined above. TESTED means a test checks the value; it is not a proof.
 
-- Compiled: `BtcSignedField` (`chains/bitcoin/signer/.../BtcSignedField.kt`) lists every value a Bitcoin digest commits to. The signer hashes only what `BtcSigned` builds from that list (`BtcSigner.sign`, which refuses a PSBT whose transaction the list does not rebuild exactly), and the review turns each field into a row or an exclusion with one exhaustive `when` (`accounted` in `BitcoinReview.kt`), from which its coverage sets are derived. A new kind of signed value does not compile until the review shows it or states why not.
-- Proved: the text of every `DisplayValue.Amount` with decimals (`decimalText` and `scaled`, core/model `Review.kt`). `islands/lean/Amounts.lean` proves that reading the text the decimal way gives back the amount exactly, for every integer amount and every number of places (`read_decimalText`), so two amounts never show the same text (`amountText_injective`). The file pins the Kotlin lines it transcribes. Trusted: `BigInteger.toString`, `divideAndRemainder` and `padStart`. `DecimalTextTest` shows the text is the one the earlier BigDecimal form wrote.
-- Not yet proved for Bitcoin: the sequence, script, address and locktime texts (hex, bitcoin-kmp's address encoder, the date formatter).
+- **Bitcoin.** COMPILED: `BtcSignedField` (sealed); `BtcSigned` builds the transaction, the spent outputs and the sighashes from the list alone; `BtcSigner.sign` refuses a PSBT whose transaction the list does not rebuild; `BitcoinReview.accounted` (exhaustive `when`) makes each row. The output address comes from the field, which carries the address its script pays (`BtcSignedField.kt`, PR #2074). PROVED: the amount text (`read_decimalText`, `amountText_injective`), the sequence text (`read_hex32Upper`, `hex32Upper_injective`), the hex form of a script (`read_hexText`, `hexText_injective`), and the locktime text (`forms_prefix_disjoint`, `threshold_block`, `threshold_date`, `readback_below_threshold`, `date_not_read`). TRUSTED: bitcoin-kmp's signing hashes and address encoder, and the JDK formatter `LOCK_TIME_DATE`. TESTED only: the `OP_RETURN` form of `scriptText`.
+- **Algorand.** COMPILED: `AlgoSignedField` (sealed, one object per msgpack key) and `AlgoSigned` (the `AlgoTxnEncoder` output); `AlgorandSigner` signs those bytes and `AlgorandReview.accounted` makes each row (PR #2066). PROVED: amounts with a decimal count (`DisplayValue.Amount` through `decimalText`, `read_decimalText`), and the summary amount through `trimmedAmount` (`read_trimmedText`). TRUSTED: `AlgoAddress.encode`, and the in-house msgpack encoder `AlgoTxnEncoder`, cross-checked by vectors. TRUSTED, not proved: amounts without a decimal count, shown in base units by the JDK integer text. TESTED only: the note text (`printableText`), and the read-back of every row from the rows alone (PR #2091, issue #1984).
+- **EVM transaction.** COMPILED: `EvmTxField` (sealed) and `EvmSigned`. `TxSigner.signatureOf` takes the `EvmSigned` and keeps the refusal when its bytes differ from the request, and the review builds its transaction from the same `EvmSigned` (`EvmReview.kt`). This is the signing side and the transaction rows (PR #2068). PROVED: amounts (`Amounts.format` calls `trimmedText`, `read_trimmedText`) and hex data (`hexText`, `read_hexText`). TRUSTED: the in-house RLP encoder (`Rlp.kt`) and `UnsignedTx.encode`, cross-checked by vectors; web3j's `Hash.sha3` and `Keys.toChecksumAddress`. A decoded call is shown only when it re-encodes to the signed calldata (PR #2088, issue #1999). Otherwise the calldata is shown as hex. That is a run-time check, not a compile-time fact. TESTED only: the text of names and text arguments (`printableOrHex`), the multicall batch values (issue #2089, see Known Gaps), and the shapes `multicall`, `aggregate`, `aggregate3` and nested batches, which are not yet read back.
+- **EVM personal message.** COMPILED: `EvmMessageField` (sealed); `messageBytesOf` is an exhaustive `when`; `MessageSigner.signatureOf` takes the field, and the review's Message rows read the same bytes (PR #2071). PROVED: the hex form of the Message row (`hexText`, `read_hexText`). TRUSTED: keccak from web3j, for the EIP-191 digest. TESTED only: the text form of the message (`printableMessage`).
+- **EVM typed data.** COMPILED: one traversal. `TypedData.fold` with `TypedAlgebra` drives both the EIP-712 hash (`HashAlgebra`) and the review rows (`TypedRows` in `EvmTypedReview.kt`), so both visit the same leaves in member order (PR #2086, merged in b3d686b1e). PROVED: strings (`quotedOrHex`: `read_quoted`, `read_hex_branch`, `quotedOrHex_injective`, `QuotedText.lean`, PR #2081); dates (`dateText`: `date_branch`, `fallback_branch`, `forms_prefix_disjoint`, `readback_fallback`, `date_not_read`, `DateText.lean`, PR #2085); bytes (`hexText`). TRUSTED: integers (`BigInteger.toString`, not `decimalText`), addresses (`Keys.toChecksumAddress`), the classification in `isPrintableText` (`Printable.kt`), UTF-8 encoding and decoding, and the JDK date formatter. TESTED only: booleans and the empty-string text.
+- **Solana transaction.** COMPILED: `SolanaSignedField` (sealed, eight kinds); `SolanaSigned` builds the bytes from the list, `SolanaSigner` refuses bytes that differ from the request, and `SolanaReview.accounted` makes each row (PRs #2078, #2080, #2087; snapshot PR #2082). PROVED: amounts (`decimalText` calls `trimmedText`, `read_trimmedText`). TRUSTED: the in-house message encoder, which is byte-identical on every fixture (`SolanaMessageEncoder`), and the base58 codec (`SolanaAddressCodec`). TESTED only: the text rows, and the read-back of values from the rows (`SolanaSignedBytesFromRowTextTest`).
+- **Solana off-chain message.** Not composed from fields. `SolanaSigner` signs `sol.signData` unchanged, and `offchainAccounted` makes the rows (PR #2087). PROVED: nothing. TESTED only: the rows, through the snapshot (PR #2082).
 
-The other chains are not yet proved. Tested for EVM transactions: the values are read back from the displayed rows by `EvmSignedBytesFromRowTextTest`, and the transaction is rebuilt from them. Bitcoin, Solana and Algorand are tested below. The remaining rebuild tests read most values from decoded data, not the rows, which is evidence for property 1 only, so their row values remain to be tested. No island is involved.
+### Traceability
 
-Bitcoin: tested, values read back from the displayed rows by `BtcSignedBytesFromRowTextTest` (`everyFixtureIsRebuiltFromTheValuesItsRowsShow` and `theDerivedRowsAgreeWithTheValuesTheyCameFrom`), with each owned digest rebuilt from them.
+Each row names a theorem in the Lean file, the Kotlin function it transcribes, and the `#eval` pin that fails when that Kotlin text changes. The pin reads the Kotlin file and fails if it no longer contains the transcribed lines verbatim.
 
-Solana: tested, values read back from the displayed rows (SolanaSignedBytesFromRowTextTest).
+| Lean theorem | Kotlin function (file) | Pin |
+| :--- | :--- | :--- |
+| `read_decimalText`, `amountText_injective` | `decimalText`, `scaled` (`core/model/.../Review.kt`) | `Amounts.lean`, `#eval` at line 341 |
+| `read_trimmedText` | `trimmedText` (`Review.kt`), called by `trimmedAmount`, `Amounts.format` (`chains/evm/signer/.../registry/Amounts.kt`) and `decimalText` (`chains/solana/signer/.../SolanaReview.kt`) | `Amounts.lean`, `#eval` at line 341 |
+| `read_hexText`, `hexText_injective` | `hexText`, `HEX` (`Review.kt`), called by `DisplayValue.Bytes` and `ByteArray.toHex` (`core/signer-api/.../wallet/Hex.kt`) | `Hex.lean`, `#eval` at line 175 |
+| `read_hex32Upper`, `hex32Upper_injective` | `hex32Upper`, `HEX_UPPER` (`Review.kt`), called by `sequenceText` (`chains/bitcoin/signer/.../BitcoinReview.kt`) | `Hex.lean`, `#eval` at line 175 |
+| `threshold_block`, `threshold_date`, `forms_prefix_disjoint`, `readback_below_threshold`, `date_not_read` | `lockTimeText`, `lockTimePoint`, `LOCK_TIME_DATE` (`BitcoinReview.kt`), `LOCK_TIME_THRESHOLD` (`BtcReview.kt`) | `LockTime.lean`, `#eval` at line 226 |
+| `read_quoted`, `read_hex_branch`, `quotedOrHex_injective`, `forms_disjoint` | `quotedOrHex`, `printableEscaped`, `utf8Hex` (`chains/evm/signer/.../EvmTypedReview.kt`), `hexText` (`Review.kt`) | `QuotedText.lean`, `#eval` at line 262 |
+| `date_branch`, `fallback_branch`, `forms_prefix_disjoint`, `readback_fallback`, `date_not_read` | `dateText`, `LAST_DATE_SECOND`, `DATE` (`Review.kt`), called by `EvmTypedReview.kt` | `DateText.lean`, `#eval` at line 312 |
 
-Algorand: tested, values read back from the displayed rows (`AlgoSignedBytesFromRowTextTest`).
+### Trusted Base
 
+The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds these entries, which are trusted and not proved:
 
-Tested, not proved: the rebuild-from-review tests of Algorand (`AlgoSignedBytesFromReviewTest`), EVM (`EvmSignedBytesFromReviewTest` for transactions, `EvmPersonalMessageSignedBytesFromReviewTest` for messages, `EvmTypedDataSignedBytesFromReviewTest` for typed data), Solana (`SolanaSignedBytesFromReviewTest`) and Bitcoin (`BtcSignedBytesFromReviewTest`) rebuild the signed bytes from the fields that rows show or exclusions name, so a signed field with neither fails them (FS-656-P1). Most of them read those values from the decoded transaction, message, document or PSBT, not from the rows, so a row that shows a wrong value does not fail them. Two places do compare shown values: the personal-message test reads its message from the Message row, and the typed-data test compares its rebuilt Domain Hash and Message Hash with the rows that show them. Row values are therefore not proved.
+- bitcoin-kmp: `Transaction.hashForSigning`, `hashForSigningTaprootKeyPath`, `Script.parse` and `write`, and `Bitcoin.addressFromPublicKeyScript`.
+- web3j: `Hash.sha3` and `Keys.toChecksumAddress`.
+- In-house encoders, cross-checked by test vectors and not re-proved: `Rlp.kt` and `UnsignedTx.encode` (EVM), the EIP-712 encoder in `TypedData.kt`, the msgpack encoder `AlgoTxnEncoder` and `AlgoAddress` (Algorand), and `SolanaMessageEncoder` and `SolanaAddressCodec` (Solana). Moving an encoder between modules is allowed. Changing its output is not.
+- JDK: `BigInteger.toString`, `abs`, `signum`, `divideAndRemainder` and `pow`; `String.padStart`; `DateTimeFormatter` (`LOCK_TIME_DATE` and `DATE`); `LocalDateTime.MAX`; UTF-8 encoding and decoding; and `Character.getType`, which `isPrintableText` (`Printable.kt`) uses to classify text.
+
+### Known Gaps
+
+- Solana off-chain messages sign `sol.signData` unchanged. Their rows are not built from a sealed field list.
+- Two Solana v0 fixtures that send to a lookup-table account are refused by the review: `v0-sol-transfer-alt` and `v0-alt-readonly-raw`. The refusal is tested, not proved.
+- Issue #2089 (open): a Multicall3 `aggregate3Value` call's `value` argument and its `value` flag share the review path `evm.data.call[i].value`. A read-back check that looks up that path can pass on the wrong row. PR #2104 (open) gives the batch value its own path. Until it merges, the batch value rows are not proved.
+- Issue #2079 (open decision): a Universal Router batch with one command Lensly cannot read can reach Hold to Sign without the required tick. This concerns the acknowledgement tick, not the value of any row.
+- The text forms that are not proved: the personal message text, EVM names and text arguments, Algorand notes, Solana text rows and the `OP_RETURN` form of a Bitcoin script.
+- Booleans and integers in EIP-712 data are written by the JDK (`BigInteger.toString`), and are trusted, not proved.
 
 ## FS-656-P3 Approval Binding
 

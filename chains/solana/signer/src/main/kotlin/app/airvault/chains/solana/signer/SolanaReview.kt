@@ -41,7 +41,7 @@ private const val ORIGIN_NOTE = "Named by the wallet. Lensly cannot verify it."
 private const val CLAIMED_ORIGIN_LABEL = "Claimed by Request (Not Verified)"
 
 /** The decoded fields of a Solana request, as the review names them. */
-private object Fields {
+internal object Fields {
     val signer = FieldPath("solana.signer")
     val origin = FieldPath("solana.origin")
     val cluster = FieldPath("solana.cluster")
@@ -103,7 +103,7 @@ private object Fields {
  */
 fun SolanaRequestReview.toReview(): Review {
     val chain = clusterChain(cluster)
-    val decoded = decodedFields()
+    val parts = accounting(chain)
     return Review(
         title = "Review",
         chain = chain,
@@ -111,9 +111,12 @@ fun SolanaRequestReview.toReview(): Review {
         network = NetworkLabel(name = "Solana", testnet = false, detail = null, row = clusterRow()),
         summary = listOf(sentence()),
         facts = facts(),
-        sections = listOf(ReviewSection(if (message == null) "Message" else "Instructions", rows(chain))),
+        sections = listOf(ReviewSection(if (message == null) "Message" else "Instructions", parts.flatMap { it.rows })),
         warnings = warnings.map(::warningOf),
-        coverage = Coverage(decoded = decoded, excluded = excludedFields().filterKeys { it in decoded }),
+        coverage = Coverage(
+            decoded = parts.flatMapTo(HashSet()) { it.decoded },
+            excluded = parts.flatMap { it.excluded.entries }.associate { it.key to it.value },
+        ),
     ).checked()
 }
 
@@ -220,31 +223,6 @@ private fun SolanaRequestReview.facts(): List<ReviewRow> {
 
 /** How many instructions the message holds. A nonce setup is two of them and one decoded instruction, so this counts the message. */
 private fun SolanaRequestReview.messageInstructionCount(): Int = message?.instructions?.size ?: instructions.size
-
-/** The rows of the one section: the signer, the origin the wallet names, then for a message its other signers, application domain, format and
- * text, and for a transaction its fee payer, other required signers, unused accounts, recent blockhash and each instruction with its accounts. */
-private fun SolanaRequestReview.rows(chain: ChainId): List<ReviewRow> = buildList {
-    add(ReviewRow("Signer", DisplayValue.Address(chain, signerAddress), Fields.signer))
-    origin?.let { add(ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(it), Fields.origin, notes = listOf(ORIGIN_NOTE))) }
-    val offchain = offchainMessage
-    val tx = message
-    if (offchain != null) {
-        offchainOtherSigners(offchain).forEach {
-            add(ReviewRow("Other Signer", DisplayValue.Address(chain, Base58.encode(it)), Fields.otherSigner))
-        }
-        add(ReviewRow("Application Domain", DisplayValue.Address(chain, Base58.encode(offchain.applicationDomain)), Fields.applicationDomain))
-        add(ReviewRow("Format", DisplayValue.Text(formatText(offchain.format)), Fields.format))
-        add(ReviewRow("Message", DisplayValue.Text(offchain.text), Fields.text))
-    } else if (tx != null) {
-        add(ReviewRow("Fee Payer", DisplayValue.Address(chain, tx.feePayer), Fields.feePayer))
-        otherRequiredSigners.forEach { add(ReviewRow("Other Required Signer", DisplayValue.Address(chain, it), Fields.otherSigner)) }
-        unusedAccounts.forEach {
-            add(accountRow(if (it is SolanaMessageAccount.Lookup) "Unused Lookup Account" else "Unused Account", chain, it, Fields.unusedAccount))
-        }
-        add(ReviewRow("Recent Blockhash", DisplayValue.Text(Base58.encode(tx.recentBlockhash)), Fields.recentBlockhash))
-        instructions.forEach { addAll(instructionRows(it, chain)) }
-    }
-}
 
 /** The rows one instruction shows. A known instruction names its program first, by its ID. A raw instruction names its program in its own rows. */
 private fun SolanaRequestReview.instructionRows(instruction: SolanaInstruction, chain: ChainId): List<ReviewRow> {
@@ -486,40 +464,126 @@ private fun formatText(format: SolanaOffchainMessage.Format): String = when (for
     SolanaOffchainMessage.Format.LIMITED_UTF8 -> "Limited UTF-8"
 }
 
-/** The fields the parser read from this request. A row that shows a field accounts for it. */
-private fun SolanaRequestReview.decodedFields(): Set<FieldPath> = buildSet {
-    add(Fields.signer)
-    origin?.let { add(Fields.origin) }
-    add(Fields.cluster)
-    offchainMessage?.let { offchain ->
-        add(Fields.applicationDomain)
-        add(Fields.format)
-        add(Fields.text)
-        if (offchainOtherSigners(offchain).isNotEmpty()) add(Fields.otherSigner)
+/**
+ * One part of the review: the rows it shows, the fields it decodes, and the decoded fields it excludes, each under its reason. A decoded field
+ * that no row shows must be excluded here, or the review blocks the request.
+ */
+private class Accounted(val rows: List<ReviewRow>, val decoded: Set<FieldPath>, val excluded: Map<FieldPath, String> = emptyMap()) {
+    init {
+        require(decoded.containsAll(excluded.keys)) { "an excluded field is not decoded" }
     }
-    if (message != null) {
-        add(Fields.feePayer)
-        add(Fields.numRequiredSignatures)
-        add(Fields.recentBlockhash)
-        add(Fields.instructions)
-        if (otherRequiredSigners.isNotEmpty()) add(Fields.otherSigner)
-        if (unusedAccounts.isNotEmpty()) add(Fields.unusedAccount)
-        // The signed header, key table and instruction indices: each is named here, so the review shows it or excludes it with its reason.
-        add(Fields.version)
-        add(Fields.numReadonlySigned)
-        add(Fields.numReadonlyUnsigned)
-        add(Fields.accountKeys)
-        add(Fields.writable)
-        add(Fields.programIndex)
-        add(Fields.accountIndices)
-        if (unusedAccounts.isNotEmpty()) add(Fields.unusedWritable)
-        if (message.version == SolanaMessage.Version.V0) add(Fields.addressTableLookups)
-    }
-    instructions.forEach { addAll(decodedFieldsOf(it)) }
 }
 
-/** The fields one instruction decodes: its program, and each field of its shape. */
-private fun decodedFieldsOf(instruction: SolanaInstruction): Set<FieldPath> = buildSet {
+/**
+ * The parts of the review, in the order its rows show them: the signer, the origin the wallet names, the cluster, an off-chain message, and
+ * for a transaction its instruction count and each signed field in the order the message encodes them.
+ */
+private fun SolanaRequestReview.accounting(chain: ChainId): List<Accounted> = buildList {
+    add(Accounted(listOf(ReviewRow("Signer", DisplayValue.Address(chain, signerAddress), Fields.signer)), setOf(Fields.signer)))
+    origin?.let {
+        val row = ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(it), Fields.origin, notes = listOf(ORIGIN_NOTE))
+        add(Accounted(listOf(row), setOf(Fields.origin)))
+    }
+    add(Accounted(emptyList(), setOf(Fields.cluster)))
+    offchainMessage?.let { add(offchainAccounted(it, chain)) }
+    if (message != null) {
+        add(Accounted(emptyList(), setOf(Fields.instructions)))
+        signedFields().forEach { add(accounted(it, chain)) }
+    }
+}
+
+/**
+ * What one signed field accounts for: the rows that show it, the paths it decodes, and the exclusions it names with their reasons. The version
+ * and the lookups, the header counts and the writable flags are excluded under their reasons; the key table has its own part.
+ */
+private fun SolanaRequestReview.accounted(field: SolanaSignedField, chain: ChainId): Accounted = when (field) {
+    is SolanaSignedField.Version -> if (field.version == SolanaMessage.Version.V0) {
+        Accounted(
+            emptyList(),
+            setOf(Fields.version, Fields.addressTableLookups),
+            mapOf(Fields.version to VERSION_REASON, Fields.addressTableLookups to LOOKUP_REASON),
+        )
+    } else {
+        Accounted(emptyList(), setOf(Fields.version), mapOf(Fields.version to VERSION_REASON))
+    }
+    is SolanaSignedField.RequiredSignatures -> Accounted(emptyList(), setOf(Fields.numRequiredSignatures))
+    is SolanaSignedField.ReadonlySigned ->
+        Accounted(emptyList(), setOf(Fields.numReadonlySigned), mapOf(Fields.numReadonlySigned to ROLE_REASON))
+    is SolanaSignedField.ReadonlyUnsigned ->
+        Accounted(emptyList(), setOf(Fields.numReadonlyUnsigned), mapOf(Fields.numReadonlyUnsigned to ROLE_REASON))
+    is SolanaSignedField.AccountKeys -> keysAccounted(field, chain)
+    is SolanaSignedField.RecentBlockhash -> {
+        val row = ReviewRow("Recent Blockhash", DisplayValue.Text(Base58.encode(field.hash)), Fields.recentBlockhash)
+        Accounted(listOf(row), setOf(Fields.recentBlockhash))
+    }
+    is SolanaSignedField.Instruction -> {
+        val decodedPaths = instructionPaths(field.decoded)
+        Accounted(instructionRows(field.decoded, chain), decodedPaths, instructionExclusions(decodedPaths))
+    }
+    is SolanaSignedField.Lookup ->
+        Accounted(emptyList(), setOf(Fields.addressTableLookups), mapOf(Fields.addressTableLookups to LOOKUP_REASON))
+}
+
+/**
+ * The key table's part: the fee payer, the other required signers and the accounts no instruction uses, each shown by address, and the
+ * table's order and writable flags, excluded under their reasons. The addresses are the field's own keys, which the message encodes.
+ */
+private fun SolanaRequestReview.keysAccounted(field: SolanaSignedField.AccountKeys, chain: ChainId): Accounted {
+    val others = otherRequiredSigners
+    val unused = unusedAccounts
+    val rows: List<ReviewRow> = buildList {
+        add(ReviewRow("Fee Payer", DisplayValue.Address(chain, Base58.encode(field.keys[0])), Fields.feePayer))
+        others.forEach { add(ReviewRow("Other Required Signer", DisplayValue.Address(chain, it), Fields.otherSigner)) }
+        unused.forEach {
+            add(accountRow(if (it is SolanaMessageAccount.Lookup) "Unused Lookup Account" else "Unused Account", chain, it, Fields.unusedAccount))
+        }
+    }
+    val decoded: Set<FieldPath> = buildSet {
+        addAll(listOf(Fields.feePayer, Fields.accountKeys, Fields.writable, Fields.programIndex, Fields.accountIndices))
+        if (others.isNotEmpty()) add(Fields.otherSigner)
+        if (unused.isNotEmpty()) addAll(listOf(Fields.unusedAccount, Fields.unusedWritable))
+    }
+    val excluded: Map<FieldPath, String> = buildMap {
+        put(Fields.accountKeys, KEY_ORDER_REASON)
+        put(Fields.programIndex, KEY_ORDER_REASON)
+        put(Fields.accountIndices, KEY_ORDER_REASON)
+        put(Fields.writable, ROLE_REASON)
+        if (unused.isNotEmpty()) put(Fields.unusedWritable, UNUSED_REASON)
+    }
+    return Accounted(rows, decoded, excluded)
+}
+
+/** The part of an off-chain message: its other signers, its application domain, its format and its text. Each one is shown, so none is excluded. */
+private fun SolanaRequestReview.offchainAccounted(offchain: SolanaOffchainMessage, chain: ChainId): Accounted {
+    val others = offchainOtherSigners(offchain)
+    val rows: List<ReviewRow> = buildList {
+        others.forEach { add(ReviewRow("Other Signer", DisplayValue.Address(chain, Base58.encode(it)), Fields.otherSigner)) }
+        add(ReviewRow("Application Domain", DisplayValue.Address(chain, Base58.encode(offchain.applicationDomain)), Fields.applicationDomain))
+        add(ReviewRow("Format", DisplayValue.Text(formatText(offchain.format)), Fields.format))
+        add(ReviewRow("Message", DisplayValue.Text(offchain.text), Fields.text))
+    }
+    val decoded: Set<FieldPath> = buildSet {
+        addAll(listOf(Fields.applicationDomain, Fields.format, Fields.text))
+        if (others.isNotEmpty()) add(Fields.otherSigner)
+    }
+    return Accounted(rows, decoded)
+}
+
+/** The exclusions of an instruction: each of its decoded paths that the review does not show, under its reason. */
+private fun instructionExclusions(decodedPaths: Set<FieldPath>): Map<FieldPath, String> = mapOf(
+    Fields.decimals to DECIMALS_REASON,
+    Fields.instructionKind to KIND_REASON,
+    Fields.sysvar to SYSVAR_REASON,
+    Fields.createPrograms to CREATE_PROGRAMS_REASON,
+).filterKeys { it in decodedPaths }
+
+/** The reason for an amount's decimal places: the amount row shows the amount in the places the instruction names. */
+private const val DECIMALS_REASON =
+    "the amount row (Token Transfer, Token Approval or Token Burn) shows the amount in the decimal places the instruction names: " +
+        "a known token by its symbol, an unknown token in brackets"
+
+/** The paths one decoded instruction carries: its program, its kind, and each field of its shape. */
+internal fun instructionPaths(instruction: SolanaInstruction): Set<FieldPath> = buildSet {
     add(Fields.program)
     if (instruction !is SolanaInstruction.Raw) add(Fields.instructionKind)
     when (instruction) {
@@ -591,23 +655,3 @@ private const val SYSVAR_REASON = "the decoder reads this instruction only when 
 
 /** The reason for the accounts a create calls: the decoder reads the create only with the System Program and an SPL token program. */
 private const val CREATE_PROGRAMS_REASON = "the decoder reads this create only with the System Program and an SPL token program"
-
-/**
- * The decoded fields that the review does not show, each with the reason it does not. A decoded field that no row shows must name its reason
- * here, or the review blocks the request, so every signed field of the message is named either by a row or here.
- */
-private fun SolanaRequestReview.excludedFields(): Map<FieldPath, String> = buildMap {
-    put(Fields.decimals, "the amount row (Token Transfer, Token Approval or Token Burn) shows the amount in the decimal places the instruction names: a known token by its symbol, an unknown token in brackets")
-    put(Fields.version, VERSION_REASON)
-    put(Fields.numReadonlySigned, ROLE_REASON)
-    put(Fields.numReadonlyUnsigned, ROLE_REASON)
-    put(Fields.writable, ROLE_REASON)
-    put(Fields.unusedWritable, UNUSED_REASON)
-    put(Fields.accountKeys, KEY_ORDER_REASON)
-    put(Fields.programIndex, KEY_ORDER_REASON)
-    put(Fields.accountIndices, KEY_ORDER_REASON)
-    put(Fields.addressTableLookups, LOOKUP_REASON)
-    put(Fields.instructionKind, KIND_REASON)
-    put(Fields.sysvar, SYSVAR_REASON)
-    put(Fields.createPrograms, CREATE_PROGRAMS_REASON)
-}

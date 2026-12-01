@@ -34,6 +34,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -293,12 +295,17 @@ internal fun MessageBlock(label: String, text: String, modifier: Modifier = Modi
     }
 }
 
-/** A label with no value under it, such as the name of a struct that the rows below it belong to. */
+/**
+ * A label with no value under it, such as the name of a struct that the rows below it belong to. [spokenLabel] is what a screen reader
+ * says instead of [label], when given: the one node of the empty array's "(none)" row reads "items, none".
+ */
 @Composable
-internal fun ReviewHeading(label: String, modifier: Modifier = Modifier) {
+internal fun ReviewHeading(label: String, modifier: Modifier = Modifier, spokenLabel: String? = null) {
     Text(
         text = label,
-        modifier = modifier.fillMaxWidth().clipToRow().padding(vertical = LenslySpacing.xxs),
+        modifier = modifier.fillMaxWidth().clipToRow().padding(vertical = LenslySpacing.xxs).semantics {
+            if (spokenLabel != null) contentDescription = spokenLabel
+        },
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -345,7 +352,7 @@ internal fun RiskBanner(items: List<RiskItem>, modifier: Modifier = Modifier) {
     }
     val color = if (items.maxOf { it.tone } == BannerTone.Error) MaterialTheme.colorScheme.error else LocalLumenPalette.current.warning
     val count = items.size
-    val title = if (count == 1) "1 warning — review before signing" else "$count warnings — review before signing"
+    val title = if (count == 1) "1 Warning — Review before Signing" else "$count Warnings — Review before Signing"
     val shape = MaterialTheme.shapes.medium
     Column(
         modifier = modifier

@@ -6,6 +6,7 @@ import app.airvault.core.model.AddressGroups
 import app.lensly.core.wallet.toHex
 import java.math.BigInteger
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import org.web3j.crypto.Keys
@@ -22,7 +23,9 @@ internal const val ADDRESS_THIS = "0x0000000000000000000000000000000000000002"
 private const val ADDRESS_BYTES = 20
 
 private val UNTIL: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'").withZone(ZoneOffset.UTC)
-private val MAX_INSTANT_SECONDS: BigInteger = BigInteger.valueOf(Instant.MAX.epochSecond)
+// The last second UNTIL can write, LocalDateTime.MAX in UTC: 31 Dec +999999999, 23:59:59 UTC. Instant.MAX is a year later, and the formatter
+// throws for every second in between (#2084, as #2083 and #2085 fixed for dateText).
+private val LAST_DATE_SECOND: BigInteger = BigInteger.valueOf(LocalDateTime.MAX.toEpochSecond(ZoneOffset.UTC))
 
 /** The wrapped native coin on Ethereum mainnet, the only network the Uniswap routers are approved on. */
 internal const val WETH_MAINNET = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"
@@ -46,7 +49,7 @@ internal fun notYou(from: String, what: String, address: String): List<String> =
  * It is not truncated to a Long first, which would show a different date.
  */
 internal fun untilText(seconds: BigInteger): String =
-    if (seconds.signum() < 0 || seconds > MAX_INSTANT_SECONDS) "$seconds (not a date)"
+    if (seconds.signum() < 0 || seconds > LAST_DATE_SECOND) "$seconds (not a date)"
     else UNTIL.format(Instant.ofEpochSecond(seconds.toLong()))
 
 /** [decimal] with a comma between each group of three digits of its whole part, such as 1,234,567.5. */
@@ -84,7 +87,7 @@ internal class StepCall(
     val ledger: StepLedger = StepLedger(),
 ) {
     /** The values of [params], registered in [ledger] when the call is built. */
-    private val values: List<StepValue> = ledger.register(params)
+    private val values: List<StepValue> = ledger.register(params, topLevel = true)
 
     init {
         // The native coin sent with the call is in the router until a step spends or takes it out. A call inside it sends none.
@@ -106,11 +109,11 @@ internal class StepCall(
 
     fun items(index: Int): List<StepValue> = values[index].items()
 
-    /** Leaves the value at [index] unshown, for [reason]: the steps do not read it, and the reason says why that is right. */
-    fun exempt(index: Int, reason: String) = values[index].exempt(reason)
+    /** Leaves the value at [index] unshown, for [exemption]: the steps do not read it, and its reason says why that is right. */
+    fun exempt(index: Int, exemption: Exemption) = values[index].exempt(exemption)
 
-    /** Leaves the values at [indices] unshown, for [reason]. */
-    fun exempt(indices: IntRange, reason: String) = indices.forEach { values[it].exempt(reason) }
+    /** Leaves the values at [indices] unshown under the one [exemption], so they share one caution row. */
+    fun exempt(indices: IntRange, exemption: Exemption) = indices.forEach { values[it].exempt(exemption) }
 
     /** The name of [token]: the native symbol for the zero address, the registered symbol, or the short address when unregistered. */
     fun symbolOf(token: String): String = if (token == NATIVE_COIN) {

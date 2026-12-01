@@ -9,6 +9,7 @@ import app.lensly.core.wallet.toHex
 import java.math.BigInteger
 import kotlin.random.Random
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.junit.Test
@@ -50,6 +51,18 @@ class CowStepsTest {
         assertEquals(1, steps.warnings.size)
         assertTrue(steps.warnings.single().endsWith("not you, so the call reverts"), steps.warnings.single())
         assertAddressesInGroupsOfFour(steps)
+        // Warnings with no line are not a described call, so the review keeps its cannot-read caution and tick.
+        assertFalse(steps.described)
+    }
+
+    @Test
+    fun aPreSignatureLeavesNoValueUnshown() {
+        // The step reads the signed flag, so the pre-sign has no "not shown" row.
+        val steps = assertNotNull(
+            CallSteps.describe(STEP_REGISTRY, 1, COW_SETTLEMENT, PRE_SIGN_SELECTOR, PRE_SIGN_SIGNATURE, OWNER, BigInteger.ZERO, vectorParams()),
+        )
+
+        assertEquals(emptyList(), steps.unshown)
     }
 
     @Test

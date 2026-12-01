@@ -12,6 +12,7 @@ import app.airvault.core.model.FieldPath
 import app.airvault.core.model.NetworkLabel
 import app.airvault.core.model.Review
 import app.airvault.core.model.checked
+import app.airvault.core.model.stopsSigning
 import app.airvault.core.model.text
 import app.airvault.core.model.unaccounted
 import app.lensly.core.registry.DenylistCondition
@@ -23,6 +24,7 @@ import app.lensly.core.registry.NetworkKind
 import app.lensly.core.registry.ProxyBinding
 import app.lensly.core.registry.ProxyPolicy
 import app.lensly.core.registry.Registry
+import app.lensly.core.registry.StepVectors
 import app.lensly.core.registry.TokenEntry
 import app.lensly.core.registry.UnknownCallPolicy
 import app.lensly.core.registry.WhitelistEntry
@@ -1170,15 +1172,15 @@ class EvmReviewTest {
         val viaBatch = reviewOf(txParsed(MULTICALL3, batch, value = ONE_ETH), builder(registry))
         val direct = reviewOf(txParsed(UR_V2_TX, urExecute(commands, inputs), value = ONE_ETH), builder(registry))
 
-        val danger = viaBatch.warnings.single { it.code == "evm.steps" }
+        val danger = viaBatch.warnings.single { it.code == "evm.steps" && it.level == Danger.DANGER }
         assertEquals(Danger.DANGER, danger.level)
         assertEquals("This pays the swap output to 0xcA11 bde0 … 3976 CA11, not you", danger.message)
         assertEquals(ACK_STEP_PAYEE, danger.acknowledge)
         assertEquals(MULTICALL3, viaBatch.sections.flatMap { it.rows }.single { it.label == "Recipient" }.value.text())
         val steps = viaBatch.sections.flatMap { it.rows }.map { it.label }.filter { it.startsWith("Swap exactly") }
         assertEquals(listOf("Swap exactly 1 WETH for ≥ 3,000 USDC via Uniswap v3 (0.05%), sent to Multicall3"), steps)
-        // Straight to the router the same call pays the signer: only the whitelist caution, no recipient row.
-        assertEquals(listOf("evm.whitelisted-call"), direct.warnings.map { it.code })
+        // Straight to the router the same call pays the signer: only the router deadline caution, no recipient row.
+        assertEquals(listOf("evm.steps"), direct.warnings.map { it.code })
         assertTrue(direct.sections.flatMap { it.rows }.none { it.label == "Recipient" })
     }
 
@@ -1263,7 +1265,8 @@ class EvmReviewTest {
 
         val review = reviewOf(txParsed(UR_V2_TX, urExecute(commands, inputs)), builder(registry))
 
-        val warnings = review.warnings.filter { it.code == "evm.steps" }
+        // The router deadline caution is shown too, so the payee warnings are the steps that are not that row.
+        val warnings = review.warnings.filter { it.code == "evm.steps" && " not shown. " !in it.message }
         assertEquals(2, warnings.size)
         assertTrue(warnings.all { it.level == Danger.CAUTION && it.message.endsWith("0x3333 0000 … 0000 3333, not you") }, "$warnings")
         val recipients = review.sections.flatMap { it.rows }.filter { it.label == "Recipient" }
@@ -1272,12 +1275,13 @@ class EvmReviewTest {
     }
 
     @Test
-    fun aRouterSwapToTheSignerAddsNoWarningAndNoRecipientRow() {
+    fun aRouterSwapToTheSignerAddsNoPayeeWarningAndNoRecipientRow() {
         val registry = REGISTRY.withWhitelist(listOf(urEntry()))
         listOf(UR_MSG_SENDER, SENDER).forEach { recipient ->
             val review = reviewOf(txParsed(UR_V2_TX, urExecute(byteArrayOf(0x00), listOf(urSwapInput(recipient)))), builder(registry))
 
-            assertEquals(listOf("evm.whitelisted-call"), review.warnings.map { it.code }, recipient)
+            assertEquals(listOf("evm.steps"), review.warnings.map { it.code }, recipient)
+            assertEquals(listOf("Router deadline not shown. The router checks it before it runs the commands."), review.warnings.map { it.message }, recipient)
             assertTrue(review.sections.flatMap { it.rows }.none { it.label == "Recipient" }, recipient)
         }
     }
@@ -1489,6 +1493,83 @@ class EvmReviewTest {
         )
     }
 
+    @Test
+    fun aPermitInARouterCallShowsOneCautionRowForEachValueTheStepsLeaveUnshownInSignedOrder() {
+        val router = urEntry().copy(contract = UR_V1_2)
+        val review = reviewOf(txParsed(UR_V1_2_TX, Numeric.hexStringToByteArray(StepVectors.UR_MULTI_STEP)), builder(REGISTRY.withWhitelist(listOf(router))))
+
+        assertEquals(
+            listOf(
+                "Permit nonce not shown. Permit2 checks it against its stored nonce.",
+                "Permit signature deadline not shown. Permit2 checks it when the permit is used.",
+                "Permit signature not shown. Permit2 checks it against the permit.",
+                "Router deadline not shown. The router checks it before it runs the commands.",
+            ),
+            unshownRowsOf(review),
+        )
+        review.warnings.filter { " not shown. " in it.message }.forEach {
+            assertEquals(Danger.CAUTION, it.level)
+            assertTrue(it.acknowledge == null)
+        }
+    }
+
+    @Test
+    fun aV4SwapInARouterCallShowsSixCautionRowsInSignedOrder() {
+        val review = reviewOf(txParsed(UR_V2_TX, Numeric.hexStringToByteArray(StepVectors.UR_V2_V4)), builder(REGISTRY.withWhitelist(listOf(urEntry()))))
+
+        assertEquals(
+            listOf(
+                "Permit nonce not shown. Permit2 checks it against its stored nonce.",
+                "Permit signature deadline not shown. Permit2 checks it when the permit is used.",
+                "Permit signature not shown. Permit2 checks it against the permit.",
+                "Pool tick spacing not shown. The pool is named by its tokens and fee.",
+                "Hook data not shown. The hook is named by its address.",
+                "Router deadline not shown. The router checks it before it runs the commands.",
+            ),
+            unshownRowsOf(review),
+        )
+    }
+
+    @Test
+    fun aCallWithDescribedStepsHasNoCannotReadCautionAndNoTickSoItSignsWithNoTick() {
+        val review = reviewOf(txParsed(UR_V2_TX, Numeric.hexStringToByteArray(StepVectors.UR_V2_V4)), builder(REGISTRY.withWhitelist(listOf(urEntry()))))
+
+        assertTrue(review.warnings.none { it.message.startsWith("Lensly cannot read this call") })
+        assertTrue(review.warnings.none { it.acknowledge != null })
+        assertTrue(review.warnings.none { it.stopsSigning })
+    }
+
+    @Test
+    fun aCallWithoutDescribedStepsKeepsItsCannotReadCautionAndItsTick() {
+        val review = reviewOf(txParsed(NFT, fooCalldata()), builder(REGISTRY.withWhitelist(listOf(fooEntry()))))
+
+        val approved = review.warnings.single { it.code == "evm.whitelisted-call" }
+        assertEquals(Danger.CAUTION, approved.level)
+        assertTrue(approved.message.startsWith("Lensly cannot read this call. The signed list approves it: "))
+        assertEquals(ACK_WHITELIST, approved.acknowledge)
+    }
+
+    @Test
+    fun aCallWithoutDescribedStepsHasNoUnshownRow() {
+        val review = reviewOf(txParsed(NFT, fooCalldata()), builder(REGISTRY.withWhitelist(listOf(fooEntry()))))
+
+        assertEquals(emptyList(), unshownRowsOf(review))
+    }
+
+    @Test
+    fun aCallWhoseStepsAreWarningsOnlyKeepsItsCannotReadCautionAndItsTick() {
+        // One command with two inputs: the router would revert, so the steps are a warning with no line.
+        val calldata = urExecute(byteArrayOf(0x00), listOf(urSwapInput(SENDER), urSwapInput(SENDER)))
+
+        val review = reviewOf(txParsed(UR_V2_TX, calldata), builder(REGISTRY.withWhitelist(listOf(urEntry()))))
+
+        assertTrue(review.warnings.any { it.message == "The router call has 1 commands and 2 inputs, so the router would revert" })
+        val approved = review.warnings.single { it.code == "evm.whitelisted-call" }
+        assertEquals(Danger.CAUTION, approved.level)
+        assertTrue(approved.message.startsWith("Lensly cannot read this call. The signed list approves it: "))
+        assertEquals(ACK_WHITELIST, approved.acknowledge)
+    }
+
     /** The CAUTIONs a personal message of [path] gets, as their texts: none when [path] is null. */
     private fun bip44CautionsOf(path: String?): List<String> =
         assertIs<EvmReviewResult.Ok>(builder().review(personalParsed("hi".toByteArray()), SENDER, path)).review.warnings
@@ -1516,6 +1597,11 @@ private const val AAVE_GATEWAY = "0xd01607c3c5ecaba394d8be377a08590149325722"
 private const val UR_V2 = "0x66a9893cc07d91d95644aedd05d03f95e1dba8af"
 /** A transaction names its contract in checksum form. */
 private val UR_V2_TX = Keys.toChecksumAddress(UR_V2)
+private const val UR_V1_2 = "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad"
+private val UR_V1_2_TX = Keys.toChecksumAddress(UR_V1_2)
+
+/** The rows of a review that say a value is left unshown, in the order the review lists them. */
+private fun unshownRowsOf(review: Review): List<String> = review.warnings.map { it.message }.filter { " not shown. " in it }
 private const val UR_MSG_SENDER = "0x0000000000000000000000000000000000000001"
 private const val UR_ADDRESS_THIS = "0x0000000000000000000000000000000000000002"
 private const val WETH_ADDRESS = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"

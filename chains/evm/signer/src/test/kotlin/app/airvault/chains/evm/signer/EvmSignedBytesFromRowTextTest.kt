@@ -1,6 +1,7 @@
 package app.airvault.chains.evm.signer
 
 import app.airvault.abi.AbiDecoder
+import app.airvault.abi.WhitelistParam
 import app.airvault.core.model.AddressGroups
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.DisplayValue
@@ -16,6 +17,7 @@ import app.lensly.core.registry.ProxyPolicy
 import app.lensly.core.registry.Registry
 import app.lensly.core.registry.TokenEntry
 import app.lensly.core.registry.UnknownCallPolicy
+import app.lensly.core.registry.WhitelistEntry
 import app.lensly.core.ur.PathStep
 import app.lensly.core.wallet.toHex
 import java.math.BigDecimal
@@ -38,7 +40,8 @@ import org.web3j.utils.Numeric
  * sentence shortens an unnamed counterparty, but the row that names it shows it in full.
  *
  * Display rounding: none. Every amount is exact, so a rounded amount would not parse ([unitsOf] takes the decimal exactly) and would need an
- * explicit exception here. The fixtures are those of [EvmSignedBytesFromReviewTest], which covers property 1.
+ * explicit exception here. The fixtures are those of [EvmSignedBytesFromReviewTest], which covers property 1, and the calls of a Multicall3
+ * batch are read from their own rows under `evm.data.call[i]`.
  */
 class EvmSignedBytesFromRowTextTest {
     private val builder = EvmReviewBuilder(REGISTRY, { calldata, params -> AbiDecoder.decode(calldata, params) }, ProxyPolicy.DEFAULT, UnknownCallPolicy.WARN)
@@ -83,6 +86,27 @@ class EvmSignedBytesFromRowTextTest {
         assertTrue(refused.message.orEmpty().contains("Ethereun"), refused.message)
     }
 
+    /** A batch whose calldata is not the encoding of its calls is shown as its raw calldata, with no decoded call and no decoded function. */
+    @Test
+    fun aBatchWhoseCalldataIsNotCanonicalIsShownRawWithNoDecodedCall() {
+        val tx = fixture("a Multicall3 batch whose calldata is not canonical")
+        val shown = reviewOf(tx).shownRows()
+        assertTrue(shown.none { it.field.value.startsWith("evm.data.call[") }, "a decoded call row is shown")
+        assertTrue(shown.none { it.field == FUNCTION }, "a decoded function is shown")
+        assertContentEquals(Numeric.hexStringToByteArray(tx.data), bytesOf(shown.single { it.field == CALLDATA }.text))
+    }
+
+    /** An empty calldata and an empty access list are each named by the review: a native transfer excludes its calldata, and an access list that is empty is excluded. */
+    @Test
+    fun anEmptyCalldataAndAnEmptyAccessListAreNamedByTheReview() {
+        val native = reviewOf(fixture("a legacy native transfer")).coverage.excluded
+        assertTrue(CALLDATA in native, "the calldata of a native transfer is neither shown nor named")
+        assertTrue(ACCESS_LIST in native, "an empty access list is neither shown nor named")
+        val listed = reviewOf(fixture("an EIP-2930 transfer with an access list"))
+        assertFalse(ACCESS_LIST in listed.coverage.excluded, "a shown access list is also named as excluded")
+        assertTrue(listed.shownRows().any { it.field == ACCESS_LIST }, "the access list is not shown")
+    }
+
     private fun reviewOf(tx: UnsignedTx): Review = assertIs<EvmReviewResult.Ok>(builder.review(parsedOf(tx), SENDER)).review
 
     private fun signed(tx: UnsignedTx): ByteArray = parsedOf(tx).request.signData
@@ -111,7 +135,8 @@ class EvmSignedBytesFromRowTextTest {
 
     /**
      * The signed values the review shows, each read from the text of its row, and the values its exclusions name. The chain comes from the
-     * header's network name, which the exclusion of the chain ID names.
+     * header's network name, which the exclusion of the chain ID names. The decoded argument rows of an approved call are not read: its
+     * calldata row shows the same bytes, and that row is the one rebuilt.
      */
     private fun readRows(review: Review): Map<FieldPath, Any> {
         val chainId = chainIdOf(review.network)
@@ -119,7 +144,7 @@ class EvmSignedBytesFromRowTextTest {
         val to = addressOf(shown.single { it.field == TO }.text)
         val values = HashMap<FieldPath, Any>()
         for (row in shown) {
-            if (row.field == ACCESS_LIST) continue
+            if (row.field == ACCESS_LIST || ARGUMENT.matches(row.field.value)) continue
             check(values.put(row.field, readValue(row.field.value, row.text, chainId, to)) == null) { "${row.field} is shown twice" }
         }
         val entries = shown.filter { it.field == ACCESS_LIST }
@@ -128,6 +153,8 @@ class EvmSignedBytesFromRowTextTest {
             val named: Any = when (field.value) {
                 "evm.chainId" -> BigInteger.valueOf(chainId)
                 "evm.value" -> BigInteger.ZERO
+                "evm.data.calldata" -> ByteArray(0)
+                "evm.accessList" -> emptyList<AccessListEntry>()
                 else -> error("the review excludes $field, and no test value is named for it")
             }
             check(values.put(field, named) == null) { "$field is shown and excluded" }
@@ -142,19 +169,26 @@ class EvmSignedBytesFromRowTextTest {
         return entry.chainId
     }
 
-    /** The value a row shows for [field], read from its [text] by the display rule of that field. */
-    private fun readValue(field: String, text: String, chainId: Long, to: String): Any = when (field) {
-        "evm.type" -> txTypeOf(text)
-        "evm.nonce", "evm.gasLimit", "evm.data.tokenId" -> uintOf(text)
-        "evm.to", "evm.data.to", "evm.data.from", "evm.data.spender", "evm.data.operator" -> addressOf(text)
-        "evm.value" -> nativeOf(text, chainId)
-        "evm.gasPrice", "evm.maxFeePerGas", "evm.maxPriorityFeePerGas" -> gweiOf(text)
-        "evm.data.value", "evm.data.addedValue", "evm.data.subtractedValue" -> tokenAmountOf(text, tokenOf(chainId, to))
-        "evm.data.function" -> text.also { check(it.endsWith(")")) { "\"$it\" is not a function signature" } }
-        "evm.data.approved" -> booleanOf(text)
-        "evm.data.calldata" -> bytesOf(text)
-        "evm.data.selector" -> bytesOf(text).also { check(it.size == SELECTOR_BYTES) { "\"$text\" is not a selector" } }
-        else -> error("no display rule reads the row of $field")
+    /**
+     * The value a row shows for [field], read from its [text] by the display rule of that field. A call of a batch reads as the same field of a
+     * lone call, except its native value, which the batch sends and which is not the token amount a lone call's `value` argument is.
+     */
+    private fun readValue(field: String, text: String, chainId: Long, to: String): Any {
+        if (BATCH_VALUE.matches(field)) return nativeOf(text, chainId)
+        return when (BATCH_CALL.replace(field, "evm.data")) {
+            "evm.type" -> txTypeOf(text)
+            "evm.nonce", "evm.gasLimit", "evm.data.tokenId" -> uintOf(text)
+            "evm.to", "evm.data.to", "evm.data.from", "evm.data.spender", "evm.data.operator", "evm.data.target" -> addressOf(text)
+            "evm.value" -> nativeOf(text, chainId)
+            "evm.gasPrice", "evm.maxFeePerGas", "evm.maxPriorityFeePerGas" -> gweiOf(text)
+            "evm.data.value", "evm.data.addedValue", "evm.data.subtractedValue" -> tokenAmountOf(text, tokenOf(chainId, to))
+            "evm.data.function" -> text.also { check(FUNCTION_TEXT.matches(it)) { "\"$it\" is not a function" } }
+            "evm.data.approved" -> booleanOf(text)
+            "evm.data.allowFailure" -> booleanOf(text)
+            "evm.data.calldata" -> bytesOf(text)
+            "evm.data.selector" -> bytesOf(text).also { check(it.size == SELECTOR_BYTES) { "\"$text\" is not a selector" } }
+            else -> error("no display rule reads the row of $field")
+        }
     }
 
     private fun txTypeOf(text: String): TxType = when (text) {
@@ -242,7 +276,7 @@ class EvmSignedBytesFromRowTextTest {
     private fun required(values: Map<FieldPath, Any>, path: String): Any =
         checkNotNull(values[FieldPath(path)]) { "signed field $path is not among the displayed rows" }
 
-    /** The unsigned transaction the values describe, encoded by [UnsignedTx.encode]. A field no row shows fails here, with its path named. */
+    /** The unsigned transaction the values describe, encoded by [UnsignedTx.encode]. A field no row shows and no exclusion names fails here, with its path named. */
     private fun rebuild(values: Map<FieldPath, Any>): ByteArray {
         val tx = UnsignedTx(
             type = required(values, "evm.type") as TxType,
@@ -250,43 +284,71 @@ class EvmSignedBytesFromRowTextTest {
             nonce = required(values, "evm.nonce") as BigInteger,
             to = required(values, "evm.to") as String,
             value = required(values, "evm.value") as BigInteger,
-            data = dataOf(values),
+            data = "0x" + callDataOf(values, "evm.data").toHex(),
             gasLimit = required(values, "evm.gasLimit") as BigInteger,
             gasPrice = values[FieldPath("evm.gasPrice")] as BigInteger?,
             maxPriorityFeePerGas = values[FieldPath("evm.maxPriorityFeePerGas")] as BigInteger?,
             maxFeePerGas = values[FieldPath("evm.maxFeePerGas")] as BigInteger?,
-            accessList = (values[ACCESS_LIST] as List<AccessListEntry>?).orEmpty(),
+            accessList = required(values, "evm.accessList") as List<AccessListEntry>,
         )
         return checkNotNull(tx.encode()) { "the displayed values do not encode a transaction" }
     }
 
     /**
-     * The calldata the rows show: a decoded call encoded from its argument rows, or the calldata of a call the review cannot read. A native
-     * transfer shows no calldata row, so its calldata is empty, and a signed calldata that is not empty rebuilds other bytes.
+     * The calldata the rows under [prefix] show. A batch is encoded from its calls, each read from its own rows. A call the review decodes is
+     * encoded from its argument rows. Any other call, approved or not, is its calldata row, and a signature it names must be the one its
+     * selector has.
      */
-    private fun dataOf(values: Map<FieldPath, Any>): String {
-        val signature = values[FieldPath("evm.data.function")] as String?
-        if (signature != null) {
-            fun address(name: String): String = required(values, "evm.data.$name") as String
-            fun amount(name: String): BigInteger = required(values, "evm.data.$name") as BigInteger
-            val call = when (signature) {
-                "transfer(address,uint256)" -> ContractCall.Transfer(address("to"), amount("value"))
-                "approve(address,uint256)" -> ContractCall.Approve(address("spender"), amount("value"))
-                "transferFrom(address,address,uint256)" -> ContractCall.TransferFrom(address("from"), address("to"), amount("value"))
-                "increaseAllowance(address,uint256)" -> ContractCall.IncreaseAllowance(address("spender"), amount("addedValue"))
-                "decreaseAllowance(address,uint256)" -> ContractCall.DecreaseAllowance(address("spender"), amount("subtractedValue"))
-                "setApprovalForAll(address,bool)" -> ContractCall.SetApprovalForAll(address("operator"), required(values, "evm.data.approved") as Boolean)
-                "safeTransferFrom(address,address,uint256)" -> ContractCall.SafeTransferFrom(address("from"), address("to"), amount("tokenId"))
-                else -> error("no decoded call has the signature $signature")
-            }
-            return "0x" + checkNotNull(call.encode()).toHex()
+    private fun callDataOf(values: Map<FieldPath, Any>, prefix: String): ByteArray {
+        val function = values[FieldPath("$prefix.function")] as String?
+        if (function != null) {
+            MulticallShape.entries.firstOrNull { it.signature == function }?.let { return batchOf(values, it) }
+            decodedCallOf(values, prefix, function)?.let { return checkNotNull(it.encode()) { "a decoded call does not encode" } }
         }
-        val calldata = values[FieldPath("evm.data.calldata")] as ByteArray? ?: return "0x"
-        // The selector row of a call the review cannot read must show the first four bytes of its calldata.
-        (values[FieldPath("evm.data.selector")] as ByteArray?)?.let { selector ->
+        val calldata = required(values, "$prefix.calldata") as ByteArray
+        (values[FieldPath("$prefix.selector")] as ByteArray?)?.let { selector ->
             check(selector.contentEquals(calldata.copyOf(SELECTOR_BYTES))) { "the selector row does not show the calldata's first four bytes" }
         }
-        return "0x" + calldata.toHex()
+        if (function != null && function.endsWith(")")) {
+            check(WhitelistEntry.selectorOf(function) == "0x" + calldata.copyOf(SELECTOR_BYTES).toHex()) {
+                "\"$function\" is not the function of the calldata's selector"
+            }
+        }
+        return calldata
+    }
+
+    /** The decoded call that [function] names, as a signature or a bare name, from the argument rows under [prefix]. Null for any other function. */
+    private fun decodedCallOf(values: Map<FieldPath, Any>, prefix: String, function: String): ContractCall? {
+        fun address(name: String): String = required(values, "$prefix.$name") as String
+        fun amount(name: String): BigInteger = required(values, "$prefix.$name") as BigInteger
+        return when (function.substringBefore('(')) {
+            "transfer" -> ContractCall.Transfer(address("to"), amount("value"))
+            "approve" -> ContractCall.Approve(address("spender"), amount("value"))
+            "transferFrom" -> ContractCall.TransferFrom(address("from"), address("to"), amount("value"))
+            "increaseAllowance" -> ContractCall.IncreaseAllowance(address("spender"), amount("addedValue"))
+            "decreaseAllowance" -> ContractCall.DecreaseAllowance(address("spender"), amount("subtractedValue"))
+            "setApprovalForAll" -> ContractCall.SetApprovalForAll(address("operator"), required(values, "$prefix.approved") as Boolean)
+            "safeTransferFrom" -> ContractCall.SafeTransferFrom(address("from"), address("to"), amount("tokenId"))
+            else -> null
+        }
+    }
+
+    /** The calldata of the batch [shape] whose calls the rows under `evm.data.call[i]` show, each call read from its own rows. */
+    private fun batchOf(values: Map<FieldPath, Any>, shape: MulticallShape): ByteArray {
+        val indices = values.keys.mapNotNull { key -> BATCH_INDEX.find(key.value)?.groupValues?.get(1)?.toInt() }.toSet()
+        check(indices == (0 until indices.size).toSet()) { "the batch's call rows are not numbered from 0: $indices" }
+        val calls = indices.sorted().map { index ->
+            val prefix = "evm.data.call[$index]"
+            InnerCall(
+                target = required(values, "$prefix.target") as String,
+                allowFailure = required(values, "$prefix.allowFailure") as Boolean,
+                value = required(values, "$prefix.value") as BigInteger,
+                calldata = callDataOf(values, prefix),
+                call = null,
+                nested = null,
+            )
+        }
+        return checkNotNull(encodeMulticall(shape, deadline = null, calls = calls)) { "the batch's calls do not encode" }
     }
 
     private fun fixture(name: String): UnsignedTx = fixtures().single { it.first == name }.second
@@ -305,6 +367,14 @@ class EvmSignedBytesFromRowTextTest {
         )
         return EvmRequestParser.parsedOf(request)
     }
+
+    /** The canonical calldata of `record(bytes)` with [note]: the selector, the offset of the bytes, their length, then the bytes padded with zeros. */
+    private fun recordCalldata(note: ByteArray): ByteArray {
+        val padded = note.copyOf((note.size + WORD_BYTES - 1) / WORD_BYTES * WORD_BYTES)
+        return Numeric.hexStringToByteArray(RECORD.selector) + wordOf(WORD_BYTES) + wordOf(note.size) + padded
+    }
+
+    private fun wordOf(value: Int): ByteArray = BigInteger.valueOf(value.toLong()).toByteArray().let { ByteArray(WORD_BYTES - it.size) + it }
 
     private fun fixtures(): List<Pair<String, UnsignedTx>> = listOf(
         "a legacy native transfer" to transaction(to = SPENDER, value = TEN_MILLI_ETHER),
@@ -327,6 +397,9 @@ class EvmSignedBytesFromRowTextTest {
         "an operator grant on an NFT" to transaction(to = NFT, data = ContractCall.SetApprovalForAll(SPENDER, true).encode()!!),
         "an NFT transfer" to transaction(to = NFT, data = ContractCall.SafeTransferFrom(SENDER, SPENDER, BigInteger.valueOf(42)).encode()!!),
         "a call the review cannot read" to transaction(to = NFT, data = UNKNOWN_CALLDATA),
+        "an approved call the signed list approves" to transaction(to = NFT, data = recordCalldata(NOTE)),
+        "a Multicall3 batch" to transaction(to = MULTICALL3_ADDRESS, value = TEN_MILLI_ETHER, data = BATCH),
+        "a Multicall3 batch whose calldata is not canonical" to transaction(to = MULTICALL3_ADDRESS, data = NON_CANONICAL_BATCH),
     )
 
     private fun transaction(
@@ -359,14 +432,73 @@ class EvmSignedBytesFromRowTextTest {
         const val NFT = "0x2222222222222222222222222222222222222222"
         const val SENDER = "0x3333333333333333333333333333333333333333"
         const val SELECTOR_BYTES = 4
+        const val WORD_BYTES = 32
         const val GWEI_PLACES = 9
         val STORAGE_KEY: String = "0x" + "ab".repeat(32)
         val TEN_MILLI_ETHER: BigInteger = BigInteger.TEN.pow(16)
         val MAX_UINT256: BigInteger = BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE)
         val UNKNOWN_CALLDATA: ByteArray = Numeric.hexStringToByteArray("0xdeadbeef" + "01".repeat(32))
+        val SHORT_CALLDATA: ByteArray = Numeric.hexStringToByteArray("0xdeadbeef01")
+        val SAFE_TRANSFER_DATA: ByteArray = ContractCall.SafeTransferFrom(SENDER, SPENDER, BigInteger.valueOf(42)).encode()!!
         val PATH = listOf(PathStep(44, true), PathStep(60, true), PathStep(0, true), PathStep(0, false), PathStep(0, false))
         val TO = FieldPath("evm.to")
         val ACCESS_LIST = FieldPath("evm.accessList")
+        val FUNCTION = FieldPath("evm.data.function")
+        val CALLDATA = FieldPath("evm.data.calldata")
+
+        /** A batch's call, as the row path under `evm.data.call[i]`, and the native value that call sends. */
+        val BATCH_CALL = Regex("^evm\\.data\\.call\\[\\d+\\]")
+        val BATCH_VALUE = Regex("evm\\.data\\.call\\[\\d+\\]\\.value")
+        val BATCH_INDEX = Regex("^evm\\.data\\.call\\[(\\d+)\\]\\.")
+
+        /** The decoded argument rows of an approved call, which show the bytes of its calldata row in words. */
+        val ARGUMENT = Regex("evm\\.data\\.(call\\[\\d+\\]\\.)?arg\\[\\d+\\]")
+        val FUNCTION_TEXT = Regex("[a-zA-Z0-9]+(\\(.*\\))?|0x[0-9a-f]{8}")
+
+        const val RECORD_SIGNATURE = "record(bytes)"
+        val NOTE: ByteArray = "memo".toByteArray()
+
+        /** An approved call on [NFT] whose signed list entry takes one `bytes` argument. */
+        val RECORD = WhitelistEntry(
+            chainId = 1,
+            contract = NFT,
+            selector = WhitelistEntry.selectorOf(RECORD_SIGNATURE),
+            signature = RECORD_SIGNATURE,
+            meaning = "Records a note on the NFT contract",
+            params = listOf(WhitelistParam("note", "bytes")),
+            upgradeable = false,
+        )
+
+        /** Multicall3's `aggregate3Value` over a decoded call sending 0.01 ETH and a call the review cannot read, with no value. */
+        val BATCH: ByteArray = checkNotNull(
+            encodeMulticall(
+                MulticallShape.AGGREGATE3_VALUE,
+                deadline = null,
+                calls = listOf(
+                    InnerCall(NFT, false, TEN_MILLI_ETHER, SAFE_TRANSFER_DATA, null, null),
+                    InnerCall(NFT, true, BigInteger.ZERO, UNKNOWN_CALLDATA, null, null),
+                ),
+            ),
+        )
+
+        /**
+         * A batch of one call whose five bytes are padded with zeros, and whose last byte is then set to 0xff. A decoder reads the five bytes and
+         * ignores the padding, but the calls do not encode back to this calldata, so it is not canonical.
+         */
+        val NON_CANONICAL_BATCH: ByteArray = checkNotNull(
+            encodeMulticall(
+                MulticallShape.AGGREGATE3_VALUE,
+                deadline = null,
+                calls = listOf(InnerCall(NFT, true, BigInteger.ZERO, SHORT_CALLDATA, null, null)),
+            ),
+        ).also { it[it.size - 1] = 0xff.toByte() }
+
+        val REGISTRY = Registry(
+            networks = listOf(
+                NetworkEntry(1, "Ethereum", "ETH", 18, FeeModel.L1, "Etherscan", testnet = false, featured = false, kind = NetworkKind.LAYER_1, parentChainId = null),
+            ),
+            tokens = listOf(TokenEntry(1, USDC.lowercase(), "USDC", "USD Coin", 6)),
+        ).withWhitelist(listOf(RECORD))
 
         val ADDRESS_TEXT = Regex("0x(?:[0-9a-fA-F]{4} ){9}[0-9a-fA-F]{4}")
         val UINT_TEXT = Regex("0|[1-9][0-9]*")
@@ -374,12 +506,5 @@ class EvmSignedBytesFromRowTextTest {
         val TOKEN_AMOUNT_TEXT = Regex("(0|[1-9][0-9]*) \\((\\S+) (\\S+)\\)")
         val BYTES_TEXT = Regex("0x(?:[0-9a-f]{2})*")
         val STORAGE_KEY_TEXT = Regex("0x[0-9a-fA-F]{64}")
-
-        val REGISTRY = Registry(
-            networks = listOf(
-                NetworkEntry(1, "Ethereum", "ETH", 18, FeeModel.L1, "Etherscan", testnet = false, featured = false, kind = NetworkKind.LAYER_1, parentChainId = null),
-            ),
-            tokens = listOf(TokenEntry(1, USDC.lowercase(), "USDC", "USD Coin", 6)),
-        )
     }
 }
