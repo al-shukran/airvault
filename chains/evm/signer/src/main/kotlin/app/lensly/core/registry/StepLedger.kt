@@ -360,6 +360,14 @@ internal enum class Default(val text: String) {
     WITHDRAWAL_OWNER_NO_REQUEST("Withdrawal owner not shown. No withdrawal is requested.") {
         override fun holds(call: StepCall, value: StepValue): Boolean = call.items(0).isEmpty()
     },
+
+    /**
+     * A Lido requestWithdrawals owner of the zero address, which the queue replaces with its caller (WithdrawalQueue.sol :130): the line
+     * names the caller as the owner instead. Any other owner is shown.
+     */
+    WITHDRAWAL_OWNER_CALLER("Withdrawal owner not shown. It is the zero address, so the queue makes the account that calls it the owner.") {
+        override fun holds(call: StepCall, value: StepValue): Boolean = value.peekAddress() == ProtocolSteps.NO_ADDRESS
+    },
     ;
 
     /** Whether [value] holds this no-effect value in [call]. */

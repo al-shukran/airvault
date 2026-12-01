@@ -1,0 +1,1 @@
+An Aave borrow or repayment at an interest rate mode other than variable is now shown as a call the pool refuses, instead of "a stable rate"; a Lido withdrawal request with the zero address as owner now names you as the owner, as the queue does, with no false warning; and Compound supplyTo and withdrawFrom are no longer read on the cWETHv3 market, which no approved entry lists.
