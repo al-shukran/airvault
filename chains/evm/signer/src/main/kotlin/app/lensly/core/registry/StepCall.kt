@@ -85,7 +85,7 @@ internal class StepCall(
     params: List<DecodedParam>,
     val caller: String = from,
     /** The router ops of this call and of the calls inside it, which the island replays (FS-660). A call inside this one shares it. */
-    internal val router: RouterLog = RouterLog(),
+    private val router: RouterLog = RouterLog(),
     /** The ledger the values of [params] are registered in, which the steps read (FS-660). A call inside this one shares it. */
     val ledger: StepLedger = StepLedger(),
 ) {
@@ -175,39 +175,42 @@ internal class StepCall(
     /** Whether a step has left a token in the router that no later step has taken out, where anyone can take it. */
     val leavesInRouter: Boolean get() = (router.report(NATIVE_COIN) and RouterLog.LEFTOVER) != 0
 
+    /** The router report of this call's log for [token] and [amount], as [RouterLog.report] answers it. [ShownSteps.of] reads the leftover with it. */
+    internal fun routerReport(token: String = NATIVE_COIN, amount: BigInteger = BigInteger.ZERO): Int = router.report(token, amount)
+
     /** A step that pays an unknown amount of [token] to [recipient]: the flag 0x…02 or the router's own address keeps it in the router. */
-    fun keepInRouter(token: String, recipient: String) {
+    private fun keepInRouter(token: String, recipient: String) {
         if (paid(recipient) == ADDRESS_THIS) router.append(RouterOp.KEEP_UNKNOWN, token)
     }
 
     /** A step that pays [amount] of [token] to [recipient], such as a wrap of a stated amount: it adds to any amount of [token] already known there. */
-    fun keepInRouter(token: String, amount: BigInteger, recipient: String) {
+    private fun keepInRouter(token: String, amount: BigInteger, recipient: String) {
         if (paid(recipient) == ADDRESS_THIS && amount.signum() != 0) router.append(RouterOp.KEEP, token, amount = amount)
     }
 
     /** A step that takes all [token], or only [amount] of it, out of the router to [recipient]: the router itself leaves it there. */
-    fun takeFromRouter(token: String, recipient: String, amount: BigInteger? = null) {
+    private fun takeFromRouter(token: String, recipient: String, amount: BigInteger? = null) {
         if (paid(recipient) == ADDRESS_THIS) return
         if (amount == null) emptyRouterOf(token) else spendFromRouter(token, amount)
     }
 
     /** A step that spends or unwraps all [token] the router holds, so none is left. */
-    fun emptyRouterOf(token: String) {
+    private fun emptyRouterOf(token: String) {
         router.append(RouterOp.TAKE_ALL, token)
     }
 
     /** A step that spends [amount] of [token] from the router: it takes out the amount a wrap left there, and no more than that. */
-    fun spendFromRouter(token: String, amount: BigInteger) {
+    private fun spendFromRouter(token: String, amount: BigInteger) {
         router.append(RouterOp.SPEND, token, amount = amount)
     }
 
     /** A step that spends [amount] of [token] only if the router is known to hold at least that much, as a swap paid in WETH spends ETH. */
-    fun spendFromRouterIfHeld(token: String, amount: BigInteger) {
+    private fun spendFromRouterIfHeld(token: String, amount: BigInteger) {
         router.append(RouterOp.SPEND_IF_HELD, token, amount = amount)
     }
 
     /** A step that spends some unknown part of the [token] the router holds, so only a step that takes all of it takes the rest out. */
-    fun spendUnknownFromRouter(token: String) {
+    private fun spendUnknownFromRouter(token: String) {
         router.append(RouterOp.SPEND_UNKNOWN, token)
     }
 
@@ -216,7 +219,7 @@ internal class StepCall(
      * the WETH where it is. [strands] says the router holds WETH from an earlier hop, which is not known to be held otherwise. Returns
      * whether the router holds ETH, so the swap is read this way.
      */
-    fun wrapEthInstead(token: String, strands: Boolean): Boolean {
+    private fun wrapEthInstead(token: String, strands: Boolean): Boolean {
         val present = (router.report(NATIVE_COIN) and RouterLog.PRESENT) != 0
         router.append(RouterOp.WRAP_ETH, token, flag = strands)
         return present
