@@ -10,9 +10,10 @@ package app.lensly.core.registry
  * - a router or Bulker describer (`UniversalRouterSteps`, `SwapRouterSteps`, `BulkerSteps`) returns `Step?`, `null` when its selector does not
  *   match, and [CallSteps.describe] wraps it with `?.let(::CallSteps)`. `ProtocolSteps` and `CowSteps` return `CallSteps` built from one
  *   `Step`; they are not changed by this;
- * - one action: `return line { text("Wrap "); shown(amount, Display.Wrapped(call)) }`, or `call.steps(...) { ... }`, `call.paying(...)`
- *   and `call.payingAddress(...)`, which add the warnings and address rows of the accounts it pays. A decoded value that only decides the
- *   wording is read with a non-marking `peek` accessor of [StepValue], and a value the line shows is written by [Line.Builder.shown];
+ * - one action: `return line { text("Wrap "); shown(amount, Display.Wrapped(call)) }`, or `call.steps(...) { ... }`, and `payees(c, ...)`
+ *   inside a `line { ... }` for the accounts it pays, which add the warnings and address rows of those accounts.
+ *   A decoded value that only decides the wording is read with a non-marking `peek` accessor of [StepValue], and a value the line shows
+ *   is written by [Line.Builder.shown];
  * - an action Lensly cannot read: `Step.Unread(listOf(warning))`;
  * - a batch: `Step.Batch.each(items) { index, item -> stepOf(item) }`, with a call-level warning carried by the line of item 0, and an
  *   empty list shown as its own [Line] (such as "No commands: the router does nothing") rather than as an empty batch.

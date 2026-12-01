@@ -17,13 +17,10 @@ private const val NOT_A_VALUE = -1
 /** The zero selector that [StepLedger.Value.arguments] puts before a bytes value, as the decoder reads calldata. */
 private const val SELECTOR_BYTES = 4
 
-/** Why the marking accessors of [StepLedger.Value] and [StepCall] are deprecated (FS-660 property 2, read means shown). */
-internal const val MARKS = "Marks the value read though no line shows it. Read it with peek and show it with Step.Line.Builder.shown."
-
 /**
  * The values a call decodes into, and which of them its steps read (FS-660). Each word or bytes value is a ledger value, numbered in decode
- * order. A value counts as read when a line of the steps shows it ([Step.Line.shown]), or, until every describer builds its lines that way,
- * when a step reads it through a deprecated marking accessor of [StepValue]. A value that no step reads is exempt only with a stated reason.
+ * order. A value counts as read when a line of the steps shows it ([Step.Line.shown]).
+ * A value that no step reads is exempt only with a stated reason.
  * An array or tuple is not a value of its own: a step reads it through [StepValue.items], and the values in it count as they are read.
  * A bytes value that holds ABI arguments, such as one action's data in a batch, counts as read while the values decoded from its own bytes
  * ([StepValue.arguments]) are in the ledger: its bytes are exactly their encoding, so the steps show it by showing each of them. A bytes
@@ -70,13 +67,13 @@ internal class StepLedger {
     )
 
     /**
-     * The values the steps read: those a line of the steps shows ([shown]), those read through a deprecated marking accessor, and each bytes
-     * value whose decoded values are in the ledger ([Value.arguments]). Those values are leaves of their own, which the island checks.
+     * The values the steps read: those a line of the steps shows ([shown]), and each bytes value whose decoded values are in the ledger
+     * ([Value.arguments]). Those values are leaves of their own, which the island checks.
      */
     private fun read(shown: List<StepValue>): List<StepValue> {
         val inLines = shown.toHashSet()
         val decoded = leaves.mapNotNullTo(HashSet()) { it.decodedFrom }
-        return leaves.filter { it.isRead || it in inLines || it in decoded }
+        return leaves.filter { it in inLines || it in decoded }
     }
 
     /** How many caution rows the exempt values make: one for each [Exemption], however many values share it. */
@@ -106,8 +103,7 @@ internal class StepLedger {
 
     /**
      * One decoded value that a step reads, from a [StepLedger]. A word or bytes value is read through [peekWord], [peekAddress], [peekBool]
-     * or [peekBytes], which mark nothing, and it counts as read when a line shows it ([Step.Line.Builder.shown]). The deprecated [word],
-     * [address], [bool], [hex] and [bytes] mark it read without showing it; they stay until every describer builds its lines with [line].
+     * or [peekBytes], which mark nothing, and it counts as read when a line shows it ([Step.Line.Builder.shown]).
      * An array or tuple is read through [items], which marks nothing: each value in it is read on its own.
      *
      * A value registers itself in [ledger] when it is made, so no step value exists that a ledger does not hold (FS-660 property 2,
@@ -137,10 +133,6 @@ internal class StepLedger {
             is AbiValue.Items -> NOT_A_VALUE
             is AbiValue.Word, is AbiValue.Dynamic -> ledger.add(this)
         }
-
-        /** Whether a step has read this value through a deprecated marking accessor. */
-        var isRead: Boolean = false
-            private set
 
         /** What the steps leave this value unshown for, or null when it is not exempt. */
         var exemption: Exemption? = null
@@ -211,24 +203,6 @@ internal class StepLedger {
          */
         fun eachByte(): List<Value> =
             peekBytes().map { Value(ledger, AbiValue.Word("%064x".format(it.toInt() and BYTE_MASK)), topLevel = false, decodedFrom = this) }
-
-        @Deprecated(MARKS, ReplaceWith("peekWord()"))
-        fun word(): BigInteger = peekWord().also { isRead = true }
-
-        /** A word read as an address, in lowercase 0x form. */
-        @Deprecated(MARKS, ReplaceWith("peekAddress()"))
-        fun address(): String = peekAddress().also { isRead = true }
-
-        /** A word as its 64 hex digits. */
-        @Deprecated(MARKS, ReplaceWith("peekHex()"))
-        fun hex(): String = peekHex().also { isRead = true }
-
-        @Deprecated(MARKS, ReplaceWith("peekBool()"))
-        fun bool(): Boolean = peekBool().also { isRead = true }
-
-        /** The bytes of a bytes value. */
-        @Deprecated(MARKS, ReplaceWith("peekBytes()"))
-        fun bytes(): ByteArray = peekBytes().also { isRead = true }
 
         /** The fields of a tuple, or the items of an array. Reading them marks nothing: each value they hold is read on its own. */
         fun items(): List<Value> {
@@ -346,6 +320,32 @@ internal enum class Default(val text: String) {
      */
     PERMIT_NO_DETAILS("Permit spender not shown. The permit holds no details, so it approves nothing.") {
         override fun holds(call: StepCall, value: StepValue): Boolean = value.items().first().items().isEmpty()
+    },
+
+    /**
+     * An Aave referral code of 0, which is no referral and changes nothing in the action. A code other than 0 is shown as
+     * " (referral code …)".
+     */
+    AAVE_REFERRAL_ZERO("Referral code not shown. It is 0, no referral, and it does not change the action.") {
+        override fun holds(call: StepCall, value: StepValue): Boolean = value.peekWord().signum() == 0
+    },
+
+    /**
+     * A Compound V3 supplyTo or withdrawFrom account that is the caller, the account the contract sees as its sender: the line names no
+     * account for it. Any other account is shown as " for …" or " of …".
+     */
+    COMPOUND_ACCOUNT_CALLER("Account not shown. It is the account that calls the market.") {
+        override fun holds(call: StepCall, value: StepValue): Boolean = value.peekAddress() == call.caller
+    },
+
+    /** A Lido submit referral of the zero address, which is no referral and does not change the stETH received. Any other is shown. */
+    LIDO_REFERRAL_NONE("Referral not shown. It is the zero address, no referral, and it does not change the stETH you get.") {
+        override fun holds(call: StepCall, value: StepValue): Boolean = value.peekAddress() == ProtocolSteps.NO_ADDRESS
+    },
+
+    /** A Lido requestWithdrawals owner of a call with no amounts, which requests no withdrawal, so its owner changes nothing. */
+    WITHDRAWAL_OWNER_NO_REQUEST("Withdrawal owner not shown. No withdrawal is requested.") {
+        override fun holds(call: StepCall, value: StepValue): Boolean = call.items(0).isEmpty()
     },
     ;
 

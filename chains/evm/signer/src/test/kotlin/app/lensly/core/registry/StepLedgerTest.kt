@@ -132,28 +132,28 @@ class StepLedgerTest {
     fun aValueRegisteredInANestedDecodeThatIsRolledBackIsNotCounted() {
         val ledger = StepLedger()
         val top = ledger.register(listOf(param("amount", "uint256", word(BigInteger.ONE))))
-        top[0].word()
+        val shownTop = line { shown(top[0], Display.Raw) }.let { CallSteps(it).shown }
 
         ledger.nested<CallSteps> {
             ledger.register(listOf(param("inner", "uint256", word(BigInteger.TWO))))
             null
         }
 
-        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
+        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = shownTop))
     }
 
     @Test
     fun aValueOfANestedDecodeThatIsNotReadIsReported() {
         val ledger = StepLedger()
         val top = ledger.register(listOf(param("amount", "uint256", word(BigInteger.ONE))))
-        top[0].word()
+        val shownTop = line { shown(top[0], Display.Raw) }.let { CallSteps(it).shown }
 
         ledger.nested {
             ledger.register(listOf(param("inner", "uint256", word(BigInteger.TWO))))
             CallSteps(line { text("a step") })
         }
 
-        assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
+        assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = shownTop))
     }
 
     @Test
@@ -164,8 +164,8 @@ class StepLedgerTest {
         list[0].items()
         assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
 
-        list[0].items().forEach { it.word() }
-        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
+        val shownItems = line { list[0].items().forEach { shown(it, Display.Raw) } }.let { CallSteps(it).shown }
+        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = shownItems))
     }
 
     @Test
@@ -393,6 +393,79 @@ class StepLedgerTest {
         none.arg(0).unshownAsDefault(Default.NO_HOOK, none)
         assertEquals(listOf("a step"), ShownSteps.of(none, CallSteps(line { text("a step") })).lines)
         assertEquals(emptyList(), none.ledger.unshownRows())
+    }
+
+    @Test
+    fun anAaveReferralDefaultHoldsOnlyForACodeOf0() {
+        val referral = { code: BigInteger ->
+            StepCall(
+                STEP_REGISTRY,
+                assertNotNull(STEP_REGISTRY.network(1)),
+                aavePool,
+                SIGNER,
+                BigInteger.ZERO,
+                listOf(param("referralCode", "uint16", word(code))),
+            )
+        }
+        val coded = referral(BigInteger.valueOf(7))
+        val none = referral(BigInteger.ZERO)
+
+        assertFailsWith<IllegalArgumentException> { coded.arg(0).unshownAsDefault(Default.AAVE_REFERRAL_ZERO, coded) }
+        none.arg(0).unshownAsDefault(Default.AAVE_REFERRAL_ZERO, none)
+    }
+
+    @Test
+    fun aCompoundAccountDefaultHoldsOnlyForTheCaller() {
+        val call = StepCall(
+            STEP_REGISTRY,
+            assertNotNull(STEP_REGISTRY.network(1)),
+            aavePool,
+            SIGNER,
+            BigInteger.ZERO,
+            listOf(param("other", "address", address(SIGNER)), param("account", "address", address(aavePool))),
+            caller = aavePool,
+        )
+
+        assertFailsWith<IllegalArgumentException> { call.arg(0).unshownAsDefault(Default.COMPOUND_ACCOUNT_CALLER, call) }
+        call.arg(1).unshownAsDefault(Default.COMPOUND_ACCOUNT_CALLER, call)
+    }
+
+    @Test
+    fun aLidoReferralDefaultHoldsOnlyForTheZeroAddress() {
+        val referral = { address: String ->
+            StepCall(
+                STEP_REGISTRY,
+                assertNotNull(STEP_REGISTRY.network(1)),
+                aavePool,
+                SIGNER,
+                BigInteger.ZERO,
+                listOf(param("_referral", "address", address(address))),
+            )
+        }
+        val coded = referral(aavePool)
+        val none = referral("0x" + "00".repeat(20))
+
+        assertFailsWith<IllegalArgumentException> { coded.arg(0).unshownAsDefault(Default.LIDO_REFERRAL_NONE, coded) }
+        none.arg(0).unshownAsDefault(Default.LIDO_REFERRAL_NONE, none)
+    }
+
+    @Test
+    fun aWithdrawalOwnerDefaultHoldsOnlyWhenNoAmountIsRequested() {
+        val request = { amounts: List<AbiValue> ->
+            StepCall(
+                STEP_REGISTRY,
+                assertNotNull(STEP_REGISTRY.network(1)),
+                aavePool,
+                SIGNER,
+                BigInteger.ZERO,
+                listOf(param("amounts", "uint256[]", AbiValue.Items(amounts)), param("owner", "address", address(SIGNER))),
+            )
+        }
+        val requested = request(listOf(word(BigInteger.ONE)))
+        val none = request(emptyList())
+
+        assertFailsWith<IllegalArgumentException> { requested.arg(1).unshownAsDefault(Default.WITHDRAWAL_OWNER_NO_REQUEST, requested) }
+        none.arg(1).unshownAsDefault(Default.WITHDRAWAL_OWNER_NO_REQUEST, none)
     }
 
     @Test
