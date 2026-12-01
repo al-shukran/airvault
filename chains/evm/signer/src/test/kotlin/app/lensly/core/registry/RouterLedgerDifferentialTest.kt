@@ -31,6 +31,7 @@ class RouterLedgerDifferentialTest {
         repeat(20_000) { round ->
             val sent = if (random.nextBoolean()) randomAmount(random) else BigInteger.ZERO
             val call = StepCall(STEP_REGISTRY, network, contract, SIGNER, sent, emptyList())
+            call.keepSent()
             val reference = ReferenceLedger(sent)
             assertSameLedger(call, reference, "round $round before any step")
             repeat(random.nextInt(0, 9)) { step ->

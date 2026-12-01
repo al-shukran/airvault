@@ -16,16 +16,28 @@ object Islands {
     /** Bit 1 of [btcFeeWarnings]: the fee share is above the limit. */
     const val HIGH_FEE_SHARE = 2
 
-    /** The result of [acceptRequest] and [acceptResponse] for an accepted message: no reason is set. */
+    /**
+     * The result of the request rules ([acceptKeyRequest], [acceptAddressRequest], [acceptPathRequest]) and [acceptResponse] for an
+     * accepted message: no reason is set.
+     */
     const val ACCEPT = 0
 
-    /** Bit 0 of [acceptRequest]: the request names another wallet than this one. */
+    /**
+     * Bit 0 of the request rules ([acceptKeyRequest], [acceptAddressRequest], [acceptPathRequest]): the request names another wallet
+     * than this one.
+     */
     const val DIFFERENT_WALLET = 1
 
-    /** Bit 1 of [acceptRequest]: the derivation path names no account of this wallet. */
+    /**
+     * Bit 1 of the request rules ([acceptKeyRequest], [acceptAddressRequest], [acceptPathRequest]): the derivation path names no
+     * account of this wallet.
+     */
     const val UNKNOWN_ACCOUNT = 2
 
-    /** Bit 2 of [acceptRequest]: the address the request names is not the address of its account. */
+    /**
+     * Bit 2 of the request rules ([acceptKeyRequest], [acceptAddressRequest], [acceptPathRequest]): the address the request names is
+     * not the address of its account.
+     */
     const val ADDRESS_MISMATCH = 4
 
     /** Bit 0 of [acceptResponse]: the signature answers another request. */
@@ -99,17 +111,10 @@ object Islands {
     external fun btcFeeWarnings(rate: Int, share: Int, fee: Long, paid: Long, vsize: Long): Int
 
     /**
-     * Whether a sign request on Lensly is accepted: [ACCEPT], or the reasons [DIFFERENT_WALLET], [UNKNOWN_ACCOUNT] and
-     * [ADDRESS_MISMATCH]. The rule is in islands/src/transport.rs. A fact that does not apply to a chain is passed as true.
-     */
-    @JvmStatic
-    external fun acceptRequest(walletMatches: Boolean, accountKnown: Boolean, addressMatches: Boolean): Int
-
-    /**
-     * Whether a Solana or Algorand sign request on Lensly is accepted: [ACCEPT], or the reasons of [acceptRequest]. The island decides the
-     * account and address facts: [account] is the account number the path names, or -1 for a path not of the chain's form; [keys] the
-     * wallet's stored 32-byte public keys, in account order, back to back; [named] the public key of the address the request names, or null
-     * when it names none. The rule is `accept_key_request` in islands/src/transport.rs.
+     * Whether a Solana or Algorand sign request on Lensly is accepted: [ACCEPT], or the reasons [DIFFERENT_WALLET], [UNKNOWN_ACCOUNT] and
+     * [ADDRESS_MISMATCH]. The island decides the account and address facts: [account] is the account number the path names, or -1 for a
+     * path not of the chain's form; [keys] the wallet's stored 32-byte public keys, in account order, back to back; [named] the public key
+     * of the address the request names, or null when it names none. The rule is `accept_key_request` in islands/src/transport.rs.
      */
     @JvmStatic
     external fun acceptKeyRequest(walletMatches: Boolean, account: Long, keys: ByteArray, named: ByteArray?): Int

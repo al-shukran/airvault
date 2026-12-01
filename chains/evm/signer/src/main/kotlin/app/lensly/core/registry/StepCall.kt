@@ -92,11 +92,6 @@ internal class StepCall(
     /** The values of [params], registered in [ledger] when the call is built. */
     private val values: List<StepValue> = ledger.register(params, topLevel = true)
 
-    init {
-        // The native coin sent with the call is in the router until a step spends or takes it out. A call inside it sends none.
-        if (sent.signum() > 0) router.append(RouterOp.KEEP, NATIVE_COIN, amount = sent)
-    }
-
     val chainId: Long get() = network.chainId
 
     /** The wrapped native coin's symbol, such as WETH on Ethereum: W and the native symbol. */
@@ -227,8 +222,10 @@ internal class StepCall(
         return present
     }
 
-    /** The same call with its steps' leftover check made: [CallSteps.leavesInRouter] says what the router still holds at the end. */
-    fun checked(steps: CallSteps): CallSteps = CallSteps(steps.step, leavesInRouter)
+    /** The native coin sent with the call is in the router until a step spends or takes it out. A router step calls this first; a call inside another sends none. */
+    fun keepSent() {
+        if (sent.signum() > 0) router.append(RouterOp.KEEP, NATIVE_COIN, amount = sent)
+    }
 
     /** A call the same contract makes with [params], sharing what the steps so far left in the router. */
     fun inner(params: List<DecodedParam>): StepCall = StepCall(registry, network, contract, from, BigInteger.ZERO, params, caller, router, ledger)

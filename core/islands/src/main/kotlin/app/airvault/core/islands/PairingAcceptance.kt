@@ -9,19 +9,13 @@ sealed interface Verdict<out A> {
     /** The island answered ACCEPT for the facts of the message. [acceptance] is the proof. */
     class Accepted<T> internal constructor(val acceptance: T) : Verdict<T>
 
-    /** The island refused the message for [reasons], the bits of [Islands.acceptRequest] or [Islands.acceptResponse]. */
+    /** The island refused the message for [reasons], the bits of a request rule or of [Islands.acceptResponse]. */
     class Refused internal constructor(val reasons: Int) : Verdict<Nothing>
 }
 
-/** Proof that the island accepted a sign request on Lensly. The constructor is private, so only [decide] makes one. */
+/** Proof that the island accepted a sign request on Lensly. The constructor is private, so only its factories make one. */
 class RequestAcceptance private constructor() {
     companion object {
-        /** The island's verdict on a request with these facts, as [Islands.acceptRequest] states them. */
-        fun decide(walletMatches: Boolean, accountKnown: Boolean, addressMatches: Boolean): Verdict<RequestAcceptance> {
-            val reasons = Islands.acceptRequest(walletMatches, accountKnown, addressMatches)
-            return verdictOf(reasons)
-        }
-
         /**
          * The island's verdict on a Solana or Algorand request. [account] is the account number its path names, or null for a path not of
          * the chain's form; [keys] the wallet's stored public keys, in account order; [named] the public key of the address it names, or

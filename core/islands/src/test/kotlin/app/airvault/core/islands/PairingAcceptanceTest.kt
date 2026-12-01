@@ -14,7 +14,7 @@ import kotlin.test.assertTrue
  * and reasons.
  */
 class PairingAcceptanceTest {
-    /** The reason bits that the facts of a request leave unmet, in the order of [Islands.acceptRequest]. */
+    /** The reason bits that the facts of a request leave unmet, as the request rules give them. */
     private fun requestReasons(wallet: Boolean, account: Boolean, address: Boolean): Int =
         (if (wallet) 0 else Islands.DIFFERENT_WALLET) or
             (if (account) 0 else Islands.UNKNOWN_ACCOUNT) or
@@ -25,21 +25,6 @@ class PairingAcceptanceTest {
         (if (answers) 0 else Islands.OTHER_REQUEST) or
             (if (verifies) 0 else Islands.BAD_SIGNATURE) or
             (if (paired) 0 else Islands.NOT_PAIRED_ACCOUNT)
-
-    @Test
-    fun aRequestIsAcceptedOnlyWhenEveryFactHoldsAndOtherwiseGivesItsReasons() {
-        for (facts in 0 until 8) {
-            val wallet = facts and 1 != 0
-            val account = facts and 2 != 0
-            val address = facts and 4 != 0
-            val verdict = RequestAcceptance.decide(walletMatches = wallet, accountKnown = account, addressMatches = address)
-            if (wallet && account && address) {
-                assertIs<Verdict.Accepted<RequestAcceptance>>(verdict)
-            } else {
-                assertEquals(requestReasons(wallet, account, address), assertIs<Verdict.Refused>(verdict).reasons)
-            }
-        }
-    }
 
     /** A key request is accepted only for a stored account, and only when its name is that account's key, byte for byte. */
     @Test

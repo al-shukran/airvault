@@ -8,10 +8,9 @@ internal const val UNREADABLE_CALL = "Lensly cannot read this call. Its raw argu
 
 /**
  * The human-readable steps of an approved call that Lensly describes, as one [step] tree (one step per action, see [Step]), and the warnings
- * its steps raise. [leavesInRouter] is set when a router step leaves ETH or tokens in the router that no later step takes out, so the review
- * warns of it as a DANGER. The other properties flatten [step] in order.
+ * its steps raise. The other properties flatten [step] in order.
  */
-class CallSteps internal constructor(internal val step: Step, val leavesInRouter: Boolean = false) {
+class CallSteps internal constructor(internal val step: Step) {
     /**
      * The steps of a describer not yet converted to [Step]: each of [lines] becomes one [Step.Line], and the first carries [warnings],
      * [addresses] and [unreadCommands], so the flattened lists are exactly these. With no line, [warnings] become one [Step.Unread].
@@ -22,7 +21,6 @@ class CallSteps internal constructor(internal val step: Step, val leavesInRouter
         lines: List<String>,
         warnings: List<String>,
         addresses: List<String> = emptyList(),
-        leavesInRouter: Boolean = false,
         unreadCommands: List<String> = emptyList(),
     ) : this(
         when {
@@ -33,7 +31,6 @@ class CallSteps internal constructor(internal val step: Step, val leavesInRouter
             warnings.isNotEmpty() -> Step.Unread(warnings)
             else -> Step.Batch.unconverted(emptyList())
         },
-        leavesInRouter,
     )
 
     private val leaves: List<Step> = leavesOf(step)
@@ -106,7 +103,7 @@ class CallSteps internal constructor(internal val step: Step, val leavesInRouter
  * accepts them; every other one is [UNREADABLE], the unreadable line and no steps. The review holds only this type, so no steps reach it
  * that the island refused.
  */
-class ShownSteps private constructor(steps: CallSteps, unshown: List<String>, described: Boolean) {
+class ShownSteps private constructor(steps: CallSteps, unshown: List<String>, described: Boolean, leavesInRouter: Boolean) {
     /** The lines of [CallSteps.lines]. */
     val lines: List<String> = steps.lines
 
@@ -116,8 +113,8 @@ class ShownSteps private constructor(steps: CallSteps, unshown: List<String>, de
     /** The other accounts the steps pay, as [CallSteps.addresses]. */
     val addresses: List<String> = steps.addresses
 
-    /** Whether a router step leaves ETH or tokens in the router, as [CallSteps.leavesInRouter]. */
-    val leavesInRouter: Boolean = steps.leavesInRouter
+    /** Whether a router step leaves ETH or tokens in the router that no later step takes out, read from the router log (see [of]). */
+    val leavesInRouter: Boolean = leavesInRouter
 
     /** The commands Lensly does not read, as [CallSteps.unreadCommands]. */
     val unreadCommands: List<String> = steps.unreadCommands
@@ -133,7 +130,7 @@ class ShownSteps private constructor(steps: CallSteps, unshown: List<String>, de
 
     companion object {
         /** The unreadable line and no steps: what a call shows when Lensly cannot read it. */
-        val UNREADABLE = ShownSteps(CallSteps(Step.Line(UNREADABLE_CALL)), emptyList(), described = false)
+        val UNREADABLE = ShownSteps(CallSteps(Step.Line(UNREADABLE_CALL)), emptyList(), described = false, leavesInRouter = false)
 
         /**
          * The steps a describer produced for [call], or [UNREADABLE] when no describer did ([steps] is null), the island's step check answers
@@ -147,9 +144,15 @@ class ShownSteps private constructor(steps: CallSteps, unshown: List<String>, de
                 // An unread command is one warning for the island, even though the review shows it apart from [CallSteps.warnings].
                 warningCount = steps?.let { it.warnings.size + it.unreadCommands.size } ?: 0,
             )
-            val refused = (call.router.report(NATIVE_COIN) and (RouterLog.OVERFLOW or RouterLog.MALFORMED)) != 0
+            val report = call.router.report(NATIVE_COIN)
+            val refused = (report and (RouterLog.OVERFLOW or RouterLog.MALFORMED)) != 0
             if (steps == null || verdict != 0 || refused) return UNREADABLE
-            return ShownSteps(steps, call.ledger.unshownRows(), described = steps.lines.isNotEmpty())
+            return ShownSteps(
+                steps,
+                call.ledger.unshownRows(),
+                described = steps.lines.isNotEmpty(),
+                leavesInRouter = (report and RouterLog.LEFTOVER) != 0,
+            )
         }
     }
 }
