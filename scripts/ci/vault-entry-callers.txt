@@ -25,5 +25,6 @@ vault-gate/src/main/java/app/lensly/ui/navigation/HiddenArea.kt # the hidden are
 vault-gate/src/main/java/app/lensly/ui/flow/AppPasswordCheck.kt # the App Password check that the owner's flows share: verifies the password
 vault-gate/src/main/java/app/lensly/app/VaultGate.kt # the gate: saves the failure limits behind the App Password the caller passes
 vault-gate/src/main/java/app/lensly/ui/flow/WipeVaultPorts.kt # the owner's Wipe: wipes the vault only after its own App Password check accepted
-lumio/src/main/java/app/lumio/LumioReset.kt # the Lumio reset: wipes the vault when the owner asks for a reset
+lumio-gate/src/main/java/app/lumio/gate/LumioGate.kt # Reset Lumio: wipes the vault when the owner confirmed a reset; only :lumio may depend on :lumio-gate (build-checked)
+lumio-gate/src/debug/java/app/lumio/gate/DebugDemoVault.kt # debug only: creates and unlocks the emulator's demo vault for DebugDemoSeed; never wipes
 lumio/src/debug/java/app/lumio/DebugDemoSeed.kt # debug only, shell-only trigger: DebugDemoActivity runs the seed and is exported only behind android.permission.DUMP

@@ -21,7 +21,7 @@ class VaultGate private constructor(
 ) {
     /**
      * A gate around [vault]. Only a module that has `:vault` on its compile classpath can name a [Vault]: tests (through `testVaultGate`)
-     * and Lumio, whose Reset still wipes its own vault. `:app` builds its gate from a context.
+     * and `:lumio-gate`, which keeps the vault for Reset Lumio. `:app` builds its gate from a context.
      */
     constructor(vault: Vault, attach: (VaultSession) -> SessionAttachment? = { null }) : this(vault, VaultHolder(attach))
 
