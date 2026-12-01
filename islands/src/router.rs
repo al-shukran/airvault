@@ -1032,13 +1032,17 @@ mod proofs {
     static FLAT_ANSWER: AtomicU32 = AtomicU32::new(0);
 
     fn store_amount(cell: &[AtomicU64; 5], amount: Amount) {
-        for (limb, value) in cell.iter().zip(amount.0) {
-            limb.store(value, Ordering::Relaxed);
+        for (limb, value) in cell.iter().zip(amount.0.iter()) {
+            limb.store(*value, Ordering::Relaxed);
         }
     }
 
     fn load_amount(cell: &[AtomicU64; 5]) -> Amount {
-        Amount([0, 1, 2, 3, 4].map(|index| cell[index].load(Ordering::Relaxed)))
+        let mut limbs = [0u64; 5];
+        for (limb, value) in limbs.iter_mut().zip(cell) {
+            *limb = value.load(Ordering::Relaxed);
+        }
+        Amount(limbs)
     }
 
     /// Records one call and its list's length; returns the probe index.
@@ -1084,18 +1088,30 @@ mod proofs {
     /// query amount, `report_flat` calls `report` once, with the native coin, a list of exactly `count` ops whose op i is `kinds[i]`,
     /// `tokens[i]`, `flags[i] != 0` and the 32 bytes from `32 * i` read big-endian, the query token and the query amount read big-endian,
     /// and returns its answer unchanged. The probe index is any index, so every op is checked. Each count is a call of
-    /// its own, so every loop runs a fixed number of times.
+    /// its own, so every loop runs a fixed number of times. Counts 1 to [FLAT_MAX] are here, and count 0 is
+    /// `report_flat_passes_an_empty_list`: with a recording stand-in and an empty list, CBMC 6.11 on x86_64 Linux drops the list with a
+    /// capacity no Rust value has and reports a dealloc of it that cannot happen (it verifies on aarch64 macOS).
     #[kani::proof]
     #[kani::stub(report, recording_report)]
     #[kani::unwind(50)]
     fn report_flat_passes_every_op_in_order() {
-        match kani::any::<u8>() % (FLAT_MAX as u8 + 1) {
-            0 => check_report_flat(0),
-            1 => check_report_flat(1),
-            2 => check_report_flat(2),
-            3 => check_report_flat(3),
+        match kani::any::<u8>() % FLAT_MAX as u8 {
+            0 => check_report_flat(1),
+            1 => check_report_flat(2),
+            2 => check_report_flat(3),
             _ => check_report_flat(4),
         }
+    }
+
+    /// `report_flat_passes_every_op_in_order` for empty arrays, on the real `report`: `report_flat` answers exactly what `report`
+    /// answers for the empty log, the native coin, the query token and the query amount read big-endian.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn report_flat_passes_an_empty_list() {
+        let native: u32 = kani::any();
+        let query_token: u32 = kani::any();
+        let query: [u8; 32] = kani::any();
+        assert_eq!(report_flat(native, &[], &[], &[], &[], query_token, &query), report(native, &[], query_token, Amount::from_be32(&query)));
     }
 
     /// Checks `report_flat` on arrays of `count` ops, at any probe index; the item at the probe is checked when the index is below `count`.
@@ -1127,18 +1143,27 @@ mod proofs {
     /// The well-formed path of `sums_to_flat` (FS-660, the flat parsers): for up to [FLAT_MAX] 32-byte values and a 32-byte total,
     /// `sums_to_flat` calls `sums_to` once, with a list of exactly `count` amounts whose amount i is the 32 bytes from `32 * i` read
     /// big-endian, and the total read big-endian, and returns its answer unchanged. The probe index is any index, so every amount is
-    /// checked. Each count is a call of its own.
+    /// checked. Each count is a call of its own; count 0 is `sums_to_flat_passes_an_empty_list`, for the reason
+    /// `report_flat_passes_every_op_in_order` gives.
     #[kani::proof]
     #[kani::stub(sums_to, recording_sums_to)]
     #[kani::unwind(50)]
     fn sums_to_flat_passes_every_amount_in_order() {
-        match kani::any::<u8>() % (FLAT_MAX as u8 + 1) {
-            0 => check_sums_to_flat(0),
-            1 => check_sums_to_flat(1),
-            2 => check_sums_to_flat(2),
-            3 => check_sums_to_flat(3),
+        match kani::any::<u8>() % FLAT_MAX as u8 {
+            0 => check_sums_to_flat(1),
+            1 => check_sums_to_flat(2),
+            2 => check_sums_to_flat(3),
             _ => check_sums_to_flat(4),
         }
+    }
+
+    /// `sums_to_flat_passes_every_amount_in_order` for no values, on the real `sums_to`: `sums_to_flat` answers exactly what `sums_to`
+    /// answers for the empty list and the total read big-endian.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn sums_to_flat_passes_an_empty_list() {
+        let total: [u8; 32] = kani::any();
+        assert_eq!(sums_to_flat(&[], &total), sums_to(&[], Amount::from_be32(&total)));
     }
 
     /// Checks `sums_to_flat` on `count` values, at any probe index; the item at the probe is checked when the index is below `count`.
