@@ -30,15 +30,15 @@ cbor::proofs::step_refuses_only_for_the_named_condition
 cbor::proofs::step_walk_matches_the_reference_check_on_up_to_three_bytes
 # 107 s
 cbor::proofs::is_utf8_never_panics_on_any_length
-# FS-660 router ledger, the induction's frame and link lemmas (islands/src/router.rs). Each takes over 4 minutes on claudeserver02, so it runs
-# nightly: apply_changes_only_the_slot_of_its_token 468 s; apply_wrap_changes_only_the_slots_of_its_two_tokens 330 s;
+# FS-660 router ledger, the induction's frame and link lemmas (islands/src/router.rs). Each is PROVED over 4 minutes on the laptop
+# (2026-12-01), so it runs nightly: apply_changes_only_the_slot_of_its_token 468 s; apply_wrap_changes_only_the_slots_of_its_two_tokens 330 s;
 # apply_writes_the_rule_result_into_its_slot 816 s; apply_wrap_writes_the_rule_result_into_its_slots 296 s.
 router::proofs::apply_changes_only_the_slot_of_its_token
 router::proofs::apply_wrap_changes_only_the_slots_of_its_two_tokens
 router::proofs::apply_writes_the_rule_result_into_its_slot
 router::proofs::apply_wrap_writes_the_rule_result_into_its_slots
-# FS-660 router ledger harnesses not yet timed on the final code (the PR-gate Kani step was cancelled at its time budget with them in it);
-# nightly until timed under 4 minutes on claudeserver02. leftover_is_exactly_a_present_entry ran over 7 minutes before it was stopped.
+# FS-660 router ledger, leftover_is_exactly_a_present_entry: SUCCESSFUL in 3364 s on the laptop (2026-12-01), so nightly.
 router::proofs::leftover_is_exactly_a_present_entry
-router::proofs::overflow_and_malformed_fail_closed
+# FS-660 router ledger, accounting_is_exact_over_four_ops: no verdict, TIMEOUT at 10800 s on the laptop (2026-12-01, load 12-13). It is an
+# extra check that the property does not rest on. Long run on claudeserver02 pending.
 router::proofs::accounting_is_exact_over_four_ops
