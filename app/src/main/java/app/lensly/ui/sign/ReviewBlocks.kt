@@ -328,8 +328,8 @@ internal fun ReviewStep(number: Int, text: String, modifier: Modifier = Modifier
 
 private val GROUPED_ADDRESS = Regex("0x[0-9A-Fa-f]{4}(?: (?:[0-9A-Fa-f]{4}|…)){1,9}(?![0-9A-Fa-f])")
 
-/** An EVM address in full, in its ten groups of 4. */
-private val FULL_ADDRESS = Regex("0x[0-9A-Fa-f]{4}(?: [0-9A-Fa-f]{4}){9}(?![0-9A-Fa-f])")
+/** An EVM address in full, in its ten groups of 4, or a 32-byte hash in full, in its sixteen, such as a CoW order digest. */
+private val FULL_ADDRESS = Regex("0x[0-9A-Fa-f]{4}(?: [0-9A-Fa-f]{4}){9}(?:(?: [0-9A-Fa-f]{4}){6})?(?![0-9A-Fa-f])")
 
 /**
  * [text] with the groups of each short address in it, such as `0x1593 D398 … 3eA2 5343`, joined by no-break spaces, so a line breaks before
@@ -338,7 +338,7 @@ private val FULL_ADDRESS = Regex("0x[0-9A-Fa-f]{4}(?: [0-9A-Fa-f]{4}){9}(?![0-9A
 internal fun keepAddressesWhole(text: String): String =
     GROUPED_ADDRESS.replace(text) { if ('…' in it.value) it.value.replace(' ', '\u00A0') else it.value }
 
-/** [text] as [keepAddressesWhole] keeps it, with each address in full in the [mono] face, as an address row shows it. */
+/** [text] as [keepAddressesWhole] keeps it, with each address or hash in full in the [mono] face, as an address row shows it. */
 internal fun sentenceText(text: String, mono: FontFamily): AnnotatedString {
     val kept = keepAddressesWhole(text)
     return AnnotatedString.Builder(kept).apply {

@@ -162,7 +162,7 @@ class ProtocolStepsTest {
             ),
         )
 
-        assertEquals(listOf("Supply 71.06853 USDC to Aave V3 on behalf of 0x1593 D398 … 3eA2 5343"), steps.lines)
+        assertEquals(listOf("Supply 71.06853 USDC to Aave V3 on behalf of 0x1593 D398 0018 812a 3f95 290c F896 437F 3eA2 5343"), steps.lines)
         assertEquals(listOf("This supplies to 0x1593 D398 … 3eA2 5343, not you"), steps.warnings)
         assertAddressesInGroupsOfFour(steps)
     }
@@ -325,7 +325,7 @@ class ProtocolStepsTest {
         )
 
         assertEquals(
-            listOf("Supply 25113604000000000000 base units of 0x1f98 40a8 … 4201 F984 as collateral to Compound V3 (cUSDCv3)"),
+            listOf("Supply 25113604000000000000 base units of 0x1f98 40a8 5d5a F5bf 1D17 62F9 25BD ADdC 4201 F984 as collateral to Compound V3 (cUSDCv3)"),
             steps.lines,
         )
     }
@@ -354,7 +354,7 @@ class ProtocolStepsTest {
             ),
         )
 
-        assertEquals(listOf("Supply 9,301 USDC to Compound V3 (cUSDCv3) for 0xC5Cd 3aBe … 3239 Cc46"), steps.lines)
+        assertEquals(listOf("Supply 9,301 USDC to Compound V3 (cUSDCv3) for 0xC5Cd 3aBe 92d8 57Ec fb73 E86D E0f8 a3Ed 3239 Cc46"), steps.lines)
         assertEquals(listOf("This supplies to 0xC5Cd 3aBe … 3239 Cc46, not you"), steps.warnings)
     }
 
@@ -372,7 +372,7 @@ class ProtocolStepsTest {
             ),
         )
 
-        assertEquals(listOf("Withdraw all USDC from Compound V3 (cUSDCv3) of 0x02D2 C77C … 474D 4113 to you"), steps.lines)
+        assertEquals(listOf("Withdraw all USDC from Compound V3 (cUSDCv3) of 0x02D2 C77C C1dC 1E56 56f4 0489 c7B8 df62 474D 4113 to you"), steps.lines)
         assertEquals(listOf("This withdraws from 0x02D2 C77C … 474D 4113, not you"), steps.warnings)
     }
 
@@ -668,7 +668,7 @@ class ProtocolStepsTest {
             ),
         )
 
-        assertEquals(listOf("Withdraw 0.371294586194255254 WETH from Compound V3 (cWETHv3) to 0x5eD4 9535 … C3DD C592"), steps.lines)
+        assertEquals(listOf("Withdraw 0.371294586194255254 WETH from Compound V3 (cWETHv3) to 0x5eD4 9535 8b1F e9Fd C2E4 4d72 F245 E8FB C3DD C592"), steps.lines)
         assertEquals(listOf("This withdraws to 0x5eD4 9535 … C3DD C592, not you"), steps.warnings)
     }
 
@@ -679,7 +679,7 @@ class ProtocolStepsTest {
             stepsOf(StepVectors.WSTETH_WRAP, WSTETH, "0xea598cb0", "wrap(uint256)", ONE_AMOUNT, from = "0x1bb1ea7d387c142ab874715f50741cadcfcfc407"),
         )
 
-        assertEquals(listOf("Wrap 5000000000000000000 base units of 0xae7a b965 … 12D7 fE84 into wstETH"), steps.lines)
+        assertEquals(listOf("Wrap 5000000000000000000 base units of 0xae7a b965 20DE 3A18 E5e1 11B5 EaAb 0953 12D7 fE84 into wstETH"), steps.lines)
         assertEquals(emptyList(), steps.warnings)
     }
 
@@ -697,7 +697,7 @@ class ProtocolStepsTest {
             ),
         )
 
-        assertEquals(listOf("Unwrap 434956435649819 base units of 0x7f39 C581 … 935E 2Ca0 into stETH"), steps.lines)
+        assertEquals(listOf("Unwrap 434956435649819 base units of 0x7f39 C581 F595 B53c 5cb1 9bD0 b3f8 dA6c 935E 2Ca0 into stETH"), steps.lines)
     }
 
     @Test
@@ -715,7 +715,7 @@ class ProtocolStepsTest {
         )
 
         assertEquals(
-            listOf("Request a withdrawal of 8708677820110489 base units of 0xae7a b965 … 12D7 fE84 as ETH for you"),
+            listOf("Request a withdrawal of 8708677820110489 base units of 0xae7a b965 20DE 3A18 E5e1 11B5 EaAb 0953 12D7 fE84 as ETH for you"),
             steps.lines,
         )
         assertEquals(emptyList(), steps.warnings)
@@ -735,8 +735,8 @@ class ProtocolStepsTest {
 
         assertEquals(
             listOf(
-                "Request a withdrawal of 1000 base units of 0xae7a b965 … 12D7 fE84 as ETH for you",
-                "Request a withdrawal of 2000 base units of 0xae7a b965 … 12D7 fE84 as ETH for you",
+                "Request a withdrawal of 1000 base units of 0xae7a b965 20DE 3A18 E5e1 11B5 EaAb 0953 12D7 fE84 as ETH for you",
+                "Request a withdrawal of 2000 base units of 0xae7a b965 20DE 3A18 E5e1 11B5 EaAb 0953 12D7 fE84 as ETH for you",
             ),
             request(SIGNER).lines,
         )

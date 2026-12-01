@@ -2,7 +2,16 @@ package app.lensly.core.registry
 
 import java.math.BigInteger
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import org.junit.Test
+
+/** Two addresses that share their first two and last two groups of 4, so a short address names both. */
+private const val LOOK_A = "0x1593d39800000000000000000000000000003ea2"
+private const val LOOK_B = "0x1593d39811111111111111111111111111113ea2"
+
+/** A call on Ethereum from [SIGNER], reading names from [registry]. */
+private fun callOn(registry: Registry = STEP_REGISTRY): StepCall =
+    StepCall(registry, registry.network(1)!!, WETH, SIGNER, BigInteger.ZERO, emptyList())
 
 class StepCallTest {
     @Test
@@ -31,5 +40,47 @@ class StepCallTest {
     @Test
     fun aSecondPastTheFormatterRangeIsShownAsTheRawNumberNotAsAnError() {
         assertEquals("31556889832780800 (not a date)", untilText(BigInteger.valueOf(31_556_889_832_780_800L)))
+    }
+
+    @Test
+    fun twoAccountsThatShareTheEndsOfTheirAddressHaveDifferentNames() {
+        val call = callOn()
+
+        assertNotEquals(call.who(LOOK_A), call.who(LOOK_B))
+        assertNotEquals(call.recipientName(LOOK_A), call.recipientName(LOOK_B))
+        assertNotEquals(call.destination(LOOK_A), call.destination(LOOK_B))
+        assertNotEquals(UniversalRouterSteps.spenderName(call, LOOK_A), UniversalRouterSteps.spenderName(call, LOOK_B))
+        assertEquals(fullAddress(LOOK_A), call.who(LOOK_A))
+    }
+
+    @Test
+    fun twoUnregisteredTokensThatShareTheEndsOfTheirAddressHaveDifferentNamesAndAmounts() {
+        val call = callOn()
+
+        assertNotEquals(call.symbolOf(LOOK_A), call.symbolOf(LOOK_B))
+        assertNotEquals(call.amount(BigInteger.TEN, LOOK_A), call.amount(BigInteger.TEN, LOOK_B))
+        assertEquals("10 base units of ${fullAddress(LOOK_A)}", call.amount(BigInteger.TEN, LOOK_A))
+    }
+
+    @Test
+    fun aSymbolThatAnotherTokenOrTheNativeCoinAlsoHasNamesTheTokenByItsAddress() {
+        val network = STEP_REGISTRY.network(1)!!
+        val registry = Registry(
+            listOf(network),
+            listOf(
+                TokenEntry(1, USDC, "USDC", "USD Coin", 6),
+                TokenEntry(1, LOOK_A, "usdc", "Another coin", 6),
+                TokenEntry(1, LOOK_B, "ETH", "Not the native coin", 18),
+                TokenEntry(1, USDT, "USDT", "Tether USD", 6),
+            ),
+        )
+        val call = callOn(registry)
+
+        assertEquals(fullAddress(USDC), call.symbolOf(USDC))
+        assertEquals(fullAddress(LOOK_A), call.symbolOf(LOOK_A))
+        assertEquals(fullAddress(LOOK_B), call.symbolOf(LOOK_B))
+        assertEquals("USDT", call.symbolOf(USDT))
+        assertEquals("ETH", call.symbolOf(NATIVE_COIN))
+        assertEquals("1 ${fullAddress(USDC)}", call.amount(BigInteger.valueOf(1_000_000), USDC))
     }
 }

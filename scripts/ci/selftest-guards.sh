@@ -134,7 +134,7 @@ kotlin app/src/main/java/A.java 'String shortAddress(String a) { return a.substr
 expect_fail "a Java substring helper" "$address_short" "$work/tree"
 kotlin app/src/release/java/A.kt 'fun shortAddress(a: String) = a.take(6) + "…" + a.takeLast(4)'
 expect_fail "a release source set" "$address_short" "$work/tree"
-for exempt in core/model/src/main/kotlin/app/airvault/core/model/AddressGroups.kt chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt app/src/main/java/app/lensly/ui/sign/ReviewBlocks.kt chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CowSteps.kt; do
+for exempt in core/model/src/main/kotlin/app/airvault/core/model/AddressGroups.kt chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt app/src/main/java/app/lensly/ui/sign/ReviewBlocks.kt; do
     kotlin "$exempt" 'fun shortEvm(a: String) = a.take(6) + "…" + a.takeLast(4)'
     expect_fail "a 0x helper in $(basename "$exempt")" "$address_short" "$work/tree"
 done

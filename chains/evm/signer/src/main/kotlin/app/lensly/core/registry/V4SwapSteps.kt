@@ -177,7 +177,7 @@ internal object V4SwapSteps {
         shown(currency, Display.Symbol(c))
         text(" owed to the router from ")
         uniswapV4(parts)
-        text(" to ${c.callerName}")
+        text(" to ${senderName(c)}")
         least(c, minimum, Display.Amount(c, currency))
         payees(c, V4_TAKES to c.payee(MSG_SENDER))
     }
