@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Every short display of an address goes through AddressGroups (core/model), so an EVM 0x address reads in groups of 4 on every screen (#1684).
-# Only app/, lumio/, shared/, vault/, core/, chains/ and abi/ are checked. Fails when a Kotlin or Java file under a module's shipped source set
-# (src/main or src/release), outside the exceptions below, holds an ellipsis and cuts a string, which is how a local 4...4 helper is written:
+# Only app/, lumio/, shared/, vault/, vault-gate/, core/, chains/ and abi/ are checked. Fails when a Kotlin or Java file under a module's
+# shipped source set (src/main or src/release), outside the exceptions below, holds an ellipsis and cuts a string, which is how a local 4...4 helper is written:
 #   - an ellipsis is "…", "...", "..", a \u2026 escape, 0x2026, 8230 (also toChar, toChars or %c), dots built from characters or joined strings, any-case typography.ellipsis, or a name (val NAME(: Type)? =) set from one of these in any checked file;
 #   - a cut is two slicing calls (take, takeLast, drop, dropLast, substring, slice, removeRange, subSequence, chunked, windowed, a %.Ns width, a regex .{n} count, or a function reference such as String::takeLast) or a substring(0, ..);
 #   - one unit is one function (to its closing brace or the end of its expression body) or the code between functions, so a lambda or a val
@@ -32,7 +32,7 @@ EXEMPT = {
     "chains/evm/signer/src/main/kotlin/app/lensly/core/registry/AbiRows.kt": {"dynamicText"},
     "app/src/main/java/app/lensly/ui/wallet/CeremonyModel.kt": {"previewHex"},
 }
-CHECKED = {"app", "lumio", "shared", "vault", "core", "chains", "abi"}
+CHECKED = {"app", "lumio", "shared", "vault", "vault-gate", "core", "chains", "abi"}
 SHIPPED = {"main", "release"}
 SKIP_DIRS = {".git", ".gradle", "build", "node_modules"}
 FUN = re.compile(r"\bfun\b")

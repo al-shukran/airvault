@@ -1,11 +1,11 @@
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.compose)
 }
 
-// The vault (FS-655 property 3): the Vault, its failure state, biometric unlock, wipeVault, VaultGate and the screens and ports that
-// call the vault. Packages stay app.lensly.*. :shared does not depend on this module, so no :shared, core/*, chains/* or abi source
-// can name a vault entry point: the compiler refuses it. Build types mirror :shared's, so each app variant matches the same one here.
+// The vault (FS-655 property 3): the Vault, its failure state, biometric unlock and wipeVault, with no UI. Packages stay app.lensly.*.
+// :shared does not depend on this module, so no :shared, core/*, chains/* or abi source can name a vault entry point, and :app reaches
+// it only through :vault-gate, which keeps it off :app's compile classpath: the compiler refuses a name either way. Build types mirror
+// :shared's, so each app variant matches the same one here.
 android {
     namespace = "app.lensly.vault"
     compileSdk {
@@ -28,10 +28,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
 
-    buildFeatures {
-        compose = true
-    }
-
     // instrumentedVault, which the apps' tests build their vaults with (src/testFixtures).
     testFixtures {
         enable = true
@@ -39,7 +35,7 @@ android {
 
     testOptions {
         unitTests {
-            // Robolectric renders Compose screens from the merged resources (fonts, themes).
+            // The Robolectric tests run against the merged resources.
             isIncludeAndroidResources = true
         }
     }
@@ -58,7 +54,6 @@ dependencies {
     api(project(":shared"))
     // The erase decisions of the vault are made by the Rust island (islands/src/vault.rs).
     implementation(project(":core:islands"))
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
 
     testImplementation(testFixtures(project(":shared")))
     testImplementation(libs.junit)
@@ -69,8 +64,6 @@ dependencies {
     testRuntimeOnly(platform("org.junit:junit-bom:$junitJupiter"))
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 
-    // Compose UI tests on Robolectric.
-    testImplementation(libs.androidx.compose.ui.test.junit4)
+    // Tests on Robolectric.
     testImplementation(libs.robolectric)
-    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

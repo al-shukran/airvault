@@ -14,6 +14,7 @@ import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.camera.EntryGesture
+import app.lensly.ui.flow.PasswordCheck
 import app.lensly.ui.flow.ShredOutcome
 import app.lensly.ui.flow.WipeVaultPorts
 import java.io.File
@@ -60,13 +61,38 @@ class WipeGestureTest {
         assertTrue(gestures.save(EntryGesture.PINCH_TRIPLE_TAP))
         adopt(real)
 
-        assertEquals(ShredOutcome.ERASED, WipeVaultPorts(gate, gestures).erase())
+        val ports = WipeVaultPorts(gate, gestures)
+        assertEquals(PasswordCheck.Accepted, ports.checkPassword(APP.toCharArray()))
+        assertEquals(ShredOutcome.ERASED, ports.erase())
 
         assertEquals(EntryGesture.DEFAULT, gestures.current)
         assertEquals(EntryGesture.DEFAULT, EntryGestureStore(prefs).load())
         assertFalse(vault.exists())
     }
 
+    /** The wipe is the one call outside the vault that erases it (FS-655 property 3): it never runs without an accepted App Password. */
+    @Test
+    fun aWipeWithoutAnAcceptedAppPasswordErasesNothing() = runBlocking<Unit> {
+        create()
+        adopt(unlocked(APP))
+        assertTrue(gestures.save(EntryGesture.PINCH_TRIPLE_TAP))
+        val ports = WipeVaultPorts(gate, gestures)
+
+        assertEquals(ShredOutcome.UNAVAILABLE, ports.erase())
+        assertTrue(vault.exists())
+        assertEquals(PasswordCheck.Rejected, ports.checkPassword(DURESS.toCharArray()))
+        assertEquals(ShredOutcome.UNAVAILABLE, ports.erase())
+        assertTrue(vault.exists())
+        assertEquals(EntryGesture.PINCH_TRIPLE_TAP, gestures.current)
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        assertEquals(PasswordCheck.Accepted, ports.checkPassword(APP.toCharArray()))
+        assertEquals(ShredOutcome.ERASED, ports.erase())
+        // One accepted check allows one wipe.
+        assertEquals(ShredOutcome.UNAVAILABLE, ports.erase())
+
+        assertFalse(vault.exists())
+        assertEquals(EntryGesture.DEFAULT, gestures.current)
+    }
 
     @Test
     fun aFailedGestureResetIsReportedAndTheOldGestureStays() = runBlocking<Unit> {
@@ -77,7 +103,9 @@ class WipeGestureTest {
         adopt(real)
         val refusingGestures = EntryGestureHolder(EntryGestureStore(RemovalRefusingPrefs(prefs)))
 
-        assertEquals(ShredOutcome.UNAVAILABLE, WipeVaultPorts(gate, refusingGestures).erase())
+        val ports = WipeVaultPorts(gate, refusingGestures)
+        assertEquals(PasswordCheck.Accepted, ports.checkPassword(APP.toCharArray()))
+        assertEquals(ShredOutcome.UNAVAILABLE, ports.erase())
 
         assertFalse(vault.exists())
         assertEquals(EntryGesture.PINCH_TRIPLE_TAP, refusingGestures.current)

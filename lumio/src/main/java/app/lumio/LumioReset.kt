@@ -3,6 +3,7 @@ package app.lumio
 import app.lensly.app.EntryGestureHolder
 import app.lensly.app.VaultGate
 import app.lensly.app.eraseGestureAfterVaultErase
+import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
 import app.lumio.data.config.LockSettingsStore
 import app.lumio.data.db.LumioDatabase
@@ -12,14 +13,15 @@ import java.io.File
  * Erases every store Lumio keeps on this phone, for Reset Lumio: the App Password vault with its Keystore keys, which hold the pairings, the address
  * books, the Biometric Unlock key and the photos; the chain data database at [databaseFile], with its balances, scan jobs and history; the shared
  * receive code in [receiveShares]; and the lock choices. The camera's Hidden Entry Gesture is kept, so the cover is the same after a reset, and
- * Lensly is not touched. The vault locks first, so its keys are zeroed before any file goes. The caller closes the database first. The stores
- * outside the vault are erased even when the vault cannot be deleted, and then the vault's [app.lensly.core.vault.VaultException] reaches the caller.
+ * Lensly is not touched. The gate around [vault] locks first, so its keys are zeroed before any file goes. The caller closes the database first. The
+ * stores outside the vault are erased even when the vault cannot be deleted, and then the vault's [app.lensly.core.vault.VaultException] reaches the
+ * caller.
  * The vault's erase is then finished the next time the gate opens (see [app.lensly.core.vault.Vault.finishPendingWipe]).
  */
-internal fun eraseLumioStores(gate: VaultGate, databaseFile: File, receiveShares: File, lock: LockSettingsStore) {
+internal fun eraseLumioStores(gate: VaultGate, vault: Vault, databaseFile: File, receiveShares: File, lock: LockSettingsStore) {
     gate.lock()
     try {
-        gate.vault.wipe()
+        vault.wipe()
     } finally {
         eraseOutsideVault(databaseFile, receiveShares, lock)
     }
