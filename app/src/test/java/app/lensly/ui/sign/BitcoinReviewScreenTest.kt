@@ -23,6 +23,7 @@ import app.lensly.app.BITCOIN_FAMILY
 import app.lensly.app.addressEnds
 import app.lensly.app.isolated
 import app.lensly.core.btc.BtcNetwork
+import app.airvault.chains.bitcoin.signer.BtcOutputScript
 import app.airvault.chains.bitcoin.signer.BtcReview
 import app.airvault.chains.bitcoin.signer.BtcReviewInput
 import app.airvault.chains.bitcoin.signer.BtcReviewOutput
@@ -31,10 +32,14 @@ import app.lensly.core.btc.ScriptType
 import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
 import app.lensly.ui.sign.SAMPLE_SIGNER
 import app.lensly.ui.theme.LumenTheme
+import fr.acinq.bitcoin.Bitcoin
+import fr.acinq.bitcoin.ByteVector
 import fr.acinq.bitcoin.ByteVector32
+import fr.acinq.bitcoin.Chain
 import fr.acinq.bitcoin.DeterministicWallet
 import fr.acinq.bitcoin.KeyPath
 import fr.acinq.bitcoin.OutPoint
+import fr.acinq.bitcoin.Script
 import fr.acinq.bitcoin.TxHash
 import org.junit.Rule
 import org.junit.Test
@@ -163,19 +168,19 @@ class BitcoinReviewScreenTest {
     fun theSummarySaysWhatIsSentAndToWhomWithTheTotal() {
         show(cleanRequest())
 
-        compose.onNodeWithText("Send 0.0003 BTC from ${isolated("OfPixelBlaze")} (${addressEnds(SAMPLE_SIGNER.address)}) to tb1qexampleexampleexampleexampleexample0?").assertExists()
+        compose.onNodeWithText("Send 0.0003 BTC from ${isolated("OfPixelBlaze")} (${addressEnds(SAMPLE_SIGNER.address)}) to tb1qzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3apj6d3?").assertExists()
         compose.onNodeWithText("Total").assertExists()
     }
 
     @Test
     fun theSummaryNamesALongOutputAddressInFull() {
         // A taproot address is 62 characters. The summary sentence keeps all of them, so a look-alike cannot pass on its ends alone.
-        val taproot = "tb1p" + "q".repeat(58)
+        val taproot = "tb1p242424242424242424242424242424242424242424242424242std2dxg"
         show(
             cleanRequest().copy(
                 outputs = listOf(
-                    BtcReviewOutput(0, taproot, 30_000L, isOwnChange = false, changeIndex = null),
-                    BtcReviewOutput(1, "tb1qexampleexampleexampleexampleexample1", 60_000L, isOwnChange = true, changeIndex = 0),
+                    BtcReviewOutput(0, paid(taproot), 30_000L, isOwnChange = false, changeIndex = null),
+                    BtcReviewOutput(1, paid("tb1qyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zjuhu9x"), 60_000L, isOwnChange = true, changeIndex = 0),
                 ),
             ),
         )
@@ -222,8 +227,8 @@ private fun cleanRequest() = BtcReview(
     inputPolicy = InputVerificationPolicy.STRICT,
     inputs = listOf(BtcReviewInput(0, outPointOf(0), 100_000L, amountVerified = true, ownerPath = ownedPath(0), sequence = 0xFFFFFFFDL)),
     outputs = listOf(
-        BtcReviewOutput(0, "tb1qexampleexampleexampleexampleexample0", 30_000L, isOwnChange = false, changeIndex = null),
-        BtcReviewOutput(1, "tb1qexampleexampleexampleexampleexample1", 60_000L, isOwnChange = true, changeIndex = 0),
+        BtcReviewOutput(0, paid("tb1qzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3apj6d3"), 30_000L, isOwnChange = false, changeIndex = null),
+        BtcReviewOutput(1, paid("tb1qyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zjuhu9x"), 60_000L, isOwnChange = true, changeIndex = 0),
     ),
     feeSats = 10_000L,
     requiresConfirmation = false,
@@ -241,8 +246,8 @@ private fun externalInputRequest() = cleanRequest().copy(
         BtcReviewInput(1, outPointOf(1), 50_000L, amountVerified = true, ownerPath = null, sequence = 0xFFFFFFFDL),
     ),
     outputs = listOf(
-        BtcReviewOutput(0, "tb1qexampleexampleexampleexampleexample0", 30_000L, isOwnChange = false, changeIndex = null),
-        BtcReviewOutput(1, "tb1qexampleexampleexampleexampleexample1", 110_000L, isOwnChange = true, changeIndex = 0),
+        BtcReviewOutput(0, paid("tb1qzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3apj6d3"), 30_000L, isOwnChange = false, changeIndex = null),
+        BtcReviewOutput(1, paid("tb1qyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zjuhu9x"), 110_000L, isOwnChange = true, changeIndex = 0),
     ),
 )
 
@@ -262,10 +267,15 @@ private fun unverifiedRequest() = BtcReview(
         BtcReviewInput(1, outPointOf(1), 50_000L, amountVerified = true, ownerPath = null, sequence = 0xFFFFFFFDL),
     ),
     outputs = listOf(
-        BtcReviewOutput(0, "tb1qexampleexampleexampleexampleexample2", 120_000L, isOwnChange = false, changeIndex = null),
+        BtcReviewOutput(0, paid("tb1qxvenxvenxvenxvenxvenxvenxvenxvenqzqps5"), 120_000L, isOwnChange = false, changeIndex = null),
     ),
     feeSats = null,
     requiresConfirmation = true,
     estimatedVsize = 205L,
     lockTime = 0L,
 )
+
+/** The output script that pays [address] on testnet4, which the review shows as that address. */
+private fun paid(address: String): BtcOutputScript = Chain.Testnet4.chainHash.let { chain ->
+    BtcOutputScript.of(ByteVector(Script.write(Bitcoin.addressToPublicKeyScript(chain, address).right!!)), chain)
+}

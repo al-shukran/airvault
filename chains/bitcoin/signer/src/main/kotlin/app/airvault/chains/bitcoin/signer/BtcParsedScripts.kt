@@ -1,33 +1,37 @@
 package app.airvault.chains.bitcoin.signer
 
-import fr.acinq.bitcoin.Bitcoin
+import app.lensly.core.btc.BtcNetwork
 import fr.acinq.bitcoin.BlockHash
-import fr.acinq.bitcoin.ByteVector
-import fr.acinq.bitcoin.Script
-import fr.acinq.bitcoin.ScriptElt
 import fr.acinq.bitcoin.psbt.Psbt
 
 /**
- * The scripts of a PSBT that the signer reads as bytes, parsed from the request before any key is opened (#1910): the script of each output, which
- * the review turns into its address. [of] reads them. The signer and the review read only these values and the reviewed fields, so no request byte
- * is parsed under the keys.
+ * The scripts of a PSBT that the signer reads as bytes, parsed from the request before any key is opened (#1910): the script of each output,
+ * read on every Bitcoin network as the [BtcOutputScript] the review shows and the signer signs. [of] reads them. The signer and the review read
+ * only these values and the reviewed fields, so no request byte is parsed under the keys.
  */
 class BtcParsedScripts private constructor(
-    /** The elements of each output's script, in output order, or null when the script does not parse. */
-    private val outputs: List<List<ScriptElt>?>,
+    /** Each output's script on each network's chain, in output order. */
+    private val outputs: Map<BlockHash, List<BtcOutputScript>>,
 ) {
-    /** The address that the output at [index] pays on the chain with [chainHash], or null when its script does not parse or pays no address. */
-    fun addressOf(index: Int, chainHash: BlockHash): String? =
-        outputs[index]?.let { Bitcoin.addressFromPublicKeyScript(chainHash, it).right }
+    /** The script of the output at [index] on the chain with [chainHash], with the address it pays there when it pays one. */
+    fun outputOf(index: Int, chainHash: BlockHash): BtcOutputScript {
+        val scripts = outputs.getValue(chainHash)
+        require(index in scripts.indices) { NOT_THIS_REQUEST }
+        return scripts[index]
+    }
 
     companion object {
         /**
-         * The scripts of [psbt]. Nothing is refused here: a script that does not parse reads as null, and the review or the signing refuses the
-         * request on its own rules.
+         * The scripts of [psbt]. Nothing is refused here: a script that pays no address on a network is [BtcOutputScript.Raw] there, and the
+         * review or the signing refuses the request on its own rules.
          */
-        fun of(psbt: Psbt): BtcParsedScripts =
-            BtcParsedScripts(outputs = psbt.global.tx.txOut.map { parseOrNull(it.publicKeyScript.toByteArray()) })
-
-        private fun parseOrNull(script: ByteArray): List<ScriptElt>? = runCatching { Script.parse(ByteVector(script)) }.getOrNull()
+        fun of(psbt: Psbt): BtcParsedScripts = BtcParsedScripts(
+            outputs = BtcNetwork.entries.associate { network ->
+                network.chain.chainHash to psbt.global.tx.txOut.map { BtcOutputScript.of(it.publicKeyScript, network.chain.chainHash) }
+            },
+        )
     }
 }
+
+/** The reason [BtcParsedScripts] given with a request are refused when they were read from another request. */
+internal const val NOT_THIS_REQUEST = "The scripts read before the keys were opened are not this request's."
