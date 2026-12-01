@@ -118,7 +118,7 @@ private class PromotionUnfinishedException(cause: Throwable) : VaultException("T
  */
 class Vault constructor(
     private val layout: VaultLayout,
-    private val keys: KeystoreBackend,
+    private val keys: VaultKeys,
     private val clock: Clock,
     private val kdfOverride: KdfParams?,
     /** True when the packaged app allows backup. Such a build refuses to create a vault, see [refusal]. */

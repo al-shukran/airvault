@@ -68,7 +68,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import app.lensly.core.vault.VaultLayout
-import app.lensly.core.vault.ensurePendingPhotoKey
 import app.lensly.ui.components.BannerTone
 import app.lensly.ui.components.ErrorState
 import app.lensly.ui.components.InlineBanner
@@ -108,13 +107,16 @@ internal val ENTRY_SWIPE_DISTANCE: Dp = 40.dp
 
 /**
  * The camera face of the app: a plain photo and video viewfinder. [onHiddenEntry] fires when the viewfinder receives the
- * hidden entry gesture that [entryGesture] names; nothing on screen reveals it.
+ * hidden entry gesture that [entryGesture] names; nothing on screen reveals it. [ensurePendingPhotoKey] runs on the sealing thread before
+ * each shot is saved: it makes the pending photo key pair when there is none (see [app.lensly.core.vault.PendingPhotoKey.ensure]). The
+ * vault gate supplies it, since the Keystore backend lives in :vault.
  */
 @Composable
 fun CameraScreen(
     onOpenGallery: () -> Unit,
     onHiddenEntry: () -> Unit,
     entryGesture: EntryGesture,
+    ensurePendingPhotoKey: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -142,6 +144,7 @@ fun CameraScreen(
             onOpenGallery = onOpenGallery,
             onHiddenEntry = onHiddenEntry,
             gesture = entryGesture,
+            ensurePendingPhotoKey = ensurePendingPhotoKey,
             modifier = modifier,
         )
     } else {
@@ -163,6 +166,7 @@ private fun CameraViewfinder(
     onOpenGallery: () -> Unit,
     onHiddenEntry: () -> Unit,
     gesture: EntryGesture,
+    ensurePendingPhotoKey: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -276,7 +280,7 @@ private fun CameraViewfinder(
                                 val main = ContextCompat.getMainExecutor(context)
                                 PhotoStore.sealer.execute {
                                     if (!saved) shredFile(scratch)
-                                    ensurePendingPhotoKey(context)
+                                    ensurePendingPhotoKey()
                                     val kept = saved && store.saveVideo(scratch)
                                     if (!kept) main.execute { showFailure(VIDEO_NOT_SAVED) }
                                 }
@@ -309,7 +313,7 @@ private fun CameraViewfinder(
                         }
                         val main = ContextCompat.getMainExecutor(context)
                         PhotoStore.sealer.execute {
-                            ensurePendingPhotoKey(context)
+                            ensurePendingPhotoKey()
                             if (!store.savePhoto(jpeg)) main.execute { showFailure(PHOTO_NOT_SAVED) }
                         }
                     },

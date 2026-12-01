@@ -7,8 +7,8 @@ import app.lensly.app.export.PairingPayload
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.BtcWatchOnlyAccount
 import app.lensly.core.btc.ScriptType
-import app.lensly.core.vault.KeystoreBackend
 import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.VaultKeys
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lensly.core.vault.WalletRecordNames
@@ -453,7 +453,7 @@ class PairedWalletsTest {
     }
 
     /** A Keystore that counts the folder keys it hands out, one for each unwrap of a wallet's key. */
-    private class CountingKeystore(private val inner: KeystoreBackend) : KeystoreBackend by inner {
+    private class CountingKeystore(private val inner: VaultKeys) : VaultKeys by inner {
         var opened = 0
 
         override fun folderKey(keyId: String): SecretKey? {

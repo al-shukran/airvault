@@ -42,7 +42,7 @@ class FailureStoreTest {
     }
 
     /** Wraps a keystore so that its key deletion fails, which is what a Keystore error after the write looks like. */
-    private class DeleteFails(private val inner: KeystoreBackend) : KeystoreBackend by inner {
+    private class DeleteFails(private val inner: VaultKeys) : VaultKeys by inner {
         var armed = false
 
         override fun deleteFailureMacKeysExcept(keepSeq: Long?) {
@@ -596,7 +596,7 @@ class FailureStoreTest {
 
         // A new store, as each unlock builds one, tries the deletion again on its next save even though it cannot make its key.
         deleting.armed = false
-        val refusing = object : KeystoreBackend by deleting {
+        val refusing = object : VaultKeys by deleting {
             override fun createFailureMacKey(seq: Long): SecretKey = throw GeneralSecurityException("refused")
         }
         assertFailsWith<VaultException> { FailureStore(dir, refusing).recordFailure(saved, clock) }
@@ -688,7 +688,7 @@ class FailureStoreTest {
         val clock = FakeClock()
         val store = open(dir)
         store.initialize(clock)
-        val refusing = object : KeystoreBackend by keys {
+        val refusing = object : VaultKeys by keys {
             override fun createFailureMacKey(seq: Long): SecretKey = throw GeneralSecurityException("refused")
         }
         val previous = open(dir).load(clock)

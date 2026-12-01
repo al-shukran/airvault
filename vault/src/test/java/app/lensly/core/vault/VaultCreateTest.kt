@@ -28,7 +28,7 @@ class VaultCreateTest {
         val layout = VaultLayout(File(tmp.root, "vault"))
         val keys = MemoryKeystore()
         // The hardware key is made, and then this refuses the Delay State key.
-        val refusing = object : KeystoreBackend by keys {
+        val refusing = object : VaultKeys by keys {
             override fun createFailureMacKey(seq: Long): SecretKey = throw GeneralSecurityException("refused")
         }
         val vault = Vault(layout, refusing, clock, KDF, readBootCount = { 7 })
@@ -85,7 +85,7 @@ class VaultCreateTest {
         keys.createPendingPhotoKey()
         var faultOnce = true
         // The header MAC is the last Keystore call of a create, after the key file, the wallet pad and the review pool are written.
-        val faulty = object : KeystoreBackend by keys {
+        val faulty = object : VaultKeys by keys {
             override fun headerMac(message: ByteArray): ByteArray {
                 if (faultOnce) {
                     faultOnce = false

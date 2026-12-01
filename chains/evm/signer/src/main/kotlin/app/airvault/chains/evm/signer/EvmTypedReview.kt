@@ -145,12 +145,16 @@ private fun notesOf(value: TypedValue): List<String> {
  */
 private fun quotedOrHex(text: String): String = printableEscaped(text)?.let { "\"" + it.replace("\"", "\\\"") + "\"" } ?: utf8Hex(text)
 
+private const val NOT_PRINTABLE_SUFFIX = " (not printable)"
+
 /**
  * [text] as a review shows it: the text itself when every character is printable, otherwise its UTF-8 bytes in hex. A backslash, a line
- * break, a tab and the Unicode line and paragraph separators are escaped, so the text stays on one line and two different strings never
- * show the same.
+ * break, a tab and the Unicode line and paragraph separators are escaped, so the text stays on one line. Two different strings with no
+ * unpaired surrogate never show the same text here; `unsignedShown` may still cut a long text. Every shipped caller gets its text from
+ * the typed-data parser, which decodes the input with a strict UTF-8 decoder and refuses a lone surrogate, raw or escaped.
  */
-internal fun printableOrHex(text: String): String = printableEscaped(text) ?: (utf8Hex(text) + " (not printable)")
+internal fun printableOrHex(text: String): String =
+    printableEscaped(text)?.takeUnless { it.endsWith(NOT_PRINTABLE_SUFFIX) } ?: (utf8Hex(text) + NOT_PRINTABLE_SUFFIX)
 
 private fun checksumOf(bytes: ByteArray): String = Keys.toChecksumAddress("0x" + bytes.toHex())
 

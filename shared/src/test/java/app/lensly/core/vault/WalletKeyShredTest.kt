@@ -162,7 +162,7 @@ class WalletKeyShredTest {
         dir.listFiles().orEmpty().filter { it.isFile }.map { it.name to it.length() }.sortedBy { it.first }
 
     /** A Keystore whose folder key deletions fail while [refuseDeletes] is set, as a Keystore error does. */
-    private class DeleteFails(private val inner: KeystoreBackend) : KeystoreBackend by inner {
+    private class DeleteFails(private val inner: VaultKeys) : VaultKeys by inner {
         var refuseDeletes = false
 
         override fun deleteFolderKey(keyId: String) {
