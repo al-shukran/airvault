@@ -15,8 +15,9 @@ master starts no run, so push a commit to start the gate.
 
 1. DCO (`scripts/dco_check.py`, pull requests only).
 2. `static`: no Gradle.
-3. `kani` (`islands-needed.sh` decides): only when a file under `islands/` changed. It installs Kani on a cache miss and proves the
-   islands' decisions, every harness except the slow ones in `islands/kani-nightly.txt`, in parallel. It needs no Gradle.
+3. `kani` (`islands-needed.sh` decides): only when a file under `islands/` changed, except Lean files (`islands/lean/`) and `.md`
+   files, which skip it. It installs Kani on a cache miss and proves the islands' decisions, every harness except the slow ones in
+   `islands/kani-nightly.txt`, in parallel. It needs no Gradle. The `ci.yml` step times out after 25 minutes.
 4. The secrets scan (gitleaks over the commits of the event) and dependency review (pull requests only, once
    `DEPENDENCY_GRAPH_ENABLED=true`).
 5. The dependency cache, and `resolve` on a miss.
@@ -32,7 +33,7 @@ Gradle. A push to master, a failed diff and an empty list run it. Nightly runs e
 |---|---|---|
 | `resolve` | `./gradlew resolveAll`, the only online step; retried when a repository is unreachable | `ci.yml` and nightly `build`, on a dependency-cache miss |
 | `static` | `bash -n` on every script, `check-test-network.sh`, `check-mnemonics.sh`, `check-cleartext-sources.sh`, `check-java-sources.sh`, `check-release-log-identifiers.sh`, `check-address-short.sh`, `check-vault-entry-callers.sh`, `check-unlock-stretch.sh`, `check-key-access-callers.sh`, `check-chains-dependencies.sh`, the `shasum` check of `app/src/main/cpp/brotli/UPSTREAM.sha256`, `check-workflow-guards.sh`, `selftest-guards.sh` | `ci.yml` |
-| `kani` | `cargo kani list` names the harnesses of `islands/`; `cargo kani --exact --output-format=terse -j` runs every one except the names in `islands/kani-nightly.txt`. `kani-full` runs them all with `cargo kani --output-format=terse -j`. Installs Kani 0.68.0 with `cargo install --locked kani-verifier` when `cargo-kani` is missing, then runs `cargo kani setup --use-local-bundle` on the release bundle, whose SHA-256 is checked first (`KANI_BUNDLE_SHA256` in `run-step.sh`, #1943); `ci.yml` caches `~/.kani` and the cargo-kani binaries by version. Runs only when `islands-needed.sh` finds a changed file under `islands/` | `ci.yml`; `kani-full` in nightly `kani` |
+| `kani` | `cargo kani list` names the harnesses of `islands/`; `cargo kani --exact --output-format=terse -j` runs every one except the names in `islands/kani-nightly.txt`. `kani-full` runs them all with `cargo kani --output-format=terse -j`. Installs Kani 0.68.0 with `cargo install --locked kani-verifier` when `cargo-kani` is missing, then runs `cargo kani setup --use-local-bundle` on the release bundle, whose SHA-256 is checked first (`KANI_BUNDLE_SHA256` in `run-step.sh`, #1943); `ci.yml` caches `~/.kani` and the cargo-kani binaries by version. Runs only when `islands-needed.sh` finds a changed file under `islands/` other than Lean (`islands/lean/`) or `.md`; `ci.yml` gives the step `timeout-minutes: 25` so a hung run fails there | `ci.yml`; `kani-full` in nightly `kani` |
 | `lean` | `lean` on each file of `islands/lean/`, from `islands/`: the Lean 4 proofs that the FS-658 Kani proofs build on. Downloads the Lean 4.35.0 Linux release and checks its SHA-256 first (`LEAN_BUNDLE_SHA256` in `run-step.sh`). Runs before `kani`, under the same condition. `ci.yml` saves it under `~/.cache/lean-4.35.0` by version, nightly `kani` only restores it, and a hit skips the download | `ci.yml`; nightly `kani` |
 | `manifest` | merged manifests (no INTERNET or ACCESS_NETWORK_STATE in `:app`, Lumio's allow-list), no OkHttp on `:app`'s release classpath | `ci.yml` |
 | `compile` | the main and unit-test code of `:app`, `:lumio`, `:shared`, `:vault`, `:vault-gate` and every pure JVM module with a `src/test` set | `ci.yml` |
