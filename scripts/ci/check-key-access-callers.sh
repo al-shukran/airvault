@@ -20,7 +20,9 @@
 #   keyaccess-new       a Java anonymous 'new KeyAccess(' ...
 #   holder-construct     a construction of WalletKeyAccess, SingleKeyAccess or StoredKeyAccess, the unscoped holders of a seed or a key
 #   alias                an import alias or a typealias of a KeyAccess type (everywhere) or of a signing type (under chains/)
-#   chain-primitive      under chains/: web3j's ECKeyPair and Bip32ECKeyPair, bouncycastle's Ed25519 and ECDSA signers and private key
+#   reflection           every shipped file: java.lang.reflect, Class.forName, getDeclared*, getMethod(s), getField(s), setAccessible,
+#                        isAccessible =, kotlin.reflect.full, KClass.members: a reflective lookup can reach a key holder by name
+#   chain-primitive      under chains/, core/ and abi/: web3j's ECKeyPair and Bip32ECKeyPair, bouncycastle's Ed25519 and ECDSA signers and private key
 #                        parameters, every Sign.sign* (web3j) and every Crypto.sign* (bitcoin-kmp): a chain signs only through KeyAccess
 #   chain-secp256k1      under chains/: any use of Secp256k1, the raw-key signer, whatever the member or the call form
 #   chain-key-type       under chains/: the simple names PrivateKey, Signature, KeyPairGenerator, KeyFactory, ECPrivateKey, Cipher and
@@ -58,6 +60,7 @@ TEST_SETS = {"test", "androidTest", "testFixtures"} | {
     f"{base}{variant}" for base in ("test", "androidTest", "testFixtures") for variant in ("Debug", "Release", "Benchmark")
 }
 KEY_HOLDERS = {"KeyAccess", "WalletKeyAccess", "SingleKeyAccess", "StoredKeyAccess"}
+SIGNING_PATHS = ("chains/", "core/", "abi/")
 SIGNING_TYPES = {
     "ECKeyPair", "Bip32ECKeyPair", "Credentials", "Sign", "TransactionEncoder", "Secp256k1", "Crypto", "Ed25519Signer",
     "Ed25519PrivateKeyParameters", "ECDSASigner", "ECPrivateKeyParameters", "Signature", "PrivateKey", "KeyFactory",
@@ -68,6 +71,10 @@ RULES = {
     "keyaccess-return": re.compile(r"\b(?:[\w.]+\.)?KeyAccess\s+\w+\s*\("),
     "keyaccess-new": re.compile(r"\bnew\s+(?:[\w.]+\.)?KeyAccess\s*\("),
     "holder-construct": re.compile(r"\b(?:WalletKeyAccess|SingleKeyAccess|StoredKeyAccess)\s*\("),
+    "reflection": re.compile(
+        r"\bjava\.lang\.reflect\b|\bClass\.forName\b|\bgetDeclared(?:Method|Field|Constructor)s?\b|\bgetMethods?\b|\bgetFields?\b"
+        r"|\bsetAccessible\b|\bisAccessible\s*=|\bkotlin\.reflect\.full\b|\bKClass\.members\b"
+    ),
 }
 CHAIN_RULES = {
     "chain-primitive": re.compile(
@@ -280,7 +287,7 @@ def scan(relative, text):
         return stage.count("\n", 0, origins[index] + offset - starts[index]) + 1
 
     rules = dict(RULES)
-    if relative.startswith("chains/"):
+    if relative.startswith(SIGNING_PATHS):
         rules.update(CHAIN_RULES)
     found = []
 
@@ -295,7 +302,7 @@ def scan(relative, text):
     for rule, pattern in rules.items():
         for match in pattern.finditer(code):
             add(match.start(), rule, " ".join(match.group().split()))
-    if relative.startswith("chains/"):
+    if relative.startswith(SIGNING_PATHS):
         for match in KEY_TYPE_NAME.finditer(unquoted):
             add_unquoted(match.start(), "chain-key-type", match.group())
     for start, end in kotlin_key_access_returns(unquoted):

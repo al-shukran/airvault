@@ -152,13 +152,15 @@ under a name it does not list, such as a new KDF primitive or one defined in ano
 guard checks the names a type cannot see. FS-655 (`docs/formal-verification/fs-655-vault-fail-closed-wipe.md`) states what it establishes.
 ## Key access callers — `check-key-access-callers.sh`
 
-Runs in the `static` step, with no Gradle. It fails when a file that ships reaches a raw key, an unscoped `KeyAccess` or, under
-`chains/`, a signing primitive, and the file is not listed in `scripts/ci/key-access-callers.txt` with a one-line reason. The rules are
+Runs in the `static` step, with no Gradle. It fails when a file that ships reaches a raw key, an unscoped `KeyAccess`, reflects on
+its classes, or, under `chains/`, `core/` or `abi/`, uses a signing primitive, and the file is not listed in `scripts/ci/key-access-callers.txt` with a one-line reason. The rules are
 named in the script's header and in the failure message: `raw-key` (`withPrivateKey`), `keyaccess-supertype` (a class, object or
 interface with `KeyAccess` as a supertype, in Kotlin or Java, with generics or a full name), `keyaccess-return`, `keyaccess-new`,
 `holder-construct` (`WalletKeyAccess`, `SingleKeyAccess`, `StoredKeyAccess`), `alias` (an import alias or typealias of those, and of
 signing types under `chains/`), `chain-primitive` (`ECKeyPair`, `Bip32ECKeyPair`, the bouncycastle signers, every `Sign.sign*` and
-`Crypto.sign*`), `chain-secp256k1` and `chain-library`. Before matching, the text is decoded and comments are blanked. The whitespace
+`Crypto.sign*`), `chain-secp256k1`, `chain-library` and `reflection` (`java.lang.reflect`, `Class.forName`, `getDeclared*`,
+`getMethod`/`getField` and their plurals, `setAccessible`, `kotlin.reflect.full`, `KClass.members`; the one allowlisted use is the vendored
+Brotli `Dictionary.java`). Before matching, the text is decoded and comments are blanked. The whitespace
 around each `.` is removed, so a split member chain still matches.
 
 Every `.kt` and `.java` file is scanned, case-insensitively, except files under a test source set (`test`, `androidTest`,
@@ -167,7 +169,7 @@ directory. A symbolic link is refused.
 
 Known limits: an allowlisted file is exempt as a whole, so a new use inside it passes, and its review is the control. A reflective
 lookup built from a computed name is not matched. A raw key read through an accessor other than `withPrivateKey` (for example
-`HdWallet.privateKey`, outside `chains/`) is not matched. The signing-primitive and library rules apply under `chains/` only: `shared/`,
+`HdWallet.privateKey`, outside `chains/`) is not matched. The signing-primitive and library rules apply under `chains/`, `core/` and `abi/` only: `shared/`,
 `app/` and `lumio/` are the core's modules, and `check-chains-dependencies.sh` keeps a chain module from reaching them. The guard is not
 a proof. FS-657 property 3 also rests on `check-chains-dependencies.sh`, which keeps a chain module from reaching the key holders. The
 `selftest-guards.sh` fixtures show that
