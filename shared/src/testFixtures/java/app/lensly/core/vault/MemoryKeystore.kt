@@ -6,10 +6,10 @@ import javax.crypto.Mac
 import javax.crypto.SecretKey
 
 /**
- * A [KeystoreBackend] whose keys live in JVM memory. The Android Keystore is not available to unit tests, so the vault's
+ * A [VaultKeys] and [RegistryKeys] whose keys live in JVM memory. The Android Keystore is not available to unit tests, so the vault's
  * logic runs against these keys, and the device-only parts are covered by the instrumented tests.
  */
-class MemoryKeystore : KeystoreBackend {
+class MemoryKeystore : VaultKeys, RegistryKeys {
     /** When false, [biometricSeal] returns null, as a Keystore with no biometric key does. */
     var biometricKeyPresent = true
 

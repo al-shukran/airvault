@@ -1,8 +1,7 @@
 package app.lensly.core.registry
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
-import app.lensly.core.vault.androidKeystore
+import app.lensly.core.vault.AndroidRegistryKeys
 import java.security.KeyStore
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -18,7 +17,7 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class RegistryRevocationAnchorDeviceTest {
-    private val keys = androidKeystore(InstrumentationRegistry.getInstrumentation().targetContext)
+    private val keys = AndroidRegistryKeys
 
     // Revocations are permanent in the app, so the test's own marker is removed straight from the Keystore, before and after.
     @Before
@@ -33,7 +32,7 @@ class RegistryRevocationAnchorDeviceTest {
         keys.anchorRegistryRevocation(ID)
 
         assertEquals(1, keys.registryRevokedKeyIds().count { it == ID })
-        assertTrue(ID in androidKeystore(InstrumentationRegistry.getInstrumentation().targetContext).registryRevokedKeyIds())
+        assertTrue(KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.containsAlias("k10.$ID"))
     }
 
     private companion object {

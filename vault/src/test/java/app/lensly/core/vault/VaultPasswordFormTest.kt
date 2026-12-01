@@ -37,7 +37,7 @@ class VaultPasswordFormTest {
     fun setUp() {
         layout = VaultLayout(File(tmp.root, "vault"))
         // Every Argon2 derivation of a vault asks the slot key once, so the count of those calls is the count of derivations.
-        val counting = object : KeystoreBackend by keys {
+        val counting = object : VaultKeys by keys {
             override fun slotMac(message: ByteArray): ByteArray {
                 // The promotion marker's check is a Keystore MAC too, but it is not a derivation, so it is not counted.
                 if (!String(message, Charsets.ISO_8859_1).startsWith("lensly-promote-v1|")) kdfRuns.runs++

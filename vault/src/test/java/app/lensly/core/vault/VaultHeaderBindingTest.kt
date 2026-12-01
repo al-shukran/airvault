@@ -68,7 +68,7 @@ class VaultHeaderBindingTest {
     @Test
     fun aKeystoreFaultWhileTheHeaderIsCheckedErasesTheVault() {
         val made = createdVault()
-        val faulty = object : KeystoreBackend by made.keys {
+        val faulty = object : VaultKeys by made.keys {
             override fun headerMac(message: ByteArray): ByteArray = throw ProviderException("the header key cannot be used")
         }
 
@@ -144,7 +144,7 @@ class VaultHeaderBindingTest {
     }
 
     /** Fails the first [faults] header MACs with a Keystore fault, and counts every header MAC made through it. */
-    private class HeaderMacFaults(private val keys: MemoryKeystore, private var faults: Int) : KeystoreBackend by keys {
+    private class HeaderMacFaults(private val keys: MemoryKeystore, private var faults: Int) : VaultKeys by keys {
         var calls = 0
             private set
 

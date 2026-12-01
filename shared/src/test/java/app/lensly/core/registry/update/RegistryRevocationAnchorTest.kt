@@ -2,8 +2,8 @@ package app.lensly.core.registry.update
 
 import app.lensly.core.registry.Registry
 import app.lensly.core.registry.RegistryLoader
-import app.lensly.core.vault.KeystoreBackend
 import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.RegistryKeys
 import java.io.File
 import java.security.GeneralSecurityException
 import kotlin.test.assertEquals
@@ -36,7 +36,7 @@ class RegistryRevocationAnchorTest {
 
     private fun byLeaked(sequence: Long, whitelist: String? = null) = signed(sequence, TestPackages.OTHER_SEED, whitelist = whitelist)
 
-    private fun install(bytes: ByteArray, store: KeystoreBackend = keystore) = RegistryUpdate.install(bytes, keys, baked, dir, store)
+    private fun install(bytes: ByteArray, store: RegistryKeys = keystore) = RegistryUpdate.install(bytes, keys, baked, dir, store)
 
     private fun deleteSeal() = assertTrue(File(dir, RegistrySeal.FILE).delete())
 
@@ -122,7 +122,7 @@ class RegistryRevocationAnchorTest {
     fun anInstallThatCannotAnchorFailsAndWritesNothing() {
         install(byLeaked(1)).getOrThrow()
         val before = storeBytes()
-        val failing = object : KeystoreBackend by keystore {
+        val failing = object : RegistryKeys by keystore {
             override fun anchorRegistryRevocation(keyId: String) = throw GeneralSecurityException("The Keystore refuses a new key.")
         }
 
@@ -172,7 +172,7 @@ class RegistryRevocationAnchorTest {
     fun aKeystoreThatCannotListTheAnchoredRevocationsRefusesInstallsAndNeverTakesThemForNone() {
         install(byRecovery(1)).getOrThrow()
         deleteSeal()
-        val broken = object : KeystoreBackend by keystore {
+        val broken = object : RegistryKeys by keystore {
             override fun registryRevokedKeyIds(): List<String> = throw GeneralSecurityException("The Keystore is unavailable.")
         }
 
