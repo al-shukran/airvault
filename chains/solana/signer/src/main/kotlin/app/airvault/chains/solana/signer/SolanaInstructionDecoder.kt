@@ -1,6 +1,7 @@
 package app.airvault.chains.solana.signer
 
 import app.airvault.chains.solana.createWithSeed
+import app.lensly.core.wallet.toHex
 import fr.acinq.bitcoin.Base58
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -352,5 +353,3 @@ private fun u32(data: ByteArray, at: Int): UInt =
 
 private fun u64(data: ByteArray, at: Int): ULong =
     ByteBuffer.wrap(data, at, 8).order(ByteOrder.LITTLE_ENDIAN).long.toULong()
-
-private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it.toInt() and 0xff) }
