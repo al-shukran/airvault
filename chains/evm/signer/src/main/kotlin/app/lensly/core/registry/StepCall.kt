@@ -332,7 +332,8 @@ internal class StepCall private constructor(
          * contracts/modules/uniswap/v2/V2SwapRouter.sol:52-74 (V1.2 :53-75); Permit2Payments.sol:42-45 and Payments.sol:25-35 (V1.2 :28-38).
          */
         is RouterEffect.UniversalRouterV2Swap -> {
-            if (effect.exactIn && !effect.payerIsUser.peekBool()) spendOrEmpty(effect.tokenIn, effect.amount.peekWord())
+            // An exact input of ALREADY_PAID (0) makes no payment (V2SwapRouter.sol:61-65, V1.2 :62-66).
+            if (effect.exactIn && !effect.alreadyPaid && !effect.payerIsUser.peekBool()) spendOrEmpty(effect.tokenIn, effect.amount.peekWord())
             keepInRouter(effect.tokenOut, effect.recipient.peekAddress())
             effect.line(this)
         }
@@ -427,9 +428,12 @@ internal class StepCall private constructor(
             keepInRouter(effect.currency.peekAddress(), effect.recipient.peekAddress())
             effect.line(this)
         }
-        /** v4-periphery src/V4Router.sol:72-75, src/base/DeltaResolver.sol:27-30, src/base/BaseActionsRouter.sol:60-69 (recipient flags). */
+        /**
+         * v4-periphery src/V4Router.sol:72-75, src/base/DeltaResolver.sol:27-30 (a take of 0 returns at once), src/base/BaseActionsRouter.sol:60-69
+         * (recipient flags). A portion of 0 bips is 0, so nothing is taken.
+         */
         is RouterEffect.V4TakePortion -> {
-            keepInRouter(effect.currency.peekAddress(), effect.recipient.peekAddress())
+            if (effect.bips.peekWord().signum() != 0) keepInRouter(effect.currency.peekAddress(), effect.recipient.peekAddress())
             effect.line(this)
         }
     }
