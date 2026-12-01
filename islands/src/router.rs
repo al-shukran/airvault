@@ -5,8 +5,10 @@
 //!
 //! An amount is an unsigned 320-bit integer, which holds the sum of any real call's amounts (each a 256-bit uint256). A sum that does not
 //! fit in 320 bits sets [OVERFLOW] instead of wrapping, so the proof of the accounting needs no bound on the length of a log: a log whose
-//! sums would not fit is refused. The ledger holds at most [SLOTS] distinct tokens at once; a token beyond them sets [OVERFLOW] and is not
-//! stored. A log that sets [OVERFLOW] or [MALFORMED] is refused, and the accounting is proved for every other log.
+//! sums would not fit is refused. The ledger holds at most [SLOTS] distinct tokens at once. An op that would give a token with no entry
+//! an entry while every slot is taken sets [OVERFLOW] and stores nothing. An op that gives such a token no entry needs no slot and does
+//! not set it: a KEEP of zero, a spend or TAKE_ALL, or a WRAP_ETH that leaves the wrapped token without an entry. A log that sets
+//! [OVERFLOW] or [MALFORMED] is refused, and the accounting is proved for every other log.
 #![forbid(unsafe_code)]
 
 /// The number of distinct tokens the ledger holds at once.
@@ -446,6 +448,21 @@ mod tests {
     }
 
     #[test]
+    fn a_ninth_token_that_needs_no_slot_does_not_overflow() {
+        let full: Vec<Op> = (1..=8).map(|token| op(KEEP, token, 1)).collect();
+        let without_a_slot = [op(KEEP, 9, 0), op(SPEND, 9, 1), op(SPEND_IF_HELD, 9, 1), op(SPEND_UNKNOWN, 9, 0), op(TAKE_ALL, 9, 0)];
+        for ninth in without_a_slot {
+            let ops: Vec<Op> = full.iter().copied().chain([ninth]).collect();
+            assert_eq!(report(NATIVE, &ops, 9, amount(0)), LEFTOVER);
+        }
+        let mut wrapped: Vec<Op> = (1..=7).map(|token| op(KEEP, token, 1)).collect();
+        wrapped.extend([op(KEEP, NATIVE, 5), op(WRAP_ETH, 9, 0)]);
+        assert_eq!(report(NATIVE, &wrapped, 9, amount(0)), LEFTOVER);
+        let flagged: Vec<Op> = wrapped[..8].iter().copied().chain([Op { flag: true, ..op(WRAP_ETH, 9, 0) }]).collect();
+        assert_eq!(report(NATIVE, &flagged, 9, amount(0)), LEFTOVER | OVERFLOW);
+    }
+
+    #[test]
     fn a_sum_above_320_bits_sets_overflow() {
         let max = Amount([u64::MAX; 5]);
         let ops = [Op { kind: KEEP, token: TOKEN, flag: false, amount: max }, Op { kind: KEEP, token: TOKEN, flag: false, amount: amount(1) }];
@@ -778,7 +795,8 @@ mod proofs {
         assert_eq!(bits & LEFTOVER != 0, outcome.map_or(true, |table| table.any_present()));
     }
 
-    /// A ninth distinct token sets OVERFLOW and is not stored, and a sum above 320 bits is refused the same way. A report has only the five
+    /// A ninth distinct token that needs a free slot (here a KEEP_UNKNOWN on a full ledger) sets OVERFLOW and is not stored, and a sum
+    /// above 320 bits is refused the same way. A report has only the five
     /// defined bits, and a log with an unknown op code is malformed.
     #[kani::proof]
     #[kani::unwind(50)]
