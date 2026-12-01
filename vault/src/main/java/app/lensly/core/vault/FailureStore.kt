@@ -13,7 +13,7 @@ import javax.crypto.SecretKey
 /**
  * Persists [FailureState] as two copies in the vault directory: `failures.bin`, then `failures.bak`. Each copy is the state
  * followed by an HMAC-SHA256 made with the Keystore key for that state's sequence number (see
- * [KeystoreBackend.createFailureMacKey]). The primary copy is always written first. The threat model, and the defence against each
+ * [VaultKeys.createFailureMacKey]). The primary copy is always written first. The threat model, and the defence against each
  * attack, is at the top of FailureDelay.kt.
  *
  * A save creates the key for its new sequence number, writes both copies atomically (temp, fsync, rename), and only then deletes
@@ -48,7 +48,7 @@ import javax.crypto.SecretKey
  */
 internal class FailureStore(
     private val dir: File,
-    private val keys: KeystoreBackend,
+    private val keys: VaultKeys,
     private val readBootCount: () -> Int? = { null },
     private val write: (File, ByteArray) -> Unit = ::writeAtomically,
 ) {

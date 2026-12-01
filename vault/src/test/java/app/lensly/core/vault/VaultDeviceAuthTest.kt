@@ -106,7 +106,7 @@ class VaultDeviceAuthTest {
         assertFalse(own.exists())
     }
 
-    private class LosesSlotKeyOnSecondUse(private val inner: MemoryKeystore) : KeystoreBackend by inner {
+    private class LosesSlotKeyOnSecondUse(private val inner: MemoryKeystore) : VaultKeys by inner {
         var armed = false
         private var uses = 0
 

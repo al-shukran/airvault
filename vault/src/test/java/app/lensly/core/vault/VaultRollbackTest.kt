@@ -95,7 +95,7 @@ class VaultRollbackTest {
 
         // From here the Keystore refuses to make the key that a count rotates in. The try cannot be counted, so the password is not
         // checked, and the right password is refused with no verdict. The count stays as it was.
-        val refusing = object : KeystoreBackend by keys {
+        val refusing = object : VaultKeys by keys {
             override fun createFailureMacKey(seq: Long): SecretKey = throw GeneralSecurityException("no new key")
         }
         FailureStore.forget(layout.root)
@@ -158,7 +158,7 @@ class VaultRollbackTest {
 
         // The Keystore loses every Delay State key, and refuses to make another, so the state can be neither read nor saved.
         keys.deleteFailureMacKeysExcept(null)
-        val refusing = object : KeystoreBackend by keys {
+        val refusing = object : VaultKeys by keys {
             override fun createFailureMacKey(seq: Long): SecretKey = throw GeneralSecurityException("no key")
         }
         vault = Vault(layout, refusing, clock, KDF, readBootCount = { bootCount })
@@ -203,7 +203,7 @@ class VaultRollbackTest {
         clock.advance(FailureDelay.LEARNING_PERIOD_MS)
         // The Keystore fails when the slot key is used. That is after the try is counted and before its password is checked, so the
         // try ends with an error and no verdict.
-        val failingSlot = object : KeystoreBackend by keys {
+        val failingSlot = object : VaultKeys by keys {
             override fun slotMac(message: ByteArray): ByteArray = throw ProviderException("the slot key is gone")
         }
         vault = Vault(layout, failingSlot, clock, KDF, readBootCount = { bootCount })

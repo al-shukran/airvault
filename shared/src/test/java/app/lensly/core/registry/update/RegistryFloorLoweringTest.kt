@@ -2,8 +2,8 @@ package app.lensly.core.registry.update
 
 import app.lensly.core.registry.Registry
 import app.lensly.core.registry.RegistryLoader
-import app.lensly.core.vault.KeystoreBackend
 import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.RegistryKeys
 import java.io.File
 import java.security.KeyStoreException
 import kotlin.test.assertEquals
@@ -31,7 +31,7 @@ class RegistryFloorLoweringTest {
     private var failDelete = false
     private var dieOnDelete = false
     private var dieOnSeal = false
-    private val keystore: KeystoreBackend = object : KeystoreBackend by memory {
+    private val keystore: RegistryKeys = object : RegistryKeys by memory {
         override fun deleteRegistryMacKeysExcept(keepSeq: Long?) {
             if (dieOnDelete) throw ProcessDied()
             if (failDelete) throw KeyStoreException("busy")

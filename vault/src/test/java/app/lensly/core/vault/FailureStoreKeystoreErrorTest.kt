@@ -34,7 +34,7 @@ class FailureStoreKeystoreErrorTest {
      * A keystore whose Delay State key calls fail when a test asks, the way a Keystore error does. A refused key creation also
      * makes the reads fail from then on, which is the case where the Keystore stops working during a save.
      */
-    private class FlakyKeystore(private val inner: KeystoreBackend) : KeystoreBackend by inner {
+    private class FlakyKeystore(private val inner: VaultKeys) : VaultKeys by inner {
         var failReads = false
         var refuseNewKeys = false
 
@@ -175,7 +175,7 @@ class FailureStoreKeystoreErrorTest {
         // Armed only for the right password: the Keystore accepts the key for its try's count, then refuses the key for the reset that
         // follows, and then cannot read the key it has.
         var armed = false
-        val refusingTheReset = object : KeystoreBackend by flaky {
+        val refusingTheReset = object : VaultKeys by flaky {
             override fun slotMac(message: ByteArray): ByteArray {
                 if (armed) flaky.refuseNewKeys = true
                 return flaky.slotMac(message)
@@ -213,7 +213,7 @@ class FailureStoreKeystoreErrorTest {
     }
 
     /** A keystore whose Delay State key calls throw an IOException, as a Keystore service that has died can. */
-    private class IoFailingKeystore(private val inner: KeystoreBackend) : KeystoreBackend by inner {
+    private class IoFailingKeystore(private val inner: VaultKeys) : VaultKeys by inner {
         var failing = false
 
         private fun fail(): Nothing = throw IOException("the Keystore service is gone")

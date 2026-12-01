@@ -5,10 +5,10 @@ import app.lensly.app.testVaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
-import app.lensly.core.vault.KeystoreBackend
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultKeys
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lumio.data.config.FinishItem
@@ -47,7 +47,7 @@ class DuressPasswordTest {
     /** The vault key file before a set. While it is set, the first folder key read after the set has written a new key file closes the session. */
     private var keyFileBeforeSet: ByteArray? = null
     private val memory = MemoryKeystore()
-    private val keys: KeystoreBackend = object : KeystoreBackend by memory {
+    private val keys: VaultKeys = object : VaultKeys by memory {
         override fun headerMac(message: ByteArray): ByteArray {
             if (lockOnHeaderCheck) {
                 lockOnHeaderCheck = false

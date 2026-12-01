@@ -4,7 +4,7 @@ import app.lensly.core.registry.DenylistEntry
 import app.lensly.core.registry.NetworkKind
 import app.lensly.core.registry.Registry
 import app.lensly.core.registry.WhitelistEntry
-import app.lensly.core.vault.KeystoreBackend
+import app.lensly.core.vault.RegistryKeys
 import app.lensly.core.vault.keystoreCall
 import app.lensly.core.vault.keystoreOrNull
 import app.lensly.core.vault.writeAtomically
@@ -139,7 +139,7 @@ object RegistryUpdate {
         trustedKeys: List<TrustedKey>,
         baked: Registry,
         dir: File,
-        keystore: KeystoreBackend,
+        keystore: RegistryKeys,
         write: (File, ByteArray) -> Unit = ::writeAtomically,
         delete: (File) -> Boolean = File::delete,
     ): Result<RegistryPackage> = synchronized(installLock) {
@@ -267,7 +267,7 @@ object RegistryUpdate {
      * first ran with seals, which is all that 1.2.0 ever protected. It is not trusted beyond what verifies: the packages must still
      * carry a trusted signature, and only their sequences are taken.
      */
-    fun adoptUnsealed(dir: File, trustedKeys: List<TrustedKey>, keystore: KeystoreBackend) {
+    fun adoptUnsealed(dir: File, trustedKeys: List<TrustedKey>, keystore: RegistryKeys) {
         synchronized(installLock) {
             if (RegistrySeal.read(dir, keystore) != RegistrySeal.Reading.Unsealed) return
             val record = File(dir, LEGACY_SEQUENCE_FILE)
@@ -353,7 +353,7 @@ object RegistryUpdate {
      * flagged on the result so Settings can say the built-in catalog is in use. A package that does not match the seal counts as
      * one that no longer verifies, and so does any store whose seal cannot be verified (see [RegistrySeal]).
      */
-    fun withInstalled(registry: Registry, dir: File, trustedKeys: List<TrustedKey>, keystore: KeystoreBackend): Registry {
+    fun withInstalled(registry: Registry, dir: File, trustedKeys: List<TrustedKey>, keystore: RegistryKeys): Registry {
         // A missing package with a Keystore floor (or a seal) is a deleted one, never "nothing installed": flag it like any lost store.
         // Only a store with no floor has nothing installed: an unsealed one, or one sealed empty at its first launch.
         if (!File(dir, INSTALLED_FILE).isFile) {
@@ -457,7 +457,7 @@ object RegistryUpdate {
      * [withInstalled] merges, so its sequence is the one in effect. Null when none is stored, it no longer verifies, the seal cannot be
      * verified, or its sequence is below the sealed floor (a replaced file).
      */
-    fun installedPackage(registry: Registry, dir: File, trustedKeys: List<TrustedKey>, keystore: KeystoreBackend): RegistryPackage? =
+    fun installedPackage(registry: Registry, dir: File, trustedKeys: List<TrustedKey>, keystore: RegistryKeys): RegistryPackage? =
         runCatching {
             sealOf(dir, keystore)?.let { installedUnder(it, registry, dir, withRevoked(trustedKeys, standingRevoked(dir, it, trustedKeys, keystore))) }
         }.getOrNull()
@@ -475,7 +475,7 @@ object RegistryUpdate {
      * revokes adds nothing: a leaked everyday key must not lock out the others. A planted file signed by a leaked recovery key can
      * therefore only add revocations: that denies updates, and never accepts a revoked key. Throws when the Keystore cannot list its keys.
      */
-    private fun standingRevoked(dir: File, seal: RegistrySeal.Seal?, trustedKeys: List<TrustedKey>, keystore: KeystoreBackend): Set<String> {
+    private fun standingRevoked(dir: File, seal: RegistrySeal.Seal?, trustedKeys: List<TrustedKey>, keystore: RegistryKeys): Set<String> {
         val installed = installedBytes(dir)?.let { runCatching { PackageFormat.read(it, trustedKeys) }.getOrNull() }
             ?.takeIf { pkg -> trustedKeys.any { it.id == pkg.signerKeyId && it.role == KeyRole.RECOVERY } }
         return anchoredRevoked(keystore) + seal?.revokedKeys.orEmpty() + installed?.revokedKeys.orEmpty()
@@ -547,19 +547,19 @@ object RegistryUpdate {
     }
 
     /** The seal that verifies, with the revocations it holds anchored in the Keystore, as a store sealed before they were anchored has none. */
-    private fun sealOf(dir: File, keystore: KeystoreBackend): RegistrySeal.Seal? = sealOf(RegistrySeal.read(dir, keystore), keystore)
+    private fun sealOf(dir: File, keystore: RegistryKeys): RegistrySeal.Seal? = sealOf(RegistrySeal.read(dir, keystore), keystore)
 
-    private fun sealOf(reading: RegistrySeal.Reading, keystore: KeystoreBackend): RegistrySeal.Seal? =
+    private fun sealOf(reading: RegistrySeal.Reading, keystore: RegistryKeys): RegistrySeal.Seal? =
         (reading as? RegistrySeal.Reading.Sealed)?.seal?.also { anchor(it.revokedKeys, keystore) }
 
     /** Anchors [revoked] in the Keystore. Throws when it cannot, so an install that cannot make a revocation stand does not go on. */
-    private fun anchor(revoked: Collection<String>, keystore: KeystoreBackend) {
+    private fun anchor(revoked: Collection<String>, keystore: RegistryKeys) {
         val anchored = anchoredRevoked(keystore)
         keystoreCall { revoked.filter { it !in anchored }.forEach(keystore::anchorRegistryRevocation) }
     }
 
     /** The IDs of the keys whose revocation the Keystore holds. Throws when it cannot list them, so an unknown set is never taken for none. */
-    private fun anchoredRevoked(keystore: KeystoreBackend): Set<String> = keystoreCall { keystore.registryRevokedKeyIds().toSet() }
+    private fun anchoredRevoked(keystore: RegistryKeys): Set<String> = keystoreCall { keystore.registryRevokedKeyIds().toSet() }
 
     private fun recordedSequence(record: File): Long? = record.takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull()
 

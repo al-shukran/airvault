@@ -2,8 +2,8 @@ package app.lensly.core.registry.update
 
 import app.lensly.core.registry.Registry
 import app.lensly.core.registry.RegistryLoader
-import app.lensly.core.vault.KeystoreBackend
 import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.RegistryKeys
 import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.macOf
 import java.io.File
@@ -34,7 +34,7 @@ class RegistrySealTest {
 
     private fun swap(meaning: String) = TestPackages.LINEA_SWAP.replace("Swap tokens on the test route", meaning)
 
-    private fun view(with: KeystoreBackend = keystore): Registry = RegistryUpdate.withInstalled(baked, dir, keys, with)
+    private fun view(with: RegistryKeys = keystore): Registry = RegistryUpdate.withInstalled(baked, dir, keys, with)
 
     /** A store as Lensly 1.2.0 wrote it: the files and the decimal record, and no seal and no Keystore key. */
     private fun write1_2_0Store(installed: Long, whitelistCarrier: Long?, whitelist: String? = null) {
@@ -102,7 +102,7 @@ class RegistrySealTest {
     @Test
     fun aKeystoreThatCannotListItsKeysFallsBackToTheBuiltInCatalogAndNeverThrows() {
         write1_2_0Store(installed = 6, whitelistCarrier = null)
-        val broken = object : KeystoreBackend by keystore {
+        val broken = object : RegistryKeys by keystore {
             override fun registryMacKeySeqs(): List<Long> = throw VaultException("The Keystore is unavailable.")
         }
 
@@ -119,7 +119,7 @@ class RegistrySealTest {
     @Test
     fun aKeystoreThatRefusesTheNewKeyFailsTheInstallAndLeavesTheStoreAsItWas() {
         RegistryUpdate.install(signedAt(5), keys, baked, dir, keystore).getOrThrow()
-        val refusing = object : KeystoreBackend by keystore {
+        val refusing = object : RegistryKeys by keystore {
             override fun createRegistryMacKey(seq: Long) = throw VaultException("The Keystore refused the key.")
         }
 
@@ -238,7 +238,7 @@ class RegistrySealTest {
     @Test
     fun aKeystoreThatRefusesTheFirstKeyLeavesNoFolderAndTheNextInstallSucceeds() {
         var refusals = 1
-        val flaky = object : KeystoreBackend by keystore {
+        val flaky = object : RegistryKeys by keystore {
             override fun createRegistryMacKey(seq: Long) =
                 if (refusals-- > 0) throw VaultException("The Keystore refused the key.") else keystore.createRegistryMacKey(seq)
         }
