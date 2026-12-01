@@ -730,7 +730,10 @@ class UniversalRouterStepsTest {
             0x08.toByte() to v2Input(listOf(USDC, WETH), SIGNER, ALL_OF_BALANCE) to
                 "Swap all USDC the router holds for ≥ 0 WETH via Uniswap v2",
             0x08.toByte() to v2Input(listOf(USDC, WETH, ETHG), SIGNER, BigInteger.ZERO) to
-                "Swap the input already sent to the Uniswap v2 pool for ≥ 0 base units of ${shortAddress(ETHG)} via Uniswap v2: USDC → WETH → ${shortAddress(ETHG)}",
+                "Swap the USDC already sent to the Uniswap v2 pool for ≥ 0 base units of ${shortAddress(ETHG)} via Uniswap v2: USDC → WETH → ${shortAddress(ETHG)}",
+            // One pool names its input token only here: no amount of the line names it.
+            0x08.toByte() to v2Input(listOf(USDC, WETH), SIGNER, BigInteger.ZERO) to
+                "Swap the USDC already sent to the Uniswap v2 pool for ≥ 0 WETH via Uniswap v2",
             0x09.toByte() to v2Input(listOf(USDC, WETH), MSG_SENDER, ONE_ETH, limit = usdc) to
                 "Swap up to 2 USDC for exactly 1 WETH via Uniswap v2",
             TRANSFER to tokenInput(OTHER, ALL_OF_BALANCE) to "Transfer all USDC held by the router to ${shortAddress(OTHER)}",

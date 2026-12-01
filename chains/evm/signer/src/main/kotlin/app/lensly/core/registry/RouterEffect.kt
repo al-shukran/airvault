@@ -205,6 +205,9 @@ internal sealed interface RouterEffect {
                     shown(amount, amountOut)
                 }
                 amount.peekWord().signum() == 0 -> {
+                    // The input token is named, as no amount of this line names it when the path is one pool.
+                    text("the ")
+                    shown(path.first(), Display.Symbol(c))
                     shown(amount, ALREADY_PAID)
                     text(" for ≥ ")
                     shown(limit, amountOut)
@@ -504,7 +507,7 @@ private val ALL = Display.Choice(mapOf(BigInteger.ZERO to "all "))
 private val ALL_BALANCE = Display.Choice(mapOf(CONTRACT_BALANCE to "all "))
 
 /** A Universal Router v2 exact input of zero, Constants.ALREADY_PAID: the input was sent to the first pool before the swap. */
-private val ALREADY_PAID = Display.Choice(mapOf(BigInteger.ZERO to "the input already sent to the Uniswap v2 pool"))
+private val ALREADY_PAID = Display.Choice(mapOf(BigInteger.ZERO to " already sent to the Uniswap v2 pool"))
 
 /** A Universal Router swap's payerIsUser of true, shown by its wording before the payer's name. */
 private val PAID_BY = Display.Choice(mapOf(BigInteger.ONE to "paid by "))
