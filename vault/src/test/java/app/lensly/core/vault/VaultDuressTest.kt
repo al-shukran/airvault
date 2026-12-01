@@ -170,7 +170,7 @@ class VaultDuressTest {
         // After the decoy's slot is committed, every save of the failure state fails: the claim below fails, and so does the rollback.
         var armed = false
         var saves = 0
-        val failing = object : KeystoreBackend by keys {
+        val failing = object : VaultKeys by keys {
             override fun createFailureMacKey(seq: Long): SecretKey {
                 if (armed && ++saves > 1) throw VaultException("The Keystore refused the key.")
                 return keys.createFailureMacKey(seq)
@@ -210,7 +210,7 @@ class VaultDuressTest {
         val random = ClaimBreaker()
         var armed = false
         var saves = 0
-        val counting = object : KeystoreBackend by keys {
+        val counting = object : VaultKeys by keys {
             override fun createFailureMacKey(seq: Long): SecretKey {
                 if (armed && ++saves == 1) random.failNext = true
                 return keys.createFailureMacKey(seq)
@@ -237,7 +237,7 @@ class VaultDuressTest {
         val random = ClaimBreaker()
         var armed = false
         var saves = 0
-        val failing = object : KeystoreBackend by keys {
+        val failing = object : VaultKeys by keys {
             override fun createFailureMacKey(seq: Long): SecretKey {
                 if (!armed) return keys.createFailureMacKey(seq)
                 // The decoy's commit is the first save: the claim fails after it, and so does every later save (the rollback).

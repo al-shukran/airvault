@@ -36,6 +36,7 @@ import androidx.navigation.compose.rememberNavController
 import app.lensly.app.VaultGate
 import app.lensly.app.entryGestureHolder
 import app.lensly.app.vaultGate
+import app.lensly.core.vault.ensurePendingPhotoKey
 import app.lensly.ui.camera.CameraScreen
 import app.lensly.ui.components.LocalVaultLock
 import kotlinx.coroutines.delay
@@ -67,6 +68,7 @@ fun CoverNavHost(
     hidden: NavGraphBuilder.(NavHostController, VaultGate) -> Unit,
 ) {
     val gate = LocalContext.current.vaultGate()
+    val appContext = LocalContext.current.applicationContext
     val entryGestures = LocalContext.current.entryGestureHolder()
     ReturnToCameraWhenBackgrounded(navController, gate, lockPolicy)
     OpenHiddenOnDebugLaunch(navController, debugHiddenRequest)
@@ -90,6 +92,7 @@ fun CoverNavHost(
                         onOpenGallery = { navController.navigate(LenslyRoute.GALLERY) { launchSingleTop = true } },
                         onHiddenEntry = { navController.navigate(LenslyRoute.HIDDEN) { launchSingleTop = true } },
                         entryGesture = entryGestures.current,
+                        ensurePendingPhotoKey = { ensurePendingPhotoKey(appContext) },
                     )
                 }
                 composable(LenslyRoute.GALLERY) {

@@ -6,11 +6,11 @@ import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.DuressResult
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
-import app.lensly.core.vault.KeystoreBackend
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultException
+import app.lensly.core.vault.VaultKeys
 import app.lensly.core.vault.VaultLayout
 import java.io.File
 import javax.crypto.SecretKey
@@ -39,7 +39,7 @@ class UnlockOutcomeTest {
 
     @Before
     fun setUp() {
-        val failing = object : KeystoreBackend by keys {
+        val failing = object : VaultKeys by keys {
             override fun hardwareKey(): SecretKey {
                 if (hardwareFails) throw VaultException("The Keystore refused the hardware key.")
                 // The vault is locked while the unlock runs, as a lock after the session went to the background does.

@@ -1,5 +1,6 @@
 package app.airvault.chains.evm.signer
 
+import app.airvault.core.model.utf8Hex
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -38,5 +39,13 @@ class PrintableOrHexTest {
 
         assertTrue(printableOrHex(stacked).endsWith(" (not printable)"))
         assertTrue(printableOrHex(stacked).startsWith("0x6f"))
+    }
+
+    @Test
+    fun aPrintableTextThatEndsInTheNotPrintableNoteIsShownAsHexSoItCannotLookLikeAnotherText() {
+        val text = "0x01 (not printable)"
+
+        assertEquals(utf8Hex(text) + " (not printable)", printableOrHex(text))
+        assertNotEquals(printableOrHex("\u0001"), printableOrHex(text))
     }
 }

@@ -108,6 +108,9 @@ internal object Fields {
 fun SolanaRequestReview.toReview(): Review {
     val chain = clusterChain(cluster)
     val parts = accounting(chain)
+    val decoded = decodedPaths()
+    val excluded = parts.flatMap { it.excluded.entries }.associate { it.key to it.value }
+    require(decoded.containsAll(excluded.keys)) { "an excluded field is not decoded" }
     return Review(
         title = "Review",
         chain = chain,
@@ -117,11 +120,24 @@ fun SolanaRequestReview.toReview(): Review {
         facts = facts(),
         sections = listOf(ReviewSection(if (message == null) "Message" else "Instructions", parts.flatMap { it.rows })),
         warnings = warnings.map(::warningOf),
-        coverage = Coverage(
-            decoded = parts.flatMapTo(HashSet()) { it.decoded },
-            excluded = parts.flatMap { it.excluded.entries }.associate { it.key to it.value },
-        ),
+        coverage = Coverage(decoded, excluded),
     ).checked()
+}
+
+/**
+ * The decoded set (FS-656-P1): the paths of the signed list, the transaction's ([paths]) or the off-chain message's, and the few the review
+ * reads from the request beside the signed bytes: the signer, the origin the wallet names, the cluster and the instruction count. It is never
+ * computed from the rows, so a signed value that no row shows and no exclusion names blocks the review.
+ */
+private fun SolanaRequestReview.decodedPaths(): Set<FieldPath> = buildSet {
+    add(Fields.signer)
+    if (origin != null) add(Fields.origin)
+    add(Fields.cluster)
+    offchainMessage?.let { offchain -> offchain.signedFields().forEach { addAll(it.paths(signer)) } }
+    if (message != null) {
+        add(Fields.instructions)
+        addAll(signedFields().paths(signer))
+    }
 }
 
 /** The text of each warning the review shows, in the order the review holds them. */
@@ -477,63 +493,40 @@ private fun formatText(format: SolanaOffchainMessage.Format): String = when (for
 }
 
 /**
- * One part of the review: the rows it shows, the fields it decodes, and the decoded fields it excludes, each under its reason. A decoded field
- * that no row shows must be excluded here, or the review blocks the request.
+ * One part of the review: the rows it shows, and the decoded fields it excludes, each under its reason. A decoded field that no row shows
+ * must be excluded here, or the review blocks the request. The decoded fields come from the signed list ([decodedPaths]), not from here.
  */
-private class Accounted(val rows: List<ReviewRow>, val decoded: Set<FieldPath>, val excluded: Map<FieldPath, String> = emptyMap()) {
-    init {
-        require(decoded.containsAll(excluded.keys)) { "an excluded field is not decoded" }
-    }
-}
+private class Accounted(val rows: List<ReviewRow>, val excluded: Map<FieldPath, String> = emptyMap())
 
 /**
- * The parts of the review, in the order its rows show them: the signer, the origin the wallet names, the cluster, an off-chain message, and
- * for a transaction its instruction count and each signed field in the order the message encodes them.
+ * The parts of the review, in the order its rows show them: the signer, the origin the wallet names, an off-chain message, and for a
+ * transaction each signed field in the order the message encodes them.
  */
 private fun SolanaRequestReview.accounting(chain: ChainId): List<Accounted> = buildList {
-    add(Accounted(listOf(ReviewRow("Signer", DisplayValue.Address(chain, signerAddress), Fields.signer)), setOf(Fields.signer)))
-    origin?.let {
-        val row = ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(it), Fields.origin, notes = listOf(ORIGIN_NOTE))
-        add(Accounted(listOf(row), setOf(Fields.origin)))
-    }
-    add(Accounted(emptyList(), setOf(Fields.cluster)))
+    add(Accounted(listOf(ReviewRow("Signer", DisplayValue.Address(chain, signerAddress), Fields.signer))))
+    origin?.let { add(Accounted(listOf(ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(it), Fields.origin, notes = listOf(ORIGIN_NOTE))))) }
     offchainMessage?.let { add(offchainAccounted(it, chain)) }
-    if (message != null) {
-        add(Accounted(emptyList(), setOf(Fields.instructions)))
-        signedFields().forEach { add(accounted(it, chain)) }
-    }
+    if (message != null) signedFields().forEach { add(accounted(it, chain)) }
 }
 
 /**
- * What one signed field accounts for: the rows that show it, the paths it decodes, and the exclusions it names with their reasons. The version
+ * What one signed field accounts for: the rows that show it, and the exclusions it names with their reasons. The version
  * and the lookups, the header counts and the writable flags are excluded under their reasons; the key table has its own part.
  */
 private fun SolanaRequestReview.accounted(field: SolanaSignedField, chain: ChainId): Accounted = when (field) {
     is SolanaSignedField.Version -> if (field.version == SolanaMessage.Version.V0) {
-        Accounted(
-            emptyList(),
-            setOf(Fields.version, Fields.addressTableLookups),
-            mapOf(Fields.version to VERSION_REASON, Fields.addressTableLookups to LOOKUP_REASON),
-        )
+        Accounted(emptyList(), mapOf(Fields.version to VERSION_REASON, Fields.addressTableLookups to LOOKUP_REASON))
     } else {
-        Accounted(emptyList(), setOf(Fields.version), mapOf(Fields.version to VERSION_REASON))
+        Accounted(emptyList(), mapOf(Fields.version to VERSION_REASON))
     }
-    is SolanaSignedField.RequiredSignatures -> Accounted(emptyList(), setOf(Fields.numRequiredSignatures))
-    is SolanaSignedField.ReadonlySigned ->
-        Accounted(emptyList(), setOf(Fields.numReadonlySigned), mapOf(Fields.numReadonlySigned to ROLE_REASON))
-    is SolanaSignedField.ReadonlyUnsigned ->
-        Accounted(emptyList(), setOf(Fields.numReadonlyUnsigned), mapOf(Fields.numReadonlyUnsigned to ROLE_REASON))
+    is SolanaSignedField.RequiredSignatures -> Accounted(emptyList())
+    is SolanaSignedField.ReadonlySigned -> Accounted(emptyList(), mapOf(Fields.numReadonlySigned to ROLE_REASON))
+    is SolanaSignedField.ReadonlyUnsigned -> Accounted(emptyList(), mapOf(Fields.numReadonlyUnsigned to ROLE_REASON))
     is SolanaSignedField.AccountKeys -> keysAccounted(field, chain)
-    is SolanaSignedField.RecentBlockhash -> {
-        val row = ReviewRow("Recent Blockhash", DisplayValue.Text(Base58.encode(field.hash)), Fields.recentBlockhash)
-        Accounted(listOf(row), setOf(Fields.recentBlockhash))
-    }
-    is SolanaSignedField.Instruction -> {
-        val decodedPaths = instructionPaths(field.decoded)
-        Accounted(instructionRows(field.decoded, chain), decodedPaths, instructionExclusions(decodedPaths))
-    }
-    is SolanaSignedField.Lookup ->
-        Accounted(emptyList(), setOf(Fields.addressTableLookups), mapOf(Fields.addressTableLookups to LOOKUP_REASON))
+    is SolanaSignedField.RecentBlockhash ->
+        Accounted(listOf(ReviewRow("Recent Blockhash", DisplayValue.Text(Base58.encode(field.hash)), Fields.recentBlockhash)))
+    is SolanaSignedField.Instruction -> Accounted(instructionRows(field.decoded, chain), instructionExclusions(field.paths))
+    is SolanaSignedField.Lookup -> Accounted(emptyList(), mapOf(Fields.addressTableLookups to LOOKUP_REASON))
 }
 
 /**
@@ -550,11 +543,6 @@ private fun SolanaRequestReview.keysAccounted(field: SolanaSignedField.AccountKe
             add(accountRow(if (it is SolanaMessageAccount.Lookup) "Unused Lookup Account" else "Unused Account", chain, it, Fields.unusedAccount))
         }
     }
-    val decoded: Set<FieldPath> = buildSet {
-        addAll(listOf(Fields.feePayer, Fields.accountKeys, Fields.writable, Fields.programIndex, Fields.accountIndices))
-        if (others.isNotEmpty()) add(Fields.otherSigner)
-        if (unused.isNotEmpty()) addAll(listOf(Fields.unusedAccount, Fields.unusedWritable))
-    }
     val excluded: Map<FieldPath, String> = buildMap {
         put(Fields.accountKeys, KEY_ORDER_REASON)
         put(Fields.programIndex, KEY_ORDER_REASON)
@@ -562,21 +550,16 @@ private fun SolanaRequestReview.keysAccounted(field: SolanaSignedField.AccountKe
         put(Fields.writable, ROLE_REASON)
         if (unused.isNotEmpty()) put(Fields.unusedWritable, UNUSED_REASON)
     }
-    return Accounted(rows, decoded, excluded)
+    return Accounted(rows, excluded)
 }
 
 /** The part of an off-chain message: its other signers, its application domain, its format and its text. Each one is shown, so none is excluded. */
 private fun SolanaRequestReview.offchainAccounted(offchain: SolanaOffchainMessage, chain: ChainId): Accounted {
-    val others = offchainOtherSigners(offchain.signers)
     // The other signers come first, as the review has always shown them, then the application domain, the format and the message.
     val fields = offchain.signedFields()
     val rows: List<ReviewRow> = fields.filterIsInstance<SolanaOffchainField.Signers>().flatMap { offchainRows(it, chain) } +
         fields.filterNot { it is SolanaOffchainField.Signers }.flatMap { offchainRows(it, chain) }
-    val decoded: Set<FieldPath> = buildSet {
-        addAll(listOf(Fields.applicationDomain, Fields.format, Fields.text))
-        if (others.isNotEmpty()) add(Fields.otherSigner)
-    }
-    return Accounted(rows, decoded)
+    return Accounted(rows)
 }
 
 /** The rows that one off-chain field shows: each other signer, or the application domain, the format or the message. */
@@ -602,49 +585,6 @@ private fun instructionExclusions(decodedPaths: Set<FieldPath>): Map<FieldPath, 
 private const val DECIMALS_REASON =
     "the amount row (Token Transfer, Token Approval or Token Burn) shows the amount in the decimal places the instruction names: " +
         "a known token by its symbol, an unknown token in brackets"
-
-/** The paths one decoded instruction carries: its program, its kind, and each field of its shape. */
-internal fun instructionPaths(instruction: SolanaInstruction): Set<FieldPath> = buildSet {
-    add(Fields.program)
-    if (instruction !is SolanaInstruction.Raw) add(Fields.instructionKind)
-    when (instruction) {
-        is SolanaInstruction.SystemTransfer -> addAll(listOf(Fields.from, Fields.to, Fields.lamports))
-        is SolanaInstruction.TokenTransfer -> addAll(listOf(Fields.source, Fields.destination, Fields.authority, Fields.amount))
-        is SolanaInstruction.TokenTransferChecked ->
-            addAll(listOf(Fields.source, Fields.mint, Fields.destination, Fields.authority, Fields.amount, Fields.decimals))
-        is SolanaInstruction.AssociatedTokenCreate ->
-            addAll(listOf(Fields.payer, Fields.account, Fields.owner, Fields.mint, Fields.idempotent, Fields.createPrograms))
-        is SolanaInstruction.SetComputeUnitLimit -> add(Fields.units)
-        is SolanaInstruction.SetComputeUnitPrice -> add(Fields.microLamports)
-        is SolanaInstruction.SetHeapSize -> add(Fields.heapBytes)
-        is SolanaInstruction.SetAccountDataLimit -> add(Fields.dataLimitBytes)
-        is SolanaInstruction.AdvanceNonce -> addAll(listOf(Fields.nonceAccount, Fields.authority, Fields.sysvar))
-        is SolanaInstruction.CreateNonceAccount -> {
-            addAll(listOf(Fields.funder, Fields.account, Fields.lamports, Fields.authority, Fields.sysvar))
-            if (instruction.seed != null) addAll(listOf(Fields.seedBase, Fields.seedText))
-        }
-        is SolanaInstruction.TokenApprove -> {
-            addAll(listOf(Fields.source, Fields.delegate, Fields.owner, Fields.amount))
-            if (instruction.mint != null) add(Fields.mint)
-            if (instruction.decimals != null) add(Fields.decimals)
-        }
-        is SolanaInstruction.TokenSetAuthority ->
-            addAll(listOf(Fields.account, Fields.authorityType, Fields.newAuthority, Fields.authority))
-        is SolanaInstruction.TokenCloseAccount -> addAll(listOf(Fields.account, Fields.destination, Fields.owner))
-        is SolanaInstruction.TokenBurn -> {
-            addAll(listOf(Fields.account, Fields.mint, Fields.authority, Fields.amount))
-            if (instruction.decimals != null) add(Fields.decimals)
-        }
-        is SolanaInstruction.SystemCreateAccount -> addAll(listOf(Fields.funder, Fields.account, Fields.lamports, Fields.space, Fields.owner))
-        is SolanaInstruction.SystemAssign -> addAll(listOf(Fields.account, Fields.owner))
-        is SolanaInstruction.WithdrawNonce -> addAll(listOf(Fields.nonceAccount, Fields.to, Fields.authority, Fields.lamports, Fields.sysvar))
-        is SolanaInstruction.AuthorizeNonce -> addAll(listOf(Fields.nonceAccount, Fields.newAuthority, Fields.authority))
-        is SolanaInstruction.Raw -> {
-            add(Fields.data)
-            if (instruction.accounts.isNotEmpty()) add(Fields.accounts)
-        }
-    }
-}
 
 /**
  * The reason for the header counts, the account roles and the writable flags. They decide only whether an account may be written. The

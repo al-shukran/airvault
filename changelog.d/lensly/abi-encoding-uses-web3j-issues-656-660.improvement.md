@@ -1,0 +1,1 @@
+Lensly now builds the call data it checks before signing with the web3j library's ABI encoder, and refuses a registry entry whose arguments use a fixed-length array of strings, bytes, arrays or tuples, or a fixed-length array or tuple of more than 32 items. No published registry entry uses those shapes.

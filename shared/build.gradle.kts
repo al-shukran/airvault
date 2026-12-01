@@ -199,6 +199,8 @@ dependencies {
 
     // Test fixtures are used from the app's unit tests, so their API types are api here.
     testFixturesApi(libs.androidx.compose.ui.test.junit4)
+    // MemoryKeystore is a VaultKeys, which :vault declares (FS-655: no :shared main code can name the vault's own key calls).
+    testFixturesApi(project(":vault"))
     testFixturesImplementation(libs.roborazzi.core)
     testFixturesImplementation(libs.roborazzi.compose)
 }

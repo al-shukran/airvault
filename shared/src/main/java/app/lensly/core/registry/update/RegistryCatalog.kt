@@ -1,7 +1,7 @@
 package app.lensly.core.registry.update
 
 import app.lensly.core.registry.Registry
-import app.lensly.core.vault.KeystoreBackend
+import app.lensly.core.vault.RegistryKeys
 import java.io.File
 
 /**
@@ -13,7 +13,7 @@ class RegistryCatalog(
     private val baked: Registry,
     private val dir: File,
     private val trustedKeys: List<TrustedKey>,
-    private val keystore: KeystoreBackend,
+    private val keystore: RegistryKeys,
 ) {
     private var merged: Registry = load()
 

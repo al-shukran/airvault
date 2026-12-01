@@ -270,7 +270,7 @@ class VaultPromotionTest {
     fun aFailedCommitRefusesTheUnlockAndChangesNothing() {
         var armed = false
         var saves = 0
-        val failing = object : KeystoreBackend by keys {
+        val failing = object : VaultKeys by keys {
             override fun createFailureMacKey(seq: Long): SecretKey {
                 // The first save is the counted try. The second is the commit's, which fails.
                 if (armed && ++saves >= 2) throw VaultException("The Keystore refused the key.")
@@ -444,7 +444,7 @@ class VaultPromotionTest {
     fun aKillBetweenTheMarkerAndTheNewUnlockFileLeavesTheOldVaultAndTheNextUnlockRemovesTheMarker() {
         var armed = false
         var saves = 0
-        val dying = object : KeystoreBackend by keys {
+        val dying = object : VaultKeys by keys {
             override fun createFailureMacKey(seq: Long): SecretKey {
                 // The first save is the counted try. The second is the commit's, which the process does not survive.
                 if (armed && ++saves >= 2) throw Killed()
@@ -485,7 +485,7 @@ class VaultPromotionTest {
     fun aKillAfterTheStateNamesTheNewUnlockFileAndBeforeTheOldOneIsOverwrittenIsRolledForwardByTheNextUnlock() {
         var armed = false
         var saves = 0
-        val dying = object : KeystoreBackend by keys {
+        val dying = object : VaultKeys by keys {
             override fun createFailureMacKey(seq: Long): SecretKey {
                 if (armed) saves++
                 return keys.createFailureMacKey(seq)
@@ -554,7 +554,7 @@ class VaultPromotionTest {
     fun thePromotionFolderIsSyncedAfterTheStateNamesTheNewFileAndBeforeTheOldFileIsOverwritten() {
         val (_, decoy) = setUpForPromotion()
         val events = mutableListOf<String>()
-        val recording = object : KeystoreBackend by keys {
+        val recording = object : VaultKeys by keys {
             override fun deleteFailureMacKeysExcept(keepSeq: Long?) {
                 events += "state saved"
                 keys.deleteFailureMacKeysExcept(keepSeq)
@@ -859,7 +859,7 @@ class VaultPromotionTest {
 
         // The process dies as the second wallet folder of the old vault is released. Unused slots are released too, in any order.
         var armed = false
-        val dying = object : KeystoreBackend by keys {
+        val dying = object : VaultKeys by keys {
             override fun deleteFolderKey(keyId: String) {
                 val before = wallets.count { ownsWallet(keys, layout, realKey, it) }
                 keys.deleteFolderKey(keyId)
