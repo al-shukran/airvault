@@ -175,3 +175,13 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 ### Status
 
 Proved. POST-1 to POST-4 hold for every input, lists of any length and any ids, and the eight step harnesses report VERIFICATION SUCCESSFUL; POST-5 and POST-6 hold for the router ledger for every log, by the router harnesses and the induction in Verification Method. Property 1 is COMPILED for exactly one step per action (`Step.Batch.each`, `Step.Line`), and POST-1 is PROVED (at least one line or warning per call). Property 2's rule is proved for the island, with the waiver for warnings with no line, and its registration and read marking in the ledger are COMPILED. Property 3 is proved for the island's rule (POST-5 and POST-6), and every router op is appended by `StepCall.apply` into the island's log (`RouterLog`), whose helpers are private to `StepCall` (COMPILED); the command-to-effect table is TRUSTED as a model of the Uniswap contracts (#2139 tracks proving it). Property 4 is proved for the island, and the unreadable line is COMPILED (INV-1). The `kani` step of CI reruns the proofs on every change to `islands/`, except the harnesses that `islands/kani-nightly.txt` lists, which run nightly in `kani-full`.
+
+#### Known Gaps
+
+These open issues name parts of #660 that the Status above does not yet cover:
+
+- #2314: parts of properties 2 and 3 rest on trusted or tested code (the describers, the command-to-effect table, the JNI layer), so "Proved" holds for the island's rules and the COMPILED wiring, not for those parts.
+- #2315: a value counted as shown is not checked against the text that shows it, so a row or warning need not identify its value.
+- #2316: the LEFTOVER proof (`leftover_is_exactly_a_present_entry`) covers `report_of`, not the shipped `report` that calls it.
+- #2317: the flat router parsers are proved to refuse malformed shapes; their well-formed path has no proof of its own.
+- #2319 (FS-655), which blocks #2139: the vault-edge build check skips resolvable configurations.
