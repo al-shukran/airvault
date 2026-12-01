@@ -40,7 +40,7 @@ class WipeGestureTest {
     private val keys = MemoryKeystore()
     private lateinit var prefs: SharedPreferences
     private lateinit var vault: Vault
-    private lateinit var holder: VaultHolder
+    private lateinit var gate: VaultGate
     private lateinit var gestures: EntryGestureHolder
 
     @Before
@@ -48,7 +48,7 @@ class WipeGestureTest {
         prefs = RuntimeEnvironment.getApplication().getSharedPreferences(EntryGestureStore.FILE, Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
         vault = Vault(VaultLayout(File(tmp.root, "vault")), keys, clock, KDF)
-        holder = VaultHolder(vault)
+        gate = VaultGate(vault)
         gestures = EntryGestureHolder(EntryGestureStore(prefs))
     }
 
@@ -60,7 +60,7 @@ class WipeGestureTest {
         assertTrue(gestures.save(EntryGesture.PINCH_TRIPLE_TAP))
         adopt(real)
 
-        assertEquals(ShredOutcome.ERASED, WipeVaultPorts(holder, gestures).erase())
+        assertEquals(ShredOutcome.ERASED, WipeVaultPorts(gate, gestures).erase())
 
         assertEquals(EntryGesture.DEFAULT, gestures.current)
         assertEquals(EntryGesture.DEFAULT, EntryGestureStore(prefs).load())
@@ -77,7 +77,7 @@ class WipeGestureTest {
         adopt(real)
         val refusingGestures = EntryGestureHolder(EntryGestureStore(RemovalRefusingPrefs(prefs)))
 
-        assertEquals(ShredOutcome.UNAVAILABLE, WipeVaultPorts(holder, refusingGestures).erase())
+        assertEquals(ShredOutcome.UNAVAILABLE, WipeVaultPorts(gate, refusingGestures).erase())
 
         assertFalse(vault.exists())
         assertEquals(EntryGesture.PINCH_TRIPLE_TAP, refusingGestures.current)
@@ -133,7 +133,7 @@ class WipeGestureTest {
     }
 
     private fun adopt(session: VaultSession) {
-        assertTrue(holder.adopt(session, holder.unlockEpoch()))
+        assertTrue(gate.adopt(session, gate.unlockEpoch()))
     }
 
     /** Preferences that refuse to commit a removal, as storage that cannot be written does. Reads and other writes pass. */

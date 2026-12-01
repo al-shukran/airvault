@@ -10,7 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.ui.flow.BiometricEnableAppPorts
 import app.lensly.ui.navigation.GateOutcome
 import app.lensly.ui.navigation.GateRoutes
@@ -39,10 +39,10 @@ import kotlinx.coroutines.launch
  * Lumio's first-run screens, I1 to I10, inside the hidden area. They run before the vault exists: the App Password step creates it, and the
  * duress, device and pair steps follow. [home] is where the owner lands when the pair step is left. Lensly's hidden area does not register these.
  */
-internal fun NavGraphBuilder.firstRunRoutes(navController: NavHostController, holder: VaultHolder, draft: PairDraft, home: String) {
+internal fun NavGraphBuilder.firstRunRoutes(navController: NavHostController, gate: VaultGate, draft: PairDraft, home: String) {
     firstRunScreen(FirstRunStep.Welcome) {
         FirstRunIntro(
-            onLeave = { leaveHidden(navController, holder) },
+            onLeave = { leaveHidden(navController, gate) },
             onNotice = { navController.navigate(FirstRunStep.Notice.route) },
         )
     }
@@ -87,7 +87,7 @@ internal fun NavGraphBuilder.firstRunRoutes(navController: NavHostController, ho
                 if (problem != null) return@submit
                 busy = true
                 scope.launch {
-                    val outcome = createFirstVault(holder, password.toCharArray())
+                    val outcome = createFirstVault(gate, password.toCharArray())
                     busy = false
                     when (outcome) {
                         // A vault is already on disk, so the gate decides where the owner goes.
@@ -100,7 +100,7 @@ internal fun NavGraphBuilder.firstRunRoutes(navController: NavHostController, ho
                             password = ""
                             repeat = ""
                         }
-                        GateOutcome.Erased -> leaveHidden(navController, holder)
+                        GateOutcome.Erased -> leaveHidden(navController, gate)
                         else -> navController.openHidden(GateRoutes.UNAVAILABLE)
                     }
                 }
@@ -108,16 +108,16 @@ internal fun NavGraphBuilder.firstRunRoutes(navController: NavHostController, ho
         )
     }
     firstRunScreen(FirstRunStep.Duress) {
-        BackHandler { leaveHidden(navController, holder) }
+        BackHandler { leaveHidden(navController, gate) }
         DuressScreen(
             onSetUp = { navController.navigate(FirstRunStep.DuressPassword.route) },
             onMaybeLater = { navController.navigate(FirstRunStep.DeviceProtection.route) },
         )
     }
-    firstRunScreen(FirstRunStep.DuressPassword) { DuressPasswordStep(navController, holder) }
+    firstRunScreen(FirstRunStep.DuressPassword) { DuressPasswordStep(navController, gate) }
     firstRunScreen(FirstRunStep.DeviceProtection) {
-        BackHandler { leaveHidden(navController, holder) }
-        DeviceProtectionStep(holder = holder, onDone = { openPairStep(navController, home) })
+        BackHandler { leaveHidden(navController, gate) }
+        DeviceProtectionStep(gate = gate, onDone = { openPairStep(navController, home) })
     }
     // The scan of Lensly's code is the last step. System back leaves it for Home, so an owner with no Lensly at hand is never held here.
     firstRunScreen(FirstRunStep.Pair) {
@@ -136,7 +136,7 @@ internal fun openPairStep(navController: NavHostController, home: String) {
  * that is set goes on to I9, and Back returns to the question. A password that opens the real vault stays on the page with its words.
  */
 @Composable
-private fun DuressPasswordStep(navController: NavHostController, holder: VaultHolder) {
+private fun DuressPasswordStep(navController: NavHostController, gate: VaultGate) {
     val scope = rememberCoroutineScope()
     var password by remember { mutableStateOf("") }
     var repeat by remember { mutableStateOf("") }
@@ -165,7 +165,7 @@ private fun DuressPasswordStep(navController: NavHostController, holder: VaultHo
             if (busy) return@submit
             busy = true
             scope.launch {
-                val outcome = setLumioDuressPassword(holder, current = null, password = password, repeat = repeat)
+                val outcome = setLumioDuressPassword(gate, current = null, password = password, repeat = repeat)
                 busy = false
                 when (outcome) {
                     PasswordChange.Changed -> navController.navigate(FirstRunStep.DeviceProtection.route)
@@ -182,8 +182,8 @@ private fun DuressPasswordStep(navController: NavHostController, holder: VaultHo
  * Creates the vault as the shared App Password screen does, or returns null when a vault, or what is left of one, is already on disk. An
  * earlier try may have made it: a rotation recreates this screen while the first try still runs. The vault is never made twice.
  */
-internal suspend fun createFirstVault(holder: VaultHolder, password: CharArray): GateOutcome? = try {
-    createVault(holder, password)
+internal suspend fun createFirstVault(gate: VaultGate, password: CharArray): GateOutcome? = try {
+    createVault(gate, password)
 } catch (e: IllegalStateException) {
     null
 }
@@ -193,16 +193,16 @@ internal suspend fun createFirstVault(holder: VaultHolder, password: CharArray):
  * the page with no error. Not Now goes on. Without a strong biometric on the phone, Enable is off.
  */
 @Composable
-private fun DeviceProtectionStep(holder: VaultHolder, onDone: () -> Unit) {
+private fun DeviceProtectionStep(gate: VaultGate, onDone: () -> Unit) {
     val biometric = (LocalContext.current.applicationContext as LumioApp).biometricUnlock
     val scope = rememberCoroutineScope()
     var asking by remember { mutableStateOf(false) }
     val available = remember { biometric.canEnable() }
-    val ports = remember { DeviceProtectionPorts(BiometricEnableAppPorts(holder, biometric), holder) }
+    val ports = remember { DeviceProtectionPorts(BiometricEnableAppPorts(gate, biometric), gate) }
     DeviceProtectionScreen(
         available = available,
         onEnable = submit@{
-            val session = holder.openSession()
+            val session = gate.openSession()
             if (asking || !available || session == null) return@submit
             asking = true
             scope.launch {

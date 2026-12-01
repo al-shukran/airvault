@@ -7,7 +7,7 @@ import app.lensly.ui.home.HomeReadiness
 class WalletListing(val wallets: List<WalletMeta>, val profiles: Map<String, WalletProfile>, val accounts: Map<String, Int>)
 
 /**
- * The reads that Home, the Wallets list and an App show, kept for one open session. [VaultHolder] makes one when a session opens and
+ * The reads that Home, the Wallets list and an App show, kept for one open session. [VaultGate] makes one when a session opens and
  * wipes it on lock, so a read never outlives its session. Each wallet read is kept with the write count it was taken at, and it is used
  * only while that count still holds. A change to a wallet, an account or a Review Record moves the count, so the next visit reads again.
  * The readiness tiles are kept too, and every visit reads them again, so a visit shows the last tiles at once and then any change.
@@ -19,7 +19,7 @@ class SessionReads(private val session: VaultSession) : SessionAttachment {
     /** The Ethereum views by wallet id. Guarded by this. */
     private val ethereum = HashMap<String, Taken<EthereumAccounts>>()
 
-    /** Drops every kept read. [VaultHolder] calls it on lock, so no public view of the vault is held after it. */
+    /** Drops every kept read. [VaultGate] calls it on lock, so no public view of the vault is held after it. */
     override fun wipe() {
         listing = null
         recent = null
@@ -84,4 +84,4 @@ class SessionReads(private val session: VaultSession) : SessionAttachment {
 private class Taken<T>(val writes: Long, val value: T)
 
 /** The reads kept for the open session, or null while the vault is locked. */
-fun VaultHolder.sessionReads(): SessionReads? = sessionAttachment() as? SessionReads
+fun VaultGate.sessionReads(): SessionReads? = sessionAttachment() as? SessionReads

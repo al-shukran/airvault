@@ -58,7 +58,7 @@ import app.lensly.R
 import app.lensly.app.AppNotInstalled
 import app.lensly.app.NoAppsInstalled
 import app.lensly.app.RegistryHolder
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.WalletApp
 import app.lensly.app.WalletKind
 import app.lensly.app.WalletMeta
@@ -140,12 +140,12 @@ internal enum class PairFormat(
  * it needs. When the code is done, Home shows the confirmation and this route goes back to it.
  */
 @Composable
-internal fun PairWalletRoute(navController: NavHostController, holder: VaultHolder, walletId: String?) {
-    val session = holder.openSession()
+internal fun PairWalletRoute(navController: NavHostController, gate: VaultGate, walletId: String?) {
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(HiddenRoute.GATE)
     }
-    val listing = rememberWalletListing(navController, holder, session)
+    val listing = rememberWalletListing(navController, gate, session)
     val haptics = LocalHapticFeedback.current
     // The Wallet Compatibility Registry is read off the main thread, and each wallet's note appears when it arrives.
     val context = LocalContext.current
@@ -179,7 +179,7 @@ internal fun PairWalletRoute(navController: NavHostController, holder: VaultHold
                     .ethereumPairingParts(meta.id, meta.name.ifBlank { DEFAULT_PAIR_NAME })
             }
         },
-        checkPassword = { password -> checkAppPassword(holder, password) },
+        checkPassword = { password -> checkAppPassword(gate, password) },
         onUnavailable = { navController.openHidden(HiddenRoute.UNAVAILABLE) },
         onOpenApps = { walletId -> navController.openHidden(HiddenRoute.apps(walletId)) },
         onDone = {

@@ -10,7 +10,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.lensly.app.SessionReads
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.WalletApp
 import app.lensly.app.WalletStore
 import app.lensly.core.vault.FakeClock
@@ -48,19 +48,19 @@ class InstalledAppRoutesTest {
     private val key = ByteArray(32) { (it + 5).toByte() }
     private val words = List(23) { "abandon" } + "art"
     private lateinit var store: WalletStore
-    private lateinit var holder: VaultHolder
+    private lateinit var gate: VaultGate
 
     @Before
     fun openVault() {
         val session = VaultSession(VaultLayout(tmp.root), keys, key.copyOf())
         store = WalletStore(session)
-        holder = VaultHolder(Vault(VaultLayout(tmp.root), keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))) { SessionReads(it) }
-        assertTrue(holder.adopt(session, holder.unlockEpoch()))
+        gate = VaultGate(Vault(VaultLayout(tmp.root), keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))) { SessionReads(it) }
+        assertTrue(gate.adopt(session, gate.unlockEpoch()))
     }
 
     @After
     fun lockVault() {
-        holder.lock()
+        gate.lock()
     }
 
     @Test
@@ -142,7 +142,7 @@ class InstalledAppRoutesTest {
             val controller = remember { nav }
             NavHost(navController = controller, startDestination = LenslyRoute.CAMERA) {
                 composable(LenslyRoute.CAMERA) {}
-                hiddenGraph(controller, holder)
+                hiddenGraph(controller, gate)
             }
         }
         compose.runOnUiThread { nav.navigate(route) }

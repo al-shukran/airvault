@@ -14,7 +14,7 @@ import app.airvault.core.islands.ResponseAcceptance
 import app.airvault.core.islands.Verdict
 import app.airvault.core.model.AccountId
 import app.lensly.app.export.PairingPayload
-import app.lensly.app.vaultHolder
+import app.lensly.app.vaultGate
 import app.lumio.btc.networkId
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
@@ -139,7 +139,7 @@ internal object DebugDemoData {
         val target = screen ?: return
         if (!enabled || request == 0) return
         val app = LocalContext.current.applicationContext as LumioApp
-        val holder = LocalContext.current.vaultHolder()
+        val gate = LocalContext.current.vaultGate()
         val entry by controller.currentBackStackEntryAsState()
         val atHome = entry?.destination?.route in LumioRoute.TAB_ROOTS
         val opened = remember(request) { booleanArrayOf(false) }
@@ -147,15 +147,15 @@ internal object DebugDemoData {
             if (!atHome || opened[0]) return@LaunchedEffect
             opened[0] = true
             selection.mode = target.mode
-            val context = withContext(Dispatchers.IO) { contextOf(app, holder, target.mode) } ?: return@LaunchedEffect
+            val context = withContext(Dispatchers.IO) { contextOf(app, gate, target.mode) } ?: return@LaunchedEffect
             controller.navigate(target.route(context)) { launchSingleTop = true }
             Log.i(TAG, "opened ${target.id}")
         }
     }
 
     /** What the routes need from the seeded vault. The history of the demo account is read first, so a transaction page has rows to open. */
-    private suspend fun contextOf(app: LumioApp, holder: app.lensly.app.VaultHolder, mode: NetworkMode): DemoContext? {
-        val session = holder.openSession() ?: return null
+    private suspend fun contextOf(app: LumioApp, gate: app.lensly.app.VaultGate, mode: NetworkMode): DemoContext? {
+        val session = gate.openSession() ?: return null
         val wallet = PairedWallets.list(session).firstOrNull { it.name == DemoFixtures.WALLET_NAME } ?: return null
         val chain = if (mode == NetworkMode.TESTNET) DemoFixtures.MONAD_TESTNET else DemoFixtures.ETHEREUM
         val evm = wallet.evmAccounts.map { AccountId.of(Networks.evm(chain), it.address) }

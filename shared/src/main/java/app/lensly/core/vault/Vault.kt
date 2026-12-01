@@ -1,10 +1,7 @@
 package app.lensly.core.vault
 
 import android.content.Context
-import android.os.Build
 import android.provider.Settings
-import android.security.keystore.KeyPermanentlyInvalidatedException
-import android.security.keystore.UserNotAuthenticatedException
 import app.lensly.shared.BuildConfig
 import app.lensly.ui.camera.PhotoStore
 import app.lensly.ui.isEmulator
@@ -105,46 +102,11 @@ sealed interface DuressResult {
     data object Failed : DuressResult
 }
 
-/** What the device's Keystore provides for the vault key. */
-data class DeviceSecurity(val strongBox: Boolean, val hardwareBacked: Boolean)
-
-/** The vault's stored state is damaged, or its hardware key can no longer unwrap the vault key. */
-open class VaultException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
-
-/**
- * The hardware key needs a fresh device authentication, and the owner did not give one. The vault asks first, so a caller sees
- * this only after a cancel.
- */
-class VaultAuthRequiredException(message: String, cause: Throwable? = null) : VaultException(message, cause)
-
-/** Android deleted the hardware key, because the screen lock was removed or changed. The vault cannot be opened any more. */
-class VaultKeyInvalidatedException(message: String, cause: Throwable? = null) : VaultException(message, cause)
-
 /** What the promotion marker records for a `unlock.bin`: nothing pending, a promotion pending, or one pending and claimed. */
 private enum class PromotionMarker { NONE, PENDING, CLAIMED }
 
 /** The promotion's new `unlock.bin` could not be put in place after the state named it. The next unlock does it (see [Vault.recoverPromotionLocked]). */
 private class PromotionUnfinishedException(cause: Throwable) : VaultException("The promoted vault key file is not in place yet.", cause)
-
-/** The error for a Keystore refusal: a missing device authentication, a lost key, or any other failure. */
-internal fun keystoreFailure(message: String, e: GeneralSecurityException): VaultException = when (e) {
-    is UserNotAuthenticatedException -> VaultAuthRequiredException(message, e)
-    is KeyPermanentlyInvalidatedException -> VaultKeyInvalidatedException(message, e)
-    else -> VaultException(message, e)
-}
-
-/** What the gate says for a vault in another format. It names no secret. */
-const val VAULT_FORMAT_CHANGED = "The vault format changed. Restore your wallets from their seed phrases."
-
-/** What the gate says for vault files without a whole vault. It names no secret. */
-const val VAULT_DAMAGED =
-    "The vault files are incomplete, so this device cannot open or create a vault. Clear the app's data to start again."
-
-/**
- * `unlock.bin` is in another format than this build reads. It cannot be verified, so an unlock erases the vault, and nothing is migrated: the
- * owner restores the wallets from their seed phrases into a new vault.
- */
-class VaultFormatChangedException : VaultException(VAULT_FORMAT_CHANGED)
 
 /**
  * The App Password vault, and its optional Duress Password.
@@ -2163,17 +2125,6 @@ private fun bootCountOf(context: Context): Int? = try {
 }
 
 /**
- * True on an emulator, through the same check the secure-window rule uses. JVM tests have no device values, so a
- * missing one counts as a real device.
- */
-internal fun deviceIsEmulator(): Boolean {
-    val hardware = Build.HARDWARE ?: return false
-    val product = Build.PRODUCT ?: return false
-    val fingerprint = Build.FINGERPRINT ?: return false
-    return isEmulator(hardware, product, fingerprint)
-}
-
-/**
  * Deletes a vault: its Keystore keys first (through [deleteKeys]), then every file under its root and its photos folder, each overwritten
  * and synced before it is deleted. Without the keys the wrapped vault key and every wallet key are unrecoverable even if some file survives.
  * The files go even when [deleteKeys] throws, so a key that cannot be deleted never leaves the vault on disk.
@@ -2508,22 +2459,6 @@ private fun writeRandomTwin(source: File, target: File) {
 }
 
 /**
- * Shreds the files of the other side's photo folder that the folder of [side] holds no file of the same name for. The cover saves every
- * photo twice under one name, so a vault that never had a Duress Password holds a twin of each of its photos. After a promotion the old
- * vault's folder is the twin folder, and a file there without a twin was deleted from the promoted vault's gallery, which a never-promoted
- * vault does not show. The rest stay: no key opens them. The listing runs on the thread that seals the cover's photos (see
- * [PhotoStore.whileNoSaveRuns]), so a photo saved meanwhile keeps its twin and a file half written is not listed. The shredding runs after it.
- */
-internal fun shredTwinlessPhotos(layout: VaultLayout, side: Int, shred: (File) -> Unit = ::shredPhotoFile) {
-    val twinless = PhotoStore.whileNoSaveRuns {
-        val kept = layout.photoDir(side).list().orEmpty().toSet()
-        layout.photoDir(1 - side).listFiles().orEmpty().filter { it.name !in kept }
-    }
-    // Outside the sealer: a new photo has a new name, so none of these files gains a twin, and the vault's lock is not held while a video seals.
-    twinless.forEach(shred)
-}
-
-/**
  * Shreds the temp files that a kill left in the two photo folders, and every photo file that has no file of the same name in the other
  * folder: the cover saves each photo twice and the gallery deletes both, so a file alone is what a kill between the two steps left, and
  * it must not show that a Duress Password was set or keep a deleted photo readable. Runs on the sealer, so no save is half way.
@@ -2536,7 +2471,7 @@ private fun repairPhotoFolders(layout: VaultLayout) {
     }
 }
 
-private fun shredPhotoFile(file: File) {
+internal fun shredPhotoFile(file: File) {
     overwriteFiles(file)
     file.deleteRecursively()
 }

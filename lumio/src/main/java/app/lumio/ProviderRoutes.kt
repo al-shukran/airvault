@@ -11,7 +11,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
 import app.lumio.data.config.saveFailureWords
@@ -44,9 +44,9 @@ private class ProviderState(val row: ProviderRow, val tags: List<String>, val ne
  * way the Data providers page does, once when it opens and again after a change. Each change is written to the open vault's provider settings.
  */
 @Composable
-internal fun ProviderRoute(navController: NavHostController, holder: VaultHolder, id: String, onLock: () -> Unit) {
+internal fun ProviderRoute(navController: NavHostController, gate: VaultGate, id: String, onLock: () -> Unit) {
     val app = LocalContext.current.applicationContext as LumioApp
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }

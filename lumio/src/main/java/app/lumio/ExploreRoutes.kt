@@ -6,7 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.registry.Registry
 import app.lumio.evm.EvmCatalog
 import app.lumio.evm.EvmSettings
@@ -25,10 +25,10 @@ import kotlinx.coroutines.withContext
  * them. The providers are read once, when the tab opens.
  */
 @Composable
-internal fun ExploreRoute(navController: NavHostController, holder: VaultHolder, selection: NetworkSelection, listVersion: Int, onLock: () -> Unit) {
+internal fun ExploreRoute(navController: NavHostController, gate: VaultGate, selection: NetworkSelection, listVersion: Int, onLock: () -> Unit) {
     val app = LocalContext.current.applicationContext as LumioApp
     val vault = app.lumioVault()
-    val session = holder.openSession()
+    val session = gate.openSession()
     val lists by produceState<ProviderLists?>(initialValue = null, vault) {
         if (vault != null) value = withContext(Dispatchers.IO) { readLists(app, vault) }
     }
@@ -37,7 +37,7 @@ internal fun ExploreRoute(navController: NavHostController, holder: VaultHolder,
     }
     val sideRead = rememberSideRead(session, selection)
     val view = rememberWalletsBoard(app, selection.mode, listVersion, ready = sideRead)?.view
-    TabRoute(tab = LumioTab.EXPLORE, navController = navController, holder = holder, selection = selection, listVersion = listVersion, onLock = onLock) {
+    TabRoute(tab = LumioTab.EXPLORE, navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = onLock) {
         // Nothing shows until the owner's side is read, so no chain row and no count of the default side appears first.
         if (!sideRead) return@TabRoute
         val current = lists ?: return@TabRoute

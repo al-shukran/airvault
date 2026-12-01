@@ -28,7 +28,7 @@ import app.lensly.app.AddressBookEntry
 import app.lensly.app.AddressNotes
 import app.lensly.app.EVM_FAMILY
 import app.lensly.app.InternalAccount
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.addressKeyOf
 import app.lensly.app.addressNotesOf
 import app.lensly.app.addressEnds
@@ -179,7 +179,7 @@ private const val BITCOIN_PREFIX_TEST = "tb1"
 @Composable
 internal fun SendRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     walletId: String,
     account: AccountId,
     mode: NetworkMode,
@@ -192,7 +192,7 @@ internal fun SendRoute(
     val transactions = rememberTransactions(app)
     val context = LocalContext.current
     val offline = rememberSendOffline(app)
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }

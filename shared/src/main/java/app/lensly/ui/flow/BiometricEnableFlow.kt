@@ -1,6 +1,6 @@
 package app.lensly.ui.flow
 
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.vault.BiometricUnlock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,7 +43,7 @@ interface BiometricEnablePorts {
  * Key. A wrong password, or one refused during a Failure Delay, changes nothing and shows nothing. It has no Android types.
  */
 class BiometricEnableFlow(private val ports: BiometricEnablePorts) {
-    private val gate = Mutex()
+    private val mutex = Mutex()
     private val current = MutableStateFlow<BiometricEnableStep>(BiometricEnableStep.Password(busy = false))
 
     /** Where the screen is now. */
@@ -52,7 +52,7 @@ class BiometricEnableFlow(private val ports: BiometricEnablePorts) {
     /** The owner typed the App Password. A right one runs the biometric prompt. [password] is zeroed before this returns. */
     suspend fun submitPassword(password: CharArray) {
         try {
-            gate.withLock {
+            mutex.withLock {
                 if (current.value !is BiometricEnableStep.Password) return
                 current.value = BiometricEnableStep.Password(busy = true)
                 current.value = when (ports.checkPassword(password)) {
@@ -73,11 +73,11 @@ class BiometricEnableFlow(private val ports: BiometricEnablePorts) {
  * The app's [BiometricEnablePorts]: the App Password through [checkAppPassword], and the seal of the session that is open. Turning on needs
  * an open session, and [BiometricUnlock.enable] refuses a Duress Password session.
  */
-class BiometricEnableAppPorts(private val holder: VaultHolder, private val biometric: BiometricUnlock) : BiometricEnablePorts {
-    override suspend fun checkPassword(password: CharArray): PasswordCheck = checkAppPassword(holder, password)
+class BiometricEnableAppPorts(private val gate: VaultGate, private val biometric: BiometricUnlock) : BiometricEnablePorts {
+    override suspend fun checkPassword(password: CharArray): PasswordCheck = checkAppPassword(gate, password)
 
     override suspend fun enable(): Boolean {
-        val session = holder.openSession() ?: return false
+        val session = gate.openSession() ?: return false
         return biometric.enable(session)
     }
 }

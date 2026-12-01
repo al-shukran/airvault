@@ -9,7 +9,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.addressKeyOf
 import app.lumio.chains.NativeBalances
 import app.lumio.data.net.NetworkId
@@ -58,12 +58,12 @@ private const val RECENT_ROWS = 3
  * the activity. The board reads the caches when the side or the wallets change, so the tab shows the last read at once.
  */
 @Composable
-internal fun PortfolioTab(navController: NavHostController, holder: VaultHolder, selection: NetworkSelection, listVersion: Int, onLock: () -> Unit) {
+internal fun PortfolioTab(navController: NavHostController, gate: VaultGate, selection: NetworkSelection, listVersion: Int, onLock: () -> Unit) {
     val app = LocalContext.current.applicationContext as LumioApp
     val board = app.lumioVault()?.portfolio
     val mode = selection.mode
     val other = if (mode == NetworkMode.TESTNET) NetworkMode.MAINNET else NetworkMode.TESTNET
-    val wallets = pairedWallets(navController, holder, listVersion)
+    val wallets = pairedWallets(navController, gate, listVersion)
     val display = rememberDisplay(app)
     val transactions = rememberTransactions(app)
     val scope = rememberCoroutineScope()
@@ -101,7 +101,7 @@ internal fun PortfolioTab(navController: NavHostController, holder: VaultHolder,
             familyIcon = { family -> familyIcon(app, family) },
         )
     }
-    TabRoute(tab = LumioTab.PORTFOLIO, navController = navController, holder = holder, selection = selection, listVersion = listVersion, onLock = onLock, sheet = sheet) {
+    TabRoute(tab = LumioTab.PORTFOLIO, navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = onLock, sheet = sheet) {
         PortfolioScreen(
             holdings = board?.holdings,
             filter = filter,
@@ -133,7 +133,7 @@ internal fun PortfolioTab(navController: NavHostController, holder: VaultHolder,
 @Composable
 internal fun ActivityRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     selection: NetworkSelection,
     listVersion: Int,
     coin: WatchedAsset?,
@@ -142,7 +142,7 @@ internal fun ActivityRoute(
     val app = LocalContext.current.applicationContext as LumioApp
     val board = app.lumioVault()?.portfolio
     val mode = selection.mode
-    val wallets = pairedWallets(navController, holder, listVersion)
+    val wallets = pairedWallets(navController, gate, listVersion)
     val display = rememberDisplay(app)
     val transactions = rememberTransactions(app)
     val scope = rememberCoroutineScope()

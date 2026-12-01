@@ -7,7 +7,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.vault.BiometricCrypto
 import app.lensly.core.vault.BiometricUnlock
 import app.lensly.core.vault.CreateResult
@@ -50,7 +50,7 @@ class UnlockBiometricTest {
 
     private lateinit var layout: VaultLayout
     private lateinit var vault: Vault
-    private lateinit var holder: VaultHolder
+    private lateinit var gate: VaultGate
     private lateinit var unlock: BiometricUnlock
     private val biometric = CountingBiometric()
     private lateinit var nav: NavHostController
@@ -61,7 +61,7 @@ class UnlockBiometricTest {
         vault = Vault(layout, MemoryKeystore(), FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
         assertEquals(CreateResult.Created, runBlocking { vault.create(PASSWORD.toCharArray()) })
         unlock = BiometricUnlock(File(layout.root, BiometricUnlock.BLOB_FILE_NAME), biometric)
-        holder = VaultHolder(vault)
+        gate = VaultGate(vault)
     }
 
     private fun turnBiometricOn() {
@@ -77,7 +77,7 @@ class UnlockBiometricTest {
             nav = rememberNavController()
             NavHost(navController = nav, startDestination = LenslyRoute.CAMERA) {
                 composable(LenslyRoute.CAMERA) {}
-                hiddenArea(nav, holder, home = HOME, appName = "Test", biometric = biometricUnlock) { composable(HOME) {} }
+                hiddenArea(nav, gate, home = HOME, appName = "Test", biometric = biometricUnlock) { composable(HOME) {} }
             }
         }
         compose.runOnUiThread { nav.navigate(LenslyRoute.HIDDEN) { launchSingleTop = true } }
@@ -95,7 +95,7 @@ class UnlockBiometricTest {
 
         assertEquals(0, biometric.prompts)
         assertEquals(GateRoutes.UNLOCK, route())
-        assertNull(holder.openSession())
+        assertNull(gate.openSession())
     }
 
     @Test
@@ -107,7 +107,7 @@ class UnlockBiometricTest {
         compose.waitUntil(timeoutMillis = 5_000) { route() == HOME }
 
         assertEquals(1, biometric.prompts)
-        assertEquals(0, assertNotNull(holder.openSession()).side)
+        assertEquals(0, assertNotNull(gate.openSession()).side)
     }
 
     @Test
@@ -121,7 +121,7 @@ class UnlockBiometricTest {
         compose.waitForIdle()
 
         assertEquals(GateRoutes.UNLOCK, route())
-        assertNull(holder.openSession())
+        assertNull(gate.openSession())
     }
 
     @Test
@@ -133,7 +133,7 @@ class UnlockBiometricTest {
 
         assertEquals(0, biometric.prompts)
         assertEquals(GateRoutes.UNLOCK, route())
-        assertNull(holder.openSession())
+        assertNull(gate.openSession())
     }
 
     @Test
@@ -146,7 +146,7 @@ class UnlockBiometricTest {
 
         assertEquals(0, biometric.prompts)
         assertEquals(GateRoutes.UNLOCK, route())
-        assertNull(holder.openSession())
+        assertNull(gate.openSession())
     }
 
     @Test
@@ -161,7 +161,7 @@ class UnlockBiometricTest {
         compose.waitForIdle()
 
         assertEquals(GateRoutes.UNLOCK, route())
-        assertNull(holder.openSession())
+        assertNull(gate.openSession())
         assertEquals(triesBefore, runBlocking { vault.triesBeforeErase() })
     }
 

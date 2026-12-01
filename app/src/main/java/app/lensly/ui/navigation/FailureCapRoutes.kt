@@ -11,7 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.navigation.NavHostController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.vault.FailureCapResult
 import app.lensly.core.vault.FailureDelay
 import app.lensly.core.vault.VaultException
@@ -33,8 +33,8 @@ import kotlinx.coroutines.withContext
  * the hidden area, as after any wipe.
  */
 @Composable
-internal fun FailureCapRoute(navController: NavHostController, holder: VaultHolder) {
-    rememberOpenSession(navController, holder) ?: return
+internal fun FailureCapRoute(navController: NavHostController, gate: VaultGate) {
+    rememberOpenSession(navController, gate) ?: return
     val scope = rememberCoroutineScope()
     val password = remember { PasswordBuffer() }
     var saved by remember { mutableStateOf<FailureCapChoice?>(null) }
@@ -49,11 +49,11 @@ internal fun FailureCapRoute(navController: NavHostController, holder: VaultHold
     val awaitingPassword = (step as? FailureCapStep.Password)?.busy == false
 
     LaunchedEffect(Unit) {
-        saved = readFailureCap(holder)
-        savedErase = readEraseAfter(holder)
+        saved = readFailureCap(gate)
+        savedErase = readEraseAfter(gate)
     }
     // The tries left are read each time the App Password is asked, so the warning counts the wrong tries just made.
-    LaunchedEffect(awaitingPassword) { if (awaitingPassword) triesLeft = holder.triesBeforeErase() }
+    LaunchedEffect(awaitingPassword) { if (awaitingPassword) triesLeft = gate.triesBeforeErase() }
     DisposableEffect(Unit) {
         onDispose { password.clear() }
     }
@@ -106,10 +106,10 @@ internal fun FailureCapRoute(navController: NavHostController, holder: VaultHold
             length = 0
             step = current.copy(busy = true)
             scope.launch {
-                when (saveFailureLimits(holder, entered, current.choice.capMs, current.eraseAfter)) {
+                when (saveFailureLimits(gate, entered, current.choice.capMs, current.eraseAfter)) {
                     FailureCapOutcome.Saved -> navController.popBackStack()
                     FailureCapOutcome.Rejected -> step = current.copy(busy = false)
-                    FailureCapOutcome.Erased -> leaveHidden(navController, holder)
+                    FailureCapOutcome.Erased -> leaveHidden(navController, gate)
                     FailureCapOutcome.Unavailable -> navController.openHidden(HiddenRoute.UNAVAILABLE)
                 }
             }
@@ -143,10 +143,10 @@ internal enum class FailureCapOutcome {
  * Checks the App Password and saves the cap and the erase count in one vault call. NonCancellable, so a check that has started runs
  * to its result, and the vault zeroes [password] on every path.
  */
-internal suspend fun saveFailureLimits(holder: VaultHolder, password: CharArray, capMs: Long?, eraseAfter: Int): FailureCapOutcome =
+internal suspend fun saveFailureLimits(gate: VaultGate, password: CharArray, capMs: Long?, eraseAfter: Int): FailureCapOutcome =
     withContext(NonCancellable) {
         try {
-            when (holder.vault.setFailureLimits(password, capMs, eraseAfter)) {
+            when (gate.vault.setFailureLimits(password, capMs, eraseAfter)) {
                 FailureCapResult.Saved -> FailureCapOutcome.Saved
                 FailureCapResult.Rejected -> FailureCapOutcome.Rejected
                 FailureCapResult.Erased -> FailureCapOutcome.Erased
@@ -157,17 +157,17 @@ internal suspend fun saveFailureLimits(holder: VaultHolder, password: CharArray,
     }
 
 /** The cap in force as a choice. A vault that cannot be read shows Default, and nothing is saved from that reading. */
-internal suspend fun readFailureCap(holder: VaultHolder): FailureCapChoice =
+internal suspend fun readFailureCap(gate: VaultGate): FailureCapChoice =
     try {
-        FailureCapChoice.of(holder.vault.failureDelayCapMs())
+        FailureCapChoice.of(gate.vault.failureDelayCapMs())
     } catch (e: VaultException) {
         FailureCapChoice.DEFAULT
     }
 
 /** The erase count in force, read as [readFailureCap] reads the cap. A vault that cannot be read shows the default. */
-internal suspend fun readEraseAfter(holder: VaultHolder): Int =
+internal suspend fun readEraseAfter(gate: VaultGate): Int =
     try {
-        holder.vault.failureEraseAfter()
+        gate.vault.failureEraseAfter()
     } catch (e: VaultException) {
         FailureDelay.DEFAULT_WIPE_AFTER
     }

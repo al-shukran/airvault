@@ -15,7 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
 import app.airvault.core.model.AccountId
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.algorand.AlgorandAccount
 import app.lensly.ui.components.LenslyScreen
 import app.lensly.ui.components.LumioIsland
@@ -124,13 +124,13 @@ internal fun AlgorandAddAssetScreen(
 @Composable
 internal fun AlgorandAddAssetRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     mode: NetworkMode,
     walletId: String,
     account: AccountId,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }

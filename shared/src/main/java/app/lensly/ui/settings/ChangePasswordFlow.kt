@@ -9,7 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.PasswordForm
 import app.lensly.core.vault.PasswordPolicy
@@ -54,15 +54,15 @@ sealed interface ChangeOutcome {
  * so a change that has started runs to its commit or to its failure. No record is re-encrypted, and an interrupted change leaves one
  * password working. The vault zeroes [password] on every path.
  */
-suspend fun changeAppPassword(holder: VaultHolder, password: CharArray): ChangeOutcome =
+suspend fun changeAppPassword(gate: VaultGate, password: CharArray): ChangeOutcome =
     withContext(NonCancellable) {
-        val session = holder.openSession()
+        val session = gate.openSession()
         if (session == null) {
             password.fill('\u0000')
             return@withContext ChangeOutcome.Locked
         }
         try {
-            when (val result = holder.vault.rekey(session, password)) {
+            when (val result = gate.vault.rekey(session, password)) {
                 CreateResult.Created -> ChangeOutcome.Changed
                 is CreateResult.PolicyRejected -> ChangeOutcome.Refused(result.reason)
                 CreateResult.DeviceUnsupported, CreateResult.BackupAllowed -> ChangeOutcome.Unavailable
@@ -84,7 +84,7 @@ suspend fun changeAppPassword(holder: VaultHolder, password: CharArray): ChangeO
  */
 @Composable
 fun ChangePasswordFlow(
-    holder: VaultHolder,
+    gate: VaultGate,
     copy: ChangeCopy,
     change: suspend (CharArray) -> ChangeOutcome,
     onLeave: () -> Unit,
@@ -137,7 +137,7 @@ fun ChangePasswordFlow(
                     clearEntry()
                     busy = true
                     scope.launch {
-                        val outcome = verifyCurrent(holder, current)
+                        val outcome = verifyCurrent(gate, current)
                         busy = false
                         when (outcome) {
                             ChangeOutcome.Verified -> {
@@ -211,8 +211,8 @@ fun ChangePasswordFlow(
  * Checks the current password through the gate's unlock path. The session it opens only proves the password, so it is
  * closed at once. NonCancellable, so an opened session is always closed, even if the screen left while it was checked.
  */
-private suspend fun verifyCurrent(holder: VaultHolder, password: CharArray): ChangeOutcome =
-    when (checkAppPassword(holder, password)) {
+private suspend fun verifyCurrent(gate: VaultGate, password: CharArray): ChangeOutcome =
+    when (checkAppPassword(gate, password)) {
         PasswordCheck.Accepted -> ChangeOutcome.Verified
         PasswordCheck.Rejected -> ChangeOutcome.Rejected
         PasswordCheck.Unavailable -> ChangeOutcome.Unavailable

@@ -1,6 +1,6 @@
 package app.lensly.ui.flow
 
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.VaultException
 import kotlinx.coroutines.NonCancellable
@@ -16,10 +16,10 @@ import kotlinx.coroutines.withContext
  *
  * The Duress Password is a wrong password here: the check never promotes the Decoy Vault, which only an unlock does.
  */
-suspend fun checkAppPassword(holder: VaultHolder, password: CharArray): PasswordCheck =
+suspend fun checkAppPassword(gate: VaultGate, password: CharArray): PasswordCheck =
     withContext(NonCancellable) {
         try {
-            when (val result = holder.vault.verify(password)) {
+            when (val result = gate.vault.verify(password)) {
                 is UnlockResult.Unlocked -> {
                     result.session.close()
                     PasswordCheck.Accepted
@@ -27,7 +27,7 @@ suspend fun checkAppPassword(holder: VaultHolder, password: CharArray): Password
                 UnlockResult.Rejected -> PasswordCheck.Rejected
                 // The last allowed try erased the vault, so the open session goes with it, as on a wipe.
                 UnlockResult.Erased -> {
-                    holder.lock()
+                    gate.lock()
                     PasswordCheck.Rejected
                 }
             }

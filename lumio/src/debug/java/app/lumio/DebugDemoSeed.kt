@@ -61,8 +61,8 @@ internal object DebugDemoSeed {
     /** The demo vault, open, with its demo wallet paired and its balances read. Returns the wallet's id, or null when the vault is not open. */
     private suspend fun pairDemoWallet(app: LumioApp, mnemonic: String): String? = coroutineScope {
         val vault = debugEmulatorVault(app) ?: return@coroutineScope refused("this device is not an emulator")
-        val holder = app.vaultHolder
-        val epoch = holder.unlockEpoch()
+        val gate = app.vaultGate
+        val epoch = gate.unlockEpoch()
         val started = System.nanoTime()
         // The pairing is decoded while the vault opens, so the two costs overlap. A failure is kept until it is needed.
         val pairing = async(Dispatchers.Default) { runCatching { pairingOf(mnemonic) } }
@@ -76,7 +76,7 @@ internal object DebugDemoSeed {
             // The mockups show the totals, which the owner's default hides.
             if (DebugDemoData.active) DisplaySettingsStore.write(session, DisplaySettings(showTotal = true))
             val saved = PairedWallets.save(session, pairing.await().getOrThrow(), System.currentTimeMillis())
-            if (!holder.adopt(session, epoch)) return@coroutineScope refused("the vault was locked while it was seeded")
+            if (!gate.adopt(session, epoch)) return@coroutineScope refused("the vault was locked while it was seeded")
             // A frame that shows a screen which never loaded keeps its caches empty. The others read the demo balances first.
             if (!DebugDemoData.flag("fresh")) readBalances(app, session)
             DebugDemoData.settle()

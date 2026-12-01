@@ -36,7 +36,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.airvault.core.model.AccountId
 import app.lensly.app.export.PairingPayload
-import app.lensly.app.vaultHolder
+import app.lensly.app.vaultGate
 import app.lensly.ui.camera.EntryGesture
 import app.lensly.ui.navigation.CoverNavHost
 import app.lensly.ui.navigation.HiddenBackdrop
@@ -481,7 +481,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
     val app = LocalContext.current.applicationContext as LumioApp
     val draft = remember { PairDraft().also { it.pairing = DebugDemoData.pairing() } }
     // The side is kept in the vault when the owner picks it, as Settings kept it, so the next open shows the same side.
-    val appHolder = LocalContext.current.vaultHolder()
+    val appHolder = LocalContext.current.vaultGate()
     val scope = rememberCoroutineScope()
     val selection = remember {
         NetworkSelection(store = { next ->
@@ -511,31 +511,31 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
         modifier = modifier,
         navController = controller,
         // The top bar's lock icon clears the pairing draft too, as the Home lock does.
-        lockVault = { navController, holder ->
+        lockVault = { navController, gate ->
             draft.clear()
-            leaveHidden(navController, holder)
+            leaveHidden(navController, gate)
         },
         lockPolicy = lockChoices.settings.policy,
-    ) { navController, holder ->
+    ) { navController, gate ->
         fun lock() {
             draft.clear()
-            leaveHidden(navController, holder)
+            leaveHidden(navController, gate)
         }
         hiddenArea(
             navController,
-            holder,
+            gate,
             home = LumioRoute.HOME,
             appName = "Lumio",
             newVault = FirstRunStep.Welcome.route,
             biometric = app.biometricUnlock,
             gateLook = ClearAirGateLook,
         ) {
-            firstRunRoutes(navController, holder, draft, home = LumioRoute.HOME)
+            firstRunRoutes(navController, gate, draft, home = LumioRoute.HOME)
             lumioComposable(LumioRoute.WALLETS) {
                 LumioBackdrop(selection) {
                     WalletsRoute(
                         navController = navController,
-                        holder = holder,
+                        gate = gate,
                         selection = selection,
                         listVersion = listVersion,
                         onLock = { lock() },
@@ -551,22 +551,22 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                     activity?.finish()
                 }
                 LumioBackdrop(selection) {
-                    HomeRoute(navController = navController, holder = holder, selection = selection, listVersion = listVersion, onLock = { lock() })
+                    HomeRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() })
                 }
             }
             lumioComposable(LumioRoute.WATCHLIST_ADD) {
                 LumioBackdrop(selection) {
-                    WatchlistAddRoute(navController = navController, holder = holder, selection = selection, listVersion = listVersion, onLock = { lock() })
+                    WatchlistAddRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() })
                 }
             }
             lumioComposable(LumioRoute.PORTFOLIO) {
                 LumioBackdrop(selection) {
-                    PortfolioTab(navController = navController, holder = holder, selection = selection, listVersion = listVersion, onLock = { lock() })
+                    PortfolioTab(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() })
                 }
             }
             lumioComposable(LumioRoute.EXPLORE) {
                 LumioBackdrop(selection) {
-                    ExploreRoute(navController = navController, holder = holder, selection = selection, listVersion = listVersion, onLock = { lock() })
+                    ExploreRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() })
                 }
             }
             lumioComposable(
@@ -577,7 +577,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                 LumioBackdrop(selection) {
                     WalletRoute(
                         navController = navController,
-                        holder = holder,
+                        gate = gate,
                         walletId = walletId,
                         selection = selection,
                         listVersion = listVersion,
@@ -597,7 +597,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                 LumioBackdrop(selection) {
                     AccountRoute(
                         navController = navController,
-                        holder = holder,
+                        gate = gate,
                         walletId = walletId,
                         accountId = account,
                         selection = selection,
@@ -610,7 +610,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                 LumioBackdrop(selection) {
                     AssetRoute(
                         navController = navController,
-                        holder = holder,
+                        gate = gate,
                         selection = selection,
                         listVersion = listVersion,
                         walletId = entry.coinWallet(),
@@ -623,7 +623,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                 LumioBackdrop(selection) {
                     AssetRoute(
                         navController = navController,
-                        holder = holder,
+                        gate = gate,
                         selection = selection,
                         listVersion = listVersion,
                         walletId = null,
@@ -636,7 +636,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                 LumioBackdrop(selection) {
                     HoldingsRoute(
                         navController = navController,
-                        holder = holder,
+                        gate = gate,
                         selection = selection,
                         listVersion = listVersion,
                         walletId = entry.coinWallet(),
@@ -647,7 +647,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
             }
             lumioComposable(LumioRoute.TEST_NETWORKS) {
                 LumioBackdrop(selection, testSide = true) {
-                    TestNetworksRoute(navController = navController, holder = holder, onLock = { lock() })
+                    TestNetworksRoute(navController = navController, gate = gate, onLock = { lock() })
                 }
             }
             lumioComposable(
@@ -662,19 +662,19 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                 val account = entry.arguments?.getString(LumioRoute.TX_ACCOUNT_ARG).orEmpty()
                 val txId = entry.arguments?.getString(LumioRoute.TX_ID_ARG).orEmpty()
                 LumioBackdrop(selection) {
-                    TransactionDetailRoute(navController = navController, holder = holder, walletId = walletId, account = account, txId = txId, onLock = { lock() })
+                    TransactionDetailRoute(navController = navController, gate = gate, walletId = walletId, account = account, txId = txId, onLock = { lock() })
                 }
             }
             lumioComposable(LumioRoute.ACTIVITY) {
                 LumioBackdrop(selection) {
-                    ActivityRoute(navController = navController, holder = holder, selection = selection, listVersion = listVersion, coin = null, onLock = { lock() })
+                    ActivityRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, coin = null, onLock = { lock() })
                 }
             }
             lumioComposable(route = LumioRoute.ACTIVITY_COIN, arguments = coinAssetArguments()) { entry ->
                 LumioBackdrop(selection) {
                     ActivityRoute(
                         navController = navController,
-                        holder = holder,
+                        gate = gate,
                         selection = selection,
                         listVersion = listVersion,
                         coin = entry.coinAsset(),
@@ -713,7 +713,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                 LumioBackdrop(selection) {
                     BtcSendRoute(
                         navController = navController,
-                        holder = holder,
+                        gate = gate,
                         walletId = walletId,
                         account = account,
                         mode = selection.mode,
@@ -734,7 +734,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                 LumioBackdrop(selection) {
                     SolanaSendRoute(
                         navController = navController,
-                        holder = holder,
+                        gate = gate,
                         walletId = walletId,
                         accountId = account,
                         mode = selection.mode,
@@ -756,7 +756,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                 LumioBackdrop(selection) {
                     AlgorandSendRoute(
                         navController = navController,
-                        holder = holder,
+                        gate = gate,
                         mode = selection.mode,
                         walletId = walletId,
                         account = account,
@@ -775,7 +775,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                 val walletId = entry.arguments?.getString(LumioRoute.WALLET_ARG).orEmpty()
                 val account = entry.accountId()
                 LumioBackdrop(selection) {
-                    AlgorandAddAssetRoute(navController = navController, holder = holder, mode = selection.mode, walletId = walletId, account = account)
+                    AlgorandAddAssetRoute(navController = navController, gate = gate, mode = selection.mode, walletId = walletId, account = account)
                 }
             }
             lumioComposable(
@@ -792,7 +792,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                 LumioBackdrop(selection) {
                     AlgorandSendRoute(
                         navController = navController,
-                        holder = holder,
+                        gate = gate,
                         mode = selection.mode,
                         walletId = walletId,
                         account = account,
@@ -803,7 +803,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
             }
             settingsRoute(
                 navController = navController,
-                holder = holder,
+                gate = gate,
                 listVersion = listVersion,
                 selection = selection,
                 lockChoices = lockChoices,
@@ -811,26 +811,26 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
             )
             settingsPageRoutes(
                 navController = navController,
-                holder = holder,
+                gate = gate,
                 selection = selection,
                 listVersion = listVersion,
                 onChanged = { listVersion++ },
                 lockChoices = lockChoices,
                 onLock = { lock() },
             )
-            entryGestureRoutes(navController = navController, holder = holder, selection = selection)
-            changePasswordRoutes(navController = navController, holder = holder, selection = selection)
-            duressPasswordRoutes(navController = navController, holder = holder, selection = selection)
-            deviceProtectionRoutes(navController = navController, holder = holder, selection = selection)
+            entryGestureRoutes(navController = navController, gate = gate, selection = selection)
+            changePasswordRoutes(navController = navController, gate = gate, selection = selection)
+            duressPasswordRoutes(navController = navController, gate = gate, selection = selection)
+            deviceProtectionRoutes(navController = navController, gate = gate, selection = selection)
             lumioComposable(LumioRoute.DATA_PROVIDERS) {
-                LumioBackdrop(selection) { DataProvidersRoute(navController = navController, holder = holder, onLock = { lock() }) }
+                LumioBackdrop(selection) { DataProvidersRoute(navController = navController, gate = gate, onLock = { lock() }) }
             }
             lumioComposable(
                 route = LumioRoute.PROVIDER,
                 arguments = listOf(navArgument(LumioRoute.PROVIDER_ARG) { type = NavType.StringType }),
             ) { entry ->
                 val id = entry.arguments?.getString(LumioRoute.PROVIDER_ARG).orEmpty()
-                LumioBackdrop(selection) { ProviderRoute(navController = navController, holder = holder, id = id, onLock = { lock() }) }
+                LumioBackdrop(selection) { ProviderRoute(navController = navController, gate = gate, id = id, onLock = { lock() }) }
             }
             lumioComposable(
                 route = LumioRoute.ARTICLE,
@@ -848,7 +848,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
             ) { entry ->
                 val chainId = entry.arguments?.getLong(LumioRoute.CHAIN_ARG) ?: 0L
                 LumioBackdrop(selection) {
-                    AddTokenRoute(navController = navController, holder = holder, chainId = chainId, selection = selection, onLock = { lock() })
+                    AddTokenRoute(navController = navController, gate = gate, chainId = chainId, selection = selection, onLock = { lock() })
                 }
             }
             lumioComposable(
@@ -856,14 +856,14 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                 arguments = listOf(navArgument(LumioRoute.CHAIN_ARG) { type = NavType.LongType }),
             ) { entry ->
                 val chainId = entry.arguments?.getLong(LumioRoute.CHAIN_ARG) ?: 0L
-                LumioBackdrop(selection) { EvmNetworkRoute(navController = navController, holder = holder, chainId = chainId, onLock = { lock() }) }
+                LumioBackdrop(selection) { EvmNetworkRoute(navController = navController, gate = gate, chainId = chainId, onLock = { lock() }) }
             }
             lumioComposable(
                 route = LumioRoute.ADDRESS_BOOK,
                 arguments = listOf(navArgument(LumioRoute.WALLET_ARG) { type = NavType.StringType }),
             ) { entry ->
                 val walletId = entry.arguments?.getString(LumioRoute.WALLET_ARG).orEmpty()
-                LumioBackdrop(selection) { AddressBookRoute(navController = navController, holder = holder, walletId = walletId, onLock = { lock() }) }
+                LumioBackdrop(selection) { AddressBookRoute(navController = navController, gate = gate, walletId = walletId, onLock = { lock() }) }
             }
             lumioComposable(
                 route = LumioRoute.ASSET,
@@ -879,7 +879,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                 LumioBackdrop(selection) {
                     AssetRoute(
                         navController = navController,
-                        holder = holder,
+                        gate = gate,
                         walletId = walletId,
                         accountId = account,
                         assetKey = assetKey,
@@ -907,7 +907,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                 LumioBackdrop(selection) {
                     SendRoute(
                         navController = navController,
-                        holder = holder,
+                        gate = gate,
                         walletId = walletId,
                         account = account,
                         mode = selection.mode,
@@ -926,7 +926,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                 LumioBackdrop(selection) {
                     PairReviewRoute(
                         navController = navController,
-                        holder = holder,
+                        gate = gate,
                         draft = draft,
                         onChanged = { listVersion++ },
                         onLock = { lock() },
@@ -941,7 +941,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                 LumioBackdrop(selection) {
                     FirstSyncRoute(
                         navController = navController,
-                        holder = holder,
+                        gate = gate,
                         walletId = walletId,
                         mode = selection.mode,
                         onLock = { lock() },

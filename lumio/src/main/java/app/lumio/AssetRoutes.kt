@@ -29,7 +29,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import app.airvault.core.model.ChainId
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.registry.TokenEntry
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
@@ -131,7 +131,7 @@ internal object CoinActivityPreload {
 @Composable
 internal fun AssetRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     selection: NetworkSelection,
     listVersion: Int,
     walletId: String?,
@@ -139,7 +139,7 @@ internal fun AssetRoute(
     onLock: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }
@@ -293,7 +293,7 @@ internal fun rememberRangeChart(
 @Composable
 internal fun HoldingsRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     selection: NetworkSelection,
     listVersion: Int,
     walletId: String,
@@ -301,7 +301,7 @@ internal fun HoldingsRoute(
     onLock: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }

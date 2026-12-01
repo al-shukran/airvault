@@ -1,6 +1,6 @@
 package app.lensly.ui.flow
 
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.WalletStore
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
@@ -28,8 +28,8 @@ class DeleteWalletPortsTest {
 
     private val words = List(23) { "abandon" } + "art"
 
-    /** A session on [keys], and a holder that has it open, as the app has after an unlock. */
-    private fun openHolder(keys: MemoryKeystore): Pair<VaultSession, VaultHolder> {
+    /** A session on [keys], and a gate that has it open, as the app has after an unlock. */
+    private fun openHolder(keys: MemoryKeystore): Pair<VaultSession, VaultGate> {
         val session = VaultSession(VaultLayout(tmp.root), keys, ByteArray(32) { (it + 3).toByte() })
         val vault = Vault(
             VaultLayout(File(tmp.root, "vault")),
@@ -37,17 +37,17 @@ class DeleteWalletPortsTest {
             FakeClock(),
             KdfParams(memoryKiB = 8 * 1024, iterations = 1),
         )
-        return session to VaultHolder(vault).also { it.adopt(session, it.unlockEpoch()) }
+        return session to VaultGate(vault).also { it.adopt(session, it.unlockEpoch()) }
     }
 
     @Test
     fun aDeleteThatFinishesReportsErased() = runBlocking {
         val keys = MemoryKeystore()
-        val (session, holder) = openHolder(keys)
+        val (session, gate) = openHolder(keys)
         val store = WalletStore(session)
         val walletId = newWallet(store, "GONE")
 
-        assertEquals(ShredOutcome.ERASED, DeleteWalletPorts(holder, walletId).erase())
+        assertEquals(ShredOutcome.ERASED, DeleteWalletPorts(gate, walletId).erase())
         assertNull(store.meta(walletId))
         session.close()
     }
@@ -55,13 +55,13 @@ class DeleteWalletPortsTest {
     @Test
     fun aKeystoreFailureReportsErasedWithTheKeyPending() = runBlocking {
         val keys = MemoryKeystore()
-        val (session, holder) = openHolder(keys)
+        val (session, gate) = openHolder(keys)
         val store = WalletStore(session)
         val walletId = newWallet(store, "GONE")
         val kept = newWallet(store, "KEPT")
         keys.failFolderKeyDeletes = true
 
-        assertEquals(ShredOutcome.ERASED_KEY_PENDING, DeleteWalletPorts(holder, walletId).erase())
+        assertEquals(ShredOutcome.ERASED_KEY_PENDING, DeleteWalletPorts(gate, walletId).erase())
         assertNull(store.meta(walletId))
         assertNotNull(store.meta(kept))
         session.close()

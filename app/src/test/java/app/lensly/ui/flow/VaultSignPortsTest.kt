@@ -58,7 +58,7 @@ import app.airvault.chains.algorand.signer.AlgorandRequestCheck
 import app.airvault.chains.algorand.signer.AlgorandRequestParser
 import app.airvault.core.signer.canonicalBytes
 import app.airvault.core.signer.ParseOutcome
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.WalletStore
 import app.lensly.app.installAll
 import app.lensly.app.sign.AppPrepared
@@ -139,9 +139,9 @@ class VaultSignPortsTest {
                 FakeClock(),
                 KdfParams(memoryKiB = 8 * 1024, iterations = 1),
             )
-            val holder = VaultHolder(vault)
-            holder.adopt(session, holder.unlockEpoch())
-            val ports = VaultSignPorts(context, holder) { _, _, _ ->
+            val gate = VaultGate(vault)
+            gate.adopt(session, gate.unlockEpoch())
+            val ports = VaultSignPorts(context, gate) { _, _, _ ->
                 throw GeneralSecurityException("the store failed")
             }
 
@@ -310,23 +310,23 @@ class VaultSignPortsTest {
     /** The sign prompt takes the App Password of the real vault, and refuses its Duress Password, which opens only the decoy. */
     @Test
     fun theSignPromptInTheRealVaultRejectsTheDuressPassword() {
-        val holder = openedHolder(duressVault(), APP)
-        val ports = VaultSignPorts(context, holder)
+        val gate = openedHolder(duressVault(), APP)
+        val ports = VaultSignPorts(context, gate)
 
         assertEquals(PasswordCheck.Accepted, runBlocking { ports.checkPassword(APP.toCharArray()) })
         assertEquals(PasswordCheck.Rejected, runBlocking { ports.checkPassword(DURESS.toCharArray()) })
-        assertNotNull(holder.openSession(), "the real session stays open")
+        assertNotNull(gate.openSession(), "the real session stays open")
     }
 
     /** The sign prompt in a decoy takes the Duress Password, and refuses the real App Password. */
     @Test
     fun theSignPromptInTheDecoyRejectsTheRealAppPassword() {
-        val holder = openedHolder(duressVault(), DURESS)
-        val ports = VaultSignPorts(context, holder)
+        val gate = openedHolder(duressVault(), DURESS)
+        val ports = VaultSignPorts(context, gate)
 
         assertEquals(PasswordCheck.Accepted, runBlocking { ports.checkPassword(DURESS.toCharArray()) })
         assertEquals(PasswordCheck.Rejected, runBlocking { ports.checkPassword(APP.toCharArray()) })
-        assertNotNull(holder.openSession(), "the decoy session stays open")
+        assertNotNull(gate.openSession(), "the decoy session stays open")
     }
 
     /** A real vault with a Duress Password. The App Password opens the real vault, and the Duress Password its decoy. */
@@ -341,12 +341,12 @@ class VaultSignPortsTest {
         return vault
     }
 
-    /** A holder with the session that [password] opens in [vault] adopted, as the gate leaves it. */
-    private fun openedHolder(vault: Vault, password: String): VaultHolder {
+    /** A gate with the session that [password] opens in [vault] adopted, as the gate leaves it. */
+    private fun openedHolder(vault: Vault, password: String): VaultGate {
         val session = runBlocking { (vault.unlock(password.toCharArray()) as UnlockResult.Unlocked).session }
-        val holder = VaultHolder(vault)
-        holder.adopt(session, holder.unlockEpoch())
-        return holder
+        val gate = VaultGate(vault)
+        gate.adopt(session, gate.unlockEpoch())
+        return gate
     }
 
     /** A Bitcoin request is reviewed and signed through the ports, and the frames are the signer's own for the reviewed account. */
@@ -1311,17 +1311,17 @@ class VaultSignPortsTest {
         return session to id
     }
 
-    /** A holder that reads and writes through [session], as the open vault does. */
-    private fun holderOf(session: VaultSession): VaultHolder {
+    /** A gate that reads and writes through [session], as the open vault does. */
+    private fun holderOf(session: VaultSession): VaultGate {
         val vault = Vault(
             VaultLayout(File(tmp.root, "vault")),
             MemoryKeystore(),
             FakeClock(),
             KdfParams(memoryKiB = 8 * 1024, iterations = 1),
         )
-        val holder = VaultHolder(vault)
-        holder.adopt(session, holder.unlockEpoch())
-        return holder
+        val gate = VaultGate(vault)
+        gate.adopt(session, gate.unlockEpoch())
+        return gate
     }
 
     private fun seed(): ByteArray = Mnemonic.of(words).use { it.deriveSeed("") }

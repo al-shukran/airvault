@@ -1,7 +1,7 @@
 package app.lensly.ui.flow
 
 import app.lensly.app.EntryGestureHolder
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.ui.camera.EntryGesture
 
 /**
@@ -9,11 +9,11 @@ import app.lensly.ui.camera.EntryGesture
  * every re-entry does. The gesture is saved outside the vault, so the save needs no open session.
  */
 class EntryGestureChangePorts(
-    private val holder: VaultHolder,
+    private val gate: VaultGate,
     private val gestures: EntryGestureHolder,
 ) : EntryGesturePorts {
 
-    override suspend fun checkPassword(password: CharArray): PasswordCheck = checkAppPassword(holder, password)
+    override suspend fun checkPassword(password: CharArray): PasswordCheck = checkAppPassword(gate, password)
 
     /**
      * Saves [gesture] as the camera's gesture. It is kept outside the vault, since the camera reads it while the vault is locked, when no

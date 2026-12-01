@@ -12,7 +12,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.lensly.app.AppSettings
 import app.lensly.app.DecoyVault
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.vault.Clock
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.DuressResult
@@ -46,7 +46,7 @@ private const val PROMPT = "Enter your Application Password to show the secret."
 private const val WARNING = "Keep It Private"
 
 /**
- * The Show Secret password step, through the real route, its view model and the vault holder, on a real vault. Only an unlock promotes the
+ * The Show Secret password step, through the real route, its view model and the vault gate, on a real vault. Only an unlock promotes the
  * Decoy Vault, so a Duress Password typed here is a wrong try: it is refused, the open session stays, and the key file is not touched.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -63,13 +63,13 @@ class ShowSecretDuressTest {
     private lateinit var layout: VaultLayout
     private val keys = MemoryKeystore()
     private lateinit var vault: Vault
-    private lateinit var holder: VaultHolder
+    private lateinit var gate: VaultGate
     private lateinit var nav: NavHostController
 
     private fun setUp() {
         layout = VaultLayout(File(tmp.root, "vault"))
         vault = Vault(layout, keys, clock, KDF)
-        holder = VaultHolder(vault)
+        gate = VaultGate(vault)
     }
 
     @Test
@@ -80,16 +80,16 @@ class ShowSecretDuressTest {
             val real = unlock(APP)
             val wallet = real.createWallet()
             assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { DecoyVault.populate(it, AppSettings()) })
-            holder.adopt(real, holder.unlockEpoch())
+            gate.adopt(real, gate.unlockEpoch())
             wallet
         }
-        val session = holder.openSession()
+        val session = gate.openSession()
         val keyFile = layout.vaultKey.readBytes()
         showSecret(realWallet)
 
         refused(DURESS)
 
-        assertSame(session, holder.openSession())
+        assertSame(session, gate.openSession())
         assertContentEquals(keyFile, layout.vaultKey.readBytes())
         assertFalse(promotionMarkedIn(layout, keys))
         assertEquals(listOf(realWallet), session!!.listWallets())
@@ -99,7 +99,7 @@ class ShowSecretDuressTest {
         pressDone()
         compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(WARNING).fetchSemanticsNodes().isNotEmpty() }
         assertContentEquals(keyFile, layout.vaultKey.readBytes())
-        holder.lock()
+        gate.lock()
         assertTheLockedScreenGoesToTheGate()
         val reopened = unlock(APP)
         assertEquals(0, reopened.side)
@@ -119,17 +119,17 @@ class ShowSecretDuressTest {
             val promoted = unlock(DURESS)
             val decoy = promoted.listWallets().single()
             assertEquals(DuressResult.Enabled, vault.setDuress(promoted, SECOND.toCharArray()) { DecoyVault.populate(it, AppSettings()) })
-            holder.adopt(promoted, holder.unlockEpoch())
+            gate.adopt(promoted, gate.unlockEpoch())
             decoy to promoted.side
         }
         awaitCleanup()
-        val session = holder.openSession()
+        val session = gate.openSession()
         val keyFile = layout.vaultKey.readBytes()
         showSecret(decoyWallet)
 
         refused(SECOND)
 
-        assertSame(session, holder.openSession())
+        assertSame(session, gate.openSession())
         assertContentEquals(keyFile, layout.vaultKey.readBytes())
         assertFalse(promotionMarkedIn(layout, keys))
         assertEquals(listOf(decoyWallet), session!!.listWallets())
@@ -139,7 +139,7 @@ class ShowSecretDuressTest {
         type(DURESS)
         pressDone()
         compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(WARNING).fetchSemanticsNodes().isNotEmpty() }
-        holder.lock()
+        gate.lock()
         assertTheLockedScreenGoesToTheGate()
         val reopened = unlock(DURESS)
         assertEquals(listOf(decoyWallet), reopened.listWallets())
@@ -151,7 +151,7 @@ class ShowSecretDuressTest {
             LumenTheme {
                 nav = rememberNavController()
                 NavHost(navController = nav, startDestination = "show") {
-                    composable("show") { ShowSecretRoute(nav, holder, walletId) }
+                    composable("show") { ShowSecretRoute(nav, gate, walletId) }
                     // The route a closed session goes to. Without it, a screen that recomposes after the lock throws.
                     composable(HiddenRoute.GATE) {}
                 }

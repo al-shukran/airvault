@@ -33,9 +33,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.entryGestureHolder
-import app.lensly.app.vaultHolder
+import app.lensly.app.vaultGate
 import app.lensly.ui.camera.CameraScreen
 import app.lensly.ui.components.LocalVaultLock
 import kotlinx.coroutines.delay
@@ -65,18 +65,18 @@ fun CoverNavHost(
     debugHiddenRequest: Int = 0,
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
-    lockVault: (NavHostController, VaultHolder) -> Unit = ::leaveHidden,
+    lockVault: (NavHostController, VaultGate) -> Unit = ::leaveHidden,
     lockPolicy: LockPolicy = LockPolicy.LENSLY,
-    hidden: NavGraphBuilder.(NavHostController, VaultHolder) -> Unit,
+    hidden: NavGraphBuilder.(NavHostController, VaultGate) -> Unit,
 ) {
-    val holder = LocalContext.current.vaultHolder()
+    val gate = LocalContext.current.vaultGate()
     val entryGestures = LocalContext.current.entryGestureHolder()
-    ReturnToCameraWhenBackgrounded(navController, holder, lockPolicy)
+    ReturnToCameraWhenBackgrounded(navController, gate, lockPolicy)
     OpenHiddenOnDebugLaunch(navController, debugHiddenRequest)
-    val touchModifier = InactivityLock(navController, holder, lockPolicy)
+    val touchModifier = InactivityLock(navController, gate, lockPolicy)
 
     Box(modifier = modifier.fillMaxSize().then(touchModifier)) {
-        CompositionLocalProvider(LocalVaultLock provides { lockVault(navController, holder) }) {
+        CompositionLocalProvider(LocalVaultLock provides { lockVault(navController, gate) }) {
             NavHost(
                 navController = navController,
                 startDestination = LenslyRoute.CAMERA,
@@ -100,17 +100,17 @@ fun CoverNavHost(
                     // Its gate asks for a vault password before any photo is shown.
                     CompositionLocalProvider(LocalVaultLock provides null) {
                         GalleryGate(
-                            vault = holder.vault,
+                            vault = gate.vault,
                             onBack = { navController.popBackStack() },
                             // The last allowed try erased the vault, so the gallery leaves with the session locked, as after any wipe.
                             onErased = {
-                                holder.lock()
+                                gate.lock()
                                 navController.popBackStack()
                             },
                         )
                     }
                 }
-                hidden(navController, holder)
+                hidden(navController, gate)
             }
         }
     }
@@ -125,7 +125,7 @@ fun CoverNavHost(
 @Composable
 fun InactivityLock(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     policy: LockPolicy = LockPolicy.LENSLY,
     clock: () -> Long = { SystemClock.elapsedRealtime() },
 ): Modifier {
@@ -159,7 +159,7 @@ fun InactivityLock(
         if (!inHidden || enteredAt == NOT_ENTERED || LockRules.idlePaused(policy, launchOpen)) return@LaunchedEffect
         val remaining = LockRules.idleRemainingMs(policy, enteredAt, lastTouch, PickerStop.lastReturnMs, clock())
         if (remaining > 0) delay(remaining)
-        leaveHidden(navController, holder)
+        leaveHidden(navController, gate)
     }
     return Modifier.pointerInput(Unit) {
         awaitEachGesture {
@@ -187,7 +187,7 @@ private fun OpenHiddenOnDebugLaunch(navController: NavHostController, request: I
  * and a stop that an own launch causes never locks.
  */
 @Composable
-fun ReturnToCameraWhenBackgrounded(navController: NavHostController, holder: VaultHolder, policy: LockPolicy = LockPolicy.LENSLY) {
+fun ReturnToCameraWhenBackgrounded(navController: NavHostController, gate: VaultGate, policy: LockPolicy = LockPolicy.LENSLY) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
     val current by rememberUpdatedState(policy)
@@ -197,7 +197,7 @@ fun ReturnToCameraWhenBackgrounded(navController: NavHostController, holder: Vau
             if (event == Lifecycle.Event.ON_STOP && !rotating) {
                 // The document picker and the other launches of the app stop it on purpose. Their stop does not lock the vault.
                 val causedByLaunch = PickerStop.takeStop()
-                if (LockRules.lockOnStop(current, causedByOwnLaunch = causedByLaunch)) leaveHidden(navController, holder)
+                if (LockRules.lockOnStop(current, causedByOwnLaunch = causedByLaunch)) leaveHidden(navController, gate)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

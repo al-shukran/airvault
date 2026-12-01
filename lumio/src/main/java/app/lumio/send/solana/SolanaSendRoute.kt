@@ -19,7 +19,7 @@ import androidx.core.net.toUri
 import androidx.navigation.NavHostController
 import app.airvault.core.model.AccountId
 import app.lensly.app.SOLANA_FAMILY
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
 import app.lensly.app.isolated
 import app.lensly.app.plainLabel
@@ -152,7 +152,7 @@ private const val COIN_NOT_OFFERED = "This token cannot be sent from here."
 @Composable
 internal fun SolanaSendRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     walletId: String,
     accountId: AccountId,
     mode: NetworkMode,
@@ -165,7 +165,7 @@ internal fun SolanaSendRoute(
     val transactions = rememberTransactions(app)
     val context = LocalContext.current
     val offline = rememberSendOffline(app)
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }

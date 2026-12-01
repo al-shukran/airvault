@@ -1,7 +1,7 @@
 package app.lumio
 
 import app.lensly.app.EntryGestureHolder
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.eraseGestureAfterVaultErase
 import app.lensly.core.vault.VaultLayout
 import app.lumio.data.config.LockSettingsStore
@@ -16,10 +16,10 @@ import java.io.File
  * outside the vault are erased even when the vault cannot be deleted, and then the vault's [app.lensly.core.vault.VaultException] reaches the caller.
  * The vault's erase is then finished the next time the gate opens (see [app.lensly.core.vault.Vault.finishPendingWipe]).
  */
-internal fun eraseLumioStores(holder: VaultHolder, databaseFile: File, receiveShares: File, lock: LockSettingsStore) {
-    holder.lock()
+internal fun eraseLumioStores(gate: VaultGate, databaseFile: File, receiveShares: File, lock: LockSettingsStore) {
+    gate.lock()
     try {
-        holder.vault.wipe()
+        gate.vault.wipe()
     } finally {
         eraseOutsideVault(databaseFile, receiveShares, lock)
     }
@@ -32,14 +32,14 @@ internal fun eraseLumioStores(holder: VaultHolder, databaseFile: File, receiveSh
  * cover shows no sign that a hidden area existed. Reset Lumio keeps it.
  */
 internal fun eraseAfterVaultErase(
-    holder: VaultHolder,
+    gate: VaultGate,
     closeDatabase: () -> Unit,
     databaseFile: File,
     receiveShares: File,
     lock: LockSettingsStore,
     gestures: EntryGestureHolder,
 ) {
-    holder.lock()
+    gate.lock()
     try {
         closeDatabase()
     } finally {
