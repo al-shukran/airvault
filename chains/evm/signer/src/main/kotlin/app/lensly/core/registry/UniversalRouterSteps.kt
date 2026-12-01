@@ -1,11 +1,7 @@
 package app.lensly.core.registry
 
-import app.airvault.abi.AbiDecoder
-import app.airvault.abi.CallDecode
 import app.airvault.abi.WhitelistParam
 import app.airvault.chains.evm.signer.ContractCall
-import app.lensly.core.wallet.toHex
-import java.math.BigInteger
 
 /**
  * Steps for `execute(bytes,bytes[],uint256)` on the Uniswap Universal Router. The router runs each command in `commands` on the input at
@@ -20,6 +16,13 @@ import java.math.BigInteger
  *
  * Each command that moves the router's tokens is one [RouterEffect], which [StepCall.apply] records and shows.
  *
+ * Each line shows every value its command decodes (FS-660 property 2). `commands` is read one byte at a time ([StepValue.eachByte]), and
+ * each command's line shows its byte by its first words; each input is read from its own bytes ([StepValue.arguments]), and its line
+ * shows each argument by a [Display]. A command Lensly does not read shows its input raw. Four values that hold the one value that changes
+ * nothing are left unshown as a [Default], with no caution row: a minimum of 0, a recipient that pays the signer, a payer flag of false
+ * (the router pays), and the spender of a batch permit that holds no details. The v4 swap (command 0x10) hands its byte and its input to
+ * [V4SwapSteps].
+ *
  * A command Lensly does not read is shown as "Unknown command", with its raw input, and the review warns. A command whose input does not
  * decode is shown the same way. Neither hides the rest of the batch.
  */
@@ -29,7 +32,6 @@ internal object UniversalRouterSteps {
     private const val COMMAND_MASK = 0x3f
     private const val ALLOW_REVERT_FLAG = 0x80
     private const val ALLOW_REVERT_NOTE = " (if it fails, the rest of the batch still runs)"
-    private const val SELECTOR_BYTES = 4
     private val DEADLINE_EXEMPTION = Exemption("Router deadline", "The router checks it before it runs the commands.")
     private val PERMIT_SIGNATURE_EXEMPTION = Exemption("Permit signature", "Permit2 checks it against the permit.")
     private val SIG_DEADLINE_EXEMPTION = Exemption("Permit signature deadline", "Permit2 checks it when the permit is used.")
@@ -65,26 +67,74 @@ internal object UniversalRouterSteps {
     private val RECIPIENT_AMOUNT = params("recipient" to "address", "amount" to "uint256")
     private val BALANCE_CHECK = params("owner" to "address", "token" to "address", "minBalance" to "uint256")
 
+    /**
+     * The first words of each command's line, by its command type: the words of the branch the command byte chose. A command's step shows its
+     * byte by these words ([commandVerb]).
+     */
+    private val COMMAND_VERBS: Map<Int, String> = mapOf(
+        0x00 to "Swap ",
+        0x01 to "Swap ",
+        0x02 to "Transfer ",
+        0x03 to "Approve ",
+        0x04 to "Sweep ",
+        0x05 to "Transfer ",
+        0x06 to "Pay ",
+        0x08 to "Swap ",
+        0x09 to "Swap ",
+        0x0a to "Approve ",
+        0x0b to "Wrap ",
+        0x0c to "Unwrap ",
+        0x0d to "Transfer ",
+        0x0e to "Require ",
+    )
+
+    /** An empty `commands` value, shown by the words that say there is none. */
+    private val NO_COMMANDS = Display.Empty("No commands")
+
+    /** A PERMIT2_TRANSFER_FROM_BATCH input of an empty list, shown by the words that say it moves nothing. */
+    private val NO_DETAILS = Display.Empty("nothing", Display.Empty.EMPTY_LIST)
+
     /** The steps of [call] when it is a Universal Router `execute` call on an approved deployment, and null for any other call. */
     fun describe(call: StepCall, selector: String, signature: String): Step? {
         val dialect = DEPLOYMENTS[call.chainId to call.contract] ?: return null
         if (selector != EXECUTE_SELECTOR || signature != EXECUTE_SIGNATURE) return null
         call.exempt(2, DEADLINE_EXEMPTION)
-        val commands = call.bytes(0)
-        val inputs = call.items(1).onEach { it.bytes() }
-        if (commands.size != inputs.size) {
-            return Step.Unread(listOf("The router call has ${commands.size} commands and ${inputs.size} inputs, so the router would revert"))
+        val commands = call.arg(0)
+        val inputs = call.items(1)
+        val count = commands.peekBytes().size
+        if (count != inputs.size) {
+            return Step.Unread(listOf("The router call has $count commands and ${inputs.size} inputs, so the router would revert"))
         }
-        if (commands.isEmpty()) return line { text("No commands: the router does nothing") }
+        if (count == 0) {
+            return line {
+                shown(commands, NO_COMMANDS)
+                text(": the router does nothing")
+            }
+        }
         // After the early returns above, which never reported a leftover: the sent ETH enters the router log only for the steps that are shown.
         call.keepSent()
+        // Each command is a part of its own, which the step of that command shows, so the steps show every byte of `commands`.
+        val parts = commands.eachByte()
         return Step.Batch.each(inputs) { index, input ->
-            val command = commands[index].toInt() and 0xff
+            val part = parts[index]
+            val command = part.peekWord().toInt()
             val type = command and COMMAND_MASK
-            val step = stepOf(dialect, type, input.bytes(), call)
+            val step = stepOf(dialect, type, part, input, call)
             if (command and ALLOW_REVERT_FLAG != 0 && failsWithoutRevert(dialect, type)) noted(step) else step
         }
     }
+
+    /**
+     * The first words of the line of the command [part] holds, as a choice keyed on its exact byte: the router reads only its low six bits
+     * and the allow-revert flag, so a byte with bit 0x40 set reads as its command, as the router runs it.
+     */
+    internal fun commandVerb(part: StepValue): Display =
+        Display.Choice(mapOf(part.peekWord() to COMMAND_VERBS.getValue(part.peekWord().toInt() and COMMAND_MASK)))
+
+    /** The command type of [part] as its 0x hex, keyed on its exact byte, as the lines of a command Lensly cannot read name it. */
+    private fun numbered(part: StepValue): Display = Display.Choice(mapOf(part.peekWord() to hexOf(part.peekWord().toInt() and COMMAND_MASK)))
+
+    private fun hexOf(type: Int): String = "0x" + "%02x".format(type)
 
     /** [step] with [ALLOW_REVERT_NOTE] after the text of each of its lines. */
     private fun noted(step: Step): Step = when (step) {
@@ -108,169 +158,183 @@ internal object UniversalRouterSteps {
         else -> false
     }
 
-    private fun stepOf(dialect: Dialect, type: Int, input: ByteArray, call: StepCall): Step {
-        val command = "0x" + "%02x".format(type)
+    /**
+     * The step of the command [part] on its [input]. A command Lensly reads is read from the input's own bytes ([StepValue.arguments]), and
+     * one it does not read, or whose input does not decode, shows [input] raw.
+     */
+    private fun stepOf(dialect: Dialect, type: Int, part: StepValue, input: StepValue, call: StepCall): Step {
+        val command = hexOf(type)
         val known = type in 0x00..0x06 || type in 0x08..0x0e || (dialect == Dialect.V2 && type == 0x10)
         if (!known) {
             return line {
-                text("Unknown command $command: raw input 0x${input.toHex()}")
+                text("Unknown command ")
+                shown(part, numbered(part))
+                text(": raw input ")
+                shown(input, Display.Hex)
                 unreadCommand(command)
             }
         }
         // A known command whose input does not decode is shown as raw input too, and it warns the same way.
         val step = call.ledger.nested {
             try {
-                decode(type, input, call)
+                decode(type, part, input, call)
             } catch (e: RuntimeException) {
                 null
             }
         }
         return step ?: line {
-            text("Command $command could not be read: raw input 0x${input.toHex()}")
+            text("Command ")
+            shown(part, numbered(part))
+            text(" could not be read: raw input ")
+            shown(input, Display.Hex)
             warning("Lensly cannot read the input of command $command. Its raw input is under Details.")
         }
     }
 
-    private fun decode(type: Int, input: ByteArray, call: StepCall): Step? = when (type) {
-        0x00 -> v3Swap(input, call, exactIn = true)
-        0x01 -> v3Swap(input, call, exactIn = false)
-        0x02 -> permit2Transfer(input, call)
-        0x03 -> permitBatch(input, call)
-        0x04 -> sweep(input, call)
-        0x05 -> transfer(input, call)
-        0x06 -> payPortion(input, call)
-        0x08 -> v2Swap(input, call, exactIn = true)
-        0x09 -> v2Swap(input, call, exactIn = false)
-        0x0a -> permitSingle(input, call)
-        0x0b -> wrapEth(input, call)
-        0x0c -> unwrapWeth(input, call)
-        0x0d -> permit2TransferBatch(input, call)
-        0x0e -> balanceCheck(input, call)
-        0x10 -> v4Swap(input, call)
+    private fun decode(type: Int, part: StepValue, input: StepValue, call: StepCall): Step? = when (type) {
+        0x00 -> v3Swap(part, input, call, exactIn = true)
+        0x01 -> v3Swap(part, input, call, exactIn = false)
+        0x02 -> permit2Transfer(part, input, call)
+        0x03 -> permitBatch(part, input, call)
+        0x04 -> sweep(part, input, call)
+        0x05 -> transfer(part, input, call)
+        0x06 -> payPortion(part, input, call)
+        0x08 -> v2Swap(part, input, call, exactIn = true)
+        0x09 -> v2Swap(part, input, call, exactIn = false)
+        0x0a -> permitSingle(part, input, call)
+        0x0b -> wrapEth(part, input, call)
+        0x0c -> unwrapWeth(part, input, call)
+        0x0d -> permit2TransferBatch(part, input, call)
+        0x0e -> balanceCheck(part, input, call)
+        0x10 -> V4SwapSteps.describe(part, input, call)
         else -> null
     }
 
-    private fun v3Swap(input: ByteArray, call: StepCall, exactIn: Boolean): Step? {
-        val values = read(input, call, if (exactIn) V3_EXACT_IN else V3_EXACT_OUT) ?: return null
-        val route = v3Route(values[3].bytes()) ?: return null
-        // An exact-output path lists the token it pays out first, so the trade reads from its other end.
-        val trade = if (exactIn) route else route.reversed()
-        val payerIsUser = values[4].word() == BigInteger.ONE
-        return call.apply(RouterEffect.UniversalRouterV3Swap(trade, values[0].address(), values[1].word(), values[2].word(), exactIn, payerIsUser))
+    private fun v3Swap(part: StepValue, input: StepValue, call: StepCall, exactIn: Boolean): Step? {
+        val values = input.arguments(if (exactIn) V3_EXACT_IN else V3_EXACT_OUT) ?: return null
+        if (v3Route(values[3].peekBytes()) == null) return null
+        return call.apply(RouterEffect.UniversalRouterV3Swap(part, values[3], values[0], values[1], values[2], exactIn, values[4]))
     }
 
-    private fun v2Swap(input: ByteArray, call: StepCall, exactIn: Boolean): Step? {
-        val values = read(input, call, if (exactIn) V2_EXACT_IN else V2_EXACT_OUT) ?: return null
-        val path = values[3].items().map { it.address() }
+    private fun v2Swap(part: StepValue, input: StepValue, call: StepCall, exactIn: Boolean): Step? {
+        val values = input.arguments(if (exactIn) V2_EXACT_IN else V2_EXACT_OUT) ?: return null
+        val path = values[3].items()
         if (path.size < 2) return null
-        val payerIsUser = values[4].word() == BigInteger.ONE
-        return call.apply(RouterEffect.UniversalRouterV2Swap(path, values[0].address(), values[1].word(), values[2].word(), exactIn, payerIsUser))
+        return call.apply(RouterEffect.UniversalRouterV2Swap(part, path, values[0], values[1], values[2], exactIn, values[4]))
     }
 
-    private fun permit2Transfer(input: ByteArray, call: StepCall): Step? {
-        val values = read(input, call, PERMIT2_TRANSFER) ?: return null
-        return call.apply(RouterEffect.UniversalRouterPermit2Transfer(values[0].address(), values[1].address(), values[2].word()))
+    private fun permit2Transfer(part: StepValue, input: StepValue, call: StepCall): Step? {
+        val values = input.arguments(PERMIT2_TRANSFER) ?: return null
+        return call.apply(RouterEffect.UniversalRouterPermit2Transfer(part, values[0], values[1], values[2]))
     }
 
-    private fun permitBatch(input: ByteArray, call: StepCall): Step? {
-        val values = read(input, call, PERMIT2_BATCH) ?: return null
+    private fun permitBatch(part: StepValue, input: StepValue, call: StepCall): Step? {
+        val values = input.arguments(PERMIT2_BATCH) ?: return null
         // The batch is (details, spender, sigDeadline), and each detail is (token, amount, expiration, nonce).
         val batch = values[0].items()
         batch[2].exempt(SIG_DEADLINE_EXEMPTION)
         values[1].exempt(PERMIT_SIGNATURE_EXEMPTION)
-        val who = spenderName(call, batch[1].address())
         val details = batch[0].items()
-        if (details.isEmpty()) return line { text("Approve nothing: the permit holds no details") }
-        return Step.Batch.each(details) { _, detail -> permitLine(call, who, detail.items()) }
+        if (details.isEmpty()) {
+            // A permit of no details approves nothing, so its spender changes nothing.
+            values[0].unshownAsDefault(Default.PERMIT_NO_DETAILS, call)
+            return line {
+                shown(part, commandVerb(part))
+                text("nothing: the permit holds no details")
+            }
+        }
+        return Step.Batch.each(details) { _, detail -> permitLine(call, part, batch[1], detail.items()) }
     }
 
-    private fun permitSingle(input: ByteArray, call: StepCall): Step? {
-        val values = read(input, call, PERMIT2_SINGLE) ?: return null
+    private fun permitSingle(part: StepValue, input: StepValue, call: StepCall): Step? {
+        val values = input.arguments(PERMIT2_SINGLE) ?: return null
         // The single permit is (details, spender, sigDeadline), and the details are (token, amount, expiration, nonce).
         val single = values[0].items()
         single[2].exempt(SIG_DEADLINE_EXEMPTION)
         values[1].exempt(PERMIT_SIGNATURE_EXEMPTION)
-        return permitLine(call, spenderName(call, single[1].address()), single[0].items())
+        return permitLine(call, part, single[1], single[0].items())
     }
 
     /** How an approval names [spender]: the router itself by name, and any other spender by its short address. */
-    private fun spenderName(call: StepCall, spender: String): String =
+    internal fun spenderName(call: StepCall, spender: String): String =
         if (spender == call.contract) "the Universal Router" else shortAddress(spender)
 
-    /** The approval line of one permit [detail] to [who]. An amount that [ContractCall.isUnlimited] reads as unlimited warns. */
-    private fun permitLine(call: StepCall, who: String, detail: List<StepValue>): Step {
+    /**
+     * The approval line of one permit [detail] to [spender], which the command [part] chose. An amount that [ContractCall.isUnlimited]
+     * reads as unlimited warns.
+     */
+    private fun permitLine(call: StepCall, part: StepValue, spender: StepValue, detail: List<StepValue>): Step {
         detail[3].exempt(nonceExemption())
-        val token = detail[0].address()
-        val amount = detail[1].word()
-        val until = untilText(detail[2].word())
-        val unlimited = ContractCall.isUnlimited(amount)
-        val quantity = if (unlimited) "unlimited" else call.quantity(amount, token)
-        val warnings = if (unlimited) {
-            listOf("${ContractCall.UNLIMITED_APPROVAL_PREFIX} $who can spend all of your ${call.symbolOf(token)} until $until")
-        } else {
-            emptyList()
-        }
+        val (token, amount, expiration) = detail
         return line {
-            text("Approve $who to spend ${call.symbolOf(token)} amount $quantity until $until")
-            warnings.forEach { warning(it) }
+            shown(part, commandVerb(part))
+            shown(spender, Display.Spender(call))
+            text(" to spend ")
+            shown(token, Display.Symbol(call))
+            text(" amount ")
+            shown(amount, Display.Allowance(call, token.peekAddress()))
+            text(" until ")
+            shown(expiration, Display.Date)
+            if (ContractCall.isUnlimited(amount.peekWord())) {
+                val who = spenderName(call, spender.peekAddress())
+                warning("${ContractCall.UNLIMITED_APPROVAL_PREFIX} $who can spend all of your ${call.symbolOf(token.peekAddress())} until ${untilText(expiration.peekWord())}")
+            }
         }
     }
 
-    private fun sweep(input: ByteArray, call: StepCall): Step? {
-        val values = read(input, call, TOKEN_RECIPIENT_AMOUNT) ?: return null
-        return call.apply(RouterEffect.UniversalRouterSweep(values[0].address(), values[1].address(), values[2].word()))
+    private fun sweep(part: StepValue, input: StepValue, call: StepCall): Step? {
+        val values = input.arguments(TOKEN_RECIPIENT_AMOUNT) ?: return null
+        return call.apply(RouterEffect.UniversalRouterSweep(part, values[0], values[1], values[2]))
     }
 
-    private fun transfer(input: ByteArray, call: StepCall): Step? {
-        val values = read(input, call, TOKEN_RECIPIENT_AMOUNT) ?: return null
-        return call.apply(RouterEffect.UniversalRouterTransfer(values[0].address(), values[1].address(), values[2].word()))
+    private fun transfer(part: StepValue, input: StepValue, call: StepCall): Step? {
+        val values = input.arguments(TOKEN_RECIPIENT_AMOUNT) ?: return null
+        return call.apply(RouterEffect.UniversalRouterTransfer(part, values[0], values[1], values[2]))
     }
 
-    private fun payPortion(input: ByteArray, call: StepCall): Step? {
-        val values = read(input, call, TOKEN_RECIPIENT_AMOUNT) ?: return null
-        return call.apply(RouterEffect.UniversalRouterPayPortion(values[0].address(), values[1].address(), values[2].word()))
+    private fun payPortion(part: StepValue, input: StepValue, call: StepCall): Step? {
+        val values = input.arguments(TOKEN_RECIPIENT_AMOUNT) ?: return null
+        return call.apply(RouterEffect.UniversalRouterPayPortion(part, values[0], values[1], values[2]))
     }
 
-    private fun wrapEth(input: ByteArray, call: StepCall): Step? {
-        val values = read(input, call, RECIPIENT_AMOUNT) ?: return null
-        return call.apply(RouterEffect.UniversalRouterWrapEth(values[0].address(), values[1].word()))
+    private fun wrapEth(part: StepValue, input: StepValue, call: StepCall): Step? {
+        val values = input.arguments(RECIPIENT_AMOUNT) ?: return null
+        return call.apply(RouterEffect.UniversalRouterWrapEth(part, values[0], values[1]))
     }
 
-    private fun unwrapWeth(input: ByteArray, call: StepCall): Step? {
-        val values = read(input, call, RECIPIENT_AMOUNT) ?: return null
-        return call.apply(RouterEffect.UniversalRouterUnwrapWeth(values[0].address(), values[1].word()))
+    private fun unwrapWeth(part: StepValue, input: StepValue, call: StepCall): Step? {
+        val values = input.arguments(RECIPIENT_AMOUNT) ?: return null
+        return call.apply(RouterEffect.UniversalRouterUnwrapWeth(part, values[0], values[1]))
     }
 
-    private fun permit2TransferBatch(input: ByteArray, call: StepCall): Step? {
-        val values = read(input, call, PERMIT2_TRANSFER_BATCH) ?: return null
+    private fun permit2TransferBatch(part: StepValue, input: StepValue, call: StepCall): Step? {
+        val values = input.arguments(PERMIT2_TRANSFER_BATCH) ?: return null
         // Each detail is (from, to, amount, token). Permit2 takes the recipient as it is, so it is not mapped as the router's flags are.
         val details = values[0].items()
-        if (details.isEmpty()) return line { text("Transfer nothing via Permit2") }
+        // An input of no details decodes to no value of its own, so the line shows the input itself, by the words that say it holds nothing.
+        if (details.isEmpty()) {
+            return line {
+                shown(part, commandVerb(part))
+                shown(input, NO_DETAILS)
+                text(" via Permit2")
+            }
+        }
         return Step.Batch.each(details) { _, item ->
             val detail = item.items()
             // Permit2 takes the recipient as it is, so only the router's own address keeps the tokens there, and the flag 0x…02 does not.
-            call.apply(RouterEffect.UniversalRouterPermit2TransferBatchItem(detail[0].address(), detail[1].address(), detail[2].word(), detail[3].address()))
+            call.apply(RouterEffect.UniversalRouterPermit2TransferBatchItem(part, detail[0], detail[1], detail[2], detail[3]))
         }
     }
 
-    private fun balanceCheck(input: ByteArray, call: StepCall): Step? {
-        val values = read(input, call, BALANCE_CHECK) ?: return null
-        val owner = call.who(values[0].address())
-        val token = values[1].address()
-        val minimum = values[2].word()
-        return line { text("Require $owner to hold at least ${call.amount(minimum, token)}") }
-    }
-
-    /** The steps of a v4 swap, one per action, or null when any of its actions cannot be read. */
-    private fun v4Swap(input: ByteArray, call: StepCall): Step? = V4SwapSteps.describe(input, call)
-
-    /**
-     * The inputs of a command, read with [layout] and registered in the ledger of [call]. The selector the decoder expects is four zero
-     * bytes. Null when they do not decode.
-     */
-    private fun read(input: ByteArray, call: StepCall, layout: List<WhitelistParam>): List<StepValue>? {
-        val calldata = ByteArray(SELECTOR_BYTES) + input
-        return (AbiDecoder.decode(calldata, layout) as? CallDecode.Ok)?.let { call.ledger.register(it.params) }
+    private fun balanceCheck(part: StepValue, input: StepValue, call: StepCall): Step? {
+        val values = input.arguments(BALANCE_CHECK) ?: return null
+        val (owner, token, minimum) = values
+        return line {
+            shown(part, commandVerb(part))
+            shown(owner, Display.Who(call))
+            text(" to hold at least ")
+            shown(minimum, Display.Amount(call, token))
+        }
     }
 
     private fun params(vararg fields: Pair<String, String>): List<WhitelistParam> =

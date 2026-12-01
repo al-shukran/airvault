@@ -317,4 +317,67 @@ class StepLedgerTest {
             assertEquals(0, call.ledger.exemptCount(), recipient)
         }
     }
+
+    @Test
+    fun eachByteGivesOnePartPerByteAndTheBytesCountAsShownThroughThem() {
+        val ledger = StepLedger()
+        val commands = bytesValue(ledger, "0b80ff")
+        val parts = commands.eachByte()
+
+        assertEquals(listOf(0x0b, 0x80, 0xff).map { BigInteger.valueOf(it.toLong()) }, parts.map { it.peekWord() })
+        val all = line { parts.forEach { shown(it, Display.Raw) } }.let { CallSteps(it).shown }
+        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = all))
+        // A part that no line shows leaves the steps unreadable, so every byte must be shown.
+        val allButLast = line { parts.dropLast(1).forEach { shown(it, Display.Raw) } }.let { CallSteps(it).shown }
+        assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = allButLast))
+    }
+
+    @Test
+    fun anEmptyBytesValueHasNoPartsAndIsShownOnlyByItsOwnWords() {
+        val ledger = StepLedger()
+        val commands = bytesValue(ledger, "")
+
+        assertEquals(emptyList(), commands.eachByte())
+        assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
+        val shown = line { shown(commands, Display.Empty("No commands")) }.let { CallSteps(it).shown }
+        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = shown))
+        assertFailsWith<IllegalArgumentException> { Display.Empty("No commands").text(bytesValue(ledger, "00")) }
+    }
+
+    @Test
+    fun aRouterPayerDefaultHoldsOnlyForFalse() {
+        val payer = { flag: BigInteger ->
+            StepCall(STEP_REGISTRY, assertNotNull(STEP_REGISTRY.network(1)), aavePool, SIGNER, BigInteger.ZERO, listOf(param("payerIsUser", "bool", word(flag))))
+        }
+        val paidByYou = payer(BigInteger.ONE)
+        val paidByRouter = payer(BigInteger.ZERO)
+
+        assertFailsWith<IllegalArgumentException> { paidByYou.arg(0).unshownAsDefault(Default.PAYER_ROUTER, paidByYou) }
+        paidByRouter.arg(0).unshownAsDefault(Default.PAYER_ROUTER, paidByRouter)
+        assertEquals(listOf("a step"), ShownSteps.of(paidByRouter, CallSteps(line { text("a step") })).lines)
+        assertEquals(emptyList(), paidByRouter.ledger.unshownRows())
+    }
+
+    @Test
+    fun aPermitDefaultHoldsOnlyForAPermitOfNoDetailsAndLeavesEachOfItsValuesUnshown() {
+        // The permit tuple (details[], spender, sigDeadline), with [details] (token, amount, expiration, nonce) tuples.
+        val permit = { details: List<AbiValue> ->
+            StepCall(
+                STEP_REGISTRY,
+                assertNotNull(STEP_REGISTRY.network(1)),
+                aavePool,
+                SIGNER,
+                BigInteger.ZERO,
+                listOf(param("permitBatch", "((address,uint160,uint48,uint48)[],address,uint256)", AbiValue.Items(listOf(AbiValue.Items(details), address(aavePool), word(BigInteger.TEN))))),
+            )
+        }
+        val detail = AbiValue.Items(listOf(address(aavePool), word(BigInteger.ONE), word(BigInteger.TEN), word(BigInteger.ZERO)))
+        val some = permit(listOf(detail))
+        val none = permit(emptyList())
+
+        assertFailsWith<IllegalArgumentException> { some.arg(0).unshownAsDefault(Default.PERMIT_NO_DETAILS, some) }
+        none.arg(0).unshownAsDefault(Default.PERMIT_NO_DETAILS, none)
+        assertEquals(listOf("a step"), ShownSteps.of(none, CallSteps(line { text("a step") })).lines)
+        assertEquals(emptyList(), none.ledger.unshownRows())
+    }
 }

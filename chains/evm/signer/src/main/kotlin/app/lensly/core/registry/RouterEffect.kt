@@ -128,65 +128,126 @@ internal sealed interface RouterEffect {
         }
     }
 
+    /*
+     * The Universal Router effects carry the decoded values their line shows, as the SwapRouter02 effects do, and [command] is the part of
+     * the router's commands that chose the effect ([StepValue.eachByte]), which the line shows by its first words
+     * ([UniversalRouterSteps.commandVerb]).
+     */
+
     /**
-     * A Universal Router Uniswap v3 swap along [route] in trade order: an exact input spends [amount] for at least [limit], and an exact
-     * output buys [amount] for at most [limit]. An exact input of [CONTRACT_BALANCE] spends the balance the router holds. The output goes
-     * to [recipient]; the signer, or the batch that calls the router, pays when [payerIsUser], and the router pays otherwise.
+     * A Universal Router Uniswap v3 swap through [path]: an exact input spends [amount] for at least [limit], and an exact output buys
+     * [amount] for at most [limit]. An exact input of [CONTRACT_BALANCE] spends the balance the router holds. The output goes to
+     * [recipient]; the signer, or the batch that calls the router, pays when [payerIsUser] is true, and the router pays otherwise.
      */
     class UniversalRouterV3Swap(
-        val route: Route,
-        val recipient: String,
-        val amount: BigInteger,
-        val limit: BigInteger,
+        val command: StepValue,
+        val path: StepValue,
+        val recipient: StepValue,
+        val amount: StepValue,
+        val limit: StepValue,
         val exactIn: Boolean,
-        val payerIsUser: Boolean,
+        val payerIsUser: StepValue,
     ) : RouterEffect {
+        /** The tokens and fees of [path] in trade order: an exact-output path lists the token it pays out first. */
+        val route: Route = SwapPath.Pools(path).route(exactIn)
         val tokenIn: String get() = route.tokens.first()
         val tokenOut: String get() = route.tokens.last()
 
-        internal fun line(c: StepCall): Step.Line {
-            val sentence = if (exactIn) {
-                val spend = if (amount == CONTRACT_BALANCE) "all ${c.symbolOf(tokenIn)} the router holds" else "exactly ${c.amount(amount, tokenIn)}"
-                "Swap $spend for ≥ ${c.amount(limit, tokenOut)}"
+        internal fun line(c: StepCall): Step.Line = line {
+            shown(command, UniversalRouterSteps.commandVerb(command))
+            if (exactIn) {
+                if (amount.peekWord() == CONTRACT_BALANCE) {
+                    shown(amount, ALL_BALANCE)
+                    text("${c.symbolOf(tokenIn)} the router holds")
+                } else {
+                    text("exactly ")
+                    shown(amount, Display.Amount(c, tokenIn))
+                }
+                text(" for ≥ ")
+                shown(limit, Display.Amount(c, tokenOut))
             } else {
-                "Swap up to ${c.amount(limit, tokenIn)} for exactly ${c.amount(amount, tokenOut)}"
+                text("up to ")
+                shown(limit, Display.Amount(c, tokenIn))
+                text(" for exactly ")
+                shown(amount, Display.Amount(c, tokenOut))
             }
-            return c.paying(sentence + " " + via(c, "Uniswap v3", route) + tail(c, recipient, payerIsUser), SWAP_OUTPUT, recipient)
+            text(" ")
+            shown(path, Display.V3Path(c, exactIn))
+            tail(c, recipient, payerIsUser)
         }
     }
 
     /**
-     * A Universal Router Uniswap v2 swap along [path]: as [UniversalRouterV3Swap], and an exact input of zero swaps what was already sent
-     * to the first pool.
+     * A Universal Router Uniswap v2 swap along [path], its tokens in trade order: as [UniversalRouterV3Swap], and an exact input of zero
+     * swaps what was already sent to the first pool.
      */
     class UniversalRouterV2Swap(
-        val path: List<String>,
-        val recipient: String,
-        val amount: BigInteger,
-        val limit: BigInteger,
+        val command: StepValue,
+        val path: List<StepValue>,
+        val recipient: StepValue,
+        val amount: StepValue,
+        val limit: StepValue,
         val exactIn: Boolean,
-        val payerIsUser: Boolean,
+        val payerIsUser: StepValue,
     ) : RouterEffect {
-        val tokenIn: String get() = path.first()
-        val tokenOut: String get() = path.last()
+        val tokenIn: String get() = path.first().peekAddress()
+        val tokenOut: String get() = path.last().peekAddress()
 
-        internal fun line(c: StepCall): Step.Line {
-            val sentence = when {
-                !exactIn -> "Swap up to ${c.amount(limit, tokenIn)} for exactly ${c.amount(amount, tokenOut)}"
-                amount.signum() == 0 -> "Swap the input already sent to the Uniswap v2 pool for ≥ ${c.amount(limit, tokenOut)}"
-                amount == CONTRACT_BALANCE -> "Swap all ${c.symbolOf(tokenIn)} the router holds for ≥ ${c.amount(limit, tokenOut)}"
-                else -> "Swap exactly ${c.amount(amount, tokenIn)} for ≥ ${c.amount(limit, tokenOut)}"
+        internal fun line(c: StepCall): Step.Line = line {
+            val amountIn = Display.Amount(c, path.first())
+            val amountOut = Display.Amount(c, path.last())
+            shown(command, UniversalRouterSteps.commandVerb(command))
+            when {
+                !exactIn -> {
+                    text("up to ")
+                    shown(limit, amountIn)
+                    text(" for exactly ")
+                    shown(amount, amountOut)
+                }
+                amount.peekWord().signum() == 0 -> {
+                    // The input token is named, as no amount of this line names it when the path is one pool.
+                    text("the ")
+                    shown(path.first(), Display.Symbol(c))
+                    shown(amount, ALREADY_PAID)
+                    text(" for ≥ ")
+                    shown(limit, amountOut)
+                }
+                amount.peekWord() == CONTRACT_BALANCE -> {
+                    shown(amount, ALL_BALANCE)
+                    shown(path.first(), Display.Symbol(c))
+                    text(" the router holds for ≥ ")
+                    shown(limit, amountOut)
+                }
+                else -> {
+                    text("exactly ")
+                    shown(amount, amountIn)
+                    text(" for ≥ ")
+                    shown(limit, amountOut)
+                }
             }
-            val line = sentence + " " + via(c, "Uniswap v2", Route(path, emptyList())) + tail(c, recipient, payerIsUser)
-            return c.paying(line, SWAP_OUTPUT, recipient)
+            // As [via] names a route with no fees: one pool by the protocol alone, and more by each token in trade order.
+            text(" via Uniswap v2")
+            if (path.size > 2) {
+                text(": ")
+                path.forEachIndexed { index, token ->
+                    if (index > 0) text(" → ")
+                    shown(token, Display.Symbol(c))
+                }
+            }
+            tail(c, recipient, payerIsUser)
         }
     }
 
     /** The Universal Router's PERMIT2_TRANSFER_FROM: Permit2 moves [amount] of [token] from the message sender to [recipient]. */
-    class UniversalRouterPermit2Transfer(val token: String, val recipient: String, val amount: BigInteger) : RouterEffect {
-        internal fun line(c: StepCall): Step.Line {
-            val line = "Transfer ${c.amount(amount, token)} from ${c.callerName} to ${c.recipientName(recipient)} via Permit2"
-            return c.paying(line, "moves your tokens to", recipient)
+    class UniversalRouterPermit2Transfer(val command: StepValue, val token: StepValue, val recipient: StepValue, val amount: StepValue) :
+        RouterEffect {
+        internal fun line(c: StepCall): Step.Line = line {
+            shown(command, UniversalRouterSteps.commandVerb(command))
+            shown(amount, Display.Amount(c, token))
+            text(" from ${c.callerName} to ")
+            shown(recipient, Display.RecipientName(c))
+            text(" via Permit2")
+            payees(c, "moves your tokens to" to c.payee(recipient.peekAddress()))
         }
     }
 
@@ -194,17 +255,35 @@ internal sealed interface RouterEffect {
      * One detail of the Universal Router's PERMIT2_TRANSFER_FROM_BATCH: Permit2 moves [amount] of [token] from [from] to [to]. Permit2
      * takes [to] as it is, so no flag is mapped.
      */
-    class UniversalRouterPermit2TransferBatchItem(val from: String, val to: String, val amount: BigInteger, val token: String) : RouterEffect {
-        internal fun line(c: StepCall): Step.Line =
-            c.payingAddress("Transfer ${c.amount(amount, token)} from ${c.who(from)} to ${c.who(to)} via Permit2", "moves tokens to", to)
+    class UniversalRouterPermit2TransferBatchItem(
+        val command: StepValue,
+        val from: StepValue,
+        val to: StepValue,
+        val amount: StepValue,
+        val token: StepValue,
+    ) : RouterEffect {
+        internal fun line(c: StepCall): Step.Line = line {
+            shown(command, UniversalRouterSteps.commandVerb(command))
+            shown(amount, Display.Amount(c, token))
+            text(" from ")
+            shown(from, Display.Who(c))
+            text(" to ")
+            shown(to, Display.Who(c))
+            text(" via Permit2")
+            payees(c, "moves tokens to" to to.peekAddress())
+        }
     }
 
     /** The Universal Router's SWEEP: sends all [token] the router holds, if at least [minimum], to [recipient]. */
-    class UniversalRouterSweep(val token: String, val recipient: String, val minimum: BigInteger) : RouterEffect {
-        internal fun line(c: StepCall): Step.Line {
-            val least = if (minimum.signum() == 0) "" else " (at least ${c.amount(minimum, token)})"
-            val line = "Sweep all ${c.symbolOf(token)} held by the router to ${c.recipientName(recipient)}$least"
-            return c.paying(line, "sweeps the router's tokens to", recipient)
+    class UniversalRouterSweep(val command: StepValue, val token: StepValue, val recipient: StepValue, val minimum: StepValue) : RouterEffect {
+        internal fun line(c: StepCall): Step.Line = line {
+            shown(command, UniversalRouterSteps.commandVerb(command))
+            text("all ")
+            shown(token, Display.Symbol(c))
+            text(" held by the router to ")
+            shown(recipient, Display.RecipientName(c))
+            least(c, minimum, Display.Amount(c, token))
+            payees(c, "sweeps the router's tokens to" to c.payee(recipient.peekAddress()))
         }
     }
 
@@ -212,50 +291,78 @@ internal sealed interface RouterEffect {
      * The Universal Router's TRANSFER: sends [value] of [token] from the router to [recipient]. The router reads [CONTRACT_BALANCE] as
      * all it holds for tokens only, so a native transfer of that value is the amount it is.
      */
-    class UniversalRouterTransfer(val token: String, val recipient: String, val value: BigInteger) : RouterEffect {
+    class UniversalRouterTransfer(val command: StepValue, val token: StepValue, val recipient: StepValue, val value: StepValue) : RouterEffect {
         /** Whether the transfer sends all [token] the router holds. */
-        val allOfToken: Boolean get() = token != NATIVE_COIN && value == CONTRACT_BALANCE
+        val allOfToken: Boolean get() = token.peekAddress() != NATIVE_COIN && value.peekWord() == CONTRACT_BALANCE
 
-        internal fun line(c: StepCall): Step.Line {
-            val name = c.recipientName(recipient)
-            val sentence = if (allOfToken) {
-                "Transfer all ${c.symbolOf(token)} held by the router to $name"
+        internal fun line(c: StepCall): Step.Line = line {
+            shown(command, UniversalRouterSteps.commandVerb(command))
+            if (allOfToken) {
+                shown(value, ALL_BALANCE)
+                shown(token, Display.Symbol(c))
+                text(" held by the router to ")
             } else {
-                "Transfer ${c.amount(value, token)} from the router to $name"
+                shown(value, Display.Amount(c, token))
+                text(" from the router to ")
             }
-            return c.paying(sentence, "transfers the router's tokens to", recipient)
+            shown(recipient, Display.RecipientName(c))
+            payees(c, "transfers the router's tokens to" to c.payee(recipient.peekAddress()))
         }
     }
 
     /** The Universal Router's PAY_PORTION: sends [bips] basis points of the [token] the router holds to [recipient]. */
-    class UniversalRouterPayPortion(val token: String, val recipient: String, val bips: BigInteger) : RouterEffect {
-        internal fun line(c: StepCall): Step.Line {
-            val line = "Pay ${percentOf(bips)} of the router's ${c.symbolOf(token)} balance to ${c.recipientName(recipient)}"
-            return c.paying(line, "pays part of the router's tokens to", recipient)
+    class UniversalRouterPayPortion(val command: StepValue, val token: StepValue, val recipient: StepValue, val bips: StepValue) : RouterEffect {
+        internal fun line(c: StepCall): Step.Line = line {
+            shown(command, UniversalRouterSteps.commandVerb(command))
+            shown(bips, Display.Percent)
+            text(" of the router's ")
+            shown(token, Display.Symbol(c))
+            text(" balance to ")
+            shown(recipient, Display.RecipientName(c))
+            payees(c, "pays part of the router's tokens to" to c.payee(recipient.peekAddress()))
         }
     }
 
-    /** The Universal Router's WRAP_ETH: wraps [amount] of the router's native coin, or all of it for [CONTRACT_BALANCE], for [recipient]. */
-    class UniversalRouterWrapEth(val recipient: String, val amount: BigInteger) : RouterEffect {
-        internal fun line(c: StepCall): Step.Line {
-            val what = if (amount == CONTRACT_BALANCE) "all ${c.network.nativeSymbol} the router holds" else c.nativeAmount(amount)
-            val place = when (val name = c.recipientName(recipient)) {
-                "the router" -> " in the router"
-                "you" -> ""
-                else -> " for $name"
+    /**
+     * The Universal Router's WRAP_ETH: wraps [amount] of the router's native coin, or all of it for [CONTRACT_BALANCE], for [recipient]. A
+     * recipient that pays the signer is not named.
+     */
+    class UniversalRouterWrapEth(val command: StepValue, val recipient: StepValue, val amount: StepValue) : RouterEffect {
+        internal fun line(c: StepCall): Step.Line = line {
+            shown(command, UniversalRouterSteps.commandVerb(command))
+            if (amount.peekWord() == CONTRACT_BALANCE) {
+                shown(amount, ALL_BALANCE)
+                text("${c.network.nativeSymbol} the router holds")
+            } else {
+                shown(amount, Display.Native(c))
             }
-            return c.paying("Wrap $what → ${c.wrappedSymbol}$place", "wraps ${c.network.nativeSymbol} for", recipient)
+            text(" → ${c.wrappedSymbol}")
+            val payee = c.payee(recipient.peekAddress())
+            when {
+                c.paysSigner(recipient.peekAddress()) -> recipient.unshownAsDefault(Default.RECIPIENT_SIGNER, c)
+                payee == null -> {
+                    text(" in ")
+                    shown(recipient, Display.RecipientName(c))
+                }
+                else -> {
+                    text(" for ")
+                    shown(recipient, Display.RecipientName(c))
+                }
+            }
+            payees(c, "wraps ${c.network.nativeSymbol} for" to payee)
         }
     }
 
     /** The Universal Router's UNWRAP_WETH: unwraps all the WETH the router holds, if at least [minimum], for [recipient]. */
-    class UniversalRouterUnwrapWeth(val recipient: String, val minimum: BigInteger) : RouterEffect {
-        internal fun line(c: StepCall): Step.Line {
-            val least = if (minimum.signum() == 0) "" else " (at least ${c.wrappedAmount(minimum)})"
-            val name = c.recipientName(recipient)
-            val to = if (name == "the router") "in the router" else "for $name"
-            val line = "Unwrap all ${c.wrappedSymbol} the router holds → ${c.network.nativeSymbol} $to$least"
-            return c.paying(line, "sends the unwrapped ${c.network.nativeSymbol} to", recipient)
+    class UniversalRouterUnwrapWeth(val command: StepValue, val recipient: StepValue, val minimum: StepValue) : RouterEffect {
+        internal fun line(c: StepCall): Step.Line = line {
+            val payee = c.payee(recipient.peekAddress())
+            shown(command, UniversalRouterSteps.commandVerb(command))
+            text("all ${c.wrappedSymbol} the router holds → ${c.network.nativeSymbol} ")
+            text(if (payee == null) "in " else "for ")
+            shown(recipient, Display.RecipientName(c))
+            least(c, minimum, Display.Wrapped(c))
+            payees(c, "sends the unwrapped ${c.network.nativeSymbol} to" to payee)
         }
     }
 
@@ -336,10 +443,26 @@ internal const val V4_TAKES = "sends the swap output to"
 private const val SWAP_OUTPUT = "pays the swap output to"
 private const val NO_HOOK = "0x0000000000000000000000000000000000000000"
 
-/** What a swap says about its payer and its recipient, after its route: nothing when the payer is the router and the recipient is you. */
-private fun tail(c: StepCall, recipient: String, payerIsUser: Boolean): String {
-    val notes = listOfNotNull(if (payerIsUser) "paid by ${c.callerName}" else null, c.destination(recipient))
-    return notes.joinToString("") { ", $it" }
+/**
+ * What a Universal Router swap says after its route: ", paid by <who>" when [payerIsUser] is true, then where its output goes when that is
+ * not the signer, and the warning and address row of a recipient that is not the signer. A payer of false, the router, and a recipient that
+ * pays the signer are not named, and are left unshown as [Default.PAYER_ROUTER] and [Default.RECIPIENT_SIGNER].
+ */
+private fun Step.Line.Builder.tail(c: StepCall, recipient: StepValue, payerIsUser: StepValue) {
+    if (payerIsUser.peekBool()) {
+        text(", ")
+        shown(payerIsUser, PAID_BY)
+        text(c.callerName)
+    } else {
+        payerIsUser.unshownAsDefault(Default.PAYER_ROUTER, c)
+    }
+    if (c.paysSigner(recipient.peekAddress())) {
+        recipient.unshownAsDefault(Default.RECIPIENT_SIGNER, c)
+    } else {
+        text(", ")
+        shown(recipient, Display.Destination(c))
+    }
+    payees(c, SWAP_OUTPUT to c.payee(recipient.peekAddress()))
 }
 
 /** The route as the Uniswap v3 steps name one: "via Uniswap v4 (0.3%)" for one pool, and each pool in trade order for more. */
@@ -379,6 +502,15 @@ internal class RouterFee(val bips: StepValue, val recipient: StepValue)
 
 /** An exact input of zero, which spends all the router holds, shown by its wording. */
 private val ALL = Display.Choice(mapOf(BigInteger.ZERO to "all "))
+
+/** An amount of [CONTRACT_BALANCE], which is all the router holds, shown by its wording. */
+private val ALL_BALANCE = Display.Choice(mapOf(CONTRACT_BALANCE to "all "))
+
+/** A Universal Router v2 exact input of zero, Constants.ALREADY_PAID: the input was sent to the first pool before the swap. */
+private val ALREADY_PAID = Display.Choice(mapOf(BigInteger.ZERO to " already sent to the Uniswap v2 pool"))
+
+/** A Universal Router swap's payerIsUser of true, shown by its wording before the payer's name. */
+private val PAID_BY = Display.Choice(mapOf(BigInteger.ONE to "paid by "))
 
 /** The first words of a SwapRouter02 line: they show the [selector] part of a call inside a multicall, which chose this line, or are plain text. */
 private fun Step.Line.Builder.verb(selector: StepValue?, verb: String) {

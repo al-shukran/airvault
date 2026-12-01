@@ -1,5 +1,6 @@
 package app.lensly.core.registry
 
+import app.airvault.chains.evm.signer.ContractCall
 import app.lensly.core.wallet.toHex
 import java.math.BigInteger
 
@@ -57,6 +58,49 @@ internal sealed interface Display {
      */
     class Destination(private val call: StepCall) : Display {
         override fun text(value: StepValue): String = requireNotNull(call.destination(value.peekAddress())) { "the signer is not a destination" }
+    }
+
+    /**
+     * A recipient as a router step names it: "you", "the router" for the flag 0x…02 or the router's own address, the batch that calls the
+     * router, or its short address (see [StepCall.recipientName]).
+     */
+    class RecipientName(private val call: StepCall) : Display {
+        override fun text(value: StepValue): String = call.recipientName(value.peekAddress())
+    }
+
+    /** The spender of a Universal Router Permit2 approval: the router itself by name, and any other spender by its short address. */
+    class Spender(private val call: StepCall) : Display {
+        override fun text(value: StepValue): String = UniversalRouterSteps.spenderName(call, value.peekAddress())
+    }
+
+    /** Seconds since the epoch as a UTC date and time, such as 2026-11-29 00:27 UTC, or the raw number when no clock holds it (see [untilText]). */
+    object Date : Display {
+        override fun text(value: StepValue): String = untilText(value.peekWord())
+    }
+
+    /**
+     * The amount of an approval of [token]: "unlimited" when [ContractCall.isUnlimited] reads it so, and otherwise its quantity in the
+     * token's decimals, or its raw base units when they are unknown (see [StepCall.quantity]). The line names the token on its own.
+     */
+    class Allowance(private val call: StepCall, private val token: String) : Display {
+        override fun text(value: StepValue): String =
+            value.peekWord().let { if (ContractCall.isUnlimited(it)) "unlimited" else call.quantity(it, token) }
+    }
+
+    /**
+     * A bytes value that holds nothing, by [words] that say so, such as "No commands": its bytes are exactly [nothing], no bytes at all or
+     * [EMPTY_LIST]. Any other value holds something, and is not shown this way.
+     */
+    class Empty(private val words: String, private val nothing: ByteArray = ByteArray(0)) : Display {
+        override fun text(value: StepValue): String {
+            require(value.peekBytes().contentEquals(nothing)) { "not empty" }
+            return words
+        }
+
+        companion object {
+            /** The ABI arguments of one empty list: its offset, 32, and its length, 0. */
+            val EMPTY_LIST: ByteArray = ByteArray(64).also { it[31] = 32 }
+        }
     }
 
     /** Basis points as a percentage, such as 0.5% for 50 (see [percentOf]). */
