@@ -5,6 +5,7 @@ import app.airvault.abi.AbiValue
 import app.airvault.abi.CallDecode
 import app.airvault.abi.DecodedParam
 import app.airvault.abi.WhitelistParam
+import app.airvault.chains.evm.signer.ContractCall
 import app.lensly.core.wallet.toHex
 import java.math.BigInteger
 import kotlin.random.Random
@@ -25,6 +26,8 @@ private const val WSTETH = "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0"
 private const val LIDO_QUEUE = "0x889edc2edab5f40e902b864ad4d7ade8e412f9b1"
 private const val STRANGER = "0x0000000000000000000000000000000000000abc"
 private const val FUZZ_ROUNDS = 2000
+private const val COLLATERAL_REFUSED =
+    "Compound V3 refuses this call: it asks for the maximum of a collateral token, which the market allows only for its base token"
 
 private val AAVE_SUPPLY = listOf(
     WhitelistParam("asset", "address"),
@@ -367,6 +370,74 @@ class ProtocolStepsTest {
         )
 
         assertEquals(listOf("Withdraw 1,100 USDC from Compound V3 (cUSDCv3)"), steps.lines)
+    }
+
+    /** The steps of a cUSDCv3 call of [selector] and [signature] on [asset] and [amount], the arguments of `supply` and `withdraw`. */
+    private fun compound(selector: String, signature: String, asset: String, amount: ByteArray) =
+        stepsOf(call(selector, abiAddressWord(asset), amount), CUSDC_V3, selector, signature, COMPOUND_ASSET_AMOUNT)
+
+    @Test
+    fun aCompoundSupplyOfTheMaximumBaseAmountRepaysTheWholeDebt() {
+        // Comet reads 2^256 - 1 of the base token as the borrow balance of the account it supplies to (:742-744).
+        val max = abiWord(ContractCall.MAX_UINT256)
+        val supply = assertNotNull(compound("0xf2b9fdb8", "supply(address,uint256)", USDC, max))
+        assertEquals(listOf("Supply enough USDC to repay the whole debt to Compound V3 (cUSDCv3)"), supply.lines)
+        assertEquals(emptyList(), supply.warnings)
+        assertTrue(supply.described)
+
+        val supplyTo = assertNotNull(
+            stepsOf(
+                call("0x4232cd63", abiAddressWord(STRANGER), abiAddressWord(USDC), max),
+                CUSDC_V3,
+                "0x4232cd63",
+                "supplyTo(address,address,uint256)",
+                COMPOUND_SUPPLY_TO,
+            ),
+        )
+        val line = "Supply enough USDC to repay the whole debt to Compound V3 (cUSDCv3) for ${fullAddress(STRANGER)}"
+        assertEquals(listOf(line), supplyTo.lines)
+        assertEquals(listOf("This supplies to ${shortAddress(STRANGER)}, not you"), supplyTo.warnings)
+    }
+
+    @Test
+    fun aCompoundCallOfTheMaximumCollateralAmountIsShownAsRefused() {
+        // Comet reverts on 2^256 - 1 of a collateral token (`safe128`, :747 and :969), so each call only fails.
+        val max = abiWord(ContractCall.MAX_UINT256)
+        val calls = listOf(
+            compound("0xf2b9fdb8", "supply(address,uint256)", WETH, max),
+            compound("0xf3fef3a3", "withdraw(address,uint256)", WETH, max),
+            stepsOf(
+                call("0x4232cd63", abiAddressWord(SIGNER), abiAddressWord(WETH), max),
+                CUSDC_V3,
+                "0x4232cd63",
+                "supplyTo(address,address,uint256)",
+                COMPOUND_SUPPLY_TO,
+            ),
+            stepsOf(
+                call("0xc3b35a7e", abiAddressWord(SIGNER), abiAddressWord(WETH), max),
+                CUSDC_V3,
+                "0xc3b35a7e",
+                "withdrawTo(address,address,uint256)",
+                listOf(WhitelistParam("to", "address"), WhitelistParam("asset", "address"), WhitelistParam("amount", "uint256")),
+            ),
+            stepsOf(
+                call("0x26441318", abiAddressWord(SIGNER), abiAddressWord(SIGNER), abiAddressWord(WETH), max),
+                CUSDC_V3,
+                "0x26441318",
+                "withdrawFrom(address,address,address,uint256)",
+                COMPOUND_WITHDRAW_FROM,
+            ),
+        )
+        calls.forEachIndexed { index, steps ->
+            assertNotNull(steps)
+            assertEquals(emptyList(), steps.lines, "call $index")
+            assertEquals(listOf(COLLATERAL_REFUSED), steps.warnings, "call $index")
+            assertFalse(steps.described, "call $index")
+        }
+
+        // The base token's maximum withdrawal is the whole balance, which the market pays out.
+        val all = assertNotNull(compound("0xf3fef3a3", "withdraw(address,uint256)", USDC, max))
+        assertEquals(listOf("Withdraw all USDC from Compound V3 (cUSDCv3)"), all.lines)
     }
 
     @Test

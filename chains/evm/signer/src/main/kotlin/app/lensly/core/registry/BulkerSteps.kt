@@ -10,7 +10,8 @@ import java.math.BigInteger
  * signer. An action is named by an ASCII word, and its data is the ABI encoding of that action's arguments, read with the same bounded
  * decoder as a whitelisted call. Lensly reads four actions: supply an asset, supply the native coin, withdraw an asset, and withdraw the native coin, each on a
  * market it knows. Any other action, or a market it does not know, is shown as raw data, and the review warns. The names and layouts are
- * those of contracts/bulkers/BaseBulker.sol in compound-finance/comet at f766f515.
+ * those of contracts/bulkers/BaseBulker.sol in compound-finance/comet at f766f515. An action of the maximum amount of a collateral token
+ * makes Comet revert, and so the whole call, which is then shown as refused.
  */
 internal object BulkerSteps {
     private const val BULKER = "0xa397a8c2086c554b531c02e29f3291c9704b00c7"
@@ -22,7 +23,7 @@ internal object BulkerSteps {
     private const val WORD_BYTES = 32
 
     /** One action: the layout of its data, and the step it reads from the action word and the values decoded from its data, or null. */
-    private class Action(val layout: List<WhitelistParam>, val describe: (StepCall, StepValue, List<StepValue>) -> Step.Line?)
+    private class Action(val layout: List<WhitelistParam>, val describe: (StepCall, StepValue, List<StepValue>) -> Step?)
 
     private val MARKET_AND_TO_AND_ASSET_AND_AMOUNT = listOf(
         WhitelistParam("comet", "address"),
@@ -64,14 +65,16 @@ internal object BulkerSteps {
         }
         if (names.isEmpty()) return line { text("No actions: the bulker does nothing") }
         // One step per action: the names and data have the same count, so each data item pairs with the name at its index.
-        return Step.Batch.each(data) { index, item -> actionStep(call, names[index], item) }
+        val steps = Step.Batch.each(data) { index, item -> actionStep(call, names[index], item) }
+        // An action Comet refuses reverts the whole call, so the call is shown as that refusal.
+        return steps.items.firstOrNull { it is Step.Unread } ?: steps
     }
 
     /**
      * The step of the action named by [name] with data [item]: its line, which shows each value decoded from [item] and so [item] itself
-     * ([StepValue.arguments]), or its raw input with a warning when Lensly cannot read it.
+     * ([StepValue.arguments]), the refusal of an action Comet reverts on, or its raw input with a warning when Lensly cannot read it.
      */
-    private fun actionStep(call: StepCall, name: StepValue, item: StepValue): Step.Line {
+    private fun actionStep(call: StepCall, name: StepValue, item: StepValue): Step {
         val action = actionFor(actionName(name.peekHex()))
         val step = action?.let { call.ledger.nested { item.arguments(it.layout)?.let { values -> it.describe(call, name, values) } } }
         if (step != null) return step
@@ -103,12 +106,21 @@ internal object BulkerSteps {
         text(")")
     }
 
-    private fun supplyAsset(call: StepCall, name: StepValue, v: List<StepValue>): Step.Line? {
+    /** A supply of any asset the market holds, from the caller to the account it names. The maximum of the base token repays its debt. */
+    private fun supplyAsset(call: StepCall, name: StepValue, v: List<StepValue>): Step? {
         val market = ProtocolSteps.compoundMarket(MAINNET, v[0].peekAddress()) ?: return null
         val collateral = if (v[2].peekAddress() == market.base) "" else " as collateral"
+        ProtocolSteps.refusedMaximum(market, v[2], v[3])?.let { return it }
         return call.steps("supplies to" to v[1].peekAddress()) {
             shown(name, SUPPLY_ASSET)
-            shown(v[3], Display.Amount(call, v[2]))
+            if (v[3].peekWord() == ContractCall.MAX_UINT256) {
+                text("enough ")
+                shown(v[2], Display.Symbol(call))
+                text(" to repay ")
+                shown(v[3], ProtocolSteps.WHOLE_DEBT)
+            } else {
+                shown(v[3], Display.Amount(call, v[2]))
+            }
             text("$collateral to ")
             market(call, v[0])
             text(" for ")
@@ -116,7 +128,7 @@ internal object BulkerSteps {
         }
     }
 
-    private fun supplyNative(call: StepCall, name: StepValue, v: List<StepValue>): Step.Line? {
+    private fun supplyNative(call: StepCall, name: StepValue, v: List<StepValue>): Step? {
         val market = ProtocolSteps.compoundMarket(MAINNET, v[0].peekAddress()) ?: return null
         if (market.base != WETH_MAINNET) return null
         // The maximum amount makes the bulker supply the sender's borrow balance and refund the rest of the value. The balance is not read.
@@ -138,7 +150,7 @@ internal object BulkerSteps {
         }
     }
 
-    private fun withdrawNative(call: StepCall, name: StepValue, v: List<StepValue>): Step.Line? {
+    private fun withdrawNative(call: StepCall, name: StepValue, v: List<StepValue>): Step? {
         val market = ProtocolSteps.compoundMarket(MAINNET, v[0].peekAddress()) ?: return null
         if (market.base != WETH_MAINNET) return null
         return call.steps("withdraws to" to v[1].peekAddress()) {
@@ -152,9 +164,10 @@ internal object BulkerSteps {
     }
 
     /** A withdrawal of any asset the market holds, from the caller's balance to the account it names. A market it does not know is not described. */
-    private fun withdrawAsset(call: StepCall, name: StepValue, v: List<StepValue>): Step.Line? {
+    private fun withdrawAsset(call: StepCall, name: StepValue, v: List<StepValue>): Step? {
         val market = ProtocolSteps.compoundMarket(MAINNET, v[0].peekAddress()) ?: return null
         val collateral = if (v[2].peekAddress() == market.base) "" else " collateral"
+        ProtocolSteps.refusedMaximum(market, v[2], v[3])?.let { return it }
         return call.steps("withdraws to" to v[1].peekAddress()) {
             shown(name, WITHDRAW_ASSET)
             if (v[3].peekWord() == ContractCall.MAX_UINT256) {

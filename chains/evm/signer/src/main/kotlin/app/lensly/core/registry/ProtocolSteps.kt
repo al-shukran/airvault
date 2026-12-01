@@ -10,7 +10,9 @@ import java.math.BigInteger
  * and base token were read on its network with `symbol()` and `baseToken()`.
  *
  * The Aave pool runs only interest rate mode 2, variable, so a borrow or repayment at any other mode is shown as one the pool refuses. An
- * amount of 2^256 - 1 is the whole balance for a withdrawal or a repayment, and it is shown as "all". The permit variants of the Aave pool,
+ * amount of 2^256 - 1 is the whole balance for a withdrawal or a repayment, and it is shown as "all". A Compound market reads that amount
+ * only for its base token: a supply of it repays the whole debt, a withdrawal takes the whole balance, and for collateral the market
+ * refuses the call (comet f766f515 CometWithExtendedAssetList.sol :741-747, :963-969). The permit variants of the Aave pool,
  * the Aave WETH gateway, the Compound withdrawal to another account and the Lido withdrawal queue are approved on Ethereum only, and the
  * Compound calls that move a balance to or from another account on the cUSDCv3 market on Ethereum only.
  */
@@ -49,6 +51,13 @@ internal object ProtocolSteps {
     /** The wordings that name a value: the whole balance, the collateral flag and the e-mode category 0. */
     private val ALL = Display.Choice(mapOf(ContractCall.MAX_UINT256 to "all"))
     private val ALL_ETH_OWED = Display.Choice(mapOf(ContractCall.MAX_UINT256 to "all ETH owed"))
+
+    /** A Compound supply of 2^256 - 1 of the base token, which the market reads as the borrow balance of the account it supplies to. */
+    internal val WHOLE_DEBT = Display.Choice(mapOf(ContractCall.MAX_UINT256 to "the whole debt"))
+
+    /** Why a Compound call or bulker action of 2^256 - 1 of a collateral token is refused: the market reverts on it. */
+    private const val COLLATERAL_MAXIMUM_REFUSED =
+        "Compound V3 refuses this call: it asks for the maximum of a collateral token, which the market allows only for its base token"
     private val COLLATERAL = Display.Choice(mapOf(BigInteger.ONE to "Use", BigInteger.ZERO to "Stop using"))
     private val EMODE_OFF = Display.Choice(mapOf(BigInteger.ZERO to "Turn off"))
     private fun emodeWarning(c: StepCall) = "Efficiency mode changes the limits and liquidation thresholds of ${c.callerOwn} Aave V3 positions"
@@ -242,15 +251,15 @@ internal object ProtocolSteps {
     private fun compound(market: CompoundMarket): Map<String, Known> = mapOf(
         "0xf2b9fdb8" to Known("supply(address,uint256)") { c ->
             val asset = c.arg(0)
-            line {
+            refusedMaximum(market, asset, c.arg(1)) ?: line {
                 text("Supply ")
-                shown(c.arg(1), Display.Amount(c, asset))
+                amountOrRepayAll(c, c.arg(1), asset)
                 text("${collateral(market, asset, " as collateral")} to Compound V3 (${market.symbol})")
             }
         },
         "0xf3fef3a3" to Known("withdraw(address,uint256)") { c ->
             val asset = c.arg(0)
-            line {
+            refusedMaximum(market, asset, c.arg(1)) ?: line {
                 text("Withdraw ")
                 amountOrAll(c, c.arg(1), asset)
                 text("${collateral(market, asset, " collateral")} from Compound V3 (${market.symbol})")
@@ -266,7 +275,7 @@ internal object ProtocolSteps {
         "0xc3b35a7e" to Known("withdrawTo(address,address,uint256)") { c ->
             val to = c.arg(0)
             val asset = c.arg(1)
-            c.steps(WITHDRAWS_TO to to.peekAddress()) {
+            refusedMaximum(market, asset, c.arg(2)) ?: c.steps(WITHDRAWS_TO to to.peekAddress()) {
                 text("Withdraw ")
                 amountOrAll(c, c.arg(2), asset)
                 text("${collateral(market, asset, " collateral")} from Compound V3 (${market.symbol}) to ")
@@ -283,9 +292,9 @@ internal object ProtocolSteps {
         "0x4232cd63" to Known("supplyTo(address,address,uint256)") { c ->
             val dst = c.arg(0)
             val asset = c.arg(1)
-            c.steps(SUPPLIES_TO to dst.peekAddress()) {
+            refusedMaximum(market, asset, c.arg(2)) ?: c.steps(SUPPLIES_TO to dst.peekAddress()) {
                 text("Supply ")
-                shown(c.arg(2), Display.Amount(c, asset))
+                amountOrRepayAll(c, c.arg(2), asset)
                 text("${collateral(market, asset, " as collateral")} to Compound V3 (${market.symbol})")
                 if (dst.peekAddress() == c.caller) {
                     dst.unshownAsDefault(Default.COMPOUND_ACCOUNT_CALLER, c)
@@ -299,7 +308,7 @@ internal object ProtocolSteps {
             val src = c.arg(0)
             val to = c.arg(1)
             val asset = c.arg(2)
-            c.steps("withdraws from" to src.peekAddress(), WITHDRAWS_TO to to.peekAddress()) {
+            refusedMaximum(market, asset, c.arg(3)) ?: c.steps("withdraws from" to src.peekAddress(), WITHDRAWS_TO to to.peekAddress()) {
                 text("Withdraw ")
                 amountOrAll(c, c.arg(3), asset)
                 text("${collateral(market, asset, " collateral")} from Compound V3 (${market.symbol})")
@@ -450,6 +459,32 @@ internal object ProtocolSteps {
             shown(amount, Display.Amount(c, token))
         }
     }
+
+    /**
+     * A Compound supply amount: 2^256 - 1, which only the base token reaches, reads as enough of the token to repay the whole debt of the
+     * account it supplies to, and any other as its quantity.
+     */
+    private fun Step.Line.Builder.amountOrRepayAll(c: StepCall, amount: StepValue, token: StepValue) {
+        if (amount.peekWord() == ContractCall.MAX_UINT256) {
+            text("enough ")
+            shown(token, Display.Symbol(c))
+            text(" to repay ")
+            shown(amount, WHOLE_DEBT)
+        } else {
+            shown(amount, Display.Amount(c, token))
+        }
+    }
+
+    /**
+     * Null unless [amount] is 2^256 - 1 of an [asset] other than [market]'s base token, and then the unread step that says the market
+     * refuses the call: it reads that amount only for the base token, and reverts on it for collateral (`safe128`, :747, :969).
+     */
+    internal fun refusedMaximum(market: CompoundMarket, asset: StepValue, amount: StepValue): Step? =
+        if (amount.peekWord() == ContractCall.MAX_UINT256 && asset.peekAddress() != market.base) {
+            Step.Unread(listOf(COLLATERAL_MAXIMUM_REFUSED))
+        } else {
+            null
+        }
 
     /** An amount of the whole balance reads as "all" of the native coin, and any other as its quantity. */
     private fun Step.Line.Builder.nativeOrAll(c: StepCall, amount: StepValue) {
