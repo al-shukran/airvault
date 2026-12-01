@@ -195,7 +195,7 @@ internal object UniversalRouterSteps {
         // on is a [Step.Unread] of the reason ([reverts]), and it is shown as raw input with that reason as its warning.
         var reasons = listOf("Lensly cannot read the input of command $command. Its raw input is under Details.")
         val step = call.ledger.nested {
-            when (val read = try { decode(type, part, input, call) } catch (e: RuntimeException) { null }) {
+            when (val read = try { decode(dialect, type, part, input, call) } catch (e: RuntimeException) { null }) {
                 is Step.Unread -> {
                     reasons = read.warnings
                     null
@@ -216,14 +216,14 @@ internal object UniversalRouterSteps {
     private fun reverts(part: StepValue, does: String): Step.Unread =
         Step.Unread(listOf("Command ${hexOf(part.peekWord().toInt())} $does, so the router would revert. Its raw input is under Details."))
 
-    private fun decode(type: Int, part: StepValue, input: StepValue, call: StepCall): Step? = when (type) {
+    private fun decode(dialect: Dialect, type: Int, part: StepValue, input: StepValue, call: StepCall): Step? = when (type) {
         0x00 -> v3Swap(part, input, call, exactIn = true)
         0x01 -> v3Swap(part, input, call, exactIn = false)
         0x02 -> permit2Transfer(part, input, call)
         0x03 -> permitBatch(part, input, call)
         0x04 -> sweep(part, input, call)
         0x05 -> transfer(part, input, call)
-        0x06 -> payPortion(part, input, call)
+        0x06 -> payPortion(dialect, part, input, call)
         0x08 -> v2Swap(part, input, call, exactIn = true)
         0x09 -> v2Swap(part, input, call, exactIn = false)
         0x0a -> permitSingle(part, input, call)
@@ -321,9 +321,11 @@ internal object UniversalRouterSteps {
         return call.apply(RouterEffect.UniversalRouterTransfer(part, values[0], values[1], values[2]))
     }
 
-    private fun payPortion(part: StepValue, input: StepValue, call: StepCall): Step? {
+    private fun payPortion(dialect: Dialect, part: StepValue, input: StepValue, call: StepCall): Step? {
         val values = input.arguments(TOKEN_RECIPIENT_AMOUNT) ?: return null
         if (values[2].peekWord() > BPS_DENOMINATOR) return reverts(part, "pays more than 100% of the router's balance")
+        // V1.2 also reverts on a portion of 0 bips; V2 pays 0 of the balance.
+        if (dialect == Dialect.V1_2 && values[2].peekWord().signum() == 0) return reverts(part, "pays 0% of the router's balance, which this router version does not accept")
         return call.apply(RouterEffect.UniversalRouterPayPortion(part, values[0], values[1], values[2]))
     }
 
