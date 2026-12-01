@@ -4,7 +4,6 @@ import app.airvault.abi.CallDecode
 import app.airvault.abi.WhitelistParam
 import app.airvault.chains.evm.CALLDATA_HASH_LABEL
 import app.airvault.chains.evm.calldataHash
-import app.airvault.core.islands.Islands
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.Coverage
 import app.airvault.core.model.Danger
@@ -48,8 +47,6 @@ import app.lensly.core.registry.isSystemAddress
 import app.lensly.core.registry.hyperCoreSystemAddressOf
 import app.lensly.core.registry.offChainDomainOf
 import app.lensly.core.registry.offChainLabelOf
-import app.lensly.core.registry.toUint256
-import app.lensly.core.registry.toUint256Words
 import app.lensly.core.wallet.toHex
 import java.math.BigInteger
 import java.nio.ByteBuffer
@@ -428,15 +425,17 @@ class EvmReviewBuilder(
             multicall.deadline?.let { header += ReviewRow(DEADLINE_LABEL, DisplayValue.Number(it), decode("evm.data.deadline")) }
             valueRow(tx.value, always = false)
             val rows = ArrayList<ReviewRow>()
-            checkCalls(to, batch, tx.value, caller = sender, level = 1, parent = "evm.data", rows = rows)
+            val funded = FundedBatch.of(batch, tx.value) ?: throw Refusal(VALUE_MISMATCH_REFUSAL)
+            checkCalls(to, funded, caller = sender, level = 1, parent = "evm.data", rows = rows)
             if (rows.isNotEmpty()) sections += ReviewSection("Calls", rows)
             val summary = listOf(SummaryPart.Text("Runs ${multicall.callCount()} calls in one transaction."))
             return shape.function to summary
         }
 
         /**
-         * Decides each call of [multicall], whose calldata has [shape], and lists it in [rows] at [level]. A nested batch is checked against its
-         * own calldata, and its calls one level down. [value] is what the call that holds the batch sends. Each call is described with the
+         * Decides each call of the batch of [funded] and lists it in [rows] at [level]. A nested batch is checked against its own calldata and
+         * the value it receives (a [FundedBatch]), and its calls one level down. The value of [funded] is what the call that holds the batch
+         * sends. Each call is described with the
          * value it really receives: its own value in `aggregate3Value`, zero in the other Multicall3 shapes, and [value] in Uniswap's
          * `multicall`, which delegates. A `multicall` on a contract not known to delegate is refused when it sends value, because the split is
          * unknown. [caller] is the address that calls [to]. A Multicall3 call is made by Multicall3, so its contract sees
@@ -445,13 +444,14 @@ class EvmReviewBuilder(
          */
         private fun checkCalls(
             to: String,
-            batch: CheckedBatch,
-            value: BigInteger,
+            funded: FundedBatch,
             caller: String,
             level: Int,
             parent: String,
             rows: MutableList<ReviewRow>,
         ) {
+            val batch = funded.checked
+            val value = funded.value
             val shape = batch.shape
             val multicall = batch.batch
             val delegates = !shape.hasTarget && SwapRouterSteps.delegatesItsBatch(chainId, to)
@@ -461,9 +461,6 @@ class EvmReviewBuilder(
             if (shape.hasTarget && !shape.hasValue && value.signum() > 0) {
                 warnings += Warning(Danger.DANGER, CODE_STRANDED_VALUE, strandedValueWarning(to), FieldPath("$parent.function"), ACK_STRANDED_VALUE)
             }
-            // The island adds the call values exactly, so a sum that wraps past 256 bits does not match the value (FS-660 P3, D3).
-            val callValues = multicall.calls.map { it.value ?: BigInteger.ZERO }
-            if (shape.hasValue && !Islands.routerSumsTo(callValues.toUint256Words(), value.toUint256())) throw Refusal(VALUE_MISMATCH_REFUSAL)
             multicall.calls.forEachIndexed { index, inner ->
                 // A Multicall3 call sends its own value, or none. A call of a multicall that delegates sees the value
                 // of its batch. Any other multicall sends none, or is refused above.
@@ -489,7 +486,8 @@ class EvmReviewBuilder(
                         val proxyRows = batchProxyRows(contract, inner.calldata, sent, FieldPath("$prefix.function"))
                         callRows(rows, prefix, index, level, nestedBatch.shape.function, target, flags + proxyRows, note = null)
                         nested.deadline?.let { rows += ReviewRow(DEADLINE_LABEL, DisplayValue.Number(it), decode("$prefix.deadline"), level) }
-                        checkCalls(contract, nestedBatch, sent, callerOfCalls, level + 1, prefix, rows)
+                        val nestedFunded = FundedBatch.of(nestedBatch, sent) ?: throw Refusal(VALUE_MISMATCH_REFUSAL)
+                        checkCalls(contract, nestedFunded, callerOfCalls, level + 1, prefix, rows)
                     }
                     lone != null -> {
                         // The labels are shown only when the decoded call is exactly the calldata that gets signed.
