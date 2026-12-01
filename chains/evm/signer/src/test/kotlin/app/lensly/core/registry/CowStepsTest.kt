@@ -32,12 +32,12 @@ class CowStepsTest {
 
     @Test
     fun aPreSignatureOfTheSignersOrderSaysWhenItExpires() {
-        // Transaction 0x0f29ddc8, CoW settlement: pre-sign an order owned by the sender, valid until 2026-11-16 03:43 UTC.
+        // Transaction 0x0f29ddc8, CoW settlement: pre-sign an order owned by the sender, valid until 2026-11-16 03:43:35 UTC.
         val steps = assertNotNull(
             CallSteps.describe(STEP_REGISTRY, 1, COW_SETTLEMENT, PRE_SIGN_SELECTOR, PRE_SIGN_SIGNATURE, OWNER, BigInteger.ZERO, vectorParams()),
         )
 
-        assertEquals(listOf("Pre-sign CoW order 0x9153…8843 for you, valid until 2026-11-16 03:43 UTC"), steps.lines)
+        assertEquals(listOf("Pre-sign CoW order 0x9153…8843 for you, valid until 2026-11-16 03:43:35 UTC"), steps.lines)
         assertEquals(listOf("Solvers may fill this order on its terms until it expires. Revoke it to cancel."), steps.warnings)
     }
 
