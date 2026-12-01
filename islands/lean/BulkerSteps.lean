@@ -1,0 +1,581 @@
+/-!
+# FS-660 properties 2 and 3: the step the Compound V3 bulker describer chooses for each action
+
+`BulkerSteps` (`chains/evm/signer/src/main/kotlin/app/lensly/core/registry/BulkerSteps.kt`) reads each action of an
+`invoke(bytes32[],bytes[])` call on the approved Compound V3 bulker. For each action word it chooses the ABI layout it decodes the
+action's data with, and the line it builds: which way the funds move, and which decoded value fills each part of the line. This
+file proves that choice equal to the bulker's own, for every action:
+
+- `every_action_chooses_the_bulkers_effect`: for every action name, the describer reads the action exactly when the bulker runs it
+  and Lensly reads it (`spec`), with the ABI types the bulker decodes, the effect `spec` names, and each part of the line filled by
+  the value the bulker uses for it.
+- `the_action_word_is_read_as_the_bulker_reads_it`: for every 32-byte action word and every action Lensly reads, the describer
+  reads the word as that action's name exactly when the word is the bulker's constant for it.
+- `every_action_shows_its_own_word`: the verb each line shows is keyed by the word of the action it describes.
+- `the_invoke_arguments_are_the_bulkers`: the signature, and the arguments the describer reads the action words and their data from.
+
+`spec` is a model of the bulker, written from its source at the commit FS-660 pins: compound-finance/comet
+f766f51583c23acc33b2a7824654ef2029a96804, `contracts/bulkers/BaseBulker.sol` (`invoke`, the action constants, `supplyTo`,
+`supplyNativeTokenTo`, `withdrawTo`, `withdrawNativeTokenTo`) and `contracts/bulkers/MainnetBulker.sol` (`handleAction`, which runs
+the stETH actions and leaves the four Lensly reads unchanged). It is TRUSTED as that model (FS-660 Trusted Base): each entry cites
+the lines it models. Solidity's `uint` is `uint256`.
+
+`model` is the describer, transcribed. The last command of this file renders the Kotlin of every transcribed piece from `model`
+(the action `when`, each layout, each verb, each line helper, the action-word reader) and fails unless the Kotlin source contains
+each piece exactly once outside comments, inside the declaration it transcribes (`pinCheck`, #2328), so a change on either side
+fails the check. Every index into the decoded values in the pinned Kotlin is rendered from `model`; the text around it is copied.
+
+Trusted base, not proved here: the Kotlin semantics of `when` on a `String?`, of `?.let` and of positional calls;
+`StepValue.arguments`, which gives the decoded values of a layout in ABI order, and `peekHex`, which gives the 64 hex digits of a
+`bytes32` word (FS-656); `Step.Batch.each`, which passes each item with its index; `String(bytes, US_ASCII)`, which reads bytes
+0x20 to 0x7e as the characters with those codes. What Comet does with the maximum amount is not part of the choice
+(#2349, FS-660 Known Gaps).
+
+Check, from `islands/`: `lean lean/BulkerSteps.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release).
+-/
+
+set_option warningAsError true
+
+/-! ## ABI layouts and paths into them -/
+
+/-- An ABI type, with the name the contract gives each part of a tuple. -/
+inductive Abi where
+  | leaf (type : String)
+  | tuple (parts : List (String × Abi))
+  | array (item : Abi)
+
+/-- The canonical ABI type of a layout (`bytes32[]`). -/
+def Abi.type : Abi → String
+  | .leaf t => t
+  | .tuple ps => "(" ++ joinTypes ps ++ ")"
+  | .array a => a.type ++ "[]"
+where
+  joinTypes : List (String × Abi) → String
+    | [] => ""
+    | [(_, a)] => a.type
+    | (_, a) :: rest => a.type ++ "," ++ joinTypes rest
+
+/-- One step into a decoded value: part `n` of a tuple or of the argument list, or each item of an array. -/
+inductive Seg where
+  | at (n : Nat)
+  | each
+deriving DecidableEq
+
+/-- The contract's name of the value at `path` inside a value of type `a`, as a suffix (`.to`, `[]`). -/
+def Abi.nameAt : Abi → List Seg → Option String
+  | _, [] => some ""
+  | .tuple ps, .at n :: rest => match ps[n]? with
+    | some (name, a) => (a.nameAt rest).map (fun s => "." ++ name ++ s)
+    | none => none
+  | .array a, .each :: rest => (a.nameAt rest).map (fun s => "[]" ++ s)
+  | _, _ => none
+
+/-- The contract's name of the value at `path` in an argument list (`to`). -/
+def nameIn (params : List (String × Abi)) : List Seg → Option String
+  | .at n :: rest => match params[n]? with
+    | some (name, a) => (a.nameAt rest).map (fun s => name ++ s)
+    | none => none
+  | _ => none
+
+def address : Abi := .leaf "address"
+def uint256 : Abi := .leaf "uint256"
+def bytes32 : Abi := .leaf "bytes32"
+def bytes : Abi := .leaf "bytes"
+
+/-! ## What a choice is -/
+
+/-- Where a part's value comes from: the action's own word, or a decoded value of its data at a path. -/
+inductive Src where
+  | action
+  | value (path : List Seg)
+
+/-- The choice made for one action: the ABI type of each argument its data is decoded with, the effect, and each part of the line
+with the name of the value that fills it. -/
+structure Choice where
+  layout : List String
+  kind : String
+  uses : List (String × String)
+deriving DecidableEq
+
+/-- The bulker's side: the layout it decodes, with its names, the effect, and the bulker's name for each part's value. -/
+structure Spec where
+  params : List (String × Abi)
+  kind : String
+  uses : List (String × String)
+
+def Spec.choice (s : Spec) : Choice := ⟨s.params.map (·.2.type), s.kind, s.uses⟩
+
+/-- The describer's side: the layout it decodes (its labels and types), the effect, and where each part's value comes from. -/
+structure Model where
+  layout : List (String × String)
+  kind : String
+  uses : List (String × Src)
+
+/-- The name of a source, read through the bulker's names for the layout. -/
+def Src.name (params : List (String × Abi)) : Src → String
+  | .action => "action"
+  | .value p => (nameIn params p).getD "?"
+
+def Model.choice (m : Model) (params : List (String × Abi)) : Choice :=
+  ⟨m.layout.map (·.2), m.kind, m.uses.map fun (r, s) => (r, s.name params)⟩
+
+/-- The two sides agree: both read the action, with the same choice, or neither does. -/
+def agree : Option Model → Option Spec → Bool
+  | none, none => true
+  | some m, some s => m.choice s.params == s.choice
+  | _, _ => false
+
+/-- Two tables keyed by action name that list the same names in the same order, and agree name by name, agree on every name: a
+name in neither is read by neither. -/
+theorem agree_of_tables : ∀ (ms : List (String × Model)) (ss : List (String × Spec)),
+    ms.map (·.1) = ss.map (·.1) → (ms.zip ss).all (fun (m, s) => agree (some m.2) (some s.2)) = true →
+    ∀ n, agree (ms.lookup n) (ss.lookup n) = true
+  | [], [], _, _, _ => rfl
+  | [], _ :: _, hk, _, _ => by simp at hk
+  | _ :: _, [], hk, _, _ => by simp at hk
+  | (k, m) :: ms, (k', s) :: ss, hk, hv, n => by
+    simp only [List.map_cons, List.cons.injEq] at hk
+    obtain ⟨rfl, hk⟩ := hk
+    simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hv
+    simp only [List.lookup_cons]
+    cases n == k
+    · exact agree_of_tables ms ss hk hv.2 n
+    · exact hv.1
+
+/-! ## The bulker: BaseBulker.sol `invoke` -/
+
+/-- `invoke(bytes32[] calldata actions, bytes[] calldata data)` (BaseBulker.sol :124). It reverts unless the two have the same
+length (:125), and runs action `actions[i]` with `data[i]` (:128-153). -/
+def specInvoke : List (String × Abi) := [("actions", .array bytes32), ("data", .array bytes)]
+def specInvokeName : String := "invoke"
+
+/-- The bulker, action by action, for the actions Lensly reads. Each layout is the `abi.decode` of the cited line, with the names
+it binds, and each part is filled by the value the cited call passes in that role: `market` is the Comet the call goes to,
+`account` the account the action credits or pays, `reaches` the account the step warns of when it is not the signer, `token` the
+asset that moves, and `amount` its amount. -/
+def specTable : List (String × Spec) :=
+  -- ACTION_SUPPLY_ASSET (:39), :130-132: supplyTo(comet, to, asset, amount), which calls (:174-176)
+  -- CometInterface(comet).supplyFrom(msg.sender, to, asset, amount): the sender's `asset` is supplied to `to`'s account.
+  [("ACTION_SUPPLY_ASSET", ⟨[("comet", address), ("to", address), ("asset", address), ("amount", uint256)], "supply asset",
+      [("action", "action"), ("market", "comet"), ("account", "to"), ("reaches", "to"), ("token", "asset"),
+       ("amount", "amount")]⟩),
+  -- ACTION_SUPPLY_NATIVE_TOKEN (:42), :133-136: supplyNativeTokenTo(comet, to, amount), which wraps that much of the value sent
+  -- and supplies it to `to`'s account (:183-193).
+   ("ACTION_SUPPLY_NATIVE_TOKEN", ⟨[("comet", address), ("to", address), ("amount", uint256)], "supply native",
+      [("action", "action"), ("market", "comet"), ("account", "to"), ("reaches", "to"), ("amount", "amount")]⟩),
+  -- ACTION_WITHDRAW_ASSET (:48), :140-142: withdrawTo(comet, to, asset, amount), which calls (:207-209)
+  -- CometInterface(comet).withdrawFrom(msg.sender, to, asset, amount): the sender's `asset` is paid to `to`.
+   ("ACTION_WITHDRAW_ASSET", ⟨[("comet", address), ("to", address), ("asset", address), ("amount", uint256)], "withdraw asset",
+      [("action", "action"), ("market", "comet"), ("account", "to"), ("reaches", "to"), ("token", "asset"),
+       ("amount", "amount")]⟩),
+  -- ACTION_WITHDRAW_NATIVE_TOKEN (:51), :143-145: withdrawNativeTokenTo(comet, to, amount), which withdraws the sender's wrapped
+  -- native token, unwraps it and sends it to `to` (:216-226).
+   ("ACTION_WITHDRAW_NATIVE_TOKEN", ⟨[("comet", address), ("to", address), ("amount", uint256)], "withdraw native",
+      [("action", "action"), ("market", "comet"), ("account", "to"), ("reaches", "to"), ("amount", "amount")]⟩)]
+  -- The bulker also runs ACTION_TRANSFER_ASSET (:137-139) and ACTION_CLAIM_REWARD (:146-148), and on mainnet ACTION_SUPPLY_STETH
+  -- and ACTION_WITHDRAW_STETH (MainnetBulker.sol `handleAction`), which Lensly does not read; any other word reverts.
+
+def spec (name : String) : Option Spec := specTable.lookup name
+
+/-- The bulker's constant for an action (`bytes32 public constant ACTION_X = "ACTION_X"`, :39-54): the name's ASCII codes, left
+aligned and padded with zero bytes to 32. -/
+def codes (s : String) : List Nat := s.toList.map Char.toNat
+def specWord (name : String) : List Nat := codes name ++ List.replicate (32 - (codes name).length) 0
+
+/-! ## The describer: BulkerSteps.kt -/
+
+/-- `invoke`'s signature, and the arguments `describe` reads the action words (`names`) and their data from. -/
+def invokeSignature : String := "invoke(bytes32[],bytes[])"
+def namesArg : Nat := 0
+def dataArg : Nat := 1
+
+/-- The layouts, as the `WhitelistParam` lists write them: each label and type. -/
+def marketToAssetAmount : List (String × String) := [("comet", "address"), ("to", "address"), ("asset", "address"), ("amount", "uint256")]
+def marketToAmount : List (String × String) := [("comet", "address"), ("to", "address"), ("amount", "uint256")]
+
+def layouts : List (String × List (String × String)) :=
+  [("MARKET_AND_TO_AND_ASSET_AND_AMOUNT", marketToAssetAmount), ("MARKET_AND_TO_AND_AMOUNT", marketToAmount)]
+
+/-- A line helper: its name, the layout its arm decodes with, its verb (the constant, the action word it is keyed by, and its text),
+the action its `call.steps` names, and the index in `v` of each value it shows. `token` is none for a native-coin helper, which
+shows its amount as the native coin. -/
+structure Line where
+  fn : String
+  layout : String
+  verb : String
+  word : String
+  text : String
+  reachesText : String
+  market : Nat
+  account : Nat
+  reaches : Nat
+  token : Option Nat
+  amount : Nat
+
+def supplyAsset : Line :=
+  ⟨"supplyAsset", "MARKET_AND_TO_AND_ASSET_AND_AMOUNT", "SUPPLY_ASSET", "ACTION_SUPPLY_ASSET", "Supply ", "supplies to", 0, 1, 1,
+    some 2, 3⟩
+def supplyNative : Line :=
+  ⟨"supplyNative", "MARKET_AND_TO_AND_AMOUNT", "SUPPLY_NATIVE", "ACTION_SUPPLY_NATIVE_TOKEN", "Supply ", "supplies to", 0, 1, 1,
+    none, 2⟩
+def withdrawAsset : Line :=
+  ⟨"withdrawAsset", "MARKET_AND_TO_AND_ASSET_AND_AMOUNT", "WITHDRAW_ASSET", "ACTION_WITHDRAW_ASSET", "Withdraw ", "withdraws to", 0,
+    1, 1, some 2, 3⟩
+def withdrawNative : Line :=
+  ⟨"withdrawNative", "MARKET_AND_TO_AND_AMOUNT", "WITHDRAW_NATIVE", "ACTION_WITHDRAW_NATIVE_TOKEN", "Withdraw ", "withdraws to", 0,
+    1, 1, none, 2⟩
+
+/-- Which way a line moves the funds, read from its verb's text. -/
+def direction (text : String) : String :=
+  if text == "Supply " then "supply" else if text == "Withdraw " then "withdraw" else text
+
+def Line.model (l : Line) : Model :=
+  ⟨(layouts.lookup l.layout).getD [], direction l.text ++ (if l.token.isSome then " asset" else " native"),
+    [("action", .action), ("market", .value [.at l.market]), ("account", .value [.at l.account]),
+     ("reaches", .value [.at l.reaches])] ++
+    (match l.token with | some t => [("token", .value [.at t])] | none => []) ++ [("amount", .value [.at l.amount])]⟩
+
+/-- The arms of `actionFor`, in order: the action name and the helper it calls. -/
+def arms : List (String × Line) :=
+  [("ACTION_SUPPLY_ASSET", supplyAsset), ("ACTION_SUPPLY_NATIVE_TOKEN", supplyNative), ("ACTION_WITHDRAW_ASSET", withdrawAsset),
+   ("ACTION_WITHDRAW_NATIVE_TOKEN", withdrawNative)]
+
+/-- The describer, action by action: none for an action it shows as unknown. -/
+def modelTable : List (String × Model) := arms.map fun (n, l) => (n, l.model)
+
+def model (name : String) : Option Model := modelTable.lookup name
+
+/-- `actionName`: the name in an action word, as the ASCII codes of its bytes, or none when the word is not a name. -/
+def asciiFrom : Nat := 0x20
+def asciiTo : Nat := 0x7e
+def wordBytes : Nat := 32
+
+def actionName (bytes : List Nat) : Option (List Nat) :=
+  let name := bytes.takeWhile (· != 0)
+  if name.isEmpty || name.any (fun b => !(asciiFrom ≤ b && b ≤ asciiTo)) then none
+  else if (bytes.drop name.length).any (· != 0) then none
+  else some name
+
+/-! ## The theorems -/
+
+/-- The choice the describer makes for every action name is the bulker's. -/
+theorem every_action_chooses_the_bulkers_effect : ∀ name, agree (model name) (spec name) = true :=
+  agree_of_tables modelTable specTable (by decide) (by decide)
+
+/-- A name `actionName` reads is the word's bytes up to the first zero, and every later byte is zero. -/
+theorem actionName_some {w c : List Nat} (h : actionName w = some c) :
+    w = c ++ List.replicate (w.length - c.length) 0 := by
+  unfold actionName at h
+  dsimp only at h
+  obtain ⟨t, ht⟩ := List.takeWhile_prefix (p := (· != 0)) (l := w)
+  have hd : w.drop (w.takeWhile (· != 0)).length = t := by
+    calc w.drop (w.takeWhile (· != 0)).length
+        = (w.takeWhile (· != 0) ++ t).drop (w.takeWhile (· != 0)).length := by rw [ht]
+      _ = t := List.drop_left
+  have hl : w.length = (w.takeWhile (· != 0)).length + t.length := by
+    calc w.length = (w.takeWhile (· != 0) ++ t).length := by rw [ht]
+      _ = _ := List.length_append
+  split at h
+  · cases h
+  split at h
+  · cases h
+  rename_i hz
+  injection h with h
+  subst h
+  rw [hd] at hz
+  have hr : t = List.replicate t.length 0 := by
+    rw [List.eq_replicate_iff]
+    refine ⟨rfl, fun b hb => ?_⟩
+    simp only [List.any_eq_true, bne_iff_ne, ne_eq, not_exists, not_and, Decidable.not_not] at hz
+    exact hz b hb
+  rw [hl, Nat.add_sub_cancel_left, ← hr, ht]
+
+theorem every_constant_is_read_as_its_name :
+    (specTable.all fun (n, _) => actionName (specWord n) == some (codes n)) = true := by decide
+
+/-- For every 32-byte word and every action Lensly reads, the describer reads the word as the action's name exactly when the word
+is the bulker's constant for that action. -/
+theorem the_action_word_is_read_as_the_bulker_reads_it :
+    ∀ w : List Nat, w.length = wordBytes → ∀ n ∈ specTable.map (·.1), (actionName w = some (codes n) ↔ w = specWord n) := by
+  intro w hw n hn
+  constructor
+  · intro h
+    rw [actionName_some h, hw]
+    rfl
+  · intro h
+    subst h
+    obtain ⟨⟨n', s⟩, hm, rfl⟩ := List.mem_map.mp hn
+    have := List.all_eq_true.mp every_constant_is_read_as_its_name (n', s) hm
+    simpa using this
+
+theorem every_action_shows_its_own_word : (arms.all fun (n, l) => l.word == n) = true := by decide
+
+theorem the_invoke_arguments_are_the_bulkers :
+    invokeSignature = specInvokeName ++ "(" ++ ",".intercalate (specInvoke.map (·.2.type)) ++ ")" ∧
+      nameIn specInvoke [.at namesArg] = some "actions" ∧ nameIn specInvoke [.at dataArg] = some "data" := by
+  decide
+
+/-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
+-- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
+
+/-- What the scanner is inside: a string, a raw string, or the code of a `${…}` template at a brace depth. -/
+inductive PinFrame where
+  | str
+  | raw
+  | tmpl (depth : Nat)
+
+/-- The Kotlin or Rust text `s` with every comment (`//` to the end of the line, and `/* … */`, which nests) replaced by spaces, newlines
+kept, so a snippet in a comment matches nothing. Strings, Kotlin raw strings, `${…}` templates and character literals are read as Kotlin
+reads them, so `//` or `/*` inside a string is not a comment. -/
+def pinCode (s : String) : Array Char := Id.run do
+  let cs := s.toList.toArray
+  let n := cs.size
+  let ch (k : Nat) : Char := cs.getD k ' '
+  let mut out : Array Char := Array.mkEmpty n
+  let mut i := 0
+  let mut stack : List PinFrame := []
+  for _ in [0:n] do
+    if i ≥ n then break
+    let c := ch i
+    match stack with
+    | .str :: rest =>
+      if c == '\\' then out := out.push c |>.push (ch (i + 1)); i := i + 2
+      else if c == '"' then out := out.push c; stack := rest; i := i + 1
+      else if c == '$' && ch (i + 1) == '{' then out := out.push c |>.push '{'; stack := .tmpl 0 :: stack; i := i + 2
+      else out := out.push c; i := i + 1
+    | .raw :: rest =>
+      if c == '"' && ch (i + 1) == '"' && ch (i + 2) == '"' then
+        out := out.push c |>.push c |>.push c; stack := rest; i := i + 3
+      else if c == '$' && ch (i + 1) == '{' then out := out.push c |>.push '{'; stack := .tmpl 0 :: stack; i := i + 2
+      else out := out.push c; i := i + 1
+    | _ =>
+      if c == '/' && ch (i + 1) == '/' then
+        while i < n && ch i != '\n' do out := out.push ' '; i := i + 1
+      else if c == '/' && ch (i + 1) == '*' then
+        let mut depth := 0
+        repeat
+          if i ≥ n then break
+          if ch i == '/' && ch (i + 1) == '*' then depth := depth + 1; out := out.push ' ' |>.push ' '; i := i + 2
+          else if ch i == '*' && ch (i + 1) == '/' then
+            depth := depth - 1; out := out.push ' ' |>.push ' '; i := i + 2
+            if depth == 0 then break
+          else out := out.push (if ch i == '\n' then '\n' else ' '); i := i + 1
+      else if c == '"' && ch (i + 1) == '"' && ch (i + 2) == '"' then
+        out := out.push c |>.push c |>.push c; stack := .raw :: stack; i := i + 3
+      else if c == '"' then out := out.push c; stack := .str :: stack; i := i + 1
+      else if c == '\'' && (ch (i + 1) == '\\' || ch (i + 2) == '\'') then
+        -- A character literal; a quote that does not close one at once is a Rust lifetime, read as code.
+        out := out.push c; i := i + 1
+        while i < n && ch i != '\'' do
+          if ch i == '\\' then out := out.push '\\'; i := i + 1
+          out := out.push (ch i); i := i + 1
+        if i < n then out := out.push '\''; i := i + 1
+      else
+        match stack with
+        | .tmpl d :: rest =>
+          if c == '{' then stack := .tmpl (d + 1) :: rest
+          else if c == '}' then stack := if d == 0 then rest else .tmpl (d - 1) :: rest
+        | _ => pure ()
+        out := out.push c; i := i + 1
+  return out
+
+/-- The positions at which `pat` occurs in `text`, overlapping ones included. -/
+def pinFind (text pat : Array Char) : List Nat := Id.run do
+  let mut found : List Nat := []
+  if pat.size == 0 || pat.size > text.size then return found
+  for i in [0:text.size - pat.size + 1] do
+    if (List.range pat.size).all fun k => text[i + k]! == pat[k]! then found := found ++ [i]
+  return found
+
+/-- The end of the declaration whose first line holds position `q`: the start of the first later line that is not blank and is
+indented less than that line, or as much and does not start with `}`, `)` or `]` (the declaration's own closing line). -/
+def pinBlockEnd (code : Array Char) (q : Nat) : Nat := Id.run do
+  let mut start := q
+  while start > 0 && code[start - 1]! != '\n' do start := start - 1
+  let indentAt (k : Nat) : Nat := Id.run do
+    let mut j := k
+    while j < code.size && code[j]! == ' ' do j := j + 1
+    return j - k
+  let width := indentAt start
+  let mut line := q
+  while line < code.size && code[line]! != '\n' do line := line + 1
+  repeat
+    if line ≥ code.size then return code.size
+    line := line + 1
+    let ind := indentAt line
+    let first := code.getD (line + ind) '\n'
+    if first != '\n' && (ind < width || (ind == width && first != '}' && first != ')' && first != ']')) then return line
+    while line < code.size && code[line]! != '\n' do line := line + 1
+  return code.size
+
+/-- Fails unless the Kotlin or Rust `source` holds `snippet` exactly once outside comments, and either `within` names the first
+line of the declaration that holds it (itself exactly once outside comments), or, with no `within`, the snippet starts a line: it
+is then whole declarations, named by their own first lines. Comments inside `snippet` are ignored the same way. -/
+def pinCheck (file : String) (within : Option String) (snippet source : String) : Except String Unit := do
+  let code := pinCode source
+  let pat := (pinCode snippet).toList.reverse.dropWhile (· == ' ') |>.reverse.toArray
+  match pinFind code pat, within with
+  | [p], none =>
+    unless p == 0 || code[p - 1]! == '\n' do
+      throw s!"{file}: these lines do not start a line, and no declaration is named to hold them:\n{snippet}"
+  | [p], some head => match pinFind code (pinCode head) with
+    | [q] =>
+      unless q ≤ p && p + pat.size ≤ pinBlockEnd code q do
+        throw s!"{file}: these lines are not inside the declaration `{head}`:\n{snippet}"
+    | hs => throw s!"{file}: the declaration `{head}` occurs {hs.length} times outside comments, not once"
+  | ps, _ => throw s!"{file}: these lines occur {ps.length} times outside comments, not once:\n{snippet}"
+
+-- END PIN HELPER
+
+/-! ## The Kotlin, rendered from the model -/
+
+def hex2 (n : Nat) : String :=
+  let digit (k : Nat) : Char := "0123456789abcdef".toList.getD k '0'
+  String.ofList ['0', 'x', digit (n / 16), digit (n % 16)]
+
+def ix (i : Nat) : String := s!"v[{i}]"
+
+def layoutText (name : String) (l : List (String × String)) : String :=
+  s!"    private val {name} = listOf(\n" ++ String.join (l.map fun (n, t) => s!"        WhitelistParam(\"{n}\", \"{t}\"),\n") ++ "    )"
+
+def actionForText : String :=
+  "    private fun actionFor(name: String?): Action? = when (name) {\n" ++
+  String.join (arms.map fun (n, l) => s!"        \"{n}\" -> Action({l.layout}, ::{l.fn})\n") ++
+  "        else -> null\n    }"
+
+def verbText (l : Line) : String := s!"    private val {l.verb} = verb(\"{l.word}\", \"{l.text}\")"
+
+def verbFunText : String :=
+  "    private fun verb(name: String, text: String) =\n" ++
+  "        Display.Choice(mapOf(BigInteger(1, name.toByteArray(Charsets.US_ASCII).copyOf(WORD_BYTES)) to text))"
+
+def actionNameText : String :=
+  "    private fun actionName(word: String): String? {\n" ++
+  "        val bytes = hexBytesOrNull(word) ?: return null\n" ++
+  "        val name = bytes.takeWhile { it != 0.toByte() }.toByteArray()\n" ++
+  "        if (name.isEmpty() || name.any { (it.toInt() and 0xff) !in ASCII_FROM..ASCII_TO }) return null\n" ++
+  "        if (bytes.drop(name.size).any { it != 0.toByte() }) return null\n" ++
+  "        return String(name, Charsets.US_ASCII)\n    }"
+
+def marketText : String :=
+  "    private fun Step.Line.Builder.market(call: StepCall, comet: StepValue) {\n" ++
+  "        text(\"Compound V3 (\")\n" ++
+  "        shown(comet, Display.CompoundMarketSymbol(call))\n" ++
+  "        text(\")\")\n    }"
+
+/-- How a line shows its amount: of its token, or of the native coin when it has none. -/
+def amountShown (l : Line) : String :=
+  match l.token with
+  | some t => s!"Display.Amount(call, {ix t})"
+  | none => "Display.Native(call)"
+
+def lineHead (l : Line) : String :=
+  s!"    private fun {l.fn}(call: StepCall, name: StepValue, v: List<StepValue>): Step.Line? \{\n" ++
+  s!"        val market = ProtocolSteps.compoundMarket(MAINNET, {ix l.market}.peekAddress()) ?: return null\n"
+
+def stepsHead (l : Line) : String :=
+  s!"        return call.steps(\"{l.reachesText}\" to {ix l.reaches}.peekAddress()) \{\n" ++
+  s!"            shown(name, {l.verb})\n"
+
+def supplyAssetText : String :=
+  let l := supplyAsset
+  lineHead l ++
+  s!"        val collateral = if ({ix (l.token.getD 99)}.peekAddress() == market.base) \"\" else \" as collateral\"\n" ++
+  stepsHead l ++
+  s!"            shown({ix l.amount}, {amountShown l})\n" ++
+  "            text(\"$collateral to \")\n" ++
+  s!"            market(call, {ix l.market})\n" ++
+  "            text(\" for \")\n" ++
+  s!"            shown({ix l.account}, Display.Who(call))\n" ++
+  "        }\n    }"
+
+def supplyNativeText : String :=
+  let l := supplyNative
+  lineHead l ++
+  "        if (market.base != WETH_MAINNET) return null\n" ++
+  "        // The maximum amount makes the bulker supply the sender's borrow balance and refund the rest of the value. The balance is not read.\n" ++
+  s!"        val whole = {ix l.amount}.peekWord() == ContractCall.MAX_UINT256\n" ++
+  stepsHead l ++
+  "            if (whole) {\n" ++
+  "                text(\"${call.callerOwn} \")\n" ++
+  s!"                shown({ix l.amount}, BORROW_BALANCE)\n" ++
+  "                text(\" on \")\n" ++
+  "            } else {\n" ++
+  s!"                shown({ix l.amount}, {amountShown l})\n" ++
+  "                text(\" to \")\n" ++
+  "            }\n" ++
+  s!"            market(call, {ix l.market})\n" ++
+  "            text(\" for \")\n" ++
+  s!"            shown({ix l.account}, Display.Who(call))\n" ++
+  "            if (whole) text(\", up to the value sent, and get the rest back (the exact amount is not read)\")\n" ++
+  "        }\n    }"
+
+def withdrawNativeText : String :=
+  let l := withdrawNative
+  lineHead l ++
+  "        if (market.base != WETH_MAINNET) return null\n" ++
+  stepsHead l ++
+  s!"            shown({ix l.amount}, if ({ix l.amount}.peekWord() == ContractCall.MAX_UINT256) " ++
+    "all(\"all ${call.network.nativeSymbol}\") else " ++ s!"{amountShown l})\n" ++
+  "            text(\" from \")\n" ++
+  s!"            market(call, {ix l.market})\n" ++
+  "            text(\" to \")\n" ++
+  s!"            shown({ix l.account}, Display.Who(call))\n" ++
+  "        }\n    }"
+
+def withdrawAssetText : String :=
+  let l := withdrawAsset
+  lineHead l ++
+  s!"        val collateral = if ({ix (l.token.getD 99)}.peekAddress() == market.base) \"\" else \" collateral\"\n" ++
+  stepsHead l ++
+  s!"            if ({ix l.amount}.peekWord() == ContractCall.MAX_UINT256) \{\n" ++
+  s!"                shown({ix l.amount}, all(\"all \"))\n" ++
+  s!"                shown({ix (l.token.getD 99)}, Display.Symbol(call))\n" ++
+  "            } else {\n" ++
+  s!"                shown({ix l.amount}, {amountShown l})\n" ++
+  "            }\n" ++
+  "            text(\"$collateral from \")\n" ++
+  s!"            market(call, {ix l.market})\n" ++
+  "            text(\" to \")\n" ++
+  s!"            shown({ix l.account}, Display.Who(call))\n" ++
+  "        }\n    }"
+
+/-- The approved bulker on Ethereum (chain 1), which runs the source `spec` models (FS-660 Trusted Base). -/
+def specDeployment : Nat × String := (1, "0xa397a8c2086c554b531c02e29f3291c9704b00c7")
+def deployment : Nat × String := (1, "0xa397a8c2086c554b531c02e29f3291c9704b00c7")
+
+theorem the_deployment_is_the_approved_one : deployment = specDeployment := rfl
+
+def kt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/BulkerSteps.kt"
+
+def describeHead : String := "    fun describe(call: StepCall, selector: String, signature: String): Step? {"
+def actionStepHead : String := "    private fun actionStep(call: StepCall, name: StepValue, item: StepValue): Step.Line {"
+
+/-- Each piece, the declaration it must lie in (`none`: the piece's own first line), and the Kotlin rendered from the model that the
+file must contain. -/
+def transcribed : List (Option String × String) :=
+  [(none, s!"    private const val BULKER = \"{deployment.2}\""),
+   (none, s!"    private const val INVOKE_SIGNATURE = \"{invokeSignature}\""),
+   (none, s!"    private const val MAINNET = {deployment.1}L"),
+   (none, s!"    private const val ASCII_FROM = {hex2 asciiFrom}"), (none, s!"    private const val ASCII_TO = {hex2 asciiTo}"),
+   (none, s!"    private const val WORD_BYTES = {wordBytes}"),
+   (none, "    private class Action(val layout: List<WhitelistParam>, val describe: (StepCall, StepValue, List<StepValue>) -> Step.Line?)"),
+   (some describeHead, s!"        val names = call.items({namesArg})\n        val data = call.items({dataArg})\n" ++
+     "        if (names.size != data.size) {"),
+   (some describeHead, "        return Step.Batch.each(data) { index, item -> actionStep(call, names[index], item) }"),
+   (some actionStepHead, "        val action = actionFor(actionName(name.peekHex()))\n" ++
+     "        val step = action?.let { call.ledger.nested { item.arguments(it.layout)?.let { values -> it.describe(call, name, values) } } }\n" ++
+     "        if (step != null) return step"),
+   (none, actionForText), (none, verbFunText), (none, actionNameText), (none, marketText),
+   (none, supplyAssetText), (none, supplyNativeText), (none, withdrawNativeText), (none, withdrawAssetText)] ++
+  layouts.map (fun (n, l) => (none, layoutText n l)) ++ arms.map (fun (_, l) => (none, verbText l))
+
+/- Fails the check unless each Kotlin piece rendered from the model above occurs exactly once outside comments, inside the
+declaration it transcribes (`pinCheck`): a change to any of it must change the model here, and then the theorems must still go
+through. -/
+#eval show IO Unit from do
+  let source ← IO.FS.readFile kt
+  for (within, kotlin) in transcribed do
+    match pinCheck kt within kotlin source with
+    | .ok () => pure ()
+    | .error e => throw <| IO.userError s!"{e}\nwhich lean/BulkerSteps.lean proves."
