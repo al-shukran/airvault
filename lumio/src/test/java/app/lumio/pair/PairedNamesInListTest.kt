@@ -8,6 +8,7 @@ import app.lensly.core.btc.ScriptType
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lensly.core.vault.WalletRecordNames
 import app.lumio.btc.BtcAccountRef
 import app.lumio.btc.BtcRow
 import app.lumio.data.net.Networks
@@ -76,50 +77,50 @@ class PairedNamesInListTest {
         assertEquals(listOf<String?>("Payroll"), PairedWallets.list(session).single().solanaNames)
     }
 
+    /** #2048: a code with more custom names than the wallet record holds is refused whole, so Lumio never replaces a name. Lensly cannot make it. */
     @Test
-    fun theMostCustomNamesLenslyCanSendArePairedAndTheOnesThatDoNotFitShowTheirAutoNames() {
+    fun aCodeWhoseNamesTheWalletRecordCannotHoldIsRefusedAndNoNameIsReplaced() {
         val long = "N".repeat(PairingCodec.MAX_NAME_BYTES)
         val accounts = (0 until PairImport.MAX_BITCOIN_KEYS).map { index ->
             PairFixtures.bitcoinAccount(BtcAccount.fromSeed(PairFixtures.seed, BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, index).watchOnly(), long)
         } + (0 until PairImport.MAX_SOLANA_ACCOUNTS).map { PairFixtures.solanaAccount(it, long) } +
             (0 until PairImport.MAX_ALGORAND_ACCOUNTS).map { PairFixtures.algorandAccount(it, long) }
-        val sent = PairFixtures.payloadOf(accounts)
 
-        PairedWallets.save(session, pairingOf(PairingCodec.urParts(sent, brotli = null)), nowMs = 1L)
-        val wallet = PairedWallets.list(session).single()
+        val step = scanToEnd(PairingCodec.urParts(PairFixtures.payloadOf(accounts), brotli = null))
 
-        // The record keeps the custom names that fit its room, in account order: Bitcoin first, then Solana, then Algorand.
-        val kept = (PairRecords.MAX_NAME_ROOM - PairImport.MAX_BITCOIN_KEYS - PairImport.MAX_SOLANA_ACCOUNTS - PairImport.MAX_ALGORAND_ACCOUNTS) /
-            PairingCodec.MAX_NAME_BYTES
-        val stored = wallet.bitcoinNames + wallet.solanaNames + wallet.algorandNames
-        assertEquals(List(kept) { long }, stored.take(kept))
-        assertTrue(stored.drop(kept).all { it == null })
-        assertEquals(autoAccountName("Demo", PairImport.MAX_SOLANA_ACCOUNTS - 1), wallet.solanaNameAt(PairImport.MAX_SOLANA_ACCOUNTS - 1))
-        assertEquals(PairImport.MAX_BITCOIN_KEYS + PairImport.MAX_SOLANA_ACCOUNTS + PairImport.MAX_ALGORAND_ACCOUNTS, stored.size)
+        assertEquals(ScanStep.Refused(PairImport.NAMES_TOO_LONG), step)
+        assertTrue(PairedWallets.list(session).isEmpty())
     }
 
+    /**
+     * #2048: names are counted in UTF-8 bytes, a code that fills the wallet record exactly keeps every name as Lensly sent it, and one byte more is
+     * refused. Under a base of 96 bytes Lensly sends each Auto-Name cut to 96 bytes, which the record keeps in one byte and reads back as sent.
+     */
     @Test
-    fun multiByteNamesAreCountedInBytesAndTheLastOneThatFillsTheRoomExactlyIsKept() {
+    fun aCodeThatFillsTheWalletRecordExactlyKeepsEveryNameAsSentAndOneByteMoreIsRefused() {
         val walletName = "W".repeat(PairingCodec.MAX_NAME_BYTES)
         val base = "B".repeat(PairingCodec.MAX_NAME_BYTES)
         val wide = "€".repeat(PairingCodec.MAX_NAME_BYTES / 3)
-        val room = PairRecords.MAX_NAME_ROOM - PairingCodec.MAX_NAME_BYTES - PairImport.MAX_SOLANA_ACCOUNTS
+        // The record's 19 fixed bytes, the wallet name, the base, and one length byte for each of the 100 names.
+        val room = WalletRecordNames.META_CAPACITY - 19 - 2 * PairingCodec.MAX_NAME_BYTES - PairImport.MAX_SOLANA_ACCOUNTS
         val whole = room / PairingCodec.MAX_NAME_BYTES
         val left = room - whole * PairingCodec.MAX_NAME_BYTES
-        val last = "€".repeat(left / 3) + "x".repeat(left % 3)
-        assertEquals(left, last.toByteArray(Charsets.UTF_8).size)
-        val sent = PairFixtures.payloadOf(
-            (0 until PairImport.MAX_SOLANA_ACCOUNTS).map { PairFixtures.solanaAccount(it, if (it == whole) last else wide) },
+        val exact = "€".repeat(left / 3) + "x".repeat(left % 3)
+        assertEquals(left, exact.toByteArray(Charsets.UTF_8).size)
+        assertEquals(base, PairRecords.cutAutoName(base, whole + 1))
+        fun sent(last: String) = PairFixtures.payloadOf(
+            (0 until PairImport.MAX_SOLANA_ACCOUNTS).map { index ->
+                PairFixtures.solanaAccount(index, if (index < whole) wide else if (index == whole) last else PairRecords.cutAutoName(base, index))
+            },
             name = walletName,
             base = base,
         )
 
-        PairedWallets.save(session, pairingOf(PairingCodec.urParts(sent, brotli = null)), nowMs = 1L)
+        PairedWallets.save(session, pairingOf(PairingCodec.urParts(sent(exact), brotli = null)), nowMs = 1L)
         val wallet = PairedWallets.list(session).single()
 
-        assertEquals(List(whole) { wide } + last, wallet.solanaNames.take(whole + 1))
-        assertTrue(wallet.solanaNames.drop(whole + 1).all { it == null })
-        assertEquals(PairImport.MAX_SOLANA_ACCOUNTS, wallet.solanaNames.size)
+        assertEquals(sent(exact).accounts.map { it.name }, wallet.solana.indices.map { wallet.solanaNameAt(it) })
+        assertEquals(ScanStep.Refused(PairImport.NAMES_TOO_LONG), scanToEnd(PairingCodec.urParts(sent(exact + "x"), brotli = null)))
     }
 
     @Test

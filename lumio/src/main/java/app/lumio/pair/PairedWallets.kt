@@ -94,7 +94,7 @@ data class PairedWallet(
     /** The name that the Algorand account at [index] shows: its custom name or its Auto-Name. Null for a wallet built without names. */
     fun algorandNameAt(index: Int): String? = algorandNames.getOrElse(index) { return null } ?: autoAccountName(autoNameBase, index)
 
-    private companion object {
+    internal companion object {
         const val ACCOUNT_STEP = 2
         const val INDEX_MASK = 0x7FFF_FFFFL
     }
@@ -249,22 +249,27 @@ object PairedWallets {
         PairAddressBooks.replace(session, id, emptyList())
     }
 
-    /** The records that hold [pairing], written in one step: the META record, an account record for each Ethereum account, and the Bitcoin record. */
+    /**
+     * The records that hold [pairing], written in one step: the META record, an account record for each Ethereum account with its address, and the
+     * Bitcoin, Solana and Algorand records.
+     */
     private fun recordsFor(pairing: PairingPayload, createdAtMs: Long): Map<String, ByteArray> {
+        val ethereum = PairImport.accountsOf(pairing, Networks.EIP155)
         val meta = PairRecords.Meta(
             fingerprint = pairing.fingerprint,
             createdAtMs = createdAtMs,
             name = pairing.name,
             autoNameBase = pairing.autoNameBase,
-            addresses = PairImport.ethereumAddressesOf(pairing),
-            bitcoinNames = PairImport.customNamesOf(pairing, Networks.BIP122),
-            solanaNames = PairImport.customNamesOf(pairing, Networks.SOLANA),
-            algorandNames = PairImport.customNamesOf(pairing, Networks.ALGORAND),
+            ethereumCount = ethereum.size,
+            bitcoinNames = PairImport.storedNamesOf(pairing, Networks.BIP122),
+            solanaNames = PairImport.storedNamesOf(pairing, Networks.SOLANA),
+            algorandNames = PairImport.storedNamesOf(pairing, Networks.ALGORAND),
         )
         val records = mutableMapOf(WalletRecordNames.META to PairRecords.encodeMeta(meta))
-        for ((index, account) in PairImport.accountsOf(pairing, Networks.EIP155).withIndex()) {
+        for ((index, address) in PairImport.ethereumAddressesOf(pairing).withIndex()) {
+            val account = ethereum[index]
             records[WalletRecordNames.account(index)] = PairRecords.encodeAccount(
-                PairRecords.Account(name = account.name, label = account.label, group = account.group),
+                PairRecords.Account(address = address, name = account.name, label = account.label, group = account.group),
             )
         }
         val bitcoin = PairImport.bitcoinAccountsOf(pairing)
@@ -325,8 +330,10 @@ object PairedWallets {
                 (0 until PairingCodec.MAX_ETHEREUM_ACCOUNTS).map { WalletRecordNames.account(it) },
         )
         val meta = records[WalletRecordNames.META]?.let { PairRecords.decodeMeta(it) } ?: return null
-        val accounts = meta.addresses.mapIndexed { index, address ->
+        val accounts = List(meta.ethereumCount) { index ->
             val account = PairRecords.decodeAccount(records[WalletRecordNames.account(index)] ?: return null)
+            // Lumio 1.1.0 kept the address in the META record, and a current record keeps it in the account record.
+            val address = requireNotNull(meta.addresses1_1.getOrNull(index) ?: account.address) { "An account record has no address." }
             PairedAccount(index, address, account.name, account.label, account.group)
         }
         val bitcoin = records[WalletRecordNames.BITCOIN]
@@ -337,6 +344,9 @@ object PairedWallets {
         // A record that Lumio 1.1.0 wrote holds no names, and its accounts show no name beyond their Auto-Name.
         val named = listOf(meta.bitcoinNames to bitcoin.size, meta.solanaNames to solana.size, meta.algorandNames to algorand.size)
         require(named.all { (names, count) -> names.isEmpty() || names.size == count }) { "A name is missing from the wallet record." }
+        // An empty name is an Auto-Name cut as the pairing cuts it: it is built again from the account's index, so it reads as Lensly sent it.
+        fun sent(names: List<String?>, indexOf: (Int) -> Int): List<String?> =
+            names.mapIndexed { position, name -> if (name == "") PairRecords.cutAutoName(meta.autoNameBase, indexOf(position)) else name }
         return PairedWallet(
             id = id,
             name = meta.name,
@@ -347,9 +357,9 @@ object PairedWallets {
             evmAccounts = accounts,
             solana = solana,
             algorand = algorand,
-            bitcoinNames = meta.bitcoinNames,
-            solanaNames = meta.solanaNames,
-            algorandNames = meta.algorandNames,
+            bitcoinNames = sent(meta.bitcoinNames) { (bitcoin[it].path.path[PairedWallet.ACCOUNT_STEP] and PairedWallet.INDEX_MASK).toInt() },
+            solanaNames = sent(meta.solanaNames) { it },
+            algorandNames = sent(meta.algorandNames) { it },
             bitcoinUsed = bitcoin.map { used[BtcAccountRef(id, it).key] ?: BtcUsed.NONE },
         )
     }
