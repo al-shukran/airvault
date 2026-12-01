@@ -27,7 +27,7 @@ internal object ProtocolSteps {
     private const val SUPPLIES_TO = "supplies to"
     private const val WITHDRAWS_TO = "withdraws to"
     private const val REPAYS_DEBT_OF = "repays the debt of"
-    private const val NO_ADDRESS = "0x0000000000000000000000000000000000000000"
+    internal const val NO_ADDRESS = "0x0000000000000000000000000000000000000000"
 
     /** The deadline (index 4) and the signature (v, r, s: indices 5..7) of a permit, which the pool checks against the approval. */
     private const val PERMIT_DEADLINE = 4
@@ -90,7 +90,7 @@ internal object ProtocolSteps {
                 shown(c.arg(1), Display.Amount(c, c.arg(0)))
                 text(" to $AAVE_V3 on behalf of ")
                 shown(c.arg(2), Display.Who(c))
-                referral(c.arg(3))
+                referral(c, c.arg(3))
             }
         },
         "0x69328dec" to Known("withdraw(address,uint256,address)") { c ->
@@ -109,7 +109,7 @@ internal object ProtocolSteps {
                 rate(c.arg(2))
                 text(" on behalf of ")
                 shown(c.arg(4), Display.Who(c))
-                referral(c.arg(3))
+                referral(c, c.arg(3))
             }
         },
         "0x573ade81" to Known("repay(address,uint256,uint256,address)") { c ->
@@ -155,7 +155,7 @@ internal object ProtocolSteps {
                 shown(c.arg(1), Display.Amount(c, c.arg(0)))
                 text(" to $AAVE_V3 on behalf of ")
                 shown(c.arg(2), Display.Who(c))
-                referral(c.arg(3))
+                referral(c, c.arg(3))
                 text(", approved by a signed permit")
             }
         },
@@ -194,7 +194,7 @@ internal object ProtocolSteps {
             c.steps(SUPPLIES_TO to c.arg(1).peekAddress()) {
                 text("Supply ${c.nativeAmount(c.sent)} to $AAVE_V3 as WETH on behalf of ")
                 shown(c.arg(1), Display.Who(c))
-                referral(c.arg(2))
+                referral(c, c.arg(2))
             }
         },
         "0x80500d20" to Known("withdrawETH(address,uint256,address)") { c ->
@@ -228,7 +228,7 @@ internal object ProtocolSteps {
                 text("Borrow ")
                 shown(c.arg(1), Display.Native(c))
                 text(" from $AAVE_V3 at a variable rate, sent to ${c.callerName}")
-                referral(c.arg(2))
+                referral(c, c.arg(2))
             }
         },
     )
@@ -282,7 +282,7 @@ internal object ProtocolSteps {
                 shown(c.arg(2), Display.Amount(c, asset))
                 text("${collateral(market, asset, " as collateral")} to Compound V3 (${market.symbol})")
                 if (dst.peekAddress() == c.caller) {
-                    readOnlyToDecide(dst)
+                    dst.unshownAsDefault(Default.COMPOUND_ACCOUNT_CALLER, c)
                 } else {
                     text(" for ")
                     shown(dst, Display.Who(c))
@@ -298,7 +298,7 @@ internal object ProtocolSteps {
                 amountOrAll(c, c.arg(3), asset)
                 text("${collateral(market, asset, " collateral")} from Compound V3 (${market.symbol})")
                 if (src.peekAddress() == c.caller) {
-                    readOnlyToDecide(src)
+                    src.unshownAsDefault(Default.COMPOUND_ACCOUNT_CALLER, c)
                 } else {
                     text(" of ")
                     shown(src, Display.Who(c))
@@ -315,7 +315,7 @@ internal object ProtocolSteps {
             line {
                 text("Stake ${c.nativeAmount(c.sent)} with Lido for stETH")
                 if (referral.peekAddress() == NO_ADDRESS) {
-                    readOnlyToDecide(referral)
+                    referral.unshownAsDefault(Default.LIDO_REFERRAL_NONE, c)
                 } else {
                     text(" (referral ")
                     shown(referral, Display.ShortAddress)
@@ -355,7 +355,7 @@ internal object ProtocolSteps {
             if (amounts.isEmpty()) {
                 line {
                     text("Request no Lido withdrawals")
-                    readOnlyToDecide(owner)
+                    owner.unshownAsDefault(Default.WITHDRAWAL_OWNER_NO_REQUEST, c)
                 }
             } else {
                 Step.Batch.each(amounts) { index, amount ->
@@ -450,9 +450,9 @@ internal object ProtocolSteps {
     }
 
     /** A referral code other than 0 is shown after the action; 0, no referral, adds no text. */
-    private fun Step.Line.Builder.referral(code: StepValue) {
+    private fun Step.Line.Builder.referral(call: StepCall, code: StepValue) {
         if (code.peekWord().signum() == 0) {
-            readOnlyToDecide(code)
+            code.unshownAsDefault(Default.AAVE_REFERRAL_ZERO, call)
         } else {
             text(" (referral code ")
             shown(code, Display.Raw)
@@ -475,15 +475,6 @@ internal object ProtocolSteps {
     /** [words] when [asset] is not the market's base token, which makes it collateral, and nothing for the base token. */
     private fun collateral(market: CompoundMarket, asset: StepValue, words: String): String =
         if (asset.peekAddress() == market.base) "" else words
-
-    /**
-     * Marks [value] read though no line shows it: a value whose wording leaves it out, such as a referral code of 0. Each such value is
-     * listed in #660 for an exemption or a wording, and this goes when the deprecated marking accessors do.
-     */
-    @Suppress("DEPRECATION")
-    private fun readOnlyToDecide(value: StepValue) {
-        value.hex()
-    }
 
     private fun rateWarnings(mode: BigInteger): List<String> =
         if (mode == BigInteger.ONE || mode == VARIABLE_RATE) {

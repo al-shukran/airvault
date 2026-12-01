@@ -102,22 +102,6 @@ internal class StepCall(
     /** The argument at [index], read with a `peek` accessor for a decision and shown by [Step.Line.Builder.shown]. */
     fun arg(index: Int): StepValue = values[index]
 
-    @Suppress("DEPRECATION")
-    @Deprecated(MARKS)
-    fun uint(index: Int): BigInteger = values[index].word()
-
-    @Suppress("DEPRECATION")
-    @Deprecated(MARKS)
-    fun address(index: Int): String = values[index].address()
-
-    @Suppress("DEPRECATION")
-    @Deprecated(MARKS)
-    fun bool(index: Int): Boolean = values[index].bool()
-
-    @Suppress("DEPRECATION")
-    @Deprecated(MARKS)
-    fun bytes(index: Int): ByteArray = values[index].bytes()
-
     fun items(index: Int): List<StepValue> = values[index].items()
 
     /** Leaves the value at [index] unshown, for [exemption]: the steps do not read it, and its reason says why that is right. */
@@ -178,7 +162,7 @@ internal class StepCall(
     /** Whether a step that names [recipient] pays the signing account, so a swap says nothing about where its output goes ([destination]). */
     fun paysSigner(recipient: String): Boolean = paid(recipient) == from
 
-    /** The account a step that names [recipient] pays, as [paying] reads it, or null when it keeps the tokens in the router. */
+    /** The account a step that names [recipient] pays, or null when it keeps the tokens in the router. */
     fun payee(recipient: String): String? = paid(recipient).takeIf { it != ADDRESS_THIS }
 
     /** How a step names [recipient]: "you", "the router" for the flag 0x…02, the batch ([callerName]), or the short address of another. */
@@ -190,9 +174,6 @@ internal class StepCall(
         ADDRESS_THIS -> "kept in the router"
         else -> "sent to ${recipientName(address)}"
     }
-
-    /** Whether a step has left a token in the router that no later step has taken out, where anyone can take it. */
-    val leavesInRouter: Boolean get() = (router.report(NATIVE_COIN) and RouterLog.LEFTOVER) != 0
 
     /** The router report of this call's log for [token] and [amount], as [RouterLog.report] answers it. [ShownSteps.of] reads the leftover with it. */
     internal fun routerReport(token: String = NATIVE_COIN, amount: BigInteger = BigInteger.ZERO): Int = router.report(token, amount)
@@ -429,14 +410,6 @@ internal class StepCall(
         StepCall(registry, network, contract, from, BigInteger.ZERO, emptyList(), caller, router, ledger, call)
 
     /**
-     * The step of one action, shown as [sentence], that pays [recipient], as [what] reads in "This <what> <address>, not you". A recipient
-     * that is not the signer and not the router earns the warning and its full address as a row, so it gets the grouping, its names and the
-     * lookalike check.
-     */
-    fun paying(sentence: String, what: String, recipient: String): Step.Line =
-        if (paid(recipient) == ADDRESS_THIS) line { text(sentence) } else payingAddress(sentence, what, paid(recipient))
-
-    /**
      * The step of one action, the line [write] writes, that pays or credits other accounts. Each of [others] is an action and the account it
      * reaches, as [notYou] reads them, and an account that is not the signer earns its warning after the warnings [write] adds. Inside a
      * batch those accounts are also address rows, which makes the review warn of them as a DANGER; outside a batch the step is the line and
@@ -448,15 +421,6 @@ internal class StepCall(
             write()
             paid.forEach { (what, account) -> notYou(from, what, account).forEach { warning(it) } }
             if (caller != from) paid.map { it.second }.distinct().forEach { addressRow(it) }
-        }
-    }
-
-    /** [paying] for an [account] the router takes as it is, with no flag mapped. */
-    fun payingAddress(sentence: String, what: String, account: String): Step.Line = line {
-        text(sentence)
-        if (account != from) {
-            notYou(from, what, account).forEach { warning(it) }
-            addressRow(account)
         }
     }
 
