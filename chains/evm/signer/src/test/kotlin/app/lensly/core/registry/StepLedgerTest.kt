@@ -4,6 +4,7 @@ import app.airvault.abi.AbiValue
 import app.airvault.abi.DecodedParam
 import app.airvault.abi.WhitelistParam
 import app.airvault.core.islands.Islands
+import app.airvault.core.islands.StepsVerdict
 import java.math.BigInteger
 import kotlin.random.Random
 import kotlin.test.assertEquals
@@ -110,8 +111,8 @@ class StepLedgerTest {
             val expected = reference(decoded, consumed, exempt, lines, warnings, described)
 
             assertEquals(
-                expected,
-                Islands.stepsCheck(decoded, consumed, exempt, lines, warnings, described),
+                if (expected == 0) StepsVerdict.Shown else StepsVerdict.Refused(expected),
+                Islands.stepsVerdict(decoded, consumed, exempt, lines, warnings, described),
                 "decoded=${decoded.toList()} consumed=${consumed.toList()} exempt=${exempt.toList()} " +
                     "lines=$lines warnings=$warnings described=$described",
             )
@@ -139,7 +140,7 @@ class StepLedgerTest {
             null
         }
 
-        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = shownTop))
+        assertEquals(StepsVerdict.Shown, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = shownTop))
     }
 
     @Test
@@ -153,7 +154,7 @@ class StepLedgerTest {
             CallSteps(line { text("a step") })
         }
 
-        assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = shownTop))
+        assertEquals(StepsVerdict.Refused(unread), ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = shownTop))
     }
 
     @Test
@@ -162,10 +163,10 @@ class StepLedgerTest {
         val list = ledger.register(listOf(param("amounts", "uint256[]", AbiValue.Items(listOf(word(BigInteger.ONE), word(BigInteger.TWO))))))
 
         list[0].items()
-        assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
+        assertEquals(StepsVerdict.Refused(unread), ledger.verdict(described = true, lineCount = 1, warningCount = 0))
 
         val shownItems = line { list[0].items().forEach { shown(it, Display.Raw) } }.let { CallSteps(it).shown }
-        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = shownItems))
+        assertEquals(StepsVerdict.Shown, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = shownItems))
     }
 
     @Test
@@ -175,7 +176,7 @@ class StepLedgerTest {
 
         list[0].exempt(Exemption("Withdrawal hints", "The queue reads them as checkpoint indices, not amounts."))
 
-        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
+        assertEquals(StepsVerdict.Shown, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
     }
 
     @Test
@@ -200,7 +201,7 @@ class StepLedgerTest {
 
         assertEquals(BigInteger.valueOf(7), amount.peekWord())
         val shown = line { shown(amount, Display.Raw) }.let { CallSteps(it).shown }
-        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = shown))
+        assertEquals(StepsVerdict.Shown, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = shown))
     }
 
     @Test
@@ -210,7 +211,7 @@ class StepLedgerTest {
         val data = bytesValue(ledger, "07".padStart(64, '0'))
         assertNotNull(data.arguments(amountLayout))
 
-        assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
+        assertEquals(StepsVerdict.Refused(unread), ledger.verdict(described = true, lineCount = 1, warningCount = 0))
     }
 
     @Test
@@ -223,7 +224,7 @@ class StepLedgerTest {
             null
         }
 
-        assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
+        assertEquals(StepsVerdict.Refused(unread), ledger.verdict(described = true, lineCount = 1, warningCount = 0))
     }
 
     @Test
@@ -236,7 +237,7 @@ class StepLedgerTest {
 
         assertEquals(null, trailing.arguments(amountLayout))
         assertEquals(null, skipped.arguments(listOf(WhitelistParam("data", "bytes"))))
-        assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
+        assertEquals(StepsVerdict.Refused(unread), ledger.verdict(described = true, lineCount = 1, warningCount = 0))
     }
 
     private val selector = "12345678"
@@ -254,7 +255,7 @@ class StepLedgerTest {
 
         assertEquals(BigInteger(selector, 16), call.selector.peekWord())
         assertEquals(BigInteger.valueOf(7), call.arguments.single().peekWord())
-        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = callLine(call, verb = true, call.arguments)))
+        assertEquals(StepsVerdict.Shown, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = callLine(call, verb = true, call.arguments)))
     }
 
     @Test
@@ -262,12 +263,12 @@ class StepLedgerTest {
         val ledger = StepLedger()
         val call = assertNotNull(bytesValue(ledger, selector + "07".padStart(64, '0')).call(amountLayout))
 
-        assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = callLine(call, verb = false, call.arguments)))
+        assertEquals(StepsVerdict.Refused(unread), ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = callLine(call, verb = false, call.arguments)))
         // A call with no arguments counts through its selector part alone, so it too is unread until the selector is shown.
         val bare = StepLedger()
         val refund = assertNotNull(bytesValue(bare, selector).call(emptyList()))
-        assertEquals(unread, bare.verdict(described = true, lineCount = 1, warningCount = 0))
-        assertEquals(0, bare.verdict(described = true, lineCount = 1, warningCount = 0, shown = callLine(refund, verb = true, emptyList())))
+        assertEquals(StepsVerdict.Refused(unread), bare.verdict(described = true, lineCount = 1, warningCount = 0))
+        assertEquals(StepsVerdict.Shown, bare.verdict(described = true, lineCount = 1, warningCount = 0, shown = callLine(refund, verb = true, emptyList())))
     }
 
     @Test
@@ -277,7 +278,7 @@ class StepLedgerTest {
 
         assertEquals(null, bytesValue(ledger, "123456").call(emptyList()))
         assertEquals(null, bytesValue(ledger, selector + word + word).call(amountLayout))
-        assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
+        assertEquals(StepsVerdict.Refused(unread), ledger.verdict(described = true, lineCount = 1, warningCount = 0))
     }
 
     /** A call with a price limit or minimum of [limit] and a [recipient], as a SwapRouter02 call names them. */
@@ -326,10 +327,10 @@ class StepLedgerTest {
 
         assertEquals(listOf(0x0b, 0x80, 0xff).map { BigInteger.valueOf(it.toLong()) }, parts.map { it.peekWord() })
         val all = line { parts.forEach { shown(it, Display.Raw) } }.let { CallSteps(it).shown }
-        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = all))
+        assertEquals(StepsVerdict.Shown, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = all))
         // A part that no line shows leaves the steps unreadable, so every byte must be shown.
         val allButLast = line { parts.dropLast(1).forEach { shown(it, Display.Raw) } }.let { CallSteps(it).shown }
-        assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = allButLast))
+        assertEquals(StepsVerdict.Refused(unread), ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = allButLast))
     }
 
     @Test
@@ -338,9 +339,9 @@ class StepLedgerTest {
         val commands = bytesValue(ledger, "")
 
         assertEquals(emptyList(), commands.eachByte())
-        assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
+        assertEquals(StepsVerdict.Refused(unread), ledger.verdict(described = true, lineCount = 1, warningCount = 0))
         val shown = line { shown(commands, Display.Empty("No commands")) }.let { CallSteps(it).shown }
-        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = shown))
+        assertEquals(StepsVerdict.Shown, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = shown))
         assertFailsWith<IllegalArgumentException> { Display.Empty("No commands").text(bytesValue(ledger, "00")) }
     }
 
@@ -478,7 +479,7 @@ class StepLedgerTest {
         }
 
         assertEquals(listOf("The hook at 0x8787 0Bca 3F3f D633 5C3F 4ce8 392D 6935 0B4f A4E2 runs"), warned.warnings)
-        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 1, shown = CallSteps(warned).shown))
+        assertEquals(StepsVerdict.Shown, ledger.verdict(described = true, lineCount = 1, warningCount = 1, shown = CallSteps(warned).shown))
         // A warning shows one text, so it holds values of that one text, and it must hold that text.
         val other = ledger.register(listOf(param("c", "address", address(SIGNER)))).single()
         assertFailsWith<IllegalArgumentException> { line { warningShowing(listOf(first, other), Display.FullAddress) { "The hook at $it runs" } } }

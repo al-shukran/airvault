@@ -14,7 +14,8 @@ type and both approved deployments:
 - `the_allow_revert_note_is_the_routers`: the commands whose step says the batch still runs when they fail are exactly those the
   router may answer with success = false for.
 - `the_deployments_are_the_approved_ones` and `the_command_byte_is_read_as_the_router_reads_it`: the dialect of each approved
-  address, the command mask 0x3f and the allow-revert flag 0x80.
+  address, the command mask 0x3f and the allow-revert flag 0x80. Each step shows the command type, masked as the router masks it;
+  the bits above the mask are left unshown with an exemption, since the router reads only the allow-revert flag among them.
 
 `spec` is a model of the router contracts, written from their source at the commits FS-660 pins: Uniswap/universal-router
 b122a8d2a5d5cdd616252e62cc5c112cb99b432d (V2, `contracts/base/Dispatcher.sol` `dispatch`, `contracts/libraries/Commands.sol`,
@@ -88,7 +89,8 @@ def bytes : Abi := .leaf "bytes"
 
 /-! ## What a choice is -/
 
-/-- Where a field's value comes from: the command's own byte, a fixed flag, or a decoded value at a path. -/
+/-- Where a field's value comes from: the command's type (its byte with the flags masked off, `commandType`), a fixed flag, or a
+decoded value at a path. -/
 inductive Src where
   | command
   | flag (b : Bool)
@@ -118,7 +120,7 @@ structure Model where
 
 /-- The name of a source, read through the router's names for the layout. -/
 def Src.name (params : List (String × Abi)) : Src → String
-  | .command => "command"
+  | .command => "command type"
   | .flag b => if b then "true" else "false"
   | .value p => (nameIn params p).getD "?"
 
@@ -143,7 +145,7 @@ def permitDetails : Abi := .tuple [("token", address), ("amount", uint160), ("ex
 
 /-- The fields of an approval line, filled from a permit whose details are at `details` and whose spender is `spender`. -/
 def approvalUses (details spender : String) : List (String × String) :=
-  [("command", "command"), ("spender", spender), ("token", details ++ ".token"), ("amount", details ++ ".amount"),
+  [("command", "command type"), ("spender", spender), ("token", details ++ ".token"), ("amount", details ++ ".amount"),
    ("expiration", details ++ ".expiration")]
 
 /-- The router, command by command. Each layout is the one the cited lines decode (`calldataload` of word i is argument i; `toBytes(i)`
@@ -152,15 +154,15 @@ value the cited call passes in that role. V2 lines are Dispatcher.sol at b122a8d
 def spec (d : Dialect) : Nat → Option Spec
   -- V3_SWAP_EXACT_IN, V2 :59-73, V1.2 :44-59: v3SwapExactInput(map(recipient), amountIn, amountOutMin, path, payer).
   | 0x00 => some ⟨[("recipient", address), ("amountIn", uint256), ("amountOutMin", uint256), ("path", bytes), ("payerIsUser", boolean)],
-      "UniversalRouterV3Swap", [("command", "command"), ("path", "path"), ("recipient", "recipient"), ("amount", "amountIn"),
+      "UniversalRouterV3Swap", [("command", "command type"), ("path", "path"), ("recipient", "recipient"), ("amount", "amountIn"),
         ("limit", "amountOutMin"), ("exactIn", "true"), ("payerIsUser", "payerIsUser")]⟩
   -- V3_SWAP_EXACT_OUT, V2 :74-88, V1.2 :60-75: v3SwapExactOutput(map(recipient), amountOut, amountInMax, path, payer).
   | 0x01 => some ⟨[("recipient", address), ("amountOut", uint256), ("amountInMax", uint256), ("path", bytes), ("payerIsUser", boolean)],
-      "UniversalRouterV3Swap", [("command", "command"), ("path", "path"), ("recipient", "recipient"), ("amount", "amountOut"),
+      "UniversalRouterV3Swap", [("command", "command type"), ("path", "path"), ("recipient", "recipient"), ("amount", "amountOut"),
         ("limit", "amountInMax"), ("exactIn", "false"), ("payerIsUser", "payerIsUser")]⟩
   -- PERMIT2_TRANSFER_FROM, V2 :89-98, V1.2 :76-86: permit2TransferFrom(token, msgSender(), map(recipient), amount), amount uint160.
   | 0x02 => some ⟨[("token", address), ("recipient", address), ("amount", uint160)], "UniversalRouterPermit2Transfer",
-      [("command", "command"), ("token", "token"), ("recipient", "recipient"), ("amount", "amount")]⟩
+      [("command", "command type"), ("token", "token"), ("recipient", "recipient"), ("amount", "amount")]⟩
   -- PERMIT2_PERMIT_BATCH, V2 :99-115, V1.2 :87-91: permit(msgSender(), permitBatch, data). One approval line per detail; the
   -- details' nonces, the signature deadline and the signature are checked by Permit2; a batch of no details approves nothing.
   | 0x03 => some ⟨[("permitBatch", .tuple [("details", .array permitDetails), ("spender", address), ("sigDeadline", uint256)]),
@@ -170,23 +172,23 @@ def spec (d : Dialect) : Nat → Option Spec
          ("signature exempt", "data"), ("no details default", "permitBatch")]⟩
   -- SWEEP, V2 :116-126, V1.2 :92-102: Payments.sweep(token, map(recipient), amountMin), amountMin declared uint160.
   | 0x04 => some ⟨[("token", address), ("recipient", address), ("amountMin", uint160)], "UniversalRouterSweep",
-      [("command", "command"), ("token", "token"), ("recipient", "recipient"), ("minimum", "amountMin")]⟩
+      [("command", "command type"), ("token", "token"), ("recipient", "recipient"), ("minimum", "amountMin")]⟩
   -- TRANSFER, V2 :127-137, V1.2 :103-113: Payments.pay(token, map(recipient), value).
   | 0x05 => some ⟨[("token", address), ("recipient", address), ("value", uint256)], "UniversalRouterTransfer",
-      [("command", "command"), ("token", "token"), ("recipient", "recipient"), ("value", "value")]⟩
+      [("command", "command type"), ("token", "token"), ("recipient", "recipient"), ("value", "value")]⟩
   -- PAY_PORTION, V2 :138-148, V1.2 :114-124: Payments.payPortion(token, map(recipient), bips).
   | 0x06 => some ⟨[("token", address), ("recipient", address), ("bips", uint256)], "UniversalRouterPayPortion",
-      [("command", "command"), ("token", "token"), ("recipient", "recipient"), ("bips", "bips")]⟩
+      [("command", "command type"), ("token", "token"), ("recipient", "recipient"), ("bips", "bips")]⟩
   -- V2_SWAP_EXACT_IN, V2 :156-171, V1.2 :131-146: v2SwapExactInput(map(recipient), amountIn, amountOutMin, path, payer); the
   -- path is an address[], each item a token in trade order.
   | 0x08 => some ⟨[("recipient", address), ("amountIn", uint256), ("amountOutMin", uint256), ("path", .array address),
         ("payerIsUser", boolean)],
-      "UniversalRouterV2Swap", [("command", "command"), ("path", "path[]"), ("recipient", "recipient"), ("amount", "amountIn"),
+      "UniversalRouterV2Swap", [("command", "command type"), ("path", "path[]"), ("recipient", "recipient"), ("amount", "amountIn"),
         ("limit", "amountOutMin"), ("exactIn", "true"), ("payerIsUser", "payerIsUser")]⟩
   -- V2_SWAP_EXACT_OUT, V2 :172-186, V1.2 :147-162: v2SwapExactOutput(map(recipient), amountOut, amountInMax, path, payer).
   | 0x09 => some ⟨[("recipient", address), ("amountOut", uint256), ("amountInMax", uint256), ("path", .array address),
         ("payerIsUser", boolean)],
-      "UniversalRouterV2Swap", [("command", "command"), ("path", "path[]"), ("recipient", "recipient"), ("amount", "amountOut"),
+      "UniversalRouterV2Swap", [("command", "command type"), ("path", "path[]"), ("recipient", "recipient"), ("amount", "amountOut"),
         ("limit", "amountInMax"), ("exactIn", "false"), ("payerIsUser", "payerIsUser")]⟩
   -- PERMIT2_PERMIT, V2 :187-202, V1.2 :163-170: permit(msgSender(), permitSingle, data), PermitSingle the first six words.
   | 0x0a => some ⟨[("permitSingle", .tuple [("details", permitDetails), ("spender", address), ("sigDeadline", uint256)]),
@@ -196,21 +198,21 @@ def spec (d : Dialect) : Nat → Option Spec
          ("signature exempt", "data")]⟩
   -- WRAP_ETH, V2 :203-211, V1.2 :171-179: Payments.wrapETH(map(recipient), amount).
   | 0x0b => some ⟨[("recipient", address), ("amount", uint256)], "UniversalRouterWrapEth",
-      [("command", "command"), ("recipient", "recipient"), ("amount", "amount")]⟩
+      [("command", "command type"), ("recipient", "recipient"), ("amount", "amount")]⟩
   -- UNWRAP_WETH, V2 :212-220, V1.2 :180-188: Payments.unwrapWETH9(map(recipient), amountMin).
   | 0x0c => some ⟨[("recipient", address), ("amountMin", uint256)], "UniversalRouterUnwrapWeth",
-      [("command", "command"), ("recipient", "recipient"), ("minimum", "amountMin")]⟩
+      [("command", "command type"), ("recipient", "recipient"), ("minimum", "amountMin")]⟩
   -- PERMIT2_TRANSFER_FROM_BATCH, V2 :221-228, V1.2 :189-192: permit2TransferFrom(batchDetails, msgSender()); Permit2 moves each
   -- detail's amount of its token from `from` to `to`.
   | 0x0d => some ⟨[("batchDetails", .array (.tuple [("from", address), ("to", address), ("amount", uint160), ("token", address)]))],
-      "UniversalRouterPermit2TransferBatchItem", [("command", "command"), ("from", "batchDetails[].from"),
+      "UniversalRouterPermit2TransferBatchItem", [("command", "command type"), ("from", "batchDetails[].from"),
         ("to", "batchDetails[].to"), ("amount", "batchDetails[].amount"), ("token", "batchDetails[].token")]⟩
   -- BALANCE_CHECK_ERC20, V2 :229-240, V1.2 :193-204: success = ERC20(token).balanceOf(owner) >= minBalance.
   | 0x0e => some ⟨[("owner", address), ("token", address), ("minBalance", uint256)], "balanceCheck",
-      [("command", "command"), ("owner", "owner"), ("token", "token"), ("minimum", "minBalance")]⟩
+      [("command", "command type"), ("owner", "owner"), ("token", "token"), ("minimum", "minBalance")]⟩
   -- V4_SWAP, V2 only, :247-249: _executeActions(inputs), which `V4SwapSteps.lean` covers. V1.2 runs SEAPORT_V1_5 at 0x10
   -- (Commands.sol :42), which Lensly does not read.
-  | 0x10 => if d = .v2 then some ⟨[], "v4Swap", [("command", "command")]⟩ else none
+  | 0x10 => if d = .v2 then some ⟨[], "v4Swap", [("command", "command type")]⟩ else none
   -- Every other type: a placeholder that reverts (0x07, 0x0f), or a command Lensly does not read.
   | _ => none
 
@@ -220,7 +222,9 @@ which it makes as a low-level `.call` (:104, :195); V1.2 calls Permit2 directly 
 def specMayFail (d : Dialect) (t : Nat) : Bool :=
   t == 0x0e || (d == .v2 && (t == 0x03 || t == 0x0a))
 
-/-- Commands.sol :8-9 (both versions): FLAG_ALLOW_REVERT and COMMAND_TYPE_MASK. -/
+/-- Commands.sol :8-9 (both versions): FLAG_ALLOW_REVERT and COMMAND_TYPE_MASK. `execute` (UniversalRouter.sol) reads the command
+type as `command & COMMAND_TYPE_MASK` (Dispatcher.sol `dispatch`), and of the bits above it only FLAG_ALLOW_REVERT
+(`successRequired`). -/
 def specFlag : Nat := 0x80
 def specMask : Nat := 0x3f
 
@@ -232,7 +236,7 @@ def specDeployments : List ((Nat × String) × Dialect) :=
 
 /-- A field of a `RouterEffect` constructor call, as the Kotlin writes it. -/
 inductive Arg where
-  /-- `part`: the command's own byte. -/
+  /-- `part`: the command's type, the value `commandType` splits from the command's byte. -/
   | part
   /-- `exactIn`: the flag the command's arm passes. -/
   | exactIn
@@ -441,7 +445,11 @@ theorem sweep_minimum_is_read_wider :
 theorem the_allow_revert_note_is_the_routers : ∀ d : Dialect, ∀ t, t < 64 → mayFail d t = specMayFail d t := by
   intro d; cases d <;> decide
 
-theorem the_command_byte_is_read_as_the_router_reads_it : commandMask = specMask ∧ allowRevertFlag = specFlag := by
+/-- The describer shows the command type, masked as the router masks it, and leaves the bits above it unshown with an exemption
+(`commandType`): of those bits the router reads only the allow-revert flag, which lies among them and which the note shows where it
+lets the batch run on. -/
+theorem the_command_byte_is_read_as_the_router_reads_it :
+    commandMask = specMask ∧ allowRevertFlag = specFlag ∧ allowRevertFlag &&& commandMask = 0 := by
   decide
 
 theorem the_deployments_are_the_approved_ones : deployments = specDeployments := rfl
@@ -581,6 +589,15 @@ def decodeText : String :=
 def knownText : String :=
   "        val known = type in 0x00..0x06 || type in 0x08..0x0e || (dialect == Dialect.V2 && type == 0x10)"
 
+/-- `commandType`: the command byte itself when it has no bit above the mask, else its masked type, split from the flags, which
+it exempts. -/
+def commandTypeText : String :=
+  "    private fun commandType(part: StepValue): StepValue {\n" ++
+  "        if (part.peekWord().toInt() and COMMAND_MASK.inv() == 0) return part\n" ++
+  "        val (type, flags) = part.split(BigInteger.valueOf(COMMAND_MASK.toLong()))\n" ++
+  "        flags.exempt(COMMAND_FLAGS_EXEMPTION)\n" ++
+  "        return type\n    }"
+
 def mayFailText : String :=
   "    private fun failsWithoutRevert(dialect: Dialect, type: Int): Boolean = when (type) {\n" ++
   "        0x0e -> true\n        0x03, 0x0a -> dialect == Dialect.V2\n        else -> false\n    }"
@@ -622,7 +639,7 @@ def permitBatchText : String :=
   "                text(\"nothing: the permit holds no details\")\n" ++
   "            }\n" ++
   "        }\n" ++
-  s!"        return Step.Batch.each(details) \{ _, detail -> permitLine(call, part, batch[{batchPermit.spender}], detail.items()) }\n    }"
+  s!"        return Step.Batch.each(details) \{ _, detail -> permitLine(call, part, batch[{batchPermit.spender}], detail.items(), inBatch = true) }\n    }"
 
 def permitSingleText : String :=
   "    private fun permitSingle(part: StepValue, input: StepValue, call: StepCall): Step? {\n" ++
@@ -631,10 +648,10 @@ def permitSingleText : String :=
   "        val single = values[0].items()\n" ++
   s!"        single[{singlePermit.sigDeadline}].exempt(SIG_DEADLINE_EXEMPTION)\n" ++
   s!"        values[{singlePermit.signature}].exempt(PERMIT_SIGNATURE_EXEMPTION)\n" ++
-  s!"        return permitLine(call, part, single[{singlePermit.spender}], single[{singlePermit.details}].items())\n    }"
+  s!"        return permitLine(call, part, single[{singlePermit.spender}], single[{singlePermit.details}].items(), inBatch = false)\n    }"
 
 def permitLineText : String :=
-  "    private fun permitLine(call: StepCall, part: StepValue, spender: StepValue, detail: List<StepValue>): Step {\n" ++
+  "    private fun permitLine(call: StepCall, part: StepValue, spender: StepValue, detail: List<StepValue>, inBatch: Boolean): Step {\n" ++
   s!"        detail[{permitNonce}].exempt(nonceExemption())\n" ++
   s!"        val ({", ".intercalate permitLineBinds}) = detail\n" ++
   "        return line {\n" ++
@@ -643,7 +660,7 @@ def permitLineText : String :=
   "            text(\" to spend \")\n" ++
   "            shown(token, Display.Symbol(call))\n" ++
   "            text(\" amount \")\n" ++
-  "            shown(amount, Display.Allowance(call, token.peekAddress()))\n" ++
+  "            shown(amount, Display.Allowance(call, token.peekAddress(), unlimited = MAX_UINT160))\n" ++
   "            text(\" until \")\n" ++
   "            shown(expiration, Display.Date)\n"
 
@@ -694,9 +711,11 @@ def transcribed : List (String × Option String × String) :=
    (kt, none, s!"    private const val ALLOW_REVERT_FLAG = {hex2 allowRevertFlag}"),
    (kt, some "    private val DEPLOYMENTS: Map<Pair<Long, String>, Dialect> = mapOf(", deploymentsText),
    (kt, some describeHead, "        call.exempt(2, DEADLINE_EXEMPTION)\n        val commands = call.arg(0)\n        val inputs = call.items(1)"),
-   (kt, some describeHead, "            val type = command and COMMAND_MASK"),
    (kt, some describeHead,
-     "            if (command and ALLOW_REVERT_FLAG != 0 && failsWithoutRevert(dialect, type)) noted(step) else step"),
+     "            val command = parts[index].peekWord().toInt()\n            val type = commandType(parts[index])\n" ++
+     "            val step = stepOf(dialect, command and COMMAND_MASK, type, input, call)\n" ++
+     "            if (command and ALLOW_REVERT_FLAG != 0 && failsWithoutRevert(dialect, command and COMMAND_MASK)) noted(step) else step"),
+   (kt, none, commandTypeText),
    (kt, none, mayFailText), (kt, some stepOfHead, knownText), (kt, none, decodeText),
    (kt, none, layoutText3 "V3_EXACT_IN" v3ExactIn), (kt, none, layoutText3 "V3_EXACT_OUT" v3ExactOut),
    (kt, none, layoutText3 "V2_EXACT_IN" v2ExactIn), (kt, none, layoutText3 "V2_EXACT_OUT" v2ExactOut),

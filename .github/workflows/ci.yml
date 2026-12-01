@@ -126,8 +126,10 @@ jobs:
       - name: Lean
         run: scripts/ci/run-step.sh lean
 
+      # Normal runs take 6-8 min; a hung run fails here instead of blocking later master runs (master runs do not cancel in progress).
       - name: Kani
         if: steps.kani-scope.outputs.islands == 'true'
+        timeout-minutes: 25
         run: scripts/ci/run-step.sh kani
 
       # gitleaks CLI instead of gitleaks-action: the action v3 requires a license key for organization repositories
