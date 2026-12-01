@@ -140,11 +140,10 @@ Runs in the `static` step, with no Gradle. It reads the tokens of `shared/src/ma
 given), and checks five rules. (a) A name that reaches a password stretch (`deriveSoftKey`, `deriveStoredKey`, `opensSlot`,
 `calibrateKdf`, `KdfCalibration`, `argon2*`, the PBKDF2 and scrypt names, and reflection) is named only inside a Vault function on its
 allowed list, each with a reason; `unlockSoftKey` names only `deriveSoftKey`. (b) Every `unlockSoftKey` takes `FailureChecked` or
-`FailureCheck.Refused` first. (c) `FailureChecked` is built by one factory, `of`, which only `checkFailureStateLocked` calls. (d) The
+`FailureCheck.Refused` first. (c) `FailureChecked` is built by one factory, `count`, which only `checkFailureStateLocked` calls. (d) The
 declarations reached from `checkPasswordLocked`, by any name they contain, stop at `unlockSoftKey` and reach no allowed non-unlock
-function. (e) Every Vault function that takes a password (a `CharArray` or `String` parameter named `pass*` or `pin`) is on the rule (a)
-list, is `unlockSoftKey`, is on the non-unlock list (`create`, `rekey`, `setDuress`), or reaches `checkPasswordLocked` before its body
-names `openSessionLocked`. A key-only unlock (`unlockWithVaultKey`) takes no password, so (e) does not check it.
+function. (e) `OpenGate.KeyOnly`, the gate of a session opened from a vault key with no password, is constructed exactly once, inside
+`unlockWithVaultKey`, and no string template names it.
 
 It is a text check, not a type check. Declarations are found from their keywords at any indentation, annotated or not, and bodies from
 their braces. Comments and plain string text are ignored; the code inside a string template (`${...}`) is read. It cannot see a stretch
