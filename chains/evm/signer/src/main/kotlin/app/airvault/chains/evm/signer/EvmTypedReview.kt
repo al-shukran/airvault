@@ -41,98 +41,83 @@ internal fun typedPart(
     /** The top-level `string` members of the message that hold an address. One that is a valid 0x address is shown as an address. */
     stringAddressMembers: Set<String> = emptySet(),
 ): TypedPart {
-    val decoded = HashSet<FieldPath>()
-    val domain = typed.types.getValue(EIP712_DOMAIN).map { member ->
-        val field = FieldPath("eip712.domain.${member.name}")
-        decoded += field
-        val value = typed.domain.fields.getValue(member.name)
-        val text = valueText(member.type, value)
-        when (member.name) {
-            "name" -> ReviewRow("Name", DisplayValue.Text(text), field, notes = notesOf(value))
-            "version" -> ReviewRow("Version", DisplayValue.Text(text), field, notes = notesOf(value))
-            "chainId" -> ReviewRow("Chain ID", DisplayValue.Text("$text ($domainNetworkName)"), field)
-            "verifyingContract" -> ReviewRow("Verifying Contract", DisplayValue.Address(chain, text), field)
-            "salt" -> ReviewRow("Salt", DisplayValue.Text(text), field)
-            else -> ReviewRow(member.name, DisplayValue.Text(text), field, notes = notesOf(value))
-        }
-    }
+    val domain = typed.fold(EIP712_DOMAIN, typed.domain, TypedRows { path, type, value ->
+        domainRow(chain, domainNetworkName, path, type, value)
+    })
+    val fields = typed.fold(typed.primaryType, typed.message, TypedRows { path, type, value ->
+        messageRow(chain, stringAddressMembers, path, type, value)
+    })
     val permit = permitSummary(typed, registry, chainId, chain)
-    val fields = ArrayList<ReviewRow>()
-    for (member in typed.types.getValue(typed.primaryType)) {
-        val value = typed.message.fields.getValue(member.name)
-        val address = (value as? TypedValue.TextValue)?.value
-            ?.takeIf { member.type == "string" && member.name in stringAddressMembers && STRING_ADDRESS.matches(it) }
-        if (address == null) {
-            addRows(member.name, member.name, member.type, value, 0, typed.types, chain, fields, decoded)
-        } else {
-            // The signed value stays the string. Only its display changes: shown as an address row, grouped, in the signed characters and case.
-            val field = FieldPath("eip712.${member.name}")
-            decoded += field
-            fields += ReviewRow("${member.name} (${member.type})", DisplayValue.Address(chain, address), field)
-        }
-    }
     return TypedPart(
         domain = domain,
         summary = permit?.rows.orEmpty(),
         fields = fields,
         warnings = permit?.warnings.orEmpty(),
-        decoded = decoded,
+        // Every field a row shows is decoded, so the domain's rows and the message's name them all.
+        decoded = (domain + fields).mapNotNullTo(HashSet<FieldPath>()) { it.field },
         unknownToken = permit?.unknownToken == true,
     )
 }
 
 internal val STRING_ADDRESS = Regex("0x[0-9a-fA-F]{40}")
 
-/** Adds the rows of one value: a header row for a struct or an array, then its members one level deeper, or one value row. */
-private fun addRows(
-    label: String,
-    path: String,
-    type: String,
-    value: TypedValue,
-    depth: Int,
-    types: Map<String, List<TypedField>>,
-    chain: ChainId,
-    rows: MutableList<ReviewRow>,
-    decoded: MutableSet<FieldPath>,
-) {
-    when {
-        TypedData.isArray(type) -> {
-            rows += ReviewRow("$label ($type)", null, null, depth)
-            val items = (value as TypedValue.ArrayValue).items
-            if (items.isEmpty()) {
-                // The array's length is signed, so an empty array is a decoded field that its row shows.
-                val field = FieldPath("eip712.$path")
-                decoded += field
-                rows += ReviewRow("(none)", null, field, depth + 1, spokenLabel = "$label, none")
-            }
-            val element = TypedData.elementOf(type)
-            items.forEachIndexed { index, item ->
-                addRows("[$index]", "$path[$index]", element, item, depth + 1, types, chain, rows, decoded)
-            }
+/**
+ * The rows of a typed struct as the review shows them, reduced by [TypedData.fold]. [leafRow] builds the row of one atomic value. A struct or an
+ * array below the message is a header row, "label (type)", and its members or items follow it one level deeper. An empty array shows a "(none)"
+ * row under its header, since its length is signed. The message itself is the root, so it has no row of its own.
+ */
+private class TypedRows(private val leafRow: (path: String, type: String, value: TypedValue) -> ReviewRow) : TypedAlgebra<List<ReviewRow>> {
+    override fun leaf(path: String, type: String, value: TypedValue): List<ReviewRow> = listOf(leafRow(path, type, value))
+
+    override fun struct(path: String, type: String, members: List<Pair<String, List<ReviewRow>>>): List<ReviewRow> =
+        headerRows(path, type) + members.flatMap { it.second }
+
+    override fun array(path: String, type: String, items: List<List<ReviewRow>>): List<ReviewRow> {
+        val none = if (items.isEmpty()) {
+            listOf(ReviewRow("(none)", null, FieldPath("eip712.$path"), depthOf(path) + 1, spokenLabel = "${labelOf(path)}, none"))
+        } else {
+            emptyList()
         }
-        type in types -> {
-            rows += ReviewRow("$label ($type)", null, null, depth)
-            val struct = value as TypedValue.StructValue
-            for (member in types.getValue(type)) {
-                addRows(
-                    member.name,
-                    "$path.${member.name}",
-                    member.type,
-                    struct.fields.getValue(member.name),
-                    depth + 1,
-                    types,
-                    chain,
-                    rows,
-                    decoded,
-                )
-            }
-        }
-        else -> {
-            val field = FieldPath("eip712.$path")
-            decoded += field
-            val shown = if (type == "address") DisplayValue.Address(chain, valueText(type, value)) else DisplayValue.Text(valueText(type, value))
-            rows += ReviewRow("$label ($type)", shown, field, depth, notes = notesOf(value))
-        }
+        return headerRows(path, type) + none + items.flatten()
+    }
+}
+
+/** The label of the node at [path]: its member name, or its item index in brackets such as "[2]". */
+private fun labelOf(path: String): String =
+    if (path.endsWith(']')) path.substring(path.lastIndexOf('[')) else path.substringAfterLast('.')
+
+/** The depth of the node at [path]: one level for each member or item it sits under. */
+private fun depthOf(path: String): Int = path.count { it == '.' || it == '[' }
+
+/** The header row of the struct or array at [path], or none for the message, whose path is empty. */
+private fun headerRows(path: String, type: String): List<ReviewRow> =
+    if (path.isEmpty()) emptyList() else listOf(ReviewRow("${labelOf(path)} ($type)", null, null, depthOf(path)))
+
+/** The row of one value of the message. A top-level `string` member named in [stringAddressMembers] that holds a valid address is shown as one. */
+private fun messageRow(chain: ChainId, stringAddressMembers: Set<String>, path: String, type: String, value: TypedValue): ReviewRow {
+    val field = FieldPath("eip712.$path")
+    val label = "${labelOf(path)} ($type)"
+    // A nested path holds a dot or a bracket, which no member name does, so only a top-level member can match here.
+    val address = (value as? TypedValue.TextValue)?.value
+        ?.takeIf { type == "string" && path in stringAddressMembers && STRING_ADDRESS.matches(it) }
+    // The signed value stays the string. Only its display changes: shown as an address row, grouped, in the signed characters and case.
+    if (address != null) return ReviewRow(label, DisplayValue.Address(chain, address), field)
+    val text = valueText(type, value)
+    val shown = if (type == "address") DisplayValue.Address(chain, text) else DisplayValue.Text(text)
+    return ReviewRow(label, shown, field, depthOf(path), notes = notesOf(value))
+}
+
+/** The row of one domain member, under the name the domain shows it by. Each member of a domain is atomic, so it is a leaf. */
+private fun domainRow(chain: ChainId, domainNetworkName: String, path: String, type: String, value: TypedValue): ReviewRow {
+    val field = FieldPath("eip712.domain.$path")
+    val text = valueText(type, value)
+    return when (path) {
+        "name" -> ReviewRow("Name", DisplayValue.Text(text), field, notes = notesOf(value))
+        "version" -> ReviewRow("Version", DisplayValue.Text(text), field, notes = notesOf(value))
+        "chainId" -> ReviewRow("Chain ID", DisplayValue.Text("$text ($domainNetworkName)"), field)
+        "verifyingContract" -> ReviewRow("Verifying Contract", DisplayValue.Address(chain, text), field)
+        "salt" -> ReviewRow("Salt", DisplayValue.Text(text), field)
+        else -> ReviewRow(path, DisplayValue.Text(text), field, notes = notesOf(value))
     }
 }
 
