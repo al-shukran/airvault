@@ -417,6 +417,290 @@ theorem amountsFormat_injective (d : Nat) (z₁ z₂ : Int) (s : List Char)
   rw [read_amountsFormat d z₂ s h₂] at this
   exact (Option.some.inj this).symm
 
+/-! ## Grouped amounts
+
+`groupDigits` (`chains/evm/signer/.../registry/StepCall.kt`) puts a comma before each group of three digits of the whole part, counted
+from the right, and keeps a leading minus sign in front. `read_groupedAmount` proves that the grouped text of an amount that
+`Amounts.format` returns reads back to that amount, with `readGrouped` reading a comma exactly before every third integer digit from
+the right and nowhere else. The call sites group only amounts that are not negative (`Amounts.format` refuses a negative one), so the
+proof covers that domain; a leading minus sign is handled by `groupDigits` and `readGrouped` alone. -/
+
+/-- `chunked(3)` of Kotlin: the groups of three from the front, the last one shorter when the length is not a multiple of three. -/
+def chunk3 : List Char → List (List Char)
+  | a :: b :: c :: l => [a, b, c] :: chunk3 l
+  | [] => []
+  | [a] => [[a]]
+  | [a, b] => [[a, b]]
+
+/-- `joinToString(",")` of Kotlin: a comma between each two consecutive groups. -/
+def joinComma : List (List Char) → List Char
+  | [] => []
+  | [g] => g
+  | g :: h :: t => g ++ ',' :: joinComma (h :: t)
+
+/-- The whole part `w` with a comma before each group of three digits counted from the right, as
+`reversed().chunked(3).joinToString(",").reversed()` of Kotlin. -/
+def groupWhole (w : List Char) : List Char := (joinComma (chunk3 w.reverse)).reverse
+
+/-- The text without its commas. -/
+def stripCommas (l : List Char) : List Char := l.filter (fun c => c != ',')
+
+/-- The text with its whole part grouped and its point and fraction kept, as `groupDigits` of Kotlin without its sign. An empty
+fraction goes with its point. -/
+def groupText (s : List Char) : List Char :=
+  match splitDot s with
+  | none => groupWhole s
+  | some (whole, []) => groupWhole whole
+  | some (whole, c :: cs) => groupWhole whole ++ '.' :: c :: cs
+
+/-- `groupDigits(decimal)` of Kotlin: a leading minus sign stays in front of the grouped text. -/
+def groupDigits (s : List Char) : List Char :=
+  if s.head? = some '-' then '-' :: groupText s.tail else groupText s
+
+/-- Grouped text with no sign is accepted when every comma is one that `groupWhole` puts in the whole part, and no comma follows the point. -/
+def groupedOk (s : List Char) : Bool :=
+  match splitDot s with
+  | none => decide (groupWhole (stripCommas s) = s)
+  | some (whole, fraction) => decide (groupWhole (stripCommas whole) = whole) && fraction.all (fun c => c != ',')
+
+/-- A reader of grouped text with no sign: `readUnsigned` of the text without its commas, when `groupedOk` accepts it. -/
+def readGroupedUnsigned (d : Nat) (s : List Char) : Option Nat :=
+  if groupedOk s then readUnsigned d (stripCommas s) else none
+
+/-- `readDecimal` for grouped text: a leading minus sign makes the amount negative, and the commas are read as `groupedOk` allows. -/
+def readGrouped (d : Nat) (s : List Char) : Option Int :=
+  if s.head? = some '-' then (readGroupedUnsigned d s.tail).map (fun n => -(n : Int))
+  else (readGroupedUnsigned d s).map (fun n => (n : Int))
+
+theorem digitChar_ne_comma : ∀ d, d < 10 → digitChar d ≠ ',' := by decide
+
+theorem dec_no_comma (n : Nat) : ',' ∉ dec n := by
+  induction n using dec.induct with
+  | case1 n h =>
+    rw [dec, ite_eq_left h]
+    simpa [eq_comm] using digitChar_ne_comma n h
+  | case2 n h ih =>
+    rw [dec, ite_eq_right h]
+    simp only [List.mem_append, List.mem_singleton, not_or]
+    exact ⟨ih, fun e => digitChar_ne_comma _ (Nat.mod_lt _ (by decide)) e.symm⟩
+
+theorem pad_no_comma (d : Nat) (l : List Char) (h : ',' ∉ l) : ',' ∉ pad d l := by
+  simp only [pad, List.mem_append, not_or]
+  exact ⟨fun hm => by simp [List.mem_replicate] at hm, h⟩
+
+theorem trimZeros_no_dot (l : List Char) (h : '.' ∉ l) : '.' ∉ trimZeros l := by
+  intro hm
+  apply h
+  obtain ⟨k, hk⟩ := trimZeros_decomp l
+  rw [hk]
+  exact List.mem_append_left _ hm
+
+theorem trimZeros_no_comma (l : List Char) (h : ',' ∉ l) : ',' ∉ trimZeros l := by
+  intro hm
+  apply h
+  obtain ⟨k, hk⟩ := trimZeros_decomp l
+  rw [hk]
+  exact List.mem_append_left _ hm
+
+theorem chunk3_flatten : ∀ l : List Char, (chunk3 l).flatten = l
+  | a :: b :: c :: l => by simp [chunk3, chunk3_flatten l]
+  | [] => rfl
+  | [a] => rfl
+  | [a, b] => rfl
+
+theorem chunk3_no_comma : ∀ l : List Char, ',' ∉ l → ∀ g ∈ chunk3 l, ',' ∉ g
+  | a :: b :: c :: l, h, g, hg => by
+    simp only [chunk3, List.mem_cons] at hg
+    rcases hg with rfl | hg
+    · intro m
+      simp only [List.mem_cons] at m
+      rcases m with e | e | e | e
+      · exact h (List.mem_cons.mpr (Or.inl e))
+      · exact h (List.mem_cons.mpr (Or.inr (List.mem_cons.mpr (Or.inl e))))
+      · exact h (List.mem_cons.mpr (Or.inr (List.mem_cons.mpr (Or.inr (List.mem_cons.mpr (Or.inl e))))))
+      · cases e
+    · exact chunk3_no_comma l (fun m => h (by simp [m])) g hg
+  | [], _, g, hg => by simp [chunk3] at hg
+  | [a], h, g, hg => by
+    simp [chunk3] at hg
+    subst hg
+    simpa using h
+  | [a, b], h, g, hg => by
+    simp [chunk3] at hg
+    subst hg
+    simpa using h
+
+theorem strip_of_no_comma (g : List Char) (h : ',' ∉ g) : stripCommas g = g := by
+  unfold stripCommas
+  exact List.filter_eq_self.mpr (fun c hc => by
+    have hne : c ≠ ',' := fun e => by subst e; exact h hc
+    simpa using hne)
+
+theorem stripCommas_append (a b : List Char) : stripCommas (a ++ b) = stripCommas a ++ stripCommas b := by
+  unfold stripCommas
+  exact List.filter_append a b
+
+theorem stripCommas_comma_cons (l : List Char) : stripCommas (',' :: l) = stripCommas l := by
+  simp [stripCommas]
+
+theorem stripCommas_dot_cons (l : List Char) : stripCommas ('.' :: l) = '.' :: stripCommas l := by
+  simp [stripCommas]
+
+theorem stripCommas_reverse (l : List Char) : stripCommas l.reverse = (stripCommas l).reverse :=
+  List.filter_reverse
+
+theorem joinComma_strip : ∀ gs : List (List Char), (∀ g ∈ gs, ',' ∉ g) → stripCommas (joinComma gs) = gs.flatten
+  | [], _ => rfl
+  | [g], h => by
+    simp only [joinComma, List.flatten_singleton]
+    exact strip_of_no_comma g (h g (by simp))
+  | g :: h :: t, hs => by
+    have ih := joinComma_strip (h :: t) (fun x hx => hs x (by simp [hx]))
+    have hg := strip_of_no_comma g (hs g (by simp))
+    show stripCommas (g ++ ',' :: joinComma (h :: t)) = (g :: h :: t).flatten
+    rw [stripCommas_append, stripCommas_comma_cons, ih, hg]
+    rfl
+
+theorem stripCommas_groupWhole (w : List Char) (h : ',' ∉ w) : stripCommas (groupWhole w) = w := by
+  have hg : ∀ g ∈ chunk3 w.reverse, ',' ∉ g := chunk3_no_comma w.reverse (fun m => h (List.mem_reverse.mp m))
+  unfold groupWhole
+  rw [stripCommas_reverse, joinComma_strip _ hg, chunk3_flatten, List.reverse_reverse]
+
+theorem groupWhole_not_mem (w : List Char) (c : Char) (hw : ',' ∉ w) (h : c ∉ w) (hc : c ≠ ',') : c ∉ groupWhole w := by
+  intro m
+  apply h
+  rw [← stripCommas_groupWhole w hw]
+  simp only [stripCommas, List.mem_filter]
+  exact ⟨m, by simpa using hc⟩
+
+theorem groupText_nodot (W : List Char) (h : '.' ∉ W) : groupText W = groupWhole W := by
+  simp [groupText, splitDot_none W h]
+
+theorem groupText_dot_nil (W : List Char) (h : '.' ∉ W) : groupText (W ++ ['.']) = groupWhole W := by
+  simp [groupText, splitDot_append W [] h]
+
+theorem groupText_dot_cons (W : List Char) (c : Char) (cs : List Char) (h : '.' ∉ W) :
+    groupText (W ++ '.' :: c :: cs) = groupWhole W ++ '.' :: c :: cs := by
+  simp [groupText, splitDot_append W (c :: cs) h]
+
+theorem readUnsigned_snoc_dot (d : Nat) (W : List Char) (h : '.' ∉ W) : readUnsigned d (W ++ ['.']) = readUnsigned d W := by
+  unfold readUnsigned
+  rw [splitDot_append W [] h, splitDot_none W h]
+  simp [val]
+
+theorem readGroupedUnsigned_nodot (d : Nat) (W : List Char) (hW : ',' ∉ W) (hW2 : '.' ∉ W) :
+    readGroupedUnsigned d (groupWhole W) = readUnsigned d W := by
+  have hn : '.' ∉ groupWhole W := groupWhole_not_mem W '.' hW hW2 (by decide)
+  have hs : stripCommas (groupWhole W) = W := stripCommas_groupWhole W hW
+  unfold readGroupedUnsigned groupedOk
+  rw [splitDot_none _ hn]
+  simp [hs]
+
+theorem readGroupedUnsigned_dot (d : Nat) (W F : List Char) (hW : ',' ∉ W) (hW2 : '.' ∉ W) (hF : ',' ∉ F) :
+    readGroupedUnsigned d (groupWhole W ++ '.' :: F) = readUnsigned d (W ++ '.' :: F) := by
+  have hn : '.' ∉ groupWhole W := groupWhole_not_mem W '.' hW hW2 (by decide)
+  have hs : stripCommas (groupWhole W) = W := stripCommas_groupWhole W hW
+  have hstrip : stripCommas (groupWhole W ++ '.' :: F) = W ++ '.' :: F := by
+    rw [stripCommas_append, hs, stripCommas_dot_cons, strip_of_no_comma F hF]
+  have hall : F.all (fun c => c != ',') = true := List.all_eq_true.mpr (fun c hc => by
+    have hne : c ≠ ',' := fun e => by subst e; exact hF hc
+    simpa using hne)
+  unfold readGroupedUnsigned groupedOk
+  rw [splitDot_append _ _ hn, hstrip]
+  simp [hs, hall]
+
+theorem readGroupedUnsigned_shape (d : Nat) (W F : List Char) (hW : ',' ∉ W) (hW2 : '.' ∉ W) (hF : ',' ∉ F) :
+    readGroupedUnsigned d (groupText (W ++ '.' :: F)) = readUnsigned d (W ++ '.' :: F) := by
+  cases F with
+  | nil =>
+    rw [groupText_dot_nil W hW2, readGroupedUnsigned_nodot d W hW hW2, readUnsigned_snoc_dot d W hW2]
+  | cons c cs =>
+    rw [groupText_dot_cons W c cs hW2]
+    exact readGroupedUnsigned_dot d W (c :: cs) hW hW2 hF
+
+theorem minus_not_mem_groupText (W F : List Char) (hW1 : '-' ∉ W) (hW2 : '.' ∉ W) (hW3 : ',' ∉ W) (hF : '-' ∉ F) :
+    '-' ∉ groupText (W ++ '.' :: F) := by
+  have hg : '-' ∉ groupWhole W := groupWhole_not_mem W '-' hW3 hW1 (by decide)
+  cases F with
+  | nil =>
+    rw [groupText_dot_nil W hW2]
+    exact hg
+  | cons c cs =>
+    rw [groupText_dot_cons W c cs hW2]
+    intro m
+    rcases List.mem_append.mp m with m | m
+    · exact hg m
+    · rcases List.mem_cons.mp m with e | m
+      · exact absurd e (by decide)
+      · exact hF m
+
+theorem head_ne_minus (G : List Char) (h : '-' ∉ G) : G.head? ≠ some '-' := by
+  intro e
+  cases G with
+  | nil => simp at e
+  | cons c cs =>
+    simp only [List.head?_cons, Option.some.injEq] at e
+    exact h (by simp [e])
+
+theorem groupText_trimmed_no_minus (d v : Nat) : '-' ∉ groupText (trimmedUnsigned d v) := by
+  by_cases hr : v % 10 ^ d = 0
+  · unfold trimmedUnsigned
+    rw [ite_eq_left hr, groupText_nodot _ (dec_no_dot _)]
+    exact groupWhole_not_mem _ '-' (dec_no_comma _) (dec_no_minus _) (by decide)
+  · have hshape : trimmedUnsigned d v = dec (v / 10 ^ d) ++ '.' :: trimZeros (pad d (dec (v % 10 ^ d))) := by
+      unfold trimmedUnsigned
+      rw [ite_eq_right hr, List.append_assoc, List.singleton_append]
+    rw [hshape]
+    exact minus_not_mem_groupText _ _ (dec_no_minus _) (dec_no_dot _) (dec_no_comma _)
+      (trimZeros_no_minus _ (pad_no_minus _ _ (dec_no_minus _)))
+
+theorem readGroupedUnsigned_trimmed (d v : Nat) : readGroupedUnsigned d (groupText (trimmedUnsigned d v)) = some v := by
+  by_cases hr : v % 10 ^ d = 0
+  · have hread : readUnsigned d (dec (v / 10 ^ d)) = some v := by
+      have h := readUnsigned_trimmedUnsigned d v
+      unfold trimmedUnsigned at h
+      rwa [ite_eq_left hr] at h
+    unfold trimmedUnsigned
+    rw [ite_eq_left hr, groupText_nodot _ (dec_no_dot _), readGroupedUnsigned_nodot d _ (dec_no_comma _) (dec_no_dot _)]
+    exact hread
+  · have hshape : trimmedUnsigned d v = dec (v / 10 ^ d) ++ '.' :: trimZeros (pad d (dec (v % 10 ^ d))) := by
+      unfold trimmedUnsigned
+      rw [ite_eq_right hr, List.append_assoc, List.singleton_append]
+    have hread : readUnsigned d (dec (v / 10 ^ d) ++ '.' :: trimZeros (pad d (dec (v % 10 ^ d)))) = some v := by
+      rw [← hshape]
+      exact readUnsigned_trimmedUnsigned d v
+    rw [hshape, readGroupedUnsigned_shape d _ _ (dec_no_comma _) (dec_no_dot _)
+      (trimZeros_no_comma _ (pad_no_comma _ _ (dec_no_comma _)))]
+    exact hread
+
+theorem readGrouped_trimmed (d v : Nat) : readGrouped d (groupDigits (trimmedUnsigned d v)) = some (v : Int) := by
+  have hs : (trimmedUnsigned d v).head? ≠ some '-' := head_ne_minus _ (trimmedUnsigned_no_minus d v)
+  have hg : (groupText (trimmedUnsigned d v)).head? ≠ some '-' := head_ne_minus _ (groupText_trimmed_no_minus d v)
+  unfold groupDigits readGrouped
+  rw [ite_eq_right hs, ite_eq_right hg]
+  simp [readGroupedUnsigned_trimmed]
+
+/-- What `Amounts.format` returns for an amount that is not negative reads back, grouped, to that amount. -/
+theorem read_groupedAmount (d : Nat) (z : Int) (s : List Char) (h : amountsFormat d z = some s) :
+    readGrouped d (groupDigits s) = some z := by
+  unfold amountsFormat at h
+  split at h
+  · exact absurd h (by simp)
+  · rename_i hz
+    have hz0 : 0 ≤ z := by omega
+    rw [← Option.some.inj h]
+    have ht : trimmedText d z = trimmedUnsigned d z.natAbs := by
+      simp [trimmedText, hz]
+    rw [ht, readGrouped_trimmed, Int.natAbs_of_nonneg hz0]
+
+/-- Two amounts that are not negative never get the same grouped text from `Amounts.format` at the same places. -/
+theorem groupedAmount_injective (d : Nat) (z₁ z₂ : Int) (s₁ s₂ : List Char)
+    (h₁ : amountsFormat d z₁ = some s₁) (h₂ : amountsFormat d z₂ = some s₂) (h : groupDigits s₁ = groupDigits s₂) :
+    z₁ = z₂ := by
+  have := read_groupedAmount d z₁ s₁ h₁
+  rw [h, read_groupedAmount d z₂ s₂ h₂] at this
+  exact (Option.some.inj this).symm
+
 /-! ## The Kotlin the definitions above transcribe -/
 
 /-- Each file, and the lines of it that a definition above transcribes. -/
@@ -497,6 +781,19 @@ def transcribed : List (String × String) := [
   ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt", r#"textRow("Heap Size", "${unsignedText(instruction.bytes)} bytes", Fields.heapBytes))
 "#),
   ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt", r#"textRow("Account Data Limit", "${unsignedText(instruction.bytes)} bytes", Fields.dataLimitBytes))
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt", r#"internal fun groupDigits(decimal: String): String {
+    val sign = if (decimal.startsWith('-')) "-" else ""
+    val whole = decimal.removePrefix(sign).substringBefore('.').reversed().chunked(3).joinToString(",").reversed()
+    val fraction = decimal.substringAfter('.', "")
+    return sign + if (fraction.isEmpty()) whole else "$whole.$fraction"
+}
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt", r#"return groupDigits(Amounts.format(raw, decimals))
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt", r#""${groupDigits(Amounts.format(raw, network.nativeDecimals))} ${network.nativeSymbol}"
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt", r#""${groupDigits(Amounts.format(raw, network.nativeDecimals))} $wrappedSymbol"
 "#)]
 
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
@@ -646,7 +943,13 @@ def pinWithin : List (String × String) :=
   ("textRow(\"Heap Size\", \"${unsignedText(instruction.bytes)} bytes\", Fields.heapBytes))",
    "private fun SolanaRequestReview.detailRows(instruction: SolanaInstruction, chain: ChainId): List<ReviewRow> = when (instruction) {"),
   ("textRow(\"Account Data Limit\", \"${unsignedText(instruction.bytes)} bytes\", Fields.dataLimitBytes))",
-   "private fun SolanaRequestReview.detailRows(instruction: SolanaInstruction, chain: ChainId): List<ReviewRow> = when (instruction) {")]
+   "private fun SolanaRequestReview.detailRows(instruction: SolanaInstruction, chain: ChainId): List<ReviewRow> = when (instruction) {"),
+  ("return groupDigits(Amounts.format(raw, decimals))",
+   "    fun quantity(raw: BigInteger, token: String): String {"),
+  ("\"${groupDigits(Amounts.format(raw, network.nativeDecimals))} ${network.nativeSymbol}\"",
+   "    fun nativeAmount(raw: BigInteger): String ="),
+  ("\"${groupDigits(Amounts.format(raw, network.nativeDecimals))} $wrappedSymbol\"",
+   "    fun wrappedAmount(raw: BigInteger): String =")]
 
 /- Fails the check unless each piece transcribed above occurs exactly once outside comments in its file, inside the declaration
 it transcribes (`pinCheck`, #2328): a change to any of it must change its transcription here, and then its proof must still go
