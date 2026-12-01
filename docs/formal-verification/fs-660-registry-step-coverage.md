@@ -8,7 +8,7 @@ The registry turns each approved contract call into the plain-language steps the
 
 This specification covers the four properties of issue #660 for the registry's step mapping:
 
-- Property 1, every supported call produces a review step. Proved as at least one step (a line or a warning), not exactly one.
+- Property 1, every call Lensly describes is one step tree. A call that is not a batch is one action. A batch (Universal Router commands, SwapRouter02 multicall calls, V4 actions, Bulker actions, Lido withdrawal requests) has exactly one step per item of the decoded list it reads. Each action's step is exactly one line, or, when Lensly cannot read that action, its warnings and no line. COMPILED (`Step` sealed type, `Step.Batch.each`) plus POST-1 (PROVED, at least one line or warning per call).
 - Property 2, no amount, token or recipient is left out of the steps. Proved for the island's rule, that every decoded value is read or exempt, in steps that show a line. The ledger's registration and read marking are COMPILED (see Assumptions). Whether the step that reads a value names it in a line is tested.
 - Property 3, no amount is counted twice. Proved for the router ledger's rule in `islands/src/router.rs` (POST-5 and POST-6): each amount a step leaves in the router is added once, a later step takes out at most what is held, and what is still held is reported as leftover (LEFTOVER). The registry's router steps record their ops in `RouterLog` (`chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt`), and the island replays them, and `ShownSteps.of` reads the leftover from that log (COMPILED). A call the island refuses (more distinct tokens than its slots, a sum beyond 320 bits, or a malformed log) is shown as unreadable. The wiring is tested by `RouterLedgerDifferentialTest`, which checks it against the held map it replaced, and by `SwapRouterStepsTest`, `UniversalRouterStepsTest`, `V4SwapStepsTest` and `StepLedgerTest`. The describers that choose the ops are in Kotlin and stay in the trusted base, and they are tested. The batch sum (`EvmReview.kt`) is the island's `sums_to`, called as `routerSumsTo`.
 - Property 4, an unsupported call is shown as unsupported rather than skipped. Proved for the island, which never accepts steps that no describer produced. The unreadable line is COMPILED (INV-1).
@@ -98,6 +98,7 @@ How these relate to issue #660:
 
 | Item | Harness | Code |
 | :--- | :--- | :--- |
+| Property 1, one step per action | COMPILED: Step.Batch.each, Step.Line | Step.kt |
 | POST-1, property 1 (at least one step) | `zero_exactly_when_every_condition_holds` | `islands/src/steps.rs` |
 | POST-2, property 2 (`UNREAD`) | `unread_is_set_exactly_when_a_decoded_value_is_unaccounted` | `islands/src/steps.rs` |
 | POST-2, the other reason bits | `the_other_reason_bits_are_set_for_their_own_causes` | `islands/src/steps.rs` |
@@ -147,7 +148,6 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 ### Out of Scope
 
-- Property 1's "exactly one": the island does not count lines. Whether each line is the right step for its call is not proved.
 - The wording and placement of steps and warnings, and the arithmetic that formats the amounts they show.
 - Exemptions beyond the table above. Each new exemption needs its own stated reason and its own review.
 
