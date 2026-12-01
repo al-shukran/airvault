@@ -126,13 +126,18 @@ scripts/ci/check-mnemonics.sh   # prints the count of files checked, or each fil
 
 ## Vault entry callers — `check-vault-entry-callers.sh`
 
-Runs in the `static` step, with no Gradle. It fails when a shipped source file calls `Vault.wipe`, `unlock`, `unlockWithVaultKey`,
-`verify` or `setFailureLimits` on a receiver whose name ends in `vault`, or uses the failure store (its constructor, `recordKeyFile`,
-`recordFailure`, `recordSuccess`, `recordLimits`, `FailureStore.forget`), and the file is not listed in
-`scripts/ci/vault-entry-callers.txt`. Each listed file needs a one-line reason. Every source set counts except the test sets. A listed
-file also fails when it declares an exported component of an `AndroidManifest`, or lies under a QR, UR or network package that the
-list's header names. The guard checks the callers only. FS-655 (`docs/formal-verification/fs-655-vault-fail-closed-wipe.md`) states why
-the callers matter, and a new caller needs a review under it before it is listed. The one debug caller, `DebugDemoSeed.kt`, is driven only by the shell: `DebugDemoActivity` starts it, and that activity is exported only behind `android.permission.DUMP`.
+Runs in the `static` step, with no Gradle. It fails when a shipped source file calls a vault entry point or uses the failure store, and the
+file is not listed in `scripts/ci/vault-entry-callers.txt`. The entry points are `Vault.wipe`, `unlock`, `unlockWithVaultKey`, `verify`,
+`setFailureLimits` and `finishPendingWipe`, called on a receiver whose name ends in `vault`. In a file that names the `Vault` type, the
+names only `Vault` declares (`unlockWithVaultKey`, `setFailureLimits`, `finishPendingWipe`) are called on any receiver, and `wipe`,
+`unlock` and `verify` are called on a receiver declared as a `Vault` in that file. The failure store is its constructor, `recordKeyFile`,
+`recordFailure`, `recordSuccess`, `recordLimits` and `FailureStore.forget`. Each listed file needs a one-line reason. Every source set
+counts except the test sets. A listed file also fails when it declares an exported component of an `AndroidManifest`, or lies under a QR,
+UR or network package that the list's header names. An exported component's file must not name a class declared in a listed file. A
+reviewed exception to that last rule goes in `scripts/ci/vault-entry-exemptions.txt`, and the guard refuses any path outside a debug source
+set there. The one exemption today is `DebugDemoActivity.kt`: it is debug only, exported only behind `android.permission.DUMP`, and starts
+`DebugDemoSeed.kt`, which is a listed caller. The guard checks the callers only. FS-655 (`docs/formal-verification/fs-655-vault-fail-closed-wipe.md`)
+states why the callers matter, and a new caller needs a review under it before it is listed.
 
 ## Unlock stretch — `check-unlock-stretch.sh`
 
@@ -151,13 +156,15 @@ under a name it does not list, such as a new KDF primitive or one defined in ano
 guard checks the names a type cannot see. FS-655 (`docs/formal-verification/fs-655-vault-fail-closed-wipe.md`) states what it establishes.
 ## Key access callers — `check-key-access-callers.sh`
 
-Runs in the `static` step, with no Gradle. It fails when a file that ships reaches a raw key, an unscoped `KeyAccess` or, under
-`chains/`, a signing primitive, and the file is not listed in `scripts/ci/key-access-callers.txt` with a one-line reason. The rules are
+Runs in the `static` step, with no Gradle. It fails when a file that ships reaches a raw key, an unscoped `KeyAccess`, reflects on
+its classes, or, under `chains/`, `core/` or `abi/`, uses a signing primitive, and the file is not listed in `scripts/ci/key-access-callers.txt` with a one-line reason. The rules are
 named in the script's header and in the failure message: `raw-key` (`withPrivateKey`), `keyaccess-supertype` (a class, object or
 interface with `KeyAccess` as a supertype, in Kotlin or Java, with generics or a full name), `keyaccess-return`, `keyaccess-new`,
 `holder-construct` (`WalletKeyAccess`, `SingleKeyAccess`, `StoredKeyAccess`), `alias` (an import alias or typealias of those, and of
 signing types under `chains/`), `chain-primitive` (`ECKeyPair`, `Bip32ECKeyPair`, the bouncycastle signers, every `Sign.sign*` and
-`Crypto.sign*`), `chain-secp256k1` and `chain-library`. Before matching, the text is decoded and comments are blanked. The whitespace
+`Crypto.sign*`), `chain-secp256k1`, `chain-library` and `reflection` (`java.lang.reflect`, `Class.forName`, `getDeclared*`,
+`getMethod`/`getField` and their plurals, `setAccessible`, `kotlin.reflect.full`, `KClass.members`; the one allowlisted use is the vendored
+Brotli `Dictionary.java`). Before matching, the text is decoded and comments are blanked. The whitespace
 around each `.` is removed, so a split member chain still matches.
 
 Every `.kt` and `.java` file is scanned, case-insensitively, except files under a test source set (`test`, `androidTest`,
@@ -166,7 +173,7 @@ directory. A symbolic link is refused.
 
 Known limits: an allowlisted file is exempt as a whole, so a new use inside it passes, and its review is the control. A reflective
 lookup built from a computed name is not matched. A raw key read through an accessor other than `withPrivateKey` (for example
-`HdWallet.privateKey`, outside `chains/`) is not matched. The signing-primitive and library rules apply under `chains/` only: `shared/`,
+`HdWallet.privateKey`, outside `chains/`) is not matched. The signing-primitive and library rules apply under `chains/`, `core/` and `abi/` only: `shared/`,
 `app/` and `lumio/` are the core's modules, and `check-chains-dependencies.sh` keeps a chain module from reaching them. The guard is not
 a proof. FS-657 property 3 also rests on `check-chains-dependencies.sh`, which keeps a chain module from reaching the key holders. The
 `selftest-guards.sh` fixtures show that

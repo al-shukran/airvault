@@ -924,6 +924,7 @@ vault_tree() {
     mkdir -p "$work/tree/scripts/ci"
     printf '%s\n' "# Fixture header." "#   shared/src/main/java/app/lensly/core/qr/" "#   lumio/src/main/java/app/lumio/data/" "$1" \
         >"$work/tree/scripts/ci/vault-entry-callers.txt"
+    : >"$work/tree/scripts/ci/vault-entry-exemptions.txt"
 }
 vault_source() {
     # vault_source <path> <source text>: one source file of the fixture tree.
@@ -976,6 +977,28 @@ expect_error_naming "an entry that calls nothing" app/src/main/java/Gone.kt "$ca
 vault_tree 'app/src/main/java/A.kt'
 vault_source app/src/main/java/A.kt 'fun a(holder: Holder) = holder.vault.wipe()'
 expect_error_naming "an entry with no reason" scripts/ci/vault-entry-callers.txt "$callers" "$work/tree"
+vault_tree ''
+vault_source app/src/main/java/H.kt 'fun h(v: Vault) { val g: Vault = v; g.wipe() }'
+expect_error_naming "a wipe on a receiver declared as Vault" app/src/main/java/H.kt "$callers" "$work/tree"
+vault_tree ''
+vault_source app/src/main/java/J.kt 'class J(v: Vault, attachment: SessionAttachment?) { fun j() = attachment?.wipe() }'
+expect_pass "a wipe on a receiver of another class in a file that names Vault" "$callers" "$work/tree"
+vault_tree ''
+vault_source app/src/main/java/I.kt 'fun i(vault: Vault) = vault.finishPendingWipe()'
+expect_error_naming "finishPendingWipe called outside the vault" app/src/main/java/I.kt "$callers" "$work/tree"
+vault_tree 'app/src/main/java/B.kt # the App Password check'
+vault_source app/src/main/java/B.kt 'object AppPassword { fun check(holder: Holder) = holder.vault.verify(holder.password) }'
+vault_source app/src/main/AndroidManifest.xml '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application><activity android:name=".Entry" android:exported="true"/></application></manifest>'
+vault_source app/src/main/java/A.kt 'class Entry : Activity() { fun onCreate(holder: Holder) = AppPassword.check(holder) }'
+expect_error_naming "an exported activity that names a class of a listed caller" app/src/main/java/A.kt "$callers" "$work/tree"
+printf '%s\n' 'app/src/main/java/A.kt # reviewed' >"$work/tree/scripts/ci/vault-entry-exemptions.txt"
+expect_error_naming "an exemption outside a debug source set" scripts/ci/vault-entry-exemptions.txt "$callers" "$work/tree"
+vault_tree 'app/src/debug/java/B.kt # the App Password check'
+vault_source app/src/debug/java/B.kt 'object AppPassword { fun check(holder: Holder) = holder.vault.verify(holder.password) }'
+vault_source app/src/debug/AndroidManifest.xml '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application><activity android:name=".Entry" android:exported="true"/></application></manifest>'
+vault_source app/src/debug/java/A.kt 'class Entry : Activity() { fun onCreate(holder: Holder) = AppPassword.check(holder) }'
+printf '%s\n' 'app/src/debug/java/A.kt # debug only' >"$work/tree/scripts/ci/vault-entry-exemptions.txt"
+expect_pass "a reviewed exemption in a debug source set" "$callers" "$work/tree"
 expect_pass "the repository sources" "$callers"
 
 # --- check-unlock-stretch.sh: small vaults and variants of the real file, each with its verdict (FS-655).
@@ -1301,6 +1324,8 @@ key_fail "a wrapped default value returning KeyAccess" app/src/main/java/app/len
 key_fail "a wrapped signature returning KeyAccess" app/src/main/java/app/lensly/app/W1.kt $'fun keys(\n): KeyAccess = unscoped()'
 key_pass "a default value returning a plain type" app/src/main/java/app/lensly/app/D3.kt 'fun plain(x: Int = 0): Int = x'
 key_pass "a Signature type outside chains" app/src/main/java/app/lensly/app/Sig.kt 'data class Signature(val r: ByteArray, val s: ByteArray)'
+key_fail "a KeyPairGenerator call under abi (#2003)" abi/src/main/kotlin/app/lensly/abi/K16.kt 'fun k16() = java.security.KeyPairGenerator.getInstance("EC")'
+key_fail "a Class.forName of a vault class in a shipped Kotlin file (#2002)" app/src/main/java/app/lensly/app/R1.kt 'fun r() = Class.forName("app.lensly.core.vault.Vault")'
 
 # --- check-chains-dependencies.sh: fixture trees with a build file per module and their own allowlist (FS-657, property 3).
 deps_check=$root/scripts/ci/check-chains-dependencies.sh
