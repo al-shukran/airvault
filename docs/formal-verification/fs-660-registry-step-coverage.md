@@ -4,14 +4,14 @@
 
 ### Purpose
 
-The registry turns each approved contract call into the plain-language steps the owner reviews before signing. The steps of a call are shown only when they account for it: the call has at least one step line or warning, and every value the call decodes is read by a step or left out with a stated reason. Steps that are warnings with no line show no value, so they are not held to the second condition. The decision is the run-time check `StepLedger.verdict` in `chains/evm/signer`, which calls the island `check` in `islands/src/steps.rs` through `Islands.stepsCheck`. `CallSteps.describe` shows the call as unreadable whenever the answer is not 0.
+The registry turns each approved contract call into the plain-language steps the owner reviews before signing. The steps of a call are shown only when they account for it: the call has at least one step line or warning, and every value the call decodes is read by a step or left out with a stated reason. Steps that are warnings with no line show no value, so they are not held to the second condition. The decision is the run-time check `StepLedger.verdict` in `chains/evm/signer`, which calls the island `check` in `islands/src/steps.rs` through `Islands.stepsCheck`. `ShownSteps.of` shows the call as unreadable whenever the answer is not 0, and the review holds only a `ShownSteps`.
 
 This specification covers the four properties of issue #660 for the registry's step mapping:
 
 - Property 1, every supported call produces a review step. Proved as at least one step (a line or a warning), not exactly one.
-- Property 2, no amount, token or recipient is left out of the steps. Proved for the island's rule, that every decoded value is read or exempt, in steps that show a line. The ledger's registration and reads are tested.
+- Property 2, no amount, token or recipient is left out of the steps. Proved for the island's rule, that every decoded value is read or exempt, in steps that show a line. The ledger's registration and read marking are COMPILED (see Assumptions). Whether the step that reads a value names it in a line is tested.
 - Property 3, no amount is counted twice. Proved for the router ledger's rule in `islands/src/router.rs` (POST-5 and POST-6): each amount a step leaves in the router is added once, a later step takes out at most what is held, and what is still held is reported as leftover (LEFTOVER). The registry's router steps record their ops in `RouterLog` (`chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt`), and the island replays them. A call the island refuses (more distinct tokens than its slots, a sum beyond 320 bits, or a malformed log) is shown as unreadable. The wiring is tested by `RouterLedgerDifferentialTest`, which checks it against the held map it replaced, and by `SwapRouterStepsTest`, `UniversalRouterStepsTest`, `V4SwapStepsTest` and `StepLedgerTest`. The describers that choose the ops are in Kotlin and stay in the trusted base, and they are tested. The batch sum (`EvmReview.kt`) is the island's `sums_to`, called as `routerSumsTo`.
-- Property 4, an unsupported call is shown as unsupported rather than skipped. Proved for the island, which never accepts steps that no describer produced. The unreadable line is tested.
+- Property 4, an unsupported call is shown as unsupported rather than skipped. Proved for the island, which never accepts steps that no describer produced. The unreadable line is COMPILED (INV-1).
 
 ### State
 
@@ -33,7 +33,7 @@ This specification covers the four properties of issue #660 for the registry's s
 #### Guaranteed by Callers, Not Relied on by the Proof
 
 - `StepLedger` in `chains/evm/signer` gives each word or bytes value its own id, numbered in decode order. An array or tuple is not a value of its own. A nested decode that a describer abandons is rolled back, so its values are neither read nor counted (`StepLedger.nested`).
-- `CallSteps.describe` maps a non-zero answer to the single unreadable line, with no warnings.
+- `ShownSteps.of` maps a non-zero answer to the single unreadable line, with no warnings (INV-1).
 
 ### Postconditions
 
@@ -57,7 +57,7 @@ How these relate to issue #660:
 
 ### Invariants
 
-- INV-1: a non-zero answer shows the call as the unreadable line and no steps (`CallSteps.describe`). Tested, not proved.
+- INV-1: a non-zero answer shows the call as the unreadable line and no steps. COMPILED: the review's `Gap.Approved` holds a `ShownSteps` (`CallSteps.kt`), whose constructor is private. Only `ShownSteps.of` makes one with a describer's steps, and only when the island's step answer for the call's own ledger is 0 and its router log sets neither OVERFLOW nor MALFORMED; every other `ShownSteps` is `UNREADABLE`, the unreadable line and no steps. Bite check: constructing a `ShownSteps` outside its class does not compile, and dropping `verdict != 0` from `of` fails `StepLedgerTest.aDecodedValueThatTheStepsNeverReadIsShownAsUnreadable`.
 
 ### Verification Criteria
 
@@ -90,10 +90,9 @@ How these relate to issue #660:
 - Router ledger (POST-5 and POST-6): Kani 0.68.0 with `#[kani::unwind(50)]` on every router harness, because Kani compares arrays of `u64` byte by byte and the bound must exceed 40. Run one harness with `cargo kani --exact --harness router::proofs::<name>`.
   - POST-5, per entry: `keep_follows_its_rule`, `spend_takes_at_most_what_is_held` and `take_all_unknown_and_wrap_follow_their_rules` check `change` and `wrap` on every entry state (absent, unknown, or a known amount of any width), with the ledger full or not, and check that each op balances for its entry.
   - POST-5, writes: the frame lemmas `apply_changes_only_the_slot_of_its_token` and `apply_wrap_changes_only_the_slots_of_its_two_tokens` show that `apply` changes at most the slot of the op's token (and, for `WRAP_ETH`, of the native coin), or the first free slot when the token has none, and leaves every other slot unchanged. The link lemmas `apply_writes_the_rule_result_into_its_slot` and `apply_wrap_writes_the_rule_result_into_its_slots` show that the entry written is the rule's entry and that the overflow flag rises exactly when the rule overflows.
-  - POST-6, by induction over the length of the log. Let deposited, removed and dropped be, for each token, the sums of the amounts the ops so far move for it, in exact arithmetic. Base: the empty ledger holds nothing and the three sums are zero, so INV-C holds. Step: an op changes only the entries of its own token and, for `WRAP_ETH`, of the native coin (the frame lemmas); each changed entry is the rule's entry (the link lemmas); and for each changed entry the amounts balance (the per-entry harnesses). Every other token's entry is unchanged and its moves are zero, so its balance still holds. So INV-C holds after every op, and therefore after any log that sets no OVERFLOW. No bound on the length is needed: the three sums are exact integers, and every amount the ledger stores is exact, or the log is refused.
-  - `accounting_is_exact_over_four_ops` checks INV-C on `apply` itself, for every log of at most four ops from an empty ledger. It is an extra check on the same property, not the proof for longer logs.
+  - POST-6, by induction over the length of the log, on `apply` itself. `replay` starts from `Table::empty()` and applies the ops in order with `apply`, and refuses the log at the first op `apply` refuses. Let deposited, removed and dropped be, for each token, the sums of the amounts the ops so far move for it by the rule of FS-660 1.3 (`moves_for` in the proofs), in exact arithmetic. Base: `replay_of_no_ops_holds_nothing` proves that the replay of no ops holds nothing for any token and has no overflow; the three sums are zero, so INV-C holds. Step: `apply_keeps_every_token_balanced` proves, for a ledger in any state (any entries, a token in more than one slot or not, the overflow flag set or not), any op of the seven kinds, any native coin and any token t, that `apply` accepts the op and never lowers the overflow flag, and that when no overflow is set after the op, what the ledger showed for t plus what the op deposited for t is what it shows for t afterwards plus what the op removed and dropped for t, in exact arithmetic. Adding that equation to INV-C before the op gives INV-C after it. The flag only rises, so a log that ends with no OVERFLOW had none after any of its ops, and the step applies to each op. The step holds for every ledger state, so the induction needs no other invariant. No bound on the length is needed: the three sums are exact integers, and every amount the ledger stores is exact, or the log is refused. The step took 282 s on the laptop (2026-12-01, load 6 to 8), so it runs nightly; the base takes under 4 s. They replace the four-op log harness, which gave no verdict in 3 h.
   - The rest: `leftover_is_exactly_a_present_entry` (LEFTOVER), `overflow_and_malformed_fail_closed` (overflow and malformed logs), `sums_to_is_exact` (the batch sum) and `amount_arithmetic_is_exact` (320-bit sums, comparison and difference).
-  - Assumptions: the amounts a call names are uint256 (the top limb is zero); the tokens of a ledger are distinct; a `WRAP_ETH` names a token other than the native coin. `apply` refuses the other case as malformed; that refusal is a unit test (`a_wrap_of_the_native_coin_and_an_unknown_op_code_are_malformed`), not a proof.
+  - Assumptions: the amounts a call names are uint256 (the top limb is zero); the tokens of a ledger are distinct (the frame and link lemmas only; the accounting step holds for every ledger state); a `WRAP_ETH` names a token other than the native coin. `apply` refuses the other case as malformed; that refusal is a unit test (`a_wrap_of_the_native_coin_and_an_unknown_op_code_are_malformed`), not a proof.
 
 ### Traceability
 
@@ -108,7 +107,7 @@ How these relate to issue #660:
 | POST-5, a write touches only its slot | `apply_changes_only_the_slot_of_its_token`, `apply_wrap_changes_only_the_slots_of_its_two_tokens` | `islands/src/router.rs` (`apply`) |
 | POST-5, a write is the rule's entry | `apply_writes_the_rule_result_into_its_slot`, `apply_wrap_writes_the_rule_result_into_its_slots` | `islands/src/router.rs` (`apply`) |
 | POST-5, overflow and malformed logs | `overflow_and_malformed_fail_closed` | `islands/src/router.rs` |
-| POST-6, accounting (INV-C), any length | the induction in Verification Method, over the rows above; `accounting_is_exact_over_four_ops` is an extra check | `islands/src/router.rs` |
+| POST-6, accounting (INV-C), any length | `replay_of_no_ops_holds_nothing` (base) and `apply_keeps_every_token_balanced` (step), by the induction in Verification Method | `islands/src/router.rs` (`apply`, `replay`) |
 | POST-6, LEFTOVER | `leftover_is_exactly_a_present_entry` | `islands/src/router.rs` |
 | Batch sum (`sums_to`) and 320-bit arithmetic | `sums_to_is_exact`, `amount_arithmetic_is_exact` | `islands/src/router.rs` |
 | Property 3 (no double count), the registry's wiring | tested: `RouterLedgerDifferentialTest`, `RouterDescribeTest` | `StepCall.kt` (`RouterLog`), `CallSteps.kt`, `EvmReview.kt` (`routerSumsTo`) |
@@ -116,7 +115,7 @@ How these relate to issue #660:
 ### Assumptions
 
 - The JNI export `Java_app_airvault_core_islands_Islands_stepsCheck` in `islands/src/jni.rs` copies its three arrays with `copy_ints`, which uses `GetArrayLength` and `GetIntArrayRegion`, the JNI function table slots 171 and 203 that `keyScopeAllows` also uses. A null array is refused as not described, so the call is shown as unreadable. No proof covers the JNI layer; the JVM tests call the export.
-- `StepLedger` registers every decoded word or bytes value once, and marks it read when a step reads it through `StepValue` (`word`, `address`, `bool`, `hex` or `bytes`). An array or tuple is read through its values. This is tested, not proved (`StepLedgerTest` and the describer tests).
+- `StepLedger` registers every decoded word or bytes value once, and marks it read when a step reads it through `StepValue` (`word`, `address`, `bool`, `hex` or `bytes`). An array or tuple is read through its values. COMPILED: `StepValue` (`StepLedger.Value`) registers itself in its ledger when it is made, by an exhaustive `when` over the sealed `AbiValue`, and `StepLedger.add` is private to the ledger, so no value exists that a ledger does not hold and none is added twice. `StepCall` registers its arguments in its constructor and keeps them private, and `ShownSteps.of` asks about that call's own ledger. A value's content is private, and only `hex` and `bytes`, which mark it read, return it. Bite checks: calling `add` or reading a value's content outside the class does not compile, and a `when` that drops a kind of `AbiValue` does not compile.
 - A describer that returns steps with no line but at least one warning describes the call, and its warnings stay in the review. Its values are not held to the read rule, because no value is shown. The Kotlin tests that pin this are `CowStepsTest.aPreSignatureOfAnotherAccountsOrderIsNotAStepAndWarns`, `CowStepsTest.aRevocationIsNotReadAndWarns`, `BulkerStepsTest.aBatchWhoseActionsAndDataDifferWarnsAndShowsNoStepLine`, `UniversalRouterStepsTest.aCountMismatchWarnsAndShowsNoSteps`, `SwapRouterStepsTest.aSwapWithAPriceLimitWarnsAsUnreadable`, `SwapRouterStepsTest.aFeeWiderThanAUint24WarnsAsUnreadable` and `BatchCallerStepsTest`.
 - A decoded value may be left unread only by an exemption, and each exemption states its reason in the code:
 
@@ -143,7 +142,7 @@ How these relate to issue #660:
 The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds two entries of its own:
 
 - the JNI function table slots 171 and 203, which the JVM tests check through the export;
-- the Kotlin ledger and describers, which are tested, not proved.
+- the Kotlin describers, which choose the router ops and the wording of the steps; they are tested, not proved.
 
 ### Out of Scope
 
@@ -153,4 +152,4 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 ### Status
 
-Partly proved. POST-1 to POST-4 hold within the bounds above, and the five step harnesses report VERIFIED; POST-5 and POST-6 hold for the router ledger, within the bounds of the router harnesses in Verification Method. Property 1 is proved as at least one step, not exactly one. Property 2's rule is proved for the island, with the waiver for warnings with no line, and its registration in the ledger is tested. Property 3 is proved for the island's rule (POST-5 and POST-6); the registry's own `held` map is tested until the call sites use the island (P3-2). Property 4 is proved for the island and shown through the unreadable line, which is tested. The `kani` step of CI reruns the proofs on every change to `islands/`.
+Partly proved. POST-1 to POST-4 hold within the bounds above, and the five step harnesses report VERIFIED; POST-5 and POST-6 hold for the router ledger, within the bounds of the router harnesses in Verification Method. Property 1 is proved as at least one step, not exactly one. Property 2's rule is proved for the island, with the waiver for warnings with no line, and its registration and read marking in the ledger are COMPILED. Property 3 is proved for the island's rule (POST-5 and POST-6), and every router step records its ops in the island's log (`RouterLog`); the describers' choice of ops is tested. Property 4 is proved for the island, and the unreadable line is COMPILED (INV-1). The `kani` step of CI reruns the proofs on every change to `islands/`.

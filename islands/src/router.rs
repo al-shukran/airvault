@@ -497,8 +497,8 @@ mod tests {
 }
 
 /// Every harness unwinds 50 times. Kani compares arrays of `u64` byte by byte (a `memcmp` of 40 bytes for an [`Amount`]), so the bound must
-/// be above 40. The per-op proofs run over one entry and the fullness of the ledger, which are all an op reads of it. The ledger itself
-/// is proved over logs of at most four ops, from an empty ledger.
+/// be above 40. The per-op proofs run over one entry and the fullness of the ledger, which are all an op reads of it. The accounting
+/// (INV-C) is proved by induction over the log: the base is the replay of no ops, and the step is one op on a ledger in any state.
 #[cfg(kani)]
 mod proofs {
     use super::*;
@@ -645,7 +645,7 @@ mod proofs {
     fn amount_arithmetic_is_exact() {
         let a = any_amount();
         let b = any_amount();
-        let exact = wide_sum(a, b);
+        let exact = wide_add(widen(a), b);
         match a.checked_add(b) {
             Some(sum) => {
                 assert_eq!(exact[5], 0);
@@ -660,61 +660,91 @@ mod proofs {
         }
     }
 
-    /// The exact sum of two amounts in six limbs, by 128-bit carries of its own.
-    fn wide_sum(a: Amount, b: Amount) -> [u64; 6] {
+    /// An amount in six limbs, so that sums of a few amounts are exact.
+    fn widen(a: Amount) -> [u64; 6] {
+        [a.0[0], a.0[1], a.0[2], a.0[3], a.0[4], 0]
+    }
+
+    /// The sum of a six-limb value and an amount, by 128-bit carries of its own. It is exact for the sums of up to three amounts this module
+    /// forms, whose sixth limb stays below 3.
+    fn wide_add(a: [u64; 6], b: Amount) -> [u64; 6] {
+        let b = widen(b);
         let mut out = [0u64; 6];
         let mut carry: u128 = 0;
-        for index in 0..5 {
-            let total = u128::from(a.0[index]) + u128::from(b.0[index]) + carry;
+        for index in 0..6 {
+            let total = u128::from(a[index]) + u128::from(b[index]) + carry;
             out[index] = total as u64;
             carry = total >> 64;
         }
-        out[5] = carry as u64;
         out
     }
 
-    /// The accounting over any log of at most four ops on the native coin (token 0) and the tokens 1 and 2: each token balances, so what the
-    /// log deposited is what it removed, dropped and still holds. The ledger starts empty and never overflows here, so every sum is exact.
+    /// A ledger in any state: each slot empty or holding any token, even a token another slot holds, and the overflow flag either way.
+    fn any_ledger() -> Table {
+        let mut table = Table { entries: [None; SLOTS], overflow: kani::any() };
+        for slot in table.entries.iter_mut() {
+            if kani::any() {
+                *slot = Some(Entry { token: kani::any(), held: any_held() });
+            }
+        }
+        table
+    }
+
+    /// The amounts one op moves for `token` in the ledger `pre`, by FS-660 1.3: (deposited, removed, dropped). An op other than WRAP_ETH
+    /// moves amounts only for its own token, by `moves`. WRAP_ETH drops the native coin's known amount, and the wrapped token's when the
+    /// wrap makes it unknown.
+    fn moves_for(pre: &Table, native: u32, op: &Op, token: u32) -> (Amount, Amount, Amount) {
+        let zero = Amount::ZERO;
+        if op.kind != WRAP_ETH {
+            return if token == op.token { moves(pre.held(token), op) } else { (zero, zero, zero) };
+        }
+        let native_entry = pre.held(native);
+        let wrapped = pre.held(op.token);
+        let wraps = native_entry.is_some() && (op.flag || wrapped.is_some());
+        if token == native {
+            (zero, zero, shown(native_entry))
+        } else if token == op.token && wraps {
+            (zero, zero, shown(wrapped))
+        } else {
+            (zero, zero, zero)
+        }
+    }
+
+    /// The induction step of POST-6 (INV-C), on `apply` itself: for a ledger in any state, any op of the seven kinds (a WRAP_ETH never of
+    /// the native coin), any native coin and any token, an op that leaves no overflow keeps that token balanced. What the ledger showed for
+    /// the token, plus what the op deposited for it, is what the ledger shows now, plus what the op removed and dropped for it, in exact
+    /// arithmetic. The op is never malformed, and the overflow flag only rises.
     #[kani::proof]
     #[kani::unwind(50)]
-    fn accounting_is_exact_over_four_ops() {
-        let native: u32 = 0;
-        let mut table = Table::empty();
-        let mut deposited = [Amount::ZERO; 3];
-        let mut removed = [Amount::ZERO; 3];
-        let mut dropped = [Amount::ZERO; 3];
-        for _ in 0..4 {
-            let kind: u32 = kani::any();
-            kani::assume((KEEP..=WRAP_ETH).contains(&kind));
-            let token: u32 = kani::any();
-            kani::assume(token <= 2);
-            kani::assume(kind != WRAP_ETH || token != native);
-            let op = Op { kind, token, flag: kani::any(), amount: any_uint256() };
-            let before_token = table.held(token);
-            let before_native = table.held(native);
-            if kind == WRAP_ETH {
-                let wraps = before_native.is_some() && (op.flag || before_token.is_some());
-                let index = native as usize;
-                dropped[index] = dropped[index].checked_add(shown(before_native)).unwrap();
-                if wraps {
-                    let index = token as usize;
-                    dropped[index] = dropped[index].checked_add(shown(before_token)).unwrap();
-                }
-            } else {
-                let (dep, rem, drop) = moves(before_token, &op);
-                let index = token as usize;
-                deposited[index] = deposited[index].checked_add(dep).unwrap();
-                removed[index] = removed[index].checked_add(rem).unwrap();
-                dropped[index] = dropped[index].checked_add(drop).unwrap();
+    fn apply_keeps_every_token_balanced() {
+        let native: u32 = kani::any();
+        let kind: u32 = kani::any();
+        kani::assume((KEEP..=WRAP_ETH).contains(&kind));
+        let op = Op { kind, token: kani::any(), flag: kani::any(), amount: any_uint256() };
+        kani::assume(kind != WRAP_ETH || op.token != native);
+        let token: u32 = kani::any();
+        let pre = any_ledger();
+        let (deposited, removed, dropped) = moves_for(&pre, native, &op, token);
+        let mut post = pre;
+        assert!(post.apply(native, &op));
+        assert!(!pre.overflow || post.overflow);
+        if !post.overflow {
+            let before = wide_add(widen(shown(pre.held(token))), deposited);
+            let after = wide_add(wide_add(widen(shown(post.held(token))), removed), dropped);
+            for index in 0..6 {
+                assert_eq!(before[index], after[index]);
             }
-            assert!(table.apply(native, &op));
-            assert!(!table.overflow);
         }
-        for index in 0..3 {
-            let held = shown(table.held(index as u32));
-            let released = removed[index].checked_add(dropped[index]).unwrap().checked_add(held).unwrap();
-            assert_eq!(deposited[index], released);
-        }
+    }
+
+    /// The base of POST-6: the replay of no ops is a ledger that holds nothing for any token and has no overflow, so every token balances
+    /// with all its sums zero.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn replay_of_no_ops_holds_nothing() {
+        let table = replay(kani::any(), &[]).unwrap();
+        assert!(table.held(kani::any()).is_none());
+        assert!(!table.overflow);
     }
 
     /// LEFTOVER is set exactly when some entry is present after the ops (FS-660 POST-6), for any log of at most four ops.

@@ -473,6 +473,27 @@ pub extern "system" fn Java_app_airvault_core_islands_Islands_solanaMaxFee(
     ) as i64
 }
 
+/// The `solanaOffchainSigners` export: `solana_offchain::offchain_signers`. `account` is a Java `byte[]` of this account's public key;
+/// `signers` a Java `byte[]` of the message's signer keys, 32 bytes each, back to back. A null or unreadable array names no signer and has
+/// no first signer, so the message is refused.
+///
+/// # Safety
+///
+/// The JVM calls this with a live JNI environment and array references of the calling thread, as for `keyScopeAllows`.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_solanaOffchainSigners(
+    env: *mut c_void,
+    _class: *mut c_void,
+    account: *mut c_void,
+    signers: *mut c_void,
+) -> i32 {
+    use crate::solana_offchain::{offchain_signers, NOT_FIRST, NOT_NAMED};
+    let (Some(account), Some(signers)) = (copy_bytes(env, account), copy_bytes(env, signers)) else {
+        return (NOT_FIRST | NOT_NAMED) as i32;
+    };
+    offchain_signers(&account, &signers) as i32
+}
+
 /// The number of fields a review leaves unaccounted for (islands/src/coverage.rs). Each array is a Java `int[]` of field numbers.
 ///
 /// # Safety
@@ -753,6 +774,15 @@ mod tests {
 
         RAISE.with(|raise| raise.set(true));
         assert_eq!(unsafe { copy_bytes(env, array) }, None);
+    }
+
+    #[test]
+    fn solana_offchain_signers_export_refuses_null_arrays() {
+        use crate::solana_offchain::{NOT_FIRST, NOT_NAMED};
+        // A null array is refused before the environment is touched, so a null environment is safe here.
+        let null = std::ptr::null_mut::<c_void>();
+        let refused = unsafe { Java_app_airvault_core_islands_Islands_solanaOffchainSigners(null, null, null, null) };
+        assert_eq!(refused, (NOT_FIRST | NOT_NAMED) as i32);
     }
 
     #[test]

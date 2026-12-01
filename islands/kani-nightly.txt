@@ -39,8 +39,9 @@ router::proofs::apply_writes_the_rule_result_into_its_slot
 router::proofs::apply_wrap_writes_the_rule_result_into_its_slots
 # FS-660 router ledger, leftover_is_exactly_a_present_entry: SUCCESSFUL in 3364 s on the laptop (2026-12-01), so nightly.
 router::proofs::leftover_is_exactly_a_present_entry
-# FS-660 router ledger, accounting_is_exact_over_four_ops: no verdict, TIMEOUT at 10800 s on the laptop (2026-12-01, load 12-13). It is an
-# extra check that the property does not rest on. Long run on claudeserver02 pending.
-router::proofs::accounting_is_exact_over_four_ops
+# FS-660 router ledger, the induction step of the accounting (INV-C): SUCCESSFUL in 282 s on the laptop (2026-12-01, load 6-8), so nightly.
+router::proofs::apply_keeps_every_token_balanced
 # FS-661: the Bitcoin path-request proof, about 4 min on a loaded laptop. The EVM one stays in the PR gate.
 transport::proofs::path_request_is_the_request_rule_of_its_facts
+# FS-656 I15: the Solana off-chain first-signer rule over up to three signer keys. 185 s locally. The malformed-input proof stays in the PR gate.
+solana_offchain::proofs::a_well_formed_list_follows_the_first_signer_rule
