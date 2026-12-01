@@ -609,6 +609,34 @@ class SwapRouterStepsTest {
     }
 
     @Test
+    fun aSweepWithANonZeroMinimumShowsIt() {
+        val minimum = abiWord(BigInteger.valueOf(93_056_291))
+
+        assertEquals(
+            "Sweep all USDC held by the router to you (at least 93.056291 USDC)",
+            multicallOf(swapInto(USDC), item("0xdf2ab5bb", abiAddressWord(USDC), minimum, abiAddressWord(sender))).lines.last(),
+        )
+        assertEquals(
+            "Sweep all USDC held by the router to you, less a 0.5% fee for ${shortAddress(feeRecipient)} (at least 93.056291 USDC)",
+            multicallOf(swapInto(USDC), item("0x3068c554", abiAddressWord(USDC), minimum, fee50, abiAddressWord(feeRecipient))).lines.last(),
+        )
+    }
+
+    @Test
+    fun anUnwrapWithANonZeroMinimumShowsIt() {
+        val minimum = abiWord(BigInteger.TEN.pow(17))
+
+        assertEquals(
+            "Unwrap all WETH the router holds → ETH for you (at least 0.1 WETH)",
+            multicallOf(swapInto(WETH), item("0x49404b7c", minimum, abiAddressWord(sender))).lines.last(),
+        )
+        assertEquals(
+            "Unwrap all WETH the router holds → ETH for you, less a 0.5% fee for ${shortAddress(feeRecipient)} (at least 0.1 WETH)",
+            multicallOf(swapInto(WETH), item("0xd4ef38de", minimum, fee50, abiAddressWord(feeRecipient))).lines.last(),
+        )
+    }
+
+    @Test
     fun aFeeCallEmptiesOnlyTheTokenItMoves() {
         assertTrue(multicallOf(swapInto(USDT), feeCalls[1].item(sender)).leavesInRouter)
         assertTrue(multicallOf(swapInto(WETH), feeCalls[3].item(sender)).leavesInRouter)

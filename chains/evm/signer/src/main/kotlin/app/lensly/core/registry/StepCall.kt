@@ -88,9 +88,11 @@ internal class StepCall(
     private val router: RouterLog = RouterLog(),
     /** The ledger the values of [params] are registered in, which the steps read (FS-660). A call inside this one shares it. */
     val ledger: StepLedger = StepLedger(),
+    /** The call inside a bytes value of the outer call that this call is ([inner]), whose arguments are already in [ledger], or null. */
+    innerCall: StepLedger.InnerCall? = null,
 ) {
-    /** The values of [params], registered in [ledger] when the call is built. */
-    private val values: List<StepValue> = ledger.register(params, topLevel = true)
+    /** The values of [params], registered in [ledger] when the call is built, or the arguments of [innerCall]. */
+    private val values: List<StepValue> = innerCall?.arguments ?: ledger.register(params, topLevel = true)
 
     val chainId: Long get() = network.chainId
 
@@ -173,6 +175,12 @@ internal class StepCall(
         else -> recipient
     }
 
+    /** Whether a step that names [recipient] pays the signing account, so a swap says nothing about where its output goes ([destination]). */
+    fun paysSigner(recipient: String): Boolean = paid(recipient) == from
+
+    /** The account a step that names [recipient] pays, as [paying] reads it, or null when it keeps the tokens in the router. */
+    fun payee(recipient: String): String? = paid(recipient).takeIf { it != ADDRESS_THIS }
+
     /** How a step names [recipient]: "you", "the router" for the flag 0x…02, the batch ([callerName]), or the short address of another. */
     fun recipientName(recipient: String): String = paid(recipient).let { if (it == ADDRESS_THIS) "the router" else who(it) }
 
@@ -254,12 +262,12 @@ internal class StepCall(
             // A swap paid in WETH wraps the ETH the router holds first, when it holds enough: an exact input spends that much ETH, and an
             // exact output spends some of it, how much is not known.
             if (effect.tokenIn == WETH_MAINNET && !wrapped) {
-                if (effect.exactIn) spendFromRouterIfHeld(NATIVE_COIN, effect.amount) else spendUnknownFromRouter(NATIVE_COIN)
+                if (effect.exactIn) spendFromRouterIfHeld(NATIVE_COIN, effect.amount.peekWord()) else spendUnknownFromRouter(NATIVE_COIN)
             }
             // The same for a WETH hop between two pools of an exact input: its WETH is left in the router when ETH is wrapped for the next
             // pool instead. An exact output pays pool to pool, so its hops never pass through the router.
             if (effect.exactIn && WETH_MAINNET in effect.route.tokens.drop(1).dropLast(1)) wrapEthInstead(WETH_MAINNET, strands = true)
-            keepInRouter(effect.tokenOut, effect.recipient)
+            keepInRouter(effect.tokenOut, effect.recipient.peekAddress())
             effect.line(this)
         }
         /**
@@ -268,7 +276,7 @@ internal class StepCall(
          * sender). All the router's WETH leaves it, unless the recipient is the router itself.
          */
         is RouterEffect.SwapRouter02Unwrap -> {
-            if (effect.recipient != contract) emptyRouterOf(WETH_MAINNET)
+            if (effect.recipient?.peekAddress() != contract) emptyRouterOf(WETH_MAINNET)
             effect.line(this)
         }
         /**
@@ -277,7 +285,7 @@ internal class StepCall(
          * sender). All the router's token leaves it, unless the recipient is the router itself.
          */
         is RouterEffect.SwapRouter02Sweep -> {
-            if (effect.recipient != contract) emptyRouterOf(effect.token)
+            if (effect.recipient?.peekAddress() != contract) emptyRouterOf(effect.token.peekAddress())
             effect.line(this)
         }
         /** v3-periphery contracts/base/PeripheryPayments.sol:44-46: all the router's native coin goes to the message sender. */
@@ -409,8 +417,12 @@ internal class StepCall(
         if (sent.signum() > 0) router.append(RouterOp.KEEP, NATIVE_COIN, amount = sent)
     }
 
-    /** A call the same contract makes with [params], sharing what the steps so far left in the router. */
-    fun inner(params: List<DecodedParam>): StepCall = StepCall(registry, network, contract, from, BigInteger.ZERO, params, caller, router, ledger)
+    /**
+     * The call [call] that the same contract makes, read from a bytes value of this one ([StepValue.call]), sharing what the steps so far
+     * left in the router. Its arguments are the values decoded from that bytes value.
+     */
+    fun inner(call: StepLedger.InnerCall): StepCall =
+        StepCall(registry, network, contract, from, BigInteger.ZERO, emptyList(), caller, router, ledger, call)
 
     /**
      * The step of one action, shown as [sentence], that pays [recipient], as [what] reads in "This <what> <address>, not you". A recipient

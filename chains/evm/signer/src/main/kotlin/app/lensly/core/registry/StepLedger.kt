@@ -8,6 +8,7 @@ import app.airvault.abi.WhitelistParam
 import app.airvault.abi.hexBytesOrNull
 import app.airvault.chains.evm.signer.CheckedArguments
 import app.airvault.core.islands.Islands
+import app.lensly.core.wallet.toHex
 import java.math.BigInteger
 
 /** The [StepValue.id] of an array or tuple, which is not a ledger value. */
@@ -25,7 +26,9 @@ internal const val MARKS = "Marks the value read though no line shows it. Read i
  * when a step reads it through a deprecated marking accessor of [StepValue]. A value that no step reads is exempt only with a stated reason.
  * An array or tuple is not a value of its own: a step reads it through [StepValue.items], and the values in it count as they are read.
  * A bytes value that holds ABI arguments, such as one action's data in a batch, counts as read while the values decoded from its own bytes
- * ([StepValue.arguments]) are in the ledger: its bytes are exactly their encoding, so the steps show it by showing each of them.
+ * ([StepValue.arguments]) are in the ledger: its bytes are exactly their encoding, so the steps show it by showing each of them. A bytes
+ * value that holds a call, a selector and its arguments, counts the same way through its parts ([StepValue.call]). A value that holds the
+ * one value that changes nothing, such as a price limit of 0, may be left unshown as a [Default], which adds no caution row.
  * [verdict] asks the island whether the steps of the call may be shown.
  *
  * One ledger belongs to one approved call and is shared by the calls inside it, as the router log of [StepCall] is.
@@ -59,7 +62,7 @@ internal class StepLedger {
     fun verdict(described: Boolean, lineCount: Int, warningCount: Int, shown: List<StepValue> = emptyList()): Int = Islands.stepsCheck(
         decoded = leaves.map { it.id }.toIntArray(),
         consumed = read(shown).map { it.id }.toIntArray(),
-        exempt = leaves.filter { it.exemption != null }.map { it.id }.toIntArray(),
+        exempt = leaves.filter { it.exemption != null || it.default != null }.map { it.id }.toIntArray(),
         lineCount = lineCount,
         warningCount = warningCount,
         described = described,
@@ -110,15 +113,15 @@ internal class StepLedger {
      * COMPILED): a word or bytes value takes the next id of [ledger], and an array or tuple makes a value of each of its items, in decode
      * order. [StepLedger.add] is private to the ledger, so only this constructor registers a value.
      *
-     * A value decoded from the bytes of another ([arguments]) names that value in [decodedFrom]. Only [arguments] sets it, through the private
-     * constructor, and only from the bytes of the value it is called on (FS-660 property 2, COMPILED).
+     * A value decoded from the bytes of another ([arguments], [call]) names that value in [decodedFrom]. Only [arguments] and [call] set it,
+     * through the private constructor, and only from the bytes of the value they are called on (FS-660 property 2, COMPILED).
      */
     class Value private constructor(
         private val ledger: StepLedger,
         private val value: AbiValue,
         /** Whether this value is an argument of the call itself rather than one nested in an array or tuple. */
         val topLevel: Boolean,
-        /** The bytes value whose bytes this value was decoded from by [arguments], or null for a value of the call's own arguments. */
+        /** The bytes value whose bytes this value was decoded from by [arguments] or [call], or null for a value of the call's own arguments. */
         internal val decodedFrom: Value?,
     ) {
         internal constructor(ledger: StepLedger, value: AbiValue, topLevel: Boolean) : this(ledger, value, topLevel, decodedFrom = null)
@@ -140,6 +143,10 @@ internal class StepLedger {
 
         /** What the steps leave this value unshown for, or null when it is not exempt. */
         var exemption: Exemption? = null
+            private set
+
+        /** The no-effect value this value holds, which the steps leave unshown with no caution row, or null (see [unshownAsDefault]). */
+        var default: Default? = null
             private set
 
         /** A word, for a decision or a [Display]. Reading it marks nothing: only a line that shows the value counts it as read. */
@@ -171,6 +178,27 @@ internal class StepLedger {
             val decoded = AbiDecoder.decode(calldata, layout) as? CallDecode.Ok ?: return null
             val checked = CheckedArguments.of(decoded.params, calldata) ?: return null
             return checked.arguments.map { Value(ledger, it.value, topLevel = false, decodedFrom = this) }
+        }
+
+        /**
+         * The call this bytes value holds, such as one call of a multicall: its 4-byte selector and its arguments read with [layout], each
+         * registered in the ledger as a value decoded from this one; or null when the bytes are shorter than a selector, or the rest is not
+         * exactly the canonical encoding of [layout]'s arguments.
+         *
+         * While those values are in the ledger, this value counts as read, as for [arguments]: the selector part is the first 4 bytes and
+         * the arguments are exactly the rest ([CheckedArguments]), so a step that shows the selector and each argument shows all its bytes.
+         * The selector part is always a value of its own, so a call with no arguments still counts only while its selector is shown.
+         */
+        fun call(layout: List<WhitelistParam>): InnerCall? {
+            val calldata = peekBytes()
+            if (calldata.size < SELECTOR_BYTES) return null
+            val decoded = AbiDecoder.decode(calldata, layout) as? CallDecode.Ok ?: return null
+            val checked = CheckedArguments.of(decoded.params, calldata) ?: return null
+            val selector = AbiValue.Word(calldata.copyOf(SELECTOR_BYTES).toHex().padStart(WORD_HEX, '0'))
+            return InnerCall(
+                Value(ledger, selector, topLevel = false, decodedFrom = this),
+                checked.arguments.map { Value(ledger, it.value, topLevel = false, decodedFrom = this) },
+            )
         }
 
         @Deprecated(MARKS, ReplaceWith("peekWord()"))
@@ -205,10 +233,23 @@ internal class StepLedger {
             if (id == NOT_A_VALUE) items.forEach { it.exempt(exemption) } else this.exemption = exemption
         }
 
+        /**
+         * Leaves this value unshown as [default], the one value that changes nothing, with no caution row. It throws when the value does not
+         * hold that value in [call], so a value that changes the action is never left unshown this way: the step shows it instead.
+         */
+        fun unshownAsDefault(default: Default, call: StepCall) {
+            require(default.holds(call, this)) { "${default.name} does not hold for this value" }
+            this.default = default
+        }
+
         private companion object {
             const val ADDRESS_HEX = 40
+            const val WORD_HEX = 64
         }
     }
+
+    /** The parts of a call held in a bytes value ([Value.call]): its [selector] as a word, and its [arguments]. */
+    class InnerCall internal constructor(val selector: StepValue, val arguments: List<StepValue>)
 }
 
 /** A value of a [StepLedger], as the describers name it. */
@@ -237,4 +278,30 @@ internal class Exemption(val name: String, val reason: String) {
         require(name.isNotBlank()) { "an exemption names its value" }
         require(reason.isNotBlank()) { "an exemption states its reason" }
     }
+}
+
+/**
+ * A value a step leaves unshown because it holds the one value that changes nothing, such as a price limit of 0. Unlike an [Exemption] it
+ * adds no caution row: [text] is the reason FS-660 lists for it. [holds] says whether a value holds that no-effect value, and
+ * [StepValue.unshownAsDefault] refuses any value that does not, so any other value must be shown.
+ */
+internal enum class Default(val text: String) {
+    /** A SwapRouter02 single-pool swap's sqrtPriceLimitX96 of 0: the pool swaps the whole amount with no price limit. */
+    PRICE_LIMIT_ZERO("Price limit not shown. It is 0, no limit.") {
+        override fun holds(call: StepCall, value: StepValue): Boolean = value.peekWord().signum() == 0
+    },
+
+    /** A SwapRouter02 unwrap or sweep minimum of 0: the router sends whatever it holds, so no minimum is checked. */
+    MINIMUM_ZERO("Minimum not shown. It is 0, no minimum.") {
+        override fun holds(call: StepCall, value: StepValue): Boolean = value.peekWord().signum() == 0
+    },
+
+    /** A SwapRouter02 swap recipient that pays the signing account, which the line shows by saying nothing about where the output goes. */
+    RECIPIENT_SIGNER("Recipient not shown. It is the signing account.") {
+        override fun holds(call: StepCall, value: StepValue): Boolean = call.paysSigner(value.peekAddress())
+    },
+    ;
+
+    /** Whether [value] holds this no-effect value in [call]. */
+    abstract fun holds(call: StepCall, value: StepValue): Boolean
 }
