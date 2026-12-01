@@ -12,6 +12,9 @@ the Solana amount text. `read_trimmedText` proves that reading it gives back the
 The Kotlin is transcribed below over lists of characters. `BigInteger.toString()` of a number that is not negative is its decimal
 digits with no leading zero (`dec`), `divideAndRemainder` of a number that is not negative is `/` and `%` on the naturals, and
 `padStart(d, '0')` puts zeros in front up to length `d` (`pad`). Those three JDK functions are the trusted base of this proof.
+A whole number of base units is written by `BigInteger.toString()` or by `unsignedText` of `core/model/.../DisplayText.kt`
+(`Long.toUnsignedString`, `Integer.toUnsignedString`): both are `decimalText 0 z`, so `read_suffixedDecimal 0` covers every row that
+shows a whole number, then a space and more.
 The last command of this file reads the Kotlin file and fails if it no longer contains the transcribed lines verbatim.
 
 Check, from `islands/`: `lean lean/Amounts.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release); no Mathlib.
@@ -312,6 +315,82 @@ theorem readUnsigned_trimmedUnsigned (d v : Nat) : readUnsigned d (trimmedUnsign
 theorem read_trimmedText (d : Nat) (z : Int) : readDecimal d (trimmedText d z) = some z :=
   readDecimal_sign d z _ (trimmedUnsigned_no_minus d z.natAbs) (readUnsigned_trimmedUnsigned d z.natAbs)
 
+/-! ## A whole number, then a space and more
+
+The rows of the form number, space, suffix (`"$x base units"`, `"$x SOL"`, `"$x bytes"`, `"$number ${token.symbol}"`) show a text whose
+first space ends the number. Reading up to that space gives back the amount, whatever the suffix is. -/
+
+theorem digitChar_ne_space : ∀ d, d < 10 → digitChar d ≠ ' ' := by decide
+
+theorem dec_no_space (n : Nat) : ' ' ∉ dec n := by
+  induction n using dec.induct with
+  | case1 n h =>
+    rw [dec, ite_eq_left h]
+    simpa [eq_comm] using digitChar_ne_space n h
+  | case2 n h ih =>
+    rw [dec, ite_eq_right h]
+    simp only [List.mem_append, List.mem_singleton, not_or]
+    exact ⟨ih, fun e => digitChar_ne_space _ (Nat.mod_lt _ (by decide)) e.symm⟩
+
+theorem pad_no_space (d : Nat) (l : List Char) (h : ' ' ∉ l) : ' ' ∉ pad d l := by
+  simp only [pad, List.mem_append, not_or]
+  exact ⟨fun hm => by simp [List.mem_replicate] at hm, h⟩
+
+theorem unsignedText_no_space (d v : Nat) : ' ' ∉ unsignedText d v := by
+  unfold unsignedText
+  split
+  · exact dec_no_space v
+  · simp only [List.mem_append, List.mem_singleton, not_or]
+    exact ⟨⟨dec_no_space _, by decide⟩, pad_no_space _ _ (dec_no_space _)⟩
+
+theorem decimalText_no_space (d : Nat) (z : Int) : ' ' ∉ decimalText d z := by
+  unfold decimalText
+  split
+  · simp only [List.mem_append, List.mem_singleton, not_or]
+    exact ⟨by decide, unsignedText_no_space d z.natAbs⟩
+  · simpa using unsignedText_no_space d z.natAbs
+
+theorem trimZeros_no_space (l : List Char) (h : ' ' ∉ l) : ' ' ∉ trimZeros l := by
+  intro hm
+  apply h
+  obtain ⟨k, hk⟩ := trimZeros_decomp l
+  rw [hk]
+  exact List.mem_append_left _ hm
+
+theorem trimmedUnsigned_no_space (d v : Nat) : ' ' ∉ trimmedUnsigned d v := by
+  unfold trimmedUnsigned
+  split
+  · exact dec_no_space _
+  · simp only [List.mem_append, List.mem_singleton, not_or]
+    exact ⟨⟨dec_no_space _, by decide⟩, trimZeros_no_space _ (pad_no_space _ _ (dec_no_space _))⟩
+
+theorem trimmedText_no_space (d : Nat) (z : Int) : ' ' ∉ trimmedText d z := by
+  unfold trimmedText
+  split
+  · simp only [List.mem_append, List.mem_singleton, not_or]
+    exact ⟨by decide, trimmedUnsigned_no_space d z.natAbs⟩
+  · simpa using trimmedUnsigned_no_space d z.natAbs
+
+/-- The text before the first space: the number of a row whose suffix follows a space. -/
+def beforeSpace (l : List Char) : List Char := l.takeWhile (fun c => c != ' ')
+
+theorem beforeSpace_suffix (a s : List Char) (ha : ' ' ∉ a) : beforeSpace (a ++ ' ' :: s) = a := by
+  unfold beforeSpace
+  rw [List.takeWhile_append_of_pos (fun x hx => by
+    have : x ≠ ' ' := fun e => ha (e ▸ hx)
+    simpa using this)]
+  simp
+
+/-- What the review shows is what is signed, for a whole number, then a space and a suffix: the number reads back. -/
+theorem read_suffixedDecimal (d : Nat) (z : Int) (s : List Char) :
+    readDecimal d (beforeSpace (decimalText d z ++ ' ' :: s)) = some z := by
+  rw [beforeSpace_suffix _ _ (decimalText_no_space d z), read_decimalText]
+
+/-- The same for an amount without its trailing zeros, then a space and a suffix. -/
+theorem read_suffixedTrimmed (d : Nat) (z : Int) (s : List Char) :
+    readDecimal d (beforeSpace (trimmedText d z ++ ' ' :: s)) = some z := by
+  rw [beforeSpace_suffix _ _ (trimmedText_no_space d z), read_trimmedText]
+
 /-! ## The Kotlin the definitions above transcribe -/
 
 /-- Each file, and the lines of it that a definition above transcribes. -/
@@ -334,7 +413,51 @@ def transcribed : List (String × String) := [
     val digits = fraction.toString().padStart(decimals, '0').trimEnd('0')
     return \"$sign$whole.$digits\"
 }
-")]
+"),
+  ("../core/model/src/main/kotlin/app/airvault/core/model/Review.kt", r#"is DisplayValue.Amount -> if (decimals == null) "$baseUnits base units" else scaled(baseUnits, decimals, symbol)
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmReview.kt", r#"if (shape.hasValue) inner.value?.let { add(ParamRow("value (uint256)", DisplayValue.Text(nativeAmount(it)), "callValue")) }
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmReview.kt", r#"private fun nativeAmount(wei: BigInteger): String =
+            network?.let { "${Amounts.format(wei, it.nativeDecimals)} ${it.nativeSymbol}" } ?: "$wei $UNKNOWN_UNIT"
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmReview.kt", r#"private fun gwei(wei: BigInteger): String = "${Amounts.format(wei, GWEI_DECIMALS)} gwei"
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmReview.kt", r#"private fun amountText(raw: BigInteger, token: TokenEntry?): String =
+    if (token == null) "$raw $UNKNOWN_UNIT (unknown token, decimals unknown)" else "$raw (${Amounts.format(raw, token.decimals)} ${token.symbol})"
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmTypedReview.kt", r#""chainId" -> ReviewRow("Chain ID", DisplayValue.Text("$text ($domainNetworkName)"), field)
+"#),
+  ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt", r#"private fun lamportsText(lamports: ULong): String = decimalText(lamports, LAMPORT_DECIMALS)
+"#),
+  ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt", r#"private fun decimalText(amount: ULong, decimals: Int): String = trimmedText(unsignedBig(amount), decimals)
+"#),
+  ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt", r#"return if (token == null) "$number ${unknownTokenText(decimals)}" else "$number ${token.symbol}"
+"#),
+  ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt", r#"textRow("SOL Transfer", "${lamportsText(instruction.lamports)} SOL", Fields.lamports),
+"#),
+  ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt", r#"textRow("Deposit", "${lamportsText(instruction.lamports)} SOL", Fields.lamports),
+"#),
+  ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt", r#"textRow("Nonce Withdrawal", "${lamportsText(instruction.lamports)} SOL", Fields.lamports),
+"#),
+  ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt", r#"add(textRow("Deposit", "${lamportsText(instruction.lamports)} SOL", Fields.lamports))
+"#),
+  ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt", r#"textRow("Token Transfer", "${unsignedText(instruction.amount)} base units, decimals unknown", Fields.amount),
+"#),
+  ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt", r#"instruction.decimals?.let { tokenAmountText(instruction.amount, it, token) } ?: "${unsignedText(instruction.amount)} base units, decimals unknown",
+"#),
+  ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt", r#"approval.decimals?.let { tokenAmountText(approval.amount, it, token) } ?: "${unsignedText(approval.amount)} base units, decimals unknown"
+"#),
+  ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt", r#"textRow("Space", "${unsignedText(instruction.space)} bytes", Fields.space),
+"#),
+  ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt", r#"textRow("Compute Limit", "${unsignedText(instruction.units)} units", Fields.units))
+"#),
+  ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt", r#"textRow("Compute Price", "${unsignedText(instruction.microLamports)} micro-lamports per unit", Fields.microLamports))
+"#),
+  ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt", r#"textRow("Heap Size", "${unsignedText(instruction.bytes)} bytes", Fields.heapBytes))
+"#),
+  ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt", r#"textRow("Account Data Limit", "${unsignedText(instruction.bytes)} bytes", Fields.dataLimitBytes))
+"#)]
 
 /- Fails the check when the Kotlin file no longer contains, verbatim, the lines proved above: a change to either function must
 change its transcription here, and then its proof must still go through. -/
