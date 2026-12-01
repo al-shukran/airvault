@@ -11,8 +11,8 @@ import app.lensly.core.registry.update.RegistryUpdate
 import app.lensly.core.registry.update.RegistryUpdateException
 import app.lensly.core.registry.update.TrustedKey
 import app.lensly.core.registry.update.TrustedKeys
-import app.lensly.core.vault.KeystoreBackend
-import app.lensly.core.vault.androidKeystore
+import app.lensly.core.vault.AndroidRegistryKeys
+import app.lensly.core.vault.RegistryKeys
 import java.io.File
 import java.io.FileNotFoundException
 
@@ -58,7 +58,7 @@ object RegistryHolder {
         val baked = RegistryLoader.fromAssets(assets)
         val trustedKeys = TrustedKeys.load { path -> readAsset(assets, path) }
         val dir = File(context.noBackupFilesDir, INSTALLED_DIR)
-        val keystore = androidKeystore(context)
+        val keystore = AndroidRegistryKeys
         installBundled(assets, baked, trustedKeys, dir, keystore)
         return RegistryCatalog(baked, dir, trustedKeys, keystore)
     }
@@ -73,7 +73,7 @@ object RegistryHolder {
         baked: Registry,
         trustedKeys: List<TrustedKey>,
         dir: File,
-        keystore: KeystoreBackend,
+        keystore: RegistryKeys,
     ) {
         val bytes = try {
             assets.open(BUNDLED_PATH).use { it.readBytes() }

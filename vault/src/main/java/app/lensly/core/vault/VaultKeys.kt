@@ -1,0 +1,132 @@
+package app.lensly.core.vault
+
+import android.content.Context
+import javax.crypto.SecretKey
+
+/**
+ * The Keystore operations a [Vault] needs: the storage part of [KeystoreBackend], and the calls on the vault's own keys, among them
+ * [deleteAll], which destroys the vault. It is declared in :vault, so only :vault and :vault-gate can name these calls: the storage in
+ * :shared gets the [KeystoreBackend] part only (FS-655 property 3). The app uses [AndroidKeystoreBackend]. Unit tests use an in-memory
+ * backend, because the Android Keystore is not available on the JVM.
+ */
+interface VaultKeys : KeystoreBackend {
+    /** Replaces the hardware wrapping key and returns it. */
+    fun createHardwareKey(): SecretKey
+
+    /** The hardware wrapping key. Throws [VaultException] if it has been removed. */
+    fun hardwareKey(): SecretKey
+
+    /** Creates the slot key, the HMAC key that binds every slot's software key to this device, replacing any key under that name. */
+    fun createSlotKey()
+
+    /** HMAC-SHA256 of [message] under the slot key. Throws [VaultException] if the key has been removed. */
+    fun slotMac(message: ByteArray): ByteArray
+
+    /** Creates the header key, the HMAC key that MACs the vault header, replacing any key under that name. */
+    fun createHeaderKey()
+
+    /** HMAC-SHA256 of [message] under the header key. Throws [VaultException] if the key has been removed. */
+    fun headerMac(message: ByteArray): ByteArray
+
+    /** Creates the Delay State MAC key for [seq], replacing any key under that number, and returns it. */
+    fun createFailureMacKey(seq: Long): SecretKey
+
+    /** The Delay State MAC key for [seq], or null once it has been deleted. */
+    fun failureMacKey(seq: Long): SecretKey?
+
+    /** Deletes every Delay State MAC key except the one for [keepSeq]. A null [keepSeq] deletes them all. */
+    fun deleteFailureMacKeysExcept(keepSeq: Long?)
+
+    /** Deletes the Delay State MAC key for [seq], if there is one. */
+    fun deleteFailureMacKey(seq: Long)
+
+    /** The sequence numbers of the Delay State MAC keys the Keystore holds. Throws if the Keystore cannot list them. */
+    fun failureMacKeySeqs(): List<Long>
+
+    /** Removes every key the vault uses on this device. Registry keys are not vault keys, and it leaves them. */
+    fun deleteAll()
+
+    /** Deletes the key that seals the Vault Key for biometric unlock, if there is one. A backend without one has nothing to delete. */
+    fun deleteBiometricKey() {}
+
+    /**
+     * The bytes that the biometric unlock file holds for [plain], sealed under the biometric key without a prompt. Null when there is no
+     * biometric key.
+     */
+    fun biometricSeal(plain: ByteArray): ByteArray?
+
+    /** The `KeyInfo.securityLevel` that the Keystore reports for [key]. */
+    fun securityLevel(key: SecretKey): Int
+
+    /** True when the device has a StrongBox. */
+    fun strongBox(): Boolean
+
+    /** The device's Keystore capabilities, probed without a vault. */
+    fun probe(): DeviceSecurity
+}
+
+/**
+ * The app's backend: the non-exportable keys in the Android Keystore, through [VaultKeystore]. [hardwareKeyUserAuth] is true in the
+ * app; only [app.lensly.core.vault.instrumentedVault] passes false.
+ */
+class AndroidKeystoreBackend(
+    private val context: Context,
+    private val hardwareKeyUserAuth: Boolean = true,
+) : VaultKeys {
+    override fun createHardwareKey(): SecretKey = VaultKeystore.createHardwareKey(userAuth = hardwareKeyUserAuth)
+
+    override fun hardwareKey(): SecretKey = VaultKeystore.hardwareKey()
+
+    override fun createSlotKey() = VaultKeystore.createSlotKey()
+
+    override fun slotMac(message: ByteArray): ByteArray = VaultKeystore.slotMac(message)
+
+    override fun createHeaderKey() = VaultKeystore.createHeaderKey()
+
+    override fun headerMac(message: ByteArray): ByteArray = VaultKeystore.headerMac(message)
+
+    override fun createFailureMacKey(seq: Long): SecretKey = VaultKeystore.createFailureMacKey(seq)
+
+    override fun failureMacKey(seq: Long): SecretKey? = VaultKeystore.failureMacKey(seq)
+
+    override fun deleteFailureMacKeysExcept(keepSeq: Long?) = VaultKeystore.deleteFailureMacKeysExcept(keepSeq)
+
+    override fun deleteFailureMacKey(seq: Long) = VaultKeystore.deleteFailureMacKey(seq)
+
+    override fun failureMacKeySeqs(): List<Long> = VaultKeystore.failureMacKeySeqs()
+
+    override fun createFolderKey(keyId: String): SecretKey = VaultKeystore.createFolderKey(keyId)
+
+    override fun folderKey(keyId: String): SecretKey? = VaultKeystore.folderKey(keyId)
+
+    override fun deleteFolderKey(keyId: String) = VaultKeystore.deleteFolderKey(keyId)
+
+    override fun folderKeyIds(): List<String> = VaultKeystore.folderKeyIds()
+
+    override fun createPendingPhotoKey(): SecretKey = VaultKeystore.createPendingPhotoKey()
+
+    override fun pendingPhotoKey(): SecretKey? = VaultKeystore.pendingPhotoKey()
+
+    override fun deletePendingPhotoKey() = VaultKeystore.deletePendingPhotoKey()
+
+    override fun deleteAll() = VaultKeystore.deleteAll()
+
+    override fun deleteBiometricKey() = VaultKeystore.deleteBiometricKey()
+
+    override fun biometricSeal(plain: ByteArray): ByteArray? = VaultKeystore.sealBiometric(plain)
+
+    override fun securityLevel(key: SecretKey): Int = VaultKeystore.securityLevel(key)
+
+    override fun strongBox(): Boolean = VaultKeystore.strongBoxFeature(context)
+
+    override fun probe(): DeviceSecurity = VaultKeystore.probe(context)
+}
+
+/** [PendingPhotoKey.ensure] for the app's vault folder and Keystore. The camera calls it on its sealing thread, before a shot is saved. */
+fun ensurePendingPhotoKey(context: Context) {
+    PendingPhotoKey.ensure(VaultLayout.of(context), AndroidKeystoreBackend(context.applicationContext))
+}
+
+/** [PendingPhotoKey.read] for the app's vault folder and Keystore. The caller zeroes the result. */
+fun readPendingPhotoKey(context: Context): ByteArray? =
+    PendingPhotoKey.read(VaultLayout.of(context), AndroidKeystoreBackend(context.applicationContext))

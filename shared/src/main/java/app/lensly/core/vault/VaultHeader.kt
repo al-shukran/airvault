@@ -9,7 +9,7 @@ import java.security.MessageDigest
  *
  * The fields are big-endian: magic "LNVH" (4), version (1), memoryKiB (4), iterations (4), parallelism (4),
  * salt (16), createdAtWallMs (8), flags (1: bit 0 StrongBox feature, bit 1 hardware-backed), keySecurityLevel (4).
- * The file is those fields, then a MAC of them under the header key (see [VaultKeystore]). A file whose MAC does not verify is
+ * The file is those fields, then a MAC of them under the header key (see `VaultKeystore` in :vault). A file whose MAC does not verify is
  * unverifiable, and the vault is erased before any password is checked (see [Vault]).
  */
 class VaultHeader(
