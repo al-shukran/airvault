@@ -94,6 +94,7 @@ def bytes : Abi := .leaf "bytes"
 A function's selector is the first four bytes of the Keccak-256 hash of its signature (the Solidity ABI specification). Keccak-f[1600]
 over 64-bit lanes held as `Nat`, for a message of one block (at most 134 bytes, which every signature here is). -/
 
+-- BEGIN KECCAK
 def lane64 : Nat := 2 ^ 64
 
 def rotl (x n : Nat) : Nat := if n == 0 then x else ((x <<< n) % lane64) ||| (x >>> (64 - n))
@@ -136,6 +137,7 @@ def selectorOf (signature : String) : Nat :=
   let block := msg ++ [0x01] ++ List.replicate (134 - msg.length) 0 ++ [0x80]
   let out := (roundConstants.foldl keccakRound (lanesOf block ++ List.replicate 8 0)).getD 0 0
   ((out % 256 * 256 + (out >>> 8) % 256) * 256 + (out >>> 16) % 256) * 256 + (out >>> 24) % 256
+-- END KECCAK
 
 /-! ## What a choice is -/
 
