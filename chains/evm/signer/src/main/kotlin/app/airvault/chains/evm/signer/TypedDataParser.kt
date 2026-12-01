@@ -1,5 +1,6 @@
 package app.airvault.chains.evm.signer
 
+import app.airvault.core.model.boolText
 import app.lensly.core.parse.CANNOT_BE_READ
 import app.lensly.core.parse.ParserLimits
 import app.lensly.core.registry.offChainDomainOf
@@ -401,7 +402,7 @@ private class Document(text: String) {
     private fun unsignedTextOf(json: Json, path: String): String = when (json) {
         is Json.Str -> json.value
         is Json.Num -> json.text
-        is Json.Bool -> json.value.toString()
+        is Json.Bool -> boolText(json.value)
         else -> fail("$path must be text, a number, or true or false")
     }
 

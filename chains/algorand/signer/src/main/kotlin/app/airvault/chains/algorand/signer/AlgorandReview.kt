@@ -17,6 +17,8 @@ import app.airvault.core.model.checked
 import app.airvault.core.model.printableText
 import app.airvault.core.model.text
 import app.airvault.core.model.trimmedAmount
+import app.airvault.core.model.unsignedBig
+import app.airvault.core.model.unsignedText
 import app.airvault.chains.algorand.AlgoAddress
 import java.math.BigInteger
 import java.util.Base64
@@ -95,11 +97,11 @@ fun AlgorandRequestReview.warningText(warning: AlgorandWarning): String = when (
     }
     AlgorandWarning.UNKNOWN_ASSET -> when (val t = txn) {
         is AssetTransfer ->
-            "Unknown asset #${t.assetId}: Lensly does not know its name or decimals, so its amount is shown in base units."
+            "Unknown asset #${unsignedText(t.assetId)}: Lensly does not know its name or decimals, so its amount is shown in base units."
         is Payment -> "Lensly does not know this asset."
     }
     AlgorandWarning.GROUP -> "Part of a group: other transactions in the group are not shown"
-    AlgorandWarning.LEASE -> "This transaction carries a lease: another transaction with the same lease cannot be confirmed until round ${txn.lastValid}."
+    AlgorandWarning.LEASE -> "This transaction carries a lease: another transaction with the same lease cannot be confirmed until round ${unsignedText(txn.lastValid)}."
 }
 
 private fun AlgorandRequestReview.warningOf(warning: AlgorandWarning): Warning = when (warning) {
@@ -136,20 +138,20 @@ private fun AlgorandRequestReview.sentence(): SummaryPart = when (val t = txn) {
  * called by its ID, and its amount is in base units.
  */
 private fun AlgorandRequestReview.assetSummary(txn: AssetTransfer, asset: Asa?): SummaryPart {
-    val name = asset?.unitName ?: "asset ${txn.assetId}"
+    val name = asset?.unitName ?: "asset ${unsignedText(txn.assetId)}"
     val receiver = AlgoAddress.encode(txn.receiver)
     val closeTo = txn.closeTo?.let { AlgoAddress.encode(it) }
     return when {
         txn.isOptIn -> SummaryPart.Text("Opt in to $name.")
         txn.isOptOut && closeTo != null -> SummaryPart.Text("Opt out of $name, remaining balance goes to $closeTo.")
         closeTo != null -> {
-            val amount = if (asset == null) "${txn.amount} base units of asset ${txn.assetId}" else assetAmount(txn.amount, asset).text()
+            val amount = if (asset == null) "${unsignedText(txn.amount)} base units of asset ${unsignedText(txn.assetId)}" else assetAmount(txn.amount, asset).text()
             SummaryPart.Text("Sends $amount to $receiver. The rest goes to $closeTo, and the asset is removed.")
         }
         else -> {
             val from = txn.assetSender?.let { AlgoAddress.encode(it) } ?: signerAddress
             if (asset == null) {
-                SummaryPart.Send(txn.amount.toString(), "base units of asset ${txn.assetId}", from, receiver)
+                SummaryPart.Send(unsignedText(txn.amount), "base units of asset ${unsignedText(txn.assetId)}", from, receiver)
             } else {
                 SummaryPart.Send(trimmedAmount(txn.amount.toBig(), asset.decimals), asset.unitName, from, receiver)
             }
@@ -283,9 +285,9 @@ private fun assetAmount(amount: ULong, asset: Asa?): DisplayValue.Amount =
 
 /** The name of an asset in a row: its unit name, with its name in brackets when the two differ, or "Unknown asset #id". */
 private fun assetName(assetId: ULong, asset: Asa?): String = when {
-    asset == null -> "Unknown asset #$assetId"
+    asset == null -> "Unknown asset #${unsignedText(assetId)}"
     asset.name.isEmpty() || asset.name == asset.unitName -> asset.unitName
     else -> "${asset.unitName} (${asset.name})"
 }
 
-private fun ULong.toBig(): BigInteger = BigInteger(toString())
+private fun ULong.toBig(): BigInteger = unsignedBig(this)

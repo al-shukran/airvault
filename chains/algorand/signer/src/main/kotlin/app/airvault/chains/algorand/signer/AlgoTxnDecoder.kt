@@ -3,6 +3,7 @@ package app.airvault.chains.algorand.signer
 import app.airvault.chains.algorand.AlgoTxn
 import app.airvault.chains.algorand.AssetTransfer
 import app.airvault.chains.algorand.Payment
+import app.airvault.core.model.unsignedText
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 
@@ -119,7 +120,7 @@ object AlgoTxnDecoder {
         val firstValid = f.requiredUInt("fv")
         val lastValid = f.requiredUInt("lv")
         if (firstValid > lastValid) {
-            throw AlgoTxnException("first valid round $firstValid is after last valid round $lastValid")
+            throw AlgoTxnException("first valid round ${unsignedText(firstValid)} is after last valid round ${unsignedText(lastValid)}")
         }
         val sender = f.requiredBytes("snd")
         val genesisHash = f.requiredBytes("gh")

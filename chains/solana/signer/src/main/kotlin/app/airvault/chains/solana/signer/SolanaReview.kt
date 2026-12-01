@@ -16,8 +16,9 @@ import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.Warning
 import app.airvault.core.model.checked
 import app.airvault.core.model.trimmedText
+import app.airvault.core.model.unsignedBig
+import app.airvault.core.model.unsignedText
 import fr.acinq.bitcoin.Base58
-import java.math.BigInteger
 
 /** The label the owner ticks for an instruction Lensly does not read. Sentence case, beside its checkbox. */
 private const val UNDERSTAND = "I understand Lensly cannot say what this does."
@@ -192,7 +193,7 @@ private fun SolanaRequestReview.sentence(): SummaryPart {
             accountText(only.destination),
         )
         is SolanaInstruction.TokenTransfer ->
-            SummaryPart.Send("${only.amount}", "base units", accountText(only.authority), accountText(only.destination))
+            SummaryPart.Send("${unsignedText(only.amount)}", "base units", accountText(only.authority), accountText(only.destination))
         else -> messageInstructionCount().let { SummaryPart.Text("Signs a transaction with $it ${if (it == 1) "instruction" else "instructions"}.") }
     }
 }
@@ -214,9 +215,9 @@ private fun SolanaRequestReview.facts(): List<ReviewRow> {
     return buildList {
         add(ReviewRow("Instructions", DisplayValue.Text(messageInstructionCount().toString()), Fields.instructions))
         add(ReviewRow("Fee Payer", DisplayValue.Text(shortAddress(feePayer), mono = true), Fields.feePayer))
-        add(ReviewRow("Base Fee", DisplayValue.Text("$baseFeeLamports lamports", mono = true), Fields.numRequiredSignatures))
-        add(ReviewRow("Priority Fee", DisplayValue.Text("$bound$priorityFeeLamports lamports", mono = true), Fields.microLamports))
-        add(ReviewRow("Max Fee", DisplayValue.Text("$bound$maxFeeLamports lamports", mono = true), Fields.maxFee))
+        add(ReviewRow("Base Fee", DisplayValue.Text("${unsignedText(baseFeeLamports)} lamports", mono = true), Fields.numRequiredSignatures))
+        add(ReviewRow("Priority Fee", DisplayValue.Text("$bound${unsignedText(priorityFeeLamports)} lamports", mono = true), Fields.microLamports))
+        add(ReviewRow("Max Fee", DisplayValue.Text("$bound${unsignedText(maxFeeLamports)} lamports", mono = true), Fields.maxFee))
         mints.singleOrNull()?.let { add(ReviewRow("Mint", DisplayValue.Text(mintText(it), mono = true), Fields.mint)) }
     }
 }
@@ -239,7 +240,7 @@ private fun SolanaRequestReview.detailRows(instruction: SolanaInstruction, chain
     )
     // A plain Transfer names no mint, so its amount is in base units and its decimals are not known.
     is SolanaInstruction.TokenTransfer -> listOf(
-        textRow("Token Transfer", "${instruction.amount} base units, decimals unknown", Fields.amount),
+        textRow("Token Transfer", "${unsignedText(instruction.amount)} base units, decimals unknown", Fields.amount),
         accountRow("From Token Account", chain, instruction.source, Fields.source),
         accountRow("To Token Account", chain, instruction.destination, Fields.destination),
         accountRow("Authority", chain, instruction.authority, Fields.authority),
@@ -300,7 +301,7 @@ private fun SolanaRequestReview.detailRows(instruction: SolanaInstruction, chain
         listOf(
             textRow(
                 "Token Burn",
-                instruction.decimals?.let { tokenAmountText(instruction.amount, it, token) } ?: "${instruction.amount} base units, decimals unknown",
+                instruction.decimals?.let { tokenAmountText(instruction.amount, it, token) } ?: "${unsignedText(instruction.amount)} base units, decimals unknown",
                 Fields.amount,
             ),
             textRow("Token", tokenNameText(token), Fields.mint),
@@ -312,7 +313,7 @@ private fun SolanaRequestReview.detailRows(instruction: SolanaInstruction, chain
     is SolanaInstruction.SystemCreateAccount -> listOf(
         accountRow("Create Account", chain, instruction.account, Fields.account),
         textRow("Deposit", "${lamportsText(instruction.lamports)} SOL", Fields.lamports),
-        textRow("Space", "${instruction.space} bytes", Fields.space),
+        textRow("Space", "${unsignedText(instruction.space)} bytes", Fields.space),
         accountRow("Owner Program", chain, SolanaMessageAccount.Static(instruction.owner), Fields.owner),
         accountRow("Paid by", chain, instruction.funder, Fields.funder),
     )
@@ -331,11 +332,11 @@ private fun SolanaRequestReview.detailRows(instruction: SolanaInstruction, chain
         accountRow("New Nonce Authority", chain, instruction.newAuthority, Fields.newAuthority),
         accountRow("Current Nonce Authority", chain, instruction.currentAuthority, Fields.authority),
     )
-    is SolanaInstruction.SetComputeUnitLimit -> listOf(textRow("Compute Limit", "${instruction.units} units", Fields.units))
+    is SolanaInstruction.SetComputeUnitLimit -> listOf(textRow("Compute Limit", "${unsignedText(instruction.units)} units", Fields.units))
     is SolanaInstruction.SetComputeUnitPrice ->
-        listOf(textRow("Compute Price", "${instruction.microLamports} micro-lamports per unit", Fields.microLamports))
-    is SolanaInstruction.SetHeapSize -> listOf(textRow("Heap Size", "${instruction.bytes} bytes", Fields.heapBytes))
-    is SolanaInstruction.SetAccountDataLimit -> listOf(textRow("Account Data Limit", "${instruction.bytes} bytes", Fields.dataLimitBytes))
+        listOf(textRow("Compute Price", "${unsignedText(instruction.microLamports)} micro-lamports per unit", Fields.microLamports))
+    is SolanaInstruction.SetHeapSize -> listOf(textRow("Heap Size", "${unsignedText(instruction.bytes)} bytes", Fields.heapBytes))
+    is SolanaInstruction.SetAccountDataLimit -> listOf(textRow("Account Data Limit", "${unsignedText(instruction.bytes)} bytes", Fields.dataLimitBytes))
     is SolanaInstruction.Raw -> rawRows(instruction, chain)
 }
 
@@ -373,7 +374,7 @@ private fun nonceSetupRows(instruction: SolanaInstruction.CreateNonceAccount, ch
 
 /** The amount an approval lets the delegate spend. An unchecked approval names no mint, so its amount is in base units. */
 private fun approvalAmountText(approval: SolanaInstruction.TokenApprove, token: SolanaToken?): String =
-    approval.decimals?.let { tokenAmountText(approval.amount, it, token) } ?: "${approval.amount} base units, decimals unknown"
+    approval.decimals?.let { tokenAmountText(approval.amount, it, token) } ?: "${unsignedText(approval.amount)} base units, decimals unknown"
 
 /** The authority an SPL Token SetAuthority changes. Token-2022 adds more types, which are shown by number. */
 private fun authorityTypeText(type: Int): String = when (type) {
@@ -414,7 +415,7 @@ private fun shortAddress(address: String): String =
 /** A lamport count as SOL, with no trailing zeros. */
 private fun lamportsText(lamports: ULong): String = decimalText(lamports, LAMPORT_DECIMALS)
 
-private fun decimalText(amount: ULong, decimals: Int): String = trimmedText(BigInteger(amount.toString()), decimals)
+private fun decimalText(amount: ULong, decimals: Int): String = trimmedText(unsignedBig(amount), decimals)
 
 /**
  * An amount in a token's units, with the token's symbol when the token is known. An unknown token's amount keeps the decimals the
