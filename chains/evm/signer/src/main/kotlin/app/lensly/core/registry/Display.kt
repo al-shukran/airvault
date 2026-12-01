@@ -79,7 +79,7 @@ internal sealed interface Display {
         override fun text(value: StepValue): String = UniversalRouterSteps.spenderName(call, value.peekAddress())
     }
 
-    /** Seconds since the epoch as a UTC date and time, such as 2026-11-29 00:27 UTC, or the raw number when no clock holds it (see [untilText]). */
+    /** Seconds since the epoch as a UTC date and time, such as 2026-11-29 00:27:00 UTC, or the raw number when no clock holds it (see [untilText]). */
     object Date : Display {
         override fun text(value: StepValue): String = untilText(value.peekWord())
     }

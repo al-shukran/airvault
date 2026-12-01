@@ -24,7 +24,7 @@ internal const val ADDRESS_THIS = "0x0000000000000000000000000000000000000002"
 
 private const val ADDRESS_BYTES = 20
 
-private val UNTIL: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'").withZone(ZoneOffset.UTC)
+private val UNTIL: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss 'UTC'").withZone(ZoneOffset.UTC)
 // The last second UNTIL can write, LocalDateTime.MAX in UTC: 31 Dec +999999999, 23:59:59 UTC. Instant.MAX is a year later, and the formatter
 // throws for every second in between (#2084, as #2083 and #2085 fixed for dateText).
 private val LAST_DATE_SECOND: BigInteger = BigInteger.valueOf(LocalDateTime.MAX.toEpochSecond(ZoneOffset.UTC))
@@ -47,7 +47,7 @@ internal fun notYou(from: String, what: String, address: String): List<String> =
     if (address == from) emptyList() else listOf("This $what ${shortAddress(address)}, not you")
 
 /**
- * [seconds] since the epoch, as a UTC date and time such as 2026-11-29 00:27 UTC, or the raw number when it is outside the dates a clock holds.
+ * [seconds] since the epoch, as a UTC date and time such as 2026-11-29 00:27:00 UTC, or the raw number when it is outside the dates a clock holds.
  * It is not truncated to a Long first, which would show a different date.
  */
 internal fun untilText(seconds: BigInteger): String =
