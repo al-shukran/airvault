@@ -222,6 +222,57 @@ internal class StepCall(
         return present
     }
 
+    /**
+     * The step of one router command: appends the ops of [effect] to [router] once, and renders its line from the same fields (FS-660
+     * property 3). Each branch models the Uniswap source it cites, at the commits pinned in [RouterEffect] (TRUSTED, FS-660 Trusted Base).
+     */
+    fun apply(effect: RouterEffect): Step.Line = when (effect) {
+        /**
+         * swap-router-contracts contracts/V3SwapRouter.sol:112-117 and :134-141 (an exact input of CONTRACT_BALANCE, 0 at
+         * contracts/libraries/Constants.sol:8, swaps the router's balance and pays from it), :149 and :159 (each hop but the last pays the router, which pays the next pool), :84-85 and :178-179
+         * (recipient flags); v3-periphery contracts/base/PeripheryPayments.sol:58-61 (pay() of WETH wraps the router's ETH when it holds
+         * enough, and leaves the router's WETH in place).
+         */
+        is RouterEffect.SwapRouter02Swap -> {
+            // pay() wraps the router's ETH instead of its WETH, so with ETH held an exact input of zero on WETH keeps the WETH in the router.
+            val wrapped = effect.allIn && effect.tokenIn == WETH_MAINNET && wrapEthInstead(effect.tokenIn, strands = false)
+            if (effect.allIn && !wrapped) emptyRouterOf(effect.tokenIn)
+            // A swap paid in WETH wraps the ETH the router holds first, when it holds enough: an exact input spends that much ETH, and an
+            // exact output spends some of it, how much is not known.
+            if (effect.tokenIn == WETH_MAINNET && !wrapped) {
+                if (effect.exactIn) spendFromRouterIfHeld(NATIVE_COIN, effect.amount) else spendUnknownFromRouter(NATIVE_COIN)
+            }
+            // The same for a WETH hop between two pools of an exact input: its WETH is left in the router when ETH is wrapped for the next
+            // pool instead. An exact output pays pool to pool, so its hops never pass through the router.
+            if (effect.exactIn && WETH_MAINNET in effect.route.tokens.drop(1).dropLast(1)) wrapEthInstead(WETH_MAINNET, strands = true)
+            keepInRouter(effect.tokenOut, effect.recipient)
+            effect.line(this)
+        }
+        /**
+         * v3-periphery contracts/base/PeripheryPayments.sol:19-27 and PeripheryPaymentsWithFee.sol:17-34; swap-router-contracts
+         * contracts/base/PeripheryPaymentsExtended.sol:11-13 and PeripheryPaymentsWithFeeExtended.sol:15-21 (no recipient: the message
+         * sender). All the router's WETH leaves it, unless the recipient is the router itself.
+         */
+        is RouterEffect.SwapRouter02Unwrap -> {
+            if (effect.recipient != contract) emptyRouterOf(WETH_MAINNET)
+            effect.line(this)
+        }
+        /**
+         * v3-periphery contracts/base/PeripheryPayments.sol:30-41 and PeripheryPaymentsWithFee.sol:37-54; swap-router-contracts
+         * contracts/base/PeripheryPaymentsExtended.sol:21-23 and PeripheryPaymentsWithFeeExtended.sol:24-31 (no recipient: the message
+         * sender). All the router's token leaves it, unless the recipient is the router itself.
+         */
+        is RouterEffect.SwapRouter02Sweep -> {
+            if (effect.recipient != contract) emptyRouterOf(effect.token)
+            effect.line(this)
+        }
+        /** v3-periphery contracts/base/PeripheryPayments.sol:44-46: all the router's native coin goes to the message sender. */
+        is RouterEffect.SwapRouter02Refund -> {
+            emptyRouterOf(NATIVE_COIN)
+            effect.line(this)
+        }
+    }
+
     /** The native coin sent with the call is in the router until a step spends or takes it out. A router step calls this first; a call inside another sends none. */
     fun keepSent() {
         if (sent.signum() > 0) router.append(RouterOp.KEEP, NATIVE_COIN, amount = sent)
