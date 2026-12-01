@@ -93,6 +93,7 @@ internal object SwapRouterSteps {
     /** The steps of [call] when it is an approved SwapRouter02 call on mainnet, and null for any other call. */
     fun describe(call: StepCall, selector: String, signature: String): CallSteps? {
         if (call.chainId != MAINNET || call.contract != ROUTER) return null
+        call.keepSent()
         return when (selector) {
             MULTICALL -> if (signature == MULTICALL_SIGNATURE) multicall(call, call.items(0)) else null
             MULTICALL_DEADLINE -> if (signature == MULTICALL_DEADLINE_SIGNATURE) {
@@ -104,7 +105,7 @@ internal object SwapRouterSteps {
             else -> CALLS[selector]?.takeIf { it.signature == signature }?.let { known ->
                 known.describe(call) ?: CallSteps(emptyList(), listOf(UNREADABLE_CALL))
             }
-        }?.let(call::checked)
+        }
     }
 
     /** The steps of a multicall's [items], which are its calls in order. */

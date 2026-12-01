@@ -560,6 +560,13 @@ class UniversalRouterStepsTest {
         assertNotNull(stepsOfParts(UR_V2, commands, inputs, value = value)).leavesInRouter
 
     @Test
+    fun aCallWithMismatchedOrNoCommandsShowsNoLeftoverWarningAsBefore() {
+        // These two early returns never reported a leftover before the router log read it, so they must not start to now.
+        assertFalse(leavesWith(ONE_ETH, byteArrayOf(V3_SWAP), emptyList()))
+        assertFalse(leavesWith(ONE_ETH, byteArrayOf(), emptyList()))
+    }
+
+    @Test
     fun ethSentWithTheCallAndNotSpentIsLeftInTheRouter() {
         val half = ONE_ETH.divide(BigInteger.TWO)
         val wrapHalf = wrapInput(ADDRESS_THIS, half)
