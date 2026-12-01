@@ -12,13 +12,10 @@ import org.junit.Test
 
 /**
  * The router ledger the steps read (FS-660 P3-2). The island answers the questions the steps ask of their router log. This file checks
- * those answers against the held map the steps kept before the island ([ReferenceLedger]), on seeded random calls of the steps' own router
- * methods, so a change that moves an amount on either side shows here.
+ * those answers against the held map the steps kept before the island ([ReferenceLedger]), on seeded random router ops appended to a
+ * standalone [RouterLog], one op per action, the op each router effect appends. A change that moves an amount on either side shows here.
  */
 class RouterLedgerDifferentialTest {
-    private val network = requireNotNull(STEP_REGISTRY.network(1))
-    private val contract = "0x66a9893cc07d91d95644aedd05d03f95e1dba8af"
-
     /** The tokens the random calls move: the native coin and four registered tokens. */
     private val tokens = listOf(NATIVE_COIN, USDC, WETH, USDT, LINK)
 
@@ -30,27 +27,28 @@ class RouterLedgerDifferentialTest {
         val random = Random(660)
         repeat(20_000) { round ->
             val sent = if (random.nextBoolean()) randomAmount(random) else BigInteger.ZERO
-            val call = StepCall(STEP_REGISTRY, network, contract, SIGNER, sent, emptyList())
-            call.keepSent()
+            val log = RouterLog()
+            // The native coin sent with a call is one KEEP, as StepCall.keepSent appends it.
+            if (sent.signum() > 0) log.append(RouterOp.KEEP, NATIVE_COIN, amount = sent)
             val reference = ReferenceLedger(sent)
-            assertSameLedger(call, reference, "round $round before any step")
+            assertSameLedger(log, reference, "round $round before any step")
             repeat(random.nextInt(0, 9)) { step ->
                 val action = random.nextInt(ACTIONS)
-                act(random, call, reference, action)
-                assertSameLedger(call, reference, "round $round step $step action $action")
+                act(random, log, reference, action)
+                assertSameLedger(log, reference, "round $round step $step action $action")
             }
         }
     }
 
     @Test
     fun aNinthDistinctTokenInTheRouterOverflowsTheLogAndAnEighthDoesNot() {
-        val eight = StepCall(STEP_REGISTRY, network, contract, SIGNER, BigInteger.ZERO, emptyList())
-        repeat(8) { eight.keepInRouter(distinctToken(it), ADDRESS_THIS) }
-        assertEquals(0, eight.router.report(distinctToken(0)) and RouterLog.OVERFLOW)
+        val eight = RouterLog()
+        repeat(8) { eight.append(RouterOp.KEEP_UNKNOWN, distinctToken(it)) }
+        assertEquals(0, eight.report(distinctToken(0)) and RouterLog.OVERFLOW)
 
-        val nine = StepCall(STEP_REGISTRY, network, contract, SIGNER, BigInteger.ZERO, emptyList())
-        repeat(9) { nine.keepInRouter(distinctToken(it), ADDRESS_THIS) }
-        assertEquals(RouterLog.OVERFLOW, nine.router.report(distinctToken(0)) and RouterLog.OVERFLOW)
+        val nine = RouterLog()
+        repeat(9) { nine.append(RouterOp.KEEP_UNKNOWN, distinctToken(it)) }
+        assertEquals(RouterLog.OVERFLOW, nine.report(distinctToken(0)) and RouterLog.OVERFLOW)
     }
 
     @Test
@@ -83,64 +81,69 @@ class RouterLedgerDifferentialTest {
         assertContentEquals(MAX_UINT256.toUint256(), words.copyOfRange(32, 64))
     }
 
-    /** Makes the router method [action] on [call] and on [reference] alike, with the same random arguments. */
-    private fun act(random: Random, call: StepCall, reference: ReferenceLedger, action: Int) {
+    /**
+     * Appends one router op to [log] and makes the same change on [reference], with the same random arguments. Actions 0 and 1 keep in the
+     * router, which the flag 0x…02 means; actions 2 and 3 pay the signer, which takes the amount out of the router.
+     */
+    private fun act(random: Random, log: RouterLog, reference: ReferenceLedger, action: Int) {
         val token = tokens.random(random)
-        val recipient = if (random.nextBoolean()) ADDRESS_THIS else SIGNER
         val amount = randomAmount(random)
         when (action) {
             0 -> {
-                call.keepInRouter(token, recipient)
-                reference.keepInRouter(token, recipient)
+                log.append(RouterOp.KEEP_UNKNOWN, token)
+                reference.keepInRouter(token, ADDRESS_THIS)
             }
             1 -> {
-                call.keepInRouter(token, amount, recipient)
-                reference.keepInRouter(token, amount, recipient)
+                // A keep of no amount appends nothing, as StepCall did.
+                if (amount.signum() != 0) log.append(RouterOp.KEEP, token, amount = amount)
+                reference.keepInRouter(token, amount, ADDRESS_THIS)
             }
             2 -> {
-                call.takeFromRouter(token, recipient)
-                reference.takeFromRouter(token, recipient)
+                log.append(RouterOp.TAKE_ALL, token)
+                reference.takeFromRouter(token, SIGNER)
             }
             3 -> {
-                call.takeFromRouter(token, recipient, amount)
-                reference.takeFromRouter(token, recipient, amount)
+                log.append(RouterOp.SPEND, token, amount = amount)
+                reference.takeFromRouter(token, SIGNER, amount)
             }
             4 -> {
-                call.spendFromRouter(token, amount)
+                log.append(RouterOp.SPEND, token, amount = amount)
                 reference.spendFromRouter(token, amount)
             }
             5 -> {
-                call.spendFromRouterIfHeld(token, amount)
+                log.append(RouterOp.SPEND_IF_HELD, token, amount = amount)
                 reference.spendFromRouterIfHeld(token, amount)
             }
             6 -> {
-                call.spendUnknownFromRouter(token)
+                log.append(RouterOp.SPEND_UNKNOWN, token)
                 reference.spendUnknownFromRouter(token)
             }
             7 -> {
-                call.emptyRouterOf(token)
+                log.append(RouterOp.TAKE_ALL, token)
                 reference.emptyRouterOf(token)
             }
             else -> {
-                // The wrap names a token other than the native coin it wraps.
+                // The wrap names a token other than the native coin it wraps. It reads whether the router holds ETH before it appends.
                 val wrapped = tokens.drop(1).random(random)
                 val strands = random.nextBoolean()
-                assertEquals(reference.wrapEthInstead(wrapped, strands), call.wrapEthInstead(wrapped, strands))
+                val present = (log.report(NATIVE_COIN) and RouterLog.PRESENT) != 0
+                log.append(RouterOp.WRAP_ETH, wrapped, flag = strands)
+                assertEquals(reference.wrapEthInstead(wrapped, strands), present)
             }
         }
     }
 
-    /** The router log of [call] answers every question of [reference] the same way: presence and known amounts of each token, and leftovers. */
-    private fun assertSameLedger(call: StepCall, reference: ReferenceLedger, where: String) {
+    /** The router log answers every question of [reference] the same way: presence and known amounts of each token, and leftovers. */
+    private fun assertSameLedger(log: RouterLog, reference: ReferenceLedger, where: String) {
         tokens.forEach { token ->
             probes.forEach { probe ->
-                val bits = call.router.report(token, probe)
+                val bits = log.report(token, probe)
                 assertEquals(reference.present(token), (bits and RouterLog.PRESENT) != 0, "$where: presence of $token")
                 assertEquals(reference.knownAtLeast(token, probe), (bits and RouterLog.KNOWN_AT_LEAST) != 0, "$where: $probe of $token")
             }
         }
-        assertEquals(0, call.router.report(NATIVE_COIN) and (RouterLog.OVERFLOW or RouterLog.MALFORMED), "$where: refused log")
-        assertEquals(reference.leavesInRouter, call.leavesInRouter, "$where: leftover")
+        assertEquals(0, log.report(NATIVE_COIN) and (RouterLog.OVERFLOW or RouterLog.MALFORMED), "$where: refused log")
+        assertEquals(reference.leavesInRouter, (log.report(NATIVE_COIN) and RouterLog.LEFTOVER) != 0, "$where: leftover")
     }
 
     private fun randomAmount(random: Random): BigInteger = when (random.nextInt(5)) {
