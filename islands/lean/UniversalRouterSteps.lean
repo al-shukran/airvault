@@ -12,9 +12,10 @@ type and both approved deployments:
   `spec` names, and each field filled by the value the router uses for it, SWEEP's minimum read as the `uint160` the router reads
   (#2324).
 - `the_refusals_are_the_routers_reverts`: the two commands the describer shows as raw input with the reason the router reverts
-  (#2331) are refused at the router's own bounds: a v2 exact input paid by the signer above what Permit2 moves (`toUint160`), and
-  a PAY_PORTION above `BPS_DENOMINATOR` bips. Each guard reads the value that fills the field the router checks, by the index of
-  that field in the proved choice.
+  (#2331, #2364) are refused at the router's own bounds: a v2 exact input paid by the signer above what Permit2 moves
+  (`toUint160`), and a PAY_PORTION exactly when the router reverts on its bips, for every bips value on each deployment (above
+  `BPS_DENOMINATOR` on both, and 0 on V1.2 only). Each guard reads the value that fills the field the router checks, by the index
+  of that field in the proved choice.
 - `the_allow_revert_note_is_the_routers`: the commands whose step says the batch still runs when they fail are exactly those the
   router may answer with success = false for.
 - `the_deployments_are_the_approved_ones` and `the_command_byte_is_read_as_the_router_reads_it`: the dialect of each approved
@@ -227,6 +228,13 @@ Payments.sol :59-60 `FEE_BIPS_BASE`). -/
 def specPermit2Bits : Nat := 160
 def specBps : Nat := 10000
 
+/-- Whether PAY_PORTION of `bips` reverts. V1.2 Payments.sol :60: `if (bips == 0 || bips > FEE_BIPS_BASE) revert InvalidBips()`. V2
+Payments.sol :41-51 calls v4-periphery `BipsLibrary.calculatePortion`, which reverts only when `bips > BPS_DENOMINATOR` and pays
+`balance * 0 / BPS_DENOMINATOR = 0` for 0 bips. -/
+def specPortionReverts : Dialect → Nat → Bool
+  | .v1_2, bips => bips == 0 || bips > specBps
+  | .v2, bips => bips > specBps
+
 /-- `successRequired` (UniversalRouter.sol :64-66) reverts on success = false unless the allow-revert flag is set. Of the commands
 Lensly reads, `dispatch` answers success = false only for BALANCE_CHECK_ERC20 (V2 :238, V1.2 :202), and in V2 for the two permits,
 which it makes as a low-level `.call` (:104, :195); V1.2 calls Permit2 directly (:91, :170), which reverts. -/
@@ -330,6 +338,13 @@ def permit2TransferArgs : List Arg := [.part, .values 0, .values 1, .values 2]
 def sweepArgs : List Arg := [.part, .values 0, .values 1, .values 2]
 def transferArgs : List Arg := [.part, .values 0, .values 1, .values 2]
 def payPortionArgs : List Arg := [.part, .values 0, .values 1, .values 2]
+
+/-- The deployment on which `payPortion` also refuses a portion of 0 bips (`dialect == Dialect.V1_2`). -/
+def zeroBipsDialect : Dialect := .v1_2
+
+def Dialect.kotlin : Dialect → String
+  | .v1_2 => "V1_2"
+  | .v2 => "V2"
 def wrapEthArgs : List Arg := [.part, .values 0, .values 1]
 def unwrapWethArgs : List Arg := [.part, .values 0, .values 1]
 def batchItemArgs : List Arg := [.part, .detail 0, .detail 1, .detail 2, .detail 3]
@@ -387,7 +402,7 @@ def Helper.call : Helper → String
   | .permitBatch => "permitBatch(part, input, call)"
   | .sweep => "sweep(part, input, call)"
   | .transfer => "transfer(part, input, call)"
-  | .payPortion => "payPortion(part, input, call)"
+  | .payPortion => "payPortion(dialect, part, input, call)"
   | .permitSingle => "permitSingle(part, input, call)"
   | .wrapEth => "wrapEth(part, input, call)"
   | .unwrapWeth => "unwrapWeth(part, input, call)"
@@ -453,6 +468,9 @@ def v2PayerIndex : Option Nat := valueIndex v2SwapEffect v2SwapArgs "payerIsUser
 def v2AmountIndex : Option Nat := valueIndex v2SwapEffect v2SwapArgs "amount"
 def portionIndex : Option Nat := valueIndex payPortionEffect payPortionArgs "bips"
 
+/-- `payPortion`'s two guards on its bips: above `BPS_DENOMINATOR`, or 0 on `zeroBipsDialect`. -/
+def portionRefused (d : Dialect) (bips : Nat) : Bool := decide (bips > bps) || (d == zeroBipsDialect && bips == 0)
+
 /-! ## The theorems -/
 
 /-- The choice the describer makes for command type `t` on deployment `d` is the router's. -/
@@ -460,14 +478,21 @@ theorem every_command_chooses_the_routers_effect :
     ∀ d : Dialect, ∀ t, t < 64 → agree (model d t) (spec d t) = true := by
   intro d; cases d <;> decide
 
+/-- PAY_PORTION is refused exactly when the router reverts on its bips, for every bips value on each deployment. -/
+theorem the_portion_is_refused_where_the_router_reverts : ∀ d bips, portionRefused d bips = specPortionReverts d bips := by
+  intro d bips
+  cases d <;> simp [portionRefused, specPortionReverts, zeroBipsDialect, bps, specBps, Bool.or_comm]
+
 /-- The describer refuses at the router's bounds, and each guard reads the value the router checks: by the router's names for the
-layout, the v2 exact input's payer flag is `payerIsUser` and its amount `amountIn`, and PAY_PORTION's bips are `bips`. -/
+layout, the v2 exact input's payer flag is `payerIsUser` and its amount `amountIn`, and PAY_PORTION's bips are `bips`, which it
+refuses exactly where the router reverts on each deployment (`the_portion_is_refused_where_the_router_reverts`). -/
 theorem the_refusals_are_the_routers_reverts :
     permit2Bits = specPermit2Bits ∧ bps = specBps ∧
       (v2PayerIndex.map fun i => Src.name ((spec .v2 0x08).map (·.params) |>.getD []) (.value [.at i])) = some "payerIsUser" ∧
       (v2AmountIndex.map fun i => Src.name ((spec .v2 0x08).map (·.params) |>.getD []) (.value [.at i])) = some "amountIn" ∧
-      (portionIndex.map fun i => Src.name ((spec .v2 0x06).map (·.params) |>.getD []) (.value [.at i])) = some "bips" := by
-  decide
+      (portionIndex.map fun i => Src.name ((spec .v2 0x06).map (·.params) |>.getD []) (.value [.at i])) = some "bips" ∧
+      (∀ d bips, portionRefused d bips = specPortionReverts d bips) :=
+  ⟨by decide, by decide, by decide, by decide, by decide, the_portion_is_refused_where_the_router_reverts⟩
 
 theorem the_allow_revert_note_is_the_routers : ∀ d : Dialect, ∀ t, t < 64 → mayFail d t = specMayFail d t := by
   intro d; cases d <;> decide
@@ -612,7 +637,7 @@ def effectHeader (e : Effect) : String :=
     s!"    class {e.name}(" ++ ", ".intercalate (e.fields.map fun (n, t) => s!"val {n}: {t}") ++ ")"
 
 def decodeText : String :=
-  "    private fun decode(type: Int, part: StepValue, input: StepValue, call: StepCall): Step? = when (type) {\n" ++
+  "    private fun decode(dialect: Dialect, type: Int, part: StepValue, input: StepValue, call: StepCall): Step? = when (type) {\n" ++
   String.join (arms.map fun (t, h) => s!"        {hex2 t} -> {h.call}\n") ++
   "        else -> null\n    }"
 
@@ -652,9 +677,12 @@ def v2SwapText : String :=
   s!"        return {ctorText v2SwapEffect v2SwapArgs}\n    }"
 
 def payPortionText : String :=
-  "    private fun payPortion(part: StepValue, input: StepValue, call: StepCall): Step? {\n" ++
+  "    private fun payPortion(dialect: Dialect, part: StepValue, input: StepValue, call: StepCall): Step? {\n" ++
   "        val values = input.arguments(TOKEN_RECIPIENT_AMOUNT) ?: return null\n" ++
   s!"        if (values[{portionIndex.getD 99}].peekWord() > BPS_DENOMINATOR) return reverts(part, \"pays more than 100% of the router's balance\")\n" ++
+  "        // V1.2 also reverts on a portion of 0 bips; V2 pays 0 of the balance.\n" ++
+  s!"        if (dialect == Dialect.{zeroBipsDialect.kotlin} && values[{portionIndex.getD 99}].peekWord().signum() == 0) " ++
+  "return reverts(part, \"pays 0% of the router's balance, which this router version does not accept\")\n" ++
   s!"        return {ctorText payPortionEffect payPortionArgs}\n    }"
 
 def simpleText (name layout : String) (e : Effect) (args : List Arg) : String :=
@@ -733,7 +761,7 @@ def layoutText3 (name : String) (l : List (String × String)) : String :=
 
 def deploymentsText : String :=
   String.join (deployments.map fun ((chain, a), d) =>
-    s!"        ({chain}L to \"{a}\") to Dialect.{if d == .v2 then "V2" else "V1_2"},\n")
+    s!"        ({chain}L to \"{a}\") to Dialect.{d.kotlin},\n")
 
 def kt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/UniversalRouterSteps.kt"
 def effects : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/RouterEffect.kt"
