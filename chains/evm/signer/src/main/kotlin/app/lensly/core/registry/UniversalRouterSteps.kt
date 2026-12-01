@@ -18,6 +18,8 @@ import java.math.BigInteger
  * the v4 swap at 0x10, and V1.2 runs marketplace commands there, which Lensly does not read. Permit2 structs follow
  * Uniswap/permit2 `IAllowanceTransfer.sol`.
  *
+ * Each command that moves the router's tokens is one [RouterEffect], which [StepCall.apply] records and shows.
+ *
  * A command Lensly does not read is shown as "Unknown command", with its raw input, and the review warns. A command whose input does not
  * decode is shown the same way. Neither hides the rest of the batch.
  */
@@ -28,18 +30,11 @@ internal object UniversalRouterSteps {
     private const val ALLOW_REVERT_FLAG = 0x80
     private const val ALLOW_REVERT_NOTE = " (if it fails, the rest of the batch still runs)"
     private const val SELECTOR_BYTES = 4
-    private const val SWAP_OUTPUT = "pays the swap output to"
     private val DEADLINE_EXEMPTION = Exemption("Router deadline", "The router checks it before it runs the commands.")
     private val PERMIT_SIGNATURE_EXEMPTION = Exemption("Permit signature", "Permit2 checks it against the permit.")
     private val SIG_DEADLINE_EXEMPTION = Exemption("Permit signature deadline", "Permit2 checks it when the permit is used.")
     /** Each detail of a batch permit has its own nonce, so each gets its own [Exemption]. */
     private fun nonceExemption() = Exemption("Permit nonce", "Permit2 checks it against its stored nonce.")
-
-    /** CONTRACT_BALANCE in ActionConstants: an amount that means the whole balance the router holds. */
-    private val CONTRACT_BALANCE: BigInteger = BigInteger.ONE.shiftLeft(255)
-
-    /** BipsLibrary.BPS_DENOMINATOR: a portion of this many basis points is the whole balance. */
-    private val BPS_DENOMINATOR: BigInteger = BigInteger.valueOf(10_000)
 
     /** The two router deployments approved on Ethereum mainnet, by chain and address. */
     private enum class Dialect { V1_2, V2 }
@@ -155,64 +150,23 @@ internal object UniversalRouterSteps {
     private fun v3Swap(input: ByteArray, call: StepCall, exactIn: Boolean): Step? {
         val values = read(input, call, if (exactIn) V3_EXACT_IN else V3_EXACT_OUT) ?: return null
         val route = v3Route(values[3].bytes()) ?: return null
-        val recipient = values[0].address()
-        val amount = values[1].word()
-        val limit = values[2].word()
-        val payerIsUser = values[4].word() == BigInteger.ONE
         // An exact-output path lists the token it pays out first, so the trade reads from its other end.
         val trade = if (exactIn) route else route.reversed()
-        val tokenIn = trade.tokens.first()
-        val tokenOut = trade.tokens.last()
-        val sentence = if (exactIn) {
-            val spend = if (amount == CONTRACT_BALANCE) {
-                "all ${call.symbolOf(tokenIn)} the router holds"
-            } else {
-                "exactly ${call.amount(amount, tokenIn)}"
-            }
-            "Swap $spend for ≥ ${call.amount(limit, tokenOut)}"
-        } else {
-            "Swap up to ${call.amount(limit, tokenIn)} for exactly ${call.amount(amount, tokenOut)}"
-        }
-        if (exactIn && !payerIsUser) spendInput(call, tokenIn, amount)
-        call.keepInRouter(tokenOut, recipient)
-        return call.paying(sentence + " " + via(call, "Uniswap v3", trade) + tail(call, recipient, payerIsUser), SWAP_OUTPUT, recipient)
-    }
-
-    /** An exact-input swap paid from the router spends the router's whole balance of [token] for [CONTRACT_BALANCE], and [amount] of it otherwise. */
-    private fun spendInput(call: StepCall, token: String, amount: BigInteger) {
-        if (amount == CONTRACT_BALANCE) call.emptyRouterOf(token) else call.spendFromRouter(token, amount)
+        val payerIsUser = values[4].word() == BigInteger.ONE
+        return call.apply(RouterEffect.UniversalRouterV3Swap(trade, values[0].address(), values[1].word(), values[2].word(), exactIn, payerIsUser))
     }
 
     private fun v2Swap(input: ByteArray, call: StepCall, exactIn: Boolean): Step? {
         val values = read(input, call, if (exactIn) V2_EXACT_IN else V2_EXACT_OUT) ?: return null
         val path = values[3].items().map { it.address() }
         if (path.size < 2) return null
-        val recipient = values[0].address()
-        val amount = values[1].word()
-        val limit = values[2].word()
         val payerIsUser = values[4].word() == BigInteger.ONE
-        val tokenIn = path.first()
-        val tokenOut = path.last()
-        val sentence = when {
-            !exactIn -> "Swap up to ${call.amount(limit, tokenIn)} for exactly ${call.amount(amount, tokenOut)}"
-            amount.signum() == 0 -> "Swap the input already sent to the Uniswap v2 pool for ≥ ${call.amount(limit, tokenOut)}"
-            amount == CONTRACT_BALANCE -> "Swap all ${call.symbolOf(tokenIn)} the router holds for ≥ ${call.amount(limit, tokenOut)}"
-            else -> "Swap exactly ${call.amount(amount, tokenIn)} for ≥ ${call.amount(limit, tokenOut)}"
-        }
-        val line = sentence + " " + via(call, "Uniswap v2", Route(path, emptyList())) + tail(call, recipient, payerIsUser)
-        if (exactIn && !payerIsUser) spendInput(call, tokenIn, amount)
-        call.keepInRouter(tokenOut, recipient)
-        return call.paying(line, SWAP_OUTPUT, recipient)
+        return call.apply(RouterEffect.UniversalRouterV2Swap(path, values[0].address(), values[1].word(), values[2].word(), exactIn, payerIsUser))
     }
 
     private fun permit2Transfer(input: ByteArray, call: StepCall): Step? {
         val values = read(input, call, PERMIT2_TRANSFER) ?: return null
-        val token = values[0].address()
-        val recipient = values[1].address()
-        val amount = values[2].word()
-        val line = "Transfer ${call.amount(amount, token)} from ${call.callerName} to ${call.recipientName(recipient)} via Permit2"
-        call.keepInRouter(token, amount, recipient)
-        return call.paying(line, "moves your tokens to", recipient)
+        return call.apply(RouterEffect.UniversalRouterPermit2Transfer(values[0].address(), values[1].address(), values[2].word()))
     }
 
     private fun permitBatch(input: ByteArray, call: StepCall): Step? {
@@ -258,79 +212,27 @@ internal object UniversalRouterSteps {
 
     private fun sweep(input: ByteArray, call: StepCall): Step? {
         val values = read(input, call, TOKEN_RECIPIENT_AMOUNT) ?: return null
-        val token = values[0].address()
-        val recipient = values[1].address()
-        val minimum = values[2].word()
-        val least = if (minimum.signum() == 0) "" else " (at least ${call.amount(minimum, token)})"
-        val line = "Sweep all ${call.symbolOf(token)} held by the router to ${call.recipientName(recipient)}$least"
-        call.takeFromRouter(token, recipient)
-        return call.paying(line, "sweeps the router's tokens to", recipient)
+        return call.apply(RouterEffect.UniversalRouterSweep(values[0].address(), values[1].address(), values[2].word()))
     }
 
     private fun transfer(input: ByteArray, call: StepCall): Step? {
         val values = read(input, call, TOKEN_RECIPIENT_AMOUNT) ?: return null
-        val token = values[0].address()
-        val recipient = values[1].address()
-        val name = call.recipientName(recipient)
-        val value = values[2].word()
-        // The router reads CONTRACT_BALANCE for tokens only, so a native transfer of that value is shown as the amount it is.
-        val allOfToken = token != NATIVE_COIN && value == CONTRACT_BALANCE
-        val sentence = if (allOfToken) {
-            "Transfer all ${call.symbolOf(token)} held by the router to $name"
-        } else {
-            "Transfer ${call.amount(value, token)} from the router to $name"
-        }
-        if (allOfToken || value != CONTRACT_BALANCE) call.takeFromRouter(token, recipient, value.takeIf { !allOfToken })
-        return call.paying(sentence, "transfers the router's tokens to", recipient)
+        return call.apply(RouterEffect.UniversalRouterTransfer(values[0].address(), values[1].address(), values[2].word()))
     }
 
     private fun payPortion(input: ByteArray, call: StepCall): Step? {
         val values = read(input, call, TOKEN_RECIPIENT_AMOUNT) ?: return null
-        val token = values[0].address()
-        val recipient = values[1].address()
-        val bips = values[2].word()
-        val portion = percentOf(bips)
-        val line = "Pay $portion of the router's ${call.symbolOf(token)} balance to ${call.recipientName(recipient)}"
-        if (bips >= BPS_DENOMINATOR) call.takeFromRouter(token, recipient)
-        return call.paying(line, "pays part of the router's tokens to", recipient)
+        return call.apply(RouterEffect.UniversalRouterPayPortion(values[0].address(), values[1].address(), values[2].word()))
     }
 
     private fun wrapEth(input: ByteArray, call: StepCall): Step? {
         val values = read(input, call, RECIPIENT_AMOUNT) ?: return null
-        val recipient = values[0].address()
-        val amount = values[1].word()
-        val what = if (amount == CONTRACT_BALANCE) {
-            "all ${call.network.nativeSymbol} the router holds"
-        } else {
-            call.nativeAmount(amount)
-        }
-        // The wrap spends the router's ETH: all of it for CONTRACT_BALANCE, and the stated amount otherwise.
-        if (amount == CONTRACT_BALANCE) {
-            call.emptyRouterOf(NATIVE_COIN)
-            call.keepInRouter(WETH_MAINNET, recipient)
-        } else {
-            call.spendFromRouter(NATIVE_COIN, amount)
-            call.keepInRouter(WETH_MAINNET, amount, recipient)
-        }
-        val place = when (val name = call.recipientName(recipient)) {
-            "the router" -> " in the router"
-            "you" -> ""
-            else -> " for $name"
-        }
-        return call.paying("Wrap $what → ${call.wrappedSymbol}$place", "wraps ${call.network.nativeSymbol} for", recipient)
+        return call.apply(RouterEffect.UniversalRouterWrapEth(values[0].address(), values[1].word()))
     }
 
     private fun unwrapWeth(input: ByteArray, call: StepCall): Step? {
         val values = read(input, call, RECIPIENT_AMOUNT) ?: return null
-        val recipient = values[0].address()
-        val minimum = values[1].word()
-        val least = if (minimum.signum() == 0) "" else " (at least ${call.wrappedAmount(minimum)})"
-        val name = call.recipientName(recipient)
-        val to = if (name == "the router") "in the router" else "for $name"
-        val line = "Unwrap all ${call.wrappedSymbol} the router holds → ${call.network.nativeSymbol} $to$least"
-        call.emptyRouterOf(WETH_MAINNET)
-        call.keepInRouter(NATIVE_COIN, recipient)
-        return call.paying(line, "sends the unwrapped ${call.network.nativeSymbol} to", recipient)
+        return call.apply(RouterEffect.UniversalRouterUnwrapWeth(values[0].address(), values[1].word()))
     }
 
     private fun permit2TransferBatch(input: ByteArray, call: StepCall): Step? {
@@ -340,12 +242,8 @@ internal object UniversalRouterSteps {
         if (details.isEmpty()) return Step.Line("Transfer nothing via Permit2")
         return Step.Batch.each(details) { _, item ->
             val detail = item.items()
-            val from = call.who(detail[0].address())
-            val to = call.who(detail[1].address())
-            val line = "Transfer ${call.amount(detail[2].word(), detail[3].address())} from $from to $to via Permit2"
             // Permit2 takes the recipient as it is, so only the router's own address keeps the tokens there, and the flag 0x…02 does not.
-            if (detail[1].address() == call.contract) call.keepInRouter(detail[3].address(), detail[2].word(), call.contract)
-            call.payingAddress(line, "moves tokens to", detail[1].address())
+            call.apply(RouterEffect.UniversalRouterPermit2TransferBatchItem(detail[0].address(), detail[1].address(), detail[2].word(), detail[3].address()))
         }
     }
 
@@ -359,12 +257,6 @@ internal object UniversalRouterSteps {
 
     /** The steps of a v4 swap, one per action, or null when any of its actions cannot be read. */
     private fun v4Swap(input: ByteArray, call: StepCall): Step? = V4SwapSteps.describe(input, call)
-
-    /** What a swap says about its payer and its recipient, after its route: nothing when the payer is the router and the recipient is you. */
-    private fun tail(call: StepCall, recipient: String, payerIsUser: Boolean): String {
-        val notes = listOfNotNull(if (payerIsUser) "paid by ${call.callerName}" else null, call.destination(recipient))
-        return notes.joinToString("") { ", $it" }
-    }
 
     /**
      * The inputs of a command, read with [layout] and registered in the ledger of [call]. The selector the decoder expects is four zero

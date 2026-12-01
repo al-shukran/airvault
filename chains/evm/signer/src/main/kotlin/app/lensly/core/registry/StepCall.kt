@@ -271,6 +271,123 @@ internal class StepCall(
             emptyRouterOf(NATIVE_COIN)
             effect.line(this)
         }
+        /**
+         * universal-router contracts/base/Dispatcher.sol:58-89 (V1.2 :44-75: the payer is the router unless payerIsUser), :291-299
+         * (V1.2 contracts/base/LockAndMsgSender.sol:26-34: recipient flags); contracts/modules/uniswap/v3/V3SwapRouter.sol:71-111 (V1.2
+         * :76-116: an exact input of CONTRACT_BALANCE swaps the router's balance); contracts/modules/Permit2Payments.sol:42-45 and
+         * contracts/modules/Payments.sol:25-35 (V1.2 :28-38: the router pays from its own balance).
+         */
+        is RouterEffect.UniversalRouterV3Swap -> {
+            if (effect.exactIn && !effect.payerIsUser) spendOrEmpty(effect.tokenIn, effect.amount)
+            keepInRouter(effect.tokenOut, effect.recipient)
+            effect.line(this)
+        }
+        /**
+         * universal-router contracts/base/Dispatcher.sol:156-187 (V1.2 :131-162), :291-299 (V1.2 LockAndMsgSender.sol:26-34);
+         * contracts/modules/uniswap/v2/V2SwapRouter.sol:52-74 (V1.2 :53-75); Permit2Payments.sol:42-45 and Payments.sol:25-35 (V1.2 :28-38).
+         */
+        is RouterEffect.UniversalRouterV2Swap -> {
+            if (effect.exactIn && !effect.payerIsUser) spendOrEmpty(effect.tokenIn, effect.amount)
+            keepInRouter(effect.tokenOut, effect.recipient)
+            effect.line(this)
+        }
+        /**
+         * universal-router contracts/base/Dispatcher.sol:90-100 (V1.2 :76-86), :291-299 (V1.2 LockAndMsgSender.sol:26-34);
+         * contracts/modules/Permit2Payments.sol:20-22 (V1.2 :21-23): the stated amount moves to the mapped recipient.
+         */
+        is RouterEffect.UniversalRouterPermit2Transfer -> {
+            keepInRouter(effect.token, effect.amount, effect.recipient)
+            effect.line(this)
+        }
+        /**
+         * universal-router contracts/base/Dispatcher.sol:221-228 (V1.2 :189-192); contracts/modules/Permit2Payments.sol:27-35 (V1.2
+         * :27-35): Permit2 moves each detail to its recipient as given, so only the router's own address keeps it there.
+         */
+        is RouterEffect.UniversalRouterPermit2TransferBatchItem -> {
+            if (effect.to == contract) keepInRouter(effect.token, effect.amount, contract)
+            effect.line(this)
+        }
+        /** universal-router contracts/base/Dispatcher.sol:117-127 (V1.2 :92-102); contracts/modules/Payments.sol:57-68 (V1.2 :76-87). */
+        is RouterEffect.UniversalRouterSweep -> {
+            takeFromRouter(effect.token, effect.recipient)
+            effect.line(this)
+        }
+        /**
+         * universal-router contracts/base/Dispatcher.sol:128-138 (V1.2 :103-113); contracts/modules/Payments.sol:25-35 (V1.2 :28-38:
+         * CONTRACT_BALANCE pays all the router holds of a token, and a native payment is the amount it states).
+         */
+        is RouterEffect.UniversalRouterTransfer -> {
+            if (effect.allOfToken || effect.value != CONTRACT_BALANCE) {
+                takeFromRouter(effect.token, effect.recipient, effect.value.takeIf { !effect.allOfToken })
+            }
+            effect.line(this)
+        }
+        /**
+         * universal-router contracts/base/Dispatcher.sol:139-149 (V1.2 :114-124); contracts/modules/Payments.sol:41-51 (V1.2 :59-70,
+         * which also reverts on 0 bips): BPS_DENOMINATOR bips pays all the router holds, and more reverts.
+         */
+        is RouterEffect.UniversalRouterPayPortion -> {
+            if (effect.bips >= BPS_DENOMINATOR) takeFromRouter(effect.token, effect.recipient)
+            effect.line(this)
+        }
+        /** universal-router contracts/base/Dispatcher.sol:203-211 (V1.2 :171-179); contracts/modules/Payments.sol:73-85 (V1.2 :111-123). */
+        is RouterEffect.UniversalRouterWrapEth -> {
+            // The wrap spends the router's ETH: all of it for CONTRACT_BALANCE, and the stated amount otherwise.
+            if (effect.amount == CONTRACT_BALANCE) {
+                emptyRouterOf(NATIVE_COIN)
+                keepInRouter(WETH_MAINNET, effect.recipient)
+            } else {
+                spendFromRouter(NATIVE_COIN, effect.amount)
+                keepInRouter(WETH_MAINNET, effect.amount, effect.recipient)
+            }
+            effect.line(this)
+        }
+        /** universal-router contracts/base/Dispatcher.sol:212-220 (V1.2 :180-188); contracts/modules/Payments.sol:90-101 (V1.2 :128-139). */
+        is RouterEffect.UniversalRouterUnwrapWeth -> {
+            emptyRouterOf(WETH_MAINNET)
+            keepInRouter(NATIVE_COIN, effect.recipient)
+            effect.line(this)
+        }
+        /**
+         * universal-router contracts/base/Dispatcher.sol:248-250 (V2 only); v4-periphery src/V4Router.sol:34-49 (the four swaps) and
+         * src/base/DeltaResolver.sol:38-48 (a native currency is settled from the router's own balance).
+         */
+        is RouterEffect.V4Swap -> {
+            // A native input is paid from the ETH the router holds: an exact input spends its amount, and any other swap spends some of it.
+            if (effect.tokenIn == NATIVE_COIN) {
+                if (effect.exactIn && effect.amount.signum() != 0) spendFromRouter(NATIVE_COIN, effect.amount) else spendUnknownFromRouter(NATIVE_COIN)
+            }
+            effect.line(this)
+        }
+        /**
+         * v4-periphery src/V4Router.sol:64-67, src/base/DeltaResolver.sol:38-48 and :79-87 (CONTRACT_BALANCE is the router's balance),
+         * src/base/BaseActionsRouter.sol:71-73 (payer); universal-router contracts/modules/uniswap/v4/V4SwapRouter.sol:14-16 and
+         * contracts/modules/Permit2Payments.sol:42-45 (the router pays from its own balance).
+         */
+        is RouterEffect.V4Settle -> {
+            // A native coin comes from the router whoever is named as payer. The swap that owes it has already spent its stated amount.
+            if (effect.currency == NATIVE_COIN) {
+                if (effect.amount == CONTRACT_BALANCE) emptyRouterOf(effect.currency)
+            } else if (!effect.payerIsUser) {
+                spendOrEmpty(effect.currency, effect.amount)
+            }
+            effect.line(this)
+        }
+        /** v4-periphery src/V4Router.sol:68-71, src/base/DeltaResolver.sol:27-30 and :90-96, src/base/BaseActionsRouter.sol:60-69 (recipient flags). */
+        is RouterEffect.V4Take -> {
+            keepInRouter(effect.currency, effect.recipient)
+            effect.line(this)
+        }
+        /** v4-periphery src/V4Router.sol:72-75, src/base/DeltaResolver.sol:27-30, src/base/BaseActionsRouter.sol:60-69 (recipient flags). */
+        is RouterEffect.V4TakePortion -> {
+            keepInRouter(effect.currency, effect.recipient)
+            effect.line(this)
+        }
+    }
+
+    /** Spends all [token] the router holds for [CONTRACT_BALANCE], and [amount] of it otherwise. */
+    private fun spendOrEmpty(token: String, amount: BigInteger) {
+        if (amount == CONTRACT_BALANCE) emptyRouterOf(token) else spendFromRouter(token, amount)
     }
 
     /** The native coin sent with the call is in the router until a step spends or takes it out. A router step calls this first; a call inside another sends none. */

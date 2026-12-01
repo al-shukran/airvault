@@ -504,6 +504,21 @@ class UniversalRouterStepsTest {
         )
     }
 
+    /** Payments.payPortion differs between the two deployments (V1.2 also reverts on 0 bips), and both pay all the router holds for 10,000 bips. */
+    @Test
+    fun aWholePortionTakesTheOutputOutOnBothDeployments() {
+        val swap = v3ExactInInput(WETH_TO_USDC, ADDRESS_THIS)
+        listOf(UR_V1_2, UR_V2).forEach { contract ->
+            fun after(bips: Long) =
+                assertNotNull(stepsOfParts(contract, byteArrayOf(V3_SWAP, PAY_PORTION), listOf(swap, tokenInput(SIGNER, BigInteger.valueOf(bips)))))
+
+            val whole = after(10_000)
+            assertEquals("Pay 100% of the router's USDC balance to you", whole.lines[1], contract)
+            assertFalse(whole.leavesInRouter, contract)
+            assertTrue(after(50).leavesInRouter, contract)
+        }
+    }
+
     @Test
     fun aLaterSwapOfAllTheRouterHoldsSpendsWhatAnEarlierSwapLeftThere() {
         val first = v3ExactInInput(WETH_TO_USDC, ADDRESS_THIS)
