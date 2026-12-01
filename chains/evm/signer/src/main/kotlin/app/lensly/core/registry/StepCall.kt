@@ -79,23 +79,37 @@ internal fun ByteArray.addressAt(at: Int): String = "0x" + copyOfRange(at, at + 
  * amount), which a later spend of that amount takes out, or unknown when the amount is not known (a swap output), which only a step that
  * takes everything takes out.
  */
-internal class StepCall(
+internal class StepCall private constructor(
     val registry: Registry,
     val network: NetworkEntry,
     val contract: String,
     val from: String,
     val sent: BigInteger,
-    params: List<DecodedParam>,
-    val caller: String = from,
-    /** The router ops of this call and of the calls inside it, which the island replays (FS-660). A call inside this one shares it. */
-    private val router: RouterLog = RouterLog(),
-    /** The ledger the values of [params] are registered in, which the steps read (FS-660). A call inside this one shares it. */
-    val ledger: StepLedger = StepLedger(),
-    /** The call inside a bytes value of the outer call that this call is ([inner]), whose arguments are already in [ledger], or null. */
-    innerCall: StepLedger.InnerCall? = null,
+    val caller: String,
+    /**
+     * The router ops of this call and of the calls inside it, which the island replays (FS-660). Only this class makes one: a top-level
+     * call makes its own, and a call inside it shares it ([inner]), so no code outside this class appends to a call's log.
+     */
+    private val router: RouterLog,
+    /** The ledger the values of the call are registered in, which the steps read (FS-660). A call inside this one shares it. */
+    val ledger: StepLedger,
+    /** The values of the call's arguments, registered in [ledger]. */
+    private val values: List<StepValue>,
 ) {
-    /** The values of [params], registered in [ledger] when the call is built, or the arguments of [innerCall]. */
-    private val values: List<StepValue> = innerCall?.arguments ?: ledger.register(params, topLevel = true)
+    /** A top-level call with arguments [params], which registers them in [ledger] and starts an empty router log of its own. */
+    constructor(
+        registry: Registry,
+        network: NetworkEntry,
+        contract: String,
+        from: String,
+        sent: BigInteger,
+        params: List<DecodedParam>,
+        caller: String = from,
+        ledger: StepLedger = StepLedger(),
+    ) : this(registry, network, contract, from, sent, caller, RouterLog(), ledger, ledger.register(params, topLevel = true))
+
+    /** Whether [keepSent] has run for this call, so the native coin sent with it is kept in the router once. */
+    private var sentKept = false
 
     val chainId: Long get() = network.chainId
 
@@ -178,7 +192,7 @@ internal class StepCall(
         else -> "sent to ${recipientName(address)}"
     }
 
-    /** The router report of this call's log for [token] and [amount], as [RouterLog.report] answers it. [ShownSteps.of] reads the leftover with it. */
+    /** The router report of this call's log for [token] and [amount], as the island answers it for the log. [ShownSteps.of] reads the leftover with it. */
     internal fun routerReport(token: String = NATIVE_COIN, amount: BigInteger = BigInteger.ZERO): Int = router.report(token, amount)
 
     /** A step that pays an unknown amount of [token] to [recipient]: the flag 0x…02 or the router's own address keeps it in the router. */
@@ -223,7 +237,7 @@ internal class StepCall(
      * whether the router holds ETH, so the swap is read this way.
      */
     private fun wrapEthInstead(token: String, strands: Boolean): Boolean {
-        val present = (router.report(NATIVE_COIN) and RouterLog.PRESENT) != 0
+        val present = (router.report(NATIVE_COIN) and RouterReport.PRESENT) != 0
         router.append(RouterOp.WRAP_ETH, token, flag = strands)
         return present
     }
@@ -400,17 +414,22 @@ internal class StepCall(
         if (amount == CONTRACT_BALANCE) emptyRouterOf(token) else spendFromRouter(token, amount)
     }
 
-    /** The native coin sent with the call is in the router until a step spends or takes it out. A router step calls this first; a call inside another sends none. */
+    /**
+     * The native coin sent with the call is in the router until a step spends or takes it out. A router step calls this first; a call
+     * inside another sends none. It appends one KEEP the first time and nothing after, so the sent coin is counted once.
+     */
     fun keepSent() {
+        if (sentKept) return
+        sentKept = true
         if (sent.signum() > 0) router.append(RouterOp.KEEP, NATIVE_COIN, amount = sent)
     }
 
     /**
      * The call [call] that the same contract makes, read from a bytes value of this one ([StepValue.call]), sharing what the steps so far
-     * left in the router. Its arguments are the values decoded from that bytes value.
+     * left in the router. Its arguments are the values decoded from that bytes value, and it sends no native coin.
      */
     fun inner(call: StepLedger.InnerCall): StepCall =
-        StepCall(registry, network, contract, from, BigInteger.ZERO, emptyList(), caller, router, ledger, call)
+        StepCall(registry, network, contract, from, BigInteger.ZERO, caller, router, ledger, call.arguments)
 
     /**
      * The step of one action, the line [write] writes, that pays or credits other accounts. Each of [others] is an action and the account it
@@ -431,6 +450,47 @@ internal class StepCall(
         network.nativeDecimals
     } else {
         registry.token(chainId, token)?.decimals
+    }
+
+    /**
+     * The router ops of one top-level call, in describe order, which the island replays to count each amount once (FS-660 POST-5 and
+     * POST-6). Kotlin chooses the ops; the island decides what each one does to the amounts. A token is numbered when it first appears, and
+     * the native coin is always number [NATIVE_ID]. An amount travels as 32 big-endian bytes, so one wider than 256 bits is refused when it
+     * is appended, and the steps show the call as unreadable. It is private to [StepCall], so no code outside the class makes a log or
+     * appends to one (FS-660 property 3).
+     */
+    private class RouterLog {
+        private val ids = hashMapOf(NATIVE_COIN to NATIVE_ID)
+        private val kinds = ArrayList<Int>()
+        private val tokens = ArrayList<Int>()
+        private val flags = ArrayList<Int>()
+        private val amounts = ByteArrayOutputStream()
+
+        /** Appends [op] on [token]: [flag] is read by [RouterOp.WRAP_ETH] only, and [amount] by the ops that take one (zero for the rest). */
+        fun append(op: RouterOp, token: String, flag: Boolean = false, amount: BigInteger = BigInteger.ZERO) {
+            kinds += op.code
+            tokens += idOf(token)
+            flags += if (flag) 1 else 0
+            amounts.write(amount.toUint256())
+        }
+
+        /** The bits of the report for [queryToken] and [queryAmount], named by [RouterReport] (islands/src/router.rs). */
+        fun report(queryToken: String, queryAmount: BigInteger = BigInteger.ZERO): Int = Islands.routerReport(
+            NATIVE_ID,
+            kinds.toIntArray(),
+            tokens.toIntArray(),
+            flags.toIntArray(),
+            amounts.toByteArray(),
+            idOf(queryToken),
+            queryAmount.toUint256(),
+        )
+
+        private fun idOf(token: String): Int = ids.getOrPut(token) { ids.size }
+
+        companion object {
+            /** The number of the native coin in every log. */
+            private const val NATIVE_ID = 0
+        }
     }
 }
 
@@ -458,59 +518,22 @@ internal enum class RouterOp(val code: Int) {
     WRAP_ETH(7),
 }
 
-/**
- * The router ops of one top-level call, in describe order, which the island replays to count each amount once (FS-660 POST-5 and
- * POST-6). Kotlin chooses the ops; the island decides what each one does to the amounts. A token is numbered when it first appears, and
- * the native coin is always number [NATIVE_ID]. An amount travels as 32 big-endian bytes, so one wider than 256 bits is refused when it is
- * appended, and the steps show the call as unreadable.
- */
-internal class RouterLog {
-    private val ids = hashMapOf(NATIVE_COIN to NATIVE_ID)
-    private val kinds = ArrayList<Int>()
-    private val tokens = ArrayList<Int>()
-    private val flags = ArrayList<Int>()
-    private val amounts = ByteArrayOutputStream()
+/** The bits of a router log's report ([StepCall.routerReport]), with the values of islands/src/router.rs. */
+internal object RouterReport {
+    /** Bit 0: the query token has an entry in the router. */
+    const val PRESENT = 1
 
-    /** Appends [op] on [token]: [flag] is read by [RouterOp.WRAP_ETH] only, and [amount] by the ops that take one (zero for the rest). */
-    fun append(op: RouterOp, token: String, flag: Boolean = false, amount: BigInteger = BigInteger.ZERO) {
-        kinds += op.code
-        tokens += idOf(token)
-        flags += if (flag) 1 else 0
-        amounts.write(amount.toUint256())
-    }
+    /** Bit 1: the query token is held as a known amount that is at least the query amount. */
+    const val KNOWN_AT_LEAST = 2
 
-    /** The bits of the report for [queryToken] and [queryAmount], named by the constants of this class (islands/src/router.rs). */
-    fun report(queryToken: String, queryAmount: BigInteger = BigInteger.ZERO): Int = Islands.routerReport(
-        NATIVE_ID,
-        kinds.toIntArray(),
-        tokens.toIntArray(),
-        flags.toIntArray(),
-        amounts.toByteArray(),
-        idOf(queryToken),
-        queryAmount.toUint256(),
-    )
+    /** Bit 2: some entry is left in the router. */
+    const val LEFTOVER = 4
 
-    private fun idOf(token: String): Int = ids.getOrPut(token) { ids.size }
+    /** Bit 3: the log needs more distinct tokens than the island holds, or a sum does not fit in 320 bits. */
+    const val OVERFLOW = 8
 
-    companion object {
-        /** Bit 0 of [report]: the query token has an entry in the router. */
-        const val PRESENT = 1
-
-        /** Bit 1 of [report]: the query token is held as a known amount that is at least the query amount. */
-        const val KNOWN_AT_LEAST = 2
-
-        /** Bit 2 of [report]: some entry is left in the router. */
-        const val LEFTOVER = 4
-
-        /** Bit 3 of [report]: the log needs more distinct tokens than the island holds, or a sum does not fit in 320 bits. */
-        const val OVERFLOW = 8
-
-        /** Bit 4 of [report]: the log is malformed. */
-        const val MALFORMED = 16
-
-        /** The number of the native coin in every log. */
-        private const val NATIVE_ID = 0
-    }
+    /** Bit 4: the log is malformed. */
+    const val MALFORMED = 16
 }
 
 /** The number of bytes in a uint256 word. */
