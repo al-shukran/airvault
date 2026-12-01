@@ -26,7 +26,7 @@ class RouterDescribeTest {
     )
 
     /** One exact-input Uniswap v3 swap of WETH to each of [outputs], which each keep their output in the router, and [value] of native coin. */
-    private fun swapsKeptInTheRouter(outputs: List<String>, value: BigInteger = BigInteger.ZERO): CallSteps {
+    private fun swapsKeptInTheRouter(outputs: List<String>, value: BigInteger = BigInteger.ZERO): ShownSteps {
         val commands = ByteArray(outputs.size) { V3_SWAP_EXACT_IN }
         val inputs = outputs.map { output -> v3ExactIn(path(WETH, output), ADDRESS_THIS) }
         return CallSteps.describe(

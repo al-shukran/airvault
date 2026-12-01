@@ -4,14 +4,14 @@
 
 ### Purpose
 
-The registry turns each approved contract call into the plain-language steps the owner reviews before signing. The steps of a call are shown only when they account for it: the call has at least one step line or warning, and every value the call decodes is read by a step or left out with a stated reason. Steps that are warnings with no line show no value, so they are not held to the second condition. The decision is the run-time check `StepLedger.verdict` in `chains/evm/signer`, which calls the island `check` in `islands/src/steps.rs` through `Islands.stepsCheck`. `CallSteps.describe` shows the call as unreadable whenever the answer is not 0.
+The registry turns each approved contract call into the plain-language steps the owner reviews before signing. The steps of a call are shown only when they account for it: the call has at least one step line or warning, and every value the call decodes is read by a step or left out with a stated reason. Steps that are warnings with no line show no value, so they are not held to the second condition. The decision is the run-time check `StepLedger.verdict` in `chains/evm/signer`, which calls the island `check` in `islands/src/steps.rs` through `Islands.stepsCheck`. `ShownSteps.of` shows the call as unreadable whenever the answer is not 0, and the review holds only a `ShownSteps`.
 
 This specification covers the four properties of issue #660 for the registry's step mapping:
 
 - Property 1, every supported call produces a review step. Proved as at least one step (a line or a warning), not exactly one.
-- Property 2, no amount, token or recipient is left out of the steps. Proved for the island's rule, that every decoded value is read or exempt, in steps that show a line. The ledger's registration and reads are tested.
+- Property 2, no amount, token or recipient is left out of the steps. Proved for the island's rule, that every decoded value is read or exempt, in steps that show a line. The ledger's registration and read marking are COMPILED (see Assumptions). Whether the step that reads a value names it in a line is tested.
 - Property 3, no amount is counted twice. Proved for the router ledger's rule in `islands/src/router.rs` (POST-5 and POST-6): each amount a step leaves in the router is added once, a later step takes out at most what is held, and what is still held is reported as leftover (LEFTOVER). The registry's router steps record their ops in `RouterLog` (`chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt`), and the island replays them. A call the island refuses (more distinct tokens than its slots, a sum beyond 320 bits, or a malformed log) is shown as unreadable. The wiring is tested by `RouterLedgerDifferentialTest`, which checks it against the held map it replaced, and by `SwapRouterStepsTest`, `UniversalRouterStepsTest`, `V4SwapStepsTest` and `StepLedgerTest`. The describers that choose the ops are in Kotlin and stay in the trusted base, and they are tested. The batch sum (`EvmReview.kt`) is the island's `sums_to`, called as `routerSumsTo`.
-- Property 4, an unsupported call is shown as unsupported rather than skipped. Proved for the island, which never accepts steps that no describer produced. The unreadable line is tested.
+- Property 4, an unsupported call is shown as unsupported rather than skipped. Proved for the island, which never accepts steps that no describer produced. The unreadable line is COMPILED (INV-1).
 
 ### State
 
@@ -33,7 +33,7 @@ This specification covers the four properties of issue #660 for the registry's s
 #### Guaranteed by Callers, Not Relied on by the Proof
 
 - `StepLedger` in `chains/evm/signer` gives each word or bytes value its own id, numbered in decode order. An array or tuple is not a value of its own. A nested decode that a describer abandons is rolled back, so its values are neither read nor counted (`StepLedger.nested`).
-- `CallSteps.describe` maps a non-zero answer to the single unreadable line, with no warnings.
+- `ShownSteps.of` maps a non-zero answer to the single unreadable line, with no warnings (INV-1).
 
 ### Postconditions
 
@@ -57,7 +57,7 @@ How these relate to issue #660:
 
 ### Invariants
 
-- INV-1: a non-zero answer shows the call as the unreadable line and no steps (`CallSteps.describe`). Tested, not proved.
+- INV-1: a non-zero answer shows the call as the unreadable line and no steps. COMPILED: the review's `Gap.Approved` holds a `ShownSteps` (`CallSteps.kt`), whose constructor is private. Only `ShownSteps.of` makes one with a describer's steps, and only when the island's step answer for the call's own ledger is 0 and its router log sets neither OVERFLOW nor MALFORMED; every other `ShownSteps` is `UNREADABLE`, the unreadable line and no steps. Bite check: constructing a `ShownSteps` outside its class does not compile, and dropping `verdict != 0` from `of` fails `StepLedgerTest.aDecodedValueThatTheStepsNeverReadIsShownAsUnreadable`.
 
 ### Verification Criteria
 
@@ -115,7 +115,7 @@ How these relate to issue #660:
 ### Assumptions
 
 - The JNI export `Java_app_airvault_core_islands_Islands_stepsCheck` in `islands/src/jni.rs` copies its three arrays with `copy_ints`, which uses `GetArrayLength` and `GetIntArrayRegion`, the JNI function table slots 171 and 203 that `keyScopeAllows` also uses. A null array is refused as not described, so the call is shown as unreadable. No proof covers the JNI layer; the JVM tests call the export.
-- `StepLedger` registers every decoded word or bytes value once, and marks it read when a step reads it through `StepValue` (`word`, `address`, `bool`, `hex` or `bytes`). An array or tuple is read through its values. This is tested, not proved (`StepLedgerTest` and the describer tests).
+- `StepLedger` registers every decoded word or bytes value once, and marks it read when a step reads it through `StepValue` (`word`, `address`, `bool`, `hex` or `bytes`). An array or tuple is read through its values. COMPILED: `StepValue` (`StepLedger.Value`) registers itself in its ledger when it is made, by an exhaustive `when` over the sealed `AbiValue`, and `StepLedger.add` is private to the ledger, so no value exists that a ledger does not hold and none is added twice. `StepCall` registers its arguments in its constructor and keeps them private, and `ShownSteps.of` asks about that call's own ledger. A value's content is private, and only `hex` and `bytes`, which mark it read, return it. Bite checks: calling `add` or reading a value's content outside the class does not compile, and a `when` that drops a kind of `AbiValue` does not compile.
 - A describer that returns steps with no line but at least one warning describes the call, and its warnings stay in the review. Its values are not held to the read rule, because no value is shown. The Kotlin tests that pin this are `CowStepsTest.aPreSignatureOfAnotherAccountsOrderIsNotAStepAndWarns`, `CowStepsTest.aRevocationIsNotReadAndWarns`, `BulkerStepsTest.aBatchWhoseActionsAndDataDifferWarnsAndShowsNoStepLine`, `UniversalRouterStepsTest.aCountMismatchWarnsAndShowsNoSteps`, `SwapRouterStepsTest.aSwapWithAPriceLimitWarnsAsUnreadable`, `SwapRouterStepsTest.aFeeWiderThanAUint24WarnsAsUnreadable` and `BatchCallerStepsTest`.
 - A decoded value may be left unread only by an exemption, and each exemption states its reason in the code:
 
@@ -142,7 +142,7 @@ How these relate to issue #660:
 The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds two entries of its own:
 
 - the JNI function table slots 171 and 203, which the JVM tests check through the export;
-- the Kotlin ledger and describers, which are tested, not proved.
+- the Kotlin describers, which choose the router ops and the wording of the steps; they are tested, not proved.
 
 ### Out of Scope
 
@@ -152,4 +152,4 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 ### Status
 
-Partly proved. POST-1 to POST-4 hold within the bounds above, and the five step harnesses report VERIFIED; POST-5 and POST-6 hold for the router ledger, within the bounds of the router harnesses in Verification Method. Property 1 is proved as at least one step, not exactly one. Property 2's rule is proved for the island, with the waiver for warnings with no line, and its registration in the ledger is tested. Property 3 is proved for the island's rule (POST-5 and POST-6); the registry's own `held` map is tested until the call sites use the island (P3-2). Property 4 is proved for the island and shown through the unreadable line, which is tested. The `kani` step of CI reruns the proofs on every change to `islands/`.
+Partly proved. POST-1 to POST-4 hold within the bounds above, and the five step harnesses report VERIFIED; POST-5 and POST-6 hold for the router ledger, within the bounds of the router harnesses in Verification Method. Property 1 is proved as at least one step, not exactly one. Property 2's rule is proved for the island, with the waiver for warnings with no line, and its registration and read marking in the ledger are COMPILED. Property 3 is proved for the island's rule (POST-5 and POST-6), and every router step records its ops in the island's log (`RouterLog`); the describers' choice of ops is tested. Property 4 is proved for the island, and the unreadable line is COMPILED (INV-1). The `kani` step of CI reruns the proofs on every change to `islands/`.

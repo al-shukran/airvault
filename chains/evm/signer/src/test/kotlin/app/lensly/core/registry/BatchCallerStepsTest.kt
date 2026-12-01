@@ -42,7 +42,7 @@ private fun stepsOf(
     params: List<DecodedParam>,
     caller: String = MULTICALL3,
     sent: BigInteger = BigInteger.ZERO,
-): CallSteps = assertNotNull(CallSteps.describe(STEP_REGISTRY, 1, contract, selector, signature, SIGNER, sent, params, caller))
+): ShownSteps = assertNotNull(CallSteps.describe(STEP_REGISTRY, 1, contract, selector, signature, SIGNER, sent, params, caller))
 
 private fun aaveWithdraw(to: String, caller: String = MULTICALL3) = stepsOf(
     AAVE_POOL,
@@ -53,7 +53,7 @@ private fun aaveWithdraw(to: String, caller: String = MULTICALL3) = stepsOf(
 )
 
 /** Asserts that no step line calls anyone "you". The warnings say "not you" by design. */
-private fun assertNamesNoYou(steps: CallSteps) {
+private fun assertNamesNoYou(steps: ShownSteps) {
     steps.lines.forEach { assertTrue(!YOU.containsMatchIn(it), it) }
 }
 

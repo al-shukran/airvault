@@ -29,7 +29,7 @@ private val EXECUTE_PARAMS = listOf(
 )
 
 /** The steps of a real [calldata] sent to [contract] by [from], decoded as the sandbox decodes an approved call. */
-private fun stepsOf(calldata: String, contract: String, from: String = SIGNER, value: BigInteger = BigInteger.ZERO): CallSteps? {
+private fun stepsOf(calldata: String, contract: String, from: String = SIGNER, value: BigInteger = BigInteger.ZERO): ShownSteps? {
     val decoded = (AbiDecoder.decode(Numeric.hexStringToByteArray(calldata), EXECUTE_PARAMS) as CallDecode.Ok).params
     return CallSteps.describe(STEP_REGISTRY, 1, contract, EXECUTE, EXECUTE_SIGNATURE, from, value, decoded)
 }
@@ -49,7 +49,7 @@ private fun stepsOfParts(
     inputs: List<ByteArray>,
     caller: String = SIGNER,
     value: BigInteger = BigInteger.ZERO,
-): CallSteps? = CallSteps.describe(
+): ShownSteps? = CallSteps.describe(
     STEP_REGISTRY,
     1,
     contract,
