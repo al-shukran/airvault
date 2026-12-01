@@ -23,8 +23,8 @@ internal object BulkerSteps {
     private const val ASCII_FROM = 0x20
     private const val ASCII_TO = 0x7e
 
-    /** One action: the layout of its data, and the steps it reads from the decoded values, or null when it does not describe them. */
-    private class Action(val layout: List<WhitelistParam>, val describe: (List<StepValue>) -> CallSteps?)
+    /** One action: the layout of its data, and the step it reads from the decoded values, or null when it does not describe them. */
+    private class Action(val layout: List<WhitelistParam>, val describe: (List<StepValue>) -> Step.Line?)
 
     private val MARKET_AND_TO_AND_ASSET_AND_AMOUNT = listOf(
         WhitelistParam("comet", "address"),
@@ -47,42 +47,34 @@ internal object BulkerSteps {
         else -> null
     }
 
-    /** The steps of [call] when it is an approved bulker invoke on mainnet, and null for any other call. */
-    fun describe(call: StepCall, selector: String, signature: String): CallSteps? {
+    /** The step of [call] when it is an approved bulker invoke on mainnet (one step per action), and null for any other call. */
+    fun describe(call: StepCall, selector: String, signature: String): Step? {
         if (call.chainId != MAINNET || call.contract != BULKER || selector != INVOKE_SELECTOR || signature != INVOKE_SIGNATURE) return null
         val names = call.items(0)
         val data = call.items(1)
         if (names.size != data.size) {
-            return CallSteps(
-                emptyList(),
-                listOf("The bulker call has ${names.size} actions and ${data.size} data items, so the bulker would revert"),
-            )
+            return Step.Unread(listOf("The bulker call has ${names.size} actions and ${data.size} data items, so the bulker would revert"))
         }
-        if (names.isEmpty()) return CallSteps(listOf("No actions: the bulker does nothing"), emptyList())
-        val lines = ArrayList<String>()
-        val warnings = ArrayList<String>()
-        val addresses = LinkedHashSet<String>()
-        names.indices.forEach { index ->
-            val word = names[index].hex()
-            val name = actionName(word)
-            val raw = data[index].bytes().toHex()
-            val action = actionFor(name, call)
-            val steps = action?.let { call.ledger.nested { readAndDescribe(it, data[index].bytes(), call) } }
-            if (steps == null) {
-                val label = name ?: "0x$word"
-                lines += if (action == null) {
-                    "Unknown bulker action $label: raw input 0x$raw"
-                } else {
-                    "Bulker action $label could not be read: raw input 0x$raw"
-                }
-                warnings += "Lensly cannot read bulker action $label. Its raw input is under Details."
-            } else {
-                lines += steps.lines
-                warnings += steps.warnings
-                addresses += steps.addresses
-            }
+        if (names.isEmpty()) return Step.Line("No actions: the bulker does nothing")
+        // One step per action: the names and data have the same count, so each data item pairs with the name at its index.
+        return Step.Batch.each(data) { index, item -> actionStep(call, names[index], item) }
+    }
+
+    /** The step of the action named by [nameValue] with data [item]: its line, or its raw input with a warning when Lensly cannot read it. */
+    private fun actionStep(call: StepCall, nameValue: StepValue, item: StepValue): Step.Line {
+        val word = nameValue.hex()
+        val name = actionName(word)
+        val raw = item.bytes().toHex()
+        val action = actionFor(name, call)
+        val step = action?.let { call.ledger.nested { readAndDescribe(it, item.bytes(), call) } }
+        if (step != null) return step
+        val label = name ?: "0x$word"
+        val line = if (action == null) {
+            "Unknown bulker action $label: raw input 0x$raw"
+        } else {
+            "Bulker action $label could not be read: raw input 0x$raw"
         }
-        return CallSteps(lines, warnings, addresses.toList())
+        return Step.Line(line, listOf("Lensly cannot read bulker action $label. Its raw input is under Details."))
     }
 
     /** The name in an action word: ASCII text, then zero bytes. Null when the word is not a name. */
@@ -94,8 +86,8 @@ internal object BulkerSteps {
         return String(name, Charsets.US_ASCII)
     }
 
-    /** The steps of one action from its data, or null when the data does not decode or the action does not describe it. */
-    private fun readAndDescribe(action: Action, input: ByteArray, call: StepCall): CallSteps? {
+    /** The step of one action from its data, or null when the data does not decode or the action does not describe it. */
+    private fun readAndDescribe(action: Action, input: ByteArray, call: StepCall): Step.Line? {
         val values = when (val decoded = AbiDecoder.decode(ByteArray(SELECTOR_BYTES) + input, action.layout)) {
             is CallDecode.Ok -> call.ledger.register(decoded.params)
             is CallDecode.Refused -> return null
@@ -103,16 +95,16 @@ internal object BulkerSteps {
         return action.describe(values)
     }
 
-    private fun supplyAsset(call: StepCall, v: List<StepValue>): CallSteps? {
+    private fun supplyAsset(call: StepCall, v: List<StepValue>): Step.Line? {
         val market = ProtocolSteps.compoundMarket(MAINNET, v[0].address()) ?: return null
         val to = v[1].address()
         val asset = v[2].address()
         val collateral = if (asset == market.base) "" else " as collateral"
         val line = "Supply ${call.amount(v[3].word(), asset)}$collateral to Compound V3 (${market.symbol}) for ${call.who(to)}"
-        return CallSteps(call.steps(line, "supplies to" to to))
+        return call.steps(line, "supplies to" to to)
     }
 
-    private fun supplyNative(call: StepCall, v: List<StepValue>): CallSteps? {
+    private fun supplyNative(call: StepCall, v: List<StepValue>): Step.Line? {
         val market = ProtocolSteps.compoundMarket(MAINNET, v[0].address()) ?: return null
         val amount = v[2].word()
         if (market.base != WETH_MAINNET) return null
@@ -124,26 +116,26 @@ internal object BulkerSteps {
         } else {
             "Supply ${call.nativeAmount(amount)} to Compound V3 (${market.symbol}) for ${call.who(to)}"
         }
-        return CallSteps(call.steps(line, "supplies to" to to))
+        return call.steps(line, "supplies to" to to)
     }
 
-    private fun withdrawNative(call: StepCall, v: List<StepValue>): CallSteps? {
+    private fun withdrawNative(call: StepCall, v: List<StepValue>): Step.Line? {
         val market = ProtocolSteps.compoundMarket(MAINNET, v[0].address()) ?: return null
         if (market.base != WETH_MAINNET) return null
         val to = v[1].address()
         val amount = v[2].word()
         val what = if (amount == ContractCall.MAX_UINT256) "all ${call.network.nativeSymbol}" else call.nativeAmount(amount)
-        return CallSteps(call.steps("Withdraw $what from Compound V3 (${market.symbol}) to ${call.who(to)}", "withdraws to" to to))
+        return call.steps("Withdraw $what from Compound V3 (${market.symbol}) to ${call.who(to)}", "withdraws to" to to)
     }
 
     /** A withdrawal of any asset the market holds, from the caller's balance to [to]. A market it does not know is not described. */
-    private fun withdrawAsset(call: StepCall, v: List<StepValue>): CallSteps? {
+    private fun withdrawAsset(call: StepCall, v: List<StepValue>): Step.Line? {
         val market = ProtocolSteps.compoundMarket(MAINNET, v[0].address()) ?: return null
         val to = v[1].address()
         val asset = v[2].address()
         val amount = v[3].word()
         val collateral = if (asset == market.base) "" else " collateral"
         val what = if (amount == ContractCall.MAX_UINT256) "all ${call.symbolOf(asset)}" else call.amount(amount, asset)
-        return CallSteps(call.steps("Withdraw $what$collateral from Compound V3 (${market.symbol}) to ${call.who(to)}", "withdraws to" to to))
+        return call.steps("Withdraw $what$collateral from Compound V3 (${market.symbol}) to ${call.who(to)}", "withdraws to" to to)
     }
 }

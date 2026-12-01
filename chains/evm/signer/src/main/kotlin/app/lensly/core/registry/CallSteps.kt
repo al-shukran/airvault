@@ -88,7 +88,7 @@ class CallSteps internal constructor(internal val step: Step) {
                 UniversalRouterSteps.describe(call, selector.lowercase(), signature)
                     ?: SwapRouterSteps.describe(call, selector.lowercase(), signature)?.let(::CallSteps)
                     ?: ProtocolSteps.describe(call, selector.lowercase(), signature)
-                    ?: BulkerSteps.describe(call, selector.lowercase(), signature)
+                    ?: BulkerSteps.describe(call, selector.lowercase(), signature)?.let(::CallSteps)
                     ?: CowSteps.describe(call, selector.lowercase(), signature)
             } catch (e: RuntimeException) {
                 null
