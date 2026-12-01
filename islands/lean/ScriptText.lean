@@ -1,9 +1,9 @@
 /-!
 # FS-656 L1: the Bitcoin script text reads back to the signed script
 
-`scriptText` (`chains/bitcoin/signer/.../BitcoinReview.kt`) shows the script of an output that pays no address. A script that is
-exactly `OP_RETURN` followed by one canonical push shows `OP_RETURN ` and the hex text of the pushed data, then the data in brackets
-when every byte is printable ASCII. Any other script shows the hex text of all its bytes, with no prefix.
+`scriptText` (`chains/bitcoin/signer/.../BitcoinReview.kt`) shows the script of an output that is not shown as an address
+(`BtcOutputScript.Raw`). A script that is exactly `OP_RETURN` followed by one canonical push shows `OP_RETURN ` and the hex text of
+the pushed data, then the data in brackets when every byte is printable ASCII. Any other script shows the hex text of all its bytes, with no prefix.
 
 This file proves that a reader who reads that text the way it is written gets back exactly the signed script (`read_scriptText`), and
 that no two different scripts show the same text (`scriptText_injective`). `opReturn_not_hex` says the hex form never starts with
@@ -188,7 +188,11 @@ def transcribed : List (String × String) := [
 "#),
   ("../chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BitcoinReview.kt", r#"private const val OP_RETURN_OPCODE: Byte = 0x6a
 "#),
-  ("../chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BitcoinReview.kt", r#"    if (address == null) return ReviewRow("Script", DisplayValue.Text(scriptText(field.script.toByteArray())), outputField(output.index, "script"))
+  ("../chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BitcoinReview.kt", r#"private fun scriptRow(field: BtcSignedField.OutputScript, output: BtcReviewOutput, chain: ChainId): ReviewRow = when (val paid = field.paid) {
+    is BtcOutputScript.Raw -> ReviewRow("Script", DisplayValue.Text(scriptText(paid.script.toByteArray())), outputField(output.index, "script"))
+    is BtcOutputScript.Paid -> ReviewRow(
+        "Address",
+        DisplayValue.Address(chain, paid.address),
 "#)]
 
 /- Fails the check when a Kotlin file no longer contains, verbatim, the lines proved above: a change to any of them must change its

@@ -126,7 +126,7 @@ class ShownSteps private constructor(steps: CallSteps, unshown: List<String>, de
                 warningCount = steps?.let { it.warnings.size + it.unreadCommands.size } ?: 0,
                 shown = steps?.shown.orEmpty(),
             )
-            val report = call.router.report(NATIVE_COIN)
+            val report = call.routerReport()
             val refused = (report and (RouterLog.OVERFLOW or RouterLog.MALFORMED)) != 0
             if (steps == null || verdict != 0 || refused) return UNREADABLE
             return ShownSteps(
