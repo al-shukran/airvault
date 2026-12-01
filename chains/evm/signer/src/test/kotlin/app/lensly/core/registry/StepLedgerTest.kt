@@ -475,14 +475,23 @@ class StepLedgerTest {
         val (first, second) = ledger.register(listOf(param("a", "address", address(aavePool)), param("b", "address", address(aavePool))))
         val warned = line {
             text("a step")
-            warningShowing(listOf(first, second), Display.ShortAddress) { "The hook at $it runs" }
+            warningShowing(listOf(first, second), Display.FullAddress) { "The hook at $it runs" }
         }
 
-        assertEquals(listOf("The hook at ${shortAddress(aavePool)} runs"), warned.warnings)
+        assertEquals(listOf("The hook at 0x8787 0Bca 3F3f D633 5C3F 4ce8 392D 6935 0B4f A4E2 runs"), warned.warnings)
         assertEquals(StepsVerdict.Shown, ledger.verdict(described = true, lineCount = 1, warningCount = 1, shown = CallSteps(warned).shown))
         // A warning shows one text, so it holds values of that one text, and it must hold that text.
         val other = ledger.register(listOf(param("c", "address", address(SIGNER)))).single()
-        assertFailsWith<IllegalArgumentException> { line { warningShowing(listOf(first, other), Display.ShortAddress) { "The hook at $it runs" } } }
-        assertFailsWith<IllegalArgumentException> { line { warningShowing(listOf(first), Display.ShortAddress) { "A hook runs" } } }
+        assertFailsWith<IllegalArgumentException> { line { warningShowing(listOf(first, other), Display.FullAddress) { "The hook at $it runs" } } }
+        assertFailsWith<IllegalArgumentException> { line { warningShowing(listOf(first), Display.FullAddress) { "A hook runs" } } }
+        // Two addresses whose short forms are one text are two texts in full, so one warning never counts both as shown.
+        val (hook, lookalike) = ledger.register(
+            listOf(
+                param("d", "address", address("0x1111111100000000000000000000000022222222")),
+                param("e", "address", address("0x11111111ffffffffffffffffffffffff22222222")),
+            ),
+        )
+        assertEquals(shortAddress(hook.peekAddress()), shortAddress(lookalike.peekAddress()))
+        assertFailsWith<IllegalArgumentException> { line { warningShowing(listOf(hook, lookalike), Display.FullAddress) { "The hook at $it runs" } } }
     }
 }

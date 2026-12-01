@@ -1,5 +1,5 @@
 /-!
-# FS-656-P2: the date text of a typed-data review row
+# FS-656-P2: the date text of a typed-data review row and of a #660 step
 
 `dateText` (`core/model/src/main/kotlin/app/airvault/core/model/Review.kt`) writes a typed-data deadline or expiry, a number of seconds
 since the epoch, as its UTC date and time to the second, such as "17 Mar 2030, 17:46:40 UTC", or as "N (not a date)" when the JDK
@@ -16,12 +16,18 @@ integer (a `BigInteger`), that:
 * a reader gets the integer back from the fallback (`readback_fallback`) and refuses the date text, which ends in "UTC" and not in
   "(not a date)" (`date_not_read`).
 
+`untilText` (`chains/evm/signer/.../registry/StepCall.kt`), the deadline and expiry text of the #660 steps, has the same properties with
+its own pattern, `UNTIL` (`until_date_branch`, `until_fallback_branch`, `until_shape`, `until_forms_prefix_disjoint`,
+`until_readback_fallback`, `until_date_not_read`).
+
 Trusted base: the JDK. `DateTimeFormatter.ofPattern` reads the pattern the way `segments` spells it (a run of one letter is a field,
 quoted text and other characters are written as they are), and `format` writes field `letter` of width `width` of the instant `t` as
 `field t letter width`. The only properties of `field` the proofs use (`Fields`) are that the day `d` is one or more decimal digits and
-that the month `MMM` (Locale.ENGLISH) starts with a capital letter. That each field holds the right value is the JDK's. So is
-`LocalDateTime.MAX` = +999999999-12-31T23:59:59.999999999, from which `lastDateSecond_is_max` computes `lastDateSecond`; the fixtures
-in `DateTextTest.kt` check the JDK formats that second and falls back at the next. `dec` is `BigInteger.toString()` of a number that is
+that the month `MMM` (Locale.ENGLISH) starts with a capital letter, and of `UNTIL`'s fields (`UntilFields`) that the year is one or more
+digits, with or without "+" in front. The values of the fields (which day, month, year, hour, minute and second the text shows for an
+instant) are TRUSTED to the JDK and not proved: no theorem here reads a date back. `LocalDateTime.MAX` =
++999999999-12-31T23:59:59.999999999 is the JDK's too, and `lastDateSecond_is_max` computes `lastDateSecond` from it; the fixtures in
+`DateTextTest.kt` and `StepCallTest.kt` check the JDK formats that second and falls back at the next. `dec` is `BigInteger.toString()` of a number that is
 not negative, as in `Amounts.lean`, and its digit lemmas are the same as there.
 The last command of this file reads the Kotlin file and fails if it no longer contains the transcribed lines verbatim; the pattern, the
 fallback text and the bound in those lines are built from the definitions the proofs use.
@@ -293,9 +299,113 @@ theorem date_not_read (field : Nat → Char → Nat → List Char) (z : Int) (hz
   rw [date_branch field z hz, date_shape]
   simp [readNotADate, notADate, List.isPrefixOf]
 
+/-! ## `untilText`: the deadline text of a #660 step
+
+`untilText(seconds)` (`chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt`) writes a step's deadline or expiry the
+same way with another pattern, `UNTIL`, such as "2027-01-15 08:00:59 UTC", or "N (not a date)" with the same bound and fallback text.
+The year of `UNTIL` is `yyyy`, which the JDK writes as four or more digits, with "+" in front after year 9999 ("+999999999-12-31
+23:59:59 UTC"). The only property of its fields the proofs use (`UntilFields`) is that: the year is one or more decimal digits, with or
+without "+" in front. `UNTIL` has no locale; its fields are all numbers, which the JDK writes in ASCII digits for every locale. -/
+
+/-- The pattern of `UNTIL`, part by part: year, month, day, hour, minute, second, then " UTC". -/
+def untilSegments : List Seg :=
+  [.field 'y' 4, .text ['-'], .field 'M' 2, .text ['-'], .field 'd' 2, .text [' '], .field 'H' 2, .text [':'], .field 'm' 2,
+    .text [':'], .field 's' 2, .text [' '], .text ['U', 'T', 'C']]
+
+/-- The pattern string `UNTIL` is made from; the pin below checks that `StepCall.kt` passes exactly this string. -/
+def untilPattern : String := String.ofList (untilSegments.flatMap Seg.spell)
+
+/-- The trusted property of the JDK's `yyyy`: one or more decimal digits, with or without "+" in front. -/
+def UntilFields (field : Nat → Char → Nat → List Char) : Prop :=
+  ∀ t, ∃ p D, field t 'y' 4 = p ++ D ∧ (p = [] ∨ p = ['+']) ∧ D ≠ [] ∧ isDigitText D = true
+
+/-- `untilText(seconds)`: the fallback below zero or after `lastDateSecond`, and the `UNTIL` text of the instant otherwise. -/
+def untilText (field : Nat → Char → Nat → List Char) (z : Int) : List Char :=
+  if z < 0 ∨ (lastDateSecond : Int) < z then intText z ++ notADate else formatAt field z.toNat untilSegments
+
+/-- Every second from 0 to `lastDateSecond` shows the `UNTIL` text of its instant. -/
+theorem until_date_branch (field : Nat → Char → Nat → List Char) (z : Int) (hz : 0 ≤ z ∧ z ≤ (lastDateSecond : Int)) :
+    untilText field z = formatAt field z.toNat untilSegments := by
+  have h : (z < 0 ∨ (lastDateSecond : Int) < z) = False := eq_false (by omega)
+  rw [untilText, ite_eq_right_of_eq_false _ _ h]
+
+/-- Every other integer shows itself and " (not a date)". -/
+theorem until_fallback_branch (field : Nat → Char → Nat → List Char) (z : Int) (hz : z < 0 ∨ (lastDateSecond : Int) < z) :
+    untilText field z = intText z ++ notADate := by
+  rw [untilText, ite_eq_left_of_eq_true _ _ (eq_true hz)]
+
+/-- The `UNTIL` text is the year, month, day, hour, minute and second of the instant, then " UTC": it shows the second. -/
+theorem until_shape (field : Nat → Char → Nat → List Char) (t : Nat) :
+    formatAt field t untilSegments =
+      field t 'y' 4 ++ '-' :: (field t 'M' 2 ++ '-' :: (field t 'd' 2 ++ ' ' :: (field t 'H' 2 ++ ':' ::
+        (field t 'm' 2 ++ ':' :: (field t 's' 2 ++ [' ', 'U', 'T', 'C']))))) := by
+  simp [formatAt, untilSegments]
+
+/-- Two texts whose first characters differ are not prefixes of each other. -/
+theorem head_ne_not_prefix {a b : Char} {r s : List Char} (h : a ≠ b) :
+    ¬ List.IsPrefix (a :: r) (b :: s) ∧ ¬ List.IsPrefix (b :: s) (a :: r) :=
+  ⟨fun hp => h (List.cons_prefix_cons.mp hp).1, fun hp => h (List.cons_prefix_cons.mp hp).1.symm⟩
+
+/-- The text of the date form is never a prefix of the fallback's, nor the fallback's of the date's. A year with "+" starts with "+",
+which a fallback never does. A year without it is digits then "-", and a fallback is "-" then digits, or digits then " ". -/
+theorem until_forms_prefix_disjoint (field : Nat → Char → Nat → List Char) (hf : UntilFields field) (z w : Int)
+    (hz : 0 ≤ z ∧ z ≤ (lastDateSecond : Int)) (hw : w < 0 ∨ (lastDateSecond : Int) < w) :
+    ¬ List.IsPrefix (untilText field z) (untilText field w) ∧ ¬ List.IsPrefix (untilText field w) (untilText field z) := by
+  obtain ⟨p, D, hy, hp, hD, hdig⟩ := hf z.toNat
+  rw [until_date_branch field z hz, until_shape, hy, until_fallback_branch field w hw, intText]
+  generalize field z.toNat 'M' 2 ++ _ = rest
+  have hdec := dec_isDigitText w.natAbs
+  cases hdw : dec w.natAbs with
+  | nil => exact absurd hdw (dec_ne_nil _)
+  | cons e E =>
+    rw [hdw] at hdec
+    have he : ¬ (48 ≤ e.toNat ∧ e.toNat ≤ 57) → False := by
+      intro hne
+      simp only [isDigitText, List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at hdec
+      exact hne hdec.1
+    rcases hp with rfl | rfl
+    · cases D with
+      | nil => exact absurd rfl hD
+      | cons d D' =>
+        have hd : 48 ≤ d.toNat ∧ d.toNat ≤ 57 := by
+          simp only [isDigitText, List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at hdig
+          exact hdig.1
+        by_cases hneg : w < 0
+        · rw [ite_eq_left_of_eq_true _ _ (eq_true hneg)]
+          simp only [List.nil_append, List.cons_append]
+          exact head_ne_not_prefix (fun h => by subst h; exact absurd hd (by decide))
+        · rw [ite_eq_right_of_eq_false _ _ (eq_false hneg)]
+          have hfall : (e :: E) ++ notADate = (e :: E) ++ ' ' :: notADate.drop 1 := rfl
+          rw [hfall, List.nil_append]
+          constructor
+          · intro hpre
+            exact absurd (digits_then_prefix _ _ _ _ '-' ' ' hdig hdec (by decide) (by decide) hpre).1 (by decide)
+          · intro hpre
+            exact absurd (digits_then_prefix _ _ _ _ ' ' '-' hdec hdig (by decide) (by decide) hpre).1 (by decide)
+    · by_cases hneg : w < 0
+      · rw [ite_eq_left_of_eq_true _ _ (eq_true hneg)]
+        simp only [List.cons_append]
+        exact head_ne_not_prefix (by decide)
+      · rw [ite_eq_right_of_eq_false _ _ (eq_false hneg)]
+        simp only [List.cons_append]
+        exact head_ne_not_prefix (fun h => he (by subst h; decide))
+
+/-- The reader gets every fallback's integer back, so two fallbacks never show the same text. -/
+theorem until_readback_fallback (field : Nat → Char → Nat → List Char) (w : Int) (hw : w < 0 ∨ (lastDateSecond : Int) < w) :
+    readNotADate (untilText field w) = some w := by
+  rw [until_fallback_branch field w hw, ← fallback_branch field w hw]
+  exact readback_fallback field w hw
+
+/-- The reader refuses the `UNTIL` text: it ends in " UTC", not in " (not a date)", so a date is never read as a number. -/
+theorem until_date_not_read (field : Nat → Char → Nat → List Char) (z : Int) (hz : 0 ≤ z ∧ z ≤ (lastDateSecond : Int)) :
+    readNotADate (untilText field z) = none := by
+  rw [until_date_branch field z hz, until_shape]
+  simp [readNotADate, notADate, List.isPrefixOf]
+
 /-! ## The Kotlin the definitions above transcribe -/
 
-/-- `Review.kt`, and the lines of it that the definitions above transcribe. Its pattern, fallback text and bound are the ones above. -/
+/-- `Review.kt` and `StepCall.kt`, and the lines of them that the definitions above transcribe. Their patterns, fallback text and bound
+are the ones above. -/
 def transcribed : List (String × String) := [
   ("../core/model/src/main/kotlin/app/airvault/core/model/Review.kt",
     "private val LAST_DATE_SECOND: BigInteger = BigInteger.valueOf(LocalDateTime.MAX.toEpochSecond(ZoneOffset.UTC))
@@ -305,10 +415,21 @@ private val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern(\"" ++ pattern
     "fun dateText(seconds: BigInteger): String =
     if (seconds.signum() < 0 || seconds > LAST_DATE_SECOND) \"$seconds" ++ String.ofList notADate ++ "\"
     else DATE.format(Instant.ofEpochSecond(seconds.toLong()))
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt",
+    "private val UNTIL: DateTimeFormatter = DateTimeFormatter.ofPattern(\"" ++ untilPattern ++ "\").withZone(ZoneOffset.UTC)
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt",
+    "private val LAST_DATE_SECOND: BigInteger = BigInteger.valueOf(LocalDateTime.MAX.toEpochSecond(ZoneOffset.UTC))
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt",
+    "internal fun untilText(seconds: BigInteger): String =
+    if (seconds.signum() < 0 || seconds > LAST_DATE_SECOND) \"$seconds" ++ String.ofList notADate ++ "\"
+    else UNTIL.format(Instant.ofEpochSecond(seconds.toLong()))
 ")]
 
-/- Fails the check when `Review.kt` no longer contains, verbatim, the lines proved above: a change to one of them must change its
-transcription here, and then its proof must still go through. -/
+/- Fails the check when `Review.kt` or `StepCall.kt` no longer contains, verbatim, the lines proved above: a change to one of them must
+change its transcription here, and then its proof must still go through. -/
 #eval show IO Unit from do
   for (file, kotlin) in transcribed do
     let source ← IO.FS.readFile file

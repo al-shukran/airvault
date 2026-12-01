@@ -36,6 +36,9 @@ internal const val WETH_MAINNET = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"
 /** [address] for a sentence: its EIP-55 checksum as the first two and last two groups of 4, as the summary shows it. The full value is under Details. */
 internal fun shortAddress(address: String): String = AddressGroups.ends(Keys.toChecksumAddress(address))
 
+/** [address] in full for a sentence: its EIP-55 checksum in all ten groups of 4, as an address row shows it. */
+internal fun fullAddress(address: String): String = AddressGroups.group(Keys.toChecksumAddress(address))
+
 /** What a review calls the batch contract [address]: "Multicall3" for the real one, and its short address for any other, which must never wear a well-known name. */
 internal fun batchName(address: String): String =
     if (address.equals(MULTICALL3_ADDRESS, ignoreCase = true)) "Multicall3" else shortAddress(address)

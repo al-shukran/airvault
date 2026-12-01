@@ -53,9 +53,15 @@ internal sealed interface Display {
         override fun text(value: StepValue): String = call.who(value.peekAddress())
     }
 
-    /** An address as its short form, the first two and last two groups of 4 (see [shortAddress]). */
-    object ShortAddress : Display {
-        override fun text(value: StepValue): String = shortAddress(value.peekAddress())
+    /**
+     * A display whose text differs for every value it writes, so the text identifies its value: two values never share one text. A
+     * warning that counts values as shown takes only these (see [Step.Line.Builder.warningShowing]).
+     */
+    sealed interface Identifying : Display
+
+    /** An address in full, its EIP-55 checksum in groups of 4, as an address row shows it (see [fullAddress]). */
+    object FullAddress : Identifying {
+        override fun text(value: StepValue): String = fullAddress(value.peekAddress())
     }
 
     /**

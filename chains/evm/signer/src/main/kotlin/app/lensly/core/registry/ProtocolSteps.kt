@@ -318,7 +318,7 @@ internal object ProtocolSteps {
                     referral.unshownAsDefault(Default.LIDO_REFERRAL_NONE, c)
                 } else {
                     text(" (referral ")
-                    shown(referral, Display.ShortAddress)
+                    shown(referral, Display.FullAddress)
                     text(")")
                 }
             }
