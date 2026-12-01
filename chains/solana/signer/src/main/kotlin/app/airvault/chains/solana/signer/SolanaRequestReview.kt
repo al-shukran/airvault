@@ -312,6 +312,12 @@ object SolanaRequestCheck {
     /** The reason for an off-chain message that does not name the requesting account as a signer. */
     const val SIGNER_NOT_NAMED = "This message does not name this account as a signer."
 
+    /**
+     * The reason for an off-chain message that names the requesting account, but not as its first signer, or names it again later. The
+     * review shows this account as the signer and the rest of the list as other signers, so it could not show that position.
+     */
+    const val SIGNER_NOT_FIRST = "This message must name this account as its first signer, and only once."
+
     /** The reason for an origin with a character Lensly cannot show. The review shows the origin as the wallet's claim, so it must read. */
     const val UNREADABLE_ORIGIN = "The request names an origin with a character Lensly cannot show."
 
@@ -333,8 +339,8 @@ object SolanaRequestCheck {
      * transaction that sets its compute limit or price more than once is refused, and so is one that sends SOL or tokens to an account
      * from an address lookup table. A transaction that calls a program Lensly does not read is refused when [unknownCalls] is REFUSE, and
      * reviewed under an error-level warning when it is WARN, which is the default. A message is refused unless it is a Solana off-chain
-     * message that names account N as a signer, and bytes that decode as a transaction are refused as a message whatever their format. A
-     * request whose origin holds a character Lensly cannot show is refused first.
+     * message that names account N as its first signer and nowhere else, and bytes that decode as a transaction are refused as a message
+     * whatever their format. A request whose origin holds a character Lensly cannot show is refused first.
      */
     fun check(
         request: SolSignRequest,
@@ -483,8 +489,9 @@ object SolanaRequestCheck {
     }
 
     /**
-     * A message is signed only in the off-chain format, and only for an account it names as a signer. Bytes that decode as a transaction
-     * are refused whatever their format, so a signature Lensly makes over a message is never a transaction signature.
+     * A message is signed only in the off-chain format, and only for an account it names as its first signer and nowhere else; the island
+     * decides that (islands/src/solana_offchain.rs). Bytes that decode as a transaction are refused whatever their format, so a signature
+     * Lensly makes over a message is never a transaction signature.
      */
     private fun messageToSign(
         signData: SignData.Message,
@@ -500,7 +507,9 @@ object SolanaRequestCheck {
             is SolanaOffchainMessage.Result.Ok -> parsed.message
             is SolanaOffchainMessage.Result.Rejected -> return Result.Refused(parsed.reason)
         }
-        if (offchain.signers.none { it.contentEquals(signer) }) return Result.Refused(SIGNER_NOT_NAMED)
+        val reasons = Islands.solanaOffchainSigners(signer, offchain.signers.fold(ByteArray(0), ByteArray::plus))
+        if (reasons and Islands.OFFCHAIN_NOT_NAMED != 0) return Result.Refused(SIGNER_NOT_NAMED)
+        if (reasons != Islands.ACCEPT) return Result.Refused(SIGNER_NOT_FIRST)
         return Result.Ok(
             SolanaRequestReview(
                 signType = SolSignType.MESSAGE,
