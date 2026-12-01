@@ -17,4 +17,14 @@ class StepCallTest {
 
         assertEquals("$huge (not a date)", untilText(huge))
     }
+
+    @Test
+    fun theLastSecondTheFormatterWritesIsShownAsADate() {
+        assertEquals("+999999999-12-31 23:59 UTC", untilText(BigInteger.valueOf(31_556_889_832_780_799L)))
+    }
+
+    @Test
+    fun aSecondPastTheFormatterRangeIsShownAsTheRawNumberNotAsAnError() {
+        assertEquals("31556889832780800 (not a date)", untilText(BigInteger.valueOf(31_556_889_832_780_800L)))
+    }
 }
