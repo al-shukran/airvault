@@ -29,6 +29,9 @@ internal sealed interface Step {
 
     /** A batch: exactly one step per item of the decoded list it reads. Only [each] makes one. */
     class Batch private constructor(val items: List<Step>) : Step {
+        /** This batch with [transform] applied to each item's step, so it still has exactly one step per item. */
+        fun map(transform: (Step) -> Step): Batch = Batch(items.map(transform))
+
         companion object {
             fun each(values: List<StepValue>, describe: (Int, StepValue) -> Step): Batch = Batch(values.mapIndexed(describe))
 

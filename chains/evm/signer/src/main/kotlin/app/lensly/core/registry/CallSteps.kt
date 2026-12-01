@@ -85,7 +85,7 @@ class CallSteps internal constructor(internal val step: Step) {
                 null
             } ?: return ShownSteps.UNREADABLE
             val steps = try {
-                UniversalRouterSteps.describe(call, selector.lowercase(), signature)
+                UniversalRouterSteps.describe(call, selector.lowercase(), signature)?.let(::CallSteps)
                     ?: SwapRouterSteps.describe(call, selector.lowercase(), signature)?.let(::CallSteps)
                     ?: ProtocolSteps.describe(call, selector.lowercase(), signature)
                     ?: BulkerSteps.describe(call, selector.lowercase(), signature)

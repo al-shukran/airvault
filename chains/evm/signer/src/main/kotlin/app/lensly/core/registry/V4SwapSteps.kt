@@ -59,7 +59,7 @@ internal object V4SwapSteps {
     private val INPUT = params("actions" to "bytes", "params" to "bytes[]")
 
     /** One action: the layout its params decode with, and the steps it reads from them, or null when they cannot be read. */
-    private class Action(val layout: List<WhitelistParam>, val describe: (StepCall, List<StepValue>) -> CallSteps?)
+    private class Action(val layout: List<WhitelistParam>, val describe: (StepCall, List<StepValue>) -> Step?)
 
     private val ACTIONS: Map<Int, Action> = mapOf(
         0x06 to Action(params("params" to SINGLE)) { c, v -> singlePool(c, v, exactIn = true) },
@@ -74,25 +74,18 @@ internal object V4SwapSteps {
     )
 
     /** The steps of a V4_SWAP [input], one per action, or null when the input or any of its actions cannot be read. */
-    fun describe(input: ByteArray, call: StepCall): CallSteps? {
+    fun describe(input: ByteArray, call: StepCall): Step? {
         val values = read(input, call, INPUT) ?: return null
         val actions = values[0].bytes()
         val params = values[1].items()
         if (actions.size > MAX_ACTIONS || actions.size != params.size) return null
-        if (actions.isEmpty()) return CallSteps(listOf("No actions: the router does nothing"), emptyList())
-        val lines = ArrayList<String>()
-        val warnings = ArrayList<String>()
-        val addresses = ArrayList<String>()
-        actions.indices.forEach { index ->
-            val steps = action(actions[index].toInt() and 0xff, params[index].bytes(), call) ?: return null
-            lines += steps.lines
-            warnings += steps.warnings
-            addresses += steps.addresses
-        }
-        return CallSteps(lines, warnings, addresses.distinct())
+        if (actions.isEmpty()) return Step.Line("No actions: the router does nothing")
+        // Every action is read before the batch is made, so one action Lensly cannot read makes the whole command unreadable.
+        val steps = params.mapIndexed { index, param -> action(actions[index].toInt() and 0xff, param.bytes(), call) ?: return null }
+        return Step.Batch.each(params) { index, _ -> steps[index] }
     }
 
-    private fun action(id: Int, input: ByteArray, call: StepCall): CallSteps? {
+    private fun action(id: Int, input: ByteArray, call: StepCall): Step? {
         val known = ACTIONS[id] ?: return null
         val values = read(input, call, known.layout) ?: return null
         return known.describe(call, values)
@@ -108,7 +101,7 @@ internal object V4SwapSteps {
      * A swap through one pool, whose struct is (poolKey, zeroForOne, amount, limit, hookData). The pool key must be ordered as the pool
      * manager orders it, and its fee must be a static one, so a pool that cannot exist is not read.
      */
-    private fun singlePool(c: StepCall, v: List<StepValue>, exactIn: Boolean): CallSteps? {
+    private fun singlePool(c: StepCall, v: List<StepValue>, exactIn: Boolean): Step? {
         val s = v[0].items()
         val key = s[0].items()
         val currency0 = key[0].address()
@@ -126,7 +119,7 @@ internal object V4SwapSteps {
      * A swap through a path of pools, whose struct is (currency, path, amount, limit). An exact input starts at its currency, and each
      * pool is the hop to its intermediate currency. An exact output ends at its currency, and the path lists the input of each pool first.
      */
-    private fun path(c: StepCall, v: List<StepValue>, exactIn: Boolean): CallSteps? {
+    private fun path(c: StepCall, v: List<StepValue>, exactIn: Boolean): Step? {
         val s = v[0].items()
         val hops = s[1].items().map { it.items() }
         if (hops.isEmpty() || hops.size > MAX_HOPS || hops.any { it[1].word() > MAX_LP_FEE }) return null
@@ -144,7 +137,7 @@ internal object V4SwapSteps {
      * One swap as the signer reads it: an exact input spends its amount for at least its minimum, and an exact output buys its amount for
      * at most its maximum. A zero amount is the router's whole credit for an exact input, and its whole debt for an exact output.
      */
-    private fun trade(c: StepCall, route: Route, hooks: List<String>, amount: BigInteger, limit: BigInteger, exactIn: Boolean): CallSteps {
+    private fun trade(c: StepCall, route: Route, hooks: List<String>, amount: BigInteger, limit: BigInteger, exactIn: Boolean): Step {
         val tokenIn = route.tokens.first()
         val tokenOut = route.tokens.last()
         val sentence = if (exactIn) {
@@ -162,7 +155,7 @@ internal object V4SwapSteps {
         if (tokenIn == NATIVE_COIN) {
             if (exactIn && amount.signum() != 0) c.spendFromRouter(NATIVE_COIN, amount) else c.spendUnknownFromRouter(NATIVE_COIN)
         }
-        return CallSteps(listOf("$sentence ${viaV4(c, route)}"), hookWarnings(hooks))
+        return Step.Line("$sentence ${viaV4(c, route)}", hookWarnings(hooks))
     }
 
     /** The route as the Uniswap v3 steps name one: "via Uniswap v4 (0.3%)" for one pool, and each pool in trade order for more. */
@@ -182,7 +175,7 @@ internal object V4SwapSteps {
      * Pays a stated amount, or the router's whole debt when zero, to the pool manager. The payer is the signer or the router, and a native
      * coin is paid from the router's own balance, so it names no payer.
      */
-    private fun settle(c: StepCall, v: List<StepValue>): CallSteps {
+    private fun settle(c: StepCall, v: List<StepValue>): Step {
         val currency = v[0].address()
         val amount = v[1].word()
         val what = when (amount) {
@@ -203,42 +196,42 @@ internal object V4SwapSteps {
         } else if (v[2].word() != BigInteger.ONE) {
             if (amount == CONTRACT_BALANCE) c.emptyRouterOf(currency) else c.spendFromRouter(currency, amount)
         }
-        return CallSteps(listOf("Pay $what$payer to $V4"), emptyList())
+        return Step.Line("Pay $what$payer to $V4")
     }
 
     /**
      * Pays the whole debt of [currency], which must not exceed the stated maximum. The signer pays an ERC-20, and a native coin comes
      * from the router.
      */
-    private fun settleAll(c: StepCall, v: List<StepValue>): CallSteps {
+    private fun settleAll(c: StepCall, v: List<StepValue>): Step {
         val currency = v[0].address()
         val maximum = v[1].word()
         val limit = if (maximum == MAX_UINT256) " (no limit)" else " (at most ${c.amount(maximum, currency)})"
         val payer = if (currency == NATIVE_COIN) "" else " from ${c.callerName}"
-        return CallSteps(listOf("Pay all ${c.symbolOf(currency)} the router owes$payer to $V4$limit"), emptyList())
+        return Step.Line("Pay all ${c.symbolOf(currency)} the router owes$payer to $V4$limit")
     }
 
     /** Takes a stated amount, or the router's whole credit when zero, from the pool manager to [recipient]. */
-    private fun take(c: StepCall, v: List<StepValue>): CallSteps {
+    private fun take(c: StepCall, v: List<StepValue>): Step {
         val currency = v[0].address()
         val recipient = v[1].address()
         val amount = v[2].word()
         val what = if (amount.signum() == 0) "all ${c.symbolOf(currency)} owed to the router" else c.amount(amount, currency)
         c.keepInRouter(currency, recipient)
-        return CallSteps(c.paying("Take $what from $V4 to ${c.recipientName(recipient)}", TAKES, recipient))
+        return c.paying("Take $what from $V4 to ${c.recipientName(recipient)}", TAKES, recipient)
     }
 
     /** Takes the whole credit of [currency] to the signer, which must be at least the stated minimum. */
-    private fun takeAll(c: StepCall, v: List<StepValue>): CallSteps {
+    private fun takeAll(c: StepCall, v: List<StepValue>): Step {
         val currency = v[0].address()
         val minimum = v[1].word()
         val least = if (minimum.signum() == 0) "" else " (at least ${c.amount(minimum, currency)})"
         val line = "Take all ${c.symbolOf(currency)} owed to the router from $V4 to ${c.callerName}$least"
-        return CallSteps(c.paying(line, TAKES, MSG_SENDER))
+        return c.paying(line, TAKES, MSG_SENDER)
     }
 
     /** Takes a share, in basis points, of the whole credit of [currency] to [recipient]. A share above the whole is not read. */
-    private fun takePortion(c: StepCall, v: List<StepValue>): CallSteps? {
+    private fun takePortion(c: StepCall, v: List<StepValue>): Step? {
         val currency = v[0].address()
         val recipient = v[1].address()
         val bips = v[2].word()
@@ -246,7 +239,7 @@ internal object V4SwapSteps {
         val share = percentOf(bips)
         val line = "Take $share of all ${c.symbolOf(currency)} owed to the router from $V4 to ${c.recipientName(recipient)}"
         c.keepInRouter(currency, recipient)
-        return CallSteps(c.paying(line, "sends part of the swap output to", recipient))
+        return c.paying(line, "sends part of the swap output to", recipient)
     }
 
     /** The named fields of a call, in the order its layout lists them. */

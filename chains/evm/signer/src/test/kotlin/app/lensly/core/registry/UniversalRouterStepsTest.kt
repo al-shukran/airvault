@@ -262,6 +262,23 @@ class UniversalRouterStepsTest {
     }
 
     @Test
+    fun theAllowRevertFlagIsSaidOnEveryApprovalOfABatchPermit() {
+        // 0x83 is PERMIT2_PERMIT_BATCH with the allow-revert flag: ((details[], spender, sigDeadline), signature) with two details.
+        val detail = { amount: Long, nonce: Long ->
+            abiAddressWord(USDC) + abiWord(BigInteger.valueOf(amount)) + abiWord(BigInteger.valueOf(1_800_000_000L)) + abiWord(BigInteger.valueOf(nonce))
+        }
+        val input = abiWord(BigInteger.valueOf(2L * ABI_WORD)) + abiWord(BigInteger.valueOf(14L * ABI_WORD)) +
+            abiWord(BigInteger.valueOf(3L * ABI_WORD)) + abiAddressWord(UR_V2) + abiWord(BigInteger.ZERO) +
+            abiWord(BigInteger.TWO) + detail(1_000_000, 0) + detail(2_000_000, 1) + abiWord(BigInteger.ZERO)
+
+        val noted = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(0x83.toByte()), listOf(input))).lines
+        val plain = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(0x03), listOf(input))).lines
+
+        assertEquals(2, plain.size, plain.toString())
+        assertEquals(plain.map { "$it (if it fails, the rest of the batch still runs)" }, noted)
+    }
+
+    @Test
     fun aCommandLenslyDoesNotReadGetsNoNote() {
         // 0x91 is command 0x11, V3_POSITION_MANAGER_PERMIT, which Lensly does not read yet. Its step says nothing about the flag.
         val steps = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(0x91.toByte()), listOf(byteArrayOf(0x11, 0x22))))
