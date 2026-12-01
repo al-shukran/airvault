@@ -28,8 +28,8 @@ fails the check. Every index into the decoded values in the pinned Kotlin is ren
 Trusted base, not proved here: the Kotlin semantics of `when` on a `String?`, of `?.let` and of positional calls;
 `StepValue.arguments`, which gives the decoded values of a layout in ABI order, and `peekHex`, which gives the 64 hex digits of a
 `bytes32` word (FS-656); `Step.Batch.each`, which passes each item with its index; `String(bytes, US_ASCII)`, which reads bytes
-0x20 to 0x7e as the characters with those codes. What Comet does with the maximum amount is wording here, not part of the choice
-(FS-660 Known Gaps).
+0x20 to 0x7e as the characters with those codes. What Comet does with the maximum amount is not part of the choice
+(#2349, FS-660 Known Gaps).
 
 Check, from `islands/`: `lean lean/BulkerSteps.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release).
 -/
