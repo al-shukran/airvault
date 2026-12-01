@@ -87,6 +87,7 @@ internal object UniversalRouterSteps {
         val lines = ArrayList<String>()
         val warnings = ArrayList<String>()
         val addresses = ArrayList<String>()
+        val unread = ArrayList<String>()
         commands.indices.forEach { index ->
             val command = commands[index].toInt() and 0xff
             val type = command and COMMAND_MASK
@@ -95,9 +96,14 @@ internal object UniversalRouterSteps {
             lines += step.lines.map { it + note }
             warnings += step.warnings
             addresses += step.addresses
+            unread += step.unreadCommands
         }
-        return call.checked(CallSteps(lines, warnings, addresses.distinct()))
+        return call.checked(CallSteps(lines, warnings, addresses.distinct(), unreadCommands = unread))
     }
+
+    /** The caution the review shows for a command Lensly does not read. The owner ticks its check before signing. */
+    internal fun unreadCommandWarning(command: String): String =
+        "Lensly cannot read command $command in this router call. Its raw input is under Details."
 
     /**
      * Whether a failure of this command comes back as success=false, which the allow-revert flag lets the batch pass. Every other command
@@ -116,7 +122,8 @@ internal object UniversalRouterSteps {
         if (!known) {
             return CallSteps(
                 listOf("Unknown command $command: raw input 0x${input.toHex()}"),
-                listOf("Lensly cannot read command $command in this router call. Its raw input is under Details."),
+                emptyList(),
+                unreadCommands = listOf(command),
             )
         }
         // A known command whose input does not decode is shown as raw input too, and it warns the same way.

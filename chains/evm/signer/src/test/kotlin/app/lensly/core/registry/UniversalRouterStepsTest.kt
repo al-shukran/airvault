@@ -200,7 +200,9 @@ class UniversalRouterStepsTest {
             steps.lines[0],
         )
         assertTrue(steps.lines[1].startsWith("Unknown command 0x10: raw input 0x"), steps.lines[1])
-        assertEquals(listOf("Lensly cannot read command 0x10 in this router call. Its raw input is under Details."), steps.warnings)
+        assertEquals(emptyList(), steps.warnings)
+        assertEquals(listOf("0x10"), steps.unreadCommands)
+        assertEquals("Lensly cannot read command 0x10 in this router call. Its raw input is under Details.", UniversalRouterSteps.unreadCommandWarning("0x10"))
     }
 
     @Test
@@ -208,7 +210,9 @@ class UniversalRouterStepsTest {
         val steps = assertNotNull(stepsOfParts(UR_V1_2, byteArrayOf(0x07), listOf(byteArrayOf(0x11, 0x22))))
 
         assertEquals(listOf("Unknown command 0x07: raw input 0x1122"), steps.lines)
-        assertEquals(listOf("Lensly cannot read command 0x07 in this router call. Its raw input is under Details."), steps.warnings)
+        assertEquals(emptyList(), steps.warnings)
+        assertEquals(listOf("0x07"), steps.unreadCommands)
+        assertEquals("Lensly cannot read command 0x07 in this router call. Its raw input is under Details.", UniversalRouterSteps.unreadCommandWarning("0x07"))
     }
 
     @Test
@@ -408,7 +412,7 @@ class UniversalRouterStepsTest {
             val steps = assertNotNull(stepsOfParts(contract, commands, inputs))
 
             val unread = steps.lines.any { it.startsWith("Unknown command") || it.contains("could not be read") }
-            if (unread) assertTrue(steps.warnings.isNotEmpty(), steps.lines.toString())
+            if (unread) assertTrue(steps.warnings.isNotEmpty() || steps.unreadCommands.isNotEmpty(), steps.lines.toString())
             assertTrue(steps.lines.isNotEmpty() || steps.warnings.isNotEmpty())
         }
     }

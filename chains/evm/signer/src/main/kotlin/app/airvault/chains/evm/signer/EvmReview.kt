@@ -38,6 +38,7 @@ import app.lensly.core.registry.Registry
 import app.lensly.core.registry.SwapRouterSteps
 import app.lensly.core.registry.TokenEntry
 import app.lensly.core.registry.UnknownCallPolicy
+import app.lensly.core.registry.UniversalRouterSteps
 import app.lensly.core.registry.WhitelistEntry
 import app.lensly.core.registry.batchName
 import app.lensly.core.registry.isHypeSystemAddress
@@ -642,6 +643,11 @@ class EvmReviewBuilder(
             gap.steps.warnings.forEach {
                 add(if (paysOther) Warning(Danger.DANGER, CODE_STEPS, it, field, ACK_STEP_PAYEE) else Warning(Danger.CAUTION, CODE_STEPS, it, field))
             }
+            // A command Lensly does not read keeps the level its warning has, and it gets its own check, which the owner ticks.
+            gap.steps.unreadCommands.forEach { command ->
+                val level = if (paysOther) Danger.DANGER else Danger.CAUTION
+                add(Warning(level, CODE_STEPS, UniversalRouterSteps.unreadCommandWarning(command), field, unreadCommandAck(command)))
+            }
             // A value the steps leave unshown gets its caution row after the other warnings, with no check to tick.
             gap.steps.unshown.forEach { add(Warning(Danger.CAUTION, CODE_STEPS, it, field)) }
         }
@@ -1034,6 +1040,9 @@ private fun offChainCautionText(label: String): String =
 
 /** The tick of an off-chain signature for [label]. */
 private fun offChainAck(label: String): String = "I understand this signature goes to $label, and Lensly cannot tell what it does."
+
+/** The tick of a router command that Lensly does not read, by its 0x hex. */
+private fun unreadCommandAck(command: String): String = "I understand Lensly cannot read command $command in this router call."
 
 /** The top label of a transfer that moves an asset from HyperCore to HyperEVM. */
 private const val MOVE_TO_HYPEREVM = "Move to HyperEVM"
