@@ -190,7 +190,7 @@ internal object SwapRouterSteps {
         // pool instead. An exact output pays pool to pool, so its hops never pass through the router.
         if (exactIn && WETH_MAINNET in route.tokens.drop(1).dropLast(1)) c.wrapEthInstead(WETH_MAINNET, strands = true)
         c.keepInRouter(tokenOut, recipient)
-        return c.paying("$sentence ${via(c, V3, route)}$to", "pays the swap output to", recipient)
+        return CallSteps(c.paying("$sentence ${via(c, V3, route)}$to", "pays the swap output to", recipient))
     }
 
     /**
@@ -225,17 +225,19 @@ internal object SwapRouterSteps {
     /** The steps of a call that pays [recipient] and any [fee] recipient. The router takes a given address as it is: no flag is mapped. */
     private fun payout(c: StepCall, line: String, what: String, recipient: String?, fee: Fee?): CallSteps {
         val main = if (recipient == null) c.paying(line, what, MSG_SENDER) else c.payingAddress(line, what, recipient)
-        val fees = fee?.let { c.payingAddress(line, FEE_TO, it.recipient) } ?: return main
-        return CallSteps(main.lines, main.warnings + fees.warnings, (main.addresses + fees.addresses).distinct())
+        val fees = fee?.let { c.payingAddress(line, FEE_TO, it.recipient) } ?: return CallSteps(main)
+        return CallSteps(Step.Line(main.text, main.warnings + fees.warnings, (main.addresses + fees.addresses).distinct()))
     }
 
     /** Sends all the native coin the router holds to the message sender. */
     private fun refund(c: StepCall): CallSteps {
         c.emptyRouterOf(NATIVE_COIN)
-        return c.paying(
-            "Refund all ${c.network.nativeSymbol} the router holds to ${c.callerName}",
-            "refunds the router's ${c.network.nativeSymbol} to",
-            MSG_SENDER,
+        return CallSteps(
+            c.paying(
+                "Refund all ${c.network.nativeSymbol} the router holds to ${c.callerName}",
+                "refunds the router's ${c.network.nativeSymbol} to",
+                MSG_SENDER,
+            ),
         )
     }
 

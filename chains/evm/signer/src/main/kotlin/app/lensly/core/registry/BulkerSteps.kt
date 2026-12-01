@@ -109,7 +109,7 @@ internal object BulkerSteps {
         val asset = v[2].address()
         val collateral = if (asset == market.base) "" else " as collateral"
         val line = "Supply ${call.amount(v[3].word(), asset)}$collateral to Compound V3 (${market.symbol}) for ${call.who(to)}"
-        return call.steps(listOf(line), "supplies to" to to)
+        return CallSteps(call.steps(line, "supplies to" to to))
     }
 
     private fun supplyNative(call: StepCall, v: List<StepValue>): CallSteps? {
@@ -124,7 +124,7 @@ internal object BulkerSteps {
         } else {
             "Supply ${call.nativeAmount(amount)} to Compound V3 (${market.symbol}) for ${call.who(to)}"
         }
-        return call.steps(listOf(line), "supplies to" to to)
+        return CallSteps(call.steps(line, "supplies to" to to))
     }
 
     private fun withdrawNative(call: StepCall, v: List<StepValue>): CallSteps? {
@@ -133,7 +133,7 @@ internal object BulkerSteps {
         val to = v[1].address()
         val amount = v[2].word()
         val what = if (amount == ContractCall.MAX_UINT256) "all ${call.network.nativeSymbol}" else call.nativeAmount(amount)
-        return call.steps(listOf("Withdraw $what from Compound V3 (${market.symbol}) to ${call.who(to)}"), "withdraws to" to to)
+        return CallSteps(call.steps("Withdraw $what from Compound V3 (${market.symbol}) to ${call.who(to)}", "withdraws to" to to))
     }
 
     /** A withdrawal of any asset the market holds, from the caller's balance to [to]. A market it does not know is not described. */
@@ -144,6 +144,6 @@ internal object BulkerSteps {
         val amount = v[3].word()
         val collateral = if (asset == market.base) "" else " collateral"
         val what = if (amount == ContractCall.MAX_UINT256) "all ${call.symbolOf(asset)}" else call.amount(amount, asset)
-        return call.steps(listOf("Withdraw $what$collateral from Compound V3 (${market.symbol}) to ${call.who(to)}"), "withdraws to" to to)
+        return CallSteps(call.steps("Withdraw $what$collateral from Compound V3 (${market.symbol}) to ${call.who(to)}", "withdraws to" to to))
     }
 }

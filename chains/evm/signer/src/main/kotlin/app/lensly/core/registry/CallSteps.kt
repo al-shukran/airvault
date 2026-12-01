@@ -7,21 +7,59 @@ import java.math.BigInteger
 internal const val UNREADABLE_CALL = "Lensly cannot read this call. Its raw arguments are shown under Details."
 
 /**
- * The human-readable steps of an approved call that Lensly describes, and the warnings its steps raise. [lines] are the steps in the
- * order the contract or router runs them, one plain sentence each. [warnings] go to the review's warning list, so a step Lensly cannot
- * read is never shown without a warning. [addresses] are the other accounts the steps pay, which the review shows as address rows.
+ * The human-readable steps of an approved call that Lensly describes, as one [step] tree (one step per action, see [Step]), and the warnings
+ * its steps raise. The other properties flatten [step] in order.
  */
-data class CallSteps(
-    val lines: List<String>,
-    val warnings: List<String>,
-    val addresses: List<String> = emptyList(),
+class CallSteps internal constructor(internal val step: Step) {
+    /**
+     * The steps of a describer not yet converted to [Step]: each of [lines] becomes one [Step.Line], and the first carries [warnings],
+     * [addresses] and [unreadCommands], so the flattened lists are exactly these. With no line, [warnings] become one [Step.Unread].
+     */
+    @Deprecated("Migration only (#660): build a Step and pass it to CallSteps(step).")
+    @Suppress("DEPRECATION")
+    internal constructor(
+        lines: List<String>,
+        warnings: List<String>,
+        addresses: List<String> = emptyList(),
+        unreadCommands: List<String> = emptyList(),
+    ) : this(
+        when {
+            lines.isNotEmpty() -> Step.Batch.unconverted(
+                lines.mapIndexed { i, text -> if (i == 0) Step.Line(text, warnings, addresses, unreadCommands) else Step.Line(text) },
+            )
+            addresses.isNotEmpty() || unreadCommands.isNotEmpty() -> error("Steps with no line pay no account and hold no unread command")
+            warnings.isNotEmpty() -> Step.Unread(warnings)
+            else -> Step.Batch.unconverted(emptyList())
+        },
+    )
+
+    private val leaves: List<Step> = leavesOf(step)
+
+    /** The steps in the order the contract or router runs them, one plain sentence each: the text of every [Step.Line]. */
+    val lines: List<String> = leaves.filterIsInstance<Step.Line>().map { it.text }
+
+    /** The review's warnings, in step order, so a step Lensly cannot read is never shown without a warning. */
+    val warnings: List<String> = leaves.flatMap {
+        when (it) {
+            is Step.Line -> it.warnings
+            is Step.Unread -> it.warnings
+            is Step.Batch -> emptyList()
+        }
+    }
+
+    /** The other accounts the steps pay, each once, which the review shows as address rows. */
+    val addresses: List<String> = leaves.filterIsInstance<Step.Line>().flatMap { it.addresses }.distinct()
+
     /**
      * The commands of a router call that Lensly does not read, each as its 0x hex. The review shows each one as its own caution with a check
      * the owner ticks, so that caution is not one of [warnings].
      */
-    val unreadCommands: List<String> = emptyList(),
-) {
+    val unreadCommands: List<String> = leaves.filterIsInstance<Step.Line>().flatMap { it.unreadCommands }
+
     companion object {
+        /** The lines and unread actions of [step], in order: a batch is its items' leaves. */
+        private fun leavesOf(step: Step): List<Step> = if (step is Step.Batch) step.items.flatMap(::leavesOf) else listOf(step)
+
         /**
          * The steps of the approved call with [selector] and [signature] to [contract] on [chainId], whose decoded arguments are [params]
          * as the sandbox read them. [from] is the signing address, [caller] the address the contract sees as its message sender (the batch
@@ -92,7 +130,7 @@ class ShownSteps private constructor(steps: CallSteps, unshown: List<String>, de
 
     companion object {
         /** The unreadable line and no steps: what a call shows when Lensly cannot read it. */
-        val UNREADABLE = ShownSteps(CallSteps(listOf(UNREADABLE_CALL), emptyList()), emptyList(), described = false, leavesInRouter = false)
+        val UNREADABLE = ShownSteps(CallSteps(Step.Line(UNREADABLE_CALL)), emptyList(), described = false, leavesInRouter = false)
 
         /**
          * The steps a describer produced for [call], or [UNREADABLE] when no describer did ([steps] is null), the island's step check answers

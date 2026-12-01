@@ -225,7 +225,7 @@ internal object V4SwapSteps {
         val amount = v[2].word()
         val what = if (amount.signum() == 0) "all ${c.symbolOf(currency)} owed to the router" else c.amount(amount, currency)
         c.keepInRouter(currency, recipient)
-        return c.paying("Take $what from $V4 to ${c.recipientName(recipient)}", TAKES, recipient)
+        return CallSteps(c.paying("Take $what from $V4 to ${c.recipientName(recipient)}", TAKES, recipient))
     }
 
     /** Takes the whole credit of [currency] to the signer, which must be at least the stated minimum. */
@@ -234,7 +234,7 @@ internal object V4SwapSteps {
         val minimum = v[1].word()
         val least = if (minimum.signum() == 0) "" else " (at least ${c.amount(minimum, currency)})"
         val line = "Take all ${c.symbolOf(currency)} owed to the router from $V4 to ${c.callerName}$least"
-        return c.paying(line, TAKES, MSG_SENDER)
+        return CallSteps(c.paying(line, TAKES, MSG_SENDER))
     }
 
     /** Takes a share, in basis points, of the whole credit of [currency] to [recipient]. A share above the whole is not read. */
@@ -246,7 +246,7 @@ internal object V4SwapSteps {
         val share = percentOf(bips)
         val line = "Take $share of all ${c.symbolOf(currency)} owed to the router from $V4 to ${c.recipientName(recipient)}"
         c.keepInRouter(currency, recipient)
-        return c.paying(line, "sends part of the swap output to", recipient)
+        return CallSteps(c.paying(line, "sends part of the swap output to", recipient))
     }
 
     /** The named fields of a call, in the order its layout lists them. */

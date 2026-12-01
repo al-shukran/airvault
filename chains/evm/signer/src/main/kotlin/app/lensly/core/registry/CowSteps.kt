@@ -24,21 +24,23 @@ internal object CowSteps {
     fun describe(call: StepCall, selector: String, signature: String): CallSteps? {
         if (call.chainId != MAINNET || call.contract != SETTLEMENT || selector != SELECTOR || signature != SIGNATURE) return null
         val uid = call.bytes(0)
-        if (uid.size != UID_BYTES) return CallSteps(emptyList(), listOf(UNREADABLE_CALL))
+        if (uid.size != UID_BYTES) return CallSteps(Step.Unread(listOf(UNREADABLE_CALL)))
         val owner = "0x" + uid.copyOfRange(DIGEST_BYTES, DIGEST_BYTES + OWNER_BYTES).toHex()
         // The settlement takes the pre-signature from its message sender, which inside a batch is the batch contract.
         if (owner != call.caller) {
             val warning = "This pre-signs an order owned by ${call.who(owner)}, not ${call.callerName}, so the call reverts"
-            return CallSteps(emptyList(), listOf(warning))
+            return CallSteps(Step.Unread(listOf(warning)))
         }
         val digest = "0x" + uid.copyOfRange(0, DIGEST_BYTES).toHex()
         val order = digest.take(SHORT_HEAD + 2) + "…" + digest.takeLast(SHORT_TAIL)
         // A revocation is not read: no revocation was in the transactions Lensly has vectors for.
-        if (!call.bool(1)) return CallSteps(emptyList(), listOf(UNREADABLE_CALL))
+        if (!call.bool(1)) return CallSteps(Step.Unread(listOf(UNREADABLE_CALL)))
         val validTo = BigInteger(1, uid.copyOfRange(DIGEST_BYTES + OWNER_BYTES, UID_BYTES))
         return CallSteps(
-            listOf("Pre-sign CoW order $order for ${call.callerName}, valid until ${untilText(validTo)}"),
-            listOf("Solvers may fill this order on its terms until it expires. Revoke it to cancel."),
+            Step.Line(
+                "Pre-sign CoW order $order for ${call.callerName}, valid until ${untilText(validTo)}",
+                listOf("Solvers may fill this order on its terms until it expires. Revoke it to cancel."),
+            ),
         )
     }
 }
