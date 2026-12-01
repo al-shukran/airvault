@@ -1150,7 +1150,7 @@ class EvmReviewTest {
 
         val review = reviewOf(txParsed(Keys.toChecksumAddress(UNISWAP_ROUTER02), batch), builder(REGISTRY.withWhitelist(entries)))
 
-        assertEquals(listOf("Unwrap all WETH the router holds → ETH for you"), review.sections.flatMap { it.rows }.map { it.label }.filter { it.startsWith("Unwrap") })
+        assertEquals(listOf("Unwrap all WETH the router holds → ETH for you, the sender"), review.sections.flatMap { it.rows }.map { it.label }.filter { it.startsWith("Unwrap") })
         assertTrue(review.warnings.none { it.code == "evm.steps" }, "${review.warnings}")
     }
 
@@ -1203,7 +1203,7 @@ class EvmReviewTest {
         assertEquals(ACK_STEP_PAYEE, danger.acknowledge)
         assertEquals(MULTICALL3, viaBatch.sections.flatMap { it.rows }.single { it.label == "Recipient" }.value.text())
         val steps = viaBatch.sections.flatMap { it.rows }.map { it.label }.filter { it.startsWith("Swap exactly") }
-        assertEquals(listOf("Swap exactly 1 WETH for ≥ 3,000 USDC via Uniswap v3 (0.05%), sent to Multicall3"), steps)
+        assertEquals(listOf("Swap exactly 1 WETH for ≥ 3,000 USDC via Uniswap v3: WETH → USDC (0.05%), sent to Multicall3"), steps)
         // Straight to the router the same call pays the signer: only the router deadline caution, no recipient row.
         assertEquals(listOf("evm.steps"), direct.warnings.map { it.code })
         assertTrue(direct.sections.flatMap { it.rows }.none { it.label == "Recipient" })
