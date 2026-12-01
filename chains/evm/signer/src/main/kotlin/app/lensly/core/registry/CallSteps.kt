@@ -24,6 +24,11 @@ data class CallSteps(
     val described: Boolean = false,
     /** The caution rows of the values these steps leave unshown, in signed order (see [StepLedger.unshownRows]). */
     val unshown: List<String> = emptyList(),
+    /**
+     * The commands of a router call that Lensly does not read, each as its 0x hex. The review shows each one as its own caution with a check
+     * the owner ticks, so that caution is not one of [warnings].
+     */
+    val unreadCommands: List<String> = emptyList(),
 ) {
     companion object {
         /**
@@ -73,7 +78,8 @@ data class CallSteps(
             val verdict = ledger.verdict(
                 described = steps != null,
                 lineCount = steps?.lines?.size ?: 0,
-                warningCount = steps?.warnings?.size ?: 0,
+                // An unread command is one warning for the island, even though the review shows it apart from [CallSteps.warnings].
+                warningCount = steps?.let { it.warnings.size + it.unreadCommands.size } ?: 0,
             )
             // The island refuses a router log that needs more tokens than it holds, a sum beyond 320 bits, or a malformed log (FS-660).
             val refused = (router.report(NATIVE_COIN) and (RouterLog.OVERFLOW or RouterLog.MALFORMED)) != 0
