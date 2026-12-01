@@ -120,6 +120,19 @@ object AlgorandRequestCheck {
     }
 
     /**
+     * The public key of the address [address] that a request names, or null when it names none (empty). An address that does not decode gives an
+     * empty array, which matches no key.
+     */
+    fun namedKey(address: String): ByteArray? {
+        if (address.isEmpty()) return null
+        return try {
+            AlgoAddress.decode(address)
+        } catch (e: IllegalArgumentException) {
+            ByteArray(0)
+        }
+    }
+
+    /**
      * Checks a request to sign [signData] with the account at [derivationPath], for the request [requestId]. [signData] is the canonical
      * msgpack of the transaction without the "TX" tag: Lensly adds the tag when it signs, as the Ledger app does. A request is refused when
      * its path is not m/44'/283'/N', when the wallet has no account N, when [signData] is not a payment or an asset transfer that Lensly

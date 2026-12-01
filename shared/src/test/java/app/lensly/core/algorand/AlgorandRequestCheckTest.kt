@@ -351,6 +351,18 @@ class AlgorandRequestCheckTest {
         assertEquals(null, AlgorandRequestCheck.accountIndexOf(algoPath(coin = 501)))
     }
 
+    @Test
+    fun namedKeyIsTheKeyOfAnAddressAndNullForNone() {
+        val key = ByteArray(32) { (it * 7).toByte() }
+        val address = AlgoAddress.encode(key)
+        assertNull(AlgorandRequestCheck.namedKey(""))
+        assertContentEquals(key, AlgorandRequestCheck.namedKey(address))
+        assertContentEquals(ByteArray(0), AlgorandRequestCheck.namedKey(address.lowercase()))
+        val changed = if (address.last() == 'A') 'B' else 'A'
+        assertContentEquals(ByteArray(0), AlgorandRequestCheck.namedKey(address.dropLast(1) + changed))
+        assertContentEquals(ByteArray(0), AlgorandRequestCheck.namedKey(address.dropLast(1)))
+    }
+
     private fun algoPath(
         account: Int = 0,
         coin: Int = 283,
