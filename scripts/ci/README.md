@@ -126,13 +126,18 @@ scripts/ci/check-mnemonics.sh   # prints the count of files checked, or each fil
 
 ## Vault entry callers — `check-vault-entry-callers.sh`
 
-Runs in the `static` step, with no Gradle. It fails when a shipped source file calls `Vault.wipe`, `unlock`, `unlockWithVaultKey`,
-`verify` or `setFailureLimits` on a receiver whose name ends in `vault`, or uses the failure store (its constructor, `recordKeyFile`,
-`recordFailure`, `recordSuccess`, `recordLimits`, `FailureStore.forget`), and the file is not listed in
-`scripts/ci/vault-entry-callers.txt`. Each listed file needs a one-line reason. Every source set counts except the test sets. A listed
-file also fails when it declares an exported component of an `AndroidManifest`, or lies under a QR, UR or network package that the
-list's header names. The guard checks the callers only. FS-655 (`docs/formal-verification/fs-655-vault-fail-closed-wipe.md`) states why
-the callers matter, and a new caller needs a review under it before it is listed. The one debug caller, `DebugDemoSeed.kt`, is driven only by the shell: `DebugDemoActivity` starts it, and that activity is exported only behind `android.permission.DUMP`.
+Runs in the `static` step, with no Gradle. It fails when a shipped source file calls a vault entry point or uses the failure store, and the
+file is not listed in `scripts/ci/vault-entry-callers.txt`. The entry points are `Vault.wipe`, `unlock`, `unlockWithVaultKey`, `verify`,
+`setFailureLimits` and `finishPendingWipe`, called on a receiver whose name ends in `vault`. In a file that names the `Vault` type, the
+names only `Vault` declares (`unlockWithVaultKey`, `setFailureLimits`, `finishPendingWipe`) are called on any receiver, and `wipe`,
+`unlock` and `verify` are called on a receiver declared as a `Vault` in that file. The failure store is its constructor, `recordKeyFile`,
+`recordFailure`, `recordSuccess`, `recordLimits` and `FailureStore.forget`. Each listed file needs a one-line reason. Every source set
+counts except the test sets. A listed file also fails when it declares an exported component of an `AndroidManifest`, or lies under a QR,
+UR or network package that the list's header names. An exported component's file must not name a class declared in a listed file. A
+reviewed exception to that last rule goes in `scripts/ci/vault-entry-exemptions.txt`, and the guard refuses any path outside a debug source
+set there. The one exemption today is `DebugDemoActivity.kt`: it is debug only, exported only behind `android.permission.DUMP`, and starts
+`DebugDemoSeed.kt`, which is a listed caller. The guard checks the callers only. FS-655 (`docs/formal-verification/fs-655-vault-fail-closed-wipe.md`)
+states why the callers matter, and a new caller needs a review under it before it is listed.
 
 ## Unlock stretch — `check-unlock-stretch.sh`
 
