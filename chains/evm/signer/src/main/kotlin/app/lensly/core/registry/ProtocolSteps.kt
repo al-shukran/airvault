@@ -15,8 +15,8 @@ import java.math.BigInteger
  * Ethereum only.
  */
 internal object ProtocolSteps {
-    /** A call the approval names: its signature, and the steps it reads. */
-    private class Known(val signature: String, val describe: (StepCall) -> CallSteps)
+    /** A call the approval names: its signature, and the step it reads (one action, or the Lido withdrawal requests as a batch). */
+    private class Known(val signature: String, val describe: (StepCall) -> Step)
 
     /** A Compound V3 market: its name, and the base token it lends. An asset that is not the base token is collateral. */
     internal class CompoundMarket(val symbol: String, val base: String)
@@ -79,28 +79,28 @@ internal object ProtocolSteps {
     private val AAVE: Map<String, Known> = mapOf(
         "0x617ba037" to Known("supply(address,uint256,address,uint16)") { c ->
             val line = "Supply ${c.amount(c.uint(1), c.address(0))} to $AAVE_V3 on behalf of ${c.who(c.address(2))}${referral(c.uint(3))}"
-            c.steps(listOf(line), SUPPLIES_TO to c.address(2))
+            c.steps(line, SUPPLIES_TO to c.address(2))
         },
         "0x69328dec" to Known("withdraw(address,uint256,address)") { c ->
             val line = "Withdraw ${amountOrAll(c, c.uint(1), c.address(0))} from $AAVE_V3 to ${c.who(c.address(2))}"
-            c.steps(listOf(line), WITHDRAWS_TO to c.address(2))
+            c.steps(line, WITHDRAWS_TO to c.address(2))
         },
         "0xa415bcad" to Known("borrow(address,uint256,uint256,uint16,address)") { c ->
             val mode = c.uint(2)
             val line = "Borrow ${c.amount(c.uint(1), c.address(0))} from $AAVE_V3 at ${rateText(mode)} " +
                 "on behalf of ${c.who(c.address(4))}${referral(c.uint(3))}"
-            c.steps(listOf(line), "sends the borrowed funds to" to c.caller, warnings = rateWarnings(mode))
+            c.steps(line, "sends the borrowed funds to" to c.caller, warnings = rateWarnings(mode))
         },
         "0x573ade81" to Known("repay(address,uint256,uint256,address)") { c ->
             val mode = c.uint(2)
             val line = "Repay ${amountOrAll(c, c.uint(1), c.address(0))} to $AAVE_V3 at ${rateText(mode)} " +
                 "on behalf of ${c.who(c.address(3))}"
-            c.steps(listOf(line), REPAYS_DEBT_OF to c.address(3), warnings = rateWarnings(mode))
+            c.steps(line, REPAYS_DEBT_OF to c.address(3), warnings = rateWarnings(mode))
         },
         "0x5a3b74b9" to Known("setUserUseReserveAsCollateral(address,bool)") { c ->
             val symbol = c.symbolOf(c.address(0))
             val line = if (c.bool(1)) "Use $symbol as collateral on $AAVE_V3" else "Stop using $symbol as collateral on $AAVE_V3"
-            CallSteps(listOf(line), emptyList())
+            Step.Line(line)
         },
         "0x28530a47" to Known("setUserEMode(uint8)") { c ->
             val category = c.uint(0)
@@ -109,7 +109,7 @@ internal object ProtocolSteps {
             } else {
                 "Set efficiency mode on $AAVE_V3 to category $category"
             }
-            CallSteps(listOf(line), listOf(emodeWarning(c)))
+            Step.Line(line, listOf(emodeWarning(c)))
         },
     )
 
@@ -120,7 +120,7 @@ internal object ProtocolSteps {
             c.exempt(PERMIT_SIGNATURE, PERMIT_SIGNATURE_EXEMPTION)
             val line = "Supply ${c.amount(c.uint(1), c.address(0))} to $AAVE_V3 on behalf of ${c.who(c.address(2))}" +
                 "${referral(c.uint(3))}, approved by a signed permit"
-            c.steps(listOf(line), SUPPLIES_TO to c.address(2))
+            c.steps(line, SUPPLIES_TO to c.address(2))
         },
         "0xee3e210b" to Known("repayWithPermit(address,uint256,uint256,address,uint256,uint8,bytes32,bytes32)") { c ->
             c.exempt(PERMIT_DEADLINE, PERMIT_DEADLINE_EXEMPTION)
@@ -128,13 +128,13 @@ internal object ProtocolSteps {
             val mode = c.uint(2)
             val line = "Repay ${amountOrAll(c, c.uint(1), c.address(0))} to $AAVE_V3 at ${rateText(mode)} " +
                 "on behalf of ${c.who(c.address(3))}, approved by a signed permit"
-            c.steps(listOf(line), REPAYS_DEBT_OF to c.address(3), warnings = rateWarnings(mode))
+            c.steps(line, REPAYS_DEBT_OF to c.address(3), warnings = rateWarnings(mode))
         },
         "0x2dad97d4" to Known("repayWithATokens(address,uint256,uint256)") { c ->
             val mode = c.uint(2)
             val token = c.address(0)
             val line = "Repay ${amountOrAll(c, c.uint(1), token)} to $AAVE_V3 at ${rateText(mode)}, paid from ${c.callerOwn} supplied ${c.symbolOf(token)}"
-            CallSteps(listOf(line), rateWarnings(mode))
+            Step.Line(line, rateWarnings(mode))
         },
     )
 
@@ -146,12 +146,12 @@ internal object ProtocolSteps {
         "0x474cf53d" to Known("depositETH(address,address,uint16)") { c ->
             c.exempt(0, GATEWAY_EXEMPTION)
             val line = "Supply ${c.nativeAmount(c.sent)} to $AAVE_V3 as WETH on behalf of ${c.who(c.address(1))}${referral(c.uint(2))}"
-            c.steps(listOf(line), SUPPLIES_TO to c.address(1))
+            c.steps(line, SUPPLIES_TO to c.address(1))
         },
         "0x80500d20" to Known("withdrawETH(address,uint256,address)") { c ->
             c.exempt(0, GATEWAY_EXEMPTION)
             val line = "Withdraw ${nativeOrAll(c, c.uint(1))} from $AAVE_V3 to ${c.who(c.address(2))}"
-            c.steps(listOf(line), WITHDRAWS_TO to c.address(2))
+            c.steps(line, WITHDRAWS_TO to c.address(2))
         },
         "0xbcc3c255" to Known("repayETH(address,uint256,address)") { c ->
             c.exempt(0, GATEWAY_EXEMPTION)
@@ -159,12 +159,12 @@ internal object ProtocolSteps {
             val what = if (amount == ContractCall.MAX_UINT256) "all ETH owed" else "up to ${c.nativeAmount(amount)}"
             val line = "Repay $what to $AAVE_V3 at a variable rate on behalf of ${c.who(c.address(2))}, sending " +
                 "${c.nativeAmount(c.sent)} (any excess is refunded)"
-            c.steps(listOf(line), REPAYS_DEBT_OF to c.address(2))
+            c.steps(line, REPAYS_DEBT_OF to c.address(2))
         },
         "0xe74f7b85" to Known("borrowETH(address,uint256,uint16)") { c ->
             c.exempt(0, GATEWAY_EXEMPTION)
             val line = "Borrow ${c.nativeAmount(c.uint(1))} from $AAVE_V3 at a variable rate, sent to ${c.callerName}${referral(c.uint(2))}"
-            c.steps(listOf(line), "sends the borrowed ETH to" to c.caller)
+            c.steps(line, "sends the borrowed ETH to" to c.caller)
         },
     )
 
@@ -172,13 +172,13 @@ internal object ProtocolSteps {
         "0xf2b9fdb8" to Known("supply(address,uint256)") { c ->
             val asset = c.address(0)
             val collateral = if (asset == market.base) "" else " as collateral"
-            CallSteps(listOf("Supply ${c.amount(c.uint(1), asset)}$collateral to Compound V3 (${market.symbol})"), emptyList())
+            Step.Line("Supply ${c.amount(c.uint(1), asset)}$collateral to Compound V3 (${market.symbol})")
         },
         "0xf3fef3a3" to Known("withdraw(address,uint256)") { c ->
             val asset = c.address(0)
             val collateral = if (asset == market.base) "" else " collateral"
             val what = amountOrAll(c, c.uint(1), asset)
-            CallSteps(listOf("Withdraw $what$collateral from Compound V3 (${market.symbol})"), emptyList())
+            Step.Line("Withdraw $what$collateral from Compound V3 (${market.symbol})")
         },
     )
 
@@ -192,7 +192,7 @@ internal object ProtocolSteps {
             val asset = c.address(1)
             val collateral = if (asset == market.base) "" else " collateral"
             val line = "Withdraw ${amountOrAll(c, c.uint(2), asset)}$collateral from Compound V3 (${market.symbol}) to ${c.who(to)}"
-            c.steps(listOf(line), WITHDRAWS_TO to to)
+            c.steps(line, WITHDRAWS_TO to to)
         },
     )
 
@@ -206,7 +206,7 @@ internal object ProtocolSteps {
             val asset = c.address(1)
             val collateral = if (asset == market.base) "" else " as collateral"
             val recipient = if (dst == c.caller) "" else " for ${c.who(dst)}"
-            c.steps(listOf("Supply ${c.amount(c.uint(2), asset)}$collateral to Compound V3 (${market.symbol})$recipient"), SUPPLIES_TO to dst)
+            c.steps("Supply ${c.amount(c.uint(2), asset)}$collateral to Compound V3 (${market.symbol})$recipient", SUPPLIES_TO to dst)
         },
         "0x26441318" to Known("withdrawFrom(address,address,address,uint256)") { c ->
             val src = c.address(0)
@@ -215,7 +215,7 @@ internal object ProtocolSteps {
             val collateral = if (asset == market.base) "" else " collateral"
             val account = if (src == c.caller) "" else " of ${c.who(src)}"
             val line = "Withdraw ${amountOrAll(c, c.uint(3), asset)}$collateral from Compound V3 (${market.symbol})$account to ${c.who(to)}"
-            c.steps(listOf(line), "withdraws from" to src, WITHDRAWS_TO to to)
+            c.steps(line, "withdraws from" to src, WITHDRAWS_TO to to)
         },
     )
 
@@ -223,17 +223,17 @@ internal object ProtocolSteps {
         "0xa1903eab" to Known("submit(address)") { c ->
             val referral = c.address(0)
             val note = if (referral == NO_ADDRESS) "" else " (referral ${shortAddress(referral)})"
-            CallSteps(listOf("Stake ${c.nativeAmount(c.sent)} with Lido for stETH$note"), emptyList())
+            Step.Line("Stake ${c.nativeAmount(c.sent)} with Lido for stETH$note")
         },
     )
 
     /** wstETH: the wrap of stETH into it, and its unwrap. Lido's stETH is the token the wrap takes, and it is named by its address. */
     private val WSTETH: Map<String, Known> = mapOf(
         "0xea598cb0" to Known("wrap(uint256)") { c ->
-            CallSteps(listOf("Wrap ${c.amount(c.uint(0), LIDO_CONTRACT)} into wstETH"), emptyList())
+            Step.Line("Wrap ${c.amount(c.uint(0), LIDO_CONTRACT)} into wstETH")
         },
         "0xde0e9a3e" to Known("unwrap(uint256)") { c ->
-            CallSteps(listOf("Unwrap ${c.amount(c.uint(0), LIDO_WSTETH)} into stETH"), emptyList())
+            Step.Line("Unwrap ${c.amount(c.uint(0), LIDO_WSTETH)} into stETH")
         },
     )
 
@@ -241,13 +241,19 @@ internal object ProtocolSteps {
     private val LIDO_WITHDRAWALS: Map<String, Known> = mapOf(
         "0xd6681042" to Known("requestWithdrawals(uint256[],address)") { c ->
             val owner = c.address(1)
-            val lines = c.items(0).map { amount ->
-                "Request a withdrawal of ${c.amount(amount.word(), LIDO_CONTRACT)} as ETH for ${c.who(owner)}"
-            }
-            val warnings = if (owner == c.from || lines.isEmpty()) emptyList() else listOf(
+            val amounts = c.items(0)
+            // One step per request. The owner of every request is the same account, so its warning is said once, by the first request.
+            val warnings = if (owner == c.from) emptyList() else listOf(
                 "The withdrawal belongs to ${shortAddress(owner)}, which claims the ETH, not you",
             )
-            CallSteps(lines.ifEmpty { listOf("Request no Lido withdrawals") }, warnings)
+            if (amounts.isEmpty()) {
+                Step.Line("Request no Lido withdrawals")
+            } else {
+                Step.Batch.each(amounts) { index, amount ->
+                    val line = "Request a withdrawal of ${c.amount(amount.word(), LIDO_CONTRACT)} as ETH for ${c.who(owner)}"
+                    Step.Line(line, if (index == 0) warnings else emptyList())
+                }
+            }
         },
         "0xe3afe0a3" to Known("claimWithdrawals(uint256[],uint256[])") { c ->
             c.items(1).forEach { it.exempt(Exemption(HINT_NAME, HINT_REASON)) }
@@ -258,16 +264,16 @@ internal object ProtocolSteps {
             } else {
                 "Claim the ETH of Lido withdrawal $noun ${ids.joinToString(", ")} to ${c.callerName}"
             }
-            c.steps(listOf(line), "sends the claimed ETH to" to c.caller)
+            c.steps(line, "sends the claimed ETH to" to c.caller)
         },
     )
 
     private val WRAPPED: Map<String, Known> = mapOf(
         "0xd0e30db0" to Known("deposit()") { c ->
-            CallSteps(listOf("Wrap ${c.nativeAmount(c.sent)} → ${c.wrappedSymbol}"), emptyList())
+            Step.Line("Wrap ${c.nativeAmount(c.sent)} → ${c.wrappedSymbol}")
         },
         "0x2e1a7d4d" to Known("withdraw(uint256)") { c ->
-            CallSteps(listOf("Unwrap ${c.wrappedAmount(c.uint(0))} → ${c.network.nativeSymbol}"), emptyList())
+            Step.Line("Unwrap ${c.wrappedAmount(c.uint(0))} → ${c.network.nativeSymbol}")
         },
     )
 
@@ -295,7 +301,7 @@ internal object ProtocolSteps {
     fun describe(call: StepCall, selector: String, signature: String): CallSteps? {
         val known = BY_CONTRACT[call.chainId to call.contract]?.get(selector) ?: return null
         if (known.signature != signature) return null
-        return known.describe(call)
+        return CallSteps(known.describe(call))
     }
 
     /** An amount of the whole balance reads as "all" of the token, and any other as its quantity. */

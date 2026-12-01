@@ -228,33 +228,33 @@ internal class StepCall(
     }
 
     /** The same call with its steps' leftover check made: [CallSteps.leavesInRouter] says what the router still holds at the end. */
-    fun checked(steps: CallSteps): CallSteps = steps.copy(leavesInRouter = leavesInRouter)
+    fun checked(steps: CallSteps): CallSteps = CallSteps(steps.step, leavesInRouter)
 
     /** A call the same contract makes with [params], sharing what the steps so far left in the router. */
     fun inner(params: List<DecodedParam>): StepCall = StepCall(registry, network, contract, from, BigInteger.ZERO, params, caller, router, ledger)
 
     /**
-     * The steps of one line that pays [recipient], as [what] reads in "This <what> <address>, not you". A recipient that is not the signer
+     * The step of one [line] that pays [recipient], as [what] reads in "This <what> <address>, not you". A recipient that is not the signer
      * and not the router earns the warning and its full address as a row, so it gets the grouping, its names and the lookalike check.
      */
-    fun paying(line: String, what: String, recipient: String): CallSteps =
-        if (paid(recipient) == ADDRESS_THIS) CallSteps(listOf(line), emptyList()) else payingAddress(line, what, paid(recipient))
+    fun paying(line: String, what: String, recipient: String): Step.Line =
+        if (paid(recipient) == ADDRESS_THIS) Step.Line(line) else payingAddress(line, what, paid(recipient))
 
     /**
-     * The steps [lines] of a call that pays or credits other accounts. Each of [others] is an action and the account it reaches, as
-     * [notYou] reads them, and an account that is not the signer earns its warning after [warnings]. Inside a batch those accounts are also
-     * address rows, which makes the review warn of them as a DANGER; outside a batch the steps are the lines and warnings alone.
+     * The step of one action, shown as [line], that pays or credits other accounts. Each of [others] is an action and the account it reaches,
+     * as [notYou] reads them, and an account that is not the signer earns its warning after [warnings]. Inside a batch those accounts are
+     * also address rows, which makes the review warn of them as a DANGER; outside a batch the step is the line and warnings alone.
      */
-    fun steps(lines: List<String>, vararg others: Pair<String, String>, warnings: List<String> = emptyList()): CallSteps {
+    fun steps(line: String, vararg others: Pair<String, String>, warnings: List<String> = emptyList()): Step.Line {
         val paid = others.filter { it.second != from }
         val rows = if (caller == from) emptyList() else paid.map { it.second }.distinct()
-        return CallSteps(lines, warnings + paid.flatMap { (what, address) -> notYou(from, what, address) }, rows)
+        return Step.Line(line, warnings + paid.flatMap { (what, address) -> notYou(from, what, address) }, rows)
     }
 
     /** [paying] for an [address] the router takes as it is, with no flag mapped. */
-    fun payingAddress(line: String, what: String, address: String): CallSteps {
+    fun payingAddress(line: String, what: String, address: String): Step.Line {
         val other = address != from
-        return CallSteps(listOf(line), if (other) notYou(from, what, address) else emptyList(), if (other) listOf(address) else emptyList())
+        return Step.Line(line, if (other) notYou(from, what, address) else emptyList(), if (other) listOf(address) else emptyList())
     }
 
     private fun decimalsOf(token: String): Int? = if (token == NATIVE_COIN) {

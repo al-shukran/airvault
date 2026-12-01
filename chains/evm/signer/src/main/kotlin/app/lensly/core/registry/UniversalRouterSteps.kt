@@ -182,7 +182,7 @@ internal object UniversalRouterSteps {
         }
         if (exactIn && !payerIsUser) spendInput(call, tokenIn, amount)
         call.keepInRouter(tokenOut, recipient)
-        return call.paying(sentence + " " + via(call, "Uniswap v3", trade) + tail(call, recipient, payerIsUser), SWAP_OUTPUT, recipient)
+        return CallSteps(call.paying(sentence + " " + via(call, "Uniswap v3", trade) + tail(call, recipient, payerIsUser), SWAP_OUTPUT, recipient))
     }
 
     /** An exact-input swap paid from the router spends the router's whole balance of [token] for [CONTRACT_BALANCE], and [amount] of it otherwise. */
@@ -209,7 +209,7 @@ internal object UniversalRouterSteps {
         val line = sentence + " " + via(call, "Uniswap v2", Route(path, emptyList())) + tail(call, recipient, payerIsUser)
         if (exactIn && !payerIsUser) spendInput(call, tokenIn, amount)
         call.keepInRouter(tokenOut, recipient)
-        return call.paying(line, SWAP_OUTPUT, recipient)
+        return CallSteps(call.paying(line, SWAP_OUTPUT, recipient))
     }
 
     private fun permit2Transfer(input: ByteArray, call: StepCall): CallSteps? {
@@ -219,7 +219,7 @@ internal object UniversalRouterSteps {
         val amount = values[2].word()
         val line = "Transfer ${call.amount(amount, token)} from ${call.callerName} to ${call.recipientName(recipient)} via Permit2"
         call.keepInRouter(token, amount, recipient)
-        return call.paying(line, "moves your tokens to", recipient)
+        return CallSteps(call.paying(line, "moves your tokens to", recipient))
     }
 
     private fun permitBatch(input: ByteArray, call: StepCall): CallSteps? {
@@ -269,7 +269,7 @@ internal object UniversalRouterSteps {
         val least = if (minimum.signum() == 0) "" else " (at least ${call.amount(minimum, token)})"
         val line = "Sweep all ${call.symbolOf(token)} held by the router to ${call.recipientName(recipient)}$least"
         call.takeFromRouter(token, recipient)
-        return call.paying(line, "sweeps the router's tokens to", recipient)
+        return CallSteps(call.paying(line, "sweeps the router's tokens to", recipient))
     }
 
     private fun transfer(input: ByteArray, call: StepCall): CallSteps? {
@@ -286,7 +286,7 @@ internal object UniversalRouterSteps {
             "Transfer ${call.amount(value, token)} from the router to $name"
         }
         if (allOfToken || value != CONTRACT_BALANCE) call.takeFromRouter(token, recipient, value.takeIf { !allOfToken })
-        return call.paying(sentence, "transfers the router's tokens to", recipient)
+        return CallSteps(call.paying(sentence, "transfers the router's tokens to", recipient))
     }
 
     private fun payPortion(input: ByteArray, call: StepCall): CallSteps? {
@@ -297,7 +297,7 @@ internal object UniversalRouterSteps {
         val portion = percentOf(bips)
         val line = "Pay $portion of the router's ${call.symbolOf(token)} balance to ${call.recipientName(recipient)}"
         if (bips >= BPS_DENOMINATOR) call.takeFromRouter(token, recipient)
-        return call.paying(line, "pays part of the router's tokens to", recipient)
+        return CallSteps(call.paying(line, "pays part of the router's tokens to", recipient))
     }
 
     private fun wrapEth(input: ByteArray, call: StepCall): CallSteps? {
@@ -322,7 +322,7 @@ internal object UniversalRouterSteps {
             "you" -> ""
             else -> " for $name"
         }
-        return call.paying("Wrap $what → ${call.wrappedSymbol}$place", "wraps ${call.network.nativeSymbol} for", recipient)
+        return CallSteps(call.paying("Wrap $what → ${call.wrappedSymbol}$place", "wraps ${call.network.nativeSymbol} for", recipient))
     }
 
     private fun unwrapWeth(input: ByteArray, call: StepCall): CallSteps? {
@@ -335,7 +335,7 @@ internal object UniversalRouterSteps {
         val line = "Unwrap all ${call.wrappedSymbol} the router holds → ${call.network.nativeSymbol} $to$least"
         call.emptyRouterOf(WETH_MAINNET)
         call.keepInRouter(NATIVE_COIN, recipient)
-        return call.paying(line, "sends the unwrapped ${call.network.nativeSymbol} to", recipient)
+        return CallSteps(call.paying(line, "sends the unwrapped ${call.network.nativeSymbol} to", recipient))
     }
 
     private fun permit2TransferBatch(input: ByteArray, call: StepCall): CallSteps? {
@@ -351,7 +351,7 @@ internal object UniversalRouterSteps {
             if (detail[1].address() == call.contract) call.keepInRouter(detail[3].address(), detail[2].word(), call.contract)
             call.payingAddress(line, "moves tokens to", detail[1].address())
         }
-        return CallSteps(steps.flatMap { it.lines }, steps.flatMap { it.warnings }, steps.flatMap { it.addresses }.distinct())
+        return CallSteps(steps.map { it.text }, steps.flatMap { it.warnings }, steps.flatMap { it.addresses }.distinct())
     }
 
     private fun balanceCheck(input: ByteArray, call: StepCall): CallSteps? {

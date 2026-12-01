@@ -103,6 +103,9 @@ private val AAVE_REPAY_WITH_PERMIT = listOf(
     WhitelistParam("permitS", "bytes32"),
 )
 
+/** The arguments of `requestWithdrawals(uint256[],address)`: the stETH amounts, then the owner. */
+private val REQUEST_PARAMS = listOf(WhitelistParam("_amounts", "uint256[]"), WhitelistParam("_owner", "address"))
+
 /** The arguments of `claimWithdrawals(uint256[],uint256[])`: the request ids, then the checkpoint hints. */
 private val CLAIM_PARAMS = listOf(WhitelistParam("_requestIds", "uint256[]"), WhitelistParam("_hints", "uint256[]"))
 
@@ -716,6 +719,30 @@ class ProtocolStepsTest {
             steps.lines,
         )
         assertEquals(emptyList(), steps.warnings)
+    }
+
+    @Test
+    fun aRequestOfTwoWithdrawalsShowsTwoSteps() {
+        // One step per request (FS-660 property 1): two amounts are two lines, and another owner is warned of once, not once per request.
+        fun request(owner: String): CallSteps {
+            val params = listOf(
+                DecodedParam(REQUEST_PARAMS[0], AbiValue.Items(listOf(uintWord(1000), uintWord(2000)))),
+                DecodedParam(REQUEST_PARAMS[1], AbiValue.Word(owner.removePrefix("0x").padStart(64, '0'))),
+            )
+            val call = StepCall(STEP_REGISTRY, assertNotNull(STEP_REGISTRY.network(1)), LIDO_QUEUE, SIGNER, BigInteger.ZERO, params)
+            return assertNotNull(ProtocolSteps.describe(call, "0xd6681042", "requestWithdrawals(uint256[],address)"))
+        }
+
+        assertEquals(
+            listOf(
+                "Request a withdrawal of 1000 base units of 0xae7a b965 … 12D7 fE84 as ETH for you",
+                "Request a withdrawal of 2000 base units of 0xae7a b965 … 12D7 fE84 as ETH for you",
+            ),
+            request(SIGNER).lines,
+        )
+        val other = request(STRANGER)
+        assertEquals(2, other.lines.size)
+        assertEquals(listOf("The withdrawal belongs to ${shortAddress(STRANGER)}, which claims the ETH, not you"), other.warnings)
     }
 
     @Test
