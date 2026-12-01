@@ -314,12 +314,17 @@ class EvmReviewBuilder(
             header += ReviewRow("Nonce", DisplayValue.Number(tx.nonce), decode("evm.nonce"))
             facts += feeRows(tx)
             feeNote(tx)?.let { facts += ReviewRow("Fee Note", DisplayValue.Text(it), null) }
-            if (tx.accessList.isNotEmpty()) sections += accessListSection(tx.accessList)
+            if (tx.accessList.isNotEmpty()) {
+                sections += accessListSection(tx.accessList)
+            } else {
+                excluded[decode("evm.accessList")] = "the transaction has no access list"
+            }
             return assemble(title, summary, heading = "Transaction")
         }
 
         /** A native transfer: its value in the network's coin, to [to]. A native transfer shows its value even at zero. */
         private fun nativeTransaction(tx: UnsignedTx, to: String): Pair<String, List<SummaryPart>> {
+            excluded[decode("evm.data.calldata")] = "a native transfer carries no calldata"
             targetRow("To", to)
             valueRow(tx.value, always = true)
             val title = if (isHyperEvm(chainId) && isHypeSystemAddress(to)) MOVE_TO_HYPERCORE else "Native Transfer"
@@ -329,7 +334,7 @@ class EvmReviewBuilder(
         /** A decoded contract call on [to]. A token call sends no native currency, so the request is refused when it does. */
         private fun callTransaction(tx: UnsignedTx, to: String, calldata: ByteArray, call: ContractCall): Pair<String, List<SummaryPart>> {
             // The labels are shown only when the decoded call is exactly the calldata that gets signed.
-            if (call.encode()?.contentEquals(calldata) != true) throw Refusal(CANNOT_BE_READ)
+            if (!call.encodesTo(calldata)) throw Refusal(CANNOT_BE_READ)
             if (tx.value.signum() != 0) throw Refusal("Token calls must not send native currency")
             targetRow("Contract", to)
             functionRow(call.signature)
@@ -479,7 +484,7 @@ class EvmReviewBuilder(
                     }
                     lone != null -> {
                         // The labels are shown only when the decoded call is exactly the calldata that gets signed.
-                        if (lone.encode()?.contentEquals(inner.calldata) != true) throw Refusal(CANNOT_BE_READ)
+                        if (!lone.encodesTo(inner.calldata)) throw Refusal(CANNOT_BE_READ)
                         val part = callPart(lone, contract, registry.token(chainId, contract), callerOfCalls)
                         callRows(rows, prefix, index, level, part.function, target, flags + part.params, part.note)
                         part.warnings.forEach { warnings += it.toWarning(prefix) }
