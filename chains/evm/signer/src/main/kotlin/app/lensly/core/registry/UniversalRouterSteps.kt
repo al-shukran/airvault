@@ -25,7 +25,7 @@ import java.math.BigInteger
  * [V4SwapSteps].
  *
  * A command Lensly does not read is shown as "Unknown command", with its raw input, and the review warns. A command whose input does not
- * decode is shown the same way. Neither hides the rest of the batch.
+ * decode is shown the same way, and so is one the router would revert on, with the reason as its warning. None hides the rest of the batch.
  */
 internal object UniversalRouterSteps {
     private const val EXECUTE_SELECTOR = "0x3593564c"
@@ -72,6 +72,7 @@ internal object UniversalRouterSteps {
     private val PERMIT2_SINGLE = params("permitSingle" to "((address,uint160,uint48,uint48),address,uint256)", "signature" to "bytes")
     private val PERMIT2_TRANSFER_BATCH = params("batchDetails" to "(address,address,uint160,address)[]")
     private val TOKEN_RECIPIENT_AMOUNT = params("token" to "address", "recipient" to "address", "amount" to "uint256")
+    private val TOKEN_RECIPIENT_MINIMUM = params("token" to "address", "recipient" to "address", "amountMin" to "uint160")
     private val RECIPIENT_AMOUNT = params("recipient" to "address", "amount" to "uint256")
     private val BALANCE_CHECK = params("owner" to "address", "token" to "address", "minBalance" to "uint256")
 
@@ -190,12 +191,16 @@ internal object UniversalRouterSteps {
                 unreadCommand(command)
             }
         }
-        // A known command whose input does not decode is shown as raw input too, and it warns the same way.
+        // A known command whose input does not decode is shown as raw input too, and it warns the same way. One the router would revert
+        // on is a [Step.Unread] of the reason ([reverts]), and it is shown as raw input with that reason as its warning.
+        var reasons = listOf("Lensly cannot read the input of command $command. Its raw input is under Details.")
         val step = call.ledger.nested {
-            try {
-                decode(type, part, input, call)
-            } catch (e: RuntimeException) {
-                null
+            when (val read = try { decode(type, part, input, call) } catch (e: RuntimeException) { null }) {
+                is Step.Unread -> {
+                    reasons = read.warnings
+                    null
+                }
+                else -> read
             }
         }
         return step ?: line {
@@ -203,9 +208,13 @@ internal object UniversalRouterSteps {
             shown(part, numbered(part))
             text(" could not be read: raw input ")
             shown(input, Display.Hex)
-            warning("Lensly cannot read the input of command $command. Its raw input is under Details.")
+            reasons.forEach { warning(it) }
         }
     }
+
+    /** A command [part] the router would revert on because it [does] something it cannot: [stepOf] shows its input raw, with this reason. */
+    private fun reverts(part: StepValue, does: String): Step.Unread =
+        Step.Unread(listOf("Command ${hexOf(part.peekWord().toInt())} $does, so the router would revert. Its raw input is under Details."))
 
     private fun decode(type: Int, part: StepValue, input: StepValue, call: StepCall): Step? = when (type) {
         0x00 -> v3Swap(part, input, call, exactIn = true)
@@ -236,6 +245,8 @@ internal object UniversalRouterSteps {
         val values = input.arguments(if (exactIn) V2_EXACT_IN else V2_EXACT_OUT) ?: return null
         val path = values[3].items()
         if (path.size < 2) return null
+        // An exact input paid by the signer goes through Permit2, which moves at most a uint160: a larger amount, CONTRACT_BALANCE among them, reverts.
+        if (exactIn && values[4].peekBool() && values[1].peekWord() > MAX_UINT160) return reverts(part, "takes more from ${call.callerName} than Permit2 can move")
         return call.apply(RouterEffect.UniversalRouterV2Swap(part, path, values[0], values[1], values[2], exactIn, values[4]))
     }
 
@@ -301,7 +312,7 @@ internal object UniversalRouterSteps {
     }
 
     private fun sweep(part: StepValue, input: StepValue, call: StepCall): Step? {
-        val values = input.arguments(TOKEN_RECIPIENT_AMOUNT) ?: return null
+        val values = input.arguments(TOKEN_RECIPIENT_MINIMUM) ?: return null
         return call.apply(RouterEffect.UniversalRouterSweep(part, values[0], values[1], values[2]))
     }
 
@@ -312,6 +323,7 @@ internal object UniversalRouterSteps {
 
     private fun payPortion(part: StepValue, input: StepValue, call: StepCall): Step? {
         val values = input.arguments(TOKEN_RECIPIENT_AMOUNT) ?: return null
+        if (values[2].peekWord() > BPS_DENOMINATOR) return reverts(part, "pays more than 100% of the router's balance")
         return call.apply(RouterEffect.UniversalRouterPayPortion(part, values[0], values[1], values[2]))
     }
 

@@ -763,6 +763,71 @@ class UniversalRouterStepsTest {
             abiWord(if (payerIsUser) BigInteger.ONE else BigInteger.ZERO) + abiWord(BigInteger.valueOf(path.size.toLong())) +
             path.fold(ByteArray(0)) { words, token -> words + abiAddressWord(token) }
 
+    /** #2324: both router versions read the SWEEP minimum as a uint160, so a wider word is not read, and the largest uint160 is. */
+    @Test
+    fun aSweepMinimumWiderThanAUint160IsNotRead() {
+        val largest = BigInteger.ONE.shiftLeft(160).subtract(BigInteger.ONE)
+        listOf(UR_V1_2, UR_V2).forEach { contract ->
+            val wide = assertNotNull(stepsOfParts(contract, byteArrayOf(SWEEP), listOf(tokenInput(SIGNER, largest.add(BigInteger.TWO)))))
+            assertTrue(wide.lines.single().startsWith("Command 0x04 could not be read: raw input 0x"), wide.lines.single())
+            assertEquals(listOf("Lensly cannot read the input of command 0x04. Its raw input is under Details."), wide.warnings)
+
+            val read = assertNotNull(stepsOfParts(contract, byteArrayOf(SWEEP), listOf(tokenInput(SIGNER, largest))))
+            assertTrue(read.lines.single().startsWith("Sweep all USDC held by the router to you (at least "), read.lines.single())
+        }
+    }
+
+    /** #2331: Permit2 moves at most a uint160, so a v2 exact input paid by the signer of more, all the router holds among them, reverts. */
+    @Test
+    fun aV2SwapPaidByTheSignerOfMoreThanPermit2CanMoveIsShownRawWithItsReason() {
+        val largest = BigInteger.ONE.shiftLeft(160).subtract(BigInteger.ONE)
+        listOf(UR_V1_2, UR_V2).forEach { contract ->
+            fun swap(amount: BigInteger, payerIsUser: Boolean) =
+                assertNotNull(stepsOfParts(contract, byteArrayOf(V3_SWAP, 0x08), listOf(v3ExactInInput(WETH_TO_USDC, SIGNER), v2Input(listOf(USDC, WETH), SIGNER, amount, payerIsUser = payerIsUser))))
+
+            listOf(ALL_OF_BALANCE, largest.add(BigInteger.ONE)).forEach { amount ->
+                val refused = swap(amount, payerIsUser = true)
+                // The rest of the batch is still read.
+                assertTrue(refused.lines[0].startsWith("Swap exactly 1 WETH"), refused.lines[0])
+                assertTrue(refused.lines[1].startsWith("Command 0x08 could not be read: raw input 0x"), refused.lines[1])
+                assertEquals(
+                    listOf("Command 0x08 takes more from you than Permit2 can move, so the router would revert. Its raw input is under Details."),
+                    refused.warnings,
+                )
+                assertTrue(refused.described, contract)
+            }
+            assertTrue(swap(largest, payerIsUser = true).lines[1].startsWith("Swap exactly "), contract)
+            // The router pays all it holds from its own balance.
+            assertEquals("Swap all USDC the router holds for ≥ 0 WETH via Uniswap v2", swap(ALL_OF_BALANCE, payerIsUser = false).lines[1])
+        }
+    }
+
+    /** #2331: a v2 exact input of ALREADY_PAID makes no payment, so the line names no payer, and the flag is left unshown with that reason. */
+    @Test
+    fun aV2SwapOfWhatWasAlreadySentNamesNoPayer() {
+        listOf(true, false).forEach { payerIsUser ->
+            val steps = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(0x08), listOf(v2Input(listOf(USDC, WETH), SIGNER, BigInteger.ZERO, payerIsUser = payerIsUser))))
+
+            assertEquals(listOf("Swap the USDC already sent to the Uniswap v2 pool for ≥ 0 WETH via Uniswap v2"), steps.lines, "payerIsUser $payerIsUser")
+            assertTrue("Payer flag not shown. No payment is made when the amount is already paid." in steps.unshown, steps.unshown.toString())
+            assertTrue(steps.described)
+        }
+    }
+
+    /** #2331: PAY_PORTION above 10,000 bips reverts on both deployments, so it is shown raw with that reason, not as a share over 100%. */
+    @Test
+    fun aPortionAboveTheWholeBalanceIsShownRawWithItsReason() {
+        listOf(UR_V1_2, UR_V2).forEach { contract ->
+            val steps = assertNotNull(stepsOfParts(contract, byteArrayOf(PAY_PORTION), listOf(tokenInput(SIGNER, BigInteger.valueOf(10_001)))))
+
+            assertTrue(steps.lines.single().startsWith("Command 0x06 could not be read: raw input 0x"), steps.lines.single())
+            assertEquals(
+                listOf("Command 0x06 pays more than 100% of the router's balance, so the router would revert. Its raw input is under Details."),
+                steps.warnings,
+            )
+        }
+    }
+
     @Test
     fun eachKindOfCommandLineReadsTheSameWordsForEachOfItsValues() {
         val usdc = BigInteger.valueOf(2_000_000)
