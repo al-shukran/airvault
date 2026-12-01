@@ -21,7 +21,7 @@ steps:
   kani           the Kani proofs of the Rust islands in parallel, without the slow harnesses in islands/kani-nightly.txt; no Gradle;
                  ci.yml runs it only when islands/ changed
   kani-full      every Kani proof in parallel, the slow ones included (nightly.yml)
-  lean           the Lean 4 proofs of islands/lean/: the FS-658 ceilings the Kani proofs build on, and the FS-656 amount text;
+  lean           the Lean 4 proofs of islands/lean/: the FS-658 ceilings the Kani proofs build on, the FS-656 texts, and the FS-660 describers' effect choice;
                  no Gradle; ci.yml runs it on every push, and nightly.yml with kani-full
   lint           lintReportDebug of the main sources of :app, :lumio and :shared (nightly)
   apk            the Lumio debug APK, :lumio:assembleDebug (nightly)
