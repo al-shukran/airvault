@@ -45,7 +45,10 @@ class PairedWalletsV1_1RecordsTest {
 
         assertEquals("Demo", wallet.name)
         assertEquals("Demo", wallet.autoNameBase)
+        // Lumio 1.1.0 kept the addresses in the META record; the current layout keeps each in its account record (#2048).
+        assertEquals(listOf("0xF278cF59F82eDcf871d630F28EcC8056f25C1cdb", "0x94142B4f665316D3304C3a595ec83aC9C8046598"), wallet.evmAddresses)
         assertEquals(listOf("Savings", null), wallet.evmAccounts.map { it.name })
+        assertEquals(listOf("cold", "Long term"), listOf(wallet.evmAccounts[0].label, wallet.evmAccounts[0].group))
         assertEquals(listOf("Demo 0", "Demo 1"), wallet.evmAccounts.map { own[addressKeyOf(it.address)]?.autoName })
         assertEquals(1, wallet.solana.size)
         assertNull(wallet.solanaNameAt(0))

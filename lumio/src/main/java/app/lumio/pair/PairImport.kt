@@ -1,6 +1,7 @@
 package app.lumio.pair
 
 import app.airvault.chains.evm.wallet.EvmWallet
+import app.airvault.core.islands.Islands
 import app.airvault.core.model.Capability
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.Curve
@@ -69,6 +70,10 @@ object PairImport {
     private const val DUPLICATE = "The code lists one account more than once."
     private const val BAD_KEY = "The code's public key is not valid."
     private const val BAD_ADDRESS = "The code's Address Book holds an address that is not a valid address of a supported chain."
+    internal const val NAMES_TOO_LONG = "The code's account names take more room than Lumio keeps for one wallet, so nothing was paired."
+
+    /** The chains whose account names the wallet record holds: the Ethereum accounts keep theirs in their own records. */
+    private val NAMED = listOf(Networks.BIP122, Networks.SOLANA, Networks.ALGORAND)
     private const val ACCOUNT_STEP = 2
     private const val COMPRESSED_KEY_BYTES = 33
     private const val ED25519_KEY_BYTES = 32
@@ -101,7 +106,9 @@ object PairImport {
         val accounts = payload.accounts.filter { walletRegistry.byChain(it.export.chain) != null }
         if (accounts.isEmpty()) throw PairingRefusal(NO_ACCOUNTS)
         checkAccounts(accounts)
-        return payload.copy(accounts = withNamesThatFit(accounts, payload.name, payload.autoNameBase), addressBook = addressBookOf(payload.addressBook))
+        val checked = payload.copy(accounts = accounts, addressBook = addressBookOf(payload.addressBook))
+        if (!namesFit(checked)) throw PairingRefusal(NAMES_TOO_LONG)
+        return checked
     }
 
     /**
@@ -113,24 +120,13 @@ object PairImport {
     }
 
     /**
-     * [accounts] with the custom names that the wallet record cannot hold given back their Auto-Names, so that Lumio never refuses a code that Lensly
-     * can make. Names are kept in account order while they fit the room of [PairRecords.MAX_NAME_ROOM]; the Bitcoin, Solana and Algorand accounts
-     * each take one byte of it, and an Auto-Name takes no more.
+     * Whether the wallet record holds every name of [payload] as Lensly sent it, as the island decides (FS-661 P1). Lumio never replaces a name to
+     * make room: the proof shows that every code Lensly can make fits, so only a code that Lensly cannot make is refused.
      */
-    private fun withNamesThatFit(accounts: List<PairingAccount>, walletName: String, base: String): List<PairingAccount> {
-        val named = listOf(Networks.BIP122, Networks.SOLANA, Networks.ALGORAND)
-        var room = PairRecords.MAX_NAME_ROOM - PairRecords.baseRoom(walletName, base) - accounts.count { it.export.chain.namespace in named }
-        return accounts.map { account ->
-            val custom = customNameOf(account, base)
-            if (account.export.chain.namespace !in named || custom == null) return@map account
-            val size = custom.toByteArray(Charsets.UTF_8).size
-            if (size <= room) {
-                room -= size
-                account
-            } else {
-                account.copy(name = autoAccountName(base, account.export.signer.path[ACCOUNT_STEP].index))
-            }
-        }
+    private fun namesFit(payload: PairingPayload): Boolean {
+        val names = NAMED.flatMap { storedNamesOf(payload, it) }.map { it.orEmpty().toByteArray(Charsets.UTF_8).size }
+        val walletName = payload.name.toByteArray(Charsets.UTF_8).size
+        return Islands.pairingNamesFit(walletName, PairRecords.baseRoom(payload.name, payload.autoNameBase), names.toIntArray())
     }
 
     /**
@@ -219,9 +215,17 @@ object PairImport {
         return account.name.takeUnless { index != null && it == autoAccountName(base, index) }
     }
 
-    /** The custom names of the accounts of [namespace] in [payload], in account order. A null is an account that shows its Auto-Name. */
-    internal fun customNamesOf(payload: PairingPayload, namespace: String): List<String?> =
-        accountsOf(payload, namespace).map { customNameOf(it, payload.autoNameBase) }
+    /**
+     * The names of the accounts of [namespace] in [payload] as the wallet record stores them, in account order: null for an account that shows its
+     * Auto-Name, empty for one whose name is its Auto-Name cut as the pairing cuts it ([PairRecords.cutAutoName]), and otherwise the name as Lensly
+     * sent it. Each reads back as the name Lensly sent.
+     */
+    internal fun storedNamesOf(payload: PairingPayload, namespace: String): List<String?> =
+        accountsOf(payload, namespace).map { account ->
+            customNameOf(account, payload.autoNameBase)?.let { name ->
+                if (name == PairRecords.cutAutoName(payload.autoNameBase, account.export.signer.path[ACCOUNT_STEP].index)) "" else name
+            }
+        }
 
     /** The accounts of a pairing on the chains of [namespace], in the order of the pairing. */
     internal fun accountsOf(payload: PairingPayload, namespace: String): List<PairingAccount> =

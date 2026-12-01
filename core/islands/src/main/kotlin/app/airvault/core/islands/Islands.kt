@@ -274,4 +274,13 @@ object Islands {
      */
     @JvmStatic
     external fun routerSumsTo(values: ByteArray, total: ByteArray): Boolean
+
+    /**
+     * Whether Lumio's wallet record holds the names of a pairing, as islands/src/pairing.rs decides it (FS-661 P1): [walletName] and [base]
+     * are the UTF-8 bytes of the wallet name and of the stored Auto-Name base (0 when the base is the wallet name), and [names] holds the
+     * UTF-8 bytes of each Bitcoin, Solana and Algorand name the record stores, 0 for one it does not. The proof there shows that every
+     * pairing Lensly can make fits.
+     */
+    @JvmStatic
+    external fun pairingNamesFit(walletName: Int, base: Int, names: IntArray): Boolean
 }

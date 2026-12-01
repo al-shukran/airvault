@@ -19,6 +19,8 @@ import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lensly.core.wallet.toHex
 import app.lumio.data.net.Networks
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -26,7 +28,6 @@ import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -46,7 +47,7 @@ class PairReadBackPropertyTest {
     fun generatedPairingsReadBackThroughTheImportAndTheWalletRecords() {
         for (seed in 0 until SEEDS) {
             try {
-                val sent = generatedPairing(seed, withinRoom = true)
+                val sent = generatedPairing(seed)
                 val read = pairingOf(PairingCodec.urParts(sent, brotli = null))
                 assertSamePairing(sent, read)
                 assertStored(read, saveAndLoad(read, tmp.newFolder("seed-$seed")))
@@ -57,20 +58,47 @@ class PairReadBackPropertyTest {
     }
 
     /**
-     * #2048: a custom Bitcoin, Solana or Algorand name that does not fit Lumio's name room is kept as Lensly sent it. Lumio gives such a name its
-     * Auto-Name today, so this fails until #2048 is fixed. It is ignored here; the property above draws only names within the room (D1).
+     * #2048: the pairing with the most names Lensly can send reads back with every name as Lensly sent it. The wallet name and the base take 96
+     * bytes each, so Lensly cuts every Auto-Name to the base. Each Ethereum account has a name of 96 bytes, a label and a group. The Bitcoin
+     * accounts with the shortest addresses are named with 96 bytes each, as many as Lensly's own Bitcoin record holds ([lenslyBitcoinAccountBytes]),
+     * and the others fill it up to 100 accounts. 100 Solana and 100 Algorand accounts show their Auto-Names, which is all Lensly sends for them.
      */
-    @Ignore("#2048")
     @Test
-    fun aCustomNameBeyondTheRoomReadsBackAsSent() {
-        for (seed in 0 until SEEDS) {
-            val sent = generatedPairing(seed, withinRoom = false)
-            try {
-                assertSamePairing(sent, pairingOf(PairingCodec.urParts(sent, brotli = null)))
-            } catch (failure: Throwable) {
-                throw AssertionError("The generated pairing of seed $seed does not read back: ${failure.message}", failure)
+    fun theMostNamesLenslyCanSendReadBackAsSent() {
+        val name = "中".repeat(PairingCodec.MAX_NAME_BYTES / 3)
+        val base = "基".repeat(PairingCodec.MAX_NAME_BYTES / 3)
+        val longest = "名".repeat(PairingCodec.MAX_NAME_BYTES / 3)
+        val label = "L".repeat(PairingCodec.MAX_LABEL_BYTES)
+        val bitcoin = mutableListOf<Pair<PoolBitcoin, String?>>()
+        var record = LENSLY_BITCOIN_HEADER
+        for (candidate in pools.bitcoin.sortedBy { it.address.length }) {
+            val named = lenslyBitcoinAccountBytes(candidate.address, longest, null, null)
+            val unnamed = lenslyBitcoinAccountBytes(candidate.address, null, null, null)
+            val custom = when {
+                record + named <= LENSLY_BITCOIN_CAPACITY -> longest
+                record + unnamed <= LENSLY_BITCOIN_CAPACITY -> null
+                else -> break
             }
+            record += if (custom == null) unnamed else named
+            bitcoin += candidate to custom
         }
+        fun sentBy(export: AccountExport, custom: String?, label: String? = null): PairingAccount =
+            PairingAccount(export, cut(custom ?: autoAccountName(base, export.signer.path[ACCOUNT_LEVEL].index)), label, label)
+        val sent = PairingPayload(
+            fingerprint = PairFixtures.fingerprint(PairFixtures.seed).toLong() and UINT32_MASK,
+            name = name,
+            autoNameBase = base,
+            accounts = pools.ethereum.map { sentBy(it, longest, label) } +
+                bitcoin.sortedBy { pools.bitcoin.indexOf(it.first) }.map { (account, custom) -> sentBy(account.export, custom) } +
+                pools.solana.map { sentBy(it, null) } +
+                pools.algorand.map { sentBy(it, null) },
+        )
+        // More than the 3800 bytes that Lumio kept for these names before #2048, when it gave the rest their Auto-Names.
+        assertTrue(bitcoin.count { it.second != null } * PairingCodec.MAX_NAME_BYTES > 3800)
+
+        val read = pairingOf(PairingCodec.urParts(sent, brotli = null))
+        assertSamePairing(sent, read)
+        assertStored(read, saveAndLoad(read, tmp.newFolder("lensly-maximum")))
     }
 
     /**
@@ -86,7 +114,7 @@ class PairReadBackPropertyTest {
             try {
                 val frames = resourceLines("pair-brotli/seed-$seed.txt")
                 assertCompressed(frames)
-                val sent = generatedPairing(seed, withinRoom = true)
+                val sent = generatedPairing(seed)
                 val read = pairingOf(frames)
                 assertSamePairing(sent, read)
                 assertStored(read, saveAndLoad(read, tmp.newFolder("brotli-$seed")))
@@ -106,7 +134,7 @@ class PairReadBackPropertyTest {
         assumeTrue("set by scripts/fixtures/make-pairing-brotli-fixtures.sh", folder != null)
         val encoder = HostBrotli(requireNotNull(System.getenv("PAIR_BROTLI_HOST")))
         val compressible = (0 until SEEDS).mapNotNull { seed ->
-            val payload = generatedPairing(seed, withinRoom = true)
+            val payload = generatedPairing(seed)
             val frames = PairingCodec.urParts(payload, encoder)
             if (encoder.lastOutput < encoder.lastInput) FixtureCandidate(seed, frames, encoder.lastInput, payload) else null
         }
@@ -127,12 +155,13 @@ class PairReadBackPropertyTest {
     }
 
     /**
-     * One pairing drawn from [seed]. Single-key chains are numbered from 0, so their accounts are the first ones of their pool, as Lumio requires. The
-     * Bitcoin accounts are drawn from their pool at random. Names, labels, groups and notes are random, and a custom name is at most Lensly's longest
-     * name. With [withinRoom], a custom name of a Bitcoin, Solana or Algorand account is kept only while it fits the room the wallet record has for
-     * them, and otherwise the account has its Auto-Name; without it, every custom name is drawn as it is.
+     * One pairing drawn from [seed], as Lensly makes it. Single-key chains are numbered from 0, so their accounts are the first ones of their pool, as
+     * Lumio requires. The Bitcoin accounts are drawn from their pool at random. Names, labels, groups and notes are random, and every account name is
+     * cut to Lensly's longest name as Lensly cuts it ([cut]). An Ethereum account has a custom name or its Auto-Name. A Bitcoin account has a custom
+     * name, a label or a group only while Lensly's own Bitcoin record holds them ([lenslyBitcoinAccountBytes]), and a Solana or Algorand account has its
+     * Auto-Name, since Lensly keeps no other name for them.
      */
-    private fun generatedPairing(seed: Int, withinRoom: Boolean): PairingPayload {
+    private fun generatedPairing(seed: Int): PairingPayload {
         val random = Random(seed)
         val name = text(random, NAME_PIECES)
         val base = when (random.nextInt(3)) {
@@ -146,26 +175,31 @@ class PairReadBackPropertyTest {
         val algorand = countOf(random, PairImport.MAX_ALGORAND_ACCOUNTS)
         if (ethereum + bitcoin + solana + algorand == 0) ethereum = 1
 
-        var room = PairRecords.MAX_NAME_ROOM - PairRecords.baseRoom(name, base) - (bitcoin + solana + algorand)
-        fun account(export: AccountExport, sharesRoom: Boolean): PairingAccount {
-            val auto = autoAccountName(base, export.signer.path[ACCOUNT_LEVEL].index)
-            var custom = if (random.nextBoolean()) customName(random) else auto
-            if (sharesRoom && withinRoom) {
-                val size = custom.toByteArray(Charsets.UTF_8).size
-                if (size <= room) room -= size else custom = auto
-            }
-            return PairingAccount(
-                export = export,
-                name = custom,
-                label = if (random.nextBoolean()) text(random, LABEL_PIECES) else null,
-                group = if (random.nextBoolean()) text(random, LABEL_PIECES) else null,
-            )
-        }
+        fun account(export: AccountExport, custom: String?, label: String?, group: String?): PairingAccount =
+            PairingAccount(export, cut(custom ?: autoAccountName(base, export.signer.path[ACCOUNT_LEVEL].index)), label, group)
+        fun maybe(draw: () -> String): String? = if (random.nextBoolean()) draw() else null
+        fun drawn(export: AccountExport, named: Boolean): PairingAccount =
+            account(export, if (named) maybe { customName(random) } else null, maybe { text(random, LABEL_PIECES) }, maybe { text(random, LABEL_PIECES) })
 
-        val accounts = pools.ethereum.take(ethereum).map { account(it, sharesRoom = false) } +
-            pools.bitcoin.shuffled(random).take(bitcoin).map { account(it, sharesRoom = true) } +
-            pools.solana.take(solana).map { account(it, sharesRoom = true) } +
-            pools.algorand.take(algorand).map { account(it, sharesRoom = true) }
+        val ethereumAccounts = pools.ethereum.take(ethereum).map { drawn(it, named = true) }
+        // Lensly's Bitcoin record holds every drawn account, and the profiles that still fit it.
+        val chosen = pools.bitcoin.shuffled(random).take(bitcoin)
+        var record = LENSLY_BITCOIN_HEADER + chosen.sumOf { lenslyBitcoinAccountBytes(it.address, null, null, null) }
+        val bitcoinAccounts = chosen.map { candidate ->
+            val profile = drawn(candidate.export, named = true)
+            val custom = profile.name.takeUnless { profile.name == cut(autoAccountName(base, candidate.index)) }
+            val more = lenslyBitcoinAccountBytes(candidate.address, custom, profile.label, profile.group) -
+                lenslyBitcoinAccountBytes(candidate.address, null, null, null)
+            if (record + more <= LENSLY_BITCOIN_CAPACITY) {
+                record += more
+                profile
+            } else {
+                account(candidate.export, null, null, null)
+            }
+        }
+        val accounts = ethereumAccounts + bitcoinAccounts +
+            pools.solana.take(solana).map { drawn(it, named = false) } +
+            pools.algorand.take(algorand).map { drawn(it, named = false) }
         val addressBook = List(countOf(random, PairingCodec.MAX_ADDRESS_BOOK)) { index ->
             AddressBookEntry(
                 id = if (random.nextBoolean()) UUID(random.nextLong(), random.nextLong()).toString() else "entry-$index-${text(random, ID_PIECES)}",
@@ -284,7 +318,10 @@ private val pools: Pools by lazy {
         ethereum = (0 until PairingCodec.MAX_ETHEREUM_ACCOUNTS).map { PairFixtures.ethereumAccount(it, "").export },
         bitcoin = BtcNetwork.entries.flatMap { network ->
             ScriptType.entries.flatMap { scriptType ->
-                (0 until 13).map { index -> PairFixtures.bitcoinAccount(BtcAccount.fromSeed(PairFixtures.seed, network, scriptType, index).watchOnly(), "").export }
+                (0 until 13).map { index ->
+                    val account = BtcAccount.fromSeed(PairFixtures.seed, network, scriptType, index)
+                    PoolBitcoin(PairFixtures.bitcoinAccount(account.watchOnly(), "").export, index, account.receiveAddress(0))
+                }
             }
         }.take(PairImport.MAX_BITCOIN_KEYS),
         solana = (0 until PairImport.MAX_SOLANA_ACCOUNTS).map { PairFixtures.solanaAccount(it, "").export },
@@ -295,11 +332,38 @@ private val pools: Pools by lazy {
 
 private class Pools(
     val ethereum: List<AccountExport>,
-    val bitcoin: List<AccountExport>,
+    val bitcoin: List<PoolBitcoin>,
     val solana: List<AccountExport>,
     val algorand: List<AccountExport>,
     val addresses: List<String>,
 )
+
+/** A Bitcoin account of the pool: its export, its account index, and its first receive address, which Lensly's Bitcoin record keeps. */
+private class PoolBitcoin(val export: AccountExport, val index: Int, val address: String)
+
+/** The bytes of Lensly's Bitcoin record before its accounts: the version, the account count and the count of kept profiles (none here). */
+private const val LENSLY_BITCOIN_HEADER = 1 + 4 + 4
+
+/** The plaintext Lensly's Bitcoin record holds (WalletFolder.BITCOIN_CAPACITY): Lensly saves no Bitcoin profile that would not fit it. */
+private const val LENSLY_BITCOIN_CAPACITY = 8192
+
+/**
+ * The bytes one Bitcoin account takes in Lensly's Bitcoin record, as WalletRecords.encodeBitcoinRecord writes it (app, Lensly): its network,
+ * Script Type and index (6), its first receive address (writeUTF), a byte for its profile, and the profile when it has a field: a version and a
+ * flags byte, then the name, label and group it has, each written with writeUTF (modified UTF-8 after a 2-byte length).
+ */
+private fun lenslyBitcoinAccountBytes(address: String, name: String?, label: String?, group: String?): Int {
+    fun utf(text: String): Int = ByteArrayOutputStream().also { DataOutputStream(it).writeUTF(text) }.size()
+    val fields = listOfNotNull(name, label, group)
+    return 6 + utf(address) + 1 + if (fields.isEmpty()) 0 else 2 + fields.sumOf { utf(it) }
+}
+
+/** [text] cut to Lensly's longest name at a character boundary, as Lensly cuts every name it pairs (fitBytes in PairingKeys.kt). */
+private fun cut(text: String): String {
+    var end = text.length
+    while (text.substring(0, end).toByteArray(Charsets.UTF_8).size > PairingCodec.MAX_NAME_BYTES) end = text.offsetByCodePoints(end, -1)
+    return text.substring(0, end)
+}
 
 /**
  * Brotli through the repo's own encoder, built for this host by scripts/fixtures/make-pairing-brotli-fixtures.sh. It is used only to write the

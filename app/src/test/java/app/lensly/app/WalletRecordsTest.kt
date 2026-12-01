@@ -1,5 +1,7 @@
 package app.lensly.app
 
+import app.lensly.core.btc.BtcNetwork
+import app.lensly.core.btc.ScriptType
 import app.lensly.core.wallet.AccountXpub
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -155,5 +157,21 @@ class WalletRecordsTest {
     @Test
     fun secretWithoutWordsIsRefused() {
         assertFailsWith<IllegalArgumentException> { WalletRecords.encodeSecret(emptyList(), null) }
+    }
+
+    /**
+     * FS-661 P1 counts on this layout (islands/src/pairing.rs, `every_name_lensly_can_send_fits`): the Bitcoin record takes 9 bytes, then for each
+     * account 9 bytes and its address, and for a named one 4 more and its name in modified UTF-8. That is how Lumio knows its wallet record keeps
+     * every name Lensly sends, so a more compact layout here must be checked against that proof first.
+     */
+    @Test
+    fun aBitcoinRecordTakesTheBytesThatLumiosNameRoomProofCounts() {
+        val name = "名".repeat(DISPLAY_NAME_MAX_LENGTH)
+        val accounts = (0 until 3).map { index ->
+            BitcoinAccountRecord(BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT, index, "bc1q" + "q".repeat(38), AccountProfile(name = name.takeIf { index == 1 }))
+        }
+        val expected = 9 + accounts.sumOf { 9 + it.firstReceiveAddress.length } + 4 + name.toByteArray(Charsets.UTF_8).size
+
+        assertEquals(expected, WalletRecords.encodeBitcoinRecord(BitcoinRecord(accounts)).size)
     }
 }

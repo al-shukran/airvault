@@ -153,15 +153,3 @@ private fun pairedAccount(export: AccountExport, profile: AccountProfile?, autoN
     label = profile?.label?.let { fitBytes(it, PairingCodec.MAX_LABEL_BYTES) },
     group = profile?.group?.let { fitBytes(it, PairingCodec.MAX_LABEL_BYTES) },
 )
-
-/**
- * [text] cut to at most [maxBytes] UTF-8 bytes, at a character boundary. Every name Lensly stores is within the limit, so only a name of
- * 4-byte characters near the limit is cut.
- */
-internal fun fitBytes(text: String, maxBytes: Int): String {
-    var end = text.length
-    while (text.substring(0, end).toByteArray(Charsets.UTF_8).size > maxBytes) {
-        end = text.offsetByCodePoints(end, -1)
-    }
-    return text.substring(0, end)
-}

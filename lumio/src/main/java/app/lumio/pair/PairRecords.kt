@@ -1,10 +1,13 @@
 package app.lumio.pair
 
 import app.airvault.chains.evm.evmAddressOf
+import app.lensly.app.autoAccountName
 import app.lensly.app.export.PairingCodec
+import app.lensly.app.export.fitBytes
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.BtcWatchOnlyAccount
 import app.lensly.core.btc.ScriptType
+import app.lensly.core.vault.WalletRecordNames
 import fr.acinq.bitcoin.DeterministicWallet
 import fr.acinq.bitcoin.KeyPath
 import fr.acinq.bitcoin.byteVector
@@ -15,20 +18,27 @@ import java.nio.ByteBuffer
  * The bytes of one paired wallet's records, as Lumio writes them into a wallet folder. Each record starts with a version byte. The META
  * and account records hold length-prefixed text and fixed fields in big-endian order, and the Bitcoin record holds the watch-only Accounts.
  * A record holds public data only. Every decoder rejects a record it cannot read in full, including one of a version it does not know. The caller
- * wipes such a pairing and reads it as unpaired. The META record also reads the layout that Lumio 1.1.0 wrote, so an update keeps its wallets.
+ * wipes such a pairing and reads it as unpaired. The META and account records also read the layouts that Lumio 1.1.0 wrote, so an update keeps
+ * its wallets.
  */
 internal object PairRecords {
-    /** The layout of the META record: the one with the account names and the base of the Auto-Names. */
-    private const val META_VERSION: Byte = 5
+    /** The layout of the META record: the account names, the base of the Auto-Names, and the number of Ethereum accounts. */
+    private const val META_VERSION: Byte = 6
 
-    /** The META layout of Lumio 1.1.0, which holds no account names and no base. It is read, never written. */
+    /** The META layout of Lumio 1.1.0, which holds the address of each Ethereum account and no account names and no base. It is read, never written. */
     private const val META_VERSION_1_1: Byte = 4
 
-    /** The layout of the account record, which Lumio 1.1.0 wrote too. */
-    private const val ACCOUNT_VERSION: Byte = 4
+    /** The layout of the account record: the address of the Ethereum account, then its name, label and group. */
+    private const val ACCOUNT_VERSION: Byte = 5
+
+    /** The account layout of Lumio 1.1.0, which holds no address: its META record does. It is read, never written. */
+    private const val ACCOUNT_VERSION_1_1: Byte = 4
 
     /** In a META record, the length that stands for an Auto-Name base equal to the wallet's name, which is then not stored. */
     private const val BASE_IS_NAME = 0xFF
+
+    /** In a META record, the length that stands for an account name that is its Auto-Name cut as the pairing cuts it ([cutAutoName]). */
+    private const val CUT_AUTO_NAME = 0xFF
 
     /** The layout of the Bitcoin record. */
     private const val BITCOIN_VERSION: Byte = 2
@@ -48,8 +58,12 @@ internal object PairRecords {
     private const val ACCOUNT_PATH_LENGTH = 3
     private const val BITCOIN_ACCOUNT_BYTES = 3 + ACCOUNT_PATH_LENGTH * FINGERPRINT_BYTES + COMPRESSED_KEY_BYTES + CHAIN_CODE_BYTES
 
-    /** An Ethereum address in its EIP-55 form, which is what the META record holds for each account: "0x" and 40 hex digits. */
+    /** An Ethereum address in its EIP-55 form, which is what a META record of Lumio 1.1.0 holds for each account: "0x" and 40 hex digits. */
     private const val ADDRESS_CHARS = 42
+
+    /** An Ethereum address as an account record holds it: its 20 bytes. */
+    private const val ADDRESS_BYTES = 20
+    private const val HEX_RADIX = 16
 
     /** The META record's fixed part before the name: the version, the fingerprint, the creation time and the name's length. */
     private const val META_HEADER_BYTES = 1 + FINGERPRINT_BYTES + 8 + 1
@@ -57,33 +71,32 @@ internal object PairRecords {
     /** The META record's account count, which follows the name. */
     private const val META_COUNT_BYTES = 1
 
-    /**
-     * The room in the META record for the names of the Bitcoin, Solana and Algorand accounts, each counted as [nameRoom] counts it. The record holds
-     * 8192 bytes and its other fields at most 4315, so this leaves a margin. The base of the Auto-Names counts when it is not the wallet's name.
-     */
-    const val MAX_NAME_ROOM = 3800
-
     /** The bytes that the Auto-Name base takes beyond the wallet name: none when it is the name, which it is until the wallet is renamed. */
     fun baseRoom(name: String, base: String): Int = if (base == name) 0 else base.toByteArray(Charsets.UTF_8).size
 
-    /** The bytes that [names] take in the META record: one length byte and the text of each name. */
-    fun nameRoom(names: List<String?>): Int = names.sumOf { 1 + it.orEmpty().toByteArray(Charsets.UTF_8).size }
+    /**
+     * The name that Lensly sends for account [index] when it has its Auto-Name under [base]: the Auto-Name, cut to [PairingCodec.MAX_NAME_BYTES]
+     * as Lensly cuts every name it pairs. It is the Auto-Name itself unless a long base makes that longer.
+     */
+    fun cutAutoName(base: String, index: Int): String = fitBytes(autoAccountName(base, index), PairingCodec.MAX_NAME_BYTES)
 
     /**
-     * The META record: the wallet's master fingerprint, when Lumio first paired it, its creation time, its name, the base of its Auto-Names, and the address of each of its
-     * Ethereum accounts. The number of accounts is the number of addresses, which is zero for a wallet with no Ethereum account.
-     * Each address is in its EIP-55 form. The name of each Bitcoin, Solana and Algorand account follows, in account order: Ethereum accounts keep
-     * their names in their own records. A null name is stored empty.
+     * The META record: the wallet's master fingerprint, when Lumio first paired it, its creation time, its name, the base of its Auto-Names, and the number of
+     * its Ethereum accounts, each of which has an account record with its address. The name of each Bitcoin, Solana and Algorand account follows, in
+     * account order: null for an account that shows its Auto-Name, empty for one whose name is its Auto-Name cut as the pairing cuts it ([cutAutoName]),
+     * which the reader builds from the account's index and is not stored, and otherwise the name as Lensly sent it. A record that Lumio 1.1.0 wrote holds
+     * the Ethereum addresses in [addresses1_1] instead, and no names.
      */
     class Meta(
         val fingerprint: Long,
         val createdAtMs: Long,
         val name: String,
         val autoNameBase: String,
-        val addresses: List<String>,
+        val ethereumCount: Int,
         val bitcoinNames: List<String?>,
         val solanaNames: List<String?>,
         val algorandNames: List<String?>,
+        val addresses1_1: List<String> = emptyList(),
     ) {
         val otherNames: List<List<String?>> get() = listOf(bitcoinNames, solanaNames, algorandNames)
     }
@@ -93,19 +106,20 @@ internal object PairRecords {
         require(name.size in 1..PairingCodec.MAX_NAME_BYTES) { "A wallet name holds 1 to ${PairingCodec.MAX_NAME_BYTES} bytes." }
         val base = meta.autoNameBase.toByteArray(Charsets.UTF_8)
         require(base.size <= PairingCodec.MAX_NAME_BYTES) { "An Auto-Name base holds at most ${PairingCodec.MAX_NAME_BYTES} bytes." }
-        require(meta.addresses.size in 0..PairingCodec.MAX_ETHEREUM_ACCOUNTS) {
+        require(meta.ethereumCount in 0..PairingCodec.MAX_ETHEREUM_ACCOUNTS) {
             "A wallet holds 0 to ${PairingCodec.MAX_ETHEREUM_ACCOUNTS} accounts."
         }
-        require(meta.addresses.all { evmAddressOf(it) == it }) { "An account's address is an Ethereum address in EIP-55 form." }
+        require(meta.addresses1_1.isEmpty()) { "Only Lumio 1.1.0 kept the addresses in the wallet record." }
         val names = meta.otherNames.map { list -> list.map { it.orEmpty().toByteArray(Charsets.UTF_8) } }
         require(names.all { list -> list.all { it.size <= PairingCodec.MAX_NAME_BYTES } }) {
             "A name holds at most ${PairingCodec.MAX_NAME_BYTES} bytes."
         }
-        require(meta.otherNames.sumOf { nameRoom(it) } + baseRoom(meta.name, meta.autoNameBase) <= MAX_NAME_ROOM) { "The account names take more room than the wallet record holds." }
         val namesBytes = names.sumOf { list -> META_COUNT_BYTES + list.sumOf { 1 + it.size } }
         val sameBase = meta.autoNameBase == meta.name
         val baseBytes = if (sameBase) 0 else base.size
-        val buffer = ByteBuffer.allocate(META_HEADER_BYTES + name.size + 1 + baseBytes + META_COUNT_BYTES + meta.addresses.size * ADDRESS_CHARS + namesBytes)
+        val size = META_HEADER_BYTES + name.size + 1 + baseBytes + META_COUNT_BYTES + namesBytes
+        require(size <= WalletRecordNames.META_CAPACITY) { "The account names take more room than the wallet record holds." }
+        val buffer = ByteBuffer.allocate(size)
             .put(META_VERSION)
             .putInt(meta.fingerprint.toInt())
             .putLong(meta.createdAtMs)
@@ -113,11 +127,12 @@ internal object PairRecords {
             .put(name)
             .put((if (sameBase) BASE_IS_NAME else base.size).toByte())
             .put(if (sameBase) ByteArray(0) else base)
-            .put(meta.addresses.size.toByte())
-        meta.addresses.forEach { buffer.put(it.toByteArray(Charsets.US_ASCII)) }
-        names.forEach { list ->
+            .put(meta.ethereumCount.toByte())
+        meta.otherNames.zip(names).forEach { (list, bytes) ->
             buffer.put(list.size.toByte())
-            list.forEach { buffer.put(it.size.toByte()).put(it) }
+            list.zip(bytes).forEach { (text, utf8) ->
+                if (text == "") buffer.put(CUT_AUTO_NAME.toByte()) else buffer.put(utf8.size.toByte()).put(utf8)
+            }
         }
         return buffer.array()
     }
@@ -140,47 +155,68 @@ internal object PairRecords {
         val autoNameBase = if (baseLength == BASE_IS_NAME) name else String(bytes, buffer.position(), storedBase, Charsets.UTF_8)
         buffer.position(buffer.position() + storedBase)
         val accountCount = buffer.get().toInt() and UNSIGNED_BYTE_MASK
-        require(accountCount in 0..PairingCodec.MAX_ETHEREUM_ACCOUNTS && buffer.remaining() >= accountCount * ADDRESS_CHARS) {
-            "Not a pairing record."
-        }
-        val addresses = List(accountCount) {
-            ByteArray(ADDRESS_CHARS).also { buffer.get(it) }.toString(Charsets.US_ASCII)
+        require(accountCount in 0..PairingCodec.MAX_ETHEREUM_ACCOUNTS) { "Not a pairing record." }
+        // Lumio 1.1.0 kept the addresses here; a current record keeps each in its account record.
+        val addresses = if (!released) {
+            emptyList()
+        } else {
+            require(buffer.remaining() >= accountCount * ADDRESS_CHARS) { "Not a pairing record." }
+            List(accountCount) { ByteArray(ADDRESS_CHARS).also { buffer.get(it) }.toString(Charsets.US_ASCII) }
         }
         require(addresses.all { evmAddressOf(it) == it }) { "Not a pairing record." }
         val (bitcoin, solana, algorand) = List(3) { if (released) emptyList() else namesIn(buffer) }
         require(!buffer.hasRemaining()) { "Not a pairing record." }
-        return Meta(fingerprint, createdAtMs, name, autoNameBase, addresses, bitcoin, solana, algorand)
+        return Meta(fingerprint, createdAtMs, name, autoNameBase, accountCount, bitcoin, solana, algorand, addresses)
     }
 
-    /** The account names that follow the addresses of a META record: a count, then each name with its length. Empty text is a null name. */
+    /**
+     * The account names that follow the account count of a META record: a count, then each name with its length. Empty text is a null name, and
+     * [CUT_AUTO_NAME] the empty name of an Auto-Name cut as the pairing cuts it.
+     */
     private fun namesIn(buffer: ByteBuffer): List<String?> {
         require(buffer.hasRemaining()) { "Not a pairing record." }
         val count = buffer.get().toInt() and UNSIGNED_BYTE_MASK
         return List(count) {
             require(buffer.hasRemaining()) { "Not a pairing record." }
             val length = buffer.get().toInt() and UNSIGNED_BYTE_MASK
+            if (length == CUT_AUTO_NAME) return@List ""
             require(length <= PairingCodec.MAX_NAME_BYTES && buffer.remaining() >= length) { "Not a pairing record." }
             ByteArray(length).also { buffer.get(it) }.toString(Charsets.UTF_8).ifEmpty { null }
         }
     }
 
-    /** One Ethereum account's record: the name, label and group that Lensly gave it. An absent field is stored with length 0. */
-    class Account(val name: String?, val label: String?, val group: String?)
+    /**
+     * One Ethereum account's record: its address, in EIP-55 form, and the name, label and group that Lensly gave it. An absent field is stored
+     * with length 0. The address is null only in a record that Lumio 1.1.0 wrote, whose META record holds it instead.
+     */
+    class Account(val address: String?, val name: String?, val label: String?, val group: String?)
 
     fun encodeAccount(account: Account): ByteArray {
+        val address = requireNotNull(account.address) { "An account record holds its address." }
+        require(evmAddressOf(address) == address) { "An account's address is an Ethereum address in EIP-55 form." }
         val fields = listOf(account.name, account.label, account.group).map { it.orEmpty().toByteArray(Charsets.UTF_8) }
         require(fields[0].size <= PairingCodec.MAX_NAME_BYTES) { "A name holds at most ${PairingCodec.MAX_NAME_BYTES} bytes." }
         require(fields[1].size <= PairingCodec.MAX_LABEL_BYTES && fields[2].size <= PairingCodec.MAX_LABEL_BYTES) {
             "A label or group holds at most ${PairingCodec.MAX_LABEL_BYTES} bytes."
         }
-        val buffer = ByteBuffer.allocate(1 + fields.sumOf { 1 + it.size }).put(ACCOUNT_VERSION)
+        val buffer = ByteBuffer.allocate(1 + ADDRESS_BYTES + fields.sumOf { 1 + it.size }).put(ACCOUNT_VERSION)
+        buffer.put(ByteArray(ADDRESS_BYTES) { address.substring(2 + 2 * it, 4 + 2 * it).toInt(HEX_RADIX).toByte() })
         fields.forEach { buffer.put(it.size.toByte()).put(it) }
         return buffer.array()
     }
 
     fun decodeAccount(bytes: ByteArray): Account {
-        require(bytes.isNotEmpty() && bytes[0] == ACCOUNT_VERSION) { "Not an account record." }
+        require(bytes.isNotEmpty() && (bytes[0] == ACCOUNT_VERSION || bytes[0] == ACCOUNT_VERSION_1_1)) { "Not an account record." }
+        val released = bytes[0] == ACCOUNT_VERSION_1_1
         var position = 1
+        val address = if (released) {
+            null
+        } else {
+            require(bytes.size >= 1 + ADDRESS_BYTES) { "Not an account record." }
+            position += ADDRESS_BYTES
+            val hex = bytes.copyOfRange(1, position).joinToString("") { (it.toInt() and UNSIGNED_BYTE_MASK).toString(HEX_RADIX).padStart(2, '0') }
+            requireNotNull(evmAddressOf("0x$hex")) { "Not an account record." }
+        }
         fun field(maxBytes: Int): String? {
             require(position < bytes.size) { "Not an account record." }
             val length = bytes[position].toInt() and UNSIGNED_BYTE_MASK
@@ -190,6 +226,7 @@ internal object PairRecords {
             return text
         }
         val account = Account(
+            address = address,
             name = field(PairingCodec.MAX_NAME_BYTES),
             label = field(PairingCodec.MAX_LABEL_BYTES),
             group = field(PairingCodec.MAX_LABEL_BYTES),

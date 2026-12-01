@@ -559,3 +559,15 @@ object PairingCodec {
         return value
     }
 }
+
+/**
+ * [text] cut to at most [maxBytes] UTF-8 bytes, at a character boundary. Lensly cuts every name, label and group it pairs with it, so an
+ * Auto-Name longer than [PairingCodec.MAX_NAME_BYTES] (a long base and its index) travels cut, and Lumio tells it apart by cutting the same way.
+ */
+fun fitBytes(text: String, maxBytes: Int): String {
+    var end = text.length
+    while (text.substring(0, end).toByteArray(Charsets.UTF_8).size > maxBytes) {
+        end = text.offsetByCodePoints(end, -1)
+    }
+    return text.substring(0, end)
+}

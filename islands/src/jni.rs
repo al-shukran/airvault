@@ -4,9 +4,9 @@
 //! A `u64` travels as the `Long` with the same bits, so a value above `Long.MAX_VALUE` is passed and returned as the same unsigned value.
 //!
 //! `keyScopeAllows`, `stepsCheck`, `coverageUncovered`, `approvalVerdict`, `cborCheck`, `registryManifestRule`, `registrySharedRule`,
-//! `routerReport` and `routerSumsTo` are the exceptions to "the same name": each copies its arrays out of the JVM through the JNI function
-//! table, and passes them to `scope::allows`, `steps::check`, `coverage::uncovered`, `approval::verdict`, `cbor::check`,
-//! `registry::check_manifest`, `registry::check_shared`, `router::report_flat` and `router::sums_to_flat`. The last two registry functions
+//! `routerReport`, `routerSumsTo` and `pairingNamesFit` are the exceptions to "the same name": each copies its arrays out of the JVM through the
+//! JNI function table, and passes them to `scope::allows`, `steps::check`, `coverage::uncovered`, `approval::verdict`, `cbor::check`,
+//! `registry::check_manifest`, `registry::check_shared`, `router::report_flat`, `router::sums_to_flat` and `pairing::names_fit`. The last two registry functions
 //! also write their location into the `long[4]` they are given.
 use core::ffi::c_void;
 
@@ -534,6 +534,26 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_routerSumsT
         return crate::router::sums_to_flat(&[], &[]) as u8;
     };
     crate::router::sums_to_flat(&values, &total) as u8
+}
+
+/// The `pairingNamesFit` export: whether Lumio's wallet record holds a pairing's names (`pairing::names_fit`). `names` is a Java `int[]` of
+/// UTF-8 lengths. A negative int reads as a length above any name, and a null or unreadable array does not fit, so the code is refused.
+///
+/// # Safety
+///
+/// As `keyScopeAllows`.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_pairingNamesFit(
+    env: *mut c_void,
+    _class: *mut c_void,
+    wallet_name: i32,
+    base: i32,
+    names: *mut c_void,
+) -> u8 {
+    let Some(names) = copy_ints(env, names) else {
+        return 0;
+    };
+    crate::pairing::names_fit(wallet_name as u32, base as u32, &names) as u8
 }
 
 #[cfg(test)]
