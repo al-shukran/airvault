@@ -12,6 +12,8 @@ choice equal to the settlement's own:
 - `the_uid_parts_are_the_settlements`: the UID is 56 bytes, and the settlement's three parts are whole values that cover it.
 - `the_signature_is_the_settlements` and `the_deployment_is_the_approved_one`: the signature, the arguments the describer reads the
   UID and the flag from, and the approved address.
+- `the_selector_is_the_settlements`: the selector `setPreSignature` is called with is the first four bytes of the Keccak-256 hash of
+  its signature, checked by the kernel; the Kotlin constant `SELECTOR` is pinned to the same value.
 
 `spec` is a model of the settlement, written from its source at the commit FS-660 pins: cowprotocol/contracts
 ea0c36591b6da73b9ba4e2e2107897080c7f9b68, `src/contracts/mixins/GPv2Signing.sol` (`setPreSignature`) and
@@ -151,6 +153,9 @@ def signature : String := "setPreSignature(" ++ ",".intercalate types ++ ")"
 def uidArg : Nat := 0
 def signedArg : Nat := 1
 
+/-- The selector `setPreSignature` is called with, as the shipped Kotlin writes it (`SELECTOR`, pinned below). -/
+def selector : Nat := 0xec6cb13f
+
 /-- `DIGEST_BYTES`, `OWNER_BYTES` and `UID_BYTES`. -/
 def digestBytes : Nat := 32
 def ownerBytes : Nat := 20
@@ -194,6 +199,56 @@ def model (signed ownerIsCaller : Bool) : Option Model :=
        ("order owner", part ownerRange), ("order expiry", part validToRange), ("checked against the sender", part ownerRange)]⟩
   else none
 
+/-! ## Selectors: Keccak-256 of the signature
+
+A function's selector is the first four bytes of the Keccak-256 hash of its signature (the Solidity ABI specification). Keccak-f[1600]
+over 64-bit lanes held as `Nat`, for a message of one block (at most 134 bytes, which every signature here is). -/
+
+-- BEGIN KECCAK
+def lane64 : Nat := 2 ^ 64
+
+def rotl (x n : Nat) : Nat := if n == 0 then x else ((x <<< n) % lane64) ||| (x >>> (64 - n))
+
+def roundConstants : List Nat :=
+  [0x0000000000000001, 0x0000000000008082, 0x800000000000808A, 0x8000000080008000, 0x000000000000808B, 0x0000000080000001,
+   0x8000000080008081, 0x8000000000008009, 0x000000000000008A, 0x0000000000000088, 0x0000000080008009, 0x000000008000000A,
+   0x000000008000808B, 0x800000000000008B, 0x8000000000008089, 0x8000000000008003, 0x8000000000008002, 0x8000000000000080,
+   0x000000000000800A, 0x800000008000000A, 0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008]
+
+/-- The rotation of lane x + 5 y (rho). -/
+def rotations : List Nat :=
+  [0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14]
+
+def lane (a : List Nat) (x y : Nat) : Nat := a.getD (x % 5 + 5 * (y % 5)) 0
+
+/-- One round: theta, rho and pi, chi, iota. Pi moves lane (x, y) to (y, 2x + 3y), so lane (X, Y) comes from (3 (Y - 3X), X). -/
+def keccakRound (a : List Nat) (rc : Nat) : List Nat :=
+  let c := (List.range 5).map fun x => lane a x 0 ^^^ lane a x 1 ^^^ lane a x 2 ^^^ lane a x 3 ^^^ lane a x 4
+  let d := (List.range 5).map fun x => c.getD ((x + 4) % 5) 0 ^^^ rotl (c.getD ((x + 1) % 5) 0) 1
+  let theta := (List.range 25).map fun i => a.getD i 0 ^^^ d.getD (i % 5) 0
+  let b := (List.range 25).map fun j =>
+    let y := j % 5
+    let x := ((j / 5 + 15 - 3 * y) * 3) % 5
+    rotl (lane theta x y) (rotations.getD (x + 5 * y) 0)
+  let chi := (List.range 25).map fun i =>
+    lane b (i % 5) (i / 5) ^^^ ((lane64 - 1 - lane b (i % 5 + 1) (i / 5)) &&& lane b (i % 5 + 2) (i / 5))
+  chi.set 0 (chi.getD 0 0 ^^^ rc)
+
+/-- The little-endian lanes of a block. -/
+def lanesOf : List Nat → List Nat
+  | b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: rest =>
+    (b0 + 256 * (b1 + 256 * (b2 + 256 * (b3 + 256 * (b4 + 256 * (b5 + 256 * (b6 + 256 * b7))))))) :: lanesOf rest
+  | _ => []
+
+/-- The selector of `signature` (its ASCII bytes), or 0 for a signature longer than one block. -/
+def selectorOf (signature : String) : Nat :=
+  let msg := signature.toList.map Char.toNat
+  if msg.length > 134 then 0 else
+  let block := msg ++ [0x01] ++ List.replicate (134 - msg.length) 0 ++ [0x80]
+  let out := (roundConstants.foldl keccakRound (lanesOf block ++ List.replicate 8 0)).getD 0 0
+  ((out % 256 * 256 + (out >>> 8) % 256) * 256 + (out >>> 16) % 256) * 256 + (out >>> 24) % 256
+-- END KECCAK
+
 /-! ## The theorems -/
 
 /-- The choice the describer makes is the settlement's, for every flag and every owner. -/
@@ -214,6 +269,9 @@ theorem the_signature_is_the_settlements :
     signature = specName ++ "(" ++ ",".intercalate (specParams.map (·.2.type)) ++ ")" ∧
       nameIn specParams [.at uidArg] = some "orderUid" ∧ nameIn specParams [.at signedArg] = some "signed" := by
   decide
+
+/-- The selector `setPreSignature` is called with is the first four bytes of the Keccak-256 hash of its signature. -/
+theorem the_selector_is_the_settlements : selectorOf signature = selector := by decide +kernel
 
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
 -- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
@@ -329,6 +387,11 @@ def pinCheck (file : String) (within : Option String) (snippet source : String) 
 
 /-! ## The Kotlin, rendered from the model -/
 
+def hexDigits (width n : Nat) : String :=
+  String.ofList ((List.range width).reverse.map fun k => "0123456789abcdef".toList.getD (n / 16 ^ k % 16) '0')
+
+def hex8 (n : Nat) : String := "0x" ++ hexDigits 8 n
+
 def range (r : Bound × Bound) : String := s!"uid.copyOfRange({r.1.kotlin}, {r.2.kotlin})"
 
 /-- The approved settlement on Ethereum (chain 1), which runs the source `spec` models (FS-660 Trusted Base). -/
@@ -349,6 +412,7 @@ def transcribed : List (String × Option String × String) :=
   [(kt, none, s!"    private const val SETTLEMENT = \"{deployment.2}\""),
    (kt, none, s!"    private const val MAINNET = {deployment.1}L"),
    (kt, none, s!"    private const val SIGNATURE = \"{signature}\""),
+   (kt, none, s!"    private const val SELECTOR = \"{hex8 selector}\""),
    (kt, none, s!"    private const val DIGEST_BYTES = {digestBytes}"),
    (kt, none, s!"    private const val OWNER_BYTES = {ownerBytes}"),
    (kt, none, s!"    private const val UID_BYTES = {uidBytes}"),
