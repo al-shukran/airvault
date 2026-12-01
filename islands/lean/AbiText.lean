@@ -8,7 +8,7 @@ This file works on the word's 64-digit hex text `h` (`h = hexText bytes`; the he
 - `bool`: `boolText (value != 0)`, and the decoder admits only the words 0 and 1 (`boolOf`);
 - `bytesN`: `0x` and the first `2N` digits (`bytesText`); the decoder refuses a non-zero byte after the N-th;
 - `address`: `0x` and the last 40 digits, checksummed (`List.takeLast`); the decoder refuses a non-zero byte in the first 12;
-- `string` (`dynamicText`): a double quote, the UTF-8 text of the bytes, a double quote (`quoted`).
+- `string` (`dynamicText`): the bytes `hexBytesOrNull` reads back from the hex (`pairsOf`), shown as a double quote, their UTF-8 text, a double quote (`quoted`, `stringText`).
 
 The read-back theorems say that a reader who reads the text gets back the word (for a string, the bytes). The `*_injective`
 theorems say that two different values of the type never show the same text. The padding the decoder checks is a hypothesis on
@@ -186,6 +186,76 @@ theorem quoted_bytes_injective (dec : List UInt8 → Option (List Char)) (enc : 
   subst hst
   exact (hround b s hb).symm.trans (hround c s hc)
 
+/-! ## `hexBytesOrNull`: the bytes a string argument's hex spells (the string branch of `dynamicText`) -/
+
+/-- The bytes of a text of digit pairs, the high digit first, each pair read as `toInt(16)` reads it. A last digit with no pair is
+dropped; `hexBytesOrNull` refuses an odd count before it gets here. -/
+def pairsOf : List Char → List Nat
+  | h :: l :: rest => ((digitVal h).getD 0 * 16 + (digitVal l).getD 0) :: pairsOf rest
+  | _ => []
+
+/-- `hexBytesOrNull(hex)` of `AbiDecoder.kt`: none when the text has an odd number of characters or one that is not a hex digit (both
+are checked before any byte is read), otherwise the bytes of its digit pairs. Either case of a letter is a digit; no `0x` is stripped. -/
+def hexBytesOrNull (hex : List Char) : Option (List Nat) :=
+  if hex.length % 2 != 0 || !hex.all (fun c => (digitVal c).isSome) then none else some (pairsOf hex)
+
+theorem hexText_length (bs : List Nat) : (hexText bs).length = 2 * bs.length := by
+  induction bs with
+  | nil => rfl
+  | cons b rest ih =>
+    show (byteHex b ++ hexText rest).length = 2 * (rest.length + 1)
+    rw [List.length_append, ih]
+    show 2 + 2 * rest.length = 2 * (rest.length + 1)
+    omega
+
+theorem hexText_digits (bs : List Nat) : (hexText bs).all (fun c => (digitVal c).isSome) = true := by
+  induction bs with
+  | nil => rfl
+  | cons b rest ih =>
+    show (byteHex b ++ hexText rest).all (fun c => (digitVal c).isSome) = true
+    simp [byteHex, digitVal_hexDigit (b / 16 % 16) (by omega), digitVal_hexDigit (b % 16) (by omega), ih]
+
+theorem pairsOf_pair (hi lo : Nat) (hhi : hi < 16) (hlo : lo < 16) (rest : List Char) :
+    pairsOf (hexDigit hi :: hexDigit lo :: rest) = (hi * 16 + lo) :: pairsOf rest := by
+  simp [pairsOf, digitVal_hexDigit hi hhi, digitVal_hexDigit lo hlo]
+
+theorem pairsOf_hexText (bs : List Nat) (h : ∀ b ∈ bs, b < 256) : pairsOf (hexText bs) = bs := by
+  induction bs with
+  | nil => rfl
+  | cons b rest ih =>
+    have hb : b < 256 := h b (by simp)
+    have hrest : pairsOf (hexText rest) = rest := ih fun c hc => h c (by simp [hc])
+    have hsum : b / 16 % 16 * 16 + b % 16 = b := by omega
+    show pairsOf (hexDigit (b / 16 % 16) :: hexDigit (b % 16) :: hexText rest) = b :: rest
+    rw [pairsOf_pair (b / 16 % 16) (b % 16) (by omega) (by omega) (hexText rest), hrest, hsum]
+
+/-- What the review shows is what is read: `hexBytesOrNull` reads back exactly the bytes whose hex text `hexText` writes. -/
+theorem hexBytesOrNull_hexText (bs : List Nat) (h : ∀ b ∈ bs, b < 256) : hexBytesOrNull (hexText bs) = some bs := by
+  have hlen : (hexText bs).length % 2 = 0 := by
+    rw [hexText_length]
+    omega
+  simp [hexBytesOrNull, hlen, hexText_digits bs, pairsOf_hexText bs h]
+
+/-- An odd number of characters is refused: no byte is read from a half pair. -/
+theorem hexBytesOrNull_odd (hex : List Char) (hodd : hex.length % 2 = 1) : hexBytesOrNull hex = none := by
+  simp [hexBytesOrNull, hodd]
+
+/-- The text `dynamicText` shows for a string argument with hex `hex`: a double quote, the UTF-8 text of the bytes `hexBytesOrNull`
+reads, a double quote. `dec` is `utf8TextOf`; none where the Kotlin's `checkNotNull` throws. -/
+def stringText (dec : List UInt8 → Option (List Char)) (hex : List Char) : Option (List Char) := do
+  let bs ← hexBytesOrNull hex
+  let s ← dec (bs.map UInt8.ofNat)
+  return quoted s
+
+/-- The string read-back composes: for the bytes `bs` whose hex text the review shows, the text shown is the quoted `s` decoded from
+them, and reading that text back encodes to exactly `bs`. `enc` and `hround` as in `read_quoted_bytes`. -/
+theorem stringText_hexText (dec : List UInt8 → Option (List Char)) (enc : List Char → List UInt8)
+    (hround : ∀ b s, dec b = some s → enc s = b) (bs : List Nat) (hb : ∀ b ∈ bs, b < 256) (s : List Char)
+    (hd : dec (bs.map UInt8.ofNat) = some s) :
+    stringText dec (hexText bs) = some (quoted s) ∧ enc (unquote (quoted s)) = bs.map UInt8.ofNat := by
+  refine ⟨?_, read_quoted_bytes dec enc hround (bs.map UInt8.ofNat) s hd⟩
+  simp [stringText, hexBytesOrNull_hexText bs hb, hd]
+
 /-! ## The Kotlin the definitions above transcribe -/
 
 /-- Each file, and the lines of it that a definition above transcribes or that a statement above relies on. -/
@@ -246,6 +316,11 @@ def transcribed : List (String × String) := [
         .takeIf(::isSingleLinePrintable)
 } catch (e: CharacterCodingException) {
     null
+}
+"#),
+  ("../abi/src/main/kotlin/app/airvault/abi/AbiDecoder.kt", r#"fun hexBytesOrNull(hex: String): ByteArray? {
+    if (hex.length % 2 != 0 || !hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
+    return ByteArray(hex.length / 2) { hex.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
 }
 "#)
 ]
