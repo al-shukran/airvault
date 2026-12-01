@@ -16,7 +16,7 @@ otherwise the UTC date and time to the second of a Unix time. This file proves, 
 Trusted base: the JDK formatter `LOCK_TIME_DATE` is the function `date`. The only property used is that its text starts with the day
 of the month, a decimal digit (`hDate`), which the pattern `d MMM yyyy HH:mm:ss 'UTC'` guarantees. `dec` is `BigInteger.toString()`
 of a number that is not negative, as in `Amounts.lean`, and its digit lemmas are the same as there.
-The last command of this file reads the Kotlin files and fails if they no longer contain the transcribed lines verbatim.
+The last command of this file reads the Kotlin files and fails if they no longer contain the transcribed lines exactly once outside comments, in place (`pinCheck`).
 
 Check, from `islands/`: `lean lean/LockTime.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release); no Mathlib.
 -/
@@ -221,10 +221,127 @@ def transcribed : List (String × String) := [
     if (lockTime == 0L) \"None\" else lockTimePoint(lockTime).replaceFirstChar { it.uppercaseChar() }
 ")]
 
-/- Fails the check when a Kotlin file no longer contains, verbatim, the lines proved above: a change to one of them must change its
-transcription here, and then its proof must still go through. -/
+/-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
+-- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
+
+/-- What the scanner is inside: a string, a raw string, or the code of a `${…}` template at a brace depth. -/
+inductive PinFrame where
+  | str
+  | raw
+  | tmpl (depth : Nat)
+
+/-- The Kotlin or Rust text `s` with every comment (`//` to the end of the line, and `/* … */`, which nests) replaced by spaces, newlines
+kept, so a snippet in a comment matches nothing. Strings, Kotlin raw strings, `${…}` templates and character literals are read as Kotlin
+reads them, so `//` or `/*` inside a string is not a comment. -/
+def pinCode (s : String) : Array Char := Id.run do
+  let cs := s.toList.toArray
+  let n := cs.size
+  let ch (k : Nat) : Char := cs.getD k ' '
+  let mut out : Array Char := Array.mkEmpty n
+  let mut i := 0
+  let mut stack : List PinFrame := []
+  for _ in [0:n] do
+    if i ≥ n then break
+    let c := ch i
+    match stack with
+    | .str :: rest =>
+      if c == '\\' then out := out.push c |>.push (ch (i + 1)); i := i + 2
+      else if c == '"' then out := out.push c; stack := rest; i := i + 1
+      else if c == '$' && ch (i + 1) == '{' then out := out.push c |>.push '{'; stack := .tmpl 0 :: stack; i := i + 2
+      else out := out.push c; i := i + 1
+    | .raw :: rest =>
+      if c == '"' && ch (i + 1) == '"' && ch (i + 2) == '"' then
+        out := out.push c |>.push c |>.push c; stack := rest; i := i + 3
+      else if c == '$' && ch (i + 1) == '{' then out := out.push c |>.push '{'; stack := .tmpl 0 :: stack; i := i + 2
+      else out := out.push c; i := i + 1
+    | _ =>
+      if c == '/' && ch (i + 1) == '/' then
+        while i < n && ch i != '\n' do out := out.push ' '; i := i + 1
+      else if c == '/' && ch (i + 1) == '*' then
+        let mut depth := 0
+        repeat
+          if i ≥ n then break
+          if ch i == '/' && ch (i + 1) == '*' then depth := depth + 1; out := out.push ' ' |>.push ' '; i := i + 2
+          else if ch i == '*' && ch (i + 1) == '/' then
+            depth := depth - 1; out := out.push ' ' |>.push ' '; i := i + 2
+            if depth == 0 then break
+          else out := out.push (if ch i == '\n' then '\n' else ' '); i := i + 1
+      else if c == '"' && ch (i + 1) == '"' && ch (i + 2) == '"' then
+        out := out.push c |>.push c |>.push c; stack := .raw :: stack; i := i + 3
+      else if c == '"' then out := out.push c; stack := .str :: stack; i := i + 1
+      else if c == '\'' && (ch (i + 1) == '\\' || ch (i + 2) == '\'') then
+        -- A character literal; a quote that does not close one at once is a Rust lifetime, read as code.
+        out := out.push c; i := i + 1
+        while i < n && ch i != '\'' do
+          if ch i == '\\' then out := out.push '\\'; i := i + 1
+          out := out.push (ch i); i := i + 1
+        if i < n then out := out.push '\''; i := i + 1
+      else
+        match stack with
+        | .tmpl d :: rest =>
+          if c == '{' then stack := .tmpl (d + 1) :: rest
+          else if c == '}' then stack := if d == 0 then rest else .tmpl (d - 1) :: rest
+        | _ => pure ()
+        out := out.push c; i := i + 1
+  return out
+
+/-- The positions at which `pat` occurs in `text`, overlapping ones included. -/
+def pinFind (text pat : Array Char) : List Nat := Id.run do
+  let mut found : List Nat := []
+  if pat.size == 0 || pat.size > text.size then return found
+  for i in [0:text.size - pat.size + 1] do
+    if (List.range pat.size).all fun k => text[i + k]! == pat[k]! then found := found ++ [i]
+  return found
+
+/-- The end of the declaration whose first line holds position `q`: the start of the first later line that is not blank and is
+indented less than that line, or as much and does not start with `}`, `)` or `]` (the declaration's own closing line). -/
+def pinBlockEnd (code : Array Char) (q : Nat) : Nat := Id.run do
+  let mut start := q
+  while start > 0 && code[start - 1]! != '\n' do start := start - 1
+  let indentAt (k : Nat) : Nat := Id.run do
+    let mut j := k
+    while j < code.size && code[j]! == ' ' do j := j + 1
+    return j - k
+  let width := indentAt start
+  let mut line := q
+  while line < code.size && code[line]! != '\n' do line := line + 1
+  repeat
+    if line ≥ code.size then return code.size
+    line := line + 1
+    let ind := indentAt line
+    let first := code.getD (line + ind) '\n'
+    if first != '\n' && (ind < width || (ind == width && first != '}' && first != ')' && first != ']')) then return line
+    while line < code.size && code[line]! != '\n' do line := line + 1
+  return code.size
+
+/-- Fails unless the Kotlin or Rust `source` holds `snippet` exactly once outside comments, and either `within` names the first
+line of the declaration that holds it (itself exactly once outside comments), or, with no `within`, the snippet starts a line: it
+is then whole declarations, named by their own first lines. Comments inside `snippet` are ignored the same way. -/
+def pinCheck (file : String) (within : Option String) (snippet source : String) : Except String Unit := do
+  let code := pinCode source
+  let pat := (pinCode snippet).toList.reverse.dropWhile (· == ' ') |>.reverse.toArray
+  match pinFind code pat, within with
+  | [p], none =>
+    unless p == 0 || code[p - 1]! == '\n' do
+      throw s!"{file}: these lines do not start a line, and no declaration is named to hold them:\n{snippet}"
+  | [p], some head => match pinFind code (pinCode head) with
+    | [q] =>
+      unless q ≤ p && p + pat.size ≤ pinBlockEnd code q do
+        throw s!"{file}: these lines are not inside the declaration `{head}`:\n{snippet}"
+    | hs => throw s!"{file}: the declaration `{head}` occurs {hs.length} times outside comments, not once"
+  | ps, _ => throw s!"{file}: these lines occur {ps.length} times outside comments, not once:\n{snippet}"
+
+-- END PIN HELPER
+
+/-- The declaration that holds each pinned piece that does not start one: the piece's first line, and the declaration's first line. -/
+def pinWithin : List (String × String) := []
+
+/- Fails the check unless each piece transcribed above occurs exactly once outside comments in its file, inside the declaration
+it transcribes (`pinCheck`, #2328): a change to any of it must change its transcription here, and then its proof must still go
+through, and a stray copy in a comment or in another declaration does not satisfy it. -/
 #eval show IO Unit from do
-  for (file, kotlin) in transcribed do
-    let source ← IO.FS.readFile file
-    unless (source.splitOn kotlin).length > 1 do
-      throw <| IO.userError s!"{file} no longer contains these lines, which lean/LockTime.lean proves:\n{kotlin}"
+  for (file, text) in transcribed do
+    let within := pinWithin.lookup (text.splitOn "\n" |>.headD "")
+    match pinCheck file within text (← IO.FS.readFile file) with
+    | .ok () => pure ()
+    | .error e => throw <| IO.userError s!"{e}\nwhich lean/LockTime.lean proves."

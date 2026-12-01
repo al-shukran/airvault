@@ -525,6 +525,13 @@ mod tests {
 #[cfg(kani)]
 mod proofs {
     use super::*;
+    use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+
+    impl kani::Arbitrary for Op {
+        fn any() -> Op {
+            Op { kind: kani::any(), token: kani::any(), flag: kani::any(), amount: any_amount() }
+        }
+    }
 
     fn any_amount() -> Amount {
         Amount(kani::any())
@@ -784,15 +791,51 @@ mod proofs {
         assert!(!table.overflow);
     }
 
-    /// LEFTOVER is set exactly when some entry is present after the ops, and a refused log reports it too (FS-660 POST-6). `report` is
-    /// `report_of` the outcome of `replay`, and the outcome here is a ledger in any state or a refusal, so the proof covers the report of
-    /// every log, of any length.
+    /// LEFTOVER is set exactly when some entry is present after the ops, and a refused log reports it too (FS-660 POST-6), on `report_of`:
+    /// the outcome here is a ledger in any state or a refusal. `report_sets_leftover_exactly_for_a_present_entry` proves the same on
+    /// `report` itself.
     #[kani::proof]
     #[kani::unwind(50)]
     fn leftover_is_exactly_a_present_entry() {
         let outcome = if kani::any() { Some(any_ledger()) } else { None };
         let bits = report_of(outcome, kani::any(), any_amount());
         assert_eq!(bits & LEFTOVER != 0, outcome.map_or(true, |table| table.any_present()));
+    }
+
+    /// What the stand-in for `replay` saw and gave, for `report_sets_leftover_exactly_for_a_present_entry`: the number of calls, the native coin and the log it
+    /// was passed (address and length), and whether its outcome has a present entry or is a refusal.
+    static REPLAY_CALLS: AtomicUsize = AtomicUsize::new(0);
+    static REPLAY_NATIVE: AtomicU32 = AtomicU32::new(0);
+    static REPLAY_OPS: AtomicUsize = AtomicUsize::new(0);
+    static REPLAY_LEN: AtomicUsize = AtomicUsize::new(0);
+    static REPLAY_LEFTOVER: AtomicBool = AtomicBool::new(false);
+
+    /// Stands in for `replay`: any outcome a replay can have, a ledger in any state or a refusal, recorded with the arguments it was passed.
+    fn any_replay(native: u32, ops: &[Op]) -> Option<Table> {
+        let outcome = if kani::any() { Some(any_ledger()) } else { None };
+        REPLAY_CALLS.fetch_add(1, Ordering::Relaxed);
+        REPLAY_NATIVE.store(native, Ordering::Relaxed);
+        REPLAY_OPS.store(ops.as_ptr() as usize, Ordering::Relaxed);
+        REPLAY_LEN.store(ops.len(), Ordering::Relaxed);
+        REPLAY_LEFTOVER.store(outcome.map_or(true, |table| table.any_present()), Ordering::Relaxed);
+        outcome
+    }
+
+    /// LEFTOVER for the shipped `report`, for every log of any length (FS-660 POST-6): `report` replays the log it is given, once, with the
+    /// native coin it is given, and sets LEFTOVER exactly when the outcome has a present entry or is a refusal. `replay` is replaced by any
+    /// outcome it can have, so the proof holds whatever the replay gives.
+    #[kani::proof]
+    #[kani::stub(replay, any_replay)]
+    #[kani::unwind(50)]
+    fn report_sets_leftover_exactly_for_a_present_entry() {
+        let ops: &[Op] = any_jni_list();
+        let native: u32 = kani::any();
+        let bits = report(native, ops, kani::any(), any_amount());
+        assert_eq!(REPLAY_CALLS.load(Ordering::Relaxed), 1);
+        assert_eq!(REPLAY_NATIVE.load(Ordering::Relaxed), native);
+        assert_eq!(REPLAY_OPS.load(Ordering::Relaxed), ops.as_ptr() as usize);
+        assert_eq!(REPLAY_LEN.load(Ordering::Relaxed), ops.len());
+        assert_eq!(bits & LEFTOVER != 0, REPLAY_LEFTOVER.load(Ordering::Relaxed));
     }
 
     /// A ninth distinct token that needs a free slot (here a KEEP_UNKNOWN on a full ledger) sets OVERFLOW and is not stored, and a sum

@@ -2,6 +2,7 @@
 # Checks the CI guards against broken inputs: each case must make its guard fail, and the real files must still pass. Needs yq and
 # python3, no Gradle and no network. Runs in the static step of ci.yml (run-step.sh static), so a guard that stops rejecting a case fails a pull request.
 #   check-cleartext-sources.sh   cleartext allowed outside src/debug/ (#1406, #1441)
+#   check-java-sources.sh        a Java source file the allowlist does not name with its exact SHA-256 (#2329)
 #   check-release-log-identifiers.sh a release Log call naming a wallet id, key, path, address, xpub, txid or amount outside BuildConfig.DEBUG (#1905)
 #   check-address-short.sh       a local short-address helper outside AddressGroups (#1684, #1766, #1767, #1768, #1769)
 #   check-vault-entry-callers.sh a shipped file calls a vault entry point or the failure store without being listed (FS-655)
@@ -95,6 +96,43 @@ echo '<broken' >"$work/tree/lumio/src/main/res.xml"
 rm "$work/tree/lumio/src/main/AndroidManifest.xml"
 expect_fail "XML that cannot be parsed" "$cleartext" "$work/tree"
 expect_pass "the repository sources" "$cleartext"
+
+# --- check-java-sources.sh: each case is a copy of the vendored Brotli decoder plus one change (#2329).
+java=$root/scripts/ci/check-java-sources.sh
+java_tree() {
+    rm -rf "$work/tree"
+    mkdir -p "$work/tree/shared/src/main/java/org/brotli"
+    cp -R "$root/shared/src/main/java/org/brotli/dec" "$work/tree/shared/src/main/java/org/brotli/"
+}
+java_stray() {
+    # java_stray <path>: the decoder plus one Java file at <path>.
+    java_tree
+    mkdir -p "$work/tree/$(dirname "$1")"
+    printf 'package app.lensly.core.registry;\nclass Stray {}\n' >"$work/tree/$1"
+}
+java_tree
+expect_pass "the vendored Brotli decoder alone" "$java" "$work/tree"
+java_stray shared/build/generated/source/Stray.java
+expect_pass "a Java file in build output" "$java" "$work/tree"
+java_stray chains/evm/signer/src/main/java/app/lensly/core/registry/Stray.java
+expect_fail "a Java file in a chain module" "$java" "$work/tree"
+java_stray chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Stray.java
+expect_fail "a Java file in a Kotlin source directory" "$java" "$work/tree"
+java_stray shared/src/main/java/org/brotli/dec/Stray.java
+expect_fail "a new Java file beside the decoder" "$java" "$work/tree"
+java_stray app/src/test/java/app/Stray.JAVA
+expect_fail "an upper case .JAVA extension in a test source set" "$java" "$work/tree"
+java_stray app/src/main/java/build/Stray.java
+expect_fail "a build directory inside src" "$java" "$work/tree"
+java_stray tools/gen/Stray.java
+expect_fail "a Java file outside any src directory" "$java" "$work/tree"
+java_tree
+printf '// changed\n' >>"$work/tree/shared/src/main/java/org/brotli/dec/Decode.java"
+expect_fail "a changed decoder file" "$java" "$work/tree"
+java_tree
+rm "$work/tree/shared/src/main/java/org/brotli/dec/Decode.java"
+expect_fail "a listed file that is missing" "$java" "$work/tree"
+expect_pass "the repository sources" "$java"
 
 # --- check-address-short.sh: each variant is a Kotlin file written into a fresh tree.
 address_short=$root/scripts/ci/check-address-short.sh

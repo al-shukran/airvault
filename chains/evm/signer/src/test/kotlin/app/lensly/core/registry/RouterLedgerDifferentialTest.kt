@@ -2,19 +2,21 @@ package app.lensly.core.registry
 
 import app.airvault.core.islands.Islands
 import app.airvault.core.islands.RouterReport
+import java.io.ByteArrayOutputStream
 import java.math.BigInteger
 import kotlin.random.Random
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.junit.Test
 
 /**
  * The router ledger the steps read (FS-660 P3-2). The island answers the questions the steps ask of their router log. This file checks
  * those answers against the held map the steps kept before the island ([ReferenceLedger]), on seeded random router ops appended to a
- * standalone [RouterLog], one op per action, the op each router effect appends. A change that moves an amount on either side shows here.
+ * standalone [OpLog], one op per action, the op each router effect appends. A change that moves an amount on either side shows here.
  */
 class RouterLedgerDifferentialTest {
     /** The tokens the random calls move: the native coin and four registered tokens. */
@@ -28,7 +30,7 @@ class RouterLedgerDifferentialTest {
         val random = Random(660)
         repeat(20_000) { round ->
             val sent = if (random.nextBoolean()) randomAmount(random) else BigInteger.ZERO
-            val log = RouterLog()
+            val log = OpLog()
             // The native coin sent with a call is one KEEP, as StepCall.keepSent appends it.
             if (sent.signum() > 0) log.append(RouterOp.KEEP, NATIVE_COIN, amount = sent)
             val reference = ReferenceLedger(sent)
@@ -43,13 +45,27 @@ class RouterLedgerDifferentialTest {
 
     @Test
     fun aNinthDistinctTokenInTheRouterOverflowsTheLogAndAnEighthDoesNot() {
-        val eight = RouterLog()
+        val eight = OpLog()
         repeat(8) { eight.append(RouterOp.KEEP_UNKNOWN, distinctToken(it)) }
         assertTrue(eight.report(distinctToken(0)) is RouterReport.Read)
 
-        val nine = RouterLog()
+        val nine = OpLog()
         repeat(9) { nine.append(RouterOp.KEEP_UNKNOWN, distinctToken(it)) }
         assertEquals(RouterReport.OVERFLOW, (nine.report(distinctToken(0)) as RouterReport.Refused).bits and RouterReport.OVERFLOW)
+    }
+
+    @Test
+    fun theNativeCoinSentWithACallIsKeptInTheRouterOnceHoweverOftenKeepSentRuns() {
+        val sent = BigInteger.valueOf(5)
+        val call = StepCall(STEP_REGISTRY, assertNotNull(STEP_REGISTRY.network(1)), WETH, SIGNER, sent, emptyList())
+        assertFalse(read(call.routerReport(NATIVE_COIN), "before keepSent").present, "nothing is kept before keepSent")
+
+        call.keepSent()
+        call.keepSent()
+
+        // Kept twice, the router would hold 10 and know it holds at least 6.
+        assertTrue(read(call.routerReport(NATIVE_COIN, sent), "kept once").knownAtLeast)
+        assertFalse(read(call.routerReport(NATIVE_COIN, sent + BigInteger.ONE), "kept once").knownAtLeast)
     }
 
     @Test
@@ -86,7 +102,7 @@ class RouterLedgerDifferentialTest {
      * Appends one router op to [log] and makes the same change on [reference], with the same random arguments. Actions 0 and 1 keep in the
      * router, which the flag 0x…02 means; actions 2 and 3 pay the signer, which takes the amount out of the router.
      */
-    private fun act(random: Random, log: RouterLog, reference: ReferenceLedger, action: Int) {
+    private fun act(random: Random, log: OpLog, reference: ReferenceLedger, action: Int) {
         val token = tokens.random(random)
         val amount = randomAmount(random)
         when (action) {
@@ -127,7 +143,7 @@ class RouterLedgerDifferentialTest {
                 // The wrap names a token other than the native coin it wraps. It reads whether the router holds ETH before it appends.
                 val wrapped = tokens.drop(1).random(random)
                 val strands = random.nextBoolean()
-                val present = read(log, NATIVE_COIN, where = "before the wrap").present
+                val present = read(log.report(NATIVE_COIN), "before the wrap").present
                 log.append(RouterOp.WRAP_ETH, wrapped, flag = strands)
                 assertEquals(reference.wrapEthInstead(wrapped, strands), present)
             }
@@ -135,20 +151,19 @@ class RouterLedgerDifferentialTest {
     }
 
     /** The router log answers every question of [reference] the same way: presence and known amounts of each token, and leftovers. */
-    private fun assertSameLedger(log: RouterLog, reference: ReferenceLedger, where: String) {
+    private fun assertSameLedger(log: OpLog, reference: ReferenceLedger, where: String) {
         tokens.forEach { token ->
             probes.forEach { probe ->
-                val report = read(log, token, probe, where)
+                val report = read(log.report(token, probe), where)
                 assertEquals(reference.present(token), report.present, "$where: presence of $token")
                 assertEquals(reference.knownAtLeast(token, probe), report.knownAtLeast, "$where: $probe of $token")
             }
         }
-        assertEquals(reference.leavesInRouter, read(log, NATIVE_COIN, where = where).leftover, "$where: leftover")
+        assertEquals(reference.leavesInRouter, read(log.report(NATIVE_COIN), where).leftover, "$where: leftover")
     }
 
-    /** The report of [log] for [token] and [probe], which the island must read, not refuse. */
-    private fun read(log: RouterLog, token: String, probe: BigInteger = BigInteger.ZERO, where: String): RouterReport.Read {
-        val report = log.report(token, probe)
+    /** [report], which the island must read, not refuse. */
+    private fun read(report: RouterReport, where: String): RouterReport.Read {
         assertTrue(report is RouterReport.Read, "$where: refused log $report")
         return report
     }
@@ -223,6 +238,37 @@ class RouterLedgerDifferentialTest {
             if (strands || held.containsKey(token)) held[token] = null
             return true
         }
+    }
+
+    /**
+     * A router log in the form the island takes, as StepCall's own log writes it. That log is private to StepCall (FS-660 property 3), so
+     * this test builds its own to put the island's answers next to [ReferenceLedger]'s.
+     */
+    private class OpLog {
+        private val ids = hashMapOf(NATIVE_COIN to 0)
+        private val kinds = ArrayList<Int>()
+        private val tokens = ArrayList<Int>()
+        private val flags = ArrayList<Int>()
+        private val amounts = ByteArrayOutputStream()
+
+        fun append(op: RouterOp, token: String, flag: Boolean = false, amount: BigInteger = BigInteger.ZERO) {
+            kinds += op.code
+            tokens += idOf(token)
+            flags += if (flag) 1 else 0
+            amounts.write(amount.toUint256())
+        }
+
+        fun report(queryToken: String, queryAmount: BigInteger = BigInteger.ZERO): RouterReport = Islands.routerLogReport(
+            0,
+            kinds.toIntArray(),
+            tokens.toIntArray(),
+            flags.toIntArray(),
+            amounts.toByteArray(),
+            idOf(queryToken),
+            queryAmount.toUint256(),
+        )
+
+        private fun idOf(token: String): Int = ids.getOrPut(token) { ids.size }
     }
 
     private companion object {
