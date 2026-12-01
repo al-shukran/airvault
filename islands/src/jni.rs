@@ -815,3 +815,183 @@ mod tests {
         assert_eq!(refused, (DIFFERENT_WALLET | UNKNOWN_ACCOUNT | ADDRESS_MISMATCH) as i32);
     }
 }
+
+/// FS-656 P1: the JNI reads pass a Java `int[]` to the island unchanged. The harnesses build a JNI environment whose function table holds,
+/// at the jni.h slots the exports use, functions that behave as the JNI specification states, and call the production code unchanged.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// The longest array the harnesses model. Every element is read by the same loop body, so longer arrays run the same code.
+    const MAX: usize = 4;
+
+    /// A Java `int[]` as the modelled JVM holds it.
+    struct JavaInts {
+        length: i32,
+        elements: [i32; MAX],
+    }
+
+    /// Whether an exception is pending in the modelled JVM.
+    static mut PENDING: u8 = 0;
+
+    /// GetArrayLength: the array's length.
+    unsafe extern "system" fn array_length(_env: *mut c_void, array: *mut c_void) -> i32 {
+        (*(array as *const JavaInts)).length
+    }
+
+    /// GetIntArrayRegion: copies `len` elements from `start`, or copies nothing and raises ArrayIndexOutOfBoundsException when the region
+    /// is not inside the array.
+    unsafe extern "system" fn int_array_region(_env: *mut c_void, array: *mut c_void, start: i32, len: i32, buffer: *mut i32) {
+        let array = &*(array as *const JavaInts);
+        if start < 0 || len < 0 || start > array.length - len {
+            PENDING = 1;
+            return;
+        }
+        let mut i = 0;
+        while i < len as usize {
+            *buffer.add(i) = array.elements[start as usize + i];
+            i += 1;
+        }
+    }
+
+    /// GetIntArrayRegion of a JVM that may leave any exception pending after the copy (an error of the JVM itself).
+    unsafe extern "system" fn int_array_region_may_raise(env: *mut c_void, array: *mut c_void, start: i32, len: i32, buffer: *mut i32) {
+        int_array_region(env, array, start, len, buffer);
+        if kani::any() {
+            PENDING = 1;
+        }
+    }
+
+    /// ExceptionCheck.
+    unsafe extern "system" fn exception_check(_env: *mut c_void) -> u8 {
+        PENDING
+    }
+
+    /// A function table with `region` in the GetIntArrayRegion slot. The environment is a pointer to a pointer to it, as jni.h lays it out.
+    fn table(region: *const c_void) -> [*const c_void; EXCEPTION_CHECK + 1] {
+        let mut table = [core::ptr::null::<c_void>(); EXCEPTION_CHECK + 1];
+        table[GET_ARRAY_LENGTH] = array_length as *const c_void;
+        table[GET_INT_ARRAY_REGION] = region;
+        table[EXCEPTION_CHECK] = exception_check as *const c_void;
+        table
+    }
+
+    /// Any Java `int[]` of at most `MAX` elements.
+    fn any_java_ints() -> JavaInts {
+        let length: i32 = kani::any();
+        kani::assume(0 <= length && length as usize <= MAX);
+        JavaInts { length, elements: kani::any() }
+    }
+
+    /// True when `copied` holds exactly the elements of `array`, compared by index (a slice `==` would unroll a byte memcmp).
+    fn holds_exactly(copied: &[u32], array: &JavaInts) -> bool {
+        if copied.len() != array.length as usize {
+            return false;
+        }
+        let mut i = 0;
+        while i < copied.len() {
+            if copied[i] != array.elements[i] as u32 {
+                return false;
+            }
+            i += 1;
+        }
+        true
+    }
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn copy_ints_returns_exactly_the_java_array() {
+        let array = any_java_ints();
+        let table = table(int_array_region as *const c_void);
+        let table_ptr = table.as_ptr();
+        let env = core::ptr::addr_of!(table_ptr) as *mut c_void;
+        unsafe { PENDING = 0 };
+        let copied = unsafe { copy_ints(env, core::ptr::addr_of!(array) as *mut c_void) };
+        assert!(holds_exactly(&copied.expect("a readable array is copied"), &array));
+    }
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn copy_ints_refuses_when_an_exception_is_pending() {
+        let array = any_java_ints();
+        let table = table(int_array_region_may_raise as *const c_void);
+        let table_ptr = table.as_ptr();
+        let env = core::ptr::addr_of!(table_ptr) as *mut c_void;
+        unsafe { PENDING = 0 };
+        let copied = unsafe { copy_ints(env, core::ptr::addr_of!(array) as *mut c_void) };
+        if unsafe { PENDING } != 0 {
+            assert!(copied.is_none());
+        } else {
+            assert!(holds_exactly(&copied.expect("a readable array is copied"), &array));
+        }
+    }
+
+    /// The three arrays the export must pass on, and the count the island answers.
+    static mut EXPECTED: [*const JavaInts; 3] = [core::ptr::null(); 3];
+    static mut ANSWER: u32 = 0;
+
+    /// Stands in for `coverage::uncovered`, whose count FS-656-P1 proves on its own: it checks that it receives exactly the Java arrays,
+    /// in order, and answers any count.
+    fn uncovered_spy(decoded: &[u32], shown: &[u32], excluded: &[u32]) -> u32 {
+        unsafe {
+            assert!(holds_exactly(decoded, &*EXPECTED[0]));
+            assert!(holds_exactly(shown, &*EXPECTED[1]));
+            assert!(holds_exactly(excluded, &*EXPECTED[2]));
+            ANSWER
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::coverage::uncovered, uncovered_spy)]
+    #[kani::unwind(6)]
+    fn coverage_export_passes_the_three_arrays_unchanged() {
+        let decoded = any_java_ints();
+        let shown = any_java_ints();
+        let excluded = any_java_ints();
+        let table = table(int_array_region as *const c_void);
+        let table_ptr = table.as_ptr();
+        let env = core::ptr::addr_of!(table_ptr) as *mut c_void;
+        unsafe {
+            PENDING = 0;
+            EXPECTED = [core::ptr::addr_of!(decoded), core::ptr::addr_of!(shown), core::ptr::addr_of!(excluded)];
+            ANSWER = kani::any();
+        }
+        let count = unsafe {
+            Java_app_airvault_core_islands_Islands_coverageUncovered(
+                env,
+                core::ptr::null_mut(),
+                core::ptr::addr_of!(decoded) as *mut c_void,
+                core::ptr::addr_of!(shown) as *mut c_void,
+                core::ptr::addr_of!(excluded) as *mut c_void,
+            )
+        };
+        assert_eq!(count, unsafe { ANSWER }.min(i32::MAX as u32) as i32);
+    }
+
+    /// Stands in for `coverage::uncovered` where the export must not call it.
+    fn never_counted(_decoded: &[u32], _shown: &[u32], _excluded: &[u32]) -> u32 {
+        panic!("an export with a null array counts nothing")
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::coverage::uncovered, never_counted)]
+    #[kani::unwind(6)]
+    fn coverage_export_blocks_a_null_array() {
+        let array = any_java_ints();
+        let table = table(int_array_region as *const c_void);
+        let table_ptr = table.as_ptr();
+        let env = core::ptr::addr_of!(table_ptr) as *mut c_void;
+        unsafe { PENDING = 0 };
+        let present = core::ptr::addr_of!(array) as *mut c_void;
+        let null = core::ptr::null_mut::<c_void>();
+        let which: u8 = kani::any();
+        kani::assume(which < 3);
+        let (decoded, shown, excluded) = match which {
+            0 => (null, present, present),
+            1 => (present, null, present),
+            _ => (present, present, null),
+        };
+        let count = unsafe { Java_app_airvault_core_islands_Islands_coverageUncovered(env, null, decoded, shown, excluded) };
+        assert_eq!(count, i32::MAX);
+    }
+}
