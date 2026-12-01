@@ -170,7 +170,7 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 ### Out of Scope
 
-- The wording and placement of steps and warnings, and the arithmetic that formats the amounts they show. `Amounts.format`, which the steps call for every amount, is proved to read back to the amount in FS-656 (`read_amountsFormat`, `Amounts.lean`); the comma grouping the steps add to it (`groupDigits`) is not (#2224).
+- The wording and placement of steps and warnings, and the arithmetic that formats the amounts they show. `Amounts.format`, which the steps call for every amount, is proved to read back to the amount in FS-656 (`read_amountsFormat`, `Amounts.lean`); the comma grouping the steps add to it (`groupDigits`) is proved to read back to the amount too (`read_groupedAmount`, `groupedAmount_injective`, `Amounts.lean`).
 - Exemptions and `Default`s beyond the tables above. Each new one needs its own stated reason and its own review.
 
 ### Status
