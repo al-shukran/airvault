@@ -5,7 +5,6 @@ import app.airvault.core.signer.SignerApp
 import app.airvault.core.signer.SignerRef
 import app.lensly.chains.installedSignerOf
 import app.lensly.core.parse.CANNOT_BE_READ
-import app.lensly.core.wallet.toHex
 import app.lensly.ui.flow.guardedDecode
 
 /** Which wallets of a vault a request is for. */
@@ -63,6 +62,16 @@ private fun matchesOf(matches: List<WalletView>): WalletMatch = when (matches.si
     else -> WalletMatch.Several(matches.size)
 }
 
-/** True when the 20 bytes [address] are the hexadecimal address [expected], in either letter case. */
-internal fun sameAddress(address: ByteArray, expected: String): Boolean =
-    ("0x" + address.toHex()).equals(expected, ignoreCase = true)
+/**
+ * The 20 bytes of the hexadecimal address [address], "0x" and 40 hexadecimal digits in either letter case, or null for any other text.
+ * For every 20 bytes `a`, `addressBytes(s)` equals `a` exactly when "0x" and the hexadecimal of `a` equal `s` in either letter case.
+ */
+internal fun addressBytes(address: String): ByteArray? {
+    if (address.length != ADDRESS_TEXT_LENGTH || !address.startsWith("0x", ignoreCase = true)) return null
+    val digits = address.substring(2)
+    if (!digits.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
+    return ByteArray(ADDRESS_BYTES) { digits.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
+}
+
+private const val ADDRESS_BYTES = 20
+private const val ADDRESS_TEXT_LENGTH = 2 + 2 * ADDRESS_BYTES

@@ -93,7 +93,7 @@ Each #661 property maps to the obligations below. A property with no obligation 
 - **P2, a message from a different pairing is rejected.**
   - Sign request (Lensly): POST-1 (accepted only when all three facts hold), POST-3 for `DIFFERENT_WALLET`, `UNKNOWN_ACCOUNT` and `ADDRESS_MISMATCH`, and INV-2 for the request. All are in `request_is_accepted_iff_every_fact_holds`.
   - Signature (Lumio): POST-2 (accepted only when `p` holds), POST-3 for `NOT_PAIRED_ACCOUNT`, and INV-2 for the response. All are in `response_is_accepted_iff_every_fact_holds`.
-  - Limits: For the Lensly Solana and Algorand requests, the island decides `a` and `m` from the account number the path names, the wallet's stored keys and the named key (`accept_key_request`, POST-5). The account number (`accountIndexOf`) and the Algorand address decoding (`AlgorandRequestCheck.namedKey`) are Kotlin, tested by `KeyRequestFactsDifferentialTest`; the refusal words still come from `SolanaRequestCheck` and `AlgorandRequestCheck`. For the Lumio Solana response, `p` is passed as true, so a signature by another key is refused by `v` (`BAD_SIGNATURE`), not by `NOT_PAIRED_ACCOUNT`.
+  - Limits: For the Lensly Solana and Algorand requests, the island decides `a` and `m` from the account number the path names, the wallet's stored keys and the named key (`accept_key_request`, POST-5). The account number (`accountIndexOf`) and the Algorand address decoding (`AlgorandRequestCheck.namedKey`) are Kotlin, tested by `KeyRequestFactsDifferentialTest`; the refusal words still come from `SolanaRequestCheck` and `AlgorandRequestCheck`. For the Lumio Solana response, `p` is passed as true, so a signature by another key is refused by `v` (`BAD_SIGNATURE`), not by `NOT_PAIRED_ACCOUNT`. For the Lensly EVM request, the number of the path (`EvmKey.numberOf`), the derived address and its text to bytes (`addressBytes`) are Kotlin, tested by `EvmRequestFactsDifferentialTest`.
 - **P3, a changed or forged message is rejected.**
   - Signature (Lumio): POST-2 (accepted only when `q` and `v` hold), POST-3 for `OTHER_REQUEST` (`q`) and `BAD_SIGNATURE` (`v`), and INV-2 for the response. All are in `response_is_accepted_iff_every_fact_holds`.
   - Bitcoin forged amount or script: the island receives `q`, which Kotlin computes in `lumio/src/main/java/app/lumio/btc/BtcSend.kt` (`signed`) by comparing the answer with the plan, including each input's previous output. POST-2 and POST-3 prove that a false `q` is refused. The computation of `q` is tested (`BtcSendRoundTripTest`), not proved.
@@ -104,7 +104,7 @@ Each #661 property maps to the obligations below. A property with no obligation 
 
 The facts of each call site are as follows. A fact that does not apply at a call site is passed as true, and the reason is given.
 
-- **Lensly, EVM sign request** (`app/src/main/java/app/lensly/app/sign/SignPipeline.kt`). `w` is the request's source fingerprint equal to the wallet's master fingerprint. `a` is the derivation path naming a key of the wallet. `m` is the requested address, when the request names one, equal to the key's address. A Single Key wallet has no fingerprint or account, so it passes `w` and `a` as true, and `m` is the requested address against its only address.
+- **Lensly, EVM sign request** (`app/src/main/java/app/lensly/app/sign/SignPipeline.kt`). `RequestAcceptance.decideForAddress`. `w` is the request's source fingerprint equal to the wallet's master fingerprint (true for a Single Key). The island decides `a` and `m` from the number the path names (`EvmKey.numberOf`), the account count, the address Lensly derives for that key (`addressBytes` of `AccountAddresses.addressAt`) and the named address (POST-7). A Single Key passes account 0 of 1 and its one address. The refusal words come from the bits, in the order wallet, account, address.
 - **Lensly, Solana and Algorand sign requests** (`app/src/main/java/app/lensly/ui/flow/VaultSignPorts.kt`). `RequestAcceptance.decideForKeys`. `w` is the request's source fingerprint equal to the wallet's master fingerprint. The island decides `a` and `m` from the account number of the path, the stored public keys and the key of the named address (none when the request names no address; an Algorand address that does not decode names a key that matches none). A refusal for another wallet shows that reason first; any other refusal shows the request check's words, and a request the check would accept is refused all the same.
 - **Lensly, Bitcoin sign request** (`app/src/main/java/app/lensly/app/WalletStore.kt`, `bitcoinReview`). `w` is that some input of the PSBT names the wallet's master fingerprint. `a` is that `BtcAccountSelection` returns an Account. A selection that refuses (`NoStoredAccount`, `NetworkMismatch`, `SeveralAccounts`) makes `a` false, and the rejection raises that refusal, so the owner sees the same reason as before. `m` is true, because a Bitcoin request names no address for the island to compare: the coins it spends are the selected Account's, and each input names the key that signs it. The check that several wallets of the vault claim the request stays at the gate, before the review, because it spans wallets and the island is per wallet.
 - **Lumio, EVM response** (`lumio/src/main/java/app/lumio/evm/EvmSend.kt`). `q` is the request ID equal to the request's. `v` is that the signature recovers to an address, and it is checked only after `encodeSigned` accepts the signature's form. `p` is the recovered address equal to the sending account.
@@ -126,8 +126,8 @@ The compiler does not check that the facts were computed from the stored pairing
 
 The nine island call sites, each now reached only through a factory:
 
-1. `SignPipeline.prepare`, single key: `RequestAcceptance.decide` (`app/src/main/java/app/lensly/app/sign/SignPipeline.kt`).
-2. `SignPipeline.prepare`, mnemonic: `RequestAcceptance.decide` (the same file).
+1. `SignPipeline.prepare`, single key: `RequestAcceptance.decideForAddress` (`app/src/main/java/app/lensly/app/sign/SignPipeline.kt`).
+2. `SignPipeline.prepare`, mnemonic: `RequestAcceptance.decideForAddress` (the same file).
 3. `WalletStore.bitcoinReview`: `RequestAcceptance.decide` (`app/src/main/java/app/lensly/app/WalletStore.kt`).
 4. `VaultSignPorts.algorandPrepare`: `RequestAcceptance.decideForKeys` (`app/src/main/java/app/lensly/ui/flow/VaultSignPorts.kt`).
 5. `VaultSignPorts.solanaPrepare`: `RequestAcceptance.decideForKeys` (the same file).
@@ -144,6 +144,7 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 - the BIP32 derivation of the account keys and addresses;
 - the PSBT parser and the script interpreter that `BtcPsbt.finalizeAndExtract` runs;
 - the account number of a Solana or Algorand path (`accountIndexOf`) and the Algorand address decoding (`AlgoAddress.decode`);
+- the number an Ethereum path names (`EvmKey.numberOf`) and the address text to bytes (`addressBytes`);
 - the Kotlin computation of the facts above (tested, not proved).
 
 ### Out of Scope
