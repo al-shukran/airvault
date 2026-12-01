@@ -283,8 +283,8 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_cborCheck(
 }
 
 /// The `stepsCheck` export: the answer of `steps::check` for one call. `decoded`, `consumed` and `exempt` are Java `int[]`s of ledger ids,
-/// `lineCount` and `warningCount` are the numbers of step lines and warnings, and `described` a Kotlin `Boolean`. A null array is refused
-/// as not described, so the call is shown as unreadable.
+/// `lineCount` and `warningCount` are the numbers of step lines and warnings, and `described` a Kotlin `Boolean`. A null or unreadable
+/// array is refused as not described, so the call is shown as unreadable.
 ///
 /// # Safety
 ///
@@ -300,7 +300,9 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_stepsCheck(
     warning_count: i32,
     described: u8,
 ) -> i32 {
-    let (Some(decoded), Some(consumed), Some(exempt)) = (copy_ints(env, decoded), copy_ints(env, consumed), copy_ints(env, exempt)) else {
+    // The copies run one after another and stop at the first failure, so no JNI function is called while an exception is pending.
+    let copied = (|| Some((copy_ints(env, decoded)?, copy_ints(env, consumed)?, copy_ints(env, exempt)?)))();
+    let Some((decoded, consumed, exempt)) = copied else {
         return crate::steps::check(&[], &[], &[], 0, 0, false) as i32;
     };
     crate::steps::check(&decoded, &consumed, &exempt, line_count as u32, warning_count as u32, described != 0) as i32
@@ -342,13 +344,14 @@ unsafe fn copy_ints(env: *mut c_void, array: *mut c_void) -> Option<Vec<u32>> {
         return None;
     }
     let length = function::<ArrayLengthFn>(env, GET_ARRAY_LENGTH)(env, array);
-    let mut elements = vec![0i32; usize::try_from(length).ok()?];
-    function::<IntArrayRegionFn>(env, GET_INT_ARRAY_REGION)(env, array, 0, length, elements.as_mut_ptr());
+    let mut elements = vec![0u32; usize::try_from(length).ok()?];
+    // A `u32` has the size and alignment of the Java element type `i32`, so the JVM writes each element's bits in place.
+    function::<IntArrayRegionFn>(env, GET_INT_ARRAY_REGION)(env, array, 0, length, elements.as_mut_ptr().cast());
     // A pending exception means the copy is not trustworthy (a bad reference or region), so the caller refuses the input.
     if function::<ExceptionCheckFn>(env, EXCEPTION_CHECK)(env) != 0 {
         return None;
     }
-    Some(elements.into_iter().map(|element| element as u32).collect())
+    Some(elements)
 }
 
 /// The elements of a Java `long[]`, as bit patterns. None for a null reference.
@@ -361,13 +364,14 @@ unsafe fn copy_longs(env: *mut c_void, array: *mut c_void) -> Option<Vec<u64>> {
         return None;
     }
     let length = function::<ArrayLengthFn>(env, GET_ARRAY_LENGTH)(env, array);
-    let mut elements = vec![0i64; usize::try_from(length).ok()?];
-    function::<LongArrayRegionFn>(env, GET_LONG_ARRAY_REGION)(env, array, 0, length, elements.as_mut_ptr());
+    let mut elements = vec![0u64; usize::try_from(length).ok()?];
+    // A `u64` has the size and alignment of the Java element type `i64`, so the JVM writes each element's bits in place.
+    function::<LongArrayRegionFn>(env, GET_LONG_ARRAY_REGION)(env, array, 0, length, elements.as_mut_ptr().cast());
     // A pending exception means the copy is not trustworthy (a bad reference or region), so the caller refuses the input.
     if function::<ExceptionCheckFn>(env, EXCEPTION_CHECK)(env) != 0 {
         return None;
     }
-    Some(elements.into_iter().map(|element| element as u64).collect())
+    Some(elements)
 }
 
 /// The elements of a Java `byte[]`, as bit patterns. None for a null reference.
@@ -380,13 +384,14 @@ unsafe fn copy_bytes(env: *mut c_void, array: *mut c_void) -> Option<Vec<u8>> {
         return None;
     }
     let length = function::<ArrayLengthFn>(env, GET_ARRAY_LENGTH)(env, array);
-    let mut elements = vec![0i8; usize::try_from(length).ok()?];
-    function::<ByteArrayRegionFn>(env, GET_BYTE_ARRAY_REGION)(env, array, 0, length, elements.as_mut_ptr());
+    let mut elements = vec![0u8; usize::try_from(length).ok()?];
+    // A `u8` has the size and alignment of the Java element type `i8`, so the JVM writes each element's bits in place.
+    function::<ByteArrayRegionFn>(env, GET_BYTE_ARRAY_REGION)(env, array, 0, length, elements.as_mut_ptr().cast());
     // A pending exception means the copy is not trustworthy (a bad reference or region), so the caller refuses the input.
     if function::<ExceptionCheckFn>(env, EXCEPTION_CHECK)(env) != 0 {
         return None;
     }
-    Some(elements.into_iter().map(|element| element as u8).collect())
+    Some(elements)
 }
 
 /// A Java `byte[]` that may be null: Some(None) for null, Some(Some(elements)) for a readable array, and None for an unreadable one.
@@ -816,155 +821,398 @@ mod tests {
     }
 }
 
-/// FS-656 P1: the JNI reads pass a Java `int[]` to the island unchanged. The harnesses build a JNI environment whose function table holds,
-/// at the jni.h slots the exports use, functions that behave as the JNI specification states, and call the production code unchanged.
+/// FS-656 P1 and FS-660: the JNI reads pass each Java array to the island unchanged, and an array that is null or cannot be read reaches
+/// the island only as the input it refuses. The harnesses build a JNI environment whose function table holds, at the jni.h slots the
+/// exports use, functions that behave as the JNI specification states, and call the production code unchanged. The arrays have any length
+/// a Java array can have (up to `i32::MAX`) and any elements; each copy is checked at any index, so at every index.
 #[cfg(kani)]
 mod proofs {
     use super::*;
+    use core::ptr::{addr_of, null, null_mut};
 
-    /// The longest array the harnesses model. Every element is read by the same loop body, so longer arrays run the same code.
-    const MAX: usize = 4;
-
-    /// A Java `int[]` as the modelled JVM holds it.
-    struct JavaInts {
+    /// A Java `int[]` or `byte[]` as the modelled JVM holds it. When `raises` is set, its region copy leaves an exception pending after it
+    /// copies, an error of the JVM itself that the exports must still refuse.
+    struct JavaArray {
         length: i32,
-        elements: [i32; MAX],
+        ints: *const i32,
+        bytes: *const i8,
+        raises: bool,
     }
 
     /// Whether an exception is pending in the modelled JVM.
-    static mut PENDING: u8 = 0;
+    static mut PENDING: bool = false;
+
+    /// Any list a Java array can hold: any length up to `i32::MAX`, and any elements.
+    fn any_jni_list<T: kani::Arbitrary>() -> &'static [T] {
+        let list = kani::arbitrary::any_slice_ref_unbounded::<T>();
+        kani::assume(list.len() <= i32::MAX as usize);
+        list
+    }
+
+    fn any_java_ints() -> JavaArray {
+        let ints = any_jni_list::<i32>();
+        JavaArray { length: ints.len() as i32, ints: ints.as_ptr(), bytes: null(), raises: false }
+    }
+
+    fn any_java_bytes() -> JavaArray {
+        let bytes = any_jni_list::<i8>();
+        JavaArray { length: bytes.len() as i32, ints: null(), bytes: bytes.as_ptr(), raises: false }
+    }
+
+    /// The reference the JVM passes for `array`, or null.
+    fn reference(array: &JavaArray, is_null: bool) -> *mut c_void {
+        if is_null {
+            null_mut()
+        } else {
+            addr_of!(*array) as *mut c_void
+        }
+    }
+
+    /// The JNI specification allows no function the exports call, other than ExceptionCheck, while an exception is pending.
+    unsafe fn no_exception_pending() {
+        assert!(!PENDING, "a JNI function is called while an exception is pending");
+    }
 
     /// GetArrayLength: the array's length.
     unsafe extern "system" fn array_length(_env: *mut c_void, array: *mut c_void) -> i32 {
-        (*(array as *const JavaInts)).length
+        no_exception_pending();
+        (*(array as *const JavaArray)).length
     }
 
-    /// GetIntArrayRegion: copies `len` elements from `start`, or copies nothing and raises ArrayIndexOutOfBoundsException when the region
-    /// is not inside the array.
-    unsafe extern "system" fn int_array_region(_env: *mut c_void, array: *mut c_void, start: i32, len: i32, buffer: *mut i32) {
-        let array = &*(array as *const JavaInts);
+    /// The start of the region of `len` elements from `start`, or None after raising ArrayIndexOutOfBoundsException when the region is
+    /// not inside the array.
+    unsafe fn region_start(array: &JavaArray, start: i32, len: i32) -> Option<usize> {
+        no_exception_pending();
         if start < 0 || len < 0 || start > array.length - len {
-            PENDING = 1;
-            return;
+            PENDING = true;
+            return None;
         }
-        let mut i = 0;
-        while i < len as usize {
-            *buffer.add(i) = array.elements[start as usize + i];
-            i += 1;
+        Some(start as usize)
+    }
+
+    /// GetIntArrayRegion: copies `len` elements from `start`.
+    unsafe extern "system" fn int_array_region(_env: *mut c_void, array: *mut c_void, start: i32, len: i32, buffer: *mut i32) {
+        let array = &*(array as *const JavaArray);
+        if let Some(start) = region_start(array, start, len) {
+            core::ptr::copy_nonoverlapping(array.ints.add(start), buffer, len as usize);
+            PENDING = array.raises;
         }
     }
 
-    /// GetIntArrayRegion of a JVM that may leave any exception pending after the copy (an error of the JVM itself).
-    unsafe extern "system" fn int_array_region_may_raise(env: *mut c_void, array: *mut c_void, start: i32, len: i32, buffer: *mut i32) {
-        int_array_region(env, array, start, len, buffer);
-        if kani::any() {
-            PENDING = 1;
+    /// GetByteArrayRegion: copies `len` elements from `start`.
+    unsafe extern "system" fn byte_array_region(_env: *mut c_void, array: *mut c_void, start: i32, len: i32, buffer: *mut i8) {
+        let array = &*(array as *const JavaArray);
+        if let Some(start) = region_start(array, start, len) {
+            core::ptr::copy_nonoverlapping(array.bytes.add(start), buffer, len as usize);
+            PENDING = array.raises;
         }
     }
 
     /// ExceptionCheck.
     unsafe extern "system" fn exception_check(_env: *mut c_void) -> u8 {
-        PENDING
+        PENDING as u8
     }
 
-    /// A function table with `region` in the GetIntArrayRegion slot. The environment is a pointer to a pointer to it, as jni.h lays it out.
-    fn table(region: *const c_void) -> [*const c_void; EXCEPTION_CHECK + 1] {
-        let mut table = [core::ptr::null::<c_void>(); EXCEPTION_CHECK + 1];
+    /// Runs `f` with a JNI environment of the modelled JVM and no exception pending. The environment is a pointer to a pointer to the
+    /// function table, as jni.h lays it out.
+    fn with_env<R>(f: impl FnOnce(*mut c_void) -> R) -> R {
+        let mut table = [null::<c_void>(); EXCEPTION_CHECK + 1];
         table[GET_ARRAY_LENGTH] = array_length as *const c_void;
-        table[GET_INT_ARRAY_REGION] = region;
+        table[GET_BYTE_ARRAY_REGION] = byte_array_region as *const c_void;
+        table[GET_INT_ARRAY_REGION] = int_array_region as *const c_void;
         table[EXCEPTION_CHECK] = exception_check as *const c_void;
-        table
+        let table_ptr = table.as_ptr();
+        unsafe { PENDING = false };
+        f(addr_of!(table_ptr) as *mut c_void)
     }
 
-    /// Any Java `int[]` of at most `MAX` elements.
-    fn any_java_ints() -> JavaInts {
-        let length: i32 = kani::any();
-        kani::assume(0 <= length && length as usize <= MAX);
-        JavaInts { length, elements: kani::any() }
+    /// Whether `copied` holds exactly the elements of the Java `int[]`, as bit patterns: the same length, and the same element at any
+    /// index (`kani::any`), so at every index.
+    unsafe fn holds_ints(copied: &[u32], array: *const JavaArray) -> bool {
+        let array = &*array;
+        let i: usize = kani::any();
+        copied.len() == array.length as usize && (i >= copied.len() || copied[i] == *array.ints.add(i) as u32)
     }
 
-    /// True when `copied` holds exactly the elements of `array`, compared by index (a slice `==` would unroll a byte memcmp).
-    fn holds_exactly(copied: &[u32], array: &JavaInts) -> bool {
-        if copied.len() != array.length as usize {
-            return false;
-        }
-        let mut i = 0;
-        while i < copied.len() {
-            if copied[i] != array.elements[i] as u32 {
-                return false;
-            }
-            i += 1;
-        }
-        true
+    /// As [holds_ints], for a Java `byte[]`.
+    unsafe fn holds_bytes(copied: &[u8], array: *const JavaArray) -> bool {
+        let array = &*array;
+        let i: usize = kani::any();
+        copied.len() == array.length as usize && (i >= copied.len() || copied[i] == *array.bytes.add(i) as u8)
     }
 
     #[kani::proof]
-    #[kani::unwind(6)]
     fn copy_ints_returns_exactly_the_java_array() {
         let array = any_java_ints();
-        let table = table(int_array_region as *const c_void);
-        let table_ptr = table.as_ptr();
-        let env = core::ptr::addr_of!(table_ptr) as *mut c_void;
-        unsafe { PENDING = 0 };
-        let copied = unsafe { copy_ints(env, core::ptr::addr_of!(array) as *mut c_void) };
-        assert!(holds_exactly(&copied.expect("a readable array is copied"), &array));
+        let copied = with_env(|env| unsafe { copy_ints(env, reference(&array, false)) });
+        assert!(unsafe { holds_ints(&copied.expect("a readable array is copied"), &array) });
     }
 
     #[kani::proof]
-    #[kani::unwind(6)]
     fn copy_ints_refuses_when_an_exception_is_pending() {
-        let array = any_java_ints();
-        let table = table(int_array_region_may_raise as *const c_void);
-        let table_ptr = table.as_ptr();
-        let env = core::ptr::addr_of!(table_ptr) as *mut c_void;
-        unsafe { PENDING = 0 };
-        let copied = unsafe { copy_ints(env, core::ptr::addr_of!(array) as *mut c_void) };
-        if unsafe { PENDING } != 0 {
+        let mut array = any_java_ints();
+        array.raises = kani::any();
+        let copied = with_env(|env| unsafe { copy_ints(env, reference(&array, false)) });
+        if array.raises {
             assert!(copied.is_none());
         } else {
-            assert!(holds_exactly(&copied.expect("a readable array is copied"), &array));
+            assert!(unsafe { holds_ints(&copied.expect("a readable array is copied"), &array) });
         }
     }
 
-    /// The three arrays the export must pass on, and the count the island answers.
-    static mut EXPECTED: [*const JavaInts; 3] = [core::ptr::null(); 3];
+    #[kani::proof]
+    fn copy_bytes_returns_exactly_the_java_array() {
+        let array = any_java_bytes();
+        let copied = with_env(|env| unsafe { copy_bytes(env, reference(&array, false)) });
+        assert!(unsafe { holds_bytes(&copied.expect("a readable array is copied"), &array) });
+    }
+
+    #[kani::proof]
+    fn copy_bytes_refuses_when_an_exception_is_pending() {
+        let mut array = any_java_bytes();
+        array.raises = kani::any();
+        let copied = with_env(|env| unsafe { copy_bytes(env, reference(&array, false)) });
+        if array.raises {
+            assert!(copied.is_none());
+        } else {
+            assert!(unsafe { holds_bytes(&copied.expect("a readable array is copied"), &array) });
+        }
+    }
+
+    /// The Java arrays and the other arguments an export must pass on, and the answer the stubbed island gives.
+    static mut ARRAYS: [*const JavaArray; 5] = [null(); 5];
+    static mut SCALARS: [u32; 3] = [0; 3];
     static mut ANSWER: u32 = 0;
+
+    /// Makes each array null or unreadable as `failures` says (bit 2i: array i is null, bit 2i+1: its copy raises), and assumes that at
+    /// least one is.
+    fn fail_some(arrays: &mut [JavaArray], failures: u16) -> [bool; 5] {
+        kani::assume(failures != 0 && failures >> (2 * arrays.len()) == 0);
+        let mut nulls = [false; 5];
+        for (i, array) in arrays.iter_mut().enumerate() {
+            nulls[i] = failures >> (2 * i) & 1 != 0;
+            array.raises = failures >> (2 * i + 1) & 1 != 0;
+        }
+        nulls
+    }
+
+    /// Stands in for `steps::check`, whose answer FS-660 POST-1 to POST-4 prove on their own: it checks that it receives exactly the
+    /// export's arguments, and answers any reasons.
+    fn check_spy(decoded: &[u32], consumed: &[u32], exempt: &[u32], line_count: u32, warning_count: u32, described: bool) -> u32 {
+        unsafe {
+            assert!(holds_ints(decoded, ARRAYS[0]) && holds_ints(consumed, ARRAYS[1]) && holds_ints(exempt, ARRAYS[2]));
+            assert!(line_count == SCALARS[0] && warning_count == SCALARS[1] && described == (SCALARS[2] != 0));
+            ANSWER
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::steps::check, check_spy)]
+    fn steps_export_passes_its_arguments_unchanged() {
+        let (decoded, consumed, exempt) = (any_java_ints(), any_java_ints(), any_java_ints());
+        let (line_count, warning_count, described): (i32, i32, u8) = (kani::any(), kani::any(), kani::any());
+        unsafe {
+            ARRAYS = [addr_of!(decoded), addr_of!(consumed), addr_of!(exempt), null(), null()];
+            SCALARS = [line_count as u32, warning_count as u32, described as u32];
+            ANSWER = kani::any();
+        }
+        let answer = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_stepsCheck(
+                env,
+                null_mut(),
+                reference(&decoded, false),
+                reference(&consumed, false),
+                reference(&exempt, false),
+                line_count,
+                warning_count,
+                described,
+            )
+        });
+        assert_eq!(answer, unsafe { ANSWER } as i32);
+    }
+
+    /// Stands in for `steps::check` where an array is null or unreadable: it checks that the export passes no ids, no lines, no warnings
+    /// and not described, which POST-3 proves is never 0 (`steps_that_no_describer_produced_are_never_ok`), and answers any reasons.
+    fn check_of_nothing(decoded: &[u32], consumed: &[u32], exempt: &[u32], line_count: u32, warning_count: u32, described: bool) -> u32 {
+        assert!(decoded.is_empty() && consumed.is_empty() && exempt.is_empty());
+        assert!(line_count == 0 && warning_count == 0 && !described);
+        unsafe { ANSWER }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::steps::check, check_of_nothing)]
+    fn steps_export_refuses_a_null_or_unreadable_array() {
+        let mut arrays = [any_java_ints(), any_java_ints(), any_java_ints()];
+        let nulls = fail_some(&mut arrays, kani::any());
+        unsafe { ANSWER = kani::any() };
+        let answer = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_stepsCheck(
+                env,
+                null_mut(),
+                reference(&arrays[0], nulls[0]),
+                reference(&arrays[1], nulls[1]),
+                reference(&arrays[2], nulls[2]),
+                kani::any(),
+                kani::any(),
+                kani::any(),
+            )
+        });
+        assert_eq!(answer, unsafe { ANSWER } as i32);
+    }
+
+    /// Stands in for `router::report_flat`, whose answer FS-660 POST-5 and POST-6 prove on their own: it checks that it receives exactly
+    /// the export's arguments, and answers any bits.
+    fn report_flat_spy(
+        native: u32,
+        kinds: &[u32],
+        tokens: &[u32],
+        flags: &[u32],
+        amounts: &[u8],
+        query_token: u32,
+        query_amount: &[u8],
+    ) -> u32 {
+        unsafe {
+            assert!(holds_ints(kinds, ARRAYS[0]) && holds_ints(tokens, ARRAYS[1]) && holds_ints(flags, ARRAYS[2]));
+            assert!(holds_bytes(amounts, ARRAYS[3]) && holds_bytes(query_amount, ARRAYS[4]));
+            assert!(native == SCALARS[0] && query_token == SCALARS[1]);
+            ANSWER
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::router::report_flat, report_flat_spy)]
+    fn router_report_export_passes_its_arguments_unchanged() {
+        let (kinds, tokens, flags) = (any_java_ints(), any_java_ints(), any_java_ints());
+        let (amounts, query_amount) = (any_java_bytes(), any_java_bytes());
+        let (native, query_token): (i32, i32) = (kani::any(), kani::any());
+        unsafe {
+            ARRAYS = [addr_of!(kinds), addr_of!(tokens), addr_of!(flags), addr_of!(amounts), addr_of!(query_amount)];
+            SCALARS = [native as u32, query_token as u32, 0];
+            ANSWER = kani::any();
+        }
+        let answer = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_routerReport(
+                env,
+                null_mut(),
+                native,
+                reference(&kinds, false),
+                reference(&tokens, false),
+                reference(&flags, false),
+                reference(&amounts, false),
+                query_token,
+                reference(&query_amount, false),
+            )
+        });
+        assert_eq!(answer, unsafe { ANSWER } as i32);
+    }
+
+    /// Stands in for `router::report_flat` where an array is null or unreadable: it checks that the export passes empty arrays, whose
+    /// query amount is not 32 bytes, which `report_flat_refuses_every_malformed_shape` proves is refused (MALFORMED with LEFTOVER).
+    fn report_flat_of_nothing(
+        native: u32,
+        kinds: &[u32],
+        tokens: &[u32],
+        flags: &[u32],
+        amounts: &[u8],
+        query_token: u32,
+        query_amount: &[u8],
+    ) -> u32 {
+        assert!(kinds.is_empty() && tokens.is_empty() && flags.is_empty() && amounts.is_empty() && query_amount.is_empty());
+        assert!(native == 0 && query_token == 0);
+        unsafe { ANSWER }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::router::report_flat, report_flat_of_nothing)]
+    fn router_report_export_refuses_a_null_or_unreadable_array() {
+        let mut arrays = [any_java_ints(), any_java_ints(), any_java_ints(), any_java_bytes(), any_java_bytes()];
+        let nulls = fail_some(&mut arrays, kani::any());
+        unsafe { ANSWER = kani::any() };
+        let answer = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_routerReport(
+                env,
+                null_mut(),
+                kani::any(),
+                reference(&arrays[0], nulls[0]),
+                reference(&arrays[1], nulls[1]),
+                reference(&arrays[2], nulls[2]),
+                reference(&arrays[3], nulls[3]),
+                kani::any(),
+                reference(&arrays[4], nulls[4]),
+            )
+        });
+        assert_eq!(answer, unsafe { ANSWER } as i32);
+    }
+
+    /// Stands in for `router::sums_to_flat`, whose answer FS-660 proves on its own (`sums_to_is_exact`): it checks that it receives
+    /// exactly the two Java arrays, and answers either way.
+    fn sums_to_flat_spy(values: &[u8], total: &[u8]) -> bool {
+        unsafe {
+            assert!(holds_bytes(values, ARRAYS[0]) && holds_bytes(total, ARRAYS[1]));
+            ANSWER != 0
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::router::sums_to_flat, sums_to_flat_spy)]
+    fn router_sums_to_export_passes_its_arguments_unchanged() {
+        let (values, total) = (any_java_bytes(), any_java_bytes());
+        unsafe {
+            ARRAYS = [addr_of!(values), addr_of!(total), null(), null(), null()];
+            ANSWER = kani::any();
+        }
+        let equal = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_routerSumsTo(env, null_mut(), reference(&values, false), reference(&total, false))
+        });
+        assert_eq!(equal, (unsafe { ANSWER } != 0) as u8);
+    }
+
+    /// Stands in for `router::sums_to_flat` where an array is null or unreadable: it checks that the export passes two empty arrays,
+    /// whose total is not 32 bytes, which `sums_to_flat_refuses_every_malformed_shape` proves is not equal.
+    fn sums_to_flat_of_nothing(values: &[u8], total: &[u8]) -> bool {
+        assert!(values.is_empty() && total.is_empty());
+        unsafe { ANSWER != 0 }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::router::sums_to_flat, sums_to_flat_of_nothing)]
+    fn router_sums_to_export_refuses_a_null_or_unreadable_array() {
+        let mut arrays = [any_java_bytes(), any_java_bytes()];
+        let nulls = fail_some(&mut arrays, kani::any());
+        unsafe { ANSWER = kani::any() };
+        let equal = with_env(|env| unsafe {
+            let (values, total) = (reference(&arrays[0], nulls[0]), reference(&arrays[1], nulls[1]));
+            Java_app_airvault_core_islands_Islands_routerSumsTo(env, null_mut(), values, total)
+        });
+        assert_eq!(equal, (unsafe { ANSWER } != 0) as u8);
+    }
 
     /// Stands in for `coverage::uncovered`, whose count FS-656-P1 proves on its own: it checks that it receives exactly the Java arrays,
     /// in order, and answers any count.
     fn uncovered_spy(decoded: &[u32], shown: &[u32], excluded: &[u32]) -> u32 {
         unsafe {
-            assert!(holds_exactly(decoded, &*EXPECTED[0]));
-            assert!(holds_exactly(shown, &*EXPECTED[1]));
-            assert!(holds_exactly(excluded, &*EXPECTED[2]));
+            assert!(holds_ints(decoded, ARRAYS[0]) && holds_ints(shown, ARRAYS[1]) && holds_ints(excluded, ARRAYS[2]));
             ANSWER
         }
     }
 
     #[kani::proof]
     #[kani::stub(crate::coverage::uncovered, uncovered_spy)]
-    #[kani::unwind(6)]
     fn coverage_export_passes_the_three_arrays_unchanged() {
-        let decoded = any_java_ints();
-        let shown = any_java_ints();
-        let excluded = any_java_ints();
-        let table = table(int_array_region as *const c_void);
-        let table_ptr = table.as_ptr();
-        let env = core::ptr::addr_of!(table_ptr) as *mut c_void;
+        let (decoded, shown, excluded) = (any_java_ints(), any_java_ints(), any_java_ints());
         unsafe {
-            PENDING = 0;
-            EXPECTED = [core::ptr::addr_of!(decoded), core::ptr::addr_of!(shown), core::ptr::addr_of!(excluded)];
+            ARRAYS = [addr_of!(decoded), addr_of!(shown), addr_of!(excluded), null(), null()];
             ANSWER = kani::any();
         }
-        let count = unsafe {
+        let count = with_env(|env| unsafe {
             Java_app_airvault_core_islands_Islands_coverageUncovered(
                 env,
-                core::ptr::null_mut(),
-                core::ptr::addr_of!(decoded) as *mut c_void,
-                core::ptr::addr_of!(shown) as *mut c_void,
-                core::ptr::addr_of!(excluded) as *mut c_void,
+                null_mut(),
+                reference(&decoded, false),
+                reference(&shown, false),
+                reference(&excluded, false),
             )
-        };
+        });
         assert_eq!(count, unsafe { ANSWER }.min(i32::MAX as u32) as i32);
     }
 
@@ -975,23 +1223,19 @@ mod proofs {
 
     #[kani::proof]
     #[kani::stub(crate::coverage::uncovered, never_counted)]
-    #[kani::unwind(6)]
     fn coverage_export_blocks_a_null_array() {
         let array = any_java_ints();
-        let table = table(int_array_region as *const c_void);
-        let table_ptr = table.as_ptr();
-        let env = core::ptr::addr_of!(table_ptr) as *mut c_void;
-        unsafe { PENDING = 0 };
-        let present = core::ptr::addr_of!(array) as *mut c_void;
-        let null = core::ptr::null_mut::<c_void>();
         let which: u8 = kani::any();
         kani::assume(which < 3);
-        let (decoded, shown, excluded) = match which {
-            0 => (null, present, present),
-            1 => (present, null, present),
-            _ => (present, present, null),
-        };
-        let count = unsafe { Java_app_airvault_core_islands_Islands_coverageUncovered(env, null, decoded, shown, excluded) };
+        let count = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_coverageUncovered(
+                env,
+                null_mut(),
+                reference(&array, which == 0),
+                reference(&array, which == 1),
+                reference(&array, which == 2),
+            )
+        });
         assert_eq!(count, i32::MAX);
     }
 }
