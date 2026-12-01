@@ -35,6 +35,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -1255,6 +1256,28 @@ class EvmReviewTest {
 
         assertTrue(review.warnings.none { it.message.startsWith("Lensly cannot read command") }, "${review.warnings}")
         assertTrue(review.warnings.filter { it.code == "evm.steps" }.all { it.acknowledge == null }, "${review.warnings}")
+    }
+
+    @Test
+    fun aRouterBatchThatPaysAnotherAccountAndHasAnUnreadCommandNeedsBothTicks() {
+        // 0x0c unwraps the router's WETH to another account, and 0x07 is a command Lensly does not read. Inside a batch both warnings are DANGER.
+        val unwrap = word(BigInteger(FOREIGN.removePrefix("0x"), 16)) + word(BigInteger.ZERO)
+        val registry = REGISTRY.withWhitelist(listOf(urEntry().copy(contract = UR_V1_2)))
+        val routerCall = urExecute(byteArrayOf(0x0c, 0x07), listOf(unwrap, ByteArray(32) { 1 }))
+        val call = InnerCall(UR_V1_2_TX, allowFailure = false, value = null, calldata = routerCall, call = null, nested = null)
+        val batch = encodeMulticall(MulticallShape.AGGREGATE3, deadline = null, calls = listOf(call))!!
+
+        val review = reviewOf(txParsed(MULTICALL3, batch), builder(registry))
+
+        val steps = review.warnings.filter { it.code == "evm.steps" }
+        val unread = steps.single { it.message.startsWith("Lensly cannot read command 0x07") }
+        assertEquals(Danger.DANGER, unread.level)
+        assertEquals("I understand Lensly cannot read command 0x07 in this router call.", unread.acknowledge)
+        val payee = steps.single { it.message.startsWith("This sends the unwrapped") }
+        assertEquals(Danger.DANGER, payee.level)
+        assertEquals(ACK_STEP_PAYEE, payee.acknowledge)
+        // Two separate checks, so the owner ticks both before the review can be signed.
+        assertNotEquals(payee.acknowledge, unread.acknowledge)
     }
 
     @Test
