@@ -8,6 +8,7 @@ import app.airvault.abi.WhitelistParam
 import app.airvault.abi.hexBytesOrNull
 import app.airvault.chains.evm.signer.CheckedArguments
 import app.airvault.core.islands.Islands
+import app.airvault.core.islands.StepsVerdict
 import app.lensly.core.wallet.toHex
 import java.math.BigInteger
 
@@ -53,11 +54,11 @@ internal class StepLedger {
     }
 
     /**
-     * The island's answer for the steps of a call: 0 when they may be shown. [described] says whether a describer produced them, and
+     * The island's answer for the steps of a call: [StepsVerdict.Shown] when they may be shown. [described] says whether a describer produced them, and
      * [lineCount] and [warningCount] are the numbers of their lines and warnings, and [shown] the values their lines show. See
      * islands/src/steps.rs for the rule.
      */
-    fun verdict(described: Boolean, lineCount: Int, warningCount: Int, shown: List<StepValue> = emptyList()): Int = Islands.stepsCheck(
+    fun verdict(described: Boolean, lineCount: Int, warningCount: Int, shown: List<StepValue> = emptyList()): StepsVerdict = Islands.stepsVerdict(
         decoded = leaves.map { it.id }.toIntArray(),
         consumed = read(shown).map { it.id }.toIntArray(),
         exempt = leaves.filter { it.exemption != null || it.default != null }.map { it.id }.toIntArray(),

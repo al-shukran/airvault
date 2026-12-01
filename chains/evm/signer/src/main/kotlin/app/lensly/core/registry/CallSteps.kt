@@ -1,6 +1,8 @@
 package app.lensly.core.registry
 
 import app.airvault.abi.DecodedParam
+import app.airvault.core.islands.RouterReport
+import app.airvault.core.islands.StepsVerdict
 import java.math.BigInteger
 
 /** The line a call shows when Lensly recognises it but cannot read its arguments, so the raw arguments stay the only account of it. */
@@ -126,15 +128,16 @@ class ShownSteps private constructor(steps: CallSteps, unshown: List<String>, de
                 warningCount = steps?.let { it.warnings.size + it.unreadCommands.size } ?: 0,
                 shown = steps?.shown.orEmpty(),
             )
-            val report = call.routerReport()
-            val refused = (report and (RouterLog.OVERFLOW or RouterLog.MALFORMED)) != 0
-            if (steps == null || verdict != 0 || refused) return UNREADABLE
-            return ShownSteps(
-                steps,
-                call.ledger.unshownRows(),
-                described = steps.lines.isNotEmpty(),
-                leavesInRouter = (report and RouterLog.LEFTOVER) != 0,
-            )
+            val leavesInRouter = when (val report = call.routerReport()) {
+                is RouterReport.Refused -> return UNREADABLE
+                is RouterReport.Read -> report.leftover
+            }
+            when (verdict) {
+                is StepsVerdict.Refused -> return UNREADABLE
+                StepsVerdict.Shown -> {}
+            }
+            if (steps == null) return UNREADABLE
+            return ShownSteps(steps, call.ledger.unshownRows(), described = steps.lines.isNotEmpty(), leavesInRouter = leavesInRouter)
         }
     }
 }

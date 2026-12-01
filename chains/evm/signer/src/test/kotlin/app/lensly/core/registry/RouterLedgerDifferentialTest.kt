@@ -1,6 +1,7 @@
 package app.lensly.core.registry
 
 import app.airvault.core.islands.Islands
+import app.airvault.core.islands.RouterReport
 import java.math.BigInteger
 import kotlin.random.Random
 import kotlin.test.assertContentEquals
@@ -44,11 +45,11 @@ class RouterLedgerDifferentialTest {
     fun aNinthDistinctTokenInTheRouterOverflowsTheLogAndAnEighthDoesNot() {
         val eight = RouterLog()
         repeat(8) { eight.append(RouterOp.KEEP_UNKNOWN, distinctToken(it)) }
-        assertEquals(0, eight.report(distinctToken(0)) and RouterLog.OVERFLOW)
+        assertTrue(eight.report(distinctToken(0)) is RouterReport.Read)
 
         val nine = RouterLog()
         repeat(9) { nine.append(RouterOp.KEEP_UNKNOWN, distinctToken(it)) }
-        assertEquals(RouterLog.OVERFLOW, nine.report(distinctToken(0)) and RouterLog.OVERFLOW)
+        assertEquals(RouterReport.OVERFLOW, (nine.report(distinctToken(0)) as RouterReport.Refused).bits and RouterReport.OVERFLOW)
     }
 
     @Test
@@ -126,7 +127,7 @@ class RouterLedgerDifferentialTest {
                 // The wrap names a token other than the native coin it wraps. It reads whether the router holds ETH before it appends.
                 val wrapped = tokens.drop(1).random(random)
                 val strands = random.nextBoolean()
-                val present = (log.report(NATIVE_COIN) and RouterLog.PRESENT) != 0
+                val present = read(log, NATIVE_COIN, where = "before the wrap").present
                 log.append(RouterOp.WRAP_ETH, wrapped, flag = strands)
                 assertEquals(reference.wrapEthInstead(wrapped, strands), present)
             }
@@ -137,13 +138,19 @@ class RouterLedgerDifferentialTest {
     private fun assertSameLedger(log: RouterLog, reference: ReferenceLedger, where: String) {
         tokens.forEach { token ->
             probes.forEach { probe ->
-                val bits = log.report(token, probe)
-                assertEquals(reference.present(token), (bits and RouterLog.PRESENT) != 0, "$where: presence of $token")
-                assertEquals(reference.knownAtLeast(token, probe), (bits and RouterLog.KNOWN_AT_LEAST) != 0, "$where: $probe of $token")
+                val report = read(log, token, probe, where)
+                assertEquals(reference.present(token), report.present, "$where: presence of $token")
+                assertEquals(reference.knownAtLeast(token, probe), report.knownAtLeast, "$where: $probe of $token")
             }
         }
-        assertEquals(0, log.report(NATIVE_COIN) and (RouterLog.OVERFLOW or RouterLog.MALFORMED), "$where: refused log")
-        assertEquals(reference.leavesInRouter, (log.report(NATIVE_COIN) and RouterLog.LEFTOVER) != 0, "$where: leftover")
+        assertEquals(reference.leavesInRouter, read(log, NATIVE_COIN, where = where).leftover, "$where: leftover")
+    }
+
+    /** The report of [log] for [token] and [probe], which the island must read, not refuse. */
+    private fun read(log: RouterLog, token: String, probe: BigInteger = BigInteger.ZERO, where: String): RouterReport.Read {
+        val report = log.report(token, probe)
+        assertTrue(report is RouterReport.Read, "$where: refused log $report")
+        return report
     }
 
     private fun randomAmount(random: Random): BigInteger = when (random.nextInt(5)) {
