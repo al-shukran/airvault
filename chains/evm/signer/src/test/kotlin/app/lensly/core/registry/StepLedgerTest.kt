@@ -185,4 +185,57 @@ class StepLedgerTest {
 
         assertFailsWith<IllegalArgumentException> { values[0].exempt(Exemption("Nonce", " ")) }
     }
+
+    /** A ledger holding one bytes value with [hex] as its bytes. */
+    private fun bytesValue(ledger: StepLedger, hex: String): StepValue =
+        ledger.register(listOf(param("data", "bytes", AbiValue.Dynamic(hex)))).single()
+
+    private val amountLayout = listOf(WhitelistParam("amount", "uint256"))
+
+    @Test
+    fun aBytesValueCountsAsShownWhenEachValueDecodedFromItIsShown() {
+        val ledger = StepLedger()
+        val data = bytesValue(ledger, "07".padStart(64, '0'))
+        val amount = assertNotNull(data.arguments(amountLayout)).single()
+
+        assertEquals(BigInteger.valueOf(7), amount.peekWord())
+        val shown = line { shown(amount, Display.Raw) }.let { CallSteps(it).shown }
+        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = shown))
+    }
+
+    @Test
+    fun aBytesValueWhoseDecodedValueIsNotShownIsReported() {
+        // The bytes value counts as read through its decoded value, which is a value of its own: unshown, it leaves the steps unreadable.
+        val ledger = StepLedger()
+        val data = bytesValue(ledger, "07".padStart(64, '0'))
+        assertNotNull(data.arguments(amountLayout))
+
+        assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
+    }
+
+    @Test
+    fun aBytesValueDecodedInAStepThatIsRolledBackIsNotCounted() {
+        val ledger = StepLedger()
+        val data = bytesValue(ledger, "07".padStart(64, '0'))
+
+        ledger.nested<CallSteps> {
+            assertNotNull(data.arguments(amountLayout))
+            null
+        }
+
+        assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
+    }
+
+    @Test
+    fun aBytesValueThatIsNotExactlyTheEncodingOfItsArgumentsHasNone() {
+        val ledger = StepLedger()
+        val word = "07".padStart(64, '0')
+        // A word after the arguments, and a bytes argument whose offset skips a word: each decodes to values that do not encode back to it.
+        val trailing = bytesValue(ledger, word + word)
+        val skipped = bytesValue(ledger, "60".padStart(64, '0') + word + word + "01".padStart(64, '0') + "aa".padEnd(64, '0'))
+
+        assertEquals(null, trailing.arguments(amountLayout))
+        assertEquals(null, skipped.arguments(listOf(WhitelistParam("data", "bytes"))))
+        assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
+    }
 }

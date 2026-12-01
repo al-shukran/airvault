@@ -1,13 +1,20 @@
 package app.lensly.core.registry
 
+import app.airvault.abi.AbiDecoder
 import app.airvault.abi.AbiValue
+import app.airvault.abi.CallDecode
 import app.airvault.abi.DecodedParam
+import app.airvault.abi.WhitelistParam
 import app.airvault.abi.hexBytesOrNull
+import app.airvault.chains.evm.signer.CheckedArguments
 import app.airvault.core.islands.Islands
 import java.math.BigInteger
 
 /** The [StepValue.id] of an array or tuple, which is not a ledger value. */
 private const val NOT_A_VALUE = -1
+
+/** The zero selector that [StepLedger.Value.arguments] puts before a bytes value, as the decoder reads calldata. */
+private const val SELECTOR_BYTES = 4
 
 /** Why the marking accessors of [StepLedger.Value] and [StepCall] are deprecated (FS-660 property 2, read means shown). */
 internal const val MARKS = "Marks the value read though no line shows it. Read it with peek and show it with Step.Line.Builder.shown."
@@ -17,6 +24,8 @@ internal const val MARKS = "Marks the value read though no line shows it. Read i
  * order. A value counts as read when a line of the steps shows it ([Step.Line.shown]), or, until every describer builds its lines that way,
  * when a step reads it through a deprecated marking accessor of [StepValue]. A value that no step reads is exempt only with a stated reason.
  * An array or tuple is not a value of its own: a step reads it through [StepValue.items], and the values in it count as they are read.
+ * A bytes value that holds ABI arguments, such as one action's data in a batch, counts as read while the values decoded from its own bytes
+ * ([StepValue.arguments]) are in the ledger: its bytes are exactly their encoding, so the steps show it by showing each of them.
  * [verdict] asks the island whether the steps of the call may be shown.
  *
  * One ledger belongs to one approved call and is shared by the calls inside it, as the router log of [StepCall] is.
@@ -49,12 +58,22 @@ internal class StepLedger {
      */
     fun verdict(described: Boolean, lineCount: Int, warningCount: Int, shown: List<StepValue> = emptyList()): Int = Islands.stepsCheck(
         decoded = leaves.map { it.id }.toIntArray(),
-        consumed = shown.toHashSet().let { inLines -> leaves.filter { it.isRead || it in inLines } }.map { it.id }.toIntArray(),
+        consumed = read(shown).map { it.id }.toIntArray(),
         exempt = leaves.filter { it.exemption != null }.map { it.id }.toIntArray(),
         lineCount = lineCount,
         warningCount = warningCount,
         described = described,
     )
+
+    /**
+     * The values the steps read: those a line of the steps shows ([shown]), those read through a deprecated marking accessor, and each bytes
+     * value whose decoded values are in the ledger ([Value.arguments]). Those values are leaves of their own, which the island checks.
+     */
+    private fun read(shown: List<StepValue>): List<StepValue> {
+        val inLines = shown.toHashSet()
+        val decoded = leaves.mapNotNullTo(HashSet()) { it.decodedFrom }
+        return leaves.filter { it.isRead || it in inLines || it in decoded }
+    }
 
     /** How many caution rows the exempt values make: one for each [Exemption], however many values share it. */
     fun exemptCount(): Int = leaves.mapNotNull { it.exemption }.distinct().size
@@ -90,15 +109,22 @@ internal class StepLedger {
      * A value registers itself in [ledger] when it is made, so no step value exists that a ledger does not hold (FS-660 property 2,
      * COMPILED): a word or bytes value takes the next id of [ledger], and an array or tuple makes a value of each of its items, in decode
      * order. [StepLedger.add] is private to the ledger, so only this constructor registers a value.
+     *
+     * A value decoded from the bytes of another ([arguments]) names that value in [decodedFrom]. Only [arguments] sets it, through the private
+     * constructor, and only from the bytes of the value it is called on (FS-660 property 2, COMPILED).
      */
-    class Value internal constructor(
-        ledger: StepLedger,
+    class Value private constructor(
+        private val ledger: StepLedger,
         private val value: AbiValue,
         /** Whether this value is an argument of the call itself rather than one nested in an array or tuple. */
         val topLevel: Boolean,
+        /** The bytes value whose bytes this value was decoded from by [arguments], or null for a value of the call's own arguments. */
+        internal val decodedFrom: Value?,
     ) {
+        internal constructor(ledger: StepLedger, value: AbiValue, topLevel: Boolean) : this(ledger, value, topLevel, decodedFrom = null)
+
         private val items: List<Value> = when (value) {
-            is AbiValue.Items -> value.items.map { Value(ledger, it, topLevel) }
+            is AbiValue.Items -> value.items.map { Value(ledger, it, topLevel, decodedFrom) }
             is AbiValue.Word, is AbiValue.Dynamic -> emptyList()
         }
 
@@ -128,7 +154,24 @@ internal class StepLedger {
         /** The bytes of a bytes value, without marking it read (see [peekWord]). */
         fun peekBytes(): ByteArray = checkNotNull(hexBytesOrNull((value as AbiValue.Dynamic).hex)) { "not bytes" }
 
-        private fun peekHex(): String = (value as AbiValue.Word).hex
+        /** A word as its 64 hex digits, without marking it read (see [peekWord]). */
+        fun peekHex(): String = (value as AbiValue.Word).hex
+
+        /**
+         * The values this bytes value holds as the ABI arguments of [layout], such as one action's data in a batch, registered in the ledger
+         * as values decoded from it; or null when its bytes are not exactly the canonical encoding of [layout]'s arguments.
+         *
+         * While those values are in the ledger, this value counts as read: they are checked one by one, and its bytes are exactly their
+         * encoding ([CheckedArguments], which only compares the encoding with these bytes), so a step that shows each of them shows all its
+         * bytes. Call it inside [StepLedger.nested] when the step can still fail: the rollback removes the values, and this value is again
+         * unread.
+         */
+        fun arguments(layout: List<WhitelistParam>): List<Value>? {
+            val calldata = ByteArray(SELECTOR_BYTES) + peekBytes()
+            val decoded = AbiDecoder.decode(calldata, layout) as? CallDecode.Ok ?: return null
+            val checked = CheckedArguments.of(decoded.params, calldata) ?: return null
+            return checked.arguments.map { Value(ledger, it.value, topLevel = false, decodedFrom = this) }
+        }
 
         @Deprecated(MARKS, ReplaceWith("peekWord()"))
         fun word(): BigInteger = peekWord().also { isRead = true }
@@ -138,7 +181,7 @@ internal class StepLedger {
         fun address(): String = peekAddress().also { isRead = true }
 
         /** A word as its 64 hex digits. */
-        @Deprecated(MARKS)
+        @Deprecated(MARKS, ReplaceWith("peekHex()"))
         fun hex(): String = peekHex().also { isRead = true }
 
         @Deprecated(MARKS, ReplaceWith("peekBool()"))
