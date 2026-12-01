@@ -487,7 +487,9 @@ class EvmReviewTest {
     fun anAggregate3ValueBatchWhoseValuesDoNotAddUpToTheAmountIsRefused() {
         val batch = lidoBatch(MulticallShape.AGGREGATE3_VALUE, ONE_ETH, TWO_ETH)
 
-        refusalOf(txParsed(MULTICALL3, batch, value = ONE_ETH), builder(REGISTRY.withWhitelist(listOf(lidoEntry()))))
+        val refused = refusalOf(txParsed(MULTICALL3, batch, value = ONE_ETH), builder(REGISTRY.withWhitelist(listOf(lidoEntry()))))
+
+        assertEquals(VALUE_MISMATCH, refused.reason)
     }
 
     @Test
@@ -496,7 +498,9 @@ class EvmReviewTest {
         val maxUint256 = BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE)
         val batch = lidoBatch(MulticallShape.AGGREGATE3_VALUE, maxUint256, BigInteger.TWO)
 
-        refusalOf(txParsed(MULTICALL3, batch, value = BigInteger.ONE), builder(REGISTRY.withWhitelist(listOf(lidoEntry()))))
+        val refused = refusalOf(txParsed(MULTICALL3, batch, value = BigInteger.ONE), builder(REGISTRY.withWhitelist(listOf(lidoEntry()))))
+
+        assertEquals(VALUE_MISMATCH, refused.reason)
     }
 
     @Test
@@ -1787,6 +1791,10 @@ private fun lidoBatch(shape: MulticallShape, first: BigInteger?, second: BigInte
     }
     return encodeMulticall(shape, deadline = null, calls = calls)!!
 }
+
+/** The refusal of a batch whose call values do not sum exactly to the amount it sends (`FundedBatch`, FS-660 property 3). */
+private const val VALUE_MISMATCH =
+    "The values of the calls do not add up to the amount the batch sends, so the contract would reject it and Lensly cannot show it."
 
 /** `aggregate3Value` with one call: a transfer of nothing on USDC, which the registry knows, that sends [value] along (1 ETH by default). */
 private fun aggregate3ValueTransfer(allowFailure: Boolean = false, value: BigInteger = ONE_ETH): ByteArray {
