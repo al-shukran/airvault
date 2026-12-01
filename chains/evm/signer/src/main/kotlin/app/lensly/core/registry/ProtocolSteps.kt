@@ -9,10 +9,10 @@ import java.math.BigInteger
  * entry approved. Addresses and selectors are the candidate entries in tools/registry-data/approved-contracts. Each Compound market's name
  * and base token were read on its network with `symbol()` and `baseToken()`.
  *
- * Aave's interest rate mode 2 is variable and 1 is stable, and any other mode is shown with a warning, since the pool reverts on it. An
+ * The Aave pool runs only interest rate mode 2, variable, so a borrow or repayment at any other mode is shown as one the pool refuses. An
  * amount of 2^256 - 1 is the whole balance for a withdrawal or a repayment, and it is shown as "all". The permit variants of the Aave pool,
- * the Aave WETH gateway, the Compound calls that move a balance to or from another account, and the Lido withdrawal queue are approved on
- * Ethereum only.
+ * the Aave WETH gateway, the Compound withdrawal to another account and the Lido withdrawal queue are approved on Ethereum only, and the
+ * Compound calls that move a balance to or from another account on the cUSDCv3 market on Ethereum only.
  */
 internal object ProtocolSteps {
     /** A call the approval names: its signature, and the step it reads (one action, or the Lido withdrawal requests as a batch). */
@@ -39,9 +39,12 @@ internal object ProtocolSteps {
     private const val HINT_NAME = "Withdrawal hint"
     private const val HINT_REASON = "The queue checks it, and it cannot change what you receive."
 
-    /** Aave's variable interest rate mode. `BigInteger.TWO` needs a newer API level than the module's minimum, so it is built here. */
+    /**
+     * Aave's variable interest rate mode, the only mode the pool runs (aave-v3-origin 8305565a ValidationLogic.sol :139, :177).
+     * `BigInteger.TWO` needs a newer API level than the module's minimum, so it is built here.
+     */
     private val VARIABLE_RATE: BigInteger = BigInteger.valueOf(2)
-    private val RATE = Display.Choice(mapOf(VARIABLE_RATE to "a variable rate", BigInteger.ONE to "a stable rate"))
+    private val RATE = Display.Choice(mapOf(VARIABLE_RATE to "a variable rate"))
 
     /** The wordings that name a value: the whole balance, the collateral flag and the e-mode category 0. */
     private val ALL = Display.Choice(mapOf(ContractCall.MAX_UINT256 to "all"))
@@ -68,6 +71,9 @@ internal object ProtocolSteps {
         (8453L to "0xb125e6687d4313864e53df431d5425969c15eb2f") to CompoundMarket("cUSDCv3", "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"),
         (42161L to "0x9c4ec768c28520b50860ea7a15bd7213a9ff58bf") to CompoundMarket("cUSDCv3", "0xaf88d065e77c8cc2239327c5edb3a432268e5831"),
     )
+
+    /** The one market where the candidate entries approve the calls that move a balance to or from another account: cUSDCv3 on Ethereum. */
+    private val COMPOUND_ACCOUNTS_MARKET: Pair<Long, String> = 1L to "0xc3d688b66703497daa19211eedff47f25384cdc3"
 
     /** The wrapped native coin on each network: WETH, WBNB or WAVAX, with the same decimals as the native coin. */
     private val WRAPPED_NATIVE: List<Pair<Long, String>> = listOf(
@@ -102,22 +108,22 @@ internal object ProtocolSteps {
             }
         },
         "0xa415bcad" to Known("borrow(address,uint256,uint256,uint16,address)") { c ->
-            c.steps("sends the borrowed funds to" to c.caller) {
+            refusedRate(c.arg(2)) ?: c.steps("sends the borrowed funds to" to c.caller) {
                 text("Borrow ")
                 shown(c.arg(1), Display.Amount(c, c.arg(0)))
                 text(" from $AAVE_V3 at ")
-                rate(c.arg(2))
+                shown(c.arg(2), RATE)
                 text(" on behalf of ")
                 shown(c.arg(4), Display.Who(c))
                 referral(c, c.arg(3))
             }
         },
         "0x573ade81" to Known("repay(address,uint256,uint256,address)") { c ->
-            c.steps(REPAYS_DEBT_OF to c.arg(3).peekAddress()) {
+            refusedRate(c.arg(2)) ?: c.steps(REPAYS_DEBT_OF to c.arg(3).peekAddress()) {
                 text("Repay ")
                 amountOrAll(c, c.arg(1), c.arg(0))
                 text(" to $AAVE_V3 at ")
-                rate(c.arg(2))
+                shown(c.arg(2), RATE)
                 text(" on behalf of ")
                 shown(c.arg(3), Display.Who(c))
             }
@@ -162,22 +168,22 @@ internal object ProtocolSteps {
         "0xee3e210b" to Known("repayWithPermit(address,uint256,uint256,address,uint256,uint8,bytes32,bytes32)") { c ->
             c.exempt(PERMIT_DEADLINE, PERMIT_DEADLINE_EXEMPTION)
             c.exempt(PERMIT_SIGNATURE, PERMIT_SIGNATURE_EXEMPTION)
-            c.steps(REPAYS_DEBT_OF to c.arg(3).peekAddress()) {
+            refusedRate(c.arg(2)) ?: c.steps(REPAYS_DEBT_OF to c.arg(3).peekAddress()) {
                 text("Repay ")
                 amountOrAll(c, c.arg(1), c.arg(0))
                 text(" to $AAVE_V3 at ")
-                rate(c.arg(2))
+                shown(c.arg(2), RATE)
                 text(" on behalf of ")
                 shown(c.arg(3), Display.Who(c))
                 text(", approved by a signed permit")
             }
         },
         "0x2dad97d4" to Known("repayWithATokens(address,uint256,uint256)") { c ->
-            line {
+            refusedRate(c.arg(2)) ?: line {
                 text("Repay ")
                 amountOrAll(c, c.arg(1), c.arg(0))
                 text(" to $AAVE_V3 at ")
-                rate(c.arg(2))
+                shown(c.arg(2), RATE)
                 text(", paid from ${c.callerOwn} supplied ")
                 shown(c.arg(0), Display.Symbol(c))
             }
@@ -270,8 +276,8 @@ internal object ProtocolSteps {
     )
 
     /**
-     * The calls that move a Compound market balance to or from another account, approved on Ethereum. Each names the account it pays or
-     * takes from, and the review warns when that account is not the signer.
+     * The calls that move a Compound market balance to or from another account, approved on [COMPOUND_ACCOUNTS_MARKET] only. Each names the
+     * account it pays or takes from, and the review warns when that account is not the signer.
      */
     private fun compoundAccounts(market: CompoundMarket): Map<String, Known> = mapOf(
         "0x4232cd63" to Known("supplyTo(address,address,uint256)") { c ->
@@ -348,9 +354,12 @@ internal object ProtocolSteps {
         "0xd6681042" to Known("requestWithdrawals(uint256[],address)") { c ->
             val owner = c.arg(1)
             val amounts = c.items(0)
+            // The queue makes its caller the owner of the requests when the owner is the zero address (WithdrawalQueue.sol :130).
+            val callerOwns = owner.peekAddress() == NO_ADDRESS
+            val ownerAddress = if (callerOwns) c.caller else owner.peekAddress()
             // One step per request. The owner of every request is the same account, so its warning is said once, by the first request.
-            val warnings = if (owner.peekAddress() == c.from) emptyList() else listOf(
-                "The withdrawal belongs to ${shortAddress(owner.peekAddress())}, which claims the ETH, not you",
+            val warnings = if (ownerAddress == c.from) emptyList() else listOf(
+                "The withdrawal belongs to ${shortAddress(ownerAddress)}, which claims the ETH, not you",
             )
             if (amounts.isEmpty()) {
                 line {
@@ -358,12 +367,13 @@ internal object ProtocolSteps {
                     owner.unshownAsDefault(Default.WITHDRAWAL_OWNER_NO_REQUEST, c)
                 }
             } else {
+                if (callerOwns) owner.unshownAsDefault(Default.WITHDRAWAL_OWNER_CALLER, c)
                 Step.Batch.each(amounts) { index, amount ->
                     line {
                         text("Request a withdrawal of ")
                         shown(amount, Display.Amount(c, LIDO_CONTRACT))
                         text(" as ETH for ")
-                        shown(owner, Display.Who(c))
+                        if (callerOwns) text(c.who(ownerAddress)) else shown(owner, Display.Who(c))
                         if (index == 0) warnings.forEach { warning(it) }
                     }
                 }
@@ -403,14 +413,16 @@ internal object ProtocolSteps {
 
     /**
      * Every approved call, by network and contract, then by selector. Built after the tables above, which it reads. The Aave pool's
-     * permit variants and the gateway, the Compound withdrawal to another account, and the Lido queue are approved on Ethereum only.
+     * permit variants and the gateway, the Compound withdrawal to another account, and the Lido queue are approved on Ethereum only, and
+     * the other Compound calls that move a balance to or from another account on [COMPOUND_ACCOUNTS_MARKET] only.
      */
     private val BY_CONTRACT: Map<Pair<Long, String>, Map<String, Known>> = buildMap {
         AAVE_POOLS.forEach { put(it, AAVE) }
         put(1L to AAVE_POOL_MAINNET, AAVE + AAVE_PERMIT)
         put(1L to AAVE_WETH_GATEWAY, AAVE_GATEWAY)
         COMPOUND_MARKETS.forEach { (key, market) ->
-            put(key, compound(market) + if (key.first == 1L) compoundWithdrawTo(market) + compoundAccounts(market) else emptyMap())
+            val mainnet = if (key.first == 1L) compoundWithdrawTo(market) else emptyMap()
+            put(key, compound(market) + mainnet + if (key == COMPOUND_ACCOUNTS_MARKET) compoundAccounts(market) else emptyMap())
         }
         WRAPPED_NATIVE.forEach { put(it, WRAPPED) }
         put(1L to LIDO_CONTRACT, LIDO)
@@ -460,26 +472,18 @@ internal object ProtocolSteps {
         }
     }
 
-    /** Aave's rate mode: 2 and 1 by name, and any other mode as its number, with the warning that the pool reverts on it. */
-    private fun Step.Line.Builder.rate(mode: StepValue) {
-        when (mode.peekWord()) {
-            VARIABLE_RATE, BigInteger.ONE -> shown(mode, RATE)
-            else -> {
-                text("interest rate mode ")
-                shown(mode, Display.Raw)
-            }
-        }
-        rateWarnings(mode.peekWord()).forEach { warning(it) }
+    /**
+     * Null for Aave's variable rate [mode], which the line then shows by name, and for any other mode the unread step that says the pool
+     * refuses the call: the pool runs no other mode.
+     */
+    private fun refusedRate(mode: StepValue): Step? = if (mode.peekWord() == VARIABLE_RATE) {
+        null
+    } else {
+        val asked = mode.peekWord()
+        Step.Unread(listOf("Aave V3 refuses this call: it asks for interest rate mode $asked, and the pool allows only the variable rate"))
     }
 
     /** [words] when [asset] is not the market's base token, which makes it collateral, and nothing for the base token. */
     private fun collateral(market: CompoundMarket, asset: StepValue, words: String): String =
         if (asset.peekAddress() == market.base) "" else words
-
-    private fun rateWarnings(mode: BigInteger): List<String> =
-        if (mode == BigInteger.ONE || mode == VARIABLE_RATE) {
-            emptyList()
-        } else {
-            listOf("Lensly does not know Aave interest rate mode $mode, which the pool reverts")
-        }
 }
