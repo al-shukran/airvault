@@ -274,4 +274,27 @@ object Islands {
      */
     @JvmStatic
     external fun routerSumsTo(values: ByteArray, total: ByteArray): Boolean
+
+    /**
+     * Whether [next] continues the run that starts at [head], as islands/src/pairing.rs decides it. Fields 0 to 7 of each are the chain id,
+     * the curve code, the kind code, the purpose, the coin type, the suffix id, the key length and the chain-code presence (0 or 1), and
+     * field 8 is the account index. Equal chains and equal suffixes have equal numbers. [runLen] is the number of accounts in the run so
+     * far. The proof there holds for every input.
+     */
+    @JvmStatic
+    external fun continuesRun(head: LongArray, runLen: Long, next: LongArray): Boolean
+
+    /**
+     * Whether a run of [count] accounts from index [first] fits the codec's range (islands/src/pairing.rs): the count is from 1 to 512, and
+     * the first and the last index are at most 2^31 - 1. The proof there states its bounds.
+     */
+    @JvmStatic
+    external fun runFits(first: Long, count: Long): Boolean
+
+    /**
+     * Whether [text], the UTF-8 bytes of an entry id, is a lower-case UUID in its 36-character form (islands/src/pairing.rs). The proof there
+     * holds for ids of up to 40 bytes.
+     */
+    @JvmStatic
+    external fun isCanonicalUuid(text: ByteArray): Boolean
 }
