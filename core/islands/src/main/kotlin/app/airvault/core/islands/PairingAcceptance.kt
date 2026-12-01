@@ -2,8 +2,8 @@ package app.airvault.core.islands
 
 /**
  * The island's answer to one message. [Verdict.Accepted] holds the token that proves the island accepted it. [Verdict.Refused] holds the
- * reason bits of the rule that refused it, which are never [Islands.ACCEPT]. The only factories are [RequestAcceptance.decide] and
- * [ResponseAcceptance.decide], so code that requires a token cannot be given a message the island did not accept.
+ * reason bits of the rule that refused it, which are never [Islands.ACCEPT]. The only factories are those of [RequestAcceptance] and
+ * [ResponseAcceptance], so code that requires a token cannot be given a message the island did not accept.
  */
 sealed interface Verdict<out A> {
     /** The island answered ACCEPT for the facts of the message. [acceptance] is the proof. */
@@ -19,7 +19,7 @@ class RequestAcceptance private constructor() {
         /** The island's verdict on a request with these facts, as [Islands.acceptRequest] states them. */
         fun decide(walletMatches: Boolean, accountKnown: Boolean, addressMatches: Boolean): Verdict<RequestAcceptance> {
             val reasons = Islands.acceptRequest(walletMatches, accountKnown, addressMatches)
-            return if (reasons == Islands.ACCEPT) Verdict.Accepted(RequestAcceptance()) else Verdict.Refused(reasons)
+            return verdictOf(reasons)
         }
 
         /**
@@ -35,8 +35,34 @@ class RequestAcceptance private constructor() {
                 at += key.size
             }
             val reasons = Islands.acceptKeyRequest(walletMatches, account?.toLong() ?: -1L, flat, named)
-            return if (reasons == Islands.ACCEPT) Verdict.Accepted(RequestAcceptance()) else Verdict.Refused(reasons)
+            return verdictOf(reasons)
         }
+
+        /**
+         * The island's verdict on an Ethereum request. [account] is the number its path names in one of the wallet's key forms, or null for
+         * neither; [accountCount] the wallet's account count; [address] the address Lensly derives for that key, or null when it derives none;
+         * [named] the address the request names, or null when it names none. The island decides whether the account is known and the address
+         * matches ([Islands.acceptAddressRequest]).
+         */
+        fun decideForAddress(
+            walletMatches: Boolean,
+            account: Int?,
+            accountCount: Int,
+            address: ByteArray?,
+            named: ByteArray?,
+        ): Verdict<RequestAcceptance> =
+            verdictOf(Islands.acceptAddressRequest(walletMatches, account?.toLong() ?: -1L, accountCount.toLong(), address, named))
+
+        /**
+         * The island's verdict on a Bitcoin request. [fingerprint] is the wallet's master fingerprint, as the Int of its 32 bits; [accounts]
+         * and [claims] are the stored account paths and the input claims, as [Islands.acceptPathRequest] reads them. The island decides the
+         * wallet, the account and the address facts.
+         */
+        fun decideForPaths(fingerprint: Int, accounts: IntArray, claims: IntArray): Verdict<RequestAcceptance> =
+            verdictOf(Islands.acceptPathRequest(fingerprint, accounts, claims))
+
+        private fun verdictOf(reasons: Int): Verdict<RequestAcceptance> =
+            if (reasons == Islands.ACCEPT) Verdict.Accepted(RequestAcceptance()) else Verdict.Refused(reasons)
     }
 }
 

@@ -106,6 +106,26 @@ object Islands {
     external fun acceptKeyRequest(walletMatches: Boolean, account: Long, keys: ByteArray, named: ByteArray?): Int
 
     /**
+     * Whether an Ethereum sign request on Lensly is accepted: [ACCEPT], or the reasons [DIFFERENT_WALLET], [UNKNOWN_ACCOUNT] and
+     * [ADDRESS_MISMATCH]. The island decides the account and address facts: [account] is the number the path names in one of the wallet's
+     * two key forms, or -1 for neither (0 for a Single Key); [accountCount] the wallet's account count (1 for a Single Key); [address] the
+     * 20-byte address Lensly derives for that key, or null when it derives none; [named] the 20-byte address the request names, or null when
+     * it names none. The rule is `accept_address_request` in islands/src/transport.rs.
+     */
+    @JvmStatic
+    external fun acceptAddressRequest(walletMatches: Boolean, account: Long, accountCount: Long, address: ByteArray?, named: ByteArray?): Int
+
+    /**
+     * Whether a Bitcoin sign request (a PSBT) on Lensly is accepted: [ACCEPT], or the reasons [DIFFERENT_WALLET], [UNKNOWN_ACCOUNT] and
+     * [ADDRESS_MISMATCH]. The island decides all three facts from the key paths the inputs name: [fingerprint] is the wallet's master
+     * fingerprint, as the Int of its 32 bits; [accounts] the path of each stored Bitcoin account, 3 child numbers each; [claims] every
+     * (fingerprint, key path) an input names, 7 words each: the fingerprint, the path's length and its first 5 child numbers, 0 past its
+     * end. Every word is the Int of its 32 bits. The rule is `accept_path_request` in islands/src/transport.rs.
+     */
+    @JvmStatic
+    external fun acceptPathRequest(fingerprint: Int, accounts: IntArray, claims: IntArray): Int
+
+    /**
      * Whether a signature that answers a request on Lumio is accepted: [ACCEPT], or the reasons [OTHER_REQUEST], [BAD_SIGNATURE] and
      * [NOT_PAIRED_ACCOUNT]. The rule is in islands/src/transport.rs. A fact that does not apply to a chain is passed as true.
      */

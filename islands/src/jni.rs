@@ -3,9 +3,9 @@
 //! of `app.airvault.core.islands.Islands`, so the first two arguments are the JNI environment and the class. A `jboolean` is a `u8`.
 //! A `u64` travels as the `Long` with the same bits, so a value above `Long.MAX_VALUE` is passed and returned as the same unsigned value.
 //!
-//! `keyScopeAllows`, `stepsCheck`, `coverageUncovered`, `approvalVerdict`, `acceptKeyRequest`, `cborCheck`, `registryManifestRule`, `registrySharedRule`,
+//! `keyScopeAllows`, `stepsCheck`, `coverageUncovered`, `approvalVerdict`, `acceptKeyRequest`, `acceptAddressRequest`, `acceptPathRequest`, `cborCheck`, `registryManifestRule`, `registrySharedRule`,
 //! `routerReport`, `routerSumsTo` and `pairingNamesFit` are the exceptions to "the same name": each copies its arrays out of the JVM through the
-//! JNI function table, and passes them to `scope::allows`, `steps::check`, `coverage::uncovered`, `approval::verdict`, `transport::accept_key_request`, `cbor::check`,
+//! JNI function table, and passes them to `scope::allows`, `steps::check`, `coverage::uncovered`, `approval::verdict`, `transport::accept_key_request`, `transport::accept_address_request`, `transport::accept_path_request`, `cbor::check`,
 //! `registry::check_manifest`, `registry::check_shared`, `router::report_flat`, `router::sums_to_flat` and `pairing::names_fit`. The last two registry functions
 //! also write their location into the `long[4]` they are given.
 use core::ffi::c_void;
@@ -74,15 +74,61 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_acceptKeyRe
     let Some(keys) = copy_bytes(env, keys) else {
         return refused;
     };
-    let named = if named.is_null() {
-        None
-    } else {
-        match copy_bytes(env, named) {
-            Some(named) => Some(named),
-            None => return refused,
-        }
+    let Some(named) = copy_optional_bytes(env, named) else {
+        return refused;
     };
     crate::transport::accept_key_request(wallet_matches, account, &keys, named.as_deref()) as i32
+}
+
+/// The `acceptAddressRequest` export: `transport::accept_address_request` for an Ethereum request. `address` and `named` are Java
+/// `byte[]`s, or null for none. An unreadable array knows no account and matches no address, and the wallet reason is kept.
+///
+/// # Safety
+///
+/// The JVM calls this with a live JNI environment and array references of the calling thread, as for `keyScopeAllows`.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_acceptAddressRequest(
+    env: *mut c_void,
+    _class: *mut c_void,
+    wallet_matches: u8,
+    account: i64,
+    account_count: i64,
+    address: *mut c_void,
+    named: *mut c_void,
+) -> i32 {
+    let wallet_matches = wallet_matches != 0;
+    let refused = crate::transport::accept_request(wallet_matches, false, false) as i32;
+    let Some(address) = copy_optional_bytes(env, address) else {
+        return refused;
+    };
+    let Some(named) = copy_optional_bytes(env, named) else {
+        return refused;
+    };
+    crate::transport::accept_address_request(wallet_matches, account, account_count, address.as_deref(), named.as_deref()) as i32
+}
+
+/// The `acceptPathRequest` export: `transport::accept_path_request` for a Bitcoin request. `fingerprint` is the Java `int` with the
+/// fingerprint's 32 bits; `accounts` and `claims` are Java `int[]`s. A null or unreadable array sets every reason.
+///
+/// # Safety
+///
+/// The JVM calls this with a live JNI environment and array references of the calling thread, as for `keyScopeAllows`.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_acceptPathRequest(
+    env: *mut c_void,
+    _class: *mut c_void,
+    fingerprint: i32,
+    accounts: *mut c_void,
+    claims: *mut c_void,
+) -> i32 {
+    let refused = crate::transport::accept_request(false, false, false) as i32;
+    let Some(accounts) = copy_ints(env, accounts) else {
+        return refused;
+    };
+    let Some(claims) = copy_ints(env, claims) else {
+        return refused;
+    };
+    crate::transport::accept_path_request(fingerprint as u32, &accounts, &claims) as i32
 }
 
 /// A Kotlin `Boolean` crosses as a `jboolean`, an unsigned byte that is 0 or 1.
@@ -356,6 +402,18 @@ unsafe fn copy_bytes(env: *mut c_void, array: *mut c_void) -> Option<Vec<u8>> {
         return None;
     }
     Some(elements.into_iter().map(|element| element as u8).collect())
+}
+
+/// A Java `byte[]` that may be null: Some(None) for null, Some(Some(elements)) for a readable array, and None for an unreadable one.
+///
+/// # Safety
+///
+/// As for `copy_bytes`.
+unsafe fn copy_optional_bytes(env: *mut c_void, array: *mut c_void) -> Option<Option<Vec<u8>>> {
+    if array.is_null() {
+        return Some(None);
+    }
+    copy_bytes(env, array).map(Some)
 }
 
 /// Writes `values` into the first elements of a Java `long[]`. A null reference is skipped, so the caller gets no answer for it.
@@ -720,6 +778,25 @@ mod tests {
         let kept = unsafe { Java_app_airvault_core_islands_Islands_acceptKeyRequest(null, null, 1, 0, null, null) };
         assert_eq!(kept, (UNKNOWN_ACCOUNT | ADDRESS_MISMATCH) as i32);
         let refused = unsafe { Java_app_airvault_core_islands_Islands_acceptKeyRequest(null, null, 0, 0, null, null) };
+        assert_eq!(refused, (DIFFERENT_WALLET | UNKNOWN_ACCOUNT | ADDRESS_MISMATCH) as i32);
+    }
+
+    #[test]
+    fn accept_address_request_export_reads_null_as_none() {
+        use crate::transport::{ACCEPT, UNKNOWN_ACCOUNT};
+        // Null arrays are read as none before the environment is touched, so a null environment is safe here.
+        let null = std::ptr::null_mut::<c_void>();
+        let accepted = unsafe { Java_app_airvault_core_islands_Islands_acceptAddressRequest(null, null, 1, 0, 1, null, null) };
+        assert_eq!(accepted, ACCEPT as i32);
+        let unknown = unsafe { Java_app_airvault_core_islands_Islands_acceptAddressRequest(null, null, 1, 1, 1, null, null) };
+        assert_eq!(unknown, UNKNOWN_ACCOUNT as i32);
+    }
+
+    #[test]
+    fn accept_path_request_export_refuses_null_arrays() {
+        use crate::transport::{ADDRESS_MISMATCH, DIFFERENT_WALLET, UNKNOWN_ACCOUNT};
+        let null = std::ptr::null_mut::<c_void>();
+        let refused = unsafe { Java_app_airvault_core_islands_Islands_acceptPathRequest(null, null, 7, null, null) };
         assert_eq!(refused, (DIFFERENT_WALLET | UNKNOWN_ACCOUNT | ADDRESS_MISMATCH) as i32);
     }
 }
