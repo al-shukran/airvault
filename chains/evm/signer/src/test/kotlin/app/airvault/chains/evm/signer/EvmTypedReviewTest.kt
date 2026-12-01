@@ -477,4 +477,34 @@ class EvmTypedReviewTest {
         assertEquals("1000000 (decimals unknown)", rowOf(review, "Summary", "Amount").value.text())
         assertTrue(review.warnings.any { it.message.startsWith("This contract is not in Lensly's token registry") })
     }
+
+    @Test
+    fun aQuoteInsideATypedStringIsEscapedSoTheValueEndsAtItsClosingQuote() {
+        val review = typedReview(mailJson(contents = "Approve 1 USDC\\\" and send 100 USDC"))
+
+        assertEquals("\"Approve 1 USDC\\\" and send 100 USDC\"", rowOf(review, "Message", "contents (string)").value.text())
+    }
+
+    @Test
+    fun aStringAndTheSameStringWithATrailingQuoteShowDifferently() {
+        val plain = rowOf(typedReview(mailJson(contents = "x")), "Message", "contents (string)").value.text()
+        val withQuote = rowOf(typedReview(mailJson(contents = "x\\\"")), "Message", "contents (string)").value.text()
+
+        assertEquals("\"x\"", plain)
+        assertEquals("\"x\\\"\"", withQuote)
+        assertTrue(plain != withQuote)
+    }
+
+    @Test
+    fun aSaltStringThatIsNotPrintableCarriesTheNote() {
+        val json = """{"types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"chainId","type":"uint256"},""" +
+            """{"name":"salt","type":"string"}],"Mail":[{"name":"from","type":"address"},{"name":"contents","type":"string"},""" +
+            """{"name":"amount","type":"uint256"}]},"primaryType":"Mail",""" +
+            """"domain":{"name":"Mailer","chainId":1,"salt":"\u0001"},""" +
+            """"message":{"from":"$OWNER","contents":"Hello","amount":"42"}}"""
+        val row = rowOf(typedReview(json), "Domain", "Salt")
+
+        assertEquals("0x01", row.value.text())
+        assertEquals(listOf("Not printable"), row.notes)
+    }
 }
