@@ -1,0 +1,4 @@
+# Reviewed exemptions from the exported-component rule of check-vault-entry-callers.sh (FS-655 property 3). A file listed here may be
+# an exported component that names a class declared in a listed caller. Only a debug source set may be listed, and the guard refuses
+# any other path. Each entry is "<path> # <reason>", with the reason on the same line.
+lumio/src/debug/java/app/lumio/DebugDemoActivity.kt # debug source set only; exported only behind android.permission.DUMP (shell only); starts DebugDemoSeed
