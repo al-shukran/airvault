@@ -31,8 +31,10 @@ class AlgoSignedBytesFromReviewTest {
                 assertEquals(AlgoReviewCorpus.refused[name], result.reason, "$name is refused by the review for another reason")
                 continue
             }
-            val covered = (result as AlgorandRequestCheck.Result.Ok).review.toReview().coveredFields()
+            val review = (result as AlgorandRequestCheck.Result.Ok).review.toReview()
+            val covered = review.coveredFields()
             val carried = carriedFields(txn)
+            assertEquals(carried.keys, review.coverage.decoded, "$name: the decoded set is not the fields the signed bytes carry")
             assertEquals(emptySet(), carried.keys - covered, "$name: signed fields that no row shows and no exclusion names")
             assertContentEquals(raw, rebuild(carried.filterKeys { it in covered }), "$name: rebuilt bytes differ")
             rebuilt += name
