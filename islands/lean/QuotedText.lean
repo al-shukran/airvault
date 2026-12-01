@@ -10,6 +10,9 @@ This file proves that a reader who reads the text the way it is written gets bac
 exactly its UTF-8 bytes (`read_hex_branch`), and that no two different strings show the same text (`quotedOrHex_injective`).
 `forms_disjoint` says the quoted form starts with a quote and the hex form with `0`; the injectivity proof needs that fact.
 
+`typedText` adds the text of the empty typed string, `(empty)` (the `TextValue` branch of `EvmTypedReview.kt`), to these forms:
+`empty_not_other` and `typedText_injective` show that no other string shows that text.
+
 The printable test is kept abstract: `printable` stands for `isPrintableText` (`core/model/.../Printable.kt:46`), a predicate on
 the whole string (code point categories and a run of at most four marks). Every theorem holds for both answers of `printable`,
 so the proof only uses that the Kotlin branches on it, and the pin below checks that.
@@ -226,6 +229,51 @@ theorem quotedOrHex_injective (printable : List Char → Bool) (utf8 : List Char
     rw [h] at h1
     exact Option.some.inj (h1.symm.trans h2)
 
+/-! ## The typed string: `(empty)`, or the quoted or hex form -/
+
+/-- The text of the empty typed string: the `TextValue` branch of `EvmTypedReview.kt` shows `(empty)` for it. -/
+def emptyText : List Char := "(empty)".toList
+
+/-- The text of a typed string: `(empty)` for the empty string, `quotedOrHex` for any other. -/
+def typedText (printable : List Char → Bool) (utf8 : List Char → List UInt8) (s : List Char) : List Char :=
+  if s = [] then emptyText else quotedOrHex printable utf8 s
+
+theorem emptyText_head : emptyText = '(' :: "empty)".toList := rfl
+
+theorem typedText_nil (printable : List Char → Bool) (utf8 : List Char → List UInt8) :
+    typedText printable utf8 [] = emptyText := by
+  simp [typedText]
+
+theorem typedText_of_ne (printable : List Char → Bool) (utf8 : List Char → List UInt8) (s : List Char)
+    (hs : s ≠ []) : typedText printable utf8 s = quotedOrHex printable utf8 s := by
+  simp [typedText, hs]
+
+/-- A non-empty string never shows as `(empty)`: its quoted or hex form starts with `"` or `0`, and `(empty)` with `(`. -/
+theorem empty_not_other (printable : List Char → Bool) (utf8 : List Char → List UInt8) (s : List Char)
+    (hs : s ≠ []) : typedText printable utf8 s ≠ emptyText := by
+  intro h
+  rw [typedText_of_ne printable utf8 s hs] at h
+  cases hp : printable s
+  · obtain ⟨r, hr⟩ := (forms_disjoint printable utf8 s).2 hp
+    rw [hr, emptyText_head] at h
+    exact absurd (List.cons.inj h).1 (by decide)
+  · obtain ⟨r, hr⟩ := (forms_disjoint printable utf8 s).1 hp
+    rw [hr, emptyText_head] at h
+    exact absurd (List.cons.inj h).1 (by decide)
+
+/-- Two different typed strings never show the same text. -/
+theorem typedText_injective (printable : List Char → Bool) (utf8 : List Char → List UInt8)
+    (decodeUtf8 : List UInt8 → List Char) (hdec : ∀ s, decodeUtf8 (utf8 s) = s) (s t : List Char)
+    (h : typedText printable utf8 s = typedText printable utf8 t) : s = t := by
+  by_cases hs : s = [] <;> by_cases ht : t = []
+  · exact hs.trans ht.symm
+  · rw [hs, typedText_nil] at h
+    exact absurd h.symm (empty_not_other printable utf8 t ht)
+  · rw [ht, typedText_nil] at h
+    exact absurd h (empty_not_other printable utf8 s hs)
+  · rw [typedText_of_ne printable utf8 s hs, typedText_of_ne printable utf8 t ht] at h
+    exact quotedOrHex_injective printable utf8 decodeUtf8 hdec s t h
+
 /-! ## The Kotlin the definitions above transcribe -/
 
 /-- Each file, and the lines of it that a definition above transcribes. -/
@@ -255,6 +303,8 @@ def transcribed : List (String × String) := [
     }
 "#),
   ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmTypedReview.kt", r#"private fun utf8Hex(text: String): String = "0x" + text.toByteArray(StandardCharsets.UTF_8).toHex()
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmTypedReview.kt", r#"    is TypedValue.TextValue -> if (value.value.isEmpty()) "(empty)" else quotedOrHex(value.value)
 "#)]
 
 /- Fails the check when a Kotlin file no longer contains, verbatim, the lines proved above: a change to any of them must change its
