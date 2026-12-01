@@ -148,7 +148,7 @@ Each row names a theorem in the Lean file, the Kotlin function it transcribes, a
 | `read_hexText`, `hexText_injective` | `hexText`, `HEX` (`Review.kt`), called by `DisplayValue.Bytes` and `ByteArray.toHex` (`core/signer-api/.../wallet/Hex.kt`) | `Hex.lean` |
 | `read_hex32Upper`, `hex32Upper_injective` | `hex32Upper`, `HEX_UPPER` (`Review.kt`), called by `sequenceText` (`chains/bitcoin/signer/.../BitcoinReview.kt`) | `Hex.lean` |
 | `threshold_block`, `threshold_date`, `forms_prefix_disjoint`, `readback_below_threshold`, `date_not_read` | `lockTimeText`, `lockTimePoint`, `LOCK_TIME_DATE` (`BitcoinReview.kt`), `LOCK_TIME_THRESHOLD` (`BtcReview.kt`) | `LockTime.lean` |
-| `read_quoted`, `read_hex_branch`, `quotedOrHex_injective`, `forms_disjoint` | `quotedOrHex`, `printableEscaped`, `utf8Hex` (`chains/evm/signer/.../EvmTypedReview.kt`), `hexText` (`Review.kt`) | `QuotedText.lean` |
+| `read_quoted`, `read_hex_branch`, `quotedOrHex_injective`, `forms_disjoint` | `quotedOrHex` (`chains/evm/signer/.../EvmTypedReview.kt`), `printableEscaped`, `utf8Hex` (`core/model/.../Printable.kt`), `hexText` (`Review.kt`) | `QuotedText.lean` |
 | `empty_not_other`, `typedText_injective` | the empty-string branch of `valueText` (`EvmTypedReview.kt`) | `QuotedText.lean` |
 | `date_branch`, `fallback_branch`, `forms_prefix_disjoint`, `readback_fallback`, `date_not_read` | `dateText`, `LAST_DATE_SECOND`, `DATE` (`Review.kt`), called by `EvmTypedReview.kt` | `DateText.lean` |
 | `read_labelledRow`, `labelledRow_injective`, `read_noteRow`, `noteRow_injective`, `read_messageRow`, `messageRow_injective` | `noteValue` (`AlgorandReview.kt`); `messageValue`, `printableMessage`, `utf8OrNull` (`EvmReview.kt`); `printableText` (`core/model/.../Printable.kt`) | `LabelledText.lean` |
