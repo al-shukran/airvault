@@ -127,13 +127,13 @@ class ShownSteps private constructor(steps: CallSteps, unshown: List<String>, de
                 shown = steps?.shown.orEmpty(),
             )
             val report = call.routerReport()
-            val refused = (report and (RouterLog.OVERFLOW or RouterLog.MALFORMED)) != 0
+            val refused = (report and (RouterReport.OVERFLOW or RouterReport.MALFORMED)) != 0
             if (steps == null || verdict != 0 || refused) return UNREADABLE
             return ShownSteps(
                 steps,
                 call.ledger.unshownRows(),
                 described = steps.lines.isNotEmpty(),
-                leavesInRouter = (report and RouterLog.LEFTOVER) != 0,
+                leavesInRouter = (report and RouterReport.LEFTOVER) != 0,
             )
         }
     }
