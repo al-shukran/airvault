@@ -135,9 +135,11 @@ internal sealed interface RouterEffect {
      */
 
     /**
-     * A Universal Router Uniswap v3 swap through [path]: an exact input spends [amount] for at least [limit], and an exact output buys
-     * [amount] for at most [limit]. An exact input of [CONTRACT_BALANCE] spends the balance the router holds. The output goes to
-     * [recipient]; the signer, or the batch that calls the router, pays when [payerIsUser] is true, and the router pays otherwise.
+     * A Universal Router Uniswap v3 swap through [path]: an exact input spends up to [amount] for at least [limit], and an exact output
+     * buys [amount] for at most [limit]. An exact input of [CONTRACT_BALANCE] spends up to the balance the router holds. The router swaps
+     * with the widest price limit, and the pool stops there, so an exact input may spend less than its amount; an exact output reverts
+     * unless it buys all of [amount]. The output goes to [recipient]; the signer, or the batch that calls the router, pays when
+     * [payerIsUser] is true, and the router pays otherwise.
      */
     class UniversalRouterV3Swap(
         val command: StepValue,
@@ -156,11 +158,12 @@ internal sealed interface RouterEffect {
         internal fun line(c: StepCall): Step.Line = line {
             shown(command, UniversalRouterSteps.commandVerb(command))
             if (exactIn) {
+                // The pool stops at the router's price limit, so it may take less than the amount: "up to", never "exactly".
+                text("up to ")
                 if (amount.peekWord() == CONTRACT_BALANCE) {
                     shown(amount, ALL_BALANCE)
                     text("${c.symbolOf(tokenIn)} the router holds")
                 } else {
-                    text("exactly ")
                     shown(amount, Display.Amount(c, tokenIn))
                 }
                 text(" for ≥ ")

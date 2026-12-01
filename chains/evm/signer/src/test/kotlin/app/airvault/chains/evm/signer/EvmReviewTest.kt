@@ -1202,8 +1202,8 @@ class EvmReviewTest {
         assertEquals("This pays the swap output to 0xcA11 bde0 … 3976 CA11, not you", danger.message)
         assertEquals(ACK_STEP_PAYEE, danger.acknowledge)
         assertEquals(MULTICALL3, viaBatch.sections.flatMap { it.rows }.single { it.label == "Recipient" }.value.text())
-        val steps = viaBatch.sections.flatMap { it.rows }.map { it.label }.filter { it.startsWith("Swap exactly") }
-        assertEquals(listOf("Swap exactly 1 WETH for ≥ 3,000 USDC via Uniswap v3: WETH → USDC (0.05%), sent to Multicall3"), steps)
+        val steps = viaBatch.sections.flatMap { it.rows }.map { it.label }.filter { it.startsWith("Swap up to") }
+        assertEquals(listOf("Swap up to 1 WETH for ≥ 3,000 USDC via Uniswap v3: WETH → USDC (0.05%), sent to Multicall3"), steps)
         // Straight to the router the same call pays the signer: only the router deadline caution, no recipient row.
         assertEquals(listOf("evm.steps"), direct.warnings.map { it.code })
         assertTrue(direct.sections.flatMap { it.rows }.none { it.label == "Recipient" })
