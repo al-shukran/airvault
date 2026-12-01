@@ -10,7 +10,7 @@ The apps stay Kotlin. Each property's decision lives in a small Rust island in `
 
 ## Trusted Base Shared by Every Proof
 
-A proof holds only if each of these is correct: rustc and LLVM, the NDK linker, the JNI binding and the Kotlin mapping of results (tested, not proved), kotlinc, D8/R8, ART, and the specification itself.
+A proof holds only if each of these is correct: rustc and LLVM, the NDK linker, the JNI binding and the Kotlin mapping of results (tested, not proved, except where a specification proves them, as FS-660 does for its exports and the mapping of their answers), kotlinc, D8/R8, ART, and the specification itself.
 
 ## Specifications
 
