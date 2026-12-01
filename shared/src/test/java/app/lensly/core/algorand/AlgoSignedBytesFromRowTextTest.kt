@@ -1,12 +1,12 @@
 package app.lensly.core.algorand
 
 import app.airvault.chains.algorand.AlgorandNetwork
-import app.airvault.chains.algorand.AssetTransfer
-import app.airvault.chains.algorand.Payment
 import app.airvault.chains.algorand.signer.Asa
+import app.airvault.chains.algorand.signer.AlgoSignedField
 import app.airvault.chains.algorand.signer.AlgoTxnDecoder
 import app.airvault.chains.algorand.signer.AlgorandRequestCheck
 import app.airvault.chains.algorand.signer.AsaCatalog
+import app.airvault.chains.algorand.signer.signedFields
 import app.airvault.chains.algorand.signer.toReview
 import app.airvault.core.model.AddressGroups
 import app.airvault.core.model.DisplayValue
@@ -32,33 +32,36 @@ import org.junit.Test
  * draws for that row, by a parser written here from the display rules, and the transaction is rebuilt from those values, the named exclusions
  * and nothing else. The rebuilt canonical msgpack, under the "TX" tag the signer adds, must equal the signed bytes.
  *
- * The fixtures are those of [AlgoSignedBytesFromReviewTest], which covers property 1, and a small catalog names the mainnet USDC, so one asset
- * amount is read at its asset's decimals. Every amount is exact on screen (an ALGO amount has six places, an asset amount its asset's places),
- * so a rounded amount would not parse and would need an explicit exception here.
+ * Every signed field is in the rebuilt map. A row or an exclusion gives it, or the encoding leaves it out (no lease, group or close-to, an
+ * empty note, a zero amount), and a signed field that is neither shown nor left out fails with its path named. The keys of the map are the
+ * paths of the signed fields, and nothing else.
+ *
+ * The fixtures are those of [AlgoSignedBytesFromReviewTest] (the py-algorand-sdk vectors and [AlgoReviewCorpus]), which covers property 1, and
+ * a small catalog names the mainnet USDC, so one asset amount is read at its asset's decimals. Every amount is exact on screen (an ALGO amount
+ * has six places, an asset amount its asset's places), so a rounded amount would not parse and would need an explicit exception here.
  *
  * Fields with no row: the type is named by the rows (an asset transfer shows an Asset ID row, a payment does not), the genesis ID and the
  * genesis hash come from the network the header names, and an opt-in's receiver is its sender, as the review's exclusion says.
  */
 class AlgoSignedBytesFromRowTextTest {
-    private val sender = ByteArray(32) { 7 }
-    private val receiver = ByteArray(32) { 9 }
-    private val network = AlgorandNetwork.TESTNET
 
     @Test
     fun everyReviewedFixtureIsRebuiltFromItsDisplayedRows() {
-        val fixtures = AlgoTxnVectors.valid().map { it.name to it.raw } + constructed()
+        val fixtures = AlgoTxnVectors.valid().map { it.name to it.raw } + AlgoReviewCorpus.constructed()
         val rebuilt = HashSet<String>()
         for ((name, raw) in fixtures) {
-            val result = AlgorandRequestCheck.checkSigner(raw, 0, AlgoTxnDecoder.decode(raw).sender, assets = ASSETS)
+            val result = checkOf(raw)
             if (result is AlgorandRequestCheck.Result.Refused) {
-                assertEquals(REFUSED[name], result.reason, "$name is refused by the review for another reason")
+                assertEquals(AlgoReviewCorpus.refused[name], result.reason, "$name is refused by the review for another reason")
                 continue
             }
-            val rows = readRows(reviewOf(raw))
-            assertContentEquals(toBeSigned(raw), toBeSigned(rebuild(rows)), "$name: rebuilt from the displayed rows differs")
+            val reviewed = reviewOf(raw)
+            val values = readRows(reviewed)
+            assertEquals(reviewed.signed.map { it.path() }.toSet(), values.keys, "$name: the rebuilt fields are not the signed fields")
+            assertContentEquals(toBeSigned(raw), toBeSigned(rebuild(values)), "$name: rebuilt from the displayed rows differs")
             rebuilt += name
         }
-        assertEquals(fixtures.map { it.first }.toSet() - REFUSED.keys, rebuilt)
+        assertEquals(fixtures.map { it.first }.toSet() - AlgoReviewCorpus.refused.keys, rebuilt)
     }
 
     /** One character of a shown receiver changed breaks its checksum, so the parser refuses the row and nothing is rebuilt. */
@@ -67,7 +70,11 @@ class AlgoSignedBytesFromRowTextTest {
         val raw = fixture("pay_basic")
         val reviewed = reviewOf(raw)
         assertContentEquals(toBeSigned(raw), toBeSigned(rebuild(readRows(reviewed))))
-        val changed = reviewed.mapRows { row -> if (row.label == "Receiver") row.copy(value = alteredCharacter(row.value)) else row }
+        val changed = reviewed.copy(
+            review = reviewed.review.mapRows { row ->
+                if (row.label == "Receiver") row.copy(value = alteredCharacter(row.value)) else row
+            },
+        )
         val refused = assertFailsWith<IllegalArgumentException> { rebuild(readRows(changed)) }
         assertTrue(refused.message.orEmpty().contains("checksum"), refused.message)
     }
@@ -77,9 +84,11 @@ class AlgoSignedBytesFromRowTextTest {
     fun aChangedDigitOfAShownAmountRebuildsOtherBytes() {
         val raw = fixture("pay_basic")
         val reviewed = reviewOf(raw)
-        val changed = reviewed.mapRows { row ->
-            if (row.label == "Amount") row.copy(value = DisplayValue.Text(nextDigitOfLast(row.value.text()))) else row
-        }
+        val changed = reviewed.copy(
+            review = reviewed.review.mapRows { row ->
+                if (row.label == "Amount") row.copy(value = DisplayValue.Text(nextDigitOfLast(row.value.text()))) else row
+            },
+        )
         assertFalse(toBeSigned(rebuild(readRows(changed))).contentEquals(toBeSigned(raw)), "a changed amount rebuilds the signed bytes")
     }
 
@@ -89,16 +98,32 @@ class AlgoSignedBytesFromRowTextTest {
         val raw = fixture("pay_basic")
         val reviewed = reviewOf(raw)
         assertContentEquals(toBeSigned(raw), toBeSigned(rebuild(readRows(reviewed))))
-        val changed = reviewed.copy(network = reviewed.network.copy(name = "Algorand Testnel"))
+        val changed = reviewed.copy(review = reviewed.review.copy(network = reviewed.review.network.copy(name = "Algorand Testnel")))
         val refused = assertFailsWith<IllegalStateException> { rebuild(readRows(changed)) }
         assertTrue(refused.message.orEmpty().contains("Algorand Testnel"), refused.message)
     }
 
+    /** A signed field that no row shows and no exclusion names is refused by its path, not rebuilt from a default. */
+    @Test
+    fun aSignedFieldWithNoRowIsRefusedByItsPath() {
+        val raw = fixture("pay_basic")
+        val reviewed = reviewOf(raw)
+        val unshown = reviewed.copy(review = reviewed.review.withoutRows("Receiver"))
+        val refused = assertFailsWith<IllegalStateException> { rebuild(readRows(unshown)) }
+        assertTrue(refused.message.orEmpty().contains("algorand.receiver"), refused.message)
+    }
+
     private fun fixture(name: String): ByteArray = AlgoTxnVectors.valid().single { it.name == name }.raw
 
-    private fun reviewOf(raw: ByteArray): Review {
-        val result = AlgorandRequestCheck.checkSigner(raw, 0, AlgoTxnDecoder.decode(raw).sender, assets = ASSETS)
-        return (result as AlgorandRequestCheck.Result.Ok).review.toReview()
+    private fun checkOf(raw: ByteArray): AlgorandRequestCheck.Result =
+        AlgorandRequestCheck.checkSigner(raw, 0, AlgoTxnDecoder.decode(raw).sender, assets = ASSETS)
+
+    /** A review as the screen draws it, with the signed fields the signer signs from the same request. */
+    private data class Reviewed(val review: Review, val signed: List<AlgoSignedField>)
+
+    private fun reviewOf(raw: ByteArray): Reviewed {
+        val result = checkOf(raw) as AlgorandRequestCheck.Result.Ok
+        return Reviewed(result.review.toReview(), result.review.signedFields())
     }
 
     /** One row as the screen draws it: its label and the text of its value, with an address grouped as the screen groups it. */
@@ -114,17 +139,24 @@ class AlgoSignedBytesFromRowTextTest {
         sections = sections.map { section -> section.copy(rows = section.rows.map(change)) },
     )
 
+    private fun Review.withoutRows(label: String): Review = copy(
+        facts = facts.filter { it.label != label },
+        sections = sections.map { section -> section.copy(rows = section.rows.filter { it.label != label }) },
+    )
+
     /**
      * The signed values the review shows, each read from the text of its row by the display rule of that row, and the values its exclusions
-     * name. The network comes from the header: its name is read through the registry, and its chain line must name the same genesis ID.
+     * name. Then every signed field must be among them, or be one the encoding leaves out. The network comes from the header: its name is read
+     * through the registry, and its chain line must name the same genesis ID.
      */
-    private fun readRows(review: Review): Map<FieldPath, Any> {
+    private fun readRows(reviewed: Reviewed): Map<FieldPath, Any?> {
+        val review = reviewed.review
         val headerNetwork = networkNamedBy(review.network)
         val shown = review.shownRows()
         val assetId = shown.singleOrNull { it.label == "Asset ID" }?.let { uintOf(it.text) }
         val asset = assetId?.let { ASSETS.lookup(headerNetwork, it.toString().toULong()) }
-        val values = HashMap<FieldPath, Any>()
-        fun put(path: String, value: Any) = check(values.put(FieldPath("algorand.$path"), value) == null) { "algorand.$path is shown twice" }
+        val values = HashMap<FieldPath, Any?>()
+        fun put(path: String, value: Any?) = check(values.put(FieldPath("algorand.$path"), value) == null) { "algorand.$path is shown twice" }
         for (row in shown) when (row.label) {
             "Sender" -> put("sender", addressOf(row.text))
             "Receiver" -> put("receiver", addressOf(row.text))
@@ -154,10 +186,50 @@ class AlgoSignedBytesFromRowTextTest {
             }
             check(values.put(field, named) == null) { "$field is shown and excluded" }
         }
+        for (signed in reviewed.signed) {
+            val path = signed.path()
+            if (path !in values) {
+                check(signed.leftOutByEncoding()) { "signed field $path is not among the displayed rows" }
+                values[path] = null
+            }
+        }
         return values
     }
 
-    /** The network the header names, read through the registry, and its chain line, which must name the same genesis ID. */
+    /** The path the rows and the exclusions of a signed value name. */
+    private fun AlgoSignedField.path(): FieldPath = FieldPath(
+        "algorand." + when (this) {
+            is AlgoSignedField.Type -> "type"
+            is AlgoSignedField.Sender -> "sender"
+            is AlgoSignedField.Fee -> "fee"
+            is AlgoSignedField.FirstValid -> "firstValid"
+            is AlgoSignedField.LastValid -> "lastValid"
+            is AlgoSignedField.GenesisId -> "genesisId"
+            is AlgoSignedField.GenesisHash -> "genesisHash"
+            is AlgoSignedField.Lease -> "lease"
+            is AlgoSignedField.Group -> "group"
+            is AlgoSignedField.Note -> "note"
+            is AlgoSignedField.Receiver -> "receiver"
+            is AlgoSignedField.Amount -> "amount"
+            is AlgoSignedField.AssetId -> "assetId"
+            is AlgoSignedField.CloseTo -> "closeTo"
+        },
+    )
+
+    /**
+     * Whether the encoding leaves the value out, so that no row needs to show it: no lease, group or close-to, an empty note, and a zero amount.
+     * Every other signed value has a row or an exclusion, so it is never left out.
+     */
+    private fun AlgoSignedField.leftOutByEncoding(): Boolean = when (this) {
+        is AlgoSignedField.Lease -> lease == null
+        is AlgoSignedField.Group -> group == null
+        is AlgoSignedField.Note -> note.isEmpty()
+        is AlgoSignedField.CloseTo -> address == null
+        is AlgoSignedField.Amount -> units == 0UL
+        else -> false
+    }
+
+    /** The chain the header names: its network name read through the registry, and its chain line, which must name the same genesis ID. */
     private fun networkNamedBy(label: NetworkLabel): AlgorandNetwork {
         val found = checkNotNull(AlgorandNetwork.entries.singleOrNull { it.displayName == label.name }) {
             "\"${label.name}\" is no Algorand network"
@@ -185,10 +257,17 @@ class AlgoSignedBytesFromRowTextTest {
         else -> unitsOf(text, asset.unitName, asset.decimals)
     }
 
-    /** The rebuilt canonical msgpack of the transaction the values describe, with the "TX" tag added by the caller when it is signed. */
-    private fun rebuild(values: Map<FieldPath, Any>): ByteArray {
-        fun value(name: String): Any? = values[FieldPath("algorand.$name")]
-        fun required(name: String): Any = checkNotNull(value(name)) { "signed field algorand.$name is not among the displayed rows" }
+    /**
+     * The rebuilt canonical msgpack of the transaction the values describe, with the "TX" tag added by the caller when it is signed. A key the map
+     * lacks fails here with its path named. A key that holds null is a value the encoding leaves out.
+     */
+    private fun rebuild(values: Map<FieldPath, Any?>): ByteArray {
+        fun value(name: String): Any? {
+            val path = FieldPath("algorand.$name")
+            check(path in values) { "signed field $path is not among the displayed rows" }
+            return values[path]
+        }
+        fun required(name: String): Any = checkNotNull(value(name)) { "signed field algorand.$name is shown empty" }
         val type = required("type") as String
         val transfer: Map<String, Any?> = if (type == "pay") {
             mapOf("rcv" to required("receiver"), "amt" to value("amount"), "close" to value("closeTo"))
@@ -198,7 +277,6 @@ class AlgoSignedBytesFromRowTextTest {
                 "aamt" to value("amount"),
                 "arcv" to required("receiver"),
                 "aclose" to value("closeTo"),
-                "asnd" to value("assetSender"),
             )
         }
         return canonicalMsgpack(
@@ -351,49 +429,6 @@ class AlgoSignedBytesFromRowTextTest {
         return text.substring(0, at) + ((text[at] - '0' + 1) % 10) + text.substring(at + 1)
     }
 
-    /**
-     * The transactions the review tests build that no reviewed vector carries: a payment with a lease and a group, and an opt-in with both. The
-     * production encoder writes them, so their bytes are what the signer would sign.
-     */
-    private fun constructed(): List<Pair<String, ByteArray>> = listOf(
-        "a payment with a lease, a group, a note and a close-to" to AlgoTxnEncoder.encodePayment(
-            Payment(
-                sender = sender,
-                fee = 1_000UL,
-                firstValid = 100UL,
-                lastValid = 200UL,
-                genesisId = network.genesisId,
-                genesisHash = network.genesisHash,
-                note = byteArrayOf(0x68, 0x69),
-                lease = ByteArray(32) { 1 },
-                group = ByteArray(32) { 2 },
-                rekeyTo = null,
-                receiver = receiver,
-                amount = 1_500_000UL,
-                closeTo = ByteArray(32) { 5 },
-            ),
-        ),
-        "an opt-in with a lease and a group" to AlgoTxnEncoder.encodeAssetTransfer(
-            AssetTransfer(
-                sender = sender,
-                fee = 1_000UL,
-                firstValid = 100UL,
-                lastValid = 200UL,
-                genesisId = network.genesisId,
-                genesisHash = network.genesisHash,
-                note = ByteArray(0),
-                lease = ByteArray(32) { 1 },
-                group = ByteArray(32) { 2 },
-                rekeyTo = null,
-                assetId = 31_566_704UL,
-                amount = 0UL,
-                receiver = sender,
-                closeTo = null,
-                assetSender = null,
-            ),
-        ),
-    )
-
     private companion object {
         const val ALGO_DECIMALS = 6
         const val KEY_BYTES = 32
@@ -411,13 +446,6 @@ class AlgoSignedBytesFromRowTextTest {
         val ASSETS: AsaCatalog = AsaCatalog.parse(
             """{"networks":{"${java.util.Base64.getEncoder().encodeToString(AlgorandNetwork.MAINNET.genesisHash)}":""" +
                 """{"assets":[{"id":31566704,"unit":"USDC","name":"USD Coin","decimals":6}]}}}""",
-        )
-
-        val REFUSED = mapOf(
-            "pay_rekey" to AlgorandRequestCheck.REKEY_REFUSED,
-            "axfer_rekey" to AlgorandRequestCheck.REKEY_REFUSED,
-            "axfer_full_16_keys" to AlgorandRequestCheck.REKEY_REFUSED,
-            "axfer_clawback" to AlgorandRequestCheck.CLAWBACK_REFUSED,
         )
     }
 }
