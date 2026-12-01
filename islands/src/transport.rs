@@ -1,7 +1,8 @@
 //! The acceptance rules of the pairing messages (FS-661): whether a sign request is accepted on Lensly, and whether a signature
 //! answering a request is accepted on Lumio. Kotlin computes each fact with the crypto and the storage it has, and passes the facts
-//! here. A message is accepted only when every fact holds. Each fact that does not hold sets its own bit of the result, and no other
-//! bit. The result is [ACCEPT] (0) or the set of reasons.
+//! here. The account and address facts of a Solana or Algorand sign request are the exception: `accept_key_request` decides them from
+//! the wallet's stored keys. A message is accepted only when every fact holds. Each fact that does not hold sets its own bit of the
+//! result, and no other bit. The result is [ACCEPT] (0) or the set of reasons.
 #![forbid(unsafe_code)]
 
 /// The result of an accepted message: no reason is set.

@@ -38,13 +38,15 @@ internal object SolanaRequestFixtures {
     }
 
     /**
-     * A sol-sign-request for [signData] on the account at [path], from the wallet with [fingerprint]. Pass null for [requestId] to leave it out.
+     * A sol-sign-request for [signData] on the account at [path], from the wallet with [fingerprint]. Pass null for [requestId] to leave it out,
+     * and pass the public key of the address it names for [address], or null to name none.
      */
     fun requestCbor(
         signData: ByteArray,
         fingerprint: Int,
         path: List<Pair<Long, Boolean>> = listOf(44L to true, 501L to true, 0L to true),
         requestId: ByteArray? = REQUEST_ID,
+        address: ByteArray? = null,
     ): ByteArray {
         val components = path.flatMap { (index, hardened) -> listOf(Cbor.Uint(index), Cbor.Bool(hardened)) }
         val keypath = Cbor.Tagged(
@@ -55,6 +57,7 @@ internal object SolanaRequestFixtures {
             requestId?.let { Cbor.Uint(1L) to Cbor.Tagged(37, Cbor.Bytes(it)) },
             Cbor.Uint(2L) to Cbor.Bytes(signData),
             Cbor.Uint(3L) to keypath,
+            address?.let { Cbor.Uint(4L) to Cbor.Bytes(it) },
             Cbor.Uint(5L) to Cbor.Text("solflare"),
             Cbor.Uint(6L) to Cbor.Uint(1L),
         )

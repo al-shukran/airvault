@@ -12,6 +12,7 @@ import app.airvault.chains.evm.signer.TypedDataParser
 import app.airvault.chains.evm.signer.UnsignedTx
 import app.airvault.chains.evm.signer.signedFields
 import app.airvault.chains.solana.signer.SolSignRequest
+import app.airvault.chains.solana.signer.SolanaRequestCheck
 import app.airvault.chains.solana.signer.SolanaRequestParser
 import app.airvault.core.model.Approval
 import app.airvault.core.model.ChainId
@@ -49,9 +50,11 @@ import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
 import fr.acinq.bitcoin.psbt.Psbt
 import app.airvault.core.signer.AppRequest
+import app.airvault.chains.algorand.AlgoAddress
 import app.airvault.chains.algorand.AlgoSignRequest
 import app.airvault.chains.algorand.bytesToSign
 import app.airvault.chains.algorand.AlgoSignType
+import app.airvault.chains.algorand.signer.AlgorandRequestCheck
 import app.airvault.chains.algorand.signer.AlgorandRequestParser
 import app.airvault.core.signer.canonicalBytes
 import app.airvault.core.signer.ParseOutcome
@@ -200,7 +203,7 @@ class VaultSignPortsTest {
         }
     }
 
-    /** A Solana request that names another wallet's fingerprint is refused before any key is read. */
+    /** A Solana request that names another wallet's fingerprint is refused at the gate, before the request check. */
     @Test
     fun aSolanaRequestForAnotherWalletIsRefused() {
         val (session, id) = sessionWithWallet()
@@ -216,7 +219,7 @@ class VaultSignPortsTest {
         }
     }
 
-    /** An Algorand request that names another wallet's fingerprint is refused before any key is read, as a Solana request is. */
+    /** An Algorand request that names another wallet's fingerprint is refused at the gate, before the request check, as a Solana request is. */
     @Test
     fun anAlgorandRequestForAnotherWalletIsRefused() {
         val (session, id) = sessionWithWallet()
@@ -1026,7 +1029,7 @@ class VaultSignPortsTest {
 
     /**
      * The Algorand request for this wallet's transaction, naming another wallet's fingerprint in place of this wallet's, is refused as a request for
-     * another wallet. The wallet check in algorandPrepare decides it before any key is read, so this fails if that check is removed.
+     * another wallet. The wallet check in algorandPrepare decides it at the gate, before the request check, so this fails if that check is removed.
      */
     @Test
     fun anAlgorandRequestNamingAnotherWalletsFingerprintIsForAnotherWallet() {
@@ -1035,6 +1038,129 @@ class VaultSignPortsTest {
             val ports = VaultSignPorts(context, holderOf(session))
             val prepared = runBlocking { ports.appPrepare(id, algorandRequest(fingerprintOf(ports) xor 1)) }
             assertEquals("This request is for a different wallet", assertIs<AppPrepared.Refused>(prepared).reason)
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * A Solana request for an account the wallet does not hold is refused even when the request check accepts it, because the island decides the account.
+     * The check is replaced by one that skips the account and address rules, so only the island can refuse the request.
+     */
+    @Test
+    fun aSolanaRequestForAnAccountTheWalletDoesNotHaveIsRefusedEvenWhenTheCheckAcceptsIt() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session), checkSolana = { r, keys, t, u, f ->
+                val noAddress = SolSignRequest(r.requestId, r.signData, r.derivationPath, r.sourceFingerprint, null, r.origin, r.signType, r.cluster)
+                SolanaRequestCheck.checkSigner(noAddress, SolanaRequestCheck.readSignData(noAddress), 0, keys[0], t, u, f)
+            })
+            assertTrue(WalletStore(session).solanaKeys(id).size <= 50)
+            val payer = SolanaAccount.publicKey(seed(), 0)
+
+            val prepared = runBlocking { ports.appPrepare(id, solanaRequest(legacyTransfer(payer), fingerprintOf(ports), index = 50L)) }
+
+            assertEquals(SolanaRequestCheck.UNKNOWN_ACCOUNT, assertIs<AppPrepared.Refused>(prepared).reason)
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * A Solana request that names another address is refused even when the request check accepts it, because the island decides the address. The check
+     * is replaced by one that skips the account and address rules, as in the test above.
+     */
+    @Test
+    fun aSolanaRequestNamingAnotherAddressIsRefusedEvenWhenTheCheckAcceptsIt() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session), checkSolana = { r, keys, t, u, f ->
+                val noAddress = SolSignRequest(r.requestId, r.signData, r.derivationPath, r.sourceFingerprint, null, r.origin, r.signType, r.cluster)
+                SolanaRequestCheck.checkSigner(noAddress, SolanaRequestCheck.readSignData(noAddress), 0, keys[0], t, u, f)
+            })
+            val payer = SolanaAccount.publicKey(seed(), 0)
+            val request = solanaRequest(legacyTransfer(payer), fingerprintOf(ports), address = ByteArray(32) { 7 })
+
+            val prepared = runBlocking { ports.appPrepare(id, request) }
+
+            assertEquals(SolanaRequestCheck.DIFFERENT_ADDRESS, assertIs<AppPrepared.Refused>(prepared).reason)
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * An Algorand request for an account the wallet does not hold is refused even when the request check accepts it, because the island decides the
+     * account. The check is replaced by one that skips the account and address rules, so only the island can refuse the request.
+     */
+    @Test
+    fun anAlgorandRequestForAnAccountTheWalletDoesNotHaveIsRefusedEvenWhenTheCheckAcceptsIt() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session), checkAlgorand = { r, keys, assets ->
+                AlgorandRequestCheck.checkSigner(r.signData, 0, keys[0], r.requestId, assets, r.origin)
+            })
+            assertTrue(WalletStore(session).algorandKeys(id).size <= 50)
+
+            val prepared = runBlocking { ports.appPrepare(id, algorandRequest(fingerprintOf(ports), account = 50L)) }
+
+            assertEquals(AlgorandRequestCheck.UNKNOWN_ACCOUNT, assertIs<AppPrepared.Refused>(prepared).reason)
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * An Algorand request that names another address is refused even when the request check accepts it, because the island decides the address. The check
+     * is replaced by one that skips the account and address rules, as in the test above.
+     */
+    @Test
+    fun anAlgorandRequestNamingAnotherAddressIsRefusedEvenWhenTheCheckAcceptsIt() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session), checkAlgorand = { r, keys, assets ->
+                AlgorandRequestCheck.checkSigner(r.signData, 0, keys[0], r.requestId, assets, r.origin)
+            })
+            val fingerprint = fingerprintOf(ports)
+            for (address in listOf(AlgoAddress.encode(ByteArray(32) { 7 }), "NOT-AN-ADDRESS")) {
+                val prepared = runBlocking { ports.appPrepare(id, algorandRequest(fingerprint, address = address)) }
+                assertEquals(AlgorandRequestCheck.DIFFERENT_ADDRESS, assertIs<AppPrepared.Refused>(prepared).reason, address)
+            }
+        } finally {
+            session.close()
+        }
+    }
+
+    /** A request for another wallet that also names an account the wallet does not hold gives the wallet's reason, on both chains. */
+    @Test
+    fun aRequestForAnotherWalletAndAnUnknownAccountGivesTheWalletReason() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val foreign = fingerprintOf(ports) xor 1
+            val payer = SolanaAccount.publicKey(seed(), 0)
+
+            val solana = runBlocking { ports.appPrepare(id, solanaRequest(legacyTransfer(payer), foreign, index = 50L)) }
+            val algorand = runBlocking { ports.appPrepare(id, algorandRequest(foreign, account = 50L)) }
+
+            assertEquals("This request is for a different wallet", assertIs<AppPrepared.Refused>(solana).reason)
+            assertEquals("This request is for a different wallet", assertIs<AppPrepared.Refused>(algorand).reason)
+        } finally {
+            session.close()
+        }
+    }
+
+    /** The real check's words for an Algorand request that names another address: the island refuses the address, and the check's reason is shown. */
+    @Test
+    fun anAlgorandRequestNamingAnotherAddressKeepsItsWords() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val request = algorandRequest(fingerprintOf(ports), address = AlgoAddress.encode(ByteArray(32) { 7 }))
+
+            val prepared = runBlocking { ports.appPrepare(id, request) }
+
+            assertEquals(AlgorandRequestCheck.DIFFERENT_ADDRESS, assertIs<AppPrepared.Refused>(prepared).reason)
         } finally {
             session.close()
         }
@@ -1125,9 +1251,12 @@ class VaultSignPortsTest {
         return assertIs<ParseOutcome.Parsed>(SolanaRequestParser.parse(SolSignRequest.UR_TYPE, cbor, ParserLimits())).request
     }
 
-    /** An Algorand request for the transaction of [SignFlowAlgorandTest.SIGN_DATA] that names [fingerprint], or names no wallet when it is null. */
-    private fun algorandRequest(fingerprint: Int?): AppRequest {
-        val components = listOf(44L to true, 283L to true, 0L to true, 0L to false, 0L to false).flatMap { (index, hardened) -> listOf(Cbor.Uint(index), Cbor.Bool(hardened)) }
+    /**
+     * An Algorand request for the transaction of [SignFlowAlgorandTest.SIGN_DATA] on account [account] that names [fingerprint], or names no wallet when it
+     * is null. It names [address], or no address when it is empty.
+     */
+    private fun algorandRequest(fingerprint: Int?, account: Long = 0L, address: String = ""): AppRequest {
+        val components = listOf(44L to true, 283L to true, account to true, 0L to false, 0L to false).flatMap { (index, hardened) -> listOf(Cbor.Uint(index), Cbor.Bool(hardened)) }
         val keypath = buildList<Pair<Cbor, Cbor>> {
             add(Cbor.Uint(1L) to Cbor.Arr(components))
             fingerprint?.let { add(Cbor.Uint(2L) to Cbor.Uint(it.toLong() and 0xFFFF_FFFFL)) }
@@ -1136,7 +1265,7 @@ class VaultSignPortsTest {
             Cbor.Uint(1L) to Cbor.Tagged(37, Cbor.Bytes(SignFlowAlgorandTest.REQUEST_ID)),
             Cbor.Uint(2L) to Cbor.Bytes(SignFlowAlgorandTest.SIGN_DATA),
             Cbor.Uint(3L) to Cbor.Tagged(304, Cbor.Dict(keypath)),
-            Cbor.Uint(4L) to Cbor.Text(""),
+            Cbor.Uint(4L) to Cbor.Text(address),
             Cbor.Uint(5L) to Cbor.Text("lumio"),
             Cbor.Uint(6L) to Cbor.Uint(AlgoSignType.TRANSACTION.wire.toLong()),
         )
@@ -1200,10 +1329,19 @@ class VaultSignPortsTest {
     /** The master fingerprint of the one wallet [ports] shows. */
     private fun fingerprintOf(ports: VaultSignPorts): Int = checkNotNull(runBlocking { ports.wallets() }.single().masterFingerprint)
 
-    /** The request a wallet sends for [signData] on account [index] of the wallet with [fingerprint], parsed as the Parser Sandbox parses it. */
-    private fun solanaRequest(signData: ByteArray, fingerprint: Int, index: Long = 0L, requestId: ByteArray? = REQUEST_ID): AppRequest {
+    /**
+     * The request a wallet sends for [signData] on account [index] of the wallet with [fingerprint], parsed as the Parser Sandbox parses it. It names
+     * [address], or no address when it is null.
+     */
+    private fun solanaRequest(
+        signData: ByteArray,
+        fingerprint: Int,
+        index: Long = 0L,
+        requestId: ByteArray? = REQUEST_ID,
+        address: ByteArray? = null,
+    ): AppRequest {
         val path = listOf(44L to true, 501L to true, index to true)
-        val cbor = SolanaRequestFixtures.requestCbor(signData, fingerprint, path, requestId)
+        val cbor = SolanaRequestFixtures.requestCbor(signData, fingerprint, path, requestId, address)
         return assertIs<ParseOutcome.Parsed>(SolanaRequestParser.parse(SolSignRequest.UR_TYPE, cbor, ParserLimits())).request
     }
 

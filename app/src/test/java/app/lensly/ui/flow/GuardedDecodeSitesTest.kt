@@ -113,7 +113,8 @@ class GuardedDecodeSitesTest {
     private val decodeSites = mapOf(
         "src/main/java/app/lensly/ui/flow/VaultSignPorts.kt" to listOf(
             "AlgoSignRequest.decode(",
-            "AlgorandRequestCheck.check(",
+            "checkAlgorand(",
+            "AlgorandRequestCheck.namedKey(",
             "SolSignRequest.decode(",
             "checkSolana(",
             "BtcPsbt.parse(",
@@ -146,7 +147,7 @@ class GuardedDecodeSitesTest {
     private val solanaSignDecoders = signDecoders + listOf("decodeInstructions(", "instructionsOf(", "readSignData(")
 
     /** The decoders the key scope of VaultSignPorts must not call. */
-    private val keyScopeDecoders = listOf("decode(", "parse(", "requestPsbt(", "requestUrType(", "checkSolana(", "SignPipeline(", "AlgorandRequestCheck.check(")
+    private val keyScopeDecoders = listOf("decode(", "parse(", "requestPsbt(", "requestUrType(", "checkSolana(", "SignPipeline(", "AlgorandRequestCheck.check(", "checkAlgorand(")
 
     /** The signers whose sign bodies are scanned, by path from the module directory. */
     private val signerFiles = listOf(
