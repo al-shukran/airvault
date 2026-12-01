@@ -1,5 +1,6 @@
 package app.lensly.core.algorand
 
+import app.airvault.chains.algorand.AlgoTxn
 import app.airvault.chains.algorand.AssetTransfer
 import app.airvault.chains.algorand.Payment
 import app.airvault.chains.algorand.signer.AlgoTxnDecoder
@@ -14,7 +15,22 @@ import app.airvault.chains.algorand.signer.AlgoTxnDecoder
  */
 object AlgoTxnEncoder {
     /** The canonical encoding of [txn], a payment. Zero or empty optional fields are left out. */
-    fun encodePayment(txn: Payment): ByteArray {
+    fun encodePayment(txn: Payment): ByteArray = encoded(entries(txn))
+
+    /**
+     * The canonical encoding of [txn], an asset transfer (`axfer`). An opt-in is one with a zero amount to the sender's own address, and it is
+     * encoded like any other. Zero or empty optional fields are left out, as they are for a payment.
+     */
+    fun encodeAssetTransfer(txn: AssetTransfer): ByteArray = encoded(entries(txn))
+
+    /** The keys the canonical encoding of [txn] writes: the keys of the very entries [encodePayment] or [encodeAssetTransfer] encodes. */
+    fun writtenKeys(txn: AlgoTxn): Set<String> = when (txn) {
+        is Payment -> entries(txn)
+        is AssetTransfer -> entries(txn)
+    }.mapTo(LinkedHashSet()) { it.first }
+
+    /** The key and encoded value of every field of [txn] that the encoding writes, unsorted. */
+    private fun entries(txn: Payment): List<Pair<String, ByteArray>> {
         val fields = ArrayList<Pair<String, ByteArray>>()
         fields += "type" to msgpackStr("pay")
         fields += "snd" to msgpackBin(txn.sender)
@@ -30,16 +46,11 @@ object AlgoTxnEncoder {
         fields += "rcv" to msgpackBin(txn.receiver)
         if (txn.amount != 0UL) fields += "amt" to msgpackUInt(txn.amount)
         txn.closeTo?.takeIf { it.isNotEmpty() }?.let { fields += "close" to msgpackBin(it) }
-        val encoded = msgpackMap(fields.sortedBy { it.first })
-        AlgoTxnDecoder.decode(encoded)
-        return encoded
+        return fields
     }
 
-    /**
-     * The canonical encoding of [txn], an asset transfer (`axfer`). An opt-in is one with a zero amount to the sender's own address, and it is
-     * encoded like any other. Zero or empty optional fields are left out, as they are for a payment.
-     */
-    fun encodeAssetTransfer(txn: AssetTransfer): ByteArray {
+    /** The key and encoded value of every field of [txn] that the encoding writes, unsorted. */
+    private fun entries(txn: AssetTransfer): List<Pair<String, ByteArray>> {
         val fields = ArrayList<Pair<String, ByteArray>>()
         fields += "type" to msgpackStr("axfer")
         fields += "snd" to msgpackBin(txn.sender)
@@ -57,7 +68,12 @@ object AlgoTxnEncoder {
         fields += "arcv" to msgpackBin(txn.receiver)
         txn.closeTo?.takeIf { it.isNotEmpty() }?.let { fields += "aclose" to msgpackBin(it) }
         txn.assetSender?.takeIf { it.isNotEmpty() }?.let { fields += "asnd" to msgpackBin(it) }
-        val encoded = msgpackMap(fields.sortedBy { it.first })
+        return fields
+    }
+
+    /** The map of [entries] in key order, decoded again so that one the decoder would refuse throws instead of being returned. */
+    private fun encoded(entries: List<Pair<String, ByteArray>>): ByteArray {
+        val encoded = msgpackMap(entries.sortedBy { it.first })
         AlgoTxnDecoder.decode(encoded)
         return encoded
     }
