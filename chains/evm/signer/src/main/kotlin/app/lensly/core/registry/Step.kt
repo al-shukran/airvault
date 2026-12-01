@@ -7,7 +7,8 @@ package app.lensly.core.registry
  * reads, so it has exactly one step per item, and each item's step is again a [Line], an [Unread] or a nested [Batch].
  *
  * The pattern a describer follows (ProtocolSteps' Lido `requestWithdrawals` is the worked example):
- * - one action: `return CallSteps(Step.Line(text, warnings))`, or `call.steps(text, ...)`, `call.paying(...)` and `call.payingAddress(...)`,
+ * - a describer returns `Step?`, `null` when its selector does not match, and [CallSteps.describe] wraps it with `?.let(::CallSteps)`;
+ * - one action: `return Step.Line(text, warnings)`, or `call.steps(text, ...)`, `call.paying(...)` and `call.payingAddress(...)`,
  *   which return a [Line] with the warnings and address rows of the accounts it pays;
  * - an action Lensly cannot read: `Step.Unread(listOf(warning))`;
  * - a batch: `Step.Batch.each(items) { index, item -> stepOf(item) }`, with a call-level warning carried by the line of item 0, and an
@@ -34,10 +35,6 @@ internal sealed interface Step {
 
         companion object {
             fun each(values: List<StepValue>, describe: (Int, StepValue) -> Step): Batch = Batch(values.mapIndexed(describe))
-
-            /** The steps of a describer not yet converted to [each], one per line, in order. T1f deletes it with the list constructor of [CallSteps]. */
-            @Deprecated("Migration only (#660): describe a batch with each(values) { index, value -> step }.")
-            internal fun unconverted(steps: List<Step>): Batch = Batch(steps)
         }
     }
 }

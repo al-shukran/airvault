@@ -8,7 +8,7 @@ The registry turns each approved contract call into the plain-language steps the
 
 This specification covers the four properties of issue #660 for the registry's step mapping:
 
-- Property 1, every supported call produces a review step. Proved as at least one step (a line or a warning), not exactly one.
+- Property 1, every call Lensly describes is one step tree. A call that is not a batch is one action. A batch (Universal Router commands, SwapRouter02 multicall calls, V4 actions, Bulker actions, Lido withdrawal requests) has exactly one step per item of the decoded list it reads. Each action's step is exactly one line, or, when Lensly cannot read that action, its warnings and no line. COMPILED (`Step` sealed type, `Step.Batch.each`) plus POST-1 (PROVED, at least one line or warning per call).
 - Property 2, no amount, token or recipient is left out of the steps. Proved for the island's rule, that every decoded value is read or exempt, in steps that show a line. The ledger's registration and read marking are COMPILED (see Assumptions). Whether the step that reads a value names it in a line is tested.
 - Property 3, no amount is counted twice. Proved for the router ledger's rule in `islands/src/router.rs` (POST-5 and POST-6): each amount a step leaves in the router is added once, a later step takes out at most what is held, and what is still held is reported as leftover (LEFTOVER). The registry's router steps record their ops in `RouterLog` (`chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt`), and the island replays them, and `ShownSteps.of` reads the leftover from that log (COMPILED). A call the island refuses (more distinct tokens than its slots, a sum beyond 320 bits, or a malformed log) is shown as unreadable. The wiring is tested by `RouterLedgerDifferentialTest`, which checks it against the held map it replaced, and by `SwapRouterStepsTest`, `UniversalRouterStepsTest`, `V4SwapStepsTest` and `StepLedgerTest`. The describers that choose the ops are in Kotlin and stay in the trusted base, and they are tested. The batch sum (`EvmReview.kt`) is the island's `sums_to`, called as `routerSumsTo`.
 - Property 4, an unsupported call is shown as unsupported rather than skipped. Proved for the island, which never accepts steps that no describer produced. The unreadable line is COMPILED (INV-1).
@@ -98,6 +98,7 @@ How these relate to issue #660:
 
 | Item | Harness | Code |
 | :--- | :--- | :--- |
+| Property 1, one step per action | COMPILED: Step.Batch.each, Step.Line | Step.kt |
 | POST-1, property 1 (at least one step) | `zero_exactly_when_every_condition_holds` | `islands/src/steps.rs` |
 | POST-2, property 2 (`UNREAD`) | `unread_is_set_exactly_when_a_decoded_value_is_unaccounted` | `islands/src/steps.rs` |
 | POST-2, the other reason bits | `the_other_reason_bits_are_set_for_their_own_causes` | `islands/src/steps.rs` |
@@ -143,11 +144,10 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 - the JNI function table slots 171 and 203, which the JVM tests check through the export;
 - the Kotlin describers, which choose the router ops and the wording of the steps; they are tested, not proved;
-- the router command-to-effect table (`StepCall.apply` over `RouterEffect`, `chains/evm/signer/src/main/kotlin/app/lensly/core/registry/RouterEffect.kt`), as a model of the named Uniswap contracts. Each branch cites the upstream file and lines it models at pinned commits: for SwapRouter02, Uniswap/swap-router-contracts v1.3.0 `c696aada49b33c8e764e6f0bd0a0a56bd8aa455f` (v1.1.0 `8fe4f086cee7c08f0bdb6ebe20c9ab615921c65f` has the same router contracts) and Uniswap/v3-periphery v1.3.0 `80f26c86c57b8a5e4b913f42844d4c8bd274d058` (v1.2.0 `42d7ed83c0608b210d89c1b9f115de682b3e6365` differs only in function visibility).
+- the router command-to-effect table (`StepCall.apply` over `RouterEffect`, `chains/evm/signer/src/main/kotlin/app/lensly/core/registry/RouterEffect.kt`), as a model of the named Uniswap contracts. Each branch cites the upstream file and lines it models at pinned commits: for SwapRouter02, Uniswap/swap-router-contracts v1.3.0 `c696aada49b33c8e764e6f0bd0a0a56bd8aa455f` (v1.1.0 `8fe4f086cee7c08f0bdb6ebe20c9ab615921c65f` has the same router contracts) and Uniswap/v3-periphery v1.3.0 `80f26c86c57b8a5e4b913f42844d4c8bd274d058` (v1.2.0 `42d7ed83c0608b210d89c1b9f115de682b3e6365` differs only in function visibility); for the Universal Router, the sources of the two deployments Lensly approves, Uniswap/universal-router `b122a8d2a5d5cdd616252e62cc5c112cb99b432d` (V2, `0x66a9893cc07d91d95644aedd05d03f95e1dba8af`) and `95f11c086593f5c45a6c0bf2fd22ae8e8b6ba764` (V1.2, `0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad`), each branch citing both versions' lines (they model every command the same way; PAY_PORTION of 0 bips reverts on V1.2 only, and `UniversalRouterStepsTest` checks a whole portion on each); and for its v4 swap, Uniswap/v4-periphery `4d85e047e321d0c02134fec9044879c0cd00ea7d`, which the V2 source pins as `lib/v4-periphery` (v4-periphery has no release tags). The later Universal Router releases 2.1.2 (`802fe4c18f47300e0f183e2a42e9146ec2ea9fc3`) and 2.2.0 (`64027f3372aa235734207c4e05667204f6f927e1`) are other deployments, which Lensly does not approve, so they are not modelled.
 
 ### Out of Scope
 
-- Property 1's "exactly one": the island does not count lines. Whether each line is the right step for its call is not proved.
 - The wording and placement of steps and warnings, and the arithmetic that formats the amounts they show.
 - Exemptions beyond the table above. Each new exemption needs its own stated reason and its own review.
 

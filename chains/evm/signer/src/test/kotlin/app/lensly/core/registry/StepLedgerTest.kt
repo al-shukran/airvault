@@ -117,7 +117,7 @@ class StepLedgerTest {
 
         ledger.nested {
             ledger.register(listOf(param("inner", "uint256", word(BigInteger.TWO))))
-            CallSteps(listOf("a step"), emptyList())
+            CallSteps(Step.Line("a step"))
         }
 
         assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
