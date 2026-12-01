@@ -37,7 +37,7 @@ Every field of the bytes a signature covers is shown in a row of the review, or 
 ### Verification Method
 
 - Kani bounded model checking: `cd islands && cargo kani --output-format=terse -j`. CI: the `kani` step of pr-ok runs every harness that `islands/kani-nightly.txt` does not list, when `islands/` changes. The six coverage harnesses are listed there, so nightly.yml's `kani` job runs them and the pull request gate does not.
-- Tested, not proved: the JNI export reads the three `int[]` arguments through the JNI function table (islands/src/jni.rs). `CoverageUncoveredTest` checks the island against the Kotlin set difference on 2,000 generated number sets. `ReviewCoverageTest` checks `checked()` with and without an unshown field.
+- Proved: the JNI export passes the three `int[]` arguments to `coverage::uncovered` unchanged (islands/src/jni.rs, `jni::proofs`, in the pull request gate). Kani runs the production `copy_ints` and `coverageUncovered` against a function table whose GetArrayLength, GetIntArrayRegion and ExceptionCheck behave as the JNI specification states, for arrays of up to four elements: `copy_ints_returns_exactly_the_java_array`, `copy_ints_refuses_when_an_exception_is_pending`, `coverage_export_passes_the_three_arrays_unchanged` (with `coverage::uncovered` replaced by a check of its arguments, since its count is proved above) and `coverage_export_blocks_a_null_array`. Every element is read by the same loop body, so longer arrays run the same code. `CoverageUncoveredTest` checks the island against the Kotlin set difference on 2,000 generated number sets on the real JVM. `ReviewCoverageTest` checks `checked()` with and without an unshown field.
 
 #### P1 Chain Decoded Sets (Tested, Not Proved)
 
@@ -62,13 +62,13 @@ Each chain's decoded set should hold every field its signed bytes carry. Only th
 ### Assumptions
 
 - Kotlin gives one number to each field of one review, and the same field gets the same number in all three lists (`Review.uncoveredCount`, tested by `ReviewCoverageTest`).
-- The JNI array reads pass the three lists unchanged (islands/src/jni.rs). They are tested, not proved, and the function-table indexes they use are those of the JDK's `jni.h`.
+- The JNI array reads pass the three lists unchanged (islands/src/jni.rs): proved for a JVM whose functions at the `jni.h` slots the export uses (171, 203 and 228) behave as the JNI specification states.
 - The Bitcoin sighash exclusion holds because the signer refuses every sighash type other than ALL (DEFAULT on taproot) for each input it signs, and signs only inputs it owns (`BtcSigner.review` and `BtcSigner.sign`). The refusal is tested by `BtcSignerRefusalTest.sighashOtherThanAllIsRefusedForAnOwnedInput`, not proved.
 - The Bitcoin spent-script exclusion holds because the signer signs an owned input only when its spent script is the script of the account's own key at its derivation path (`BtcSigner.ownerOf`, which runs before any signature is made), and it signs no input the wallet does not own (`BtcSigner.sign`). A nested input's redeem script is fixed by its spent script, which commits to it by hash. The exclusion is tested by `BtcSignedBytesFromReviewTest`, not proved.
 
 ### Trusted Base
 
-The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds one entry of its own: the JNI array reads (the function-table indexes and the copy of each `int[]`), which are tested, not proved.
+The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds one entry of its own: the JVM's JNI functions at the `jni.h` slots the export uses (GetArrayLength 171, GetIntArrayRegion 203, ExceptionCheck 228) behave as the JNI specification states (JDK and Android runtime). The reads themselves are proved.
 
 ### Out of Scope
 
