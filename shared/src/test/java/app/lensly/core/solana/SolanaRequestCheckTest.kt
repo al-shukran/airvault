@@ -382,7 +382,7 @@ class SolanaRequestCheckTest {
     /** An off-chain message that names the account is reviewed as its text and its application domain. */
     @Test
     fun aMessageToSignIsReviewedAsItsText() {
-        val envelope = offchainEnvelope("hello".toByteArray(), domain = key(5), signers = listOf(key(9), key(1)))
+        val envelope = offchainEnvelope("hello".toByteArray(), domain = key(5), signers = listOf(key(1), key(9)))
         val review = review(request(envelope, signType = 2L), listOf(key(1)))
         assertEquals(SolSignType.MESSAGE, review.signType)
         val message = assertNotNull(review.offchainMessage)
