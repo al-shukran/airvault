@@ -2,8 +2,10 @@ package app.lensly.core.registry
 
 import app.airvault.abi.DecodedParam
 import app.airvault.chains.evm.signer.MULTICALL3_ADDRESS
+import app.airvault.core.islands.Islands
 import app.airvault.core.model.AddressGroups
 import app.lensly.core.wallet.toHex
+import java.io.ByteArrayOutputStream
 import java.math.BigInteger
 import java.time.Instant
 import java.time.LocalDateTime
@@ -69,9 +71,9 @@ internal fun ByteArray.addressAt(at: Int): String = "0x" + copyOfRange(at, at + 
  * One approved call a step describes: its contract, the signing address, the native amount it sends, its decoded arguments, and its
  * network. [caller] is the address the contract sees as its message sender: the signer, or the batch contract that calls it inside a
  * batch. A router flag for the message sender means [caller], so inside a batch it is not the signer. Addresses are lowercase. The names and amounts a step shows come from [registry], so a token it does not know is shown as its
- * short address and raw base units, and never as a guessed symbol or decimals. [held] is the tokens a router step has left in the router and
- * no later step has taken out, so the steps of one call share it. The native coin sent with the call counts as held from the start. A token's value is the amount known to be there (a wrap of a stated
- * amount), which a later spend of that amount takes out, or null when the amount is not known (a swap output), which only a step that
+ * short address and raw base units, and never as a guessed symbol or decimals. [router] is what the router steps leave in the router and no later
+ * step has taken out, as the island's ops record it (FS-660), so the steps of one call share it. The native coin sent with the call counts as held from the start. A token's value is the amount known to be there (a wrap of a stated
+ * amount), which a later spend of that amount takes out, or unknown when the amount is not known (a swap output), which only a step that
  * takes everything takes out.
  */
 internal class StepCall(
@@ -82,7 +84,8 @@ internal class StepCall(
     val sent: BigInteger,
     params: List<DecodedParam>,
     val caller: String = from,
-    private val held: MutableMap<String, BigInteger?> = LinkedHashMap(),
+    /** The router ops of this call and of the calls inside it, which the island replays (FS-660). A call inside this one shares it. */
+    internal val router: RouterLog = RouterLog(),
     /** The ledger the values of [params] are registered in, which the steps read (FS-660). A call inside this one shares it. */
     val ledger: StepLedger = StepLedger(),
 ) {
@@ -91,7 +94,7 @@ internal class StepCall(
 
     init {
         // The native coin sent with the call is in the router until a step spends or takes it out. A call inside it sends none.
-        if (sent.signum() > 0) held[NATIVE_COIN] = sent
+        if (sent.signum() > 0) router.append(RouterOp.KEEP, NATIVE_COIN, amount = sent)
     }
 
     val chainId: Long get() = network.chainId
@@ -175,18 +178,16 @@ internal class StepCall(
     }
 
     /** Whether a step has left a token in the router that no later step has taken out, where anyone can take it. */
-    val leavesInRouter: Boolean get() = held.isNotEmpty()
+    val leavesInRouter: Boolean get() = (router.report(NATIVE_COIN) and RouterLog.LEFTOVER) != 0
 
     /** A step that pays an unknown amount of [token] to [recipient]: the flag 0x…02 or the router's own address keeps it in the router. */
     fun keepInRouter(token: String, recipient: String) {
-        if (paid(recipient) == ADDRESS_THIS) held[token] = null
+        if (paid(recipient) == ADDRESS_THIS) router.append(RouterOp.KEEP_UNKNOWN, token)
     }
 
     /** A step that pays [amount] of [token] to [recipient], such as a wrap of a stated amount: it adds to any amount of [token] already known there. */
     fun keepInRouter(token: String, amount: BigInteger, recipient: String) {
-        if (paid(recipient) != ADDRESS_THIS || amount.signum() == 0) return
-        val known = held[token]
-        if (!held.containsKey(token)) held[token] = amount else if (known != null) held[token] = known + amount
+        if (paid(recipient) == ADDRESS_THIS && amount.signum() != 0) router.append(RouterOp.KEEP, token, amount = amount)
     }
 
     /** A step that takes all [token], or only [amount] of it, out of the router to [recipient]: the router itself leaves it there. */
@@ -197,24 +198,22 @@ internal class StepCall(
 
     /** A step that spends or unwraps all [token] the router holds, so none is left. */
     fun emptyRouterOf(token: String) {
-        held -= token
+        router.append(RouterOp.TAKE_ALL, token)
     }
 
     /** A step that spends [amount] of [token] from the router: it takes out the amount a wrap left there, and no more than that. */
     fun spendFromRouter(token: String, amount: BigInteger) {
-        val known = held[token] ?: return
-        if (amount >= known) held -= token else held[token] = known - amount
+        router.append(RouterOp.SPEND, token, amount = amount)
     }
 
     /** A step that spends [amount] of [token] only if the router is known to hold at least that much, as a swap paid in WETH spends ETH. */
     fun spendFromRouterIfHeld(token: String, amount: BigInteger) {
-        val known = held[token] ?: return
-        if (known >= amount) spendFromRouter(token, amount)
+        router.append(RouterOp.SPEND_IF_HELD, token, amount = amount)
     }
 
     /** A step that spends some unknown part of the [token] the router holds, so only a step that takes all of it takes the rest out. */
     fun spendUnknownFromRouter(token: String) {
-        if (held.containsKey(token)) held[token] = null
+        router.append(RouterOp.SPEND_UNKNOWN, token)
     }
 
     /**
@@ -223,17 +222,16 @@ internal class StepCall(
      * whether the router holds ETH, so the swap is read this way.
      */
     fun wrapEthInstead(token: String, strands: Boolean): Boolean {
-        if (!held.containsKey(NATIVE_COIN)) return false
-        held[NATIVE_COIN] = null
-        if (strands || held.containsKey(token)) held[token] = null
-        return true
+        val present = (router.report(NATIVE_COIN) and RouterLog.PRESENT) != 0
+        router.append(RouterOp.WRAP_ETH, token, flag = strands)
+        return present
     }
 
     /** The same call with its steps' leftover check made: [CallSteps.leavesInRouter] says what the router still holds at the end. */
     fun checked(steps: CallSteps): CallSteps = steps.copy(leavesInRouter = leavesInRouter)
 
     /** A call the same contract makes with [params], sharing what the steps so far left in the router. */
-    fun inner(params: List<DecodedParam>): StepCall = StepCall(registry, network, contract, from, BigInteger.ZERO, params, caller, held, ledger)
+    fun inner(params: List<DecodedParam>): StepCall = StepCall(registry, network, contract, from, BigInteger.ZERO, params, caller, router, ledger)
 
     /**
      * The steps of one line that pays [recipient], as [what] reads in "This <what> <address>, not you". A recipient that is not the signer
@@ -264,4 +262,103 @@ internal class StepCall(
     } else {
         registry.token(chainId, token)?.decimals
     }
+}
+
+/** The kinds of router op a step emits, with the codes of islands/src/router.rs. The ops that take an amount are given one by the step. */
+internal enum class RouterOp(val code: Int) {
+    /** Puts an amount of the token in the router, which a step pays to the router with a known amount. */
+    KEEP(1),
+
+    /** Puts an amount of the token in the router that is not known, such as a swap's output. */
+    KEEP_UNKNOWN(2),
+
+    /** Takes all of the token out of the router. */
+    TAKE_ALL(3),
+
+    /** Takes an amount of the token out of the router, and no more than the router holds. */
+    SPEND(4),
+
+    /** Takes an amount of the token out of the router only when the router is known to hold at least that much. */
+    SPEND_IF_HELD(5),
+
+    /** Takes some unknown part of the token out of the router, so only a step that takes all of it takes the rest. */
+    SPEND_UNKNOWN(6),
+
+    /** Wraps the native coin the router holds into the token. The flag says the router already holds the token from an earlier step. */
+    WRAP_ETH(7),
+}
+
+/**
+ * The router ops of one top-level call, in describe order, which the island replays to count each amount once (FS-660 POST-5 and
+ * POST-6). Kotlin chooses the ops; the island decides what each one does to the amounts. A token is numbered when it first appears, and
+ * the native coin is always number [NATIVE_ID]. An amount travels as 32 big-endian bytes, so one wider than 256 bits is refused when it is
+ * appended, and the steps show the call as unreadable.
+ */
+internal class RouterLog {
+    private val ids = hashMapOf(NATIVE_COIN to NATIVE_ID)
+    private val kinds = ArrayList<Int>()
+    private val tokens = ArrayList<Int>()
+    private val flags = ArrayList<Int>()
+    private val amounts = ByteArrayOutputStream()
+
+    /** Appends [op] on [token]: [flag] is read by [RouterOp.WRAP_ETH] only, and [amount] by the ops that take one (zero for the rest). */
+    fun append(op: RouterOp, token: String, flag: Boolean = false, amount: BigInteger = BigInteger.ZERO) {
+        kinds += op.code
+        tokens += idOf(token)
+        flags += if (flag) 1 else 0
+        amounts.write(amount.toUint256())
+    }
+
+    /** The bits of the report for [queryToken] and [queryAmount], named by the constants of this class (islands/src/router.rs). */
+    fun report(queryToken: String, queryAmount: BigInteger = BigInteger.ZERO): Int = Islands.routerReport(
+        NATIVE_ID,
+        kinds.toIntArray(),
+        tokens.toIntArray(),
+        flags.toIntArray(),
+        amounts.toByteArray(),
+        idOf(queryToken),
+        queryAmount.toUint256(),
+    )
+
+    private fun idOf(token: String): Int = ids.getOrPut(token) { ids.size }
+
+    companion object {
+        /** Bit 0 of [report]: the query token has an entry in the router. */
+        const val PRESENT = 1
+
+        /** Bit 1 of [report]: the query token is held as a known amount that is at least the query amount. */
+        const val KNOWN_AT_LEAST = 2
+
+        /** Bit 2 of [report]: some entry is left in the router. */
+        const val LEFTOVER = 4
+
+        /** Bit 3 of [report]: the log needs more distinct tokens than the island holds, or a sum does not fit in 320 bits. */
+        const val OVERFLOW = 8
+
+        /** Bit 4 of [report]: the log is malformed. */
+        const val MALFORMED = 16
+
+        /** The number of the native coin in every log. */
+        private const val NATIVE_ID = 0
+    }
+}
+
+/** The number of bytes in a uint256 word. */
+private const val UINT256_BYTES = 32
+
+/**
+ * This amount as the 32 big-endian bytes the island takes. A negative amount, or one of more than 256 bits, has no such word, so it is refused.
+ */
+internal fun BigInteger.toUint256(): ByteArray {
+    require(signum() >= 0 && bitLength() <= 256) { "$this is not a uint256" }
+    // toByteArray puts a sign byte first, so an amount with bit 255 set has 33 bytes, and the first of them is zero.
+    val bytes = toByteArray().takeLast(UINT256_BYTES).toByteArray()
+    return ByteArray(UINT256_BYTES - bytes.size) + bytes
+}
+
+/** The 32-byte words of these amounts, one after another: the form the island takes for a list of amounts (islands/src/router.rs). */
+internal fun List<BigInteger>.toUint256Words(): ByteArray {
+    val words = ByteArray(size * UINT256_BYTES)
+    forEachIndexed { index, amount -> amount.toUint256().copyInto(words, index * UINT256_BYTES) }
+    return words
 }

@@ -10,7 +10,7 @@ This specification covers the four properties of issue #660 for the registry's s
 
 - Property 1, every supported call produces a review step. Proved as at least one step (a line or a warning), not exactly one.
 - Property 2, no amount, token or recipient is left out of the steps. Proved for the island's rule, that every decoded value is read or exempt, in steps that show a line. The ledger's registration and reads are tested.
-- Property 3, no amount is counted twice. Proved for the router ledger's rule in `islands/src/router.rs` (POST-5 and POST-6): each amount a step leaves in the router is added once, a later step takes out at most what is held, and what is still held is reported as leftover (LEFTOVER). The registry's `held` map in `chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt` keeps the same amounts until its call sites use the island (P3-2); until then the registry's behaviour for property 3 is tested by `SwapRouterStepsTest`, `UniversalRouterStepsTest`, `V4SwapStepsTest` and `StepLedgerTest`. The describers that choose the ops are in Kotlin and stay in the trusted base, and they are tested. The batch sum (`EvmReview.kt`) is `sums_to`.
+- Property 3, no amount is counted twice. Proved for the router ledger's rule in `islands/src/router.rs` (POST-5 and POST-6): each amount a step leaves in the router is added once, a later step takes out at most what is held, and what is still held is reported as leftover (LEFTOVER). The registry's router steps record their ops in `RouterLog` (`chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt`), and the island replays them. A call the island refuses (more distinct tokens than its slots, a sum beyond 320 bits, or a malformed log) is shown as unreadable. The wiring is tested by `RouterLedgerDifferentialTest`, which checks it against the held map it replaced, and by `SwapRouterStepsTest`, `UniversalRouterStepsTest`, `V4SwapStepsTest` and `StepLedgerTest`. The describers that choose the ops are in Kotlin and stay in the trusted base, and they are tested. The batch sum (`EvmReview.kt`) is the island's `sums_to`, called as `routerSumsTo`.
 - Property 4, an unsupported call is shown as unsupported rather than skipped. Proved for the island, which never accepts steps that no describer produced. The unreadable line is tested.
 
 ### State
@@ -111,7 +111,7 @@ How these relate to issue #660:
 | POST-6, accounting (INV-C), any length | the induction in Verification Method, over the rows above; `accounting_is_exact_over_four_ops` is an extra check | `islands/src/router.rs` |
 | POST-6, LEFTOVER | `leftover_is_exactly_a_present_entry` | `islands/src/router.rs` |
 | Batch sum (`sums_to`) and 320-bit arithmetic | `sums_to_is_exact`, `amount_arithmetic_is_exact` | `islands/src/router.rs` |
-| Property 3 (no double count), the registry's map | tested until P3-2 | `StepCall.kt` (`held`), `StepLedger.kt` |
+| Property 3 (no double count), the registry's wiring | tested: `RouterLedgerDifferentialTest`, `RouterDescribeTest` | `StepCall.kt` (`RouterLog`), `CallSteps.kt`, `EvmReview.kt` (`routerSumsTo`) |
 
 ### Assumptions
 

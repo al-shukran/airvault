@@ -4,6 +4,7 @@ import app.airvault.abi.CallDecode
 import app.airvault.abi.WhitelistParam
 import app.airvault.chains.evm.CALLDATA_HASH_LABEL
 import app.airvault.chains.evm.calldataHash
+import app.airvault.core.islands.Islands
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.Coverage
 import app.airvault.core.model.Danger
@@ -45,6 +46,8 @@ import app.lensly.core.registry.isSystemAddress
 import app.lensly.core.registry.hyperCoreSystemAddressOf
 import app.lensly.core.registry.offChainDomainOf
 import app.lensly.core.registry.offChainLabelOf
+import app.lensly.core.registry.toUint256
+import app.lensly.core.registry.toUint256Words
 import app.lensly.core.wallet.toHex
 import java.math.BigInteger
 import java.nio.ByteBuffer
@@ -456,7 +459,9 @@ class EvmReviewBuilder(
             if (shape.hasTarget && !shape.hasValue && value.signum() > 0) {
                 warnings += Warning(Danger.DANGER, CODE_STRANDED_VALUE, strandedValueWarning(to), FieldPath("$parent.function"), ACK_STRANDED_VALUE)
             }
-            if (shape.hasValue && multicall.calls.sumOf { it.value ?: BigInteger.ZERO } != value) throw Refusal(VALUE_MISMATCH_REFUSAL)
+            // The island adds the call values exactly, so a sum that wraps past 256 bits does not match the value (FS-660 P3, D3).
+            val callValues = multicall.calls.map { it.value ?: BigInteger.ZERO }
+            if (shape.hasValue && !Islands.routerSumsTo(callValues.toUint256Words(), value.toUint256())) throw Refusal(VALUE_MISMATCH_REFUSAL)
             multicall.calls.forEachIndexed { index, inner ->
                 // A Multicall3 call sends its own value, or none. A call of a multicall that delegates sees the value
                 // of its batch. Any other multicall sends none, or is refused above.
