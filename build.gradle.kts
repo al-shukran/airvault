@@ -118,7 +118,7 @@ val syncRobolectricSdk by tasks.registering(Sync::class) {
 }
 
 // Only the modules whose unit tests run on Robolectric depend on the jar, so a JVM-only test task never waits for it.
-listOf("app", "lumio", "shared").forEach { module ->
+listOf("app", "lumio", "shared", "vault").forEach { module ->
     project(":$module").tasks.withType<Test>().configureEach {
         dependsOn(syncRobolectricSdk)
         systemProperty("robolectric.offline", "true")
