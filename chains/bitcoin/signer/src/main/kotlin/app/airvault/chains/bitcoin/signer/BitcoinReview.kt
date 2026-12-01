@@ -58,17 +58,12 @@ private val TOTAL = FieldPath("bitcoin.total")
 private val CHANGE = FieldPath("bitcoin.change")
 private val SCRIPT_TYPE = FieldPath("bitcoin.script-type")
 private val SIZE = FieldPath("bitcoin.size")
-private val LOCK_TIME = FieldPath("bitcoin.locktime")
-private val VERSION = FieldPath("bitcoin.version")
-
-private fun inputField(index: Int, name: String) = FieldPath("bitcoin.input.$index.$name")
-
-private fun outputField(index: Int, name: String) = FieldPath("bitcoin.output.$index.$name")
 
 /**
  * The review of this request (spec 3.2), built for the one review renderer. [chain] is the Bitcoin network's chain ID and [network] names it.
- * [scriptType] is the Script Type of the account in words, and [from] is the address of the account the request spends from. The coverage
- * check is applied, so a decoded field that no row shows is a BLOCK.
+ * [scriptType] is the Script Type of the account in words, and [from] is the address of the account the request spends from. The decoded set
+ * is the path of every signed value ([BtcSignedField.path]), never what the rows name, and the coverage check is applied, so a signed value
+ * that no row shows and no exclusion names is a BLOCK.
  */
 fun BtcReview.toReview(
     chain: ChainId,
@@ -93,7 +88,7 @@ fun BtcReview.toReview(
         ),
         warnings = warnings().map { warningOf(it, requiresConfirmation, riskCheck()) },
         coverage = Coverage(
-            decoded = shown.mapNotNullTo(LinkedHashSet()) { it.row.field } + excluded.map { it.field },
+            decoded = signedFields().mapTo(LinkedHashSet()) { it.path },
             excluded = excluded.associate { it.field to it.reason },
         ),
     ).checked()
