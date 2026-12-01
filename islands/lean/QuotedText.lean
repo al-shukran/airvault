@@ -3,12 +3,15 @@
 
 `quotedOrHex` (`chains/evm/signer/.../EvmTypedReview.kt`) shows a string of typed data in straight double quotes when
 `isPrintableText` accepts it, with its backslash, line breaks, tab and the U+2028 and U+2029 separators escaped
-(`printableEscaped`, `core/model/.../Printable.kt`). Otherwise it shows `0x` and the hex text of the string's UTF-8 bytes (`utf8Hex`,
-`core/model/.../Printable.kt`, which calls `hexText` of `core/model/.../Review.kt`, proved in `Hex.lean`).
+(`printableEscaped`, `core/model/.../Printable.kt`) and then each quote written as a backslash and a quote. Otherwise it shows `0x`
+and the hex text of the string's UTF-8 bytes (`utf8Hex`, `core/model/.../Printable.kt`, which calls `hexText` of
+`core/model/.../Review.kt`, proved in `Hex.lean`).
 
-This file proves that a reader who reads the text the way it is written gets back exactly the string (`read_quoted`), or
-exactly its UTF-8 bytes (`read_hex_branch`), and that no two different strings show the same text (`quotedOrHex_injective`).
-`forms_disjoint` says the quoted form starts with a quote and the hex form with `0`; the injectivity proof needs that fact.
+This file proves that a reader who reads the quoted text from the left, and stops at the first quote that is not escaped, gets back
+exactly the string and stops at its closing quote, whatever text follows (`read_quoted`); that the quoted form is therefore
+prefix-free (`quoted_prefix_free`); that the hex form reads back to exactly the UTF-8 bytes (`read_hex_branch`); and that no two
+different strings show the same text (`quotedOrHex_injective`). `forms_disjoint` says the quoted form starts with a quote and the hex
+form with `0`; the injectivity proof needs that fact.
 
 `typedText` adds the text of the empty typed string, `(empty)` (the `TextValue` branch of `EvmTypedReview.kt`), to these forms:
 `empty_not_other` and `typedText_injective` show that no other string shows that text.
@@ -22,7 +25,8 @@ Trusted base, not proved here: the classification behind `printable` (the JDK `C
 `decodeUtf8 (utf8 s) = s` (JDK decoding of a valid encoding). Both enter the theorems as arguments, not as axioms.
 
 `escapeChar` is the per-character form of the sequential `replace` calls of `printableEscaped`: no call's output holds a
-character that a later call matches, so the calls together replace each character on its own.
+character that a later call matches, so the calls together replace each character on its own. `quoteText` is the `replace` of the
+quote that `quotedOrHex` applies to that output.
 
 Check, from `islands/`: `lean lean/QuotedText.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release); no Mathlib.
 A Lean file cannot import another, so the digit and hex definitions of `Hex.lean` are copied below, and their Kotlin is pinned
@@ -85,6 +89,77 @@ theorem unescapeText_escapeText (s : List Char) : unescapeText (escapeText s) = 
     rw [escapeText, unescapeText_escapeChar, ih]
     rfl
 
+/-! ## The quote layer and the reader that stops at the first quote
+
+`quotedOrHex` writes `printableEscaped(text)` with `replace("\"", "\\\"")` applied, between two quotes: a quote of the string is
+written as a backslash and a quote, so the only quote that is not escaped is the closing one. A reader who reads from the left and
+stops at the first quote that is not escaped therefore stops exactly at the closing quote, whatever text follows it. -/
+
+/-- What `replace("\"", "\\\"")` writes for one character: a backslash before a quote, every other character as it is. -/
+def quoteChar : Char → List Char
+  | '"' => ['\\', '"']
+  | c => [c]
+
+/-- `replace("\"", "\\\"")` over a whole text: `quoteChar` of each character, in order. -/
+def quoteText : List Char → List Char
+  | [] => []
+  | c :: cs => quoteChar c ++ quoteText cs
+
+theorem quoteText_append (a b : List Char) : quoteText (a ++ b) = quoteText a ++ quoteText b := by
+  induction a with
+  | nil => rfl
+  | cons c cs ih => simp [quoteText, ih]
+
+/-- The body a reader reads after an opening quote, from the left: each escape reads as its character, and the first quote that is not
+escaped ends the body. The rest of the text, after that quote, is returned beside the body. None when the text ends first or holds a
+backslash that begins none of the escapes. -/
+def readBody : List Char → Option (List Char × List Char)
+  | [] => none
+  | '"' :: rest => some ([], rest)
+  | '\\' :: '"' :: rest => Option.map (fun p => ('"' :: p.1, p.2)) (readBody rest)
+  | '\\' :: '\\' :: rest => Option.map (fun p => ('\\' :: p.1, p.2)) (readBody rest)
+  | '\\' :: 'n' :: rest => Option.map (fun p => ('\n' :: p.1, p.2)) (readBody rest)
+  | '\\' :: 'r' :: rest => Option.map (fun p => ('\r' :: p.1, p.2)) (readBody rest)
+  | '\\' :: 't' :: rest => Option.map (fun p => ('\t' :: p.1, p.2)) (readBody rest)
+  | '\\' :: 'u' :: '2' :: '0' :: '2' :: '8' :: rest => Option.map (fun p => (' ' :: p.1, p.2)) (readBody rest)
+  | '\\' :: 'u' :: '2' :: '0' :: '2' :: '9' :: rest => Option.map (fun p => (' ' :: p.1, p.2)) (readBody rest)
+  | '\\' :: _ => none
+  | c :: rest => Option.map (fun p => (c :: p.1, p.2)) (readBody rest)
+
+theorem readBody_char (c : Char) (t : List Char) :
+    readBody (quoteText (escapeChar c) ++ t) = Option.map (fun p => (c :: p.1, p.2)) (readBody t) := by
+  by_cases h0 : c = '"'
+  · subst h0; simp [escapeChar, quoteText, quoteChar, readBody]
+  by_cases h1 : c = '\\'
+  · subst h1; simp [escapeChar, quoteText, quoteChar, readBody]
+  by_cases h2 : c = '\n'
+  · subst h2; simp [escapeChar, quoteText, quoteChar, readBody]
+  by_cases h3 : c = '\r'
+  · subst h3; simp [escapeChar, quoteText, quoteChar, readBody]
+  by_cases h4 : c = '\t'
+  · subst h4; simp [escapeChar, quoteText, quoteChar, readBody]
+  by_cases h5 : c = ' '
+  · subst h5; simp [escapeChar, quoteText, quoteChar, readBody]
+  by_cases h6 : c = ' '
+  · subst h6; simp [escapeChar, quoteText, quoteChar, readBody]
+  have he : escapeChar c = [c] := by
+    unfold escapeChar; split <;> simp_all
+  have hq : quoteText [c] = [c] := by
+    simp only [quoteText, List.append_nil]; unfold quoteChar; split <;> simp_all
+  rw [he, hq]
+  show readBody (c :: t) = _
+  rw [readBody.eq_def]
+  split <;> simp_all
+
+/-- Reading from the left, the body of `"` + the quoted escape of `s` + `"` is `s`, and the reader stops at that closing quote: the
+text `r` after it is never read as part of the value. -/
+theorem readBody_quoted (s r : List Char) : readBody (quoteText (escapeText s) ++ '"' :: r) = some (s, r) := by
+  induction s with
+  | nil => simp [escapeText, quoteText, readBody]
+  | cons c cs ih =>
+    rw [escapeText, quoteText_append, List.append_assoc, readBody_char, ih]
+    rfl
+
 /-! ## The hex text of bytes, as `Hex.lean` proves it -/
 
 /-- `HEX` of `Review.kt`: the digit of each value from 0 to 15. -/
@@ -144,12 +219,12 @@ theorem read_hexText (bs : List Nat) (h : ∀ b ∈ bs, b < 256) : readHex (hexT
 /-- `quotedOrHex` of `EvmTypedReview.kt`: the quoted text when `printable` accepts the string, otherwise `0x` and the hex text
 of its UTF-8 bytes `utf8 s` (each byte as a value below 256). -/
 def quotedOrHex (printable : List Char → Bool) (utf8 : List Char → List UInt8) (s : List Char) : List Char :=
-  if printable s then '"' :: (escapeText s ++ ['"']) else '0' :: 'x' :: hexText ((utf8 s).map UInt8.toNat)
+  if printable s then '"' :: (quoteText (escapeText s) ++ ['"']) else '0' :: 'x' :: hexText ((utf8 s).map UInt8.toNat)
 
-/-- A reader's text from a quoted form: the first and the last character are the quotes, and everything between them is read back
-by `unescapeText`, inner quotes included. -/
-def readQuoted : List Char → Option (List Char)
-  | '"' :: rest => if rest.getLast? = some '"' then unescapeText rest.dropLast else none
+/-- A reader's value from a quoted form, read from the left: the opening quote, then the body up to the first quote that is not
+escaped. The text after that quote is returned beside the value. -/
+def readQuoted : List Char → Option (List Char × List Char)
+  | '"' :: rest => readBody rest
   | _ => none
 
 /-- A reader's bytes from a hex form: the `0x` prefix, then the hex text. -/
@@ -157,17 +232,26 @@ def readHexText : List Char → Option (List Nat)
   | '0' :: 'x' :: rest => readHex rest
   | _ => none
 
-theorem readQuoted_quoted (s : List Char) : readQuoted ('"' :: (escapeText s ++ ['"'])) = some s := by
-  have hlast : (escapeText s ++ ['"']).getLast? = some '"' := by simp
-  have hdrop : (escapeText s ++ ['"']).dropLast = escapeText s := by simp
-  simp [readQuoted, hlast, hdrop, unescapeText_escapeText]
-
-/-- Reading the quoted form gives back the string, for a string the printable test accepts. -/
-theorem read_quoted (printable : List Char → Bool) (utf8 : List Char → List UInt8) (s : List Char)
-    (hp : printable s = true) : readQuoted (quotedOrHex printable utf8 s) = some s := by
-  have hq : quotedOrHex printable utf8 s = '"' :: (escapeText s ++ ['"']) := by simp [quotedOrHex, hp]
+/-- Read from the left, the quoted form of a printable string gives back exactly that string and stops at its closing quote, whatever
+text `r` follows: no text after the value can be read as part of it, and no part of the value reads as a closed value followed by
+other text. -/
+theorem read_quoted (printable : List Char → Bool) (utf8 : List Char → List UInt8) (s r : List Char)
+    (hp : printable s = true) : readQuoted (quotedOrHex printable utf8 s ++ r) = some (s, r) := by
+  have hq : quotedOrHex printable utf8 s ++ r = '"' :: (quoteText (escapeText s) ++ '"' :: r) := by
+    simp [quotedOrHex, hp]
   rw [hq]
-  exact readQuoted_quoted s
+  exact readBody_quoted s r
+
+/-- Two printable strings whose quoted forms, each followed by any text, read the same are the same string followed by the same
+text: the quoted form is prefix-free. -/
+theorem quoted_prefix_free (printable : List Char → Bool) (utf8 : List Char → List UInt8) (s t r r' : List Char)
+    (hs : printable s = true) (ht : printable t = true)
+    (h : quotedOrHex printable utf8 s ++ r = quotedOrHex printable utf8 t ++ r') : s = t ∧ r = r' := by
+  have h1 := read_quoted printable utf8 s r hs
+  have h2 := read_quoted printable utf8 t r' ht
+  rw [h] at h1
+  have := Option.some.inj (h1.symm.trans h2)
+  exact ⟨(Prod.mk.inj this).1, (Prod.mk.inj this).2⟩
 
 /-- Reading the hex form gives back the UTF-8 bytes, for a string the printable test refuses. -/
 theorem read_hex_branch (printable : List Char → Bool) (utf8 : List Char → List UInt8) (s : List Char)
@@ -187,7 +271,7 @@ theorem forms_disjoint (printable : List Char → Bool) (utf8 : List Char → Li
       (printable s = false → ∃ r, quotedOrHex printable utf8 s = '0' :: r) := by
   constructor
   · intro hp
-    exact ⟨escapeText s ++ ['"'], by simp [quotedOrHex, hp]⟩
+    exact ⟨quoteText (escapeText s) ++ ['"'], by simp [quotedOrHex, hp]⟩
   · intro hp
     exact ⟨'x' :: hexText ((utf8 s).map UInt8.toNat), by simp [quotedOrHex, hp]⟩
 
@@ -224,10 +308,8 @@ theorem quotedOrHex_injective (printable : List Char → Bool) (utf8 : List Char
     obtain ⟨r', hr'⟩ := (forms_disjoint printable utf8 t).2 ht
     rw [hr, hr'] at h
     exact absurd (List.cons.inj h).1 (by decide)
-  · have h1 := read_quoted printable utf8 s hs
-    have h2 := read_quoted printable utf8 t ht
-    rw [h] at h1
-    exact Option.some.inj (h1.symm.trans h2)
+  · have h' : quotedOrHex printable utf8 s ++ [] = quotedOrHex printable utf8 t ++ [] := by rw [h]
+    exact (quoted_prefix_free printable utf8 s t [] [] hs ht h').1
 
 /-! ## The typed string: `(empty)`, or the quoted or hex form -/
 
@@ -292,7 +374,7 @@ def transcribed : List (String × String) := [
 "#),
   ("../core/signer-api/src/main/kotlin/app/lensly/core/wallet/Hex.kt", r#"fun ByteArray.toHex(): String = hexText(this)
 "#),
-  ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmTypedReview.kt", r#"private fun quotedOrHex(text: String): String = printableEscaped(text)?.let { "\"$it\"" } ?: utf8Hex(text)
+  ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmTypedReview.kt", r#"private fun quotedOrHex(text: String): String = printableEscaped(text)?.let { "\"" + it.replace("\"", "\\\"") + "\"" } ?: utf8Hex(text)
 "#),
   ("../core/model/src/main/kotlin/app/airvault/core/model/Printable.kt", r#"fun printableEscaped(text: String): String? =
     if (isPrintableText(text)) {
@@ -314,3 +396,4 @@ transcription here, and then its proof must still go through. -/
     let source ← IO.FS.readFile file
     unless (source.splitOn kotlin).length > 1 do
       throw <| IO.userError s!"{file} no longer contains these lines, which lean/QuotedText.lean proves:\n{kotlin}"
+
