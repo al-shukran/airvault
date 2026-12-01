@@ -24,21 +24,6 @@ pub extern "system" fn Java_app_airvault_core_islands_Islands_btcFeeWarnings(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_app_airvault_core_islands_Islands_acceptRequest(
-    _env: *mut core::ffi::c_void,
-    _class: *mut core::ffi::c_void,
-    wallet_matches: u8,
-    account_known: u8,
-    address_matches: u8,
-) -> i32 {
-    crate::transport::accept_request(
-        wallet_matches != 0,
-        account_known != 0,
-        address_matches != 0,
-    ) as i32
-}
-
-#[no_mangle]
 pub extern "system" fn Java_app_airvault_core_islands_Islands_acceptResponse(
     _env: *mut core::ffi::c_void,
     _class: *mut core::ffi::c_void,
