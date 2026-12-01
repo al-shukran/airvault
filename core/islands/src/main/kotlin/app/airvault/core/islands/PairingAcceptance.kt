@@ -21,6 +21,22 @@ class RequestAcceptance private constructor() {
             val reasons = Islands.acceptRequest(walletMatches, accountKnown, addressMatches)
             return if (reasons == Islands.ACCEPT) Verdict.Accepted(RequestAcceptance()) else Verdict.Refused(reasons)
         }
+
+        /**
+         * The island's verdict on a Solana or Algorand request. [account] is the account number its path names, or null for a path not of
+         * the chain's form; [keys] the wallet's stored public keys, in account order; [named] the public key of the address it names, or
+         * null when it names none. The island decides whether the account is known and the address matches ([Islands.acceptKeyRequest]).
+         */
+        fun decideForKeys(walletMatches: Boolean, account: Int?, keys: List<ByteArray>, named: ByteArray?): Verdict<RequestAcceptance> {
+            val flat = ByteArray(keys.sumOf { it.size })
+            var at = 0
+            for (key in keys) {
+                key.copyInto(flat, at)
+                at += key.size
+            }
+            val reasons = Islands.acceptKeyRequest(walletMatches, account?.toLong() ?: -1L, flat, named)
+            return if (reasons == Islands.ACCEPT) Verdict.Accepted(RequestAcceptance()) else Verdict.Refused(reasons)
+        }
     }
 }
 

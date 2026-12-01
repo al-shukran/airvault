@@ -3,9 +3,9 @@
 //! of `app.airvault.core.islands.Islands`, so the first two arguments are the JNI environment and the class. A `jboolean` is a `u8`.
 //! A `u64` travels as the `Long` with the same bits, so a value above `Long.MAX_VALUE` is passed and returned as the same unsigned value.
 //!
-//! `keyScopeAllows`, `stepsCheck`, `coverageUncovered`, `approvalVerdict`, `cborCheck`, `registryManifestRule`, `registrySharedRule`,
+//! `keyScopeAllows`, `stepsCheck`, `coverageUncovered`, `approvalVerdict`, `acceptKeyRequest`, `cborCheck`, `registryManifestRule`, `registrySharedRule`,
 //! `routerReport`, `routerSumsTo` and `pairingNamesFit` are the exceptions to "the same name": each copies its arrays out of the JVM through the
-//! JNI function table, and passes them to `scope::allows`, `steps::check`, `coverage::uncovered`, `approval::verdict`, `cbor::check`,
+//! JNI function table, and passes them to `scope::allows`, `steps::check`, `coverage::uncovered`, `approval::verdict`, `transport::accept_key_request`, `cbor::check`,
 //! `registry::check_manifest`, `registry::check_shared`, `router::report_flat`, `router::sums_to_flat` and `pairing::names_fit`. The last two registry functions
 //! also write their location into the `long[4]` they are given.
 use core::ffi::c_void;
@@ -51,6 +51,38 @@ pub extern "system" fn Java_app_airvault_core_islands_Islands_acceptResponse(
         signature_verifies != 0,
         signer_is_paired_account != 0,
     ) as i32
+}
+
+/// The `acceptKeyRequest` export: `transport::accept_key_request` for a Solana or Algorand request. `keys` is a Java `byte[]` of the
+/// stored keys, 32 bytes each; `named` a Java `byte[]`, or null when the request names no address. A null or unreadable `keys`, or an
+/// unreadable `named`, knows no account and matches no address, and the wallet reason is kept.
+///
+/// # Safety
+///
+/// The JVM calls this with a live JNI environment and array references of the calling thread, as for `keyScopeAllows`.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_acceptKeyRequest(
+    env: *mut c_void,
+    _class: *mut c_void,
+    wallet_matches: u8,
+    account: i64,
+    keys: *mut c_void,
+    named: *mut c_void,
+) -> i32 {
+    let wallet_matches = wallet_matches != 0;
+    let refused = crate::transport::accept_request(wallet_matches, false, false) as i32;
+    let Some(keys) = copy_bytes(env, keys) else {
+        return refused;
+    };
+    let named = if named.is_null() {
+        None
+    } else {
+        match copy_bytes(env, named) {
+            Some(named) => Some(named),
+            None => return refused,
+        }
+    };
+    crate::transport::accept_key_request(wallet_matches, account, &keys, named.as_deref()) as i32
 }
 
 /// A Kotlin `Boolean` crosses as a `jboolean`, an unsigned byte that is 0 or 1.
@@ -678,5 +710,16 @@ mod tests {
 
         RAISE.with(|raise| raise.set(true));
         assert_eq!(unsafe { copy_bytes(env, array) }, None);
+    }
+
+    #[test]
+    fn accept_key_request_export_refuses_a_null_keys_array() {
+        use crate::transport::{ADDRESS_MISMATCH, DIFFERENT_WALLET, UNKNOWN_ACCOUNT};
+        // A null array is refused before the environment is touched, so a null environment is safe here.
+        let null = std::ptr::null_mut::<c_void>();
+        let kept = unsafe { Java_app_airvault_core_islands_Islands_acceptKeyRequest(null, null, 1, 0, null, null) };
+        assert_eq!(kept, (UNKNOWN_ACCOUNT | ADDRESS_MISMATCH) as i32);
+        let refused = unsafe { Java_app_airvault_core_islands_Islands_acceptKeyRequest(null, null, 0, 0, null, null) };
+        assert_eq!(refused, (DIFFERENT_WALLET | UNKNOWN_ACCOUNT | ADDRESS_MISMATCH) as i32);
     }
 }

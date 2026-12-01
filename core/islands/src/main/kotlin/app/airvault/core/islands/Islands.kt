@@ -97,6 +97,15 @@ object Islands {
     external fun acceptRequest(walletMatches: Boolean, accountKnown: Boolean, addressMatches: Boolean): Int
 
     /**
+     * Whether a Solana or Algorand sign request on Lensly is accepted: [ACCEPT], or the reasons of [acceptRequest]. The island decides the
+     * account and address facts: [account] is the account number the path names, or -1 for a path not of the chain's form; [keys] the
+     * wallet's stored 32-byte public keys, in account order, back to back; [named] the public key of the address the request names, or null
+     * when it names none. The rule is `accept_key_request` in islands/src/transport.rs.
+     */
+    @JvmStatic
+    external fun acceptKeyRequest(walletMatches: Boolean, account: Long, keys: ByteArray, named: ByteArray?): Int
+
+    /**
      * Whether a signature that answers a request on Lumio is accepted: [ACCEPT], or the reasons [OTHER_REQUEST], [BAD_SIGNATURE] and
      * [NOT_PAIRED_ACCOUNT]. The rule is in islands/src/transport.rs. A fact that does not apply to a chain is passed as true.
      */

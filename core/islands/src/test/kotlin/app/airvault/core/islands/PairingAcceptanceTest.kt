@@ -41,6 +41,27 @@ class PairingAcceptanceTest {
         }
     }
 
+    /** A key request is accepted only for a stored account, and only when its name is that account's key, byte for byte. */
+    @Test
+    fun aKeyRequestIsAcceptedOnlyForAStoredAccountAndItsOwnKey() {
+        val keys = listOf(ByteArray(32) { 1 }, ByteArray(32) { 2 })
+        for (wallet in listOf(true, false)) {
+            for (account in listOf(null, 0, 1, 2)) {
+                for (named in listOf(null, keys[1].copyOf(), ByteArray(32) { 9 }, ByteArray(0))) {
+                    val known = account != null && account in 0..1
+                    val matches = named == null || account == null || !known || named.contentEquals(keys[account])
+                    val verdict = RequestAcceptance.decideForKeys(wallet, account, keys, named)
+                    val reasons = requestReasons(wallet, known, matches)
+                    if (reasons == Islands.ACCEPT) {
+                        assertIs<Verdict.Accepted<RequestAcceptance>>(verdict)
+                    } else {
+                        assertEquals(reasons, assertIs<Verdict.Refused>(verdict).reasons)
+                    }
+                }
+            }
+        }
+    }
+
     @Test
     fun aResponseIsAcceptedOnlyWhenEveryFactHoldsAndOtherwiseGivesItsReasons() {
         for (facts in 0 until 8) {
