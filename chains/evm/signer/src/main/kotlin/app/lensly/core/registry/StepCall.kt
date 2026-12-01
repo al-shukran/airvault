@@ -57,11 +57,15 @@ internal fun untilText(seconds: BigInteger): String =
     if (seconds.signum() < 0 || seconds > LAST_DATE_SECOND) "$seconds (not a date)"
     else UNTIL.format(Instant.ofEpochSecond(seconds.toLong()))
 
-/** [decimal] with a comma between each group of three digits of its whole part, such as 1,234,567.5. */
+/**
+ * [decimal] with a comma between each group of three digits of its whole part, such as 1,234,567.5. A leading minus stays in front of the
+ * groups, such as -1,234.5.
+ */
 internal fun groupDigits(decimal: String): String {
-    val whole = decimal.substringBefore('.').reversed().chunked(3).joinToString(",").reversed()
+    val sign = if (decimal.startsWith('-')) "-" else ""
+    val whole = decimal.removePrefix(sign).substringBefore('.').reversed().chunked(3).joinToString(",").reversed()
     val fraction = decimal.substringAfter('.', "")
-    return if (fraction.isEmpty()) whole else "$whole.$fraction"
+    return sign + if (fraction.isEmpty()) whole else "$whole.$fraction"
 }
 
 /** [bips] basis points as a percentage, such as 0.5% for 50. */
