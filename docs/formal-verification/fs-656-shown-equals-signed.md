@@ -38,6 +38,7 @@ Every field of the bytes a signature covers is shown in a row of the review, or 
 
 - Kani bounded model checking: `cd islands && cargo kani --output-format=terse -j`. CI: the `kani` step of pr-ok runs every harness that `islands/kani-nightly.txt` does not list, when `islands/` changes. The six coverage harnesses are listed there, so nightly.yml's `kani` job runs them and the pull request gate does not.
 - Proved: the JNI export passes the three `int[]` arguments to `coverage::uncovered` unchanged (islands/src/jni.rs, `jni::proofs`, in the pull request gate). Kani runs the production `copy_ints` and `coverageUncovered` against a function table whose GetArrayLength, GetIntArrayRegion and ExceptionCheck behave as the JNI specification states, for arrays of up to four elements: `copy_ints_returns_exactly_the_java_array`, `copy_ints_refuses_when_an_exception_is_pending`, `coverage_export_passes_the_three_arrays_unchanged` (with `coverage::uncovered` replaced by a check of its arguments, since its count is proved above) and `coverage_export_blocks_a_null_array`. Every element is read by the same loop body, so longer arrays run the same code. `CoverageUncoveredTest` checks the island against the Kotlin set difference on 2,000 generated number sets on the real JVM. `ReviewCoverageTest` checks `checked()` with and without an unshown field.
+- Lean 4: `islands/lean/Coverage.lean` models `numberOf` (`HashMap.getOrPut` with the map's size) as an association list and proves that the three lists `uncoveredCount` passes are the decoded, shown and excluded fields mapped through one injective numbering, so the island's answer about numbers (POST-1) is the answer about fields. The file pins `Review.uncoveredCount` verbatim. CI: the `lean` step of pr-ok.
 
 #### P1 Chain Decoded Sets
 
@@ -60,6 +61,7 @@ Each chain's decoded set should hold every field its signed bytes carry. Solana'
 | INV-1 | `adding_a_shown_id_never_raises_the_count` (nightly), `adding_an_excluded_id_never_raises_the_count` (nightly) | `islands/src/coverage.rs` |
 | INV-2 | `a_decoded_id_nothing_covers_makes_the_count_positive` (nightly) | `islands/src/coverage.rs` |
 | The Kotlin decision | `CoverageUncoveredTest`, `ReviewCoverageTest` | `core/model/src/main/kotlin/app/airvault/core/model/Review.kt` (`uncoveredCount`, `checked`) |
+| The field numbering | `same_field_same_number`, `different_fields_different_numbers`, `numbers_covered_iff_fields_covered` (`islands/lean/Coverage.lean`) | `core/model/src/main/kotlin/app/airvault/core/model/Review.kt` (`uncoveredCount`) |
 | The Bitcoin fields (P1 chain set, COMPILED) | `BtcSignedBytesFromReviewTest`, `DecodedSetSnapshotTest`, `BitcoinReviewTest.theVersionAndEachInputsPreviousOutputSighashAndScriptAreDecodedAndExcluded` | `chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BtcSignedField.kt` (`path`), `BitcoinReview.kt` (`toReview`, `accounted`) |
 | The Algorand fields (P1 chain set, COMPILED) | `AlgoSignedBytesFromReviewTest`, `DecodedSetSnapshotTest` | `chains/algorand/signer/src/main/kotlin/app/airvault/chains/algorand/signer/AlgoSignedField.kt` (`key`, `written`, `AlgoSigned.txn`), `chains/algorand/signer/src/main/kotlin/app/lensly/core/algorand/AlgoTxnEncoder.kt` (`writtenKeys`), `AlgorandReview.kt` (`path`, `toReview`) |
 | The Solana fields (P1 chain set, COMPILED) | `SolanaSignedBytesFromReviewTest`, `SolanaReviewSnapshotTest` | `chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaSignedField.kt` (`paths`, `accountPaths`), `SolanaOffchainField.kt` (`paths`), `chains/solana/signer/src/main/kotlin/app/lensly/core/solana/SolanaMessageEncoder.kt` (`segments`), `SolanaReview.kt` (`decodedPaths`) |
@@ -67,14 +69,14 @@ Each chain's decoded set should hold every field its signed bytes carry. Solana'
 
 ### Assumptions
 
-- Kotlin gives one number to each field of one review, and the same field gets the same number in all three lists (`Review.uncoveredCount`, tested by `ReviewCoverageTest`).
+- Kotlin gives one number to each field of one review, and the same field gets the same number in all three lists (`Review.uncoveredCount`): proved in `islands/lean/Coverage.lean` (`same_field_same_number`, `different_fields_different_numbers`, `numbers_covered_iff_fields_covered`), for any order and repetition of the fields. Trusted: Kotlin's `MutableMap.getOrPut` and `HashMap` (`get`, `put`, `size`) as a finite map keyed by `equals`, `FieldPath.equals` (the `String.equals` of a value class), and the order Kotlin evaluates the call's arguments in.
 - The JNI array reads pass the three lists unchanged (islands/src/jni.rs): proved for a JVM whose functions at the `jni.h` slots the export uses (171, 203 and 228) behave as the JNI specification states.
 - The Bitcoin sighash exclusion holds because the signer refuses every sighash type other than ALL (DEFAULT on taproot) for each input it signs, and signs only inputs it owns (`BtcSigner.review` and `BtcSigner.sign`). The refusal is tested by `BtcSignerRefusalTest.sighashOtherThanAllIsRefusedForAnOwnedInput`, not proved.
 - The Bitcoin spent-script exclusion holds because the signer signs an owned input only when its spent script is the script of the account's own key at its derivation path (`BtcSigner.ownerOf`, which runs before any signature is made), and it signs no input the wallet does not own (`BtcSigner.sign`). A nested input's redeem script is fixed by its spent script, which commits to it by hash. The exclusion is tested by `BtcSignedBytesFromReviewTest`, not proved.
 
 ### Trusted Base
 
-The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds one entry of its own: the JVM's JNI functions at the `jni.h` slots the export uses (GetArrayLength 171, GetIntArrayRegion 203, ExceptionCheck 228) behave as the JNI specification states (JDK and Android runtime). The reads themselves are proved.
+The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds two entries of its own: the JVM's JNI functions at the `jni.h` slots the export uses (GetArrayLength 171, GetIntArrayRegion 203, ExceptionCheck 228) behave as the JNI specification states (JDK and Android runtime), and the reads themselves are proved; and the Kotlin standard library's `MutableMap.getOrPut` and `HashMap`, on which the proved field numbering rests.
 
 ### Out of Scope
 
