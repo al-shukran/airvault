@@ -69,6 +69,34 @@ gradle.projectsEvaluated {
     }
 }
 
+// FS-655: the vault is reached only through :vault-gate. Checked like the chain rule above, on the non-test configurations of every
+// module: only :vault-gate may depend on :vault (:lumio keeps its exception until T655-6 moves it onto :vault-gate), and :shared,
+// :core:*, :chains:*, :abi and :tools:* may not depend on :vault-gate. Test source sets are not checked: test setup builds real vaults.
+// Only the declaration configurations count (implementation, api, ...). The resolvable classpaths AGP derives, such as
+// debugAndroidTestCompileClasspath, also list a module's own testFixtures, which is not a dependency anyone declared.
+gradle.projectsEvaluated {
+    fun mayNotReachVaultGate(path: String) = path == ":shared" || path == ":abi" || path.startsWith(":core:") ||
+        path.startsWith(":chains:") || path.startsWith(":tools:")
+    rootProject.subprojects.forEach { module ->
+        module.configurations
+            .filter { !it.isCanBeResolved && !(it.name.startsWith("test") || it.name.startsWith("androidTest")) }
+            .forEach { configuration ->
+                configuration.dependencies.withType<ProjectDependency>().forEach { dependency ->
+                    if (dependency.path == ":vault") {
+                        check(module.path == ":vault-gate" || module.path == ":lumio") {
+                            "${module.path} ${configuration.name} depends on :vault: only :vault-gate may depend on the vault (FS-655; the :lumio exception ends with T655-6)"
+                        }
+                    }
+                    if (dependency.path == ":vault-gate") {
+                        check(!mayNotReachVaultGate(module.path)) {
+                            "${module.path} ${configuration.name} depends on :vault-gate: :shared, :core:*, :chains:*, :abi and :tools:* may not reach the vault gate (FS-655)"
+                        }
+                    }
+                }
+            }
+    }
+}
+
 // Alert 27: androidx.benchmark pulls wire-runtime 6.4.0 onto the app's benchmark androidTest classpath, not
 // the shipped runtime. 6.4.5 is the first patched release; pin Wire 7.2.2, the latest release. wire has no entry on
 // releaseRuntimeClasspath, so the app's shipped dependencies stay exactly as they are.
