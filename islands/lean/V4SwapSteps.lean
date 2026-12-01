@@ -1,0 +1,592 @@
+/-!
+# FS-660 property 2, the V4 swap: the effect the V4 describer chooses for each action
+
+`V4SwapSteps` (`chains/evm/signer/src/main/kotlin/app/lensly/core/registry/V4SwapSteps.kt`) reads each action of a V4_SWAP command
+(Universal Router command 0x10 on the V2 deployment). For each action byte it chooses the ABI layout it decodes the action's params with,
+and the effect or line it builds, with the value that fills each field. This file proves that choice equal to V4Router's own, for every
+action byte:
+
+- `every_action_chooses_the_v4_routers_effect`: for every byte from 0 to 255, the describer reads the action exactly when the router runs
+  it and Lensly reads it (`spec`), decodes the params with the ABI types the router decodes, builds the effect or line `spec` names, and
+  fills each field with the value the router uses for it. The router runs nine actions: SWAP_EXACT_IN_SINGLE (0x06), SWAP_EXACT_IN
+  (0x07), SWAP_EXACT_OUT_SINGLE (0x08), SWAP_EXACT_OUT (0x09), SETTLE (0x0b), SETTLE_ALL (0x0c), TAKE (0x0e), TAKE_ALL (0x0f) and
+  TAKE_PORTION (0x10). Every other byte reverts in `_handleAction` (UnsupportedAction), and the describer reads none of them.
+
+`spec` is a model of V4Router at Uniswap/v4-periphery 4d85e047e321d0c02134fec9044879c0cd00ea7d: the action ids
+(`src/libraries/Actions.sol`), the swap structs (`src/interfaces/IV4Router.sol`), a path hop (`src/libraries/PathKey.sol`), what each
+action does with its fields (`src/V4Router.sol`: `_handleAction` and the four swap functions), and `_settle`
+(`src/base/DeltaResolver.sol`), which pays a native coin from the router whoever is named as payer. The pool key is Uniswap/v4-core
+b619b6718e `src/types/PoolKey.sol`. It is TRUSTED as that model (FS-660 Trusted Base): each entry cites the lines it models, and its
+names are the Solidity types' names, not the comments'.
+
+`model` is the describer, transcribed. The last command of this file renders the Kotlin of each transcribed block from `model` (the
+`ACTIONS` map, the dispatch in `action`, each helper that builds a line or an effect, and each `RouterEffect` class header) and fails
+unless the Kotlin source holds each block exactly once outside comments, whole (`pinCheck`, #2328). A change on either side fails it.
+
+Trusted base, not proved here: the Kotlin semantics of `when`, `map`, named and positional constructor calls and destructuring;
+`StepValue.arguments`, `items`, `eachByte` and `peekWord`, which give the decoded values of a layout, a tuple, an array and a byte list
+in ABI order (FS-656). Guards that only make the describer return null fail closed: they are rendered and pinned, but they are not part
+of the choice. Wording is copied, not modelled.
+
+Not covered: the outer `V4_SWAP` decode of `(bytes actions, bytes[] params)` (`describe`'s `INPUT`), and the pairing of action i with
+params i. Universal Router's `_executeActions` is not in the trusted base yet. The 0x10 entry of `UniversalRouterSteps.lean` says this
+file covers that path, and it does not yet (#2332).
+
+Check, from `islands/`: `lean lean/V4SwapSteps.lean`. Core Lean 4 only.
+-/
+
+set_option warningAsError true
+
+/-! ## ABI layouts and paths into them -/
+
+/-- An ABI type, with the name the contract gives each part of a tuple. -/
+inductive Abi where
+  | leaf (type : String)
+  | tuple (parts : List (String × Abi))
+  | array (item : Abi)
+
+/-- The canonical ABI type of a layout (`(address,uint128)[]`). -/
+def Abi.type : Abi → String
+  | .leaf t => t
+  | .tuple ps => "(" ++ joinTypes ps ++ ")"
+  | .array a => a.type ++ "[]"
+where
+  joinTypes : List (String × Abi) → String
+    | [] => ""
+    | [(_, a)] => a.type
+    | (_, a) :: rest => a.type ++ "," ++ joinTypes rest
+
+/-- One step into a decoded value: part `n` of a tuple or of the argument list, or each item of an array. -/
+inductive Seg where
+  | at (n : Nat)
+  | each
+deriving DecidableEq
+
+/-- The contract's name of the value at `path` inside a value of type `a`, as a suffix (`.poolKey`, `[].fee`). -/
+def Abi.nameAt : Abi → List Seg → Option String
+  | _, [] => some ""
+  | .tuple ps, .at n :: rest => match ps[n]? with
+    | some (name, a) => (a.nameAt rest).map (fun s => "." ++ name ++ s)
+    | none => none
+  | .array a, .each :: rest => (a.nameAt rest).map (fun s => "[]" ++ s)
+  | _, _ => none
+
+/-- The contract's name of the value at `path` in an argument list (`params.path[].fee`). -/
+def nameIn (params : List (String × Abi)) : List Seg → Option String
+  | .at n :: rest => match params[n]? with
+    | some (name, a) => (a.nameAt rest).map (fun s => name ++ s)
+    | none => none
+  | _ => none
+
+def address : Abi := .leaf "address"
+def boolean : Abi := .leaf "bool"
+def bytes : Abi := .leaf "bytes"
+def int24 : Abi := .leaf "int24"
+def uint24 : Abi := .leaf "uint24"
+def uint128 : Abi := .leaf "uint128"
+def uint256 : Abi := .leaf "uint256"
+
+/-! ## What a choice is -/
+
+/-- Where a field's value comes from: the router command's byte, the action's byte, a fixed flag, or a decoded value at a path. -/
+inductive Src where
+  | command
+  | action
+  | flag (b : Bool)
+  | value (path : List Seg)
+
+/-- The choice made for one action: the ABI type of each argument its params are decoded with, the effect or line built, and each
+field with the name of the value that fills it. -/
+structure Choice where
+  layout : List String
+  kind : String
+  uses : List (String × String)
+deriving DecidableEq
+
+/-- The router's side: the layout it decodes with its names, the effect or line, and the router's name for each field's value. -/
+structure Spec where
+  params : List (String × Abi)
+  kind : String
+  uses : List (String × String)
+
+def Spec.choice (s : Spec) : Choice := ⟨s.params.map (·.2.type), s.kind, s.uses⟩
+
+/-- The describer's side: the layout it decodes (its labels and types), the effect or line, and where each field's value comes from. -/
+structure Model where
+  layout : List (String × String)
+  kind : String
+  uses : List (String × Src)
+
+/-- The name of a source, read through the router's names for the layout. -/
+def Src.name (params : List (String × Abi)) : Src → String
+  | .command => "command"
+  | .action => "action"
+  | .flag b => if b then "true" else "false"
+  | .value p => (nameIn params p).getD "?"
+
+def Model.choice (m : Model) (params : List (String × Abi)) : Choice :=
+  ⟨m.layout.map (·.2), m.kind, m.uses.map fun (r, s) => (r, s.name params)⟩
+
+/-- The two sides agree: both read the action with the same choice, or neither does. -/
+def agree : Option Model → Option Spec → Bool
+  | none, none => true
+  | some m, some s => m.choice s.params == s.choice
+  | _, _ => false
+
+/-! ## The router: V4Router.sol `_handleAction` -/
+
+/-- `PoolKey` (v4-core b619b6718e `src/types/PoolKey.sol` :11-22): the two currencies, the fee, the tick spacing and the hooks. -/
+def poolKeyAbi : Abi :=
+  .tuple [("currency0", address), ("currency1", address), ("fee", uint24), ("tickSpacing", int24), ("hooks", address)]
+
+/-- `ExactInputSingleParams` (IV4Router.sol :18-24) and `ExactOutputSingleParams` (:35-41): the pool key, the direction, two amounts
+and the hook data. A single-pool swap decodes this one struct (`SINGLE` in the Kotlin). -/
+def singleStruct (amount limit : String) : Abi :=
+  .tuple [("poolKey", poolKeyAbi), ("zeroForOne", boolean), (amount, uint128), (limit, uint128), ("hookData", bytes)]
+
+/-- `PathKey` (PathKey.sol :8-14): the intermediate currency, the fee, the tick spacing, the hooks and the hook data of one pool. -/
+def pathKeyAbi : Abi :=
+  .tuple [("intermediateCurrency", address), ("fee", uint24), ("tickSpacing", int24), ("hooks", address), ("hookData", bytes)]
+
+/-- `ExactInputParams` (IV4Router.sol :27-32) and `ExactOutputParams` (:44-49): a currency, the path and two amounts. A path swap
+decodes this one struct (`PATH` in the Kotlin). -/
+def pathStruct (currency amount limit : String) : Abi :=
+  .tuple [(currency, address), ("path", .array pathKeyAbi), (amount, uint128), (limit, uint128)]
+
+/-- The router's uses of a single-pool swap, by the names its struct gives them. -/
+def singleSpecUses (amount limit exact : String) : List (String × String) :=
+  [("parts.command", "command"), ("parts.action", "action"),
+   ("pools.currency0", "params.poolKey.currency0"), ("pools.currency1", "params.poolKey.currency1"),
+   ("pools.fee", "params.poolKey.fee"), ("pools.hook", "params.poolKey.hooks"), ("pools.zeroForOne", "params.zeroForOne"),
+   ("amount", "params." ++ amount), ("limit", "params." ++ limit), ("exactIn", exact),
+   ("tick spacing exempt", "params.poolKey.tickSpacing"), ("hook data exempt", "params.hookData")]
+
+/-- The router's uses of a path swap: its first currency, the currency of each hop, and its two amounts. -/
+def pathSpecUses (currency amount limit exact : String) : List (String × String) :=
+  [("parts.command", "command"), ("parts.action", "action"),
+   ("pools.currency", "params." ++ currency), ("pools.hops[].currency", "params.path[].intermediateCurrency"),
+   ("pools.hops[].fee", "params.path[].fee"), ("pools.hops[].hook", "params.path[].hooks"),
+   ("pools.exactIn", exact),
+   ("amount", "params." ++ amount), ("limit", "params." ++ limit), ("exactIn", exact),
+   ("tick spacing exempt", "params.path[].tickSpacing"), ("hook data exempt", "params.path[].hookData")]
+
+/-- The router, action by action (V4Router.sol `_handleAction`, :31-79). Each entry names the struct or arguments it decodes, the
+effect or line it builds, and the value each field takes. An action byte outside the nine it runs has no entry. -/
+def spec (t : Nat) : Option Spec :=
+  match t with
+  -- SWAP_EXACT_IN_SINGLE (Actions.sol :18): `_swapExactInputSingle` (V4Router.sol :81-90) on ExactInputSingleParams.
+  | 0x06 => some ⟨[("params", singleStruct "amountIn" "amountOutMinimum")], "V4Swap",
+      singleSpecUses "amountIn" "amountOutMinimum" "true"⟩
+  -- SWAP_EXACT_IN (:19): `_swapExactInput` (:92-114) on ExactInputParams, whose path starts at currencyIn.
+  | 0x07 => some ⟨[("params", pathStruct "currencyIn" "amountIn" "amountOutMinimum")], "V4Swap",
+      pathSpecUses "currencyIn" "amountIn" "amountOutMinimum" "true"⟩
+  -- SWAP_EXACT_OUT_SINGLE (:20): `_swapExactOutputSingle` (:116-126) on ExactOutputSingleParams.
+  | 0x08 => some ⟨[("params", singleStruct "amountOut" "amountInMaximum")], "V4Swap",
+      singleSpecUses "amountOut" "amountInMaximum" "false"⟩
+  -- SWAP_EXACT_OUT (:21): `_swapExactOutput` (:128-153) on ExactOutputParams, whose path ends at currencyOut.
+  | 0x09 => some ⟨[("params", pathStruct "currencyOut" "amountOut" "amountInMaximum")], "V4Swap",
+      pathSpecUses "currencyOut" "amountOut" "amountInMaximum" "false"⟩
+  -- SETTLE (:29, V4Router.sol :64-67): `_settle(currency, _mapPayer(payerIsUser), _mapSettleAmount(amount, currency))`. DeltaResolver
+  -- `_settle` (:38-48) pays a native coin with `settle{value}`, so the payer is not used for it.
+  | 0x0b => some ⟨[("currency", address), ("amount", uint256), ("payerIsUser", boolean)], "V4Settle",
+      [("parts.command", "command"), ("parts.action", "action"), ("currency", "currency"), ("amount", "amount"),
+       ("payer", "payerIsUser"), ("payer exempt", "payerIsUser")]⟩
+  -- SETTLE_ALL (:30, V4Router.sol :52-57): the whole debt, which must not exceed maxAmount, is paid to the pool manager.
+  | 0x0c => some ⟨[("currency", address), ("maxAmount", uint256)], "settleAll",
+      [("parts.command", "command"), ("parts.action", "action"), ("currency", "currency"), ("maximum", "maxAmount")]⟩
+  -- TAKE (:33, V4Router.sol :68-71): `_take(currency, _mapRecipient(recipient), _mapTakeAmount(amount, currency))`.
+  | 0x0e => some ⟨[("currency", address), ("recipient", address), ("amount", uint256)], "V4Take",
+      [("parts.command", "command"), ("parts.action", "action"), ("currency", "currency"), ("recipient", "recipient"),
+       ("amount", "amount")]⟩
+  -- TAKE_ALL (:34, V4Router.sol :58-63): the whole credit, which must be at least minAmount, is taken.
+  | 0x0f => some ⟨[("currency", address), ("minAmount", uint256)], "takeAll",
+      [("parts.command", "command"), ("parts.action", "action"), ("currency", "currency"), ("minimum", "minAmount")]⟩
+  -- TAKE_PORTION (:35, V4Router.sol :72-75): `_take(currency, _mapRecipient(recipient), _getFullCredit(currency).calculatePortion(bips))`.
+  | 0x10 => some ⟨[("currency", address), ("recipient", address), ("bips", uint256)], "V4TakePortion",
+      [("parts.command", "command"), ("parts.action", "action"), ("currency", "currency"), ("recipient", "recipient"),
+       ("bips", "bips")]⟩
+  | _ => none
+
+/-! ## The describer: V4SwapSteps.kt -/
+
+/-- The bindings a pool key is destructured into, in its ABI order: the fifth is the hooks. -/
+def poolKeyBinds : List String := ["currency0", "currency1", "fee", "tickSpacing", "hook"]
+
+/-- The position of a pool key field, by the name its Kotlin binding gives it. -/
+def poolKeyIdx (n : String) : Nat := poolKeyBinds.idxOf n
+
+/-- Argument 0 of the action's params: the swap struct, or the settle and take arguments are read by `arg`. -/
+def structArg : Nat := 0
+
+/-- The positions in a swap struct (`s[i]` in the Kotlin): the pool key, the direction and the hook data of a single-pool swap. -/
+def poolKeyPos : Nat := 0
+def zeroForOnePos : Nat := 1
+def hookDataPos : Nat := 4
+
+/-- The positions of a swap's two amounts, which a single-pool swap and a path swap share. -/
+def amountPos : Nat := 2
+def limitPos : Nat := 3
+
+/-- The positions of a path swap's first currency and of its path. -/
+def currencyPos : Nat := 0
+def pathPos : Nat := 1
+
+/-- The positions of a PathKey's fields (`it[i]` and `hop[i]` in the Kotlin). -/
+def pkCurrencyPos : Nat := 0
+def pkFeePos : Nat := 1
+def pkTickSpacingPos : Nat := 2
+def pkHooksPos : Nat := 3
+def pkHookDataPos : Nat := 4
+
+/-- A value inside the swap struct: the struct at argument 0, then the parts at the positions `ns`. -/
+def v0 (ns : List Nat) : Src := .value (.at structArg :: ns.map Seg.at)
+
+/-- Argument `k` of the action's params (`v[k]` in the Kotlin). -/
+def arg (k : Nat) : Src := .value [.at k]
+
+/-- Field `k` of each PathKey of the struct's path (`hop[k]` in the Kotlin, for each hop). -/
+def hop (k : Nat) : Src := .value [.at structArg, .at pathPos, .each, .at k]
+
+/-- The uses of `singlePool`: the pool key, the direction and the two amounts, and the exemptions of the tick spacing and the hook data. -/
+def singleUses (exactIn : Bool) : List (String × Src) :=
+  [("parts.command", .command), ("parts.action", .action),
+   ("pools.currency0", v0 [poolKeyPos, poolKeyIdx "currency0"]), ("pools.currency1", v0 [poolKeyPos, poolKeyIdx "currency1"]),
+   ("pools.fee", v0 [poolKeyPos, poolKeyIdx "fee"]), ("pools.hook", v0 [poolKeyPos, poolKeyIdx "hook"]),
+   ("pools.zeroForOne", v0 [zeroForOnePos]), ("amount", v0 [amountPos]), ("limit", v0 [limitPos]),
+   ("exactIn", .flag exactIn),
+   ("tick spacing exempt", v0 [poolKeyPos, poolKeyIdx "tickSpacing"]), ("hook data exempt", v0 [hookDataPos])]
+
+/-- The uses of `path`: its first currency, the currency, fee and hook of each hop, its direction and its two amounts, and the
+exemptions of each hop's tick spacing and hook data. -/
+def pathUses (exactIn : Bool) : List (String × Src) :=
+  [("parts.command", .command), ("parts.action", .action),
+   ("pools.currency", v0 [currencyPos]),
+   ("pools.hops[].currency", hop pkCurrencyPos), ("pools.hops[].fee", hop pkFeePos), ("pools.hops[].hook", hop pkHooksPos),
+   ("pools.exactIn", .flag exactIn),
+   ("amount", v0 [amountPos]), ("limit", v0 [limitPos]), ("exactIn", .flag exactIn),
+   ("tick spacing exempt", hop pkTickSpacingPos), ("hook data exempt", hop pkHookDataPos)]
+
+/-- The uses of `settle`: its currency, amount and payer flag, and the exemption of the payer flag of a native coin. -/
+def settleUses : List (String × Src) :=
+  [("parts.command", .command), ("parts.action", .action), ("currency", arg 0), ("amount", arg 1), ("payer", arg 2),
+   ("payer exempt", arg 2)]
+
+/-- The uses of `settleAll`: its currency and its maximum. -/
+def settleAllUses : List (String × Src) :=
+  [("parts.command", .command), ("parts.action", .action), ("currency", arg 0), ("maximum", arg 1)]
+
+/-- The uses of `take`: its currency, recipient and amount. -/
+def takeUses : List (String × Src) :=
+  [("parts.command", .command), ("parts.action", .action), ("currency", arg 0), ("recipient", arg 1), ("amount", arg 2)]
+
+/-- The uses of `takeAll`: its currency and its minimum. -/
+def takeAllUses : List (String × Src) :=
+  [("parts.command", .command), ("parts.action", .action), ("currency", arg 0), ("minimum", arg 1)]
+
+/-- The uses of `takePortion`: its currency, recipient and bips. -/
+def takePortionUses : List (String × Src) :=
+  [("parts.command", .command), ("parts.action", .action), ("currency", arg 0), ("recipient", arg 1), ("bips", arg 2)]
+
+/-- The ABI type `SINGLE` names, the one struct `abi.decode(params, (ExactInputSingleParams))` reads. -/
+def singleType : String := "((address,address,uint24,int24,address),bool,uint128,uint128,bytes)"
+
+/-- The ABI type `PATH` names, the one struct `abi.decode(params, (ExactInputParams))` reads. -/
+def pathType : String := "(address,(address,uint24,int24,address,bytes)[],uint128,uint128)"
+
+/-- How an action's params layout is written in the Kotlin: a named constant of an ABI type, or `params(...)` with its parts written out. -/
+inductive Lay where
+  | konst (name type : String)
+  | fields (parts : List (String × String))
+
+/-- The labels and ABI types of a layout. -/
+def Lay.types : Lay → List (String × String)
+  | .konst _ t => [("params", t)]
+  | .fields ps => ps
+
+/-- The layout as the ACTIONS arm writes it. -/
+def Lay.kotlin : Lay → String
+  | .konst n _ => s!"params(\"params\" to {n})"
+  | .fields ps => "params(" ++ ", ".intercalate (ps.map fun (n, t) => s!"\"{n}\" to \"{t}\"") ++ ")"
+
+/-- One ACTIONS arm: the layout its params decode with, the helper call it makes, and what the helper decodes and builds. -/
+structure Arm where
+  lay : Lay
+  helper : String
+  built : Model
+
+def arm (lay : Lay) (helper kind : String) (uses : List (String × Src)) : Arm :=
+  ⟨lay, helper, ⟨lay.types, kind, uses⟩⟩
+
+/-- The describer's ACTIONS map, arm by arm (V4SwapSteps.kt :65-75). -/
+def arms : List (Nat × Arm) :=
+  [(0x06, arm (.konst "SINGLE" singleType) "singlePool(c, p, v, exactIn = true)" "V4Swap" (singleUses true)),
+   (0x07, arm (.konst "PATH" pathType) "path(c, p, v, exactIn = true)" "V4Swap" (pathUses true)),
+   (0x08, arm (.konst "SINGLE" singleType) "singlePool(c, p, v, exactIn = false)" "V4Swap" (singleUses false)),
+   (0x09, arm (.konst "PATH" pathType) "path(c, p, v, exactIn = false)" "V4Swap" (pathUses false)),
+   (0x0b, arm (.fields [("currency", "address"), ("amount", "uint256"), ("payerIsUser", "bool")]) "settle(c, p, v)"
+      "V4Settle" settleUses),
+   (0x0c, arm (.fields [("currency", "address"), ("maxAmount", "uint256")]) "settleAll(c, p, v)" "settleAll" settleAllUses),
+   (0x0e, arm (.fields [("currency", "address"), ("recipient", "address"), ("amount", "uint256")]) "take(c, p, v)" "V4Take"
+      takeUses),
+   (0x0f, arm (.fields [("currency", "address"), ("minAmount", "uint256")]) "takeAll(c, p, v)" "takeAll" takeAllUses),
+   (0x10, arm (.fields [("currency", "address"), ("recipient", "address"), ("bips", "uint256")]) "takePortion(c, p, v)"
+      "V4TakePortion" takePortionUses)]
+
+/-- The describer, action by action: none for an action byte it does not read. -/
+def model (t : Nat) : Option Model := (arms.lookup t).map (·.built)
+
+/-! ## The theorem -/
+
+set_option maxRecDepth 8192 in
+/-- The choice the describer makes for action byte `t` is the router's, for every byte. -/
+theorem every_action_chooses_the_v4_routers_effect : ∀ t, t < 256 → agree (model t) (spec t) = true := by
+  decide
+
+-- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
+
+/-- What the scanner is inside: a string, a raw string, or the code of a `${…}` template at a brace depth. -/
+inductive PinFrame where
+  | str
+  | raw
+  | tmpl (depth : Nat)
+
+/-- The Kotlin or Rust text `s` with every comment (`//` to the end of the line, and `/* … */`, which nests) replaced by spaces, newlines
+kept, so a snippet in a comment matches nothing. Strings, Kotlin raw strings, `${…}` templates and character literals are read as Kotlin
+reads them, so `//` or `/*` inside a string is not a comment. -/
+def pinCode (s : String) : Array Char := Id.run do
+  let cs := s.toList.toArray
+  let n := cs.size
+  let ch (k : Nat) : Char := cs.getD k ' '
+  let mut out : Array Char := Array.mkEmpty n
+  let mut i := 0
+  let mut stack : List PinFrame := []
+  for _ in [0:n] do
+    if i ≥ n then break
+    let c := ch i
+    match stack with
+    | .str :: rest =>
+      if c == '\\' then out := out.push c |>.push (ch (i + 1)); i := i + 2
+      else if c == '"' then out := out.push c; stack := rest; i := i + 1
+      else if c == '$' && ch (i + 1) == '{' then out := out.push c |>.push '{'; stack := .tmpl 0 :: stack; i := i + 2
+      else out := out.push c; i := i + 1
+    | .raw :: rest =>
+      if c == '"' && ch (i + 1) == '"' && ch (i + 2) == '"' then
+        out := out.push c |>.push c |>.push c; stack := rest; i := i + 3
+      else if c == '$' && ch (i + 1) == '{' then out := out.push c |>.push '{'; stack := .tmpl 0 :: stack; i := i + 2
+      else out := out.push c; i := i + 1
+    | _ =>
+      if c == '/' && ch (i + 1) == '/' then
+        while i < n && ch i != '\n' do out := out.push ' '; i := i + 1
+      else if c == '/' && ch (i + 1) == '*' then
+        let mut depth := 0
+        repeat
+          if i ≥ n then break
+          if ch i == '/' && ch (i + 1) == '*' then depth := depth + 1; out := out.push ' ' |>.push ' '; i := i + 2
+          else if ch i == '*' && ch (i + 1) == '/' then
+            depth := depth - 1; out := out.push ' ' |>.push ' '; i := i + 2
+            if depth == 0 then break
+          else out := out.push (if ch i == '\n' then '\n' else ' '); i := i + 1
+      else if c == '"' && ch (i + 1) == '"' && ch (i + 2) == '"' then
+        out := out.push c |>.push c |>.push c; stack := .raw :: stack; i := i + 3
+      else if c == '"' then out := out.push c; stack := .str :: stack; i := i + 1
+      else if c == '\'' && (ch (i + 1) == '\\' || ch (i + 2) == '\'') then
+        -- A character literal; a quote that does not close one at once is a Rust lifetime, read as code.
+        out := out.push c; i := i + 1
+        while i < n && ch i != '\'' do
+          if ch i == '\\' then out := out.push '\\'; i := i + 1
+          out := out.push (ch i); i := i + 1
+        if i < n then out := out.push '\''; i := i + 1
+      else
+        match stack with
+        | .tmpl d :: rest =>
+          if c == '{' then stack := .tmpl (d + 1) :: rest
+          else if c == '}' then stack := if d == 0 then rest else .tmpl (d - 1) :: rest
+        | _ => pure ()
+        out := out.push c; i := i + 1
+  return out
+
+/-- The positions at which `pat` occurs in `text`, overlapping ones included. -/
+def pinFind (text pat : Array Char) : List Nat := Id.run do
+  let mut found : List Nat := []
+  if pat.size == 0 || pat.size > text.size then return found
+  for i in [0:text.size - pat.size + 1] do
+    if (List.range pat.size).all fun k => text[i + k]! == pat[k]! then found := found ++ [i]
+  return found
+
+/-- The end of the declaration whose first line holds position `q`: the start of the first later line that is not blank and is
+indented less than that line, or as much and does not start with `}`, `)` or `]` (the declaration's own closing line). -/
+def pinBlockEnd (code : Array Char) (q : Nat) : Nat := Id.run do
+  let mut start := q
+  while start > 0 && code[start - 1]! != '\n' do start := start - 1
+  let indentAt (k : Nat) : Nat := Id.run do
+    let mut j := k
+    while j < code.size && code[j]! == ' ' do j := j + 1
+    return j - k
+  let width := indentAt start
+  let mut line := q
+  while line < code.size && code[line]! != '\n' do line := line + 1
+  repeat
+    if line ≥ code.size then return code.size
+    line := line + 1
+    let ind := indentAt line
+    let first := code.getD (line + ind) '\n'
+    if first != '\n' && (ind < width || (ind == width && first != '}' && first != ')' && first != ']')) then return line
+    while line < code.size && code[line]! != '\n' do line := line + 1
+  return code.size
+
+/-- Fails unless the Kotlin or Rust `source` holds `snippet` exactly once outside comments, and either `within` names the first
+line of the declaration that holds it (itself exactly once outside comments), or, with no `within`, the snippet starts a line: it
+is then whole declarations, named by their own first lines. Comments inside `snippet` are ignored the same way. -/
+def pinCheck (file : String) (within : Option String) (snippet source : String) : Except String Unit := do
+  let code := pinCode source
+  let pat := (pinCode snippet).toList.reverse.dropWhile (· == ' ') |>.reverse.toArray
+  match pinFind code pat, within with
+  | [p], none =>
+    unless p == 0 || code[p - 1]! == '\n' do
+      throw s!"{file}: these lines do not start a line, and no declaration is named to hold them:\n{snippet}"
+  | [p], some head => match pinFind code (pinCode head) with
+    | [q] =>
+      unless q ≤ p && p + pat.size ≤ pinBlockEnd code q do
+        throw s!"{file}: these lines are not inside the declaration `{head}`:\n{snippet}"
+    | hs => throw s!"{file}: the declaration `{head}` occurs {hs.length} times outside comments, not once"
+  | ps, _ => throw s!"{file}: these lines occur {ps.length} times outside comments, not once:\n{snippet}"
+
+-- END PIN HELPER
+
+/-! ## The Kotlin, rendered from the model -/
+
+/-- Argument 2 of the params: the bips of TAKE_PORTION. -/
+def bipsArg : Nat := 2
+
+def hex2 (n : Nat) : String :=
+  let digit (k : Nat) : Char := "0123456789abcdef".toList.getD k '0'
+  String.ofList ['0', 'x', digit (n / 16), digit (n % 16)]
+
+/-- One ACTIONS arm, as the map writes it. -/
+def armText (t : Nat) (a : Arm) : String :=
+  s!"        {hex2 t} to Action({a.lay.kotlin}) \{ c, p, v -> {a.helper} },"
+
+/-- A `RouterEffect` class header on one line, as the V4 effects are written. -/
+structure Effect where
+  name : String
+  fields : List (String × String)
+
+def effectHeader (e : Effect) : String :=
+  s!"    class {e.name}(" ++ ", ".intercalate (e.fields.map fun (n, t) => s!"val {n}: {t}") ++ ") : RouterEffect {"
+
+def v4Swap : Effect :=
+  ⟨"V4Swap", [("parts", "V4Parts"), ("pools", "V4Pools"), ("amount", "StepValue"), ("limit", "StepValue"), ("exactIn", "Boolean")]⟩
+def v4Settle : Effect :=
+  ⟨"V4Settle", [("parts", "V4Parts"), ("currency", "StepValue"), ("amount", "StepValue"), ("payer", "StepValue")]⟩
+def v4Take : Effect :=
+  ⟨"V4Take", [("parts", "V4Parts"), ("currency", "StepValue"), ("recipient", "StepValue"), ("amount", "StepValue")]⟩
+def v4TakePortion : Effect :=
+  ⟨"V4TakePortion", [("parts", "V4Parts"), ("currency", "StepValue"), ("recipient", "StepValue"), ("bips", "StepValue")]⟩
+
+def onePoolHeader : String :=
+  "    class OnePool(val currency0: StepValue, val currency1: StepValue, val fee: StepValue, hook: StepValue, val zeroForOne: StepValue) : V4Pools {"
+def pathHeader : String := "    class Path(val currency: StepValue, val hops: List<V4Hop>, exactIn: Boolean) : V4Pools {"
+def v4HopHeader : String := "internal class V4Hop(val currency: StepValue, val fee: StepValue, val hook: StepValue)"
+def v4PartsHeader : String := "internal class V4Parts(val command: StepValue, val action: StepValue)"
+
+def kt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/V4SwapSteps.kt"
+def effects : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/RouterEffect.kt"
+
+/-- The ACTIONS map: its head, its nine arms and its closing line. -/
+def actionsBlock : String :=
+  "\n".intercalate (["    private val ACTIONS: Map<Int, Action> = mapOf("] ++ arms.map (fun (t, a) => armText t a) ++ ["    )"])
+
+def actionBlock : String := "\n".intercalate [
+  "    private fun action(parts: V4Parts, param: StepValue, call: StepCall): Step? {",
+  "        val known = ACTIONS[parts.action.peekWord().toInt()] ?: return null",
+  "        val values = param.arguments(known.layout) ?: return null",
+  "        return known.describe(call, parts, values)",
+  "    }"]
+
+def singlePoolBlock : String := "\n".intercalate [
+  "    private fun singlePool(c: StepCall, parts: V4Parts, v: List<StepValue>, exactIn: Boolean): Step? {",
+  s!"        val s = v[{structArg}].items()",
+  s!"        val ({", ".intercalate poolKeyBinds}) = s[{poolKeyPos}].items()",
+  "        if (currency0.peekAddress() >= currency1.peekAddress() || fee.peekWord() > MAX_LP_FEE) return null",
+  "        tickSpacing.exempt(tickSpacingExemption())",
+  s!"        s[{hookDataPos}].exempt(hookDataExemption())",
+  s!"        return c.apply(RouterEffect.V4Swap(parts, V4Pools.OnePool(currency0, currency1, fee, hook, zeroForOne = s[{zeroForOnePos}]), s[{amountPos}], s[{limitPos}], exactIn))",
+  "    }"]
+
+def pathBlock : String := "\n".intercalate [
+  "    private fun path(c: StepCall, parts: V4Parts, v: List<StepValue>, exactIn: Boolean): Step? {",
+  s!"        val s = v[{structArg}].items()",
+  s!"        val hops = s[{pathPos}].items().map \{ it.items() }",
+  s!"        if (hops.isEmpty() || hops.size > MAX_HOPS || hops.any \{ it[{pkFeePos}].peekWord() > MAX_LP_FEE }) return null",
+  "        hops.forEach { hop ->",
+  s!"            hop[{pkTickSpacingPos}].exempt(tickSpacingExemption())",
+  s!"            hop[{pkHookDataPos}].exempt(hookDataExemption())",
+  "        }",
+  s!"        val pools = V4Pools.Path(s[{currencyPos}], hops.map \{ V4Hop(currency = it[{pkCurrencyPos}], fee = it[{pkFeePos}], hook = it[{pkHooksPos}]) }, exactIn)",
+  s!"        return c.apply(RouterEffect.V4Swap(parts, pools, s[{amountPos}], s[{limitPos}], exactIn))",
+  "    }"]
+
+def settleBlock : String := "\n".intercalate [
+  "    private fun settle(c: StepCall, parts: V4Parts, v: List<StepValue>): Step {",
+  "        val (currency, amount, payer) = v",
+  "        // A native coin comes from the router whoever is named as payer, so the payer flag is not shown for it.",
+  "        if (currency.peekAddress() == NATIVE_COIN) payer.exempt(NATIVE_PAYER_EXEMPTION)",
+  "        return c.apply(RouterEffect.V4Settle(parts, currency, amount, payer))",
+  "    }"]
+
+def settleAllBlock : String := "\n".intercalate [
+  "    private fun settleAll(c: StepCall, parts: V4Parts, v: List<StepValue>): Step = line {",
+  "        val (currency, maximum) = v",
+  "        v4Verb(parts, \"Pay \")",
+  "        text(\"all \")",
+  "        shown(currency, Display.Symbol(c))",
+  "        text(\" the router owes\")",
+  "        if (currency.peekAddress() != NATIVE_COIN) text(\" from ${c.callerName}\")",
+  "        text(\" to \")",
+  "        uniswapV4(parts)",
+  "        if (maximum.peekWord() == MAX_UINT256) {",
+  "            shown(maximum, NO_LIMIT)",
+  "        } else {",
+  "            text(\" (at most \")",
+  "            shown(maximum, Display.Amount(c, currency))",
+  "            text(\")\")",
+  "        }",
+  "    }"]
+
+def takeLine : String :=
+  "    private fun take(c: StepCall, parts: V4Parts, v: List<StepValue>): Step = c.apply(RouterEffect.V4Take(parts, v[0], v[1], v[2]))"
+
+def takeAllBlock : String := "\n".intercalate [
+  "    private fun takeAll(c: StepCall, parts: V4Parts, v: List<StepValue>): Step = line {",
+  "        val (currency, minimum) = v",
+  "        v4Verb(parts, \"Take \")",
+  "        text(\"all \")",
+  "        shown(currency, Display.Symbol(c))",
+  "        text(\" owed to the router from \")",
+  "        uniswapV4(parts)",
+  "        text(\" to ${c.callerName}\")",
+  "        least(c, minimum, Display.Amount(c, currency))",
+  "        payees(c, V4_TAKES to c.payee(MSG_SENDER))",
+  "    }"]
+
+def takePortionBlock : String := "\n".intercalate [
+  "    private fun takePortion(c: StepCall, parts: V4Parts, v: List<StepValue>): Step? {",
+  s!"        if (v[{bipsArg}].peekWord() > BPS_DENOMINATOR) return null",
+  "        return c.apply(RouterEffect.V4TakePortion(parts, v[0], v[1], v[2]))",
+  "    }"]
+
+/-- Each file, and the Kotlin rendered from the model that it must contain exactly once outside comments, whole (`pinCheck`). -/
+def transcribed : List (String × String) :=
+  [(kt, actionsBlock), (kt, actionBlock), (kt, singlePoolBlock), (kt, pathBlock), (kt, settleBlock), (kt, settleAllBlock),
+   (kt, takeLine), (kt, takeAllBlock), (kt, takePortionBlock),
+   (effects, effectHeader v4Swap), (effects, effectHeader v4Settle), (effects, effectHeader v4Take),
+   (effects, effectHeader v4TakePortion), (effects, onePoolHeader), (effects, pathHeader), (effects, v4HopHeader),
+   (effects, v4PartsHeader)]
+
+/- Fails the check unless each Kotlin block rendered from the model above occurs exactly once outside comments, whole, as `pinCheck`
+requires. A change to any of it must change the model here, and then the theorem must still go through. -/
+#eval show IO Unit from do
+  for (file, kotlin) in transcribed do
+    match pinCheck file none kotlin (← IO.FS.readFile file) with
+    | .ok () => pure ()
+    | .error e => throw <| IO.userError s!"{e}\nwhich lean/V4SwapSteps.lean proves."
