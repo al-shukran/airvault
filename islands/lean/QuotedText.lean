@@ -3,8 +3,8 @@
 
 `quotedOrHex` (`chains/evm/signer/.../EvmTypedReview.kt`) shows a string of typed data in straight double quotes when
 `isPrintableText` accepts it, with its backslash, line breaks, tab and the U+2028 and U+2029 separators escaped
-(`printableEscaped`). Otherwise it shows `0x` and the hex text of the string's UTF-8 bytes (`utf8Hex`, which calls `toHex()`,
-that is `hexText` of `core/model/.../Review.kt`, proved in `Hex.lean`).
+(`printableEscaped`, `core/model/.../Printable.kt`). Otherwise it shows `0x` and the hex text of the string's UTF-8 bytes (`utf8Hex`,
+`core/model/.../Printable.kt`, which calls `hexText` of `core/model/.../Review.kt`, proved in `Hex.lean`).
 
 This file proves that a reader who reads the text the way it is written gets back exactly the string (`read_quoted`), or
 exactly its UTF-8 bytes (`read_hex_branch`), and that no two different strings show the same text (`quotedOrHex_injective`).
@@ -294,7 +294,7 @@ def transcribed : List (String × String) := [
 "#),
   ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmTypedReview.kt", r#"private fun quotedOrHex(text: String): String = printableEscaped(text)?.let { "\"$it\"" } ?: utf8Hex(text)
 "#),
-  ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmTypedReview.kt", r#"private fun printableEscaped(text: String): String? =
+  ("../core/model/src/main/kotlin/app/airvault/core/model/Printable.kt", r#"fun printableEscaped(text: String): String? =
     if (isPrintableText(text)) {
         text.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
             .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
@@ -302,7 +302,7 @@ def transcribed : List (String × String) := [
         null
     }
 "#),
-  ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmTypedReview.kt", r#"private fun utf8Hex(text: String): String = "0x" + text.toByteArray(StandardCharsets.UTF_8).toHex()
+  ("../core/model/src/main/kotlin/app/airvault/core/model/Printable.kt", r#"fun utf8Hex(text: String): String = "0x" + hexText(text.toByteArray(StandardCharsets.UTF_8))
 "#),
   ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmTypedReview.kt", r#"    is TypedValue.TextValue -> if (value.value.isEmpty()) "(empty)" else quotedOrHex(value.value)
 "#)]

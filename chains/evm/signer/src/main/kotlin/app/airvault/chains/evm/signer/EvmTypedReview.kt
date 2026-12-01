@@ -4,17 +4,18 @@ import app.airvault.core.model.ChainId
 import app.airvault.core.model.Danger
 import app.airvault.core.model.DisplayValue
 import app.airvault.core.model.FieldPath
+import app.airvault.core.model.NOT_PRINTABLE_NOTE
 import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.Warning
 import app.airvault.core.model.boolText
 import app.airvault.core.model.dateText
-import app.airvault.core.model.isPrintableText
+import app.airvault.core.model.printableEscaped
+import app.airvault.core.model.utf8Hex
 import app.lensly.core.registry.Amounts
 import app.lensly.core.registry.Registry
 import app.lensly.core.registry.TokenEntry
 import app.lensly.core.wallet.toHex
 import java.math.BigInteger
-import java.nio.charset.StandardCharsets
 import org.web3j.crypto.Keys
 
 /**
@@ -131,8 +132,6 @@ private fun valueText(type: String, value: TypedValue): String = when (value) {
     is TypedValue.StructValue, is TypedValue.ArrayValue -> error("the parser reads only atomic values here")
 }
 
-private const val NOT_PRINTABLE_NOTE = "Not printable"
-
 /** The note a value's row carries: a text the review shows as hex says so under its value, outside the value. */
 private fun notesOf(value: TypedValue): List<String> {
     val text = (value as? TypedValue.TextValue)?.value ?: return emptyList()
@@ -151,17 +150,6 @@ private fun quotedOrHex(text: String): String = printableEscaped(text)?.let { "\
  * show the same.
  */
 internal fun printableOrHex(text: String): String = printableEscaped(text) ?: (utf8Hex(text) + " (not printable)")
-
-/** [text] with its backslash, line break, tab and Unicode line and paragraph separators escaped, or null when a character is not printable. */
-private fun printableEscaped(text: String): String? =
-    if (isPrintableText(text)) {
-        text.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
-            .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
-    } else {
-        null
-    }
-
-private fun utf8Hex(text: String): String = "0x" + text.toByteArray(StandardCharsets.UTF_8).toHex()
 
 private fun checksumOf(bytes: ByteArray): String = Keys.toChecksumAddress("0x" + bytes.toHex())
 
