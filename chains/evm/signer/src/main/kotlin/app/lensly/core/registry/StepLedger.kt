@@ -309,8 +309,8 @@ internal enum class Default(val text: String) {
     },
 
     /**
-     * An unwrap or sweep minimum of 0, of SwapRouter02's unwrapWETH9 and sweepToken or the Universal Router's SWEEP and UNWRAP_WETH: the
-     * router sends whatever it holds, so no minimum is checked.
+     * An unwrap, sweep or take-all minimum of 0, of SwapRouter02's unwrapWETH9 and sweepToken, the Universal Router's SWEEP and UNWRAP_WETH,
+     * or the v4 TAKE_ALL: the router sends whatever it holds or is owed, so no minimum is checked.
      */
     MINIMUM_ZERO("Minimum not shown. It is 0, no minimum.") {
         override fun holds(call: StepCall, value: StepValue): Boolean = value.peekWord().signum() == 0
@@ -329,6 +329,14 @@ internal enum class Default(val text: String) {
      * nothing about the payer. A payer of true is shown as ", paid by …".
      */
     PAYER_ROUTER("Payer not shown. It is the router, which pays from the tokens it holds.") {
+        override fun holds(call: StepCall, value: StepValue): Boolean = value.peekWord().signum() == 0
+    },
+
+    /**
+     * A v4 pool's hooks address of zero, in a single-pool swap's pool key or a path's PathKey: the pool has no hook, so no code of its own
+     * runs during the swap. Any other hook is shown in the warning "A pool hook at … runs its own code during this swap".
+     */
+    NO_HOOK("Hook not shown. The pool has no hook.") {
         override fun holds(call: StepCall, value: StepValue): Boolean = value.peekWord().signum() == 0
     },
 

@@ -21,6 +21,12 @@ internal sealed interface Display {
         /** An amount of the token at the address [token] holds, which it shows by its symbol too. */
         constructor(call: StepCall, token: StepValue) : this(call, token.peekAddress(), listOf(token))
 
+        /**
+         * An amount of the pool currency [token] that a v4 swap's direction flag [side] (zeroForOne) picks from the pool's two currencies:
+         * the symbol names that currency, and so which way the pool swaps, so it shows [side] too.
+         */
+        constructor(call: StepCall, token: StepValue, side: StepValue) : this(call, token.peekAddress(), listOf(token, side))
+
         /** An amount of [token], a token the contract fixes rather than a decoded value. */
         constructor(call: StepCall, token: String) : this(call, token, emptyList())
 

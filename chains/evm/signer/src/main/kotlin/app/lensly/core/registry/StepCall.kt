@@ -378,7 +378,8 @@ internal class StepCall(
         is RouterEffect.V4Swap -> {
             // A native input is paid from the ETH the router holds: an exact input spends its amount, and any other swap spends some of it.
             if (effect.tokenIn == NATIVE_COIN) {
-                if (effect.exactIn && effect.amount.signum() != 0) spendFromRouter(NATIVE_COIN, effect.amount) else spendUnknownFromRouter(NATIVE_COIN)
+                val amount = effect.amount.peekWord()
+                if (effect.exactIn && amount.signum() != 0) spendFromRouter(NATIVE_COIN, amount) else spendUnknownFromRouter(NATIVE_COIN)
             }
             effect.line(this)
         }
@@ -389,21 +390,23 @@ internal class StepCall(
          */
         is RouterEffect.V4Settle -> {
             // A native coin comes from the router whoever is named as payer. The swap that owes it has already spent its stated amount.
-            if (effect.currency == NATIVE_COIN) {
-                if (effect.amount == CONTRACT_BALANCE) emptyRouterOf(effect.currency)
+            val currency = effect.currency.peekAddress()
+            val amount = effect.amount.peekWord()
+            if (currency == NATIVE_COIN) {
+                if (amount == CONTRACT_BALANCE) emptyRouterOf(currency)
             } else if (!effect.payerIsUser) {
-                spendOrEmpty(effect.currency, effect.amount)
+                spendOrEmpty(currency, amount)
             }
             effect.line(this)
         }
         /** v4-periphery src/V4Router.sol:68-71, src/base/DeltaResolver.sol:27-30 and :90-96, src/base/BaseActionsRouter.sol:60-69 (recipient flags). */
         is RouterEffect.V4Take -> {
-            keepInRouter(effect.currency, effect.recipient)
+            keepInRouter(effect.currency.peekAddress(), effect.recipient.peekAddress())
             effect.line(this)
         }
         /** v4-periphery src/V4Router.sol:72-75, src/base/DeltaResolver.sol:27-30, src/base/BaseActionsRouter.sol:60-69 (recipient flags). */
         is RouterEffect.V4TakePortion -> {
-            keepInRouter(effect.currency, effect.recipient)
+            keepInRouter(effect.currency.peekAddress(), effect.recipient.peekAddress())
             effect.line(this)
         }
     }
