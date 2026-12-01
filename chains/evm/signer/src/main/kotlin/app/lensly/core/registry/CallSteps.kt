@@ -34,6 +34,9 @@ class CallSteps internal constructor(internal val step: Step) {
      */
     val unreadCommands: List<String> = leaves.filterIsInstance<Step.Line>().flatMap { it.unreadCommands }
 
+    /** The decoded values the lines show, which the call's ledger counts as read (FS-660 property 2). */
+    internal val shown: List<StepValue> = leaves.filterIsInstance<Step.Line>().flatMap { it.shown }
+
     companion object {
         /** The lines and unread actions of [step], in order: a batch is its items' leaves. */
         private fun leavesOf(step: Step): List<Step> = if (step is Step.Batch) step.items.flatMap(::leavesOf) else listOf(step)
@@ -108,7 +111,7 @@ class ShownSteps private constructor(steps: CallSteps, unshown: List<String>, de
 
     companion object {
         /** The unreadable line and no steps: what a call shows when Lensly cannot read it. */
-        val UNREADABLE = ShownSteps(CallSteps(Step.Line(UNREADABLE_CALL)), emptyList(), described = false, leavesInRouter = false)
+        val UNREADABLE = ShownSteps(CallSteps(line { text(UNREADABLE_CALL) }), emptyList(), described = false, leavesInRouter = false)
 
         /**
          * The steps a describer produced for [call], or [UNREADABLE] when no describer did ([steps] is null), the island's step check answers
@@ -121,6 +124,7 @@ class ShownSteps private constructor(steps: CallSteps, unshown: List<String>, de
                 lineCount = steps?.lines?.size ?: 0,
                 // An unread command is one warning for the island, even though the review shows it apart from [CallSteps.warnings].
                 warningCount = steps?.let { it.warnings.size + it.unreadCommands.size } ?: 0,
+                shown = steps?.shown.orEmpty(),
             )
             val report = call.router.report(NATIVE_COIN)
             val refused = (report and (RouterLog.OVERFLOW or RouterLog.MALFORMED)) != 0

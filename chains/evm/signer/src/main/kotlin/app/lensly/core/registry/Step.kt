@@ -8,8 +8,9 @@ package app.lensly.core.registry
  *
  * The pattern a describer follows (ProtocolSteps' Lido `requestWithdrawals` is the worked example):
  * - a describer returns `Step?`, `null` when its selector does not match, and [CallSteps.describe] wraps it with `?.let(::CallSteps)`;
- * - one action: `return Step.Line(text, warnings)`, or `call.steps(text, ...)`, `call.paying(...)` and `call.payingAddress(...)`,
- *   which return a [Line] with the warnings and address rows of the accounts it pays;
+ * - one action: `return line { text("Wrap "); shown(amount, Display.Wrapped(call)) }`, or `call.steps(...) { ... }`, `call.paying(...)`
+ *   and `call.payingAddress(...)`, which add the warnings and address rows of the accounts it pays. A decoded value that only decides the
+ *   wording is read with a non-marking `peek` accessor of [StepValue], and a value the line shows is written by [Line.Builder.shown];
  * - an action Lensly cannot read: `Step.Unread(listOf(warning))`;
  * - a batch: `Step.Batch.each(items) { index, item -> stepOf(item) }`, with a call-level warning carried by the line of item 0, and an
  *   empty list shown as its own [Line] (such as "No commands: the router does nothing") rather than as an empty batch.
@@ -17,9 +18,61 @@ package app.lensly.core.registry
  * [CallSteps] flattens the tree in order into the lines, warnings, address rows and unread commands the review shows.
  */
 internal sealed interface Step {
-    /** One action Lensly reads: exactly one line. */
-    class Line(val text: String, val warnings: List<String> = emptyList(), val addresses: List<String> = emptyList(),
-               val unreadCommands: List<String> = emptyList()) : Step
+    /**
+     * One action Lensly reads: exactly one line. Only [line] makes one, through a [Builder], so the decoded values a line holds in [shown]
+     * are exactly those [Builder.shown] wrote into its [text] (FS-660 property 2, read means shown).
+     */
+    class Line private constructor(
+        val text: String,
+        val warnings: List<String>,
+        val addresses: List<String>,
+        val unreadCommands: List<String>,
+        /** The decoded values whose text this line shows. The call's ledger counts a value as read when a line of its steps holds it. */
+        internal val shown: List<StepValue>,
+    ) : Step {
+        /** This line with [note] after its text, such as the allow-revert note of a router command. It shows the same values. */
+        fun noted(note: String): Line = Line(text + note, warnings, addresses, unreadCommands, shown)
+
+        /**
+         * The line under construction in [line]. [text] adds words that show no decoded value, and [shown] adds the text of one value,
+         * written by a named [Display], and records that value in the line: the only way a value enters [Line.shown].
+         */
+        class Builder internal constructor() {
+            private val text = StringBuilder()
+            private val warnings = ArrayList<String>()
+            private val addresses = ArrayList<String>()
+            private val unreadCommands = ArrayList<String>()
+            private val shown = ArrayList<StepValue>()
+
+            /** Adds [words] to the line's text. */
+            fun text(words: String) {
+                text.append(words)
+            }
+
+            /** Adds the text [display] writes for [value] to the line's text, and records [value] and the values it also shows as shown. */
+            fun shown(value: StepValue, display: Display) {
+                text.append(display.text(value))
+                shown += value
+                shown += display.alsoShown
+            }
+
+            fun warning(warning: String) {
+                warnings += warning
+            }
+
+            /** An account the action pays or credits, which the review shows as an address row. */
+            fun addressRow(address: String) {
+                addresses += address
+            }
+
+            /** A router command Lensly does not read, as its 0x hex (see [CallSteps.unreadCommands]). */
+            fun unreadCommand(command: String) {
+                unreadCommands += command
+            }
+
+            internal fun toLine(): Line = Line(text.toString(), warnings.toList(), addresses.toList(), unreadCommands.toList(), shown.toList())
+        }
+    }
 
     /** One action Lensly cannot read: its warnings (at least one, checked in init) and no line. */
     class Unread(val warnings: List<String>) : Step {
@@ -38,3 +91,6 @@ internal sealed interface Step {
         }
     }
 }
+
+/** The one [Step.Line] that [write] writes: the only way to make a line. */
+internal fun line(write: Step.Line.Builder.() -> Unit): Step.Line = Step.Line.Builder().apply(write).toLine()

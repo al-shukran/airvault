@@ -9,11 +9,15 @@ import java.math.BigInteger
 /** The [StepValue.id] of an array or tuple, which is not a ledger value. */
 private const val NOT_A_VALUE = -1
 
+/** Why the marking accessors of [StepLedger.Value] and [StepCall] are deprecated (FS-660 property 2, read means shown). */
+internal const val MARKS = "Marks the value read though no line shows it. Read it with peek and show it with Step.Line.Builder.shown."
+
 /**
  * The values a call decodes into, and which of them its steps read (FS-660). Each word or bytes value is a ledger value, numbered in decode
- * order. A step that reads it through [StepValue] marks it read, and a value that no step reads is exempt only with a stated reason. An array
- * or tuple is not a value of its own: a step reads it through [StepValue.items], and the values in it count as they are read. [verdict]
- * asks the island whether the steps of the call may be shown.
+ * order. A value counts as read when a line of the steps shows it ([Step.Line.shown]), or, until every describer builds its lines that way,
+ * when a step reads it through a deprecated marking accessor of [StepValue]. A value that no step reads is exempt only with a stated reason.
+ * An array or tuple is not a value of its own: a step reads it through [StepValue.items], and the values in it count as they are read.
+ * [verdict] asks the island whether the steps of the call may be shown.
  *
  * One ledger belongs to one approved call and is shared by the calls inside it, as the router log of [StepCall] is.
  */
@@ -40,11 +44,12 @@ internal class StepLedger {
 
     /**
      * The island's answer for the steps of a call: 0 when they may be shown. [described] says whether a describer produced them, and
-     * [lineCount] and [warningCount] are the numbers of their lines and warnings. See islands/src/steps.rs for the rule.
+     * [lineCount] and [warningCount] are the numbers of their lines and warnings, and [shown] the values their lines show. See
+     * islands/src/steps.rs for the rule.
      */
-    fun verdict(described: Boolean, lineCount: Int, warningCount: Int): Int = Islands.stepsCheck(
+    fun verdict(described: Boolean, lineCount: Int, warningCount: Int, shown: List<StepValue> = emptyList()): Int = Islands.stepsCheck(
         decoded = leaves.map { it.id }.toIntArray(),
-        consumed = leaves.filter { it.isRead }.map { it.id }.toIntArray(),
+        consumed = shown.toHashSet().let { inLines -> leaves.filter { it.isRead || it in inLines } }.map { it.id }.toIntArray(),
         exempt = leaves.filter { it.exemption != null }.map { it.id }.toIntArray(),
         lineCount = lineCount,
         warningCount = warningCount,
@@ -77,8 +82,10 @@ internal class StepLedger {
     private fun add(value: Value): Int = leaves.size.also { leaves += value }
 
     /**
-     * One decoded value that a step reads, from a [StepLedger]. A word or bytes value is read through [word], [address], [bool], [hex] or
-     * [bytes], and each marks it read. An array or tuple is read through [items], which marks nothing: each value in it is read on its own.
+     * One decoded value that a step reads, from a [StepLedger]. A word or bytes value is read through [peekWord], [peekAddress], [peekBool]
+     * or [peekBytes], which mark nothing, and it counts as read when a line shows it ([Step.Line.Builder.shown]). The deprecated [word],
+     * [address], [bool], [hex] and [bytes] mark it read without showing it; they stay until every describer builds its lines with [line].
+     * An array or tuple is read through [items], which marks nothing: each value in it is read on its own.
      *
      * A value registers itself in [ledger] when it is made, so no step value exists that a ledger does not hold (FS-660 property 2,
      * COMPILED): a word or bytes value takes the next id of [ledger], and an array or tuple makes a value of each of its items, in decode
@@ -101,7 +108,7 @@ internal class StepLedger {
             is AbiValue.Word, is AbiValue.Dynamic -> ledger.add(this)
         }
 
-        /** Whether a step has read this value. */
+        /** Whether a step has read this value through a deprecated marking accessor. */
         var isRead: Boolean = false
             private set
 
@@ -109,18 +116,37 @@ internal class StepLedger {
         var exemption: Exemption? = null
             private set
 
-        fun word(): BigInteger = BigInteger(hex(), 16)
+        /** A word, for a decision or a [Display]. Reading it marks nothing: only a line that shows the value counts it as read. */
+        fun peekWord(): BigInteger = BigInteger(peekHex(), 16)
+
+        /** A word as an address, in lowercase 0x form, without marking it read (see [peekWord]). */
+        fun peekAddress(): String = "0x" + peekHex().takeLast(ADDRESS_HEX)
+
+        /** A word as a flag, true for 1, without marking it read (see [peekWord]). */
+        fun peekBool(): Boolean = peekWord() == BigInteger.ONE
+
+        /** The bytes of a bytes value, without marking it read (see [peekWord]). */
+        fun peekBytes(): ByteArray = checkNotNull(hexBytesOrNull((value as AbiValue.Dynamic).hex)) { "not bytes" }
+
+        private fun peekHex(): String = (value as AbiValue.Word).hex
+
+        @Deprecated(MARKS, ReplaceWith("peekWord()"))
+        fun word(): BigInteger = peekWord().also { isRead = true }
 
         /** A word read as an address, in lowercase 0x form. */
-        fun address(): String = "0x" + hex().takeLast(ADDRESS_HEX)
+        @Deprecated(MARKS, ReplaceWith("peekAddress()"))
+        fun address(): String = peekAddress().also { isRead = true }
 
         /** A word as its 64 hex digits. */
-        fun hex(): String = (value as AbiValue.Word).hex.also { isRead = true }
+        @Deprecated(MARKS)
+        fun hex(): String = peekHex().also { isRead = true }
 
-        fun bool(): Boolean = word() == BigInteger.ONE
+        @Deprecated(MARKS, ReplaceWith("peekBool()"))
+        fun bool(): Boolean = peekBool().also { isRead = true }
 
         /** The bytes of a bytes value. */
-        fun bytes(): ByteArray = checkNotNull(hexBytesOrNull((value as AbiValue.Dynamic).hex)) { "not bytes" }.also { isRead = true }
+        @Deprecated(MARKS, ReplaceWith("peekBytes()"))
+        fun bytes(): ByteArray = peekBytes().also { isRead = true }
 
         /** The fields of a tuple, or the items of an array. Reading them marks nothing: each value they hold is read on its own. */
         fun items(): List<Value> {

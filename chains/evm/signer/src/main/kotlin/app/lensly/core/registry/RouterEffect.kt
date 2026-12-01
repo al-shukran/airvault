@@ -227,7 +227,10 @@ internal sealed interface RouterEffect {
                 val buy = if (amount.signum() == 0) "all ${c.symbolOf(tokenOut)} the router owes" else "exactly ${c.amount(amount, tokenOut)}"
                 "Swap up to ${c.amount(limit, tokenIn)} for $buy"
             }
-            return Step.Line("$sentence ${viaV4(c, route)}", hookWarnings(hooks))
+            return line {
+                text("$sentence ${viaV4(c, route)}")
+                hookWarnings(hooks).forEach { warning(it) }
+            }
         }
     }
 
@@ -248,7 +251,7 @@ internal sealed interface RouterEffect {
                 payerIsUser -> " from ${c.callerName}"
                 else -> " from the router"
             }
-            return Step.Line("Pay $what$payer to $UNISWAP_V4")
+            return line { text("Pay $what$payer to $UNISWAP_V4") }
         }
     }
 
@@ -310,8 +313,12 @@ private fun feeText(c: StepCall, fee: RouterFee?): String =
     fee?.let { ", less a ${percentOf(it.bips)} fee for ${c.who(it.recipient)}" }.orEmpty()
 
 /** The step of a call that pays [recipient] and any [fee] recipient. The router takes a given address as it is: no flag is mapped. */
-private fun payout(c: StepCall, line: String, what: String, recipient: String?, fee: RouterFee?): Step.Line {
-    val main = if (recipient == null) c.paying(line, what, MSG_SENDER) else c.payingAddress(line, what, recipient)
-    val fees = fee?.let { c.payingAddress(line, "pays the fee to", it.recipient) } ?: return main
-    return Step.Line(main.text, main.warnings + fees.warnings, (main.addresses + fees.addresses).distinct())
+private fun payout(c: StepCall, sentence: String, what: String, recipient: String?, fee: RouterFee?): Step.Line {
+    val main = if (recipient == null) c.paying(sentence, what, MSG_SENDER) else c.payingAddress(sentence, what, recipient)
+    val fees = fee?.let { c.payingAddress(sentence, "pays the fee to", it.recipient) } ?: return main
+    return line {
+        text(sentence)
+        (main.warnings + fees.warnings).forEach { warning(it) }
+        (main.addresses + fees.addresses).distinct().forEach { addressRow(it) }
+    }
 }

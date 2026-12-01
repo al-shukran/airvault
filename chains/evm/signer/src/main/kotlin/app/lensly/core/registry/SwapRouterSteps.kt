@@ -106,7 +106,7 @@ internal object SwapRouterSteps {
 
     /** The steps of a multicall's [items], which are its calls in order: one step per call, and an empty multicall as its own line. */
     private fun multicall(call: StepCall, items: List<StepValue>): Step {
-        if (items.isEmpty()) return Step.Line("No calls: the router does nothing")
+        if (items.isEmpty()) return line { text("No calls: the router does nothing") }
         return Step.Batch.each(items) { _, item -> callStep(call, item.bytes()) }
     }
 
@@ -125,15 +125,15 @@ internal object SwapRouterSteps {
     private fun decode(input: ByteArray, layout: List<WhitelistParam>): List<DecodedParam>? =
         (AbiDecoder.decode(input, layout) as? CallDecode.Ok)?.params
 
-    private fun unknown(selector: String, input: ByteArray): Step = Step.Line(
-        "Unknown router call $selector: raw input 0x${input.toHex()}",
-        listOf("Lensly cannot read router call $selector in this multicall. Its raw input is under Details."),
-    )
+    private fun unknown(selector: String, input: ByteArray): Step = line {
+        text("Unknown router call $selector: raw input 0x${input.toHex()}")
+        warning("Lensly cannot read router call $selector in this multicall. Its raw input is under Details.")
+    }
 
-    private fun unreadable(selector: String, input: ByteArray): Step = Step.Line(
-        "Router call $selector could not be read: raw input 0x${input.toHex()}",
-        listOf("Lensly cannot read the input of router call $selector. Its raw input is under Details."),
-    )
+    private fun unreadable(selector: String, input: ByteArray): Step = line {
+        text("Router call $selector could not be read: raw input 0x${input.toHex()}")
+        warning("Lensly cannot read the input of router call $selector. Its raw input is under Details.")
+    }
 
     /** A swap through one pool: the struct is (tokenIn, tokenOut, fee, recipient, amount, limit, sqrtPriceLimitX96). */
     private fun singlePool(c: StepCall, exactIn: Boolean): Step? {
