@@ -71,8 +71,9 @@ internal sealed interface Step {
              * Adds the warning [write] makes of the one text [display] writes for each of [values], such as the hook that several pools of a
              * swap share, and records [values] and the values the display also shows as shown: a warning is a row of this step, which the
              * owner sees with its line. The values must all have that text, and the warning must hold it, so the warning shows each of them.
+             * [display] is [Display.Identifying], so values of one text are one value, and the text tells it apart from every other value.
              */
-            fun warningShowing(values: List<StepValue>, display: Display, write: (String) -> String) {
+            fun warningShowing(values: List<StepValue>, display: Display.Identifying, write: (String) -> String) {
                 val text = display.text(values.first())
                 require(values.all { display.text(it) == text }) { "one warning shows values of one text" }
                 val warning = write(text)

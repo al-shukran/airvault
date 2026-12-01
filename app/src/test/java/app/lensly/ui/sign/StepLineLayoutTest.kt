@@ -3,6 +3,7 @@ package app.lensly.ui.sign
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -20,6 +21,7 @@ import app.airvault.core.model.DisplayValue
 import app.airvault.core.model.Review
 import app.airvault.core.model.SectionStyle
 import app.airvault.core.model.text
+import app.lensly.ui.components.BannerTone
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.screenshot.EvmReviewScreen
 import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
@@ -69,9 +71,44 @@ class StepLineLayoutTest {
     fun onlyTheGroupsOfAnAddressAreJoined() {
         val nb = NO_BREAK_SPACE
         assertEquals("Pay 0x1593${nb}D398${nb}…${nb}3eA2${nb}5343 now", keepAddressesWhole("Pay 0x1593 D398 … 3eA2 5343 now"))
+        // An address in full is wider than a line, so it keeps its plain spaces and wraps between its groups.
         val whole = "0x1111 2222 3333 4444 5555 6666 7777 8888 9999 aaaa"
-        assertEquals(whole.replace(' ', nb) + " beef", keepAddressesWhole("$whole beef"))
+        assertEquals("$whole beef", keepAddressesWhole("$whole beef"))
         assertEquals("Unknown bulker action 0x1234 56789: raw", keepAddressesWhole("Unknown bulker action 0x1234 56789: raw"))
+    }
+
+    @Test
+    fun aWarningShowsAnAddressInFullInMonoAndWrapsItOnlyBetweenGroups() {
+        val warning = "A pool hook at $HOOK runs its own code during this swap, so the amounts can differ from those shown."
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(DENSITY)) {
+                LumenTheme {
+                    // Narrower than the address, so the address itself must wrap.
+                    Box(Modifier.requiredWidth(200.dp).background(MaterialTheme.colorScheme.background)) {
+                        RiskBanner(listOf(RiskItem(warning, BannerTone.Warning)))
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        val layout = layoutOf(warning)
+        val shown = layout.layoutInput.text
+        val address = shown.text.indexOf(HOOK).let { it until it + HOOK.length }
+        assertTrue(address.first >= 0, "the warning shows the hook in full")
+        assertTrue(layout.getLineForOffset(address.last) > layout.getLineForOffset(address.first), "the address wraps")
+        (0 until layout.lineCount).forEach { line ->
+            val start = maxOf(layout.getLineStart(line), address.first)
+            val end = minOf(layout.getLineEnd(line), address.last + 1)
+            if (start < end) {
+                shown.text.substring(start, end).trim().split(' ').forEach { group ->
+                    assertTrue(GROUP.matches(group), "line ${line + 1} of the warning breaks inside the group \"$group\"")
+                }
+            }
+        }
+        assertTrue(
+            shown.spanStyles.any { it.start == address.first && it.end == address.last + 1 && it.item.fontFamily != null },
+            "the address is in the mono face",
+        )
     }
 
     private fun assertAddressesStayWhole(review: Review, expectRecipient: Boolean) {
@@ -160,5 +197,8 @@ class StepLineLayoutTest {
         val ADDRESS = Regex("0x[0-9A-Fa-f]{4}([ \u00A0][0-9A-Fa-f]{4}|[ \u00A0]…)+")
         val GROUP = Regex("(0x)?[0-9A-Fa-f]{4}")
         const val NO_BREAK_SPACE = '\u00A0'
+
+        /** A v4 pool hook in full, as its warning shows it. */
+        const val HOOK = "0x3Dc1 0d9E 655b DEc1 00EC 4C3D 5066 639d dc27 a145"
     }
 }

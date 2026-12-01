@@ -415,7 +415,7 @@ class ProtocolStepsTest {
             ),
         )
 
-        assertEquals(listOf("Stake 3 ETH with Lido for stETH (referral 0x11d0 0000 … 0000 11d0)"), steps.lines)
+        assertEquals(listOf("Stake 3 ETH with Lido for stETH (referral 0x11d0 0000 0000 0000 0000 0000 0000 0000 0000 11d0)"), steps.lines)
     }
 
     @Test
