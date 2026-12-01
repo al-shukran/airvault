@@ -50,7 +50,7 @@ private val MULTICALL_PARAMS = listOf(WhitelistParam("data", "bytes[]"))
 private val DEADLINE_PARAMS = listOf(WhitelistParam("deadline", "uint256"), WhitelistParam("data", "bytes[]"))
 
 /** The steps of the real [calldata] sent to the SwapRouter02 by [from], decoded with [params] as the sandbox decodes an approved call. */
-private fun stepsOf(calldata: String, selector: String, signature: String, params: List<WhitelistParam>, from: String): CallSteps? {
+private fun stepsOf(calldata: String, selector: String, signature: String, params: List<WhitelistParam>, from: String): ShownSteps? {
     val decoded = (AbiDecoder.decode(Numeric.hexStringToByteArray(calldata), params) as CallDecode.Ok).params
     return CallSteps.describe(STEP_REGISTRY, 1, SWAP_ROUTER, selector, signature, from, BigInteger.ZERO, decoded)
 }
@@ -289,7 +289,7 @@ class SwapRouterStepsTest {
     @Test
     fun theRecipientFlagsNameTheSignerAndTheRouter() {
         // V3SwapRouter.sol reads address(1) as the signer and address(2) as the router, so the steps name them that way.
-        fun steps(recipient: String): CallSteps? = CallSteps.describe(
+        fun steps(recipient: String): ShownSteps? = CallSteps.describe(
             STEP_REGISTRY,
             1,
             SWAP_ROUTER,
@@ -323,7 +323,7 @@ class SwapRouterStepsTest {
         // A lookalike of the signer: the same first and last four hex characters.
         val lookalike = "0x7546" + "00000000000000000000000000000000" + "0ecf"
         val multicall3 = "0xca11bde05977b3631167028862be2a173976ca11"
-        fun steps(recipient: String, caller: String = SENDER_EXACT_INPUT_SINGLE): CallSteps = assertNotNull(
+        fun steps(recipient: String, caller: String = SENDER_EXACT_INPUT_SINGLE): ShownSteps = assertNotNull(
             CallSteps.describe(
                 STEP_REGISTRY,
                 1,
@@ -479,10 +479,10 @@ class SwapRouterStepsTest {
         item("0xdf2ab5bb", abiAddressWord(token), abiWord(BigInteger.ZERO), abiAddressWord(recipient))
 
     /** The steps of a multicall of [items], sent by the signer. */
-    private fun multicallOf(vararg items: ByteArray): CallSteps = multicallWith(BigInteger.ZERO, *items)
+    private fun multicallOf(vararg items: ByteArray): ShownSteps = multicallWith(BigInteger.ZERO, *items)
 
     /** The steps of a multicall of [items], sent by the signer with [value] ETH. */
-    private fun multicallWith(value: BigInteger, vararg items: ByteArray): CallSteps = assertNotNull(
+    private fun multicallWith(value: BigInteger, vararg items: ByteArray): ShownSteps = assertNotNull(
         CallSteps.describe(
             STEP_REGISTRY,
             1,

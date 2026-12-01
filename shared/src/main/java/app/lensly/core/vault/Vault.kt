@@ -374,7 +374,7 @@ class Vault constructor(
                     eraseLocked()
                     return@withLock null
                 }
-                openSessionLocked(vaultKey, side, finishPromotion = false)
+                openSessionLocked(OpenGate.KeyOnly(vaultKey, side), finishPromotion = false)
             }
         }
 
@@ -639,7 +639,7 @@ class Vault constructor(
             try {
                 // Only [promote] lets a decoy slot through the check. Its vault becomes the vault, on the side it already has.
                 if (VaultRole.isDecoy(opened.role) && !promoteLocked(opened)) return UnlockResult.Rejected
-                val session = openSessionLocked(opened.vaultKey, VaultRole.sideOf(opened.role), finishPromotion = promote)
+                val session = openSessionLocked(OpenGate.Password(opened), finishPromotion = promote)
                     ?: return UnlockResult.Erased
                 return UnlockResult.Unlocked(session)
             } finally {
@@ -794,12 +794,33 @@ class Vault constructor(
     }
 
     /**
-     * The session of the vault under [vaultKey], on [side]. The session takes its own copy of the key. The steps that bring the files to
+     * What opens a session: the Vault Key and side of a biometric unlock, or the slot that a right password opened. Only [openSessionLocked]
+     * takes one. A password opens a session only through an [OpenedSlot], which holds the [FailureChecked] token of a try that is counted and
+     * saved (FS-655). [KeyOnly] is built in one place, [unlockWithVaultKey], as `scripts/ci/check-unlock-stretch.sh` checks.
+     */
+    private sealed interface OpenGate {
+        val vaultKey: ByteArray
+        val side: Int
+
+        /** The Vault Key of a biometric unlock, and the side it was made on (see [unlockWithVaultKey]). */
+        class KeyOnly(override val vaultKey: ByteArray, override val side: Int) : OpenGate
+
+        /** The slot that a right password opened (see [unlockLocked]). */
+        class Password(val opened: OpenedSlot) : OpenGate {
+            override val vaultKey: ByteArray = opened.vaultKey
+            override val side: Int = VaultRole.sideOf(opened.role)
+        }
+    }
+
+    /**
+     * The session of the vault that [gate] opens. The session takes its own copy of the key. The steps that bring the files to
      * the layout run here, and a step that fails is run again by the next unlock. Only an [unlock] ([finishPromotion]) finishes the cleanup
      * of a promotion: a password check, or a biometric unlock, opens a session that touches nothing of the kind. A claim that fails at any
      * step, or whose mark cannot be written, is not run again: the vault is erased and null is returned (see [markClaimed]).
      */
-    private fun openSessionLocked(vaultKey: ByteArray, side: Int, finishPromotion: Boolean): VaultSession? {
+    private fun openSessionLocked(gate: OpenGate, finishPromotion: Boolean): VaultSession? {
+        val vaultKey = gate.vaultKey
+        val side = gate.side
         val session = VaultSession(layout, keys, vaultKey.copyOf(), side = side, pad = WalletPad(layout, keys, vaultKey, side))
         var unmarked = false
         // Null when the marker cannot be read, and then the marker is left as it is.
@@ -1071,14 +1092,19 @@ class Vault constructor(
         data object Erased : Checked
     }
 
-    /** A password that opened one slot: its Vault Key and role (see [VaultRole]), and the software key. The caller closes it. */
+    /**
+     * A password that opened one slot: its Vault Key and role (see [VaultRole]), and the software key. The caller closes it. The [token] of
+     * the check is what lets it open, so a slot opens only after the try is counted and saved.
+     */
     private class OpenedSlot(
+        token: FailureChecked,
         val softKey: ByteArray,
         val vaultKey: ByteArray,
         val role: Byte,
-        val store: FailureStore,
         val state: FailureState,
     ) {
+        val store: FailureStore = token.store
+
         /** Zeroes the keys this slot holds. */
         fun close() {
             Arrays.fill(softKey, 0)
@@ -1089,7 +1115,7 @@ class Vault constructor(
     /**
      * The proof that the saved state was checked (see [checkFailureStateLocked]): the header and the key file verify, no erase is due, and the
      * try is counted and saved. The password is stretched only with one ([unlockSoftKey]), so no unlock stretch can come before the count is
-     * saved (FS-655). The constructor is private to this class, so [of] is the only way to make one, and [checkFailureStateLocked] is its only
+     * saved (FS-655). The constructor is private to this class, so [count] is the only way to make one, and [checkFailureStateLocked] is its only
      * caller.
      */
     private class FailureChecked private constructor(
@@ -1099,9 +1125,14 @@ class Vault constructor(
         val counted: FailureState,
     ) {
         companion object {
-            /** Makes the token. Only [checkFailureStateLocked] calls it, after the count is saved. */
-            fun of(header: VaultHeader, contents: VaultKeyFile.Contents, store: FailureStore, counted: FailureState): FailureChecked =
-                FailureChecked(header, contents, store, counted)
+            /** Counts the try, saves the count and makes the token. Only [checkFailureStateLocked] calls it. */
+            fun count(
+                header: VaultHeader,
+                contents: VaultKeyFile.Contents,
+                store: FailureStore,
+                state: FailureState,
+                clock: Clock,
+            ): FailureChecked = FailureChecked(header, contents, store, store.recordFailure(state, clock))
         }
     }
 
@@ -1203,7 +1234,7 @@ class Vault constructor(
             }
             val success = if (VaultRole.isDecoy(role)) counted else store.recordSuccess(counted, clock)
             handedKey = softKey
-            return Checked.Opened(OpenedSlot(softKey, vaultKey, role, store, success))
+            return Checked.Opened(OpenedSlot(token, softKey, vaultKey, role, success))
         } catch (e: VaultKeyInvalidatedException) {
             // A key that is gone for good, whichever step finds it, leaves a vault that no password opens.
             eraseLocked()
@@ -1258,14 +1289,14 @@ class Vault constructor(
         if (check.blocked) return FailureCheck.Refused(header)
         // The try is counted before the KDF and the verdict, so a try that a restart or an error cuts short still counts (FailureDelay
         // threat 15). A count that cannot be saved gives no verdict: the password is not checked, and the try is refused (threat 11).
-        val counted = try {
-            store.recordFailure(check.state, clock)
+        val token = try {
+            FailureChecked.count(header, contents, store, check.state, clock)
         } catch (e: VaultException) {
             return FailureCheck.Refused(header)
         } catch (e: IOException) {
             return FailureCheck.Refused(header)
         }
-        return FailureCheck.Counted(FailureChecked.of(header, contents, store, counted))
+        return FailureCheck.Counted(token)
     }
 
     /** The wrong try that [counted] holds: the owner's last allowed one erases the vault, and any other is refused. */

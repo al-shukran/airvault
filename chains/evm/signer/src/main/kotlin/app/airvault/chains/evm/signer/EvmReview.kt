@@ -26,6 +26,7 @@ import app.lensly.core.parse.ParserLimits
 import app.lensly.core.registry.AbiRows
 import app.lensly.core.registry.Amounts
 import app.lensly.core.registry.CallSteps
+import app.lensly.core.registry.ShownSteps
 import app.lensly.core.registry.DenylistEntry
 import app.lensly.core.registry.DenylistSeverity
 import app.lensly.core.registry.FeeModel
@@ -987,7 +988,7 @@ private sealed interface Gap {
         val meaning: String,
         val params: List<ParamRow>,
         val proxy: ProxyBinding?,
-        val steps: CallSteps,
+        val steps: ShownSteps,
     ) : Gap
 
     class Unknown(val selector: String) : Gap

@@ -5,9 +5,9 @@ import java.nio.file.Files
 
 /**
  * The Rust islands in islands/ (crate `airvault-islands`), called through hand-written JNI. Each island holds one decision that Kani
- * proves, in its own file under islands/src/ (fee.rs, solana_fee.rs, transport.rs, vault.rs, scope.rs, steps.rs and coverage.rs).
- * This object only passes the inputs across and reads the answer back. The native library is packaged by each app's build, and the
- * JVM unit tests load the host build.
+ * proves, in its own file under islands/src/ (fee.rs, solana_fee.rs, solana_offchain.rs, transport.rs, vault.rs, scope.rs, steps.rs and
+ * coverage.rs). This object only passes the inputs across and reads the answer back. The native library is packaged by each app's
+ * build, and the JVM unit tests load the host build.
  */
 object Islands {
     /** Bit 0 of [btcFeeWarnings]: the fee rate is above the limit. */
@@ -36,6 +36,15 @@ object Islands {
 
     /** Bit 2 of [acceptResponse]: the signer is not the paired account. */
     const val NOT_PAIRED_ACCOUNT = 4
+
+    /** Bit 0 of [solanaOffchainSigners]: the first signer is not this account. */
+    const val OFFCHAIN_NOT_FIRST = 1
+
+    /** Bit 1 of [solanaOffchainSigners]: this account is named after the first position. */
+    const val OFFCHAIN_NAMED_LATER = 2
+
+    /** Bit 2 of [solanaOffchainSigners]: no signer is this account. */
+    const val OFFCHAIN_NOT_NAMED = 4
 
     /** The answer of [beforePassword] and [afterWrongTry] that lets the attempt go on. */
     const val PROCEED = 0
@@ -244,6 +253,15 @@ object Islands {
     /** The most a Solana transaction can cost in fees: the base fee plus the priority fee, capped at u64 (islands/src/solana_fee.rs). */
     @JvmStatic
     external fun solanaMaxFee(signatures: Long, lamportsPerSignature: Long, units: Long, microLamportsPerUnit: Long): Long
+
+    /**
+     * Whether a Solana off-chain message may be signed by the account whose public key is [account]: [ACCEPT], or the reasons
+     * [OFFCHAIN_NOT_FIRST], [OFFCHAIN_NAMED_LATER] and [OFFCHAIN_NOT_NAMED]. [signers] holds the message's 32-byte signer keys, in its
+     * order, back to back. It is accepted only when this account is the first signer and no later one. The rule is in
+     * islands/src/solana_offchain.rs.
+     */
+    @JvmStatic
+    external fun solanaOffchainSigners(account: ByteArray, signers: ByteArray): Int
 
     /**
      * The number of fields a review leaves unaccounted for: each id in [decoded] that is in neither [shown] nor [excluded], counted once.
