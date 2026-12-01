@@ -1,5 +1,6 @@
 package app.lensly.core.registry
 
+import app.lensly.core.wallet.toHex
 import java.math.BigInteger
 
 /**
@@ -67,6 +68,22 @@ internal sealed interface Display {
         }
 
         override fun text(value: StepValue): String = requireNotNull(texts[value.peekWord()]) { "no wording for this value" }
+    }
+
+    /** A bytes value as 0x and its lowercase hex, such as the raw input of an action Lensly cannot read. */
+    object Hex : Display {
+        override fun text(value: StepValue): String = "0x" + value.peekBytes().toHex()
+    }
+
+    /** A Compound V3 market by its symbol, such as cWETHv3, on the call's network. A market Lensly does not know is a describer error. */
+    class CompoundMarketSymbol(private val call: StepCall) : Display {
+        override fun text(value: StepValue): String =
+            requireNotNull(ProtocolSteps.compoundMarket(call.chainId, value.peekAddress())) { "not a known market" }.symbol
+    }
+
+    /** A Compound V3 bulker action word: its ASCII name, or 0x and its 64 hex digits when it is not a name (see [BulkerSteps.actionLabel]). */
+    object BulkerAction : Display {
+        override fun text(value: StepValue): String = BulkerSteps.actionLabel(value.peekHex())
     }
 
     /** A CoW Protocol order UID: its digest, owner and expiry (see [CowSteps.orderText]). */

@@ -195,4 +195,24 @@ class BulkerStepsTest {
         assertEquals(emptyList(), steps.lines)
         assertEquals(listOf("The bulker call has 2 actions and 1 data items, so the bulker would revert"), steps.warnings)
     }
+
+    @Test
+    fun anActionWhoseDataHasBytesAfterItsArgumentsIsShownRaw() {
+        // A native supply whose data carries a word after its three arguments: the decoded values would not show that word, so the action is raw.
+        val action = "ACTION_SUPPLY_NATIVE_TOKEN".toByteArray(Charsets.US_ASCII).copyOf(WORD).toHex()
+        val market = "a17581a9e3356d9a858b789d68b4d866e593ae94".padStart(WORD * 2, '0')
+        val amount = "01".padStart(WORD * 2, '0')
+        val data = market + SIGNER.removePrefix("0x").padStart(WORD * 2, '0') + amount + amount
+        val params = listOf(
+            DecodedParam(BULKER_PARAMS[0], AbiValue.Items(listOf(AbiValue.Word(action)))),
+            DecodedParam(BULKER_PARAMS[1], AbiValue.Items(listOf(AbiValue.Dynamic(data)))),
+        )
+
+        val steps = assertNotNull(
+            CallSteps.describe(STEP_REGISTRY, 1, BULKER, BULKER_SELECTOR, BULKER_SIGNATURE, SIGNER, BigInteger.ZERO, params),
+        )
+
+        assertEquals(listOf("Bulker action ACTION_SUPPLY_NATIVE_TOKEN could not be read: raw input 0x$data"), steps.lines)
+        assertEquals(listOf("Lensly cannot read bulker action ACTION_SUPPLY_NATIVE_TOKEN. Its raw input is under Details."), steps.warnings)
+    }
 }
