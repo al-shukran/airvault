@@ -118,6 +118,7 @@ class ShownSteps private constructor(steps: CallSteps, unshown: List<String>, de
          * other than 0, or the island refuses the call's router log (more tokens than it holds, a sum beyond 320 bits, or a malformed log).
          * Both checks read [call]'s own ledger and router log, which hold every value and router op of the call (FS-660 POST-1 to POST-6).
          */
+        @JvmSynthetic // Hidden from Java, which sees Kotlin internal as public (#2329).
         internal fun of(call: StepCall, steps: CallSteps?): ShownSteps {
             val verdict = call.ledger.verdict(
                 described = steps != null,
@@ -127,13 +128,13 @@ class ShownSteps private constructor(steps: CallSteps, unshown: List<String>, de
                 shown = steps?.shown.orEmpty(),
             )
             val report = call.routerReport()
-            val refused = (report and (RouterLog.OVERFLOW or RouterLog.MALFORMED)) != 0
+            val refused = (report and (RouterReport.OVERFLOW or RouterReport.MALFORMED)) != 0
             if (steps == null || verdict != 0 || refused) return UNREADABLE
             return ShownSteps(
                 steps,
                 call.ledger.unshownRows(),
                 described = steps.lines.isNotEmpty(),
-                leavesInRouter = (report and RouterLog.LEFTOVER) != 0,
+                leavesInRouter = (report and RouterReport.LEFTOVER) != 0,
             )
         }
     }

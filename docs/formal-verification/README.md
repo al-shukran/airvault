@@ -2,7 +2,7 @@
 
 ## What Counts as a Proof
 
-A property is proved only when Kani checks the shipped island against the specification, and CI reruns that check. Where CBMC cannot finish a division, Kani checks the island with that function replaced by its specification, and Lean 4 proves that the function meets the specification for every input (FS-658, The Exact Ceilings); CI reruns both. Tests and fuzzing are supporting evidence. They do not prove a property.
+A property is proved only when Kani checks the shipped island against the specification, and CI reruns that check. Where CBMC cannot finish a division, Kani checks the island with that function replaced by its specification, and Lean 4 proves that the function meets the specification for every input (FS-658, The Exact Ceilings); CI reruns both. A Lean proof of Kotlin or Rust code counts only through its pin: the file's last command fails unless the shipped source holds the transcribed code exactly once outside comments, inside the declaration it transcribes (`islands/lean/Pin.lean`, #2328). Tests and fuzzing are supporting evidence. They do not prove a property.
 
 ## Method
 
