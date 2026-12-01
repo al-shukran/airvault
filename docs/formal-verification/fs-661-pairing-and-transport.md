@@ -75,7 +75,7 @@ Each invariant holds for every input.
 
 Each #661 property maps to the obligations below. A property with no obligation listed under it is not proved by a POST or INV.
 
-- **P1, read-back: tested (generated round trip).** No POST or INV. The codec is outside Kani (see Out of Scope). Lumio's room for the names is proved: `names_fit_is_the_record_size_rule` and `every_name_lensly_can_send_fits` (`islands/src/pairing.rs`).
+- **P1, read-back: tested (generated round trip), with its run and id decisions proved.** No POST or INV. The run continuation, the run fit and the canonical UUID are proved by `continues_run_is_the_rule`, `run_fits_is_exact_on_the_decoder_domain` and `canonical_uuid_is_the_rule` in `islands/src/pairing.rs`, and their Kotlin call sites are checked by `PairingIslandsDifferentialTest`. The rest of the codec is outside Kani (see Out of Scope). Lumio's room for the names is proved: `names_fit_is_the_record_size_rule` and `every_name_lensly_can_send_fits` (`islands/src/pairing.rs`).
 - **P2, a message from a different pairing is rejected.**
   - Sign request (Lensly): POST-1 (accepted only when all three facts hold), POST-3 for `DIFFERENT_WALLET`, `UNKNOWN_ACCOUNT` and `ADDRESS_MISMATCH`, and INV-2 for the request. All are in `request_is_accepted_iff_every_fact_holds`.
   - Signature (Lumio): POST-2 (accepted only when `p` holds), POST-3 for `NOT_PAIRED_ACCOUNT`, and INV-2 for the response. All are in `response_is_accepted_iff_every_fact_holds`.

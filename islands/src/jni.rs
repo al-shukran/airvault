@@ -536,6 +536,60 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_routerSumsT
     crate::router::sums_to_flat(&values, &total) as u8
 }
 
+/// The `continuesRun` export: whether `next` continues the run that starts at `head` (`pairing::continues_run`). `head` and `next` are Java
+/// `long[9]`s of the fields the island compares, and `runLen` is the number of accounts in the run so far. A null array, or one that does
+/// not hold nine entries, is refused.
+///
+/// # Safety
+///
+/// The JVM calls this with a live JNI environment, a class reference and array references of the calling thread, as for `keyScopeAllows`.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_continuesRun(
+    env: *mut c_void,
+    _class: *mut c_void,
+    head: *mut c_void,
+    run_len: i64,
+    next: *mut c_void,
+) -> u8 {
+    let (Some(head), Some(next)) = (copy_longs(env, head), copy_longs(env, next)) else {
+        return 0;
+    };
+    let (Ok(head), Ok(next)) = (<[u64; 9]>::try_from(head), <[u64; 9]>::try_from(next)) else {
+        return 0;
+    };
+    crate::pairing::continues_run(&head, run_len as u64, &next) as u8
+}
+
+/// The `runFits` export: whether a run of `count` accounts from index `first` fits the codec's range (`pairing::run_fits`). Both are Java
+/// `long`s, read as unsigned, so a negative `first` or `count` does not fit.
+#[no_mangle]
+pub extern "system" fn Java_app_airvault_core_islands_Islands_runFits(
+    _env: *mut core::ffi::c_void,
+    _class: *mut core::ffi::c_void,
+    first: i64,
+    count: i64,
+) -> u8 {
+    crate::pairing::run_fits(first as u64, count as u64) as u8
+}
+
+/// The `isCanonicalUuid` export: whether `text`, a Java `byte[]` of an id's UTF-8 bytes, is a lower-case UUID in its 36-character form
+/// (`pairing::is_canonical_uuid`). A null array is refused, so the id stays text.
+///
+/// # Safety
+///
+/// As `keyScopeAllows`.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_isCanonicalUuid(
+    env: *mut c_void,
+    _class: *mut c_void,
+    text: *mut c_void,
+) -> u8 {
+    let Some(text) = copy_bytes(env, text) else {
+        return 0;
+    };
+    crate::pairing::is_canonical_uuid(&text) as u8
+}
+
 /// The `pairingNamesFit` export: whether Lumio's wallet record holds a pairing's names (`pairing::names_fit`). `names` is a Java `int[]` of
 /// UTF-8 lengths. A negative int reads as a length above any name, and a null or unreadable array does not fit, so the code is refused.
 ///
