@@ -152,6 +152,7 @@ Each row names a theorem in the Lean file, the Kotlin function it transcribes, a
 | :--- | :--- | :--- |
 | `read_decimalText`, `amountText_injective` | `decimalText`, `scaled` (`core/model/.../Review.kt`) | `Amounts.lean` |
 | `read_trimmedText` | `trimmedText` (`Review.kt`), called by `trimmedAmount`, `Amounts.format` (`chains/evm/signer/.../registry/Amounts.kt`) and `decimalText` (`chains/solana/signer/.../SolanaReview.kt`) | `Amounts.lean` |
+| `read_amountsFormat`, `amountsFormat_injective` | `Amounts.format` and the whole `Amounts` object, with its import of `trimmedText` from `core/model` (`chains/evm/signer/.../registry/Amounts.kt`): it refuses a negative amount and otherwise returns `trimmedText` | `Amounts.lean` |
 | `read_suffixedDecimal`, `read_suffixedTrimmed` | the `DisplayValue.Amount` line of `text()` (`Review.kt`); `nativeAmount`, `amountText`, the `gwei` line and the `flagsOf` value line (`EvmReview.kt`); the Chain ID row (`EvmTypedReview.kt`); `lamportsText`, `decimalText` and the unit rows (`SolanaReview.kt`) | `Amounts.lean` |
 | `read_hexText`, `hexText_injective` | `hexText`, `HEX` (`Review.kt`), called by `DisplayValue.Bytes` and `ByteArray.toHex` (`core/signer-api/.../wallet/Hex.kt`) | `Hex.lean` |
 | `read_hex32Upper`, `hex32Upper_injective` | `hex32Upper`, `HEX_UPPER` (`Review.kt`), called by `sequenceText` (`chains/bitcoin/signer/.../BitcoinReview.kt`) | `Hex.lean` |
