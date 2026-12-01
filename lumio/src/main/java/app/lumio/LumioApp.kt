@@ -7,14 +7,13 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import app.lensly.app.VaultApplication
 import app.lensly.app.EntryGestureHolder
 import app.lensly.app.EntryGestureStore
+import app.lensly.app.GateBiometric
 import app.lensly.app.SessionAttachment
 import app.lensly.app.VaultGate
 import app.lensly.app.logBackupExclusion
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.registry.Registry
 import app.lensly.core.registry.RegistryLoader
-import app.lensly.core.vault.BiometricUnlock
-import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lumio.btc.networkId
@@ -53,6 +52,7 @@ import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmReads
 import app.lumio.evm.EvmRpc
 import app.lumio.evm.EvmSettingsStore
+import app.lumio.gate.LumioGate
 import app.lumio.network.NetworkModeStore
 import app.lumio.tokens.CustomTokenStore
 import app.lumio.tokens.Token
@@ -79,15 +79,15 @@ import okhttp3.OkHttpClient
  */
 class LumioApp : Application(), VaultApplication {
     /** The vault. Reset Lumio wipes it (see [eraseLumio]), and every other call reaches it through [vaultGate]. */
-    private val vault: Vault by lazy { Vault(this, onErased = ::onVaultErased) }
-    override val vaultGate: VaultGate by lazy { VaultGate(vault, attach = ::openVault) }
+    private val lumioGate: LumioGate by lazy { LumioGate(this, onErased = ::onVaultErased, attach = ::openVault) }
+    override val vaultGate: VaultGate by lazy { lumioGate.gate }
     override val entryGestureHolder: EntryGestureHolder by lazy { EntryGestureHolder(EntryGestureStore.open(this)) }
 
     /** The lock choices of Settings → Security. They sit outside the vault, because the cover reads them before the vault opens. */
     val lockSettings: LockSettingsStore by lazy { LockSettingsStore.open(this) }
 
-    /** Opt-in biometric unlock. It is on while its sealed Vault Key is in the vault's folder, see [BiometricUnlock]. */
-    val biometricUnlock: BiometricUnlock by lazy { BiometricUnlock(this) }
+    /** Opt-in biometric unlock. It is on while its sealed Vault Key is in the vault's folder. */
+    val biometricUnlock: GateBiometric by lazy { GateBiometric(this) }
 
     /** The chain registry, read from the catalogs in this APK. Debug builds include the debug testnets. */
     val registry: Registry by lazy { RegistryLoader.fromAssets(assets) }
@@ -352,7 +352,7 @@ class LumioApp : Application(), VaultApplication {
     /** Reset Lumio: closes the database, then erases every Lumio store on this phone, see [eraseLumioStores]. The next vault opens a new database. */
     fun eraseLumio() {
         closeDatabase()
-        eraseLumioStores(vaultGate, vault, databaseFile(), receiveShareDir(this), lockSettings)
+        eraseLumioStores(lumioGate, databaseFile(), receiveShareDir(this), lockSettings)
     }
 
     /** The vault erased itself after a wrong try or an unverifiable file, so its folder is gone, with the database in it. See [eraseAfterVaultErase]. */

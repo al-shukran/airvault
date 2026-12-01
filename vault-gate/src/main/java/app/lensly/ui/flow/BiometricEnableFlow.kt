@@ -1,7 +1,7 @@
 package app.lensly.ui.flow
 
+import app.lensly.app.GateBiometric
 import app.lensly.app.VaultGate
-import app.lensly.core.vault.BiometricUnlock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -71,13 +71,13 @@ class BiometricEnableFlow(private val ports: BiometricEnablePorts) {
 
 /**
  * The app's [BiometricEnablePorts]: the App Password through [checkAppPassword], and the seal of the session that is open. Turning on needs
- * an open session, and [BiometricUnlock.enable] refuses a Duress Password session.
+ * an open session, and [app.lensly.core.vault.BiometricUnlock.enable] refuses a Duress Password session.
  */
-class BiometricEnableAppPorts(private val gate: VaultGate, private val biometric: BiometricUnlock) : BiometricEnablePorts {
+class BiometricEnableAppPorts(private val gate: VaultGate, private val biometric: GateBiometric) : BiometricEnablePorts {
     override suspend fun checkPassword(password: CharArray): PasswordCheck = checkAppPassword(gate, password)
 
     override suspend fun enable(): Boolean {
         val session = gate.openSession() ?: return false
-        return biometric.enable(session)
+        return biometric.unlock.enable(session)
     }
 }

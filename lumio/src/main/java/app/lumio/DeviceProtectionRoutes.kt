@@ -13,8 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
+import app.lensly.app.GateBiometric
 import app.lensly.app.VaultGate
-import app.lensly.core.vault.BiometricUnlock
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.flow.BiometricEnableAppPorts
 import app.lensly.ui.flow.BiometricEnableFlow
@@ -58,7 +58,7 @@ private fun DeviceProtectionEnableRoute(navController: NavHostController, gate: 
 @Composable
 private fun DeviceProtectionEnableScreen(
     gate: VaultGate,
-    biometric: BiometricUnlock,
+    biometric: GateBiometric,
     onDone: () -> Unit,
     onUnavailable: () -> Unit,
     onBack: () -> Unit,
