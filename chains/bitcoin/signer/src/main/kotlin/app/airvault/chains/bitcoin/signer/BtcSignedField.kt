@@ -29,11 +29,11 @@ sealed interface BtcSignedField {
     /** The sighash type the input names, or null when it names none, so the signer's default applies. */
     data class Sighash(val input: Int, val sighash: Int?) : BtcSignedField
 
-    /** The amount of the output, and the address its script pays (null for a script with no address), as [OutputScript] carries it. */
-    data class OutputAmount(val output: Int, val sats: Long, val address: String?) : BtcSignedField
+    /** The amount of the output, with the output's script as [OutputScript] carries it, so the amount says whether the script pays an address. */
+    data class OutputAmount(val output: Int, val sats: Long, val paid: BtcOutputScript) : BtcSignedField
 
-    /** The locking script of the output, and the address it pays, read from that script by the signer; null for a script with no address. */
-    data class OutputScript(val output: Int, val script: ByteVector, val address: String?) : BtcSignedField
+    /** The locking script of the output: the transaction carries [paid]'s script, and the review shows [paid]'s address or its bytes. */
+    data class OutputScript(val output: Int, val paid: BtcOutputScript) : BtcSignedField
 
     data class LockTime(val lockTime: Long) : BtcSignedField
 }
@@ -49,8 +49,8 @@ fun BtcReview.signedFields(): List<BtcSignedField> = buildList {
         add(BtcSignedField.Sighash(it.index, it.sighash))
     }
     outputs.forEach {
-        add(BtcSignedField.OutputAmount(it.index, it.amountSats, it.address))
-        add(BtcSignedField.OutputScript(it.index, ByteVector(it.script), it.address))
+        add(BtcSignedField.OutputAmount(it.index, it.amountSats, it.output))
+        add(BtcSignedField.OutputScript(it.index, it.output))
     }
     add(BtcSignedField.LockTime(lockTime))
 }
@@ -80,7 +80,7 @@ class BtcSigned(fields: List<BtcSignedField>) {
         transaction = Transaction(
             version = fields.filterIsInstance<BtcSignedField.Version>().single().version,
             txIn = prevouts.map { TxIn(it.outPoint, ByteVector.empty, sequences[it.input].sequence) },
-            txOut = outputAmounts.map { TxOut(Satoshi(it.sats), outputScripts[it.output].script) },
+            txOut = outputAmounts.map { TxOut(Satoshi(it.sats), outputScripts[it.output].paid.script) },
             lockTime = fields.filterIsInstance<BtcSignedField.LockTime>().single().lockTime,
         )
         spent = amounts.map { TxOut(Satoshi(it.sats), scripts[it.input].script) }

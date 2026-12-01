@@ -12,9 +12,13 @@ import app.airvault.core.model.checkLabels
 import app.airvault.core.model.checked
 import app.airvault.core.model.text
 import app.airvault.core.model.unaccounted
+import fr.acinq.bitcoin.Bitcoin
+import fr.acinq.bitcoin.ByteVector
 import fr.acinq.bitcoin.ByteVector32
+import fr.acinq.bitcoin.Chain
 import fr.acinq.bitcoin.KeyPath
 import fr.acinq.bitcoin.OutPoint
+import fr.acinq.bitcoin.Script
 import fr.acinq.bitcoin.TxHash
 import java.util.Locale
 import kotlin.random.Random
@@ -33,8 +37,8 @@ class BitcoinReviewTest {
         inputPolicy = InputVerificationPolicy.STRICT,
         inputs = emptyList(),
         outputs = listOf(
-            BtcReviewOutput(0, "tb1qreceiver", 30_000L, isOwnChange = false, changeIndex = null),
-            BtcReviewOutput(1, "tb1qchange", 60_000L, isOwnChange = true, changeIndex = 0),
+            BtcReviewOutput(0, paid(RECEIVER), 30_000L, isOwnChange = false, changeIndex = null),
+            BtcReviewOutput(1, paid(CHANGE), 60_000L, isOwnChange = true, changeIndex = 0),
         ),
         feeSats = feeSats,
         requiresConfirmation = false,
@@ -139,7 +143,7 @@ class BitcoinReviewTest {
             review.warnings.map { it.level to it.message },
         )
         assertEquals(emptySet(), review.unaccounted())
-        assertEquals("Send 0.0003 BTC from tb1qaccount to tb1qreceiver?", review.summary.text())
+        assertEquals("Send 0.0003 BTC from tb1qaccount to $RECEIVER?", review.summary.text())
         assertEquals(listOf("Network Fee", "Fee Rate", "Total", "Change Back"), review.facts.map { it.label })
     }
 
@@ -170,15 +174,15 @@ class BitcoinReviewTest {
     @Test
     fun aSingleOutsideOutputIsASendOfItsAmountFromTheAccountToItsAddress() {
         val send = reviewOf(request(feeSats = 10_000L)).summary.single()
-        assertEquals(SummaryPart.Send(amount = "0.0003", asset = "BTC", from = account, to = "tb1qreceiver"), send)
+        assertEquals(SummaryPart.Send(amount = "0.0003", asset = "BTC", from = account, to = RECEIVER), send)
     }
 
     @Test
     fun anOutsideOutputWithNoAddressIsNamedAsAScript() {
         val scriptOnly = request(feeSats = 10_000L).copy(
             outputs = listOf(
-                BtcReviewOutput(0, null, 30_000L, isOwnChange = false, changeIndex = null),
-                BtcReviewOutput(1, "tb1qchange", 60_000L, isOwnChange = true, changeIndex = 0),
+                BtcReviewOutput(0, BtcOutputScript.Raw(ByteVector.empty), 30_000L, isOwnChange = false, changeIndex = null),
+                BtcReviewOutput(1, paid(CHANGE), 60_000L, isOwnChange = true, changeIndex = 0),
             ),
         )
         assertEquals(listOf(SummaryPart.Text("Send 0.0003 BTC to a script with no address")), reviewOf(scriptOnly).summary)
@@ -190,8 +194,8 @@ class BitcoinReviewTest {
         val review = reviewOf(
             request(feeSats = 10_000L).copy(
                 outputs = listOf(
-                    BtcReviewOutput(0, null, 0L, isOwnChange = false, changeIndex = null, script = script),
-                    BtcReviewOutput(1, "tb1qchange", 60_000L, isOwnChange = true, changeIndex = 0),
+                    BtcReviewOutput(0, BtcOutputScript.Raw(ByteVector(script)), 0L, isOwnChange = false, changeIndex = null),
+                    BtcReviewOutput(1, paid(CHANGE), 60_000L, isOwnChange = true, changeIndex = 0),
                 ),
             ),
         )
@@ -248,7 +252,7 @@ class BitcoinReviewTest {
     @Test
     fun aRequestThatPaysNothingOutsideTheWalletSaysSo() {
         val allChange = request(feeSats = 10_000L).copy(
-            outputs = listOf(BtcReviewOutput(0, "tb1qchange", 60_000L, isOwnChange = true, changeIndex = 0)),
+            outputs = listOf(BtcReviewOutput(0, paid(CHANGE), 60_000L, isOwnChange = true, changeIndex = 0)),
         )
         assertEquals("Pay nothing outside this wallet", reviewOf(allChange).summary.text())
     }
@@ -356,4 +360,13 @@ class BitcoinReviewTest {
         assertEquals(fields, unexcluded.unaccounted())
         assertEquals(listOf(Danger.BLOCK), unexcluded.warnings.map { it.level })
     }
+}
+
+/** A receiver's address and the account's change address on testnet4. */
+private const val RECEIVER = "tb1qzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3apj6d3"
+private const val CHANGE = "tb1qyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zjuhu9x"
+
+/** The output script that pays [address] on testnet4, which the review shows as that address. */
+private fun paid(address: String): BtcOutputScript = Chain.Testnet4.chainHash.let { chain ->
+    BtcOutputScript.of(ByteVector(Script.write(Bitcoin.addressToPublicKeyScript(chain, address).right!!)), chain)
 }

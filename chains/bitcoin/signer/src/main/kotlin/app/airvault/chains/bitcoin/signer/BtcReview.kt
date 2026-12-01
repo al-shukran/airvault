@@ -89,17 +89,23 @@ data class BtcReviewInput(
 /** One output of the request. Only a change-path address of this Account within the known index range is the user's own. */
 data class BtcReviewOutput(
     val index: Int,
-    /** The address the output pays, or null for a script with no address, such as OP_RETURN. */
-    val address: String?,
+    /** The output's locking script, with the address it pays when it pays one. The review shows it, and the signed transaction carries it. */
+    val output: BtcOutputScript,
     val amountSats: Long,
     val isOwnChange: Boolean,
     /** The change index when [isOwnChange] is true. */
     val changeIndex: Int?,
     /** True when the output's derivation names a key of this wallet, so the PSBT claims it as this wallet's own output. */
     val claimsOwnKey: Boolean = false,
-    /** The output's locking script. The review shows it for an output with no address. */
-    val script: ByteArray = ByteArray(0),
-)
+) {
+    /** The address the output pays, or null for a script shown as itself, such as OP_RETURN. */
+    val address: String?
+        get() = (output as? BtcOutputScript.Paid)?.address
+
+    /** The output's locking script. */
+    val script: ByteArray
+        get() = output.script.toByteArray()
+}
 
 /** Why a Bitcoin request was refused. Each reason names the input it concerns, where one does. */
 sealed class BtcRefusal {

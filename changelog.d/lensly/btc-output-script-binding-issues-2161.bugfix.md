@@ -1,0 +1,1 @@
+A Bitcoin output now shows an address only when that address stands for exactly the output's script, byte for byte; any other output shows its script. The shown address and the signed script are one value.
