@@ -52,7 +52,7 @@ The router ledger (`islands/src/router.rs`) has its own postconditions. A log is
 How these relate to issue #660:
 
 - Property 1 has two parts. Exactly one step per action is COMPILED: `Step.Batch.each` gives a batch one step per item, and each action's step is one `Step.Line` or one `Step.Unread`. POST-1 is PROVED: every call has at least one line or warning. The island checks only that there is at least one, not how many. A describer may show several steps for one call, for example one for each action of a batch.
-- Property 2 is POST-1 and POST-2 (`UNREAD`): no decoded value goes unshown without a reason, in steps that show a line. Steps that are warnings with no line show no value, so nothing in them can be misstated, and their warning carries the message. A bulker whose action and data counts differ is the case: it reverts before it reads any action, and its steps are its warning alone. Whether a value is an amount, a token or a recipient is the describers' job and is tested; that a line names each value it reads is COMPILED (read means shown).
+- Property 2 is POST-1 and POST-2 (`UNREAD`): no decoded value goes unshown without a reason, in steps that show a line. Steps that are warnings with no line show no value, so nothing in them can be misstated, and their warning carries the message. A bulker whose action and data counts differ is the case: it reverts before it reads any action, and its steps are its warning alone. Whether a value is an amount, a token or a recipient is the describers' job and is checked by their unit tests; that a line names each value it reads is COMPILED (read means shown).
 - Property 4 is POST-3. The Kotlin side maps every non-zero answer, including "no describer matched", to the unreadable line.
 
 ### Invariants
@@ -64,7 +64,7 @@ How these relate to issue #660:
 - Every POST has a Kani harness that reports VERIFIED within the bounds stated under Verification Method. The only `kani::assume` in the step harnesses is the bound on list lengths.
 - A mutation of the rule makes a harness fail. Checked: changing `line_count == 0 && warning_count == 0` to `line_count == 0` in `islands/src/steps.rs`, the rule before warnings counted, makes `zero_exactly_when_every_condition_holds` and `the_other_reason_bits_are_set_for_their_own_causes` fail. Checked on a copy: removing the waiver for warnings with no line (`warnings_only` set to `false`), and extending it to steps that have a line (`warnings_only` set to `warning_count >= 1`), each make `zero_exactly_when_every_condition_holds` and `unread_is_set_exactly_when_a_decoded_value_is_unaccounted` fail.
 - The Kotlin differential test `StepLedgerTest.theIslandGivesTheRuleOfTheLedgerForEveryInput` checks the island against a Kotlin copy of the rule on 20,000 seeded inputs.
-- CI runs `cargo kani` whenever a file under `islands/` changes.
+- CI's `kani` step runs whenever a file under `islands/` changes, except for the harnesses that `islands/kani-nightly.txt` lists: those run nightly, in `kani-full`.
 
 ### Verification Method
 
@@ -85,7 +85,7 @@ How these relate to issue #660:
   - Ids: the three lists hold at most 12 entries between them, so at most 12 distinct ids occur. Renaming those ids in order of first appearance keeps every equality and maps the input onto ids 0 to 11, which the 16 values cover. The answer depends only on equalities, so a proof over 16 values holds for every `u32` id.
   - Lists: each condition is an AND or an OR over the entries of a list, of a test that depends only on the entry and on membership in the other lists. Longer lists run the same loops. The proofs cover lists of up to four entries; the argument for longer lists is this one, not a machine proof.
   - Counts: the rule uses a count only as zero or not zero, so the proof over every `u32` value is complete.
-- Supporting evidence, which is not proof: the nine unit tests in `islands/src/steps.rs`; `StepLedgerTest`, which holds the differential test and the ledger rules (nested rollback, lists read through their values, exemptions that cover a list); and the describer tests (`BatchCallerStepsTest`, `BulkerStepsTest`, `CowStepsTest`, `ProtocolStepsTest`, `SwapRouterStepsTest`, `UniversalRouterStepsTest` and `V4SwapStepsTest`).
+- Supporting evidence, which is tested, not proved: the nine unit tests in `islands/src/steps.rs`; `StepLedgerTest`, which holds the differential test and the ledger rules (nested rollback, lists read through their values, exemptions that cover a list); and the describer tests (`BatchCallerStepsTest`, `BulkerStepsTest`, `CowStepsTest`, `ProtocolStepsTest`, `SwapRouterStepsTest`, `UniversalRouterStepsTest` and `V4SwapStepsTest`).
 
 - Router ledger (POST-5 and POST-6): Kani 0.68.0 with `#[kani::unwind(50)]` on every router harness, because Kani compares arrays of `u64` byte by byte and the bound must exceed 40. Run one harness with `cargo kani --exact --harness router::proofs::<name>`.
   - POST-5, per entry: `keep_follows_its_rule`, `spend_takes_at_most_what_is_held` and `take_all_unknown_and_wrap_follow_their_rules` check `change` and `wrap` on every entry state (absent, unknown, or a known amount of any width), with the ledger full or not, and check that each op balances for its entry.
@@ -112,7 +112,7 @@ How these relate to issue #660:
 | POST-6, accounting (INV-C), any length | `replay_of_no_ops_holds_nothing` (base) and `apply_keeps_every_token_balanced` (step), by the induction in Verification Method | `islands/src/router.rs` (`apply`, `replay`) |
 | POST-6, LEFTOVER | `leftover_is_exactly_a_present_entry` | `islands/src/router.rs` |
 | Batch sum (`sums_to`) and 320-bit arithmetic | `sums_to_is_exact`, `amount_arithmetic_is_exact` | `islands/src/router.rs` |
-| Property 3 (no double count), the registry's wiring | COMPILED: the op helpers and the call's router log are private to `StepCall`; `ShownSteps.of` reads the leftover through `routerReport`; `RouterLedgerDifferentialTest` checks the island's answers | `StepCall.kt` (`apply`, `RouterLog`), `CallSteps.kt`, `EvmReview.kt` (`routerSumsTo`) |
+| Property 3 (no double count), the registry's wiring | COMPILED: the op helpers and the call's router log are private to `StepCall`; `ShownSteps.of` reads the leftover through `routerReport`; `RouterLedgerDifferentialTest` checks the island's answers. The batch sum's wiring (`routerSumsTo`) has no test (#2189) | `StepCall.kt` (`apply`, `RouterLog`), `CallSteps.kt`, `EvmReview.kt` (`routerSumsTo`) |
 
 ### Assumptions
 
@@ -156,11 +156,12 @@ How these relate to issue #660:
 
 ### Trusted Base
 
-The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds four entries of its own:
+The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds five entries of its own:
 
 - the JNI function table slots 171 and 203, which the JVM tests check through the export;
+- the Rust flat parsers `report_flat` and `sums_to_flat` in `islands/src/router.rs`, which the JNI exports call: no proof covers them, and only unit tests check them (#2154);
 - the in-house ABI encoder `AbiDecoder.encode` (FS-656 trusts it too), only as a function of the decoded values: equal values encode to equal bytes, so the bytes a `CheckedArguments` compares are fixed by its values. Its agreement with the Solidity ABI is not needed here;
-- the Kotlin describers, which choose the wording of the steps; they are tested, not proved;
+- the Kotlin describers, which choose the wording of the steps; no proof covers them, and only their unit tests check them;
 - the router command-to-effect table (`StepCall.apply` over `RouterEffect`, `chains/evm/signer/src/main/kotlin/app/lensly/core/registry/RouterEffect.kt`), as a model of the named Uniswap contracts. Each branch cites the upstream file and lines it models at pinned commits: for SwapRouter02, Uniswap/swap-router-contracts v1.3.0 `c696aada49b33c8e764e6f0bd0a0a56bd8aa455f` (v1.1.0 `8fe4f086cee7c08f0bdb6ebe20c9ab615921c65f` has the same router contracts) and Uniswap/v3-periphery v1.3.0 `80f26c86c57b8a5e4b913f42844d4c8bd274d058` (v1.2.0 `42d7ed83c0608b210d89c1b9f115de682b3e6365` differs only in function visibility); for the Universal Router, the sources of the two deployments Lensly approves, Uniswap/universal-router `b122a8d2a5d5cdd616252e62cc5c112cb99b432d` (V2, `0x66a9893cc07d91d95644aedd05d03f95e1dba8af`) and `95f11c086593f5c45a6c0bf2fd22ae8e8b6ba764` (V1.2, `0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad`), each branch citing both versions' lines (they model every command the same way; PAY_PORTION of 0 bips reverts on V1.2 only, and `UniversalRouterStepsTest` checks a whole portion on each); and for its v4 swap, Uniswap/v4-periphery `4d85e047e321d0c02134fec9044879c0cd00ea7d`, which the V2 source pins as `lib/v4-periphery` (v4-periphery has no release tags). The later Universal Router releases 2.1.2 (`802fe4c18f47300e0f183e2a42e9146ec2ea9fc3`) and 2.2.0 (`64027f3372aa235734207c4e05667204f6f927e1`) are other deployments, which Lensly does not approve, so they are not modelled.
 
 ### Out of Scope
@@ -170,4 +171,13 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 ### Status
 
-Partly proved. POST-1 to POST-4 hold within the bounds above, and the five step harnesses report VERIFIED; POST-5 and POST-6 hold for the router ledger, within the bounds of the router harnesses in Verification Method. Property 1 is COMPILED for exactly one step per action (`Step.Batch.each`, `Step.Line`), and POST-1 is PROVED (at least one line or warning per call). Property 2's rule is proved for the island, with the waiver for warnings with no line, and its registration and read marking in the ledger are COMPILED. Property 3 is proved for the island's rule (POST-5 and POST-6), and every router op is appended by `StepCall.apply` into the island's log (`RouterLog`), whose helpers are private to `StepCall` (COMPILED); the command-to-effect table is TRUSTED as a model of the Uniswap contracts. Property 4 is proved for the island, and the unreadable line is COMPILED (INV-1). The `kani` step of CI reruns the proofs on every change to `islands/`.
+Proved except the open gaps below. POST-1 to POST-4 hold within the bounds above, and the five step harnesses report VERIFIED; POST-5 and POST-6 hold for the router ledger, within the bounds of the router harnesses in Verification Method, subject to the gaps below. Property 1 is COMPILED for exactly one step per action (`Step.Batch.each`, `Step.Line`), and POST-1 is PROVED (at least one line or warning per call). Property 2's rule is proved for the island, with the waiver for warnings with no line, and its registration and read marking in the ledger are COMPILED. Property 3 is proved for the island's rule (POST-5 and POST-6), and every router op is appended by `StepCall.apply` into the island's log (`RouterLog`), whose helpers are private to `StepCall` (COMPILED); the command-to-effect table is TRUSTED as a model of the Uniswap contracts (#2139 tracks proving it). Property 4 is proved for the island, and the unreadable line is COMPILED (INV-1). The `kani` step of CI reruns the proofs on every change to `islands/`, except the harnesses that `islands/kani-nightly.txt` lists, which run nightly in `kani-full`.
+
+Known gaps (open issues that weaken a property above):
+
+- #2154 (property 3): `report_flat` and `sums_to_flat`, the Rust parsers the JNI exports call, have no proof; the Trusted Base names them.
+- #2155 (property 3): `check_wrap` checks a balance that reduces to `x == 0 + x` (a value compared with itself), and `amount_arithmetic_is_exact` compares `at_least` with the expression it is meant to check, so the wrap balance and the 320-bit comparison are not yet proved.
+- #2188 (property 3): `sums_to_is_exact` covers batches of 0 to 4 amounts, while `EvmReview` accepts batches of up to 32 calls; batches of five or more calls are not proved.
+- #2189 (property 3): the batch sum wiring (`routerSumsTo` in `EvmReview.kt`) has no test, so nothing fails if it is replaced by a Kotlin sum.
+- #2157 (property 3, LEFTOVER): the nightly run of `leftover_is_exactly_a_present_entry` has not been confirmed to report within the nightly `kani` job's 60-minute limit.
+- #2220 (property 2): a registry deadline (CoW `validTo`, Permit2 `sigDeadline`) is written to the minute, so the line that holds it does not show its seconds, yet the ledger counts it as read.
