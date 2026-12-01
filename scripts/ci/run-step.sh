@@ -270,11 +270,13 @@ run_lean() {
 # compiles each module and the modules it depends on, because it analyses the compiled classes.
 run_lint() {
     gradle :app:lintReportDebug :lumio:lintReportDebug :shared:lintReportDebug :vault:lintReportDebug :vault-gate:lintReportDebug \
+        :lumio-gate:lintReportDebug \
         -x :app:lintAnalyzeDebugUnitTest -x :app:lintAnalyzeDebugAndroidTest \
         -x :lumio:lintAnalyzeDebugUnitTest -x :lumio:lintAnalyzeDebugAndroidTest \
         -x :shared:lintAnalyzeDebugUnitTest -x :shared:lintAnalyzeDebugAndroidTest -x :shared:lintAnalyzeDebugTestFixtures \
         -x :vault:lintAnalyzeDebugUnitTest -x :vault:lintAnalyzeDebugAndroidTest -x :vault:lintAnalyzeDebugTestFixtures \
-        -x :vault-gate:lintAnalyzeDebugUnitTest -x :vault-gate:lintAnalyzeDebugAndroidTest -x :vault-gate:lintAnalyzeDebugTestFixtures
+        -x :vault-gate:lintAnalyzeDebugUnitTest -x :vault-gate:lintAnalyzeDebugAndroidTest -x :vault-gate:lintAnalyzeDebugTestFixtures \
+        -x :lumio-gate:lintAnalyzeDebugUnitTest -x :lumio-gate:lintAnalyzeDebugAndroidTest
 }
 
 run_apk() {

@@ -4,14 +4,12 @@ import android.content.Intent
 import android.util.Log
 import app.lensly.app.export.PairingCodec
 import app.lensly.app.export.PairingPayload
-import app.lensly.core.vault.CreateResult
-import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.VaultSession
-import app.lensly.core.vault.debugEmulatorVault
 import app.lensly.core.wallet.Mnemonic
 import app.lumio.data.config.DisplaySettings
 import app.lumio.data.config.DisplaySettingsStore
 import app.lumio.demo.DemoFixtures
+import app.lumio.gate.DebugDemoVault
 import app.lumio.home.HomeLoader
 import app.lumio.network.NetworkMode
 import app.lumio.network.NetworkModeStore
@@ -60,18 +58,15 @@ internal object DebugDemoSeed {
 
     /** The demo vault, open, with its demo wallet paired and its balances read. Returns the wallet's id, or null when the vault is not open. */
     private suspend fun pairDemoWallet(app: LumioApp, mnemonic: String): String? = coroutineScope {
-        val vault = debugEmulatorVault(app) ?: return@coroutineScope refused("this device is not an emulator")
+        val vault = DebugDemoVault.of(app) ?: return@coroutineScope refused("this device is not an emulator")
         val gate = app.vaultGate
         val epoch = gate.unlockEpoch()
         val started = System.nanoTime()
         // The pairing is decoded while the vault opens, so the two costs overlap. A failure is kept until it is needed.
         val pairing = async(Dispatchers.Default) { runCatching { pairingOf(mnemonic) } }
         try {
-            if (!vault.exists() && vault.create(SEED_UNLOCK.toCharArray()) != CreateResult.Created) {
-                return@coroutineScope refused("the vault was not created")
-            }
-            val session = (vault.unlock(SEED_UNLOCK.toCharArray()) as? UnlockResult.Unlocked)?.session
-                ?: return@coroutineScope refused("the vault does not open with the demo password")
+            if (!vault.createIfMissing(SEED_UNLOCK.toCharArray())) return@coroutineScope refused("the vault was not created")
+            val session = vault.unlock(SEED_UNLOCK.toCharArray()) ?: return@coroutineScope refused("the vault does not open with the demo password")
             NetworkModeStore.write(session, DebugDemoData.mode ?: NetworkMode.TESTNET)
             // The mockups show the totals, which the owner's default hides.
             if (DebugDemoData.active) DisplaySettingsStore.write(session, DisplaySettings(showTotal = true))

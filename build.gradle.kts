@@ -69,9 +69,10 @@ gradle.projectsEvaluated {
     }
 }
 
-// FS-655: the vault is reached only through :vault-gate. Checked like the chain rule above, on the non-test configurations of every
-// module: only :vault-gate may depend on :vault (:lumio keeps its exception until T655-6 moves it onto :vault-gate), and :shared,
-// :core:*, :chains:*, :abi and :tools:* may not depend on :vault-gate. Test source sets are not checked: test setup builds real vaults.
+// FS-655: the vault is reached only through :vault-gate, and Lumio's through :lumio-gate. Checked like the chain rule above, on the
+// non-test configurations of every module: only :vault-gate and :lumio-gate may depend on :vault, only :lumio may depend on :lumio-gate
+// (its Reset wipes without a password), and :shared, :core:*, :chains:*, :abi and :tools:* may not depend on :vault-gate. Test source
+// sets are not checked: test setup builds real vaults.
 // Only the declaration configurations count (implementation, api, ...). The resolvable classpaths AGP derives, such as
 // debugAndroidTestCompileClasspath, also list a module's own testFixtures, which is not a dependency anyone declared.
 gradle.projectsEvaluated {
@@ -83,8 +84,13 @@ gradle.projectsEvaluated {
             .forEach { configuration ->
                 configuration.dependencies.withType<ProjectDependency>().forEach { dependency ->
                     if (dependency.path == ":vault") {
-                        check(module.path == ":vault-gate" || module.path == ":lumio") {
-                            "${module.path} ${configuration.name} depends on :vault: only :vault-gate may depend on the vault (FS-655; the :lumio exception ends with T655-6)"
+                        check(module.path == ":vault-gate" || module.path == ":lumio-gate") {
+                            "${module.path} ${configuration.name} depends on :vault: only :vault-gate and :lumio-gate may depend on the vault (FS-655)"
+                        }
+                    }
+                    if (dependency.path == ":lumio-gate") {
+                        check(module.path == ":lumio") {
+                            "${module.path} ${configuration.name} depends on :lumio-gate: only :lumio may reach Reset Lumio, which wipes without a password (FS-655)"
                         }
                     }
                     if (dependency.path == ":vault-gate") {
