@@ -41,9 +41,9 @@ class SolanaOffchainMessage private constructor(
 
     companion object {
         /** The 16 bytes every off-chain message begins with: 0xff, then "solana offchain". */
-        private val SIGNING_DOMAIN: ByteArray = byteArrayOf(0xff.toByte()) + "solana offchain".toByteArray(StandardCharsets.US_ASCII)
+        internal val SIGNING_DOMAIN: ByteArray = byteArrayOf(0xff.toByte()) + "solana offchain".toByteArray(StandardCharsets.US_ASCII)
 
-        private const val HEADER_VERSION = 0
+        internal const val HEADER_VERSION = 0
         private const val APPLICATION_DOMAIN_BYTES = 32
         private const val SIGNER_BYTES = 32
         private const val LENGTH_BYTES = 2

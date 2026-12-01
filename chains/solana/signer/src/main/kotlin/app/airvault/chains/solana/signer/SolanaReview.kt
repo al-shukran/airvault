@@ -455,8 +455,8 @@ private fun warningOf(warning: SolanaWarning): Warning = when (warning) {
 }
 
 /** The signers of an off-chain message other than the signing account, in the order the message gives them. */
-private fun SolanaRequestReview.offchainOtherSigners(offchain: SolanaOffchainMessage): List<ByteArray> =
-    offchain.signers.filterNot { it.contentEquals(signer) }
+private fun SolanaRequestReview.offchainOtherSigners(keys: List<ByteArray>): List<ByteArray> =
+    keys.filterNot { it.contentEquals(signer) }
 
 /** The format of an off-chain message, as the review names it. */
 private fun formatText(format: SolanaOffchainMessage.Format): String = when (format) {
@@ -555,18 +555,27 @@ private fun SolanaRequestReview.keysAccounted(field: SolanaSignedField.AccountKe
 
 /** The part of an off-chain message: its other signers, its application domain, its format and its text. Each one is shown, so none is excluded. */
 private fun SolanaRequestReview.offchainAccounted(offchain: SolanaOffchainMessage, chain: ChainId): Accounted {
-    val others = offchainOtherSigners(offchain)
-    val rows: List<ReviewRow> = buildList {
-        others.forEach { add(ReviewRow("Other Signer", DisplayValue.Address(chain, Base58.encode(it)), Fields.otherSigner)) }
-        add(ReviewRow("Application Domain", DisplayValue.Address(chain, Base58.encode(offchain.applicationDomain)), Fields.applicationDomain))
-        add(ReviewRow("Format", DisplayValue.Text(formatText(offchain.format)), Fields.format))
-        add(ReviewRow("Message", DisplayValue.Text(offchain.text), Fields.text))
-    }
+    val others = offchainOtherSigners(offchain.signers)
+    // The other signers come first, as the review has always shown them, then the application domain, the format and the message.
+    val fields = offchain.signedFields()
+    val rows: List<ReviewRow> = fields.filterIsInstance<SolanaOffchainField.Signers>().flatMap { offchainRows(it, chain) } +
+        fields.filterNot { it is SolanaOffchainField.Signers }.flatMap { offchainRows(it, chain) }
     val decoded: Set<FieldPath> = buildSet {
         addAll(listOf(Fields.applicationDomain, Fields.format, Fields.text))
         if (others.isNotEmpty()) add(Fields.otherSigner)
     }
     return Accounted(rows, decoded)
+}
+
+/** The rows that one off-chain field shows: each other signer, or the application domain, the format or the message. */
+private fun SolanaRequestReview.offchainRows(field: SolanaOffchainField, chain: ChainId): List<ReviewRow> = when (field) {
+    is SolanaOffchainField.ApplicationDomain ->
+        listOf(ReviewRow("Application Domain", DisplayValue.Address(chain, Base58.encode(field.bytes)), Fields.applicationDomain))
+    is SolanaOffchainField.Format -> listOf(ReviewRow("Format", DisplayValue.Text(formatText(field.format)), Fields.format))
+    is SolanaOffchainField.Signers -> offchainOtherSigners(field.keys).map {
+        ReviewRow("Other Signer", DisplayValue.Address(chain, Base58.encode(it)), Fields.otherSigner)
+    }
+    is SolanaOffchainField.Text -> listOf(ReviewRow("Message", DisplayValue.Text(field.text), Fields.text))
 }
 
 /** The exclusions of an instruction: each of its decoded paths that the review does not show, under its reason. */
