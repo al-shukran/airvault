@@ -70,7 +70,7 @@ internal object V4SwapSteps {
         val actions = values[0].bytes()
         val params = values[1].items()
         if (actions.size > MAX_ACTIONS || actions.size != params.size) return null
-        if (actions.isEmpty()) return Step.Line("No actions: the router does nothing")
+        if (actions.isEmpty()) return line { text("No actions: the router does nothing") }
         // Every action is read before the batch is made, so one action Lensly cannot read makes the whole command unreadable.
         val steps = params.mapIndexed { index, param -> action(actions[index].toInt() and 0xff, param.bytes(), call) ?: return null }
         return Step.Batch.each(params) { index, _ -> steps[index] }
@@ -145,7 +145,7 @@ internal object V4SwapSteps {
         val maximum = v[1].word()
         val limit = if (maximum == MAX_UINT256) " (no limit)" else " (at most ${c.amount(maximum, currency)})"
         val payer = if (currency == NATIVE_COIN) "" else " from ${c.callerName}"
-        return Step.Line("Pay all ${c.symbolOf(currency)} the router owes$payer to $UNISWAP_V4$limit")
+        return line { text("Pay all ${c.symbolOf(currency)} the router owes$payer to $UNISWAP_V4$limit") }
     }
 
     /** Takes a stated amount, or the router's whole credit when zero, from the pool manager to [recipient]. */

@@ -97,12 +97,23 @@ internal class StepCall(
     /** The wrapped native coin's symbol, such as WETH on Ethereum: W and the native symbol. */
     val wrappedSymbol: String get() = "W${network.nativeSymbol}"
 
+    /** The argument at [index], read with a `peek` accessor for a decision and shown by [Step.Line.Builder.shown]. */
+    fun arg(index: Int): StepValue = values[index]
+
+    @Suppress("DEPRECATION")
+    @Deprecated(MARKS)
     fun uint(index: Int): BigInteger = values[index].word()
 
+    @Suppress("DEPRECATION")
+    @Deprecated(MARKS)
     fun address(index: Int): String = values[index].address()
 
+    @Suppress("DEPRECATION")
+    @Deprecated(MARKS)
     fun bool(index: Int): Boolean = values[index].bool()
 
+    @Suppress("DEPRECATION")
+    @Deprecated(MARKS)
     fun bytes(index: Int): ByteArray = values[index].bytes()
 
     fun items(index: Int): List<StepValue> = values[index].items()
@@ -399,27 +410,35 @@ internal class StepCall(
     fun inner(params: List<DecodedParam>): StepCall = StepCall(registry, network, contract, from, BigInteger.ZERO, params, caller, router, ledger)
 
     /**
-     * The step of one [line] that pays [recipient], as [what] reads in "This <what> <address>, not you". A recipient that is not the signer
-     * and not the router earns the warning and its full address as a row, so it gets the grouping, its names and the lookalike check.
+     * The step of one action, shown as [sentence], that pays [recipient], as [what] reads in "This <what> <address>, not you". A recipient
+     * that is not the signer and not the router earns the warning and its full address as a row, so it gets the grouping, its names and the
+     * lookalike check.
      */
-    fun paying(line: String, what: String, recipient: String): Step.Line =
-        if (paid(recipient) == ADDRESS_THIS) Step.Line(line) else payingAddress(line, what, paid(recipient))
+    fun paying(sentence: String, what: String, recipient: String): Step.Line =
+        if (paid(recipient) == ADDRESS_THIS) line { text(sentence) } else payingAddress(sentence, what, paid(recipient))
 
     /**
-     * The step of one action, shown as [line], that pays or credits other accounts. Each of [others] is an action and the account it reaches,
-     * as [notYou] reads them, and an account that is not the signer earns its warning after [warnings]. Inside a batch those accounts are
-     * also address rows, which makes the review warn of them as a DANGER; outside a batch the step is the line and warnings alone.
+     * The step of one action, the line [write] writes, that pays or credits other accounts. Each of [others] is an action and the account it
+     * reaches, as [notYou] reads them, and an account that is not the signer earns its warning after the warnings [write] adds. Inside a
+     * batch those accounts are also address rows, which makes the review warn of them as a DANGER; outside a batch the step is the line and
+     * warnings alone.
      */
-    fun steps(line: String, vararg others: Pair<String, String>, warnings: List<String> = emptyList()): Step.Line {
+    fun steps(vararg others: Pair<String, String>, write: Step.Line.Builder.() -> Unit): Step.Line {
         val paid = others.filter { it.second != from }
-        val rows = if (caller == from) emptyList() else paid.map { it.second }.distinct()
-        return Step.Line(line, warnings + paid.flatMap { (what, address) -> notYou(from, what, address) }, rows)
+        return line {
+            write()
+            paid.forEach { (what, account) -> notYou(from, what, account).forEach { warning(it) } }
+            if (caller != from) paid.map { it.second }.distinct().forEach { addressRow(it) }
+        }
     }
 
-    /** [paying] for an [address] the router takes as it is, with no flag mapped. */
-    fun payingAddress(line: String, what: String, address: String): Step.Line {
-        val other = address != from
-        return Step.Line(line, if (other) notYou(from, what, address) else emptyList(), if (other) listOf(address) else emptyList())
+    /** [paying] for an [account] the router takes as it is, with no flag mapped. */
+    fun payingAddress(sentence: String, what: String, account: String): Step.Line = line {
+        text(sentence)
+        if (account != from) {
+            notYou(from, what, account).forEach { warning(it) }
+            addressRow(account)
+        }
     }
 
     private fun decimalsOf(token: String): Int? = if (token == NATIVE_COIN) {

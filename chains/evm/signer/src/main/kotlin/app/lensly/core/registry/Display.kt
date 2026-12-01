@@ -1,0 +1,76 @@
+package app.lensly.core.registry
+
+import java.math.BigInteger
+
+/**
+ * The named ways a step line shows one decoded value (FS-660 property 2). [Step.Line.Builder.shown] writes a value only through one of
+ * these, so every value a line counts as shown has its text in the line. Each kind reads its value with the non-marking `peek` accessors;
+ * the line, not the display, records the value as shown. Every kind is declared here, so the set is read in one place.
+ */
+internal sealed interface Display {
+    /** The text of [value]. */
+    fun text(value: StepValue): String
+
+    /** The values this display shows besides the one it writes, such as the token an [Amount] names by its symbol. */
+    val alsoShown: List<StepValue> get() = emptyList()
+
+    /** An amount of a token, such as 1,234.5 USDC, or its raw integer and short address when the token is unregistered. */
+    class Amount private constructor(private val call: StepCall, private val token: String, override val alsoShown: List<StepValue>) : Display {
+        /** An amount of the token at the address [token] holds, which it shows by its symbol too. */
+        constructor(call: StepCall, token: StepValue) : this(call, token.peekAddress(), listOf(token))
+
+        /** An amount of [token], a token the contract fixes rather than a decoded value. */
+        constructor(call: StepCall, token: String) : this(call, token, emptyList())
+
+        override fun text(value: StepValue): String = call.amount(value.peekWord(), token)
+    }
+
+    /** A token address by its symbol, or its short address when it is unregistered. */
+    class Symbol(private val call: StepCall) : Display {
+        override fun text(value: StepValue): String = call.symbolOf(value.peekAddress())
+    }
+
+    /** An amount of the native coin, such as 0.5 ETH. */
+    class Native(private val call: StepCall) : Display {
+        override fun text(value: StepValue): String = call.nativeAmount(value.peekWord())
+    }
+
+    /** An amount of the wrapped native coin, such as 0.5 WETH. */
+    class Wrapped(private val call: StepCall) : Display {
+        override fun text(value: StepValue): String = call.wrappedAmount(value.peekWord())
+    }
+
+    /** An account: "you", the batch that calls the contract, or its short address (see [StepCall.who]). */
+    class Who(private val call: StepCall) : Display {
+        override fun text(value: StepValue): String = call.who(value.peekAddress())
+    }
+
+    /** An address as its short form, the first two and last two groups of 4 (see [shortAddress]). */
+    object ShortAddress : Display {
+        override fun text(value: StepValue): String = shortAddress(value.peekAddress())
+    }
+
+    /** A word as its decimal integer, such as a request number or a category. */
+    object Raw : Display {
+        override fun text(value: StepValue): String = value.peekWord().toString()
+    }
+
+    /**
+     * A word that selects the wording, such as "Use" for a flag of 1 and "Stop using" for 0. Each value it shows has its own text, so the
+     * wording names the value; a value [texts] does not hold is a describer error, which shows the call as unreadable.
+     */
+    class Choice(private val texts: Map<BigInteger, String>) : Display {
+        init {
+            require(texts.isNotEmpty()) { "a choice names at least one value" }
+            require(texts.values.none { it.isBlank() }) { "a choice names each value with text" }
+            require(texts.values.toSet().size == texts.size) { "a choice names each value with its own text" }
+        }
+
+        override fun text(value: StepValue): String = requireNotNull(texts[value.peekWord()]) { "no wording for this value" }
+    }
+
+    /** A CoW Protocol order UID: its digest, owner and expiry (see [CowSteps.orderText]). */
+    class CowOrder(private val call: StepCall) : Display {
+        override fun text(value: StepValue): String = CowSteps.orderText(call, value.peekBytes())
+    }
+}

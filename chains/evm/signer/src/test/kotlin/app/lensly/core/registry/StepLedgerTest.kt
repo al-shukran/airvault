@@ -8,6 +8,7 @@ import java.math.BigInteger
 import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.junit.Test
 
@@ -65,6 +66,38 @@ class StepLedgerTest {
     }
 
     @Test
+    fun aValueUsedOnlyToDecideIsNotShown() {
+        // The flag decides the wording through peekWord, which marks nothing, so a line that does not show the flag leaves it unread.
+        val call = StepCall(
+            STEP_REGISTRY,
+            assertNotNull(STEP_REGISTRY.network(1)),
+            aavePool,
+            SIGNER,
+            BigInteger.ZERO,
+            listOf(param("flag", "bool", word(BigInteger.ONE)), param("amount", "uint256", word(BigInteger.TEN))),
+        )
+        val flag = call.arg(0)
+        val amount = call.arg(1)
+        val decided = line {
+            text(if (flag.peekBool()) "Use " else "Stop using ")
+            shown(amount, Display.Raw)
+        }
+        assertEquals(listOf(UNREADABLE_CALL), ShownSteps.of(call, CallSteps(decided)).lines)
+
+        // A line that shows the flag, but is not one of the steps, does not count it either.
+        line { shown(flag, Display.Choice(mapOf(BigInteger.ONE to "Use", BigInteger.ZERO to "Stop using"))) }
+        assertEquals(listOf(UNREADABLE_CALL), ShownSteps.of(call, CallSteps(decided)).lines)
+
+        // Shown by its wording in a line of the steps, the flag is read, and the steps are shown.
+        val shown = line {
+            shown(flag, Display.Choice(mapOf(BigInteger.ONE to "Use", BigInteger.ZERO to "Stop using")))
+            text(" ")
+            shown(amount, Display.Raw)
+        }
+        assertEquals(listOf("Use 10"), ShownSteps.of(call, CallSteps(shown)).lines)
+    }
+
+    @Test
     fun theIslandGivesTheRuleOfTheLedgerForEveryInput() {
         val random = Random(660)
         repeat(20_000) {
@@ -117,7 +150,7 @@ class StepLedgerTest {
 
         ledger.nested {
             ledger.register(listOf(param("inner", "uint256", word(BigInteger.TWO))))
-            CallSteps(Step.Line("a step"))
+            CallSteps(line { text("a step") })
         }
 
         assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0))

@@ -75,7 +75,7 @@ internal object UniversalRouterSteps {
         if (commands.size != inputs.size) {
             return Step.Unread(listOf("The router call has ${commands.size} commands and ${inputs.size} inputs, so the router would revert"))
         }
-        if (commands.isEmpty()) return Step.Line("No commands: the router does nothing")
+        if (commands.isEmpty()) return line { text("No commands: the router does nothing") }
         // After the early returns above, which never reported a leftover: the sent ETH enters the router log only for the steps that are shown.
         call.keepSent()
         return Step.Batch.each(inputs) { index, input ->
@@ -88,7 +88,7 @@ internal object UniversalRouterSteps {
 
     /** [step] with [ALLOW_REVERT_NOTE] after the text of each of its lines. */
     private fun noted(step: Step): Step = when (step) {
-        is Step.Line -> Step.Line(step.text + ALLOW_REVERT_NOTE, step.warnings, step.addresses, step.unreadCommands)
+        is Step.Line -> step.noted(ALLOW_REVERT_NOTE)
         is Step.Unread -> step
         is Step.Batch -> step.map(::noted)
     }
@@ -112,7 +112,10 @@ internal object UniversalRouterSteps {
         val command = "0x" + "%02x".format(type)
         val known = type in 0x00..0x06 || type in 0x08..0x0e || (dialect == Dialect.V2 && type == 0x10)
         if (!known) {
-            return Step.Line("Unknown command $command: raw input 0x${input.toHex()}", unreadCommands = listOf(command))
+            return line {
+                text("Unknown command $command: raw input 0x${input.toHex()}")
+                unreadCommand(command)
+            }
         }
         // A known command whose input does not decode is shown as raw input too, and it warns the same way.
         val step = call.ledger.nested {
@@ -122,10 +125,10 @@ internal object UniversalRouterSteps {
                 null
             }
         }
-        return step ?: Step.Line(
-            "Command $command could not be read: raw input 0x${input.toHex()}",
-            listOf("Lensly cannot read the input of command $command. Its raw input is under Details."),
-        )
+        return step ?: line {
+            text("Command $command could not be read: raw input 0x${input.toHex()}")
+            warning("Lensly cannot read the input of command $command. Its raw input is under Details.")
+        }
     }
 
     private fun decode(type: Int, input: ByteArray, call: StepCall): Step? = when (type) {
@@ -177,7 +180,7 @@ internal object UniversalRouterSteps {
         values[1].exempt(PERMIT_SIGNATURE_EXEMPTION)
         val who = spenderName(call, batch[1].address())
         val details = batch[0].items()
-        if (details.isEmpty()) return Step.Line("Approve nothing: the permit holds no details")
+        if (details.isEmpty()) return line { text("Approve nothing: the permit holds no details") }
         return Step.Batch.each(details) { _, detail -> permitLine(call, who, detail.items()) }
     }
 
@@ -207,7 +210,10 @@ internal object UniversalRouterSteps {
         } else {
             emptyList()
         }
-        return Step.Line("Approve $who to spend ${call.symbolOf(token)} amount $quantity until $until", warnings)
+        return line {
+            text("Approve $who to spend ${call.symbolOf(token)} amount $quantity until $until")
+            warnings.forEach { warning(it) }
+        }
     }
 
     private fun sweep(input: ByteArray, call: StepCall): Step? {
@@ -239,7 +245,7 @@ internal object UniversalRouterSteps {
         val values = read(input, call, PERMIT2_TRANSFER_BATCH) ?: return null
         // Each detail is (from, to, amount, token). Permit2 takes the recipient as it is, so it is not mapped as the router's flags are.
         val details = values[0].items()
-        if (details.isEmpty()) return Step.Line("Transfer nothing via Permit2")
+        if (details.isEmpty()) return line { text("Transfer nothing via Permit2") }
         return Step.Batch.each(details) { _, item ->
             val detail = item.items()
             // Permit2 takes the recipient as it is, so only the router's own address keeps the tokens there, and the flag 0x…02 does not.
@@ -252,7 +258,7 @@ internal object UniversalRouterSteps {
         val owner = call.who(values[0].address())
         val token = values[1].address()
         val minimum = values[2].word()
-        return Step.Line("Require $owner to hold at least ${call.amount(minimum, token)}")
+        return line { text("Require $owner to hold at least ${call.amount(minimum, token)}") }
     }
 
     /** The steps of a v4 swap, one per action, or null when any of its actions cannot be read. */
