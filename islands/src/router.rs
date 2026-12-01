@@ -600,10 +600,10 @@ mod proofs {
         if !overflow {
             assert_eq!(native_after, if native.is_some() { Some(Held::Unknown) } else { native });
             assert_eq!(wrapped_after, if wraps { Some(Held::Unknown) } else { wrapped });
-            // The native coin's known amount is dropped, and the wrapped token's when it is wrapped.
-            assert_eq!(shown(native), shown(native_after).checked_add(shown(native)).unwrap());
-            let dropped = if wraps { shown(wrapped) } else { Amount::ZERO };
-            assert_eq!(shown(wrapped), shown(wrapped_after).checked_add(dropped).unwrap());
+            // Each entry balances with the amounts FS-660 1.3 says the wrap drops: what it showed is what it shows now plus what was dropped.
+            let (native_dropped, wrapped_dropped) = wrap_drops(native, wrapped, flag);
+            assert_eq!(shown(native), shown(native_after).checked_add(native_dropped).unwrap());
+            assert_eq!(shown(wrapped), shown(wrapped_after).checked_add(wrapped_dropped).unwrap());
         }
     }
 
@@ -639,8 +639,8 @@ mod proofs {
         }
     }
 
-    /// The amount arithmetic the rules use is exact: a sum is the exact sum when it fits in 320 bits and is refused otherwise, and the
-    /// difference of a larger amount adds back to it.
+    /// The amount arithmetic the rules use is exact: a sum is the exact sum when it fits in 320 bits and is refused otherwise, the
+    /// comparison is the borrow of the exact difference, and the difference of a larger amount adds back to it.
     #[kani::proof]
     #[kani::unwind(50)]
     fn amount_arithmetic_is_exact() {
@@ -654,11 +654,21 @@ mod proofs {
             }
             None => assert!(exact[5] != 0),
         }
-        let ge = a.0.iter().rev().cmp(b.0.iter().rev()).is_ge();
+        let ge = !borrows(a, b);
         assert_eq!(a.at_least(b), ge);
         if ge {
             assert_eq!(a.minus(b).checked_add(b), Some(a));
         }
+    }
+
+    /// Whether `a - b` borrows out of the top limb, by 128-bit borrows of its own: exactly when `a` is below `b`. It is a model of the
+    /// comparison that shares no code or limb order with `at_least`.
+    fn borrows(a: Amount, b: Amount) -> bool {
+        let mut borrow: u128 = 0;
+        for index in 0..5 {
+            borrow = u128::from(u128::from(a.0[index]) < u128::from(b.0[index]) + borrow);
+        }
+        borrow != 0
     }
 
     /// An amount in six limbs, so that sums of a few amounts are exact.
@@ -691,21 +701,25 @@ mod proofs {
         table
     }
 
+    /// What WRAP_ETH drops, by FS-660 1.3: (from the native coin, from the wrapped token). It deposits and removes nothing. The native coin's
+    /// known amount is dropped, and the wrapped token's when the router holds native coin and the token is flagged or has an entry.
+    fn wrap_drops(native: Option<Held>, wrapped: Option<Held>, flag: bool) -> (Amount, Amount) {
+        let wraps = native.is_some() && (flag || wrapped.is_some());
+        (shown(native), if wraps { shown(wrapped) } else { Amount::ZERO })
+    }
+
     /// The amounts one op moves for `token` in the ledger `pre`, by FS-660 1.3: (deposited, removed, dropped). An op other than WRAP_ETH
-    /// moves amounts only for its own token, by `moves`. WRAP_ETH drops the native coin's known amount, and the wrapped token's when the
-    /// wrap makes it unknown.
+    /// moves amounts only for its own token, by `moves`. WRAP_ETH drops amounts by `wrap_drops`.
     fn moves_for(pre: &Table, native: u32, op: &Op, token: u32) -> (Amount, Amount, Amount) {
         let zero = Amount::ZERO;
         if op.kind != WRAP_ETH {
             return if token == op.token { moves(pre.held(token), op) } else { (zero, zero, zero) };
         }
-        let native_entry = pre.held(native);
-        let wrapped = pre.held(op.token);
-        let wraps = native_entry.is_some() && (op.flag || wrapped.is_some());
+        let (native_dropped, wrapped_dropped) = wrap_drops(pre.held(native), pre.held(op.token), op.flag);
         if token == native {
-            (zero, zero, shown(native_entry))
-        } else if token == op.token && wraps {
-            (zero, zero, shown(wrapped))
+            (zero, zero, native_dropped)
+        } else if token == op.token {
+            (zero, zero, wrapped_dropped)
         } else {
             (zero, zero, zero)
         }
