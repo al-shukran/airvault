@@ -804,13 +804,15 @@ unit_tree() {
 }
 sed -n '/^require_unit_tests() {/,/^}/p' "$root/scripts/ci/run-step.sh" >"$work/require_unit_tests.sh"
 units_guard() { (cd "$units" && . "$work/require_unit_tests.sh" && require_unit_tests); }
-unit_tree app/src/test/java/AppTest.kt lumio/src/test/java/LumioTest.kt shared/src/test/resources/SharedTest.kt
+unit_tree app/src/test/java/AppTest.kt lumio/src/test/java/LumioTest.kt shared/src/test/resources/SharedTest.kt vault/src/test/java/VaultTest.kt
 expect_fail "a module whose only *Test.kt is under src/test/resources" units_guard
-unit_tree app/src/test/java/AppTest.kt lumio/src/test/java/LumioTest.kt shared/src/test/java/SharedTest.kt
+unit_tree app/src/test/java/AppTest.kt lumio/src/test/java/LumioTest.kt shared/src/test/java/SharedTest.kt vault/src/test/java/VaultTest.kt
 expect_pass "a *Test.kt under src/test/java in every module" units_guard
-unit_tree app/src/test/kotlin/AppTest.kt lumio/src/test/java/LumioTest.kt shared/src/test/java/SharedTest.kt
+unit_tree app/src/test/kotlin/AppTest.kt lumio/src/test/java/LumioTest.kt shared/src/test/java/SharedTest.kt vault/src/test/java/VaultTest.kt
 expect_pass "a *Test.kt under src/test/kotlin" units_guard
-unit_tree lumio/src/test/java/LumioTest.kt shared/src/test/java/SharedTest.kt
+unit_tree app/src/test/java/AppTest.kt lumio/src/test/java/LumioTest.kt shared/src/test/java/SharedTest.kt
+expect_fail "no *Test.kt under vault" units_guard
+unit_tree lumio/src/test/java/LumioTest.kt shared/src/test/java/SharedTest.kt vault/src/test/java/VaultTest.kt
 mkdir -p "$units/app/src/test/java/AppTest.kt"
 expect_fail "a directory named *Test.kt and no file under app" units_guard
 # run_unit must call the guard, or the unit step runs Gradle with no check (#1632). The copy with the call removed must be rejected.
