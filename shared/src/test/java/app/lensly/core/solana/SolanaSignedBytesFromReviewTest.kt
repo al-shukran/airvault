@@ -7,7 +7,9 @@ import app.airvault.chains.solana.signer.SolanaMessage
 import app.airvault.chains.solana.signer.SolanaMessageAccount
 import app.airvault.chains.solana.signer.SolanaRequestCheck
 import app.airvault.chains.solana.signer.SolanaRequestReview
+import app.airvault.chains.solana.signer.SolanaSignedField
 import app.airvault.chains.solana.signer.decodeInstructions
+import app.airvault.chains.solana.signer.signedFields
 import app.airvault.chains.solana.signer.toReview
 import app.airvault.core.model.Coverage
 import app.airvault.core.model.Danger
@@ -70,6 +72,42 @@ class SolanaSignedBytesFromReviewTest {
                     testData.map { it.toList() },
                     productionData.map { it.toList() },
                     "$name: the data of ${instruction.javaClass.simpleName} differs",
+                )
+            }
+        }
+    }
+
+    /**
+     * The review's decoded set, which comes from the signed list and the encoder's path-tagged segments, is exactly the set of fields this test
+     * reads from each message on its own, plus the cluster the request states. A segment written without its path, or under another path, fails here.
+     */
+    @Test
+    fun theDecodedSetIsTheSignedFieldsOfEachFixture() {
+        for (name in SolanaVectors.WELL_FORMED) {
+            val review = reviewed(name) ?: continue
+            assertEquals(carried(review).paths + FieldPath("solana.cluster"), review.toReview().coverage.decoded, name)
+        }
+    }
+
+    /** A review with the rows of one data segment's path removed blocks the request: each segment the encoder writes is a decoded field. */
+    @Test
+    fun removingTheRowsOfAnyDataSegmentBlocksTheReview() {
+        for (name in SolanaVectors.WELL_FORMED) {
+            val review = reviewed(name) ?: continue
+            val shown = review.toReview()
+            val paths = review.signedFields().filterIsInstance<SolanaSignedField.Instruction>()
+                .flatMap { field -> SolanaMessageEncoder.segments(field.decoded).flatten().map { it.first } }
+                .filterNot { it in shown.coverage.excluded }
+                .toSet()
+            assertTrue(paths.isNotEmpty(), "$name: no data segment is shown")
+            for (path in paths) {
+                val without = shown.copy(
+                    facts = shown.facts.filter { it.field != path },
+                    sections = shown.sections.map { section -> section.copy(rows = section.rows.filter { it.field != path }) },
+                ).checked()
+                assertTrue(
+                    without.warnings.any { it.code == "coverage" && it.level == Danger.BLOCK },
+                    "$name: removing the rows of $path does not block",
                 )
             }
         }
