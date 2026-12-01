@@ -84,8 +84,11 @@ data class ParserLimits(
         /** The deepest nesting of an ABI type: arrays and tuples inside one another, as a whitelist entry may declare them. */
         const val MAX_ABI_DEPTH = 8
 
-        /** The longest fixed-length array an ABI type may declare. A calldata of [MAX_CALLDATA_BYTES] holds that many words. */
-        const val MAX_ABI_ARRAY_LENGTH = MAX_CALLDATA_BYTES / 32
+        /**
+         * The longest fixed-length array an ABI type may declare, and the most fields a static tuple may have: the most items web3j's
+         * `StaticArray` holds, so web3j's encoder takes every type the registry accepts (FS-656).
+         */
+        const val MAX_ABI_ARRAY_LENGTH = 32
 
         /** The most values one whitelisted call may decode to: every argument, array item and tuple field counted. */
         const val MAX_ABI_VALUES = 1024

@@ -152,11 +152,11 @@ class AbiDecoderTest {
 
     @Test
     fun aCallWithMoreItemsThanTheBudgetIsRefused() {
-        // uint256[512][2] holds 1027 values (the two rows, then 1024 words), one more than one call may decode.
-        val params = listOf(WhitelistParam("grid", "uint256[512][2]"))
+        // uint256[32][32] holds 1057 values (the grid, its 32 rows, then 1024 words), more than one call may decode.
+        val params = listOf(WhitelistParam("grid", "uint256[32][32]"))
 
         val refused = assertIs<CallDecode.Refused>(
-            AbiDecoder.decode(byteArrayOf(0, 0, 0, 0) + ByteArray(2 * 512 * 32), params),
+            AbiDecoder.decode(byteArrayOf(0, 0, 0, 0) + ByteArray(32 * 32 * 32), params),
         )
 
         assertTrue(refused.reason.startsWith("ABI has more than"), refused.reason)
