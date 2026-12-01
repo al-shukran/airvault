@@ -1,0 +1,821 @@
+/-!
+# FS-660 properties 2 and 3: the effect the SwapRouter02 describer chooses for each call
+
+`SwapRouterSteps` (`chains/evm/signer/src/main/kotlin/app/lensly/core/registry/SwapRouterSteps.kt`) reads the calls of the
+approved SwapRouter02 deployment: a call made on its own, and each call inside a `multicall`. For each selector it chooses the
+signature it accepts, the ABI layout it decodes the arguments with, and the effect it builds (a `RouterEffect`, or a multicall's
+batch), and which decoded value fills each field of it. This file proves that choice equal to the router's own, for every
+selector:
+
+- `every_call_chooses_the_routers_effect`: for every selector of a call made on its own, the describer reads the call exactly when
+  the router runs it and Lensly reads it (`spec`), with the router's signature for that selector, the ABI types the router
+  decodes, the effect `spec` names, and each field filled by the value the router uses for it.
+- `every_call_in_a_multicall_chooses_the_routers_effect`: the same for every selector of a call inside a multicall, where Lensly
+  reads no multicall.
+- `every_selector_is_the_routers`: each selector `spec` lists is the first four bytes of the Keccak-256 hash of the signature it
+  lists, computed here (`selectorOf`) and checked by the kernel; `the_calls_have_distinct_selectors`: no selector of the
+  describer's map is listed twice or is a multicall's, so the map's lookup is the one modelled.
+- `the_fee_bound_is_the_routers` and `the_deployment_is_the_approved_one`: the fee bips the router accepts, and the address and
+  chain the describer reads.
+
+`spec` is a model of the router, written from its source at the commits FS-660 pins: Uniswap/swap-router-contracts v1.3.0
+c696aada49b33c8e764e6f0bd0a0a56bd8aa455f (`contracts/interfaces/IV3SwapRouter.sol`, `contracts/V3SwapRouter.sol`,
+`contracts/base/MulticallExtended.sol`, `contracts/base/PeripheryPaymentsExtended.sol`,
+`contracts/base/PeripheryPaymentsWithFeeExtended.sol`) and Uniswap/v3-periphery v1.3.0 80f26c86c57b8a5e4b913f42844d4c8bd274d058
+(`contracts/base/Multicall.sol`, `contracts/base/PeripheryPayments.sol`, `contracts/base/PeripheryPaymentsWithFee.sol`). It is
+TRUSTED as that model (FS-660 Trusted Base): each entry cites the lines it models. A field of an effect means what the KDoc of that
+`RouterEffect` class says, and `spec` names the router's value with that meaning.
+
+`model` is the describer, transcribed. The last command of this file renders the Kotlin of every transcribed piece from `model`
+(the `CALLS` map, the multicall arms, each helper, the selector and layout constants, each effect constructor) and fails unless the
+Kotlin source contains each piece exactly once outside comments, inside the declaration it transcribes (`pinCheck`, #2328), so a
+change on either side fails the check. Every index into the decoded values in the pinned Kotlin is rendered from `model`; the text
+around it is copied.
+
+Trusted base, not proved here: the Kotlin semantics of `when` on a `String`, of `mapOf` with distinct keys, of positional, named
+and default arguments, and of `?.let`; `StepCall.arg`, `items` and `StepValue.call`, which give the decoded values of a layout and
+of a tuple in ABI order (FS-656); the registry decoding a call made on its own with the signature its whitelist entry names, whose
+selector it checks (`WhitelistEntry`).
+
+Check, from `islands/`: `lean lean/SwapRouterSteps.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release).
+-/
+
+set_option warningAsError true
+
+/-! ## ABI layouts and paths into them -/
+
+/-- An ABI type, with the name the contract gives each part of a tuple. -/
+inductive Abi where
+  | leaf (type : String)
+  | tuple (parts : List (String × Abi))
+  | array (item : Abi)
+
+/-- The canonical ABI type of a layout (`(address,uint160)[]`). -/
+def Abi.type : Abi → String
+  | .leaf t => t
+  | .tuple ps => "(" ++ joinTypes ps ++ ")"
+  | .array a => a.type ++ "[]"
+where
+  joinTypes : List (String × Abi) → String
+    | [] => ""
+    | [(_, a)] => a.type
+    | (_, a) :: rest => a.type ++ "," ++ joinTypes rest
+
+/-- One step into a decoded value: part `n` of a tuple or of the argument list, or each item of an array. -/
+inductive Seg where
+  | at (n : Nat)
+  | each
+deriving DecidableEq
+
+/-- The contract's name of the value at `path` inside a value of type `a`, as a suffix (`.tokenIn`, `[]`). -/
+def Abi.nameAt : Abi → List Seg → Option String
+  | _, [] => some ""
+  | .tuple ps, .at n :: rest => match ps[n]? with
+    | some (name, a) => (a.nameAt rest).map (fun s => "." ++ name ++ s)
+    | none => none
+  | .array a, .each :: rest => (a.nameAt rest).map (fun s => "[]" ++ s)
+  | _, _ => none
+
+/-- The contract's name of the value at `path` in an argument list (`params.tokenIn`). -/
+def nameIn (params : List (String × Abi)) : List Seg → Option String
+  | .at n :: rest => match params[n]? with
+    | some (name, a) => (a.nameAt rest).map (fun s => name ++ s)
+    | none => none
+  | _ => none
+
+def address : Abi := .leaf "address"
+def uint256 : Abi := .leaf "uint256"
+def uint160 : Abi := .leaf "uint160"
+def uint24 : Abi := .leaf "uint24"
+def bytes : Abi := .leaf "bytes"
+
+/-! ## Selectors: Keccak-256 of the signature
+
+A function's selector is the first four bytes of the Keccak-256 hash of its signature (the Solidity ABI specification). Keccak-f[1600]
+over 64-bit lanes held as `Nat`, for a message of one block (at most 134 bytes, which every signature here is). -/
+
+def lane64 : Nat := 2 ^ 64
+
+def rotl (x n : Nat) : Nat := if n == 0 then x else ((x <<< n) % lane64) ||| (x >>> (64 - n))
+
+def roundConstants : List Nat :=
+  [0x0000000000000001, 0x0000000000008082, 0x800000000000808A, 0x8000000080008000, 0x000000000000808B, 0x0000000080000001,
+   0x8000000080008081, 0x8000000000008009, 0x000000000000008A, 0x0000000000000088, 0x0000000080008009, 0x000000008000000A,
+   0x000000008000808B, 0x800000000000008B, 0x8000000000008089, 0x8000000000008003, 0x8000000000008002, 0x8000000000000080,
+   0x000000000000800A, 0x800000008000000A, 0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008]
+
+/-- The rotation of lane x + 5 y (rho). -/
+def rotations : List Nat :=
+  [0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14]
+
+def lane (a : List Nat) (x y : Nat) : Nat := a.getD (x % 5 + 5 * (y % 5)) 0
+
+/-- One round: theta, rho and pi, chi, iota. Pi moves lane (x, y) to (y, 2x + 3y), so lane (X, Y) comes from (3 (Y - 3X), X). -/
+def keccakRound (a : List Nat) (rc : Nat) : List Nat :=
+  let c := (List.range 5).map fun x => lane a x 0 ^^^ lane a x 1 ^^^ lane a x 2 ^^^ lane a x 3 ^^^ lane a x 4
+  let d := (List.range 5).map fun x => c.getD ((x + 4) % 5) 0 ^^^ rotl (c.getD ((x + 1) % 5) 0) 1
+  let theta := (List.range 25).map fun i => a.getD i 0 ^^^ d.getD (i % 5) 0
+  let b := (List.range 25).map fun j =>
+    let y := j % 5
+    let x := ((j / 5 + 15 - 3 * y) * 3) % 5
+    rotl (lane theta x y) (rotations.getD (x + 5 * y) 0)
+  let chi := (List.range 25).map fun i =>
+    lane b (i % 5) (i / 5) ^^^ ((lane64 - 1 - lane b (i % 5 + 1) (i / 5)) &&& lane b (i % 5 + 2) (i / 5))
+  chi.set 0 (chi.getD 0 0 ^^^ rc)
+
+/-- The little-endian lanes of a block. -/
+def lanesOf : List Nat → List Nat
+  | b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: rest =>
+    (b0 + 256 * (b1 + 256 * (b2 + 256 * (b3 + 256 * (b4 + 256 * (b5 + 256 * (b6 + 256 * b7))))))) :: lanesOf rest
+  | _ => []
+
+/-- The selector of `signature` (its ASCII bytes), or 0 for a signature longer than one block. -/
+def selectorOf (signature : String) : Nat :=
+  let msg := signature.toList.map Char.toNat
+  if msg.length > 134 then 0 else
+  let block := msg ++ [0x01] ++ List.replicate (134 - msg.length) 0 ++ [0x80]
+  let out := (roundConstants.foldl keccakRound (lanesOf block ++ List.replicate 8 0)).getD 0 0
+  ((out % 256 * 256 + (out >>> 8) % 256) * 256 + (out >>> 16) % 256) * 256 + (out >>> 24) % 256
+
+/-! ## What a choice is -/
+
+/-- Where a field's value comes from: the call's selector part, the message sender (a null recipient), no fee (a null fee), a
+fixed flag, or a decoded value at a path. -/
+inductive Src where
+  | selector
+  | sender
+  | noFee
+  | flag (b : Bool)
+  | value (path : List Seg)
+
+/-- The choice made for one selector: the signature accepted, the ABI type of each argument the call is decoded with, the effect
+built, and each of its fields with the name of the value that fills it. -/
+structure Choice where
+  signature : String
+  layout : List String
+  kind : String
+  uses : List (String × String)
+deriving DecidableEq
+
+/-- The router's side: the function's name and parameters, with their names, the effect, and the router's name for each field's
+value. -/
+structure Spec where
+  name : String
+  params : List (String × Abi)
+  kind : String
+  uses : List (String × String)
+
+def Spec.signature (s : Spec) : String := s.name ++ "(" ++ Abi.type.joinTypes s.params ++ ")"
+
+def Spec.choice (s : Spec) : Choice := ⟨s.signature, s.params.map (·.2.type), s.kind, s.uses⟩
+
+/-- The describer's side: the signature it accepts, the layout it decodes (its labels and types), the effect, and where each
+field's value comes from. -/
+structure Model where
+  signature : String
+  layout : List (String × String)
+  kind : String
+  uses : List (String × Src)
+
+/-- The name of a source, read through the router's names for the parameters. -/
+def Src.name (params : List (String × Abi)) : Src → String
+  | .selector => "selector"
+  | .sender => "msg.sender"
+  | .noFee => "no fee"
+  | .flag b => if b then "true" else "false"
+  | .value p => (nameIn params p).getD "?"
+
+def Model.choice (m : Model) (params : List (String × Abi)) : Choice :=
+  ⟨m.signature, m.layout.map (·.2), m.kind, m.uses.map fun (r, s) => (r, s.name params)⟩
+
+/-- The two sides agree: both read the call, with the same choice, or neither does. -/
+def agree : Option Model → Option Spec → Bool
+  | none, none => true
+  | some m, some s => m.choice s.params == s.choice
+  | _, _ => false
+
+/-! ## The router: SwapRouter02 -/
+
+/-- `IV3SwapRouter.ExactInputSingleParams` (IV3SwapRouter.sol :10-18) and `ExactOutputSingleParams` (:41-49): the amount and the
+limit are named by `amount` and `limit`. -/
+def singleParams (amount limit : String) : Abi :=
+  .tuple [("tokenIn", address), ("tokenOut", address), ("fee", uint24), ("recipient", address), (amount, uint256), (limit, uint256),
+    ("sqrtPriceLimitX96", uint160)]
+
+/-- `IV3SwapRouter.ExactInputParams` (:27-32) and `ExactOutputParams` (:57-62). -/
+def pathParams (amount limit : String) : Abi :=
+  .tuple [("path", bytes), ("recipient", address), (amount, uint256), (limit, uint256)]
+
+/-- The functions of SwapRouter02 that Lensly reads, each with its selector (checked by `every_selector_is_the_routers`). Swaps are
+V3SwapRouter.sol at c696aada; payments are PeripheryPayments(WithFee).sol at v3-periphery 80f26c86 and their Extended forms at
+c696aada; multicall is MulticallExtended.sol at c696aada and Multicall.sol at 80f26c86. Every other function (the v2 swaps,
+`approveAndCall`, `selfPermit`, `wrapETH`, `pull`, `multicall(bytes32,bytes[])` and the rest) is not read. -/
+def specFns : List (Nat × Spec) :=
+  -- exactInputSingle, V3SwapRouter.sol :106-129: exactInputInternal(amountIn, recipient, sqrtPriceLimitX96, path tokenIn-fee-tokenOut);
+  -- amountIn 0 (CONTRACT_BALANCE) spends the router's balance; amountOut >= amountOutMinimum. A sqrtPriceLimitX96 of 0 is no limit
+  -- (:96-98), the one value Lensly reads, left unshown as a default.
+  [(0x04e45aaf, ⟨"exactInputSingle", [("params", singleParams "amountIn" "amountOutMinimum")], "SwapRouter02Swap",
+      [("selector", "selector"), ("path.tokenIn", "params.tokenIn"), ("path.tokenOut", "params.tokenOut"), ("path.fee", "params.fee"),
+       ("recipient", "params.recipient"), ("amount", "params.amountIn"), ("limit", "params.amountOutMinimum"), ("exactIn", "true"),
+       ("price limit default", "params.sqrtPriceLimitX96")]⟩),
+   -- exactInput, :132-168: the path from its first pool, the last pool pays params.recipient; amountOut >= amountOutMinimum.
+   (0xb858183f, ⟨"exactInput", [("params", pathParams "amountIn" "amountOutMinimum")], "SwapRouter02Swap",
+      [("selector", "selector"), ("path.path", "params.path"), ("recipient", "params.recipient"), ("amount", "params.amountIn"),
+       ("limit", "params.amountOutMinimum"), ("exactIn", "true")]⟩),
+   -- exactOutputSingle, :206-223: exactOutputInternal(amountOut, recipient, sqrtPriceLimitX96, path tokenOut-fee-tokenIn);
+   -- amountIn <= amountInMaximum; a price limit of 0 is no limit (:190-192, :202).
+   (0x5023b4df, ⟨"exactOutputSingle", [("params", singleParams "amountOut" "amountInMaximum")], "SwapRouter02Swap",
+      [("selector", "selector"), ("path.tokenIn", "params.tokenIn"), ("path.tokenOut", "params.tokenOut"), ("path.fee", "params.fee"),
+       ("recipient", "params.recipient"), ("amount", "params.amountOut"), ("limit", "params.amountInMaximum"), ("exactIn", "false"),
+       ("price limit default", "params.sqrtPriceLimitX96")]⟩),
+   -- exactOutput, :226-237: exactOutputInternal(amountOut, recipient, 0, path, output first); amountIn <= amountInMaximum.
+   (0x09b81346, ⟨"exactOutput", [("params", pathParams "amountOut" "amountInMaximum")], "SwapRouter02Swap",
+      [("selector", "selector"), ("path.path", "params.path"), ("recipient", "params.recipient"), ("amount", "params.amountOut"),
+       ("limit", "params.amountInMaximum"), ("exactIn", "false")]⟩),
+   -- unwrapWETH9(uint256 amountMinimum, address recipient), PeripheryPayments.sol :19-27: all WETH9 to recipient, >= amountMinimum.
+   (0x49404b7c, ⟨"unwrapWETH9", [("amountMinimum", uint256), ("recipient", address)], "SwapRouter02Unwrap",
+      [("selector", "selector"), ("minimum", "amountMinimum"), ("recipient", "recipient"), ("fee", "no fee")]⟩),
+   -- refundETH(), PeripheryPayments.sol :44-46: the router's whole native balance to msg.sender.
+   (0x12210e8a, ⟨"refundETH", [], "SwapRouter02Refund", [("selector", "selector")]⟩),
+   -- sweepToken(address token, uint256 amountMinimum, address recipient), PeripheryPayments.sol :30-41.
+   (0xdf2ab5bb, ⟨"sweepToken", [("token", address), ("amountMinimum", uint256), ("recipient", address)], "SwapRouter02Sweep",
+      [("selector", "selector"), ("token", "token"), ("minimum", "amountMinimum"), ("recipient", "recipient"), ("fee", "no fee")]⟩),
+   -- sweepToken(address token, uint256 amountMinimum), PeripheryPaymentsExtended.sol :21-23: sweepToken(token, amountMinimum, msg.sender).
+   (0xe90a182f, ⟨"sweepToken", [("token", address), ("amountMinimum", uint256)], "SwapRouter02Sweep",
+      [("selector", "selector"), ("token", "token"), ("minimum", "amountMinimum"), ("recipient", "msg.sender"), ("fee", "no fee")]⟩),
+   -- unwrapWETH9(uint256 amountMinimum), PeripheryPaymentsExtended.sol :11-13: unwrapWETH9(amountMinimum, msg.sender).
+   (0x49616997, ⟨"unwrapWETH9", [("amountMinimum", uint256)], "SwapRouter02Unwrap",
+      [("selector", "selector"), ("minimum", "amountMinimum"), ("recipient", "msg.sender"), ("fee", "no fee")]⟩),
+   -- unwrapWETH9WithFee(uint256 amountMinimum, address recipient, uint256 feeBips, address feeRecipient),
+   -- PeripheryPaymentsWithFee.sol :17-34: feeBips of the WETH9 to feeRecipient, the rest to recipient.
+   (0x9b2c0a37, ⟨"unwrapWETH9WithFee", [("amountMinimum", uint256), ("recipient", address), ("feeBips", uint256),
+        ("feeRecipient", address)], "SwapRouter02Unwrap",
+      [("selector", "selector"), ("minimum", "amountMinimum"), ("recipient", "recipient"), ("fee.bips", "feeBips"),
+       ("fee.recipient", "feeRecipient")]⟩),
+   -- unwrapWETH9WithFee(uint256 amountMinimum, uint256 feeBips, address feeRecipient), PeripheryPaymentsWithFeeExtended.sol :15-21:
+   -- unwrapWETH9WithFee(amountMinimum, msg.sender, feeBips, feeRecipient).
+   (0xd4ef38de, ⟨"unwrapWETH9WithFee", [("amountMinimum", uint256), ("feeBips", uint256), ("feeRecipient", address)],
+      "SwapRouter02Unwrap",
+      [("selector", "selector"), ("minimum", "amountMinimum"), ("recipient", "msg.sender"), ("fee.bips", "feeBips"),
+       ("fee.recipient", "feeRecipient")]⟩),
+   -- sweepTokenWithFee(address token, uint256 amountMinimum, address recipient, uint256 feeBips, address feeRecipient),
+   -- PeripheryPaymentsWithFee.sol :37-54.
+   (0xe0e189a0, ⟨"sweepTokenWithFee", [("token", address), ("amountMinimum", uint256), ("recipient", address), ("feeBips", uint256),
+        ("feeRecipient", address)], "SwapRouter02Sweep",
+      [("selector", "selector"), ("token", "token"), ("minimum", "amountMinimum"), ("recipient", "recipient"),
+       ("fee.bips", "feeBips"), ("fee.recipient", "feeRecipient")]⟩),
+   -- sweepTokenWithFee(address token, uint256 amountMinimum, uint256 feeBips, address feeRecipient),
+   -- PeripheryPaymentsWithFeeExtended.sol :24-31: sweepTokenWithFee(token, amountMinimum, msg.sender, feeBips, feeRecipient).
+   (0x3068c554, ⟨"sweepTokenWithFee", [("token", address), ("amountMinimum", uint256), ("feeBips", uint256),
+        ("feeRecipient", address)], "SwapRouter02Sweep",
+      [("selector", "selector"), ("token", "token"), ("minimum", "amountMinimum"), ("recipient", "msg.sender"),
+       ("fee.bips", "feeBips"), ("fee.recipient", "feeRecipient")]⟩),
+   -- multicall(bytes[] data), Multicall.sol :11-27: delegatecall(data[i]) for each i in order, reverting all if one fails.
+   (0xac9650d8, ⟨"multicall", [("data", .array bytes)], "multicall", [("calls", "data[]")]⟩),
+   -- multicall(uint256 deadline, bytes[] data), MulticallExtended.sol :14-22: checkDeadline(deadline), then multicall(data); the
+   -- deadline is checked by the router before any call runs, so it is left unshown with a caution (an exemption).
+   (0x5ae401dc, ⟨"multicall", [("deadline", uint256), ("data", .array bytes)], "multicall",
+      [("deadline exempt", "deadline"), ("calls", "data[]")]⟩)]
+
+/-- The router's function for `sel`, for a call made on its own. -/
+def spec (sel : Nat) : Option Spec := (specFns.find? (·.1 == sel)).map (·.2)
+
+/-- The router's function for `sel`, for a call inside a multicall. The router runs a multicall there too (its delegatecall to
+itself, Multicall.sol :14); Lensly reads none, since no real transaction has one. -/
+def specInner (sel : Nat) : Option Spec := (spec sel).filter (·.kind != "multicall")
+
+/-- PeripheryPaymentsWithFee.sol :23 and :44: `require(feeBips > 0 && feeBips <= 100)`. -/
+def specMaxFeeBips : Nat := 100
+
+/-- The approved deployment: SwapRouter02 on Ethereum (chain 1) (FS-660 Trusted Base). -/
+def specDeployment : Nat × String := (1, "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45")
+
+/-! ## The describer: SwapRouterSteps.kt -/
+
+/-- A `RouterEffect` class: its name, its fields in constructor order with their Kotlin types, and whether its constructor is
+written one field to a line. -/
+structure Effect where
+  name : String
+  fields : List (String × String)
+  multiline : Bool
+
+def swapEffect : Effect := ⟨"SwapRouter02Swap",
+  [("selector", "StepValue?"), ("path", "SwapPath"), ("recipient", "StepValue"), ("amount", "StepValue"), ("limit", "StepValue"),
+   ("exactIn", "Boolean")], true⟩
+def unwrapEffect : Effect := ⟨"SwapRouter02Unwrap",
+  [("selector", "StepValue?"), ("minimum", "StepValue"), ("recipient", "StepValue?"), ("fee", "RouterFee?")], false⟩
+def sweepEffect : Effect := ⟨"SwapRouter02Sweep",
+  [("selector", "StepValue?"), ("token", "StepValue"), ("minimum", "StepValue"), ("recipient", "StepValue?"), ("fee", "RouterFee?")], false⟩
+def refundEffect : Effect := ⟨"SwapRouter02Refund", [("selector", "StepValue?")], false⟩
+
+/-- The fields of `SwapPath.OnePool`, `SwapPath.Pools` and `RouterFee`, in constructor order. -/
+def onePoolFields : List String := ["tokenIn", "tokenOut", "fee"]
+def poolsFields : List String := ["path"]
+def feeFields : List String := ["bips", "recipient"]
+
+/-- An argument of an effect, as the Kotlin passes it. -/
+inductive Arg where
+  /-- `selector`, or `s` in `CALLS`: the selector part of a call inside a multicall, null for a call made on its own. -/
+  | sel
+  /-- `p[i]`: part `i` of the struct argument, `val p = c.items(0)`. -/
+  | item (i : Nat)
+  /-- `c.arg(i)`: decoded argument `i`. -/
+  | arg (i : Nat)
+  /-- `recipient = null`: the message sender. -/
+  | sender
+  /-- A fee left out: its default, null. -/
+  | noFee
+  /-- `exactIn`: the flag the `CALLS` entry passes. -/
+  | exactIn
+  /-- `SwapPath.OnePool(p[a], p[b], p[c])`. -/
+  | onePool (a b c : Nat)
+  /-- `SwapPath.Pools(p[i])`. -/
+  | pools (i : Nat)
+  /-- `fee(c.arg(b), c.arg(r))`, which builds `RouterFee(bips, recipient)`. -/
+  | fee (b r : Nat)
+
+def itemSrc (i : Nat) : Src := .value [.at 0, .at i]
+
+/-- The fields an argument fills, each with its source: a struct fills its own fields, named `field.part`. -/
+def Arg.uses (exactIn : Bool) (field : String) : Arg → List (String × Src)
+  | .sel => [(field, .selector)]
+  | .item i => [(field, itemSrc i)]
+  | .arg i => [(field, .value [.at i])]
+  | .sender => [(field, .sender)]
+  | .noFee => [(field, .noFee)]
+  | .exactIn => [(field, .flag exactIn)]
+  | .onePool a b c => (onePoolFields.zip [a, b, c]).map fun (f, i) => (field ++ "." ++ f, itemSrc i)
+  | .pools i => (poolsFields.zip [i]).map fun (f, i) => (field ++ "." ++ f, itemSrc i)
+  | .fee b r => (feeFields.zip [b, r]).map fun (f, i) => (field ++ "." ++ f, .value [.at i])
+
+/-- `c.apply(RouterEffect.<effect>(<args>))`: the effect's fields, each filled by the argument at its position. -/
+def ctorUses (e : Effect) (args : List Arg) (exactIn : Bool) : List (String × Src) :=
+  (e.fields.zip args).flatMap fun ((f, _), a) => a.uses exactIn f
+
+/-- `singlePool`: the arguments it passes to `swap`, and the index of the price limit it leaves unshown as a default. -/
+def singleArgs : List Arg := [.sel, .onePool 0 1 2, .item 3, .item 4, .item 5, .exactIn]
+def priceLimit : Nat := 6
+
+/-- `multiHop`: the arguments it passes to `swap`. -/
+def multiArgs : List Arg := [.sel, .pools 0, .item 1, .item 2, .item 3, .exactIn]
+
+/-- The helper each `CALLS` entry calls. -/
+inductive Helper where
+  | singlePool (exactIn : Bool)
+  | multiHop (exactIn : Bool)
+  | unwrap (minimum : Nat) (recipient : Option Nat) (fee : Option (Nat × Nat))
+  | sweep (token minimum : Nat) (recipient : Option Nat) (fee : Option (Nat × Nat))
+  | refund
+
+def recipientArg : Option Nat → Arg
+  | some i => .arg i
+  | none => .sender
+
+def feeArg : Option (Nat × Nat) → Arg
+  | some (b, r) => .fee b r
+  | none => .noFee
+
+def Helper.kind : Helper → String
+  | .singlePool _ | .multiHop _ => swapEffect.name
+  | .unwrap .. => unwrapEffect.name
+  | .sweep .. => sweepEffect.name
+  | .refund => refundEffect.name
+
+def Helper.uses : Helper → List (String × Src)
+  | .singlePool b => ctorUses swapEffect singleArgs b ++ [("price limit default", itemSrc priceLimit)]
+  | .multiHop b => ctorUses swapEffect multiArgs b
+  | .unwrap m r f => ctorUses unwrapEffect [.sel, .arg m, recipientArg r, feeArg f] false
+  | .sweep t m r f => ctorUses sweepEffect [.sel, .arg t, .arg m, recipientArg r, feeArg f] false
+  | .refund => ctorUses refundEffect [.sel] false
+
+/-- An ABI type as `CALLS` writes it: a literal, or the struct constant `SINGLE` or `PATH`. -/
+inductive KType where
+  | lit (t : String)
+  | single
+  | path
+
+/-- The Kotlin constants `SINGLE` and `PATH`. -/
+def singleType : String := "(address,address,uint24,address,uint256,uint256,uint160)"
+def pathType : String := "(bytes,address,uint256,uint256)"
+
+def KType.type : KType → String
+  | .lit t => t
+  | .single => singleType
+  | .path => pathType
+
+/-- How the entry is laid out in the Kotlin source. -/
+inductive Style where
+  /-- `"sel" to Call("sig", params(...)) { c, s -> body },` -/
+  | oneLine
+  /-- the body on its own line -/
+  | bodyBelow
+  /-- the signature and layout each on their own line -/
+  | callBelow
+
+/-- A `CALLS` entry: the selector, the signature's function name and argument types, the layout (each label and type), the helper,
+and the layout of its text. -/
+structure Call where
+  sel : Nat
+  name : String
+  sig : List KType
+  layout : List (String × KType)
+  helper : Helper
+  style : Style
+
+def Call.signature (c : Call) : String := c.name ++ "(" ++ ",".intercalate (c.sig.map KType.type) ++ ")"
+
+def Call.model (c : Call) : Model := ⟨c.signature, c.layout.map fun (n, t) => (n, t.type), c.helper.kind, c.helper.uses⟩
+
+def u256 : KType := .lit "uint256"
+def addr : KType := .lit "address"
+
+/-- `CALLS`, in order. -/
+def calls : List Call :=
+  [⟨0x04e45aaf, "exactInputSingle", [.single], [("params", .single)], .singlePool true, .oneLine⟩,
+   ⟨0xb858183f, "exactInput", [.path], [("params", .path)], .multiHop true, .oneLine⟩,
+   ⟨0x5023b4df, "exactOutputSingle", [.single], [("params", .single)], .singlePool false, .oneLine⟩,
+   ⟨0x09b81346, "exactOutput", [.path], [("params", .path)], .multiHop false, .oneLine⟩,
+   ⟨0x49404b7c, "unwrapWETH9", [u256, addr], [("amountMinimum", u256), ("recipient", addr)], .unwrap 0 (some 1) none, .bodyBelow⟩,
+   ⟨0x12210e8a, "refundETH", [], [], .refund, .oneLine⟩,
+   ⟨0xdf2ab5bb, "sweepToken", [addr, u256, addr], [("token", addr), ("amountMinimum", u256), ("recipient", addr)],
+     .sweep 0 1 (some 2) none, .callBelow⟩,
+   ⟨0xe90a182f, "sweepToken", [addr, u256], [("token", addr), ("amountMinimum", u256)], .sweep 0 1 none none, .bodyBelow⟩,
+   ⟨0x49616997, "unwrapWETH9", [u256], [("amountMinimum", u256)], .unwrap 0 none none, .bodyBelow⟩,
+   ⟨0x9b2c0a37, "unwrapWETH9WithFee", [u256, addr, u256, addr],
+     [("amountMinimum", u256), ("recipient", addr), ("feeBips", u256), ("feeRecipient", addr)], .unwrap 0 (some 1) (some (2, 3)),
+     .callBelow⟩,
+   ⟨0xd4ef38de, "unwrapWETH9WithFee", [u256, u256, addr], [("amountMinimum", u256), ("feeBips", u256), ("feeRecipient", addr)],
+     .unwrap 0 none (some (1, 2)), .callBelow⟩,
+   ⟨0xe0e189a0, "sweepTokenWithFee", [addr, u256, addr, u256, addr],
+     [("token", addr), ("amountMinimum", u256), ("recipient", addr), ("feeBips", u256), ("feeRecipient", addr)],
+     .sweep 0 1 (some 2) (some (3, 4)), .callBelow⟩,
+   ⟨0x3068c554, "sweepTokenWithFee", [addr, u256, u256, addr],
+     [("token", addr), ("amountMinimum", u256), ("feeBips", u256), ("feeRecipient", addr)], .sweep 0 1 none (some (2, 3)),
+     .callBelow⟩]
+
+/-- The multicall arms of `describe`: the selector, the signature's argument types, the index of the deadline it exempts, if any,
+and the index of the calls. -/
+structure Multicall where
+  sel : Nat
+  types : List String
+  deadline : Option Nat
+  items : Nat
+
+def multicall : Multicall := ⟨0xac9650d8, ["bytes[]"], none, 0⟩
+def multicallDeadline : Multicall := ⟨0x5ae401dc, ["uint256", "bytes[]"], some 0, 1⟩
+
+def Multicall.signature (m : Multicall) : String := "multicall(" ++ ",".intercalate m.types ++ ")"
+
+def Multicall.model (m : Multicall) : Model :=
+  ⟨m.signature, m.types.map ("", ·), "multicall",
+   (m.deadline.map fun i => [("deadline exempt", Src.value [.at i])]).getD [] ++ [("calls", .value [.at m.items, .each])]⟩
+
+def modelCall (sel : Nat) : Option Model := (calls.find? (·.sel == sel)).map Call.model
+
+/-- `describe`, for a call made on its own: the multicall arms first, then `CALLS`. -/
+def model (sel : Nat) : Option Model :=
+  if sel == multicall.sel then some multicall.model
+  else if sel == multicallDeadline.sel then some multicallDeadline.model
+  else modelCall sel
+
+/-- `callStep`, for a call inside a multicall: a multicall is not read, then `CALLS`. -/
+def modelInner (sel : Nat) : Option Model :=
+  if sel == multicall.sel || sel == multicallDeadline.sel then none else modelCall sel
+
+/-- `fee`: the largest bips it reads (`MAX_FEE_BIPS`); it reads none of 0 or less. -/
+def maxFeeBips : Nat := 100
+
+def deployment : Nat × String := (1, "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45")
+
+/-! ## The theorems -/
+
+/-- Every selector the two sides name. -/
+def keys : List Nat := [multicall.sel, multicallDeadline.sel] ++ calls.map (·.sel) ++ specFns.map (·.1)
+
+theorem every_selector_is_the_routers : specFns.all (fun (sel, s) => selectorOf s.signature == sel) = true := by
+  decide +kernel
+
+theorem the_calls_have_distinct_selectors :
+    ((calls.map (·.sel)).Nodup ∧ multicall.sel ∉ calls.map (·.sel) ∧ multicallDeadline.sel ∉ calls.map (·.sel)) ∧
+      (specFns.map (·.1)).Nodup := by
+  decide
+
+theorem agree_on_keys : ∀ sel ∈ keys, agree (model sel) (spec sel) = true ∧ agree (modelInner sel) (specInner sel) = true := by
+  decide
+
+theorem none_off_keys (sel : Nat) (h : sel ∉ keys) :
+    model sel = none ∧ modelInner sel = none ∧ spec sel = none ∧ specInner sel = none := by
+  have hc : calls.find? (·.sel == sel) = none := List.find?_eq_none.2 fun c hc he => h <| by
+    simp only [keys, List.mem_append]; exact .inl (.inr (List.mem_map.2 ⟨c, hc, by simpa using he⟩))
+  have hs : specFns.find? (·.1 == sel) = none := List.find?_eq_none.2 fun f hf he => h <| by
+    simp only [keys, List.mem_append]; exact .inr (List.mem_map.2 ⟨f, hf, by simpa using he⟩)
+  have h1 : (sel == multicall.sel) = false := by
+    simp only [beq_eq_false_iff_ne]; intro e; exact h (by simp [keys, e])
+  have h2 : (sel == multicallDeadline.sel) = false := by
+    simp only [beq_eq_false_iff_ne]; intro e; exact h (by simp [keys, e])
+  simp [model, modelInner, modelCall, spec, specInner, hc, hs, h1, h2]
+
+/-- The choice the describer makes for a call made on its own with selector `sel` is the router's. -/
+theorem every_call_chooses_the_routers_effect : ∀ sel, agree (model sel) (spec sel) = true := by
+  intro sel
+  by_cases h : sel ∈ keys
+  · exact (agree_on_keys sel h).1
+  · obtain ⟨hm, -, hs, -⟩ := none_off_keys sel h
+    rw [hm, hs]; rfl
+
+/-- The choice the describer makes for a call inside a multicall with selector `sel` is the router's. -/
+theorem every_call_in_a_multicall_chooses_the_routers_effect : ∀ sel, agree (modelInner sel) (specInner sel) = true := by
+  intro sel
+  by_cases h : sel ∈ keys
+  · exact (agree_on_keys sel h).2
+  · obtain ⟨-, hm, -, hs⟩ := none_off_keys sel h
+    rw [hm, hs]; rfl
+
+theorem the_fee_bound_is_the_routers : maxFeeBips = specMaxFeeBips := rfl
+
+theorem the_deployment_is_the_approved_one : deployment = specDeployment := rfl
+
+/-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
+-- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
+
+/-- What the scanner is inside: a string, a raw string, or the code of a `${…}` template at a brace depth. -/
+inductive PinFrame where
+  | str
+  | raw
+  | tmpl (depth : Nat)
+
+/-- The Kotlin or Rust text `s` with every comment (`//` to the end of the line, and `/* … */`, which nests) replaced by spaces, newlines
+kept, so a snippet in a comment matches nothing. Strings, Kotlin raw strings, `${…}` templates and character literals are read as Kotlin
+reads them, so `//` or `/*` inside a string is not a comment. -/
+def pinCode (s : String) : Array Char := Id.run do
+  let cs := s.toList.toArray
+  let n := cs.size
+  let ch (k : Nat) : Char := cs.getD k ' '
+  let mut out : Array Char := Array.mkEmpty n
+  let mut i := 0
+  let mut stack : List PinFrame := []
+  for _ in [0:n] do
+    if i ≥ n then break
+    let c := ch i
+    match stack with
+    | .str :: rest =>
+      if c == '\\' then out := out.push c |>.push (ch (i + 1)); i := i + 2
+      else if c == '"' then out := out.push c; stack := rest; i := i + 1
+      else if c == '$' && ch (i + 1) == '{' then out := out.push c |>.push '{'; stack := .tmpl 0 :: stack; i := i + 2
+      else out := out.push c; i := i + 1
+    | .raw :: rest =>
+      if c == '"' && ch (i + 1) == '"' && ch (i + 2) == '"' then
+        out := out.push c |>.push c |>.push c; stack := rest; i := i + 3
+      else if c == '$' && ch (i + 1) == '{' then out := out.push c |>.push '{'; stack := .tmpl 0 :: stack; i := i + 2
+      else out := out.push c; i := i + 1
+    | _ =>
+      if c == '/' && ch (i + 1) == '/' then
+        while i < n && ch i != '\n' do out := out.push ' '; i := i + 1
+      else if c == '/' && ch (i + 1) == '*' then
+        let mut depth := 0
+        repeat
+          if i ≥ n then break
+          if ch i == '/' && ch (i + 1) == '*' then depth := depth + 1; out := out.push ' ' |>.push ' '; i := i + 2
+          else if ch i == '*' && ch (i + 1) == '/' then
+            depth := depth - 1; out := out.push ' ' |>.push ' '; i := i + 2
+            if depth == 0 then break
+          else out := out.push (if ch i == '\n' then '\n' else ' '); i := i + 1
+      else if c == '"' && ch (i + 1) == '"' && ch (i + 2) == '"' then
+        out := out.push c |>.push c |>.push c; stack := .raw :: stack; i := i + 3
+      else if c == '"' then out := out.push c; stack := .str :: stack; i := i + 1
+      else if c == '\'' && (ch (i + 1) == '\\' || ch (i + 2) == '\'') then
+        -- A character literal; a quote that does not close one at once is a Rust lifetime, read as code.
+        out := out.push c; i := i + 1
+        while i < n && ch i != '\'' do
+          if ch i == '\\' then out := out.push '\\'; i := i + 1
+          out := out.push (ch i); i := i + 1
+        if i < n then out := out.push '\''; i := i + 1
+      else
+        match stack with
+        | .tmpl d :: rest =>
+          if c == '{' then stack := .tmpl (d + 1) :: rest
+          else if c == '}' then stack := if d == 0 then rest else .tmpl (d - 1) :: rest
+        | _ => pure ()
+        out := out.push c; i := i + 1
+  return out
+
+/-- The positions at which `pat` occurs in `text`, overlapping ones included. -/
+def pinFind (text pat : Array Char) : List Nat := Id.run do
+  let mut found : List Nat := []
+  if pat.size == 0 || pat.size > text.size then return found
+  for i in [0:text.size - pat.size + 1] do
+    if (List.range pat.size).all fun k => text[i + k]! == pat[k]! then found := found ++ [i]
+  return found
+
+/-- The end of the declaration whose first line holds position `q`: the start of the first later line that is not blank and is
+indented less than that line, or as much and does not start with `}`, `)` or `]` (the declaration's own closing line). -/
+def pinBlockEnd (code : Array Char) (q : Nat) : Nat := Id.run do
+  let mut start := q
+  while start > 0 && code[start - 1]! != '\n' do start := start - 1
+  let indentAt (k : Nat) : Nat := Id.run do
+    let mut j := k
+    while j < code.size && code[j]! == ' ' do j := j + 1
+    return j - k
+  let width := indentAt start
+  let mut line := q
+  while line < code.size && code[line]! != '\n' do line := line + 1
+  repeat
+    if line ≥ code.size then return code.size
+    line := line + 1
+    let ind := indentAt line
+    let first := code.getD (line + ind) '\n'
+    if first != '\n' && (ind < width || (ind == width && first != '}' && first != ')' && first != ']')) then return line
+    while line < code.size && code[line]! != '\n' do line := line + 1
+  return code.size
+
+/-- Fails unless the Kotlin or Rust `source` holds `snippet` exactly once outside comments, and either `within` names the first
+line of the declaration that holds it (itself exactly once outside comments), or, with no `within`, the snippet starts a line: it
+is then whole declarations, named by their own first lines. Comments inside `snippet` are ignored the same way. -/
+def pinCheck (file : String) (within : Option String) (snippet source : String) : Except String Unit := do
+  let code := pinCode source
+  let pat := (pinCode snippet).toList.reverse.dropWhile (· == ' ') |>.reverse.toArray
+  match pinFind code pat, within with
+  | [p], none =>
+    unless p == 0 || code[p - 1]! == '\n' do
+      throw s!"{file}: these lines do not start a line, and no declaration is named to hold them:\n{snippet}"
+  | [p], some head => match pinFind code (pinCode head) with
+    | [q] =>
+      unless q ≤ p && p + pat.size ≤ pinBlockEnd code q do
+        throw s!"{file}: these lines are not inside the declaration `{head}`:\n{snippet}"
+    | hs => throw s!"{file}: the declaration `{head}` occurs {hs.length} times outside comments, not once"
+  | ps, _ => throw s!"{file}: these lines occur {ps.length} times outside comments, not once:\n{snippet}"
+
+-- END PIN HELPER
+
+/-! ## The Kotlin, rendered from the model -/
+
+def hexDigits (width n : Nat) : String :=
+  String.ofList ((List.range width).reverse.map fun k => "0123456789abcdef".toList.getD (n / 16 ^ k % 16) '0')
+
+def hex8 (n : Nat) : String := "0x" ++ hexDigits 8 n
+
+def KType.sigText : KType → String
+  | .lit t => t
+  | .single => "$SINGLE"
+  | .path => "$PATH"
+
+def KType.paramText : KType → String
+  | .lit t => s!"\"{t}\""
+  | .single => "SINGLE"
+  | .path => "PATH"
+
+def Call.sigText (c : Call) : String := c.name ++ "(" ++ ",".intercalate (c.sig.map KType.sigText) ++ ")"
+
+def Call.layoutText (c : Call) : String :=
+  if c.layout.isEmpty then "emptyList()"
+  else "params(" ++ ", ".intercalate (c.layout.map fun (n, t) => s!"\"{n}\" to {t.paramText}") ++ ")"
+
+def argText (i : Nat) : String := s!"c.arg({i})"
+
+/-- A payment helper's call: its leading arguments, then the recipient and the fee, named once the recipient is left null. -/
+def paymentText (fn : String) (lead : List Nat) (recipient : Option Nat) (fee : Option (Nat × Nat)) : String :=
+  let head := ["c", "s"] ++ lead.map argText
+  let rest := match recipient, fee with
+    | some r, none => [argText r]
+    | some r, some _ => [argText r, "it"]
+    | none, none => ["recipient = null"]
+    | none, some _ => ["recipient = null", "fee = it"]
+  let inner := s!"{fn}(" ++ ", ".intercalate (head ++ rest) ++ ")"
+  match fee with
+  | some (b, r) => s!"fee({argText b}, {argText r})?.let \{ {inner} }"
+  | none => inner
+
+def Helper.text : Helper → String
+  | .singlePool b => s!"singlePool(c, s, exactIn = {b})"
+  | .multiHop b => s!"multiHop(c, s, exactIn = {b})"
+  | .unwrap m r f => paymentText "unwrapWeth" [m] r f
+  | .sweep t m r f => paymentText "sweepToken" [t, m] r f
+  | .refund => s!"c.apply(RouterEffect.{refundEffect.name}(s))"
+
+def Call.text (c : Call) : String :=
+  let key := s!"        \"{hex8 c.sel}\" to "
+  match c.style with
+  | .oneLine => key ++ s!"Call(\"{c.sigText}\", {c.layoutText}) \{ c, s -> {c.helper.text} },\n"
+  | .bodyBelow => key ++ s!"Call(\"{c.sigText}\", {c.layoutText}) \{ c, s ->\n            {c.helper.text}\n        },\n"
+  | .callBelow => key ++ s!"Call(\n            \"{c.sigText}\",\n            {c.layoutText},\n        ) \{ c, s -> {c.helper.text} },\n"
+
+def callsText : String := "    private val CALLS: Map<String, Call> = mapOf(\n" ++ String.join (calls.map Call.text) ++ "    )"
+
+def Arg.kotlin : Arg → String
+  | .sel => "selector"
+  | .item i => s!"p[{i}]"
+  | .arg i => argText i
+  | .sender => "null"
+  | .noFee => "null"
+  | .exactIn => "exactIn"
+  | .onePool a b c => s!"SwapPath.OnePool(p[{a}], p[{b}], p[{c}])"
+  | .pools i => s!"SwapPath.Pools(p[{i}])"
+  | .fee b r => s!"fee({argText b}, {argText r})"
+
+def swapCallText (args : List Arg) : String := "swap(c, " ++ ", ".intercalate (args.map Arg.kotlin) ++ ")"
+
+def feeIndex : Nat := match singleArgs.getD 1 .sel with | .onePool _ _ f => f | _ => 99
+def pathIndex : Nat := match multiArgs.getD 1 .sel with | .pools i => i | _ => 99
+
+def singlePoolText : String :=
+  "    private fun singlePool(c: StepCall, selector: StepValue?, exactIn: Boolean): Step? {\n" ++
+  "        val p = c.items(0)\n" ++
+  s!"        if (p[{priceLimit}].peekWord().signum() != 0) return null\n" ++
+  "        // A pool fee is a uint24, so a larger value is not a fee the pool can have.\n" ++
+  s!"        if (p[{feeIndex}].peekWord().bitLength() > UINT24_BITS) return null\n" ++
+  s!"        p[{priceLimit}].unshownAsDefault(Default.PRICE_LIMIT_ZERO, c)\n" ++
+  s!"        return {swapCallText singleArgs}\n    }"
+
+def multiHopText : String :=
+  "    private fun multiHop(c: StepCall, selector: StepValue?, exactIn: Boolean): Step? {\n" ++
+  "        val p = c.items(0)\n" ++
+  s!"        if (v3Route(p[{pathIndex}].peekBytes()) == null) return null\n" ++
+  s!"        return {swapCallText multiArgs}\n    }"
+
+def ctorText (e : Effect) : String := s!"c.apply(RouterEffect.{e.name}(" ++ ", ".intercalate (e.fields.map (·.1)) ++ "))"
+
+/-- `swap`, `unwrapWeth` and `sweepToken` pass their parameters, named and ordered as the effect's fields, to its constructor. -/
+def swapText : String :=
+  "    private fun swap(\n        c: StepCall,\n" ++ String.join (swapEffect.fields.map fun (n, t) => s!"        {n}: {t},\n") ++
+  s!"    ): Step = {ctorText swapEffect}"
+
+def paymentHelperText (fn : String) (e : Effect) : String :=
+  s!"    private fun {fn}(c: StepCall, " ++
+  ", ".intercalate (e.fields.map fun (n, t) => if n == "fee" then s!"{n}: {t} = null" else s!"{n}: {t}") ++
+  s!"): Step =\n        {ctorText e}"
+
+def feeText : String :=
+  s!"    private fun fee(bips: StepValue, recipient: StepValue): RouterFee? =\n" ++
+  s!"        RouterFee({", ".intercalate feeFields}).takeIf \{ bips.peekWord().signum() > 0 && bips.peekWord() <= MAX_FEE_BIPS }"
+
+def multicallArmText (m : Multicall) (name : String) : String :=
+  match m.deadline with
+  | none => s!"            {name} -> if (signature == {name}_SIGNATURE) multicall(call, call.items({m.items})) else null\n"
+  | some d =>
+    s!"            {name} -> if (signature == {name}_SIGNATURE) \{\n" ++
+    s!"                call.exempt({d}, DEADLINE_EXEMPTION)\n" ++
+    s!"                multicall(call, call.items({m.items}))\n" ++
+    "            } else {\n                null\n            }\n"
+
+def describeArmsText : String :=
+  "        return when (selector) {\n" ++ multicallArmText multicall "MULTICALL" ++
+  multicallArmText multicallDeadline "MULTICALL_DEADLINE" ++
+  "            else -> CALLS[selector]?.takeIf { it.signature == signature }?.let { known ->\n" ++
+  "                known.describe(call, null) ?: Step.Unread(listOf(UNREADABLE_CALL))\n" ++
+  "            }\n        }"
+
+def callStepText : String :=
+  "        if (selector == MULTICALL || selector == MULTICALL_DEADLINE) return unreadable(selector, item)\n" ++
+  "        val known = CALLS[selector] ?: return unknown(selector, item)\n" ++
+  "        return call.ledger.nested { item.call(known.layout)?.let { inner -> known.describe(call.inner(inner), inner.selector) } }"
+
+def effectHeader (e : Effect) : String :=
+  if e.multiline then
+    s!"    class {e.name}(\n" ++ String.join (e.fields.map fun (n, t) => s!"        val {n}: {t},\n") ++ "    ) : RouterEffect {"
+  else
+    s!"    class {e.name}(" ++ ", ".intercalate (e.fields.map fun (n, t) => s!"val {n}: {t}") ++ ")"
+
+def valsText (fs : List String) : String := ", ".intercalate (fs.map fun f => s!"val {f}: StepValue")
+
+def kt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/SwapRouterSteps.kt"
+def effects : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/RouterEffect.kt"
+
+def describeHead : String := "    fun describe(call: StepCall, selector: String, signature: String): Step? {"
+def callStepHead : String := "    private fun callStep(call: StepCall, item: StepValue): Step {"
+
+/-- Each file, the declaration each piece must lie in (`none`: the piece's own first line), and the Kotlin rendered from the model
+that it must contain. -/
+def transcribed : List (String × Option String × String) :=
+  [(kt, none, s!"    private const val ROUTER = \"{deployment.2}\""), (kt, none, s!"    private const val MAINNET = {deployment.1}L"),
+   (kt, none, s!"    private const val MULTICALL = \"{hex8 multicall.sel}\""),
+   (kt, none, s!"    private const val MULTICALL_DEADLINE = \"{hex8 multicallDeadline.sel}\""),
+   (kt, none, s!"    private const val MULTICALL_SIGNATURE = \"{multicall.signature}\""),
+   (kt, none, s!"    private const val MULTICALL_DEADLINE_SIGNATURE = \"{multicallDeadline.signature}\""),
+   (kt, none, s!"    private const val SINGLE = \"{singleType}\""), (kt, none, s!"    private const val PATH = \"{pathType}\""),
+   (kt, none, "    private const val UINT24_BITS = 24"),
+   (kt, none, s!"    private val MAX_FEE_BIPS: BigInteger = BigInteger.valueOf({maxFeeBips})"),
+   (kt, none, feeText),
+   (kt, none, "    private class Call(val signature: String, val layout: List<WhitelistParam>, val describe: (StepCall, StepValue?) -> Step?)"),
+   (kt, none, callsText),
+   (kt, some describeHead, "        if (call.chainId != MAINNET || call.contract != ROUTER) return null"),
+   (kt, some describeHead, describeArmsText),
+   (kt, none, "    private fun multicall(call: StepCall, items: List<StepValue>): Step {\n" ++
+     "        if (items.isEmpty()) return line { text(\"No calls: the router does nothing\") }\n" ++
+     "        return Step.Batch.each(items) { _, item -> callStep(call, item) }\n    }"),
+   (kt, some callStepHead, callStepText),
+   (kt, none, singlePoolText), (kt, none, multiHopText), (kt, none, swapText),
+   (kt, none, paymentHelperText "unwrapWeth" unwrapEffect), (kt, none, paymentHelperText "sweepToken" sweepEffect),
+   (kt, none, "    private fun params(vararg fields: Pair<String, String>): List<WhitelistParam> =\n" ++
+     "        fields.map { (name, type) -> WhitelistParam(name, type) }"),
+   (effects, none, s!"    class OnePool({valsText onePoolFields})"), (effects, none, s!"    class Pools({valsText poolsFields})"),
+   (effects, none, s!"internal class RouterFee({valsText feeFields})")] ++
+  [swapEffect, unwrapEffect, sweepEffect, refundEffect].map fun e => (effects, none, effectHeader e)
+
+/- Fails the check unless each Kotlin piece rendered from the model above occurs exactly once outside comments, inside the
+declaration it transcribes (`pinCheck`): a change to any of it must change the model here, and then the theorems must still go
+through. -/
+#eval show IO Unit from do
+  for (file, within, kotlin) in transcribed do
+    match pinCheck file within kotlin (← IO.FS.readFile file) with
+    | .ok () => pure ()
+    | .error e => throw <| IO.userError s!"{e}\nwhich lean/SwapRouterSteps.lean proves."
