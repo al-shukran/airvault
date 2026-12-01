@@ -84,6 +84,8 @@ internal object UniversalRouterSteps {
             )
         }
         if (commands.isEmpty()) return CallSteps(listOf("No commands: the router does nothing"), emptyList())
+        // After the early returns above, which never reported a leftover: the sent ETH enters the router log only for the steps that are shown.
+        call.keepSent()
         val lines = ArrayList<String>()
         val warnings = ArrayList<String>()
         val addresses = ArrayList<String>()
@@ -98,7 +100,7 @@ internal object UniversalRouterSteps {
             addresses += step.addresses
             unread += step.unreadCommands
         }
-        return call.checked(CallSteps(lines, warnings, addresses.distinct(), unreadCommands = unread))
+        return CallSteps(lines, warnings, addresses.distinct(), unreadCommands = unread)
     }
 
     /** The caution the review shows for a command Lensly does not read. The owner ticks its check before signing. */
