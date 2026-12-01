@@ -107,6 +107,53 @@ class SendLoadPairingTest {
         assertEquals(before, stateOfVault())
     }
 
+    @Test
+    fun aSendNamingTheWalletOfAnotherStoredPairingLoadsNoSend() = runBlocking {
+        openVault()
+        val first = storePairing()
+        val second = storePairing(PairFixtures.otherSeed)
+        val chains = supportedChains()
+        val before = stateOfVault()
+
+        assertCrossingSendsLoadNoSend(first.id, second.id, chains)
+        assertEquals(before, stateOfVault())
+
+        // The owner removes the first wallet while the second one stays, and the crossing sends still load nothing.
+        PairedWallets.delete(session, first.id)
+        val afterDelete = stateOfVault()
+        assertCrossingSendsLoadNoSend(first.id, second.id, chains)
+        assertEquals(afterDelete, stateOfVault())
+    }
+
+    /** Each wallet names an account of the other on a generated chain, so the crossing sends must load nothing. */
+    private fun assertCrossingSendsLoadNoSend(firstId: String, secondId: String, chains: List<EvmChain>) {
+        forEachSeed { random ->
+            val chain = chains.random(random)
+            assertNoSend(sendOn(chain, firstId, PairFixtures.address(PairFixtures.otherSeed, random.nextInt(ACCOUNT_RANGE))))
+            assertNoSend(sendOn(chain, secondId, PairFixtures.address(PairFixtures.seed, random.nextInt(ACCOUNT_RANGE))))
+        }
+    }
+
+    /**
+     * The control for the crossing cases: each stored pairing loads for its own account, and the wallet it names, on each chain the route supports.
+     */
+    @Test
+    fun eachStoredPairingLoadsItsOwnAccountOnEverySupportedChain() = runBlocking {
+        openVault()
+        val first = storePairing()
+        val second = storePairing(PairFixtures.otherSeed)
+        val chains = supportedChains()
+
+        for (chain in chains) {
+            for ((wallet, address) in listOf(first to STORED_ADDRESS, second to OTHER_STORED_ADDRESS)) {
+                val send = sendOn(chain, wallet.id, address)
+                val ready = assertIs<SendLoad.Ready>(loadSend(app, session, send.walletId, send.account, send.mode), chain.name).context
+                assertEquals(wallet.id, ready.wallet.id, chain.name)
+                assertEquals(address, ready.from, chain.name)
+            }
+        }
+    }
+
     /**
      * The control for the cases above: the stored record loads for its own account on each chain the route supports, so a send can load at all. The
      * send names the chain through its account, and the side it is read on is the side that chain is on.
@@ -160,10 +207,11 @@ class SendLoadPairingTest {
         PairedWallets.list(session).map { "${it.id} ${it.name} ${it.evmAddresses}" },
     )
 
-    /** Stores the wallet of [PairFixtures.seed] with its one Ethereum account, as Lensly pairs it, and returns the wallet the vault holds. */
-    private fun storePairing(): PairedWallet {
-        PairedWallets.save(session, roundTrip(PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Main")))), nowMs = 100L)
-        return PairedWallets.list(session).single()
+    /** Stores the wallet of [seed] with its one Ethereum account, as Lensly pairs it, and returns the wallet the vault holds. */
+    private fun storePairing(seed: ByteArray = PairFixtures.seed): PairedWallet {
+        val pairing = roundTrip(PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Main", seed = seed)), seed = seed))
+        val id = PairedWallets.save(session, pairing, nowMs = 100L).id
+        return PairedWallets.list(session).single { it.id == id }
     }
 
     /** The pairing as Lumio reads it: the code is encoded as Lensly writes it, and checked by [PairImport]. */
@@ -188,6 +236,8 @@ class SendLoadPairingTest {
         const val ACCOUNT_RANGE = 20
         const val OPENER = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
         val STORED_ADDRESS: String = PairFixtures.address(PairFixtures.seed, 0)
+        /** The address of account 0 of the second stored pairing, which is of [PairFixtures.otherSeed]. */
+        val OTHER_STORED_ADDRESS: String = PairFixtures.address(PairFixtures.otherSeed, 0)
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }
