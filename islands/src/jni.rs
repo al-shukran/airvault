@@ -3,10 +3,11 @@
 //! of `app.airvault.core.islands.Islands`, so the first two arguments are the JNI environment and the class. A `jboolean` is a `u8`.
 //! A `u64` travels as the `Long` with the same bits, so a value above `Long.MAX_VALUE` is passed and returned as the same unsigned value.
 //!
-//! `keyScopeAllows`, `stepsCheck`, `coverageUncovered`, `approvalVerdict`, `cborCheck`, `registryManifestRule` and `registrySharedRule` are
-//! the exceptions to "the same name": each copies its arrays out of the JVM through the JNI function table, and passes them to
-//! `scope::allows`, `steps::check`, `coverage::uncovered`, `approval::verdict`, `cbor::check`, `registry::check_manifest` and
-//! `registry::check_shared`. The last two also write their location into the `long[4]` they are given.
+//! `keyScopeAllows`, `stepsCheck`, `coverageUncovered`, `approvalVerdict`, `cborCheck`, `registryManifestRule`, `registrySharedRule`,
+//! `routerReport` and `routerSumsTo` are the exceptions to "the same name": each copies its arrays out of the JVM through the JNI function
+//! table, and passes them to `scope::allows`, `steps::check`, `coverage::uncovered`, `approval::verdict`, `cbor::check`,
+//! `registry::check_manifest`, `registry::check_shared`, `router::report_flat` and `router::sums_to_flat`. The last two registry functions
+//! also write their location into the `long[4]` they are given.
 use core::ffi::c_void;
 
 #[no_mangle]
@@ -318,6 +319,10 @@ unsafe fn copy_bytes(env: *mut c_void, array: *mut c_void) -> Option<Vec<u8>> {
     let length = function::<ArrayLengthFn>(env, GET_ARRAY_LENGTH)(env, array);
     let mut elements = vec![0i8; usize::try_from(length).ok()?];
     function::<ByteArrayRegionFn>(env, GET_BYTE_ARRAY_REGION)(env, array, 0, length, elements.as_mut_ptr());
+    // A pending exception means the copy is not trustworthy (a bad reference or region), so the caller refuses the input.
+    if function::<ExceptionCheckFn>(env, EXCEPTION_CHECK)(env) != 0 {
+        return None;
+    }
     Some(elements.into_iter().map(|element| element as u8).collect())
 }
 
@@ -476,6 +481,61 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_registrySha
     verdict.rule as i32
 }
 
+/// The `routerReport` export: the report of the router ledger for one call (`router::report_flat`). `kinds`, `tokens` and `flags` are Java
+/// `int[]`s with one entry per op (`flags` holds 0 or 1), `amounts` is a `byte[]` of the ops' 32-byte big-endian amounts one after
+/// another, and `query_amount` is a 32-byte `byte[]`. The copies run one after another and stop at the first failure, so the island is
+/// given no array it could not read: it refuses that as malformed.
+///
+/// # Safety
+///
+/// The JVM calls this with a live JNI environment, a class reference and array references of the calling thread, as for `keyScopeAllows`.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_routerReport(
+    env: *mut c_void,
+    _class: *mut c_void,
+    native: i32,
+    kinds: *mut c_void,
+    tokens: *mut c_void,
+    flags: *mut c_void,
+    amounts: *mut c_void,
+    query_token: i32,
+    query_amount: *mut c_void,
+) -> i32 {
+    let copied = (|| {
+        Some((
+            copy_ints(env, kinds)?,
+            copy_ints(env, tokens)?,
+            copy_ints(env, flags)?,
+            copy_bytes(env, amounts)?,
+            copy_bytes(env, query_amount)?,
+        ))
+    })();
+    let Some((kinds, tokens, flags, amounts, query_amount)) = copied else {
+        return crate::router::report_flat(0, &[], &[], &[], &[], 0, &[]) as i32;
+    };
+    crate::router::report_flat(native as u32, &kinds, &tokens, &flags, &amounts, query_token as u32, &query_amount) as i32
+}
+
+/// The `routerSumsTo` export: whether the 32-byte big-endian amounts in `values` (a `byte[]`, one after another) sum exactly to the 32-byte
+/// `total` (`router::sums_to_flat`). A null or unreadable array is not equal, so the batch is refused.
+///
+/// # Safety
+///
+/// As `routerReport`.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_routerSumsTo(
+    env: *mut c_void,
+    _class: *mut c_void,
+    values: *mut c_void,
+    total: *mut c_void,
+) -> u8 {
+    let copied = (|| Some((copy_bytes(env, values)?, copy_bytes(env, total)?)))();
+    let Some((values, total)) = copied else {
+        return crate::router::sums_to_flat(&[], &[]) as u8;
+    };
+    crate::router::sums_to_flat(&values, &total) as u8
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -519,5 +579,30 @@ mod tests {
 
         RAISE.with(|raise| raise.set(true));
         assert_eq!(unsafe { copy_ints(env, array) }, None);
+    }
+
+    /// Fills the byte buffer, then leaves an exception pending when `RAISE` is set, as a failing JVM copy does.
+    unsafe extern "system" fn byte_region_copy(_env: *mut c_void, _array: *mut c_void, _start: i32, _len: i32, buffer: *mut i8) {
+        *buffer = 7;
+        *buffer.add(1) = -1;
+        let raise = RAISE.with(|raise| raise.get());
+        PENDING.with(|pending| pending.set(raise));
+    }
+
+    #[test]
+    fn copy_bytes_refuses_when_the_region_copy_leaves_an_exception_pending() {
+        let mut table = vec![std::ptr::null::<c_void>(); EXCEPTION_CHECK + 1];
+        table[GET_ARRAY_LENGTH] = length_of_two as *const c_void;
+        table[GET_BYTE_ARRAY_REGION] = byte_region_copy as *const c_void;
+        table[EXCEPTION_CHECK] = exception_check as *const c_void;
+        let table_ptr = table.as_ptr();
+        let env = std::ptr::addr_of!(table_ptr) as *mut c_void;
+        let array = std::ptr::NonNull::<c_void>::dangling().as_ptr();
+
+        RAISE.with(|raise| raise.set(false));
+        assert_eq!(unsafe { copy_bytes(env, array) }, Some(vec![7, 255]));
+
+        RAISE.with(|raise| raise.set(true));
+        assert_eq!(unsafe { copy_bytes(env, array) }, None);
     }
 }
