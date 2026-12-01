@@ -14,6 +14,8 @@ file proves that choice equal to the bulker's own, for every action:
   reads the word as that action's name exactly when the word is the bulker's constant for it.
 - `every_action_shows_its_own_word`: the verb each line shows is keyed by the word of the action it describes.
 - `the_invoke_arguments_are_the_bulkers`: the signature, and the arguments the describer reads the action words and their data from.
+- `the_selector_is_the_bulkers`: the selector `invoke` is called with is the first four bytes of the Keccak-256 hash of its signature,
+  checked by the kernel; the Kotlin constant `INVOKE_SELECTOR` is pinned to the same value.
 
 `spec` is a model of the bulker, written from its source at the commit FS-660 pins: compound-finance/comet
 f766f51583c23acc33b2a7824654ef2029a96804, `contracts/bulkers/BaseBulker.sol` (`invoke`, the action constants, `supplyTo`,
@@ -202,6 +204,9 @@ def invokeSignature : String := "invoke(bytes32[],bytes[])"
 def namesArg : Nat := 0
 def dataArg : Nat := 1
 
+/-- The selector `invoke` is called with, as the shipped Kotlin writes it (`INVOKE_SELECTOR`, pinned below). -/
+def invokeSelector : Nat := 0x555029a6
+
 /-- The layouts, as the `WhitelistParam` lists write them: each label and type. -/
 def marketToAssetAmount : List (String × String) := [("comet", "address"), ("to", "address"), ("asset", "address"), ("amount", "uint256")]
 def marketToAmount : List (String × String) := [("comet", "address"), ("to", "address"), ("amount", "uint256")]
@@ -280,6 +285,56 @@ def actionName (bytes : List Nat) : Option (List Nat) :=
   else if (bytes.drop name.length).any (· != 0) then none
   else some name
 
+/-! ## Selectors: Keccak-256 of the signature
+
+A function's selector is the first four bytes of the Keccak-256 hash of its signature (the Solidity ABI specification). Keccak-f[1600]
+over 64-bit lanes held as `Nat`, for a message of one block (at most 134 bytes, which every signature here is). -/
+
+-- BEGIN KECCAK
+def lane64 : Nat := 2 ^ 64
+
+def rotl (x n : Nat) : Nat := if n == 0 then x else ((x <<< n) % lane64) ||| (x >>> (64 - n))
+
+def roundConstants : List Nat :=
+  [0x0000000000000001, 0x0000000000008082, 0x800000000000808A, 0x8000000080008000, 0x000000000000808B, 0x0000000080000001,
+   0x8000000080008081, 0x8000000000008009, 0x000000000000008A, 0x0000000000000088, 0x0000000080008009, 0x000000008000000A,
+   0x000000008000808B, 0x800000000000008B, 0x8000000000008089, 0x8000000000008003, 0x8000000000008002, 0x8000000000000080,
+   0x000000000000800A, 0x800000008000000A, 0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008]
+
+/-- The rotation of lane x + 5 y (rho). -/
+def rotations : List Nat :=
+  [0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14]
+
+def lane (a : List Nat) (x y : Nat) : Nat := a.getD (x % 5 + 5 * (y % 5)) 0
+
+/-- One round: theta, rho and pi, chi, iota. Pi moves lane (x, y) to (y, 2x + 3y), so lane (X, Y) comes from (3 (Y - 3X), X). -/
+def keccakRound (a : List Nat) (rc : Nat) : List Nat :=
+  let c := (List.range 5).map fun x => lane a x 0 ^^^ lane a x 1 ^^^ lane a x 2 ^^^ lane a x 3 ^^^ lane a x 4
+  let d := (List.range 5).map fun x => c.getD ((x + 4) % 5) 0 ^^^ rotl (c.getD ((x + 1) % 5) 0) 1
+  let theta := (List.range 25).map fun i => a.getD i 0 ^^^ d.getD (i % 5) 0
+  let b := (List.range 25).map fun j =>
+    let y := j % 5
+    let x := ((j / 5 + 15 - 3 * y) * 3) % 5
+    rotl (lane theta x y) (rotations.getD (x + 5 * y) 0)
+  let chi := (List.range 25).map fun i =>
+    lane b (i % 5) (i / 5) ^^^ ((lane64 - 1 - lane b (i % 5 + 1) (i / 5)) &&& lane b (i % 5 + 2) (i / 5))
+  chi.set 0 (chi.getD 0 0 ^^^ rc)
+
+/-- The little-endian lanes of a block. -/
+def lanesOf : List Nat → List Nat
+  | b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: rest =>
+    (b0 + 256 * (b1 + 256 * (b2 + 256 * (b3 + 256 * (b4 + 256 * (b5 + 256 * (b6 + 256 * b7))))))) :: lanesOf rest
+  | _ => []
+
+/-- The selector of `signature` (its ASCII bytes), or 0 for a signature longer than one block. -/
+def selectorOf (signature : String) : Nat :=
+  let msg := signature.toList.map Char.toNat
+  if msg.length > 134 then 0 else
+  let block := msg ++ [0x01] ++ List.replicate (134 - msg.length) 0 ++ [0x80]
+  let out := (roundConstants.foldl keccakRound (lanesOf block ++ List.replicate 8 0)).getD 0 0
+  ((out % 256 * 256 + (out >>> 8) % 256) * 256 + (out >>> 16) % 256) * 256 + (out >>> 24) % 256
+-- END KECCAK
+
 /-! ## The theorems -/
 
 /-- The choice the describer makes for every action name is the bulker's. -/
@@ -338,6 +393,9 @@ theorem the_invoke_arguments_are_the_bulkers :
     invokeSignature = specInvokeName ++ "(" ++ ",".intercalate (specInvoke.map (·.2.type)) ++ ")" ∧
       nameIn specInvoke [.at namesArg] = some "actions" ∧ nameIn specInvoke [.at dataArg] = some "data" := by
   decide
+
+/-- The selector `invoke` is called with is the first four bytes of the Keccak-256 hash of its signature. -/
+theorem the_selector_is_the_bulkers : selectorOf invokeSignature = invokeSelector := by decide +kernel
 
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
 -- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
@@ -456,6 +514,11 @@ def pinCheck (file : String) (within : Option String) (snippet source : String) 
 def hex2 (n : Nat) : String :=
   let digit (k : Nat) : Char := "0123456789abcdef".toList.getD k '0'
   String.ofList ['0', 'x', digit (n / 16), digit (n % 16)]
+
+def hexDigits (width n : Nat) : String :=
+  String.ofList ((List.range width).reverse.map fun k => "0123456789abcdef".toList.getD (n / 16 ^ k % 16) '0')
+
+def hex8 (n : Nat) : String := "0x" ++ hexDigits 8 n
 
 def ix (i : Nat) : String := s!"v[{i}]"
 
@@ -599,6 +662,7 @@ file must contain. -/
 def transcribed : List (Option String × String) :=
   [(none, s!"    private const val BULKER = \"{deployment.2}\""),
    (none, s!"    private const val INVOKE_SIGNATURE = \"{invokeSignature}\""),
+   (none, s!"    private const val INVOKE_SELECTOR = \"{hex8 invokeSelector}\""),
    (none, s!"    private const val MAINNET = {deployment.1}L"),
    (none, s!"    private const val ASCII_FROM = {hex2 asciiFrom}"), (none, s!"    private const val ASCII_TO = {hex2 asciiTo}"),
    (none, s!"    private const val WORD_BYTES = {wordBytes}"),
