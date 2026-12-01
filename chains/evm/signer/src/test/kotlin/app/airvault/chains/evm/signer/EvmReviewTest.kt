@@ -510,6 +510,17 @@ class EvmReviewTest {
         assertEquals("If this step fails, its value stays in the Multicall3 contract and can be taken by anyone.", caution.message)
     }
 
+    /** The batch's native value and the `value` argument of its transfer are two signed amounts, so each has a row and a path of its own. */
+    @Test
+    fun aBatchCallsNativeValueAndItsOwnValueArgumentOnSeparatePaths() {
+        val review = reviewOf(txParsed(MULTICALL3, aggregate3ValueTransfer(value = ONE_ETH), value = ONE_ETH))
+
+        val fields = review.facts.mapNotNull { it.field } + review.sections.flatMap { section -> section.rows.mapNotNull { it.field } }
+        assertEquals(fields.size, fields.toSet().size, "two rows share a review path: $fields")
+        assertEquals(1, fields.count { it == FieldPath("evm.data.call[0].callValue") })
+        assertEquals(1, fields.count { it == FieldPath("evm.data.call[0].value") })
+    }
+
     /** The approved batch contract [FAKE_BATCH], which is not Multicall3, running [shape] (the entry's selector is the shape's). */
     private fun fakeBatchEntry(shape: MulticallShape) = WhitelistEntry(
         chainId = 1,

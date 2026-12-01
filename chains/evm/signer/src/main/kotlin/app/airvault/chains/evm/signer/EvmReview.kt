@@ -799,7 +799,7 @@ class EvmReviewBuilder(
 
         private fun flagsOf(shape: MulticallShape, inner: InnerCall): List<ParamRow> = buildList {
             if (shape.hasAllowFailure) add(ParamRow("allowFailure (bool)", DisplayValue.Text("${inner.allowFailure}"), "allowFailure"))
-            if (shape.hasValue) inner.value?.let { add(ParamRow("value (uint256)", DisplayValue.Text(nativeAmount(it)), "value")) }
+            if (shape.hasValue) inner.value?.let { add(ParamRow("value (uint256)", DisplayValue.Text(nativeAmount(it)), "callValue")) }
         }
 
         /**

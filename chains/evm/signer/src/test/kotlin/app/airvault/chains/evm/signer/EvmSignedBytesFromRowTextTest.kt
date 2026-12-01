@@ -142,10 +142,12 @@ class EvmSignedBytesFromRowTextTest {
         val chainId = chainIdOf(review.network)
         val shown = review.shownRows()
         val to = addressOf(shown.single { it.field == TO }.text)
+        val callTargets = shown.filter { BATCH_TARGET.matches(it.field.value) }.associate { it.field.value.removeSuffix(".target") to addressOf(it.text) }
         val values = HashMap<FieldPath, Any>()
         for (row in shown) {
             if (row.field == ACCESS_LIST || ARGUMENT.matches(row.field.value)) continue
-            check(values.put(row.field, readValue(row.field.value, row.text, chainId, to)) == null) { "${row.field} is shown twice" }
+            val contract = callTargets[row.field.value.substringBeforeLast('.')] ?: to
+            check(values.put(row.field, readValue(row.field.value, row.text, chainId, contract)) == null) { "${row.field} is shown twice" }
         }
         val entries = shown.filter { it.field == ACCESS_LIST }
         if (entries.isNotEmpty()) values[ACCESS_LIST] = accessListOf(entries)
@@ -171,7 +173,8 @@ class EvmSignedBytesFromRowTextTest {
 
     /**
      * The value a row shows for [field], read from its [text] by the display rule of that field. A call of a batch reads as the same field of a
-     * lone call, except its native value, which the batch sends and which is not the token amount a lone call's `value` argument is.
+     * lone call, except its native value, which the batch sends and which is not the token amount a lone call's `value` argument is. For a call
+     * of a batch, [to] is that call's own contract, which is the token of its amounts.
      */
     private fun readValue(field: String, text: String, chainId: Long, to: String): Any {
         if (BATCH_VALUE.matches(field)) return nativeOf(text, chainId)
@@ -342,7 +345,7 @@ class EvmSignedBytesFromRowTextTest {
             InnerCall(
                 target = required(values, "$prefix.target") as String,
                 allowFailure = required(values, "$prefix.allowFailure") as Boolean,
-                value = required(values, "$prefix.value") as BigInteger,
+                value = required(values, "$prefix.callValue") as BigInteger,
                 calldata = callDataOf(values, prefix),
                 call = null,
                 nested = null,
@@ -399,6 +402,11 @@ class EvmSignedBytesFromRowTextTest {
         "a call the review cannot read" to transaction(to = NFT, data = UNKNOWN_CALLDATA),
         "an approved call the signed list approves" to transaction(to = NFT, data = recordCalldata(NOTE)),
         "a Multicall3 batch" to transaction(to = MULTICALL3_ADDRESS, value = TEN_MILLI_ETHER, data = BATCH),
+        "a Multicall3 batch whose transfer has a value argument" to transaction(
+            to = MULTICALL3_ADDRESS,
+            value = TEN_MILLI_ETHER,
+            data = BATCH_WITH_VALUE_ARGUMENT,
+        ),
         "a Multicall3 batch whose calldata is not canonical" to transaction(to = MULTICALL3_ADDRESS, data = NON_CANONICAL_BATCH),
     )
 
@@ -446,9 +454,10 @@ class EvmSignedBytesFromRowTextTest {
         val FUNCTION = FieldPath("evm.data.function")
         val CALLDATA = FieldPath("evm.data.calldata")
 
-        /** A batch's call, as the row path under `evm.data.call[i]`, and the native value that call sends. */
+        /** A batch's call, as the row path under `evm.data.call[i]`, its contract, and the native value that call sends. */
         val BATCH_CALL = Regex("^evm\\.data\\.call\\[\\d+\\]")
-        val BATCH_VALUE = Regex("evm\\.data\\.call\\[\\d+\\]\\.value")
+        val BATCH_VALUE = Regex("evm\\.data\\.call\\[\\d+\\]\\.callValue")
+        val BATCH_TARGET = Regex("evm\\.data\\.call\\[\\d+\\]\\.target")
         val BATCH_INDEX = Regex("^evm\\.data\\.call\\[(\\d+)\\]\\.")
 
         /** The decoded argument rows of an approved call, which show the bytes of its calldata row in words. */
@@ -477,6 +486,17 @@ class EvmSignedBytesFromRowTextTest {
                 calls = listOf(
                     InnerCall(NFT, false, TEN_MILLI_ETHER, SAFE_TRANSFER_DATA, null, null),
                     InnerCall(NFT, true, BigInteger.ZERO, UNKNOWN_CALLDATA, null, null),
+                ),
+            ),
+        )
+
+        /** Multicall3's `aggregate3Value` over a USDC transfer of 1.5 USDC that sends 0.01 ETH, so the call has a native value and a `value` argument. */
+        val BATCH_WITH_VALUE_ARGUMENT: ByteArray = checkNotNull(
+            encodeMulticall(
+                MulticallShape.AGGREGATE3_VALUE,
+                deadline = null,
+                calls = listOf(
+                    InnerCall(USDC, false, TEN_MILLI_ETHER, ContractCall.Transfer(SPENDER, BigInteger.valueOf(1_500_000)).encode()!!, null, null),
                 ),
             ),
         )
