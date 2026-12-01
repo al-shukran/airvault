@@ -14,7 +14,8 @@
   - for each Address Book entry, its id, address, name, label and group.
 
   Address Book notes are not carried, by decision of 2026-11-30 (#1989). The format carries no pairing ID or MAC, and no parent fingerprint for an xpub. Lumio keeps no label or group for a Bitcoin, Solana or Algorand account. Lumio stores every account name exactly as Lensly sent it and never replaces one (#2048): an Ethereum account keeps its name, label, group and address in its own account record, and the wallet's META record keeps the names of the Bitcoin, Solana and Algorand accounts, an Auto-Name as no text, and an Auto-Name that Lensly cut to 96 bytes (a base of 94 bytes or more) as one byte that reads back as the same cut text. Whether the META record holds the names is decided by `islands/src/pairing.rs` (`names_fit`, called by `PairImport` through `Islands.pairingNamesFit`); a code whose names do not fit is refused whole. Kani proves that `names_fit` is the record's size rule (`names_fit_is_the_record_size_rule`, up to four names; a longer list repeats the same loop step) and that every pairing Lensly can make fits (`every_name_lensly_can_send_fits`), so no code Lensly makes is refused. That proof trusts Lensly's limits: names, the wallet name and the base of at most 96 bytes (`PairingCodec.MAX_NAME_BYTES`); at most 100 accounts of each chain; Solana and Algorand accounts named only by their Auto-Names (`PairingKeys.kt`, no profile); and Bitcoin names kept in Lensly's Bitcoin record, at most 8192 bytes, where each account takes at least 9 bytes and a named one 4 more and its name (`WalletRecords.encodeBitcoinRecord`, pinned by `WalletRecordsTest.aBitcoinRecordTakesTheBytesThatLumiosNameRoomProofCounts`). `PairNamesFitTest` checks that the island agrees with the record `PairRecords.encodeMeta` writes, and `PairReadBackPropertyTest.theMostNamesLenslyCanSendReadBackAsSent` reads back the pairing with the most names Lensly can send. Lumio 1.1.0's records (META version 4 with the addresses, account version 4) still read (`PairedWalletsV1_1RecordsTest`). The property is tested: `PairingCodecTest` round-trips fixed pairings and, as a property, 100 generated pairings (`generatedPairingsDecodeToWhatWasEncoded`); `PairImportRoundTripTest` round-trips the import of a pairing on Lumio; and `PairReadBackPropertyTest` reads 200 generated pairings back through Lumio's import and wallet records, asserting the carried fields one by one. Its Brotli fixtures (`lumio/src/test/resources/pair-brotli`, 20 seeds, encoding 2: the largest body, the most Address Book entries, a name at Lensly's 96-byte maximum, and then the first compressible seeds) are written by `scripts/fixtures/make-pairing-brotli-fixtures.sh` with the repo's own Brotli encoder, and read back the same way; a fixture that no longer matches the generator fails. Lumio runs no encoder in its tests. Residual trust, not proved: the CBOR framing and key numbers (FS-659 proves only the canonical check); the Brotli library (encoding 2 is read back for the fixed seeds only, not for every generated seed); the UTF-8 and hidden-character checks; the EIP-55 checksum; the Auto-Name string equality and dictionary indexes; Lumio's records, whose save requirement is enforced at run time; and the canonical-address precondition.
-- **P2, a message from a different pairing is rejected.** On Lensly, a sign request is refused when it names another wallet, an account the wallet does not have, or an address that is not the account's. On Lumio, a signature is refused when it is not by the paired account, which for Bitcoin means that it spends the account's coins. The acceptance rule is proved, and each chain's facts are tested.
+- **P2, a message from a different pairing is rejected.** On Lensly, a sign request is refused when it names another wallet, an account the wallet does not have, or an address that is not the account's. On Lumio, a signature is refused when it is not by the paired account, which for Bitcoin means that it spends the account's coins. The acceptance rule is proved, and each chain's facts are tested. For the Solana and Algorand requests the island also decides the account and the address from the wallet's stored keys (P2-SA, POST-5 and POST-6).
+  - **P2-SA, Solana and Algorand requests on Lensly.** Every Solana or Algorand request that Lensly reviews Ready holds a `RequestAcceptance` that the island gave for (w, n, K, x): w, the request's source fingerprint equals the wallet's master fingerprint; n, the account number its path names, or none for a path not of the chain's form; K, the wallet's stored public keys in account order; x, the public key of the address the request names, or none. The island accepts exactly when w holds, K has a key n, and x is none or equals key n byte for byte (POST-5). A K whose length is not a multiple of 32 bytes knows no account and matches no address (POST-6). DIFFERENT_WALLET is set exactly when w fails, whatever the other facts, and Lensly then shows the wallet reason. The binding to the token is COMPILED (`AppPrepared.Ready` requires it, #2054); POST-5 and POST-6 are PROVED (Kani). Tested, not proved (trusted base): n (`accountIndexOf`), x for Algorand (`AlgorandRequestCheck.namedKey`, i.e. `AlgoAddress.decode`), and K (the WalletStore record read).
 - **P3, a changed or forged message is rejected.** On Lumio, a signature is refused when it answers another request, or does not verify over the bytes it signs. For Bitcoin, the previous outputs it carries must also be the coins of the plan, so a signature over a forged amount or script is refused. The acceptance rule is proved, and the cases are tested.
 - **P4, no message is accepted without the pairing it claims to belong to.** Lumio builds each send plan from its stored pair record, and checks each response against that plan only. A wallet with no record has no plan, so it cannot start a send. This is structural. It is not proved. It is tested as a generated property at each acceptance point, for the pairing each one checks (see Status).
 
@@ -23,6 +24,7 @@
 ### State
 
 - The island is a pure, stateless, deterministic function, `transport::accept_request(w, a, m)` and `transport::accept_response(q, v, p)`, in `islands/src/transport.rs`. It returns `ACCEPT` (0) or a set of reason bits.
+- For a Solana or Algorand sign request, `transport::accept_key_request(w, n, K, x)`, in the same file: `n` is the account number the path names (-1 for none), `K` the wallet's stored 32-byte public keys in account order, and `x` the public key of the named address, or none. The island computes `a` and `m` from `n`, `K` and `x`.
 - The inputs are facts that Kotlin computes, each a boolean:
   - for a sign request: `w`, the request names this wallet's master fingerprint; `a`, the request names an account of this wallet; `m`, the requested address, if the request names one, is the account's address;
   - for a signature answering a request: `q`, it answers this request; `v`, it verifies over the bytes it signs; `p`, its signer is the paired account.
@@ -42,6 +44,8 @@
 - POST-2: `accept_response` returns `ACCEPT` exactly when `q`, `v` and `p` all hold.
 - POST-3: each false fact sets exactly its own bit, and no other bit: `DIFFERENT_WALLET`, `UNKNOWN_ACCOUNT` and `ADDRESS_MISMATCH` for a request, `OTHER_REQUEST`, `BAD_SIGNATURE` and `NOT_PAIRED_ACCOUNT` for a response.
 - POST-4: the result sets only the defined bits.
+- POST-5: `accept_key_request(w, n, K, x)` equals `accept_request(w, a, m)`, with `a` true exactly when `K` is well formed (its length is a multiple of 32) and has key `n`, and `m` true exactly when `K` is well formed and `x` is none, or `a` is false, or `x` equals key `n` byte for byte.
+- POST-6: a `K` whose length is not a multiple of 32 sets `UNKNOWN_ACCOUNT` and `ADDRESS_MISMATCH`, and `DIFFERENT_WALLET` exactly when `w` fails.
 
 ### Invariants
 
@@ -54,11 +58,12 @@ Each invariant holds for every input.
 
 - Each POST and INV has a Kani harness that reports VERIFIED over all inputs, with no `kani::assume`.
 - A mutation check on a scratch copy of the crate, not committed: flipping `!wallet_matches` in `accept_request`, and flipping `!signature_verifies` in `accept_response`, each makes its harness FAIL.
+- Two bites of `key_request_is_the_request_rule_of_its_facts`, each applied and reverted on the branch (the PR records the runs): comparing the named key by length instead of byte for byte, and giving a malformed key list the address match (`accept_request(wallet_matches, false, true)`). Each makes the harness FAIL.
 - pr-ok fails if any harness fails.
 
 ### Verification Method
 
-- Kani bit-precise bounded model checking. The island has no loops, so the check is complete for every input.
+- Kani bit-precise bounded model checking. `accept_request` and `accept_response` have no loops, so their check is complete for every input. `accept_key_request` is checked for up to 3 keys and names of up to 33 bytes, and any account number; a longer key list takes the same single lookup.
 - Command: `cd islands && cargo kani`. CI: the `kani` step of pr-ok, which runs when `islands/` changes.
 - Supporting evidence, which is not proof: the per-chain tests. On Lumio, `EvmSendTest`, `SolanaSendTest`, `AlgorandSendTest` and `BtcSendRoundTripTest` (the rejections of another request, of a signature by another key, and, for Bitcoin, of a previous output of another amount and of another account's script). On Lensly, `SignPipelineTest` and `VaultSignPortsTest` (another wallet, another address, an unknown account), and `BtcSendRoundTripTest` for the Bitcoin selection. The round trips are `PairingCodecTest`, `PairImportRoundTripTest` and `PairReadBackPropertyTest`.
 
@@ -70,6 +75,7 @@ Each invariant holds for every input.
 | POST-4 (request) | `request_sets_only_defined_bits` | `islands/src/transport.rs` |
 | POST-2, POST-3 (response), INV-1, INV-2 (response) | `response_is_accepted_iff_every_fact_holds` | `islands/src/transport.rs` |
 | POST-4 (response) | `response_sets_only_defined_bits` | `islands/src/transport.rs` |
+| POST-5, POST-6 | `key_request_is_the_request_rule_of_its_facts` | `islands/src/transport.rs` |
 
 ### Properties to Proof Obligations
 
@@ -138,7 +144,7 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 ### Status
 
-Proved: POST-1 to POST-4 and INV-1 to INV-2, for the acceptance rules. Routed through the island: the Lensly EVM sign request; the Lensly Solana, Algorand and Bitcoin sign requests; the Lumio EVM, Algorand, Solana and Bitcoin responses.
+Proved: POST-1 to POST-6 and INV-1 to INV-2, for the acceptance rules. Routed through the island: the Lensly EVM sign request; the Lensly Solana, Algorand and Bitcoin sign requests; the Lumio EVM, Algorand, Solana and Bitcoin responses.
 
 Proved for P1: Lumio's wallet record holds every name of every pairing Lensly can make, and a code is kept with all its names or refused.
 
