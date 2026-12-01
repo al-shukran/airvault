@@ -285,7 +285,12 @@ fn replay(native: u32, ops: &[Op]) -> Option<Table> {
 /// The report bits of the log `ops` (the native coin is `native`) for the query `query_token` with `query_amount`. A malformed log gives
 /// [MALFORMED] with [LEFTOVER].
 pub fn report(native: u32, ops: &[Op], query_token: u32, query_amount: Amount) -> u32 {
-    match replay(native, ops) {
+    report_of(replay(native, ops), query_token, query_amount)
+}
+
+/// The report bits of the outcome of a replay for the query: the ledger's report, or [MALFORMED] with [LEFTOVER] when the log was refused.
+fn report_of(outcome: Option<Table>, query_token: u32, query_amount: Amount) -> u32 {
+    match outcome {
         Some(table) => table.report(query_token, query_amount),
         None => MALFORMED | LEFTOVER,
     }
@@ -762,35 +767,15 @@ mod proofs {
         assert!(!table.overflow);
     }
 
-    /// LEFTOVER is set exactly when some entry is present after the ops (FS-660 POST-6), for any log of at most four ops.
+    /// LEFTOVER is set exactly when some entry is present after the ops, and a refused log reports it too (FS-660 POST-6). `report` is
+    /// `report_of` the outcome of `replay`, and the outcome here is a ledger in any state or a refusal, so the proof covers the report of
+    /// every log, of any length.
     #[kani::proof]
     #[kani::unwind(50)]
     fn leftover_is_exactly_a_present_entry() {
-        let native: u32 = kani::any();
-        let mut ops = [Op { kind: KEEP, token: 0, flag: false, amount: Amount::ZERO }; 4];
-        for op in ops.iter_mut() {
-            let kind: u32 = kani::any();
-            kani::assume((KEEP..=WRAP_ETH).contains(&kind));
-            *op = Op { kind, token: kani::any(), flag: kani::any(), amount: any_uint256() };
-            kani::assume(kind != WRAP_ETH || op.token != native);
-        }
-        let query: u32 = kani::any();
-        let amount = any_uint256();
-        // Each length is a call of its own, so every loop over the ops runs a fixed number of times.
-        match kani::any::<u8>() % 5 {
-            0 => check_leftover(native, &ops[..0], query, amount),
-            1 => check_leftover(native, &ops[..1], query, amount),
-            2 => check_leftover(native, &ops[..2], query, amount),
-            3 => check_leftover(native, &ops[..3], query, amount),
-            _ => check_leftover(native, &ops[..4], query, amount),
-        }
-    }
-
-    /// LEFTOVER of the report of `ops` is set exactly when the ledger after them holds an entry.
-    fn check_leftover(native: u32, ops: &[Op], query: u32, amount: Amount) {
-        let bits = report(native, ops, query, amount);
-        let table = replay(native, ops).unwrap();
-        assert_eq!(bits & LEFTOVER != 0, table.any_present());
+        let outcome = if kani::any() { Some(any_ledger()) } else { None };
+        let bits = report_of(outcome, kani::any(), any_amount());
+        assert_eq!(bits & LEFTOVER != 0, outcome.map_or(true, |table| table.any_present()));
     }
 
     /// A ninth distinct token sets OVERFLOW and is not stored, and a sum above 320 bits is refused the same way. A report has only the five
