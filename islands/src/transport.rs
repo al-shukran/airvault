@@ -452,64 +452,59 @@ mod proofs {
         );
     }
 
-    /// The most keys a harness stores, and the widest name it passes: one byte past a key.
-    const KEYS: usize = 3;
-    const NAMED: usize = KEY_BYTES + 1;
+    /// Any byte list that JNI can pass: any bytes, of any length up to `i32::MAX` (a Java `byte[]` is no longer). Kani's pointer
+    /// model needs that bound, as in `cbor::proofs::any_input`.
+    fn any_bytes() -> &'static [u8] {
+        let bytes = kani::arbitrary::any_slice_ref_unbounded::<u8>();
+        kani::assume(bytes.len() <= i32::MAX as usize);
+        bytes
+    }
 
     /// (e) A Solana or Algorand request is `accept_request` of its facts: the account is known exactly when key N is stored,
     /// and the address matches exactly when the request names none, the account is unknown, or the name is key N, byte for byte.
-    /// A malformed key list knows no account and matches no address. The wallet fact passes through unchanged.
+    /// A malformed key list knows no account and matches no address. The wallet fact passes through unchanged. `keys` and `named`
+    /// have any length up to `i32::MAX`, and the account number is any i64, so the proof covers every input JNI can pass; its only
+    /// loop is the spec's comparison of the KEY_BYTES bytes of key N.
     #[kani::proof]
-    #[kani::unwind(34)]
+    #[kani::unwind(33)]
     fn key_request_is_the_request_rule_of_its_facts() {
         let wallet: bool = kani::any();
         let account: i64 = kani::any();
-        let store: [u8; KEYS * KEY_BYTES] = kani::any();
-        let len: usize = kani::any();
-        kani::assume(len <= store.len());
-        let keys = &store[..len];
-        let name: [u8; NAMED] = kani::any();
-        let name_len: usize = kani::any();
-        kani::assume(name_len <= NAMED);
+        let keys = any_bytes();
+        let name = any_bytes();
         let names: bool = kani::any();
-        let named = if names { Some(&name[..name_len]) } else { None };
+        let named = if names { Some(name) } else { None };
 
         let reasons = accept_key_request(wallet, account, keys, named);
 
-        let well_formed = len % KEY_BYTES == 0;
-        let known = well_formed && account >= 0 && (account as u64) < (len / KEY_BYTES) as u64;
+        let well_formed = keys.len() % KEY_BYTES == 0;
+        let known = well_formed && account >= 0 && (account as u64) < (keys.len() / KEY_BYTES) as u64;
         let matches = well_formed
             && (!names || !known || {
                 let start = account as usize * KEY_BYTES;
-                name_len == KEY_BYTES && (0..KEY_BYTES).all(|i| name[i] == keys[start + i])
+                name.len() == KEY_BYTES && (0..KEY_BYTES).all(|i| name[i] == keys[start + i])
             });
         assert_eq!(reasons, accept_request(wallet, known, matches));
         assert_eq!((reasons & DIFFERENT_WALLET) != 0, !wallet);
         assert_eq!(reasons & !REQUEST_BITS, 0);
     }
 
-    /// The widest address a harness passes: one byte past an Ethereum address.
-    const ADDRESS: usize = ADDRESS_BYTES + 1;
-
     /// (f) An Ethereum request is `accept_request` of its facts: the account is known exactly when 0 <= N < the account count, and
     /// the address matches exactly when the request names none, the account is unknown, or the named address is ADDRESS_BYTES long
-    /// and equals the derived one byte for byte. The wallet fact passes through unchanged.
+    /// and equals the derived one byte for byte. The wallet fact passes through unchanged. Both addresses have any length up to
+    /// `i32::MAX`, and the account number and count are any i64, so the proof covers every input JNI can pass.
     #[kani::proof]
-    #[kani::unwind(22)]
+    #[kani::unwind(21)]
     fn address_request_is_the_request_rule_of_its_facts() {
         let wallet: bool = kani::any();
         let account: i64 = kani::any();
         let count: i64 = kani::any();
-        let derived: [u8; ADDRESS] = kani::any();
-        let derived_len: usize = kani::any();
-        kani::assume(derived_len <= ADDRESS);
+        let derived = any_bytes();
         let derives: bool = kani::any();
-        let address = if derives { Some(&derived[..derived_len]) } else { None };
-        let name: [u8; ADDRESS] = kani::any();
-        let name_len: usize = kani::any();
-        kani::assume(name_len <= ADDRESS);
+        let address = if derives { Some(derived) } else { None };
+        let name = any_bytes();
         let names: bool = kani::any();
-        let named = if names { Some(&name[..name_len]) } else { None };
+        let named = if names { Some(name) } else { None };
 
         let reasons = accept_address_request(wallet, account, count, address, named);
 
@@ -517,8 +512,8 @@ mod proofs {
         let matches = !names
             || !known
             || (derives
-                && name_len == ADDRESS_BYTES
-                && derived_len == ADDRESS_BYTES
+                && name.len() == ADDRESS_BYTES
+                && derived.len() == ADDRESS_BYTES
                 && (0..ADDRESS_BYTES).all(|i| name[i] == derived[i]));
         assert_eq!(reasons, accept_request(wallet, known, matches));
         assert_eq!((reasons & DIFFERENT_WALLET) != 0, !wallet);
