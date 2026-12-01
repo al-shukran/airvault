@@ -1,5 +1,6 @@
 package app.lensly.core.registry
 
+import app.airvault.core.model.AddressGroups
 import app.lensly.core.wallet.toHex
 import java.math.BigInteger
 
@@ -17,8 +18,6 @@ internal object CowSteps {
     private const val DIGEST_BYTES = 32
     private const val OWNER_BYTES = 20
     private const val UID_BYTES = 56
-    private const val SHORT_HEAD = 4
-    private const val SHORT_TAIL = 4
 
     /** The steps of [call] when it is an approved CoW pre-signature on mainnet, and null for any other call. */
     fun describe(call: StepCall, selector: String, signature: String): CallSteps? {
@@ -51,14 +50,14 @@ internal object CowSteps {
     private fun ownerOf(uid: ByteArray): String = "0x" + uid.copyOfRange(DIGEST_BYTES, DIGEST_BYTES + OWNER_BYTES).toHex()
 
     /**
-     * The order a UID of [UID_BYTES] bytes names, as the line shows it: its digest shortened to its first and last 4 hex digits, its owner
-     * as [StepCall.who] names it, and its expiry, such as "0x1234…abcd for you, valid until 2026-11-29 00:27:00 UTC".
+     * The order a UID of [UID_BYTES] bytes names, as the line shows it: its digest in full, 0x and its 64 hex digits in groups of 4, its
+     * owner as [StepCall.who] names it, and its expiry, such as "0x1234 … abcd for you, valid until 2026-11-29 00:27:00 UTC" with all 16
+     * groups of the digest. Each part is in full, so the text tells the UID apart from every other.
      */
     internal fun orderText(call: StepCall, uid: ByteArray): String {
         require(uid.size == UID_BYTES) { "not an order UID" }
-        val digest = "0x" + uid.copyOfRange(0, DIGEST_BYTES).toHex()
-        val order = digest.take(SHORT_HEAD + 2) + "…" + digest.takeLast(SHORT_TAIL)
+        val digest = AddressGroups.group("0x" + uid.copyOfRange(0, DIGEST_BYTES).toHex())
         val validTo = BigInteger(1, uid.copyOfRange(DIGEST_BYTES + OWNER_BYTES, UID_BYTES))
-        return "$order for ${call.who(ownerOf(uid))}, valid until ${untilText(validTo)}"
+        return "$digest for ${call.who(ownerOf(uid))}, valid until ${untilText(validTo)}"
     }
 }

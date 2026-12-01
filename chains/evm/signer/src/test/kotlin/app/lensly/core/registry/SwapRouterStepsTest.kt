@@ -9,6 +9,7 @@ import app.lensly.core.wallet.toHex
 import java.math.BigInteger
 import kotlin.random.Random
 import kotlin.test.assertEquals import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -123,7 +124,7 @@ class SwapRouterStepsTest {
         )
 
         assertEquals(
-            listOf("Swap up to 6.513472 USDT for exactly 40000000000 base units of 0x972a 7A92 … 648f 2F68 via Uniswap v3 (0.3%)"),
+            listOf("Swap up to 6.513472 USDT for exactly 40000000000 base units of 0x972a 7A92 D927 96a9 8801 A881 8bcF 91f1 648f 2F68 via Uniswap v3 (0.3%)"),
             steps.lines,
         )
     }
@@ -137,8 +138,8 @@ class SwapRouterStepsTest {
 
         assertEquals(
             listOf(
-                "Swap exactly 50 USDT for ≥ 1356863935555867246592 base units of 0x8CD4 1041 … BE8a ae7E via Uniswap v3: " +
-                    "USDT → WETH (0.01%), WETH → 0x8CD4 1041 … BE8a ae7E (1%)",
+                "Swap exactly 50 USDT for ≥ 1356863935555867246592 base units of 0x8CD4 1041 5058 85EF 0aD3 8581 81D6 6f17 BE8a ae7E via Uniswap v3: " +
+                    "USDT → WETH (0.01%), WETH → 0x8CD4 1041 5058 85EF 0aD3 8581 81D6 6f17 BE8a ae7E (1%)",
             ),
             steps.lines,
         )
@@ -154,8 +155,8 @@ class SwapRouterStepsTest {
 
         assertEquals(
             listOf(
-                "Swap up to 2919943589650316656640 base units of 0x8CD4 1041 … BE8a ae7E for exactly 100 USDT via Uniswap v3: " +
-                    "0x8CD4 1041 … BE8a ae7E → WETH (1%), WETH → USDT (0.01%)",
+                "Swap up to 2919943589650316656640 base units of 0x8CD4 1041 5058 85EF 0aD3 8581 81D6 6f17 BE8a ae7E for exactly 100 USDT via Uniswap v3: " +
+                    "0x8CD4 1041 5058 85EF 0aD3 8581 81D6 6f17 BE8a ae7E → WETH (1%), WETH → USDT (0.01%)",
             ),
             steps.lines,
         )
@@ -170,7 +171,7 @@ class SwapRouterStepsTest {
 
         assertEquals(
             listOf(
-                "Swap exactly 421723804899518709760 base units of 0xE7E7 E741 … 5aC1 E7E7 for ≥ 0 WETH via Uniswap v3 (1%), kept in the router",
+                "Swap exactly 421723804899518709760 base units of 0xE7E7 E741 C23a 4767 831A 56A8 C99F 522c 5aC1 E7E7 for ≥ 0 WETH via Uniswap v3 (1%), kept in the router",
                 "Unwrap all WETH the router holds → ETH for you",
             ),
             steps.lines,
@@ -341,7 +342,7 @@ class SwapRouterStepsTest {
         assertEquals(listOf("This pays the swap output to ${shortAddress(lookalike)}, not you"), other.warnings)
         assertAddressesInGroupsOfFour(other)
         assertEquals(listOf(lookalike), other.addresses)
-        assertTrue(other.lines.single().endsWith(", sent to ${shortAddress(lookalike)}"), other.lines.single())
+        assertTrue(other.lines.single().endsWith(", sent to ${fullAddress(lookalike)}"), other.lines.single())
         listOf(SENDER_EXACT_INPUT_SINGLE, FLAG_SIGNER, FLAG_ROUTER).forEach { own ->
             assertEquals(emptyList(), steps(own).warnings, own)
             assertEquals(emptyList(), steps(own).addresses, own)
@@ -543,7 +544,7 @@ class SwapRouterStepsTest {
     fun aSweepOfTheRouterToTheMessageSenderNamesThemAndTakesTheOutputOut() {
         val steps = multicallOf(swapItem(FLAG_ROUTER), item("0xe90a182f", abiAddressWord(USDC), abiWord(BigInteger.ZERO)))
 
-        assertEquals("Sweep all USDC held by the router to you", steps.lines.last())
+        assertEquals("Sweep all USDC held by the router to you, the sender", steps.lines.last())
         assertFalse(steps.leavesInRouter)
         assertEquals(emptyList(), steps.warnings)
         val other = multicallOf(sweepItem(USDC, "0x7546" + "00000000000000000000000000000000" + "0ecf"))
@@ -599,12 +600,36 @@ class SwapRouterStepsTest {
             assertFalse(steps.leavesInRouter, call.signature)
             assertEquals(2, steps.lines.size, call.signature)
             if (call.signature.contains("WithFee")) {
-                assertTrue(steps.lines.last().contains("less a 0.5% fee for ${shortAddress(feeRecipient)}"), steps.lines.last())
+                assertTrue(steps.lines.last().contains("less a 0.5% fee for ${fullAddress(feeRecipient)}"), steps.lines.last())
                 assertEquals(listOf("This pays the fee to ${shortAddress(feeRecipient)}, not you"), steps.warnings, call.signature)
                 assertEquals(listOf(feeRecipient), steps.addresses, call.signature)
             } else {
                 assertEquals(emptyList(), steps.warnings, call.signature)
             }
+        }
+    }
+
+    @Test
+    fun eachOfTwoCallsThatCanDoTheSameThingTellsItsLineApart() {
+        // Each pair names one effect two ways: a swap through one pool by its own call or by a path of that one pool, and a payout to the
+        // signer by a call that names no recipient (the sender) or by one that names the signer. The selector a line shows must tell which.
+        val zero = abiWord(BigInteger.ZERO)
+        val amount = BigInteger.valueOf(93_600_000)
+        fun single(selector: String) =
+            item(selector, abiAddressWord(USDT), abiAddressWord(USDC), abiWord(BigInteger.valueOf(500)), abiAddressWord(sender), abiWord(amount), zero, zero)
+        val pairs = listOf(
+            single(EXACT_INPUT_SINGLE) to exactInputItem(amount, USDT, USDC),
+            single(EXACT_OUTPUT_SINGLE) to exactOutputItem(amount, USDC, USDT),
+            item("0x49616997", zero) to item("0x49404b7c", zero, abiAddressWord(sender)),
+            item("0xd4ef38de", zero, fee50, abiAddressWord(feeRecipient)) to item("0x9b2c0a37", zero, abiAddressWord(sender), fee50, abiAddressWord(feeRecipient)),
+            item("0xe90a182f", abiAddressWord(USDC), zero) to item("0xdf2ab5bb", abiAddressWord(USDC), zero, abiAddressWord(sender)),
+            item("0x3068c554", abiAddressWord(USDC), zero, fee50, abiAddressWord(feeRecipient)) to
+                item("0xe0e189a0", abiAddressWord(USDC), zero, abiAddressWord(sender), fee50, abiAddressWord(feeRecipient)),
+        )
+        pairs.forEach { (first, second) ->
+            val one = multicallOf(first).lines.single()
+            val other = multicallOf(second).lines.single()
+            assertNotEquals(one, other)
         }
     }
 
@@ -617,7 +642,7 @@ class SwapRouterStepsTest {
             multicallOf(swapInto(USDC), item("0xdf2ab5bb", abiAddressWord(USDC), minimum, abiAddressWord(sender))).lines.last(),
         )
         assertEquals(
-            "Sweep all USDC held by the router to you, less a 0.5% fee for ${shortAddress(feeRecipient)} (at least 93.056291 USDC)",
+            "Sweep all USDC held by the router to you, the sender, less a 0.5% fee for ${fullAddress(feeRecipient)} (at least 93.056291 USDC)",
             multicallOf(swapInto(USDC), item("0x3068c554", abiAddressWord(USDC), minimum, fee50, abiAddressWord(feeRecipient))).lines.last(),
         )
     }
@@ -631,7 +656,7 @@ class SwapRouterStepsTest {
             multicallOf(swapInto(WETH), item("0x49404b7c", minimum, abiAddressWord(sender))).lines.last(),
         )
         assertEquals(
-            "Unwrap all WETH the router holds → ETH for you, less a 0.5% fee for ${shortAddress(feeRecipient)} (at least 0.1 WETH)",
+            "Unwrap all WETH the router holds → ETH for you, the sender, less a 0.5% fee for ${fullAddress(feeRecipient)} (at least 0.1 WETH)",
             multicallOf(swapInto(WETH), item("0xd4ef38de", minimum, fee50, abiAddressWord(feeRecipient))).lines.last(),
         )
     }
@@ -647,7 +672,7 @@ class SwapRouterStepsTest {
         val other = "0x" + "cd".repeat(20)
         val steps = multicallOf(swapInto(USDC), feeCalls[3].item(other))
 
-        assertTrue(steps.lines.last().startsWith("Sweep all USDC held by the router to ${shortAddress(other)}, less a 0.5% fee"), steps.lines.last())
+        assertTrue(steps.lines.last().startsWith("Sweep all USDC held by the router to ${fullAddress(other)}, less a 0.5% fee"), steps.lines.last())
         assertEquals(
             listOf("This sweeps the router's tokens to ${shortAddress(other)}, not you", "This pays the fee to ${shortAddress(feeRecipient)}, not you"),
             steps.warnings,
