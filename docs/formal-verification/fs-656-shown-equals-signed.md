@@ -1,6 +1,6 @@
 # FS-656: Shown Equals Signed
 
-Issue #656 asks that a user sees exactly what they sign. It has three properties. Property 1 (every signed field is shown or excluded with a reason) has its mechanical part proved: the coverage decision (FS-656-P1). Whether each chain decodes every signed field is compiled for Solana and tested, not proved, for the other chains. Property 2 (every row shows the correct value) is not yet proved (FS-656-P2). Property 3 (a request is signed only when that same request was reviewed and approved) is proved for the approval check (FS-656-P3), and its encoding and wiring are tested, as specified below.
+Issue #656 asks that a user sees exactly what they sign. It has three properties. Property 1 (every signed field is shown or excluded with a reason) has its mechanical part proved: the coverage decision (FS-656-P1). Whether each chain decodes every signed field is compiled for Solana, Bitcoin and Algorand, and tested, not proved, for the EVM chains. Property 2 (every row shows the correct value) is not yet proved (FS-656-P2). Property 3 (a request is signed only when that same request was reviewed and approved) is proved for the approval check (FS-656-P3), and its encoding and wiring are tested, as specified below.
 
 ## FS-656-P1 Field Coverage
 
@@ -42,12 +42,14 @@ Every field of the bytes a signature covers is shown in a row of the review, or 
 
 #### P1 Chain Decoded Sets
 
-Each chain's decoded set should hold every field its signed bytes carry. Solana's is compiled. Of the others, only the Bitcoin case has a test of the fields themselves:
+Each chain's decoded set should hold every field its signed bytes carry. Solana's, Bitcoin's and Algorand's are compiled. EVM's are tested:
 
 - Solana, COMPILED: the review's decoded set is computed from the signed list that `SolanaSigned` encodes, never from the rows (`SolanaSignedField.kt`: `List<SolanaSignedField>.paths`, an exhaustive `when` over the field kinds; `SolanaOffchainField.paths` for an off-chain message), plus the signer, the origin, the cluster and the instruction count, which the review reads beside the signed bytes. The data of each instruction comes from `SolanaMessageEncoder.segments`, whose exhaustive `when` writes each data segment with the path of the row or exclusion that covers it, and `data` is those segments' bytes. So every signed byte is in a field or a segment, each path is decoded, and the proved coverage decision blocks any review that neither shows nor excludes one. The instruction accounts are named per kind (`accountPaths`). `SolanaSignedBytesFromReviewTest` checks that the decoded set equals the fields a test-only reader takes from each fixture, and that removing the rows of any data segment blocks the review.
 
-- Bitcoin: `BitcoinReviewTest.theVersionAndEachInputsPreviousOutputSighashAndScriptAreDecodedAndExcluded` checks that the version and each input's previous output and sighash type are decoded and excluded, and that removing the exclusions blocks the review. `BtcSignedBytesFromReviewTest` (`shared/src/test/java/app/lensly/core/btc/BtcSignedBytesFromReviewTest.kt`) checks the Bitcoin decoded set against real PSBT bytes: every field a signed digest commits to is shown or excluded, the spent script included, and removing any one exclusion blocks the review.
-- EVM (`EvmReviewTest`, `EvmTypedReviewTest`) and Algorand (`AlgorandReviewTest`) check that every decoded field of their reviews is shown or excluded. They do not check that the decoded set equals the signed fields.
+- Bitcoin, COMPILED: the review's decoded set is the path of every value in the signed list that `BtcSigned` hashes (`BtcSignedField.path`, an exhaustive `when` over the field kinds), never what the rows name. An output's script has the Address path when it is a `BtcOutputScript.Paid` and the Script path otherwise, as its row does. So each signed value is decoded, and the proved coverage decision blocks any review that neither shows nor excludes it. `BtcSignedBytesFromReviewTest` (`shared/src/test/java/app/lensly/core/btc/BtcSignedBytesFromReviewTest.kt`) checks against real PSBT bytes that every field a signed digest commits to is decoded and shown or excluded, and that removing any one exclusion blocks the review.
+- Algorand, COMPILED: the review's decoded set is the path of each value in the signed list whose msgpack key `AlgoTxnEncoder` writes for the transaction `AlgoSigned` builds from that list (`AlgoSignedField.key`, an exhaustive `when`; `AlgoTxnEncoder.writtenKeys`, the keys of the very entries the encoder encodes), plus the claimed origin. So a value the canonical encoding leaves out (a zero fee or amount, an empty note) is not decoded, and every value it writes is. Building the review fails if the encoding writes a key that is no field's key. `AlgoSignedBytesFromReviewTest` checks that the decoded set equals the fields a test-only reader takes from each fixture's bytes.
+- `DecodedSetSnapshotTest` pins the sorted decoded and excluded sets of every Bitcoin and Algorand fixture (`shared/src/test/resources/vectors/decoded-set-snapshot.txt`).
+- EVM (`EvmReviewTest`, `EvmTypedReviewTest`) checks that every decoded field of its reviews is shown or excluded. It does not check that the decoded set equals the signed fields.
 
 ### Traceability
 
@@ -60,7 +62,8 @@ Each chain's decoded set should hold every field its signed bytes carry. Solana'
 | INV-2 | `a_decoded_id_nothing_covers_makes_the_count_positive` (nightly) | `islands/src/coverage.rs` |
 | The Kotlin decision | `CoverageUncoveredTest`, `ReviewCoverageTest` | `core/model/src/main/kotlin/app/airvault/core/model/Review.kt` (`uncoveredCount`, `checked`) |
 | The field numbering | `same_field_same_number`, `different_fields_different_numbers`, `numbers_covered_iff_fields_covered` (`islands/lean/Coverage.lean`) | `core/model/src/main/kotlin/app/airvault/core/model/Review.kt` (`uncoveredCount`) |
-| The Bitcoin fields (P1 chain set) | `BitcoinReviewTest.theVersionAndEachInputsPreviousOutputSighashAndScriptAreDecodedAndExcluded`, `BtcSignedBytesFromReviewTest` | `chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BitcoinReview.kt` (`decodedFields`, `excludedFields`) |
+| The Bitcoin fields (P1 chain set, COMPILED) | `BtcSignedBytesFromReviewTest`, `DecodedSetSnapshotTest`, `BitcoinReviewTest.theVersionAndEachInputsPreviousOutputSighashAndScriptAreDecodedAndExcluded` | `chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BtcSignedField.kt` (`path`), `BitcoinReview.kt` (`toReview`, `accounted`) |
+| The Algorand fields (P1 chain set, COMPILED) | `AlgoSignedBytesFromReviewTest`, `DecodedSetSnapshotTest` | `chains/algorand/signer/src/main/kotlin/app/airvault/chains/algorand/signer/AlgoSignedField.kt` (`key`, `written`, `AlgoSigned.txn`), `chains/algorand/signer/src/main/kotlin/app/lensly/core/algorand/AlgoTxnEncoder.kt` (`writtenKeys`), `AlgorandReview.kt` (`path`, `toReview`) |
 | The Solana fields (P1 chain set, COMPILED) | `SolanaSignedBytesFromReviewTest`, `SolanaReviewSnapshotTest` | `chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaSignedField.kt` (`paths`, `accountPaths`), `SolanaOffchainField.kt` (`paths`), `chains/solana/signer/src/main/kotlin/app/lensly/core/solana/SolanaMessageEncoder.kt` (`segments`), `SolanaReview.kt` (`decodedPaths`) |
 | The EVM message and typed-data fields (P1 chain set) | `EvmPersonalMessageSignedBytesFromReviewTest`, `EvmTypedDataSignedBytesFromReviewTest` | `chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmReview.kt` (`message`, `typed`), `EvmTypedReview.kt` (`typedPart`) |
 
@@ -78,11 +81,11 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 ### Out of Scope
 
 - Property 2 (row values): see FS-656-P2.
-- Whether the decoded sets of the EVM transaction and Algorand reviews equal their signed fields. The Bitcoin case, EVM personal messages and EVM typed data are tested field by field.
+- Whether the decoded set of the EVM transaction review equals its signed fields. EVM personal messages and EVM typed data are tested field by field.
 
 ### Status
 
-The coverage decision is proved: six harnesses over lists of at most four numbers, run nightly and not in the PR gate. The Solana decoded set is compiled from the signed list; the other chain decoded sets are tested, not proved. The Bitcoin gap of #1816 is fixed: the version, each input's previous output and each input's sighash type are decoded, and each is excluded with a reason. The spent script of each input is decoded too and excluded with a reason, which closes the gap of #1838.
+The coverage decision is proved: six harnesses over lists of at most four numbers, run nightly and not in the PR gate. The Solana, Bitcoin and Algorand decoded sets are compiled from their signed lists; the EVM decoded sets are tested, not proved. The Bitcoin gap of #1816 is fixed: the version, each input's previous output and each input's sighash type are decoded, and each is excluded with a reason. The spent script of each input is decoded too and excluded with a reason, which closes the gap of #1838.
 
 The signed bytes are rebuilt from the covered fields for every fixture of these tests:
 

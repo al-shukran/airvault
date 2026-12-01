@@ -38,17 +38,24 @@ private const val SIGVERSION_WITNESS_V0 = 1
  * its key access.
  */
 class BtcSignedBytesFromReviewTest {
-    /** Every field that a signed digest commits to is shown in a review row or excluded with a reason. */
+    /** Every field that a signed digest commits to is in the review's decoded set, and is shown in a review row or excluded with a reason. */
     @Test
     fun everySignedBitcoinFieldIsShownOrExcluded() {
-        val gaps = fixtures().associate { fixture ->
+        val reviews = fixtures().map { fixture ->
             val parsed = BtcPsbt.parse(Psbt.write(fixture.psbt).toByteArray())
             val btc = BtcFixtures.signerOf(fixture.account, seed, fixture.policy).review(parsed)
             val signed = btc.inputs.filter { it.ownerPath != null }.map { it.index }
-            val review = reviewOf(btc, fixture)
-            fixture.name to (signedFields(parsed, signed, fixture.account) - review.coveredFields()).map { it.value }.sorted()
+            Triple(fixture.name, signedFields(parsed, signed, fixture.account), reviewOf(btc, fixture))
+        }
+        fun gaps(missing: (Set<FieldPath>, Review) -> Set<FieldPath>) = reviews.associate { (name, fields, review) ->
+            name to missing(fields, review).map { it.value }.sorted()
         }.filterValues { it.isNotEmpty() }
-        assertEquals(emptyMap<String, List<String>>(), gaps, "signed fields that no row shows and no exclusion names")
+        assertEquals(emptyMap<String, List<String>>(), gaps { fields, review -> fields - review.coverage.decoded }, "signed fields not decoded")
+        assertEquals(
+            emptyMap<String, List<String>>(),
+            gaps { fields, review -> fields - review.coveredFields() },
+            "signed fields that no row shows and no exclusion names",
+        )
     }
 
     /** The digest each signature commits to, rebuilt from the covered values alone, equals the digest the signer passes to its keys. */

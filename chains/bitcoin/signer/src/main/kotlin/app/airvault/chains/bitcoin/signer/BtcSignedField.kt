@@ -1,5 +1,6 @@
 package app.airvault.chains.bitcoin.signer
 
+import app.airvault.core.model.FieldPath
 import fr.acinq.bitcoin.ByteVector
 import fr.acinq.bitcoin.OutPoint
 import fr.acinq.bitcoin.Satoshi
@@ -54,6 +55,31 @@ fun BtcReview.signedFields(): List<BtcSignedField> = buildList {
     }
     add(BtcSignedField.LockTime(lockTime))
 }
+
+/**
+ * The path the review decodes this signed value as, which its row or its exclusion must name (FS-656-P1). The `when` is exhaustive, so a new
+ * kind of signed value does not compile until it has a path, and the review's decoded set is these paths, never what the rows name.
+ */
+val BtcSignedField.path: FieldPath
+    get() = when (this) {
+        is BtcSignedField.Version -> VERSION
+        is BtcSignedField.Prevout -> inputField(input, "prevout")
+        is BtcSignedField.InputAmount -> inputField(input, "amount")
+        is BtcSignedField.Sequence -> inputField(input, "sequence")
+        is BtcSignedField.SpentScript -> inputField(input, "script")
+        is BtcSignedField.Sighash -> inputField(input, "sighash")
+        is BtcSignedField.OutputAmount -> outputField(output, "amount")
+        // An address that encodes back to the script is shown as the address, any other script as its bytes.
+        is BtcSignedField.OutputScript -> outputField(output, if (paid is BtcOutputScript.Paid) "address" else "script")
+        is BtcSignedField.LockTime -> LOCK_TIME
+    }
+
+internal val VERSION = FieldPath("bitcoin.version")
+internal val LOCK_TIME = FieldPath("bitcoin.locktime")
+
+internal fun inputField(index: Int, name: String) = FieldPath("bitcoin.input.$index.$name")
+
+internal fun outputField(index: Int, name: String) = FieldPath("bitcoin.output.$index.$name")
 
 /**
  * What a signature hashes, built from [fields] and nothing else: the unsigned transaction, the output each input spends, and each input's
