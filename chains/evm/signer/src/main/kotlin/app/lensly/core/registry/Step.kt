@@ -95,6 +95,7 @@ internal sealed interface Step {
                 unreadCommands += command
             }
 
+            @JvmSynthetic // Hidden from Java, which sees Kotlin internal as public (#2329).
             internal fun toLine(): Line = Line(text.toString(), warnings.toList(), addresses.toList(), unreadCommands.toList(), shown.toList())
         }
     }
@@ -118,4 +119,5 @@ internal sealed interface Step {
 }
 
 /** The one [Step.Line] that [write] writes: the only way to make a line. */
+@JvmSynthetic // Hidden from Java, which sees Kotlin internal as public (#2329).
 internal fun line(write: Step.Line.Builder.() -> Unit): Step.Line = Step.Line.Builder().apply(write).toLine()
