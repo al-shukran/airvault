@@ -8,6 +8,7 @@ import app.airvault.core.model.Coverage
 import app.airvault.core.model.Danger
 import app.airvault.core.model.DisplayValue
 import app.airvault.core.model.FieldPath
+import app.airvault.core.model.NOT_PRINTABLE_NOTE
 import app.airvault.core.model.NetworkLabel
 import app.airvault.core.model.Review
 import app.airvault.core.model.ReviewRow
@@ -15,9 +16,11 @@ import app.airvault.core.model.ReviewSection
 import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.Warning
 import app.airvault.core.model.checked
+import app.airvault.core.model.printableEscaped
 import app.airvault.core.model.trimmedText
 import app.airvault.core.model.unsignedBig
 import app.airvault.core.model.unsignedText
+import app.airvault.core.model.utf8Hex
 import fr.acinq.bitcoin.Base58
 
 /** The label the owner ticks for an instruction Lensly does not read. Sentence case, beside its checkbox. */
@@ -365,7 +368,7 @@ private fun nonceSetupRows(instruction: SolanaInstruction.CreateNonceAccount, ch
     add(accountRow("Create a Nonce Account", chain, instruction.account, Fields.account))
     instruction.seed?.let {
         add(accountRow("Base Account", chain, it.base, Fields.seedBase))
-        add(textRow("Seed", it.text, Fields.seedText))
+        add(seedRow(it.text))
     }
     add(textRow("Deposit", "${lamportsText(instruction.lamports)} SOL", Fields.lamports))
     add(accountRow("Nonce Authority", chain, instruction.authority, Fields.authority))
@@ -386,6 +389,14 @@ private fun authorityTypeText(type: Int): String = when (type) {
 }
 
 private fun textRow(label: String, value: String, field: FieldPath) = ReviewRow(label, DisplayValue.Text(value), field)
+
+/**
+ * The nonce seed as the review shows it: its text with a backslash, line break, tab and Unicode line or paragraph separator escaped, so a
+ * seed cannot wrap the row or look like other text. Otherwise its UTF-8 bytes in hex, with the note that says so.
+ */
+private fun seedRow(seed: String): ReviewRow =
+    printableEscaped(seed)?.let { textRow("Seed", it, Fields.seedText) }
+        ?: ReviewRow("Seed", DisplayValue.Text(utf8Hex(seed)), Fields.seedText, notes = listOf(NOT_PRINTABLE_NOTE))
 
 private fun accountRow(label: String, chain: ChainId, account: SolanaMessageAccount, field: FieldPath) =
     ReviewRow(label, accountValue(chain, account), field)
