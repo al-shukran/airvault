@@ -49,6 +49,7 @@ rootProject.name = "Lensly"
 include(":app")
 include(":lumio")
 include(":shared")
+include(":vault")
 include(":benchmark")
 include(":tools:registry-pack")
 include(":core:model")

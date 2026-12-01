@@ -18,6 +18,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.Vault
 import app.lensly.ui.navigation.InactivityLock
 import app.lensly.ui.navigation.LenslyRoute
@@ -68,7 +69,7 @@ class CoverLockTest {
             val context = LocalContext.current
             val controller = rememberNavController()
             nav = controller
-            val vaultGate = remember { VaultGate(Vault(context)) }
+            val vaultGate = remember { testVaultGate(Vault(context)) }
             gate = vaultGate
             ReturnToCameraWhenBackgrounded(controller, vaultGate, policy)
             val touchModifier = InactivityLock(controller, vaultGate, policy) { compose.mainClock.currentTime }
@@ -114,7 +115,7 @@ class CoverLockTest {
             val context = LocalContext.current
             val controller = rememberNavController()
             nav = controller
-            val vaultGate = remember { VaultGate(Vault(context)) }
+            val vaultGate = remember { testVaultGate(Vault(context)) }
             gate = vaultGate
             InactivityLock(controller, vaultGate, policy) { compose.mainClock.currentTime }
             NavHost(navController = controller, startDestination = LenslyRoute.CAMERA) {

@@ -1,7 +1,7 @@
 package app.lensly.core.vault
 
-/** What the vault may do with the Keystore this device provides. */
-internal enum class KeystoreVerdict {
+/** What the vault may do with the Keystore this device provides. Used by :vault. */
+enum class KeystoreVerdict {
     /** The vault key sits in a hardware-backed Keystore. The vault may be created. */
     HardwareBacked,
 
@@ -19,8 +19,9 @@ internal enum class KeystoreVerdict {
  * The rule for creating a vault. The vault key must sit in a hardware-backed Keystore. A debug build on an emulator
  * may use software keys, so the emulator keeps working. This is a pure function, so the rule is unit-tested without an
  * Android Keystore.
+ * Used by :vault.
  */
-internal object KeystorePolicy {
+object KeystorePolicy {
     fun verdict(hardwareBacked: Boolean, isDebugBuild: Boolean, isEmulator: Boolean): KeystoreVerdict = when {
         hardwareBacked -> KeystoreVerdict.HardwareBacked
         isDebugBuild && isEmulator -> KeystoreVerdict.SoftwareInDebugOnly

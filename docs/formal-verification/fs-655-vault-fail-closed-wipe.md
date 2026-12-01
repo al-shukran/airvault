@@ -7,7 +7,8 @@
 The vault never unlocks on saved state that cannot be checked. When that happens, it wipes itself on the next unlock attempt, before
 any password is checked. A wrong try wipes it at the owner's chosen limit, and a changed clock or reboot count cannot stop that. It
 covers #655 properties 1, 2 and 4 for the decision, and the clock and boot-count rules of the failure delay (threats 4 to 9 of
-`FailureDelay.kt`), which decide whether a try is refused and how long it waits. Property 3 is guarded, not proved. The order of the
+`FailureDelay.kt`), which decide whether a try is refused and how long it waits. Property 3 is compiled for `:shared`, `core/*`,
+`chains/*` and `abi`, which cannot name the vault (see Verification Method), and guarded, not proved, for `:app` and `:lumio`. The order of the
 steps inside the failure check is tested, not proved. The unlock stretch takes a token only the failure check makes (type-enforced).
 A text guard, the primary guarantee being the token, checks that no unlock path names a raw stretch outside `unlockSoftKey`, and that
 every Vault function that takes a password checks it first (a static guard, not proved). A key-only unlock (`unlockWithVaultKey`) is not
@@ -152,10 +153,11 @@ Each invariant holds for every input that its premise allows.
 | DLY-7 | `wait_never_exceeds_the_documented_maximum` | `islands/src/delay.rs` |
 | DLY-8 | `never_panics` | `islands/src/delay.rs` |
 | DLY-9 (threat 16, #1853) | `after_a_detected_reboot_the_learning_week_never_applies` | `islands/src/delay.rs` |
-| Property 3 (guarded, not proved) | `scripts/ci/check-vault-entry-callers.sh`, its self-test cases, and the allowlist `scripts/ci/vault-entry-callers.txt` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` and the listed callers |
-| Order of the checks (guarded, not proved) | `VaultEraseOrderTest` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` (`checkPasswordLocked`) |
-| Order of the checks before an unlock stretch and before a session (type-enforced) | `FailureChecked` token: `unlockSoftKey` takes it, only `checkFailureStateLocked` makes it, and `OpenGate.Password` takes an `OpenedSlot` that holds it. Tests: `VaultEraseOrderTest`, `VaultStretchTokenTest` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` (`checkFailureStateLocked`, `unlockSoftKey`, `openSessionLocked`) |
-| No unlock path names a raw stretch outside `unlockSoftKey`, and only `unlockWithVaultKey` builds the key-only gate (text-based static guard, rules a to e) | `scripts/ci/check-unlock-stretch.sh` and its self-test cases in `scripts/ci/selftest-guards.sh` | `shared/src/main/java/app/lensly/core/vault/Vault.kt` (`checkPasswordLocked` and the functions it reaches, `unlockWithVaultKey`) |
+| Property 3 for `:shared`, `core/*`, `chains/*` and `abi` (compiled) | `Vault`, `wipeVault`, `FailureStore`, `FailureDelay`, `BiometricUnlock`, `VaultGate` and the gate screens are declared in the `:vault` module, and none of these modules has `:vault` on its compile classpath (`:vault` depends on `:shared`, not the other way). A source file there that names one fails to compile with "Unresolved reference". `./gradlew :shared:dependencies --configuration debugCompileClasspath` lists no `:vault` | `vault/build.gradle.kts`, `shared/build.gradle.kts` (`:vault` only in `testImplementation`) |
+| Property 3 for `:app` and `:lumio` (guarded, not proved) | `scripts/ci/check-vault-entry-callers.sh`, its self-test cases, and the allowlist `scripts/ci/vault-entry-callers.txt` | `vault/src/main/java/app/lensly/core/vault/Vault.kt` and the listed callers |
+| Order of the checks (guarded, not proved) | `VaultEraseOrderTest` | `vault/src/main/java/app/lensly/core/vault/Vault.kt` (`checkPasswordLocked`) |
+| Order of the checks before an unlock stretch and before a session (type-enforced) | `FailureChecked` token: `unlockSoftKey` takes it, only `checkFailureStateLocked` makes it, and `OpenGate.Password` takes an `OpenedSlot` that holds it. Tests: `VaultEraseOrderTest`, `VaultStretchTokenTest` | `vault/src/main/java/app/lensly/core/vault/Vault.kt` (`checkFailureStateLocked`, `unlockSoftKey`, `openSessionLocked`) |
+| No unlock path names a raw stretch outside `unlockSoftKey`, and only `unlockWithVaultKey` builds the key-only gate (text-based static guard, rules a to e) | `scripts/ci/check-unlock-stretch.sh` and its self-test cases in `scripts/ci/selftest-guards.sh` | `vault/src/main/java/app/lensly/core/vault/Vault.kt` (`checkPasswordLocked` and the functions it reaches, `unlockWithVaultKey`) |
 
 ### Assumptions
 
@@ -178,8 +180,9 @@ Each invariant holds for every input that its premise allows.
 
 ### Trusted Base
 
-The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds seven entries of its own:
+The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds eight entries of its own:
 
+- Gradle's dependency model, which keeps `:vault` off the compile classpath of `:shared`, `core/*`, `chains/*` and `abi` (property 3 for those modules);
 - the Kotlin mapping of the answers to `FailureDelay.unverified`, `erases` and `erasesBeforePassword` (tested, not proved);
 - the Kotlin computation of the facts and the counts from the stored copies (tested, not proved);
 - the steps of `Vault.checkFailureStateLocked` that run before the count is saved (tested, not proved). The token itself is enforced by the
@@ -192,7 +195,10 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 ### Out of Scope
 
-- Property 3 (nothing a remote app, QR code or network message sends can cause the wipe) is guarded, not proved. The island takes no
+- Property 3 (nothing a remote app, QR code or network message sends can cause the wipe) is compiled only for the modules below `:vault`:
+  `:shared`, `core/*`, `chains/*` and `abi` cannot name a vault entry point. `:app` and `:lumio` depend on `:vault`, so for them it is
+  guarded, not proved. Code in `:shared` can still delete the vault's files or Keystore keys with plain platform calls (`File.delete`,
+  `KeyStore.deleteEntry`, `VaultKeystore`), which no classpath stops. The island takes no
   remote input, but the source of each input is Kotlin code that this proof does not cover. `scripts/ci/check-vault-entry-callers.sh`
   fails on a new caller of the vault entry points or the failure store, on a listed caller that is an exported component, and on a
   listed caller in a QR, UR or network package. It checks the callers, not how the inputs reach them. **Debug caller:**

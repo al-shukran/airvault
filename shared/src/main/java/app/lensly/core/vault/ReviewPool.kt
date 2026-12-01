@@ -53,10 +53,12 @@ internal object ReviewPoolFormat {
  * wallet, overwrites its slots in place with random bytes and syncs them.
  *
  * Methods take the wallet's key from the caller, and the caller zeroes it. The pool itself holds only the vault key.
+ * Used by :vault.
  */
-internal class ReviewPool(private val dir: File, private val vaultKey: ByteArray) : AutoCloseable {
+class ReviewPool(private val dir: File, private val vaultKey: ByteArray) : AutoCloseable {
     private val random = SecureRandom()
-    internal val indexKey: ByteArray = labelledHmac(vaultKey, "lensly.pool.index")
+    /** Used by :vault's tests. */
+    val indexKey: ByteArray = labelledHmac(vaultKey, "lensly.pool.index")
 
     /** Zeroes the index key. The caller owns [vaultKey] and zeroes it. */
     override fun close() {
@@ -299,8 +301,9 @@ private const val OVERWRITE_CHUNK_BYTES = 64 * 1024
  * Overwrites [file] with random bytes of its own length, in place, and syncs it. A file that is only renamed or deleted keeps
  * its old bytes on disk until the storage reuses them, so the bytes are replaced first. The bytes go out in chunks of [chunkSize],
  * so a video of any length is overwritten without a buffer of its own size.
+ * Used by :vault.
  */
-internal fun overwriteInPlace(file: File, chunkSize: Int = OVERWRITE_CHUNK_BYTES) {
+fun overwriteInPlace(file: File, chunkSize: Int = OVERWRITE_CHUNK_BYTES) {
     if (!file.isFile) return
     val random = SecureRandom()
     val buffer = ByteArray(chunkSize)
@@ -324,8 +327,9 @@ internal fun overwriteInPlace(file: File, chunkSize: Int = OVERWRITE_CHUNK_BYTES
 /**
  * [overwrite]s [file], and swallows a failure of it: the caller deletes the file all the same, and a failed overwrite must never stop
  * the start of the app or an erase.
+ * Used by :vault.
  */
-internal fun overwriteBestEffort(file: File, overwrite: (File) -> Unit = ::overwriteInPlace) {
+fun overwriteBestEffort(file: File, overwrite: (File) -> Unit = ::overwriteInPlace) {
     try {
         overwrite(file)
     } catch (e: IOException) {
@@ -337,8 +341,8 @@ internal fun overwriteBestEffort(file: File, overwrite: (File) -> Unit = ::overw
     }
 }
 
-/** HMAC-SHA256 of [label] under [key]. Each vault derives its own subkeys this way, so no subkey reveals another vault's. */
-internal fun labelledHmac(key: ByteArray, label: String): ByteArray {
+/** HMAC-SHA256 of [label] under [key]. Each vault derives its own subkeys this way, so no subkey reveals another vault's. Used by :vault's tests. */
+fun labelledHmac(key: ByteArray, label: String): ByteArray {
     val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }
     return mac.doFinal(label.toByteArray(StandardCharsets.UTF_8))
 }

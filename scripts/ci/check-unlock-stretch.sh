@@ -17,7 +17,7 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-vault=${1:-$root/shared/src/main/java/app/lensly/core/vault/Vault.kt}
+vault=${1:-$root/vault/src/main/java/app/lensly/core/vault/Vault.kt}
 
 python3 -I - "$vault" <<'PY'
 import bisect

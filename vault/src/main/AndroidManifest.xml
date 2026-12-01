@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The vault. Components and the application element stay in each app's manifest. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The biometric unlock asks BiometricManager whether a strong biometric is set up. Both apps declare it too. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+</manifest>

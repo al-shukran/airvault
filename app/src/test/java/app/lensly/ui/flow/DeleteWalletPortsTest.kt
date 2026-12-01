@@ -2,6 +2,7 @@ package app.lensly.ui.flow
 
 import app.lensly.app.VaultGate
 import app.lensly.app.WalletStore
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
@@ -37,7 +38,7 @@ class DeleteWalletPortsTest {
             FakeClock(),
             KdfParams(memoryKiB = 8 * 1024, iterations = 1),
         )
-        return session to VaultGate(vault).also { it.adopt(session, it.unlockEpoch()) }
+        return session to testVaultGate(vault).also { it.adopt(session, it.unlockEpoch()) }
     }
 
     @Test

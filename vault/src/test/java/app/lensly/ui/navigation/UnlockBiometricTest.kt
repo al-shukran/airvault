@@ -8,6 +8,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.BiometricCrypto
 import app.lensly.core.vault.BiometricUnlock
 import app.lensly.core.vault.CreateResult
@@ -61,7 +62,7 @@ class UnlockBiometricTest {
         vault = Vault(layout, MemoryKeystore(), FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
         assertEquals(CreateResult.Created, runBlocking { vault.create(PASSWORD.toCharArray()) })
         unlock = BiometricUnlock(File(layout.root, BiometricUnlock.BLOB_FILE_NAME), biometric)
-        gate = VaultGate(vault)
+        gate = testVaultGate(vault)
     }
 
     private fun turnBiometricOn() {

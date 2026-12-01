@@ -47,9 +47,6 @@ object LenslyRoute {
     const val HIDDEN = "hidden"
 }
 
-/** Idle time in the hidden area after which Lensly's vault locks. It is the timeout of [LockPolicy.LENSLY]. */
-const val INACTIVITY_LOCK_MS = 2 * 60 * 1000L
-
 /**
  * The camera cover and the navigation around it, which Lensly and Lumio share. It opens on the camera. The hidden area is entered by the
  * viewfinder gesture, and it is the only place the vault stays unlocked. The gallery checks its password without keeping the vault open.

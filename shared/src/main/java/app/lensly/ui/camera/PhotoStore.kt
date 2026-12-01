@@ -171,15 +171,16 @@ class PhotoStore(
          * Seals captured media off the main thread, one file after another. A video can take seconds to seal. The thread is a daemon, so
          * a video still being sealed when the app leaves is finished in the background. Only a test replaces it, with an
          * executor that refuses tasks.
+         * Used by :vault.
          */
         @Volatile
-        internal var sealer: Executor = Executors.newSingleThreadExecutor { task ->
+        var sealer: Executor = Executors.newSingleThreadExecutor { task ->
             Thread(task, "lensly-seal").apply { isDaemon = true }
         }
 
-        /** Test hook: called by [delete] after the twin is shredded and before the photo is, where a kill would leave one without the other. */
+        /** Test hook: called by [delete] after the twin is shredded and before the photo is, where a kill would leave one without the other. Used by :vault's tests. */
         @Volatile
-        internal var betweenDeleteStepsForTesting: (() -> Unit)? = null
+        var betweenDeleteStepsForTesting: (() -> Unit)? = null
 
         /**
          * Runs [block] on [sealer] and waits for it. Every save and every shred of the cover runs there, one after another, so a block that

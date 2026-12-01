@@ -13,8 +13,8 @@ import java.util.Arrays
 import java.util.UUID
 import javax.crypto.AEADBadTagException
 
-/** The fewest wallet folders a padded store holds, and the step its folder count grows by. */
-internal const val WALLET_SLOT_STEP = 16
+/** The fewest wallet folders a padded store holds, and the step its folder count grows by. Used by :vault. */
+const val WALLET_SLOT_STEP = 16
 
 /** Names the file that lists the unused wallet slots. It sits outside `items/`, so it is never a wallet folder. */
 internal const val WALLET_PAD_FILE_NAME = "spare.bin"
@@ -29,7 +29,8 @@ private const val WALLET_KEY_BYTES = 32
 
 /** The length of a key from [VaultSession.deriveKey]. */
 private const val DERIVED_KEY_BYTES = 32
-internal const val BLOB_VERSION: Byte = 1
+/** Used by :vault. */
+const val BLOB_VERSION: Byte = 1
 private const val WALLET_ID_BYTES = 36
 private val WALLET_ID = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
@@ -53,8 +54,9 @@ private const val PAD_FILE_BYTES = 2 * PAD_SECTION_BYTES
  * that holds more. A file of a name starts in the class that fits the most that record is expected to hold ([FILE_BYTES]), as a placeholder
  * and as a spare, and writing a value keeps the file's size unless the value does not fit, so a written file stays in the class of its
  * placeholder. The padding sits inside the sealed bytes (see [valueOf]).
+ * Used by :vault.
  */
-internal object VaultRecordNames {
+object VaultRecordNames {
     /**
      * The record names the apps write, each with the size of its file when it holds no more than expected. Removing a Decoy Vault keeps
      * the files of these names under the real key and deletes the other files, and a wipe deletes these files. A new vault record name
@@ -204,8 +206,9 @@ internal object VaultRecordNames {
  * True when wallet [walletId] has a key file that [vaultKey] opens. A wallet of the other vault, or a damaged one, is not owned, so a
  * session neither lists it nor deletes it. A Keystore or read failure throws [VaultException] instead, since it is not a verdict on the
  * wallet, and a caller that deletes must not take it for one.
+ * Used by :vault.
  */
-internal fun ownsWallet(keys: KeystoreBackend, layout: VaultLayout, vaultKey: ByteArray, walletId: String): Boolean {
+fun ownsWallet(keys: KeystoreBackend, layout: VaultLayout, vaultKey: ByteArray, walletId: String): Boolean {
     val walletKey = WalletFolder.walletKeyOf(keys, layout.walletDir(walletId), vaultKey, walletId) ?: return false
     walletKey.fill(0)
     return true
@@ -347,8 +350,8 @@ class WalletPad(
     private fun readFile(): ByteArray? =
         if (file.isFile && file.length() == PAD_FILE_BYTES.toLong()) file.readBytes() else null
 
-    /** The unused slots of this vault that still have a folder. A missing or damaged list reads as no unused slot, which is safe. */
-    internal fun freeSlots(): Set<String> {
+    /** The unused slots of this vault that still have a folder. A missing or damaged list reads as no unused slot, which is safe. Used by :vault. */
+    fun freeSlots(): Set<String> {
         val bytes = readFile() ?: return emptySet()
         val plain = try {
             Aead.open(padKey, aad(), bytes.copyOfRange(section * PAD_SECTION_BYTES, (section + 1) * PAD_SECTION_BYTES))
@@ -430,8 +433,9 @@ class VaultSession constructor(
     /**
      * True while this session is the promoted vault of a Duress unlock whose cleanup has not finished (see [Vault.unlock]). The old
      * vault's folders are still unreleased then, so a wallet takes one of them over before the store grows (see [createWallet]).
+     * Used by :vault.
      */
-    @Volatile internal var promotionPending = false
+    @Volatile var promotionPending = false
 
     /** The wallet ids this session owns, sorted, once a scan has checked every folder. Null until then, and after a wallet is created or deleted. */
     private var owned: List<String>? = null
@@ -754,16 +758,17 @@ class VaultSession constructor(
         }
     }
 
-    /** Creates the pool's first batch if this vault has none, so an empty vault still shows a full pool. */
-    internal fun ensureReviewPool(): Unit = synchronized(this) {
+    /** Creates the pool's first batch if this vault has none, so an empty vault still shows a full pool. Used by :vault. */
+    fun ensureReviewPool(): Unit = synchronized(this) {
         ReviewPool(layout.reviewPool, requireOpen()).use { it.ensureFirstBatch() }
     }
 
     /**
      * Brings the wallet folders to the layout: the store is padded to its size, unused slots take the folder shape, the Keystore keys are
      * reconciled with the folders, and each wallet this session owns is settled. Called on unlock.
+     * Used by :vault.
      */
-    internal fun ensurePadded(): Unit = synchronized(this) {
+    fun ensurePadded(): Unit = synchronized(this) {
         val key = requireOpen()
         pad?.ensure()
         WalletFolder.reconcileFolderKeys(layout.wallets, keys)
@@ -781,8 +786,9 @@ class VaultSession constructor(
      * Makes this vault's photo key pair if it has none, and writes the public half to [VaultLayout.photoKeyFile] when that file differs.
      * The private half is a vault record, so only this vault's password opens it. The other side's file is made too, with a placeholder
      * until a Decoy Vault of that side has its own key. Called on unlock, and when a vault is created.
+     * Used by :vault.
      */
-    internal fun ensurePhotoKey(): Unit = synchronized(this) {
+    fun ensurePhotoKey(): Unit = synchronized(this) {
         layout.makePhotoFolders()
         val publicKey = ensurePhotoKeyRecord()
         val file = layout.photoKeyFile(side)
@@ -791,8 +797,8 @@ class VaultSession constructor(
         if (!otherFile.isFile) writeAtomically(otherFile, placeholderPhotoKey())
     }
 
-    /** Makes this vault's photo key pair if it has none, and returns the public half. Writes no key file, so a caller can choose when. */
-    internal fun ensurePhotoKeyRecord(): ByteArray = synchronized(this) {
+    /** Makes this vault's photo key pair if it has none, and returns the public half. Writes no key file, so a caller can choose when. Used by :vault. */
+    fun ensurePhotoKeyRecord(): ByteArray = synchronized(this) {
         photoKeyHookForTesting?.invoke()
         val privateKey = photoPrivateKey()
             ?: MediaEnvelope.newPrivateKey().also { putVaultRecord(VaultRecordNames.PHOTO_KEY, it) }
@@ -820,8 +826,9 @@ class VaultSession constructor(
      * The public photo key of the decoy that the copies of the cover's photos are still being made for, or null when no copy is pending. It
      * sits in the photo key record, behind the private half, so the record file keeps its name and size and no other file shows it, and only
      * this vault's key opens it. [Vault] sets it before it queues the copies and clears it when the last one is made.
+     * Used by :vault.
      */
-    internal fun photoCopiesPending(): ByteArray? = synchronized(this) {
+    fun photoCopiesPending(): ByteArray? = synchronized(this) {
         val record = getVaultRecord(VaultRecordNames.PHOTO_KEY) ?: return@synchronized null
         try {
             if (record.size == 2 * MediaEnvelope.KEY_BYTES) record.copyOfRange(MediaEnvelope.KEY_BYTES, record.size) else null
@@ -835,8 +842,9 @@ class VaultSession constructor(
      * photo key record only, so it never adds a file.
      *
      * @throws VaultException when the vault has no photo key record.
+     * Used by :vault.
      */
-    internal fun setPhotoCopiesPending(decoyPublicKey: ByteArray?): Unit = synchronized(this) {
+    fun setPhotoCopiesPending(decoyPublicKey: ByteArray?): Unit = synchronized(this) {
         photoMarkHookForTesting?.invoke(decoyPublicKey)
         val record = getVaultRecord(VaultRecordNames.PHOTO_KEY) ?: throw VaultException("The vault has no photo key.")
         val next = record.copyOfRange(0, minOf(record.size, MediaEnvelope.KEY_BYTES)) + (decoyPublicKey ?: ByteArray(0))
@@ -848,8 +856,8 @@ class VaultSession constructor(
         }
     }
 
-    /** Clears the mark of [photoCopiesPending] when it is the one for [decoyPublicKey]: a later Duress Password has its own mark. */
-    internal fun clearPhotoCopiesPending(decoyPublicKey: ByteArray): Unit = synchronized(this) {
+    /** Clears the mark of [photoCopiesPending] when it is the one for [decoyPublicKey]: a later Duress Password has its own mark. Used by :vault. */
+    fun clearPhotoCopiesPending(decoyPublicKey: ByteArray): Unit = synchronized(this) {
         val pending = photoCopiesPending() ?: return@synchronized
         try {
             if (pending.contentEquals(decoyPublicKey)) setPhotoCopiesPending(null)
@@ -862,8 +870,9 @@ class VaultSession constructor(
      * Makes the pending photo key pair (see [PendingPhotoKey]) this vault's photo key, when photos were taken before the first setup, and
      * removes its pending copy. Called once, when the vault is created, before [ensurePhotoKey], which then keeps the pair. The pair is
      * stored before its copy is removed. If it cannot be stored, the pair and its photos are erased, since nothing can open them.
+     * Used by :vault.
      */
-    internal fun adoptPendingPhotoKey(): Unit = synchronized(this) {
+    fun adoptPendingPhotoKey(): Unit = synchronized(this) {
         val privateKey = PendingPhotoKey.read(layout, keys) ?: return@synchronized
         val stored = try {
             putVaultRecord(VaultRecordNames.PHOTO_KEY, privateKey)
@@ -888,11 +897,11 @@ class VaultSession constructor(
         }
     }
 
-    /** A copy of the Vault Key, for [Vault.rekey], the Duress Password operations and [BiometricUnlock]. The caller zeroes it. */
-    internal fun copyOfVaultKey(): ByteArray = synchronized(this) { requireOpen().copyOf() }
+    /** A copy of the Vault Key, for [Vault.rekey], the Duress Password operations and [BiometricUnlock]. The caller zeroes it. Used by :vault. */
+    fun copyOfVaultKey(): ByteArray = synchronized(this) { requireOpen().copyOf() }
 
-    /** Runs [block] with the Vault Key while no other call on this session runs. The key is the session's own, and [block] must not keep it. */
-    internal fun <T> withKeyLocked(block: (ByteArray) -> T): T = synchronized(this) { block(requireOpen()) }
+    /** Runs [block] with the Vault Key while no other call on this session runs. The key is the session's own, and [block] must not keep it. Used by :vault. */
+    fun <T> withKeyLocked(block: (ByteArray) -> T): T = synchronized(this) { block(requireOpen()) }
 
     /**
      * A key for [purpose], derived from the Vault Key with HKDF-SHA256 (RFC 5869), with [purpose] as the info. Each purpose gives its own key,
@@ -970,17 +979,18 @@ class VaultSession constructor(
     }
 }
 
-/** Test hook: called with the key that [VaultSession.setPhotoCopiesPending] writes, or null for a clear. A throw fails that write. */
+/** Test hook: called with the key that [VaultSession.setPhotoCopiesPending] writes, or null for a clear. A throw fails that write. Used by :vault's tests. */
 @Volatile
-internal var photoMarkHookForTesting: ((ByteArray?) -> Unit)? = null
+var photoMarkHookForTesting: ((ByteArray?) -> Unit)? = null
 
-/** Test hook: called when [VaultSession.ensurePhotoKeyRecord] runs. A throw fails it. */
+/** Test hook: called when [VaultSession.ensurePhotoKeyRecord] runs. A throw fails it. Used by :vault's tests. */
 @Volatile
-internal var photoKeyHookForTesting: (() -> Unit)? = null
+var photoKeyHookForTesting: (() -> Unit)? = null
 
 internal fun encodeBlob(sealed: ByteArray): ByteArray = byteArrayOf(BLOB_VERSION) + sealed
 
-internal fun decodeBlob(bytes: ByteArray): ByteArray {
+/** Used by :vault. */
+fun decodeBlob(bytes: ByteArray): ByteArray {
     if (bytes.size < 1 + Aead.IV_BYTES + 16 || bytes[0] != BLOB_VERSION) {
         throw VaultException("A wallet file is damaged or not in a format this application reads.")
     }

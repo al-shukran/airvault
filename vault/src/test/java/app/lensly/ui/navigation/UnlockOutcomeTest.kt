@@ -1,6 +1,7 @@
 package app.lensly.ui.navigation
 
 import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.DuressResult
 import app.lensly.core.vault.FakeClock
@@ -47,7 +48,7 @@ class UnlockOutcomeTest {
             }
         }
         vault = Vault(VaultLayout(File(tmp.root, "vault")), failing, FakeClock(), KDF)
-        gate = VaultGate(vault)
+        gate = testVaultGate(vault)
         assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
     }
 

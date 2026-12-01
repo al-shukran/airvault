@@ -54,7 +54,7 @@ MIN_BODY = 12
 SKIP_MARKER = "No user-facing change."
 TRIAGE_WORDS = ("security", "deprecat", "remov", "breaking", "cve", "yank")
 
-CODE_PREFIXES = ("app/", "lumio/", "shared/", "core/", "chains/", "abi/")
+CODE_PREFIXES = ("app/", "lumio/", "shared/", "vault/", "core/", "chains/", "abi/")
 TEST_PARTS = ("test", "tests", "androidTest", "fixtures", "benchmark", "benchmarks")
 TEST_SUFFIXES = ("Test.kt", "Tests.kt", "Test.java", "Tests.java")
 FRAGMENT_PREFIX = "changelog.d/"

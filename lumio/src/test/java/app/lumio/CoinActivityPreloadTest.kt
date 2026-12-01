@@ -3,6 +3,7 @@ package app.lumio
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
@@ -46,7 +47,7 @@ class CoinActivityPreloadTest {
     private val app: LumioApp get() = context.applicationContext as LumioApp
     private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF) }
     private val database by lazy { LumioDatabase.open(context, File(tmp.root, "lumio.db")) }
-    private val gate by lazy { VaultGate(vault, attach = { LumioVault(it, database) }) }
+    private val gate by lazy { testVaultGate(vault, attach = { LumioVault(it, database) }) }
     private val key = CoinActivityKey(WatchedAsset(NetworkId(Networks.BTC_MAINNET, testnet = false)), NetworkMode.MAINNET, includeSpam = false)
 
     private fun open(): LumioVault = runBlocking {

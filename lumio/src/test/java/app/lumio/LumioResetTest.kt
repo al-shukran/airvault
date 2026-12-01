@@ -3,6 +3,7 @@ package app.lumio
 import app.lensly.app.EntryGestureHolder
 import app.lensly.app.EntryGestureStore
 import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.FailureCapResult
 import app.lensly.core.vault.FailureDelay
@@ -58,7 +59,7 @@ class LumioResetTest {
             eraseAfterVaultErase(gate, closeDatabase, lumioDatabaseFile(layout), receiveShares, LockSettingsStore.open(context), gestures)
         })
     }
-    private val gate: VaultGate by lazy { VaultGate(vault) }
+    private val gate: VaultGate by lazy { testVaultGate(vault) }
     private val gestures by lazy { EntryGestureHolder(EntryGestureStore.open(context)) }
 
     @Test

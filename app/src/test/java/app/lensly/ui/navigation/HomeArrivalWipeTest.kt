@@ -9,6 +9,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.lensly.app.VaultGate
 import app.lensly.app.WalletDraftViewModel
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
@@ -83,6 +84,6 @@ class HomeArrivalWipeTest {
             FakeClock(),
             KdfParams(memoryKiB = 8 * 1024, iterations = 1),
         )
-        return VaultGate(vault).also { it.adopt(session, it.unlockEpoch()) }
+        return testVaultGate(vault).also { it.adopt(session, it.unlockEpoch()) }
     }
 }

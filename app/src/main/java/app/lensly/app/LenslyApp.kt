@@ -16,9 +16,9 @@ import kotlinx.coroutines.launch
 /**
  * Application object. It owns the single [VaultGate], so an open vault is shared by every screen. Screens never close the vault
  * themselves; the lock rules in the navigation host do that. It also owns the [EntryGestureHolder], which is kept outside the vault,
- * because the camera reads the gesture before the vault is unlocked. The cover and the gate are shared with Lumio, see [CoverApplication].
+ * because the camera reads the gesture before the vault is unlocked. The cover and the gate are shared with Lumio, see [VaultApplication].
  */
-class LenslyApp : Application(), CoverApplication {
+class LenslyApp : Application(), VaultApplication {
     // Opening a vault removes the wallets a crash left unfinished, before any read of the vault.
     override val vaultGate: VaultGate by lazy {
         VaultGate(this, onErased = eraseGestureAfterVaultErase(entryGestureHolder)) { session ->

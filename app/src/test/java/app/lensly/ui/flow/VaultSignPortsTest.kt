@@ -26,6 +26,7 @@ import app.airvault.core.signer.RequestHeader
 import app.airvault.core.signer.RequestKind
 import app.airvault.core.signer.SignerRef
 import app.lensly.app.export.partsOf
+import app.lensly.app.testVaultGate
 import app.lensly.core.evm.EvmFixtures
 import app.lensly.core.evm.TxSigner
 import app.lensly.core.evm.TypedDataSigner
@@ -139,7 +140,7 @@ class VaultSignPortsTest {
                 FakeClock(),
                 KdfParams(memoryKiB = 8 * 1024, iterations = 1),
             )
-            val gate = VaultGate(vault)
+            val gate = testVaultGate(vault)
             gate.adopt(session, gate.unlockEpoch())
             val ports = VaultSignPorts(context, gate) { _, _, _ ->
                 throw GeneralSecurityException("the store failed")
@@ -344,7 +345,7 @@ class VaultSignPortsTest {
     /** A gate with the session that [password] opens in [vault] adopted, as the gate leaves it. */
     private fun openedHolder(vault: Vault, password: String): VaultGate {
         val session = runBlocking { (vault.unlock(password.toCharArray()) as UnlockResult.Unlocked).session }
-        val gate = VaultGate(vault)
+        val gate = testVaultGate(vault)
         gate.adopt(session, gate.unlockEpoch())
         return gate
     }
@@ -1319,7 +1320,7 @@ class VaultSignPortsTest {
             FakeClock(),
             KdfParams(memoryKiB = 8 * 1024, iterations = 1),
         )
-        val gate = VaultGate(vault)
+        val gate = testVaultGate(vault)
         gate.adopt(session, gate.unlockEpoch())
         return gate
     }

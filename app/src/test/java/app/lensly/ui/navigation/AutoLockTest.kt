@@ -18,6 +18,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.Vault
 import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
 import kotlin.test.assertEquals
@@ -48,7 +49,7 @@ class AutoLockTest {
             val context = LocalContext.current
             val controller = rememberNavController()
             nav = controller
-            val vaultGate = remember { VaultGate(Vault(context)) }
+            val vaultGate = remember { testVaultGate(Vault(context)) }
             gate = vaultGate
             ReturnToCameraWhenBackgrounded(controller, vaultGate)
             val touchModifier = InactivityLock(controller, vaultGate)
@@ -118,7 +119,7 @@ class AutoLockTest {
             val context = LocalContext.current
             val controller = rememberNavController()
             nav = controller
-            val vaultGate = remember { VaultGate(Vault(context)) }
+            val vaultGate = remember { testVaultGate(Vault(context)) }
             gate = vaultGate
             // The activity clock is the test clock, so advancing the compose clock moves the time the countdown reads.
             InactivityLock(controller, vaultGate, clock = { compose.mainClock.currentTime })
@@ -150,7 +151,7 @@ class AutoLockTest {
             val context = LocalContext.current
             val controller = rememberNavController()
             nav = controller
-            val vaultGate = remember { VaultGate(Vault(context)) }
+            val vaultGate = remember { testVaultGate(Vault(context)) }
             gate = vaultGate
             InactivityLock(controller, vaultGate, clock = { compose.mainClock.currentTime })
             NavHost(navController = controller, startDestination = LenslyRoute.CAMERA) {
