@@ -16,7 +16,7 @@ import app.airvault.core.model.ReviewSection
 import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.Warning
 import app.airvault.core.model.checked
-import app.airvault.core.model.isPrintableText
+import app.airvault.core.model.printableEscaped
 import app.airvault.core.model.trimmedText
 import app.airvault.core.model.unsignedBig
 import app.airvault.core.model.unsignedText
@@ -391,12 +391,12 @@ private fun authorityTypeText(type: Int): String = when (type) {
 private fun textRow(label: String, value: String, field: FieldPath) = ReviewRow(label, DisplayValue.Text(value), field)
 
 /**
- * The nonce seed as the review shows it: its text when every character is printable, as before. Otherwise its UTF-8 bytes in hex, with the
- * note that says so, so a seed cannot show as text that reads differently from the bytes it signs.
+ * The nonce seed as the review shows it: its text with a backslash, line break, tab and Unicode line or paragraph separator escaped, so a
+ * seed cannot wrap the row or look like other text. Otherwise its UTF-8 bytes in hex, with the note that says so.
  */
 private fun seedRow(seed: String): ReviewRow =
-    if (isPrintableText(seed)) textRow("Seed", seed, Fields.seedText)
-    else ReviewRow("Seed", DisplayValue.Text(utf8Hex(seed)), Fields.seedText, notes = listOf(NOT_PRINTABLE_NOTE))
+    printableEscaped(seed)?.let { textRow("Seed", it, Fields.seedText) }
+        ?: ReviewRow("Seed", DisplayValue.Text(utf8Hex(seed)), Fields.seedText, notes = listOf(NOT_PRINTABLE_NOTE))
 
 private fun accountRow(label: String, chain: ChainId, account: SolanaMessageAccount, field: FieldPath) =
     ReviewRow(label, accountValue(chain, account), field)

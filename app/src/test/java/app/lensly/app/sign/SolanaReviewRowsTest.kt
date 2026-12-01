@@ -451,6 +451,16 @@ class SolanaReviewRowsTest {
         assertEquals(emptyList(), row.notes)
     }
 
+    /** A printable seed with a tab shows the tab escaped, so the seed cannot look like spaces. It is printable, so it has no note. */
+    @Test
+    fun aPrintableSeedWithATabShowsTheTabEscapedWithNoNote() {
+        val seed = "a\tb"
+        val account = SolanaAccount.addressOf(seededAccount(key(1), seed))
+        val row = transaction(seededNonceSetup(account, seed)).toReview().sections.flatMap { it.rows }.single { it.label == "Seed" }
+        assertEquals("a\\tb", row.value.text())
+        assertEquals(emptyList(), row.notes)
+    }
+
     /** A nonce authority that is not the signing account is an error-level warning, and the review still shows. */
     @Test
     fun aNonceAuthorityThatIsNotTheSignerWarnsAtErrorLevel() {

@@ -9,7 +9,7 @@ import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.Warning
 import app.airvault.core.model.boolText
 import app.airvault.core.model.dateText
-import app.airvault.core.model.isPrintableText
+import app.airvault.core.model.printableEscaped
 import app.airvault.core.model.utf8Hex
 import app.lensly.core.registry.Amounts
 import app.lensly.core.registry.Registry
@@ -150,15 +150,6 @@ private fun quotedOrHex(text: String): String = printableEscaped(text)?.let { "\
  * show the same.
  */
 internal fun printableOrHex(text: String): String = printableEscaped(text) ?: (utf8Hex(text) + " (not printable)")
-
-/** [text] with its backslash, line break, tab and Unicode line and paragraph separators escaped, or null when a character is not printable. */
-private fun printableEscaped(text: String): String? =
-    if (isPrintableText(text)) {
-        text.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
-            .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
-    } else {
-        null
-    }
 
 private fun checksumOf(bytes: ByteArray): String = Keys.toChecksumAddress("0x" + bytes.toHex())
 
