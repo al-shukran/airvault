@@ -709,6 +709,17 @@ class SwapRouterStepsTest {
     }
 
     @Test
+    fun aSwapPaidInWethSpendsItsAmountOfTheEthSentOnce() {
+        val exactIn = wethSwapItem(EXACT_INPUT_SINGLE, fourTenthsEth)
+        val twice = fourTenthsEth.multiply(BigInteger.TWO)
+
+        // 0.8 ETH sent and one swap of 0.4: the other 0.4 stays in the router, so a spend counted twice would hide it.
+        assertTrue(multicallWith(twice, exactIn).leavesInRouter)
+        // Two swaps of 0.4 spend all 0.8.
+        assertFalse(multicallWith(twice, exactIn, exactIn).leavesInRouter)
+    }
+
+    @Test
     fun aSingleSwapPaidInWethWithMoreEthThanItSpendsLeavesTheExcessInTheRouter() {
         fun alone(value: BigInteger) = assertNotNull(
             CallSteps.describe(

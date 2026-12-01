@@ -19,7 +19,7 @@
 #                        do not hide it), or a Java method that returns a KeyAccess
 #   keyaccess-new       a Java anonymous 'new KeyAccess(' ...
 #   holder-construct     a construction of WalletKeyAccess, SingleKeyAccess or StoredKeyAccess, the unscoped holders of a seed or a key
-#   alias                an import alias or a typealias of a KeyAccess type (everywhere) or of a signing type (under chains/)
+#   alias                an import alias or a typealias of a KeyAccess type (everywhere) or of a signing type (under chains/, core/ and abi/)
 #   reflection           every shipped file: java.lang.reflect, Class.forName, getDeclared*, getMethod(s), getField(s), setAccessible,
 #                        isAccessible =, kotlin.reflect.full, KClass.members: a reflective lookup can reach a key holder by name
 #   chain-primitive      under chains/, core/ and abi/: web3j's ECKeyPair and Bip32ECKeyPair, bouncycastle's Ed25519 and ECDSA signers and private key
@@ -315,7 +315,7 @@ def scan(relative, text):
     for pattern in (IMPORT_ALIAS, TYPEALIAS):
         for match in pattern.finditer(code):
             name = match.group(1)
-            if name in KEY_HOLDERS or (relative.startswith("chains/") and name in SIGNING_TYPES):
+            if name in KEY_HOLDERS or (relative.startswith(SIGNING_PATHS) and name in SIGNING_TYPES):
                 add(match.start(), "alias", " ".join(match.group().split()))
     return sorted(found)
 

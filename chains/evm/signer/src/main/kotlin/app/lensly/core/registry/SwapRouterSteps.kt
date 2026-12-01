@@ -12,8 +12,9 @@ import java.math.BigInteger
  * recipient or the message sender, with or without a fee, refundETH, and multicall, which runs its calls in order. The layouts and
  * semantics are those of contracts/interfaces/IV3SwapRouter.sol, contracts/base/MulticallExtended.sol,
  * contracts/base/PeripheryPaymentsExtended.sol and contracts/base/PeripheryPaymentsWithFeeExtended.sol at Uniswap/swap-router-contracts
- * 70bc2e40, and of contracts/base/Multicall.sol, contracts/base/PeripheryPayments.sol and contracts/base/PeripheryPaymentsWithFee.sol at
- * Uniswap/v3-periphery 24ccf014. A fee is feeBips of the balance, from 1 to 100 bips, sent to the fee recipient before the rest goes on. An exact input of zero spends the whole balance the router holds, as CONTRACT_BALANCE does in
+ * v1.3.0, and of contracts/base/Multicall.sol, contracts/base/PeripheryPayments.sol and contracts/base/PeripheryPaymentsWithFee.sol at
+ * Uniswap/v3-periphery v1.3.0, at the commits [RouterEffect] pins. Each call that moves the router's tokens is one [RouterEffect], which
+ * [StepCall.apply] records and shows. A fee is feeBips of the balance, from 1 to 100 bips, sent to the fee recipient before the rest goes on. An exact input of zero spends the whole balance the router holds, as CONTRACT_BALANCE does in
  * V3SwapRouter.sol. A single-pool swap with a price limit is not read, because the limit can stop the swap short of its amount.
  *
  * A multicall reverts the whole batch when one of its calls fails. A multicall inside a multicall is not read, since no real transaction has
@@ -32,17 +33,12 @@ internal object SwapRouterSteps {
     private const val MULTICALL_DEADLINE_SIGNATURE = "multicall(uint256,bytes[])"
     private const val SINGLE = "(address,address,uint24,address,uint256,uint256,uint160)"
     private const val PATH = "(bytes,address,uint256,uint256)"
-    private const val V3 = "Uniswap v3"
-    private const val SWEEPS_TO = "sweeps the router's tokens to"
-    private const val FEE_TO = "pays the fee to"
     private val MAX_FEE_BIPS: BigInteger = BigInteger.valueOf(100)
     private val DEADLINE_EXEMPTION = Exemption("Router deadline", "The router checks it before it runs the calls.")
 
-    /** The cut a fee call takes: [bips] of the balance, in basis points, paid to [recipient] first. */
-    private class Fee(val bips: BigInteger, val recipient: String)
-
     /** The fee of a call that has one, or null when its bips are outside 1 to 100, which the router reverts. */
-    private fun fee(bips: BigInteger, recipient: String): Fee? = Fee(bips, recipient).takeIf { bips.signum() > 0 && bips <= MAX_FEE_BIPS }
+    private fun fee(bips: BigInteger, recipient: String): RouterFee? =
+        RouterFee(bips, recipient).takeIf { bips.signum() > 0 && bips <= MAX_FEE_BIPS }
 
     /** A call the router runs: its signature, the layout of its arguments, and the steps it reads from them. */
     private class Call(val signature: String, val layout: List<WhitelistParam>, val describe: (StepCall) -> Step?)
@@ -55,7 +51,7 @@ internal object SwapRouterSteps {
         "0x49404b7c" to Call("unwrapWETH9(uint256,address)", params("amountMinimum" to "uint256", "recipient" to "address")) {
             unwrapWeth(it, it.uint(0), it.address(1))
         },
-        "0x12210e8a" to Call("refundETH()", emptyList()) { refund(it) },
+        "0x12210e8a" to Call("refundETH()", emptyList()) { it.apply(RouterEffect.SwapRouter02Refund) },
         "0xdf2ab5bb" to Call(
             "sweepToken(address,uint256,address)",
             params("token" to "address", "amountMinimum" to "uint256", "recipient" to "address"),
@@ -162,73 +158,16 @@ internal object SwapRouterSteps {
      * One swap, as the signer reads it: an exact input is spent for at least its minimum, and an exact output is bought for at most its
      * maximum. An exact input of zero spends the balance the router holds.
      */
-    private fun swap(c: StepCall, route: Route, recipient: String, amount: BigInteger, limit: BigInteger, exactIn: Boolean): Step {
-        val tokenIn = route.tokens.first()
-        val tokenOut = route.tokens.last()
-        val sentence = if (exactIn) {
-            val spend = if (amount.signum() == 0) "all ${c.symbolOf(tokenIn)} the router holds" else "exactly ${c.amount(amount, tokenIn)}"
-            "Swap $spend for ≥ ${c.amount(limit, tokenOut)}"
-        } else {
-            "Swap up to ${c.amount(limit, tokenIn)} for exactly ${c.amount(amount, tokenOut)}"
-        }
-        val to = c.destination(recipient)?.let { ", $it" }.orEmpty()
-        val allIn = exactIn && amount.signum() == 0
-        // pay() wraps the router's ETH instead of its WETH, so with ETH held an exact input of zero on WETH keeps the WETH in the router.
-        val wrapped = allIn && tokenIn == WETH_MAINNET && c.wrapEthInstead(tokenIn, strands = false)
-        if (allIn && !wrapped) c.emptyRouterOf(tokenIn)
-        if (tokenIn == WETH_MAINNET && !wrapped) spendEth(c, amount, exactIn)
-        // The same for a WETH hop between two pools of an exact input: its WETH is left in the router when ETH is wrapped for the next
-        // pool instead. An exact output pays pool to pool, so its hops never pass through the router.
-        if (exactIn && WETH_MAINNET in route.tokens.drop(1).dropLast(1)) c.wrapEthInstead(WETH_MAINNET, strands = true)
-        c.keepInRouter(tokenOut, recipient)
-        return c.paying("$sentence ${via(c, V3, route)}$to", "pays the swap output to", recipient)
-    }
-
-    /**
-     * A swap paid in WETH wraps the ETH the router holds first, when it holds enough for the amount: an exact input of [amount] spends that
-     * much ETH, and an exact output spends some of it, how much is not known. An exact input of zero is not read here: with ETH held it
-     * wraps ETH too, see [StepCall.wrapEthInstead].
-     */
-    private fun spendEth(c: StepCall, amount: BigInteger, exactIn: Boolean) {
-        if (exactIn) c.spendFromRouterIfHeld(NATIVE_COIN, amount) else c.spendUnknownFromRouter(NATIVE_COIN)
-    }
+    private fun swap(c: StepCall, route: Route, recipient: String, amount: BigInteger, limit: BigInteger, exactIn: Boolean): Step =
+        c.apply(RouterEffect.SwapRouter02Swap(route, recipient, amount, limit, exactIn))
 
     /** Unwraps all the WETH the router holds, if at least the minimum, and sends the ETH to [recipient] less any [fee]. A null [recipient] is the message sender. */
-    private fun unwrapWeth(c: StepCall, minimum: BigInteger, recipient: String?, fee: Fee? = null): Step {
-        val least = if (minimum.signum() == 0) "" else " (at least ${c.wrappedAmount(minimum)})"
-        if (recipient != c.contract) c.emptyRouterOf(WETH_MAINNET)
-        val to = recipient?.let(c::who) ?: c.callerName
-        val line = "Unwrap all ${c.wrappedSymbol} the router holds → ${c.network.nativeSymbol} for $to${feeText(c, fee)}$least"
-        return payout(c, line, "sends the unwrapped ${c.network.nativeSymbol} to", recipient, fee)
-    }
+    private fun unwrapWeth(c: StepCall, minimum: BigInteger, recipient: String?, fee: RouterFee? = null): Step =
+        c.apply(RouterEffect.SwapRouter02Unwrap(minimum, recipient, fee))
 
     /** Sends all [token] the router holds to [recipient] less any [fee], if at least the minimum. A null [recipient] is the message sender. */
-    private fun sweepToken(c: StepCall, token: String, minimum: BigInteger, recipient: String?, fee: Fee? = null): Step {
-        val least = if (minimum.signum() == 0) "" else " (at least ${c.amount(minimum, token)})"
-        if (recipient != c.contract) c.emptyRouterOf(token)
-        val to = recipient?.let(c::who) ?: c.callerName
-        val line = "Sweep all ${c.symbolOf(token)} held by the router to $to${feeText(c, fee)}$least"
-        return payout(c, line, SWEEPS_TO, recipient, fee)
-    }
-
-    private fun feeText(c: StepCall, fee: Fee?): String = fee?.let { ", less a ${percentOf(it.bips)} fee for ${c.who(it.recipient)}" }.orEmpty()
-
-    /** The steps of a call that pays [recipient] and any [fee] recipient. The router takes a given address as it is: no flag is mapped. */
-    private fun payout(c: StepCall, line: String, what: String, recipient: String?, fee: Fee?): Step {
-        val main = if (recipient == null) c.paying(line, what, MSG_SENDER) else c.payingAddress(line, what, recipient)
-        val fees = fee?.let { c.payingAddress(line, FEE_TO, it.recipient) } ?: return main
-        return Step.Line(main.text, main.warnings + fees.warnings, (main.addresses + fees.addresses).distinct())
-    }
-
-    /** Sends all the native coin the router holds to the message sender. */
-    private fun refund(c: StepCall): Step {
-        c.emptyRouterOf(NATIVE_COIN)
-        return c.paying(
-            "Refund all ${c.network.nativeSymbol} the router holds to ${c.callerName}",
-            "refunds the router's ${c.network.nativeSymbol} to",
-            MSG_SENDER,
-        )
-    }
+    private fun sweepToken(c: StepCall, token: String, minimum: BigInteger, recipient: String?, fee: RouterFee? = null): Step =
+        c.apply(RouterEffect.SwapRouter02Sweep(token, minimum, recipient, fee))
 
     /** The named fields of a call, in the order its signature lists them. */
     private fun params(vararg fields: Pair<String, String>): List<WhitelistParam> =
