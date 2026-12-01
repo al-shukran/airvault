@@ -27,6 +27,19 @@ fun claimsAccount(psbt: Psbt, fingerprint: Long, accountPath: KeyPath): Boolean 
 }
 
 /**
+ * Every (master fingerprint, key path) that the inputs of [psbt] name ([inputClaims]), as `transport::accept_path_request` reads them:
+ * for each, its fingerprint, its path's length, and the first [CLAIM_STEPS] child numbers of its path, 0 past the path's end, each as the
+ * Int of its 32 bits.
+ */
+fun pathRequestClaims(psbt: Psbt): IntArray = inputClaims(psbt).flatMap { (fingerprint, path) ->
+    listOf(fingerprint.toInt(), path.path.size) + List(CLAIM_STEPS) { step -> path.path.getOrElse(step) { 0L }.toInt() }
+}.toIntArray()
+
+/** The path m/purpose'/coin'/account' of each of [accounts], in order, as `transport::accept_path_request` reads them. */
+fun pathRequestAccounts(accounts: List<BtcAccount>): IntArray =
+    accounts.flatMap { account -> account.path.path.map { it.toInt() } }.toIntArray()
+
+/**
  * Chooses the Bitcoin Account of a wallet that a PSBT spends from. The wallet is given as its Accounts, which share one master
  * fingerprint. Exactly one Account must claim an input, so a request that spends from two Accounts is refused, and so is one that
  * names only another network's keys.
@@ -59,3 +72,6 @@ object BtcAccountSelection {
 
 /** The levels of an account path, m/purpose'/coin'/account'. */
 private const val ACCOUNT_LEVELS = 3
+
+/** The child numbers of a claim's path that the island reads: m/purpose'/coin'/account'/branch/index. */
+private const val CLAIM_STEPS = 5

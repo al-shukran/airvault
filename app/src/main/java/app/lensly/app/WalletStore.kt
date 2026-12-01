@@ -1,6 +1,7 @@
 package app.lensly.app
 
 import app.airvault.chains.evm.signer.EvmSigner
+import app.airvault.core.islands.Islands
 import app.airvault.core.islands.RequestAcceptance
 import app.airvault.core.islands.Verdict
 import app.airvault.core.signer.KeyAccess
@@ -14,6 +15,8 @@ import app.lensly.app.export.fitBytes
 import app.lensly.core.algorand.AlgorandAccount
 import app.lensly.core.btc.BtcAccount
 import app.lensly.core.btc.BtcAccountSelection
+import app.lensly.core.btc.pathRequestAccounts
+import app.lensly.core.btc.pathRequestClaims
 import app.airvault.chains.bitcoin.signer.BtcFeeThresholds
 import app.lensly.core.btc.BtcNetwork
 import app.airvault.chains.bitcoin.signer.BtcParsedScripts
@@ -740,12 +743,6 @@ class WalletStore(
      * @throws BtcRefusedException when a rule refuses the request. Nothing is derived for signing then.
      * @throws IllegalArgumentException if the wallet is missing or is a Single Key, which has no Bitcoin account.
      */
-    /** True when some input of [psbt] names [fingerprint], a wallet's master fingerprint, in an ECDSA or a taproot derivation. */
-    private fun namesWallet(psbt: Psbt, fingerprint: Long): Boolean = psbt.inputs.any { input ->
-        input.derivationPaths.values.any { it.masterKeyFingerprint == fingerprint } ||
-            input.taprootDerivationPaths.values.any { it.masterKeyFingerprint == fingerprint }
-    }
-
     fun bitcoinReview(
         id: String,
         psbt: Psbt,
@@ -761,17 +758,16 @@ class WalletStore(
         val seed = seedOf(id)
         try {
             val accounts = stored.map { BtcAccount.fromSeed(seed, it.network, it.scriptType, it.index) }
-            // BtcAccountSelection is the fact source: it finds the Account that the request spends from, or says why none can be. The island
-            // states the rule (FS-661). A rejection raises the selection's own refusal, so the owner sees the same reason as before.
-            val chosen = runCatching { BtcAccountSelection.select(accounts, psbt) }
-            val verdict = RequestAcceptance.decide(
-                walletMatches = namesWallet(psbt, accounts.first().masterFingerprint),
-                accountKnown = chosen.isSuccess,
-                addressMatches = true,
+            // The island decides the wallet, the account and the address from the key paths the inputs name (FS-661). The selection and
+            // the review still give the words: a refusal for the wallet or the account raises the selection's own refusal, as before.
+            val verdict = RequestAcceptance.decideForPaths(
+                fingerprint = accounts.first().masterFingerprint.toInt(),
+                accounts = pathRequestAccounts(accounts),
+                claims = pathRequestClaims(psbt),
             )
-            val acceptance = when (verdict) {
-                is Verdict.Accepted -> verdict.acceptance
-                is Verdict.Refused -> throw chosen.exceptionOrNull() ?: error("A rejected request has a refusal from the selection")
+            val chosen = runCatching { BtcAccountSelection.select(accounts, psbt) }
+            if (verdict is Verdict.Refused && (verdict.reasons and (Islands.DIFFERENT_WALLET or Islands.UNKNOWN_ACCOUNT)) != 0) {
+                throw chosen.exceptionOrNull() ?: error("A rejected request has a refusal from the selection")
             }
             val account = chosen.getOrThrow()
             val keys = WalletKeyAccess(seed)
@@ -785,6 +781,11 @@ class WalletStore(
                 sourcePolicy,
                 feeThresholds,
             ).review(psbt, scripts)
+            // The review refuses a key outside the account in the words it has always given. One it accepts is refused all the same.
+            val acceptance = when (verdict) {
+                is Verdict.Accepted -> verdict.acceptance
+                is Verdict.Refused -> error("A rejected request has a refusal from the review")
+            }
             val record = stored.first { it.key == Triple(account.scriptType, account.network, account.accountIndex) }
             val internal = internalAccountsOf(this, id) + ownBitcoinAccounts(id, stored, accounts)
             val owner = meta(id)
