@@ -455,8 +455,8 @@ inductive PinFrame where
   | raw
   | tmpl (depth : Nat)
 
-/-- The Kotlin text `s` with every comment (`//` to the end of the line, and `/* … */`, which nests) replaced by spaces, newlines
-kept, so a snippet in a comment matches nothing. Strings, raw strings, `${…}` templates and character literals are read as Kotlin
+/-- The Kotlin or Rust text `s` with every comment (`//` to the end of the line, and `/* … */`, which nests) replaced by spaces, newlines
+kept, so a snippet in a comment matches nothing. Strings, Kotlin raw strings, `${…}` templates and character literals are read as Kotlin
 reads them, so `//` or `/*` inside a string is not a comment. -/
 def pinCode (s : String) : Array Char := Id.run do
   let cs := s.toList.toArray
@@ -494,7 +494,8 @@ def pinCode (s : String) : Array Char := Id.run do
       else if c == '"' && ch (i + 1) == '"' && ch (i + 2) == '"' then
         out := out.push c |>.push c |>.push c; stack := .raw :: stack; i := i + 3
       else if c == '"' then out := out.push c; stack := .str :: stack; i := i + 1
-      else if c == '\'' then
+      else if c == '\'' && (ch (i + 1) == '\\' || ch (i + 2) == '\'') then
+        -- A character literal; a quote that does not close one at once is a Rust lifetime, read as code.
         out := out.push c; i := i + 1
         while i < n && ch i != '\'' do
           if ch i == '\\' then out := out.push '\\'; i := i + 1
@@ -538,20 +539,21 @@ def pinBlockEnd (code : Array Char) (q : Nat) : Nat := Id.run do
     while line < code.size && code[line]! != '\n' do line := line + 1
   return code.size
 
-/-- Fails unless the Kotlin `source` holds `snippet` exactly once outside comments, and that occurrence lies inside the declaration
-whose first line is `within` (itself exactly once outside comments); `within` defaults to the snippet's first line, so a whole
-declaration is pinned by its own first line, and the snippet must then start a line. Comments inside `snippet` are ignored the same way. -/
+/-- Fails unless the Kotlin or Rust `source` holds `snippet` exactly once outside comments, and either `within` names the first
+line of the declaration that holds it (itself exactly once outside comments), or, with no `within`, the snippet starts a line: it
+is then whole declarations, named by their own first lines. Comments inside `snippet` are ignored the same way. -/
 def pinCheck (file : String) (within : Option String) (snippet source : String) : Except String Unit := do
   let code := pinCode source
   let pat := (pinCode snippet).toList.reverse.dropWhile (· == ' ') |>.reverse.toArray
-  let head := within.getD (snippet.splitOn "\n" |>.headD "")
-  match pinFind code pat, pinFind code (pinCode head) with
-  | [p], [q] =>
-    unless within.isSome || p == 0 || code[p - 1]! == '\n' do
-      throw s!"{file}: these lines do not start a line, and no declaration holds them:\n{snippet}"
-    unless q ≤ p && p + pat.size ≤ pinBlockEnd code q do
-      throw s!"{file}: these lines are not inside the declaration `{head}`:\n{snippet}"
-  | [_], hs => throw s!"{file}: the declaration `{head}` occurs {hs.length} times outside comments, not once"
+  match pinFind code pat, within with
+  | [p], none =>
+    unless p == 0 || code[p - 1]! == '\n' do
+      throw s!"{file}: these lines do not start a line, and no declaration is named to hold them:\n{snippet}"
+  | [p], some head => match pinFind code (pinCode head) with
+    | [q] =>
+      unless q ≤ p && p + pat.size ≤ pinBlockEnd code q do
+        throw s!"{file}: these lines are not inside the declaration `{head}`:\n{snippet}"
+    | hs => throw s!"{file}: the declaration `{head}` occurs {hs.length} times outside comments, not once"
   | ps, _ => throw s!"{file}: these lines occur {ps.length} times outside comments, not once:\n{snippet}"
 
 -- END PIN HELPER
