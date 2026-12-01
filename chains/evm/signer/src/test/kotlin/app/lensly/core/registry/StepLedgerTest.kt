@@ -380,4 +380,35 @@ class StepLedgerTest {
         assertEquals(listOf("a step"), ShownSteps.of(none, CallSteps(line { text("a step") })).lines)
         assertEquals(emptyList(), none.ledger.unshownRows())
     }
+
+    @Test
+    fun aNoHookDefaultHoldsOnlyForThePoolWithNoHook() {
+        val hook = { address: String ->
+            StepCall(STEP_REGISTRY, assertNotNull(STEP_REGISTRY.network(1)), aavePool, SIGNER, BigInteger.ZERO, listOf(param("hooks", "address", address(address))))
+        }
+        val hooked = hook("0x" + "cd".repeat(20))
+        val none = hook("0x" + "00".repeat(20))
+
+        assertFailsWith<IllegalArgumentException> { hooked.arg(0).unshownAsDefault(Default.NO_HOOK, hooked) }
+        none.arg(0).unshownAsDefault(Default.NO_HOOK, none)
+        assertEquals(listOf("a step"), ShownSteps.of(none, CallSteps(line { text("a step") })).lines)
+        assertEquals(emptyList(), none.ledger.unshownRows())
+    }
+
+    @Test
+    fun aValueShownOnlyInAWarningCountsAsShown() {
+        val ledger = StepLedger()
+        val (first, second) = ledger.register(listOf(param("a", "address", address(aavePool)), param("b", "address", address(aavePool))))
+        val warned = line {
+            text("a step")
+            warningShowing(listOf(first, second), Display.ShortAddress) { "The hook at $it runs" }
+        }
+
+        assertEquals(listOf("The hook at ${shortAddress(aavePool)} runs"), warned.warnings)
+        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 1, shown = CallSteps(warned).shown))
+        // A warning shows one text, so it holds values of that one text, and it must hold that text.
+        val other = ledger.register(listOf(param("c", "address", address(SIGNER)))).single()
+        assertFailsWith<IllegalArgumentException> { line { warningShowing(listOf(first, other), Display.ShortAddress) { "The hook at $it runs" } } }
+        assertFailsWith<IllegalArgumentException> { line { warningShowing(listOf(first), Display.ShortAddress) { "A hook runs" } } }
+    }
 }

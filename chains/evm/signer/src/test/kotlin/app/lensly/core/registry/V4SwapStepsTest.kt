@@ -522,4 +522,47 @@ class V4SwapStepsTest {
         assertTrue(steps(swap, commands = "10").leavesInRouter)
         assertFalse(steps(swap, sweepNative, commands = "1004").leavesInRouter)
     }
+
+    @Test
+    fun aHookSharedByPoolsOfAPathIsOneWarningAndEachDistinctHookHasItsOwn() {
+        val shared = "0x00000000000000000000000000000000000000bb"
+        val hops = listOf(hop(WETH, 500, OTHER), hop(USDC, 500, NO_HOOK), hop(WETH, 3000, OTHER), hop(USDT, 500, shared))
+        val steps = assertNotNull(stepsOfV4(v4Input(byteArrayOf(0x07), listOf(pathSwap(USDC, hops, BigInteger.valueOf(1_000_000), BigInteger.ZERO)))))
+
+        assertEquals(
+            listOf(
+                "Swap exactly 1 USDC for ≥ 0 USDT via Uniswap v4: USDC → WETH (0.05%), WETH → USDC (0.05%), " +
+                    "USDC → WETH (0.3%), WETH → USDT (0.05%)",
+            ),
+            steps.lines,
+        )
+        assertEquals(
+            listOf(OTHER, shared).map { "A pool hook at ${shortAddress(it)} runs its own code during this swap, so the amounts can differ from those shown." },
+            steps.warnings,
+        )
+        assertTrue(steps.described)
+    }
+
+    @Test
+    fun aV4CommandByteWithTheIgnoredBitOrTheAllowRevertFlagIsReadAsTheV4Swap() {
+        // The router reads the low six bits of a command, so 0x50 runs the v4 swap as 0x10 does; 0x90 also lets it fail without the batch.
+        val take = v4Input(byteArrayOf(0x0e), listOf(takeParam(USDC, SIGNER, BigInteger.TEN)))
+        listOf("10", "50", "90").forEach { command ->
+            val steps = CallSteps.describe(
+                STEP_REGISTRY,
+                1,
+                UR_V2,
+                EXECUTE,
+                EXECUTE_SIGNATURE,
+                SIGNER,
+                BigInteger.ZERO,
+                listOf(
+                    DecodedParam(EXECUTE_PARAMS[0], AbiValue.Dynamic(command)),
+                    DecodedParam(EXECUTE_PARAMS[1], AbiValue.Items(listOf(AbiValue.Dynamic(take.toHex())))),
+                    DecodedParam(EXECUTE_PARAMS[2], AbiValue.Word("00".repeat(ABI_WORD))),
+                ),
+            )
+            assertEquals(listOf("Take 0.00001 USDC from Uniswap v4 to you"), steps.lines, command)
+        }
+    }
 }

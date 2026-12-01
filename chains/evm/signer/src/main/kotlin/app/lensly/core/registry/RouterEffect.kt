@@ -366,67 +366,183 @@ internal sealed interface RouterEffect {
         }
     }
 
-    /**
-     * A v4 swap along [route] in trade order, through pools with [hooks]: an exact input spends [amount] for at least [limit], and an exact
-     * output buys [amount] for at most [limit]. A zero amount is the router's whole credit for an exact input, and its whole debt for an
-     * exact output.
+    /*
+     * The v4 effects carry the decoded values their line shows, as the Universal Router effects do. [V4Parts] are the router command part
+     * that ran the v4 swap, which each line shows as the name of the pool manager, "Uniswap v4", and the part of the v4 actions that chose the
+     * effect, which the line shows by its first words.
      */
-    class V4Swap(val route: Route, val hooks: List<String>, val amount: BigInteger, val limit: BigInteger, val exactIn: Boolean) : RouterEffect {
-        val tokenIn: String get() = route.tokens.first()
-        val tokenOut: String get() = route.tokens.last()
 
-        internal fun line(c: StepCall): Step.Line {
-            val sentence = if (exactIn) {
-                val spend = if (amount.signum() == 0) "all ${c.symbolOf(tokenIn)} owed to the router" else "exactly ${c.amount(amount, tokenIn)}"
-                "Swap $spend for ≥ ${c.amount(limit, tokenOut)}"
+    /**
+     * A v4 swap through [pools]: an exact input spends [amount] for at least [limit], and an exact output buys [amount] for at most [limit].
+     * A zero amount is the router's whole credit for an exact input, and its whole debt for an exact output.
+     */
+    class V4Swap(val parts: V4Parts, val pools: V4Pools, val amount: StepValue, val limit: StepValue, val exactIn: Boolean) : RouterEffect {
+        val tokenIn: String get() = pools.tokenIn.peekAddress()
+        val tokenOut: String get() = pools.tokenOut.peekAddress()
+
+        internal fun line(c: StepCall): Step.Line = line {
+            val amountIn = pools.amount(c, pools.tokenIn)
+            val amountOut = pools.amount(c, pools.tokenOut)
+            v4Verb(parts, "Swap ")
+            if (exactIn) {
+                if (amount.peekWord().signum() == 0) {
+                    text("all ")
+                    shown(pools.tokenIn, Display.Symbol(c))
+                    shown(amount, OWED_TO_ROUTER)
+                } else {
+                    text("exactly ")
+                    shown(amount, amountIn)
+                }
+                text(" for ≥ ")
+                shown(limit, amountOut)
             } else {
-                val buy = if (amount.signum() == 0) "all ${c.symbolOf(tokenOut)} the router owes" else "exactly ${c.amount(amount, tokenOut)}"
-                "Swap up to ${c.amount(limit, tokenIn)} for $buy"
+                text("up to ")
+                shown(limit, amountIn)
+                text(" for ")
+                if (amount.peekWord().signum() == 0) {
+                    text("all ")
+                    shown(pools.tokenOut, Display.Symbol(c))
+                    shown(amount, ROUTER_OWES)
+                } else {
+                    text("exactly ")
+                    shown(amount, amountOut)
+                }
             }
-            return line {
-                text("$sentence ${viaV4(c, route)}")
-                hookWarnings(hooks).forEach { warning(it) }
+            text(" via ")
+            uniswapV4(parts)
+            when (pools) {
+                is V4Pools.OnePool -> poolFee(pools.fee)
+                is V4Pools.Path -> if (pools.hops.size == 1) {
+                    poolFee(pools.hops[0].fee)
+                } else {
+                    // As [via] names a route of several pools: each pool's tokens in trade order and its fee.
+                    text(": ")
+                    pools.hops.forEachIndexed { index, hop ->
+                        if (index > 0) text(", ")
+                        shown(pools.tokens[index], Display.Symbol(c))
+                        text(" → ")
+                        shown(pools.tokens[index + 1], Display.Symbol(c))
+                        poolFee(hop.fee)
+                    }
+                }
             }
+            hooks(c, pools.hooks)
         }
     }
 
     /**
      * The v4 SETTLE: pays [amount] of [currency], all the router holds for [CONTRACT_BALANCE], or the router's whole debt for zero, to the
-     * pool manager. The signer, or the batch that calls the router, pays when [payerIsUser], and the router pays otherwise. A native coin
-     * always comes from the router, so [payerIsUser] is false for it.
+     * pool manager. The signer, or the batch that calls the router, pays when [payer] is true, and the router pays otherwise. A native coin
+     * always comes from the router, so [payerIsUser] is false for it, and the line does not show [payer].
      */
-    class V4Settle(val currency: String, val amount: BigInteger, val payerIsUser: Boolean) : RouterEffect {
-        internal fun line(c: StepCall): Step.Line {
-            val what = when (amount) {
-                CONTRACT_BALANCE -> "all ${c.symbolOf(currency)} the router holds"
-                BigInteger.ZERO -> "all ${c.symbolOf(currency)} the router owes"
-                else -> c.amount(amount, currency)
+    class V4Settle(val parts: V4Parts, val currency: StepValue, val amount: StepValue, val payer: StepValue) : RouterEffect {
+        val payerIsUser: Boolean get() = currency.peekAddress() != NATIVE_COIN && payer.peekBool()
+
+        internal fun line(c: StepCall): Step.Line = line {
+            v4Verb(parts, "Pay ")
+            when (amount.peekWord()) {
+                CONTRACT_BALANCE, BigInteger.ZERO -> {
+                    text("all ")
+                    shown(currency, Display.Symbol(c))
+                    shown(amount, WHOLE_SETTLE)
+                }
+                else -> shown(amount, Display.Amount(c, currency))
             }
-            val payer = when {
-                currency == NATIVE_COIN -> ""
-                payerIsUser -> " from ${c.callerName}"
-                else -> " from the router"
+            if (currency.peekAddress() != NATIVE_COIN) {
+                shown(payer, Display.Choice(mapOf(BigInteger.ONE to " from ${c.callerName}", BigInteger.ZERO to " from the router")))
             }
-            return line { text("Pay $what$payer to $UNISWAP_V4") }
+            text(" to ")
+            uniswapV4(parts)
         }
     }
 
     /** The v4 TAKE: takes [amount] of [currency], or the router's whole credit for zero, from the pool manager to [recipient]. */
-    class V4Take(val currency: String, val recipient: String, val amount: BigInteger) : RouterEffect {
-        internal fun line(c: StepCall): Step.Line {
-            val what = if (amount.signum() == 0) "all ${c.symbolOf(currency)} owed to the router" else c.amount(amount, currency)
-            return c.paying("Take $what from $UNISWAP_V4 to ${c.recipientName(recipient)}", V4_TAKES, recipient)
+    class V4Take(val parts: V4Parts, val currency: StepValue, val recipient: StepValue, val amount: StepValue) : RouterEffect {
+        internal fun line(c: StepCall): Step.Line = line {
+            v4Verb(parts, "Take ")
+            if (amount.peekWord().signum() == 0) {
+                text("all ")
+                shown(currency, Display.Symbol(c))
+                shown(amount, OWED_TO_ROUTER)
+            } else {
+                shown(amount, Display.Amount(c, currency))
+            }
+            text(" from ")
+            uniswapV4(parts)
+            text(" to ")
+            shown(recipient, Display.RecipientName(c))
+            payees(c, V4_TAKES to c.payee(recipient.peekAddress()))
         }
     }
 
     /** The v4 TAKE_PORTION: takes [bips] basis points of the router's whole credit of [currency] to [recipient]. */
-    class V4TakePortion(val currency: String, val recipient: String, val bips: BigInteger) : RouterEffect {
-        internal fun line(c: StepCall): Step.Line {
-            val line = "Take ${percentOf(bips)} of all ${c.symbolOf(currency)} owed to the router from $UNISWAP_V4 to ${c.recipientName(recipient)}"
-            return c.paying(line, "sends part of the swap output to", recipient)
+    class V4TakePortion(val parts: V4Parts, val currency: StepValue, val recipient: StepValue, val bips: StepValue) : RouterEffect {
+        internal fun line(c: StepCall): Step.Line = line {
+            v4Verb(parts, "Take ")
+            shown(bips, Display.Percent)
+            text(" of all ")
+            shown(currency, Display.Symbol(c))
+            text(" owed to the router from ")
+            uniswapV4(parts)
+            text(" to ")
+            shown(recipient, Display.RecipientName(c))
+            payees(c, "sends part of the swap output to" to c.payee(recipient.peekAddress()))
         }
     }
 }
+
+/**
+ * The parts that chose one v4 action's line: the router [command] part that ran the v4 swap ([StepValue.eachByte] of the router's
+ * commands), and the [action] part of the v4 actions ([StepValue.eachByte] of its actions).
+ */
+internal class V4Parts(val command: StepValue, val action: StepValue)
+
+/**
+ * The pools of a v4 swap: [OnePool] by its pool key and direction (SWAP_EXACT_IN_SINGLE, SWAP_EXACT_OUT_SINGLE), or [Path] by a currency
+ * and a path of pools (SWAP_EXACT_IN, SWAP_EXACT_OUT). The describer has checked each fee against the largest static fee.
+ */
+internal sealed interface V4Pools {
+    /** The currency the swap pays in. */
+    val tokenIn: StepValue
+
+    /** The currency the swap pays out. */
+    val tokenOut: StepValue
+
+    /** The hook address of each pool, in trade order. */
+    val hooks: List<StepValue>
+
+    /** How the line shows an amount of [token], one of the swap's two ends. */
+    fun amount(c: StepCall, token: StepValue): Display
+
+    /**
+     * One pool, the currencies of its key in the pool manager's order, which [zeroForOne] reads in trade order: currency0 for currency1 when
+     * it is true. An amount names its currency by its symbol, which shows which way the pool swaps, so it shows [zeroForOne] too.
+     */
+    class OnePool(val currency0: StepValue, val currency1: StepValue, val fee: StepValue, hook: StepValue, val zeroForOne: StepValue) : V4Pools {
+        override val tokenIn: StepValue get() = if (zeroForOne.peekBool()) currency0 else currency1
+        override val tokenOut: StepValue get() = if (zeroForOne.peekBool()) currency1 else currency0
+        override val hooks: List<StepValue> = listOf(hook)
+
+        override fun amount(c: StepCall, token: StepValue): Display = Display.Amount(c, token, side = zeroForOne)
+    }
+
+    /**
+     * A path of [hops] from or to [currency]. An exact input starts at [currency], and each hop is the pool to its currency. An exact output
+     * ends at [currency], and the path lists the input of each pool first.
+     */
+    class Path(val currency: StepValue, val hops: List<V4Hop>, exactIn: Boolean) : V4Pools {
+        /** The currencies in trade order: the pool of hop i swaps tokens[i] for tokens[i + 1]. */
+        val tokens: List<StepValue> = if (exactIn) listOf(currency) + hops.map { it.currency } else hops.map { it.currency } + currency
+        override val tokenIn: StepValue get() = tokens.first()
+        override val tokenOut: StepValue get() = tokens.last()
+        override val hooks: List<StepValue> = hops.map { it.hook }
+
+        override fun amount(c: StepCall, token: StepValue): Display = Display.Amount(c, token)
+    }
+}
+
+/** One pool of a v4 path, a PathKey: its [currency], its [fee] and its [hook] address. */
+internal class V4Hop(val currency: StepValue, val fee: StepValue, val hook: StepValue)
 
 /** ActionConstants.CONTRACT_BALANCE: an amount that means the whole balance the router holds. */
 internal val CONTRACT_BALANCE: BigInteger = BigInteger.ONE.shiftLeft(255)
@@ -441,7 +557,6 @@ internal const val UNISWAP_V4 = "Uniswap v4"
 internal const val V4_TAKES = "sends the swap output to"
 
 private const val SWAP_OUTPUT = "pays the swap output to"
-private const val NO_HOOK = "0x0000000000000000000000000000000000000000"
 
 /**
  * What a Universal Router swap says after its route: ", paid by <who>" when [payerIsUser] is true, then where its output goes when that is
@@ -465,17 +580,33 @@ private fun Step.Line.Builder.tail(c: StepCall, recipient: StepValue, payerIsUse
     payees(c, SWAP_OUTPUT to c.payee(recipient.peekAddress()))
 }
 
-/** The route as the Uniswap v3 steps name one: "via Uniswap v4 (0.3%)" for one pool, and each pool in trade order for more. */
-private fun viaV4(c: StepCall, route: Route): String {
-    val hops = route.tokens.zipWithNext()
-    if (hops.size == 1) return "via $UNISWAP_V4 (${feeText(route.fees[0])})"
-    val pools = hops.mapIndexed { index, (from, to) -> "${c.symbolOf(from)} → ${c.symbolOf(to)} (${feeText(route.fees[index])})" }
-    return "via $UNISWAP_V4: " + pools.joinToString(", ")
+/** " (0.3%)": the fee of one pool, after the words that name it. */
+private fun Step.Line.Builder.poolFee(fee: StepValue) {
+    text(" (")
+    shown(fee, Display.PoolFee)
+    text(")")
 }
 
-/** One warning per distinct hook. A hook runs its own code in its pool, so the amounts of the swap can differ from those shown. */
-private fun hookWarnings(hooks: List<String>): List<String> = hooks.filter { it != NO_HOOK }.distinct().map { hook ->
-    "A pool hook at ${shortAddress(hook)} runs its own code during this swap, so the amounts can differ from those shown."
+/**
+ * The hooks of a v4 swap's pools: one warning per distinct hook, which shows the pools that have it, since a hook runs its own code in its
+ * pool, so the amounts of the swap can differ from those shown; a pool with no hook is left unshown as [Default.NO_HOOK].
+ */
+private fun Step.Line.Builder.hooks(c: StepCall, hooks: List<StepValue>) {
+    val (none, some) = hooks.partition { it.peekWord().signum() == 0 }
+    none.forEach { it.unshownAsDefault(Default.NO_HOOK, c) }
+    some.groupBy { it.peekAddress() }.values.forEach { pools ->
+        warningShowing(pools, Display.ShortAddress) { hook -> "A pool hook at $hook runs its own code during this swap, so the amounts can differ from those shown." }
+    }
+}
+
+/** The first words of a v4 action's line, which show the action part that chose it. */
+internal fun Step.Line.Builder.v4Verb(parts: V4Parts, words: String) {
+    shown(parts.action, Display.Choice(mapOf(parts.action.peekWord() to words)))
+}
+
+/** The pool manager, "Uniswap v4", as each v4 action's line names it: the words show the router command part that ran the v4 swap. */
+internal fun Step.Line.Builder.uniswapV4(parts: V4Parts) {
+    shown(parts.command, Display.Choice(mapOf(parts.command.peekWord() to UNISWAP_V4)))
 }
 
 /**
@@ -499,6 +630,15 @@ internal sealed interface SwapPath {
 
 /** The cut a fee call takes: [bips] of the balance, in basis points, paid to [recipient] first. */
 internal class RouterFee(val bips: StepValue, val recipient: StepValue)
+
+/** A v4 amount of zero, the router's whole credit: an exact input that spends it, or a take of it. */
+private val OWED_TO_ROUTER = Display.Choice(mapOf(BigInteger.ZERO to " owed to the router"))
+
+/** A v4 exact output of zero, which buys the router's whole debt. */
+private val ROUTER_OWES = Display.Choice(mapOf(BigInteger.ZERO to " the router owes"))
+
+/** A v4 settle of [CONTRACT_BALANCE], all the router holds, or of zero, the router's whole debt. */
+private val WHOLE_SETTLE = Display.Choice(mapOf(CONTRACT_BALANCE to " the router holds", BigInteger.ZERO to " the router owes"))
 
 /** An exact input of zero, which spends all the router holds, shown by its wording. */
 private val ALL = Display.Choice(mapOf(BigInteger.ZERO to "all "))
@@ -532,7 +672,7 @@ private fun Step.Line.Builder.feeCut(c: StepCall, fee: RouterFee?) {
 }
 
 /** " (at least <minimum>)", or nothing for a minimum of 0, which changes nothing and is left unshown as [Default.MINIMUM_ZERO]. */
-private fun Step.Line.Builder.least(c: StepCall, minimum: StepValue, display: Display) {
+internal fun Step.Line.Builder.least(c: StepCall, minimum: StepValue, display: Display) {
     if (minimum.peekWord().signum() == 0) {
         minimum.unshownAsDefault(Default.MINIMUM_ZERO, c)
         return
@@ -547,7 +687,7 @@ private fun Step.Line.Builder.least(c: StepCall, minimum: StepValue, display: Di
  * the tokens in the router. Each account that is not the signer gets its warning, "This <what> <account>, not you", in order, and then its
  * address row, once.
  */
-private fun Step.Line.Builder.payees(c: StepCall, vararg accounts: Pair<String, String?>) {
+internal fun Step.Line.Builder.payees(c: StepCall, vararg accounts: Pair<String, String?>) {
     val others = accounts.mapNotNull { (what, account) -> account?.takeIf { it != c.from }?.let { what to it } }
     others.forEach { (what, account) -> notYou(c.from, what, account).forEach { warning(it) } }
     others.map { it.second }.distinct().forEach { addressRow(it) }

@@ -22,14 +22,18 @@ package app.lensly.core.registry
 internal sealed interface Step {
     /**
      * One action Lensly reads: exactly one line. Only [line] makes one, through a [Builder], so the decoded values a line holds in [shown]
-     * are exactly those [Builder.shown] wrote into its [text] (FS-660 property 2, read means shown).
+     * are exactly those [Builder.shown] wrote into its [text] and [Builder.warningShowing] wrote into one of its [warnings] (FS-660
+     * property 2, read means shown).
      */
     class Line private constructor(
         val text: String,
         val warnings: List<String>,
         val addresses: List<String>,
         val unreadCommands: List<String>,
-        /** The decoded values whose text this line shows. The call's ledger counts a value as read when a line of its steps holds it. */
+        /**
+         * The decoded values whose text this line shows, in its text or in one of its warnings. The call's ledger counts a value as read when
+         * a line of its steps holds it.
+         */
         internal val shown: List<StepValue>,
     ) : Step {
         /** This line with [note] after its text, such as the allow-revert note of a router command. It shows the same values. */
@@ -60,6 +64,21 @@ internal sealed interface Step {
 
             fun warning(warning: String) {
                 warnings += warning
+            }
+
+            /**
+             * Adds the warning [write] makes of the one text [display] writes for each of [values], such as the hook that several pools of a
+             * swap share, and records [values] and the values the display also shows as shown: a warning is a row of this step, which the
+             * owner sees with its line. The values must all have that text, and the warning must hold it, so the warning shows each of them.
+             */
+            fun warningShowing(values: List<StepValue>, display: Display, write: (String) -> String) {
+                val text = display.text(values.first())
+                require(values.all { display.text(it) == text }) { "one warning shows values of one text" }
+                val warning = write(text)
+                require(text in warning) { "the warning holds the text it shows" }
+                warnings += warning
+                shown += values
+                shown += display.alsoShown
             }
 
             /** An account the action pays or credits, which the review shows as an address row. */
