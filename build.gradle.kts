@@ -86,6 +86,10 @@ gradle.projectsEvaluated {
                         check(module.path == ":vault-gate" || module.path == ":lumio") {
                             "${module.path} ${configuration.name} depends on :vault: only :vault-gate may depend on the vault (FS-655; the :lumio exception ends with T655-6)"
                         }
+                        // The gate's api buckets (api, compileOnlyApi and variant buckets such as debugApi) would hand :vault to its users.
+                        check(module.path != ":vault-gate" || !(configuration.name == "api" || configuration.name.endsWith("Api"))) {
+                            ":vault-gate ${configuration.name} exposes :vault: the gate must use implementation so the vault stays off its users' classpath (FS-655)"
+                        }
                     }
                     if (dependency.path == ":vault-gate") {
                         check(!mayNotReachVaultGate(module.path)) {
