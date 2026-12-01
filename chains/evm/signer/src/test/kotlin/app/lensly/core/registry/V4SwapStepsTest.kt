@@ -34,13 +34,13 @@ private val EXECUTE_PARAMS = listOf(
 )
 
 /** The steps of a real [calldata] that UR V2 runs for [from], decoded as the sandbox decodes an approved call. */
-private fun stepsOf(calldata: String, from: String, value: BigInteger = BigInteger.ZERO): CallSteps? {
+private fun stepsOf(calldata: String, from: String, value: BigInteger = BigInteger.ZERO): ShownSteps? {
     val decoded = (AbiDecoder.decode(Numeric.hexStringToByteArray(calldata), EXECUTE_PARAMS) as CallDecode.Ok).params
     return CallSteps.describe(STEP_REGISTRY, 1, UR_V2, EXECUTE, EXECUTE_SIGNATURE, from, value, decoded)
 }
 
 /** The steps of a call whose only command is V4_SWAP (0x10) with [input], sent by the signer, or by [caller] when a batch makes the call. */
-private fun stepsOfV4(input: ByteArray, caller: String = SIGNER, value: BigInteger = BigInteger.ZERO): CallSteps? = CallSteps.describe(
+private fun stepsOfV4(input: ByteArray, caller: String = SIGNER, value: BigInteger = BigInteger.ZERO): ShownSteps? = CallSteps.describe(
     STEP_REGISTRY,
     1,
     UR_V2,

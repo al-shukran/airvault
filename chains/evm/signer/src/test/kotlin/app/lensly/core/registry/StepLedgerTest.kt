@@ -35,7 +35,7 @@ class StepLedgerTest {
         param("referralCode", "uint16", word(BigInteger.ZERO)),
     )
 
-    private fun describe(params: List<DecodedParam>, signature: String = aaveSupplySignature): CallSteps =
+    private fun describe(params: List<DecodedParam>, signature: String = aaveSupplySignature): ShownSteps =
         CallSteps.describe(STEP_REGISTRY, 1, aavePool, aaveSupply, signature, SIGNER, BigInteger.ZERO, params)
 
     @Test

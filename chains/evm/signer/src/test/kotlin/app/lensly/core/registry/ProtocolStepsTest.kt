@@ -115,7 +115,7 @@ private fun stepsOf(
     params: List<WhitelistParam>,
     from: String = SIGNER,
     sent: BigInteger = BigInteger.ZERO,
-): CallSteps? {
+): ShownSteps? {
     val decoded = (AbiDecoder.decode(Numeric.hexStringToByteArray(calldata), params) as CallDecode.Ok).params
     return CallSteps.describe(STEP_REGISTRY, 1, contract, selector, signature, from, sent, decoded)
 }
