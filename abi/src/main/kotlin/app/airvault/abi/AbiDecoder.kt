@@ -9,6 +9,19 @@ import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
+import org.web3j.abi.FunctionEncoder
+import org.web3j.abi.datatypes.Address
+import org.web3j.abi.datatypes.Bool
+import org.web3j.abi.datatypes.Bytes
+import org.web3j.abi.datatypes.DynamicArray
+import org.web3j.abi.datatypes.DynamicStruct
+import org.web3j.abi.datatypes.Int as Web3jInt
+import org.web3j.abi.datatypes.StaticArray
+import org.web3j.abi.datatypes.StaticStruct
+import org.web3j.abi.datatypes.Type
+import org.web3j.abi.datatypes.Uint
+import org.web3j.abi.datatypes.Utf8String
+import org.web3j.utils.Numeric
 
 /** One decoded argument of a whitelisted call: the param it belongs to and its value, shaped the way the param's type is. */
 data class DecodedParam(val param: WhitelistParam, val value: AbiValue)
@@ -39,7 +52,7 @@ sealed interface CallDecode {
  * Decodes the calldata of a whitelisted call from the types its entry declares, and encodes decoded values back into calldata. The
  * layout is the Solidity ABI's: a static type sits in place, and a dynamic one sits behind an offset that counts from the start of the
  * sequence it belongs to. Every offset, length and count is checked against the calldata before anything is read, every word is
- * checked against its type, and the number of values is bounded. The values are then encoded again in canonical form, and a call is
+ * checked against its type, and the number of values is bounded. web3j's `FunctionEncoder` then encodes the values again, and a call is
  * refused unless that encoding is the calldata exactly. So no byte is signed without being shown, and no value is shown that is not
  * signed.
  */
@@ -172,44 +185,56 @@ object AbiDecoder {
         else -> if (word.copyOfRange(widthOf(type), WORD_BYTES).any { it != 0.toByte() }) PADDING_REFUSAL else null
     }
 
-    /** The canonical encoding of [values] under [types], or null when a value does not fit its type. */
+    /**
+     * The canonical encoding of [values] under [types], written by web3j's `FunctionEncoder`, or null when a value does not fit its type.
+     * [AbiTypes] accepts only the shapes web3j lays out as the Solidity ABI spec does.
+     */
     private fun encodeSequence(types: List<AbiType>, values: List<AbiValue>): ByteArray? {
         if (types.size != values.size) return null
-        val headSize = types.fold(0L) { sum, type -> sum + (if (type.dynamic) WORD_BYTES.toLong() else type.headBytes) }
-        var heads = ByteArray(0)
-        var tails = ByteArray(0)
-        for ((type, value) in types.zip(values)) {
-            if (type.dynamic) {
-                heads += wordOf(headSize + tails.size)
-                tails += encodeValue(type, value) ?: return null
-            } else {
-                heads += encodeValue(type, value) ?: return null
-            }
-        }
-        return heads + tails
+        val arguments = types.zip(values) { type, value -> web3jValue(type, value) ?: return null }
+        return Numeric.hexStringToByteArray(FunctionEncoder.encodeConstructor(arguments))
     }
 
-    private fun encodeValue(type: AbiType, value: AbiValue): ByteArray? = when (type) {
+    /** [value] as web3j's value of [type], or null when it does not fit [type]. A word is checked as [decode] checks it. */
+    private fun web3jValue(type: AbiType, value: AbiValue): Type<*>? = when (type) {
         is AtomicType -> (value as? AbiValue.Word)?.let { hexBytesOrNull(it.hex) }?.takeIf {
             it.size == WORD_BYTES && wordRefusal(type.canonical, it) == null
-        }
-        is DynamicBytes -> (value as? AbiValue.Dynamic)?.let { hexBytesOrNull(it.hex) }?.takeIf {
-            type.canonical != STRING || utf8TextOf(it) != null
-        }?.let { data ->
-            wordOf(data.size.toLong()) + data + ByteArray((WORD_BYTES - data.size % WORD_BYTES) % WORD_BYTES)
+        }?.let { wordValue(type.canonical, it) }
+        is DynamicBytes -> (value as? AbiValue.Dynamic)?.let { hexBytesOrNull(it.hex) }?.let { data ->
+            if (type.canonical == STRING) utf8TextOf(data)?.let(::Utf8String) else org.web3j.abi.datatypes.DynamicBytes(data)
         }
         is ArrayType -> (value as? AbiValue.Items)?.items?.let { items ->
-            val elements = List(items.size) { type.element }
-            when {
-                type.length == null -> encodeSequence(elements, items)?.let { wordOf(items.size.toLong()) + it }
-                items.size == type.length -> encodeSequence(elements, items)
+            val elements = items.map { web3jValue(type.element, it) ?: return null }
+            when (type.length) {
+                null -> DynamicArray(Type::class.java, elements)
+                elements.size -> FixedArray(elements)
                 else -> null
             }
         }
-        is TupleType -> (value as? AbiValue.Items)?.let { encodeSequence(type.components, it.items) }
+        is TupleType -> (value as? AbiValue.Items)?.items?.takeIf { it.size == type.components.size }?.let { items ->
+            val fields = type.components.zip(items) { component, item -> web3jValue(component, item) ?: return null }
+            if (type.dynamic) DynamicStruct(fields) else StaticStruct(fields)
+        }
     }
 
-    private fun wordOf(value: Long): ByteArray = ByteArray(WORD_BYTES - Long.SIZE_BYTES) + ByteBuffer.allocate(Long.SIZE_BYTES).putLong(value).array()
+    /** The valid [word] of the atomic [type] as web3j's value of that type. */
+    private fun wordValue(type: String, word: ByteArray): Type<*> = when {
+        type == "address" -> Address(BigInteger(1, word))
+        type == "bool" -> Bool(word[WORD_BYTES - 1] == 1.toByte())
+        type.startsWith("uint") -> UintN(widthOf(type), BigInteger(1, word))
+        type.startsWith("int") -> IntN(widthOf(type), BigInteger(word))
+        else -> BytesN(widthOf(type), word.copyOf(widthOf(type)))
+    }
+
+    // web3j's generated Uint8..Uint256, Int8..Int256, Bytes1..Bytes32 and StaticArray1..StaticArray32 are each one such constructor
+    // call. These name them directly, so no web3j class is looked up by name, which R8 could strip from a release build.
+    private class UintN(bits: Int, value: BigInteger) : Uint(bits, value)
+
+    private class IntN(bits: Int, value: BigInteger) : Web3jInt(bits, value)
+
+    private class BytesN(size: Int, value: ByteArray) : Bytes(size, value)
+
+    private class FixedArray(items: List<Type<*>>) : StaticArray<Type<*>>(Type::class.java, items.size, items)
 
     /** The width of an integer type, or the size of a bytesN type, which is the number after its name. */
     private fun widthOf(type: String): Int = type.takeLastWhile { it in '0'..'9' }.toInt()
