@@ -1,11 +1,9 @@
 package app.lensly.core.registry
 
-import app.airvault.abi.AbiDecoder
-import app.airvault.abi.CallDecode
 import app.airvault.abi.WhitelistParam
 import app.airvault.abi.hexBytesOrNull
 import app.airvault.chains.evm.signer.ContractCall
-import app.lensly.core.wallet.toHex
+import java.math.BigInteger
 
 /**
  * Steps for `invoke(bytes32[],bytes[])` on the Compound V3 bulker that Ethereum mainnet uses. The bulker runs each action in order for the
@@ -19,12 +17,12 @@ internal object BulkerSteps {
     private const val INVOKE_SELECTOR = "0x555029a6"
     private const val INVOKE_SIGNATURE = "invoke(bytes32[],bytes[])"
     private const val MAINNET = 1L
-    private const val SELECTOR_BYTES = 4
     private const val ASCII_FROM = 0x20
     private const val ASCII_TO = 0x7e
+    private const val WORD_BYTES = 32
 
-    /** One action: the layout of its data, and the step it reads from the decoded values, or null when it does not describe them. */
-    private class Action(val layout: List<WhitelistParam>, val describe: (List<StepValue>) -> Step.Line?)
+    /** One action: the layout of its data, and the step it reads from the action word and the values decoded from its data, or null. */
+    private class Action(val layout: List<WhitelistParam>, val describe: (StepCall, StepValue, List<StepValue>) -> Step.Line?)
 
     private val MARKET_AND_TO_AND_ASSET_AND_AMOUNT = listOf(
         WhitelistParam("comet", "address"),
@@ -38,12 +36,21 @@ internal object BulkerSteps {
         WhitelistParam("amount", "uint256"),
     )
 
-    /** The action a name stands for, with the call it belongs to, or null when Lensly does not read that name. */
-    private fun actionFor(name: String?, call: StepCall): Action? = when (name) {
-        "ACTION_SUPPLY_ASSET" -> Action(MARKET_AND_TO_AND_ASSET_AND_AMOUNT) { v -> supplyAsset(call, v) }
-        "ACTION_SUPPLY_NATIVE_TOKEN" -> Action(MARKET_AND_TO_AND_AMOUNT) { v -> supplyNative(call, v) }
-        "ACTION_WITHDRAW_ASSET" -> Action(MARKET_AND_TO_AND_ASSET_AND_AMOUNT) { v -> withdrawAsset(call, v) }
-        "ACTION_WITHDRAW_NATIVE_TOKEN" -> Action(MARKET_AND_TO_AND_AMOUNT) { v -> withdrawNative(call, v) }
+    /** The action word of [name], and the first word of its line, which shows that word: one single-entry [Display.Choice] per action. */
+    private fun verb(name: String, text: String) =
+        Display.Choice(mapOf(BigInteger(1, name.toByteArray(Charsets.US_ASCII).copyOf(WORD_BYTES)) to text))
+
+    private val SUPPLY_ASSET = verb("ACTION_SUPPLY_ASSET", "Supply ")
+    private val SUPPLY_NATIVE = verb("ACTION_SUPPLY_NATIVE_TOKEN", "Supply ")
+    private val WITHDRAW_ASSET = verb("ACTION_WITHDRAW_ASSET", "Withdraw ")
+    private val WITHDRAW_NATIVE = verb("ACTION_WITHDRAW_NATIVE_TOKEN", "Withdraw ")
+
+    /** The action a name stands for, or null when Lensly does not read that name. */
+    private fun actionFor(name: String?): Action? = when (name) {
+        "ACTION_SUPPLY_ASSET" -> Action(MARKET_AND_TO_AND_ASSET_AND_AMOUNT, ::supplyAsset)
+        "ACTION_SUPPLY_NATIVE_TOKEN" -> Action(MARKET_AND_TO_AND_AMOUNT, ::supplyNative)
+        "ACTION_WITHDRAW_ASSET" -> Action(MARKET_AND_TO_AND_ASSET_AND_AMOUNT, ::withdrawAsset)
+        "ACTION_WITHDRAW_NATIVE_TOKEN" -> Action(MARKET_AND_TO_AND_AMOUNT, ::withdrawNative)
         else -> null
     }
 
@@ -60,25 +67,25 @@ internal object BulkerSteps {
         return Step.Batch.each(data) { index, item -> actionStep(call, names[index], item) }
     }
 
-    /** The step of the action named by [nameValue] with data [item]: its line, or its raw input with a warning when Lensly cannot read it. */
-    private fun actionStep(call: StepCall, nameValue: StepValue, item: StepValue): Step.Line {
-        val word = nameValue.hex()
-        val name = actionName(word)
-        val raw = item.bytes().toHex()
-        val action = actionFor(name, call)
-        val step = action?.let { call.ledger.nested { readAndDescribe(it, item.bytes(), call) } }
+    /**
+     * The step of the action named by [name] with data [item]: its line, which shows each value decoded from [item] and so [item] itself
+     * ([StepValue.arguments]), or its raw input with a warning when Lensly cannot read it.
+     */
+    private fun actionStep(call: StepCall, name: StepValue, item: StepValue): Step.Line {
+        val action = actionFor(actionName(name.peekHex()))
+        val step = action?.let { call.ledger.nested { item.arguments(it.layout)?.let { values -> it.describe(call, name, values) } } }
         if (step != null) return step
-        val label = name ?: "0x$word"
-        val line = if (action == null) {
-            "Unknown bulker action $label: raw input 0x$raw"
-        } else {
-            "Bulker action $label could not be read: raw input 0x$raw"
-        }
         return line {
-            text(line)
-            warning("Lensly cannot read bulker action $label. Its raw input is under Details.")
+            text(if (action == null) "Unknown bulker action " else "Bulker action ")
+            shown(name, Display.BulkerAction)
+            text(if (action == null) ": raw input " else " could not be read: raw input ")
+            shown(item, Display.Hex)
+            warning("Lensly cannot read bulker action ${actionLabel(name.peekHex())}. Its raw input is under Details.")
         }
     }
+
+    /** How a review names the action word [word] (64 hex digits): its name, or 0x and the word when it is not a name. */
+    internal fun actionLabel(word: String): String = actionName(word) ?: "0x$word"
 
     /** The name in an action word: ASCII text, then zero bytes. Null when the word is not a name. */
     private fun actionName(word: String): String? {
@@ -89,56 +96,83 @@ internal object BulkerSteps {
         return String(name, Charsets.US_ASCII)
     }
 
-    /** The step of one action from its data, or null when the data does not decode or the action does not describe it. */
-    private fun readAndDescribe(action: Action, input: ByteArray, call: StepCall): Step.Line? {
-        val values = when (val decoded = AbiDecoder.decode(ByteArray(SELECTOR_BYTES) + input, action.layout)) {
-            is CallDecode.Ok -> call.ledger.register(decoded.params)
-            is CallDecode.Refused -> return null
+    /** Adds "Compound V3 (<market symbol>)" for the market word [comet]. */
+    private fun Step.Line.Builder.market(call: StepCall, comet: StepValue) {
+        text("Compound V3 (")
+        shown(comet, Display.CompoundMarketSymbol(call))
+        text(")")
+    }
+
+    private fun supplyAsset(call: StepCall, name: StepValue, v: List<StepValue>): Step.Line? {
+        val market = ProtocolSteps.compoundMarket(MAINNET, v[0].peekAddress()) ?: return null
+        val collateral = if (v[2].peekAddress() == market.base) "" else " as collateral"
+        return call.steps("supplies to" to v[1].peekAddress()) {
+            shown(name, SUPPLY_ASSET)
+            shown(v[3], Display.Amount(call, v[2]))
+            text("$collateral to ")
+            market(call, v[0])
+            text(" for ")
+            shown(v[1], Display.Who(call))
         }
-        return action.describe(values)
     }
 
-    private fun supplyAsset(call: StepCall, v: List<StepValue>): Step.Line? {
-        val market = ProtocolSteps.compoundMarket(MAINNET, v[0].address()) ?: return null
-        val to = v[1].address()
-        val asset = v[2].address()
-        val collateral = if (asset == market.base) "" else " as collateral"
-        val line = "Supply ${call.amount(v[3].word(), asset)}$collateral to Compound V3 (${market.symbol}) for ${call.who(to)}"
-        return call.steps("supplies to" to to) { text(line) }
-    }
-
-    private fun supplyNative(call: StepCall, v: List<StepValue>): Step.Line? {
-        val market = ProtocolSteps.compoundMarket(MAINNET, v[0].address()) ?: return null
-        val amount = v[2].word()
+    private fun supplyNative(call: StepCall, name: StepValue, v: List<StepValue>): Step.Line? {
+        val market = ProtocolSteps.compoundMarket(MAINNET, v[0].peekAddress()) ?: return null
         if (market.base != WETH_MAINNET) return null
-        val to = v[1].address()
         // The maximum amount makes the bulker supply the sender's borrow balance and refund the rest of the value. The balance is not read.
-        val line = if (amount == ContractCall.MAX_UINT256) {
-            "Supply ${call.callerOwn} borrow balance on Compound V3 (${market.symbol}) for ${call.who(to)}, up to the value sent, and get the rest back " +
-                "(the exact amount is not read)"
-        } else {
-            "Supply ${call.nativeAmount(amount)} to Compound V3 (${market.symbol}) for ${call.who(to)}"
+        val whole = v[2].peekWord() == ContractCall.MAX_UINT256
+        return call.steps("supplies to" to v[1].peekAddress()) {
+            shown(name, SUPPLY_NATIVE)
+            if (whole) {
+                text("${call.callerOwn} ")
+                shown(v[2], BORROW_BALANCE)
+                text(" on ")
+            } else {
+                shown(v[2], Display.Native(call))
+                text(" to ")
+            }
+            market(call, v[0])
+            text(" for ")
+            shown(v[1], Display.Who(call))
+            if (whole) text(", up to the value sent, and get the rest back (the exact amount is not read)")
         }
-        return call.steps("supplies to" to to) { text(line) }
     }
 
-    private fun withdrawNative(call: StepCall, v: List<StepValue>): Step.Line? {
-        val market = ProtocolSteps.compoundMarket(MAINNET, v[0].address()) ?: return null
+    private fun withdrawNative(call: StepCall, name: StepValue, v: List<StepValue>): Step.Line? {
+        val market = ProtocolSteps.compoundMarket(MAINNET, v[0].peekAddress()) ?: return null
         if (market.base != WETH_MAINNET) return null
-        val to = v[1].address()
-        val amount = v[2].word()
-        val what = if (amount == ContractCall.MAX_UINT256) "all ${call.network.nativeSymbol}" else call.nativeAmount(amount)
-        return call.steps("withdraws to" to to) { text("Withdraw $what from Compound V3 (${market.symbol}) to ${call.who(to)}") }
+        return call.steps("withdraws to" to v[1].peekAddress()) {
+            shown(name, WITHDRAW_NATIVE)
+            shown(v[2], if (v[2].peekWord() == ContractCall.MAX_UINT256) all("all ${call.network.nativeSymbol}") else Display.Native(call))
+            text(" from ")
+            market(call, v[0])
+            text(" to ")
+            shown(v[1], Display.Who(call))
+        }
     }
 
-    /** A withdrawal of any asset the market holds, from the caller's balance to [to]. A market it does not know is not described. */
-    private fun withdrawAsset(call: StepCall, v: List<StepValue>): Step.Line? {
-        val market = ProtocolSteps.compoundMarket(MAINNET, v[0].address()) ?: return null
-        val to = v[1].address()
-        val asset = v[2].address()
-        val amount = v[3].word()
-        val collateral = if (asset == market.base) "" else " collateral"
-        val what = if (amount == ContractCall.MAX_UINT256) "all ${call.symbolOf(asset)}" else call.amount(amount, asset)
-        return call.steps("withdraws to" to to) { text("Withdraw $what$collateral from Compound V3 (${market.symbol}) to ${call.who(to)}") }
+    /** A withdrawal of any asset the market holds, from the caller's balance to the account it names. A market it does not know is not described. */
+    private fun withdrawAsset(call: StepCall, name: StepValue, v: List<StepValue>): Step.Line? {
+        val market = ProtocolSteps.compoundMarket(MAINNET, v[0].peekAddress()) ?: return null
+        val collateral = if (v[2].peekAddress() == market.base) "" else " collateral"
+        return call.steps("withdraws to" to v[1].peekAddress()) {
+            shown(name, WITHDRAW_ASSET)
+            if (v[3].peekWord() == ContractCall.MAX_UINT256) {
+                shown(v[3], all("all "))
+                shown(v[2], Display.Symbol(call))
+            } else {
+                shown(v[3], Display.Amount(call, v[2]))
+            }
+            text("$collateral from ")
+            market(call, v[0])
+            text(" to ")
+            shown(v[1], Display.Who(call))
+        }
     }
+
+    /** The maximum amount of a native supply, which supplies the sender's borrow balance. */
+    private val BORROW_BALANCE = Display.Choice(mapOf(ContractCall.MAX_UINT256 to "borrow balance"))
+
+    /** The maximum amount of a withdrawal, which withdraws the whole balance, shown as [text]. */
+    private fun all(text: String) = Display.Choice(mapOf(ContractCall.MAX_UINT256 to text))
 }
