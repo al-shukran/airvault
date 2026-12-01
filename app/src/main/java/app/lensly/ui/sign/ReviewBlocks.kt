@@ -318,7 +318,7 @@ internal fun ReviewStep(number: Int, text: String, modifier: Modifier = Modifier
         Text(text = "$number.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(LenslySpacing.sm))
         Text(
-            text = keepAddressesWhole(text),
+            text = sentenceText(text, LocalMonoFamily.current),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
@@ -328,8 +328,23 @@ internal fun ReviewStep(number: Int, text: String, modifier: Modifier = Modifier
 
 private val GROUPED_ADDRESS = Regex("0x[0-9A-Fa-f]{4}(?: (?:[0-9A-Fa-f]{4}|…)){1,9}(?![0-9A-Fa-f])")
 
-/** [text] with the groups of each address in it joined by no-break spaces, so a line breaks before an address and never inside it. */
-internal fun keepAddressesWhole(text: String): String = GROUPED_ADDRESS.replace(text) { it.value.replace(' ', '\u00A0') }
+/** An EVM address in full, in its ten groups of 4. */
+private val FULL_ADDRESS = Regex("0x[0-9A-Fa-f]{4}(?: [0-9A-Fa-f]{4}){9}(?![0-9A-Fa-f])")
+
+/**
+ * [text] with the groups of each short address in it, such as `0x1593 D398 … 3eA2 5343`, joined by no-break spaces, so a line breaks before
+ * it and never inside it. An address in full is wider than a line can be, so it wraps between its groups, as an address row does.
+ */
+internal fun keepAddressesWhole(text: String): String =
+    GROUPED_ADDRESS.replace(text) { if ('…' in it.value) it.value.replace(' ', '\u00A0') else it.value }
+
+/** [text] as [keepAddressesWhole] keeps it, with each address in full in the [mono] face, as an address row shows it. */
+internal fun sentenceText(text: String, mono: FontFamily): AnnotatedString {
+    val kept = keepAddressesWhole(text)
+    return AnnotatedString.Builder(kept).apply {
+        FULL_ADDRESS.findAll(kept).forEach { addStyle(SpanStyle(fontFamily = mono), it.range.first, it.range.last + 1) }
+    }.toAnnotatedString()
+}
 
 /**
  * The one banner for every warning a review holds. Its colour is the highest severity among its rows, and its title counts them. A
@@ -374,7 +389,7 @@ internal fun RiskBanner(items: List<RiskItem>, modifier: Modifier = Modifier) {
         }
         items.forEach { item ->
             Column(verticalArrangement = Arrangement.spacedBy(LenslySpacing.xxs)) {
-                Text(text = keepAddressesWhole(item.text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(text = sentenceText(item.text, LocalMonoFamily.current), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 item.check?.let { check ->
                     AckCheckbox(label = check.label, checked = check.checked, onCheckedChange = check.onCheckedChange)
                 }
