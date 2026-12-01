@@ -595,7 +595,7 @@ private fun Step.Line.Builder.hooks(c: StepCall, hooks: List<StepValue>) {
     val (none, some) = hooks.partition { it.peekWord().signum() == 0 }
     none.forEach { it.unshownAsDefault(Default.NO_HOOK, c) }
     some.groupBy { it.peekAddress() }.values.forEach { pools ->
-        warningShowing(pools, Display.ShortAddress) { hook -> "A pool hook at $hook runs its own code during this swap, so the amounts can differ from those shown." }
+        warningShowing(pools, Display.FullAddress) { hook -> "A pool hook at $hook runs its own code during this swap, so the amounts can differ from those shown." }
     }
 }
 

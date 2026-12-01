@@ -223,7 +223,7 @@ class V4SwapStepsTest {
         )
         assertEquals(
             listOf(
-                "A pool hook at 0x3Dc1 0d9E … dc27 a145 runs its own code during this swap, so the amounts can differ from those shown.",
+                "A pool hook at 0x3Dc1 0d9E 655b DEc1 00EC 4C3D 5066 639d dc27 a145 runs its own code during this swap, so the amounts can differ from those shown.",
             ),
             steps.warnings,
         )
@@ -245,7 +245,7 @@ class V4SwapStepsTest {
         )
         assertEquals(
             listOf(
-                "A pool hook at 0x3Dc1 0d9E … dc27 a145 runs its own code during this swap, so the amounts can differ from those shown.",
+                "A pool hook at 0x3Dc1 0d9E 655b DEc1 00EC 4C3D 5066 639d dc27 a145 runs its own code during this swap, so the amounts can differ from those shown.",
                 "This sends part of the swap output to 0xc509 5A64 … 2B60 d3d4, not you",
             ),
             steps.warnings,
@@ -537,7 +537,26 @@ class V4SwapStepsTest {
             steps.lines,
         )
         assertEquals(
-            listOf(OTHER, shared).map { "A pool hook at ${shortAddress(it)} runs its own code during this swap, so the amounts can differ from those shown." },
+            listOf(OTHER, shared).map { "A pool hook at ${fullAddress(it)} runs its own code during this swap, so the amounts can differ from those shown." },
+            steps.warnings,
+        )
+        assertTrue(steps.described)
+    }
+
+    @Test
+    fun twoHooksWhoseShortFormsAreEqualHaveWarningsThatTellThemApart() {
+        // The two hooks differ only between their first two and last two groups of 4, so their short forms are one text.
+        val first = "0x1111111100000000000000000000000022222222"
+        val second = "0x11111111ffffffffffffffffffffffff22222222"
+        assertEquals(shortAddress(first), shortAddress(second))
+        val hops = listOf(hop(WETH, 500, first), hop(USDT, 500, second))
+        val steps = assertNotNull(stepsOfV4(v4Input(byteArrayOf(0x07), listOf(pathSwap(USDC, hops, BigInteger.valueOf(1_000_000), BigInteger.ZERO)))))
+
+        assertEquals(
+            listOf(
+                "A pool hook at 0x1111 1111 0000 0000 0000 0000 0000 0000 2222 2222 runs its own code during this swap, so the amounts can differ from those shown.",
+                "A pool hook at 0x1111 1111 FFFf Ffff ffFf FffF FFff ffff 2222 2222 runs its own code during this swap, so the amounts can differ from those shown.",
+            ),
             steps.warnings,
         )
         assertTrue(steps.described)

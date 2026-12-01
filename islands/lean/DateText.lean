@@ -1,5 +1,5 @@
 /-!
-# FS-656-P2: the date text of a typed-data review row
+# FS-656-P2: the date text of a typed-data review row and of a #660 step
 
 `dateText` (`core/model/src/main/kotlin/app/airvault/core/model/Review.kt`) writes a typed-data deadline or expiry, a number of seconds
 since the epoch, as its UTC date and time to the second, such as "17 Mar 2030, 17:46:40 UTC", or as "N (not a date)" when the JDK
@@ -16,14 +16,20 @@ integer (a `BigInteger`), that:
 * a reader gets the integer back from the fallback (`readback_fallback`) and refuses the date text, which ends in "UTC" and not in
   "(not a date)" (`date_not_read`).
 
+`untilText` (`chains/evm/signer/.../registry/StepCall.kt`), the deadline and expiry text of the #660 steps, has the same properties with
+its own pattern, `UNTIL` (`until_date_branch`, `until_fallback_branch`, `until_shape`, `until_forms_prefix_disjoint`,
+`until_readback_fallback`, `until_date_not_read`).
+
 Trusted base: the JDK. `DateTimeFormatter.ofPattern` reads the pattern the way `segments` spells it (a run of one letter is a field,
 quoted text and other characters are written as they are), and `format` writes field `letter` of width `width` of the instant `t` as
 `field t letter width`. The only properties of `field` the proofs use (`Fields`) are that the day `d` is one or more decimal digits and
-that the month `MMM` (Locale.ENGLISH) starts with a capital letter. That each field holds the right value is the JDK's. So is
-`LocalDateTime.MAX` = +999999999-12-31T23:59:59.999999999, from which `lastDateSecond_is_max` computes `lastDateSecond`; the fixtures
-in `DateTextTest.kt` check the JDK formats that second and falls back at the next. `dec` is `BigInteger.toString()` of a number that is
+that the month `MMM` (Locale.ENGLISH) starts with a capital letter, and of `UNTIL`'s fields (`UntilFields`) that the year is one or more
+digits, with or without "+" in front. The values of the fields (which day, month, year, hour, minute and second the text shows for an
+instant) are TRUSTED to the JDK and not proved: no theorem here reads a date back. `LocalDateTime.MAX` =
++999999999-12-31T23:59:59.999999999 is the JDK's too, and `lastDateSecond_is_max` computes `lastDateSecond` from it; the fixtures in
+`DateTextTest.kt` and `StepCallTest.kt` check the JDK formats that second and falls back at the next. `dec` is `BigInteger.toString()` of a number that is
 not negative, as in `Amounts.lean`, and its digit lemmas are the same as there.
-The last command of this file reads the Kotlin file and fails if it no longer contains the transcribed lines verbatim; the pattern, the
+The last command of this file reads the Kotlin file and fails if it no longer contains the transcribed lines exactly once outside comments, in place (`pinCheck`); the pattern, the
 fallback text and the bound in those lines are built from the definitions the proofs use.
 
 Check, from `islands/`: `lean lean/DateText.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release); no Mathlib.
@@ -293,9 +299,113 @@ theorem date_not_read (field : Nat → Char → Nat → List Char) (z : Int) (hz
   rw [date_branch field z hz, date_shape]
   simp [readNotADate, notADate, List.isPrefixOf]
 
+/-! ## `untilText`: the deadline text of a #660 step
+
+`untilText(seconds)` (`chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt`) writes a step's deadline or expiry the
+same way with another pattern, `UNTIL`, such as "2027-01-15 08:00:59 UTC", or "N (not a date)" with the same bound and fallback text.
+The year of `UNTIL` is `yyyy`, which the JDK writes as four or more digits, with "+" in front after year 9999 ("+999999999-12-31
+23:59:59 UTC"). The only property of its fields the proofs use (`UntilFields`) is that: the year is one or more decimal digits, with or
+without "+" in front. `UNTIL` has no locale; its fields are all numbers, which the JDK writes in ASCII digits for every locale. -/
+
+/-- The pattern of `UNTIL`, part by part: year, month, day, hour, minute, second, then " UTC". -/
+def untilSegments : List Seg :=
+  [.field 'y' 4, .text ['-'], .field 'M' 2, .text ['-'], .field 'd' 2, .text [' '], .field 'H' 2, .text [':'], .field 'm' 2,
+    .text [':'], .field 's' 2, .text [' '], .text ['U', 'T', 'C']]
+
+/-- The pattern string `UNTIL` is made from; the pin below checks that `StepCall.kt` passes exactly this string. -/
+def untilPattern : String := String.ofList (untilSegments.flatMap Seg.spell)
+
+/-- The trusted property of the JDK's `yyyy`: one or more decimal digits, with or without "+" in front. -/
+def UntilFields (field : Nat → Char → Nat → List Char) : Prop :=
+  ∀ t, ∃ p D, field t 'y' 4 = p ++ D ∧ (p = [] ∨ p = ['+']) ∧ D ≠ [] ∧ isDigitText D = true
+
+/-- `untilText(seconds)`: the fallback below zero or after `lastDateSecond`, and the `UNTIL` text of the instant otherwise. -/
+def untilText (field : Nat → Char → Nat → List Char) (z : Int) : List Char :=
+  if z < 0 ∨ (lastDateSecond : Int) < z then intText z ++ notADate else formatAt field z.toNat untilSegments
+
+/-- Every second from 0 to `lastDateSecond` shows the `UNTIL` text of its instant. -/
+theorem until_date_branch (field : Nat → Char → Nat → List Char) (z : Int) (hz : 0 ≤ z ∧ z ≤ (lastDateSecond : Int)) :
+    untilText field z = formatAt field z.toNat untilSegments := by
+  have h : (z < 0 ∨ (lastDateSecond : Int) < z) = False := eq_false (by omega)
+  rw [untilText, ite_eq_right_of_eq_false _ _ h]
+
+/-- Every other integer shows itself and " (not a date)". -/
+theorem until_fallback_branch (field : Nat → Char → Nat → List Char) (z : Int) (hz : z < 0 ∨ (lastDateSecond : Int) < z) :
+    untilText field z = intText z ++ notADate := by
+  rw [untilText, ite_eq_left_of_eq_true _ _ (eq_true hz)]
+
+/-- The `UNTIL` text is the year, month, day, hour, minute and second of the instant, then " UTC": it shows the second. -/
+theorem until_shape (field : Nat → Char → Nat → List Char) (t : Nat) :
+    formatAt field t untilSegments =
+      field t 'y' 4 ++ '-' :: (field t 'M' 2 ++ '-' :: (field t 'd' 2 ++ ' ' :: (field t 'H' 2 ++ ':' ::
+        (field t 'm' 2 ++ ':' :: (field t 's' 2 ++ [' ', 'U', 'T', 'C']))))) := by
+  simp [formatAt, untilSegments]
+
+/-- Two texts whose first characters differ are not prefixes of each other. -/
+theorem head_ne_not_prefix {a b : Char} {r s : List Char} (h : a ≠ b) :
+    ¬ List.IsPrefix (a :: r) (b :: s) ∧ ¬ List.IsPrefix (b :: s) (a :: r) :=
+  ⟨fun hp => h (List.cons_prefix_cons.mp hp).1, fun hp => h (List.cons_prefix_cons.mp hp).1.symm⟩
+
+/-- The text of the date form is never a prefix of the fallback's, nor the fallback's of the date's. A year with "+" starts with "+",
+which a fallback never does. A year without it is digits then "-", and a fallback is "-" then digits, or digits then " ". -/
+theorem until_forms_prefix_disjoint (field : Nat → Char → Nat → List Char) (hf : UntilFields field) (z w : Int)
+    (hz : 0 ≤ z ∧ z ≤ (lastDateSecond : Int)) (hw : w < 0 ∨ (lastDateSecond : Int) < w) :
+    ¬ List.IsPrefix (untilText field z) (untilText field w) ∧ ¬ List.IsPrefix (untilText field w) (untilText field z) := by
+  obtain ⟨p, D, hy, hp, hD, hdig⟩ := hf z.toNat
+  rw [until_date_branch field z hz, until_shape, hy, until_fallback_branch field w hw, intText]
+  generalize field z.toNat 'M' 2 ++ _ = rest
+  have hdec := dec_isDigitText w.natAbs
+  cases hdw : dec w.natAbs with
+  | nil => exact absurd hdw (dec_ne_nil _)
+  | cons e E =>
+    rw [hdw] at hdec
+    have he : ¬ (48 ≤ e.toNat ∧ e.toNat ≤ 57) → False := by
+      intro hne
+      simp only [isDigitText, List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at hdec
+      exact hne hdec.1
+    rcases hp with rfl | rfl
+    · cases D with
+      | nil => exact absurd rfl hD
+      | cons d D' =>
+        have hd : 48 ≤ d.toNat ∧ d.toNat ≤ 57 := by
+          simp only [isDigitText, List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at hdig
+          exact hdig.1
+        by_cases hneg : w < 0
+        · rw [ite_eq_left_of_eq_true _ _ (eq_true hneg)]
+          simp only [List.nil_append, List.cons_append]
+          exact head_ne_not_prefix (fun h => by subst h; exact absurd hd (by decide))
+        · rw [ite_eq_right_of_eq_false _ _ (eq_false hneg)]
+          have hfall : (e :: E) ++ notADate = (e :: E) ++ ' ' :: notADate.drop 1 := rfl
+          rw [hfall, List.nil_append]
+          constructor
+          · intro hpre
+            exact absurd (digits_then_prefix _ _ _ _ '-' ' ' hdig hdec (by decide) (by decide) hpre).1 (by decide)
+          · intro hpre
+            exact absurd (digits_then_prefix _ _ _ _ ' ' '-' hdec hdig (by decide) (by decide) hpre).1 (by decide)
+    · by_cases hneg : w < 0
+      · rw [ite_eq_left_of_eq_true _ _ (eq_true hneg)]
+        simp only [List.cons_append]
+        exact head_ne_not_prefix (by decide)
+      · rw [ite_eq_right_of_eq_false _ _ (eq_false hneg)]
+        simp only [List.cons_append]
+        exact head_ne_not_prefix (fun h => he (by subst h; decide))
+
+/-- The reader gets every fallback's integer back, so two fallbacks never show the same text. -/
+theorem until_readback_fallback (field : Nat → Char → Nat → List Char) (w : Int) (hw : w < 0 ∨ (lastDateSecond : Int) < w) :
+    readNotADate (untilText field w) = some w := by
+  rw [until_fallback_branch field w hw, ← fallback_branch field w hw]
+  exact readback_fallback field w hw
+
+/-- The reader refuses the `UNTIL` text: it ends in " UTC", not in " (not a date)", so a date is never read as a number. -/
+theorem until_date_not_read (field : Nat → Char → Nat → List Char) (z : Int) (hz : 0 ≤ z ∧ z ≤ (lastDateSecond : Int)) :
+    readNotADate (untilText field z) = none := by
+  rw [until_date_branch field z hz, until_shape]
+  simp [readNotADate, notADate, List.isPrefixOf]
+
 /-! ## The Kotlin the definitions above transcribe -/
 
-/-- `Review.kt`, and the lines of it that the definitions above transcribe. Its pattern, fallback text and bound are the ones above. -/
+/-- `Review.kt` and `StepCall.kt`, and the lines of them that the definitions above transcribe. Their patterns, fallback text and bound
+are the ones above. -/
 def transcribed : List (String × String) := [
   ("../core/model/src/main/kotlin/app/airvault/core/model/Review.kt",
     "private val LAST_DATE_SECOND: BigInteger = BigInteger.valueOf(LocalDateTime.MAX.toEpochSecond(ZoneOffset.UTC))
@@ -305,12 +415,140 @@ private val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern(\"" ++ pattern
     "fun dateText(seconds: BigInteger): String =
     if (seconds.signum() < 0 || seconds > LAST_DATE_SECOND) \"$seconds" ++ String.ofList notADate ++ "\"
     else DATE.format(Instant.ofEpochSecond(seconds.toLong()))
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt",
+    "private val UNTIL: DateTimeFormatter = DateTimeFormatter.ofPattern(\"" ++ untilPattern ++ "\").withZone(ZoneOffset.UTC)
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt",
+    "private val LAST_DATE_SECOND: BigInteger = BigInteger.valueOf(LocalDateTime.MAX.toEpochSecond(ZoneOffset.UTC))
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt",
+    "internal fun untilText(seconds: BigInteger): String =
+    if (seconds.signum() < 0 || seconds > LAST_DATE_SECOND) \"$seconds" ++ String.ofList notADate ++ "\"
+    else UNTIL.format(Instant.ofEpochSecond(seconds.toLong()))
 ")]
 
-/- Fails the check when `Review.kt` no longer contains, verbatim, the lines proved above: a change to one of them must change its
-transcription here, and then its proof must still go through. -/
+/-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
+-- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
+
+/-- What the scanner is inside: a string, a raw string, or the code of a `${…}` template at a brace depth. -/
+inductive PinFrame where
+  | str
+  | raw
+  | tmpl (depth : Nat)
+
+/-- The Kotlin or Rust text `s` with every comment (`//` to the end of the line, and `/* … */`, which nests) replaced by spaces, newlines
+kept, so a snippet in a comment matches nothing. Strings, Kotlin raw strings, `${…}` templates and character literals are read as Kotlin
+reads them, so `//` or `/*` inside a string is not a comment. -/
+def pinCode (s : String) : Array Char := Id.run do
+  let cs := s.toList.toArray
+  let n := cs.size
+  let ch (k : Nat) : Char := cs.getD k ' '
+  let mut out : Array Char := Array.mkEmpty n
+  let mut i := 0
+  let mut stack : List PinFrame := []
+  for _ in [0:n] do
+    if i ≥ n then break
+    let c := ch i
+    match stack with
+    | .str :: rest =>
+      if c == '\\' then out := out.push c |>.push (ch (i + 1)); i := i + 2
+      else if c == '"' then out := out.push c; stack := rest; i := i + 1
+      else if c == '$' && ch (i + 1) == '{' then out := out.push c |>.push '{'; stack := .tmpl 0 :: stack; i := i + 2
+      else out := out.push c; i := i + 1
+    | .raw :: rest =>
+      if c == '"' && ch (i + 1) == '"' && ch (i + 2) == '"' then
+        out := out.push c |>.push c |>.push c; stack := rest; i := i + 3
+      else if c == '$' && ch (i + 1) == '{' then out := out.push c |>.push '{'; stack := .tmpl 0 :: stack; i := i + 2
+      else out := out.push c; i := i + 1
+    | _ =>
+      if c == '/' && ch (i + 1) == '/' then
+        while i < n && ch i != '\n' do out := out.push ' '; i := i + 1
+      else if c == '/' && ch (i + 1) == '*' then
+        let mut depth := 0
+        repeat
+          if i ≥ n then break
+          if ch i == '/' && ch (i + 1) == '*' then depth := depth + 1; out := out.push ' ' |>.push ' '; i := i + 2
+          else if ch i == '*' && ch (i + 1) == '/' then
+            depth := depth - 1; out := out.push ' ' |>.push ' '; i := i + 2
+            if depth == 0 then break
+          else out := out.push (if ch i == '\n' then '\n' else ' '); i := i + 1
+      else if c == '"' && ch (i + 1) == '"' && ch (i + 2) == '"' then
+        out := out.push c |>.push c |>.push c; stack := .raw :: stack; i := i + 3
+      else if c == '"' then out := out.push c; stack := .str :: stack; i := i + 1
+      else if c == '\'' && (ch (i + 1) == '\\' || ch (i + 2) == '\'') then
+        -- A character literal; a quote that does not close one at once is a Rust lifetime, read as code.
+        out := out.push c; i := i + 1
+        while i < n && ch i != '\'' do
+          if ch i == '\\' then out := out.push '\\'; i := i + 1
+          out := out.push (ch i); i := i + 1
+        if i < n then out := out.push '\''; i := i + 1
+      else
+        match stack with
+        | .tmpl d :: rest =>
+          if c == '{' then stack := .tmpl (d + 1) :: rest
+          else if c == '}' then stack := if d == 0 then rest else .tmpl (d - 1) :: rest
+        | _ => pure ()
+        out := out.push c; i := i + 1
+  return out
+
+/-- The positions at which `pat` occurs in `text`, overlapping ones included. -/
+def pinFind (text pat : Array Char) : List Nat := Id.run do
+  let mut found : List Nat := []
+  if pat.size == 0 || pat.size > text.size then return found
+  for i in [0:text.size - pat.size + 1] do
+    if (List.range pat.size).all fun k => text[i + k]! == pat[k]! then found := found ++ [i]
+  return found
+
+/-- The end of the declaration whose first line holds position `q`: the start of the first later line that is not blank and is
+indented less than that line, or as much and does not start with `}`, `)` or `]` (the declaration's own closing line). -/
+def pinBlockEnd (code : Array Char) (q : Nat) : Nat := Id.run do
+  let mut start := q
+  while start > 0 && code[start - 1]! != '\n' do start := start - 1
+  let indentAt (k : Nat) : Nat := Id.run do
+    let mut j := k
+    while j < code.size && code[j]! == ' ' do j := j + 1
+    return j - k
+  let width := indentAt start
+  let mut line := q
+  while line < code.size && code[line]! != '\n' do line := line + 1
+  repeat
+    if line ≥ code.size then return code.size
+    line := line + 1
+    let ind := indentAt line
+    let first := code.getD (line + ind) '\n'
+    if first != '\n' && (ind < width || (ind == width && first != '}' && first != ')' && first != ']')) then return line
+    while line < code.size && code[line]! != '\n' do line := line + 1
+  return code.size
+
+/-- Fails unless the Kotlin or Rust `source` holds `snippet` exactly once outside comments, and either `within` names the first
+line of the declaration that holds it (itself exactly once outside comments), or, with no `within`, the snippet starts a line: it
+is then whole declarations, named by their own first lines. Comments inside `snippet` are ignored the same way. -/
+def pinCheck (file : String) (within : Option String) (snippet source : String) : Except String Unit := do
+  let code := pinCode source
+  let pat := (pinCode snippet).toList.reverse.dropWhile (· == ' ') |>.reverse.toArray
+  match pinFind code pat, within with
+  | [p], none =>
+    unless p == 0 || code[p - 1]! == '\n' do
+      throw s!"{file}: these lines do not start a line, and no declaration is named to hold them:\n{snippet}"
+  | [p], some head => match pinFind code (pinCode head) with
+    | [q] =>
+      unless q ≤ p && p + pat.size ≤ pinBlockEnd code q do
+        throw s!"{file}: these lines are not inside the declaration `{head}`:\n{snippet}"
+    | hs => throw s!"{file}: the declaration `{head}` occurs {hs.length} times outside comments, not once"
+  | ps, _ => throw s!"{file}: these lines occur {ps.length} times outside comments, not once:\n{snippet}"
+
+-- END PIN HELPER
+
+/-- The declaration that holds each pinned piece that does not start one: the piece's first line, and the declaration's first line. -/
+def pinWithin : List (String × String) := []
+
+/- Fails the check unless each piece transcribed above occurs exactly once outside comments in its file, inside the declaration
+it transcribes (`pinCheck`, #2328): a change to any of it must change its transcription here, and then its proof must still go
+through, and a stray copy in a comment or in another declaration does not satisfy it. -/
 #eval show IO Unit from do
-  for (file, kotlin) in transcribed do
-    let source ← IO.FS.readFile file
-    unless (source.splitOn kotlin).length > 1 do
-      throw <| IO.userError s!"{file} no longer contains these lines, which lean/DateText.lean proves:\n{kotlin}"
+  for (file, text) in transcribed do
+    let within := pinWithin.lookup (text.splitOn "\n" |>.headD "")
+    match pinCheck file within text (← IO.FS.readFile file) with
+    | .ok () => pure ()
+    | .error e => throw <| IO.userError s!"{e}\nwhich lean/DateText.lean proves."
