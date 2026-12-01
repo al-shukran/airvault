@@ -1301,6 +1301,8 @@ key_fail "a wrapped default value returning KeyAccess" app/src/main/java/app/len
 key_fail "a wrapped signature returning KeyAccess" app/src/main/java/app/lensly/app/W1.kt $'fun keys(\n): KeyAccess = unscoped()'
 key_pass "a default value returning a plain type" app/src/main/java/app/lensly/app/D3.kt 'fun plain(x: Int = 0): Int = x'
 key_pass "a Signature type outside chains" app/src/main/java/app/lensly/app/Sig.kt 'data class Signature(val r: ByteArray, val s: ByteArray)'
+key_fail "a KeyPairGenerator call under abi (#2003)" abi/src/main/kotlin/app/lensly/abi/K16.kt 'fun k16() = java.security.KeyPairGenerator.getInstance("EC")'
+key_fail "a Class.forName of a vault class in a shipped Kotlin file (#2002)" app/src/main/java/app/lensly/app/R1.kt 'fun r() = Class.forName("app.lensly.core.vault.Vault")'
 
 # --- check-chains-dependencies.sh: fixture trees with a build file per module and their own allowlist (FS-657, property 3).
 deps_check=$root/scripts/ci/check-chains-dependencies.sh
