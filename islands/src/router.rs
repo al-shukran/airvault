@@ -310,26 +310,33 @@ pub fn report_flat(
     if tokens.len() != count || flags.len() != count || count.checked_mul(32) != Some(amounts.len()) {
         return MALFORMED | LEFTOVER;
     }
-    let mut ops = Vec::with_capacity(count);
-    for (((&kind, &token), &flag), chunk) in kinds.iter().zip(tokens).zip(flags).zip(amounts.chunks_exact(32)) {
-        let Ok(bytes) = <&[u8; 32]>::try_from(chunk) else {
-            return MALFORMED | LEFTOVER;
-        };
-        ops.push(Op { kind, token, flag: flag != 0, amount: Amount::from_be32(bytes) });
-    }
+    let ops: Vec<Op> = (0..count).map(|index| op_at(kinds, tokens, flags, amounts, index)).collect();
     report(native, &ops, query_token, Amount::from_be32(query_amount))
+}
+
+/// Op `index` of the flat arrays: `kinds[index]`, `tokens[index]`, `flags[index] != 0` and the amount at `index`. The caller has checked that
+/// every array holds it.
+fn op_at(kinds: &[u32], tokens: &[u32], flags: &[u32], amounts: &[u8], index: usize) -> Op {
+    Op { kind: kinds[index], token: tokens[index], flag: flags[index] != 0, amount: amount_at(amounts, index) }
+}
+
+/// The 32-byte big-endian amount at `32 * index` of `amounts`. The caller has checked that `amounts` holds it.
+fn amount_at(amounts: &[u8], index: usize) -> Amount {
+    let start = 32 * index;
+    let mut bytes = [0u8; 32];
+    bytes.copy_from_slice(&amounts[start..start + 32]);
+    Amount::from_be32(&bytes)
 }
 
 /// Whether the exact sum of `values` is `total`. A sum that does not fit in 320 bits is not `total`.
 pub fn sums_to(values: &[Amount], total: Amount) -> bool {
-    let mut sum = Amount::ZERO;
-    for value in values {
-        match sum.checked_add(*value) {
-            Some(next) => sum = next,
-            None => return false,
-        }
-    }
-    sum == total
+    values.iter().fold(Some(Amount::ZERO), |sum, value| add_to_sum(sum, *value)) == Some(total)
+}
+
+/// One step of [sums_to]: the running sum plus `value`, or None once a sum has not fit in 320 bits. None stays None: no amount is negative,
+/// so an exact sum that does not fit never fits again.
+fn add_to_sum(sum: Option<Amount>, value: Amount) -> Option<Amount> {
+    sum?.checked_add(value)
 }
 
 /// [sums_to] for the flat arrays the JNI export passes: `values` is the 32-byte big-endian amounts one after another, and `total` is one
@@ -341,13 +348,7 @@ pub fn sums_to_flat(values: &[u8], total: &[u8]) -> bool {
     if values.len() % 32 != 0 {
         return false;
     }
-    let mut amounts = Vec::with_capacity(values.len() / 32);
-    for chunk in values.chunks_exact(32) {
-        let Ok(bytes) = <&[u8; 32]>::try_from(chunk) else {
-            return false;
-        };
-        amounts.push(Amount::from_be32(bytes));
-    }
+    let amounts: Vec<Amount> = (0..values.len() / 32).map(|index| amount_at(values, index)).collect();
     sums_to(&amounts, Amount::from_be32(total))
 }
 
@@ -829,7 +830,8 @@ mod proofs {
         }
     }
 
-    /// sums_to is exactly the rule: the exact sum of up to four amounts is the total, and a sum above 320 bits is not.
+    /// sums_to is exactly the rule, fold included, on lists of up to four amounts: the exact sum is the total, and a sum above 320 bits is
+    /// not. `add_to_sum_is_exact` is the step that extends it to lists of any length (FS-660, the batch sum).
     #[kani::proof]
     #[kani::unwind(50)]
     fn sums_to_is_exact() {
@@ -859,6 +861,108 @@ mod proofs {
         }
         let want = exact == [total.0[0], total.0[1], total.0[2], total.0[3], total.0[4], 0];
         assert_eq!(sums_to(values, total), want);
+    }
+
+    /// The step of the induction that proves `sums_to` for any number of amounts (FS-660, the batch sum): a refused sum stays refused, and a
+    /// running sum plus any amount is their exact sum when it fits in 320 bits, and refused otherwise.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn add_to_sum_is_exact() {
+        let value = any_amount();
+        assert_eq!(add_to_sum(None, value), None);
+        let sum = any_amount();
+        let exact = wide_add(widen(sum), value);
+        match add_to_sum(Some(sum), value) {
+            Some(next) => {
+                assert_eq!(exact[5], 0);
+                assert_eq!(next.0, [exact[0], exact[1], exact[2], exact[3], exact[4]]);
+            }
+            None => assert!(exact[5] != 0),
+        }
+    }
+
+    /// Any list a JNI export can pass: any length up to `i32::MAX` (a Java array is no longer), and any contents.
+    fn any_jni_list<T: kani::Arbitrary>() -> &'static [T] {
+        let list = kani::arbitrary::any_slice_ref_unbounded::<T>();
+        kani::assume(list.len() <= i32::MAX as usize);
+        list
+    }
+
+    /// Byte `index` of the 32-byte big-endian form of an amount below 2^256: byte 0 is the most significant.
+    fn be_byte(amount: Amount, index: usize) -> u8 {
+        let bit = 8 * (31 - index);
+        (amount.0[bit / 64] >> (bit % 64)) as u8
+    }
+
+    /// `amount_at` reads the 32 bytes at `32 * index` as a big-endian uint256, for any byte list and any index whose bytes it holds.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn amount_at_reads_32_big_endian_bytes() {
+        let amounts: &[u8] = any_jni_list();
+        let index: usize = kani::any();
+        kani::assume(index < amounts.len() / 32);
+        let amount = amount_at(amounts, index);
+        assert_eq!(amount.0[4], 0);
+        for byte in 0..32 {
+            assert_eq!(be_byte(amount, byte), amounts[32 * index + byte]);
+        }
+    }
+
+    /// `op_at` reads op `index` from index `index` of each flat array, for arrays of any length that `report_flat` accepts.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn op_at_reads_one_index_of_each_array() {
+        let kinds: &[u32] = any_jni_list();
+        let tokens: &[u32] = any_jni_list();
+        let flags: &[u32] = any_jni_list();
+        let amounts: &[u8] = any_jni_list();
+        let count = kinds.len();
+        kani::assume(tokens.len() == count && flags.len() == count && count.checked_mul(32) == Some(amounts.len()));
+        let index: usize = kani::any();
+        kani::assume(index < count);
+        let op = op_at(kinds, tokens, flags, amounts, index);
+        assert_eq!(op.kind, kinds[index]);
+        assert_eq!(op.token, tokens[index]);
+        assert_eq!(op.flag, flags[index] != 0);
+        assert_eq!(op.amount, amount_at(amounts, index));
+    }
+
+    /// Stands in for `report` in the malformed-shape proof, which never reaches it.
+    fn any_report(_native: u32, _ops: &[Op], _query_token: u32, _query_amount: Amount) -> u32 {
+        kani::any()
+    }
+
+    /// `report_flat` refuses every malformed shape, of any length: arrays of unequal length, amounts that are not 32 bytes per op, and a query
+    /// amount that is not 32 bytes give MALFORMED with LEFTOVER.
+    #[kani::proof]
+    #[kani::stub(report, any_report)]
+    #[kani::unwind(50)]
+    fn report_flat_refuses_every_malformed_shape() {
+        let kinds: &[u32] = any_jni_list();
+        let tokens: &[u32] = any_jni_list();
+        let flags: &[u32] = any_jni_list();
+        let amounts: &[u8] = any_jni_list();
+        let query: &[u8] = any_jni_list();
+        let count = kinds.len();
+        let well_formed = tokens.len() == count && flags.len() == count && count.checked_mul(32) == Some(amounts.len()) && query.len() == 32;
+        kani::assume(!well_formed);
+        assert_eq!(report_flat(kani::any(), kinds, tokens, flags, amounts, kani::any(), query), MALFORMED | LEFTOVER);
+    }
+
+    /// Stands in for `sums_to` in the malformed-shape proof, which never reaches it.
+    fn any_sums_to(_values: &[Amount], _total: Amount) -> bool {
+        kani::any()
+    }
+
+    /// `sums_to_flat` refuses every malformed shape, of any length: values that are not 32 bytes each, or a total that is not 32 bytes.
+    #[kani::proof]
+    #[kani::stub(sums_to, any_sums_to)]
+    #[kani::unwind(50)]
+    fn sums_to_flat_refuses_every_malformed_shape() {
+        let values: &[u8] = any_jni_list();
+        let total: &[u8] = any_jni_list();
+        kani::assume(values.len() % 32 != 0 || total.len() != 32);
+        assert!(!sums_to_flat(values, total));
     }
 
     fn any_held() -> Held {
