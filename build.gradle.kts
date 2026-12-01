@@ -124,6 +124,26 @@ subprojects {
     }
 }
 
+// FS-655 property 3b: an App Password is an OwnerPassword, whose private constructor only the in-app keyboard's taps reach. A private
+// constructor that a companion or a lambda calls gets a public synthetic twin in the bytecode, and Kotlin code that suppresses
+// INVISIBLE_REFERENCE compiles a call to that twin. Every Kotlin compilation therefore treats error suppression as an error, and refuses to
+// run when a build file has changed that or turned warnings off. Java cannot name a synthetic constructor. Reflection stays residual R1.
+subprojects {
+    tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask<*>>().configureEach {
+        val refuseErrorSuppression = "-Xwarning-level=ERROR_SUPPRESSION:error"
+        compilerOptions.freeCompilerArgs.add(refuseErrorSuppression)
+        val freeArgs = compilerOptions.freeCompilerArgs
+        val warningsOff = compilerOptions.suppressWarnings
+        val taskPath = path
+        doFirst {
+            val args = freeArgs.get().filter { "ERROR_SUPPRESSION" in it || it == "-nowarn" }
+            check(args == listOf(refuseErrorSuppression) && !warningsOff.get()) {
+                "$taskPath must compile with $refuseErrorSuppression and with warnings on (FS-655 property 3b); it has $args"
+            }
+        }
+    }
+}
+
 // Robolectric runs offline. Robolectric 4.17 downloads the Android SDK jar of the API level a test runs at (sdk = 36 here) from
 // Maven Central during the test, with no retry, and a failed download failed the CI run. Here the jar is a Gradle dependency:
 // Gradle fetches it with its retries and keeps it in the Gradle user home, which the CI dependency cache holds, so the offline CI
