@@ -9,8 +9,12 @@ type and both approved deployments:
 
 - `every_command_chooses_the_routers_effect`: for each deployment and each of the 64 command types, the describer reads the
   command exactly when the router runs it and Lensly reads it (`spec`), with the ABI types the router decodes, the effect or line
-  `spec` names, and each field filled by the value the router uses for it. The single exception is SWEEP (0x04): the router reads
-  its minimum as a `uint160` and the describer as a `uint256` (#2324), which `sweep_minimum_is_read_wider` records.
+  `spec` names, and each field filled by the value the router uses for it, SWEEP's minimum read as the `uint160` the router reads
+  (#2324).
+- `the_refusals_are_the_routers_reverts`: the two commands the describer shows as raw input with the reason the router reverts
+  (#2331) are refused at the router's own bounds: a v2 exact input paid by the signer above what Permit2 moves (`toUint160`), and
+  a PAY_PORTION above `BPS_DENOMINATOR` bips. Each guard reads the value that fills the field the router checks, by the index of
+  that field in the proved choice.
 - `the_allow_revert_note_is_the_routers`: the commands whose step says the batch still runs when they fail are exactly those the
   router may answer with success = false for.
 - `the_deployments_are_the_approved_ones` and `the_command_byte_is_read_as_the_router_reads_it`: the dialect of each approved
@@ -216,6 +220,13 @@ def spec (d : Dialect) : Nat → Option Spec
   -- Every other type: a placeholder that reverts (0x07, 0x0f), or a command Lensly does not read.
   | _ => none
 
+/-- The bounds the router reverts above: Permit2Payments.sol `payOrPermit2Transfer` (V2 :42-45, V1.2 :42-45) passes a signer's
+payment to Permit2 through `toUint160` (Uniswap/permit2 `src/libraries/SafeCast160.sol`), which reverts above 2^160 - 1; PAY_PORTION
+reverts above 10,000 bips (V2 Payments.sol :41-51 through v4-periphery `src/libraries/BipsLibrary.sol` `calculatePortion`, V1.2
+Payments.sol :59-60 `FEE_BIPS_BASE`). -/
+def specPermit2Bits : Nat := 160
+def specBps : Nat := 10000
+
 /-- `successRequired` (UniversalRouter.sol :64-66) reverts on success = false unless the allow-revert flag is set. Of the commands
 Lensly reads, `dispatch` answers success = false only for BALANCE_CHECK_ERC20 (V2 :238, V1.2 :202), and in V2 for the two permits,
 which it makes as a low-level `.call` (:104, :195); V1.2 calls Permit2 directly (:91, :170), which reverts. -/
@@ -308,6 +319,7 @@ def permit2SingleLayout : List (String × String) :=
   [("permitSingle", "((address,uint160,uint48,uint48),address,uint256)"), ("signature", "bytes")]
 def permit2TransferBatchLayout : List (String × String) := [("batchDetails", "(address,address,uint160,address)[]")]
 def tokenRecipientAmount : List (String × String) := [("token", "address"), ("recipient", "address"), ("amount", "uint256")]
+def tokenRecipientMinimum : List (String × String) := [("token", "address"), ("recipient", "address"), ("amountMin", "uint160")]
 def recipientAmount : List (String × String) := [("recipient", "address"), ("amount", "uint256")]
 def balanceCheckLayout : List (String × String) := [("owner", "address"), ("token", "address"), ("minBalance", "uint256")]
 
@@ -390,7 +402,7 @@ def Helper.model : Helper → Model
   | .permit2Transfer => ⟨permit2TransferLayout, permit2TransferEffect.name, ctorUses permit2TransferEffect permit2TransferArgs false⟩
   | .permitBatch => ⟨permit2BatchLayout, "permitLine",
       permitUses batchPermit [.at 0, .at batchPermit.details, .each] ++ [("no details default", .value [.at 0])]⟩
-  | .sweep => ⟨tokenRecipientAmount, sweepEffect.name, ctorUses sweepEffect sweepArgs false⟩
+  | .sweep => ⟨tokenRecipientMinimum, sweepEffect.name, ctorUses sweepEffect sweepArgs false⟩
   | .transfer => ⟨tokenRecipientAmount, transferEffect.name, ctorUses transferEffect transferArgs false⟩
   | .payPortion => ⟨tokenRecipientAmount, payPortionEffect.name, ctorUses payPortionEffect payPortionArgs false⟩
   | .permitSingle => ⟨permit2SingleLayout, "permitLine", permitUses singlePermit [.at 0, .at singlePermit.details]⟩
@@ -426,21 +438,36 @@ def allowRevertFlag : Nat := 0x80
 def deployments : List ((Nat × String) × Dialect) :=
   [((1, "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad"), .v1_2), ((1, "0x66a9893cc07d91d95644aedd05d03f95e1dba8af"), .v2)]
 
+/-- The bounds the describer refuses above (`reverts`): `MAX_UINT160`, 2^`permit2Bits` - 1, and `BPS_DENOMINATOR`. -/
+def permit2Bits : Nat := 160
+def bps : Nat := 10000
+
+/-- The index into the decoded values of the argument that fills field `f` of effect `e`, built from `args`. -/
+def valueIndex (e : Effect) (args : List Arg) (f : String) : Option Nat :=
+  match args[e.fields.findIdx (·.1 == f)]? with
+  | some (.values i) => some i
+  | _ => none
+
+/-- Each guard reads the decoded value at an index of `values`: the v2 swap its payer flag and its amount, PAY_PORTION its bips. -/
+def v2PayerIndex : Option Nat := valueIndex v2SwapEffect v2SwapArgs "payerIsUser"
+def v2AmountIndex : Option Nat := valueIndex v2SwapEffect v2SwapArgs "amount"
+def portionIndex : Option Nat := valueIndex payPortionEffect payPortionArgs "bips"
+
 /-! ## The theorems -/
 
-/-- The choice the describer makes for command type `t` on deployment `d` is the router's, for every type but SWEEP. -/
+/-- The choice the describer makes for command type `t` on deployment `d` is the router's. -/
 theorem every_command_chooses_the_routers_effect :
-    ∀ d : Dialect, ∀ t, t < 64 → t ≠ 0x04 → agree (model d t) (spec d t) = true := by
+    ∀ d : Dialect, ∀ t, t < 64 → agree (model d t) (spec d t) = true := by
   intro d; cases d <;> decide
 
-/-- SWEEP is the gap (#2324): the describer reads the same values into the same fields, but decodes the minimum as a uint256,
-which the router reads as a uint160. -/
-theorem sweep_minimum_is_read_wider :
-    ∀ d : Dialect, (model d 0x04).map (·.layout.map (·.2)) = some ["address", "address", "uint256"] ∧
-      (spec d 0x04).map (·.choice.layout) = some ["address", "address", "uint160"] ∧
-      (model d 0x04).map (fun m => (m.kind, m.uses.map fun (r, s) => (r, s.name (spec d 0x04 |>.map (·.params) |>.getD []))))
-        = (spec d 0x04).map (fun s => (s.kind, s.uses)) := by
-  intro d; cases d <;> decide
+/-- The describer refuses at the router's bounds, and each guard reads the value the router checks: by the router's names for the
+layout, the v2 exact input's payer flag is `payerIsUser` and its amount `amountIn`, and PAY_PORTION's bips are `bips`. -/
+theorem the_refusals_are_the_routers_reverts :
+    permit2Bits = specPermit2Bits ∧ bps = specBps ∧
+      (v2PayerIndex.map fun i => Src.name ((spec .v2 0x08).map (·.params) |>.getD []) (.value [.at i])) = some "payerIsUser" ∧
+      (v2AmountIndex.map fun i => Src.name ((spec .v2 0x08).map (·.params) |>.getD []) (.value [.at i])) = some "amountIn" ∧
+      (portionIndex.map fun i => Src.name ((spec .v2 0x06).map (·.params) |>.getD []) (.value [.at i])) = some "bips" := by
+  decide
 
 theorem the_allow_revert_note_is_the_routers : ∀ d : Dialect, ∀ t, t < 64 → mayFail d t = specMayFail d t := by
   intro d; cases d <;> decide
@@ -572,6 +599,9 @@ def hex2 (n : Nat) : String :=
   let digit (k : Nat) : Char := "0123456789abcdef".toList.getD k '0'
   String.ofList ['0', 'x', digit (n / 16), digit (n % 16)]
 
+/-- `n` below 1000 as three digits, as Kotlin writes the group after `_` in `10_000`. -/
+def pad3 (n : Nat) : String := String.ofList (List.replicate (3 - (toString n).length) '0') ++ toString n
+
 def paramsText (l : List (String × String)) : String :=
   "params(" ++ ", ".intercalate (l.map fun (n, t) => s!"\"{n}\" to \"{t}\"") ++ ")"
 
@@ -616,7 +646,16 @@ def v2SwapText : String :=
   "        val values = input.arguments(if (exactIn) V2_EXACT_IN else V2_EXACT_OUT) ?: return null\n" ++
   s!"        val path = values[{pathIndex}].items()\n" ++
   "        if (path.size < 2) return null\n" ++
+  "        // An exact input paid by the signer goes through Permit2, which moves at most a uint160: a larger amount, CONTRACT_BALANCE among them, reverts.\n" ++
+  s!"        if (exactIn && values[{v2PayerIndex.getD 99}].peekBool() && values[{v2AmountIndex.getD 99}].peekWord() > MAX_UINT160) " ++
+  "return reverts(part, \"takes more from ${call.callerName} than Permit2 can move\")\n" ++
   s!"        return {ctorText v2SwapEffect v2SwapArgs}\n    }"
+
+def payPortionText : String :=
+  "    private fun payPortion(part: StepValue, input: StepValue, call: StepCall): Step? {\n" ++
+  "        val values = input.arguments(TOKEN_RECIPIENT_AMOUNT) ?: return null\n" ++
+  s!"        if (values[{portionIndex.getD 99}].peekWord() > BPS_DENOMINATOR) return reverts(part, \"pays more than 100% of the router's balance\")\n" ++
+  s!"        return {ctorText payPortionEffect payPortionArgs}\n    }"
 
 def simpleText (name layout : String) (e : Effect) (args : List Arg) : String :=
   s!"    private fun {name}(part: StepValue, input: StepValue, call: StepCall): Step? \{\n" ++
@@ -722,13 +761,16 @@ def transcribed : List (String × Option String × String) :=
    (kt, none, layoutText "PERMIT2_TRANSFER" permit2TransferLayout), (kt, none, layoutText "PERMIT2_BATCH" permit2BatchLayout),
    (kt, none, layoutText "PERMIT2_SINGLE" permit2SingleLayout),
    (kt, none, layoutText "PERMIT2_TRANSFER_BATCH" permit2TransferBatchLayout),
-   (kt, none, layoutText "TOKEN_RECIPIENT_AMOUNT" tokenRecipientAmount), (kt, none, layoutText "RECIPIENT_AMOUNT" recipientAmount),
+   (kt, none, layoutText "TOKEN_RECIPIENT_AMOUNT" tokenRecipientAmount),
+   (kt, none, layoutText "TOKEN_RECIPIENT_MINIMUM" tokenRecipientMinimum), (kt, none, layoutText "RECIPIENT_AMOUNT" recipientAmount),
+   (kt, none, s!"    private val MAX_UINT160: BigInteger = BigInteger.ONE.shiftLeft({permit2Bits}).subtract(BigInteger.ONE)"),
+   (effects, none, s!"internal val BPS_DENOMINATOR: BigInteger = BigInteger.valueOf({bps / 1000}_{pad3 (bps % 1000)})"),
    (kt, none, layoutText "BALANCE_CHECK" balanceCheckLayout),
    (kt, none, v3SwapText), (kt, none, v2SwapText),
    (kt, none, simpleText "permit2Transfer" "PERMIT2_TRANSFER" permit2TransferEffect permit2TransferArgs),
-   (kt, none, simpleText "sweep" "TOKEN_RECIPIENT_AMOUNT" sweepEffect sweepArgs),
+   (kt, none, simpleText "sweep" "TOKEN_RECIPIENT_MINIMUM" sweepEffect sweepArgs),
    (kt, none, simpleText "transfer" "TOKEN_RECIPIENT_AMOUNT" transferEffect transferArgs),
-   (kt, none, simpleText "payPortion" "TOKEN_RECIPIENT_AMOUNT" payPortionEffect payPortionArgs),
+   (kt, none, payPortionText),
    (kt, none, simpleText "wrapEth" "RECIPIENT_AMOUNT" wrapEthEffect wrapEthArgs),
    (kt, none, simpleText "unwrapWeth" "RECIPIENT_AMOUNT" unwrapWethEffect unwrapWethArgs),
    (kt, none, permitBatchText), (kt, none, permitSingleText), (kt, none, permitLineText),
