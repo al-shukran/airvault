@@ -38,7 +38,7 @@ Gradle. A push to master, a failed diff and an empty list run it. Nightly runs e
 | `compile` | the main and unit-test code of `:app`, `:lumio`, `:shared`, `:vault`, `:vault-gate` and every pure JVM module with a `src/test` set | `ci.yml` |
 | `unit` | every unit test with `--fail-fast` (it fails first when `app`, `lumio`, `shared`, `vault` or `vault-gate` has no `src/test` folder with a `*Test.kt` file, which Gradle would pass as NO-SOURCE), except the pixel tests of `:app` and `:lumio` (`-PskipScreenshotTests` leaves out `*ScreenshotTest`) and the fuzz targets | `ci.yml`; nightly `build` on the schedule |
 | `fuzz` | the Jazzer seed replays, `app.lensly.fuzz.*`, with `-PfuzzLane` in their own JVM | `ci.yml` |
-| `lint` | `lintReportDebug` of the main sources of `:app`, `:lumio`, `:shared`, `:vault` and `:vault-gate` | nightly `build` |
+| `lint` | `lintReportDebug` of the main sources of `:app`, `:lumio`, `:shared`, `:vault`, `:vault-gate` and `:lumio-gate` | nightly `build` |
 | `apk` | the Lumio debug APK, `:lumio:assembleDebug` | nightly `build` |
 | `android-tests` | androidTest and benchmark compile of `:app` and `:lumio` | nightly `build` |
 

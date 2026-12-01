@@ -7,6 +7,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import app.lensly.app.GateBiometric
 import app.lensly.app.VaultGate
 import app.lensly.app.testVaultGate
 import app.lensly.core.vault.BiometricCrypto
@@ -75,11 +76,12 @@ class UnlockBiometricTest {
     }
 
     private fun showUnlockPage(biometricUnlock: BiometricUnlock? = unlock) {
+        val gateBiometric = biometricUnlock?.let { GateBiometric(it) }
         compose.setContent {
             nav = rememberNavController()
             NavHost(navController = nav, startDestination = LenslyRoute.CAMERA) {
                 composable(LenslyRoute.CAMERA) {}
-                hiddenArea(nav, gate, home = HOME, appName = "Test", biometric = biometricUnlock) { composable(HOME) {} }
+                hiddenArea(nav, gate, home = HOME, appName = "Test", biometric = gateBiometric) { composable(HOME) {} }
             }
         }
         compose.runOnUiThread { nav.navigate(LenslyRoute.HIDDEN) { launchSingleTop = true } }

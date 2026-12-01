@@ -8,7 +8,7 @@ The category is one of `feature`, `bugfix`, or `improvement`. The release script
 
 Write one paragraph of user-facing prose, at least 12 characters, on one line. Say what a reader deciding whether to upgrade will notice, not what moved between files. A production-code change with no user-visible effect carries exactly `No user-facing change.` instead, which satisfies the check and is left out of the release. Never edit a `CHANGELOG-*.md` file by hand on a normal pull request; only the release script writes them.
 
-A change that affects both apps needs one fragment in each app directory. A change owned by one app needs only that app's fragment. Lensly owns `app/` and `chains/*/signer/`; Lumio owns `lumio/` and `chains/*/wallet/`; shared code under `shared/`, `vault/`, `vault-gate/`, `core/`, `abi/` and `chains/*/common/` can affect either or both.
+A change that affects both apps needs one fragment in each app directory. A change owned by one app needs only that app's fragment. Lensly owns `app/` and `chains/*/signer/`; Lumio owns `lumio/`, `lumio-gate/` and `chains/*/wallet/`; shared code under `shared/`, `vault/`, `vault-gate/`, `core/`, `abi/` and `chains/*/common/` can affect either or both.
 
 This follows the same practice Clio uses: one file per change, the `Added`, `Fixed`, `Changed` headings from `Keep a Changelog`, and a descriptive slug. The 8-character and 12-character minimums and the one-line rule are enforced by `scripts/changelog_fragments.py`.
 

@@ -3,7 +3,6 @@ package app.lumio
 import app.lensly.app.EntryGestureHolder
 import app.lensly.app.EntryGestureStore
 import app.lensly.app.VaultGate
-import app.lensly.app.testVaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.FailureCapResult
 import app.lensly.core.vault.FailureDelay
@@ -19,6 +18,7 @@ import app.lumio.data.config.AutoLock
 import app.lumio.data.config.LockSettings
 import app.lumio.data.config.LockSettingsStore
 import app.lumio.data.db.LumioDatabase
+import app.lumio.gate.LumioGate
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -59,7 +59,8 @@ class LumioResetTest {
             eraseAfterVaultErase(gate, closeDatabase, lumioDatabaseFile(layout), receiveShares, LockSettingsStore.open(context), gestures)
         })
     }
-    private val gate: VaultGate by lazy { testVaultGate(vault) }
+    private val lumioGate by lazy { LumioGate(vault) }
+    private val gate: VaultGate get() = lumioGate.gate
     private val gestures by lazy { EntryGestureHolder(EntryGestureStore.open(context)) }
 
     @Test
@@ -135,7 +136,7 @@ class LumioResetTest {
         assertTrue(databaseFile.isFile)
 
         // The caller closes the database first, as LumioApp does.
-        eraseLumioStores(gate, vault, databaseFile, receiveShares, lock)
+        eraseLumioStores(lumioGate, databaseFile, receiveShares, lock)
 
         assertNull(gate.openSession())
         assertFalse(vault.exists())
@@ -160,7 +161,7 @@ class LumioResetTest {
         layout.wallets.setWritable(false)
         try {
             assumeFalse(layout.wallets.canWrite())
-            assertFailsWith<VaultException> { eraseLumioStores(gate, vault, databaseFile, receiveShares, lock) }
+            assertFailsWith<VaultException> { eraseLumioStores(lumioGate, databaseFile, receiveShares, lock) }
         } finally {
             layout.wallets.setWritable(true)
         }

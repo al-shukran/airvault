@@ -24,9 +24,9 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import androidx.navigation.navigation
+import app.lensly.app.GateBiometric
 import app.lensly.app.VaultGate
 import app.lensly.core.vault.BiometricOutcome
-import app.lensly.core.vault.BiometricUnlock
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.PasswordForm
 import app.lensly.core.vault.PasswordPolicy
@@ -136,7 +136,7 @@ fun NavGraphBuilder.hiddenArea(
     appName: String,
     warmUp: (Context) -> Unit = {},
     newVault: String = GateRoutes.CREATE_PASSWORD,
-    biometric: BiometricUnlock? = null,
+    biometric: GateBiometric? = null,
     gateLook: GateLook = CoverGateLook,
     content: NavGraphBuilder.() -> Unit,
 ) {
@@ -328,7 +328,7 @@ private fun UnlockRoute(
     gate: VaultGate,
     home: String,
     warmUp: (Context) -> Unit,
-    biometric: BiometricUnlock?,
+    biometric: GateBiometric?,
     gateLook: GateLook,
 ) {
     val scope = rememberCoroutineScope()
@@ -361,7 +361,7 @@ private fun UnlockRoute(
             try {
                 launch(Dispatchers.IO) { runCatching { warmUp(context) } }
                 val epoch = gate.unlockEpoch()
-                when (val outcome = biometric.unlock(gate.vault)) {
+                when (val outcome = biometric.unlock.unlock(gate.vault)) {
                     is BiometricOutcome.Unlocked -> {
                         val kept = withContext(Dispatchers.IO + NonCancellable) { gate.adopt(outcome.session, epoch) }
                         if (kept) navController.openHidden(home)
