@@ -18,7 +18,11 @@ private const val BULKER = "0xa397a8c2086c554b531c02e29f3291c9704b00c7"
 private const val BULKER_SELECTOR = "0x555029a6"
 private const val BULKER_SIGNATURE = "invoke(bytes32[],bytes[])"
 private const val FUZZ_ROUNDS = 2000
+private const val COLLATERAL_REFUSED =
+    "Compound V3 refuses this call: it asks for the maximum of a collateral token, which the market allows only for its base token"
 private const val WORD = 32
+private const val CUSDC_V3 = "0xc3d688b66703497daa19211eedff47f25384cdc3"
+private const val CWETH_V3 = "0xa17581a9e3356d9a858b789d68b4d866e593ae94"
 
 /** The arguments of `invoke(bytes32[],bytes[])`, in the order the approved entry names them. */
 private val BULKER_PARAMS = listOf(WhitelistParam("actions", "bytes32[]"), WhitelistParam("data", "bytes[]"))
@@ -214,5 +218,42 @@ class BulkerStepsTest {
 
         assertEquals(listOf("Bulker action ACTION_SUPPLY_NATIVE_TOKEN could not be read: raw input 0x$data"), steps.lines)
         assertEquals(listOf("Lensly cannot read bulker action ACTION_SUPPLY_NATIVE_TOKEN. Its raw input is under Details."), steps.warnings)
+    }
+
+    /** The steps of a bulker call of [actions], each a name and its data, signed by [SIGNER]. */
+    private fun bulker(vararg actions: Pair<String, String>): ShownSteps {
+        val params = listOf(
+            DecodedParam(BULKER_PARAMS[0], AbiValue.Items(actions.map { AbiValue.Word(wordOf(it.first)) })),
+            DecodedParam(BULKER_PARAMS[1], AbiValue.Items(actions.map { AbiValue.Dynamic(it.second) })),
+        )
+        return CallSteps.describe(STEP_REGISTRY, 1, BULKER, BULKER_SELECTOR, BULKER_SIGNATURE, SIGNER, BigInteger.ZERO, params)
+    }
+
+    private fun word(address: String) = address.removePrefix("0x").padStart(WORD * 2, '0')
+
+    private fun wordOf(action: String) = action.toByteArray(Charsets.US_ASCII).copyOf(WORD).toHex()
+
+    @Test
+    fun aBulkerSupplyOfTheMaximumBaseAmountRepaysTheWholeDebt() {
+        // Comet reads 2^256 - 1 of the base token as the borrow balance of the account it supplies to (:741-745).
+        val steps = bulker("ACTION_SUPPLY_ASSET" to word(CUSDC_V3) + word(SIGNER) + word(USDC) + "ff".repeat(WORD))
+
+        assertEquals(listOf("Supply enough USDC to repay the whole debt to Compound V3 (cUSDCv3) for you"), steps.lines)
+        assertEquals(emptyList(), steps.warnings)
+        assertTrue(steps.described)
+    }
+
+    @Test
+    fun aBulkerActionOfTheMaximumCollateralAmountShowsTheWholeCallAsRefused() {
+        // Comet reverts on 2^256 - 1 of a collateral token (`safe128`, :747 and :969), and the bulker with it, whatever the other actions.
+        val withdrawEth = "ACTION_WITHDRAW_NATIVE_TOKEN" to word(CWETH_V3) + word(SIGNER) + word("0x01")
+        listOf("ACTION_SUPPLY_ASSET", "ACTION_WITHDRAW_ASSET").forEach { action ->
+            val maximum = action to word(CUSDC_V3) + word(SIGNER) + word(WETH) + "ff".repeat(WORD)
+            listOf(bulker(maximum), bulker(withdrawEth, maximum)).forEach { steps ->
+                assertEquals(emptyList(), steps.lines, action)
+                assertEquals(listOf(COLLATERAL_REFUSED), steps.warnings, action)
+                assertTrue(!steps.described, action)
+            }
+        }
     }
 }

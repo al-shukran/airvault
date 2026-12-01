@@ -9,11 +9,11 @@ by an `Exemption` or a `Default`. This file proves that choice equal to the cont
 
 - `every_call_chooses_the_contracts_effect`: for any chain id, any contract address and any selector, the describer reads the call
   exactly when a candidate entry approves it and the contract runs it (`spec`), with the contract's signature, builds the line `spec`
-  names, and fills each part with the value the contract uses in that role, except the gap below.
+  names, and fills each part with the value the contract uses in that role. That includes what an amount of 2^256 - 1 means: a
+  Compound V3 supply of it repays the whole debt of the base token and a withdrawal takes the whole base balance, and for collateral
+  the market reverts, which the describer shows as refused (`refusedMaximum`, pinned below).
 - `the_describer_reads_only_the_rate_mode_the_pool_runs`: the Aave rate mode the describer names (`VARIABLE_RATE`, the only wording of
   `RATE`) is the one mode the pool runs; `refusedRate`, pinned below, shows a borrow or repayment at any other mode as refused.
-- `a_compound_supply_of_all_is_read_as_its_amount` (#2352): Compound V3 `supply` and `supplyTo` of 2^256 - 1 of the base token repay
-  the account's whole debt, and the describer shows the amount as it is.
 
 `spec` models each contract at a pinned commit, and it is TRUSTED as that model (FS-660 Trusted Base): Aave V3 aave-dao/aave-v3-origin
 8305565ae342f1773c42cd2e4593f175fe5968a0 (`src/contracts/protocol/pool/Pool.sol`, `src/contracts/protocol/libraries/logic/
@@ -180,23 +180,15 @@ def agree : Option Known → Option Spec → Bool
   | some k, some s => k.choice s.params == s.choice
   | _, _ => false
 
-/-- The two sides agree on everything but the roles `rs`. -/
-def agreeBut (rs : List String) : Option Known → Option Spec → Bool
-  | some k, some s =>
-    let keep := fun (u : String × String) => !rs.contains u.1
-    k.signature == s.signature && k.kind == s.kind && ((k.choice s.params).uses.filter keep) == s.uses.filter keep
-  | _, _ => false
-
-/-- The contract's name of the value of role `r`. -/
-def roleOf (r : String) : Option Known → Option Spec → Option String × Option String
-  | some k, some s => ((k.choice s.params).uses.lookup r, s.uses.lookup r)
-  | _, _ => (none, none)
-
 /-! ## The contracts -/
 
-/-- The meaning of an amount of 2^256 - 1 in a Compound V3 supply: the account's whole debt of the base token (`supplyInternal`, :742-744;
-collateral reverts in `safe128`). -/
-def cometSupplyAll : String := "the borrow balance of the account it supplies to, for the base token"
+/-- The meaning of an amount of 2^256 - 1 in a Compound V3 supply: the borrow balance of the account it supplies to, for the base token
+(`supplyInternal`, :742-744), and a revert for collateral (`safe128(amount)`, :747). -/
+def cometSupplyAll : String := "the borrow balance of the account it supplies to for the base token, and a revert for collateral"
+
+/-- The meaning of an amount of 2^256 - 1 in a Compound V3 withdrawal: the whole balance of the account it withdraws from, for the base
+token (`withdrawInternal`, :963-966), and a revert for collateral (`safe128(amount)`, :969). -/
+def cometWithdrawAll : String := "the whole balance for the base token, and a revert for collateral"
 
 /-- The meaning of an owner in Lido's queue (`requestWithdrawals`, :130): `_owner`, or the caller when it is the zero address. -/
 def queueOwner : String := "_owner, or msg.sender when _owner is the zero address"
@@ -306,13 +298,13 @@ def gatewayBorrow : Spec := ⟨"borrowETH", [("unnamed", address), ("amount", ui
 def cometSupply : Spec := ⟨"supply", [("asset", address), ("amount", uint256)], "Supply",
   [("amount", "amount"), ("amount token", "asset"), ("at max", cometSupplyAll), ("collateral unless base", "asset")]⟩
 
-/-- `withdraw` (:930-932): withdraws from the caller to the caller; 2^256 - 1 is the whole base balance (:964-966). -/
+/-- `withdraw` (:930-932): withdraws from the caller to the caller. -/
 def cometWithdraw : Spec := ⟨"withdraw", [("asset", address), ("amount", uint256)], "Withdraw",
-  [("amount", "amount"), ("amount token", "asset"), ("at max", "all"), ("collateral unless base", "asset")]⟩
+  [("amount", "amount"), ("amount token", "asset"), ("at max", cometWithdrawAll), ("collateral unless base", "asset")]⟩
 
 /-- `withdrawTo` (:940-942): withdraws from the caller to `to`. -/
 def cometWithdrawTo : Spec := ⟨"withdrawTo", [("to", address), ("asset", address), ("amount", uint256)], "Withdraw",
-  [("pays: withdraws to", "to"), ("amount", "amount"), ("amount token", "asset"), ("at max", "all"),
+  [("pays: withdraws to", "to"), ("amount", "amount"), ("amount token", "asset"), ("at max", cometWithdrawAll),
    ("collateral unless base", "asset"), ("to", "to")]⟩
 
 /-- `supplyTo` (:718-720): supplies from the caller to `dst`. -/
@@ -323,8 +315,9 @@ def cometSupplyTo : Spec := ⟨"supplyTo", [("dst", address), ("asset", address)
 /-- `withdrawFrom` (:951-953): withdraws from `src`, which must allow the caller, to `to`. -/
 def cometWithdrawFrom : Spec := ⟨"withdrawFrom", [("src", address), ("to", address), ("asset", address), ("amount", uint256)],
   "Withdraw",
-  [("pays: withdraws from", "src"), ("pays: withdraws to", "to"), ("amount", "amount"), ("amount token", "asset"), ("at max", "all"),
-   ("collateral unless base", "asset"), ("of", "src"), ("of unshown when it is", "msg.sender"), ("to", "to")]⟩
+  [("pays: withdraws from", "src"), ("pays: withdraws to", "to"), ("amount", "amount"), ("amount token", "asset"),
+   ("at max", cometWithdrawAll), ("collateral unless base", "asset"), ("of", "src"), ("of unshown when it is", "msg.sender"),
+   ("to", "to")]⟩
 
 /-! ### Lido (lidofinance/core 2bd53229) -/
 
@@ -492,28 +485,33 @@ def aaveGateway : List (String × Known) :=
      [("gateway exempt", .idx 0), ("pays: sends the borrowed ETH to", .caller), ("amount", .arg 1), ("amount token", .native),
       ("at max", .means "the amount"), ("referral", .arg 2)]⟩)]
 
+/-- What `amountOrRepayAll` and `refusedMaximum` make of 2^256 - 1 in a Compound supply, and `amountOrAll` and `refusedMaximum` in a
+Compound withdrawal: the base token's debt or balance, and a refusal for any other token. -/
+def repaysAllOrRefused : String := "the borrow balance of the account it supplies to for the base token, and a revert for collateral"
+def allOrRefused : String := "the whole balance for the base token, and a revert for collateral"
+
 /-- `compound(market)`: every market's supply and withdrawal. -/
 def compound : List (String × Known) :=
   [("0xf2b9fdb8", ⟨"supply(address,uint256)", "Supply", [("asset", .arg 0)],
-     [("amount", .arg 1), ("amount token", .bound "asset"), ("at max", .means "the amount"),
+     [("amount", .arg 1), ("amount token", .bound "asset"), ("at max", .means repaysAllOrRefused),
       ("collateral unless base", .bound "asset")]⟩),
    ("0xf3fef3a3", ⟨"withdraw(address,uint256)", "Withdraw", [("asset", .arg 0)],
-     [("amount", .arg 1), ("amount token", .bound "asset"), ("at max", .means "all"), ("collateral unless base", .bound "asset")]⟩)]
+     [("amount", .arg 1), ("amount token", .bound "asset"), ("at max", .means allOrRefused), ("collateral unless base", .bound "asset")]⟩)]
 
 /-- `compoundWithdrawTo(market)`: the withdrawal to another account, on Ethereum. -/
 def compoundWithdrawTo : List (String × Known) :=
   [("0xc3b35a7e", ⟨"withdrawTo(address,address,uint256)", "Withdraw", [("to", .arg 0), ("asset", .arg 1)],
-     [("pays: withdraws to", .bound "to"), ("amount", .arg 2), ("amount token", .bound "asset"), ("at max", .means "all"),
+     [("pays: withdraws to", .bound "to"), ("amount", .arg 2), ("amount token", .bound "asset"), ("at max", .means allOrRefused),
       ("collateral unless base", .bound "asset"), ("to", .bound "to")]⟩)]
 
 /-- `compoundAccounts(market)`: the supply to and the withdrawal from another account, on Ethereum. -/
 def compoundAccounts : List (String × Known) :=
   [("0x4232cd63", ⟨"supplyTo(address,address,uint256)", "Supply", [("dst", .arg 0), ("asset", .arg 1)],
-     [("pays: supplies to", .bound "dst"), ("amount", .arg 2), ("amount token", .bound "asset"), ("at max", .means "the amount"),
+     [("pays: supplies to", .bound "dst"), ("amount", .arg 2), ("amount token", .bound "asset"), ("at max", .means repaysAllOrRefused),
       ("collateral unless base", .bound "asset"), ("for", .bound "dst"), ("for unshown when it is", .caller)]⟩),
    ("0x26441318", ⟨"withdrawFrom(address,address,address,uint256)", "Withdraw", [("src", .arg 0), ("to", .arg 1), ("asset", .arg 2)],
      [("pays: withdraws from", .bound "src"), ("pays: withdraws to", .bound "to"), ("amount", .arg 3), ("amount token", .bound "asset"),
-      ("at max", .means "all"), ("collateral unless base", .bound "asset"), ("of", .bound "src"), ("of unshown when it is", .caller),
+      ("at max", .means allOrRefused), ("collateral unless base", .bound "asset"), ("of", .bound "src"), ("of unshown when it is", .caller),
       ("to", .bound "to")]⟩)]
 
 /-- `LIDO`: staking. -/
@@ -608,19 +606,6 @@ def model (k : Nat × String) (selector : String) : Option Known := (puts.revers
 
 /-! ## The theorems -/
 
-def cUsdc : Nat × String := (1, "0xc3d688b66703497daa19211eedff47f25384cdc3")
-def cWeth : Nat × String := (1, "0xa17581a9e3356d9a858b789d68b4d866e593ae94")
-
-/-- The Compound V3 supplies the candidate entries approve: `supply` on every market, and `supplyTo` on cUSDCv3. -/
-def supplyGaps : List ((Nat × String) × String) :=
-  [(cUsdc, "0xf2b9fdb8"), (cWeth, "0xf2b9fdb8"), ((10, "0x2e44e174f7d53f0212823acc11c01a11d58c5bcb"), "0xf2b9fdb8"),
-   ((137, "0xf25212e676d1f7f89cd72ffee66158f541246445"), "0xf2b9fdb8"),
-   ((8453, "0xb125e6687d4313864e53df431d5425969c15eb2f"), "0xf2b9fdb8"),
-   ((42161, "0x9c4ec768c28520b50860ea7a15bd7213a9ff58bf"), "0xf2b9fdb8"), (cUsdc, "0x4232cd63")]
-
-/-- The calls `every_call_chooses_the_contracts_effect` leaves to the gap theorem. -/
-def gaps : List ((Nat × String) × String) := supplyGaps
-
 /-- Every (network and address, selector) either side reads. -/
 def specPairs : List ((Nat × String) × String) := specCalls.flatMap fun (k, cs) => cs.map fun (s, _) => (k, s)
 def modelPairs : List ((Nat × String) × String) := puts.flatMap fun (k, ms) => ms.map fun (s, _) => (k, s)
@@ -664,27 +649,18 @@ theorem spec_off_table (k : Nat × String) (s : String) (h : (k, s) ∉ specPair
 
 set_option maxRecDepth 8192 in
 theorem every_listed_call_chooses_the_contracts_effect :
-    ∀ p ∈ specPairs ++ modelPairs, gaps.contains p = false → agree (model p.1 p.2) (spec p.1 p.2) = true := by
+    ∀ p ∈ specPairs ++ modelPairs, agree (model p.1 p.2) (spec p.1 p.2) = true := by
   decide
 
 /-- For any network, contract address and selector, the describer reads the call exactly when a candidate entry approves it, and then
-with the contract's signature, line and value for each role, except the gap the theorem below states. -/
-theorem every_call_chooses_the_contracts_effect :
-    ∀ k s, gaps.contains (k, s) = false → agree (model k s) (spec k s) = true := by
-  intro k s hg
+with the contract's signature, line and value for each role. -/
+theorem every_call_chooses_the_contracts_effect : ∀ k s, agree (model k s) (spec k s) = true := by
+  intro k s
   by_cases h : (k, s) ∈ specPairs ++ modelPairs
-  · exact every_listed_call_chooses_the_contracts_effect (k, s) h hg
+  · exact every_listed_call_chooses_the_contracts_effect (k, s) h
   · rw [model_off_table k s (fun hm => h (List.mem_append_right _ hm)),
       spec_off_table k s (fun hs => h (List.mem_append_left _ hs))]
     rfl
-
-set_option maxRecDepth 8192 in
-/-- #2352: a Compound V3 supply of 2^256 - 1 of the base token repays the account's whole debt, and the describer shows the amount as
-it is. Every other part of the choice is the market's. -/
-theorem a_compound_supply_of_all_is_read_as_its_amount :
-    ∀ p ∈ supplyGaps, agreeBut ["at max"] (model p.1 p.2) (spec p.1 p.2) = true ∧
-      roleOf "at max" (model p.1 p.2) (spec p.1 p.2) = (some "the amount", some cometSupplyAll) := by
-  decide
 
 /-- The Aave rate mode the describer names, the only one `RATE` holds and `refusedRate` lets through, is the one the pool runs. -/
 theorem the_describer_reads_only_the_rate_mode_the_pool_runs : variableRate = poolRateMode := rfl
@@ -838,9 +814,21 @@ def amt (k : Known) : String :=
   | some .native, some (.means "all") => "nativeOrAll(c, " ++ a ++ ")"
   | some .native, some (.means "the amount") => "shown(" ++ a ++ ", Display.Native(c))"
   | some .wrapped, some (.means "the amount") => "shown(" ++ a ++ ", Display.Wrapped(c))"
-  | some t, some (.means "all") => "amountOrAll(c, " ++ a ++ ", " ++ t.kt ++ ")"
-  | some t, some (.means "the amount") => "shown(" ++ a ++ ", Display.Amount(c, " ++ t.kt ++ "))"
+  | some t, some (.means m) =>
+    if m == "all" || m == allOrRefused then "amountOrAll(c, " ++ a ++ ", " ++ t.kt ++ ")"
+    else if m == repaysAllOrRefused then "amountOrRepayAll(c, " ++ a ++ ", " ++ t.kt ++ ")"
+    else if m == "the amount" then "shown(" ++ a ++ ", Display.Amount(c, " ++ t.kt ++ "))"
+    else "?"
   | _, _ => "?"
+
+/-- The refusal a Compound line starts with when 2^256 - 1 of collateral makes the market revert: `refusedMaximum(…) ?: `. -/
+def refused (k : Known) : String :=
+  match k.uses.lookup "at max" with
+  | some (.means m) =>
+    if m == allOrRefused || m == repaysAllOrRefused then
+      "refusedMaximum(market, " ++ r k "amount token" ++ ", " ++ r k "amount" ++ ") ?: "
+    else ""
+  | _ => ""
 
 /-- The repayment amount of `repayETH`, written out: all the ETH owed at 2^256 - 1, and otherwise up to the amount. -/
 def repayEthAmount (k : Known) : List String :=
@@ -977,14 +965,14 @@ def body (selector : String) (k : Known) : List String :=
      "            }"]
   | "0xf2b9fdb8" =>
     ["            " ++ bd k "asset",
-     "            line {",
+     "            " ++ refused k ++ "line {",
      "                text(\"" ++ k.kind ++ " \")",
      "                " ++ amt k,
      collateralText k " as collateral" "to" ++ "\")",
      "            }"]
   | "0xf3fef3a3" =>
     ["            " ++ bd k "asset",
-     "            line {",
+     "            " ++ refused k ++ "line {",
      "                text(\"" ++ k.kind ++ " \")",
      "                " ++ amt k,
      collateralText k " collateral" "from" ++ "\")",
@@ -992,7 +980,7 @@ def body (selector : String) (k : Known) : List String :=
   | "0xc3b35a7e" =>
     ["            " ++ bd k "to",
      "            " ++ bd k "asset",
-     "            c.steps(WITHDRAWS_TO to " ++ r k "pays: withdraws to" ++ ".peekAddress()) {",
+     "            " ++ refused k ++ "c.steps(WITHDRAWS_TO to " ++ r k "pays: withdraws to" ++ ".peekAddress()) {",
      "                text(\"" ++ k.kind ++ " \")",
      "                " ++ amt k,
      collateralText k " collateral" "from" ++ " to \")",
@@ -1001,7 +989,7 @@ def body (selector : String) (k : Known) : List String :=
   | "0x4232cd63" =>
     ["            " ++ bd k "dst",
      "            " ++ bd k "asset",
-     "            c.steps(SUPPLIES_TO to " ++ r k "pays: supplies to" ++ ".peekAddress()) {",
+     "            " ++ refused k ++ "c.steps(SUPPLIES_TO to " ++ r k "pays: supplies to" ++ ".peekAddress()) {",
      "                text(\"" ++ k.kind ++ " \")",
      "                " ++ amt k,
      collateralText k " as collateral" "to" ++ "\")",
@@ -1016,7 +1004,7 @@ def body (selector : String) (k : Known) : List String :=
     ["            " ++ bd k "src",
      "            " ++ bd k "to",
      "            " ++ bd k "asset",
-     "            c.steps(\"withdraws from\" to " ++ r k "pays: withdraws from" ++ ".peekAddress(), WITHDRAWS_TO to " ++
+     "            " ++ refused k ++ "c.steps(\"withdraws from\" to " ++ r k "pays: withdraws from" ++ ".peekAddress(), WITHDRAWS_TO to " ++
        r k "pays: withdraws to" ++ ".peekAddress()) {",
      "                text(\"" ++ k.kind ++ " \")",
      "                " ++ amt k,
@@ -1189,6 +1177,31 @@ def rateKonstText : String := lines [
   "    private val VARIABLE_RATE: BigInteger = BigInteger.valueOf(" ++ toString variableRate ++ ")",
   "    private val RATE = Display.Choice(mapOf(VARIABLE_RATE to \"a variable rate\"))"]
 
+/-- The supply amount `repaysAllOrRefused` names: 2^256 - 1 reads as the whole debt (`WHOLE_DEBT`), and `refusedMaximum` has already
+refused it for collateral. -/
+def amountOrRepayAllText : String := lines [
+  "    private fun Step.Line.Builder.amountOrRepayAll(c: StepCall, amount: StepValue, token: StepValue) {",
+  "        if (amount.peekWord() == ContractCall.MAX_UINT256) {",
+  "            text(\"enough \")",
+  "            shown(token, Display.Symbol(c))",
+  "            text(\" to repay \")",
+  "            shown(amount, WHOLE_DEBT)",
+  "        } else {",
+  "            shown(amount, Display.Amount(c, token))",
+  "        }",
+  "    }"]
+
+def wholeDebtText : String := "    internal val WHOLE_DEBT = Display.Choice(mapOf(ContractCall.MAX_UINT256 to \"the whole debt\"))"
+
+/-- The refusal of 2^256 - 1 of any token but the market's base token, which every Compound line starts with. -/
+def refusedMaximumText : String := lines [
+  "    internal fun refusedMaximum(market: CompoundMarket, asset: StepValue, amount: StepValue): Step? =",
+  "        if (amount.peekWord() == ContractCall.MAX_UINT256 && asset.peekAddress() != market.base) {",
+  "            Step.Unread(listOf(COLLATERAL_MAXIMUM_REFUSED))",
+  "        } else {",
+  "            null",
+  "        }"]
+
 def collateralFunText : String := lines [
   "    private fun collateral(market: CompoundMarket, asset: StepValue, words: String): String =",
   "        if (asset.peekAddress() == market.base) \"\" else words"]
@@ -1206,7 +1219,8 @@ def transcribed : List String :=
      compoundAccountsMarket.2 ++ "\"",
    konstText "LIDO_CONTRACT" lidoContract, konstText "LIDO_WSTETH" lidoWsteth, konstText "LIDO_QUEUE" lidoQueue] ++
   tables.map Table.text ++
-  [byContractText, describeText, amountOrAllText, nativeOrAllText, referralText, refusedRateText, collateralFunText]
+  [byContractText, describeText, amountOrAllText, nativeOrAllText, referralText, refusedRateText, collateralFunText,
+   amountOrRepayAllText, wholeDebtText, refusedMaximumText]
 
 /-! ## Self-checks of the rendering -/
 
