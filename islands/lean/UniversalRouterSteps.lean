@@ -1,0 +1,746 @@
+/-!
+# FS-660 properties 2 and 3: the effect the Universal Router describer chooses for each command
+
+`UniversalRouterSteps` (`chains/evm/signer/src/main/kotlin/app/lensly/core/registry/UniversalRouterSteps.kt`) reads each command
+of an `execute(bytes,bytes[],uint256)` call on an approved Universal Router deployment. For each command type it chooses the ABI
+layout it decodes the command's input with, and the effect or line it builds: a `RouterEffect`, an approval line or a balance
+check, and which decoded value fills each field of it. This file proves that choice equal to the router's own, for every command
+type and both approved deployments:
+
+- `every_command_chooses_the_routers_effect`: for each deployment and each of the 64 command types, the describer reads the
+  command exactly when the router runs it and Lensly reads it (`spec`), with the ABI types the router decodes, the effect or line
+  `spec` names, and each field filled by the value the router uses for it. The single exception is SWEEP (0x04): the router reads
+  its minimum as a `uint160` and the describer as a `uint256` (#2324), which `sweep_minimum_is_read_wider` records.
+- `the_allow_revert_note_is_the_routers`: the commands whose step says the batch still runs when they fail are exactly those the
+  router may answer with success = false for.
+- `the_deployments_are_the_approved_ones` and `the_command_byte_is_read_as_the_router_reads_it`: the dialect of each approved
+  address, the command mask 0x3f and the allow-revert flag 0x80. Each step shows the command type, masked as the router masks it;
+  the bits above the mask are left unshown with an exemption, since the router reads only the allow-revert flag among them.
+
+`spec` is a model of the router contracts, written from their source at the commits FS-660 pins: Uniswap/universal-router
+b122a8d2a5d5cdd616252e62cc5c112cb99b432d (V2, `contracts/base/Dispatcher.sol` `dispatch`, `contracts/libraries/Commands.sol`,
+`contracts/UniversalRouter.sol` `successRequired`) and 95f11c086593f5c45a6c0bf2fd22ae8e8b6ba764 (V1.2, the same files), and
+Uniswap/permit2 `src/interfaces/IAllowanceTransfer.sol` (`PermitDetails`, `PermitSingle`, `PermitBatch`,
+`AllowanceTransferDetails`). It is TRUSTED as that model (FS-660 Trusted Base): each entry cites the lines it models. A field of
+an effect means what the KDoc of that `RouterEffect` class says, and `spec` names the router's value with that meaning.
+
+`model` is the describer, transcribed. The last command of this file renders the Kotlin of every transcribed piece from `model`
+(the command `when`, each helper, each layout, each `RouterEffect` constructor) and fails unless the Kotlin source contains each
+piece exactly once outside comments, inside the declaration it transcribes (`pinCheck`, #2328), so a change on either side fails
+the check, and a stray copy in a comment or in another declaration does not satisfy it. Every index into the decoded values in the pinned Kotlin is rendered
+from `model`; the text around it is copied.
+
+Trusted base, not proved here: the Kotlin semantics of `when` on an `Int`, of `and`, of a positional constructor call and of
+destructuring (`val (a, b) = list` binds `list[0]`, `list[1]`); `StepValue.arguments` and `items`, which give the decoded values
+of a layout and of a tuple or array in ABI order (FS-656).
+
+Check, from `islands/`: `lean lean/UniversalRouterSteps.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release).
+-/
+
+set_option warningAsError true
+
+/-! ## ABI layouts and paths into them -/
+
+/-- An ABI type, with the name the contract gives each part of a tuple. -/
+inductive Abi where
+  | leaf (type : String)
+  | tuple (parts : List (String × Abi))
+  | array (item : Abi)
+
+/-- The canonical ABI type of a layout (`(address,uint160)[]`). -/
+def Abi.type : Abi → String
+  | .leaf t => t
+  | .tuple ps => "(" ++ joinTypes ps ++ ")"
+  | .array a => a.type ++ "[]"
+where
+  joinTypes : List (String × Abi) → String
+    | [] => ""
+    | [(_, a)] => a.type
+    | (_, a) :: rest => a.type ++ "," ++ joinTypes rest
+
+/-- One step into a decoded value: part `n` of a tuple or of the argument list, or each item of an array. -/
+inductive Seg where
+  | at (n : Nat)
+  | each
+deriving DecidableEq
+
+/-- The contract's name of the value at `path` inside a value of type `a`, as a suffix (`.spender`, `[].token`). -/
+def Abi.nameAt : Abi → List Seg → Option String
+  | _, [] => some ""
+  | .tuple ps, .at n :: rest => match ps[n]? with
+    | some (name, a) => (a.nameAt rest).map (fun s => "." ++ name ++ s)
+    | none => none
+  | .array a, .each :: rest => (a.nameAt rest).map (fun s => "[]" ++ s)
+  | _, _ => none
+
+/-- The contract's name of the value at `path` in an argument list (`permitBatch.details[].token`). -/
+def nameIn (params : List (String × Abi)) : List Seg → Option String
+  | .at n :: rest => match params[n]? with
+    | some (name, a) => (a.nameAt rest).map (fun s => name ++ s)
+    | none => none
+  | _ => none
+
+def address : Abi := .leaf "address"
+def uint256 : Abi := .leaf "uint256"
+def uint160 : Abi := .leaf "uint160"
+def uint48 : Abi := .leaf "uint48"
+def boolean : Abi := .leaf "bool"
+def bytes : Abi := .leaf "bytes"
+
+/-! ## What a choice is -/
+
+/-- Where a field's value comes from: the command's type (its byte with the flags masked off, `commandType`), a fixed flag, or a
+decoded value at a path. -/
+inductive Src where
+  | command
+  | flag (b : Bool)
+  | value (path : List Seg)
+
+/-- The choice made for one command: the ABI type of each argument the input is decoded with, the effect or line built, and each
+of its fields with the name of the value that fills it. -/
+structure Choice where
+  layout : List String
+  kind : String
+  uses : List (String × String)
+deriving DecidableEq
+
+/-- The router's side: the layout it decodes, with its names, the effect, and the router's name for each field's value. -/
+structure Spec where
+  params : List (String × Abi)
+  kind : String
+  uses : List (String × String)
+
+def Spec.choice (s : Spec) : Choice := ⟨s.params.map (·.2.type), s.kind, s.uses⟩
+
+/-- The describer's side: the layout it decodes (its labels and types), the effect, and where each field's value comes from. -/
+structure Model where
+  layout : List (String × String)
+  kind : String
+  uses : List (String × Src)
+
+/-- The name of a source, read through the router's names for the layout. -/
+def Src.name (params : List (String × Abi)) : Src → String
+  | .command => "command type"
+  | .flag b => if b then "true" else "false"
+  | .value p => (nameIn params p).getD "?"
+
+def Model.choice (m : Model) (params : List (String × Abi)) : Choice :=
+  ⟨m.layout.map (·.2), m.kind, m.uses.map fun (r, s) => (r, s.name params)⟩
+
+/-- The two sides agree: both read the command, with the same choice, or neither does. -/
+def agree : Option Model → Option Spec → Bool
+  | none, none => true
+  | some m, some s => m.choice s.params == s.choice
+  | _, _ => false
+
+/-! ## The router: Dispatcher.sol `dispatch` -/
+
+inductive Dialect where
+  | v1_2
+  | v2
+deriving DecidableEq, Repr
+
+/-- `IAllowanceTransfer.PermitDetails`: (token, amount, expiration, nonce). -/
+def permitDetails : Abi := .tuple [("token", address), ("amount", uint160), ("expiration", uint48), ("nonce", uint48)]
+
+/-- The fields of an approval line, filled from a permit whose details are at `details` and whose spender is `spender`. -/
+def approvalUses (details spender : String) : List (String × String) :=
+  [("command", "command type"), ("spender", spender), ("token", details ++ ".token"), ("amount", details ++ ".amount"),
+   ("expiration", details ++ ".expiration")]
+
+/-- The router, command by command. Each layout is the one the cited lines decode (`calldataload` of word i is argument i; `toBytes(i)`
+and `toAddressArray(i)` read the dynamic argument i; `toLengthOffset(0)` the array at argument 0), and each field is filled by the
+value the cited call passes in that role. V2 lines are Dispatcher.sol at b122a8d2; V1.2 lines at 95f11c08. -/
+def spec (d : Dialect) : Nat → Option Spec
+  -- V3_SWAP_EXACT_IN, V2 :59-73, V1.2 :44-59: v3SwapExactInput(map(recipient), amountIn, amountOutMin, path, payer).
+  | 0x00 => some ⟨[("recipient", address), ("amountIn", uint256), ("amountOutMin", uint256), ("path", bytes), ("payerIsUser", boolean)],
+      "UniversalRouterV3Swap", [("command", "command type"), ("path", "path"), ("recipient", "recipient"), ("amount", "amountIn"),
+        ("limit", "amountOutMin"), ("exactIn", "true"), ("payerIsUser", "payerIsUser")]⟩
+  -- V3_SWAP_EXACT_OUT, V2 :74-88, V1.2 :60-75: v3SwapExactOutput(map(recipient), amountOut, amountInMax, path, payer).
+  | 0x01 => some ⟨[("recipient", address), ("amountOut", uint256), ("amountInMax", uint256), ("path", bytes), ("payerIsUser", boolean)],
+      "UniversalRouterV3Swap", [("command", "command type"), ("path", "path"), ("recipient", "recipient"), ("amount", "amountOut"),
+        ("limit", "amountInMax"), ("exactIn", "false"), ("payerIsUser", "payerIsUser")]⟩
+  -- PERMIT2_TRANSFER_FROM, V2 :89-98, V1.2 :76-86: permit2TransferFrom(token, msgSender(), map(recipient), amount), amount uint160.
+  | 0x02 => some ⟨[("token", address), ("recipient", address), ("amount", uint160)], "UniversalRouterPermit2Transfer",
+      [("command", "command type"), ("token", "token"), ("recipient", "recipient"), ("amount", "amount")]⟩
+  -- PERMIT2_PERMIT_BATCH, V2 :99-115, V1.2 :87-91: permit(msgSender(), permitBatch, data). One approval line per detail; the
+  -- details' nonces, the signature deadline and the signature are checked by Permit2; a batch of no details approves nothing.
+  | 0x03 => some ⟨[("permitBatch", .tuple [("details", .array permitDetails), ("spender", address), ("sigDeadline", uint256)]),
+        ("data", bytes)],
+      "permitLine", approvalUses "permitBatch.details[]" "permitBatch.spender" ++
+        [("nonce exempt", "permitBatch.details[].nonce"), ("signature deadline exempt", "permitBatch.sigDeadline"),
+         ("signature exempt", "data"), ("no details default", "permitBatch")]⟩
+  -- SWEEP, V2 :116-126, V1.2 :92-102: Payments.sweep(token, map(recipient), amountMin), amountMin declared uint160.
+  | 0x04 => some ⟨[("token", address), ("recipient", address), ("amountMin", uint160)], "UniversalRouterSweep",
+      [("command", "command type"), ("token", "token"), ("recipient", "recipient"), ("minimum", "amountMin")]⟩
+  -- TRANSFER, V2 :127-137, V1.2 :103-113: Payments.pay(token, map(recipient), value).
+  | 0x05 => some ⟨[("token", address), ("recipient", address), ("value", uint256)], "UniversalRouterTransfer",
+      [("command", "command type"), ("token", "token"), ("recipient", "recipient"), ("value", "value")]⟩
+  -- PAY_PORTION, V2 :138-148, V1.2 :114-124: Payments.payPortion(token, map(recipient), bips).
+  | 0x06 => some ⟨[("token", address), ("recipient", address), ("bips", uint256)], "UniversalRouterPayPortion",
+      [("command", "command type"), ("token", "token"), ("recipient", "recipient"), ("bips", "bips")]⟩
+  -- V2_SWAP_EXACT_IN, V2 :156-171, V1.2 :131-146: v2SwapExactInput(map(recipient), amountIn, amountOutMin, path, payer); the
+  -- path is an address[], each item a token in trade order.
+  | 0x08 => some ⟨[("recipient", address), ("amountIn", uint256), ("amountOutMin", uint256), ("path", .array address),
+        ("payerIsUser", boolean)],
+      "UniversalRouterV2Swap", [("command", "command type"), ("path", "path[]"), ("recipient", "recipient"), ("amount", "amountIn"),
+        ("limit", "amountOutMin"), ("exactIn", "true"), ("payerIsUser", "payerIsUser")]⟩
+  -- V2_SWAP_EXACT_OUT, V2 :172-186, V1.2 :147-162: v2SwapExactOutput(map(recipient), amountOut, amountInMax, path, payer).
+  | 0x09 => some ⟨[("recipient", address), ("amountOut", uint256), ("amountInMax", uint256), ("path", .array address),
+        ("payerIsUser", boolean)],
+      "UniversalRouterV2Swap", [("command", "command type"), ("path", "path[]"), ("recipient", "recipient"), ("amount", "amountOut"),
+        ("limit", "amountInMax"), ("exactIn", "false"), ("payerIsUser", "payerIsUser")]⟩
+  -- PERMIT2_PERMIT, V2 :187-202, V1.2 :163-170: permit(msgSender(), permitSingle, data), PermitSingle the first six words.
+  | 0x0a => some ⟨[("permitSingle", .tuple [("details", permitDetails), ("spender", address), ("sigDeadline", uint256)]),
+        ("data", bytes)],
+      "permitLine", approvalUses "permitSingle.details" "permitSingle.spender" ++
+        [("nonce exempt", "permitSingle.details.nonce"), ("signature deadline exempt", "permitSingle.sigDeadline"),
+         ("signature exempt", "data")]⟩
+  -- WRAP_ETH, V2 :203-211, V1.2 :171-179: Payments.wrapETH(map(recipient), amount).
+  | 0x0b => some ⟨[("recipient", address), ("amount", uint256)], "UniversalRouterWrapEth",
+      [("command", "command type"), ("recipient", "recipient"), ("amount", "amount")]⟩
+  -- UNWRAP_WETH, V2 :212-220, V1.2 :180-188: Payments.unwrapWETH9(map(recipient), amountMin).
+  | 0x0c => some ⟨[("recipient", address), ("amountMin", uint256)], "UniversalRouterUnwrapWeth",
+      [("command", "command type"), ("recipient", "recipient"), ("minimum", "amountMin")]⟩
+  -- PERMIT2_TRANSFER_FROM_BATCH, V2 :221-228, V1.2 :189-192: permit2TransferFrom(batchDetails, msgSender()); Permit2 moves each
+  -- detail's amount of its token from `from` to `to`.
+  | 0x0d => some ⟨[("batchDetails", .array (.tuple [("from", address), ("to", address), ("amount", uint160), ("token", address)]))],
+      "UniversalRouterPermit2TransferBatchItem", [("command", "command type"), ("from", "batchDetails[].from"),
+        ("to", "batchDetails[].to"), ("amount", "batchDetails[].amount"), ("token", "batchDetails[].token")]⟩
+  -- BALANCE_CHECK_ERC20, V2 :229-240, V1.2 :193-204: success = ERC20(token).balanceOf(owner) >= minBalance.
+  | 0x0e => some ⟨[("owner", address), ("token", address), ("minBalance", uint256)], "balanceCheck",
+      [("command", "command type"), ("owner", "owner"), ("token", "token"), ("minimum", "minBalance")]⟩
+  -- V4_SWAP, V2 only, :247-249: _executeActions(inputs), which `V4SwapSteps.lean` covers. V1.2 runs SEAPORT_V1_5 at 0x10
+  -- (Commands.sol :42), which Lensly does not read.
+  | 0x10 => if d = .v2 then some ⟨[], "v4Swap", [("command", "command type")]⟩ else none
+  -- Every other type: a placeholder that reverts (0x07, 0x0f), or a command Lensly does not read.
+  | _ => none
+
+/-- `successRequired` (UniversalRouter.sol :64-66) reverts on success = false unless the allow-revert flag is set. Of the commands
+Lensly reads, `dispatch` answers success = false only for BALANCE_CHECK_ERC20 (V2 :238, V1.2 :202), and in V2 for the two permits,
+which it makes as a low-level `.call` (:104, :195); V1.2 calls Permit2 directly (:91, :170), which reverts. -/
+def specMayFail (d : Dialect) (t : Nat) : Bool :=
+  t == 0x0e || (d == .v2 && (t == 0x03 || t == 0x0a))
+
+/-- Commands.sol :8-9 (both versions): FLAG_ALLOW_REVERT and COMMAND_TYPE_MASK. `execute` (UniversalRouter.sol) reads the command
+type as `command & COMMAND_TYPE_MASK` (Dispatcher.sol `dispatch`), and of the bits above it only FLAG_ALLOW_REVERT
+(`successRequired`). -/
+def specFlag : Nat := 0x80
+def specMask : Nat := 0x3f
+
+/-- The approved deployments on Ethereum (chain 1) and the source each runs (FS-660 Trusted Base). -/
+def specDeployments : List ((Nat × String) × Dialect) :=
+  [((1, "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad"), .v1_2), ((1, "0x66a9893cc07d91d95644aedd05d03f95e1dba8af"), .v2)]
+
+/-! ## The describer: UniversalRouterSteps.kt -/
+
+/-- A field of a `RouterEffect` constructor call, as the Kotlin writes it. -/
+inductive Arg where
+  /-- `part`: the command's type, the value `commandType` splits from the command's byte. -/
+  | part
+  /-- `exactIn`: the flag the command's arm passes. -/
+  | exactIn
+  /-- `values[i]`: decoded argument `i` of the input. -/
+  | values (i : Nat)
+  /-- `path`: the items of `values[i]`, bound by `val path = values[i].items()`. -/
+  | items (i : Nat)
+  /-- `detail[i]`: part `i` of each item of `values[0]`. -/
+  | detail (i : Nat)
+
+def Arg.kotlin : Arg → String
+  | .part => "part"
+  | .exactIn => "exactIn"
+  | .values i => s!"values[{i}]"
+  | .items _ => "path"
+  | .detail i => s!"detail[{i}]"
+
+def Arg.src (exactIn : Bool) : Arg → Src
+  | .part => .command
+  | .exactIn => .flag exactIn
+  | .values i => .value [.at i]
+  | .items i => .value [.at i, .each]
+  | .detail i => .value [.at 0, .each, .at i]
+
+/-- A `RouterEffect` class: its name, its fields in constructor order with their Kotlin types, and whether its constructor is
+written one field to a line. -/
+structure Effect where
+  name : String
+  fields : List (String × String)
+  multiline : Bool
+
+def sv : String := "StepValue"
+
+def v3SwapEffect : Effect := ⟨"UniversalRouterV3Swap",
+  [("command", sv), ("path", sv), ("recipient", sv), ("amount", sv), ("limit", sv), ("exactIn", "Boolean"), ("payerIsUser", sv)], true⟩
+def v2SwapEffect : Effect := ⟨"UniversalRouterV2Swap",
+  [("command", sv), ("path", "List<StepValue>"), ("recipient", sv), ("amount", sv), ("limit", sv), ("exactIn", "Boolean"),
+   ("payerIsUser", sv)], true⟩
+def permit2TransferEffect : Effect :=
+  ⟨"UniversalRouterPermit2Transfer", [("command", sv), ("token", sv), ("recipient", sv), ("amount", sv)], false⟩
+def batchItemEffect : Effect :=
+  ⟨"UniversalRouterPermit2TransferBatchItem", [("command", sv), ("from", sv), ("to", sv), ("amount", sv), ("token", sv)], true⟩
+def sweepEffect : Effect := ⟨"UniversalRouterSweep", [("command", sv), ("token", sv), ("recipient", sv), ("minimum", sv)], false⟩
+def transferEffect : Effect := ⟨"UniversalRouterTransfer", [("command", sv), ("token", sv), ("recipient", sv), ("value", sv)], false⟩
+def payPortionEffect : Effect := ⟨"UniversalRouterPayPortion", [("command", sv), ("token", sv), ("recipient", sv), ("bips", sv)], false⟩
+def wrapEthEffect : Effect := ⟨"UniversalRouterWrapEth", [("command", sv), ("recipient", sv), ("amount", sv)], false⟩
+def unwrapWethEffect : Effect := ⟨"UniversalRouterUnwrapWeth", [("command", sv), ("recipient", sv), ("minimum", sv)], false⟩
+
+/-- `call.apply(RouterEffect.<effect>(<args>))`: the effect's fields, each filled by the argument at its position. -/
+def ctorUses (e : Effect) (args : List Arg) (exactIn : Bool) : List (String × Src) :=
+  (e.fields.zip args).map fun ((f, _), a) => (f, a.src exactIn)
+
+def ctorText (e : Effect) (args : List Arg) : String :=
+  s!"call.apply(RouterEffect.{e.name}(" ++ ", ".intercalate (args.map Arg.kotlin) ++ "))"
+
+/-- The layouts, as `params(...)` writes them: each label and type. -/
+def v3ExactIn : List (String × String) :=
+  [("recipient", "address"), ("amountIn", "uint256"), ("amountOutMin", "uint256"), ("path", "bytes"), ("payerIsUser", "bool")]
+def v3ExactOut : List (String × String) :=
+  [("recipient", "address"), ("amountOut", "uint256"), ("amountInMax", "uint256"), ("path", "bytes"), ("payerIsUser", "bool")]
+def v2ExactIn : List (String × String) :=
+  [("recipient", "address"), ("amountIn", "uint256"), ("amountOutMin", "uint256"), ("path", "address[]"), ("payerIsUser", "bool")]
+def v2ExactOut : List (String × String) :=
+  [("recipient", "address"), ("amountOut", "uint256"), ("amountInMax", "uint256"), ("path", "address[]"), ("payerIsUser", "bool")]
+def permit2TransferLayout : List (String × String) := [("token", "address"), ("recipient", "address"), ("amount", "uint160")]
+def permit2BatchLayout : List (String × String) :=
+  [("permitBatch", "((address,uint160,uint48,uint48)[],address,uint256)"), ("signature", "bytes")]
+def permit2SingleLayout : List (String × String) :=
+  [("permitSingle", "((address,uint160,uint48,uint48),address,uint256)"), ("signature", "bytes")]
+def permit2TransferBatchLayout : List (String × String) := [("batchDetails", "(address,address,uint160,address)[]")]
+def tokenRecipientAmount : List (String × String) := [("token", "address"), ("recipient", "address"), ("amount", "uint256")]
+def recipientAmount : List (String × String) := [("recipient", "address"), ("amount", "uint256")]
+def balanceCheckLayout : List (String × String) := [("owner", "address"), ("token", "address"), ("minBalance", "uint256")]
+
+/-- The constructor arguments of each helper that builds a `RouterEffect`. -/
+def v3SwapArgs : List Arg := [.part, .values 3, .values 0, .values 1, .values 2, .exactIn, .values 4]
+def v2SwapArgs : List Arg := [.part, .items 3, .values 0, .values 1, .values 2, .exactIn, .values 4]
+def permit2TransferArgs : List Arg := [.part, .values 0, .values 1, .values 2]
+def sweepArgs : List Arg := [.part, .values 0, .values 1, .values 2]
+def transferArgs : List Arg := [.part, .values 0, .values 1, .values 2]
+def payPortionArgs : List Arg := [.part, .values 0, .values 1, .values 2]
+def wrapEthArgs : List Arg := [.part, .values 0, .values 1]
+def unwrapWethArgs : List Arg := [.part, .values 0, .values 1]
+def batchItemArgs : List Arg := [.part, .detail 0, .detail 1, .detail 2, .detail 3]
+
+/-- The approval line of one permit detail (`permitLine`): the names it destructures the detail into, in order, and the index of
+the detail's nonce, which it exempts. -/
+def permitLineBinds : List String := ["token", "amount", "expiration"]
+def permitNonce : Nat := 3
+
+/-- The permit of PERMIT2_PERMIT_BATCH and PERMIT2_PERMIT (`batch` or `single`, the items of `values[0]`): the index of its
+details, of its spender and of its signature deadline, and the index in `values` of the signature. -/
+structure Permit where
+  details : Nat
+  spender : Nat
+  sigDeadline : Nat
+  signature : Nat
+
+def batchPermit : Permit := ⟨0, 1, 2, 1⟩
+def singlePermit : Permit := ⟨0, 1, 2, 1⟩
+
+/-- The uses of an approval line, its details at `base` (the path of one detail) and its permit `p`. -/
+def permitUses (p : Permit) (base : List Seg) : List (String × Src) :=
+  let bound (n : String) : List Seg := base ++ [.at (permitLineBinds.idxOf n)]
+  [("command", .command), ("spender", .value [.at 0, .at p.spender]), ("token", .value (bound "token")),
+   ("amount", .value (bound "amount")), ("expiration", .value (bound "expiration")),
+   ("nonce exempt", .value (base ++ [.at permitNonce])), ("signature deadline exempt", .value [.at 0, .at p.sigDeadline]),
+   ("signature exempt", .value [.at p.signature])]
+
+/-- `balanceCheck`: the names it destructures the input into, in order. -/
+def balanceCheckBinds : List String := ["owner", "token", "minimum"]
+
+def balanceCheckUses : List (String × Src) :=
+  ("command", .command) :: balanceCheckBinds.map fun n => (n, .value [.at (balanceCheckBinds.idxOf n)])
+
+/-- The helper each arm of `decode` calls. -/
+inductive Helper where
+  | v3Swap (exactIn : Bool)
+  | v2Swap (exactIn : Bool)
+  | permit2Transfer
+  | permitBatch
+  | sweep
+  | transfer
+  | payPortion
+  | permitSingle
+  | wrapEth
+  | unwrapWeth
+  | permit2TransferBatch
+  | balanceCheck
+  | v4
+
+def Helper.call : Helper → String
+  | .v3Swap b => s!"v3Swap(part, input, call, exactIn = {b})"
+  | .v2Swap b => s!"v2Swap(part, input, call, exactIn = {b})"
+  | .permit2Transfer => "permit2Transfer(part, input, call)"
+  | .permitBatch => "permitBatch(part, input, call)"
+  | .sweep => "sweep(part, input, call)"
+  | .transfer => "transfer(part, input, call)"
+  | .payPortion => "payPortion(part, input, call)"
+  | .permitSingle => "permitSingle(part, input, call)"
+  | .wrapEth => "wrapEth(part, input, call)"
+  | .unwrapWeth => "unwrapWeth(part, input, call)"
+  | .permit2TransferBatch => "permit2TransferBatch(part, input, call)"
+  | .balanceCheck => "balanceCheck(part, input, call)"
+  | .v4 => "V4SwapSteps.describe(part, input, call)"
+
+/-- What each helper decodes and builds. -/
+def Helper.model : Helper → Model
+  | .v3Swap b => ⟨if b then v3ExactIn else v3ExactOut, v3SwapEffect.name, ctorUses v3SwapEffect v3SwapArgs b⟩
+  | .v2Swap b => ⟨if b then v2ExactIn else v2ExactOut, v2SwapEffect.name, ctorUses v2SwapEffect v2SwapArgs b⟩
+  | .permit2Transfer => ⟨permit2TransferLayout, permit2TransferEffect.name, ctorUses permit2TransferEffect permit2TransferArgs false⟩
+  | .permitBatch => ⟨permit2BatchLayout, "permitLine",
+      permitUses batchPermit [.at 0, .at batchPermit.details, .each] ++ [("no details default", .value [.at 0])]⟩
+  | .sweep => ⟨tokenRecipientAmount, sweepEffect.name, ctorUses sweepEffect sweepArgs false⟩
+  | .transfer => ⟨tokenRecipientAmount, transferEffect.name, ctorUses transferEffect transferArgs false⟩
+  | .payPortion => ⟨tokenRecipientAmount, payPortionEffect.name, ctorUses payPortionEffect payPortionArgs false⟩
+  | .permitSingle => ⟨permit2SingleLayout, "permitLine", permitUses singlePermit [.at 0, .at singlePermit.details]⟩
+  | .wrapEth => ⟨recipientAmount, wrapEthEffect.name, ctorUses wrapEthEffect wrapEthArgs false⟩
+  | .unwrapWeth => ⟨recipientAmount, unwrapWethEffect.name, ctorUses unwrapWethEffect unwrapWethArgs false⟩
+  | .permit2TransferBatch => ⟨permit2TransferBatchLayout, batchItemEffect.name, ctorUses batchItemEffect batchItemArgs false⟩
+  | .balanceCheck => ⟨balanceCheckLayout, "balanceCheck", balanceCheckUses⟩
+  | .v4 => ⟨[], "v4Swap", [("command", .command)]⟩
+
+/-- The arms of `decode`, in order. -/
+def arms : List (Nat × Helper) :=
+  [(0x00, .v3Swap true), (0x01, .v3Swap false), (0x02, .permit2Transfer), (0x03, .permitBatch), (0x04, .sweep), (0x05, .transfer),
+   (0x06, .payPortion), (0x08, .v2Swap true), (0x09, .v2Swap false), (0x0a, .permitSingle), (0x0b, .wrapEth), (0x0c, .unwrapWeth),
+   (0x0d, .permit2TransferBatch), (0x0e, .balanceCheck), (0x10, .v4)]
+
+/-- `stepOf`'s `known`: the command types it decodes, and the rest it shows as an unknown command. -/
+def known (d : Dialect) (t : Nat) : Bool :=
+  (0x00 ≤ t && t ≤ 0x06) || (0x08 ≤ t && t ≤ 0x0e) || (d == .v2 && t == 0x10)
+
+/-- The describer, command by command: none for a command it shows as unknown. -/
+def model (d : Dialect) (t : Nat) : Option Model :=
+  if known d t then (arms.lookup t).map Helper.model else none
+
+/-- `failsWithoutRevert`: the commands whose step gets the allow-revert note when the flag is set. -/
+def mayFail (d : Dialect) : Nat → Bool
+  | 0x0e => true
+  | 0x03 | 0x0a => d == .v2
+  | _ => false
+
+def commandMask : Nat := 0x3f
+def allowRevertFlag : Nat := 0x80
+
+def deployments : List ((Nat × String) × Dialect) :=
+  [((1, "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad"), .v1_2), ((1, "0x66a9893cc07d91d95644aedd05d03f95e1dba8af"), .v2)]
+
+/-! ## The theorems -/
+
+/-- The choice the describer makes for command type `t` on deployment `d` is the router's, for every type but SWEEP. -/
+theorem every_command_chooses_the_routers_effect :
+    ∀ d : Dialect, ∀ t, t < 64 → t ≠ 0x04 → agree (model d t) (spec d t) = true := by
+  intro d; cases d <;> decide
+
+/-- SWEEP is the gap (#2324): the describer reads the same values into the same fields, but decodes the minimum as a uint256,
+which the router reads as a uint160. -/
+theorem sweep_minimum_is_read_wider :
+    ∀ d : Dialect, (model d 0x04).map (·.layout.map (·.2)) = some ["address", "address", "uint256"] ∧
+      (spec d 0x04).map (·.choice.layout) = some ["address", "address", "uint160"] ∧
+      (model d 0x04).map (fun m => (m.kind, m.uses.map fun (r, s) => (r, s.name (spec d 0x04 |>.map (·.params) |>.getD []))))
+        = (spec d 0x04).map (fun s => (s.kind, s.uses)) := by
+  intro d; cases d <;> decide
+
+theorem the_allow_revert_note_is_the_routers : ∀ d : Dialect, ∀ t, t < 64 → mayFail d t = specMayFail d t := by
+  intro d; cases d <;> decide
+
+/-- The describer shows the command type, masked as the router masks it, and leaves the bits above it unshown with an exemption
+(`commandType`): of those bits the router reads only the allow-revert flag, which lies among them and which the note shows where it
+lets the batch run on. -/
+theorem the_command_byte_is_read_as_the_router_reads_it :
+    commandMask = specMask ∧ allowRevertFlag = specFlag ∧ allowRevertFlag &&& commandMask = 0 := by
+  decide
+
+theorem the_deployments_are_the_approved_ones : deployments = specDeployments := rfl
+
+/-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
+-- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
+
+/-- What the scanner is inside: a string, a raw string, or the code of a `${…}` template at a brace depth. -/
+inductive PinFrame where
+  | str
+  | raw
+  | tmpl (depth : Nat)
+
+/-- The Kotlin or Rust text `s` with every comment (`//` to the end of the line, and `/* … */`, which nests) replaced by spaces, newlines
+kept, so a snippet in a comment matches nothing. Strings, Kotlin raw strings, `${…}` templates and character literals are read as Kotlin
+reads them, so `//` or `/*` inside a string is not a comment. -/
+def pinCode (s : String) : Array Char := Id.run do
+  let cs := s.toList.toArray
+  let n := cs.size
+  let ch (k : Nat) : Char := cs.getD k ' '
+  let mut out : Array Char := Array.mkEmpty n
+  let mut i := 0
+  let mut stack : List PinFrame := []
+  for _ in [0:n] do
+    if i ≥ n then break
+    let c := ch i
+    match stack with
+    | .str :: rest =>
+      if c == '\\' then out := out.push c |>.push (ch (i + 1)); i := i + 2
+      else if c == '"' then out := out.push c; stack := rest; i := i + 1
+      else if c == '$' && ch (i + 1) == '{' then out := out.push c |>.push '{'; stack := .tmpl 0 :: stack; i := i + 2
+      else out := out.push c; i := i + 1
+    | .raw :: rest =>
+      if c == '"' && ch (i + 1) == '"' && ch (i + 2) == '"' then
+        out := out.push c |>.push c |>.push c; stack := rest; i := i + 3
+      else if c == '$' && ch (i + 1) == '{' then out := out.push c |>.push '{'; stack := .tmpl 0 :: stack; i := i + 2
+      else out := out.push c; i := i + 1
+    | _ =>
+      if c == '/' && ch (i + 1) == '/' then
+        while i < n && ch i != '\n' do out := out.push ' '; i := i + 1
+      else if c == '/' && ch (i + 1) == '*' then
+        let mut depth := 0
+        repeat
+          if i ≥ n then break
+          if ch i == '/' && ch (i + 1) == '*' then depth := depth + 1; out := out.push ' ' |>.push ' '; i := i + 2
+          else if ch i == '*' && ch (i + 1) == '/' then
+            depth := depth - 1; out := out.push ' ' |>.push ' '; i := i + 2
+            if depth == 0 then break
+          else out := out.push (if ch i == '\n' then '\n' else ' '); i := i + 1
+      else if c == '"' && ch (i + 1) == '"' && ch (i + 2) == '"' then
+        out := out.push c |>.push c |>.push c; stack := .raw :: stack; i := i + 3
+      else if c == '"' then out := out.push c; stack := .str :: stack; i := i + 1
+      else if c == '\'' && (ch (i + 1) == '\\' || ch (i + 2) == '\'') then
+        -- A character literal; a quote that does not close one at once is a Rust lifetime, read as code.
+        out := out.push c; i := i + 1
+        while i < n && ch i != '\'' do
+          if ch i == '\\' then out := out.push '\\'; i := i + 1
+          out := out.push (ch i); i := i + 1
+        if i < n then out := out.push '\''; i := i + 1
+      else
+        match stack with
+        | .tmpl d :: rest =>
+          if c == '{' then stack := .tmpl (d + 1) :: rest
+          else if c == '}' then stack := if d == 0 then rest else .tmpl (d - 1) :: rest
+        | _ => pure ()
+        out := out.push c; i := i + 1
+  return out
+
+/-- The positions at which `pat` occurs in `text`, overlapping ones included. -/
+def pinFind (text pat : Array Char) : List Nat := Id.run do
+  let mut found : List Nat := []
+  if pat.size == 0 || pat.size > text.size then return found
+  for i in [0:text.size - pat.size + 1] do
+    if (List.range pat.size).all fun k => text[i + k]! == pat[k]! then found := found ++ [i]
+  return found
+
+/-- The end of the declaration whose first line holds position `q`: the start of the first later line that is not blank and is
+indented less than that line, or as much and does not start with `}`, `)` or `]` (the declaration's own closing line). -/
+def pinBlockEnd (code : Array Char) (q : Nat) : Nat := Id.run do
+  let mut start := q
+  while start > 0 && code[start - 1]! != '\n' do start := start - 1
+  let indentAt (k : Nat) : Nat := Id.run do
+    let mut j := k
+    while j < code.size && code[j]! == ' ' do j := j + 1
+    return j - k
+  let width := indentAt start
+  let mut line := q
+  while line < code.size && code[line]! != '\n' do line := line + 1
+  repeat
+    if line ≥ code.size then return code.size
+    line := line + 1
+    let ind := indentAt line
+    let first := code.getD (line + ind) '\n'
+    if first != '\n' && (ind < width || (ind == width && first != '}' && first != ')' && first != ']')) then return line
+    while line < code.size && code[line]! != '\n' do line := line + 1
+  return code.size
+
+/-- Fails unless the Kotlin or Rust `source` holds `snippet` exactly once outside comments, and either `within` names the first
+line of the declaration that holds it (itself exactly once outside comments), or, with no `within`, the snippet starts a line: it
+is then whole declarations, named by their own first lines. Comments inside `snippet` are ignored the same way. -/
+def pinCheck (file : String) (within : Option String) (snippet source : String) : Except String Unit := do
+  let code := pinCode source
+  let pat := (pinCode snippet).toList.reverse.dropWhile (· == ' ') |>.reverse.toArray
+  match pinFind code pat, within with
+  | [p], none =>
+    unless p == 0 || code[p - 1]! == '\n' do
+      throw s!"{file}: these lines do not start a line, and no declaration is named to hold them:\n{snippet}"
+  | [p], some head => match pinFind code (pinCode head) with
+    | [q] =>
+      unless q ≤ p && p + pat.size ≤ pinBlockEnd code q do
+        throw s!"{file}: these lines are not inside the declaration `{head}`:\n{snippet}"
+    | hs => throw s!"{file}: the declaration `{head}` occurs {hs.length} times outside comments, not once"
+  | ps, _ => throw s!"{file}: these lines occur {ps.length} times outside comments, not once:\n{snippet}"
+
+-- END PIN HELPER
+
+/-! ## The Kotlin, rendered from the model -/
+
+def hex2 (n : Nat) : String :=
+  let digit (k : Nat) : Char := "0123456789abcdef".toList.getD k '0'
+  String.ofList ['0', 'x', digit (n / 16), digit (n % 16)]
+
+def paramsText (l : List (String × String)) : String :=
+  "params(" ++ ", ".intercalate (l.map fun (n, t) => s!"\"{n}\" to \"{t}\"") ++ ")"
+
+def effectHeader (e : Effect) : String :=
+  if e.multiline then
+    s!"    class {e.name}(\n" ++ String.join (e.fields.map fun (n, t) => s!"        val {n}: {t},\n") ++ "    ) : RouterEffect {"
+  else
+    s!"    class {e.name}(" ++ ", ".intercalate (e.fields.map fun (n, t) => s!"val {n}: {t}") ++ ")"
+
+def decodeText : String :=
+  "    private fun decode(type: Int, part: StepValue, input: StepValue, call: StepCall): Step? = when (type) {\n" ++
+  String.join (arms.map fun (t, h) => s!"        {hex2 t} -> {h.call}\n") ++
+  "        else -> null\n    }"
+
+def knownText : String :=
+  "        val known = type in 0x00..0x06 || type in 0x08..0x0e || (dialect == Dialect.V2 && type == 0x10)"
+
+/-- `commandType`: the command byte itself when it has no bit above the mask, else its masked type, split from the flags, which
+it exempts. -/
+def commandTypeText : String :=
+  "    private fun commandType(part: StepValue): StepValue {\n" ++
+  "        if (part.peekWord().toInt() and COMMAND_MASK.inv() == 0) return part\n" ++
+  "        val (type, flags) = part.split(BigInteger.valueOf(COMMAND_MASK.toLong()))\n" ++
+  "        flags.exempt(COMMAND_FLAGS_EXEMPTION)\n" ++
+  "        return type\n    }"
+
+def mayFailText : String :=
+  "    private fun failsWithoutRevert(dialect: Dialect, type: Int): Boolean = when (type) {\n" ++
+  "        0x0e -> true\n        0x03, 0x0a -> dialect == Dialect.V2\n        else -> false\n    }"
+
+def idx (a : Arg) : String := a.kotlin
+
+def v3SwapText : String :=
+  "    private fun v3Swap(part: StepValue, input: StepValue, call: StepCall, exactIn: Boolean): Step? {\n" ++
+  "        val values = input.arguments(if (exactIn) V3_EXACT_IN else V3_EXACT_OUT) ?: return null\n" ++
+  s!"        if (v3Route({idx (v3SwapArgs.getD 1 .part)}.peekBytes()) == null) return null\n" ++
+  s!"        return {ctorText v3SwapEffect v3SwapArgs}\n    }"
+
+def v2SwapText : String :=
+  let pathIndex := match v2SwapArgs.getD 1 .part with | .items i => i | _ => 99
+  "    private fun v2Swap(part: StepValue, input: StepValue, call: StepCall, exactIn: Boolean): Step? {\n" ++
+  "        val values = input.arguments(if (exactIn) V2_EXACT_IN else V2_EXACT_OUT) ?: return null\n" ++
+  s!"        val path = values[{pathIndex}].items()\n" ++
+  "        if (path.size < 2) return null\n" ++
+  s!"        return {ctorText v2SwapEffect v2SwapArgs}\n    }"
+
+def simpleText (name layout : String) (e : Effect) (args : List Arg) : String :=
+  s!"    private fun {name}(part: StepValue, input: StepValue, call: StepCall): Step? \{\n" ++
+  s!"        val values = input.arguments({layout}) ?: return null\n" ++
+  s!"        return {ctorText e args}\n    }"
+
+def permitBatchText : String :=
+  "    private fun permitBatch(part: StepValue, input: StepValue, call: StepCall): Step? {\n" ++
+  "        val values = input.arguments(PERMIT2_BATCH) ?: return null\n" ++
+  "        // The batch is (details, spender, sigDeadline), and each detail is (token, amount, expiration, nonce).\n" ++
+  "        val batch = values[0].items()\n" ++
+  s!"        batch[{batchPermit.sigDeadline}].exempt(SIG_DEADLINE_EXEMPTION)\n" ++
+  s!"        values[{batchPermit.signature}].exempt(PERMIT_SIGNATURE_EXEMPTION)\n" ++
+  s!"        val details = batch[{batchPermit.details}].items()\n" ++
+  "        if (details.isEmpty()) {\n" ++
+  "            // A permit of no details approves nothing, so its spender changes nothing.\n" ++
+  "            values[0].unshownAsDefault(Default.PERMIT_NO_DETAILS, call)\n" ++
+  "            return line {\n" ++
+  "                shown(part, commandVerb(part))\n" ++
+  "                text(\"nothing: the permit holds no details\")\n" ++
+  "            }\n" ++
+  "        }\n" ++
+  s!"        return Step.Batch.each(details) \{ _, detail -> permitLine(call, part, batch[{batchPermit.spender}], detail.items(), inBatch = true) }\n    }"
+
+def permitSingleText : String :=
+  "    private fun permitSingle(part: StepValue, input: StepValue, call: StepCall): Step? {\n" ++
+  "        val values = input.arguments(PERMIT2_SINGLE) ?: return null\n" ++
+  "        // The single permit is (details, spender, sigDeadline), and the details are (token, amount, expiration, nonce).\n" ++
+  "        val single = values[0].items()\n" ++
+  s!"        single[{singlePermit.sigDeadline}].exempt(SIG_DEADLINE_EXEMPTION)\n" ++
+  s!"        values[{singlePermit.signature}].exempt(PERMIT_SIGNATURE_EXEMPTION)\n" ++
+  s!"        return permitLine(call, part, single[{singlePermit.spender}], single[{singlePermit.details}].items(), inBatch = false)\n    }"
+
+def permitLineText : String :=
+  "    private fun permitLine(call: StepCall, part: StepValue, spender: StepValue, detail: List<StepValue>, inBatch: Boolean): Step {\n" ++
+  s!"        detail[{permitNonce}].exempt(nonceExemption())\n" ++
+  s!"        val ({", ".intercalate permitLineBinds}) = detail\n" ++
+  "        return line {\n" ++
+  "            shown(part, commandVerb(part))\n" ++
+  "            shown(spender, Display.Spender(call))\n" ++
+  "            text(\" to spend \")\n" ++
+  "            shown(token, Display.Symbol(call))\n" ++
+  "            text(\" amount \")\n" ++
+  "            shown(amount, Display.Allowance(call, token.peekAddress(), unlimited = MAX_UINT160))\n" ++
+  "            text(\" until \")\n" ++
+  "            shown(expiration, Display.Date)\n"
+
+def permit2TransferBatchText : String :=
+  "        return Step.Batch.each(details) { _, item ->\n" ++
+  "            val detail = item.items()\n" ++
+  "            // Permit2 takes the recipient as it is, so only the router's own address keeps the tokens there, and the flag 0x…02 does not.\n" ++
+  s!"            {ctorText batchItemEffect batchItemArgs}\n        }"
+
+def permit2TransferBatchHead : String :=
+  "        val values = input.arguments(PERMIT2_TRANSFER_BATCH) ?: return null\n" ++
+  "        // Each detail is (from, to, amount, token). Permit2 takes the recipient as it is, so it is not mapped as the router's flags are.\n" ++
+  "        val details = values[0].items()"
+
+def balanceCheckText : String :=
+  "    private fun balanceCheck(part: StepValue, input: StepValue, call: StepCall): Step? {\n" ++
+  "        val values = input.arguments(BALANCE_CHECK) ?: return null\n" ++
+  s!"        val ({", ".intercalate balanceCheckBinds}) = values\n" ++
+  "        return line {\n" ++
+  "            shown(part, commandVerb(part))\n" ++
+  "            shown(owner, Display.Who(call))\n" ++
+  "            text(\" to hold at least \")\n" ++
+  "            shown(minimum, Display.Amount(call, token))\n" ++
+  "        }\n    }"
+
+def layoutText (name : String) (l : List (String × String)) : String := s!"    private val {name} = {paramsText l}"
+
+/-- `V3_EXACT_IN` and the others are written over three lines. -/
+def layoutText3 (name : String) (l : List (String × String)) : String :=
+  s!"    private val {name} = params(\n        " ++ ", ".intercalate (l.map fun (n, t) => s!"\"{n}\" to \"{t}\"") ++ ",\n    )"
+
+def deploymentsText : String :=
+  String.join (deployments.map fun ((chain, a), d) =>
+    s!"        ({chain}L to \"{a}\") to Dialect.{if d == .v2 then "V2" else "V1_2"},\n")
+
+def kt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/UniversalRouterSteps.kt"
+def effects : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/RouterEffect.kt"
+
+def describeHead : String := "    fun describe(call: StepCall, selector: String, signature: String): Step? {"
+def stepOfHead : String :=
+  "    private fun stepOf(dialect: Dialect, type: Int, part: StepValue, input: StepValue, call: StepCall): Step {"
+def batchHead : String := "    private fun permit2TransferBatch(part: StepValue, input: StepValue, call: StepCall): Step? {"
+
+/-- Each file, the declaration each piece must lie in (`none`: the piece's own first line), and the Kotlin rendered from the model
+that it must contain. -/
+def transcribed : List (String × Option String × String) :=
+  [(kt, none, s!"    private const val COMMAND_MASK = {hex2 commandMask}"),
+   (kt, none, s!"    private const val ALLOW_REVERT_FLAG = {hex2 allowRevertFlag}"),
+   (kt, some "    private val DEPLOYMENTS: Map<Pair<Long, String>, Dialect> = mapOf(", deploymentsText),
+   (kt, some describeHead, "        call.exempt(2, DEADLINE_EXEMPTION)\n        val commands = call.arg(0)\n        val inputs = call.items(1)"),
+   (kt, some describeHead,
+     "            val command = parts[index].peekWord().toInt()\n            val type = commandType(parts[index])\n" ++
+     "            val step = stepOf(dialect, command and COMMAND_MASK, type, input, call)\n" ++
+     "            if (command and ALLOW_REVERT_FLAG != 0 && failsWithoutRevert(dialect, command and COMMAND_MASK)) noted(step) else step"),
+   (kt, none, commandTypeText),
+   (kt, none, mayFailText), (kt, some stepOfHead, knownText), (kt, none, decodeText),
+   (kt, none, layoutText3 "V3_EXACT_IN" v3ExactIn), (kt, none, layoutText3 "V3_EXACT_OUT" v3ExactOut),
+   (kt, none, layoutText3 "V2_EXACT_IN" v2ExactIn), (kt, none, layoutText3 "V2_EXACT_OUT" v2ExactOut),
+   (kt, none, layoutText "PERMIT2_TRANSFER" permit2TransferLayout), (kt, none, layoutText "PERMIT2_BATCH" permit2BatchLayout),
+   (kt, none, layoutText "PERMIT2_SINGLE" permit2SingleLayout),
+   (kt, none, layoutText "PERMIT2_TRANSFER_BATCH" permit2TransferBatchLayout),
+   (kt, none, layoutText "TOKEN_RECIPIENT_AMOUNT" tokenRecipientAmount), (kt, none, layoutText "RECIPIENT_AMOUNT" recipientAmount),
+   (kt, none, layoutText "BALANCE_CHECK" balanceCheckLayout),
+   (kt, none, v3SwapText), (kt, none, v2SwapText),
+   (kt, none, simpleText "permit2Transfer" "PERMIT2_TRANSFER" permit2TransferEffect permit2TransferArgs),
+   (kt, none, simpleText "sweep" "TOKEN_RECIPIENT_AMOUNT" sweepEffect sweepArgs),
+   (kt, none, simpleText "transfer" "TOKEN_RECIPIENT_AMOUNT" transferEffect transferArgs),
+   (kt, none, simpleText "payPortion" "TOKEN_RECIPIENT_AMOUNT" payPortionEffect payPortionArgs),
+   (kt, none, simpleText "wrapEth" "RECIPIENT_AMOUNT" wrapEthEffect wrapEthArgs),
+   (kt, none, simpleText "unwrapWeth" "RECIPIENT_AMOUNT" unwrapWethEffect unwrapWethArgs),
+   (kt, none, permitBatchText), (kt, none, permitSingleText), (kt, none, permitLineText),
+   (kt, some batchHead, permit2TransferBatchHead), (kt, some batchHead, permit2TransferBatchText), (kt, none, balanceCheckText)] ++
+  [v3SwapEffect, v2SwapEffect, permit2TransferEffect, batchItemEffect, sweepEffect, transferEffect, payPortionEffect,
+   wrapEthEffect, unwrapWethEffect].map fun e => (effects, none, effectHeader e)
+
+/- Fails the check unless each Kotlin piece rendered from the model above occurs exactly once outside comments, inside the
+declaration it transcribes (`pinCheck`): a change to any of it must change the model here, and then the theorems must still go
+through. -/
+#eval show IO Unit from do
+  for (file, within, kotlin) in transcribed do
+    match pinCheck file within kotlin (← IO.FS.readFile file) with
+    | .ok () => pure ()
+    | .error e => throw <| IO.userError s!"{e}\nwhich lean/UniversalRouterSteps.lean proves."
