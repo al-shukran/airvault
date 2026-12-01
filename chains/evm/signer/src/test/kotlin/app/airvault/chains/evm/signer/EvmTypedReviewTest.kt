@@ -359,6 +359,19 @@ class EvmTypedReviewTest {
         assertEquals("17 Mar 2030, 17:46:40 UTC", rowOf(typedReview(permitJson()), "Summary", "Deadline").value.text())
     }
 
+    /** #2083: the last second the formatter writes is a date, and the next one, which made it throw, is shown as its number. */
+    @Test
+    fun aDeadlineAfterTheLastWritableSecondIsShownAsItsNumber() {
+        assertEquals(
+            "31 Dec +999999999, 23:59:59 UTC",
+            rowOf(typedReview(permitJson(deadline = "31556889832780799")), "Summary", "Deadline").value.text(),
+        )
+        assertEquals(
+            "31556889832780800 (not a date)",
+            rowOf(typedReview(permitJson(deadline = "31556889832780800")), "Summary", "Deadline").value.text(),
+        )
+    }
+
     @Test
     fun aPermitOnAContractTheRegistryLacksShowsTheRawAmountAndWarns() {
         val review = typedReview(permitJson(token = TYPED_UNKNOWN_TOKEN))

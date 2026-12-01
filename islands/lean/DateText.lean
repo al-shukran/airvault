@@ -1,0 +1,316 @@
+/-!
+# FS-656-P2: the date text of a typed-data review row
+
+`dateText` (`core/model/src/main/kotlin/app/airvault/core/model/Review.kt`) writes a typed-data deadline or expiry, a number of seconds
+since the epoch, as its UTC date and time to the second, such as "17 Mar 2030, 17:46:40 UTC", or as "N (not a date)" when the JDK
+formatter cannot write it: below zero, or after `LocalDateTime.MAX` in UTC (second 31,556,889,832,780,799). This file proves, for every
+integer (a `BigInteger`), that:
+
+* the bound is exact: every second from 0 to `lastDateSecond` shows the date text, and every other value the fallback (`date_branch`,
+  `fallback_branch`);
+* the date text shows the second: it is the day, month, year, hour, minute and second, in that order, then " UTC" (`date_shape`);
+* the two forms are prefix-disjoint: the text of one is never a prefix of the text of the other (`forms_prefix_disjoint`). Both can
+  start with a digit, so the first letter does not tell them apart as it does in `LockTime.lean`. What does is the first character after
+  the leading digits and the space: a capital letter, the month's, in the date, and "(" in the fallback. A negative fallback starts with
+  "-", which a date never does;
+* a reader gets the integer back from the fallback (`readback_fallback`) and refuses the date text, which ends in "UTC" and not in
+  "(not a date)" (`date_not_read`).
+
+Trusted base: the JDK. `DateTimeFormatter.ofPattern` reads the pattern the way `segments` spells it (a run of one letter is a field,
+quoted text and other characters are written as they are), and `format` writes field `letter` of width `width` of the instant `t` as
+`field t letter width`. The only properties of `field` the proofs use (`Fields`) are that the day `d` is one or more decimal digits and
+that the month `MMM` (Locale.ENGLISH) starts with a capital letter. That each field holds the right value is the JDK's. So is
+`LocalDateTime.MAX` = +999999999-12-31T23:59:59.999999999, from which `lastDateSecond_is_max` computes `lastDateSecond`; the fixtures
+in `DateTextTest.kt` check the JDK formats that second and falls back at the next. `dec` is `BigInteger.toString()` of a number that is
+not negative, as in `Amounts.lean`, and its digit lemmas are the same as there.
+The last command of this file reads the Kotlin file and fails if it no longer contains the transcribed lines verbatim; the pattern, the
+fallback text and the bound in those lines are built from the definitions the proofs use.
+
+Check, from `islands/`: `lean lean/DateText.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release); no Mathlib.
+-/
+
+set_option warningAsError true
+
+/-! ## Digits, as `Amounts.lean` has them -/
+
+/-- The character of a decimal digit `d < 10`. -/
+def digitChar (d : Nat) : Char := Char.ofNat (48 + d)
+
+/-- The digit a reader reads from a character. -/
+def digitVal (c : Char) : Nat := c.toNat - 48
+
+theorem digitVal_digitChar : ∀ d, d < 10 → digitVal (digitChar d) = d := by decide
+
+theorem digitChar_is_digit : ∀ d, d < 10 → 48 ≤ (digitChar d).toNat ∧ (digitChar d).toNat ≤ 57 := by decide
+
+/-- `BigInteger.toString()` of `n ≥ 0`: its decimal digits, most significant first, with no leading zero. -/
+def dec (n : Nat) : List Char :=
+  if n < 10 then [digitChar n] else dec (n / 10) ++ [digitChar (n % 10)]
+termination_by n
+decreasing_by omega
+
+/-- A reader's value of a run of decimal digits. -/
+def val (l : List Char) : Nat := l.foldl (fun acc c => acc * 10 + digitVal c) 0
+
+theorem foldl_val_append (a : Nat) (l : List Char) (c : Char) :
+    (l ++ [c]).foldl (fun acc c => acc * 10 + digitVal c) a = l.foldl (fun acc c => acc * 10 + digitVal c) a * 10 + digitVal c := by
+  simp [List.foldl_append]
+
+theorem val_dec (n : Nat) : val (dec n) = n := by
+  induction n using dec.induct with
+  | case1 n h =>
+    unfold dec val
+    simp [h, digitVal_digitChar n h]
+  | case2 n h ih =>
+    unfold val at *
+    rw [dec, ite_eq_right h, foldl_val_append, ih, digitVal_digitChar _ (Nat.mod_lt _ (by decide))]
+    omega
+
+/-- Every character of the text is a decimal digit. -/
+def isDigitText (l : List Char) : Bool := l.all fun c => decide (48 ≤ c.toNat ∧ c.toNat ≤ 57)
+
+theorem dec_isDigitText (n : Nat) : isDigitText (dec n) = true := by
+  induction n using dec.induct with
+  | case1 n h =>
+    rw [dec, ite_eq_left h]
+    simp only [isDigitText, List.all_cons, List.all_nil, Bool.and_true, decide_eq_true_eq]
+    exact digitChar_is_digit n h
+  | case2 n h ih =>
+    rw [dec, ite_eq_right h]
+    unfold isDigitText at ih ⊢
+    rw [List.all_append, ih, Bool.true_and]
+    simp only [List.all_cons, List.all_nil, Bool.and_true, decide_eq_true_eq]
+    exact digitChar_is_digit _ (Nat.mod_lt _ (by decide))
+
+theorem dec_ne_nil (n : Nat) : dec n ≠ [] := by
+  rw [dec]
+  split <;> simp
+
+/-! ## The text, as `Review.kt` writes it -/
+
+/-- One part of a `DateTimeFormatter` pattern: a field, a letter repeated `width` times, or text written as it is. -/
+inductive Seg where
+  | field (letter : Char) (width : Nat)
+  | text (cs : List Char)
+
+/-- The pattern of `DATE`, part by part: day, month, year, hour, minute, second, then " UTC". -/
+def segments : List Seg :=
+  [.field 'd' 1, .text [' '], .field 'M' 3, .text [' '], .field 'y' 4, .text [',', ' '], .field 'H' 2, .text [':'],
+    .field 'm' 2, .text [':'], .field 's' 2, .text [' '], .text ['U', 'T', 'C']]
+
+/-- A part as a pattern spells it: a field as its letter `width` times, and text that holds a letter in single quotes. -/
+def Seg.spell : Seg → List Char
+  | .field c w => List.replicate w c
+  | .text cs => if cs.any Char.isAlpha then '\'' :: cs ++ ['\''] else cs
+
+/-- The pattern string `DATE` is made from; the pin below checks that `Review.kt` passes exactly this string. -/
+def pattern : String := String.ofList (segments.flatMap Seg.spell)
+
+/-- What `DATE.format` writes for the instant `t`: each field as the JDK writes it (`field t letter width`), each text as it is. -/
+def formatAt (field : Nat → Char → Nat → List Char) (t : Nat) : List Seg → List Char
+  | [] => []
+  | .field c w :: rest => field t c w ++ formatAt field t rest
+  | .text cs :: rest => cs ++ formatAt field t rest
+
+/-- The trusted properties of the JDK's fields: the day is one or more decimal digits, and the month starts with a capital letter. -/
+def Fields (field : Nat → Char → Nat → List Char) : Prop :=
+  ∀ t, (field t 'd' 1 ≠ [] ∧ isDigitText (field t 'd' 1) = true) ∧
+    ∃ c cs, field t 'M' 3 = c :: cs ∧ 65 ≤ c.toNat ∧ c.toNat ≤ 90
+
+/-- `LAST_DATE_SECOND`: `LocalDateTime.MAX.toEpochSecond(ZoneOffset.UTC)`, the last second `DATE` can write. -/
+def lastDateSecond : Nat := 31556889832780799
+
+/-- Days from 1970-01-01 to the date `y`-`m`-`d` of the proleptic Gregorian calendar, for a year `y ≥ 1` (H. Hinnant's days_from_civil). -/
+def daysFromCivil (y m d : Nat) : Int :=
+  let y := if m ≤ 2 then y - 1 else y
+  let era := y / 400
+  let yoe := y - era * 400
+  let mp := if m > 2 then m - 3 else m + 9
+  let doy := (153 * mp + 2) / 5 + d - 1
+  let doe := yoe * 365 + yoe / 4 - yoe / 100 + doy
+  ((era * 146097 + doe : Nat) : Int) - 719468
+
+theorem daysFromCivil_epoch : daysFromCivil 1970 1 1 = 0 := by decide
+
+/-- `lastDateSecond` is the last second of +999999999-12-31, the date of `LocalDateTime.MAX`. -/
+theorem lastDateSecond_is_max : (lastDateSecond : Int) = daysFromCivil 999999999 12 31 * 86400 + 86399 := by decide
+
+/-- The text after the number of the fallback. -/
+def notADate : List Char := [' ', '(', 'n', 'o', 't', ' ', 'a', ' ', 'd', 'a', 't', 'e', ')']
+
+/-- `BigInteger.toString()`: "-" and the digits of the magnitude below zero, the digits otherwise. -/
+def intText (z : Int) : List Char := if z < 0 then '-' :: dec z.natAbs else dec z.natAbs
+
+/-- `dateText(seconds)`: the fallback below zero or after `lastDateSecond`, and the date text of the instant otherwise. -/
+def dateText (field : Nat → Char → Nat → List Char) (z : Int) : List Char :=
+  if z < 0 ∨ (lastDateSecond : Int) < z then intText z ++ notADate else formatAt field z.toNat segments
+
+/-! ## The bound is exact, and the date text shows the second -/
+
+/-- Every second from 0 to `lastDateSecond` shows the date text of its instant. -/
+theorem date_branch (field : Nat → Char → Nat → List Char) (z : Int) (hz : 0 ≤ z ∧ z ≤ (lastDateSecond : Int)) :
+    dateText field z = formatAt field z.toNat segments := by
+  have h : (z < 0 ∨ (lastDateSecond : Int) < z) = False := eq_false (by omega)
+  rw [dateText, ite_eq_right_of_eq_false _ _ h]
+
+/-- Every other integer shows itself and " (not a date)". -/
+theorem fallback_branch (field : Nat → Char → Nat → List Char) (z : Int) (hz : z < 0 ∨ (lastDateSecond : Int) < z) :
+    dateText field z = intText z ++ notADate := by
+  rw [dateText, ite_eq_left_of_eq_true _ _ (eq_true hz)]
+
+/-- The date text is the day, month, year, hour, minute and second of the instant, then " UTC". -/
+theorem date_shape (field : Nat → Char → Nat → List Char) (t : Nat) :
+    formatAt field t segments =
+      field t 'd' 1 ++ ' ' :: (field t 'M' 3 ++ ' ' :: (field t 'y' 4 ++ ',' :: ' ' :: (field t 'H' 2 ++ ':' ::
+        (field t 'm' 2 ++ ':' :: (field t 's' 2 ++ [' ', 'U', 'T', 'C']))))) := by
+  simp [formatAt, segments]
+
+/-! ## The forms are prefix-disjoint -/
+
+/-- Two texts that each start with a run of digits and then a character that is not a digit: if one is a prefix of the other, the runs
+end at the same place, so the characters after them are the same. -/
+theorem digits_then_prefix (D₁ D₂ r₁ r₂ : List Char) (x y : Char) (h₁ : isDigitText D₁ = true) (h₂ : isDigitText D₂ = true)
+    (hx : ¬ (48 ≤ x.toNat ∧ x.toNat ≤ 57)) (hy : ¬ (48 ≤ y.toNat ∧ y.toNat ≤ 57))
+    (hp : List.IsPrefix (D₁ ++ x :: r₁) (D₂ ++ y :: r₂)) : x = y ∧ List.IsPrefix r₁ r₂ := by
+  induction D₁ generalizing D₂ with
+  | nil =>
+    cases D₂ with
+    | nil => simpa using hp
+    | cons d D₂ =>
+      simp only [List.nil_append, List.cons_append, List.cons_prefix_cons] at hp
+      simp only [isDigitText, List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at h₂
+      exact absurd (hp.1 ▸ h₂.1) hx
+  | cons d D₁ ih =>
+    cases D₂ with
+    | nil =>
+      simp only [List.nil_append, List.cons_append, List.cons_prefix_cons] at hp
+      simp only [isDigitText, List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at h₁
+      exact absurd (hp.1 ▸ h₁.1) hy
+    | cons e D₂ =>
+      simp only [List.cons_append, List.cons_prefix_cons] at hp
+      simp only [isDigitText, List.all_cons, Bool.and_eq_true] at h₁ h₂
+      exact ih D₂ h₁.2 h₂.2 hp.2
+
+/-- Digits, a space, then `c₁`, as a prefix of digits, a space, then `c₂`: `c₁ = c₂`. -/
+theorem after_digits {D₁ D₂ r₁ r₂ : List Char} {c₁ c₂ : Char} (h₁ : isDigitText D₁ = true) (h₂ : isDigitText D₂ = true)
+    (hp : List.IsPrefix (D₁ ++ ' ' :: c₁ :: r₁) (D₂ ++ ' ' :: c₂ :: r₂)) : c₁ = c₂ :=
+  (List.cons_prefix_cons.mp (digits_then_prefix D₁ D₂ _ _ ' ' ' ' h₁ h₂ (by decide) (by decide) hp).2).1
+
+/-- The date text is one or more digits (the day), a space, then a capital letter (the month's), and it starts with a digit. -/
+theorem date_form (field : Nat → Char → Nat → List Char) (hf : Fields field) (z : Int) (hz : 0 ≤ z ∧ z ≤ (lastDateSecond : Int)) :
+    ∃ d D c r, dateText field z = (d :: D) ++ ' ' :: c :: r ∧ isDigitText (d :: D) = true ∧ 48 ≤ d.toNat ∧ 65 ≤ c.toNat ∧
+      c.toNat ≤ 90 := by
+  obtain ⟨⟨hne, hdig⟩, c, cs, hm, hc₁, hc₂⟩ := hf z.toNat
+  rw [date_branch field z hz, date_shape, hm]
+  cases hd : field z.toNat 'd' 1 with
+  | nil => exact absurd hd hne
+  | cons d D =>
+    rw [hd] at hdig
+    have h48 : 48 ≤ d.toNat := by
+      simp only [isDigitText, List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at hdig
+      exact hdig.1.1
+    exact ⟨d, D, c, _, rfl, hdig, h48, hc₁, hc₂⟩
+
+/-- The text of the date form is never a prefix of the fallback's, nor the fallback's of the date's, so the forms are prefix-disjoint. -/
+theorem forms_prefix_disjoint (field : Nat → Char → Nat → List Char) (hf : Fields field) (z w : Int)
+    (hz : 0 ≤ z ∧ z ≤ (lastDateSecond : Int)) (hw : w < 0 ∨ (lastDateSecond : Int) < w) :
+    ¬ List.IsPrefix (dateText field z) (dateText field w) ∧ ¬ List.IsPrefix (dateText field w) (dateText field z) := by
+  obtain ⟨d, D, c, r, hdate, hD, h48, hc₁, hc₂⟩ := date_form field hf z hz
+  rw [hdate, fallback_branch field w hw, intText]
+  by_cases hneg : w < 0
+  · -- The fallback starts with "-", and the date with a digit.
+    rw [ite_eq_left_of_eq_true _ _ (eq_true hneg)]
+    have hd : d ≠ '-' := by
+      intro h
+      subst h
+      exact absurd h48 (by decide)
+    constructor
+    · intro hp
+      exact hd (List.cons_prefix_cons.mp hp).1
+    · intro hp
+      exact hd (List.cons_prefix_cons.mp hp).1.symm
+  · -- Both start with digits and a space; then the date has a capital letter and the fallback "(".
+    rw [ite_eq_right_of_eq_false _ _ (eq_false hneg)]
+    have hfall : dec w.natAbs ++ notADate = dec w.natAbs ++ ' ' :: '(' :: notADate.drop 2 := rfl
+    have hc : c ≠ '(' := by
+      intro h
+      subst h
+      exact absurd hc₁ (by decide)
+    rw [hfall]
+    constructor
+    · intro hp
+      exact hc (after_digits hD (dec_isDigitText _) hp)
+    · intro hp
+      exact hc (after_digits (dec_isDigitText _) hD hp).symm
+
+/-! ## The reader gets the integer back from the fallback -/
+
+/-- A reader's integer from a decimal text: "-" then digits is below zero, digits alone are not; any other text is refused. -/
+def readInt : List Char → Option Int
+  | [] => none
+  | c :: cs =>
+    if c = '-' then (if cs ≠ [] ∧ isDigitText cs = true then some (-(val cs : Int)) else none)
+    else if isDigitText (c :: cs) = true then some (val (c :: cs) : Int) else none
+
+/-- A reader's integer from a row: the integer before " (not a date)", and nothing from a text that does not end so. -/
+def readNotADate (l : List Char) : Option Int :=
+  if notADate.reverse.isPrefixOf l.reverse then readInt (l.reverse.drop notADate.length).reverse else none
+
+theorem readInt_intText (z : Int) : readInt (intText z) = some z := by
+  by_cases hneg : z < 0
+  · rw [intText, ite_eq_left_of_eq_true _ _ (eq_true hneg)]
+    have hcond : (dec z.natAbs ≠ [] ∧ isDigitText (dec z.natAbs) = true) = True :=
+      eq_true ⟨dec_ne_nil _, dec_isDigitText _⟩
+    simp only [readInt, ite_true, hcond, val_dec, Option.some.injEq]
+    rcases Int.natAbs_eq z with h | h <;> omega
+  · rw [intText, ite_eq_right_of_eq_false _ _ (eq_false hneg)]
+    have hdig := dec_isDigitText z.natAbs
+    have hval := val_dec z.natAbs
+    cases hd : dec z.natAbs with
+    | nil => exact absurd hd (dec_ne_nil _)
+    | cons c cs =>
+      rw [hd] at hdig hval
+      have hc : c ≠ '-' := by
+        intro h
+        subst h
+        simp only [isDigitText, List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at hdig
+        exact absurd hdig.1 (by decide)
+      simp only [readInt, hc, ite_false, hdig, ite_true, hval, Option.some.injEq]
+      rcases Int.natAbs_eq z with h | h <;> omega
+
+/-- The reader gets every fallback's integer back, so two fallbacks never show the same text. -/
+theorem readback_fallback (field : Nat → Char → Nat → List Char) (w : Int) (hw : w < 0 ∨ (lastDateSecond : Int) < w) :
+    readNotADate (dateText field w) = some w := by
+  rw [fallback_branch field w hw, readNotADate, List.reverse_append]
+  have hpre : notADate.reverse.isPrefixOf (notADate.reverse ++ (intText w).reverse) = true :=
+    List.isPrefixOf_iff_prefix.mpr (List.prefix_append _ _)
+  rw [List.drop_left' List.length_reverse, List.reverse_reverse, readInt_intText]
+  simp [hpre]
+
+/-- The reader refuses the date text: it ends in " UTC", not in " (not a date)", so a date is never read as a number. -/
+theorem date_not_read (field : Nat → Char → Nat → List Char) (z : Int) (hz : 0 ≤ z ∧ z ≤ (lastDateSecond : Int)) :
+    readNotADate (dateText field z) = none := by
+  rw [date_branch field z hz, date_shape]
+  simp [readNotADate, notADate, List.isPrefixOf]
+
+/-! ## The Kotlin the definitions above transcribe -/
+
+/-- `Review.kt`, and the lines of it that the definitions above transcribe. Its pattern, fallback text and bound are the ones above. -/
+def transcribed : List (String × String) := [
+  ("../core/model/src/main/kotlin/app/airvault/core/model/Review.kt",
+    "private val LAST_DATE_SECOND: BigInteger = BigInteger.valueOf(LocalDateTime.MAX.toEpochSecond(ZoneOffset.UTC))
+private val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern(\"" ++ pattern ++ "\", Locale.ENGLISH).withZone(ZoneOffset.UTC)
+"),
+  ("../core/model/src/main/kotlin/app/airvault/core/model/Review.kt",
+    "fun dateText(seconds: BigInteger): String =
+    if (seconds.signum() < 0 || seconds > LAST_DATE_SECOND) \"$seconds" ++ String.ofList notADate ++ "\"
+    else DATE.format(Instant.ofEpochSecond(seconds.toLong()))
+")]
+
+/- Fails the check when `Review.kt` no longer contains, verbatim, the lines proved above: a change to one of them must change its
+transcription here, and then its proof must still go through. -/
+#eval show IO Unit from do
+  for (file, kotlin) in transcribed do
+    let source ← IO.FS.readFile file
+    unless (source.splitOn kotlin).length > 1 do
+      throw <| IO.userError s!"{file} no longer contains these lines, which lean/DateText.lean proves:\n{kotlin}"

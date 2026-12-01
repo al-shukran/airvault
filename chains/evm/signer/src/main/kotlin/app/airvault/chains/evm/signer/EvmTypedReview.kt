@@ -6,6 +6,7 @@ import app.airvault.core.model.DisplayValue
 import app.airvault.core.model.FieldPath
 import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.Warning
+import app.airvault.core.model.dateText
 import app.airvault.core.model.isPrintableText
 import app.lensly.core.registry.Amounts
 import app.lensly.core.registry.Registry
@@ -13,10 +14,6 @@ import app.lensly.core.registry.TokenEntry
 import app.lensly.core.wallet.toHex
 import java.math.BigInteger
 import java.nio.charset.StandardCharsets
-import java.time.Instant
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import org.web3j.crypto.Keys
 
 /**
@@ -244,9 +241,6 @@ private val PERMIT_NESTED_LAYOUTS: Map<String, List<Pair<String, String>>> = map
     "TokenPermissions" to listOf("token" to "address", "amount" to "uint256"),
 )
 
-private val MAX_INSTANT_SECONDS: BigInteger = BigInteger.valueOf(Instant.MAX.epochSecond)
-private val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm:ss 'UTC'", Locale.ENGLISH).withZone(ZoneOffset.UTC)
-
 /**
  * The summary of a Permit (ERC-2612) or Permit2 payload: its token, spender, amount and deadline. Null for any other payload, and for a
  * payload that lacks a member of the layout of its primary type, so every field of it is still shown and nothing is guessed.
@@ -339,8 +333,3 @@ private fun bytesOf(fields: Map<String, TypedValue>, name: String): ByteArray =
 
 private fun uintOf(fields: Map<String, TypedValue>, name: String): BigInteger =
     (fields.getValue(name) as TypedValue.IntValue).value
-
-/** A deadline as a UTC date and time, or the raw number when it is outside the dates a clock holds. */
-private fun dateText(seconds: BigInteger): String =
-    if (seconds.signum() < 0 || seconds > MAX_INSTANT_SECONDS) "$seconds (not a date)"
-    else DATE.format(Instant.ofEpochSecond(seconds.toLong()))
