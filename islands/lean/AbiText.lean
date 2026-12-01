@@ -1,0 +1,259 @@
+/-!
+# FS-656 L6: the AbiRows word texts read back to the signed words
+
+`AbiRows.wordText` (`chains/evm/signer/.../AbiRows.kt`) shows one 32-byte word of call data as text, by the type of the argument.
+This file works on the word's 64-digit hex text `h` (`h = hexText bytes`; the hex definitions are copied from `QuotedText.lean`):
+
+- `intN`: the word read as a 256-bit two's complement integer, printed in decimal (`signedOf`);
+- `bool`: `boolText (value != 0)`, and the decoder admits only the words 0 and 1 (`boolOf`);
+- `bytesN`: `0x` and the first `2N` digits (`bytesText`); the decoder refuses a non-zero byte after the N-th;
+- `address`: `0x` and the last 40 digits, checksummed (`List.takeLast`); the decoder refuses a non-zero byte in the first 12;
+- `string` (`dynamicText`): a double quote, the UTF-8 text of the bytes, a double quote (`quoted`).
+
+The read-back theorems say that a reader who reads the text gets back the word (for a string, the bytes). The `*_injective`
+theorems say that two different values of the type never show the same text. The padding the decoder checks is a hypothesis on
+the digits, and `hexText_zero_bytes` shows that zero bytes have zero digits, which is why that check gives the hypothesis.
+
+Trusted base, entering as arguments and not as axioms: the JDK integer reading and printing (`BigInteger(hex, 16)`, `testBit`,
+`toString`); the UTF-8 decoder `utf8TextOf` with its encoder, under the round trip `hround` (strict JDK decoding of valid UTF-8);
+and web3j's EIP-55 checksum, which changes only the letter case of the digits.
+
+Check, from `islands/`: `lean lean/AbiText.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release); no Mathlib.
+A Lean file cannot import another, so the hex definitions are copied from `QuotedText.lean`. The Kotlin they transcribe is pinned
+again at the end, and so are the constants and helpers that the numbers in a statement come from (`ADDRESS_HEX`, `TWO_POW_256`,
+`WORD_BYTES`, `ADDRESS_BYTES`, `widthOf`).
+-/
+
+set_option warningAsError true
+
+/-! ## The hex text of bytes (copied from `QuotedText.lean`) -/
+/-- `HEX` of `Review.kt`: the digit of each value from 0 to 15. -/
+def hexTable : List Char := ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f']
+
+theorem hexTable_spells : hexTable = "0123456789abcdef".toList := rfl
+
+/-- `HEX[n]` for `n < 16`. -/
+def hexDigit (n : Nat) : Char := hexTable.getD n '0'
+
+/-- The value a reader reads from one hex digit, `0`-`9`, `a`-`f` or `A`-`F`; none for any other character. -/
+def digitVal (c : Char) : Option Nat :=
+  if 48 ≤ c.toNat ∧ c.toNat ≤ 57 then some (c.toNat - 48)
+  else if 97 ≤ c.toNat ∧ c.toNat ≤ 102 then some (c.toNat - 87)
+  else if 65 ≤ c.toNat ∧ c.toNat ≤ 70 then some (c.toNat - 55)
+  else none
+
+theorem digitVal_hexDigit : ∀ n, n < 16 → digitVal (hexDigit n) = some n := by decide
+
+/-- The two digits `hexText` writes for a byte `b < 256`: the high digit, then the low one. -/
+def byteHex (b : Nat) : List Char := [hexDigit (b / 16 % 16), hexDigit (b % 16)]
+
+/-- `hexText(bytes)`: the two digits of each byte, the first byte first. -/
+def hexText : List Nat → List Char
+  | [] => []
+  | b :: bs => byteHex b ++ hexText bs
+
+/-- The bytes a reader reads from hex text: two digits a byte, the high digit first. None when a character is not a digit or the count is odd. -/
+def readHex : List Char → Option (List Nat)
+  | [] => some []
+  | [_] => none
+  | h :: l :: rest => do
+    let hi ← digitVal h
+    let lo ← digitVal l
+    let bs ← readHex rest
+    return (hi * 16 + lo) :: bs
+
+theorem readHex_pair (hi lo : Nat) (hhi : hi < 16) (hlo : lo < 16) (rest : List Char) :
+    readHex (hexDigit hi :: hexDigit lo :: rest) = (readHex rest).map (fun bs => (hi * 16 + lo) :: bs) := by
+  rw [readHex, digitVal_hexDigit hi hhi, digitVal_hexDigit lo hlo]
+  cases readHex rest <;> rfl
+
+/-- What the review shows is what is signed: reading the hex text of any bytes gives back those bytes. -/
+theorem read_hexText (bs : List Nat) (h : ∀ b ∈ bs, b < 256) : readHex (hexText bs) = some bs := by
+  induction bs with
+  | nil => rfl
+  | cons b rest ih =>
+    have hb : b < 256 := h b (by simp)
+    have hrest : readHex (hexText rest) = some rest := ih fun c hc => h c (by simp [hc])
+    have hsum : b / 16 % 16 * 16 + b % 16 = b := by omega
+    show readHex (hexDigit (b / 16 % 16) :: hexDigit (b % 16) :: hexText rest) = some (b :: rest)
+    rw [readHex_pair (b / 16 % 16) (b % 16) (by omega) (by omega) (hexText rest), hrest, hsum]
+    rfl
+
+/-! ## Integers: the word read as two's complement (the `int` branch of `wordText`) -/
+def signedOf (top : Bool) (w : Nat) : Int := if top then (w : Int) - 2 ^ 256 else w
+
+def wordOf (z : Int) : Nat := if z < 0 then (z + 2 ^ 256).toNat else z.toNat
+
+theorem read_signedOf (w : Nat) (hw : w < 2 ^ 256) (top : Bool) (htop : top = decide (2 ^ 255 ≤ w)) :
+    wordOf (signedOf top w) = w := by
+  subst htop
+  by_cases h : 2 ^ 255 ≤ w
+  · simp only [signedOf, h, decide_true, ite_true, wordOf]
+    have : (w : Int) - 2 ^ 256 < 0 := by omega
+    simp only [this, ite_true]
+    omega
+  · simp only [signedOf, h, decide_false, Bool.false_eq_true, ite_false, wordOf]
+    have : ¬ ((w : Int) < 0) := by omega
+    simp only [this, ite_false]
+    omega
+
+theorem signedOf_injective (v w : Nat) (hv : v < 2 ^ 256) (hw : w < 2 ^ 256)
+    (h : signedOf (decide (2 ^ 255 ≤ v)) v = signedOf (decide (2 ^ 255 ≤ w)) w) : v = w := by
+  have h1 := read_signedOf v hv _ rfl
+  have h2 := read_signedOf w hw _ rfl
+  rw [h] at h1
+  exact h1.symm.trans h2
+
+/-! ## Booleans: `boolText (value != 0)`; the decoder admits only the words 0 and 1 -/
+
+/-- The value `wordText` shows for a bool word `w`, as a Bool: `true` when the word is not zero. -/
+def boolOf (w : Nat) : Bool := decide (w ≠ 0)
+
+/-- The two words the decoder admits, 0 and 1, show different values, so the text gives the word back. -/
+theorem boolOf_injective (v w : Nat) (hv : v = 0 ∨ v = 1) (hw : w = 0 ∨ w = 1) (h : boolOf v = boolOf w) : v = w := by
+  rcases hv with rfl | rfl <;> rcases hw with rfl | rfl <;> simp_all [boolOf]
+
+/-! ## `bytesN`: `0x` and the first `2N` digits of the word -/
+
+/-- The text `wordText` shows for a `bytesN` word `h`: `0x`, then the first `2 * n` digits (`"0x" + hex.take(2 * N)`). -/
+def bytesText (n : Nat) (h : List Char) : List Char := '0' :: 'x' :: h.take (2 * n)
+
+/-- Zero bytes have zero digits. The decoder's padding check (every byte after the N-th is zero) gives the digit hypothesis of
+`read_bytesText` through this lemma. -/
+theorem hexText_zero_bytes (bs : List Nat) (hz : ∀ b ∈ bs, b = 0) :
+    hexText bs = List.replicate (2 * bs.length) '0' := by
+  induction bs with
+  | nil => rfl
+  | cons b rest ih =>
+    have hb : b = 0 := hz b (by simp)
+    have hrest : hexText rest = List.replicate (2 * rest.length) '0' := ih fun c hc => hz c (by simp [hc])
+    subst hb
+    have h0 : byteHex 0 = ['0', '0'] := rfl
+    show byteHex 0 ++ hexText rest = List.replicate (2 * (rest.length + 1)) '0'
+    rw [hrest, h0, show 2 * (rest.length + 1) = (2 * rest.length + 1) + 1 by omega, List.replicate_succ, List.replicate_succ]
+    rfl
+
+/-- A `bytesN` word shows its first `N` bytes. With the other digits zero, the reader gets the whole word back. -/
+theorem read_bytesText (n : Nat) (h : List Char) (hz : h.drop (2 * n) = List.replicate (64 - 2 * n) '0') :
+    h = (bytesText n h).drop 2 ++ List.replicate (64 - 2 * n) '0' := by
+  have hd : (bytesText n h).drop 2 = h.take (2 * n) := by simp [bytesText]
+  rw [hd, ← hz, List.take_append_drop]
+
+/-! ## `address`: the last 40 digits, checksummed; the decoder refuses a non-zero byte in the first 12 -/
+
+/-- `hex.takeLast(n)` of `AbiRows.kt`: the last `n` characters of the text. -/
+def List.takeLast (n : Nat) (l : List α) : List α := l.drop (l.length - n)
+
+/-- The address digits of a 64-digit word are its last 40, which are the digits after the first 24. -/
+theorem takeLast_40 (h : List Char) (hlen : h.length = 64) : h.takeLast 40 = h.drop 24 := by
+  simp [List.takeLast, hlen]
+
+/-- The word is its first 24 digits, all zero (the padding the decoder checks), and then the address digits. -/
+theorem read_address (h : List Char) (hz : h.take 24 = List.replicate 24 '0') :
+    h = List.replicate 24 '0' ++ h.drop 24 := by
+  rw [← hz, List.take_append_drop]
+
+/-! ## `string`: a double quote, the UTF-8 text of the bytes, a double quote -/
+
+/-- The text `dynamicText` shows for a string `t`: a double quote, the text, a double quote. -/
+def quoted (t : List Char) : List Char := '"' :: (t ++ ['"'])
+
+/-- The text between the two quotes. -/
+def unquote (l : List Char) : List Char := (l.drop 1).dropLast
+
+/-- A reader who takes the quotes off gets the text back. -/
+theorem read_quoted (t : List Char) : unquote (quoted t) = t := by
+  simp [unquote, quoted]
+
+/-- Two texts show the same quoted text only when they are the same text. -/
+theorem quoted_injective (s t : List Char) (h : quoted s = quoted t) : s = t := by
+  have h1 := congrArg unquote h
+  rwa [read_quoted, read_quoted] at h1
+
+/-- Reading the quoted text gives back the bytes. `dec` is the decoder `utf8TextOf` (the text of the bytes `b` is `s`), `enc` the
+UTF-8 encoder, and `hround` the round trip. -/
+theorem read_quoted_bytes (dec : List UInt8 → Option (List Char)) (enc : List Char → List UInt8)
+    (hround : ∀ b s, dec b = some s → enc s = b) (b : List UInt8) (s : List Char) (hd : dec b = some s) :
+    enc (unquote (quoted s)) = b := by
+  rw [read_quoted]
+  exact hround b s hd
+
+/-- Two rows that show the same quoted text came from the same bytes. -/
+theorem quoted_bytes_injective (dec : List UInt8 → Option (List Char)) (enc : List Char → List UInt8)
+    (hround : ∀ b s, dec b = some s → enc s = b) (b c : List UInt8) (s t : List Char)
+    (hb : dec b = some s) (hc : dec c = some t) (h : quoted s = quoted t) : b = c := by
+  have hst := quoted_injective s t h
+  subst hst
+  exact (hround b s hb).symm.trans (hround c s hc)
+
+/-! ## The Kotlin the definitions above transcribe -/
+
+/-- Each file, and the lines of it that a definition above transcribes or that a statement above relies on. -/
+def transcribed : List (String × String) := [
+  ("../core/model/src/main/kotlin/app/airvault/core/model/Review.kt", r#"private const val HEX = "0123456789abcdef"
+"#),
+  ("../core/model/src/main/kotlin/app/airvault/core/model/Review.kt", r#"fun hexText(bytes: ByteArray): String {
+    val text = CharArray(2 * bytes.size)
+    for ((index, byte) in bytes.withIndex()) {
+        val b = byte.toInt()
+        text[2 * index] = HEX[(b shr 4) and 15]
+        text[2 * index + 1] = HEX[b and 15]
+    }
+    return String(text)
+}
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/AbiRows.kt", r#"    private const val ADDRESS_HEX = 40
+    private const val TWO_POW_256 = 256
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/AbiRows.kt", r#"    private fun wordText(type: String, hex: String): String = when {
+        type == "address" -> Keys.toChecksumAddress("0x" + hex.takeLast(ADDRESS_HEX))
+        type == "bool" -> boolText(BigInteger(hex, 16).signum() != 0)
+        type.startsWith("uint") -> BigInteger(hex, 16).toString()
+        type.startsWith("int") -> {
+            val unsigned = BigInteger(hex, 16)
+            val signed = if (unsigned.testBit(TWO_POW_256 - 1)) unsigned - BigInteger.ONE.shiftLeft(TWO_POW_256) else unsigned
+            signed.toString()
+        }
+        else -> "0x" + hex.take(2 * type.removePrefix("bytes").toInt())
+    }
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/AbiRows.kt", r#"        if (type == "string") return "\"" + checkNotNull(utf8TextOf(checkNotNull(hexBytesOrNull(hex)))) + "\""
+"#),
+  ("../abi/src/main/kotlin/app/airvault/abi/AbiDecoder.kt", r#"    private const val WORD_BYTES = 32
+"#),
+  ("../abi/src/main/kotlin/app/airvault/abi/AbiDecoder.kt", r#"    private fun widthOf(type: String): Int = type.takeLastWhile { it in '0'..'9' }.toInt()
+"#),
+  ("../abi/src/main/kotlin/app/airvault/abi/AbiDecoder.kt", r#"    private const val ADDRESS_BYTES = 20
+"#),
+  ("../abi/src/main/kotlin/app/airvault/abi/AbiDecoder.kt", r#"    private fun wordRefusal(type: String, word: ByteArray): String? = when {
+        type == "address" -> if (word.copyOfRange(0, WORD_BYTES - ADDRESS_BYTES).any { it != 0.toByte() }) PADDING_REFUSAL else null
+        type == "bool" -> if (BigInteger(1, word).let { it == BigInteger.ZERO || it == BigInteger.ONE }) null else BOOL_REFUSAL
+        type.startsWith("uint") -> if (BigInteger(1, word).bitLength() <= widthOf(type)) null else RANGE_REFUSAL
+        type.startsWith("int") -> {
+            val limit = BigInteger.ONE.shiftLeft(widthOf(type) - 1)
+            val value = BigInteger(word)
+            if (value >= limit.negate() && value < limit) null else RANGE_REFUSAL
+        }
+        else -> if (word.copyOfRange(widthOf(type), WORD_BYTES).any { it != 0.toByte() }) PADDING_REFUSAL else null
+    }
+"#),
+  ("../abi/src/main/kotlin/app/airvault/abi/AbiDecoder.kt", r#"fun utf8TextOf(bytes: ByteArray): String? = try {
+    StandardCharsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+        .decode(ByteBuffer.wrap(bytes))
+        .toString()
+        .takeIf(::isSingleLinePrintable)
+} catch (e: CharacterCodingException) {
+    null
+}
+"#)
+]
+
+/- Fails the check when a Kotlin file no longer contains, verbatim, the lines proved above: a change to any of them must change its
+transcription here, and then its proof must still go through. -/
+#eval show IO Unit from do
+  for (file, kotlin) in transcribed do
+    let source ← IO.FS.readFile file
+    unless (source.splitOn kotlin).length > 1 do
+      throw <| IO.userError s!"{file} no longer contains these lines, which lean/AbiText.lean proves:\n{kotlin}"
