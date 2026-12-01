@@ -64,8 +64,19 @@ internal object V4SwapSteps {
         0x10 to Action(params("currency" to "address", "recipient" to "address", "bips" to "uint256")) { c, v -> takePortion(c, v) },
     )
 
+    /**
+     * The steps of the V4_SWAP command [command], a part of the router's commands, on its [input], one per action, or null when the input or
+     * any of its actions cannot be read. The command and its input are marked read through the deprecated accessors, as the Universal Router
+     * marked them before it showed its own values: the v4 lines do not show them yet.
+     */
+    @Suppress("DEPRECATION")
+    fun describe(command: StepValue, input: StepValue, call: StepCall): Step? {
+        command.word()
+        return describe(input.bytes(), call)
+    }
+
     /** The steps of a V4_SWAP [input], one per action, or null when the input or any of its actions cannot be read. */
-    fun describe(input: ByteArray, call: StepCall): Step? {
+    private fun describe(input: ByteArray, call: StepCall): Step? {
         val values = read(input, call, INPUT) ?: return null
         val actions = values[0].bytes()
         val params = values[1].items()

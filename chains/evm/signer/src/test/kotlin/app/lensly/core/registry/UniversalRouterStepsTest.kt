@@ -670,4 +670,83 @@ class UniversalRouterStepsTest {
             leaves(byteArrayOf(PERMIT2_TRANSFER_FROM_BATCH, SWEEP), listOf(permit2BatchInput(UR_V2, amount), tokenInput(SIGNER, BigInteger.ZERO))),
         )
     }
+
+    @Test
+    fun aCommandByteWithBit0x40SetReadsAsItsCommandAsTheRouterRunsIt() {
+        // The router reads a command's low six bits and the allow-revert flag; bit 0x40 changes nothing, so 0x44 is SWEEP and 0x4b WRAP_ETH.
+        val sweep = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(0x44), listOf(tokenInput(SIGNER, BigInteger.ZERO))))
+        val wrap = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(0x4b), listOf(wrapInput(ADDRESS_THIS))))
+        val unknown = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(0x47), listOf(byteArrayOf(0x11))))
+
+        assertEquals(listOf("Sweep all USDC held by the router to you"), sweep.lines)
+        assertEquals(listOf("Wrap 1 ETH → WETH in the router"), wrap.lines)
+        assertEquals(listOf("Unknown command 0x07: raw input 0x11"), unknown.lines)
+    }
+
+    @Test
+    fun aBatchPermitOfNoDetailsApprovesNothingWithTheCautionRowsOfAnyPermit() {
+        // ((details[], spender, sigDeadline), signature) with no details and an empty signature.
+        val input = abiWord(BigInteger.valueOf(2L * ABI_WORD)) + abiWord(BigInteger.valueOf(6L * ABI_WORD)) +
+            abiWord(BigInteger.valueOf(3L * ABI_WORD)) + abiAddressWord(OTHER) + abiWord(BigInteger.ZERO) + abiWord(BigInteger.ZERO) +
+            abiWord(BigInteger.ZERO)
+
+        val steps = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(0x03), listOf(input)))
+
+        assertEquals(listOf("Approve nothing: the permit holds no details"), steps.lines)
+        assertEquals(
+            listOf(
+                "Permit signature deadline not shown. Permit2 checks it when the permit is used.",
+                "Permit signature not shown. Permit2 checks it against the permit.",
+                "Router deadline not shown. The router checks it before it runs the commands.",
+            ),
+            steps.unshown,
+        )
+    }
+
+    @Test
+    fun aBatchedPermit2TransferOfNoDetailsMovesNothing() {
+        val steps = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(PERMIT2_TRANSFER_FROM_BATCH), listOf(abiWord(BigInteger.valueOf(ABI_WORD.toLong())) + abiWord(BigInteger.ZERO))))
+
+        assertEquals(listOf("Transfer nothing via Permit2"), steps.lines)
+        assertEquals(emptyList(), steps.warnings)
+    }
+
+    /** The input of a Uniswap v2 swap through [path] to [recipient]: (recipient, amount, limit, path, payerIsUser). */
+    private fun v2Input(path: List<String>, recipient: String, amount: BigInteger, limit: BigInteger = BigInteger.ZERO, payerIsUser: Boolean = false): ByteArray =
+        abiAddressWord(recipient) + abiWord(amount) + abiWord(limit) + abiWord(BigInteger.valueOf(5L * ABI_WORD)) +
+            abiWord(if (payerIsUser) BigInteger.ONE else BigInteger.ZERO) + abiWord(BigInteger.valueOf(path.size.toLong())) +
+            path.fold(ByteArray(0)) { words, token -> words + abiAddressWord(token) }
+
+    @Test
+    fun eachKindOfCommandLineReadsTheSameWordsForEachOfItsValues() {
+        val usdc = BigInteger.valueOf(2_000_000)
+        val cases = listOf(
+            V3_SWAP to v3ExactInInput(WETH_TO_USDC, SIGNER, payerIsUser = false, amountIn = ALL_OF_BALANCE) to
+                "Swap all WETH the router holds for ≥ 0 USDC via Uniswap v3 (0.05%)",
+            0x01.toByte() to v3ExactInInput(USDC_TO_WETH, OTHER, payerIsUser = true, amountIn = ONE_ETH) to
+                "Swap up to 0 WETH for exactly 1,000,000,000,000 USDC via Uniswap v3 (0.05%), paid by you, sent to ${shortAddress(OTHER)}",
+            0x08.toByte() to v2Input(listOf(USDC, WETH, ETHG), ADDRESS_THIS, usdc, payerIsUser = true) to
+                "Swap exactly 2 USDC for ≥ 0 base units of ${shortAddress(ETHG)} via Uniswap v2: USDC → WETH → ${shortAddress(ETHG)}, paid by you, kept in the router",
+            0x08.toByte() to v2Input(listOf(USDC, WETH), SIGNER, ALL_OF_BALANCE) to
+                "Swap all USDC the router holds for ≥ 0 WETH via Uniswap v2",
+            0x08.toByte() to v2Input(listOf(USDC, WETH, ETHG), SIGNER, BigInteger.ZERO) to
+                "Swap the input already sent to the Uniswap v2 pool for ≥ 0 base units of ${shortAddress(ETHG)} via Uniswap v2: USDC → WETH → ${shortAddress(ETHG)}",
+            0x09.toByte() to v2Input(listOf(USDC, WETH), MSG_SENDER, ONE_ETH, limit = usdc) to
+                "Swap up to 2 USDC for exactly 1 WETH via Uniswap v2",
+            TRANSFER to tokenInput(OTHER, ALL_OF_BALANCE) to "Transfer all USDC held by the router to ${shortAddress(OTHER)}",
+            TRANSFER to nativeInput(ADDRESS_THIS, ONE_ETH) to "Transfer 1 ETH from the router to the router",
+            PAY_PORTION to tokenInput(MSG_SENDER, BigInteger.valueOf(25)) to "Pay 0.25% of the router's USDC balance to you",
+            SWEEP to tokenInput(UR_V2, usdc) to "Sweep all USDC held by the router to the router (at least 2 USDC)",
+            WRAP to wrapInput(SIGNER, ALL_OF_BALANCE) to "Wrap all ETH the router holds → WETH",
+            WRAP to wrapInput(OTHER) to "Wrap 1 ETH → WETH for ${shortAddress(OTHER)}",
+            UNWRAP to abiAddressWord(ADDRESS_THIS) + abiWord(ONE_ETH) to "Unwrap all WETH the router holds → ETH in the router (at least 1 WETH)",
+            PERMIT2_TRANSFER_FROM to tokenInput(ADDRESS_THIS, usdc) to "Transfer 2 USDC from you to the router via Permit2",
+            PERMIT2_TRANSFER_FROM_BATCH to permit2BatchInput(OTHER, usdc) to "Transfer 2 USDC from you to ${shortAddress(OTHER)} via Permit2",
+            0x0e.toByte() to abiAddressWord(OTHER) + abiAddressWord(USDC) + abiWord(usdc) to "Require ${shortAddress(OTHER)} to hold at least 2 USDC",
+        )
+        cases.forEach { (command, expected) ->
+            val steps = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(command.first), listOf(command.second)))
+            assertEquals(listOf(expected), steps.lines)
+        }
+    }
 }

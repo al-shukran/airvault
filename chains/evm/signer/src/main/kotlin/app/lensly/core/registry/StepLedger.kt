@@ -27,7 +27,8 @@ internal const val MARKS = "Marks the value read though no line shows it. Read i
  * An array or tuple is not a value of its own: a step reads it through [StepValue.items], and the values in it count as they are read.
  * A bytes value that holds ABI arguments, such as one action's data in a batch, counts as read while the values decoded from its own bytes
  * ([StepValue.arguments]) are in the ledger: its bytes are exactly their encoding, so the steps show it by showing each of them. A bytes
- * value that holds a call, a selector and its arguments, counts the same way through its parts ([StepValue.call]). A value that holds the
+ * value that holds a call, a selector and its arguments, counts the same way through its parts ([StepValue.call]), and so does a bytes value
+ * read one byte at a time, such as the commands of a router batch ([StepValue.eachByte]). A value that holds the
  * one value that changes nothing, such as a price limit of 0, may be left unshown as a [Default], which adds no caution row.
  * [verdict] asks the island whether the steps of the call may be shown.
  *
@@ -113,15 +114,15 @@ internal class StepLedger {
      * COMPILED): a word or bytes value takes the next id of [ledger], and an array or tuple makes a value of each of its items, in decode
      * order. [StepLedger.add] is private to the ledger, so only this constructor registers a value.
      *
-     * A value decoded from the bytes of another ([arguments], [call]) names that value in [decodedFrom]. Only [arguments] and [call] set it,
-     * through the private constructor, and only from the bytes of the value they are called on (FS-660 property 2, COMPILED).
+     * A value decoded from the bytes of another ([arguments], [call], [eachByte]) names that value in [decodedFrom]. Only those three set
+     * it, through the private constructor, and only from the bytes of the value they are called on (FS-660 property 2, COMPILED).
      */
     class Value private constructor(
         private val ledger: StepLedger,
         private val value: AbiValue,
         /** Whether this value is an argument of the call itself rather than one nested in an array or tuple. */
         val topLevel: Boolean,
-        /** The bytes value whose bytes this value was decoded from by [arguments] or [call], or null for a value of the call's own arguments. */
+        /** The bytes value whose bytes this value was decoded from by [arguments], [call] or [eachByte], or null for a value of the call's own arguments. */
         internal val decodedFrom: Value?,
     ) {
         internal constructor(ledger: StepLedger, value: AbiValue, topLevel: Boolean) : this(ledger, value, topLevel, decodedFrom = null)
@@ -201,6 +202,16 @@ internal class StepLedger {
             )
         }
 
+        /**
+         * One part per byte of this bytes value, such as one command of a Universal Router batch: each a word that holds its byte, in
+         * order, registered in the ledger as a value decoded from this one.
+         *
+         * While those parts are in the ledger, this value counts as read, as for [arguments]: the low byte of each part, in order, is
+         * exactly its bytes, so a step that shows each part shows all its bytes. An empty value has no parts, so it never counts this way.
+         */
+        fun eachByte(): List<Value> =
+            peekBytes().map { Value(ledger, AbiValue.Word("%064x".format(it.toInt() and BYTE_MASK)), topLevel = false, decodedFrom = this) }
+
         @Deprecated(MARKS, ReplaceWith("peekWord()"))
         fun word(): BigInteger = peekWord().also { isRead = true }
 
@@ -235,16 +246,22 @@ internal class StepLedger {
 
         /**
          * Leaves this value unshown as [default], the one value that changes nothing, with no caution row. It throws when the value does not
-         * hold that value in [call], so a value that changes the action is never left unshown this way: the step shows it instead.
+         * hold that value in [call], so a value that changes the action is never left unshown this way: the step shows it instead. An array
+         * or tuple leaves every value in it unshown, when [default] holds for the whole of it.
          */
         fun unshownAsDefault(default: Default, call: StepCall) {
             require(default.holds(call, this)) { "${default.name} does not hold for this value" }
-            this.default = default
+            leaveAs(default)
+        }
+
+        private fun leaveAs(default: Default) {
+            if (id == NOT_A_VALUE) items.forEach { it.leaveAs(default) } else this.default = default
         }
 
         private companion object {
             const val ADDRESS_HEX = 40
             const val WORD_HEX = 64
+            const val BYTE_MASK = 0xff
         }
     }
 
@@ -291,14 +308,36 @@ internal enum class Default(val text: String) {
         override fun holds(call: StepCall, value: StepValue): Boolean = value.peekWord().signum() == 0
     },
 
-    /** A SwapRouter02 unwrap or sweep minimum of 0: the router sends whatever it holds, so no minimum is checked. */
+    /**
+     * An unwrap or sweep minimum of 0, of SwapRouter02's unwrapWETH9 and sweepToken or the Universal Router's SWEEP and UNWRAP_WETH: the
+     * router sends whatever it holds, so no minimum is checked.
+     */
     MINIMUM_ZERO("Minimum not shown. It is 0, no minimum.") {
         override fun holds(call: StepCall, value: StepValue): Boolean = value.peekWord().signum() == 0
     },
 
-    /** A SwapRouter02 swap recipient that pays the signing account, which the line shows by saying nothing about where the output goes. */
+    /**
+     * A recipient that pays the signing account, which the line shows by saying nothing about where the tokens go: of a SwapRouter02 swap,
+     * and of a Universal Router v2 or v3 swap or WRAP_ETH.
+     */
     RECIPIENT_SIGNER("Recipient not shown. It is the signing account.") {
         override fun holds(call: StepCall, value: StepValue): Boolean = call.paysSigner(value.peekAddress())
+    },
+
+    /**
+     * A Universal Router v2 or v3 swap's payerIsUser of false: the router pays from the tokens it holds, which the line shows by saying
+     * nothing about the payer. A payer of true is shown as ", paid by …".
+     */
+    PAYER_ROUTER("Payer not shown. It is the router, which pays from the tokens it holds.") {
+        override fun holds(call: StepCall, value: StepValue): Boolean = value.peekWord().signum() == 0
+    },
+
+    /**
+     * A Universal Router PERMIT2_PERMIT_BATCH whose permit holds no details: it approves nothing, so its spender and signature deadline
+     * change nothing. It holds for the permit tuple (details, spender, sigDeadline) when its details list is empty.
+     */
+    PERMIT_NO_DETAILS("Permit spender not shown. The permit holds no details, so it approves nothing.") {
+        override fun holds(call: StepCall, value: StepValue): Boolean = value.items().first().items().isEmpty()
     },
     ;
 
