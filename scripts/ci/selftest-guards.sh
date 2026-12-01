@@ -1234,6 +1234,7 @@ key_fail "an alias of KeyAccess used as a supertype" app/src/main/java/app/lensl
 key_fail "a typealias of KeyAccess" app/src/main/java/app/lensly/app/A3.kt 'typealias KA = KeyAccess'
 key_fail "an alias of WalletKeyAccess used as a constructor" app/src/main/java/app/lensly/app/A4.kt $'import app.lensly.core.wallet.WalletKeyAccess as W\nfun e6(s: ByteArray) = W(s)'
 key_fail "an alias of web3j Sign under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/A5.kt $'import org.web3j.crypto.Sign as SIG\nfun a5(h: ByteArray, p: Any) = SIG.signMessage(h, p, false)'
+key_fail "a typealias of a signing type under abi (#2138)" abi/src/main/kotlin/app/lensly/abi/A8.kt 'typealias AbiCreds = Credentials'
 key_fail "an alias of Secp256k1 under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/A6.kt $'import app.lensly.core.evm.Secp256k1 as S\nfun e1(h: ByteArray, k: ByteArray) = S.sign(h, k)'
 key_fail "an alias of bitcoin-kmp Crypto under chains" chains/bitcoin/signer/src/main/kotlin/app/lensly/core/btc/A7.kt $'import fr.acinq.bitcoin.Crypto as C\nfun a7(d: ByteArray, k: Any) = C.signSchnorr(d, k, null, null)'
 # chain-primitive: signing primitives and signing members under chains/.
