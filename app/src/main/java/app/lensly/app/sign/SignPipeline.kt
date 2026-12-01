@@ -90,11 +90,14 @@ class SignPipeline(
                 ?: return Prepared.Refused("The request does not say which address to sign with")
             key = EvmKey.SINGLE_KEY
             address = wallet.addressAt(key.account, key.index)
-            // A Single Key wallet has no fingerprint and no account, so only the requested address can refuse the request.
-            val verdict = RequestAcceptance.decide(
+            // A Single Key wallet has no fingerprint and one account, so only the requested address can refuse the request. The island
+            // compares it with the wallet's address.
+            val verdict = RequestAcceptance.decideForAddress(
                 walletMatches = true,
-                accountKnown = true,
-                addressMatches = sameAddress(requestedAddress, address),
+                account = 0,
+                accountCount = 1,
+                address = addressBytes(address),
+                named = requestedAddress,
             )
             acceptance = when (verdict) {
                 is Verdict.Accepted -> verdict.acceptance
@@ -106,12 +109,14 @@ class SignPipeline(
                 ?: return Prepared.Refused("The request does not say which wallet it is for")
             val found = EvmKey.of(request.derivationPath, wallet.accountCount)
             val foundAddress = found?.let { wallet.addressAt(it.account, it.index) }
-            val requestedAddress = request.address
-            // An address the request does not name is not compared, and no address is derived for an unknown account.
-            val verdict = RequestAcceptance.decide(
+            // The island decides the account and the address. An address the request does not name is not compared, and no address is
+            // derived for an unknown account.
+            val verdict = RequestAcceptance.decideForAddress(
                 walletMatches = sourceFingerprint == masterFingerprint,
-                accountKnown = found != null,
-                addressMatches = requestedAddress == null || foundAddress == null || sameAddress(requestedAddress, foundAddress),
+                account = EvmKey.numberOf(request.derivationPath),
+                accountCount = wallet.accountCount,
+                address = foundAddress?.let(::addressBytes),
+                named = request.address,
             )
             acceptance = when (verdict) {
                 is Verdict.Accepted -> verdict.acceptance
@@ -141,7 +146,7 @@ class SignPipeline(
     }
 
     /**
-     * The refusal of a request that [RequestAcceptance.decide] refuses, for its [reasons]. The reason is the first of the checks that fail,
+     * The refusal of a request that [RequestAcceptance.decideForAddress] refuses, for its [reasons]. The reason is the first of the checks that fail,
      * in the order they have always been reported: the wallet, then the account, then the address.
      */
     private fun requestRefusal(reasons: Int): String = when {

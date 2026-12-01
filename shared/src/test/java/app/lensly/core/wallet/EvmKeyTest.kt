@@ -63,4 +63,14 @@ class EvmKeyTest {
         assertEquals("m/44'/60'/0'/0/3", EvmKey(0, 3).path)
         assertEquals("m/44'/60'/4'/0/0", EvmKey(4, 0).path)
     }
+
+    @Test
+    fun numberOfReadsBothKeyFormsAndNothingElse() {
+        assertEquals(3, EvmKey.numberOf(ledgerLive(3)))
+        assertEquals(4, EvmKey.numberOf(bip44(4)))
+        assertEquals(0, EvmKey.numberOf(ledgerLive(0)))
+        assertNull(EvmKey.numberOf(path(44 to true, 60 to true, 1 to true, 0 to false, 1 to false)))
+        assertNull(EvmKey.numberOf(path(44 to true, 61 to true, 0 to true, 0 to false, 0 to false)))
+        assertNull(EvmKey.numberOf(path(44 to true, 60 to true, 0 to true, 0 to false)))
+    }
 }

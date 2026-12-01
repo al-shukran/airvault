@@ -34,5 +34,11 @@ data class EvmKey(val account: Int, val index: Int) {
             EvmAccountPath.addressOf(path)?.let { index -> return EvmKey(0, index).takeIf { index < accountCount } }
             return null
         }
+
+        /**
+         * The number N that [path] names in one of the wallet's two key forms, m/44'/60'/N'/0/0 or m/44'/60'/0'/0/N, or null for any other
+         * path. [of] gives the key of N when N is below the account count; the island decides that from this number.
+         */
+        fun numberOf(path: List<PathStep>): Int? = EvmAccountPath.accountOf(path) ?: EvmAccountPath.addressOf(path)
     }
 }
