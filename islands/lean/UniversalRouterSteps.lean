@@ -24,8 +24,9 @@ Uniswap/permit2 `src/interfaces/IAllowanceTransfer.sol` (`PermitDetails`, `Permi
 an effect means what the KDoc of that `RouterEffect` class says, and `spec` names the router's value with that meaning.
 
 `model` is the describer, transcribed. The last command of this file renders the Kotlin of every transcribed piece from `model`
-(the command `when`, each helper, each layout, each `RouterEffect` constructor) and fails if the Kotlin source no longer contains
-it verbatim, so a change on either side fails the check. Every index into the decoded values in the pinned Kotlin is rendered
+(the command `when`, each helper, each layout, each `RouterEffect` constructor) and fails unless the Kotlin source contains each
+piece exactly once outside comments, inside the declaration it transcribes (`pinCheck`, #2328), so a change on either side fails
+the check, and a stray copy in a comment or in another declaration does not satisfy it. Every index into the decoded values in the pinned Kotlin is rendered
 from `model`; the text around it is copied.
 
 Trusted base, not proved here: the Kotlin semantics of `when` on an `Int`, of `and`, of a positional constructor call and of
@@ -445,6 +446,116 @@ theorem the_command_byte_is_read_as_the_router_reads_it : commandMask = specMask
 
 theorem the_deployments_are_the_approved_ones : deployments = specDeployments := rfl
 
+/-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
+-- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
+
+/-- What the scanner is inside: a string, a raw string, or the code of a `${…}` template at a brace depth. -/
+inductive PinFrame where
+  | str
+  | raw
+  | tmpl (depth : Nat)
+
+/-- The Kotlin text `s` with every comment (`//` to the end of the line, and `/* … */`, which nests) replaced by spaces, newlines
+kept, so a snippet in a comment matches nothing. Strings, raw strings, `${…}` templates and character literals are read as Kotlin
+reads them, so `//` or `/*` inside a string is not a comment. -/
+def pinCode (s : String) : Array Char := Id.run do
+  let cs := s.toList.toArray
+  let n := cs.size
+  let ch (k : Nat) : Char := cs.getD k ' '
+  let mut out : Array Char := Array.mkEmpty n
+  let mut i := 0
+  let mut stack : List PinFrame := []
+  for _ in [0:n] do
+    if i ≥ n then break
+    let c := ch i
+    match stack with
+    | .str :: rest =>
+      if c == '\\' then out := out.push c |>.push (ch (i + 1)); i := i + 2
+      else if c == '"' then out := out.push c; stack := rest; i := i + 1
+      else if c == '$' && ch (i + 1) == '{' then out := out.push c |>.push '{'; stack := .tmpl 0 :: stack; i := i + 2
+      else out := out.push c; i := i + 1
+    | .raw :: rest =>
+      if c == '"' && ch (i + 1) == '"' && ch (i + 2) == '"' then
+        out := out.push c |>.push c |>.push c; stack := rest; i := i + 3
+      else if c == '$' && ch (i + 1) == '{' then out := out.push c |>.push '{'; stack := .tmpl 0 :: stack; i := i + 2
+      else out := out.push c; i := i + 1
+    | _ =>
+      if c == '/' && ch (i + 1) == '/' then
+        while i < n && ch i != '\n' do out := out.push ' '; i := i + 1
+      else if c == '/' && ch (i + 1) == '*' then
+        let mut depth := 0
+        repeat
+          if i ≥ n then break
+          if ch i == '/' && ch (i + 1) == '*' then depth := depth + 1; out := out.push ' ' |>.push ' '; i := i + 2
+          else if ch i == '*' && ch (i + 1) == '/' then
+            depth := depth - 1; out := out.push ' ' |>.push ' '; i := i + 2
+            if depth == 0 then break
+          else out := out.push (if ch i == '\n' then '\n' else ' '); i := i + 1
+      else if c == '"' && ch (i + 1) == '"' && ch (i + 2) == '"' then
+        out := out.push c |>.push c |>.push c; stack := .raw :: stack; i := i + 3
+      else if c == '"' then out := out.push c; stack := .str :: stack; i := i + 1
+      else if c == '\'' then
+        out := out.push c; i := i + 1
+        while i < n && ch i != '\'' do
+          if ch i == '\\' then out := out.push '\\'; i := i + 1
+          out := out.push (ch i); i := i + 1
+        if i < n then out := out.push '\''; i := i + 1
+      else
+        match stack with
+        | .tmpl d :: rest =>
+          if c == '{' then stack := .tmpl (d + 1) :: rest
+          else if c == '}' then stack := if d == 0 then rest else .tmpl (d - 1) :: rest
+        | _ => pure ()
+        out := out.push c; i := i + 1
+  return out
+
+/-- The positions at which `pat` occurs in `text`, overlapping ones included. -/
+def pinFind (text pat : Array Char) : List Nat := Id.run do
+  let mut found : List Nat := []
+  if pat.size == 0 || pat.size > text.size then return found
+  for i in [0:text.size - pat.size + 1] do
+    if (List.range pat.size).all fun k => text[i + k]! == pat[k]! then found := found ++ [i]
+  return found
+
+/-- The end of the declaration whose first line holds position `q`: the start of the first later line that is not blank and is
+indented less than that line, or as much and does not start with `}`, `)` or `]` (the declaration's own closing line). -/
+def pinBlockEnd (code : Array Char) (q : Nat) : Nat := Id.run do
+  let mut start := q
+  while start > 0 && code[start - 1]! != '\n' do start := start - 1
+  let indentAt (k : Nat) : Nat := Id.run do
+    let mut j := k
+    while j < code.size && code[j]! == ' ' do j := j + 1
+    return j - k
+  let width := indentAt start
+  let mut line := q
+  while line < code.size && code[line]! != '\n' do line := line + 1
+  repeat
+    if line ≥ code.size then return code.size
+    line := line + 1
+    let ind := indentAt line
+    let first := code.getD (line + ind) '\n'
+    if first != '\n' && (ind < width || (ind == width && first != '}' && first != ')' && first != ']')) then return line
+    while line < code.size && code[line]! != '\n' do line := line + 1
+  return code.size
+
+/-- Fails unless the Kotlin `source` holds `snippet` exactly once outside comments, and that occurrence lies inside the declaration
+whose first line is `within` (itself exactly once outside comments); `within` defaults to the snippet's first line, so a whole
+declaration is pinned by its own first line, and the snippet must then start a line. Comments inside `snippet` are ignored the same way. -/
+def pinCheck (file : String) (within : Option String) (snippet source : String) : Except String Unit := do
+  let code := pinCode source
+  let pat := (pinCode snippet).toList.reverse.dropWhile (· == ' ') |>.reverse.toArray
+  let head := within.getD (snippet.splitOn "\n" |>.headD "")
+  match pinFind code pat, pinFind code (pinCode head) with
+  | [p], [q] =>
+    unless within.isSome || p == 0 || code[p - 1]! == '\n' do
+      throw s!"{file}: these lines do not start a line, and no declaration holds them:\n{snippet}"
+    unless q ≤ p && p + pat.size ≤ pinBlockEnd code q do
+      throw s!"{file}: these lines are not inside the declaration `{head}`:\n{snippet}"
+  | [_], hs => throw s!"{file}: the declaration `{head}` occurs {hs.length} times outside comments, not once"
+  | ps, _ => throw s!"{file}: these lines occur {ps.length} times outside comments, not once:\n{snippet}"
+
+-- END PIN HELPER
+
 /-! ## The Kotlin, rendered from the model -/
 
 def hex2 (n : Nat) : String :=
@@ -569,36 +680,46 @@ def deploymentsText : String :=
 def kt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/UniversalRouterSteps.kt"
 def effects : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/RouterEffect.kt"
 
-/-- Each file, and the Kotlin rendered from the model that it must contain. -/
-def transcribed : List (String × String) :=
-  [(kt, s!"    private const val COMMAND_MASK = {hex2 commandMask}"),
-   (kt, s!"    private const val ALLOW_REVERT_FLAG = {hex2 allowRevertFlag}"),
-   (kt, deploymentsText),
-   (kt, "        val type = command and COMMAND_MASK"),
-   (kt, "            if (command and ALLOW_REVERT_FLAG != 0 && failsWithoutRevert(dialect, type)) noted(step) else step"),
-   (kt, mayFailText), (kt, knownText), (kt, decodeText),
-   (kt, layoutText3 "V3_EXACT_IN" v3ExactIn), (kt, layoutText3 "V3_EXACT_OUT" v3ExactOut),
-   (kt, layoutText3 "V2_EXACT_IN" v2ExactIn), (kt, layoutText3 "V2_EXACT_OUT" v2ExactOut),
-   (kt, layoutText "PERMIT2_TRANSFER" permit2TransferLayout), (kt, layoutText "PERMIT2_BATCH" permit2BatchLayout),
-   (kt, layoutText "PERMIT2_SINGLE" permit2SingleLayout), (kt, layoutText "PERMIT2_TRANSFER_BATCH" permit2TransferBatchLayout),
-   (kt, layoutText "TOKEN_RECIPIENT_AMOUNT" tokenRecipientAmount), (kt, layoutText "RECIPIENT_AMOUNT" recipientAmount),
-   (kt, layoutText "BALANCE_CHECK" balanceCheckLayout),
-   (kt, v3SwapText), (kt, v2SwapText),
-   (kt, simpleText "permit2Transfer" "PERMIT2_TRANSFER" permit2TransferEffect permit2TransferArgs),
-   (kt, simpleText "sweep" "TOKEN_RECIPIENT_AMOUNT" sweepEffect sweepArgs),
-   (kt, simpleText "transfer" "TOKEN_RECIPIENT_AMOUNT" transferEffect transferArgs),
-   (kt, simpleText "payPortion" "TOKEN_RECIPIENT_AMOUNT" payPortionEffect payPortionArgs),
-   (kt, simpleText "wrapEth" "RECIPIENT_AMOUNT" wrapEthEffect wrapEthArgs),
-   (kt, simpleText "unwrapWeth" "RECIPIENT_AMOUNT" unwrapWethEffect unwrapWethArgs),
-   (kt, permitBatchText), (kt, permitSingleText), (kt, permitLineText),
-   (kt, permit2TransferBatchHead), (kt, permit2TransferBatchText), (kt, balanceCheckText)] ++
-  [v3SwapEffect, v2SwapEffect, permit2TransferEffect, batchItemEffect, sweepEffect, transferEffect, payPortionEffect,
-   wrapEthEffect, unwrapWethEffect].map fun e => (effects, effectHeader e)
+def describeHead : String := "    fun describe(call: StepCall, selector: String, signature: String): Step? {"
+def stepOfHead : String :=
+  "    private fun stepOf(dialect: Dialect, type: Int, part: StepValue, input: StepValue, call: StepCall): Step {"
+def batchHead : String := "    private fun permit2TransferBatch(part: StepValue, input: StepValue, call: StepCall): Step? {"
 
-/- Fails the check when a Kotlin file no longer contains, verbatim, the Kotlin rendered from the model above: a change to any of
-it must change the model here, and then the theorems must still go through. -/
+/-- Each file, the declaration each piece must lie in (`none`: the piece's own first line), and the Kotlin rendered from the model
+that it must contain. -/
+def transcribed : List (String × Option String × String) :=
+  [(kt, none, s!"    private const val COMMAND_MASK = {hex2 commandMask}"),
+   (kt, none, s!"    private const val ALLOW_REVERT_FLAG = {hex2 allowRevertFlag}"),
+   (kt, some "    private val DEPLOYMENTS: Map<Pair<Long, String>, Dialect> = mapOf(", deploymentsText),
+   (kt, some describeHead, "        call.exempt(2, DEADLINE_EXEMPTION)\n        val commands = call.arg(0)\n        val inputs = call.items(1)"),
+   (kt, some describeHead, "            val type = command and COMMAND_MASK"),
+   (kt, some describeHead,
+     "            if (command and ALLOW_REVERT_FLAG != 0 && failsWithoutRevert(dialect, type)) noted(step) else step"),
+   (kt, none, mayFailText), (kt, some stepOfHead, knownText), (kt, none, decodeText),
+   (kt, none, layoutText3 "V3_EXACT_IN" v3ExactIn), (kt, none, layoutText3 "V3_EXACT_OUT" v3ExactOut),
+   (kt, none, layoutText3 "V2_EXACT_IN" v2ExactIn), (kt, none, layoutText3 "V2_EXACT_OUT" v2ExactOut),
+   (kt, none, layoutText "PERMIT2_TRANSFER" permit2TransferLayout), (kt, none, layoutText "PERMIT2_BATCH" permit2BatchLayout),
+   (kt, none, layoutText "PERMIT2_SINGLE" permit2SingleLayout),
+   (kt, none, layoutText "PERMIT2_TRANSFER_BATCH" permit2TransferBatchLayout),
+   (kt, none, layoutText "TOKEN_RECIPIENT_AMOUNT" tokenRecipientAmount), (kt, none, layoutText "RECIPIENT_AMOUNT" recipientAmount),
+   (kt, none, layoutText "BALANCE_CHECK" balanceCheckLayout),
+   (kt, none, v3SwapText), (kt, none, v2SwapText),
+   (kt, none, simpleText "permit2Transfer" "PERMIT2_TRANSFER" permit2TransferEffect permit2TransferArgs),
+   (kt, none, simpleText "sweep" "TOKEN_RECIPIENT_AMOUNT" sweepEffect sweepArgs),
+   (kt, none, simpleText "transfer" "TOKEN_RECIPIENT_AMOUNT" transferEffect transferArgs),
+   (kt, none, simpleText "payPortion" "TOKEN_RECIPIENT_AMOUNT" payPortionEffect payPortionArgs),
+   (kt, none, simpleText "wrapEth" "RECIPIENT_AMOUNT" wrapEthEffect wrapEthArgs),
+   (kt, none, simpleText "unwrapWeth" "RECIPIENT_AMOUNT" unwrapWethEffect unwrapWethArgs),
+   (kt, none, permitBatchText), (kt, none, permitSingleText), (kt, none, permitLineText),
+   (kt, some batchHead, permit2TransferBatchHead), (kt, some batchHead, permit2TransferBatchText), (kt, none, balanceCheckText)] ++
+  [v3SwapEffect, v2SwapEffect, permit2TransferEffect, batchItemEffect, sweepEffect, transferEffect, payPortionEffect,
+   wrapEthEffect, unwrapWethEffect].map fun e => (effects, none, effectHeader e)
+
+/- Fails the check unless each Kotlin piece rendered from the model above occurs exactly once outside comments, inside the
+declaration it transcribes (`pinCheck`): a change to any of it must change the model here, and then the theorems must still go
+through. -/
 #eval show IO Unit from do
-  for (file, kotlin) in transcribed do
-    let source ← IO.FS.readFile file
-    unless (source.splitOn kotlin).length > 1 do
-      throw <| IO.userError s!"{file} no longer contains these lines, which lean/UniversalRouterSteps.lean proves:\n{kotlin}"
+  for (file, within, kotlin) in transcribed do
+    match pinCheck file within kotlin (← IO.FS.readFile file) with
+    | .ok () => pure ()
+    | .error e => throw <| IO.userError s!"{e}\nwhich lean/UniversalRouterSteps.lean proves."
