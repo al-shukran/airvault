@@ -238,4 +238,83 @@ class StepLedgerTest {
         assertEquals(null, skipped.arguments(listOf(WhitelistParam("data", "bytes"))))
         assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
     }
+
+    private val selector = "12345678"
+
+    /** The values a line shows when it writes [call]'s selector part by its wording (or not, without [verb]) and then each of [arguments]. */
+    private fun callLine(call: StepLedger.InnerCall, verb: Boolean, arguments: List<StepValue>): List<StepValue> = line {
+        if (verb) shown(call.selector, Display.Choice(mapOf(call.selector.peekWord() to "Pay ")))
+        arguments.forEach { shown(it, Display.Raw) }
+    }.let { CallSteps(it).shown }
+
+    @Test
+    fun aCallInABatchCountsAsShownThroughItsSelectorAndArguments() {
+        val ledger = StepLedger()
+        val call = assertNotNull(bytesValue(ledger, selector + "07".padStart(64, '0')).call(amountLayout))
+
+        assertEquals(BigInteger(selector, 16), call.selector.peekWord())
+        assertEquals(BigInteger.valueOf(7), call.arguments.single().peekWord())
+        assertEquals(0, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = callLine(call, verb = true, call.arguments)))
+    }
+
+    @Test
+    fun aCallWhoseSelectorIsNotShownIsUnread() {
+        val ledger = StepLedger()
+        val call = assertNotNull(bytesValue(ledger, selector + "07".padStart(64, '0')).call(amountLayout))
+
+        assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = callLine(call, verb = false, call.arguments)))
+        // A call with no arguments counts through its selector part alone, so it too is unread until the selector is shown.
+        val bare = StepLedger()
+        val refund = assertNotNull(bytesValue(bare, selector).call(emptyList()))
+        assertEquals(unread, bare.verdict(described = true, lineCount = 1, warningCount = 0))
+        assertEquals(0, bare.verdict(described = true, lineCount = 1, warningCount = 0, shown = callLine(refund, verb = true, emptyList())))
+    }
+
+    @Test
+    fun aBytesValueThatIsNotExactlyACallHasNone() {
+        val ledger = StepLedger()
+        val word = "07".padStart(64, '0')
+
+        assertEquals(null, bytesValue(ledger, "123456").call(emptyList()))
+        assertEquals(null, bytesValue(ledger, selector + word + word).call(amountLayout))
+        assertEquals(unread, ledger.verdict(described = true, lineCount = 1, warningCount = 0))
+    }
+
+    /** A call with a price limit or minimum of [limit] and a [recipient], as a SwapRouter02 call names them. */
+    private fun defaultCall(limit: BigInteger, recipient: String): StepCall = StepCall(
+        STEP_REGISTRY,
+        assertNotNull(STEP_REGISTRY.network(1)),
+        aavePool,
+        SIGNER,
+        BigInteger.ZERO,
+        listOf(param("limit", "uint160", word(limit)), param("recipient", "address", address(recipient))),
+    )
+
+    @Test
+    fun aDefaultThatDoesNotHoldItsValueThrows() {
+        val call = defaultCall(BigInteger.ONE, "0x" + "cd".repeat(20))
+
+        assertFailsWith<IllegalArgumentException> { call.arg(0).unshownAsDefault(Default.PRICE_LIMIT_ZERO, call) }
+        assertFailsWith<IllegalArgumentException> { call.arg(0).unshownAsDefault(Default.MINIMUM_ZERO, call) }
+        assertFailsWith<IllegalArgumentException> { call.arg(1).unshownAsDefault(Default.RECIPIENT_SIGNER, call) }
+        // Neither value is left unshown, so a step that does not show them is unreadable.
+        assertEquals(listOf(UNREADABLE_CALL), ShownSteps.of(call, CallSteps(line { text("a step") })).lines)
+    }
+
+    @Test
+    fun aDefaultAddsNoCautionRow() {
+        // The flag 0x...01 is the message sender, which outside a batch is the signer.
+        listOf(SIGNER, "0x0000000000000000000000000000000000000001").forEach { recipient ->
+            val call = defaultCall(BigInteger.ZERO, recipient)
+
+            call.arg(0).unshownAsDefault(Default.PRICE_LIMIT_ZERO, call)
+            call.arg(1).unshownAsDefault(Default.RECIPIENT_SIGNER, call)
+
+            val steps = ShownSteps.of(call, CallSteps(line { text("a step") }))
+            assertEquals(listOf("a step"), steps.lines, recipient)
+            assertEquals(emptyList(), steps.unshown, recipient)
+            assertEquals(emptyList(), call.ledger.unshownRows(), recipient)
+            assertEquals(0, call.ledger.exemptCount(), recipient)
+        }
+    }
 }

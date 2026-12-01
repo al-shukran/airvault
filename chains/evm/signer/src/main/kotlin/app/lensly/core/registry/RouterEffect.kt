@@ -20,27 +20,71 @@ import java.math.BigInteger
  *   has no v4 swap.
  */
 internal sealed interface RouterEffect {
-    /**
-     * A SwapRouter02 Uniswap v3 swap along [route] in trade order: an exact input spends [amount] for at least [limit], and an exact output
-     * buys [amount] for at most [limit]. An exact input of zero spends the balance the router holds. The output goes to [recipient].
+    /*
+     * The SwapRouter02 effects carry the decoded values their line shows, and [StepCall.apply] reads the same values with `peek` for the
+     * ops (FS-660 properties 2 and 3). [selector] is the selector part of a call inside a multicall ([StepValue.call]), which the line shows
+     * by its first words, or null for a call made on its own, whose selector is not a decoded value.
      */
-    class SwapRouter02Swap(val route: Route, val recipient: String, val amount: BigInteger, val limit: BigInteger, val exactIn: Boolean) :
-        RouterEffect {
+
+    /**
+     * A SwapRouter02 Uniswap v3 swap through [path]: an exact input spends [amount] for at least [limit], and an exact output buys [amount]
+     * for at most [limit]. An exact input of zero spends the balance the router holds. The output goes to [recipient].
+     */
+    class SwapRouter02Swap(
+        val selector: StepValue?,
+        val path: SwapPath,
+        val recipient: StepValue,
+        val amount: StepValue,
+        val limit: StepValue,
+        val exactIn: Boolean,
+    ) : RouterEffect {
+        /** The tokens and fees of [path] in trade order. */
+        val route: Route = path.route(exactIn)
         val tokenIn: String get() = route.tokens.first()
         val tokenOut: String get() = route.tokens.last()
 
         /** Whether the swap spends all [tokenIn] the router holds: an exact input of zero, CONTRACT_BALANCE in SwapRouter02. */
-        val allIn: Boolean get() = exactIn && amount.signum() == 0
+        val allIn: Boolean get() = exactIn && amount.peekWord().signum() == 0
 
-        internal fun line(c: StepCall): Step.Line {
-            val sentence = if (exactIn) {
-                val spend = if (allIn) "all ${c.symbolOf(tokenIn)} the router holds" else "exactly ${c.amount(amount, tokenIn)}"
-                "Swap $spend for ≥ ${c.amount(limit, tokenOut)}"
+        internal fun line(c: StepCall): Step.Line = line {
+            // One pool names its tokens as decoded values; a path names them in its own bytes, which the route display shows.
+            val pool = path as? SwapPath.OnePool
+            val amountIn = pool?.let { Display.Amount(c, it.tokenIn) } ?: Display.Amount(c, tokenIn)
+            val amountOut = pool?.let { Display.Amount(c, it.tokenOut) } ?: Display.Amount(c, tokenOut)
+            verb(selector, "Swap ")
+            if (exactIn) {
+                if (allIn) {
+                    shown(amount, ALL)
+                    if (pool != null) shown(pool.tokenIn, Display.Symbol(c)) else text(c.symbolOf(tokenIn))
+                    text(" the router holds")
+                } else {
+                    text("exactly ")
+                    shown(amount, amountIn)
+                }
+                text(" for ≥ ")
+                shown(limit, amountOut)
             } else {
-                "Swap up to ${c.amount(limit, tokenIn)} for exactly ${c.amount(amount, tokenOut)}"
+                text("up to ")
+                shown(limit, amountIn)
+                text(" for exactly ")
+                shown(amount, amountOut)
             }
-            val to = c.destination(recipient)?.let { ", $it" }.orEmpty()
-            return c.paying("$sentence ${via(c, "Uniswap v3", route)}$to", "pays the swap output to", recipient)
+            text(" ")
+            when (path) {
+                is SwapPath.OnePool -> {
+                    text("via Uniswap v3 (")
+                    shown(path.fee, Display.PoolFee)
+                    text(")")
+                }
+                is SwapPath.Pools -> shown(path.path, Display.V3Path(c, exactIn))
+            }
+            if (c.paysSigner(recipient.peekAddress())) {
+                recipient.unshownAsDefault(Default.RECIPIENT_SIGNER, c)
+            } else {
+                text(", ")
+                shown(recipient, Display.Destination(c))
+            }
+            payees(c, SWAP_OUTPUT to c.payee(recipient.peekAddress()))
         }
     }
 
@@ -48,12 +92,13 @@ internal sealed interface RouterEffect {
      * SwapRouter02's unwrapWETH9: unwraps all the WETH the router holds, if at least [minimum], and sends the ETH to [recipient] less any
      * [fee]. A null [recipient] is the message sender. The router takes a given address as it is: no flag is mapped.
      */
-    class SwapRouter02Unwrap(val minimum: BigInteger, val recipient: String?, val fee: RouterFee?) : RouterEffect {
-        internal fun line(c: StepCall): Step.Line {
-            val least = if (minimum.signum() == 0) "" else " (at least ${c.wrappedAmount(minimum)})"
-            val to = recipient?.let(c::who) ?: c.callerName
-            val line = "Unwrap all ${c.wrappedSymbol} the router holds → ${c.network.nativeSymbol} for $to${feeText(c, fee)}$least"
-            return payout(c, line, "sends the unwrapped ${c.network.nativeSymbol} to", recipient, fee)
+    class SwapRouter02Unwrap(val selector: StepValue?, val minimum: StepValue, val recipient: StepValue?, val fee: RouterFee?) : RouterEffect {
+        internal fun line(c: StepCall): Step.Line = payout(c, "sends the unwrapped ${c.network.nativeSymbol} to", recipient, fee) {
+            verb(selector, "Unwrap ")
+            text("all ${c.wrappedSymbol} the router holds → ${c.network.nativeSymbol} for ")
+            account(c, recipient)
+            feeCut(c, fee)
+            least(c, minimum, Display.Wrapped(c))
         }
     }
 
@@ -61,22 +106,26 @@ internal sealed interface RouterEffect {
      * SwapRouter02's sweepToken: sends all [token] the router holds, if at least [minimum], to [recipient] less any [fee]. A null [recipient]
      * is the message sender. The router takes a given address as it is: no flag is mapped.
      */
-    class SwapRouter02Sweep(val token: String, val minimum: BigInteger, val recipient: String?, val fee: RouterFee?) : RouterEffect {
-        internal fun line(c: StepCall): Step.Line {
-            val least = if (minimum.signum() == 0) "" else " (at least ${c.amount(minimum, token)})"
-            val to = recipient?.let(c::who) ?: c.callerName
-            val line = "Sweep all ${c.symbolOf(token)} held by the router to $to${feeText(c, fee)}$least"
-            return payout(c, line, "sweeps the router's tokens to", recipient, fee)
+    class SwapRouter02Sweep(val selector: StepValue?, val token: StepValue, val minimum: StepValue, val recipient: StepValue?, val fee: RouterFee?) :
+        RouterEffect {
+        internal fun line(c: StepCall): Step.Line = payout(c, "sweeps the router's tokens to", recipient, fee) {
+            verb(selector, "Sweep ")
+            text("all ")
+            shown(token, Display.Symbol(c))
+            text(" held by the router to ")
+            account(c, recipient)
+            feeCut(c, fee)
+            least(c, minimum, Display.Amount(c, token))
         }
     }
 
     /** SwapRouter02's refundETH: sends all the native coin the router holds to the message sender. */
-    object SwapRouter02Refund : RouterEffect {
-        internal fun line(c: StepCall): Step.Line = c.paying(
-            "Refund all ${c.network.nativeSymbol} the router holds to ${c.callerName}",
-            "refunds the router's ${c.network.nativeSymbol} to",
-            MSG_SENDER,
-        )
+    class SwapRouter02Refund(val selector: StepValue?) : RouterEffect {
+        internal fun line(c: StepCall): Step.Line = line {
+            verb(selector, "Refund ")
+            text("all ${c.network.nativeSymbol} the router holds to ${c.callerName}")
+            payees(c, "refunds the router's ${c.network.nativeSymbol} to" to c.payee(MSG_SENDER))
+        }
     }
 
     /**
@@ -306,19 +355,77 @@ private fun hookWarnings(hooks: List<String>): List<String> = hooks.filter { it 
     "A pool hook at ${shortAddress(hook)} runs its own code during this swap, so the amounts can differ from those shown."
 }
 
-/** The cut a fee call takes: [bips] of the balance, in basis points, paid to [recipient] first. */
-internal class RouterFee(val bips: BigInteger, val recipient: String)
+/**
+ * The pools of a SwapRouter02 swap, as the call names them: [OnePool] by its two tokens and fee (exactInputSingle, exactOutputSingle), or
+ * [Pools] by a Uniswap v3 path of one pool or more (exactInput, exactOutput).
+ */
+internal sealed interface SwapPath {
+    /** The tokens and fees in trade order. */
+    fun route(exactIn: Boolean): Route
 
-private fun feeText(c: StepCall, fee: RouterFee?): String =
-    fee?.let { ", less a ${percentOf(it.bips)} fee for ${c.who(it.recipient)}" }.orEmpty()
-
-/** The step of a call that pays [recipient] and any [fee] recipient. The router takes a given address as it is: no flag is mapped. */
-private fun payout(c: StepCall, sentence: String, what: String, recipient: String?, fee: RouterFee?): Step.Line {
-    val main = if (recipient == null) c.paying(sentence, what, MSG_SENDER) else c.payingAddress(sentence, what, recipient)
-    val fees = fee?.let { c.payingAddress(sentence, "pays the fee to", it.recipient) } ?: return main
-    return line {
-        text(sentence)
-        (main.warnings + fees.warnings).forEach { warning(it) }
-        (main.addresses + fees.addresses).distinct().forEach { addressRow(it) }
+    /** One pool: [tokenIn] and [tokenOut] in trade order, and the pool's [fee], a uint24 the describer has checked. */
+    class OnePool(val tokenIn: StepValue, val tokenOut: StepValue, val fee: StepValue) : SwapPath {
+        override fun route(exactIn: Boolean): Route = Route(listOf(tokenIn.peekAddress(), tokenOut.peekAddress()), listOf(fee.peekWord().toInt()))
     }
+
+    /** A path of whole pools, which the describer has checked. An exact-output path lists its output first, so it is read from the other end. */
+    class Pools(val path: StepValue) : SwapPath {
+        override fun route(exactIn: Boolean): Route = requireNotNull(v3Route(path.peekBytes())) { "not a v3 path" }.let { if (exactIn) it else it.reversed() }
+    }
+}
+
+/** The cut a fee call takes: [bips] of the balance, in basis points, paid to [recipient] first. */
+internal class RouterFee(val bips: StepValue, val recipient: StepValue)
+
+/** An exact input of zero, which spends all the router holds, shown by its wording. */
+private val ALL = Display.Choice(mapOf(BigInteger.ZERO to "all "))
+
+/** The first words of a SwapRouter02 line: they show the [selector] part of a call inside a multicall, which chose this line, or are plain text. */
+private fun Step.Line.Builder.verb(selector: StepValue?, verb: String) {
+    if (selector != null) shown(selector, Display.Choice(mapOf(selector.peekWord() to verb))) else text(verb)
+}
+
+/** The account a payout reaches: [recipient] as given, or the message sender when the call names none. */
+private fun Step.Line.Builder.account(c: StepCall, recipient: StepValue?) {
+    if (recipient != null) shown(recipient, Display.Who(c)) else text(c.callerName)
+}
+
+/** ", less a 0.5% fee for <who>" for a call with a [fee], and nothing for one without. */
+private fun Step.Line.Builder.feeCut(c: StepCall, fee: RouterFee?) {
+    if (fee == null) return
+    text(", less a ")
+    shown(fee.bips, Display.Percent)
+    text(" fee for ")
+    shown(fee.recipient, Display.Who(c))
+}
+
+/** " (at least <minimum>)", or nothing for a minimum of 0, which changes nothing and is left unshown as [Default.MINIMUM_ZERO]. */
+private fun Step.Line.Builder.least(c: StepCall, minimum: StepValue, display: Display) {
+    if (minimum.peekWord().signum() == 0) {
+        minimum.unshownAsDefault(Default.MINIMUM_ZERO, c)
+        return
+    }
+    text(" (at least ")
+    shown(minimum, display)
+    text(")")
+}
+
+/**
+ * The warnings and address rows of the accounts a step pays: each pair is what the step does and the account it pays, or null when it keeps
+ * the tokens in the router. Each account that is not the signer gets its warning, "This <what> <account>, not you", in order, and then its
+ * address row, once.
+ */
+private fun Step.Line.Builder.payees(c: StepCall, vararg accounts: Pair<String, String?>) {
+    val others = accounts.mapNotNull { (what, account) -> account?.takeIf { it != c.from }?.let { what to it } }
+    others.forEach { (what, account) -> notYou(c.from, what, account).forEach { warning(it) } }
+    others.map { it.second }.distinct().forEach { addressRow(it) }
+}
+
+/**
+ * The one line of a call that pays [recipient], or the message sender when it is null, and any [fee] recipient, written by [write]. The
+ * router takes a given address as it is: no flag is mapped.
+ */
+private fun payout(c: StepCall, what: String, recipient: StepValue?, fee: RouterFee?, write: Step.Line.Builder.() -> Unit): Step.Line = line {
+    write()
+    payees(c, what to (recipient?.peekAddress() ?: c.payee(MSG_SENDER)), "pays the fee to" to fee?.recipient?.peekAddress())
 }

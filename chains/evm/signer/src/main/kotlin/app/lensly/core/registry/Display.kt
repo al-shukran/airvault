@@ -51,6 +51,42 @@ internal sealed interface Display {
         override fun text(value: StepValue): String = shortAddress(value.peekAddress())
     }
 
+    /**
+     * Where a swap sends its output, when that is not the signer: "kept in the router" or "sent to <name>" (see [StepCall.destination]). A
+     * recipient that pays the signer has no destination to show; the step leaves it unshown as [Default.RECIPIENT_SIGNER] instead.
+     */
+    class Destination(private val call: StepCall) : Display {
+        override fun text(value: StepValue): String = requireNotNull(call.destination(value.peekAddress())) { "the signer is not a destination" }
+    }
+
+    /** Basis points as a percentage, such as 0.5% for 50 (see [percentOf]). */
+    object Percent : Display {
+        override fun text(value: StepValue): String = percentOf(value.peekWord())
+    }
+
+    /** A Uniswap v3 pool fee, a uint24 in hundredths of a bip, as a percentage such as 0.05% (see [feeText]). A wider value is not a fee. */
+    object PoolFee : Display {
+        private const val UINT24_BITS = 24
+
+        override fun text(value: StepValue): String {
+            val fee = value.peekWord()
+            require(fee.bitLength() <= UINT24_BITS) { "not a pool fee" }
+            return feeText(fee.toInt())
+        }
+    }
+
+    /**
+     * A Uniswap v3 path of one pool or more, as [via] names it in trade order: "via Uniswap v3 (0.3%)" for one pool, and each pool's tokens
+     * and fee for more. An exact-output path lists its output first, so it is read from the other end. A path that is not whole pools is
+     * not a path.
+     */
+    class V3Path(private val call: StepCall, private val exactIn: Boolean) : Display {
+        override fun text(value: StepValue): String {
+            val route = requireNotNull(v3Route(value.peekBytes())) { "not a v3 path" }
+            return via(call, "Uniswap v3", if (exactIn) route else route.reversed())
+        }
+    }
+
     /** A word as its decimal integer, such as a request number or a category. */
     object Raw : Display {
         override fun text(value: StepValue): String = value.peekWord().toString()
