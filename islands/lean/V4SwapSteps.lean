@@ -11,6 +11,11 @@ action byte:
   fills each field with the value the router uses for it. The router runs nine actions: SWAP_EXACT_IN_SINGLE (0x06), SWAP_EXACT_IN
   (0x07), SWAP_EXACT_OUT_SINGLE (0x08), SWAP_EXACT_OUT (0x09), SETTLE (0x0b), SETTLE_ALL (0x0c), TAKE (0x0e), TAKE_ALL (0x0f) and
   TAKE_PORTION (0x10). Every other byte reverts in `_handleAction` (UnsupportedAction), and the describer reads none of them.
+- `the_describer_pairs_each_action_with_the_routers_params`: for every V4_SWAP input, `describe` decodes it with the router's layout
+  `(bytes actions, bytes[] params)`, reads `actions` and `params` from the router's positions, and reads exactly the router's run: action
+  byte i with params i, for each i in order, when the router runs at most `maxActions` (16) actions. When the router reverts because the
+  two lists differ in length, or runs more actions, or the input does not decode, the describer reads nothing (null, shown as raw input).
+  The pairing holds for lists of any length (`pairUp_pairs_by_index`, by induction), not by enumeration.
 
 `spec` is a model of V4Router at Uniswap/v4-periphery 4d85e047e321d0c02134fec9044879c0cd00ea7d: the action ids
 (`src/libraries/Actions.sol`), the swap structs (`src/interfaces/IV4Router.sol`), a path hop (`src/libraries/PathKey.sol`), what each
@@ -25,12 +30,17 @@ unless the Kotlin source holds each block exactly once outside comments, whole (
 
 Trusted base, not proved here: the Kotlin semantics of `when`, `map`, named and positional constructor calls and destructuring;
 `StepValue.arguments`, `items`, `eachByte` and `peekWord`, which give the decoded values of a layout, a tuple, an array and a byte list
-in ABI order (FS-656). Guards that only make the describer return null fail closed: they are rendered and pinned, but they are not part
+in ABI order (FS-656); and that `CallSteps.describe` shows a call whose describer throws (`peekBytes` or `items` on a value of another
+type, `parts[i]` past the end) as unreadable. Guards that only make the describer return null fail closed: they are rendered and pinned, but they are not part
 of the choice. Wording is copied, not modelled.
 
-Not covered: the outer `V4_SWAP` decode of `(bytes actions, bytes[] params)` (`describe`'s `INPUT`), and the pairing of action i with
-params i. Universal Router's `_executeActions` is not in the trusted base yet. The 0x10 entry of `UniversalRouterSteps.lean` says this
-file covers that path, and it does not yet (#2332).
+`routerRuns` models the router's outer decode and loop at the same commit: `decodeActionsRouterParams` (`src/libraries/CalldataDecoder.sol`,
+its strict head: `actions` first, `params` second) and `_unlockCallback` and `_executeActionsWithoutUnlock`
+(`src/base/BaseActionsRouter.sol`), reached from Universal Router b122a8d2a5 `contracts/base/Dispatcher.sol` (V4_SWAP calls
+`_executeActions(inputs)`). `outer` is `describe`'s decode, guards and pairing, transcribed and pinned the same way. Both sides decode with
+a decoder the theorem takes as an argument: it holds for any pair of decoders that give the same values wherever Lensly's decodes, which is
+the trusted base: `StepValue.arguments` accepts only the canonical encoding, and the router's strict decode reads it the same (FS-656). The
+router masks lengths to 32 bits, which changes nothing for an input that fits in a transaction.
 
 Check, from `islands/`: `lean lean/V4SwapSteps.lean`. Core Lean 4 only.
 -/
