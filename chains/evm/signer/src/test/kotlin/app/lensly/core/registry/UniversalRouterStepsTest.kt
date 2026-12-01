@@ -97,6 +97,9 @@ private const val PERMIT2_TRANSFER_FROM = 0x02.toByte()
 private const val SWEEP = 0x04.toByte()
 private const val TRANSFER = 0x05.toByte()
 private const val PAY_PORTION = 0x06.toByte()
+
+/** The caution row of the payer flag of a v2 exact input of ALREADY_PAID, which makes no payment. */
+private const val ALREADY_PAID_PAYER_ROW = "Payer flag of the Uniswap v2 swap not shown. No payment is made when the amount is already paid."
 private const val UNWRAP = 0x0c.toByte()
 
 /** One router command that pays a recipient, and the input that names [input]'s recipient. */
@@ -809,9 +812,40 @@ class UniversalRouterStepsTest {
             val steps = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(0x08), listOf(v2Input(listOf(USDC, WETH), SIGNER, BigInteger.ZERO, payerIsUser = payerIsUser))))
 
             assertEquals(listOf("Swap the USDC already sent to the Uniswap v2 pool for ≥ 0 WETH via Uniswap v2"), steps.lines, "payerIsUser $payerIsUser")
-            assertTrue("Payer flag not shown. No payment is made when the amount is already paid." in steps.unshown, steps.unshown.toString())
+            assertTrue(ALREADY_PAID_PAYER_ROW in steps.unshown, steps.unshown.toString())
             assertTrue(steps.described)
         }
+    }
+
+    /** #2364: a v4 settle of the native coin and a v2 swap of what was already sent each leave a payer flag unshown, under a name of its own. */
+    @Test
+    fun thePayerFlagsOfANativeSettleAndAnAlreadyPaidV2SwapHaveNamesOfTheirOwn() {
+        // V4_SWAP of one SETTLE (0x0b) of the native coin, its whole debt, with the payer flag true: the ABI of (bytes actions, bytes[] params).
+        val settle = abiAddressWord(NATIVE_COIN) + abiWord(BigInteger.ZERO) + abiWord(BigInteger.ONE)
+        val v4 = abiWord(BigInteger.valueOf(64)) + abiWord(BigInteger.valueOf(128)) + abiWord(BigInteger.ONE) + byteArrayOf(0x0b) + ByteArray(31) +
+            abiWord(BigInteger.ONE) + abiWord(BigInteger.valueOf(32)) + abiWord(BigInteger.valueOf(settle.size.toLong())) + settle
+        val steps = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(0x10, 0x08), listOf(v4, v2Input(listOf(USDC, WETH), SIGNER, BigInteger.ZERO))))
+
+        assertEquals(
+            setOf("Payer flag not shown. A native coin always comes from the router.", ALREADY_PAID_PAYER_ROW),
+            steps.unshown.filter { "payer flag" in it.lowercase() }.toSet(),
+        )
+    }
+
+    /** #2364: V1.2 reverts on a PAY_PORTION of 0 bips, so it is shown raw with that reason; V2 pays 0% and reads it. */
+    @Test
+    fun aPortionOfNothingIsShownRawWithItsReasonOnlyOnTheRouterThatRefusesIt() {
+        fun portion(contract: String, bips: Long) =
+            assertNotNull(stepsOfParts(contract, byteArrayOf(PAY_PORTION), listOf(tokenInput(SIGNER, BigInteger.valueOf(bips)))))
+
+        val refused = portion(UR_V1_2, 0)
+        assertTrue(refused.lines.single().startsWith("Command 0x06 could not be read: raw input 0x"), refused.lines.single())
+        assertEquals(
+            listOf("Command 0x06 pays 0% of the router's balance, which this router version does not accept, so the router would revert. Its raw input is under Details."),
+            refused.warnings,
+        )
+        assertEquals(listOf("Pay 0.01% of the router's USDC balance to you"), portion(UR_V1_2, 1).lines)
+        assertEquals(listOf("Pay 0% of the router's USDC balance to you"), portion(UR_V2, 0).lines)
     }
 
     /** #2331: PAY_PORTION above 10,000 bips reverts on both deployments, so it is shown raw with that reason, not as a share over 100%. */
