@@ -450,6 +450,15 @@ class V4SwapStepsTest {
         assertTrue(leaves(byteArrayOf(0x0e, 0x0b), listOf(toRouter, settleParam(USDC, CONTRACT_BALANCE, payerIsUser = true))))
     }
 
+    /** #2331: a take portion of 0 bips takes nothing (DeltaResolver `_take` returns at once), so it leaves nothing in the router. */
+    @Test
+    fun aTakePortionOfNothingToTheRouterLeavesNothingThere() {
+        val steps = assertNotNull(stepsOfV4(v4Input(byteArrayOf(0x10), listOf(abiAddressWord(USDC) + abiAddressWord(ADDRESS_THIS) + abiWord(BigInteger.ZERO)))))
+
+        assertEquals(listOf("Take 0% of all USDC owed to the router from Uniswap v4 to the router"), steps.lines)
+        assertFalse(steps.leavesInRouter)
+    }
+
     @Test
     fun aSweepAfterAV4TakeToTheRouterTakesTheOutputOut() {
         val take = v4Input(byteArrayOf(0x0e), listOf(takeParam(USDC, ADDRESS_THIS, BigInteger.TEN)))
