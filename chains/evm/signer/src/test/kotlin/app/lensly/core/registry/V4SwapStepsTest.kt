@@ -9,6 +9,7 @@ import app.lensly.core.wallet.toHex
 import java.math.BigInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.junit.Test
@@ -130,9 +131,9 @@ class V4SwapStepsTest {
 
         assertEquals(
             listOf(
-                "Swap exactly 0.2985 ETH for ≥ 0 base units of 0xf944 AbFB … 0c84 D7E9 via Uniswap v4 (0%)",
+                "Swap exactly 0.2985 ETH for ≥ 0 base units of 0xf944 AbFB F83C 7063 1697 3e2C 47A1 5671 0c84 D7E9 via Uniswap v4 (0%)",
                 "Pay all ETH the router owes to Uniswap v4 (at most 0.2985 ETH)",
-                "Take all 0xf944 AbFB … 0c84 D7E9 owed to the router from Uniswap v4 to you",
+                "Take all 0xf944 AbFB F83C 7063 1697 3e2C 47A1 5671 0c84 D7E9 owed to the router from Uniswap v4 to you, the sender",
             ),
             steps.lines,
         )
@@ -152,6 +153,19 @@ class V4SwapStepsTest {
     }
 
     @Test
+    fun eachOfTwoActionsThatCanDoTheSameThingTellsItsLineApart() {
+        // A single-pool swap and a path of that one pool, in each direction, and a TAKE of the whole credit to the message sender flag and a
+        // TAKE_ALL, which pays the message sender: the action a line shows must tell which.
+        val key = poolKey(USDC, WETH, 500)
+        val amount = BigInteger.TEN.pow(6)
+        fun lines(action: Int, param: ByteArray) = assertNotNull(stepsOfV4(v4Input(byteArrayOf(action.toByte()), listOf(param)))).lines
+
+        assertNotEquals(lines(0x06, singlePool(key, true, amount, BigInteger.ZERO)), lines(0x07, pathSwap(USDC, listOf(hop(WETH, 500)), amount, BigInteger.ZERO)))
+        assertNotEquals(lines(0x08, singlePool(key, true, amount, BigInteger.ZERO)), lines(0x09, pathSwap(WETH, listOf(hop(USDC, 500)), amount, BigInteger.ZERO)))
+        assertNotEquals(lines(0x0e, takeParam(USDC, MSG_SENDER, BigInteger.ZERO)), lines(0x0f, pairParam(USDC, BigInteger.ZERO)))
+    }
+
+    @Test
     fun aTakeInsideABatchPaysTheBatchContractWhereTheFlagOrTakeAllNamesTheMessageSender() {
         val take = v4Input(byteArrayOf(0x0e), listOf(takeParam(USDC, MSG_SENDER, BigInteger.TEN)))
         val takeAll = v4Input(byteArrayOf(0x0f), listOf(pairParam(USDC, BigInteger.ZERO)))
@@ -163,7 +177,7 @@ class V4SwapStepsTest {
         assertEquals(listOf(MULTICALL3), viaTake.addresses)
 
         val viaTakeAll = assertNotNull(stepsOfV4(takeAll, MULTICALL3))
-        assertEquals(listOf("Take all USDC owed to the router from Uniswap v4 to Multicall3"), viaTakeAll.lines)
+        assertEquals(listOf("Take all USDC owed to the router from Uniswap v4 to Multicall3, the sender"), viaTakeAll.lines)
         assertEquals(listOf(MULTICALL3), viaTakeAll.addresses)
 
         assertEquals(listOf("Pay all USDC the router owes from Multicall3 to Uniswap v4 (at most 0.000001 USDC)"), assertNotNull(stepsOfV4(settleAll, MULTICALL3)).lines)
@@ -178,10 +192,10 @@ class V4SwapStepsTest {
 
         assertEquals(
             listOf(
-                "Swap exactly 48076295626582967852933 base units of 0xf944 AbFB … 0c84 D7E9 for ≥ 0 ETH via Uniswap v4 (0%)",
-                "Pay all 0xf944 AbFB … 0c84 D7E9 the router owes from you to Uniswap v4 " +
-                    "(at most 48076295626582967852933 base units of 0xf944 AbFB … 0c84 D7E9)",
-                "Take all ETH owed to the router from Uniswap v4 to 0xFb35 6A46 … d352 AF75",
+                "Swap exactly 48076295626582967852933 base units of 0xf944 AbFB F83C 7063 1697 3e2C 47A1 5671 0c84 D7E9 for ≥ 0 ETH via Uniswap v4 (0%)",
+                "Pay all 0xf944 AbFB F83C 7063 1697 3e2C 47A1 5671 0c84 D7E9 the router owes from you to Uniswap v4 " +
+                    "(at most 48076295626582967852933 base units of 0xf944 AbFB F83C 7063 1697 3e2C 47A1 5671 0c84 D7E9)",
+                "Take all ETH owed to the router from Uniswap v4 to 0xFb35 6A46 179D Ad8E d90D 16d2 f340 Ef8F d352 AF75",
             ),
             steps.lines,
         )
@@ -197,10 +211,10 @@ class V4SwapStepsTest {
 
         assertEquals(
             listOf(
-                "Swap exactly 1494000000000000000000 base units of 0x118B 70dF … 8C8e a0c0 for ≥ 197.899096 USDT " +
-                    "via Uniswap v4: 0x118B 70dF … 8C8e a0c0 → USDC (0.25%), USDC → USDT (0.0007%)",
-                "Pay all 0x118B 70dF … 8C8e a0c0 the router owes from you to Uniswap v4 (at most 1494000000000000000000 base units of 0x118B 70dF … 8C8e a0c0)",
-                "Take all USDT owed to the router from Uniswap v4 to you (at least 197.899096 USDT)",
+                "Swap exactly 1494000000000000000000 base units of 0x118B 70dF 4F06 Fa56 78E7 d543 e606 6e02 8C8e a0c0 for ≥ 197.899096 USDT " +
+                    "via Uniswap v4: 0x118B 70dF 4F06 Fa56 78E7 d543 e606 6e02 8C8e a0c0 → USDC (0.25%), USDC → USDT (0.0007%)",
+                "Pay all 0x118B 70dF 4F06 Fa56 78E7 d543 e606 6e02 8C8e a0c0 the router owes from you to Uniswap v4 (at most 1494000000000000000000 base units of 0x118B 70dF 4F06 Fa56 78E7 d543 e606 6e02 8C8e a0c0)",
+                "Take all USDT owed to the router from Uniswap v4 to you, the sender (at least 197.899096 USDT)",
             ),
             steps.lines,
         )
@@ -215,9 +229,9 @@ class V4SwapStepsTest {
 
         assertEquals(
             listOf(
-                "Swap exactly 0.121 ETH for ≥ 6551442498777280720010022 base units of 0x2273 0064 … ec2E 171b via Uniswap v4 (0.3%)",
+                "Swap exactly 0.121 ETH for ≥ 6551442498777280720010022 base units of 0x2273 0064 8f8F 6aB7 CE73 45C1 b711 3Bc2 ec2E 171b via Uniswap v4 (0.3%)",
                 "Pay 0.121 ETH to Uniswap v4",
-                "Take all 0x2273 0064 … ec2E 171b owed to the router from Uniswap v4 to you",
+                "Take all 0x2273 0064 8f8F 6aB7 CE73 45C1 b711 3Bc2 ec2E 171b owed to the router from Uniswap v4 to you, the sender",
             ),
             steps.lines,
         )
@@ -237,9 +251,9 @@ class V4SwapStepsTest {
 
         assertEquals(
             listOf(
-                "Swap exactly 7924186602868757900558336 base units of 0x2273 0064 … ec2E 171b for ≥ 0 ETH via Uniswap v4 (0.3%)",
-                "Pay all 0x2273 0064 … ec2E 171b the router owes from you to Uniswap v4 (no limit)",
-                "Take 100% of all ETH owed to the router from Uniswap v4 to 0xc509 5A64 … 2B60 d3d4",
+                "Swap exactly 7924186602868757900558336 base units of 0x2273 0064 8f8F 6aB7 CE73 45C1 b711 3Bc2 ec2E 171b for ≥ 0 ETH via Uniswap v4 (0.3%)",
+                "Pay all 0x2273 0064 8f8F 6aB7 CE73 45C1 b711 3Bc2 ec2E 171b the router owes from you to Uniswap v4 (no limit)",
+                "Take 100% of all ETH owed to the router from Uniswap v4 to 0xc509 5A64 4345 7994 9298 1c52 5D59 F9cA 2B60 d3d4",
             ),
             steps.lines,
         )
@@ -261,11 +275,11 @@ class V4SwapStepsTest {
 
         assertEquals(
             listOf(
-                "Swap up to 200.402795 USDT for exactly 12207000000000000000000 base units of 0xE76c 5b78 … 582a 5dE1 via Uniswap v4 (0.25%)",
+                "Swap up to 200.402795 USDT for exactly 12207000000000000000000 base units of 0xE76c 5b78 f939 09d3 4404 E9eb 4C1f 19e7 582a 5dE1 via Uniswap v4 (0.25%)",
                 "Pay all USDT the router owes from you to Uniswap v4 (at most 200.402795 USDT)",
-                "Take all 0xE76c 5b78 … 582a 5dE1 owed to the router from Uniswap v4 to you " +
-                    "(at least 12207000000000000000000 base units of 0xE76c 5b78 … 582a 5dE1)",
-                "Take all USDT owed to the router from Uniswap v4 to you",
+                "Take all 0xE76c 5b78 f939 09d3 4404 E9eb 4C1f 19e7 582a 5dE1 owed to the router from Uniswap v4 to you, the sender " +
+                    "(at least 12207000000000000000000 base units of 0xE76c 5b78 f939 09d3 4404 E9eb 4C1f 19e7 582a 5dE1)",
+                "Take all USDT owed to the router from Uniswap v4 to you, the sender",
             ),
             steps.lines,
         )
@@ -282,12 +296,12 @@ class V4SwapStepsTest {
         assertEquals(6, lines.size)
         assertEquals(
             listOf(
-                "Swap up to 225.631417 USDT for exactly 67361000000000000000000 base units of 0xdeF1 b2D9 … 9017 5afe via Uniswap v4: " +
-                    "USDT → USDC (0.0007%), USDC → 0xdeF1 b2D9 … 9017 5afe (0.25%)",
+                "Swap up to 225.631417 USDT for exactly 67361000000000000000000 base units of 0xdeF1 b2D9 39Ed C0E4 d358 06c5 9b31 66F7 9017 5afe via Uniswap v4: " +
+                    "USDT → USDC (0.0007%), USDC → 0xdeF1 b2D9 39Ed C0E4 d358 06c5 9b31 66F7 9017 5afe (0.25%)",
                 "Pay all USDT the router owes from you to Uniswap v4 (at most 225.631417 USDT)",
-                "Take all 0xdeF1 b2D9 … 9017 5afe owed to the router from Uniswap v4 to you " +
-                    "(at least 67361000000000000000000 base units of 0xdeF1 b2D9 … 9017 5afe)",
-                "Take all USDT owed to the router from Uniswap v4 to you",
+                "Take all 0xdeF1 b2D9 39Ed C0E4 d358 06c5 9b31 66F7 9017 5afe owed to the router from Uniswap v4 to you, the sender " +
+                    "(at least 67361000000000000000000 base units of 0xdeF1 b2D9 39Ed C0E4 d358 06c5 9b31 66F7 9017 5afe)",
+                "Take all USDT owed to the router from Uniswap v4 to you, the sender",
             ),
             lines.subList(1, 5),
         )
@@ -369,7 +383,7 @@ class V4SwapStepsTest {
         val sixteen = List(16) { pairParam(USDC, BigInteger.ZERO) }
         val steps = assertNotNull(stepsOfV4(v4Input(ByteArray(16) { 0x0f.toByte() }, sixteen)))
 
-        assertEquals(List(16) { "Take all USDC owed to the router from Uniswap v4 to you" }, steps.lines)
+        assertEquals(List(16) { "Take all USDC owed to the router from Uniswap v4 to you, the sender" }, steps.lines)
         assertShownRaw(v4Input(ByteArray(17) { 0x0f.toByte() }, List(17) { pairParam(USDC, BigInteger.ZERO) }))
     }
 
