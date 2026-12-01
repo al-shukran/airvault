@@ -525,7 +525,7 @@ mod tests {
 #[cfg(kani)]
 mod proofs {
     use super::*;
-    use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+    use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
     impl kani::Arbitrary for Op {
         fn any() -> Op {
@@ -1009,6 +1009,152 @@ mod proofs {
         let total: &[u8] = any_jni_list();
         kani::assume(values.len() % 32 != 0 || total.len() != 32);
         assert!(!sums_to_flat(values, total));
+    }
+
+    /// The most items the well-formed flat-parser proofs pass. The list is built by a loop in the Rust core library, which Kani unwinds,
+    /// so the count is bounded; the per-index lemmas above hold at any length.
+    const FLAT_MAX: usize = 4;
+
+    /// The index the well-formed flat-parser proofs probe: the recording stand-ins record the item at this index, and a proof that stores
+    /// any index in it checks every index.
+    static FLAT_PROBE: AtomicUsize = AtomicUsize::new(0);
+    /// What the recording stand-in for `report` or `sums_to` was passed and gave: the number of calls, the length of the list, the item at
+    /// the probe index, the native coin, the query token, the query amount (the total for `sums_to`) and the answer.
+    static FLAT_CALLS: AtomicUsize = AtomicUsize::new(0);
+    static FLAT_LEN: AtomicUsize = AtomicUsize::new(0);
+    static FLAT_KIND: AtomicU32 = AtomicU32::new(0);
+    static FLAT_TOKEN: AtomicU32 = AtomicU32::new(0);
+    static FLAT_FLAG: AtomicBool = AtomicBool::new(false);
+    static FLAT_AMOUNT: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+    static FLAT_NATIVE: AtomicU32 = AtomicU32::new(0);
+    static FLAT_QUERY_TOKEN: AtomicU32 = AtomicU32::new(0);
+    static FLAT_QUERY_AMOUNT: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+    static FLAT_ANSWER: AtomicU32 = AtomicU32::new(0);
+
+    fn store_amount(cell: &[AtomicU64; 5], amount: Amount) {
+        for (limb, value) in cell.iter().zip(amount.0) {
+            limb.store(value, Ordering::Relaxed);
+        }
+    }
+
+    fn load_amount(cell: &[AtomicU64; 5]) -> Amount {
+        Amount([0, 1, 2, 3, 4].map(|index| cell[index].load(Ordering::Relaxed)))
+    }
+
+    /// Records one call and its list's length; returns the probe index.
+    fn record_call(len: usize) -> usize {
+        FLAT_CALLS.fetch_add(1, Ordering::Relaxed);
+        FLAT_LEN.store(len, Ordering::Relaxed);
+        FLAT_PROBE.load(Ordering::Relaxed)
+    }
+
+    /// Stands in for `report` in the well-formed proof: records what it was passed, and gives any answer.
+    fn recording_report(native: u32, ops: &[Op], query_token: u32, query_amount: Amount) -> u32 {
+        if let Some(op) = ops.get(record_call(ops.len())) {
+            FLAT_KIND.store(op.kind, Ordering::Relaxed);
+            FLAT_TOKEN.store(op.token, Ordering::Relaxed);
+            FLAT_FLAG.store(op.flag, Ordering::Relaxed);
+            store_amount(&FLAT_AMOUNT, op.amount);
+        }
+        FLAT_NATIVE.store(native, Ordering::Relaxed);
+        FLAT_QUERY_TOKEN.store(query_token, Ordering::Relaxed);
+        store_amount(&FLAT_QUERY_AMOUNT, query_amount);
+        let answer = kani::any();
+        FLAT_ANSWER.store(answer, Ordering::Relaxed);
+        answer
+    }
+
+    /// Stands in for `sums_to` in the well-formed proof: records what it was passed, and gives any answer.
+    fn recording_sums_to(values: &[Amount], total: Amount) -> bool {
+        if let Some(value) = values.get(record_call(values.len())) {
+            store_amount(&FLAT_AMOUNT, *value);
+        }
+        store_amount(&FLAT_QUERY_AMOUNT, total);
+        let answer: bool = kani::any();
+        FLAT_ANSWER.store(u32::from(answer), Ordering::Relaxed);
+        answer
+    }
+
+    /// `amount` is the 32 bytes `bytes` read big-endian: a uint256 whose byte i, from the most significant, is `bytes[i]`.
+    fn reads_be32(amount: Amount, bytes: &[u8]) -> bool {
+        amount.0[4] == 0 && (0..32).all(|byte| be_byte(amount, byte) == bytes[byte])
+    }
+
+    /// The well-formed path of `report_flat` (FS-660, the flat parsers): for equal-length arrays of up to [FLAT_MAX] ops and a 32-byte
+    /// query amount, `report_flat` calls `report` once, with the native coin, a list of exactly `count` ops whose op i is `kinds[i]`,
+    /// `tokens[i]`, `flags[i] != 0` and the 32 bytes from `32 * i` read big-endian, the query token and the query amount read big-endian,
+    /// and returns its answer unchanged. The probe index is any index, so every op is checked. Each count is a call of
+    /// its own, so every loop runs a fixed number of times.
+    #[kani::proof]
+    #[kani::stub(report, recording_report)]
+    #[kani::unwind(50)]
+    fn report_flat_passes_every_op_in_order() {
+        match kani::any::<u8>() % (FLAT_MAX as u8 + 1) {
+            0 => check_report_flat(0),
+            1 => check_report_flat(1),
+            2 => check_report_flat(2),
+            3 => check_report_flat(3),
+            _ => check_report_flat(4),
+        }
+    }
+
+    /// Checks `report_flat` on arrays of `count` ops, at any probe index; the item at the probe is checked when the index is below `count`.
+    fn check_report_flat(count: usize) {
+        let kinds: [u32; FLAT_MAX] = kani::any();
+        let tokens: [u32; FLAT_MAX] = kani::any();
+        let flags: [u32; FLAT_MAX] = kani::any();
+        let amounts: [u8; 32 * FLAT_MAX] = kani::any();
+        let query: [u8; 32] = kani::any();
+        let index: usize = kani::any();
+        FLAT_PROBE.store(index, Ordering::Relaxed);
+        let native: u32 = kani::any();
+        let query_token: u32 = kani::any();
+        let bits = report_flat(native, &kinds[..count], &tokens[..count], &flags[..count], &amounts[..32 * count], query_token, &query);
+        assert_eq!(FLAT_CALLS.load(Ordering::Relaxed), 1);
+        assert_eq!(FLAT_LEN.load(Ordering::Relaxed), count);
+        assert_eq!(FLAT_NATIVE.load(Ordering::Relaxed), native);
+        assert_eq!(FLAT_QUERY_TOKEN.load(Ordering::Relaxed), query_token);
+        assert!(reads_be32(load_amount(&FLAT_QUERY_AMOUNT), &query));
+        assert_eq!(bits, FLAT_ANSWER.load(Ordering::Relaxed));
+        if index < count {
+            assert_eq!(FLAT_KIND.load(Ordering::Relaxed), kinds[index]);
+            assert_eq!(FLAT_TOKEN.load(Ordering::Relaxed), tokens[index]);
+            assert_eq!(FLAT_FLAG.load(Ordering::Relaxed), flags[index] != 0);
+            assert!(reads_be32(load_amount(&FLAT_AMOUNT), &amounts[32 * index..32 * index + 32]));
+        }
+    }
+
+    /// The well-formed path of `sums_to_flat` (FS-660, the flat parsers): for up to [FLAT_MAX] 32-byte values and a 32-byte total,
+    /// `sums_to_flat` calls `sums_to` once, with a list of exactly `count` amounts whose amount i is the 32 bytes from `32 * i` read
+    /// big-endian, and the total read big-endian, and returns its answer unchanged. The probe index is any index, so every amount is
+    /// checked. Each count is a call of its own.
+    #[kani::proof]
+    #[kani::stub(sums_to, recording_sums_to)]
+    #[kani::unwind(50)]
+    fn sums_to_flat_passes_every_amount_in_order() {
+        match kani::any::<u8>() % (FLAT_MAX as u8 + 1) {
+            0 => check_sums_to_flat(0),
+            1 => check_sums_to_flat(1),
+            2 => check_sums_to_flat(2),
+            3 => check_sums_to_flat(3),
+            _ => check_sums_to_flat(4),
+        }
+    }
+
+    /// Checks `sums_to_flat` on `count` values, at any probe index; the item at the probe is checked when the index is below `count`.
+    fn check_sums_to_flat(count: usize) {
+        let values: [u8; 32 * FLAT_MAX] = kani::any();
+        let total: [u8; 32] = kani::any();
+        let index: usize = kani::any();
+        FLAT_PROBE.store(index, Ordering::Relaxed);
+        let equal = sums_to_flat(&values[..32 * count], &total);
+        assert_eq!(FLAT_CALLS.load(Ordering::Relaxed), 1);
+        assert_eq!(FLAT_LEN.load(Ordering::Relaxed), count);
+        assert!(reads_be32(load_amount(&FLAT_QUERY_AMOUNT), &total));
+        assert_eq!(u32::from(equal), FLAT_ANSWER.load(Ordering::Relaxed));
+        if index < count {
+            assert!(reads_be32(load_amount(&FLAT_AMOUNT), &values[32 * index..32 * index + 32]));
+        }
     }
 
     fn any_held() -> Held {
