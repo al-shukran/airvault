@@ -958,6 +958,11 @@ expect_kani() {
 expect_kani true "a file of the islands" islands/src/fee.rs islands/Cargo.lock
 expect_kani false "no file of the islands" app/src/main/java/app/lensly/Foo.kt scripts/ci/run-step.sh
 expect_kani false "an empty list"
+expect_kani false "a Lean file alone" islands/lean/Amounts.lean
+expect_kani false "a Markdown file under islands alone" islands/README.md
+expect_kani true "a Lean file with a Rust file" islands/lean/X.lean islands/src/router.rs
+expect_kani true "the nightly harness list" islands/kani-nightly.txt
+expect_kani true "the islands manifest" islands/Cargo.toml
 [ "$("$islands_needed" 0000000000000000000000000000000000000001 2>/dev/null)" = true ] || fail "islands-needed.sh did not run Kani when the diff failed"
 [ "$("$islands_needed" 2>/dev/null)" = true ] || fail "islands-needed.sh did not run Kani with no base commit"
 
