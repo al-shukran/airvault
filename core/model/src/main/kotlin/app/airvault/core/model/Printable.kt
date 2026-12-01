@@ -52,6 +52,12 @@ fun isPrintableText(text: String): Boolean {
     }
 }
 
+/** The note a row carries when its text is shown as hex, because a character of the text is not printable. */
+const val NOT_PRINTABLE_NOTE = "Not printable"
+
+/** [text]'s UTF-8 bytes as hex with a 0x prefix: how a review shows text that is not printable. */
+fun utf8Hex(text: String): String = "0x" + hexText(text.toByteArray(StandardCharsets.UTF_8))
+
 /**
  * True when every code point of [text] is one [isPrintableText] accepts and none is a control character (which covers the line break, the
  * tab and the next-line character U+0085) or a line or paragraph separator (U+2028, U+2029), so nothing can start a row. Each code point is

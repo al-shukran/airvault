@@ -428,6 +428,29 @@ class SolanaReviewRowsTest {
         assertEquals(emptyList(), review.warnings)
     }
 
+    /**
+     * A seed with a character that is not printable shows its UTF-8 bytes in hex, with the note that says so. The zero-width space in
+     * "nonce" + U+200B + "1" would otherwise read as "nonce1", so the owner sees the bytes that are signed.
+     */
+    @Test
+    fun aSeedThatIsNotPrintableShowsItsUtf8HexWithTheNotPrintableNote() {
+        val seed = "nonce​1"
+        val account = SolanaAccount.addressOf(seededAccount(key(1), seed))
+        val row = transaction(seededNonceSetup(account, seed)).toReview().sections.flatMap { it.rows }.single { it.label == "Seed" }
+        assertEquals("0x6e6f6e6365e2808b31", row.value.text())
+        assertEquals(listOf("Not printable"), row.notes)
+    }
+
+    /** A printable seed shows its text, with no note. */
+    @Test
+    fun aPrintableSeedShowsItsTextWithNoNote() {
+        val seed = "nonce1"
+        val account = SolanaAccount.addressOf(seededAccount(key(1), seed))
+        val row = transaction(seededNonceSetup(account, seed)).toReview().sections.flatMap { it.rows }.single { it.label == "Seed" }
+        assertEquals("nonce1", row.value.text())
+        assertEquals(emptyList(), row.notes)
+    }
+
     /** A nonce authority that is not the signing account is an error-level warning, and the review still shows. */
     @Test
     fun aNonceAuthorityThatIsNotTheSignerWarnsAtErrorLevel() {
@@ -629,11 +652,11 @@ class SolanaReviewRowsTest {
     )
 
     /**
-     * The seeded setup for [nonce], where key 1 pays, is the base and is the authority. CreateAccountWithSeed names [SEED] as the seed, and
-     * InitializeNonceAccount names key 1.
+     * The seeded setup for [nonce], where key 1 pays, is the base and is the authority. CreateAccountWithSeed names [seedText] as the seed
+     * ([SEED] unless another is given), and InitializeNonceAccount names key 1.
      */
-    private fun seededNonceSetup(nonce: String): ByteArray {
-        val seed = SEED.toByteArray()
+    private fun seededNonceSetup(nonce: String, seedText: String = SEED): ByteArray {
+        val seed = seedText.toByteArray()
         return legacy(
             keys = listOf(key(1), Base58.decode(nonce), SYSTEM, RECENT_BLOCKHASHES, RENT),
             instructions = listOf(
