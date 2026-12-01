@@ -9,8 +9,8 @@
 #     (take, substring(0, ..), dropLast) and a tail slice (takeLast, drop, substring(n)) anywhere in the file's checked code (#1766-#1769).
 #
 # The exceptions name the functions that never show an 0x address: AddressGroups.short and ends, the Solana review (base58 only), the sentence
-# helper of the Lensly review (it shortens non-0x addresses only, after an 0x address has gone to AddressGroups), the CoW order digest (CowSteps.orderText) and the seed
-# ceremony's commitment preview, which are hashes; AddressLine only splits the text AddressGroups wrote at its ellipsis, plainNameOf cuts a name and dynamicText previews call bytes. Only the function itself is exempt, and only while its name is declared once in the file, so an overload or the code after it is checked.
+# helper of the Lensly review (it shortens non-0x addresses only, after an 0x address has gone to AddressGroups) and the seed
+# ceremony's commitment preview, which is a hash; AddressLine only splits the text AddressGroups wrote at its ellipsis, plainNameOf cuts a name and dynamicText previews call bytes. Only the function itself is exempt, and only while its name is declared once in the file, so an overload or the code after it is checked.
 #
 # Usage: scripts/ci/check-address-short.sh [root]   (root defaults to the repository root)
 set -euo pipefail
@@ -26,7 +26,6 @@ EXEMPT = {
     "core/model/src/main/kotlin/app/airvault/core/model/AddressGroups.kt": {"short", "ends"},
     "chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt": {"shortAddress"},
     "app/src/main/java/app/lensly/ui/sign/ReviewBlocks.kt": {"shortAddress"},
-    "chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CowSteps.kt": {"orderText"},
     "lumio/src/main/java/app/lumio/ui/kit/AddressLine.kt": {"AddressLine"},
     "shared/src/main/java/app/lensly/app/PlainName.kt": {"plainNameOf"},
     "chains/evm/signer/src/main/kotlin/app/lensly/core/registry/AbiRows.kt": {"dynamicText"},

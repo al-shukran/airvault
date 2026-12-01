@@ -42,7 +42,9 @@ internal sealed interface Step {
 
         /**
          * The line under construction in [line]. [text] adds words that show no decoded value, and [shown] adds the text of one value,
-         * written by a named [Display], and records that value in the line: the only way a value enters [Line.shown].
+         * written by a named [Display.Identifying], and records that value in the line: with [warningShowing], the only way a value enters
+         * [Line.shown]. Both take only a display whose text tells its value apart from every other, so a line never counts as shown a
+         * value whose text it shares with another.
          */
         class Builder internal constructor() {
             private val text = StringBuilder()
@@ -57,7 +59,7 @@ internal sealed interface Step {
             }
 
             /** Adds the text [display] writes for [value] to the line's text, and records [value] and the values it also shows as shown. */
-            fun shown(value: StepValue, display: Display) {
+            fun shown(value: StepValue, display: Display.Identifying) {
                 text.append(display.text(value))
                 shown += value
                 shown += display.alsoShown
@@ -93,6 +95,7 @@ internal sealed interface Step {
                 unreadCommands += command
             }
 
+            @JvmSynthetic // Hidden from Java, which sees Kotlin internal as public (#2329).
             internal fun toLine(): Line = Line(text.toString(), warnings.toList(), addresses.toList(), unreadCommands.toList(), shown.toList())
         }
     }
@@ -116,4 +119,5 @@ internal sealed interface Step {
 }
 
 /** The one [Step.Line] that [write] writes: the only way to make a line. */
+@JvmSynthetic // Hidden from Java, which sees Kotlin internal as public (#2329).
 internal fun line(write: Step.Line.Builder.() -> Unit): Step.Line = Step.Line.Builder().apply(write).toLine()

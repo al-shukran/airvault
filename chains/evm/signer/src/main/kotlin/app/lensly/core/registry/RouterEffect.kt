@@ -269,7 +269,8 @@ internal sealed interface RouterEffect {
             shown(from, Display.Who(c))
             text(" to ")
             shown(to, Display.Who(c))
-            text(" via Permit2")
+            // " a Permit2 batch" tells this line apart from the single PERMIT2_TRANSFER_FROM, which can name the same accounts.
+            text(" via a Permit2 batch")
             payees(c, "moves tokens to" to to.peekAddress())
         }
     }
@@ -412,10 +413,9 @@ internal sealed interface RouterEffect {
             uniswapV4(parts)
             when (pools) {
                 is V4Pools.OnePool -> poolFee(pools.fee)
-                is V4Pools.Path -> if (pools.hops.size == 1) {
-                    poolFee(pools.hops[0].fee)
-                } else {
-                    // As [via] names a route of several pools: each pool's tokens in trade order and its fee.
+                // As [via] names a route: each pool's tokens in trade order and its fee, also for a path of one pool, which tells it apart
+                // from the single-pool swap of the same pool.
+                is V4Pools.Path -> {
                     text(": ")
                     pools.hops.forEachIndexed { index, hop ->
                         if (index > 0) text(", ")
@@ -512,7 +512,7 @@ internal sealed interface V4Pools {
     val hooks: List<StepValue>
 
     /** How the line shows an amount of [token], one of the swap's two ends. */
-    fun amount(c: StepCall, token: StepValue): Display
+    fun amount(c: StepCall, token: StepValue): Display.Identifying
 
     /**
      * One pool, the currencies of its key in the pool manager's order, which [zeroForOne] reads in trade order: currency0 for currency1 when
@@ -523,7 +523,7 @@ internal sealed interface V4Pools {
         override val tokenOut: StepValue get() = if (zeroForOne.peekBool()) currency1 else currency0
         override val hooks: List<StepValue> = listOf(hook)
 
-        override fun amount(c: StepCall, token: StepValue): Display = Display.Amount(c, token, side = zeroForOne)
+        override fun amount(c: StepCall, token: StepValue): Display.Identifying = Display.Amount(c, token, side = zeroForOne)
     }
 
     /**
@@ -537,7 +537,7 @@ internal sealed interface V4Pools {
         override val tokenOut: StepValue get() = tokens.last()
         override val hooks: List<StepValue> = hops.map { it.hook }
 
-        override fun amount(c: StepCall, token: StepValue): Display = Display.Amount(c, token)
+        override fun amount(c: StepCall, token: StepValue): Display.Identifying = Display.Amount(c, token)
     }
 }
 
@@ -549,6 +549,9 @@ internal val CONTRACT_BALANCE: BigInteger = BigInteger.ONE.shiftLeft(255)
 
 /** BipsLibrary.BPS_DENOMINATOR: a portion of this many basis points is the whole balance, and the router refuses a larger one. */
 internal val BPS_DENOMINATOR: BigInteger = BigInteger.valueOf(10_000)
+
+/** The message sender of a call that names no recipient, as "<name>, the sender", such as "you, the sender". */
+internal fun senderName(c: StepCall): String = "${c.callerName}, the sender"
 
 /** How the steps name the v4 pool manager. */
 internal const val UNISWAP_V4 = "Uniswap v4"
@@ -657,9 +660,12 @@ private fun Step.Line.Builder.verb(selector: StepValue?, verb: String) {
     if (selector != null) shown(selector, Display.Choice(mapOf(selector.peekWord() to verb))) else text(verb)
 }
 
-/** The account a payout reaches: [recipient] as given, or the message sender when the call names none. */
+/**
+ * The account a payout reaches: [recipient] as given, or the message sender when the call names none, as "<name>, the sender", which tells
+ * the line apart from the call that names that account as its recipient.
+ */
 private fun Step.Line.Builder.account(c: StepCall, recipient: StepValue?) {
-    if (recipient != null) shown(recipient, Display.Who(c)) else text(c.callerName)
+    if (recipient != null) shown(recipient, Display.Who(c)) else text(senderName(c))
 }
 
 /** ", less a 0.5% fee for <who>" for a call with a [fee], and nothing for one without. */
@@ -672,7 +678,7 @@ private fun Step.Line.Builder.feeCut(c: StepCall, fee: RouterFee?) {
 }
 
 /** " (at least <minimum>)", or nothing for a minimum of 0, which changes nothing and is left unshown as [Default.MINIMUM_ZERO]. */
-internal fun Step.Line.Builder.least(c: StepCall, minimum: StepValue, display: Display) {
+internal fun Step.Line.Builder.least(c: StepCall, minimum: StepValue, display: Display.Identifying) {
     if (minimum.peekWord().signum() == 0) {
         minimum.unshownAsDefault(Default.MINIMUM_ZERO, c)
         return
