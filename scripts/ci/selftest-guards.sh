@@ -1069,6 +1069,13 @@ expect_error_naming "a KeyOnly built outside unlockWithVaultKey" "OpenGate.KeyOn
     "$stretch_guard" "$work/Vault.kt"
 stretch_case "a second KeyOnly construction" "OpenGate.KeyOnly( is constructed 2 time" \
     '' '    private fun other(vaultKey: ByteArray, side: Int): OpenGate = OpenGate.KeyOnly(vaultKey, side)' ''
+stretch_case "a KeyOnly constructor reference passed as a value outside unlockWithVaultKey" "KeyOnly is referenced as a constructor" \
+    '' '    private fun viaValue(k: ByteArray): OpenGate = pass(::KeyOnly, k)' ''
+stretch_base '' '' '' | sed 's/OpenGate\.KeyOnly(vaultKey, side)$/OpenGate.KeyOnly(vaultKey, side) ?: OpenGate::KeyOnly/' >"$work/Vault.kt"
+expect_error_naming "a KeyOnly constructor reference inside unlockWithVaultKey" "KeyOnly is referenced as a constructor" \
+    "$stretch_guard" "$work/Vault.kt"
+stretch_case "a KeyOnly named in a string template" "KeyOnly is named in a string template" \
+    '' '    private fun describeGate(k: ByteArray, s: Int): String = "${OpenGate.KeyOnly(k, s)}"' ''
 
 # The real vault, and variants of it. Each variant injects one bypass the guard must reject; the anchors must each occur once.
 python3 -I - "$root/shared/src/main/java/app/lensly/core/vault/Vault.kt" "$work/mutants" <<'PY'

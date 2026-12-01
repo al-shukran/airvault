@@ -6,8 +6,9 @@
 #   (c) FailureChecked is made by one factory, FailureChecked.count, which only checkFailureStateLocked calls;
 #   (d) the functions reached from checkPasswordLocked stop at unlockSoftKey and reach no non-unlock function on the allowed list;
 #   (e) OpenGate.KeyOnly, the gate of a session opened from a vault key with no password, is constructed exactly once, inside
-#       unlockWithVaultKey, and no string template names it. A password opens a session only through OpenGate.Password, which takes an
-#       OpenedSlot, and an OpenedSlot needs the FailureChecked token (type-checked, not by this guard).
+#       unlockWithVaultKey, and nothing else names it: no string template and no constructor reference (::KeyOnly, OpenGate::KeyOnly). A
+#       password opens a session only through OpenGate.Password, which takes an OpenedSlot, and an OpenedSlot needs the FailureChecked
+#       token (type-checked, not by this guard).
 # Declarations are found from their keywords at any indentation, annotated or not, and bodies are read by their braces. Comments and
 # plain string text are ignored; the code inside a string template (${...}) is read. The guard reads names. It does not type-check, and
 # it cannot see a stretch under a name it does not list, or one that another file defines. The type token is the primary guarantee.
@@ -358,8 +359,9 @@ if not any(unit in allowed and unit.name == STRETCH for unit in reached):
     problem(f"{ENTRY} does not reach {STRETCH}, so no unlock stretch is checked (FS-655)")
 
 # Rule (e): OpenGate.KeyOnly opens a session from a vault key with no password, so only the biometric unlock may build one. It is
-# constructed exactly once, inside unlockWithVaultKey, and a string template never names it. A password opens a session only through
-# OpenGate.Password, which takes an OpenedSlot, and the compiler requires the FailureChecked token for that (not checked here).
+# constructed exactly once, inside unlockWithVaultKey, and nothing else names it: a string template and a constructor reference (::KeyOnly,
+# OpenGate::KeyOnly) are refused. A password opens a session only through OpenGate.Password, which takes an OpenedSlot, and the compiler
+# requires the FailureChecked token for that (not checked here).
 gates = []
 for i in range(count):
     if kinds[i] == "id" and texts[i] == GATE and i + 1 < count and is_op(i + 1, "(") and not (i > 0 and texts[i - 1] == "class"):
@@ -367,6 +369,10 @@ for i in range(count):
 for index, name in occurrences:
     if name == GATE and kinds[index] == "str":
         problem(f"line {line_of(index)}: {GATE} is named in a string template. Only {GATE_ENTRY} may build the gate (FS-655)")
+for i in range(1, count):
+    if kinds[i] == "id" and texts[i] == GATE and is_op(i - 1, "::"):
+        problem(f"line {line_of(i)}: OpenGate.{GATE} is referenced as a constructor (::{GATE}). A reference builds the gate outside the one "
+                f"call that {GATE_ENTRY} makes, so no reference may appear (FS-655)")
 if len(gates) != 1:
     problem(f"OpenGate.{GATE}( is constructed {len(gates)} time(s), and it must be constructed exactly once, inside {GATE_ENTRY} (FS-655)")
 else:
