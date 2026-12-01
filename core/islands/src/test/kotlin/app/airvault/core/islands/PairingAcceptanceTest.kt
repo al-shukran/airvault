@@ -62,6 +62,69 @@ class PairingAcceptanceTest {
         }
     }
 
+    /** An Ethereum request is accepted only for a known account, and only when its name is that account's own address, byte for byte. */
+    @Test
+    fun anAddressRequestIsAcceptedOnlyForAKnownAccountAndItsOwnAddress() {
+        val derived = ByteArray(20) { 1 }
+        for (wallet in listOf(true, false)) {
+            for (account in listOf(null, -1, 0, 1, 2)) {
+                for (address in listOf(null, derived.copyOf())) {
+                    for (named in listOf(null, derived.copyOf(), ByteArray(20) { 9 }, ByteArray(19) { 1 })) {
+                        val known = account != null && account in 0..1
+                        val matches = named == null || !known || (named.size == 20 && address != null && named.contentEquals(address))
+                        val verdict = RequestAcceptance.decideForAddress(wallet, account, 2, address, named)
+                        val reasons = requestReasons(wallet, known, matches)
+                        if (reasons == Islands.ACCEPT) {
+                            assertIs<Verdict.Accepted<RequestAcceptance>>(verdict)
+                        } else {
+                            assertEquals(reasons, assertIs<Verdict.Refused>(verdict).reasons)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** A Bitcoin request is accepted only for one stored account that its claims name, and only when every wallet claim is one of its address paths. */
+    @Test
+    fun aPathRequestIsAcceptedOnlyForOneNamedAccountAndItsAddressPaths() {
+        val walletFingerprint = 7
+        val hardened = Int.MIN_VALUE
+        // A claim is its fingerprint, its path's length and its first five child numbers, 0 past the end of the path.
+        fun claim(fingerprint: Int, vararg path: Int): IntArray =
+            intArrayOf(fingerprint, path.size) + IntArray(5) { path.getOrElse(it) { 0 } }
+        fun expectPaths(reasons: Int, paths: IntArray, claims: IntArray) {
+            val verdict = RequestAcceptance.decideForPaths(walletFingerprint, paths, claims)
+            if (reasons == Islands.ACCEPT) {
+                assertIs<Verdict.Accepted<RequestAcceptance>>(verdict)
+            } else {
+                assertEquals(reasons, assertIs<Verdict.Refused>(verdict).reasons)
+            }
+        }
+        val accounts = intArrayOf(84 or hardened, hardened, hardened, 86 or hardened, hardened, hardened)
+        val base = claim(walletFingerprint, 84 or hardened, hardened, hardened, 0, 3) +
+            claim(walletFingerprint, 84 or hardened, hardened, hardened, 1, 0) +
+            claim(8, 86 or hardened, hardened, hardened, 9, 9)
+        val allThreeReasons = Islands.DIFFERENT_WALLET or Islands.UNKNOWN_ACCOUNT or Islands.ADDRESS_MISMATCH
+
+        expectPaths(Islands.ACCEPT, accounts, base)
+        expectPaths(
+            Islands.UNKNOWN_ACCOUNT,
+            accounts,
+            claim(walletFingerprint, 84 or hardened, hardened, hardened, 0, 3) +
+                claim(walletFingerprint, 86 or hardened, hardened, hardened, 0, 3),
+        )
+        expectPaths(Islands.UNKNOWN_ACCOUNT, accounts, claim(walletFingerprint, 49 or hardened, hardened, hardened, 0, 0))
+        expectPaths(Islands.DIFFERENT_WALLET or Islands.UNKNOWN_ACCOUNT, accounts, claim(8, 84 or hardened, hardened, hardened, 0, 3))
+        expectPaths(Islands.ADDRESS_MISMATCH, accounts, base + claim(walletFingerprint, 84 or hardened, hardened, hardened, 2, 0))
+        expectPaths(Islands.ADDRESS_MISMATCH, accounts, base + claim(walletFingerprint, 84 or hardened, hardened, hardened, 0, hardened))
+        expectPaths(Islands.ADDRESS_MISMATCH, accounts, base + claim(walletFingerprint, 84 or hardened, hardened, hardened, 0))
+        expectPaths(Islands.ADDRESS_MISMATCH, accounts, base + claim(walletFingerprint, 84 or hardened, hardened, hardened))
+        expectPaths(Islands.ADDRESS_MISMATCH, accounts, base + claim(walletFingerprint, 49 or hardened, hardened, hardened, 0, 0))
+        expectPaths(allThreeReasons, intArrayOf(84 or hardened, hardened), base)
+        expectPaths(allThreeReasons, accounts, claim(walletFingerprint, 84 or hardened, hardened, hardened, 0, 3).copyOf(6))
+    }
+
     @Test
     fun aResponseIsAcceptedOnlyWhenEveryFactHoldsAndOtherwiseGivesItsReasons() {
         for (facts in 0 until 8) {
