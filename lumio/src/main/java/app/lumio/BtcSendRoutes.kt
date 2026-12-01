@@ -20,7 +20,7 @@ import androidx.navigation.NavHostController
 import app.airvault.core.model.AccountId
 import app.lensly.DebugBtcFixture
 import app.lensly.app.BITCOIN_FAMILY
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
 import app.lensly.app.isolated
 import app.lensly.app.plainLabel
@@ -138,7 +138,7 @@ private sealed interface BtcSendLoad {
 @Composable
 internal fun BtcSendRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     walletId: String,
     account: AccountId,
     mode: NetworkMode,
@@ -148,7 +148,7 @@ internal fun BtcSendRoute(
     val transactions = rememberTransactions(app)
     val context = LocalContext.current
     val offline = rememberSendOffline(app)
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }

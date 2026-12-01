@@ -8,7 +8,7 @@ import app.lensly.app.CoverApplication
 import app.lensly.app.EntryGestureHolder
 import app.lensly.app.EntryGestureStore
 import app.lensly.app.SessionAttachment
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.logBackupExclusion
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.registry.Registry
@@ -78,7 +78,7 @@ import okhttp3.OkHttpClient
  * one scan queue and one scan runner, all shared by every screen.
  */
 class LumioApp : Application(), CoverApplication {
-    override val vaultHolder: VaultHolder by lazy { VaultHolder(Vault(this, onErased = ::onVaultErased), attach = ::openVault) }
+    override val vaultGate: VaultGate by lazy { VaultGate(this, onErased = ::onVaultErased, attach = ::openVault) }
     override val entryGestureHolder: EntryGestureHolder by lazy { EntryGestureHolder(EntryGestureStore.open(this)) }
 
     /** The lock choices of Settings → Security. They sit outside the vault, because the cover reads them before the vault opens. */
@@ -254,7 +254,7 @@ class LumioApp : Application(), CoverApplication {
     private var database: LumioDatabase? = null
 
     /** The open vault's Lumio state, or null while the vault is locked. */
-    fun lumioVault(): LumioVault? = vaultHolder.sessionAttachment() as? LumioVault
+    fun lumioVault(): LumioVault? = vaultGate.sessionAttachment() as? LumioVault
 
     /**
      * The Bitcoin network of the side the owner chose, read from [session]. Only its scan jobs run, so testnet4 and mainnet never scan together.
@@ -350,12 +350,12 @@ class LumioApp : Application(), CoverApplication {
     /** Reset Lumio: closes the database, then erases every Lumio store on this phone, see [eraseLumioStores]. The next vault opens a new database. */
     fun eraseLumio() {
         closeDatabase()
-        eraseLumioStores(vaultHolder, databaseFile(), receiveShareDir(this), lockSettings)
+        eraseLumioStores(vaultGate, databaseFile(), receiveShareDir(this), lockSettings)
     }
 
     /** The vault erased itself after a wrong try or an unverifiable file, so its folder is gone, with the database in it. See [eraseAfterVaultErase]. */
     private fun onVaultErased() {
-        eraseAfterVaultErase(vaultHolder, ::closeDatabase, databaseFile(), receiveShareDir(this), lockSettings, entryGestureHolder)
+        eraseAfterVaultErase(vaultGate, ::closeDatabase, databaseFile(), receiveShareDir(this), lockSettings, entryGestureHolder)
     }
 
     @Synchronized

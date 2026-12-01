@@ -1,6 +1,6 @@
 package app.lumio
 
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.vault.PolicyReason
 import app.lensly.ui.flow.PasswordCheck
 import app.lensly.ui.flow.checkAppPassword
@@ -32,14 +32,14 @@ sealed interface PasswordChange {
  * path, so a running Failure Delay applies, and only then the change, which re-wraps the vault key under the new password. A step that fails
  * stops the change, so a wrong current password leaves the old one working, and a refused new one counts no wrong try.
  */
-suspend fun changeLumioPassword(holder: VaultHolder, current: String, password: String, repeat: String): PasswordChange {
+suspend fun changeLumioPassword(gate: VaultGate, current: String, password: String, repeat: String): PasswordChange {
     newPasswordProblem(password, repeat)?.let { return PasswordChange.NewPassword(it) }
-    when (checkAppPassword(holder, current.toCharArray())) {
+    when (checkAppPassword(gate, current.toCharArray())) {
         PasswordCheck.Accepted -> Unit
         PasswordCheck.Rejected -> return PasswordChange.WrongCurrent
         PasswordCheck.Unavailable -> return PasswordChange.Unavailable
     }
-    return when (val outcome = changeAppPassword(holder, password.toCharArray())) {
+    return when (val outcome = changeAppPassword(gate, password.toCharArray())) {
         ChangeOutcome.Changed -> PasswordChange.Changed
         is ChangeOutcome.Refused ->
             PasswordChange.NewPassword(

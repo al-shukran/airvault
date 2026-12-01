@@ -48,7 +48,7 @@ import app.lensly.app.SOLANA_FAMILY
 import app.lensly.app.SettingsStore
 import app.lensly.app.SigningAccount
 import app.lensly.app.SolanaTokensHolder
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.WalletApp
 import app.lensly.app.WalletKind
 import app.lensly.app.WalletMeta
@@ -187,7 +187,7 @@ private fun typedDataRefusalOf(parsed: ParsedRequest): String? {
  */
 internal class VaultSignPorts(
     private val context: Context,
-    private val holder: VaultHolder,
+    private val gate: VaultGate,
     private val parser: RequestParser = context.requestParser(),
     /** Checks a Solana request against the wallet's keys and token list. A test replaces it with one that throws. */
     private val checkSolana: (SolSignRequest, List<ByteArray>, SolanaTokenList, UnknownCallPolicy, SolanaFees) -> SolanaRequestCheck.Result =
@@ -243,7 +243,7 @@ internal class VaultSignPorts(
         }
     }
 
-    override suspend fun checkPassword(password: CharArray): PasswordCheck = checkAppPassword(holder, password)
+    override suspend fun checkPassword(password: CharArray): PasswordCheck = checkAppPassword(gate, password)
 
     /**
      * Reviews the request [request] of an installed chain app against wallet [walletId]. Every installed chain app has a review on the one sign
@@ -407,7 +407,7 @@ internal class VaultSignPorts(
         val request = appRequest.copy(
             header = appRequest.header.copy(signers = appRequest.header.signers.filter { it.fingerprint == masterFingerprint }),
         )
-        val session = holder.openSession() ?: throw WalletUnavailable()
+        val session = gate.openSession() ?: throw WalletUnavailable()
         try {
             val settings = SettingsStore(session).load()
             val book = try {
@@ -497,7 +497,7 @@ internal class VaultSignPorts(
      * the ones [approval] was given for, or nothing is signed and no key is opened (#656).
      */
     override suspend fun appSign(ready: AppPrepared.Ready, approval: Approval): List<String> = withContext(Dispatchers.Default) {
-        val session = holder.openSession() ?: throw WalletUnavailable()
+        val session = gate.openSession() ?: throw WalletUnavailable()
         try {
             if (!approval.approves(ready.walletId, ready.accountIndex, ready.request.canonicalBytes())) {
                 throw IllegalArgumentException(NOT_THE_APPROVED_REQUEST)
@@ -549,7 +549,7 @@ internal class VaultSignPorts(
      * is left.
      */
     override suspend fun recordApp(entry: AppReviewEntry): Unit = withContext(Dispatchers.IO + NonCancellable) {
-        val session = holder.openSession() ?: throw ReviewNotSaved()
+        val session = gate.openSession() ?: throw ReviewNotSaved()
         try {
             val now = System.currentTimeMillis()
             val record = if (entry.request.header.app == bitcoinManifest.id) {
@@ -627,7 +627,7 @@ internal class VaultSignPorts(
      * vault throws IllegalStateException too), or when [read] finds nothing.
      */
     private inline fun <T : Any> readWallet(read: (VaultSession) -> T?): T {
-        val session = holder.openSession() ?: throw WalletUnavailable()
+        val session = gate.openSession() ?: throw WalletUnavailable()
         val value = try {
             read(session)
         } catch (e: CancellationException) {

@@ -7,7 +7,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultHeader
@@ -38,7 +38,7 @@ class HiddenExitTest {
     fun leavingTheHiddenAreaKeepsTheDraftScreenAliveThroughItsFade() {
         val context = RuntimeEnvironment.getApplication()
         writeVaultOnDisk(context)
-        val holder = VaultHolder(Vault(context))
+        val gate = VaultGate(Vault(context))
 
         lateinit var nav: NavHostController
         compose.setContent {
@@ -53,7 +53,7 @@ class HiddenExitTest {
                 popExitTransition = LenslyNavTransitions.popExit,
             ) {
                 composable(LenslyRoute.CAMERA) {}
-                hiddenGraph(controller, holder)
+                hiddenGraph(controller, gate)
             }
         }
 
@@ -66,7 +66,7 @@ class HiddenExitTest {
         compose.waitForIdle()
         assertEquals(HiddenRoute.WALLET_START, nav.currentBackStackEntry?.destination?.route)
 
-        compose.runOnUiThread { leaveHidden(nav, holder) }
+        compose.runOnUiThread { leaveHidden(nav, gate) }
         compose.waitForIdle()
 
         assertEquals(LenslyRoute.CAMERA, nav.currentBackStackEntry?.destination?.route)

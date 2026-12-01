@@ -38,7 +38,7 @@ import app.lensly.app.ReviewHistory
 import app.lensly.app.SaveState
 import app.lensly.app.SettingsStore
 import app.lensly.app.SolanaCapReached
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.WalletApp
 import app.lensly.app.WalletDraftViewModel
 import app.lensly.app.WalletKind
@@ -112,64 +112,64 @@ private const val MAX_WORD_LETTERS = 8
  * The wallet routes of the hidden graph: the list, the start screen, restore, the catalog import, the shared
  * passphrase and name screens, a wallet's detail, and the pair and sign flows. The create flow is in [createRoutes].
  */
-internal fun NavGraphBuilder.walletRoutes(navController: NavHostController, holder: VaultHolder) {
+internal fun NavGraphBuilder.walletRoutes(navController: NavHostController, gate: VaultGate) {
     vaultComposable(HiddenRoute.HOME, motion = NavMotion.ROOT) { entry ->
-        HiddenBackdrop { HomeRoute(navController, holder, entry) }
+        HiddenBackdrop { HomeRoute(navController, gate, entry) }
     }
     vaultComposable(HiddenRoute.WALLET_START) { entry ->
         HiddenBackdrop { WalletStartRoute(navController, entry) }
     }
-    createRoutes(navController, holder)
-    importRoutes(navController, holder)
+    createRoutes(navController, gate)
+    importRoutes(navController, gate)
     vaultComposable(HiddenRoute.RESTORE) { entry -> HiddenBackdrop { RestoreRoute(navController, entry) } }
     vaultComposable(HiddenRoute.PASSPHRASE) { entry -> HiddenBackdrop { PassphraseRoute(navController, entry) } }
-    vaultComposable(HiddenRoute.NAME) { entry -> HiddenBackdrop { NameRoute(navController, holder, entry) } }
+    vaultComposable(HiddenRoute.NAME) { entry -> HiddenBackdrop { NameRoute(navController, gate, entry) } }
     vaultComposable(HiddenRoute.PASSPHRASE_BACKUP) { entry ->
-        HiddenBackdrop { PassphraseBackupRoute(navController, holder, entry) }
+        HiddenBackdrop { PassphraseBackupRoute(navController, gate, entry) }
     }
-    vaultComposable(HiddenRoute.WALLETS) { HiddenBackdrop { WalletsRoute(navController, holder) } }
-    vaultComposable(HiddenRoute.PAIR, motion = NavMotion.RISE) { HiddenBackdrop { PairWalletRoute(navController, holder, walletId = null) } }
+    vaultComposable(HiddenRoute.WALLETS) { HiddenBackdrop { WalletsRoute(navController, gate) } }
+    vaultComposable(HiddenRoute.PAIR, motion = NavMotion.RISE) { HiddenBackdrop { PairWalletRoute(navController, gate, walletId = null) } }
     vaultComposable(HiddenRoute.DETAIL, arguments = walletIdArguments()) { entry ->
-        HiddenBackdrop { DetailRoute(navController, holder, entry.walletId()) }
+        HiddenBackdrop { DetailRoute(navController, gate, entry.walletId()) }
     }
     vaultComposable(HiddenRoute.APPS, arguments = walletIdArguments()) { entry ->
-        HiddenBackdrop { AppsRoute(navController, holder, entry.walletId()) }
+        HiddenBackdrop { AppsRoute(navController, gate, entry.walletId()) }
     }
     vaultComposable(HiddenRoute.APP, arguments = walletIdArguments() + appArgument()) { entry ->
-        HiddenBackdrop { AppRoute(navController, holder, entry.walletId(), entry.walletApp()) }
+        HiddenBackdrop { AppRoute(navController, gate, entry.walletId(), entry.walletApp()) }
     }
     vaultComposable(HiddenRoute.BULK, arguments = walletIdArguments() + appArgument()) { entry ->
-        HiddenBackdrop { BulkRoute(navController, holder, entry.walletId(), entry.walletApp()) }
+        HiddenBackdrop { BulkRoute(navController, gate, entry.walletId(), entry.walletApp()) }
     }
     vaultComposable(HiddenRoute.EXPORT, arguments = walletIdArguments(), motion = NavMotion.RISE) { entry ->
-        HiddenBackdrop { PairWalletRoute(navController, holder, walletId = entry.walletId()) }
+        HiddenBackdrop { PairWalletRoute(navController, gate, walletId = entry.walletId()) }
     }
     vaultComposable(
         HiddenRoute.EXPORT_ACCOUNTS,
         arguments = walletIdArguments() + navArgument(HiddenRoute.ACCOUNT_INDICES_ARG) { type = NavType.StringType },
     ) { entry ->
-        HiddenBackdrop { ExportAccountsRoute(navController, holder, entry.walletId(), entry.accountIndices()) }
+        HiddenBackdrop { ExportAccountsRoute(navController, gate, entry.walletId(), entry.accountIndices()) }
     }
     vaultComposable(HiddenRoute.SCAN, arguments = walletIdArguments(), motion = NavMotion.RISE) { entry ->
-        HiddenBackdrop { SignWalletRoute(navController, holder, entry.walletId()) }
+        HiddenBackdrop { SignWalletRoute(navController, gate, entry.walletId()) }
     }
     // A scan of any wallet of the vault: the wallet the request is for is found among them.
     vaultComposable(HiddenRoute.SCAN_ANY, motion = NavMotion.RISE) {
-        HiddenBackdrop { SignWalletRoute(navController, holder, walletId = null) }
+        HiddenBackdrop { SignWalletRoute(navController, gate, walletId = null) }
     }
     vaultComposable(HiddenRoute.SHOW_SECRET, arguments = walletIdArguments()) { entry ->
-        HiddenBackdrop { ShowSecretRoute(navController, holder, entry.walletId()) }
+        HiddenBackdrop { ShowSecretRoute(navController, gate, entry.walletId()) }
     }
     vaultComposable(HiddenRoute.DELETE_WALLET, arguments = walletIdArguments()) { entry ->
-        HiddenBackdrop { DeleteWalletRoute(navController, holder, entry.walletId()) }
+        HiddenBackdrop { DeleteWalletRoute(navController, gate, entry.walletId()) }
     }
     vaultComposable(HiddenRoute.HISTORY, arguments = walletIdArguments()) { entry ->
-        HiddenBackdrop { HistoryRoute(navController, holder, entry.walletId()) }
+        HiddenBackdrop { HistoryRoute(navController, gate, entry.walletId()) }
     }
-    vaultComposable(HiddenRoute.ACTIVITY) { HiddenBackdrop { ActivityRoute(navController, holder) } }
-    vaultComposable(HiddenRoute.CATALOG) { HiddenBackdrop { RegistryImportRoute(navController, holder) } }
-    renameRoutes(navController, holder)
-    profileRoutes(navController, holder)
+    vaultComposable(HiddenRoute.ACTIVITY) { HiddenBackdrop { ActivityRoute(navController, gate) } }
+    vaultComposable(HiddenRoute.CATALOG) { HiddenBackdrop { RegistryImportRoute(navController, gate) } }
+    renameRoutes(navController, gate)
+    profileRoutes(navController, gate)
 }
 
 internal fun walletIdArguments() = listOf(navArgument(HiddenRoute.WALLET_ID_ARG) { type = NavType.StringType })
@@ -186,16 +186,16 @@ internal fun NavBackStackEntry.walletApp(): WalletApp =
 @Composable
 private fun HomeRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     entry: NavBackStackEntry,
 ) {
     val model = draftModelOf(navController, entry)
     val draft = model.draft
-    val session = rememberOpenSession(navController, holder) ?: return
-    val debugNotice = remember { debugKeystoreNotice(holder) }
-    val listing = rememberWalletListing(navController, holder, session)
-    val recent = rememberRecentActivity(navController, holder, entry)
-    val readiness = rememberHomeReadiness(navController, holder, entry)
+    val session = rememberOpenSession(navController, gate) ?: return
+    val debugNotice = remember { debugKeystoreNotice(gate) }
+    val listing = rememberWalletListing(navController, gate, session)
+    val recent = rememberRecentActivity(navController, gate, entry)
+    val readiness = rememberHomeReadiness(navController, gate, entry)
     // The graph's entry carries the pairing confirmation. It is resolved once, as draftOf does, because the graph may pop.
     val hidden = remember(entry) { navController.getBackStackEntry(LenslyRoute.HIDDEN) }
     val notice by hidden.savedStateHandle.getStateFlow<String?>(HiddenRoute.NOTICE, null).collectAsState()
@@ -206,7 +206,7 @@ private fun HomeRoute(
         model.clearSaveState()
     }
 
-    BackHandler { leaveHidden(navController, holder) }
+    BackHandler { leaveHidden(navController, gate) }
     WalletHomeScreen(
         wallets = listing?.wallets,
         profiles = listing?.profiles.orEmpty(),
@@ -227,7 +227,7 @@ private fun HomeRoute(
         onActivity = { navController.navigate(HiddenRoute.activity()) },
         onWallets = { navController.navigate(HiddenRoute.WALLETS) },
         onSettings = { navController.navigate(HiddenRoute.SETTINGS) },
-        onLock = { leaveHidden(navController, holder) },
+        onLock = { leaveHidden(navController, gate) },
         onStartPairing = { navController.navigate(HiddenRoute.PAIR) },
         onNetworks = { navController.navigate(HiddenRoute.NETWORKS) },
         onTokens = { navController.navigate(HiddenRoute.TOKENS) },
@@ -247,13 +247,13 @@ private fun HomeRoute(
 @Composable
 private fun rememberRecentActivity(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     entry: NavBackStackEntry,
 ): List<WalletReviewRecord>? {
-    var records by remember(entry) { mutableStateOf(holder.sessionReads()?.cachedRecent()) }
+    var records by remember(entry) { mutableStateOf(gate.sessionReads()?.cachedRecent()) }
     LaunchedEffect(entry) {
-        whileUnlocked(navController, holder) {
-            val reads = holder.sessionReads() ?: return@whileUnlocked
+        whileUnlocked(navController, gate) {
+            val reads = gate.sessionReads() ?: return@whileUnlocked
             records = withContext(Dispatchers.IO) { reads.recent() }
         }
     }
@@ -268,18 +268,18 @@ private fun rememberRecentActivity(
 @Composable
 private fun rememberHomeReadiness(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     entry: NavBackStackEntry,
 ): HomeReadiness? {
     val context = LocalContext.current.applicationContext
-    var readiness by remember(entry) { mutableStateOf(holder.sessionReads()?.lastReadiness()) }
+    var readiness by remember(entry) { mutableStateOf(gate.sessionReads()?.lastReadiness()) }
     LaunchedEffect(entry) {
-        whileUnlocked(navController, holder) {
+        whileUnlocked(navController, gate) {
             val catalog = readCatalog(context)
             val (installed, baked) = withContext(Dispatchers.IO) {
                 RegistryHolder.installed(context) to RegistryHolder.get(context).catalogSequence
             }
-            val lockout = withContext(Dispatchers.IO) { readFailureCap(holder) }
+            val lockout = withContext(Dispatchers.IO) { readFailureCap(gate) }
             val fresh = HomeReadiness(
                 networkCount = catalog.networks.size,
                 tokenCount = catalog.tokens.size,
@@ -287,7 +287,7 @@ private fun rememberHomeReadiness(
                 catalogSequence = effectiveCatalogSequence(baked, installed?.sequence),
                 lockout = lockout,
             )
-            holder.sessionReads()?.keepReadiness(fresh)
+            gate.sessionReads()?.keepReadiness(fresh)
             readiness = fresh
         }
     }
@@ -296,9 +296,9 @@ private fun rememberHomeReadiness(
 
 /** The Wallets list, every wallet as a card. It reads the wallets the same way Home does. */
 @Composable
-private fun WalletsRoute(navController: NavHostController, holder: VaultHolder) {
-    val session = rememberOpenSession(navController, holder) ?: return
-    val listing = rememberWalletListing(navController, holder, session)
+private fun WalletsRoute(navController: NavHostController, gate: VaultGate) {
+    val session = rememberOpenSession(navController, gate) ?: return
+    val listing = rememberWalletListing(navController, gate, session)
     WalletsScreen(
         wallets = listing?.wallets,
         profiles = listing?.profiles.orEmpty(),
@@ -319,14 +319,14 @@ private fun WalletsRoute(navController: NavHostController, holder: VaultHolder) 
 @Composable
 internal fun rememberWalletListing(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     session: VaultSession?,
 ): WalletListing? {
-    var listing by remember(session) { mutableStateOf(holder.sessionReads()?.cachedListing()) }
+    var listing by remember(session) { mutableStateOf(gate.sessionReads()?.cachedListing()) }
     LaunchedEffect(session) {
         if (session == null) return@LaunchedEffect
-        whileUnlocked(navController, holder) {
-            val reads = holder.sessionReads() ?: return@whileUnlocked
+        whileUnlocked(navController, gate) {
+            val reads = gate.sessionReads() ?: return@whileUnlocked
             listing = withContext(Dispatchers.IO) { reads.listing() }
         }
     }
@@ -339,8 +339,8 @@ internal fun rememberWalletListing(
  * [RegistryHolder]. Reading and checking run off the main thread, and the sign flow sees an accepted package at once.
  */
 @Composable
-private fun RegistryImportRoute(navController: NavHostController, holder: VaultHolder) {
-    rememberOpenSession(navController, holder) ?: return
+private fun RegistryImportRoute(navController: NavHostController, gate: VaultGate) {
+    rememberOpenSession(navController, gate) ?: return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<ImportState>(ImportState.Idle) }
@@ -488,7 +488,7 @@ internal const val SAVE_FAILED_MESSAGE = "The wallet could not be saved. Try aga
  * wallet.
  */
 @Composable
-private fun NameRoute(navController: NavHostController, holder: VaultHolder, entry: NavBackStackEntry) {
+private fun NameRoute(navController: NavHostController, gate: VaultGate, entry: NavBackStackEntry) {
     val model = draftModelOf(navController, entry)
     val draft = model.draft
     val save by model.saveState.collectAsState()
@@ -497,7 +497,7 @@ private fun NameRoute(navController: NavHostController, holder: VaultHolder, ent
         navController,
         ready = save is SaveState.Saved || draft.words.isNotEmpty() || draft.singleKey != null,
     )
-    val session = rememberOpenSession(navController, holder) ?: return
+    val session = rememberOpenSession(navController, gate) ?: return
     val suggested by produceState<String?>(initialValue = null, session) {
         value = withContext(Dispatchers.IO) { "WALLET ${WalletStore(session).list().size + 1}" }
     }
@@ -506,7 +506,7 @@ private fun NameRoute(navController: NavHostController, holder: VaultHolder, ent
     val saving = save == SaveState.Saving
     // Back is ignored while the save runs, and the screen shows "Saving…" until it ends.
     BackHandler(enabled = saving) {}
-    FollowSave(navController, holder, save)
+    FollowSave(navController, gate, save)
 
     WalletNameScreen(
         name = name,
@@ -554,7 +554,7 @@ private fun nameRefusal(name: String): String? = try {
 @Composable
 private fun PassphraseBackupRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     entry: NavBackStackEntry,
 ) {
     val model = draftModelOf(navController, entry)
@@ -562,12 +562,12 @@ private fun PassphraseBackupRoute(
     val save by model.saveState.collectAsState()
     val draftReady = draft.words.isNotEmpty() && PassphraseGate.needsWriteDown(draft.passphrase)
     RequireDraft(navController, ready = save is SaveState.Saved || draftReady)
-    val session = rememberOpenSession(navController, holder) ?: return
+    val session = rememberOpenSession(navController, gate) ?: return
     var writtenDown by remember { mutableStateOf(false) }
     val saving = save == SaveState.Saving
     // Back is ignored while the save runs, and the button reads "Saving…" until it ends.
     BackHandler(enabled = saving) {}
-    FollowSave(navController, holder, save)
+    FollowSave(navController, gate, save)
 
     PassphraseBackupScreen(
         writtenDown = writtenDown,
@@ -588,13 +588,13 @@ private fun PassphraseBackupRoute(
  * rotation still acts on it.
  */
 @Composable
-internal fun FollowSave(navController: NavHostController, holder: VaultHolder, state: SaveState) {
+internal fun FollowSave(navController: NavHostController, gate: VaultGate, state: SaveState) {
     LaunchedEffect(state) {
         when (state) {
             is SaveState.Saved -> navController.navigate(HiddenRoute.detail(state.walletId)) {
                 popUpTo(HiddenRoute.HOME) { inclusive = false }
             }
-            SaveState.Locked -> leaveHidden(navController, holder)
+            SaveState.Locked -> leaveHidden(navController, gate)
             SaveState.Idle, SaveState.Saving, SaveState.Failed -> Unit
         }
     }
@@ -627,15 +627,15 @@ private fun walletWriter(session: VaultSession, seedBackedUp: Boolean): WalletWr
  * are on the Apps, so this route reads the wallet, its profile, and how many Bitcoin accounts it has.
  */
 @Composable
-private fun DetailRoute(navController: NavHostController, holder: VaultHolder, walletId: String) {
-    val session = rememberOpenSession(navController, holder) ?: return
+private fun DetailRoute(navController: NavHostController, gate: VaultGate, walletId: String) {
+    val session = rememberOpenSession(navController, gate) ?: return
     var wallet by remember(walletId) { mutableStateOf<WalletMeta?>(null) }
     var walletProfile by remember(walletId) { mutableStateOf(WalletProfile()) }
     var position by remember(walletId) { mutableIntStateOf(0) }
     var accounts by remember(walletId) { mutableStateOf<Map<WalletApp, Int>?>(null) }
 
     LaunchedEffect(walletId) {
-        whileUnlocked(navController, holder) {
+        whileUnlocked(navController, gate) {
             val store = WalletStore(session)
             val meta = withContext(Dispatchers.IO) { store.meta(walletId) }
             if (meta != null) {
@@ -649,7 +649,7 @@ private fun DetailRoute(navController: NavHostController, holder: VaultHolder, w
         }
     }
     LaunchedEffect(walletId) {
-        whileUnlocked(navController, holder) {
+        whileUnlocked(navController, gate) {
             accounts = withContext(Dispatchers.IO) { WalletStore(session).accountCounts(walletId) }
         }
     }
@@ -677,8 +677,8 @@ private fun DetailRoute(navController: NavHostController, holder: VaultHolder, w
  * the new state.
  */
 @Composable
-private fun AppsRoute(navController: NavHostController, holder: VaultHolder, walletId: String) {
-    val session = rememberOpenSession(navController, holder) ?: return
+private fun AppsRoute(navController: NavHostController, gate: VaultGate, walletId: String) {
+    val session = rememberOpenSession(navController, gate) ?: return
     val scope = rememberCoroutineScope()
     var accounts by remember(walletId) { mutableStateOf<Map<WalletApp, Int>?>(null) }
     var changes by remember(walletId) { mutableIntStateOf(0) }
@@ -686,14 +686,14 @@ private fun AppsRoute(navController: NavHostController, holder: VaultHolder, wal
     var refusal by remember(walletId) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(walletId, changes) {
-        whileUnlocked(navController, holder) {
+        whileUnlocked(navController, gate) {
             accounts = withContext(Dispatchers.IO) { WalletStore(session).accountCounts(walletId) }
         }
     }
 
     fun change(write: (WalletStore) -> Unit) {
         scope.launch {
-            whileUnlocked(navController, holder) {
+            whileUnlocked(navController, gate) {
                 refusal = withContext(Dispatchers.IO) { refusalOf { write(WalletStore(session)) } }
                 changes++
             }
@@ -747,15 +747,15 @@ private fun NavController.showAppsScreen(walletId: String) {
  * reads the view again, so it shows its new accounts.
  */
 @Composable
-private fun AppRoute(navController: NavHostController, holder: VaultHolder, walletId: String, app: WalletApp) {
-    val session = rememberOpenSession(navController, holder) ?: return
-    val reads = holder.sessionReads() ?: return
+private fun AppRoute(navController: NavHostController, gate: VaultGate, walletId: String, app: WalletApp) {
+    val session = rememberOpenSession(navController, gate) ?: return
+    val reads = gate.sessionReads() ?: return
     val scope = rememberCoroutineScope()
     // Nothing of the App is shown or loaded until the check passes: an App the wallet does not have, such as one uninstalled since this
     // screen was opened, leads to the Apps screen instead.
     var allowed by remember(walletId, app) { mutableStateOf(false) }
     LaunchedEffect(walletId, app) {
-        whileUnlocked(navController, holder) {
+        whileUnlocked(navController, gate) {
             val installed = withContext(Dispatchers.IO) { WalletStore(session).installedApps(walletId) }
             allowed = navController.keepInstalledApp(walletId, app, installed)
         }
@@ -770,7 +770,7 @@ private fun AppRoute(navController: NavHostController, holder: VaultHolder, wall
     var addRefusal by remember(walletId, app) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(walletId, app) {
-        whileUnlocked(navController, holder) {
+        whileUnlocked(navController, gate) {
             if (app == WalletApp.ETHEREUM) {
                 if (ethereum == null) {
                     // The metadata comes first, so the App's frame shows while the addresses are derived.
@@ -799,7 +799,7 @@ private fun AppRoute(navController: NavHostController, holder: VaultHolder, wall
             onBack = { navController.popBackStack() },
             onAddAccount = {
                 scope.launch {
-                    whileUnlocked(navController, holder) {
+                    whileUnlocked(navController, gate) {
                         // At the cap the add is refused and nothing is saved: the refusal is shown on the list. The write moves the
                         // session's write count, so the view is read again with the new account.
                         try {
@@ -829,7 +829,7 @@ private fun AppRoute(navController: NavHostController, holder: VaultHolder, wall
             onStyleAccounts = { indices -> navController.navigate(HiddenRoute.styleAccounts(walletId, indices)) },
             onResetAccountNames = { indices ->
                 scope.launch {
-                    whileUnlocked(navController, holder) {
+                    whileUnlocked(navController, gate) {
                         // One write removes the selected names. The view is read again, so the rows show the Auto-Names.
                         ethereum = withContext(Dispatchers.IO) {
                             WalletStore(session).resetAccountNames(walletId, indices)
@@ -848,7 +848,7 @@ private fun AppRoute(navController: NavHostController, holder: VaultHolder, wall
                 onBack = { navController.popBackStack() },
                 onAddAccount = {
                     scope.launch {
-                        whileUnlocked(navController, holder) {
+                        whileUnlocked(navController, gate) {
                             // At the cap the add is refused and nothing is saved: the refusal is shown on the list. The write moves
                             // the Solana record, so the list is read again and shows the new account.
                             addRefusal = withContext(Dispatchers.IO) {
@@ -878,7 +878,7 @@ private fun AppRoute(navController: NavHostController, holder: VaultHolder, wall
                 onBack = { navController.popBackStack() },
                 onAddAccount = {
                     scope.launch {
-                        whileUnlocked(navController, holder) {
+                        whileUnlocked(navController, gate) {
                             // At the cap the add is refused and nothing is saved: the refusal is shown on the list. The write moves
                             // the Algorand record, so the list is read again and shows the new account.
                             addRefusal = withContext(Dispatchers.IO) {
@@ -916,8 +916,8 @@ private fun AppRoute(navController: NavHostController, holder: VaultHolder, wall
 
 /** HISTORY of wallet [walletId]: its Review Records, newest first, read from the open session. The registry gives each network's logo. */
 @Composable
-private fun HistoryRoute(navController: NavHostController, holder: VaultHolder, walletId: String) {
-    val session = rememberOpenSession(navController, holder) ?: return
+private fun HistoryRoute(navController: NavHostController, gate: VaultGate, walletId: String) {
+    val session = rememberOpenSession(navController, gate) ?: return
     val context = LocalContext.current.applicationContext
     var wallet by remember(walletId) { mutableStateOf<WalletMeta?>(null) }
     var records by remember(walletId) { mutableStateOf<List<ReviewRecord>?>(null) }
@@ -925,7 +925,7 @@ private fun HistoryRoute(navController: NavHostController, holder: VaultHolder, 
     val book = rememberAddressBook(navController, session)
     val owned = rememberInternalAccounts(navController, session, signingWalletId = walletId)
     LaunchedEffect(walletId) {
-        whileUnlocked(navController, holder) {
+        whileUnlocked(navController, gate) {
             wallet = withContext(Dispatchers.IO) { WalletStore(session).meta(walletId) }
             records = withContext(Dispatchers.IO) { ReviewHistory(session).list(walletId) }
             networks = withContext(Dispatchers.IO) { RegistryHolder.get(context).networks() }
@@ -950,16 +950,16 @@ private fun HistoryRoute(navController: NavHostController, holder: VaultHolder, 
 
 /** ACTIVITY: the Review Records of every wallet in the open session, newest first, each with its wallet. The registry gives each network's logo. */
 @Composable
-private fun ActivityRoute(navController: NavHostController, holder: VaultHolder) {
-    val session = rememberOpenSession(navController, holder) ?: return
+private fun ActivityRoute(navController: NavHostController, gate: VaultGate) {
+    val session = rememberOpenSession(navController, gate) ?: return
     val context = LocalContext.current.applicationContext
-    val listing = rememberWalletListing(navController, holder, session)
+    val listing = rememberWalletListing(navController, gate, session)
     var records by remember { mutableStateOf<List<WalletReviewRecord>?>(null) }
     var networks by remember { mutableStateOf<List<NetworkEntry>?>(null) }
     val book = rememberAddressBook(navController, session)
     val owned = rememberInternalAccounts(navController, session, signingWalletId = null)
     LaunchedEffect(session) {
-        whileUnlocked(navController, holder) {
+        whileUnlocked(navController, gate) {
             records = withContext(Dispatchers.IO) { ReviewHistory(session).listAll() }
             networks = withContext(Dispatchers.IO) { RegistryHolder.get(context).networks() }
         }
@@ -987,12 +987,12 @@ private fun ActivityRoute(navController: NavHostController, holder: VaultHolder)
  * public data, so a Single Key's address comes from its key, as before.
  */
 @Composable
-private fun ExportAccountsRoute(navController: NavHostController, holder: VaultHolder, walletId: String, indices: List<Int>) {
-    val session = rememberOpenSession(navController, holder) ?: return
+private fun ExportAccountsRoute(navController: NavHostController, gate: VaultGate, walletId: String, indices: List<Int>) {
+    val session = rememberOpenSession(navController, gate) ?: return
     // The wallet's public data is read first, to check the accounts. Their codes are read only once the App Password is right.
     var wallet by remember(walletId, indices) { mutableStateOf<WalletMeta?>(null) }
     LaunchedEffect(walletId, indices) {
-        whileUnlocked(navController, holder) {
+        whileUnlocked(navController, gate) {
             val meta = withContext(Dispatchers.IO) { WalletStore(session).meta(walletId) }
             if (meta == null || indices.isEmpty() || indices.any { it !in 0 until meta.accountCount }) {
                 navController.popBackStack()
@@ -1004,7 +1004,7 @@ private fun ExportAccountsRoute(navController: NavHostController, holder: VaultH
     val meta = wallet ?: return
     AccountExportGate(
         count = indices.size,
-        checkPassword = { password -> checkAppPassword(holder, password) },
+        checkPassword = { password -> checkAppPassword(gate, password) },
         load = {
             withContext(Dispatchers.IO) {
                 val store = WalletStore(session)
@@ -1023,14 +1023,14 @@ private fun ExportAccountsRoute(navController: NavHostController, holder: VaultH
  * changed meanwhile, saves nothing, and the screen says so. Back is held while a run derives, so the owner waits.
  */
 @Composable
-private fun BulkRoute(navController: NavHostController, holder: VaultHolder, walletId: String, app: WalletApp) {
-    val session = rememberOpenSession(navController, holder) ?: return
+private fun BulkRoute(navController: NavHostController, gate: VaultGate, walletId: String, app: WalletApp) {
+    val session = rememberOpenSession(navController, gate) ?: return
     val scope = rememberCoroutineScope()
     // Nothing of the App is shown or run until the check passes: an App the wallet does not have leads to the Apps screen instead, so no
     // account is generated for it.
     var allowed by remember(walletId, app) { mutableStateOf(false) }
     LaunchedEffect(walletId, app) {
-        whileUnlocked(navController, holder) {
+        whileUnlocked(navController, gate) {
             val installed = withContext(Dispatchers.IO) { WalletStore(session).installedApps(walletId) }
             allowed = navController.keepInstalledApp(walletId, app, installed)
         }
@@ -1061,23 +1061,23 @@ private fun BulkRoute(navController: NavHostController, holder: VaultHolder, wal
     // screen and the run both use the cap read here.
     val entry by navController.currentBackStackEntryAsState()
     LaunchedEffect(walletId) {
-        whileUnlocked(navController, holder) {
+        whileUnlocked(navController, gate) {
             wallet = withContext(Dispatchers.IO) { WalletStore(session).meta(walletId) }
         }
     }
     LaunchedEffect(walletId, entry) {
-        whileUnlocked(navController, holder) {
+        whileUnlocked(navController, gate) {
             bulkCap = withContext(Dispatchers.IO) { SettingsStore(session).load().bulkCap }
         }
     }
     LaunchedEffect(walletId, app) {
         if (app == WalletApp.SOLANA) {
-            whileUnlocked(navController, holder) {
+            whileUnlocked(navController, gate) {
                 solanaCount = withContext(Dispatchers.IO) { WalletStore(session).solanaKeys(walletId).size }
             }
         }
         if (app == WalletApp.ALGORAND) {
-            whileUnlocked(navController, holder) {
+            whileUnlocked(navController, gate) {
                 algorandCount = withContext(Dispatchers.IO) { WalletStore(session).algorandKeys(walletId).size }
             }
         }
@@ -1116,7 +1116,7 @@ private fun BulkRoute(navController: NavHostController, holder: VaultHolder, wal
             failure = null
             derivedCount.value = 0
             scope.launch {
-                whileUnlocked(navController, holder) {
+                whileUnlocked(navController, gate) {
                     val saved = try {
                         withContext(Dispatchers.IO) {
                             val progress: (Int) -> Unit = { derivedCount.value = it }
@@ -1155,8 +1155,8 @@ private fun BulkRoute(navController: NavHostController, holder: VaultHolder, wal
  * takes over again.
  */
 @Composable
-internal fun rememberOpenSession(navController: NavHostController, holder: VaultHolder): VaultSession? {
-    val session = holder.openSession()
+internal fun rememberOpenSession(navController: NavHostController, gate: VaultGate): VaultSession? {
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(HiddenRoute.GATE)
     }
@@ -1177,7 +1177,7 @@ internal fun RequireDraft(navController: NavHostController, ready: Boolean) {
 /** Runs [block]. If the vault was locked while it ran, the owner is returned to the camera. Cancellation passes through. */
 internal suspend fun whileUnlocked(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     block: suspend () -> Unit,
 ) {
     try {
@@ -1186,10 +1186,10 @@ internal suspend fun whileUnlocked(
         throw e
     } catch (e: IllegalStateException) {
         // A closed session throws IllegalStateException, and so does a damaged vault.
-        leaveHidden(navController, holder)
+        leaveHidden(navController, gate)
     }
 }
 
 /** A warning chip in debug builds when the keystore is software-only, as on the emulator. Release builds never show it. */
-private fun debugKeystoreNotice(holder: VaultHolder): String? =
-    if (BuildConfig.DEBUG && !holder.vault.deviceSecurity().hardwareBacked) "Software keystore" else null
+private fun debugKeystoreNotice(gate: VaultGate): String? =
+    if (BuildConfig.DEBUG && !gate.vault.deviceSecurity().hardwareBacked) "Software keystore" else null

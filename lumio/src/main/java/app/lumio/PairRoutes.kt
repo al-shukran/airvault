@@ -14,7 +14,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.vault.VaultSession
 import app.lumio.data.config.FinishItem
 import app.lumio.data.config.FinishSetupStore
@@ -130,12 +130,12 @@ internal fun PairPage(navController: NavHostController, draft: PairDraft, route:
 @Composable
 internal fun PairReviewRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     draft: PairDraft,
     onChanged: () -> Unit,
     onLock: () -> Unit,
 ) {
-    val session = holder.openSession()
+    val session = gate.openSession()
     // The review keeps the pairing it opened with. Save clears the draft, and that must not send the review back to Wallets as it leaves for First sync.
     val pairing = remember { draft.pairing }
     var error by remember { mutableStateOf<String?>(null) }
@@ -168,7 +168,7 @@ internal fun PairReviewRoute(
                     draft.clear()
                     onChanged()
                     // The pairing replaced the wallet's records, so the import kept for its earlier pairing is dropped: the next import reads them.
-                    (holder.sessionAttachment() as? LumioVault)?.firstSyncs?.drop(saved.id)
+                    (gate.sessionAttachment() as? LumioVault)?.firstSyncs?.drop(saved.id)
                     navController.navigate(LumioRoute.firstSync(saved.id)) { popUpTo(LumioRoute.WALLETS) { inclusive = false } }
                 }
             }
@@ -199,11 +199,11 @@ internal suspend fun <T> onVault(default: T, block: suspend () -> T): T = withCo
  * wallet above this step, and the system back stays here.
  */
 @Composable
-internal fun FirstSyncRoute(navController: NavHostController, holder: VaultHolder, walletId: String, mode: NetworkMode, onLock: () -> Unit) {
+internal fun FirstSyncRoute(navController: NavHostController, gate: VaultGate, walletId: String, mode: NetworkMode, onLock: () -> Unit) {
     val app = LocalContext.current.applicationContext as LumioApp
-    val session = holder.openSession()
+    val session = gate.openSession()
     // A locked vault has no Lumio state, so its import is not kept and each visit starts it again.
-    val vault = holder.sessionAttachment() as? LumioVault
+    val vault = gate.sessionAttachment() as? LumioVault
     val imports = vault?.firstSyncs ?: FirstSyncImports()
     // The import as an earlier visit left it: its rows show on the first frame, and its reads do not run again.
     var imported by remember(session, walletId, mode) { mutableStateOf(imports.get(walletId, mode)) }

@@ -16,7 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
@@ -58,13 +58,13 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun HomeRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     selection: NetworkSelection,
     listVersion: Int,
     onLock: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }
@@ -89,7 +89,7 @@ internal fun HomeRoute(
     TabRoute(
         tab = LumioTab.HOME,
         navController = navController,
-        holder = holder,
+        gate = gate,
         selection = selection,
         listVersion = listVersion,
         onLock = onLock,

@@ -15,7 +15,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import app.lensly.app.SaveState
 import app.lensly.app.SingleKeyWriter
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.WalletStore
 import app.lensly.core.vault.VaultSession
 import app.lensly.core.wallet.AccountAddresses
@@ -32,10 +32,10 @@ import app.lensly.ui.wallet.KeyImportStep
  * The Single Key import. The key is typed and checked, its address is shown for confirmation, and then the name screen
  * comes. The write-down is the last step, and it is the one that saves the wallet.
  */
-internal fun NavGraphBuilder.importRoutes(navController: NavHostController, holder: VaultHolder) {
+internal fun NavGraphBuilder.importRoutes(navController: NavHostController, gate: VaultGate) {
     vaultComposable(HiddenRoute.IMPORT_KEY) { entry -> HiddenBackdrop { KeyImportRoute(navController, entry) } }
     vaultComposable(HiddenRoute.KEY_BACKUP) { entry ->
-        HiddenBackdrop { KeyBackupRoute(navController, holder, entry) }
+        HiddenBackdrop { KeyBackupRoute(navController, gate, entry) }
     }
 }
 
@@ -128,18 +128,18 @@ private fun KeyImportRoute(navController: NavHostController, entry: NavBackStack
 @Composable
 private fun KeyBackupRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     entry: NavBackStackEntry,
 ) {
     val model = draftModelOf(navController, entry)
     val draft = model.draft
     val save by model.saveState.collectAsState()
     RequireDraft(navController, ready = save is SaveState.Saved || draft.singleKey != null)
-    val session = rememberOpenSession(navController, holder) ?: return
+    val session = rememberOpenSession(navController, gate) ?: return
     val saving = save == SaveState.Saving
     // Back is ignored while the save runs, and the button reads "Saving…" until it ends.
     BackHandler(enabled = saving) {}
-    FollowSave(navController, holder, save)
+    FollowSave(navController, gate, save)
     val key = draft.singleKey ?: return
     var copied by remember { mutableStateOf(false) }
     val hex = remember(key) { key.toHex() }

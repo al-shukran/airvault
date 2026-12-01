@@ -11,7 +11,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.lensly.app.EntryGestureHolder
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.ui.camera.EntryGesture
 import app.lensly.ui.flow.EntryGestureChangeFlow
 import app.lensly.ui.flow.EntryGestureChangePorts
@@ -31,7 +31,7 @@ private const val GESTURE_STEP_COUNT = 2
  */
 @Composable
 fun EntryGestureChangeScreen(
-    holder: VaultHolder,
+    gate: VaultGate,
     gestures: EntryGestureHolder,
     target: EntryGesture,
     onSaved: () -> Unit,
@@ -39,7 +39,7 @@ fun EntryGestureChangeScreen(
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val flow = remember(target) { EntryGestureChangeFlow(target, EntryGestureChangePorts(holder, gestures)) }
+    val flow = remember(target) { EntryGestureChangeFlow(target, EntryGestureChangePorts(gate, gestures)) }
     val password = remember { PasswordBuffer() }
     val step by flow.state.collectAsState()
     var length by remember { mutableIntStateOf(0) }

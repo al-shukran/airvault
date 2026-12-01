@@ -2,7 +2,7 @@ package app.lensly.ui.flow
 
 import app.lensly.app.AppSettings
 import app.lensly.app.DecoyVault
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.DuressResult
 import app.lensly.core.vault.FailureDelay
@@ -42,14 +42,14 @@ class DuressPasswordCheckTest {
     private lateinit var layout: VaultLayout
     private val keys = MemoryKeystore()
     private lateinit var vault: Vault
-    private lateinit var holder: VaultHolder
+    private lateinit var gate: VaultGate
     private lateinit var realWallet: String
 
     @Before
     fun setUp() {
         layout = VaultLayout(File(tmp.root, "vault"))
         vault = Vault(layout, keys, clock, KDF)
-        holder = VaultHolder(vault)
+        gate = VaultGate(vault)
         runBlocking {
             assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
             val real = (vault.unlock(APP.toCharArray()) as UnlockResult.Unlocked).session
@@ -61,27 +61,27 @@ class DuressPasswordCheckTest {
 
     @Test
     fun inTheRealVaultOnlyTheAppPasswordIsAccepted() {
-        runBlocking { holder.adopt(open(APP), holder.unlockEpoch()) }
+        runBlocking { gate.adopt(open(APP), gate.unlockEpoch()) }
 
-        assertEquals(PasswordCheck.Accepted, runBlocking { checkAppPassword(holder, APP.toCharArray()) })
-        assertEquals(PasswordCheck.Rejected, runBlocking { checkAppPassword(holder, DURESS.toCharArray()) })
+        assertEquals(PasswordCheck.Accepted, runBlocking { checkAppPassword(gate, APP.toCharArray()) })
+        assertEquals(PasswordCheck.Rejected, runBlocking { checkAppPassword(gate, DURESS.toCharArray()) })
     }
 
     @Test
     fun theDuressPasswordIsRefusedByTheCheckAndTheFailureLimitsAndPromotesNothing() {
-        runBlocking { holder.adopt(open(APP), holder.unlockEpoch()) }
+        runBlocking { gate.adopt(open(APP), gate.unlockEpoch()) }
         val keyFile = layout.vaultKey.readBytes()
 
-        assertEquals(PasswordCheck.Rejected, runBlocking { checkAppPassword(holder, DURESS.toCharArray()) })
+        assertEquals(PasswordCheck.Rejected, runBlocking { checkAppPassword(gate, DURESS.toCharArray()) })
         clock.advance(FailureDelay.MAX_CAP_MS + 1)
-        assertEquals(FailureCapOutcome.Rejected, runBlocking { saveFailureLimits(holder, DURESS.toCharArray(), 10_000L, 5) })
+        assertEquals(FailureCapOutcome.Rejected, runBlocking { saveFailureLimits(gate, DURESS.toCharArray(), 10_000L, 5) })
         clock.advance(FailureDelay.MAX_CAP_MS + 1)
 
         // The real vault is as it was: same key file, no marker, and the App Password still opens its wallet.
         assertContentEquals(keyFile, layout.vaultKey.readBytes())
         assertFalse(promotionMarkedIn(layout, keys))
-        assertEquals(PasswordCheck.Accepted, runBlocking { checkAppPassword(holder, APP.toCharArray()) })
-        holder.lock()
+        assertEquals(PasswordCheck.Accepted, runBlocking { checkAppPassword(gate, APP.toCharArray()) })
+        gate.lock()
         clock.advance(FailureDelay.MAX_CAP_MS + 1)
         val reopened = open(APP)
         assertEquals(0, reopened.side)
@@ -91,12 +91,12 @@ class DuressPasswordCheckTest {
 
     @Test
     fun aCheckThatItsCallerCancelledGivesTheCancellationNotAnAcceptance() {
-        runBlocking { holder.adopt(open(APP), holder.unlockEpoch()) }
+        runBlocking { gate.adopt(open(APP), gate.unlockEpoch()) }
         var result: PasswordCheck? = null
         runBlocking {
             launch(start = CoroutineStart.UNDISPATCHED) {
                 coroutineContext.job.cancel()
-                result = checkAppPassword(holder, APP.toCharArray())
+                result = checkAppPassword(gate, APP.toCharArray())
             }.join()
         }
 

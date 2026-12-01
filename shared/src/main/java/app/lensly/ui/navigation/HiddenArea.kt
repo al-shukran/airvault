@@ -24,7 +24,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import androidx.navigation.navigation
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.vault.BiometricOutcome
 import app.lensly.core.vault.BiometricUnlock
 import app.lensly.core.vault.CreateResult
@@ -131,7 +131,7 @@ object CoverGateLook : GateLook {
  */
 fun NavGraphBuilder.hiddenArea(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     home: String,
     appName: String,
     warmUp: (Context) -> Unit = {},
@@ -141,22 +141,22 @@ fun NavGraphBuilder.hiddenArea(
     content: NavGraphBuilder.() -> Unit,
 ) {
     navigation(startDestination = GateRoutes.GATE, route = LenslyRoute.HIDDEN) {
-        composable(GateRoutes.GATE) { HiddenBackdrop { GateRoute(navController, holder, home, newVault) } }
-        composable(GateRoutes.CREATE_PASSWORD) { HiddenBackdrop { CreatePasswordRoute(navController, holder, home) } }
-        composable(GateRoutes.UNLOCK) { HiddenBackdrop { UnlockRoute(navController, holder, home, warmUp, biometric, gateLook) } }
+        composable(GateRoutes.GATE) { HiddenBackdrop { GateRoute(navController, gate, home, newVault) } }
+        composable(GateRoutes.CREATE_PASSWORD) { HiddenBackdrop { CreatePasswordRoute(navController, gate, home) } }
+        composable(GateRoutes.UNLOCK) { HiddenBackdrop { UnlockRoute(navController, gate, home, warmUp, biometric, gateLook) } }
         composable(GateRoutes.UNAVAILABLE) {
             HiddenBackdrop {
-                gateLook.Unavailable(detail = holder.vault.refusal(appName), onClose = { leaveHidden(navController, holder) })
+                gateLook.Unavailable(detail = gate.vault.refusal(appName), onClose = { leaveHidden(navController, gate) })
             }
         }
         composable(GateRoutes.DAMAGED) {
             HiddenBackdrop {
-                gateLook.Unavailable(detail = VAULT_DAMAGED, onClose = { leaveHidden(navController, holder) })
+                gateLook.Unavailable(detail = VAULT_DAMAGED, onClose = { leaveHidden(navController, gate) })
             }
         }
         composable(GateRoutes.NO_SCREEN_LOCK) {
             HiddenBackdrop {
-                gateLook.Unavailable(detail = NO_SCREEN_LOCK_DETAIL, onClose = { leaveHidden(navController, holder) })
+                gateLook.Unavailable(detail = NO_SCREEN_LOCK_DETAIL, onClose = { leaveHidden(navController, gate) })
             }
         }
         content()
@@ -178,8 +178,8 @@ fun HiddenBackdrop(content: @Composable () -> Unit) {
  * Locks the vault and returns to the camera. Popping the hidden graph also drops whatever the app keeps for the visit, so no
  * secret outlives it.
  */
-fun leaveHidden(navController: NavHostController, holder: VaultHolder) {
-    holder.lock()
+fun leaveHidden(navController: NavHostController, gate: VaultGate) {
+    gate.lock()
     navController.navigate(LenslyRoute.CAMERA) {
         popUpTo(LenslyRoute.CAMERA) { inclusive = false }
         launchSingleTop = true
@@ -263,22 +263,22 @@ fun NavHostController.openHidden(route: String) {
 enum class GateOutcome { Opened, Rejected, Erased, Unavailable, Cancelled }
 
 @Composable
-private fun GateRoute(navController: NavHostController, holder: VaultHolder, home: String, newVault: String) {
+private fun GateRoute(navController: NavHostController, gate: VaultGate, home: String, newVault: String) {
     val context = LocalContext.current.applicationContext
     LaunchedEffect(Unit) {
         // An open session goes straight to home, without a Dispatchers.IO hop. A wipe marker cannot coexist with an open session:
-        // every wipe locks the holder first, and the gate never unlocks while the marker exists (see VaultLayout.exists). So nothing
+        // every wipe locks the gate first, and the gate never unlocks while the marker exists (see VaultLayout.exists). So nothing
         // is left to finish, and the route does not wait on a background round trip.
-        val next = if (holder.openSession() != null) {
+        val next = if (gate.openSession() != null) {
             home
         } else {
             // A reset that stopped half way is finished before the vault is looked at. If it fails again, the vault stays hidden (see isPartial).
-            withContext(Dispatchers.IO) { holder.vault.finishPendingWipe() }
+            withContext(Dispatchers.IO) { gate.vault.finishPendingWipe() }
             when {
-                holder.vault.exists() -> GateRoutes.UNLOCK
-                withContext(Dispatchers.IO) { holder.vault.isPartial() } -> GateRoutes.DAMAGED
+                gate.vault.exists() -> GateRoutes.UNLOCK
+                withContext(Dispatchers.IO) { gate.vault.isPartial() } -> GateRoutes.DAMAGED
                 // A device that may not hold a vault is told so before the owner types a password for nothing.
-                withContext(Dispatchers.IO) { holder.vault.canCreate() } ->
+                withContext(Dispatchers.IO) { gate.vault.canCreate() } ->
                     if (VaultKeystore.isDeviceSecure(context)) newVault else GateRoutes.NO_SCREEN_LOCK
                 else -> GateRoutes.UNAVAILABLE
             }
@@ -294,14 +294,14 @@ private fun GateRoute(navController: NavHostController, holder: VaultHolder, hom
 }
 
 @Composable
-private fun CreatePasswordRoute(navController: NavHostController, holder: VaultHolder, home: String) {
+private fun CreatePasswordRoute(navController: NavHostController, gate: VaultGate, home: String) {
     val scope = rememberCoroutineScope()
     val buffer = remember { PasswordBuffer() }
     var first by remember { mutableStateOf<CharArray?>(null) }
     var state by remember { mutableStateOf(CreatePasswordState()) }
     var busy by remember { mutableStateOf(false) }
 
-    BackHandler { leaveHidden(navController, holder) }
+    BackHandler { leaveHidden(navController, gate) }
     DisposableEffect(Unit) {
         onDispose {
             buffer.clear()
@@ -349,7 +349,7 @@ private fun CreatePasswordRoute(navController: NavHostController, holder: VaultH
                     first = null
                     busy = true
                     scope.launch {
-                        val outcome = createVault(holder, expected)
+                        val outcome = createVault(gate, expected)
                         busy = false
                         when (outcome) {
                             GateOutcome.Opened -> navController.openHidden(home)
@@ -388,7 +388,7 @@ private const val COUNT_STEP_MS = 1_000L
 @Composable
 private fun UnlockRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     home: String,
     warmUp: (Context) -> Unit,
     biometric: BiometricUnlock?,
@@ -406,13 +406,13 @@ private fun UnlockRoute(
     var biometricOff by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
 
-    BackHandler { leaveHidden(navController, holder) }
+    BackHandler { leaveHidden(navController, gate) }
     DisposableEffect(Unit) {
         onDispose { buffer.clear() }
     }
     LaunchedEffect(Unit) {
-        triesLeft = holder.triesBeforeErase()
-        waitMs = holder.vault.waitRemainingMs()
+        triesLeft = gate.triesBeforeErase()
+        waitMs = gate.vault.waitRemainingMs()
     }
     // The biometric prompt opens only when the owner presses Done with nothing typed. The page never opens it by itself, and looks the same
     // with biometric unlock on or off, so someone who forces the owner to unlock cannot see that it is on (or that a second vault exists).
@@ -423,10 +423,10 @@ private fun UnlockRoute(
         scope.launch {
             try {
                 launch(Dispatchers.IO) { runCatching { warmUp(context) } }
-                val epoch = holder.unlockEpoch()
-                when (val outcome = biometric.unlock(holder.vault)) {
+                val epoch = gate.unlockEpoch()
+                when (val outcome = biometric.unlock(gate.vault)) {
                     is BiometricOutcome.Unlocked -> {
-                        val kept = withContext(Dispatchers.IO + NonCancellable) { holder.adopt(outcome.session, epoch) }
+                        val kept = withContext(Dispatchers.IO + NonCancellable) { gate.adopt(outcome.session, epoch) }
                         if (kept) navController.openHidden(home)
                     }
                     BiometricOutcome.Declined -> {}
@@ -446,7 +446,7 @@ private fun UnlockRoute(
             triesLeft = triesLeft,
             biometricOff = biometricOff,
             waitMs = waitLeft,
-            onClose = { leaveHidden(navController, holder) },
+            onClose = { leaveHidden(navController, gate) },
             onKey = { c ->
                 if (!busy && buffer.append(c)) length = buffer.length
             },
@@ -471,7 +471,7 @@ private fun UnlockRoute(
                 // The app's warm-up runs while the key is derived, so what Home shows is ready when it opens.
                 scope.launch(Dispatchers.IO) { runCatching { warmUp(context) } }
                 scope.launch {
-                    val outcome = unlockWith(holder, password)
+                    val outcome = unlockWith(gate, password)
                     busy = false
                     when (outcome) {
                         GateOutcome.Opened -> navController.openHidden(home)
@@ -479,13 +479,13 @@ private fun UnlockRoute(
                         // is read again too, so a refused try shows the countdown the next try faces.
                         GateOutcome.Rejected -> {
                             refused = true
-                            triesLeft = holder.triesBeforeErase()
-                            waitMs = holder.vault.waitRemainingMs()
+                            triesLeft = gate.triesBeforeErase()
+                            waitMs = gate.vault.waitRemainingMs()
                         }
                         // A cancelled check counted no try, and the field was cleared on submit, so nothing is read again.
                         GateOutcome.Cancelled -> Unit
                         // The last allowed try erased the vault, so the owner leaves as after any wipe.
-                        GateOutcome.Erased -> leaveHidden(navController, holder)
+                        GateOutcome.Erased -> leaveHidden(navController, gate)
                         GateOutcome.Unavailable -> navController.openHidden(GateRoutes.UNAVAILABLE)
                     }
                 }
@@ -498,11 +498,11 @@ private fun UnlockRoute(
  * Creates the vault with [password], then opens it with the same password. [app.lensly.core.vault.Vault.create]
  * zeroes the array it is given, so it gets a copy. The original is zeroed here, on every path.
  */
-suspend fun createVault(holder: VaultHolder, password: CharArray): GateOutcome = try {
-    if (holder.vault.create(password.copyOf()) != CreateResult.Created) {
+suspend fun createVault(gate: VaultGate, password: CharArray): GateOutcome = try {
+    if (gate.vault.create(password.copyOf()) != CreateResult.Created) {
         GateOutcome.Unavailable
     } else {
-        when (val outcome = unlockWith(holder, password)) {
+        when (val outcome = unlockWith(gate, password)) {
             GateOutcome.Rejected, GateOutcome.Cancelled -> GateOutcome.Unavailable
             else -> outcome
         }
@@ -521,14 +521,14 @@ suspend fun createVault(holder: VaultHolder, password: CharArray): GateOutcome =
  * A deleted vault key erases the vault inside the unlock, so it gives [GateOutcome.Erased]. Any other vault error, such as a damaged
  * vault or a Keystore refusal, gives [GateOutcome.Unavailable].
  */
-internal suspend fun unlockWith(holder: VaultHolder, password: CharArray): GateOutcome {
-    val epoch = holder.unlockEpoch()
+internal suspend fun unlockWith(gate: VaultGate, password: CharArray): GateOutcome {
+    val epoch = gate.unlockEpoch()
     return try {
-        when (val result = holder.vault.unlock(password)) {
+        when (val result = gate.vault.unlock(password)) {
             is UnlockResult.Unlocked -> {
                 // Adopting attaches the session, which removes the wallets a crash left unfinished: file and Keystore work, so it runs off
                 // Main. It runs under NonCancellable, so an opened session is always adopted, or closed if the vault was locked meanwhile.
-                val kept = withContext(Dispatchers.IO + NonCancellable) { holder.adopt(result.session, epoch) }
+                val kept = withContext(Dispatchers.IO + NonCancellable) { gate.adopt(result.session, epoch) }
                 // A vault locked meanwhile is no wrong password. The Duress Password may just have been promoted, so it is not shown as one: the
                 // field is cleared, nothing is counted, and the same password opens the vault on the next try.
                 if (kept) GateOutcome.Opened else GateOutcome.Cancelled

@@ -1,6 +1,6 @@
 package app.lumio.ui.settings
 
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
@@ -31,17 +31,17 @@ class LumioChangePasswordTest {
     private val clock = FakeClock()
     // Lazy, because the rule creates the temporary folder only after the test instance is built.
     private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), clock, KDF) }
-    private val holder by lazy { VaultHolder(vault) }
+    private val gate by lazy { VaultGate(vault) }
 
     @Test
     fun aPasswordChangeKeepsTheRecordsAndTheOldPasswordStopsWorking() = runBlocking {
         assertEquals(CreateResult.Created, vault.create(OLD.toCharArray()))
         open(OLD)
-        holder.openSession()!!.putVaultRecord(PROBE, PROBE_VALUE.toByteArray())
+        gate.openSession()!!.putVaultRecord(PROBE, PROBE_VALUE.toByteArray())
 
-        assertEquals(ChangeOutcome.Changed, changeAppPassword(holder, NEW.toCharArray()))
+        assertEquals(ChangeOutcome.Changed, changeAppPassword(gate, NEW.toCharArray()))
 
-        holder.lock()
+        gate.lock()
         assertIs<UnlockResult.Rejected>(unlockAfterDelay(OLD))
         val reopened = unlocked(unlockAfterDelay(NEW))
         assertEquals(PROBE_VALUE, reopened.getVaultRecord(PROBE)!!.decodeToString())
@@ -53,9 +53,9 @@ class LumioChangePasswordTest {
         assertEquals(CreateResult.Created, vault.create(OLD.toCharArray()))
         open(OLD)
 
-        assertIs<ChangeOutcome.Refused>(changeAppPassword(holder, WEAK.toCharArray()))
+        assertIs<ChangeOutcome.Refused>(changeAppPassword(gate, WEAK.toCharArray()))
 
-        holder.lock()
+        gate.lock()
         unlocked(unlockAfterDelay(OLD)).close()
     }
 
@@ -63,14 +63,14 @@ class LumioChangePasswordTest {
     fun aChangeWithTheVaultLockedChangesNothing() = runBlocking {
         assertEquals(CreateResult.Created, vault.create(OLD.toCharArray()))
 
-        assertEquals(ChangeOutcome.Locked, changeAppPassword(holder, NEW.toCharArray()))
+        assertEquals(ChangeOutcome.Locked, changeAppPassword(gate, NEW.toCharArray()))
 
         unlocked(unlockAfterDelay(OLD)).close()
     }
 
-    /** Opens the vault with [password] and keeps the session in the holder, as the gate does. */
+    /** Opens the vault with [password] and keeps the session in the gate, as the gate does. */
     private suspend fun open(password: String) {
-        holder.adopt(unlocked(unlockAfterDelay(password)), holder.unlockEpoch())
+        gate.adopt(unlocked(unlockAfterDelay(password)), gate.unlockEpoch())
     }
 
     /** Moves the clock past any failure delay, then tries [password]. */

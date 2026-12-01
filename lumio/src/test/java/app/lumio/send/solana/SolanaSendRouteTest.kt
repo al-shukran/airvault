@@ -13,7 +13,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.navigation.compose.rememberNavController
 import app.airvault.chains.solana.wallet.SolanaWallet
 import app.airvault.core.model.AccountId
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.export.PairingCodec
 import app.lensly.app.export.PairingPayload
 import app.lensly.core.vault.CreateResult
@@ -101,7 +101,7 @@ class SolanaSendRouteTest {
                 ClearAirTheme {
                     SolanaSendRoute(
                         navController = rememberNavController(),
-                        holder = wallet.holder,
+                        gate = wallet.gate,
                         walletId = wallet.walletId,
                         accountId = wallet.accountId,
                         mode = NetworkMode.TESTNET,
@@ -160,7 +160,7 @@ class SolanaSendRouteTest {
             ClearAirTheme {
                 SolanaSendRoute(
                     navController = rememberNavController(),
-                    holder = wallet.holder,
+                    gate = wallet.gate,
                     walletId = wallet.walletId,
                     accountId = wallet.accountId,
                     mode = NetworkMode.TESTNET,
@@ -186,22 +186,22 @@ class SolanaSendRouteTest {
         shadowOf(manager).setNetworkCapabilities(network, internet)
     }
 
-    private class OpenWallet(val holder: VaultHolder, val walletId: String, val accountId: AccountId)
+    private class OpenWallet(val gate: VaultGate, val walletId: String, val accountId: AccountId)
 
     /** A vault with one paired wallet that has a Solana account, and the Solana devnet reads sent to the local server. */
     private fun openVaultWithSolanaWallet(): OpenWallet {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), clock, KDF)
         return runBlocking {
             assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
-            val holder = VaultHolder(vault)
+            val gate = VaultGate(vault)
             val session = unlocked(vault.unlock(OPENER.toCharArray()))
-            holder.adopt(session, holder.unlockEpoch())
+            gate.adopt(session, gate.unlockEpoch())
             val payload = PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Main"), PairFixtures.solanaAccount(0, "Solana 0")))
             PairedWallets.save(session, roundTrip(payload), nowMs = 100L)
             val wallet = PairedWallets.list(session).single()
             ProviderConfigStore(session).save(mapOf(CustomSolanaRpc.idFor("devnet") to ProviderConfig(baseUrl = server.url("/").toString())))
             OpenWallet(
-                holder = holder,
+                gate = gate,
                 walletId = wallet.id,
                 accountId = AccountId.of(Networks.SOL_MAINNET, SolanaWallet.addresses.fromPublicKey(Networks.SOL_MAINNET, wallet.solana.single())),
             )

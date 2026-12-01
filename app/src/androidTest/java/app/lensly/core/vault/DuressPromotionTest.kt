@@ -2,7 +2,7 @@ package app.lensly.core.vault
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.ui.flow.PasswordCheck
 import app.lensly.ui.flow.checkAppPassword
 import kotlinx.coroutines.runBlocking
@@ -81,13 +81,13 @@ class DuressPromotionTest {
         val keyFileSecond = layout.vaultKey.readBytes()
         assertRejected(verify(C))
         // The password step of Show Secret and of the other flows, with the vault open as it is there: refused, and the session stays.
-        val holder = VaultHolder(vault)
-        assertTrue(holder.adopt(again, holder.unlockEpoch()))
+        val gate = VaultGate(vault)
+        assertTrue(gate.adopt(again, gate.unlockEpoch()))
         clock.advance(FailureDelay.MAX_CAP_MS + 1)
-        assertEquals(PasswordCheck.Rejected, runBlocking { checkAppPassword(holder, C.toCharArray()) })
-        assertSame(again, holder.openSession())
+        assertEquals(PasswordCheck.Rejected, runBlocking { checkAppPassword(gate, C.toCharArray()) })
+        assertSame(again, gate.openSession())
         assertEquals(firstDecoy, again.listWallets())
-        holder.lock()
+        gate.lock()
         assertArrayEquals(keyFileSecond, layout.vaultKey.readBytes())
         assertMarkerFixedSize()
         val stillB = unlocked(B)

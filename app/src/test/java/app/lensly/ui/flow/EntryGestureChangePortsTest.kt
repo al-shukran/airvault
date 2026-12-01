@@ -5,7 +5,7 @@ import app.lensly.app.AppSettings
 import app.lensly.app.DecoyVault
 import app.lensly.app.EntryGestureHolder
 import app.lensly.app.EntryGestureStore
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.DuressResult
 import app.lensly.core.vault.FakeClock
@@ -44,7 +44,7 @@ class EntryGestureChangePortsTest {
     private lateinit var store: EntryGestureStore
     private lateinit var gestures: EntryGestureHolder
     private lateinit var vault: Vault
-    private lateinit var holder: VaultHolder
+    private lateinit var gate: VaultGate
     private lateinit var ports: EntryGestureChangePorts
 
     @Before
@@ -55,19 +55,19 @@ class EntryGestureChangePortsTest {
         gestures = EntryGestureHolder(store)
 
         vault = Vault(VaultLayout(File(tmp.root, "vault")), MemoryKeystore(), clock, KDF)
-        holder = VaultHolder(vault)
+        gate = VaultGate(vault)
         runBlocking {
             assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
             val real = open(APP)
             assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { DecoyVault.populate(it, AppSettings()) })
             real.close()
         }
-        ports = EntryGestureChangePorts(holder, gestures)
+        ports = EntryGestureChangePorts(gate, gestures)
     }
 
     @Test
     fun aRealSessionSavesTheGestureToTheStore() {
-        holder.adopt(open(APP), holder.unlockEpoch())
+        gate.adopt(open(APP), gate.unlockEpoch())
 
         assertTrue(runBlocking { ports.save(EntryGesture.PINCH_TRIPLE_TAP) })
 
@@ -77,7 +77,7 @@ class EntryGestureChangePortsTest {
 
     @Test
     fun aGestureChangedInADecoyIsTheOneTheCameraTakes() {
-        holder.adopt(open(DURESS), holder.unlockEpoch())
+        gate.adopt(open(DURESS), gate.unlockEpoch())
 
         assertTrue(runBlocking { ports.save(EntryGesture.SWITCH_THEN_SHUTTER_HOLD) })
 
@@ -89,15 +89,15 @@ class EntryGestureChangePortsTest {
 
     @Test
     fun aDecoyChangeLeavesTheSameGestureAsARealVaultsChange() {
-        holder.adopt(open(APP), holder.unlockEpoch())
+        gate.adopt(open(APP), gate.unlockEpoch())
         assertTrue(runBlocking { ports.save(EntryGesture.PINCH_TRIPLE_TAP) })
         val afterRealChange = store.load()
         store.reset()
         gestures = EntryGestureHolder(store)
-        ports = EntryGestureChangePorts(holder, gestures)
-        holder.lock()
+        ports = EntryGestureChangePorts(gate, gestures)
+        gate.lock()
 
-        holder.adopt(open(DURESS), holder.unlockEpoch())
+        gate.adopt(open(DURESS), gate.unlockEpoch())
         assertTrue(runBlocking { ports.save(EntryGesture.PINCH_TRIPLE_TAP) })
 
         assertEquals(afterRealChange, store.load())

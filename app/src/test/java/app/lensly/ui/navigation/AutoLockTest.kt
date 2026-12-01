@@ -17,7 +17,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.vault.Vault
 import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
 import kotlin.test.assertEquals
@@ -39,7 +39,7 @@ class AutoLockTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private lateinit var nav: NavHostController
-    private lateinit var holder: VaultHolder
+    private lateinit var gate: VaultGate
 
     private fun showNavHost() {
         PickerStop.disarm()
@@ -48,10 +48,10 @@ class AutoLockTest {
             val context = LocalContext.current
             val controller = rememberNavController()
             nav = controller
-            val vaultHolder = remember { VaultHolder(Vault(context)) }
-            holder = vaultHolder
-            ReturnToCameraWhenBackgrounded(controller, vaultHolder)
-            val touchModifier = InactivityLock(controller, vaultHolder)
+            val vaultGate = remember { VaultGate(Vault(context)) }
+            gate = vaultGate
+            ReturnToCameraWhenBackgrounded(controller, vaultGate)
+            val touchModifier = InactivityLock(controller, vaultGate)
             Box(modifier = Modifier.fillMaxSize().then(touchModifier).testTag(ROOT)) {
                 NavHost(navController = controller, startDestination = LenslyRoute.CAMERA) {
                     composable(LenslyRoute.CAMERA) {}
@@ -72,7 +72,7 @@ class AutoLockTest {
         compose.mainClock.advanceTimeByFrame()
 
         assertEquals(LenslyRoute.CAMERA, nav.currentBackStackEntry?.destination?.route)
-        assertEquals(1L, holder.unlockEpoch(), "leaving the hidden area must lock the vault")
+        assertEquals(1L, gate.unlockEpoch(), "leaving the hidden area must lock the vault")
     }
 
     @Test
@@ -87,13 +87,13 @@ class AutoLockTest {
         // 220 s since entering, but only 110 s since the touch.
         compose.mainClock.advanceTimeBy(INACTIVITY_LOCK_MS - 10_000L)
         assertEquals(LenslyRoute.HIDDEN, nav.currentBackStackEntry?.destination?.route)
-        assertEquals(0L, holder.unlockEpoch())
+        assertEquals(0L, gate.unlockEpoch())
 
         // 20 s later (130 s since the touch) the touch's own two minutes are up.
         compose.mainClock.advanceTimeBy(20_000L)
         compose.mainClock.advanceTimeByFrame()
         assertEquals(LenslyRoute.CAMERA, nav.currentBackStackEntry?.destination?.route)
-        assertEquals(1L, holder.unlockEpoch())
+        assertEquals(1L, gate.unlockEpoch())
     }
 
     @Test
@@ -106,7 +106,7 @@ class AutoLockTest {
         compose.mainClock.advanceTimeByFrame()
 
         assertEquals(LenslyRoute.CAMERA, nav.currentBackStackEntry?.destination?.route)
-        assertEquals(1L, holder.unlockEpoch(), "a stop must not wait for the inactivity timer")
+        assertEquals(1L, gate.unlockEpoch(), "a stop must not wait for the inactivity timer")
     }
 
     @Test
@@ -118,10 +118,10 @@ class AutoLockTest {
             val context = LocalContext.current
             val controller = rememberNavController()
             nav = controller
-            val vaultHolder = remember { VaultHolder(Vault(context)) }
-            holder = vaultHolder
+            val vaultGate = remember { VaultGate(Vault(context)) }
+            gate = vaultGate
             // The activity clock is the test clock, so advancing the compose clock moves the time the countdown reads.
-            InactivityLock(controller, vaultHolder, clock = { compose.mainClock.currentTime })
+            InactivityLock(controller, vaultGate, clock = { compose.mainClock.currentTime })
             NavHost(navController = controller, startDestination = LenslyRoute.CAMERA) {
                 composable(LenslyRoute.CAMERA) {}
                 composable(LenslyRoute.HIDDEN) {}
@@ -150,9 +150,9 @@ class AutoLockTest {
             val context = LocalContext.current
             val controller = rememberNavController()
             nav = controller
-            val vaultHolder = remember { VaultHolder(Vault(context)) }
-            holder = vaultHolder
-            InactivityLock(controller, vaultHolder, clock = { compose.mainClock.currentTime })
+            val vaultGate = remember { VaultGate(Vault(context)) }
+            gate = vaultGate
+            InactivityLock(controller, vaultGate, clock = { compose.mainClock.currentTime })
             NavHost(navController = controller, startDestination = LenslyRoute.CAMERA) {
                 composable(LenslyRoute.CAMERA) {}
                 composable(LenslyRoute.HIDDEN) {}

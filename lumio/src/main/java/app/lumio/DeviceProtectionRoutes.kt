@@ -13,7 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.vault.BiometricUnlock
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.flow.BiometricEnableAppPorts
@@ -32,18 +32,18 @@ import kotlinx.coroutines.launch
  * password: it deletes the sealed Vault Key and the biometric key. In a Duress Password session the switch reads off and neither change is made, as
  * turning it on there seals nothing.
  */
-internal fun NavGraphBuilder.deviceProtectionRoutes(navController: NavHostController, holder: VaultHolder, selection: NetworkSelection) {
+internal fun NavGraphBuilder.deviceProtectionRoutes(navController: NavHostController, gate: VaultGate, selection: NetworkSelection) {
     lumioComposable(LumioRoute.DEVICE_PROTECTION_ENABLE) {
-        LumioBackdrop(selection) { DeviceProtectionEnableRoute(navController = navController, holder = holder) }
+        LumioBackdrop(selection) { DeviceProtectionEnableRoute(navController = navController, gate = gate) }
     }
 }
 
 /** The App Password step of turning Biometric Unlock on. Either outcome returns to the page, which reads the switch again. */
 @Composable
-private fun DeviceProtectionEnableRoute(navController: NavHostController, holder: VaultHolder) {
-    if (!rememberGateSession(navController, holder)) return
+private fun DeviceProtectionEnableRoute(navController: NavHostController, gate: VaultGate) {
+    if (!rememberGateSession(navController, gate)) return
     DeviceProtectionEnableScreen(
-        holder = holder,
+        gate = gate,
         biometric = (LocalContext.current.applicationContext as LumioApp).biometricUnlock,
         onDone = { navController.popBackStack() },
         onUnavailable = { navController.openHidden(GateRoutes.UNAVAILABLE) },
@@ -57,14 +57,14 @@ private fun DeviceProtectionEnableRoute(navController: NavHostController, holder
  */
 @Composable
 private fun DeviceProtectionEnableScreen(
-    holder: VaultHolder,
+    gate: VaultGate,
     biometric: BiometricUnlock,
     onDone: () -> Unit,
     onUnavailable: () -> Unit,
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val flow = remember { BiometricEnableFlow(DeviceProtectionPorts(BiometricEnableAppPorts(holder, biometric), holder)) }
+    val flow = remember { BiometricEnableFlow(DeviceProtectionPorts(BiometricEnableAppPorts(gate, biometric), gate)) }
     val password = remember { PasswordBuffer() }
     val step by flow.state.collectAsState()
     var length by remember { mutableIntStateOf(0) }

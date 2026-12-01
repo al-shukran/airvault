@@ -10,12 +10,12 @@ import app.lensly.core.vault.BackupExclusion
  * shared by every screen. The entry gesture is kept outside the vault, because the camera reads it before the vault is unlocked.
  */
 interface CoverApplication {
-    val vaultHolder: VaultHolder
+    val vaultGate: VaultGate
     val entryGestureHolder: EntryGestureHolder
 }
 
-/** The app-wide [VaultHolder]. */
-fun Context.vaultHolder(): VaultHolder = (applicationContext as CoverApplication).vaultHolder
+/** The app-wide [VaultGate]. */
+fun Context.vaultGate(): VaultGate = (applicationContext as CoverApplication).vaultGate
 
 /** The app-wide [EntryGestureHolder]. */
 fun Context.entryGestureHolder(): EntryGestureHolder = (applicationContext as CoverApplication).entryGestureHolder

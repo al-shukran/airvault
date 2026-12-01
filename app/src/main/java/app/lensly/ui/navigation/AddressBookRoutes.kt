@@ -27,7 +27,7 @@ import app.lensly.app.DISPLAY_NAME_MAX_LENGTH
 import app.lensly.app.InternalAccount
 import app.lensly.app.PROFILE_TEXT_MAX_LENGTH
 import app.lensly.app.ScanTarget
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.WalletStore
 import app.lensly.app.addressBookEntryFor
 import app.lensly.app.addressBookEntryOf
@@ -46,22 +46,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The Address Book in the hidden graph: the list, and the form that adds an entry or edits one. Reached from Settings and from a record. */
-internal fun NavGraphBuilder.addressBookRoutes(navController: NavHostController, holder: VaultHolder) {
-    vaultComposable(HiddenRoute.ADDRESS_BOOK) { HiddenBackdrop { AddressBookRoute(navController, holder) } }
-    vaultComposable(HiddenRoute.ADDRESS_BOOK_SCAN) { HiddenBackdrop { AddressBookScanRoute(navController, holder) } }
+internal fun NavGraphBuilder.addressBookRoutes(navController: NavHostController, gate: VaultGate) {
+    vaultComposable(HiddenRoute.ADDRESS_BOOK) { HiddenBackdrop { AddressBookRoute(navController, gate) } }
+    vaultComposable(HiddenRoute.ADDRESS_BOOK_SCAN) { HiddenBackdrop { AddressBookScanRoute(navController, gate) } }
     vaultComposable(
         HiddenRoute.ADDRESS_BOOK_ADD,
         arguments = listOf(navArgument(HiddenRoute.ADDRESS_ARG) { type = NavType.StringType; defaultValue = "" }),
     ) { entry ->
         val prefilled = entry.arguments?.getString(HiddenRoute.ADDRESS_ARG).orEmpty()
-        HiddenBackdrop { AddressBookFormRoute(navController, holder, entryId = null, prefilled = prefilled) }
+        HiddenBackdrop { AddressBookFormRoute(navController, gate, entryId = null, prefilled = prefilled) }
     }
     vaultComposable(
         HiddenRoute.ADDRESS_BOOK_EDIT,
         arguments = listOf(navArgument(HiddenRoute.ENTRY_ID_ARG) { type = NavType.StringType }),
     ) { entry ->
         val id = entry.arguments?.getString(HiddenRoute.ENTRY_ID_ARG)
-        HiddenBackdrop { AddressBookFormRoute(navController, holder, entryId = id, prefilled = "") }
+        HiddenBackdrop { AddressBookFormRoute(navController, gate, entryId = id, prefilled = "") }
     }
 }
 
@@ -106,8 +106,8 @@ internal fun rememberInternalAccounts(
 }
 
 @Composable
-private fun AddressBookRoute(navController: NavHostController, holder: VaultHolder) {
-    val session = rememberOpenSession(navController, holder) ?: return
+private fun AddressBookRoute(navController: NavHostController, gate: VaultGate) {
+    val session = rememberOpenSession(navController, gate) ?: return
     // Read again each time the screen is shown, so an entry saved or deleted on the form shows here.
     val shown by navController.currentBackStackEntryAsState()
     val read by produceState<Result<List<AddressBookEntry>>?>(initialValue = null, session, shown) {
@@ -133,8 +133,8 @@ private const val SCAN_HINT = "Hold the camera over the code that Lumio shows."
  * goes on. The entry replaces the scanner in the back stack, so Back from it returns to the list.
  */
 @Composable
-private fun AddressBookScanRoute(navController: NavHostController, holder: VaultHolder) {
-    val session = rememberOpenSession(navController, holder) ?: return
+private fun AddressBookScanRoute(navController: NavHostController, gate: VaultGate) {
+    val session = rememberOpenSession(navController, gate) ?: return
     val book = rememberAddressBook(navController, session) ?: return
     var status by remember { mutableStateOf(SCAN_HINT) }
     val openEntry: (String) -> Unit = { route ->
@@ -161,8 +161,8 @@ private fun AddressBookScanRoute(navController: NavHostController, holder: Vault
  * returns to the list once the book has changed.
  */
 @Composable
-private fun AddressBookFormRoute(navController: NavHostController, holder: VaultHolder, entryId: String?, prefilled: String) {
-    val session = rememberOpenSession(navController, holder) ?: return
+private fun AddressBookFormRoute(navController: NavHostController, gate: VaultGate, entryId: String?, prefilled: String) {
+    val session = rememberOpenSession(navController, gate) ?: return
     val read by produceState<Result<List<AddressBookEntry>>?>(initialValue = null, session) {
         value = withContext(Dispatchers.IO) { runCatching { AddressBookStore(session).load() } }
     }

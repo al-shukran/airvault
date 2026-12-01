@@ -1,6 +1,6 @@
 package app.lensly.ui.navigation
 
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.DuressResult
 import app.lensly.core.vault.FakeClock
@@ -34,7 +34,7 @@ class UnlockOutcomeTest {
     private var hardwareFails = false
     private var lockTheHolderOnTheNextKey = false
     private lateinit var vault: Vault
-    private lateinit var holder: VaultHolder
+    private lateinit var gate: VaultGate
 
     @Before
     fun setUp() {
@@ -42,12 +42,12 @@ class UnlockOutcomeTest {
             override fun hardwareKey(): SecretKey {
                 if (hardwareFails) throw VaultException("The Keystore refused the hardware key.")
                 // The vault is locked while the unlock runs, as a lock after the session went to the background does.
-                if (lockTheHolderOnTheNextKey) holder.lock()
+                if (lockTheHolderOnTheNextKey) gate.lock()
                 return keys.hardwareKey()
             }
         }
         vault = Vault(VaultLayout(File(tmp.root, "vault")), failing, FakeClock(), KDF)
-        holder = VaultHolder(vault)
+        gate = VaultGate(vault)
         assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
     }
 
@@ -55,14 +55,14 @@ class UnlockOutcomeTest {
     fun anErrorTheVaultCannotExplainShowsTheUnavailablePage() {
         hardwareFails = true
 
-        assertEquals(GateOutcome.Unavailable, runBlocking { unlockWith(holder, APP.toCharArray()) })
+        assertEquals(GateOutcome.Unavailable, runBlocking { unlockWith(gate, APP.toCharArray()) })
     }
 
     @Test
     fun aKeyAndroidDeletedErasesTheVaultAndLeavesLikeAnyErase() {
         keys.hardwareKeyInvalidated = true
 
-        assertEquals(GateOutcome.Erased, runBlocking { unlockWith(holder, APP.toCharArray()) })
+        assertEquals(GateOutcome.Erased, runBlocking { unlockWith(gate, APP.toCharArray()) })
     }
 
     @Test
@@ -73,11 +73,11 @@ class UnlockOutcomeTest {
         lockTheHolderOnTheNextKey = true
 
         // The old password is gone from this commit on, so this is no wrong password: nothing is counted, and the same password opens next.
-        assertEquals(GateOutcome.Cancelled, unlockWith(holder, DURESS.toCharArray()))
+        assertEquals(GateOutcome.Cancelled, unlockWith(gate, DURESS.toCharArray()))
 
         lockTheHolderOnTheNextKey = false
-        assertEquals(GateOutcome.Opened, unlockWith(holder, DURESS.toCharArray()))
-        holder.lock()
+        assertEquals(GateOutcome.Opened, unlockWith(gate, DURESS.toCharArray()))
+        gate.lock()
     }
 
     private companion object {

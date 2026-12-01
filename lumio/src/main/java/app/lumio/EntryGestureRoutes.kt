@@ -8,7 +8,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.entryGestureHolder
 import app.lensly.ui.camera.EntryGesture
 import app.lensly.ui.navigation.GateRoutes
@@ -21,15 +21,15 @@ import app.lumio.ui.kit.lumioComposable
  * The Hidden Entry Gesture in Lumio's Settings: the choice of a gesture, and the change to the one chosen. Both screens are Lensly's,
  * shared through :shared, so the two apps offer the same gestures and check the App Password the same way.
  */
-internal fun NavGraphBuilder.entryGestureRoutes(navController: NavHostController, holder: VaultHolder, selection: NetworkSelection) {
+internal fun NavGraphBuilder.entryGestureRoutes(navController: NavHostController, gate: VaultGate, selection: NetworkSelection) {
     lumioComposable(LumioRoute.ENTRY_GESTURE) {
-        LumioBackdrop(selection) { EntryGestureChoiceRoute(navController, holder) }
+        LumioBackdrop(selection) { EntryGestureChoiceRoute(navController, gate) }
     }
     lumioComposable(
         route = LumioRoute.ENTRY_GESTURE_CHANGE,
         arguments = listOf(navArgument(LumioRoute.GESTURE_ARG) { type = NavType.IntType }),
     ) { entry ->
-        LumioBackdrop(selection) { EntryGestureChangeRoute(navController, holder, entry.gesture()) }
+        LumioBackdrop(selection) { EntryGestureChangeRoute(navController, gate, entry.gesture()) }
     }
 }
 
@@ -39,8 +39,8 @@ private fun NavBackStackEntry.gesture(): EntryGesture =
 
 /** The four gestures. Choosing the current one does nothing, and choosing another opens its change. */
 @Composable
-private fun EntryGestureChoiceRoute(navController: NavHostController, holder: VaultHolder) {
-    if (!rememberGateSession(navController, holder)) return
+private fun EntryGestureChoiceRoute(navController: NavHostController, gate: VaultGate) {
+    if (!rememberGateSession(navController, gate)) return
     EntryGestureScreen(
         current = LocalContext.current.entryGestureHolder().current,
         onChoose = { gesture -> navController.navigate(LumioRoute.entryGestureChange(gesture)) },
@@ -53,10 +53,10 @@ private fun EntryGestureChoiceRoute(navController: NavHostController, holder: Va
  * then shows in the choice. An unavailable vault shows the neutral screen.
  */
 @Composable
-private fun EntryGestureChangeRoute(navController: NavHostController, holder: VaultHolder, target: EntryGesture) {
-    if (!rememberGateSession(navController, holder)) return
+private fun EntryGestureChangeRoute(navController: NavHostController, gate: VaultGate, target: EntryGesture) {
+    if (!rememberGateSession(navController, gate)) return
     EntryGestureChangeScreen(
-        holder = holder,
+        gate = gate,
         gestures = LocalContext.current.entryGestureHolder(),
         target = target,
         onSaved = { navController.popBackStack(LumioRoute.ENTRY_GESTURE, inclusive = false) },
@@ -67,8 +67,8 @@ private fun EntryGestureChangeRoute(navController: NavHostController, holder: Va
 
 /** True while the vault is open. While it is locked, the gate takes over, as on every Lumio screen. Shared by the Lumio routes that need the vault open. */
 @Composable
-internal fun rememberGateSession(navController: NavHostController, holder: VaultHolder): Boolean {
-    val open = holder.openSession() != null
+internal fun rememberGateSession(navController: NavHostController, gate: VaultGate): Boolean {
+    val open = gate.openSession() != null
     LaunchedEffect(open) {
         if (!open) navController.openHidden(GateRoutes.GATE)
     }

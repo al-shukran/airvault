@@ -22,7 +22,7 @@ import app.lensly.app.AddressBookEntry
 import app.lensly.app.AddressNotes
 import app.lensly.app.InternalAccount
 import app.lensly.app.RegistryHolder
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
 import app.lensly.core.registry.NetworkEntry
 import app.lensly.ui.camera.FrameSource
@@ -57,12 +57,12 @@ private const val ANY_WALLET_KEY = "sign-any-wallet"
 @Composable
 internal fun SignWalletRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     walletId: String?,
     frameSource: FrameSource? = null,
 ) {
     val context = LocalContext.current.applicationContext
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(HiddenRoute.GATE)
     }
@@ -76,7 +76,7 @@ internal fun SignWalletRoute(
     val flow: SignFlowViewModel = viewModel(
         key = walletId ?: ANY_WALLET_KEY,
         factory = viewModelFactory {
-            initializer { SignFlowViewModel(SignFlow(VaultSignPorts(context, holder), walletId)) }
+            initializer { SignFlowViewModel(SignFlow(VaultSignPorts(context, gate), walletId)) }
         },
     )
     val step by flow.state.collectAsState()
@@ -126,7 +126,7 @@ internal fun SignWalletRoute(
                 onOpenAddress = openAddress,
             )
         }
-        is SignStep.AppConfirming -> ConfirmPasswordRoute(busy = shown.busy, holder = holder, onConfirm = flow::confirm)
+        is SignStep.AppConfirming -> ConfirmPasswordRoute(busy = shown.busy, gate = gate, onConfirm = flow::confirm)
         is SignStep.Signature -> ShowQrScreen(
             title = "Signature",
             subtitle = "Scan this with your online wallet",
@@ -159,7 +159,7 @@ private fun notesNow(
  * The typed characters are copied out, and the buffer is cleared, on every submit.
  */
 @Composable
-private fun ConfirmPasswordRoute(busy: Boolean, holder: VaultHolder, onConfirm: (CharArray) -> Unit) {
+private fun ConfirmPasswordRoute(busy: Boolean, gate: VaultGate, onConfirm: (CharArray) -> Unit) {
     val buffer = remember { PasswordBuffer() }
     var length by remember { mutableIntStateOf(0) }
     var triesLeft by remember { mutableStateOf<Int?>(null) }
@@ -167,7 +167,7 @@ private fun ConfirmPasswordRoute(busy: Boolean, holder: VaultHolder, onConfirm: 
         onDispose { buffer.clear() }
     }
     // The tries left are read each time the App Password is asked, so the warning counts the wrong tries just made.
-    LaunchedEffect(busy) { if (!busy) triesLeft = holder.triesBeforeErase() }
+    LaunchedEffect(busy) { if (!busy) triesLeft = gate.triesBeforeErase() }
 
     ConfirmPasswordScreen(
         length = length,

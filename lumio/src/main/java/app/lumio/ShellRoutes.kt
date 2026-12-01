@@ -12,7 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
 import app.airvault.core.model.AccountId
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
 import app.lumio.data.net.Networks
@@ -48,7 +48,7 @@ private const val FIXED_TEST_NETWORKS = 3
 internal fun TabRoute(
     tab: LumioTab,
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     selection: NetworkSelection,
     listVersion: Int,
     onLock: () -> Unit,
@@ -58,10 +58,10 @@ internal fun TabRoute(
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
     val online = rememberOnline()
-    val wallets = pairedWallets(navController, holder, listVersion)
+    val wallets = pairedWallets(navController, gate, listVersion)
     val active = wallets.active(selection) { it.id }
-    val networks = testNetworkSummary(app, holder, listVersion)
-    val scanChain = scanChain(app, holder, selection.mode, listVersion)
+    val networks = testNetworkSummary(app, gate, listVersion)
+    val scanChain = scanChain(app, gate, selection.mode, listVersion)
     LumioRootScreen(
         tab = tab,
         title = title,
@@ -85,7 +85,7 @@ internal fun TabRoute(
         onPair = { navController.navigate(LumioRoute.PAIR_SCAN) },
         onLock = onLock,
         search = { onClose ->
-            SearchRoute(navController = navController, holder = holder, selection = selection, listVersion = listVersion, onClose = onClose)
+            SearchRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onClose = onClose)
         },
         sheet = sheet,
         content = content,
@@ -124,9 +124,9 @@ private fun LumioTab.route(): String = when (this) {
  * and each switch is written at once. A refused change says why under the intro.
  */
 @Composable
-internal fun TestNetworksRoute(navController: NavHostController, holder: VaultHolder, onLock: () -> Unit) {
+internal fun TestNetworksRoute(navController: NavHostController, gate: VaultGate, onLock: () -> Unit) {
     val app = LocalContext.current.applicationContext as LumioApp
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }
@@ -188,8 +188,8 @@ private class ScanChain(val chainId: Long?)
 
 /** The network Scan to Pay opens on once the settings are read, and null before that, so Scan to Pay stays inert until the switches are known. */
 @Composable
-private fun scanChain(app: LumioApp, holder: VaultHolder, mode: NetworkMode, listVersion: Int): ScanChain? {
-    val session = holder.openSession()
+private fun scanChain(app: LumioApp, gate: VaultGate, mode: NetworkMode, listVersion: Int): ScanChain? {
+    val session = gate.openSession()
     val scanChain by produceState<ScanChain?>(initialValue = null, session, mode, listVersion) {
         value = if (session == null) {
             null
@@ -206,8 +206,8 @@ private fun scanChain(app: LumioApp, holder: VaultHolder, mode: NetworkMode, lis
 
 /** The test networks in use: the EVM ones that are switched on, and the networks that have no switch. */
 @Composable
-private fun testNetworkSummary(app: LumioApp, holder: VaultHolder, listVersion: Int): TestNetworkSummary {
-    val session = holder.openSession()
+private fun testNetworkSummary(app: LumioApp, gate: VaultGate, listVersion: Int): TestNetworkSummary {
+    val session = gate.openSession()
     val summary by produceState(initialValue = TestNetworkSummary(FIXED_TEST_NETWORKS, emptyList()), session, listVersion) {
         value = if (session == null) {
             TestNetworkSummary(FIXED_TEST_NETWORKS, emptyList())

@@ -22,7 +22,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.compose.rememberNavController
 import androidx.test.platform.app.InstrumentationRegistry
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.WalletApp
 import app.lensly.app.WalletStore
 import app.lensly.core.ur.Cbor
@@ -117,8 +117,8 @@ internal class SignRouteDriver(
 
     /** Shows the route for the wallet, and reads back the view model it made. */
     fun open() {
-        val holder = VaultHolder(vault)
-        holder.adopt(wallet.session, holder.unlockEpoch())
+        val gate = VaultGate(vault)
+        gate.adopt(wallet.session, gate.unlockEpoch())
         checkScannable(frames.first())
         // The route makes its own view model. Reading it back under the route's own key observes the step the real screens are on.
         // A route that stopped making this view model would build the factory below instead, and its error would fail the run.
@@ -127,7 +127,7 @@ internal class SignRouteDriver(
             LumenTheme {
                 val navController = rememberNavController()
                 val source = remember { FixtureFrameSource(frames) }
-                SignWalletRoute(navController, holder, wallet.id, frameSource = source)
+                SignWalletRoute(navController, gate, wallet.id, frameSource = source)
                 val created: SignFlowViewModel = viewModel(
                     key = wallet.id,
                     factory = viewModelFactory {

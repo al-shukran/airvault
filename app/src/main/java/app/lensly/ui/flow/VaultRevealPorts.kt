@@ -1,6 +1,6 @@
 package app.lensly.ui.flow
 
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.WalletSecret
 import app.lensly.app.WalletStore
 import app.lensly.core.wallet.Mnemonic
@@ -14,15 +14,15 @@ import kotlinx.coroutines.withContext
  * Delay applies. The secret is read from the open session, and only after the owner has asked to see it.
  */
 internal class VaultRevealPorts(
-    private val holder: VaultHolder,
+    private val gate: VaultGate,
     private val walletId: String,
 ) : RevealPorts {
 
-    override suspend fun checkPassword(password: CharArray): PasswordCheck = checkAppPassword(holder, password)
+    override suspend fun checkPassword(password: CharArray): PasswordCheck = checkAppPassword(gate, password)
 
     /** Reads the secret from the open session. A Single Key's bytes are zeroed by [RevealedSecret.ofKey]. */
     override suspend fun loadSecret(): SecretLoad = withContext(Dispatchers.IO) {
-        val session = holder.openSession() ?: return@withContext SecretLoad.Locked
+        val session = gate.openSession() ?: return@withContext SecretLoad.Locked
         try {
             when (val secret = WalletStore(session).secret(walletId)) {
                 // The words go into a Mnemonic that the RevealedSecret owns, and wipes when the secret is cleared. The
@@ -40,7 +40,7 @@ internal class VaultRevealPorts(
             throw e
         } catch (e: IllegalStateException) {
             // A closed session or a damaged vault. Only a session that was closed means the vault was locked meanwhile.
-            if (holder.openSession() == null) SecretLoad.Locked else SecretLoad.Unavailable
+            if (gate.openSession() == null) SecretLoad.Locked else SecretLoad.Unavailable
         } catch (e: IOException) {
             // A record that cannot be read or decoded. The screen says so, and nothing is shown.
             SecretLoad.Unavailable

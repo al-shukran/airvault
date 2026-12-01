@@ -12,7 +12,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.navigation.NavHostController
 import app.lensly.app.SettingsStore
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.registry.ProxyPolicy
 import app.lensly.core.vault.VaultException
 import app.lensly.ui.flow.PasswordCheck
@@ -32,8 +32,8 @@ import kotlinx.coroutines.withContext
  * field and shows nothing, as at the gate.
  */
 @Composable
-internal fun ProxyPolicyRoute(navController: NavHostController, holder: VaultHolder) {
-    rememberOpenSession(navController, holder) ?: return
+internal fun ProxyPolicyRoute(navController: NavHostController, gate: VaultGate) {
+    rememberOpenSession(navController, gate) ?: return
     val scope = rememberCoroutineScope()
     val password = remember { PasswordBuffer() }
     var saved by remember { mutableStateOf<ProxyPolicy?>(null) }
@@ -43,7 +43,7 @@ internal fun ProxyPolicyRoute(navController: NavHostController, holder: VaultHol
     val shown = selected ?: saved
 
     LaunchedEffect(Unit) {
-        saved = readProxyPolicy(holder)
+        saved = readProxyPolicy(gate)
     }
     DisposableEffect(Unit) {
         onDispose { password.clear() }
@@ -93,7 +93,7 @@ internal fun ProxyPolicyRoute(navController: NavHostController, holder: VaultHol
             length = 0
             step = current.copy(busy = true)
             scope.launch {
-                when (savePolicy(holder, entered, current.policy)) {
+                when (savePolicy(gate, entered, current.policy)) {
                     PolicyOutcome.Saved -> navController.popBackStack()
                     PolicyOutcome.Rejected -> step = current.copy(busy = false)
                     PolicyOutcome.Unavailable -> navController.openHidden(HiddenRoute.UNAVAILABLE)
@@ -125,13 +125,13 @@ private enum class PolicyOutcome {
  * Checks the App Password, then saves [policy] in the open vault's settings, as the Bulk Cap is saved. NonCancellable, so a check
  * that has started runs to its result. The vault zeroes [password] on every path.
  */
-private suspend fun savePolicy(holder: VaultHolder, password: CharArray, policy: ProxyPolicy): PolicyOutcome =
+private suspend fun savePolicy(gate: VaultGate, password: CharArray, policy: ProxyPolicy): PolicyOutcome =
     withContext(NonCancellable) {
-        when (checkAppPassword(holder, password)) {
+        when (checkAppPassword(gate, password)) {
             PasswordCheck.Rejected -> PolicyOutcome.Rejected
             PasswordCheck.Unavailable -> PolicyOutcome.Unavailable
             PasswordCheck.Accepted -> {
-                val session = holder.openSession() ?: return@withContext PolicyOutcome.Unavailable
+                val session = gate.openSession() ?: return@withContext PolicyOutcome.Unavailable
                 try {
                     withContext(Dispatchers.IO) {
                         SettingsStore(session).let { store -> store.save(store.load().copy(proxyPolicy = policy)) }
@@ -148,8 +148,8 @@ private suspend fun savePolicy(holder: VaultHolder, password: CharArray, policy:
     }
 
 /** The policy in force, or null when the vault cannot be read. Settings shows it, and the choice starts from it. */
-internal suspend fun readProxyPolicy(holder: VaultHolder): ProxyPolicy? = withContext(Dispatchers.IO) {
-    val session = holder.openSession() ?: return@withContext null
+internal suspend fun readProxyPolicy(gate: VaultGate): ProxyPolicy? = withContext(Dispatchers.IO) {
+    val session = gate.openSession() ?: return@withContext null
     try {
         SettingsStore(session).load().proxyPolicy
     } catch (e: IllegalStateException) {

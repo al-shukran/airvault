@@ -11,7 +11,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.entryGestureHolder
 import app.lensly.ui.flow.DeleteWalletPorts
 import app.lensly.ui.flow.RemoveDuressPorts
@@ -29,12 +29,12 @@ import kotlinx.coroutines.launch
  * confirms. The wallet's Per-Wallet Key goes first, so the wallet cannot be read afterwards, and the wallet list comes back.
  */
 @Composable
-internal fun DeleteWalletRoute(navController: NavHostController, holder: VaultHolder, walletId: String) {
-    rememberOpenSession(navController, holder) ?: return
-    val flow = remember(walletId) { ShredFlow(DeleteWalletPorts(holder, walletId)) }
+internal fun DeleteWalletRoute(navController: NavHostController, gate: VaultGate, walletId: String) {
+    rememberOpenSession(navController, gate) ?: return
+    val flow = remember(walletId) { ShredFlow(DeleteWalletPorts(gate, walletId)) }
     ShredRoute(
         navController = navController,
-        holder = holder,
+        gate = gate,
         flow = flow,
         copy = DELETE_WALLET_COPY,
         onErased = { outcome ->
@@ -53,13 +53,13 @@ internal fun DeleteWalletRoute(navController: NavHostController, holder: VaultHo
  * session, because the wipe closes it on purpose.
  */
 @Composable
-internal fun WipeRoute(navController: NavHostController, holder: VaultHolder) {
+internal fun WipeRoute(navController: NavHostController, gate: VaultGate) {
     // The wipe resets the Hidden Entry Gesture.
     val gestures = LocalContext.current.entryGestureHolder()
-    val flow = remember { ShredFlow(WipeVaultPorts(holder, gestures)) }
+    val flow = remember { ShredFlow(WipeVaultPorts(gate, gestures)) }
     ShredRoute(
         navController = navController,
-        holder = holder,
+        gate = gate,
         flow = flow,
         copy = WIPE_COPY,
         onErased = { navController.openHidden(HiddenRoute.GATE) },
@@ -76,11 +76,11 @@ internal fun WipeRoute(navController: NavHostController, holder: VaultHolder) {
  * Duress Password stops opening anything, and the wallets it opened are erased. The real vault's wallets stay.
  */
 @Composable
-internal fun RemoveDuressRoute(navController: NavHostController, holder: VaultHolder) {
-    val flow = remember { ShredFlow(RemoveDuressPorts(holder)) }
+internal fun RemoveDuressRoute(navController: NavHostController, gate: VaultGate) {
+    val flow = remember { ShredFlow(RemoveDuressPorts(gate)) }
     ShredRoute(
         navController = navController,
-        holder = holder,
+        gate = gate,
         flow = flow,
         copy = REMOVE_DURESS_COPY,
         onErased = { navController.popBackStack() },
@@ -90,7 +90,7 @@ internal fun RemoveDuressRoute(navController: NavHostController, holder: VaultHo
 @Composable
 internal fun ShredRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     flow: ShredFlow,
     copy: ShredCopy,
     onErased: (ShredOutcome) -> Unit,
@@ -107,7 +107,7 @@ internal fun ShredRoute(
     LaunchedEffect(step) {
         when (val outcome = (step as? ShredStep.Ended)?.outcome) {
             ShredOutcome.ERASED, ShredOutcome.ERASED_KEY_PENDING -> onErased(outcome)
-            ShredOutcome.LOCKED -> leaveHidden(navController, holder)
+            ShredOutcome.LOCKED -> leaveHidden(navController, gate)
             ShredOutcome.UNAVAILABLE -> navController.openHidden(HiddenRoute.UNAVAILABLE)
             null -> Unit
         }
