@@ -62,7 +62,9 @@ private fun saturate(size: Long): Long = minOf(size, SIZE_CAP)
 
 /**
  * Strict parsing of ABI types and signatures. Only the canonical spelling parses, a type nests at most [ParserLimits.MAX_ABI_DEPTH]
- * levels deep, and a fixed array holds at most [ParserLimits.MAX_ABI_ARRAY_LENGTH] items. Anything else is null.
+ * levels deep, and a fixed array, and a static tuple, holds at most [ParserLimits.MAX_ABI_ARRAY_LENGTH] items. A fixed array of a
+ * dynamic type or of a tuple, such as `string[2]`, `uint256[][2]` or `(uint256,uint256)[2]`, does not parse: web3j's encoder, which
+ * writes every encoding Lensly signs ([AbiDecoder.encode]), lays those out unlike the Solidity ABI spec. Anything else is null.
  */
 object AbiTypes {
 
@@ -127,6 +129,7 @@ object AbiTypes {
                     canonicalNumber(digits, 1, ParserLimits.MAX_ABI_ARRAY_LENGTH) ?: return null
                 }
                 if (!consume(']')) return null
+                if (length != null && (type.dynamic || type is TupleType)) return null
                 type = ArrayType(type, length)
                 if (type.depth > ParserLimits.MAX_ABI_DEPTH) return null
             }
@@ -140,7 +143,7 @@ object AbiTypes {
                 components += type(depth + 1) ?: return null
             } while (consume(','))
             if (!consume(')')) return null
-            return TupleType(components)
+            return TupleType(components).takeIf { it.dynamic || components.size <= ParserLimits.MAX_ABI_ARRAY_LENGTH }
         }
 
         /** A word or bytes type. A width is written in decimal with no leading zero, and the name alone is `bytes` or `string`. */

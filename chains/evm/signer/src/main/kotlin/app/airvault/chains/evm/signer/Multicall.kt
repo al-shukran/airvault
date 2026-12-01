@@ -3,8 +3,15 @@ package app.airvault.chains.evm.signer
 import app.lensly.core.parse.DecodeBudget
 import app.lensly.core.parse.ParserLimits
 import app.lensly.core.wallet.toHex
-import java.io.ByteArrayOutputStream
 import java.math.BigInteger
+import org.web3j.abi.FunctionEncoder
+import org.web3j.abi.datatypes.Address
+import org.web3j.abi.datatypes.Bool
+import org.web3j.abi.datatypes.DynamicArray
+import org.web3j.abi.datatypes.DynamicBytes
+import org.web3j.abi.datatypes.DynamicStruct
+import org.web3j.abi.datatypes.Type
+import org.web3j.abi.datatypes.generated.Uint256
 import org.web3j.utils.Numeric
 
 /**
@@ -60,9 +67,6 @@ enum class MulticallShape(
     ),
     ;
 
-    /** The static words of a call's tuple, which come before the offset of its calldata: the target and each flag the shape has. */
-    val tupleWords: Int get() = listOf(hasTarget, hasAllowFailure, hasValue).count { it }
-
     companion object {
         /** The shape whose Function Selector [calldata] starts with, or null. */
         fun of(calldata: ByteArray): MulticallShape? {
@@ -110,17 +114,15 @@ fun Multicall.deepestLevel(level: Int = 1): Int =
     calls.maxOfOrNull { call -> maxOf(level, call.nested?.deepestLevel(level + 1) ?: 0) } ?: 0
 
 /**
- * The calldata that [calls] encode to as [shape], with [deadline] when the shape has one. It is null when a call does not fit the
- * shape: a field the shape lacks, a field it has but the call does not, an address that is not 20 bytes, or a value that is not a uint256.
+ * The calldata that [calls] encode to as [shape], with [deadline] when the shape has one: the selector, then the arguments as web3j's
+ * `FunctionEncoder` writes them. It is null when a call does not fit the shape: a field the shape lacks, a field it has but the call
+ * does not, an address that is not 20 bytes, or a value that is not a uint256.
  */
 fun encodeMulticall(shape: MulticallShape, deadline: BigInteger?, calls: List<InnerCall>): ByteArray? {
     if (shape.hasDeadline != (deadline != null)) return null
     val elements = calls.map { elementOf(shape, it) ?: return null }
-    val head = ByteArrayOutputStream()
-    if (deadline != null) head.write(uintWord(deadline) ?: return null)
-    // The calls follow the head: after the offset word, or after the deadline and the offset word.
-    head.write(wordOf(if (shape.hasDeadline) 2 * WORD else WORD))
-    return Numeric.hexStringToByteArray(shape.selector) + head.toByteArray() + arrayBytes(elements)
+    val arguments = listOfNotNull(deadline?.let { uintArg(it) ?: return null }, DynamicArray(Type::class.java, elements))
+    return Numeric.hexStringToByteArray(shape.selector + FunctionEncoder.encodeConstructor(arguments))
 }
 
 /**
@@ -170,57 +172,31 @@ private fun decoded(
     return InnerCall(target, allowFailure, value, calldata, call, nested)
 }
 
-/** The encoding of one call under [shape], or null when the call does not fit the shape. */
-private fun elementOf(shape: MulticallShape, call: InnerCall): ByteArray? {
+/** One call under [shape] as web3j's value: its calldata, or the tuple of its target, its flags and its calldata. Null when it does not fit. */
+private fun elementOf(shape: MulticallShape, call: InnerCall): Type<*>? {
     if (!shape.hasTarget) {
         if (call.target != null || call.allowFailure != null || call.value != null) return null
-        return bytesOf(call.calldata)
+        return DynamicBytes(call.calldata)
     }
-    val head = ByteArrayOutputStream()
-    head.write(addressWord(call.target ?: return null) ?: return null)
+    val fields = mutableListOf(addressArg(call.target ?: return null) ?: return null)
     if (shape.hasAllowFailure) {
-        head.write(wordOf(if (call.allowFailure ?: return null) 1 else 0))
+        fields += Bool(call.allowFailure ?: return null)
     } else if (call.allowFailure != null) {
         return null
     }
     if (shape.hasValue) {
-        head.write(uintWord(call.value ?: return null) ?: return null)
+        fields += uintArg(call.value ?: return null) ?: return null
     } else if (call.value != null) {
         return null
     }
-    head.write(wordOf((shape.tupleWords + 1) * WORD))
-    return head.toByteArray() + bytesOf(call.calldata)
+    fields += DynamicBytes(call.calldata)
+    return DynamicStruct(fields)
 }
 
-/** A dynamic array: its length, the offset of each element counted from the table, then the elements. */
-private fun arrayBytes(elements: List<ByteArray>): ByteArray {
-    val out = ByteArrayOutputStream()
-    out.write(wordOf(elements.size))
-    var offset = elements.size * WORD
-    for (element in elements) {
-        out.write(wordOf(offset))
-        offset += element.size
-    }
-    for (element in elements) out.write(element)
-    return out.toByteArray()
-}
+private fun addressArg(address: String): Type<*>? = if (ADDRESS.matches(address)) Address(address) else null
 
-/** A dynamic byte string: its length, then its bytes padded with zeros to a whole word. */
-private fun bytesOf(data: ByteArray): ByteArray {
-    val padded = (data.size + WORD - 1) / WORD * WORD
-    return wordOf(data.size) + data + ByteArray(padded - data.size)
-}
-
-private fun addressWord(address: String): ByteArray? =
-    if (ADDRESS.matches(address)) ByteArray(WORD - ADDRESS_BYTES) + Numeric.hexStringToByteArray(address) else null
-
-private fun uintWord(value: BigInteger): ByteArray? {
-    if (value.signum() < 0 || value.bitLength() > WORD * Byte.SIZE_BITS) return null
-    val raw = value.toByteArray().dropWhile { it == 0.toByte() }.toByteArray()
-    return ByteArray(WORD - raw.size) + raw
-}
-
-private fun wordOf(value: Int): ByteArray = uintWord(BigInteger.valueOf(value.toLong())) ?: error("a length fits in a word")
+private fun uintArg(value: BigInteger): Type<*>? =
+    if (value.signum() < 0 || value.bitLength() > WORD * Byte.SIZE_BITS) null else Uint256(value)
 
 private const val WORD = 32
 private const val SELECTOR_BYTES = 4
