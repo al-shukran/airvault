@@ -179,7 +179,7 @@ internal sealed interface RouterEffect {
 
     /**
      * A Universal Router Uniswap v2 swap along [path], its tokens in trade order: as [UniversalRouterV3Swap], and an exact input of zero
-     * swaps what was already sent to the first pool.
+     * swaps what was already sent to the first pool, so no one pays and [payerIsUser] is not used.
      */
     class UniversalRouterV2Swap(
         val command: StepValue,
@@ -193,6 +193,9 @@ internal sealed interface RouterEffect {
         val tokenIn: String get() = path.first().peekAddress()
         val tokenOut: String get() = path.last().peekAddress()
 
+        /** Whether the swap is an exact input of zero, Constants.ALREADY_PAID: the router makes no payment, so the payer is not used. */
+        val alreadyPaid: Boolean get() = exactIn && amount.peekWord().signum() == 0
+
         internal fun line(c: StepCall): Step.Line = line {
             val amountIn = Display.Amount(c, path.first())
             val amountOut = Display.Amount(c, path.last())
@@ -204,7 +207,7 @@ internal sealed interface RouterEffect {
                     text(" for exactly ")
                     shown(amount, amountOut)
                 }
-                amount.peekWord().signum() == 0 -> {
+                alreadyPaid -> {
                     // The input token is named, as no amount of this line names it when the path is one pool.
                     text("the ")
                     shown(path.first(), Display.Symbol(c))
@@ -234,7 +237,8 @@ internal sealed interface RouterEffect {
                     shown(token, Display.Symbol(c))
                 }
             }
-            tail(c, recipient, payerIsUser)
+            if (alreadyPaid) payerIsUser.exempt(ALREADY_PAID_PAYER)
+            tail(c, recipient, payerIsUser.takeUnless { alreadyPaid })
         }
     }
 
@@ -564,15 +568,18 @@ private const val SWAP_OUTPUT = "pays the swap output to"
 /**
  * What a Universal Router swap says after its route: ", paid by <who>" when [payerIsUser] is true, then where its output goes when that is
  * not the signer, and the warning and address row of a recipient that is not the signer. A payer of false, the router, and a recipient that
- * pays the signer are not named, and are left unshown as [Default.PAYER_ROUTER] and [Default.RECIPIENT_SIGNER].
+ * pays the signer are not named, and are left unshown as [Default.PAYER_ROUTER] and [Default.RECIPIENT_SIGNER]. A null [payerIsUser] is a
+ * swap that makes no payment, whose caller has left the flag unshown with its reason.
  */
-private fun Step.Line.Builder.tail(c: StepCall, recipient: StepValue, payerIsUser: StepValue) {
-    if (payerIsUser.peekBool()) {
-        text(", ")
-        shown(payerIsUser, PAID_BY)
-        text(c.callerName)
-    } else {
-        payerIsUser.unshownAsDefault(Default.PAYER_ROUTER, c)
+private fun Step.Line.Builder.tail(c: StepCall, recipient: StepValue, payerIsUser: StepValue?) {
+    when {
+        payerIsUser == null -> {}
+        payerIsUser.peekBool() -> {
+            text(", ")
+            shown(payerIsUser, PAID_BY)
+            text(c.callerName)
+        }
+        else -> payerIsUser.unshownAsDefault(Default.PAYER_ROUTER, c)
     }
     if (c.paysSigner(recipient.peekAddress())) {
         recipient.unshownAsDefault(Default.RECIPIENT_SIGNER, c)
@@ -651,6 +658,9 @@ private val ALL_BALANCE = Display.Choice(mapOf(CONTRACT_BALANCE to "all "))
 
 /** A Universal Router v2 exact input of zero, Constants.ALREADY_PAID: the input was sent to the first pool before the swap. */
 private val ALREADY_PAID = Display.Choice(mapOf(BigInteger.ZERO to " already sent to the Uniswap v2 pool"))
+
+/** The payer flag of a Universal Router v2 swap of ALREADY_PAID, which makes no payment, so the flag is not used. */
+private val ALREADY_PAID_PAYER = Exemption("Payer flag of the Uniswap v2 swap", "No payment is made when the amount is already paid.")
 
 /** A Universal Router swap's payerIsUser of true, shown by its wording before the payer's name. */
 private val PAID_BY = Display.Choice(mapOf(BigInteger.ONE to "paid by "))

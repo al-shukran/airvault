@@ -8,7 +8,8 @@ file proves that choice equal to the bulker's own, for every action:
 
 - `every_action_chooses_the_bulkers_effect`: for every action name, the describer reads the action exactly when the bulker runs it
   and Lensly reads it (`spec`), with the ABI types the bulker decodes, the effect `spec` names, and each part of the line filled by
-  the value the bulker uses for it.
+  the value the bulker uses for it, and with what an amount of 2^256 - 1 means: the borrow balance or the whole balance of the
+  base token, and for collateral a revert of the whole call, which the describer shows as refused.
 - `the_action_word_is_read_as_the_bulker_reads_it`: for every 32-byte action word and every action Lensly reads, the describer
   reads the word as that action's name exactly when the word is the bulker's constant for it.
 - `every_action_shows_its_own_word`: the verb each line shows is keyed by the word of the action it describes.
@@ -30,8 +31,9 @@ fails the check. Every index into the decoded values in the pinned Kotlin is ren
 Trusted base, not proved here: the Kotlin semantics of `when` on a `String?`, of `?.let` and of positional calls;
 `StepValue.arguments`, which gives the decoded values of a layout in ABI order, and `peekHex`, which gives the 64 hex digits of a
 `bytes32` word (FS-656); `Step.Batch.each`, which passes each item with its index; `String(bytes, US_ASCII)`, which reads bytes
-0x20 to 0x7e as the characters with those codes. What Comet does with the maximum amount is not part of the choice
-(#2349, FS-660 Known Gaps).
+0x20 to 0x7e as the characters with those codes. What Comet does with an amount of 2^256 - 1 is modelled from
+compound-finance/comet f766f515 `contracts/CometWithExtendedAssetList.sol` (`supplyInternal` :737-749, `withdrawInternal` :959-971);
+`ProtocolSteps.refusedMaximum` and `WHOLE_DEBT`, which the lines call, are pinned by `lean/ProtocolSteps.lean`.
 
 Check, from `islands/`: `lean lean/BulkerSteps.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release).
 -/
@@ -86,10 +88,12 @@ def bytes : Abi := .leaf "bytes"
 
 /-! ## What a choice is -/
 
-/-- Where a part's value comes from: the action's own word, or a decoded value of its data at a path. -/
+/-- Where a part's value comes from: the action's own word, a decoded value of its data at a path, or, for what an amount of
+2^256 - 1 means, the meaning the line shows. -/
 inductive Src where
   | action
   | value (path : List Seg)
+  | means (meaning : String)
 
 /-- The choice made for one action: the ABI type of each argument its data is decoded with, the effect, and each part of the line
 with the name of the value that fills it. -/
@@ -117,6 +121,7 @@ structure Model where
 def Src.name (params : List (String × Abi)) : Src → String
   | .action => "action"
   | .value p => (nameIn params p).getD "?"
+  | .means m => m
 
 def Model.choice (m : Model) (params : List (String × Abi)) : Choice :=
   ⟨m.layout.map (·.2), m.kind, m.uses.map fun (r, s) => (r, s.name params)⟩
@@ -154,26 +159,34 @@ def specInvokeName : String := "invoke"
 /-- The bulker, action by action, for the actions Lensly reads. Each layout is the `abi.decode` of the cited line, with the names
 it binds, and each part is filled by the value the cited call passes in that role: `market` is the Comet the call goes to,
 `account` the account the action credits or pays, `reaches` the account the step warns of when it is not the signer, `token` the
-asset that moves, and `amount` its amount. -/
+asset that moves, `amount` its amount, and `at max` what an amount of 2^256 - 1 means. -/
 def specTable : List (String × Spec) :=
   -- ACTION_SUPPLY_ASSET (:39), :130-132: supplyTo(comet, to, asset, amount), which calls (:174-176)
-  -- CometInterface(comet).supplyFrom(msg.sender, to, asset, amount): the sender's `asset` is supplied to `to`'s account.
+  -- CometInterface(comet).supplyFrom(msg.sender, to, asset, amount): the sender's `asset` is supplied to `to`'s account. Comet's
+  -- supplyInternal reads 2^256 - 1 of the base token as borrowBalanceOf(dst), `to` here (:741-745), and reverts on it for
+  -- collateral (safe128, :747), and with it the whole invoke.
   [("ACTION_SUPPLY_ASSET", ⟨[("comet", address), ("to", address), ("asset", address), ("amount", uint256)], "supply asset",
       [("action", "action"), ("market", "comet"), ("account", "to"), ("reaches", "to"), ("token", "asset"),
-       ("amount", "amount")]⟩),
+       ("amount", "amount"), ("at max", "the borrow balance of to for the base token, and a revert for collateral")]⟩),
   -- ACTION_SUPPLY_NATIVE_TOKEN (:42), :133-136: supplyNativeTokenTo(comet, to, amount), which wraps that much of the value sent
-  -- and supplies it to `to`'s account (:183-193).
+  -- and supplies it to `to`'s account (:183-193). On a market whose base token is the wrapped native token, 2^256 - 1 is
+  -- borrowBalanceOf(msg.sender) (:185-188).
    ("ACTION_SUPPLY_NATIVE_TOKEN", ⟨[("comet", address), ("to", address), ("amount", uint256)], "supply native",
-      [("action", "action"), ("market", "comet"), ("account", "to"), ("reaches", "to"), ("amount", "amount")]⟩),
+      [("action", "action"), ("market", "comet"), ("account", "to"), ("reaches", "to"), ("amount", "amount"),
+       ("at max", "the borrow balance of msg.sender on a market of the wrapped native token")]⟩),
   -- ACTION_WITHDRAW_ASSET (:48), :140-142: withdrawTo(comet, to, asset, amount), which calls (:207-209)
-  -- CometInterface(comet).withdrawFrom(msg.sender, to, asset, amount): the sender's `asset` is paid to `to`.
+  -- CometInterface(comet).withdrawFrom(msg.sender, to, asset, amount): the sender's `asset` is paid to `to`. Comet's
+  -- withdrawInternal reads 2^256 - 1 of the base token as balanceOf(src), msg.sender here (:963-966), and reverts on it for
+  -- collateral (safe128, :969), and with it the whole invoke.
    ("ACTION_WITHDRAW_ASSET", ⟨[("comet", address), ("to", address), ("asset", address), ("amount", uint256)], "withdraw asset",
       [("action", "action"), ("market", "comet"), ("account", "to"), ("reaches", "to"), ("token", "asset"),
-       ("amount", "amount")]⟩),
+       ("amount", "amount"), ("at max", "the balance of msg.sender for the base token, and a revert for collateral")]⟩),
   -- ACTION_WITHDRAW_NATIVE_TOKEN (:51), :143-145: withdrawNativeTokenTo(comet, to, amount), which withdraws the sender's wrapped
-  -- native token, unwraps it and sends it to `to` (:216-226).
+  -- native token, unwraps it and sends it to `to` (:216-226). On a market whose base token is the wrapped native token, 2^256 - 1
+  -- is balanceOf(msg.sender) (:218-221).
    ("ACTION_WITHDRAW_NATIVE_TOKEN", ⟨[("comet", address), ("to", address), ("amount", uint256)], "withdraw native",
-      [("action", "action"), ("market", "comet"), ("account", "to"), ("reaches", "to"), ("amount", "amount")]⟩)]
+      [("action", "action"), ("market", "comet"), ("account", "to"), ("reaches", "to"), ("amount", "amount"),
+       ("at max", "the balance of msg.sender on a market of the wrapped native token")]⟩)]
   -- The bulker also runs ACTION_TRANSFER_ASSET (:137-139) and ACTION_CLAIM_REWARD (:146-148), and on mainnet ACTION_SUPPLY_STETH
   -- and ACTION_WITHDRAW_STETH (MainnetBulker.sol `handleAction`), which Lensly does not read; any other word reverts.
 
@@ -202,8 +215,9 @@ def layouts : List (String × List (String × String)) :=
   [("MARKET_AND_TO_AND_ASSET_AND_AMOUNT", marketToAssetAmount), ("MARKET_AND_TO_AND_AMOUNT", marketToAmount)]
 
 /-- A line helper: its name, the layout its arm decodes with, its verb (the constant, the action word it is keyed by, and its text),
-the action its `call.steps` names, and the index in `v` of each value it shows. `token` is none for a native-coin helper, which
-shows its amount as the native coin. -/
+the action its `call.steps` names, the index in `v` of each value it shows, and what it shows an amount of 2^256 - 1 as (`atMax`,
+one of the meanings below, which the rendering turns into the Kotlin branch). `token` is none for a native-coin helper, which shows
+its amount as the native coin. -/
 structure Line where
   fn : String
   layout : String
@@ -216,19 +230,28 @@ structure Line where
   reaches : Nat
   token : Option Nat
   amount : Nat
+  atMax : String
+
+/-- What a line shows an amount of 2^256 - 1 as. The asset lines first refuse it for collateral (`refusedMaximum`); for the base
+token the supply shows the whole debt of the account it supplies to (`WHOLE_DEBT`) and the withdrawal "all". The native lines read
+only a market of the wrapped native token (`return null` otherwise) and show the sender's borrow balance (`BORROW_BALANCE`) or "all". -/
+def repaysDebtOrRefused : String := "the borrow balance of to for the base token, and a revert for collateral"
+def allOrRefused : String := "the balance of msg.sender for the base token, and a revert for collateral"
+def senderDebt : String := "the borrow balance of msg.sender on a market of the wrapped native token"
+def senderAll : String := "the balance of msg.sender on a market of the wrapped native token"
 
 def supplyAsset : Line :=
   ⟨"supplyAsset", "MARKET_AND_TO_AND_ASSET_AND_AMOUNT", "SUPPLY_ASSET", "ACTION_SUPPLY_ASSET", "Supply ", "supplies to", 0, 1, 1,
-    some 2, 3⟩
+    some 2, 3, repaysDebtOrRefused⟩
 def supplyNative : Line :=
   ⟨"supplyNative", "MARKET_AND_TO_AND_AMOUNT", "SUPPLY_NATIVE", "ACTION_SUPPLY_NATIVE_TOKEN", "Supply ", "supplies to", 0, 1, 1,
-    none, 2⟩
+    none, 2, senderDebt⟩
 def withdrawAsset : Line :=
   ⟨"withdrawAsset", "MARKET_AND_TO_AND_ASSET_AND_AMOUNT", "WITHDRAW_ASSET", "ACTION_WITHDRAW_ASSET", "Withdraw ", "withdraws to", 0,
-    1, 1, some 2, 3⟩
+    1, 1, some 2, 3, allOrRefused⟩
 def withdrawNative : Line :=
   ⟨"withdrawNative", "MARKET_AND_TO_AND_AMOUNT", "WITHDRAW_NATIVE", "ACTION_WITHDRAW_NATIVE_TOKEN", "Withdraw ", "withdraws to", 0,
-    1, 1, none, 2⟩
+    1, 1, none, 2, senderAll⟩
 
 /-- Which way a line moves the funds, read from its verb's text. -/
 def direction (text : String) : String :=
@@ -238,7 +261,8 @@ def Line.model (l : Line) : Model :=
   ⟨(layouts.lookup l.layout).getD [], direction l.text ++ (if l.token.isSome then " asset" else " native"),
     [("action", .action), ("market", .value [.at l.market]), ("account", .value [.at l.account]),
      ("reaches", .value [.at l.reaches])] ++
-    (match l.token with | some t => [("token", .value [.at t])] | none => []) ++ [("amount", .value [.at l.amount])]⟩
+    (match l.token with | some t => [("token", .value [.at t])] | none => []) ++ [("amount", .value [.at l.amount]),
+    ("at max", .means l.atMax)]⟩
 
 /-- The arms of `actionFor`, in order: the action name and the helper it calls. -/
 def arms : List (String × Line) :=
@@ -533,19 +557,35 @@ def amountShown (l : Line) : String :=
   | none => "Display.Native(call)"
 
 def lineHead (l : Line) : String :=
-  s!"    private fun {l.fn}(call: StepCall, name: StepValue, v: List<StepValue>): Step.Line? \{\n" ++
+  s!"    private fun {l.fn}(call: StepCall, name: StepValue, v: List<StepValue>): Step? \{\n" ++
   s!"        val market = ProtocolSteps.compoundMarket(MAINNET, {ix l.market}.peekAddress()) ?: return null\n"
 
 def stepsHead (l : Line) : String :=
   s!"        return call.steps(\"{l.reachesText}\" to {ix l.reaches}.peekAddress()) \{\n" ++
   s!"            shown(name, {l.verb})\n"
 
+/-- The refusal an asset line starts with when 2^256 - 1 of collateral reverts the call; "?" for a meaning no Kotlin renders. -/
+def refusal (l : Line) : String :=
+  if l.atMax == repaysDebtOrRefused || l.atMax == allOrRefused then
+    s!"        ProtocolSteps.refusedMaximum(market, {ix (l.token.getD 99)}, {ix l.amount})?.let \{ return it }\n"
+  else "?"
+
 def supplyAssetText : String :=
   let l := supplyAsset
   lineHead l ++
   s!"        val collateral = if ({ix (l.token.getD 99)}.peekAddress() == market.base) \"\" else \" as collateral\"\n" ++
+  refusal l ++
   stepsHead l ++
-  s!"            shown({ix l.amount}, {amountShown l})\n" ++
+  (if l.atMax == repaysDebtOrRefused then
+    s!"            if ({ix l.amount}.peekWord() == ContractCall.MAX_UINT256) \{\n" ++
+    "                text(\"enough \")\n" ++
+    s!"                shown({ix (l.token.getD 99)}, Display.Symbol(call))\n" ++
+    "                text(\" to repay \")\n" ++
+    s!"                shown({ix l.amount}, ProtocolSteps.WHOLE_DEBT)\n" ++
+    "            } else {\n" ++
+    s!"                shown({ix l.amount}, {amountShown l})\n" ++
+    "            }\n"
+  else "?") ++
   "            text(\"$collateral to \")\n" ++
   s!"            market(call, {ix l.market})\n" ++
   "            text(\" for \")\n" ++
@@ -556,6 +596,7 @@ def supplyNativeText : String :=
   let l := supplyNative
   lineHead l ++
   "        if (market.base != WETH_MAINNET) return null\n" ++
+  (if l.atMax == senderDebt then "" else "?") ++
   "        // The maximum amount makes the bulker supply the sender's borrow balance and refund the rest of the value. The balance is not read.\n" ++
   s!"        val whole = {ix l.amount}.peekWord() == ContractCall.MAX_UINT256\n" ++
   stepsHead l ++
@@ -577,6 +618,7 @@ def withdrawNativeText : String :=
   let l := withdrawNative
   lineHead l ++
   "        if (market.base != WETH_MAINNET) return null\n" ++
+  (if l.atMax == senderAll then "" else "?") ++
   stepsHead l ++
   s!"            shown({ix l.amount}, if ({ix l.amount}.peekWord() == ContractCall.MAX_UINT256) " ++
     "all(\"all ${call.network.nativeSymbol}\") else " ++ s!"{amountShown l})\n" ++
@@ -590,6 +632,7 @@ def withdrawAssetText : String :=
   let l := withdrawAsset
   lineHead l ++
   s!"        val collateral = if ({ix (l.token.getD 99)}.peekAddress() == market.base) \"\" else \" collateral\"\n" ++
+  refusal l ++
   stepsHead l ++
   s!"            if ({ix l.amount}.peekWord() == ContractCall.MAX_UINT256) \{\n" ++
   s!"                shown({ix l.amount}, all(\"all \"))\n" ++
@@ -612,7 +655,7 @@ theorem the_deployment_is_the_approved_one : deployment = specDeployment := rfl
 def kt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/BulkerSteps.kt"
 
 def describeHead : String := "    fun describe(call: StepCall, selector: String, signature: String): Step? {"
-def actionStepHead : String := "    private fun actionStep(call: StepCall, name: StepValue, item: StepValue): Step.Line {"
+def actionStepHead : String := "    private fun actionStep(call: StepCall, name: StepValue, item: StepValue): Step {"
 
 /-- Each piece, the declaration it must lie in (`none`: the piece's own first line), and the Kotlin rendered from the model that the
 file must contain. -/
@@ -623,10 +666,12 @@ def transcribed : List (Option String × String) :=
    (none, s!"    private const val MAINNET = {deployment.1}L"),
    (none, s!"    private const val ASCII_FROM = {hex2 asciiFrom}"), (none, s!"    private const val ASCII_TO = {hex2 asciiTo}"),
    (none, s!"    private const val WORD_BYTES = {wordBytes}"),
-   (none, "    private class Action(val layout: List<WhitelistParam>, val describe: (StepCall, StepValue, List<StepValue>) -> Step.Line?)"),
+   (none, "    private class Action(val layout: List<WhitelistParam>, val describe: (StepCall, StepValue, List<StepValue>) -> Step?)"),
    (some describeHead, s!"        val names = call.items({namesArg})\n        val data = call.items({dataArg})\n" ++
      "        if (names.size != data.size) {"),
-   (some describeHead, "        return Step.Batch.each(data) { index, item -> actionStep(call, names[index], item) }"),
+   (some describeHead, "        val steps = Step.Batch.each(data) { index, item -> actionStep(call, names[index], item) }\n" ++
+     "        // An action Comet refuses reverts the whole call, so the call is shown as that refusal.\n" ++
+     "        return steps.items.firstOrNull { it is Step.Unread } ?: steps"),
    (some actionStepHead, "        val action = actionFor(actionName(name.peekHex()))\n" ++
      "        val step = action?.let { call.ledger.nested { item.arguments(it.layout)?.let { values -> it.describe(call, name, values) } } }\n" ++
      "        if (step != null) return step"),
