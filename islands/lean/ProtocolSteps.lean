@@ -1,0 +1,1270 @@
+/-!
+# FS-660 property 2, the protocol calls: the effect the protocol describer chooses for each approved call
+
+`ProtocolSteps` (`chains/evm/signer/src/main/kotlin/app/lensly/core/registry/ProtocolSteps.kt`) reads the calls the candidate entries
+approve on the Aave V3 pools and WETH gateway, the Compound V3 markets, the Lido stETH, wstETH and withdrawal queue contracts and the
+wrapped native coins. For each network, contract and selector it chooses the signature it reads the call with, the line it builds, and
+which value fills each part of that line: each amount and its token, each account a line names or a step pays, each value left unshown
+by an `Exemption` or a `Default`. This file proves that choice equal to the contract's own, for every network, contract and selector:
+
+- `every_call_chooses_the_contracts_effect`: for any chain id, any contract address and any selector, the describer reads the call
+  exactly when a candidate entry approves it and the contract runs it (`spec`), with the contract's signature, builds the line `spec`
+  names, and fills each part with the value the contract uses in that role, except the three gaps below.
+- `a_compound_supply_of_all_is_read_as_its_amount` (#2352): Compound V3 `supply` and `supplyTo` of 2^256 - 1 of the base token repay
+  the account's whole debt, and the describer shows the amount as it is.
+- `a_withdrawal_owner_of_zero_is_read_as_the_zero_address` (#2353): Lido's queue makes the caller the owner of a request whose owner is
+  the zero address, and the describer shows the zero address as the owner.
+- `the_weth_market_reads_two_calls_no_entry_approves` (#2354): the describer reads `supplyTo` and `withdrawFrom` on the cWETHv3
+  market, where no candidate entry approves them. Its choice for them is the market's own.
+
+`spec` models each contract at a pinned commit, and it is TRUSTED as that model (FS-660 Trusted Base): Aave V3 aave-dao/aave-v3-origin
+8305565ae342f1773c42cd2e4593f175fe5968a0 (`src/contracts/protocol/pool/Pool.sol`, `src/contracts/protocol/libraries/logic/
+SupplyLogic.sol`, `BorrowLogic.sol`, `ValidationLogic.sol`, `src/contracts/helpers/WrappedTokenGatewayV3.sol`); Compound V3
+compound-finance/comet f766f51583c23acc33b2a7824654ef2029a96804 (`contracts/CometWithExtendedAssetList.sol`); Lido lidofinance/core
+2bd532298d85cdf520169fdc0c5fb0cc9baf03c3 (`contracts/0.4.24/Lido.sol`, `contracts/0.6.12/WstETH.sol`, `contracts/0.8.9/
+WithdrawalQueue.sol`); WETH9 gnosis/canonical-weth 0dd1ea3e295eef916d0c6223ec63141137d22d67 (`contracts/WETH9.sol`, the code of WETH on
+Ethereum, WBNB and WAVAX); WETH98 ethereum-optimism/optimism 2a63d9f7bb185e940870c683386f327df34b2ab5
+(`packages/contracts-bedrock/src/universal/WETH98.sol`, WETH on OP Mainnet and Base); aeWETH OffchainLabs/token-bridge-contracts
+0746a71321cdb2d6df6b15158c7ecbb9ece84b12 (`contracts/tokenbridge/libraries/aeWETH.sol`, WETH on Arbitrum One). Each entry cites the lines
+it models, and its names are the Solidity parameter names, not the comments'. Which calls Lensly reads is the candidate entries of
+`tools/registry-data/approved-contracts/candidate-whitelist.json`: the last command checks that `spec` lists exactly the entries that file
+holds for these contracts, with their signatures. The selector of each signature is the first four bytes of its Keccak-256 hash, which
+`WhitelistEntry` checks for every approved entry (`selectorOf`, web3j `Hash.sha3`).
+
+`model` is the describer, transcribed. The last command renders the Kotlin of every transcribed declaration from `model` (the address
+tables, each map of `Known` calls with each lambda, `BY_CONTRACT`, `describe` and the line helpers) and fails unless the Kotlin source
+holds each declaration exactly once outside comments, whole (`pinCheck`, #2328). Every value a lambda reads (`c.arg(i)`, `c.items(i)`,
+`c.sent`, `c.caller`, `c.from`, a binding, an address constant) and every verb the line starts with is rendered from `model`: the command
+checks that changing any one part of the model changes the rendered Kotlin, and that no index in it is written outside the model.
+
+Trusted base, not proved here: the Kotlin semantics of `mapOf`, `+` on maps (the right side wins), `buildMap` and `put` (a later put
+wins), `if`, and `forEach`; `StepCall.arg`, `items`, `exempt`, `sent`, `caller` and `from`, which give the decoded value at an index, the
+items of an array, the native amount sent and the message sender and signer of the call (FS-656); `describe` receives the lowercase
+contract and selector of an approved entry, whose parameters are decoded with its signature's types (`CallSteps.describe`,
+`WhitelistEntry`). The base token of each Compound market (`CompoundMarket.base`) was read on its network with `baseToken()`, and the
+stETH address of wstETH and of the queue was set when they were deployed (Lido's deployed-contracts list); both are TRUSTED data.
+Wording is copied, not modelled.
+
+Check, from `islands/`: `lean lean/ProtocolSteps.lean`. Core Lean 4 only.
+-/
+
+set_option warningAsError true
+
+/-! ## ABI types and paths into them -/
+
+/-- An ABI type: a word or bytes type, or an array of a type. -/
+inductive Abi where
+  | leaf (type : String)
+  | array (item : Abi)
+
+def Abi.type : Abi → String
+  | .leaf t => t
+  | .array a => a.type ++ "[]"
+
+/-- One step into the decoded arguments: argument `n`, or each item of an array. -/
+inductive Seg where
+  | at (n : Nat)
+  | each
+
+/-- The contract's name of the value at `path` inside a value of type `a`, as a suffix (`[]`). -/
+def Abi.nameAt : Abi → List Seg → Option String
+  | _, [] => some ""
+  | .array a, .each :: rest => (a.nameAt rest).map ("[]" ++ ·)
+  | _, _ => none
+
+/-- The contract's name of the value at `path` in an argument list (`_amounts[]`). -/
+def nameIn (params : List (String × Abi)) : List Seg → Option String
+  | .at n :: rest => match params[n]? with
+    | some (name, a) => (a.nameAt rest).map (name ++ ·)
+    | none => none
+  | _ => none
+
+def address : Abi := .leaf "address"
+def boolean : Abi := .leaf "bool"
+def bytes32 : Abi := .leaf "bytes32"
+def uint8 : Abi := .leaf "uint8"
+def uint16 : Abi := .leaf "uint16"
+def uint256 : Abi := .leaf "uint256"
+
+/-! ## What a choice is -/
+
+/-- Where the value of one role comes from, as the Kotlin lambda reads it. -/
+inductive Src where
+  /-- `c.arg(i)`: decoded argument `i`. -/
+  | arg (i : Nat)
+  /-- `c.items(i)`: the items of decoded array argument `i`. -/
+  | items (i : Nat)
+  /-- `i` passed to `c.exempt(i, …)`: decoded argument `i`. -/
+  | idx (i : Nat)
+  /-- A constant named `name` that holds the index `i` of a decoded argument. -/
+  | konstIdx (name : String) (i : Nat)
+  /-- A constant named `name` that holds the index range `lo..hi` of decoded arguments. -/
+  | range (name : String) (lo hi : Nat)
+  /-- A `val` of the lambda, bound in the entry's `binds` to one of the above. -/
+  | bound (name : String)
+  /-- The lambda parameter `param` that runs over the items of the bound list `list`. -/
+  | item (list param : String)
+  /-- `c.sent`: the native amount the call sends. -/
+  | sent
+  /-- `c.caller`: the account the contract sees as its message sender. -/
+  | caller
+  /-- `c.from`: the signing account. -/
+  | signer
+  /-- The native coin, as `Display.Native` and `nativeOrAll` name it. -/
+  | native
+  /-- The contract's own token, as `Display.Wrapped` names it. -/
+  | wrapped
+  /-- An address constant named `name`, holding `addr`. -/
+  | konst (name addr : String)
+  /-- What an amount of 2^256 - 1 means: `"all"` (`amountOrAll`, `nativeOrAll`) or `"the amount"`. -/
+  | means (meaning : String)
+
+/-- The path into the decoded arguments a source reads, through the lambda's bindings. -/
+def Src.path (binds : List (String × Src)) : Src → Option (List Seg)
+  | .arg i | .idx i | .konstIdx _ i => some [.at i]
+  | .items i => some [.at i, .each]
+  | .bound n | .item n _ => match binds.lookup n with
+    | some (.arg i) => some [.at i]
+    | some (.items i) => some [.at i, .each]
+    | _ => none
+  | _ => none
+
+/-- The contract's name of a source, read through the contract's parameter names. -/
+def Src.name (params : List (String × Abi)) (binds : List (String × Src)) : Src → String
+  | .range _ lo hi => ",".intercalate ((List.range (hi + 1 - lo)).map fun j => (nameIn params [.at (lo + j)]).getD "?")
+  | .sent => "msg.value"
+  | .caller => "msg.sender"
+  | .signer => "signer"
+  | .native => "native coin"
+  | .wrapped => "this contract"
+  | .konst _ a => a
+  | .means m => m
+  | s => ((s.path binds).bind (nameIn params)).getD "?"
+
+/-- The choice made for one call: the signature it is read with, the line built (its first words), and the contract's name of the
+value that fills each role. -/
+structure Choice where
+  signature : String
+  kind : String
+  uses : List (String × String)
+deriving DecidableEq
+
+/-- The contract's side: its function's name and parameters, the line, and the contract's value for each role. -/
+structure Spec where
+  name : String
+  params : List (String × Abi)
+  kind : String
+  uses : List (String × String)
+
+def Spec.signature (s : Spec) : String := s.name ++ "(" ++ ",".intercalate (s.params.map (·.2.type)) ++ ")"
+
+def Spec.choice (s : Spec) : Choice := ⟨s.signature, s.kind, s.uses⟩
+
+/-- The describer's side: one `Known` entry, its signature, the first words of its line, the `val`s its lambda binds and where each
+role's value comes from. -/
+structure Known where
+  signature : String
+  kind : String
+  binds : List (String × Src)
+  uses : List (String × Src)
+
+def Known.choice (k : Known) (params : List (String × Abi)) : Choice :=
+  ⟨k.signature, k.kind, k.uses.map fun (r, s) => (r, s.name params k.binds)⟩
+
+/-- The two sides agree: both read the call with the same choice, or neither reads it. -/
+def agree : Option Known → Option Spec → Bool
+  | none, none => true
+  | some k, some s => k.choice s.params == s.choice
+  | _, _ => false
+
+/-- The two sides agree on everything but the roles `rs`. -/
+def agreeBut (rs : List String) : Option Known → Option Spec → Bool
+  | some k, some s =>
+    let keep := fun (u : String × String) => !rs.contains u.1
+    k.signature == s.signature && k.kind == s.kind && ((k.choice s.params).uses.filter keep) == s.uses.filter keep
+  | _, _ => false
+
+/-- The contract's name of the value of role `r`. -/
+def roleOf (r : String) : Option Known → Option Spec → Option String × Option String
+  | some k, some s => ((k.choice s.params).uses.lookup r, s.uses.lookup r)
+  | _, _ => (none, none)
+
+/-! ## The contracts -/
+
+/-- The meaning of an amount of 2^256 - 1 in a Compound V3 supply: the account's whole debt of the base token (`supplyInternal`, :742-744;
+collateral reverts in `safe128`). -/
+def cometSupplyAll : String := "the borrow balance of the account it supplies to, for the base token"
+
+/-- The meaning of an owner in Lido's queue (`requestWithdrawals`, :130): `_owner`, or the caller when it is the zero address. -/
+def queueOwner : String := "_owner, or msg.sender when _owner is the zero address"
+
+/-- The stETH token: the Lido proxy, which wstETH's `stETH` (WstETH.sol :29, :34-40) and the queue's `STETH` (WithdrawalQueue.sol :60,
+:80, `WSTETH.stETH()`) hold since deployment. -/
+def specStEth : String := "0xae7ab96520de3a18e5e111b5eaab095312d7fe84"
+
+/-- wstETH's own token, which `unwrap` burns (WstETH.sol :72). -/
+def specWstEth : String := "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0"
+
+/-! ### Aave V3 Pool (aave-v3-origin 8305565a `src/contracts/protocol/pool/Pool.sol`) -/
+
+/-- `supply` (Pool.sol :118-138): `SupplyLogic.executeSupply` takes `amount` of `asset` from the caller (SupplyLogic.sol :62) and mints
+the aTokens to `onBehalfOf`; `referralCode` is passed on. An amount of 2^256 - 1 has no meaning of its own. -/
+def aaveSupply : Spec := ⟨"supply", [("asset", address), ("amount", uint256), ("onBehalfOf", address), ("referralCode", uint16)],
+  "Supply",
+  [("pays: supplies to", "onBehalfOf"), ("amount", "amount"), ("amount token", "asset"), ("at max", "the amount"),
+   ("on behalf of", "onBehalfOf"), ("referral", "referralCode")]⟩
+
+/-- `withdraw` (Pool.sol :179-200): `SupplyLogic.executeWithdraw` burns the caller's aTokens and sends `amount` of `asset` to `to`; an
+amount of 2^256 - 1 is the whole balance (SupplyLogic.sol :124-127). -/
+def aaveWithdraw : Spec := ⟨"withdraw", [("asset", address), ("amount", uint256), ("to", address)], "Withdraw",
+  [("pays: withdraws to", "to"), ("amount", "amount"), ("amount token", "asset"), ("at max", "all"), ("to", "to")]⟩
+
+/-- `borrow` (Pool.sol :203-228): `BorrowLogic.executeBorrow` adds the debt to `onBehalfOf` at `interestRateMode` and sends the funds
+to the caller, `params.user = _msgSender()` (BorrowLogic.sol :92). -/
+def aaveBorrow : Spec := ⟨"borrow",
+  [("asset", address), ("amount", uint256), ("interestRateMode", uint256), ("referralCode", uint16), ("onBehalfOf", address)],
+  "Borrow",
+  [("pays: sends the borrowed funds to", "msg.sender"), ("amount", "amount"), ("amount token", "asset"), ("at max", "the amount"),
+   ("rate", "interestRateMode"), ("on behalf of", "onBehalfOf"), ("referral", "referralCode")]⟩
+
+/-- `repay` (Pool.sol :231-255): `BorrowLogic.executeRepay` takes `amount` of `asset` from the caller and burns the debt of
+`onBehalfOf`; an amount above the debt, 2^256 - 1 included, repays the whole debt (BorrowLogic.sol :158-160), and 2^256 - 1 is accepted
+only for the caller's own debt (ValidationLogic.sol :180-183). -/
+def aaveRepay : Spec := ⟨"repay",
+  [("asset", address), ("amount", uint256), ("interestRateMode", uint256), ("onBehalfOf", address)], "Repay",
+  [("pays: repays the debt of", "onBehalfOf"), ("amount", "amount"), ("amount token", "asset"), ("at max", "all"),
+   ("rate", "interestRateMode"), ("on behalf of", "onBehalfOf")]⟩
+
+/-- `setUserUseReserveAsCollateral` (Pool.sol :330): turns the use of the caller's supplied `asset` as collateral on or off. -/
+def aaveCollateral : Spec := ⟨"setUserUseReserveAsCollateral", [("asset", address), ("useAsCollateral", boolean)], "as collateral",
+  [("use as collateral", "useAsCollateral"), ("token", "asset")]⟩
+
+/-- `setUserEMode` (Pool.sol :754): sets the caller's efficiency mode category; category 0 turns it off. -/
+def aaveEMode : Spec := ⟨"setUserEMode", [("categoryId", uint8)], "Set efficiency mode", [("category", "categoryId")]⟩
+
+/-- The deadline and the signature of a permit (Pool.sol :141-176, :258-301), which the pool passes to the token's `permit`. -/
+def permitParams : List (String × Abi) :=
+  [("deadline", uint256), ("permitV", uint8), ("permitR", bytes32), ("permitS", bytes32)]
+
+def permitUses : List (String × String) :=
+  [("permit deadline exempt", "deadline"), ("permit signature exempt", "permitV,permitR,permitS")]
+
+/-- `supplyWithPermit` (Pool.sol :141-176): `supply`, after the token's `permit` with the caller as owner. -/
+def aaveSupplyWithPermit : Spec := ⟨"supplyWithPermit",
+  [("asset", address), ("amount", uint256), ("onBehalfOf", address), ("referralCode", uint16)] ++ permitParams, "Supply",
+  permitUses ++ aaveSupply.uses⟩
+
+/-- `repayWithPermit` (Pool.sol :258-301): `repay`, after the token's `permit` with the caller as owner. -/
+def aaveRepayWithPermit : Spec := ⟨"repayWithPermit",
+  [("asset", address), ("amount", uint256), ("interestRateMode", uint256), ("onBehalfOf", address)] ++ permitParams, "Repay",
+  permitUses ++ aaveRepay.uses⟩
+
+/-- `repayWithATokens` (Pool.sol :304-327): repays the caller's own debt with the caller's aTokens of `asset`; 2^256 - 1 is the whole
+aToken balance, at most the debt (BorrowLogic.sol :151-160). -/
+def aaveRepayWithATokens : Spec := ⟨"repayWithATokens",
+  [("asset", address), ("amount", uint256), ("interestRateMode", uint256)], "Repay",
+  [("amount", "amount"), ("amount token", "asset"), ("at max", "all"), ("rate", "interestRateMode"), ("paid from supplied", "asset")]⟩
+
+/-! ### Aave V3 WrappedTokenGatewayV3 (aave-v3-origin 8305565a `src/contracts/helpers/WrappedTokenGatewayV3.sol`)
+
+The first parameter of each function has no name and is not used. -/
+
+/-- `depositETH` (:45-48): wraps `msg.value` and supplies it on behalf of `onBehalfOf`. -/
+def gatewayDeposit : Spec := ⟨"depositETH", [("unnamed", address), ("onBehalfOf", address), ("referralCode", uint16)], "Supply",
+  [("gateway exempt", "unnamed"), ("pays: supplies to", "onBehalfOf"), ("amount", "msg.value"), ("on behalf of", "onBehalfOf"),
+   ("referral", "referralCode")]⟩
+
+/-- `withdrawETH` (:55-70): withdraws `amount` of the caller's aWETH, the whole balance for 2^256 - 1, and sends it as ETH to `to`. -/
+def gatewayWithdraw : Spec := ⟨"withdrawETH", [("unnamed", address), ("amount", uint256), ("to", address)], "Withdraw",
+  [("gateway exempt", "unnamed"), ("pays: withdraws to", "to"), ("amount", "amount"), ("amount token", "native coin"),
+   ("at max", "all"), ("to", "to")]⟩
+
+/-- `repayETH` (:77-96): repays the variable debt of `onBehalfOf`, at most `amount` (2^256 - 1 is the whole debt), from `msg.value`,
+and refunds the rest. -/
+def gatewayRepay : Spec := ⟨"repayETH", [("unnamed", address), ("amount", uint256), ("onBehalfOf", address)], "Repay",
+  [("gateway exempt", "unnamed"), ("pays: repays the debt of", "onBehalfOf"), ("amount", "amount"), ("amount token", "native coin"),
+   ("at max", "all"), ("on behalf of", "onBehalfOf"), ("sending", "msg.value")]⟩
+
+/-- `borrowETH` (:103-113): borrows `amount` of WETH at the variable rate on behalf of the caller and sends it as ETH to the caller. -/
+def gatewayBorrow : Spec := ⟨"borrowETH", [("unnamed", address), ("amount", uint256), ("referralCode", uint16)], "Borrow",
+  [("gateway exempt", "unnamed"), ("pays: sends the borrowed ETH to", "msg.sender"), ("amount", "amount"),
+   ("amount token", "native coin"), ("at max", "the amount"), ("referral", "referralCode")]⟩
+
+/-! ### Compound V3 Comet (comet f766f515 `contracts/CometWithExtendedAssetList.sol`)
+
+`supplyInternal` (:737-749) and `withdrawInternal` (:959-971): an asset other than `baseToken` is collateral. -/
+
+/-- `supply` (:708-710): supplies from the caller to the caller. -/
+def cometSupply : Spec := ⟨"supply", [("asset", address), ("amount", uint256)], "Supply",
+  [("amount", "amount"), ("amount token", "asset"), ("at max", cometSupplyAll), ("collateral unless base", "asset")]⟩
+
+/-- `withdraw` (:930-932): withdraws from the caller to the caller; 2^256 - 1 is the whole base balance (:964-966). -/
+def cometWithdraw : Spec := ⟨"withdraw", [("asset", address), ("amount", uint256)], "Withdraw",
+  [("amount", "amount"), ("amount token", "asset"), ("at max", "all"), ("collateral unless base", "asset")]⟩
+
+/-- `withdrawTo` (:940-942): withdraws from the caller to `to`. -/
+def cometWithdrawTo : Spec := ⟨"withdrawTo", [("to", address), ("asset", address), ("amount", uint256)], "Withdraw",
+  [("pays: withdraws to", "to"), ("amount", "amount"), ("amount token", "asset"), ("at max", "all"),
+   ("collateral unless base", "asset"), ("to", "to")]⟩
+
+/-- `supplyTo` (:718-720): supplies from the caller to `dst`. -/
+def cometSupplyTo : Spec := ⟨"supplyTo", [("dst", address), ("asset", address), ("amount", uint256)], "Supply",
+  [("pays: supplies to", "dst"), ("amount", "amount"), ("amount token", "asset"), ("at max", cometSupplyAll),
+   ("collateral unless base", "asset"), ("for", "dst"), ("for unshown when it is", "msg.sender")]⟩
+
+/-- `withdrawFrom` (:951-953): withdraws from `src`, which must allow the caller, to `to`. -/
+def cometWithdrawFrom : Spec := ⟨"withdrawFrom", [("src", address), ("to", address), ("asset", address), ("amount", uint256)],
+  "Withdraw",
+  [("pays: withdraws from", "src"), ("pays: withdraws to", "to"), ("amount", "amount"), ("amount token", "asset"), ("at max", "all"),
+   ("collateral unless base", "asset"), ("of", "src"), ("of unshown when it is", "msg.sender"), ("to", "to")]⟩
+
+/-! ### Lido (lidofinance/core 2bd53229) -/
+
+/-- Lido `submit` (contracts/0.4.24/Lido.sol :508-510, `_submit` :1253-1258): stakes `msg.value` for stETH; `_referral` changes nothing
+the caller gets. -/
+def lidoSubmit : Spec := ⟨"submit", [("_referral", address)], "Stake", [("amount", "msg.value"), ("referral", "_referral")]⟩
+
+/-- wstETH `wrap` (contracts/0.6.12/WstETH.sol :53-59): takes `_stETHAmount` of stETH from the caller. -/
+def wstEthWrap : Spec := ⟨"wrap", [("_stETHAmount", uint256)], "Wrap",
+  [("amount", "_stETHAmount"), ("amount token", specStEth), ("at max", "the amount")]⟩
+
+/-- wstETH `unwrap` (:69-75): burns `_wstETHAmount` of the caller's wstETH. -/
+def wstEthUnwrap : Spec := ⟨"unwrap", [("_wstETHAmount", uint256)], "Unwrap",
+  [("amount", "_wstETHAmount"), ("amount token", specWstEth), ("at max", "the amount")]⟩
+
+/-- Queue `requestWithdrawals` (contracts/0.8.9/WithdrawalQueue.sol :125-136): one request per amount, each taking that amount of stETH
+from the caller (:373-374), all owned by the owner. -/
+def queueRequest : Spec := ⟨"requestWithdrawals", [("_amounts", .array uint256), ("_owner", address)], "Request a withdrawal of",
+  [("owner warned unless it is", "signer"), ("owner", queueOwner), ("amount", "_amounts[]"), ("amount token", specStEth),
+   ("at max", "the amount")]⟩
+
+/-- Queue `claimWithdrawals` (:266-275): claims each request with its hint and sends the ETH to the caller. -/
+def queueClaim : Spec := ⟨"claimWithdrawals", [("_requestIds", .array uint256), ("_hints", .array uint256)], "Claim",
+  [("hint exempt", "_hints[]"), ("pays: sends the claimed ETH to", "msg.sender"), ("request id", "_requestIds[]")]⟩
+
+/-! ### The wrapped native coins -/
+
+/-- `deposit`: wraps `msg.value` for the caller (WETH9.sol :34-37, WETH98.sol :93-96, aeWETH.sol :50-52). -/
+def wethDeposit : Spec := ⟨"deposit", [], "Wrap", [("amount", "msg.value")]⟩
+
+/-- `withdraw`: burns the amount of the contract's own token from the caller and sends it as the native coin (WETH9.sol :38-43
+`wad`, WETH98.sol :100-105 `wad`, aeWETH.sol :54-56 `amount`). -/
+def wethWithdraw (param : String) : Spec := ⟨"withdraw", [(param, uint256)], "Unwrap",
+  [("amount", param), ("amount token", "this contract"), ("at max", "the amount")]⟩
+
+/-! ### The calls Lensly reads: the candidate entries, by network and contract, then by selector -/
+
+def aavePoolCalls : List (String × Spec) :=
+  [("0x617ba037", aaveSupply), ("0x69328dec", aaveWithdraw), ("0xa415bcad", aaveBorrow), ("0x573ade81", aaveRepay),
+   ("0x5a3b74b9", aaveCollateral), ("0x28530a47", aaveEMode)]
+
+def aavePermitCalls : List (String × Spec) :=
+  [("0x02c205f0", aaveSupplyWithPermit), ("0xee3e210b", aaveRepayWithPermit), ("0x2dad97d4", aaveRepayWithATokens)]
+
+def gatewayCalls : List (String × Spec) :=
+  [("0x474cf53d", gatewayDeposit), ("0x80500d20", gatewayWithdraw), ("0xbcc3c255", gatewayRepay), ("0xe74f7b85", gatewayBorrow)]
+
+def cometCalls : List (String × Spec) := [("0xf2b9fdb8", cometSupply), ("0xf3fef3a3", cometWithdraw)]
+
+def wethCalls (param : String) : List (String × Spec) := [("0xd0e30db0", wethDeposit), ("0x2e1a7d4d", wethWithdraw param)]
+
+/-- Every contract a candidate entry names, by network and address, and the calls the entries approve on it. -/
+def specCalls : List ((Nat × String) × List (String × Spec)) :=
+  [((1, "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2"), aavePoolCalls ++ aavePermitCalls),
+   ((10, "0x794a61358d6845594f94dc1db02a252b5b4814ad"), aavePoolCalls),
+   ((56, "0x6807dc923806fe8fd134338eabca509979a7e0cb"), aavePoolCalls),
+   ((137, "0x794a61358d6845594f94dc1db02a252b5b4814ad"), aavePoolCalls),
+   ((8453, "0xa238dd80c259a72e81d7e4664a9801593f98d1c5"), aavePoolCalls),
+   ((42161, "0x794a61358d6845594f94dc1db02a252b5b4814ad"), aavePoolCalls),
+   ((43114, "0x794a61358d6845594f94dc1db02a252b5b4814ad"), aavePoolCalls),
+   ((1, "0xd01607c3c5ecaba394d8be377a08590149325722"), gatewayCalls),
+   ((1, "0xc3d688b66703497daa19211eedff47f25384cdc3"),
+     cometCalls ++ [("0xc3b35a7e", cometWithdrawTo), ("0x4232cd63", cometSupplyTo), ("0x26441318", cometWithdrawFrom)]),
+   ((1, "0xa17581a9e3356d9a858b789d68b4d866e593ae94"), cometCalls ++ [("0xc3b35a7e", cometWithdrawTo)]),
+   ((10, "0x2e44e174f7d53f0212823acc11c01a11d58c5bcb"), cometCalls),
+   ((137, "0xf25212e676d1f7f89cd72ffee66158f541246445"), cometCalls),
+   ((8453, "0xb125e6687d4313864e53df431d5425969c15eb2f"), cometCalls),
+   ((42161, "0x9c4ec768c28520b50860ea7a15bd7213a9ff58bf"), cometCalls),
+   ((1, "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"), wethCalls "wad"),
+   ((10, "0x4200000000000000000000000000000000000006"), wethCalls "wad"),
+   ((56, "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c"), wethCalls "wad"),
+   ((8453, "0x4200000000000000000000000000000000000006"), wethCalls "wad"),
+   ((42161, "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"), wethCalls "amount"),
+   ((43114, "0xb31f66aa3c1e785363f0875a1b74e27b85fd66c7"), wethCalls "wad"),
+   ((1, specStEth), [("0xa1903eab", lidoSubmit)]),
+   ((1, specWstEth), [("0xea598cb0", wstEthWrap), ("0xde0e9a3e", wstEthUnwrap)]),
+   ((1, "0x889edc2edab5f40e902b864ad4d7ade8e412f9b1"), [("0xd6681042", queueRequest), ("0xe3afe0a3", queueClaim)])]
+
+/-- The contract's call at network and address `k` with `selector`, when a candidate entry approves it. -/
+def spec (k : Nat × String) (selector : String) : Option Spec := (specCalls.lookup k).bind (·.lookup selector)
+
+/-! ## The describer: ProtocolSteps.kt -/
+
+def aavePoolMainnet : String := "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2"
+def aaveWethGateway : String := "0xd01607c3c5ecaba394d8be377a08590149325722"
+def lidoContract : String := "0xae7ab96520de3a18e5e111b5eaab095312d7fe84"
+def lidoWsteth : String := "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0"
+def lidoQueue : String := "0x889edc2edab5f40e902b864ad4d7ade8e412f9b1"
+
+/-- `PERMIT_DEADLINE` and `PERMIT_SIGNATURE`: the index of a permit's deadline, and the range of its v, r and s. -/
+def permitDeadline : Nat := 4
+def permitSignature : Nat × Nat := (5, 7)
+
+def aavePools : List (Nat × String) :=
+  [(1, "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2"), (10, "0x794a61358d6845594f94dc1db02a252b5b4814ad"),
+   (56, "0x6807dc923806fe8fd134338eabca509979a7e0cb"), (137, "0x794a61358d6845594f94dc1db02a252b5b4814ad"),
+   (8453, "0xa238dd80c259a72e81d7e4664a9801593f98d1c5"), (42161, "0x794a61358d6845594f94dc1db02a252b5b4814ad"),
+   (43114, "0x794a61358d6845594f94dc1db02a252b5b4814ad")]
+
+/-- `COMPOUND_MARKETS`: each market by network and address, with its symbol and base token. -/
+def compoundMarkets : List ((Nat × String) × String × String) :=
+  [((1, "0xc3d688b66703497daa19211eedff47f25384cdc3"), "cUSDCv3", "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"),
+   ((1, "0xa17581a9e3356d9a858b789d68b4d866e593ae94"), "cWETHv3", "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"),
+   ((10, "0x2e44e174f7d53f0212823acc11c01a11d58c5bcb"), "cUSDCv3", "0x0b2c639c533813f4aa9d7837caf62653d097ff85"),
+   ((137, "0xf25212e676d1f7f89cd72ffee66158f541246445"), "cUSDCv3", "0x2791bca1f2de4661ed88a30c99a7a9449aa84174"),
+   ((8453, "0xb125e6687d4313864e53df431d5425969c15eb2f"), "cUSDCv3", "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"),
+   ((42161, "0x9c4ec768c28520b50860ea7a15bd7213a9ff58bf"), "cUSDCv3", "0xaf88d065e77c8cc2239327c5edb3a432268e5831")]
+
+def wrappedNative : List (Nat × String) :=
+  [(1, "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"), (10, "0x4200000000000000000000000000000000000006"),
+   (56, "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c"), (8453, "0x4200000000000000000000000000000000000006"),
+   (42161, "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"), (43114, "0xb31f66aa3c1e785363f0875a1b74e27b85fd66c7")]
+
+def permitExemptions : List (String × Src) :=
+  [("permit deadline exempt", .konstIdx "PERMIT_DEADLINE" permitDeadline),
+   ("permit signature exempt", .range "PERMIT_SIGNATURE" permitSignature.1 permitSignature.2)]
+
+def supplyUses : List (String × Src) :=
+  [("pays: supplies to", .arg 2), ("amount", .arg 1), ("amount token", .arg 0), ("at max", .means "the amount"),
+   ("on behalf of", .arg 2), ("referral", .arg 3)]
+
+def repayUses : List (String × Src) :=
+  [("pays: repays the debt of", .arg 3), ("amount", .arg 1), ("amount token", .arg 0), ("at max", .means "all"), ("rate", .arg 2),
+   ("on behalf of", .arg 3)]
+
+/-- `AAVE`: the pool's calls. -/
+def aave : List (String × Known) :=
+  [("0x617ba037", ⟨"supply(address,uint256,address,uint16)", "Supply", [], supplyUses⟩),
+   ("0x69328dec", ⟨"withdraw(address,uint256,address)", "Withdraw", [],
+     [("pays: withdraws to", .arg 2), ("amount", .arg 1), ("amount token", .arg 0), ("at max", .means "all"), ("to", .arg 2)]⟩),
+   ("0xa415bcad", ⟨"borrow(address,uint256,uint256,uint16,address)", "Borrow", [],
+     [("pays: sends the borrowed funds to", .caller), ("amount", .arg 1), ("amount token", .arg 0), ("at max", .means "the amount"),
+      ("rate", .arg 2), ("on behalf of", .arg 4), ("referral", .arg 3)]⟩),
+   ("0x573ade81", ⟨"repay(address,uint256,uint256,address)", "Repay", [], repayUses⟩),
+   ("0x5a3b74b9", ⟨"setUserUseReserveAsCollateral(address,bool)", "as collateral", [],
+     [("use as collateral", .arg 1), ("token", .arg 0)]⟩),
+   ("0x28530a47", ⟨"setUserEMode(uint8)", "Set efficiency mode", [("category", .arg 0)], [("category", .bound "category")]⟩)]
+
+/-- `AAVE_PERMIT`: the pool's permit variants, and its repayment with aTokens. -/
+def aavePermit : List (String × Known) :=
+  [("0x02c205f0", ⟨"supplyWithPermit(address,uint256,address,uint16,uint256,uint8,bytes32,bytes32)", "Supply", [],
+     permitExemptions ++ supplyUses⟩),
+   ("0xee3e210b", ⟨"repayWithPermit(address,uint256,uint256,address,uint256,uint8,bytes32,bytes32)", "Repay", [],
+     permitExemptions ++ repayUses⟩),
+   ("0x2dad97d4", ⟨"repayWithATokens(address,uint256,uint256)", "Repay", [],
+     [("amount", .arg 1), ("amount token", .arg 0), ("at max", .means "all"), ("rate", .arg 2), ("paid from supplied", .arg 0)]⟩)]
+
+/-- `AAVE_GATEWAY`: the WETH gateway's calls. -/
+def aaveGateway : List (String × Known) :=
+  [("0x474cf53d", ⟨"depositETH(address,address,uint16)", "Supply", [],
+     [("gateway exempt", .idx 0), ("pays: supplies to", .arg 1), ("amount", .sent), ("on behalf of", .arg 1), ("referral", .arg 2)]⟩),
+   ("0x80500d20", ⟨"withdrawETH(address,uint256,address)", "Withdraw", [],
+     [("gateway exempt", .idx 0), ("pays: withdraws to", .arg 2), ("amount", .arg 1), ("amount token", .native), ("at max", .means "all"),
+      ("to", .arg 2)]⟩),
+   ("0xbcc3c255", ⟨"repayETH(address,uint256,address)", "Repay", [("amount", .arg 1)],
+     [("gateway exempt", .idx 0), ("pays: repays the debt of", .arg 2), ("amount", .bound "amount"), ("amount token", .native),
+      ("at max", .means "all"), ("on behalf of", .arg 2), ("sending", .sent)]⟩),
+   ("0xe74f7b85", ⟨"borrowETH(address,uint256,uint16)", "Borrow", [],
+     [("gateway exempt", .idx 0), ("pays: sends the borrowed ETH to", .caller), ("amount", .arg 1), ("amount token", .native),
+      ("at max", .means "the amount"), ("referral", .arg 2)]⟩)]
+
+/-- `compound(market)`: every market's supply and withdrawal. -/
+def compound : List (String × Known) :=
+  [("0xf2b9fdb8", ⟨"supply(address,uint256)", "Supply", [("asset", .arg 0)],
+     [("amount", .arg 1), ("amount token", .bound "asset"), ("at max", .means "the amount"),
+      ("collateral unless base", .bound "asset")]⟩),
+   ("0xf3fef3a3", ⟨"withdraw(address,uint256)", "Withdraw", [("asset", .arg 0)],
+     [("amount", .arg 1), ("amount token", .bound "asset"), ("at max", .means "all"), ("collateral unless base", .bound "asset")]⟩)]
+
+/-- `compoundWithdrawTo(market)`: the withdrawal to another account, on Ethereum. -/
+def compoundWithdrawTo : List (String × Known) :=
+  [("0xc3b35a7e", ⟨"withdrawTo(address,address,uint256)", "Withdraw", [("to", .arg 0), ("asset", .arg 1)],
+     [("pays: withdraws to", .bound "to"), ("amount", .arg 2), ("amount token", .bound "asset"), ("at max", .means "all"),
+      ("collateral unless base", .bound "asset"), ("to", .bound "to")]⟩)]
+
+/-- `compoundAccounts(market)`: the supply to and the withdrawal from another account, on Ethereum. -/
+def compoundAccounts : List (String × Known) :=
+  [("0x4232cd63", ⟨"supplyTo(address,address,uint256)", "Supply", [("dst", .arg 0), ("asset", .arg 1)],
+     [("pays: supplies to", .bound "dst"), ("amount", .arg 2), ("amount token", .bound "asset"), ("at max", .means "the amount"),
+      ("collateral unless base", .bound "asset"), ("for", .bound "dst"), ("for unshown when it is", .caller)]⟩),
+   ("0x26441318", ⟨"withdrawFrom(address,address,address,uint256)", "Withdraw", [("src", .arg 0), ("to", .arg 1), ("asset", .arg 2)],
+     [("pays: withdraws from", .bound "src"), ("pays: withdraws to", .bound "to"), ("amount", .arg 3), ("amount token", .bound "asset"),
+      ("at max", .means "all"), ("collateral unless base", .bound "asset"), ("of", .bound "src"), ("of unshown when it is", .caller),
+      ("to", .bound "to")]⟩)]
+
+/-- `LIDO`: staking. -/
+def lido : List (String × Known) :=
+  [("0xa1903eab", ⟨"submit(address)", "Stake", [("referral", .arg 0)], [("amount", .sent), ("referral", .bound "referral")]⟩)]
+
+/-- `WSTETH`: the wrap of stETH and the unwrap of wstETH. -/
+def wsteth : List (String × Known) :=
+  [("0xea598cb0", ⟨"wrap(uint256)", "Wrap", [],
+     [("amount", .arg 0), ("amount token", .konst "LIDO_CONTRACT" lidoContract), ("at max", .means "the amount")]⟩),
+   ("0xde0e9a3e", ⟨"unwrap(uint256)", "Unwrap", [],
+     [("amount", .arg 0), ("amount token", .konst "LIDO_WSTETH" lidoWsteth), ("at max", .means "the amount")]⟩)]
+
+/-- `LIDO_WITHDRAWALS`: the queue's request and claim. -/
+def lidoWithdrawals : List (String × Known) :=
+  [("0xd6681042", ⟨"requestWithdrawals(uint256[],address)", "Request a withdrawal of", [("owner", .arg 1), ("amounts", .items 0)],
+     [("owner warned unless it is", .signer), ("owner", .bound "owner"), ("amount", .item "amounts" "amount"),
+      ("amount token", .konst "LIDO_CONTRACT" lidoContract), ("at max", .means "the amount")]⟩),
+   ("0xe3afe0a3", ⟨"claimWithdrawals(uint256[],uint256[])", "Claim", [("ids", .items 0)],
+     [("hint exempt", .items 1), ("pays: sends the claimed ETH to", .caller), ("request id", .item "ids" "id")]⟩)]
+
+/-- `WRAPPED`: the wrap and unwrap of the native coin. -/
+def wrapped : List (String × Known) :=
+  [("0xd0e30db0", ⟨"deposit()", "Wrap", [], [("amount", .sent)]⟩),
+   ("0x2e1a7d4d", ⟨"withdraw(uint256)", "Unwrap", [],
+     [("amount", .arg 0), ("amount token", .wrapped), ("at max", .means "the amount")]⟩)]
+
+/-- Kotlin's `a + b` on maps: the entries of both, `b`'s where both have a key (a lookup reads `b` first). -/
+def plus (a b : List (String × Known)) : List (String × Known) := b ++ a
+
+/-- A map of `Known` calls: the Kotlin that names it, the head of its declaration, and its calls. -/
+structure Table where
+  name : String
+  head : String
+  calls : List (String × Known)
+
+def tAave : Table := ⟨"AAVE", "    private val AAVE: Map<String, Known> = mapOf(", aave⟩
+def tAavePermit : Table := ⟨"AAVE_PERMIT", "    private val AAVE_PERMIT: Map<String, Known> = mapOf(", aavePermit⟩
+def tAaveGateway : Table := ⟨"AAVE_GATEWAY", "    private val AAVE_GATEWAY: Map<String, Known> = mapOf(", aaveGateway⟩
+def tCompound : Table := ⟨"compound(market)", "    private fun compound(market: CompoundMarket): Map<String, Known> = mapOf(", compound⟩
+def tCompoundWithdrawTo : Table :=
+  ⟨"compoundWithdrawTo(market)", "    private fun compoundWithdrawTo(market: CompoundMarket): Map<String, Known> = mapOf(",
+   compoundWithdrawTo⟩
+def tCompoundAccounts : Table :=
+  ⟨"compoundAccounts(market)", "    private fun compoundAccounts(market: CompoundMarket): Map<String, Known> = mapOf(", compoundAccounts⟩
+def tLido : Table := ⟨"LIDO", "    private val LIDO: Map<String, Known> = mapOf(", lido⟩
+def tWsteth : Table := ⟨"WSTETH", "    private val WSTETH: Map<String, Known> = mapOf(", wsteth⟩
+def tLidoWithdrawals : Table := ⟨"LIDO_WITHDRAWALS", "    private val LIDO_WITHDRAWALS: Map<String, Known> = mapOf(", lidoWithdrawals⟩
+def tWrapped : Table := ⟨"WRAPPED", "    private val WRAPPED: Map<String, Known> = mapOf(", wrapped⟩
+
+def tables : List Table :=
+  [tAave, tAavePermit, tAaveGateway, tCompound, tCompoundWithdrawTo, tCompoundAccounts, tLido, tWsteth, tLidoWithdrawals, tWrapped]
+
+/-- Kotlin's `a + b + …` of maps, and its Kotlin. -/
+def joinTables : List Table → List (String × Known)
+  | [] => []
+  | t :: ts => ts.foldl (fun acc u => plus acc u.calls) t.calls
+
+/-- One statement of `BY_CONTRACT`'s `buildMap`. -/
+inductive Put where
+  /-- `<list>.forEach { put(it, <table>) }` over the keys `keys`. -/
+  | each (list : String) (keys : List (Nat × String)) (t : Table)
+  /-- `put(<chain>L to <const>, <tables joined by +>)`, the constant holding `addr`. -/
+  | one (chain : Nat) (const addr : String) (ts : List Table)
+  /-- The Compound markets: each `all`, plus `mainnet` on chain 1. -/
+  | markets (list : String) (keys : List (Nat × String)) (all : Table) (mainnet : List Table)
+
+def Put.entries : Put → List ((Nat × String) × List (String × Known))
+  | .each _ ks t => ks.map fun k => (k, t.calls)
+  | .one c _ a ts => [((c, a), joinTables ts)]
+  | .markets _ ks all main => ks.map fun k => (k, plus all.calls (if k.1 == 1 then joinTables main else []))
+
+/-- `BY_CONTRACT`, statement by statement. -/
+def byContract : List Put :=
+  [.each "AAVE_POOLS" aavePools tAave,
+   .one 1 "AAVE_POOL_MAINNET" aavePoolMainnet [tAave, tAavePermit],
+   .one 1 "AAVE_WETH_GATEWAY" aaveWethGateway [tAaveGateway],
+   .markets "COMPOUND_MARKETS" (compoundMarkets.map (·.1)) tCompound [tCompoundWithdrawTo, tCompoundAccounts],
+   .each "WRAPPED_NATIVE" wrappedNative tWrapped,
+   .one 1 "LIDO_CONTRACT" lidoContract [tLido],
+   .one 1 "LIDO_WSTETH" lidoWsteth [tWsteth],
+   .one 1 "LIDO_QUEUE" lidoQueue [tLidoWithdrawals]]
+
+/-- `BY_CONTRACT` as `buildMap` puts it, statement by statement: a later put of a key replaces an earlier one. -/
+def puts : List ((Nat × String) × List (String × Known)) := byContract.flatMap Put.entries
+
+/-- The describer's `Known` call at network and address `k` with `selector`: the last put for `k`, then its entry for `selector`. -/
+def model (k : Nat × String) (selector : String) : Option Known := (puts.reverse.lookup k).bind (·.lookup selector)
+
+/-! ## The theorems -/
+
+def cUsdc : Nat × String := (1, "0xc3d688b66703497daa19211eedff47f25384cdc3")
+def cWeth : Nat × String := (1, "0xa17581a9e3356d9a858b789d68b4d866e593ae94")
+
+/-- The Compound V3 supplies the candidate entries approve: `supply` on every market, and `supplyTo` on cUSDCv3. -/
+def supplyGaps : List ((Nat × String) × String) :=
+  [(cUsdc, "0xf2b9fdb8"), (cWeth, "0xf2b9fdb8"), ((10, "0x2e44e174f7d53f0212823acc11c01a11d58c5bcb"), "0xf2b9fdb8"),
+   ((137, "0xf25212e676d1f7f89cd72ffee66158f541246445"), "0xf2b9fdb8"),
+   ((8453, "0xb125e6687d4313864e53df431d5425969c15eb2f"), "0xf2b9fdb8"),
+   ((42161, "0x9c4ec768c28520b50860ea7a15bd7213a9ff58bf"), "0xf2b9fdb8"), (cUsdc, "0x4232cd63")]
+
+/-- The calls `every_call_chooses_the_contracts_effect` leaves to the three gap theorems. -/
+def gaps : List ((Nat × String) × String) :=
+  supplyGaps ++ [((1, "0x889edc2edab5f40e902b864ad4d7ade8e412f9b1"), "0xd6681042"), (cWeth, "0x4232cd63"), (cWeth, "0x26441318")]
+
+/-- Every (network and address, selector) either side reads. -/
+def specPairs : List ((Nat × String) × String) := specCalls.flatMap fun (k, cs) => cs.map fun (s, _) => (k, s)
+def modelPairs : List ((Nat × String) × String) := puts.flatMap fun (k, ms) => ms.map fun (s, _) => (k, s)
+
+theorem mem_of_lookup {α β : Type} [BEq α] [LawfulBEq α] :
+    ∀ {l : List (α × β)} {a : α} {b : β}, l.lookup a = some b → (a, b) ∈ l
+  | [], _, _, h => by simp at h
+  | (k, v) :: l, a, b, h => by
+    rw [List.lookup_cons] at h
+    split at h
+    · rename_i hk
+      have := eq_of_beq hk
+      subst this
+      cases h
+      exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (mem_of_lookup h)
+
+/-- A call outside the pairs `model` lists is read by no `Known` entry. -/
+theorem model_off_table (k : Nat × String) (s : String) (h : (k, s) ∉ modelPairs) : model k s = none := by
+  cases hm : model k s with
+  | none => rfl
+  | some m =>
+    exfalso
+    apply h
+    simp only [model, Option.bind_eq_some_iff] at hm
+    obtain ⟨ms, hms, hs⟩ := hm
+    have h1 := List.mem_reverse.mp (mem_of_lookup hms)
+    have h2 := mem_of_lookup hs
+    exact List.mem_flatMap.mpr ⟨(k, ms), h1, List.mem_map.mpr ⟨(s, m), h2, rfl⟩⟩
+
+/-- A call outside the pairs `spec` lists is approved by no candidate entry. -/
+theorem spec_off_table (k : Nat × String) (s : String) (h : (k, s) ∉ specPairs) : spec k s = none := by
+  cases hm : spec k s with
+  | none => rfl
+  | some c =>
+    exfalso
+    apply h
+    simp only [spec, Option.bind_eq_some_iff] at hm
+    obtain ⟨cs, hcs, hs⟩ := hm
+    exact List.mem_flatMap.mpr ⟨(k, cs), mem_of_lookup hcs, List.mem_map.mpr ⟨(s, c), mem_of_lookup hs, rfl⟩⟩
+
+set_option maxRecDepth 8192 in
+theorem every_listed_call_chooses_the_contracts_effect :
+    ∀ p ∈ specPairs ++ modelPairs, gaps.contains p = false → agree (model p.1 p.2) (spec p.1 p.2) = true := by
+  decide
+
+/-- For any network, contract address and selector, the describer reads the call exactly when a candidate entry approves it, and then
+with the contract's signature, line and value for each role, except the gaps the three theorems below state. -/
+theorem every_call_chooses_the_contracts_effect :
+    ∀ k s, gaps.contains (k, s) = false → agree (model k s) (spec k s) = true := by
+  intro k s hg
+  by_cases h : (k, s) ∈ specPairs ++ modelPairs
+  · exact every_listed_call_chooses_the_contracts_effect (k, s) h hg
+  · rw [model_off_table k s (fun hm => h (List.mem_append_right _ hm)),
+      spec_off_table k s (fun hs => h (List.mem_append_left _ hs))]
+    rfl
+
+set_option maxRecDepth 8192 in
+/-- #2352: a Compound V3 supply of 2^256 - 1 of the base token repays the account's whole debt, and the describer shows the amount as
+it is. Every other part of the choice is the market's. -/
+theorem a_compound_supply_of_all_is_read_as_its_amount :
+    ∀ p ∈ supplyGaps, agreeBut ["at max"] (model p.1 p.2) (spec p.1 p.2) = true ∧
+      roleOf "at max" (model p.1 p.2) (spec p.1 p.2) = (some "the amount", some cometSupplyAll) := by
+  decide
+
+set_option maxRecDepth 8192 in
+/-- #2353: Lido's queue makes the caller the owner of a request whose owner is the zero address, and the describer shows the zero
+address as the owner (and warns that it is not the signer). Every other part of the choice is the queue's. -/
+theorem a_withdrawal_owner_of_zero_is_read_as_the_zero_address :
+    agreeBut ["owner"] (model (1, lidoQueue) "0xd6681042") (spec (1, lidoQueue) "0xd6681042") = true ∧
+      roleOf "owner" (model (1, lidoQueue) "0xd6681042") (spec (1, lidoQueue) "0xd6681042") = (some "_owner", some queueOwner) := by
+  decide
+
+set_option maxRecDepth 8192 in
+/-- #2354: the describer reads `supplyTo` and `withdrawFrom` on the cWETHv3 market, which no candidate entry approves. Its choice for
+them is the Comet's, as the entries approve it on cUSDCv3, apart from the supply of all (#2352). -/
+theorem the_weth_market_reads_two_calls_no_entry_approves :
+    spec cWeth "0x4232cd63" = none ∧ spec cWeth "0x26441318" = none ∧
+      agreeBut ["at max"] (model cWeth "0x4232cd63") (spec cUsdc "0x4232cd63") = true ∧
+      agree (model cWeth "0x26441318") (spec cUsdc "0x26441318") = true := by
+  decide
+
+-- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
+
+/-- What the scanner is inside: a string, a raw string, or the code of a `${…}` template at a brace depth. -/
+inductive PinFrame where
+  | str
+  | raw
+  | tmpl (depth : Nat)
+
+/-- The Kotlin or Rust text `s` with every comment (`//` to the end of the line, and `/* … */`, which nests) replaced by spaces, newlines
+kept, so a snippet in a comment matches nothing. Strings, Kotlin raw strings, `${…}` templates and character literals are read as Kotlin
+reads them, so `//` or `/*` inside a string is not a comment. -/
+def pinCode (s : String) : Array Char := Id.run do
+  let cs := s.toList.toArray
+  let n := cs.size
+  let ch (k : Nat) : Char := cs.getD k ' '
+  let mut out : Array Char := Array.mkEmpty n
+  let mut i := 0
+  let mut stack : List PinFrame := []
+  for _ in [0:n] do
+    if i ≥ n then break
+    let c := ch i
+    match stack with
+    | .str :: rest =>
+      if c == '\\' then out := out.push c |>.push (ch (i + 1)); i := i + 2
+      else if c == '"' then out := out.push c; stack := rest; i := i + 1
+      else if c == '$' && ch (i + 1) == '{' then out := out.push c |>.push '{'; stack := .tmpl 0 :: stack; i := i + 2
+      else out := out.push c; i := i + 1
+    | .raw :: rest =>
+      if c == '"' && ch (i + 1) == '"' && ch (i + 2) == '"' then
+        out := out.push c |>.push c |>.push c; stack := rest; i := i + 3
+      else if c == '$' && ch (i + 1) == '{' then out := out.push c |>.push '{'; stack := .tmpl 0 :: stack; i := i + 2
+      else out := out.push c; i := i + 1
+    | _ =>
+      if c == '/' && ch (i + 1) == '/' then
+        while i < n && ch i != '\n' do out := out.push ' '; i := i + 1
+      else if c == '/' && ch (i + 1) == '*' then
+        let mut depth := 0
+        repeat
+          if i ≥ n then break
+          if ch i == '/' && ch (i + 1) == '*' then depth := depth + 1; out := out.push ' ' |>.push ' '; i := i + 2
+          else if ch i == '*' && ch (i + 1) == '/' then
+            depth := depth - 1; out := out.push ' ' |>.push ' '; i := i + 2
+            if depth == 0 then break
+          else out := out.push (if ch i == '\n' then '\n' else ' '); i := i + 1
+      else if c == '"' && ch (i + 1) == '"' && ch (i + 2) == '"' then
+        out := out.push c |>.push c |>.push c; stack := .raw :: stack; i := i + 3
+      else if c == '"' then out := out.push c; stack := .str :: stack; i := i + 1
+      else if c == '\'' && (ch (i + 1) == '\\' || ch (i + 2) == '\'') then
+        -- A character literal; a quote that does not close one at once is a Rust lifetime, read as code.
+        out := out.push c; i := i + 1
+        while i < n && ch i != '\'' do
+          if ch i == '\\' then out := out.push '\\'; i := i + 1
+          out := out.push (ch i); i := i + 1
+        if i < n then out := out.push '\''; i := i + 1
+      else
+        match stack with
+        | .tmpl d :: rest =>
+          if c == '{' then stack := .tmpl (d + 1) :: rest
+          else if c == '}' then stack := if d == 0 then rest else .tmpl (d - 1) :: rest
+        | _ => pure ()
+        out := out.push c; i := i + 1
+  return out
+
+/-- The positions at which `pat` occurs in `text`, overlapping ones included. -/
+def pinFind (text pat : Array Char) : List Nat := Id.run do
+  let mut found : List Nat := []
+  if pat.size == 0 || pat.size > text.size then return found
+  for i in [0:text.size - pat.size + 1] do
+    if (List.range pat.size).all fun k => text[i + k]! == pat[k]! then found := found ++ [i]
+  return found
+
+/-- The end of the declaration whose first line holds position `q`: the start of the first later line that is not blank and is
+indented less than that line, or as much and does not start with `}`, `)` or `]` (the declaration's own closing line). -/
+def pinBlockEnd (code : Array Char) (q : Nat) : Nat := Id.run do
+  let mut start := q
+  while start > 0 && code[start - 1]! != '\n' do start := start - 1
+  let indentAt (k : Nat) : Nat := Id.run do
+    let mut j := k
+    while j < code.size && code[j]! == ' ' do j := j + 1
+    return j - k
+  let width := indentAt start
+  let mut line := q
+  while line < code.size && code[line]! != '\n' do line := line + 1
+  repeat
+    if line ≥ code.size then return code.size
+    line := line + 1
+    let ind := indentAt line
+    let first := code.getD (line + ind) '\n'
+    if first != '\n' && (ind < width || (ind == width && first != '}' && first != ')' && first != ']')) then return line
+    while line < code.size && code[line]! != '\n' do line := line + 1
+  return code.size
+
+/-- Fails unless the Kotlin or Rust `source` holds `snippet` exactly once outside comments, and either `within` names the first
+line of the declaration that holds it (itself exactly once outside comments), or, with no `within`, the snippet starts a line: it
+is then whole declarations, named by their own first lines. Comments inside `snippet` are ignored the same way. -/
+def pinCheck (file : String) (within : Option String) (snippet source : String) : Except String Unit := do
+  let code := pinCode source
+  let pat := (pinCode snippet).toList.reverse.dropWhile (· == ' ') |>.reverse.toArray
+  match pinFind code pat, within with
+  | [p], none =>
+    unless p == 0 || code[p - 1]! == '\n' do
+      throw s!"{file}: these lines do not start a line, and no declaration is named to hold them:\n{snippet}"
+  | [p], some head => match pinFind code (pinCode head) with
+    | [q] =>
+      unless q ≤ p && p + pat.size ≤ pinBlockEnd code q do
+        throw s!"{file}: these lines are not inside the declaration `{head}`:\n{snippet}"
+    | hs => throw s!"{file}: the declaration `{head}` occurs {hs.length} times outside comments, not once"
+  | ps, _ => throw s!"{file}: these lines occur {ps.length} times outside comments, not once:\n{snippet}"
+
+-- END PIN HELPER
+
+/-! ## The Kotlin, rendered from the model -/
+
+def lines (ls : List String) : String := "\n".intercalate ls
+
+/-- A source as the Kotlin lambda writes it. -/
+def Src.kt : Src → String
+  | .arg i => "c.arg(" ++ toString i ++ ")"
+  | .items i => "c.items(" ++ toString i ++ ")"
+  | .idx i => toString i
+  | .konstIdx n _ | .range n _ _ | .konst n _ => n
+  | .bound n | .item _ n => n
+  | .sent => "c.sent"
+  | .caller => "c.caller"
+  | .signer => "c.from"
+  | _ => "?"
+
+/-- The Kotlin of role `role` of `k`, and the declaration of its `val` `n`. -/
+def r (k : Known) (role : String) : String := match k.uses.lookup role with
+  | some s => s.kt
+  | none => "?"
+
+def bd (k : Known) (n : String) : String := "val " ++ n ++ " = " ++ match k.binds.lookup n with
+  | some s => s.kt
+  | none => "?"
+
+/-- The amount of `k` with its token, as the line shows it: `amountOrAll` or `nativeOrAll` where 2^256 - 1 means all, and otherwise the
+amount through the display its token names. -/
+def amt (k : Known) : String :=
+  let a := r k "amount"
+  match k.uses.lookup "amount token", k.uses.lookup "at max" with
+  | some .native, some (.means "all") => "nativeOrAll(c, " ++ a ++ ")"
+  | some .native, some (.means "the amount") => "shown(" ++ a ++ ", Display.Native(c))"
+  | some .wrapped, some (.means "the amount") => "shown(" ++ a ++ ", Display.Wrapped(c))"
+  | some t, some (.means "all") => "amountOrAll(c, " ++ a ++ ", " ++ t.kt ++ ")"
+  | some t, some (.means "the amount") => "shown(" ++ a ++ ", Display.Amount(c, " ++ t.kt ++ "))"
+  | _, _ => "?"
+
+/-- The repayment amount of `repayETH`, written out: all the ETH owed at 2^256 - 1, and otherwise up to the amount. -/
+def repayEthAmount (k : Known) : List String :=
+  let a := r k "amount"
+  match k.uses.lookup "amount token", k.uses.lookup "at max" with
+  | some .native, some (.means "all") =>
+    ["                if (" ++ a ++ ".peekWord() == ContractCall.MAX_UINT256) {",
+     "                    shown(" ++ a ++ ", ALL_ETH_OWED)",
+     "                } else {",
+     "                    text(\"up to \")",
+     "                    shown(" ++ a ++ ", Display.Native(c))",
+     "                }"]
+  | _, _ => ["?"]
+
+def permitLines (k : Known) : List String :=
+  ["            c.exempt(" ++ r k "permit deadline exempt" ++ ", PERMIT_DEADLINE_EXEMPTION)",
+   "            c.exempt(" ++ r k "permit signature exempt" ++ ", PERMIT_SIGNATURE_EXEMPTION)"]
+
+def gatewayLine (k : Known) : String := "            c.exempt(" ++ r k "gateway exempt" ++ ", GATEWAY_EXEMPTION)"
+
+def supplyLines (k : Known) (permit : Bool) : List String :=
+  (if permit then permitLines k else []) ++
+  ["            c.steps(SUPPLIES_TO to " ++ r k "pays: supplies to" ++ ".peekAddress()) {",
+   "                text(\"" ++ k.kind ++ " \")",
+   "                " ++ amt k,
+   "                text(\" to $AAVE_V3 on behalf of \")",
+   "                shown(" ++ r k "on behalf of" ++ ", Display.Who(c))",
+   "                referral(c, " ++ r k "referral" ++ ")"] ++
+  (if permit then ["                text(\", approved by a signed permit\")"] else []) ++
+  ["            }"]
+
+def repayLines (k : Known) (permit : Bool) : List String :=
+  (if permit then permitLines k else []) ++
+  ["            c.steps(REPAYS_DEBT_OF to " ++ r k "pays: repays the debt of" ++ ".peekAddress()) {",
+   "                text(\"" ++ k.kind ++ " \")",
+   "                " ++ amt k,
+   "                text(\" to $AAVE_V3 at \")",
+   "                rate(" ++ r k "rate" ++ ")",
+   "                text(\" on behalf of \")",
+   "                shown(" ++ r k "on behalf of" ++ ", Display.Who(c))"] ++
+  (if permit then ["                text(\", approved by a signed permit\")"] else []) ++
+  ["            }"]
+
+/-- The text of a Compound line after its amount: " as collateral" or " collateral" when the asset is not the base token. -/
+def collateralText (k : Known) (words prep : String) : String :=
+  "                text(\"${collateral(market, " ++ r k "collateral unless base" ++ ", \"" ++ words ++
+  "\")} " ++ prep ++ " Compound V3 (${market.symbol})"
+
+/-- The body of the lambda of the `Known` call with `selector`, rendered from its model `k`. -/
+def body (selector : String) (k : Known) : List String :=
+  match selector with
+  | "0x617ba037" => supplyLines k false
+  | "0x69328dec" =>
+    ["            c.steps(WITHDRAWS_TO to " ++ r k "pays: withdraws to" ++ ".peekAddress()) {",
+     "                text(\"" ++ k.kind ++ " \")",
+     "                " ++ amt k,
+     "                text(\" from $AAVE_V3 to \")",
+     "                shown(" ++ r k "to" ++ ", Display.Who(c))",
+     "            }"]
+  | "0xa415bcad" =>
+    ["            c.steps(\"sends the borrowed funds to\" to " ++ r k "pays: sends the borrowed funds to" ++ ") {",
+     "                text(\"" ++ k.kind ++ " \")",
+     "                " ++ amt k,
+     "                text(\" from $AAVE_V3 at \")",
+     "                rate(" ++ r k "rate" ++ ")",
+     "                text(\" on behalf of \")",
+     "                shown(" ++ r k "on behalf of" ++ ", Display.Who(c))",
+     "                referral(c, " ++ r k "referral" ++ ")",
+     "            }"]
+  | "0x573ade81" => repayLines k false
+  | "0x5a3b74b9" =>
+    ["            line {",
+     "                shown(" ++ r k "use as collateral" ++ ", COLLATERAL)",
+     "                text(\" \")",
+     "                shown(" ++ r k "token" ++ ", Display.Symbol(c))",
+     "                text(\" " ++ k.kind ++ " on $AAVE_V3\")",
+     "            }"]
+  | "0x28530a47" =>
+    ["            " ++ bd k "category",
+     "            line {",
+     "                if (" ++ r k "category" ++ ".peekWord().signum() == 0) {",
+     "                    shown(" ++ r k "category" ++ ", EMODE_OFF)",
+     "                    text(\" efficiency mode on $AAVE_V3\")",
+     "                } else {",
+     "                    text(\"" ++ k.kind ++ " on $AAVE_V3 to category \")",
+     "                    shown(" ++ r k "category" ++ ", Display.Raw)",
+     "                }",
+     "                warning(emodeWarning(c))",
+     "            }"]
+  | "0x02c205f0" => supplyLines k true
+  | "0xee3e210b" => repayLines k true
+  | "0x2dad97d4" =>
+    ["            line {",
+     "                text(\"" ++ k.kind ++ " \")",
+     "                " ++ amt k,
+     "                text(\" to $AAVE_V3 at \")",
+     "                rate(" ++ r k "rate" ++ ")",
+     "                text(\", paid from ${c.callerOwn} supplied \")",
+     "                shown(" ++ r k "paid from supplied" ++ ", Display.Symbol(c))",
+     "            }"]
+  | "0x474cf53d" =>
+    [gatewayLine k,
+     "            c.steps(SUPPLIES_TO to " ++ r k "pays: supplies to" ++ ".peekAddress()) {",
+     "                text(\"" ++ k.kind ++ " ${c.nativeAmount(" ++ r k "amount" ++ ")} to $AAVE_V3 as WETH on behalf of \")",
+     "                shown(" ++ r k "on behalf of" ++ ", Display.Who(c))",
+     "                referral(c, " ++ r k "referral" ++ ")",
+     "            }"]
+  | "0x80500d20" =>
+    [gatewayLine k,
+     "            c.steps(WITHDRAWS_TO to " ++ r k "pays: withdraws to" ++ ".peekAddress()) {",
+     "                text(\"" ++ k.kind ++ " \")",
+     "                " ++ amt k,
+     "                text(\" from $AAVE_V3 to \")",
+     "                shown(" ++ r k "to" ++ ", Display.Who(c))",
+     "            }"]
+  | "0xbcc3c255" =>
+    [gatewayLine k,
+     "            " ++ bd k "amount",
+     "            c.steps(REPAYS_DEBT_OF to " ++ r k "pays: repays the debt of" ++ ".peekAddress()) {",
+     "                text(\"" ++ k.kind ++ " \")"] ++
+    repayEthAmount k ++
+    ["                text(\" to $AAVE_V3 at a variable rate on behalf of \")",
+     "                shown(" ++ r k "on behalf of" ++ ", Display.Who(c))",
+     "                text(\", sending ${c.nativeAmount(" ++ r k "sending" ++ ")} (any excess is refunded)\")",
+     "            }"]
+  | "0xe74f7b85" =>
+    [gatewayLine k,
+     "            c.steps(\"sends the borrowed ETH to\" to " ++ r k "pays: sends the borrowed ETH to" ++ ") {",
+     "                text(\"" ++ k.kind ++ " \")",
+     "                " ++ amt k,
+     "                text(\" from $AAVE_V3 at a variable rate, sent to ${c.callerName}\")",
+     "                referral(c, " ++ r k "referral" ++ ")",
+     "            }"]
+  | "0xf2b9fdb8" =>
+    ["            " ++ bd k "asset",
+     "            line {",
+     "                text(\"" ++ k.kind ++ " \")",
+     "                " ++ amt k,
+     collateralText k " as collateral" "to" ++ "\")",
+     "            }"]
+  | "0xf3fef3a3" =>
+    ["            " ++ bd k "asset",
+     "            line {",
+     "                text(\"" ++ k.kind ++ " \")",
+     "                " ++ amt k,
+     collateralText k " collateral" "from" ++ "\")",
+     "            }"]
+  | "0xc3b35a7e" =>
+    ["            " ++ bd k "to",
+     "            " ++ bd k "asset",
+     "            c.steps(WITHDRAWS_TO to " ++ r k "pays: withdraws to" ++ ".peekAddress()) {",
+     "                text(\"" ++ k.kind ++ " \")",
+     "                " ++ amt k,
+     collateralText k " collateral" "from" ++ " to \")",
+     "                shown(" ++ r k "to" ++ ", Display.Who(c))",
+     "            }"]
+  | "0x4232cd63" =>
+    ["            " ++ bd k "dst",
+     "            " ++ bd k "asset",
+     "            c.steps(SUPPLIES_TO to " ++ r k "pays: supplies to" ++ ".peekAddress()) {",
+     "                text(\"" ++ k.kind ++ " \")",
+     "                " ++ amt k,
+     collateralText k " as collateral" "to" ++ "\")",
+     "                if (" ++ r k "for" ++ ".peekAddress() == " ++ r k "for unshown when it is" ++ ") {",
+     "                    " ++ r k "for" ++ ".unshownAsDefault(Default.COMPOUND_ACCOUNT_CALLER, c)",
+     "                } else {",
+     "                    text(\" for \")",
+     "                    shown(" ++ r k "for" ++ ", Display.Who(c))",
+     "                }",
+     "            }"]
+  | "0x26441318" =>
+    ["            " ++ bd k "src",
+     "            " ++ bd k "to",
+     "            " ++ bd k "asset",
+     "            c.steps(\"withdraws from\" to " ++ r k "pays: withdraws from" ++ ".peekAddress(), WITHDRAWS_TO to " ++
+       r k "pays: withdraws to" ++ ".peekAddress()) {",
+     "                text(\"" ++ k.kind ++ " \")",
+     "                " ++ amt k,
+     collateralText k " collateral" "from" ++ "\")",
+     "                if (" ++ r k "of" ++ ".peekAddress() == " ++ r k "of unshown when it is" ++ ") {",
+     "                    " ++ r k "of" ++ ".unshownAsDefault(Default.COMPOUND_ACCOUNT_CALLER, c)",
+     "                } else {",
+     "                    text(\" of \")",
+     "                    shown(" ++ r k "of" ++ ", Display.Who(c))",
+     "                }",
+     "                text(\" to \")",
+     "                shown(" ++ r k "to" ++ ", Display.Who(c))",
+     "            }"]
+  | "0xa1903eab" =>
+    ["            " ++ bd k "referral",
+     "            line {",
+     "                text(\"" ++ k.kind ++ " ${c.nativeAmount(" ++ r k "amount" ++ ")} with Lido for stETH\")",
+     "                if (" ++ r k "referral" ++ ".peekAddress() == NO_ADDRESS) {",
+     "                    " ++ r k "referral" ++ ".unshownAsDefault(Default.LIDO_REFERRAL_NONE, c)",
+     "                } else {",
+     "                    text(\" (referral \")",
+     "                    shown(" ++ r k "referral" ++ ", Display.FullAddress)",
+     "                    text(\")\")",
+     "                }",
+     "            }"]
+  | "0xea598cb0" =>
+    ["            line {",
+     "                text(\"" ++ k.kind ++ " \")",
+     "                " ++ amt k,
+     "                text(\" into wstETH\")",
+     "            }"]
+  | "0xde0e9a3e" =>
+    ["            line {",
+     "                text(\"" ++ k.kind ++ " \")",
+     "                " ++ amt k,
+     "                text(\" into stETH\")",
+     "            }"]
+  | "0xd6681042" =>
+    ["            " ++ bd k "owner",
+     "            " ++ bd k "amounts",
+     "            // One step per request. The owner of every request is the same account, so its warning is said once, by the first request.",
+     "            val warnings = if (" ++ r k "owner" ++ ".peekAddress() == " ++ r k "owner warned unless it is" ++ ") emptyList() else listOf(",
+     "                \"The withdrawal belongs to ${shortAddress(" ++ r k "owner" ++ ".peekAddress())}, which claims the ETH, not you\",",
+     "            )",
+     "            if (amounts.isEmpty()) {",
+     "                line {",
+     "                    text(\"Request no Lido withdrawals\")",
+     "                    " ++ r k "owner" ++ ".unshownAsDefault(Default.WITHDRAWAL_OWNER_NO_REQUEST, c)",
+     "                }",
+     "            } else {",
+     "                Step.Batch.each(amounts) { index, " ++ r k "amount" ++ " ->",
+     "                    line {",
+     "                        text(\"" ++ k.kind ++ " \")",
+     "                        " ++ amt k,
+     "                        text(\" as ETH for \")",
+     "                        shown(" ++ r k "owner" ++ ", Display.Who(c))",
+     "                        if (index == 0) warnings.forEach { warning(it) }",
+     "                    }",
+     "                }",
+     "            }"]
+  | "0xe3afe0a3" =>
+    ["            " ++ r k "hint exempt" ++ ".forEach { it.exempt(Exemption(HINT_NAME, HINT_REASON)) }",
+     "            " ++ bd k "ids",
+     "            c.steps(\"sends the claimed ETH to\" to " ++ r k "pays: sends the claimed ETH to" ++ ") {",
+     "                if (ids.isEmpty()) {",
+     "                    text(\"" ++ k.kind ++ " no Lido withdrawals\")",
+     "                } else {",
+     "                    text(\"" ++ k.kind ++ " the ETH of Lido withdrawal ${if (ids.size == 1) \"request\" else \"requests\"} \")",
+     "                    ids.forEachIndexed { index, " ++ r k "request id" ++ " ->",
+     "                        if (index > 0) text(\", \")",
+     "                        text(\"#\")",
+     "                        shown(" ++ r k "request id" ++ ", Display.Raw)",
+     "                    }",
+     "                    text(\" to ${c.callerName}\")",
+     "                }",
+     "            }"]
+  | "0xd0e30db0" => ["            line { text(\"" ++ k.kind ++ " ${c.nativeAmount(" ++ r k "amount" ++ ")} → ${c.wrappedSymbol}\") }"]
+  | "0x2e1a7d4d" =>
+    ["            line {",
+     "                text(\"" ++ k.kind ++ " \")",
+     "                " ++ amt k,
+     "                text(\" → ${c.network.nativeSymbol}\")",
+     "            }"]
+  | _ => ["?"]
+
+/-- One `Known` entry of a map, its lambda included. -/
+def entryText (selector : String) (k : Known) : String :=
+  lines (["        \"" ++ selector ++ "\" to Known(\"" ++ k.signature ++ "\") { c ->"] ++ body selector k ++ ["        },"])
+
+def Table.text (t : Table) : String := lines ([t.head] ++ t.calls.map (fun (s, k) => entryText s k) ++ ["    )"])
+
+def tablesKt (ts : List Table) : String := " + ".intercalate (ts.map (·.name))
+
+def Put.kt : Put → List String
+  | .each l _ t => ["        " ++ l ++ ".forEach { put(it, " ++ t.name ++ ") }"]
+  | .one c n _ ts => ["        put(" ++ toString c ++ "L to " ++ n ++ ", " ++ tablesKt ts ++ ")"]
+  | .markets l _ all main =>
+    ["        " ++ l ++ ".forEach { (key, market) ->",
+     "            put(key, " ++ all.name ++ " + if (key.first == 1L) " ++ tablesKt main ++ " else emptyMap())",
+     "        }"]
+
+def byContractText : String :=
+  lines (["    private val BY_CONTRACT: Map<Pair<Long, String>, Map<String, Known>> = buildMap {"] ++
+    byContract.flatMap Put.kt ++ ["    }"])
+
+def pairList (name : String) (ks : List (Nat × String)) : String :=
+  lines (["    private val " ++ name ++ ": List<Pair<Long, String>> = listOf("] ++
+    ks.map (fun (c, a) => "        " ++ toString c ++ "L to \"" ++ a ++ "\",") ++ ["    )"])
+
+def marketsText : String :=
+  lines (["    private val COMPOUND_MARKETS: Map<Pair<Long, String>, CompoundMarket> = mapOf("] ++
+    compoundMarkets.map (fun ((c, a), sym, base) =>
+      "        (" ++ toString c ++ "L to \"" ++ a ++ "\") to CompoundMarket(\"" ++ sym ++ "\", \"" ++ base ++ "\"),") ++ ["    )"])
+
+def konstText (name value : String) : String := "    private const val " ++ name ++ " = \"" ++ value ++ "\""
+
+def describeText : String := lines [
+  "    fun describe(call: StepCall, selector: String, signature: String): CallSteps? {",
+  "        val known = BY_CONTRACT[call.chainId to call.contract]?.get(selector) ?: return null",
+  "        if (known.signature != signature) return null",
+  "        return CallSteps(known.describe(call))",
+  "    }"]
+
+def amountOrAllText : String := lines [
+  "    private fun Step.Line.Builder.amountOrAll(c: StepCall, amount: StepValue, token: StepValue) {",
+  "        if (amount.peekWord() == ContractCall.MAX_UINT256) {",
+  "            shown(amount, ALL)",
+  "            text(\" \")",
+  "            shown(token, Display.Symbol(c))",
+  "        } else {",
+  "            shown(amount, Display.Amount(c, token))",
+  "        }",
+  "    }"]
+
+def nativeOrAllText : String := lines [
+  "    private fun Step.Line.Builder.nativeOrAll(c: StepCall, amount: StepValue) {",
+  "        if (amount.peekWord() == ContractCall.MAX_UINT256) {",
+  "            shown(amount, ALL)",
+  "            text(\" ${c.network.nativeSymbol}\")",
+  "        } else {",
+  "            shown(amount, Display.Native(c))",
+  "        }",
+  "    }"]
+
+def referralText : String := lines [
+  "    private fun Step.Line.Builder.referral(call: StepCall, code: StepValue) {",
+  "        if (code.peekWord().signum() == 0) {",
+  "            code.unshownAsDefault(Default.AAVE_REFERRAL_ZERO, call)",
+  "        } else {",
+  "            text(\" (referral code \")",
+  "            shown(code, Display.Raw)",
+  "            text(\")\")",
+  "        }",
+  "    }"]
+
+def rateText : String := lines [
+  "    private fun Step.Line.Builder.rate(mode: StepValue) {",
+  "        when (mode.peekWord()) {",
+  "            VARIABLE_RATE, BigInteger.ONE -> shown(mode, RATE)",
+  "            else -> {",
+  "                text(\"interest rate mode \")",
+  "                shown(mode, Display.Raw)",
+  "            }",
+  "        }",
+  "        rateWarnings(mode.peekWord()).forEach { warning(it) }",
+  "    }"]
+
+def collateralFunText : String := lines [
+  "    private fun collateral(market: CompoundMarket, asset: StepValue, words: String): String =",
+  "        if (asset.peekAddress() == market.base) \"\" else words"]
+
+def kt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/ProtocolSteps.kt"
+def candidates : String := "../tools/registry-data/approved-contracts/candidate-whitelist.json"
+
+/-- Each Kotlin declaration rendered from the model, which `ProtocolSteps.kt` must hold exactly once outside comments, whole. -/
+def transcribed : List String :=
+  [konstText "AAVE_POOL_MAINNET" aavePoolMainnet, konstText "AAVE_WETH_GATEWAY" aaveWethGateway,
+   "    private const val PERMIT_DEADLINE = " ++ toString permitDeadline,
+   "    private val PERMIT_SIGNATURE = " ++ toString permitSignature.1 ++ ".." ++ toString permitSignature.2,
+   pairList "AAVE_POOLS" aavePools, marketsText, pairList "WRAPPED_NATIVE" wrappedNative,
+   konstText "LIDO_CONTRACT" lidoContract, konstText "LIDO_WSTETH" lidoWsteth, konstText "LIDO_QUEUE" lidoQueue] ++
+  tables.map Table.text ++
+  [byContractText, describeText, amountOrAllText, nativeOrAllText, referralText, rateText, collateralFunText]
+
+/-! ## Self-checks of the rendering -/
+
+def PERTURBED : Src := .konst "PERTURBED" ""
+
+def Known.withUse (k : Known) (role : String) (s : Src) : Known :=
+  { k with uses := k.uses.map fun (r', s') => (r', if r' == role then s else s') }
+
+def Known.withBind (k : Known) (n : String) (s : Src) : Known :=
+  { k with binds := k.binds.map fun (n', s') => (n', if n' == n then s else s') }
+
+/-- The model with every index moved up by 1000. -/
+def Src.bump : Src → Src
+  | .arg i => .arg (i + 1000)
+  | .items i => .items (i + 1000)
+  | .idx i => .idx (i + 1000)
+  | s => s
+
+def Known.bump (k : Known) : Known :=
+  { k with binds := k.binds.map fun (n, s) => (n, s.bump), uses := k.uses.map fun (n, s) => (n, s.bump) }
+
+/-- Every place in `text` where `pat` occurs, followed by what comes after it. -/
+def after (text pat : String) : List String := (text.splitOn pat).drop 1
+
+/-- The calls of every table, with the problems of their rendering: a role, a binding or the first words that the rendered Kotlin does
+not show, an index written in the Kotlin rather than taken from the model, or a part rendered as "?". -/
+def renderingProblems : List String := tables.flatMap fun t => t.calls.flatMap fun (s, k) =>
+  let text := lines (body s k)
+  let roles := k.uses.filterMap fun (role, _) =>
+    if lines (body s (k.withUse role PERTURBED)) == text then some s!"{s}: role {role} is not rendered" else none
+  let binds := k.binds.filterMap fun (n, _) =>
+    if lines (body s (k.withBind n PERTURBED)) == text then some s!"{s}: binding {n} is not rendered" else none
+  let kind := if lines (body s { k with kind := "PERTURBED" }) == text then [s!"{s}: the first words are not rendered"] else []
+  let bumped := lines (body s k.bump)
+  let literal := (["c.arg(", "c.items(", "c.exempt("].flatMap fun p => after bumped p).filterMap fun rest =>
+    if rest.startsWith "100" || rest.startsWith "PERMIT_" then none else some s!"{s}: an index is written in the Kotlin: {rest.take 12}"
+  let unknown := if (text.splitOn "?").length > 1 then [s!"{s}: a part is not in the model"] else []
+  roles ++ binds ++ kind ++ literal ++ unknown
+
+/-- The candidate entries of `candidate-whitelist.json` whose contract `spec` names: each (network, contract, selector, signature), read
+from its four lines `"chainId": …`, `"contract": "…"`, `"selector": "…"` and `"signature": "…"`. -/
+def entriesOf (json : String) : List (((Nat × String) × String) × String) :=
+  let ls := (json.splitOn "\n").map fun l => String.ofList (l.toList.dropWhile (· == ' '))
+  let value (l p : String) : Option String := if l.startsWith p then some (String.ofList ((l.toList.drop p.length).takeWhile (· != '"'))) else none
+  (List.range ls.length).filterMap fun i =>
+    match ls[i]?, ls[i + 1]?, ls[i + 2]?, ls[i + 3]? with
+    | some l0, some l1, some l2, some l3 =>
+      match value l0 "\"chainId\": ", value l1 "\"contract\": \"", value l2 "\"selector\": \"",
+          value l3 "\"signature\": \"" with
+      | some c, some a, some s, some sig =>
+        let k := ((String.ofList (c.toList.takeWhile Char.isDigit)).toNat!, a)
+        if (specCalls.lookup k).isSome then some ((k, s), sig) else none
+      | _, _, _, _ => none
+    | _, _, _, _ => none
+
+/- Fails unless the rendering shows every part of the model and takes every index from it, `spec` lists exactly the candidate entries
+of its contracts with their signatures, and `ProtocolSteps.kt` holds each declaration rendered from the model exactly once outside
+comments, whole (`pinCheck`). A change to the Kotlin must change the model here, and then the theorems must still go through. -/
+#eval show IO Unit from do
+  unless renderingProblems.isEmpty do
+    throw <| IO.userError ("\n".intercalate renderingProblems)
+  let listed := entriesOf (← IO.FS.readFile candidates)
+  let specd := specPairs.map fun (k, s) => ((k, s), ((spec k s).map Spec.signature).getD "?")
+  for e in listed do
+    unless specd.contains e do
+      throw <| IO.userError s!"{candidates} approves {e.2} as {e.1.2} on {e.1.1.2} (chain {e.1.1.1}), which lean/ProtocolSteps.lean does not list"
+  for e in specd do
+    unless listed.contains e do
+      throw <| IO.userError s!"lean/ProtocolSteps.lean lists {e.2} as {e.1.2} on {e.1.1.2} (chain {e.1.1.1}), which {candidates} does not approve"
+  unless listed.length == specd.length do
+    throw <| IO.userError s!"{candidates} lists {listed.length} entries of these contracts, and lean/ProtocolSteps.lean {specd.length}"
+  let source ← IO.FS.readFile kt
+  for kotlin in transcribed do
+    match pinCheck kt none kotlin source with
+    | .ok () => pure ()
+    | .error e => throw <| IO.userError s!"{e}\nwhich lean/ProtocolSteps.lean proves."
