@@ -19,7 +19,8 @@ import java.math.BigInteger
  *   approves. Each branch cites the V2, V1.2 and 2.1.1 lines. They model each command the same way; PAY_PORTION of 0 bips reverts on
  *   V1.2 only, and PAY_PORTION_FULL_PRECISION is 2.1.x only.
  * - its v4 swap: Uniswap/v4-periphery 4d85e047e321d0c02134fec9044879c0cd00ea7d, which the V2 source pins as lib/v4-periphery. V1.2
- *   has no v4 swap.
+ *   has no v4 swap. Universal Router 2.1.1 pins 3231810e39b8c4d569b9d66907fa4ef8cd2cec22 and 2.1.2 pins
+ *   545a5d2a87228167edde48f3b9eda122d1e3c4d6, which run each v4 effect the same way ([V4SwapSteps.Periphery] names what differs).
  */
 internal sealed interface RouterEffect {
     /*
@@ -388,9 +389,12 @@ internal sealed interface RouterEffect {
 
     /**
      * A v4 swap through [pools]: an exact input spends [amount] for at least [limit], and an exact output buys [amount] for at most [limit].
-     * A zero amount is the router's whole credit for an exact input, and its whole debt for an exact output.
+     * A zero amount is the router's whole credit for an exact input, and its whole debt for an exact output. The router swaps with the
+     * widest price limit, and a pool stops there (v4-core Pool.sol `swap`), so it can fill less than [amount]. [fills] says whether the
+     * router then reverts (an exact output on [V4SwapSteps.Periphery.outputFills]): only then does the line say "exactly" or "all" of
+     * [amount], and otherwise "up to".
      */
-    class V4Swap(val parts: V4Parts, val pools: V4Pools, val amount: StepValue, val limit: StepValue, val exactIn: Boolean) : RouterEffect {
+    class V4Swap(val parts: V4Parts, val pools: V4Pools, val amount: StepValue, val limit: StepValue, val exactIn: Boolean, val fills: Boolean) : RouterEffect {
         val tokenIn: String get() = pools.tokenIn.peekAddress()
         val tokenOut: String get() = pools.tokenOut.peekAddress()
 
@@ -400,11 +404,11 @@ internal sealed interface RouterEffect {
             v4Verb(parts, "Swap ")
             if (exactIn) {
                 if (amount.peekWord().signum() == 0) {
-                    text("all ")
+                    text(if (fills) "all " else "up to all ")
                     shown(pools.tokenIn, Display.Symbol(c))
                     shown(amount, OWED_TO_ROUTER)
                 } else {
-                    text("exactly ")
+                    text(if (fills) "exactly " else "up to ")
                     shown(amount, amountIn)
                 }
                 text(" for ≥ ")
@@ -414,11 +418,11 @@ internal sealed interface RouterEffect {
                 shown(limit, amountIn)
                 text(" for ")
                 if (amount.peekWord().signum() == 0) {
-                    text("all ")
+                    text(if (fills) "all " else "up to all ")
                     shown(pools.tokenOut, Display.Symbol(c))
                     shown(amount, ROUTER_OWES)
                 } else {
-                    text("exactly ")
+                    text(if (fills) "exactly " else "up to ")
                     shown(amount, amountOut)
                 }
             }

@@ -11,8 +11,10 @@ type and each approved dialect: V1.2, V2, and 2.1.x for the 2.1.1 and 2.1.2 depl
   describer reads the command exactly when the router runs it and Lensly reads it (`spec`), with the ABI types the router decodes,
   the effect or line `spec` names, and each field filled by the value the router uses for it, SWEEP's minimum read as the `uint160`
   the router reads (#2324), and each 2.1.x v2 and v3 swap decoded with its sixth argument, `uint256[] minHopPriceX36`. The v4 swap
-  (0x10) is read on V2 only; `V4SwapSteps.lean` proves its outer decode and the pairing of each action with the router's params
-  (#2372). On 2.1.x it is shown as an unknown command until Lensly reads that router's v4-periphery (#2302).
+  (0x10) is read on V2 and 2.1.x; `V4SwapSteps.lean` proves its outer decode, the pairing of each action with the router's params
+  (#2372), and each action's effect on every v4-periphery (#2302).
+- `the_v4_peripheries_are_the_routers`: each deployment that runs the v4 swap hands it the v4-periphery its source pins as
+  `lib/v4-periphery`, and exactly those deployments have one, so `V4_PERIPHERIES.getValue` finds one wherever `decode` reads 0x10.
 - `the_refusals_are_the_routers_reverts`: the commands the describer shows as raw input with the reason the router reverts
   (#2331, #2364, #2367, #2302) are refused at the router's own bounds: a v2 exact input paid by the signer above what Permit2 moves
   (`toUint160`), a PAY_PORTION exactly when the router reverts on its bips, for every bips value on each dialect (above
@@ -250,10 +252,10 @@ def spec (d : Dialect) : Nat → Option Spec
   -- BALANCE_CHECK_ERC20, V2 :229-240, V1.2 :193-204, 2.1.x :254-265: success = ERC20(token).balanceOf(owner) >= minBalance.
   | 0x0e => some ⟨[("owner", address), ("token", address), ("minBalance", uint256)], "balanceCheck",
       [("command", "command type"), ("owner", "owner"), ("token", "token"), ("minimum", "minBalance")]⟩
-  -- V4_SWAP, V2 :247-249: _executeActions(inputs), whose outer decode and pairing `V4SwapSteps.lean` proves (#2372). 2.1.x runs its own v4 swap at :273-275, whose
-  -- v4-periphery differs from V2's and between 2.1.1 and 2.1.2, which Lensly does not read yet (#2302). V1.2 runs SEAPORT_V1_5 at
-  -- 0x10 (Commands.sol :42), which Lensly does not read.
-  | 0x10 => if d = .v2 then some ⟨[], "v4Swap", [("command", "command type")]⟩ else none
+  -- V4_SWAP, V2 :247-249 and 2.1.x :273-275 (Commands.sol 2.1.1 :35, 0x10): _executeActions(inputs), whose outer decode and pairing
+  -- `V4SwapSteps.lean` proves (#2372), each with its own v4-periphery (`specV4Peripheries`, #2302). V1.2 runs SEAPORT_V1_5 at 0x10
+  -- (Commands.sol :42), which Lensly does not read.
+  | 0x10 => if d ≠ .v1_2 then some ⟨[], "v4Swap", [("command", "command type")]⟩ else none
   -- Every other type: a placeholder that reverts (0x0f, and 0x07 on V1.2 and V2), or a command Lensly does not read (on 2.1.x up to
   -- 0x7f, which the seven-bit mask reaches: 0x21 EXECUTE_SUB_PLAN, 0x40 ACROSS_V4_DEPOSIT_V3 and the position-manager commands).
   | _ => none
@@ -337,6 +339,13 @@ def specMask : Dialect → Nat
 def specDeployments : List ((Nat × String) × Dialect) :=
   [((1, "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad"), .v1_2), ((1, "0x66a9893cc07d91d95644aedd05d03f95e1dba8af"), .v2),
    ((1, "0x4c82d1fbfe28c977cbb58d8c7ff8fcf9f70a2cca"), .v2_1), ((1, "0x23617e59a5925b2a4bf75d73ff6711cd0b29de85"), .v2_1)]
+
+/-- The v4-periphery commit each deployment's v4 swap runs: its `lib/v4-periphery` submodule (`gh api
+repos/Uniswap/universal-router/contents/lib/v4-periphery?ref=<commit>`) at b122a8d2a5 (V2), 999d561c (2.1.1) and 802fe4c1 (2.1.2). -/
+def specV4Peripheries : List ((Nat × String) × String) :=
+  [((1, "0x66a9893cc07d91d95644aedd05d03f95e1dba8af"), "4d85e047e321d0c02134fec9044879c0cd00ea7d"),
+   ((1, "0x4c82d1fbfe28c977cbb58d8c7ff8fcf9f70a2cca"), "3231810e39b8c4d569b9d66907fa4ef8cd2cec22"),
+   ((1, "0x23617e59a5925b2a4bf75d73ff6711cd0b29de85"), "545a5d2a87228167edde48f3b9eda122d1e3c4d6")]
 
 /-! ## The describer: UniversalRouterSteps.kt -/
 
@@ -515,7 +524,7 @@ def Helper.call : Helper → String
   | .unwrapWeth => "unwrapWeth(part, input, call)"
   | .permit2TransferBatch => "permit2TransferBatch(part, input, call)"
   | .balanceCheck => "balanceCheck(part, input, call)"
-  | .v4 => "V4SwapSteps.describe(part, input, call)"
+  | .v4 => "V4SwapSteps.describe(part, input, call, V4_PERIPHERIES.getValue(call.chainId to call.contract))"
 
 /-- What each helper decodes and builds on deployment `d`. -/
 def Helper.model (d : Dialect) : Helper → Model
@@ -543,7 +552,7 @@ def arms : List (Nat × Helper) :=
 
 /-- `stepOf`'s `known`: the command types it decodes, and the rest it shows as an unknown command. -/
 def known (d : Dialect) (t : Nat) : Bool :=
-  (0x00 ≤ t && t ≤ 0x06) || (0x08 ≤ t && t ≤ 0x0e) || (d == .v2 && t == 0x10) || (d == .v2_1 && t == 0x07)
+  (0x00 ≤ t && t ≤ 0x06) || (0x08 ≤ t && t ≤ 0x0e) || (d != .v1_2 && t == 0x10) || (d == .v2_1 && t == 0x07)
 
 /-- The describer, command by command: none for a command it shows as unknown. -/
 def model (d : Dialect) (t : Nat) : Option Model :=
@@ -565,6 +574,13 @@ def allowRevertFlag : Nat := 0x80
 def deployments : List ((Nat × String) × Dialect) :=
   [((1, "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad"), .v1_2), ((1, "0x66a9893cc07d91d95644aedd05d03f95e1dba8af"), .v2),
    ((1, "0x4c82d1fbfe28c977cbb58d8c7ff8fcf9f70a2cca"), .v2_1), ((1, "0x23617e59a5925b2a4bf75d73ff6711cd0b29de85"), .v2_1)]
+
+/-- `V4_PERIPHERIES`: each deployment's `V4SwapSteps.Periphery` entry, which `V4SwapSteps.lean` names after the commit it models
+(`AT_` and the commit's first eight hex digits in capitals). -/
+def v4Peripheries : List ((Nat × String) × String) :=
+  [((1, "0x66a9893cc07d91d95644aedd05d03f95e1dba8af"), "AT_4D85E047"),
+   ((1, "0x4c82d1fbfe28c977cbb58d8c7ff8fcf9f70a2cca"), "AT_3231810E"),
+   ((1, "0x23617e59a5925b2a4bf75d73ff6711cd0b29de85"), "AT_545A5D2A")]
 
 /-- The bounds the describer refuses above (`reverts`): `MAX_UINT160`, 2^`permit2Bits` - 1, and `BPS_DENOMINATOR`. -/
 def permit2Bits : Nat := 160
@@ -725,6 +741,13 @@ theorem the_command_byte_is_read_as_the_router_reads_it :
 
 theorem the_deployments_are_the_approved_ones : deployments = specDeployments := rfl
 
+/-- Each deployment's v4 swap runs the v4-periphery its source pins, and `decode` reads 0x10 exactly on the deployments that have one,
+so `V4_PERIPHERIES.getValue` never fails. -/
+theorem the_v4_peripheries_are_the_routers :
+    v4Peripheries = specV4Peripheries.map (fun (a, c) => (a, "AT_" ++ String.ofList ((c.toList.take 8).map Char.toUpper))) ∧
+    deployments.all (fun (a, d) => known d 0x10 == (v4Peripheries.lookup a).isSome) = true := by
+  decide
+
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
 -- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
 
@@ -861,7 +884,7 @@ def decodeText : String :=
   "        else -> null\n    }"
 
 def knownText : String :=
-  "        val known = type in 0x00..0x06 || type in 0x08..0x0e || (dialect == Dialect.V2 && type == 0x10) || (dialect == Dialect.V2_1 && type == 0x07)"
+  "        val known = type in 0x00..0x06 || type in 0x08..0x0e || (dialect != Dialect.V1_2 && type == 0x10) || (dialect == Dialect.V2_1 && type == 0x07)"
 
 /-- `Dialect`, each deployment with the mask its commands are read with. -/
 def dialectText : String :=
@@ -1015,6 +1038,10 @@ def deploymentsText : String :=
   String.join (deployments.map fun ((chain, a), d) =>
     s!"        ({chain}L to \"{a}\") to Dialect.{d.kotlin},\n")
 
+def v4PeripheriesText : String :=
+  String.join (v4Peripheries.map fun ((chain, a), p) =>
+    s!"        ({chain}L to \"{a}\") to V4SwapSteps.Periphery.{p},\n")
+
 def kt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/UniversalRouterSteps.kt"
 def effects : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/RouterEffect.kt"
 
@@ -1029,6 +1056,7 @@ def transcribed : List (String × Option String × String) :=
   [(kt, none, dialectText),
    (kt, none, s!"    private const val ALLOW_REVERT_FLAG = {hex2 allowRevertFlag}"),
    (kt, some "    private val DEPLOYMENTS: Map<Pair<Long, String>, Dialect> = mapOf(", deploymentsText),
+   (kt, some "    private val V4_PERIPHERIES: Map<Pair<Long, String>, V4SwapSteps.Periphery> = mapOf(", v4PeripheriesText),
    (kt, some describeHead, "        call.exempt(2, DEADLINE_EXEMPTION)\n        val commands = call.arg(0)\n        val inputs = call.items(1)"),
    (kt, some describeHead,
      "            val command = parts[index].peekWord().toInt()\n            val type = commandType(parts[index], dialect.mask)\n" ++

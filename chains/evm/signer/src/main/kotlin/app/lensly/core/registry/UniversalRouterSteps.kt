@@ -13,8 +13,8 @@ import java.math.BigInteger
  * `contracts/UniversalRouter.sol`, `contracts/modules/Payments.sol`, `contracts/modules/Permit2Payments.sol`, the V2 and V3 swap routers,
  * `contracts/libraries/Commands.sol`), at 95f11c0865 for V1.2, and at 999d561c3a for 2.1.1 (2.1.2, 802fe4c18f, has the same contracts).
  * They agree on commands 0x00 to 0x0e, except that 2.1.x swaps (0x00, 0x01, 0x08, 0x09) take a sixth argument, a minimum price per hop,
- * and 2.1.x adds PAY_PORTION_FULL_PRECISION at 0x07. They differ from 0x10 on: V2 runs the v4 swap at 0x10, which Lensly reads, 2.1.x
- * runs its own v4 swap there, which Lensly does not read yet, and V1.2 runs marketplace commands there, which Lensly does not read.
+ * and 2.1.x adds PAY_PORTION_FULL_PRECISION at 0x07. They differ from 0x10 on: V2 and 2.1.x run the v4 swap at 0x10, each with the
+ * v4-periphery its source pins ([V4_PERIPHERIES]), and V1.2 runs marketplace commands there, which Lensly does not read.
  * Permit2 structs follow Uniswap/permit2 `IAllowanceTransfer.sol`.
  *
  * Each command that moves the router's tokens is one [RouterEffect], which [StepCall.apply] records and shows.
@@ -23,8 +23,8 @@ import java.math.BigInteger
  * each command's line shows its command type by its first words, with any flags of the byte left unshown with their reason ([commandType]); each input is read from its own bytes ([StepValue.arguments]), and its line
  * shows each argument by a [Display]. A command Lensly does not read shows its input raw. Four values that hold the one value that changes
  * nothing are left unshown as a [Default], with no caution row: a minimum of 0, a recipient that pays the signer, a payer flag of false
- * (the router pays), and the spender of a batch permit that holds no details. The V2 v4 swap (command 0x10) hands its byte and its input to
- * [V4SwapSteps].
+ * (the router pays), and the spender of a batch permit that holds no details. The v4 swap (command 0x10) hands its byte, its input and
+ * the deployment's v4-periphery to [V4SwapSteps].
  *
  * A command Lensly does not read is shown as "Unknown command", with its raw input, and the review warns. A command whose input does not
  * decode is shown the same way, and so is one the router would revert on, with the reason as its warning. None hides the rest of the batch.
@@ -61,6 +61,13 @@ internal object UniversalRouterSteps {
         (1L to "0x66a9893cc07d91d95644aedd05d03f95e1dba8af") to Dialect.V2,
         (1L to "0x4c82d1fbfe28c977cbb58d8c7ff8fcf9f70a2cca") to Dialect.V2_1,
         (1L to "0x23617e59a5925b2a4bf75d73ff6711cd0b29de85") to Dialect.V2_1,
+    )
+
+    /** The v4-periphery that each deployment with a v4 swap runs it with: the `lib/v4-periphery` its source pins. V1.2 has no v4 swap. */
+    private val V4_PERIPHERIES: Map<Pair<Long, String>, V4SwapSteps.Periphery> = mapOf(
+        (1L to "0x66a9893cc07d91d95644aedd05d03f95e1dba8af") to V4SwapSteps.Periphery.AT_4D85E047,
+        (1L to "0x4c82d1fbfe28c977cbb58d8c7ff8fcf9f70a2cca") to V4SwapSteps.Periphery.AT_3231810E,
+        (1L to "0x23617e59a5925b2a4bf75d73ff6711cd0b29de85") to V4SwapSteps.Periphery.AT_545A5D2A,
     )
 
     /** The input of each command, as the ABI of its layout reads it. Each is prefixed by a selector before it is decoded. */
@@ -194,7 +201,7 @@ internal object UniversalRouterSteps {
      */
     private fun stepOf(dialect: Dialect, type: Int, part: StepValue, input: StepValue, call: StepCall): Step {
         val command = hexOf(type)
-        val known = type in 0x00..0x06 || type in 0x08..0x0e || (dialect == Dialect.V2 && type == 0x10) || (dialect == Dialect.V2_1 && type == 0x07)
+        val known = type in 0x00..0x06 || type in 0x08..0x0e || (dialect != Dialect.V1_2 && type == 0x10) || (dialect == Dialect.V2_1 && type == 0x07)
         if (!known) {
             return line {
                 text("Unknown command ")
@@ -245,7 +252,7 @@ internal object UniversalRouterSteps {
         0x0c -> unwrapWeth(part, input, call)
         0x0d -> permit2TransferBatch(part, input, call)
         0x0e -> balanceCheck(part, input, call)
-        0x10 -> V4SwapSteps.describe(part, input, call)
+        0x10 -> V4SwapSteps.describe(part, input, call, V4_PERIPHERIES.getValue(call.chainId to call.contract))
         else -> null
     }
 
