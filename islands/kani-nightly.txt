@@ -38,7 +38,7 @@ router::proofs::apply_changes_only_the_slot_of_its_token
 router::proofs::apply_wrap_changes_only_the_slots_of_its_two_tokens
 router::proofs::apply_writes_the_rule_result_into_its_slot
 router::proofs::apply_wrap_writes_the_rule_result_into_its_slots
-# FS-660 router ledger, the induction step of the accounting (INV-C): SUCCESSFUL in 323 s on the laptop (2026-12-02, nine op kinds and the flagged spend, load 7-12), so nightly.
+# FS-660 router ledger, the induction step of the accounting (INV-C): SUCCESSFUL in 456 s on the laptop (2026-12-02, ten op kinds with PAY_PORTION stubbed, #2459, load 6-9), so nightly.
 router::proofs::apply_keeps_every_token_balanced
 # FS-661: the Bitcoin path-request proof, about 4 min on a loaded laptop. The EVM one stays in the PR gate.
 transport::proofs::path_request_is_the_request_rule_of_its_facts

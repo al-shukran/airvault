@@ -546,6 +546,36 @@ class UniversalRouterStepsTest {
         }
     }
 
+    /**
+     * #2459: the router pays balance * portion / whole, rounded down, so a known balance paid out in parts keeps exactly the rest: 100 wei
+     * wrapped, half paid out and 50 transferred leaves nothing, and 101 wei leaves the 1 wei that rounding keeps.
+     */
+    @Test
+    fun aPortionOfAKnownBalanceKeepsExactlyWhatItDoesNotPay() {
+        fun wethInput(amount: BigInteger) = abiAddressWord(WETH) + abiAddressWord(SIGNER) + abiWord(amount)
+        fun after(contract: String, wrapped: Long, portion: Byte, value: BigInteger) =
+            assertNotNull(
+                stepsOfParts(
+                    contract,
+                    byteArrayOf(WRAP, portion, TRANSFER),
+                    listOf(wrapInput(ADDRESS_THIS, BigInteger.valueOf(wrapped)), wethInput(value), wethInput(BigInteger.valueOf(50))),
+                    value = BigInteger.valueOf(wrapped),
+                ),
+                contract,
+            ).leavesInRouter
+
+        listOf(UR_V1_2, UR_V2).forEach { contract ->
+            assertFalse(after(contract, 100, PAY_PORTION, BigInteger.valueOf(5_000)), contract)
+            assertTrue(after(contract, 101, PAY_PORTION, BigInteger.valueOf(5_000)), contract)
+        }
+        UR_2_1.forEach { contract ->
+            val half = BigInteger.valueOf(5).multiply(BigInteger.TEN.pow(17))
+            assertFalse(after(contract, 100, PAY_PORTION_FULL, half), contract)
+            assertTrue(after(contract, 101, PAY_PORTION_FULL, half), contract)
+            assertFalse(after(contract, 100, PAY_PORTION, BigInteger.valueOf(5_000)), contract)
+        }
+    }
+
     @Test
     fun aLaterSwapOfAllTheRouterHoldsSpendsWhatAnEarlierSwapLeftThere() {
         val first = v3ExactInInput(WETH_TO_USDC, ADDRESS_THIS)
