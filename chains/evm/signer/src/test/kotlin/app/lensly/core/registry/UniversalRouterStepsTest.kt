@@ -186,7 +186,7 @@ class UniversalRouterStepsTest {
         assertEquals(
             listOf(
                 "Approve the Universal Router to spend 0xc8Fb 80fC c03f 699C 70ff 0CC0 8C09 1062 8888 8888 amount 7756377918158211619 base units until 2026-11-16 05:46:59 UTC",
-                "Swap exactly 7756377918158211619 base units of 0xc8Fb 80fC c03f 699C 70ff 0CC0 8C09 1062 8888 8888 for ≥ 0.000736805214329485 ETH via Uniswap v4 (0%)",
+                "Swap up to 7756377918158211619 base units of 0xc8Fb 80fC c03f 699C 70ff 0CC0 8C09 1062 8888 8888 for ≥ 0.000736805214329485 ETH via Uniswap v4 (0%)",
                 "Pay all 0xc8Fb 80fC c03f 699C 70ff 0CC0 8C09 1062 8888 8888 the router owes from you to Uniswap v4 (at most 7756377918158211619 base units of 0xc8Fb 80fC c03f 699C 70ff 0CC0 8C09 1062 8888 8888)",
                 "Take all ETH owed to the router from Uniswap v4 to you, the sender",
             ),

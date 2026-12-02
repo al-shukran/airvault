@@ -1,0 +1,1 @@
+A Uniswap v4 swap now says "Swap up to" its amount, because the pool may fill less than asked, and keeps "exactly" only where the router refuses a short fill. Lensly can also read the v4 swaps of the Universal Router 2.1.1 and 2.1.2 versions, and shows one that sets a minimum price for each pool as raw input with the reason.

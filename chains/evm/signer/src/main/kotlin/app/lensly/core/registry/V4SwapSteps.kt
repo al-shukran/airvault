@@ -86,8 +86,9 @@ internal object V4SwapSteps {
      * 4d85e047e321d0c02134fec9044879c0cd00ea7d (Universal Router V2, b122a8d2a5), 3231810e39b8c4d569b9d66907fa4ef8cd2cec22 (2.1.1, 999d561c)
      * and 545a5d2a87228167edde48f3b9eda122d1e3c4d6 (2.1.2, 802fe4c1). [hopPrices]: its swap structs hold minHopPriceX36 (IV4Router.sol).
      * [outputFills]: an exact output reverts unless each pool delivers the whole amount asked of it (V4ExactOutputUnfilled), so its line may
-     * say "exactly". Before 545a5d2a the router swaps with the widest price limit (V4Router.sol `_swap`) and never checks what the pool
-     * delivered, so a pool that runs out of liquidity fills an exact output in part.
+     * say "exactly". The router swaps with the widest price limit (V4Router.sol `_swap`) and a pool stops there (v4-core Pool.sol `swap`):
+     * before 545a5d2a nothing checks what the pool delivered, so an exact output can be filled in part, and at every commit an exact input
+     * checks only its minimum output, so it can spend less than its amount.
      */
     internal enum class Periphery(val hopPrices: Boolean, val outputFills: Boolean) {
         AT_4D85E047(hopPrices = false, outputFills = false),
@@ -165,7 +166,7 @@ internal object V4SwapSteps {
         }
         tickSpacing.exempt(tickSpacingExemption())
         s[4].exempt(hookDataExemption())
-        return c.apply(RouterEffect.V4Swap(parts, V4Pools.OnePool(currency0, currency1, fee, hook, zeroForOne = s[1]), s[2], s[3], exactIn, periphery.outputFills))
+        return c.apply(RouterEffect.V4Swap(parts, V4Pools.OnePool(currency0, currency1, fee, hook, zeroForOne = s[1]), s[2], s[3], exactIn, fills = !exactIn && periphery.outputFills))
     }
 
     /**
@@ -191,7 +192,7 @@ internal object V4SwapSteps {
             hop[4].exempt(hookDataExemption())
         }
         val pools = V4Pools.Path(s[0], hops.map { V4Hop(currency = it[0], fee = it[1], hook = it[3]) }, exactIn)
-        return c.apply(RouterEffect.V4Swap(parts, pools, s[2], s[3], exactIn, periphery.outputFills))
+        return c.apply(RouterEffect.V4Swap(parts, pools, s[2], s[3], exactIn, fills = !exactIn && periphery.outputFills))
     }
 
     /**

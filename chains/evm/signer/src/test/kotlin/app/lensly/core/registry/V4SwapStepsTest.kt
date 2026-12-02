@@ -174,7 +174,7 @@ class V4SwapStepsTest {
 
         assertEquals(
             listOf(
-                "Swap exactly 0.2985 ETH for ≥ 0 base units of 0xf944 AbFB F83C 7063 1697 3e2C 47A1 5671 0c84 D7E9 via Uniswap v4 (0%)",
+                "Swap up to 0.2985 ETH for ≥ 0 base units of 0xf944 AbFB F83C 7063 1697 3e2C 47A1 5671 0c84 D7E9 via Uniswap v4 (0%)",
                 "Pay all ETH the router owes to Uniswap v4 (at most 0.2985 ETH)",
                 "Take all 0xf944 AbFB F83C 7063 1697 3e2C 47A1 5671 0c84 D7E9 owed to the router from Uniswap v4 to you, the sender",
             ),
@@ -235,7 +235,7 @@ class V4SwapStepsTest {
 
         assertEquals(
             listOf(
-                "Swap exactly 48076295626582967852933 base units of 0xf944 AbFB F83C 7063 1697 3e2C 47A1 5671 0c84 D7E9 for ≥ 0 ETH via Uniswap v4 (0%)",
+                "Swap up to 48076295626582967852933 base units of 0xf944 AbFB F83C 7063 1697 3e2C 47A1 5671 0c84 D7E9 for ≥ 0 ETH via Uniswap v4 (0%)",
                 "Pay all 0xf944 AbFB F83C 7063 1697 3e2C 47A1 5671 0c84 D7E9 the router owes from you to Uniswap v4 " +
                     "(at most 48076295626582967852933 base units of 0xf944 AbFB F83C 7063 1697 3e2C 47A1 5671 0c84 D7E9)",
                 "Take all ETH owed to the router from Uniswap v4 to 0xFb35 6A46 179D Ad8E d90D 16d2 f340 Ef8F d352 AF75",
@@ -254,7 +254,7 @@ class V4SwapStepsTest {
 
         assertEquals(
             listOf(
-                "Swap exactly 1494000000000000000000 base units of 0x118B 70dF 4F06 Fa56 78E7 d543 e606 6e02 8C8e a0c0 for ≥ 197.899096 USDT " +
+                "Swap up to 1494000000000000000000 base units of 0x118B 70dF 4F06 Fa56 78E7 d543 e606 6e02 8C8e a0c0 for ≥ 197.899096 USDT " +
                     "via Uniswap v4: 0x118B 70dF 4F06 Fa56 78E7 d543 e606 6e02 8C8e a0c0 → USDC (0.25%), USDC → USDT (0.0007%)",
                 "Pay all 0x118B 70dF 4F06 Fa56 78E7 d543 e606 6e02 8C8e a0c0 the router owes from you to Uniswap v4 (at most 1494000000000000000000 base units of 0x118B 70dF 4F06 Fa56 78E7 d543 e606 6e02 8C8e a0c0)",
                 "Take all USDT owed to the router from Uniswap v4 to you, the sender (at least 197.899096 USDT)",
@@ -272,7 +272,7 @@ class V4SwapStepsTest {
 
         assertEquals(
             listOf(
-                "Swap exactly 0.121 ETH for ≥ 6551442498777280720010022 base units of 0x2273 0064 8f8F 6aB7 CE73 45C1 b711 3Bc2 ec2E 171b via Uniswap v4 (0.3%)",
+                "Swap up to 0.121 ETH for ≥ 6551442498777280720010022 base units of 0x2273 0064 8f8F 6aB7 CE73 45C1 b711 3Bc2 ec2E 171b via Uniswap v4 (0.3%)",
                 "Pay 0.121 ETH to Uniswap v4",
                 "Take all 0x2273 0064 8f8F 6aB7 CE73 45C1 b711 3Bc2 ec2E 171b owed to the router from Uniswap v4 to you, the sender",
             ),
@@ -294,7 +294,7 @@ class V4SwapStepsTest {
 
         assertEquals(
             listOf(
-                "Swap exactly 7924186602868757900558336 base units of 0x2273 0064 8f8F 6aB7 CE73 45C1 b711 3Bc2 ec2E 171b for ≥ 0 ETH via Uniswap v4 (0.3%)",
+                "Swap up to 7924186602868757900558336 base units of 0x2273 0064 8f8F 6aB7 CE73 45C1 b711 3Bc2 ec2E 171b for ≥ 0 ETH via Uniswap v4 (0.3%)",
                 "Pay all 0x2273 0064 8f8F 6aB7 CE73 45C1 b711 3Bc2 ec2E 171b the router owes from you to Uniswap v4 (no limit)",
                 "Take 100% of all ETH owed to the router from Uniswap v4 to 0xc509 5A64 4345 7994 9298 1c52 5D59 F9cA 2B60 d3d4",
             ),
@@ -359,11 +359,11 @@ class V4SwapStepsTest {
         val exactOut = v4Input(byteArrayOf(0x08), listOf(singlePool(usdcWeth, true, BigInteger.ZERO, BigInteger.valueOf(10_000_000))))
 
         assertEquals(
-            listOf("Swap all USDC owed to the router for ≥ 0 WETH via Uniswap v4 (0.05%)"),
+            listOf("Swap up to all USDC owed to the router for ≥ 0 WETH via Uniswap v4 (0.05%)"),
             assertNotNull(stepsOfV4(exactIn)).lines,
         )
         assertEquals(
-            listOf("Swap up to 10 USDC for all WETH the router owes via Uniswap v4 (0.05%)"),
+            listOf("Swap up to 10 USDC for up to all WETH the router owes via Uniswap v4 (0.05%)"),
             assertNotNull(stepsOfV4(exactOut)).lines,
         )
     }
@@ -414,7 +414,7 @@ class V4SwapStepsTest {
 
         assertEquals(
             listOf(
-                "Swap exactly 1 USDC for ≥ 0 USDT via Uniswap v4: USDC → WETH (0.05%), WETH → USDC (0.05%), " +
+                "Swap up to 1 USDC for ≥ 0 USDT via Uniswap v4: USDC → WETH (0.05%), WETH → USDC (0.05%), " +
                     "USDC → WETH (0.05%), WETH → USDT (0.05%)",
             ),
             steps.lines,
@@ -598,7 +598,7 @@ class V4SwapStepsTest {
 
         assertEquals(
             listOf(
-                "Swap exactly 1 USDC for ≥ 0 USDT via Uniswap v4: USDC → WETH (0.05%), WETH → USDC (0.05%), " +
+                "Swap up to 1 USDC for ≥ 0 USDT via Uniswap v4: USDC → WETH (0.05%), WETH → USDC (0.05%), " +
                     "USDC → WETH (0.3%), WETH → USDT (0.05%)",
             ),
             steps.lines,
@@ -688,9 +688,23 @@ class V4SwapStepsTest {
     }
 
     @Test
-    fun anExactOutputSaysExactlyOnlyWhereTheRouterRevertsWhenThePoolDeliversLess() {
-        // Only 545a5d2a reverts with V4ExactOutputUnfilled when a pool delivers less than asked; 4d85e047 and 3231810e take what it delivers.
+    fun aSwapSaysExactlyOnlyWhereTheRouterRevertsWhenThePoolFillsLess() {
+        // The pool stops at the router's widest price limit. Only 545a5d2a reverts, with V4ExactOutputUnfilled, when a pool delivers less
+        // than an exact output asks; 4d85e047 and 3231810e take what it delivers, and an exact input checks only its minimum output.
         val key = poolKey(USDC, WETH, 500)
+        val exactIn = v4Input(byteArrayOf(0x06), listOf(singlePoolWithPrice(key, true, BigInteger.TEN.pow(6), BigInteger.ZERO, BigInteger.ZERO)))
+        val wholeDebt = v4Input(byteArrayOf(0x08), listOf(singlePoolWithPrice(key, true, BigInteger.ZERO, BigInteger.TEN.pow(7), BigInteger.ZERO)))
+        listOf(V4SwapSteps.Periphery.AT_3231810E, V4SwapSteps.Periphery.AT_545A5D2A).forEach { periphery ->
+            assertEquals(listOf("Swap up to 1 USDC for ≥ 0 WETH via Uniswap v4 (0.05%)"), onPeriphery(exactIn, periphery).second.lines, "$periphery")
+        }
+        assertEquals(
+            listOf("Swap up to 10 USDC for up to all WETH the router owes via Uniswap v4 (0.05%)"),
+            onPeriphery(wholeDebt, V4SwapSteps.Periphery.AT_3231810E).second.lines,
+        )
+        assertEquals(
+            listOf("Swap up to 10 USDC for all WETH the router owes via Uniswap v4 (0.05%)"),
+            onPeriphery(wholeDebt, V4SwapSteps.Periphery.AT_545A5D2A).second.lines,
+        )
         val single = v4Input(byteArrayOf(0x08), listOf(singlePoolWithPrice(key, true, BigInteger.TEN.pow(18), BigInteger.TEN.pow(7), BigInteger.ZERO)))
         val path = v4Input(
             byteArrayOf(0x09),

@@ -14,8 +14,9 @@ that choice equal to V4Router's own, for every action byte and every pinned v4-p
   3231810e the swap structs hold minHopPriceX36: the describer decodes that layout, takes the field out, reads the rest at the router's
   positions and leaves the field unshown only as its no-minimum default (a price of 0 or an empty list, which `Default.NO_HOP_PRICE`
   checks; any other price makes the command unread, shown as raw input with its reason). Each swap effect also carries whether the router
-  reverts unless an exact output delivers its whole amount (only at 545a5d2a), and the line says "exactly" of an exact output only then,
-  and "up to" otherwise (`V4Swap.line`, pinned).
+  reverts unless the pool fills the swap (`fillsAt`: only an exact output at 545a5d2a; the pool stops at the router's widest price limit,
+  so every other swap can fill in part), and the line says "exactly" or "all" of the amount only then, and "up to" otherwise
+  (`V4Swap.line`, pinned).
 - `the_describer_pairs_each_action_with_the_routers_params`: for every V4_SWAP input, `describe` decodes it with the router's layout
   `(bytes actions, bytes[] params)`, reads `actions` and `params` from the router's positions, and reads exactly the router's run: action
   byte i with params i, for each i in order, when the router runs at most `maxActions` (16) actions. When the router reverts because the
@@ -33,7 +34,7 @@ names are the Solidity types' names, not the comments'.
 `model` is the describer, transcribed. The last command of this file renders the Kotlin of each transcribed block from `model` (the
 `ACTIONS` map, the dispatch in `action`, each helper that builds a line or an effect, and each `RouterEffect` class header) and fails
 unless the Kotlin source holds each block exactly once outside comments, whole (`pinCheck`, #2328): with them the `Periphery` enum, the
-layout constants and the exact-output branch of `V4Swap.line`. A change on either side fails it.
+layout constants and the amounts of `V4Swap.line`. A change on either side fails it.
 
 Trusted base, not proved here: the Kotlin semantics of `when`, `map`, named and positional constructor calls and destructuring;
 `StepValue.arguments`, `items`, `eachByte` and `peekWord`, which give the decoded values of a layout, a tuple, an array and a byte list
@@ -179,6 +180,13 @@ def outputFillsAt : Periphery → Bool
   | .at3231810e => false
   | .at545a5d2a => true
 
+/-- Whether a swap reverts unless the pool fills its stated amount (or the whole credit or debt for a zero amount). The router swaps with
+the widest price limit, and the pool stops there: v4-core `src/libraries/Pool.sol` `swap` loops while `amountSpecifiedRemaining` is not
+0 and the price is not the limit (:341 at b619b6718e, which 4d85e047 pins as lib/v4-core; :344 at 59d3ecf5, which 3231810e and 545a5d2a
+pin). An exact input checks only its minimum output (V4Router.sol at 4d85e047 :89 and :112, at 3231810e :92 and :130, at 545a5d2a :93
+and :132), so it fills in part at every commit; an exact output fills whole only where `outputFillsAt` holds. -/
+def fillsAt (d : Periphery) (exactIn : Bool) : Bool := !exactIn && outputFillsAt d
+
 /-- `PoolKey` (v4-core b619b6718e `src/types/PoolKey.sol` :11-22): the two currencies, the fee, the tick spacing and the hooks. -/
 def poolKeyAbi : Abi :=
   .tuple [("currency0", address), ("currency1", address), ("fee", uint24), ("tickSpacing", int24), ("hooks", address)]
@@ -204,10 +212,10 @@ def pathStruct (d : Periphery) (currency amount limit : String) : Abi :=
 
 /-- What every swap adds to its uses: minHopPriceX36 left unshown as its no-minimum default where the struct has it (V4Router.sol at
 3231810e checks a single price only when it is not 0, :93 and :145, and a path's prices only when the list is not empty, :111-112 and
-:166-167; the same lines one or two below at 545a5d2a), and whether an exact output delivers its whole amount (`outputFillsAt`). -/
-def swapSpecExtras (d : Periphery) : List (String × String) :=
+:166-167; the same lines one or two below at 545a5d2a), and whether the router reverts unless the pool fills the swap (`fillsAt`). -/
+def swapSpecExtras (d : Periphery) (exactIn : Bool) : List (String × String) :=
   (if hopPricesAt d then [("hop price default", "params.minHopPriceX36")] else []) ++
-    [("outputFills", if outputFillsAt d then "true" else "false")]
+    [("fills", if fillsAt d exactIn then "true" else "false")]
 
 /-- The router's uses of a single-pool swap, by the names its struct gives them. -/
 def singleSpecUses (d : Periphery) (amount limit exact : String) : List (String × String) :=
@@ -215,7 +223,7 @@ def singleSpecUses (d : Periphery) (amount limit exact : String) : List (String 
    ("pools.currency0", "params.poolKey.currency0"), ("pools.currency1", "params.poolKey.currency1"),
    ("pools.fee", "params.poolKey.fee"), ("pools.hook", "params.poolKey.hooks"), ("pools.zeroForOne", "params.zeroForOne"),
    ("amount", "params." ++ amount), ("limit", "params." ++ limit), ("exactIn", exact),
-   ("tick spacing exempt", "params.poolKey.tickSpacing"), ("hook data exempt", "params.hookData")] ++ swapSpecExtras d
+   ("tick spacing exempt", "params.poolKey.tickSpacing"), ("hook data exempt", "params.hookData")] ++ swapSpecExtras d (exact == "true")
 
 /-- The router's uses of a path swap: its first currency, the currency of each hop, and its two amounts. -/
 def pathSpecUses (d : Periphery) (currency amount limit exact : String) : List (String × String) :=
@@ -224,7 +232,7 @@ def pathSpecUses (d : Periphery) (currency amount limit exact : String) : List (
    ("pools.hops[].fee", "params.path[].fee"), ("pools.hops[].hook", "params.path[].hooks"),
    ("pools.exactIn", exact),
    ("amount", "params." ++ amount), ("limit", "params." ++ limit), ("exactIn", exact),
-   ("tick spacing exempt", "params.path[].tickSpacing"), ("hook data exempt", "params.path[].hookData")] ++ swapSpecExtras d
+   ("tick spacing exempt", "params.path[].tickSpacing"), ("hook data exempt", "params.path[].hookData")] ++ swapSpecExtras d (exact == "true")
 
 /-- The router, action by action (V4Router.sol `_handleAction`, at 4d85e047 :31-79, and the same branches at 3231810e and 545a5d2a
 :34-82). Each entry names the struct or arguments it decodes, the effect or line it builds, and the value each field takes. An action byte
@@ -328,10 +336,10 @@ def arg (k : Nat) : Src := .value [.at k]
 def hop (d : Periphery) (k : Nat) : Src := .value [.at structArg, .at (shifted d pathHopAt pathPos), .each, .at k]
 
 /-- What every swap adds: minHopPriceX36, which the describer takes out at `hopAt`, left unshown as its default, and the effect's
-`outputFills`, which the describer sets to the periphery's. -/
-def swapExtras (d : Periphery) (hopAt : Nat) : List (String × Src) :=
+`fills`, which the describer sets to `!exactIn && periphery.outputFills`. -/
+def swapExtras (d : Periphery) (hopAt : Nat) (exactIn : Bool) : List (String × Src) :=
   (if modelHopPrices d then [("hop price default", .value [.at structArg, .at hopAt])] else []) ++
-    [("outputFills", .flag (modelOutputFills d))]
+    [("fills", .flag (!exactIn && modelOutputFills d))]
 
 /-- The uses of `singlePool`: the pool key, the direction and the two amounts, and the exemptions of the tick spacing and the hook data. -/
 def singleUses (d : Periphery) (exactIn : Bool) : List (String × Src) :=
@@ -343,7 +351,7 @@ def singleUses (d : Periphery) (exactIn : Bool) : List (String × Src) :=
    ("limit", v0 d singleHopAt [limitPos]),
    ("exactIn", .flag exactIn),
    ("tick spacing exempt", v0 d singleHopAt [poolKeyPos, poolKeyIdx "tickSpacing"]),
-   ("hook data exempt", v0 d singleHopAt [hookDataPos])] ++ swapExtras d singleHopAt
+   ("hook data exempt", v0 d singleHopAt [hookDataPos])] ++ swapExtras d singleHopAt exactIn
 
 /-- The uses of `path`: its first currency, the currency, fee and hook of each hop, its direction and its two amounts, and the
 exemptions of each hop's tick spacing and hook data. -/
@@ -353,7 +361,7 @@ def pathUses (d : Periphery) (exactIn : Bool) : List (String × Src) :=
    ("pools.hops[].currency", hop d pkCurrencyPos), ("pools.hops[].fee", hop d pkFeePos), ("pools.hops[].hook", hop d pkHooksPos),
    ("pools.exactIn", .flag exactIn),
    ("amount", v0 d pathHopAt [amountPos]), ("limit", v0 d pathHopAt [limitPos]), ("exactIn", .flag exactIn),
-   ("tick spacing exempt", hop d pkTickSpacingPos), ("hook data exempt", hop d pkHookDataPos)] ++ swapExtras d pathHopAt
+   ("tick spacing exempt", hop d pkTickSpacingPos), ("hook data exempt", hop d pkHookDataPos)] ++ swapExtras d pathHopAt exactIn
 
 /-- The uses of `settle`: its currency, amount and payer flag, and the exemption of the payer flag of a native coin. -/
 def settleUses : List (String × Src) :=
@@ -747,7 +755,7 @@ def effectHeader (e : Effect) : String :=
 
 def v4Swap : Effect :=
   ⟨"V4Swap", [("parts", "V4Parts"), ("pools", "V4Pools"), ("amount", "StepValue"), ("limit", "StepValue"), ("exactIn", "Boolean"),
-    ("outputFills", "Boolean")]⟩
+    ("fills", "Boolean")]⟩
 def v4Settle : Effect :=
   ⟨"V4Settle", [("parts", "V4Parts"), ("currency", "StepValue"), ("amount", "StepValue"), ("payer", "StepValue")]⟩
 def v4Take : Effect :=
@@ -789,18 +797,29 @@ def actionClassBlock : String := "\n".intercalate [
   "        val describe: (StepCall, V4Parts, List<StepValue>, Periphery) -> Step?,",
   "    )"]
 
-/-- The exact-output branch of `V4Swap.line`: it says "exactly" of the amount only when `outputFills` holds. -/
-def exactOutputBranch : String := "\n".intercalate [
+/-- The amounts of `V4Swap.line`: it says "exactly" or "all" of the amount only when `fills` holds, and "up to" otherwise. -/
+def amountBranches : String := "\n".intercalate [
+  "            if (exactIn) {",
+  "                if (amount.peekWord().signum() == 0) {",
+  "                    text(if (fills) \"all \" else \"up to all \")",
+  "                    shown(pools.tokenIn, Display.Symbol(c))",
+  "                    shown(amount, OWED_TO_ROUTER)",
+  "                } else {",
+  "                    text(if (fills) \"exactly \" else \"up to \")",
+  "                    shown(amount, amountIn)",
+  "                }",
+  "                text(\" for ≥ \")",
+  "                shown(limit, amountOut)",
   "            } else {",
   "                text(\"up to \")",
   "                shown(limit, amountIn)",
   "                text(\" for \")",
   "                if (amount.peekWord().signum() == 0) {",
-  "                    text(\"all \")",
+  "                    text(if (fills) \"all \" else \"up to all \")",
   "                    shown(pools.tokenOut, Display.Symbol(c))",
   "                    shown(amount, ROUTER_OWES)",
   "                } else {",
-  "                    text(if (outputFills) \"exactly \" else \"up to \")",
+  "                    text(if (fills) \"exactly \" else \"up to \")",
   "                    shown(amount, amountOut)",
   "                }",
   "            }"]
@@ -833,7 +852,7 @@ def singlePoolBlock : String := "\n".intercalate [
   "        }",
   "        tickSpacing.exempt(tickSpacingExemption())",
   s!"        s[{hookDataPos}].exempt(hookDataExemption())",
-  s!"        return c.apply(RouterEffect.V4Swap(parts, V4Pools.OnePool(currency0, currency1, fee, hook, zeroForOne = s[{zeroForOnePos}]), s[{amountPos}], s[{limitPos}], exactIn, periphery.outputFills))",
+  s!"        return c.apply(RouterEffect.V4Swap(parts, V4Pools.OnePool(currency0, currency1, fee, hook, zeroForOne = s[{zeroForOnePos}]), s[{amountPos}], s[{limitPos}], exactIn, fills = !exactIn && periphery.outputFills))",
   "    }"]
 
 def pathBlock : String := "\n".intercalate [
@@ -853,7 +872,7 @@ def pathBlock : String := "\n".intercalate [
   s!"            hop[{pkHookDataPos}].exempt(hookDataExemption())",
   "        }",
   s!"        val pools = V4Pools.Path(s[{currencyPos}], hops.map \{ V4Hop(currency = it[{pkCurrencyPos}], fee = it[{pkFeePos}], hook = it[{pkHooksPos}]) }, exactIn)",
-  s!"        return c.apply(RouterEffect.V4Swap(parts, pools, s[{amountPos}], s[{limitPos}], exactIn, periphery.outputFills))",
+  s!"        return c.apply(RouterEffect.V4Swap(parts, pools, s[{amountPos}], s[{limitPos}], exactIn, fills = !exactIn && periphery.outputFills))",
   "    }"]
 
 def settleBlock : String := "\n".intercalate [
@@ -941,7 +960,7 @@ def transcribed : List (String × String) :=
    (kt, takeLine), (kt, takeAllBlock), (kt, takePortionBlock),
    (effects, effectHeader v4Swap), (effects, effectHeader v4Settle), (effects, effectHeader v4Take),
    (effects, effectHeader v4TakePortion), (effects, onePoolHeader), (effects, pathHeader), (effects, v4HopHeader),
-   (effects, v4PartsHeader), (effects, exactOutputBranch), (ledger, noHopPriceHolds)]
+   (effects, v4PartsHeader), (effects, amountBranches), (ledger, noHopPriceHolds)]
 
 /- Fails the check unless each Kotlin block rendered from the model above occurs exactly once outside comments, whole, as `pinCheck`
 requires. A change to any of it must change the model here, and then the theorem must still go through. -/
