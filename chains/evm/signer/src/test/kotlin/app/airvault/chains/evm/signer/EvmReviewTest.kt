@@ -1369,6 +1369,25 @@ class EvmReviewTest {
     }
 
     @Test
+    fun aV3SwapAcrossTwoPoolsCautionsWhatMayStayInTheRouterAndIsNoDanger() {
+        val registry = REGISTRY.withWhitelist(listOf(urEntry()))
+        fun review(input: ByteArray) = reviewOf(txParsed(UR_V2_TX, urExecute(byteArrayOf(0x00), listOf(input))), builder(registry))
+        val twoPools = listOf(WETH_ADDRESS, USDC_LOWER, DAI_ADDRESS)
+
+        // The middle token, USDC, is the first pool's output and the second pool's input, so part of it may stay in the router (#2405).
+        listOf(urSwapInput(SENDER, payerIsUser = true, route = twoPools), urSwapInput(SENDER, route = twoPools)).forEach { input ->
+            val review = review(input)
+            assertTrue(review.warnings.none { it.level == Danger.DANGER }, "${review.warnings}")
+            review.warnings.single { it.code == "evm.router-may-stay" }.let {
+                assertEquals(Danger.CAUTION, it.level)
+                assertEquals(null, it.acknowledge)
+            }
+        }
+        // One pool has no middle token, so its review says nothing about the router's part that may stay.
+        assertTrue(review(urSwapInput(SENDER, payerIsUser = true)).warnings.none { it.code == "evm.router-may-stay" })
+    }
+
+    @Test
     fun aV4SwapPaidFromTheRouterInTheNativeCoinCautionsWhatMayStayAndOnlyASureLeftoverIsADanger() {
         // The real swap of 0.2985 ETH (V4SwapStepsTest): with exactly that sent, the pool may fill it in part (#2407).
         val ethIn = BigInteger("2985").multiply(BigInteger.TEN.pow(14))
@@ -1742,6 +1761,7 @@ private fun unshownRowsOf(review: Review): List<String> = review.warnings.map { 
 private const val UR_MSG_SENDER = "0x0000000000000000000000000000000000000001"
 private const val UR_ADDRESS_THIS = "0x0000000000000000000000000000000000000002"
 private const val WETH_ADDRESS = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"
+private const val DAI_ADDRESS = "0x6b175474e89094c44da98b954eedeac495271d0f"
 private const val ACK_STEP_PAYEE = "I understand this call pays an account other than mine."
 private const val ACK_ROUTER_LEFTOVER = "I understand this call leaves ETH or tokens in the router, where anyone can take them."
 
@@ -1773,9 +1793,16 @@ private fun urExecute(commands: ByteArray, inputs: List<ByteArray>): ByteArray {
 /** WRAP_ETH of 1 ETH to [recipient]. */
 private fun urWrapInput(recipient: String): ByteArray = word(BigInteger(recipient.removePrefix("0x"), 16)) + word(ONE_ETH)
 
-/** V3_SWAP_EXACT_IN of 1 WETH for at least 3,000 USDC through the 0.05% pool, with the output sent to [recipient]. */
-private fun urSwapInput(recipient: String, payerIsUser: Boolean = false): ByteArray {
-    val path = Numeric.hexStringToByteArray(WETH_ADDRESS) + byteArrayOf(0, 1, 0xf4.toByte()) + Numeric.hexStringToByteArray(USDC_LOWER)
+/**
+ * V3_SWAP_EXACT_IN of 1 WETH for at least 3,000 USDC through the 0.05% pool, or through each pool of [route] (its tokens in trade order),
+ * with the output sent to [recipient].
+ */
+private fun urSwapInput(
+    recipient: String,
+    payerIsUser: Boolean = false,
+    route: List<String> = listOf(WETH_ADDRESS, USDC_LOWER),
+): ByteArray {
+    val path = route.map { Numeric.hexStringToByteArray(it) }.reduce { a, b -> a + byteArrayOf(0, 1, 0xf4.toByte()) + b }
     val padded = path + ByteArray((32 - path.size % 32) % 32)
     return word(BigInteger(recipient.removePrefix("0x"), 16)) + word(ONE_ETH) + word(BigInteger.valueOf(3_000_000_000)) +
         word(BigInteger.valueOf(5 * 32)) + word(if (payerIsUser) BigInteger.ONE else BigInteger.ZERO) +

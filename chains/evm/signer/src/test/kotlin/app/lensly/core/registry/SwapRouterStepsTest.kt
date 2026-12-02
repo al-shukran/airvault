@@ -197,6 +197,41 @@ class SwapRouterStepsTest {
     }
 
     @Test
+    fun anExactInputAcrossTwoPoolsMayLeaveItsMiddleTokenInTheRouterThatThePoolMayNotTake() {
+        // The middle token, WETH, is the first pool's output and the second pool's input: the router keeps it, and the second pool may take
+        // less of it (#2405). The output goes to the signer, so nothing is surely left.
+        val twoPools = assertNotNull(stepsOf(StepVectors.SWAP_ROUTER_EXACT_INPUT, EXACT_INPUT, EXACT_INPUT_SIG, PATH_PARAMS, SENDER_TWO_POOLS))
+        assertTrue(twoPools.mayStayInRouter)
+        assertFalse(twoPools.leavesInRouter)
+        // One pool has no middle token, and an exact output pays pool to pool, so neither is changed.
+        val onePool = assertNotNull(
+            stepsOf(StepVectors.SWAP_ROUTER_EXACT_INPUT_SINGLE, EXACT_INPUT_SINGLE, EXACT_INPUT_SINGLE_SIG, SINGLE_PARAMS, SENDER_EXACT_INPUT_SINGLE),
+        )
+        assertFalse(onePool.mayStayInRouter)
+        assertFalse(onePool.leavesInRouter)
+        val exactOut = assertNotNull(stepsOf(StepVectors.SWAP_ROUTER_EXACT_OUTPUT, EXACT_OUTPUT, EXACT_OUTPUT_SIG, PATH_PARAMS, SENDER_TWO_POOLS))
+        assertFalse(exactOut.mayStayInRouter)
+        assertFalse(exactOut.leavesInRouter)
+    }
+
+    @Test
+    fun aWethMiddleTokenMayStayWithNoEthButIsASureLeftoverWhenTheRouterHoldsEth() {
+        val dai = "0x6b175474e89094c44da98b954eedeac495271d0f"
+        val viaWeth = exactInputItem(BigInteger.valueOf(93_600_000), USDC, WETH, dai)
+
+        // With no ETH in the router, the first pool pays its WETH to the router and the second pool takes up to all of it, so part may stay (#2405).
+        multicallWith(BigInteger.ZERO, viaWeth).let {
+            assertTrue(it.mayStayInRouter)
+            assertFalse(it.leavesInRouter)
+        }
+        // With ETH held, WRAP_ETH strands the WETH for this hop, so the WETH is a sure leftover (DANGER), not a caution (#2405).
+        multicallWith(oneEth, viaWeth, refundEth).let {
+            assertTrue(it.leavesInRouter)
+            assertFalse(it.mayStayInRouter)
+        }
+    }
+
+    @Test
     fun aMulticallOfASwapThatKeepsItsWethInTheRouterAndAnUnwrapNamesEachCall() {
         // Transaction 0x0188e534: an exactInputSingle that keeps its output in the router, then unwrapWETH9 to the sender.
         val steps = assertNotNull(

@@ -256,6 +256,18 @@ internal class StepCall private constructor(
     }
 
     /**
+     * A multi-hop exact input, paid by the router or the signer: each middle token is the output of one pool and the input of the next, so the
+     * router keeps it of an amount that is not known, and the next pool takes up to all of it. What that pool does not take may stay in the
+     * router (#2405).
+     */
+    private fun middleTokensMayStay(route: Route) {
+        for (token in route.tokens.drop(1).dropLast(1)) {
+            router.append(RouterOp.KEEP_UNKNOWN, token)
+            router.append(RouterOp.TAKE_UP_TO_ALL, token)
+        }
+    }
+
+    /**
      * A swap pays WETH from the router: when the router holds ETH, pay() wraps some of that ETH instead, how much is not known, and leaves
      * the WETH where it is. [strands] says the router holds WETH from an earlier hop, which is not known to be held otherwise. Returns
      * whether the router holds ETH, so the swap is read this way.
@@ -296,6 +308,8 @@ internal class StepCall private constructor(
                     spendUnknownFromRouter(NATIVE_COIN)
                 }
             }
+            if (effect.exactIn) middleTokensMayStay(effect.route)
+            // Before the WETH hop below, which reads a WETH middle token as surely kept when the router holds ETH to wrap (#2405).
             // The same for a WETH hop between two pools of an exact input: its WETH is left in the router when ETH is wrapped for the next
             // pool instead. An exact output pays pool to pool, so its hops never pass through the router.
             if (effect.exactIn && WETH_MAINNET in effect.route.tokens.drop(1).dropLast(1)) wrapEthInstead(WETH_MAINNET, strands = true)
@@ -336,6 +350,7 @@ internal class StepCall private constructor(
             // The router swaps with the widest price limit (V3SwapRouter.sol:150, V1.2 :155), so the pool may take less than the amount and
             // leave the rest in the router (#2368).
             if (effect.exactIn && !effect.payerIsUser.peekBool()) spendUpTo(effect.tokenIn, effect.amount.peekWord())
+            if (effect.exactIn) middleTokensMayStay(effect.route)
             keepInRouter(effect.tokenOut, effect.recipient.peekAddress())
             effect.line(this)
         }

@@ -821,3 +821,18 @@ through. -/
     match pinCheck file within kotlin (← IO.FS.readFile file) with
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/SwapRouterSteps.lean proves."
+
+/-! ## The op a multi-hop Uniswap v3 exact input appends for its middle tokens, in StepCall.kt (#2405) -/
+
+def stepCallKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt"
+
+/-- The line of `StepCall.apply`'s SwapRouter02 branch that calls the helper for the middle tokens, after the tokenIn WETH block. -/
+def swapRouterMiddleCallOp : String :=
+  "}\n            if (effect.exactIn) middleTokensMayStay(effect.route)"
+
+/- Fails unless the snippet above occurs once outside comments, inside the declaration it names (`pinCheck`), so reverting the op choice
+fails this file. -/
+#eval show IO Unit from do
+  match pinCheck stepCallKt (some "is RouterEffect.SwapRouter02Swap -> {") swapRouterMiddleCallOp (← IO.FS.readFile stepCallKt) with
+  | .ok () => pure ()
+  | .error e => throw <| IO.userError s!"{e}\nwhich lean/SwapRouterSteps.lean proves."

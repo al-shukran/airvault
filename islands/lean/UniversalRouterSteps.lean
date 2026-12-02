@@ -1110,3 +1110,24 @@ through. -/
     match pinCheck file within kotlin (← IO.FS.readFile file) with
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/UniversalRouterSteps.lean proves."
+
+/-! ## The op a multi-hop Uniswap v3 exact input appends for each middle token, in StepCall.kt (#2405) -/
+
+def stepCallKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt"
+
+/-- The helper that makes that choice: each middle token is received (`KEEP_UNKNOWN`), and the next pool takes up to all of it
+(`TAKE_UP_TO_ALL`), so what that pool does not take may stay in the router. -/
+def middleTokensOp : String :=
+  "for (token in route.tokens.drop(1).dropLast(1)) {\n            router.append(RouterOp.KEEP_UNKNOWN, token)\n            router.append(RouterOp.TAKE_UP_TO_ALL, token)\n        }"
+
+/-- The line of `StepCall.apply`'s V3 swap branch that calls the helper, after the native input is spent. -/
+def urMiddleCallOp : String :=
+  "spendUpTo(effect.tokenIn, effect.amount.peekWord())\n            if (effect.exactIn) middleTokensMayStay(effect.route)"
+
+/- Fails unless each snippet above occurs once outside comments, inside the declaration it names (`pinCheck`), so reverting the op choice
+fails this file. -/
+#eval show IO Unit from do
+  for (head, snippet) in [("private fun middleTokensMayStay(route: Route) {", middleTokensOp), ("is RouterEffect.UniversalRouterV3Swap -> {", urMiddleCallOp)] do
+    match pinCheck stepCallKt (some head) snippet (← IO.FS.readFile stepCallKt) with
+    | .ok () => pure ()
+    | .error e => throw <| IO.userError s!"{e}\nwhich lean/UniversalRouterSteps.lean proves."
