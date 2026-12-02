@@ -30,8 +30,10 @@ internal sealed interface RouterEffect {
      */
 
     /**
-     * A SwapRouter02 Uniswap v3 swap through [path]: an exact input spends [amount] for at least [limit], and an exact output buys [amount]
-     * for at most [limit]. An exact input of zero spends the balance the router holds. The output goes to [recipient].
+     * A SwapRouter02 Uniswap v3 swap through [path]: an exact input spends up to [amount] for at least [limit], and an exact output buys
+     * [amount] for at most [limit]. An exact input of zero spends up to the balance the router holds. The router swaps with the widest
+     * price limit, and the pool stops there, so an exact input may spend less than its amount; an exact output reverts unless it buys
+     * all of [amount]. The output goes to [recipient].
      */
     class SwapRouter02Swap(
         val selector: StepValue?,
@@ -56,12 +58,13 @@ internal sealed interface RouterEffect {
             val amountOut = pool?.let { Display.Amount(c, it.tokenOut) } ?: Display.Amount(c, tokenOut)
             verb(selector, "Swap ")
             if (exactIn) {
+                // The widest price limit lets the pool stop short of the amount, so an exact input is "up to", never "exactly".
+                text("up to ")
                 if (allIn) {
                     shown(amount, ALL)
                     if (pool != null) shown(pool.tokenIn, Display.Symbol(c)) else text(c.symbolOf(tokenIn))
                     text(" the router holds")
                 } else {
-                    text("exactly ")
                     shown(amount, amountIn)
                 }
                 text(" for ≥ ")

@@ -106,7 +106,7 @@ class SwapRouterStepsTest {
             ),
         )
 
-        assertEquals(listOf("Swap exactly 93.6 USDT for ≥ 93.056291 USDC via Uniswap v3 (0.01%)"), steps.lines)
+        assertEquals(listOf("Swap up to 93.6 USDT for ≥ 93.056291 USDC via Uniswap v3 (0.01%)"), steps.lines)
         assertEquals(emptyList(), steps.warnings)
     }
 
@@ -129,6 +129,40 @@ class SwapRouterStepsTest {
         )
     }
 
+    /**
+     * #2375: the pool stops at the router's price limit, which is the widest, so it may take less than an exact input. An exact input says
+     * "up to" its amount, the whole balance the router holds included, and an exact output says "exactly" what it buys, because the router
+     * reverts unless it buys all of it.
+     */
+    @Test
+    fun anExactInputSaysUpToItsAmountAndAnExactOutputSaysExactly() {
+        fun line(selector: String, signature: String, amount: BigInteger, limit: BigInteger): String = assertNotNull(
+            CallSteps.describe(
+                STEP_REGISTRY,
+                1,
+                SWAP_ROUTER,
+                selector,
+                signature,
+                SENDER_EXACT_INPUT_SINGLE,
+                BigInteger.ZERO,
+                singlePoolArgs(USDT, USDC, BigInteger.valueOf(100), FLAG_SIGNER, amount, limit, BigInteger.ZERO),
+            ),
+        ).lines.single()
+
+        assertEquals(
+            "Swap up to 93.6 USDT for ≥ 93.056291 USDC via Uniswap v3 (0.01%)",
+            line(EXACT_INPUT_SINGLE, EXACT_INPUT_SINGLE_SIG, BigInteger.valueOf(93_600_000), BigInteger.valueOf(93_056_291)),
+        )
+        assertEquals(
+            "Swap up to all USDT the router holds for ≥ 93.056291 USDC via Uniswap v3 (0.01%)",
+            line(EXACT_INPUT_SINGLE, EXACT_INPUT_SINGLE_SIG, BigInteger.ZERO, BigInteger.valueOf(93_056_291)),
+        )
+        assertEquals(
+            "Swap up to 93.6 USDT for exactly 93.056291 USDC via Uniswap v3 (0.01%)",
+            line(EXACT_OUTPUT_SINGLE, EXACT_OUTPUT_SINGLE_SIG, BigInteger.valueOf(93_056_291), BigInteger.valueOf(93_600_000)),
+        )
+    }
+
     @Test
     fun anExactInputAcrossTwoPoolsNamesEachPoolsFee() {
         // Transaction 0xdf441b7a: 50 USDT through WETH to 0x8CD4 1041 … BE8a ae7E, through the 0.01% pool and then the 1% pool.
@@ -138,7 +172,7 @@ class SwapRouterStepsTest {
 
         assertEquals(
             listOf(
-                "Swap exactly 50 USDT for ≥ 1356863935555867246592 base units of 0x8CD4 1041 5058 85EF 0aD3 8581 81D6 6f17 BE8a ae7E via Uniswap v3: " +
+                "Swap up to 50 USDT for ≥ 1356863935555867246592 base units of 0x8CD4 1041 5058 85EF 0aD3 8581 81D6 6f17 BE8a ae7E via Uniswap v3: " +
                     "USDT → WETH (0.01%), WETH → 0x8CD4 1041 5058 85EF 0aD3 8581 81D6 6f17 BE8a ae7E (1%)",
             ),
             steps.lines,
@@ -171,7 +205,7 @@ class SwapRouterStepsTest {
 
         assertEquals(
             listOf(
-                "Swap exactly 421723804899518709760 base units of 0xE7E7 E741 C23a 4767 831A 56A8 C99F 522c 5aC1 E7E7 for ≥ 0 WETH via Uniswap v3 (1%), kept in the router",
+                "Swap up to 421723804899518709760 base units of 0xE7E7 E741 C23a 4767 831A 56A8 C99F 522c 5aC1 E7E7 for ≥ 0 WETH via Uniswap v3 (1%), kept in the router",
                 "Unwrap all WETH the router holds → ETH for you",
             ),
             steps.lines,
@@ -310,11 +344,11 @@ class SwapRouterStepsTest {
         )
 
         assertEquals(
-            listOf("Swap exactly 93.6 USDT for ≥ 93.056291 USDC via Uniswap v3 (0.01%)"),
+            listOf("Swap up to 93.6 USDT for ≥ 93.056291 USDC via Uniswap v3 (0.01%)"),
             assertNotNull(steps(FLAG_SIGNER)).lines,
         )
         assertEquals(
-            listOf("Swap exactly 93.6 USDT for ≥ 93.056291 USDC via Uniswap v3 (0.01%), kept in the router"),
+            listOf("Swap up to 93.6 USDT for ≥ 93.056291 USDC via Uniswap v3 (0.01%), kept in the router"),
             assertNotNull(steps(FLAG_ROUTER)).lines,
         )
     }
