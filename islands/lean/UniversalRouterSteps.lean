@@ -1558,6 +1558,38 @@ theorem the_v2_swap_is_refused_where_its_payment_always_reverts (exactIn payerIs
       simp [specV2Pays, specAlreadyPaid, specAmountIn, specPayOrPermit2, specPay, h0, hb] at this ⊢
     all_goals first | exact Nat.not_lt.1 hb | simp [specPermit2Bits] at this
 
+/-! ## The batch of a call's commands: one step per command, paired with its input (#2537) -/
+
+/-- The steps `describe` makes of a call's commands and inputs once it has passed its count check: `none` (`Step.Unread`, where the
+router reverts) when the counts differ, and otherwise `Step.Batch.each(inputs)`, whose item `i` is `stepOf` of command `i` and input `i`
+(`parts[index]` and `input`; `Step.Batch.each` maps each index with its item, `values.mapIndexed(describe)`). A call of no commands
+returns a line instead (the `count == 0` branch), so an empty batch here is not a step `describe` returns. -/
+def batchSteps {I S : Type} (stepOf : Nat → I → S) (commands : List Nat) (inputs : List I) : Option (List S) :=
+  if commands.length = inputs.length then some ((commands.zip inputs).map fun p => stepOf p.1 p.2) else none
+
+/-- Equal counts give one step per command: the batch has as many items as the call has commands. -/
+theorem batchSteps_length {I S : Type} (stepOf : Nat → I → S) {commands : List Nat} {inputs : List I}
+    (h : commands.length = inputs.length) {items : List S} (hi : batchSteps stepOf commands inputs = some items) :
+    items.length = commands.length := by
+  simp only [batchSteps, h, ↓reduceIte, Option.some.injEq] at hi
+  subst hi
+  simp [h]
+
+/-- Item `i` of the batch is `stepOf` of command `i` and input `i`, at every index the call has a command for. -/
+theorem batchSteps_pairs_by_index {I S : Type} (stepOf : Nat → I → S) {commands : List Nat} {inputs : List I}
+    (h : commands.length = inputs.length) {items : List S} (hi : batchSteps stepOf commands inputs = some items)
+    {i : Nat} (hc : i < commands.length) (hn : i < inputs.length) :
+    items[i]? = some (stepOf commands[i] inputs[i]) := by
+  simp only [batchSteps, h, ↓reduceIte, Option.some.injEq] at hi
+  subst hi
+  have hz : i < (commands.zip inputs).length := by simpa [h] using hn
+  simp [List.getElem?_map, List.getElem?_eq_getElem hz]
+
+/-- Unequal counts give no batch: the router reverts, and the describer returns `Step.Unread`. -/
+theorem batchSteps_unread_when_counts_differ {I S : Type} (stepOf : Nat → I → S) {commands : List Nat} {inputs : List I}
+    (h : commands.length ≠ inputs.length) : batchSteps stepOf commands inputs = none := by
+  simp [batchSteps, h]
+
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
 -- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
 
@@ -2058,6 +2090,7 @@ def effects : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/re
 def ledgerKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepLedger.kt"
 def stepCallKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt"
 def swapRoutesKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/SwapRoutes.kt"
+def stepKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Step.kt"
 
 def describeHead : String := "    fun describe(call: StepCall, selector: String, signature: String): Step? {"
 def stepOfHead : String :=
@@ -2075,13 +2108,30 @@ def transcribed : List (String × Option String × String) :=
    (kt, some describeHead,
      "        val dialect = DEPLOYMENTS[call.chainId to call.contract] ?: return null\n" ++
      "        if (selector != EXECUTE_SELECTOR || signature != EXECUTE_SIGNATURE) return null\n" ++
-     "        call.exempt(2, DEADLINE_EXEMPTION)\n        val commands = call.arg(0)\n        val inputs = call.items(1)"),
-   -- #2310: the sent ETH enters the router log before the line of no commands, which the router runs without reverting.
-   (kt, some describeHead, "        call.keepSent()\n        if (count == 0) {\n"),
+     "        call.exempt(2, DEADLINE_EXEMPTION)\n        val commands = call.arg(0)\n        val inputs = call.items(1)\n" ++
+     "        val count = commands.peekBytes().size\n"),
+   -- #2537: the count check, the sent ETH (#2310) and the batch, whose item `index` is the step of command `index` on its input.
    (kt, some describeHead,
-     "            val command = parts[index].peekWord().toInt()\n            val type = commandType(parts[index], dialect.mask)\n" ++
+     "        if (count != inputs.size) {\n" ++
+     "            return Step.Unread(listOf(\"The router call has $count commands and ${inputs.size} inputs, so the router would revert\"))\n" ++
+     "        }\n" ++
+     "        // After the early return above, where the router reverts: the sent ETH enters the router log, also for a call of no commands,\n" ++
+     "        // which the router runs without reverting and so leaves the ETH in the router (#2310).\n" ++
+     "        call.keepSent()\n" ++
+     "        if (count == 0) {\n" ++
+     "            return line {\n" ++
+     "                shown(commands, NO_COMMANDS)\n" ++
+     "                text(\": the router does nothing\")\n" ++
+     "            }\n" ++
+     "        }\n" ++
+     "        // Each command is a part of its own, which the step of that command shows, so the steps show every byte of `commands`.\n" ++
+     "        val parts = commands.eachByte()\n" ++
+     "        return Step.Batch.each(inputs) { index, input ->\n" ++
+     "            val command = parts[index].peekWord().toInt()\n" ++
+     "            val type = commandType(parts[index], dialect.mask)\n" ++
      "            val step = stepOf(dialect, command and dialect.mask, type, input, call)\n" ++
-     "            if (command and ALLOW_REVERT_FLAG != 0 && failsWithoutRevert(dialect, command and dialect.mask)) noted(step) else step"),
+     "            if (command and ALLOW_REVERT_FLAG != 0 && failsWithoutRevert(dialect, command and dialect.mask)) noted(step) else step\n"),
+   (stepKt, none, "            fun each(values: List<StepValue>, describe: (Int, StepValue) -> Step): Batch = Batch(values.mapIndexed(describe))\n"),
    (kt, none, commandTypeText),
    (kt, none, mayFailText), (kt, some stepOfHead, knownText), (kt, some stepOfHead, fallbackText), (kt, none, decodeText),
    (kt, none, layoutText3 "V3_EXACT_IN" v3ExactIn), (kt, none, layoutText3 "V3_EXACT_OUT" v3ExactOut),
