@@ -1111,7 +1111,7 @@ through. -/
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/UniversalRouterSteps.lean proves."
 
-/-! ## The op a multi-hop Uniswap v3 exact input appends for each middle token, in StepCall.kt (#2405) -/
+/-! ## The op a multi-hop Uniswap v3 exact input appends for each middle token, in StepCall.kt (#2405, #2414) -/
 
 def stepCallKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt"
 

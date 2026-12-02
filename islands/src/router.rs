@@ -264,8 +264,8 @@ impl Table {
 
 /// The rule of one op on the entry of the token it names, for every op but WRAP_ETH (FS-660 1.3): the entry after the op, and whether the op
 /// overflows the ledger. Only an op that gives a token with no entry an entry needs a free slot (a KEEP of a non-zero amount,
-/// KEEP_UNKNOWN and MAY_KEEP), and `full` says there is none; an op that leaves such a token without an entry needs none. A sum must fit in 320 bits.
-/// None for a code the rule does not cover.
+/// KEEP_UNKNOWN and MAY_KEEP), and `full` says there is none; an op that leaves such a token without an entry needs none. A sum must fit in
+/// 320 bits. None for a code the rule does not cover.
 fn change(entry: Option<Held>, op: &Op, full: bool) -> Option<(Option<Held>, bool)> {
     let amount = op.amount;
     Some(match (op.kind, entry) {
