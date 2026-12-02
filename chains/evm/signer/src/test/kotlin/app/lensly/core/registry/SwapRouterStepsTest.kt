@@ -835,19 +835,18 @@ class SwapRouterStepsTest {
         assertTrue(multicallWith(oneEth, exactIn).leavesInRouter)
         assertFalse(multicallWith(oneEth, exactIn, refundEth).leavesInRouter)
         // The ETH sent is the amount swapped: nothing surely stays, but the pool may take less, and pay() wraps only what it takes, so the
-        // rest may stay (#2375) until a refund. When it is less than the amount the pool may still ask for no more than it, so the router
-        // may wrap all of it, and it only may stay (#2434).
+        // rest may stay (#2375) until a refund. When it is less than the amount the router does not wrap it on a full fill, so it stays:
+        // a part fill may still take it, so this warning is deliberate (#2434).
         assertFalse(multicallWith(fourTenthsEth, exactIn).leavesInRouter)
         assertTrue(multicallWith(fourTenthsEth, exactIn).mayStayInRouter)
         assertFalse(multicallWith(fourTenthsEth, exactIn, refundEth).mayStayInRouter)
         assertFalse(multicallWith(oneEth, exactIn).mayStayInRouter)
         val half = fourTenthsEth.divide(BigInteger.TWO)
-        assertFalse(multicallWith(half, exactIn).leavesInRouter)
-        assertTrue(multicallWith(half, exactIn).mayStayInRouter)
-        assertFalse(multicallWith(half, exactIn, refundEth).mayStayInRouter)
-        // The same for a second swap of more than the first surely left.
-        assertFalse(multicallWith(fourTenthsEth + half, exactIn, exactIn).leavesInRouter)
-        assertTrue(multicallWith(fourTenthsEth + half, exactIn, exactIn).mayStayInRouter)
+        assertTrue(multicallWith(half, exactIn).leavesInRouter)
+        assertFalse(multicallWith(half, exactIn, refundEth).leavesInRouter)
+        // The same for a second swap of more than the first leaves on a full fill.
+        assertTrue(multicallWith(fourTenthsEth + half, exactIn, exactIn).leavesInRouter)
+        assertFalse(multicallWith(fourTenthsEth + half, exactIn, exactIn, refundEth).leavesInRouter)
         // An exact output spends some of the ETH, how much is not known, so only a refund takes the rest out.
         val exactOut = wethSwapItem(EXACT_OUTPUT_SINGLE, fourTenthsEth)
         assertTrue(multicallWith(oneEth, exactOut).leavesInRouter)

@@ -36,7 +36,8 @@ pub const SPEND_UNKNOWN: u32 = 5;
 pub const WRAP_ETH: u32 = 6;
 /// The op that takes at most `amount` of `token` out of the router: a swap the pool may fill in part, so what the pool does not take may
 /// stay in the router. A swap paid in WETH spends the router's ETH this way, as the router wraps what the pool asks for, which may be less
-/// than `amount`, whenever it holds that much.
+/// than `amount`, whenever it holds that much. With `flag`, an entry known to hold less than `amount` is left as it is: when the pool takes
+/// the whole amount pay() cannot wrap, so all of it stays, and a part fill may take it. That is a deliberate over-warning (#2434).
 pub const SPEND_UP_TO: u32 = 7;
 /// The op that takes all of `token` out of the router but a part that may stay: a swap of all the router holds, which the pool may fill
 /// in part.
@@ -112,7 +113,8 @@ impl Amount {
     }
 }
 
-/// One op of a router log: its code, the token it names, its flag (used by [WRAP_ETH] only) and its amount (zero when it has none).
+/// One op of a router log: its code, the token it names, its flag (used by [WRAP_ETH] and [SPEND_UP_TO] only) and its amount (zero when it
+/// has none).
 #[derive(Clone, Copy, Debug)]
 pub struct Op {
     pub kind: u32,
@@ -281,6 +283,8 @@ fn change(entry: Option<Held>, op: &Op, full: bool) -> Option<(Option<Held>, boo
         (TAKE_ALL, _) => (None, false),
         (SPEND, Some(Held::Known(known))) => (spent(known, amount), false),
         // What may stay still may after a spend, and a swap the pool may fill in part leaves a part that may stay.
+        // A swap paid with the router's ETH, of more than the router is known to hold: on a full fill it all stays (deliberate over-warning).
+        (SPEND_UP_TO, Some(Held::Known(known) | Held::AtLeast(known))) if op.flag && !known.at_least(amount) => (entry, false),
         (SPEND | SPEND_UP_TO, Some(Held::AtLeast(known))) | (SPEND_UP_TO, Some(Held::Known(known))) => {
             (Some(Held::AtLeast(rest(known, amount))), false)
         }
@@ -506,6 +510,13 @@ mod tests {
         let twice = [op(KEEP, NATIVE, 5), op(SPEND_UP_TO, NATIVE, 3), op(SPEND_UP_TO, NATIVE, 4)];
         assert_eq!(report(NATIVE, &twice, NATIVE, amount(1)), PRESENT | MAY_STAY);
         assert_eq!(report(NATIVE, &[op(SPEND_UP_TO, NATIVE, 5)], NATIVE, amount(0)), 0);
+        // Flagged, a swap of more than the router is known to hold leaves the ETH shown, which all stays when the pool takes the whole
+        // amount: the deliberate over-warning. A swap of no more than it holds follows the same rule as unflagged.
+        let flagged = |spent: u64| Op { flag: true, ..op(SPEND_UP_TO, NATIVE, spent) };
+        assert_eq!(report(NATIVE, &[op(KEEP, NATIVE, 5), flagged(9)], NATIVE, amount(5)), PRESENT | KNOWN_AT_LEAST | LEFTOVER);
+        assert_eq!(report(NATIVE, &[op(KEEP, NATIVE, 5), flagged(5)], NATIVE, amount(0)), PRESENT | KNOWN_AT_LEAST | MAY_STAY);
+        assert_eq!(report(NATIVE, &[op(KEEP, NATIVE, 5), flagged(3), flagged(4)], NATIVE, amount(2)), PRESENT | KNOWN_AT_LEAST | LEFTOVER);
+        assert_eq!(report(NATIVE, &[flagged(5)], NATIVE, amount(0)), 0);
     }
 
     #[test]
@@ -691,6 +702,7 @@ mod proofs {
             (KEEP, _) => (a, zero, zero),
             (KEEP_UNKNOWN, _) => (zero, zero, shown(entry)),
             (TAKE_ALL | TAKE_UP_TO_ALL, _) => (zero, shown(entry), zero),
+            (SPEND_UP_TO, Some(Held::Known(k) | Held::AtLeast(k))) if op.flag && !k.at_least(a) => (zero, zero, zero),
             (SPEND | SPEND_UP_TO, Some(Held::Known(k) | Held::AtLeast(k))) => (zero, least(a, k), zero),
             (SPEND_UNKNOWN, Some(Held::Known(k) | Held::AtLeast(k))) => (zero, zero, k),
             _ => (zero, zero, zero),
@@ -717,6 +729,7 @@ mod proofs {
             (KEEP_UNKNOWN, _) => (Some(Held::Unknown), entry.is_none() && full),
             (TAKE_ALL, _) => (None, false),
             (SPEND, Some(Held::Known(k))) => (if a.at_least(k) { None } else { Some(Held::Known(k.minus(a))) }, false),
+            (SPEND_UP_TO, Some(Held::Known(k) | Held::AtLeast(k))) if op.flag && !k.at_least(a) => (entry, false),
             (SPEND | SPEND_UP_TO, Some(Held::AtLeast(k))) => (up_to(k), false),
             (SPEND_UP_TO, Some(Held::Known(k))) => (up_to(k), false),
             (TAKE_UP_TO_ALL, Some(_)) => (Some(Held::AtLeast(Amount::ZERO)), false),
@@ -781,12 +794,14 @@ mod proofs {
     #[kani::unwind(50)]
     fn a_swap_the_pool_may_fill_in_part_follows_its_rule() {
         let kind = if kani::any() { SPEND_UP_TO } else { TAKE_UP_TO_ALL };
-        check_single(any_entry(), &Op { kind, token: 0, flag: false, amount: any_uint256() }, kani::any());
+        check_single(any_entry(), &Op { kind, token: 0, flag: kani::any(), amount: any_uint256() }, kani::any());
     }
 
-    /// What SPEND_UP_TO shows as held is what is sure (FS-660 POST-5, #2434): for every amount `known` held, with or without a part that may
-    /// stay, every swap amount and every `asked` the pool may ask for (at most the amount, and at most what the router holds, or pay() takes
-    /// none of it), the entry after shows no more than stays, and for the most the pool may ask for, exactly what stays.
+    /// What SPEND_UP_TO shows as held is what is sure but in one case (FS-660 POST-5, #2434): for every amount `known` held, with or without
+    /// a part that may stay, every swap amount, flagged or not, and every `asked` the pool may ask for (at most the amount, and at most what
+    /// the router holds, or pay() takes none of it), the entry after shows no more than stays, and for the most the pool may ask for,
+    /// exactly what stays. The one case is the deliberate over-warning: flagged, with less held than the amount, the entry is left as it is,
+    /// which is what stays when the pool asks for the whole amount (pay() cannot wrap it), though a part fill may take it.
     #[kani::proof]
     #[kani::unwind(50)]
     fn a_spend_up_to_shows_what_surely_stays() {
@@ -795,11 +810,16 @@ mod proofs {
         let asked = any_amount();
         kani::assume(amount.at_least(asked) && known.at_least(asked));
         let entry = if kani::any() { Held::Known(known) } else { Held::AtLeast(known) };
-        let (after, _) = change(Some(entry), &Op { kind: SPEND_UP_TO, token: 0, flag: false, amount }, kani::any()).unwrap();
+        let flag: bool = kani::any();
+        let (after, _) = change(Some(entry), &Op { kind: SPEND_UP_TO, token: 0, flag, amount }, kani::any()).unwrap();
         assert!(after.is_some());
-        assert!(known.minus(asked).at_least(shown(after)));
-        if asked == least(amount, known) {
-            assert_eq!(shown(after), known.minus(asked));
+        if flag && !known.at_least(amount) {
+            assert_eq!(after, Some(entry));
+        } else {
+            assert!(known.minus(asked).at_least(shown(after)));
+            if asked == least(amount, known) {
+                assert_eq!(shown(after), known.minus(asked));
+            }
         }
     }
 
@@ -812,7 +832,7 @@ mod proofs {
     fn a_part_that_may_stay_is_never_a_sure_leftover() {
         let kind = if kani::any() { SPEND_UP_TO } else { TAKE_UP_TO_ALL };
         let entry = any_entry();
-        let (after, overflow) = change(entry, &Op { kind, token: 0, flag: false, amount: any_uint256() }, kani::any()).unwrap();
+        let (after, overflow) = change(entry, &Op { kind, token: 0, flag: kani::any(), amount: any_uint256() }, kani::any()).unwrap();
         assert!(!overflow);
         assert_eq!(after.is_some(), entry.is_some());
         if after.is_some_and(Held::surely_held) {
@@ -1443,7 +1463,7 @@ mod proofs {
             6 => TAKE_UP_TO_ALL,
             _ => MAY_KEEP,
         };
-        Op { kind, token: kani::any(), flag: false, amount: any_uint256() }
+        Op { kind, token: kani::any(), flag: kani::any(), amount: any_uint256() }
     }
 
     /// The frame of `apply` for one op of a single token (the induction step of FS-660 POST-6): the op changes at most the slot that holds

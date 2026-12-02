@@ -295,8 +295,9 @@ internal class StepCall private constructor(
          * 1. An exact input of zero spends all the router holds, up to all of it: it swaps with the widest price limit (:96-98), so the pool
          *    may take less than the amount and leave the rest in the router (#2375). When `wrapped`, pay() wraps the router's ETH instead, so
          *    the WETH stays in the router.
-         * 2. When `wrapped`, an exact input of a stated amount spends up to that much ETH, as the pool may ask for less, so the router may
-         *    wrap even when it holds less than the amount (#2434).
+         * 2. When `wrapped`, an exact input of a stated amount spends up to that much ETH, as the pool may ask for less. Flagged: when the
+         *    router is known to hold less than the amount, the ETH stays shown, as it all stays when the pool takes the whole amount, a
+         *    deliberate over-warning, since a part fill may take it (#2434).
          * 3. When `wrapped`, an exact output spends some of the ETH, how much is not known.
          * 4. Each middle token of an exact input may stay in part (#2405), before the WETH hop of 5, which reads a WETH middle token as
          *    surely kept when the router holds ETH to wrap (#2414).
@@ -307,7 +308,7 @@ internal class StepCall private constructor(
             val wrapped = effect.tokenIn == WETH_MAINNET && mayHoldEth()
             when {
                 effect.allIn -> if (wrapped) wrapEthInstead(effect.tokenIn, strands = false) else router.append(RouterOp.TAKE_UP_TO_ALL, effect.tokenIn)
-                wrapped && effect.exactIn -> router.append(RouterOp.SPEND_UP_TO, NATIVE_COIN, amount = effect.amount.peekWord())
+                wrapped && effect.exactIn -> router.append(RouterOp.SPEND_UP_TO, NATIVE_COIN, flag = true, amount = effect.amount.peekWord())
                 wrapped -> spendUnknownFromRouter(NATIVE_COIN)
             }
             if (effect.exactIn) middleTokensMayStay(effect.route)
@@ -641,7 +642,7 @@ internal enum class RouterOp(val code: Int) {
 
     /**
      * Takes at most an amount of the token out of the router: a swap the pool may fill in part, so what it does not take may stay. A swap
-     * paid in WETH spends the router's ETH this way.
+     * paid in WETH spends the router's ETH this way, flagged: an amount known to be less than the swap's stays shown (#2434).
      */
     SPEND_UP_TO(7),
 

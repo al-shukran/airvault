@@ -136,8 +136,9 @@ class RouterLedgerDifferentialTest {
                 reference.emptyRouterOf(token)
             }
             7 -> {
-                log.append(RouterOp.SPEND_UP_TO, token, amount = amount)
-                reference.spendUpTo(token, amount)
+                val overWarns = random.nextBoolean()
+                log.append(RouterOp.SPEND_UP_TO, token, flag = overWarns, amount = amount)
+                reference.spendUpTo(token, amount, overWarns)
             }
             8 -> {
                 log.append(RouterOp.TAKE_UP_TO_ALL, token)
@@ -245,8 +246,10 @@ class RouterLedgerDifferentialTest {
             if (amount < known) held[token] = known - amount else if (token in mayStay) held[token] = BigInteger.ZERO else held -= token
         }
 
-        fun spendUpTo(token: String, amount: BigInteger) {
+        fun spendUpTo(token: String, amount: BigInteger, overWarns: Boolean) {
             val known = held[token] ?: return
+            // Flagged, less than the amount stays as it is: all of it stays when the pool takes the whole amount (#2434).
+            if (overWarns && known < amount) return
             held[token] = (known - amount).max(BigInteger.ZERO)
             mayStay += token
         }
