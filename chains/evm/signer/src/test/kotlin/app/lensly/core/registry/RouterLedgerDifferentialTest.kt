@@ -5,6 +5,7 @@ import app.airvault.core.islands.RouterReport
 import java.io.ByteArrayOutputStream
 import java.math.BigInteger
 import kotlin.random.Random
+import kotlin.random.asJavaRandom
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -148,6 +149,12 @@ class RouterLedgerDifferentialTest {
                 log.append(RouterOp.MAY_KEEP, token)
                 reference.mayKeep(token)
             }
+            10 -> {
+                // StepCall appends a portion below the whole as PAY_PORTION, and the whole as TAKE_ALL (#2459).
+                val portion = randomPortion(random)
+                log.append(RouterOp.PAY_PORTION, token, amount = portion)
+                reference.payPortion(token, portion)
+            }
             else -> {
                 // The wrap names a token other than the native coin it wraps. It reads whether the router holds ETH before it appends.
                 val wrapped = tokens.drop(1).random(random)
@@ -176,6 +183,15 @@ class RouterLedgerDifferentialTest {
     private fun read(report: RouterReport, where: String): RouterReport.Read {
         assertTrue(report is RouterReport.Read, "$where: refused log $report")
         return report
+    }
+
+    /** A portion below the whole, in parts of [PORTION_WHOLE]: none, one, half, all but one part, or any. */
+    private fun randomPortion(random: Random): BigInteger = when (random.nextInt(5)) {
+        0 -> BigInteger.ZERO
+        1 -> BigInteger.ONE
+        2 -> PORTION_WHOLE.shiftRight(1)
+        3 -> PORTION_WHOLE - BigInteger.ONE
+        else -> BigInteger(64, random.asJavaRandom()).mod(PORTION_WHOLE)
     }
 
     private fun randomAmount(random: Random): BigInteger = when (random.nextInt(5)) {
@@ -265,6 +281,12 @@ class RouterLedgerDifferentialTest {
             if (held[token] != null) mayStay += token
         }
 
+        /** The router pays [portion] parts in [PORTION_WHOLE] of the known amount, rounded down, and keeps the rest (#2459). */
+        fun payPortion(token: String, portion: BigInteger) {
+            val known = held[token] ?: return
+            spendFromRouter(token, known * portion / PORTION_WHOLE)
+        }
+
         fun spendUnknownFromRouter(token: String) {
             if (held.containsKey(token) && !onlyMay(token)) unknown(token)
         }
@@ -310,7 +332,7 @@ class RouterLedgerDifferentialTest {
 
     private companion object {
         /** The number of router methods [act] chooses between. */
-        const val ACTIONS = 11
+        const val ACTIONS = 12
 
         val MAX_UINT256: BigInteger = BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE)
     }

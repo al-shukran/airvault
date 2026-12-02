@@ -2090,3 +2090,85 @@ fails this file. -/
     match pinCheck stepCallKt (some head) snippet (← IO.FS.readFile stepCallKt) with
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/UniversalRouterSteps.lean proves."
+
+/-! ## What PAY_PORTION and PAY_PORTION_FULL_PRECISION append to the router log, in StepCall.kt (#2459) -/
+
+/-- The two portion commands. The router pays `balance * value / whole` of the token it holds, rounded down, on a run that does not
+revert: the whole is 10,000 bips for PAY_PORTION (V1.2 Payments.sol :63 and :67, `(balance * bips) / FEE_BIPS_BASE`; V2 :41-51 and
+2.1.x :42-52 through v4-periphery `src/libraries/BipsLibrary.sol` `calculatePortion`, `(amount * bips) / BPS_DENOMINATOR`, the same at
+4d85e047, 3231810e and 545a5d2a) and 10^18 for PAY_PORTION_FULL_PRECISION (2.1.x Payments.sol :62 and :66,
+`balance * portion / 1e18`). -/
+inductive PortionCommand where
+  | bips
+  | full
+
+/-- The router's whole for each command, which pays all it holds. -/
+def PortionCommand.specWhole : PortionCommand → Nat
+  | .bips => specBps
+  | .full => specPortionWhole
+
+/-- What the router pays of `balance` for the command's `value`, on a run that does not revert (`value` at most the whole). -/
+def PortionCommand.specPays (c : PortionCommand) (balance value : Nat) : Nat := balance * value / c.specWhole
+
+/-- The parts of `PORTION_WHOLE` that `StepCall.apply` passes `payPortion` for one unit of the command's value. -/
+def PortionCommand.scale : PortionCommand → Nat
+  | .bips => portionWhole / bps
+  | .full => 1
+
+/-- The Kotlin argument that carries those parts: the decoded value, times the scale. -/
+def PortionCommand.kotlin : PortionCommand → String
+  | .bips => "effect.bips.peekWord() * (PORTION_WHOLE / BPS_DENOMINATOR)"
+  | .full => "effect.portion.peekWord()"
+
+/-- The code of the router ledger's PAY_PORTION, in `RouterOp` and in `islands/src/router.rs`. -/
+def payPortionOpCode : Nat := 10
+
+/-- What the ledger's PAY_PORTION of `parts` takes out of a known amount `known` (`portion_of` of `islands/src/router.rs`, which
+lean/RouterPortion.lean proves exact at every width and Kani proves `change` applies, so a known amount keeps exactly the rest). -/
+def opPays (known parts : Nat) : Nat := known * parts / portionWhole
+
+/-- The ledger's PAY_PORTION takes out exactly what the router pays, for every balance and every value of either command; the whole,
+and only the whole or more (which reverts), is at least `PORTION_WHOLE` parts, which `payPortion` appends as a TAKE_ALL, as the router
+then pays all it holds. -/
+theorem the_portion_op_takes_out_what_the_router_pays : ∀ (c : PortionCommand) (balance value : Nat),
+    opPays balance (value * c.scale) = c.specPays balance value ∧ (value * c.scale ≥ portionWhole ↔ value ≥ c.specWhole) ∧
+      c.specPays balance c.specWhole = balance := by
+  intro c balance value
+  have hscale : portionWhole / bps = 10 ^ 14 := by decide
+  cases c
+  · simp only [opPays, PortionCommand.specPays, PortionCommand.scale, PortionCommand.specWhole, hscale]
+    have hw : portionWhole = specBps * 10 ^ 14 := by decide
+    have hb : 0 < specBps := by decide
+    refine ⟨?_, ?_, Nat.mul_div_cancel balance hb⟩
+    · rw [← Nat.mul_assoc, hw, Nat.mul_div_mul_right _ _ (by decide)]
+    · rw [hw]
+      exact ⟨fun h => Nat.le_of_mul_le_mul_right h (by decide), fun h => Nat.mul_le_mul_right _ h⟩
+  · simp only [opPays, PortionCommand.specPays, PortionCommand.scale, PortionCommand.specWhole, Nat.mul_one]
+    have hw : portionWhole = specPortionWhole := by decide
+    have hb : 0 < specPortionWhole := by decide
+    exact ⟨by rw [hw], by rw [hw], Nat.mul_div_cancel balance hb⟩
+
+/-- The Kotlin the theorem above is about: each branch passes its command's parts to `payPortion`, which appends a TAKE_ALL from
+`PORTION_WHOLE` parts, nothing when the router pays itself, and PAY_PORTION otherwise; and the op's code in `RouterOp` and in
+`islands/src/router.rs`. -/
+def portionPins : List (String × Option String × String) :=
+  [PortionCommand.bips, PortionCommand.full].map (fun c =>
+    (stepCallKt,
+     some (match c with
+       | .bips => "        is RouterEffect.UniversalRouterPayPortion -> {"
+       | .full => "        is RouterEffect.UniversalRouterPayPortionFullPrecision -> {"),
+     s!"            payPortion(effect.token.peekAddress(), effect.recipient.peekAddress(), {c.kotlin})\n            effect.line(this)\n")) ++
+  [(stepCallKt, none,
+     "    private fun payPortion(token: String, recipient: String, portion: BigInteger) {\n" ++
+     "        if (portion >= PORTION_WHOLE) takeFromRouter(token, recipient)\n" ++
+     "        else if (paid(recipient) != ADDRESS_THIS) router.append(RouterOp.PAY_PORTION, token, amount = portion)\n    }\n"),
+   (stepCallKt, some "internal enum class RouterOp(val code: Int) {", s!"    PAY_PORTION({payPortionOpCode}),\n"),
+   ("src/router.rs", none, s!"pub const PAY_PORTION: u32 = {payPortionOpCode};\n")]
+
+/- Fails unless each piece above occurs once outside comments, inside the declaration it names (`pinCheck`), so reverting either
+branch to master, or changing the op or its code on one side, fails this file. -/
+#eval show IO Unit from do
+  for (file, within, snippet) in portionPins do
+    match pinCheck file within snippet (← IO.FS.readFile file) with
+    | .ok () => pure ()
+    | .error e => throw <| IO.userError s!"{e}\nwhich lean/UniversalRouterSteps.lean proves."
