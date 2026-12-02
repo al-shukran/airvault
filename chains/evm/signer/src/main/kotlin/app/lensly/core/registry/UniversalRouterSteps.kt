@@ -36,6 +36,9 @@ internal object UniversalRouterSteps {
 
     /** The largest Permit2 amount, type(uint160).max, which Permit2 never spends down: an unlimited allowance. */
     private val MAX_UINT160: BigInteger = BigInteger.ONE.shiftLeft(160).subtract(BigInteger.ONE)
+
+    /** The first amount a v3 swap cannot pass to the pool: the router casts it to int256 with `toInt256`, which reverts at 2^255 or more. */
+    private val INT256_LIMIT: BigInteger = BigInteger.ONE.shiftLeft(255)
     private val DEADLINE_EXEMPTION = Exemption("Router deadline", "The router checks it before it runs the commands.")
     private val PERMIT_SIGNATURE_EXEMPTION = Exemption("Permit signature", "Permit2 checks it against the permit.")
     private val SIG_DEADLINE_EXEMPTION = Exemption("Permit signature deadline", "Permit2 checks it when the permit is used.")
@@ -238,6 +241,9 @@ internal object UniversalRouterSteps {
     private fun v3Swap(part: StepValue, input: StepValue, call: StepCall, exactIn: Boolean): Step? {
         val values = input.arguments(if (exactIn) V3_EXACT_IN else V3_EXACT_OUT) ?: return null
         if (v3Route(values[3].peekBytes()) == null) return null
+        // The pool reverts on an amount of 0, and the router's cast to int256 on 2^255 or more, but for an exact input of CONTRACT_BALANCE, which it swaps as its balance.
+        if (values[1].peekWord().signum() == 0) return reverts(part, "swaps an amount of 0")
+        if (values[1].peekWord() >= INT256_LIMIT && !(exactIn && values[1].peekWord() == CONTRACT_BALANCE)) return reverts(part, "swaps more than a Uniswap v3 pool can take")
         return call.apply(RouterEffect.UniversalRouterV3Swap(part, values[3], values[0], values[1], values[2], exactIn, values[4]))
     }
 
