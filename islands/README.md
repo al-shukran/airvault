@@ -75,7 +75,7 @@ The harnesses prove the following. For the Bitcoin fee (`fee.rs`): the bits equa
 Each harness reports VERIFIED. The proofs run in two tiers:
 
 - The pull request gate (`scripts/ci/run-step.sh kani`, when a file under `islands/` other than `islands/lean/` or a Markdown file changes) runs every harness except the ones listed in [`kani-nightly.txt`](kani-nightly.txt), in parallel.
-- The nightly workflow (`nightly.yml`, job `kani`) runs every harness, the listed ones included, with `cargo kani --output-format=terse -j`.
+- The nightly workflow (`nightly.yml`, job `kani`) runs the gate's harnesses, then the listed ones (`scripts/ci/run-step.sh kani-nightly`), `KANI_NIGHTLY_JOBS` at a time: running all of them at once starved the runner of memory (#2037).
 
 A harness goes in `kani-nightly.txt` when it takes longer than about 60 s on CI, one name per line, as `cargo kani list` prints it.
 
