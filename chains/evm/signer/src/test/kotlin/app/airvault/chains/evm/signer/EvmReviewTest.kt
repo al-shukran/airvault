@@ -1369,6 +1369,29 @@ class EvmReviewTest {
     }
 
     @Test
+    fun aV4SwapPaidFromTheRouterInTheNativeCoinCautionsWhatMayStayAndOnlyASureLeftoverIsADanger() {
+        // The real swap of 0.2985 ETH (V4SwapStepsTest): with exactly that sent, the pool may fill it in part (#2407).
+        val ethIn = BigInteger("2985").multiply(BigInteger.TEN.pow(14))
+        val registry = REGISTRY.withWhitelist(listOf(urEntry()))
+        fun review(value: BigInteger) = reviewOf(
+            txParsed(UR_V2_TX, Numeric.hexStringToByteArray(StepVectors.V4_SWAP_EXACT_IN_SINGLE_TAKE_ALL), value = value),
+            builder(registry),
+        )
+
+        val exact = review(ethIn)
+        assertTrue(exact.warnings.none { it.code == "evm.router-leftover" })
+        exact.warnings.single { it.code == "evm.router-may-stay" }.let {
+            assertEquals(Danger.CAUTION, it.level)
+            assertEquals(null, it.acknowledge)
+        }
+        // More than the swap takes stays in the router for sure: the DANGER, with its check to tick.
+        review(ethIn + BigInteger.ONE).warnings.single { it.code == "evm.router-leftover" }.let {
+            assertEquals(Danger.DANGER, it.level)
+            assertEquals(ACK_ROUTER_LEFTOVER, it.acknowledge)
+        }
+    }
+
+    @Test
     fun aRouterSwapToALookalikeOfTheSignerWarnsAndShowsTheRecipientAsAnAddressRow() {
         // SENDER is 0x3333...3333. The lookalike has the same first and last four hex characters, so its short form reads as the signer.
         val lookalike = "0x3333" + "0".repeat(32) + "3333"

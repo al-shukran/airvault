@@ -22,6 +22,8 @@ that choice equal to V4Router's own, for every action byte and every pinned v4-p
   byte i with params i, for each i in order, when the router runs at most `maxActions` (16) actions. When the router reverts because the
   two lists differ in length, or runs more actions, or the input does not decode, the describer reads nothing (null, shown as raw input).
   The pairing holds for lists of any length (`pairUp_pairs_by_index`, by induction), not by enumeration.
+- The op a v4 swap appends for its native input (`StepCall.apply`, #2407) is pinned to the Kotlin by the last `#eval`: `SPEND_UP_TO` for an
+  amount and `TAKE_UP_TO_ALL` for CONTRACT_BALANCE. It is a pin, not a proof: the island proves the ledger rule (POST-5 and POST-6).
 
 `spec` is a model of V4Router at Uniswap/v4-periphery 4d85e047e321d0c02134fec9044879c0cd00ea7d (Universal Router V2), 3231810e39b8c4d569b9d66907fa4ef8cd2cec22
 (2.1.1) and 545a5d2a87228167edde48f3b9eda122d1e3c4d6 (2.1.2): the action ids
@@ -967,5 +969,26 @@ requires. A change to any of it must change the model here, and then the theorem
 #eval show IO Unit from do
   for (file, kotlin) in transcribed do
     match pinCheck file none kotlin (← IO.FS.readFile file) with
+    | .ok () => pure ()
+    | .error e => throw <| IO.userError s!"{e}\nwhich lean/V4SwapSteps.lean proves."
+
+/-! ## The op a v4 swap appends for its native input, in StepCall.kt (#2407) -/
+
+def stepCallKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt"
+
+/-- The line of `StepCall.apply`'s V4 swap branch: a native input is paid from the router's ETH, and an exact input of an amount spends up
+to it (`SPEND_UP_TO`), since the pool may fill it in part. -/
+def v4NativeInputOp : String :=
+  "if (effect.exactIn && amount.signum() != 0) spendUpTo(NATIVE_COIN, amount) else spendUnknownFromRouter(NATIVE_COIN)"
+
+/-- The helper that makes that choice: an amount is `SPEND_UP_TO`, and all the router holds (CONTRACT_BALANCE) is `TAKE_UP_TO_ALL`. -/
+def spendUpToOp : String :=
+  "if (amount == CONTRACT_BALANCE) router.append(RouterOp.TAKE_UP_TO_ALL, token) else router.append(RouterOp.SPEND_UP_TO, token, amount = amount)"
+
+/- Fails unless each line above occurs once outside comments, inside the declaration it names (`pinCheck`), so reverting the op choice
+fails this file. -/
+#eval show IO Unit from do
+  for (head, snippet) in [("is RouterEffect.V4Swap -> {", v4NativeInputOp), ("private fun spendUpTo(token: String, amount: BigInteger) {", spendUpToOp)] do
+    match pinCheck stepCallKt (some head) snippet (← IO.FS.readFile stepCallKt) with
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/V4SwapSteps.lean proves."

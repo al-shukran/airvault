@@ -558,6 +558,9 @@ class V4SwapStepsTest {
         // The real swap of 0.2985 ETH, with exactly that sent, leaves nothing. More than that sent leaves the rest.
         assertFalse(assertNotNull(stepsOf(StepVectors.V4_SWAP_EXACT_IN_SINGLE_TAKE_ALL, signer, ethIn)).leavesInRouter)
         assertTrue(assertNotNull(stepsOf(StepVectors.V4_SWAP_EXACT_IN_SINGLE_TAKE_ALL, signer, ethIn + BigInteger.ONE)).leavesInRouter)
+        // The pool may fill that swap in part (#2407): with exactly that sent, what it does not take may stay, which is a caution and no leftover.
+        assertTrue(assertNotNull(stepsOf(StepVectors.V4_SWAP_EXACT_IN_SINGLE_TAKE_ALL, signer, ethIn)).mayStayInRouter)
+        assertFalse(assertNotNull(stepsOf(StepVectors.V4_SWAP_EXACT_IN_SINGLE_TAKE_ALL, signer, ethIn + BigInteger.ONE)).mayStayInRouter)
     }
 
     @Test
