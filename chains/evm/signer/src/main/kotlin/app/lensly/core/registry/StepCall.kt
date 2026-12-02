@@ -232,6 +232,15 @@ internal class StepCall private constructor(
         if (amount == null) emptyRouterOf(token) else spendFromRouter(token, amount)
     }
 
+    /**
+     * A step that pays [portion] parts in [PORTION_WHOLE] of all the [token] the router holds, rounded down, to [recipient]: the whole, or
+     * more, which reverts, takes all of it out, and the router itself keeps it. A known amount loses exactly what is paid of it (#2459).
+     */
+    private fun payPortion(token: String, recipient: String, portion: BigInteger) {
+        if (portion >= PORTION_WHOLE) takeFromRouter(token, recipient)
+        else if (paid(recipient) != ADDRESS_THIS) router.append(RouterOp.PAY_PORTION, token, amount = portion)
+    }
+
     /** A step that spends or unwraps all [token] the router holds, so none is left. */
     private fun emptyRouterOf(token: String) {
         router.append(RouterOp.TAKE_ALL, token)
@@ -404,18 +413,19 @@ internal class StepCall private constructor(
         }
         /**
          * universal-router contracts/base/Dispatcher.sol:139-149 (V1.2 :114-124, 2.1.1 :151-161); contracts/modules/Payments.sol:41-51 (V1.2
-         * :59-70, which also reverts on 0 bips, 2.1.1 :42-52): BPS_DENOMINATOR bips pays all the router holds, and more reverts.
+         * :59-70, which also reverts on 0 bips, 2.1.1 :42-52): the router pays balance * bips / BPS_DENOMINATOR, rounded down (V2 and 2.1.1
+         * through v4-periphery BipsLibrary.calculatePortion), which is the same share as bips * 10^14 parts of PORTION_WHOLE (#2459).
          */
         is RouterEffect.UniversalRouterPayPortion -> {
-            if (effect.bips.peekWord() >= BPS_DENOMINATOR) takeFromRouter(effect.token.peekAddress(), effect.recipient.peekAddress())
+            payPortion(effect.token.peekAddress(), effect.recipient.peekAddress(), effect.bips.peekWord() * (PORTION_WHOLE / BPS_DENOMINATOR))
             effect.line(this)
         }
         /**
-         * universal-router 2.1.1 contracts/base/Dispatcher.sol:162-172; contracts/modules/Payments.sol:58-69: a portion of PORTION_WHOLE
-         * pays all the router holds (balance * 1e18 / 1e18), and more reverts.
+         * universal-router 2.1.1 contracts/base/Dispatcher.sol:162-172; contracts/modules/Payments.sol:58-69: the router pays
+         * balance * portion / 1e18, rounded down, so PORTION_WHOLE pays all it holds, and more reverts (#2459).
          */
         is RouterEffect.UniversalRouterPayPortionFullPrecision -> {
-            if (effect.portion.peekWord() >= PORTION_WHOLE) takeFromRouter(effect.token.peekAddress(), effect.recipient.peekAddress())
+            payPortion(effect.token.peekAddress(), effect.recipient.peekAddress(), effect.portion.peekWord())
             effect.line(this)
         }
         /**
@@ -676,6 +686,12 @@ internal enum class RouterOp(val code: Int) {
 
     /** Leaves a part of the token that may stay, and takes nothing held before: a token that passes between two pools of one swap. */
     MAY_KEEP(9),
+
+    /**
+     * Pays an amount of parts in 10^18 of all the router holds of the token, rounded down, as the Universal Router's PAY_PORTION does:
+     * a known amount keeps exactly what is not paid (#2459).
+     */
+    PAY_PORTION(10),
 }
 
 /** The number of bytes in a uint256 word. */

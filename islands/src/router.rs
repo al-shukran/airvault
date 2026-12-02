@@ -7,7 +7,7 @@
 //! fit in 320 bits sets [OVERFLOW] instead of wrapping, so the proof of the accounting needs no bound on the length of a log: a log whose
 //! sums would not fit is refused. The ledger holds at most [SLOTS] distinct tokens at once. An op that would give a token with no entry
 //! an entry while every slot is taken sets [OVERFLOW] and stores nothing. An op that gives such a token no entry needs no slot and does
-//! not set it: a KEEP of zero, a spend or TAKE_ALL, or a WRAP_ETH that leaves the wrapped token without an entry. A log that sets
+//! not set it: a KEEP of zero, a spend, a portion or TAKE_ALL, or a WRAP_ETH that leaves the wrapped token without an entry. A log that sets
 //! [OVERFLOW] or [MALFORMED] is refused, and the accounting is proved for every other log.
 //!
 //! A swap the pool may fill in part (a Uniswap v3 exact input: the pool stops at the router's price limit) takes at most its amount out
@@ -45,6 +45,14 @@ pub const TAKE_UP_TO_ALL: u32 = 8;
 /// The op that leaves a part of `token` that may stay, and takes nothing the router held before: a token that passes through the router
 /// between two pools of one swap, of which the second pool takes at most what the first paid out.
 pub const MAY_KEEP: u32 = 9;
+/// The op that pays a portion of all the router holds of `token`: `amount` parts in [PORTION_WHOLE] of it, rounded down, as the Universal
+/// Router's PAY_PORTION and PAY_PORTION_FULL_PRECISION pay `balance * portion / whole` (a portion of `b` bips is `b * 10^14` parts). A known
+/// amount `k` then holds exactly `k - k * amount / PORTION_WHOLE`, and a known amount with a part that may stay holds at least that. A
+/// portion above [PORTION_WHOLE] reverts in the router, so the op is malformed.
+pub const PAY_PORTION: u32 = 10;
+
+/// The whole of a [PAY_PORTION]: 10^18 parts are all the router holds.
+pub const PORTION_WHOLE: u64 = 1_000_000_000_000_000_000;
 
 /// The query token has an entry.
 pub const PRESENT: u32 = 1;
@@ -297,8 +305,51 @@ fn change(entry: Option<Held>, op: &Op, full: bool) -> Option<(Option<Held>, boo
         (SPEND_UNKNOWN, Some(Held::Known(_))) => (Some(Held::Unknown), false),
         (SPEND_UNKNOWN, Some(Held::AtLeast(known))) if !known.is_zero() => (Some(Held::Unknown), false),
         (SPEND_UNKNOWN, _) => (entry, false),
+        (PAY_PORTION, _) => match portion(amount) {
+            Some(part) => (paid_portion(entry, part), false),
+            None => return None,
+        },
         _ => return None,
     })
+}
+
+/// The parts of a [PAY_PORTION], or None when `amount` is above [PORTION_WHOLE], which the router reverts on.
+fn portion(amount: Amount) -> Option<u64> {
+    let [low, a, b, c, d] = amount.0;
+    (a | b | c | d == 0 && low <= PORTION_WHOLE).then_some(low)
+}
+
+/// [PAY_PORTION] of `part` parts on an entry: a known amount loses what the router pays of it, and nothing is left when that is all of it;
+/// a known amount with a part that may stay loses what the router pays of that amount, which is at least what surely stays, as more held
+/// leaves no less; an unknown amount stays unknown, and a token with no entry keeps none.
+fn paid_portion(entry: Option<Held>, part: u64) -> Option<Held> {
+    match entry {
+        Some(Held::Known(known)) => spent(known, portion_of(known, part)),
+        Some(Held::AtLeast(known)) => Some(Held::AtLeast(known.minus(portion_of(known, part)))),
+        _ => entry,
+    }
+}
+
+/// What a portion of `part` parts in [PORTION_WHOLE] pays of `known`: `known * part / PORTION_WHOLE` rounded down, exact at every width.
+/// The caller has checked that `part` is at most [PORTION_WHOLE], so it pays at most `known`. The product takes six limbs, and its top limb
+/// is below [PORTION_WHOLE]; the division then runs from the top with a remainder below [PORTION_WHOLE], so each quotient fits in a limb
+/// and no u128 step wraps. islands/lean/RouterPortion.lean proves this for every `known` and every such `part` (FS-660).
+fn portion_of(known: Amount, part: u64) -> Amount {
+    let mut product = [0u64; 5];
+    let mut carry = 0u128;
+    for index in 0..5 {
+        let wide = u128::from(known.0[index]) * u128::from(part) + carry;
+        product[index] = wide as u64;
+        carry = wide >> 64;
+    }
+    let mut paid = [0u64; 5];
+    let mut remainder = carry;
+    for index in (0..5).rev() {
+        let wide = (remainder << 64) + u128::from(product[index]);
+        paid[index] = (wide / u128::from(PORTION_WHOLE)) as u64;
+        remainder = wide % u128::from(PORTION_WHOLE);
+    }
+    Amount(paid)
 }
 
 /// What is left of a known amount once `amount` is spent from it: nothing when `amount` is at least `known`, otherwise the rest.
@@ -555,6 +606,56 @@ mod tests {
     }
 
     #[test]
+    fn a_portion_pays_its_share_rounded_down_and_leaves_the_rest() {
+        let half = PORTION_WHOLE / 2;
+        let portion = |part: u64| Op { kind: PAY_PORTION, token: TOKEN, flag: false, amount: amount(part) };
+        // Half of 100 pays 50, and a transfer of the other 50 leaves nothing (#2459).
+        assert_eq!(report(NATIVE, &[op(KEEP, TOKEN, 100), portion(half), op(SPEND, TOKEN, 50)], TOKEN, amount(0)), 0);
+        // Half of 101 pays 50, rounded down, so 51 surely stays, and a transfer of 50 leaves 1.
+        let odd = [op(KEEP, TOKEN, 101), portion(half)];
+        assert_eq!(report(NATIVE, &odd, TOKEN, amount(51)), PRESENT | KNOWN_AT_LEAST | LEFTOVER);
+        assert_eq!(report(NATIVE, &odd, TOKEN, amount(52)), PRESENT | LEFTOVER);
+        assert_eq!(report(NATIVE, &[odd[0], odd[1], op(SPEND, TOKEN, 50)], TOKEN, amount(1)), PRESENT | KNOWN_AT_LEAST | LEFTOVER);
+        // The whole pays all of it, and none pays nothing.
+        assert_eq!(report(NATIVE, &[op(KEEP, TOKEN, 7), portion(PORTION_WHOLE)], TOKEN, amount(0)), 0);
+        assert_eq!(report(NATIVE, &[op(KEEP, TOKEN, 7), portion(0)], TOKEN, amount(7)), PRESENT | KNOWN_AT_LEAST | LEFTOVER);
+        // A known amount with a part that may stay: 10 surely stays of 15 after a spend of up to 5, and half of it pays 5.
+        let may = [op(KEEP, TOKEN, 15), op(SPEND_UP_TO, TOKEN, 5), portion(half)];
+        assert_eq!(report(NATIVE, &may, TOKEN, amount(5)), PRESENT | KNOWN_AT_LEAST | LEFTOVER);
+        assert_eq!(report(NATIVE, &may, TOKEN, amount(6)), PRESENT | LEFTOVER);
+        // An unknown amount stays unknown, and a token the router does not hold gets no entry.
+        assert_eq!(report(NATIVE, &[op(KEEP_UNKNOWN, TOKEN, 0), portion(half)], TOKEN, amount(0)), PRESENT | LEFTOVER);
+        assert_eq!(report(NATIVE, &[portion(half)], TOKEN, amount(0)), 0);
+        // More than the whole reverts in the router, so the log is malformed, in any limb.
+        assert_eq!(report(NATIVE, &[op(KEEP, TOKEN, 7), portion(PORTION_WHOLE + 1)], TOKEN, amount(0)), MALFORMED | LEFTOVER);
+        let high = Op { amount: Amount([0, 1, 0, 0, 0]), ..portion(0) };
+        assert_eq!(report(NATIVE, &[op(KEEP, TOKEN, 7), high], TOKEN, amount(0)), MALFORMED | LEFTOVER);
+    }
+
+    #[test]
+    fn portion_of_is_exact_at_every_width() {
+        let max = Amount([u64::MAX; 5]);
+        assert_eq!(portion_of(max, PORTION_WHOLE), max);
+        assert_eq!(portion_of(max, 0), Amount::ZERO);
+        assert_eq!(portion_of(amount(101), PORTION_WHOLE / 2), amount(50));
+        // Values from exact integer arithmetic (Python): known * part // 10**18.
+        assert_eq!(
+            portion_of(max, PORTION_WHOLE - 1),
+            Amount([0x6a7e751880c3c95e, 0xa50197736d71e0de, 0xa019ba33b78c0619, 0x8da22e2dbc545f18, 0xffffffffffffffed])
+        );
+        assert_eq!(portion_of(max, 1), Amount([0x95818ae77f3c36a0, 0x5afe688c928e1f21, 0x5fe645cc4873f9e6, 0x725dd1d243aba0e7, 0x12]));
+        assert_eq!(
+            portion_of(max, 123_456_789_123_456_789),
+            Amount([0xee284218b86d2bed, 0x844b8e4e831413b1, 0x4adbb1a25de555b1, 0xfc6fd7bf5e73cab4, 0x1f9add37c1215e5f])
+        );
+        assert_eq!(portion_of(Amount([u64::MAX, u64::MAX, u64::MAX, u64::MAX, 0]), PORTION_WHOLE / 2), Amount([u64::MAX, u64::MAX, u64::MAX, u64::MAX >> 1, 0]));
+        assert_eq!(
+            portion_of(Amount([12345, 0, 0, 0x100, 0]), 333_333_333_333_333_333),
+            Amount([0x089366928402189f, 0x360f64941c1fb2e0, 0x5555555555554f2f, 0x55, 0])
+        );
+    }
+
+    #[test]
     fn a_ninth_distinct_token_sets_overflow_and_is_not_stored() {
         let mut ops: Vec<Op> = (1..=8).map(|token| op(KEEP, token, 1)).collect();
         assert_eq!(report(NATIVE, &ops, 1, amount(1)), PRESENT | KNOWN_AT_LEAST | LEFTOVER);
@@ -572,6 +673,7 @@ mod tests {
             op(TAKE_ALL, 9, 0),
             op(SPEND_UP_TO, 9, 1),
             op(TAKE_UP_TO_ALL, 9, 0),
+            op(PAY_PORTION, 9, 1),
         ];
         for ninth in without_a_slot {
             let ops: Vec<Op> = full.iter().copied().chain([ninth]).collect();
@@ -705,6 +807,7 @@ mod proofs {
             (SPEND_UP_TO, Some(Held::Known(k) | Held::AtLeast(k))) if op.flag && !k.at_least(a) => (zero, zero, zero),
             (SPEND | SPEND_UP_TO, Some(Held::Known(k) | Held::AtLeast(k))) => (zero, least(a, k), zero),
             (SPEND_UNKNOWN, Some(Held::Known(k) | Held::AtLeast(k))) => (zero, zero, k),
+            (PAY_PORTION, Some(Held::Known(_) | Held::AtLeast(_))) => (zero, portion_paid(), zero),
             _ => (zero, zero, zero),
         }
     }
@@ -736,7 +839,70 @@ mod proofs {
             (MAY_KEEP, None | Some(Held::Known(_))) => (Some(Held::AtLeast(shown(entry))), entry.is_none() && full),
             (SPEND_UNKNOWN, Some(Held::Known(_))) => (Some(Held::Unknown), false),
             (SPEND_UNKNOWN, Some(Held::AtLeast(k))) if !k.is_zero() => (Some(Held::Unknown), false),
+            // `portion_paid` is what the router pays of `k`, `k * parts / 10^18` rounded down (islands/lean/RouterPortion.lean).
+            (PAY_PORTION, Some(Held::Known(k))) => {
+                let paid = portion_paid();
+                (if paid.at_least(k) { None } else { Some(Held::Known(k.minus(paid))) }, false)
+            }
+            (PAY_PORTION, Some(Held::AtLeast(k))) => (Some(Held::AtLeast(k.minus(portion_paid()))), false),
             _ => (entry, false),
+        }
+    }
+
+    /// What the stand-in for `portion_of` saw and gave: the number of calls, the known amount and the parts it was asked about, and the
+    /// amount it answered.
+    static PORTION_CALLS: AtomicUsize = AtomicUsize::new(0);
+    static PORTION_KNOWN: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+    static PORTION_PART: AtomicU64 = AtomicU64::new(0);
+    static PORTION_PAID: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+
+    /// The amount the last call of the stand-in for `portion_of` answered.
+    fn portion_paid() -> Amount {
+        load_amount(&PORTION_PAID)
+    }
+
+    /// Stands in for `portion_of`, which islands/lean/RouterPortion.lean proves is `known * part / PORTION_WHOLE` rounded down for every
+    /// `known` and every `part` up to PORTION_WHOLE, and so at most `known` (FS-660). It checks that precondition and answers any amount up
+    /// to `known`, the same one when it is asked again about the same amount and parts, as the function does. Kani cannot run the function
+    /// itself: its product and its division at 320 bits do not finish. What holds for every answer it allows holds for the function.
+    fn portion_of_as_proved(known: Amount, part: u64) -> Amount {
+        assert!(part <= PORTION_WHOLE);
+        let again = PORTION_CALLS.load(Ordering::Relaxed) > 0
+            && load_amount(&PORTION_KNOWN) == known
+            && PORTION_PART.load(Ordering::Relaxed) == part;
+        let paid = if again { portion_paid() } else { any_amount() };
+        kani::assume(known.at_least(paid));
+        PORTION_CALLS.fetch_add(1, Ordering::Relaxed);
+        store_amount(&PORTION_KNOWN, known);
+        PORTION_PART.store(part, Ordering::Relaxed);
+        store_amount(&PORTION_PAID, paid);
+        paid
+    }
+
+    /// PAY_PORTION follows its rule on every entry state, for every amount, flagged or not, with the ledger full or not (FS-660 POST-5,
+    /// #2459). A portion above the whole is malformed. Otherwise the op never overflows and balances for its token: a known amount loses
+    /// exactly what the router pays of it, and its entry goes only when that is all of it, so a part that is left stays a sure leftover; a
+    /// known amount with a part that may stay loses what the router pays of that amount; an unknown amount, or a token with no entry, is
+    /// left as it is. What the router pays is asked once, of the entry's known amount and the op's parts.
+    #[kani::proof]
+    #[kani::stub(portion_of, portion_of_as_proved)]
+    #[kani::unwind(50)]
+    fn a_portion_takes_out_what_the_router_pays() {
+        let entry = any_entry();
+        let op = Op { kind: PAY_PORTION, token: 0, flag: kani::any(), amount: any_uint256() };
+        let full: bool = kani::any();
+        if !Amount([PORTION_WHOLE, 0, 0, 0, 0]).at_least(op.amount) {
+            assert!(change(entry, &op, full).is_none());
+            return;
+        }
+        check_single(entry, &op, full);
+        match entry {
+            Some(Held::Known(k) | Held::AtLeast(k)) => {
+                assert_eq!(PORTION_CALLS.load(Ordering::Relaxed), 1);
+                assert_eq!(load_amount(&PORTION_KNOWN), k);
+                assert_eq!(PORTION_PART.load(Ordering::Relaxed), op.amount.0[0]);
+            }
+            _ => assert_eq!(PORTION_CALLS.load(Ordering::Relaxed), 0),
         }
     }
 
@@ -790,7 +956,9 @@ mod proofs {
     }
 
     /// SPEND_UP_TO and TAKE_UP_TO_ALL, the ops of a swap the pool may fill in part, follow their rules on every entry state, with the ledger full or not, and balance for their entry.
+    // The op is never PAY_PORTION, but its kind is symbolic, so CBMC encodes `portion_of` unless it is stubbed (#2459).
     #[kani::proof]
+    #[kani::stub(portion_of, portion_of_as_proved)]
     #[kani::unwind(50)]
     fn a_swap_the_pool_may_fill_in_part_follows_its_rule() {
         let kind = if kani::any() { SPEND_UP_TO } else { TAKE_UP_TO_ALL };
@@ -827,7 +995,9 @@ mod proofs {
     /// an op of a swap the pool may fill in part never overflows, never makes its token surely held when it was not, and never takes out a
     /// token the router holds: its entry stays, so what the pool does not take is reported as LEFTOVER (a part that was surely held before)
     /// or as MAY_STAY.
+    // The op is never PAY_PORTION, but its kind is symbolic, so CBMC encodes `portion_of` unless it is stubbed (#2459).
     #[kani::proof]
+    #[kani::stub(portion_of, portion_of_as_proved)]
     #[kani::unwind(50)]
     fn a_part_that_may_stay_is_never_a_sure_leftover() {
         let kind = if kani::any() { SPEND_UP_TO } else { TAKE_UP_TO_ALL };
@@ -870,6 +1040,7 @@ mod proofs {
     /// No op gives a token a known amount of zero: an entry that is not one is not one after any op, WRAP_ETH included. The ledger starts
     /// empty (`replay_of_no_ops_holds_nothing`) and `apply` writes only these entries, so no log of any length leaves one.
     #[kani::proof]
+    #[kani::stub(portion_of, portion_of_as_proved)]
     #[kani::unwind(50)]
     fn no_op_leaves_a_known_amount_of_zero() {
         let entry = any_entry();
@@ -981,23 +1152,26 @@ mod proofs {
         }
     }
 
-    /// The induction step of POST-6 (INV-C), on `apply` itself: for a ledger in any state, any op of the nine kinds (a WRAP_ETH never of
-    /// the native coin), any native coin and any token, an op that leaves no overflow keeps that token balanced. What the ledger showed for
-    /// the token, plus what the op deposited for it, is what the ledger shows now, plus what the op removed and dropped for it, in exact
-    /// arithmetic. The op is never malformed, and the overflow flag only rises.
+    /// The induction step of POST-6 (INV-C), on `apply` itself: for a ledger in any state, any op of the ten kinds (a WRAP_ETH never of
+    /// the native coin, a PAY_PORTION never above the whole, which is malformed), any native coin and any token, an op that leaves no
+    /// overflow keeps that token balanced. What the ledger showed for the token, plus what the op deposited for it, is what the ledger shows
+    /// now, plus what the op removed and dropped for it, in exact arithmetic. The op is never malformed, and the overflow flag only rises.
+    /// The amounts the op moves are read after it runs, as a PAY_PORTION removes what the stand-in for `portion_of` answered.
     #[kani::proof]
+    #[kani::stub(portion_of, portion_of_as_proved)]
     #[kani::unwind(50)]
     fn apply_keeps_every_token_balanced() {
         let native: u32 = kani::any();
         let kind: u32 = kani::any();
-        kani::assume((KEEP..=MAY_KEEP).contains(&kind));
+        kani::assume((KEEP..=PAY_PORTION).contains(&kind));
         let op = Op { kind, token: kani::any(), flag: kani::any(), amount: any_uint256() };
         kani::assume(kind != WRAP_ETH || op.token != native);
+        kani::assume(kind != PAY_PORTION || Amount([PORTION_WHOLE, 0, 0, 0, 0]).at_least(op.amount));
         let token: u32 = kani::any();
         let pre = any_ledger();
-        let (deposited, removed, dropped) = moves_for(&pre, native, &op, token);
         let mut post = pre;
         assert!(post.apply(native, &op));
+        let (deposited, removed, dropped) = moves_for(&pre, native, &op, token);
         assert!(!pre.overflow || post.overflow);
         if !post.overflow {
             let before = wide_add(widen(shown(pre.held(token))), deposited);
@@ -1083,8 +1257,9 @@ mod proofs {
 
     /// A ninth distinct token that needs a free slot (here a KEEP_UNKNOWN on a full ledger) sets OVERFLOW and is not stored, and a sum
     /// above 320 bits is refused the same way. A report has only the six
-    /// defined bits, and a log with an unknown op code is malformed.
+    /// defined bits, and a log with an unknown op code, or a PAY_PORTION above the whole, is malformed.
     #[kani::proof]
+    #[kani::stub(portion_of, portion_of_as_proved)]
     #[kani::unwind(50)]
     fn overflow_and_malformed_fail_closed() {
         let native: u32 = kani::any();
@@ -1114,7 +1289,7 @@ mod proofs {
         ];
         let bits = report(native, &ops, token, any_uint256());
         assert_eq!(bits & !(PRESENT | KNOWN_AT_LEAST | LEFTOVER | OVERFLOW | MALFORMED | MAY_STAY), 0);
-        if !(KEEP..=MAY_KEEP).contains(&kind) {
+        if !(KEEP..=PAY_PORTION).contains(&kind) || (kind == PAY_PORTION && !Amount([PORTION_WHOLE, 0, 0, 0, 0]).at_least(ops[0].amount)) {
             assert_eq!(bits, MALFORMED | LEFTOVER);
         }
     }
@@ -1451,9 +1626,10 @@ mod proofs {
         table
     }
 
-    /// One op of a single token, of any of the eight kinds that name only their token.
+    /// One op of a single token, of any of the nine kinds that name only their token, and well formed: a PAY_PORTION is never above the
+    /// whole.
     fn any_single_token_op() -> Op {
-        let kind: u32 = match kani::any::<u8>() % 8 {
+        let kind: u32 = match kani::any::<u8>() % 9 {
             0 => KEEP,
             1 => KEEP_UNKNOWN,
             2 => TAKE_ALL,
@@ -1461,14 +1637,18 @@ mod proofs {
             4 => SPEND_UNKNOWN,
             5 => SPEND_UP_TO,
             6 => TAKE_UP_TO_ALL,
-            _ => MAY_KEEP,
+            7 => MAY_KEEP,
+            _ => PAY_PORTION,
         };
-        Op { kind, token: kani::any(), flag: kani::any(), amount: any_uint256() }
+        let op = Op { kind, token: kani::any(), flag: kani::any(), amount: any_uint256() };
+        kani::assume(kind != PAY_PORTION || Amount([PORTION_WHOLE, 0, 0, 0, 0]).at_least(op.amount));
+        op
     }
 
     /// The frame of `apply` for one op of a single token (the induction step of FS-660 POST-6): the op changes at most the slot that holds
     /// its token, or the first free slot when the token has none. Every other slot is unchanged, and the overflow flag only rises.
     #[kani::proof]
+    #[kani::stub(portion_of, portion_of_as_proved)]
     #[kani::unwind(50)]
     fn apply_changes_only_the_slot_of_its_token() {
         let op = any_single_token_op();
@@ -1527,8 +1707,10 @@ mod proofs {
     }
 
     /// The write of `apply` for one op of a single token (the link between the frame and the rule, FS-660 POST-6): with no overflow, the
-    /// token's entry after the op is the entry the rule gives, and the overflow flag rises exactly when the rule overflows.
+    /// token's entry after the op is the entry the rule gives, and the overflow flag rises exactly when the rule overflows. The stand-in for
+    /// `portion_of` answers the second ask about the same amount as the first, as the function does.
     #[kani::proof]
+    #[kani::stub(portion_of, portion_of_as_proved)]
     #[kani::unwind(50)]
     fn apply_writes_the_rule_result_into_its_slot() {
         let op = any_single_token_op();
