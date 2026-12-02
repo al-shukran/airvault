@@ -1,0 +1,1 @@
+Two Uniswap v3 swaps on the Universal Router that always fail on chain are now shown as raw input with the reason they fail, not as a swap: an exact input of all the ETH the router holds, which the router cannot read as a balance, and an exact output whose maximum input is 0.

@@ -259,11 +259,15 @@ internal object UniversalRouterSteps {
 
     private fun v3Swap(dialect: Dialect, part: StepValue, input: StepValue, call: StepCall, exactIn: Boolean): Step? {
         val values = input.arguments(swapLayout(dialect, if (exactIn) V3_EXACT_IN else V3_EXACT_OUT)) ?: return null
-        if (v3Route(values[3].peekBytes()) == null) return null
+        val route = v3Route(values[3].peekBytes()) ?: return null
         // The pool reverts on an amount of 0, and the router's cast to int256 on 2^255 or more, but for an exact input of CONTRACT_BALANCE, which it swaps as its balance.
+        // That balance is the router's `balanceOf` on the path's first token, which reverts for ETH, the zero address. An exact output
+        // reverts when the input pool asks for more than its maximum input, and a pool always asks for more than 0.
         val refusal = when {
             values[1].peekWord().signum() == 0 -> reverts(part, "swaps an amount of 0")
             values[1].peekWord() >= INT256_LIMIT && !(exactIn && values[1].peekWord() == CONTRACT_BALANCE) -> reverts(part, "swaps more than a Uniswap v3 pool can take")
+            exactIn && values[1].peekWord() == CONTRACT_BALANCE && route.tokens.first() == NATIVE_COIN -> reverts(part, "swaps all the ${call.symbolOf(NATIVE_COIN)} the router holds, a balance the router cannot read")
+            !exactIn && values[2].peekWord().signum() == 0 -> reverts(part, "sets a maximum input of 0")
             else -> null
         }
         // Before it swaps, the router reverts unless the path is a 20-byte token and 23 bytes per hop (V3SwapRouter.sol :109-112, :179-182).

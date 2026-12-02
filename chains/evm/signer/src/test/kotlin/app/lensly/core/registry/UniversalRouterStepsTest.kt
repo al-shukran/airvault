@@ -955,8 +955,10 @@ class UniversalRouterStepsTest {
         (listOf(UR_V1_2, UR_V2) + UR_2_1).forEach { contract ->
             listOf(V3_SWAP, V3_SWAP_EXACT_OUT).forEach { command ->
                 val name = "Command 0x%02x".format(command)
-                fun swap(amount: BigInteger) =
-                    assertNotNull(stepsOfParts(contract, byteArrayOf(command), listOf(swapInput(contract, v3ExactInInput(WETH_TO_USDC, SIGNER, amountIn = amount)))))
+                // A limit of 1: an exact output whose maximum input is 0 always reverts too (#2451).
+                fun swap(amount: BigInteger) = assertNotNull(
+                    stepsOfParts(contract, byteArrayOf(command), listOf(swapInput(contract, v3ExactInInput(WETH_TO_USDC, SIGNER, amountIn = amount, limit = BigInteger.ONE)))),
+                )
                 fun assertRefused(amount: BigInteger, reason: String) {
                     val steps = swap(amount)
                     assertTrue(steps.lines.single().startsWith("$name could not be read: raw input 0x"), "$contract $amount: ${steps.lines}")
@@ -1003,10 +1005,69 @@ class UniversalRouterStepsTest {
                 assertTrue(line.startsWith("Swap up to 1 WETH for ≥ 0 USDC via Uniswap v3"), line)
                 assertFalse("exactly" in line, line)
             }
+            val exactOut = stepsOfParts(contract, byteArrayOf(V3_SWAP_EXACT_OUT), listOf(v3ExactInInput(WETH_TO_USDC, SIGNER, amountIn = ONE_ETH, limit = BigInteger.valueOf(2_000_000_000))))
             assertEquals(
-                "Swap up to 0 USDC for exactly 1 WETH via Uniswap v3: USDC → WETH (0.05%), paid by you",
-                swapOf(contract, V3_SWAP_EXACT_OUT, ONE_ETH),
+                "Swap up to 2,000 USDC for exactly 1 WETH via Uniswap v3: USDC → WETH (0.05%), paid by you",
+                assertNotNull(exactOut).lines.single(),
             )
+        }
+    }
+
+    /**
+     * #2450: an exact input of CONTRACT_BALANCE swaps the router's `balanceOf` the path's first token (V3SwapRouter.sol b122a8d2
+     * :79-82), which reverts for ETH, the zero address, so such a swap is shown raw with its reason on each deployment; one whose first
+     * token is an ERC-20 is still read (#2367).
+     */
+    @Test
+    fun aV3ExactInputOfAllTheEthTheRouterHoldsIsShownRawWithItsReason() {
+        val ethToUsdc = Numeric.hexStringToByteArray(NATIVE_COIN) + byteArrayOf(0, 1, 0xf4.toByte()) + Numeric.hexStringToByteArray(USDC)
+        val ethToWethToUsdc = Numeric.hexStringToByteArray(NATIVE_COIN) + byteArrayOf(0, 1, 0xf4.toByte()) + WETH_TO_USDC
+        (listOf(UR_V1_2, UR_V2) + UR_2_1).forEach { contract ->
+            listOf(ethToUsdc, ethToWethToUsdc).forEach { path ->
+                listOf(true, false).forEach { payerIsUser ->
+                    val input = swapInput(contract, v3ExactInInput(path, SIGNER, payerIsUser = payerIsUser, amountIn = ALL_OF_BALANCE))
+                    val steps = assertNotNull(stepsOfParts(contract, byteArrayOf(V3_SWAP), listOf(input)), contract)
+                    assertTrue(steps.lines.single().startsWith("Command 0x00 could not be read: raw input 0x"), "$contract: ${steps.lines}")
+                    assertEquals(
+                        listOf("Command 0x00 swaps all the ETH the router holds, a balance the router cannot read, so the router would revert. Its raw input is under Details."),
+                        steps.warnings,
+                        contract,
+                    )
+                }
+            }
+            // Another amount of ETH first is read as before, and so is all the WETH the router holds.
+            val one = assertNotNull(stepsOfParts(contract, byteArrayOf(V3_SWAP), listOf(swapInput(contract, v3ExactInInput(ethToUsdc, SIGNER, amountIn = ONE_ETH)))))
+            assertTrue(one.lines.single().startsWith("Swap up to 1 ETH for ≥ 0 USDC via Uniswap v3"), one.lines.single())
+            assertEquals("Swap up to all WETH the router holds for ≥ 0 USDC via Uniswap v3: WETH → USDC (0.05%), paid by you", swapOf(contract, V3_SWAP, ALL_OF_BALANCE))
+        }
+    }
+
+    /**
+     * #2451: an exact output reverts when the input pool asks for more than its maximum input (V3SwapRouter.sol b122a8d2 :58, :125), and
+     * a pool always asks for more than 0 (:36), so one whose maximum input is 0 is shown raw with its reason, on a path of one pool or
+     * more; a maximum input of 1 is still read.
+     */
+    @Test
+    fun aV3ExactOutputWhoseMaximumInputIsZeroIsShownRawWithItsReason() {
+        (listOf(UR_V1_2, UR_V2) + UR_2_1).forEach { contract ->
+            listOf(USDC_TO_WETH, WETH_TO_USDC_TO_DAI).forEach { path ->
+                listOf(true, false).forEach { payerIsUser ->
+                    fun steps(limit: BigInteger) = assertNotNull(
+                        stepsOfParts(contract, byteArrayOf(V3_SWAP_EXACT_OUT), listOf(swapInput(contract, v3ExactInInput(path, OTHER, payerIsUser, ONE_ETH, limit)))),
+                        contract,
+                    )
+                    val refused = steps(BigInteger.ZERO)
+                    assertTrue(refused.lines.single().startsWith("Command 0x01 could not be read: raw input 0x"), "$contract: ${refused.lines}")
+                    assertEquals(
+                        listOf("Command 0x01 sets a maximum input of 0, so the router would revert. Its raw input is under Details."),
+                        refused.warnings,
+                        contract,
+                    )
+                    val read = steps(BigInteger.ONE).lines.single()
+                    assertTrue(read.startsWith("Swap up to "), "$contract: $read")
+                    assertTrue(" for exactly " in read, "$contract: $read")
+                }
+            }
         }
     }
 
@@ -1016,8 +1077,8 @@ class UniversalRouterStepsTest {
         val cases = listOf(
             V3_SWAP to v3ExactInInput(WETH_TO_USDC, SIGNER, payerIsUser = false, amountIn = ALL_OF_BALANCE) to
                 "Swap up to all WETH the router holds for ≥ 0 USDC via Uniswap v3: WETH → USDC (0.05%)",
-            0x01.toByte() to v3ExactInInput(USDC_TO_WETH, OTHER, payerIsUser = true, amountIn = ONE_ETH) to
-                "Swap up to 0 WETH for exactly 1,000,000,000,000 USDC via Uniswap v3: WETH → USDC (0.05%), paid by you, sent to ${fullAddress(OTHER)}",
+            0x01.toByte() to v3ExactInInput(USDC_TO_WETH, OTHER, payerIsUser = true, amountIn = ONE_ETH, limit = ONE_ETH) to
+                "Swap up to 1 WETH for exactly 1,000,000,000,000 USDC via Uniswap v3: WETH → USDC (0.05%), paid by you, sent to ${fullAddress(OTHER)}",
             0x08.toByte() to v2Input(listOf(USDC, WETH, ETHG), ADDRESS_THIS, usdc, payerIsUser = true) to
                 "Swap exactly 2 USDC for ≥ 0 base units of ${fullAddress(ETHG)} via Uniswap v2: USDC → WETH → ${fullAddress(ETHG)}, paid by you, kept in the router",
             0x08.toByte() to v2Input(listOf(USDC, WETH), SIGNER, ALL_OF_BALANCE) to
@@ -1121,7 +1182,7 @@ class UniversalRouterStepsTest {
     fun aSwapOn2_1ReadsItsSixthArgumentAndOneWithoutItDoesNotDecode() {
         val swaps = listOf(
             V3_SWAP to v3ExactInInput(WETH_TO_USDC, SIGNER),
-            0x01.toByte() to v3ExactInInput(USDC_TO_WETH, OTHER, amountIn = ONE_ETH),
+            0x01.toByte() to v3ExactInInput(USDC_TO_WETH, OTHER, amountIn = ONE_ETH, limit = ONE_ETH),
             0x08.toByte() to v2Input(listOf(USDC, WETH, ETHG), SIGNER, BigInteger.valueOf(2_000_000), payerIsUser = true),
             0x09.toByte() to v2Input(listOf(USDC, WETH), OTHER, ONE_ETH, limit = BigInteger.TEN),
         )
@@ -1153,7 +1214,7 @@ class UniversalRouterStepsTest {
         val cases = listOf(
             // One pool: one price fits, two do not.
             Triple(V3_SWAP, v3ExactInInput(WETH_TO_USDC, SIGNER), 1),
-            Triple(0x01.toByte(), v3ExactInInput(USDC_TO_WETH, SIGNER), 1),
+            Triple(0x01.toByte(), v3ExactInInput(USDC_TO_WETH, SIGNER, limit = ONE_ETH), 1),
             // Three tokens, two hops.
             Triple(0x08.toByte(), v2Input(listOf(USDC, WETH, ETHG), SIGNER, BigInteger.TEN), 2),
             Triple(0x09.toByte(), v2Input(listOf(USDC, WETH, ETHG), SIGNER, BigInteger.TEN), 2),
