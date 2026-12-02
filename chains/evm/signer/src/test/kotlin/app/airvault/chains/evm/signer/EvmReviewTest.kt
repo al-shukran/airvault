@@ -1383,6 +1383,14 @@ class EvmReviewTest {
                 assertEquals(null, it.acknowledge)
             }
         }
+        // WETH wrapped into the router is not what the second pool takes, so a swap that passes WETH between two pools leaves it: a DANGER.
+        val throughWeth = urSwapInput(SENDER, payerIsUser = true, route = listOf(USDC_LOWER, WETH_ADDRESS, DAI_ADDRESS))
+        val kept = reviewOf(
+            txParsed(UR_V2_TX, urExecute(byteArrayOf(0x0b, 0x00), listOf(urWrapInput(UR_ADDRESS_THIS), throughWeth))),
+            builder(registry),
+        )
+        assertEquals(ACK_ROUTER_LEFTOVER, kept.warnings.single { it.code == "evm.router-leftover" }.acknowledge)
+        assertTrue(kept.warnings.none { it.code == "evm.router-may-stay" })
         // One pool has no middle token, so its review says nothing about the router's part that may stay.
         assertTrue(review(urSwapInput(SENDER, payerIsUser = true)).warnings.none { it.code == "evm.router-may-stay" })
     }

@@ -232,6 +232,17 @@ class SwapRouterStepsTest {
     }
 
     @Test
+    fun aTokenKeptInTheRouterIsStillASureLeftoverAfterASwapThatPassesItBetweenTwoPools() {
+        val dai = "0x6b175474e89094c44da98b954eedeac495271d0f"
+
+        // The first call keeps its USDC in the router. The second pool of the second call takes at most the USDC the first pool paid out.
+        multicallOf(swapItem(FLAG_ROUTER), exactInputItem(oneEth, dai, USDC, WETH)).let {
+            assertTrue(it.leavesInRouter)
+            assertFalse(it.mayStayInRouter)
+        }
+    }
+
+    @Test
     fun aMulticallOfASwapThatKeepsItsWethInTheRouterAndAnUnwrapNamesEachCall() {
         // Transaction 0x0188e534: an exactInputSingle that keeps its output in the router, then unwrapWETH9 to the sender.
         val steps = assertNotNull(

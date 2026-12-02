@@ -1115,10 +1115,10 @@ through. -/
 
 def stepCallKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt"
 
-/-- The helper that makes that choice: each middle token is received (`KEEP_UNKNOWN`), and the next pool takes up to all of it
-(`TAKE_UP_TO_ALL`), so what that pool does not take may stay in the router. -/
+/-- The helper that makes that choice: a part of each middle token may stay in the router, and nothing the router held before is taken
+(`MAY_KEEP`), since the next pool takes at most what the pool before it paid out (#2414). -/
 def middleTokensOp : String :=
-  "for (token in route.tokens.drop(1).dropLast(1)) {\n            router.append(RouterOp.KEEP_UNKNOWN, token)\n            router.append(RouterOp.TAKE_UP_TO_ALL, token)\n        }"
+  "for (token in route.tokens.drop(1).dropLast(1)) router.append(RouterOp.MAY_KEEP, token)"
 
 /-- The line of `StepCall.apply`'s V3 swap branch that calls the helper, after the native input is spent. -/
 def urMiddleCallOp : String :=
