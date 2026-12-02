@@ -578,9 +578,11 @@ class V4SwapStepsTest {
         val netted = steps(byteArrayOf(0x08, 0x06, 0x0c, 0x0f), buyEth, sellEth, settleUsdc, takeUsdc)
         assertTrue(netted.leavesInRouter)
         assertFalse(netted.mayStayInRouter)
-        // A settle of the whole native debt after that credit pays an amount that is not known, so the ETH still surely stays.
+        // A settle of the whole native debt nets the stated 5 ETH credit against the 5 ETH debt and spends nothing, so the ETH still surely
+        // stays (#2458).
         assertTrue(steps(byteArrayOf(0x08, 0x06, 0x0c, 0x0c, 0x0f), buyEth, sellEth, pairParam(NATIVE_COIN, five), settleUsdc, takeUsdc).leavesInRouter)
-        // A settle-all reverts above its maximum, so one of 1 ETH surely leaves the other 4 ETH.
+        // A settle-all reverts when the debt is above its maximum, so one of at most 1 ETH pays no more than 1 ETH, and the other 4 ETH
+        // surely stay.
         assertTrue(steps(byteArrayOf(0x06, 0x0c, 0x0f), sellEth, pairParam(NATIVE_COIN, BigInteger.TEN.pow(18)), takeUsdc).leavesInRouter)
         // The usual swap: the settle of the whole debt pays up to the 5 ETH, so a part may stay, and no part surely does.
         listOf(pairParam(NATIVE_COIN, five) to 0x0c, settleParam(NATIVE_COIN, BigInteger.ZERO, payerIsUser = true) to 0x0b).forEach { (settle, id) ->
@@ -594,6 +596,82 @@ class V4SwapStepsTest {
             singlePool(key, zeroForOne = true, amount = BigInteger.ZERO, limit = BigInteger.ZERO), takeUsdc, pairParam(NATIVE_COIN, BigInteger.ZERO))
         assertFalse(settledFirst.leavesInRouter)
         assertFalse(settledFirst.mayStayInRouter)
+    }
+
+    /** #2458: a stated native credit nets against the native debt, so a settle of the whole debt spends up to what is owed less it. */
+    @Test
+    fun aStatedNativeCreditNetsAgainstTheDebtSoTheSettlePaysTheRest() {
+        val eth = BigInteger.TEN.pow(18)
+        val key = poolKey(NATIVE_COIN, USDC, 500)
+        val settleUsdc = pairParam(USDC, BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE))
+        val takeUsdc = pairParam(USDC, BigInteger.ZERO)
+        fun steps(value: BigInteger, actions: ByteArray, vararg params: ByteArray) =
+            assertNotNull(stepsOfV4(v4Input(actions, params.toList()), value = value))
+
+        // 1 ETH sent, an exact output of 5 ETH and an exact input of 6 ETH owe 1 ETH, which the settle-all spends up to: no ETH surely stays.
+        val buyFive = singlePool(key, zeroForOne = false, amount = eth.multiply(BigInteger.valueOf(5)), limit = BigInteger.TEN.pow(12))
+        val sellSix = singlePool(key, zeroForOne = true, amount = eth.multiply(BigInteger.valueOf(6)), limit = BigInteger.ZERO)
+        val netDebt = steps(eth, byteArrayOf(0x08, 0x06, 0x0c, 0x0c, 0x0f), buyFive, sellSix, pairParam(NATIVE_COIN, eth.multiply(BigInteger.valueOf(6))),
+            settleUsdc, takeUsdc)
+        assertFalse(netDebt.leavesInRouter)
+        assertTrue(netDebt.mayStayInRouter)
+
+        // An exact output path of 5 ETH, 5 ETH taken to the sender (a debt), an exact input of 5 ETH: the settle-all of at most 10 ETH pays up
+        // to 5 ETH, all that was sent.
+        val five = eth.multiply(BigInteger.valueOf(5))
+        val buyPath = pathSwap(NATIVE_COIN, listOf(hop(USDC, 500)), five, BigInteger.TEN.pow(12))
+        val takeFive = takeParam(NATIVE_COIN, MSG_SENDER, five)
+        val sellFive = singlePool(key, zeroForOne = true, amount = five, limit = BigInteger.ZERO)
+        val settleTen = pairParam(NATIVE_COIN, eth.multiply(BigInteger.TEN))
+        val taken = steps(five, byteArrayOf(0x09, 0x0e, 0x06, 0x0c, 0x0c, 0x0f), buyPath, takeFive, sellFive, settleTen, settleUsdc, takeUsdc)
+        assertFalse(taken.leavesInRouter)
+        assertTrue(taken.mayStayInRouter)
+        val control = steps(five, byteArrayOf(0x0e, 0x06, 0x0c, 0x0c, 0x0f), takeFive, sellFive, settleTen, settleUsdc, takeUsdc)
+        assertFalse(control.leavesInRouter)
+        assertTrue(control.mayStayInRouter)
+
+        // A take of the whole credit after the swaps leaves no delta, so the settle-all pays nothing and the 1 ETH surely stays: the stated
+        // credit no longer nets against the debt.
+        val takeAll = steps(eth, byteArrayOf(0x06, 0x08, 0x0f, 0x0c, 0x0c, 0x0f), sellSix, buyFive, pairParam(NATIVE_COIN, BigInteger.ZERO),
+            pairParam(NATIVE_COIN, eth.multiply(BigInteger.valueOf(6))), settleUsdc, takeUsdc)
+        assertTrue(takeAll.leavesInRouter)
+    }
+
+    /** #2457: a SETTLE of 0 of a token, paid by the router, pays the router's whole debt of it from the router's own balance. */
+    @Test
+    fun aSettleOfZeroOfATokenFromTheRouterSpendsUpToItsDebt() {
+        val hundred = BigInteger.valueOf(100_000_000)
+        val key = poolKey(NATIVE_COIN, USDC, 500)
+        // PERMIT2_TRANSFER_FROM: 100 USDC from the signer to the router.
+        val transfer = abiAddressWord(USDC) + abiAddressWord(ADDRESS_THIS) + abiWord(hundred)
+        val takeEth = pairParam(NATIVE_COIN, BigInteger.ZERO)
+        fun steps(actions: ByteArray, vararg params: ByteArray): ShownSteps = assertNotNull(
+            CallSteps.describe(
+                STEP_REGISTRY,
+                1,
+                UR_V2,
+                EXECUTE,
+                EXECUTE_SIGNATURE,
+                SIGNER,
+                BigInteger.ZERO,
+                listOf(
+                    DecodedParam(EXECUTE_PARAMS[0], AbiValue.Dynamic("0210")),
+                    DecodedParam(EXECUTE_PARAMS[1], AbiValue.Items(listOf(transfer, v4Input(actions, params.toList())).map { AbiValue.Dynamic(it.toHex()) })),
+                    DecodedParam(EXECUTE_PARAMS[2], AbiValue.Word("00".repeat(ABI_WORD))),
+                ),
+            ),
+        )
+
+        // The swap of the 100 USDC owes up to 100 USDC, which the settle pays from the router: none surely stays, and a part may.
+        val sell = singlePool(key, zeroForOne = false, amount = hundred, limit = BigInteger.ZERO)
+        val paid = steps(byteArrayOf(0x06, 0x0b, 0x0f), sell, settleParam(USDC, BigInteger.ZERO, payerIsUser = false), takeEth)
+        assertFalse(paid.leavesInRouter)
+        assertTrue(paid.mayStayInRouter)
+        // Paid by the signer, the router keeps its 100 USDC.
+        assertTrue(steps(byteArrayOf(0x06, 0x0b, 0x0f), sell, settleParam(USDC, BigInteger.ZERO, payerIsUser = true), takeEth).leavesInRouter)
+        // After an exact output paid in USDC the debt is not known, so the settle spends an unknown part and the USDC is still read as staying.
+        val buy = singlePool(key, zeroForOne = false, amount = BigInteger.TEN, limit = hundred)
+        assertTrue(steps(byteArrayOf(0x08, 0x0b, 0x0f), buy, settleParam(USDC, BigInteger.ZERO, payerIsUser = false), takeEth).leavesInRouter)
     }
 
     @Test

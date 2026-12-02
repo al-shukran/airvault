@@ -213,6 +213,7 @@ internal object V4SwapSteps {
     /** Takes the whole credit of [currency] to the message sender, which must be at least the stated minimum. */
     private fun takeAll(c: StepCall, parts: V4Parts, v: List<StepValue>): Step = line {
         val (currency, minimum) = v
+        c.v4TakeAll(parts, currency)
         v4Verb(parts, "Take ")
         text("all ")
         shown(currency, Display.Symbol(c))
