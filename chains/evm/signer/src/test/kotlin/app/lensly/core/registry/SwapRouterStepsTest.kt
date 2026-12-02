@@ -786,8 +786,12 @@ class SwapRouterStepsTest {
         // 1 ETH sent and 0.4 spent: 0.6 ETH stays in the router, and refundETH sends it back.
         assertTrue(multicallWith(oneEth, exactIn).leavesInRouter)
         assertFalse(multicallWith(oneEth, exactIn, refundEth).leavesInRouter)
-        // The ETH sent is the amount swapped: nothing stays. When it is less than the amount the router does not wrap it, so it stays.
+        // The ETH sent is the amount swapped: nothing surely stays, but the pool may take less, and pay() wraps only what it takes, so the
+        // rest may stay (#2375) until a refund. When it is less than the amount the router does not wrap it, so it stays.
         assertFalse(multicallWith(fourTenthsEth, exactIn).leavesInRouter)
+        assertTrue(multicallWith(fourTenthsEth, exactIn).mayStayInRouter)
+        assertFalse(multicallWith(fourTenthsEth, exactIn, refundEth).mayStayInRouter)
+        assertFalse(multicallWith(oneEth, exactIn).mayStayInRouter)
         assertTrue(multicallWith(fourTenthsEth.divide(BigInteger.TWO), exactIn).leavesInRouter)
         // An exact output spends some of the ETH, how much is not known, so only a refund takes the rest out.
         val exactOut = wethSwapItem(EXACT_OUTPUT_SINGLE, fourTenthsEth)
@@ -802,8 +806,9 @@ class SwapRouterStepsTest {
 
         // 0.8 ETH sent and one swap of 0.4: the other 0.4 stays in the router, so a spend counted twice would hide it.
         assertTrue(multicallWith(twice, exactIn).leavesInRouter)
-        // Two swaps of 0.4 spend all 0.8.
+        // Two swaps of 0.4 spend all 0.8, but either pool may take less, so part may stay.
         assertFalse(multicallWith(twice, exactIn, exactIn).leavesInRouter)
+        assertTrue(multicallWith(twice, exactIn, exactIn).mayStayInRouter)
     }
 
     @Test
@@ -823,6 +828,7 @@ class SwapRouterStepsTest {
 
         assertTrue(alone(oneEth).leavesInRouter)
         assertFalse(alone(fourTenthsEth).leavesInRouter)
+        assertTrue(alone(fourTenthsEth).mayStayInRouter)
     }
 
     /** An exactInput of [tokens] through 0.05% pools, paid to the signer: (path, recipient, amountIn, amountOutMinimum). */

@@ -9,6 +9,12 @@
 //! an entry while every slot is taken sets [OVERFLOW] and stores nothing. An op that gives such a token no entry needs no slot and does
 //! not set it: a KEEP of zero, a spend or TAKE_ALL, or a WRAP_ETH that leaves the wrapped token without an entry. A log that sets
 //! [OVERFLOW] or [MALFORMED] is refused, and the accounting is proved for every other log.
+//!
+//! A swap the pool may fill in part (a Uniswap v3 exact input: the pool stops at the router's price limit) takes at most its amount out
+//! of the router, and what the pool does not take stays there. Its ops ([SPEND_UP_TO], [SPEND_UP_TO_IF_HELD], [TAKE_UP_TO_ALL]) leave the
+//! token's entry as an amount that is surely held plus a part that may stay ([Held::AtLeast]). The report sets [LEFTOVER] when the router
+//! surely keeps something, and otherwise [MAY_STAY] when something may stay, so a part that stays only if the pool fills short is never a
+//! sure leftover.
 #![forbid(unsafe_code)]
 
 /// The number of distinct tokens the ledger holds at once.
@@ -29,17 +35,28 @@ pub const SPEND_UNKNOWN: u32 = 6;
 /// The op that wraps the native coin the router holds into `token`, which is never the native coin. `flag` says the router holds `token`
 /// from an earlier step, and the wrap leaves the wrapped amount unknown.
 pub const WRAP_ETH: u32 = 7;
+/// The op that takes at most `amount` of `token` out of the router: a swap the pool may fill in part, so what the pool does not take may
+/// stay in the router.
+pub const SPEND_UP_TO: u32 = 8;
+/// [SPEND_UP_TO], only when the router is known to hold at least `amount` of `token`, as a swap paid in WETH wraps the router's ETH.
+pub const SPEND_UP_TO_IF_HELD: u32 = 9;
+/// The op that takes all of `token` out of the router but a part that may stay: a swap of all the router holds, which the pool may fill
+/// in part.
+pub const TAKE_UP_TO_ALL: u32 = 10;
 
 /// The query token has an entry.
 pub const PRESENT: u32 = 1;
 /// The query token is held as a known amount that is at least the query amount.
 pub const KNOWN_AT_LEAST: u32 = 2;
-/// Some entry is present after the ops: the router keeps something.
+/// Some entry is surely held after the ops: the router keeps something. Every entry is, but an [Held::AtLeast] of zero, which only may stay.
 pub const LEFTOVER: u32 = 4;
 /// A token needed a slot when none was free, or a sum did not fit in 320 bits. The call is refused.
 pub const OVERFLOW: u32 = 8;
 /// The ops or the amounts are not well formed. The call is refused, and the report also has [LEFTOVER].
 pub const MALFORMED: u32 = 16;
+/// No entry is surely held after the ops, but some entry may stay: part of a swap's input that the pool may not take. Never set with
+/// [LEFTOVER].
+pub const MAY_STAY: u32 = 32;
 
 /// An unsigned integer of 320 bits: five 64-bit limbs, the least significant first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,11 +120,20 @@ pub struct Op {
     pub amount: Amount,
 }
 
-/// What the ledger knows of a token: a known amount, or an amount that is not known.
+/// What the ledger knows of a token: a known amount, an amount that is not known, or a known amount plus a part that may stay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Held {
     Unknown,
     Known(Amount),
+    /// At least this known amount, and more may stay: the part of a swap's input the pool may not take. Of zero, nothing is surely held.
+    AtLeast(Amount),
+}
+
+impl Held {
+    /// Whether the router surely keeps something of the token: every entry but an [Held::AtLeast] of zero, which only may stay.
+    fn surely_held(self) -> bool {
+        !matches!(self, Held::AtLeast(known) if known.is_zero())
+    }
 }
 
 /// The entry of one token in the ledger.
@@ -202,21 +228,28 @@ impl Table {
         self.entries.iter().any(Option::is_some)
     }
 
+    /// Whether some entry is surely held ([Held::surely_held]).
+    fn any_surely_held(&self) -> bool {
+        self.entries.iter().flatten().any(|entry| entry.held.surely_held())
+    }
+
     /// The report bits for the query, see the constants above.
     fn report(&self, query_token: u32, query_amount: Amount) -> u32 {
         let mut bits = 0;
         match self.held(query_token) {
             None => {}
             Some(Held::Unknown) => bits |= PRESENT,
-            Some(Held::Known(known)) => {
+            Some(Held::Known(known) | Held::AtLeast(known)) => {
                 bits |= PRESENT;
                 if known.at_least(query_amount) {
                     bits |= KNOWN_AT_LEAST;
                 }
             }
         }
-        if self.any_present() {
+        if self.any_surely_held() {
             bits |= LEFTOVER;
+        } else if self.any_present() {
+            bits |= MAY_STAY;
         }
         if self.overflow {
             bits |= OVERFLOW;
@@ -226,8 +259,9 @@ impl Table {
 }
 
 /// The rule of one op on the entry of the token it names, for every op but WRAP_ETH (FS-660 1.3): the entry after the op, and whether the op
-/// overflows the ledger. A token with no entry needs a free slot, and `full` says there is none. A sum must fit in 320 bits. None for a
-/// code the rule does not cover.
+/// overflows the ledger. Only an op that gives a token with no entry an entry needs a free slot (a KEEP of a non-zero amount, and
+/// KEEP_UNKNOWN), and `full` says there is none; an op that leaves such a token without an entry needs none. A sum must fit in 320 bits.
+/// None for a code the rule does not cover.
 fn change(entry: Option<Held>, op: &Op, full: bool) -> Option<(Option<Held>, bool)> {
     let amount = op.amount;
     Some(match (op.kind, entry) {
@@ -237,13 +271,29 @@ fn change(entry: Option<Held>, op: &Op, full: bool) -> Option<(Option<Held>, boo
             Some(sum) => (Some(Held::Known(sum)), false),
             None => (entry, true),
         },
+        (KEEP, Some(Held::AtLeast(known))) => match known.checked_add(amount) {
+            Some(sum) => (Some(Held::AtLeast(sum)), false),
+            None => (entry, true),
+        },
         (KEEP, Some(Held::Unknown)) => (entry, false),
         (KEEP_UNKNOWN, _) => (Some(Held::Unknown), entry.is_none() && full),
         (TAKE_ALL, _) => (None, false),
         (SPEND, Some(Held::Known(known))) => (spent(known, amount), false),
         (SPEND_IF_HELD, Some(Held::Known(known))) if known.at_least(amount) => (spent(known, amount), false),
-        (SPEND | SPEND_IF_HELD, _) => (entry, false),
+        // What may stay still may after a spend, and a swap the pool may fill in part leaves a part that may stay.
+        (SPEND | SPEND_UP_TO, Some(Held::AtLeast(known))) | (SPEND_UP_TO, Some(Held::Known(known))) => {
+            (Some(Held::AtLeast(rest(known, amount))), false)
+        }
+        (SPEND_IF_HELD | SPEND_UP_TO_IF_HELD, Some(Held::AtLeast(known))) | (SPEND_UP_TO_IF_HELD, Some(Held::Known(known)))
+            if known.at_least(amount) =>
+        {
+            (Some(Held::AtLeast(rest(known, amount))), false)
+        }
+        (SPEND | SPEND_IF_HELD | SPEND_UP_TO | SPEND_UP_TO_IF_HELD, _) => (entry, false),
+        (TAKE_UP_TO_ALL, Some(_)) => (Some(Held::AtLeast(Amount::ZERO)), false),
+        (TAKE_UP_TO_ALL, None) => (None, false),
         (SPEND_UNKNOWN, Some(Held::Known(_))) => (Some(Held::Unknown), false),
+        (SPEND_UNKNOWN, Some(Held::AtLeast(known))) if !known.is_zero() => (Some(Held::Unknown), false),
         (SPEND_UNKNOWN, _) => (entry, false),
         _ => return None,
     })
@@ -258,10 +308,16 @@ fn spent(known: Amount, amount: Amount) -> Option<Held> {
     }
 }
 
+/// What is surely left of a known amount once at most `amount` is spent from it: nothing when `amount` is at least `known`, otherwise the
+/// rest.
+fn rest(known: Amount, amount: Amount) -> Amount {
+    if amount.at_least(known) { Amount::ZERO } else { known.minus(amount) }
+}
+
 /// WRAP_ETH on the entries of the native coin and of the wrapped token: their entries after the wrap, and whether it overflows. Nothing
 /// changes when the router holds no native coin. Otherwise the native coin becomes unknown, and so does the wrapped token when `flag` says
-/// the router holds it from an earlier step, or when it has an entry. A wrapped token with no entry needs a free slot, and `full` says
-/// there is none.
+/// the router holds it from an earlier step, or when it has an entry. A wrapped token with no entry needs a free slot only when the wrap
+/// gives it one (the router holds native coin and `flag` is set), and `full` says there is none; otherwise it needs none.
 fn wrap(native: Option<Held>, wrapped: Option<Held>, flag: bool, full: bool) -> (Option<Held>, Option<Held>, bool) {
     if native.is_none() {
         return (native, wrapped, false);
@@ -285,7 +341,7 @@ fn replay(native: u32, ops: &[Op]) -> Option<Table> {
 }
 
 /// The report bits of the log `ops` (the native coin is `native`) for the query `query_token` with `query_amount`. A malformed log gives
-/// [MALFORMED] with [LEFTOVER].
+/// [MALFORMED] with [LEFTOVER], and never [MAY_STAY].
 pub fn report(native: u32, ops: &[Op], query_token: u32, query_amount: Amount) -> u32 {
     report_of(replay(native, ops), query_token, query_amount)
 }
@@ -430,6 +486,46 @@ mod tests {
     }
 
     #[test]
+    fn a_swap_the_pool_may_fill_in_part_leaves_a_part_that_may_stay() {
+        // A wrap then a swap of all of it: nothing is surely left, but the part the pool does not take may stay.
+        assert_eq!(report(NATIVE, &[op(KEEP, TOKEN, 5), op(SPEND_UP_TO, TOKEN, 5)], TOKEN, amount(0)), PRESENT | KNOWN_AT_LEAST | MAY_STAY);
+        // A swap of less surely leaves the rest.
+        assert_eq!(report(NATIVE, &[op(KEEP, TOKEN, 5), op(SPEND_UP_TO, TOKEN, 3)], TOKEN, amount(2)), PRESENT | KNOWN_AT_LEAST | LEFTOVER);
+        // Two swaps that between them take all of it, a swap of the whole balance, and a later spend of the rest only may leave a part.
+        let split = [op(KEEP, TOKEN, 5), op(SPEND_UP_TO, TOKEN, 2), op(SPEND, TOKEN, 3)];
+        assert_eq!(report(NATIVE, &split, TOKEN, amount(1)), PRESENT | MAY_STAY);
+        assert_eq!(report(NATIVE, &[op(KEEP_UNKNOWN, TOKEN, 0), op(TAKE_UP_TO_ALL, TOKEN, 0)], TOKEN, amount(1)), PRESENT | MAY_STAY);
+        // A take of all of it takes the part that may stay too; a swap of a fixed amount of an unknown amount surely leaves some.
+        assert_eq!(report(NATIVE, &[op(KEEP, TOKEN, 5), op(SPEND_UP_TO, TOKEN, 5), op(TAKE_ALL, TOKEN, 0)], TOKEN, amount(0)), 0);
+        assert_eq!(report(NATIVE, &[op(KEEP_UNKNOWN, TOKEN, 0), op(SPEND_UP_TO, TOKEN, 5)], TOKEN, amount(0)), PRESENT | LEFTOVER);
+        // The router holds none of the token: nothing may stay.
+        assert_eq!(report(NATIVE, &[op(SPEND_UP_TO, TOKEN, 5), op(TAKE_UP_TO_ALL, TOKEN, 0)], TOKEN, amount(0)), 0);
+        // A sure leftover elsewhere is still a LEFTOVER, never with MAY_STAY.
+        let both = [op(KEEP, TOKEN, 5), op(SPEND_UP_TO, TOKEN, 5), op(KEEP, NATIVE, 1)];
+        assert_eq!(report(NATIVE, &both, TOKEN, amount(0)), PRESENT | KNOWN_AT_LEAST | LEFTOVER);
+    }
+
+    #[test]
+    fn a_swap_paid_from_eth_the_router_holds_may_leave_a_part_only_when_the_router_holds_enough() {
+        let enough = [op(KEEP, NATIVE, 5), op(SPEND_UP_TO_IF_HELD, NATIVE, 5)];
+        assert_eq!(report(NATIVE, &enough, NATIVE, amount(0)), PRESENT | KNOWN_AT_LEAST | MAY_STAY);
+        let short = [op(KEEP, NATIVE, 5), op(SPEND_UP_TO_IF_HELD, NATIVE, 9)];
+        assert_eq!(report(NATIVE, &short, NATIVE, amount(5)), PRESENT | KNOWN_AT_LEAST | LEFTOVER);
+        assert_eq!(report(NATIVE, &[op(SPEND_UP_TO_IF_HELD, NATIVE, 5)], NATIVE, amount(0)), 0);
+    }
+
+    #[test]
+    fn a_part_that_may_stay_keeps_its_rules_under_the_other_ops() {
+        let may = [op(KEEP, TOKEN, 5), op(SPEND_UP_TO, TOKEN, 5)];
+        let then = |next: Op| report(NATIVE, &[may[0], may[1], next], TOKEN, amount(1));
+        assert_eq!(then(op(KEEP, TOKEN, 1)), PRESENT | KNOWN_AT_LEAST | LEFTOVER);
+        assert_eq!(then(op(KEEP_UNKNOWN, TOKEN, 0)), PRESENT | LEFTOVER);
+        assert_eq!(then(op(SPEND_IF_HELD, TOKEN, 1)), PRESENT | MAY_STAY);
+        assert_eq!(then(op(SPEND_UNKNOWN, TOKEN, 0)), PRESENT | MAY_STAY);
+        assert_eq!(report(NATIVE, &[op(KEEP, TOKEN, 5), op(SPEND_UP_TO, TOKEN, 3), op(SPEND_UNKNOWN, TOKEN, 0)], TOKEN, amount(0)), PRESENT | LEFTOVER);
+    }
+
+    #[test]
     fn wrap_turns_the_native_entry_unknown_and_the_token_only_when_it_is_held_or_flagged() {
         let kept = [op(KEEP, NATIVE, 5), op(WRAP_ETH, TOKEN, 0)];
         assert_eq!(report(NATIVE, &kept, NATIVE, amount(1)), PRESENT | LEFTOVER);
@@ -450,7 +546,16 @@ mod tests {
     #[test]
     fn a_ninth_token_that_needs_no_slot_does_not_overflow() {
         let full: Vec<Op> = (1..=8).map(|token| op(KEEP, token, 1)).collect();
-        let without_a_slot = [op(KEEP, 9, 0), op(SPEND, 9, 1), op(SPEND_IF_HELD, 9, 1), op(SPEND_UNKNOWN, 9, 0), op(TAKE_ALL, 9, 0)];
+        let without_a_slot = [
+            op(KEEP, 9, 0),
+            op(SPEND, 9, 1),
+            op(SPEND_IF_HELD, 9, 1),
+            op(SPEND_UNKNOWN, 9, 0),
+            op(TAKE_ALL, 9, 0),
+            op(SPEND_UP_TO, 9, 1),
+            op(SPEND_UP_TO_IF_HELD, 9, 1),
+            op(TAKE_UP_TO_ALL, 9, 0),
+        ];
         for ninth in without_a_slot {
             let ops: Vec<Op> = full.iter().copied().chain([ninth]).collect();
             assert_eq!(report(NATIVE, &ops, 9, amount(0)), LEFTOVER);
@@ -544,19 +649,20 @@ mod proofs {
         Amount(limbs)
     }
 
-    /// An entry in any state: absent, unknown, or a known amount of any width.
+    /// An entry in any state: absent, unknown, a known amount of any width, or such an amount with a part that may stay.
     fn any_entry() -> Option<Held> {
-        match kani::any::<u8>() % 3 {
+        match kani::any::<u8>() % 4 {
             0 => None,
             1 => Some(Held::Unknown),
-            _ => Some(Held::Known(any_amount())),
+            2 => Some(Held::Known(any_amount())),
+            _ => Some(Held::AtLeast(any_amount())),
         }
     }
 
-    /// The amount an entry shows: its known amount, or zero when it is unknown or absent.
+    /// The amount an entry shows: its known amount (the surely held part of an `AtLeast`), or zero when it is unknown or absent.
     fn shown(entry: Option<Held>) -> Amount {
         match entry {
-            Some(Held::Known(amount)) => amount,
+            Some(Held::Known(amount) | Held::AtLeast(amount)) => amount,
             _ => Amount::ZERO,
         }
     }
@@ -566,7 +672,8 @@ mod proofs {
         if b.at_least(a) { a } else { b }
     }
 
-    /// The amounts a single-token op moves for its token, by FS-660 1.3: (deposited, removed, dropped).
+    /// The amounts a single-token op moves for its token, by FS-660 1.3: (deposited, removed, dropped). A spend of a swap the pool may fill
+    /// in part removes at most its amount: what the pool does not take is the part that may stay, which the entry records, not an amount.
     fn moves(entry: Option<Held>, op: &Op) -> (Amount, Amount, Amount) {
         let zero = Amount::ZERO;
         let a = op.amount;
@@ -575,10 +682,10 @@ mod proofs {
             (KEEP, Some(Held::Unknown)) => (a, zero, a),
             (KEEP, _) => (a, zero, zero),
             (KEEP_UNKNOWN, _) => (zero, zero, shown(entry)),
-            (TAKE_ALL, _) => (zero, shown(entry), zero),
-            (SPEND, Some(Held::Known(k))) => (zero, least(a, k), zero),
-            (SPEND_IF_HELD, Some(Held::Known(k))) if k.at_least(a) => (zero, least(a, k), zero),
-            (SPEND_UNKNOWN, Some(Held::Known(k))) => (zero, zero, k),
+            (TAKE_ALL | TAKE_UP_TO_ALL, _) => (zero, shown(entry), zero),
+            (SPEND | SPEND_UP_TO, Some(Held::Known(k) | Held::AtLeast(k))) => (zero, least(a, k), zero),
+            (SPEND_IF_HELD | SPEND_UP_TO_IF_HELD, Some(Held::Known(k) | Held::AtLeast(k))) if k.at_least(a) => (zero, a, zero),
+            (SPEND_UNKNOWN, Some(Held::Known(k) | Held::AtLeast(k))) => (zero, zero, k),
             _ => (zero, zero, zero),
         }
     }
@@ -586,11 +693,17 @@ mod proofs {
     /// The entry after one op on its token, and whether the op overflows: the rule of FS-660 1.3, transcribed separately from `change`.
     fn expected(entry: Option<Held>, op: &Op, full: bool) -> (Option<Held>, bool) {
         let a = op.amount;
+        // What a spend of at most `a` surely leaves of `k`, the part that may stay included.
+        let up_to = |k: Amount| Some(Held::AtLeast(if a.at_least(k) { Amount::ZERO } else { k.minus(a) }));
         match (op.kind, entry) {
             (KEEP, _) if a.is_zero() => (entry, false),
             (KEEP, None) => (Some(Held::Known(a)), full),
             (KEEP, Some(Held::Known(k))) => match k.checked_add(a) {
                 Some(sum) => (Some(Held::Known(sum)), false),
+                None => (entry, true),
+            },
+            (KEEP, Some(Held::AtLeast(k))) => match k.checked_add(a) {
+                Some(sum) => (Some(Held::AtLeast(sum)), false),
                 None => (entry, true),
             },
             (KEEP, Some(Held::Unknown)) => (entry, false),
@@ -600,7 +713,13 @@ mod proofs {
             (SPEND_IF_HELD, Some(Held::Known(k))) if k.at_least(a) => {
                 (if a.at_least(k) { None } else { Some(Held::Known(k.minus(a))) }, false)
             }
+            (SPEND | SPEND_UP_TO, Some(Held::AtLeast(k))) => (up_to(k), false),
+            (SPEND_UP_TO, Some(Held::Known(k))) => (up_to(k), false),
+            (SPEND_IF_HELD | SPEND_UP_TO_IF_HELD, Some(Held::AtLeast(k))) if k.at_least(a) => (up_to(k), false),
+            (SPEND_UP_TO_IF_HELD, Some(Held::Known(k))) if k.at_least(a) => (up_to(k), false),
+            (TAKE_UP_TO_ALL, Some(_)) => (Some(Held::AtLeast(Amount::ZERO)), false),
             (SPEND_UNKNOWN, Some(Held::Known(_))) => (Some(Held::Unknown), false),
+            (SPEND_UNKNOWN, Some(Held::AtLeast(k))) if !k.is_zero() => (Some(Held::Unknown), false),
             _ => (entry, false),
         }
     }
@@ -653,6 +772,40 @@ mod proofs {
         let kind = if kani::any() { SPEND } else { SPEND_IF_HELD };
         let op = Op { kind, token: 0, flag: false, amount: any_uint256() };
         check_single(any_entry(), &op, kani::any());
+    }
+
+    /// SPEND_UP_TO, SPEND_UP_TO_IF_HELD and TAKE_UP_TO_ALL, the ops of a swap the pool may fill in part, follow their rules on every entry
+    /// state, with the ledger full or not, and balance for their entry.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn a_swap_the_pool_may_fill_in_part_follows_its_rule() {
+        let kind = match kani::any::<u8>() % 3 {
+            0 => SPEND_UP_TO,
+            1 => SPEND_UP_TO_IF_HELD,
+            _ => TAKE_UP_TO_ALL,
+        };
+        check_single(any_entry(), &Op { kind, token: 0, flag: false, amount: any_uint256() }, kani::any());
+    }
+
+    /// The part of a swap that may stay is never a sure leftover (FS-660 POST-5, #2368): on every entry state, with the ledger full or not,
+    /// an op of a swap the pool may fill in part never overflows, never makes its token surely held when it was not, and never takes out a
+    /// token the router holds: its entry stays, so what the pool does not take is reported as LEFTOVER (a part that was surely held before)
+    /// or as MAY_STAY.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn a_part_that_may_stay_is_never_a_sure_leftover() {
+        let kind = match kani::any::<u8>() % 3 {
+            0 => SPEND_UP_TO,
+            1 => SPEND_UP_TO_IF_HELD,
+            _ => TAKE_UP_TO_ALL,
+        };
+        let entry = any_entry();
+        let (after, overflow) = change(entry, &Op { kind, token: 0, flag: false, amount: any_uint256() }, kani::any()).unwrap();
+        assert!(!overflow);
+        assert_eq!(after.is_some(), entry.is_some());
+        if after.is_some_and(Held::surely_held) {
+            assert!(entry.is_some_and(Held::surely_held));
+        }
     }
 
     /// TAKE_ALL, KEEP_UNKNOWN, SPEND_UNKNOWN and WRAP_ETH follow their rules on every entry state, with the ledger full or not.
@@ -754,7 +907,7 @@ mod proofs {
         }
     }
 
-    /// The induction step of POST-6 (INV-C), on `apply` itself: for a ledger in any state, any op of the seven kinds (a WRAP_ETH never of
+    /// The induction step of POST-6 (INV-C), on `apply` itself: for a ledger in any state, any op of the ten kinds (a WRAP_ETH never of
     /// the native coin), any native coin and any token, an op that leaves no overflow keeps that token balanced. What the ledger showed for
     /// the token, plus what the op deposited for it, is what the ledger shows now, plus what the op removed and dropped for it, in exact
     /// arithmetic. The op is never malformed, and the overflow flag only rises.
@@ -763,7 +916,7 @@ mod proofs {
     fn apply_keeps_every_token_balanced() {
         let native: u32 = kani::any();
         let kind: u32 = kani::any();
-        kani::assume((KEEP..=WRAP_ETH).contains(&kind));
+        kani::assume((KEEP..=TAKE_UP_TO_ALL).contains(&kind));
         let op = Op { kind, token: kani::any(), flag: kani::any(), amount: any_uint256() };
         kani::assume(kind != WRAP_ETH || op.token != native);
         let token: u32 = kani::any();
@@ -791,24 +944,37 @@ mod proofs {
         assert!(!table.overflow);
     }
 
-    /// LEFTOVER is set exactly when some entry is present after the ops, and a refused log reports it too (FS-660 POST-6), on `report_of`:
-    /// the outcome here is a ledger in any state or a refusal. `report_sets_leftover_exactly_for_a_present_entry` proves the same on
-    /// `report` itself.
-    #[kani::proof]
-    #[kani::unwind(50)]
-    fn leftover_is_exactly_a_present_entry() {
-        let outcome = if kani::any() { Some(any_ledger()) } else { None };
-        let bits = report_of(outcome, kani::any(), any_amount());
-        assert_eq!(bits & LEFTOVER != 0, outcome.map_or(true, |table| table.any_present()));
+    /// Whether an outcome surely leaves something in the router: a refusal, or a ledger with a surely held entry. LEFTOVER is this.
+    fn surely_leaves(outcome: Option<Table>) -> bool {
+        outcome.map_or(true, |table| table.entries.iter().any(|slot| slot.is_some_and(|entry| entry.held.surely_held())))
     }
 
-    /// What the stand-in for `replay` saw and gave, for `report_sets_leftover_exactly_for_a_present_entry`: the number of calls, the native coin and the log it
-    /// was passed (address and length), and whether its outcome has a present entry or is a refusal.
+    /// Whether an outcome only may leave something in the router: a ledger with an entry and none surely held. MAY_STAY is this.
+    fn only_may_leave(outcome: Option<Table>) -> bool {
+        outcome.is_some_and(|table| table.entries.iter().any(Option::is_some)) && !surely_leaves(outcome)
+    }
+
+    /// LEFTOVER is set exactly when some entry is surely held after the ops, and a refused log reports it too; MAY_STAY exactly when some
+    /// entry is present and none is surely held, so never with LEFTOVER (FS-660 POST-6). On `report_of`: the outcome here is a ledger in any
+    /// state or a refusal. `report_sets_leftover_exactly_for_a_surely_held_entry` proves the same on `report` itself.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn leftover_is_exactly_a_surely_held_entry() {
+        let outcome = if kani::any() { Some(any_ledger()) } else { None };
+        let bits = report_of(outcome, kani::any(), any_amount());
+        assert_eq!(bits & LEFTOVER != 0, surely_leaves(outcome));
+        assert_eq!(bits & MAY_STAY != 0, only_may_leave(outcome));
+    }
+
+    /// What the stand-in for `replay` saw and gave, for `report_sets_leftover_exactly_for_a_surely_held_entry`: the number of calls, the
+    /// native coin and the log it was passed (address and length), whether its outcome surely leaves something (a surely held entry or a
+    /// refusal), and whether it only may.
     static REPLAY_CALLS: AtomicUsize = AtomicUsize::new(0);
     static REPLAY_NATIVE: AtomicU32 = AtomicU32::new(0);
     static REPLAY_OPS: AtomicUsize = AtomicUsize::new(0);
     static REPLAY_LEN: AtomicUsize = AtomicUsize::new(0);
     static REPLAY_LEFTOVER: AtomicBool = AtomicBool::new(false);
+    static REPLAY_MAY_STAY: AtomicBool = AtomicBool::new(false);
 
     /// Stands in for `replay`: any outcome a replay can have, a ledger in any state or a refusal, recorded with the arguments it was passed.
     fn any_replay(native: u32, ops: &[Op]) -> Option<Table> {
@@ -817,17 +983,19 @@ mod proofs {
         REPLAY_NATIVE.store(native, Ordering::Relaxed);
         REPLAY_OPS.store(ops.as_ptr() as usize, Ordering::Relaxed);
         REPLAY_LEN.store(ops.len(), Ordering::Relaxed);
-        REPLAY_LEFTOVER.store(outcome.map_or(true, |table| table.any_present()), Ordering::Relaxed);
+        REPLAY_LEFTOVER.store(surely_leaves(outcome), Ordering::Relaxed);
+        REPLAY_MAY_STAY.store(only_may_leave(outcome), Ordering::Relaxed);
         outcome
     }
 
-    /// LEFTOVER for the shipped `report`, for every log of any length (FS-660 POST-6): `report` replays the log it is given, once, with the
-    /// native coin it is given, and sets LEFTOVER exactly when the outcome has a present entry or is a refusal. `replay` is replaced by any
-    /// outcome it can have, so the proof holds whatever the replay gives.
+    /// LEFTOVER and MAY_STAY for the shipped `report`, for every log of any length (FS-660 POST-6): `report` replays the log it is given,
+    /// once, with the native coin it is given, sets LEFTOVER exactly when the outcome has a surely held entry or is a refusal, and MAY_STAY
+    /// exactly when it has an entry and none is surely held. `replay` is replaced by any outcome it can have, so the proof holds whatever
+    /// the replay gives.
     #[kani::proof]
     #[kani::stub(replay, any_replay)]
     #[kani::unwind(50)]
-    fn report_sets_leftover_exactly_for_a_present_entry() {
+    fn report_sets_leftover_exactly_for_a_surely_held_entry() {
         let ops: &[Op] = any_jni_list();
         let native: u32 = kani::any();
         let bits = report(native, ops, kani::any(), any_amount());
@@ -836,10 +1004,11 @@ mod proofs {
         assert_eq!(REPLAY_OPS.load(Ordering::Relaxed), ops.as_ptr() as usize);
         assert_eq!(REPLAY_LEN.load(Ordering::Relaxed), ops.len());
         assert_eq!(bits & LEFTOVER != 0, REPLAY_LEFTOVER.load(Ordering::Relaxed));
+        assert_eq!(bits & MAY_STAY != 0, REPLAY_MAY_STAY.load(Ordering::Relaxed));
     }
 
     /// A ninth distinct token that needs a free slot (here a KEEP_UNKNOWN on a full ledger) sets OVERFLOW and is not stored, and a sum
-    /// above 320 bits is refused the same way. A report has only the five
+    /// above 320 bits is refused the same way. A report has only the six
     /// defined bits, and a log with an unknown op code is malformed.
     #[kani::proof]
     #[kani::unwind(50)]
@@ -870,8 +1039,8 @@ mod proofs {
             Op { kind: KEEP, token, flag: false, amount: any_uint256() },
         ];
         let bits = report(native, &ops, token, any_uint256());
-        assert_eq!(bits & !(PRESENT | KNOWN_AT_LEAST | LEFTOVER | OVERFLOW | MALFORMED), 0);
-        if !(KEEP..=WRAP_ETH).contains(&kind) {
+        assert_eq!(bits & !(PRESENT | KNOWN_AT_LEAST | LEFTOVER | OVERFLOW | MALFORMED | MAY_STAY), 0);
+        if !(KEEP..=TAKE_UP_TO_ALL).contains(&kind) {
             assert_eq!(bits, MALFORMED | LEFTOVER);
         }
     }
@@ -1183,7 +1352,11 @@ mod proofs {
     }
 
     fn any_held() -> Held {
-        if kani::any() { Held::Known(any_amount()) } else { Held::Unknown }
+        match kani::any::<u8>() % 3 {
+            0 => Held::Unknown,
+            1 => Held::Known(any_amount()),
+            _ => Held::AtLeast(any_amount()),
+        }
     }
 
     /// A ledger whose slots hold any entries for distinct tokens, and no overflow yet.
@@ -1204,15 +1377,18 @@ mod proofs {
         table
     }
 
-    /// One op of a single token, of any of the six kinds that name only their token.
+    /// One op of a single token, of any of the nine kinds that name only their token.
     fn any_single_token_op() -> Op {
-        let kind: u32 = match kani::any::<u8>() % 6 {
+        let kind: u32 = match kani::any::<u8>() % 9 {
             0 => KEEP,
             1 => KEEP_UNKNOWN,
             2 => TAKE_ALL,
             3 => SPEND,
             4 => SPEND_IF_HELD,
-            _ => SPEND_UNKNOWN,
+            5 => SPEND_UNKNOWN,
+            6 => SPEND_UP_TO,
+            7 => SPEND_UP_TO_IF_HELD,
+            _ => TAKE_UP_TO_ALL,
         };
         Op { kind, token: kani::any(), flag: false, amount: any_uint256() }
     }

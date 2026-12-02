@@ -8,8 +8,8 @@ private to `Islands`, so no other Kotlin code sees the number (COMPILED). This f
 answers by the island's own constants:
 
 - `refused_when_the_island_refuses`: an answer with OVERFLOW or MALFORMED, as `islands/src/router.rs` defines them, is `Refused`, and
-  so is an answer with any bit the island's PRESENT, KNOWN_AT_LEAST and LEFTOVER do not name (`refused_when_a_bit_is_unknown`).
-- `read_reads_the_island_bits`: a `Read` report holds exactly the island's PRESENT, KNOWN_AT_LEAST and LEFTOVER bits.
+  so is an answer with any bit the island's PRESENT, KNOWN_AT_LEAST, LEFTOVER and MAY_STAY do not name (`refused_when_a_bit_is_unknown`).
+- `read_reads_the_island_bits`: a `Read` report holds exactly the island's PRESENT, KNOWN_AT_LEAST, LEFTOVER and MAY_STAY bits.
 - `shown_iff_zero`: the steps are `Shown` exactly when the island answers 0, which `steps::check` answers exactly when every condition
   of FS-660 POST-1 to POST-4 holds (Kani, `zero_exactly_when_every_condition_holds`).
 
@@ -30,24 +30,26 @@ def rustKNOWN_AT_LEAST : UInt32 := 2
 def rustLEFTOVER : UInt32 := 4
 def rustOVERFLOW : UInt32 := 8
 def rustMALFORMED : UInt32 := 16
+def rustMAY_STAY : UInt32 := 32
 
 /-! ## The Kotlin mapping, as `Islands.kt` writes it -/
 
 def PRESENT : UInt32 := 1
 def KNOWN_AT_LEAST : UInt32 := 2
 def LEFTOVER : UInt32 := 4
+def MAY_STAY : UInt32 := 32
 
 /-- `RouterReport` of `Islands.kt`. -/
 inductive RouterReport where
   | refused (bits : UInt32)
-  | read (present knownAtLeast leftover : Bool)
+  | read (present knownAtLeast leftover mayStay : Bool)
 
 /-- `RouterReport.of`. -/
 def routerReportOf (bits : UInt32) : RouterReport :=
-  if (bits &&& ~~~(PRESENT ||| KNOWN_AT_LEAST ||| LEFTOVER)) != 0 then
+  if (bits &&& ~~~(PRESENT ||| KNOWN_AT_LEAST ||| LEFTOVER ||| MAY_STAY)) != 0 then
     .refused bits
   else
-    .read ((bits &&& PRESENT) != 0) ((bits &&& KNOWN_AT_LEAST) != 0) ((bits &&& LEFTOVER) != 0)
+    .read ((bits &&& PRESENT) != 0) ((bits &&& KNOWN_AT_LEAST) != 0) ((bits &&& LEFTOVER) != 0) ((bits &&& MAY_STAY) != 0)
 
 /-- `StepsVerdict` of `Islands.kt`. -/
 inductive StepsVerdict where
@@ -59,11 +61,12 @@ def stepsVerdictOf (answer : UInt32) : StepsVerdict := if answer == 0 then .show
 
 /-! ## The proofs -/
 
-/-- An answer whose bits outside the island's PRESENT, KNOWN_AT_LEAST and LEFTOVER are not all zero is refused. -/
+/-- An answer whose bits outside the island's PRESENT, KNOWN_AT_LEAST, LEFTOVER and MAY_STAY are not all zero is refused. -/
 theorem refused_when_a_bit_is_unknown (bits : UInt32)
-    (h : (bits &&& ~~~(rustPRESENT ||| rustKNOWN_AT_LEAST ||| rustLEFTOVER)) ≠ 0) : routerReportOf bits = .refused bits := by
+    (h : (bits &&& ~~~(rustPRESENT ||| rustKNOWN_AT_LEAST ||| rustLEFTOVER ||| rustMAY_STAY)) ≠ 0) :
+    routerReportOf bits = .refused bits := by
   unfold routerReportOf
-  have h' : (bits &&& ~~~(PRESENT ||| KNOWN_AT_LEAST ||| LEFTOVER)) ≠ 0 := h
+  have h' : (bits &&& ~~~(PRESENT ||| KNOWN_AT_LEAST ||| LEFTOVER ||| MAY_STAY)) ≠ 0 := h
   simp [h']
 
 /-- An answer with the island's OVERFLOW or MALFORMED bit is refused. -/
@@ -71,22 +74,22 @@ theorem refused_when_the_island_refuses (bits : UInt32) (h : (bits &&& (rustOVER
     routerReportOf bits = .refused bits := by
   apply refused_when_a_bit_is_unknown
   intro hz
-  have outside : (~~~(rustPRESENT ||| rustKNOWN_AT_LEAST ||| rustLEFTOVER) &&& (rustOVERFLOW ||| rustMALFORMED))
+  have outside : (~~~(rustPRESENT ||| rustKNOWN_AT_LEAST ||| rustLEFTOVER ||| rustMAY_STAY) &&& (rustOVERFLOW ||| rustMALFORMED))
       = rustOVERFLOW ||| rustMALFORMED := by decide
   apply h
   rw [← outside, ← UInt32.and_assoc, hz]
   decide
 
-/-- A report Kotlin reads holds exactly the island's PRESENT, KNOWN_AT_LEAST and LEFTOVER bits. -/
-theorem read_reads_the_island_bits (bits : UInt32) (present knownAtLeast leftover : Bool)
-    (h : routerReportOf bits = .read present knownAtLeast leftover) :
+/-- A report Kotlin reads holds exactly the island's PRESENT, KNOWN_AT_LEAST, LEFTOVER and MAY_STAY bits. -/
+theorem read_reads_the_island_bits (bits : UInt32) (present knownAtLeast leftover mayStay : Bool)
+    (h : routerReportOf bits = .read present knownAtLeast leftover mayStay) :
     present = ((bits &&& rustPRESENT) != 0) ∧ knownAtLeast = ((bits &&& rustKNOWN_AT_LEAST) != 0) ∧
-      leftover = ((bits &&& rustLEFTOVER) != 0) := by
+      leftover = ((bits &&& rustLEFTOVER) != 0) ∧ mayStay = ((bits &&& rustMAY_STAY) != 0) := by
   unfold routerReportOf at h
   split at h
   · cases h
   · cases h
-    exact ⟨rfl, rfl, rfl⟩
+    exact ⟨rfl, rfl, rfl, rfl⟩
 
 /-- The steps are shown exactly when the island answers 0. -/
 theorem shown_iff_zero (answer : UInt32) : stepsVerdictOf answer = .shown ↔ answer = 0 := by
@@ -102,16 +105,24 @@ def transcribed : List (String × String) := [
   ("src/router.rs", "pub const LEFTOVER: u32 = 4;"),
   ("src/router.rs", "pub const OVERFLOW: u32 = 8;"),
   ("src/router.rs", "pub const MALFORMED: u32 = 16;"),
+  ("src/router.rs", "pub const MAY_STAY: u32 = 32;"),
   ("../core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt", "        const val PRESENT = 1
 "),
   ("../core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt", "        const val KNOWN_AT_LEAST = 2
 "),
   ("../core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt", "        const val LEFTOVER = 4
 "),
-  ("../core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt", "        internal fun of(bits: Int): RouterReport = if ((bits and (PRESENT or KNOWN_AT_LEAST or LEFTOVER).inv()) != 0) {
+  ("../core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt", "        const val MAY_STAY = 32
+"),
+  ("../core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt", "        internal fun of(bits: Int): RouterReport = if ((bits and (PRESENT or KNOWN_AT_LEAST or LEFTOVER or MAY_STAY).inv()) != 0) {
             Refused(bits)
         } else {
-            Read(present = (bits and PRESENT) != 0, knownAtLeast = (bits and KNOWN_AT_LEAST) != 0, leftover = (bits and LEFTOVER) != 0)
+            Read(
+                present = (bits and PRESENT) != 0,
+                knownAtLeast = (bits and KNOWN_AT_LEAST) != 0,
+                leftover = (bits and LEFTOVER) != 0,
+                mayStay = (bits and MAY_STAY) != 0,
+            )
         }
 "),
   ("../core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt", "        internal fun of(answer: Int): StepsVerdict = if (answer == 0) Shown else Refused(answer)

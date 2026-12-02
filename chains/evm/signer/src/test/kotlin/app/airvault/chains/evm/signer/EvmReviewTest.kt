@@ -1205,8 +1205,9 @@ class EvmReviewTest {
         assertEquals(MULTICALL3, viaBatch.sections.flatMap { it.rows }.single { it.label == "Recipient" }.value.text())
         val steps = viaBatch.sections.flatMap { it.rows }.map { it.label }.filter { it.startsWith("Swap up to") }
         assertEquals(listOf("Swap up to 1 WETH for ≥ 3,000 USDC via Uniswap v3: WETH → USDC (0.05%), sent to Multicall3"), steps)
-        // Straight to the router the same call pays the signer: only the router deadline caution, no recipient row.
-        assertEquals(listOf("evm.steps"), direct.warnings.map { it.code })
+        // Straight to the router the same call pays the signer: only the caution that part of the swap may stay in the router if the pool
+        // fills it in part (#2368) and the router deadline caution, no recipient row.
+        assertEquals(listOf("evm.router-may-stay", "evm.steps"), direct.warnings.map { it.code })
         assertTrue(direct.sections.flatMap { it.rows }.none { it.label == "Recipient" })
     }
 
@@ -1355,8 +1356,16 @@ class EvmReviewTest {
         }
         // A wrap into the router that nothing spends is a DANGER too, and the usual swap of the wrapped ETH is not.
         assertEquals(1, leftover(review(wrap, listOf(urWrapInput(UR_ADDRESS_THIS)))).size)
-        assertEquals(emptyList(), leftover(review(byteArrayOf(0x0b, 0x00), listOf(urWrapInput(UR_ADDRESS_THIS), urSwapInput(SENDER)))))
+        val usual = review(byteArrayOf(0x0b, 0x00), listOf(urWrapInput(UR_ADDRESS_THIS), urSwapInput(SENDER)))
+        assertEquals(emptyList(), leftover(usual))
         assertEquals(emptyList(), leftover(review(wrap, listOf(urWrapInput(SENDER)))))
+        // The pool may fill that swap in part (#2368): what it does not take may stay in the router, a caution with no check to tick.
+        usual.warnings.single { it.code == "evm.router-may-stay" }.let {
+            assertEquals(Danger.CAUTION, it.level)
+            assertEquals("If the pool cannot fill this swap in full, part of it may stay in the router, where anyone can take it", it.message)
+            assertEquals(null, it.acknowledge)
+        }
+        assertTrue(review(wrap, listOf(urWrapInput(UR_ADDRESS_THIS))).warnings.none { it.code == "evm.router-may-stay" })
     }
 
     @Test

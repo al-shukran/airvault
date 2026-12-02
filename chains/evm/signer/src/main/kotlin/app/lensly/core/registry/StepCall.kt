@@ -242,14 +242,17 @@ internal class StepCall private constructor(
         router.append(RouterOp.SPEND, token, amount = amount)
     }
 
-    /** A step that spends [amount] of [token] only if the router is known to hold at least that much, as a swap paid in WETH spends ETH. */
-    private fun spendFromRouterIfHeld(token: String, amount: BigInteger) {
-        router.append(RouterOp.SPEND_IF_HELD, token, amount = amount)
-    }
-
     /** A step that spends some unknown part of the [token] the router holds, so only a step that takes all of it takes the rest out. */
     private fun spendUnknownFromRouter(token: String) {
         router.append(RouterOp.SPEND_UNKNOWN, token)
+    }
+
+    /**
+     * A swap the pool may fill in part, paid from the router: it spends at most [amount] of [token], or at most all the router holds of it
+     * for [CONTRACT_BALANCE], and what the pool does not take may stay in the router (#2368).
+     */
+    private fun spendUpTo(token: String, amount: BigInteger) {
+        if (amount == CONTRACT_BALANCE) router.append(RouterOp.TAKE_UP_TO_ALL, token) else router.append(RouterOp.SPEND_UP_TO, token, amount = amount)
     }
 
     /**
@@ -281,11 +284,17 @@ internal class StepCall private constructor(
         is RouterEffect.SwapRouter02Swap -> {
             // pay() wraps the router's ETH instead of its WETH, so with ETH held an exact input of zero on WETH keeps the WETH in the router.
             val wrapped = effect.allIn && effect.tokenIn == WETH_MAINNET && wrapEthInstead(effect.tokenIn, strands = false)
-            if (effect.allIn && !wrapped) emptyRouterOf(effect.tokenIn)
-            // A swap paid in WETH wraps the ETH the router holds first, when it holds enough: an exact input spends that much ETH, and an
-            // exact output spends some of it, how much is not known.
+            // An exact input swaps with the widest price limit (:96-98), so the pool may take less than the amount and leave the rest in the
+            // router (#2375): all the router holds is spent up to all of it.
+            if (effect.allIn && !wrapped) router.append(RouterOp.TAKE_UP_TO_ALL, effect.tokenIn)
+            // A swap paid in WETH wraps the ETH the router holds first, when it holds enough: an exact input spends up to that much ETH, as
+            // pay() wraps only what the pool asks for, and an exact output spends some of it, how much is not known.
             if (effect.tokenIn == WETH_MAINNET && !wrapped) {
-                if (effect.exactIn) spendFromRouterIfHeld(NATIVE_COIN, effect.amount.peekWord()) else spendUnknownFromRouter(NATIVE_COIN)
+                if (effect.exactIn) {
+                    router.append(RouterOp.SPEND_UP_TO_IF_HELD, NATIVE_COIN, amount = effect.amount.peekWord())
+                } else {
+                    spendUnknownFromRouter(NATIVE_COIN)
+                }
             }
             // The same for a WETH hop between two pools of an exact input: its WETH is left in the router when ETH is wrapped for the next
             // pool instead. An exact output pays pool to pool, so its hops never pass through the router.
@@ -324,7 +333,9 @@ internal class StepCall private constructor(
          * :28-38, 2.1.1 :26-36: the router pays from its own balance).
          */
         is RouterEffect.UniversalRouterV3Swap -> {
-            if (effect.exactIn && !effect.payerIsUser.peekBool()) spendOrEmpty(effect.tokenIn, effect.amount.peekWord())
+            // The router swaps with the widest price limit (V3SwapRouter.sol:150, V1.2 :155), so the pool may take less than the amount and
+            // leave the rest in the router (#2368).
+            if (effect.exactIn && !effect.payerIsUser.peekBool()) spendUpTo(effect.tokenIn, effect.amount.peekWord())
             keepInRouter(effect.tokenOut, effect.recipient.peekAddress())
             effect.line(this)
         }
@@ -565,6 +576,15 @@ internal enum class RouterOp(val code: Int) {
 
     /** Wraps the native coin the router holds into the token. The flag says the router already holds the token from an earlier step. */
     WRAP_ETH(7),
+
+    /** Takes at most an amount of the token out of the router: a swap the pool may fill in part, so what it does not take may stay. */
+    SPEND_UP_TO(8),
+
+    /** [SPEND_UP_TO], only when the router is known to hold at least that much, as a swap paid in WETH wraps the router's ETH. */
+    SPEND_UP_TO_IF_HELD(9),
+
+    /** Takes all of the token out of the router but a part that may stay: a swap of all the router holds, which the pool may fill in part. */
+    TAKE_UP_TO_ALL(10),
 }
 
 /** The number of bytes in a uint256 word. */

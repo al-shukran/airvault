@@ -139,6 +139,18 @@ class RouterLedgerDifferentialTest {
                 log.append(RouterOp.TAKE_ALL, token)
                 reference.emptyRouterOf(token)
             }
+            9 -> {
+                log.append(RouterOp.SPEND_UP_TO, token, amount = amount)
+                reference.spendUpTo(token, amount)
+            }
+            10 -> {
+                log.append(RouterOp.SPEND_UP_TO_IF_HELD, token, amount = amount)
+                reference.spendUpToIfHeld(token, amount)
+            }
+            11 -> {
+                log.append(RouterOp.TAKE_UP_TO_ALL, token)
+                reference.takeUpToAll(token)
+            }
             else -> {
                 // The wrap names a token other than the native coin it wraps. It reads whether the router holds ETH before it appends.
                 val wrapped = tokens.drop(1).random(random)
@@ -150,7 +162,7 @@ class RouterLedgerDifferentialTest {
         }
     }
 
-    /** The router log answers every question of [reference] the same way: presence and known amounts of each token, and leftovers. */
+    /** The router log answers every question of [reference] the same way: presence and known amounts of each token, leftovers, and parts that may stay. */
     private fun assertSameLedger(log: OpLog, reference: ReferenceLedger, where: String) {
         tokens.forEach { token ->
             probes.forEach { probe ->
@@ -160,6 +172,7 @@ class RouterLedgerDifferentialTest {
             }
         }
         assertEquals(reference.leavesInRouter, read(log.report(NATIVE_COIN), where).leftover, "$where: leftover")
+        assertEquals(reference.mayStayInRouter, read(log.report(NATIVE_COIN), where).mayStay, "$where: may stay")
     }
 
     /** [report], which the island must read, not refuse. */
@@ -181,16 +194,23 @@ class RouterLedgerDifferentialTest {
 
     /**
      * The held map the steps kept before the island, with the same rules: a token maps to its known amount, or to null when the amount is
-     * not known, and a token with no entry is absent (StepCall.kt before FS-660 P3-2).
+     * not known, and a token with no entry is absent (StepCall.kt before FS-660 P3-2). A token in [mayStay] may hold more than its known
+     * amount: the part of a swap the pool may fill in part (#2368).
      */
     private class ReferenceLedger(sent: BigInteger) {
         private val held: MutableMap<String, BigInteger?> = LinkedHashMap()
+        private val mayStay: MutableSet<String> = HashSet()
 
         init {
             if (sent.signum() > 0) held[NATIVE_COIN] = sent
         }
 
-        val leavesInRouter: Boolean get() = held.isNotEmpty()
+        /** Whether [token] only may hold something: a part that may stay, and no known amount. */
+        private fun onlyMay(token: String): Boolean = token in mayStay && held[token] == BigInteger.ZERO
+
+        val leavesInRouter: Boolean get() = held.keys.any { !onlyMay(it) }
+
+        val mayStayInRouter: Boolean get() = held.isNotEmpty() && !leavesInRouter
 
         fun present(token: String): Boolean = held.containsKey(token)
 
@@ -200,7 +220,12 @@ class RouterLedgerDifferentialTest {
         }
 
         fun keepInRouter(token: String, recipient: String) {
-            if (recipient == ADDRESS_THIS) held[token] = null
+            if (recipient == ADDRESS_THIS) unknown(token)
+        }
+
+        private fun unknown(token: String) {
+            held[token] = null
+            mayStay -= token
         }
 
         fun keepInRouter(token: String, amount: BigInteger, recipient: String) {
@@ -216,11 +241,29 @@ class RouterLedgerDifferentialTest {
 
         fun emptyRouterOf(token: String) {
             held -= token
+            mayStay -= token
         }
 
         fun spendFromRouter(token: String, amount: BigInteger) {
             val known = held[token] ?: return
-            if (amount >= known) held -= token else held[token] = known - amount
+            if (amount < known) held[token] = known - amount else if (token in mayStay) held[token] = BigInteger.ZERO else held -= token
+        }
+
+        fun spendUpTo(token: String, amount: BigInteger) {
+            val known = held[token] ?: return
+            held[token] = (known - amount).max(BigInteger.ZERO)
+            mayStay += token
+        }
+
+        fun spendUpToIfHeld(token: String, amount: BigInteger) {
+            val known = held[token] ?: return
+            if (known >= amount) spendUpTo(token, amount)
+        }
+
+        fun takeUpToAll(token: String) {
+            if (!held.containsKey(token)) return
+            held[token] = BigInteger.ZERO
+            mayStay += token
         }
 
         fun spendFromRouterIfHeld(token: String, amount: BigInteger) {
@@ -229,13 +272,13 @@ class RouterLedgerDifferentialTest {
         }
 
         fun spendUnknownFromRouter(token: String) {
-            if (held.containsKey(token)) held[token] = null
+            if (held.containsKey(token) && !onlyMay(token)) unknown(token)
         }
 
         fun wrapEthInstead(token: String, strands: Boolean): Boolean {
             if (!held.containsKey(NATIVE_COIN)) return false
-            held[NATIVE_COIN] = null
-            if (strands || held.containsKey(token)) held[token] = null
+            unknown(NATIVE_COIN)
+            if (strands || held.containsKey(token)) unknown(token)
             return true
         }
     }
@@ -273,7 +316,7 @@ class RouterLedgerDifferentialTest {
 
     private companion object {
         /** The number of router methods [act] chooses between. */
-        const val ACTIONS = 9
+        const val ACTIONS = 12
 
         val MAX_UINT256: BigInteger = BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE)
     }

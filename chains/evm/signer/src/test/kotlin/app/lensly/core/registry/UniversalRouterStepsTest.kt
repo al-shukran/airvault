@@ -464,6 +464,10 @@ class UniversalRouterStepsTest {
     private fun leaves(commands: ByteArray, inputs: List<ByteArray>): Boolean =
         assertNotNull(stepsOfParts(UR_V2, commands, inputs)).leavesInRouter
 
+    /** Whether nothing is surely left in the router after [commands] on [inputs], called with [value] ETH, but part of a swap may stay. */
+    private fun mayStay(commands: ByteArray, inputs: List<ByteArray>, value: BigInteger = BigInteger.ZERO): Boolean =
+        assertNotNull(stepsOfParts(UR_V2, commands, inputs, value = value)).mayStayInRouter
+
     @Test
     fun aSwapToTheRouterWithNothingToTakeItOutLeavesItsOutputThere() {
         assertTrue(leaves(byteArrayOf(V3_SWAP), listOf(v3ExactInInput(WETH_TO_USDC, ADDRESS_THIS))))
@@ -536,8 +540,11 @@ class UniversalRouterStepsTest {
         val second = v3ExactInInput(USDC_TO_WETH, SIGNER, payerIsUser = false, amountIn = ALL_OF_BALANCE)
 
         assertFalse(leaves(byteArrayOf(V3_SWAP, V3_SWAP), listOf(first, second)))
+        // The pool may take less than all of it, so part may stay (#2368).
+        assertTrue(mayStay(byteArrayOf(V3_SWAP, V3_SWAP), listOf(first, second)))
         // A swap of a fixed amount may not spend all of it.
         assertTrue(leaves(byteArrayOf(V3_SWAP, V3_SWAP), listOf(first, v3ExactInInput(USDC_TO_WETH, SIGNER, payerIsUser = false))))
+        assertFalse(mayStay(byteArrayOf(V3_SWAP, V3_SWAP), listOf(first, v3ExactInInput(USDC_TO_WETH, SIGNER, payerIsUser = false))))
     }
 
     @Test
@@ -586,6 +593,12 @@ class UniversalRouterStepsTest {
         assertFalse(wrapThen(SWEEP, abiAddressWord(WETH) + abiAddressWord(SIGNER) + abiWord(BigInteger.ZERO)))
         assertFalse(wrapThen(UNWRAP, abiAddressWord(SIGNER) + abiWord(BigInteger.ZERO)))
         assertFalse(wrapThen(TRANSFER, abiAddressWord(WETH) + abiAddressWord(SIGNER) + abiWord(BigInteger.TEN.pow(18))))
+        // The pool may take less than the swap's amount, so part of it may stay (#2368); a sweep, an unwrap or a transfer moves it all.
+        assertTrue(mayStay(byteArrayOf(WRAP, V3_SWAP), listOf(wrap, spendsAll)))
+        assertTrue(mayStay(byteArrayOf(WRAP, V3_SWAP), listOf(wrap, v3ExactInInput(WETH_TO_USDC, SIGNER, payerIsUser = false, amountIn = ALL_OF_BALANCE))))
+        assertFalse(mayStay(byteArrayOf(WRAP, SWEEP), listOf(wrap, abiAddressWord(WETH) + abiAddressWord(SIGNER) + abiWord(BigInteger.ZERO))))
+        assertFalse(mayStay(byteArrayOf(WRAP, V3_SWAP, SWEEP), listOf(wrap, spendsAll, abiAddressWord(WETH) + abiAddressWord(SIGNER) + abiWord(BigInteger.ZERO))))
+        assertFalse(mayStay(byteArrayOf(WRAP), listOf(wrap)))
         // A swap of less, a swap paid by the signer, a sweep of another token or to the router, or a transfer of less leaves it.
         assertTrue(wrapThen(V3_SWAP, v3ExactInInput(WETH_TO_USDC, SIGNER, payerIsUser = false, amountIn = BigInteger.TEN.pow(17))))
         assertTrue(wrapThen(V3_SWAP, v3ExactInInput(WETH_TO_USDC, SIGNER, payerIsUser = true)))
@@ -595,6 +608,7 @@ class UniversalRouterStepsTest {
         // Two swaps that between them spend the wrapped amount take it out, and a swap of less after one that spent too little does not.
         val half = v3ExactInInput(WETH_TO_USDC, SIGNER, payerIsUser = false, amountIn = BigInteger.valueOf(5).multiply(BigInteger.TEN.pow(17)))
         assertFalse(leaves(byteArrayOf(WRAP, V3_SWAP, V3_SWAP), listOf(wrap, half, half)))
+        assertTrue(mayStay(byteArrayOf(WRAP, V3_SWAP, V3_SWAP), listOf(wrap, half, half)))
         assertTrue(leaves(byteArrayOf(WRAP, V3_SWAP), listOf(wrap, half)))
     }
 
@@ -620,8 +634,9 @@ class UniversalRouterStepsTest {
         // A swap paid by the signer that never uses the ETH sent: all of it stays.
         assertTrue(leavesWith(ONE_ETH, byteArrayOf(V3_SWAP), listOf(v3ExactInInput(USDC_TO_WETH, SIGNER))))
         assertTrue(leavesWith(ONE_ETH, byteArrayOf(WRAP), listOf(wrapInput(SIGNER, half))))
-        // The ETH sent equals the wrap, and the swap spends it: nothing stays.
+        // The ETH sent equals the wrap, and the swap spends it: nothing surely stays, but the pool may take less (#2368).
         assertFalse(leavesWith(half, byteArrayOf(WRAP, V3_SWAP), listOf(wrapHalf, spendHalf)))
+        assertTrue(mayStay(byteArrayOf(WRAP, V3_SWAP), listOf(wrapHalf, spendHalf), value = half))
         // A wrap of the whole balance takes all of it, and a call with no ETH leaves none.
         assertFalse(leavesWith(ONE_ETH, byteArrayOf(WRAP, V3_SWAP), listOf(wrapInput(ADDRESS_THIS, ALL_OF_BALANCE), spendAll())))
         assertFalse(leavesWith(BigInteger.ZERO, byteArrayOf(V3_SWAP), listOf(v3ExactInInput(USDC_TO_WETH, SIGNER))))
@@ -663,8 +678,10 @@ class UniversalRouterStepsTest {
         assertTrue(leaves(byteArrayOf(PERMIT2_TRANSFER_FROM), listOf(transfer)))
         assertTrue(leaves(byteArrayOf(PERMIT2_TRANSFER_FROM), listOf(tokenInput(UR_V2, thousand))))
         assertFalse(leaves(byteArrayOf(PERMIT2_TRANSFER_FROM), listOf(tokenInput(SIGNER, thousand))))
-        // The usual swap of a token: the transfer, then a swap of exactly that amount paid by the router.
+        // The usual swap of a token: the transfer, then a swap of exactly that amount paid by the router, which the pool may fill in part.
         assertFalse(leaves(byteArrayOf(PERMIT2_TRANSFER_FROM, V3_SWAP), listOf(transfer, spendAll)))
+        assertTrue(mayStay(byteArrayOf(PERMIT2_TRANSFER_FROM, V3_SWAP), listOf(transfer, spendAll)))
+        assertFalse(mayStay(byteArrayOf(PERMIT2_TRANSFER_FROM, SWEEP), listOf(transfer, tokenInput(SIGNER, BigInteger.ZERO))))
         assertTrue(leaves(byteArrayOf(PERMIT2_TRANSFER_FROM, V3_SWAP), listOf(transfer, spendLess)))
         assertFalse(leaves(byteArrayOf(PERMIT2_TRANSFER_FROM, SWEEP), listOf(transfer, tokenInput(SIGNER, BigInteger.ZERO))))
     }
