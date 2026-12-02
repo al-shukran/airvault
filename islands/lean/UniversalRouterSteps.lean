@@ -11,11 +11,13 @@ type and both approved deployments:
   command exactly when the router runs it and Lensly reads it (`spec`), with the ABI types the router decodes, the effect or line
   `spec` names, and each field filled by the value the router uses for it, SWEEP's minimum read as the `uint160` the router reads
   (#2324).
-- `the_refusals_are_the_routers_reverts`: the two commands the describer shows as raw input with the reason the router reverts
-  (#2331, #2364) are refused at the router's own bounds: a v2 exact input paid by the signer above what Permit2 moves
-  (`toUint160`), and a PAY_PORTION exactly when the router reverts on its bips, for every bips value on each deployment (above
-  `BPS_DENOMINATOR` on both, and 0 on V1.2 only). Each guard reads the value that fills the field the router checks, by the index
-  of that field in the proved choice.
+- `the_refusals_are_the_routers_reverts`: the commands the describer shows as raw input with the reason the router reverts
+  (#2331, #2364, #2367) are refused at the router's own bounds: a v2 exact input paid by the signer above what Permit2 moves
+  (`toUint160`), a PAY_PORTION exactly when the router reverts on its bips, for every bips value on each deployment (above
+  `BPS_DENOMINATOR` on both, and 0 on V1.2 only), and a v3 swap exactly when the router reverts on its amount whatever balance
+  it holds (`the_v3_swap_is_refused_where_the_router_always_reverts`: 0, or 2^255 or more but for an exact input of
+  CONTRACT_BALANCE). Each guard reads the value that fills the field the router checks, by the index of that field in the
+  proved choice.
 - `the_allow_revert_note_is_the_routers`: the commands whose step says the batch still runs when they fail are exactly those the
   router may answer with success = false for.
 - `the_deployments_are_the_approved_ones` and `the_command_byte_is_read_as_the_router_reads_it`: the dialect of each approved
@@ -26,7 +28,8 @@ type and both approved deployments:
 b122a8d2a5d5cdd616252e62cc5c112cb99b432d (V2, `contracts/base/Dispatcher.sol` `dispatch`, `contracts/libraries/Commands.sol`,
 `contracts/UniversalRouter.sol` `successRequired`) and 95f11c086593f5c45a6c0bf2fd22ae8e8b6ba764 (V1.2, the same files), and
 Uniswap/permit2 `src/interfaces/IAllowanceTransfer.sol` (`PermitDetails`, `PermitSingle`, `PermitBatch`,
-`AllowanceTransferDetails`). It is TRUSTED as that model (FS-660 Trusted Base): each entry cites the lines it models. A field of
+`AllowanceTransferDetails`), and for the v3 swap's bounds `contracts/modules/uniswap/v3/V3SwapRouter.sol` at both commits with
+Uniswap/v3-core v1.0.0 `contracts/libraries/SafeCast.sol` and `contracts/UniswapV3Pool.sol`. It is TRUSTED as that model (FS-660 Trusted Base): each entry cites the lines it models. A field of
 an effect means what the KDoc of that `RouterEffect` class says, and `spec` names the router's value with that meaning.
 
 `model` is the describer, transcribed. The last command of this file renders the Kotlin of every transcribed piece from `model`
@@ -234,6 +237,22 @@ Payments.sol :41-51 calls v4-periphery `BipsLibrary.calculatePortion`, which rev
 def specPortionReverts : Dialect → Nat → Bool
   | .v1_2, bips => bips == 0 || bips > specBps
   | .v2, bips => bips > specBps
+
+/-- CONTRACT_BALANCE, 0x8000…0000 = 2^255 (V2: v4-periphery `src/libraries/ActionConstants.sol` :13; V1.2:
+`contracts/libraries/Constants.sol` :11). -/
+def specContractBalance : Nat := 0x8000000000000000000000000000000000000000000000000000000000000000
+
+/-- The amount a v3 swap passes on (V3SwapRouter.sol, the same on both deployments): an exact input of CONTRACT_BALANCE swaps the
+router's `balance` of its input token instead (`v3SwapExactInput`, V2 :78-82, V1.2 :83-87), and any other amount is swapped as it is. -/
+def specSwapped (exactIn : Bool) (amount balance : Nat) : Nat :=
+  if exactIn && amount == specContractBalance then balance else amount
+
+/-- Whether a v3 swap of `amount` reverts when the router holds `balance`: the router casts the swapped amount with v3-core
+`SafeCast.toInt256` (exact input `amountIn.toInt256()`, V2 :90, V1.2 :95; exact output `-amountOut.toInt256()`, V2 :127, V1.2 :132),
+which reverts unless `y < 2**255` (Uniswap/v3-core v1.0.0 `contracts/libraries/SafeCast.sol` :24-27), and the pool reverts on an
+amount of 0 (`UniswapV3Pool.sol` :603, `require(amountSpecified != 0, 'AS')`; the minus of an exact output keeps 0 at 0). -/
+def specV3SwapReverts (exactIn : Bool) (amount balance : Nat) : Bool :=
+  !decide (specSwapped exactIn amount balance < 2 ^ 255) || specSwapped exactIn amount balance == 0
 
 /-- `successRequired` (UniversalRouter.sol :64-66) reverts on success = false unless the allow-revert flag is set. Of the commands
 Lensly reads, `dispatch` answers success = false only for BALANCE_CHECK_ERC20 (V2 :238, V1.2 :202), and in V2 for the two permits,
@@ -471,6 +490,17 @@ def portionIndex : Option Nat := valueIndex payPortionEffect payPortionArgs "bip
 /-- `payPortion`'s two guards on its bips: above `BPS_DENOMINATOR`, or 0 on `zeroBipsDialect`. -/
 def portionRefused (d : Dialect) (bips : Nat) : Bool := decide (bips > bps) || (d == zeroBipsDialect && bips == 0)
 
+/-- `INT256_LIMIT`, 2^`int256Bits`, and `CONTRACT_BALANCE`, 2^`contractBalanceBits`, as the Kotlin writes them. -/
+def int256Bits : Nat := 255
+def contractBalanceBits : Nat := 255
+
+/-- `v3Swap`'s guard reads the decoded value that fills the effect's `amount`. -/
+def v3AmountIndex : Option Nat := valueIndex v3SwapEffect v3SwapArgs "amount"
+
+/-- `v3Swap`'s two guards on its amount: 0, or `INT256_LIMIT` or more but for an exact input of `CONTRACT_BALANCE`. -/
+def v3Refused (exactIn : Bool) (amount : Nat) : Bool :=
+  amount == 0 || (decide (amount ≥ 2 ^ int256Bits) && !(exactIn && amount == 2 ^ contractBalanceBits))
+
 /-! ## The theorems -/
 
 /-- The choice the describer makes for command type `t` on deployment `d` is the router's. -/
@@ -483,16 +513,62 @@ theorem the_portion_is_refused_where_the_router_reverts : ∀ d bips, portionRef
   intro d bips
   cases d <;> simp [portionRefused, specPortionReverts, zeroBipsDialect, bps, specBps, Bool.or_comm]
 
+/-- A v3 swap is refused exactly when the router reverts on it whatever it holds: for every amount, exact input or output, the
+describer refuses it if and only if the router reverts for every balance of the input token it may hold. An exact input of
+CONTRACT_BALANCE is never refused, as the router then swaps its balance, which may be one it can swap. -/
+theorem the_v3_swap_is_refused_where_the_router_always_reverts :
+    ∀ exactIn amount, v3Refused exactIn amount = true ↔ ∀ balance, balance < 2 ^ 256 → specV3SwapReverts exactIn amount balance = true := by
+  intro exactIn amount
+  have hc : specContractBalance = 2 ^ 255 := by decide
+  by_cases h : (exactIn && amount == specContractBalance) = true
+  · have ha : amount = 2 ^ 255 := by
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      omega
+    have he : exactIn = true := by
+      simp only [Bool.and_eq_true] at h
+      exact h.1
+    subst ha he
+    constructor
+    · intro hr
+      simp [v3Refused, int256Bits, contractBalanceBits] at hr
+    · intro hall
+      have := hall 1 (by decide)
+      simp [specV3SwapReverts, specSwapped, hc] at this
+  · have hs : ∀ balance, specSwapped exactIn amount balance = amount := by
+      intro balance
+      simp [specSwapped, h]
+    have hv : v3Refused exactIn amount = (!decide (amount < 2 ^ 255) || amount == 0) := by
+      rw [hc] at h
+      unfold v3Refused int256Bits contractBalanceBits
+      rw [Bool.eq_iff_iff]
+      cases exactIn <;> simp at h ⊢ <;> constructor <;> intro <;> omega
+    rw [hv]
+    constructor
+    · intro hr balance _
+      simp only [specV3SwapReverts, hs]
+      exact hr
+    · intro hall
+      have := hall 0 (by decide)
+      simp only [specV3SwapReverts, hs] at this
+      exact this
+
 /-- The describer refuses at the router's bounds, and each guard reads the value the router checks: by the router's names for the
-layout, the v2 exact input's payer flag is `payerIsUser` and its amount `amountIn`, and PAY_PORTION's bips are `bips`, which it
-refuses exactly where the router reverts on each deployment (`the_portion_is_refused_where_the_router_reverts`). -/
+layout, the v2 exact input's payer flag is `payerIsUser` and its amount `amountIn`, PAY_PORTION's bips are `bips`, which it
+refuses exactly where the router reverts on each deployment (`the_portion_is_refused_where_the_router_reverts`), and a v3 swap's
+amount is `amountIn` or `amountOut`, which it refuses exactly where the router reverts whatever it holds
+(`the_v3_swap_is_refused_where_the_router_always_reverts`). -/
 theorem the_refusals_are_the_routers_reverts :
     permit2Bits = specPermit2Bits ∧ bps = specBps ∧
       (v2PayerIndex.map fun i => Src.name ((spec .v2 0x08).map (·.params) |>.getD []) (.value [.at i])) = some "payerIsUser" ∧
       (v2AmountIndex.map fun i => Src.name ((spec .v2 0x08).map (·.params) |>.getD []) (.value [.at i])) = some "amountIn" ∧
       (portionIndex.map fun i => Src.name ((spec .v2 0x06).map (·.params) |>.getD []) (.value [.at i])) = some "bips" ∧
-      (∀ d bips, portionRefused d bips = specPortionReverts d bips) :=
-  ⟨by decide, by decide, by decide, by decide, by decide, the_portion_is_refused_where_the_router_reverts⟩
+      (∀ d bips, portionRefused d bips = specPortionReverts d bips) ∧
+      (∀ d : Dialect, (v3AmountIndex.map fun i => Src.name ((spec d 0x00).map (·.params) |>.getD []) (.value [.at i])) = some "amountIn" ∧
+        (v3AmountIndex.map fun i => Src.name ((spec d 0x01).map (·.params) |>.getD []) (.value [.at i])) = some "amountOut") ∧
+      (∀ exactIn amount,
+        v3Refused exactIn amount = true ↔ ∀ balance, balance < 2 ^ 256 → specV3SwapReverts exactIn amount balance = true) :=
+  ⟨by decide, by decide, by decide, by decide, by decide, the_portion_is_refused_where_the_router_reverts,
+   by intro d; cases d <;> decide, the_v3_swap_is_refused_where_the_router_always_reverts⟩
 
 theorem the_allow_revert_note_is_the_routers : ∀ d : Dialect, ∀ t, t < 64 → mayFail d t = specMayFail d t := by
   intro d; cases d <;> decide
@@ -663,6 +739,10 @@ def v3SwapText : String :=
   "    private fun v3Swap(part: StepValue, input: StepValue, call: StepCall, exactIn: Boolean): Step? {\n" ++
   "        val values = input.arguments(if (exactIn) V3_EXACT_IN else V3_EXACT_OUT) ?: return null\n" ++
   s!"        if (v3Route({idx (v3SwapArgs.getD 1 .part)}.peekBytes()) == null) return null\n" ++
+  "        // The pool reverts on an amount of 0, and the router's cast to int256 on 2^255 or more, but for an exact input of CONTRACT_BALANCE, which it swaps as its balance.\n" ++
+  s!"        if (values[{v3AmountIndex.getD 99}].peekWord().signum() == 0) return reverts(part, \"swaps an amount of 0\")\n" ++
+  s!"        if (values[{v3AmountIndex.getD 99}].peekWord() >= INT256_LIMIT && !(exactIn && values[{v3AmountIndex.getD 99}].peekWord() == CONTRACT_BALANCE)) " ++
+  "return reverts(part, \"swaps more than a Uniswap v3 pool can take\")\n" ++
   s!"        return {ctorText v3SwapEffect v3SwapArgs}\n    }"
 
 def v2SwapText : String :=
@@ -792,6 +872,8 @@ def transcribed : List (String × Option String × String) :=
    (kt, none, layoutText "TOKEN_RECIPIENT_AMOUNT" tokenRecipientAmount),
    (kt, none, layoutText "TOKEN_RECIPIENT_MINIMUM" tokenRecipientMinimum), (kt, none, layoutText "RECIPIENT_AMOUNT" recipientAmount),
    (kt, none, s!"    private val MAX_UINT160: BigInteger = BigInteger.ONE.shiftLeft({permit2Bits}).subtract(BigInteger.ONE)"),
+   (kt, none, s!"    private val INT256_LIMIT: BigInteger = BigInteger.ONE.shiftLeft({int256Bits})"),
+   (effects, none, s!"internal val CONTRACT_BALANCE: BigInteger = BigInteger.ONE.shiftLeft({contractBalanceBits})"),
    (effects, none, s!"internal val BPS_DENOMINATOR: BigInteger = BigInteger.valueOf({bps / 1000}_{pad3 (bps % 1000)})"),
    (kt, none, layoutText "BALANCE_CHECK" balanceCheckLayout),
    (kt, none, v3SwapText), (kt, none, v2SwapText),

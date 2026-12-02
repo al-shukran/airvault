@@ -93,6 +93,7 @@ private val ALL_OF_BALANCE: BigInteger = BigInteger.ONE.shiftLeft(255)
 private val USDC_TO_WETH = Numeric.hexStringToByteArray(USDC) + byteArrayOf(0, 1, 0xf4.toByte()) + Numeric.hexStringToByteArray(WETH)
 private const val WRAP = 0x0b.toByte()
 private const val V3_SWAP = 0x00.toByte()
+private const val V3_SWAP_EXACT_OUT = 0x01.toByte()
 private const val PERMIT2_TRANSFER_FROM = 0x02.toByte()
 private const val SWEEP = 0x04.toByte()
 private const val TRANSFER = 0x05.toByte()
@@ -133,7 +134,7 @@ class UniversalRouterStepsTest {
         assertEquals(
             listOf(
                 "Approve the Universal Router to spend USDC amount unlimited until 2026-11-29 00:27:41 UTC",
-                "Swap exactly 10,000 USDC for ≥ 4.491011881166149117 WETH via Uniswap v3: USDC → WETH (0.05%), paid by you, kept in the router",
+                "Swap up to 10,000 USDC for ≥ 4.491011881166149117 WETH via Uniswap v3: USDC → WETH (0.05%), paid by you, kept in the router",
                 "Unwrap all WETH the router holds → ETH for you (at least 4.491011881166149117 WETH)",
             ),
             steps.lines,
@@ -319,14 +320,14 @@ class UniversalRouterStepsTest {
         assertEquals(
             listOf(
                 "Wrap 1 ETH → WETH in the router",
-                "Swap exactly 1 WETH for ≥ 0 USDC via Uniswap v3: WETH → USDC (0.05%), sent to Multicall3",
+                "Swap up to 1 WETH for ≥ 0 USDC via Uniswap v3: WETH → USDC (0.05%), sent to Multicall3",
             ),
             viaBatch.lines,
         )
         assertEquals(listOf("This pays the swap output to 0xcA11 bde0 … 3976 CA11, not you"), viaBatch.warnings)
         assertEquals(listOf(MULTICALL3), viaBatch.addresses)
         // The same call from the signer pays the signer: no note, no warning.
-        assertEquals(listOf("Wrap 1 ETH → WETH in the router", "Swap exactly 1 WETH for ≥ 0 USDC via Uniswap v3: WETH → USDC (0.05%)"), direct.lines)
+        assertEquals(listOf("Wrap 1 ETH → WETH in the router", "Swap up to 1 WETH for ≥ 0 USDC via Uniswap v3: WETH → USDC (0.05%)"), direct.lines)
         assertEquals(emptyList(), direct.warnings)
         assertEquals(emptyList(), direct.addresses)
     }
@@ -791,7 +792,7 @@ class UniversalRouterStepsTest {
             listOf(ALL_OF_BALANCE, largest.add(BigInteger.ONE)).forEach { amount ->
                 val refused = swap(amount, payerIsUser = true)
                 // The rest of the batch is still read.
-                assertTrue(refused.lines[0].startsWith("Swap exactly 1 WETH"), refused.lines[0])
+                assertTrue(refused.lines[0].startsWith("Swap up to 1 WETH"), refused.lines[0])
                 assertTrue(refused.lines[1].startsWith("Command 0x08 could not be read: raw input 0x"), refused.lines[1])
                 assertEquals(
                     listOf("Command 0x08 takes more from you than Permit2 can move, so the router would revert. Its raw input is under Details."),
@@ -862,12 +863,74 @@ class UniversalRouterStepsTest {
         }
     }
 
+    /**
+     * #2367: a v3 pool reverts on a swap of 0, and the router's cast to int256 reverts on 2^255 or more, so such a swap is shown raw with
+     * its reason on both deployments. An exact input of all the router holds (2^255) swaps the router's balance instead, so it is read.
+     */
+    @Test
+    fun aV3SwapOfAnAmountTheRouterAlwaysRevertsOnIsShownRawWithItsReason() {
+        val limit = BigInteger.ONE.shiftLeft(255)
+        val largest = BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE)
+        listOf(UR_V1_2, UR_V2).forEach { contract ->
+            listOf(V3_SWAP, V3_SWAP_EXACT_OUT).forEach { command ->
+                val name = "Command 0x%02x".format(command)
+                fun swap(amount: BigInteger) =
+                    assertNotNull(stepsOfParts(contract, byteArrayOf(command), listOf(v3ExactInInput(WETH_TO_USDC, SIGNER, amountIn = amount))))
+                fun assertRefused(amount: BigInteger, reason: String) {
+                    val steps = swap(amount)
+                    assertTrue(steps.lines.single().startsWith("$name could not be read: raw input 0x"), "$contract $amount: ${steps.lines}")
+                    assertEquals(listOf("$name $reason, so the router would revert. Its raw input is under Details."), steps.warnings, "$contract $amount")
+                }
+
+                assertRefused(BigInteger.ZERO, "swaps an amount of 0")
+                listOf(limit.add(BigInteger.ONE), largest).forEach { assertRefused(it, "swaps more than a Uniswap v3 pool can take") }
+                listOf(BigInteger.ONE, limit.subtract(BigInteger.ONE)).forEach {
+                    val read = swap(it).lines.single()
+                    assertTrue(read.startsWith("Swap up to "), "$contract $it: $read")
+                }
+            }
+            assertEquals("Swap up to all WETH the router holds for ≥ 0 USDC via Uniswap v3: WETH → USDC (0.05%), paid by you", swapOf(contract, V3_SWAP, limit))
+            // An exact output has no whole-balance amount: 2^255 reverts in the cast.
+            val exactOut = assertNotNull(stepsOfParts(contract, byteArrayOf(V3_SWAP_EXACT_OUT), listOf(v3ExactInInput(WETH_TO_USDC, SIGNER, amountIn = limit))))
+            assertEquals(
+                listOf("Command 0x01 swaps more than a Uniswap v3 pool can take, so the router would revert. Its raw input is under Details."),
+                exactOut.warnings,
+            )
+        }
+    }
+
+    /** The single line of a v3 swap [command] of [amount] of WETH to USDC, paid by the signer, on [contract]. */
+    private fun swapOf(contract: String, command: Byte, amount: BigInteger): String =
+        assertNotNull(stepsOfParts(contract, byteArrayOf(command), listOf(v3ExactInInput(WETH_TO_USDC, SIGNER, amountIn = amount)))).lines.single()
+
+    /**
+     * #2368: the router swaps a v3 exact input with the widest price limit, where the pool stops, so the pool may take less than the
+     * amount: its line says "up to", never "exactly", whoever pays. An exact output reverts unless it buys all of its amount, so its line
+     * still says "exactly".
+     */
+    @Test
+    fun aV3ExactInputSaysUpToItsAmountAndAnExactOutputSaysExactly() {
+        listOf(UR_V1_2, UR_V2).forEach { contract ->
+            listOf(true, false).forEach { payerIsUser ->
+                val line = assertNotNull(
+                    stepsOfParts(contract, byteArrayOf(V3_SWAP), listOf(v3ExactInInput(WETH_TO_USDC, SIGNER, payerIsUser = payerIsUser))),
+                ).lines.single()
+                assertTrue(line.startsWith("Swap up to 1 WETH for ≥ 0 USDC via Uniswap v3"), line)
+                assertFalse("exactly" in line, line)
+            }
+            assertEquals(
+                "Swap up to 0 USDC for exactly 1 WETH via Uniswap v3: USDC → WETH (0.05%), paid by you",
+                swapOf(contract, V3_SWAP_EXACT_OUT, ONE_ETH),
+            )
+        }
+    }
+
     @Test
     fun eachKindOfCommandLineReadsTheSameWordsForEachOfItsValues() {
         val usdc = BigInteger.valueOf(2_000_000)
         val cases = listOf(
             V3_SWAP to v3ExactInInput(WETH_TO_USDC, SIGNER, payerIsUser = false, amountIn = ALL_OF_BALANCE) to
-                "Swap all WETH the router holds for ≥ 0 USDC via Uniswap v3: WETH → USDC (0.05%)",
+                "Swap up to all WETH the router holds for ≥ 0 USDC via Uniswap v3: WETH → USDC (0.05%)",
             0x01.toByte() to v3ExactInInput(USDC_TO_WETH, OTHER, payerIsUser = true, amountIn = ONE_ETH) to
                 "Swap up to 0 WETH for exactly 1,000,000,000,000 USDC via Uniswap v3: WETH → USDC (0.05%), paid by you, sent to ${fullAddress(OTHER)}",
             0x08.toByte() to v2Input(listOf(USDC, WETH, ETHG), ADDRESS_THIS, usdc, payerIsUser = true) to
