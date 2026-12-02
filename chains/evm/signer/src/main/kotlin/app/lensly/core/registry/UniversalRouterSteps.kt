@@ -229,6 +229,7 @@ internal object UniversalRouterSteps {
             text(" could not be read: raw input ")
             shown(input, Display.Hex)
             reasons.forEach { warning(it) }
+            unreadCommand(command)
         }
     }
 
