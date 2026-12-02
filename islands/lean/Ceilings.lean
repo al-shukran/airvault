@@ -4,13 +4,16 @@
 `ceil_div` (`islands/src/fee.rs`, u64) and `lamports_rounded_up` (`islands/src/solana_fee.rs`, u128) round a division up from
 its quotient and remainder. CBMC's divider does not finish at these widths, so the Kani harnesses of FS-658 replace each function
 by its specification, some `q` with `n ≤ q · d < n + d`, and this file proves that each function returns such a `q`, without
-wrapping, for every input. For `d ≥ 1` only the ceiling satisfies the specification, so the stubs admit exactly the value the
-function returns, and what Kani proves with a stub holds for the function.
+wrapping, for every input. It also transcribes each Kani specification and proves that it admits exactly the value the function
+returns (#2259), so what Kani proves with a stub holds for the function, and it ties the money domain of the harnesses to the
+shipped `MAX_MONEY` and `MAX_VSIZE` (#2260).
 
 Each function is transcribed below in Lean's machine integers: Rust's `/`, `%` and `+` on u64 are `UInt64`'s, and on u128 they
 are `BitVec 128`'s (unsigned division and remainder, addition modulo 2^128). A Rust `+` that wraps panics instead, so the proofs
 also show that the sum is below 2^64 or 2^128. `u64::from(b)` and `u128::from(b)` of a `bool` are 1 for true and 0 for false.
-The last command of this file reads the two Rust files and fails if they no longer contain the transcribed lines exactly once outside comments, in place (`pinCheck`).
+The last command of this file reads the two Rust files and `BtcSigner.kt` and fails if they no longer contain the transcribed lines
+exactly once outside comments, in place (`pinCheck`): the two functions, their specifications, the stubbed harnesses' heads, the
+callers and the constants.
 
 Check, from `islands/`: `lean lean/Ceilings.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release); no Mathlib.
 -/
@@ -123,6 +126,96 @@ theorem lamports_rounded_up_is_the_ceiling (x : BitVec 128) :
   rw [(lamports_rounded_up_never_wraps x).2]
   exact ⟨(ceilNat_spec _ _ (by decide)).1, (ceilNat_spec _ _ (by decide)).2.1⟩
 
+/-! ## The Kani specifications the harnesses stub with (#2259)
+
+`ceil_div_spec` (`fee.rs`) returns some `q` with `is_ceiling(q, n, d)`, and `lamports_rounded_up_spec` (`solana_fee.rs`) some `q` whose
+checked product `q · 10⁶` is `p` with `x ≤ p < x + 10⁶`. Each is transcribed below, and proved to admit exactly the value that the real
+function returns, so a harness that stubs the function with its specification checks exactly the runs of the real function. -/
+
+/-- `is_ceiling` of `fee.rs`: `u128::from(q) * u128::from(d)`, and the two comparisons, in `BitVec 128`. -/
+def isCeiling (q n d : UInt64) : Bool :=
+  let (product, n, d) := (BitVec.ofNat 128 q.toNat * BitVec.ofNat 128 d.toNat, BitVec.ofNat 128 n.toNat, BitVec.ofNat 128 d.toNat)
+  decide (n ≤ product) && decide (product < n + d)
+
+/-- Two values that both meet `n ≤ q · d < n + d` are equal. -/
+theorem ceiling_unique (n d q c : Nat) (hq1 : n ≤ q * d) (hq2 : q * d < n + d) (hc1 : n ≤ c * d) (hc2 : c * d < n + d) :
+    q = c := by
+  rcases Nat.lt_trichotomy q c with h | h | h
+  · have := Nat.mul_le_mul_right d (Nat.succ_le_of_lt h)
+    rw [Nat.succ_mul] at this
+    omega
+  · exact h
+  · have := Nat.mul_le_mul_right d (Nat.succ_le_of_lt h)
+    rw [Nat.succ_mul] at this
+    omega
+
+/-- The stub of `ceil_div` admits exactly `ceil_div n d`: for `d ≥ 1`, `is_ceiling(q, n, d)` holds exactly when `q` is `ceil_div n d`. -/
+theorem ceil_div_spec_admits_exactly_ceil_div (n d q : UInt64) (hd : d ≠ 0) : isCeiling q n d = true ↔ q = ceilDiv n d := by
+  have hq := q.toNat_lt
+  have hn := n.toNat_lt
+  have hdl := d.toNat_lt
+  have hprod : q.toNat * d.toNat < 2 ^ 128 := by
+    have := Nat.mul_lt_mul'' hq hdl
+    omega
+  have hmul : (BitVec.ofNat 128 q.toNat * BitVec.ofNat 128 d.toNat).toNat = q.toNat * d.toNat := by
+    have hq' : q.toNat % 2 ^ 128 = q.toNat := Nat.mod_eq_of_lt (by omega)
+    have hd' : d.toNat % 2 ^ 128 = d.toNat := Nat.mod_eq_of_lt (by omega)
+    rw [BitVec.toNat_mul, BitVec.toNat_ofNat, BitVec.toNat_ofNat, hq', hd']
+    exact Nat.mod_eq_of_lt hprod
+  have hadd : (BitVec.ofNat 128 n.toNat + BitVec.ofNat 128 d.toNat).toNat = n.toNat + d.toNat := by
+    have hn' : n.toNat % 2 ^ 128 = n.toNat := Nat.mod_eq_of_lt (by omega)
+    have hd' : d.toNat % 2 ^ 128 = d.toNat := Nat.mod_eq_of_lt (by omega)
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, hn', hd']
+    exact Nat.mod_eq_of_lt (by omega)
+  have hnn : (BitVec.ofNat 128 n.toNat).toNat = n.toNat := by rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
+  have hc := ceil_div_is_the_ceiling n d hd
+  simp only [isCeiling, Bool.and_eq_true, decide_eq_true_eq, BitVec.le_def, BitVec.lt_def, hmul, hadd, hnn]
+  constructor
+  · rintro ⟨h1, h2⟩
+    exact UInt64.toNat_inj.mp (ceiling_unique _ _ _ _ h1 h2 hc.1 hc.2)
+  · rintro rfl
+    exact hc
+
+/-- The check of `lamports_rounded_up_spec`: the product `q · 10⁶` does not overflow u128 (`checked_mul`), and `x ≤ q · 10⁶ < x + 10⁶`. -/
+def lamportsSpecAdmits (x q : BitVec 128) : Bool :=
+  decide (q.toNat * microLamportsPerLamport.toNat < 2 ^ 128) &&
+    decide (x.toNat ≤ q.toNat * microLamportsPerLamport.toNat) &&
+    decide ((q * microLamportsPerLamport).toNat < (x + microLamportsPerLamport).toNat)
+
+/-- The stub of `lamports_rounded_up` admits exactly `lamports_rounded_up x`, for every `x` its assertion lets through. -/
+theorem lamports_spec_admits_exactly_lamports_rounded_up (x q : BitVec 128) (hx : x.toNat ≤ 2 ^ 128 - 1 - 1000000) :
+    lamportsSpecAdmits x q = true ↔ q = lamportsRoundedUp x := by
+  have hm : microLamportsPerLamport.toNat = 1000000 := by decide
+  have hc := lamports_rounded_up_is_the_ceiling x
+  have hadd : (x + microLamportsPerLamport).toNat = x.toNat + 1000000 := by
+    rw [BitVec.toNat_add, hm]; exact Nat.mod_eq_of_lt (by omega)
+  simp only [lamportsSpecAdmits, Bool.and_eq_true, decide_eq_true_eq, hadd, hm]
+  constructor
+  · rintro ⟨⟨h0, h1⟩, h2⟩
+    rw [BitVec.toNat_mul, hm, Nat.mod_eq_of_lt h0] at h2
+    exact BitVec.eq_of_toNat_eq (ceiling_unique _ _ _ _ h1 h2 hc.1 hc.2)
+  · rintro rfl
+    have hlt : (lamportsRoundedUp x).toNat * 1000000 < 2 ^ 128 := by omega
+    refine ⟨⟨hlt, hc.1⟩, ?_⟩
+    rw [BitVec.toNat_mul, hm, Nat.mod_eq_of_lt hlt]
+    exact hc.2
+
+/-! ## The money domain (#2260): the limits of the proofs are the FS-658 ones -/
+
+/-- `MAX_MONEY` of FS-658: 21,000,000 BTC of 10⁸ satoshis. -/
+def maxMoney : Nat := 21000000 * 100000000
+
+/-- `MAX_VSIZE` of FS-658: the block limit of 4,000,000 weight units, at four weight units per vbyte. -/
+def maxVsize : Nat := 4000000 / 4
+
+/-- A number as Rust and Kotlin write these literals: groups of three digits joined by `_`. -/
+def underscored (n : Nat) : String :=
+  let ds := (Nat.toDigits 10 n).reverse
+  let rec go : List Char → List Char
+    | a :: b :: c :: d :: rest => a :: b :: c :: '_' :: go (d :: rest)
+    | rest => rest
+  String.ofList (go ds).reverse
+
 /-! ## The Rust the definitions above transcribe -/
 
 /-- Each file, and the lines of it that a definition above transcribes. -/
@@ -137,6 +230,69 @@ def transcribed : List (String × String) := [
   ("src/solana_fee.rs", "fn lamports_rounded_up(micro_lamports: u128) -> u128 {
     let (quotient, remainder) = (micro_lamports / MICRO_LAMPORTS_PER_LAMPORT, micro_lamports % MICRO_LAMPORTS_PER_LAMPORT);
     quotient + u128::from(remainder != 0)
+}
+"),
+  ("src/fee.rs", s!"pub const MAX_MONEY: i64 = {underscored maxMoney};
+"),
+  ("src/fee.rs", s!"pub const MAX_VSIZE: i64 = {underscored maxVsize};
+"),
+  ("../chains/bitcoin/signer/src/main/kotlin/app/lensly/core/btc/BtcSigner.kt", s!"private const val MAX_MONEY = {underscored maxMoney}L
+"),
+  ("src/fee.rs", "pub fn fee_rate_tenths(fee: i64, vsize: i64) -> i64 {
+    if in_rate_domain(fee, vsize) {
+        ceil_div(10 * (fee as u64), vsize as u64) as i64
+    } else {
+        i64::MAX
+    }
+}
+"),
+  ("src/fee.rs", "pub fn fee_share_tenths(fee: i64, paid: i64) -> i64 {
+    if in_share_domain(fee, paid) {
+        ceil_div(1000 * (fee as u64), paid as u64) as i64
+    } else {
+        i64::MAX
+    }
+}
+"),
+  ("src/fee.rs", "fn in_rate_domain(fee: i64, vsize: i64) -> bool {
+    (0..=MAX_MONEY).contains(&fee) && (1..=MAX_VSIZE).contains(&vsize)
+}
+"),
+  ("src/fee.rs", "fn in_share_domain(fee: i64, paid: i64) -> bool {
+    (0..=MAX_MONEY).contains(&fee) && (1..=MAX_MONEY).contains(&paid)
+}
+"),
+  ("src/fee.rs", "    fn is_ceiling(q: u64, n: u64, d: u64) -> bool {
+        let (product, n, d) = (u128::from(q) * u128::from(d), u128::from(n), u128::from(d));
+        n <= product && product < n + d
+    }
+"),
+  ("src/fee.rs", "    fn ceil_div_spec(n: u64, d: u64) -> u64 {
+        assert!(d >= 1);
+        let q: u64 = kani::any();
+        kani::assume(is_ceiling(q, n, d));
+        q
+    }
+"),
+  ("src/fee.rs", "    #[kani::stub(ceil_div, ceil_div_spec)]
+    fn shown_rate_is_the_exact_ceiling() {
+"),
+  ("src/fee.rs", "    #[kani::stub(ceil_div, ceil_div_spec)]
+    fn shown_share_is_the_exact_ceiling() {
+"),
+  ("src/solana_fee.rs", "    fn lamports_rounded_up_spec(micro_lamports: u128) -> u128 {
+        assert!(micro_lamports <= u128::MAX - MICRO_LAMPORTS_PER_LAMPORT);
+        let q: u128 = kani::any();
+        let product = q.checked_mul(MICRO_LAMPORTS_PER_LAMPORT);
+        kani::assume(product.is_some_and(|p| micro_lamports <= p && p < micro_lamports + MICRO_LAMPORTS_PER_LAMPORT));
+        q
+    }
+"),
+  ("src/solana_fee.rs", "    #[kani::stub(lamports_rounded_up, lamports_rounded_up_spec)]
+    fn priority_fee_is_the_capped_exact_ceiling() {
+"),
+  ("src/solana_fee.rs", "pub fn priority_fee(units: u64, micro_lamports_per_unit: u64) -> u64 {
+    cap(lamports_rounded_up(micro(units, micro_lamports_per_unit)))
 }
 ")]
 
@@ -264,3 +420,4 @@ through, and a stray copy in a comment or in another declaration does not satisf
     match pinCheck file within text (← IO.FS.readFile file) with
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/Ceilings.lean proves."
+
