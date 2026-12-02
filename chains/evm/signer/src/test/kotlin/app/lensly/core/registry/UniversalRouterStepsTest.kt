@@ -1073,7 +1073,7 @@ class UniversalRouterStepsTest {
     }
 
     /**
-     * A TRANSFER of ETH sends its value as it is (Payments.sol b122a8d2 :25-26), CONTRACT_BALANCE among them, and the router never
+     * A TRANSFER of ETH sends its value as it is (Payments.sol b122a8d2 :24-26), CONTRACT_BALANCE among them, and the router never
      * holds 2^255 wei, so a value of 2^255 or more always reverts, allow-revert flag or not: it is shown raw with its reason on each
      * deployment. A token's CONTRACT_BALANCE and a smaller amount of ETH are still read.
      */
