@@ -9,8 +9,8 @@ declaration fails it.
 
 A Lean file cannot import another here, so each file carries a copy of the helper between the `BEGIN PIN HELPER` and `END PIN
 HELPER` lines. This file holds the copy the others must equal, its tests, and the check that every other file of `islands/lean`
-carries it unchanged. The selector proofs (`SwapRouterSteps.lean`, `BulkerSteps.lean`, `CowSteps.lean`) also carry a Keccak-256 block
-between `BEGIN KECCAK` and `END KECCAK`, which the last check of this file holds identical across the three.
+carries it unchanged. The selector proofs (`SwapRouterSteps.lean`, `BulkerSteps.lean`, `CowSteps.lean`, `UniversalRouterSteps.lean`)
+also carry a Keccak-256 block between `BEGIN KECCAK` and `END KECCAK`, which the last check of this file holds identical across the four.
 
 Trusted base, not proved here: the scanner reads comments, strings, raw strings, `${…}` templates and character literals as
 Kotlin does, and Rust the same way except its raw strings (`r#"…"#`), which no pinned Rust uses; a misread can only make a pin
@@ -196,6 +196,6 @@ def keccakIn (text : String) : Option String :=
 /- Fails unless each selector proof of `islands/lean` carries the Keccak block of lean/SwapRouterSteps.lean, unchanged. -/
 #eval show IO Unit from do
   let some canonical := keccakIn (← IO.FS.readFile "lean/SwapRouterSteps.lean") | throw <| IO.userError "lean/SwapRouterSteps.lean has no KECCAK block"
-  for name in ["BulkerSteps.lean", "CowSteps.lean"] do
+  for name in ["BulkerSteps.lean", "CowSteps.lean", "UniversalRouterSteps.lean"] do
     unless keccakIn (← IO.FS.readFile s!"lean/{name}") == some canonical do
       throw <| IO.userError s!"lean/{name} does not carry the KECCAK block of lean/SwapRouterSteps.lean unchanged"

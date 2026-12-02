@@ -25,6 +25,15 @@ type and each approved dialect: V1.2, V2, and 2.1.x for the 2.1.1 and 2.1.2 depl
   (`the_hop_prices_are_refused_where_the_router_reverts`). A swap the router reverts on for two reasons gets the one the router
   checks first: the length of its minimum prices before its amount (#2416). Each guard reads the value that fills the field the router
   checks, by the index of that field in the proved choice.
+- `the_v2_line_says_what_the_router_pays` (#2439): for every amount, limit, direction and payer of a v2 swap, the describer refuses it and
+  its payment reverts, or its line has words for the amount and the payer, and any payment `V2SwapRouter` makes is the one they say: at
+  most the limit for an exact output, nothing for ALREADY_PAID, all the router holds for CONTRACT_BALANCE paid by the router, and exactly
+  the amount otherwise, by the user or by the router. `the_v2_swap_is_already_paid_exactly_where_the_router_pays_nothing`: ALREADY_PAID
+  is exactly an exact input of 0. `the_v2_swap_is_refused_where_its_payment_always_reverts`: the refusal is exact.
+- `the_permit2_batch_says_what_permit2_moves` (#2439): a PERMIT2_TRANSFER_FROM_BATCH of no details says "nothing", and any other has one
+  step for each detail.
+- `the_execute_call_is_the_routers` (#2439): the call the describer reads has the signature of the router's `execute`, and its selector is
+  the first four bytes of the signature's Keccak-256 hash, computed here (`selectorOf`) and checked by the kernel.
 - `the_allow_revert_note_is_the_routers`: the commands whose step says the batch still runs when they fail are exactly those the
   router may answer with success = false for.
 - `the_describer_knows_the_listed_deployments` and `the_command_byte_is_read_as_the_router_reads_it`: the dialect of each address
@@ -40,18 +49,24 @@ and the minimum-price checks of `contracts/modules/uniswap/v3/V3SwapRouter.sol` 
 2.1.2, 802fe4c18f47300e0f183e2a42e9146ec2ea9fc3, has the same `contracts/`), and
 Uniswap/permit2 `src/interfaces/IAllowanceTransfer.sol` (`PermitDetails`, `PermitSingle`, `PermitBatch`,
 `AllowanceTransferDetails`), and for the v3 swap's bounds `contracts/modules/uniswap/v3/V3SwapRouter.sol` at the three commits with
-Uniswap/v3-core v1.0.0 `contracts/libraries/SafeCast.sol` and `contracts/UniswapV3Pool.sol`. It is TRUSTED as that model (FS-660 Trusted Base): each entry cites the lines it models. A field of
+Uniswap/v3-core v1.0.0 `contracts/libraries/SafeCast.sol` and `contracts/UniswapV3Pool.sol`, and for a v2 swap's payment
+`contracts/modules/uniswap/v2/V2SwapRouter.sol`, `contracts/modules/uniswap/v2/UniswapV2Library.sol` (`getAmountIn`),
+`contracts/modules/Permit2Payments.sol`, `contracts/modules/Payments.sol` (`pay`) and `contracts/libraries/Constants.sol` at the three
+commits, with the uint112 reserves of a Uniswap v2 pair and fewer than 2^255 wei of ETH in the router. It is TRUSTED as that model (FS-660 Trusted Base): each entry cites the lines it models. A field of
 an effect means what the KDoc of that `RouterEffect` class says, and `spec` names the router's value with that meaning.
 
 `model` is the describer, transcribed. The last command of this file renders the Kotlin of every transcribed piece from `model`
-(the command `when`, each helper, each layout, each `RouterEffect` constructor) and fails unless the Kotlin source contains each
+(the command `when`, each helper, each layout, each `RouterEffect` constructor, the whole `UniversalRouterV2Swap` and the `tail` of its
+line) and fails unless the Kotlin source contains each
 piece exactly once outside comments, inside the declaration it transcribes (`pinCheck`, #2328), so a change on either side fails
 the check, and a stray copy in a comment or in another declaration does not satisfy it. Every index into the decoded values in the pinned Kotlin is rendered
 from `model`; the text around it is copied.
 
 Trusted base, not proved here: the Kotlin semantics of `when` on an `Int`, of `and`, of a positional constructor call and of
 destructuring (`val (a, b) = list` binds `list[0]`, `list[1]`); `StepValue.arguments` and `items`, which give the decoded values
-of a layout and of a tuple or array in ABI order (FS-656).
+of a layout and of a tuple or array in ABI order (FS-656); `takeUnless` and `signum`; and what a line's displays print:
+`Display.Amount` the amount of its token, `Display.Choice` its words for the value it names and no other, and `Display.Empty` its words
+only for an empty list.
 
 Check, from `islands/`: `lean lean/UniversalRouterSteps.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release).
 -/
@@ -106,12 +121,63 @@ def uint48 : Abi := .leaf "uint48"
 def boolean : Abi := .leaf "bool"
 def bytes : Abi := .leaf "bytes"
 
+/-! ## Selectors: Keccak-256 of the signature
+
+A function's selector is the first four bytes of the Keccak-256 hash of its signature (the Solidity ABI specification). Keccak-f[1600]
+over 64-bit lanes held as `Nat`, for a message of one block (at most 134 bytes, which the signature here is). -/
+
+-- BEGIN KECCAK
+def lane64 : Nat := 2 ^ 64
+
+def rotl (x n : Nat) : Nat := if n == 0 then x else ((x <<< n) % lane64) ||| (x >>> (64 - n))
+
+def roundConstants : List Nat :=
+  [0x0000000000000001, 0x0000000000008082, 0x800000000000808A, 0x8000000080008000, 0x000000000000808B, 0x0000000080000001,
+   0x8000000080008081, 0x8000000000008009, 0x000000000000008A, 0x0000000000000088, 0x0000000080008009, 0x000000008000000A,
+   0x000000008000808B, 0x800000000000008B, 0x8000000000008089, 0x8000000000008003, 0x8000000000008002, 0x8000000000000080,
+   0x000000000000800A, 0x800000008000000A, 0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008]
+
+/-- The rotation of lane x + 5 y (rho). -/
+def rotations : List Nat :=
+  [0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14]
+
+def lane (a : List Nat) (x y : Nat) : Nat := a.getD (x % 5 + 5 * (y % 5)) 0
+
+/-- One round: theta, rho and pi, chi, iota. Pi moves lane (x, y) to (y, 2x + 3y), so lane (X, Y) comes from (3 (Y - 3X), X). -/
+def keccakRound (a : List Nat) (rc : Nat) : List Nat :=
+  let c := (List.range 5).map fun x => lane a x 0 ^^^ lane a x 1 ^^^ lane a x 2 ^^^ lane a x 3 ^^^ lane a x 4
+  let d := (List.range 5).map fun x => c.getD ((x + 4) % 5) 0 ^^^ rotl (c.getD ((x + 1) % 5) 0) 1
+  let theta := (List.range 25).map fun i => a.getD i 0 ^^^ d.getD (i % 5) 0
+  let b := (List.range 25).map fun j =>
+    let y := j % 5
+    let x := ((j / 5 + 15 - 3 * y) * 3) % 5
+    rotl (lane theta x y) (rotations.getD (x + 5 * y) 0)
+  let chi := (List.range 25).map fun i =>
+    lane b (i % 5) (i / 5) ^^^ ((lane64 - 1 - lane b (i % 5 + 1) (i / 5)) &&& lane b (i % 5 + 2) (i / 5))
+  chi.set 0 (chi.getD 0 0 ^^^ rc)
+
+/-- The little-endian lanes of a block. -/
+def lanesOf : List Nat → List Nat
+  | b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: rest =>
+    (b0 + 256 * (b1 + 256 * (b2 + 256 * (b3 + 256 * (b4 + 256 * (b5 + 256 * (b6 + 256 * b7))))))) :: lanesOf rest
+  | _ => []
+
+/-- The selector of `signature` (its ASCII bytes), or 0 for a signature longer than one block. -/
+def selectorOf (signature : String) : Nat :=
+  let msg := signature.toList.map Char.toNat
+  if msg.length > 134 then 0 else
+  let block := msg ++ [0x01] ++ List.replicate (134 - msg.length) 0 ++ [0x80]
+  let out := (roundConstants.foldl keccakRound (lanesOf block ++ List.replicate 8 0)).getD 0 0
+  ((out % 256 * 256 + (out >>> 8) % 256) * 256 + (out >>> 16) % 256) * 256 + (out >>> 24) % 256
+-- END KECCAK
+
 /-! ## What a choice is -/
 
-/-- Where a field's value comes from: the command's type (its byte with the flags masked off, `commandType`), a fixed flag, or a
-decoded value at a path. -/
+/-- Where a field's value comes from: the command's type (its byte with the flags masked off, `commandType`), the command's whole
+input, a fixed flag, or a decoded value at a path. -/
 inductive Src where
   | command
+  | input
   | flag (b : Bool)
   | value (path : List Seg)
 
@@ -140,6 +206,7 @@ structure Model where
 /-- The name of a source, read through the router's names for the layout. -/
 def Src.name (params : List (String × Abi)) : Src → String
   | .command => "command type"
+  | .input => "input"
   | .flag b => if b then "true" else "false"
   | .value p => (nameIn params p).getD "?"
 
@@ -247,10 +314,11 @@ def spec (d : Dialect) : Nat → Option Spec
   | 0x0c => some ⟨[("recipient", address), ("amountMin", uint256)], "UniversalRouterUnwrapWeth",
       [("command", "command type"), ("recipient", "recipient"), ("minimum", "amountMin")]⟩
   -- PERMIT2_TRANSFER_FROM_BATCH, V2 :221-228, V1.2 :189-192, 2.1.x :246-253: permit2TransferFrom(batchDetails, msgSender()); Permit2 moves each
-  -- detail's amount of its token from `from` to `to`.
+  -- detail's amount of its token from `from` to `to`, so an input of no details, which holds no value of its own, moves nothing
+  -- (`specPermit2BatchMoves`).
   | 0x0d => some ⟨[("batchDetails", .array (.tuple [("from", address), ("to", address), ("amount", uint160), ("token", address)]))],
       "UniversalRouterPermit2TransferBatchItem", [("command", "command type"), ("from", "batchDetails[].from"),
-        ("to", "batchDetails[].to"), ("amount", "batchDetails[].amount"), ("token", "batchDetails[].token")]⟩
+        ("to", "batchDetails[].to"), ("amount", "batchDetails[].amount"), ("token", "batchDetails[].token"), ("no details", "input")]⟩
   -- BALANCE_CHECK_ERC20, V2 :229-240, V1.2 :193-204, 2.1.x :254-265: success = ERC20(token).balanceOf(owner) >= minBalance.
   | 0x0e => some ⟨[("owner", address), ("token", address), ("minBalance", uint256)], "balanceCheck",
       [("command", "command type"), ("owner", "owner"), ("token", "token"), ("minimum", "minBalance")]⟩
@@ -325,6 +393,59 @@ which reverts unless `y < 2**255` (Uniswap/v3-core v1.0.0 `contracts/libraries/S
 amount of 0 (`UniswapV3Pool.sol` :603, `require(amountSpecified != 0, 'AS')`; the minus of an exact output keeps 0 at 0). -/
 def specV3SwapReverts (exactIn : Bool) (amount balance : Nat) : Bool :=
   !decide (specSwapped exactIn amount balance < 2 ^ 255) || specSwapped exactIn amount balance == 0
+
+/-! ### What a v2 swap pays (#2439)
+
+V2SwapRouter.sol, with the payment of Permit2Payments.sol and Payments.sol, which are the same on the three sources. Line numbers are
+V2's (b122a8d2), then V1.2's (95f11c08) and 2.1.x's (999d561c) where they differ. -/
+
+/-- The payment a v2 swap makes to its first pair: none, or `amount` of its first token by the user or by the router. -/
+inductive V2Payment where
+  | nothing
+  | pays (byUser : Bool) (amount : Nat)
+deriving DecidableEq
+
+/-- `pay(token, recipient, value)` (Payments.sol :25-35, V1.2 :28-38, 2.1.x :26-36), when the router holds `held` of the token: ETH
+(`native`, the zero address) is sent as the value it is, which reverts (`none`) when the router holds less, and of any other token
+CONTRACT_BALANCE pays `held` and any other value itself. -/
+def specPay (native : Bool) (value held : Nat) : Option V2Payment :=
+  if native then (if held < value then none else some (.pays false value))
+  else some (.pays false (if value = specContractBalance then held else value))
+
+/-- `payOrPermit2Transfer(token, payer, recipient, amount)` (Permit2Payments.sol :42-45): the router pays by `pay`, and the user through
+Permit2 the amount that `toUint160` casts, which reverts above 2^160 - 1. The dispatcher sets the payer by `payerIsUser` (Dispatcher.sol
+:170, :186, V1.2 :145, :161, 2.1.x :193, :210). -/
+def specPayOrPermit2 (payerIsUser native : Bool) (amount held : Nat) : Option V2Payment :=
+  if payerIsUser then (if amount < 2 ^ specPermit2Bits then some (.pays true amount) else none)
+  else specPay native amount held
+
+/-- `Constants.ALREADY_PAID` (Constants.sol, V1.2 :14, V2 and 2.1.x :8). -/
+def specAlreadyPaid : Nat := 0
+
+/-- `getAmountIn(amountOut, reserveIn, reserveOut)` (UniswapV2Library.sol :107-116), in checked arithmetic: an empty reserve reverts, and
+so does an amount of the whole output reserve or more. -/
+def specAmountIn (amountOut reserveIn reserveOut : Nat) : Option Nat :=
+  if reserveIn = 0 ∨ reserveOut = 0 then none
+  else if reserveOut ≤ amountOut then none
+  else some (reserveIn * amountOut * 1000 / ((reserveOut - amountOut) * 997) + 1)
+
+/-- What a v2 swap pays its first pair, whose reserves are `reserveIn` and `reserveOut`, or `none` when the payment reverts. An exact
+input pays `amount`, unless it is ALREADY_PAID, which pays nothing (`v2SwapExactInput` :61-65, V1.2 :62-66, 2.1.x :82-86). An exact output
+pays what `getAmountIn` asks of the first pair for the `out` that the rest of the path takes of it (the amount itself on a path of one
+pair), and reverts when that is above `limit` (`v2SwapExactOutput` :89-93, V1.2 :90-94, 2.1.x :117-121). -/
+def specV2Pays (exactIn payerIsUser native : Bool) (amount limit held out reserveIn reserveOut : Nat) : Option V2Payment :=
+  if exactIn then (if amount ≠ specAlreadyPaid then specPayOrPermit2 payerIsUser native amount held else some .nothing)
+  else match specAmountIn out reserveIn reserveOut with
+    | some amountIn => if limit < amountIn then none else specPayOrPermit2 payerIsUser native amountIn held
+    | none => none
+
+/-- What PERMIT2_TRANSFER_FROM_BATCH moves: each detail, in order (Permit2Payments.sol :27-35 hands them to Permit2, whose
+`transferFrom(AllowanceTransferDetails[])` in `src/AllowanceTransfer.sol` transfers each), so none for an empty list. -/
+def specPermit2BatchMoves {Detail : Type} (details : List Detail) : List Detail := details
+
+/-- `execute` (UniversalRouter.sol :35, V1.2 :20, 2.1.x :40): `execute(bytes calldata commands, bytes[] calldata inputs, uint256
+deadline)`. -/
+def specExecuteSignature : String := "execute(bytes,bytes[],uint256)"
 
 /-- `successRequired` (UniversalRouter.sol :64-66, 2.1.x :95-97) reverts on success = false unless the allow-revert flag is set. Of
 the commands Lensly reads, `dispatch` answers success = false only for BALANCE_CHECK_ERC20 (V2 :238, V1.2 :202, 2.1.x :264), and in
@@ -502,6 +623,233 @@ def balanceCheckBinds : List String := ["owner", "token", "minimum"]
 def balanceCheckUses : List (String × Src) :=
   ("command", .command) :: balanceCheckBinds.map fun n => (n, .value [.at (balanceCheckBinds.idxOf n)])
 
+/-- `MAX_UINT160`, 2^`permit2Bits` - 1, which the describer refuses above (`reverts`), and `CONTRACT_BALANCE`, 2^`contractBalanceBits`,
+as the Kotlin writes them. -/
+def permit2Bits : Nat := 160
+def contractBalanceBits : Nat := 255
+
+/-! ### The lines of a v2 swap and of an empty Permit2 batch (#2439) -/
+
+/-- A `BigInteger` constant a line compares or shows, as the Kotlin names it. -/
+inductive Const where
+  | zero
+  | one
+  | contractBalance
+
+def Const.value : Const → Nat
+  | .zero => 0
+  | .one => 1
+  | .contractBalance => 2 ^ contractBalanceBits
+
+def Const.kotlin : Const → String
+  | .zero => "BigInteger.ZERO"
+  | .one => "BigInteger.ONE"
+  | .contractBalance => "CONTRACT_BALANCE"
+
+/-- A `Display.Choice` of one value, which shows that value by `words` and no other value (it has no wording for it). -/
+structure Wording where
+  name : String
+  key : Const
+  words : String
+
+def alreadyPaidWording : Wording := ⟨"ALREADY_PAID", .zero, " already sent to the Uniswap v2 pool"⟩
+def allBalanceWording : Wording := ⟨"ALL_BALANCE", .contractBalance, "all "⟩
+def paidByWording : Wording := ⟨"PAID_BY", .one, "paid by "⟩
+
+/-- `NO_DETAILS`, a `Display.Empty`: the words an empty list is shown by. -/
+def noDetailsWords : String := "nothing"
+
+/-- A value a line shows: the swap's amount, its limit, its first token or its payer flag, or the input of an empty Permit2 batch. -/
+inductive Field where
+  | amount
+  | limit
+  | tokenIn
+  | payer
+  | input
+
+def Field.kotlin : Field → String
+  | .amount => "amount"
+  | .limit => "limit"
+  | .tokenIn => "path.first()"
+  | .payer => "payerIsUser"
+  | .input => "input"
+
+/-- How a line shows a value: as an amount of the first token or of the last, as a token's symbol, by a wording, or as an empty list. -/
+inductive Shows where
+  | amountIn
+  | amountOut
+  | symbol
+  | wording (w : Wording)
+  | empty
+
+def Shows.kotlin : Shows → String
+  | .amountIn => "amountIn"
+  | .amountOut => "amountOut"
+  | .symbol => "Display.Symbol(c)"
+  | .wording w => w.name
+  | .empty => "NO_DETAILS"
+
+/-- A piece of a line: words, the caller's name, or a value shown. -/
+inductive Piece where
+  | text (words : String)
+  | caller
+  | shown (field : Field) (shows : Shows)
+
+def Piece.kotlin : Piece → String
+  | .text w => s!"text(\"{w}\")"
+  | .caller => "text(c.callerName)"
+  | .shown f d => s!"shown({f.kotlin}, {d.kotlin})"
+
+/-- A condition of `alreadyPaid` or of `v2Swap`'s refusal, on the swap's direction, payer flag and amount. -/
+inductive V2Cond where
+  | exactIn
+  | signum (n : Nat)
+  | payerIsUser
+  | aboveUint160
+
+/-- `signum()` of an unsigned word. -/
+def signumOf (n : Nat) : Nat := if n = 0 then 0 else 1
+
+def V2Cond.holds (exactIn payerIsUser : Bool) (amount : Nat) : V2Cond → Bool
+  | .exactIn => exactIn
+  | .signum n => signumOf amount == n
+  | .payerIsUser => payerIsUser
+  | .aboveUint160 => decide (amount > 2 ^ permit2Bits - 1)
+
+/-- `UniversalRouterV2Swap.alreadyPaid`, whose conditions the Kotlin joins with `&&`. -/
+def alreadyPaidConds : List V2Cond := [.exactIn, .signum 0]
+def alreadyPaid (exactIn : Bool) (amount : Nat) : Bool := alreadyPaidConds.all (·.holds exactIn false amount)
+
+/-- `v2Swap`'s `refusal`, whose conditions the Kotlin joins with `&&`: a swap it refuses shows no swap line. -/
+def v2RefusalConds : List V2Cond := [.exactIn, .payerIsUser, .aboveUint160]
+def v2Refused (exactIn payerIsUser : Bool) (amount : Nat) : Bool := v2RefusalConds.all (·.holds exactIn payerIsUser amount)
+
+/-- A guard of the `when` of `UniversalRouterV2Swap.line`. -/
+inductive V2Guard where
+  | notExactIn
+  | paid
+  | amountIs (k : Const)
+  | otherwise
+
+def V2Guard.holds (exactIn : Bool) (amount : Nat) : V2Guard → Bool
+  | .notExactIn => !exactIn
+  | .paid => alreadyPaid exactIn amount
+  | .amountIs k => amount == k.value
+  | .otherwise => true
+
+def V2Guard.kotlin : V2Guard → String
+  | .notExactIn => "!exactIn"
+  | .paid => "alreadyPaid"
+  | .amountIs k => s!"amount.peekWord() == {k.kotlin}"
+  | .otherwise => "else"
+
+/-- The arms of that `when`, in order: each guard, the comment above its pieces, if any, and its pieces (`v2SwapClassText`). -/
+def v2Arms : List (V2Guard × Option String × List Piece) :=
+  [(.notExactIn, none, [.text "up to ", .shown .limit .amountIn, .text " for exactly ", .shown .amount .amountOut]),
+   (.paid, some "The input token is named, as no amount of this line names it when the path is one pool.",
+    [.text "the ", .shown .tokenIn .symbol, .shown .amount (.wording alreadyPaidWording), .text " for ≥ ", .shown .limit .amountOut]),
+   (.amountIs .contractBalance, none,
+    [.shown .amount (.wording allBalanceWording), .shown .tokenIn .symbol, .text " the router holds for ≥ ", .shown .limit .amountOut]),
+   (.otherwise, none, [.text "exactly ", .shown .amount .amountIn, .text " for ≥ ", .shown .limit .amountOut])]
+
+/-- What the line says of the payment: at most an amount, exactly an amount, all the router holds, or already paid. -/
+inductive V2Says where
+  | upTo (n : Nat)
+  | exactly (n : Nat)
+  | allHeld
+  | alreadyPaid
+deriving DecidableEq
+
+/-- What an arm's pieces say, read from their words and values: a wording is read only where it has words for the value. -/
+def readAmount (amount limit : Nat) : List Piece → Option V2Says
+  | [.text before, .shown .limit .amountIn, .text between, .shown .amount .amountOut] =>
+    if before = "up to " ∧ between = " for exactly " then some (.upTo limit) else none
+  | [.text before, .shown .amount .amountIn, .text between, .shown .limit .amountOut] =>
+    if before = "exactly " ∧ between = " for ≥ " then some (.exactly amount) else none
+  | [.text before, .shown .tokenIn .symbol, .shown .amount (.wording w), .text between, .shown .limit .amountOut] =>
+    if before = "the " ∧ w.words = " already sent to the Uniswap v2 pool" ∧ amount = w.key.value ∧ between = " for ≥ " then
+      some .alreadyPaid
+    else none
+  | [.shown .amount (.wording w), .shown .tokenIn .symbol, .text between, .shown .limit .amountOut] =>
+    if w.words = "all " ∧ amount = w.key.value ∧ between = " the router holds for ≥ " then some .allHeld else none
+  | _ => none
+
+/-- A guard of the `when` of `tail`. -/
+inductive TailGuard where
+  | null
+  | isTrue
+  | otherwise
+
+def TailGuard.holds (payer : Option Bool) : TailGuard → Bool
+  | .null => payer.isNone
+  | .isTrue => payer == some true
+  | .otherwise => true
+
+def TailGuard.kotlin : TailGuard → String
+  | .null => "payerIsUser == null"
+  | .isTrue => "payerIsUser.peekBool()"
+  | .otherwise => "else"
+
+/-- What an arm of `tail` does with the payer flag: nothing, show it, or leave it unshown as `Default.PAYER_ROUTER`. -/
+inductive TailArm where
+  | silent
+  | line (pieces : List Piece)
+  | payerRouter
+
+def tailArms : List (TailGuard × TailArm) :=
+  [(.null, .silent), (.isTrue, .line [.text ", ", .shown .payer (.wording paidByWording), .caller]), (.otherwise, .payerRouter)]
+
+/-- `Default.PAYER_ROUTER` holds only for a flag whose `signum()` is this. -/
+def payerRouterSignum : Nat := 0
+
+/-- Who a tail says pays: the user (`some true`), the router (`some false`), or no one (`none`), for a flag the caller did not pass. A
+wording is read only where it has words for the flag, and `Default.PAYER_ROUTER` only where it holds. -/
+def readPayer (payer : Option Bool) : TailArm → Option (Option Bool)
+  | .silent => if payer = none then some none else none
+  | .line [.text before, .shown .payer (.wording w), .caller] =>
+    if before = ", " ∧ w.words = "paid by " ∧ payer.map Bool.toNat = some w.key.value then some (some true) else none
+  | .line _ => none
+  | .payerRouter => if payer.map (signumOf ∘ Bool.toNat) = some payerRouterSignum then some (some false) else none
+
+/-- The payer flag `UniversalRouterV2Swap.line` passes `tail`: `payerIsUser.takeUnless { alreadyPaid }`. -/
+def payerOf (exactIn payerIsUser : Bool) (amount : Nat) : Option Bool := if alreadyPaid exactIn amount then none else some payerIsUser
+
+/-- What the line of a v2 swap says it pays and who it says pays: each read from the pieces of the first arm whose guard holds. -/
+def v2Line (exactIn payerIsUser : Bool) (amount limit : Nat) : Option (V2Says × Option Bool) :=
+  match v2Arms.find? (·.1.holds exactIn amount), tailArms.find? (·.1.holds (payerOf exactIn payerIsUser amount)) with
+  | some (_, _, pieces), some (_, tail) =>
+    match readAmount amount limit pieces, readPayer (payerOf exactIn payerIsUser amount) tail with
+    | some says, some payer => some (says, payer)
+    | _, _ => none
+  | _, _ => none
+
+/-- Whether a payment is the one a line says, when the router holds `held` of the swap's first token. -/
+def fits (held : Nat) : V2Says × Option Bool → V2Payment → Bool
+  | (.alreadyPaid, none), .nothing => true
+  | (.allHeld, some false), .pays false n => n == held
+  | (.exactly amount, some byUser), .pays payer n => payer == byUser && n == amount
+  | (.upTo limit, some byUser), .pays payer n => payer == byUser && decide (n ≤ limit)
+  | _, _ => false
+
+/-- `permit2TransferBatch`'s line for an input of no details, or `none` for no such branch; any other input gets one step per detail. -/
+def emptyBatchPieces : Option (List Piece) := some [.shown .input .empty, .text " via Permit2"]
+
+def emptyBatchUses : List (String × Src) :=
+  (emptyBatchPieces.getD []).filterMap fun | .shown .input _ => some ("no details", .input) | _ => none
+
+/-- The details a batch's steps say Permit2 moves: none when the empty line says "nothing", and the details of the steps otherwise; with
+no empty line, a batch of no details says nothing at all. -/
+def batchSays {Detail : Type} (details : List Detail) : Option (List Detail) :=
+  if details.isEmpty then
+    match emptyBatchPieces with
+    | some [.shown .input .empty, .text after] => if noDetailsWords = "nothing" ∧ after = " via Permit2" then some [] else none
+    | _ => none
+  else some details
+
+/-- `EXECUTE_SELECTOR` and `EXECUTE_SIGNATURE`, which `describe` requires of a call it reads. -/
+def executeSelector : Nat := 0x3593564c
+def executeSignature : String := "execute(bytes,bytes[],uint256)"
+
 /-- The helper each arm of `decode` calls. -/
 inductive Helper where
   | v3Swap (exactIn : Bool)
@@ -549,7 +897,8 @@ def Helper.model (d : Dialect) : Helper → Model
   | .permitSingle => ⟨permit2SingleLayout, "permitLine", permitUses singlePermit [.at 0, .at singlePermit.details]⟩
   | .wrapEth => ⟨recipientAmount, wrapEthEffect.name, ctorUses wrapEthEffect wrapEthArgs false⟩
   | .unwrapWeth => ⟨recipientAmount, unwrapWethEffect.name, ctorUses unwrapWethEffect unwrapWethArgs false⟩
-  | .permit2TransferBatch => ⟨permit2TransferBatchLayout, batchItemEffect.name, ctorUses batchItemEffect batchItemArgs false⟩
+  | .permit2TransferBatch => ⟨permit2TransferBatchLayout, batchItemEffect.name,
+      ctorUses batchItemEffect batchItemArgs false ++ emptyBatchUses⟩
   | .balanceCheck => ⟨balanceCheckLayout, "balanceCheck", balanceCheckUses⟩
   | .v4 => ⟨[], "v4Swap", [("command", .command)]⟩
 
@@ -609,8 +958,7 @@ def v4Peripheries : List ((Nat × String) × String) :=
    ((1, "0x4c82d1fbfe28c977cbb58d8c7ff8fcf9f70a2cca"), "AT_3231810E"),
    ((1, "0x23617e59a5925b2a4bf75d73ff6711cd0b29de85"), "AT_545A5D2A")]
 
-/-- The bounds the describer refuses above (`reverts`): `MAX_UINT160`, 2^`permit2Bits` - 1, and `BPS_DENOMINATOR`. -/
-def permit2Bits : Nat := 160
+/-- `BPS_DENOMINATOR`, which the describer refuses above (`reverts`). -/
 def bps : Nat := 10000
 
 /-- `PORTION_WHOLE`, `BigInteger.TEN.pow(portionDigits)`, which `payPortionFullPrecision` refuses above. -/
@@ -638,9 +986,8 @@ def v3PathIndex : Option Nat := valueIndex v3SwapEffect v3SwapArgs "path"
 /-- `payPortion`'s two guards on its bips: above `BPS_DENOMINATOR`, or 0 on `zeroBipsDialect`. -/
 def portionRefused (d : Dialect) (bips : Nat) : Bool := decide (bips > bps) || (d == zeroBipsDialect && bips == 0)
 
-/-- `INT256_LIMIT`, 2^`int256Bits`, and `CONTRACT_BALANCE`, 2^`contractBalanceBits`, as the Kotlin writes them. -/
+/-- `INT256_LIMIT`, 2^`int256Bits`, as the Kotlin writes it. -/
 def int256Bits : Nat := 255
-def contractBalanceBits : Nat := 255
 
 /-- `v3Swap`'s guard reads the decoded value that fills the effect's `amount`. -/
 def v3AmountIndex : Option Nat := valueIndex v3SwapEffect v3SwapArgs "amount"
@@ -811,6 +1158,155 @@ theorem the_v4_peripheries_are_the_routers :
     deployments.all (fun (a, d) => known d 0x10 == (v4Peripheries.lookup a).isSome) = true := by
   decide
 
+/-- The call the describer reads is `execute`: its signature is the router's, and its selector is the first four bytes of that
+signature's Keccak-256 hash. -/
+theorem the_execute_call_is_the_routers :
+    executeSignature = specExecuteSignature ∧ executeSelector = selectorOf specExecuteSignature := by
+  decide +kernel
+
+/-- A Permit2 batch's steps say what Permit2 moves, for every list of details: one step for each, and for none a line of "nothing". -/
+theorem the_permit2_batch_says_what_permit2_moves {Detail : Type} (details : List Detail) :
+    batchSays details = some (specPermit2BatchMoves details) := by
+  cases details <;> simp [batchSays, emptyBatchPieces, noDetailsWords, specPermit2BatchMoves]
+
+/-- `alreadyPaid` and the refusal, in closed form. -/
+theorem alreadyPaid_closed (exactIn : Bool) (amount : Nat) : alreadyPaid exactIn amount = (exactIn && amount == 0) := by
+  by_cases h : amount = 0 <;> simp [alreadyPaid, alreadyPaidConds, V2Cond.holds, signumOf, h]
+
+theorem v2Refused_closed (exactIn payerIsUser : Bool) (amount : Nat) :
+    v2Refused exactIn payerIsUser amount = (exactIn && payerIsUser && decide (2 ^ 160 ≤ amount)) := by
+  have h : decide (amount > 2 ^ permit2Bits - 1) = decide (2 ^ 160 ≤ amount) := decide_eq_decide.2 (by unfold permit2Bits; omega)
+  cases exactIn <;> cases payerIsUser <;> simp [v2Refused, v2RefusalConds, V2Cond.holds, h]
+
+/-- The line in closed form: "up to" its limit for an exact output, and for an exact input already paid for 0, all the router holds for
+CONTRACT_BALANCE, and exactly the amount for any other; it names the payer the flag says, unless it is already paid. -/
+theorem v2Line_closed (exactIn payerIsUser : Bool) (amount limit : Nat) :
+    v2Line exactIn payerIsUser amount limit = some (
+      if exactIn = false then (.upTo limit, some payerIsUser)
+      else if amount = 0 then (.alreadyPaid, none)
+      else if amount = 2 ^ 255 then (.allHeld, some payerIsUser)
+      else (.exactly amount, some payerIsUser)) := by
+  cases exactIn <;> cases payerIsUser <;> by_cases h0 : amount = 0 <;> by_cases h1 : amount = 2 ^ 255 <;>
+    first
+    | omega
+    | simp [v2Line, v2Arms, tailArms, V2Guard.holds, TailGuard.holds, alreadyPaid_closed, payerOf, readAmount, readPayer,
+        payerRouterSignum, signumOf, Const.value, contractBalanceBits, alreadyPaidWording, allBalanceWording, paidByWording, h0, h1]
+
+/-- The first pair of an exact output never asks for as much as CONTRACT_BALANCE. -/
+theorem specAmountIn_lt {out reserveIn reserveOut amountIn : Nat} (hin : reserveIn < 2 ^ 112) (hout : reserveOut < 2 ^ 112)
+    (h : specAmountIn out reserveIn reserveOut = some amountIn) : amountIn < 2 ^ 255 := by
+  unfold specAmountIn at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · cases h
+      have hmul : reserveIn * out ≤ 2 ^ 112 * 2 ^ 112 := Nat.mul_le_mul (by omega) (by omega)
+      have hdiv := Nat.div_le_self (reserveIn * out * 1000) ((reserveOut - out) * 997)
+      omega
+
+/-- The line of a v2 swap says what the router's payment rule does (#2439), for every amount, limit, direction and payer: an exact input
+that Permit2 cannot move for the user is refused, and its payment reverts; every other swap has a line, whose words for the amount and
+the payer are the payment the router makes, whatever balance `held` it has of the swap's first token, and whatever the first pair's
+reserves (below 2^112, the pair's uint112) are and the rest of the path asks for. ETH (the zero address) is the one token whose
+CONTRACT_BALANCE is not read as the balance: the router cannot hold the 2^255 wei it would send (`heth`), so that payment reverts. -/
+theorem the_v2_line_says_what_the_router_pays (exactIn payerIsUser native : Bool) (amount limit held out reserveIn reserveOut : Nat)
+    (hin : reserveIn < 2 ^ 112) (hout : reserveOut < 2 ^ 112) (heth : native = true → held < 2 ^ 255) :
+    if v2Refused exactIn payerIsUser amount then
+      specV2Pays exactIn payerIsUser native amount limit held out reserveIn reserveOut = none
+    else ∃ says, v2Line exactIn payerIsUser amount limit = some says ∧
+      ∀ payment, specV2Pays exactIn payerIsUser native amount limit held out reserveIn reserveOut = some payment →
+        fits held says payment = true := by
+  have hc : specContractBalance = 2 ^ 255 := by decide
+  rw [v2Refused_closed, v2Line_closed]
+  cases exactIn
+  · refine ⟨_, rfl, fun payment hp => ?_⟩
+    simp only [specV2Pays, Bool.false_eq_true, ite_false] at hp
+    cases ha : specAmountIn out reserveIn reserveOut with
+    | none => rw [ha] at hp; cases hp
+    | some amountIn =>
+      have hlt := specAmountIn_lt hin hout ha
+      rw [ha] at hp
+      have hne : amountIn ≠ specContractBalance := by omega
+      simp only [specPayOrPermit2, specPay, hne, ite_false] at hp
+      cases payerIsUser <;> cases native <;> simp only [Bool.false_eq_true, ite_true, ite_false] at hp ⊢ <;> (repeat' split at hp) <;>
+        cases hp <;> simp [fits] <;> omega
+  · by_cases h0 : amount = 0
+    · subst h0
+      rw [ite_eq_right (by simp)]
+      refine ⟨_, rfl, fun payment hp => ?_⟩
+      simp [specV2Pays, specAlreadyPaid] at hp
+      subst hp
+      simp [fits]
+    · have hp' : specV2Pays true payerIsUser native amount limit held out reserveIn reserveOut =
+          specPayOrPermit2 payerIsUser native amount held := by
+        simp [specV2Pays, specAlreadyPaid, h0]
+      rw [hp']
+      cases payerIsUser
+      · refine ⟨_, rfl, fun payment hp => ?_⟩
+        simp only [specPayOrPermit2, specPay, hc] at hp
+        cases native <;> by_cases h1 : amount = 2 ^ 255 <;>
+          simp only [Bool.false_eq_true, Bool.true_eq_false, ite_true, ite_false, h0, h1] at hp ⊢
+        · cases hp; simp [fits]
+        · cases hp; simp [fits]
+        · have := heth rfl
+          simp [show held < 2 ^ 255 from this] at hp
+        · split at hp <;> cases hp; simp [fits]
+      · by_cases hb : 2 ^ 160 ≤ amount
+        · rw [ite_eq_left (by simp [hb])]
+          have hp : ¬ amount < 2 ^ specPermit2Bits := by unfold specPermit2Bits; omega
+          simp only [specPayOrPermit2, ite_true, hp, ite_false]
+        · rw [ite_eq_right (by simp; omega)]
+          refine ⟨_, rfl, fun payment hp => ?_⟩
+          have h1 : amount ≠ 2 ^ 255 := by omega
+          have hl : amount < 2 ^ specPermit2Bits := by unfold specPermit2Bits; omega
+          simp only [specPayOrPermit2, hl, Bool.true_eq_false, ite_true, ite_false, h0, h1] at hp ⊢
+          cases hp; simp [fits]
+
+/-- The line says "already paid" exactly where the router pays nothing: ALREADY_PAID is an exact input of 0, whoever the payer. -/
+theorem the_v2_swap_is_already_paid_exactly_where_the_router_pays_nothing
+    (exactIn payerIsUser native : Bool) (amount limit held out reserveIn reserveOut : Nat) :
+    (v2Line exactIn payerIsUser amount limit = some (.alreadyPaid, none) ↔
+      specV2Pays exactIn payerIsUser native amount limit held out reserveIn reserveOut = some .nothing) ∧
+    (alreadyPaid exactIn amount = true ↔
+      specV2Pays exactIn payerIsUser native amount limit held out reserveIn reserveOut = some .nothing) := by
+  have hpay : ∀ user amountIn, specPayOrPermit2 user native amountIn held ≠ some .nothing := by
+    intro user amountIn
+    unfold specPayOrPermit2 specPay
+    repeat' split
+    all_goals simp
+  rw [v2Line_closed, alreadyPaid_closed]
+  cases exactIn
+  · simp only [specV2Pays, Bool.false_eq_true, ite_false]
+    cases specAmountIn out reserveIn reserveOut with
+    | none => simp
+    | some amountIn =>
+      have := hpay payerIsUser amountIn
+      by_cases hl : limit < amountIn <;> simp [hl, this]
+  · by_cases h0 : amount = 0
+    · simp [specV2Pays, specAlreadyPaid, h0]
+    · have := hpay payerIsUser amount
+      simp only [specV2Pays, specAlreadyPaid, ite_true, ne_eq, h0, not_false_eq_true, this]
+      by_cases h1 : amount = 2 ^ 255 <;> simp [h0, h1]
+
+/-- The describer refuses a v2 swap exactly where its payment reverts whatever the router holds and the pair asks for. -/
+theorem the_v2_swap_is_refused_where_its_payment_always_reverts (exactIn payerIsUser : Bool) (amount : Nat) :
+    v2Refused exactIn payerIsUser amount = true ↔
+      ∀ native limit held out reserveIn reserveOut,
+        specV2Pays exactIn payerIsUser native amount limit held out reserveIn reserveOut = none := by
+  rw [v2Refused_closed]
+  constructor
+  · intro h native limit held out reserveIn reserveOut
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    have h0 : amount ≠ 0 := by omega
+    have hp : ¬ amount < 2 ^ specPermit2Bits := by unfold specPermit2Bits; omega
+    simp only [specV2Pays, specAlreadyPaid, specPayOrPermit2, h.1.1, h.1.2, ne_eq, h0, not_false_eq_true, hp, ite_true, ite_false]
+  · intro h
+    have := h false 2 0 1 1 2
+    cases exactIn <;> cases payerIsUser <;> by_cases h0 : amount = 0 <;> by_cases hb : amount < 2 ^ specPermit2Bits <;>
+      simp [specV2Pays, specAlreadyPaid, specAmountIn, specPayOrPermit2, specPay, h0, hb] at this ⊢
+    all_goals first | exact Nat.not_lt.1 hb | simp [specPermit2Bits] at this
+
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
 -- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
 
@@ -925,9 +1421,11 @@ def pinCheck (file : String) (within : Option String) (snippet source : String) 
 
 /-! ## The Kotlin, rendered from the model -/
 
-def hex2 (n : Nat) : String :=
-  let digit (k : Nat) : Char := "0123456789abcdef".toList.getD k '0'
-  String.ofList ['0', 'x', digit (n / 16), digit (n % 16)]
+/-- `n` in `width` lowercase hex digits, after `0x`. -/
+def hexOf (width n : Nat) : String :=
+  "0x" ++ String.ofList ((List.range width).reverse.map fun k => "0123456789abcdef".toList.getD (n / 16 ^ k % 16) '0')
+
+def hex2 (n : Nat) : String := hexOf 2 n
 
 /-- `n` below 1000 as three digits, as Kotlin writes the group after `_` in `10_000`. -/
 def pad3 (n : Nat) : String := String.ofList (List.replicate (3 - (toString n).length) '0') ++ toString n
@@ -1001,6 +1499,14 @@ def v3SwapText : String :=
   s!"        hopPrices(dialect, part, values, refusal) \{ prices -> values[{v3PathIndex.getD 99}].peekBytes().size != prices * {v3HopBytes} + {v3TokenBytes} }?.let \{ return it }\n" ++
   s!"        return {ctorText v3SwapEffect v3SwapArgs}\n    }"
 
+def V2Cond.kotlin (amount payer : String) : V2Cond → String
+  | .exactIn => "exactIn"
+  | .signum n => s!"{amount}.peekWord().signum() == {n}"
+  | .payerIsUser => s!"{payer}.peekBool()"
+  | .aboveUint160 => s!"{amount}.peekWord() > MAX_UINT160"
+
+def condsText (amount payer : String) (conds : List V2Cond) : String := " && ".intercalate (conds.map (·.kotlin amount payer))
+
 def v2SwapText : String :=
   let pathIndex := match v2SwapArgs.getD 1 .part with | .items i => i | _ => 99
   "    private fun v2Swap(dialect: Dialect, part: StepValue, input: StepValue, call: StepCall, exactIn: Boolean): Step? {\n" ++
@@ -1008,11 +1514,70 @@ def v2SwapText : String :=
   s!"        val path = values[{pathIndex}].items()\n" ++
   "        if (path.size < 2) return null\n" ++
   "        // An exact input paid by the signer goes through Permit2, which moves at most a uint160: a larger amount, CONTRACT_BALANCE among them, reverts.\n" ++
-  s!"        val refusal = if (exactIn && values[{v2PayerIndex.getD 99}].peekBool() && values[{v2AmountIndex.getD 99}].peekWord() > MAX_UINT160) " ++
+  s!"        val refusal = if ({condsText s!"values[{v2AmountIndex.getD 99}]" s!"values[{v2PayerIndex.getD 99}]" v2RefusalConds}) " ++
   "reverts(part, \"takes more from ${call.callerName} than Permit2 can move\") else null\n" ++
   "        // Before it pays, the router reverts unless there is one price per hop, a hop between each two tokens of the path (V2SwapRouter.sol :76-86, :113-121).\n" ++
   s!"        hopPrices(dialect, part, values, refusal) \{ prices -> prices != path.size - {v2HopOffset} }?.let \{ return it }\n" ++
   s!"        return {ctorText v2SwapEffect v2SwapArgs}\n    }"
+
+/-- The pieces of a line, one to a line of Kotlin. -/
+def piecesText (indent : String) (pieces : List Piece) : String := String.join (pieces.map fun p => s!"{indent}{p.kotlin}\n")
+
+def Wording.text (w : Wording) : String := s!"private val {w.name} = Display.Choice(mapOf({w.key.kotlin} to \"{w.words}\"))\n"
+
+/-- The whole `UniversalRouterV2Swap`, from its constructor to its closing `}`: the arms of `v2Arms` and the text around them. -/
+def v2SwapClassText : String :=
+  effectHeader v2SwapEffect ++ "\n" ++
+  "        val tokenIn: String get() = path.first().peekAddress()\n" ++
+  "        val tokenOut: String get() = path.last().peekAddress()\n\n" ++
+  "        /** Whether the swap is an exact input of zero, Constants.ALREADY_PAID: the router makes no payment, so the payer is not used. */\n" ++
+  s!"        val alreadyPaid: Boolean get() = {condsText "amount" "payerIsUser" alreadyPaidConds}\n\n" ++
+  "        internal fun line(c: StepCall): Step.Line = line {\n" ++
+  "            val amountIn = Display.Amount(c, path.first())\n" ++
+  "            val amountOut = Display.Amount(c, path.last())\n" ++
+  "            shown(command, UniversalRouterSteps.commandVerb(command))\n" ++
+  "            when {\n" ++
+  String.join (v2Arms.map fun (guard, comment, pieces) =>
+    s!"                {guard.kotlin} -> \{\n" ++ (match comment with | some c => s!"                    // {c}\n" | none => "") ++
+    piecesText "                    " pieces ++ "                }\n") ++
+  "            }\n" ++
+  "            // As [via] names a route with no fees: one pool by the protocol alone, and more by each token in trade order.\n" ++
+  "            text(\" via Uniswap v2\")\n" ++
+  "            if (path.size > 2) {\n" ++
+  "                text(\": \")\n" ++
+  "                path.forEachIndexed { index, token ->\n" ++
+  "                    if (index > 0) text(\" → \")\n" ++
+  "                    shown(token, Display.Symbol(c))\n" ++
+  "                }\n" ++
+  "            }\n" ++
+  "            if (alreadyPaid) payerIsUser.exempt(ALREADY_PAID_PAYER)\n" ++
+  "            tail(c, recipient, payerIsUser.takeUnless { alreadyPaid })\n" ++
+  "        }\n    }\n"
+
+def TailArm.kotlin : TailArm → String
+  | .silent => "{}\n"
+  | .line pieces => "{\n" ++ piecesText "            " pieces ++ "        }\n"
+  | .payerRouter => "payerIsUser.unshownAsDefault(Default.PAYER_ROUTER, c)\n"
+
+/-- The whole `tail`: the arms of `tailArms`, then where the output goes. -/
+def tailText : String :=
+  "private fun Step.Line.Builder.tail(c: StepCall, recipient: StepValue, payerIsUser: StepValue?) {\n" ++
+  "    when {\n" ++
+  String.join (tailArms.map fun (guard, arm) => s!"        {guard.kotlin} -> {arm.kotlin}") ++
+  "    }\n" ++
+  "    if (c.paysSigner(recipient.peekAddress())) {\n" ++
+  "        recipient.unshownAsDefault(Default.RECIPIENT_SIGNER, c)\n" ++
+  "    } else {\n" ++
+  "        text(\", \")\n" ++
+  "        shown(recipient, Display.Destination(c))\n" ++
+  "    }\n" ++
+  "    payees(c, SWAP_OUTPUT to c.payee(recipient.peekAddress()))\n}\n"
+
+/-- `Default.PAYER_ROUTER`, which holds only for a flag whose `signum()` is `payerRouterSignum`. -/
+def payerRouterText : String :=
+  "    PAYER_ROUTER(\"Payer not shown. It is the router, which pays from the tokens it holds.\") {\n" ++
+  s!"        override fun holds(call: StepCall, value: StepValue): Boolean = value.peekWord().signum() == {payerRouterSignum}\n" ++
+  "    },\n"
 
 def swapLayoutText : String :=
   "    private fun swapLayout(dialect: Dialect, layout: List<WhitelistParam>): List<WhitelistParam> =\n" ++
@@ -1094,16 +1659,25 @@ def permitLineText : String :=
   "            text(\" until \")\n" ++
   "            shown(expiration, Display.Date)\n"
 
+/-- The whole `permit2TransferBatch`: the line of `emptyBatchPieces` for an input of no details, and one step per detail of any other. -/
 def permit2TransferBatchText : String :=
+  "    private fun permit2TransferBatch(part: StepValue, input: StepValue, call: StepCall): Step? {\n" ++
+  "        val values = input.arguments(PERMIT2_TRANSFER_BATCH) ?: return null\n" ++
+  "        // Each detail is (from, to, amount, token). Permit2 takes the recipient as it is, so it is not mapped as the router's flags are.\n" ++
+  "        val details = values[0].items()\n" ++
+  (match emptyBatchPieces with
+    | some pieces =>
+      "        // An input of no details decodes to no value of its own, so the line shows the input itself, by the words that say it holds nothing.\n" ++
+      "        if (details.isEmpty()) {\n" ++
+      "            return line {\n" ++
+      "                shown(part, commandVerb(part))\n" ++
+      piecesText "                " pieces ++
+      "            }\n        }\n"
+    | none => "") ++
   "        return Step.Batch.each(details) { _, item ->\n" ++
   "            val detail = item.items()\n" ++
   "            // Permit2 takes the recipient as it is, so only the router's own address keeps the tokens there, and the flag 0x…02 does not.\n" ++
-  s!"            {ctorText batchItemEffect batchItemArgs}\n        }"
-
-def permit2TransferBatchHead : String :=
-  "        val values = input.arguments(PERMIT2_TRANSFER_BATCH) ?: return null\n" ++
-  "        // Each detail is (from, to, amount, token). Permit2 takes the recipient as it is, so it is not mapped as the router's flags are.\n" ++
-  "        val details = values[0].items()"
+  s!"            {ctorText batchItemEffect batchItemArgs}\n        }\n    }\n"
 
 def balanceCheckText : String :=
   "    private fun balanceCheck(part: StepValue, input: StepValue, call: StepCall): Step? {\n" ++
@@ -1136,11 +1710,11 @@ def v4PeripheriesText : String :=
 
 def kt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/UniversalRouterSteps.kt"
 def effects : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/RouterEffect.kt"
+def ledgerKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepLedger.kt"
 
 def describeHead : String := "    fun describe(call: StepCall, selector: String, signature: String): Step? {"
 def stepOfHead : String :=
   "    private fun stepOf(dialect: Dialect, type: Int, part: StepValue, input: StepValue, call: StepCall): Step {"
-def batchHead : String := "    private fun permit2TransferBatch(part: StepValue, input: StepValue, call: StepCall): Step? {"
 
 /-- Each file, the declaration each piece must lie in (`none`: the piece's own first line), and the Kotlin rendered from the model
 that it must contain. -/
@@ -1149,7 +1723,12 @@ def transcribed : List (String × Option String × String) :=
    (kt, none, s!"    private const val ALLOW_REVERT_FLAG = {hex2 allowRevertFlag}"),
    (kt, none, deploymentsText),
    (kt, none, v4PeripheriesText),
-   (kt, some describeHead, "        call.exempt(2, DEADLINE_EXEMPTION)\n        val commands = call.arg(0)\n        val inputs = call.items(1)"),
+   (kt, none, s!"    private const val EXECUTE_SELECTOR = \"{hexOf 8 executeSelector}\"\n"),
+   (kt, none, s!"    private const val EXECUTE_SIGNATURE = \"{executeSignature}\"\n"),
+   (kt, some describeHead,
+     "        val dialect = DEPLOYMENTS[call.chainId to call.contract] ?: return null\n" ++
+     "        if (selector != EXECUTE_SELECTOR || signature != EXECUTE_SIGNATURE) return null\n" ++
+     "        call.exempt(2, DEADLINE_EXEMPTION)\n        val commands = call.arg(0)\n        val inputs = call.items(1)"),
    (kt, some describeHead,
      "            val command = parts[index].peekWord().toInt()\n            val type = commandType(parts[index], dialect.mask)\n" ++
      "            val step = stepOf(dialect, command and dialect.mask, type, input, call)\n" ++
@@ -1170,7 +1749,9 @@ def transcribed : List (String × Option String × String) :=
    (kt, none, layoutText "BALANCE_CHECK" balanceCheckLayout), (kt, none, layoutText "MIN_HOP_PRICES" minHopPrices),
    (kt, none, swapLayoutText), (kt, none, hopPricesText), (kt, none, payPortionFullText),
    (effects, none, s!"internal val PORTION_WHOLE: BigInteger = BigInteger.TEN.pow({portionDigits})"),
-   (kt, none, v3SwapText), (kt, none, v2SwapText),
+   (kt, none, v3SwapText), (kt, none, v2SwapText), (effects, none, v2SwapClassText), (effects, none, tailText),
+   (effects, none, alreadyPaidWording.text), (effects, none, allBalanceWording.text), (effects, none, paidByWording.text),
+   (ledgerKt, none, payerRouterText),
    (kt, none, simpleText "permit2Transfer" "PERMIT2_TRANSFER" permit2TransferEffect permit2TransferArgs),
    (kt, none, simpleText "sweep" "TOKEN_RECIPIENT_MINIMUM" sweepEffect sweepArgs),
    (kt, none, simpleText "transfer" "TOKEN_RECIPIENT_AMOUNT" transferEffect transferArgs),
@@ -1178,8 +1759,9 @@ def transcribed : List (String × Option String × String) :=
    (kt, none, simpleText "wrapEth" "RECIPIENT_AMOUNT" wrapEthEffect wrapEthArgs),
    (kt, none, simpleText "unwrapWeth" "RECIPIENT_AMOUNT" unwrapWethEffect unwrapWethArgs),
    (kt, none, permitBatchText), (kt, none, permitSingleText), (kt, none, permitLineText),
-   (kt, some batchHead, permit2TransferBatchHead), (kt, some batchHead, permit2TransferBatchText), (kt, none, balanceCheckText)] ++
-  [v3SwapEffect, v2SwapEffect, permit2TransferEffect, batchItemEffect, sweepEffect, transferEffect, payPortionEffect,
+   (kt, none, s!"    private val NO_DETAILS = Display.Empty(\"{noDetailsWords}\", Display.Empty.EMPTY_LIST)\n"),
+   (kt, none, permit2TransferBatchText), (kt, none, balanceCheckText)] ++
+  [v3SwapEffect, permit2TransferEffect, batchItemEffect, sweepEffect, transferEffect, payPortionEffect,
    payPortionFullEffect, wrapEthEffect, unwrapWethEffect].map fun e => (effects, none, effectHeader e)
 
 /- Fails the check unless each Kotlin piece rendered from the model above occurs exactly once outside comments, inside the
