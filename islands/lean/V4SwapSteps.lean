@@ -16,11 +16,14 @@ that choice equal to V4Router's own, for every action byte and every pinned v4-p
   checks; any other price makes the command unread, shown as raw input with its reason). Each swap effect also carries whether the router
   reverts unless the pool fills the swap (`fillsAt`: only an exact output at 545a5d2a; the pool stops at the router's widest price limit,
   so every other swap can fill in part), and an exact output's line says "at least" the amount, or "at least all" of the debt, only
-  then, and "up to" otherwise (`V4Swap.line`, pinned): a pool with a hook may deliver more than asked, which 545a5d2a allows, so it never
-  says "exactly".
-- `at_least_is_said_exactly_where_the_router_ensures_it`, `exactly_is_never_said_and_would_be_false` and
-  `the_output_word_is_true_of_what_the_router_takes`: the word an exact output's line says of its amount is true of every delivery the
-  router takes, where no hook adds to a delivery the router does not check (#2427).
+  then, and otherwise the amount, or "all" of the debt, with "(the pool may deliver more or less)" (`V4Swap.line`, pinned). It never says
+  "exactly", as a pool with a hook may deliver more than asked, which every commit allows.
+- `the_output_word_is_true_of_what_the_router_takes`: what an exact output's line says of its amount is true of every delivery the router
+  takes, at every periphery, with no assumption on what the pool or its hook delivers (#2427, #2442).
+  `up_to_and_at_least_would_be_false_where_the_router_checks_nothing`: at 4d85e047 and 3231810e, for every amount, the router takes a
+  delivery that makes "up to" false, and one that makes "at least" false, the second even from a pool with no hook.
+  `more_or_less_is_said_exactly_where_both_are_taken`, `at_least_is_said_exactly_where_the_router_ensures_it` and
+  `exactly_is_never_said_and_would_be_false`: each of these words is said exactly where it is true, and "exactly" nowhere.
 - `the_describer_pairs_each_action_with_the_routers_params`: for every V4_SWAP input, `describe` decodes it with the router's layout
   `(bytes actions, bytes[] params)`, reads `actions` and `params` from the router's positions, and reads exactly the router's run: action
   byte i with params i, for each i in order, when the router runs at most `maxActions` (16) actions. When the router reverts because the
@@ -282,7 +285,8 @@ def spec (d : Periphery) (t : Nat) : Option Spec :=
 /-! ## The describer: V4SwapSteps.kt -/
 
 /-- The describer's `Periphery` entries: whether its swap structs hold minHopPriceX36 (`hopPrices`), which picks the layout the swap
-params decode with and takes that field out of the struct, and whether an exact output's line says "at least" (`outputFills`). -/
+params decode with and takes that field out of the struct, and whether an exact output's line says "at least" (`outputFills`) or that the
+pool may deliver more or less. -/
 def modelHopPrices : Periphery → Bool
   | .at4d85e047 => false
   | .at3231810e => true
@@ -627,52 +631,96 @@ theorem the_describer_pairs_each_action_with_the_routers_params (dec rdec : Deco
     rw [← hl, same _ _ hd]
     exact outer_run_is_the_routers vs
 
-/-! ## The word an exact output's line says of what the router delivers (#2427) -/
+/-! ## The word an exact output's line says of what the router delivers (#2427, #2442) -/
 
 /-- What a line says the pools deliver, next to the amount asked of them. -/
 inductive Word where
   | exactly
   | atLeast
   | upTo
+  | moreOrLess
 deriving DecidableEq
 
-def Word.text : Word → String
+/-- The words before the amount, or before "all" of the debt. -/
+def Word.before : Word → String
   | .exactly => "exactly "
   | .atLeast => "at least "
   | .upTo => "up to "
+  | .moreOrLess => ""
 
-/-- What the word says of a swap that asks for `asked` and delivers `delivered`. -/
-def Word.holds (asked delivered : Nat) : Word → Prop
+/-- The words after the amount, or after "all" of the debt. -/
+def Word.after : Word → String
+  | .moreOrLess => " (the pool may deliver more or less)"
+  | _ => ""
+
+/-- What the word says of a swap that asks for `asked` and delivers `delivered`: "may deliver more or less" sets no ceiling and no floor. -/
+def Word.holds (asked : Nat) (delivered : Int) : Word → Prop
   | .exactly => delivered = asked
   | .atLeast => asked ≤ delivered
   | .upTo => delivered ≤ asked
+  | .moreOrLess => True
 
 /-- The word `V4Swap.line` says of an exact output, given `fills`. -/
-def outputWord (fills : Bool) : Word := if fills then .atLeast else .upTo
+def outputWord (fills : Bool) : Word := if fills then .atLeast else .moreOrLess
 
-/-- Whether the router takes a delivery of `delivered` for an exact output of `asked`: at 545a5d2a only one of at least that much
-(V4Router.sol :147 and :183-185: `if (amountOutActual < amountOut) revert V4ExactOutputUnfilled`; :144-145: "over-delivery (possible only
-via hook pools) is allowed"), and at 4d85e047 and 3231810e any (`outputFillsAt`). -/
-def accepts (d : Periphery) (asked delivered : Nat) : Prop := outputFillsAt d = true → asked ≤ delivered
+/-- Whether the router takes a delivery of `delivered` for an exact output of `asked`. A delivery is an amount of a BalanceDelta, an int128,
+negative when a hook makes the router owe the output token. At 545a5d2a the router takes only one of at least the amount asked (V4Router.sol
+:146-147 and :179-185: `if (amountOutActual < amountOut) revert V4ExactOutputUnfilled`; :143-145: a pool "can deliver less than requested
+if it runs out of liquidity before the price limit" and "over-delivery (possible only via hook pools) is allowed"). At 4d85e047 (:122-125
+and :145-151) and 3231810e (:140-150 and :173-184) it reads only the input of the delta `_swap` returns, so it takes any delivery. -/
+def accepts (d : Periphery) (asked : Nat) (delivered : Int) : Prop :=
+  -2 ^ 127 ≤ delivered ∧ delivered < 2 ^ 127 ∧ (outputFillsAt d = true → asked ≤ delivered)
+
+/-- What a pool delivers: with no hook, between nothing and the amount asked, as v4-core `Pool.sol` `swap` caps each step at the amount that
+remains and stops at the price limit; with a hook, no assumption. -/
+def poolDelivers (hook : Bool) (asked : Nat) (delivered : Int) : Prop := hook = false → 0 ≤ delivered ∧ delivered ≤ asked
 
 /-- An exact output's line says "at least" exactly at the peripheries where the router takes no smaller delivery. -/
 theorem at_least_is_said_exactly_where_the_router_ensures_it (d : Periphery) :
     outputWord (fillsAt d false) = .atLeast ↔ ∀ asked delivered, accepts d asked delivered → Word.holds asked delivered .atLeast := by
-  cases d <;> simp [outputWord, fillsAt, outputFillsAt, accepts, Word.holds] <;> exact ⟨1, 0, by omega⟩
+  cases d <;> simp [outputWord, fillsAt, outputFillsAt, accepts, Word.holds] <;> first | exact ⟨1, 0, by omega⟩ | omega
 
 /-- No line says "exactly" of an exact output: at every periphery the router takes a delivery that is not the amount asked. -/
 theorem exactly_is_never_said_and_would_be_false (d : Periphery) :
-    outputWord (fillsAt d false) ≠ .exactly ∧ ∀ asked, ∃ delivered, accepts d asked delivered ∧ ¬ Word.holds asked delivered .exactly := by
-  refine ⟨by cases d <;> decide, fun asked => ⟨asked + 1, fun _ => by omega, ?_⟩⟩
+    outputWord (fillsAt d false) ≠ .exactly ∧ ∀ asked : Nat, asked + 1 < 2 ^ 127 →
+      ∃ delivered, accepts d asked delivered ∧ ¬ Word.holds asked delivered .exactly := by
+  refine ⟨by cases d <;> decide, fun asked h => ⟨asked + 1, ⟨by omega, by omega, fun _ => by omega⟩, ?_⟩⟩
   simp [Word.holds]
+  omega
 
-/-- What the line says of an exact output is true of every delivery the router takes, for every amount: wherever the router checks the
-delivery, whatever the pool's hook delivers, and elsewhere when no hook adds to what the pool delivers (`added = 0`; a pool itself
-delivers at most what it is asked, v4-core `Pool.sol` `swap`). -/
-theorem the_output_word_is_true_of_what_the_router_takes (d : Periphery) (asked pool added : Nat) (hpool : pool ≤ asked)
-    (hook : fillsAt d false = false → added = 0) (h : accepts d asked (pool + added)) :
-    (outputWord (fillsAt d false)).holds asked (pool + added) := by
+/-- What the line says of an exact output is true of every delivery the router takes, at every periphery and for every amount, with no
+assumption on what the pool or its hook delivers. -/
+theorem the_output_word_is_true_of_what_the_router_takes (d : Periphery) (asked : Nat) (delivered : Int) (h : accepts d asked delivered) :
+    (outputWord (fillsAt d false)).holds asked delivered := by
   cases d <;> simp_all [outputWord, fillsAt, outputFillsAt, accepts, Word.holds]
+
+/-- At 4d85e047 and 3231810e, for every amount, both other words would be false: the router takes a delivery above the amount from a pool
+with a hook, so "up to" is false, and one below it even from a pool with no hook, so "at least" is false, and so is a word that says more or
+less of hook pools only. -/
+theorem up_to_and_at_least_would_be_false_where_the_router_checks_nothing (d : Periphery) (unchecked : outputFillsAt d = false) (asked : Nat)
+    (pos : 0 < asked) (small : asked + 1 < 2 ^ 127) :
+    (∃ delivered, poolDelivers true asked delivered ∧ accepts d asked delivered ∧ ¬ Word.holds asked delivered .upTo) ∧
+      ∃ delivered, poolDelivers false asked delivered ∧ accepts d asked delivered ∧ ¬ Word.holds asked delivered .atLeast := by
+  refine ⟨⟨asked + 1, by simp [poolDelivers], ⟨by omega, by omega, by simp [unchecked]⟩, ?_⟩,
+    ⟨asked - 1, fun _ => by omega, ⟨by omega, by omega, by simp [unchecked]⟩, ?_⟩⟩ <;> simp only [Word.holds] <;> omega
+
+/-- The line says the pool may deliver more or less exactly where it may: where the router takes, for every amount, a larger delivery, and a
+smaller one even from a pool with no hook. -/
+theorem more_or_less_is_said_exactly_where_both_are_taken (d : Periphery) :
+    outputWord (fillsAt d false) = .moreOrLess ↔ ∀ asked : Nat, 0 < asked → asked + 1 < 2 ^ 127 →
+      (∃ delivered, poolDelivers true asked delivered ∧ accepts d asked delivered ∧ asked < delivered) ∧
+        ∃ delivered, poolDelivers false asked delivered ∧ accepts d asked delivered ∧ delivered < asked := by
+  constructor
+  · intro said asked pos small
+    have unchecked : outputFillsAt d = false := by cases d <;> simp_all [outputWord, fillsAt, outputFillsAt]
+    have ⟨⟨m, hm, am, nm⟩, ⟨l, hl, al, nl⟩⟩ :=
+      up_to_and_at_least_would_be_false_where_the_router_checks_nothing d unchecked asked pos small
+    exact ⟨⟨m, hm, am, Int.not_le.1 nm⟩, ⟨l, hl, al, Int.not_le.1 nl⟩⟩
+  · intro both
+    have ⟨_, ⟨l, _, al, less⟩⟩ := both 1 (by omega) (by omega)
+    cases d with
+    | at545a5d2a => have := al.2.2 rfl; omega
+    | _ => rfl
 
 -- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
 
@@ -852,7 +900,13 @@ def actionClassBlock : String := "\n".intercalate [
   "        val describe: (StepCall, V4Parts, List<StepValue>, Periphery) -> Step?,",
   "    )"]
 
-/-- The amounts of `V4Swap.line`: an exact output says `outputWord` of `fills` before the amount, or before "all" of the debt. -/
+/-- The statement that writes the words after an exact output's amount: for each `fills`, those of its `outputWord`, or nothing. -/
+def afterLine : String := match (outputWord true).after, (outputWord false).after with
+  | "", "" => ""
+  | "", b => s!"if (!fills) text(\"{b}\")"
+  | a, b => s!"text(if (fills) \"{a}\" else \"{b}\")"
+
+/-- The amounts of `V4Swap.line`: an exact output says `outputWord` of `fills` around the amount, or around "all" of the debt. -/
 def amountBranches : String := "\n".intercalate [
   "            if (exactIn) {",
   "                if (amount.peekWord().signum() == 0) {",
@@ -868,15 +922,15 @@ def amountBranches : String := "\n".intercalate [
   "            } else {",
   "                text(\"up to \")",
   "                shown(limit, amountIn)",
-  "                text(\" for \")",
+  s!"                text(if (fills) \" for {(outputWord true).before}\" else \" for {(outputWord false).before}\")",
   "                if (amount.peekWord().signum() == 0) {",
-  s!"                    text(if (fills) \"{(outputWord true).text}all \" else \"{(outputWord false).text}all \")",
+  "                    text(\"all \")",
   "                    shown(pools.tokenOut, Display.Symbol(c))",
   "                    shown(amount, ROUTER_OWES)",
   "                } else {",
-  s!"                    text(if (fills) \"{(outputWord true).text}\" else \"{(outputWord false).text}\")",
   "                    shown(amount, amountOut)",
   "                }",
+  s!"                {afterLine}",
   "            }"]
 
 /-- `Default.NO_HOP_PRICE` holds only for a price of 0 or an empty list, so no other minimum price is left unshown. The whole entry is

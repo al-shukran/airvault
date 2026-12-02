@@ -682,6 +682,23 @@ class ProtocolStepsTest {
     }
 
     @Test
+    fun anAaveRepayWithATokensOfTheMaximumSaysUpTo() {
+        // Aave V3 Pool: 2^256 - 1 repays the whole aToken balance, at most the debt (BorrowLogic.sol :151-160), so the line says "up to".
+        val steps = assertNotNull(
+            stepsOf(
+                call("0x2dad97d4", abiAddressWord(USDC), abiWord(ContractCall.MAX_UINT256), abiWord(BigInteger.valueOf(2))),
+                AAVE_POOL,
+                "0x2dad97d4",
+                "repayWithATokens(address,uint256,uint256)",
+                AAVE_REPAY_WITH_ATOKENS,
+            ),
+        )
+
+        assertEquals(listOf("Repay up to all USDC to Aave V3 at a variable rate, paid from your supplied USDC"), steps.lines)
+        assertEquals(emptyList(), steps.warnings)
+    }
+
+    @Test
     fun anAaveRepayWithAPermitIsApprovedBySignature() {
         // Transaction 0x37c2db38, Aave V3 Pool: repay 9,531.486401 USDC at the variable rate on behalf of the sender, with a permit.
         val steps = assertNotNull(

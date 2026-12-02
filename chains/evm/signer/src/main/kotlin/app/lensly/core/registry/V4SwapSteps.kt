@@ -82,8 +82,8 @@ internal object V4SwapSteps {
      * [outputFills]: an exact output reverts unless each pool delivers at least the whole amount asked of it (V4ExactOutputUnfilled), so its
      * line may say "at least"; it never says "exactly", since a hook pool may deliver more, which the router allows. The router swaps with
      * the widest price limit (V4Router.sol `_swap`) and a pool stops there (v4-core Pool.sol `swap`): before 545a5d2a nothing checks what the
-     * pool delivered, so an exact output can be filled in part, and at every commit an exact input checks only its minimum output, so it can
-     * spend less than its amount.
+     * pool delivered, so an exact output can be filled in part, and over at a hook pool, and its line then says neither "up to" nor "at
+     * least". At every commit an exact input checks only its minimum output, so it can spend less than its amount.
      */
     internal enum class Periphery(val hopPrices: Boolean, val outputFills: Boolean) {
         AT_4D85E047(hopPrices = false, outputFills = false),
