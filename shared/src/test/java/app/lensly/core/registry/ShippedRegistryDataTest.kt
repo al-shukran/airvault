@@ -48,7 +48,7 @@ class ShippedRegistryDataTest {
 
         val bundled = RegistryUpdate.verify(bytes, releaseOnly, registry).getOrThrow()
 
-        assertEquals(2L, bundled.sequence)
+        assertEquals(3L, bundled.sequence)
         assertEquals(VERIFIED_CALLS, checkNotNull(bundled.whitelist).map { "${it.chainId} ${it.contract} ${it.selector}" }.sorted())
     }
 
@@ -216,6 +216,8 @@ class ShippedRegistryDataTest {
 
         /** The calls tools/registry-pack/sign-candidate.sh signs (verified-selectors.txt), as chainId, contract and selector. */
         val VERIFIED_CALLS = listOf(
+            "1 0x23617e59a5925b2a4bf75d73ff6711cd0b29de85 0x3593564c",
+            "1 0x4c82d1fbfe28c977cbb58d8c7ff8fcf9f70a2cca 0x3593564c",
             "1 0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad 0x3593564c",
             "1 0x66a9893cc07d91d95644aedd05d03f95e1dba8af 0x3593564c",
             "1 0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45 0x04e45aaf",
