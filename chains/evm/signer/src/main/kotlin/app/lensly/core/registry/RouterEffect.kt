@@ -398,7 +398,8 @@ internal sealed interface RouterEffect {
      * A zero amount is the router's whole credit for an exact input, and its whole debt for an exact output. The router swaps with the
      * widest price limit, and a pool stops there (v4-core Pool.sol `swap`), so it can fill less than [amount]. [fills] says whether the
      * router then reverts (an exact output on [V4SwapSteps.Periphery.outputFills]): only then does an exact output's line say "at least"
-     * [amount] or "at least all" of the debt, since a hook pool may deliver more, which the router allows, and otherwise "up to".
+     * [amount] or "at least all" of the debt, since a hook pool may deliver more, which the router allows. Elsewhere the router takes any
+     * delivery, so the line says neither a ceiling nor a floor: the pool, with or without a hook, may deliver less, and one with a hook more.
      */
     class V4Swap(val parts: V4Parts, val pools: V4Pools, val amount: StepValue, val limit: StepValue, val exactIn: Boolean, val fills: Boolean) : RouterEffect {
         val tokenIn: String get() = pools.tokenIn.peekAddress()
@@ -422,15 +423,15 @@ internal sealed interface RouterEffect {
             } else {
                 text("up to ")
                 shown(limit, amountIn)
-                text(" for ")
+                text(if (fills) " for at least " else " for ")
                 if (amount.peekWord().signum() == 0) {
-                    text(if (fills) "at least all " else "up to all ")
+                    text("all ")
                     shown(pools.tokenOut, Display.Symbol(c))
                     shown(amount, ROUTER_OWES)
                 } else {
-                    text(if (fills) "at least " else "up to ")
                     shown(amount, amountOut)
                 }
+                if (!fills) text(" (the pool may deliver more or less)")
             }
             text(" via ")
             uniswapV4(parts)
