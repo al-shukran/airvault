@@ -12,6 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import org.junit.Test
 import org.web3j.utils.Numeric
@@ -30,6 +31,14 @@ private fun vectorParams(): List<DecodedParam> =
     (AbiDecoder.decode(Numeric.hexStringToByteArray(StepVectors.COW_PRESIGN_ORDER), PRE_SIGN_PARAMS) as CallDecode.Ok).params
 
 class CowStepsTest {
+
+    @Test
+    fun theSetPreSignatureSignatureWithAnotherSelectorIsNotReadAsAPreSignature() {
+        // The describer reads only the selector of setPreSignature(bytes,bool), which CowSteps.lean proves is the settlement's (#2448).
+        val steps = CallSteps.describe(STEP_REGISTRY, 1, COW_SETTLEMENT, "0xec6cb13e", PRE_SIGN_SIGNATURE, OWNER, BigInteger.ZERO, vectorParams())
+
+        assertSame(ShownSteps.UNREADABLE, steps)
+    }
 
     @Test
     fun aPreSignatureOfTheSignersOrderSaysWhenItExpires() {
