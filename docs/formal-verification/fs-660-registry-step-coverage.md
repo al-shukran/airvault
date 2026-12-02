@@ -210,5 +210,4 @@ These open issues name parts of #660 that the Status above does not yet cover:
 
 - #2139: the router command-to-effect table (`StepCall.apply` over `RouterEffect`) is TRUSTED as a model of the Uniswap contracts, so property 3 holds for the island's rule and the COMPILED wiring, not for that table.
 - #2405: a middle hop of a multi-hop Uniswap v3 exact input that a later pool fills in part leaves its token in the router, and `StepCall.apply` records no op for it.
-- #2359: the selectors of the Compound V3 bulker calls are taken as given in `BulkerSteps.lean`; `SwapRouterSteps.lean` proves its selectors from their signatures, the bulker's are not yet.
 - #2319 (FS-655), which blocks #2139: the vault-edge build check skips resolvable configurations.
