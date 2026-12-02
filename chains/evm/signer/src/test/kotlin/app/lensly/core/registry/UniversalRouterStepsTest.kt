@@ -192,7 +192,7 @@ class UniversalRouterStepsTest {
         assertEquals(
             listOf(
                 "Approve the Universal Router to spend 0xc8Fb 80fC c03f 699C 70ff 0CC0 8C09 1062 8888 8888 amount 7756377918158211619 base units until 2026-11-16 05:46:59 UTC",
-                "Swap exactly 7756377918158211619 base units of 0xc8Fb 80fC c03f 699C 70ff 0CC0 8C09 1062 8888 8888 for ≥ 0.000736805214329485 ETH via Uniswap v4 (0%)",
+                "Swap up to 7756377918158211619 base units of 0xc8Fb 80fC c03f 699C 70ff 0CC0 8C09 1062 8888 8888 for ≥ 0.000736805214329485 ETH via Uniswap v4 (0%)",
                 "Pay all 0xc8Fb 80fC c03f 699C 70ff 0CC0 8C09 1062 8888 8888 the router owes from you to Uniswap v4 (at most 7756377918158211619 base units of 0xc8Fb 80fC c03f 699C 70ff 0CC0 8C09 1062 8888 8888)",
                 "Take all ETH owed to the router from Uniswap v4 to you, the sender",
             ),
@@ -1127,14 +1127,17 @@ class UniversalRouterStepsTest {
         }
     }
 
-    /** #2302 (part 2 reads it): 2.1.x runs its own v4 swap at 0x10, which Lensly does not read yet, so it warns as an unknown command. */
+    /**
+     * #2302: 2.1.x runs the v4 swap at 0x10 with its own v4-periphery, whose swap structs add a minimum price per hop, so the V2 swap's
+     * input does not read there: the command is shown raw, not as an unknown command and not with V2's fields.
+     */
     @Test
-    fun theV4SwapOn2_1IsAnUnknownCommandThatWarns() {
+    fun theV2V4SwapIsShownRawOn2_1WhoseV4PeripheryDecodesAnotherStruct() {
         UR_2_1.forEach { contract ->
             val steps = assertNotNull(stepsOf(StepVectors.UR_V2_V4, contract), contract)
 
-            assertTrue(steps.lines[1].startsWith("Unknown command 0x10: raw input 0x"), steps.lines[1])
-            assertEquals(listOf("0x10"), steps.unreadCommands)
+            assertTrue(steps.lines[1].startsWith("Command 0x10 could not be read: raw input 0x"), steps.lines[1])
+            assertEquals(listOf("Lensly cannot read the input of command 0x10. Its raw input is under Details."), steps.warnings)
         }
     }
 
