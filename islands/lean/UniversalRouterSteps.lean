@@ -21,7 +21,8 @@ type and each approved dialect: V1.2, V2, and 2.1.x for the 2.1.1 and 2.1.2 depl
   `BPS_DENOMINATOR` on all, and 0 on V1.2 only), a v3 swap exactly when the router reverts on it whatever balance it holds and
   whatever its input pool asks (`the_v3_swap_is_refused_where_the_router_always_reverts`, #2367: 0, or 2^255 or more but for an
   exact input of CONTRACT_BALANCE; #2450: an exact input of CONTRACT_BALANCE whose path starts with ETH, the zero address, whose
-  `balanceOf` reverts; #2451: an exact output whose maximum input is 0),
+  `balanceOf` reverts; #2451: an exact output whose maximum input is 0), a TRANSFER of 2^255 wei of ETH or more, CONTRACT_BALANCE
+  among them, which `pay` sends as it is (`the_native_transfer_is_refused_where_the_router_always_reverts`),
   a PAY_PORTION_FULL_PRECISION above 10^18, and a 2.1.x swap whose minimum prices are not one per hop of its route; any other
   non-empty list of minimum prices is shown as raw input, since Lensly does not show them yet
   (`the_hop_prices_are_refused_where_the_router_reverts`). A swap the router reverts on for two reasons gets the one the router
@@ -1003,6 +1004,13 @@ def fullPortionIndex : Option Nat := valueIndex payPortionFullEffect payPortionF
 /-- The v3 swap's mismatch reads the path's bytes at the index of the effect's path. -/
 def v3PathIndex : Option Nat := valueIndex v3SwapEffect v3SwapArgs "path"
 
+/-- `transfer`'s guard reads the decoded values that fill the effect's `token` and `value`. -/
+def transferTokenIndex : Option Nat := valueIndex transferEffect transferArgs "token"
+def transferValueIndex : Option Nat := valueIndex transferEffect transferArgs "value"
+
+/-- `transfer`'s guard: a token that is `NATIVE_COIN` (`native`) and a value of `CONTRACT_BALANCE` or more. -/
+def transferRefused (native : Bool) (value : Nat) : Bool := native && decide (value ≥ 2 ^ contractBalanceBits)
+
 /-- `payPortion`'s two guards on its bips: above `BPS_DENOMINATOR`, or 0 on `zeroBipsDialect`. -/
 def portionRefused (d : Dialect) (bips : Nat) : Bool := decide (bips > bps) || (d == zeroBipsDialect && bips == 0)
 
@@ -1136,6 +1144,32 @@ theorem the_v3_swap_is_refused_where_the_router_always_reverts :
       simp only [specV3SwapReverts, hs, specCallbackReverts] at this
       cases exactIn <;> simp at this ⊢ <;> omega
 
+/-- A TRANSFER is refused exactly when its payment reverts whatever the router holds, below 2^255 wei: for every token, ETH or another,
+and every value, the describer refuses it if and only if `pay` (Dispatcher.sol :127-137, V1.2 :103-113, 2.1.x :140-150) reverts for
+every balance the router may hold. `pay` sends ETH as the value it is, CONTRACT_BALANCE among them, so a value of 2^255 or more of ETH
+always reverts, and the allow-revert flag cannot save it, as `pay` reverts rather than answering success = false. -/
+theorem the_native_transfer_is_refused_where_the_router_always_reverts :
+    ∀ native value, transferRefused native value = true ↔ ∀ held, held < 2 ^ 255 → specPay native value held = none := by
+  intro native value
+  cases native
+  · constructor
+    · intro h
+      simp [transferRefused] at h
+    · intro h
+      have := h 0 (by decide)
+      simp [specPay] at this
+  · constructor
+    · intro h held hh
+      simp [transferRefused, contractBalanceBits] at h
+      simp only [specPay, ite_true]
+      have hl : held < value := by omega
+      simp [hl]
+    · intro h
+      by_cases hv : value ≥ 2 ^ 255
+      · simp [transferRefused, contractBalanceBits, hv]
+      · have := h value (by omega)
+        simp [specPay] at this
+
 /-- PAY_PORTION_FULL_PRECISION is refused exactly when the router reverts on its portion, for every portion. -/
 theorem the_full_portion_is_refused_where_the_router_reverts : ∀ portion, fullPortionRefused portion = decide (portion > specPortionWhole) := by
   intro portion
@@ -1166,7 +1200,8 @@ layout, the v2 exact input's payer flag is `payerIsUser` and its amount `amountI
 refuses exactly where the router reverts on each deployment (`the_portion_is_refused_where_the_router_reverts`), and a v3 swap's
 amount is `amountIn` or `amountOut` and an exact output's limit `amountInMax`, which with the path's first token it refuses
 exactly where the router reverts whatever it holds and its input pool asks (`the_v3_swap_is_refused_where_the_router_always_reverts`),
-PAY_PORTION_FULL_PRECISION's portion is `portion`, which it refuses
+a TRANSFER's token and value are `token` and `value`, which it refuses exactly where `pay` reverts whatever the router holds
+(`the_native_transfer_is_refused_where_the_router_always_reverts`), PAY_PORTION_FULL_PRECISION's portion is `portion`, which it refuses
 exactly above the router's 10^18, and a 2.1.x v3 swap's path is `path`, whose minimum prices per hop it reads, refuses or leaves
 unread as the router's checks say (`the_hop_prices_are_refused_where_the_router_reverts`). -/
 theorem the_refusals_are_the_routers_reverts :
@@ -1180,13 +1215,17 @@ theorem the_refusals_are_the_routers_reverts :
       (∀ d : Dialect, (v3LimitIndex.map fun i => Src.name ((spec d 0x01).map (·.params) |>.getD []) (.value [.at i])) = some "amountInMax") ∧
       (∀ exactIn native amount limit, v3Refused exactIn native amount limit = true ↔
         ∀ balance ask, balance < 2 ^ 256 → specV3SwapReverts exactIn native amount limit balance ask = true) ∧
+      (∀ d : Dialect, (transferTokenIndex.map fun i => Src.name ((spec d 0x05).map (·.params) |>.getD []) (.value [.at i])) = some "token" ∧
+        (transferValueIndex.map fun i => Src.name ((spec d 0x05).map (·.params) |>.getD []) (.value [.at i])) = some "value") ∧
+      (∀ native value, transferRefused native value = true ↔ ∀ held, held < 2 ^ 255 → specPay native value held = none) ∧
       (fullPortionIndex.map fun i => Src.name ((spec .v2_1 0x07).map (·.params) |>.getD []) (.value [.at i])) = some "portion" ∧
       (∀ portion, fullPortionRefused portion = decide (portion > specPortionWhole)) ∧
       (v3PathIndex.map fun i => Src.name ((spec .v2_1 0x00).map (·.params) |>.getD []) (.value [.at i])) = some "path" ∧
       (∀ d len refused prices, hopPrices d (v3Mismatches len) refused prices = specHopOutcome d (specV3HopReverts len) refused prices ∧
         hopPrices d (v2Mismatches len) refused prices = specHopOutcome d (specV2HopReverts len) refused prices) :=
   ⟨by decide, by decide, by decide, by decide, by decide, the_portion_is_refused_where_the_router_reverts,
-   by intro d; cases d <;> decide, by intro d; cases d <;> decide, the_v3_swap_is_refused_where_the_router_always_reverts, by decide,
+   by intro d; cases d <;> decide, by intro d; cases d <;> decide, the_v3_swap_is_refused_where_the_router_always_reverts,
+   by intro d; cases d <;> decide, the_native_transfer_is_refused_where_the_router_always_reverts, by decide,
    the_full_portion_is_refused_where_the_router_reverts, by decide, the_hop_prices_are_refused_where_the_router_reverts⟩
 
 set_option maxRecDepth 8192 in
@@ -1665,6 +1704,15 @@ def hopPricesText : String :=
   String.join (hopArms.map fun a => s!"            {a.kotlin}\n") ++
   "        }\n    }"
 
+/-- The whole `transfer`, with its guard rendered from `transferRefused`'s indices. -/
+def transferText : String :=
+  "    private fun transfer(part: StepValue, input: StepValue, call: StepCall): Step? {\n" ++
+  "        val values = input.arguments(TOKEN_RECIPIENT_AMOUNT) ?: return null\n" ++
+  "        // The router sends ETH as the value it is, CONTRACT_BALANCE among them, and it never holds 2^255 wei, so a larger value reverts.\n" ++
+  s!"        if (values[{transferTokenIndex.getD 99}].peekAddress() == NATIVE_COIN && values[{transferValueIndex.getD 99}].peekWord() >= CONTRACT_BALANCE) " ++
+  "return reverts(part, \"sends more ${call.symbolOf(NATIVE_COIN)} than the router can ever hold\")\n" ++
+  s!"        return {ctorText transferEffect transferArgs}\n    }"
+
 def payPortionFullText : String :=
   "    private fun payPortionFullPrecision(part: StepValue, input: StepValue, call: StepCall): Step? {\n" ++
   "        val values = input.arguments(TOKEN_RECIPIENT_AMOUNT) ?: return null\n" ++
@@ -1798,6 +1846,8 @@ def transcribed : List (String × Option String × String) :=
      "        val dialect = DEPLOYMENTS[call.chainId to call.contract] ?: return null\n" ++
      "        if (selector != EXECUTE_SELECTOR || signature != EXECUTE_SIGNATURE) return null\n" ++
      "        call.exempt(2, DEADLINE_EXEMPTION)\n        val commands = call.arg(0)\n        val inputs = call.items(1)"),
+   -- #2310: the sent ETH enters the router log before the line of no commands, which the router runs without reverting.
+   (kt, some describeHead, "        call.keepSent()\n        if (count == 0) {\n"),
    (kt, some describeHead,
      "            val command = parts[index].peekWord().toInt()\n            val type = commandType(parts[index], dialect.mask)\n" ++
      "            val step = stepOf(dialect, command and dialect.mask, type, input, call)\n" ++
@@ -1827,7 +1877,7 @@ def transcribed : List (String × Option String × String) :=
    (ledgerKt, none, payerRouterText),
    (kt, none, simpleText "permit2Transfer" "PERMIT2_TRANSFER" permit2TransferEffect permit2TransferArgs),
    (kt, none, simpleText "sweep" "TOKEN_RECIPIENT_MINIMUM" sweepEffect sweepArgs),
-   (kt, none, simpleText "transfer" "TOKEN_RECIPIENT_AMOUNT" transferEffect transferArgs),
+   (kt, none, transferText),
    (kt, none, payPortionText),
    (kt, none, simpleText "wrapEth" "RECIPIENT_AMOUNT" wrapEthEffect wrapEthArgs),
    (kt, none, simpleText "unwrapWeth" "RECIPIENT_AMOUNT" unwrapWethEffect unwrapWethArgs),

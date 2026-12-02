@@ -674,10 +674,13 @@ class UniversalRouterStepsTest {
         assertNotNull(stepsOfParts(UR_V2, commands, inputs, value = value)).leavesInRouter
 
     @Test
-    fun aCallWithMismatchedOrNoCommandsShowsNoLeftoverWarningAsBefore() {
-        // These two early returns never reported a leftover before the router log read it, so they must not start to now.
+    fun aCallWithMismatchedCommandsShowsNoLeftoverAndOneWithNoCommandsLeavesTheEthSent() {
+        // The router reverts on a count of commands that is not the count of inputs, so nothing stays.
         assertFalse(leavesWith(ONE_ETH, byteArrayOf(V3_SWAP), emptyList()))
-        assertFalse(leavesWith(ONE_ETH, byteArrayOf(), emptyList()))
+        // #2310: with no commands the router runs nothing and does not revert (UniversalRouter.sol 999d561c :40-46, :70-88), so the ETH
+        // sent stays in the router, where any later caller can sweep it.
+        assertTrue(leavesWith(ONE_ETH, byteArrayOf(), emptyList()))
+        assertFalse(leavesWith(BigInteger.ZERO, byteArrayOf(), emptyList()))
     }
 
     @Test
@@ -709,8 +712,6 @@ class UniversalRouterStepsTest {
         assertFalse(after(PAY_PORTION, nativeInput(SIGNER, BigInteger.valueOf(10_000))))
         assertFalse(after(TRANSFER, nativeInput(SIGNER, ONE_ETH)))
         assertTrue(after(TRANSFER, nativeInput(SIGNER, ONE_ETH.divide(BigInteger.TWO))))
-        // The router sends a native transfer of the whole-balance value as the amount it is, which no balance holds, so it moves nothing.
-        assertTrue(after(TRANSFER, nativeInput(SIGNER, ALL_OF_BALANCE)))
         // A sweep to the router moves nothing, and an unwrap does not take the ETH sent out.
         assertTrue(after(SWEEP, nativeInput(ADDRESS_THIS, BigInteger.ZERO)))
         assertTrue(leavesWith(ONE_ETH, byteArrayOf(UNWRAP), listOf(abiAddressWord(SIGNER) + abiWord(BigInteger.ZERO))))
@@ -1068,6 +1069,35 @@ class UniversalRouterStepsTest {
                     assertTrue(" for exactly " in read, "$contract: $read")
                 }
             }
+        }
+    }
+
+    /**
+     * A TRANSFER of ETH sends its value as it is (Payments.sol b122a8d2 :25-26), CONTRACT_BALANCE among them, and the router never
+     * holds 2^255 wei, so a value of 2^255 or more always reverts, allow-revert flag or not: it is shown raw with its reason on each
+     * deployment. A token's CONTRACT_BALANCE and a smaller amount of ETH are still read.
+     */
+    @Test
+    fun aNativeTransferOfMoreThanTheRouterCanHoldIsShownRawWithItsReason() {
+        val largest = BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE)
+        (listOf(UR_V1_2, UR_V2) + UR_2_1).forEach { contract ->
+            listOf(ALL_OF_BALANCE, ALL_OF_BALANCE.add(BigInteger.ONE), largest).forEach { amount ->
+                listOf(TRANSFER, (TRANSFER.toInt() or 0x80).toByte()).forEach { command ->
+                    val steps = assertNotNull(stepsOfParts(contract, byteArrayOf(command), listOf(nativeInput(SIGNER, amount)), value = ONE_ETH), contract)
+                    assertTrue(steps.lines.single().startsWith("Command 0x05 could not be read: raw input 0x"), "$contract $amount: ${steps.lines}")
+                    assertEquals(
+                        listOf("Command 0x05 sends more ETH than the router can ever hold, so the router would revert. Its raw input is under Details."),
+                        steps.warnings,
+                        "$contract $amount",
+                    )
+                }
+            }
+            val below = assertNotNull(stepsOfParts(contract, byteArrayOf(TRANSFER), listOf(nativeInput(SIGNER, ALL_OF_BALANCE.subtract(BigInteger.ONE))))).lines.single()
+            assertTrue(below.startsWith("Transfer "), below)
+            assertEquals(
+                listOf("Transfer all USDC held by the router to ${fullAddress(OTHER)}"),
+                assertNotNull(stepsOfParts(contract, byteArrayOf(TRANSFER), listOf(tokenInput(OTHER, ALL_OF_BALANCE)))).lines,
+            )
         }
     }
 
