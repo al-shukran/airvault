@@ -260,7 +260,7 @@ def spec (d : Periphery) (t : Nat) : Option Spec :=
       [("parts.command", "command"), ("parts.action", "action"), ("currency", "currency"), ("amount", "amount"),
        ("payer", "payerIsUser"), ("payer exempt", "payerIsUser")]⟩
   -- SETTLE_ALL (:30, V4Router.sol :52-57): the whole debt, which must not exceed maxAmount, is paid to the pool manager.
-  | 0x0c => some ⟨[("currency", address), ("maxAmount", uint256)], "settleAll",
+  | 0x0c => some ⟨[("currency", address), ("maxAmount", uint256)], "V4SettleAll",
       [("parts.command", "command"), ("parts.action", "action"), ("currency", "currency"), ("maximum", "maxAmount")]⟩
   -- TAKE (:33, V4Router.sol :68-71): `_take(currency, _mapRecipient(recipient), _mapTakeAmount(amount, currency))`.
   | 0x0e => some ⟨[("currency", address), ("recipient", address), ("amount", uint256)], "V4Take",
@@ -437,7 +437,7 @@ def arms : List (Nat × Arm) :=
       (pathUses · false)⟩),
    (0x0b, ⟨.fields [("currency", "address"), ("amount", "uint256"), ("payerIsUser", "bool")], "_", "settle(c, p, v)", "V4Settle",
       fun _ => settleUses⟩),
-   (0x0c, ⟨.fields [("currency", "address"), ("maxAmount", "uint256")], "_", "settleAll(c, p, v)", "settleAll",
+   (0x0c, ⟨.fields [("currency", "address"), ("maxAmount", "uint256")], "_", "settleAll(c, p, v)", "V4SettleAll",
       fun _ => settleAllUses⟩),
    (0x0e, ⟨.fields [("currency", "address"), ("recipient", "address"), ("amount", "uint256")], "_", "take(c, p, v)", "V4Take",
       fun _ => takeUses⟩),
@@ -760,6 +760,8 @@ def v4Swap : Effect :=
     ("fills", "Boolean")]⟩
 def v4Settle : Effect :=
   ⟨"V4Settle", [("parts", "V4Parts"), ("currency", "StepValue"), ("amount", "StepValue"), ("payer", "StepValue")]⟩
+def v4SettleAll : Effect :=
+  ⟨"V4SettleAll", [("parts", "V4Parts"), ("currency", "StepValue"), ("maximum", "StepValue")]⟩
 def v4Take : Effect :=
   ⟨"V4Take", [("parts", "V4Parts"), ("currency", "StepValue"), ("recipient", "StepValue"), ("amount", "StepValue")]⟩
 def v4TakePortion : Effect :=
@@ -885,24 +887,8 @@ def settleBlock : String := "\n".intercalate [
   "        return c.apply(RouterEffect.V4Settle(parts, currency, amount, payer))",
   "    }"]
 
-def settleAllBlock : String := "\n".intercalate [
-  "    private fun settleAll(c: StepCall, parts: V4Parts, v: List<StepValue>): Step = line {",
-  "        val (currency, maximum) = v",
-  "        v4Verb(parts, \"Pay \")",
-  "        text(\"all \")",
-  "        shown(currency, Display.Symbol(c))",
-  "        text(\" the router owes\")",
-  "        if (currency.peekAddress() != NATIVE_COIN) text(\" from ${c.callerName}\")",
-  "        text(\" to \")",
-  "        uniswapV4(parts)",
-  "        if (maximum.peekWord() == MAX_UINT256) {",
-  "            shown(maximum, NO_LIMIT)",
-  "        } else {",
-  "            text(\" (at most \")",
-  "            shown(maximum, Display.Amount(c, currency))",
-  "            text(\")\")",
-  "        }",
-  "    }"]
+def settleAllLine : String :=
+  "    private fun settleAll(c: StepCall, parts: V4Parts, v: List<StepValue>): Step = c.apply(RouterEffect.V4SettleAll(parts, v[0], v[1]))"
 
 def takeLine : String :=
   "    private fun take(c: StepCall, parts: V4Parts, v: List<StepValue>): Step = c.apply(RouterEffect.V4Take(parts, v[0], v[1], v[2]))"
@@ -958,9 +944,9 @@ def describeBlock : String := "\n".intercalate [
 /-- Each file, and the Kotlin rendered from the model that it must contain exactly once outside comments, whole (`pinCheck`). -/
 def transcribed : List (String × String) :=
   [(kt, maxActionsLine), (kt, inputLine), (kt, describeBlock), (kt, peripheryBlock), (kt, actionClassBlock)] ++ constLines.map (kt, ·) ++
-  [(kt, actionsBlock), (kt, actionBlock), (kt, singlePoolBlock), (kt, pathBlock), (kt, settleBlock), (kt, settleAllBlock),
+  [(kt, actionsBlock), (kt, actionBlock), (kt, singlePoolBlock), (kt, pathBlock), (kt, settleBlock), (kt, settleAllLine),
    (kt, takeLine), (kt, takeAllBlock), (kt, takePortionBlock),
-   (effects, effectHeader v4Swap), (effects, effectHeader v4Settle), (effects, effectHeader v4Take),
+   (effects, effectHeader v4Swap), (effects, effectHeader v4Settle), (effects, effectHeader v4SettleAll), (effects, effectHeader v4Take),
    (effects, effectHeader v4TakePortion), (effects, onePoolHeader), (effects, pathHeader), (effects, v4HopHeader),
    (effects, v4PartsHeader), (effects, amountBranches), (ledger, noHopPriceHolds)]
 
@@ -972,23 +958,62 @@ requires. A change to any of it must change the model here, and then the theorem
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/V4SwapSteps.lean proves."
 
-/-! ## The op a v4 swap appends for its native input, in StepCall.kt (#2407) -/
+/-! ## The ops the v4 actions append for the native coin, in StepCall.kt (#2407, #2418, #2423) -/
 
 def stepCallKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt"
 
-/-- The line of `StepCall.apply`'s V4 swap branch: a native input is paid from the router's ETH, and an exact input of an amount spends up
-to it (`SPEND_UP_TO`), since the pool may fill it in part. -/
-def v4NativeInputOp : String :=
-  "if (effect.exactIn && amount.signum() != 0) spendUpTo(NATIVE_COIN, amount) else spendUnknownFromRouter(NATIVE_COIN)"
+/-- A v4 swap moves no coin (V4Router.sol `_swap` leaves a delta): a native exact input adds its amount to the debt a later settle of the
+whole debt pays (OPEN_DELTA, zero, adds none: it spends the router's native credit), a native exact output spends some of the router's ETH,
+and a native coin the swap pays out is a credit that a later native debt nets against. -/
+def v4SwapOps : String := "\n".intercalate [
+  "            val debt = v4NativeDebt(effect.parts)",
+  "            if (effect.tokenIn == NATIVE_COIN) {",
+  "                if (effect.exactIn) debt.owed += effect.amount.peekWord() else spendUnknownFromRouter(NATIVE_COIN)",
+  "            }",
+  "            if (paidOut(effect.pools).any { it.peekAddress() == NATIVE_COIN }) debt.credit = true"]
 
-/-- The helper that makes that choice: an amount is `SPEND_UP_TO`, and all the router holds (CONTRACT_BALANCE) is `TAKE_UP_TO_ALL`. -/
-def spendUpToOp : String :=
-  "if (amount == CONTRACT_BALANCE) router.append(RouterOp.TAKE_UP_TO_ALL, token) else router.append(RouterOp.SPEND_UP_TO, token, amount = amount)"
+/-- A native SETTLE (DeltaResolver.sol `_settle`, `settle{value: amount}`): of zero, the whole debt; of an amount or of all the router holds,
+exactly that, which may pay more than the debt and so leaves a credit. -/
+def v4SettleOps : String := "\n".intercalate [
+  "            if (currency == NATIVE_COIN) {",
+  "                val debt = v4NativeDebt(effect.parts)",
+  "                if (amount.signum() == 0) {",
+  "                    payNativeDebt(debt, maximum = null)",
+  "                } else {",
+  "                    spendOrEmpty(currency, amount)",
+  "                    debt.credit = true",
+  "                }",
+  "            } else if (!effect.payerIsUser) {"]
 
-/- Fails unless each line above occurs once outside comments, inside the declaration it names (`pinCheck`), so reverting the op choice
-fails this file. -/
+/-- A native SETTLE_ALL: the whole debt, at most its maximum (V4Router.sol: `V4TooMuchRequested` above it). -/
+def v4SettleAllOp : String :=
+  "            if (effect.currency.peekAddress() == NATIVE_COIN) payNativeDebt(v4NativeDebt(effect.parts), effect.maximum.peekWord())"
+
+/-- A settle of the whole debt spends up to the smaller of the exact inputs' amounts and the maximum, or after a credit some unknown part,
+and leaves no native delta. -/
+def payNativeDebtOps : String := "\n".intercalate [
+  "        val most = maximum?.min(debt.owed) ?: debt.owed",
+  "        if (debt.credit) spendUnknownFromRouter(NATIVE_COIN) else if (most.signum() != 0) router.append(RouterOp.SPEND_UP_TO, NATIVE_COIN, amount = most)",
+  "        debt.owed = BigInteger.ZERO",
+  "        debt.credit = false"]
+
+/-- Each V4_SWAP command, one unlock, starts with no native debt: the debt is kept for the command whose part it is. -/
+def v4DebtOfOp : String :=
+  "        v4Debt?.takeIf { it.command === parts.command } ?: V4NativeDebt(parts.command).also { v4Debt = it }"
+
+/-- What a v4 swap pays out: each currency after its input. -/
+def paidOutOps : String := "\n".intercalate [
+  "        is V4Pools.OnePool -> listOf(pools.tokenOut)",
+  "        is V4Pools.Path -> pools.tokens.drop(1)"]
+
+/- Fails unless each snippet above occurs once outside comments, inside the declaration it names (`pinCheck`), so a change to any of
+these ops fails this file. -/
 #eval show IO Unit from do
-  for (head, snippet) in [("is RouterEffect.V4Swap -> {", v4NativeInputOp), ("private fun spendUpTo(token: String, amount: BigInteger) {", spendUpToOp)] do
+  for (head, snippet) in [("is RouterEffect.V4Swap -> {", v4SwapOps), ("is RouterEffect.V4Settle -> {", v4SettleOps),
+      ("is RouterEffect.V4SettleAll -> {", v4SettleAllOp),
+      ("private fun payNativeDebt(debt: V4NativeDebt, maximum: BigInteger?) {", payNativeDebtOps),
+      ("private fun v4NativeDebt(parts: V4Parts): V4NativeDebt =", v4DebtOfOp),
+      ("private fun paidOut(pools: V4Pools): List<StepValue> = when (pools) {", paidOutOps)] do
     match pinCheck stepCallKt (some head) snippet (← IO.FS.readFile stepCallKt) with
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/V4SwapSteps.lean proves."
