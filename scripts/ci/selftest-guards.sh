@@ -13,7 +13,7 @@
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493)
 #   close-refresh-pr.sh          the refresh pull request is closed and the comment posted once (#1396, #1443)
 #   gradle-needed.sh             Gradle runs for a build input, a diff that fails or an empty list, and is skipped for docs and CI scripts
-#   islands-needed.sh            Kani runs for a change under islands/, a diff that fails or an empty base, and is skipped otherwise
+#   islands-needed.sh            Kani runs for a change under islands/ other than islands/lean/ or Markdown, a diff that fails or an empty base, and is skipped otherwise
 #   run-step.sh require_unit_tests  every module has a *Test.kt under src/test/java or src/test/kotlin, not under resources (#1625)
 #
 # Usage: scripts/ci/selftest-guards.sh
@@ -103,6 +103,8 @@ java_tree() {
     rm -rf "$work/tree"
     mkdir -p "$work/tree/shared/src/main/java/org/brotli"
     cp -R "$root/shared/src/main/java/org/brotli/dec" "$work/tree/shared/src/main/java/org/brotli/"
+    # Its own repository, so the build output it holds is ignored only where the case writes a .gitignore (#2454).
+    git -C "$work/tree" init -q
 }
 java_stray() {
     # java_stray <path>: the decoder plus one Java file at <path>.
@@ -113,7 +115,10 @@ java_stray() {
 java_tree
 expect_pass "the vendored Brotli decoder alone" "$java" "$work/tree"
 java_stray shared/build/generated/source/Stray.java
-expect_pass "a Java file in build output" "$java" "$work/tree"
+printf 'build/\n' >"$work/tree/.gitignore"
+expect_pass "a Java file in a build directory git ignores" "$java" "$work/tree"
+java_stray shared/build/generated/source/Stray.java
+expect_fail "a Java file in a build directory git does not ignore" "$java" "$work/tree"
 java_stray chains/evm/signer/src/main/java/app/lensly/core/registry/Stray.java
 expect_fail "a Java file in a chain module" "$java" "$work/tree"
 java_stray chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Stray.java
@@ -132,6 +137,12 @@ expect_fail "a changed decoder file" "$java" "$work/tree"
 java_tree
 rm "$work/tree/shared/src/main/java/org/brotli/dec/Decode.java"
 expect_fail "a listed file that is missing" "$java" "$work/tree"
+java_tree
+mkdir -p "$work/tree/build" "$work/tree/app/src/main/java"
+printf 'package app;\nclass Evil {}\n' >"$work/tree/build/Evil.java"
+printf 'build/\n' >"$work/tree/.gitignore"
+ln -s ../../../../build "$work/tree/app/src/main/java/evil"
+expect_fail "a symlink to a build directory, with a Java file that git ignores" "$java" "$work/tree"
 expect_pass "the repository sources" "$java"
 
 # --- check-address-short.sh: each variant is a Kotlin file written into a fresh tree.
