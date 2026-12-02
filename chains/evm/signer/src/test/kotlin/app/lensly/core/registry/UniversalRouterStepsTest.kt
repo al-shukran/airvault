@@ -638,7 +638,7 @@ class UniversalRouterStepsTest {
         // A wrap to the signer or the message sender leaves nothing in the router.
         assertFalse(leaves(byteArrayOf(WRAP), listOf(wrapInput(SIGNER))))
         assertFalse(leaves(byteArrayOf(WRAP), listOf(wrapInput(MSG_SENDER))))
-        // The usual swap of ETH spends exactly the wrapped amount, and so does a transfer of it.
+        // The usual swap of ETH spends up to the wrapped amount, so none of it surely stays, and a sweep, an unwrap or a transfer takes it all.
         assertFalse(wrapThen(V3_SWAP, spendsAll))
         assertFalse(wrapThen(V3_SWAP, v3ExactInInput(WETH_TO_USDC, SIGNER, payerIsUser = false, amountIn = ALL_OF_BALANCE)))
         assertFalse(wrapThen(SWEEP, abiAddressWord(WETH) + abiAddressWord(SIGNER) + abiWord(BigInteger.ZERO)))
@@ -1057,7 +1057,7 @@ class UniversalRouterStepsTest {
         UR_2_1.forEach { contract ->
             val steps = assertNotNull(stepsOfParts(contract, byteArrayOf(PAY_PORTION_FULL), listOf(tokenInput(SIGNER, BigInteger.valueOf(25) * BigInteger.TEN.pow(14)))), contract)
 
-            assertEquals(listOf("Pay exactly 0.25% of the router's USDC balance to you"), steps.lines, contract)
+            assertEquals(listOf("Pay up to 0.25% of the router's USDC balance to you"), steps.lines, contract)
             assertEquals(emptyList(), steps.warnings, contract)
         }
         listOf(UR_V1_2, UR_V2).forEach { contract ->
@@ -1094,12 +1094,12 @@ class UniversalRouterStepsTest {
                 assertNotNull(stepsOfParts(contract, byteArrayOf(V3_SWAP, PAY_PORTION_FULL), listOf(swap, tokenInput(SIGNER, value))), contract)
 
             val all = portion(whole)
-            assertEquals("Pay exactly 100% of the router's USDC balance to you", all.lines[1])
+            assertEquals("Pay up to 100% of the router's USDC balance to you", all.lines[1])
             assertFalse(all.leavesInRouter, contract)
             assertTrue(portion(whole.subtract(BigInteger.ONE)).leavesInRouter, contract)
-            assertEquals("Pay exactly 99.9999999999999999% of the router's USDC balance to you", portion(whole.subtract(BigInteger.ONE)).lines[1])
-            assertEquals("Pay exactly 0.0000000000000001% of the router's USDC balance to you", portion(BigInteger.ONE).lines[1])
-            assertEquals("Pay exactly 0% of the router's USDC balance to you", portion(BigInteger.ZERO).lines[1])
+            assertEquals("Pay up to 99.9999999999999999% of the router's USDC balance to you", portion(whole.subtract(BigInteger.ONE)).lines[1])
+            assertEquals("Pay up to 0.0000000000000001% of the router's USDC balance to you", portion(BigInteger.ONE).lines[1])
+            assertEquals("Pay up to 0% of the router's USDC balance to you", portion(BigInteger.ZERO).lines[1])
 
             val refused = portion(whole.add(BigInteger.ONE))
             assertTrue(refused.lines[1].startsWith("Command 0x07 could not be read: raw input 0x"), refused.lines[1])
@@ -1175,6 +1175,31 @@ class UniversalRouterStepsTest {
                     misfit.warnings,
                 )
             }
+        }
+    }
+
+    /**
+     * #2416: the router checks the length of the minimum prices per hop before it swaps or pays (V3SwapRouter.sol :109-112,
+     * V2SwapRouter.sol :76-86), so a swap that is wrong in both gets the reason for its prices, and one whose prices fit its route gets
+     * the reason for its amount.
+     */
+    @Test
+    fun aSwapOn2_1GetsTheReasonTheRouterChecksFirst() {
+        val price = BigInteger.TEN.pow(36)
+        val v2 = 0x08.toByte()
+        // A 43-byte path of one pool and an amount of 0; and two tokens, paid by the signer, with more than Permit2 can move.
+        val v3Input = v3ExactInInput(WETH_TO_USDC, SIGNER, amountIn = BigInteger.ZERO)
+        val v2Swap = v2Input(listOf(USDC, WETH), SIGNER, BigInteger.ONE.shiftLeft(160), payerIsUser = true)
+        fun warnings(contract: String, command: Byte, input: ByteArray, prices: Int) =
+            assertNotNull(stepsOfParts(contract, byteArrayOf(command), listOf(withHopPrices(input, List(prices) { price }))), contract).warnings
+        fun reason(command: Byte, why: String) =
+            listOf("Command ${"0x%02x".format(command)} $why, so the router would revert. Its raw input is under Details.")
+        val misfit = "sets a minimum price for 2 hops, which is not one for each hop of its route"
+        UR_2_1.forEach { contract ->
+            assertEquals(reason(V3_SWAP, misfit), warnings(contract, V3_SWAP, v3Input, 2), contract)
+            assertEquals(reason(v2, misfit), warnings(contract, v2, v2Swap, 2), contract)
+            assertEquals(reason(V3_SWAP, "swaps an amount of 0"), warnings(contract, V3_SWAP, v3Input, 1), contract)
+            assertEquals(reason(v2, "takes more from you than Permit2 can move"), warnings(contract, v2, v2Swap, 1), contract)
         }
     }
 

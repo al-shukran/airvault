@@ -1,0 +1,1 @@
+A Uniswap v4 swap now counts the ETH it uses only when the swap settles it. ETH you send that surely stays in the router now shows the must-tick warning, even when a swap paid out ETH that covered the debt or a settle capped below the swap amount. A swap that spends ETH the router already settled no longer shows that warning by mistake.

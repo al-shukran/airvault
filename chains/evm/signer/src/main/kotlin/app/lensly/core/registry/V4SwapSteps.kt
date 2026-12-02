@@ -43,12 +43,6 @@ internal object V4SwapSteps {
     /** LPFeeLibrary.MAX_LP_FEE, in hundredths of a bip: 1,000,000 is 100%. */
     private val MAX_LP_FEE: BigInteger = BigInteger.valueOf(1_000_000)
 
-    /** The largest uint256. No amount can exceed a maximum this large, so it is shown as no limit. */
-    private val MAX_UINT256: BigInteger = BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE)
-
-    /** A settle-all maximum of the largest uint256, which no debt can exceed, shown by the words that say so. */
-    private val NO_LIMIT = Display.Choice(mapOf(MAX_UINT256 to " (no limit)"))
-
     /** An empty `actions` value, shown by the words that say what an empty list does. */
     private val NOTHING_TO_DO = Display.Empty(": the router does nothing")
 
@@ -211,23 +205,7 @@ internal object V4SwapSteps {
      * Pays the whole debt of [currency], which must not exceed the stated maximum. The signer pays an ERC-20, and a native coin comes
      * from the router.
      */
-    private fun settleAll(c: StepCall, parts: V4Parts, v: List<StepValue>): Step = line {
-        val (currency, maximum) = v
-        v4Verb(parts, "Pay ")
-        text("all ")
-        shown(currency, Display.Symbol(c))
-        text(" the router owes")
-        if (currency.peekAddress() != NATIVE_COIN) text(" from ${c.callerName}")
-        text(" to ")
-        uniswapV4(parts)
-        if (maximum.peekWord() == MAX_UINT256) {
-            shown(maximum, NO_LIMIT)
-        } else {
-            text(" (at most ")
-            shown(maximum, Display.Amount(c, currency))
-            text(")")
-        }
-    }
+    private fun settleAll(c: StepCall, parts: V4Parts, v: List<StepValue>): Step = c.apply(RouterEffect.V4SettleAll(parts, v[0], v[1]))
 
     /** Takes a stated amount, or the router's whole credit when zero, from the pool manager to [recipient]. */
     private fun take(c: StepCall, parts: V4Parts, v: List<StepValue>): Step = c.apply(RouterEffect.V4Take(parts, v[0], v[1], v[2]))

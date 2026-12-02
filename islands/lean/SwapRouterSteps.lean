@@ -1067,13 +1067,28 @@ through. -/
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/SwapRouterSteps.lean proves."
 
-/-! ## The op a multi-hop Uniswap v3 exact input appends for its middle tokens, in StepCall.kt (#2405) -/
+/-! ## The ops a SwapRouter02 swap appends, in StepCall.kt (#2405, #2408, #2420) -/
 
 def stepCallKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt"
 
-/-- The line of `StepCall.apply`'s SwapRouter02 branch that calls the helper for the middle tokens, after the tokenIn WETH block. -/
-def swapRouterMiddleCallOp : String :=
-  "}\n            if (effect.exactIn) middleTokensMayStay(effect.route)"
+/-- The whole of `StepCall.apply`'s SwapRouter02 branch, in order (#2408, #2420): a swap of all the router holds takes up to all of it
+(`TAKE_UP_TO_ALL`) unless ETH the user sent stands in for the WETH; a WETH input the router pays spends up to its amount of ETH the router
+holds (`SPEND_UP_TO_IF_HELD`), or some unknown part of it for an exact output; then each middle token may stay, before a middle WETH
+strands the ETH; then the output is kept for the recipient. -/
+def swapRouterMiddleCallOp : String := "\n".intercalate [
+  "            val wrapped = effect.allIn && effect.tokenIn == WETH_MAINNET && wrapEthInstead(effect.tokenIn, strands = false)",
+  "            if (effect.allIn && !wrapped) router.append(RouterOp.TAKE_UP_TO_ALL, effect.tokenIn)",
+  "            if (effect.tokenIn == WETH_MAINNET && !wrapped) {",
+  "                if (effect.exactIn) {",
+  "                    router.append(RouterOp.SPEND_UP_TO_IF_HELD, NATIVE_COIN, amount = effect.amount.peekWord())",
+  "                } else {",
+  "                    spendUnknownFromRouter(NATIVE_COIN)",
+  "                }",
+  "            }",
+  "            if (effect.exactIn) middleTokensMayStay(effect.route)",
+  "            if (effect.exactIn && WETH_MAINNET in effect.route.tokens.drop(1).dropLast(1)) wrapEthInstead(WETH_MAINNET, strands = true)",
+  "            keepInRouter(effect.tokenOut, effect.recipient.peekAddress())",
+  "            effect.line(this, wrapped)"]
 
 /- Fails unless the snippet above occurs once outside comments, inside the declaration it names (`pinCheck`), so reverting the op choice
 fails this file. -/
