@@ -1,5 +1,6 @@
 package app.lensly.core.registry
 
+import app.airvault.chains.evm.signer.ContractCall
 import java.math.BigInteger
 
 /**
@@ -473,6 +474,29 @@ internal sealed interface RouterEffect {
         }
     }
 
+    /**
+     * The v4 SETTLE_ALL: pays the router's whole debt of [currency], which must not exceed [maximum], to the pool manager. The signer, or the
+     * batch that calls the router, pays an ERC-20, and a native coin comes from the router.
+     */
+    class V4SettleAll(val parts: V4Parts, val currency: StepValue, val maximum: StepValue) : RouterEffect {
+        internal fun line(c: StepCall): Step.Line = line {
+            v4Verb(parts, "Pay ")
+            text("all ")
+            shown(currency, Display.Symbol(c))
+            text(" the router owes")
+            if (currency.peekAddress() != NATIVE_COIN) text(" from ${c.callerName}")
+            text(" to ")
+            uniswapV4(parts)
+            if (maximum.peekWord() == ContractCall.MAX_UINT256) {
+                shown(maximum, NO_LIMIT)
+            } else {
+                text(" (at most ")
+                shown(maximum, Display.Amount(c, currency))
+                text(")")
+            }
+        }
+    }
+
     /** The v4 TAKE: takes [amount] of [currency], or the router's whole credit for zero, from the pool manager to [recipient]. */
     class V4Take(val parts: V4Parts, val currency: StepValue, val recipient: StepValue, val amount: StepValue) : RouterEffect {
         internal fun line(c: StepCall): Step.Line = line {
@@ -677,6 +701,9 @@ private val ROUTER_OWES = Display.Choice(mapOf(BigInteger.ZERO to " the router o
 
 /** A v4 settle of [CONTRACT_BALANCE], all the router holds, or of zero, the router's whole debt. */
 private val WHOLE_SETTLE = Display.Choice(mapOf(CONTRACT_BALANCE to " the router holds", BigInteger.ZERO to " the router owes"))
+
+/** A settle-all maximum of the largest uint256, which no debt can exceed, shown by the words that say so. */
+private val NO_LIMIT = Display.Choice(mapOf(ContractCall.MAX_UINT256 to " (no limit)"))
 
 /** An exact input of zero, which spends all the router holds, shown by its wording. */
 private val ALL = Display.Choice(mapOf(BigInteger.ZERO to "all "))

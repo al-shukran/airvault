@@ -638,7 +638,7 @@ class UniversalRouterStepsTest {
         // A wrap to the signer or the message sender leaves nothing in the router.
         assertFalse(leaves(byteArrayOf(WRAP), listOf(wrapInput(SIGNER))))
         assertFalse(leaves(byteArrayOf(WRAP), listOf(wrapInput(MSG_SENDER))))
-        // The usual swap of ETH spends exactly the wrapped amount, and so does a transfer of it.
+        // The usual swap of ETH spends up to the wrapped amount, so none of it surely stays, and a sweep, an unwrap or a transfer takes it all.
         assertFalse(wrapThen(V3_SWAP, spendsAll))
         assertFalse(wrapThen(V3_SWAP, v3ExactInInput(WETH_TO_USDC, SIGNER, payerIsUser = false, amountIn = ALL_OF_BALANCE)))
         assertFalse(wrapThen(SWEEP, abiAddressWord(WETH) + abiAddressWord(SIGNER) + abiWord(BigInteger.ZERO)))

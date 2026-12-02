@@ -1120,9 +1120,13 @@ def stepCallKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core
 def middleTokensOp : String :=
   "for (token in route.tokens.drop(1).dropLast(1)) router.append(RouterOp.MAY_KEEP, token)"
 
-/-- The line of `StepCall.apply`'s V3 swap branch that calls the helper, after the native input is spent. -/
-def urMiddleCallOp : String :=
-  "spendUpTo(effect.tokenIn, effect.amount.peekWord())\n            if (effect.exactIn) middleTokensMayStay(effect.route)"
+/-- The ops of `StepCall.apply`'s V3 swap branch, in order (#2420): an exact input the router pays (not the user, `payerIsUser` false)
+spends up to its amount of what the router holds; then each middle token may stay; then the output is kept for the recipient. -/
+def urMiddleCallOp : String := "\n".intercalate [
+  "            if (effect.exactIn && !effect.payerIsUser.peekBool()) spendUpTo(effect.tokenIn, effect.amount.peekWord())",
+  "            if (effect.exactIn) middleTokensMayStay(effect.route)",
+  "            keepInRouter(effect.tokenOut, effect.recipient.peekAddress())",
+  "            effect.line(this)"]
 
 /- Fails unless each snippet above occurs once outside comments, inside the declaration it names (`pinCheck`), so reverting the op choice
 fails this file. -/
