@@ -86,7 +86,11 @@ POST-5, POST-6 and SOL-POST-2 are each proved in two parts.
 1. Kani proves the caller with the division replaced by its specification. `ceil_div_spec` (in `fee.rs`) checks `d ≥ 1` at the call and returns some u64 `q` with `n ≤ q·d < n + d`, in u128, where neither side wraps. `lamports_rounded_up_spec` (in `solana_fee.rs`) checks `x ≤ 2^128 − 1 − 10⁶` at the call and returns some u128 `q` whose checked product `q·10⁶` does not overflow and satisfies `x ≤ q·10⁶ < x + 10⁶`. Over every input of the harness's domain, Kani then proves the property: the dividend is computed without overflow, the shown i64 is not negative, and it meets both bounds (Bitcoin); or the priority fee is the cap above `u64::MAX·10⁶` micro-lamports and meets both bounds at or below it (Solana).
 2. Lean proves that the division meets that specification. `islands/lean/Ceilings.lean` transcribes `ceil_div` into Lean's `UInt64` and `lamports_rounded_up` into `BitVec 128`, and proves, for every input (every u64 `n` and `d ≥ 1`; every u128 `x`): the `+` of the body never wraps, so the Rust never panics (`ceil_div_never_wraps`, `lamports_rounded_up_never_wraps`), and the result `q` satisfies `n ≤ q·d < n + d` (`ceil_div_is_the_ceiling`, `lamports_rounded_up_is_the_ceiling`). The theorems use only Lean's three standard axioms (`propext`, `Classical.choice`, `Quot.sound`), and the file is checked with `set_option warningAsError true`, so a `sorry` fails it. Its last command reads `src/fee.rs` and `src/solana_fee.rs` and fails unless they hold the transcribed lines exactly once as code, outside comments and strings, as whole declarations (`pinCheck`, #2328, #2465).
 
-The composition: the value that the real function returns satisfies the specification (part 2), and the call meets the stub's precondition (part 1 checks it; for Solana, `units·price ≤ (2^64 − 1)^2`, below the bound, and then the real `q·10⁶ < x + 10⁶ < 2^128`, so its checked product does not overflow). So every run of the real code is one of the runs that Kani checked with the stub, and the property holds for it. The specification has exactly one solution, so the stub admits nothing else.
+The composition: the value that the real function returns satisfies the specification (part 2), and the call meets the stub's precondition (part 1 checks it; for Solana, `units·price ≤ (2^64 − 1)^2`, below the bound, and then the real `q·10⁶ < x + 10⁶ < 2^128`, so its checked product does not overflow). So every run of the real code is one of the runs that Kani checked with the stub, and the property holds for it.
+
+3. Lean proves that each stub admits exactly the value of the real function, so the harnesses check no run the real code cannot take and miss none it can. `Ceilings.lean` transcribes `is_ceiling` and the check of `lamports_rounded_up_spec`, and proves `ceil_div_spec_admits_exactly_ceil_div` (for every u64 `n`, `q` and `d ≥ 1`, `is_ceiling(q, n, d)` holds exactly when `q` is `ceil_div(n, d)`) and `lamports_spec_admits_exactly_lamports_rounded_up` (the same for every u128 `x` the stub's assertion lets through). The pin covers each piece the composition relies on (#2259): `ceil_div`, `lamports_rounded_up`, `is_ceiling`, `ceil_div_spec`, `lamports_rounded_up_spec`, the `kani::stub` attribute and first line of each of the three stubbed harnesses, and the callers `fee_rate_tenths`, `fee_share_tenths`, `in_rate_domain`, `in_share_domain` and `priority_fee`. A change to any of them fails the check until its transcription, and the proof, follow.
+
+The money domain is tied to the shipped constants (#2260). `Ceilings.lean` defines `maxMoney` as 21,000,000 BTC of 10⁸ satoshis and `maxVsize` as the 4,000,000 weight-unit block limit at four weight units per vbyte, renders each as the literal Rust and Kotlin write, and pins `MAX_MONEY` and `MAX_VSIZE` in `fee.rs` and `MAX_MONEY` in `BtcSigner.kt` to those literals. A change to any of the three fails the check.
 
 ### Traceability
 
@@ -100,7 +104,7 @@ Times are the CBMC verification times measured locally on the branch, with a 60-
 | INV-2 | `on_limit_never_warns` | PR gate | 69 s |
 | INV-3 | `monotone_in_fee` | PR gate | 65 s |
 | INV-4 | `rate_limit_product_monotone` and `share_limit_product_monotone`, with `mask_equals_spec_for_all_inputs` | PR gate | 0.7 s and 0.7 s |
-| POST-5, both bounds | `shown_rate_is_the_exact_ceiling`, with `ceil_div_is_the_ceiling` and `ceil_div_never_wraps` (Lean, `islands/lean/Ceilings.lean`) | PR gate (Kani and Lean) | 19 s |
+| POST-5, both bounds | `shown_rate_is_the_exact_ceiling`, with `ceil_div_is_the_ceiling`, `ceil_div_never_wraps` and `ceil_div_spec_admits_exactly_ceil_div` (Lean, `islands/lean/Ceilings.lean`) | PR gate (Kani and Lean) | 19 s |
 | POST-6, both bounds | `shown_share_is_the_exact_ceiling`, with the same Lean theorems | PR gate (Kani and Lean) | 30 s |
 | `ceil_div` meets its specification | `ceil_div_is_the_ceiling` and `ceil_div_never_wraps` (Lean) | PR gate (`lean`) | under 1 s for the file |
 | POST-7 | `tenths_fail_closed_outside_the_money_domain` | PR gate | 0.3 s |
@@ -119,7 +123,7 @@ Times are the CBMC verification times measured locally on the branch, with a 60-
 The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds one entry of its own:
 
 - the Kotlin mapping of the bits and the tenths to `BtcWarning` and to text (tested, not proved);
-- for POST-5, POST-6 and SOL-POST-2: the Lean 4.35.0 kernel and elaborator, Kani's stubbing (`kani::stub`), and the transcription in `islands/lean/Ceilings.lean`: that Rust's `/`, `%` and non-wrapping `+` on u64 and u128 are those of Lean's `UInt64` and `BitVec 128`, and that `u64::from` and `u128::from` of a `bool` are 1 for true and 0 for false. The file pins the transcribed Rust text, so a change to it fails the check.
+- for POST-5, POST-6 and SOL-POST-2: the Lean 4.35.0 kernel and elaborator, Kani's stubbing (`kani::stub`), and the reading of Rust in the transcription of `islands/lean/Ceilings.lean`. The Lean theorems are about the transcription, not the Rust itself; what is trusted is that Rust's `/`, `%`, `*`, `checked_mul`, comparisons and non-wrapping `+` on u64 and u128 are those of Lean's `UInt64` and `BitVec 128` as transcribed, and that `u64::from` and `u128::from` of a `bool` are 1 for true and 0 for false (#2261). The file pins every transcribed piece of the shipped Rust and the shipped constants (see The Exact Ceilings), so a change to the Rust fails the check until the transcription and its proof follow.
 
 ### Out of Scope
 
@@ -128,7 +132,7 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 ### Status
 
-Proved for POST-1 to POST-7 and INV-1 to INV-6: INV-4 from its two lemmas, the exact ceilings POST-5 and POST-6 by Kani with the Lean proof of `ceil_div` (see The Exact Ceilings), and INV-5 and INV-6 from their lower bounds and gap lemmas. The `lean` and `kani` steps of the `ci` workflow rerun the PR-gate proofs on every change to `islands/`: [ci workflow runs](https://github.com/al-shukran/airvault/actions/workflows/ci.yml).
+Proved for POST-1 to POST-7 and INV-1 to INV-6: INV-4 from its two lemmas, the exact ceilings POST-5 and POST-6 by Kani with the Lean proof of the pinned transcription of `ceil_div` and of its Kani specification (see The Exact Ceilings), and INV-5 and INV-6 from their lower bounds and gap lemmas. The `lean` and `kani` steps of the `ci` workflow rerun the PR-gate proofs on every change to `islands/`: [ci workflow runs](https://github.com/al-shukran/airvault/actions/workflows/ci.yml).
 
 Fixed by this proof:
 
@@ -175,7 +179,7 @@ Times as for FS-658-BTC.
 | Item | Harness | Tier | Time |
 | :--- | :--- | :--- | :--- |
 | SOL-POST-1 | `base_fee_is_the_capped_product` | PR gate | 74 s |
-| SOL-POST-2, both bounds and the cap | `priority_fee_is_the_capped_exact_ceiling`, with `lamports_rounded_up_is_the_ceiling` and `lamports_rounded_up_never_wraps` (Lean, `islands/lean/Ceilings.lean`) | PR gate (Kani and Lean) | 38 s |
+| SOL-POST-2, both bounds and the cap | `priority_fee_is_the_capped_exact_ceiling`, with `lamports_rounded_up_is_the_ceiling`, `lamports_rounded_up_never_wraps` and `lamports_spec_admits_exactly_lamports_rounded_up` (Lean, `islands/lean/Ceilings.lean`) | PR gate (Kani and Lean) | 38 s |
 | SOL-POST-3 | `capped_parts_add_to_the_capped_sum`, with SOL-POST-1 and SOL-POST-2 | PR gate | 0.3 s |
 | SOL-INV-1 | `fees_never_panic_or_overflow` | PR gate | 11 s |
 | SOL-INV-2 | SOL-POST-1 and SOL-POST-2, with the monotone steps above | as SOL-POST-2 | - |
