@@ -328,6 +328,16 @@ internal enum class Default(val text: String) {
     },
 
     /**
+     * A v4 swap's minHopPriceX36 that sets no minimum price per pool, from v4-periphery 3231810e on: 0 for a single-pool swap, and an empty
+     * list for a path, so the router checks no price per pool (V4Router.sol at 3231810e :93, :111-112, :145 and :166-167). Any other is shown
+     * as raw input.
+     */
+    NO_HOP_PRICE("Minimum price per pool not shown. None is set.") {
+        override fun holds(call: StepCall, value: StepValue): Boolean =
+            if (value.id < 0) value.items().isEmpty() else value.peekWord().signum() == 0
+    },
+
+    /**
      * A Universal Router PERMIT2_PERMIT_BATCH whose permit holds no details: it approves nothing, so its spender and signature deadline
      * change nothing. It holds for the permit tuple (details, spender, sigDeadline) when its details list is empty.
      */

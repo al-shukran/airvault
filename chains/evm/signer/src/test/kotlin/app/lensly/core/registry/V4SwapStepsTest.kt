@@ -9,8 +9,10 @@ import app.lensly.core.wallet.toHex
 import java.math.BigInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
 import org.web3j.utils.Numeric
@@ -118,6 +120,47 @@ private fun takeParam(currency: String, recipient: String, amount: BigInteger): 
 
 /** The argument of a take-portion: (currency, recipient, bips), with the recipient the signer's flag, so the share goes to the signer. */
 private fun takePortionParam(bips: BigInteger): ByteArray = abiAddressWord(USDC) + abiAddressWord(MSG_SENDER) + abiWord(bips)
+
+/** The argument of a single-pool swap from v4-periphery 3231810e on: (poolKey, zeroForOne, amount, limit, minHopPriceX36, hookData). */
+private fun singlePoolWithPrice(key: ByteArray, zeroForOne: Boolean, amount: BigInteger, limit: BigInteger, price: BigInteger): ByteArray =
+    word(ABI_WORD.toLong()) + key + word(if (zeroForOne) 1L else 0L) + abiWord(amount) + abiWord(limit) + abiWord(price) +
+        word(10L * ABI_WORD) + word(0)
+
+/** The argument of a multi-pool swap from v4-periphery 3231810e on: (currency, path, minHopPriceX36, amount, limit). */
+private fun pathSwapWithPrices(currency: String, hops: List<ByteArray>, prices: List<Long>, amount: BigInteger, limit: BigInteger): ByteArray {
+    val path = dynamicArray(hops)
+    val priceList = word(prices.size.toLong()) + prices.fold(ByteArray(0)) { acc, price -> acc + word(price) }
+    return word(ABI_WORD.toLong()) + abiAddressWord(currency) + word(5L * ABI_WORD) + word(5L * ABI_WORD + path.size) + abiWord(amount) +
+        abiWord(limit) + path + priceList
+}
+
+/**
+ * What V4SwapSteps reads from a lone V4_SWAP command with [input], sent by the signer, as [periphery] runs it: the step, and the steps the
+ * review would show for it, with the router's deadline set aside (the router's own describer exempts it).
+ */
+private fun onPeriphery(input: ByteArray, periphery: V4SwapSteps.Periphery): Pair<Step?, ShownSteps> {
+    val call = StepCall(
+        STEP_REGISTRY,
+        assertNotNull(STEP_REGISTRY.network(1)),
+        UR_V2,
+        SIGNER,
+        BigInteger.ZERO,
+        listOf(
+            DecodedParam(EXECUTE_PARAMS[0], AbiValue.Dynamic("10")),
+            DecodedParam(EXECUTE_PARAMS[1], AbiValue.Items(listOf(AbiValue.Dynamic(input.toHex())))),
+            DecodedParam(EXECUTE_PARAMS[2], AbiValue.Word("00".repeat(ABI_WORD))),
+        ),
+    )
+    call.exempt(2, Exemption("Router deadline", "The router checks it before it runs the commands."))
+    call.keepSent()
+    val step = call.ledger.nested { V4SwapSteps.describe(call.arg(0).eachByte().single(), call.items(1).single(), call, periphery) }
+    return step to ShownSteps.of(call, step?.let(::CallSteps))
+}
+
+private const val HOP_PRICE_UNREAD =
+    "Command 0x10 sets a minimum price for each pool of a v4 swap, which Lensly does not show yet. Its raw input is under Details."
+private const val HOP_PRICE_COUNT_REVERTS =
+    "Command 0x10 sets a different number of minimum prices than pools in a v4 swap, so the router would revert. Its raw input is under Details."
 
 class V4SwapStepsTest {
 
@@ -268,14 +311,15 @@ class V4SwapStepsTest {
     }
 
     @Test
-    fun anExactOutputSingleSpendsUpToItsMaximumForItsExactOutput() {
+    fun anExactOutputSingleSpendsUpToItsMaximumForUpToItsOutput() {
         // Transaction 0x41e30ef205794db5dfa2d23a75433eaf16fd4da38604a703456400fce62fce05, on Universal Router V2: an exact-output swap of USDT
-        // for a token, then SETTLE_ALL up to the maximum, and TAKE_ALL of the token at its minimum and of USDT with no minimum.
+        // for a token, then SETTLE_ALL up to the maximum, and TAKE_ALL of the token at its minimum and of USDT with no minimum. V2's
+        // v4-periphery (4d85e047) never checks what the pool delivered, so the output is "up to" its amount.
         val steps = assertNotNull(stepsOf(StepVectors.V4_SWAP_EXACT_OUT_SINGLE, "0x5618ec2a0accfe92ea6c2b77676dee7342225797"))
 
         assertEquals(
             listOf(
-                "Swap up to 200.402795 USDT for exactly 12207000000000000000000 base units of 0xE76c 5b78 f939 09d3 4404 E9eb 4C1f 19e7 582a 5dE1 via Uniswap v4 (0.25%)",
+                "Swap up to 200.402795 USDT for up to 12207000000000000000000 base units of 0xE76c 5b78 f939 09d3 4404 E9eb 4C1f 19e7 582a 5dE1 via Uniswap v4 (0.25%)",
                 "Pay all USDT the router owes from you to Uniswap v4 (at most 200.402795 USDT)",
                 "Take all 0xE76c 5b78 f939 09d3 4404 E9eb 4C1f 19e7 582a 5dE1 owed to the router from Uniswap v4 to you, the sender " +
                     "(at least 12207000000000000000000 base units of 0xE76c 5b78 f939 09d3 4404 E9eb 4C1f 19e7 582a 5dE1)",
@@ -296,7 +340,7 @@ class V4SwapStepsTest {
         assertEquals(6, lines.size)
         assertEquals(
             listOf(
-                "Swap up to 225.631417 USDT for exactly 67361000000000000000000 base units of 0xdeF1 b2D9 39Ed C0E4 d358 06c5 9b31 66F7 9017 5afe via Uniswap v4: " +
+                "Swap up to 225.631417 USDT for up to 67361000000000000000000 base units of 0xdeF1 b2D9 39Ed C0E4 d358 06c5 9b31 66F7 9017 5afe via Uniswap v4: " +
                     "USDT → USDC (0.0007%), USDC → 0xdeF1 b2D9 39Ed C0E4 d358 06c5 9b31 66F7 9017 5afe (0.25%)",
                 "Pay all USDT the router owes from you to Uniswap v4 (at most 225.631417 USDT)",
                 "Take all 0xdeF1 b2D9 39Ed C0E4 d358 06c5 9b31 66F7 9017 5afe owed to the router from Uniswap v4 to you, the sender " +
@@ -605,6 +649,101 @@ class V4SwapStepsTest {
                 ),
             )
             assertEquals(listOf("Take 0.00001 USDC from Uniswap v4 to you"), steps.lines, command)
+        }
+    }
+
+    @Test
+    fun eachPeripheryReadsItsOwnSwapStructsAndNotTheOthers() {
+        // 4d85e047 (Universal Router V2) has no minHopPriceX36; 3231810e (2.1.1) and 545a5d2a (2.1.2) add it to each swap struct.
+        val key = poolKey(USDC, WETH, 500)
+        val amount = BigInteger.TEN.pow(6)
+        val old = listOf(
+            0x06 to singlePool(key, true, amount, BigInteger.ZERO),
+            0x07 to pathSwap(USDC, listOf(hop(WETH, 500)), amount, BigInteger.ZERO),
+            0x08 to singlePool(key, true, amount, amount),
+            0x09 to pathSwap(WETH, listOf(hop(USDC, 500)), amount, amount),
+        )
+        val new = listOf(
+            0x06 to singlePoolWithPrice(key, true, amount, BigInteger.ZERO, BigInteger.ZERO),
+            0x07 to pathSwapWithPrices(USDC, listOf(hop(WETH, 500)), emptyList(), amount, BigInteger.ZERO),
+            0x08 to singlePoolWithPrice(key, true, amount, amount, BigInteger.ZERO),
+            0x09 to pathSwapWithPrices(WETH, listOf(hop(USDC, 500)), emptyList(), amount, amount),
+        )
+        fun input(action: Int, param: ByteArray) = v4Input(byteArrayOf(action.toByte()), listOf(param))
+
+        old.zip(new).forEach { (oldSwap, newSwap) ->
+            val (action, oldParam) = oldSwap
+            val before = onPeriphery(input(action, oldParam), V4SwapSteps.Periphery.AT_4D85E047).second
+            assertTrue(before.described, "0x%02x on 4d85e047".format(action))
+            assertNull(onPeriphery(input(action, newSwap.second), V4SwapSteps.Periphery.AT_4D85E047).first, "0x%02x".format(action))
+            listOf(V4SwapSteps.Periphery.AT_3231810E, V4SwapSteps.Periphery.AT_545A5D2A).forEach { periphery ->
+                assertNull(onPeriphery(input(action, oldParam), periphery).first, "0x%02x on $periphery".format(action))
+                val after = onPeriphery(input(action, newSwap.second), periphery).second
+                assertTrue(after.described, "0x%02x on $periphery".format(action))
+                // No minimum price per hop is left unshown with no caution row, so the rows are those of the same swap on 4d85e047.
+                assertEquals(before.unshown, after.unshown, "0x%02x on $periphery".format(action))
+                if (action == 0x06 || action == 0x07) assertEquals(before.lines, after.lines, "0x%02x on $periphery".format(action))
+            }
+        }
+    }
+
+    @Test
+    fun anExactOutputSaysExactlyOnlyWhereTheRouterRevertsWhenThePoolDeliversLess() {
+        // Only 545a5d2a reverts with V4ExactOutputUnfilled when a pool delivers less than asked; 4d85e047 and 3231810e take what it delivers.
+        val key = poolKey(USDC, WETH, 500)
+        val single = v4Input(byteArrayOf(0x08), listOf(singlePoolWithPrice(key, true, BigInteger.TEN.pow(18), BigInteger.TEN.pow(7), BigInteger.ZERO)))
+        val path = v4Input(
+            byteArrayOf(0x09),
+            listOf(pathSwapWithPrices(WETH, listOf(hop(USDC, 500)), emptyList(), BigInteger.TEN.pow(18), BigInteger.TEN.pow(7))),
+        )
+        fun lines(input: ByteArray, periphery: V4SwapSteps.Periphery) = onPeriphery(input, periphery).second.lines
+
+        assertEquals(listOf("Swap up to 10 USDC for up to 1 WETH via Uniswap v4 (0.05%)"), lines(single, V4SwapSteps.Periphery.AT_3231810E))
+        assertEquals(listOf("Swap up to 10 USDC for exactly 1 WETH via Uniswap v4 (0.05%)"), lines(single, V4SwapSteps.Periphery.AT_545A5D2A))
+        assertEquals(
+            listOf("Swap up to 10 USDC for up to 1 WETH via Uniswap v4: USDC → WETH (0.05%)"),
+            lines(path, V4SwapSteps.Periphery.AT_3231810E),
+        )
+        assertEquals(
+            listOf("Swap up to 10 USDC for exactly 1 WETH via Uniswap v4: USDC → WETH (0.05%)"),
+            lines(path, V4SwapSteps.Periphery.AT_545A5D2A),
+        )
+    }
+
+    @Test
+    fun aMinimumPricePerHopIsShownRawWithItsReasonAndOneThatIsNotOnePerPoolRevertsTheRouter() {
+        val key = poolKey(USDC, WETH, 500)
+        val amount = BigInteger.TEN.pow(6)
+        val settleAll = pairParam(USDC, amount)
+        fun step(actions: ByteArray, params: List<ByteArray>, periphery: V4SwapSteps.Periphery) = onPeriphery(v4Input(actions, params), periphery)
+        fun path(prices: List<Long>) = pathSwapWithPrices(USDC, listOf(hop(WETH, 500)), prices, amount, BigInteger.ZERO)
+
+        listOf(V4SwapSteps.Periphery.AT_3231810E, V4SwapSteps.Periphery.AT_545A5D2A).forEach { periphery ->
+            val single = singlePoolWithPrice(key, true, amount, BigInteger.ZERO, BigInteger.ONE)
+            val reasons = listOf(
+                step(byteArrayOf(0x06), listOf(single), periphery),
+                step(byteArrayOf(0x07), listOf(path(listOf(1))), periphery),
+                // After an action Lensly reads, the price still makes the whole command unread.
+                step(byteArrayOf(0x0c, 0x06), listOf(settleAll, single), periphery),
+            )
+            reasons.forEach { (read, shown) ->
+                assertEquals(listOf(HOP_PRICE_UNREAD), assertIs<Step.Unread>(read).warnings, "$periphery")
+                assertFalse(shown.described, "$periphery")
+            }
+            assertEquals(
+                listOf(HOP_PRICE_COUNT_REVERTS),
+                assertIs<Step.Unread>(step(byteArrayOf(0x07), listOf(path(listOf(1, 2))), periphery).first).warnings,
+                "$periphery",
+            )
+            assertTrue(step(byteArrayOf(0x07), listOf(path(emptyList())), periphery).second.described, "$periphery")
+        }
+    }
+
+    @Test
+    fun theActionsThat545a5d2aAddsAreNotRead() {
+        // UNWIND_WITH_FALLBACK (0x19), SUBSCRIBE (0x1a) and UNSUBSCRIBE (0x1b) revert in V4Router's _handleAction (UnsupportedAction).
+        listOf(0x19, 0x1a, 0x1b).forEach { action ->
+            assertNull(onPeriphery(v4Input(byteArrayOf(action.toByte()), listOf(pairParam(USDC, BigInteger.ONE))), V4SwapSteps.Periphery.AT_545A5D2A).first)
         }
     }
 }

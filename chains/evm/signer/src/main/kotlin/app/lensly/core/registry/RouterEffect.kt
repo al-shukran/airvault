@@ -17,7 +17,8 @@ import java.math.BigInteger
  *   95f11c086593f5c45a6c0bf2fd22ae8e8b6ba764, the source of the V1.2 deployment: the two versions Lensly approves. Each branch cites
  *   the V2 lines and the V1.2 lines. They model each command the same way; PAY_PORTION of 0 bips reverts on V1.2 only.
  * - its v4 swap: Uniswap/v4-periphery 4d85e047e321d0c02134fec9044879c0cd00ea7d, which the V2 source pins as lib/v4-periphery. V1.2
- *   has no v4 swap.
+ *   has no v4 swap. Universal Router 2.1.1 pins 3231810e39b8c4d569b9d66907fa4ef8cd2cec22 and 2.1.2 pins
+ *   545a5d2a87228167edde48f3b9eda122d1e3c4d6, which run each v4 effect the same way ([V4SwapSteps.Periphery] names what differs).
  */
 internal sealed interface RouterEffect {
     /*
@@ -379,9 +380,11 @@ internal sealed interface RouterEffect {
 
     /**
      * A v4 swap through [pools]: an exact input spends [amount] for at least [limit], and an exact output buys [amount] for at most [limit].
-     * A zero amount is the router's whole credit for an exact input, and its whole debt for an exact output.
+     * A zero amount is the router's whole credit for an exact input, and its whole debt for an exact output. [outputFills] says whether the
+     * router reverts unless an exact output delivers its whole amount ([V4SwapSteps.Periphery.outputFills]): only then does the line say
+     * "exactly" of it, and otherwise "up to", since a pool that runs out of liquidity delivers less.
      */
-    class V4Swap(val parts: V4Parts, val pools: V4Pools, val amount: StepValue, val limit: StepValue, val exactIn: Boolean) : RouterEffect {
+    class V4Swap(val parts: V4Parts, val pools: V4Pools, val amount: StepValue, val limit: StepValue, val exactIn: Boolean, val outputFills: Boolean) : RouterEffect {
         val tokenIn: String get() = pools.tokenIn.peekAddress()
         val tokenOut: String get() = pools.tokenOut.peekAddress()
 
@@ -409,7 +412,7 @@ internal sealed interface RouterEffect {
                     shown(pools.tokenOut, Display.Symbol(c))
                     shown(amount, ROUTER_OWES)
                 } else {
-                    text("exactly ")
+                    text(if (outputFills) "exactly " else "up to ")
                     shown(amount, amountOut)
                 }
             }
