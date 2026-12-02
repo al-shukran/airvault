@@ -863,6 +863,18 @@ def decodeText : String :=
 def knownText : String :=
   "        val known = type in 0x00..0x06 || type in 0x08..0x0e || (dialect == Dialect.V2 && type == 0x10) || (dialect == Dialect.V2_1 && type == 0x07)"
 
+/-- The fallback of `stepOf`: a known command whose input does not decode, or that the router reverts on, shows its raw input and gets
+the unread-command check, as an unknown command does (#2381). -/
+def fallbackText : String :=
+  "        return step ?: line {\n" ++
+  "            text(\"Command \")\n" ++
+  "            shown(part, numbered(part))\n" ++
+  "            text(\" could not be read: raw input \")\n" ++
+  "            shown(input, Display.Hex)\n" ++
+  "            reasons.forEach { warning(it) }\n" ++
+  "            unreadCommand(command)\n" ++
+  "        }"
+
 /-- `Dialect`, each deployment with the mask its commands are read with. -/
 def dialectText : String :=
   "    private enum class Dialect(val mask: Int) { " ++
@@ -1035,7 +1047,7 @@ def transcribed : List (String × Option String × String) :=
      "            val step = stepOf(dialect, command and dialect.mask, type, input, call)\n" ++
      "            if (command and ALLOW_REVERT_FLAG != 0 && failsWithoutRevert(dialect, command and dialect.mask)) noted(step) else step"),
    (kt, none, commandTypeText),
-   (kt, none, mayFailText), (kt, some stepOfHead, knownText), (kt, none, decodeText),
+   (kt, none, mayFailText), (kt, some stepOfHead, knownText), (kt, some stepOfHead, fallbackText), (kt, none, decodeText),
    (kt, none, layoutText3 "V3_EXACT_IN" v3ExactIn), (kt, none, layoutText3 "V3_EXACT_OUT" v3ExactOut),
    (kt, none, layoutText3 "V2_EXACT_IN" v2ExactIn), (kt, none, layoutText3 "V2_EXACT_OUT" v2ExactOut),
    (kt, none, layoutText "PERMIT2_TRANSFER" permit2TransferLayout), (kt, none, layoutText "PERMIT2_BATCH" permit2BatchLayout),

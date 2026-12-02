@@ -4,6 +4,7 @@ import app.airvault.abi.AbiDecoder
 import app.airvault.abi.AbiValue
 import app.airvault.abi.DecodedParam
 import app.airvault.abi.WhitelistParam
+import app.airvault.core.model.Approval
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.Coverage
 import app.airvault.core.model.Danger
@@ -1248,6 +1249,36 @@ class EvmReviewTest {
         assertEquals(Danger.CAUTION, unread.level)
         assertEquals("I understand Lensly cannot read command 0x07 in this router call.", unread.acknowledge)
         assertTrue(review.warnings.filter { it.code == "evm.steps" && it != unread }.all { it.acknowledge == null }, "${review.warnings}")
+    }
+
+    @Test
+    fun aKnownRouterCommandWhoseInputDoesNotDecodeNeedsItsOwnTick() {
+        // 0x00 is V3_SWAP_EXACT_IN with its input cut short, so Lensly shows it raw. It needs the same tick as a command it cannot name.
+        val registry = REGISTRY.withWhitelist(listOf(urEntry().copy(contract = UR_V1_2)))
+        val calldata = urExecute(byteArrayOf(0x00), listOf(urSwapInput(SENDER).copyOf(100)))
+
+        val review = reviewOf(txParsed(UR_V1_2_TX, calldata), builder(registry))
+
+        val unread = review.warnings.single { it.code == "evm.steps" && it.message.startsWith("Lensly cannot read command 0x00") }
+        assertEquals(Danger.CAUTION, unread.level)
+        assertEquals("I understand Lensly cannot read command 0x00 in this router call.", unread.acknowledge)
+        assertNull(Approval.of(review, emptySet(), "wallet", 0, ByteArray(0)))
+        assertNotNull(Approval.of(review, setOf(assertNotNull(unread.acknowledge)), "wallet", 0, ByteArray(0)))
+    }
+
+    @Test
+    fun aKnownRouterCommandTheRouterRevertsOnNeedsItsOwnTick() {
+        // 0x00 is V3_SWAP_EXACT_IN of an amount of 0, which the router reverts on. Lensly shows it raw, and it needs the same tick.
+        val registry = REGISTRY.withWhitelist(listOf(urEntry().copy(contract = UR_V1_2)))
+        val zeroAmount = urSwapInput(SENDER).also { it.fill(0, 32, 64) }
+        val calldata = urExecute(byteArrayOf(0x00), listOf(zeroAmount))
+
+        val review = reviewOf(txParsed(UR_V1_2_TX, calldata), builder(registry))
+
+        val unread = review.warnings.single { it.code == "evm.steps" && it.message.startsWith("Lensly cannot read command 0x00") }
+        assertEquals("I understand Lensly cannot read command 0x00 in this router call.", unread.acknowledge)
+        assertNull(Approval.of(review, emptySet(), "wallet", 0, ByteArray(0)))
+        assertNotNull(Approval.of(review, setOf(assertNotNull(unread.acknowledge)), "wallet", 0, ByteArray(0)))
     }
 
     @Test
