@@ -7,9 +7,9 @@ import java.math.BigInteger
  * Steps for command 0x10 (V4_SWAP) on Universal Router V2. Its input is ABI-encoded as (bytes actions, bytes[] params): the router runs
  * actions[i] on params[i], in order, and the two arrays have the same length. Each action is one step. The router runs nine actions, and
  * Lensly reads those nine. A command is read whole or not at all. An action Lensly does not read, params that do not decode, a list or
- * path past its bound, or a pool that cannot exist returns null, and the caller shows the command as raw input with a warning. No partial
- * summary is given, so the steps are never shown for part of a command. Each action that moves the router's tokens is one [RouterEffect],
- * which [StepCall.apply] records and shows.
+ * path past its bound, or a pool whose fee it cannot read, is refused (returns null), and the caller shows the command as raw input
+ * with a warning. No partial summary is given, so the steps are never shown for part of a command. Each action that moves the router's
+ * tokens is one [RouterEffect], which [StepCall.apply] records and shows.
  *
  * Action IDs are src/libraries/Actions.sol at Uniswap/v4-periphery 4d85e047e321d0c02134fec9044879c0cd00ea7d, which
  * Uniswap/universal-router b122a8d2a5 pins as lib/v4-periphery. Argument layouts are the structs of src/interfaces/IV4Router.sol and
@@ -146,9 +146,9 @@ internal object V4SwapSteps {
 
     /**
      * A swap through one pool, whose struct is (poolKey, zeroForOne, amount, limit, hookData), with minHopPriceX36 before the hook data when
-     * [periphery] has [Periphery.hopPrices]. The pool key must be ordered as the pool manager orders it, and its fee must be a static one, so
-     * a pool that cannot exist is not read. A minimum price of 0 checks nothing (V4Router.sol at 3231810e :93-98 and :145-150), and any other
-     * is shown as raw input.
+     * [periphery] has [Periphery.hopPrices]. The pool key must be ordered as the pool manager orders it, and its fee must be a static one,
+     * so a pool whose fee it cannot read (a dynamic fee) is refused, not read. A minimum price of 0 checks nothing (V4Router.sol at
+     * 3231810e :93-98 and :145-150), and any other is shown as raw input.
      */
     private fun singlePool(c: StepCall, parts: V4Parts, v: List<StepValue>, periphery: Periphery, exactIn: Boolean): Step? {
         val s = v[0].items().toMutableList()

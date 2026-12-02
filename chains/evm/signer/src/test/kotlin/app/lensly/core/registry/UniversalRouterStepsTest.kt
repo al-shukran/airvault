@@ -1045,31 +1045,65 @@ class UniversalRouterStepsTest {
     }
 
     /**
-     * #2450: an exact input of CONTRACT_BALANCE swaps the router's `balanceOf` the path's first token (V3SwapRouter.sol b122a8d2
-     * :79-82), which reverts for ETH, the zero address, so such a swap is shown raw with its reason on each deployment; one whose first
-     * token is an ERC-20 is still read (#2367).
+     * #2469 (and #2450): no Uniswap v3 pool holds the zero address (v3-core UniswapV3Factory.sol :41-42), so the router's call to the
+     * pool of a hop that names it reverts. A v3 swap whose path names it first, in the middle or last is shown raw with its reason, on
+     * each deployment, for an exact input or output, of any amount, CONTRACT_BALANCE among them; the same paths through WETH are read.
      */
     @Test
-    fun aV3ExactInputOfAllTheEthTheRouterHoldsIsShownRawWithItsReason() {
-        val ethToUsdc = Numeric.hexStringToByteArray(NATIVE_COIN) + byteArrayOf(0, 1, 0xf4.toByte()) + Numeric.hexStringToByteArray(USDC)
-        val ethToWethToUsdc = Numeric.hexStringToByteArray(NATIVE_COIN) + byteArrayOf(0, 1, 0xf4.toByte()) + WETH_TO_USDC
+    fun aV3SwapThroughTheZeroAddressAtAnyHopIsShownRawWithItsReason() {
+        val fee = byteArrayOf(0, 1, 0xf4.toByte())
+        fun path(vararg tokens: String): ByteArray = tokens.map { Numeric.hexStringToByteArray(it) }.reduce { a, b -> a + fee + b }
+        val zeroPaths = listOf(path(NATIVE_COIN, USDC), path(NATIVE_COIN, WETH, USDC), path(WETH, NATIVE_COIN, USDC), path(WETH, USDC, NATIVE_COIN))
         (listOf(UR_V1_2, UR_V2) + UR_2_1).forEach { contract ->
-            listOf(ethToUsdc, ethToWethToUsdc).forEach { path ->
-                listOf(true, false).forEach { payerIsUser ->
-                    val input = swapInput(contract, v3ExactInInput(path, SIGNER, payerIsUser = payerIsUser, amountIn = ALL_OF_BALANCE))
-                    val steps = assertNotNull(stepsOfParts(contract, byteArrayOf(V3_SWAP), listOf(input)), contract)
-                    assertTrue(steps.lines.single().startsWith("Command 0x00 could not be read: raw input 0x"), "$contract: ${steps.lines}")
+            listOf(V3_SWAP to "0x00", V3_SWAP_EXACT_OUT to "0x01").forEach { (command, name) ->
+                zeroPaths.forEach { zeroPath ->
+                    // An exact output of CONTRACT_BALANCE is refused first for its amount, which `toInt256` refuses.
+                    (if (command == V3_SWAP) listOf(ONE_ETH, ALL_OF_BALANCE) else listOf(ONE_ETH)).forEach { amount ->
+                        val input = swapInput(contract, v3ExactInInput(zeroPath, SIGNER, amountIn = amount, limit = ONE_ETH))
+                        val steps = assertNotNull(stepsOfParts(contract, byteArrayOf(command), listOf(input)), contract)
+                        assertTrue(steps.lines.single().startsWith("Command $name could not be read: raw input 0x"), "$contract: ${steps.lines}")
+                        assertEquals(
+                            listOf("Command $name swaps through a pool with the zero address, which cannot exist, so the router would revert. Its raw input is under Details."),
+                            steps.warnings,
+                            "$contract $name ${amount.bitLength()}",
+                        )
+                    }
+                }
+                // The same hops through WETH are read as before.
+                val read = assertNotNull(stepsOfParts(contract, byteArrayOf(command), listOf(swapInput(contract, v3ExactInInput(path(WETH, USDC, DAI), SIGNER, amountIn = ONE_ETH, limit = ONE_ETH)))))
+                assertTrue(read.lines.single().startsWith("Swap up to "), read.lines.single())
+            }
+            assertEquals("Swap up to all WETH the router holds for ≥ 0 USDC via Uniswap v3: WETH → USDC (0.05%), paid by you", swapOf(contract, V3_SWAP, ALL_OF_BALANCE))
+        }
+    }
+
+    /**
+     * #2478: no Uniswap v3 pool holds one token twice (v3-core UniswapV3Factory.sol :40), so the router's call to the pool of a hop from a
+     * token to itself reverts. A v3 swap whose path has one, first, in the middle or last, is shown raw with its reason, on each
+     * deployment, for an exact input or output; a path that goes back to a token it left, with no such hop, is read.
+     */
+    @Test
+    fun aV3SwapWithAHopFromATokenToItselfIsShownRawWithItsReason() {
+        val fee = byteArrayOf(0, 1, 0xf4.toByte())
+        fun path(vararg tokens: String): ByteArray = tokens.map { Numeric.hexStringToByteArray(it) }.reduce { a, b -> a + fee + b }
+        val sameTokenPaths = listOf(path(WETH, WETH), path(WETH, WETH, USDC), path(USDC, WETH, WETH, DAI), path(WETH, USDC, USDC))
+        (listOf(UR_V1_2, UR_V2) + UR_2_1).forEach { contract ->
+            listOf(V3_SWAP to "0x00", V3_SWAP_EXACT_OUT to "0x01").forEach { (command, name) ->
+                fun steps(path: ByteArray) =
+                    assertNotNull(stepsOfParts(contract, byteArrayOf(command), listOf(swapInput(contract, v3ExactInInput(path, SIGNER, amountIn = ONE_ETH, limit = ONE_ETH)))), contract)
+                sameTokenPaths.forEach { sameTokenPath ->
+                    val refused = steps(sameTokenPath)
+                    assertTrue(refused.lines.single().startsWith("Command $name could not be read: raw input 0x"), "$contract: ${refused.lines}")
                     assertEquals(
-                        listOf("Command 0x00 swaps all the ETH the router holds, a balance the router cannot read, so the router would revert. Its raw input is under Details."),
-                        steps.warnings,
-                        contract,
+                        listOf("Command $name swaps a token for itself, which no pool allows, so the router would revert. Its raw input is under Details."),
+                        refused.warnings,
+                        "$contract $name",
                     )
                 }
+                // A round trip back to WETH has no hop from a token to itself, so it is read.
+                val read = steps(path(WETH, USDC, WETH)).lines.single()
+                assertTrue(read.startsWith("Swap up to "), "$contract: $read")
             }
-            // Another amount of ETH first is read as before, and so is all the WETH the router holds.
-            val one = assertNotNull(stepsOfParts(contract, byteArrayOf(V3_SWAP), listOf(swapInput(contract, v3ExactInInput(ethToUsdc, SIGNER, amountIn = ONE_ETH)))))
-            assertTrue(one.lines.single().startsWith("Swap up to 1 ETH for ≥ 0 USDC via Uniswap v3"), one.lines.single())
-            assertEquals("Swap up to all WETH the router holds for ≥ 0 USDC via Uniswap v3: WETH → USDC (0.05%), paid by you", swapOf(contract, V3_SWAP, ALL_OF_BALANCE))
         }
     }
 
