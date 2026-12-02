@@ -84,6 +84,8 @@ internal object BulkerSteps {
             text(if (action == null) ": raw input " else " could not be read: raw input ")
             shown(item, Display.Hex)
             warning("Lensly cannot read bulker action ${actionLabel(name.peekHex())}. Its raw input is under Details.")
+            // The owner ticks its check before signing, as for a router command Lensly does not read (#2079).
+            unreadCommand(actionLabel(name.peekHex()))
         }
     }
 

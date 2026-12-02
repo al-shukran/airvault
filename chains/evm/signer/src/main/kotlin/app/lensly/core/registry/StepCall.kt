@@ -310,7 +310,7 @@ internal class StepCall private constructor(
             // pool instead. An exact output pays pool to pool, so its hops never pass through the router.
             if (effect.exactIn && WETH_MAINNET in effect.route.tokens.drop(1).dropLast(1)) wrapEthInstead(WETH_MAINNET, strands = true)
             keepInRouter(effect.tokenOut, effect.recipient.peekAddress())
-            effect.line(this)
+            effect.line(this, wrapped)
         }
         /**
          * v3-periphery contracts/base/PeripheryPayments.sol:19-27 and PeripheryPaymentsWithFee.sol:17-34; swap-router-contracts

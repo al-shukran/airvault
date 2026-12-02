@@ -51,7 +51,11 @@ internal sealed interface RouterEffect {
         /** Whether the swap spends all [tokenIn] the router holds: an exact input of zero, CONTRACT_BALANCE in SwapRouter02. */
         val allIn: Boolean get() = exactIn && amount.peekWord().signum() == 0
 
-        internal fun line(c: StepCall): Step.Line = line {
+        /**
+         * The line of this swap. [wrapped] says [StepCall.apply] read it as paid from the router's ETH: pay() wraps that ETH instead of
+         * spending the WETH the router holds, whenever the router holds as much ETH as the pool asks, so the line names the ETH too.
+         */
+        internal fun line(c: StepCall, wrapped: Boolean): Step.Line = line {
             // One pool names its tokens as decoded values; a path names them in its own bytes, which the route display shows.
             val pool = path as? SwapPath.OnePool
             val amountIn = pool?.let { Display.Amount(c, it.tokenIn) } ?: Display.Amount(c, tokenIn)
@@ -64,6 +68,7 @@ internal sealed interface RouterEffect {
                     shown(amount, ALL)
                     if (pool != null) shown(pool.tokenIn, Display.Symbol(c)) else text(c.symbolOf(tokenIn))
                     text(" the router holds")
+                    if (wrapped) text(", paid with its ${c.network.nativeSymbol} when it holds enough,")
                 } else {
                     shown(amount, amountIn)
                 }
@@ -391,8 +396,8 @@ internal sealed interface RouterEffect {
      * A v4 swap through [pools]: an exact input spends [amount] for at least [limit], and an exact output buys [amount] for at most [limit].
      * A zero amount is the router's whole credit for an exact input, and its whole debt for an exact output. The router swaps with the
      * widest price limit, and a pool stops there (v4-core Pool.sol `swap`), so it can fill less than [amount]. [fills] says whether the
-     * router then reverts (an exact output on [V4SwapSteps.Periphery.outputFills]): only then does the line say "exactly" or "all" of
-     * [amount], and otherwise "up to".
+     * router then reverts (an exact output on [V4SwapSteps.Periphery.outputFills]): only then does an exact output's line say "at least"
+     * [amount] or "at least all" of the debt, since a hook pool may deliver more, which the router allows, and otherwise "up to".
      */
     class V4Swap(val parts: V4Parts, val pools: V4Pools, val amount: StepValue, val limit: StepValue, val exactIn: Boolean, val fills: Boolean) : RouterEffect {
         val tokenIn: String get() = pools.tokenIn.peekAddress()
@@ -418,11 +423,11 @@ internal sealed interface RouterEffect {
                 shown(limit, amountIn)
                 text(" for ")
                 if (amount.peekWord().signum() == 0) {
-                    text(if (fills) "all " else "up to all ")
+                    text(if (fills) "at least all " else "up to all ")
                     shown(pools.tokenOut, Display.Symbol(c))
                     shown(amount, ROUTER_OWES)
                 } else {
-                    text(if (fills) "exactly " else "up to ")
+                    text(if (fills) "at least " else "up to ")
                     shown(amount, amountOut)
                 }
             }

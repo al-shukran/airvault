@@ -1050,9 +1050,11 @@ def deploymentsText : String :=
   String.join (deployments.map fun ((chain, a), d) =>
     s!"        ({chain}L to \"{a}\") to Dialect.{d.kotlin},\n")
 
+/-- The whole `V4_PERIPHERIES` map, from its head to its closing `)`, so an entry added after the modelled ones fails the pin. -/
 def v4PeripheriesText : String :=
+  "    private val V4_PERIPHERIES: Map<Pair<Long, String>, V4SwapSteps.Periphery> = mapOf(\n" ++
   String.join (v4Peripheries.map fun ((chain, a), p) =>
-    s!"        ({chain}L to \"{a}\") to V4SwapSteps.Periphery.{p},\n")
+    s!"        ({chain}L to \"{a}\") to V4SwapSteps.Periphery.{p},\n") ++ "    )"
 
 def kt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/UniversalRouterSteps.kt"
 def effects : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/RouterEffect.kt"
@@ -1068,7 +1070,7 @@ def transcribed : List (String × Option String × String) :=
   [(kt, none, dialectText),
    (kt, none, s!"    private const val ALLOW_REVERT_FLAG = {hex2 allowRevertFlag}"),
    (kt, some "    private val DEPLOYMENTS: Map<Pair<Long, String>, Dialect> = mapOf(", deploymentsText),
-   (kt, some "    private val V4_PERIPHERIES: Map<Pair<Long, String>, V4SwapSteps.Periphery> = mapOf(", v4PeripheriesText),
+   (kt, none, v4PeripheriesText),
    (kt, some describeHead, "        call.exempt(2, DEADLINE_EXEMPTION)\n        val commands = call.arg(0)\n        val inputs = call.items(1)"),
    (kt, some describeHead,
      "            val command = parts[index].peekWord().toInt()\n            val type = commandType(parts[index], dialect.mask)\n" ++

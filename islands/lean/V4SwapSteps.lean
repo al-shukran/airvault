@@ -15,8 +15,9 @@ that choice equal to V4Router's own, for every action byte and every pinned v4-p
   positions and leaves the field unshown only as its no-minimum default (a price of 0 or an empty list, which `Default.NO_HOP_PRICE`
   checks; any other price makes the command unread, shown as raw input with its reason). Each swap effect also carries whether the router
   reverts unless the pool fills the swap (`fillsAt`: only an exact output at 545a5d2a; the pool stops at the router's widest price limit,
-  so every other swap can fill in part), and the line says "exactly" or "all" of the amount only then, and "up to" otherwise
-  (`V4Swap.line`, pinned).
+  so every other swap can fill in part), and an exact output's line says "at least" the amount, or "at least all" of the debt, only
+  then, and "up to" otherwise (`V4Swap.line`, pinned): a pool with a hook may deliver more than asked, which 545a5d2a allows, so it never
+  says "exactly".
 - `the_describer_pairs_each_action_with_the_routers_params`: for every V4_SWAP input, `describe` decodes it with the router's layout
   `(bytes actions, bytes[] params)`, reads `actions` and `params` from the router's positions, and reads exactly the router's run: action
   byte i with params i, for each i in order, when the router runs at most `maxActions` (16) actions. When the router reverts because the
@@ -799,7 +800,8 @@ def actionClassBlock : String := "\n".intercalate [
   "        val describe: (StepCall, V4Parts, List<StepValue>, Periphery) -> Step?,",
   "    )"]
 
-/-- The amounts of `V4Swap.line`: it says "exactly" or "all" of the amount only when `fills` holds, and "up to" otherwise. -/
+/-- The amounts of `V4Swap.line`: an exact output says "at least" the amount, or "at least all" of the debt, only when `fills` holds
+(a hook pool may deliver more, which the router allows at 545a5d2a), and "up to" otherwise. -/
 def amountBranches : String := "\n".intercalate [
   "            if (exactIn) {",
   "                if (amount.peekWord().signum() == 0) {",
@@ -817,19 +819,22 @@ def amountBranches : String := "\n".intercalate [
   "                shown(limit, amountIn)",
   "                text(\" for \")",
   "                if (amount.peekWord().signum() == 0) {",
-  "                    text(if (fills) \"all \" else \"up to all \")",
+  "                    text(if (fills) \"at least all \" else \"up to all \")",
   "                    shown(pools.tokenOut, Display.Symbol(c))",
   "                    shown(amount, ROUTER_OWES)",
   "                } else {",
-  "                    text(if (fills) \"exactly \" else \"up to \")",
+  "                    text(if (fills) \"at least \" else \"up to \")",
   "                    shown(amount, amountOut)",
   "                }",
   "            }"]
 
-/-- `Default.NO_HOP_PRICE` holds only for a price of 0 or an empty list, so no other minimum price is left unshown. -/
+/-- `Default.NO_HOP_PRICE` holds only for a price of 0 or an empty list, so no other minimum price is left unshown. The whole entry is
+pinned, from its name to its closing line, so the body cannot pass as another entry's. -/
 def noHopPriceHolds : String := "\n".intercalate [
+  "    NO_HOP_PRICE(\"Minimum price per pool not shown. None is set.\") {",
   "        override fun holds(call: StepCall, value: StepValue): Boolean =",
-  "            if (value.id < 0) value.items().isEmpty() else value.peekWord().signum() == 0"]
+  "            if (value.id < 0) value.items().isEmpty() else value.peekWord().signum() == 0",
+  "    },"]
 
 /-- The ACTIONS map: its head, its nine arms and its closing line. -/
 def actionsBlock : String :=

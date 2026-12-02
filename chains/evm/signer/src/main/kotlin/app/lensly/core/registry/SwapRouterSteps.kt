@@ -20,7 +20,7 @@ import java.math.BigInteger
  * recipient that pays the signer.
  *
  * A multicall reverts the whole batch when one of its calls fails. A multicall inside a multicall is not read, since no real transaction has
- * one. A call Lensly cannot read is shown as raw input and warns. The recipient flags are read as in V3SwapRouter.sol: address(1) is the
+ * one. A call Lensly cannot read is shown as raw input and warns, and the owner ticks its check before signing (#2079). The recipient flags are read as in V3SwapRouter.sol: address(1) is the
  * signer, and address(2) is the router. A swap that leaves its output in the router, with no unwrapWETH9, sweepToken or refundETH to take
  * it out, is flagged: the next caller can take it.
  */
@@ -135,6 +135,7 @@ internal object SwapRouterSteps {
         text("Unknown router call $selector: raw input ")
         shown(item, Display.Hex)
         warning("Lensly cannot read router call $selector in this multicall. Its raw input is under Details.")
+        unreadCommand(selector)
     }
 
     /** The line of a call Lensly knows but cannot read, which shows [item] raw. [selector] is its first 4 bytes, or 0x when it has none. */
@@ -142,6 +143,7 @@ internal object SwapRouterSteps {
         text("Router call $selector could not be read: raw input ")
         shown(item, Display.Hex)
         warning("Lensly cannot read the input of router call $selector. Its raw input is under Details.")
+        unreadCommand(selector)
     }
 
     /**

@@ -791,6 +791,8 @@ class SwapRouterStepsTest {
 
         assertTrue(steps.lines.last().startsWith("Unknown router call 0x12345678"), steps.lines.last())
         assertEquals(listOf("Lensly cannot read router call 0x12345678 in this multicall. Its raw input is under Details."), steps.warnings)
+        // The review gives the unread call its own check, which the owner ticks before signing (#2079).
+        assertEquals(listOf("0x12345678"), steps.unreadCommands)
         assertTrue(steps.leavesInRouter)
     }
 
@@ -966,5 +968,29 @@ class SwapRouterStepsTest {
         assertTrue(multicallWith(oneEth, wethToRouter, allWeth, refundEth).leavesInRouter)
         // With no ETH sent the zero-amount swap spends the WETH, and nothing stays.
         assertFalse(multicallWith(BigInteger.ZERO, wethToRouter, allWeth).leavesInRouter)
+    }
+
+    @Test
+    fun anExactInputOfZeroOnWethPaidWithTheRoutersEthNamesTheEth() {
+        val allWeth = wethSwapItem(EXACT_INPUT_SINGLE, BigInteger.ZERO)
+        val wethToRouter = item(
+            EXACT_INPUT_SINGLE,
+            abiAddressWord(USDC),
+            abiAddressWord(WETH),
+            abiWord(BigInteger.valueOf(500)),
+            abiAddressWord(FLAG_ROUTER),
+            abiWord(BigInteger.valueOf(93_600_000)),
+            abiWord(BigInteger.ZERO),
+            abiWord(BigInteger.ZERO),
+        )
+
+        // pay() wraps the router's ETH instead of spending its WETH when it holds as much ETH as the pool asks (PeripheryPayments.sol
+        // :58-61), so the line names the ETH that pays.
+        assertEquals(
+            "Swap up to all WETH the router holds, paid with its ETH when it holds enough, for ≥ 0 USDC via Uniswap v3 (0.05%)",
+            multicallWith(oneEth, wethToRouter, allWeth).lines[1],
+        )
+        // With no ETH sent the router pays with its WETH.
+        assertEquals("Swap up to all WETH the router holds for ≥ 0 USDC via Uniswap v3 (0.05%)", multicallWith(BigInteger.ZERO, wethToRouter, allWeth).lines[1])
     }
 }

@@ -1317,6 +1317,62 @@ class EvmReviewTest {
     }
 
     @Test
+    fun aSwapRouterCallLenslyCannotReadNeedsItsOwnTick() {
+        // A SwapRouter02 multicall of more calls than the batch reader reads (ParserLimits.MAX_NESTED_NODES, 256) is decided by its
+        // whitelist entry, and its steps read each call: 256 refundETH calls, then 0x12345678, which Lensly does not know (#2079).
+        val entry = WhitelistEntry(
+            chainId = 1,
+            contract = UNISWAP_ROUTER02,
+            selector = "0x${MulticallShape.BYTES_ARRAY.selector}",
+            signature = MulticallShape.BYTES_ARRAY.signature,
+            meaning = "Runs the calls in order.",
+            params = listOf(WhitelistParam("data", "bytes[]")),
+            upgradeable = false,
+        )
+        val calls = List(256) { "12210e8a" } + "12345678"
+        val calldata = Numeric.hexStringToByteArray(entry.selector) +
+            AbiDecoder.encode(listOf(DecodedParam(entry.params[0], AbiValue.Items(calls.map { AbiValue.Dynamic(it) }))))!!
+
+        val review = reviewOf(txParsed(Keys.toChecksumAddress(UNISWAP_ROUTER02), calldata), builder(REGISTRY.withWhitelist(listOf(entry))))
+
+        val unread = review.warnings.single { it.code == "evm.steps" && it.message.startsWith("Lensly cannot read command 0x12345678") }
+        assertEquals(Danger.CAUTION, unread.level)
+        assertEquals("I understand Lensly cannot read command 0x12345678 in this router call.", unread.acknowledge)
+        assertNull(Approval.of(review, emptySet(), "wallet", 0, ByteArray(0)))
+        assertNotNull(Approval.of(review, setOf(assertNotNull(unread.acknowledge)), "wallet", 0, ByteArray(0)))
+    }
+
+    @Test
+    fun aBulkerActionLenslyCannotReadNeedsItsOwnTick() {
+        // The Compound V3 bulker's invoke with one action Lensly does not read, ACTION_CLAIM_REWARD, with 32 bytes of 0x01 as its data (#2079).
+        val signature = "invoke(bytes32[],bytes[])"
+        val entry = WhitelistEntry(
+            chainId = 1,
+            contract = COMPOUND_BULKER,
+            selector = WhitelistEntry.selectorOf(signature),
+            signature = signature,
+            meaning = "Runs the bulker actions in order.",
+            params = listOf(WhitelistParam("actions", "bytes32[]"), WhitelistParam("data", "bytes[]")),
+            upgradeable = false,
+        )
+        val name = "ACTION_CLAIM_REWARD".toByteArray(Charsets.US_ASCII).copyOf(32).toHex()
+        val calldata = Numeric.hexStringToByteArray(entry.selector) + AbiDecoder.encode(
+            listOf(
+                DecodedParam(entry.params[0], AbiValue.Items(listOf(AbiValue.Word(name)))),
+                DecodedParam(entry.params[1], AbiValue.Items(listOf(AbiValue.Dynamic(ByteArray(32) { 1 }.toHex())))),
+            ),
+        )!!
+
+        val review = reviewOf(txParsed(Keys.toChecksumAddress(COMPOUND_BULKER), calldata), builder(REGISTRY.withWhitelist(listOf(entry))))
+
+        val unread = review.warnings.single { it.code == "evm.steps" && it.message.startsWith("Lensly cannot read command ACTION_CLAIM_REWARD") }
+        assertEquals(Danger.CAUTION, unread.level)
+        assertEquals("I understand Lensly cannot read command ACTION_CLAIM_REWARD in this router call.", unread.acknowledge)
+        assertNull(Approval.of(review, emptySet(), "wallet", 0, ByteArray(0)))
+        assertNotNull(Approval.of(review, setOf(assertNotNull(unread.acknowledge)), "wallet", 0, ByteArray(0)))
+    }
+
+    @Test
     fun aRouterSwapThatLeavesItsOutputInTheRouterIsADangerTheOwnerTicksDirectAndInABatch() {
         val registry = REGISTRY.withWhitelist(listOf(urEntry()))
         val swap = urSwapInput(UR_ADDRESS_THIS)
@@ -1918,6 +1974,9 @@ private fun nestedMulticall3Batch(nestedOn: String): ByteArray {
 }
 
 private const val UNISWAP_ROUTER02 = "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45"
+
+/** The Compound V3 bulker on Ethereum mainnet, whose `invoke` runs its actions in order. */
+private const val COMPOUND_BULKER = "0xa397a8c2086c554b531c02e29f3291c9704b00c7"
 private const val AAVE_BORROW_PAYEE_WARNING = "This sends the borrowed funds to 0x8787 0Bca … 0B4f A4E2, not you"
 
 /** The Aave pool approved to run `multicall(bytes[])`, with nothing that says it delegates. */
