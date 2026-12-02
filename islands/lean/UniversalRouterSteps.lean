@@ -21,7 +21,8 @@ type and each approved dialect: V1.2, V2, and 2.1.x for the 2.1.1 and 2.1.2 depl
   `BPS_DENOMINATOR` on all, and 0 on V1.2 only), a v3 swap exactly when the router reverts on it whatever pools exist, whatever
   balance it holds and whatever its input pool asks (`the_v3_swap_is_refused_where_the_router_always_reverts`, #2367: 0, or 2^255 or
   more but for an exact input of CONTRACT_BALANCE; #2469: a path that names the zero address at any token, whose pool cannot exist,
-  which covers #2450's exact input of all the ETH the router holds; #2451: an exact output whose maximum input is 0), a TRANSFER of 2^255 wei of ETH or more, CONTRACT_BALANCE
+  which covers #2450's exact input of all the ETH the router holds; #2478: a path with a hop from a token to itself, whose pool cannot
+  exist either; #2451: an exact output whose maximum input is 0), a TRANSFER of 2^255 wei of ETH or more, CONTRACT_BALANCE
   among them, which `pay` sends as it is (`the_native_transfer_is_refused_where_the_router_always_reverts`),
   a PAY_PORTION_FULL_PRECISION above 10^18, and a 2.1.x swap whose minimum prices are not one per hop of its route; any other
   non-empty list of minimum prices is shown as raw input, since Lensly does not show them yet
@@ -69,8 +70,9 @@ Trusted base, not proved here: the Kotlin semantics of `when` on an `Int`, of `a
 destructuring (`val (a, b) = list` binds `list[0]`, `list[1]`); `StepValue.arguments` and `items`, which give the decoded values
 of a layout and of a tuple or array in ABI order (FS-656); `takeUnless` and `signum`; `ByteArray.addressAt(0)`, which reads a v3
 path's first 20 bytes as the token `path.decodeFirstToken()` reads, and `addressAt(at + FEE_BYTES)` each next token as the router's
-`skipToken` and `decodeFirstPool` read it; the factory's rule that no Uniswap v3 pool holds the zero address (`specFactoryRule`,
-v3-core e3589b19 `UniswapV3Factory.sol` :41-42 and `UniswapV3PoolDeployer.sol` :35), and that a call to an address with no code,
+`skipToken` and `decodeFirstPool` read it, each as the same lowercase hex for the same 20 bytes; `zipWithNext` and `any`; the factory's
+rule that no Uniswap v3 pool holds the zero address or one token twice (`specFactoryRule`, v3-core e3589b19 `UniswapV3Factory.sol`
+:40-42 and `UniswapV3PoolDeployer.sol` :35), and that a call to an address with no code,
 the zero address among them, reverts when its return data is decoded (Solidity 0.8.10 and later); and what a line's displays print:
 `Display.Amount` the amount of its token, `Display.Choice` its words for the value it names and no other, and `Display.Empty` its words
 only for an empty list.
@@ -409,10 +411,11 @@ def specCallbackReverts (exactIn : Bool) (limit ask : Nat) : Bool :=
 /-- The pools that hold code, in one state of the chain: `pools a b fee` when the Uniswap v3 pool of tokens `a` and `b` and fee `fee`,
 at the address the router computes for them (`computePoolAddress`: the CREATE2 address of the factory, the sorted tokens and the fee,
 V2 :155-171, V1.2 :160-176, 2.1.x :230-246), holds code. Only the factory deploys there (`UniswapV3PoolDeployer.sol` :35, salt
-`keccak256(abi.encode(token0, token1, fee))`), and `createPool` sorts the two tokens and requires the lower, `token0`, not to be the
-zero address (Uniswap/v3-core v1.0.0 e3589b19 `contracts/UniswapV3Factory.sol` :41-42), so in every state no pool holds the zero
-address (#2469). Its other rules (two different tokens, an enabled fee) are not modelled. -/
-def specFactoryRule (pools : Nat → Nat → Nat → Bool) : Prop := ∀ a b fee, pools a b fee = true → min a b ≠ 0
+`keccak256(abi.encode(token0, token1, fee))`), and `createPool` requires two different tokens and, once it sorts them, the lower,
+`token0`, not to be the zero address (Uniswap/v3-core v1.0.0 e3589b19 `contracts/UniswapV3Factory.sol` :40-42), so in every state no
+pool holds the zero address (#2469) or one token twice (#2478): `computePoolAddress` does not check the tokens differ, so for a token
+and itself it computes an address where no pool is. Its other rule (an enabled fee) is not modelled. -/
+def specFactoryRule (pools : Nat → Nat → Nat → Bool) : Prop := ∀ a b fee, pools a b fee = true → min a b ≠ 0 ∧ a ≠ b
 
 /-- Whether the router's calls to the pools of a path revert, the path being its first token `tokenIn` and then each pool's fee and next
 token (`hops`): the router calls `swap` on the pool of each hop in turn (`_swap`, V2 :146, V1.2 :151, 2.1.x :220-221; an exact input
@@ -1048,16 +1051,25 @@ def v3AmountIndex : Option Nat := valueIndex v3SwapEffect v3SwapArgs "amount"
 def v3LimitIndex : Option Nat := valueIndex v3SwapEffect v3SwapArgs "limit"
 
 /-- An arm of `v3Swap`'s refusal `when`, in order: an amount of 0; `INT256_LIMIT` or more but for an exact input of
-`CONTRACT_BALANCE`; a route that names `NATIVE_COIN`, the zero address, at any token (#2469, which covers #2450); an exact output
-whose maximum input is 0 (#2451). -/
+`CONTRACT_BALANCE`; a route that names `NATIVE_COIN`, the zero address, at any token (#2469, which covers #2450); a route with a
+hop from a token to itself (#2478); an exact output whose maximum input is 0 (#2451). -/
 inductive V3Guard where
   | zero
   | int256
   | zeroAddress
+  | sameToken
   | noMaximum
 
 /-- The arms of `v3Swap`'s refusal `when`, in order (`v3SwapText` renders them). -/
-def v3Guards : List V3Guard := [.zero, .int256, .zeroAddress, .noMaximum]
+def v3Guards : List V3Guard := [.zero, .int256, .zeroAddress, .sameToken, .noMaximum]
+
+/-- Whether two tokens next to each other in `tokens` are the same, `tokens.zipWithNext().any { (a, b) -> a == b }`. -/
+def sameTokenHop : List Nat → Bool
+  | a :: b :: rest => a == b || sameTokenHop (b :: rest)
+  | _ => false
+
+/-- Whether a route names a token no pool holds, the zero address, or swaps a token for itself, which no pool does. -/
+def noPool (tokens : List Nat) : Bool := tokens.contains 0 || sameTokenHop tokens
 
 /-- The tokens of `v3Route`'s route of a path whose first token is `tokenIn` and whose pools' fee and next token are `hops`, in order
 (`tokens = arrayListOf(path.addressAt(0))`, then `tokens += path.addressAt(at + FEE_BYTES)` for each pool); `v3Route` reads no path
@@ -1069,6 +1081,7 @@ def V3Guard.applies (exactIn : Bool) (tokens : List Nat) (amount limit : Nat) : 
   | .zero => amount == 0
   | .int256 => decide (amount ≥ 2 ^ int256Bits) && !(exactIn && amount == 2 ^ contractBalanceBits)
   | .zeroAddress => tokens.contains 0
+  | .sameToken => sameTokenHop tokens
   | .noMaximum => !exactIn && limit == 0
 
 /-- `v3Swap`'s guards: whether any arm of its refusal `when` applies. -/
@@ -1126,16 +1139,30 @@ theorem the_portion_is_refused_where_the_router_reverts : ∀ d bips, portionRef
   cases d <;> simp [portionRefused, specPortionReverts, zeroBipsDialect, bps, specBps, Bool.or_comm]
 
 /-- A state of the chain the factory allows where every pool it allows holds code: the pool of `a` and `b` exists unless the lower is
-the zero address. -/
-def factoryPools : Nat → Nat → Nat → Bool := fun a b _ => min a b != 0
+the zero address or the two are one token. -/
+def factoryPools : Nat → Nat → Nat → Bool := fun a b _ => min a b != 0 && a != b
 
 theorem factoryPools_rule : specFactoryRule factoryPools := by
   intro a b fee h
   simpa [factoryPools] using h
 
-/-- Under the factory's rule, the router's calls to the pools of a path with a pool revert when the path names the zero address. -/
-theorem the_zero_address_hop_reverts (pools : Nat → Nat → Nat → Bool) (hf : specFactoryRule pools) :
-    ∀ tokenIn hops, hops ≠ [] → (v3RouteTokens tokenIn hops).contains 0 = true → specPoolCallsRevert pools tokenIn hops = true := by
+/-- A route of one pool or more names the zero address or swaps a token for itself at its first hop, or else in the route after it. -/
+theorem noPool_cons (tokenIn fee tokenOut : Nat) (rest : List (Nat × Nat)) :
+    noPool (v3RouteTokens tokenIn ((fee, tokenOut) :: rest)) =
+      (tokenIn == 0 || tokenIn == tokenOut || noPool (v3RouteTokens tokenOut rest)) := by
+  simp only [noPool, v3RouteTokens, List.map_cons, List.contains_cons, sameTokenHop]
+  have e : (0 == tokenIn) = (tokenIn == 0) := by cases tokenIn <;> rfl
+  rw [e]
+  cases (tokenIn == 0) <;> cases (tokenIn == tokenOut) <;> cases (0 == tokenOut) <;> simp
+
+/-- A route of one token names no pool only when that token is the zero address. -/
+theorem noPool_single (t : Nat) : noPool (v3RouteTokens t []) = (t == 0) := by
+  cases t <;> rfl
+
+/-- Under the factory's rule, the router's calls to the pools of a path with a pool revert when the path names the zero address or
+swaps a token for itself. -/
+theorem the_poolless_hop_reverts (pools : Nat → Nat → Nat → Bool) (hf : specFactoryRule pools) :
+    ∀ tokenIn hops, hops ≠ [] → noPool (v3RouteTokens tokenIn hops) = true → specPoolCallsRevert pools tokenIn hops = true := by
   intro tokenIn hops
   induction hops generalizing tokenIn with
   | nil => intro h; exact absurd rfl h
@@ -1147,40 +1174,35 @@ theorem the_zero_address_hop_reverts (pools : Nat → Nat → Nat → Bool) (hf 
     · exact Or.inl rfl
     · right
       have hm := hf tokenIn tokenOut fee hp
-      have hi : tokenIn ≠ 0 := by omega
-      have ho : tokenOut ≠ 0 := by omega
-      have e : v3RouteTokens tokenIn ((fee, tokenOut) :: rest) = tokenIn :: v3RouteTokens tokenOut rest := rfl
-      have hz2 : (v3RouteTokens tokenOut rest).contains 0 = true := by
-        rw [e, List.contains_cons, Bool.or_eq_true] at hz
-        rcases hz with h | h
-        · simp only [beq_iff_eq] at h
-          omega
-        · exact h
-      cases rest with
-      | nil =>
-        simp only [v3RouteTokens, List.map_nil, List.contains_cons, List.contains_nil, Bool.or_false, beq_iff_eq] at hz2
-        omega
-      | cons next more => exact ih tokenOut (List.cons_ne_nil _ _) hz2
+      rw [noPool_cons] at hz
+      simp only [Bool.or_eq_true, beq_iff_eq] at hz
+      rcases hz with (h | h) | h
+      · omega
+      · omega
+      · cases rest with
+        | nil => rw [noPool_single] at h; simp only [beq_iff_eq] at h; omega
+        | cons next more => exact ih tokenOut (List.cons_ne_nil _ _) h
 
-/-- Where every pool the factory allows exists, the router's calls to the pools of a path that does not name the zero address do not
-revert. -/
-theorem the_hops_without_the_zero_address_pass :
-    ∀ tokenIn hops, (v3RouteTokens tokenIn hops).contains 0 = false → specPoolCallsRevert factoryPools tokenIn hops = false := by
+/-- Where every pool the factory allows exists, the router's calls to the pools of a path that names neither the zero address nor a
+hop from a token to itself do not revert. -/
+theorem the_pooled_hops_pass :
+    ∀ tokenIn hops, noPool (v3RouteTokens tokenIn hops) = false → specPoolCallsRevert factoryPools tokenIn hops = false := by
   intro tokenIn hops
   induction hops generalizing tokenIn with
   | nil => intro _; rfl
   | cons hop rest ih =>
     intro hz
     obtain ⟨fee, tokenOut⟩ := hop
-    have hi : tokenIn ≠ 0 := by
-      intro h; subst h; simp [v3RouteTokens] at hz
-    have hr : (v3RouteTokens tokenOut rest).contains 0 = false := by
-      simp only [v3RouteTokens, List.map_cons, List.contains_cons, Bool.or_eq_false_iff] at hz ⊢
-      exact hz.2
+    rw [noPool_cons] at hz
+    simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, ne_eq] at hz
+    obtain ⟨⟨hi, hio⟩, hr⟩ := hz
     have ho : tokenOut ≠ 0 := by
-      intro h; subst h; simp [v3RouteTokens] at hr
+      intro h; subst h
+      cases rest with
+      | nil => simp [noPool_single] at hr
+      | cons next more => simp [noPool, v3RouteTokens] at hr
     simp only [specPoolCallsRevert, ih tokenOut hr, Bool.or_false, Bool.not_eq_false']
-    simp only [factoryPools, bne_iff_ne, ne_eq]
+    simp only [factoryPools, Bool.and_eq_true, bne_iff_ne, ne_eq]
     omega
 
 /-- A v3 swap is refused exactly when the router reverts on it whatever pools exist, whatever it holds and whatever its input pool
@@ -1188,7 +1210,8 @@ asks: for every amount, limit, exact input or output, and path of one pool or mo
 router reverts in every state of the chain the factory allows, for every balance of the path's first token it may hold and every
 payment the input pool may ask. A path that names the zero address at any token swaps through a pool that cannot exist, so it is
 refused (#2469); that covers an exact input of CONTRACT_BALANCE whose first token is ETH, whose balance the router cannot read (#2450).
-An exact output is refused when its maximum input is 0, below any payment a pool asks (#2451). -/
+A path with a hop from a token to itself swaps through a pool that cannot exist too, so it is refused (#2478). An exact output is
+refused when its maximum input is 0, below any payment a pool asks (#2451). -/
 theorem the_v3_swap_is_refused_where_the_router_always_reverts :
     ∀ exactIn tokenIn hops amount limit, hops ≠ [] →
       (v3Refused exactIn (v3RouteTokens tokenIn hops) amount limit = true ↔
@@ -1196,20 +1219,24 @@ theorem the_v3_swap_is_refused_where_the_router_always_reverts :
           specV3SwapReverts exactIn pools tokenIn hops amount limit balance ask = true) := by
   intro exactIn tokenIn hops amount limit hne
   have hc : specContractBalance = 2 ^ 255 := by decide
-  by_cases hz : (v3RouteTokens tokenIn hops).contains 0 = true
+  by_cases hz : noPool (v3RouteTokens tokenIn hops) = true
   · constructor
     · intro _ pools balance ask hf _
-      have hp := the_zero_address_hop_reverts pools hf tokenIn hops hne hz
+      have hp := the_poolless_hop_reverts pools hf tokenIn hops hne hz
       unfold specV3SwapReverts
       split <;> simp [hp]
     · intro _
-      simp only [v3Refused, v3Guards, List.any_cons, V3Guard.applies, hz, Bool.or_true, Bool.true_or]
-  · have hz' : (v3RouteTokens tokenIn hops).contains 0 = false := by simpa using hz
-    have hp := the_hops_without_the_zero_address_pass tokenIn hops hz'
+      simp only [noPool, Bool.or_eq_true] at hz
+      rcases hz with hz | hz <;>
+        simp only [v3Refused, v3Guards, List.any_cons, V3Guard.applies, hz, Bool.or_true, Bool.true_or]
+  · have hz' : noPool (v3RouteTokens tokenIn hops) = false := by simpa using hz
+    have hp := the_pooled_hops_pass tokenIn hops hz'
+    simp only [noPool, Bool.or_eq_false_iff] at hz'
+    obtain ⟨hz0, hzs⟩ := hz'
     have hn : (tokenIn == 0) = false := by
       cases h : (tokenIn == 0)
       · rfl
-      · simp only [beq_iff_eq] at h; subst h; simp [v3RouteTokens] at hz'
+      · simp only [beq_iff_eq] at h; subst h; simp [v3RouteTokens] at hz0
     by_cases h : (exactIn && amount == specContractBalance) = true
     · have ha : amount = 2 ^ 255 := by
         simp only [Bool.and_eq_true, beq_iff_eq] at h
@@ -1220,7 +1247,7 @@ theorem the_v3_swap_is_refused_where_the_router_always_reverts :
       subst ha he
       constructor
       · intro hr
-        simp only [v3Refused, v3Guards, List.any_cons, List.any_nil, V3Guard.applies, hz'] at hr
+        simp only [v3Refused, v3Guards, List.any_cons, List.any_nil, V3Guard.applies, hz0, hzs] at hr
         simp [int256Bits, contractBalanceBits] at hr
       · intro hall
         have := hall factoryPools 1 1 factoryPools_rule (by decide)
@@ -1231,7 +1258,7 @@ theorem the_v3_swap_is_refused_where_the_router_always_reverts :
       have hv : v3Refused exactIn (v3RouteTokens tokenIn hops) amount limit =
           (!decide (amount < 2 ^ 255) || amount == 0 || (!exactIn && limit == 0)) := by
         rw [hc] at h
-        simp only [v3Refused, v3Guards, List.any_cons, List.any_nil, V3Guard.applies, int256Bits, contractBalanceBits, hz']
+        simp only [v3Refused, v3Guards, List.any_cons, List.any_nil, V3Guard.applies, int256Bits, contractBalanceBits, hz0, hzs]
         rw [Bool.eq_iff_iff]
         cases exactIn <;> simp at h ⊢ <;> constructor <;> intro <;> omega
       rw [hv]
@@ -1689,6 +1716,7 @@ def V3Guard.kotlin (g : V3Guard) : String :=
   | .int256 =>
     s!"{amount} >= INT256_LIMIT && !(exactIn && {amount} == CONTRACT_BALANCE) -> reverts(part, \"swaps more than a Uniswap v3 pool can take\")"
   | .zeroAddress => "NATIVE_COIN in route.tokens -> reverts(part, \"swaps through a pool with the zero address, which cannot exist\")"
+  | .sameToken => "route.tokens.zipWithNext().any { (a, b) -> a == b } -> reverts(part, \"swaps a token for itself, which no pool allows\")"
   | .noMaximum => s!"!exactIn && {limit}.signum() == 0 -> reverts(part, \"sets a maximum input of 0\")"
 
 def v3SwapText : String :=
@@ -1696,8 +1724,9 @@ def v3SwapText : String :=
   "        val values = input.arguments(swapLayout(dialect, if (exactIn) V3_EXACT_IN else V3_EXACT_OUT)) ?: return null\n" ++
   s!"        val route = v3Route({idx (v3SwapArgs.getD 1 .part)}.peekBytes()) ?: return null\n" ++
   "        // The pool reverts on an amount of 0, and the router's cast to int256 on 2^255 or more, but for an exact input of CONTRACT_BALANCE, which it swaps as its balance.\n" ++
-  "        // No pool holds the zero address, so the router's call to a pool of a path that names it reverts (#2469). An exact output\n" ++
-  "        // reverts when the input pool asks for more than its maximum input, and a pool always asks for more than 0.\n" ++
+  "        // No pool holds the zero address, or one token twice, so the router's call to a pool of a path that names it or swaps a token for\n" ++
+  "        // itself reverts (#2469, #2478). An exact output reverts when the input pool asks for more than its maximum input, and a pool always\n" ++
+  "        // asks for more than 0.\n" ++
   "        val refusal = when {\n" ++
   String.join (v3Guards.map fun g => "            " ++ g.kotlin ++ "\n") ++
   "            else -> null\n        }\n" ++
@@ -1969,7 +1998,7 @@ def transcribed : List (String × Option String × String) :=
    (kt, none, swapLayoutText), (kt, none, hopPricesText), (kt, none, payPortionFullText),
    (effects, none, s!"internal val PORTION_WHOLE: BigInteger = BigInteger.TEN.pow({portionDigits})"),
    (kt, none, v3SwapText),
-   -- `.zeroAddress` reads each token of the route, `v3RouteTokens`, against the zero address.
+   -- `.zeroAddress` reads each token of the route, `v3RouteTokens`, against the zero address, and `.sameToken` each two next to each other.
    (stepCallKt, none, s!"internal const val NATIVE_COIN = \"0x{String.ofList (List.replicate 40 '0')}\"\n"),
    (swapRoutesKt, some "internal fun v3Route(path: ByteArray): Route? {",
     "    if (path.size < V3_ONE_POOL_BYTES || (path.size - ADDRESS_BYTES_LENGTH) % V3_POOL_BYTES != 0) return null\n" ++
