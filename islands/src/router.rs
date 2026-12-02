@@ -956,7 +956,9 @@ mod proofs {
     }
 
     /// SPEND_UP_TO and TAKE_UP_TO_ALL, the ops of a swap the pool may fill in part, follow their rules on every entry state, with the ledger full or not, and balance for their entry.
+    // The op is never PAY_PORTION, but its kind is symbolic, so CBMC encodes `portion_of` unless it is stubbed (#2459).
     #[kani::proof]
+    #[kani::stub(portion_of, portion_of_as_proved)]
     #[kani::unwind(50)]
     fn a_swap_the_pool_may_fill_in_part_follows_its_rule() {
         let kind = if kani::any() { SPEND_UP_TO } else { TAKE_UP_TO_ALL };
@@ -993,7 +995,9 @@ mod proofs {
     /// an op of a swap the pool may fill in part never overflows, never makes its token surely held when it was not, and never takes out a
     /// token the router holds: its entry stays, so what the pool does not take is reported as LEFTOVER (a part that was surely held before)
     /// or as MAY_STAY.
+    // The op is never PAY_PORTION, but its kind is symbolic, so CBMC encodes `portion_of` unless it is stubbed (#2459).
     #[kani::proof]
+    #[kani::stub(portion_of, portion_of_as_proved)]
     #[kani::unwind(50)]
     fn a_part_that_may_stay_is_never_a_sure_leftover() {
         let kind = if kani::any() { SPEND_UP_TO } else { TAKE_UP_TO_ALL };
