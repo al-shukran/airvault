@@ -77,8 +77,9 @@ private fun v3ExactInInput(
     recipient: String = NATIVE_COIN,
     payerIsUser: Boolean = true,
     amountIn: BigInteger = BigInteger.TEN.pow(18),
+    limit: BigInteger = BigInteger.ZERO,
 ): ByteArray {
-    val head = abiAddressWord(recipient) + abiWord(amountIn) + abiWord(BigInteger.ZERO) +
+    val head = abiAddressWord(recipient) + abiWord(amountIn) + abiWord(limit) +
         abiWord(BigInteger.valueOf(5L * ABI_WORD)) + abiWord(if (payerIsUser) BigInteger.ONE else BigInteger.ZERO)
     val padded = path + ByteArray((ABI_WORD - path.size % ABI_WORD) % ABI_WORD)
     return head + abiWord(BigInteger.valueOf(path.size.toLong())) + padded
@@ -96,6 +97,11 @@ private val ALL_OF_BALANCE: BigInteger = BigInteger.ONE.shiftLeft(255)
 
 /** A USDC to WETH path through the 0.05% pool. */
 private val USDC_TO_WETH = Numeric.hexStringToByteArray(USDC) + byteArrayOf(0, 1, 0xf4.toByte()) + Numeric.hexStringToByteArray(WETH)
+
+private const val DAI = "0x6b175474e89094c44da98b954eedeac495271d0f"
+
+/** A WETH to USDC to DAI path through two 0.05% pools (#2405): USDC is the middle token, which the router keeps between the pools. */
+private val WETH_TO_USDC_TO_DAI = WETH_TO_USDC + byteArrayOf(0, 1, 0xf4.toByte()) + Numeric.hexStringToByteArray(DAI)
 private const val WRAP = 0x0b.toByte()
 private const val V3_SWAP = 0x00.toByte()
 private const val V3_SWAP_EXACT_OUT = 0x01.toByte()
@@ -574,6 +580,31 @@ class UniversalRouterStepsTest {
         // The V1.2 router is its own address, and the V2 address is just another payee to it.
         assertTrue(assertNotNull(stepsOfParts(UR_V1_2, byteArrayOf(V3_SWAP), listOf(v3ExactInInput(WETH_TO_USDC, UR_V1_2)))).leavesInRouter)
         assertFalse(assertNotNull(stepsOfParts(UR_V1_2, byteArrayOf(V3_SWAP), listOf(v3ExactInInput(WETH_TO_USDC, UR_V2)))).leavesInRouter)
+    }
+
+    @Test
+    fun aV3SwapAcrossTwoPoolsMayLeaveItsMiddleTokenInTheRouterThatThePoolMayNotTake() {
+        // The first pool's output is the second pool's input, so the router keeps it, and the second pool may take less of it (#2405).
+        val signerPays = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(V3_SWAP), listOf(v3ExactInInput(WETH_TO_USDC_TO_DAI, SIGNER))))
+        assertTrue(signerPays.mayStayInRouter)
+        assertFalse(signerPays.leavesInRouter)
+        // The router pays the first pool too, from its own balance, and the middle token is kept the same way.
+        val routerPays = assertNotNull(
+            stepsOfParts(UR_V2, byteArrayOf(V3_SWAP), listOf(v3ExactInInput(WETH_TO_USDC_TO_DAI, SIGNER, payerIsUser = false))),
+        )
+        assertTrue(routerPays.mayStayInRouter)
+        assertFalse(routerPays.leavesInRouter)
+        // One pool has no middle token, so it is unchanged: its output to the signer leaves nothing in the router.
+        val onePool = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(V3_SWAP), listOf(v3ExactInInput(WETH_TO_USDC, SIGNER))))
+        assertFalse(onePool.mayStayInRouter)
+        assertFalse(onePool.leavesInRouter)
+        // An exact output pays pool to pool, so no token of its path is kept in the router.
+        val exactOut = assertNotNull(
+            stepsOfParts(UR_V2, byteArrayOf(V3_SWAP_EXACT_OUT), listOf(v3ExactInInput(WETH_TO_USDC_TO_DAI, SIGNER, limit = BigInteger.TEN.pow(19)))),
+        )
+        assertTrue(exactOut.described)
+        assertFalse(exactOut.mayStayInRouter)
+        assertFalse(exactOut.leavesInRouter)
     }
 
     @Test
