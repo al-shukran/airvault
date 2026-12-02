@@ -979,6 +979,54 @@ class SwapRouterStepsTest {
         )
     }
 
+    /**
+     * #2469: no Uniswap v3 pool holds the zero address (v3-core UniswapV3Factory.sol :41-42), so the router's call to the pool of a hop
+     * that names it reverts. Each v3 swap whose route names it, first, in the middle or last, is shown raw with its reason, on its own and
+     * inside a multicall, where the rest of the multicall is still read; the same routes through WETH are read.
+     */
+    @Test
+    fun aSwapThroughTheZeroAddressAtAnyHopIsShownRawWithItsReason() {
+        val reason = "SwapRouter02 cannot swap through a pool with the zero address, which cannot exist, so this call would revert. Its raw input is under Details."
+        val dai = "0x6b175474e89094c44da98b954eedeac495271d0f"
+        val amount = BigInteger.valueOf(1_000_000)
+        fun single(selector: String, tokenIn: String, tokenOut: String): ByteArray = item(
+            selector,
+            abiAddressWord(tokenIn),
+            abiAddressWord(tokenOut),
+            abiWord(BigInteger.valueOf(500)),
+            abiAddressWord(FLAG_SIGNER),
+            abiWord(amount),
+            abiWord(amount),
+            abiWord(BigInteger.ZERO),
+        )
+        /** A call to the router: its bytes, its selector, and the signature and layout it is decoded with on its own. */
+        class Swap(val bytes: ByteArray, val selector: String, val signature: String, val params: List<WhitelistParam>)
+        val singles = listOf(EXACT_INPUT_SINGLE to EXACT_INPUT_SINGLE_SIG, EXACT_OUTPUT_SINGLE to EXACT_OUTPUT_SINGLE_SIG)
+        val zeroRoutes = listOf(listOf(NATIVE_COIN, USDC), listOf(USDC, NATIVE_COIN), listOf(NATIVE_COIN, WETH, USDC), listOf(WETH, NATIVE_COIN, USDC), listOf(WETH, USDC, NATIVE_COIN))
+        val refused = singles.flatMap { (selector, signature) ->
+            listOf(single(selector, NATIVE_COIN, USDC), single(selector, USDC, NATIVE_COIN)).map { Swap(it, selector, signature, SINGLE_PARAMS) }
+        } + zeroRoutes.flatMap { route ->
+            listOf(
+                Swap(exactInputItem(amount, *route.toTypedArray()), EXACT_INPUT, EXACT_INPUT_SIG, PATH_PARAMS),
+                Swap(exactOutputItem(amount, *route.toTypedArray()), EXACT_OUTPUT, EXACT_OUTPUT_SIG, PATH_PARAMS),
+            )
+        }
+        refused.forEach { swap ->
+            val alone = assertNotNull(stepsOf(swap.bytes.toHex(), swap.selector, swap.signature, swap.params, SENDER_EXACT_INPUT_SINGLE))
+            assertEquals(emptyList(), alone.lines, swap.selector)
+            assertEquals(listOf(reason), alone.warnings, swap.selector)
+            // In a multicall the call is shown raw with the reason and its own check, and the swap after it is still read.
+            val batch = multicallOf(swap.bytes, swapItem(FLAG_SIGNER))
+            assertTrue(batch.lines[0].startsWith("Router call ${swap.selector} could not be read: raw input 0x"), batch.lines[0])
+            assertEquals("Swap up to 93.6 USDT for ≥ 0 USDC via Uniswap v3 (0.01%)", batch.lines[1])
+            assertEquals(listOf(reason), batch.warnings, swap.selector)
+            assertEquals(listOf("router call ${swap.selector}"), batch.unreadCommands, swap.selector)
+        }
+        // The same routes through WETH are read.
+        (singles.map { (selector, _) -> single(selector, WETH, USDC) } + exactInputItem(amount, WETH, USDC, dai) + exactOutputItem(amount, WETH, USDC, dai))
+            .forEach { assertTrue(multicallOf(it).lines.single().startsWith("Swap up to "), multicallOf(it).lines.toString()) }
+    }
+
     @Test
     fun anExactInputOfZeroOnWethWithEthSentLeavesTheRoutersWethInTheRouterEvenWithARefund() {
         val allWeth = wethSwapItem(EXACT_INPUT_SINGLE, BigInteger.ZERO)
