@@ -71,7 +71,7 @@ internal sealed interface RouterEffect {
             } else {
                 shown(if (exactIn) amount else limit, amountIn)
             }
-            if (wrapped) text(", paid with its ${c.network.nativeSymbol} when it holds enough,")
+            if (wrapped) text(", paid with ${if (allIn) "its" else "the router's"} ${c.network.nativeSymbol} when it holds enough,")
             text(if (exactIn) " for ≥ " else " for exactly ")
             shown(if (exactIn) limit else amount, amountOut)
             text(" ")

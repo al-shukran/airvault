@@ -1018,7 +1018,7 @@ class SwapRouterStepsTest {
             // pay() wraps the router's ETH instead of taking the payer's WETH when it holds as much ETH as the pool asks
             // (PeripheryPayments.sol :58-61), which may be less than the amount of the swap.
             listOf(oneEth, BigInteger.ONE).forEach { value ->
-                assertEquals("$head, paid with its ETH when it holds enough, for $words", multicallWith(value, swap).lines.single())
+                assertEquals("$head, paid with the router's ETH when it holds enough, for $words", multicallWith(value, swap).lines.single())
             }
             // With no ETH sent, or the ETH refunded before the swap, the payer's WETH pays.
             assertEquals("$head for $words", multicallWith(BigInteger.ZERO, swap).lines.single())

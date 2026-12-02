@@ -1232,7 +1232,7 @@ def LineCond.kotlin : LineCond → String
 
 def clauseText : String :=
   s!"            if ({" && ".intercalate (clauseConds.map LineCond.kotlin)}) " ++
-  "text(\", paid with its ${c.network.nativeSymbol} when it holds enough,\")\n"
+  "text(\", paid with ${if (allIn) \"its\" else \"the router's\"} ${c.network.nativeSymbol} when it holds enough,\")\n"
 
 def swapBranchHead : String := "        is RouterEffect.SwapRouter02Swap -> {"
 def swapLineHead : String := "        internal fun line(c: StepCall, wrapped: Boolean): Step.Line = line {"
