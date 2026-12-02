@@ -6,14 +6,16 @@ import java.math.BigInteger
 
 /**
  * Steps for `execute(bytes,bytes[],uint256)` on the Uniswap Universal Router. The router runs each command in `commands` on the input at
- * the same index of `inputs`, in order. A command is its low six bits, and its top bit lets that command fail without failing the batch.
- * Each input is ABI-encoded for its command, and it is read with the same bounded decoder as a whitelisted call.
+ * the same index of `inputs`, in order. A command is its low six bits (seven on 2.1.x), and its top bit lets that command fail without
+ * failing the batch. Each input is ABI-encoded for its command, and it is read with the same bounded decoder as a whitelisted call.
  *
  * Layouts and semantics follow Uniswap/universal-router at b122a8d2a5 for Universal Router V2 (`contracts/base/Dispatcher.sol`,
  * `contracts/UniversalRouter.sol`, `contracts/modules/Payments.sol`, `contracts/modules/Permit2Payments.sol`, the V2 and V3 swap routers,
- * `contracts/libraries/Commands.sol`), and at 95f11c0865 for V1.2. The two agree on commands 0x00 to 0x0e. They differ from 0x10 on: V2 runs
- * the v4 swap at 0x10, and V1.2 runs marketplace commands there, which Lensly does not read. Permit2 structs follow
- * Uniswap/permit2 `IAllowanceTransfer.sol`.
+ * `contracts/libraries/Commands.sol`), at 95f11c0865 for V1.2, and at 999d561c3a for 2.1.1 (2.1.2, 802fe4c18f, has the same contracts).
+ * They agree on commands 0x00 to 0x0e, except that 2.1.x swaps (0x00, 0x01, 0x08, 0x09) take a sixth argument, a minimum price per hop,
+ * and 2.1.x adds PAY_PORTION_FULL_PRECISION at 0x07. They differ from 0x10 on: V2 runs the v4 swap at 0x10, which Lensly reads, 2.1.x
+ * runs its own v4 swap there, which Lensly does not read yet, and V1.2 runs marketplace commands there, which Lensly does not read.
+ * Permit2 structs follow Uniswap/permit2 `IAllowanceTransfer.sol`.
  *
  * Each command that moves the router's tokens is one [RouterEffect], which [StepCall.apply] records and shows.
  *
@@ -21,7 +23,7 @@ import java.math.BigInteger
  * each command's line shows its command type by its first words, with any flags of the byte left unshown with their reason ([commandType]); each input is read from its own bytes ([StepValue.arguments]), and its line
  * shows each argument by a [Display]. A command Lensly does not read shows its input raw. Four values that hold the one value that changes
  * nothing are left unshown as a [Default], with no caution row: a minimum of 0, a recipient that pays the signer, a payer flag of false
- * (the router pays), and the spender of a batch permit that holds no details. The v4 swap (command 0x10) hands its byte and its input to
+ * (the router pays), and the spender of a batch permit that holds no details. The V2 v4 swap (command 0x10) hands its byte and its input to
  * [V4SwapSteps].
  *
  * A command Lensly does not read is shown as "Unknown command", with its raw input, and the review warns. A command whose input does not
@@ -30,7 +32,6 @@ import java.math.BigInteger
 internal object UniversalRouterSteps {
     private const val EXECUTE_SELECTOR = "0x3593564c"
     private const val EXECUTE_SIGNATURE = "execute(bytes,bytes[],uint256)"
-    private const val COMMAND_MASK = 0x3f
     private const val ALLOW_REVERT_FLAG = 0x80
     private const val ALLOW_REVERT_NOTE = " (if it fails, the rest of the batch still runs)"
 
@@ -49,12 +50,17 @@ internal object UniversalRouterSteps {
     /** Each detail of a batch permit has its own nonce, so each gets its own [Exemption]. */
     private fun nonceExemption() = Exemption("Permit nonce", "Permit2 checks it against its stored nonce.")
 
-    /** The two router deployments approved on Ethereum mainnet, by chain and address. */
-    private enum class Dialect { V1_2, V2 }
+    /**
+     * The router versions Lensly approves, each with the mask its router reads a command's type with (`COMMAND_TYPE_MASK`): six bits on V1.2
+     * and V2, seven on 2.1.x (2.1.1 and 2.1.2, whose router contracts are the same).
+     */
+    private enum class Dialect(val mask: Int) { V1_2(0x3f), V2(0x3f), V2_1(0x7f) }
 
     private val DEPLOYMENTS: Map<Pair<Long, String>, Dialect> = mapOf(
         (1L to "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad") to Dialect.V1_2,
         (1L to "0x66a9893cc07d91d95644aedd05d03f95e1dba8af") to Dialect.V2,
+        (1L to "0x4c82d1fbfe28c977cbb58d8c7ff8fcf9f70a2cca") to Dialect.V2_1,
+        (1L to "0x23617e59a5925b2a4bf75d73ff6711cd0b29de85") to Dialect.V2_1,
     )
 
     /** The input of each command, as the ABI of its layout reads it. Each is prefixed by a selector before it is decoded. */
@@ -79,6 +85,9 @@ internal object UniversalRouterSteps {
     private val RECIPIENT_AMOUNT = params("recipient" to "address", "amount" to "uint256")
     private val BALANCE_CHECK = params("owner" to "address", "token" to "address", "minBalance" to "uint256")
 
+    /** The sixth argument of each v2 and v3 swap on 2.1.x: a minimum price for each hop of the route, or none when it is empty. */
+    private val MIN_HOP_PRICES = params("minHopPriceX36" to "uint256[]")
+
     /**
      * The first words of each command's line, by its command type: the words of the branch the command byte chose. A command's step shows its
      * byte by these words ([commandVerb]).
@@ -91,6 +100,7 @@ internal object UniversalRouterSteps {
         0x04 to "Sweep ",
         0x05 to "Transfer ",
         0x06 to "Pay ",
+        0x07 to "Pay exactly ",
         0x08 to "Swap ",
         0x09 to "Swap ",
         0x0a to "Approve ",
@@ -129,20 +139,20 @@ internal object UniversalRouterSteps {
         val parts = commands.eachByte()
         return Step.Batch.each(inputs) { index, input ->
             val command = parts[index].peekWord().toInt()
-            val type = commandType(parts[index])
-            val step = stepOf(dialect, command and COMMAND_MASK, type, input, call)
-            if (command and ALLOW_REVERT_FLAG != 0 && failsWithoutRevert(dialect, command and COMMAND_MASK)) noted(step) else step
+            val type = commandType(parts[index], dialect.mask)
+            val step = stepOf(dialect, command and dialect.mask, type, input, call)
+            if (command and ALLOW_REVERT_FLAG != 0 && failsWithoutRevert(dialect, command and dialect.mask)) noted(step) else step
         }
     }
 
     /**
      * The part of the command byte [part] that its line shows: the byte itself when it holds only a command type, and otherwise its type,
-     * split from its flags ([StepValue.split]), which are left unshown with their reason. The router reads the type from the low six bits
-     * and only the allow-revert flag from the rest, so a line that shows the type identifies the command the router runs.
+     * split from its flags ([StepValue.split]), which are left unshown with their reason. The router reads the type from the bits of its
+     * [mask] ([Dialect.mask]) and only the allow-revert flag from the rest, so a line that shows the type identifies the command the router runs.
      */
-    private fun commandType(part: StepValue): StepValue {
-        if (part.peekWord().toInt() and COMMAND_MASK.inv() == 0) return part
-        val (type, flags) = part.split(BigInteger.valueOf(COMMAND_MASK.toLong()))
+    private fun commandType(part: StepValue, mask: Int): StepValue {
+        if (part.peekWord().toInt() and mask.inv() == 0) return part
+        val (type, flags) = part.split(BigInteger.valueOf(mask.toLong()))
         flags.exempt(COMMAND_FLAGS_EXEMPTION)
         return type
     }
@@ -169,12 +179,12 @@ internal object UniversalRouterSteps {
 
     /**
      * Whether a failure of this command comes back as success=false, which the allow-revert flag lets the batch pass. Every other command
-     * reverts the batch on failure, flag or not. The Permit2 permits are a `.call` in V2 and a direct call in V1.2, which reverts. A command
-     * Lensly does not read is not listed, so its step gets no note.
+     * reverts the batch on failure, flag or not. The Permit2 permits are a `.call` in V2 and 2.1.x and a direct call in V1.2, which reverts.
+     * A command Lensly does not read is not listed, so its step gets no note.
      */
     private fun failsWithoutRevert(dialect: Dialect, type: Int): Boolean = when (type) {
         0x0e -> true
-        0x03, 0x0a -> dialect == Dialect.V2
+        0x03, 0x0a -> dialect != Dialect.V1_2
         else -> false
     }
 
@@ -184,7 +194,7 @@ internal object UniversalRouterSteps {
      */
     private fun stepOf(dialect: Dialect, type: Int, part: StepValue, input: StepValue, call: StepCall): Step {
         val command = hexOf(type)
-        val known = type in 0x00..0x06 || type in 0x08..0x0e || (dialect == Dialect.V2 && type == 0x10)
+        val known = type in 0x00..0x06 || type in 0x08..0x0e || (dialect == Dialect.V2 && type == 0x10) || (dialect == Dialect.V2_1 && type == 0x07)
         if (!known) {
             return line {
                 text("Unknown command ")
@@ -220,15 +230,16 @@ internal object UniversalRouterSteps {
         Step.Unread(listOf("Command ${hexOf(part.peekWord().toInt())} $does, so the router would revert. Its raw input is under Details."))
 
     private fun decode(dialect: Dialect, type: Int, part: StepValue, input: StepValue, call: StepCall): Step? = when (type) {
-        0x00 -> v3Swap(part, input, call, exactIn = true)
-        0x01 -> v3Swap(part, input, call, exactIn = false)
+        0x00 -> v3Swap(dialect, part, input, call, exactIn = true)
+        0x01 -> v3Swap(dialect, part, input, call, exactIn = false)
         0x02 -> permit2Transfer(part, input, call)
         0x03 -> permitBatch(part, input, call)
         0x04 -> sweep(part, input, call)
         0x05 -> transfer(part, input, call)
         0x06 -> payPortion(dialect, part, input, call)
-        0x08 -> v2Swap(part, input, call, exactIn = true)
-        0x09 -> v2Swap(part, input, call, exactIn = false)
+        0x07 -> payPortionFullPrecision(part, input, call)
+        0x08 -> v2Swap(dialect, part, input, call, exactIn = true)
+        0x09 -> v2Swap(dialect, part, input, call, exactIn = false)
         0x0a -> permitSingle(part, input, call)
         0x0b -> wrapEth(part, input, call)
         0x0c -> unwrapWeth(part, input, call)
@@ -238,22 +249,45 @@ internal object UniversalRouterSteps {
         else -> null
     }
 
-    private fun v3Swap(part: StepValue, input: StepValue, call: StepCall, exactIn: Boolean): Step? {
-        val values = input.arguments(if (exactIn) V3_EXACT_IN else V3_EXACT_OUT) ?: return null
+    private fun v3Swap(dialect: Dialect, part: StepValue, input: StepValue, call: StepCall, exactIn: Boolean): Step? {
+        val values = input.arguments(swapLayout(dialect, if (exactIn) V3_EXACT_IN else V3_EXACT_OUT)) ?: return null
         if (v3Route(values[3].peekBytes()) == null) return null
         // The pool reverts on an amount of 0, and the router's cast to int256 on 2^255 or more, but for an exact input of CONTRACT_BALANCE, which it swaps as its balance.
         if (values[1].peekWord().signum() == 0) return reverts(part, "swaps an amount of 0")
         if (values[1].peekWord() >= INT256_LIMIT && !(exactIn && values[1].peekWord() == CONTRACT_BALANCE)) return reverts(part, "swaps more than a Uniswap v3 pool can take")
+        // The router reverts unless the path is a 20-byte token and 23 bytes per hop (V3SwapRouter.sol :109-112, :179-182).
+        hopPrices(dialect, part, values) { prices -> values[3].peekBytes().size != prices * 23 + 20 }?.let { return it }
         return call.apply(RouterEffect.UniversalRouterV3Swap(part, values[3], values[0], values[1], values[2], exactIn, values[4]))
     }
 
-    private fun v2Swap(part: StepValue, input: StepValue, call: StepCall, exactIn: Boolean): Step? {
-        val values = input.arguments(if (exactIn) V2_EXACT_IN else V2_EXACT_OUT) ?: return null
+    private fun v2Swap(dialect: Dialect, part: StepValue, input: StepValue, call: StepCall, exactIn: Boolean): Step? {
+        val values = input.arguments(swapLayout(dialect, if (exactIn) V2_EXACT_IN else V2_EXACT_OUT)) ?: return null
         val path = values[3].items()
         if (path.size < 2) return null
         // An exact input paid by the signer goes through Permit2, which moves at most a uint160: a larger amount, CONTRACT_BALANCE among them, reverts.
         if (exactIn && values[4].peekBool() && values[1].peekWord() > MAX_UINT160) return reverts(part, "takes more from ${call.callerName} than Permit2 can move")
+        // The router reverts unless there is one price per hop, a hop between each two tokens of the path (V2SwapRouter.sol :76-78, :113-115).
+        hopPrices(dialect, part, values) { prices -> prices != path.size - 1 }?.let { return it }
         return call.apply(RouterEffect.UniversalRouterV2Swap(part, path, values[0], values[1], values[2], exactIn, values[4]))
+    }
+
+    /** The layout of a v2 or v3 swap on [dialect]: 2.1.x reads a sixth argument, [MIN_HOP_PRICES]. */
+    private fun swapLayout(dialect: Dialect, layout: List<WhitelistParam>): List<WhitelistParam> =
+        if (dialect == Dialect.V2_1) layout + MIN_HOP_PRICES else layout
+
+    /**
+     * Why a 2.1.x swap [part] is not shown for the minimum prices per hop it sets ([MIN_HOP_PRICES], at [values] index 5), or null when it
+     * sets none. An empty list sets none and holds no value. The router reverts on a list whose length [mismatches] its route, and Lensly
+     * does not show the prices yet, so any other list leaves the command unread.
+     */
+    private fun hopPrices(dialect: Dialect, part: StepValue, values: List<StepValue>, mismatches: (Int) -> Boolean): Step.Unread? {
+        if (dialect != Dialect.V2_1) return null
+        val prices = values[5].items().size
+        return when {
+            prices == 0 -> null
+            mismatches(prices) -> reverts(part, "sets a minimum price for $prices hops, which is not one for each hop of its route")
+            else -> Step.Unread(listOf("Command ${hexOf(part.peekWord().toInt())} sets a minimum price for each hop, which Lensly does not show yet. Its raw input is under Details."))
+        }
     }
 
     private fun permit2Transfer(part: StepValue, input: StepValue, call: StepCall): Step? {
@@ -333,6 +367,12 @@ internal object UniversalRouterSteps {
         // V1.2 also reverts on a portion of 0 bips; V2 pays 0 of the balance.
         if (dialect == Dialect.V1_2 && values[2].peekWord().signum() == 0) return reverts(part, "pays 0% of the router's balance, which this router version does not accept")
         return call.apply(RouterEffect.UniversalRouterPayPortion(part, values[0], values[1], values[2]))
+    }
+
+    private fun payPortionFullPrecision(part: StepValue, input: StepValue, call: StepCall): Step? {
+        val values = input.arguments(TOKEN_RECIPIENT_AMOUNT) ?: return null
+        if (values[2].peekWord() > PORTION_WHOLE) return reverts(part, "pays more than 100% of the router's balance")
+        return call.apply(RouterEffect.UniversalRouterPayPortionFullPrecision(part, values[0], values[1], values[2]))
     }
 
     private fun wrapEth(part: StepValue, input: StepValue, call: StepCall): Step? {

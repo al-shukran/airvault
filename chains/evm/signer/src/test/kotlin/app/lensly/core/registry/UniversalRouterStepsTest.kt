@@ -19,6 +19,11 @@ import org.web3j.utils.Numeric
 
 private const val UR_V1_2 = "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad"
 private const val UR_V2 = "0x66a9893cc07d91d95644aedd05d03f95e1dba8af"
+
+/** Universal Router 2.1.1 and 2.1.2 (deploy-addresses/mainnet.json), which run the same router contracts: the 2.1.x dialect. */
+private const val UR_2_1_1 = "0x4c82d1fbfe28c977cbb58d8c7ff8fcf9f70a2cca"
+private const val UR_2_1_2 = "0x23617e59a5925b2a4bf75d73ff6711cd0b29de85"
+private val UR_2_1 = listOf(UR_2_1_1, UR_2_1_2)
 private const val EXECUTE = "0x3593564c"
 private const val EXECUTE_SIGNATURE = "execute(bytes,bytes[],uint256)"
 
@@ -98,6 +103,7 @@ private const val PERMIT2_TRANSFER_FROM = 0x02.toByte()
 private const val SWEEP = 0x04.toByte()
 private const val TRANSFER = 0x05.toByte()
 private const val PAY_PORTION = 0x06.toByte()
+private const val PAY_PORTION_FULL = 0x07.toByte()
 
 /** The caution row of the payer flag of a v2 exact input of ALREADY_PAID, which makes no payment. */
 private const val ALREADY_PAID_PAYER_ROW = "Payer flag of the Uniswap v2 swap not shown. No payment is made when the amount is already paid."
@@ -429,7 +435,7 @@ class UniversalRouterStepsTest {
             val count = random.nextInt(0, 12)
             val commands = ByteArray(count) { random.nextInt(0, 256).toByte() }
             val inputs = List(count) { ByteArray(random.nextInt(0, 400)) { random.nextInt(0, 256).toByte() } }
-            val contract = if (random.nextBoolean()) UR_V1_2 else UR_V2
+            val contract = (listOf(UR_V1_2, UR_V2) + UR_2_1).random(random)
 
             val steps = assertNotNull(stepsOfParts(contract, commands, inputs))
 
@@ -865,17 +871,18 @@ class UniversalRouterStepsTest {
 
     /**
      * #2367: a v3 pool reverts on a swap of 0, and the router's cast to int256 reverts on 2^255 or more, so such a swap is shown raw with
-     * its reason on both deployments. An exact input of all the router holds (2^255) swaps the router's balance instead, so it is read.
+     * its reason on each deployment, 2.1.x among them (#2302). An exact input of all the router holds (2^255) swaps the router's balance
+     * instead, so it is read.
      */
     @Test
     fun aV3SwapOfAnAmountTheRouterAlwaysRevertsOnIsShownRawWithItsReason() {
         val limit = BigInteger.ONE.shiftLeft(255)
         val largest = BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE)
-        listOf(UR_V1_2, UR_V2).forEach { contract ->
+        (listOf(UR_V1_2, UR_V2) + UR_2_1).forEach { contract ->
             listOf(V3_SWAP, V3_SWAP_EXACT_OUT).forEach { command ->
                 val name = "Command 0x%02x".format(command)
                 fun swap(amount: BigInteger) =
-                    assertNotNull(stepsOfParts(contract, byteArrayOf(command), listOf(v3ExactInInput(WETH_TO_USDC, SIGNER, amountIn = amount))))
+                    assertNotNull(stepsOfParts(contract, byteArrayOf(command), listOf(swapInput(contract, v3ExactInInput(WETH_TO_USDC, SIGNER, amountIn = amount)))))
                 fun assertRefused(amount: BigInteger, reason: String) {
                     val steps = swap(amount)
                     assertTrue(steps.lines.single().startsWith("$name could not be read: raw input 0x"), "$contract $amount: ${steps.lines}")
@@ -891,7 +898,8 @@ class UniversalRouterStepsTest {
             }
             assertEquals("Swap up to all WETH the router holds for ≥ 0 USDC via Uniswap v3: WETH → USDC (0.05%), paid by you", swapOf(contract, V3_SWAP, limit))
             // An exact output has no whole-balance amount: 2^255 reverts in the cast.
-            val exactOut = assertNotNull(stepsOfParts(contract, byteArrayOf(V3_SWAP_EXACT_OUT), listOf(v3ExactInInput(WETH_TO_USDC, SIGNER, amountIn = limit))))
+            val exactOut =
+                assertNotNull(stepsOfParts(contract, byteArrayOf(V3_SWAP_EXACT_OUT), listOf(swapInput(contract, v3ExactInInput(WETH_TO_USDC, SIGNER, amountIn = limit)))))
             assertEquals(
                 listOf("Command 0x01 swaps more than a Uniswap v3 pool can take, so the router would revert. Its raw input is under Details."),
                 exactOut.warnings,
@@ -901,7 +909,10 @@ class UniversalRouterStepsTest {
 
     /** The single line of a v3 swap [command] of [amount] of WETH to USDC, paid by the signer, on [contract]. */
     private fun swapOf(contract: String, command: Byte, amount: BigInteger): String =
-        assertNotNull(stepsOfParts(contract, byteArrayOf(command), listOf(v3ExactInInput(WETH_TO_USDC, SIGNER, amountIn = amount)))).lines.single()
+        assertNotNull(stepsOfParts(contract, byteArrayOf(command), listOf(swapInput(contract, v3ExactInInput(WETH_TO_USDC, SIGNER, amountIn = amount))))).lines.single()
+
+    /** A v2 or v3 swap [input] as [contract] reads it: on 2.1.x with an empty sixth argument, the minimum prices per hop. */
+    private fun swapInput(contract: String, input: ByteArray): ByteArray = if (contract in UR_2_1) withHopPrices(input) else input
 
     /**
      * #2368: the router swaps a v3 exact input with the widest price limit, where the pool stops, so the pool may take less than the
@@ -959,5 +970,181 @@ class UniversalRouterStepsTest {
             val steps = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(command.first), listOf(command.second)))
             assertEquals(listOf(expected), steps.lines)
         }
+    }
+
+    /**
+     * The input of a 2.1.x v2 or v3 swap: the five arguments of [swap], an input as V1.2 and V2 read it, with the 2.1.x sixth argument,
+     * [prices], the minimum price per hop, after them.
+     */
+    private fun withHopPrices(swap: ByteArray, prices: List<BigInteger> = emptyList()): ByteArray {
+        val tail = swap.copyOfRange(5 * ABI_WORD, swap.size)
+        return swap.copyOfRange(0, 3 * ABI_WORD) + abiWord(BigInteger.valueOf(6L * ABI_WORD)) + swap.copyOfRange(4 * ABI_WORD, 5 * ABI_WORD) +
+            abiWord(BigInteger.valueOf(6L * ABI_WORD + tail.size)) + tail + abiWord(BigInteger.valueOf(prices.size.toLong())) +
+            prices.fold(ByteArray(0)) { words, price -> words + abiWord(price) }
+    }
+
+    /** #2302: 2.1.1 and 2.1.2 are read as the 2.1.x dialect, which runs PAY_PORTION_FULL_PRECISION at 0x07; V1.2 and V2 revert on it. */
+    @Test
+    fun bothRouter2_1DeploymentsAreReadWithTheirOwnCommands() {
+        UR_2_1.forEach { contract ->
+            val steps = assertNotNull(stepsOfParts(contract, byteArrayOf(PAY_PORTION_FULL), listOf(tokenInput(SIGNER, BigInteger.valueOf(25) * BigInteger.TEN.pow(14)))), contract)
+
+            assertEquals(listOf("Pay exactly 0.25% of the router's USDC balance to you"), steps.lines, contract)
+            assertEquals(emptyList(), steps.warnings, contract)
+        }
+        listOf(UR_V1_2, UR_V2).forEach { contract ->
+            val steps = assertNotNull(stepsOfParts(contract, byteArrayOf(PAY_PORTION_FULL), listOf(tokenInput(SIGNER))), contract)
+            assertTrue(steps.lines.single().startsWith("Unknown command 0x07: raw input 0x"), steps.lines.single())
+        }
+    }
+
+    /** #2302: 2.1.x masks a command with 0x7f, so bit 0x40 names another command type, which the router does not run (InvalidCommandType). */
+    @Test
+    fun aCommandByteWithBit0x40SetIsACommandOfItsOwnOn2_1() {
+        UR_2_1.forEach { contract ->
+            listOf(0x44, 0xc4).forEach { byte ->
+                val steps = assertNotNull(stepsOfParts(contract, byteArrayOf(byte.toByte()), listOf(tokenInput(SIGNER, BigInteger.ZERO))), contract)
+
+                assertTrue(steps.lines.single().startsWith("Unknown command 0x44: raw input 0x"), steps.lines.single())
+                assertEquals(listOf("0x44"), steps.unreadCommands)
+            }
+        }
+        // V2 masks it with 0x3f, so the same byte is SWEEP.
+        assertEquals(
+            listOf("Sweep all USDC held by the router to you"),
+            assertNotNull(stepsOfParts(UR_V2, byteArrayOf(0x44), listOf(tokenInput(SIGNER, BigInteger.ZERO)))).lines,
+        )
+    }
+
+    /** #2302: PAY_PORTION_FULL_PRECISION pays balance * portion / 1e18, refuses a portion above 1e18, and pays nothing for 0. */
+    @Test
+    fun aFullPrecisionPortionIsShownExactlyAndRefusedAboveTheWholeBalance() {
+        val whole = BigInteger.TEN.pow(18)
+        val swap = withHopPrices(v3ExactInInput(WETH_TO_USDC, ADDRESS_THIS))
+        UR_2_1.forEach { contract ->
+            fun portion(value: BigInteger) =
+                assertNotNull(stepsOfParts(contract, byteArrayOf(V3_SWAP, PAY_PORTION_FULL), listOf(swap, tokenInput(SIGNER, value))), contract)
+
+            val all = portion(whole)
+            assertEquals("Pay exactly 100% of the router's USDC balance to you", all.lines[1])
+            assertFalse(all.leavesInRouter, contract)
+            assertTrue(portion(whole.subtract(BigInteger.ONE)).leavesInRouter, contract)
+            assertEquals("Pay exactly 99.9999999999999999% of the router's USDC balance to you", portion(whole.subtract(BigInteger.ONE)).lines[1])
+            assertEquals("Pay exactly 0.0000000000000001% of the router's USDC balance to you", portion(BigInteger.ONE).lines[1])
+            assertEquals("Pay exactly 0% of the router's USDC balance to you", portion(BigInteger.ZERO).lines[1])
+
+            val refused = portion(whole.add(BigInteger.ONE))
+            assertTrue(refused.lines[1].startsWith("Command 0x07 could not be read: raw input 0x"), refused.lines[1])
+            assertEquals(
+                listOf("Command 0x07 pays more than 100% of the router's balance, so the router would revert. Its raw input is under Details."),
+                refused.warnings,
+            )
+        }
+    }
+
+    /** #2302: a 2.1.x swap takes a sixth argument; an empty list of minimum prices sets none, and the swap reads as on V2. */
+    @Test
+    fun aSwapOn2_1ReadsItsSixthArgumentAndOneWithoutItDoesNotDecode() {
+        val swaps = listOf(
+            V3_SWAP to v3ExactInInput(WETH_TO_USDC, SIGNER),
+            0x01.toByte() to v3ExactInInput(USDC_TO_WETH, OTHER, amountIn = ONE_ETH),
+            0x08.toByte() to v2Input(listOf(USDC, WETH, ETHG), SIGNER, BigInteger.valueOf(2_000_000), payerIsUser = true),
+            0x09.toByte() to v2Input(listOf(USDC, WETH), OTHER, ONE_ETH, limit = BigInteger.TEN),
+        )
+        swaps.forEach { (command, input) ->
+            val onV2 = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(command), listOf(input)))
+            UR_2_1.forEach { contract ->
+                val read = assertNotNull(stepsOfParts(contract, byteArrayOf(command), listOf(withHopPrices(input))))
+                assertEquals(onV2.lines, read.lines, contract)
+                assertEquals(onV2.warnings, read.warnings, contract)
+                assertEquals(onV2.unshown, read.unshown, contract)
+
+                val fiveArguments = assertNotNull(stepsOfParts(contract, byteArrayOf(command), listOf(input)))
+                assertTrue(fiveArguments.lines.single().startsWith("Command ${"0x%02x".format(command)} could not be read: raw input 0x"), fiveArguments.lines.single())
+            }
+            // V2 reads five arguments, so a sixth does not decode there.
+            val sixOnV2 = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(command), listOf(withHopPrices(input))))
+            assertTrue(sixOnV2.lines.single().startsWith("Command ${"0x%02x".format(command)} could not be read: raw input 0x"), sixOnV2.lines.single())
+        }
+    }
+
+    /**
+     * #2302: a 2.1.x swap that sets minimum prices per hop is shown raw: the router reverts when there is not one price per hop
+     * (V3SwapRouter.sol :109-112, V2SwapRouter.sol :76-78), and Lensly does not show the prices yet.
+     */
+    @Test
+    fun aSwapOn2_1ThatSetsMinimumPricesPerHopIsShownRawWithItsReason() {
+        val price = BigInteger.TEN.pow(36)
+        val first = withHopPrices(v3ExactInInput(WETH_TO_USDC, SIGNER))
+        val cases = listOf(
+            // One pool: one price fits, two do not.
+            Triple(V3_SWAP, v3ExactInInput(WETH_TO_USDC, SIGNER), 1),
+            Triple(0x01.toByte(), v3ExactInInput(USDC_TO_WETH, SIGNER), 1),
+            // Three tokens, two hops.
+            Triple(0x08.toByte(), v2Input(listOf(USDC, WETH, ETHG), SIGNER, BigInteger.TEN), 2),
+            Triple(0x09.toByte(), v2Input(listOf(USDC, WETH, ETHG), SIGNER, BigInteger.TEN), 2),
+        )
+        UR_2_1.forEach { contract ->
+            cases.forEach { (command, input, hops) ->
+                fun steps(prices: Int) = assertNotNull(
+                    stepsOfParts(contract, byteArrayOf(V3_SWAP, command), listOf(first, withHopPrices(input, List(prices) { price }))),
+                    contract,
+                )
+                val name = "0x%02x".format(command)
+
+                val set = steps(hops)
+                assertTrue(set.lines[0].startsWith("Swap up to 1 WETH"), set.lines[0])
+                assertTrue(set.lines[1].startsWith("Command $name could not be read: raw input 0x"), set.lines[1])
+                assertEquals(
+                    listOf("Command $name sets a minimum price for each hop, which Lensly does not show yet. Its raw input is under Details."),
+                    set.warnings,
+                )
+                assertTrue(set.described, contract)
+
+                val misfit = steps(hops + 1)
+                assertEquals(
+                    listOf("Command $name sets a minimum price for ${hops + 1} hops, which is not one for each hop of its route, so the router would revert. Its raw input is under Details."),
+                    misfit.warnings,
+                )
+            }
+        }
+    }
+
+    /** #2302 (part 2 reads it): 2.1.x runs its own v4 swap at 0x10, which Lensly does not read yet, so it warns as an unknown command. */
+    @Test
+    fun theV4SwapOn2_1IsAnUnknownCommandThatWarns() {
+        UR_2_1.forEach { contract ->
+            val steps = assertNotNull(stepsOf(StepVectors.UR_V2_V4, contract), contract)
+
+            assertTrue(steps.lines[1].startsWith("Unknown command 0x10: raw input 0x"), steps.lines[1])
+            assertEquals(listOf("0x10"), steps.unreadCommands)
+        }
+    }
+
+    /** #2302: 2.1.x calls Permit2 with `.call` and checks balances as V2 does, so the allow-revert note is said on the same commands. */
+    @Test
+    fun theAllowRevertFlagIsSaidOn2_1WhereItIsOnV2() {
+        val permit = abiAddressWord(USDC) + abiWord(BigInteger.TEN.pow(6)) + abiWord(BigInteger.valueOf(1_800_000_000L)) +
+            abiWord(BigInteger.ZERO) + abiAddressWord(UR_V2) + abiWord(BigInteger.ZERO) +
+            abiWord(BigInteger.valueOf(7L * ABI_WORD)) + abiWord(BigInteger.ZERO)
+        val check = abiAddressWord(SIGNER) + abiAddressWord(ETHG) + abiWord(BigInteger.valueOf(7L))
+        UR_2_1.forEach { contract ->
+            listOf(0x8a to permit, 0x8e to check).forEach { (byte, input) ->
+                val line = assertNotNull(stepsOfParts(contract, byteArrayOf(byte.toByte()), listOf(input))).lines.single()
+                assertTrue(line.endsWith("(if it fails, the rest of the batch still runs)"), line)
+            }
+            val portion = assertNotNull(stepsOfParts(contract, byteArrayOf(0x87.toByte()), listOf(tokenInput(SIGNER, BigInteger.ONE)))).lines.single()
+            assertFalse(portion.contains("if it fails"), portion)
+        }
+    }
+
+    /** #2302: PAY_PORTION and PAY_PORTION_FULL_PRECISION can pay the same share: the command a line shows must tell which. */
+    @Test
+    fun aBipsPortionAndAFullPrecisionPortionOfTheSameShareTellTheirLinesApart() {
+        val bips = assertNotNull(stepsOfParts(UR_2_1_1, byteArrayOf(PAY_PORTION), listOf(tokenInput(SIGNER, BigInteger.valueOf(25))))).lines
+        val full = assertNotNull(stepsOfParts(UR_2_1_1, byteArrayOf(PAY_PORTION_FULL), listOf(tokenInput(SIGNER, BigInteger.valueOf(25) * BigInteger.TEN.pow(14))))).lines
+
+        assertEquals(listOf("Pay 0.25% of the router's USDC balance to you"), bips)
+        assertNotEquals(bips, full)
     }
 }

@@ -5,9 +5,11 @@
 # Verified on Ethereum mainnet (README, "Approved contracts (candidate)"): the address has code and the selector
 # appears in its bytecode; the signature is from the named source file.
 #
-# Uniswap Universal Router, execute(bytes,bytes[],uint256), V2 and V1.2
+# Uniswap Universal Router, execute(bytes,bytes[],uint256), V2, V1.2, 2.1.1 and 2.1.2
 1 0x66a9893cc07d91d95644aedd05d03f95e1dba8af 0x3593564c
 1 0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad 0x3593564c
+1 0x4c82d1fbfe28c977cbb58d8c7ff8fcf9f70a2cca 0x3593564c
+1 0x23617e59a5925b2a4bf75d73ff6711cd0b29de85 0x3593564c
 # Uniswap SwapRouter02
 1 0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45 0x04e45aaf
 1 0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45 0xb858183f
