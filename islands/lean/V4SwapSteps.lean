@@ -15,8 +15,12 @@ that choice equal to V4Router's own, for every action byte and every pinned v4-p
   positions and leaves the field unshown only as its no-minimum default (a price of 0 or an empty list, which `Default.NO_HOP_PRICE`
   checks; any other price makes the command unread, shown as raw input with its reason). Each swap effect also carries whether the router
   reverts unless the pool fills the swap (`fillsAt`: only an exact output at 545a5d2a; the pool stops at the router's widest price limit,
-  so every other swap can fill in part), and the line says "exactly" or "all" of the amount only then, and "up to" otherwise
-  (`V4Swap.line`, pinned).
+  so every other swap can fill in part), and an exact output's line says "at least" the amount, or "at least all" of the debt, only
+  then, and "up to" otherwise (`V4Swap.line`, pinned): a pool with a hook may deliver more than asked, which 545a5d2a allows, so it never
+  says "exactly".
+- `at_least_is_said_exactly_where_the_router_ensures_it`, `exactly_is_never_said_and_would_be_false` and
+  `the_output_word_is_true_of_what_the_router_takes`: the word an exact output's line says of its amount is true of every delivery the
+  router takes, where no hook adds to a delivery the router does not check (#2427).
 - `the_describer_pairs_each_action_with_the_routers_params`: for every V4_SWAP input, `describe` decodes it with the router's layout
   `(bytes actions, bytes[] params)`, reads `actions` and `params` from the router's positions, and reads exactly the router's run: action
   byte i with params i, for each i in order, when the router runs at most `maxActions` (16) actions. When the router reverts because the
@@ -278,7 +282,7 @@ def spec (d : Periphery) (t : Nat) : Option Spec :=
 /-! ## The describer: V4SwapSteps.kt -/
 
 /-- The describer's `Periphery` entries: whether its swap structs hold minHopPriceX36 (`hopPrices`), which picks the layout the swap
-params decode with and takes that field out of the struct, and whether an exact output's line says "exactly" (`outputFills`). -/
+params decode with and takes that field out of the struct, and whether an exact output's line says "at least" (`outputFills`). -/
 def modelHopPrices : Periphery → Bool
   | .at4d85e047 => false
   | .at3231810e => true
@@ -623,6 +627,53 @@ theorem the_describer_pairs_each_action_with_the_routers_params (dec rdec : Deco
     rw [← hl, same _ _ hd]
     exact outer_run_is_the_routers vs
 
+/-! ## The word an exact output's line says of what the router delivers (#2427) -/
+
+/-- What a line says the pools deliver, next to the amount asked of them. -/
+inductive Word where
+  | exactly
+  | atLeast
+  | upTo
+deriving DecidableEq
+
+def Word.text : Word → String
+  | .exactly => "exactly "
+  | .atLeast => "at least "
+  | .upTo => "up to "
+
+/-- What the word says of a swap that asks for `asked` and delivers `delivered`. -/
+def Word.holds (asked delivered : Nat) : Word → Prop
+  | .exactly => delivered = asked
+  | .atLeast => asked ≤ delivered
+  | .upTo => delivered ≤ asked
+
+/-- The word `V4Swap.line` says of an exact output, given `fills`. -/
+def outputWord (fills : Bool) : Word := if fills then .atLeast else .upTo
+
+/-- Whether the router takes a delivery of `delivered` for an exact output of `asked`: at 545a5d2a only one of at least that much
+(V4Router.sol :147 and :183-185: `if (amountOutActual < amountOut) revert V4ExactOutputUnfilled`; :144-145: "over-delivery (possible only
+via hook pools) is allowed"), and at 4d85e047 and 3231810e any (`outputFillsAt`). -/
+def accepts (d : Periphery) (asked delivered : Nat) : Prop := outputFillsAt d = true → asked ≤ delivered
+
+/-- An exact output's line says "at least" exactly at the peripheries where the router takes no smaller delivery. -/
+theorem at_least_is_said_exactly_where_the_router_ensures_it (d : Periphery) :
+    outputWord (fillsAt d false) = .atLeast ↔ ∀ asked delivered, accepts d asked delivered → Word.holds asked delivered .atLeast := by
+  cases d <;> simp [outputWord, fillsAt, outputFillsAt, accepts, Word.holds] <;> exact ⟨1, 0, by omega⟩
+
+/-- No line says "exactly" of an exact output: at every periphery the router takes a delivery that is not the amount asked. -/
+theorem exactly_is_never_said_and_would_be_false (d : Periphery) :
+    outputWord (fillsAt d false) ≠ .exactly ∧ ∀ asked, ∃ delivered, accepts d asked delivered ∧ ¬ Word.holds asked delivered .exactly := by
+  refine ⟨by cases d <;> decide, fun asked => ⟨asked + 1, fun _ => by omega, ?_⟩⟩
+  simp [Word.holds]
+
+/-- What the line says of an exact output is true of every delivery the router takes, for every amount: wherever the router checks the
+delivery, whatever the pool's hook delivers, and elsewhere when no hook adds to what the pool delivers (`added = 0`; a pool itself
+delivers at most what it is asked, v4-core `Pool.sol` `swap`). -/
+theorem the_output_word_is_true_of_what_the_router_takes (d : Periphery) (asked pool added : Nat) (hpool : pool ≤ asked)
+    (hook : fillsAt d false = false → added = 0) (h : accepts d asked (pool + added)) :
+    (outputWord (fillsAt d false)).holds asked (pool + added) := by
+  cases d <;> simp_all [outputWord, fillsAt, outputFillsAt, accepts, Word.holds]
+
 -- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
 
 /-- What the scanner is inside: a string, a raw string, or the code of a `${…}` template at a brace depth. -/
@@ -801,7 +852,7 @@ def actionClassBlock : String := "\n".intercalate [
   "        val describe: (StepCall, V4Parts, List<StepValue>, Periphery) -> Step?,",
   "    )"]
 
-/-- The amounts of `V4Swap.line`: it says "exactly" or "all" of the amount only when `fills` holds, and "up to" otherwise. -/
+/-- The amounts of `V4Swap.line`: an exact output says `outputWord` of `fills` before the amount, or before "all" of the debt. -/
 def amountBranches : String := "\n".intercalate [
   "            if (exactIn) {",
   "                if (amount.peekWord().signum() == 0) {",
@@ -819,19 +870,28 @@ def amountBranches : String := "\n".intercalate [
   "                shown(limit, amountIn)",
   "                text(\" for \")",
   "                if (amount.peekWord().signum() == 0) {",
-  "                    text(if (fills) \"all \" else \"up to all \")",
+  s!"                    text(if (fills) \"{(outputWord true).text}all \" else \"{(outputWord false).text}all \")",
   "                    shown(pools.tokenOut, Display.Symbol(c))",
   "                    shown(amount, ROUTER_OWES)",
   "                } else {",
-  "                    text(if (fills) \"exactly \" else \"up to \")",
+  s!"                    text(if (fills) \"{(outputWord true).text}\" else \"{(outputWord false).text}\")",
   "                    shown(amount, amountOut)",
   "                }",
   "            }"]
 
-/-- `Default.NO_HOP_PRICE` holds only for a price of 0 or an empty list, so no other minimum price is left unshown. -/
+/-- `Default.NO_HOP_PRICE` holds only for a price of 0 or an empty list, so no other minimum price is left unshown. The whole entry is
+pinned, from its name to its closing line, so the body cannot pass as another entry's. -/
 def noHopPriceHolds : String := "\n".intercalate [
+  "    NO_HOP_PRICE(\"Minimum price per pool not shown. None is set.\") {",
   "        override fun holds(call: StepCall, value: StepValue): Boolean =",
-  "            if (value.id < 0) value.items().isEmpty() else value.peekWord().signum() == 0"]
+  "            if (value.id < 0) value.items().isEmpty() else value.peekWord().signum() == 0",
+  "    },\n"]
+
+/- Fails unless the NO_HOP_PRICE entry lies inside `Default` itself, where its name is an entry of that enum (#2428). -/
+#eval show IO Unit from do
+  match pinCheck ledger (some "internal enum class Default(val text: String) {") noHopPriceHolds (← IO.FS.readFile ledger) with
+  | .ok () => pure ()
+  | .error e => throw <| IO.userError s!"{e}\nwhich lean/V4SwapSteps.lean proves."
 
 /-- The ACTIONS map: its head, its nine arms and its closing line. -/
 def actionsBlock : String :=

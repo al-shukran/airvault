@@ -15,6 +15,11 @@ selector:
 - `every_selector_is_the_routers`: each selector `spec` lists is the first four bytes of the Keccak-256 hash of the signature it
   lists, computed here (`selectorOf`) and checked by the kernel; `the_calls_have_distinct_selectors`: no selector of the
   describer's map is listed twice or is a multicall's, so the map's lookup is the one modelled.
+- `every_call_lensly_cannot_read_has_its_check`: every call inside a multicall that Lensly cannot read, whatever its bytes, shows a line
+  that names the call for its own check; `no_approval_without_the_check_of_every_unread_call`: no approval of the review exists until
+  the owner ticked each of those checks, or, when the island refuses the steps, the check that Lensly cannot read the call (#2425).
+- `the_line_says_what_pays_the_swap` and `the_line_names_eth_only_where_it_can_pay`: an exact input of all the router holds names the
+  router's ETH exactly where `pay()` may pay the pool with it instead of the WETH (#2426).
 - `the_fee_bound_is_the_routers` and `the_deployment_is_the_approved_one`: the fee bips the router accepts, and the address and
   chain the describer reads.
 
@@ -26,16 +31,19 @@ c696aada49b33c8e764e6f0bd0a0a56bd8aa455f (`contracts/interfaces/IV3SwapRouter.so
 TRUSTED as that model (FS-660 Trusted Base): each entry cites the lines it models. A field of an effect means what the KDoc of that
 `RouterEffect` class says, and `spec` names the router's value with that meaning.
 
-`model` is the describer, transcribed. The last command of this file renders the Kotlin of every transcribed piece from `model`
-(the `CALLS` map, the multicall arms, each helper, the selector and layout constants, each effect constructor) and fails unless the
-Kotlin source contains each piece exactly once outside comments, inside the declaration it transcribes (`pinCheck`, #2328), so a
+`model` is the describer, transcribed. The `#eval`s of this file render the Kotlin of every transcribed piece from `model`
+(the `CALLS` map, the multicall arms, `callStep` and the lines of an unread call, each helper, the selector and layout constants, each
+effect constructor, the way a check goes to the approval, and the payer of a swap of all the WETH) and fail unless the Kotlin source
+contains each piece exactly once outside comments, inside the declaration it transcribes (`pinCheck`, #2328), so a
 change on either side fails the check. Every index into the decoded values in the pinned Kotlin is rendered from `model`; the text
 around it is copied.
 
 Trusted base, not proved here: the Kotlin semantics of `when` on a `String`, of `mapOf` with distinct keys, of positional, named
 and default arguments, and of `?.let`; `StepCall.arg`, `items` and `StepValue.call`, which give the decoded values of a layout and
 of a tuple in ABI order (FS-656); the registry decoding a call made on its own with the signature its whitelist entry names, whose
-selector it checks (`WhitelistEntry`).
+selector it checks (`WhitelistEntry`); `buildList`, `+=` on a list, `flatMap`, `distinct` and `containsAll`; that the review's `warnings`,
+which are only added to, are the ones its approval reads; and that the router log holds any ETH the calls may leave in the router (FS-660
+POST-5 and POST-6, proved for its ops), so ETH in the router from before the call is not modelled.
 
 Check, from `islands/`: `lean lean/SwapRouterSteps.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release).
 -/
@@ -484,6 +492,62 @@ def model (sel : Nat) : Option Model :=
 def modelInner (sel : Nat) : Option Model :=
   if sel == multicall.sel || sel == multicallDeadline.sel then none else modelCall sel
 
+/-- A statement of the line of a call Lensly cannot read: words, the item's raw bytes (`Display.Hex`), a warning, or the call's own check
+(`unreadCommand(selector)`, #2425). -/
+inductive Stmt where
+  | text (words : String)
+  | raw
+  | warning (words : String)
+  | check
+
+/-- The steps a describer makes (`Step`), as far as the review's checks read them: a line with the unread calls it names, an action that
+could not be read, or a batch of steps. -/
+inductive Step where
+  | line (unread : List String)
+  | unread
+  | batch (items : List Step)
+
+/-- A function of one line, for a call Lensly cannot read: its name and its statements. -/
+structure RawLine where
+  fn : String
+  stmts : List Stmt
+
+/-- The unread calls the line names, when it is called with `selector`. -/
+def RawLine.checks (l : RawLine) (selector : String) : List String := l.stmts.flatMap fun | .check => [selector] | _ => []
+
+def RawLine.step (l : RawLine) (selector : String) : Step := .line (l.checks selector)
+
+/-- `unknown` and `unreadable`. -/
+def unknown : RawLine := ⟨"unknown", [.text "Unknown router call $selector: raw input ", .raw,
+  .warning "Lensly cannot read router call $selector in this multicall. Its raw input is under Details.", .check]⟩
+def unreadable : RawLine := ⟨"unreadable", [.text "Router call $selector could not be read: raw input ", .raw,
+  .warning "Lensly cannot read the input of router call $selector. Its raw input is under Details.", .check]⟩
+
+def selectorBytes : Nat := 4
+
+/-- The first four bytes of a call, as a number. -/
+def selectorOfCall (input : List Nat) : Nat := (input.take selectorBytes).foldl (fun n b => 256 * n + b) 0
+
+/-- The selector as its check names it: 0x and the hex of the first four bytes, or 0x alone for a call too short to have one. -/
+def label (hex : List Nat → String) (input : List Nat) : String :=
+  if input.length < selectorBytes then "0x" else "0x" ++ hex (input.take selectorBytes)
+
+/-- `callStep`: the step of a call inside a multicall. `described` is what the call's arguments read as, none when they do not decode or
+its describer refuses them; `hex` is `toHex`. -/
+def callStep (hex : List Nat → String) (input : List Nat) (described : Option Step) : Step :=
+  if input.length < selectorBytes then unreadable.step "0x"
+  else
+    let selector := "0x" ++ hex (input.take selectorBytes)
+    if selectorOfCall input == multicall.sel || selectorOfCall input == multicallDeadline.sel then unreadable.step selector
+    else match modelCall (selectorOfCall input) with
+      | none => unknown.step selector
+      | some _ => described.getD (unreadable.step selector)
+
+/-- Whether Lensly reads a call inside a multicall: it has a selector, the router's function for it is one Lensly reads there, and its
+arguments read. -/
+def isRead (input : List Nat) (described : Option Step) : Bool :=
+  decide (selectorBytes ≤ input.length) && (specInner (selectorOfCall input)).isSome && described.isSome
+
 /-- `fee`: the largest bips it reads (`MAX_FEE_BIPS`); it reads none of 0 or less. -/
 def maxFeeBips : Nat := 100
 
@@ -536,6 +600,169 @@ theorem every_call_in_a_multicall_chooses_the_routers_effect : ∀ sel, agree (m
 theorem the_fee_bound_is_the_routers : maxFeeBips = specMaxFeeBips := rfl
 
 theorem the_deployment_is_the_approved_one : deployment = specDeployment := rfl
+
+/-! ## A call Lensly cannot read has its own check, which must be ticked before signing (#2425) -/
+
+theorem agree_isSome {m : Option Model} {s : Option Spec} (h : agree m s = true) : m.isSome = s.isSome := by
+  cases m <;> cases s <;> simp_all [agree]
+
+/-- Every call inside a multicall that Lensly cannot read (too short, a multicall, a function Lensly does not read, or arguments it cannot
+read) shows a line that names the call for its own check, and every other call shows the step its arguments read as. -/
+theorem every_call_lensly_cannot_read_has_its_check (hex : List Nat → String) (input : List Nat) (described : Option Step) :
+    if isRead input described then some (callStep hex input described) = described
+    else callStep hex input described = .line [label hex input] := by
+  have hs := agree_isSome (every_call_in_a_multicall_chooses_the_routers_effect (selectorOfCall input))
+  by_cases hl : input.length < selectorBytes
+  · have : ¬ selectorBytes ≤ input.length := by omega
+    simp [isRead, callStep, label, hl, this, RawLine.step, RawLine.checks, unreadable]
+  · have hl' : selectorBytes ≤ input.length := by omega
+    by_cases hm : (selectorOfCall input == multicall.sel || selectorOfCall input == multicallDeadline.sel) = true
+    · have : (specInner (selectorOfCall input)).isSome = false := by rw [← hs]; simp [modelInner, hm]
+      simp only [isRead, callStep, label, hl, hl', hm, this]
+      simp [RawLine.step, RawLine.checks, unreadable]
+    · have hi : modelInner (selectorOfCall input) = modelCall (selectorOfCall input) := by simp only [modelInner, hm]; rfl
+      have hm' : (selectorOfCall input == multicall.sel || selectorOfCall input == multicallDeadline.sel) = false := by simpa using hm
+      rw [hi] at hs
+      cases hc : modelCall (selectorOfCall input) <;> rw [hc] at hs <;> cases described <;>
+        simp only [isRead, callStep, label, hl, hl', hm', hc, ← hs] <;> simp [RawLine.step, RawLine.checks, unreadable, unknown]
+
+/-! ### From the line to the owner's tick: CallSteps.kt, EvmReview.kt and Approval.kt -/
+
+/-- `leavesOf`: the lines and unread actions of a step, in order. -/
+def leavesOf : Step → List Step
+  | .batch items => go items
+  | s => [s]
+where
+  go : List Step → List Step
+    | [] => []
+    | s :: rest => leavesOf s ++ go rest
+
+/-- `CallSteps.unreadCommands`. -/
+def unreadCommands (s : Step) : List String := (leavesOf s).flatMap fun | .line unread => unread | _ => []
+
+/-- A warning of the review: whether it stops signing whatever is ticked (`stopsSigning`), and its check, if it has one. -/
+structure Warning where
+  stops : Bool
+  acknowledge : Option String
+
+/-- `ACK_WHITELIST`, and `unreadCommandAck` up to the call's name and after it. -/
+def ackWhitelist : String := "I have read what this call is approved to do."
+def ackBefore : String := "I understand Lensly cannot read command "
+def ackAfter : String := " in this router call."
+def unreadAck (command : String) : String := ackBefore ++ command ++ ackAfter
+
+/-- The steps the review holds for a call (`ShownSteps.of`): the describer's, when the island accepts them (`accepted`), or none, when the
+call is UNREADABLE, whose one line names no unread call. -/
+def shownUnread (accepted : Bool) (s : Step) : List String := if accepted then unreadCommands s else []
+
+/-- `approvedWarnings`: the checks of the call's unread commands, with the whitelist's check when no step is described. The other warnings,
+which are not modelled, come between (`others`). -/
+def approvedWarnings (described : Bool) (others : List Warning) (unread : List String) : List Warning :=
+  (if described then [] else [⟨false, some ackWhitelist⟩]) ++ others ++ unread.map fun c => ⟨false, some (unreadAck c)⟩
+
+/-- `checkLabels`, and `Approval.of`: no approval while a warning stops signing or a check is not ticked. -/
+def checkLabels (warnings : List Warning) : List String := (warnings.filterMap (·.acknowledge)).eraseDups
+def approved (warnings : List Warning) (ticked : List String) : Bool :=
+  !warnings.any (·.stops) && (checkLabels warnings).all (ticked.contains ·)
+
+theorem ticked_of_approved {warnings : List Warning} {ticked : List String} {w : Warning} {a : String}
+    (h : approved warnings ticked = true) (hw : w ∈ warnings) (ha : w.acknowledge = some a) : a ∈ ticked := by
+  simp only [approved, checkLabels, Bool.and_eq_true, List.all_eq_true] at h
+  have := h.2 a (List.mem_eraseDups.2 (List.mem_filterMap.2 ⟨w, hw, ha⟩))
+  simpa using this
+
+theorem mem_leaves {t : Step} : ∀ {items : List Step} {s : Step}, s ∈ items → t ∈ leavesOf s → t ∈ leavesOf (.batch items)
+  | _ :: _, _, .head _, h => by simp only [leavesOf, leavesOf.go, List.mem_append]; exact .inl h
+  | _ :: _, _, .tail _ hm, h => by
+    have := mem_leaves hm h
+    simp only [leavesOf] at this
+    simp only [leavesOf, leavesOf.go, List.mem_append]; exact .inr this
+
+/-- A SwapRouter02 multicall (any number of calls, any bytes, whatever each reads as) is approved for signing only when the owner ticked the
+check of every call in it that Lensly cannot read, or, when the island refuses its steps, the check that Lensly cannot read the whole call.
+`before`, `others` and `after` are the review's other warnings. -/
+theorem no_approval_without_the_check_of_every_unread_call (hex : List Nat → String) (calls : List (List Nat × Option Step))
+    (accepted : Bool) (before others after : List Warning) (ticked : List String)
+    (h : approved (before ++ approvedWarnings accepted others
+      (shownUnread accepted (.batch (calls.map fun (input, described) => callStep hex input described))) ++ after) ticked = true) :
+    (accepted = true → ∀ c ∈ calls, isRead c.1 c.2 = false → unreadAck (label hex c.1) ∈ ticked) ∧
+      (accepted = false → ackWhitelist ∈ ticked) := by
+  constructor
+  · rintro rfl c hc hr
+    have hstep := every_call_lensly_cannot_read_has_its_check hex c.1 c.2
+    simp only [hr] at hstep
+    refine ticked_of_approved h (w := ⟨false, some (unreadAck (label hex c.1))⟩) ?_ rfl
+    have hleaf : Step.line [label hex c.1] ∈ leavesOf (.batch (calls.map fun (input, described) => callStep hex input described)) := by
+      refine mem_leaves (List.mem_map.2 ⟨c, hc, rfl⟩) ?_
+      show _ ∈ leavesOf (callStep hex c.1 c.2)
+      rw [show callStep hex c.1 c.2 = _ from hstep]
+      simp [leavesOf]
+    have hu : label hex c.1 ∈ shownUnread true (.batch (calls.map fun (input, described) => callStep hex input described)) := by
+      simp only [shownUnread, unreadCommands, ite_true, List.mem_flatMap]
+      exact ⟨_, hleaf, by simp⟩
+    simp only [approvedWarnings, List.mem_append, List.mem_map]
+    exact .inl (.inr (.inr ⟨_, hu, rfl⟩))
+  · rintro rfl
+    refine ticked_of_approved h (w := ⟨false, some ackWhitelist⟩) ?_ rfl
+    simp [approvedWarnings]
+
+/-! ## What pays a swap of all the WETH the router holds, and what its line says pays it (#2426) -/
+
+/-- The coin that leaves the router for the pool. -/
+inductive Coin where
+  | native
+  | token
+deriving DecidableEq
+
+/-- PeripheryPayments.sol :52-69 (v3-periphery 80f26c86) `pay(token, payer, recipient, value)` for a swap the router pays: `token == WETH9 &&
+address(this).balance >= value` wraps and pays `value` of the router's ETH (:58-61), and otherwise the router's own token pays (:62-64). -/
+def pays (isWeth : Bool) (ethHeld value : Nat) : Coin := if isWeth && decide (value ≤ ethHeld) then .native else .token
+
+/-- A condition of `val wrapped` in `StepCall.apply`: the swap is of all the router holds, its input is WETH, or the router log holds ETH
+the calls may leave there (`wrapEthInstead`). -/
+inductive Cond where
+  | allIn
+  | isWeth
+  | ethPresent
+deriving DecidableEq
+
+def wrappedConds : List Cond := [.allIn, .isWeth, .ethPresent]
+
+def Cond.holds (allIn isWeth ethPresent : Bool) : Cond → Bool
+  | .allIn => allIn
+  | .isWeth => isWeth
+  | .ethPresent => ethPresent
+
+def wrapped (allIn isWeth ethPresent : Bool) : Bool := wrappedConds.all (Cond.holds allIn isWeth ethPresent)
+
+/-- What an exact input of all the router holds says pays it: its token, and, with `native`, the router's native coin instead when it
+"holds enough". -/
+structure Payers where
+  native : Bool
+
+/-- The line of an exact input of all the router holds, given the `wrapped` that `StepCall.apply` passes it. -/
+def payersOf (wrapped : Bool) : Payers := ⟨wrapped⟩
+
+/-- The coin the line says pays, when the router holds `ethHeld` and the pool asks for `value`. -/
+def Payers.says (p : Payers) (ethHeld value : Nat) : Coin := if p.native && decide (value ≤ ethHeld) then .native else .token
+
+/-- The line of a SwapRouter02 exact input of all the router holds says what pays it, for every input token, every balance of ETH the
+router log accounts for (one it does not hold is zero, FS-660 POST-5 and POST-6) and every positive amount the pool asks for (the swap
+callback requires one, V3SwapRouter.sol :51). -/
+theorem the_line_says_what_pays_the_swap (isWeth ethPresent : Bool) (ethHeld value : Nat)
+    (hlog : ethPresent = false → ethHeld = 0) (hvalue : 0 < value) :
+    (payersOf (wrapped true isWeth ethPresent)).says ethHeld value = pays isWeth ethHeld value := by
+  cases isWeth <;> cases ethPresent <;>
+    simp [payersOf, Payers.says, pays, wrapped, wrappedConds, Cond.holds]
+  have := hlog rfl
+  omega
+
+/-- It names the ETH only where the ETH can pay: with none in the router log, or another token, the line is unchanged. -/
+theorem the_line_names_eth_only_where_it_can_pay (isWeth ethPresent : Bool) :
+    (payersOf (wrapped true isWeth ethPresent)).native = true ↔
+      ethPresent = true ∧ ∃ ethHeld value, 0 < value ∧ pays isWeth ethHeld value = .native := by
+  cases isWeth <;> cases ethPresent <;> simp [payersOf, pays, wrapped, wrappedConds, Cond.holds]
+  exact ⟨1, 1, by omega, by omega⟩
 
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
 -- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
@@ -766,10 +993,28 @@ def describeArmsText : String :=
   "                known.describe(call, null) ?: Step.Unread(listOf(UNREADABLE_CALL))\n" ++
   "            }\n        }"
 
+/-- The whole of `callStep`, rendered from the raw line each branch of the model shows. -/
 def callStepText : String :=
-  "        if (selector == MULTICALL || selector == MULTICALL_DEADLINE) return unreadable(selector, item)\n" ++
-  "        val known = CALLS[selector] ?: return unknown(selector, item)\n" ++
-  "        return call.ledger.nested { item.call(known.layout)?.let { inner -> known.describe(call.inner(inner), inner.selector) } }"
+  "    private fun callStep(call: StepCall, item: StepValue): Step {\n" ++
+  "        val input = item.peekBytes()\n" ++
+  s!"        if (input.size < SELECTOR_BYTES) return {unreadable.fn}(\"{label (fun _ => "") []}\", item)\n" ++
+  "        val selector = \"0x\" + input.copyOf(SELECTOR_BYTES).toHex()\n" ++
+  "        // A multicall inside a multicall has no real transaction behind it, so it is shown as raw input.\n" ++
+  s!"        if (selector == MULTICALL || selector == MULTICALL_DEADLINE) return {unreadable.fn}(selector, item)\n" ++
+  s!"        val known = CALLS[selector] ?: return {unknown.fn}(selector, item)\n" ++
+  "        return call.ledger.nested { item.call(known.layout)?.let { inner -> known.describe(call.inner(inner), inner.selector) } }\n" ++
+  s!"            ?: {unreadable.fn}(selector, item)\n    }\n"
+
+def Stmt.kotlin : Stmt → String
+  | .text words => s!"text(\"{words}\")"
+  | .raw => "shown(item, Display.Hex)"
+  | .warning words => s!"warning(\"{words}\")"
+  | .check => "unreadCommand(selector)"
+
+/-- The whole of a raw line's function: its statements, each one a line. -/
+def RawLine.kotlin (l : RawLine) : String :=
+  s!"    private fun {l.fn}(selector: String, item: StepValue): Step = line \{\n" ++
+  String.join (l.stmts.map fun st => s!"        {st.kotlin}\n") ++ "    }\n"
 
 def effectHeader (e : Effect) : String :=
   if e.multiline then
@@ -783,7 +1028,6 @@ def kt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registr
 def effects : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/RouterEffect.kt"
 
 def describeHead : String := "    fun describe(call: StepCall, selector: String, signature: String): Step? {"
-def callStepHead : String := "    private fun callStep(call: StepCall, item: StepValue): Step {"
 
 /-- Each file, the declaration each piece must lie in (`none`: the piece's own first line), and the Kotlin rendered from the model
 that it must contain. -/
@@ -804,7 +1048,8 @@ def transcribed : List (String × Option String × String) :=
    (kt, none, "    private fun multicall(call: StepCall, items: List<StepValue>): Step {\n" ++
      "        if (items.isEmpty()) return line { text(\"No calls: the router does nothing\") }\n" ++
      "        return Step.Batch.each(items) { _, item -> callStep(call, item) }\n    }"),
-   (kt, some callStepHead, callStepText),
+   (kt, none, s!"    private const val SELECTOR_BYTES = {selectorBytes}\n"),
+   (kt, none, callStepText), (kt, none, unknown.kotlin), (kt, none, unreadable.kotlin),
    (kt, none, singlePoolText), (kt, none, multiHopText), (kt, none, swapText),
    (kt, none, paymentHelperText "unwrapWeth" unwrapEffect), (kt, none, paymentHelperText "sweepToken" sweepEffect),
    (kt, none, "    private fun params(vararg fields: Pair<String, String>): List<WhitelistParam> =\n" ++
@@ -843,7 +1088,7 @@ def swapRouterMiddleCallOp : String := "\n".intercalate [
   "            if (effect.exactIn) middleTokensMayStay(effect.route)",
   "            if (effect.exactIn && WETH_MAINNET in effect.route.tokens.drop(1).dropLast(1)) wrapEthInstead(WETH_MAINNET, strands = true)",
   "            keepInRouter(effect.tokenOut, effect.recipient.peekAddress())",
-  "            effect.line(this)"]
+  "            effect.line(this, wrapped)"]
 
 /- Fails unless the snippet above occurs once outside comments, inside the declaration it names (`pinCheck`), so reverting the op choice
 fails this file. -/
@@ -851,3 +1096,111 @@ fails this file. -/
   match pinCheck stepCallKt (some "is RouterEffect.SwapRouter02Swap -> {") swapRouterMiddleCallOp (← IO.FS.readFile stepCallKt) with
   | .ok () => pure ()
   | .error e => throw <| IO.userError s!"{e}\nwhich lean/SwapRouterSteps.lean proves."
+
+/-! ## The check of an unread call, from its line to the approval: Step.kt, CallSteps.kt, EvmReview.kt and Approval.kt (#2425) -/
+
+def stepKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Step.kt"
+def callStepsKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CallSteps.kt"
+def reviewKt : String := "../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmReview.kt"
+def approvalKt : String := "../core/model/src/main/kotlin/app/airvault/core/model/Approval.kt"
+
+/-- Each file, the declaration each piece must lie in (`none`: the piece's own first line), and the Kotlin `RawLine.step`, `leavesOf`,
+`unreadCommands`, `shownUnread`, `approvedWarnings`, `checkLabels` and `approved` model. -/
+def checkChain : List (String × Option String × String) :=
+  [(stepKt, none, "            fun unreadCommand(command: String) {\n                unreadCommands += command\n            }"),
+   (stepKt, some "        class Builder internal constructor() {",
+     "            internal fun toLine(): Line = Line(text.toString(), warnings.toList(), addresses.toList(), unreadCommands.toList(), shown.toList())"),
+   (stepKt, none, "internal fun line(write: Step.Line.Builder.() -> Unit): Step.Line = Step.Line.Builder().apply(write).toLine()"),
+   (stepKt, none, "            fun each(values: List<StepValue>, describe: (Int, StepValue) -> Step): Batch = Batch(values.mapIndexed(describe))"),
+   (callStepsKt, none, "    private val leaves: List<Step> = leavesOf(step)"),
+   (callStepsKt, none, "        private fun leavesOf(step: Step): List<Step> = " ++
+     "if (step is Step.Batch) step.items.flatMap(::leavesOf) else listOf(step)"),
+   (callStepsKt, none, "    val unreadCommands: List<String> = leaves.filterIsInstance<Step.Line>().flatMap { it.unreadCommands }"),
+   (callStepsKt, some "class ShownSteps private constructor(", "    val unreadCommands: List<String> = steps.unreadCommands\n"),
+   (callStepsKt, some "class ShownSteps private constructor(", "        val UNREADABLE =\n" ++
+     "            ShownSteps(CallSteps(line { text(UNREADABLE_CALL) }), emptyList(), described = false, leavesInRouter = false, mayStayInRouter = false)"),
+   (callStepsKt, some "        internal fun of(call: StepCall, steps: CallSteps?): ShownSteps {",
+     "            if (steps == null) return UNREADABLE\n            return ShownSteps(\n                steps,\n"),
+   (reviewKt, some "private fun approvedWarnings(gap: Gap.Approved, field: FieldPath, batched: Boolean = false): List<Warning> = buildList {",
+     "            if (!gap.steps.described) {\n                add(\n                    Warning(\n                        Danger.CAUTION,\n" ++
+     "                        CODE_WHITELIST,\n" ++
+     "                        \"Lensly cannot read this call. The signed list approves it: ${gap.meaning}\",\n" ++
+     "                        field,\n                        ACK_WHITELIST,\n                    ),\n                )\n            }"),
+   (reviewKt, some "private fun approvedWarnings(gap: Gap.Approved, field: FieldPath, batched: Boolean = false): List<Warning> = buildList {",
+     "            gap.steps.unreadCommands.forEach { command ->\n" ++
+     "                val level = if (paysOther) Danger.DANGER else Danger.CAUTION\n" ++
+     "                add(Warning(level, CODE_STEPS, UniversalRouterSteps.unreadCommandWarning(command), field, unreadCommandAck(command)))\n" ++
+     "            }"),
+   (reviewKt, none, s!"internal const val ACK_WHITELIST = \"{ackWhitelist}\""),
+   (reviewKt, none, s!"private fun unreadCommandAck(command: String): String = \"{ackBefore}$command{ackAfter}\""),
+   (reviewKt, none, "        private val warnings = ArrayList<Warning>()"),
+   (reviewKt, none, "                    warnings += approvedWarnings(gap, FieldPath(\"evm.data.function\"))"),
+   (reviewKt, none, "                            warnings += approvedWarnings(gap, FieldPath(\"$prefix.function\"), " ++
+     "batched = !callerOfCalls.equals(sender, ignoreCase = true))"),
+   (reviewKt, some "private fun assemble(title: String, summary: List<SummaryPart>, heading: String): Review {",
+     "                warnings = warnings,\n"),
+   (approvalKt, none, "fun Review.checkLabels(): List<String> = warnings.mapNotNull { it.acknowledge }.distinct()"),
+   (approvalKt, none, "class Approval private constructor(val review: Review, val acknowledged: List<String>, val approvedDigest: ByteArray) {"),
+   (approvalKt, some "fun of(review: Review, ticked: Set<String>, walletId: String, accountIndex: Int?, requestBytes: ByteArray): Approval? {",
+     "            if (review.warnings.any { it.stopsSigning }) return null\n" ++
+     "            val checks = review.checkLabels()\n" ++
+     "            if (!ticked.containsAll(checks)) return null\n" ++
+     "            return Approval(review, checks, approvedDigestOf(walletId, accountIndex, requestBytes))")]
+
+/-- [kotlin] up to the end of its last line, so nothing can follow it there. -/
+def wholeLines (kotlin : String) : String := if kotlin.endsWith "\n" then kotlin else kotlin ++ "\n"
+
+/- Fails unless each piece above occurs once outside comments, inside the declaration it names (`pinCheck`). -/
+#eval show IO Unit from do
+  for (file, within, kotlin) in checkChain do
+    match pinCheck file within (wholeLines kotlin) (← IO.FS.readFile file) with
+    | .ok () => pure ()
+    | .error e => throw <| IO.userError s!"{e}\nwhich lean/SwapRouterSteps.lean proves."
+
+/-! ## What pays a swap of all the WETH the router holds, in StepCall.kt and RouterEffect.kt (#2426) -/
+
+def Cond.kotlin : Cond → String
+  | .allIn => "effect.allIn"
+  | .isWeth => "effect.tokenIn == WETH_MAINNET"
+  | .ethPresent => "wrapEthInstead(effect.tokenIn, strands = false)"
+
+def Payers.kotlin (yes no : Payers) : String :=
+  let words := "text(\", paid with its ${c.network.nativeSymbol} when it holds enough,\")"
+  match yes.native, no.native with
+  | true, false => s!"                    if (wrapped) {words}\n"
+  | true, true => s!"                    {words}\n"
+  | false, true => s!"                    if (!wrapped) {words}\n"
+  | false, false => ""
+
+def swapBranchHead : String := "        is RouterEffect.SwapRouter02Swap -> {"
+def swapLineHead : String := "        internal fun line(c: StepCall, wrapped: Boolean): Step.Line = line {"
+
+/-- `StepCall.apply` decides `wrapped` once and passes it to the line, which names the native coin exactly then. -/
+def payerPieces : List (String × Option String × String) :=
+  [(stepCallKt, some swapBranchHead, s!"            val wrapped = {" && ".intercalate (wrappedConds.map Cond.kotlin)}\n"),
+   (stepCallKt, some swapBranchHead, "\n            effect.line(this, wrapped)\n        }"),
+   (stepCallKt, none, "    private fun wrapEthInstead(token: String, strands: Boolean): Boolean {\n" ++
+     "        // A refused log stays refused, so the call is unreadable whichever way this swap is read.\n" ++
+     "        val present = when (val report = router.report(NATIVE_COIN)) {\n" ++
+     "            is RouterReport.Read -> report.present\n" ++
+     "            is RouterReport.Refused -> false\n        }\n" ++
+     "        router.append(RouterOp.WRAP_ETH, token, flag = strands)\n" ++
+     "        return present\n    }"),
+   (effects, some "    class SwapRouter02Swap(", "        val route: Route = path.route(exactIn)\n" ++
+     "        val tokenIn: String get() = route.tokens.first()\n        val tokenOut: String get() = route.tokens.last()\n\n" ++
+     "        /** Whether the swap spends all [tokenIn] the router holds: an exact input of zero, CONTRACT_BALANCE in SwapRouter02. */\n" ++
+     "        val allIn: Boolean get() = exactIn && amount.peekWord().signum() == 0\n"),
+   (effects, some swapLineHead, "                if (allIn) {\n" ++
+     "                    shown(amount, ALL)\n" ++
+     "                    if (pool != null) shown(pool.tokenIn, Display.Symbol(c)) else text(c.symbolOf(tokenIn))\n" ++
+     "                    text(\" the router holds\")\n" ++
+     Payers.kotlin (payersOf true) (payersOf false) ++
+     "                } else {\n")]
+
+/- Fails unless each piece above occurs once outside comments, inside the declaration it names (`pinCheck`), so a line that names another
+coin, or is not given the decision, fails this file. -/
+#eval show IO Unit from do
+  for (file, within, kotlin) in payerPieces do
+    match pinCheck file within (wholeLines kotlin) (← IO.FS.readFile file) with
+    | .ok () => pure ()
+    | .error e => throw <| IO.userError s!"{e}\nwhich lean/SwapRouterSteps.lean proves."

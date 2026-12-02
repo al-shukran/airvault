@@ -127,6 +127,8 @@ class BulkerStepsTest {
             steps.warnings.contains("Lensly cannot read bulker action ACTION_SUPPLY_STETH. Its raw input is under Details."),
             steps.warnings.toString(),
         )
+        // The review gives the unread action its own check, which the owner ticks before signing (#2079).
+        assertEquals(listOf("ACTION_SUPPLY_STETH"), steps.unreadCommands)
     }
 
     @Test

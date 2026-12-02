@@ -743,7 +743,7 @@ class V4SwapStepsTest {
         val withoutPrice = v4Input(byteArrayOf(0x08), listOf(singlePool(key, true, BigInteger.TEN.pow(18), BigInteger.TEN.pow(7))))
 
         assertEquals(listOf("Swap up to 10 USDC for up to 1 WETH via Uniswap v4 (0.05%)"), assertNotNull(stepsOfV4(withPrice, router = UR_2_1_1)).lines)
-        assertEquals(listOf("Swap up to 10 USDC for exactly 1 WETH via Uniswap v4 (0.05%)"), assertNotNull(stepsOfV4(withPrice, router = UR_2_1_2)).lines)
+        assertEquals(listOf("Swap up to 10 USDC for at least 1 WETH via Uniswap v4 (0.05%)"), assertNotNull(stepsOfV4(withPrice, router = UR_2_1_2)).lines)
         assertEquals(listOf("Swap up to 10 USDC for up to 1 WETH via Uniswap v4 (0.05%)"), assertNotNull(stepsOfV4(withoutPrice)).lines)
         assertShownRaw(withPrice)
         assertShownRaw(withoutPrice, router = UR_2_1_1)
@@ -751,9 +751,10 @@ class V4SwapStepsTest {
     }
 
     @Test
-    fun aSwapSaysExactlyOnlyWhereTheRouterRevertsWhenThePoolFillsLess() {
+    fun aSwapSaysAtLeastOnlyWhereTheRouterRevertsWhenThePoolFillsLess() {
         // The pool stops at the router's widest price limit. Only 545a5d2a reverts, with V4ExactOutputUnfilled, when a pool delivers less
         // than an exact output asks; 4d85e047 and 3231810e take what it delivers, and an exact input checks only its minimum output.
+        // 545a5d2a lets a hook pool deliver more than asked (V4Router.sol `_swapExactOutputSingle`), so the line never says "exactly".
         val key = poolKey(USDC, WETH, 500)
         val exactIn = v4Input(byteArrayOf(0x06), listOf(singlePoolWithPrice(key, true, BigInteger.TEN.pow(6), BigInteger.ZERO, BigInteger.ZERO)))
         val wholeDebt = v4Input(byteArrayOf(0x08), listOf(singlePoolWithPrice(key, true, BigInteger.ZERO, BigInteger.TEN.pow(7), BigInteger.ZERO)))
@@ -765,7 +766,7 @@ class V4SwapStepsTest {
             onPeriphery(wholeDebt, V4SwapSteps.Periphery.AT_3231810E).second.lines,
         )
         assertEquals(
-            listOf("Swap up to 10 USDC for all WETH the router owes via Uniswap v4 (0.05%)"),
+            listOf("Swap up to 10 USDC for at least all WETH the router owes via Uniswap v4 (0.05%)"),
             onPeriphery(wholeDebt, V4SwapSteps.Periphery.AT_545A5D2A).second.lines,
         )
         val single = v4Input(byteArrayOf(0x08), listOf(singlePoolWithPrice(key, true, BigInteger.TEN.pow(18), BigInteger.TEN.pow(7), BigInteger.ZERO)))
@@ -776,13 +777,13 @@ class V4SwapStepsTest {
         fun lines(input: ByteArray, periphery: V4SwapSteps.Periphery) = onPeriphery(input, periphery).second.lines
 
         assertEquals(listOf("Swap up to 10 USDC for up to 1 WETH via Uniswap v4 (0.05%)"), lines(single, V4SwapSteps.Periphery.AT_3231810E))
-        assertEquals(listOf("Swap up to 10 USDC for exactly 1 WETH via Uniswap v4 (0.05%)"), lines(single, V4SwapSteps.Periphery.AT_545A5D2A))
+        assertEquals(listOf("Swap up to 10 USDC for at least 1 WETH via Uniswap v4 (0.05%)"), lines(single, V4SwapSteps.Periphery.AT_545A5D2A))
         assertEquals(
             listOf("Swap up to 10 USDC for up to 1 WETH via Uniswap v4: USDC → WETH (0.05%)"),
             lines(path, V4SwapSteps.Periphery.AT_3231810E),
         )
         assertEquals(
-            listOf("Swap up to 10 USDC for exactly 1 WETH via Uniswap v4: USDC → WETH (0.05%)"),
+            listOf("Swap up to 10 USDC for at least 1 WETH via Uniswap v4: USDC → WETH (0.05%)"),
             lines(path, V4SwapSteps.Periphery.AT_545A5D2A),
         )
     }
