@@ -794,6 +794,24 @@ def transcribed : List (String × String) := [
   ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt", r#""${groupDigits(Amounts.format(raw, network.nativeDecimals))} ${network.nativeSymbol}"
 "#),
   ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt", r#""${groupDigits(Amounts.format(raw, network.nativeDecimals))} $wrappedSymbol"
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmTypedReview.kt", r#"    is TypedValue.IntValue -> value.value.toString()
+"#),
+  ("../core/model/src/main/kotlin/app/airvault/core/model/DisplayText.kt", r#"fun unsignedText(value: ULong): String = java.lang.Long.toUnsignedString(value.toLong())
+"#),
+  ("../core/model/src/main/kotlin/app/airvault/core/model/DisplayText.kt", r#"fun unsignedText(value: UInt): String = java.lang.Integer.toUnsignedString(value.toInt())
+"#),
+  ("../core/model/src/main/kotlin/app/airvault/core/model/DisplayText.kt", r#"fun unsignedBig(value: ULong): BigInteger = BigInteger(unsignedText(value))
+"#),
+  ("../core/model/src/main/kotlin/app/airvault/core/model/Review.kt", r#"fun trimmedAmount(baseUnits: BigInteger, decimals: Int): String = trimmedText(baseUnits, decimals)
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Display.kt", r#"        override fun text(value: StepValue): String = call.amount(value.peekWord(), token)
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt", r#"    fun amount(raw: BigInteger, token: String): String = if (decimalsOf(token) == null) {
+        "$raw base units of ${fullAddress(token)}"
+    } else {
+        "${quantity(raw, token)} ${symbolOf(token)}"
+    }
 "#)]
 
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
@@ -949,7 +967,11 @@ def pinWithin : List (String × String) :=
   ("\"${groupDigits(Amounts.format(raw, network.nativeDecimals))} ${network.nativeSymbol}\"",
    "    fun nativeAmount(raw: BigInteger): String ="),
   ("\"${groupDigits(Amounts.format(raw, network.nativeDecimals))} $wrappedSymbol\"",
-   "    fun wrappedAmount(raw: BigInteger): String =")]
+   "    fun wrappedAmount(raw: BigInteger): String ="),
+  (r#"    is TypedValue.IntValue -> value.value.toString()"#,
+   r#"private fun valueText(type: String, value: TypedValue): String = when (value) {"#),
+  (r#"        override fun text(value: StepValue): String = call.amount(value.peekWord(), token)"#,
+   r#"    class Amount private constructor(private val call: StepCall, private val token: String, override val alsoShown: List<StepValue>) : Identifying {"#)]
 
 /- Fails the check unless each piece transcribed above occurs exactly once outside comments in its file, inside the declaration
 it transcribes (`pinCheck`, #2328): a change to any of it must change its transcription here, and then its proof must still go

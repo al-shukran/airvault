@@ -426,7 +426,13 @@ private val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern(\"" ++ pattern
     "internal fun untilText(seconds: BigInteger): String =
     if (seconds.signum() < 0 || seconds > LAST_DATE_SECOND) \"$seconds" ++ String.ofList notADate ++ "\"
     else UNTIL.format(Instant.ofEpochSecond(seconds.toLong()))
-")]
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Display.kt", r#"        override fun text(value: StepValue): String = untilText(value.peekWord())
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmTypedReview.kt", r#"        text(label, dateText(seconds), field)
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/UniversalRouterSteps.kt", r#"                warning("${ContractCall.UNLIMITED_APPROVAL_PREFIX} $who can spend all of your ${call.symbolOf(token.peekAddress())} until ${untilText(expiration.peekWord())}")
+"#)]
 
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
 -- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
@@ -541,7 +547,13 @@ def pinCheck (file : String) (within : Option String) (snippet source : String) 
 -- END PIN HELPER
 
 /-- The declaration that holds each pinned piece that does not start one: the piece's first line, and the declaration's first line. -/
-def pinWithin : List (String × String) := []
+def pinWithin : List (String × String) :=
+  [(r#"        override fun text(value: StepValue): String = untilText(value.peekWord())"#,
+   r#"    object Date : Identifying {"#),
+  (r#"        text(label, dateText(seconds), field)"#,
+   r#"    fun date(label: String, seconds: BigInteger, field: FieldPath?) {"#),
+  (r#"                warning("${ContractCall.UNLIMITED_APPROVAL_PREFIX} $who can spend all of your ${call.symbolOf(token.peekAddress())} until ${untilText(expiration.peekWord())}")"#,
+   r#"    private fun permitLine(call: StepCall, part: StepValue, spender: StepValue, detail: List<StepValue>, inBatch: Boolean): Step {"#)]
 
 /- Fails the check unless each piece transcribed above occurs exactly once outside comments in its file, inside the declaration
 it transcribes (`pinCheck`, #2328): a change to any of it must change its transcription here, and then its proof must still go

@@ -201,7 +201,7 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 ### Out of Scope
 
-- The wording and placement of steps and warnings, and the arithmetic that formats the amounts they show. `Amounts.format`, which the steps call for every amount, is proved to read back to the amount in FS-656 (`read_amountsFormat`, `Amounts.lean`); the comma grouping the steps add to it (`groupDigits`) is proved to read back to the amount too (`read_groupedAmount`, `groupedAmount_injective`, `Amounts.lean`).
+- The wording and placement of steps and warnings, and the arithmetic that formats the amounts they show. `Amounts.format`, which the steps call for every amount with known decimals, is proved to read back to the amount in FS-656 (`read_amountsFormat`, `Amounts.lean`); the comma grouping the steps add to it (`groupDigits`) is proved to read back to the amount too (`read_groupedAmount`, `groupedAmount_injective`, `Amounts.lean`). An amount of a token with unknown decimals is shown as its raw integer in base units (the `base units of` branch of `StepCall.amount`, which does not call `Amounts.format`); that integer reads back up to the first space (`read_suffixedDecimal 0`, `Amounts.lean`), and the branch is pinned to its Kotlin source there.
 - Exemptions and `Default`s beyond the tables above. Each new one needs its own stated reason and its own review.
 
 ### Status
