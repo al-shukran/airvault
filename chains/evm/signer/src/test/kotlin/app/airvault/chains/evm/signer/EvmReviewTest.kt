@@ -1338,10 +1338,10 @@ class EvmReviewTest {
 
         val checks = review.checkLabels().toSet()
         for (command in listOf("0x12345678", "0xac9650d8")) {
-            val tick = "I understand Lensly cannot read router call $command in this multicall."
+            val tick = "I understand Lensly cannot read router call $command."
             val unread = review.warnings.single { it.code == "evm.steps" && it.acknowledge == tick }
             assertEquals(Danger.CAUTION, unread.level)
-            assertEquals("Lensly cannot read router call $command in this multicall. Its raw input is under Details.", unread.message)
+            assertEquals("Lensly cannot read router call $command. Its raw input is under Details.", unread.message)
             // Every other check is ticked, and the review still cannot be signed.
             assertNull(Approval.of(review, checks - assertNotNull(unread.acknowledge), "wallet", 0, ByteArray(0)))
         }

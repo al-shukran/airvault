@@ -792,7 +792,7 @@ class SwapRouterStepsTest {
         assertTrue(steps.lines.last().startsWith("Unknown router call 0x12345678"), steps.lines.last())
         assertEquals(listOf("Lensly cannot read router call 0x12345678 in this multicall. Its raw input is under Details."), steps.warnings)
         // The review gives the unread call its own check, which the owner ticks before signing (#2079).
-        assertEquals(listOf("router call 0x12345678 in this multicall"), steps.unreadCommands)
+        assertEquals(listOf("router call 0x12345678"), steps.unreadCommands)
         assertTrue(steps.leavesInRouter)
     }
 

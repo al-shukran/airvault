@@ -512,8 +512,8 @@ structure RawLine where
   fn : String
   stmts : List Stmt
 
-/-- The phrase the check of an unread router call names, as `unknown` and `unreadable` write it (`router call $selector in this multicall`). -/
-def checkPhrase (selector : String) : String := "router call " ++ selector ++ " in this multicall"
+/-- The phrase the check of an unread router call names, as `unknown` and `unreadable` write it (`router call $selector`). -/
+def checkPhrase (selector : String) : String := "router call " ++ selector
 
 /-- The unread calls the line names, when it is called with `selector`. -/
 def RawLine.checks (l : RawLine) (selector : String) : List String := l.stmts.flatMap fun | .check => [checkPhrase selector] | _ => []
@@ -1012,7 +1012,7 @@ def Stmt.kotlin : Stmt → String
   | .text words => s!"text(\"{words}\")"
   | .raw => "shown(item, Display.Hex)"
   | .warning words => s!"warning(\"{words}\")"
-  | .check => "unreadCommand(\"router call $selector in this multicall\")"
+  | .check => "unreadCommand(\"router call $selector\")"
 
 /-- The whole of a raw line's function: its statements, each one a line. -/
 def RawLine.kotlin (l : RawLine) : String :=
