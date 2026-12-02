@@ -13,7 +13,8 @@ choice equal to the settlement's own:
 - `the_signature_is_the_settlements` and `the_deployment_is_the_approved_one`: the signature, the arguments the describer reads the
   UID and the flag from, and the approved address.
 - `the_selector_is_the_settlements`: the selector `setPreSignature` is called with is the first four bytes of the Keccak-256 hash of
-  its signature, checked by the kernel; the Kotlin constant `SELECTOR` is pinned to the same value.
+  its signature, checked by the kernel; the Kotlin constant `SELECTOR` is pinned to the same value, and so is the guard of `describe`
+  that compares the call's selector with it (#2448).
 
 `spec` is a model of the settlement, written from its source at the commit FS-660 pins: cowprotocol/contracts
 ea0c36591b6da73b9ba4e2e2107897080c7f9b68, `src/contracts/mixins/GPv2Signing.sol` (`setPreSignature`) and
@@ -21,7 +22,7 @@ ea0c36591b6da73b9ba4e2e2107897080c7f9b68, `src/contracts/mixins/GPv2Signing.sol`
 each entry cites the lines it models.
 
 `model` is the describer, transcribed. The last command of this file renders the Kotlin of every transcribed piece from `model`
-(the constants, the reads of the UID and the flag, the owner check, the line, and the byte ranges of the UID's parts) and fails
+(the constants, the guard of `describe`, the reads of the UID and the flag, the owner check, the line, and the byte ranges of the UID's parts) and fails
 unless the Kotlin source contains each piece exactly once outside comments, inside the declaration it transcribes (`pinCheck`,
 #2328), so a change on either side fails the check. Every argument index and byte bound in the pinned Kotlin is rendered from
 `model`; the text around it is copied.
@@ -406,6 +407,11 @@ def display : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/re
 def describeHead : String := "    fun describe(call: StepCall, selector: String, signature: String): CallSteps? {"
 def orderTextHead : String := "    internal fun orderText(call: StepCall, uid: ByteArray): String {"
 
+/-- The guard of `describe`: it reads only a call to the approved settlement on mainnet with the selector and the signature of
+`setPreSignature`, so the selector the proofs above cover is the one it checks (#2448). -/
+def guardText : String :=
+  "        if (call.chainId != MAINNET || call.contract != SETTLEMENT || selector != SELECTOR || signature != SIGNATURE) return null\n"
+
 /-- Each file, the declaration each piece must lie in (`none`: the piece's own first line), and the Kotlin rendered from the model
 that it must contain. -/
 def transcribed : List (String × Option String × String) :=
@@ -417,6 +423,7 @@ def transcribed : List (String × Option String × String) :=
    (kt, none, s!"    private const val OWNER_BYTES = {ownerBytes}"),
    (kt, none, s!"    private const val UID_BYTES = {uidBytes}"),
    (kt, some describeHead,
+     guardText ++
      s!"        val uid = call.arg({uidArg})\n" ++
      "        val bytes = uid.peekBytes()\n" ++
      "        if (bytes.size != UID_BYTES) return CallSteps(Step.Unread(listOf(UNREADABLE_CALL)))\n" ++

@@ -8,7 +8,26 @@ dependencies. What a proof means here, and the specifications, are in
 | :--- | :--- |
 | `src/fee.rs` | The Bitcoin fee warnings of `BtcFeeThresholds.warnings`, the fee rate and fee share the review shows (`fee_rate_tenths`, `fee_share_tenths`), and the Kani proofs in `#[cfg(kani)] mod proofs`. |
 | `src/solana_fee.rs` | The Solana base fee, priority fee and max fee that `SolanaRequestReview` shows, and their Kani proofs. |
+| `lean/AbiText.lean` | The text of one call-data word (FS-656 L6) reads back to the signed word. |
+| `lean/Amounts.lean` | The amount text of a review row (FS-656 P2) reads back to the amount. |
+| `lean/BulkerSteps.lean` | The step the Compound V3 bulker describer chooses for each action (FS-660). |
 | `lean/Ceilings.lean` | The Lean 4 proof that `ceil_div` (`fee.rs`) and `lamports_rounded_up` (`solana_fee.rs`) are the exact ceilings and never wrap, for every input; the fee proofs replace them by that specification (FS-658). |
+| `lean/Coverage.lean` | The field coverage count of a review, one number per field (FS-656 P1). |
+| `lean/CowSteps.lean` | The step the CoW Protocol describer chooses for a pre-signature (FS-660). |
+| `lean/DateText.lean` | The date text of a typed-data review row and of a #660 step (FS-656 P2). |
+| `lean/Hex.lean` | The hex text of a review row (FS-656 P2). |
+| `lean/IslandAnswers.lean` | The Kotlin mapping of the step and router answers (FS-660). |
+| `lean/LabelledText.lean` | The note and EVM personal message texts (FS-656 P2) read back to the signed bytes. |
+| `lean/LockTime.lean` | The locktime text of a Bitcoin review row (FS-656 P2). |
+| `lean/Pin.lean` | The source pins (#2328): each Lean proof's transcription still occurs in the shipped source. |
+| `lean/ProtocolSteps.lean` | The effect the protocol describer chooses for each approved call (FS-660 property 2). |
+| `lean/QuotedText.lean` | The typed-data string text (FS-656 T9) reads back to the signed string. |
+| `lean/RowText.lean` | The Solana row text of a lookup-table account, a removed authority and instruction data (FS-656 P2). |
+| `lean/ScriptText.lean` | The Bitcoin script text (FS-656 L1) reads back to the signed script. |
+| `lean/SwapRouterSteps.lean` | The effect the SwapRouter02 describer chooses for each call (FS-660). |
+| `lean/Tables.lean` | The fixed texts of the review name the value they show (FS-656 P2). |
+| `lean/UniversalRouterSteps.lean` | The effect the Universal Router describer chooses for each command (FS-660). |
+| `lean/V4SwapSteps.lean` | The effect the V4 describer chooses for each action (FS-660 property 2). |
 | `src/solana_offchain.rs` | The signer rule of a Solana off-chain message (FS-656, I15): `offchain_signers`, which accepts a message only when this account is its first signer and no later one, the unit tests, and the Kani proofs in `#[cfg(kani)] mod proofs`. |
 | `src/transport.rs` | The acceptance rules of a sign request on Lensly and of a signature answering it on Lumio (FS-661), and their Kani proofs. |
 | `src/vault.rs` | The vault's wipe decision (FS-655): `before_password`, `after_wrong_try` and `next_failures`, and the Kani proofs in `#[cfg(kani)] mod proofs`. |
@@ -54,7 +73,7 @@ The harnesses prove the following. For the Bitcoin fee (`fee.rs`): the bits equa
 
 Each harness reports VERIFIED. The proofs run in two tiers:
 
-- The pull request gate (`scripts/ci/run-step.sh kani`, when a file under `islands/` changes) runs every harness except the ones listed in [`kani-nightly.txt`](kani-nightly.txt), in parallel.
+- The pull request gate (`scripts/ci/run-step.sh kani`, when a file under `islands/` other than `islands/lean/` or a Markdown file changes) runs every harness except the ones listed in [`kani-nightly.txt`](kani-nightly.txt), in parallel.
 - The nightly workflow (`nightly.yml`, job `kani`) runs every harness, the listed ones included, with `cargo kani --output-format=terse -j`.
 
 A harness goes in `kani-nightly.txt` when it takes longer than about 60 s on CI, one name per line, as `cargo kani list` prints it.
