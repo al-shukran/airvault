@@ -1137,6 +1137,42 @@ class UniversalRouterStepsTest {
     }
 
     /**
+     * #2482: the router reads a pool's output as the checked minus of an int256 (V3SwapRouter.sol b122a8d2 :97), so it never reads
+     * 2^255 or more, and an exact input reverts when it receives less than its minimum (:109). One whose minimum output is 2^255 or
+     * more is shown raw with its reason on each deployment, for a stated amount or CONTRACT_BALANCE, on a path of one pool or more; a
+     * minimum of 2^255 - 1 is still read, and so is an exact output whose maximum input is 2^255, which has no minimum.
+     */
+    @Test
+    fun aV3ExactInputWhoseMinimumNoPoolPaysOutIsShownRawWithItsReason() {
+        val largest = BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE)
+        (listOf(UR_V1_2, UR_V2) + UR_2_1).forEach { contract ->
+            listOf(WETH_TO_USDC, WETH_TO_USDC_TO_DAI).forEach { path ->
+                listOf(ONE_ETH to true, ALL_OF_BALANCE to false).forEach { (amount, payerIsUser) ->
+                    fun steps(minimum: BigInteger) = assertNotNull(
+                        stepsOfParts(contract, byteArrayOf(V3_SWAP), listOf(swapInput(contract, v3ExactInInput(path, OTHER, payerIsUser, amount, minimum)))),
+                        contract,
+                    )
+                    listOf(ALL_OF_BALANCE, largest).forEach { minimum ->
+                        val refused = steps(minimum)
+                        assertTrue(refused.lines.single().startsWith("Command 0x00 could not be read: raw input 0x"), "$contract: ${refused.lines}")
+                        assertEquals(
+                            listOf("Command 0x00 asks for more than a Uniswap v3 pool can ever pay out, so the router would revert. Its raw input is under Details."),
+                            refused.warnings,
+                            "$contract ${minimum.bitLength()}",
+                        )
+                    }
+                    val read = steps(ALL_OF_BALANCE.subtract(BigInteger.ONE)).lines.single()
+                    assertTrue(read.startsWith("Swap up to "), "$contract: $read")
+                }
+            }
+            val exactOut = assertNotNull(
+                stepsOfParts(contract, byteArrayOf(V3_SWAP_EXACT_OUT), listOf(swapInput(contract, v3ExactInInput(USDC_TO_WETH, OTHER, true, ONE_ETH, ALL_OF_BALANCE)))),
+            ).lines.single()
+            assertTrue(exactOut.startsWith("Swap up to "), "$contract: $exactOut")
+        }
+    }
+
+    /**
      * A TRANSFER of ETH sends its value as it is (Payments.sol b122a8d2 :24-26), CONTRACT_BALANCE among them, and the router never
      * holds 2^255 wei, so a value of 2^255 or more always reverts, allow-revert flag or not: it is shown raw with its reason on each
      * deployment. A token's CONTRACT_BALANCE and a smaller amount of ETH are still read.

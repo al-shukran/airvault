@@ -23,11 +23,12 @@ selector:
   with it instead of the WETH.
 - `the_fee_gate_is_the_routers` and `the_deployment_is_the_approved_one`: the describer reads a fee exactly when the router accepts its
   bips, for every bips value (#2435), and the address and chain the describer reads.
-- `the_swap_is_refused_where_the_router_always_reverts` (#2469, #2478): a swap through one pool or a path of one pool or more is
-  shown as raw input with its reason, on its own and inside a multicall, exactly when the router reverts on it in every state of the
-  chain the factory allows, whatever it holds and whatever its input pool asks: a route that names the zero address or a hop from a
-  token to itself, whose pool cannot exist; an amount of 2^255 or more; or an exact output of 0 or with a maximum input of 0. An exact
-  input of 0 swaps the router's balance, so it is read.
+- `the_swap_is_refused_where_the_router_always_reverts` (#2469, #2478, #2482): a swap through one pool or a path of one pool or more
+  is shown as raw input with its reason, on its own and inside a multicall, exactly when the router reverts on it in every state of
+  the chain the factory allows, whatever it holds, whatever its input pool asks and whatever its last pool pays out: a route that
+  names the zero address or a hop from a token to itself, whose pool cannot exist; an amount of 2^255 or more; an exact output of 0
+  or with a maximum input of 0; or an exact input with a minimum output of 2^255 or more, which no pool pays out. An exact input of 0
+  swaps the router's balance, so it is read.
 
 `spec` is a model of the router, written from its source at the commits FS-660 pins: Uniswap/swap-router-contracts v1.3.0
 c696aada49b33c8e764e6f0bd0a0a56bd8aa455f (`contracts/interfaces/IV3SwapRouter.sol`, `contracts/V3SwapRouter.sol`,
@@ -371,18 +372,36 @@ input pool of its path asked, :69). -/
 def specCallbackReverts (exactIn : Bool) (limit ask : Nat) : Bool :=
   ask == 0 || (!exactIn && decide (ask > limit))
 
+/-- The first output SwapRouter02 never receives from a Uniswap v3 pool, 2^255 (#2482). The router reads an exact input's output as
+`uint256(-(zeroForOne ? amount1 : amount0))` (:102; Solidity 0.7.6, so the minus is unchecked) of the `int256` delta the pool's
+`swap` returns, which for an exact input is the pool's `amountCalculated` (Uniswap/v3-core v1.0.0 `contracts/UniswapV3Pool.sol`
+:767-769): it starts at 0 and subtracts each step's output (:675), and it stays above -2^213, so the output is below 2^213. Each step's
+output is `SqrtPriceMath.getAmount1Delta(…, false)`, `FullMath.mulDiv(liquidity, sqrtRatioBX96 - sqrtRatioAX96, Q96)`, below
+2^128 · 2^160 / 2^96 = 2^192, or `getAmount0Delta(…, false)`, at most `(liquidity << 96) / sqrtRatioAX96`, below 2^224 / 2^32 = 2^192
+(`contracts/libraries/SqrtPriceMath.sol` :172, :193; `liquidity` is a `uint128`, and every price lies between `TickMath.MIN_SQRT_RATIO`,
+4295128739 > 2^32, and `MAX_SQRT_RATIO` < 2^160). Each step of the loop (:641) that does not end it reaches the next tick's price and
+moves the tick strictly in the swap's direction (:725), within `MIN_TICK` - 1 to `MAX_TICK` (±887272), so a swap has fewer than 2^21
+steps. This bound is a paper argument, TRUSTED with this model; it is far above any pool's real output. -/
+def specPoolPayLimit : Nat := 2 ^ 255
+
+/-- Whether the router's minimum check reverts when the last pool of an exact input pays out `out` and its minimum output is `limit`:
+`require(amountOut >= params.amountOutMinimum, 'Too little received')` (`exactInputSingle` :128, `exactInput` :167, whose `amountOut`
+is the last pool's output, :147-163). An exact output has no such check. -/
+def specTooLittleReceived (exactIn : Bool) (limit out : Nat) : Bool := exactIn && decide (out < limit)
+
 /-- Whether a swap of `amount` with limit `limit` along the path `tokenIn`, `hops` reverts when the pools that hold code are `pools`,
-the router holds `balance` of the path's first token, and the input pool asks it to pay `ask`: the router casts the swapped amount
+the router holds `balance` of the path's first token, the input pool asks it to pay `ask`, and the last pool pays out `out`: the
+router casts the swapped amount
 (`specSwapped`) with v3-core `SafeCast.toInt256` (exact input `amountIn.toInt256()`, :95; exact output `-amountOut.toInt256()`, :189),
 which reverts unless `y < 2**255` (Uniswap/v3-core v1.0.0 `contracts/libraries/SafeCast.sol` :24-27), or the pool reverts on an
 amount of 0 (`UniswapV3Pool.sol` :603, `require(amountSpecified != 0, 'AS')`; the minus of an exact output keeps 0 at 0), or a call to
 a pool reverts (`specPoolCallsRevert`), or the payment reverts (`specCallbackReverts`); the pool calls the callback on every swap
-(`UniswapV3Pool.sol` :776 and :782). Not modelled: the price limit of a swap through one pool, as Lensly reads only a limit of 0 and
-shows any other call raw, and the minimum output of an exact input. -/
+(`UniswapV3Pool.sol` :776 and :782), or an exact input receives less than its minimum (`specTooLittleReceived`, #2482). Not modelled:
+the price limit of a swap through one pool, as Lensly reads only a limit of 0 and shows any other call raw. -/
 def specSwapReverts (exactIn : Bool) (pools : Nat → Nat → Nat → Bool) (tokenIn : Nat) (hops : List (Nat × Nat))
-    (amount limit balance ask : Nat) : Bool :=
+    (amount limit balance ask out : Nat) : Bool :=
   !decide (specSwapped exactIn amount balance < 2 ^ 255) || specSwapped exactIn amount balance == 0 ||
-    specPoolCallsRevert pools tokenIn hops || specCallbackReverts exactIn limit ask
+    specPoolCallsRevert pools tokenIn hops || specCallbackReverts exactIn limit ask || specTooLittleReceived exactIn limit out
 
 /-! ## The describer: SwapRouterSteps.kt -/
 
@@ -486,16 +505,18 @@ def int256Bits : Nat := 255
 
 /-- An arm of `reverts`' `when`, in order: a route that names `NATIVE_COIN`, the zero address, at any token (#2469); a route with a
 hop from a token to itself (#2478); an amount of `INT256_LIMIT` or more; an exact output of 0 (#2478); an exact output whose maximum
-input is 0 (#2478). An exact input of 0 is not one: it swaps the router's balance. -/
+input is 0 (#2478); an exact input whose minimum output is `INT256_LIMIT` or more (#2482). An exact input of 0 is not one: it swaps
+the router's balance. -/
 inductive V3Guard where
   | zeroAddress
   | sameToken
   | int256
   | zeroOutput
   | noMaximum
+  | unpayable
 
 /-- The arms of `reverts`' `when`, in order (`revertsText` renders them). -/
-def v3Guards : List V3Guard := [.zeroAddress, .sameToken, .int256, .zeroOutput, .noMaximum]
+def v3Guards : List V3Guard := [.zeroAddress, .sameToken, .int256, .zeroOutput, .noMaximum, .unpayable]
 
 /-- Whether an arm applies to a swap whose route's tokens are `tokens`, of `amount` with limit `limit`. -/
 def V3Guard.applies (exactIn : Bool) (tokens : List Nat) (amount limit : Nat) : V3Guard → Bool
@@ -504,6 +525,7 @@ def V3Guard.applies (exactIn : Bool) (tokens : List Nat) (amount limit : Nat) : 
   | .int256 => decide (amount ≥ 2 ^ int256Bits)
   | .zeroOutput => !exactIn && amount == 0
   | .noMaximum => !exactIn && limit == 0
+  | .unpayable => exactIn && decide (limit ≥ 2 ^ int256Bits)
 
 /-- `singlePool`'s and `multiHop`'s refusal, `reverts(...)?.let { return it }`: whether any arm of its `when` applies. -/
 def swapRefused (exactIn : Bool) (tokens : List Nat) (amount limit : Nat) : Bool :=
@@ -520,6 +542,8 @@ def V3Guard.reason : V3Guard → String × String
       "SwapRouter02 cannot swap more than a Uniswap v3 pool can take, so this call would revert. Its raw input is under Details.")
   | .zeroOutput => ("ZERO_AMOUNT", "SwapRouter02 cannot swap an amount of 0, so this call would revert. Its raw input is under Details.")
   | .noMaximum => ("ZERO_MAXIMUM", "This call sets a maximum input of 0, so SwapRouter02 would revert. Its raw input is under Details.")
+  | .unpayable => ("UNPAYABLE_MINIMUM",
+      "This call asks for more than a Uniswap v3 pool can ever pay out, so SwapRouter02 would revert. Its raw input is under Details.")
 
 /-- The helper each `CALLS` entry calls. -/
 inductive Helper where
@@ -1181,6 +1205,7 @@ def V3Guard.kotlin : V3Guard → String
   | .int256 => "amount.peekWord() >= INT256_LIMIT"
   | .zeroOutput => "!exactIn && amount.peekWord().signum() == 0"
   | .noMaximum => "!exactIn && limit.peekWord().signum() == 0"
+  | .unpayable => "exactIn && limit.peekWord() >= INT256_LIMIT"
 
 /-- The whole of `reverts`, rendered from the arms in order, each with the constant it refuses with. -/
 def revertsText : String :=
@@ -1621,16 +1646,17 @@ theorem the_path_is_refused_where_its_pools_cannot_exist :
       exact absurd this (by decide)
     · rfl
 
-/-- A swap through a path is refused exactly when the router reverts on it in every state the factory allows, whatever it holds and
-whatever its input pool asks. -/
+/-- A swap through a path is refused exactly when the router reverts on it in every state the factory allows, whatever it holds,
+whatever its input pool asks and whatever its last pool pays out. -/
 theorem the_path_swap_is_refused_where_the_router_always_reverts :
     ∀ exactIn tokenIn hops amount limit, hops ≠ [] →
       (swapRefused exactIn (v3RouteTokens tokenIn hops) amount limit = true ↔
-        ∀ pools balance ask, specFactoryRule pools → specSwapReverts exactIn pools tokenIn hops amount limit balance ask = true) := by
+        ∀ pools balance ask out, specFactoryRule pools → out < specPoolPayLimit →
+          specSwapReverts exactIn pools tokenIn hops amount limit balance ask out = true) := by
   intro exactIn tokenIn hops amount limit hne
   by_cases hz : noPool (v3RouteTokens tokenIn hops) = true
   · constructor
-    · intro _ pools balance ask hf
+    · intro _ pools balance ask out hf _
       have hp := the_poolless_hop_reverts pools hf tokenIn hops hne hz
       simp [specSwapReverts, hp]
     · intro _
@@ -1642,28 +1668,29 @@ theorem the_path_swap_is_refused_where_the_router_always_reverts :
     simp only [noPool, Bool.or_eq_false_iff] at hz'
     obtain ⟨hz0, hzs⟩ := hz'
     have hv : swapRefused exactIn (v3RouteTokens tokenIn hops) amount limit =
-        (!decide (amount < 2 ^ 255) || (!exactIn && (amount == 0 || limit == 0))) := by
+        (!decide (amount < 2 ^ 255) || (!exactIn && (amount == 0 || limit == 0)) || (exactIn && decide (limit ≥ 2 ^ 255))) := by
       simp only [swapRefused, v3Guards, List.any_cons, List.any_nil, V3Guard.applies, int256Bits, hz0, hzs]
       rw [Bool.eq_iff_iff]
       cases exactIn <;> simp <;> omega
     rw [hv]
     constructor
-    · intro hr pools balance ask _
+    · intro hr pools balance ask out _ ho
+      unfold specPoolPayLimit at ho
       cases exactIn
-      · simp only [specSwapReverts, specSwapped, specCallbackReverts]
+      · simp only [specSwapReverts, specSwapped, specCallbackReverts, specTooLittleReceived]
         simp at hr ⊢
         omega
-      · have ha : amount ≠ 0 := by simp at hr; omega
-        simp only [specSwapReverts, specSwapped, specCallbackReverts]
-        simp [ha] at hr ⊢
-        omega
+      · simp only [specSwapReverts, specSwapped, specCallbackReverts, specTooLittleReceived]
+        by_cases ha : amount = 0
+        · simp [ha] at hr ⊢; omega
+        · simp [ha] at hr ⊢; omega
     · intro hall
-      have := hall factoryPools 1 1 factoryPools_rule
-      simp only [specSwapReverts, specSwapped, hp, specCallbackReverts] at this
+      have := hall factoryPools 1 1 (2 ^ 255 - 1) factoryPools_rule (by unfold specPoolPayLimit; omega)
+      simp only [specSwapReverts, specSwapped, hp, specCallbackReverts, specTooLittleReceived] at this
       cases exactIn
       · simp at this ⊢; omega
       · by_cases ha : amount = 0
-        · simp [ha] at this
+        · simp [ha] at this ⊢; omega
         · simp [ha] at this ⊢; omega
 
 /-- A swap through one pool reads the same values as the path of `specSingleRoute`: its route's tokens are the path's, in either order,
@@ -1684,19 +1711,22 @@ theorem the_single_route_is_refused_as_its_path :
 /-- A SwapRouter02 swap is refused exactly when the router always reverts on it: for every swap through a path of one pool or more
 (`exactInput`, `exactOutput`), of every amount with every limit, and for every swap through one pool (`exactInputSingle`,
 `exactOutputSingle`, whatever its struct holds), the describer refuses it, with its reason, if and only if the router reverts in every
-state of the chain the factory allows, for every balance of its first token the router may hold and every payment its input pool may
-ask. That is a route that names the zero address (#2469) or a hop from a token to itself (#2478), whose pool cannot exist; an amount
-of 2^255 or more, which the router cannot cast to int256; and an exact output of 0, which the pool refuses, or whose maximum input
-is 0, below any payment a pool asks (#2478). An exact input of 0 swaps the router's balance, so it is read. The values the guards
-read are the struct's `tokenIn` and `tokenOut`, and its amount and limit, by the router's names for each kind of swap. -/
+state of the chain the factory allows, for every balance of its first token the router may hold, every payment its input pool may
+ask and every output its last pool may pay out (`specPoolPayLimit`). That is a route that names the zero address (#2469) or a hop
+from a token to itself (#2478), whose pool cannot exist; an amount of 2^255 or more, which the router cannot cast to int256; an exact
+output of 0, which the pool refuses, or whose maximum input is 0, below any payment a pool asks (#2478); and an exact input whose
+minimum output is 2^255 or more, which no pool pays out (#2482). An exact input of 0 swaps the router's balance, so it is read. The
+values the guards read are the struct's `tokenIn` and `tokenOut`, and its amount and limit, by the router's names for each kind of
+swap. -/
 theorem the_swap_is_refused_where_the_router_always_reverts :
     (∀ exactIn tokenIn hops amount limit, hops ≠ [] →
       (swapRefused exactIn (v3RouteTokens tokenIn hops) amount limit = true ↔
-        ∀ pools balance ask, specFactoryRule pools → specSwapReverts exactIn pools tokenIn hops amount limit balance ask = true)) ∧
+        ∀ pools balance ask out, specFactoryRule pools → out < specPoolPayLimit →
+          specSwapReverts exactIn pools tokenIn hops amount limit balance ask out = true)) ∧
     (∀ exactIn (p : Nat → Nat), swapRefused exactIn (singleTokens.map p) (p singleAmount) (p singleLimit) = true ↔
-      ∀ pools balance ask, specFactoryRule pools →
+      ∀ pools balance ask out, specFactoryRule pools → out < specPoolPayLimit →
         specSwapReverts exactIn pools (specSingleRoute exactIn p).1 (specSingleRoute exactIn p).2
-          (p (specSingleAmountAt exactIn).1) (p (specSingleAmountAt exactIn).2) balance ask = true) ∧
+          (p (specSingleAmountAt exactIn).1) (p (specSingleAmountAt exactIn).2) balance ask out = true) ∧
     singleTokens = [specSingleAt "tokenIn", specSingleAt "tokenOut"] ∧
     (∀ exactIn, singleAmount = (specSingleAmountAt exactIn).1 ∧ singleLimit = (specSingleAmountAt exactIn).2 ∧
       multiAmount = (specPathAmountAt exactIn).1 ∧ multiLimit = (specPathAmountAt exactIn).2) := by
