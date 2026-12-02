@@ -310,8 +310,11 @@ def rawLine : List Stmt :=
   [.text "Unknown bulker action " "Bulker action ", .word, .text ": raw input " " could not be read: raw input ", .raw,
    .warning "Lensly cannot read bulker action " ". Its raw input is under Details.", .check]
 
+/-- The phrase the check of an unread action names, for the action labelled `label` (`unreadCommand("bulker action $label in this call")`). -/
+def checkPhrase (label : String) : String := "bulker action " ++ label ++ " in this call"
+
 /-- The unread actions the line names, for the action labelled `label`. -/
-def checks (label : String) : List String := rawLine.flatMap fun | .check => [label] | _ => []
+def checks (label : String) : List String := rawLine.flatMap fun | .check => [checkPhrase label] | _ => []
 
 /-- `actionLabel`: the name in an action word, or 0x and its hex (`hex` is `peekHex`) when it is not a name. -/
 def actionLabel (hex : List Nat → String) (word : List Nat) : String :=
@@ -465,7 +468,7 @@ theorem agree_isSome {m : Option Model} {s : Option Spec} (h : agree m s = true)
 action for its own check, and every other action shows the step its data reads as. -/
 theorem every_action_lensly_cannot_read_has_its_check (hex : List Nat → String) (word : List Nat) (described : Option Step) :
     if isRead word described then some (actionStep hex word described) = described
-    else actionStep hex word described = .line [actionLabel hex word] := by
+    else actionStep hex word described = .line [checkPhrase (actionLabel hex word)] := by
   have hs : (actionFor word).isSome = ((actionName word).bind fun name => spec (String.ofList (name.map Char.ofNat))).isSome := by
     unfold actionFor
     cases actionName word with
@@ -488,7 +491,7 @@ read for its own check. `lean/SwapRouterSteps.lean` proves that no approval exis
 theorem every_unread_action_is_named_for_its_check (hex : List Nat → String) (actions : List (List Nat × Option Step)) :
     stepOfActions (actions.map fun (word, described) => actionStep hex word described) = .unread ∨
       ∀ a ∈ actions, isRead a.1 a.2 = false →
-        actionLabel hex a.1 ∈ unreadCommands (stepOfActions (actions.map fun (word, described) => actionStep hex word described)) := by
+        checkPhrase (actionLabel hex a.1) ∈ unreadCommands (stepOfActions (actions.map fun (word, described) => actionStep hex word described)) := by
   cases hf : (actions.map fun (word, described) => actionStep hex word described).find? fun | .unread => true | _ => false with
   | some s =>
     have := List.find?_some hf
@@ -502,7 +505,7 @@ theorem every_unread_action_is_named_for_its_check (hex : List Nat → String) (
     have hstep := every_action_lensly_cannot_read_has_its_check hex a.1 a.2
     simp only [hr] at hstep
     simp only [stepOfActions, hf, Option.getD_none, unreadCommands, List.mem_flatMap]
-    refine ⟨.line [actionLabel hex a.1], mem_leaves (List.mem_map.2 ⟨a, ha, rfl⟩) ?_, by simp⟩
+    refine ⟨.line [checkPhrase (actionLabel hex a.1)], mem_leaves (List.mem_map.2 ⟨a, ha, rfl⟩) ?_, by simp⟩
     show _ ∈ leavesOf (actionStep hex a.1 a.2)
     rw [show actionStep hex a.1 a.2 = _ from hstep]
     simp [leavesOf]
@@ -663,7 +666,7 @@ def Stmt.kotlin : Stmt → String
   | .word => "shown(name, Display.BulkerAction)"
   | .raw => "shown(item, Display.Hex)"
   | .warning before after => s!"warning(\"{before}$" ++ "{actionLabel(name.peekHex())}" ++ s!"{after}\")"
-  | .check => "unreadCommand(actionLabel(name.peekHex()))"
+  | .check => "unreadCommand(\"bulker action ${actionLabel(name.peekHex())} in this call\")"
 
 /-- The whole of `actionStep`. -/
 def actionStepText : String :=

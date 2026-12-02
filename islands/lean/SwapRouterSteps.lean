@@ -512,8 +512,11 @@ structure RawLine where
   fn : String
   stmts : List Stmt
 
+/-- The phrase the check of an unread router call names, as `unknown` and `unreadable` write it (`router call $selector in this multicall`). -/
+def checkPhrase (selector : String) : String := "router call " ++ selector ++ " in this multicall"
+
 /-- The unread calls the line names, when it is called with `selector`. -/
-def RawLine.checks (l : RawLine) (selector : String) : List String := l.stmts.flatMap fun | .check => [selector] | _ => []
+def RawLine.checks (l : RawLine) (selector : String) : List String := l.stmts.flatMap fun | .check => [checkPhrase selector] | _ => []
 
 def RawLine.step (l : RawLine) (selector : String) : Step := .line (l.checks selector)
 
@@ -610,7 +613,7 @@ theorem agree_isSome {m : Option Model} {s : Option Spec} (h : agree m s = true)
 read) shows a line that names the call for its own check, and every other call shows the step its arguments read as. -/
 theorem every_call_lensly_cannot_read_has_its_check (hex : List Nat → String) (input : List Nat) (described : Option Step) :
     if isRead input described then some (callStep hex input described) = described
-    else callStep hex input described = .line [label hex input] := by
+    else callStep hex input described = .line [checkPhrase (label hex input)] := by
   have hs := agree_isSome (every_call_in_a_multicall_chooses_the_routers_effect (selectorOfCall input))
   by_cases hl : input.length < selectorBytes
   · have : ¬ selectorBytes ≤ input.length := by omega
@@ -645,11 +648,11 @@ structure Warning where
   stops : Bool
   acknowledge : Option String
 
-/-- `ACK_WHITELIST`, and `unreadCommandAck` up to the call's name and after it. -/
+/-- `ACK_WHITELIST`, and `unreadCommandAck` up to the check's phrase and after it. -/
 def ackWhitelist : String := "I have read what this call is approved to do."
-def ackBefore : String := "I understand Lensly cannot read command "
-def ackAfter : String := " in this router call."
-def unreadAck (command : String) : String := ackBefore ++ command ++ ackAfter
+def ackBefore : String := "I understand Lensly cannot read "
+def ackAfter : String := "."
+def unreadAck (phrase : String) : String := ackBefore ++ phrase ++ ackAfter
 
 /-- The steps the review holds for a call (`ShownSteps.of`): the describer's, when the island accepts them (`accepted`), or none, when the
 call is UNREADABLE, whose one line names no unread call. -/
@@ -685,19 +688,19 @@ theorem no_approval_without_the_check_of_every_unread_call (hex : List Nat → S
     (accepted : Bool) (before others after : List Warning) (ticked : List String)
     (h : approved (before ++ approvedWarnings accepted others
       (shownUnread accepted (.batch (calls.map fun (input, described) => callStep hex input described))) ++ after) ticked = true) :
-    (accepted = true → ∀ c ∈ calls, isRead c.1 c.2 = false → unreadAck (label hex c.1) ∈ ticked) ∧
+    (accepted = true → ∀ c ∈ calls, isRead c.1 c.2 = false → unreadAck (checkPhrase (label hex c.1)) ∈ ticked) ∧
       (accepted = false → ackWhitelist ∈ ticked) := by
   constructor
   · rintro rfl c hc hr
     have hstep := every_call_lensly_cannot_read_has_its_check hex c.1 c.2
     simp only [hr] at hstep
-    refine ticked_of_approved h (w := ⟨false, some (unreadAck (label hex c.1))⟩) ?_ rfl
-    have hleaf : Step.line [label hex c.1] ∈ leavesOf (.batch (calls.map fun (input, described) => callStep hex input described)) := by
+    refine ticked_of_approved h (w := ⟨false, some (unreadAck (checkPhrase (label hex c.1)))⟩) ?_ rfl
+    have hleaf : Step.line [checkPhrase (label hex c.1)] ∈ leavesOf (.batch (calls.map fun (input, described) => callStep hex input described)) := by
       refine mem_leaves (List.mem_map.2 ⟨c, hc, rfl⟩) ?_
       show _ ∈ leavesOf (callStep hex c.1 c.2)
       rw [show callStep hex c.1 c.2 = _ from hstep]
       simp [leavesOf]
-    have hu : label hex c.1 ∈ shownUnread true (.batch (calls.map fun (input, described) => callStep hex input described)) := by
+    have hu : checkPhrase (label hex c.1) ∈ shownUnread true (.batch (calls.map fun (input, described) => callStep hex input described)) := by
       simp only [shownUnread, unreadCommands, ite_true, List.mem_flatMap]
       exact ⟨_, hleaf, by simp⟩
     simp only [approvedWarnings, List.mem_append, List.mem_map]
@@ -1009,7 +1012,7 @@ def Stmt.kotlin : Stmt → String
   | .text words => s!"text(\"{words}\")"
   | .raw => "shown(item, Display.Hex)"
   | .warning words => s!"warning(\"{words}\")"
-  | .check => "unreadCommand(selector)"
+  | .check => "unreadCommand(\"router call $selector in this multicall\")"
 
 /-- The whole of a raw line's function: its statements, each one a line. -/
 def RawLine.kotlin (l : RawLine) : String :=

@@ -1338,9 +1338,10 @@ class EvmReviewTest {
 
         val checks = review.checkLabels().toSet()
         for (command in listOf("0x12345678", "0xac9650d8")) {
-            val unread = review.warnings.single { it.code == "evm.steps" && it.message.startsWith("Lensly cannot read command $command") }
+            val tick = "I understand Lensly cannot read router call $command in this multicall."
+            val unread = review.warnings.single { it.code == "evm.steps" && it.acknowledge == tick }
             assertEquals(Danger.CAUTION, unread.level)
-            assertEquals("I understand Lensly cannot read command $command in this router call.", unread.acknowledge)
+            assertEquals("Lensly cannot read router call $command in this multicall. Its raw input is under Details.", unread.message)
             // Every other check is ticked, and the review still cannot be signed.
             assertNull(Approval.of(review, checks - assertNotNull(unread.acknowledge), "wallet", 0, ByteArray(0)))
         }
@@ -1370,9 +1371,11 @@ class EvmReviewTest {
 
         val review = reviewOf(txParsed(Keys.toChecksumAddress(COMPOUND_BULKER), calldata), builder(REGISTRY.withWhitelist(listOf(entry))))
 
-        val unread = review.warnings.single { it.code == "evm.steps" && it.message.startsWith("Lensly cannot read command ACTION_CLAIM_REWARD") }
+        val tick = "I understand Lensly cannot read bulker action ACTION_CLAIM_REWARD in this call."
+        val unread = review.warnings.single { it.code == "evm.steps" && it.acknowledge == tick }
         assertEquals(Danger.CAUTION, unread.level)
-        assertEquals("I understand Lensly cannot read command ACTION_CLAIM_REWARD in this router call.", unread.acknowledge)
+        assertEquals("Lensly cannot read bulker action ACTION_CLAIM_REWARD in this call. Its raw input is under Details.", unread.message)
+        assertEquals(tick, unread.acknowledge)
         assertNull(Approval.of(review, emptySet(), "wallet", 0, ByteArray(0)))
         assertNotNull(Approval.of(review, setOf(assertNotNull(unread.acknowledge)), "wallet", 0, ByteArray(0)))
     }
