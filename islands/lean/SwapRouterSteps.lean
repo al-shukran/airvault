@@ -18,10 +18,11 @@ selector:
 - `every_call_lensly_cannot_read_has_its_check`: every call inside a multicall that Lensly cannot read, whatever its bytes, shows a line
   that names the call for its own check; `no_approval_without_the_check_of_every_unread_call`: no approval of the review exists until
   the owner ticked each of those checks, or, when the island refuses the steps, the check that Lensly cannot read the call (#2425).
-- `the_line_says_what_pays_the_swap` and `the_line_names_eth_only_where_it_can_pay`: an exact input of all the router holds names the
-  router's ETH exactly where `pay()` may pay the pool with it instead of the WETH (#2426).
-- `the_fee_bound_is_the_routers` and `the_deployment_is_the_approved_one`: the fee bips the router accepts, and the address and
-  chain the describer reads.
+- `the_line_says_what_pays_the_swap` and `the_line_names_eth_only_where_it_can_pay`: the line of a swap, an exact input of all the
+  router holds (#2426) or of a stated amount, or an exact output (#2441), names the router's ETH exactly where `pay()` may pay the pool
+  with it instead of the WETH.
+- `the_fee_gate_is_the_routers` and `the_deployment_is_the_approved_one`: the describer reads a fee exactly when the router accepts its
+  bips, for every bips value (#2435), and the address and chain the describer reads.
 
 `spec` is a model of the router, written from its source at the commits FS-660 pins: Uniswap/swap-router-contracts v1.3.0
 c696aada49b33c8e764e6f0bd0a0a56bd8aa455f (`contracts/interfaces/IV3SwapRouter.sol`, `contracts/V3SwapRouter.sol`,
@@ -33,7 +34,7 @@ TRUSTED as that model (FS-660 Trusted Base): each entry cites the lines it model
 
 `model` is the describer, transcribed. The `#eval`s of this file render the Kotlin of every transcribed piece from `model`
 (the `CALLS` map, the multicall arms, `callStep` and the lines of an unread call, each helper, the selector and layout constants, each
-effect constructor, the way a check goes to the approval, and the payer of a swap of all the WETH) and fail unless the Kotlin source
+effect constructor, the way a check goes to the approval, and what pays a swap) and fail unless the Kotlin source
 contains each piece exactly once outside comments, inside the declaration it transcribes (`pinCheck`, #2328), so a
 change on either side fails the check. Every index into the decoded values in the pinned Kotlin is rendered from `model`; the text
 around it is copied.
@@ -295,7 +296,7 @@ itself, Multicall.sol :14); Lensly reads none, since no real transaction has one
 def specInner (sel : Nat) : Option Spec := (spec sel).filter (·.kind != "multicall")
 
 /-- PeripheryPaymentsWithFee.sol :23 and :44: `require(feeBips > 0 && feeBips <= 100)`. -/
-def specMaxFeeBips : Nat := 100
+def specFeeAccepted (bips : Nat) : Bool := decide (bips > 0) && decide (bips ≤ 100)
 
 /-- The approved deployment: SwapRouter02 on Ethereum (chain 1) (FS-660 Trusted Base). -/
 def specDeployment : Nat × String := (1, "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45")
@@ -551,8 +552,32 @@ arguments read. -/
 def isRead (input : List Nat) (described : Option Step) : Bool :=
   decide (selectorBytes ≤ input.length) && (specInner (selectorOfCall input)).isSome && described.isSome
 
-/-- `fee`: the largest bips it reads (`MAX_FEE_BIPS`); it reads none of 0 or less. -/
-def maxFeeBips : Nat := 100
+/-- A comparison, as the Kotlin writes it. -/
+inductive Cmp where
+  | gt
+  | ge
+  | lt
+  | le
+
+def Cmp.holds : Cmp → Nat → Nat → Bool
+  | .gt, a, b => decide (a > b)
+  | .ge, a, b => decide (a ≥ b)
+  | .lt, a, b => decide (a < b)
+  | .le, a, b => decide (a ≤ b)
+
+/-- `BigInteger.signum` of a decoded word, which is not negative. -/
+def signum (bips : Nat) : Nat := if bips = 0 then 0 else 1
+
+/-- The gate of `fee`: how it compares the sign of the bips with 0, and the bips with `MAX_FEE_BIPS`, which is `max`. -/
+structure FeeGate where
+  sign : Cmp
+  bound : Cmp
+  max : Nat
+
+def feeGate : FeeGate := ⟨.gt, .le, 100⟩
+
+/-- Whether `fee` reads a fee of `bips`. -/
+def FeeGate.reads (g : FeeGate) (bips : Nat) : Bool := g.sign.holds (signum bips) 0 && g.bound.holds bips g.max
 
 def deployment : Nat × String := (1, "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45")
 
@@ -600,7 +625,12 @@ theorem every_call_in_a_multicall_chooses_the_routers_effect : ∀ sel, agree (m
   · obtain ⟨-, hm, -, hs⟩ := none_off_keys sel h
     rw [hm, hs]; rfl
 
-theorem the_fee_bound_is_the_routers : maxFeeBips = specMaxFeeBips := rfl
+/-- The describer reads a fee exactly when the router accepts its bips, for every value: any other call with a fee is not read. -/
+theorem the_fee_gate_is_the_routers (bips : Nat) : feeGate.reads bips = specFeeAccepted bips := by
+  by_cases h : bips = 0
+  · subst h; rfl
+  · have : 0 < bips := by omega
+    simp [FeeGate.reads, feeGate, Cmp.holds, signum, specFeeAccepted, h, this]
 
 theorem the_deployment_is_the_approved_one : deployment = specDeployment := rfl
 
@@ -709,62 +739,88 @@ theorem no_approval_without_the_check_of_every_unread_call (hex : List Nat → S
     refine ticked_of_approved h (w := ⟨false, some ackWhitelist⟩) ?_ rfl
     simp [approvedWarnings]
 
-/-! ## What pays a swap of all the WETH the router holds, and what its line says pays it (#2426) -/
+/-! ## What pays a swap, and what its line says pays it (#2426, #2441) -/
 
-/-- The coin that leaves the router for the pool. -/
+/-- Whose token pays the pool when the router's ETH does not: the router's, or the message sender's. -/
+inductive Payer where
+  | router
+  | caller
+
+/-- The coin that pays the pool: the router's ETH, or the input token of a payer. -/
 inductive Coin where
   | native
-  | token
-deriving DecidableEq
+  | token (payer : Payer)
 
-/-- PeripheryPayments.sol :52-69 (v3-periphery 80f26c86) `pay(token, payer, recipient, value)` for a swap the router pays: `token == WETH9 &&
-address(this).balance >= value` wraps and pays `value` of the router's ETH (:58-61), and otherwise the router's own token pays (:62-64). -/
-def pays (isWeth : Bool) (ethHeld value : Nat) : Coin := if isWeth && decide (value ≤ ethHeld) then .native else .token
+/-- The payer V3SwapRouter.sol (c696aada) names for a swap's first payment: an exact input of CONTRACT_BALANCE (0, Constants.sol :8) pays
+from the router, and any other from the message sender (:125 and :141); an exact output pays from the message sender (:217 and :231). -/
+def specPayer (exactIn : Bool) (amount : Nat) : Payer := if exactIn && amount == 0 then .router else .caller
 
-/-- A condition of `val wrapped` in `StepCall.apply`: the swap is of all the router holds, its input is WETH, or the router log holds ETH
-the calls may leave there (`wrapEthInstead`). -/
+/-- PeripheryPayments.sol :52-69 (v3-periphery 80f26c86) `pay(token, payer, recipient, value)`, which the swap callback calls for an exact
+input (V3SwapRouter.sol :62) and for the last pool of an exact output, its input token (:71; its other pools pay each other): `token ==
+WETH9 && address(this).balance >= value` wraps and pays `value` of the router's ETH, whoever the payer is (:58-61), and otherwise the
+payer's token pays (:62-67). -/
+def pays (isWeth : Bool) (payer : Payer) (ethHeld value : Nat) : Coin :=
+  if isWeth && decide (value ≤ ethHeld) then .native else .token payer
+
+/-- A condition of `val wrapped` in `StepCall.apply`: the swap's input is WETH, or the router log holds ETH the calls may leave there
+(`mayHoldEth`). -/
 inductive Cond where
-  | allIn
   | isWeth
   | ethPresent
-deriving DecidableEq
 
-def wrappedConds : List Cond := [.allIn, .isWeth, .ethPresent]
+def wrappedConds : List Cond := [.isWeth, .ethPresent]
 
-def Cond.holds (allIn isWeth ethPresent : Bool) : Cond → Bool
-  | .allIn => allIn
+def Cond.holds (isWeth ethPresent : Bool) : Cond → Bool
   | .isWeth => isWeth
   | .ethPresent => ethPresent
 
-def wrapped (allIn isWeth ethPresent : Bool) : Bool := wrappedConds.all (Cond.holds allIn isWeth ethPresent)
+def wrapped (isWeth ethPresent : Bool) : Bool := wrappedConds.all (Cond.holds isWeth ethPresent)
 
-/-- What an exact input of all the router holds says pays it: its token, and, with `native`, the router's native coin instead when it
-"holds enough". -/
+/-- `SwapRouter02Swap.allIn`. -/
+def allIn (exactIn : Bool) (amount : Nat) : Bool := exactIn && amount == 0
+
+/-- A condition of the words that name the ETH, in `SwapRouter02Swap.line`. -/
+inductive LineCond where
+  | wrapped
+  | allIn
+  | exactIn
+
+def LineCond.holds (wrapped allIn exactIn : Bool) : LineCond → Bool
+  | .wrapped => wrapped
+  | .allIn => allIn
+  | .exactIn => exactIn
+
+def clauseConds : List LineCond := [.wrapped]
+
+/-- What the line says pays the swap: the token `payer` holds ("all WETH the router holds", or an amount, which the caller pays), and, with
+`native`, the router's native coin instead when it "holds enough". -/
 structure Payers where
   native : Bool
+  payer : Payer
 
-/-- The line of an exact input of all the router holds, given the `wrapped` that `StepCall.apply` passes it. -/
-def payersOf (wrapped : Bool) : Payers := ⟨wrapped⟩
+/-- The line of a swap of `amount`, given the `wrapped` that `StepCall.apply` passes it. -/
+def payersOf (exactIn : Bool) (amount : Nat) (wrapped : Bool) : Payers :=
+  ⟨clauseConds.all (LineCond.holds wrapped (allIn exactIn amount) exactIn), if allIn exactIn amount then .router else .caller⟩
 
 /-- The coin the line says pays, when the router holds `ethHeld` and the pool asks for `value`. -/
-def Payers.says (p : Payers) (ethHeld value : Nat) : Coin := if p.native && decide (value ≤ ethHeld) then .native else .token
+def Payers.says (p : Payers) (ethHeld value : Nat) : Coin := if p.native && decide (value ≤ ethHeld) then .native else .token p.payer
 
-/-- The line of a SwapRouter02 exact input of all the router holds says what pays it, for every input token, every balance of ETH the
-router log accounts for (one it does not hold is zero, FS-660 POST-5 and POST-6) and every positive amount the pool asks for (the swap
-callback requires one, V3SwapRouter.sol :51). -/
-theorem the_line_says_what_pays_the_swap (isWeth ethPresent : Bool) (ethHeld value : Nat)
+/-- The line of a SwapRouter02 swap says what pays it: for an exact input or output of every amount (an exact input of zero is all the
+router holds), every input token, every balance of ETH the router log accounts for (one it does not hold is zero, FS-660 POST-5 and POST-6)
+and every positive amount the pool asks for (the swap callback requires one, V3SwapRouter.sol :51). -/
+theorem the_line_says_what_pays_the_swap (exactIn isWeth ethPresent : Bool) (amount ethHeld value : Nat)
     (hlog : ethPresent = false → ethHeld = 0) (hvalue : 0 < value) :
-    (payersOf (wrapped true isWeth ethPresent)).says ethHeld value = pays isWeth ethHeld value := by
+    (payersOf exactIn amount (wrapped isWeth ethPresent)).says ethHeld value = pays isWeth (specPayer exactIn amount) ethHeld value := by
+  have hnone : ethPresent = false → ¬ value ≤ ethHeld := fun h => by have := hlog h; omega
   cases isWeth <;> cases ethPresent <;>
-    simp [payersOf, Payers.says, pays, wrapped, wrappedConds, Cond.holds]
-  have := hlog rfl
-  omega
+    simp_all [payersOf, Payers.says, pays, specPayer, allIn, wrapped, wrappedConds, clauseConds, Cond.holds, LineCond.holds]
 
 /-- It names the ETH only where the ETH can pay: with none in the router log, or another token, the line is unchanged. -/
-theorem the_line_names_eth_only_where_it_can_pay (isWeth ethPresent : Bool) :
-    (payersOf (wrapped true isWeth ethPresent)).native = true ↔
-      ethPresent = true ∧ ∃ ethHeld value, 0 < value ∧ pays isWeth ethHeld value = .native := by
-  cases isWeth <;> cases ethPresent <;> simp [payersOf, pays, wrapped, wrappedConds, Cond.holds]
+theorem the_line_names_eth_only_where_it_can_pay (exactIn isWeth ethPresent : Bool) (amount : Nat) :
+    (payersOf exactIn amount (wrapped isWeth ethPresent)).native = true ↔
+      ethPresent = true ∧ ∃ ethHeld value, 0 < value ∧ pays isWeth (specPayer exactIn amount) ethHeld value = .native := by
+  cases isWeth <;> cases ethPresent <;>
+    simp [payersOf, pays, wrapped, wrappedConds, clauseConds, Cond.holds, LineCond.holds]
   exact ⟨1, 1, by omega, by omega⟩
 
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
@@ -976,9 +1032,16 @@ def paymentHelperText (fn : String) (e : Effect) : String :=
   ", ".intercalate (e.fields.map fun (n, t) => if n == "fee" then s!"{n}: {t} = null" else s!"{n}: {t}") ++
   s!"): Step =\n        {ctorText e}"
 
+def Cmp.kotlin : Cmp → String
+  | .gt => ">"
+  | .ge => ">="
+  | .lt => "<"
+  | .le => "<="
+
 def feeText : String :=
   s!"    private fun fee(bips: StepValue, recipient: StepValue): RouterFee? =\n" ++
-  s!"        RouterFee({", ".intercalate feeFields}).takeIf \{ bips.peekWord().signum() > 0 && bips.peekWord() <= MAX_FEE_BIPS }"
+  s!"        RouterFee({", ".intercalate feeFields}).takeIf \{ bips.peekWord().signum() {feeGate.sign.kotlin} 0 && " ++
+  s!"bips.peekWord() {feeGate.bound.kotlin} MAX_FEE_BIPS }"
 
 def multicallArmText (m : Multicall) (name : String) : String :=
   match m.deadline with
@@ -1042,7 +1105,7 @@ def transcribed : List (String × Option String × String) :=
    (kt, none, s!"    private const val MULTICALL_DEADLINE_SIGNATURE = \"{multicallDeadline.signature}\""),
    (kt, none, s!"    private const val SINGLE = \"{singleType}\""), (kt, none, s!"    private const val PATH = \"{pathType}\""),
    (kt, none, "    private const val UINT24_BITS = 24"),
-   (kt, none, s!"    private val MAX_FEE_BIPS: BigInteger = BigInteger.valueOf({maxFeeBips})"),
+   (kt, none, s!"    private val MAX_FEE_BIPS: BigInteger = BigInteger.valueOf({feeGate.max})"),
    (kt, none, feeText),
    (kt, none, "    private class Call(val signature: String, val layout: List<WhitelistParam>, val describe: (StepCall, StepValue?) -> Step?)"),
    (kt, none, callsText),
@@ -1075,18 +1138,17 @@ through. -/
 def stepCallKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt"
 
 /-- The whole of `StepCall.apply`'s SwapRouter02 branch, in order (#2408, #2420): a swap of all the router holds takes up to all of it
-(`TAKE_UP_TO_ALL`) unless ETH the user sent stands in for the WETH; a WETH input the router pays spends up to its amount of ETH the router
-holds (`SPEND_UP_TO_IF_HELD`), or some unknown part of it for an exact output; then each middle token may stay, before a middle WETH
+(`TAKE_UP_TO_ALL`) unless ETH the router may hold stands in for the WETH; any other WETH input spends up to its amount of the ETH the
+router may hold (`SPEND_UP_TO`, flagged, #2434), or some unknown part of it for an exact output; then each middle token may stay, before a middle WETH
 strands the ETH; then the output is kept for the recipient. -/
 def swapRouterMiddleCallOp : String := "\n".intercalate [
-  "            val wrapped = effect.allIn && effect.tokenIn == WETH_MAINNET && wrapEthInstead(effect.tokenIn, strands = false)",
-  "            if (effect.allIn && !wrapped) router.append(RouterOp.TAKE_UP_TO_ALL, effect.tokenIn)",
-  "            if (effect.tokenIn == WETH_MAINNET && !wrapped) {",
-  "                if (effect.exactIn) {",
-  "                    router.append(RouterOp.SPEND_UP_TO_IF_HELD, NATIVE_COIN, amount = effect.amount.peekWord())",
-  "                } else {",
-  "                    spendUnknownFromRouter(NATIVE_COIN)",
-  "                }",
+  "            val wrapped = effect.tokenIn == WETH_MAINNET && mayHoldEth()",
+  "            when {",
+  "                effect.allIn -> if (wrapped) wrapEthInstead(effect.tokenIn, strands = false) " ++
+    "else router.append(RouterOp.TAKE_UP_TO_ALL, effect.tokenIn)",
+  "                wrapped && effect.exactIn -> " ++
+    "router.append(RouterOp.SPEND_UP_TO, NATIVE_COIN, flag = true, amount = effect.amount.peekWord())",
+  "                wrapped -> spendUnknownFromRouter(NATIVE_COIN)",
   "            }",
   "            if (effect.exactIn) middleTokensMayStay(effect.route)",
   "            if (effect.exactIn && WETH_MAINNET in effect.route.tokens.drop(1).dropLast(1)) wrapEthInstead(WETH_MAINNET, strands = true)",
@@ -1160,20 +1222,20 @@ def wholeLines (kotlin : String) : String := if kotlin.endsWith "\n" then kotlin
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/SwapRouterSteps.lean proves."
 
-/-! ## What pays a swap of all the WETH the router holds, in StepCall.kt and RouterEffect.kt (#2426) -/
+/-! ## What pays a swap, in StepCall.kt and RouterEffect.kt (#2426, #2441) -/
 
 def Cond.kotlin : Cond → String
-  | .allIn => "effect.allIn"
   | .isWeth => "effect.tokenIn == WETH_MAINNET"
-  | .ethPresent => "wrapEthInstead(effect.tokenIn, strands = false)"
+  | .ethPresent => "mayHoldEth()"
 
-def Payers.kotlin (yes no : Payers) : String :=
-  let words := "text(\", paid with its ${c.network.nativeSymbol} when it holds enough,\")"
-  match yes.native, no.native with
-  | true, false => s!"                    if (wrapped) {words}\n"
-  | true, true => s!"                    {words}\n"
-  | false, true => s!"                    if (!wrapped) {words}\n"
-  | false, false => ""
+def LineCond.kotlin : LineCond → String
+  | .wrapped => "wrapped"
+  | .allIn => "allIn"
+  | .exactIn => "exactIn"
+
+def clauseText : String :=
+  s!"            if ({" && ".intercalate (clauseConds.map LineCond.kotlin)}) " ++
+  "text(\", paid with ${if (allIn) \"its\" else \"the router's\"} ${c.network.nativeSymbol} when it holds enough,\")\n"
 
 def swapBranchHead : String := "        is RouterEffect.SwapRouter02Swap -> {"
 def swapLineHead : String := "        internal fun line(c: StepCall, wrapped: Boolean): Step.Line = line {"
@@ -1182,23 +1244,26 @@ def swapLineHead : String := "        internal fun line(c: StepCall, wrapped: Bo
 def payerPieces : List (String × Option String × String) :=
   [(stepCallKt, some swapBranchHead, s!"            val wrapped = {" && ".intercalate (wrappedConds.map Cond.kotlin)}\n"),
    (stepCallKt, some swapBranchHead, "\n            effect.line(this, wrapped)\n        }"),
-   (stepCallKt, none, "    private fun wrapEthInstead(token: String, strands: Boolean): Boolean {\n" ++
-     "        // A refused log stays refused, so the call is unreadable whichever way this swap is read.\n" ++
-     "        val present = when (val report = router.report(NATIVE_COIN)) {\n" ++
-     "            is RouterReport.Read -> report.present\n" ++
-     "            is RouterReport.Refused -> false\n        }\n" ++
-     "        router.append(RouterOp.WRAP_ETH, token, flag = strands)\n" ++
-     "        return present\n    }"),
+   (stepCallKt, none, "    private fun mayHoldEth(): Boolean = when (val report = router.report(NATIVE_COIN)) {\n" ++
+     "        is RouterReport.Read -> report.present\n" ++
+     "        is RouterReport.Refused -> false\n    }"),
+   (stepCallKt, none, "    private fun wrapEthInstead(token: String, strands: Boolean) {\n" ++
+     "        router.append(RouterOp.WRAP_ETH, token, flag = strands)\n    }"),
    (effects, some "    class SwapRouter02Swap(", "        val route: Route = path.route(exactIn)\n" ++
      "        val tokenIn: String get() = route.tokens.first()\n        val tokenOut: String get() = route.tokens.last()\n\n" ++
      "        /** Whether the swap spends all [tokenIn] the router holds: an exact input of zero, CONTRACT_BALANCE in SwapRouter02. */\n" ++
      "        val allIn: Boolean get() = exactIn && amount.peekWord().signum() == 0\n"),
-   (effects, some swapLineHead, "                if (allIn) {\n" ++
-     "                    shown(amount, ALL)\n" ++
-     "                    if (pool != null) shown(pool.tokenIn, Display.Symbol(c)) else text(c.symbolOf(tokenIn))\n" ++
-     "                    text(\" the router holds\")\n" ++
-     Payers.kotlin (payersOf true) (payersOf false) ++
-     "                } else {\n")]
+   (effects, some swapLineHead, "            text(\"up to \")\n" ++
+     "            if (allIn) {\n" ++
+     "                shown(amount, ALL)\n" ++
+     "                if (pool != null) shown(pool.tokenIn, Display.Symbol(c)) else text(c.symbolOf(tokenIn))\n" ++
+     "                text(\" the router holds\")\n" ++
+     "            } else {\n" ++
+     "                shown(if (exactIn) amount else limit, amountIn)\n" ++
+     "            }\n" ++ clauseText ++
+     "            text(if (exactIn) \" for ≥ \" else \" for exactly \")\n" ++
+     "            shown(if (exactIn) limit else amount, amountOut)\n" ++
+     "            text(\" \")\n")]
 
 /- Fails unless each piece above occurs once outside comments, inside the declaration it names (`pinCheck`), so a line that names another
 coin, or is not given the decision, fails this file. -/
