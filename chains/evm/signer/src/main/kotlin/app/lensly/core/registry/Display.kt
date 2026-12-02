@@ -130,6 +130,16 @@ internal sealed interface Display {
         override fun text(value: StepValue): String = percentOf(value.peekWord())
     }
 
+    /**
+     * A portion of [PORTION_WHOLE] as a percentage at full precision, with no rounding, such as 0.25% for 2.5 × 10^15: [Amounts.format] at 16
+     * places, which drops only trailing zeros.
+     */
+    object Portion : Identifying {
+        private const val PERCENT_PLACES = 16
+
+        override fun text(value: StepValue): String = Amounts.format(value.peekWord(), PERCENT_PLACES) + "%"
+    }
+
     /** A Uniswap v3 pool fee, a uint24 in hundredths of a bip, as a percentage such as 0.05% (see [feeText]). A wider value is not a fee. */
     object PoolFee : Identifying {
         private const val UINT24_BITS = 24

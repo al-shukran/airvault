@@ -13,9 +13,11 @@ import java.math.BigInteger
  *   (8fe4f086cee7c08f0bdb6ebe20c9ab615921c65f), has the same router contracts line for line.
  * - its payments: Uniswap/v3-periphery v1.3.0, commit 80f26c86c57b8a5e4b913f42844d4c8bd274d058. The previous release, v1.2.0
  *   (42d7ed83c0608b210d89c1b9f115de682b3e6365), differs only in the visibility of unwrapWETH9 and sweepToken, on the same lines.
- * - Universal Router: Uniswap/universal-router b122a8d2a5d5cdd616252e62cc5c112cb99b432d, the source of the V2 deployment, and
- *   95f11c086593f5c45a6c0bf2fd22ae8e8b6ba764, the source of the V1.2 deployment: the two versions Lensly approves. Each branch cites
- *   the V2 lines and the V1.2 lines. They model each command the same way; PAY_PORTION of 0 bips reverts on V1.2 only.
+ * - Universal Router: Uniswap/universal-router b122a8d2a5d5cdd616252e62cc5c112cb99b432d, the source of the V2 deployment,
+ *   95f11c086593f5c45a6c0bf2fd22ae8e8b6ba764, the source of the V1.2 deployment, and 999d561c3ad58fb5cab91b602911f3c75591a9c7, the
+ *   source of the 2.1.1 deployment (2.1.2, 802fe4c18f47300e0f183e2a42e9146ec2ea9fc3, has the same contracts): the versions Lensly
+ *   approves. Each branch cites the V2, V1.2 and 2.1.1 lines. They model each command the same way; PAY_PORTION of 0 bips reverts on
+ *   V1.2 only, and PAY_PORTION_FULL_PRECISION is 2.1.x only.
  * - its v4 swap: Uniswap/v4-periphery 4d85e047e321d0c02134fec9044879c0cd00ea7d, which the V2 source pins as lib/v4-periphery. V1.2
  *   has no v4 swap.
  */
@@ -320,15 +322,16 @@ internal sealed interface RouterEffect {
 
     /** The Universal Router's PAY_PORTION: sends [bips] basis points of the [token] the router holds to [recipient]. */
     class UniversalRouterPayPortion(val command: StepValue, val token: StepValue, val recipient: StepValue, val bips: StepValue) : RouterEffect {
-        internal fun line(c: StepCall): Step.Line = line {
-            shown(command, UniversalRouterSteps.commandVerb(command))
-            shown(bips, Display.Percent)
-            text(" of the router's ")
-            shown(token, Display.Symbol(c))
-            text(" balance to ")
-            shown(recipient, Display.RecipientName(c))
-            payees(c, "pays part of the router's tokens to" to c.payee(recipient.peekAddress()))
-        }
+        internal fun line(c: StepCall): Step.Line = portionLine(c, command, bips, Display.Percent, token, recipient)
+    }
+
+    /**
+     * The 2.1.x Universal Router's PAY_PORTION_FULL_PRECISION: sends [portion] of the [token] the router holds to [recipient], where
+     * [PORTION_WHOLE] is all of it.
+     */
+    class UniversalRouterPayPortionFullPrecision(val command: StepValue, val token: StepValue, val recipient: StepValue, val portion: StepValue) :
+        RouterEffect {
+        internal fun line(c: StepCall): Step.Line = portionLine(c, command, portion, Display.Portion, token, recipient)
     }
 
     /**
@@ -557,6 +560,9 @@ internal val CONTRACT_BALANCE: BigInteger = BigInteger.ONE.shiftLeft(255)
 /** BipsLibrary.BPS_DENOMINATOR: a portion of this many basis points is the whole balance, and the router refuses a larger one. */
 internal val BPS_DENOMINATOR: BigInteger = BigInteger.valueOf(10_000)
 
+/** The 2.1.x Payments.payPortionFullPrecision whole, 1e18: a portion of this much is the whole balance, and the router refuses a larger one. */
+internal val PORTION_WHOLE: BigInteger = BigInteger.TEN.pow(18)
+
 /** The message sender of a call that names no recipient, as "<name>, the sender", such as "you, the sender". */
 internal fun senderName(c: StepCall): String = "${c.callerName}, the sender"
 
@@ -592,6 +598,18 @@ private fun Step.Line.Builder.tail(c: StepCall, recipient: StepValue, payerIsUse
     }
     payees(c, SWAP_OUTPUT to c.payee(recipient.peekAddress()))
 }
+
+/** The line of a PAY_PORTION or PAY_PORTION_FULL_PRECISION [command]: [portion] of the router's [token], as [display] shows it, to [recipient]. */
+private fun portionLine(c: StepCall, command: StepValue, portion: StepValue, display: Display.Identifying, token: StepValue, recipient: StepValue) =
+    line {
+        shown(command, UniversalRouterSteps.commandVerb(command))
+        shown(portion, display)
+        text(" of the router's ")
+        shown(token, Display.Symbol(c))
+        text(" balance to ")
+        shown(recipient, Display.RecipientName(c))
+        payees(c, "pays part of the router's tokens to" to c.payee(recipient.peekAddress()))
+    }
 
 /** " (0.3%)": the fee of one pool, after the words that name it. */
 private fun Step.Line.Builder.poolFee(fee: StepValue) {

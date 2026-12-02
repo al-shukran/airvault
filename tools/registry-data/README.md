@@ -164,14 +164,16 @@ Entries may take dynamic arguments (`bytes`, `string`, arrays and tuples) and na
 a package (see `tools/registry-pack/README.md`). The swap and bridge entries added with schema 3 are these, each checked on
 Ethereum mainnet: the address has code, and the Keccak-256 selector of the signature appears in its bytecode.
 
-The entries in `verified-selectors.txt` (the two Uniswap Universal Router `execute` entries and the eight SwapRouter02 entries, ten in all)
-are the ones that ship: `tools/registry-pack/sign-candidate.sh` signs them into `shared/src/main/assets/registry/bundled.lrp`.
+The entries in `verified-selectors.txt` (the four Uniswap Universal Router `execute` entries and the eight SwapRouter02 entries, twelve in
+all) are the ones that ship: `tools/registry-pack/sign-candidate.sh` signs them into `shared/src/main/assets/registry/bundled.lrp`. The
+bundle at sequence 2 carries the first ten; the two 2.1.x routers ship once the bundle is signed again at sequence 3 (#2302).
 The other candidate entries (Aave, Compound, Lido, WETH) have no verification note, so they stay out of the bundle. CoW `setPreSignature`
 stays out too: the call carries only an order ID, so the review cannot show the order's tokens, amounts or receiver, and an approval would
 let a phishing request pre-sign an order that pays an attacker.
 
-- Uniswap Universal Router V2 (`0x66a9893c...`) and V1.2 (`0x3fC91A3a...`), `execute(bytes,bytes[],uint256)`. Addresses from
-  `deploy-addresses/mainnet.json` in `Uniswap/universal-router`; the signature from `contracts/interfaces/IUniversalRouter.sol`.
+- Uniswap Universal Router V2 (`0x66a9893c...`), V1.2 (`0x3fC91A3a...`), 2.1.1 (`0x4C82D1fB...`) and 2.1.2 (`0x23617e59...`),
+  `execute(bytes,bytes[],uint256)`. Addresses from `deploy-addresses/mainnet.json` in `Uniswap/universal-router`; the signature from
+  `contracts/interfaces/IUniversalRouter.sol`.
 - Uniswap SwapRouter02 (`0x68b34658...`): `exactInputSingle`, `exactInput`, `exactOutputSingle`, `exactOutput`,
   `multicall(bytes[])`, `multicall(uint256,bytes[])`, `unwrapWETH9(uint256,address)` and `refundETH()`, with their struct fields.
   Fields from `IV3SwapRouter.sol` and `MulticallExtended.sol` in `Uniswap/swap-router-contracts`, and from `Multicall.sol` and

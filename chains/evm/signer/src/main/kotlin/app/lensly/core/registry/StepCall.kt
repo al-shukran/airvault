@@ -317,10 +317,11 @@ internal class StepCall private constructor(
             effect.line(this)
         }
         /**
-         * universal-router contracts/base/Dispatcher.sol:58-89 (V1.2 :44-75: the payer is the router unless payerIsUser), :291-299
-         * (V1.2 contracts/base/LockAndMsgSender.sol:26-34: recipient flags); contracts/modules/uniswap/v3/V3SwapRouter.sol:71-111 (V1.2
-         * :76-116: an exact input of CONTRACT_BALANCE swaps the router's balance); contracts/modules/Permit2Payments.sol:42-45 and
-         * contracts/modules/Payments.sol:25-35 (V1.2 :28-38: the router pays from its own balance).
+         * universal-router contracts/base/Dispatcher.sol:58-89 (V1.2 :44-75, 2.1.1 :67-100: the payer is the router unless payerIsUser),
+         * :291-299 (V1.2 contracts/base/LockAndMsgSender.sol:26-34, 2.1.1 Dispatcher.sol:323-331: recipient flags);
+         * contracts/modules/uniswap/v3/V3SwapRouter.sol:71-111 (V1.2 :76-116, 2.1.1 :99-160: an exact input of CONTRACT_BALANCE swaps the
+         * router's balance); contracts/modules/Permit2Payments.sol:42-45 (2.1.1 the same) and contracts/modules/Payments.sol:25-35 (V1.2
+         * :28-38, 2.1.1 :26-36: the router pays from its own balance).
          */
         is RouterEffect.UniversalRouterV3Swap -> {
             if (effect.exactIn && !effect.payerIsUser.peekBool()) spendOrEmpty(effect.tokenIn, effect.amount.peekWord())
@@ -328,39 +329,44 @@ internal class StepCall private constructor(
             effect.line(this)
         }
         /**
-         * universal-router contracts/base/Dispatcher.sol:156-187 (V1.2 :131-162), :291-299 (V1.2 LockAndMsgSender.sol:26-34);
-         * contracts/modules/uniswap/v2/V2SwapRouter.sol:52-74 (V1.2 :53-75); Permit2Payments.sol:42-45 and Payments.sol:25-35 (V1.2 :28-38).
+         * universal-router contracts/base/Dispatcher.sol:156-187 (V1.2 :131-162, 2.1.1 :178-211), :291-299 (V1.2
+         * LockAndMsgSender.sol:26-34, 2.1.1 :323-331); contracts/modules/uniswap/v2/V2SwapRouter.sol:52-74 (V1.2 :53-75, 2.1.1 :67-95);
+         * Permit2Payments.sol:42-45 (2.1.1 the same) and Payments.sol:25-35 (V1.2 :28-38, 2.1.1 :26-36).
          */
         is RouterEffect.UniversalRouterV2Swap -> {
-            // An exact input of ALREADY_PAID (0) makes no payment (V2SwapRouter.sol:61-65, V1.2 :62-66).
+            // An exact input of ALREADY_PAID (0) makes no payment (V2SwapRouter.sol:61-65, V1.2 :62-66, 2.1.1 :82-86).
             if (effect.exactIn && !effect.alreadyPaid && !effect.payerIsUser.peekBool()) spendOrEmpty(effect.tokenIn, effect.amount.peekWord())
             keepInRouter(effect.tokenOut, effect.recipient.peekAddress())
             effect.line(this)
         }
         /**
-         * universal-router contracts/base/Dispatcher.sol:90-100 (V1.2 :76-86), :291-299 (V1.2 LockAndMsgSender.sol:26-34);
-         * contracts/modules/Permit2Payments.sol:20-22 (V1.2 :21-23): the stated amount moves to the mapped recipient.
+         * universal-router contracts/base/Dispatcher.sol:90-100 (V1.2 :76-86, 2.1.1 :101-111), :291-299 (V1.2 LockAndMsgSender.sol:26-34,
+         * 2.1.1 :323-331); contracts/modules/Permit2Payments.sol:20-22 (V1.2 :21-23, 2.1.1 the same): the stated amount moves to the mapped
+         * recipient.
          */
         is RouterEffect.UniversalRouterPermit2Transfer -> {
             keepInRouter(effect.token.peekAddress(), effect.amount.peekWord(), effect.recipient.peekAddress())
             effect.line(this)
         }
         /**
-         * universal-router contracts/base/Dispatcher.sol:221-228 (V1.2 :189-192); contracts/modules/Permit2Payments.sol:27-35 (V1.2
-         * :27-35): Permit2 moves each detail to its recipient as given, so only the router's own address keeps it there.
+         * universal-router contracts/base/Dispatcher.sol:221-228 (V1.2 :189-192, 2.1.1 :246-253); contracts/modules/Permit2Payments.sol:27-35
+         * (V1.2 and 2.1.1 the same): Permit2 moves each detail to its recipient as given, so only the router's own address keeps it there.
          */
         is RouterEffect.UniversalRouterPermit2TransferBatchItem -> {
             if (effect.to.peekAddress() == contract) keepInRouter(effect.token.peekAddress(), effect.amount.peekWord(), contract)
             effect.line(this)
         }
-        /** universal-router contracts/base/Dispatcher.sol:117-127 (V1.2 :92-102); contracts/modules/Payments.sol:57-68 (V1.2 :76-87). */
+        /**
+         * universal-router contracts/base/Dispatcher.sol:117-127 (V1.2 :92-102, 2.1.1 :129-139); contracts/modules/Payments.sol:57-68 (V1.2
+         * :76-87, 2.1.1 :75-86).
+         */
         is RouterEffect.UniversalRouterSweep -> {
             takeFromRouter(effect.token.peekAddress(), effect.recipient.peekAddress())
             effect.line(this)
         }
         /**
-         * universal-router contracts/base/Dispatcher.sol:128-138 (V1.2 :103-113); contracts/modules/Payments.sol:25-35 (V1.2 :28-38:
-         * CONTRACT_BALANCE pays all the router holds of a token, and a native payment is the amount it states).
+         * universal-router contracts/base/Dispatcher.sol:128-138 (V1.2 :103-113, 2.1.1 :140-150); contracts/modules/Payments.sol:25-35 (V1.2
+         * :28-38, 2.1.1 :26-36: CONTRACT_BALANCE pays all the router holds of a token, and a native payment is the amount it states).
          */
         is RouterEffect.UniversalRouterTransfer -> {
             if (effect.allOfToken || effect.value.peekWord() != CONTRACT_BALANCE) {
@@ -369,14 +375,25 @@ internal class StepCall private constructor(
             effect.line(this)
         }
         /**
-         * universal-router contracts/base/Dispatcher.sol:139-149 (V1.2 :114-124); contracts/modules/Payments.sol:41-51 (V1.2 :59-70,
-         * which also reverts on 0 bips): BPS_DENOMINATOR bips pays all the router holds, and more reverts.
+         * universal-router contracts/base/Dispatcher.sol:139-149 (V1.2 :114-124, 2.1.1 :151-161); contracts/modules/Payments.sol:41-51 (V1.2
+         * :59-70, which also reverts on 0 bips, 2.1.1 :42-52): BPS_DENOMINATOR bips pays all the router holds, and more reverts.
          */
         is RouterEffect.UniversalRouterPayPortion -> {
             if (effect.bips.peekWord() >= BPS_DENOMINATOR) takeFromRouter(effect.token.peekAddress(), effect.recipient.peekAddress())
             effect.line(this)
         }
-        /** universal-router contracts/base/Dispatcher.sol:203-211 (V1.2 :171-179); contracts/modules/Payments.sol:73-85 (V1.2 :111-123). */
+        /**
+         * universal-router 2.1.1 contracts/base/Dispatcher.sol:162-172; contracts/modules/Payments.sol:58-69: a portion of PORTION_WHOLE
+         * pays all the router holds (balance * 1e18 / 1e18), and more reverts.
+         */
+        is RouterEffect.UniversalRouterPayPortionFullPrecision -> {
+            if (effect.portion.peekWord() >= PORTION_WHOLE) takeFromRouter(effect.token.peekAddress(), effect.recipient.peekAddress())
+            effect.line(this)
+        }
+        /**
+         * universal-router contracts/base/Dispatcher.sol:203-211 (V1.2 :171-179, 2.1.1 :228-236); contracts/modules/Payments.sol:73-85 (V1.2
+         * :111-123, 2.1.1 :91-103).
+         */
         is RouterEffect.UniversalRouterWrapEth -> {
             // The wrap spends the router's ETH: all of it for CONTRACT_BALANCE, and the stated amount otherwise.
             val amount = effect.amount.peekWord()
@@ -389,7 +406,10 @@ internal class StepCall private constructor(
             }
             effect.line(this)
         }
-        /** universal-router contracts/base/Dispatcher.sol:212-220 (V1.2 :180-188); contracts/modules/Payments.sol:90-101 (V1.2 :128-139). */
+        /**
+         * universal-router contracts/base/Dispatcher.sol:212-220 (V1.2 :180-188, 2.1.1 :237-245); contracts/modules/Payments.sol:90-101 (V1.2
+         * :128-139, 2.1.1 :108-119).
+         */
         is RouterEffect.UniversalRouterUnwrapWeth -> {
             emptyRouterOf(WETH_MAINNET)
             keepInRouter(NATIVE_COIN, effect.recipient.peekAddress())
