@@ -39,8 +39,9 @@ that choice equal to V4Router's own, for every action byte and every pinned v4-p
   For every periphery, every list of actions and every maximum, whenever some run of the actions lets the settle go through, some run
   lets it go through paying at least that amount, so the ledger never reads as one that only may stay a part that every run leaves in the
   router. Each pool may take any part of an exact input and deliver any amount `accepts` takes, independently of the others, as Lensly
-  knows neither the pools' state nor their hooks. The ops of each v4 action and of `payDebt` are pinned to the Kotlin by the last `#eval`;
-  the island proves what each op does to the amounts (POST-5 and POST-6).
+  knows neither the pools' state nor their hooks. The last `#eval` pins to the Kotlin the ops `StepCall.apply` appends in the V4Swap,
+  V4Settle, V4SettleAll, V4Take and V4TakePortion branches, in `v4TakeAll` and in `payDebt`, and the debt state of `v4Debt`, `V4Debt` and
+  `paidOut`; the island proves what each op does to the amounts (POST-5 and POST-6).
 
 `spec` is a model of V4Router at Uniswap/v4-periphery 4d85e047e321d0c02134fec9044879c0cd00ea7d (Universal Router V2), 3231810e39b8c4d569b9d66907fa4ef8cd2cec22
 (2.1.1) and 545a5d2a87228167edde48f3b9eda122d1e3c4d6 (2.1.2): the action ids
@@ -1304,6 +1305,9 @@ def describeBlock : String := "\n".intercalate [
   "        return steps.firstOrNull { it is Step.Unread } ?: Step.Batch.each(params) { index, _ -> steps[index] }",
   "    }"]
 
+/-- The text `V4SettleAll.line` in RouterEffect.kt shows before the maximum of a SETTLE_ALL that states one. -/
+def settleAllMaxText : String := "                text(\" (at most \")\n"
+
 /-- Each file, and the Kotlin rendered from the model that it must contain exactly once outside comments, whole (`pinCheck`). -/
 def transcribed : List (String × String) :=
   [(kt, maxActionsLine), (kt, inputLine), (kt, describeBlock), (kt, peripheryBlock), (kt, actionClassBlock)] ++ constLines.map (kt, ·) ++
@@ -1311,7 +1315,7 @@ def transcribed : List (String × String) :=
    (kt, takeLine), (kt, takeAllBlock), (kt, takePortionBlock),
    (effects, effectHeader v4Swap), (effects, effectHeader v4Settle), (effects, effectHeader v4SettleAll), (effects, effectHeader v4Take),
    (effects, effectHeader v4TakePortion), (effects, onePoolHeader), (effects, pathHeader), (effects, v4HopHeader),
-   (effects, v4PartsHeader), (effects, amountBranches), (ledger, noHopPriceHolds)]
+   (effects, v4PartsHeader), (effects, amountBranches), (effects, settleAllMaxText), (ledger, noHopPriceHolds)]
 
 /- Fails the check unless each Kotlin block rendered from the model above occurs exactly once outside comments, whole, as `pinCheck`
 requires. A change to any of it must change the model here, and then the theorem must still go through. -/

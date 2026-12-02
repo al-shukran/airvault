@@ -1911,10 +1911,18 @@ def urMiddleCallOp : String := "\n".intercalate [
   "            keepInRouter(effect.tokenOut, effect.recipient.peekAddress())",
   "            effect.line(this)"]
 
+/-- The op `spendUpTo` appends for a v3 exact input the router pays: `SPEND_UP_TO` of its amount, which the pool may leave a part of in the
+router, or `TAKE_UP_TO_ALL` of CONTRACT_BALANCE, which takes all the router holds (#2368). -/
+def spendUpToOp : String :=
+  "        if (amount == CONTRACT_BALANCE) router.append(RouterOp.TAKE_UP_TO_ALL, token) " ++
+  "else router.append(RouterOp.SPEND_UP_TO, token, amount = amount)\n"
+
 /- Fails unless each snippet above occurs once outside comments, inside the declaration it names (`pinCheck`), so reverting the op choice
 fails this file. -/
 #eval show IO Unit from do
-  for (head, snippet) in [("private fun middleTokensMayStay(route: Route) {", middleTokensOp), ("is RouterEffect.UniversalRouterV3Swap -> {", urMiddleCallOp)] do
+  for (head, snippet) in [("private fun middleTokensMayStay(route: Route) {", middleTokensOp),
+      ("is RouterEffect.UniversalRouterV3Swap -> {", urMiddleCallOp),
+      ("    private fun spendUpTo(token: String, amount: BigInteger) {", spendUpToOp)] do
     match pinCheck stepCallKt (some head) snippet (← IO.FS.readFile stepCallKt) with
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/UniversalRouterSteps.lean proves."

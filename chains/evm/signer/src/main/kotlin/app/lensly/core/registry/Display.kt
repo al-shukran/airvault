@@ -21,9 +21,10 @@ internal sealed interface Display {
     val alsoShown: List<StepValue> get() = emptyList()
 
     /**
-     * A display whose text differs for every value it writes, so the text identifies its value: two values never share one text. A line
-     * counts a value as shown only through one of these ([Step.Line.Builder.shown], [Step.Line.Builder.warningShowing]). An account named
-     * by a router flag (0x…01, 0x…02) shares its name with the account the flag stands for, as the router reads the two as one account.
+     * A display whose text differs for every value it writes, so the text identifies its value: two values of one display never share
+     * one text, though two displays may (`COMMAND_VERBS` maps 0x00 and 0x01 both to "Swap "). A line counts a value as shown only through
+     * one of these ([Step.Line.Builder.shown], [Step.Line.Builder.warningShowing]). An account named by a router flag (0x…01, 0x…02)
+     * shares its name with the account the flag stands for, as the router reads the two as one account.
      */
     sealed interface Identifying : Display
 
