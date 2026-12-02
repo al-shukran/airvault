@@ -263,7 +263,7 @@ def aaveRepayWithPermit : Spec := ⟨"repayWithPermit",
 aToken balance, at most the debt (BorrowLogic.sol :151-160). -/
 def aaveRepayWithATokens : Spec := ⟨"repayWithATokens",
   [("asset", address), ("amount", uint256), ("interestRateMode", uint256)], "Repay",
-  [("amount", "amount"), ("amount token", "asset"), ("at max", "all"), ("rate", "interestRateMode"), ("paid from supplied", "asset")]⟩
+  [("amount", "amount"), ("amount token", "asset"), ("at max", "up to all"), ("rate", "interestRateMode"), ("paid from supplied", "asset")]⟩
 
 /-! ### Aave V3 WrappedTokenGatewayV3 (aave-v3-origin 8305565a `src/contracts/helpers/WrappedTokenGatewayV3.sol`)
 
@@ -406,6 +406,8 @@ def aaveWethGateway : String := "0xd01607c3c5ecaba394d8be377a08590149325722"
 def lidoContract : String := "0xae7ab96520de3a18e5e111b5eaab095312d7fe84"
 def lidoWsteth : String := "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0"
 def lidoQueue : String := "0x889edc2edab5f40e902b864ad4d7ade8e412f9b1"
+/-- `NO_ADDRESS`: the zero address, which the Lido describer reads as no referral and as the caller's own withdrawal. -/
+def noAddress : String := "0x0000000000000000000000000000000000000000"
 
 /-- `VARIABLE_RATE`: the one rate mode `RATE` names; `refusedRate` shows a call at any other mode as refused. -/
 def variableRate : Nat := 2
@@ -469,7 +471,7 @@ def aavePermit : List (String × Known) :=
    ("0xee3e210b", ⟨"repayWithPermit(address,uint256,uint256,address,uint256,uint8,bytes32,bytes32)", "Repay", [],
      permitExemptions ++ repayUses⟩),
    ("0x2dad97d4", ⟨"repayWithATokens(address,uint256,uint256)", "Repay", [],
-     [("amount", .arg 1), ("amount token", .arg 0), ("at max", .means "all"), ("rate", .arg 2), ("paid from supplied", .arg 0)]⟩)]
+     [("amount", .arg 1), ("amount token", .arg 0), ("at max", .means "up to all"), ("rate", .arg 2), ("paid from supplied", .arg 0)]⟩)]
 
 /-- `AAVE_GATEWAY`: the WETH gateway's calls. -/
 def aaveGateway : List (String × Known) :=
@@ -815,7 +817,7 @@ def amt (k : Known) : String :=
   | some .native, some (.means "the amount") => "shown(" ++ a ++ ", Display.Native(c))"
   | some .wrapped, some (.means "the amount") => "shown(" ++ a ++ ", Display.Wrapped(c))"
   | some t, some (.means m) =>
-    if m == "all" || m == allOrRefused then "amountOrAll(c, " ++ a ++ ", " ++ t.kt ++ ")"
+    if m == "all" || m == "up to all" || m == allOrRefused then "amountOrAll(c, " ++ a ++ ", " ++ t.kt ++ ")"
     else if m == repaysAllOrRefused then "amountOrRepayAll(c, " ++ a ++ ", " ++ t.kt ++ ")"
     else if m == "the amount" then "shown(" ++ a ++ ", Display.Amount(c, " ++ t.kt ++ "))"
     else "?"
@@ -829,6 +831,14 @@ def refused (k : Known) : String :=
       "refusedMaximum(market, " ++ r k "amount token" ++ ", " ++ r k "amount" ++ ") ?: "
     else ""
   | _ => ""
+
+/-- The `up to` before a maximum amount whose model says "up to all" (`repayWithATokens`, #2436): the Kotlin writes it only when the
+amount is 2^256 - 1, so a stated amount keeps its wording. -/
+def upTo (k : Known) : List String :=
+  match k.uses.lookup "at max" with
+  | some (.means "up to all") =>
+    ["                if (" ++ r k "amount" ++ ".peekWord() == ContractCall.MAX_UINT256) text(\"up to \")"]
+  | _ => []
 
 /-- The repayment amount of `repayETH`, written out: all the ETH owed at 2^256 - 1, and otherwise up to the amount. -/
 def repayEthAmount (k : Known) : List String :=
@@ -923,8 +933,9 @@ def body (selector : String) (k : Known) : List String :=
   | "0xee3e210b" => repayLines k true
   | "0x2dad97d4" =>
     ["            refusedRate(" ++ r k "rate" ++ ") ?: line {",
-     "                text(\"" ++ k.kind ++ " \")",
-     "                " ++ amt k,
+     "                text(\"" ++ k.kind ++ " \")"] ++
+    upTo k ++
+    ["                " ++ amt k,
      "                text(\" to $AAVE_V3 at \")",
      "                shown(" ++ r k "rate" ++ ", RATE)",
      "                text(\", paid from ${c.callerOwn} supplied \")",
@@ -1126,6 +1137,16 @@ def marketsText : String :=
 
 def konstText (name value : String) : String := "    private const val " ++ name ++ " = \"" ++ value ++ "\""
 
+def internalKonstText (name value : String) : String := "    internal const val " ++ name ++ " = \"" ++ value ++ "\""
+
+/-- A `Display.Choice` the Kotlin declares privately: each key, a Kotlin expression, mapped to its word. -/
+def choiceText (name : String) (entries : List (String × String)) : String :=
+  "    private val " ++ name ++ " = Display.Choice(mapOf(" ++
+    ", ".intercalate (entries.map fun (key, word) => key ++ " to \"" ++ word ++ "\"") ++ "))"
+
+/-- `ALL`: the word an amount of 2^256 - 1 reads as in a withdrawal, the `at max` of `aaveWithdraw` (its Spec, which `agree` checks). -/
+def allWord : String := (aaveWithdraw.uses.lookup "at max").getD "?"
+
 def describeText : String := lines [
   "    fun describe(call: StepCall, selector: String, signature: String): CallSteps? {",
   "        val known = BY_CONTRACT[call.chainId to call.contract]?.get(selector) ?: return null",
@@ -1215,9 +1236,14 @@ def transcribed : List String :=
    "    private const val PERMIT_DEADLINE = " ++ toString permitDeadline,
    "    private val PERMIT_SIGNATURE = " ++ toString permitSignature.1 ++ ".." ++ toString permitSignature.2,
    pairList "AAVE_POOLS" aavePools, marketsText, pairList "WRAPPED_NATIVE" wrappedNative, rateKonstText,
+   choiceText "ALL" [("ContractCall.MAX_UINT256", allWord)],
+   choiceText "ALL_ETH_OWED" [("ContractCall.MAX_UINT256", "all ETH owed")],
+   choiceText "COLLATERAL" [("BigInteger.ONE", "Use"), ("BigInteger.ZERO", "Stop using")],
+   choiceText "EMODE_OFF" [("BigInteger.ZERO", "Turn off")],
    "    private val COMPOUND_ACCOUNTS_MARKET: Pair<Long, String> = " ++ toString compoundAccountsMarket.1 ++ "L to \"" ++
      compoundAccountsMarket.2 ++ "\"",
-   konstText "LIDO_CONTRACT" lidoContract, konstText "LIDO_WSTETH" lidoWsteth, konstText "LIDO_QUEUE" lidoQueue] ++
+   konstText "LIDO_CONTRACT" lidoContract, konstText "LIDO_WSTETH" lidoWsteth, konstText "LIDO_QUEUE" lidoQueue,
+   internalKonstText "NO_ADDRESS" noAddress] ++
   tables.map Table.text ++
   [byContractText, describeText, amountOrAllText, nativeOrAllText, referralText, refusedRateText, collateralFunText,
    amountOrRepayAllText, wholeDebtText, refusedMaximumText]
