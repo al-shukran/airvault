@@ -76,7 +76,7 @@ Each chain's decoded set should hold every field its signed bytes carry. Solana'
 
 ### Trusted Base
 
-The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds two entries of its own: the JVM's JNI functions at the `jni.h` slots the export uses (GetArrayLength 171, GetIntArrayRegion 203, ExceptionCheck 228) behave as the JNI specification states (JDK and Android runtime), and the reads themselves are proved; and the Kotlin standard library's `MutableMap.getOrPut` and `HashMap`, on which the proved field numbering rests.
+The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies. This specification adds two entries of its own: the JVM's JNI functions at the `jni.h` slots the export uses (ExceptionClear 17, GetArrayLength 171, GetIntArrayRegion 203, ExceptionCheck 228) behave as the JNI specification states (JDK and Android runtime), and the reads themselves are proved; and the Kotlin standard library's `MutableMap.getOrPut` and `HashMap`, on which the proved field numbering rests.
 
 ### Out of Scope
 
