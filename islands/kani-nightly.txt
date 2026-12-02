@@ -42,6 +42,9 @@ router::proofs::apply_writes_the_rule_result_into_its_slot
 router::proofs::apply_wrap_writes_the_rule_result_into_its_slots
 # FS-660 router ledger, the induction step of the accounting (INV-C): SUCCESSFUL in 456 s on the laptop (2026-12-02, ten op kinds with PAY_PORTION stubbed, #2459, load 6-9), so nightly.
 router::proofs::apply_keeps_every_token_balanced
+# FS-660 router ledger, the frame by token (#2545): apply_keeps_what_every_other_token_holds SUCCESSFUL in 220 s alone on the laptop
+# (2026-12-03, load 4-5; 280 s with two runs at load 10-28, and its two halves by op kind 409 s each on an x86_64 box), so nightly.
+router::proofs::apply_keeps_what_every_other_token_holds
 # FS-661: the Bitcoin path-request proof, about 4 min on a loaded laptop. The EVM one stays in the PR gate.
 transport::proofs::path_request_is_the_request_rule_of_its_facts
 # FS-656 I15: the Solana off-chain first-signer rule over up to three signer keys. 185 s locally. The malformed-input proof stays in the PR gate.
