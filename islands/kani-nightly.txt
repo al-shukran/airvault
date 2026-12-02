@@ -34,6 +34,8 @@ cbor::proofs::is_utf8_never_panics_on_any_length
 # (2026-12-01), so it runs nightly. With the nine op kinds and the flagged spend of #2434 (2026-12-02, three runs in parallel, load 7-12):
 # apply_changes_only_the_slot_of_its_token 153 s; apply_wrap_changes_only_the_slots_of_its_two_tokens 102 s;
 # apply_writes_the_rule_result_into_its_slot 326 s; apply_wrap_writes_the_rule_result_into_its_slots 102 s.
+# With PAY_PORTION, the tenth op kind (#2459, portion_of stubbed, 2026-12-02, two runs in parallel, load 6-8):
+# apply_changes_only_the_slot_of_its_token 169 s; apply_writes_the_rule_result_into_its_slot 525 s.
 router::proofs::apply_changes_only_the_slot_of_its_token
 router::proofs::apply_wrap_changes_only_the_slots_of_its_two_tokens
 router::proofs::apply_writes_the_rule_result_into_its_slot
