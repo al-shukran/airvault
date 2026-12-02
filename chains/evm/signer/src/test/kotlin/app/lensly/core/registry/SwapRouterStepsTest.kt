@@ -1101,6 +1101,56 @@ class SwapRouterStepsTest {
         }
     }
 
+    /**
+     * #2482: no Uniswap v3 pool pays out 2^255 or more (v3-core UniswapV3Pool.sol :641-675), and an exact input reverts when it receives
+     * less than its minimum (V3SwapRouter.sol :128, :167). An exactInputSingle or exactInput whose minimum output is 2^255 or more is
+     * shown raw with its reason, on its own and inside a multicall, for a stated amount or the router's balance (0); a minimum of
+     * 2^255 - 1 is still read, and so is an exact output whose maximum input is 2^255, which has no minimum.
+     */
+    @Test
+    fun anExactInputWhoseMinimumNoPoolPaysOutIsShownRawWithItsReason() {
+        val why = "This call asks for more than a Uniswap v3 pool can ever pay out, so SwapRouter02 would revert. Its raw input is under Details."
+        val dai = "0x6b175474e89094c44da98b954eedeac495271d0f"
+        val int256 = BigInteger.ONE.shiftLeft(255)
+        fun single(selector: String, amount: BigInteger, limit: BigInteger): ByteArray = item(
+            selector,
+            abiAddressWord(WETH),
+            abiAddressWord(USDC),
+            abiWord(BigInteger.valueOf(500)),
+            abiAddressWord(FLAG_SIGNER),
+            abiWord(amount),
+            abiWord(limit),
+            abiWord(BigInteger.ZERO),
+        )
+        listOf(BigInteger.valueOf(1_000_000), BigInteger.ZERO).forEach { amount ->
+            listOf(int256, int256.shiftLeft(1).subtract(BigInteger.ONE)).forEach { minimum ->
+                listOf(
+                    Triple(single(EXACT_INPUT_SINGLE, amount, minimum), EXACT_INPUT_SINGLE, EXACT_INPUT_SINGLE_SIG to SINGLE_PARAMS),
+                    Triple(pathItem(EXACT_INPUT, amount, minimum, WETH, USDC), EXACT_INPUT, EXACT_INPUT_SIG to PATH_PARAMS),
+                    Triple(pathItem(EXACT_INPUT, amount, minimum, WETH, USDC, dai), EXACT_INPUT, EXACT_INPUT_SIG to PATH_PARAMS),
+                ).forEach { (bytes, selector, call) ->
+                    val alone = assertNotNull(stepsOf(bytes.toHex(), selector, call.first, call.second, SENDER_EXACT_INPUT_SINGLE))
+                    assertEquals(emptyList(), alone.lines, selector)
+                    assertEquals(listOf(why), alone.warnings, "$selector ${minimum.bitLength()}")
+                    // In a multicall the call is shown raw with the reason and its own check, and the swap after it is still read.
+                    val batch = multicallOf(bytes, swapItem(FLAG_SIGNER))
+                    assertTrue(batch.lines[0].startsWith("Router call $selector could not be read: raw input 0x"), batch.lines[0])
+                    assertEquals("Swap up to 93.6 USDT for ≥ 0 USDC via Uniswap v3 (0.01%)", batch.lines[1])
+                    assertEquals(listOf(why), batch.warnings, selector)
+                    assertEquals(listOf("router call $selector"), batch.unreadCommands, selector)
+                }
+            }
+            val below = int256.subtract(BigInteger.ONE)
+            listOf(single(EXACT_INPUT_SINGLE, amount, below), pathItem(EXACT_INPUT, amount, below, WETH, USDC, dai)).forEach { swap ->
+                val read = multicallOf(swap)
+                assertTrue(read.lines.single().startsWith("Swap up to "), read.lines.toString())
+                assertEquals(emptyList(), read.unreadCommands, read.lines.toString())
+            }
+        }
+        listOf(single(EXACT_OUTPUT_SINGLE, BigInteger.valueOf(1_000_000), int256), pathItem(EXACT_OUTPUT, BigInteger.valueOf(1_000_000), int256, WETH, USDC, dai))
+            .forEach { swap -> assertTrue(multicallOf(swap).lines.single().startsWith("Swap up to "), multicallOf(swap).lines.toString()) }
+    }
+
     @Test
     fun anExactInputOfZeroOnWethWithEthSentLeavesTheRoutersWethInTheRouterEvenWithARefund() {
         val allWeth = wethSwapItem(EXACT_INPUT_SINGLE, BigInteger.ZERO)

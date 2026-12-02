@@ -38,7 +38,10 @@ internal object UniversalRouterSteps {
     /** The largest Permit2 amount, type(uint160).max, which Permit2 never spends down: an unlimited allowance. */
     private val MAX_UINT160: BigInteger = BigInteger.ONE.shiftLeft(160).subtract(BigInteger.ONE)
 
-    /** The first amount a v3 swap cannot pass to the pool: the router casts it to int256 with `toInt256`, which reverts at 2^255 or more. */
+    /**
+     * The first amount a v3 swap cannot pass to the pool: the router casts it to int256 with `toInt256`, which reverts at 2^255 or more.
+     * It is also the first output no v3 pool pays out, so an exact input whose minimum output is this or more always reverts (#2482).
+     */
     private val INT256_LIMIT: BigInteger = BigInteger.ONE.shiftLeft(255)
     private val DEADLINE_EXEMPTION = Exemption("Router deadline", "The router checks it before it runs the commands.")
     private val PERMIT_SIGNATURE_EXEMPTION = Exemption("Permit signature", "Permit2 checks it against the permit.")
@@ -264,13 +267,14 @@ internal object UniversalRouterSteps {
         // The pool reverts on an amount of 0, and the router's cast to int256 on 2^255 or more, but for an exact input of CONTRACT_BALANCE, which it swaps as its balance.
         // No pool holds the zero address, or one token twice, so the router's call to a pool of a path that names it or swaps a token for
         // itself reverts (#2469, #2478). An exact output reverts when the input pool asks for more than its maximum input, and a pool always
-        // asks for more than 0.
+        // asks for more than 0. An exact input reverts when its minimum output is 2^255 or more, which no pool ever pays out (#2482).
         val refusal = when {
             values[1].peekWord().signum() == 0 -> reverts(part, "swaps an amount of 0")
             values[1].peekWord() >= INT256_LIMIT && !(exactIn && values[1].peekWord() == CONTRACT_BALANCE) -> reverts(part, "swaps more than a Uniswap v3 pool can take")
             NATIVE_COIN in route.tokens -> reverts(part, "swaps through a pool with the zero address, which cannot exist")
             route.tokens.zipWithNext().any { (a, b) -> a == b } -> reverts(part, "swaps a token for itself, which no pool allows")
             !exactIn && values[2].peekWord().signum() == 0 -> reverts(part, "sets a maximum input of 0")
+            exactIn && values[2].peekWord() >= INT256_LIMIT -> reverts(part, "asks for more than a Uniswap v3 pool can ever pay out")
             else -> null
         }
         // Before it swaps, the router reverts unless the path is a 20-byte token and 23 bytes per hop (V3SwapRouter.sol :109-112, :179-182).

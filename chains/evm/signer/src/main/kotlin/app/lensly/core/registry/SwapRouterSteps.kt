@@ -22,7 +22,8 @@ import java.math.BigInteger
  * A multicall reverts the whole batch when one of its calls fails. A multicall inside a multicall is not read, since no real transaction has
  * one. A call Lensly cannot read is shown as raw input and warns, and the owner ticks its check before signing (#2425); so is a swap the
  * router always reverts on, with its reason ([reverts]): a route through the zero address or from a token to itself, an amount of 2^255
- * or more, or an exact output of 0 or with a maximum input of 0 (#2469, #2478). The recipient flags
+ * or more, an exact output of 0 or with a maximum input of 0, or an exact input with a minimum output of 2^255 or more (#2469, #2478,
+ * #2482). The recipient flags
  * are read as in V3SwapRouter.sol: address(1) is the signer, and address(2) is the router. A swap that leaves its output in the router, with
  * no unwrapWETH9, sweepToken or refundETH to take it out, is flagged: the next caller can take it.
  */
@@ -62,6 +63,10 @@ internal object SwapRouterSteps {
     /** Why an exact output whose maximum input is 0 is shown as raw input: the pool always asks for more than 0 (#2478). */
     private const val ZERO_MAXIMUM =
         "This call sets a maximum input of 0, so SwapRouter02 would revert. Its raw input is under Details."
+
+    /** Why an exact input whose minimum output is 2^255 or more is shown as raw input: no pool ever pays out that much (#2482). */
+    private const val UNPAYABLE_MINIMUM =
+        "This call asks for more than a Uniswap v3 pool can ever pay out, so SwapRouter02 would revert. Its raw input is under Details."
 
     private val INT256_LIMIT: BigInteger = BigInteger.ONE.shiftLeft(255)
 
@@ -211,7 +216,8 @@ internal object SwapRouterSteps {
      * Why the router always reverts on a swap whose route's tokens, in path order, are [tokens], of [amount] with [limit], or null when
      * it may not: no pool holds the zero address or one token twice, so the router's call to its pool reverts; the router's cast of the
      * amount to int256 reverts on 2^255 or more; and an exact output reverts on an amount of 0, which the pool refuses, and on a maximum
-     * input of 0, below any payment a pool asks. An exact input of 0 swaps the router's balance, so it is not refused.
+     * input of 0, below any payment a pool asks; an exact input reverts on a minimum output of 2^255 or more, which no pool ever pays
+     * out (#2482). An exact input of 0 swaps the router's balance, so it is not refused.
      */
     private fun reverts(tokens: List<String>, amount: StepValue, limit: StepValue, exactIn: Boolean): Step.Unread? = when {
         NATIVE_COIN in tokens -> ZERO_ADDRESS_POOL
@@ -219,6 +225,7 @@ internal object SwapRouterSteps {
         amount.peekWord() >= INT256_LIMIT -> INT256_AMOUNT
         !exactIn && amount.peekWord().signum() == 0 -> ZERO_AMOUNT
         !exactIn && limit.peekWord().signum() == 0 -> ZERO_MAXIMUM
+        exactIn && limit.peekWord() >= INT256_LIMIT -> UNPAYABLE_MINIMUM
         else -> null
     }?.let { Step.Unread(listOf(it)) }
 
