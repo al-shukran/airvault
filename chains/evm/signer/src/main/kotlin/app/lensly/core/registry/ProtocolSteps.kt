@@ -190,6 +190,7 @@ internal object ProtocolSteps {
         "0x2dad97d4" to Known("repayWithATokens(address,uint256,uint256)") { c ->
             refusedRate(c.arg(2)) ?: line {
                 text("Repay ")
+                if (c.arg(1).peekWord() == ContractCall.MAX_UINT256) text("up to ")
                 amountOrAll(c, c.arg(1), c.arg(0))
                 text(" to $AAVE_V3 at ")
                 shown(c.arg(2), RATE)
