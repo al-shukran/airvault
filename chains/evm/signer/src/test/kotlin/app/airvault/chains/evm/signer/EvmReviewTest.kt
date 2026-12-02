@@ -12,6 +12,7 @@ import app.airvault.core.model.DisplayValue
 import app.airvault.core.model.FieldPath
 import app.airvault.core.model.NetworkLabel
 import app.airvault.core.model.Review
+import app.airvault.core.model.checkLabels
 import app.airvault.core.model.checked
 import app.airvault.core.model.stopsSigning
 import app.airvault.core.model.text
@@ -1318,8 +1319,8 @@ class EvmReviewTest {
 
     @Test
     fun aSwapRouterCallLenslyCannotReadNeedsItsOwnTick() {
-        // A SwapRouter02 multicall of more calls than the batch reader reads (ParserLimits.MAX_NESTED_NODES, 256) is decided by its
-        // whitelist entry, and its steps read each call: 256 refundETH calls, then 0x12345678, which Lensly does not know (#2079).
+        // A nested multicall with no arguments stops the batch reader, so the whitelist entry decides the SwapRouter02 multicall and its
+        // steps read each call: 0x12345678, which Lensly does not know, then the nested multicall, which it does not read (#2425).
         val entry = WhitelistEntry(
             chainId = 1,
             contract = UNISWAP_ROUTER02,
@@ -1329,17 +1330,21 @@ class EvmReviewTest {
             params = listOf(WhitelistParam("data", "bytes[]")),
             upgradeable = false,
         )
-        val calls = List(256) { "12210e8a" } + "12345678"
+        val calls = listOf("12345678", MulticallShape.BYTES_ARRAY.selector)
         val calldata = Numeric.hexStringToByteArray(entry.selector) +
             AbiDecoder.encode(listOf(DecodedParam(entry.params[0], AbiValue.Items(calls.map { AbiValue.Dynamic(it) }))))!!
 
         val review = reviewOf(txParsed(Keys.toChecksumAddress(UNISWAP_ROUTER02), calldata), builder(REGISTRY.withWhitelist(listOf(entry))))
 
-        val unread = review.warnings.single { it.code == "evm.steps" && it.message.startsWith("Lensly cannot read command 0x12345678") }
-        assertEquals(Danger.CAUTION, unread.level)
-        assertEquals("I understand Lensly cannot read command 0x12345678 in this router call.", unread.acknowledge)
-        assertNull(Approval.of(review, emptySet(), "wallet", 0, ByteArray(0)))
-        assertNotNull(Approval.of(review, setOf(assertNotNull(unread.acknowledge)), "wallet", 0, ByteArray(0)))
+        val checks = review.checkLabels().toSet()
+        for (command in listOf("0x12345678", "0xac9650d8")) {
+            val unread = review.warnings.single { it.code == "evm.steps" && it.message.startsWith("Lensly cannot read command $command") }
+            assertEquals(Danger.CAUTION, unread.level)
+            assertEquals("I understand Lensly cannot read command $command in this router call.", unread.acknowledge)
+            // Every other check is ticked, and the review still cannot be signed.
+            assertNull(Approval.of(review, checks - assertNotNull(unread.acknowledge), "wallet", 0, ByteArray(0)))
+        }
+        assertNotNull(Approval.of(review, checks, "wallet", 0, ByteArray(0)))
     }
 
     @Test

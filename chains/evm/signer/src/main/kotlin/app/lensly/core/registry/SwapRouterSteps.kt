@@ -20,9 +20,9 @@ import java.math.BigInteger
  * recipient that pays the signer.
  *
  * A multicall reverts the whole batch when one of its calls fails. A multicall inside a multicall is not read, since no real transaction has
- * one. A call Lensly cannot read is shown as raw input and warns, and the owner ticks its check before signing (#2079). The recipient flags are read as in V3SwapRouter.sol: address(1) is the
- * signer, and address(2) is the router. A swap that leaves its output in the router, with no unwrapWETH9, sweepToken or refundETH to take
- * it out, is flagged: the next caller can take it.
+ * one. A call Lensly cannot read is shown as raw input and warns, and the owner ticks its check before signing (#2425). The recipient flags
+ * are read as in V3SwapRouter.sol: address(1) is the signer, and address(2) is the router. A swap that leaves its output in the router, with
+ * no unwrapWETH9, sweepToken or refundETH to take it out, is flagged: the next caller can take it.
  */
 internal object SwapRouterSteps {
     private const val ROUTER = "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45"

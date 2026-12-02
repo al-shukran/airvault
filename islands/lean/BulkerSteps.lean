@@ -12,6 +12,8 @@ file proves that choice equal to the bulker's own, for every action:
   base token, and for collateral a revert of the whole call, which the describer shows as refused.
 - `the_action_word_is_read_as_the_bulker_reads_it`: for every 32-byte action word and every action Lensly reads, the describer
   reads the word as that action's name exactly when the word is the bulker's constant for it.
+- `every_action_lensly_cannot_read_has_its_check` and `every_unread_action_is_named_for_its_check`: every action Lensly cannot read, whatever
+  its word and data, shows a line that names the action for its own check, in every bulker call that is not shown as a refusal (#2425).
 - `every_action_shows_its_own_word`: the verb each line shows is keyed by the word of the action it describes.
 - `the_invoke_arguments_are_the_bulkers`: the signature, and the arguments the describer reads the action words and their data from.
 - `the_selector_is_the_bulkers`: the selector `invoke` is called with is the first four bytes of the Keccak-256 hash of its signature,
@@ -285,6 +287,66 @@ def actionName (bytes : List Nat) : Option (List Nat) :=
   else if (bytes.drop name.length).any (· != 0) then none
   else some name
 
+/-- A statement of the line of an action Lensly cannot read: words that depend on whether the action is one Lensly does not read at all
+(`unknown`), the action's word, its data as raw bytes (`Display.Hex`), a warning that names the action, or the action's own check
+(`unreadCommand`, #2425). -/
+inductive Stmt where
+  | text (unknown known : String)
+  | word
+  | raw
+  | warning (before after : String)
+  | check
+deriving DecidableEq
+
+/-- The steps a describer makes (`Step`), as far as the review's checks read them: a line with the unread actions it names, an action that
+could not be read, or a batch of steps. -/
+inductive Step where
+  | line (unread : List String)
+  | unread
+  | batch (items : List Step)
+
+/-- The line of an action Lensly cannot read. -/
+def rawLine : List Stmt :=
+  [.text "Unknown bulker action " "Bulker action ", .word, .text ": raw input " " could not be read: raw input ", .raw,
+   .warning "Lensly cannot read bulker action " ". Its raw input is under Details.", .check]
+
+/-- The unread actions the line names, for the action labelled `label`. -/
+def checks (label : String) : List String := rawLine.flatMap fun | .check => [label] | _ => []
+
+/-- `actionLabel`: the name in an action word, or 0x and its hex (`hex` is `peekHex`) when it is not a name. -/
+def actionLabel (hex : List Nat → String) (word : List Nat) : String :=
+  match actionName word with
+  | some name => String.ofList (name.map Char.ofNat)
+  | none => "0x" ++ hex word
+
+/-- The name `actionFor` is asked about, and whether it knows the action. -/
+def actionFor (word : List Nat) : Option Model := (actionName word).bind fun name => model (String.ofList (name.map Char.ofNat))
+
+/-- `actionStep`: the step of one action. `described` is what its data reads as, none when it does not decode or the line helper refuses
+it. -/
+def actionStep (hex : List Nat → String) (word : List Nat) (described : Option Step) : Step :=
+  match (actionFor word).bind fun _ => described with
+  | some step => step
+  | none => .line (checks (actionLabel hex word))
+
+/-- Whether Lensly reads an action: the bulker runs its name, Lensly reads that name, and the data reads. -/
+def isRead (word : List Nat) (described : Option Step) : Bool :=
+  ((actionName word).bind fun name => spec (String.ofList (name.map Char.ofNat))).isSome && described.isSome
+
+/-- The end of `describe`: the first action Comet refuses, or the batch of every action's step. -/
+def stepOfActions (steps : List Step) : Step := (steps.find? fun | .unread => true | _ => false).getD (.batch steps)
+
+/-- `leavesOf` and `CallSteps.unreadCommands`, as `lean/SwapRouterSteps.lean` models and pins them. -/
+def leavesOf : Step → List Step
+  | .batch items => go items
+  | s => [s]
+where
+  go : List Step → List Step
+    | [] => []
+    | s :: rest => leavesOf s ++ go rest
+
+def unreadCommands (s : Step) : List String := (leavesOf s).flatMap fun | .line unread => unread | _ => []
+
 /-! ## Selectors: Keccak-256 of the signature
 
 A function's selector is the first four bytes of the Keccak-256 hash of its signature (the Solidity ABI specification). Keccak-f[1600]
@@ -393,6 +455,57 @@ theorem the_invoke_arguments_are_the_bulkers :
     invokeSignature = specInvokeName ++ "(" ++ ",".intercalate (specInvoke.map (·.2.type)) ++ ")" ∧
       nameIn specInvoke [.at namesArg] = some "actions" ∧ nameIn specInvoke [.at dataArg] = some "data" := by
   decide
+
+/-! ## An action Lensly cannot read has its own check (#2425) -/
+
+theorem agree_isSome {m : Option Model} {s : Option Spec} (h : agree m s = true) : m.isSome = s.isSome := by
+  cases m <;> cases s <;> simp_all [agree]
+
+/-- Every action Lensly cannot read (a word that is no name, a name it does not read, or data it cannot read) shows a line that names the
+action for its own check, and every other action shows the step its data reads as. -/
+theorem every_action_lensly_cannot_read_has_its_check (hex : List Nat → String) (word : List Nat) (described : Option Step) :
+    if isRead word described then some (actionStep hex word described) = described
+    else actionStep hex word described = .line [actionLabel hex word] := by
+  have hs : (actionFor word).isSome = ((actionName word).bind fun name => spec (String.ofList (name.map Char.ofNat))).isSome := by
+    unfold actionFor
+    cases actionName word with
+    | none => rfl
+    | some name => exact agree_isSome (every_action_chooses_the_bulkers_effect _)
+  cases ha : actionFor word <;> rw [ha] at hs <;> cases described <;>
+    simp only [isRead, actionStep, ha, ← hs] <;> simp [checks, rawLine]
+
+theorem mem_leaves {t : Step} : ∀ {items : List Step} {s : Step}, s ∈ items → t ∈ leavesOf s → t ∈ leavesOf (.batch items)
+  | _ :: _, _, .head _, h => by simp only [leavesOf, leavesOf.go, List.mem_append]; exact .inl h
+  | _ :: _, _, .tail _ hm, h => by
+    have := mem_leaves hm h
+    simp only [leavesOf] at this
+    simp only [leavesOf, leavesOf.go, List.mem_append]; exact .inr this
+
+/-- A bulker call (any number of actions, any words, whatever each action's data reads as) either is shown as the refusal of an action
+Comet reverts on, which is no line, so the review asks for the check that Lensly cannot read the call, or names every action Lensly cannot
+read for its own check. `lean/SwapRouterSteps.lean` proves that no approval exists until each such check is ticked
+(`ticked_of_approved`). -/
+theorem every_unread_action_is_named_for_its_check (hex : List Nat → String) (actions : List (List Nat × Option Step)) :
+    stepOfActions (actions.map fun (word, described) => actionStep hex word described) = .unread ∨
+      ∀ a ∈ actions, isRead a.1 a.2 = false →
+        actionLabel hex a.1 ∈ unreadCommands (stepOfActions (actions.map fun (word, described) => actionStep hex word described)) := by
+  cases hf : (actions.map fun (word, described) => actionStep hex word described).find? fun | .unread => true | _ => false with
+  | some s =>
+    have := List.find?_some hf
+    left
+    unfold stepOfActions
+    rw [hf]
+    cases s <;> simp at this ⊢
+  | none =>
+    right
+    intro a ha hr
+    have hstep := every_action_lensly_cannot_read_has_its_check hex a.1 a.2
+    simp only [hr] at hstep
+    simp only [stepOfActions, hf, Option.getD_none, unreadCommands, List.mem_flatMap]
+    refine ⟨.line [actionLabel hex a.1], mem_leaves (List.mem_map.2 ⟨a, ha, rfl⟩) ?_, by simp⟩
+    show _ ∈ leavesOf (actionStep hex a.1 a.2)
+    rw [show actionStep hex a.1 a.2 = _ from hstep]
+    simp [leavesOf]
 
 /-- The selector `invoke` is called with is the first four bytes of the Keccak-256 hash of its signature. -/
 theorem the_selector_is_the_bulkers : selectorOf invokeSignature = invokeSelector := by decide +kernel
@@ -544,6 +657,29 @@ def actionNameText : String :=
   "        if (bytes.drop(name.size).any { it != 0.toByte() }) return null\n" ++
   "        return String(name, Charsets.US_ASCII)\n    }"
 
+/-- A statement of the raw line. The check is the only one with a comment above it. -/
+def Stmt.kotlin : Stmt → String
+  | .text unknown known => s!"text(if (action == null) \"{unknown}\" else \"{known}\")"
+  | .word => "shown(name, Display.BulkerAction)"
+  | .raw => "shown(item, Display.Hex)"
+  | .warning before after => s!"warning(\"{before}$" ++ "{actionLabel(name.peekHex())}" ++ s!"{after}\")"
+  | .check => "unreadCommand(actionLabel(name.peekHex()))"
+
+/-- The whole of `actionStep`. -/
+def actionStepText : String :=
+  "    private fun actionStep(call: StepCall, name: StepValue, item: StepValue): Step {\n" ++
+  "        val action = actionFor(actionName(name.peekHex()))\n" ++
+  "        val step = action?.let { call.ledger.nested { item.arguments(it.layout)?.let { values -> it.describe(call, name, values) } } }\n" ++
+  "        if (step != null) return step\n" ++
+  "        return line {\n" ++
+  String.join (rawLine.map fun st =>
+    (if st == .check then "            // The owner ticks its check before signing, as for a router command Lensly does not read (#2079).\n" else "") ++
+    s!"            {st.kotlin}\n") ++
+  "        }\n    }\n"
+
+def actionLabelText : String :=
+  "    internal fun actionLabel(word: String): String = actionName(word) ?: \"0x$word\"\n"
+
 def marketText : String :=
   "    private fun Step.Line.Builder.market(call: StepCall, comet: StepValue) {\n" ++
   "        text(\"Compound V3 (\")\n" ++
@@ -655,7 +791,6 @@ theorem the_deployment_is_the_approved_one : deployment = specDeployment := rfl
 def kt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/BulkerSteps.kt"
 
 def describeHead : String := "    fun describe(call: StepCall, selector: String, signature: String): Step? {"
-def actionStepHead : String := "    private fun actionStep(call: StepCall, name: StepValue, item: StepValue): Step {"
 
 /-- Each piece, the declaration it must lie in (`none`: the piece's own first line), and the Kotlin rendered from the model that the
 file must contain. -/
@@ -671,10 +806,8 @@ def transcribed : List (Option String × String) :=
      "        if (names.size != data.size) {"),
    (some describeHead, "        val steps = Step.Batch.each(data) { index, item -> actionStep(call, names[index], item) }\n" ++
      "        // An action Comet refuses reverts the whole call, so the call is shown as that refusal.\n" ++
-     "        return steps.items.firstOrNull { it is Step.Unread } ?: steps"),
-   (some actionStepHead, "        val action = actionFor(actionName(name.peekHex()))\n" ++
-     "        val step = action?.let { call.ledger.nested { item.arguments(it.layout)?.let { values -> it.describe(call, name, values) } } }\n" ++
-     "        if (step != null) return step"),
+     "        return steps.items.firstOrNull { it is Step.Unread } ?: steps\n    }\n"),
+   (none, actionStepText), (none, actionLabelText),
    (none, actionForText), (none, verbFunText), (none, actionNameText), (none, marketText),
    (none, supplyAssetText), (none, supplyNativeText), (none, withdrawNativeText), (none, withdrawAssetText)] ++
   layouts.map (fun (n, l) => (none, layoutText n l)) ++ arms.map (fun (_, l) => (none, verbText l))
