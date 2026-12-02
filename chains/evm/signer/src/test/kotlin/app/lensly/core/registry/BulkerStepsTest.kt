@@ -10,6 +10,7 @@ import java.math.BigInteger
 import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import org.junit.Test
 import org.web3j.utils.Numeric
@@ -28,12 +29,25 @@ private const val CWETH_V3 = "0xa17581a9e3356d9a858b789d68b4d866e593ae94"
 private val BULKER_PARAMS = listOf(WhitelistParam("actions", "bytes32[]"), WhitelistParam("data", "bytes[]"))
 
 /** The steps of a real bulker [calldata] sent by [from] with [sent] native coin, decoded as the sandbox decodes an approved call. */
-private fun stepsOf(calldata: String, from: String, sent: BigInteger = BigInteger.ZERO): ShownSteps? {
+private fun stepsOf(calldata: String, from: String, sent: BigInteger = BigInteger.ZERO, selector: String = BULKER_SELECTOR): ShownSteps? {
     val decoded = (AbiDecoder.decode(Numeric.hexStringToByteArray(calldata), BULKER_PARAMS) as CallDecode.Ok).params
-    return CallSteps.describe(STEP_REGISTRY, 1, BULKER, BULKER_SELECTOR, BULKER_SIGNATURE, from, sent, decoded)
+    return CallSteps.describe(STEP_REGISTRY, 1, BULKER, selector, BULKER_SIGNATURE, from, sent, decoded)
 }
 
 class BulkerStepsTest {
+
+    @Test
+    fun theInvokeSignatureWithAnotherSelectorIsNotReadAsABulkerCall() {
+        // The describer reads only the selector of invoke(bytes32[],bytes[]), which BulkerSteps.lean proves is the bulker's (#2448).
+        val steps = stepsOf(
+            StepVectors.BULKER_SUPPLY_NATIVE,
+            "0x9ff44cbe82dbd26c83397cd2e674c373ebcbb058",
+            BigInteger("114000000000000000"),
+            selector = "0x555029a7",
+        )
+
+        assertSame(ShownSteps.UNREADABLE, steps)
+    }
 
     @Test
     fun aNativeSupplyToCWethNamesTheAmountAndTheSigner() {
@@ -128,7 +142,7 @@ class BulkerStepsTest {
             steps.warnings.toString(),
         )
         // The review gives the unread action its own check, which the owner ticks before signing (#2079).
-        assertEquals(listOf("ACTION_SUPPLY_STETH"), steps.unreadCommands)
+        assertEquals(listOf("bulker action ACTION_SUPPLY_STETH in this call"), steps.unreadCommands)
     }
 
     @Test

@@ -46,7 +46,7 @@ Let `covers(P, p)` mean that prefix `P` has no more levels than path `p` has ste
 
 - Every POST and INV has a Kani harness that reports VERIFIED within the bounds stated under Verification Method, with no `kani::assume` beyond those bounds.
 - A mutation of the rule makes a harness fail. Checked: changing `levels.len() > path.len()` to `levels.len() >= path.len()` in `covers` (islands/src/scope.rs) makes POST-1 fail.
-- pr-ok runs `cargo kani` whenever a file under `islands/` changes, except the harnesses listed in `islands/kani-nightly.txt`, which nightly.yml runs.
+- pr-ok runs `cargo kani` when a file under `islands/` other than `islands/lean/` or a Markdown file changes, except the harnesses listed in `islands/kani-nightly.txt`, which nightly.yml runs.
 
 ### Verification Method
 

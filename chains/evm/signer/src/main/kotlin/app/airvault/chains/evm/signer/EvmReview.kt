@@ -1042,8 +1042,8 @@ private fun offChainCautionText(label: String): String =
 /** The tick of an off-chain signature for [label]. */
 private fun offChainAck(label: String): String = "I understand this signature goes to $label, and Lensly cannot tell what it does."
 
-/** The tick of a router command that Lensly does not read, by its 0x hex. */
-private fun unreadCommandAck(command: String): String = "I understand Lensly cannot read command $command in this router call."
+/** The tick of a call Lensly does not read, by the phrase its check names. */
+private fun unreadCommandAck(command: String): String = "I understand Lensly cannot read $command."
 
 /** The top label of a transfer that moves an asset from HyperCore to HyperEVM. */
 private const val MOVE_TO_HYPEREVM = "Move to HyperEVM"

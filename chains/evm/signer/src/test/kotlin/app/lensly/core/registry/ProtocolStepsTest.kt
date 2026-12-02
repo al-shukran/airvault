@@ -122,9 +122,10 @@ private fun stepsOf(
     params: List<WhitelistParam>,
     from: String = SIGNER,
     sent: BigInteger = BigInteger.ZERO,
+    caller: String = from,
 ): ShownSteps? {
     val decoded = (AbiDecoder.decode(Numeric.hexStringToByteArray(calldata), params) as CallDecode.Ok).params
-    return CallSteps.describe(STEP_REGISTRY, 1, contract, selector, signature, from, sent, decoded)
+    return CallSteps.describe(STEP_REGISTRY, 1, contract, selector, signature, from, sent, decoded, caller = caller)
 }
 
 /** The calldata of [selector] followed by [words], which are each one 32-byte argument. */
@@ -717,6 +718,68 @@ class ProtocolStepsTest {
             steps.lines,
         )
         assertEquals(emptyList(), steps.warnings)
+    }
+
+    /**
+     * The pool repays 2^256 - 1 only of the message sender's own debt and reverts on it for any other account (aave-v3-origin 8305565a
+     * ValidationLogic.sol :180-183), so `repay` and `repayWithPermit` of it on behalf of another account are shown as refused. The
+     * message sender is the batch contract inside a batch. A stated amount on behalf of another account is read as before.
+     */
+    @Test
+    fun anAaveRepaymentOfTheMaximumOnBehalfOfAnotherAccountIsShownAsRefused() {
+        val max = abiWord(ContractCall.MAX_UINT256)
+        val rate = abiWord(BigInteger.valueOf(2))
+        val permit = arrayOf(abiWord(BigInteger.ONE), abiWord(BigInteger.valueOf(27L)), abiWord(BigInteger.valueOf(2L)), abiWord(BigInteger.TEN))
+        fun repay(amount: ByteArray, onBehalfOf: String, caller: String = SIGNER) = assertNotNull(
+            stepsOf(
+                call("0x573ade81", abiAddressWord(USDC), amount, rate, abiAddressWord(onBehalfOf)),
+                AAVE_POOL,
+                "0x573ade81",
+                "repay(address,uint256,uint256,address)",
+                AAVE_REPAY,
+                caller = caller,
+            ),
+        )
+        fun repayWithPermit(amount: ByteArray, onBehalfOf: String, caller: String = SIGNER) = assertNotNull(
+            stepsOf(
+                call("0xee3e210b", abiAddressWord(USDC), amount, rate, abiAddressWord(onBehalfOf), *permit),
+                AAVE_POOL,
+                "0xee3e210b",
+                "repayWithPermit(address,uint256,uint256,address,uint256,uint8,bytes32,bytes32)",
+                AAVE_REPAY_WITH_PERMIT,
+                caller = caller,
+            ),
+        )
+        fun refusal(own: String) =
+            "Aave V3 refuses this call: it asks to repay the maximum of another account's debt, which the pool allows only for $own own debt"
+
+        for (steps in listOf(repay(max, STRANGER), repayWithPermit(max, STRANGER))) {
+            assertEquals(emptyList(), steps.lines)
+            assertEquals(listOf(refusal("your")), steps.warnings)
+            assertFalse(steps.described)
+        }
+        // Inside a batch the pool's message sender is the batch contract, so the maximum on behalf of the signer reverts too.
+        for (steps in listOf(repay(max, SIGNER, caller = STRANGER), repayWithPermit(max, SIGNER, caller = STRANGER))) {
+            assertEquals(emptyList(), steps.lines)
+            assertEquals(listOf(refusal("${fullAddress(STRANGER)}'s")), steps.warnings)
+            assertFalse(steps.described)
+        }
+
+        assertEquals(listOf("Repay all USDC to Aave V3 at a variable rate on behalf of you"), repay(max, SIGNER).lines)
+        assertEquals(
+            listOf("Repay all USDC to Aave V3 at a variable rate on behalf of you, approved by a signed permit"),
+            repayWithPermit(max, SIGNER).lines,
+        )
+        assertEquals(
+            listOf("Repay all USDC to Aave V3 at a variable rate on behalf of ${fullAddress(STRANGER)}"),
+            repay(max, STRANGER, caller = STRANGER).lines,
+        )
+        val stated = abiWord(BigInteger.valueOf(1_000_000L))
+        assertEquals(listOf("Repay 1 USDC to Aave V3 at a variable rate on behalf of ${fullAddress(STRANGER)}"), repay(stated, STRANGER).lines)
+        assertEquals(
+            listOf("Repay 1 USDC to Aave V3 at a variable rate on behalf of ${fullAddress(STRANGER)}, approved by a signed permit"),
+            repayWithPermit(stated, STRANGER).lines,
+        )
     }
 
     @Test

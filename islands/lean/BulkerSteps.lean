@@ -14,10 +14,14 @@ file proves that choice equal to the bulker's own, for every action:
   reads the word as that action's name exactly when the word is the bulker's constant for it.
 - `every_action_lensly_cannot_read_has_its_check` and `every_unread_action_is_named_for_its_check`: every action Lensly cannot read, whatever
   its word and data, shows a line that names the action for its own check, in every bulker call that is not shown as a refusal (#2425).
+- `no_approval_without_the_check_of_every_unread_action`: no approval of the review exists until the owner ticked the check of each of
+  those actions, or, when the call is shown as a refusal or the island refuses its steps, the check that Lensly cannot read the call
+  (#2460).
 - `every_action_shows_its_own_word`: the verb each line shows is keyed by the word of the action it describes.
 - `the_invoke_arguments_are_the_bulkers`: the signature, and the arguments the describer reads the action words and their data from.
 - `the_selector_is_the_bulkers`: the selector `invoke` is called with is the first four bytes of the Keccak-256 hash of its signature,
-  checked by the kernel; the Kotlin constant `INVOKE_SELECTOR` is pinned to the same value.
+  checked by the kernel; the Kotlin constant `INVOKE_SELECTOR` is pinned to the same value, and so is the guard of `describe` that
+  compares the call's selector with it (#2448).
 
 `spec` is a model of the bulker, written from its source at the commit FS-660 pins: compound-finance/comet
 f766f51583c23acc33b2a7824654ef2029a96804, `contracts/bulkers/BaseBulker.sol` (`invoke`, the action constants, `supplyTo`,
@@ -25,17 +29,21 @@ f766f51583c23acc33b2a7824654ef2029a96804, `contracts/bulkers/BaseBulker.sol` (`i
 the stETH actions and leaves the four Lensly reads unchanged). It is TRUSTED as that model (FS-660 Trusted Base): each entry cites
 the lines it models. Solidity's `uint` is `uint256`.
 
-`model` is the describer, transcribed. The last command of this file renders the Kotlin of every transcribed piece from `model`
-(the action `when`, each layout, each verb, each line helper, the action-word reader) and fails unless the Kotlin source contains
-each piece exactly once outside comments, inside the declaration it transcribes (`pinCheck`, #2328), so a change on either side
-fails the check. Every index into the decoded values in the pinned Kotlin is rendered from `model`; the text around it is copied.
+`model` is the describer, transcribed. The `#eval`s at the end of this file render the Kotlin of every transcribed piece from `model`
+(the guard of `describe`, the action `when`, each layout, each verb, each line helper, the action-word reader, and the way a check goes
+to the approval) and fail unless the Kotlin source contains each piece exactly once outside comments, inside the declaration it
+transcribes (`pinCheck`, #2328), so a change on either side fails the check. Every index into the decoded values in the pinned Kotlin is
+rendered from `model`; the text around it is copied.
 
 Trusted base, not proved here: the Kotlin semantics of `when` on a `String?`, of `?.let` and of positional calls;
 `StepValue.arguments`, which gives the decoded values of a layout in ABI order, and `peekHex`, which gives the 64 hex digits of a
 `bytes32` word (FS-656); `Step.Batch.each`, which passes each item with its index; `String(bytes, US_ASCII)`, which reads bytes
 0x20 to 0x7e as the characters with those codes. What Comet does with an amount of 2^256 - 1 is modelled from
 compound-finance/comet f766f515 `contracts/CometWithExtendedAssetList.sol` (`supplyInternal` :737-749, `withdrawInternal` :959-971);
-`ProtocolSteps.refusedMaximum` and `WHOLE_DEBT`, which the lines call, are pinned by `lean/ProtocolSteps.lean`.
+`ProtocolSteps.refusedMaximum` and `WHOLE_DEBT`, which the lines call, are pinned by `lean/ProtocolSteps.lean`. For the approval:
+that the describers `CallSteps.describe` tries before this one return null for a call to the bulker; `buildList`, `+=` on a list,
+`filterIsInstance`, `flatMap`, `isNotEmpty`, `distinct` and `containsAll`; and that the review's `warnings`, which are only added to, are
+the ones its approval reads.
 
 Check, from `islands/`: `lean lean/BulkerSteps.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release).
 -/
@@ -310,8 +318,11 @@ def rawLine : List Stmt :=
   [.text "Unknown bulker action " "Bulker action ", .word, .text ": raw input " " could not be read: raw input ", .raw,
    .warning "Lensly cannot read bulker action " ". Its raw input is under Details.", .check]
 
+/-- The phrase the check of an unread action names, for the action labelled `label` (`unreadCommand("bulker action $label in this call")`). -/
+def checkPhrase (label : String) : String := "bulker action " ++ label ++ " in this call"
+
 /-- The unread actions the line names, for the action labelled `label`. -/
-def checks (label : String) : List String := rawLine.flatMap fun | .check => [label] | _ => []
+def checks (label : String) : List String := rawLine.flatMap fun | .check => [checkPhrase label] | _ => []
 
 /-- `actionLabel`: the name in an action word, or 0x and its hex (`hex` is `peekHex`) when it is not a name. -/
 def actionLabel (hex : List Nat → String) (word : List Nat) : String :=
@@ -336,7 +347,12 @@ def isRead (word : List Nat) (described : Option Step) : Bool :=
 /-- The end of `describe`: the first action Comet refuses, or the batch of every action's step. -/
 def stepOfActions (steps : List Step) : Step := (steps.find? fun | .unread => true | _ => false).getD (.batch steps)
 
-/-- `leavesOf` and `CallSteps.unreadCommands`, as `lean/SwapRouterSteps.lean` models and pins them. -/
+/-! ### From the action's check to the owner's tick: CallSteps.kt, EvmReview.kt and Approval.kt (#2460)
+
+The chain `lean/SwapRouterSteps.lean` models for a router call, copied here (a Lean file cannot import another) and pinned again at the end
+of this file, with one more piece: whether the review holds the call as described, which a call shown as a refusal is not. -/
+
+/-- `leavesOf`: the lines and unread actions of a step, in order. -/
 def leavesOf : Step → List Step
   | .batch items => go items
   | s => [s]
@@ -345,7 +361,39 @@ where
     | [] => []
     | s :: rest => leavesOf s ++ go rest
 
+/-- `CallSteps.unreadCommands`. -/
 def unreadCommands (s : Step) : List String := (leavesOf s).flatMap fun | .line unread => unread | _ => []
+
+/-- `CallSteps.lines` is not empty: some leaf of the step is a line. -/
+def hasLine (s : Step) : Bool := (leavesOf s).any fun | .line _ => true | _ => false
+
+/-- A warning of the review: whether it stops signing whatever is ticked (`stopsSigning`), and its check, if it has one. -/
+structure Warning where
+  stops : Bool
+  acknowledge : Option String
+
+/-- `ACK_WHITELIST`, and `unreadCommandAck` up to the check's phrase and after it. -/
+def ackWhitelist : String := "I have read what this call is approved to do."
+def ackBefore : String := "I understand Lensly cannot read "
+def ackAfter : String := "."
+def unreadAck (phrase : String) : String := ackBefore ++ phrase ++ ackAfter
+
+/-- The steps the review holds for a call (`ShownSteps.of`): the describer's, when the island accepts them (`accepted`), or none, when the
+call is `UNREADABLE`, whose one line names no unread call. -/
+def shownUnread (accepted : Bool) (s : Step) : List String := if accepted then unreadCommands s else []
+
+/-- `ShownSteps.described`: the island accepted the steps and they have a line. `UNREADABLE` is not described. -/
+def shownDescribed (accepted : Bool) (s : Step) : Bool := accepted && hasLine s
+
+/-- `approvedWarnings`: the checks of the call's unread commands, with the whitelist's check when the call is not described. The other
+warnings, which are not modelled, come between (`others`). -/
+def approvedWarnings (described : Bool) (others : List Warning) (unread : List String) : List Warning :=
+  (if described then [] else [⟨false, some ackWhitelist⟩]) ++ others ++ unread.map fun c => ⟨false, some (unreadAck c)⟩
+
+/-- `checkLabels`, and `Approval.of`: no approval while a warning stops signing or a check is not ticked. -/
+def checkLabels (warnings : List Warning) : List String := (warnings.filterMap (·.acknowledge)).eraseDups
+def approved (warnings : List Warning) (ticked : List String) : Bool :=
+  !warnings.any (·.stops) && (checkLabels warnings).all (ticked.contains ·)
 
 /-! ## Selectors: Keccak-256 of the signature
 
@@ -465,7 +513,7 @@ theorem agree_isSome {m : Option Model} {s : Option Spec} (h : agree m s = true)
 action for its own check, and every other action shows the step its data reads as. -/
 theorem every_action_lensly_cannot_read_has_its_check (hex : List Nat → String) (word : List Nat) (described : Option Step) :
     if isRead word described then some (actionStep hex word described) = described
-    else actionStep hex word described = .line [actionLabel hex word] := by
+    else actionStep hex word described = .line [checkPhrase (actionLabel hex word)] := by
   have hs : (actionFor word).isSome = ((actionName word).bind fun name => spec (String.ofList (name.map Char.ofNat))).isSome := by
     unfold actionFor
     cases actionName word with
@@ -483,12 +531,11 @@ theorem mem_leaves {t : Step} : ∀ {items : List Step} {s : Step}, s ∈ items 
 
 /-- A bulker call (any number of actions, any words, whatever each action's data reads as) either is shown as the refusal of an action
 Comet reverts on, which is no line, so the review asks for the check that Lensly cannot read the call, or names every action Lensly cannot
-read for its own check. `lean/SwapRouterSteps.lean` proves that no approval exists until each such check is ticked
-(`ticked_of_approved`). -/
+read for its own check. `no_approval_without_the_check_of_every_unread_action` carries each such check to the approval. -/
 theorem every_unread_action_is_named_for_its_check (hex : List Nat → String) (actions : List (List Nat × Option Step)) :
     stepOfActions (actions.map fun (word, described) => actionStep hex word described) = .unread ∨
       ∀ a ∈ actions, isRead a.1 a.2 = false →
-        actionLabel hex a.1 ∈ unreadCommands (stepOfActions (actions.map fun (word, described) => actionStep hex word described)) := by
+        checkPhrase (actionLabel hex a.1) ∈ unreadCommands (stepOfActions (actions.map fun (word, described) => actionStep hex word described)) := by
   cases hf : (actions.map fun (word, described) => actionStep hex word described).find? fun | .unread => true | _ => false with
   | some s =>
     have := List.find?_some hf
@@ -502,10 +549,46 @@ theorem every_unread_action_is_named_for_its_check (hex : List Nat → String) (
     have hstep := every_action_lensly_cannot_read_has_its_check hex a.1 a.2
     simp only [hr] at hstep
     simp only [stepOfActions, hf, Option.getD_none, unreadCommands, List.mem_flatMap]
-    refine ⟨.line [actionLabel hex a.1], mem_leaves (List.mem_map.2 ⟨a, ha, rfl⟩) ?_, by simp⟩
+    refine ⟨.line [checkPhrase (actionLabel hex a.1)], mem_leaves (List.mem_map.2 ⟨a, ha, rfl⟩) ?_, by simp⟩
     show _ ∈ leavesOf (actionStep hex a.1 a.2)
     rw [show actionStep hex a.1 a.2 = _ from hstep]
     simp [leavesOf]
+
+theorem ticked_of_approved {warnings : List Warning} {ticked : List String} {w : Warning} {a : String}
+    (h : approved warnings ticked = true) (hw : w ∈ warnings) (ha : w.acknowledge = some a) : a ∈ ticked := by
+  simp only [approved, checkLabels, Bool.and_eq_true, List.all_eq_true] at h
+  have := h.2 a (List.mem_eraseDups.2 (List.mem_filterMap.2 ⟨w, hw, ha⟩))
+  simpa using this
+
+/-- A bulker call (any number of actions, any words, whatever each action's data reads as) is approved for signing only when the owner
+ticked the check of every action in it that Lensly cannot read, or, when the call is shown as the refusal of an action Comet reverts on or
+the island refuses its steps, the check that Lensly cannot read the whole call (#2460). `before`, `others` and `after` are the review's
+other warnings. -/
+theorem no_approval_without_the_check_of_every_unread_action (hex : List Nat → String) (actions : List (List Nat × Option Step))
+    (accepted : Bool) (before others after : List Warning) (ticked : List String)
+    (h : approved (before ++
+      approvedWarnings (shownDescribed accepted (stepOfActions (actions.map fun (word, described) => actionStep hex word described))) others
+        (shownUnread accepted (stepOfActions (actions.map fun (word, described) => actionStep hex word described))) ++ after) ticked = true) :
+    (accepted = true → stepOfActions (actions.map fun (word, described) => actionStep hex word described) ≠ .unread →
+      ∀ a ∈ actions, isRead a.1 a.2 = false → unreadAck (checkPhrase (actionLabel hex a.1)) ∈ ticked) ∧
+    (accepted = false ∨ stepOfActions (actions.map fun (word, described) => actionStep hex word described) = .unread →
+      ackWhitelist ∈ ticked) := by
+  constructor
+  · rintro rfl hne a ha hr
+    have hu : checkPhrase (actionLabel hex a.1) ∈ unreadCommands (stepOfActions (actions.map fun (word, described) => actionStep hex word described)) := by
+      rcases every_unread_action_is_named_for_its_check hex actions with hs | hs
+      · exact absurd hs hne
+      · exact hs a ha hr
+    refine ticked_of_approved h (w := ⟨false, some (unreadAck (checkPhrase (actionLabel hex a.1)))⟩) ?_ rfl
+    simp only [approvedWarnings, shownUnread, ite_true, List.mem_append, List.mem_map]
+    exact .inl (.inr (.inr ⟨_, hu, rfl⟩))
+  · intro hc
+    have hd : shownDescribed accepted (stepOfActions (actions.map fun (word, described) => actionStep hex word described)) = false := by
+      rcases hc with hc | hc
+      · simp [shownDescribed, hc]
+      · simp [shownDescribed, hc, hasLine, leavesOf]
+    refine ticked_of_approved h (w := ⟨false, some ackWhitelist⟩) ?_ rfl
+    simp [approvedWarnings, hd]
 
 /-- The selector `invoke` is called with is the first four bytes of the Keccak-256 hash of its signature. -/
 theorem the_selector_is_the_bulkers : selectorOf invokeSignature = invokeSelector := by decide +kernel
@@ -663,7 +746,7 @@ def Stmt.kotlin : Stmt → String
   | .word => "shown(name, Display.BulkerAction)"
   | .raw => "shown(item, Display.Hex)"
   | .warning before after => s!"warning(\"{before}$" ++ "{actionLabel(name.peekHex())}" ++ s!"{after}\")"
-  | .check => "unreadCommand(actionLabel(name.peekHex()))"
+  | .check => "unreadCommand(\"bulker action ${actionLabel(name.peekHex())} in this call\")"
 
 /-- The whole of `actionStep`. -/
 def actionStepText : String :=
@@ -792,6 +875,11 @@ def kt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registr
 
 def describeHead : String := "    fun describe(call: StepCall, selector: String, signature: String): Step? {"
 
+/-- The guard of `describe`: it reads only a call to the approved bulker on mainnet with the selector and the signature of `invoke`, so the
+selector the proofs above cover is the one it checks (#2448). -/
+def guardText : String :=
+  "        if (call.chainId != MAINNET || call.contract != BULKER || selector != INVOKE_SELECTOR || signature != INVOKE_SIGNATURE) return null\n"
+
 /-- Each piece, the declaration it must lie in (`none`: the piece's own first line), and the Kotlin rendered from the model that the
 file must contain. -/
 def transcribed : List (Option String × String) :=
@@ -802,7 +890,7 @@ def transcribed : List (Option String × String) :=
    (none, s!"    private const val ASCII_FROM = {hex2 asciiFrom}"), (none, s!"    private const val ASCII_TO = {hex2 asciiTo}"),
    (none, s!"    private const val WORD_BYTES = {wordBytes}"),
    (none, "    private class Action(val layout: List<WhitelistParam>, val describe: (StepCall, StepValue, List<StepValue>) -> Step?)"),
-   (some describeHead, s!"        val names = call.items({namesArg})\n        val data = call.items({dataArg})\n" ++
+   (some describeHead, guardText ++ s!"        val names = call.items({namesArg})\n        val data = call.items({dataArg})\n" ++
      "        if (names.size != data.size) {"),
    (some describeHead, "        val steps = Step.Batch.each(data) { index, item -> actionStep(call, names[index], item) }\n" ++
      "        // An action Comet refuses reverts the whole call, so the call is shown as that refusal.\n" ++
@@ -819,5 +907,77 @@ through. -/
   let source ← IO.FS.readFile kt
   for (within, kotlin) in transcribed do
     match pinCheck kt within kotlin source with
+    | .ok () => pure ()
+    | .error e => throw <| IO.userError s!"{e}\nwhich lean/BulkerSteps.lean proves."
+
+/-! ## The check of an unread action, from its line to the approval: Step.kt, CallSteps.kt, EvmReview.kt and Approval.kt (#2460) -/
+
+def stepKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Step.kt"
+def callStepsKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CallSteps.kt"
+def reviewKt : String := "../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmReview.kt"
+def approvalKt : String := "../core/model/src/main/kotlin/app/airvault/core/model/Approval.kt"
+
+def shownStepsHead : String := "class ShownSteps private constructor("
+def approvedWarningsHead : String :=
+  "private fun approvedWarnings(gap: Gap.Approved, field: FieldPath, batched: Boolean = false): List<Warning> = buildList {"
+
+/-- Each file, the declaration each piece must lie in (`none`: the piece's own first line), and the Kotlin that `Step.line`,
+`stepOfActions` reaching the review, `leavesOf`, `unreadCommands`, `hasLine`, `shownUnread`, `shownDescribed`, `approvedWarnings`,
+`checkLabels` and `approved` model. -/
+def checkChain : List (String × Option String × String) :=
+  [(stepKt, none, "            fun unreadCommand(command: String) {\n                unreadCommands += command\n            }"),
+   (stepKt, some "        class Builder internal constructor() {",
+     "            internal fun toLine(): Line = Line(text.toString(), warnings.toList(), addresses.toList(), unreadCommands.toList(), shown.toList())"),
+   (stepKt, none, "internal fun line(write: Step.Line.Builder.() -> Unit): Step.Line = Step.Line.Builder().apply(write).toLine()"),
+   (stepKt, none, "            fun each(values: List<StepValue>, describe: (Int, StepValue) -> Step): Batch = Batch(values.mapIndexed(describe))"),
+   (callStepsKt, some "        fun describe(",
+     "                    ?: BulkerSteps.describe(call, selector.lowercase(), signature)?.let(::CallSteps)\n"),
+   (callStepsKt, some "        fun describe(", "            return ShownSteps.of(call, steps)\n"),
+   (callStepsKt, none, "    private val leaves: List<Step> = leavesOf(step)"),
+   (callStepsKt, none, "        private fun leavesOf(step: Step): List<Step> = " ++
+     "if (step is Step.Batch) step.items.flatMap(::leavesOf) else listOf(step)"),
+   (callStepsKt, none, "    val lines: List<String> = leaves.filterIsInstance<Step.Line>().map { it.text }"),
+   (callStepsKt, none, "    val unreadCommands: List<String> = leaves.filterIsInstance<Step.Line>().flatMap { it.unreadCommands }"),
+   (callStepsKt, some shownStepsHead, "    val lines: List<String> = steps.lines\n"),
+   (callStepsKt, some shownStepsHead, "    val unreadCommands: List<String> = steps.unreadCommands\n"),
+   (callStepsKt, some shownStepsHead, "    val described: Boolean = described\n"),
+   (callStepsKt, some shownStepsHead, "        val UNREADABLE =\n" ++
+     "            ShownSteps(CallSteps(line { text(UNREADABLE_CALL) }), emptyList(), described = false, leavesInRouter = false, mayStayInRouter = false)"),
+   (callStepsKt, some "        internal fun of(call: StepCall, steps: CallSteps?): ShownSteps {",
+     "            if (steps == null) return UNREADABLE\n            return ShownSteps(\n                steps,\n" ++
+     "                call.ledger.unshownRows(),\n                described = steps.lines.isNotEmpty(),\n"),
+   (reviewKt, some approvedWarningsHead,
+     "            if (!gap.steps.described) {\n                add(\n                    Warning(\n                        Danger.CAUTION,\n" ++
+     "                        CODE_WHITELIST,\n" ++
+     "                        \"Lensly cannot read this call. The signed list approves it: ${gap.meaning}\",\n" ++
+     "                        field,\n                        ACK_WHITELIST,\n                    ),\n                )\n            }"),
+   (reviewKt, some approvedWarningsHead,
+     "            gap.steps.unreadCommands.forEach { command ->\n" ++
+     "                val level = if (paysOther) Danger.DANGER else Danger.CAUTION\n" ++
+     "                add(Warning(level, CODE_STEPS, UniversalRouterSteps.unreadCommandWarning(command), field, unreadCommandAck(command)))\n" ++
+     "            }"),
+   (reviewKt, none, s!"internal const val ACK_WHITELIST = \"{ackWhitelist}\""),
+   (reviewKt, none, s!"private fun unreadCommandAck(command: String): String = \"{ackBefore}$command{ackAfter}\""),
+   (reviewKt, none, "        private val warnings = ArrayList<Warning>()"),
+   (reviewKt, none, "                    warnings += approvedWarnings(gap, FieldPath(\"evm.data.function\"))"),
+   (reviewKt, none, "                            warnings += approvedWarnings(gap, FieldPath(\"$prefix.function\"), " ++
+     "batched = !callerOfCalls.equals(sender, ignoreCase = true))"),
+   (reviewKt, some "private fun assemble(title: String, summary: List<SummaryPart>, heading: String): Review {",
+     "                warnings = warnings,\n"),
+   (approvalKt, none, "fun Review.checkLabels(): List<String> = warnings.mapNotNull { it.acknowledge }.distinct()"),
+   (approvalKt, none, "class Approval private constructor(val review: Review, val acknowledged: List<String>, val approvedDigest: ByteArray) {"),
+   (approvalKt, some "fun of(review: Review, ticked: Set<String>, walletId: String, accountIndex: Int?, requestBytes: ByteArray): Approval? {",
+     "            if (review.warnings.any { it.stopsSigning }) return null\n" ++
+     "            val checks = review.checkLabels()\n" ++
+     "            if (!ticked.containsAll(checks)) return null\n" ++
+     "            return Approval(review, checks, approvedDigestOf(walletId, accountIndex, requestBytes))")]
+
+/-- [kotlin] up to the end of its last line, so nothing can follow it there. -/
+def wholeLines (kotlin : String) : String := if kotlin.endsWith "\n" then kotlin else kotlin ++ "\n"
+
+/- Fails unless each piece above occurs once outside comments, inside the declaration it names (`pinCheck`). -/
+#eval show IO Unit from do
+  for (file, within, kotlin) in checkChain do
+    match pinCheck file within (wholeLines kotlin) (← IO.FS.readFile file) with
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/BulkerSteps.lean proves."
