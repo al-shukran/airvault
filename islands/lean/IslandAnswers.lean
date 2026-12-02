@@ -16,7 +16,8 @@ answers by the island's own constants:
 A Kotlin `Int` has the bits of the `u32` the island answers (`as i32` keeps them), so the transcription uses `UInt32`: Kotlin's `and`,
 `or` and `inv()` are `&&&`, `|||` and `~~~` on the same bits, and `!= 0` and `== 0` compare the same bits with zero. The last command
 of this file checks, with the shared `pinCheck` (#2328), that the Rust and Kotlin files still hold each transcribed piece exactly once
-outside comments.
+outside comments. The pins also cover the two functions that call the `of` functions (`stepsVerdict` and `routerLogReport`), the six
+`RouterReport` constants, and the two router-log reads of `ShownSteps.of`, so a change to any of them fails the check.
 
 Check, from `islands/`: `lean lean/IslandAnswers.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release); no Mathlib.
 -/
@@ -126,6 +127,33 @@ def transcribed : List (String × String) := [
         }
 "),
   ("../core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt", "        internal fun of(answer: Int): StepsVerdict = if (answer == 0) Shown else Refused(answer)
+"),
+  ("../core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt", "        const val OVERFLOW = 8
+"),
+  ("../core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt", "        const val MALFORMED = 16
+"),
+  ("../core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt", "    fun stepsVerdict(
+        decoded: IntArray,
+        consumed: IntArray,
+        exempt: IntArray,
+        lineCount: Int,
+        warningCount: Int,
+        described: Boolean,
+    ): StepsVerdict = StepsVerdict.of(stepsCheck(decoded, consumed, exempt, lineCount, warningCount, described))
+"),
+  ("../core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt", "    fun routerLogReport(
+        native: Int,
+        kinds: IntArray,
+        tokens: IntArray,
+        flags: IntArray,
+        amounts: ByteArray,
+        queryToken: Int,
+        queryAmount: ByteArray,
+    ): RouterReport = RouterReport.of(routerReport(native, kinds, tokens, flags, amounts, queryToken, queryAmount))
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CallSteps.kt", "                leavesInRouter = router.leftover,
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CallSteps.kt", "                mayStayInRouter = router.mayStay,
 ")]
 
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
@@ -241,7 +269,9 @@ def pinCheck (file : String) (within : Option String) (snippet source : String) 
 -- END PIN HELPER
 
 /-- The declaration that holds each pinned piece that does not start one: the piece's first line, and the declaration's first line. -/
-def pinWithin : List (String × String) := []
+def pinWithin : List (String × String) := [
+  ("                leavesInRouter = router.leftover,", "        internal fun of(call: StepCall, steps: CallSteps?): ShownSteps {"),
+  ("                mayStayInRouter = router.mayStay,", "        internal fun of(call: StepCall, steps: CallSteps?): ShownSteps {")]
 
 /- Fails the check unless each piece transcribed above occurs exactly once outside comments in its file, inside the declaration
 it transcribes (`pinCheck`, #2328): a change to any of it must change its transcription here, and then its proof must still go
