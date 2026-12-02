@@ -26,7 +26,7 @@ class RegistryReleaseKeyTest {
     fun theBundledPackageVerifiesWithThePinnedReleaseKey() {
         val pkg = RegistryUpdate.verify(bundled, releaseKeys, baked).getOrThrow()
 
-        assertEquals(10, pkg.whitelist?.size)
+        assertEquals(12, pkg.whitelist?.size)
     }
 
     @Test
