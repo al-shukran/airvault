@@ -31,8 +31,8 @@ class CallSteps internal constructor(internal val step: Step) {
     val addresses: List<String> = leaves.filterIsInstance<Step.Line>().flatMap { it.addresses }.distinct()
 
     /**
-     * The commands of a router call that Lensly does not read, each as its 0x hex. The review shows each one as its own caution with a check
-     * the owner ticks, so that caution is not one of [warnings].
+     * The calls and actions that Lensly does not read, each as the phrase its check names. The review shows each one as its own caution
+     * with a check the owner ticks, so that caution is not one of [warnings].
      */
     val unreadCommands: List<String> = leaves.filterIsInstance<Step.Line>().flatMap { it.unreadCommands }
 

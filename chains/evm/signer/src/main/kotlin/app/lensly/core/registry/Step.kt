@@ -90,7 +90,7 @@ internal sealed interface Step {
                 addresses += address
             }
 
-            /** A router command Lensly does not read, as its 0x hex (see [CallSteps.unreadCommands]). */
+            /** A call Lensly does not read, as the phrase its check names (see [CallSteps.unreadCommands]). */
             fun unreadCommand(command: String) {
                 unreadCommands += command
             }

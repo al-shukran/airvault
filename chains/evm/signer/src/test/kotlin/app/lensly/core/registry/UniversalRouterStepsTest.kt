@@ -218,8 +218,11 @@ class UniversalRouterStepsTest {
         )
         assertTrue(steps.lines[1].startsWith("Unknown command 0x10: raw input 0x"), steps.lines[1])
         assertEquals(emptyList(), steps.warnings)
-        assertEquals(listOf("0x10"), steps.unreadCommands)
-        assertEquals("Lensly cannot read command 0x10 in this router call. Its raw input is under Details.", UniversalRouterSteps.unreadCommandWarning("0x10"))
+        assertEquals(listOf("command 0x10 in this router call"), steps.unreadCommands)
+        assertEquals(
+            "Lensly cannot read command 0x10 in this router call. Its raw input is under Details.",
+            UniversalRouterSteps.unreadCommandWarning("command 0x10 in this router call"),
+        )
     }
 
     @Test
@@ -228,8 +231,11 @@ class UniversalRouterStepsTest {
 
         assertEquals(listOf("Unknown command 0x07: raw input 0x1122"), steps.lines)
         assertEquals(emptyList(), steps.warnings)
-        assertEquals(listOf("0x07"), steps.unreadCommands)
-        assertEquals("Lensly cannot read command 0x07 in this router call. Its raw input is under Details.", UniversalRouterSteps.unreadCommandWarning("0x07"))
+        assertEquals(listOf("command 0x07 in this router call"), steps.unreadCommands)
+        assertEquals(
+            "Lensly cannot read command 0x07 in this router call. Its raw input is under Details.",
+            UniversalRouterSteps.unreadCommandWarning("command 0x07 in this router call"),
+        )
     }
 
     @Test
@@ -1074,7 +1080,7 @@ class UniversalRouterStepsTest {
                 val steps = assertNotNull(stepsOfParts(contract, byteArrayOf(byte.toByte()), listOf(tokenInput(SIGNER, BigInteger.ZERO))), contract)
 
                 assertTrue(steps.lines.single().startsWith("Unknown command 0x44: raw input 0x"), steps.lines.single())
-                assertEquals(listOf("0x44"), steps.unreadCommands)
+                assertEquals(listOf("command 0x44 in this router call"), steps.unreadCommands)
             }
         }
         // V2 masks it with 0x3f, so the same byte is SWEEP.
