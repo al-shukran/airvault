@@ -35,6 +35,11 @@ def boolText : Bool → List Char
 
 theorem boolText_injective : ∀ a b : Bool, boolText a = boolText b → a = b := by decide
 
+-- The shown text of each value, checked: a wrong string fails the file.
+example : String.ofList (boolText true) = "true" := by decide
+
+example : String.ofList (boolText false) = "false" := by decide
+
 /-! ## Transaction types -/
 
 /-- The transaction types of `txTypeText` in `EvmReview.kt`, each with its text, in the order of its `when`. -/
@@ -219,7 +224,11 @@ def contractCallLines : List (String × String) :=
 /-- Each file, and the lines of it that a definition above transcribes. -/
 def transcribed : List (String × String) :=
   [("../core/model/src/main/kotlin/app/airvault/core/model/DisplayText.kt",
-      s!"fun boolText(value: Boolean): String = if (value) \"{String.ofList (boolText true)}\" else \"{String.ofList (boolText false)}\""),
+      s!"fun boolText(value: Boolean): String = if (value) \"{String.ofList (boolText true)}\" else \"{String.ofList (boolText false)}\"\n"),
+    ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmTypedReview.kt",
+      "    is TypedValue.FlagValue -> boolText(value.value)\n"),
+    ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmReview.kt",
+      "            if (shape.hasAllowFailure) add(ParamRow(\"allowFailure (bool)\", DisplayValue.Text(boolText(checkNotNull(inner.allowFailure))), \"allowFailure\"))\n"),
     ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmReview.kt", txTypeWhen),
     ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt", formatWhen),
     ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt",
@@ -349,7 +358,11 @@ def pinCheck (file : String) (within : Option String) (snippet source : String) 
 
 /-- The declaration that holds each pinned piece that does not start one: the piece's first line, and the declaration's first line. -/
 def pinWithin : List (String × String) :=
-  [("textRow(\"Create Token Account\", if (instruction.idempotent) \"only if missing\" else \"fails if it exists\", Fields.idempotent),",
+  [("    is TypedValue.FlagValue -> boolText(value.value)",
+    "private fun valueText(type: String, value: TypedValue): String = when (value) {"),
+  ("            if (shape.hasAllowFailure) add(ParamRow(\"allowFailure (bool)\", DisplayValue.Text(boolText(checkNotNull(inner.allowFailure))), \"allowFailure\"))",
+    "        private fun flagsOf(shape: MulticallShape, inner: InnerCall): List<ParamRow> = buildList {"),
+  ("textRow(\"Create Token Account\", if (instruction.idempotent) \"only if missing\" else \"fails if it exists\", Fields.idempotent),",
    "private fun SolanaRequestReview.detailRows(instruction: SolanaInstruction, chain: ChainId): List<ReviewRow> = when (instruction) {"),
   ("authorityType = data[1].toUByte().toInt()",
    "private fun tokenSetAuthority(program: SolanaMessageAccount, accounts: List<SolanaMessageAccount>, data: ByteArray): SolanaInstruction? {"),

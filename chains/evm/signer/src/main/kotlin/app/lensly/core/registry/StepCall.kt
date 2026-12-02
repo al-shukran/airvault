@@ -445,57 +445,71 @@ internal class StepCall private constructor(
         }
         /**
          * universal-router contracts/base/Dispatcher.sol:248-250 (V2 only); v4-periphery src/V4Router.sol:34-49 (the four swaps), which
-         * leave deltas in the pool manager and move no coin (#2418): see [V4NativeDebt]. An exact input paid in the native coin owes at most
-         * its amount, as the pool may fill it in part (#2407), and of zero (OPEN_DELTA) it spends the router's native credit, not its ETH
-         * (#2423). An exact output paid in the native coin owes an amount that is not known, so it spends some of the router's ETH. A native
-         * coin a swap pays out, at its end or between two of its pools, is a credit that a native debt nets against.
+         * leave deltas in the pool manager and move no coin (#2418): see [V4Debt]. An exact input owes at most its amount of its input
+         * currency, as the pool may fill it in part (#2407), and of zero (OPEN_DELTA) it spends the router's credit, not its coin (#2423), by an
+         * amount not stated. An exact output owes an amount that is not known, so paid in the native coin it spends some of the router's ETH.
+         * Each currency a swap pays out is a credit that a later debt nets against: the stated amount for the last currency of an exact output
+         * of an amount (the pool may deliver more or less of it), and an amount not stated for any other (#2458).
          */
         is RouterEffect.V4Swap -> {
-            val debt = v4NativeDebt(effect.parts)
-            if (effect.tokenIn == NATIVE_COIN) {
-                if (effect.exactIn) debt.owed += effect.amount.peekWord() else spendUnknownFromRouter(NATIVE_COIN)
+            val amount = effect.amount.peekWord()
+            val input = v4Debt(effect.parts, effect.tokenIn)
+            if (effect.exactIn && amount.signum() != 0) input.owed += amount else input.credit = null
+            if (!effect.exactIn && effect.tokenIn == NATIVE_COIN) spendUnknownFromRouter(NATIVE_COIN)
+            val out = paidOut(effect.pools)
+            out.forEachIndexed { index, currency ->
+                val debt = v4Debt(effect.parts, currency.peekAddress())
+                debt.credit = if (index == out.lastIndex && !effect.exactIn && amount.signum() != 0) debt.credit?.plus(amount) else null
             }
-            if (paidOut(effect.pools).any { it.peekAddress() == NATIVE_COIN }) debt.credit = true
             effect.line(this)
         }
         /**
          * v4-periphery src/V4Router.sol:64-67, src/base/DeltaResolver.sol:38-48 and :79-87 (CONTRACT_BALANCE is the router's balance, and
          * OPEN_DELTA, zero, the whole debt), src/base/BaseActionsRouter.sol:71-73 (payer); universal-router
          * contracts/modules/uniswap/v4/V4SwapRouter.sol:14-16 and contracts/modules/Permit2Payments.sol:42-45 (the router pays from its own
-         * balance). A native coin comes from the router whoever is named as payer, by `settle{value: amount}`: a stated amount is spent
-         * exactly, and it or all the router holds may pay more than the debt, which leaves a native credit.
+         * balance). A native coin comes from the router whoever is named as payer, by `settle{value: amount}`. Zero pays the whole debt, from
+         * the router unless the user pays (#2457). A stated amount is spent exactly, and it or all the router holds may pay more than the debt,
+         * which leaves a credit of an amount not stated.
          */
         is RouterEffect.V4Settle -> {
             val currency = effect.currency.peekAddress()
             val amount = effect.amount.peekWord()
-            if (currency == NATIVE_COIN) {
-                val debt = v4NativeDebt(effect.parts)
-                if (amount.signum() == 0) {
-                    payNativeDebt(debt, maximum = null)
-                } else {
-                    spendOrEmpty(currency, amount)
-                    debt.credit = true
-                }
-            } else if (!effect.payerIsUser) {
-                spendOrEmpty(currency, amount)
+            val debt = v4Debt(effect.parts, currency)
+            if (amount.signum() == 0) {
+                payDebt(currency, debt, maximum = null, fromRouter = !effect.payerIsUser)
+            } else {
+                if (!effect.payerIsUser) spendOrEmpty(currency, amount)
+                debt.credit = null
             }
             effect.line(this)
         }
-        /** v4-periphery src/V4Router.sol:52-57 (the whole debt, at most the maximum, paid by the message sender) and DeltaResolver.sol:38-48. */
+        /**
+         * v4-periphery src/V4Router.sol:52-57 (the whole debt, at most the maximum, paid by the message sender) and DeltaResolver.sol:38-48:
+         * the signer pays an ERC-20, and the router pays a native coin.
+         */
         is RouterEffect.V4SettleAll -> {
-            if (effect.currency.peekAddress() == NATIVE_COIN) payNativeDebt(v4NativeDebt(effect.parts), effect.maximum.peekWord())
+            val currency = effect.currency.peekAddress()
+            payDebt(currency, v4Debt(effect.parts, currency), effect.maximum.peekWord(), fromRouter = currency == NATIVE_COIN)
             effect.line(this)
         }
-        /** v4-periphery src/V4Router.sol:68-71, src/base/DeltaResolver.sol:27-30 and :90-96, src/base/BaseActionsRouter.sol:60-69 (recipient flags). */
+        /**
+         * v4-periphery src/V4Router.sol:68-71, src/base/DeltaResolver.sol:27-30 and :90-96, src/base/BaseActionsRouter.sol:60-69 (recipient
+         * flags); v4-core src/PoolManager.sol `take` (the amount is a debt of the router). A stated amount adds to the debt, and zero takes
+         * the whole credit, an amount not stated.
+         */
         is RouterEffect.V4Take -> {
+            val amount = effect.amount.peekWord()
+            val debt = v4Debt(effect.parts, effect.currency.peekAddress())
+            if (amount.signum() != 0) debt.owed += amount else debt.credit = null
             keepInRouter(effect.currency.peekAddress(), effect.recipient.peekAddress())
             effect.line(this)
         }
         /**
          * v4-periphery src/V4Router.sol:72-75, src/base/DeltaResolver.sol:27-30 (a take of 0 returns at once), src/base/BaseActionsRouter.sol:60-69
-         * (recipient flags). A portion of 0 bips is 0, so nothing is taken.
+         * (recipient flags). A portion of 0 bips is 0, so nothing is taken. Any portion reads the whole credit, which reverts on a debt.
          */
         is RouterEffect.V4TakePortion -> {
+            v4Debt(effect.parts, effect.currency.peekAddress()).credit = null
             if (effect.bips.peekWord().signum() != 0) keepInRouter(effect.currency.peekAddress(), effect.recipient.peekAddress())
             effect.line(this)
         }
@@ -507,33 +521,42 @@ internal class StepCall private constructor(
     }
 
     /**
-     * The native coin the router owes the pool manager in one V4_SWAP command, which is one unlock of the pool manager (#2418). A v4 swap
-     * moves no coin: it leaves a delta, and the router's ETH leaves it only by a native settle (DeltaResolver.sol:38-48,
-     * `settle{value: amount}`). A native credit of the same unlock nets against a native debt, so a debt does not say that ETH is paid.
-     * [owed] is the sum of the amounts of the native exact inputs since the last settle of the whole debt: the most such a settle pays when
-     * every pool fills them in full. [credit] says an earlier action may have left the router a native credit, so that settle may pay less.
+     * What the router owes the pool manager in one currency in one V4_SWAP command, which is one unlock of the pool manager (#2418). A v4
+     * swap moves no coin: it leaves a delta, and the router's coin leaves it only by a settle (DeltaResolver.sol:38-48). A credit of the
+     * same unlock nets against a debt, so a debt does not say that the coin is paid. [owed] is the sum of the amounts of the exact inputs
+     * paid in the currency and of the takes of a stated amount since the last settle of the whole debt: the most they owe when every pool
+     * fills them in full. [credit] is the sum of the stated amounts of the exact outputs that pay the currency out since then (#2458), or
+     * null once an action may have moved the delta by an amount not stated, so that settle may pay less by a part that is not known.
      */
-    private class V4NativeDebt(val command: StepValue) {
+    private class V4Debt(val command: StepValue) {
         var owed: BigInteger = BigInteger.ZERO
-        var credit = false
+        var credit: BigInteger? = BigInteger.ZERO
     }
 
-    /** The native debt of the V4_SWAP command of [parts]: each command starts with none, as the pool manager reverts on an open delta. */
-    private var v4Debt: V4NativeDebt? = null
+    /** The debt in each currency of the last V4_SWAP command: each command starts with none, as the pool manager reverts on an open delta. */
+    private val v4Debts = HashMap<String, V4Debt>()
 
-    private fun v4NativeDebt(parts: V4Parts): V4NativeDebt =
-        v4Debt?.takeIf { it.command === parts.command } ?: V4NativeDebt(parts.command).also { v4Debt = it }
+    private fun v4Debt(parts: V4Parts, currency: String): V4Debt =
+        v4Debts[currency]?.takeIf { it.command === parts.command } ?: V4Debt(parts.command).also { v4Debts[currency] = it }
 
     /**
-     * A settle of the router's whole native debt, at most [maximum] when it names one (SETTLE_ALL reverts above it): with no native credit
-     * before it, it spends up to the smaller of [V4NativeDebt.owed] and [maximum], as the pools may fill in part; after a credit, some part
-     * that is not known. The pool manager then holds no native delta for the router, so the debt starts again from none.
+     * A settle of the router's whole debt of [currency], at most [maximum] when it names one (SETTLE_ALL reverts above it), paid from the
+     * router when [fromRouter]: with every credit since the last such settle stated, it spends up to [V4Debt.owed] less [V4Debt.credit] and
+     * no more than [maximum], as the pools may fill in part, and never more than the router can pay (V4SwapSteps.lean,
+     * `a_settle_of_the_whole_debt_spends_no_more_than_the_router_can_pay`); otherwise some part that is not known. The pool manager then
+     * holds no delta for the router in [currency], so the debt starts again from none.
      */
-    private fun payNativeDebt(debt: V4NativeDebt, maximum: BigInteger?) {
-        val most = maximum?.min(debt.owed) ?: debt.owed
-        if (debt.credit) spendUnknownFromRouter(NATIVE_COIN) else if (most.signum() != 0) router.append(RouterOp.SPEND_UP_TO, NATIVE_COIN, amount = most)
+    private fun payDebt(currency: String, debt: V4Debt, maximum: BigInteger?, fromRouter: Boolean) {
+        val most = debt.credit?.let { (debt.owed - it).max(BigInteger.ZERO) }?.let { maximum?.min(it) ?: it }
+        if (fromRouter && most == null) spendUnknownFromRouter(currency)
+        if (fromRouter && most != null && most.signum() != 0) router.append(RouterOp.SPEND_UP_TO, currency, amount = most)
         debt.owed = BigInteger.ZERO
-        debt.credit = false
+        debt.credit = BigInteger.ZERO
+    }
+
+    /** A TAKE_ALL of [currency] (V4Router.sol:58-63, DeltaResolver.sol:71-76): it takes the whole credit, an amount not stated. */
+    fun v4TakeAll(parts: V4Parts, currency: StepValue) {
+        v4Debt(parts, currency.peekAddress()).credit = null
     }
 
     /** The currencies a v4 swap pays out to the router: each one after its input, in trade order. */

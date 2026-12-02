@@ -322,6 +322,8 @@ def transcribed : List (String × String) := [
     if (hex.length % 2 != 0 || !hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
     return ByteArray(hex.length / 2) { hex.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
 }
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmTypedReview.kt", r#"    is TypedValue.BytesValue -> if (type == "address") checksumOf(value.bytes) else "0x" + value.bytes.toHex()
 "#)
 ]
 
@@ -438,7 +440,9 @@ def pinCheck (file : String) (within : Option String) (snippet source : String) 
 -- END PIN HELPER
 
 /-- The declaration that holds each pinned piece that does not start one: the piece's first line, and the declaration's first line. -/
-def pinWithin : List (String × String) := []
+def pinWithin : List (String × String) :=
+  [(r#"    is TypedValue.BytesValue -> if (type == "address") checksumOf(value.bytes) else "0x" + value.bytes.toHex()"#,
+   r#"private fun valueText(type: String, value: TypedValue): String = when (value) {"#)]
 
 /- Fails the check unless each piece transcribed above occurs exactly once outside comments in its file, inside the declaration
 it transcribes (`pinCheck`, #2328): a change to any of it must change its transcription here, and then its proof must still go
