@@ -23,6 +23,9 @@ selector:
   with it instead of the WETH.
 - `the_fee_gate_is_the_routers` and `the_deployment_is_the_approved_one`: the describer reads a fee exactly when the router accepts its
   bips, for every bips value (#2435), and the address and chain the describer reads.
+- `the_swap_is_refused_where_its_pools_cannot_exist` (#2469): a swap through one pool or a path of one pool or more is shown as raw
+  input with `ZERO_ADDRESS_POOL` as its reason, on its own and inside a multicall, exactly when the router's call to the pool of one of
+  its hops reverts in every state of the chain the factory allows: when a token of its route, at any hop, is the zero address.
 
 `spec` is a model of the router, written from its source at the commits FS-660 pins: Uniswap/swap-router-contracts v1.3.0
 c696aada49b33c8e764e6f0bd0a0a56bd8aa455f (`contracts/interfaces/IV3SwapRouter.sol`, `contracts/V3SwapRouter.sol`,
@@ -43,7 +46,10 @@ Trusted base, not proved here: the Kotlin semantics of `when` on a `String`, of 
 and default arguments, and of `?.let`; `StepCall.arg`, `items` and `StepValue.call`, which give the decoded values of a layout and
 of a tuple in ABI order (FS-656); the registry decoding a call made on its own with the signature its whitelist entry names, whose
 selector it checks (`WhitelistEntry`); `buildList`, `+=` on a list, `flatMap`, `distinct` and `containsAll`; that the review's `warnings`,
-which are only added to, are the ones its approval reads; and that the router log holds any ETH the calls may leave in the router (FS-660
+which are only added to, are the ones its approval reads; `addressAt`, which reads a path's tokens as the router's `Path` library
+does; the factory's rule that no Uniswap v3 pool holds the zero address (`specFactoryRule`, v3-core e3589b19
+`UniswapV3Factory.sol` :41-42 and `UniswapV3PoolDeployer.sol` :35), and that the router's call to an address with no code reverts
+(=0.7.6 checks the code size before an external call); and that the router log holds any ETH the calls may leave in the router (FS-660
 POST-5 and POST-6, proved for its ops), so ETH in the router from before the call is not modelled.
 
 Check, from `islands/`: `lean lean/SwapRouterSteps.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release).
@@ -301,6 +307,36 @@ def specFeeAccepted (bips : Nat) : Bool := decide (bips > 0) && decide (bips ≤
 /-- The approved deployment: SwapRouter02 on Ethereum (chain 1) (FS-660 Trusted Base). -/
 def specDeployment : Nat × String := (1, "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45")
 
+/-- The pools that hold code, in one state of the chain: `pools a b fee` when the Uniswap v3 pool of tokens `a` and `b` and fee `fee`,
+at the address the router computes for them (`getPool`, V3SwapRouter.sol :32-37: v3-periphery `PoolAddress.computeAddress`, the CREATE2
+address of the factory, the sorted tokens and the fee, PoolAddress.sol at 80f26c86 :33-47), holds code. Only the factory deploys there
+(v3-core `UniswapV3PoolDeployer.sol` :35, salt `keccak256(abi.encode(token0, token1, fee))`), and `createPool` sorts the two tokens
+and requires the lower, `token0`, not to be the zero address (Uniswap/v3-core v1.0.0 e3589b19 `contracts/UniswapV3Factory.sol`
+:41-42), so in every state no pool holds the zero address (#2469). Its other rules (two different tokens, an enabled fee) are not
+modelled. -/
+def specFactoryRule (pools : Nat → Nat → Nat → Bool) : Prop := ∀ a b fee, pools a b fee = true → min a b ≠ 0
+
+/-- Whether the router's calls to the pools of a path revert, the path being its first token `tokenIn` and then each pool's fee and next
+token (`hops`), in the order of its bytes: the router calls `swap` on the pool of each hop in turn (`getPool(tokenIn, tokenOut,
+fee).swap`, :92 and :186; an exact input in its loop, :143-166, an exact output from `exactOutputInternal`, :213 and :227, and then
+from the callback for each next pool, :65-67), unless an earlier call reverts, and a call to a pool that holds no code reverts: the
+source compiles with =0.7.6, which checks that the called address holds code before an external call. -/
+def specPoolCallsRevert (pools : Nat → Nat → Nat → Bool) (tokenIn : Nat) : List (Nat × Nat) → Bool
+  | [] => false
+  | (fee, tokenOut) :: rest => !pools tokenIn tokenOut fee || specPoolCallsRevert pools tokenOut rest
+
+/-- The position of the field `name` in the struct of a swap through one pool (`singleParams`). -/
+def specSingleAt (name : String) : Nat :=
+  ((List.range 7).find? fun i => (singleParams "amountIn" "amountOutMinimum").nameAt [.at i] == some ("." ++ name)).getD 99
+
+/-- The path of a swap through one pool whose struct holds `p i` at position `i`, as its first token and its one hop:
+`tokenIn`-`fee`-`tokenOut` for `exactInputSingle` (:124), `tokenOut`-`fee`-`tokenIn` for `exactOutputSingle` (:217). -/
+def specSingleRoute (exactIn : Bool) (p : Nat → Nat) : Nat × List (Nat × Nat) :=
+  let tokenIn := p (specSingleAt "tokenIn")
+  let tokenOut := p (specSingleAt "tokenOut")
+  let fee := p (specSingleAt "fee")
+  if exactIn then (tokenIn, [(fee, tokenOut)]) else (tokenOut, [(fee, tokenIn)])
+
 /-! ## The describer: SwapRouterSteps.kt -/
 
 /-- A `RouterEffect` class: its name, its fields in constructor order with their Kotlin types, and whether its constructor is
@@ -369,6 +405,23 @@ def priceLimit : Nat := 6
 
 /-- `multiHop`: the arguments it passes to `swap`. -/
 def multiArgs : List Arg := [.sel, .pools 0, .item 1, .item 2, .item 3, .exactIn]
+
+/-- The struct values `singlePool` reads against `NATIVE_COIN`, the zero address, before anything else (#2469): the two tokens of its
+`SwapPath.OnePool`. -/
+def singleZeroGuard : List Nat := match singleArgs.getD 1 .sel with | .onePool a b _ => [a, b] | _ => []
+
+/-- The tokens of `v3Route`'s route of a path whose first token is `tokenIn` and whose pools' fee and next token are `hops`, in order
+(`tokens = arrayListOf(path.addressAt(0))`, then `tokens += path.addressAt(at + FEE_BYTES)` for each pool); `v3Route` reads no path
+without a pool (`V3_ONE_POOL_BYTES`), so `hops` is not empty. A token is its 20 bytes as a number, `NATIVE_COIN` being 0. -/
+def v3RouteTokens (tokenIn : Nat) (hops : List (Nat × Nat)) : List Nat := tokenIn :: hops.map (·.2)
+
+/-- `singlePool`'s and `multiHop`'s refusal, `Step.Unread(listOf(ZERO_ADDRESS_POOL))`: whether a token it reads is the zero address. -/
+def zeroRefused (tokens : List Nat) : Bool := tokens.contains 0
+
+/-- The reason of that refusal, which the line of the call shows as its warning. -/
+def zeroAddressReason : String :=
+  "SwapRouter02 cannot swap through a pool with the zero address, which cannot exist, so this call would revert. " ++
+  "Its raw input is under Details."
 
 /-- The helper each `CALLS` entry calls. -/
 inductive Helper where
@@ -493,12 +546,13 @@ def model (sel : Nat) : Option Model :=
 def modelInner (sel : Nat) : Option Model :=
   if sel == multicall.sel || sel == multicallDeadline.sel then none else modelCall sel
 
-/-- A statement of the line of a call Lensly cannot read: words, the item's raw bytes (`Display.Hex`), a warning, or the call's own check
-(`unreadCommand(selector)`, #2425). -/
+/-- A statement of the line of a call Lensly cannot read: words, the item's raw bytes (`Display.Hex`), a warning, the reasons of the
+describer's refusal as warnings or else one warning (#2469), or the call's own check (`unreadCommand(selector)`, #2425). -/
 inductive Stmt where
   | text (words : String)
   | raw
   | warning (words : String)
+  | reasons (words : String)
   | check
 
 /-- The steps a describer makes (`Step`), as far as the review's checks read them: a line with the unread calls it names, an action that
@@ -525,7 +579,7 @@ def RawLine.step (l : RawLine) (selector : String) : Step := .line (l.checks sel
 def unknown : RawLine := ⟨"unknown", [.text "Unknown router call $selector: raw input ", .raw,
   .warning "Lensly cannot read router call $selector in this multicall. Its raw input is under Details.", .check]⟩
 def unreadable : RawLine := ⟨"unreadable", [.text "Router call $selector could not be read: raw input ", .raw,
-  .warning "Lensly cannot read the input of router call $selector. Its raw input is under Details.", .check]⟩
+  .reasons "Lensly cannot read the input of router call $selector. Its raw input is under Details.", .check]⟩
 
 def selectorBytes : Nat := 4
 
@@ -537,7 +591,7 @@ def label (hex : List Nat → String) (input : List Nat) : String :=
   if input.length < selectorBytes then "0x" else "0x" ++ hex (input.take selectorBytes)
 
 /-- `callStep`: the step of a call inside a multicall. `described` is what the call's arguments read as, none when they do not decode or
-its describer refuses them; `hex` is `toHex`. -/
+its describer refuses them (a `Step.Unread`, whose reasons the line warns with); `hex` is `toHex`. -/
 def callStep (hex : List Nat → String) (input : List Nat) (described : Option Step) : Step :=
   if input.length < selectorBytes then unreadable.step "0x"
   else
@@ -1008,6 +1062,8 @@ def pathIndex : Nat := match multiArgs.getD 1 .sel with | .pools i => i | _ => 9
 def singlePoolText : String :=
   "    private fun singlePool(c: StepCall, selector: StepValue?, exactIn: Boolean): Step? {\n" ++
   "        val p = c.items(0)\n" ++
+  "        if (" ++ " || ".intercalate (singleZeroGuard.map fun i => s!"p[{i}].peekAddress() == NATIVE_COIN") ++
+  ") return Step.Unread(listOf(ZERO_ADDRESS_POOL))\n" ++
   s!"        if (p[{priceLimit}].peekWord().signum() != 0) return null\n" ++
   "        // A pool fee is a uint24, so a larger value is not a fee the pool can have.\n" ++
   s!"        if (p[{feeIndex}].peekWord().bitLength() > UINT24_BITS) return null\n" ++
@@ -1017,7 +1073,8 @@ def singlePoolText : String :=
 def multiHopText : String :=
   "    private fun multiHop(c: StepCall, selector: StepValue?, exactIn: Boolean): Step? {\n" ++
   "        val p = c.items(0)\n" ++
-  s!"        if (v3Route(p[{pathIndex}].peekBytes()) == null) return null\n" ++
+  s!"        val route = v3Route(p[{pathIndex}].peekBytes()) ?: return null\n" ++
+  "        if (NATIVE_COIN in route.tokens) return Step.Unread(listOf(ZERO_ADDRESS_POOL))\n" ++
   s!"        return {swapCallText multiArgs}\n    }"
 
 def ctorText (e : Effect) : String := s!"c.apply(RouterEffect.{e.name}(" ++ ", ".intercalate (e.fields.map (·.1)) ++ "))"
@@ -1068,18 +1125,25 @@ def callStepText : String :=
   "        // A multicall inside a multicall has no real transaction behind it, so it is shown as raw input.\n" ++
   s!"        if (selector == MULTICALL || selector == MULTICALL_DEADLINE) return {unreadable.fn}(selector, item)\n" ++
   s!"        val known = CALLS[selector] ?: return {unknown.fn}(selector, item)\n" ++
-  "        return call.ledger.nested { item.call(known.layout)?.let { inner -> known.describe(call.inner(inner), inner.selector) } }\n" ++
-  s!"            ?: {unreadable.fn}(selector, item)\n    }\n"
+  "        // A call the router would revert on is a [Step.Unread] of the reason, and it is shown as raw input with that reason as its warning.\n" ++
+  "        var refusal: Step.Unread? = null\n" ++
+  "        return call.ledger.nested {\n" ++
+  "            when (val read = item.call(known.layout)?.let { inner -> known.describe(call.inner(inner), inner.selector) }) {\n" ++
+  "                is Step.Unread -> {\n                    refusal = read\n                    null\n                }\n" ++
+  "                else -> read\n            }\n" ++
+  s!"        } ?: {unreadable.fn}(selector, item, refusal)\n    }\n"
 
 def Stmt.kotlin : Stmt → String
   | .text words => s!"text(\"{words}\")"
   | .raw => "shown(item, Display.Hex)"
   | .warning words => s!"warning(\"{words}\")"
+  | .reasons words => s!"(refusal?.warnings ?: listOf(\"{words}\")).forEach \{ warning(it) }"
   | .check => "unreadCommand(\"router call $selector\")"
 
 /-- The whole of a raw line's function: its statements, each one a line. -/
 def RawLine.kotlin (l : RawLine) : String :=
-  s!"    private fun {l.fn}(selector: String, item: StepValue): Step = line \{\n" ++
+  let refusal := if l.stmts.any (fun | .reasons _ => true | _ => false) then ", refusal: Step.Unread? = null" else ""
+  s!"    private fun {l.fn}(selector: String, item: StepValue{refusal}): Step = line \{\n" ++
   String.join (l.stmts.map fun st => s!"        {st.kotlin}\n") ++ "    }\n"
 
 def effectHeader (e : Effect) : String :=
@@ -1115,6 +1179,7 @@ def transcribed : List (String × Option String × String) :=
      "        if (items.isEmpty()) return line { text(\"No calls: the router does nothing\") }\n" ++
      "        return Step.Batch.each(items) { _, item -> callStep(call, item) }\n    }"),
    (kt, none, s!"    private const val SELECTOR_BYTES = {selectorBytes}\n"),
+   (kt, none, s!"    private const val ZERO_ADDRESS_POOL =\n        \"{zeroAddressReason}\"\n"),
    (kt, none, callStepText), (kt, none, unknown.kotlin), (kt, none, unreadable.kotlin),
    (kt, none, singlePoolText), (kt, none, multiHopText), (kt, none, swapText),
    (kt, none, paymentHelperText "unwrapWeth" unwrapEffect), (kt, none, paymentHelperText "sweepToken" sweepEffect),
@@ -1270,5 +1335,125 @@ coin, or is not given the decision, fails this file. -/
 #eval show IO Unit from do
   for (file, within, kotlin) in payerPieces do
     match pinCheck file within (wholeLines kotlin) (← IO.FS.readFile file) with
+    | .ok () => pure ()
+    | .error e => throw <| IO.userError s!"{e}\nwhich lean/SwapRouterSteps.lean proves."
+
+/-! ## A swap through the zero address always reverts, and only it is refused for that (#2469) -/
+
+/-- A state of the chain the factory allows where every pool it allows holds code: the pool of `a` and `b` exists unless the lower is
+the zero address. -/
+def factoryPools : Nat → Nat → Nat → Bool := fun a b _ => min a b != 0
+
+theorem factoryPools_rule : specFactoryRule factoryPools := by
+  intro a b fee h
+  simpa [factoryPools] using h
+
+/-- Under the factory's rule, the router's calls to the pools of a path with a pool revert when the path names the zero address. -/
+theorem the_zero_address_hop_reverts (pools : Nat → Nat → Nat → Bool) (hf : specFactoryRule pools) :
+    ∀ tokenIn hops, hops ≠ [] → (v3RouteTokens tokenIn hops).contains 0 = true → specPoolCallsRevert pools tokenIn hops = true := by
+  intro tokenIn hops
+  induction hops generalizing tokenIn with
+  | nil => intro h; exact absurd rfl h
+  | cons hop rest ih =>
+    intro _ hz
+    obtain ⟨fee, tokenOut⟩ := hop
+    simp only [specPoolCallsRevert, Bool.or_eq_true, Bool.not_eq_true']
+    cases hp : pools tokenIn tokenOut fee
+    · exact Or.inl rfl
+    · right
+      have hm := hf tokenIn tokenOut fee hp
+      have hi : tokenIn ≠ 0 := by omega
+      have ho : tokenOut ≠ 0 := by omega
+      have e : v3RouteTokens tokenIn ((fee, tokenOut) :: rest) = tokenIn :: v3RouteTokens tokenOut rest := rfl
+      have hz2 : (v3RouteTokens tokenOut rest).contains 0 = true := by
+        rw [e, List.contains_cons, Bool.or_eq_true] at hz
+        rcases hz with h | h
+        · simp only [beq_iff_eq] at h
+          omega
+        · exact h
+      cases rest with
+      | nil =>
+        simp only [v3RouteTokens, List.map_nil, List.contains_cons, List.contains_nil, Bool.or_false, beq_iff_eq] at hz2
+        omega
+      | cons next more => exact ih tokenOut (List.cons_ne_nil _ _) hz2
+
+/-- Where every pool the factory allows exists, the router's calls to the pools of a path that does not name the zero address do not
+revert. -/
+theorem the_hops_without_the_zero_address_pass :
+    ∀ tokenIn hops, (v3RouteTokens tokenIn hops).contains 0 = false → specPoolCallsRevert factoryPools tokenIn hops = false := by
+  intro tokenIn hops
+  induction hops generalizing tokenIn with
+  | nil => intro _; rfl
+  | cons hop rest ih =>
+    intro hz
+    obtain ⟨fee, tokenOut⟩ := hop
+    have hi : tokenIn ≠ 0 := by
+      intro h; subst h; simp [v3RouteTokens] at hz
+    have hr : (v3RouteTokens tokenOut rest).contains 0 = false := by
+      simp only [v3RouteTokens, List.map_cons, List.contains_cons, Bool.or_eq_false_iff] at hz ⊢
+      exact hz.2
+    have ho : tokenOut ≠ 0 := by
+      intro h; subst h; simp [v3RouteTokens] at hr
+    simp only [specPoolCallsRevert, ih tokenOut hr, Bool.or_false, Bool.not_eq_false']
+    simp only [factoryPools, bne_iff_ne, ne_eq]
+    omega
+
+/-- A path is refused for the zero address exactly when the router's calls to its pools revert in every state the factory allows. -/
+theorem the_path_is_refused_where_its_pools_cannot_exist :
+    ∀ tokenIn hops, hops ≠ [] → (zeroRefused (v3RouteTokens tokenIn hops) = true ↔
+      ∀ pools, specFactoryRule pools → specPoolCallsRevert pools tokenIn hops = true) := by
+  intro tokenIn hops hne
+  constructor
+  · intro hz pools hf
+    exact the_zero_address_hop_reverts pools hf tokenIn hops hne hz
+  · intro hall
+    cases hz : (v3RouteTokens tokenIn hops).contains 0
+    · have := hall factoryPools factoryPools_rule
+      rw [the_hops_without_the_zero_address_pass tokenIn hops hz] at this
+      exact absurd this (by decide)
+    · exact hz
+
+/-- A SwapRouter02 swap is refused for the zero address exactly when the router's calls to its pools always revert: for every swap
+through a path of one pool or more (`exactInput`, `exactOutput`), and for every swap through one pool (`exactInputSingle`,
+`exactOutputSingle`, whatever its struct holds), the describer refuses it with `ZERO_ADDRESS_POOL` if and only if the router's call to
+the pool of one of its hops reverts in every state of the chain the factory allows, since no pool can hold the zero address. The
+values `singlePool` reads are the struct's `tokenIn` and `tokenOut` by the router's names. Other swaps that always revert, such as an
+amount of 0, are not refused by this guard. -/
+theorem the_swap_is_refused_where_its_pools_cannot_exist :
+    (∀ tokenIn hops, hops ≠ [] → (zeroRefused (v3RouteTokens tokenIn hops) = true ↔
+      ∀ pools, specFactoryRule pools → specPoolCallsRevert pools tokenIn hops = true)) ∧
+    (∀ exactIn (p : Nat → Nat), zeroRefused (singleZeroGuard.map p) = true ↔
+      ∀ pools, specFactoryRule pools →
+        specPoolCallsRevert pools (specSingleRoute exactIn p).1 (specSingleRoute exactIn p).2 = true) ∧
+    singleZeroGuard = [specSingleAt "tokenIn", specSingleAt "tokenOut"] := by
+  refine ⟨the_path_is_refused_where_its_pools_cannot_exist, ?_, by decide⟩
+  intro exactIn p
+  have hg : singleZeroGuard = [specSingleAt "tokenIn", specSingleAt "tokenOut"] := by decide
+  rw [hg]
+  cases exactIn
+  · simp only [specSingleRoute, Bool.false_eq_true, ↓reduceIte]
+    rw [← the_path_is_refused_where_its_pools_cannot_exist _ _ (List.cons_ne_nil _ _)]
+    simp only [zeroRefused, v3RouteTokens, List.map_cons, List.map_nil, List.contains_cons, List.contains_nil, Bool.or_false]
+    rw [Bool.or_comm]
+  · simp only [specSingleRoute, ↓reduceIte]
+    rw [← the_path_is_refused_where_its_pools_cannot_exist _ _ (List.cons_ne_nil _ _)]
+    simp only [zeroRefused, v3RouteTokens, List.map_cons, List.map_nil]
+
+def swapRoutesKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/SwapRoutes.kt"
+
+/-- What the guards read besides `singlePool` and `multiHop` themselves: `NATIVE_COIN` is the zero address, and `v3Route`'s route holds
+each token of the path, in order, of a path with one pool or more (`v3RouteTokens`). -/
+def zeroGuardPieces : List (String × Option String × String) :=
+  [(stepCallKt, none, s!"internal const val NATIVE_COIN = \"0x{String.ofList (List.replicate 40 '0')}\"\n"),
+   (swapRoutesKt, none, "private const val V3_ONE_POOL_BYTES = ADDRESS_BYTES_LENGTH + V3_POOL_BYTES\n"),
+   (swapRoutesKt, some "internal fun v3Route(path: ByteArray): Route? {",
+    "    if (path.size < V3_ONE_POOL_BYTES || (path.size - ADDRESS_BYTES_LENGTH) % V3_POOL_BYTES != 0) return null\n" ++
+    "    val tokens = arrayListOf(path.addressAt(0))\n"),
+   (swapRoutesKt, some "internal fun v3Route(path: ByteArray): Route? {", "        tokens += path.addressAt(at + FEE_BYTES)\n")]
+
+/- Fails unless each piece above occurs once outside comments, inside the declaration it names (`pinCheck`). -/
+#eval show IO Unit from do
+  for (file, within, kotlin) in zeroGuardPieces do
+    match pinCheck file within kotlin (← IO.FS.readFile file) with
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/SwapRouterSteps.lean proves."
