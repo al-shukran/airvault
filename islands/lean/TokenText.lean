@@ -6,19 +6,19 @@ for the zero address, the registered symbol when `Registry.uniqueSymbol` finds t
 of the chain has it, and the native coin does not, ignoring case), and otherwise the full address. `Display.V3Path` shows a Uniswap v3 path
 as `via` (`SwapRoutes.kt`) writes its route: each pool's two token names and its fee.
 
-Proved, for every registry, every network it holds and every two addresses:
-- two tokens share a name only when they are one token, or when the name is a symbol that holds a space (`symbolOf_same`);
-- in a registry whose symbols hold no space (`Registry.Plain`), equal names are equal tokens (`symbolOf_injective`), and two paths that show
-  one text, both read as exact input or both as exact output, are the same bytes (`v3PathText_injective`).
+Proved, for every registry Kotlin can make, every network it holds and every two addresses: equal names are equal tokens
+(`entries_symbolOf_injective`), and two paths that show one text, both read as exact input or both as exact output, are the same bytes
+(`entries_v3PathText_injective`). A `Registry` is made of `TokenEntry` and `NetworkEntry` values, and their `init` refuses a symbol that
+holds a space (#2547), so every registry has `Registry.Plain` (`Entries.plain`). Of the raw model, for any symbols: two tokens share a name
+only when they are one token, or when the name is a symbol that holds a space (`symbolOf_same`).
 
-`Registry.Plain` is an assumption about the registry's data, not a fact of the code: the checked `example`s show a registry without it that
-names two tokens, or two paths, alike. The last command checks it for the built-in catalog's JSON files. A signed catalog package is held
-to `isDisplayText`, which allows a space, so it is not proved for an installed package.
+The checked `example`s show why `init` must refuse a space: a registry without that check could name two tokens, or two paths, alike.
 
 Trusted, not modelled: `Keys.toChecksumAddress` sets the letter case of an address (`IsChecksum`, FS-660 Trusted Base); `lowercase()`
 leaves a lowercase address as it is and `equals(ignoreCase = true)` holds of a text and itself (`Casing`, nothing else is assumed of either);
 `associateBy` over entries that `init` refuses when two share a key, `groupingBy().eachCount()`, `zipWithNext`, `joinToString` and
-`reversed` of the Kotlin standard library are the list functions below. A token address is `0x` and 40 lowercase hex digits (`IsAddress`):
+`reversed` of the Kotlin standard library are the list functions below; Kotlin runs a class's `init` on every construction, the
+kotlinx.serialization decoder and `copy` included. A token address is `0x` and 40 lowercase hex digits (`IsAddress`):
 of `peekAddress`, as the decoder writes a word by `toHex`, and proved of `addressAt` (`addressText_isAddress`).
 
 Check, from `islands/`: `lean lean/TokenText.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release); no Mathlib.
@@ -1109,10 +1109,39 @@ theorem v3PathText_injective (r : Registry) (k : Casing) (n : Network) (hn : r.H
       subst hxy
       exact v3Route_injective bs cs hbs hcs x hb hc
 
+/-- The entries a `Registry` is made of. A `TokenEntry` or `NetworkEntry` exists only once its `init` has passed, and `init` refuses a
+symbol that holds a space (#2547): `require(' ' !in symbol)` and `require(' ' !in nativeSymbol)`. -/
+structure Entries where
+  networks : List Network
+  tokens : List Token
+  networks_plain : ∀ n ∈ networks, ' ' ∉ n.nativeSymbol
+  tokens_plain : ∀ t ∈ tokens, ' ' ∉ t.symbol
+
+/-- `Registry(networks, tokens, …)`. -/
+def Entries.registry (e : Entries) : Registry := ⟨e.networks, e.tokens⟩
+
+/-- Every registry Kotlin can make has no symbol that holds a space. -/
+theorem Entries.plain (e : Entries) : e.registry.Plain := ⟨e.tokens_plain, e.networks_plain⟩
+
+include hck in
+/-- In every registry Kotlin can make, equal token names are equal tokens. -/
+theorem entries_symbolOf_injective (e : Entries) (k : Casing) (n : Network) (hn : e.registry.Holds n) (a b : Text) (ha : IsAddress a)
+    (hb : IsAddress b) (h : symbolOf checksum e.registry k n a = symbolOf checksum e.registry k n b) : a = b :=
+  symbolOf_injective checksum hck e.registry k n hn e.plain a b ha hb h
+
+include hck in
+/-- In every registry Kotlin can make, two paths that show one text, read the same way round, are the same bytes. -/
+theorem entries_v3PathText_injective (e : Entries) (k : Casing) (n : Network) (hn : e.registry.Holds n) (exactIn : Bool)
+    (bs cs : List Nat) (hbs : Bytes bs) (hcs : Bytes cs) (s : Text)
+    (h1 : v3PathText (symbolOf checksum e.registry k n) exactIn bs = some s)
+    (h2 : v3PathText (symbolOf checksum e.registry k n) exactIn cs = some s) : bs = cs :=
+  v3PathText_injective checksum hck e.registry k n hn e.plain exactIn bs cs hbs hcs s h1 h2
+
 end Routes
+
 /-! ## Why the symbols must hold no space
 
-A registry that accepts any symbol can name one token by the full address of another, and one path by the words of another. Each `example`
+Without the check in `init`, a registry could name one token by the full address of another, and one path by the words of another. Each `example`
 is a checked statement (`decide` fails when it is false). Its checksum is the identity, which `IsChecksum` allows. -/
 
 theorem id_isChecksum : IsChecksum id := fun a h => by
@@ -1151,6 +1180,8 @@ example :
 def registryKt := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Registry.kt"
 def stepCallKt := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt"
 def callStepsKt := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CallSteps.kt"
+def tokenEntryKt := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/TokenEntry.kt"
+def networkEntryKt := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/NetworkEntry.kt"
 def displayKt := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Display.kt"
 def stepLedgerKt := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepLedger.kt"
 def swapRoutesKt := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/SwapRoutes.kt"
@@ -1163,6 +1194,13 @@ def abiDecoderKt := "../abi/src/main/kotlin/app/airvault/abi/AbiDecoder.kt"
 /-- Each file, the first line of the declaration that holds the piece when the piece is not whole declarations, and the piece: the lines
 of the file that a definition above transcribes. Each piece ends at the end of a line. -/
 def transcribed : List (String × Option String × String) := [
+  (registryKt, some "class Registry constructor(", r#"    networks: List<NetworkEntry>,
+    tokens: List<TokenEntry>,
+"#),
+  (tokenEntryKt, some "data class TokenEntry(", r#"        require(' ' !in symbol) { "symbol must hold no space: $symbol" }
+"#),
+  (networkEntryKt, some "data class NetworkEntry(", r#"        require(' ' !in nativeSymbol) { "nativeSymbol must hold no space: $nativeSymbol" }
+"#),
   (registryKt, none, r#"    private val networkList: List<NetworkEntry> = networks.sortedBy { it.chainId }
     private val tokenList: List<TokenEntry> =
         tokens.sortedWith(compareBy<TokenEntry>({ it.chainId }, { it.contract }))
@@ -1520,26 +1558,3 @@ through. -/
     match pinCheck file within text (← IO.FS.readFile file) with
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/TokenText.lean proves."
-
-/-! ## The built-in catalog -/
-
-/-- The string values of the key `field` in a JSON text that writes each as `"field": "value"`, or none when the key occurs any other way. -/
-def jsonStrings (field text : String) : Option (List String) :=
-  let marks := (text.splitOn s!"\"{field}\"").tail
-  if marks.all (·.startsWith ": \"") then some (marks.map fun m => (m.splitOn "\"").getD 1 "\\") else none
-
-/- Fails the check unless every symbol of the built-in catalog, and of its debug overlay, holds no space and no JSON escape, and each entry
-has one: the registry the build ships has `Registry.Plain`. A signed catalog package is not checked here. -/
-#eval show IO Unit from do
-  let assets := "../shared/src/"
-  for (file, field, key) in [("main/assets/registry/tokens.json", "symbol", "contract"),
-      ("main/assets/registry/networks.json", "nativeSymbol", "chainId"),
-      ("debug/assets/registry/tokens.debug.json", "symbol", "contract"),
-      ("debug/assets/registry/networks.debug.json", "nativeSymbol", "chainId")] do
-    let text ← IO.FS.readFile (assets ++ file)
-    let some symbols := jsonStrings field text | throw <| IO.userError s!"{file}: a \"{field}\" is not written as a string"
-    unless symbols.length == (text.splitOn s!"\"{key}\"").length - 1 && symbols.length > 0 do
-      throw <| IO.userError s!"{file}: {symbols.length} symbols, not one to each entry"
-    for symbol in symbols do
-      if symbol.toList.any (fun c => c == ' ' || c == '\\') then
-        throw <| IO.userError s!"{file}: the symbol `{symbol}` holds a space or an escape, so it may read as another token's name"

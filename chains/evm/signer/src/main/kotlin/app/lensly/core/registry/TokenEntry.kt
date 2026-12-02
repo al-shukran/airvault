@@ -22,5 +22,7 @@ data class TokenEntry(
             "contract must be lowercase 0x + 40 hex: $contract"
         }
         require(decimals in 0..255) { "decimals out of range: $decimals" }
+        // A symbol with a space could spell another token's full address, or the words of a pool (FS-660, #2547).
+        require(' ' !in symbol) { "symbol must hold no space: $symbol" }
     }
 }
