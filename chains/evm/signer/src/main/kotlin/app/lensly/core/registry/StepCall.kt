@@ -264,18 +264,20 @@ internal class StepCall private constructor(
     }
 
     /**
-     * A swap pays WETH from the router: when the router holds ETH, pay() wraps some of that ETH instead, how much is not known, and leaves
-     * the WETH where it is. [strands] says the router holds WETH from an earlier hop, which is not known to be held otherwise. Returns
-     * whether the router holds ETH, so the swap is read this way.
+     * Whether the router may hold ETH that the calls so far sent it or left there. A refused log stays refused, so the call is unreadable
+     * whichever way the swap is read.
      */
-    private fun wrapEthInstead(token: String, strands: Boolean): Boolean {
-        // A refused log stays refused, so the call is unreadable whichever way this swap is read.
-        val present = when (val report = router.report(NATIVE_COIN)) {
-            is RouterReport.Read -> report.present
-            is RouterReport.Refused -> false
-        }
+    private fun mayHoldEth(): Boolean = when (val report = router.report(NATIVE_COIN)) {
+        is RouterReport.Read -> report.present
+        is RouterReport.Refused -> false
+    }
+
+    /**
+     * A swap pays WETH from the router: when the router holds ETH, pay() wraps some of that ETH instead, how much is not known, and leaves
+     * the WETH where it is. [strands] says the router holds WETH from an earlier hop, which is not known to be held otherwise.
+     */
+    private fun wrapEthInstead(token: String, strands: Boolean) {
         router.append(RouterOp.WRAP_ETH, token, flag = strands)
-        return present
     }
 
     /**
@@ -287,27 +289,26 @@ internal class StepCall private constructor(
          * swap-router-contracts contracts/V3SwapRouter.sol:112-117 and :134-141 (an exact input of CONTRACT_BALANCE, 0 at
          * contracts/libraries/Constants.sol:8, swaps the router's balance and pays from it), :149 and :159 (each hop but the last pays the router, which pays the next pool), :84-85 and :178-179
          * (recipient flags); v3-periphery contracts/base/PeripheryPayments.sol:58-61 (pay() of WETH wraps the router's ETH when it holds
-         * enough, and leaves the router's WETH in place). The ops, in order (islands/lean/SwapRouterSteps.lean pins them, order included):
-         * 1. pay() wraps the router's ETH instead of its WETH, so with ETH held an exact input of zero on WETH keeps the WETH in the router.
-         * 2. An exact input swaps with the widest price limit (:96-98), so the pool may take less than the amount and leave the rest in the
-         *    router (#2375): all the router holds is spent up to all of it.
-         * 3. A swap paid in WETH wraps the ETH the router holds first, when it holds what the pool asks for: an exact input spends up to its
-         *    amount of ETH, as the pool may ask for less, so the router may wrap even when it holds less than the amount (#2434), and an
-         *    exact output spends some of it, how much is not known.
+         * enough, whoever the payer is, and leaves the payer's WETH in place; :125, :141, :217 and :231 name the payer). `wrapped` says
+         * that may happen: the input is WETH and the router may hold ETH (#2426, #2441). The ops, in order (islands/lean/SwapRouterSteps.lean
+         * pins them, order included):
+         * 1. An exact input of zero spends all the router holds, up to all of it: it swaps with the widest price limit (:96-98), so the pool
+         *    may take less than the amount and leave the rest in the router (#2375). When `wrapped`, pay() wraps the router's ETH instead, so
+         *    the WETH stays in the router.
+         * 2. When `wrapped`, an exact input of a stated amount spends up to that much ETH, as the pool may ask for less, so the router may
+         *    wrap even when it holds less than the amount (#2434).
+         * 3. When `wrapped`, an exact output spends some of the ETH, how much is not known.
          * 4. Each middle token of an exact input may stay in part (#2405), before the WETH hop of 5, which reads a WETH middle token as
          *    surely kept when the router holds ETH to wrap (#2414).
          * 5. A WETH hop between two pools of an exact input: its WETH is left in the router when ETH is wrapped for the next pool instead.
          *    An exact output pays pool to pool, so its hops never pass through the router.
          */
         is RouterEffect.SwapRouter02Swap -> {
-            val wrapped = effect.allIn && effect.tokenIn == WETH_MAINNET && wrapEthInstead(effect.tokenIn, strands = false)
-            if (effect.allIn && !wrapped) router.append(RouterOp.TAKE_UP_TO_ALL, effect.tokenIn)
-            if (effect.tokenIn == WETH_MAINNET && !wrapped) {
-                if (effect.exactIn) {
-                    router.append(RouterOp.SPEND_UP_TO, NATIVE_COIN, amount = effect.amount.peekWord())
-                } else {
-                    spendUnknownFromRouter(NATIVE_COIN)
-                }
+            val wrapped = effect.tokenIn == WETH_MAINNET && mayHoldEth()
+            when {
+                effect.allIn -> if (wrapped) wrapEthInstead(effect.tokenIn, strands = false) else router.append(RouterOp.TAKE_UP_TO_ALL, effect.tokenIn)
+                wrapped && effect.exactIn -> router.append(RouterOp.SPEND_UP_TO, NATIVE_COIN, amount = effect.amount.peekWord())
+                wrapped -> spendUnknownFromRouter(NATIVE_COIN)
             }
             if (effect.exactIn) middleTokensMayStay(effect.route)
             if (effect.exactIn && WETH_MAINNET in effect.route.tokens.drop(1).dropLast(1)) wrapEthInstead(WETH_MAINNET, strands = true)
