@@ -10,7 +10,8 @@ import java.math.BigInteger
  * and base token were read on its network with `symbol()` and `baseToken()`.
  *
  * The Aave pool runs only interest rate mode 2, variable, so a borrow or repayment at any other mode is shown as one the pool refuses. An
- * amount of 2^256 - 1 is the whole balance for a withdrawal or a repayment, and it is shown as "all". A Compound market reads that amount
+ * amount of 2^256 - 1 is the whole balance for a withdrawal or a repayment, and it is shown as "all"; the pool repays it only for the
+ * sender's own debt, so a repayment of it on behalf of another account is shown as refused. A Compound market reads that amount
  * only for its base token: a supply of it repays the whole debt, a withdrawal takes the whole balance, and for collateral the market
  * refuses the call (comet f766f515 CometWithExtendedAssetList.sol :741-747, :963-969). The permit variants of the Aave pool,
  * the Aave WETH gateway, the Compound withdrawal to another account and the Lido withdrawal queue are approved on Ethereum only, and the
@@ -128,7 +129,7 @@ internal object ProtocolSteps {
             }
         },
         "0x573ade81" to Known("repay(address,uint256,uint256,address)") { c ->
-            refusedRate(c.arg(2)) ?: c.steps(REPAYS_DEBT_OF to c.arg(3).peekAddress()) {
+            refusedRate(c.arg(2)) ?: refusedRepayAll(c, c.arg(1), c.arg(3)) ?: c.steps(REPAYS_DEBT_OF to c.arg(3).peekAddress()) {
                 text("Repay ")
                 amountOrAll(c, c.arg(1), c.arg(0))
                 text(" to $AAVE_V3 at ")
@@ -177,7 +178,7 @@ internal object ProtocolSteps {
         "0xee3e210b" to Known("repayWithPermit(address,uint256,uint256,address,uint256,uint8,bytes32,bytes32)") { c ->
             c.exempt(PERMIT_DEADLINE, PERMIT_DEADLINE_EXEMPTION)
             c.exempt(PERMIT_SIGNATURE, PERMIT_SIGNATURE_EXEMPTION)
-            refusedRate(c.arg(2)) ?: c.steps(REPAYS_DEBT_OF to c.arg(3).peekAddress()) {
+            refusedRate(c.arg(2)) ?: refusedRepayAll(c, c.arg(1), c.arg(3)) ?: c.steps(REPAYS_DEBT_OF to c.arg(3).peekAddress()) {
                 text("Repay ")
                 amountOrAll(c, c.arg(1), c.arg(0))
                 text(" to $AAVE_V3 at ")
@@ -518,6 +519,21 @@ internal object ProtocolSteps {
         val asked = mode.peekWord()
         Step.Unread(listOf("Aave V3 refuses this call: it asks for interest rate mode $asked, and the pool allows only the variable rate"))
     }
+
+    /**
+     * Null unless [amount] is 2^256 - 1 and [onBehalfOf] is not the account the pool sees as its message sender, and then the unread step
+     * that says the pool refuses the call: it repays the maximum only of the sender's own debt (ValidationLogic.sol :180-183).
+     */
+    private fun refusedRepayAll(c: StepCall, amount: StepValue, onBehalfOf: StepValue): Step? =
+        if (amount.peekWord() == ContractCall.MAX_UINT256 && onBehalfOf.peekAddress() != c.caller) {
+            Step.Unread(listOf(repayAllRefusal(c)))
+        } else {
+            null
+        }
+
+    /** Why [refusedRepayAll] refuses a repayment, said from the signer's side: "your own debt", or the batch's own debt inside a batch. */
+    private fun repayAllRefusal(c: StepCall) =
+        "Aave V3 refuses this call: it asks to repay the maximum of another account's debt, which the pool allows only for ${c.callerOwn} own debt"
 
     /** [words] when [asset] is not the market's base token, which makes it collateral, and nothing for the base token. */
     private fun collateral(market: CompoundMarket, asset: StepValue, words: String): String =

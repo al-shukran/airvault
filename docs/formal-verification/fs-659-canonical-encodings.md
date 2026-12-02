@@ -85,7 +85,7 @@ Equivalence with the walk before the split: `reference::check` keeps the earlier
 
 - Kani bit-precise model checking, with Kani 0.68.0 and CBMC 6.11.0. The input of every step, predicate and head harness is an unbounded slice, so each covers every length (up to 2^31 − 1 for the step harnesses, see Preconditions). The loops of `is_utf8` and `common_prefix` are proved by loop invariants (Kani's unstable `loop-contracts`); every other loop a step harness meets is over the nine frames or the at most eight digits of a head, and Kani's unwinding assertions check that the bound covers it.
 - The step harnesses carry the whole walk by the induction above, which this specification states and Kani does not check.
-- Command: `cd islands && cargo kani`. `islands/Cargo.toml` enables `stubbing` and `loop-contracts` for the runs, and `scripts/ci/run-step.sh` passes `-Z stubbing` to `cargo kani list`, which does not read that setting. CI reruns the gate harnesses when a file under `islands/` changes, and the nightly run reruns every harness.
+- Command: `cd islands && cargo kani`. `islands/Cargo.toml` enables `stubbing` and `loop-contracts` for the runs, and `scripts/ci/run-step.sh` passes `-Z stubbing` to `cargo kani list`, which does not read that setting. CI reruns the gate harnesses when a file under `islands/` other than `islands/lean/` or a Markdown file changes, and the nightly run reruns every harness.
 - Supporting evidence, not proof: the Rust unit tests; the Kotlin differential test over the CBOR fuzz seeds, which checks `encode(decode(b)) == b` for every accepted seed; and the Keystone vectors.
 
 ### Traceability

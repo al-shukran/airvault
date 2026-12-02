@@ -14,6 +14,9 @@ by an `Exemption` or a `Default`. This file proves that choice equal to the cont
   the market reverts, which the describer shows as refused (`refusedMaximum`, pinned below).
 - `the_describer_reads_only_the_rate_mode_the_pool_runs`: the Aave rate mode the describer names (`VARIABLE_RATE`, the only wording of
   `RATE`) is the one mode the pool runs; `refusedRate`, pinned below, shows a borrow or repayment at any other mode as refused.
+- `a_repayment_of_the_maximum_is_refused_where_the_pool_always_reverts`: an Aave `repay` or `repayWithPermit` is refused
+  (`refusedRepayAll`, rendered from `repayAllConds` and pinned below) exactly when the pool reverts on it whatever else holds: an
+  amount of 2^256 - 1 on behalf of an account other than the message sender (ValidationLogic.sol :180-183).
 
 `spec` models each contract at a pinned commit, and it is TRUSTED as that model (FS-660 Trusted Base): Aave V3 aave-dao/aave-v3-origin
 8305565ae342f1773c42cd2e4593f175fe5968a0 (`src/contracts/protocol/pool/Pool.sol`, `src/contracts/protocol/libraries/logic/
@@ -39,7 +42,8 @@ Trusted base, not proved here: the Kotlin semantics of `mapOf`, `+` on maps (the
 wins), `if`, and `forEach`; `StepCall.arg`, `items`, `exempt`, `sent`, `caller` and `from`, which give the decoded value at an index, the
 items of an array, the native amount sent and the message sender and signer of the call (FS-656); `describe` receives the lowercase
 contract and selector of an approved entry, whose parameters are decoded with its signature's types (`CallSteps.describe`,
-`WhitelistEntry`). The base token of each Compound market (`CompoundMarket.base`) was read on its network with `baseToken()`, and the
+`WhitelistEntry`); `ContractCall.MAX_UINT256` is 2^256 - 1 (`maxUint256`), and `peekAddress` and `caller` are lowercase addresses, so
+`!=` between them is inequality of accounts. The base token of each Compound market (`CompoundMarket.base`) was read on its network with `baseToken()`, and the
 stETH address of wstETH and of the queue was set when they were deployed (Lido's deployed-contracts list); both are TRUSTED data.
 Wording is copied, not modelled.
 
@@ -222,12 +226,26 @@ def aaveBorrow : Spec := ⟨"borrow",
   [("pays: sends the borrowed funds to", "msg.sender"), ("amount", "amount"), ("amount token", "asset"), ("at max", "the amount"),
    ("rate", "interestRateMode"), ("on behalf of", "onBehalfOf"), ("referral", "referralCode")]⟩
 
+/-- What an amount of 2^256 - 1 means in `repay` and `repayWithPermit`: the whole debt when `onBehalfOf` is the caller, and a revert for
+any other account (`specRepayReverts`). -/
+def poolRepayAll : String := "the whole debt when onBehalfOf is msg.sender, and a revert for any other onBehalfOf"
+
+/-- `type(uint256).max`. -/
+def specUint256Max : Nat := 2 ^ 256 - 1
+
+/-- Whether `repay` or `repayWithPermit` reverts: `executeRepay` (BorrowLogic.sol :126-148) calls `validateRepay` (ValidationLogic.sol
+:167-190) with `params.user`, which both functions set to `_msgSender()` (Pool.sol :245, :283), and `validateRepay` requires
+`amountSent != type(uint256).max || user == onBehalfOf` (:180-183). `other` is whether any other check of the call fails: a zero amount,
+the rate mode, an inactive or paused reserve, no debt, the token transfer; each reads the pool's state or other arguments. -/
+def specRepayReverts (amountSent : Nat) (user onBehalfOf : String) (other : Bool) : Bool :=
+  !(amountSent != specUint256Max || user == onBehalfOf) || other
+
 /-- `repay` (Pool.sol :231-255): `BorrowLogic.executeRepay` takes `amount` of `asset` from the caller and burns the debt of
 `onBehalfOf`; an amount above the debt, 2^256 - 1 included, repays the whole debt (BorrowLogic.sol :158-160), and 2^256 - 1 is accepted
-only for the caller's own debt (ValidationLogic.sol :180-183). -/
+only for the caller's own debt (ValidationLogic.sol :180-183, `specRepayReverts`). -/
 def aaveRepay : Spec := ⟨"repay",
   [("asset", address), ("amount", uint256), ("interestRateMode", uint256), ("onBehalfOf", address)], "Repay",
-  [("pays: repays the debt of", "onBehalfOf"), ("amount", "amount"), ("amount token", "asset"), ("at max", "all"),
+  [("pays: repays the debt of", "onBehalfOf"), ("amount", "amount"), ("amount token", "asset"), ("at max", poolRepayAll),
    ("rate", "interestRateMode"), ("on behalf of", "onBehalfOf")]⟩
 
 /-- The interest rate mode the pool runs: `borrow`, `repay`, `repayWithPermit` and `repayWithATokens` convert `interestRateMode` to
@@ -447,9 +465,13 @@ def supplyUses : List (String × Src) :=
   [("pays: supplies to", .arg 2), ("amount", .arg 1), ("amount token", .arg 0), ("at max", .means "the amount"),
    ("on behalf of", .arg 2), ("referral", .arg 3)]
 
+/-- What `amountOrAll` and `refusedRepayAll` make of 2^256 - 1 in an Aave `repay` or `repayWithPermit`: all of the debt when it is the
+message sender's own, and a refusal for any other account. -/
+def allOrRefusedOnBehalf : String := "the whole debt when onBehalfOf is msg.sender, and a revert for any other onBehalfOf"
+
 def repayUses : List (String × Src) :=
-  [("pays: repays the debt of", .arg 3), ("amount", .arg 1), ("amount token", .arg 0), ("at max", .means "all"), ("rate", .arg 2),
-   ("on behalf of", .arg 3)]
+  [("pays: repays the debt of", .arg 3), ("amount", .arg 1), ("amount token", .arg 0), ("at max", .means allOrRefusedOnBehalf),
+   ("rate", .arg 2), ("on behalf of", .arg 3)]
 
 /-- `AAVE`: the pool's calls. -/
 def aave : List (String × Known) :=
@@ -606,6 +628,33 @@ def puts : List ((Nat × String) × List (String × Known)) := byContract.flatMa
 /-- The describer's `Known` call at network and address `k` with `selector`: the last put for `k`, then its entry for `selector`. -/
 def model (k : Nat × String) (selector : String) : Option Known := (puts.reverse.lookup k).bind (·.lookup selector)
 
+/-- A condition of `refusedRepayAll`, which the Kotlin joins with `&&`. -/
+inductive RepayCond where
+  /-- The amount is 2^256 - 1 (`ContractCall.MAX_UINT256`). -/
+  | atMax
+  /-- The account repaid for is not the one `s` names. -/
+  | notFor (s : Src)
+
+/-- `ContractCall.MAX_UINT256`. -/
+def maxUint256 : Nat := 2 ^ 256 - 1
+
+/-- The account a source names in a call whose message sender is `sender` and whose signer is `signer`. -/
+def Src.account (sender signer : String) : Src → String
+  | .caller => sender
+  | .signer => signer
+  | _ => "?"
+
+def RepayCond.holds (amount : Nat) (onBehalfOf sender signer : String) : RepayCond → Bool
+  | .atMax => amount == maxUint256
+  | .notFor s => onBehalfOf != s.account sender signer
+
+/-- `refusedRepayAll`'s conditions, in the order the Kotlin writes them. -/
+def repayAllConds : List RepayCond := [.atMax, .notFor .caller]
+
+/-- Whether `refusedRepayAll` refuses a repayment of `amount` on behalf of `onBehalfOf`. -/
+def repayAllRefused (amount : Nat) (onBehalfOf sender signer : String) : Bool :=
+  repayAllConds.all (·.holds amount onBehalfOf sender signer)
+
 /-! ## The theorems -/
 
 /-- Every (network and address, selector) either side reads. -/
@@ -666,6 +715,26 @@ theorem every_call_chooses_the_contracts_effect : ∀ k s, agree (model k s) (sp
 
 /-- The Aave rate mode the describer names, the only one `RATE` holds and `refusedRate` lets through, is the one the pool runs. -/
 theorem the_describer_reads_only_the_rate_mode_the_pool_runs : variableRate = poolRateMode := rfl
+
+/-- An Aave `repay` or `repayWithPermit` is refused exactly where the pool reverts on it whatever else holds: for every amount, account
+repaid for, message sender and signer, `refusedRepayAll` refuses it if and only if `validateRepay` reverts for every outcome of the
+pool's other checks. Both selectors render `refusedRepayAll` on the amount and the account their `spec` names
+(`every_call_chooses_the_contracts_effect`, `allOrRefusedOnBehalf`). -/
+theorem a_repayment_of_the_maximum_is_refused_where_the_pool_always_reverts :
+    ∀ amount onBehalfOf sender signer,
+      repayAllRefused amount onBehalfOf sender signer = true ↔ ∀ other, specRepayReverts amount sender onBehalfOf other = true := by
+  intro amount onBehalfOf sender signer
+  have hm : maxUint256 = specUint256Max := rfl
+  constructor
+  · intro h other
+    simp only [repayAllRefused, repayAllConds, List.all_cons, List.all_nil, RepayCond.holds, Src.account, Bool.and_true,
+      Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at h
+    simp [specRepayReverts, h.1, hm, Ne.symm h.2]
+  · intro h
+    have := h false
+    simp only [specRepayReverts, Bool.or_false, Bool.not_eq_true', Bool.or_eq_false_iff, bne_eq_false_iff_eq, beq_eq_false_iff_ne,
+      ne_eq] at this
+    simp [repayAllRefused, repayAllConds, RepayCond.holds, Src.account, this.1, hm, Ne.symm this.2]
 
 -- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
 
@@ -817,7 +886,7 @@ def amt (k : Known) : String :=
   | some .native, some (.means "the amount") => "shown(" ++ a ++ ", Display.Native(c))"
   | some .wrapped, some (.means "the amount") => "shown(" ++ a ++ ", Display.Wrapped(c))"
   | some t, some (.means m) =>
-    if m == "all" || m == "up to all" || m == allOrRefused then "amountOrAll(c, " ++ a ++ ", " ++ t.kt ++ ")"
+    if m == "all" || m == "up to all" || m == allOrRefused || m == allOrRefusedOnBehalf then "amountOrAll(c, " ++ a ++ ", " ++ t.kt ++ ")"
     else if m == repaysAllOrRefused then "amountOrRepayAll(c, " ++ a ++ ", " ++ t.kt ++ ")"
     else if m == "the amount" then "shown(" ++ a ++ ", Display.Amount(c, " ++ t.kt ++ "))"
     else "?"
@@ -830,6 +899,14 @@ def refused (k : Known) : String :=
     if m == allOrRefused || m == repaysAllOrRefused then
       "refusedMaximum(market, " ++ r k "amount token" ++ ", " ++ r k "amount" ++ ") ?: "
     else ""
+  | _ => ""
+
+/-- The refusal an Aave repayment starts with when 2^256 - 1 on behalf of another account makes the pool revert:
+`refusedRepayAll(…) ?: `. -/
+def refusedOnBehalf (k : Known) : String :=
+  match k.uses.lookup "at max" with
+  | some (.means m) =>
+    if m == allOrRefusedOnBehalf then "refusedRepayAll(c, " ++ r k "amount" ++ ", " ++ r k "on behalf of" ++ ") ?: " else ""
   | _ => ""
 
 /-- The `up to` before a maximum amount whose model says "up to all" (`repayWithATokens`, #2436): the Kotlin writes it only when the
@@ -872,7 +949,8 @@ def supplyLines (k : Known) (permit : Bool) : List String :=
 
 def repayLines (k : Known) (permit : Bool) : List String :=
   (if permit then permitLines k else []) ++
-  ["            refusedRate(" ++ r k "rate" ++ ") ?: c.steps(REPAYS_DEBT_OF to " ++ r k "pays: repays the debt of" ++ ".peekAddress()) {",
+  ["            refusedRate(" ++ r k "rate" ++ ") ?: " ++ refusedOnBehalf k ++ "c.steps(REPAYS_DEBT_OF to " ++ r k "pays: repays the debt of" ++
+     ".peekAddress()) {",
    "                text(\"" ++ k.kind ++ " \")",
    "                " ++ amt k,
    "                text(\" to $AAVE_V3 at \")",
@@ -1194,6 +1272,23 @@ def refusedRateText : String := lines [
   "        Step.Unread(listOf(\"Aave V3 refuses this call: it asks for interest rate mode $asked, and the pool allows only the variable rate\"))",
   "    }"]
 
+def RepayCond.kotlin : RepayCond → String
+  | .atMax => "amount.peekWord() == ContractCall.MAX_UINT256"
+  | .notFor s => "onBehalfOf.peekAddress() != " ++ s.kt
+
+/-- `refusedRepayAll`, its conditions rendered from `repayAllConds`. -/
+def refusedRepayAllText : String := lines [
+  "    private fun refusedRepayAll(c: StepCall, amount: StepValue, onBehalfOf: StepValue): Step? =",
+  "        if (" ++ " && ".intercalate (repayAllConds.map RepayCond.kotlin) ++ ") {",
+  "            Step.Unread(listOf(repayAllRefusal(c)))",
+  "        } else {",
+  "            null",
+  "        }"]
+
+def repayAllRefusalText : String := lines [
+  "    private fun repayAllRefusal(c: StepCall) =",
+  "        \"Aave V3 refuses this call: it asks to repay the maximum of another account's debt, which the pool allows only for ${c.callerOwn} own debt\""]
+
 def rateKonstText : String := lines [
   "    private val VARIABLE_RATE: BigInteger = BigInteger.valueOf(" ++ toString variableRate ++ ")",
   "    private val RATE = Display.Choice(mapOf(VARIABLE_RATE to \"a variable rate\"))"]
@@ -1246,7 +1341,7 @@ def transcribed : List String :=
    internalKonstText "NO_ADDRESS" noAddress] ++
   tables.map Table.text ++
   [byContractText, describeText, amountOrAllText, nativeOrAllText, referralText, refusedRateText, collateralFunText,
-   amountOrRepayAllText, wholeDebtText, refusedMaximumText]
+   amountOrRepayAllText, wholeDebtText, refusedMaximumText, refusedRepayAllText, repayAllRefusalText]
 
 /-! ## Self-checks of the rendering -/
 

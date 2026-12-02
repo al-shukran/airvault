@@ -53,8 +53,8 @@ internal sealed interface RouterEffect {
         val allIn: Boolean get() = exactIn && amount.peekWord().signum() == 0
 
         /**
-         * The line of this swap. [wrapped] says [StepCall.apply] read it as paid from the router's ETH: pay() wraps that ETH instead of
-         * spending the WETH the router holds, whenever the router holds as much ETH as the pool asks, so the line names the ETH too.
+         * The line of this swap. [wrapped] says [StepCall.apply] read that the router may pay it with its ETH: pay() wraps that ETH instead of
+         * spending the payer's WETH, whenever the router holds as much ETH as the pool asks, so the line names the ETH too.
          */
         internal fun line(c: StepCall, wrapped: Boolean): Step.Line = line {
             // One pool names its tokens as decoded values; a path names them in its own bytes, which the route display shows.
@@ -62,25 +62,18 @@ internal sealed interface RouterEffect {
             val amountIn = pool?.let { Display.Amount(c, it.tokenIn) } ?: Display.Amount(c, tokenIn)
             val amountOut = pool?.let { Display.Amount(c, it.tokenOut) } ?: Display.Amount(c, tokenOut)
             verb(selector, "Swap ")
-            if (exactIn) {
-                // The widest price limit lets the pool stop short of the amount, so an exact input is "up to", never "exactly".
-                text("up to ")
-                if (allIn) {
-                    shown(amount, ALL)
-                    if (pool != null) shown(pool.tokenIn, Display.Symbol(c)) else text(c.symbolOf(tokenIn))
-                    text(" the router holds")
-                    if (wrapped) text(", paid with its ${c.network.nativeSymbol} when it holds enough,")
-                } else {
-                    shown(amount, amountIn)
-                }
-                text(" for ≥ ")
-                shown(limit, amountOut)
+            // The widest price limit lets the pool stop short of the amount, so an exact input is "up to", never "exactly".
+            text("up to ")
+            if (allIn) {
+                shown(amount, ALL)
+                if (pool != null) shown(pool.tokenIn, Display.Symbol(c)) else text(c.symbolOf(tokenIn))
+                text(" the router holds")
             } else {
-                text("up to ")
-                shown(limit, amountIn)
-                text(" for exactly ")
-                shown(amount, amountOut)
+                shown(if (exactIn) amount else limit, amountIn)
             }
+            if (wrapped) text(", paid with ${if (allIn) "its" else "the router's"} ${c.network.nativeSymbol} when it holds enough,")
+            text(if (exactIn) " for ≥ " else " for exactly ")
+            shown(if (exactIn) limit else amount, amountOut)
             text(" ")
             when (path) {
                 is SwapPath.OnePool -> {

@@ -264,18 +264,20 @@ internal class StepCall private constructor(
     }
 
     /**
-     * A swap pays WETH from the router: when the router holds ETH, pay() wraps some of that ETH instead, how much is not known, and leaves
-     * the WETH where it is. [strands] says the router holds WETH from an earlier hop, which is not known to be held otherwise. Returns
-     * whether the router holds ETH, so the swap is read this way.
+     * Whether the router may hold ETH that the calls so far sent it or left there. A refused log stays refused, so the call is unreadable
+     * whichever way the swap is read.
      */
-    private fun wrapEthInstead(token: String, strands: Boolean): Boolean {
-        // A refused log stays refused, so the call is unreadable whichever way this swap is read.
-        val present = when (val report = router.report(NATIVE_COIN)) {
-            is RouterReport.Read -> report.present
-            is RouterReport.Refused -> false
-        }
+    private fun mayHoldEth(): Boolean = when (val report = router.report(NATIVE_COIN)) {
+        is RouterReport.Read -> report.present
+        is RouterReport.Refused -> false
+    }
+
+    /**
+     * A swap pays WETH from the router: when the router holds ETH, pay() wraps some of that ETH instead, how much is not known, and leaves
+     * the WETH where it is. [strands] says the router holds WETH from an earlier hop, which is not known to be held otherwise.
+     */
+    private fun wrapEthInstead(token: String, strands: Boolean) {
         router.append(RouterOp.WRAP_ETH, token, flag = strands)
-        return present
     }
 
     /**
@@ -287,26 +289,27 @@ internal class StepCall private constructor(
          * swap-router-contracts contracts/V3SwapRouter.sol:112-117 and :134-141 (an exact input of CONTRACT_BALANCE, 0 at
          * contracts/libraries/Constants.sol:8, swaps the router's balance and pays from it), :149 and :159 (each hop but the last pays the router, which pays the next pool), :84-85 and :178-179
          * (recipient flags); v3-periphery contracts/base/PeripheryPayments.sol:58-61 (pay() of WETH wraps the router's ETH when it holds
-         * enough, and leaves the router's WETH in place). The ops, in order (islands/lean/SwapRouterSteps.lean pins them, order included):
-         * 1. pay() wraps the router's ETH instead of its WETH, so with ETH held an exact input of zero on WETH keeps the WETH in the router.
-         * 2. An exact input swaps with the widest price limit (:96-98), so the pool may take less than the amount and leave the rest in the
-         *    router (#2375): all the router holds is spent up to all of it.
-         * 3. A swap paid in WETH wraps the ETH the router holds first, when it holds enough: an exact input spends up to that much ETH, as
-         *    pay() wraps only what the pool asks for, and an exact output spends some of it, how much is not known.
+         * enough, whoever the payer is, and leaves the payer's WETH in place; :125, :141, :217 and :231 name the payer). `wrapped` says
+         * that may happen: the input is WETH and the router may hold ETH (#2426, #2441). The ops, in order (islands/lean/SwapRouterSteps.lean
+         * pins them, order included):
+         * 1. An exact input of zero spends all the router holds, up to all of it: it swaps with the widest price limit (:96-98), so the pool
+         *    may take less than the amount and leave the rest in the router (#2375). When `wrapped`, pay() wraps the router's ETH instead, so
+         *    the WETH stays in the router.
+         * 2. When `wrapped`, an exact input of a stated amount spends up to that much ETH, as the pool may ask for less. Flagged: when the
+         *    router is known to hold less than the amount, the ETH stays shown, as it all stays when the pool takes the whole amount, a
+         *    deliberate over-warning, since a part fill may take it (#2434).
+         * 3. When `wrapped`, an exact output spends some of the ETH, how much is not known.
          * 4. Each middle token of an exact input may stay in part (#2405), before the WETH hop of 5, which reads a WETH middle token as
          *    surely kept when the router holds ETH to wrap (#2414).
          * 5. A WETH hop between two pools of an exact input: its WETH is left in the router when ETH is wrapped for the next pool instead.
          *    An exact output pays pool to pool, so its hops never pass through the router.
          */
         is RouterEffect.SwapRouter02Swap -> {
-            val wrapped = effect.allIn && effect.tokenIn == WETH_MAINNET && wrapEthInstead(effect.tokenIn, strands = false)
-            if (effect.allIn && !wrapped) router.append(RouterOp.TAKE_UP_TO_ALL, effect.tokenIn)
-            if (effect.tokenIn == WETH_MAINNET && !wrapped) {
-                if (effect.exactIn) {
-                    router.append(RouterOp.SPEND_UP_TO_IF_HELD, NATIVE_COIN, amount = effect.amount.peekWord())
-                } else {
-                    spendUnknownFromRouter(NATIVE_COIN)
-                }
+            val wrapped = effect.tokenIn == WETH_MAINNET && mayHoldEth()
+            when {
+                effect.allIn -> if (wrapped) wrapEthInstead(effect.tokenIn, strands = false) else router.append(RouterOp.TAKE_UP_TO_ALL, effect.tokenIn)
+                wrapped && effect.exactIn -> router.append(RouterOp.SPEND_UP_TO, NATIVE_COIN, flag = true, amount = effect.amount.peekWord())
+                wrapped -> spendUnknownFromRouter(NATIVE_COIN)
             }
             if (effect.exactIn) middleTokensMayStay(effect.route)
             if (effect.exactIn && WETH_MAINNET in effect.route.tokens.drop(1).dropLast(1)) wrapEthInstead(WETH_MAINNET, strands = true)
@@ -316,10 +319,12 @@ internal class StepCall private constructor(
         /**
          * v3-periphery contracts/base/PeripheryPayments.sol:19-27 and PeripheryPaymentsWithFee.sol:17-34; swap-router-contracts
          * contracts/base/PeripheryPaymentsExtended.sol:11-13 and PeripheryPaymentsWithFeeExtended.sol:15-21 (no recipient: the message
-         * sender). All the router's WETH leaves it, unless the recipient is the router itself.
+         * sender). All the router's WETH leaves it, whoever the recipient is. The router takes ETH only from WETH9
+         * (PeripheryPayments.sol:14-16), so an unwrap to the router itself, or a fee paid to it, reverts unless the router holds no WETH:
+         * no ETH stays (#2456). The Universal Router's unwrap differs, as its Payments.sol skips the transfer to itself.
          */
         is RouterEffect.SwapRouter02Unwrap -> {
-            if (effect.recipient?.peekAddress() != contract) emptyRouterOf(WETH_MAINNET)
+            emptyRouterOf(WETH_MAINNET)
             effect.line(this)
         }
         /**
@@ -654,26 +659,23 @@ internal enum class RouterOp(val code: Int) {
     /** Takes an amount of the token out of the router, and no more than the router holds. */
     SPEND(4),
 
-    /** Takes an amount of the token out of the router only when the router is known to hold at least that much. */
-    SPEND_IF_HELD(5),
-
     /** Takes some unknown part of the token out of the router, so only a step that takes all of it takes the rest. */
-    SPEND_UNKNOWN(6),
+    SPEND_UNKNOWN(5),
 
     /** Wraps the native coin the router holds into the token. The flag says the router already holds the token from an earlier step. */
-    WRAP_ETH(7),
+    WRAP_ETH(6),
 
-    /** Takes at most an amount of the token out of the router: a swap the pool may fill in part, so what it does not take may stay. */
-    SPEND_UP_TO(8),
-
-    /** [SPEND_UP_TO], only when the router is known to hold at least that much, as a swap paid in WETH wraps the router's ETH. */
-    SPEND_UP_TO_IF_HELD(9),
+    /**
+     * Takes at most an amount of the token out of the router: a swap the pool may fill in part, so what it does not take may stay. A swap
+     * paid in WETH spends the router's ETH this way, flagged: an amount known to be less than the swap's stays shown (#2434).
+     */
+    SPEND_UP_TO(7),
 
     /** Takes all of the token out of the router but a part that may stay: a swap of all the router holds, which the pool may fill in part. */
-    TAKE_UP_TO_ALL(10),
+    TAKE_UP_TO_ALL(8),
 
     /** Leaves a part of the token that may stay, and takes nothing held before: a token that passes between two pools of one swap. */
-    MAY_KEEP(11),
+    MAY_KEEP(9),
 }
 
 /** The number of bytes in a uint256 word. */

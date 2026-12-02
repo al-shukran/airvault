@@ -804,6 +804,29 @@ class SwapRouterStepsTest {
         assertFalse(multicallOf(swapItem(SWAP_ROUTER), sweepItem(USDC, SENDER_EXACT_INPUT_SINGLE)).leavesInRouter)
     }
 
+    @Test
+    fun anUnwrapToTheRouterItselfLeavesNoWethAndNoEth() {
+        // The router takes ETH only from WETH9 (PeripheryPayments.sol:14-16), so an unwrap of any WETH to itself reverts: a call that
+        // succeeds leaves neither the WETH nor ETH in the router (#2456). The deployed router answers an eth_call of
+        // multicall([wrapETH(1), unwrapWETH9(0, router)]) with "STE".
+        val unwrapWithFee = item(
+            "0x9b2c0a37",
+            abiWord(BigInteger.ZERO),
+            abiAddressWord(SWAP_ROUTER),
+            abiWord(BigInteger.ONE),
+            abiAddressWord(SENDER_EXACT_INPUT_SINGLE),
+        )
+        listOf(unwrapItem(SWAP_ROUTER), unwrapWithFee).forEach { unwrap ->
+            listOf(
+                multicallOf(swapInto(WETH), unwrap, sweepItem(WETH, SENDER_EXACT_INPUT_SINGLE)),
+                multicallOf(swapInto(WETH), unwrap),
+            ).forEach { steps ->
+                assertFalse(steps.leavesInRouter, steps.lines.toString())
+                assertFalse(steps.mayStayInRouter, steps.lines.toString())
+            }
+        }
+    }
+
     /** A swap of WETH to USDC through one pool, paid to the signer: an exact input or output of [amount] for [selector]. */
     private fun wethSwapItem(selector: String, amount: BigInteger): ByteArray = item(
         selector,
@@ -835,12 +858,18 @@ class SwapRouterStepsTest {
         assertTrue(multicallWith(oneEth, exactIn).leavesInRouter)
         assertFalse(multicallWith(oneEth, exactIn, refundEth).leavesInRouter)
         // The ETH sent is the amount swapped: nothing surely stays, but the pool may take less, and pay() wraps only what it takes, so the
-        // rest may stay (#2375) until a refund. When it is less than the amount the router does not wrap it, so it stays.
+        // rest may stay (#2375) until a refund. When it is less than the amount the router does not wrap it on a full fill, so it stays:
+        // a part fill may still take it, so this warning is deliberate (#2434).
         assertFalse(multicallWith(fourTenthsEth, exactIn).leavesInRouter)
         assertTrue(multicallWith(fourTenthsEth, exactIn).mayStayInRouter)
         assertFalse(multicallWith(fourTenthsEth, exactIn, refundEth).mayStayInRouter)
         assertFalse(multicallWith(oneEth, exactIn).mayStayInRouter)
-        assertTrue(multicallWith(fourTenthsEth.divide(BigInteger.TWO), exactIn).leavesInRouter)
+        val half = fourTenthsEth.divide(BigInteger.TWO)
+        assertTrue(multicallWith(half, exactIn).leavesInRouter)
+        assertFalse(multicallWith(half, exactIn, refundEth).leavesInRouter)
+        // The same for a second swap of more than the first leaves on a full fill.
+        assertTrue(multicallWith(fourTenthsEth + half, exactIn, exactIn).leavesInRouter)
+        assertFalse(multicallWith(fourTenthsEth + half, exactIn, exactIn, refundEth).leavesInRouter)
         // An exact output spends some of the ETH, how much is not known, so only a refund takes the rest out.
         val exactOut = wethSwapItem(EXACT_OUTPUT_SINGLE, fourTenthsEth)
         assertTrue(multicallWith(oneEth, exactOut).leavesInRouter)
@@ -992,5 +1021,33 @@ class SwapRouterStepsTest {
         )
         // With no ETH sent the router pays with its WETH.
         assertEquals("Swap up to all WETH the router holds for ≥ 0 USDC via Uniswap v3 (0.05%)", multicallWith(BigInteger.ZERO, wethToRouter, allWeth).lines[1])
+    }
+
+    @Test
+    fun aSwapOfAStatedAmountOfWethNamesTheEthOnlyWhereTheRouterMayHoldIt() {
+        val tenUsdc = BigInteger.valueOf(10_000_000)
+        val exactInputs = listOf(
+            wethSwapItem(EXACT_INPUT_SINGLE, fourTenthsEth) to "≥ 0 USDC via Uniswap v3 (0.05%)",
+            exactInputItem(fourTenthsEth, WETH, USDC, USDT) to "≥ 0 USDT via Uniswap v3: WETH → USDC (0.05%), USDC → USDT (0.05%)",
+        )
+        val exactOutputs = listOf(
+            wethSwapItem(EXACT_OUTPUT_SINGLE, tenUsdc) to "exactly 10 USDC via Uniswap v3 (0.05%)",
+            exactOutputItem(tenUsdc, USDC, USDT, WETH) to "exactly 10 USDC via Uniswap v3: WETH → USDT (0.05%), USDT → USDC (0.05%)",
+        )
+        val swaps = exactInputs.map { (swap, words) -> Triple(swap, "Swap up to 0.4 WETH", words) } +
+            exactOutputs.map { (swap, words) -> Triple(swap, "Swap up to 0 WETH", words) }
+
+        swaps.forEach { (swap, head, words) ->
+            // pay() wraps the router's ETH instead of taking the payer's WETH when it holds as much ETH as the pool asks
+            // (PeripheryPayments.sol :58-61), which may be less than the amount of the swap.
+            listOf(oneEth, BigInteger.ONE).forEach { value ->
+                assertEquals("$head, paid with the router's ETH when it holds enough, for $words", multicallWith(value, swap).lines.single())
+            }
+            // With no ETH sent, or the ETH refunded before the swap, the payer's WETH pays.
+            assertEquals("$head for $words", multicallWith(BigInteger.ZERO, swap).lines.single())
+            assertEquals("$head for $words", multicallWith(oneEth, refundEth, swap).lines.last())
+        }
+        // A swap of another token never names the ETH.
+        assertFalse("ETH" in multicallWith(oneEth, swapItem(FLAG_SIGNER)).lines.single())
     }
 }
