@@ -1,0 +1,1 @@
+The check that ties each Lean proof to the shipped Kotlin and Rust code no longer accepts an old copy of the proved code kept in a string, a raw string or a declaration nested in the proved one in place of the shipped code.

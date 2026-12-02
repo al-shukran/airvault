@@ -146,7 +146,7 @@ One line per chain. COMPILED, PROVED, TRUSTED and TESTED are used as defined abo
 
 ### Traceability
 
-Each row names a theorem in the Lean file, the Kotlin function it transcribes, and the `#eval` pin that fails when that Kotlin text changes. The pin reads the Kotlin file and fails unless it holds the transcribed lines exactly once outside comments, inside the declaration they transcribe (`pinCheck`, whose one copy every file must carry unchanged: `islands/lean/Pin.lean`, #2328).
+Each row names a theorem in the Lean file, the Kotlin function it transcribes, and the `#eval` pin that fails when that Kotlin text changes. The pin reads the Kotlin file and fails unless it holds the transcribed lines exactly once as code, outside comments and strings, inside the declaration they transcribe and not in one nested in it (`pinCheck`, #2465, whose one copy every file must carry unchanged: `islands/lean/Pin.lean`, #2328).
 
 | Lean theorem | Kotlin function (file) | Pin |
 | :--- | :--- | :--- |
