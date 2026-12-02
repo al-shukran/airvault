@@ -11,7 +11,7 @@ import java.math.BigInteger
  * contracts/base/PeripheryPaymentsExtended.sol and contracts/base/PeripheryPaymentsWithFeeExtended.sol at Uniswap/swap-router-contracts
  * v1.3.0, and of contracts/base/Multicall.sol, contracts/base/PeripheryPayments.sol and contracts/base/PeripheryPaymentsWithFee.sol at
  * Uniswap/v3-periphery v1.3.0, at the commits [RouterEffect] pins. Each call that moves the router's tokens is one [RouterEffect], which
- * [StepCall.apply] records and shows. A fee is feeBips of the balance, from 1 to 100 bips, sent to the fee recipient before the rest goes on. An exact input of zero spends the whole balance the router holds, as CONTRACT_BALANCE does in
+ * [StepCall.apply] records and shows. A fee is feeBips of the balance, from 1 to 100 bips, sent to the fee recipient before the rest goes on. An exact input of zero spends up to the balance the router holds, as CONTRACT_BALANCE does in
  * V3SwapRouter.sol. A single-pool swap with a price limit is not read, because the limit can stop the swap short of its amount.
  *
  * Each line shows every value its call decodes (FS-660 property 2): a call inside a multicall is read from its item's bytes
