@@ -20,9 +20,9 @@ buildscript {
                 // Alerts 28-34: dependency-check ships jackson 2.22.1; 2.22.3 is the first release outside
                 // both the 2.22.x ranges and every older 2.18.x range. Forcing the BOM keeps
                 // jackson-annotations, dataformat-yaml, datatype-jsr310 and module-blackbird aligned.
-                "com.fasterxml.jackson:jackson-bom:2.22.3",
-                "com.fasterxml.jackson.core:jackson-core:2.22.3",
-                "com.fasterxml.jackson.core:jackson-databind:2.22.3",
+                "com.fasterxml.jackson:jackson-bom:2.23.0",
+                "com.fasterxml.jackson.core:jackson-core:2.23.0",
+                "com.fasterxml.jackson.core:jackson-databind:2.23.0",
                 // Alert 24: arrives at 33.6.0-jre; 33.8.0 is the latest patched release.
                 "com.google.guava:guava:33.8.0-jre",
                 // Alerts 5, 13, 14: arrives at 1.80.2; 1.87 is the latest patched release.
