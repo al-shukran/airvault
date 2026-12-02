@@ -5,30 +5,37 @@
 of an `execute(bytes,bytes[],uint256)` call on an approved Universal Router deployment. For each command type it chooses the ABI
 layout it decodes the command's input with, and the effect or line it builds: a `RouterEffect`, an approval line or a balance
 check, and which decoded value fills each field of it. This file proves that choice equal to the router's own, for every command
-type and both approved deployments:
+type and each approved dialect: V1.2, V2, and 2.1.x for the 2.1.1 and 2.1.2 deployments (#2302):
 
-- `every_command_chooses_the_routers_effect`: for each deployment and each of the 64 command types, the describer reads the
-  command exactly when the router runs it and Lensly reads it (`spec`), with the ABI types the router decodes, the effect or line
-  `spec` names, and each field filled by the value the router uses for it, SWEEP's minimum read as the `uint160` the router reads
-  (#2324).
+- `every_command_chooses_the_routers_effect`: for each dialect and each of the 128 command types the widest mask reaches, the
+  describer reads the command exactly when the router runs it and Lensly reads it (`spec`), with the ABI types the router decodes,
+  the effect or line `spec` names, and each field filled by the value the router uses for it, SWEEP's minimum read as the `uint160`
+  the router reads (#2324), and each 2.1.x v2 and v3 swap decoded with its sixth argument, `uint256[] minHopPriceX36`. The v4 swap
+  (0x10) is read on V2 only; `V4SwapSteps.lean` proves its outer decode and the pairing of each action with the router's params
+  (#2372). On 2.1.x it is shown as an unknown command until Lensly reads that router's v4-periphery (#2302).
 - `the_refusals_are_the_routers_reverts`: the commands the describer shows as raw input with the reason the router reverts
-  (#2331, #2364, #2367) are refused at the router's own bounds: a v2 exact input paid by the signer above what Permit2 moves
-  (`toUint160`), a PAY_PORTION exactly when the router reverts on its bips, for every bips value on each deployment (above
-  `BPS_DENOMINATOR` on both, and 0 on V1.2 only), and a v3 swap exactly when the router reverts on its amount whatever balance
-  it holds (`the_v3_swap_is_refused_where_the_router_always_reverts`: 0, or 2^255 or more but for an exact input of
-  CONTRACT_BALANCE). Each guard reads the value that fills the field the router checks, by the index of that field in the
-  proved choice.
+  (#2331, #2364, #2367, #2302) are refused at the router's own bounds: a v2 exact input paid by the signer above what Permit2 moves
+  (`toUint160`), a PAY_PORTION exactly when the router reverts on its bips, for every bips value on each dialect (above
+  `BPS_DENOMINATOR` on all, and 0 on V1.2 only), a v3 swap exactly when the router reverts on its amount whatever balance it holds
+  (`the_v3_swap_is_refused_where_the_router_always_reverts`, #2367: 0, or 2^255 or more but for an exact input of CONTRACT_BALANCE),
+  a PAY_PORTION_FULL_PRECISION above 10^18, and a 2.1.x swap whose minimum prices are not one per hop of its route; any other
+  non-empty list of minimum prices is shown as raw input, since Lensly does not show them yet
+  (`the_hop_prices_are_refused_where_the_router_reverts`). Each guard reads the value that fills the field the router
+  checks, by the index of that field in the proved choice.
 - `the_allow_revert_note_is_the_routers`: the commands whose step says the batch still runs when they fail are exactly those the
   router may answer with success = false for.
 - `the_deployments_are_the_approved_ones` and `the_command_byte_is_read_as_the_router_reads_it`: the dialect of each approved
-  address, the command mask 0x3f and the allow-revert flag 0x80. Each step shows the command type, masked as the router masks it;
-  the bits above the mask are left unshown with an exemption, since the router reads only the allow-revert flag among them.
+  address, the command mask of each dialect (0x3f on V1.2 and V2, 0x7f on 2.1.x) and the allow-revert flag 0x80. Each step shows
+  the command type, masked as the router masks it; the bits above the mask are left unshown with an exemption, since the router reads only the allow-revert flag among them.
 
 `spec` is a model of the router contracts, written from their source at the commits FS-660 pins: Uniswap/universal-router
 b122a8d2a5d5cdd616252e62cc5c112cb99b432d (V2, `contracts/base/Dispatcher.sol` `dispatch`, `contracts/libraries/Commands.sol`,
-`contracts/UniversalRouter.sol` `successRequired`) and 95f11c086593f5c45a6c0bf2fd22ae8e8b6ba764 (V1.2, the same files), and
+`contracts/UniversalRouter.sol` `successRequired`), 95f11c086593f5c45a6c0bf2fd22ae8e8b6ba764 (V1.2, the same files) and
+999d561c3ad58fb5cab91b602911f3c75591a9c7 (2.1.1, the same files with `contracts/modules/Payments.sol`, `contracts/libraries/Constants.sol`
+and the minimum-price checks of `contracts/modules/uniswap/v3/V3SwapRouter.sol` and `contracts/modules/uniswap/v2/V2SwapRouter.sol`;
+2.1.2, 802fe4c18f47300e0f183e2a42e9146ec2ea9fc3, has the same `contracts/`), and
 Uniswap/permit2 `src/interfaces/IAllowanceTransfer.sol` (`PermitDetails`, `PermitSingle`, `PermitBatch`,
-`AllowanceTransferDetails`), and for the v3 swap's bounds `contracts/modules/uniswap/v3/V3SwapRouter.sol` at both commits with
+`AllowanceTransferDetails`), and for the v3 swap's bounds `contracts/modules/uniswap/v3/V3SwapRouter.sol` at the three commits with
 Uniswap/v3-core v1.0.0 `contracts/libraries/SafeCast.sol` and `contracts/UniswapV3Pool.sol`. It is TRUSTED as that model (FS-660 Trusted Base): each entry cites the lines it models. A field of
 an effect means what the KDoc of that `RouterEffect` class says, and `spec` names the router's value with that meaning.
 
@@ -146,6 +153,8 @@ def agree : Option Model → Option Spec → Bool
 inductive Dialect where
   | v1_2
   | v2
+  /-- 2.1.1 and 2.1.2, whose `contracts/` are the same (2.1.2 changes only `lib/v4-periphery`, which the v4 swap uses). -/
+  | v2_1
 deriving DecidableEq, Repr
 
 /-- `IAllowanceTransfer.PermitDetails`: (token, amount, expiration, nonce). -/
@@ -156,72 +165,97 @@ def approvalUses (details spender : String) : List (String × String) :=
   [("command", "command type"), ("spender", spender), ("token", details ++ ".token"), ("amount", details ++ ".amount"),
    ("expiration", details ++ ".expiration")]
 
-/-- The router, command by command. Each layout is the one the cited lines decode (`calldataload` of word i is argument i; `toBytes(i)`
-and `toAddressArray(i)` read the dynamic argument i; `toLengthOffset(0)` the array at argument 0), and each field is filled by the
-value the cited call passes in that role. V2 lines are Dispatcher.sol at b122a8d2; V1.2 lines at 95f11c08. -/
+/-- The sixth argument of each v2 and v3 swap on 2.1.x (Dispatcher.sol at 999d561c :81, :98, :192, :209:
+`inputs.toUint256Array(5)`), and the use Lensly makes of it: a non-empty list is refused (`specHopOutcome`), and an empty one sets
+no price and holds no value. V1.2 and V2 read five arguments. -/
+def specHopPrices : Dialect → List (String × Abi)
+  | .v2_1 => [("minHopPriceX36", .array uint256)]
+  | _ => []
+
+def specHopUses : Dialect → List (String × String)
+  | .v2_1 => [("hop prices refused unless empty", "minHopPriceX36")]
+  | _ => []
+
+/-- The router, command by command. Each layout is the one the cited lines decode (`calldataload` of word i is argument i; `toBytes(i)`,
+`toAddressArray(i)` and `toUint256Array(i)` read the dynamic argument i; `toLengthOffset(0)` the array at argument 0), and each field
+is filled by the value the cited call passes in that role. V2 lines are Dispatcher.sol at b122a8d2; V1.2 lines at 95f11c08; 2.1.x
+lines at 999d561c (2.1.1; 2.1.2, 802fe4c1, has the same `contracts/`). -/
 def spec (d : Dialect) : Nat → Option Spec
-  -- V3_SWAP_EXACT_IN, V2 :59-73, V1.2 :44-59: v3SwapExactInput(map(recipient), amountIn, amountOutMin, path, payer).
-  | 0x00 => some ⟨[("recipient", address), ("amountIn", uint256), ("amountOutMin", uint256), ("path", bytes), ("payerIsUser", boolean)],
+  -- V3_SWAP_EXACT_IN, V2 :59-73, V1.2 :44-59, 2.1.x :67-83: v3SwapExactInput(map(recipient), amountIn, amountOutMin, path, payer),
+  -- and on 2.1.x minHopPriceX36.
+  | 0x00 => some ⟨[("recipient", address), ("amountIn", uint256), ("amountOutMin", uint256), ("path", bytes), ("payerIsUser", boolean)] ++
+        specHopPrices d,
       "UniversalRouterV3Swap", [("command", "command type"), ("path", "path"), ("recipient", "recipient"), ("amount", "amountIn"),
-        ("limit", "amountOutMin"), ("exactIn", "true"), ("payerIsUser", "payerIsUser")]⟩
-  -- V3_SWAP_EXACT_OUT, V2 :74-88, V1.2 :60-75: v3SwapExactOutput(map(recipient), amountOut, amountInMax, path, payer).
-  | 0x01 => some ⟨[("recipient", address), ("amountOut", uint256), ("amountInMax", uint256), ("path", bytes), ("payerIsUser", boolean)],
+        ("limit", "amountOutMin"), ("exactIn", "true"), ("payerIsUser", "payerIsUser")] ++ specHopUses d⟩
+  -- V3_SWAP_EXACT_OUT, V2 :74-88, V1.2 :60-75, 2.1.x :84-100: v3SwapExactOutput(map(recipient), amountOut, amountInMax, path, payer),
+  -- and on 2.1.x minHopPriceX36.
+  | 0x01 => some ⟨[("recipient", address), ("amountOut", uint256), ("amountInMax", uint256), ("path", bytes), ("payerIsUser", boolean)] ++
+        specHopPrices d,
       "UniversalRouterV3Swap", [("command", "command type"), ("path", "path"), ("recipient", "recipient"), ("amount", "amountOut"),
-        ("limit", "amountInMax"), ("exactIn", "false"), ("payerIsUser", "payerIsUser")]⟩
-  -- PERMIT2_TRANSFER_FROM, V2 :89-98, V1.2 :76-86: permit2TransferFrom(token, msgSender(), map(recipient), amount), amount uint160.
+        ("limit", "amountInMax"), ("exactIn", "false"), ("payerIsUser", "payerIsUser")] ++ specHopUses d⟩
+  -- PERMIT2_TRANSFER_FROM, V2 :89-98, V1.2 :76-86, 2.1.x :101-111: permit2TransferFrom(token, msgSender(), map(recipient), amount), amount uint160.
   | 0x02 => some ⟨[("token", address), ("recipient", address), ("amount", uint160)], "UniversalRouterPermit2Transfer",
       [("command", "command type"), ("token", "token"), ("recipient", "recipient"), ("amount", "amount")]⟩
-  -- PERMIT2_PERMIT_BATCH, V2 :99-115, V1.2 :87-91: permit(msgSender(), permitBatch, data). One approval line per detail; the
+  -- PERMIT2_PERMIT_BATCH, V2 :99-115, V1.2 :87-91, 2.1.x :112-128: permit(msgSender(), permitBatch, data). One approval line per detail; the
   -- details' nonces, the signature deadline and the signature are checked by Permit2; a batch of no details approves nothing.
   | 0x03 => some ⟨[("permitBatch", .tuple [("details", .array permitDetails), ("spender", address), ("sigDeadline", uint256)]),
         ("data", bytes)],
       "permitLine", approvalUses "permitBatch.details[]" "permitBatch.spender" ++
         [("nonce exempt", "permitBatch.details[].nonce"), ("signature deadline exempt", "permitBatch.sigDeadline"),
          ("signature exempt", "data"), ("no details default", "permitBatch")]⟩
-  -- SWEEP, V2 :116-126, V1.2 :92-102: Payments.sweep(token, map(recipient), amountMin), amountMin declared uint160.
+  -- SWEEP, V2 :116-126, V1.2 :92-102, 2.1.x :129-139: Payments.sweep(token, map(recipient), amountMin), amountMin declared uint160.
   | 0x04 => some ⟨[("token", address), ("recipient", address), ("amountMin", uint160)], "UniversalRouterSweep",
       [("command", "command type"), ("token", "token"), ("recipient", "recipient"), ("minimum", "amountMin")]⟩
-  -- TRANSFER, V2 :127-137, V1.2 :103-113: Payments.pay(token, map(recipient), value).
+  -- TRANSFER, V2 :127-137, V1.2 :103-113, 2.1.x :140-150: Payments.pay(token, map(recipient), value).
   | 0x05 => some ⟨[("token", address), ("recipient", address), ("value", uint256)], "UniversalRouterTransfer",
       [("command", "command type"), ("token", "token"), ("recipient", "recipient"), ("value", "value")]⟩
-  -- PAY_PORTION, V2 :138-148, V1.2 :114-124: Payments.payPortion(token, map(recipient), bips).
+  -- PAY_PORTION, V2 :138-148, V1.2 :114-124, 2.1.x :151-161: Payments.payPortion(token, map(recipient), bips).
   | 0x06 => some ⟨[("token", address), ("recipient", address), ("bips", uint256)], "UniversalRouterPayPortion",
       [("command", "command type"), ("token", "token"), ("recipient", "recipient"), ("bips", "bips")]⟩
-  -- V2_SWAP_EXACT_IN, V2 :156-171, V1.2 :131-146: v2SwapExactInput(map(recipient), amountIn, amountOutMin, path, payer); the
-  -- path is an address[], each item a token in trade order.
+  -- PAY_PORTION_FULL_PRECISION, 2.1.x only, :162-172: Payments.payPortionFullPrecision(token, map(recipient), portion). V1.2 and V2
+  -- revert on 0x07 (a placeholder).
+  | 0x07 => if d = .v2_1 then
+      some ⟨[("token", address), ("recipient", address), ("portion", uint256)], "UniversalRouterPayPortionFullPrecision",
+        [("command", "command type"), ("token", "token"), ("recipient", "recipient"), ("portion", "portion")]⟩
+    else none
+  -- V2_SWAP_EXACT_IN, V2 :156-171, V1.2 :131-146, 2.1.x :178-194: v2SwapExactInput(map(recipient), amountIn, amountOutMin, path,
+  -- payer), and on 2.1.x minHopPriceX36; the path is an address[], each item a token in trade order.
   | 0x08 => some ⟨[("recipient", address), ("amountIn", uint256), ("amountOutMin", uint256), ("path", .array address),
-        ("payerIsUser", boolean)],
+        ("payerIsUser", boolean)] ++ specHopPrices d,
       "UniversalRouterV2Swap", [("command", "command type"), ("path", "path[]"), ("recipient", "recipient"), ("amount", "amountIn"),
-        ("limit", "amountOutMin"), ("exactIn", "true"), ("payerIsUser", "payerIsUser")]⟩
-  -- V2_SWAP_EXACT_OUT, V2 :172-186, V1.2 :147-162: v2SwapExactOutput(map(recipient), amountOut, amountInMax, path, payer).
+        ("limit", "amountOutMin"), ("exactIn", "true"), ("payerIsUser", "payerIsUser")] ++ specHopUses d⟩
+  -- V2_SWAP_EXACT_OUT, V2 :172-186, V1.2 :147-162, 2.1.x :195-211: v2SwapExactOutput(map(recipient), amountOut, amountInMax, path,
+  -- payer), and on 2.1.x minHopPriceX36.
   | 0x09 => some ⟨[("recipient", address), ("amountOut", uint256), ("amountInMax", uint256), ("path", .array address),
-        ("payerIsUser", boolean)],
+        ("payerIsUser", boolean)] ++ specHopPrices d,
       "UniversalRouterV2Swap", [("command", "command type"), ("path", "path[]"), ("recipient", "recipient"), ("amount", "amountOut"),
-        ("limit", "amountInMax"), ("exactIn", "false"), ("payerIsUser", "payerIsUser")]⟩
-  -- PERMIT2_PERMIT, V2 :187-202, V1.2 :163-170: permit(msgSender(), permitSingle, data), PermitSingle the first six words.
+        ("limit", "amountInMax"), ("exactIn", "false"), ("payerIsUser", "payerIsUser")] ++ specHopUses d⟩
+  -- PERMIT2_PERMIT, V2 :187-202, V1.2 :163-170, 2.1.x :212-227: permit(msgSender(), permitSingle, data), PermitSingle the first six words.
   | 0x0a => some ⟨[("permitSingle", .tuple [("details", permitDetails), ("spender", address), ("sigDeadline", uint256)]),
         ("data", bytes)],
       "permitLine", approvalUses "permitSingle.details" "permitSingle.spender" ++
         [("nonce exempt", "permitSingle.details.nonce"), ("signature deadline exempt", "permitSingle.sigDeadline"),
          ("signature exempt", "data")]⟩
-  -- WRAP_ETH, V2 :203-211, V1.2 :171-179: Payments.wrapETH(map(recipient), amount).
+  -- WRAP_ETH, V2 :203-211, V1.2 :171-179, 2.1.x :228-236: Payments.wrapETH(map(recipient), amount).
   | 0x0b => some ⟨[("recipient", address), ("amount", uint256)], "UniversalRouterWrapEth",
       [("command", "command type"), ("recipient", "recipient"), ("amount", "amount")]⟩
-  -- UNWRAP_WETH, V2 :212-220, V1.2 :180-188: Payments.unwrapWETH9(map(recipient), amountMin).
+  -- UNWRAP_WETH, V2 :212-220, V1.2 :180-188, 2.1.x :237-245: Payments.unwrapWETH9(map(recipient), amountMin).
   | 0x0c => some ⟨[("recipient", address), ("amountMin", uint256)], "UniversalRouterUnwrapWeth",
       [("command", "command type"), ("recipient", "recipient"), ("minimum", "amountMin")]⟩
-  -- PERMIT2_TRANSFER_FROM_BATCH, V2 :221-228, V1.2 :189-192: permit2TransferFrom(batchDetails, msgSender()); Permit2 moves each
+  -- PERMIT2_TRANSFER_FROM_BATCH, V2 :221-228, V1.2 :189-192, 2.1.x :246-253: permit2TransferFrom(batchDetails, msgSender()); Permit2 moves each
   -- detail's amount of its token from `from` to `to`.
   | 0x0d => some ⟨[("batchDetails", .array (.tuple [("from", address), ("to", address), ("amount", uint160), ("token", address)]))],
       "UniversalRouterPermit2TransferBatchItem", [("command", "command type"), ("from", "batchDetails[].from"),
         ("to", "batchDetails[].to"), ("amount", "batchDetails[].amount"), ("token", "batchDetails[].token")]⟩
-  -- BALANCE_CHECK_ERC20, V2 :229-240, V1.2 :193-204: success = ERC20(token).balanceOf(owner) >= minBalance.
+  -- BALANCE_CHECK_ERC20, V2 :229-240, V1.2 :193-204, 2.1.x :254-265: success = ERC20(token).balanceOf(owner) >= minBalance.
   | 0x0e => some ⟨[("owner", address), ("token", address), ("minBalance", uint256)], "balanceCheck",
       [("command", "command type"), ("owner", "owner"), ("token", "token"), ("minimum", "minBalance")]⟩
-  -- V4_SWAP, V2 only, :247-249: _executeActions(inputs), which `V4SwapSteps.lean` covers. V1.2 runs SEAPORT_V1_5 at 0x10
-  -- (Commands.sol :42), which Lensly does not read.
+  -- V4_SWAP, V2 :247-249: _executeActions(inputs), whose outer decode and pairing `V4SwapSteps.lean` proves (#2372). 2.1.x runs its own v4 swap at :273-275, whose
+  -- v4-periphery differs from V2's and between 2.1.1 and 2.1.2, which Lensly does not read yet (#2302). V1.2 runs SEAPORT_V1_5 at
+  -- 0x10 (Commands.sol :42), which Lensly does not read.
   | 0x10 => if d = .v2 then some ⟨[], "v4Swap", [("command", "command type")]⟩ else none
-  -- Every other type: a placeholder that reverts (0x07, 0x0f), or a command Lensly does not read.
+  -- Every other type: a placeholder that reverts (0x0f, and 0x07 on V1.2 and V2), or a command Lensly does not read (on 2.1.x up to
+  -- 0x7f, which the seven-bit mask reaches: 0x21 EXECUTE_SUB_PLAN, 0x40 ACROSS_V4_DEPOSIT_V3 and the position-manager commands).
   | _ => none
 
 /-- The bounds the router reverts above: Permit2Payments.sol `payOrPermit2Transfer` (V2 :42-45, V1.2 :42-45) passes a signer's
@@ -237,38 +271,72 @@ Payments.sol :41-51 calls v4-periphery `BipsLibrary.calculatePortion`, which rev
 def specPortionReverts : Dialect → Nat → Bool
   | .v1_2, bips => bips == 0 || bips > specBps
   | .v2, bips => bips > specBps
+  -- 2.1.x Payments.sol :42-52 calls BipsLibrary.calculatePortion of its own lib/v4-periphery (3231810e on 2.1.1, 545a5d2a on 2.1.2),
+  -- whose `src/libraries/BipsLibrary.sol` is the same as at 4d85e047.
+  | .v2_1, bips => bips > specBps
 
-/-- CONTRACT_BALANCE, 0x8000…0000 = 2^255 (V2: v4-periphery `src/libraries/ActionConstants.sol` :13; V1.2:
-`contracts/libraries/Constants.sol` :11). -/
+/-- PAY_PORTION_FULL_PRECISION (2.1.x Payments.sol :58-69): `if (portion > 1e18) revert InvalidPortion()`, and it pays
+`balance * portion / 1e18`, so 1e18 is the whole balance and 0 pays nothing without reverting. -/
+def specPortionWhole : Nat := 10 ^ 18
+
+/-- The 2.1.x per-hop minimum prices. V3SwapRouter.sol :109-112 (exact input) and :179-182 (exact output) revert with
+`V3HopPriceAndPathLengthMismatch` when `minHopPriceX36.length != 0 && path.length != minHopPriceX36.length * NEXT_V3_POOL_OFFSET +
+ADDR_SIZE` (Constants.sol :14 and :20: 23 and 20); V2SwapRouter.sol :76-78 and :113-115 revert with `V2InvalidHopPriceLength` when
+`minHopPriceX36.length != 0 && minHopPriceX36.length != path.length - 1`. -/
+def specV3HopReverts (pathBytes prices : Nat) : Bool := prices != 0 && pathBytes != prices * 23 + 20
+def specV2HopReverts (pathTokens prices : Nat) : Bool := prices != 0 && prices != pathTokens - 1
+
+/-- What Lensly does with a swap's minimum prices per hop: read the swap when it sets none (V1.2 and V2 have no such argument, and an
+empty list sets none), refuse it with the router's reason when the router reverts on the list, and otherwise leave it unread, since
+Lensly does not show the prices yet. -/
+inductive HopOutcome where
+  | read
+  | reverts
+  | unread
+deriving DecidableEq, Repr
+
+def specHopOutcome (d : Dialect) (reverts : Nat → Bool) (prices : Nat) : HopOutcome :=
+  if d = .v2_1 ∧ prices ≠ 0 then (if reverts prices then .reverts else .unread) else .read
+
+/-- CONTRACT_BALANCE, 0x8000…0000 = 2^255 (V2 and 2.1.x: v4-periphery `src/libraries/ActionConstants.sol` :13, at 4d85e047, 3231810e
+and 545a5d2a; V1.2: `contracts/libraries/Constants.sol` :11). -/
 def specContractBalance : Nat := 0x8000000000000000000000000000000000000000000000000000000000000000
 
-/-- The amount a v3 swap passes on (V3SwapRouter.sol, the same on both deployments): an exact input of CONTRACT_BALANCE swaps the
-router's `balance` of its input token instead (`v3SwapExactInput`, V2 :78-82, V1.2 :83-87), and any other amount is swapped as it is. -/
+/-- The amount a v3 swap passes on (V3SwapRouter.sol, the same on each dialect): an exact input of CONTRACT_BALANCE swaps the
+router's `balance` of its input token instead (`v3SwapExactInput`, V2 :78-82, V1.2 :83-87, 2.1.x :114-117), and any other amount is
+swapped as it is. -/
 def specSwapped (exactIn : Bool) (amount balance : Nat) : Nat :=
   if exactIn && amount == specContractBalance then balance else amount
 
 /-- Whether a v3 swap of `amount` reverts when the router holds `balance`: the router casts the swapped amount with v3-core
-`SafeCast.toInt256` (exact input `amountIn.toInt256()`, V2 :90, V1.2 :95; exact output `-amountOut.toInt256()`, V2 :127, V1.2 :132),
+`SafeCast.toInt256` (exact input `amountIn.toInt256()`, V2 :90, V1.2 :95, 2.1.x :129; exact output `-amountOut.toInt256()`, V2 :127, V1.2 :132,
+2.1.x :196),
 which reverts unless `y < 2**255` (Uniswap/v3-core v1.0.0 `contracts/libraries/SafeCast.sol` :24-27), and the pool reverts on an
 amount of 0 (`UniswapV3Pool.sol` :603, `require(amountSpecified != 0, 'AS')`; the minus of an exact output keeps 0 at 0). -/
 def specV3SwapReverts (exactIn : Bool) (amount balance : Nat) : Bool :=
   !decide (specSwapped exactIn amount balance < 2 ^ 255) || specSwapped exactIn amount balance == 0
 
-/-- `successRequired` (UniversalRouter.sol :64-66) reverts on success = false unless the allow-revert flag is set. Of the commands
-Lensly reads, `dispatch` answers success = false only for BALANCE_CHECK_ERC20 (V2 :238, V1.2 :202), and in V2 for the two permits,
-which it makes as a low-level `.call` (:104, :195); V1.2 calls Permit2 directly (:91, :170), which reverts. -/
+/-- `successRequired` (UniversalRouter.sol :64-66, 2.1.x :95-97) reverts on success = false unless the allow-revert flag is set. Of
+the commands Lensly reads, `dispatch` answers success = false only for BALANCE_CHECK_ERC20 (V2 :238, V1.2 :202, 2.1.x :264), and in
+V2 and 2.1.x for the two permits, which it makes as a low-level `.call` (V2 :104, :195; 2.1.x :120, :219); V1.2 calls Permit2
+directly (:91, :170), which reverts. PAY_PORTION_FULL_PRECISION reverts on failure. -/
 def specMayFail (d : Dialect) (t : Nat) : Bool :=
-  t == 0x0e || (d == .v2 && (t == 0x03 || t == 0x0a))
+  t == 0x0e || (d != .v1_2 && (t == 0x03 || t == 0x0a))
 
-/-- Commands.sol :8-9 (both versions): FLAG_ALLOW_REVERT and COMMAND_TYPE_MASK. `execute` (UniversalRouter.sol) reads the command
-type as `command & COMMAND_TYPE_MASK` (Dispatcher.sol `dispatch`), and of the bits above it only FLAG_ALLOW_REVERT
-(`successRequired`). -/
+/-- Commands.sol :8-9: FLAG_ALLOW_REVERT and COMMAND_TYPE_MASK, 0x3f on V1.2 and V2 and 0x7f on 2.1.x. `execute` (UniversalRouter.sol)
+reads the command type as `command & COMMAND_TYPE_MASK` (Dispatcher.sol `dispatch`, 2.1.x :57), and of the bits above it only
+FLAG_ALLOW_REVERT (`successRequired`). -/
 def specFlag : Nat := 0x80
-def specMask : Nat := 0x3f
+def specMask : Dialect → Nat
+  | .v2_1 => 0x7f
+  | _ => 0x3f
 
-/-- The approved deployments on Ethereum (chain 1) and the source each runs (FS-660 Trusted Base). -/
+/-- The approved deployments on Ethereum (chain 1) and the source each runs (FS-660 Trusted Base): 2.1.1 and 2.1.2 as
+`deploy-addresses/mainnet.json` of Uniswap/universal-router records them (`UniversalRouterV2_1_1`, cb222d35, #478;
+`UniversalRouterV2_1_2`, 64027f33, #516). -/
 def specDeployments : List ((Nat × String) × Dialect) :=
-  [((1, "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad"), .v1_2), ((1, "0x66a9893cc07d91d95644aedd05d03f95e1dba8af"), .v2)]
+  [((1, "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad"), .v1_2), ((1, "0x66a9893cc07d91d95644aedd05d03f95e1dba8af"), .v2),
+   ((1, "0x4c82d1fbfe28c977cbb58d8c7ff8fcf9f70a2cca"), .v2_1), ((1, "0x23617e59a5925b2a4bf75d73ff6711cd0b29de85"), .v2_1)]
 
 /-! ## The describer: UniversalRouterSteps.kt -/
 
@@ -320,6 +388,8 @@ def batchItemEffect : Effect :=
 def sweepEffect : Effect := ⟨"UniversalRouterSweep", [("command", sv), ("token", sv), ("recipient", sv), ("minimum", sv)], false⟩
 def transferEffect : Effect := ⟨"UniversalRouterTransfer", [("command", sv), ("token", sv), ("recipient", sv), ("value", sv)], false⟩
 def payPortionEffect : Effect := ⟨"UniversalRouterPayPortion", [("command", sv), ("token", sv), ("recipient", sv), ("bips", sv)], false⟩
+def payPortionFullEffect : Effect :=
+  ⟨"UniversalRouterPayPortionFullPrecision", [("command", sv), ("token", sv), ("recipient", sv), ("portion", sv)], false⟩
 def wrapEthEffect : Effect := ⟨"UniversalRouterWrapEth", [("command", sv), ("recipient", sv), ("amount", sv)], false⟩
 def unwrapWethEffect : Effect := ⟨"UniversalRouterUnwrapWeth", [("command", sv), ("recipient", sv), ("minimum", sv)], false⟩
 
@@ -349,6 +419,20 @@ def tokenRecipientAmount : List (String × String) := [("token", "address"), ("r
 def tokenRecipientMinimum : List (String × String) := [("token", "address"), ("recipient", "address"), ("amountMin", "uint160")]
 def recipientAmount : List (String × String) := [("recipient", "address"), ("amount", "uint256")]
 def balanceCheckLayout : List (String × String) := [("owner", "address"), ("token", "address"), ("minBalance", "uint256")]
+def minHopPrices : List (String × String) := [("minHopPriceX36", "uint256[]")]
+
+/-- The deployment whose swaps read `MIN_HOP_PRICES` as a sixth argument (`swapLayout`, `hopPrices`: `Dialect.V2_1`). -/
+def hopPricesDialect : Dialect := .v2_1
+
+/-- `swapLayout(dialect, layout)`: the layout, with `MIN_HOP_PRICES` after it on `hopPricesDialect`. -/
+def swapLayout (d : Dialect) (l : List (String × String)) : List (String × String) :=
+  if d = hopPricesDialect then l ++ minHopPrices else l
+
+/-- The index into the decoded values that `hopPrices` reads the prices from (`values[5]`). -/
+def hopPricesIndex : Nat := 5
+
+def hopUses (d : Dialect) : List (String × Src) :=
+  if d = hopPricesDialect then [("hop prices refused unless empty", .value [.at hopPricesIndex])] else []
 
 /-- The constructor arguments of each helper that builds a `RouterEffect`. -/
 def v3SwapArgs : List Arg := [.part, .values 3, .values 0, .values 1, .values 2, .exactIn, .values 4]
@@ -357,6 +441,7 @@ def permit2TransferArgs : List Arg := [.part, .values 0, .values 1, .values 2]
 def sweepArgs : List Arg := [.part, .values 0, .values 1, .values 2]
 def transferArgs : List Arg := [.part, .values 0, .values 1, .values 2]
 def payPortionArgs : List Arg := [.part, .values 0, .values 1, .values 2]
+def payPortionFullArgs : List Arg := [.part, .values 0, .values 1, .values 2]
 
 /-- The deployment on which `payPortion` also refuses a portion of 0 bips (`dialect == Dialect.V1_2`). -/
 def zeroBipsDialect : Dialect := .v1_2
@@ -364,6 +449,7 @@ def zeroBipsDialect : Dialect := .v1_2
 def Dialect.kotlin : Dialect → String
   | .v1_2 => "V1_2"
   | .v2 => "V2"
+  | .v2_1 => "V2_1"
 def wrapEthArgs : List Arg := [.part, .values 0, .values 1]
 def unwrapWethArgs : List Arg := [.part, .values 0, .values 1]
 def batchItemArgs : List Arg := [.part, .detail 0, .detail 1, .detail 2, .detail 3]
@@ -407,6 +493,7 @@ inductive Helper where
   | sweep
   | transfer
   | payPortion
+  | payPortionFull
   | permitSingle
   | wrapEth
   | unwrapWeth
@@ -415,13 +502,14 @@ inductive Helper where
   | v4
 
 def Helper.call : Helper → String
-  | .v3Swap b => s!"v3Swap(part, input, call, exactIn = {b})"
-  | .v2Swap b => s!"v2Swap(part, input, call, exactIn = {b})"
+  | .v3Swap b => s!"v3Swap(dialect, part, input, call, exactIn = {b})"
+  | .v2Swap b => s!"v2Swap(dialect, part, input, call, exactIn = {b})"
   | .permit2Transfer => "permit2Transfer(part, input, call)"
   | .permitBatch => "permitBatch(part, input, call)"
   | .sweep => "sweep(part, input, call)"
   | .transfer => "transfer(part, input, call)"
   | .payPortion => "payPortion(dialect, part, input, call)"
+  | .payPortionFull => "payPortionFullPrecision(part, input, call)"
   | .permitSingle => "permitSingle(part, input, call)"
   | .wrapEth => "wrapEth(part, input, call)"
   | .unwrapWeth => "unwrapWeth(part, input, call)"
@@ -429,16 +517,17 @@ def Helper.call : Helper → String
   | .balanceCheck => "balanceCheck(part, input, call)"
   | .v4 => "V4SwapSteps.describe(part, input, call)"
 
-/-- What each helper decodes and builds. -/
-def Helper.model : Helper → Model
-  | .v3Swap b => ⟨if b then v3ExactIn else v3ExactOut, v3SwapEffect.name, ctorUses v3SwapEffect v3SwapArgs b⟩
-  | .v2Swap b => ⟨if b then v2ExactIn else v2ExactOut, v2SwapEffect.name, ctorUses v2SwapEffect v2SwapArgs b⟩
+/-- What each helper decodes and builds on deployment `d`. -/
+def Helper.model (d : Dialect) : Helper → Model
+  | .v3Swap b => ⟨swapLayout d (if b then v3ExactIn else v3ExactOut), v3SwapEffect.name, ctorUses v3SwapEffect v3SwapArgs b ++ hopUses d⟩
+  | .v2Swap b => ⟨swapLayout d (if b then v2ExactIn else v2ExactOut), v2SwapEffect.name, ctorUses v2SwapEffect v2SwapArgs b ++ hopUses d⟩
   | .permit2Transfer => ⟨permit2TransferLayout, permit2TransferEffect.name, ctorUses permit2TransferEffect permit2TransferArgs false⟩
   | .permitBatch => ⟨permit2BatchLayout, "permitLine",
       permitUses batchPermit [.at 0, .at batchPermit.details, .each] ++ [("no details default", .value [.at 0])]⟩
   | .sweep => ⟨tokenRecipientMinimum, sweepEffect.name, ctorUses sweepEffect sweepArgs false⟩
   | .transfer => ⟨tokenRecipientAmount, transferEffect.name, ctorUses transferEffect transferArgs false⟩
   | .payPortion => ⟨tokenRecipientAmount, payPortionEffect.name, ctorUses payPortionEffect payPortionArgs false⟩
+  | .payPortionFull => ⟨tokenRecipientAmount, payPortionFullEffect.name, ctorUses payPortionFullEffect payPortionFullArgs false⟩
   | .permitSingle => ⟨permit2SingleLayout, "permitLine", permitUses singlePermit [.at 0, .at singlePermit.details]⟩
   | .wrapEth => ⟨recipientAmount, wrapEthEffect.name, ctorUses wrapEthEffect wrapEthArgs false⟩
   | .unwrapWeth => ⟨recipientAmount, unwrapWethEffect.name, ctorUses unwrapWethEffect unwrapWethArgs false⟩
@@ -449,32 +538,45 @@ def Helper.model : Helper → Model
 /-- The arms of `decode`, in order. -/
 def arms : List (Nat × Helper) :=
   [(0x00, .v3Swap true), (0x01, .v3Swap false), (0x02, .permit2Transfer), (0x03, .permitBatch), (0x04, .sweep), (0x05, .transfer),
-   (0x06, .payPortion), (0x08, .v2Swap true), (0x09, .v2Swap false), (0x0a, .permitSingle), (0x0b, .wrapEth), (0x0c, .unwrapWeth),
+   (0x06, .payPortion), (0x07, .payPortionFull), (0x08, .v2Swap true), (0x09, .v2Swap false), (0x0a, .permitSingle), (0x0b, .wrapEth), (0x0c, .unwrapWeth),
    (0x0d, .permit2TransferBatch), (0x0e, .balanceCheck), (0x10, .v4)]
 
 /-- `stepOf`'s `known`: the command types it decodes, and the rest it shows as an unknown command. -/
 def known (d : Dialect) (t : Nat) : Bool :=
-  (0x00 ≤ t && t ≤ 0x06) || (0x08 ≤ t && t ≤ 0x0e) || (d == .v2 && t == 0x10)
+  (0x00 ≤ t && t ≤ 0x06) || (0x08 ≤ t && t ≤ 0x0e) || (d == .v2 && t == 0x10) || (d == .v2_1 && t == 0x07)
 
 /-- The describer, command by command: none for a command it shows as unknown. -/
 def model (d : Dialect) (t : Nat) : Option Model :=
-  if known d t then (arms.lookup t).map Helper.model else none
+  if known d t then (arms.lookup t).map (Helper.model d) else none
 
 /-- `failsWithoutRevert`: the commands whose step gets the allow-revert note when the flag is set. -/
 def mayFail (d : Dialect) : Nat → Bool
   | 0x0e => true
-  | 0x03 | 0x0a => d == .v2
+  | 0x03 | 0x0a => d != .v1_2
   | _ => false
 
-def commandMask : Nat := 0x3f
+/-- `Dialect.mask`: the mask each deployment's commands are read with. -/
+def commandMask : Dialect → Nat
+  | .v1_2 => 0x3f
+  | .v2 => 0x3f
+  | .v2_1 => 0x7f
 def allowRevertFlag : Nat := 0x80
 
 def deployments : List ((Nat × String) × Dialect) :=
-  [((1, "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad"), .v1_2), ((1, "0x66a9893cc07d91d95644aedd05d03f95e1dba8af"), .v2)]
+  [((1, "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad"), .v1_2), ((1, "0x66a9893cc07d91d95644aedd05d03f95e1dba8af"), .v2),
+   ((1, "0x4c82d1fbfe28c977cbb58d8c7ff8fcf9f70a2cca"), .v2_1), ((1, "0x23617e59a5925b2a4bf75d73ff6711cd0b29de85"), .v2_1)]
 
 /-- The bounds the describer refuses above (`reverts`): `MAX_UINT160`, 2^`permit2Bits` - 1, and `BPS_DENOMINATOR`. -/
 def permit2Bits : Nat := 160
 def bps : Nat := 10000
+
+/-- `PORTION_WHOLE`, `BigInteger.TEN.pow(portionDigits)`, which `payPortionFullPrecision` refuses above. -/
+def portionDigits : Nat := 18
+def portionWhole : Nat := 10 ^ portionDigits
+
+/-- The bytes of a v3 path that `hopPrices` checks the prices against: the first token, and each hop after it. -/
+def v3TokenBytes : Nat := 20
+def v3HopBytes : Nat := 23
 
 /-- The index into the decoded values of the argument that fills field `f` of effect `e`, built from `args`. -/
 def valueIndex (e : Effect) (args : List Arg) (f : String) : Option Nat :=
@@ -486,6 +588,9 @@ def valueIndex (e : Effect) (args : List Arg) (f : String) : Option Nat :=
 def v2PayerIndex : Option Nat := valueIndex v2SwapEffect v2SwapArgs "payerIsUser"
 def v2AmountIndex : Option Nat := valueIndex v2SwapEffect v2SwapArgs "amount"
 def portionIndex : Option Nat := valueIndex payPortionEffect payPortionArgs "bips"
+def fullPortionIndex : Option Nat := valueIndex payPortionFullEffect payPortionFullArgs "portion"
+/-- The v3 swap's mismatch reads the path's bytes at the index of the effect's path. -/
+def v3PathIndex : Option Nat := valueIndex v3SwapEffect v3SwapArgs "path"
 
 /-- `payPortion`'s two guards on its bips: above `BPS_DENOMINATOR`, or 0 on `zeroBipsDialect`. -/
 def portionRefused (d : Dialect) (bips : Nat) : Bool := decide (bips > bps) || (d == zeroBipsDialect && bips == 0)
@@ -501,11 +606,25 @@ def v3AmountIndex : Option Nat := valueIndex v3SwapEffect v3SwapArgs "amount"
 def v3Refused (exactIn : Bool) (amount : Nat) : Bool :=
   amount == 0 || (decide (amount ≥ 2 ^ int256Bits) && !(exactIn && amount == 2 ^ contractBalanceBits))
 
+/-- `payPortionFullPrecision`'s guard on its portion. -/
+def fullPortionRefused (portion : Nat) : Bool := decide (portion > portionWhole)
+
+/-- `hopPrices(dialect, part, values) { prices -> mismatches(prices) }`: read on any other deployment and for no prices, refused with the
+router's reason when the prices do not fit the route, and unread otherwise. -/
+def hopPrices (d : Dialect) (mismatches : Nat → Bool) (prices : Nat) : HopOutcome :=
+  if d != hopPricesDialect then .read else if prices == 0 then .read else if mismatches prices then .reverts else .unread
+
+/-- The two `mismatches` the swaps pass: the v3 path's byte count, and the v2 path's token count. -/
+def v3Mismatches (pathBytes prices : Nat) : Bool := pathBytes != prices * v3HopBytes + v3TokenBytes
+def v2Mismatches (pathTokens prices : Nat) : Bool := prices != pathTokens - 1
+
 /-! ## The theorems -/
 
-/-- The choice the describer makes for command type `t` on deployment `d` is the router's. -/
+set_option maxRecDepth 8192 in
+/-- The choice the describer makes for command type `t` on deployment `d` is the router's, for every type the widest mask reaches
+(`the_command_byte_is_read_as_the_router_reads_it`). -/
 theorem every_command_chooses_the_routers_effect :
-    ∀ d : Dialect, ∀ t, t < 64 → agree (model d t) (spec d t) = true := by
+    ∀ d : Dialect, ∀ t, t < 128 → agree (model d t) (spec d t) = true := by
   intro d; cases d <;> decide
 
 /-- PAY_PORTION is refused exactly when the router reverts on its bips, for every bips value on each deployment. -/
@@ -552,11 +671,28 @@ theorem the_v3_swap_is_refused_where_the_router_always_reverts :
       simp only [specV3SwapReverts, hs] at this
       exact this
 
+/-- PAY_PORTION_FULL_PRECISION is refused exactly when the router reverts on its portion, for every portion. -/
+theorem the_full_portion_is_refused_where_the_router_reverts : ∀ portion, fullPortionRefused portion = decide (portion > specPortionWhole) := by
+  intro portion
+  simp [fullPortionRefused, portionWhole, portionDigits, specPortionWhole]
+
+/-- A swap's minimum prices per hop are read, refused or left unread as `specHopOutcome` says, for every deployment, price count and
+v3 path length or v2 path token count. -/
+theorem the_hop_prices_are_refused_where_the_router_reverts :
+    ∀ d len prices, hopPrices d (v3Mismatches len) prices = specHopOutcome d (specV3HopReverts len) prices ∧
+      hopPrices d (v2Mismatches len) prices = specHopOutcome d (specV2HopReverts len) prices := by
+  intro d len prices
+  cases d <;> by_cases h : prices = 0 <;>
+    simp [hopPrices, specHopOutcome, hopPricesDialect, v3Mismatches, v2Mismatches, specV3HopReverts, specV2HopReverts, v3HopBytes,
+      v3TokenBytes, h]
+
 /-- The describer refuses at the router's bounds, and each guard reads the value the router checks: by the router's names for the
 layout, the v2 exact input's payer flag is `payerIsUser` and its amount `amountIn`, PAY_PORTION's bips are `bips`, which it
 refuses exactly where the router reverts on each deployment (`the_portion_is_refused_where_the_router_reverts`), and a v3 swap's
 amount is `amountIn` or `amountOut`, which it refuses exactly where the router reverts whatever it holds
-(`the_v3_swap_is_refused_where_the_router_always_reverts`). -/
+(`the_v3_swap_is_refused_where_the_router_always_reverts`), PAY_PORTION_FULL_PRECISION's portion is `portion`, which it refuses
+exactly above the router's 10^18, and a 2.1.x v3 swap's path is `path`, whose minimum prices per hop it reads, refuses or leaves
+unread as the router's checks say (`the_hop_prices_are_refused_where_the_router_reverts`). -/
 theorem the_refusals_are_the_routers_reverts :
     permit2Bits = specPermit2Bits ∧ bps = specBps ∧
       (v2PayerIndex.map fun i => Src.name ((spec .v2 0x08).map (·.params) |>.getD []) (.value [.at i])) = some "payerIsUser" ∧
@@ -566,19 +702,26 @@ theorem the_refusals_are_the_routers_reverts :
       (∀ d : Dialect, (v3AmountIndex.map fun i => Src.name ((spec d 0x00).map (·.params) |>.getD []) (.value [.at i])) = some "amountIn" ∧
         (v3AmountIndex.map fun i => Src.name ((spec d 0x01).map (·.params) |>.getD []) (.value [.at i])) = some "amountOut") ∧
       (∀ exactIn amount,
-        v3Refused exactIn amount = true ↔ ∀ balance, balance < 2 ^ 256 → specV3SwapReverts exactIn amount balance = true) :=
+        v3Refused exactIn amount = true ↔ ∀ balance, balance < 2 ^ 256 → specV3SwapReverts exactIn amount balance = true) ∧
+      (fullPortionIndex.map fun i => Src.name ((spec .v2_1 0x07).map (·.params) |>.getD []) (.value [.at i])) = some "portion" ∧
+      (∀ portion, fullPortionRefused portion = decide (portion > specPortionWhole)) ∧
+      (v3PathIndex.map fun i => Src.name ((spec .v2_1 0x00).map (·.params) |>.getD []) (.value [.at i])) = some "path" ∧
+      (∀ d len prices, hopPrices d (v3Mismatches len) prices = specHopOutcome d (specV3HopReverts len) prices ∧
+        hopPrices d (v2Mismatches len) prices = specHopOutcome d (specV2HopReverts len) prices) :=
   ⟨by decide, by decide, by decide, by decide, by decide, the_portion_is_refused_where_the_router_reverts,
-   by intro d; cases d <;> decide, the_v3_swap_is_refused_where_the_router_always_reverts⟩
+   by intro d; cases d <;> decide, the_v3_swap_is_refused_where_the_router_always_reverts, by decide,
+   the_full_portion_is_refused_where_the_router_reverts, by decide, the_hop_prices_are_refused_where_the_router_reverts⟩
 
-theorem the_allow_revert_note_is_the_routers : ∀ d : Dialect, ∀ t, t < 64 → mayFail d t = specMayFail d t := by
+set_option maxRecDepth 8192 in
+theorem the_allow_revert_note_is_the_routers : ∀ d : Dialect, ∀ t, t < 128 → mayFail d t = specMayFail d t := by
   intro d; cases d <;> decide
 
 /-- The describer shows the command type, masked as the router masks it, and leaves the bits above it unshown with an exemption
 (`commandType`): of those bits the router reads only the allow-revert flag, which lies among them and which the note shows where it
 lets the batch run on. -/
 theorem the_command_byte_is_read_as_the_router_reads_it :
-    commandMask = specMask ∧ allowRevertFlag = specFlag ∧ allowRevertFlag &&& commandMask = 0 := by
-  decide
+    ∀ d : Dialect, commandMask d = specMask d ∧ allowRevertFlag = specFlag ∧ allowRevertFlag &&& commandMask d = 0 ∧ commandMask d < 128 := by
+  intro d; cases d <;> decide
 
 theorem the_deployments_are_the_approved_ones : deployments = specDeployments := rfl
 
@@ -718,43 +861,72 @@ def decodeText : String :=
   "        else -> null\n    }"
 
 def knownText : String :=
-  "        val known = type in 0x00..0x06 || type in 0x08..0x0e || (dialect == Dialect.V2 && type == 0x10)"
+  "        val known = type in 0x00..0x06 || type in 0x08..0x0e || (dialect == Dialect.V2 && type == 0x10) || (dialect == Dialect.V2_1 && type == 0x07)"
+
+/-- `Dialect`, each deployment with the mask its commands are read with. -/
+def dialectText : String :=
+  "    private enum class Dialect(val mask: Int) { " ++
+    ", ".intercalate ([Dialect.v1_2, .v2, .v2_1].map fun d => s!"{d.kotlin}({hex2 (commandMask d)})") ++ " }"
 
 /-- `commandType`: the command byte itself when it has no bit above the mask, else its masked type, split from the flags, which
 it exempts. -/
 def commandTypeText : String :=
-  "    private fun commandType(part: StepValue): StepValue {\n" ++
-  "        if (part.peekWord().toInt() and COMMAND_MASK.inv() == 0) return part\n" ++
-  "        val (type, flags) = part.split(BigInteger.valueOf(COMMAND_MASK.toLong()))\n" ++
+  "    private fun commandType(part: StepValue, mask: Int): StepValue {\n" ++
+  "        if (part.peekWord().toInt() and mask.inv() == 0) return part\n" ++
+  "        val (type, flags) = part.split(BigInteger.valueOf(mask.toLong()))\n" ++
   "        flags.exempt(COMMAND_FLAGS_EXEMPTION)\n" ++
   "        return type\n    }"
 
 def mayFailText : String :=
   "    private fun failsWithoutRevert(dialect: Dialect, type: Int): Boolean = when (type) {\n" ++
-  "        0x0e -> true\n        0x03, 0x0a -> dialect == Dialect.V2\n        else -> false\n    }"
+  "        0x0e -> true\n        0x03, 0x0a -> dialect != Dialect.V1_2\n        else -> false\n    }"
 
 def idx (a : Arg) : String := a.kotlin
 
 def v3SwapText : String :=
-  "    private fun v3Swap(part: StepValue, input: StepValue, call: StepCall, exactIn: Boolean): Step? {\n" ++
-  "        val values = input.arguments(if (exactIn) V3_EXACT_IN else V3_EXACT_OUT) ?: return null\n" ++
+  "    private fun v3Swap(dialect: Dialect, part: StepValue, input: StepValue, call: StepCall, exactIn: Boolean): Step? {\n" ++
+  "        val values = input.arguments(swapLayout(dialect, if (exactIn) V3_EXACT_IN else V3_EXACT_OUT)) ?: return null\n" ++
   s!"        if (v3Route({idx (v3SwapArgs.getD 1 .part)}.peekBytes()) == null) return null\n" ++
   "        // The pool reverts on an amount of 0, and the router's cast to int256 on 2^255 or more, but for an exact input of CONTRACT_BALANCE, which it swaps as its balance.\n" ++
   s!"        if (values[{v3AmountIndex.getD 99}].peekWord().signum() == 0) return reverts(part, \"swaps an amount of 0\")\n" ++
   s!"        if (values[{v3AmountIndex.getD 99}].peekWord() >= INT256_LIMIT && !(exactIn && values[{v3AmountIndex.getD 99}].peekWord() == CONTRACT_BALANCE)) " ++
   "return reverts(part, \"swaps more than a Uniswap v3 pool can take\")\n" ++
+  "        // The router reverts unless the path is a 20-byte token and 23 bytes per hop (V3SwapRouter.sol :109-112, :179-182).\n" ++
+  s!"        hopPrices(dialect, part, values) \{ prices -> values[{v3PathIndex.getD 99}].peekBytes().size != prices * {v3HopBytes} + {v3TokenBytes} }?.let \{ return it }\n" ++
   s!"        return {ctorText v3SwapEffect v3SwapArgs}\n    }"
 
 def v2SwapText : String :=
   let pathIndex := match v2SwapArgs.getD 1 .part with | .items i => i | _ => 99
-  "    private fun v2Swap(part: StepValue, input: StepValue, call: StepCall, exactIn: Boolean): Step? {\n" ++
-  "        val values = input.arguments(if (exactIn) V2_EXACT_IN else V2_EXACT_OUT) ?: return null\n" ++
+  "    private fun v2Swap(dialect: Dialect, part: StepValue, input: StepValue, call: StepCall, exactIn: Boolean): Step? {\n" ++
+  "        val values = input.arguments(swapLayout(dialect, if (exactIn) V2_EXACT_IN else V2_EXACT_OUT)) ?: return null\n" ++
   s!"        val path = values[{pathIndex}].items()\n" ++
   "        if (path.size < 2) return null\n" ++
   "        // An exact input paid by the signer goes through Permit2, which moves at most a uint160: a larger amount, CONTRACT_BALANCE among them, reverts.\n" ++
   s!"        if (exactIn && values[{v2PayerIndex.getD 99}].peekBool() && values[{v2AmountIndex.getD 99}].peekWord() > MAX_UINT160) " ++
   "return reverts(part, \"takes more from ${call.callerName} than Permit2 can move\")\n" ++
+  "        // The router reverts unless there is one price per hop, a hop between each two tokens of the path (V2SwapRouter.sol :76-78, :113-115).\n" ++
+  "        hopPrices(dialect, part, values) { prices -> prices != path.size - 1 }?.let { return it }\n" ++
   s!"        return {ctorText v2SwapEffect v2SwapArgs}\n    }"
+
+def swapLayoutText : String :=
+  "    private fun swapLayout(dialect: Dialect, layout: List<WhitelistParam>): List<WhitelistParam> =\n" ++
+  s!"        if (dialect == Dialect.{hopPricesDialect.kotlin}) layout + MIN_HOP_PRICES else layout"
+
+def hopPricesText : String :=
+  "    private fun hopPrices(dialect: Dialect, part: StepValue, values: List<StepValue>, mismatches: (Int) -> Boolean): Step.Unread? {\n" ++
+  s!"        if (dialect != Dialect.{hopPricesDialect.kotlin}) return null\n" ++
+  s!"        val prices = values[{hopPricesIndex}].items().size\n" ++
+  "        return when {\n" ++
+  "            prices == 0 -> null\n" ++
+  "            mismatches(prices) -> reverts(part, \"sets a minimum price for $prices hops, which is not one for each hop of its route\")\n" ++
+  "            else -> Step.Unread(listOf(\"Command ${hexOf(part.peekWord().toInt())} sets a minimum price for each hop, which Lensly does not show yet. Its raw input is under Details.\"))\n" ++
+  "        }\n    }"
+
+def payPortionFullText : String :=
+  "    private fun payPortionFullPrecision(part: StepValue, input: StepValue, call: StepCall): Step? {\n" ++
+  "        val values = input.arguments(TOKEN_RECIPIENT_AMOUNT) ?: return null\n" ++
+  s!"        if (values[{fullPortionIndex.getD 99}].peekWord() > PORTION_WHOLE) return reverts(part, \"pays more than 100% of the router's balance\")\n" ++
+  s!"        return {ctorText payPortionFullEffect payPortionFullArgs}\n    }"
 
 def payPortionText : String :=
   "    private fun payPortion(dialect: Dialect, part: StepValue, input: StepValue, call: StepCall): Step? {\n" ++
@@ -854,14 +1026,14 @@ def batchHead : String := "    private fun permit2TransferBatch(part: StepValue,
 /-- Each file, the declaration each piece must lie in (`none`: the piece's own first line), and the Kotlin rendered from the model
 that it must contain. -/
 def transcribed : List (String × Option String × String) :=
-  [(kt, none, s!"    private const val COMMAND_MASK = {hex2 commandMask}"),
+  [(kt, none, dialectText),
    (kt, none, s!"    private const val ALLOW_REVERT_FLAG = {hex2 allowRevertFlag}"),
    (kt, some "    private val DEPLOYMENTS: Map<Pair<Long, String>, Dialect> = mapOf(", deploymentsText),
    (kt, some describeHead, "        call.exempt(2, DEADLINE_EXEMPTION)\n        val commands = call.arg(0)\n        val inputs = call.items(1)"),
    (kt, some describeHead,
-     "            val command = parts[index].peekWord().toInt()\n            val type = commandType(parts[index])\n" ++
-     "            val step = stepOf(dialect, command and COMMAND_MASK, type, input, call)\n" ++
-     "            if (command and ALLOW_REVERT_FLAG != 0 && failsWithoutRevert(dialect, command and COMMAND_MASK)) noted(step) else step"),
+     "            val command = parts[index].peekWord().toInt()\n            val type = commandType(parts[index], dialect.mask)\n" ++
+     "            val step = stepOf(dialect, command and dialect.mask, type, input, call)\n" ++
+     "            if (command and ALLOW_REVERT_FLAG != 0 && failsWithoutRevert(dialect, command and dialect.mask)) noted(step) else step"),
    (kt, none, commandTypeText),
    (kt, none, mayFailText), (kt, some stepOfHead, knownText), (kt, none, decodeText),
    (kt, none, layoutText3 "V3_EXACT_IN" v3ExactIn), (kt, none, layoutText3 "V3_EXACT_OUT" v3ExactOut),
@@ -875,7 +1047,9 @@ def transcribed : List (String × Option String × String) :=
    (kt, none, s!"    private val INT256_LIMIT: BigInteger = BigInteger.ONE.shiftLeft({int256Bits})"),
    (effects, none, s!"internal val CONTRACT_BALANCE: BigInteger = BigInteger.ONE.shiftLeft({contractBalanceBits})"),
    (effects, none, s!"internal val BPS_DENOMINATOR: BigInteger = BigInteger.valueOf({bps / 1000}_{pad3 (bps % 1000)})"),
-   (kt, none, layoutText "BALANCE_CHECK" balanceCheckLayout),
+   (kt, none, layoutText "BALANCE_CHECK" balanceCheckLayout), (kt, none, layoutText "MIN_HOP_PRICES" minHopPrices),
+   (kt, none, swapLayoutText), (kt, none, hopPricesText), (kt, none, payPortionFullText),
+   (effects, none, s!"internal val PORTION_WHOLE: BigInteger = BigInteger.TEN.pow({portionDigits})"),
    (kt, none, v3SwapText), (kt, none, v2SwapText),
    (kt, none, simpleText "permit2Transfer" "PERMIT2_TRANSFER" permit2TransferEffect permit2TransferArgs),
    (kt, none, simpleText "sweep" "TOKEN_RECIPIENT_MINIMUM" sweepEffect sweepArgs),
@@ -886,7 +1060,7 @@ def transcribed : List (String × Option String × String) :=
    (kt, none, permitBatchText), (kt, none, permitSingleText), (kt, none, permitLineText),
    (kt, some batchHead, permit2TransferBatchHead), (kt, some batchHead, permit2TransferBatchText), (kt, none, balanceCheckText)] ++
   [v3SwapEffect, v2SwapEffect, permit2TransferEffect, batchItemEffect, sweepEffect, transferEffect, payPortionEffect,
-   wrapEthEffect, unwrapWethEffect].map fun e => (effects, none, effectHeader e)
+   payPortionFullEffect, wrapEthEffect, unwrapWethEffect].map fun e => (effects, none, effectHeader e)
 
 /- Fails the check unless each Kotlin piece rendered from the model above occurs exactly once outside comments, inside the
 declaration it transcribes (`pinCheck`): a change to any of it must change the model here, and then the theorems must still go

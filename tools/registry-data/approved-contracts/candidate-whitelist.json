@@ -46,6 +46,50 @@
     },
     {
       "chainId": 1,
+      "contract": "0x4c82d1fbfe28c977cbb58d8c7ff8fcf9f70a2cca",
+      "selector": "0x3593564c",
+      "signature": "execute(bytes,bytes[],uint256)",
+      "meaning": "Uniswap Universal Router: run a batch of swap and transfer commands in one call. The commands and inputs are shown as raw bytes, not decoded.",
+      "params": [
+        {
+          "name": "commands",
+          "type": "bytes"
+        },
+        {
+          "name": "inputs",
+          "type": "bytes[]"
+        },
+        {
+          "name": "deadline",
+          "type": "uint256"
+        }
+      ],
+      "upgradeable": false
+    },
+    {
+      "chainId": 1,
+      "contract": "0x23617e59a5925b2a4bf75d73ff6711cd0b29de85",
+      "selector": "0x3593564c",
+      "signature": "execute(bytes,bytes[],uint256)",
+      "meaning": "Uniswap Universal Router: run a batch of swap and transfer commands in one call. The commands and inputs are shown as raw bytes, not decoded.",
+      "params": [
+        {
+          "name": "commands",
+          "type": "bytes"
+        },
+        {
+          "name": "inputs",
+          "type": "bytes[]"
+        },
+        {
+          "name": "deadline",
+          "type": "uint256"
+        }
+      ],
+      "upgradeable": false
+    },
+    {
+      "chainId": 1,
       "contract": "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45",
       "selector": "0x04e45aaf",
       "signature": "exactInputSingle((address,address,uint24,address,uint256,uint256,uint160))",
