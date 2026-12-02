@@ -208,6 +208,5 @@ Proved, except the router command-to-effect table, which stays TRUSTED until the
 These open issues name parts of #660 that the Status above does not yet cover:
 
 - #2139: the router command-to-effect table (`StepCall.apply` over `RouterEffect`) is TRUSTED as a model of the Uniswap contracts, so property 3 holds for the island's rule and the COMPILED wiring, not for that table.
-- #2359: the selectors of the Compound V3 bulker calls are taken as given in `BulkerSteps.lean`; `SwapRouterSteps.lean` proves its selectors from their signatures, the bulker's are not yet.
 - #2368: for a v3 exact input the router pays, `StepCall.apply` counts the whole amount (or all the router holds, for CONTRACT_BALANCE) as spent, though the pool may take less and leave the rest in the router, where no leftover warning names it.
 - #2319 (FS-655), which blocks #2139: the vault-edge build check skips resolvable configurations.

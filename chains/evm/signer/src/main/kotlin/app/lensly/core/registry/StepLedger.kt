@@ -290,7 +290,7 @@ internal class Exemption(val name: String, val reason: String) {
  * [StepValue.unshownAsDefault] refuses any value that does not, so any other value must be shown.
  */
 internal enum class Default(val text: String) {
-    /** A SwapRouter02 single-pool swap's sqrtPriceLimitX96 of 0: the pool swaps the whole amount with no price limit. */
+    /** A SwapRouter02 single-pool swap's sqrtPriceLimitX96 of 0 lets the pool go to its widest price, so it may swap less than the full amount. */
     PRICE_LIMIT_ZERO("Price limit not shown. It is 0, no limit.") {
         override fun holds(call: StepCall, value: StepValue): Boolean = value.peekWord().signum() == 0
     },
