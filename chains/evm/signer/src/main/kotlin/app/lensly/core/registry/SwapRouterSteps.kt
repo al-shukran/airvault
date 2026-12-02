@@ -20,7 +20,8 @@ import java.math.BigInteger
  * recipient that pays the signer.
  *
  * A multicall reverts the whole batch when one of its calls fails. A multicall inside a multicall is not read, since no real transaction has
- * one. A call Lensly cannot read is shown as raw input and warns, and the owner ticks its check before signing (#2425). The recipient flags
+ * one. A call Lensly cannot read is shown as raw input and warns, and the owner ticks its check before signing (#2425); so is a swap whose
+ * route names the zero address, which always reverts, with that reason ([ZERO_ADDRESS_POOL]). The recipient flags
  * are read as in V3SwapRouter.sol: address(1) is the signer, and address(2) is the router. A swap that leaves its output in the router, with
  * no unwrapWETH9, sweepToken or refundETH to take it out, is flagged: the next caller can take it.
  */
@@ -37,6 +38,13 @@ internal object SwapRouterSteps {
     private const val PATH = "(bytes,address,uint256,uint256)"
     private val MAX_FEE_BIPS: BigInteger = BigInteger.valueOf(100)
     private val DEADLINE_EXEMPTION = Exemption("Router deadline", "The router checks it before it runs the calls.")
+
+    /**
+     * Why a swap whose route names the zero address is shown as raw input: no Uniswap v3 pool holds it, as the factory requires a pool's
+     * lower token to be another address, so the router's call to that pool, which has no code, reverts (#2469).
+     */
+    private const val ZERO_ADDRESS_POOL =
+        "SwapRouter02 cannot swap through a pool with the zero address, which cannot exist, so this call would revert. Its raw input is under Details."
 
     /** The fee of a call that has one, or null when its bips are outside 1 to 100, which the router reverts. */
     private fun fee(bips: StepValue, recipient: StepValue): RouterFee? =
@@ -126,8 +134,17 @@ internal object SwapRouterSteps {
         // A multicall inside a multicall has no real transaction behind it, so it is shown as raw input.
         if (selector == MULTICALL || selector == MULTICALL_DEADLINE) return unreadable(selector, item)
         val known = CALLS[selector] ?: return unknown(selector, item)
-        return call.ledger.nested { item.call(known.layout)?.let { inner -> known.describe(call.inner(inner), inner.selector) } }
-            ?: unreadable(selector, item)
+        // A call the router would revert on is a [Step.Unread] of the reason, and it is shown as raw input with that reason as its warning.
+        var refusal: Step.Unread? = null
+        return call.ledger.nested {
+            when (val read = item.call(known.layout)?.let { inner -> known.describe(call.inner(inner), inner.selector) }) {
+                is Step.Unread -> {
+                    refusal = read
+                    null
+                }
+                else -> read
+            }
+        } ?: unreadable(selector, item, refusal)
     }
 
     /** The line of a call Lensly does not know, which shows [item] raw. [selector] is its first 4 bytes, as the raw input shows them too. */
@@ -138,11 +155,14 @@ internal object SwapRouterSteps {
         unreadCommand("router call $selector")
     }
 
-    /** The line of a call Lensly knows but cannot read, which shows [item] raw. [selector] is its first 4 bytes, or 0x when it has none. */
-    private fun unreadable(selector: String, item: StepValue): Step = line {
+    /**
+     * The line of a call Lensly knows but cannot read, which shows [item] raw. [selector] is its first 4 bytes, or 0x when it has none. A
+     * call its describer refuses because the router would revert on it warns with the reasons of its [refusal].
+     */
+    private fun unreadable(selector: String, item: StepValue, refusal: Step.Unread? = null): Step = line {
         text("Router call $selector could not be read: raw input ")
         shown(item, Display.Hex)
-        warning("Lensly cannot read the input of router call $selector. Its raw input is under Details.")
+        (refusal?.warnings ?: listOf("Lensly cannot read the input of router call $selector. Its raw input is under Details.")).forEach { warning(it) }
         unreadCommand("router call $selector")
     }
 
@@ -152,6 +172,7 @@ internal object SwapRouterSteps {
      */
     private fun singlePool(c: StepCall, selector: StepValue?, exactIn: Boolean): Step? {
         val p = c.items(0)
+        if (p[0].peekAddress() == NATIVE_COIN || p[1].peekAddress() == NATIVE_COIN) return Step.Unread(listOf(ZERO_ADDRESS_POOL))
         if (p[6].peekWord().signum() != 0) return null
         // A pool fee is a uint24, so a larger value is not a fee the pool can have.
         if (p[2].peekWord().bitLength() > UINT24_BITS) return null
@@ -162,7 +183,8 @@ internal object SwapRouterSteps {
     /** A swap through a path of pools: the struct is (path, recipient, amount, limit). An exact-output path lists its output first. */
     private fun multiHop(c: StepCall, selector: StepValue?, exactIn: Boolean): Step? {
         val p = c.items(0)
-        if (v3Route(p[0].peekBytes()) == null) return null
+        val route = v3Route(p[0].peekBytes()) ?: return null
+        if (NATIVE_COIN in route.tokens) return Step.Unread(listOf(ZERO_ADDRESS_POOL))
         return swap(c, selector, SwapPath.Pools(p[0]), p[1], p[2], p[3], exactIn)
     }
 
