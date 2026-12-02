@@ -5,8 +5,8 @@ Each file of `islands/lean` that proves a property of Kotlin or Rust code transc
 the shipped file still holds the transcription with `pinCheck`, below. A pin passes only when the transcribed piece occurs exactly
 once as code (outside comments, and not starting inside a string, raw string, template or character literal), and lies inside the
 declaration it transcribes: directly in the one `within` names, not in a declaration nested in it, or, when it names none, the piece
-starts a line and is whole declarations named by their own first lines. A copy in a comment or a string, a second copy, or a copy
-in another declaration or in one nested in the named one fails it (#2465).
+starts a line and is whole declarations named by their own first lines. A copy in a comment or a string, a second copy, or, for a
+`within` pin, a copy in another declaration or in one nested in the named one fails it (#2465).
 
 A Lean file cannot import another here, so each file carries a copy of the helper between the `BEGIN PIN HELPER` and `END PIN
 HELPER` lines. This file holds the copy the others must equal, its tests, and the check that every other file of `islands/lean`
