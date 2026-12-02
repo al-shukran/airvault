@@ -1460,7 +1460,7 @@ def fallbackText : String :=
   "            text(\" could not be read: raw input \")\n" ++
   "            shown(input, Display.Hex)\n" ++
   "            reasons.forEach { warning(it) }\n" ++
-  "            unreadCommand(command)\n" ++
+  "            unreadCommand(\"command $command in this router call\")\n" ++
   "        }"
 
 /-- `Dialect`, each deployment with the mask its commands are read with. -/
