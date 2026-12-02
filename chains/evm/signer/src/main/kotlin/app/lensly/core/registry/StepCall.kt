@@ -431,10 +431,11 @@ internal class StepCall private constructor(
          * src/base/DeltaResolver.sol:38-48 (a native currency is settled from the router's own balance).
          */
         is RouterEffect.V4Swap -> {
-            // A native input is paid from the ETH the router holds: an exact input spends its amount, and any other swap spends some of it.
+            // A native input is paid from the ETH the router holds: an exact input spends up to its amount, as the pool may fill it in part
+            // (#2407), and any other swap spends some of it.
             if (effect.tokenIn == NATIVE_COIN) {
                 val amount = effect.amount.peekWord()
-                if (effect.exactIn && amount.signum() != 0) spendFromRouter(NATIVE_COIN, amount) else spendUnknownFromRouter(NATIVE_COIN)
+                if (effect.exactIn && amount.signum() != 0) spendUpTo(NATIVE_COIN, amount) else spendUnknownFromRouter(NATIVE_COIN)
             }
             effect.line(this)
         }
