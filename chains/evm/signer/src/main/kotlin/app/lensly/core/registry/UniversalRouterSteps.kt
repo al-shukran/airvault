@@ -107,7 +107,7 @@ internal object UniversalRouterSteps {
         0x04 to "Sweep ",
         0x05 to "Transfer ",
         0x06 to "Pay ",
-        0x07 to "Pay exactly ",
+        0x07 to "Pay up to ",
         0x08 to "Swap ",
         0x09 to "Swap ",
         0x0a to "Approve ",
@@ -261,10 +261,13 @@ internal object UniversalRouterSteps {
         val values = input.arguments(swapLayout(dialect, if (exactIn) V3_EXACT_IN else V3_EXACT_OUT)) ?: return null
         if (v3Route(values[3].peekBytes()) == null) return null
         // The pool reverts on an amount of 0, and the router's cast to int256 on 2^255 or more, but for an exact input of CONTRACT_BALANCE, which it swaps as its balance.
-        if (values[1].peekWord().signum() == 0) return reverts(part, "swaps an amount of 0")
-        if (values[1].peekWord() >= INT256_LIMIT && !(exactIn && values[1].peekWord() == CONTRACT_BALANCE)) return reverts(part, "swaps more than a Uniswap v3 pool can take")
-        // The router reverts unless the path is a 20-byte token and 23 bytes per hop (V3SwapRouter.sol :109-112, :179-182).
-        hopPrices(dialect, part, values) { prices -> values[3].peekBytes().size != prices * 23 + 20 }?.let { return it }
+        val refusal = when {
+            values[1].peekWord().signum() == 0 -> reverts(part, "swaps an amount of 0")
+            values[1].peekWord() >= INT256_LIMIT && !(exactIn && values[1].peekWord() == CONTRACT_BALANCE) -> reverts(part, "swaps more than a Uniswap v3 pool can take")
+            else -> null
+        }
+        // Before it swaps, the router reverts unless the path is a 20-byte token and 23 bytes per hop (V3SwapRouter.sol :109-112, :179-182).
+        hopPrices(dialect, part, values, refusal) { prices -> values[3].peekBytes().size != prices * 23 + 20 }?.let { return it }
         return call.apply(RouterEffect.UniversalRouterV3Swap(part, values[3], values[0], values[1], values[2], exactIn, values[4]))
     }
 
@@ -273,9 +276,9 @@ internal object UniversalRouterSteps {
         val path = values[3].items()
         if (path.size < 2) return null
         // An exact input paid by the signer goes through Permit2, which moves at most a uint160: a larger amount, CONTRACT_BALANCE among them, reverts.
-        if (exactIn && values[4].peekBool() && values[1].peekWord() > MAX_UINT160) return reverts(part, "takes more from ${call.callerName} than Permit2 can move")
-        // The router reverts unless there is one price per hop, a hop between each two tokens of the path (V2SwapRouter.sol :76-78, :113-115).
-        hopPrices(dialect, part, values) { prices -> prices != path.size - 1 }?.let { return it }
+        val refusal = if (exactIn && values[4].peekBool() && values[1].peekWord() > MAX_UINT160) reverts(part, "takes more from ${call.callerName} than Permit2 can move") else null
+        // Before it pays, the router reverts unless there is one price per hop, a hop between each two tokens of the path (V2SwapRouter.sol :76-86, :113-121).
+        hopPrices(dialect, part, values, refusal) { prices -> prices != path.size - 1 }?.let { return it }
         return call.apply(RouterEffect.UniversalRouterV2Swap(part, path, values[0], values[1], values[2], exactIn, values[4]))
     }
 
@@ -284,16 +287,17 @@ internal object UniversalRouterSteps {
         if (dialect == Dialect.V2_1) layout + MIN_HOP_PRICES else layout
 
     /**
-     * Why a 2.1.x swap [part] is not shown for the minimum prices per hop it sets ([MIN_HOP_PRICES], at [values] index 5), or null when it
-     * sets none. An empty list sets none and holds no value. The router reverts on a list whose length [mismatches] its route, and Lensly
-     * does not show the prices yet, so any other list leaves the command unread.
+     * Why a swap [part] is not shown, or null when it is, in the order the router checks: on 2.1.x a list of minimum prices per hop
+     * ([MIN_HOP_PRICES], at [values] index 5) whose length [mismatches] its route, then the [refusal] its caller found in the amount, and
+     * then any other non-empty list, as Lensly does not show the prices yet. An empty list sets no price and holds no value.
      */
-    private fun hopPrices(dialect: Dialect, part: StepValue, values: List<StepValue>, mismatches: (Int) -> Boolean): Step.Unread? {
-        if (dialect != Dialect.V2_1) return null
+    private fun hopPrices(dialect: Dialect, part: StepValue, values: List<StepValue>, refusal: Step.Unread?, mismatches: (Int) -> Boolean): Step.Unread? {
+        if (dialect != Dialect.V2_1) return refusal
         val prices = values[5].items().size
         return when {
+            prices != 0 && mismatches(prices) -> reverts(part, "sets a minimum price for $prices hops, which is not one for each hop of its route")
+            refusal != null -> refusal
             prices == 0 -> null
-            mismatches(prices) -> reverts(part, "sets a minimum price for $prices hops, which is not one for each hop of its route")
             else -> Step.Unread(listOf("Command ${hexOf(part.peekWord().toInt())} sets a minimum price for each hop, which Lensly does not show yet. Its raw input is under Details."))
         }
     }

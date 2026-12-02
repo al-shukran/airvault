@@ -22,12 +22,14 @@ type and each approved dialect: V1.2, V2, and 2.1.x for the 2.1.1 and 2.1.2 depl
   (`the_v3_swap_is_refused_where_the_router_always_reverts`, #2367: 0, or 2^255 or more but for an exact input of CONTRACT_BALANCE),
   a PAY_PORTION_FULL_PRECISION above 10^18, and a 2.1.x swap whose minimum prices are not one per hop of its route; any other
   non-empty list of minimum prices is shown as raw input, since Lensly does not show them yet
-  (`the_hop_prices_are_refused_where_the_router_reverts`). Each guard reads the value that fills the field the router
+  (`the_hop_prices_are_refused_where_the_router_reverts`). A swap the router reverts on for two reasons gets the one the router
+  checks first: the length of its minimum prices before its amount (#2416). Each guard reads the value that fills the field the router
   checks, by the index of that field in the proved choice.
 - `the_allow_revert_note_is_the_routers`: the commands whose step says the batch still runs when they fail are exactly those the
   router may answer with success = false for.
-- `the_deployments_are_the_approved_ones` and `the_command_byte_is_read_as_the_router_reads_it`: the dialect of each approved
-  address, the command mask of each dialect (0x3f on V1.2 and V2, 0x7f on 2.1.x) and the allow-revert flag 0x80. Each step shows
+- `the_describer_knows_the_listed_deployments` and `the_command_byte_is_read_as_the_router_reads_it`: the dialect of each address
+  the describer reads (`specDeployments`; that the shipped registry approves them is checked by `ShippedRegistryDataTest`, not proved
+  here), the command mask of each dialect (0x3f on V1.2 and V2, 0x7f on 2.1.x) and the allow-revert flag 0x80. Each step shows
   the command type, masked as the router masks it; the bits above the mask are left unshown with an exemption, since the router reads only the allow-revert flag among them.
 
 `spec` is a model of the router contracts, written from their source at the commits FS-660 pins: Uniswap/universal-router
@@ -288,17 +290,23 @@ ADDR_SIZE` (Constants.sol :14 and :20: 23 and 20); V2SwapRouter.sol :76-78 and :
 def specV3HopReverts (pathBytes prices : Nat) : Bool := prices != 0 && pathBytes != prices * 23 + 20
 def specV2HopReverts (pathTokens prices : Nat) : Bool := prices != 0 && prices != pathTokens - 1
 
-/-- What Lensly does with a swap's minimum prices per hop: read the swap when it sets none (V1.2 and V2 have no such argument, and an
-empty list sets none), refuse it with the router's reason when the router reverts on the list, and otherwise leave it unread, since
-Lensly does not show the prices yet. -/
+/-- What Lensly does with a swap, by its minimum prices per hop and by whether the router reverts on its amount (`refused`): refuse it
+with the router's reason for the list when the router reverts on the list, which it checks first (V3SwapRouter.sol :109-112 and
+:179-182 come before the swap casts or pays its amount, V2SwapRouter.sol :76-78 and :113-115 before it pays, :85 and :121); else
+refuse it with the reason for the amount when the router reverts on that; else leave it unread when it sets prices, since Lensly does
+not show them yet; and else read it (V1.2 and V2 have no such argument, and an empty list sets none). -/
 inductive HopOutcome where
   | read
   | reverts
+  | refused
   | unread
 deriving DecidableEq, Repr
 
-def specHopOutcome (d : Dialect) (reverts : Nat → Bool) (prices : Nat) : HopOutcome :=
-  if d = .v2_1 ∧ prices ≠ 0 then (if reverts prices then .reverts else .unread) else .read
+def specHopOutcome (d : Dialect) (reverts : Nat → Bool) (refused : Bool) (prices : Nat) : HopOutcome :=
+  if d = .v2_1 ∧ prices ≠ 0 ∧ reverts prices = true then .reverts
+  else if refused then .refused
+  else if d = .v2_1 ∧ prices ≠ 0 then .unread
+  else .read
 
 /-- CONTRACT_BALANCE, 0x8000…0000 = 2^255 (V2 and 2.1.x: v4-periphery `src/libraries/ActionConstants.sol` :13, at 4d85e047, 3231810e
 and 545a5d2a; V1.2: `contracts/libraries/Constants.sol` :11). -/
@@ -333,7 +341,8 @@ def specMask : Dialect → Nat
   | .v2_1 => 0x7f
   | _ => 0x3f
 
-/-- The approved deployments on Ethereum (chain 1) and the source each runs (FS-660 Trusted Base): 2.1.1 and 2.1.2 as
+/-- The Universal Router deployments on Ethereum (chain 1) that Lensly reads, and the source each runs (FS-660 Trusted Base; whether
+the shipped registry approves each is `ShippedRegistryDataTest`'s check, not this file's): 2.1.1 and 2.1.2 as
 `deploy-addresses/mainnet.json` of Uniswap/universal-router records them (`UniversalRouterV2_1_1`, cb222d35, #478;
 `UniversalRouterV2_1_2`, 64027f33, #516). -/
 def specDeployments : List ((Nat × String) × Dialect) :=
@@ -550,19 +559,37 @@ def arms : List (Nat × Helper) :=
    (0x06, .payPortion), (0x07, .payPortionFull), (0x08, .v2Swap true), (0x09, .v2Swap false), (0x0a, .permitSingle), (0x0b, .wrapEth), (0x0c, .unwrapWeth),
    (0x0d, .permit2TransferBatch), (0x0e, .balanceCheck), (0x10, .v4)]
 
+/-- A term of `stepOf`'s `known`: a range of command types, a type on every deployment but one, or a type on one deployment only. -/
+inductive KnownTerm where
+  | range (lo hi : Nat)
+  | notOn (d : Dialect) (t : Nat)
+  | onlyOn (d : Dialect) (t : Nat)
+
+def KnownTerm.holds (d : Dialect) (t : Nat) : KnownTerm → Bool
+  | .range lo hi => lo ≤ t && t ≤ hi
+  | .notOn e u => d != e && t == u
+  | .onlyOn e u => d == e && t == u
+
+/-- The terms of `known`, in the order the Kotlin joins them with `||` (`knownText`). -/
+def knownTerms : List KnownTerm := [.range 0x00 0x06, .range 0x08 0x0e, .notOn .v1_2 0x10, .onlyOn .v2_1 0x07]
+
 /-- `stepOf`'s `known`: the command types it decodes, and the rest it shows as an unknown command. -/
-def known (d : Dialect) (t : Nat) : Bool :=
-  (0x00 ≤ t && t ≤ 0x06) || (0x08 ≤ t && t ≤ 0x0e) || (d != .v1_2 && t == 0x10) || (d == .v2_1 && t == 0x07)
+def known (d : Dialect) (t : Nat) : Bool := knownTerms.any (·.holds d t)
 
 /-- The describer, command by command: none for a command it shows as unknown. -/
 def model (d : Dialect) (t : Nat) : Option Model :=
   if known d t then (arms.lookup t).map (Helper.model d) else none
 
+/-- The arms of `failsWithoutRevert`, in order: the command types of each arm, and the deployment on which they revert instead (none:
+they may fail on every deployment). -/
+def mayFailArms : List (List Nat × Option Dialect) := [([0x0e], none), ([0x03, 0x0a], some .v1_2)]
+
 /-- `failsWithoutRevert`: the commands whose step gets the allow-revert note when the flag is set. -/
-def mayFail (d : Dialect) : Nat → Bool
-  | 0x0e => true
-  | 0x03 | 0x0a => d != .v1_2
-  | _ => false
+def mayFail (d : Dialect) (t : Nat) : Bool :=
+  match mayFailArms.find? (·.1.contains t) with
+  | some (_, none) => true
+  | some (_, some e) => d != e
+  | none => false
 
 /-- `Dialect.mask`: the mask each deployment's commands are read with. -/
 def commandMask : Dialect → Nat
@@ -625,14 +652,38 @@ def v3Refused (exactIn : Bool) (amount : Nat) : Bool :=
 /-- `payPortionFullPrecision`'s guard on its portion. -/
 def fullPortionRefused (portion : Nat) : Bool := decide (portion > portionWhole)
 
-/-- `hopPrices(dialect, part, values) { prices -> mismatches(prices) }`: read on any other deployment and for no prices, refused with the
-router's reason when the prices do not fit the route, and unread otherwise. -/
-def hopPrices (d : Dialect) (mismatches : Nat → Bool) (prices : Nat) : HopOutcome :=
-  if d != hopPricesDialect then .read else if prices == 0 then .read else if mismatches prices then .reverts else .unread
+/-- An arm of `hopPrices`' `when`: prices that do not fit the route, the caller's `refusal` of the amount, no prices, or any other. -/
+inductive HopArm where
+  | mismatch
+  | refusal
+  | noPrices
+  | notShown
 
-/-- The two `mismatches` the swaps pass: the v3 path's byte count, and the v2 path's token count. -/
+/-- The arms of `hopPrices`' `when`, in order (`hopPricesText` renders them). -/
+def hopArms : List HopArm := [.mismatch, .refusal, .noPrices, .notShown]
+
+def HopArm.applies (mismatches : Nat → Bool) (refused : Bool) (prices : Nat) : HopArm → Bool
+  | .mismatch => prices != 0 && mismatches prices
+  | .refusal => refused
+  | .noPrices => prices == 0
+  | .notShown => true
+
+def HopArm.outcome : HopArm → HopOutcome
+  | .mismatch => .reverts
+  | .refusal => .refused
+  | .noPrices => .read
+  | .notShown => .unread
+
+/-- `hopPrices(dialect, part, values, refusal) { prices -> mismatches(prices) }`, where `refused` says whether `refusal` is not null:
+the refusal, or none, on any other deployment, and on `hopPricesDialect` the outcome of the first arm that applies. -/
+def hopPrices (d : Dialect) (mismatches : Nat → Bool) (refused : Bool) (prices : Nat) : HopOutcome :=
+  if d != hopPricesDialect then (if refused then .refused else .read)
+  else ((hopArms.find? (·.applies mismatches refused prices)).map HopArm.outcome).getD .read
+
+/-- The two `mismatches` the swaps pass: the v3 path's byte count, and the v2 path's token count, which has one token more than hops. -/
+def v2HopOffset : Nat := 1
 def v3Mismatches (pathBytes prices : Nat) : Bool := pathBytes != prices * v3HopBytes + v3TokenBytes
-def v2Mismatches (pathTokens prices : Nat) : Bool := prices != pathTokens - 1
+def v2Mismatches (pathTokens prices : Nat) : Bool := prices != pathTokens - v2HopOffset
 
 /-! ## The theorems -/
 
@@ -692,15 +743,25 @@ theorem the_full_portion_is_refused_where_the_router_reverts : ∀ portion, full
   intro portion
   simp [fullPortionRefused, portionWhole, portionDigits, specPortionWhole]
 
-/-- A swap's minimum prices per hop are read, refused or left unread as `specHopOutcome` says, for every deployment, price count and
-v3 path length or v2 path token count. -/
+/-- `hopPrices` in closed form: the first arm of `hopArms` that applies, for any `mismatches`. -/
+theorem hopPrices_closed (d : Dialect) (m : Nat → Bool) (r : Bool) (p : Nat) :
+    hopPrices d m r p = if d != hopPricesDialect then (if r then .refused else .read)
+      else if (p != 0 && m p) then .reverts else if r then .refused else if p == 0 then .read else .unread := by
+  unfold hopPrices
+  cases hm : (p != 0 && m p) <;> cases hp : (p == 0) <;>
+    simp only [hopArms, List.find?_cons, HopArm.applies, hm, hp] <;> cases r <;> simp [HopArm.outcome]
+
+/-- A swap is read, refused for its minimum prices per hop, refused for its amount or left unread as `specHopOutcome` says, in the
+router's order, for every deployment, price count, v3 path length or v2 path token count, and whether the amount is refused (which
+`the_v3_swap_is_refused_where_the_router_always_reverts` and the Permit2 bound tie to the router's reverts). -/
 theorem the_hop_prices_are_refused_where_the_router_reverts :
-    ∀ d len prices, hopPrices d (v3Mismatches len) prices = specHopOutcome d (specV3HopReverts len) prices ∧
-      hopPrices d (v2Mismatches len) prices = specHopOutcome d (specV2HopReverts len) prices := by
-  intro d len prices
-  cases d <;> by_cases h : prices = 0 <;>
-    simp [hopPrices, specHopOutcome, hopPricesDialect, v3Mismatches, v2Mismatches, specV3HopReverts, specV2HopReverts, v3HopBytes,
-      v3TokenBytes, h]
+    ∀ d len refused prices, hopPrices d (v3Mismatches len) refused prices = specHopOutcome d (specV3HopReverts len) refused prices ∧
+      hopPrices d (v2Mismatches len) refused prices = specHopOutcome d (specV2HopReverts len) refused prices := by
+  intro d len refused prices
+  rw [hopPrices_closed, hopPrices_closed]
+  cases d <;> cases refused <;> by_cases h : prices = 0 <;>
+    simp [specHopOutcome, hopPricesDialect, v3Mismatches, v2Mismatches, specV3HopReverts, specV2HopReverts, v3HopBytes, v3TokenBytes,
+      v2HopOffset, h]
 
 /-- The describer refuses at the router's bounds, and each guard reads the value the router checks: by the router's names for the
 layout, the v2 exact input's payer flag is `payerIsUser` and its amount `amountIn`, PAY_PORTION's bips are `bips`, which it
@@ -722,8 +783,8 @@ theorem the_refusals_are_the_routers_reverts :
       (fullPortionIndex.map fun i => Src.name ((spec .v2_1 0x07).map (·.params) |>.getD []) (.value [.at i])) = some "portion" ∧
       (∀ portion, fullPortionRefused portion = decide (portion > specPortionWhole)) ∧
       (v3PathIndex.map fun i => Src.name ((spec .v2_1 0x00).map (·.params) |>.getD []) (.value [.at i])) = some "path" ∧
-      (∀ d len prices, hopPrices d (v3Mismatches len) prices = specHopOutcome d (specV3HopReverts len) prices ∧
-        hopPrices d (v2Mismatches len) prices = specHopOutcome d (specV2HopReverts len) prices) :=
+      (∀ d len refused prices, hopPrices d (v3Mismatches len) refused prices = specHopOutcome d (specV3HopReverts len) refused prices ∧
+        hopPrices d (v2Mismatches len) refused prices = specHopOutcome d (specV2HopReverts len) refused prices) :=
   ⟨by decide, by decide, by decide, by decide, by decide, the_portion_is_refused_where_the_router_reverts,
    by intro d; cases d <;> decide, the_v3_swap_is_refused_where_the_router_always_reverts, by decide,
    the_full_portion_is_refused_where_the_router_reverts, by decide, the_hop_prices_are_refused_where_the_router_reverts⟩
@@ -739,7 +800,9 @@ theorem the_command_byte_is_read_as_the_router_reads_it :
     ∀ d : Dialect, commandMask d = specMask d ∧ allowRevertFlag = specFlag ∧ allowRevertFlag &&& commandMask d = 0 ∧ commandMask d < 128 := by
   intro d; cases d <;> decide
 
-theorem the_deployments_are_the_approved_ones : deployments = specDeployments := rfl
+/-- The describer knows the listed deployments, each with the dialect of the source it runs. That Lensly's shipped registry approves
+them is not proved here: `ShippedRegistryDataTest` checks the bundle. -/
+theorem the_describer_knows_the_listed_deployments : deployments = specDeployments := rfl
 
 /-- Each deployment's v4 swap runs the v4-periphery its source pins, and `decode` reads 0x10 exactly on the deployments that have one,
 so `V4_PERIPHERIES.getValue` never fails. -/
@@ -883,8 +946,12 @@ def decodeText : String :=
   String.join (arms.map fun (t, h) => s!"        {hex2 t} -> {h.call}\n") ++
   "        else -> null\n    }"
 
-def knownText : String :=
-  "        val known = type in 0x00..0x06 || type in 0x08..0x0e || (dialect != Dialect.V1_2 && type == 0x10) || (dialect == Dialect.V2_1 && type == 0x07)"
+def KnownTerm.kotlin : KnownTerm → String
+  | .range lo hi => s!"type in {hex2 lo}..{hex2 hi}"
+  | .notOn d t => s!"(dialect != Dialect.{d.kotlin} && type == {hex2 t})"
+  | .onlyOn d t => s!"(dialect == Dialect.{d.kotlin} && type == {hex2 t})"
+
+def knownText : String := "        val known = " ++ " || ".intercalate (knownTerms.map KnownTerm.kotlin)
 
 /-- The fallback of `stepOf`: a known command whose input does not decode, or that the router reverts on, shows its raw input and gets
 the unread-command check, as an unknown command does (#2381). -/
@@ -914,7 +981,9 @@ def commandTypeText : String :=
 
 def mayFailText : String :=
   "    private fun failsWithoutRevert(dialect: Dialect, type: Int): Boolean = when (type) {\n" ++
-  "        0x0e -> true\n        0x03, 0x0a -> dialect != Dialect.V1_2\n        else -> false\n    }"
+  String.join (mayFailArms.map fun (ts, e) =>
+    s!"        {", ".intercalate (ts.map hex2)} -> " ++ (match e with | some d => s!"dialect != Dialect.{d.kotlin}" | none => "true") ++ "\n") ++
+  "        else -> false\n    }"
 
 def idx (a : Arg) : String := a.kotlin
 
@@ -923,11 +992,13 @@ def v3SwapText : String :=
   "        val values = input.arguments(swapLayout(dialect, if (exactIn) V3_EXACT_IN else V3_EXACT_OUT)) ?: return null\n" ++
   s!"        if (v3Route({idx (v3SwapArgs.getD 1 .part)}.peekBytes()) == null) return null\n" ++
   "        // The pool reverts on an amount of 0, and the router's cast to int256 on 2^255 or more, but for an exact input of CONTRACT_BALANCE, which it swaps as its balance.\n" ++
-  s!"        if (values[{v3AmountIndex.getD 99}].peekWord().signum() == 0) return reverts(part, \"swaps an amount of 0\")\n" ++
-  s!"        if (values[{v3AmountIndex.getD 99}].peekWord() >= INT256_LIMIT && !(exactIn && values[{v3AmountIndex.getD 99}].peekWord() == CONTRACT_BALANCE)) " ++
-  "return reverts(part, \"swaps more than a Uniswap v3 pool can take\")\n" ++
-  "        // The router reverts unless the path is a 20-byte token and 23 bytes per hop (V3SwapRouter.sol :109-112, :179-182).\n" ++
-  s!"        hopPrices(dialect, part, values) \{ prices -> values[{v3PathIndex.getD 99}].peekBytes().size != prices * {v3HopBytes} + {v3TokenBytes} }?.let \{ return it }\n" ++
+  "        val refusal = when {\n" ++
+  s!"            values[{v3AmountIndex.getD 99}].peekWord().signum() == 0 -> reverts(part, \"swaps an amount of 0\")\n" ++
+  s!"            values[{v3AmountIndex.getD 99}].peekWord() >= INT256_LIMIT && !(exactIn && values[{v3AmountIndex.getD 99}].peekWord() == CONTRACT_BALANCE) -> " ++
+  "reverts(part, \"swaps more than a Uniswap v3 pool can take\")\n" ++
+  "            else -> null\n        }\n" ++
+  "        // Before it swaps, the router reverts unless the path is a 20-byte token and 23 bytes per hop (V3SwapRouter.sol :109-112, :179-182).\n" ++
+  s!"        hopPrices(dialect, part, values, refusal) \{ prices -> values[{v3PathIndex.getD 99}].peekBytes().size != prices * {v3HopBytes} + {v3TokenBytes} }?.let \{ return it }\n" ++
   s!"        return {ctorText v3SwapEffect v3SwapArgs}\n    }"
 
 def v2SwapText : String :=
@@ -937,24 +1008,29 @@ def v2SwapText : String :=
   s!"        val path = values[{pathIndex}].items()\n" ++
   "        if (path.size < 2) return null\n" ++
   "        // An exact input paid by the signer goes through Permit2, which moves at most a uint160: a larger amount, CONTRACT_BALANCE among them, reverts.\n" ++
-  s!"        if (exactIn && values[{v2PayerIndex.getD 99}].peekBool() && values[{v2AmountIndex.getD 99}].peekWord() > MAX_UINT160) " ++
-  "return reverts(part, \"takes more from ${call.callerName} than Permit2 can move\")\n" ++
-  "        // The router reverts unless there is one price per hop, a hop between each two tokens of the path (V2SwapRouter.sol :76-78, :113-115).\n" ++
-  "        hopPrices(dialect, part, values) { prices -> prices != path.size - 1 }?.let { return it }\n" ++
+  s!"        val refusal = if (exactIn && values[{v2PayerIndex.getD 99}].peekBool() && values[{v2AmountIndex.getD 99}].peekWord() > MAX_UINT160) " ++
+  "reverts(part, \"takes more from ${call.callerName} than Permit2 can move\") else null\n" ++
+  "        // Before it pays, the router reverts unless there is one price per hop, a hop between each two tokens of the path (V2SwapRouter.sol :76-86, :113-121).\n" ++
+  s!"        hopPrices(dialect, part, values, refusal) \{ prices -> prices != path.size - {v2HopOffset} }?.let \{ return it }\n" ++
   s!"        return {ctorText v2SwapEffect v2SwapArgs}\n    }"
 
 def swapLayoutText : String :=
   "    private fun swapLayout(dialect: Dialect, layout: List<WhitelistParam>): List<WhitelistParam> =\n" ++
   s!"        if (dialect == Dialect.{hopPricesDialect.kotlin}) layout + MIN_HOP_PRICES else layout"
 
+def HopArm.kotlin : HopArm → String
+  | .mismatch => "prices != 0 && mismatches(prices) -> reverts(part, \"sets a minimum price for $prices hops, which is not one for each hop of its route\")"
+  | .refusal => "refusal != null -> refusal"
+  | .noPrices => "prices == 0 -> null"
+  | .notShown =>
+    "else -> Step.Unread(listOf(\"Command ${hexOf(part.peekWord().toInt())} sets a minimum price for each hop, which Lensly does not show yet. Its raw input is under Details.\"))"
+
 def hopPricesText : String :=
-  "    private fun hopPrices(dialect: Dialect, part: StepValue, values: List<StepValue>, mismatches: (Int) -> Boolean): Step.Unread? {\n" ++
-  s!"        if (dialect != Dialect.{hopPricesDialect.kotlin}) return null\n" ++
+  "    private fun hopPrices(dialect: Dialect, part: StepValue, values: List<StepValue>, refusal: Step.Unread?, mismatches: (Int) -> Boolean): Step.Unread? {\n" ++
+  s!"        if (dialect != Dialect.{hopPricesDialect.kotlin}) return refusal\n" ++
   s!"        val prices = values[{hopPricesIndex}].items().size\n" ++
   "        return when {\n" ++
-  "            prices == 0 -> null\n" ++
-  "            mismatches(prices) -> reverts(part, \"sets a minimum price for $prices hops, which is not one for each hop of its route\")\n" ++
-  "            else -> Step.Unread(listOf(\"Command ${hexOf(part.peekWord().toInt())} sets a minimum price for each hop, which Lensly does not show yet. Its raw input is under Details.\"))\n" ++
+  String.join (hopArms.map fun a => s!"            {a.kotlin}\n") ++
   "        }\n    }"
 
 def payPortionFullText : String :=
