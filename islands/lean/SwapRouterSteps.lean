@@ -20,8 +20,8 @@ selector:
   the owner ticked each of those checks, or, when the island refuses the steps, the check that Lensly cannot read the call (#2425).
 - `the_line_says_what_pays_the_swap` and `the_line_names_eth_only_where_it_can_pay`: an exact input of all the router holds names the
   router's ETH exactly where `pay()` may pay the pool with it instead of the WETH (#2426).
-- `the_fee_bound_is_the_routers` and `the_deployment_is_the_approved_one`: the fee bips the router accepts, and the address and
-  chain the describer reads.
+- `the_fee_gate_is_the_routers` and `the_deployment_is_the_approved_one`: the describer reads a fee exactly when the router accepts its
+  bips, for every bips value (#2435), and the address and chain the describer reads.
 
 `spec` is a model of the router, written from its source at the commits FS-660 pins: Uniswap/swap-router-contracts v1.3.0
 c696aada49b33c8e764e6f0bd0a0a56bd8aa455f (`contracts/interfaces/IV3SwapRouter.sol`, `contracts/V3SwapRouter.sol`,
@@ -295,7 +295,7 @@ itself, Multicall.sol :14); Lensly reads none, since no real transaction has one
 def specInner (sel : Nat) : Option Spec := (spec sel).filter (·.kind != "multicall")
 
 /-- PeripheryPaymentsWithFee.sol :23 and :44: `require(feeBips > 0 && feeBips <= 100)`. -/
-def specMaxFeeBips : Nat := 100
+def specFeeAccepted (bips : Nat) : Bool := decide (bips > 0) && decide (bips ≤ 100)
 
 /-- The approved deployment: SwapRouter02 on Ethereum (chain 1) (FS-660 Trusted Base). -/
 def specDeployment : Nat × String := (1, "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45")
@@ -548,8 +548,32 @@ arguments read. -/
 def isRead (input : List Nat) (described : Option Step) : Bool :=
   decide (selectorBytes ≤ input.length) && (specInner (selectorOfCall input)).isSome && described.isSome
 
-/-- `fee`: the largest bips it reads (`MAX_FEE_BIPS`); it reads none of 0 or less. -/
-def maxFeeBips : Nat := 100
+/-- A comparison, as the Kotlin writes it. -/
+inductive Cmp where
+  | gt
+  | ge
+  | lt
+  | le
+
+def Cmp.holds : Cmp → Nat → Nat → Bool
+  | .gt, a, b => decide (a > b)
+  | .ge, a, b => decide (a ≥ b)
+  | .lt, a, b => decide (a < b)
+  | .le, a, b => decide (a ≤ b)
+
+/-- `BigInteger.signum` of a decoded word, which is not negative. -/
+def signum (bips : Nat) : Nat := if bips = 0 then 0 else 1
+
+/-- The gate of `fee`: how it compares the sign of the bips with 0, and the bips with `MAX_FEE_BIPS`, which is `max`. -/
+structure FeeGate where
+  sign : Cmp
+  bound : Cmp
+  max : Nat
+
+def feeGate : FeeGate := ⟨.gt, .le, 100⟩
+
+/-- Whether `fee` reads a fee of `bips`. -/
+def FeeGate.reads (g : FeeGate) (bips : Nat) : Bool := g.sign.holds (signum bips) 0 && g.bound.holds bips g.max
 
 def deployment : Nat × String := (1, "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45")
 
@@ -597,7 +621,12 @@ theorem every_call_in_a_multicall_chooses_the_routers_effect : ∀ sel, agree (m
   · obtain ⟨-, hm, -, hs⟩ := none_off_keys sel h
     rw [hm, hs]; rfl
 
-theorem the_fee_bound_is_the_routers : maxFeeBips = specMaxFeeBips := rfl
+/-- The describer reads a fee exactly when the router accepts its bips, for every value: any other call with a fee is not read. -/
+theorem the_fee_gate_is_the_routers (bips : Nat) : feeGate.reads bips = specFeeAccepted bips := by
+  by_cases h : bips = 0
+  · subst h; rfl
+  · have : 0 < bips := by omega
+    simp [FeeGate.reads, feeGate, Cmp.holds, signum, specFeeAccepted, h, this]
 
 theorem the_deployment_is_the_approved_one : deployment = specDeployment := rfl
 
@@ -973,9 +1002,16 @@ def paymentHelperText (fn : String) (e : Effect) : String :=
   ", ".intercalate (e.fields.map fun (n, t) => if n == "fee" then s!"{n}: {t} = null" else s!"{n}: {t}") ++
   s!"): Step =\n        {ctorText e}"
 
+def Cmp.kotlin : Cmp → String
+  | .gt => ">"
+  | .ge => ">="
+  | .lt => "<"
+  | .le => "<="
+
 def feeText : String :=
   s!"    private fun fee(bips: StepValue, recipient: StepValue): RouterFee? =\n" ++
-  s!"        RouterFee({", ".intercalate feeFields}).takeIf \{ bips.peekWord().signum() > 0 && bips.peekWord() <= MAX_FEE_BIPS }"
+  s!"        RouterFee({", ".intercalate feeFields}).takeIf \{ bips.peekWord().signum() {feeGate.sign.kotlin} 0 && " ++
+  s!"bips.peekWord() {feeGate.bound.kotlin} MAX_FEE_BIPS }"
 
 def multicallArmText (m : Multicall) (name : String) : String :=
   match m.deadline with
@@ -1039,7 +1075,7 @@ def transcribed : List (String × Option String × String) :=
    (kt, none, s!"    private const val MULTICALL_DEADLINE_SIGNATURE = \"{multicallDeadline.signature}\""),
    (kt, none, s!"    private const val SINGLE = \"{singleType}\""), (kt, none, s!"    private const val PATH = \"{pathType}\""),
    (kt, none, "    private const val UINT24_BITS = 24"),
-   (kt, none, s!"    private val MAX_FEE_BIPS: BigInteger = BigInteger.valueOf({maxFeeBips})"),
+   (kt, none, s!"    private val MAX_FEE_BIPS: BigInteger = BigInteger.valueOf({feeGate.max})"),
    (kt, none, feeText),
    (kt, none, "    private class Call(val signature: String, val layout: List<WhitelistParam>, val describe: (StepCall, StepValue?) -> Step?)"),
    (kt, none, callsText),
