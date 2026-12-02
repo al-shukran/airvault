@@ -151,6 +151,10 @@ class RouterLedgerDifferentialTest {
                 log.append(RouterOp.TAKE_UP_TO_ALL, token)
                 reference.takeUpToAll(token)
             }
+            12 -> {
+                log.append(RouterOp.MAY_KEEP, token)
+                reference.mayKeep(token)
+            }
             else -> {
                 // The wrap names a token other than the native coin it wraps. It reads whether the router holds ETH before it appends.
                 val wrapped = tokens.drop(1).random(random)
@@ -266,6 +270,11 @@ class RouterLedgerDifferentialTest {
             mayStay += token
         }
 
+        fun mayKeep(token: String) {
+            if (token !in held) held[token] = BigInteger.ZERO
+            if (held[token] != null) mayStay += token
+        }
+
         fun spendFromRouterIfHeld(token: String, amount: BigInteger) {
             val known = held[token] ?: return
             if (known >= amount) spendFromRouter(token, amount)
@@ -316,7 +325,7 @@ class RouterLedgerDifferentialTest {
 
     private companion object {
         /** The number of router methods [act] chooses between. */
-        const val ACTIONS = 12
+        const val ACTIONS = 13
 
         val MAX_UINT256: BigInteger = BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE)
     }

@@ -608,6 +608,26 @@ class UniversalRouterStepsTest {
     }
 
     @Test
+    fun aTokenKeptInTheRouterIsStillASureLeftoverAfterASwapThatPassesItBetweenTwoPools() {
+        val transfer = tokenInput(ADDRESS_THIS, BigInteger.valueOf(1_000_000_000))
+        val keptOutput = v3ExactInInput(WETH_TO_USDC, ADDRESS_THIS)
+        val twoPools = v3ExactInInput(WETH_TO_USDC_TO_DAI, SIGNER)
+
+        // The second pool takes at most what the first paid out, never the USDC kept before: 1000 USDC moved in, or an earlier swap's output.
+        assertTrue(leaves(byteArrayOf(PERMIT2_TRANSFER_FROM, V3_SWAP), listOf(transfer, twoPools)))
+        assertFalse(mayStay(byteArrayOf(PERMIT2_TRANSFER_FROM, V3_SWAP), listOf(transfer, twoPools)))
+        assertTrue(leaves(byteArrayOf(V3_SWAP, V3_SWAP), listOf(keptOutput, twoPools)))
+        // It stays in either order, and a later step that spends or takes it out still does.
+        assertTrue(leaves(byteArrayOf(V3_SWAP, PERMIT2_TRANSFER_FROM), listOf(twoPools, transfer)))
+        val spendKept = v3ExactInInput(USDC_TO_WETH, SIGNER, payerIsUser = false, amountIn = BigInteger.valueOf(1_000_000_000))
+        assertFalse(leaves(byteArrayOf(PERMIT2_TRANSFER_FROM, V3_SWAP, V3_SWAP), listOf(transfer, twoPools, spendKept)))
+        assertTrue(mayStay(byteArrayOf(PERMIT2_TRANSFER_FROM, V3_SWAP, V3_SWAP), listOf(transfer, twoPools, spendKept)))
+        val sweep = tokenInput(SIGNER, BigInteger.ZERO)
+        assertFalse(leaves(byteArrayOf(PERMIT2_TRANSFER_FROM, V3_SWAP, SWEEP), listOf(transfer, twoPools, sweep)))
+        assertFalse(mayStay(byteArrayOf(PERMIT2_TRANSFER_FROM, V3_SWAP, SWEEP), listOf(transfer, twoPools, sweep)))
+    }
+
+    @Test
     fun aWrapThatLeavesTheWrappedCoinInTheRouterIsLeftOverUntilAStepSpendsOrTakesItOut() {
         val wrap = wrapInput(ADDRESS_THIS)
         val spendsAll = v3ExactInInput(WETH_TO_USDC, SIGNER, payerIsUser = false)

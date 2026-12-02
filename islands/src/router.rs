@@ -12,9 +12,10 @@
 //!
 //! A swap the pool may fill in part (a Uniswap v3 exact input: the pool stops at the router's price limit) takes at most its amount out
 //! of the router, and what the pool does not take stays there. Its ops ([SPEND_UP_TO], [SPEND_UP_TO_IF_HELD], [TAKE_UP_TO_ALL]) leave the
-//! token's entry as an amount that is surely held plus a part that may stay ([Held::AtLeast]). The report sets [LEFTOVER] when the router
-//! surely keeps something, and otherwise [MAY_STAY] when something may stay, so a part that stays only if the pool fills short is never a
-//! sure leftover.
+//! token's entry as an amount that is surely held plus a part that may stay ([Held::AtLeast]). A token that passes through the router
+//! between two pools of one swap ([MAY_KEEP]) is the same: the second pool takes at most what the first paid out, so what the router held
+//! before is still held, and a part of the rest may stay. The report sets [LEFTOVER] when the router surely keeps something, and otherwise
+//! [MAY_STAY] when something may stay, so a part that stays only if the pool fills short is never a sure leftover.
 #![forbid(unsafe_code)]
 
 /// The number of distinct tokens the ledger holds at once.
@@ -43,6 +44,9 @@ pub const SPEND_UP_TO_IF_HELD: u32 = 9;
 /// The op that takes all of `token` out of the router but a part that may stay: a swap of all the router holds, which the pool may fill
 /// in part.
 pub const TAKE_UP_TO_ALL: u32 = 10;
+/// The op that leaves a part of `token` that may stay, and takes nothing the router held before: a token that passes through the router
+/// between two pools of one swap, of which the second pool takes at most what the first paid out.
+pub const MAY_KEEP: u32 = 11;
 
 /// The query token has an entry.
 pub const PRESENT: u32 = 1;
@@ -259,9 +263,9 @@ impl Table {
 }
 
 /// The rule of one op on the entry of the token it names, for every op but WRAP_ETH (FS-660 1.3): the entry after the op, and whether the op
-/// overflows the ledger. Only an op that gives a token with no entry an entry needs a free slot (a KEEP of a non-zero amount, and
-/// KEEP_UNKNOWN), and `full` says there is none; an op that leaves such a token without an entry needs none. A sum must fit in 320 bits.
-/// None for a code the rule does not cover.
+/// overflows the ledger. Only an op that gives a token with no entry an entry needs a free slot (a KEEP of a non-zero amount,
+/// KEEP_UNKNOWN and MAY_KEEP), and `full` says there is none; an op that leaves such a token without an entry needs none. A sum must fit in
+/// 320 bits. None for a code the rule does not cover.
 fn change(entry: Option<Held>, op: &Op, full: bool) -> Option<(Option<Held>, bool)> {
     let amount = op.amount;
     Some(match (op.kind, entry) {
@@ -292,6 +296,9 @@ fn change(entry: Option<Held>, op: &Op, full: bool) -> Option<(Option<Held>, boo
         (SPEND | SPEND_IF_HELD | SPEND_UP_TO | SPEND_UP_TO_IF_HELD, _) => (entry, false),
         (TAKE_UP_TO_ALL, Some(_)) => (Some(Held::AtLeast(Amount::ZERO)), false),
         (TAKE_UP_TO_ALL, None) => (None, false),
+        (MAY_KEEP, None) => (Some(Held::AtLeast(Amount::ZERO)), full),
+        (MAY_KEEP, Some(Held::Known(known))) => (Some(Held::AtLeast(known)), false),
+        (MAY_KEEP, Some(Held::AtLeast(_) | Held::Unknown)) => (entry, false),
         (SPEND_UNKNOWN, Some(Held::Known(_))) => (Some(Held::Unknown), false),
         (SPEND_UNKNOWN, Some(Held::AtLeast(known))) if !known.is_zero() => (Some(Held::Unknown), false),
         (SPEND_UNKNOWN, _) => (entry, false),
@@ -526,6 +533,21 @@ mod tests {
     }
 
     #[test]
+    fn a_token_that_passes_between_two_pools_may_stay_and_what_was_held_before_is_still_held() {
+        let after = |ops: &[Op], query: u64| report(NATIVE, ops, TOKEN, amount(query));
+        let pass = op(MAY_KEEP, TOKEN, 0);
+        // Alone, a part may stay; with an amount kept before, known or not, that amount is a sure leftover in either order.
+        assert_eq!(after(&[pass], 1), PRESENT | MAY_STAY);
+        assert_eq!(after(&[op(KEEP, TOKEN, 5), pass], 5), PRESENT | KNOWN_AT_LEAST | LEFTOVER);
+        assert_eq!(after(&[op(KEEP_UNKNOWN, TOKEN, 0), pass], 1), PRESENT | LEFTOVER);
+        assert_eq!(after(&[pass, op(KEEP, TOKEN, 5)], 5), PRESENT | KNOWN_AT_LEAST | LEFTOVER);
+        assert_eq!(after(&[pass, pass], 1), PRESENT | MAY_STAY);
+        // A spend of all that was kept leaves only the part that may stay, and a take of all leaves nothing.
+        assert_eq!(after(&[op(KEEP, TOKEN, 5), pass, op(SPEND, TOKEN, 5)], 1), PRESENT | MAY_STAY);
+        assert_eq!(after(&[op(KEEP, TOKEN, 5), pass, op(TAKE_ALL, TOKEN, 0)], 0), 0);
+    }
+
+    #[test]
     fn wrap_turns_the_native_entry_unknown_and_the_token_only_when_it_is_held_or_flagged() {
         let kept = [op(KEEP, NATIVE, 5), op(WRAP_ETH, TOKEN, 0)];
         assert_eq!(report(NATIVE, &kept, NATIVE, amount(1)), PRESENT | LEFTOVER);
@@ -560,6 +582,8 @@ mod tests {
             let ops: Vec<Op> = full.iter().copied().chain([ninth]).collect();
             assert_eq!(report(NATIVE, &ops, 9, amount(0)), LEFTOVER);
         }
+        let passed: Vec<Op> = full.iter().copied().chain([op(MAY_KEEP, 9, 0)]).collect();
+        assert_eq!(report(NATIVE, &passed, 9, amount(0)), LEFTOVER | OVERFLOW);
         let mut wrapped: Vec<Op> = (1..=7).map(|token| op(KEEP, token, 1)).collect();
         wrapped.extend([op(KEEP, NATIVE, 5), op(WRAP_ETH, 9, 0)]);
         assert_eq!(report(NATIVE, &wrapped, 9, amount(0)), LEFTOVER);
@@ -718,6 +742,7 @@ mod proofs {
             (SPEND_IF_HELD | SPEND_UP_TO_IF_HELD, Some(Held::AtLeast(k))) if k.at_least(a) => (up_to(k), false),
             (SPEND_UP_TO_IF_HELD, Some(Held::Known(k))) if k.at_least(a) => (up_to(k), false),
             (TAKE_UP_TO_ALL, Some(_)) => (Some(Held::AtLeast(Amount::ZERO)), false),
+            (MAY_KEEP, None | Some(Held::Known(_))) => (Some(Held::AtLeast(shown(entry))), entry.is_none() && full),
             (SPEND_UNKNOWN, Some(Held::Known(_))) => (Some(Held::Unknown), false),
             (SPEND_UNKNOWN, Some(Held::AtLeast(k))) if !k.is_zero() => (Some(Held::Unknown), false),
             _ => (entry, false),
@@ -806,6 +831,48 @@ mod proofs {
         if after.is_some_and(Held::surely_held) {
             assert!(entry.is_some_and(Held::surely_held));
         }
+    }
+
+    /// A token that passes through the router between two pools of one swap (FS-660 POST-5, #2414): on every entry state the ledger can hold,
+    /// with the ledger full or not, MAY_KEEP follows its rule and balances, overflows exactly when the token has no entry and no slot is
+    /// free, and otherwise leaves an entry that shows the amount it showed before and is surely held exactly when it was. So it never
+    /// erases an amount the router surely holds, and the part that may stay is never a sure leftover.
+    /// `no_op_leaves_a_known_amount_of_zero` proves that the ledger holds no known amount of zero.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn a_token_between_two_pools_never_changes_what_is_surely_held() {
+        let entry = any_entry();
+        kani::assume(!known_zero(entry));
+        let full: bool = kani::any();
+        let op = Op { kind: MAY_KEEP, token: 0, flag: kani::any(), amount: any_uint256() };
+        check_single(entry, &op, full);
+        let (after, overflow) = change(entry, &op, full).unwrap();
+        assert_eq!(overflow, entry.is_none() && full);
+        if !overflow {
+            assert!(after.is_some());
+            assert_eq!(shown(after), shown(entry));
+            assert_eq!(after.is_some_and(Held::surely_held), entry.is_some_and(Held::surely_held));
+        }
+    }
+
+    /// Whether an entry is a known amount of zero, which the ledger never holds.
+    fn known_zero(entry: Option<Held>) -> bool {
+        matches!(entry, Some(Held::Known(known)) if known.is_zero())
+    }
+
+    /// No op gives a token a known amount of zero: an entry that is not one is not one after any op, WRAP_ETH included. The ledger starts
+    /// empty (`replay_of_no_ops_holds_nothing`) and `apply` writes only these entries, so no log of any length leaves one.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn no_op_leaves_a_known_amount_of_zero() {
+        let entry = any_entry();
+        let other = any_entry();
+        kani::assume(!known_zero(entry) && !known_zero(other));
+        if let Some((after, _)) = change(entry, &Op { amount: any_uint256(), ..kani::any() }, kani::any()) {
+            assert!(!known_zero(after));
+        }
+        let (native, wrapped, _) = wrap(entry, other, kani::any(), kani::any());
+        assert!(!known_zero(native) && !known_zero(wrapped));
     }
 
     /// TAKE_ALL, KEEP_UNKNOWN, SPEND_UNKNOWN and WRAP_ETH follow their rules on every entry state, with the ledger full or not.
@@ -907,7 +974,7 @@ mod proofs {
         }
     }
 
-    /// The induction step of POST-6 (INV-C), on `apply` itself: for a ledger in any state, any op of the ten kinds (a WRAP_ETH never of
+    /// The induction step of POST-6 (INV-C), on `apply` itself: for a ledger in any state, any op of the eleven kinds (a WRAP_ETH never of
     /// the native coin), any native coin and any token, an op that leaves no overflow keeps that token balanced. What the ledger showed for
     /// the token, plus what the op deposited for it, is what the ledger shows now, plus what the op removed and dropped for it, in exact
     /// arithmetic. The op is never malformed, and the overflow flag only rises.
@@ -916,7 +983,7 @@ mod proofs {
     fn apply_keeps_every_token_balanced() {
         let native: u32 = kani::any();
         let kind: u32 = kani::any();
-        kani::assume((KEEP..=TAKE_UP_TO_ALL).contains(&kind));
+        kani::assume((KEEP..=MAY_KEEP).contains(&kind));
         let op = Op { kind, token: kani::any(), flag: kani::any(), amount: any_uint256() };
         kani::assume(kind != WRAP_ETH || op.token != native);
         let token: u32 = kani::any();
@@ -1040,7 +1107,7 @@ mod proofs {
         ];
         let bits = report(native, &ops, token, any_uint256());
         assert_eq!(bits & !(PRESENT | KNOWN_AT_LEAST | LEFTOVER | OVERFLOW | MALFORMED | MAY_STAY), 0);
-        if !(KEEP..=TAKE_UP_TO_ALL).contains(&kind) {
+        if !(KEEP..=MAY_KEEP).contains(&kind) {
             assert_eq!(bits, MALFORMED | LEFTOVER);
         }
     }
@@ -1377,9 +1444,9 @@ mod proofs {
         table
     }
 
-    /// One op of a single token, of any of the nine kinds that name only their token.
+    /// One op of a single token, of any of the ten kinds that name only their token.
     fn any_single_token_op() -> Op {
-        let kind: u32 = match kani::any::<u8>() % 9 {
+        let kind: u32 = match kani::any::<u8>() % 10 {
             0 => KEEP,
             1 => KEEP_UNKNOWN,
             2 => TAKE_ALL,
@@ -1388,7 +1455,8 @@ mod proofs {
             5 => SPEND_UNKNOWN,
             6 => SPEND_UP_TO,
             7 => SPEND_UP_TO_IF_HELD,
-            _ => TAKE_UP_TO_ALL,
+            8 => TAKE_UP_TO_ALL,
+            _ => MAY_KEEP,
         };
         Op { kind, token: kani::any(), flag: false, amount: any_uint256() }
     }

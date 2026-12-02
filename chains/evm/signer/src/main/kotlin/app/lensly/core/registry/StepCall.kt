@@ -256,15 +256,11 @@ internal class StepCall private constructor(
     }
 
     /**
-     * A multi-hop exact input, paid by the router or the signer: each middle token is the output of one pool and the input of the next, so the
-     * router keeps it of an amount that is not known, and the next pool takes up to all of it. What that pool does not take may stay in the
-     * router (#2405).
+     * A multi-hop exact input, paid by the router or the signer: each middle token is the output of one pool and the input of the next, which
+     * takes at most that output and never what the router held before. What that pool does not take may stay in the router (#2405, #2414).
      */
     private fun middleTokensMayStay(route: Route) {
-        for (token in route.tokens.drop(1).dropLast(1)) {
-            router.append(RouterOp.KEEP_UNKNOWN, token)
-            router.append(RouterOp.TAKE_UP_TO_ALL, token)
-        }
+        for (token in route.tokens.drop(1).dropLast(1)) router.append(RouterOp.MAY_KEEP, token)
     }
 
     /**
@@ -601,6 +597,9 @@ internal enum class RouterOp(val code: Int) {
 
     /** Takes all of the token out of the router but a part that may stay: a swap of all the router holds, which the pool may fill in part. */
     TAKE_UP_TO_ALL(10),
+
+    /** Leaves a part of the token that may stay, and takes nothing held before: a token that passes between two pools of one swap. */
+    MAY_KEEP(11),
 }
 
 /** The number of bytes in a uint256 word. */
