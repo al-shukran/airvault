@@ -135,7 +135,7 @@ internal object SwapRouterSteps {
         text("Unknown router call $selector: raw input ")
         shown(item, Display.Hex)
         warning("Lensly cannot read router call $selector in this multicall. Its raw input is under Details.")
-        unreadCommand(selector)
+        unreadCommand("router call $selector")
     }
 
     /** The line of a call Lensly knows but cannot read, which shows [item] raw. [selector] is its first 4 bytes, or 0x when it has none. */
@@ -143,7 +143,7 @@ internal object SwapRouterSteps {
         text("Router call $selector could not be read: raw input ")
         shown(item, Display.Hex)
         warning("Lensly cannot read the input of router call $selector. Its raw input is under Details.")
-        unreadCommand(selector)
+        unreadCommand("router call $selector")
     }
 
     /**

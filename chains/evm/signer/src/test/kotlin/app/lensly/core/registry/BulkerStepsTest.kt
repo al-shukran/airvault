@@ -128,7 +128,7 @@ class BulkerStepsTest {
             steps.warnings.toString(),
         )
         // The review gives the unread action its own check, which the owner ticks before signing (#2079).
-        assertEquals(listOf("ACTION_SUPPLY_STETH"), steps.unreadCommands)
+        assertEquals(listOf("bulker action ACTION_SUPPLY_STETH in this call"), steps.unreadCommands)
     }
 
     @Test
