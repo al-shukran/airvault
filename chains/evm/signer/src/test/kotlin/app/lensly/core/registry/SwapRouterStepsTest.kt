@@ -804,6 +804,29 @@ class SwapRouterStepsTest {
         assertFalse(multicallOf(swapItem(SWAP_ROUTER), sweepItem(USDC, SENDER_EXACT_INPUT_SINGLE)).leavesInRouter)
     }
 
+    @Test
+    fun anUnwrapToTheRouterItselfLeavesNoWethAndNoEth() {
+        // The router takes ETH only from WETH9 (PeripheryPayments.sol:14-16), so an unwrap of any WETH to itself reverts: a call that
+        // succeeds leaves neither the WETH nor ETH in the router (#2456). The deployed router answers an eth_call of
+        // multicall([wrapETH(1), unwrapWETH9(0, router)]) with "STE".
+        val unwrapWithFee = item(
+            "0x9b2c0a37",
+            abiWord(BigInteger.ZERO),
+            abiAddressWord(SWAP_ROUTER),
+            abiWord(BigInteger.ONE),
+            abiAddressWord(SENDER_EXACT_INPUT_SINGLE),
+        )
+        listOf(unwrapItem(SWAP_ROUTER), unwrapWithFee).forEach { unwrap ->
+            listOf(
+                multicallOf(swapInto(WETH), unwrap, sweepItem(WETH, SENDER_EXACT_INPUT_SINGLE)),
+                multicallOf(swapInto(WETH), unwrap),
+            ).forEach { steps ->
+                assertFalse(steps.leavesInRouter, steps.lines.toString())
+                assertFalse(steps.mayStayInRouter, steps.lines.toString())
+            }
+        }
+    }
+
     /** A swap of WETH to USDC through one pool, paid to the signer: an exact input or output of [amount] for [selector]. */
     private fun wethSwapItem(selector: String, amount: BigInteger): ByteArray = item(
         selector,

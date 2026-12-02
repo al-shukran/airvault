@@ -316,10 +316,12 @@ internal class StepCall private constructor(
         /**
          * v3-periphery contracts/base/PeripheryPayments.sol:19-27 and PeripheryPaymentsWithFee.sol:17-34; swap-router-contracts
          * contracts/base/PeripheryPaymentsExtended.sol:11-13 and PeripheryPaymentsWithFeeExtended.sol:15-21 (no recipient: the message
-         * sender). All the router's WETH leaves it, unless the recipient is the router itself.
+         * sender). All the router's WETH leaves it, whoever the recipient is. The router takes ETH only from WETH9
+         * (PeripheryPayments.sol:14-16), so an unwrap to the router itself, or a fee paid to it, reverts unless the router holds no WETH:
+         * no ETH stays (#2456). The Universal Router's unwrap differs, as its Payments.sol skips the transfer to itself.
          */
         is RouterEffect.SwapRouter02Unwrap -> {
-            if (effect.recipient?.peekAddress() != contract) emptyRouterOf(WETH_MAINNET)
+            emptyRouterOf(WETH_MAINNET)
             effect.line(this)
         }
         /**
