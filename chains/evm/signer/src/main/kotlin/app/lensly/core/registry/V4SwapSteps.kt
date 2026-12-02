@@ -123,7 +123,7 @@ internal object V4SwapSteps {
      * null when the input or any of its actions cannot be read. An action that is [Step.Unread], with its reason, makes the whole command
      * that one [Step.Unread]. The caller runs it inside [StepLedger.nested], so a null or an unread command rolls back every value it read.
      */
-    fun describe(command: StepValue, input: StepValue, call: StepCall, periphery: Periphery = Periphery.AT_4D85E047): Step? {
+    fun describe(command: StepValue, input: StepValue, call: StepCall, periphery: Periphery): Step? {
         val values = input.arguments(INPUT) ?: return null
         val actions = values[0]
         val params = values[1].items()

@@ -18,6 +18,10 @@ import org.junit.Test
 import org.web3j.utils.Numeric
 
 private const val UR_V2 = "0x66a9893cc07d91d95644aedd05d03f95e1dba8af"
+
+/** Universal Router 2.1.1 and 2.1.2, whose sources pin v4-periphery 3231810e and 545a5d2a. */
+private const val UR_2_1_1 = "0x4c82d1fbfe28c977cbb58d8c7ff8fcf9f70a2cca"
+private const val UR_2_1_2 = "0x23617e59a5925b2a4bf75d73ff6711cd0b29de85"
 private const val EXECUTE = "0x3593564c"
 private const val EXECUTE_SIGNATURE = "execute(bytes,bytes[],uint256)"
 private const val NO_HOOK = "0x0000000000000000000000000000000000000000"
@@ -42,11 +46,19 @@ private fun stepsOf(calldata: String, from: String, value: BigInteger = BigInteg
     return CallSteps.describe(STEP_REGISTRY, 1, UR_V2, EXECUTE, EXECUTE_SIGNATURE, from, value, decoded)
 }
 
-/** The steps of a call whose only command is V4_SWAP (0x10) with [input], sent by the signer, or by [caller] when a batch makes the call. */
-private fun stepsOfV4(input: ByteArray, caller: String = SIGNER, value: BigInteger = BigInteger.ZERO): ShownSteps? = CallSteps.describe(
+/**
+ * The steps of a call to [router] (UR V2 by default) whose only command is V4_SWAP (0x10) with [input], sent by the signer, or by [caller]
+ * when a batch makes the call.
+ */
+private fun stepsOfV4(
+    input: ByteArray,
+    caller: String = SIGNER,
+    value: BigInteger = BigInteger.ZERO,
+    router: String = UR_V2,
+): ShownSteps? = CallSteps.describe(
     STEP_REGISTRY,
     1,
-    UR_V2,
+    router,
     EXECUTE,
     EXECUTE_SIGNATURE,
     SIGNER,
@@ -60,8 +72,8 @@ private fun stepsOfV4(input: ByteArray, caller: String = SIGNER, value: BigInteg
 )
 
 /** Asserts that a V4_SWAP command with [input] is shown raw, with its warning, and no partial summary. */
-private fun assertShownRaw(input: ByteArray) {
-    val steps = assertNotNull(stepsOfV4(input))
+private fun assertShownRaw(input: ByteArray, router: String = UR_V2) {
+    val steps = assertNotNull(stepsOfV4(input, router = router))
     assertEquals(listOf("Command 0x10 could not be read: raw input 0x${input.toHex()}"), steps.lines)
     assertEquals(listOf(UNREAD_WARNING), steps.warnings)
 }
@@ -685,6 +697,21 @@ class V4SwapStepsTest {
                 if (action == 0x06 || action == 0x07) assertEquals(before.lines, after.lines, "0x%02x on $periphery".format(action))
             }
         }
+    }
+
+    @Test
+    fun eachRouterHandsItsV4SwapToTheV4PeripheryItsSourcePins() {
+        // #2302: 2.1.1 pins 3231810e and 2.1.2 pins 545a5d2a (lib/v4-periphery at 999d561c and 802fe4c1), V2 pins 4d85e047.
+        val key = poolKey(USDC, WETH, 500)
+        val withPrice = v4Input(byteArrayOf(0x08), listOf(singlePoolWithPrice(key, true, BigInteger.TEN.pow(18), BigInteger.TEN.pow(7), BigInteger.ZERO)))
+        val withoutPrice = v4Input(byteArrayOf(0x08), listOf(singlePool(key, true, BigInteger.TEN.pow(18), BigInteger.TEN.pow(7))))
+
+        assertEquals(listOf("Swap up to 10 USDC for up to 1 WETH via Uniswap v4 (0.05%)"), assertNotNull(stepsOfV4(withPrice, router = UR_2_1_1)).lines)
+        assertEquals(listOf("Swap up to 10 USDC for exactly 1 WETH via Uniswap v4 (0.05%)"), assertNotNull(stepsOfV4(withPrice, router = UR_2_1_2)).lines)
+        assertEquals(listOf("Swap up to 10 USDC for up to 1 WETH via Uniswap v4 (0.05%)"), assertNotNull(stepsOfV4(withoutPrice)).lines)
+        assertShownRaw(withPrice)
+        assertShownRaw(withoutPrice, router = UR_2_1_1)
+        assertShownRaw(withoutPrice, router = UR_2_1_2)
     }
 
     @Test

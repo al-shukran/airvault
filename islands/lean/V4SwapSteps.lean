@@ -933,7 +933,7 @@ def partAt (shift : Nat) : String := if shift = 0 then "parts[index]" else s!"pa
 
 /-- `describe`, with its decode, guards and pairing rendered from `outer`. The empty branch is copied: it is the empty list of pairs. -/
 def describeBlock : String := "\n".intercalate [
-  "    fun describe(command: StepValue, input: StepValue, call: StepCall, periphery: Periphery = Periphery.AT_4D85E047): Step? {",
+  "    fun describe(command: StepValue, input: StepValue, call: StepCall, periphery: Periphery): Step? {",
   "        val values = input.arguments(INPUT) ?: return null",
   s!"        val actions = values[{outer.actionsAt}]",
   s!"        val params = values[{outer.paramsAt}].items()",

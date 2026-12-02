@@ -1110,14 +1110,17 @@ class UniversalRouterStepsTest {
         }
     }
 
-    /** #2302 (part 2 reads it): 2.1.x runs its own v4 swap at 0x10, which Lensly does not read yet, so it warns as an unknown command. */
+    /**
+     * #2302: 2.1.x runs the v4 swap at 0x10 with its own v4-periphery, whose swap structs add a minimum price per hop, so the V2 swap's
+     * input does not read there: the command is shown raw, not as an unknown command and not with V2's fields.
+     */
     @Test
-    fun theV4SwapOn2_1IsAnUnknownCommandThatWarns() {
+    fun theV2V4SwapIsShownRawOn2_1WhoseV4PeripheryDecodesAnotherStruct() {
         UR_2_1.forEach { contract ->
             val steps = assertNotNull(stepsOf(StepVectors.UR_V2_V4, contract), contract)
 
-            assertTrue(steps.lines[1].startsWith("Unknown command 0x10: raw input 0x"), steps.lines[1])
-            assertEquals(listOf("0x10"), steps.unreadCommands)
+            assertTrue(steps.lines[1].startsWith("Command 0x10 could not be read: raw input 0x"), steps.lines[1])
+            assertEquals(listOf("Lensly cannot read the input of command 0x10. Its raw input is under Details."), steps.warnings)
         }
     }
 
