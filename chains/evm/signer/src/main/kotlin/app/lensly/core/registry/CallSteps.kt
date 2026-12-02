@@ -86,7 +86,13 @@ class CallSteps internal constructor(internal val step: Step) {
  * accepts them; every other one is [UNREADABLE], the unreadable line and no steps. The review holds only this type, so no steps reach it
  * that the island refused.
  */
-class ShownSteps private constructor(steps: CallSteps, unshown: List<String>, described: Boolean, leavesInRouter: Boolean) {
+class ShownSteps private constructor(
+    steps: CallSteps,
+    unshown: List<String>,
+    described: Boolean,
+    leavesInRouter: Boolean,
+    mayStayInRouter: Boolean,
+) {
     /** The lines of [CallSteps.lines]. */
     val lines: List<String> = steps.lines
 
@@ -96,8 +102,14 @@ class ShownSteps private constructor(steps: CallSteps, unshown: List<String>, de
     /** The other accounts the steps pay, as [CallSteps.addresses]. */
     val addresses: List<String> = steps.addresses
 
-    /** Whether a router step leaves ETH or tokens in the router that no later step takes out, read from the router log (see [of]). */
+    /** Whether a router step surely leaves ETH or tokens in the router that no later step takes out, read from the router log (see [of]). */
     val leavesInRouter: Boolean = leavesInRouter
+
+    /**
+     * Whether nothing is surely left in the router, but part of a swap the pool may fill in part may stay there, read from the router log
+     * (see [of]). The island never reports it with [leavesInRouter].
+     */
+    val mayStayInRouter: Boolean = mayStayInRouter
 
     /** The commands Lensly does not read, as [CallSteps.unreadCommands]. */
     val unreadCommands: List<String> = steps.unreadCommands
@@ -113,7 +125,8 @@ class ShownSteps private constructor(steps: CallSteps, unshown: List<String>, de
 
     companion object {
         /** The unreadable line and no steps: what a call shows when Lensly cannot read it. */
-        val UNREADABLE = ShownSteps(CallSteps(line { text(UNREADABLE_CALL) }), emptyList(), described = false, leavesInRouter = false)
+        val UNREADABLE =
+            ShownSteps(CallSteps(line { text(UNREADABLE_CALL) }), emptyList(), described = false, leavesInRouter = false, mayStayInRouter = false)
 
         /**
          * The steps a describer produced for [call], or [UNREADABLE] when no describer did ([steps] is null), the island's step check answers
@@ -129,16 +142,22 @@ class ShownSteps private constructor(steps: CallSteps, unshown: List<String>, de
                 warningCount = steps?.let { it.warnings.size + it.unreadCommands.size } ?: 0,
                 shown = steps?.shown.orEmpty(),
             )
-            val leavesInRouter = when (val report = call.routerReport()) {
+            val router = when (val report = call.routerReport()) {
                 is RouterReport.Refused -> return UNREADABLE
-                is RouterReport.Read -> report.leftover
+                is RouterReport.Read -> report
             }
             when (verdict) {
                 is StepsVerdict.Refused -> return UNREADABLE
                 StepsVerdict.Shown -> {}
             }
             if (steps == null) return UNREADABLE
-            return ShownSteps(steps, call.ledger.unshownRows(), described = steps.lines.isNotEmpty(), leavesInRouter = leavesInRouter)
+            return ShownSteps(
+                steps,
+                call.ledger.unshownRows(),
+                described = steps.lines.isNotEmpty(),
+                leavesInRouter = router.leftover,
+                mayStayInRouter = router.mayStay,
+            )
         }
     }
 }

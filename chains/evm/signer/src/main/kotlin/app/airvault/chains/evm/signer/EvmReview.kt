@@ -638,6 +638,8 @@ class EvmReviewBuilder(
             }
             if (gap.proxy != null) add(Warning(Danger.DANGER, CODE_PROXY, PROXY_WARNING, field, ACK_UPGRADE))
             if (gap.steps.leavesInRouter) add(Warning(Danger.DANGER, CODE_ROUTER_LEFTOVER, ROUTER_LEFTOVER_WARNING, field, ACK_ROUTER_LEFTOVER))
+            // A part that stays only if the pool fills short is a caution with no check to tick, never with the DANGER above (#2368).
+            if (gap.steps.mayStayInRouter) add(Warning(Danger.CAUTION, CODE_ROUTER_MAY_STAY, ROUTER_MAY_STAY_WARNING, field))
             val paysOther = batched && gap.steps.addresses.isNotEmpty()
             gap.steps.warnings.forEach {
                 add(if (paysOther) Warning(Danger.DANGER, CODE_STEPS, it, field, ACK_STEP_PAYEE) else Warning(Danger.CAUTION, CODE_STEPS, it, field))
@@ -1249,6 +1251,9 @@ internal const val ACK_STEP_PAYEE = "I understand this call pays an account othe
 /** The DANGER on a router call whose steps leave ETH or tokens in the router, where the next caller can take them. */
 internal const val ROUTER_LEFTOVER_WARNING = "This leaves ETH or tokens in the router, where anyone can take them"
 
+/** The caution on a router call whose swap the pool may fill in part, when nothing else is left in the router (#2368). */
+internal const val ROUTER_MAY_STAY_WARNING = "If the pool cannot fill this swap in full, part of it may stay in the router, where anyone can take it"
+
 /** The check the owner ticks for a router call that leaves ETH or tokens in the router, by name. */
 internal const val ACK_ROUTER_LEFTOVER = "I understand this call leaves ETH or tokens in the router, where anyone can take them."
 
@@ -1270,6 +1275,7 @@ internal const val CODE_WHITELIST = "evm.whitelisted-call"
 internal const val CODE_PROXY = "evm.proxy"
 internal const val CODE_STEPS = "evm.steps"
 internal const val CODE_ROUTER_LEFTOVER = "evm.router-leftover"
+internal const val CODE_ROUTER_MAY_STAY = "evm.router-may-stay"
 internal const val CODE_MESSAGE = "evm.personal-message"
 private const val CODE_MESSAGE_CHAIN = "evm.personal-message.chain"
 internal const val CODE_MESSAGE_HASH = "evm.personal-message.hash"
