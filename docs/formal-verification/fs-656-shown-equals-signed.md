@@ -187,7 +187,6 @@ The [shared trusted base](README.md#trusted-base-shared-by-every-proof) applies.
 
 ### Known Gaps
 
-- #2079 (open decision): a Universal Router batch with one command Lensly cannot read can reach Hold to Sign without the required tick. This concerns the acknowledgement tick, not the value of any row.
 - #2106 (decided, closed by PR #2128): the Solana nonce seed row is checked for invisible characters. A printable seed shows its escaped text, and a seed that is not printable shows its UTF-8 bytes in hex with the note `Not printable`.
 - The router accounting harness of PR #2073 (FS-660, not a property of FS-656) has no Kani verdict yet: it timed out after 3 hours at load 12 and ran out of memory on an 8 GB server. The FS-660 property does not rely on it.
 
