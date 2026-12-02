@@ -1048,6 +1048,36 @@ class UniversalRouterStepsTest {
     }
 
     /**
+     * #2478: no Uniswap v3 pool holds one token twice (v3-core UniswapV3Factory.sol :40), so the router's call to the pool of a hop from a
+     * token to itself reverts. A v3 swap whose path has one, first, in the middle or last, is shown raw with its reason, on each
+     * deployment, for an exact input or output; a path that goes back to a token it left, with no such hop, is read.
+     */
+    @Test
+    fun aV3SwapWithAHopFromATokenToItselfIsShownRawWithItsReason() {
+        val fee = byteArrayOf(0, 1, 0xf4.toByte())
+        fun path(vararg tokens: String): ByteArray = tokens.map { Numeric.hexStringToByteArray(it) }.reduce { a, b -> a + fee + b }
+        val sameTokenPaths = listOf(path(WETH, WETH), path(WETH, WETH, USDC), path(USDC, WETH, WETH, DAI), path(WETH, USDC, USDC))
+        (listOf(UR_V1_2, UR_V2) + UR_2_1).forEach { contract ->
+            listOf(V3_SWAP to "0x00", V3_SWAP_EXACT_OUT to "0x01").forEach { (command, name) ->
+                fun steps(path: ByteArray) =
+                    assertNotNull(stepsOfParts(contract, byteArrayOf(command), listOf(swapInput(contract, v3ExactInInput(path, SIGNER, amountIn = ONE_ETH, limit = ONE_ETH)))), contract)
+                sameTokenPaths.forEach { sameTokenPath ->
+                    val refused = steps(sameTokenPath)
+                    assertTrue(refused.lines.single().startsWith("Command $name could not be read: raw input 0x"), "$contract: ${refused.lines}")
+                    assertEquals(
+                        listOf("Command $name swaps a token for itself, which no pool allows, so the router would revert. Its raw input is under Details."),
+                        refused.warnings,
+                        "$contract $name",
+                    )
+                }
+                // A round trip back to WETH has no hop from a token to itself, so it is read.
+                val read = steps(path(WETH, USDC, WETH)).lines.single()
+                assertTrue(read.startsWith("Swap up to "), "$contract: $read")
+            }
+        }
+    }
+
+    /**
      * #2451: an exact output reverts when the input pool asks for more than its maximum input (V3SwapRouter.sol b122a8d2 :58, :125), and
      * a pool always asks for more than 0 (:36), so one whose maximum input is 0 is shown raw with its reason, on a path of one pool or
      * more; a maximum input of 1 is still read.
