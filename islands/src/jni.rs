@@ -284,7 +284,8 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_cborCheck(
 
 /// The `stepsCheck` export: the answer of `steps::check` for one call. `decoded`, `consumed` and `exempt` are Java `int[]`s of ledger ids,
 /// `lineCount` and `warningCount` are the numbers of step lines and warnings, and `described` a Kotlin `Boolean`. A null or unreadable
-/// array is refused as not described, so the call is shown as unreadable.
+/// array is refused as not described, so the call is shown as unreadable: the failed copy's exception is cleared, so Kotlin gets that
+/// answer and no exception.
 ///
 /// # Safety
 ///
@@ -309,6 +310,7 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_stepsCheck(
 }
 
 /// The slots of the JNI function table (JNINativeInterface) that the export calls, counted from 0 as the JNI specification numbers them.
+const EXCEPTION_CLEAR: usize = 17;
 const GET_ARRAY_LENGTH: usize = 171;
 const GET_BYTE_ARRAY_REGION: usize = 200;
 const GET_INT_ARRAY_REGION: usize = 203;
@@ -322,6 +324,7 @@ type IntArrayRegionFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32,
 type LongArrayRegionFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, i32, *mut i64);
 type SetLongArrayRegionFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, i32, *const i64);
 type ExceptionCheckFn = unsafe extern "system" fn(*mut c_void) -> u8;
+type ExceptionClearFn = unsafe extern "system" fn(*mut c_void);
 
 /// The function in slot `index` of the JNI function table of `env`, as the function type `F`.
 ///
@@ -334,7 +337,23 @@ unsafe fn function<F: Copy>(env: *mut c_void, index: usize) -> F {
     std::mem::transmute_copy::<*const c_void, F>(&slot)
 }
 
-/// The elements of a Java `int[]`, as bit patterns. None for a null reference.
+/// Whether the region copy just made left an exception pending. A pending exception means the copy is not trustworthy (a bad reference or
+/// region), so the caller refuses the input. The exception is cleared first: otherwise the JVM would throw it when the export returns, and
+/// Kotlin would get the exception instead of the export's refusal value.
+///
+/// # Safety
+///
+/// `env` is a live JNI environment of the calling thread.
+unsafe fn copy_failed(env: *mut c_void) -> bool {
+    if function::<ExceptionCheckFn>(env, EXCEPTION_CHECK)(env) == 0 {
+        return false;
+    }
+    function::<ExceptionClearFn>(env, EXCEPTION_CLEAR)(env);
+    true
+}
+
+/// The elements of a Java `int[]`, as bit patterns. None for a null reference, or for a copy that leaves an exception pending, which is
+/// cleared (`copy_failed`).
 ///
 /// # Safety
 ///
@@ -347,14 +366,14 @@ unsafe fn copy_ints(env: *mut c_void, array: *mut c_void) -> Option<Vec<u32>> {
     let mut elements = vec![0u32; usize::try_from(length).ok()?];
     // A `u32` has the size and alignment of the Java element type `i32`, so the JVM writes each element's bits in place.
     function::<IntArrayRegionFn>(env, GET_INT_ARRAY_REGION)(env, array, 0, length, elements.as_mut_ptr().cast());
-    // A pending exception means the copy is not trustworthy (a bad reference or region), so the caller refuses the input.
-    if function::<ExceptionCheckFn>(env, EXCEPTION_CHECK)(env) != 0 {
+    if copy_failed(env) {
         return None;
     }
     Some(elements)
 }
 
-/// The elements of a Java `long[]`, as bit patterns. None for a null reference.
+/// The elements of a Java `long[]`, as bit patterns. None for a null reference, or for a copy that leaves an exception pending, which is
+/// cleared (`copy_failed`).
 ///
 /// # Safety
 ///
@@ -367,14 +386,14 @@ unsafe fn copy_longs(env: *mut c_void, array: *mut c_void) -> Option<Vec<u64>> {
     let mut elements = vec![0u64; usize::try_from(length).ok()?];
     // A `u64` has the size and alignment of the Java element type `i64`, so the JVM writes each element's bits in place.
     function::<LongArrayRegionFn>(env, GET_LONG_ARRAY_REGION)(env, array, 0, length, elements.as_mut_ptr().cast());
-    // A pending exception means the copy is not trustworthy (a bad reference or region), so the caller refuses the input.
-    if function::<ExceptionCheckFn>(env, EXCEPTION_CHECK)(env) != 0 {
+    if copy_failed(env) {
         return None;
     }
     Some(elements)
 }
 
-/// The elements of a Java `byte[]`, as bit patterns. None for a null reference.
+/// The elements of a Java `byte[]`, as bit patterns. None for a null reference, or for a copy that leaves an exception pending, which is
+/// cleared (`copy_failed`).
 ///
 /// # Safety
 ///
@@ -387,8 +406,7 @@ unsafe fn copy_bytes(env: *mut c_void, array: *mut c_void) -> Option<Vec<u8>> {
     let mut elements = vec![0u8; usize::try_from(length).ok()?];
     // A `u8` has the size and alignment of the Java element type `i8`, so the JVM writes each element's bits in place.
     function::<ByteArrayRegionFn>(env, GET_BYTE_ARRAY_REGION)(env, array, 0, length, elements.as_mut_ptr().cast());
-    // A pending exception means the copy is not trustworthy (a bad reference or region), so the caller refuses the input.
-    if function::<ExceptionCheckFn>(env, EXCEPTION_CHECK)(env) != 0 {
+    if copy_failed(env) {
         return None;
     }
     Some(elements)
@@ -618,7 +636,8 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_routerRepor
 }
 
 /// The `routerSumsTo` export: whether the 32-byte big-endian amounts in `values` (a `byte[]`, one after another) sum exactly to the 32-byte
-/// `total` (`router::sums_to_flat`). A null or unreadable array is not equal, so the batch is refused.
+/// `total` (`router::sums_to_flat`). A null or unreadable array is not equal, so the batch is refused: the failed copy's exception is
+/// cleared, so Kotlin gets that answer and no exception.
 ///
 /// # Safety
 ///
@@ -739,12 +758,17 @@ mod tests {
         PENDING.with(|pending| pending.get()) as u8
     }
 
+    unsafe extern "system" fn exception_clear(_env: *mut c_void) {
+        PENDING.with(|pending| pending.set(false));
+    }
+
     #[test]
     fn copy_ints_refuses_when_the_region_copy_leaves_an_exception_pending() {
         let mut table = vec![std::ptr::null::<c_void>(); EXCEPTION_CHECK + 1];
         table[GET_ARRAY_LENGTH] = length_of_two as *const c_void;
         table[GET_INT_ARRAY_REGION] = region_copy as *const c_void;
         table[EXCEPTION_CHECK] = exception_check as *const c_void;
+        table[EXCEPTION_CLEAR] = exception_clear as *const c_void;
         let table_ptr = table.as_ptr();
         let env = std::ptr::addr_of!(table_ptr) as *mut c_void;
         let array = std::ptr::NonNull::<c_void>::dangling().as_ptr();
@@ -754,6 +778,7 @@ mod tests {
 
         RAISE.with(|raise| raise.set(true));
         assert_eq!(unsafe { copy_ints(env, array) }, None);
+        assert!(!PENDING.with(|pending| pending.get()), "the refused copy leaves its exception pending");
     }
 
     /// Fills the byte buffer, then leaves an exception pending when `RAISE` is set, as a failing JVM copy does.
@@ -770,6 +795,7 @@ mod tests {
         table[GET_ARRAY_LENGTH] = length_of_two as *const c_void;
         table[GET_BYTE_ARRAY_REGION] = byte_region_copy as *const c_void;
         table[EXCEPTION_CHECK] = exception_check as *const c_void;
+        table[EXCEPTION_CLEAR] = exception_clear as *const c_void;
         let table_ptr = table.as_ptr();
         let env = std::ptr::addr_of!(table_ptr) as *mut c_void;
         let array = std::ptr::NonNull::<c_void>::dangling().as_ptr();
@@ -779,6 +805,7 @@ mod tests {
 
         RAISE.with(|raise| raise.set(true));
         assert_eq!(unsafe { copy_bytes(env, array) }, None);
+        assert!(!PENDING.with(|pending| pending.get()), "the refused copy leaves its exception pending");
     }
 
     #[test]
@@ -824,17 +851,19 @@ mod tests {
 /// FS-656 P1 and FS-660: the JNI reads pass each Java array to the island unchanged, and an array that is null or cannot be read reaches
 /// the island only as the input it refuses. The harnesses build a JNI environment whose function table holds, at the jni.h slots the
 /// exports use, functions that behave as the JNI specification states, and call the production code unchanged. The arrays have any length
-/// a Java array can have (up to `i32::MAX`) and any elements; each copy is checked at any index, so at every index.
+/// a Java array can have (up to `i32::MAX`) and any elements; each copy is checked at any index, so at every index. No exception is
+/// left pending when an export returns, so Kotlin gets the export's answer and not an exception.
 #[cfg(kani)]
 mod proofs {
     use super::*;
     use core::ptr::{addr_of, null, null_mut};
 
-    /// A Java `int[]` or `byte[]` as the modelled JVM holds it. When `raises` is set, its region copy leaves an exception pending after it
-    /// copies, an error of the JVM itself that the exports must still refuse.
+    /// A Java `int[]`, `long[]` or `byte[]` as the modelled JVM holds it. When `raises` is set, its region copy leaves an exception
+    /// pending after it copies, an error of the JVM itself that the exports must still refuse.
     struct JavaArray {
         length: i32,
         ints: *const i32,
+        longs: *const i64,
         bytes: *const i8,
         raises: bool,
     }
@@ -851,12 +880,17 @@ mod proofs {
 
     fn any_java_ints() -> JavaArray {
         let ints = any_jni_list::<i32>();
-        JavaArray { length: ints.len() as i32, ints: ints.as_ptr(), bytes: null(), raises: false }
+        JavaArray { length: ints.len() as i32, ints: ints.as_ptr(), longs: null(), bytes: null(), raises: false }
+    }
+
+    fn any_java_longs() -> JavaArray {
+        let longs = any_jni_list::<i64>();
+        JavaArray { length: longs.len() as i32, ints: null(), longs: longs.as_ptr(), bytes: null(), raises: false }
     }
 
     fn any_java_bytes() -> JavaArray {
         let bytes = any_jni_list::<i8>();
-        JavaArray { length: bytes.len() as i32, ints: null(), bytes: bytes.as_ptr(), raises: false }
+        JavaArray { length: bytes.len() as i32, ints: null(), longs: null(), bytes: bytes.as_ptr(), raises: false }
     }
 
     /// The reference the JVM passes for `array`, or null.
@@ -868,7 +902,8 @@ mod proofs {
         }
     }
 
-    /// The JNI specification allows no function the exports call, other than ExceptionCheck, while an exception is pending.
+    /// The JNI specification allows no function the exports call, other than ExceptionCheck and ExceptionClear, while an exception is
+    /// pending.
     unsafe fn no_exception_pending() {
         assert!(!PENDING, "a JNI function is called while an exception is pending");
     }
@@ -899,6 +934,15 @@ mod proofs {
         }
     }
 
+    /// GetLongArrayRegion: copies `len` elements from `start`.
+    unsafe extern "system" fn long_array_region(_env: *mut c_void, array: *mut c_void, start: i32, len: i32, buffer: *mut i64) {
+        let array = &*(array as *const JavaArray);
+        if let Some(start) = region_start(array, start, len) {
+            core::ptr::copy_nonoverlapping(array.longs.add(start), buffer, len as usize);
+            PENDING = array.raises;
+        }
+    }
+
     /// GetByteArrayRegion: copies `len` elements from `start`.
     unsafe extern "system" fn byte_array_region(_env: *mut c_void, array: *mut c_void, start: i32, len: i32, buffer: *mut i8) {
         let array = &*(array as *const JavaArray);
@@ -913,17 +957,27 @@ mod proofs {
         PENDING as u8
     }
 
-    /// Runs `f` with a JNI environment of the modelled JVM and no exception pending. The environment is a pointer to a pointer to the
-    /// function table, as jni.h lays it out.
+    /// ExceptionClear.
+    unsafe extern "system" fn exception_clear(_env: *mut c_void) {
+        PENDING = false;
+    }
+
+    /// Runs `f` with a JNI environment of the modelled JVM and no exception pending, and checks that no exception is pending when `f`
+    /// returns: the JVM would throw a pending exception as the export returns, so Kotlin would get it instead of the export's answer. The
+    /// environment is a pointer to a pointer to the function table, as jni.h lays it out.
     fn with_env<R>(f: impl FnOnce(*mut c_void) -> R) -> R {
         let mut table = [null::<c_void>(); EXCEPTION_CHECK + 1];
         table[GET_ARRAY_LENGTH] = array_length as *const c_void;
         table[GET_BYTE_ARRAY_REGION] = byte_array_region as *const c_void;
         table[GET_INT_ARRAY_REGION] = int_array_region as *const c_void;
+        table[GET_LONG_ARRAY_REGION] = long_array_region as *const c_void;
         table[EXCEPTION_CHECK] = exception_check as *const c_void;
+        table[EXCEPTION_CLEAR] = exception_clear as *const c_void;
         let table_ptr = table.as_ptr();
         unsafe { PENDING = false };
-        f(addr_of!(table_ptr) as *mut c_void)
+        let answer = f(addr_of!(table_ptr) as *mut c_void);
+        assert!(!unsafe { PENDING }, "an exception is pending when the export returns");
+        answer
     }
 
     /// Whether `copied` holds exactly the elements of the Java `int[]`, as bit patterns: the same length, and the same element at any
@@ -932,6 +986,13 @@ mod proofs {
         let array = &*array;
         let i: usize = kani::any();
         copied.len() == array.length as usize && (i >= copied.len() || copied[i] == *array.ints.add(i) as u32)
+    }
+
+    /// As [holds_ints], for a Java `long[]`.
+    unsafe fn holds_longs(copied: &[u64], array: *const JavaArray) -> bool {
+        let array = &*array;
+        let i: usize = kani::any();
+        copied.len() == array.length as usize && (i >= copied.len() || copied[i] == *array.longs.add(i) as u64)
     }
 
     /// As [holds_ints], for a Java `byte[]`.
@@ -957,6 +1018,25 @@ mod proofs {
             assert!(copied.is_none());
         } else {
             assert!(unsafe { holds_ints(&copied.expect("a readable array is copied"), &array) });
+        }
+    }
+
+    #[kani::proof]
+    fn copy_longs_returns_exactly_the_java_array() {
+        let array = any_java_longs();
+        let copied = with_env(|env| unsafe { copy_longs(env, reference(&array, false)) });
+        assert!(unsafe { holds_longs(&copied.expect("a readable array is copied"), &array) });
+    }
+
+    #[kani::proof]
+    fn copy_longs_refuses_when_an_exception_is_pending() {
+        let mut array = any_java_longs();
+        array.raises = kani::any();
+        let copied = with_env(|env| unsafe { copy_longs(env, reference(&array, false)) });
+        if array.raises {
+            assert!(copied.is_none());
+        } else {
+            assert!(unsafe { holds_longs(&copied.expect("a readable array is copied"), &array) });
         }
     }
 
