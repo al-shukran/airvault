@@ -103,8 +103,8 @@ module's `src/` outside `src/debug/` (so quotes, spacing, case and `shared/` res
 
 Runs in the `static` step, with no Gradle. Kotlin compiles `internal` to public bytecode, so Java source in any module could call the
 declarations FS-660's compile-time claims keep to their own module (#2329). The check fails for every `.java` file (any case of the
-extension, in any directory but build output, `.git/` and `.claude/worktrees/`) that `java-sources.sha256` does not list with its exact
-SHA-256, and for a listed file that is missing. The list holds the vendored Brotli decoder (`shared/src/main/java/org/brotli/dec`); a change
+extension, in any directory except `.git/` and `.claude/worktrees/`; git-ignored build output is skipped) that `java-sources.sha256` does not list with its exact
+SHA-256, and for a listed file that is missing. It rejects symlinks. The list holds the vendored Brotli decoder (`shared/src/main/java/org/brotli/dec`); a change
 to one of its files updates the line with `shasum -a 256 <file>`.
 
 ## Guard self-test — `selftest-guards.sh`
