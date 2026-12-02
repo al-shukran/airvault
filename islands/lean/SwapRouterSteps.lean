@@ -1073,14 +1073,14 @@ def stepCallKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core
 
 /-- The whole of `StepCall.apply`'s SwapRouter02 branch, in order (#2408, #2420): a swap of all the router holds takes up to all of it
 (`TAKE_UP_TO_ALL`) unless ETH the user sent stands in for the WETH; a WETH input the router pays spends up to its amount of ETH the router
-holds (`SPEND_UP_TO_IF_HELD`), or some unknown part of it for an exact output; then each middle token may stay, before a middle WETH
+holds (`SPEND_UP_TO`), or some unknown part of it for an exact output; then each middle token may stay, before a middle WETH
 strands the ETH; then the output is kept for the recipient. -/
 def swapRouterMiddleCallOp : String := "\n".intercalate [
   "            val wrapped = effect.allIn && effect.tokenIn == WETH_MAINNET && wrapEthInstead(effect.tokenIn, strands = false)",
   "            if (effect.allIn && !wrapped) router.append(RouterOp.TAKE_UP_TO_ALL, effect.tokenIn)",
   "            if (effect.tokenIn == WETH_MAINNET && !wrapped) {",
   "                if (effect.exactIn) {",
-  "                    router.append(RouterOp.SPEND_UP_TO_IF_HELD, NATIVE_COIN, amount = effect.amount.peekWord())",
+  "                    router.append(RouterOp.SPEND_UP_TO, NATIVE_COIN, amount = effect.amount.peekWord())",
   "                } else {",
   "                    spendUnknownFromRouter(NATIVE_COIN)",
   "                }",
