@@ -128,30 +128,23 @@ class RouterLedgerDifferentialTest {
                 reference.spendFromRouter(token, amount)
             }
             5 -> {
-                log.append(RouterOp.SPEND_IF_HELD, token, amount = amount)
-                reference.spendFromRouterIfHeld(token, amount)
-            }
-            6 -> {
                 log.append(RouterOp.SPEND_UNKNOWN, token)
                 reference.spendUnknownFromRouter(token)
             }
-            7 -> {
+            6 -> {
                 log.append(RouterOp.TAKE_ALL, token)
                 reference.emptyRouterOf(token)
             }
-            9 -> {
-                log.append(RouterOp.SPEND_UP_TO, token, amount = amount)
-                reference.spendUpTo(token, amount)
+            7 -> {
+                val overWarns = random.nextBoolean()
+                log.append(RouterOp.SPEND_UP_TO, token, flag = overWarns, amount = amount)
+                reference.spendUpTo(token, amount, overWarns)
             }
-            10 -> {
-                log.append(RouterOp.SPEND_UP_TO_IF_HELD, token, amount = amount)
-                reference.spendUpToIfHeld(token, amount)
-            }
-            11 -> {
+            8 -> {
                 log.append(RouterOp.TAKE_UP_TO_ALL, token)
                 reference.takeUpToAll(token)
             }
-            12 -> {
+            9 -> {
                 log.append(RouterOp.MAY_KEEP, token)
                 reference.mayKeep(token)
             }
@@ -253,15 +246,12 @@ class RouterLedgerDifferentialTest {
             if (amount < known) held[token] = known - amount else if (token in mayStay) held[token] = BigInteger.ZERO else held -= token
         }
 
-        fun spendUpTo(token: String, amount: BigInteger) {
+        fun spendUpTo(token: String, amount: BigInteger, overWarns: Boolean) {
             val known = held[token] ?: return
+            // Flagged, less than the amount stays as it is: all of it stays when the pool takes the whole amount (#2434).
+            if (overWarns && known < amount) return
             held[token] = (known - amount).max(BigInteger.ZERO)
             mayStay += token
-        }
-
-        fun spendUpToIfHeld(token: String, amount: BigInteger) {
-            val known = held[token] ?: return
-            if (known >= amount) spendUpTo(token, amount)
         }
 
         fun takeUpToAll(token: String) {
@@ -273,11 +263,6 @@ class RouterLedgerDifferentialTest {
         fun mayKeep(token: String) {
             if (token !in held) held[token] = BigInteger.ZERO
             if (held[token] != null) mayStay += token
-        }
-
-        fun spendFromRouterIfHeld(token: String, amount: BigInteger) {
-            val known = held[token] ?: return
-            if (known >= amount) spendFromRouter(token, amount)
         }
 
         fun spendUnknownFromRouter(token: String) {
@@ -325,7 +310,7 @@ class RouterLedgerDifferentialTest {
 
     private companion object {
         /** The number of router methods [act] chooses between. */
-        const val ACTIONS = 13
+        const val ACTIONS = 11
 
         val MAX_UINT256: BigInteger = BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE)
     }
