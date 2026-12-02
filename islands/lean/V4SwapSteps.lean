@@ -24,11 +24,15 @@ that choice equal to V4Router's own, for every action byte and every pinned v4-p
   delivery that makes "up to" false, and one that makes "at least" false, the second even from a pool with no hook.
   `more_or_less_is_said_exactly_where_both_are_taken`, `at_least_is_said_exactly_where_the_router_ensures_it` and
   `exactly_is_never_said_and_would_be_false`: each of these words is said exactly where it is true, and "exactly" nowhere.
-- `the_describer_pairs_each_action_with_the_routers_params`: for every V4_SWAP input, `describe` decodes it with the router's layout
-  `(bytes actions, bytes[] params)`, reads `actions` and `params` from the router's positions, and reads exactly the router's run: action
-  byte i with params i, for each i in order, when the router runs at most `maxActions` (16) actions. When the router reverts because the
-  two lists differ in length, or runs more actions, or the input does not decode, the describer reads nothing (null, shown as raw input).
-  The pairing holds for lists of any length (`pairUp_pairs_by_index`, by induction), not by enumeration.
+- `the_describer_pairs_each_action_with_the_routers_params`: for every periphery and every V4_SWAP input, `describe` decodes it with the
+  router's layout `(bytes actions, bytes[] params)`, reads `actions` and `params` from the router's positions, and reads exactly the
+  router's run: action byte i with params i, for each i in order, when the router runs at most `maxActions` (16) actions. When the router
+  reverts because the two lists differ in length, or because one action byte is not one of the nine it runs (UnsupportedAction), or runs
+  more actions, or the input does not decode, the describer reads nothing (null, shown as raw input): `action` finds no arm in `ACTIONS`
+  for such a byte, and one null action makes `describe` null (#2449). The pairing holds for lists of any length (`pairUp_pairs_by_index`,
+  by induction), not by enumeration, and the nine bytes are the same on both sides for every number (`reads_exactly_what_the_router_runs`).
+  `the_describer_reads_no_action_the_router_does_not_run`: every action the describer reads is one the router runs; the `example`s after it
+  show 0x00 and 0x0a, alone or after a swap, read as nothing, and 0x06 and 0x10 read.
 - The op a v4 swap appends for its native input (`StepCall.apply`, #2407) is pinned to the Kotlin by the last `#eval`: `SPEND_UP_TO` for an
   amount and `TAKE_UP_TO_ALL` for CONTRACT_BALANCE. It is a pin, not a proof: the island proves the ledger rule (POST-5 and POST-6).
 
@@ -51,12 +55,13 @@ in ABI order (FS-656); and that `CallSteps.describe` shows a call whose describe
 type, `parts[i]` past the end) as unreadable. Guards that only make the describer return null fail closed: they are rendered and pinned, but they are not part
 of the choice. Wording is copied, not modelled.
 
-`routerRuns` models the router's outer decode and loop, which are the same at the three commits (`decodeActionsRouterParams` is the same
-text, and `_executeActionsWithoutUnlock` is one line lower from 3231810e on), and `describe` passes the periphery only to the action, so
-the pairing holds for every periphery: `decodeActionsRouterParams` (`src/libraries/CalldataDecoder.sol`,
+`routerPairs` models the router's outer decode and loop, which are the same at the three commits (`decodeActionsRouterParams` is the same
+text, and `_executeActionsWithoutUnlock` is one line lower from 3231810e on), and `routerRuns` adds the revert of `_handleAction` on an
+action it does not run, which `spec` gives for each periphery: `decodeActionsRouterParams` (`src/libraries/CalldataDecoder.sol`,
 its strict head: `actions` first, `params` second) and `_unlockCallback` and `_executeActionsWithoutUnlock`
 (`src/base/BaseActionsRouter.sol`), reached from Universal Router b122a8d2a5 `contracts/base/Dispatcher.sol` (V4_SWAP calls
-`_executeActions(inputs)`). `outer` is `describe`'s decode, guards and pairing, transcribed and pinned the same way. Both sides decode with
+`_executeActions(inputs)`). `outer` is `describe`'s decode, guards and pairing, transcribed and pinned the same way, and `reads` is
+`action`'s lookup in `ACTIONS` (`?: return null`, pinned), whose keys are `arms`. Both sides decode with
 a decoder the theorem takes as an argument: it holds for any pair of decoders that give the same values wherever Lensly's decodes, which is
 the trusted base: `StepValue.arguments` accepts only the canonical encoding, and the router's strict decode reads it the same (FS-656). The
 router masks lengths to 32 bits, which changes nothing for an input that fits in a transaction.
@@ -487,19 +492,25 @@ def routerInput : List (String × Abi) := [("actions", bytes), ("params", .array
 /-- The position of an argument of the router's input, by its name. -/
 def routerAt (n : String) : Nat := (routerInput.map (·.1)).idxOf n
 
-/-- What the router runs on its decoded input (BaseActionsRouter.sol `_executeActionsWithoutUnlock`, :38-47): it reverts with
-InputLengthMismatch unless `actions` and `params` have the same length (:39-40), and otherwise runs, for each index from 0 up, the
-action `uint8(actions[actionIndex])` on `params[actionIndex]` (:42-46). Each pair is the action byte and the params it is handed; none
-is a revert. -/
-def routerRuns (vs : List Val) : Option (List (Nat × Val)) :=
+/-- The pairs the router hands to `_handleAction` on its decoded input (BaseActionsRouter.sol `_executeActionsWithoutUnlock`, :38-47): it
+reverts with InputLengthMismatch unless `actions` and `params` have the same length (:39-40), and otherwise hands, for each index from 0
+up, the action `uint8(actions[actionIndex])` the params `params[actionIndex]` (:42-46). Each pair is the action byte and the params it is
+handed; none is a revert. -/
+def routerPairs (vs : List Val) : Option (List (Nat × Val)) :=
   match vs[routerAt "actions"]?, vs[routerAt "params"]? with
   | some (.bytes actions), some (.array params) =>
     if actions.length ≠ params.length then none
     else some ((List.range actions.length).map fun actionIndex => (actions[actionIndex]!, params[actionIndex]!))
   | _, _ => none
 
-/-- The router: decode the input with its layout, then run the actions. -/
-def router (rdec : Decoder) : Option (List (Nat × Val)) := (rdec (routerInput.map (·.2.type))).bind routerRuns
+/-- What the router runs at periphery `d`: the pairs it hands to `_handleAction`, or none when one of them names an action `_handleAction`
+does not run (`spec d` has no entry), which reverts with UnsupportedAction (V4Router.sol at 4d85e047 :78, at 3231810e and 545a5d2a :81)
+and with it the whole command. -/
+def routerRuns (d : Periphery) (vs : List Val) : Option (List (Nat × Val)) :=
+  (routerPairs vs).filter (·.all fun (a, _) => (spec d a).isSome)
+
+/-- The router at periphery `d`: decode the input with its layout, then run the actions. -/
+def router (d : Periphery) (rdec : Decoder) : Option (List (Nat × Val)) := (rdec (routerInput.map (·.2.type))).bind (routerRuns d)
 
 /-- MAX_ACTIONS in the Kotlin: the most actions Lensly reads in one command. A longer list is shown as raw input. -/
 def maxActions : Nat := 16
@@ -539,15 +550,25 @@ def pairUp (actions : List Nat) (shift : Nat) : Nat → List Val → Option (Lis
     | some a, some rest => some ((a, p) :: rest)
     | _, _ => none
 
-/-- `describe` on its decoded values: the pairs of action byte and params it reads, in the batch's order, or none when it returns null.
-An empty list is the "No actions" line. A value of another type than the layout's makes `peekBytes` or `items` throw, read as none. -/
-def Outer.run (o : Outer) (vs : List Val) : Option (List (Nat × Val)) :=
+/-- `describe`'s decode, guards and pairing on its decoded values: the pairs of action byte and params it hands to `action`, in the
+batch's order, or none when it returns null first. An empty list is the "No actions" line. A value of another type than the layout's
+makes `peekBytes` or `items` throw, read as none. -/
+def Outer.pairs (o : Outer) (vs : List Val) : Option (List (Nat × Val)) :=
   match vs[o.actionsAt]?, vs[o.paramsAt]? with
   | some (.bytes actions), some (.array params) =>
     if o.refusals.any (·.holds actions.length params.length) then none
     else if actions.length = 0 then some []
     else pairUp actions o.shift 0 params
   | _, _ => none
+
+/-- Whether `action` reads action byte `a` at all: `ACTIONS[parts.action.peekWord().toInt()] ?: return null` (`actionBlock`, pinned)
+finds an arm only for a byte the ACTIONS map holds, which is `arms`, rendered and pinned whole (`actionsBlock`). -/
+def reads (a : Nat) : Bool := (arms.lookup a).isSome
+
+/-- `describe` on its decoded values: the pairs it reads, or none when it returns null. `params.mapIndexed { … ?: return null }` returns
+null when `action` does for any one pair, so a byte the ACTIONS map lacks makes the whole command unread, wherever it stands. -/
+def Outer.run (o : Outer) (vs : List Val) : Option (List (Nat × Val)) :=
+  (o.pairs vs).filter (·.all fun (a, _) => reads a)
 
 /-- The describer: decode the input with `INPUT`, then pair. -/
 def Outer.describe (o : Outer) (dec : Decoder) : Option (List (Nat × Val)) := (dec (o.input.map (·.2))).bind o.run
@@ -573,13 +594,13 @@ theorem pairUp_pairs_by_index (actions : List Nat) :
       congr 1
       omega
 
-/-- The describer pairs a decoded input as the router runs it, for every decoded input: the router's pairs when it runs at most
-`maxActions` actions, and nothing when it reverts or runs more. -/
-theorem outer_run_is_the_routers (vs : List Val) :
-    outer.run vs = (routerRuns vs).filter (·.length ≤ maxActions) := by
+/-- The describer pairs a decoded input as the router does, for every decoded input: the router's pairs when it hands at most
+`maxActions` actions to `_handleAction`, and nothing when it reverts first or hands more. -/
+theorem outer_pairs_are_the_routers (vs : List Val) :
+    outer.pairs vs = (routerPairs vs).filter (·.length ≤ maxActions) := by
   have ha : routerAt "actions" = outer.actionsAt := by decide
   have hp : routerAt "params" = outer.paramsAt := by decide
-  unfold Outer.run routerRuns
+  unfold Outer.pairs routerPairs
   rw [ha, hp]
   cases vs[outer.actionsAt]? with
   | none => rfl
@@ -616,20 +637,81 @@ theorem outer_run_is_the_routers (vs : List Val) :
               rw [Option.filter_some_neg (by simp only [List.length_map, List.length_range]; exact decide_eq_false hle)]
           · simp [hn]
 
+/-- The describer reads an action byte exactly when the router runs it, for every periphery and every number, not only the bytes: off the
+nine both have no entry. -/
+theorem reads_exactly_what_the_router_runs (d : Periphery) (a : Nat) : reads a = (spec d a).isSome := by
+  by_cases h : a < 256
+  · have hag := every_action_chooses_the_v4_routers_effect d a h
+    unfold reads
+    have hm : (model d a).isSome = (arms.lookup a).isSome := by simp [model]
+    rw [← hm]
+    revert hag
+    cases model d a <;> cases spec d a <;> simp [agree]
+  · have hr : arms.lookup a = none := by
+      simp only [arms, List.lookup]
+      repeat' split
+      all_goals first | rfl | (simp only [beq_iff_eq] at *; omega)
+    have hs : spec d a = none := by
+      unfold spec
+      split <;> first | omega | rfl
+    simp [reads, hr, hs]
+
+/-- Two filters of an option, in either order. -/
+theorem Option.filter_comm {α : Type} (o : Option α) (p q : α → Bool) : (o.filter p).filter q = (o.filter q).filter p := by
+  cases o with
+  | none => rfl
+  | some x => cases hp : p x <;> cases hq : q x <;> simp [Option.filter, hp, hq]
+
+/-- The describer reads a decoded input as the router runs it at every periphery, for every decoded input: the router's pairs when it
+runs at most `maxActions` actions, and nothing when it reverts (on unequal lengths, or on an action `_handleAction` does not run) or runs
+more. -/
+theorem outer_run_is_the_routers (d : Periphery) (vs : List Val) :
+    outer.run vs = (routerRuns d vs).filter (·.length ≤ maxActions) := by
+  unfold Outer.run routerRuns
+  rw [outer_pairs_are_the_routers, Option.filter_comm]
+  simp only [reads_exactly_what_the_router_runs d]
+
 /-- For every V4_SWAP input and any two decoders that read alike where Lensly's reads at all (Lensly's decoder, `StepValue.arguments`,
 reads only the canonical encoding, which the router's strict decode reads the same; FS-656), the describer reads exactly the router's
-actions, each paired with the router's params for it, in the router's order, up to `maxActions` of them; when the router reverts on
-unequal lengths, or Lensly cannot decode the input, it reads nothing. -/
-theorem the_describer_pairs_each_action_with_the_routers_params (dec rdec : Decoder)
+actions, each paired with the router's params for it, in the router's order, up to `maxActions` of them, at every periphery; when the
+router reverts on unequal lengths or on an action it does not run, or Lensly cannot decode the input, it reads nothing. -/
+theorem the_describer_pairs_each_action_with_the_routers_params (d : Periphery) (dec rdec : Decoder)
     (same : ∀ l vs, dec l = some vs → rdec l = some vs) :
-    outer.describe dec = (dec (outer.input.map (·.2))).bind fun _ => (router rdec).filter (·.length ≤ maxActions) := by
+    outer.describe dec = (dec (outer.input.map (·.2))).bind fun _ => (router d rdec).filter (·.length ≤ maxActions) := by
   have hl : outer.input.map (·.2) = routerInput.map (·.2.type) := by decide
   unfold Outer.describe router
   cases hd : dec (outer.input.map (·.2)) with
   | none => rfl
   | some vs =>
     rw [← hl, same _ _ hd]
-    exact outer_run_is_the_routers vs
+    exact outer_run_is_the_routers d vs
+
+/-- Every action the describer reads is one of the nine the router runs, at every periphery: an input with any other action byte, at any
+position, is read as nothing (null, shown as raw input), as the router reverts on it. -/
+theorem the_describer_reads_no_action_the_router_does_not_run (d : Periphery) (vs : List Val) (ps : List (Nat × Val))
+    (h : outer.run vs = some ps) : ∀ p ∈ ps, (spec d p.1).isSome := by
+  intro p hp
+  unfold Outer.run at h
+  cases hpairs : outer.pairs vs with
+  | none => simp [hpairs] at h
+  | some qs =>
+    rw [hpairs] at h
+    cases hall : qs.all (fun (a, _) => reads a) with
+    | false => simp [Option.filter, hall] at h
+    | true =>
+      simp only [Option.filter, hall, ite_true, Option.some.injEq] at h
+      subst h
+      have := List.all_eq_true.1 hall p hp
+      rw [← reads_exactly_what_the_router_runs d]
+      exact this
+
+/-- One action byte 0x00, which no Actions.sol of the three names, or 0x0a, a byte between the ones the router runs: the describer reads
+nothing, as V4SwapStepsTest pins 0x00 as raw input. SWAP_EXACT_IN_SINGLE (0x06) and TAKE_PORTION (0x10) alone are read. -/
+example : outer.run [.bytes [0x00], .array [.bytes []]] = none := rfl
+example : outer.run [.bytes [0x0a], .array [.bytes []]] = none := rfl
+example : outer.run [.bytes [0x06, 0x00], .array [.bytes [], .bytes []]] = none := rfl
+example : outer.run [.bytes [0x06], .array [.bytes [1]]] = some [(0x06, .bytes [1])] := rfl
+example : outer.run [.bytes [0x06, 0x10], .array [.bytes [], .bytes [2]]] = some [(0x06, .bytes []), (0x10, .bytes [2])] := rfl
 
 /-! ## The word an exact output's line says of what the router delivers (#2427, #2442) -/
 
