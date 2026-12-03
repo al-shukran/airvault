@@ -99,6 +99,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.web3j.crypto.Keys
 import org.web3j.utils.Numeric
 import java.math.BigInteger
 
@@ -380,7 +381,17 @@ private val AAVE_SUPPLY_CALLDATA = "0x617ba037" +
     OTHER_ACCOUNT.removePrefix("0x").padStart(64, '0') +
     "0".repeat(64)
 
-/** The entries of the signed approved-contracts list for the two calls above, as that list states them. */
+/** 0.001 ETH, which [UR_WRAP_TO_ROUTER_CALLDATA] wraps and its transaction sends. */
+private val WRAPPED_WEI = BigInteger.TEN.pow(15)
+
+/** `execute(bytes,bytes[],uint256)` with the one command WRAP_ETH (0x0b) of [WRAPPED_WEI] to the router itself (the recipient flag 0x…02). */
+private val UR_WRAP_TO_ROUTER_CALLDATA = "0x3593564c" +
+    listOf(0x60L, 0xa0L, 1_900_000_000L, 1L).joinToString("") { it.toString(16).padStart(64, '0') } +
+    "0b".padEnd(64, '0') +
+    listOf(1L, 0x20L, 0x40L, 2L).joinToString("") { it.toString(16).padStart(64, '0') } +
+    WRAPPED_WEI.toString(16).padStart(64, '0')
+
+/** The entries of the signed approved-contracts list for the calls above, as that list states them. */
 private val APPROVED_ENTRIES = listOf(
     WhitelistEntry(
         chainId = 1L,
@@ -420,16 +431,16 @@ private val APPROVED_ENTRIES = listOf(
 )
 
 /**
- * The review the app builds for the call [calldata] to [to] on Ethereum, from a legacy transaction signed by [UR_SIGNER]: the real
+ * The review the app builds for the call [calldata] to [to] on Ethereum, from a legacy transaction of [value] wei signed by [from]: the real
  * [EvmReviewBuilder] with the approved entries above (Aave is an upgradeable proxy, so the owner has chosen to warn and confirm), so its rows, fee, warnings and Recipient row are the ones the sign flow shows.
  */
-internal fun realReviewOf(to: String, calldata: String, from: String = UR_SIGNER): Review {
+internal fun realReviewOf(to: String, calldata: String, from: String = UR_SIGNER, value: BigInteger = BigInteger.ZERO): Review {
     val tx = UnsignedTx(
         type = TxType.LEGACY_EIP155,
         chainId = BigInteger.ONE,
         nonce = BigInteger.valueOf(7),
         to = to,
-        value = BigInteger.ZERO,
+        value = value,
         data = calldata,
         gasLimit = BigInteger.valueOf(250_000),
         gasPrice = BigInteger.valueOf(30_000_000_000L),
@@ -463,6 +474,10 @@ internal fun urBatchRealSample(): Review = realReviewOf(UR_V1_2, UR_BATCH_CALLDA
 
 /** The Aave V3 supply on behalf of [OTHER_ACCOUNT], as the app reviews it. */
 internal fun aaveSupplySample(): Review = realReviewOf(AAVE_POOL, AAVE_SUPPLY_CALLDATA)
+
+/** A Universal Router V2 call that wraps ETH into the router and takes nothing out, as the app reviews it: the leftover DANGER and its check. */
+internal fun urWrapLeftInRouterSample(): Review =
+    realReviewOf(Keys.toChecksumAddress(UR_V2), UR_WRAP_TO_ROUTER_CALLDATA, value = WRAPPED_WEI)
 
 /** The last step line of [review], as the screen shows it, which a screenshot scrolls to so every step sits in view above it. */
 private fun lastStep(review: Review): String =
@@ -888,6 +903,11 @@ class SignScreenshotTest {
     @Config(qualifiers = SCREENSHOT_NIGHT_QUALIFIERS)
     fun reviewAaveSupplyForAnotherAccountNight() = compose.snapshotScrolled("tx_review_aave_supply_night", lastStep(aaveSupplySample())) {
         EvmReviewScreen(review = aaveSupplySample())
+    }
+
+    @Test
+    fun reviewRouterCallThatCanLeaveEthInTheRouter() = compose.snapshotSettled("tx_review_router_leftover") {
+        EvmReviewScreen(review = urWrapLeftInRouterSample())
     }
 
     @Test

@@ -102,7 +102,7 @@ class ShownSteps private constructor(
     /** The other accounts the steps pay, as [CallSteps.addresses]. */
     val addresses: List<String> = steps.addresses
 
-    /** Whether a router step surely leaves ETH or tokens in the router that no later step takes out, read from the router log (see [of]). */
+    /** Whether a router step can leave ETH or tokens in the router, in a known amount or not, that no later step takes out, read from the router log (see [of]). */
     val leavesInRouter: Boolean = leavesInRouter
 
     /**
