@@ -1,0 +1,1 @@
+A Uniswap v4 swap that Lensly shows as raw input no longer counts the coins that its readable actions pay from the router, so the warning about coins left in the router no longer depends on where the first action Lensly cannot read stands.

@@ -269,7 +269,7 @@ impl Table {
     }
 }
 
-/// The rule of one op on the entry of the token it names, for every op but WRAP_ETH (FS-660 1.3): the entry after the op, and whether the op
+/// The rule of one op on the entry of the token it names, for every op but WRAP_ETH, as the KDoc of its op constant above states: the entry after the op, and whether the op
 /// overflows the ledger. Only an op that gives a token with no entry an entry needs a free slot (a KEEP of a non-zero amount,
 /// KEEP_UNKNOWN and MAY_KEEP), and `full` says there is none; an op that leaves such a token without an entry needs none. A sum must fit in
 /// 320 bits. None for a code the rule does not cover.
@@ -382,15 +382,15 @@ fn wrap(native: Option<Held>, wrapped: Option<Held>, flag: bool, full: bool) -> 
     }
 }
 
-/// The ledger after `ops` in order, or None when an op is malformed.
+/// The ledger after `ops` in order, or None when an op is malformed: [replay_step] over the ops in order, from the empty ledger.
 fn replay(native: u32, ops: &[Op]) -> Option<Table> {
-    let mut table = Table::empty();
-    for op in ops {
-        if !table.apply(native, op) {
-            return None;
-        }
-    }
-    Some(table)
+    ops.iter().fold(Some(Table::empty()), |outcome, op| replay_step(native, outcome, op))
+}
+
+/// One step of [replay]: the ledger after `op`, or None when `apply` refuses it. None stays None: a refused log stays refused.
+fn replay_step(native: u32, outcome: Option<Table>, op: &Op) -> Option<Table> {
+    let mut table = outcome?;
+    table.apply(native, op).then_some(table)
 }
 
 /// The report bits of the log `ops` (the native coin is `native`) for the query `query_token` with `query_amount`. A malformed log gives
@@ -743,6 +743,60 @@ mod tests {
         assert!(!sums_to_flat(&[0u8; 33], &zero));
         assert!(!sums_to_flat(&zero, &zero[1..]));
     }
+
+    /// `replay` as a loop that returns at the first op `apply` refuses, as it was before it became a fold (#2545).
+    fn replay_by_loop(native: u32, ops: &[Op]) -> Option<Table> {
+        let mut table = Table::empty();
+        for op in ops {
+            if !table.apply(native, op) {
+                return None;
+            }
+        }
+        Some(table)
+    }
+
+    #[test]
+    fn replay_gives_what_the_loop_it_replaced_gave_on_random_logs() {
+        // xorshift64: a fixed seed, so a failure repeats.
+        let mut state: u64 = 0x2545_0000_9e37_79b9;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let (mut refused, mut overflowed) = (0, 0);
+        for _ in 0..50_000 {
+            let native = (next() % 12) as u32;
+            let count = (next() % 24) as usize;
+            let ops: Vec<Op> = (0..count)
+                .map(|_| {
+                    // Codes 0 and 11 are unknown (one op in 50); tokens 0 to 11 overflow the eight slots; amounts are small, a whole or
+                    // more, any uint256, or at the top of 320 bits.
+                    let kind = if next() % 50 == 0 { (next() % 2 * 11) as u32 } else { (1 + next() % 10) as u32 };
+                    let token = (next() % 12) as u32;
+                    let flag = next() % 2 == 0;
+                    let mut amount = match next() % 4 {
+                        0 => Amount([next() % 8, 0, 0, 0, 0]),
+                        1 => Amount([PORTION_WHOLE - 1 + next() % 3, 0, 0, 0, 0]),
+                        2 => Amount([next(), next(), next(), next(), 0]),
+                        _ => Amount([u64::MAX, u64::MAX, u64::MAX, u64::MAX, next() % 2 * u64::MAX]),
+                    };
+                    // Most portions are at most the whole, so that most logs are not refused.
+                    if kind == PAY_PORTION && next() % 10 != 0 {
+                        amount = Amount([amount.0[0] % (PORTION_WHOLE + 1), 0, 0, 0, 0]);
+                    }
+                    Op { kind, token, flag, amount }
+                })
+                .collect();
+            let (folded, looped) = (replay(native, &ops), replay_by_loop(native, &ops));
+            assert_eq!(folded.map(|table| (table.entries, table.overflow)), looped.map(|table| (table.entries, table.overflow)), "{ops:?}");
+            refused += usize::from(looped.is_none());
+            overflowed += usize::from(looped.is_some_and(|table| table.overflow));
+        }
+        // The logs reach both refusals and overflows, so the comparison covers both.
+        assert!(refused > 1_000 && overflowed > 100, "refused {refused}, overflowed {overflowed}");
+    }
 }
 
 /// Every harness unwinds 50 times. Kani compares arrays of `u64` byte by byte (a `memcmp` of 40 bytes for an [`Amount`]), so the bound must
@@ -793,7 +847,7 @@ mod proofs {
         if b.at_least(a) { a } else { b }
     }
 
-    /// The amounts a single-token op moves for its token, by FS-660 1.3: (deposited, removed, dropped). A spend of a swap the pool may fill
+    /// The amounts a single-token op moves for its token, by the rule of its op constant's KDoc: (deposited, removed, dropped). A spend of a swap the pool may fill
     /// in part removes at most its amount: what the pool does not take is the part that may stay, which the entry records, not an amount.
     fn moves(entry: Option<Held>, op: &Op) -> (Amount, Amount, Amount) {
         let zero = Amount::ZERO;
@@ -812,7 +866,7 @@ mod proofs {
         }
     }
 
-    /// The entry after one op on its token, and whether the op overflows: the rule of FS-660 1.3, transcribed separately from `change`.
+    /// The entry after one op on its token, and whether the op overflows: the rule of its op constant's KDoc, transcribed separately from `change`.
     fn expected(entry: Option<Held>, op: &Op, full: bool) -> (Option<Held>, bool) {
         let a = op.amount;
         // What a spend of at most `a` surely leaves of `k`, the part that may stay included.
@@ -930,7 +984,7 @@ mod proofs {
         if !overflow {
             assert_eq!(native_after, if native.is_some() { Some(Held::Unknown) } else { native });
             assert_eq!(wrapped_after, if wraps { Some(Held::Unknown) } else { wrapped });
-            // Each entry balances with the amounts FS-660 1.3 says the wrap drops: what it showed is what it shows now plus what was dropped.
+            // Each entry balances with the amounts WRAP_ETH's KDoc says the wrap drops: what it showed is what it shows now plus what was dropped.
             let (native_dropped, wrapped_dropped) = wrap_drops(native, wrapped, flag);
             assert_eq!(shown(native), shown(native_after).checked_add(native_dropped).unwrap());
             assert_eq!(shown(wrapped), shown(wrapped_after).checked_add(wrapped_dropped).unwrap());
@@ -1128,14 +1182,14 @@ mod proofs {
         table
     }
 
-    /// What WRAP_ETH drops, by FS-660 1.3: (from the native coin, from the wrapped token). It deposits and removes nothing. The native coin's
+    /// What WRAP_ETH drops, by its KDoc: (from the native coin, from the wrapped token). It deposits and removes nothing. The native coin's
     /// known amount is dropped, and the wrapped token's when the router holds native coin and the token is flagged or has an entry.
     fn wrap_drops(native: Option<Held>, wrapped: Option<Held>, flag: bool) -> (Amount, Amount) {
         let wraps = native.is_some() && (flag || wrapped.is_some());
         (shown(native), if wraps { shown(wrapped) } else { Amount::ZERO })
     }
 
-    /// The amounts one op moves for `token` in the ledger `pre`, by FS-660 1.3: (deposited, removed, dropped). An op other than WRAP_ETH
+    /// The amounts one op moves for `token` in the ledger `pre`, by the rule of its op constant's KDoc: (deposited, removed, dropped). An op other than WRAP_ETH
     /// moves amounts only for its own token, by `moves`. WRAP_ETH drops amounts by `wrap_drops`.
     fn moves_for(pre: &Table, native: u32, op: &Op, token: u32) -> (Amount, Amount, Amount) {
         let zero = Amount::ZERO;
@@ -1179,6 +1233,129 @@ mod proofs {
             for index in 0..6 {
                 assert_eq!(before[index], after[index]);
             }
+        }
+    }
+
+    /// What the stand-in for `replay_step` saw and gave, for `replay_steps_through_every_op_in_order`: the number of calls, the native coin
+    /// and the address of the first op the proof passes to `replay`, whether every call was passed that native coin, the op at the address of
+    /// its own index and the outcome the call before it gave, and the tag of the last outcome given (0 for a refusal, `n + 1` for the
+    /// ledger `tagged(n)`; the first call is owed the empty ledger, `tagged(0)`).
+    static STEP_CALLS: AtomicUsize = AtomicUsize::new(0);
+    static STEP_NATIVE: AtomicU32 = AtomicU32::new(0);
+    static STEP_OPS: AtomicUsize = AtomicUsize::new(0);
+    static STEP_IN_ORDER: AtomicBool = AtomicBool::new(true);
+    static STEP_LAST: AtomicU32 = AtomicU32::new(1);
+
+    /// A ledger that marks step `n`: empty for 0, and otherwise one unknown entry of token `n`.
+    fn tagged(n: u32) -> Table {
+        let mut table = Table::empty();
+        if n > 0 {
+            table.entries[0] = Some(Entry { token: n, held: Held::Unknown });
+        }
+        table
+    }
+
+    /// The outcome of tag `tag`: a refusal for 0, and the ledger `tagged(tag - 1)` otherwise.
+    fn untag(tag: u32) -> Option<Table> {
+        tag.checked_sub(1).map(tagged)
+    }
+
+    /// Whether `outcome` is the outcome of tag `tag`.
+    fn is_tag(outcome: Option<Table>, tag: u32) -> bool {
+        match (outcome, untag(tag)) {
+            (None, None) => true,
+            (Some(table), Some(want)) => table.entries == want.entries && table.overflow == want.overflow,
+            _ => false,
+        }
+    }
+
+    /// Stands in for `replay_step`, as any step: checks what it is passed against the order of the ops, and gives a refusal or a ledger
+    /// that no earlier call gave.
+    fn recording_step(native: u32, outcome: Option<Table>, op: &Op) -> Option<Table> {
+        let calls = STEP_CALLS.load(Ordering::Relaxed);
+        let in_order = native == STEP_NATIVE.load(Ordering::Relaxed)
+            && op as *const Op as usize == STEP_OPS.load(Ordering::Relaxed) + calls * core::mem::size_of::<Op>()
+            && is_tag(outcome, STEP_LAST.load(Ordering::Relaxed));
+        if !in_order {
+            STEP_IN_ORDER.store(false, Ordering::Relaxed);
+        }
+        let tag = if kani::any() { 0 } else { calls as u32 + 2 };
+        STEP_CALLS.store(calls + 1, Ordering::Relaxed);
+        STEP_LAST.store(tag, Ordering::Relaxed);
+        untag(tag)
+    }
+
+    /// Checks `replay` on `ops` with the recording stand-in for `replay_step`.
+    fn check_replay(ops: &[Op]) {
+        let native: u32 = kani::any();
+        STEP_NATIVE.store(native, Ordering::Relaxed);
+        STEP_OPS.store(ops.as_ptr() as usize, Ordering::Relaxed);
+        let outcome = replay(native, ops);
+        assert_eq!(STEP_CALLS.load(Ordering::Relaxed), ops.len());
+        assert!(STEP_IN_ORDER.load(Ordering::Relaxed));
+        assert!(is_tag(outcome, STEP_LAST.load(Ordering::Relaxed)));
+    }
+
+    /// `replay` is `replay_step` over every op of the log in order, from the empty ledger (FS-660 POST-6): on logs of up to four ops, the
+    /// step is called once per op, op i at call i with the native coin, the first call is passed the empty ledger and every later call the
+    /// outcome the call before it gave, and `replay` gives the last outcome. The stand-in is any step, so this holds whatever each step
+    /// gives. `replay` is `Iterator::fold` over the ops (the trusted base), which runs this way for a log of any length, and
+    /// `replay_step_applies_or_refuses` proves the step.
+    #[kani::proof]
+    #[kani::stub(replay_step, recording_step)]
+    #[kani::unwind(50)]
+    fn replay_steps_through_every_op_in_order() {
+        let ops = [Op { kind: 0, token: 0, flag: false, amount: Amount::ZERO }; 4];
+        // Each length is a call of its own, so the fold runs a fixed number of times.
+        match kani::any::<u8>() % 5 {
+            0 => check_replay(&ops[..0]),
+            1 => check_replay(&ops[..1]),
+            2 => check_replay(&ops[..2]),
+            3 => check_replay(&ops[..3]),
+            _ => check_replay(&ops[..4]),
+        }
+    }
+
+    /// What the stand-in for `Table::apply` saw and gave, for `replay_step_applies_or_refuses`: the number of calls, the native coin and
+    /// the address of the op it was passed, and its answer.
+    static APPLY_CALLS: AtomicUsize = AtomicUsize::new(0);
+    static APPLY_NATIVE: AtomicU32 = AtomicU32::new(0);
+    static APPLY_OP: AtomicUsize = AtomicUsize::new(0);
+    static APPLY_ACCEPTED: AtomicBool = AtomicBool::new(false);
+
+    /// Stands in for `Table::apply`, as any apply: records what it was passed, accepts or refuses the op, and marks the ledger it writes by
+    /// flipping its overflow flag.
+    fn marking_apply(table: &mut Table, native: u32, op: &Op) -> bool {
+        APPLY_CALLS.fetch_add(1, Ordering::Relaxed);
+        APPLY_NATIVE.store(native, Ordering::Relaxed);
+        APPLY_OP.store(op as *const Op as usize, Ordering::Relaxed);
+        let accepted: bool = kani::any();
+        APPLY_ACCEPTED.store(accepted, Ordering::Relaxed);
+        table.overflow = !table.overflow;
+        accepted
+    }
+
+    /// The step of `replay` (FS-660 POST-6): a refused log stays refused with no call of `apply`; on a ledger in any state, the step calls
+    /// `apply` once with its native coin and op, and gives the ledger `apply` wrote when it accepts the op, and a refusal when it refuses.
+    #[kani::proof]
+    #[kani::stub(Table::apply, marking_apply)]
+    #[kani::unwind(50)]
+    fn replay_step_applies_or_refuses() {
+        let native: u32 = kani::any();
+        let op: Op = kani::any();
+        assert!(replay_step(native, None, &op).is_none());
+        assert_eq!(APPLY_CALLS.load(Ordering::Relaxed), 0);
+        let pre = any_ledger();
+        let outcome = replay_step(native, Some(pre), &op);
+        assert_eq!(APPLY_CALLS.load(Ordering::Relaxed), 1);
+        assert_eq!(APPLY_NATIVE.load(Ordering::Relaxed), native);
+        assert_eq!(APPLY_OP.load(Ordering::Relaxed), &op as *const Op as usize);
+        if APPLY_ACCEPTED.load(Ordering::Relaxed) {
+            let post = outcome.unwrap();
+            assert_eq!(post.entries, pre.entries);
+            assert_eq!(post.overflow, !pre.overflow);
+        } else {
+            assert!(outcome.is_none());
         }
     }
 
@@ -1765,6 +1942,60 @@ mod proofs {
             }
         }
         assert!(!pre.overflow || post.overflow);
+    }
+
+    /// Stands in for `change`, as any rule: any entry after the op and any overflow, or a refusal.
+    fn any_change(_entry: Option<Held>, _op: &Op, _full: bool) -> Option<(Option<Held>, bool)> {
+        if kani::any() { Some((any_entry(), kani::any())) } else { None }
+    }
+
+    /// Stands in for `wrap`, as any rule: any entries after the wrap for the native coin and the wrapped token, and any overflow.
+    fn any_wrap(_native: Option<Held>, _wrapped: Option<Held>, _flag: bool, _full: bool) -> (Option<Held>, Option<Held>, bool) {
+        (any_entry(), any_entry(), kani::any())
+    }
+
+    /// The frame of `apply` by token (FS-660 POST-5 and POST-6): for a ledger in any state (a token in more than one slot or not, the
+    /// overflow flag set or not), any op, any native coin and any token t, what the ledger holds for t is unchanged unless the op names t,
+    /// or t is the native coin and the op is a WRAP_ETH. An op `apply` refuses changes nothing, and the overflow flag only rises.
+    /// `change` and `wrap` are replaced by any rule, so this holds whatever entries the rules give: it is a fact of how `apply` writes them.
+    #[kani::proof]
+    #[kani::stub(change, any_change)]
+    #[kani::stub(wrap, any_wrap)]
+    #[kani::unwind(50)]
+    fn apply_keeps_what_every_other_token_holds() {
+        let native: u32 = kani::any();
+        let op: Op = kani::any();
+        let token: u32 = kani::any();
+        let pre = any_ledger();
+        let mut post = pre;
+        if !post.apply(native, &op) {
+            assert_eq!(post.entries, pre.entries);
+            assert_eq!(post.overflow, pre.overflow);
+        }
+        if token != op.token && (op.kind != WRAP_ETH || token != native) {
+            assert_eq!(post.held(token), pre.held(token));
+        }
+        assert!(!pre.overflow || post.overflow);
+    }
+
+    /// `apply` keeps the tokens of a ledger distinct (FS-660 POST-5 and POST-6): for a ledger whose slots hold distinct tokens, any op and
+    /// any native coin, no two slots hold the same token after the op. The ledger starts empty (`replay_of_no_ops_holds_nothing`), so no
+    /// log of any length leaves a token in two slots, and the frame and link lemmas, which assume distinct tokens, hold at every op.
+    /// `change` and `wrap` are replaced by any rule, as above.
+    #[kani::proof]
+    #[kani::stub(change, any_change)]
+    #[kani::stub(wrap, any_wrap)]
+    #[kani::unwind(50)]
+    fn apply_keeps_the_tokens_distinct() {
+        let mut table = any_table();
+        table.apply(kani::any(), &kani::any());
+        for first in 0..SLOTS {
+            for second in first + 1..SLOTS {
+                if let (Some(a), Some(b)) = (table.entries[first], table.entries[second]) {
+                    assert!(a.token != b.token);
+                }
+            }
+        }
     }
 
     /// The write of `apply` for one op of a single token (the link between the frame and the rule, FS-660 POST-6): with no overflow, the

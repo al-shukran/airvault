@@ -1,5 +1,6 @@
 package app.lensly.core.registry
 
+import app.airvault.core.islands.BatchSum
 import app.airvault.core.islands.Islands
 import app.airvault.core.islands.RouterReport
 import java.io.ByteArrayOutputStream
@@ -71,9 +72,9 @@ class RouterLedgerDifferentialTest {
 
     @Test
     fun theIslandSumsExactlyAndRefusesASumThatWraps() {
-        assertTrue(Islands.routerSumsTo(listOf(BigInteger.ONE, BigInteger.TWO).toUint256Words(), BigInteger.valueOf(3).toUint256()))
-        assertFalse(Islands.routerSumsTo(listOf(MAX_UINT256, BigInteger.TWO).toUint256Words(), BigInteger.ONE.toUint256()))
-        assertTrue(Islands.routerSumsTo(emptyList<BigInteger>().toUint256Words(), BigInteger.ZERO.toUint256()))
+        assertEquals(BatchSum.Equal, Islands.routerBatchSum(listOf(BigInteger.ONE, BigInteger.TWO).toUint256Words(), BigInteger.valueOf(3).toUint256()))
+        assertEquals(BatchSum.NotEqual, Islands.routerBatchSum(listOf(MAX_UINT256, BigInteger.TWO).toUint256Words(), BigInteger.ONE.toUint256()))
+        assertEquals(BatchSum.Equal, Islands.routerBatchSum(emptyList<BigInteger>().toUint256Words(), BigInteger.ZERO.toUint256()))
     }
 
     @Test
