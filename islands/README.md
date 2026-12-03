@@ -77,10 +77,12 @@ The harnesses prove the following. For the Bitcoin fee (`fee.rs`): the bits equa
 
 Each harness reports VERIFIED. The proofs run in two tiers:
 
-- The pull request gate (`scripts/ci/run-step.sh kani`, when a file under `islands/` other than `islands/lean/` or a Markdown file changes) runs every harness except the ones listed in [`kani-nightly.txt`](kani-nightly.txt), in parallel.
-- The nightly workflow (`nightly.yml`, job `kani`) runs every harness, the listed ones included, with `cargo kani --output-format=terse -j`.
+- The pull request gate (`scripts/ci/run-step.sh kani`, when a file under `islands/` other than `islands/lean/` or a Markdown file changes) runs every harness except the ones listed in [`kani-nightly.txt`](kani-nightly.txt) and [`kani-heavy.txt`](kani-heavy.txt), in parallel.
+- The nightly workflow (`nightly.yml`, job `kani`) runs the gate's harnesses, then the listed ones (`scripts/ci/run-step.sh kani-nightly`), one at a time (`KANI_NIGHTLY_JOBS`): running several at once starved the runner of memory (#2037).
 
 A harness goes in `kani-nightly.txt` when it takes longer than about 60 s on CI, one name per line, as `cargo kani list` prints it.
+
+[`kani-heavy.txt`](kani-heavy.txt) holds the harnesses whose peak memory (13.5 to 14.9 GB each) is too close to the 16 GB GitHub runner's limit: the runner died on them even one at a time (#2037). No workflow runs them. They run by hand with `scripts/ci/run-step.sh kani-heavy` on a machine with 32 GB or more, one at a time. Each passed on a 64 GB laptop on 2026-12-03, and #2037 tracks reshaping them to fit the runner.
 
 ## Rules
 

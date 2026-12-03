@@ -85,7 +85,7 @@ Equivalence with the walk before the split: `reference::check` keeps the earlier
 
 - Kani bit-precise model checking, with Kani 0.68.0 and CBMC 6.11.0. The input of every step, predicate and head harness is an unbounded slice, so each covers every length (up to 2^31 − 1 for the step harnesses, see Preconditions). The loops of `is_utf8` and `common_prefix` are proved by loop invariants (Kani's unstable `loop-contracts`); every other loop a step harness meets is over the nine frames or the at most eight digits of a head, and Kani's unwinding assertions check that the bound covers it.
 - The step harnesses carry the whole walk by the induction above, which this specification states and Kani does not check.
-- Command: `cd islands && cargo kani`. `islands/Cargo.toml` enables `stubbing` and `loop-contracts` for the runs, and `scripts/ci/run-step.sh` passes `-Z stubbing` to `cargo kani list`, which does not read that setting. CI reruns the gate harnesses when a file under `islands/` other than `islands/lean/` or a Markdown file changes, and the nightly run reruns every harness.
+- Command: `cd islands && cargo kani`. `islands/Cargo.toml` enables `stubbing` and `loop-contracts` for the runs, and `scripts/ci/run-step.sh` passes `-Z stubbing` to `cargo kani list`, which does not read that setting. CI reruns the gate harnesses when a file under `islands/` other than `islands/lean/` or a Markdown file changes; the nightly job runs the gate set, then `islands/kani-nightly.txt` one at a time, and `islands/kani-heavy.txt` runs in no CI job, only by hand.
 - Supporting evidence, not proof: the Rust unit tests; the Kotlin differential test over the CBOR fuzz seeds, which checks `encode(decode(b)) == b` for every accepted seed; and the Keystone vectors.
 
 ### Traceability
@@ -97,14 +97,14 @@ Equivalence with the walk before the split: `reference::check` keeps the earlier
 | INV-3 | `indefinite_and_reserved_heads_are_refused` | PR gate | 3 s |
 | Head step lemma, clauses a to e, any length | `head_step_is_its_shortest_encoding`, `head_step_advances_by_its_encoded_length`, `head_step_stays_in_its_buffer`, `head_step_refuses_with_a_listed_code`, `head_refusal_names_its_condition` | PR gate | 6 to 21 s each |
 | Obligation (i) | `start_state_meets_the_invariant` | PR gate | 3 s |
-| Obligation (ii), POST-2 | `step_keeps_the_invariant_and_advances`, `is_utf8_never_panics_on_any_length`, `bytes_ge_never_panics_on_any_length` | nightly (`bytes_ge`: PR gate) | 647 s, 107 s, 5 s |
-| Obligation (iii), POST-3 and POST-5 | `step_reads_one_shortest_head`, `step_counts_the_items_left` | nightly | 413 s, 787 s |
-| Obligation (iii), POST-4 | `step_records_only_increasing_map_keys`, `common_prefix_is_the_first_difference` | nightly (`common_prefix`: PR gate) | 846 s, 7 s |
+| Obligation (ii), POST-2 | `step_keeps_the_invariant_and_advances`, `is_utf8_never_panics_on_any_length`, `bytes_ge_never_panics_on_any_length` | nightly (`bytes_ge`: PR gate); `is_utf8_never_panics_on_any_length` by hand only (`islands/kani-heavy.txt`, no CI job) | 647 s, 107 s, 5 s |
+| Obligation (iii), POST-3 and POST-5 | `step_reads_one_shortest_head`, `step_counts_the_items_left` | nightly; `step_counts_the_items_left` by hand only (`islands/kani-heavy.txt`) | 413 s, 787 s |
+| Obligation (iii), POST-4 | `step_records_only_increasing_map_keys`, `common_prefix_is_the_first_difference` | nightly (`common_prefix`: PR gate); `step_records_only_increasing_map_keys` by hand only (`islands/kani-heavy.txt`) | 846 s, 7 s |
 | Obligation (iv), POST-6 | `step_refuses_only_for_the_named_condition`, `head_refusal_names_its_condition` | nightly (the head lemma: PR gate) | 408 s, 21 s |
-| The step walk equals the walk before it | `step_walk_matches_the_reference_check_on_up_to_three_bytes` (Kani, up to three bytes), `check_on_every_input_of_up_to_three_bytes` and `step_walk_matches_the_reference_check_on_longer_inputs` (tests) | nightly (Kani), tests | 1142 s |
+| The step walk equals the walk before it | `step_walk_matches_the_reference_check_on_up_to_three_bytes` (Kani, up to three bytes), `check_on_every_input_of_up_to_three_bytes` and `step_walk_matches_the_reference_check_on_longer_inputs` (tests) | by hand only (Kani, `islands/kani-heavy.txt`), tests | 1142 s |
 | Refusals of #1806 | `non_shortest_arguments_are_refused_in_every_size`, `map_keys_must_strictly_increase_by_encoded_bytes`, `CborTest` | tests | |
 
-Times are wall-clock `cargo kani --exact` runs, build included, measured locally with two to four proofs at once on a loaded host. A harness slower than about 60 s on CI is listed in `islands/kani-nightly.txt` and runs nightly, not in the pull request gate.
+Times are wall-clock `cargo kani --exact` runs, build included, measured locally with two to four proofs at once on a loaded host. A harness slower than about 60 s on CI is listed in `islands/kani-nightly.txt` and runs nightly, not in the pull request gate. `islands/kani-heavy.txt` lists the harnesses whose peak memory (13.5 to 14.9 GB) is too close to the 16 GB runner; they run in no CI job, only by hand with `scripts/ci/run-step.sh kani-heavy` on a machine with 32 GB or more.
 
 ### Properties to Proof Obligations
 

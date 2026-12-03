@@ -43,12 +43,15 @@ Trusted base, not proved here: the JDK's `BigInteger` (`signum`, `bitLength`, `t
 `BigInteger(text, 16)`), `String.format("%064x", n)` for 0 <= n < 2^256, which writes the 64 hex digits that `BigInteger(text, 16)`
 reads back as n, `ByteArrayOutputStream` (`write` appends, `toByteArray` returns what was written), and `ByteArray(n)` (n zero
 bytes), `copyInto`, `copyOf`, `takeLast` and `+`; Kotlin's `ArrayList`, `HashMap` and `getOrPut` (as in `Coverage.lean`),
-`HashSet`, `filter`, `map`, `mapNotNullTo`, `subList(...).clear()` and `toIntArray`, which keep the elements in order; object
-identity, which `in` uses for a `StepValue` (it has no `equals`); that `toHex().padStart(64, '0')` of four bytes is the hex text
+`HashSet`, `filter`, `map`, `mapNotNullTo`, `subList(...).clear()` and `toIntArray`, which keep the elements in order; Kotlin's
+`==` and `in` on a class that declares no `equals` and extends no class but `Any`, which compare object identity (the section "A
+`StepValue` is equal only to itself" pins the whole class `StepValue.Value`, which declares neither `equals` nor `hashCode` and
+extends nothing); that `toHex().padStart(64, '0')` of four bytes is the hex text
 `BigInteger(text, 16)` reads as their big-endian number (`Hex.lean` proves `toHex` reads back to the bytes); Kotlin's evaluation of
 arguments in the order they are written, and of a class's initializers in declaration order (`items` before `id`). An amount
-`toUint256` refuses throws, which the model reads as no log: a log is covered while every append returned. The `topLevel` flag of
-a value orders only the caution rows, so the model leaves it out.
+`toUint256` refuses throws, which the model reads as no log; UnreadRollback.lean proves that such a throw leaves no half-appended op
+in any log whose steps are shown (`described_steps_read_a_whole_log`). The `topLevel` flag of a value orders only the caution rows,
+so the model leaves it out.
 
 The last command of this file checks, with the shared `pinCheck` (#2328), that the Kotlin and Rust files still hold each transcribed
 piece exactly once as code, inside the declaration it names; the op helpers, the `RouterOp` entries, the Rust op constants and the
@@ -1143,6 +1146,162 @@ def rendered : List (String × Option String × String) :=
     "    " ++ o.name ++ "(" ++ toString o.code ++ "),\n")) ++
   Op.all.map (fun o => (routerRs, none, "pub const " ++ o.name ++ ": u32 = " ++ toString o.code ++ ";\n"))
 
+/-! ## A `StepValue` is equal only to itself (#2573)
+
+`read` holds the values a line shows, and the values others were decoded from, in `HashSet`s and asks `in` of each ledger value
+(`verdict_consumed`); the model tells values apart by their place in the ledger (`Leaf.ref`). Kotlin's `in` on a `HashSet` calls
+`hashCode` and `equals`, which a final class that neither declares them nor names a supertype inherits from `Any`: identity. `StepValue`
+is `StepLedger.Value` (the typealias, pinned), and the whole of `class Value` is pinned below with `within = none`, so a class that
+declares `equals` or `hashCode`, becomes a `data` or `value` class, or names a supertype fails the pin. The last command of this file
+checks the pinned text itself: read as code with its comments blanked, it holds neither word, its first line is the plain
+`class Value private constructor(` and its constructor closes with `) {`, naming no supertype. -/
+
+/-- The whole of `StepLedger.Value`, verbatim. -/
+def valueDecl : String := "\n".intercalate [
+  "    class Value private constructor(",
+  "        private val ledger: StepLedger,",
+  "        private val value: AbiValue,",
+  "        /** Whether this value is an argument of the call itself rather than one nested in an array or tuple. */",
+  "        val topLevel: Boolean,",
+  "        /** The value whose bytes this value was decoded from by [arguments], [call], [eachByte] or [split], or null for a value of the call's own arguments. */",
+  "        internal val decodedFrom: Value?,",
+  "    ) {",
+  "        internal constructor(ledger: StepLedger, value: AbiValue, topLevel: Boolean) : this(ledger, value, topLevel, decodedFrom = null)",
+  "",
+  "        private val items: List<Value> = when (value) {",
+  "            is AbiValue.Items -> value.items.map { Value(ledger, it, topLevel, decodedFrom) }",
+  "            is AbiValue.Word, is AbiValue.Dynamic -> emptyList()",
+  "        }",
+  "",
+  "        /** The ledger id of a word or bytes value, its position in decode order, or -1 for an array or tuple. */",
+  "        val id: Int = when (value) {",
+  "            is AbiValue.Items -> NOT_A_VALUE",
+  "            is AbiValue.Word, is AbiValue.Dynamic -> ledger.add(this)",
+  "        }",
+  "",
+  "        /** What the steps leave this value unshown for, or null when it is not exempt. */",
+  "        var exemption: Exemption? = null",
+  "            private set",
+  "",
+  "        /** The no-effect value this value holds, which the steps leave unshown with no caution row, or null (see [unshownAsDefault]). */",
+  "        var default: Default? = null",
+  "            private set",
+  "",
+  "        /** A word, for a decision or a [Display]. Reading it marks nothing: only a line that shows the value counts it as read. */",
+  "        fun peekWord(): BigInteger = BigInteger(peekHex(), 16)",
+  "",
+  "        /** A word as an address, in lowercase 0x form, without marking it read (see [peekWord]). */",
+  "        fun peekAddress(): String = \"0x\" + peekHex().takeLast(ADDRESS_HEX)",
+  "",
+  "        /** A word as a flag, true for 1, without marking it read (see [peekWord]). */",
+  "        fun peekBool(): Boolean = peekWord() == BigInteger.ONE",
+  "",
+  "        /** The bytes of a bytes value, without marking it read (see [peekWord]). */",
+  "        fun peekBytes(): ByteArray = checkNotNull(hexBytesOrNull((value as AbiValue.Dynamic).hex)) { \"not bytes\" }",
+  "",
+  "        /** A word as its 64 hex digits, without marking it read (see [peekWord]). */",
+  "        fun peekHex(): String = (value as AbiValue.Word).hex",
+  "",
+  "        /**",
+  "         * The values this bytes value holds as the ABI arguments of [layout], such as one action's data in a batch, registered in the ledger",
+  "         * as values decoded from it; or null when its bytes are not exactly the canonical encoding of [layout]'s arguments.",
+  "         *",
+  "         * While those values are in the ledger, this value counts as read: they are checked one by one, and its bytes are exactly their",
+  "         * encoding ([CheckedArguments], which only compares the encoding with these bytes), so a step that shows each of them shows all its",
+  "         * bytes. Call it inside [StepLedger.nested] when the step can still fail: the rollback removes the values, and this value is again",
+  "         * unread.",
+  "         */",
+  "        fun arguments(layout: List<WhitelistParam>): List<Value>? {",
+  "            val calldata = ByteArray(SELECTOR_BYTES) + peekBytes()",
+  "            val decoded = AbiDecoder.decode(calldata, layout) as? CallDecode.Ok ?: return null",
+  "            val checked = CheckedArguments.of(decoded.params, calldata) ?: return null",
+  "            return checked.arguments.map { Value(ledger, it.value, topLevel = false, decodedFrom = this) }",
+  "        }",
+  "",
+  "        /**",
+  "         * The call this bytes value holds, such as one call of a multicall: its 4-byte selector and its arguments read with [layout], each",
+  "         * registered in the ledger as a value decoded from this one; or null when the bytes are shorter than a selector, or the rest is not",
+  "         * exactly the canonical encoding of [layout]'s arguments.",
+  "         *",
+  "         * While those values are in the ledger, this value counts as read, as for [arguments]: the selector part is the first 4 bytes and",
+  "         * the arguments are exactly the rest ([CheckedArguments]), so a step that shows the selector and each argument shows all its bytes.",
+  "         * The selector part is always a value of its own, so a call with no arguments still counts only while its selector is shown.",
+  "         */",
+  "        fun call(layout: List<WhitelistParam>): InnerCall? {",
+  "            val calldata = peekBytes()",
+  "            if (calldata.size < SELECTOR_BYTES) return null",
+  "            val decoded = AbiDecoder.decode(calldata, layout) as? CallDecode.Ok ?: return null",
+  "            val checked = CheckedArguments.of(decoded.params, calldata) ?: return null",
+  "            val selector = AbiValue.Word(calldata.copyOf(SELECTOR_BYTES).toHex().padStart(WORD_HEX, '0'))",
+  "            return InnerCall(",
+  "                Value(ledger, selector, topLevel = false, decodedFrom = this),",
+  "                checked.arguments.map { Value(ledger, it.value, topLevel = false, decodedFrom = this) },",
+  "            )",
+  "        }",
+  "",
+  "        /**",
+  "         * One part per byte of this bytes value, such as one command of a Universal Router batch: each a word that holds its byte, in",
+  "         * order, registered in the ledger as a value decoded from this one.",
+  "         *",
+  "         * While those parts are in the ledger, this value counts as read, as for [arguments]: the low byte of each part, in order, is",
+  "         * exactly its bytes, so a step that shows each part shows all its bytes. An empty value has no parts, so it never counts this way.",
+  "         */",
+  "        fun eachByte(): List<Value> =",
+  "            peekBytes().map { Value(ledger, AbiValue.Word(\"%064x\".format(it.toInt() and BYTE_MASK)), topLevel = false, decodedFrom = this) }",
+  "",
+  "        /**",
+  "         * This word as two parts: its bits in [mask], then the rest of its bits, each a word registered in the ledger as a value decoded from",
+  "         * this one, such as a router command byte as its command type and its flags. While the parts are in the ledger, this value counts as",
+  "         * read, as for [arguments]: the two parts hold disjoint bits whose union is exactly this word, so a step that shows or exempts each",
+  "         * part accounts for all of it.",
+  "         */",
+  "        fun split(mask: BigInteger): Pair<Value, Value> {",
+  "            val word = peekWord()",
+  "            fun part(bits: BigInteger) = Value(ledger, AbiValue.Word(\"%064x\".format(bits)), topLevel = false, decodedFrom = this)",
+  "            return part(word.and(mask)) to part(word.andNot(mask))",
+  "        }",
+  "",
+  "        /** The fields of a tuple, or the items of an array. Reading them marks nothing: each value they hold is read on its own. */",
+  "        fun items(): List<Value> {",
+  "            check(value is AbiValue.Items) { \"not a list\" }",
+  "            return items",
+  "        }",
+  "",
+  "        /**",
+  "         * Leaves this value unshown, with [exemption] the step states for not reading it (for example, a field the router checks but does not",
+  "         * show). An array or tuple exempts every value in it.",
+  "         */",
+  "        fun exempt(exemption: Exemption) {",
+  "            if (id == NOT_A_VALUE) items.forEach { it.exempt(exemption) } else this.exemption = exemption",
+  "        }",
+  "",
+  "        /**",
+  "         * Leaves this value unshown as [default], the one value that changes nothing, with no caution row. It throws when the value does not",
+  "         * hold that value in [call], so a value that changes the action is never left unshown this way: the step shows it instead. An array",
+  "         * or tuple leaves every value in it unshown, when [default] holds for the whole of it.",
+  "         */",
+  "        fun unshownAsDefault(default: Default, call: StepCall) {",
+  "            require(default.holds(call, this)) { \"${default.name} does not hold for this value\" }",
+  "            leaveAs(default)",
+  "        }",
+  "",
+  "        private fun leaveAs(default: Default) {",
+  "            if (id == NOT_A_VALUE) items.forEach { it.leaveAs(default) } else this.default = default",
+  "        }",
+  "",
+  "        private companion object {",
+  "            const val ADDRESS_HEX = 40",
+  "            const val WORD_HEX = 64",
+  "            const val BYTE_MASK = 0xff",
+  "        }",
+  "    }"
+] ++ "\n"
+
+/-- The pins of this section: the typealias and the whole class. -/
+def identityPins : List (String × Option String × String) := [
+  (stepLedgerKt, none, "internal typealias StepValue = StepLedger.Value\n"),
+  (stepLedgerKt, none, valueDecl)]
+
 end LedgerFeed
 
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
@@ -1330,7 +1489,20 @@ def pinCheck (file : String) (within : Option String) (snippet source : String) 
 /- Fails unless each piece above occurs exactly once as code in its file, inside the declaration it names (`pinCheck`, #2328): a
 change to any of it must change its transcription here, and then its proof must still go through. -/
 #eval show IO Unit from do
-  for (file, within, snippet) in LedgerFeed.transcribed ++ LedgerFeed.rendered do
+  for (file, within, snippet) in LedgerFeed.transcribed ++ LedgerFeed.rendered ++ LedgerFeed.identityPins do
     match pinCheck file within snippet (← IO.FS.readFile file) with
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/LedgerFeed.lean proves."
+
+/- `StepValue` is compared by identity (#2573): the pinned `class Value`, read as code with its comments blanked, declares and calls
+no `equals` and no `hashCode`, its first line is `class Value private constructor(` (no `data`, `value`, `open` or `abstract`), and the
+first line after it at the class's indent is `) {`, so its constructor names no supertype. -/
+#eval show IO Unit from do
+  let code := String.ofList (pinScan LedgerFeed.valueDecl).chars.toList
+  for word in ["equals", "hashCode"] do
+    unless (code.splitOn word).length == 1 do
+      throw <| IO.userError s!"StepLedger.kt: class Value names `{word}`, so `in` may not compare a StepValue by identity, which lean/LedgerFeed.lean proves."
+  let lines := code.splitOn "\n"
+  let atIndent (l : String) : Bool := l.toList.take 4 == "    ".toList && l.toList[4]? != some ' '
+  unless lines.head? == some "    class Value private constructor(" && (lines.drop 1).find? atIndent == some "    ) {" do
+    throw <| IO.userError "StepLedger.kt: class Value is not a plain final class with no supertype, which lean/LedgerFeed.lean proves."

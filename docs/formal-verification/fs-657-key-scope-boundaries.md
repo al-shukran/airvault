@@ -46,12 +46,12 @@ Let `covers(P, p)` mean that prefix `P` has no more levels than path `p` has ste
 
 - Every POST and INV has a Kani harness that reports VERIFIED within the bounds stated under Verification Method, with no `kani::assume` beyond those bounds.
 - A mutation of the rule makes a harness fail. Checked: changing `levels.len() > path.len()` to `levels.len() >= path.len()` in `covers` (islands/src/scope.rs) makes POST-1 fail.
-- pr-ok runs `cargo kani` when a file under `islands/` other than `islands/lean/` or a Markdown file changes, except the harnesses listed in `islands/kani-nightly.txt`, which nightly.yml runs.
+- pr-ok runs `cargo kani` when a file under `islands/` other than `islands/lean/` or a Markdown file changes, except the harnesses listed in `islands/kani-nightly.txt` (nightly.yml runs them) and in `islands/kani-heavy.txt` (no CI job runs them; by hand only).
 
 ### Verification Method
 
 - Kani bit-precise bounded model checking, with Kani 0.68.0 and the toolchain pinned in `islands/rust-toolchain.toml`. Every harness unwinds its loops 8 times. Kani's unwinding assertions check that the bound covers every iteration.
-- Command: `cd islands && cargo kani --output-format=terse -j`. CI runs every harness not listed in `islands/kani-nightly.txt` in the `kani` step of pr-ok, and nightly.yml's `kani` job runs all of them.
+- Command: `cd islands && cargo kani --output-format=terse -j`. CI runs every harness listed in neither `islands/kani-nightly.txt` nor `islands/kani-heavy.txt` in the `kani` step of pr-ok; nightly.yml's `kani` job runs that set, then `islands/kani-nightly.txt` one at a time, and no job runs `islands/kani-heavy.txt`.
 - The island uses indexed `while` loops rather than iterator chains. Kani unrolls each loop, and iterator adapters made the proof about ten times slower with the same rule.
 - Bounds of each harness:
   - (a) POST-1: paths of one to six steps. Up to two prefixes, each of up to five levels, on any curve codes. Indices in 0 to 2^31 − 1.

@@ -36,7 +36,7 @@ Every field of the bytes a signature covers is shown in a row of the review, or 
 
 ### Verification Method
 
-- Kani bounded model checking: `cd islands && cargo kani --output-format=terse -j`. CI: the `kani` step of pr-ok runs every harness that `islands/kani-nightly.txt` does not list, when `islands/` changes. The six coverage harnesses are listed there, so nightly.yml's `kani` job runs them and the pull request gate does not.
+- Kani bounded model checking: `cd islands && cargo kani --output-format=terse -j`. CI: the `kani` step of pr-ok runs every harness that neither `islands/kani-nightly.txt` nor `islands/kani-heavy.txt` lists, when `islands/` changes. The six coverage harnesses are listed there, so nightly.yml's `kani` job runs them and the pull request gate does not.
 - Proved: the JNI export passes the three `int[]` arguments to `coverage::uncovered` unchanged (islands/src/jni.rs, `jni::proofs`, in the pull request gate). Kani runs the production `copy_ints` and `coverageUncovered` against a function table whose GetArrayLength, GetIntArrayRegion and ExceptionCheck behave as the JNI specification states, for arrays of any length up to `i32::MAX`, each copy checked at any index: `copy_ints_returns_exactly_the_java_array`, `copy_ints_refuses_when_an_exception_is_pending`, `coverage_export_passes_the_three_arrays_unchanged` (with `coverage::uncovered` replaced by a check of its arguments, since its count is proved above) and `coverage_export_blocks_a_null_array`. `CoverageUncoveredTest` checks the island against the Kotlin set difference on 2,000 generated number sets on the real JVM. `ReviewCoverageTest` checks `checked()` with and without an unshown field.
 - Lean 4: `islands/lean/Coverage.lean` models `numberOf` (`HashMap.getOrPut` with the map's size) as an association list and proves that the three lists `uncoveredCount` passes are the decoded, shown and excluded fields mapped through one injective numbering, so the island's answer about numbers (POST-1) is the answer about fields. The file pins `Review.uncoveredCount` verbatim. CI: the `lean` step of pr-ok.
 
@@ -232,7 +232,7 @@ A signature is made only for the request that was reviewed and approved, for the
 
 ### Verification Method
 
-- Kani proves the comparison: `cd islands && cargo kani --exact --harness approval::proofs::<name>` for each harness named above. The pull request gate runs them, since `islands/kani-nightly.txt` does not list them.
+- Kani proves the comparison: `cd islands && cargo kani --exact --harness approval::proofs::<name>` for each harness named above. The pull request gate runs them, since neither `islands/kani-nightly.txt` nor `islands/kani-heavy.txt` lists them.
 - Tested, not proved: the encoding, the SHA-256 digests and the JNI copy of the two digests. `ApprovalVerdictTest` checks `Islands.approvalVerdict` against `MessageDigest.isEqual` on 1,000 seeded pairs of digests. `ApprovalTest` and `VaultSignPortsTest` check the approval through `Approval.approves` and `appSign`.
 - Run the test classes named in Verification Criteria with the unit tests of `:core:signer-api`, `:core:model`, `:app` and `:shared`.
 
