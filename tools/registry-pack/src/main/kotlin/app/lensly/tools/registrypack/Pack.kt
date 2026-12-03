@@ -367,6 +367,8 @@ internal object Pack {
             }
             requireText("network ${network.chainId} name", network.name)
             requireText("network ${network.chainId} nativeSymbol", network.nativeSymbol)
+            // Lensly refuses a symbol with a space, which could spell another token's full address or the words of a pool (#2547).
+            require(' ' !in network.nativeSymbol) { "network ${network.chainId} nativeSymbol must hold no space" }
             require(network.nativeDecimals in 0..MAX_DECIMALS) {
                 "network ${network.chainId} nativeDecimals must be 0 to $MAX_DECIMALS"
             }
@@ -381,6 +383,7 @@ internal object Pack {
                 "token contract must be 0x followed by 40 lowercase hex digits: ${token.contract}"
             }
             requireText("token ${token.contract} symbol", token.symbol)
+            require(' ' !in token.symbol) { "token ${token.contract} symbol must hold no space" }
             requireText("token ${token.contract} name", token.name)
             require(token.decimals in 0..MAX_DECIMALS) {
                 "token ${token.contract} decimals must be 0 to $MAX_DECIMALS"

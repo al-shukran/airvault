@@ -217,6 +217,7 @@ internal object PackageFormat {
             }
             requirePrintable("chain ${network.chainId} name", network.name)
             requirePrintable("chain ${network.chainId} nativeSymbol", network.nativeSymbol)
+            requireNoSpace("chain ${network.chainId} nativeSymbol", network.nativeSymbol)
             network.explorerName?.let { requirePrintable("chain ${network.chainId} explorerName", it) }
             network.icon?.let { requirePrintable("chain ${network.chainId} icon", it) }
         }
@@ -235,6 +236,7 @@ internal object PackageFormat {
                 )
             }
             requirePrintable("token ${token.contract} symbol", token.symbol)
+            requireNoSpace("token ${token.contract} symbol", token.symbol)
             requirePrintable("token ${token.contract} name", token.name)
             token.icon?.let { requirePrintable("token ${token.contract} icon", it) }
         }
@@ -330,6 +332,16 @@ internal object PackageFormat {
     private fun requirePrintable(what: String, value: String, max: Int = MAX_TEXT) {
         if (!isDisplayText(value, max)) {
             throw RegistryUpdateException.InvalidEntry("$what must be 1 to $max printable characters")
+        }
+    }
+
+    /**
+     * A symbol with a space could spell another token's full address, or the words of a pool, so `TokenEntry` and `NetworkEntry` refuse
+     * it too (#2547).
+     */
+    private fun requireNoSpace(what: String, symbol: String) {
+        if (' ' in symbol) {
+            throw RegistryUpdateException.InvalidEntry("$what must hold no space")
         }
     }
 

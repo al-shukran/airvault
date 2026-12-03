@@ -404,6 +404,10 @@ class RegistryUpdateTest {
             "bidi override in token name" to TestPackages.payload(
                 tokens = token.replace("\"name\":\"USDC\"", "\"name\":\"US\\u202EDC\""),
             ),
+            "space in token symbol" to TestPackages.payload(tokens = token.replace("\"symbol\":\"USDC\"", "\"symbol\":\"US DC\"")),
+            "space in native symbol" to TestPackages.payload(
+                networks = network.replace("\"nativeSymbol\":\"ETH\"", "\"nativeSymbol\":\"E TH\""),
+            ),
             "name longer than 64 characters" to TestPackages.payload(
                 networks = network.replace("\"name\":\"Linea\"", "\"name\":\"${"x".repeat(65)}\""),
             ),
