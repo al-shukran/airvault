@@ -12,12 +12,16 @@ answers by the island's own constants:
 - `read_reads_the_island_bits`: a `Read` report holds exactly the island's PRESENT, KNOWN_AT_LEAST, LEFTOVER and MAY_STAY bits.
 - `shown_iff_zero`: the steps are `Shown` exactly when the island answers 0, which `steps::check` answers exactly when every condition
   of FS-660 POST-1 to POST-4 holds (Kani, `zero_exactly_when_every_condition_holds`).
+- `shown_iff`: `ShownSteps.of` shows a call as described exactly when a describer produced its steps, the step verdict is `Shown` and the
+  router report is `Read`; `unreadable_when_the_answer_is_not_zero`, `unreadable_when_the_island_refuses_the_router_log` and
+  `unreadable_when_a_router_bit_is_unknown` give the unreadable line for every other answer.
 
 A Kotlin `Int` has the bits of the `u32` the island answers (`as i32` keeps them), so the transcription uses `UInt32`: Kotlin's `and`,
 `or` and `inv()` are `&&&`, `|||` and `~~~` on the same bits, and `!= 0` and `== 0` compare the same bits with zero. The last command
 of this file checks, with the shared `pinCheck` (#2328), that the Rust and Kotlin files still hold each transcribed piece exactly once
 outside comments. The pins also cover the two functions that call the `of` functions (`stepsVerdict` and `routerLogReport`), the six
-`RouterReport` constants, and the two router-log reads of `ShownSteps.of`, so a change to any of them fails the check.
+`RouterReport` constants, the whole of `ShownSteps.of`, the `UNREADABLE` value and the private constructor of `ShownSteps`, so a change
+to any of them fails the check.
 
 Check, from `islands/`: `lean lean/IslandAnswers.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release); no Mathlib.
 -/
@@ -60,6 +64,21 @@ inductive StepsVerdict where
 /-- `StepsVerdict.of`. -/
 def stepsVerdictOf (answer : UInt32) : StepsVerdict := if answer == 0 then .shown else .refused answer
 
+/-- The result of `ShownSteps.of` in `CallSteps.kt`: the call is shown as described, or it is the unreadable line and no steps. -/
+inductive ShownSteps where
+  | shown
+  | unreadable
+
+/-- `ShownSteps.of`: a call is shown as described only when a describer produced its steps (`hasSteps`), the step verdict is `Shown`
+and the router report is `Read`; every other case is the unreadable line. -/
+def shownStepsOf (hasSteps : Bool) (verdict : StepsVerdict) (report : RouterReport) : ShownSteps :=
+  match report with
+  | .refused _ => .unreadable
+  | .read .. =>
+    match verdict with
+    | .refused _ => .unreadable
+    | .shown => if hasSteps then .shown else .unreadable
+
 /-! ## The proofs -/
 
 /-- An answer whose bits outside the island's PRESENT, KNOWN_AT_LEAST, LEFTOVER and MAY_STAY are not all zero is refused. -/
@@ -96,6 +115,37 @@ theorem read_reads_the_island_bits (bits : UInt32) (present knownAtLeast leftove
 theorem shown_iff_zero (answer : UInt32) : stepsVerdictOf answer = .shown ↔ answer = 0 := by
   unfold stepsVerdictOf
   by_cases h : answer = 0 <;> simp [h]
+
+/-- `ShownSteps.of` shows the call as described exactly when a describer produced its steps, the step verdict is `Shown` and the router
+report is `Read`. -/
+theorem shown_iff (hasSteps : Bool) (verdict : StepsVerdict) (report : RouterReport) :
+    shownStepsOf hasSteps verdict report = .shown ↔
+      hasSteps = true ∧ verdict = .shown ∧
+        ∃ present knownAtLeast leftover mayStay : Bool, report = .read present knownAtLeast leftover mayStay := by
+  cases report <;> cases verdict <;> cases hasSteps <;> simp [shownStepsOf]
+
+/-- An island step answer other than 0 is refused, so the call is the unreadable line whatever the router report and the steps. -/
+theorem unreadable_when_the_answer_is_not_zero (hasSteps : Bool) (report : RouterReport) (answer : UInt32) (h : answer ≠ 0) :
+    shownStepsOf hasSteps (stepsVerdictOf answer) report = .unreadable := by
+  have refused : stepsVerdictOf answer = .refused answer := by
+    unfold stepsVerdictOf
+    simp [h]
+  rw [refused]
+  cases report <;> rfl
+
+/-- A router log the island refuses (its OVERFLOW or MALFORMED bit) is the unreadable line, whatever the step verdict and the steps. -/
+theorem unreadable_when_the_island_refuses_the_router_log (hasSteps : Bool) (verdict : StepsVerdict) (bits : UInt32)
+    (h : (bits &&& (rustOVERFLOW ||| rustMALFORMED)) ≠ 0) :
+    shownStepsOf hasSteps verdict (routerReportOf bits) = .unreadable := by
+  rw [refused_when_the_island_refuses bits h]
+  rfl
+
+/-- A router log with a bit the island's PRESENT, KNOWN_AT_LEAST, LEFTOVER and MAY_STAY do not name is the unreadable line. -/
+theorem unreadable_when_a_router_bit_is_unknown (hasSteps : Bool) (verdict : StepsVerdict) (bits : UInt32)
+    (h : (bits &&& ~~~(rustPRESENT ||| rustKNOWN_AT_LEAST ||| rustLEFTOVER ||| rustMAY_STAY)) ≠ 0) :
+    shownStepsOf hasSteps verdict (routerReportOf bits) = .unreadable := by
+  rw [refused_when_a_bit_is_unknown bits h]
+  rfl
 
 /-! ## The pins -/
 
@@ -154,6 +204,37 @@ def transcribed : List (String × String) := [
   ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CallSteps.kt", "                leavesInRouter = router.leftover,
 "),
   ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CallSteps.kt", "                mayStayInRouter = router.mayStay,
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CallSteps.kt", "        internal fun of(call: StepCall, steps: CallSteps?): ShownSteps {
+            val verdict = call.ledger.verdict(
+                described = steps != null,
+                lineCount = steps?.lines?.size ?: 0,
+                // An unread command is one warning for the island, even though the review shows it apart from [CallSteps.warnings].
+                warningCount = steps?.let { it.warnings.size + it.unreadCommands.size } ?: 0,
+                shown = steps?.shown.orEmpty(),
+            )
+            val router = when (val report = call.routerReport()) {
+                is RouterReport.Refused -> return UNREADABLE
+                is RouterReport.Read -> report
+            }
+            when (verdict) {
+                is StepsVerdict.Refused -> return UNREADABLE
+                StepsVerdict.Shown -> {}
+            }
+            if (steps == null) return UNREADABLE
+            return ShownSteps(
+                steps,
+                call.ledger.unshownRows(),
+                described = steps.lines.isNotEmpty(),
+                leavesInRouter = router.leftover,
+                mayStayInRouter = router.mayStay,
+            )
+        }
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CallSteps.kt", "        val UNREADABLE =
+            ShownSteps(CallSteps(line { text(UNREADABLE_CALL) }), emptyList(), described = false, leavesInRouter = false, mayStayInRouter = false)
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CallSteps.kt", "class ShownSteps private constructor(
 ")]
 
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
