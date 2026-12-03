@@ -19,6 +19,7 @@ dependencies. What a proof means here, and the specifications, are in
 | `lean/IslandAnswers.lean` | The Kotlin mapping of the step and router answers (FS-660). |
 | `lean/LabelledText.lean` | The note and EVM personal message texts (FS-656 P2) read back to the signed bytes. |
 | `lean/LedgerFeed.lean` | What the step ledger and the router log pass the islands, the `RouterOp` codes, `toUint256` and the batch sum (FS-660). |
+| `lean/LineShown.lean` | A line counts as shown only the values whose text it holds, and leaves a value unshown as a `Default` only where it holds (FS-660 property 2). |
 | `lean/LockTime.lean` | The locktime text of a Bitcoin review row (FS-656 P2). |
 | `lean/Pin.lean` | The source pins (#2328): each Lean proof's transcription still occurs in the shipped source. |
 | `lean/ProtocolSteps.lean` | The effect the protocol describer chooses for each approved call (FS-660 property 2). |
