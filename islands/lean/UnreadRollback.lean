@@ -304,6 +304,246 @@ theorem v4Debt_is_its_own_commands (stored : Option Debt) (command : Nat) :
     · simp [Option.filter, h]
     · simp [Option.filter, h]
 
+/-! ## What a throw leaves (#2573)
+
+A describer can throw anywhere: `toUint256` refuses an amount with `require`, which throws an `IllegalArgumentException`, in the
+middle of `RouterLog.append` (after the kind, token and flag are appended), and any other code may throw a `RuntimeException`, an
+`Error` or a checked exception. The registry package catches only a `RuntimeException`, in `stepOf` and in `CallSteps.describe`
+(the last command of this file checks that no other catch exists in it). A throw of any other kind leaves `CallSteps.describe`,
+which then returns no `ShownSteps`. This section proves that the router log of every call whose steps `CallSteps.describe` hands
+to `ShownSteps.of` holds no half-appended op, so the island never reads one. -/
+
+/-- A throw, as the catches of the registry package see it: a `RuntimeException`, which the catches of `stepOf` and
+`CallSteps.describe` match, or any other throwable (an `Error` or a checked exception), which no catch in the package matches. -/
+inductive Thrown where
+  | runtime
+  | other
+deriving DecidableEq
+
+/-- How a piece of a describe ends: it returns, with a value (`true`) or null (`false`), and the log it leaves, or it throws `t`
+with the log as it was when it threw. -/
+inductive Ends where
+  | returned (read : Bool) (log : Log)
+  | threw (t : Thrown) (log : Log)
+deriving DecidableEq
+
+def Ends.log : Ends → Log
+  | .returned _ g => g
+  | .threw _ g => g
+
+/-- A `Result` of the model above as an `Ends`: its throws are `RuntimeException`s (the refusal of `toUint256` and a `subList`
+that throws). -/
+def Ends.ofResult : Result Unit → Ends
+  | .done (some _) g => .returned true g
+  | .done none g => .returned false g
+  | .threw g => .threw .runtime g
+
+/-- A describer of a call as it touches the router log: an append of one op, two pieces one after the other, a nested read
+(`StepCall.nested`) whose describe returns a value or null (`read`), the read of a Universal Router command (`stepOf`), whose
+describe is read (`read`) or a `Step.Unread` or null, or a throw of either kind. -/
+inductive Desc where
+  | append (kind token flag : Nat) (word : Option (List Nat))
+  | seq (first rest : Desc)
+  | nested (body : Desc) (read : Bool)
+  | command (body : Desc) (read : Bool)
+  | throw (t : Thrown)
+
+/-- The log a describer leaves, and how it ends. A throw stops it. `StepCall.nested` (`nested` above) catches nothing, so any
+throw passes through it; `stepOf` catches a `RuntimeException` as null (`readCommand` above), which `nested` then rolls back, and
+any other throw leaves it. -/
+def Desc.run : Desc → Log → Ends
+  | .append k t f w, g => .ofResult (UnreadRollback.append k t f w g)
+  | .seq a b, g => match a.run g with
+    | .returned _ g' => b.run g'
+    | .threw t g' => .threw t g'
+  | .nested body read, g => match body.run g with
+    | .returned _ g' => .ofResult (UnreadRollback.nested (fun _ => .done (if read then some () else none) g') g)
+    | .threw t g' => .threw t g'
+  | .command body read, g => match body.run g with
+    | .returned _ g' => .ofResult (stepOf (fun _ => .done (some (if read then .step else .unread)) g') g)
+    | .threw .runtime g' => .ofResult (stepOf (fun _ => .threw g') g)
+    | .threw .other g' => .threw .other g'
+  | .throw t, g => .threw t g
+
+/-- Every append of `d` writes a 32-byte amount word when it writes one (`toUint256` writes 32 bytes, `LedgerFeed.lean`). -/
+def Desc.Words : Desc → Prop
+  | .append _ _ _ w => ∀ x, w = some x → x.length = 32
+  | .seq a b => a.Words ∧ b.Words
+  | .nested body _ => body.Words
+  | .command body _ => body.Words
+  | .throw _ => True
+
+/-- A log with no half-appended op: one kind, token number and flag per op, and a 32-byte amount word for each. -/
+def Whole (g : Log) : Prop :=
+  g.tokens.length = g.kinds.length ∧ g.flags.length = g.kinds.length ∧ g.amounts.length = 32 * g.kinds.length
+
+theorem ofResult_log (r : Result Unit) : (Ends.ofResult r).log = r.log := by
+  cases r with
+  | done v g => cases v <;> rfl
+  | threw g => rfl
+
+/-- `StepCall.nested` and `stepOf` keep or roll back a describe that only appended: either way the log only grew. -/
+theorem stepOf_after_grows {g g₁ : Log} (hb : Grows g g₁) (x : Result Decoded) (hx : x.log = g₁) :
+    Grows g (stepOf (fun _ => x) g).log := by
+  cases x with
+  | done v g₂ =>
+    simp only [Result.log] at hx; subst hx
+    rcases v with _ | _ | _ <;> simp [stepOf, UnreadRollback.nested, ledgerNested, readCommand, rollBack_of_grows hb, Result.log, hb, grows_refl]
+  | threw g₂ =>
+    simp only [Result.log] at hx; subst hx
+    simp [stepOf, UnreadRollback.nested, ledgerNested, readCommand, rollBack_of_grows hb, Result.log, grows_refl]
+
+theorem nested_after_grows {g g₁ : Log} (hb : Grows g g₁) (v : Option Unit) :
+    Grows g (UnreadRollback.nested (fun _ => (Result.done v g₁ : Result Unit)) g).log := by
+  cases v <;> simp [UnreadRollback.nested, ledgerNested, rollBack_of_grows hb, Result.log, hb, grows_refl]
+
+theorem desc_grows : ∀ (d : Desc) (g : Log), Grows g (d.run g).log
+  | .append k t f w, g => by
+    simp only [Desc.run, ofResult_log]; exact append_grows k t f w g
+  | .seq a b, g => by
+    have ha := desc_grows a g
+    simp only [Desc.run]
+    split
+    · rename_i g' heq; rw [heq] at ha; exact grows_trans ha (desc_grows b g')
+    · rename_i g' heq; rw [heq] at ha; exact ha
+  | .nested body read, g => by
+    have hb := desc_grows body g
+    simp only [Desc.run]
+    split
+    · rename_i g' heq
+      rw [heq] at hb; simp only [Ends.log] at hb
+      rw [ofResult_log]; exact nested_after_grows hb _
+    · rename_i g' heq; rw [heq] at hb; exact hb
+  | .command body read, g => by
+    have hb := desc_grows body g
+    simp only [Desc.run]
+    split
+    · rename_i g' heq
+      rw [heq] at hb; simp only [Ends.log] at hb
+      rw [ofResult_log]; exact stepOf_after_grows hb _ rfl
+    · rename_i g' heq
+      rw [heq] at hb; simp only [Ends.log] at hb
+      rw [ofResult_log]; exact stepOf_after_grows hb _ rfl
+    · rename_i g' heq; rw [heq] at hb; exact hb
+  | .throw t, g => grows_refl g
+
+/-- The read of a Universal Router command throws only what is not a `RuntimeException`: its catch takes every
+`RuntimeException` of its describe, and the rollback after it does not throw, as the log only grew. -/
+theorem command_throws_only_other (body : Desc) (read : Bool) (g g' : Log) (t : Thrown)
+    (h : (Desc.command body read).run g = .threw t g') : t = .other := by
+  have hb := desc_grows body g
+  simp only [Desc.run] at h
+  split at h
+  · rename_i g₁ heq
+    rw [heq] at hb; simp only [Ends.log] at hb
+    cases read <;> simp [stepOf, UnreadRollback.nested, ledgerNested, readCommand, Ends.ofResult, rollBack_of_grows hb] at h
+  · rename_i g₁ heq
+    rw [heq] at hb; simp only [Ends.log] at hb
+    simp [stepOf, UnreadRollback.nested, ledgerNested, readCommand, Ends.ofResult, rollBack_of_grows hb] at h
+  · simp only [Ends.threw.injEq] at h; exact h.1.symm
+
+theorem whole_of_rollBack {g g₁ g' : Log} (hg : Whole g) (hb : Grows g g₁) (h : rollBack (mark g) g₁ = some g') : Whole g' := by
+  rw [rollBack_of_grows hb] at h
+  cases h
+  exact hg
+
+/-- Every describer that returns leaves a log with no half-appended op, when it started from one: an op whose amount
+`toUint256` refused is either rolled back by the command that read it or ends the describe with a throw. -/
+theorem returned_whole : ∀ (d : Desc), d.Words → ∀ (g : Log), Whole g → ∀ (r : Bool) (g' : Log), d.run g = .returned r g' → Whole g'
+  | .append k t f w, hw, g, hg, r, g', h => by
+    cases w with
+    | none => simp [Desc.run, UnreadRollback.append, Ends.ofResult] at h
+    | some x =>
+      simp only [Desc.run, UnreadRollback.append, Ends.ofResult, Ends.returned.injEq] at h
+      obtain ⟨-, rfl⟩ := h
+      obtain ⟨h1, h2, h3⟩ := hg
+      have hx := hw x rfl
+      refine ⟨?_, ?_, ?_⟩ <;> simp only [List.length_append, List.length_cons, List.length_nil] <;> omega
+  | .seq a b, hw, g, hg, r, g', h => by
+    simp only [Desc.run] at h
+    split at h
+    · rename_i r₁ g₁ heq; exact returned_whole b hw.2 g₁ (returned_whole a hw.1 g hg r₁ g₁ heq) r g' h
+    · cases h
+  | .nested body read, hw, g, hg, r, g', h => by
+    have hgr := desc_grows body g
+    simp only [Desc.run] at h
+    split at h
+    · rename_i r₁ g₁ heq
+      have h₁ := returned_whole body hw g hg r₁ g₁ heq
+      rw [heq] at hgr; simp only [Ends.log] at hgr
+      cases read
+      · simp only [UnreadRollback.nested, ledgerNested, Bool.false_eq_true, ↓reduceIte, rollBack_of_grows hgr, Ends.ofResult,
+          Ends.returned.injEq] at h
+        rw [← h.2]; exact hg
+      · simp only [UnreadRollback.nested, ledgerNested, ↓reduceIte, Ends.ofResult, Ends.returned.injEq] at h
+        rw [← h.2]; exact h₁
+    · cases h
+  | .command body read, hw, g, hg, r, g', h => by
+    have hgr := desc_grows body g
+    simp only [Desc.run] at h
+    split at h
+    · rename_i r₁ g₁ heq
+      have h₁ := returned_whole body hw g hg r₁ g₁ heq
+      rw [heq] at hgr; simp only [Ends.log] at hgr
+      cases read
+      · simp only [stepOf, UnreadRollback.nested, ledgerNested, readCommand, Bool.false_eq_true, ↓reduceIte,
+          rollBack_of_grows hgr, Ends.ofResult, Ends.returned.injEq] at h
+        rw [← h.2]; exact hg
+      · simp only [stepOf, UnreadRollback.nested, ledgerNested, readCommand, ↓reduceIte, Ends.ofResult, Ends.returned.injEq] at h
+        rw [← h.2]; exact h₁
+    · rename_i g₁ heq
+      rw [heq] at hgr; simp only [Ends.log] at hgr
+      simp only [stepOf, UnreadRollback.nested, ledgerNested, readCommand, rollBack_of_grows hgr, Ends.ofResult,
+        Ends.returned.injEq] at h
+      rw [← h.2]; exact hg
+    · cases h
+  | .throw t, _, g, _, r, g', h => by cases h
+
+/-- What `CallSteps.describe` gives for a call whose describers run as `d` from the log `g` of its new `StepCall`: the steps a
+describer returned, with the log `ShownSteps.of` then reads; none (`ShownSteps.of(call, null)`, which is `UNREADABLE` by
+`IslandAnswers.lean` `shown_iff`, or a throw of its island read, which also shows no steps) when the describers return null or
+one throws a `RuntimeException`; or a throw that leaves it, which is not a `RuntimeException`. -/
+inductive Described where
+  | steps (log : Log)
+  | unreadable
+  | escaped
+deriving DecidableEq
+
+def describeCall (d : Desc) (g : Log) : Described :=
+  match d.run g with
+  | .returned true g' => .steps g'
+  | .returned false _ => .unreadable
+  | .threw .runtime _ => .unreadable
+  | .threw .other _ => .escaped
+
+/-- The log of a new `StepCall` is empty, so it holds no half-appended op. -/
+theorem whole_empty : Whole ⟨[], [], [], []⟩ := ⟨rfl, rfl, rfl⟩
+
+/-- FS-660 (#2573): the router log the island reads for steps `CallSteps.describe` shows holds no half-appended op, for every
+describer: an amount `toUint256` refuses throws in the middle of `RouterLog.append`, and that op is then rolled back by the
+command that read it (`stepOf`), or the call shows no steps (`CallSteps.describe`'s catch), or the throw leaves the describe. -/
+theorem described_steps_read_a_whole_log (d : Desc) (hw : d.Words) (g g' : Log) (hg : Whole g)
+    (h : describeCall d g = .steps g') : Whole g' := by
+  unfold describeCall at h
+  split at h
+  · rename_i g₁ heq; cases h; exact returned_whole d hw g hg true _ heq
+  all_goals cases h
+
+/-- A throw leaves `CallSteps.describe` only when it is not a `RuntimeException`: then the call has no `ShownSteps`, and the throw
+goes on to `review`, whose only catch is of its own `Refusal`, a `RuntimeException`, and on to `guardedDecode`, which refuses
+the request as one that could not be reviewed (the last command of this file checks each of these catches). -/
+theorem described_escapes_only_other (d : Desc) (g : Log) :
+    describeCall d g = .escaped ↔ ∃ g', d.run g = .threw .other g' := by
+  unfold describeCall
+  split <;> simp_all
+
+/-- The case of a refused amount in a command that is read: the half-appended op is rolled back with the command, which is then
+shown raw, and the log is as it was. -/
+example :
+    let before : Log := ⟨[1], [1], [0], List.replicate 31 0 ++ [100]⟩
+    (Desc.command (.seq (.append 7 1 0 (some (List.replicate 31 0 ++ [100]))) (.append 3 2 0 none)) true).run before =
+      .returned false before := by decide
+
 end UnreadRollback
 
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
@@ -600,3 +840,175 @@ go through. -/
     match pinCheck file within snippet (← IO.FS.readFile file) with
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/UnreadRollback.lean proves."
+
+/-! ## The catches a throw passes (#2573)
+
+The section "What a throw leaves" models the catches of the registry package as two, both of a `RuntimeException`. The commands
+below check that `CallSteps.describe` and `toUint256` are as modelled, and that the registry package holds no other catch. They
+also check the way a throw that leaves `CallSteps.describe` takes: its only call is in `EvmReview.kt`'s `whitelisted`, a private
+function of the private class `Build`, which only `review` makes; `EvmReview.kt` catches only `review`'s own `Refusal`, a
+`RuntimeException`, and the decoding error of `utf8OrNull`, which runs no review; `SignPipeline.prepare` calls `review` and
+catches nothing; and `guardedDecode`, which wraps that call in `VaultSignPorts.evmPrepare`, turns every other throw into the
+refusal "This Ethereum request could not be reviewed. Nothing was signed." -/
+
+def callStepsKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CallSteps.kt"
+def registryDir : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry"
+def evmReviewKt : String := "../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmReview.kt"
+def signPipelineKt : String := "../app/src/main/java/app/lensly/app/sign/SignPipeline.kt"
+def vaultSignPortsKt : String := "../app/src/main/java/app/lensly/ui/flow/VaultSignPorts.kt"
+
+def callStepsDescribe : String := "\n".intercalate [
+  "        fun describe(",
+  "            registry: Registry,",
+  "            chainId: Long,",
+  "            contract: String,",
+  "            selector: String,",
+  "            signature: String,",
+  "            from: String,",
+  "            value: BigInteger,",
+  "            params: List<DecodedParam>,",
+  "            caller: String = from,",
+  "        ): ShownSteps {",
+  "            val network = registry.network(chainId) ?: return ShownSteps.UNREADABLE",
+  "            // An approved call whose arguments do not have the shape its entry names is unreadable, not a crash in the sign flow.",
+  "            val call = try {",
+  "                StepCall(registry, network, contract.lowercase(), from.lowercase(), value, params, caller.lowercase())",
+  "            } catch (e: RuntimeException) {",
+  "                null",
+  "            } ?: return ShownSteps.UNREADABLE",
+  "            val steps = try {",
+  "                UniversalRouterSteps.describe(call, selector.lowercase(), signature)?.let(::CallSteps)",
+  "                    ?: SwapRouterSteps.describe(call, selector.lowercase(), signature)?.let(::CallSteps)",
+  "                    ?: ProtocolSteps.describe(call, selector.lowercase(), signature)",
+  "                    ?: BulkerSteps.describe(call, selector.lowercase(), signature)?.let(::CallSteps)",
+  "                    ?: CowSteps.describe(call, selector.lowercase(), signature)",
+  "            } catch (e: RuntimeException) {",
+  "                null",
+  "            }",
+  "            return ShownSteps.of(call, steps)",
+  "        }"
+] ++ "\n"
+def reviewDecl : String := "\n".intercalate [
+  "    fun review(parsed: ParsedRequest, sender: String, derivationPath: String? = null): EvmReviewResult = try {",
+  "        val request = parsed.request",
+  "        // The size and origin checks come first, in the order the sign pipeline runs them, so a request is refused for the same reason.",
+  "        if (request.signData.size > EthSignRequest.MAX_SIGN_DATA_BYTES) throw Refusal(SIGN_DATA_TOO_LARGE)",
+  "        val origin = request.origin",
+  "        if (origin != null && !isSingleLinePrintable(origin)) throw Refusal(UNREADABLE_ORIGIN)",
+  "        // Typed data is reviewed on the chain its domain names (see reviewChainId). A request that names no chain is refused.",
+  "        val chainId = reviewChainId(parsed) ?: throw Refusal(NO_NETWORK)",
+  "        EvmReviewResult.Ok(Build(parsed, sender, derivationPath, chainId).build().checked())",
+  "    } catch (refusal: Refusal) {",
+  "        EvmReviewResult.Refused(refusal.reason, refusal.rows)",
+  "    }"
+] ++ "\n"
+def utf8OrNullDecl : String := "\n".intercalate [
+  "private fun utf8OrNull(bytes: ByteArray): String? = try {",
+  "    StandardCharsets.UTF_8.newDecoder()",
+  "        .onMalformedInput(CodingErrorAction.REPORT)",
+  "        .onUnmappableCharacter(CodingErrorAction.REPORT)",
+  "        .decode(ByteBuffer.wrap(bytes))",
+  "        .toString()",
+  "} catch (e: CharacterCodingException) {",
+  "    null",
+  "}"
+] ++ "\n"
+def guardedDecodeDecl : String := "\n".intercalate [
+  "internal inline fun <T> guardedDecode(failed: T, decode: () -> T): T = try {",
+  "    decode()",
+  "} catch (e: CancellationException) {",
+  "    throw e",
+  "} catch (e: WalletUnavailable) {",
+  "    throw e",
+  "} catch (e: ReviewNotSaved) {",
+  "    throw e",
+  "} catch (e: Throwable) {",
+  "    failed",
+  "}"
+] ++ "\n"
+def toUint256Decl : String := "\n".intercalate [
+  "internal fun BigInteger.toUint256(): ByteArray {",
+  "    require(signum() >= 0 && bitLength() <= 256) { \"$this is not a uint256\" }",
+  "    // toByteArray puts a sign byte first, so an amount with bit 255 set has 33 bytes, and the first of them is zero.",
+  "    val bytes = toByteArray().takeLast(UINT256_BYTES).toByteArray()",
+  "    return ByteArray(UINT256_BYTES - bytes.size) + bytes",
+  "}"
+] ++ "\n"
+def evmPrepareGuard : String := "\n".intercalate [
+  "        val prepared = guardedDecode(Prepared.Refused(EVM_UNREADABLE)) {",
+  "            SignPipeline(RegistryHolder.get(context), parser, settings.proxyPolicy, settings.unknownCallPolicy).prepare(parsed, wallet)",
+  "        }"
+] ++ "\n"
+
+def buildHead : String := "    private inner class Build("
+def whitelistedHead : String :=
+  "        private fun whitelisted(contract: String, calldata: ByteArray, value: BigInteger, caller: String = sender): Gap {"
+def evmPrepareHead : String :=
+  "    private suspend fun evmPrepare(walletId: String, appRequest: AppRequest): AppPrepared = withContext(Dispatchers.IO) {"
+
+/-- The Kotlin the section "What a throw leaves" transcribes, and the path a throw that leaves `CallSteps.describe` takes. -/
+def throwPins : List (String × Option String × String) := [
+  -- `CallSteps.describe`, `describeCall` above: a `RuntimeException` of a describer is null steps, and `ShownSteps.of` is outside
+  -- the catch.
+  (callStepsKt, none, callStepsDescribe),
+  -- `toUint256`, whose refusal in `RouterLog.append` is a `RuntimeException` (`require` throws an `IllegalArgumentException`).
+  (stepCallKt, none, toUint256Decl),
+  -- `review` catches only its `Refusal`, which is a `RuntimeException`.
+  (evmReviewKt, none, reviewDecl),
+  (evmReviewKt, none,
+     "    private class Refusal(val reason: String, val rows: List<ReviewRow> = emptyList()) : RuntimeException(reason, null, false, false)\n"),
+  -- The other catch of `EvmReview.kt`, around a charset decode only.
+  (evmReviewKt, none, utf8OrNullDecl),
+  -- The only call of `CallSteps.describe`, in the private `whitelisted` of the private `Build`.
+  (evmReviewKt, some "class EvmReviewBuilder(", buildHead ++ "\n"),
+  (evmReviewKt, some buildHead, whitelistedHead ++ "\n"),
+  (evmReviewKt, some whitelistedHead, "            val steps = CallSteps.describe("),
+  (evmReviewKt, some "    fun review(parsed: ParsedRequest, sender: String, derivationPath: String? = null): EvmReviewResult = try {",
+     "        EvmReviewResult.Ok(Build(parsed, sender, derivationPath, chainId).build().checked())\n"),
+  -- `prepare` calls `review` with no catch, and `evmPrepare` calls `prepare` inside `guardedDecode`.
+  (signPipelineKt, some "    fun prepare(parsed: ParsedRequest, wallet: WalletView): Prepared {",
+     "        return when (val result = reviews.review(parsed, address, path)) {\n"),
+  (vaultSignPortsKt, none, guardedDecodeDecl),
+  (vaultSignPortsKt, some evmPrepareHead, evmPrepareGuard),
+  (vaultSignPortsKt, none,
+     "private const val EVM_UNREADABLE = \"This Ethereum request could not be reviewed. Nothing was signed.\"\n")]
+
+/-- The positions at which the name `name` occurs as code in `t`: as a whole word, outside comments, strings and templates. -/
+def nameAt (t : PinText) (name : String) : Nat := Id.run do
+  let pat := name.toList.toArray
+  let ident (k : Nat) : Bool := (t.chars.getD k ' ').isAlphanum || t.chars.getD k ' ' == '_'
+  let mut count := 0
+  if pat.size > t.chars.size then return 0
+  for i in [0:t.chars.size - pat.size + 1] do
+    if (List.range pat.size).all (fun k => t.chars[i + k]! == pat[k]! && t.code[i + k]!) && (i == 0 || !ident (i - 1))
+        && !ident (i + pat.size) then
+      count := count + 1
+  return count
+
+/- Fails the check unless each piece above occurs exactly once outside comments in its file, inside the declaration it names;
+unless the registry package catches only in the two catches of `CallSteps.describe` and the one of `stepOf`, with no
+`runCatching`; unless `EvmReview.kt` holds only the two catches pinned above and `SignPipeline.kt` none; and unless
+`CallSteps.describe` is called only once in the shipped Kotlin of the signer module and the app. -/
+#eval show IO Unit from do
+  for (file, within, snippet) in throwPins do
+    match pinCheck file within snippet (← IO.FS.readFile file) with
+    | .ok () => pure ()
+    | .error e => throw <| IO.userError s!"{e}\nwhich lean/UnreadRollback.lean proves."
+  let catches : List (String × Nat) := [("CallSteps.kt", 2), ("UniversalRouterSteps.kt", 1)]
+  for f in ← System.FilePath.walkDir registryDir do
+    if f.extension == some "kt" || f.extension == some "java" then
+      let code := pinScan (← IO.FS.readFile f)
+      let expected := (catches.lookup (f.fileName.getD "")).getD 0
+      unless nameAt code "catch" == expected && nameAt code "runCatching" == 0 do
+        throw <| IO.userError s!"{f}: the registry package catches only in CallSteps.describe (2) and stepOf (1), which lean/UnreadRollback.lean proves."
+  for (file, expected) in [(evmReviewKt, 2), (signPipelineKt, 0)] do
+    let code := pinScan (← IO.FS.readFile file)
+    unless nameAt code "catch" == expected && nameAt code "runCatching" == 0 do
+      throw <| IO.userError s!"{file}: holds a catch that lean/UnreadRollback.lean does not list."
+  let mut calls := 0
+  for dir in ["../chains/evm/signer/src/main", "../app/src/main"] do
+    for f in ← System.FilePath.walkDir dir do
+      if f.extension == some "kt" || f.extension == some "java" then
+        calls := calls + nameAt (pinScan (← IO.FS.readFile f)) "CallSteps.describe"
+  unless calls == 1 do
+    throw <| IO.userError s!"CallSteps.describe is called {calls} times in the shipped code, not once (in EvmReview.kt's whitelisted), which lean/UnreadRollback.lean proves."
