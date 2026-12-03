@@ -286,11 +286,10 @@ theorem every_unread_program_leaves_the_log (p : Prog) (outcome : Log → Option
 /-! ## The v4 debts of a command that is not read -/
 
 /-- `StepCall.V4Debt`: the command value it was made for (`command`, compared by identity, here a number per object), and what is
-owed and credited. -/
+owed, `none` when it is not known. -/
 structure Debt where
   command : Nat
-  owed : Int
-  credit : Option Int
+  owed : Option Int
 deriving DecidableEq
 
 /-- `StepCall.v4Debt`: the debt `v4Debts` holds for the currency (`stored`, any value) when it was made for this command (`takeIf
@@ -298,13 +297,13 @@ deriving DecidableEq
 def v4Debt (stored : Option Debt) (command : Nat) : Debt :=
   match stored.filter (fun d => d.command == command) with
   | some d => d
-  | none => ⟨command, 0, some 0⟩
+  | none => ⟨command, some 0⟩
 
 /-- A V4_SWAP command reads only a debt made for its own command value, or a new one of none: so whatever debts a command that
 is not read left in `v4Debts`, no later command, whose command value is another object, reads them (#2558). -/
 theorem v4Debt_is_its_own_commands (stored : Option Debt) (command : Nat) :
     (v4Debt stored command).command = command ∧
-      (v4Debt stored command = ⟨command, 0, some 0⟩ ∨ stored = some (v4Debt stored command)) := by
+      (v4Debt stored command = ⟨command, some 0⟩ ∨ stored = some (v4Debt stored command)) := by
   unfold v4Debt
   cases stored with
   | none => simp
@@ -883,7 +882,7 @@ def transcribed : List (String × Option String × String) := [
   (stepCallKt, none,
   "    private fun v4Debt(parts: V4Parts, currency: String): V4Debt =\n" ++
   "        v4Debts[currency]?.takeIf { it.command === parts.command } ?: V4Debt(parts.command).also { v4Debts[currency] = it }\n"),
-  (stepCallKt, some "internal class StepCall private constructor(", "    private class V4Debt(val command: StepValue) {\n"),
+  (stepCallKt, some "internal class StepCall private constructor(", "    private class V4Debt(val command: StepValue) {\n        var owed: BigInteger? = BigInteger.ZERO\n    }\n"),
   -- `StepLedger.nested`, `ledgerNested` above: it returns what `describe` returns and touches only the ledger's values.
   (stepLedgerKt, none,
   "    fun <T : Any> nested(describe: () -> T?): T? {\n" ++

@@ -5,6 +5,9 @@ Runs each case of chains/evm/signer/src/test/resources/router-oracle-cases.tsv a
 mainnet and checks the `real` column. One read-only eth_call per case: Multicall3.aggregate3Value reads the router's balance of
 each watched token, makes the router call with its value, and reads the balances again. Nothing is signed or sent.
 
+The router's msg.sender is Multicall3, not the signer. So no case may pay the message sender: refundETH reverts here, and the
+recipient flag 0x...01 pays Multicall3. Name the signer's address as the recipient instead.
+
     python3 scripts/ci/router-oracle.py            # every case
     python3 scripts/ci/router-oracle.py ur-sweep   # cases whose name starts with the argument
 

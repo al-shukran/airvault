@@ -12,7 +12,7 @@ import org.web3j.utils.Numeric
 /**
  * Lensly's side of the router oracle (FS-660, EXECUTED evidence). The file router-oracle-cases.tsv holds real calldata and, for each,
  * what the real router does (`real`, checked against mainnet bytecode by scripts/ci/router-oracle.py) and what Lensly shows (`lensly`,
- * checked here). A call that leaves coin in the real router must show the leftover DANGER.
+ * checked here). A case shows the leftover DANGER exactly when the call leaves coin in the real router.
  */
 class RouterOracleCasesTest {
     private class Case(val name: String, val router: String, val value: BigInteger, val real: String, val lensly: String, val calldata: String)
@@ -52,10 +52,10 @@ class RouterOracleCasesTest {
     }
 
     @Test
-    fun aCallThatLeavesCoinInTheRealRouterShowsTheDanger() {
+    fun aCaseShowsTheDangerExactlyWhenTheRealRouterKeepsCoin() {
         for (case in cases) {
             assertTrue(case.real == "stays" || case.real == "empty", "${case.name}: real is '${case.real}'")
-            if (case.real == "stays") assertEquals("danger", case.lensly, case.name)
+            assertEquals(case.real == "stays", case.lensly == "danger", "${case.name}: real ${case.real}, lensly ${case.lensly}")
         }
     }
 

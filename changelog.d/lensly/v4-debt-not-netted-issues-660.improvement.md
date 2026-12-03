@@ -1,1 +1,1 @@
-A Uniswap v4 swap that buys a coin, sells the same coin and then pays for it from the router now shows the must-tick warning about coins left in the router. Before, it could show only the caution that a part may stay, even when the router kept ETH you sent.
+A Uniswap v4 swap that buys a coin, sells the same coin and then pays for it from the router shows the must-tick warning about coins left in the router, because ETH you sent can stay there.
