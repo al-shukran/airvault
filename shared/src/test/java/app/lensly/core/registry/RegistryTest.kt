@@ -203,6 +203,38 @@ class RegistryTest {
         }
     }
 
+    @Test
+    fun tokenSymbolWithASpaceIsRejected() {
+        // A symbol with a space could spell another token's full address, or the words of a pool (#2547).
+        assertFailsWith<IllegalArgumentException> {
+            TokenEntry(1L, USDC_ETHEREUM.lowercase(), "US DC", "USD Coin", 6)
+        }
+    }
+
+    @Test
+    fun catalogTokenSymbolWithASpaceIsRejected() {
+        assertFailsWith<IllegalArgumentException> {
+            RegistryLoader.load(
+                fakeReader(
+                    RegistryLoader.NETWORKS_PATH to NETWORKS_MAIN,
+                    RegistryLoader.TOKENS_PATH to """
+                        {"tokens":[{"chainId":1,"contract":"0x0000000000000000000000000000000000000001","symbol":"X Y","name":"X","decimals":18}]}
+                    """.trimIndent(),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun nativeSymbolWithASpaceIsRejected() {
+        assertFailsWith<IllegalArgumentException> {
+            NetworkEntry(
+                chainId = 1L, name = "Ethereum", nativeSymbol = "E TH", feeModel = FeeModel.L1, explorerName = null, testnet = false,
+                featured = false, kind = NetworkKind.LAYER_1, parentChainId = null,
+            )
+        }
+    }
+
     private companion object {
         val NETWORKS_MAIN = """
             {"networks":[{"chainId":1,"name":"Ethereum","nativeSymbol":"ETH","feeModel":"L1","explorerName":"Etherscan","testnet":false,"featured":false,"kind":"LAYER_1","parentChainId":null}]}
