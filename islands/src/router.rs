@@ -269,7 +269,7 @@ impl Table {
     }
 }
 
-/// The rule of one op on the entry of the token it names, for every op but WRAP_ETH (FS-660 1.3): the entry after the op, and whether the op
+/// The rule of one op on the entry of the token it names, for every op but WRAP_ETH, as the KDoc of its op constant above states: the entry after the op, and whether the op
 /// overflows the ledger. Only an op that gives a token with no entry an entry needs a free slot (a KEEP of a non-zero amount,
 /// KEEP_UNKNOWN and MAY_KEEP), and `full` says there is none; an op that leaves such a token without an entry needs none. A sum must fit in
 /// 320 bits. None for a code the rule does not cover.
@@ -847,7 +847,7 @@ mod proofs {
         if b.at_least(a) { a } else { b }
     }
 
-    /// The amounts a single-token op moves for its token, by FS-660 1.3: (deposited, removed, dropped). A spend of a swap the pool may fill
+    /// The amounts a single-token op moves for its token, by the rule of its op constant's KDoc: (deposited, removed, dropped). A spend of a swap the pool may fill
     /// in part removes at most its amount: what the pool does not take is the part that may stay, which the entry records, not an amount.
     fn moves(entry: Option<Held>, op: &Op) -> (Amount, Amount, Amount) {
         let zero = Amount::ZERO;
@@ -866,7 +866,7 @@ mod proofs {
         }
     }
 
-    /// The entry after one op on its token, and whether the op overflows: the rule of FS-660 1.3, transcribed separately from `change`.
+    /// The entry after one op on its token, and whether the op overflows: the rule of its op constant's KDoc, transcribed separately from `change`.
     fn expected(entry: Option<Held>, op: &Op, full: bool) -> (Option<Held>, bool) {
         let a = op.amount;
         // What a spend of at most `a` surely leaves of `k`, the part that may stay included.
@@ -984,7 +984,7 @@ mod proofs {
         if !overflow {
             assert_eq!(native_after, if native.is_some() { Some(Held::Unknown) } else { native });
             assert_eq!(wrapped_after, if wraps { Some(Held::Unknown) } else { wrapped });
-            // Each entry balances with the amounts FS-660 1.3 says the wrap drops: what it showed is what it shows now plus what was dropped.
+            // Each entry balances with the amounts WRAP_ETH's KDoc says the wrap drops: what it showed is what it shows now plus what was dropped.
             let (native_dropped, wrapped_dropped) = wrap_drops(native, wrapped, flag);
             assert_eq!(shown(native), shown(native_after).checked_add(native_dropped).unwrap());
             assert_eq!(shown(wrapped), shown(wrapped_after).checked_add(wrapped_dropped).unwrap());
@@ -1182,14 +1182,14 @@ mod proofs {
         table
     }
 
-    /// What WRAP_ETH drops, by FS-660 1.3: (from the native coin, from the wrapped token). It deposits and removes nothing. The native coin's
+    /// What WRAP_ETH drops, by its KDoc: (from the native coin, from the wrapped token). It deposits and removes nothing. The native coin's
     /// known amount is dropped, and the wrapped token's when the router holds native coin and the token is flagged or has an entry.
     fn wrap_drops(native: Option<Held>, wrapped: Option<Held>, flag: bool) -> (Amount, Amount) {
         let wraps = native.is_some() && (flag || wrapped.is_some());
         (shown(native), if wraps { shown(wrapped) } else { Amount::ZERO })
     }
 
-    /// The amounts one op moves for `token` in the ledger `pre`, by FS-660 1.3: (deposited, removed, dropped). An op other than WRAP_ETH
+    /// The amounts one op moves for `token` in the ledger `pre`, by the rule of its op constant's KDoc: (deposited, removed, dropped). An op other than WRAP_ETH
     /// moves amounts only for its own token, by `moves`. WRAP_ETH drops amounts by `wrap_drops`.
     fn moves_for(pre: &Table, native: u32, op: &Op, token: u32) -> (Amount, Amount, Amount) {
         let zero = Amount::ZERO;
@@ -1942,6 +1942,60 @@ mod proofs {
             }
         }
         assert!(!pre.overflow || post.overflow);
+    }
+
+    /// Stands in for `change`, as any rule: any entry after the op and any overflow, or a refusal.
+    fn any_change(_entry: Option<Held>, _op: &Op, _full: bool) -> Option<(Option<Held>, bool)> {
+        if kani::any() { Some((any_entry(), kani::any())) } else { None }
+    }
+
+    /// Stands in for `wrap`, as any rule: any entries after the wrap for the native coin and the wrapped token, and any overflow.
+    fn any_wrap(_native: Option<Held>, _wrapped: Option<Held>, _flag: bool, _full: bool) -> (Option<Held>, Option<Held>, bool) {
+        (any_entry(), any_entry(), kani::any())
+    }
+
+    /// The frame of `apply` by token (FS-660 POST-5 and POST-6): for a ledger in any state (a token in more than one slot or not, the
+    /// overflow flag set or not), any op, any native coin and any token t, what the ledger holds for t is unchanged unless the op names t,
+    /// or t is the native coin and the op is a WRAP_ETH. An op `apply` refuses changes nothing, and the overflow flag only rises.
+    /// `change` and `wrap` are replaced by any rule, so this holds whatever entries the rules give: it is a fact of how `apply` writes them.
+    #[kani::proof]
+    #[kani::stub(change, any_change)]
+    #[kani::stub(wrap, any_wrap)]
+    #[kani::unwind(50)]
+    fn apply_keeps_what_every_other_token_holds() {
+        let native: u32 = kani::any();
+        let op: Op = kani::any();
+        let token: u32 = kani::any();
+        let pre = any_ledger();
+        let mut post = pre;
+        if !post.apply(native, &op) {
+            assert_eq!(post.entries, pre.entries);
+            assert_eq!(post.overflow, pre.overflow);
+        }
+        if token != op.token && (op.kind != WRAP_ETH || token != native) {
+            assert_eq!(post.held(token), pre.held(token));
+        }
+        assert!(!pre.overflow || post.overflow);
+    }
+
+    /// `apply` keeps the tokens of a ledger distinct (FS-660 POST-5 and POST-6): for a ledger whose slots hold distinct tokens, any op and
+    /// any native coin, no two slots hold the same token after the op. The ledger starts empty (`replay_of_no_ops_holds_nothing`), so no
+    /// log of any length leaves a token in two slots, and the frame and link lemmas, which assume distinct tokens, hold at every op.
+    /// `change` and `wrap` are replaced by any rule, as above.
+    #[kani::proof]
+    #[kani::stub(change, any_change)]
+    #[kani::stub(wrap, any_wrap)]
+    #[kani::unwind(50)]
+    fn apply_keeps_the_tokens_distinct() {
+        let mut table = any_table();
+        table.apply(kani::any(), &kani::any());
+        for first in 0..SLOTS {
+            for second in first + 1..SLOTS {
+                if let (Some(a), Some(b)) = (table.entries[first], table.entries[second]) {
+                    assert!(a.token != b.token);
+                }
+            }
+        }
     }
 
     /// The write of `apply` for one op of a single token (the link between the frame and the rule, FS-660 POST-6): with no overflow, the
