@@ -716,8 +716,8 @@ class V4SwapStepsTest {
         assertTrue(paid.mayStayInRouter)
         // Paid by the signer, the router keeps its 100 USDC.
         assertTrue(steps(byteArrayOf(0x06, 0x0b, 0x0f), sell, settleParam(USDC, BigInteger.ZERO, payerIsUser = true), takeEth).leavesInRouter)
-        // After an exact output paid in USDC the debt is not known, so the settle spends an unknown part, which may be all 100 USDC: a part
-        // may stay, and none surely does (#2571).
+        // After an exact output paid in USDC the router owes at most its maximum of 100 USDC, which the settle may spend: a part may stay,
+        // and none surely does (#2571).
         val buy = singlePool(key, zeroForOne = false, amount = BigInteger.TEN, limit = hundred)
         val unknownDebt = steps(byteArrayOf(0x08, 0x0b, 0x0f), buy, settleParam(USDC, BigInteger.ZERO, payerIsUser = false), takeEth)
         assertFalse(unknownDebt.leavesInRouter)
@@ -933,6 +933,41 @@ class V4SwapStepsTest {
         val creditSpent = listOf(settleParam(NATIVE_COIN, five, payerIsUser = false), sellCredit, settleAllHundred, takeUsdc)
         assertLeaves(steps(byteArrayOf(0x0b, 0x06, 0x0c, 0x0f), creditSpent, value = BigInteger.valueOf(20)))
         assertFalse(steps(byteArrayOf(0x0b, 0x06, 0x0c, 0x0f), creditSpent, value = five).mayStayInRouter)
+    }
+
+    /**
+     * #2571 (review 3): once an amount of ETH is not stated, a settle of the whole ETH debt from the router spends nothing, so the ETH the
+     * router holds keeps the must-tick danger. An exact input of 10 USDC pays out ETH, a credit of at least none that is not stated, and an
+     * exact output of 10 USDC owes at most 10 wei of ETH: the debt is at most 10 wei, so of 20 wei sent at least 10 surely stay, whether a
+     * SETTLE of 0 or a SETTLE_ALL of at most 100 pays it. Of 10 wei sent the settle may take all of it, and the danger is the named
+     * over-warning of FS-660 property 3, never a missed leftover. A TAKE of the whole ETH credit, or of a portion of it, to the router after
+     * an exact input whose minimum is 5 wei keeps at least 5 wei, or a part of them, that the ledger does not state: the danger too.
+     */
+    @Test
+    fun anAmountNotStatedKeepsTheLeftoverDangerOfASettleOrATakeOfTheWholeCredit() {
+        val key = poolKey(NATIVE_COIN, USDC, 500)
+        val ten = BigInteger.TEN
+        val sellUsdc = singlePool(key, zeroForOne = false, amount = ten, limit = BigInteger.ZERO)
+        val buyUsdc = singlePool(key, zeroForOne = true, amount = ten, limit = ten)
+        val settleZero = settleParam(NATIVE_COIN, BigInteger.ZERO, payerIsUser = false)
+        val settleAllHundred = pairParam(NATIVE_COIN, BigInteger.valueOf(100))
+        fun steps(settle: Byte, param: ByteArray, value: BigInteger) = assertNotNull(
+            stepsOfV4(v4Input(byteArrayOf(0x06, 0x08, settle), listOf(sellUsdc, buyUsdc, param)), value = value),
+        )
+        listOf(0x0b.toByte() to settleZero, 0x0c.toByte() to settleAllHundred).forEach { (settle, param) ->
+            val sure = steps(settle, param, value = BigInteger.valueOf(20))
+            assertTrue(sure.leavesInRouter, sure.lines.toString())
+            assertFalse(sure.mayStayInRouter, sure.lines.toString())
+            assertTrue(steps(settle, param, value = ten).leavesInRouter)
+        }
+        val sellForFive = singlePool(key, zeroForOne = false, amount = ten, limit = BigInteger.valueOf(5))
+        val takeWhole = takeParam(NATIVE_COIN, ADDRESS_THIS, BigInteger.ZERO)
+        val half = abiAddressWord(NATIVE_COIN) + abiAddressWord(ADDRESS_THIS) + word(5_000)
+        listOf(0x0e.toByte() to takeWhole, 0x10.toByte() to half).forEach { (take, param) ->
+            val kept = assertNotNull(stepsOfV4(v4Input(byteArrayOf(0x06, take), listOf(sellForFive, param))))
+            assertTrue(kept.leavesInRouter, kept.lines.toString())
+            assertFalse(kept.mayStayInRouter, kept.lines.toString())
+        }
     }
 
     @Test

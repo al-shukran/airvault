@@ -23,7 +23,7 @@ Kotlin between them passes the islands what the call holds:
 - The router log: `append` adds exactly one op after the ops before it (`append_inv`, from `inv_empty`), and `RouterLog.report`
   passes the island every op in order: its kind's code, its token's number, its flag and its amount as 32 big-endian bytes, with the
   native coin as number 0, and two tokens get one number exactly when they are the same token (`report_passes_every_op`).
-  `spendFromRouter`, `emptyRouterOf`, `spendUnknownFromRouter` and `wrapEthInstead` append exactly one op of their kind with the
+  `spendFromRouter`, `emptyRouterOf` and `wrapEthInstead` append exactly one op of their kind with the
   stated amount or flag; `keepInRouter` appends exactly one KEEP of the stated amount when the router keeps the tokens (`paid` is
   ADDRESS_THIS, `paid_router_iff`) and the amount is not 0, and nothing otherwise; `mayKeepInRouter` one MAY_KEEP on the same condition
   (`mayKeepInRouter_appends_one_may_keep`), and `keepOutputInRouter` that MAY_KEEP and then the KEEP of the least its caller names
@@ -791,8 +791,6 @@ def emptyRouterOf (g : Log) (token : String) : Option Log := g.append ⟨.takeAl
 
 def spendFromRouter (g : Log) (token : String) (amount : Int) : Option Log := g.append ⟨.spend, token, false, amount⟩
 
-def spendUnknownFromRouter (g : Log) (token : String) : Option Log := g.append ⟨.spendUnknown, token, false, 0⟩
-
 def wrapEthInstead (g : Log) (token : String) (strands : Bool) : Option Log := g.append ⟨.wrapEth, token, strands, 0⟩
 
 theorem spendFromRouter_appends_one_spend {g g' : Log} {pre : List Entry} (h : Inv g pre) (t : String) (a : Int)
@@ -901,9 +899,6 @@ theorem halving_finds_the_greatest (P : Nat → Bool) (down : ∀ a b, a ≤ b �
 
 theorem emptyRouterOf_appends_one_take_all {g g' : Log} {pre : List Entry} (h : Inv g pre) (t : String)
     (hs : emptyRouterOf g t = some g') : Inv g' (pre ++ [⟨.takeAll, t, false, 0⟩]) := append_inv h hs
-
-theorem spendUnknownFromRouter_appends_one_spend_unknown {g g' : Log} {pre : List Entry} (h : Inv g pre) (t : String)
-    (hs : spendUnknownFromRouter g t = some g') : Inv g' (pre ++ [⟨.spendUnknown, t, false, 0⟩]) := append_inv h hs
 
 theorem wrapEthInstead_appends_one_wrap_eth {g g' : Log} {pre : List Entry} (h : Inv g pre) (t : String) (strands : Bool)
     (hs : wrapEthInstead g t strands = some g') : Inv g' (pre ++ [⟨.wrapEth, t, strands, 0⟩]) := append_inv h hs
@@ -1216,8 +1211,6 @@ def rendered : List (String × Option String × String) :=
    helper "    private fun emptyRouterOf(token: String) {\n" ("        router.append(RouterOp." ++ Op.takeAll.name ++ ", token)\n"),
    helper "    private fun spendFromRouter(token: String, amount: BigInteger) {\n"
      ("        router.append(RouterOp." ++ Op.spend.name ++ ", token, amount = amount)\n"),
-   helper "    private fun spendUnknownFromRouter(token: String) {\n"
-     ("        router.append(RouterOp." ++ Op.spendUnknown.name ++ ", token)\n"),
    helper "    private fun wrapEthInstead(token: String, strands: Boolean) {\n"
      ("        router.append(RouterOp." ++ Op.wrapEth.name ++ ", token, flag = strands)\n"),
    (stepCallKt, none, "internal const val NATIVE_COIN = \"" ++ NATIVE_COIN ++ "\"\n"),

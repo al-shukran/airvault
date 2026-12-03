@@ -285,11 +285,6 @@ internal class StepCall private constructor(
         router.append(RouterOp.SPEND, token, amount = amount)
     }
 
-    /** A step that spends some unknown part of the [token] the router holds, so only a step that takes all of it takes the rest out. */
-    private fun spendUnknownFromRouter(token: String) {
-        router.append(RouterOp.SPEND_UNKNOWN, token)
-    }
-
     /**
      * A swap the pool may fill in part, paid from the router: it spends at most [amount] of [token], or at most all the router holds of it
      * for [CONTRACT_BALANCE], and what the pool does not take may stay in the router (#2368).
@@ -568,12 +563,13 @@ internal class StepCall private constructor(
          * flags); v4-core src/PoolManager.sol `take` (the amount is a debt of the router). A stated amount adds to the debt, and zero takes
          * the whole credit and reverts on a debt (DeltaResolver.sol `_getFullCredit`), so it leaves no delta and the debt starts again from
          * none, as after a settle of the whole debt. What the router takes is the stated amount, or that credit, which is at least the
-         * stated credit less what is owed and may be 0, which `_take` skips (#2571).
+         * stated credit less what is owed and may be 0, which `_take` skips (#2571). A credit not stated may be one an exact input's minimum
+         * makes surely positive, so it is read as at least 1: a credit of 0 then shows the leftover danger, an over-warning, never a missed one.
          */
         is RouterEffect.V4Take -> {
             val amount = effect.amount.peekWord()
             val debt = v4Debt(effect.parts, effect.currency.peekAddress())
-            val least = if (amount.signum() != 0) amount else debt.credit?.let { (it - debt.owed).max(BigInteger.ZERO) } ?: BigInteger.ZERO
+            val least = if (amount.signum() != 0) amount else debt.credit?.let { (it - debt.owed).max(BigInteger.ZERO) } ?: BigInteger.ONE
             if (amount.signum() != 0) {
                 debt.owed += amount
             } else {
@@ -586,12 +582,13 @@ internal class StepCall private constructor(
         /**
          * v4-periphery src/V4Router.sol:72-75, src/base/DeltaResolver.sol:27-30 (a take of 0 returns at once), src/base/BaseActionsRouter.sol:60-69
          * (recipient flags). A portion of 0 bips is 0, so nothing is taken. Any portion reads the whole credit, which reverts on a debt.
-         * The portion of the credit, rounded down, is at least that portion of the stated credit less what is owed, and may be 0 (#2571).
+         * The portion of the credit, rounded down, is at least that portion of the stated credit less what is owed, and may be 0 (#2571);
+         * of a credit not stated it is read as at least 1, as in a TAKE of the whole credit: an over-warning, never a missed leftover.
          */
         is RouterEffect.V4TakePortion -> {
             val debt = v4Debt(effect.parts, effect.currency.peekAddress())
             val bips = effect.bips.peekWord()
-            val least = debt.credit?.let { (it - debt.owed).max(BigInteger.ZERO) * bips / BPS_DENOMINATOR } ?: BigInteger.ZERO
+            val least = debt.credit?.let { (it - debt.owed).max(BigInteger.ZERO) * bips / BPS_DENOMINATOR } ?: BigInteger.ONE
             debt.credit = null
             if (bips.signum() != 0) keepOutputInRouter(effect.currency.peekAddress(), effect.recipient.peekAddress(), least)
             effect.line(this)
@@ -629,14 +626,13 @@ internal class StepCall private constructor(
      * router when [fromRouter]: with every credit since the last such settle stated, it spends up to [V4Debt.owed] less [V4Debt.credit] and
      * no more than [maximum], as the pools may fill in part. Every run that goes through pays no more than that, and some run pays at least
      * it, so the ledger shows exactly what surely stays (V4SwapSteps.lean, `a_settle_of_the_whole_debt_pays_no_more_than_recorded` and
-     * `a_settle_of_the_whole_debt_spends_no_more_than_the_router_can_pay`); otherwise up to [maximum], above which it reverts
-     * (`a_settle_all_pays_no_more_than_its_maximum`, #2571), or with none, some part that is not known. Those two may read a sure leftover
-     * as a part that only may stay, as the amount not stated may have lowered the debt (FS-660 property 3). The pool manager then holds no
-     * delta for the router in [currency], so the debt starts again from none.
+     * `a_settle_of_the_whole_debt_spends_no_more_than_the_router_can_pay`). Once an amount is not stated, what is owed is no bound, and a
+     * maximum alone may take what an earlier credit left surely in the router, so the settle spends nothing: the router keeps what it held,
+     * and a balance the settle may take all of may show the leftover DANGER, an over-warning, never a missed one (FS-660 property 3, #2571).
+     * The pool manager then holds no delta for the router in [currency], so the debt starts again from none.
      */
     private fun payDebt(currency: String, debt: V4Debt, maximum: BigInteger?, fromRouter: Boolean) {
-        val most = debt.credit?.let { (debt.owed - it).max(BigInteger.ZERO) }?.let { maximum?.min(it) ?: it } ?: maximum
-        if (fromRouter && most == null) spendUnknownFromRouter(currency)
+        val most = debt.credit?.let { (debt.owed - it).max(BigInteger.ZERO) }?.let { maximum?.min(it) ?: it }
         if (fromRouter && most != null && most.signum() != 0) router.append(RouterOp.SPEND_UP_TO, currency, amount = most)
         debt.owed = BigInteger.ZERO
         debt.credit = BigInteger.ZERO

@@ -51,8 +51,8 @@ that choice equal to V4Router's own, for every action byte and every pinned v4-p
   (#2555): `StepCall` keeps the router's debt in each currency of a V4_SWAP command (`V4Debt`: what the exact inputs and takes of an
   amount owe, less the least the router takes of each exact output, its stated amount at 545a5d2a and `leastDelivery` elsewhere, or an
   unknown part once an action moves an amount not stated), and a settle of the whole debt the router pays spends up to it (`SPEND_UP_TO`).
-  Once an amount is not stated, a SETTLE_ALL still spends up to its maximum, above which it reverts (`a_settle_all_pays_no_more_than_its_maximum`,
-  #2571), and a SETTLE of 0, which has none, an unknown part.
+  Once an amount is not stated, a SETTLE_ALL or a SETTLE of 0 spends nothing: what is owed is then no bound, and a maximum alone may take
+  what an earlier credit left surely in the router, so the router keeps what it held, an over-warning and never a missed leftover (#2571).
   For every periphery, every list of actions and every maximum, whenever some run of the actions lets the settle go through, some run
   lets it go through paying at least that amount, so the ledger never reads as one that only may stay a part that every run leaves in the
   router; and every such run pays at most that amount, so what the ledger shows as surely held is. Each pool may take any part of an
@@ -1026,10 +1026,6 @@ theorem a_settle_of_the_whole_debt_spends_no_more_than_the_router_can_pay (d : P
   · refine ⟨-(recorded m owed c : Int), (reach_iff d acts hst _).2 ⟨n, ?_, ?_⟩, ⟨?_, ?_⟩, by omega⟩
     all_goals cases m <;> simp_all [recorded, settles] <;> omega
 
-/-- No false leftover once an amount is not stated (#2571): a SETTLE_ALL of maximum `k` goes through only when it pays no more than `k`,
-so when `V4Debt` keeps no stated credit, `payDebt` spends up to `k` (`SPEND_UP_TO`) and what the ledger then shows as surely held is. -/
-theorem a_settle_all_pays_no_more_than_its_maximum (k : Nat) (δ : Int) (hs : settles (some k) δ) : -δ ≤ (k : Int) := hs.2 k rfl
-
 /-- No false leftover after an exact input of the whole credit (#2571): a credit `r` of at least none left before the actions only lowers
 what a settle of the whole debt pays, so it pays no more than `recorded`, as with none. -/
 theorem a_credit_left_before_the_actions_only_lowers_what_a_settle_pays (d : Periphery) (acts : List DebtAct) (m : Option Nat)
@@ -1707,9 +1703,10 @@ def v4SettleAllOp : String :=
   "            payDebt(currency, v4Debt(effect.parts, currency), effect.maximum.peekWord(), fromRouter = currency == NATIVE_COIN)"
 
 /-- A TAKE of an amount is `DebtAct.take`. A TAKE of OPEN_DELTA takes the whole credit and reverts on a debt (DeltaResolver.sol
-`_getFullCredit`), so it leaves no delta: the actions after it start from none, as after a settle of the whole debt (#2571). -/
+`_getFullCredit`), so it leaves no delta: the actions after it start from none, as after a settle of the whole debt (#2571). Of a credit
+not stated, which an exact input's minimum may make surely positive, it keeps a least of 1: an over-warning, never a missed leftover. -/
 def v4TakeOp : String := "\n".intercalate [
-  "            val least = if (amount.signum() != 0) amount else debt.credit?.let { (it - debt.owed).max(BigInteger.ZERO) } ?: BigInteger.ZERO",
+  "            val least = if (amount.signum() != 0) amount else debt.credit?.let { (it - debt.owed).max(BigInteger.ZERO) } ?: BigInteger.ONE",
   "            if (amount.signum() != 0) {",
   "                debt.owed += amount",
   "            } else {",
@@ -1718,12 +1715,13 @@ def v4TakeOp : String := "\n".intercalate [
   "            }"]
 
 /-- A TAKE_PORTION, of any bips, reads the whole credit and may leave part of it: `unstated`. What it keeps is at least its portion of the
-stated credit less what is owed (`a_take_portion_takes_at_least_its_portion_of_the_credit_less_owed`, #2571). A TAKE_ALL takes the whole credit and leaves no
+stated credit less what is owed (`a_take_portion_takes_at_least_its_portion_of_the_credit_less_owed`, #2571), and of a credit not stated a
+least of 1, as a TAKE of OPEN_DELTA. A TAKE_ALL takes the whole credit and leaves no
 delta, as a TAKE of OPEN_DELTA (#2571). -/
 def v4TakePortionOp : String := "\n".intercalate [
   "            val debt = v4Debt(effect.parts, effect.currency.peekAddress())",
   "            val bips = effect.bips.peekWord()",
-  "            val least = debt.credit?.let { (it - debt.owed).max(BigInteger.ZERO) * bips / BPS_DENOMINATOR } ?: BigInteger.ZERO",
+  "            val least = debt.credit?.let { (it - debt.owed).max(BigInteger.ZERO) * bips / BPS_DENOMINATOR } ?: BigInteger.ONE",
   "            debt.credit = null"]
 def v4TakeAllOp : String := "\n".intercalate [
   "        val debt = v4Debt(parts, currency.peekAddress())",
@@ -1736,12 +1734,11 @@ def leastDeliveryOp : String :=
 
 /-- A settle of the whole debt: with every amount stated (`track` gives `some`), it spends up to `recorded`, which
 `a_settle_of_the_whole_debt_pays_no_more_than_recorded` proves no less than any run pays, and
-`a_settle_of_the_whole_debt_spends_no_more_than_the_router_can_pay` no more than some run pays; otherwise up to the maximum of a SETTLE_ALL
-(`a_settle_all_pays_no_more_than_its_maximum`, #2571), or with none some unknown part.
-It leaves no delta, so the debt starts again from none. -/
+`a_settle_of_the_whole_debt_spends_no_more_than_the_router_can_pay` no more than some run pays; otherwise (`track` gives `none`) it spends
+nothing, so the router keeps what it held: a balance the settle may take all of may then show the leftover, an over-warning, and no
+sure leftover reads as one that only may stay (#2571). It leaves no delta, so the debt starts again from none. -/
 def payDebtOps : String := "\n".intercalate [
-  "        val most = debt.credit?.let { (debt.owed - it).max(BigInteger.ZERO) }?.let { maximum?.min(it) ?: it } ?: maximum",
-  "        if (fromRouter && most == null) spendUnknownFromRouter(currency)",
+  "        val most = debt.credit?.let { (debt.owed - it).max(BigInteger.ZERO) }?.let { maximum?.min(it) ?: it }",
   "        if (fromRouter && most != null && most.signum() != 0) router.append(RouterOp.SPEND_UP_TO, currency, amount = most)",
   "        debt.owed = BigInteger.ZERO",
   "        debt.credit = BigInteger.ZERO"]
