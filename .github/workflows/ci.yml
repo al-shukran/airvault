@@ -92,8 +92,8 @@ jobs:
       - name: Static guards
         run: scripts/ci/run-step.sh static
 
-      # Kani proves the islands (islands/src/): every harness except the slow ones listed in islands/kani-nightly.txt, which nightly.yml
-      # runs. It runs only when a file under islands/ changed against the base (scripts/ci/islands-needed.sh). A push compares with the
+      # Kani proves the islands (islands/src/): every harness except those listed in islands/kani-nightly.txt (nightly.yml runs them) and
+      # islands/kani-heavy.txt (no CI job runs them; by hand only). It runs only when a file under islands/ changed against the base (scripts/ci/islands-needed.sh). A push compares with the
       # commit it replaces, and any doubt runs the proof.
       - name: Decide whether Kani runs
         id: kani-scope
