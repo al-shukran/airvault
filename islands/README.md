@@ -26,8 +26,9 @@ dependencies. What a proof means here, and the specifications, are in
 | `lean/ScriptText.lean` | The Bitcoin script text (FS-656 L1) reads back to the signed script. |
 | `lean/SwapRouterSteps.lean` | The effect the SwapRouter02 describer chooses for each call (FS-660). |
 | `lean/Tables.lean` | The fixed texts of the review name the value they show (FS-656 P2). |
-| `lean/TokenText.lean` | The name of a token and the words of a Uniswap v3 path tell their values apart, for symbols that hold no space (FS-660 property 2). |
+| `lean/TokenText.lean` | The name of an account, the name of a token and the words of a Uniswap v3 path tell their values apart (FS-660 property 2). |
 | `lean/UniversalRouterSteps.lean` | The effect the Universal Router describer chooses for each command (FS-660). |
+| `lean/UnreadRollback.lean` | A router command that is not read leaves the router log as it was before it (FS-660 property 3). |
 | `lean/V4SwapSteps.lean` | The effect the V4 describer chooses for each action (FS-660 property 2). |
 | `src/solana_offchain.rs` | The signer rule of a Solana off-chain message (FS-656, I15): `offchain_signers`, which accepts a message only when this account is its first signer and no later one, the unit tests, and the Kani proofs in `#[cfg(kani)] mod proofs`. |
 | `src/transport.rs` | The acceptance rules of a sign request on Lensly and of a signature answering it on Lumio (FS-661), and their Kani proofs. |

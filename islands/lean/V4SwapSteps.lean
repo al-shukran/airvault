@@ -244,7 +244,7 @@ def singleSpecUses (d : Periphery) (amount limit exact : String) : List (String 
    ("pools.currency0", "params.poolKey.currency0"), ("pools.currency1", "params.poolKey.currency1"),
    ("pools.fee", "params.poolKey.fee"), ("pools.hook", "params.poolKey.hooks"), ("pools.zeroForOne", "params.zeroForOne"),
    ("amount", "params." ++ amount), ("limit", "params." ++ limit), ("exactIn", exact),
-   ("tick spacing exempt", "params.poolKey.tickSpacing"), ("hook data exempt", "params.hookData")] ++ swapSpecExtras d (exact == "true")
+   ("tick spacing exempt", "params.poolKey.tickSpacing"), ("hook data unshown", "params.hookData")] ++ swapSpecExtras d (exact == "true")
 
 /-- The router's uses of a path swap: its first currency, the currency of each hop, and its two amounts. -/
 def pathSpecUses (d : Periphery) (currency amount limit exact : String) : List (String × String) :=
@@ -253,7 +253,7 @@ def pathSpecUses (d : Periphery) (currency amount limit exact : String) : List (
    ("pools.hops[].fee", "params.path[].fee"), ("pools.hops[].hook", "params.path[].hooks"),
    ("pools.exactIn", exact),
    ("amount", "params." ++ amount), ("limit", "params." ++ limit), ("exactIn", exact),
-   ("tick spacing exempt", "params.path[].tickSpacing"), ("hook data exempt", "params.path[].hookData")] ++ swapSpecExtras d (exact == "true")
+   ("tick spacing exempt", "params.path[].tickSpacing"), ("hook data unshown", "params.path[].hookData")] ++ swapSpecExtras d (exact == "true")
 
 /-- The router, action by action (V4Router.sol `_handleAction`, at 4d85e047 :31-79, and the same branches at 3231810e and 545a5d2a
 :34-82). Each entry names the struct or arguments it decodes, the effect or line it builds, and the value each field takes. An action byte
@@ -363,7 +363,8 @@ def swapExtras (d : Periphery) (hopAt : Nat) (exactIn : Bool) : List (String × 
   (if modelHopPrices d then [("hop price default", .value [.at structArg, .at hopAt])] else []) ++
     [("fills", .flag (!exactIn && modelOutputFills d))]
 
-/-- The uses of `singlePool`: the pool key, the direction and the two amounts, and the exemptions of the tick spacing and the hook data. -/
+/-- The uses of `singlePool`: the pool key, the direction and the two amounts, the exemption of the tick spacing, and the hook data, left
+unshown by `unshownHookData`. -/
 def singleUses (d : Periphery) (exactIn : Bool) : List (String × Src) :=
   [("parts.command", .command), ("parts.action", .action),
    ("pools.currency0", v0 d singleHopAt [poolKeyPos, poolKeyIdx "currency0"]),
@@ -373,17 +374,17 @@ def singleUses (d : Periphery) (exactIn : Bool) : List (String × Src) :=
    ("limit", v0 d singleHopAt [limitPos]),
    ("exactIn", .flag exactIn),
    ("tick spacing exempt", v0 d singleHopAt [poolKeyPos, poolKeyIdx "tickSpacing"]),
-   ("hook data exempt", v0 d singleHopAt [hookDataPos])] ++ swapExtras d singleHopAt exactIn
+   ("hook data unshown", v0 d singleHopAt [hookDataPos])] ++ swapExtras d singleHopAt exactIn
 
-/-- The uses of `path`: its first currency, the currency, fee and hook of each hop, its direction and its two amounts, and the
-exemptions of each hop's tick spacing and hook data. -/
+/-- The uses of `path`: its first currency, the currency, fee and hook of each hop, its direction and its two amounts, the exemption
+of each hop's tick spacing, and each hop's hook data, left unshown by `unshownHookData`. -/
 def pathUses (d : Periphery) (exactIn : Bool) : List (String × Src) :=
   [("parts.command", .command), ("parts.action", .action),
    ("pools.currency", v0 d pathHopAt [currencyPos]),
    ("pools.hops[].currency", hop d pkCurrencyPos), ("pools.hops[].fee", hop d pkFeePos), ("pools.hops[].hook", hop d pkHooksPos),
    ("pools.exactIn", .flag exactIn),
    ("amount", v0 d pathHopAt [amountPos]), ("limit", v0 d pathHopAt [limitPos]), ("exactIn", .flag exactIn),
-   ("tick spacing exempt", hop d pkTickSpacingPos), ("hook data exempt", hop d pkHookDataPos)] ++ swapExtras d pathHopAt exactIn
+   ("tick spacing exempt", hop d pkTickSpacingPos), ("hook data unshown", hop d pkHookDataPos)] ++ swapExtras d pathHopAt exactIn
 
 /-- The uses of `settle`: its currency, amount and payer flag, and the exemption of the payer flag of a native coin. -/
 def settleUses : List (String × Src) :=
@@ -1260,11 +1261,19 @@ def noHopPriceHolds : String := "\n".intercalate [
   "            if (value.id < 0) value.items().isEmpty() else value.peekWord().signum() == 0",
   "    },\n"]
 
-/- Fails unless the NO_HOP_PRICE entry lies inside `Default` itself, where its name is an entry of that enum (#2428). -/
+/-- `Default.NO_HOOK_DATA` holds only for empty data, so hook data that holds anything keeps its caution row; `unshownHookData` uses it
+only for a pool with no hook. The whole entry is pinned, as `noHopPriceHolds` is (#2305). -/
+def noHookDataHolds : String := "\n".intercalate [
+  "    NO_HOOK_DATA(\"Hook data not shown. It is empty, and the pool has no hook.\") {",
+  "        override fun holds(call: StepCall, value: StepValue): Boolean = value.peekBytes().isEmpty()",
+  "    },\n"]
+
+/- Fails unless the NO_HOP_PRICE and NO_HOOK_DATA entries lie inside `Default` itself, where each name is an entry of that enum (#2428). -/
 #eval show IO Unit from do
-  match pinCheck ledger (some "internal enum class Default(val text: String) {") noHopPriceHolds (← IO.FS.readFile ledger) with
-  | .ok () => pure ()
-  | .error e => throw <| IO.userError s!"{e}\nwhich lean/V4SwapSteps.lean proves."
+  for entry in [noHopPriceHolds, noHookDataHolds] do
+    match pinCheck ledger (some "internal enum class Default(val text: String) {") entry (← IO.FS.readFile ledger) with
+    | .ok () => pure ()
+    | .error e => throw <| IO.userError s!"{e}\nwhich lean/V4SwapSteps.lean proves."
 
 /-- The ACTIONS map: its head, its nine arms and its closing line. -/
 def actionsBlock : String :=
@@ -1288,7 +1297,7 @@ def singlePoolBlock : String := "\n".intercalate [
   "            price.unshownAsDefault(Default.NO_HOP_PRICE, c)",
   "        }",
   "        tickSpacing.exempt(tickSpacingExemption())",
-  s!"        s[{hookDataPos}].exempt(hookDataExemption())",
+  s!"        unshownHookData(c, hook, s[{hookDataPos}])",
   s!"        return c.apply(RouterEffect.V4Swap(parts, V4Pools.OnePool(currency0, currency1, fee, hook, zeroForOne = s[{zeroForOnePos}]), s[{amountPos}], s[{limitPos}], exactIn, fills = !exactIn && periphery.outputFills))",
   "    }"]
 
@@ -1306,10 +1315,17 @@ def pathBlock : String := "\n".intercalate [
   "        }",
   "        hops.forEach { hop ->",
   s!"            hop[{pkTickSpacingPos}].exempt(tickSpacingExemption())",
-  s!"            hop[{pkHookDataPos}].exempt(hookDataExemption())",
+  s!"            unshownHookData(c, hook = hop[{pkHooksPos}], data = hop[{pkHookDataPos}])",
   "        }",
   s!"        val pools = V4Pools.Path(s[{currencyPos}], hops.map \{ V4Hop(currency = it[{pkCurrencyPos}], fee = it[{pkFeePos}], hook = it[{pkHooksPos}]) }, exactIn)",
   s!"        return c.apply(RouterEffect.V4Swap(parts, pools, s[{amountPos}], s[{limitPos}], exactIn, fills = !exactIn && periphery.outputFills))",
+  "    }"]
+
+/-- `unshownHookData`: hook data is left unshown as `Default.NO_HOOK_DATA`, with no caution row, only when the pool's hook is the zero
+address and the data is empty, and every other hook data keeps its caution row (#2305). -/
+def unshownHookDataBlock : String := "\n".intercalate [
+  "    private fun unshownHookData(c: StepCall, hook: StepValue, data: StepValue) {",
+  "        if (hook.peekWord().signum() == 0 && data.peekBytes().isEmpty()) data.unshownAsDefault(Default.NO_HOOK_DATA, c) else data.exempt(hookDataExemption())",
   "    }"]
 
 def settleBlock : String := "\n".intercalate [
@@ -1381,11 +1397,11 @@ def settleAllMaxText : String := "                text(\" (at most \")\n"
 /-- Each file, and the Kotlin rendered from the model that it must contain exactly once outside comments, whole (`pinCheck`). -/
 def transcribed : List (String × String) :=
   [(kt, maxActionsLine), (kt, inputLine), (kt, describeBlock), (kt, peripheryBlock), (kt, actionClassBlock)] ++ constLines.map (kt, ·) ++
-  [(kt, actionsBlock), (kt, actionBlock), (kt, singlePoolBlock), (kt, pathBlock), (kt, settleBlock), (kt, settleAllLine),
+  [(kt, actionsBlock), (kt, actionBlock), (kt, singlePoolBlock), (kt, pathBlock), (kt, unshownHookDataBlock), (kt, settleBlock), (kt, settleAllLine),
    (kt, takeLine), (kt, takeAllBlock), (kt, takePortionBlock),
    (effects, effectHeader v4Swap), (effects, effectHeader v4Settle), (effects, effectHeader v4SettleAll), (effects, effectHeader v4Take),
    (effects, effectHeader v4TakePortion), (effects, onePoolHeader), (effects, pathHeader), (effects, v4HopHeader),
-   (effects, v4PartsHeader), (effects, amountBranches), (effects, settleAllMaxText), (ledger, noHopPriceHolds)]
+   (effects, v4PartsHeader), (effects, amountBranches), (effects, settleAllMaxText), (ledger, noHopPriceHolds), (ledger, noHookDataHolds)]
 
 /- Fails the check unless each Kotlin block rendered from the model above occurs exactly once outside comments, whole, as `pinCheck`
 requires. A change to any of it must change the model here, and then the theorem must still go through. -/
