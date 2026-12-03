@@ -1452,7 +1452,7 @@ def stepCallKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core
 
 /-- The whole of `StepCall.apply`'s SwapRouter02 branch, in order (#2408, #2420): a swap of all the router holds takes up to all of it
 (`TAKE_UP_TO_ALL`) unless ETH the router may hold stands in for the WETH; any other WETH input spends up to its amount of the ETH the
-router may hold (`SPEND_UP_TO`, flagged, #2434), or some unknown part of it for an exact output; then each middle token may stay, before a middle WETH
+router may hold (`SPEND_UP_TO`, flagged, #2434), or for an exact output up to its amountInMaximum, unflagged (#2571); then each middle token may stay, before a middle WETH
 strands the ETH; then the output is kept for the recipient. -/
 def swapRouterMiddleCallOp : String := "\n".intercalate [
   "            val wrapped = effect.tokenIn == WETH_MAINNET && mayHoldEth()",
@@ -1461,7 +1461,7 @@ def swapRouterMiddleCallOp : String := "\n".intercalate [
     "else router.append(RouterOp.TAKE_UP_TO_ALL, effect.tokenIn)",
   "                wrapped && effect.exactIn -> " ++
     "router.append(RouterOp.SPEND_UP_TO, NATIVE_COIN, flag = true, amount = effect.amount.peekWord())",
-  "                wrapped -> spendUnknownFromRouter(NATIVE_COIN)",
+  "                wrapped -> router.append(RouterOp.SPEND_UP_TO, NATIVE_COIN, amount = effect.limit.peekWord())",
   "            }",
   "            if (effect.exactIn) middleTokensMayStay(effect.route)",
   "            if (effect.exactIn && WETH_MAINNET in effect.route.tokens.drop(1).dropLast(1)) wrapEthInstead(WETH_MAINNET, strands = true)",

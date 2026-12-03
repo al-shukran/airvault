@@ -51,6 +51,8 @@ that choice equal to V4Router's own, for every action byte and every pinned v4-p
   (#2555): `StepCall` keeps the router's debt in each currency of a V4_SWAP command (`V4Debt`: what the exact inputs and takes of an
   amount owe, less the least the router takes of each exact output, its stated amount at 545a5d2a and `leastDelivery` elsewhere, or an
   unknown part once an action moves an amount not stated), and a settle of the whole debt the router pays spends up to it (`SPEND_UP_TO`).
+  Once an amount is not stated, a SETTLE_ALL still spends up to its maximum, above which it reverts (`a_settle_all_pays_no_more_than_its_maximum`,
+  #2571), and a SETTLE of 0, which has none, an unknown part.
   For every periphery, every list of actions and every maximum, whenever some run of the actions lets the settle go through, some run
   lets it go through paying at least that amount, so the ledger never reads as one that only may stay a part that every run leaves in the
   router; and every such run pays at most that amount, so what the ledger shows as surely held is. Each pool may take any part of an
@@ -1009,6 +1011,10 @@ theorem a_settle_of_the_whole_debt_spends_no_more_than_the_router_can_pay (d : P
   · refine ⟨-(recorded m owed c : Int), (reach_iff d acts hst _).2 ⟨n, ?_, ?_⟩, ⟨?_, ?_⟩, by omega⟩
     all_goals cases m <;> simp_all [recorded, settles] <;> omega
 
+/-- No false leftover once an amount is not stated (#2571): a SETTLE_ALL of maximum `k` goes through only when it pays no more than `k`,
+so when `V4Debt` keeps no stated credit, `payDebt` spends up to `k` (`SPEND_UP_TO`) and what the ledger then shows as surely held is. -/
+theorem a_settle_all_pays_no_more_than_its_maximum (k : Nat) (δ : Int) (hs : settles (some k) δ) : -δ ≤ (k : Int) := hs.2 k rfl
+
 /-- #2458: an exact output of 5 ETH, an exact input of 6 ETH and a SETTLE_ALL of at most 6 owe 1 ETH at 545a5d2a, which the settle spends
 up to. At 4d85e047 and 3231810e the exact output may deliver nothing, so the settle spends up to its maximum, 6 (#2555). #2457: an exact
 input of 100 USDC paid by the router, settled with 0, spends up to 100. -/
@@ -1614,14 +1620,13 @@ requires. A change to any of it must change the model here, and then the theorem
 
 def stepCallKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt"
 
-/-- A v4 swap moves no coin (V4Router.sol `_swap` leaves a delta). Its input: an exact input of an amount is `DebtAct.owe`, and an exact
-input of OPEN_DELTA or an exact output is `unstated` (paid in the native coin, an exact output also spends some of the router's ETH). Each
-currency it pays out: the last of an exact output of an amount is `DebtAct.credit`, and every other is `unstated`. -/
+/-- A v4 swap moves no coin (V4Router.sol `_swap` leaves a delta), so it appends no op: the router's coin leaves only by a settle (#2571).
+Its input: an exact input of an amount is `DebtAct.owe`, and an exact input of OPEN_DELTA or an exact output is `unstated`. Each currency it
+pays out: the last of an exact output of an amount is `DebtAct.credit`, and every other is `unstated`. -/
 def v4SwapOps : String := "\n".intercalate [
   "            val amount = effect.amount.peekWord()",
   "            val input = v4Debt(effect.parts, effect.tokenIn)",
   "            if (effect.exactIn && amount.signum() != 0) input.owed += amount else input.credit = null",
-  "            if (!effect.exactIn && effect.tokenIn == NATIVE_COIN) spendUnknownFromRouter(NATIVE_COIN)",
   "            val out = paidOut(effect.pools)",
   "            out.forEachIndexed { index, currency ->",
   "                val debt = v4Debt(effect.parts, currency.peekAddress())",
@@ -1660,10 +1665,11 @@ def leastDeliveryOp : String :=
 
 /-- A settle of the whole debt: with every amount stated (`track` gives `some`), it spends up to `recorded`, which
 `a_settle_of_the_whole_debt_pays_no_more_than_recorded` proves no less than any run pays, and
-`a_settle_of_the_whole_debt_spends_no_more_than_the_router_can_pay` no more than some run pays; otherwise some unknown part.
+`a_settle_of_the_whole_debt_spends_no_more_than_the_router_can_pay` no more than some run pays; otherwise up to the maximum of a SETTLE_ALL
+(`a_settle_all_pays_no_more_than_its_maximum`, #2571), or with none some unknown part.
 It leaves no delta, so the debt starts again from none. -/
 def payDebtOps : String := "\n".intercalate [
-  "        val most = debt.credit?.let { (debt.owed - it).max(BigInteger.ZERO) }?.let { maximum?.min(it) ?: it }",
+  "        val most = debt.credit?.let { (debt.owed - it).max(BigInteger.ZERO) }?.let { maximum?.min(it) ?: it } ?: maximum",
   "        if (fromRouter && most == null) spendUnknownFromRouter(currency)",
   "        if (fromRouter && most != null && most.signum() != 0) router.append(RouterOp.SPEND_UP_TO, currency, amount = most)",
   "        debt.owed = BigInteger.ZERO",

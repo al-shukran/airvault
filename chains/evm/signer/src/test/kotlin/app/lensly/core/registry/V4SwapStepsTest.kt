@@ -781,7 +781,7 @@ class V4SwapStepsTest {
     }
 
     @Test
-    fun anExactOutputSwapFromEthSpendsAnUnknownPartOfTheEthSent() {
+    fun anExactOutputSwapFromEthSpendsNoneOfTheEthSentUntilASettle() {
         val key = poolKey(NATIVE_COIN, USDC, 500)
         val exactOut = singlePool(key, zeroForOne = true, amount = BigInteger.TEN, limit = BigInteger.TEN)
         val sweepNative = abiAddressWord(NATIVE_COIN) + abiAddressWord(SIGNER) + abiWord(BigInteger.ZERO)
@@ -803,20 +803,19 @@ class V4SwapStepsTest {
         )
         val swap = v4Input(byteArrayOf(0x08), listOf(exactOut))
 
-        // The router cannot say how much ETH the swap used, maybe all of it, so a part may stay until a sweep of the native coin (#2571).
-        assertFalse(steps(swap, commands = "10").leavesInRouter)
-        assertTrue(steps(swap, commands = "10").mayStayInRouter)
+        // A v4 swap moves no coin: only a settle spends the router's ETH, so with none the ETH stays until a sweep takes it out (#2571).
+        assertTrue(steps(swap, commands = "10").leavesInRouter)
         assertFalse(steps(swap, sweepNative, commands = "1004").leavesInRouter)
         assertFalse(steps(swap, sweepNative, commands = "1004").mayStayInRouter)
     }
 
     /**
-     * #2571: 10 wei of ETH sent, an exact output from ETH of at most 10, a SETTLE_ALL of ETH of at most 10 and a TAKE_ALL of USDC, with no
-     * sweep. The settle may pay all 10, so no ETH surely stays: the review cautions that a part may stay, and never states the leftover
-     * the signer must confirm.
+     * #2571: an exact output from ETH of at most 10 wei, a SETTLE_ALL of ETH of at most 10 and a TAKE_ALL of USDC, with no sweep. The settle
+     * pays at most its maximum. Sent with 10 wei, it may pay all of them, so no ETH surely stays: the review cautions that a part may stay,
+     * and never states a leftover the signer must confirm. Sent with 25 wei, 15 surely stay: the leftover stays the must-tick danger.
      */
     @Test
-    fun anExactOutputFromEthSettledWithAllTheEthSentMayLeaveAPartButLeavesNothingSurely() {
+    fun anExactOutputFromEthSettledLeavesSurelyOnlyWhatTheEthSentExceedsTheMaximumBy() {
         val ten = BigInteger.TEN
         val key = poolKey(NATIVE_COIN, USDC, 500)
         // 4d85e047 (V2) has no minHopPriceX36; 3231810e (2.1.1) and 545a5d2a (2.1.2) add it to each swap struct.
@@ -826,9 +825,12 @@ class V4SwapStepsTest {
             pairParam(USDC, BigInteger.ZERO),
         ))
         listOf(UR_V2 to false, UR_2_1_1 to true, UR_2_1_2 to true).forEach { (router, priced) ->
-            val steps = assertNotNull(stepsOfV4(input(priced), value = ten, router = router))
-            assertFalse(steps.leavesInRouter, router)
-            assertTrue(steps.mayStayInRouter, router)
+            val all = assertNotNull(stepsOfV4(input(priced), value = ten, router = router))
+            assertFalse(all.leavesInRouter, router)
+            assertTrue(all.mayStayInRouter, router)
+            val more = assertNotNull(stepsOfV4(input(priced), value = BigInteger.valueOf(25), router = router))
+            assertTrue(more.leavesInRouter, router)
+            assertFalse(more.mayStayInRouter, router)
         }
     }
 
