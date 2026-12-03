@@ -10,6 +10,10 @@ amount the signature commits to (`read_amountText`), so two different amounts ne
 the Solana amount text. `read_trimmedText` proves that reading it gives back the same amount, and `read_amountsFormat` and
 `amountsFormat_injective` prove it of `Amounts.format`, whose whole object is pinned.
 
+The step-line displays that write a number this way (`Display.Amount`, `Native`, `Wrapped`, `Allowance`, `Percent`, `Portion`,
+`PoolFee` and `Raw` in `chains/evm/signer/.../registry/Display.kt`) show each value by its own text (FS-660 property 2, #2565): see the
+section "The amount displays of a step line".
+
 The Kotlin is transcribed below over lists of characters. `BigInteger.toString()` of a number that is not negative is its decimal
 digits with no leading zero (`dec`), `divideAndRemainder` of a number that is not negative is `/` and `%` on the naturals, and
 `padStart(d, '0')` puts zeros in front up to length `d` (`pad`). Those three JDK functions are the trusted base of this proof.
@@ -701,6 +705,360 @@ theorem groupedAmount_injective (d : Nat) (z₁ z₂ : Int) (s₁ s₂ : List Ch
   rw [h, read_groupedAmount d z₂ s₂ h₂] at this
   exact (Option.some.inj this).symm
 
+/-! ## The amount displays of a step line (FS-660 property 2, #2565)
+
+A step line shows a decoded word through a `Display.Identifying` (`chains/evm/signer/.../registry/Display.kt`), whose text must tell the
+word apart from every other word that display can show. The theorems below prove that of every display that writes a number with
+`Amounts.format` or `BigInteger.toString()`: equal text of one display means an equal word, for every integer word (a decoded word is
+never negative and is below 2^256, but no bound is needed), every number of places, every symbol and every full address. Where the
+Kotlin throws there is no text, so the model gives `none` and the theorems speak of the texts it writes.
+
+* `Amount` writes `StepCall.amount(raw, token)`: with the token's decimals, its grouped quantity, a space and the token's name
+  (`symbolOf`); without them, the raw integer, " base units of " and the token's full address. The text gives back the raw integer and the
+  name or full address (`stepAmount_identifies`), so one display, one token, shows each word by its own text (`stepAmount_injective`).
+  The places are not read back: "1.5 USDC" is 15 at 1 place and 1500000 at 6. One display has one token, so one number of places, and
+  the name in the text tells the token apart (`TokenText.lean`).
+* `Native` and `Wrapped` write the grouped quantity at the native coin's places, a space and the native symbol, or W and it.
+* `Allowance` writes "unlimited" for the field's largest value and `StepCall.quantity` for any other: the grouped quantity, or the raw
+  integer and " base units" when the decimals are unknown. No quantity holds an `l`, so no other value shows "unlimited".
+* `Percent` writes basis points at 2 places and `%`, `Portion` a portion at 16 places and `%`, and `PoolFee` a fee at 4 places and `%`
+  after it refuses a word of more than 24 bits (`bitLength() > 24`), so the 32-bit `toInt()` before `feeText` keeps the fee exactly.
+* `Raw` writes `BigInteger.toString()`, which is `decimalText 0` (see the header).
+
+Trusted base besides the header's: `BigInteger.bitLength()` of a number is at most 24 exactly when it is at least -2^24 and below 2^24,
+`BigInteger.toInt()` is its low 32 bits read as a signed number (`javaToInt`), and `Int.toLong()` and `BigInteger.valueOf` keep a
+number; `decimalsOf(token)` gives one answer for one token; and the Kotlin compiler resolves each call in the pinned lines to the
+declaration of that name pinned here (no member or import of the same name shadows it). Each display is pinned whole, so its own
+members are pinned too. -/
+
+/-- A text that `splitDot` splits is the part before its first point, the point, and the part after it. -/
+theorem splitDot_some : ∀ (s w f : List Char), splitDot s = some (w, f) → s = w ++ '.' :: f
+  | [], w, f, h => by simp [splitDot] at h
+  | c :: cs, w, f, h => by
+    by_cases hc : c = '.'
+    · simp only [splitDot, hc, ite_true, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      simp [hc]
+    · simp only [splitDot, hc, ite_false] at h
+      cases hs : splitDot cs with
+      | none => simp [hs] at h
+      | some p =>
+        simp only [hs, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        rw [splitDot_some cs p.1 p.2 (by simp [hs])]
+        simp
+
+/-- A character other than a comma is in the grouped text only if it is in the text. -/
+theorem groupText_not_mem (s : List Char) (c : Char) (hs : ',' ∉ s) (h : c ∉ s) (hc : c ≠ ',') : c ∉ groupText s := by
+  unfold groupText
+  split
+  · exact groupWhole_not_mem s c hs h hc
+  · rename_i w heq
+    have hsw := splitDot_some s w [] heq
+    subst hsw
+    exact groupWhole_not_mem w c (fun m => hs (by simp [m])) (fun m => h (by simp [m])) hc
+  · rename_i w x xs heq
+    have hsw := splitDot_some s w (x :: xs) heq
+    subst hsw
+    intro m
+    rcases List.mem_append.mp m with m | m
+    · exact groupWhole_not_mem w c (fun m => hs (by simp [m])) (fun m => h (by simp [m])) hc m
+    · exact h (List.mem_append_right _ m)
+
+theorem dec_not_mem (c : Char) (hc : ∀ k, k < 10 → digitChar k ≠ c) (n : Nat) : c ∉ dec n := by
+  induction n using dec.induct with
+  | case1 n h =>
+    rw [dec, ite_eq_left h]
+    simpa [eq_comm] using hc n h
+  | case2 n h ih =>
+    rw [dec, ite_eq_right h]
+    simp only [List.mem_append, List.mem_singleton, not_or]
+    exact ⟨ih, fun e => hc _ (Nat.mod_lt _ (by decide)) e.symm⟩
+
+theorem trimmedUnsigned_not_mem (c : Char) (hc : ∀ k, k < 10 → digitChar k ≠ c) (hdot : c ≠ '.') (d v : Nat) :
+    c ∉ trimmedUnsigned d v := by
+  have h0 : c ≠ '0' := fun e => hc 0 (by decide) e.symm
+  unfold trimmedUnsigned
+  split
+  · exact dec_not_mem c hc _
+  · simp only [List.mem_append, List.mem_singleton, not_or]
+    refine ⟨⟨dec_not_mem c hc _, hdot⟩, fun m => ?_⟩
+    obtain ⟨k, hk⟩ := trimZeros_decomp (pad d (dec (v % 10 ^ d)))
+    have m' : c ∈ pad d (dec (v % 10 ^ d)) := hk ▸ List.mem_append_left _ m
+    rcases List.mem_append.mp m' with m' | m'
+    · exact h0 (List.eq_of_mem_replicate m')
+    · exact dec_not_mem c hc _ m'
+
+theorem decimalText_not_mem (c : Char) (hc : ∀ k, k < 10 → digitChar k ≠ c) (hminus : c ≠ '-') (z : Int) :
+    c ∉ decimalText 0 z := by
+  unfold decimalText unsignedText
+  simp only [ite_true, List.mem_append, not_or]
+  refine ⟨fun m => ?_, dec_not_mem c hc _⟩
+  split at m
+  · exact hminus (List.mem_singleton.mp m)
+  · simp at m
+
+/-- What `Amounts.format` returns is the trimmed text of the amount, with no sign. -/
+theorem amountsFormat_unsigned (d : Nat) (z : Int) (q : List Char) (h : amountsFormat d z = some q) :
+    q = trimmedUnsigned d z.natAbs := by
+  unfold amountsFormat at h
+  split at h
+  · exact absurd h (by simp)
+  · rename_i hz
+    rw [← Option.some.inj h]
+    simp [trimmedText, hz]
+
+/-- A character that is no digit, point, comma or minus sign is not in the grouped text of an amount. -/
+theorem grouped_not_mem (c : Char) (hc : ∀ k, k < 10 → digitChar k ≠ c) (hdot : c ≠ '.') (hcomma : c ≠ ',') (d : Nat) (z : Int)
+    (q : List Char) (h : amountsFormat d z = some q) : c ∉ groupDigits q := by
+  rw [amountsFormat_unsigned d z q h]
+  have hs : (trimmedUnsigned d z.natAbs).head? ≠ some '-' := head_ne_minus _ (trimmedUnsigned_no_minus d z.natAbs)
+  unfold groupDigits
+  rw [ite_eq_right hs]
+  exact groupText_not_mem _ c (trimmedUnsigned_not_mem ',' (fun k hk => digitChar_ne_comma k hk) (by decide) _ _)
+    (trimmedUnsigned_not_mem c hc hdot _ _) hcomma
+
+/-- Two texts that each run up to their first space and then go on are equal only with equal parts. -/
+theorem space_split (a b x y : List Char) (ha : ' ' ∉ a) (hb : ' ' ∉ b) (h : a ++ ' ' :: x = b ++ ' ' :: y) : a = b ∧ x = y := by
+  have hab : a = b := by
+    have h' := congrArg beforeSpace h
+    rwa [beforeSpace_suffix _ _ ha, beforeSpace_suffix _ _ hb] at h'
+  subst hab
+  exact ⟨rfl, (List.cons.inj (List.append_cancel_left h)).2⟩
+
+/-- `BigInteger.toString()` gives each integer its own text. -/
+theorem decimalText0_injective (z₁ z₂ : Int) (h : decimalText 0 z₁ = decimalText 0 z₂) : z₁ = z₂ := by
+  have := read_decimalText 0 z₁
+  rw [h, read_decimalText 0 z₂] at this
+  exact (Option.some.inj this).symm
+
+/-- The text `Amounts.format` gives an amount, grouped, then a space and a name: equal texts have equal amounts and names. -/
+theorem named_identifies (d : Nat) (n₁ n₂ : List Char) (z₁ z₂ : Int) (q₁ q₂ : List Char)
+    (h₁ : amountsFormat d z₁ = some q₁) (h₂ : amountsFormat d z₂ = some q₂)
+    (h : groupDigits q₁ ++ ' ' :: n₁ = groupDigits q₂ ++ ' ' :: n₂) : z₁ = z₂ ∧ n₁ = n₂ := by
+  have hsp : ∀ (z : Int) (q : List Char), amountsFormat d z = some q → ' ' ∉ groupDigits q :=
+    fun z q hq => grouped_not_mem ' ' (fun k hk => digitChar_ne_space k hk) (by decide) (by decide) d z q hq
+  obtain ⟨hq, hn⟩ := space_split _ _ _ _ (hsp z₁ q₁ h₁) (hsp z₂ q₂ h₂) h
+  exact ⟨groupedAmount_injective d z₁ z₂ q₁ q₂ h₁ h₂ hq, hn⟩
+
+/-! ### The Kotlin of each display, transcribed -/
+
+/-- The text that `StepCall.quantity` and `StepCall.amount` add to a raw integer when the token's decimals are unknown. -/
+def baseUnitsWords : String := "base units"
+
+/-- `StepCall.quantity(raw, token)`, given `decimalsOf(token)`: the raw integer and " base units" when the decimals are unknown,
+and otherwise `groupDigits(Amounts.format(raw, decimals))`, which is `none` where `Amounts.format` throws. -/
+def stepQuantity (decimals : Option Nat) (z : Int) : Option (List Char) :=
+  match decimals with
+  | none => some (decimalText 0 z ++ ' ' :: baseUnitsWords.toList)
+  | some d => (amountsFormat d z).map groupDigits
+
+/-- `StepCall.amount(raw, token)`, given `decimalsOf(token)`, the token's full address (`fullAddress(token)`) and its name
+(`symbolOf(token)`). -/
+def stepAmount (decimals : Option Nat) (full name : List Char) (z : Int) : Option (List Char) :=
+  match decimals with
+  | none => some (decimalText 0 z ++ ' ' :: (baseUnitsWords ++ " of ").toList ++ full)
+  | some _ => (stepQuantity decimals z).map (fun q => q ++ ' ' :: name)
+
+/-- `StepCall.nativeAmount(raw)` on a network whose native coin has `d` places and the symbol `symbol`. -/
+def nativeAmount (d : Nat) (symbol : List Char) (z : Int) : Option (List Char) :=
+  (amountsFormat d z).map (fun q => groupDigits q ++ ' ' :: symbol)
+
+/-- `StepCall.wrappedSymbol`: W and the native symbol. -/
+def wrappedSymbol (symbol : List Char) : List Char := 'W' :: symbol
+
+/-- `StepCall.wrappedAmount(raw)`. -/
+def wrappedAmount (d : Nat) (symbol : List Char) (z : Int) : Option (List Char) :=
+  (amountsFormat d z).map (fun q => groupDigits q ++ ' ' :: wrappedSymbol symbol)
+
+/-- The word `Display.Allowance` shows for the field's largest value. -/
+def unlimitedWord : String := "unlimited"
+
+/-- `Display.Allowance(call, token, unlimited).text`, given `decimalsOf(token)`. -/
+def allowanceText (decimals : Option Nat) (unlimited z : Int) : Option (List Char) :=
+  if z = unlimited then some unlimitedWord.toList else stepQuantity decimals z
+
+/-- The places of `percentOf` (basis points), of `Display.Portion` (`PERCENT_PLACES`) and of `feeText` (hundredths of a bip). -/
+def percentPlaces : Nat := 2
+def portionPlaces : Nat := 16
+def feePlaces : Nat := 4
+
+/-- An amount at `d` places and a percent sign: `percentOf`, `Display.Portion` and `feeText`. -/
+def percentText (d : Nat) (z : Int) : Option (List Char) := (amountsFormat d z).map (fun q => q ++ ['%'])
+
+/-- The bits `Display.PoolFee` allows (`UINT24_BITS`). -/
+def poolFeeBits : Nat := 24
+
+/-- `BigInteger.toInt()`: the low 32 bits of the two's complement, read as a signed 32-bit number. -/
+def javaToInt (z : Int) : Int := z.bmod 4294967296
+
+/-- `Display.PoolFee.text`: `bitLength() <= 24`, which holds exactly for `-2^24 ≤ fee < 2^24`, else it throws; then
+`feeText(fee.toInt())`, whose `toLong()` and `BigInteger.valueOf` keep the number. -/
+def poolFeeText (z : Int) : Option (List Char) :=
+  if -(2 ^ poolFeeBits : Int) ≤ z ∧ z < 2 ^ poolFeeBits then percentText feePlaces (javaToInt z) else none
+
+/-- `Display.Raw.text`: `BigInteger.toString()`. -/
+def rawText (z : Int) : List Char := decimalText 0 z
+
+/-! ### Equal text means equal value -/
+
+/-- The text of `Display.Amount` gives back its raw integer, and the token's name when its decimals are known or its full address when
+they are not. -/
+theorem stepAmount_identifies (decimals : Option Nat) (full₁ full₂ name₁ name₂ : List Char) (z₁ z₂ : Int) (t : List Char)
+    (h₁ : stepAmount decimals full₁ name₁ z₁ = some t) (h₂ : stepAmount decimals full₂ name₂ z₂ = some t) :
+    z₁ = z₂ ∧ (decimals = none → full₁ = full₂) ∧ (decimals ≠ none → name₁ = name₂) := by
+  cases decimals with
+  | none =>
+    simp only [stepAmount, Option.some.injEq, List.append_assoc, List.cons_append] at h₁ h₂
+    rw [← h₂] at h₁
+    have hs := decimalText_not_mem ' ' (fun k hk => digitChar_ne_space k hk) (by decide)
+    obtain ⟨hz, hrest⟩ := space_split _ _ _ _ (hs z₁) (hs z₂) h₁
+    exact ⟨decimalText0_injective z₁ z₂ hz, fun _ => List.append_cancel_left hrest, fun h => absurd rfl h⟩
+  | some d =>
+    simp only [stepAmount, stepQuantity, Option.map_map] at h₁ h₂
+    cases hq₁ : amountsFormat d z₁ with
+    | none => simp [hq₁] at h₁
+    | some q₁ =>
+      cases hq₂ : amountsFormat d z₂ with
+      | none => simp [hq₂] at h₂
+      | some q₂ =>
+        simp only [hq₁, hq₂, Option.map_some, Option.some.injEq, Function.comp_apply] at h₁ h₂
+        rw [← h₂] at h₁
+        obtain ⟨hz, hn⟩ := named_identifies d name₁ name₂ z₁ z₂ q₁ q₂ hq₁ hq₂ h₁
+        exact ⟨hz, fun h => absurd h (by simp), fun _ => hn⟩
+
+/-- One `Display.Amount` (one token, so one `decimalsOf`, full address and name) never shows two words by one text. -/
+theorem stepAmount_injective (decimals : Option Nat) (full name : List Char) (z₁ z₂ : Int) (t : List Char)
+    (h₁ : stepAmount decimals full name z₁ = some t) (h₂ : stepAmount decimals full name z₂ = some t) : z₁ = z₂ :=
+  (stepAmount_identifies decimals full full name name z₁ z₂ t h₁ h₂).1
+
+/-- The text of `Display.Native` gives back its raw integer and the native symbol. -/
+theorem nativeAmount_identifies (d : Nat) (s₁ s₂ : List Char) (z₁ z₂ : Int) (t : List Char)
+    (h₁ : nativeAmount d s₁ z₁ = some t) (h₂ : nativeAmount d s₂ z₂ = some t) : z₁ = z₂ ∧ s₁ = s₂ := by
+  unfold nativeAmount at h₁ h₂
+  cases hq₁ : amountsFormat d z₁ with
+  | none => simp [hq₁] at h₁
+  | some q₁ =>
+    cases hq₂ : amountsFormat d z₂ with
+    | none => simp [hq₂] at h₂
+    | some q₂ =>
+      simp only [hq₁, hq₂, Option.map_some, Option.some.injEq] at h₁ h₂
+      rw [← h₂] at h₁
+      exact named_identifies d s₁ s₂ z₁ z₂ q₁ q₂ hq₁ hq₂ h₁
+
+/-- The text of `Display.Wrapped` gives back its raw integer and the wrapped symbol. -/
+theorem wrappedAmount_identifies (d : Nat) (s₁ s₂ : List Char) (z₁ z₂ : Int) (t : List Char)
+    (h₁ : wrappedAmount d s₁ z₁ = some t) (h₂ : wrappedAmount d s₂ z₂ = some t) : z₁ = z₂ ∧ s₁ = s₂ := by
+  unfold wrappedAmount at h₁ h₂
+  cases hq₁ : amountsFormat d z₁ with
+  | none => simp [hq₁] at h₁
+  | some q₁ =>
+    cases hq₂ : amountsFormat d z₂ with
+    | none => simp [hq₂] at h₂
+    | some q₂ =>
+      simp only [hq₁, hq₂, Option.map_some, Option.some.injEq] at h₁ h₂
+      rw [← h₂] at h₁
+      obtain ⟨hz, hs⟩ := named_identifies d _ _ z₁ z₂ q₁ q₂ hq₁ hq₂ h₁
+      exact ⟨hz, (List.cons.inj hs).2⟩
+
+/-- A quantity never holds an `l`: digits, a point and commas, or digits, a minus sign, a space and "base units". -/
+theorem stepQuantity_no_l (decimals : Option Nat) (z : Int) (t : List Char) (h : stepQuantity decimals z = some t) : 'l' ∉ t := by
+  have hl : ∀ k, k < 10 → digitChar k ≠ 'l' := by decide
+  cases decimals with
+  | none =>
+    simp only [stepQuantity, Option.some.injEq] at h
+    subst h
+    simp only [List.mem_append, List.mem_cons, not_or]
+    exact ⟨decimalText_not_mem 'l' hl (by decide) z, by decide, by decide⟩
+  | some d =>
+    simp only [stepQuantity] at h
+    cases hq : amountsFormat d z with
+    | none => simp [hq] at h
+    | some q =>
+      simp only [hq, Option.map_some, Option.some.injEq] at h
+      subst h
+      exact grouped_not_mem 'l' hl (by decide) (by decide) d z q hq
+
+/-- One `Display.Allowance` never shows two words by one text: "unlimited" only the largest value, and a quantity exactly. -/
+theorem allowance_injective (decimals : Option Nat) (unlimited z₁ z₂ : Int) (t : List Char)
+    (h₁ : allowanceText decimals unlimited z₁ = some t) (h₂ : allowanceText decimals unlimited z₂ = some t) : z₁ = z₂ := by
+  have hu : 'l' ∈ unlimitedWord.toList := by decide
+  unfold allowanceText at h₁ h₂
+  by_cases e₁ : z₁ = unlimited <;> by_cases e₂ : z₂ = unlimited
+  · rw [e₁, e₂]
+  · rw [ite_eq_left e₁] at h₁
+    rw [ite_eq_right e₂] at h₂
+    exact absurd (Option.some.inj h₁ ▸ hu) (stepQuantity_no_l decimals z₂ t h₂)
+  · rw [ite_eq_right e₁] at h₁
+    rw [ite_eq_left e₂] at h₂
+    exact absurd (Option.some.inj h₂ ▸ hu) (stepQuantity_no_l decimals z₁ t h₁)
+  · rw [ite_eq_right e₁] at h₁
+    rw [ite_eq_right e₂] at h₂
+    cases decimals with
+    | none =>
+      simp only [stepQuantity, Option.some.injEq] at h₁ h₂
+      rw [← h₂] at h₁
+      exact decimalText0_injective z₁ z₂ (List.append_cancel_right h₁)
+    | some d =>
+      simp only [stepQuantity] at h₁ h₂
+      cases hq₁ : amountsFormat d z₁ with
+      | none => simp [hq₁] at h₁
+      | some q₁ =>
+        cases hq₂ : amountsFormat d z₂ with
+        | none => simp [hq₂] at h₂
+        | some q₂ =>
+          simp only [hq₁, hq₂, Option.map_some, Option.some.injEq] at h₁ h₂
+          rw [← h₂] at h₁
+          exact groupedAmount_injective d z₁ z₂ q₁ q₂ hq₁ hq₂ h₁
+
+/-- An amount at any places, then a percent sign, never shows two numbers by one text. -/
+theorem percentText_injective (d : Nat) (z₁ z₂ : Int) (t : List Char)
+    (h₁ : percentText d z₁ = some t) (h₂ : percentText d z₂ = some t) : z₁ = z₂ := by
+  unfold percentText at h₁ h₂
+  cases hq₁ : amountsFormat d z₁ with
+  | none => simp [hq₁] at h₁
+  | some q₁ =>
+    cases hq₂ : amountsFormat d z₂ with
+    | none => simp [hq₂] at h₂
+    | some q₂ =>
+      simp only [hq₁, hq₂, Option.map_some, Option.some.injEq] at h₁ h₂
+      rw [← h₂] at h₁
+      exact amountsFormat_injective d z₁ z₂ q₁ hq₁ (List.append_cancel_right h₁ ▸ hq₂)
+
+/-- `Display.Percent` (`percentOf`) never shows two words by one text. -/
+theorem percent_injective (z₁ z₂ : Int) (t : List Char)
+    (h₁ : percentText percentPlaces z₁ = some t) (h₂ : percentText percentPlaces z₂ = some t) : z₁ = z₂ :=
+  percentText_injective percentPlaces z₁ z₂ t h₁ h₂
+
+/-- `Display.Portion` never shows two words by one text. -/
+theorem portion_injective (z₁ z₂ : Int) (t : List Char)
+    (h₁ : percentText portionPlaces z₁ = some t) (h₂ : percentText portionPlaces z₂ = some t) : z₁ = z₂ :=
+  percentText_injective portionPlaces z₁ z₂ t h₁ h₂
+
+/-- `toInt()` keeps every number of 24 bits or fewer. -/
+theorem javaToInt_of_bits (z : Int) (h : -(2 ^ poolFeeBits : Int) ≤ z ∧ z < 2 ^ poolFeeBits) : javaToInt z = z := by
+  have h1 : (2 ^ poolFeeBits : Int) = 16777216 := by decide
+  rw [h1] at h
+  unfold javaToInt Int.bmod
+  dsimp only
+  split <;> omega
+
+/-- `Display.PoolFee` never shows two words by one text. -/
+theorem poolFee_injective (z₁ z₂ : Int) (t : List Char)
+    (h₁ : poolFeeText z₁ = some t) (h₂ : poolFeeText z₂ = some t) : z₁ = z₂ := by
+  unfold poolFeeText at h₁ h₂
+  split at h₁
+  · split at h₂
+    · rename_i r₁ r₂
+      rw [javaToInt_of_bits z₁ r₁] at h₁
+      rw [javaToInt_of_bits z₂ r₂] at h₂
+      exact percentText_injective feePlaces z₁ z₂ t h₁ h₂
+    · exact absurd h₂ (by simp)
+  · exact absurd h₁ (by simp)
+
+/-- `Display.Raw` never shows two words by one text. -/
+theorem raw_injective (z₁ z₂ : Int) (h : rawText z₁ = rawText z₂) : z₁ = z₂ := decimalText0_injective z₁ z₂ h
+
 /-! ## The Kotlin the definitions above transcribe -/
 
 /-- Each file, and the lines of it that a definition above transcribes. -/
@@ -789,12 +1147,21 @@ def transcribed : List (String × String) := [
     return sign + if (fraction.isEmpty()) whole else "$whole.$fraction"
 }
 "#),
-  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt", r#"return groupDigits(Amounts.format(raw, decimals))
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt", s!"    fun quantity(raw: BigInteger, token: String): String \{
+        val decimals = decimalsOf(token) ?: return \"$raw {baseUnitsWords}\"
+        return groupDigits(Amounts.format(raw, decimals))
+    }
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt", r#"    fun nativeAmount(raw: BigInteger): String = "${groupDigits(Amounts.format(raw, network.nativeDecimals))} ${network.nativeSymbol}"
 "#),
-  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt", r#""${groupDigits(Amounts.format(raw, network.nativeDecimals))} ${network.nativeSymbol}"
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt", r#"    fun wrappedAmount(raw: BigInteger): String = "${groupDigits(Amounts.format(raw, network.nativeDecimals))} $wrappedSymbol"
 "#),
-  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt", r#""${groupDigits(Amounts.format(raw, network.nativeDecimals))} $wrappedSymbol"
-"#),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt", s!"    val wrappedSymbol: String get() = \"{String.ofList (wrappedSymbol [])}$\{network.nativeSymbol}\"
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt", s!"internal fun percentOf(bips: BigInteger): String = Amounts.format(bips, {percentPlaces}) + \"%\"
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/SwapRoutes.kt", s!"internal fun feeText(fee: Int): String = Amounts.format(BigInteger.valueOf(fee.toLong()), {feePlaces}) + \"%\"
+"),
   ("../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmTypedReview.kt", r#"    is TypedValue.IntValue -> value.value.toString()
 "#),
   ("../core/model/src/main/kotlin/app/airvault/core/model/DisplayText.kt", r#"fun unsignedText(value: ULong): String = java.lang.Long.toUnsignedString(value.toLong())
@@ -807,10 +1174,47 @@ def transcribed : List (String × String) := [
 "#),
   ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Display.kt", r#"        override fun text(value: StepValue): String = call.amount(value.peekWord(), token)
 "#),
-  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt", r#"    fun amount(raw: BigInteger, token: String): String = if (decimalsOf(token) == null) {
-        "$raw base units of ${fullAddress(token)}"
-    } else {
-        "${quantity(raw, token)} ${symbolOf(token)}"
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt", s!"    fun amount(raw: BigInteger, token: String): String = if (decimalsOf(token) == null) \{
+        \"$raw {baseUnitsWords} of $\{fullAddress(token)}\"
+    } else \{
+        \"$\{quantity(raw, token)} $\{symbolOf(token)}\"
+    }
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Display.kt", r#"    class Native(private val call: StepCall) : Identifying {
+        override fun text(value: StepValue): String = call.nativeAmount(value.peekWord())
+    }
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Display.kt", r#"    class Wrapped(private val call: StepCall) : Identifying {
+        override fun text(value: StepValue): String = call.wrappedAmount(value.peekWord())
+    }
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Display.kt", s!"    class Allowance(private val call: StepCall, private val token: String, private val unlimited: BigInteger) : Identifying \{
+        override fun text(value: StepValue): String =
+            value.peekWord().let \{ if (it == unlimited) \"{unlimitedWord}\" else call.quantity(it, token) }
+    }
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Display.kt", r#"    object Percent : Identifying {
+        override fun text(value: StepValue): String = percentOf(value.peekWord())
+    }
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Display.kt", s!"    object Portion : Identifying \{
+        private const val PERCENT_PLACES = {portionPlaces}
+
+        override fun text(value: StepValue): String = Amounts.format(value.peekWord(), PERCENT_PLACES) + \"%\"
+    }
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Display.kt", s!"    object PoolFee : Identifying \{
+        private const val UINT24_BITS = {poolFeeBits}
+
+        override fun text(value: StepValue): String \{
+            val fee = value.peekWord()
+            require(fee.bitLength() <= UINT24_BITS) \{ \"not a pool fee\" }
+            return feeText(fee.toInt())
+        }
+    }
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Display.kt", r#"    object Raw : Identifying {
+        override fun text(value: StepValue): String = value.peekWord().toString()
     }
 "#)]
 
@@ -1032,12 +1436,6 @@ def pinWithin : List (String × String) :=
    "private fun SolanaRequestReview.detailRows(instruction: SolanaInstruction, chain: ChainId): List<ReviewRow> = when (instruction) {"),
   ("textRow(\"Account Data Limit\", \"${unsignedText(instruction.bytes)} bytes\", Fields.dataLimitBytes))",
    "private fun SolanaRequestReview.detailRows(instruction: SolanaInstruction, chain: ChainId): List<ReviewRow> = when (instruction) {"),
-  ("return groupDigits(Amounts.format(raw, decimals))",
-   "    fun quantity(raw: BigInteger, token: String): String {"),
-  ("\"${groupDigits(Amounts.format(raw, network.nativeDecimals))} ${network.nativeSymbol}\"",
-   "    fun nativeAmount(raw: BigInteger): String ="),
-  ("\"${groupDigits(Amounts.format(raw, network.nativeDecimals))} $wrappedSymbol\"",
-   "    fun wrappedAmount(raw: BigInteger): String ="),
   (r#"    is TypedValue.IntValue -> value.value.toString()"#,
    r#"private fun valueText(type: String, value: TypedValue): String = when (value) {"#),
   (r#"        override fun text(value: StepValue): String = call.amount(value.peekWord(), token)"#,
