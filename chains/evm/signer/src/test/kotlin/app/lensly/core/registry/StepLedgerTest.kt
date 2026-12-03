@@ -396,6 +396,21 @@ class StepLedgerTest {
         assertEquals(emptyList(), none.ledger.unshownRows())
     }
 
+    /** #2305: the no-hook-data default holds only for empty hook data, so data that holds anything keeps its caution row. */
+    @Test
+    fun aNoHookDataDefaultHoldsOnlyForEmptyData() {
+        val hookData = { hex: String ->
+            StepCall(STEP_REGISTRY, assertNotNull(STEP_REGISTRY.network(1)), aavePool, SIGNER, BigInteger.ZERO, listOf(param("hookData", "bytes", AbiValue.Dynamic(hex))))
+        }
+        val some = hookData("00")
+        val none = hookData("")
+
+        assertFailsWith<IllegalArgumentException> { some.arg(0).unshownAsDefault(Default.NO_HOOK_DATA, some) }
+        none.arg(0).unshownAsDefault(Default.NO_HOOK_DATA, none)
+        assertEquals(listOf("a step"), ShownSteps.of(none, CallSteps(line { text("a step") })).lines)
+        assertEquals(emptyList(), none.ledger.unshownRows())
+    }
+
     @Test
     fun anAaveReferralDefaultHoldsOnlyForACodeOf0() {
         val referral = { code: BigInteger ->
