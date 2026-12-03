@@ -1,0 +1,1 @@
+When a swap paid with the ETH sent may use all of it, such as an exact output sent with its maximum and no refund, Lensly now cautions that a part may stay in the router instead of stating a leftover you must confirm.

@@ -36,11 +36,14 @@ cbor::proofs::is_utf8_never_panics_on_any_length
 # apply_writes_the_rule_result_into_its_slot 326 s; apply_wrap_writes_the_rule_result_into_its_slots 102 s.
 # With PAY_PORTION, the tenth op kind (#2459, portion_of stubbed, 2026-12-02, two runs in parallel, load 6-8):
 # apply_changes_only_the_slot_of_its_token 169 s; apply_writes_the_rule_result_into_its_slot 525 s.
+# With the rules of #2571 (a spend that may take all leaves a part that may stay; 2026-12-03, one run at a time, load 2-5):
+# apply_changes_only_the_slot_of_its_token 126 s; apply_wrap_changes_only_the_slots_of_its_two_tokens 84 s;
+# apply_wrap_writes_the_rule_result_into_its_slots 124 s; apply_writes_the_rule_result_into_its_slot 372 s.
 router::proofs::apply_changes_only_the_slot_of_its_token
 router::proofs::apply_wrap_changes_only_the_slots_of_its_two_tokens
 router::proofs::apply_writes_the_rule_result_into_its_slot
 router::proofs::apply_wrap_writes_the_rule_result_into_its_slots
-# FS-660 router ledger, the induction step of the accounting (INV-C): SUCCESSFUL in 456 s on the laptop (2026-12-02, ten op kinds with PAY_PORTION stubbed, #2459, load 6-9), so nightly.
+# FS-660 router ledger, the induction step of the accounting (INV-C): SUCCESSFUL in 456 s on the laptop (2026-12-02, ten op kinds with PAY_PORTION stubbed, #2459, load 6-9; 363 s alone with the rules of #2571, 2026-12-03, 10.2 GB peak), so nightly.
 router::proofs::apply_keeps_every_token_balanced
 # FS-660 router ledger, the frame by token (#2545): apply_keeps_what_every_other_token_holds SUCCESSFUL in 220 s alone on the laptop
 # (2026-12-03, load 4-5; 280 s with two runs at load 10-28, and its two halves by op kind 409 s each on an x86_64 box), so nightly.

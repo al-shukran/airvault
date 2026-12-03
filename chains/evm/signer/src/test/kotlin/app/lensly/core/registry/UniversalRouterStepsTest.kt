@@ -520,7 +520,9 @@ class UniversalRouterStepsTest {
         fun after(command: Byte, amount: BigInteger) = leaves(byteArrayOf(V3_SWAP, command), listOf(swap, tokenInput(SIGNER, amount)))
 
         assertFalse(after(TRANSFER, ALL_OF_BALANCE))
-        assertTrue(after(TRANSFER, BigInteger.TEN))
+        // The swap's output is not known, so a transfer of an amount may take all of it: a part may stay, and none surely does (#2571).
+        assertFalse(after(TRANSFER, BigInteger.TEN))
+        assertTrue(mayStay(byteArrayOf(V3_SWAP, TRANSFER), listOf(swap, tokenInput(SIGNER, BigInteger.TEN))))
         assertFalse(after(PAY_PORTION, BigInteger.valueOf(10_000)))
         assertTrue(after(PAY_PORTION, BigInteger.valueOf(50)))
         // A portion, then a sweep of the rest, leaves nothing.
@@ -585,9 +587,9 @@ class UniversalRouterStepsTest {
         assertFalse(leaves(byteArrayOf(V3_SWAP, V3_SWAP), listOf(first, second)))
         // The pool may take less than all of it, so part may stay (#2368).
         assertTrue(mayStay(byteArrayOf(V3_SWAP, V3_SWAP), listOf(first, second)))
-        // A swap of a fixed amount may not spend all of it.
-        assertTrue(leaves(byteArrayOf(V3_SWAP, V3_SWAP), listOf(first, v3ExactInInput(USDC_TO_WETH, SIGNER, payerIsUser = false))))
-        assertFalse(mayStay(byteArrayOf(V3_SWAP, V3_SWAP), listOf(first, v3ExactInInput(USDC_TO_WETH, SIGNER, payerIsUser = false))))
+        // A swap of a fixed amount may also spend all of an output that is not known, so part may stay and none surely does (#2571).
+        assertFalse(leaves(byteArrayOf(V3_SWAP, V3_SWAP), listOf(first, v3ExactInInput(USDC_TO_WETH, SIGNER, payerIsUser = false))))
+        assertTrue(mayStay(byteArrayOf(V3_SWAP, V3_SWAP), listOf(first, v3ExactInInput(USDC_TO_WETH, SIGNER, payerIsUser = false))))
     }
 
     @Test

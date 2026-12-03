@@ -13,7 +13,8 @@ with it holds for the function.
 
 It also proves what the ledger's rule for a known amount with a part that may stay rests on: what a portion leaves of a balance
 `b`, `b - b * part / 10^18`, never shrinks as `b` grows, so a portion of a balance of at least `k` leaves at least
-`k - k * part / 10^18`.
+`k - k * part / 10^18`. And what its rule for an amount that is not known rests on (#2571): the whole pays all of any balance, and a
+portion below the whole leaves some of any positive balance.
 
 The function is transcribed below over the naturals, each machine step as Rust runs it: a u128 `*`, `+` or `<< 64` is taken modulo
 2^128 (it wraps; with overflow checks on, Rust panics instead, and the proofs show that no step wraps), `as u64` modulo 2^64, and
@@ -181,6 +182,17 @@ theorem a_portion_leaves_no_less_of_more (k b part : Nat) (hkb : k ≤ b) (hp : 
   generalize hd : b - k = d at *
   unfold portionWhole at *
   omega
+
+/-- The whole pays all of any balance, so PAY_PORTION of the whole leaves none of an amount that is not known (#2571). -/
+theorem the_whole_portion_pays_all (b : Nat) : b * portionWhole / portionWhole = b :=
+  Nat.mul_div_cancel b (by unfold portionWhole; omega)
+
+/-- A portion below the whole leaves some of any positive balance, so PAY_PORTION below the whole leaves an amount that is not known
+positive (#2571). -/
+theorem a_portion_below_the_whole_leaves_some (b part : Nat) (hb : 0 < b) (hp : part < portionWhole) :
+    b * part / portionWhole < b := by
+  rw [Nat.div_lt_iff_lt_mul (by unfold portionWhole; omega)]
+  exact Nat.mul_lt_mul_of_pos_left hp hb
 
 /-! ## The Rust the definitions above transcribe -/
 
@@ -406,3 +418,5 @@ def pinCheck (file : String) (within : Option String) (snippet source : String) 
 #print axioms portion_of_is_exact
 #print axioms portion_of_pays_at_most_the_known_amount
 #print axioms a_portion_leaves_no_less_of_more
+#print axioms the_whole_portion_pays_all
+#print axioms a_portion_below_the_whole_leaves_some

@@ -872,10 +872,39 @@ class SwapRouterStepsTest {
         // The same for a second swap of more than the first leaves on a full fill.
         assertTrue(multicallWith(fourTenthsEth + half, exactIn, exactIn).leavesInRouter)
         assertFalse(multicallWith(fourTenthsEth + half, exactIn, exactIn, refundEth).leavesInRouter)
-        // An exact output spends some of the ETH, how much is not known, so only a refund takes the rest out.
+        // An exact output spends some of the ETH, how much is not known and maybe all of it, so a part may stay until a refund (#2571).
         val exactOut = wethSwapItem(EXACT_OUTPUT_SINGLE, fourTenthsEth)
-        assertTrue(multicallWith(oneEth, exactOut).leavesInRouter)
+        assertFalse(multicallWith(oneEth, exactOut).leavesInRouter)
+        assertTrue(multicallWith(oneEth, exactOut).mayStayInRouter)
         assertFalse(multicallWith(oneEth, exactOut, refundEth).leavesInRouter)
+        assertFalse(multicallWith(oneEth, exactOut, refundEth).mayStayInRouter)
+    }
+
+    /**
+     * #2571: an exactOutputSingle paid in ETH, sent with its amountInMaximum and no refundETH. The pool may ask all of it, so no ETH surely
+     * stays: the review cautions that a part may stay, and never states the leftover the signer must confirm.
+     */
+    @Test
+    fun anExactOutputPaidWithAllTheEthSentMayLeaveAPartButLeavesNothingSurely() {
+        val exactOut = wethSwapItem(EXACT_OUTPUT_SINGLE, fourTenthsEth)
+        val alone = assertNotNull(
+            CallSteps.describe(
+                STEP_REGISTRY,
+                1,
+                SWAP_ROUTER,
+                EXACT_OUTPUT_SINGLE,
+                EXACT_OUTPUT_SINGLE_SIG,
+                SENDER_EXACT_OUTPUT_SINGLE,
+                fourTenthsEth,
+                singlePoolArgs(WETH, USDC, BigInteger.valueOf(500), FLAG_SIGNER, fourTenthsEth, fourTenthsEth, BigInteger.ZERO),
+            ),
+        )
+
+        listOf(alone, multicallWith(fourTenthsEth, exactOut)).forEach { steps ->
+            assertFalse(steps.leavesInRouter, steps.lines.toString())
+            assertTrue(steps.mayStayInRouter, steps.lines.toString())
+        }
+        assertFalse(multicallWith(fourTenthsEth, exactOut, refundEth).mayStayInRouter)
     }
 
     @Test
@@ -961,10 +990,11 @@ class SwapRouterStepsTest {
 
         // unwrapWETH9 takes WETH out, not the ETH sent: the ETH stays in the router.
         assertTrue(multicallWith(oneEth, exactOut, unwrapAll).leavesInRouter)
-        // A route paid in WETH wraps some of the ETH sent, an unknown amount: only the refund clears the rest.
+        // A route paid in WETH wraps some of the ETH sent, an unknown amount and maybe all of it: a part may stay until the refund (#2571).
         val paidInWeth = exactOutputItem(BigInteger.valueOf(1_000_000), "0x6b175474e89094c44da98b954eedeac495271d0f", USDC, WETH)
-        assertTrue(multicallWith(oneEth, paidInWeth).leavesInRouter)
-        assertFalse(multicallWith(oneEth, paidInWeth, refundEth).leavesInRouter)
+        assertFalse(multicallWith(oneEth, paidInWeth).leavesInRouter)
+        assertTrue(multicallWith(oneEth, paidInWeth).mayStayInRouter)
+        assertFalse(multicallWith(oneEth, paidInWeth, refundEth).mayStayInRouter)
     }
 
     /**

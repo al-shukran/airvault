@@ -27,12 +27,15 @@ pub const KEEP: u32 = 1;
 pub const KEEP_UNKNOWN: u32 = 2;
 /// The op that takes all of `token` out of the router.
 pub const TAKE_ALL: u32 = 3;
-/// The op that takes `amount` of `token` out of the router, and no more than the router holds.
+/// The op that takes `amount` of `token` out of the router, and no more than the router holds. Of an amount that is not known it may take
+/// all, so only a part may stay (#2571).
 pub const SPEND: u32 = 4;
-/// The op that takes some unknown part of `token` out of the router, so only a later [TAKE_ALL] takes the rest.
+/// The op that takes some unknown part of `token` out of the router, which may be all of it, so only a part may stay (#2571).
 pub const SPEND_UNKNOWN: u32 = 5;
-/// The op that wraps the native coin the router holds into `token`, which is never the native coin. `flag` says the router holds `token`
-/// from an earlier step, and the wrap leaves the wrapped amount unknown.
+/// The op that wraps the native coin the router holds into `token`, which is never the native coin, in place of `token`. The wrap may take
+/// all the native coin, so only a part of it may stay (#2571). `flag` says the router holds `token` from an earlier step, which the wrap
+/// leaves there; that amount, or an amount of `token` that was surely held, becomes an amount that is not known, and a part that may stay
+/// stays as it was.
 pub const WRAP_ETH: u32 = 6;
 /// The op that takes at most `amount` of `token` out of the router: a swap the pool may fill in part, so what the pool does not take may
 /// stay in the router. A swap paid in WETH spends the router's ETH this way, as the router wraps what the pool asks for, which may be less
@@ -47,7 +50,8 @@ pub const TAKE_UP_TO_ALL: u32 = 8;
 pub const MAY_KEEP: u32 = 9;
 /// The op that pays a portion of all the router holds of `token`: `amount` parts in [PORTION_WHOLE] of it, rounded down, as the Universal
 /// Router's PAY_PORTION and PAY_PORTION_FULL_PRECISION pay `balance * portion / whole` (a portion of `b` bips is `b * 10^14` parts). A known
-/// amount `k` then holds exactly `k - k * amount / PORTION_WHOLE`, and a known amount with a part that may stay holds at least that. A
+/// amount `k` then holds exactly `k - k * amount / PORTION_WHOLE`, and a known amount with a part that may stay holds at least that. An
+/// amount that is not known stays so below the whole, which leaves some of any positive amount, and the whole leaves none of it. A
 /// portion above [PORTION_WHOLE] reverts in the router, so the op is malformed.
 pub const PAY_PORTION: u32 = 10;
 
@@ -134,6 +138,8 @@ pub struct Op {
 /// What the ledger knows of a token: a known amount, an amount that is not known, or a known amount plus a part that may stay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Held {
+    /// An amount that is not known, and that every run leaves positive: a rule that may take all of it gives an [Held::AtLeast] of zero
+    /// instead (#2571).
     Unknown,
     Known(Amount),
     /// At least this known amount, and more may stay: the part of a swap's input the pool may not take. Of zero, nothing is surely held.
@@ -296,15 +302,15 @@ fn change(entry: Option<Held>, op: &Op, full: bool) -> Option<(Option<Held>, boo
         (SPEND | SPEND_UP_TO, Some(Held::AtLeast(known))) | (SPEND_UP_TO, Some(Held::Known(known))) => {
             (Some(Held::AtLeast(rest(known, amount))), false)
         }
-        (SPEND | SPEND_UP_TO, _) => (entry, false),
+        // A spend may take all of an amount that is not known, and a spend of an unknown part may take all of any amount: only a part may
+        // stay (#2571).
+        (SPEND | SPEND_UP_TO, Some(Held::Unknown)) | (SPEND_UNKNOWN, Some(_)) => (Some(Held::AtLeast(Amount::ZERO)), false),
+        (SPEND | SPEND_UP_TO | SPEND_UNKNOWN, None) => (entry, false),
         (TAKE_UP_TO_ALL, Some(_)) => (Some(Held::AtLeast(Amount::ZERO)), false),
         (TAKE_UP_TO_ALL, None) => (None, false),
         (MAY_KEEP, None) => (Some(Held::AtLeast(Amount::ZERO)), full),
         (MAY_KEEP, Some(Held::Known(known))) => (Some(Held::AtLeast(known)), false),
         (MAY_KEEP, Some(Held::AtLeast(_) | Held::Unknown)) => (entry, false),
-        (SPEND_UNKNOWN, Some(Held::Known(_))) => (Some(Held::Unknown), false),
-        (SPEND_UNKNOWN, Some(Held::AtLeast(known))) if !known.is_zero() => (Some(Held::Unknown), false),
-        (SPEND_UNKNOWN, _) => (entry, false),
         (PAY_PORTION, _) => match portion(amount) {
             Some(part) => (paid_portion(entry, part), false),
             None => return None,
@@ -321,11 +327,12 @@ fn portion(amount: Amount) -> Option<u64> {
 
 /// [PAY_PORTION] of `part` parts on an entry: a known amount loses what the router pays of it, and nothing is left when that is all of it;
 /// a known amount with a part that may stay loses what the router pays of that amount, which is at least what surely stays, as more held
-/// leaves no less; an unknown amount stays unknown, and a token with no entry keeps none.
+/// leaves no less; an unknown amount stays unknown below the whole, and the whole pays all of it; a token with no entry keeps none.
 fn paid_portion(entry: Option<Held>, part: u64) -> Option<Held> {
     match entry {
         Some(Held::Known(known)) => spent(known, portion_of(known, part)),
         Some(Held::AtLeast(known)) => Some(Held::AtLeast(known.minus(portion_of(known, part)))),
+        Some(Held::Unknown) if part == PORTION_WHOLE => None,
         _ => entry,
     }
 }
@@ -368,18 +375,16 @@ fn rest(known: Amount, amount: Amount) -> Amount {
 }
 
 /// WRAP_ETH on the entries of the native coin and of the wrapped token: their entries after the wrap, and whether it overflows. Nothing
-/// changes when the router holds no native coin. Otherwise the native coin becomes unknown, and so does the wrapped token when `flag` says
-/// the router holds it from an earlier step, or when it has an entry. A wrapped token with no entry needs a free slot only when the wrap
-/// gives it one (the router holds native coin and `flag` is set), and `full` says there is none; otherwise it needs none.
+/// changes when the router holds no native coin. Otherwise the wrap may take all the native coin, which then only may stay (#2571), and
+/// the wrapped token becomes unknown when `flag` says the router holds it from an earlier step, or when it is surely held; a part that may
+/// stay, or no entry, stays as it was. A wrapped token with no entry needs a free slot only when the wrap gives it one (the router holds
+/// native coin and `flag` is set), and `full` says there is none; otherwise it needs none.
 fn wrap(native: Option<Held>, wrapped: Option<Held>, flag: bool, full: bool) -> (Option<Held>, Option<Held>, bool) {
     if native.is_none() {
         return (native, wrapped, false);
     }
-    if flag || wrapped.is_some() {
-        (Some(Held::Unknown), Some(Held::Unknown), wrapped.is_none() && full)
-    } else {
-        (Some(Held::Unknown), wrapped, false)
-    }
+    let wrapped_after = if flag || wrapped.is_some_and(Held::surely_held) { Some(Held::Unknown) } else { wrapped };
+    (Some(Held::AtLeast(Amount::ZERO)), wrapped_after, flag && wrapped.is_none() && full)
 }
 
 /// The ledger after `ops` in order, or None when an op is malformed: [replay_step] over the ops in order, from the empty ledger.
@@ -523,11 +528,22 @@ mod tests {
     }
 
     #[test]
-    fn spend_unknown_clears_a_known_amount_and_spend_leaves_an_unknown_one_alone() {
-        let known = [op(KEEP, TOKEN, 5), op(SPEND_UNKNOWN, TOKEN, 0)];
-        assert_eq!(report(NATIVE, &known, TOKEN, amount(1)), PRESENT | LEFTOVER);
-        let unknown = [op(KEEP_UNKNOWN, TOKEN, 0), op(SPEND, TOKEN, 3)];
-        assert_eq!(report(NATIVE, &unknown, TOKEN, amount(0)), PRESENT | LEFTOVER);
+    fn a_spend_that_may_take_all_leaves_only_a_part_that_may_stay() {
+        // An exact output paid with the ETH the call sent may spend all of it (#2571): a part may stay, and nothing surely does.
+        let known = [op(KEEP, NATIVE, 5), op(SPEND_UNKNOWN, NATIVE, 0)];
+        assert_eq!(report(NATIVE, &known, NATIVE, amount(1)), PRESENT | MAY_STAY);
+        // So may a spend of an unknown part of a part that may stay, and of an amount that is not known.
+        let part = [op(KEEP, TOKEN, 5), op(SPEND_UP_TO, TOKEN, 3), op(SPEND_UNKNOWN, TOKEN, 0)];
+        assert_eq!(report(NATIVE, &part, TOKEN, amount(1)), PRESENT | MAY_STAY);
+        assert_eq!(report(NATIVE, &[op(KEEP_UNKNOWN, TOKEN, 0), op(SPEND_UNKNOWN, TOKEN, 0)], TOKEN, amount(1)), PRESENT | MAY_STAY);
+        // A spend of an amount, or of up to an amount, may take all of an amount that is not known.
+        for kind in [SPEND, SPEND_UP_TO] {
+            assert_eq!(report(NATIVE, &[op(KEEP_UNKNOWN, TOKEN, 0), op(kind, TOKEN, 3)], TOKEN, amount(1)), PRESENT | MAY_STAY);
+        }
+        // A later keep, or a sure leftover of another token, is still a sure leftover; a spend of nothing held leaves nothing.
+        assert_eq!(report(NATIVE, &[known[0], known[1], op(KEEP, NATIVE, 2)], NATIVE, amount(2)), PRESENT | KNOWN_AT_LEAST | LEFTOVER);
+        assert_eq!(report(NATIVE, &[known[0], known[1], op(KEEP_UNKNOWN, TOKEN, 0)], NATIVE, amount(1)), PRESENT | LEFTOVER);
+        assert_eq!(report(NATIVE, &[op(SPEND_UNKNOWN, TOKEN, 0)], TOKEN, amount(0)), 0);
     }
 
     #[test]
@@ -540,9 +556,9 @@ mod tests {
         let split = [op(KEEP, TOKEN, 5), op(SPEND_UP_TO, TOKEN, 2), op(SPEND, TOKEN, 3)];
         assert_eq!(report(NATIVE, &split, TOKEN, amount(1)), PRESENT | MAY_STAY);
         assert_eq!(report(NATIVE, &[op(KEEP_UNKNOWN, TOKEN, 0), op(TAKE_UP_TO_ALL, TOKEN, 0)], TOKEN, amount(1)), PRESENT | MAY_STAY);
-        // A take of all of it takes the part that may stay too; a swap of a fixed amount of an unknown amount surely leaves some.
+        // A take of all of it takes the part that may stay too; a swap of a fixed amount of an unknown amount may take all of it (#2571).
         assert_eq!(report(NATIVE, &[op(KEEP, TOKEN, 5), op(SPEND_UP_TO, TOKEN, 5), op(TAKE_ALL, TOKEN, 0)], TOKEN, amount(0)), 0);
-        assert_eq!(report(NATIVE, &[op(KEEP_UNKNOWN, TOKEN, 0), op(SPEND_UP_TO, TOKEN, 5)], TOKEN, amount(0)), PRESENT | LEFTOVER);
+        assert_eq!(report(NATIVE, &[op(KEEP_UNKNOWN, TOKEN, 0), op(SPEND_UP_TO, TOKEN, 5)], TOKEN, amount(1)), PRESENT | MAY_STAY);
         // The router holds none of the token: nothing may stay.
         assert_eq!(report(NATIVE, &[op(SPEND_UP_TO, TOKEN, 5), op(TAKE_UP_TO_ALL, TOKEN, 0)], TOKEN, amount(0)), 0);
         // A sure leftover elsewhere is still a LEFTOVER, never with MAY_STAY.
@@ -577,7 +593,7 @@ mod tests {
         assert_eq!(then(op(KEEP, TOKEN, 1)), PRESENT | KNOWN_AT_LEAST | LEFTOVER);
         assert_eq!(then(op(KEEP_UNKNOWN, TOKEN, 0)), PRESENT | LEFTOVER);
         assert_eq!(then(op(SPEND_UNKNOWN, TOKEN, 0)), PRESENT | MAY_STAY);
-        assert_eq!(report(NATIVE, &[op(KEEP, TOKEN, 5), op(SPEND_UP_TO, TOKEN, 3), op(SPEND_UNKNOWN, TOKEN, 0)], TOKEN, amount(0)), PRESENT | LEFTOVER);
+        assert_eq!(report(NATIVE, &[op(KEEP, TOKEN, 5), op(SPEND_UP_TO, TOKEN, 3), op(SPEND_UNKNOWN, TOKEN, 0)], TOKEN, amount(1)), PRESENT | MAY_STAY);
     }
 
     #[test]
@@ -596,12 +612,17 @@ mod tests {
     }
 
     #[test]
-    fn wrap_turns_the_native_entry_unknown_and_the_token_only_when_it_is_held_or_flagged() {
+    fn wrap_may_take_all_the_native_coin_and_leaves_the_token_unknown_only_when_it_is_surely_held_or_flagged() {
+        // The wrap may take all the ETH, so a part of it may stay (#2571).
         let kept = [op(KEEP, NATIVE, 5), op(WRAP_ETH, TOKEN, 0)];
-        assert_eq!(report(NATIVE, &kept, NATIVE, amount(1)), PRESENT | LEFTOVER);
-        assert_eq!(report(NATIVE, &kept, TOKEN, amount(0)), LEFTOVER);
+        assert_eq!(report(NATIVE, &kept, NATIVE, amount(1)), PRESENT | MAY_STAY);
+        assert_eq!(report(NATIVE, &kept, TOKEN, amount(0)), MAY_STAY);
         let flagged = [op(KEEP, NATIVE, 5), Op { flag: true, ..op(WRAP_ETH, TOKEN, 0) }];
         assert_eq!(report(NATIVE, &flagged, TOKEN, amount(0)), PRESENT | LEFTOVER);
+        // A token surely held becomes unknown and stays a sure leftover; a part that may stay stays as it was.
+        assert_eq!(report(NATIVE, &[op(KEEP, TOKEN, 3), kept[0], kept[1]], TOKEN, amount(1)), PRESENT | LEFTOVER);
+        let part = [op(KEEP, TOKEN, 3), op(SPEND_UP_TO, TOKEN, 3), kept[0], kept[1]];
+        assert_eq!(report(NATIVE, &part, TOKEN, amount(0)), PRESENT | KNOWN_AT_LEAST | MAY_STAY);
         assert_eq!(report(NATIVE, &[op(WRAP_ETH, TOKEN, 0)], TOKEN, amount(0)), 0);
     }
 
@@ -623,8 +644,10 @@ mod tests {
         let may = [op(KEEP, TOKEN, 15), op(SPEND_UP_TO, TOKEN, 5), portion(half)];
         assert_eq!(report(NATIVE, &may, TOKEN, amount(5)), PRESENT | KNOWN_AT_LEAST | LEFTOVER);
         assert_eq!(report(NATIVE, &may, TOKEN, amount(6)), PRESENT | LEFTOVER);
-        // An unknown amount stays unknown, and a token the router does not hold gets no entry.
+        // An unknown amount stays unknown below the whole, the whole pays all of it (#2571), and a token the router does not hold gets no
+        // entry.
         assert_eq!(report(NATIVE, &[op(KEEP_UNKNOWN, TOKEN, 0), portion(half)], TOKEN, amount(0)), PRESENT | LEFTOVER);
+        assert_eq!(report(NATIVE, &[op(KEEP_UNKNOWN, TOKEN, 0), portion(PORTION_WHOLE)], TOKEN, amount(0)), 0);
         assert_eq!(report(NATIVE, &[portion(half)], TOKEN, amount(0)), 0);
         // More than the whole reverts in the router, so the log is malformed, in any limb.
         assert_eq!(report(NATIVE, &[op(KEEP, TOKEN, 7), portion(PORTION_WHOLE + 1)], TOKEN, amount(0)), MALFORMED | LEFTOVER);
@@ -891,14 +914,16 @@ mod proofs {
             (SPEND_UP_TO, Some(Held::Known(k))) => (up_to(k), false),
             (TAKE_UP_TO_ALL, Some(_)) => (Some(Held::AtLeast(Amount::ZERO)), false),
             (MAY_KEEP, None | Some(Held::Known(_))) => (Some(Held::AtLeast(shown(entry))), entry.is_none() && full),
-            (SPEND_UNKNOWN, Some(Held::Known(_))) => (Some(Held::Unknown), false),
-            (SPEND_UNKNOWN, Some(Held::AtLeast(k))) if !k.is_zero() => (Some(Held::Unknown), false),
+            // A spend that may take all of the token leaves only a part that may stay (#2571).
+            (SPEND | SPEND_UP_TO, Some(Held::Unknown)) => (Some(Held::AtLeast(Amount::ZERO)), false),
+            (SPEND_UNKNOWN, Some(_)) => (Some(Held::AtLeast(Amount::ZERO)), false),
             // `portion_paid` is what the router pays of `k`, `k * parts / 10^18` rounded down (islands/lean/RouterPortion.lean).
             (PAY_PORTION, Some(Held::Known(k))) => {
                 let paid = portion_paid();
                 (if paid.at_least(k) { None } else { Some(Held::Known(k.minus(paid))) }, false)
             }
             (PAY_PORTION, Some(Held::AtLeast(k))) => (Some(Held::AtLeast(k.minus(portion_paid()))), false),
+            (PAY_PORTION, Some(Held::Unknown)) if a == Amount([PORTION_WHOLE, 0, 0, 0, 0]) => (None, false),
             _ => (entry, false),
         }
     }
@@ -979,10 +1004,10 @@ mod proofs {
     /// Checks WRAP_ETH on the entries of the native coin and of another token, with the ledger full or not.
     fn check_wrap(native: Option<Held>, wrapped: Option<Held>, flag: bool, full: bool) {
         let (native_after, wrapped_after, overflow) = wrap(native, wrapped, flag, full);
-        let wraps = native.is_some() && (flag || wrapped.is_some());
+        let wraps = native.is_some() && (flag || wrapped.is_some_and(Held::surely_held));
         assert_eq!(overflow, wraps && wrapped.is_none() && full);
         if !overflow {
-            assert_eq!(native_after, if native.is_some() { Some(Held::Unknown) } else { native });
+            assert_eq!(native_after, if native.is_some() { Some(Held::AtLeast(Amount::ZERO)) } else { native });
             assert_eq!(wrapped_after, if wraps { Some(Held::Unknown) } else { wrapped });
             // Each entry balances with the amounts WRAP_ETH's KDoc says the wrap drops: what it showed is what it shows now plus what was dropped.
             let (native_dropped, wrapped_dropped) = wrap_drops(native, wrapped, flag);
@@ -1107,6 +1132,117 @@ mod proofs {
         assert!(!known_zero(native) && !known_zero(wrapped));
     }
 
+    /// Whether the router may hold `balance` of a token whose entry is `entry` (FS-660 POST-5, #2571): nothing with no entry, exactly a
+    /// known amount, at least the known amount of an entry with a part that may stay, and a positive amount when the amount is not known.
+    /// So a surely held entry (`Held::surely_held`) other than a known amount of zero, which the ledger never holds, allows only a positive
+    /// balance.
+    fn fits(entry: Option<Held>, balance: Amount) -> bool {
+        match entry {
+            None => balance.is_zero(),
+            Some(Held::Known(known)) => balance == known,
+            Some(Held::AtLeast(known)) => balance.at_least(known),
+            Some(Held::Unknown) => !balance.is_zero(),
+        }
+    }
+
+    /// Whether a run of the single-token op `op` may turn the router's balance of its token from `before` into `after`, by the KDoc of
+    /// its op constant: KEEP adds its amount; KEEP_UNKNOWN adds a positive amount, a swap's output; TAKE_ALL takes all; SPEND takes its
+    /// amount and no more than is held; SPEND_UNKNOWN and TAKE_UP_TO_ALL take any part, all included; SPEND_UP_TO takes any part up to its
+    /// amount, as the pool may take less; MAY_KEEP takes nothing and may add; PAY_PORTION takes `paid` (`portion_run`).
+    fn may_run(op: &Op, before: Amount, after: Amount, paid: Amount) -> bool {
+        let a = op.amount;
+        match op.kind {
+            KEEP => before.checked_add(a) == Some(after),
+            KEEP_UNKNOWN => after.at_least(before) && after != before,
+            TAKE_ALL => after.is_zero(),
+            SPEND => after == if a.at_least(before) { Amount::ZERO } else { before.minus(a) },
+            SPEND_UNKNOWN | TAKE_UP_TO_ALL => before.at_least(after),
+            SPEND_UP_TO => before.at_least(after) && after.checked_add(a).is_some_and(|sum| sum.at_least(before)),
+            MAY_KEEP => after.at_least(before),
+            PAY_PORTION => before.at_least(paid) && after == before.minus(paid),
+            _ => false,
+        }
+    }
+
+    /// What a PAY_PORTION of `part` parts pays of a balance `before`: any amount that islands/lean/RouterPortion.lean proves of
+    /// `before * part / PORTION_WHOLE` rounded down, for `part` at most the whole. It is at most `before`
+    /// (`portion_of_pays_at_most_the_known_amount`), all of it for the whole (`the_whole_portion_pays_all`), less than a positive `before`
+    /// below the whole (`a_portion_below_the_whole_leaves_some`), and, against what the stand-in for `portion_of` answered for the entry's
+    /// known amount, the same for the same balance and no smaller a rest for a larger one (`a_portion_leaves_no_less_of_more`).
+    fn portion_run(before: Amount, part: u64) -> Amount {
+        let paid = any_amount();
+        kani::assume(before.at_least(paid));
+        kani::assume(part != PORTION_WHOLE || paid == before);
+        kani::assume(part == PORTION_WHOLE || before.is_zero() || paid != before);
+        if PORTION_CALLS.load(Ordering::Relaxed) > 0 {
+            let (known, known_paid) = (load_amount(&PORTION_KNOWN), portion_paid());
+            kani::assume(before != known || paid == known_paid);
+            kani::assume(!before.at_least(known) || before.minus(paid).at_least(known.minus(known_paid)));
+        }
+        paid
+    }
+
+    /// No rule shows a sure leftover that a run may empty (FS-660 POST-5 and POST-6, #2571): for every entry state but a known amount of
+    /// zero (`no_op_leaves_a_known_amount_of_zero`), every balance of the token the entry allows (`fits`), every well-formed op of the
+    /// nine single-token kinds, the ledger full or not, and every balance a run of the op may leave (`may_run`), the entry the rule gives
+    /// allows that balance, but for the one deliberate over-warning, the flagged SPEND_UP_TO of more than is known to be held (#2434). So
+    /// an entry the rule leaves surely held is positive in every run: a rule that may take all of the token, a spend of an amount that is
+    /// not known included, leaves at most a part that may stay. The ledger starts empty, which allows only balances of zero
+    /// (`replay_of_no_ops_holds_nothing`), and the frame lemmas keep every other token's entry, so after a log of any length every balance
+    /// a run may leave fits its entry, and LEFTOVER (`leftover_is_exactly_a_surely_held_entry`) is set only when every run leaves
+    /// something in the router.
+    #[kani::proof]
+    #[kani::stub(portion_of, portion_of_as_proved)]
+    #[kani::unwind(50)]
+    fn no_rule_shows_a_sure_leftover_that_a_run_may_empty() {
+        let entry = any_entry();
+        kani::assume(!known_zero(entry));
+        let op = any_single_token_op();
+        let before = any_amount();
+        kani::assume(fits(entry, before));
+        let (rule, overflow) = change(entry, &op, kani::any()).unwrap();
+        if overflow {
+            return;
+        }
+        let paid = portion_run(before, op.amount.0[0]);
+        let after = any_amount();
+        kani::assume(may_run(&op, before, after, paid));
+        let over_warns =
+            op.kind == SPEND_UP_TO && op.flag && matches!(entry, Some(Held::Known(known) | Held::AtLeast(known)) if !known.at_least(op.amount));
+        if !over_warns {
+            assert!(fits(rule, after));
+            assert!(!rule.is_some_and(Held::surely_held) || !after.is_zero());
+        }
+    }
+
+    /// No wrap shows a sure leftover that a run may empty (FS-660 POST-5 and POST-6, #2571): for every entry state of the native coin and
+    /// of the wrapped token but a known amount of zero, every balance of each that its entry allows, `flag` either way and the ledger full
+    /// or not, the entries WRAP_ETH gives allow the balances every run of the wrap leaves. A run, by the KDoc of WRAP_ETH: with no native
+    /// entry nothing changes; otherwise the router wraps any part of its native coin, all of it included, in place of the token, which
+    /// keeps its balance, or with `flag` holds a positive amount of it from an earlier step.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn no_wrap_shows_a_sure_leftover_that_a_run_may_empty() {
+        let (native, wrapped) = (any_entry(), any_entry());
+        kani::assume(!known_zero(native) && !known_zero(wrapped));
+        let flag: bool = kani::any();
+        let (native_before, wrapped_before) = (any_amount(), any_amount());
+        kani::assume(fits(native, native_before) && fits(wrapped, wrapped_before));
+        let (native_rule, wrapped_rule, overflow) = wrap(native, wrapped, flag, kani::any());
+        if overflow {
+            return;
+        }
+        let (native_after, wrapped_after) = (any_amount(), any_amount());
+        if native.is_none() {
+            kani::assume(native_after == native_before && wrapped_after == wrapped_before);
+        } else {
+            kani::assume(native_before.at_least(native_after));
+            kani::assume(if flag { !wrapped_after.is_zero() } else { wrapped_after == wrapped_before });
+        }
+        assert!(fits(native_rule, native_after));
+        assert!(fits(wrapped_rule, wrapped_after));
+    }
+
     /// TAKE_ALL, KEEP_UNKNOWN, SPEND_UNKNOWN and WRAP_ETH follow their rules on every entry state, with the ledger full or not.
     #[kani::proof]
     #[kani::unwind(50)]
@@ -1183,9 +1319,9 @@ mod proofs {
     }
 
     /// What WRAP_ETH drops, by its KDoc: (from the native coin, from the wrapped token). It deposits and removes nothing. The native coin's
-    /// known amount is dropped, and the wrapped token's when the router holds native coin and the token is flagged or has an entry.
+    /// known amount is dropped, and the wrapped token's when the router holds native coin and the token is flagged or surely held.
     fn wrap_drops(native: Option<Held>, wrapped: Option<Held>, flag: bool) -> (Amount, Amount) {
-        let wraps = native.is_some() && (flag || wrapped.is_some());
+        let wraps = native.is_some() && (flag || wrapped.is_some_and(Held::surely_held));
         (shown(native), if wraps { shown(wrapped) } else { Amount::ZERO })
     }
 

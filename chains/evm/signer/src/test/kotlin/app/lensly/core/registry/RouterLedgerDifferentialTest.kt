@@ -242,6 +242,15 @@ class RouterLedgerDifferentialTest {
             mayStay -= token
         }
 
+        /** A step that may take all of [token]: a part of it may stay, and nothing of it surely does (#2571). */
+        private fun mayEmpty(token: String) {
+            held[token] = BigInteger.ZERO
+            mayStay += token
+        }
+
+        /** Whether [token] is held as an amount that is not known. */
+        private fun isUnknown(token: String): Boolean = held.containsKey(token) && held[token] == null
+
         fun keepInRouter(token: String, amount: BigInteger, recipient: String) {
             if (recipient != ADDRESS_THIS || amount.signum() == 0) return
             val known = held[token]
@@ -259,11 +268,13 @@ class RouterLedgerDifferentialTest {
         }
 
         fun spendFromRouter(token: String, amount: BigInteger) {
+            if (isUnknown(token)) return mayEmpty(token)
             val known = held[token] ?: return
             if (amount < known) held[token] = known - amount else if (token in mayStay) held[token] = BigInteger.ZERO else held -= token
         }
 
         fun spendUpTo(token: String, amount: BigInteger, overWarns: Boolean) {
+            if (isUnknown(token)) return mayEmpty(token)
             val known = held[token] ?: return
             // Flagged, less than the amount stays as it is: all of it stays when the pool takes the whole amount (#2434).
             if (overWarns && known < amount) return
@@ -289,13 +300,13 @@ class RouterLedgerDifferentialTest {
         }
 
         fun spendUnknownFromRouter(token: String) {
-            if (held.containsKey(token) && !onlyMay(token)) unknown(token)
+            if (held.containsKey(token)) mayEmpty(token)
         }
 
         fun wrapEthInstead(token: String, strands: Boolean): Boolean {
             if (!held.containsKey(NATIVE_COIN)) return false
-            unknown(NATIVE_COIN)
-            if (strands || held.containsKey(token)) unknown(token)
+            mayEmpty(NATIVE_COIN)
+            if (strands || (held.containsKey(token) && !onlyMay(token))) unknown(token)
             return true
         }
     }

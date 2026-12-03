@@ -642,11 +642,12 @@ class V4SwapStepsTest {
         assertFalse(control.leavesInRouter)
         assertTrue(control.mayStayInRouter)
 
-        // A take of the whole credit after the swaps leaves no delta, so the settle-all pays nothing and the 1 ETH surely stays: the stated
-        // credit no longer nets against the debt.
+        // A take of the whole credit after the swaps moves the delta by an amount not stated: the stated credit no longer nets against the
+        // debt, so the settle-all spends an unknown part of the 1 ETH, which may be all of it: a part may stay, and none surely does (#2571).
         val takeAll = steps(eth, byteArrayOf(0x06, 0x08, 0x0f, 0x0c, 0x0c, 0x0f), sellSix, buyFive, pairParam(NATIVE_COIN, BigInteger.ZERO),
             pairParam(NATIVE_COIN, eth.multiply(BigInteger.valueOf(6))), settleUsdc, takeUsdc)
-        assertTrue(takeAll.leavesInRouter)
+        assertFalse(takeAll.leavesInRouter)
+        assertTrue(takeAll.mayStayInRouter)
     }
 
     /**
@@ -711,9 +712,12 @@ class V4SwapStepsTest {
         assertTrue(paid.mayStayInRouter)
         // Paid by the signer, the router keeps its 100 USDC.
         assertTrue(steps(byteArrayOf(0x06, 0x0b, 0x0f), sell, settleParam(USDC, BigInteger.ZERO, payerIsUser = true), takeEth).leavesInRouter)
-        // After an exact output paid in USDC the debt is not known, so the settle spends an unknown part and the USDC is still read as staying.
+        // After an exact output paid in USDC the debt is not known, so the settle spends an unknown part, which may be all 100 USDC: a part
+        // may stay, and none surely does (#2571).
         val buy = singlePool(key, zeroForOne = false, amount = BigInteger.TEN, limit = hundred)
-        assertTrue(steps(byteArrayOf(0x08, 0x0b, 0x0f), buy, settleParam(USDC, BigInteger.ZERO, payerIsUser = false), takeEth).leavesInRouter)
+        val unknownDebt = steps(byteArrayOf(0x08, 0x0b, 0x0f), buy, settleParam(USDC, BigInteger.ZERO, payerIsUser = false), takeEth)
+        assertFalse(unknownDebt.leavesInRouter)
+        assertTrue(unknownDebt.mayStayInRouter)
     }
 
     /**
@@ -799,9 +803,33 @@ class V4SwapStepsTest {
         )
         val swap = v4Input(byteArrayOf(0x08), listOf(exactOut))
 
-        // The router cannot say how much ETH the swap used, so the rest is left until a sweep of the native coin takes it out.
-        assertTrue(steps(swap, commands = "10").leavesInRouter)
+        // The router cannot say how much ETH the swap used, maybe all of it, so a part may stay until a sweep of the native coin (#2571).
+        assertFalse(steps(swap, commands = "10").leavesInRouter)
+        assertTrue(steps(swap, commands = "10").mayStayInRouter)
         assertFalse(steps(swap, sweepNative, commands = "1004").leavesInRouter)
+        assertFalse(steps(swap, sweepNative, commands = "1004").mayStayInRouter)
+    }
+
+    /**
+     * #2571: 10 wei of ETH sent, an exact output from ETH of at most 10, a SETTLE_ALL of ETH of at most 10 and a TAKE_ALL of USDC, with no
+     * sweep. The settle may pay all 10, so no ETH surely stays: the review cautions that a part may stay, and never states the leftover
+     * the signer must confirm.
+     */
+    @Test
+    fun anExactOutputFromEthSettledWithAllTheEthSentMayLeaveAPartButLeavesNothingSurely() {
+        val ten = BigInteger.TEN
+        val key = poolKey(NATIVE_COIN, USDC, 500)
+        // 4d85e047 (V2) has no minHopPriceX36; 3231810e (2.1.1) and 545a5d2a (2.1.2) add it to each swap struct.
+        fun input(priced: Boolean) = v4Input(byteArrayOf(0x08, 0x0c, 0x0f), listOf(
+            if (priced) singlePoolWithPrice(key, true, ten, ten, BigInteger.ZERO) else singlePool(key, true, ten, ten),
+            pairParam(NATIVE_COIN, ten),
+            pairParam(USDC, BigInteger.ZERO),
+        ))
+        listOf(UR_V2 to false, UR_2_1_1 to true, UR_2_1_2 to true).forEach { (router, priced) ->
+            val steps = assertNotNull(stepsOfV4(input(priced), value = ten, router = router))
+            assertFalse(steps.leavesInRouter, router)
+            assertTrue(steps.mayStayInRouter, router)
+        }
     }
 
     @Test
