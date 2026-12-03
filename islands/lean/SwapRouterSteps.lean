@@ -1586,91 +1586,13 @@ coin, or is not given the decision, fails this file. -/
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/SwapRouterSteps.lean proves."
 
-/-! ## What an unwrap leaves in the router, in StepCall.kt (#2456) -/
+/-! ## The unwrap and sweep branches of StepCall.kt are checked on the real contract (#660)
 
-/-- v3-periphery contracts/base/PeripheryPayments.sol:14-27 and PeripheryPaymentsWithFee.sol:17-34 (v1.3.0): the WETH and ETH the
-router holds after `unwrapWETH9`, or `unwrapWETH9WithFee` of `fee` bips, when it held `weth` and `eth`; none when the call reverts.
-`toRouter` and `feeToRouter` say the recipient or the fee recipient is the router itself. Its `receive` takes ETH only from WETH9
-(:14-16), so `safeTransferETH` to it reverts, whatever the amount. -/
-def unwrapOutcome (weth eth minimum : Nat) (fee : Option Nat) (toRouter feeToRouter : Bool) : Option (Nat × Nat) :=
-  let bips := fee.getD 0
-  if fee.isSome && (bips == 0 || bips > 100) then none
-  else if weth < minimum then none
-  else if weth == 0 then some (0, eth)
-  else
-    let feeAmount := weth * bips / 10000
-    if feeAmount > 0 && feeToRouter then none
-    else if toRouter then none
-    else some (0, eth + weth - feeAmount - (weth - feeAmount))
-
-/-- The ops `StepCall.apply` may append for a SwapRouter02 unwrap: take all the router's WETH (`TAKE_ALL`), or keep an unknown amount
-of ETH in it (`KEEP_UNKNOWN`). -/
-inductive UnwrapOp where
-  | takeAllWeth
-  | keepUnknownEth
-  deriving DecidableEq
-
-/-- The Kotlin call that appends each op. -/
-def UnwrapOp.kotlin : UnwrapOp → String
-  | .takeAllWeth => "emptyRouterOf(WETH_MAINNET)"
-  | .keepUnknownEth => "router.append(RouterOp.KEEP_UNKNOWN, NATIVE_COIN)"
-
-/-- The ops the SwapRouter02 unwrap branch appends, whoever the recipient is. -/
-def unwrapOps : List UnwrapOp := [.takeAllWeth]
-
-/-- A fee of at most 100 bips, the most `unwrapWETH9WithFee` takes, is at most the WETH it is taken from. -/
-theorem unwrap_fee_le (weth b : Nat) (hb : b ≤ 100) : weth * b / 10000 ≤ weth := by
-  apply Nat.div_le_of_le_mul
-  have : weth * b ≤ weth * 10000 := Nat.mul_le_mul_left _ (by omega)
-  omega
-
-/-- Every unwrap that succeeds leaves no WETH in the router and the ETH it held. -/
-theorem an_unwrap_that_succeeds_empties_the_weth (weth eth minimum : Nat) (fee : Option Nat) (toRouter feeToRouter : Bool) (w e : Nat)
-    (h : unwrapOutcome weth eth minimum fee toRouter feeToRouter = some (w, e)) : w = 0 ∧ e = eth := by
-  unfold unwrapOutcome at h
-  simp only at h
-  split at h
-  · simp at h
-  rename_i hguard
-  have hb : fee.getD 0 ≤ 100 := by
-    cases fee with
-    | none => simp
-    | some b => simp only [Option.getD_some]; simp at hguard; omega
-  have hf := unwrap_fee_le weth (fee.getD 0) hb
-  split at h
-  · simp at h
-  split at h
-  · simp at h; omega
-  split at h
-  · simp at h
-  split at h
-  · simp at h
-  simp at h; omega
-
-/-- Every unwrap that succeeds, to any recipient with any fee, leaves no WETH in the router and the ETH it held, and the branch's ops say
-exactly that: they take all the WETH and keep no ETH (#2456). -/
-theorem an_unwrap_leaves_what_its_ops_say (weth eth minimum : Nat) (fee : Option Nat) (toRouter feeToRouter : Bool) (w e : Nat)
-    (h : unwrapOutcome weth eth minimum fee toRouter feeToRouter = some (w, e)) :
-    (w = 0 ↔ UnwrapOp.takeAllWeth ∈ unwrapOps) ∧ (e = eth ↔ UnwrapOp.keepUnknownEth ∉ unwrapOps) := by
-  obtain ⟨hw, he⟩ := an_unwrap_that_succeeds_empties_the_weth weth eth minimum fee toRouter feeToRouter w e h
-  simp [hw, he, unwrapOps]
-
-/-- The unwrap to the router itself is not vacuous: it succeeds when the router holds no WETH, and reverts when it holds any. -/
-theorem an_unwrap_to_the_router_succeeds_only_without_weth :
-    unwrapOutcome 0 5 0 none true false = some (0, 5) ∧ unwrapOutcome 1 5 0 none true false = none ∧
-      unwrapOutcome 10000 5 0 (some 1) false true = none ∧ unwrapOutcome 10000 5 0 (some 1) false false = some (0, 5) := by
-  decide
-
-/-- The unwrap branch of `StepCall.apply`, rendered from `unwrapOps`. -/
-def unwrapBranch : String := "\n".intercalate (["        is RouterEffect.SwapRouter02Unwrap -> {"] ++
-  unwrapOps.map (fun op => "            " ++ op.kotlin) ++ ["            effect.line(this)", "        }"])
-
-/- Fails unless the branch above occurs once outside comments (`pinCheck`), so an op that depends on the recipient, or one more op,
-fails this file. -/
-#eval show IO Unit from do
-  match pinCheck stepCallKt none (wholeLines unwrapBranch) (← IO.FS.readFile stepCallKt) with
-  | .ok () => pure ()
-  | .error e => throw <| IO.userError s!"{e}\nwhich lean/SwapRouterSteps.lean proves."
+What `unwrapWETH9`, `sweepToken` and their fee variants leave in the router is a statement about the SwapRouter02 contract, not about
+Lensly's code (FS-660 M2 and M3). This file held a hand-written model of the unwrap (`unwrapOutcome`) and proved from it that every
+unwrap that succeeds leaves no WETH in the router. The contract contradicts that: ETH paid to WETH9, as the recipient or as the fee
+recipient, comes back to the router as WETH. The model and its theorems are removed. `RouterPaidBackTest` and the `sr02-*` cases of
+`router-oracle-cases.tsv`, which `scripts/ci/router-oracle.py` runs on the mainnet bytecode, check these branches instead. -/
 
 /-! ## A swap the router always reverts on, and only it, is refused (#2469, #2478) -/
 

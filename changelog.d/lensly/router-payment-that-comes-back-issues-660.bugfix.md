@@ -1,0 +1,1 @@
+A Uniswap call that pays ETH to the WETH contract, or pays a sweep fee to the router itself, now shows the must-tick warning that it leaves coins in the router. The WETH contract wraps the ETH and gives it back to the router, so the coins did stay there, and the review showed only that the payment went to another address.

@@ -9,9 +9,12 @@ dependencies. What a proof means here, and the specifications, are in
 | `src/fee.rs` | The Bitcoin fee warnings of `BtcFeeThresholds.warnings`, the fee rate and fee share the review shows (`fee_rate_tenths`, `fee_share_tenths`), and the Kani proofs in `#[cfg(kani)] mod proofs`. |
 | `src/solana_fee.rs` | The Solana base fee, priority fee and max fee that `SolanaRequestReview` shows, and their Kani proofs. |
 | `lean/AbiText.lean` | The text of one call-data word (FS-656 L6) reads back to the signed word. |
+| `lean/AddressText.lean` | The full address text of a review row (FS-660 property 2): the grouped text shows every character of the address once and in order, and two addresses never show the same text. |
 | `lean/Amounts.lean` | The amount text of a review row (FS-656 P2) reads back to the amount. |
 | `lean/BulkerSteps.lean` | The step the Compound V3 bulker describer chooses for each action (FS-660). |
+| `lean/BulkerText.lean` | The market symbol and the action label of a Compound V3 bulker line (FS-660 property 2): two markets on one network never show the same symbol, and two action words never show the same label. |
 | `lean/Ceilings.lean` | The Lean 4 proof that `ceil_div` (`fee.rs`) and `lamports_rounded_up` (`solana_fee.rs`) are the exact ceilings and never wrap, for every input; the fee proofs replace them by that specification (FS-658). |
+| `lean/ChoiceText.lean` | The text of a choice or an empty display (FS-660 property 2): two words that show the same text are one word, and every choice the shipped code builds has distinct texts. |
 | `lean/Coverage.lean` | The field coverage count of a review, one number per field (FS-656 P1). |
 | `lean/CowSteps.lean` | The step the CoW Protocol describer chooses for a pre-signature (FS-660). |
 | `lean/DateText.lean` | The date text of a typed-data review row and of a #660 step (FS-656 P2). |
@@ -24,6 +27,7 @@ dependencies. What a proof means here, and the specifications, are in
 | `lean/Pin.lean` | The source pins (#2328): each Lean proof's transcription still occurs in the shipped source. |
 | `lean/ProtocolSteps.lean` | The effect the protocol describer chooses for each approved call (FS-660 property 2). |
 | `lean/QuotedText.lean` | The typed-data string text (FS-656 T9) reads back to the signed string. |
+| `lean/RouterPortion.lean` | What a router portion pays at full width (FS-660, #2459): `portion_of` returns exactly the known amount times the part over 10^18, which is at most the known amount, and no step wraps. |
 | `lean/RowText.lean` | The Solana row text of a lookup-table account, a removed authority and instruction data (FS-656 P2). |
 | `lean/ScriptText.lean` | The Bitcoin script text (FS-656 L1) reads back to the signed script. |
 | `lean/SwapRouterSteps.lean` | The effect the SwapRouter02 describer chooses for each call (FS-660). |
@@ -31,6 +35,7 @@ dependencies. What a proof means here, and the specifications, are in
 | `lean/TokenText.lean` | The name of an account, the name of a token and the words of a Uniswap v3 path tell their values apart (FS-660 property 2). |
 | `lean/UniversalRouterSteps.lean` | The effect the Universal Router describer chooses for each command (FS-660). |
 | `lean/UnreadRollback.lean` | A router command that is not read leaves the router log as it was before it (FS-660 property 3). |
+| `lean/V4OuterDecode.lean` | Lensly's outer decode of a V4_SWAP input (FS-660, #2573): wherever Lensly's decoder reads the input, the router reads the same values. |
 | `lean/V4SwapSteps.lean` | The effect the V4 describer chooses for each action (FS-660 property 2). |
 | `src/solana_offchain.rs` | The signer rule of a Solana off-chain message (FS-656, I15): `offchain_signers`, which accepts a message only when this account is its first signer and no later one, the unit tests, and the Kani proofs in `#[cfg(kani)] mod proofs`. |
 | `src/transport.rs` | The acceptance rules of a sign request on Lensly and of a signature answering it on Lumio (FS-661), and their Kani proofs. |

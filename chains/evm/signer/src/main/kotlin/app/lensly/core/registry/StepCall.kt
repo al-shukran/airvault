@@ -232,10 +232,23 @@ internal class StepCall private constructor(
         if (paid(recipient) == ADDRESS_THIS && amount.signum() != 0) router.append(RouterOp.KEEP, token, amount = amount)
     }
 
-    /** A step that takes all [token], or only [amount] of it, out of the router to [recipient]: the router itself leaves it there. */
+    /**
+     * A step that takes all [token], or only [amount] of it, out of the router to [recipient]: the router itself leaves it there, and
+     * WETH9 pays the native coin back as WETH ([paidBackAsWeth]).
+     */
     private fun takeFromRouter(token: String, recipient: String, amount: BigInteger? = null) {
         if (paid(recipient) == ADDRESS_THIS) return
         if (amount == null) emptyRouterOf(token) else spendFromRouter(token, amount)
+        paidBackAsWeth(token, recipient)
+    }
+
+    /**
+     * A payment of [token] by the router to [recipient] that comes back to it: WETH9 wraps the native coin it is paid and credits the
+     * sender (WETH9 `receive`/fallback is `deposit()`), so the router then holds that much WETH, an amount the ledger does not state.
+     * A payment never counts as out of the router when it is paid to the router itself or, in the native coin, to WETH9 (FS-660 M2).
+     */
+    private fun paidBackAsWeth(token: String, recipient: String?) {
+        if (token == NATIVE_COIN && recipient == WETH_MAINNET) router.append(RouterOp.KEEP_UNKNOWN, WETH_MAINNET)
     }
 
     /**
@@ -243,8 +256,12 @@ internal class StepCall private constructor(
      * more, which reverts, takes all of it out, and the router itself keeps it. A known amount loses exactly what is paid of it (#2459).
      */
     private fun payPortion(token: String, recipient: String, portion: BigInteger) {
-        if (portion >= PORTION_WHOLE) takeFromRouter(token, recipient)
-        else if (paid(recipient) != ADDRESS_THIS) router.append(RouterOp.PAY_PORTION, token, amount = portion)
+        if (portion >= PORTION_WHOLE) {
+            takeFromRouter(token, recipient)
+        } else if (paid(recipient) != ADDRESS_THIS) {
+            router.append(RouterOp.PAY_PORTION, token, amount = portion)
+            paidBackAsWeth(token, recipient)
+        }
     }
 
     /** A step that spends or unwraps all [token] the router holds, so none is left. */
@@ -336,19 +353,24 @@ internal class StepCall private constructor(
          * contracts/base/PeripheryPaymentsExtended.sol:11-13 and PeripheryPaymentsWithFeeExtended.sol:15-21 (no recipient: the message
          * sender). All the router's WETH leaves it, whoever the recipient is. The router takes ETH only from WETH9
          * (PeripheryPayments.sol:14-16), so an unwrap to the router itself, or a fee paid to it, reverts unless the router holds no WETH:
-         * no ETH stays (#2456). The Universal Router's unwrap differs, as its Payments.sol skips the transfer to itself.
+         * no ETH stays (#2456). The Universal Router's unwrap differs, as its Payments.sol skips the transfer to itself. ETH paid to WETH9,
+         * as the recipient or as the fee recipient, comes back to the router as WETH ([paidBackAsWeth]).
          */
         is RouterEffect.SwapRouter02Unwrap -> {
             emptyRouterOf(WETH_MAINNET)
+            paidBackAsWeth(NATIVE_COIN, effect.recipient?.peekAddress())
+            paidBackAsWeth(NATIVE_COIN, effect.fee?.recipient?.peekAddress())
             effect.line(this)
         }
         /**
          * v3-periphery contracts/base/PeripheryPayments.sol:30-41 and PeripheryPaymentsWithFee.sol:37-54; swap-router-contracts
          * contracts/base/PeripheryPaymentsExtended.sol:21-23 and PeripheryPaymentsWithFeeExtended.sol:24-31 (no recipient: the message
-         * sender). All the router's token leaves it, unless the recipient is the router itself.
+         * sender). All the router's token leaves it, unless the recipient is the router itself. A fee paid to the router itself
+         * (PeripheryPaymentsWithFee.sol:50-52) stays in it, an amount the ledger does not state.
          */
         is RouterEffect.SwapRouter02Sweep -> {
             if (effect.recipient?.peekAddress() != contract) emptyRouterOf(effect.token.peekAddress())
+            if (effect.fee?.recipient?.peekAddress() == contract) router.append(RouterOp.KEEP_UNKNOWN, effect.token.peekAddress())
             effect.line(this)
         }
         /** v3-periphery contracts/base/PeripheryPayments.sol:44-46: all the router's native coin goes to the message sender. */
@@ -457,6 +479,7 @@ internal class StepCall private constructor(
         is RouterEffect.UniversalRouterUnwrapWeth -> {
             emptyRouterOf(WETH_MAINNET)
             keepInRouter(NATIVE_COIN, effect.recipient.peekAddress())
+            paidBackAsWeth(NATIVE_COIN, effect.recipient.peekAddress())
             effect.line(this)
         }
         /**

@@ -2482,7 +2482,8 @@ theorem the_portion_op_takes_out_what_the_router_pays : ∀ (c : PortionCommand)
     exact ⟨by rw [hw], by rw [hw], Nat.mul_div_cancel balance hb⟩
 
 /-- The Kotlin the theorem above is about: each branch passes its command's parts to `payPortion`, which appends a TAKE_ALL from
-`PORTION_WHOLE` parts, nothing when the router pays itself, and PAY_PORTION otherwise; and the op's code in `RouterOp` and in
+`PORTION_WHOLE` parts, nothing when the router pays itself, and PAY_PORTION otherwise (the native coin paid to WETH9 comes back as
+WETH, which `paidBackAsWeth` keeps: FS-660 M2, checked on the real contract, not here); and the op's code in `RouterOp` and in
 `islands/src/router.rs`. -/
 def portionPins : List (String × Option String × String) :=
   [PortionCommand.bips, PortionCommand.full].map (fun c =>
@@ -2493,8 +2494,10 @@ def portionPins : List (String × Option String × String) :=
      s!"            payPortion(effect.token.peekAddress(), effect.recipient.peekAddress(), {c.kotlin})\n            effect.line(this)\n")) ++
   [(stepCallKt, none,
      "    private fun payPortion(token: String, recipient: String, portion: BigInteger) {\n" ++
-     "        if (portion >= PORTION_WHOLE) takeFromRouter(token, recipient)\n" ++
-     "        else if (paid(recipient) != ADDRESS_THIS) router.append(RouterOp.PAY_PORTION, token, amount = portion)\n    }\n"),
+     "        if (portion >= PORTION_WHOLE) {\n            takeFromRouter(token, recipient)\n" ++
+     "        } else if (paid(recipient) != ADDRESS_THIS) {\n" ++
+     "            router.append(RouterOp.PAY_PORTION, token, amount = portion)\n" ++
+     "            paidBackAsWeth(token, recipient)\n        }\n    }\n"),
    (stepCallKt, some "internal enum class RouterOp(val code: Int) {", s!"    PAY_PORTION({payPortionOpCode}),\n"),
    ("src/router.rs", none, s!"pub const PAY_PORTION: u32 = {payPortionOpCode};\n")]
 
