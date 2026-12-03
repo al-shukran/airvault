@@ -33,13 +33,15 @@ that choice equal to V4Router's own, for every action byte and every pinned v4-p
   by induction), not by enumeration, and the nine bytes are the same on both sides for every number (`reads_exactly_what_the_router_runs`).
   `the_describer_reads_no_action_the_router_does_not_run`: every action the describer reads is one the router runs; the `example`s after it
   show 0x00 and 0x0a, alone or after a swap, read as nothing, and 0x06 and 0x10 read.
-- `a_settle_of_the_whole_debt_spends_no_more_than_the_router_can_pay` (#2457, #2458): `StepCall` keeps the router's debt in each currency
-  of a V4_SWAP command (`V4Debt`: what the exact inputs and takes of an amount owe, less the stated amounts of exact outputs, or an
+- `a_settle_of_the_whole_debt_spends_no_more_than_the_router_can_pay` (#2457, #2458) and `a_settle_of_the_whole_debt_pays_no_more_than_recorded`
+  (#2555): `StepCall` keeps the router's debt in each currency of a V4_SWAP command (`V4Debt`: what the exact inputs and takes of an
+  amount owe, less the least the router takes of each exact output, its stated amount at 545a5d2a and `leastDelivery` elsewhere, or an
   unknown part once an action moves an amount not stated), and a settle of the whole debt the router pays spends up to it (`SPEND_UP_TO`).
   For every periphery, every list of actions and every maximum, whenever some run of the actions lets the settle go through, some run
   lets it go through paying at least that amount, so the ledger never reads as one that only may stay a part that every run leaves in the
-  router. Each pool may take any part of an exact input and deliver any amount `accepts` takes, independently of the others, as Lensly
-  knows neither the pools' state nor their hooks. The last `#eval` pins to the Kotlin the ops `StepCall.apply` appends in the V4Swap,
+  router; and every such run pays at most that amount, so what the ledger shows as surely held is. Each pool may take any part of an
+  exact input and deliver any amount `accepts` takes, independently of the others, as Lensly knows neither the pools' state nor their
+  hooks. The last `#eval` pins to the Kotlin the ops `StepCall.apply` appends in the V4Swap,
   V4Settle, V4SettleAll, V4Take and V4TakePortion branches, in `v4TakeAll` and in `payDebt`, and the debt state of `v4Debt`, `V4Debt` and
   `paidOut`; the island proves what each op does to the amounts (POST-5 and POST-6).
 
