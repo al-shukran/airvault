@@ -727,7 +727,8 @@ Kotlin throws there is no text, so the model gives `none` and the theorems speak
 
 Trusted base besides the header's: `BigInteger.bitLength()` of a number is at most 24 exactly when it is at least -2^24 and below 2^24,
 `BigInteger.toInt()` is its low 32 bits read as a signed number (`javaToInt`), and `Int.toLong()` and `BigInteger.valueOf` keep a
-number; `decimalsOf(token)` gives one answer for one token; and the Kotlin compiler resolves each call in the pinned lines to the
+number; that `decimalsOf(token)` gives one answer for one token is proved below (section "One token, one number of places",
+`decimalsOf_one_answer`); and the Kotlin compiler resolves each call in the pinned lines to the
 declaration of that name pinned here (no member or import of the same name shadows it). Each display is pinned whole, so its own
 members are pinned too. -/
 
@@ -1450,3 +1451,96 @@ through, and a stray copy in a comment or in another declaration does not satisf
     match pinCheck file within text (← IO.FS.readFile file) with
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/Amounts.lean proves."
+
+/-! ## One token, one number of places (#2573)
+
+`Display.Amount` holds one call and one token (its constructor, pinned whole above), and each of its texts writes
+`call.amount(raw, token)`, which reads `decimalsOf(token)` (`StepCall.kt`). `stepAmount_injective` takes one number of places for both
+texts; this section proves that `decimalsOf` gives it: its answer is a function of the token and of values fixed when the call is made,
+so every text of one display has the same places.
+
+`decimalsOf(token)` is the native coin's places for the zero address and otherwise `registry.token(chainId, token)?.decimals`. It reads
+`network` and `registry`, `val`s of `StepCall`'s constructor; `chainId`, a getter of `network.chainId`; `NetworkEntry.chainId`,
+`NetworkEntry.nativeDecimals` and `TokenEntry.decimals`, `val`s of data classes' constructors; and `Registry.token`, a lookup in
+`tokensByKey`, a private `val` built once from the token list. Each of these lines is pinned below, and the last command checks that
+`Registry.kt` names `tokensByKey` only in its declaration, the size check of `init` and `token`, and that none of `Registry.kt`,
+`NetworkEntry.kt` and `TokenEntry.kt` declares a `var`: no state that `decimalsOf` reads changes after the call is made. The model takes
+the registry's lookup for the call's chain as a function (`tokenDecimals`), which these facts make it.
+
+Trusted base besides the header's: a Kotlin `val` of a final class is set once, a data class is final, and the JDK `HashMap.get` that a
+Kotlin `Map` of `associateBy` answers with gives one answer per key. -/
+
+/-- What `decimalsOf` reads, fixed when a `StepCall` is made: the native coin's places (`network.nativeDecimals`) and, for each other
+token, `registry.token(chainId, token)?.decimals`. -/
+structure CallTokens where
+  nativeDecimals : Nat
+  tokenDecimals : String → Option Nat
+
+/-- `NATIVE_COIN` (`StepCall.kt`), the zero address. -/
+def nativeCoin : String := "0x0000000000000000000000000000000000000000"
+
+/-- `StepCall.decimalsOf(token)`. -/
+def decimalsOf (c : CallTokens) (token : String) : Option Nat :=
+  if token = nativeCoin then some c.nativeDecimals else c.tokenDecimals token
+
+/-- `Display.Amount(call, token).text(word)`: `call.amount(raw, token)`, with the places `decimalsOf(token)` of the display's one call. -/
+def amountDisplay (c : CallTokens) (token : String) (full name : List Char) (z : Int) : Option (List Char) :=
+  stepAmount (decimalsOf c token) full name z
+
+/-- `decimalsOf` gives one answer for one token of one call: the native coin's places for the zero address, and the registry's for any
+other token. -/
+theorem decimalsOf_one_answer (c : CallTokens) (token : String) :
+    decimalsOf c token = if token = nativeCoin then some c.nativeDecimals else c.tokenDecimals token := rfl
+
+/-- One `Display.Amount`, one call and one token, never shows two words by one text, with the places its call's `decimalsOf` gives. -/
+theorem amountDisplay_injective (c : CallTokens) (token : String) (full name : List Char) (z₁ z₂ : Int) (t : List Char)
+    (h₁ : amountDisplay c token full name z₁ = some t) (h₂ : amountDisplay c token full name z₂ = some t) : z₁ = z₂ :=
+  stepAmount_injective (decimalsOf c token) full name z₁ z₂ t h₁ h₂
+
+/-- The Kotlin that `decimalsOf` and what it reads come from: the file, the first line of the declaration that holds the piece (none for a
+whole declaration), and the piece. -/
+def decimalsPins : List (String × Option String × String) :=
+  let stepCall := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt"
+  let registry := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Registry.kt"
+  [(stepCall, none,
+     "    private fun decimalsOf(token: String): Int? = if (token == NATIVE_COIN) {\n" ++
+     "        network.nativeDecimals\n" ++
+     "    } else {\n" ++
+     "        registry.token(chainId, token)?.decimals\n" ++
+     "    }\n"),
+   (stepCall, none, "internal const val NATIVE_COIN = \"" ++ nativeCoin ++ "\"\n"),
+   (stepCall, some "internal class StepCall private constructor(", "    val registry: Registry,\n    val network: NetworkEntry,\n"),
+   (stepCall, some "internal class StepCall private constructor(", "    val chainId: Long get() = network.chainId\n"),
+   (registry, none, "class Registry constructor(\n"),
+   (registry, some "class Registry constructor(",
+     "    private val tokensByKey: Map<Pair<Long, String>, TokenEntry> =\n" ++
+     "        tokenList.associateBy { it.chainId to it.contract }\n"),
+   (registry, none,
+     "    fun token(chainId: Long, contract: String): TokenEntry? =\n" ++
+     "        tokensByKey[chainId to contract.lowercase()]\n"),
+   ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/NetworkEntry.kt", some "data class NetworkEntry(",
+     "    val chainId: Long,\n"),
+   ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/NetworkEntry.kt", some "data class NetworkEntry(",
+     "    val nativeDecimals: Int = 18,\n"),
+   ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/TokenEntry.kt", some "data class TokenEntry(",
+     "    val decimals: Int,\n")]
+
+/- Fails unless each piece above occurs exactly once as code in its file, inside the declaration it names (`pinCheck`), unless
+`Registry.kt` names `tokensByKey` exactly three times as code (its declaration, the size check of `init`, and `token`), and unless
+`Registry.kt`, `NetworkEntry.kt` and `TokenEntry.kt` declare no `var`. -/
+#eval show IO Unit from do
+  for (file, within, snippet) in decimalsPins do
+    match pinCheck file within snippet (← IO.FS.readFile file) with
+    | .ok () => pure ()
+    | .error e => throw <| IO.userError s!"{e}\nwhich lean/Amounts.lean proves."
+  let dir := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/"
+  let words (file : String) : IO (List String) := do
+    let t := pinScan (← IO.FS.readFile (dir ++ file))
+    let cs := (List.range t.chars.size).map fun k => if t.code[k]! && (t.chars[k]!.isAlphanum || t.chars[k]! == '_') then t.chars[k]! else ' '
+    pure ((String.ofList cs).splitOn " " |>.filter (· ≠ ""))
+  let uses := (← words "Registry.kt").filter (· == "tokensByKey") |>.length
+  unless uses == 3 do
+    throw <| IO.userError s!"Registry.kt names tokensByKey {uses} times, not 3, so decimalsOf may read a changed map, which lean/Amounts.lean proves it does not."
+  for file in ["Registry.kt", "NetworkEntry.kt", "TokenEntry.kt"] do
+    if (← words file).contains "var" then
+      throw <| IO.userError s!"{file} declares a var, so decimalsOf may read changing state, which lean/Amounts.lean proves it does not."
