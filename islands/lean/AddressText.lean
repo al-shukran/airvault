@@ -12,6 +12,12 @@ order, with only spaces added (`group_lossless`), and that every group has one t
 short. The last command of this file reads the Kotlin files and fails unless each transcribed piece occurs exactly once outside comments,
 inside the declaration it transcribes (`pinCheck`, #2328).
 
+FS-660 property 2 (#2565): `Display.FullAddress` shows an address as `fullAddress` writes it, and two addresses never show the same
+text (`fullAddress_injective`); `Display.Spender` names a Permit2 spender as `spenderName` does, "the Universal Router" for the router's
+own address and any other in full, and two spenders never share a name (`spenderName_injective`). An address here is `peekAddress`:
+`0x` and 40 lowercase hex digits (`IsAddress`), as the decoder writes a word with `toHex`. Trusted for these two: what `IsChecksum`
+states of `Keys.toChecksumAddress`, that it sets the letter case of an address (FS-660 Trusted Base).
+
 Check, from `islands/`: `lean lean/AddressText.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release); no Mathlib.
 -/
 
@@ -115,6 +121,93 @@ theorem groupsOf_groups (s : List Char) :
     (∀ g ∈ groupsOf s, 0 < g.length ∧ g.length ≤ 4) ∧ ∀ g ∈ (groupsOf s).dropLast, g.length = 4 :=
   chunks_groups (s.drop (prefixOf s).length)
 
+/-! ## Two addresses never show one text (FS-660 property 2, #2565)
+
+`Display.FullAddress` shows an address as `fullAddress` writes it, and `Display.Spender` shows the spender of a Universal Router Permit2
+approval as `spenderName` names it: "the Universal Router" for the router's own address, and any other spender in full. The address a
+display reads is `peekAddress`: `0x` and the last 40 of the 64 lowercase hex digits the decoder writes for a word with `toHex` (`IsAddress`,
+FS-656). -/
+
+/-- The digits of a lowercase hex text. -/
+def hexChars : List Char := "0123456789abcdef".toList
+
+/-- A lowercase address: `0x` and 40 lowercase hex digits. -/
+def IsAddress (a : List Char) : Prop := ∃ h : List Char, a = '0' :: 'x' :: h ∧ h.length = 40 ∧ ∀ c ∈ h, c ∈ hexChars
+
+/-- Every character of an address is `x` or a lowercase hex digit. -/
+theorem address_chars (a : List Char) (h : IsAddress a) (c : Char) (hc : c ∈ a) : c ∈ 'x' :: hexChars := by
+  obtain ⟨t, rfl, _, ht⟩ := h
+  rcases List.mem_cons.1 hc with rfl | hc
+  · decide
+  rcases List.mem_cons.1 hc with rfl | hc
+  · decide
+  · exact List.mem_cons_of_mem _ (ht c hc)
+
+/-- What the checksum of web3j is trusted for (`Keys.toChecksumAddress`, FS-660 Trusted Base): it sets the letter case of an address. -/
+def IsChecksum (checksum : List Char → List Char) : Prop := ∀ a, IsAddress a → (checksum a).map Char.toLower = a
+
+/-- A character that lowers to `x` or a lowercase hex digit: the only characters of the checksum of an address. -/
+def addressChar (c : Char) : Bool := ('x' :: hexChars).contains c.toLower
+
+section Names
+
+variable (checksum : List Char → List Char) (hck : IsChecksum checksum)
+
+/-- `fullAddress(address)` of `StepCall.kt`: the checksum, grouped. -/
+def fullAddress (a : List Char) : List Char := group (checksum a)
+
+include hck in
+theorem checksum_no_char (a : List Char) (h : IsAddress a) (c : Char) (hc : addressChar c = false) : c ∉ checksum a := fun m => by
+  have h1 : c.toLower ∈ a := by rw [← hck a h]; exact List.mem_map_of_mem m
+  have h2 : addressChar c = true := by simpa [addressChar] using address_chars a h _ h1
+  rw [hc] at h2
+  exact absurd h2 (by decide)
+
+include hck in
+/-- `Display.FullAddress`: two addresses never have the same full text. -/
+theorem fullAddress_injective (a b : List Char) (ha : IsAddress a) (hb : IsAddress b)
+    (h : fullAddress checksum a = fullAddress checksum b) : a = b := by
+  have key (x : List Char) (hx : IsAddress x) : (fullAddress checksum x).filter (· != ' ') = checksum x := by
+    unfold fullAddress
+    rw [group_lossless]
+    apply List.filter_eq_self.2
+    intro c hc
+    have hne : c ≠ ' ' := fun e => checksum_no_char checksum hck x hx ' ' (by decide) (e ▸ hc)
+    simpa using hne
+  have h2 := key a ha
+  rw [h, key b hb] at h2
+  rw [← hck a ha, ← hck b hb, h2]
+
+include hck in
+/-- A character that is not a space and lowers to no address character is never in a full address. -/
+theorem fullAddress_no_char (a : List Char) (h : IsAddress a) (c : Char) (hc : addressChar c = false) (hs : c ≠ ' ') :
+    c ∉ fullAddress checksum a := fun m => by
+  have h1 : c ∈ (group (checksum a)).filter (· != ' ') := List.mem_filter.2 ⟨m, by simpa using hs⟩
+  rw [group_lossless] at h1
+  exact checksum_no_char checksum hck a h c hc (List.mem_filter.1 h1).1
+
+/-- The name `spenderName` gives the router's own address. -/
+def routerName : String := "the Universal Router"
+
+/-- `spenderName(call, spender)` of `UniversalRouterSteps.kt`, for a call to the contract `contract`. -/
+def spenderName (contract spender : List Char) : List Char :=
+  if spender = contract then routerName.toList else fullAddress checksum spender
+
+include hck in
+/-- `Display.Spender`: two spenders never have the same name, whatever address the call's contract is. -/
+theorem spenderName_injective (contract a b : List Char) (ha : IsAddress a) (hb : IsAddress b)
+    (h : spenderName checksum contract a = spenderName checksum contract b) : a = b := by
+  have hr (x : List Char) (hx : IsAddress x) : fullAddress checksum x ≠ routerName.toList := fun e =>
+    fullAddress_no_char checksum hck x hx 'h' (by decide) (by decide) (e ▸ (by decide))
+  unfold spenderName at h
+  by_cases h1 : a = contract <;> by_cases h2 : b = contract
+  · exact h1.trans h2.symm
+  · rw [ite_eq_left h1, ite_eq_right h2] at h; exact absurd h.symm (hr b hb)
+  · rw [ite_eq_right h1, ite_eq_left h2] at h; exact absurd h (hr a ha)
+  · rw [ite_eq_right h1, ite_eq_right h2] at h; exact fullAddress_injective checksum hck a b ha hb h
+
+end Names
+
 /-! ## Checked examples
 
 Each `example` is a checked statement (`decide` fails when it is false), not a printed value. -/
@@ -138,6 +231,21 @@ def transcribed : List (String × String) := [
     }
 "),
   ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt", "internal fun fullAddress(address: String): String = AddressGroups.group(Keys.toChecksumAddress(address))
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepLedger.kt", "        fun peekAddress(): String = \"0x\" + peekHex().takeLast(ADDRESS_HEX)
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepLedger.kt", "            const val ADDRESS_HEX = 40
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Display.kt", "    object FullAddress : Identifying {
+        override fun text(value: StepValue): String = fullAddress(value.peekAddress())
+    }
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Display.kt", "    class Spender(private val call: StepCall) : Identifying {
+        override fun text(value: StepValue): String = UniversalRouterSteps.spenderName(call, value.peekAddress())
+    }
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/UniversalRouterSteps.kt", "    internal fun spenderName(call: StepCall, spender: String): String =
+        if (spender == call.contract) \"" ++ routerName ++ "\" else fullAddress(spender)
 ")]
 
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
