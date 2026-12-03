@@ -108,12 +108,12 @@ private fun poolKey(currency0: String, currency1: String, fee: Long, hooks: Stri
     abiAddressWord(currency0) + abiAddressWord(currency1) + word(fee) + word(60) + abiAddressWord(hooks)
 
 /** The argument of a single-pool swap: (poolKey, zeroForOne, amount, limit, hookData), as one dynamic struct. */
-private fun singlePool(key: ByteArray, zeroForOne: Boolean, amount: BigInteger, limit: BigInteger): ByteArray =
-    word(ABI_WORD.toLong()) + key + word(if (zeroForOne) 1L else 0L) + abiWord(amount) + abiWord(limit) + word(9L * ABI_WORD) + word(0)
+private fun singlePool(key: ByteArray, zeroForOne: Boolean, amount: BigInteger, limit: BigInteger, hookData: ByteArray = ByteArray(0)): ByteArray =
+    word(ABI_WORD.toLong()) + key + word(if (zeroForOne) 1L else 0L) + abiWord(amount) + abiWord(limit) + word(9L * ABI_WORD) + bytesOf(hookData)
 
 /** One hop of a path: (intermediate, fee, tickSpacing 60, hooks, hookData), as one dynamic struct. */
-private fun hop(token: String, fee: Long, hooks: String = NO_HOOK): ByteArray =
-    abiAddressWord(token) + word(fee) + word(60) + abiAddressWord(hooks) + word(5L * ABI_WORD) + word(0)
+private fun hop(token: String, fee: Long, hooks: String = NO_HOOK, hookData: ByteArray = ByteArray(0)): ByteArray =
+    abiAddressWord(token) + word(fee) + word(60) + abiAddressWord(hooks) + word(5L * ABI_WORD) + bytesOf(hookData)
 
 /** The argument of a multi-pool swap: (currency, path, amount, limit), as one dynamic struct. */
 private fun pathSwap(currency: String, hops: List<ByteArray>, amount: BigInteger, limit: BigInteger): ByteArray =
@@ -168,6 +168,10 @@ private fun onPeriphery(input: ByteArray, periphery: V4SwapSteps.Periphery): Pai
     val step = call.ledger.nested { V4SwapSteps.describe(call.arg(0).eachByte().single(), call.items(1).single(), call, periphery) }
     return step to ShownSteps.of(call, step?.let(::CallSteps))
 }
+
+private const val TICK_SPACING_REASON =
+    "not shown. The review shows the pool's tokens, fee and any hook, but two pools that share these can have different tick spacings."
+private const val HOOK_DATA_ROW = "Hook data not shown. Only the pool's hook reads it, and a warning names the hook if the pool has one."
 
 private const val HOP_PRICE_UNREAD =
     "Command 0x10 sets a minimum price for each pool of a v4 swap, which Lensly does not show yet. Its raw input is under Details."
@@ -901,5 +905,39 @@ class V4SwapStepsTest {
         listOf(0x19, 0x1a, 0x1b).forEach { action ->
             assertNull(onPeriphery(v4Input(byteArrayOf(action.toByte()), listOf(pairParam(USDC, BigInteger.ONE))), V4SwapSteps.Periphery.AT_545A5D2A).first)
         }
+    }
+
+    /** #2305: the hook data of a pool is left unshown with no row only when it is empty and the pool has no hook; any other keeps its row. */
+    @Test
+    fun hookDataHasACautionRowUnlessItIsEmptyAndThePoolHasNoHook() {
+        val amount = BigInteger.TEN.pow(6)
+        val data = byteArrayOf(0xab.toByte())
+        fun hookRows(hooks: String, hookData: ByteArray): List<List<String>> = listOf(
+            v4Input(byteArrayOf(0x06), listOf(singlePool(poolKey(USDC, WETH, 500, hooks), true, amount, BigInteger.ZERO, hookData))),
+            v4Input(byteArrayOf(0x07), listOf(pathSwap(USDC, listOf(hop(WETH, 500, hooks, hookData)), amount, BigInteger.ZERO))),
+        ).map { input ->
+            val steps = assertNotNull(stepsOfV4(input))
+            assertTrue(steps.described, steps.unshown.toString())
+            steps.unshown.filter { it.startsWith("Hook data") }
+        }
+
+        assertEquals(listOf(emptyList(), emptyList()), hookRows(NO_HOOK, ByteArray(0)))
+        assertEquals(listOf(listOf(HOOK_DATA_ROW), listOf(HOOK_DATA_ROW)), hookRows(NO_HOOK, data))
+        assertEquals(listOf(listOf(HOOK_DATA_ROW), listOf(HOOK_DATA_ROW)), hookRows(OTHER, ByteArray(0)))
+        assertEquals(listOf(listOf(HOOK_DATA_ROW), listOf(HOOK_DATA_ROW)), hookRows(OTHER, data))
+    }
+
+    /** #2305: each hop of a path is judged by its own hook, and each pool's tick spacing has its row, which says what the review shows. */
+    @Test
+    fun aPathHasATickSpacingRowPerPoolAndAHookDataRowOnlyForItsHookedPool() {
+        val hops = listOf(hop(WETH, 500, NO_HOOK), hop(USDT, 500, OTHER))
+        val steps = assertNotNull(stepsOfV4(v4Input(byteArrayOf(0x07), listOf(pathSwap(USDC, hops, BigInteger.valueOf(1_000_000), BigInteger.ZERO)))))
+
+        assertEquals(
+            listOf("First pool tick spacing $TICK_SPACING_REASON", "Second pool tick spacing $TICK_SPACING_REASON", HOOK_DATA_ROW),
+            steps.unshown.filter { "tick spacing" in it || it.startsWith("Hook data") },
+        )
+        val single = assertNotNull(stepsOfV4(v4Input(byteArrayOf(0x06), listOf(singlePool(poolKey(USDC, WETH, 500), true, BigInteger.TEN, BigInteger.ZERO)))))
+        assertEquals(listOf("Pool tick spacing $TICK_SPACING_REASON"), single.unshown.filter { "tick spacing" in it || it.startsWith("Hook data") })
     }
 }

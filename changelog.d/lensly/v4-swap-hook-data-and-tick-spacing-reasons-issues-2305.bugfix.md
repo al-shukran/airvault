@@ -1,0 +1,1 @@
+A Uniswap v4 swap through a pool with no hook no longer shows a "Hook data not shown" caution row when the hook data is empty, and the caution rows for a pool's tick spacing and hook data now say what the review really shows.

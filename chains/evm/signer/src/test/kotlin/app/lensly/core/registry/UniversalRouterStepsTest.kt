@@ -459,8 +459,9 @@ class UniversalRouterStepsTest {
 
     @Test
     fun everyValueTheStepsLeaveUnshownHasOneCautionRow() {
-        // The permit's nonce, signature deadline and signature, then the router deadline: four. The V4 swap adds its tick spacing and hook data.
-        val fixtures = listOf(Triple(StepVectors.UR_MULTI_STEP, UR_V1_2, 4), Triple(StepVectors.UR_V2_V4, UR_V2, 6))
+        // The permit's nonce, signature deadline and signature, then the router deadline: four. The V4 swap adds its tick spacing; its pool
+        // has no hook and its hook data is empty, so the hook data has no row (#2305).
+        val fixtures = listOf(Triple(StepVectors.UR_MULTI_STEP, UR_V1_2, 4), Triple(StepVectors.UR_V2_V4, UR_V2, 5))
         fixtures.forEach { (calldata, contract, expected) ->
             val ledger = StepLedger()
             val decoded = (AbiDecoder.decode(Numeric.hexStringToByteArray(calldata), EXECUTE_PARAMS) as CallDecode.Ok).params
