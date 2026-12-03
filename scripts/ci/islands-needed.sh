@@ -5,8 +5,9 @@
 #        scripts/ci/islands-needed.sh --files      the changed file names on stdin, one per line (the self-test uses this)
 #
 # Kani runs (true) when a changed file is under islands/, the Rust islands whose decisions it proves, except Lean files (islands/lean/,
-# checked by the Lean step) and Markdown (.md) files, which cannot change a Kani verdict. It also runs when the base is empty (a push
-# with no earlier commit) or when the diff fails: any doubt runs the proof. The result is never an error.
+# checked by the Lean step) and Markdown (.md) files, which cannot change a Kani verdict. It also runs when scripts/ci/run-step.sh
+# changes, because that file defines the Kani step. It also runs when the base is empty (a push with no earlier commit) or when the
+# diff fails: any doubt runs the proof. The result is never an error.
 set -uo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -26,11 +27,11 @@ else
     exit 0
 fi
 
-kani_files=$(grep -E '^islands/' <<<"$files" | grep -v -E '^islands/lean/|\.md$' || true)
+kani_files=$(grep -E '^(islands/|scripts/ci/run-step\.sh$)' <<<"$files" | grep -v -E '^islands/lean/|\.md$' || true)
 if [ -n "$kani_files" ]; then
-    echo "islands-needed: a file under islands/ changed, so Kani runs" >&2
+    echo "islands-needed: a file under islands/ or the Kani step (scripts/ci/run-step.sh) changed, so Kani runs" >&2
     echo true
 else
-    echo "Kani skipped: only Lean or docs under islands/ changed, or none" >&2
+    echo "Kani skipped: no file under islands/ (except Lean and docs) or scripts/ci/run-step.sh changed" >&2
     echo false
 fi

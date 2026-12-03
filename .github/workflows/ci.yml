@@ -1,7 +1,7 @@
 name: ci
 
 # The blocking gate for pull requests and master: one job, `pr-ok`, the single required check. Its steps run in order, cheapest
-# first, and the job stops at the first failing step: the Gradle wrapper check, DCO, the static guards (no Gradle), Lean, Kani when islands/ changed, the secrets scan,
+# first, and the job stops at the first failing step: the Gradle wrapper check, DCO, the static guards (no Gradle), Lean, Kani when islands/ or its step script changed, the secrets scan,
 # dependency review, the dependency cache, the manifest guards, compile, the unit tests, then the fuzz seed replays. A pull request that changes no
 # Kotlin or Android build input (scripts/ci/gradle-needed.sh) skips every Gradle step, at step level: the job itself always runs.
 # One job per pull request keeps the load predictable: 15 open pull requests hold at most 15 runners, under the account's 20-job ceiling.
@@ -93,7 +93,7 @@ jobs:
         run: scripts/ci/run-step.sh static
 
       # Kani proves the islands (islands/src/): every harness except those listed in islands/kani-nightly.txt (nightly.yml runs them) and
-      # islands/kani-heavy.txt (no CI job runs them; by hand only). It runs only when a file under islands/ changed against the base (scripts/ci/islands-needed.sh). A push compares with the
+      # islands/kani-heavy.txt (no CI job runs them; by hand only). It runs only when a file under islands/, or scripts/ci/run-step.sh, changed against the base (scripts/ci/islands-needed.sh). A push compares with the
       # commit it replaces, and any doubt runs the proof.
       - name: Decide whether Kani runs
         id: kani-scope
