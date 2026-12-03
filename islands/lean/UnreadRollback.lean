@@ -19,6 +19,8 @@ before the command and cuts the log back to it. This file proves:
 - `described_steps_read_a_whole_log` (#2573): when a describer throws anywhere, a `toUint256` refusal in the middle of
   `RouterLog.append` included, the log of every call whose steps `CallSteps.describe` returns holds only whole ops; and
   `described_escapes_only_other`: only a throw no catch of the registry package matches leaves `CallSteps.describe`.
+- `commandValues_nodup` (#2573): no two commands of one router call share a command value, so `v4Debt`, which compares them by
+  identity, never reads one V4_SWAP command's debt for another.
 
 The model is the four lists of `RouterLog` that `report` passes to the island: `kinds`, `tokens`, `flags` and the bytes of
 `amounts`. The token numbering (`ids`) is not rolled back: a number given in a rolled-back command names no op left in the log,
@@ -31,7 +33,8 @@ lists (COMPILED); that a describer reaches the log only through its `StepCall` (
 and the JVM's exception semantics: a `catch (e: RuntimeException)` catches exactly the throwables whose class extends
 `RuntimeException` (`require`, `check`, `checkNotNull`, an index past the end and a failed cast all throw one), and a throwable no
 `catch` on the way matches leaves every frame it passes, so an `Error` or a checked exception thrown in a describer leaves the
-review, which `guardedDecode` turns into a refusal (section "The catches a throw passes", pinned).
+review, which `guardedDecode` turns into a refusal (section "The catches a throw passes", pinned); and that a JVM constructor call
+returns an object distinct from every object made before it.
 
 The last command of this file checks, with the shared `pinCheck` (#2328), that the Kotlin still holds each transcribed piece:
 the whole of `RouterLog`, so no other method of it can change the lists; `StepCall.nested` and `StepLedger.nested`; the only
@@ -309,6 +312,72 @@ theorem v4Debt_is_its_own_commands (stored : Option Debt) (command : Nat) :
     by_cases h : d.command = command
     · simp [Option.filter, h]
     · simp [Option.filter, h]
+
+/-! ## One command, one command value (#2573)
+
+`v4Debt` compares command values by identity, so `v4Debt_is_its_own_commands` keeps the debts of two V4_SWAP commands apart only when
+they have two command values. This section proves that no two commands of one router call share a command value. The Universal Router
+describer makes `parts = commands.eachByte()`, one `Value(...)` constructor call per byte (`StepLedger.kt`, inside the pinned `Value`
+class), and then, for command `index` of the batch (`Step.Batch.each`, a `mapIndexed`), takes its command value from
+`commandType(parts[index], mask)`: `parts[index]` itself, or the first of the two values `parts[index].split(mask)` makes, two more
+constructor calls. `stepOf` passes it on as `part`, `decode` hands it to `V4SwapSteps.describe` as `command` for 0x10, and that makes every
+`V4Parts` of the command with it. The last command of this file pins each of these lines and checks that `UniversalRouterSteps.kt` calls
+`eachByte` once and that the registry calls `V4SwapSteps.describe` and makes a `V4Parts` only there.
+
+The model numbers objects in the order they are made: the JVM makes every object with a constructor call, distinct from every object
+made before (trusted), so a later object has a larger number. `ps` are the numbers of the `eachByte` values, all distinct and made
+before the batch's counter `c`; each command either takes its own part or, after `m` other objects (the steps of earlier commands),
+makes two values by `split` and takes the first. -/
+
+/-- The command value of each command of a router call, in order: command `i` takes `ps[i]`, or, when its byte has flags (`s`), the
+first of the two values `split` makes after `m` other objects. -/
+def commandValues : List Nat → List (Bool × Nat) → Nat → List Nat
+  | p :: ps, (s, m) :: rest, c => if s then (c + m) :: commandValues ps rest (c + m + 2) else p :: commandValues ps rest (c + m)
+  | _, _, _ => []
+
+theorem commandValues_from : ∀ (ps : List Nat) (rest : List (Bool × Nat)) (c x : Nat),
+    x ∈ commandValues ps rest c → x ∈ ps ∨ c ≤ x
+  | p :: ps, (s, m) :: rest, c, x, hx => by
+    cases s with
+    | true =>
+      simp only [commandValues, ite_true, List.mem_cons] at hx
+      rcases hx with rfl | hx
+      · right; omega
+      · rcases commandValues_from ps rest _ x hx with h | h
+        · left; exact List.mem_cons_of_mem p h
+        · right; omega
+    | false =>
+      simp only [commandValues, Bool.false_eq_true, ite_false, List.mem_cons] at hx
+      rcases hx with rfl | hx
+      · left; exact List.mem_cons_self
+      · rcases commandValues_from ps rest _ x hx with h | h
+        · left; exact List.mem_cons_of_mem p h
+        · right; omega
+  | [], _, _, _, hx => by simp [commandValues] at hx
+  | _ :: _, [], _, _, hx => by simp [commandValues] at hx
+
+/-- No two commands of one router call share a command value: `v4Debt` never reads one command's debt for another. -/
+theorem commandValues_nodup : ∀ (ps : List Nat) (rest : List (Bool × Nat)) (c : Nat),
+    ps.Nodup → (∀ p ∈ ps, p < c) → (commandValues ps rest c).Nodup
+  | p :: ps, (s, m) :: rest, c, hn, hc => by
+    rw [List.nodup_cons] at hn
+    have hc' : ∀ q ∈ ps, q < c := fun q hq => hc q (List.mem_cons_of_mem p hq)
+    have hp := hc p List.mem_cons_self
+    cases s with
+    | true =>
+      simp only [commandValues, ite_true, List.nodup_cons]
+      refine ⟨fun hx => ?_, commandValues_nodup ps rest _ hn.2 (fun q hq => by have := hc' q hq; omega)⟩
+      rcases commandValues_from ps rest _ _ hx with h | h
+      · have := hc' _ h; omega
+      · omega
+    | false =>
+      simp only [commandValues, Bool.false_eq_true, ite_false, List.nodup_cons]
+      refine ⟨fun hx => ?_, commandValues_nodup ps rest _ hn.2 (fun q hq => by have := hc' q hq; omega)⟩
+      rcases commandValues_from ps rest _ _ hx with h | h
+      · exact hn.1 h
+      · omega
+  | [], _, _, _, _ => by simp [commandValues]
+  | _ :: _, [], _, _, _ => by simp [commandValues]
 
 /-! ## What a throw leaves (#2573)
 
@@ -1018,3 +1087,88 @@ unless the registry package catches only in the two catches of `CallSteps.descri
         calls := calls + nameAt (pinScan (← IO.FS.readFile f)) "CallSteps.describe"
   unless calls == 1 do
     throw <| IO.userError s!"CallSteps.describe is called {calls} times in the shipped code, not once (in EvmReview.kt's whitelisted), which lean/UnreadRollback.lean proves."
+
+/-! ## One command, one command value: the pins (#2573)
+
+The lines the section "One command, one command value" reads, from `eachByte` to the `V4Parts` that `v4Debt` compares. -/
+
+def stepKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Step.kt"
+def v4SwapStepsKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/V4SwapSteps.kt"
+def routerEffectKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/RouterEffect.kt"
+def urDescribeHead : String := "    fun describe(call: StepCall, selector: String, signature: String): Step? {"
+def urDecodeHead : String :=
+  "    private fun decode(dialect: Dialect, type: Int, part: StepValue, input: StepValue, call: StepCall): Step? = when (type) {"
+def v4DescribeHead : String := "    fun describe(command: StepValue, input: StepValue, call: StepCall, periphery: Periphery): Step? {"
+def commandTypeDecl : String := "\n".intercalate [
+  "    private fun commandType(part: StepValue, mask: Int): StepValue {",
+  "        if (part.peekWord().toInt() and mask.inv() == 0) return part",
+  "        val (type, flags) = part.split(BigInteger.valueOf(mask.toLong()))",
+  "        flags.exempt(COMMAND_FLAGS_EXEMPTION)",
+  "        return type",
+  "    }"
+] ++ "\n"
+def eachByteDecl : String := "\n".intercalate [
+  "        fun eachByte(): List<Value> =",
+  "            peekBytes().map { Value(ledger, AbiValue.Word(\"%064x\".format(it.toInt() and BYTE_MASK)), topLevel = false, decodedFrom = this) }"
+] ++ "\n"
+def splitDecl : String := "\n".intercalate [
+  "        fun split(mask: BigInteger): Pair<Value, Value> {",
+  "            val word = peekWord()",
+  "            fun part(bits: BigInteger) = Value(ledger, AbiValue.Word(\"%064x\".format(bits)), topLevel = false, decodedFrom = this)",
+  "            return part(word.and(mask)) to part(word.andNot(mask))",
+  "        }"
+] ++ "\n"
+
+/-- The positions at which `name` occurs as code in `t` as a whole word directly followed by `(`: a call or a constructor call, or a
+declaration's header. -/
+def callsAt (t : PinText) (name : String) : Nat := Id.run do
+  let pat := name.toList.toArray
+  let ident (k : Nat) : Bool := (t.chars.getD k ' ').isAlphanum || t.chars.getD k ' ' == '_'
+  let mut count := 0
+  if pat.size + 1 > t.chars.size then return 0
+  for i in [0:t.chars.size - pat.size] do
+    if (List.range pat.size).all (fun k => t.chars[i + k]! == pat[k]! && t.code[i + k]!) && (i == 0 || !ident (i - 1))
+        && t.chars[i + pat.size]! == '(' then
+      count := count + 1
+  return count
+
+def commandPins : List (String × Option String × String) := [
+  (universalRouterKt, some urDescribeHead,
+     "        val parts = commands.eachByte()\n" ++
+     "        return Step.Batch.each(inputs) { index, input ->\n" ++
+     "            val command = parts[index].peekWord().toInt()\n" ++
+     "            val type = commandType(parts[index], dialect.mask)\n" ++
+     "            val step = stepOf(dialect, command and dialect.mask, type, input, call)\n"),
+  (stepKt, none, "            fun each(values: List<StepValue>, describe: (Int, StepValue) -> Step): Batch = Batch(values.mapIndexed(describe))\n"),
+  (universalRouterKt, none, commandTypeDecl),
+  (universalRouterKt, some stepOfHead,
+     "            when (val read = try { decode(dialect, type, part, input, call) } catch (e: RuntimeException) { null }) {\n"),
+  (universalRouterKt, some urDecodeHead,
+     "        0x10 -> V4SwapSteps.describe(part, input, call, V4_PERIPHERIES.getValue(call.chainId to call.contract))\n"),
+  (v4SwapStepsKt, some v4DescribeHead,
+     "        val steps = params.mapIndexed { index, param -> action(V4Parts(command, parts[index]), param, call, periphery) ?: return null }\n"),
+  (routerEffectKt, none, "internal class V4Parts(val command: StepValue, val action: StepValue)\n"),
+  (stepLedgerKt, none, eachByteDecl),
+  (stepLedgerKt, none, splitDecl)]
+
+/-! Fails unless each pin holds; unless `UniversalRouterSteps.kt` names `eachByte` once, `commandType` twice (its declaration and its
+call) and `stepOf` twice; and unless the registry package names `V4SwapSteps.describe` once and makes a `V4Parts` once (`V4Parts(`
+twice, with the class header). -/
+#eval show IO Unit from do
+  for (file, within, snippet) in commandPins do
+    match pinCheck file within snippet (← IO.FS.readFile file) with
+    | .ok () => pure ()
+    | .error e => throw <| IO.userError s!"{e}\nwhich lean/UnreadRollback.lean proves."
+  let ur := pinScan (← IO.FS.readFile universalRouterKt)
+  for (name, expected) in [("eachByte", 1), ("commandType", 2), ("stepOf", 2)] do
+    unless nameAt ur name == expected do
+      throw <| IO.userError s!"UniversalRouterSteps.kt names `{name}` {nameAt ur name} times, not {expected}, which lean/UnreadRollback.lean proves."
+  let mut describes := 0
+  let mut parts := 0
+  for f in ← System.FilePath.walkDir registryDir do
+    if f.extension == some "kt" || f.extension == some "java" then
+      let code := pinScan (← IO.FS.readFile f)
+      describes := describes + nameAt code "V4SwapSteps.describe"
+      parts := parts + callsAt code "V4Parts"
+  unless describes == 1 && parts == 2 do
+    throw <| IO.userError s!"the registry names V4SwapSteps.describe {describes} times and V4Parts( {parts} times, not 1 and 2, which lean/UnreadRollback.lean proves."
