@@ -20,10 +20,15 @@ that choice equal to V4Router's own, for every action byte and every pinned v4-p
   "exactly", as a pool with a hook may deliver more than asked, which every commit allows.
 - `the_output_word_is_true_of_what_the_router_takes`: what an exact output's line says of its amount is true of every delivery the router
   takes, at every periphery, with no assumption on what the pool or its hook delivers (#2427, #2442).
-  `up_to_and_at_least_would_be_false_where_the_router_checks_nothing`: at 4d85e047 and 3231810e, for every amount, the router takes a
-  delivery that makes "up to" false, and one that makes "at least" false, the second even from a pool with no hook.
-  `more_or_less_is_said_exactly_where_both_are_taken`, `at_least_is_said_exactly_where_the_router_ensures_it` and
-  `exactly_is_never_said_and_would_be_false`: each of these words is said exactly where it is true, and "exactly" nowhere.
+  `up_to_and_at_least_would_be_false_where_the_router_checks_nothing`: at 4d85e047 and 3231810e, for every amount `asked` with `0 < asked`
+  and `asked + 1 < 2 ^ 127`, the router takes a delivery that makes "up to" false, and one that makes "at least" false, the second even from
+  a pool with no hook. An amount of 0 is left out, as v4-core's swap reverts on a zero amount (`SwapAmountCannotBeZero`,
+  `src/PoolManager.sol:192` at b619b6718e), and from 2 ^ 127 - 1 on no int128 delivery is above the amount, so "up to" is not refuted there.
+  `more_or_less_is_said_exactly_where_both_are_taken`: "may deliver more or less" is said exactly where, for every amount with the same
+  bounds, the router takes both a larger delivery (from a pool with a hook) and a smaller one (from a pool with no hook).
+  `at_least_is_said_exactly_where_the_router_ensures_it`, for every amount, says "at least" exactly where the router takes no smaller
+  delivery, and `exactly_is_never_said_and_would_be_false`: "exactly" is never said, since for every amount with `asked + 1 < 2 ^ 127`
+  the router takes a delivery other than the amount.
 - `the_describer_pairs_each_action_with_the_routers_params`: for every periphery and every V4_SWAP input, `describe` decodes it with the
   router's layout `(bytes actions, bytes[] params)`, reads `actions` and `params` from the router's positions, and reads exactly the
   router's run: action byte i with params i, for each i in order, when the router runs at most `maxActions` (16) actions. When the router
@@ -31,17 +36,24 @@ that choice equal to V4Router's own, for every action byte and every pinned v4-p
   more actions, or the input does not decode, the describer reads nothing (null, shown as raw input): `action` finds no arm in `ACTIONS`
   for such a byte, and one null action makes `describe` null (#2449). The pairing holds for lists of any length (`pairUp_pairs_by_index`,
   by induction), not by enumeration, and the nine bytes are the same on both sides for every number (`reads_exactly_what_the_router_runs`).
+  The pairs it covers are those `describe` hands to `action`: `Outer.run` takes each params value as decoded, and a params value that does
+  not decode fails closed through the pinned guard `param.arguments(...) ?: return null` in `action` (`actionBlock`), which makes `describe`
+  null, shown as raw input, outside this theorem.
   `the_describer_reads_no_action_the_router_does_not_run`: every action the describer reads is one the router runs; the `example`s after it
-  show 0x00 and 0x0a, alone or after a swap, read as nothing, and 0x06 and 0x10 read.
-- `a_settle_of_the_whole_debt_spends_no_more_than_the_router_can_pay` (#2457, #2458): `StepCall` keeps the router's debt in each currency
-  of a V4_SWAP command (`V4Debt`: what the exact inputs and takes of an amount owe, less the stated amounts of exact outputs, or an
+  show 0x00 and 0x0a, alone or after a swap, read as nothing, and 0x06 and 0x10 read, with stand-in params that the model takes as decoded.
+- `a_settle_of_the_whole_debt_spends_no_more_than_the_router_can_pay` (#2457, #2458) and `a_settle_of_the_whole_debt_pays_no_more_than_recorded`
+  (#2555): `StepCall` keeps the router's debt in each currency of a V4_SWAP command (`V4Debt`: what the exact inputs and takes of an
+  amount owe, less the least the router takes of each exact output, its stated amount at 545a5d2a and `leastDelivery` elsewhere, or an
   unknown part once an action moves an amount not stated), and a settle of the whole debt the router pays spends up to it (`SPEND_UP_TO`).
   For every periphery, every list of actions and every maximum, whenever some run of the actions lets the settle go through, some run
   lets it go through paying at least that amount, so the ledger never reads as one that only may stay a part that every run leaves in the
-  router. Each pool may take any part of an exact input and deliver any amount `accepts` takes, independently of the others, as Lensly
-  knows neither the pools' state nor their hooks. The last `#eval` pins to the Kotlin the ops `StepCall.apply` appends in the V4Swap,
+  router; and every such run pays at most that amount, so what the ledger shows as surely held is. Each pool may take any part of an
+  exact input and deliver any amount `accepts` takes, independently of the others, as Lensly knows neither the pools' state nor their
+  hooks. The last `#eval` pins to the Kotlin the ops `StepCall.apply` appends in the V4Swap,
   V4Settle, V4SettleAll, V4Take and V4TakePortion branches, in `v4TakeAll` and in `payDebt`, and the debt state of `v4Debt`, `V4Debt` and
-  `paidOut`; the island proves what each op does to the amounts (POST-5 and POST-6).
+  `paidOut`; the V4Settle, V4SettleAll and V4Take branches are pinned whole, from each head through `effect.line(this)`, so every line that
+  picks their currency, amount, recipient or maximum is pinned too, and the `transcribed` list pins the `payerIsUser` getter of `V4Settle`
+  whole. The island proves what each op does to the amounts (POST-5 and POST-6).
 
 `spec` is a model of V4Router at Uniswap/v4-periphery 4d85e047e321d0c02134fec9044879c0cd00ea7d (Universal Router V2), 3231810e39b8c4d569b9d66907fa4ef8cd2cec22
 (2.1.1) and 545a5d2a87228167edde48f3b9eda122d1e3c4d6 (2.1.2): the action ids
@@ -843,31 +855,40 @@ def reach (d : Periphery) : List DebtAct → Int → Prop
   | [], δ => δ = 0
   | a :: as, δ => ∃ m r, a.moves d m ∧ reach d as r ∧ δ = m + r
 
-/-- What `V4Debt` keeps of the actions: `owed`, the sum of the exact inputs' amounts and the takes, and `credit`, the sum of the exact
-outputs' amounts, or none once an action moves an amount not stated. Neither depends on the order of the actions. -/
-def track : List DebtAct → Nat × Option Nat
+/-- A delivery is an amount of a BalanceDelta, an int128: the least the router may take for an exact output it does not check is
+`-2 ^ deliveryBits`, which a hook may deliver (`accepts`). `StepCall.kt` holds it as `V4_LEAST_DELIVERY`, rendered from this number and
+pinned (#2555). -/
+def deliveryBits : Nat := 127
+
+def leastDelivery : Int := -2 ^ deliveryBits
+
+/-- What `V4Debt` keeps of the actions at periphery `d`: `owed`, the sum of the exact inputs' amounts and the takes, and `credit`, the sum
+of the least the router takes of each exact output, or none once an action moves an amount not stated. The least is the stated amount
+where the router reverts on less (`outputFillsAt`, `RouterEffect.V4Swap.fills`), and `leastDelivery` elsewhere (#2555). Neither depends
+on the order of the actions. -/
+def track (d : Periphery) : List DebtAct → Nat × Option Int
   | [] => (0, some 0)
   | a :: as =>
-    match a, track as with
+    match a, track d as with
     | .owe x, (owed, credit) => (owed + x, credit)
     | .take y, (owed, credit) => (owed + y, credit)
-    | .credit y, (owed, credit) => (owed, credit.map (· + y))
+    | .credit y, (owed, credit) => (owed, credit.map (· + if outputFillsAt d then (y : Int) else leastDelivery))
     | .unstated, (owed, _) => (owed, none)
 
 /-- A settle of the whole debt (SETTLE_ALL, whose maximum `m` it reverts above, or a SETTLE of 0, with none) goes through on a delta `δ`
 only when the router owes (`DeltaResolver.sol` `_getFullDebt` reverts on a credit) and no more than `m`, and it pays `-δ`. -/
 def settles (m : Option Nat) (δ : Int) : Prop := δ ≤ 0 ∧ ∀ k, m = some k → -δ ≤ k
 
-/-- The amount `payDebt` spends up to when every credit is stated: what is owed less the credit, and no more than `m`. -/
-def recorded (m : Option Nat) (owed credit : Nat) : Nat := match m with
-  | some k => min k (owed - credit)
-  | none => owed - credit
+/-- The amount `payDebt` spends up to when every credit is stated: what is owed less the credit, at least 0, and no more than `m`. -/
+def recorded (m : Option Nat) (owed : Nat) (credit : Int) : Nat := match m with
+  | some k => min k ((owed : Int) - credit).toNat
+  | none => ((owed : Int) - credit).toNat
 
 /-- The least and the greatest move of an action whose amount is stated. -/
 def DebtAct.lo (d : Periphery) : DebtAct → Int
   | .owe x => -(x : Int)
   | .take y => -(y : Int)
-  | .credit y => if outputFillsAt d then (y : Int) else -2 ^ 127
+  | .credit y => if outputFillsAt d then (y : Int) else leastDelivery
   | .unstated => 0
 
 def DebtAct.hi : DebtAct → Int
@@ -892,15 +913,16 @@ theorem DebtAct.moves_iff (d : Periphery) (a : DebtAct) (h : a.stated = true) (�
   cases a with
   | owe x => simp only [DebtAct.moves, DebtAct.lo, DebtAct.hi]
   | take y => simp only [DebtAct.moves, DebtAct.lo, DebtAct.hi]; omega
-  | credit y => cases d <;> simp [DebtAct.moves, DebtAct.lo, DebtAct.hi, accepts, outputFillsAt] <;> omega
+  | credit y => cases d <;> simp [DebtAct.moves, DebtAct.lo, DebtAct.hi, accepts, outputFillsAt, leastDelivery, deliveryBits] <;> omega
   | unstated => simp [DebtAct.stated] at h
 
 /-- When `V4Debt` keeps a stated credit, every action since the last settle stated its amount. -/
-theorem track_stated (acts : List DebtAct) (owed c : Nat) (ht : track acts = (owed, some c)) : ∀ a ∈ acts, a.stated = true := by
+theorem track_stated (d : Periphery) (acts : List DebtAct) (owed : Nat) (c : Int) (ht : track d acts = (owed, some c)) :
+    ∀ a ∈ acts, a.stated = true := by
   induction acts generalizing owed c with
   | nil => simp
   | cons a as ih =>
-    rcases hs : track as with ⟨o, cr⟩
+    rcases hs : track d as with ⟨o, cr⟩
     cases a <;> cases cr <;> simp_all [track, DebtAct.stated]
 
 theorem sumLo_le_sumHi (d : Periphery) (acts : List DebtAct) (h : ∀ a ∈ acts, a.lo d ≤ a.hi) : sumLo d acts ≤ sumHi acts := by
@@ -932,13 +954,14 @@ theorem reach_iff (d : Periphery) (acts : List DebtAct) (hs : ∀ a ∈ acts, a.
       · exact ⟨a.lo d, δ - a.lo d, (ha _).2 ⟨by omega, by omega⟩, (ih' _).2 ⟨n, by omega, by omega⟩, by omega⟩
       · exact ⟨δ - sumHi as, sumHi as, (ha _).2 ⟨by omega, by omega⟩, (ih' _).2 ⟨n, by omega, by omega⟩, by omega⟩
 
-/-- The least delta the actions may leave is no more than the stated credit less what is owed. -/
-theorem sumLo_le_credit_less_owed (d : Periphery) (acts : List DebtAct) (owed c : Nat) (ht : track acts = (owed, some c)) :
-    sumLo d acts ≤ (c : Int) - owed := by
+/-- The least delta the actions may leave is exactly the credit `V4Debt` keeps less what is owed: each credit is the least the router takes
+of its exact output (#2555). -/
+theorem sumLo_eq_credit_less_owed (d : Periphery) (acts : List DebtAct) (owed : Nat) (c : Int) (ht : track d acts = (owed, some c)) :
+    sumLo d acts = c - owed := by
   induction acts generalizing owed c with
   | nil => simp_all [track, sumLo]; omega
   | cons a as ih =>
-    rcases hs : track as with ⟨o, cr⟩
+    rcases hs : track d as with ⟨o, cr⟩
     cases cr with
     | none => cases a <;> simp_all [track]
     | some c' =>
@@ -947,30 +970,45 @@ theorem sumLo_le_credit_less_owed (d : Periphery) (acts : List DebtAct) (owed c 
       | owe x => simp_all [track, sumLo, DebtAct.lo]; omega
       | take y => simp_all [track, sumLo, DebtAct.lo]; omega
       | credit y =>
-        simp_all [track, sumLo, DebtAct.lo]
-        split <;> omega
+        simp only [track, hs, Option.map_some, Prod.mk.injEq, Option.some.injEq] at ht
+        obtain ⟨rfl, rfl⟩ := ht
+        simp only [sumLo, DebtAct.lo, this]
+        omega
       | unstated => simp_all [track]
+
+/-- No false leftover (#2555): when every credit since the last settle of the whole debt is stated, every run of the actions that lets
+the settle go through pays no more than `recorded`, the amount `payDebt` spends up to (`SPEND_UP_TO`). The island reads that op as "the
+router pays at most this much", so what it then shows as surely held is surely held. For any periphery, any actions and any maximum; at
+4d85e047 and 3231810e this needs each unchecked exact output counted at `leastDelivery`, as a pool may deliver less than it states. -/
+theorem a_settle_of_the_whole_debt_pays_no_more_than_recorded (d : Periphery) (acts : List DebtAct) (m : Option Nat) (owed : Nat) (c : Int)
+    (ht : track d acts = (owed, some c)) (δ : Int) (hr : reach d acts δ) (hs : settles m δ) : -δ ≤ (recorded m owed c : Int) := by
+  have ⟨_, l, _⟩ := (reach_iff d acts (track_stated d acts owed c ht) δ).1 hr
+  have lo := sumLo_eq_credit_less_owed d acts owed c ht
+  cases m <;> simp_all [recorded, settles] <;> omega
 
 /-- No missed leftover (#2457, #2458): when every credit since the last settle of the whole debt is stated, the amount a settle of the
 whole debt spends up to (`recorded`, `SPEND_UP_TO`) is never more than the router can pay. Whenever some run of the actions lets the settle
 go through, some run lets it go through paying at least that amount. So the ledger, which counts what may stay from that amount on, never
 reads a part as one that only may stay when every run leaves it in the router. For any periphery, any actions and any maximum. -/
 theorem a_settle_of_the_whole_debt_spends_no_more_than_the_router_can_pay (d : Periphery) (acts : List DebtAct) (m : Option Nat)
-    (owed c : Nat) (ht : track acts = (owed, some c)) (runs : ∃ δ, reach d acts δ ∧ settles m δ) :
+    (owed : Nat) (c : Int) (ht : track d acts = (owed, some c)) (runs : ∃ δ, reach d acts δ ∧ settles m δ) :
     ∃ δ, reach d acts δ ∧ settles m δ ∧ (recorded m owed c : Int) ≤ -δ := by
   obtain ⟨δ', hr, hs⟩ := runs
-  have hst := track_stated acts owed c ht
+  have hst := track_stated d acts owed c ht
   have ⟨n, l, u⟩ := (reach_iff d acts hst δ').1 hr
-  have lo := sumLo_le_credit_less_owed d acts owed c ht
+  have lo := sumLo_eq_credit_less_owed d acts owed c ht
   by_cases big : (recorded m owed c : Int) ≤ -δ'
   · exact ⟨δ', hr, hs, big⟩
   · refine ⟨-(recorded m owed c : Int), (reach_iff d acts hst _).2 ⟨n, ?_, ?_⟩, ⟨?_, ?_⟩, by omega⟩
     all_goals cases m <;> simp_all [recorded, settles] <;> omega
 
-/-- #2458: 1 ETH sent, an exact output of 5 ETH, an exact input of 6 ETH and a SETTLE_ALL of at most 6 owe 1 ETH, which the settle spends up
-to. #2457: an exact input of 100 USDC paid by the router, settled with 0, spends up to 100. -/
-example : recorded (some 6) (track [.credit 5, .owe 6]).1 5 = 1 := rfl
-example : recorded none (track [.owe 100]).1 0 = 100 := rfl
+/-- #2458: an exact output of 5 ETH, an exact input of 6 ETH and a SETTLE_ALL of at most 6 owe 1 ETH at 545a5d2a, which the settle spends
+up to. At 4d85e047 and 3231810e the exact output may deliver nothing, so the settle spends up to its maximum, 6 (#2555). #2457: an exact
+input of 100 USDC paid by the router, settled with 0, spends up to 100. -/
+example : track .at545a5d2a [.credit 5, .owe 6] = (6, some 5) ∧ recorded (some 6) 6 5 = 1 := by decide
+example : ∀ d, outputFillsAt d = false → recorded (some 6) (track d [.credit 5, .owe 6]).1 ((track d [.credit 5, .owe 6]).2.getD 0) = 6 := by
+  intro d h; cases d <;> simp_all [track, recorded, outputFillsAt, leastDelivery, deliveryBits]
+example : recorded none (track .at4d85e047 [.owe 100]).1 0 = 100 := by decide
 
 -- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
 
@@ -1394,6 +1432,10 @@ def describeBlock : String := "\n".intercalate [
 /-- The text `V4SettleAll.line` in RouterEffect.kt shows before the maximum of a SETTLE_ALL that states one. -/
 def settleAllMaxText : String := "                text(\" (at most \")\n"
 
+/-- The `payerIsUser` getter of `V4Settle` (RouterEffect.kt), whole: its native check makes a native settle come from the router. -/
+def payerIsUserGetter : String :=
+  "        val payerIsUser: Boolean get() = currency.peekAddress() != NATIVE_COIN && payer.peekBool()\n"
+
 /-- Each file, and the Kotlin rendered from the model that it must contain exactly once outside comments, whole (`pinCheck`). -/
 def transcribed : List (String × String) :=
   [(kt, maxActionsLine), (kt, inputLine), (kt, describeBlock), (kt, peripheryBlock), (kt, actionClassBlock)] ++ constLines.map (kt, ·) ++
@@ -1401,7 +1443,8 @@ def transcribed : List (String × String) :=
    (kt, takeLine), (kt, takeAllBlock), (kt, takePortionBlock),
    (effects, effectHeader v4Swap), (effects, effectHeader v4Settle), (effects, effectHeader v4SettleAll), (effects, effectHeader v4Take),
    (effects, effectHeader v4TakePortion), (effects, onePoolHeader), (effects, pathHeader), (effects, v4HopHeader),
-   (effects, v4PartsHeader), (effects, amountBranches), (effects, settleAllMaxText), (ledger, noHopPriceHolds), (ledger, noHookDataHolds)]
+   (effects, v4PartsHeader), (effects, amountBranches), (effects, settleAllMaxText), (effects, payerIsUserGetter),
+   (ledger, noHopPriceHolds), (ledger, noHookDataHolds)]
 
 /- Fails the check unless each Kotlin block rendered from the model above occurs exactly once outside comments, whole, as `pinCheck`
 requires. A change to any of it must change the model here, and then the theorem must still go through. -/
@@ -1426,7 +1469,7 @@ def v4SwapOps : String := "\n".intercalate [
   "            val out = paidOut(effect.pools)",
   "            out.forEachIndexed { index, currency ->",
   "                val debt = v4Debt(effect.parts, currency.peekAddress())",
-  "                debt.credit = if (index == out.lastIndex && !effect.exactIn && amount.signum() != 0) debt.credit?.plus(amount) else null",
+  "                debt.credit = if (index == out.lastIndex && !effect.exactIn && amount.signum() != 0) debt.credit?.plus(if (effect.fills) amount else V4_LEAST_DELIVERY) else null",
   "            }"]
 
 /-- A SETTLE (DeltaResolver.sol `_settle`): of zero, the whole debt (`payDebt`), from the router unless the user pays, for every currency
@@ -1455,8 +1498,13 @@ def v4TakePortionOp : String :=
 def v4TakeAllOp : String :=
   "        v4Debt(parts, currency.peekAddress()).credit = null"
 
+/-- `V4_LEAST_DELIVERY`, the credit of an exact output the router does not check: `leastDelivery`, rendered from `deliveryBits`. -/
+def leastDeliveryOp : String :=
+  s!"private val V4_LEAST_DELIVERY: BigInteger = BigInteger.ONE.shiftLeft({deliveryBits}).negate()"
+
 /-- A settle of the whole debt: with every amount stated (`track` gives `some`), it spends up to `recorded`, which
-`a_settle_of_the_whole_debt_spends_no_more_than_the_router_can_pay` proves no more than the router can pay; otherwise some unknown part.
+`a_settle_of_the_whole_debt_pays_no_more_than_recorded` proves no less than any run pays, and
+`a_settle_of_the_whole_debt_spends_no_more_than_the_router_can_pay` no more than some run pays; otherwise some unknown part.
 It leaves no delta, so the debt starts again from none. -/
 def payDebtOps : String := "\n".intercalate [
   "        val most = debt.credit?.let { (debt.owed - it).max(BigInteger.ZERO) }?.let { maximum?.min(it) ?: it }",
@@ -1479,6 +1527,36 @@ def paidOutOps : String := "\n".intercalate [
   "        is V4Pools.OnePool -> listOf(pools.tokenOut)",
   "        is V4Pools.Path -> pools.tokens.drop(1)"]
 
+/-- The V4Settle branch, whole, from its head through `effect.line(this)`: the lines that choose its currency and amount are pinned too. -/
+def v4SettleBranch : String := "\n".intercalate [
+  "is RouterEffect.V4Settle -> {",
+  "            val currency = effect.currency.peekAddress()",
+  "            val amount = effect.amount.peekWord()",
+  "            val debt = v4Debt(effect.parts, currency)",
+  "            if (amount.signum() == 0) {",
+  "                payDebt(currency, debt, maximum = null, fromRouter = !effect.payerIsUser)",
+  "            } else {",
+  "                if (!effect.payerIsUser) spendOrEmpty(currency, amount)",
+  "                debt.credit = null",
+  "            }",
+  "            effect.line(this)\n"]
+
+/-- The V4SettleAll branch, whole, from its head through `effect.line(this)`: the line that chooses its currency is pinned too. -/
+def v4SettleAllBranch : String := "\n".intercalate [
+  "is RouterEffect.V4SettleAll -> {",
+  "            val currency = effect.currency.peekAddress()",
+  "            payDebt(currency, v4Debt(effect.parts, currency), effect.maximum.peekWord(), fromRouter = currency == NATIVE_COIN)",
+  "            effect.line(this)\n"]
+
+/-- The V4Take branch, whole, from its head through `effect.line(this)`: the lines that choose its amount and debt key are pinned too. -/
+def v4TakeBranch : String := "\n".intercalate [
+  "is RouterEffect.V4Take -> {",
+  "            val amount = effect.amount.peekWord()",
+  "            val debt = v4Debt(effect.parts, effect.currency.peekAddress())",
+  "            if (amount.signum() != 0) debt.owed += amount else debt.credit = null",
+  "            keepInRouter(effect.currency.peekAddress(), effect.recipient.peekAddress())",
+  "            effect.line(this)\n"]
+
 /- Fails unless each snippet above occurs once outside comments, inside the declaration it names (`pinCheck`), so a change to any of
 these ops fails this file. -/
 #eval show IO Unit from do
@@ -1488,7 +1566,12 @@ these ops fails this file. -/
       ("private fun payDebt(currency: String, debt: V4Debt, maximum: BigInteger?, fromRouter: Boolean) {", payDebtOps),
       ("private fun v4Debt(parts: V4Parts, currency: String): V4Debt =", v4DebtOfOp),
       ("private class V4Debt(val command: StepValue) {", v4DebtFields),
-      ("private fun paidOut(pools: V4Pools): List<StepValue> = when (pools) {", paidOutOps)] do
+      ("private fun paidOut(pools: V4Pools): List<StepValue> = when (pools) {", paidOutOps),
+      ("is RouterEffect.V4Settle -> {", v4SettleBranch), ("is RouterEffect.V4SettleAll -> {", v4SettleAllBranch),
+      ("is RouterEffect.V4Take -> {", v4TakeBranch)] do
     match pinCheck stepCallKt (some head) snippet (← IO.FS.readFile stepCallKt) with
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/V4SwapSteps.lean proves."
+  match pinCheck stepCallKt none leastDeliveryOp (← IO.FS.readFile stepCallKt) with
+  | .ok () => pure ()
+  | .error e => throw <| IO.userError s!"{e}\nwhich lean/V4SwapSteps.lean proves."

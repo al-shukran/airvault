@@ -2,6 +2,7 @@ package app.airvault.chains.evm.signer
 
 import app.airvault.abi.AbiDecoder
 import app.airvault.abi.DecodedParam
+import app.airvault.core.islands.BatchSum
 import app.airvault.core.islands.Islands
 import app.lensly.core.registry.toUint256
 import app.lensly.core.registry.toUint256Words
@@ -33,7 +34,7 @@ class CheckedBatch private constructor(val batch: Multicall, val shape: Multical
 
 /**
  * A checked batch with the value it receives. When its calls name their own values (aggregate3Value), those values sum exactly to [value]:
- * the island's exact sum `router::sums_to` (`Islands.routerSumsTo`, FS-660 property 3) decides it, so a sum that wraps past 256 bits does
+ * the island's exact sum `router::sums_to` (`Islands.routerBatchSum`, FS-660 property 3) decides it, so a sum that wraps past 256 bits does
  * not match. Only [of] makes one, so no batch is reviewed without that sum (COMPILED).
  */
 class FundedBatch private constructor(val checked: CheckedBatch, val value: BigInteger) {
@@ -42,7 +43,10 @@ class FundedBatch private constructor(val checked: CheckedBatch, val value: BigI
         fun of(checked: CheckedBatch, value: BigInteger): FundedBatch? {
             if (checked.shape.hasValue) {
                 val values = checked.batch.calls.map { it.value ?: BigInteger.ZERO }
-                if (!Islands.routerSumsTo(values.toUint256Words(), value.toUint256())) return null
+                when (Islands.routerBatchSum(values.toUint256Words(), value.toUint256())) {
+                    BatchSum.Equal -> Unit
+                    BatchSum.NotEqual -> return null
+                }
             }
             return FundedBatch(checked, value)
         }
