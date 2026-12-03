@@ -1214,15 +1214,58 @@ mod proofs {
         assert_eq!(bits & MAY_STAY != 0, only_may_leave(outcome));
     }
 
+    /// What a ledger holds for `token`: the entry of the first slot that holds it, found by a search of its own, so that the proof shares no
+    /// code with `held`.
+    fn first_held(table: &Table, token: u32) -> Option<Held> {
+        let mut found = None;
+        for index in (0..SLOTS).rev() {
+            if let Some(entry) = table.entries[index] {
+                if entry.token == token {
+                    found = Some(entry.held);
+                }
+            }
+        }
+        found
+    }
+
+    /// The other four bits of a report, on `report_of` (FS-660 POST-6): for an outcome that is a ledger in any state (a token in more than
+    /// one slot or not, the overflow flag set or not) or a refusal, any query token and any query amount, PRESENT is set exactly when the
+    /// ledger has an entry for the query token; KNOWN_AT_LEAST exactly when that entry shows a known amount (a known amount, or the surely
+    /// held part of a known amount with a part that may stay) at least the query amount; OVERFLOW exactly when the ledger's overflow flag
+    /// is set; MALFORMED exactly when the log was refused; and no bit but the six defined ones is ever set. The comparison is `borrows`,
+    /// the model `amount_arithmetic_is_exact` checks `at_least` against.
+    #[kani::proof]
+    #[kani::unwind(50)]
+    fn report_of_sets_each_bit_by_its_rule() {
+        let outcome = if kani::any() { Some(any_ledger()) } else { None };
+        let query_token: u32 = kani::any();
+        let query_amount = any_amount();
+        let bits = report_of(outcome, query_token, query_amount);
+        let entry = outcome.and_then(|table| first_held(&table, query_token));
+        let known_at_least = match entry {
+            Some(Held::Known(known) | Held::AtLeast(known)) => !borrows(known, query_amount),
+            _ => false,
+        };
+        assert_eq!(bits & PRESENT != 0, entry.is_some());
+        assert_eq!(bits & KNOWN_AT_LEAST != 0, known_at_least);
+        assert_eq!(bits & OVERFLOW != 0, outcome.is_some_and(|table| table.overflow));
+        assert_eq!(bits & MALFORMED != 0, outcome.is_none());
+        assert_eq!(bits & !(PRESENT | KNOWN_AT_LEAST | LEFTOVER | OVERFLOW | MALFORMED | MAY_STAY), 0);
+    }
+
     /// What the stand-in for `replay` saw and gave, for `report_sets_leftover_exactly_for_a_surely_held_entry`: the number of calls, the
     /// native coin and the log it was passed (address and length), whether its outcome surely leaves something (a surely held entry or a
-    /// refusal), and whether it only may.
+    /// refusal), whether it only may, and the report of its outcome for the query the proof stores in `REPLAY_QUERY_TOKEN` and
+    /// `REPLAY_QUERY_AMOUNT`.
     static REPLAY_CALLS: AtomicUsize = AtomicUsize::new(0);
     static REPLAY_NATIVE: AtomicU32 = AtomicU32::new(0);
     static REPLAY_OPS: AtomicUsize = AtomicUsize::new(0);
     static REPLAY_LEN: AtomicUsize = AtomicUsize::new(0);
     static REPLAY_LEFTOVER: AtomicBool = AtomicBool::new(false);
     static REPLAY_MAY_STAY: AtomicBool = AtomicBool::new(false);
+    static REPLAY_QUERY_TOKEN: AtomicU32 = AtomicU32::new(0);
+    static REPLAY_QUERY_AMOUNT: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+    static REPLAY_BITS: AtomicU32 = AtomicU32::new(0);
 
     /// Stands in for `replay`: any outcome a replay can have, a ledger in any state or a refusal, recorded with the arguments it was passed.
     fn any_replay(native: u32, ops: &[Op]) -> Option<Table> {
@@ -1233,20 +1276,28 @@ mod proofs {
         REPLAY_LEN.store(ops.len(), Ordering::Relaxed);
         REPLAY_LEFTOVER.store(surely_leaves(outcome), Ordering::Relaxed);
         REPLAY_MAY_STAY.store(only_may_leave(outcome), Ordering::Relaxed);
+        let query_token = REPLAY_QUERY_TOKEN.load(Ordering::Relaxed);
+        REPLAY_BITS.store(report_of(outcome, query_token, load_amount(&REPLAY_QUERY_AMOUNT)), Ordering::Relaxed);
         outcome
     }
 
     /// LEFTOVER and MAY_STAY for the shipped `report`, for every log of any length (FS-660 POST-6): `report` replays the log it is given,
     /// once, with the native coin it is given, sets LEFTOVER exactly when the outcome has a surely held entry or is a refusal, and MAY_STAY
-    /// exactly when it has an entry and none is surely held. `replay` is replaced by any outcome it can have, so the proof holds whatever
-    /// the replay gives.
+    /// exactly when it has an entry and none is surely held. Every bit is the bit `report_of` gives for that outcome and the query, so
+    /// `report_of_sets_each_bit_by_its_rule` holds for `report` too. `replay` is replaced by any outcome it can have, so the proof holds
+    /// whatever the replay gives.
     #[kani::proof]
     #[kani::stub(replay, any_replay)]
     #[kani::unwind(50)]
     fn report_sets_leftover_exactly_for_a_surely_held_entry() {
         let ops: &[Op] = any_jni_list();
         let native: u32 = kani::any();
-        let bits = report(native, ops, kani::any(), any_amount());
+        let query_token: u32 = kani::any();
+        let query_amount = any_amount();
+        REPLAY_QUERY_TOKEN.store(query_token, Ordering::Relaxed);
+        store_amount(&REPLAY_QUERY_AMOUNT, query_amount);
+        let bits = report(native, ops, query_token, query_amount);
+        assert_eq!(bits, REPLAY_BITS.load(Ordering::Relaxed));
         assert_eq!(REPLAY_CALLS.load(Ordering::Relaxed), 1);
         assert_eq!(REPLAY_NATIVE.load(Ordering::Relaxed), native);
         assert_eq!(REPLAY_OPS.load(Ordering::Relaxed), ops.as_ptr() as usize);
@@ -1256,8 +1307,9 @@ mod proofs {
     }
 
     /// A ninth distinct token that needs a free slot (here a KEEP_UNKNOWN on a full ledger) sets OVERFLOW and is not stored, and a sum
-    /// above 320 bits is refused the same way. A report has only the six
-    /// defined bits, and a log with an unknown op code, or a PAY_PORTION above the whole, is malformed.
+    /// above 320 bits is refused the same way. A report has only the six defined bits, and a log with an unknown op code, a WRAP_ETH that
+    /// names the native coin, or a PAY_PORTION above the whole, is malformed. `apply` refuses such a WRAP_ETH on a ledger in any state
+    /// and changes nothing.
     #[kani::proof]
     #[kani::stub(portion_of, portion_of_as_proved)]
     #[kani::unwind(50)]
@@ -1289,9 +1341,18 @@ mod proofs {
         ];
         let bits = report(native, &ops, token, any_uint256());
         assert_eq!(bits & !(PRESENT | KNOWN_AT_LEAST | LEFTOVER | OVERFLOW | MALFORMED | MAY_STAY), 0);
-        if !(KEEP..=PAY_PORTION).contains(&kind) || (kind == PAY_PORTION && !Amount([PORTION_WHOLE, 0, 0, 0, 0]).at_least(ops[0].amount)) {
+        if !(KEEP..=PAY_PORTION).contains(&kind)
+            || (kind == WRAP_ETH && token == native)
+            || (kind == PAY_PORTION && !Amount([PORTION_WHOLE, 0, 0, 0, 0]).at_least(ops[0].amount))
+        {
             assert_eq!(bits, MALFORMED | LEFTOVER);
         }
+
+        let pre = any_ledger();
+        let mut post = pre;
+        assert!(!post.apply(native, &Op { kind: WRAP_ETH, token: native, flag: kani::any(), amount: any_uint256() }));
+        assert_eq!(post.entries, pre.entries);
+        assert_eq!(post.overflow, pre.overflow);
     }
 
     /// sums_to is exactly the rule, fold included, on lists of up to four amounts: the exact sum is the total, and a sum above 320 bits is

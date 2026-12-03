@@ -1742,7 +1742,8 @@ class EvmReviewTest {
     }
 
     @Test
-    fun aV4SwapInARouterCallShowsSixCautionRowsInSignedOrder() {
+    fun aV4SwapInARouterCallShowsFiveCautionRowsInSignedOrder() {
+        // The swap's pool has no hook and its hook data is empty, so the hook data has no row (#2305).
         val review = reviewOf(txParsed(UR_V2_TX, Numeric.hexStringToByteArray(StepVectors.UR_V2_V4)), builder(REGISTRY.withWhitelist(listOf(urEntry()))))
 
         assertEquals(
@@ -1750,8 +1751,8 @@ class EvmReviewTest {
                 "Permit nonce not shown. Permit2 checks it against its stored nonce.",
                 "Permit signature deadline not shown. Permit2 checks it when the permit is used.",
                 "Permit signature not shown. Permit2 checks it against the permit.",
-                "Pool tick spacing not shown. The pool is named by its tokens and fee.",
-                "Hook data not shown. The hook is named by its address.",
+                "Pool tick spacing not shown. The review shows the pool's tokens, fee and any hook, but two pools that share these can have " +
+                    "different tick spacings.",
                 "Router deadline not shown. The router checks it before it runs the commands.",
             ),
             unshownRowsOf(review),

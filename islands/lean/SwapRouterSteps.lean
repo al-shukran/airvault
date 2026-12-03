@@ -29,6 +29,9 @@ selector:
   names the zero address or a hop from a token to itself, whose pool cannot exist; an amount of 2^255 or more; an exact output of 0
   or with a maximum input of 0; or an exact input with a minimum output of 2^255 or more, which no pool pays out. An exact input of 0
   swaps the router's balance, so it is read.
+- `the_sent_coin_is_kept_once` and `nothing_is_kept_when_nothing_is_sent` (#2536): the native coin a router call sends is kept by one KEEP
+  op, however many times `keepSent` runs, and by no op when it sends none; the model is pinned to `StepCall.keepSent`, its `sentKept`
+  declaration, `StepCall.inner` (which sends no coin) and the two statements of `SwapRouterSteps.describe` that call it.
 
 `spec` is a model of the router, written from its source at the commits FS-660 pins: Uniswap/swap-router-contracts v1.3.0
 c696aada49b33c8e764e6f0bd0a0a56bd8aa455f (`contracts/interfaces/IV3SwapRouter.sol`, `contracts/V3SwapRouter.sol`,
@@ -1825,6 +1828,99 @@ def zeroGuardPieces : List (String × Option String × String) :=
 /- Fails unless each piece above occurs once outside comments, inside the declaration it names (`pinCheck`). -/
 #eval show IO Unit from do
   for (file, within, kotlin) in zeroGuardPieces do
+    match pinCheck file within kotlin (← IO.FS.readFile file) with
+    | .ok () => pure ()
+    | .error e => throw <| IO.userError s!"{e}\nwhich lean/SwapRouterSteps.lean proves."
+
+/-! ## The native coin sent with a router call is kept once, in StepCall.kt (#2536) -/
+
+/-- The router log of one call as `StepCall.keepSent` leaves it: whether `keepSent` has run (`sentKept`), and the amount of each KEEP
+op the call appended, in order. -/
+structure KeepState where
+  kept : Bool
+  ops : List Nat
+
+/-- A call's log before any `keepSent`: `sentKept = false` and no op. -/
+def freshKeep : KeepState := ⟨false, []⟩
+
+/-- `StepCall.keepSent` on the sent coin `sent`: it does nothing once it has run; otherwise it runs, and appends one KEEP of `sent` when
+`sent > 0`. -/
+def keepSent (sent : Nat) (s : KeepState) : KeepState :=
+  if s.kept then s else ⟨true, if 0 < sent then s.ops ++ [sent] else s.ops⟩
+
+/-- `n` calls to `keepSent sent` on the log `s`, one after another. -/
+def keepSentN (sent : Nat) : Nat → KeepState → KeepState
+  | 0, s => s
+  | n + 1, s => keepSent sent (keepSentN sent n s)
+
+theorem keepSent_of_kept (sent : Nat) (s : KeepState) (h : s.kept = true) : keepSent sent s = s := by
+  simp [keepSent, h]
+
+theorem keepSent_kept (sent : Nat) (s : KeepState) : (keepSent sent s).kept = true := by
+  unfold keepSent
+  split <;> simp_all
+
+theorem keepSentN_kept (sent n : Nat) (s : KeepState) : (keepSentN sent (n + 1) s).kept = true := by
+  rw [keepSentN]
+  exact keepSent_kept sent _
+
+theorem keepSent_zero_ops (s : KeepState) : (keepSent 0 s).ops = s.ops := by
+  unfold keepSent
+  split <;> simp
+
+/-- After `n + 1` calls, the router log holds one KEEP of the sent coin when it is positive, and no op when it is 0. -/
+theorem the_sent_coin_is_kept_once (sent n : Nat) :
+    (keepSentN sent (n + 1) freshKeep).ops = if 0 < sent then [sent] else [] := by
+  induction n with
+  | zero => simp [keepSentN, keepSent, freshKeep]
+  | succ n ih =>
+    rw [keepSentN, keepSent_of_kept sent _ (keepSentN_kept sent n freshKeep)]
+    exact ih
+
+/-- With no sent coin, any number of calls leaves the router log with no op. -/
+theorem nothing_is_kept_when_nothing_is_sent (n : Nat) : (keepSentN 0 n freshKeep).ops = [] := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [keepSentN, keepSent_zero_ops]
+    exact ih
+
+/-- The statements of `StepCall.kt` and `SwapRouterSteps.kt` that the model above transcribes: `keepSent` with its KDoc, the `sentKept`
+declaration with its initial value, `inner` (the call a router call makes inside a multicall, which sends no coin), and the two
+statements of `describe` that stop an unapproved call and keep the sent coin. -/
+def keepSentKt : String := wholeLines ("\n".intercalate [
+  "    /**",
+  "     * The native coin sent with the call is in the router until a step spends or takes it out. A router step calls this first; a call",
+  "     * inside another sends none. It appends one KEEP the first time and nothing after, so the sent coin is counted once.",
+  "     */",
+  "    fun keepSent() {",
+  "        if (sentKept) return",
+  "        sentKept = true",
+  "        if (sent.signum() > 0) router.append(RouterOp.KEEP, NATIVE_COIN, amount = sent)",
+  "    }"])
+
+def sentKeptKt : String := wholeLines "    private var sentKept = false"
+
+def innerKt : String := wholeLines ("\n".intercalate [
+  "    /**",
+  "     * The call [call] that the same contract makes, read from a bytes value of this one ([StepValue.call]), sharing what the steps so far",
+  "     * left in the router. Its arguments are the values decoded from that bytes value, and it sends no native coin.",
+  "     */",
+  "    fun inner(call: StepLedger.InnerCall): StepCall =",
+  "        StepCall(registry, network, contract, from, BigInteger.ZERO, caller, router, ledger, call.arguments)"])
+
+def describeKeepKt : String := wholeLines ("\n".intercalate [
+  "        if (call.chainId != MAINNET || call.contract != ROUTER) return null",
+  "        call.keepSent()"])
+
+def keepPieces : List (String × Option String × String) :=
+  [(stepCallKt, none, keepSentKt), (stepCallKt, none, sentKeptKt), (stepCallKt, none, innerKt),
+   (kt, some describeHead, describeKeepKt)]
+
+/- Fails unless each piece above occurs once outside comments, inside the declaration it names (`pinCheck`), so a change to any of them
+must change the model above, and then the theorems must still go through. -/
+#eval show IO Unit from do
+  for (file, within, kotlin) in keepPieces do
     match pinCheck file within kotlin (← IO.FS.readFile file) with
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/SwapRouterSteps.lean proves."
