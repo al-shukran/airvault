@@ -8,20 +8,20 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.entryGestureHolder
 import app.lensly.ui.camera.EntryGesture
 import app.lensly.ui.settings.EntryGestureChangeScreen
 import app.lensly.ui.settings.EntryGestureScreen
 
 /** The Hidden Entry Gesture in the hidden graph: the choice of a gesture, and the change to the one chosen. */
-internal fun NavGraphBuilder.entryGestureRoutes(navController: NavHostController, holder: VaultHolder) {
-    vaultComposable(HiddenRoute.ENTRY_GESTURE) { HiddenBackdrop { EntryGestureRoute(navController, holder) } }
+internal fun NavGraphBuilder.entryGestureRoutes(navController: NavHostController, gate: VaultGate) {
+    vaultComposable(HiddenRoute.ENTRY_GESTURE) { HiddenBackdrop { EntryGestureRoute(navController, gate) } }
     vaultComposable(
         HiddenRoute.ENTRY_GESTURE_CHANGE,
         arguments = listOf(navArgument(HiddenRoute.GESTURE_ID_ARG) { type = NavType.IntType }),
     ) { entry ->
-        HiddenBackdrop { EntryGestureChangeRoute(navController, holder, entry.gesture()) }
+        HiddenBackdrop { EntryGestureChangeRoute(navController, gate, entry.gesture()) }
     }
 }
 
@@ -31,8 +31,8 @@ private fun NavBackStackEntry.gesture(): EntryGesture =
 
 /** The four gestures. Choosing the current one does nothing, and choosing another opens its change. */
 @Composable
-private fun EntryGestureRoute(navController: NavHostController, holder: VaultHolder) {
-    rememberOpenSession(navController, holder) ?: return
+private fun EntryGestureRoute(navController: NavHostController, gate: VaultGate) {
+    rememberOpenSession(navController, gate) ?: return
     val current = LocalContext.current.entryGestureHolder().current
     EntryGestureScreen(
         current = current,
@@ -47,10 +47,10 @@ private fun EntryGestureRoute(navController: NavHostController, holder: VaultHol
  * neutral screen. The screen itself is shared with Lumio, see [EntryGestureChangeScreen].
  */
 @Composable
-private fun EntryGestureChangeRoute(navController: NavHostController, holder: VaultHolder, target: EntryGesture) {
-    rememberOpenSession(navController, holder) ?: return
+private fun EntryGestureChangeRoute(navController: NavHostController, gate: VaultGate, target: EntryGesture) {
+    rememberOpenSession(navController, gate) ?: return
     EntryGestureChangeScreen(
-        holder = holder,
+        gate = gate,
         gestures = LocalContext.current.entryGestureHolder(),
         target = target,
         onSaved = { navController.popBackStack(HiddenRoute.ENTRY_GESTURE, inclusive = false) },

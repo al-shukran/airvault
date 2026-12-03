@@ -1,7 +1,7 @@
 package app.lensly.core.evm
 
+import app.airvault.chains.evm.signer.EvmSigned
 import app.airvault.chains.evm.signer.TxType
-import app.airvault.chains.evm.signer.UnsignedTx
 import app.airvault.core.signer.EcdsaSignature
 import app.lensly.core.parse.CANNOT_BE_READ
 import java.math.BigInteger
@@ -15,13 +15,14 @@ object TxSigner {
     private const val SIGNATURE_BYTES = 65
 
     /**
-     * Signs keccak256 of the payload that [tx] rebuilds from its fields, with the digest signed by [signDigest], and returns r (32 bytes) || s (32
-     * bytes) || v. A key the signer does not hold, such as a KeyAccess's, signs through [signDigest]. The Parser Sandbox decoded [tx], so it is
-     * trusted only as far as the payload matches [signData]: when they differ, nothing is signed. Legacy uses v = chainId * 2 + 35 + recId as
-     * minimal big-endian bytes, so v is longer than one byte for real chain IDs (Monad testnet, 10143, gives two bytes). EIP-1559 uses v = recId,
-     * one byte of 0 or 1.
+     * Signs keccak256 of the payload that [signed] rebuilds from its fields, with the digest signed by [signDigest], and returns r (32 bytes) ||
+     * s (32 bytes) || v. A key the signer does not hold, such as a KeyAccess's, signs through [signDigest]. The Parser Sandbox decoded the
+     * transaction, so it is trusted only as far as the payload matches [signData]: when they differ, nothing is signed. Legacy uses
+     * v = chainId * 2 + 35 + recId as minimal big-endian bytes, so v is longer than one byte for real chain IDs (Monad testnet, 10143, gives two
+     * bytes). EIP-1559 uses v = recId, one byte of 0 or 1.
      */
-    fun signatureOf(signData: ByteArray, tx: UnsignedTx, signDigest: (ByteArray) -> EcdsaSignature): ByteArray {
+    fun signatureOf(signData: ByteArray, signed: EvmSigned, signDigest: (ByteArray) -> EcdsaSignature): ByteArray {
+        val tx = signed.tx
         val payload = tx.encode()
         require(payload != null && payload.contentEquals(signData)) { CANNOT_BE_READ }
         val signature = signDigest(Hash.sha3(payload))

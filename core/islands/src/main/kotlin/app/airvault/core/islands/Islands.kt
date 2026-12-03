@@ -5,9 +5,9 @@ import java.nio.file.Files
 
 /**
  * The Rust islands in islands/ (crate `airvault-islands`), called through hand-written JNI. Each island holds one decision that Kani
- * proves, in its own file under islands/src/ (fee.rs, solana_fee.rs, transport.rs, vault.rs, scope.rs, steps.rs and coverage.rs).
- * This object only passes the inputs across and reads the answer back. The native library is packaged by each app's build, and the
- * JVM unit tests load the host build.
+ * proves, in its own file under islands/src/ (fee.rs, solana_fee.rs, solana_offchain.rs, transport.rs, vault.rs, scope.rs, steps.rs and
+ * coverage.rs). This object only passes the inputs across and reads the answer back. The native library is packaged by each app's
+ * build, and the JVM unit tests load the host build.
  */
 object Islands {
     /** Bit 0 of [btcFeeWarnings]: the fee rate is above the limit. */
@@ -16,16 +16,28 @@ object Islands {
     /** Bit 1 of [btcFeeWarnings]: the fee share is above the limit. */
     const val HIGH_FEE_SHARE = 2
 
-    /** The result of [acceptRequest] and [acceptResponse] for an accepted message: no reason is set. */
+    /**
+     * The result of the request rules ([acceptKeyRequest], [acceptAddressRequest], [acceptPathRequest]) and [acceptResponse] for an
+     * accepted message: no reason is set.
+     */
     const val ACCEPT = 0
 
-    /** Bit 0 of [acceptRequest]: the request names another wallet than this one. */
+    /**
+     * Bit 0 of the request rules ([acceptKeyRequest], [acceptAddressRequest], [acceptPathRequest]): the request names another wallet
+     * than this one.
+     */
     const val DIFFERENT_WALLET = 1
 
-    /** Bit 1 of [acceptRequest]: the derivation path names no account of this wallet. */
+    /**
+     * Bit 1 of the request rules ([acceptKeyRequest], [acceptAddressRequest], [acceptPathRequest]): the derivation path names no
+     * account of this wallet.
+     */
     const val UNKNOWN_ACCOUNT = 2
 
-    /** Bit 2 of [acceptRequest]: the address the request names is not the address of its account. */
+    /**
+     * Bit 2 of the request rules ([acceptKeyRequest], [acceptAddressRequest], [acceptPathRequest]): the address the request names is
+     * not the address of its account.
+     */
     const val ADDRESS_MISMATCH = 4
 
     /** Bit 0 of [acceptResponse]: the signature answers another request. */
@@ -36,6 +48,15 @@ object Islands {
 
     /** Bit 2 of [acceptResponse]: the signer is not the paired account. */
     const val NOT_PAIRED_ACCOUNT = 4
+
+    /** Bit 0 of [solanaOffchainSigners]: the first signer is not this account. */
+    const val OFFCHAIN_NOT_FIRST = 1
+
+    /** Bit 1 of [solanaOffchainSigners]: this account is named after the first position. */
+    const val OFFCHAIN_NAMED_LATER = 2
+
+    /** Bit 2 of [solanaOffchainSigners]: no signer is this account. */
+    const val OFFCHAIN_NOT_NAMED = 4
 
     /** The answer of [beforePassword] and [afterWrongTry] that lets the attempt go on. */
     const val PROCEED = 0
@@ -90,11 +111,33 @@ object Islands {
     external fun btcFeeWarnings(rate: Int, share: Int, fee: Long, paid: Long, vsize: Long): Int
 
     /**
-     * Whether a sign request on Lensly is accepted: [ACCEPT], or the reasons [DIFFERENT_WALLET], [UNKNOWN_ACCOUNT] and
-     * [ADDRESS_MISMATCH]. The rule is in islands/src/transport.rs. A fact that does not apply to a chain is passed as true.
+     * Whether a Solana or Algorand sign request on Lensly is accepted: [ACCEPT], or the reasons [DIFFERENT_WALLET], [UNKNOWN_ACCOUNT] and
+     * [ADDRESS_MISMATCH]. The island decides the account and address facts: [account] is the account number the path names, or -1 for a
+     * path not of the chain's form; [keys] the wallet's stored 32-byte public keys, in account order, back to back; [named] the public key
+     * of the address the request names, or null when it names none. The rule is `accept_key_request` in islands/src/transport.rs.
      */
     @JvmStatic
-    external fun acceptRequest(walletMatches: Boolean, accountKnown: Boolean, addressMatches: Boolean): Int
+    external fun acceptKeyRequest(walletMatches: Boolean, account: Long, keys: ByteArray, named: ByteArray?): Int
+
+    /**
+     * Whether an Ethereum sign request on Lensly is accepted: [ACCEPT], or the reasons [DIFFERENT_WALLET], [UNKNOWN_ACCOUNT] and
+     * [ADDRESS_MISMATCH]. The island decides the account and address facts: [account] is the number the path names in one of the wallet's
+     * two key forms, or -1 for neither (0 for a Single Key); [accountCount] the wallet's account count (1 for a Single Key); [address] the
+     * 20-byte address Lensly derives for that key, or null when it derives none; [named] the 20-byte address the request names, or null when
+     * it names none. The rule is `accept_address_request` in islands/src/transport.rs.
+     */
+    @JvmStatic
+    external fun acceptAddressRequest(walletMatches: Boolean, account: Long, accountCount: Long, address: ByteArray?, named: ByteArray?): Int
+
+    /**
+     * Whether a Bitcoin sign request (a PSBT) on Lensly is accepted: [ACCEPT], or the reasons [DIFFERENT_WALLET], [UNKNOWN_ACCOUNT] and
+     * [ADDRESS_MISMATCH]. The island decides all three facts from the key paths the inputs name: [fingerprint] is the wallet's master
+     * fingerprint, as the Int of its 32 bits; [accounts] the path of each stored Bitcoin account, 3 child numbers each; [claims] every
+     * (fingerprint, key path) an input names, 7 words each: the fingerprint, the path's length and its first 5 child numbers, 0 past its
+     * end. Every word is the Int of its 32 bits. The rule is `accept_path_request` in islands/src/transport.rs.
+     */
+    @JvmStatic
+    external fun acceptPathRequest(fingerprint: Int, accounts: IntArray, claims: IntArray): Int
 
     /**
      * Whether a signature that answers a request on Lumio is accepted: [ACCEPT], or the reasons [OTHER_REQUEST], [BAD_SIGNATURE] and
@@ -142,6 +185,13 @@ object Islands {
     @JvmStatic
     external fun failureRemainingMs(input: LongArray): Long
 
+    /**
+     * The reboot latch for the decision packed in [input] (islands/src/delay.rs): true when a reboot shows now or an earlier save latched
+     * one. A save writes it, and it never goes back. A malformed input gives true, which keeps the full wait.
+     */
+    @JvmStatic
+    external fun failureRebootLatch(input: LongArray): Boolean
+
     /** The cap in force, in milliseconds: the learning cap while [learningWeek] holds, otherwise [configuredCapMs] (islands/src/delay.rs). */
     @JvmStatic
     external fun failureCapMs(learningWeek: Boolean, configuredCapMs: Long): Long
@@ -167,14 +217,24 @@ object Islands {
     external fun cborCheck(bytes: ByteArray, maxDepth: Int, maxItems: Int, strictKeyOrder: Boolean): Int
 
     /**
-     * Whether the steps of one whitelisted call may be shown, as the reasons in islands/src/steps.rs: 0 when they may, and otherwise the
-     * bits of the reasons they may not. [decoded] holds the id of every value the call decodes, [consumed] the ids its steps read, [exempt]
-     * the ids its steps leave unshown with a reason, [lineCount] the number of step lines, and [warningCount] the number of their
-     * warnings. [described] is false when no describer produced the steps. The proof there holds for lists of up to four ids each, and
-     * for every count.
+     * Whether the steps of one whitelisted call may be shown, as islands/src/steps.rs decides it (FS-660 POST-1 to POST-4). [decoded]
+     * holds the id of every value the call decodes, [consumed] the ids its steps read, [exempt] the ids its steps leave unshown with a
+     * reason, [lineCount] the number of step lines, and [warningCount] the number of their warnings. [described] is false when no
+     * describer produced the steps. The proofs there hold for lists of any length and every count, and those in islands/src/jni.rs that
+     * the export passes these arguments to the island unchanged.
      */
+    fun stepsVerdict(
+        decoded: IntArray,
+        consumed: IntArray,
+        exempt: IntArray,
+        lineCount: Int,
+        warningCount: Int,
+        described: Boolean,
+    ): StepsVerdict = StepsVerdict.of(stepsCheck(decoded, consumed, exempt, lineCount, warningCount, described))
+
+    /** The island's answer for [stepsVerdict]: 0 when the steps may be shown, and otherwise the bits of the reasons they may not. */
     @JvmStatic
-    external fun stepsCheck(
+    private external fun stepsCheck(
         decoded: IntArray,
         consumed: IntArray,
         exempt: IntArray,
@@ -210,6 +270,15 @@ object Islands {
     external fun solanaMaxFee(signatures: Long, lamportsPerSignature: Long, units: Long, microLamportsPerUnit: Long): Long
 
     /**
+     * Whether a Solana off-chain message may be signed by the account whose public key is [account]: [ACCEPT], or the reasons
+     * [OFFCHAIN_NOT_FIRST], [OFFCHAIN_NAMED_LATER] and [OFFCHAIN_NOT_NAMED]. [signers] holds the message's 32-byte signer keys, in its
+     * order, back to back. It is accepted only when this account is the first signer and no later one. The rule is in
+     * islands/src/solana_offchain.rs.
+     */
+    @JvmStatic
+    external fun solanaOffchainSigners(account: ByteArray, signers: ByteArray): Int
+
+    /**
      * The number of fields a review leaves unaccounted for: each id in [decoded] that is in neither [shown] nor [excluded], counted once.
      * Zero means every decoded field is shown or excluded. Kotlin numbers the fields of one review. The proof in islands/src/coverage.rs
      * holds for lists of up to four numbers each.
@@ -242,4 +311,139 @@ object Islands {
      */
     @JvmStatic
     external fun registrySharedRule(words: LongArray, at: LongArray): Int
+
+    /**
+     * The report of the router ledger for one call, as islands/src/router.rs decides it (FS-660 POST-5 and POST-6). [kinds], [tokens] and
+     * [flags] hold one entry per op in describe order, with [flags] 0 or 1, and [amounts] holds each op's amount as 32 big-endian bytes, one
+     * after another. [queryAmount] is 32 big-endian bytes. A log the island refuses (a token or a sum overflowed, or the input was
+     * malformed) is [RouterReport.Refused], so the call is refused.
+     */
+    fun routerLogReport(
+        native: Int,
+        kinds: IntArray,
+        tokens: IntArray,
+        flags: IntArray,
+        amounts: ByteArray,
+        queryToken: Int,
+        queryAmount: ByteArray,
+    ): RouterReport = RouterReport.of(routerReport(native, kinds, tokens, flags, amounts, queryToken, queryAmount))
+
+    /**
+     * The island's answer for [routerLogReport], a bit set: [RouterReport.PRESENT], [RouterReport.KNOWN_AT_LEAST], [RouterReport.LEFTOVER],
+     * [RouterReport.OVERFLOW], [RouterReport.MALFORMED] and [RouterReport.MAY_STAY]. Malformed input is reported with the leftover bit and the
+     * malformed bit.
+     */
+    @JvmStatic
+    private external fun routerReport(
+        native: Int,
+        kinds: IntArray,
+        tokens: IntArray,
+        flags: IntArray,
+        amounts: ByteArray,
+        queryToken: Int,
+        queryAmount: ByteArray,
+    ): Int
+
+    /**
+     * Whether the 32-byte big-endian amounts in [values] (one after another) sum exactly to [total], as islands/src/router.rs decides it. A
+     * sum that does not fit in 320 bits, and malformed input, are not equal, so the batch is refused.
+     */
+    @JvmStatic
+    external fun routerSumsTo(values: ByteArray, total: ByteArray): Boolean
+
+    /**
+     * Whether [next] continues the run that starts at [head], as islands/src/pairing.rs decides it. Fields 0 to 7 of each are the chain id,
+     * the curve code, the kind code, the purpose, the coin type, the suffix id, the key length and the chain-code presence (0 or 1), and
+     * field 8 is the account index. Equal chains and equal suffixes have equal numbers. [runLen] is the number of accounts in the run so
+     * far. The proof there holds for every input.
+     */
+    @JvmStatic
+    external fun continuesRun(head: LongArray, runLen: Long, next: LongArray): Boolean
+
+    /**
+     * Whether a run of [count] accounts from index [first] fits the codec's range (islands/src/pairing.rs): the count is from 1 to 512, and
+     * the first and the last index are at most 2^31 - 1. The proof there states its bounds.
+     */
+    @JvmStatic
+    external fun runFits(first: Long, count: Long): Boolean
+
+    /**
+     * Whether [text], the UTF-8 bytes of an entry id, is a lower-case UUID in its 36-character form (islands/src/pairing.rs). The proof there
+     * holds for ids of up to 40 bytes.
+     */
+    @JvmStatic
+    external fun isCanonicalUuid(text: ByteArray): Boolean
+
+    /**
+     * Whether Lumio's wallet record holds the names of a pairing, as islands/src/pairing.rs decides it (FS-661 P1): [walletName] and [base]
+     * are the UTF-8 bytes of the wallet name and of the stored Auto-Name base (0 when the base is the wallet name), and [names] holds the
+     * UTF-8 bytes of each Bitcoin, Solana and Algorand name the record stores, 0 for one it does not. The proof there shows that every
+     * pairing Lensly can make fits.
+     */
+    @JvmStatic
+    external fun pairingNamesFit(walletName: Int, base: Int, names: IntArray): Boolean
+}
+
+/**
+ * The island's answer for the steps of one call ([Islands.stepsVerdict], islands/src/steps.rs). The island's answer reaches Kotlin only
+ * through [of], so every answer is one of these two cases, and every answer but 0 refuses.
+ */
+sealed interface StepsVerdict {
+    /** The island answered 0: the steps may be shown. */
+    data object Shown : StepsVerdict
+
+    /** The island answered the bits of the [reasons] the steps may not be shown, so the call is shown as unreadable. */
+    data class Refused(val reasons: Int) : StepsVerdict
+
+    companion object {
+        internal fun of(answer: Int): StepsVerdict = if (answer == 0) Shown else Refused(answer)
+    }
+}
+
+/**
+ * The island's report of a router log ([Islands.routerLogReport], islands/src/router.rs). The island's answer reaches Kotlin only through
+ * [of], so every answer is one of these two cases: it is [Read] only when it holds no bit but [PRESENT], [KNOWN_AT_LEAST], [LEFTOVER]
+ * and [MAY_STAY], and every other answer, [OVERFLOW], [MALFORMED] or a bit the island never sets, is [Refused].
+ */
+sealed interface RouterReport {
+    /** The island refused the log, with the [bits] it answered: the call is shown as unreadable. */
+    data class Refused(val bits: Int) : RouterReport
+
+    /**
+     * The island read the log: the query token has an entry ([present]), it is held as a known amount that is at least the query amount
+     * ([knownAtLeast]), some entry is surely left in the router ([leftover]), and, when none is, some part of a swap the pool may fill in
+     * part may stay there ([mayStay]).
+     */
+    data class Read(val present: Boolean, val knownAtLeast: Boolean, val leftover: Boolean, val mayStay: Boolean) : RouterReport
+
+    companion object {
+        /** Bit 0 of the island's answer: the query token has an entry in the router. */
+        const val PRESENT = 1
+
+        /** Bit 1: the query token is held as a known amount that is at least the query amount. */
+        const val KNOWN_AT_LEAST = 2
+
+        /** Bit 2: some entry is surely left in the router. */
+        const val LEFTOVER = 4
+
+        /** Bit 3: the log needs more distinct tokens than the island holds, or a sum does not fit in 320 bits. */
+        const val OVERFLOW = 8
+
+        /** Bit 4: the log is malformed. */
+        const val MALFORMED = 16
+
+        /** Bit 5: no entry is surely left in the router, but part of a swap the pool may fill in part may stay there. */
+        const val MAY_STAY = 32
+
+        internal fun of(bits: Int): RouterReport = if ((bits and (PRESENT or KNOWN_AT_LEAST or LEFTOVER or MAY_STAY).inv()) != 0) {
+            Refused(bits)
+        } else {
+            Read(
+                present = (bits and PRESENT) != 0,
+                knownAtLeast = (bits and KNOWN_AT_LEAST) != 0,
+                leftover = (bits and LEFTOVER) != 0,
+                mayStay = (bits and MAY_STAY) != 0,
+            )
+        }
+    }
 }

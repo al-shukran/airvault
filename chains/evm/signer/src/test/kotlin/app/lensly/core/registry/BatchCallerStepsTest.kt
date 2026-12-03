@@ -15,6 +15,7 @@ private const val MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11"
 private const val MULTICALL3_SHORT = "0xcA11 bde0 … 3976 CA11"
 private const val OTHER = "0x1593d3980018812a3f95290cf896437f3ea25343"
 private const val OTHER_SHORT = "0x1593 D398 … 3eA2 5343"
+private const val OTHER_FULL = "0x1593 D398 0018 812a 3f95 290c F896 437F 3eA2 5343"
 private const val AAVE_POOL = "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2"
 private const val AAVE_GATEWAY = "0xd01607c3c5ecaba394d8be377a08590149325722"
 private const val CUSDC_V3 = "0xc3d688b66703497daa19211eedff47f25384cdc3"
@@ -42,7 +43,7 @@ private fun stepsOf(
     params: List<DecodedParam>,
     caller: String = MULTICALL3,
     sent: BigInteger = BigInteger.ZERO,
-): CallSteps = assertNotNull(CallSteps.describe(STEP_REGISTRY, 1, contract, selector, signature, SIGNER, sent, params, caller))
+): ShownSteps = assertNotNull(CallSteps.describe(STEP_REGISTRY, 1, contract, selector, signature, SIGNER, sent, params, caller))
 
 private fun aaveWithdraw(to: String, caller: String = MULTICALL3) = stepsOf(
     AAVE_POOL,
@@ -53,7 +54,7 @@ private fun aaveWithdraw(to: String, caller: String = MULTICALL3) = stepsOf(
 )
 
 /** Asserts that no step line calls anyone "you". The warnings say "not you" by design. */
-private fun assertNamesNoYou(steps: CallSteps) {
+private fun assertNamesNoYou(steps: ShownSteps) {
     steps.lines.forEach { assertTrue(!YOU.containsMatchIn(it), it) }
 }
 
@@ -69,7 +70,7 @@ class BatchCallerStepsTest {
         assertAddressesInGroupsOfFour(toBatch)
 
         val toOther = aaveWithdraw(OTHER)
-        assertEquals(listOf("Withdraw 1 USDC from Aave V3 to $OTHER_SHORT"), toOther.lines)
+        assertEquals(listOf("Withdraw 1 USDC from Aave V3 to $OTHER_FULL"), toOther.lines)
         assertEquals(listOf("This withdraws to $OTHER_SHORT, not you"), toOther.warnings)
         assertEquals(listOf(OTHER), toOther.addresses)
 
@@ -114,7 +115,7 @@ class BatchCallerStepsTest {
     fun aBatchContractThatIsNotMulticall3IsNamedByItsAddressNeverAsMulticall3() {
         val batch = OTHER
         val withdraw = aaveWithdraw(batch, caller = batch)
-        assertEquals(listOf("Withdraw 1 USDC from Aave V3 to $OTHER_SHORT"), withdraw.lines)
+        assertEquals(listOf("Withdraw 1 USDC from Aave V3 to $OTHER_FULL"), withdraw.lines)
         assertEquals(listOf("This withdraws to $OTHER_SHORT, not you"), withdraw.warnings)
         assertEquals(listOf(batch), withdraw.addresses)
 
@@ -125,7 +126,7 @@ class BatchCallerStepsTest {
             listOf(address("unused", AAVE_POOL), number("amount", ONE_USDC), number("referralCode", 0, "uint16")),
             batch,
         )
-        assertTrue(borrow.lines.single().endsWith("at a variable rate, sent to $OTHER_SHORT"), borrow.lines.single())
+        assertTrue(borrow.lines.single().endsWith("at a variable rate, sent to $OTHER_FULL"), borrow.lines.single())
 
         val repay = stepsOf(
             AAVE_POOL,
@@ -134,16 +135,16 @@ class BatchCallerStepsTest {
             listOf(address("asset", USDC), number("amount", ONE_USDC), number("interestRateMode", 2)),
             batch,
         )
-        assertEquals(listOf("Repay 1 USDC to Aave V3 at a variable rate, paid from $OTHER_SHORT's supplied USDC"), repay.lines)
+        assertEquals(listOf("Repay 1 USDC to Aave V3 at a variable rate, paid from $OTHER_FULL's supplied USDC"), repay.lines)
 
         val emode = stepsOf(AAVE_POOL, "0x28530a47", "setUserEMode(uint8)", listOf(number("categoryId", 1, "uint8")), batch)
         assertEquals(
-            listOf("Efficiency mode changes the limits and liquidation thresholds of $OTHER_SHORT's Aave V3 positions"),
+            listOf("Efficiency mode changes the limits and liquidation thresholds of $OTHER_FULL's Aave V3 positions"),
             emode.warnings,
         )
 
         val cow = cow(batch, caller = batch)
-        assertTrue(cow.lines.single().contains(" for $OTHER_SHORT, valid until "), cow.lines.single())
+        assertTrue(cow.lines.single().contains(" for $OTHER_FULL, valid until "), cow.lines.single())
 
         listOf(withdraw, borrow, repay, emode, cow).forEach { steps ->
             (steps.lines + steps.warnings).forEach { assertTrue("Multicall3" !in it, it) }
@@ -175,7 +176,7 @@ class BatchCallerStepsTest {
             "withdrawFrom(address,address,address,uint256)",
             listOf(address("src", MULTICALL3), address("to", OTHER), address("asset", USDC), number("amount", ONE_USDC)),
         )
-        assertEquals(listOf("Withdraw 1 USDC from Compound V3 (cUSDCv3) to $OTHER_SHORT"), withdrawFrom.lines)
+        assertEquals(listOf("Withdraw 1 USDC from Compound V3 (cUSDCv3) to $OTHER_FULL"), withdrawFrom.lines)
         assertEquals(listOf("This withdraws from $MULTICALL3_SHORT, not you", "This withdraws to $OTHER_SHORT, not you"), withdrawFrom.warnings)
         assertEquals(listOf(MULTICALL3, OTHER), withdrawFrom.addresses)
 
@@ -211,13 +212,13 @@ class BatchCallerStepsTest {
     fun aCompoundAccountThatIsTheSignerIsNamedInABatchButLeftOutOutsideOne() {
         // Inside a batch the implicit account is Multicall3, so "you" must be said: the funds come from or go to the signer's account.
         assertEquals(listOf("Supply 1 USDC to Compound V3 (cUSDCv3) for you"), compoundSupplyTo(SIGNER, MULTICALL3).lines)
-        assertEquals(listOf("Withdraw 1 USDC from Compound V3 (cUSDCv3) of you to $OTHER_SHORT"), compoundWithdrawFrom(SIGNER, MULTICALL3).lines)
+        assertEquals(listOf("Withdraw 1 USDC from Compound V3 (cUSDCv3) of you to $OTHER_FULL"), compoundWithdrawFrom(SIGNER, MULTICALL3).lines)
         // Straight from the signer the account is implicit and the lines are unchanged.
         assertEquals(listOf("Supply 1 USDC to Compound V3 (cUSDCv3)"), compoundSupplyTo(SIGNER, SIGNER).lines)
-        assertEquals(listOf("Withdraw 1 USDC from Compound V3 (cUSDCv3) to $OTHER_SHORT"), compoundWithdrawFrom(SIGNER, SIGNER).lines)
+        assertEquals(listOf("Withdraw 1 USDC from Compound V3 (cUSDCv3) to $OTHER_FULL"), compoundWithdrawFrom(SIGNER, SIGNER).lines)
         // The batch is the implicit account of a call made inside it.
         assertEquals(listOf("Supply 1 USDC to Compound V3 (cUSDCv3)"), compoundSupplyTo(MULTICALL3, MULTICALL3).lines)
-        assertEquals(listOf("Withdraw 1 USDC from Compound V3 (cUSDCv3) to $OTHER_SHORT"), compoundWithdrawFrom(MULTICALL3, MULTICALL3).lines)
+        assertEquals(listOf("Withdraw 1 USDC from Compound V3 (cUSDCv3) to $OTHER_FULL"), compoundWithdrawFrom(MULTICALL3, MULTICALL3).lines)
     }
 
     @Test
@@ -296,7 +297,7 @@ class BatchCallerStepsTest {
         assertEquals(listOf(MULTICALL3), toBatch.addresses)
 
         val toOther = bulker("ACTION_WITHDRAW_NATIVE_TOKEN", market, abiAddressWord(OTHER), abiWord(BigInteger.TEN.pow(18)))
-        assertEquals(listOf("Withdraw 1 ETH from Compound V3 (cWETHv3) to $OTHER_SHORT"), toOther.lines)
+        assertEquals(listOf("Withdraw 1 ETH from Compound V3 (cWETHv3) to $OTHER_FULL"), toOther.lines)
         assertEquals(listOf("This withdraws to $OTHER_SHORT, not you"), toOther.warnings)
         assertEquals(listOf(OTHER), toOther.addresses)
 
@@ -336,11 +337,11 @@ class BatchCallerStepsTest {
         assertEquals(listOf("This pre-signs an order owned by you, not Multicall3, so the call reverts"), signers.warnings)
 
         val others = cow(OTHER)
-        assertEquals(listOf("This pre-signs an order owned by $OTHER_SHORT, not Multicall3, so the call reverts"), others.warnings)
+        assertEquals(listOf("This pre-signs an order owned by $OTHER_FULL, not Multicall3, so the call reverts"), others.warnings)
         assertAddressesInGroupsOfFour(others)
 
         // Straight from the signer nothing changes.
         assertTrue(cow(SIGNER, caller = SIGNER).lines.single().contains(" for you, valid until "))
-        assertEquals(listOf("This pre-signs an order owned by $OTHER_SHORT, not you, so the call reverts"), cow(OTHER, caller = SIGNER).warnings)
+        assertEquals(listOf("This pre-signs an order owned by $OTHER_FULL, not you, so the call reverts"), cow(OTHER, caller = SIGNER).warnings)
     }
 }

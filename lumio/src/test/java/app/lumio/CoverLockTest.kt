@@ -17,7 +17,8 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.Vault
 import app.lensly.ui.navigation.InactivityLock
 import app.lensly.ui.navigation.LenslyRoute
@@ -48,7 +49,7 @@ class CoverLockTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private lateinit var nav: NavHostController
-    private lateinit var holder: VaultHolder
+    private lateinit var gate: VaultGate
 
     @Before
     fun clearLaunches() {
@@ -68,10 +69,10 @@ class CoverLockTest {
             val context = LocalContext.current
             val controller = rememberNavController()
             nav = controller
-            val vaultHolder = remember { VaultHolder(Vault(context)) }
-            holder = vaultHolder
-            ReturnToCameraWhenBackgrounded(controller, vaultHolder, policy)
-            val touchModifier = InactivityLock(controller, vaultHolder, policy) { compose.mainClock.currentTime }
+            val vaultGate = remember { testVaultGate(Vault(context)) }
+            gate = vaultGate
+            ReturnToCameraWhenBackgrounded(controller, vaultGate, policy)
+            val touchModifier = InactivityLock(controller, vaultGate, policy) { compose.mainClock.currentTime }
             Box(modifier = Modifier.fillMaxSize().then(touchModifier).testTag(ROOT)) {
                 NavHost(navController = controller, startDestination = LenslyRoute.CAMERA) {
                     composable(LenslyRoute.CAMERA) {}
@@ -114,9 +115,9 @@ class CoverLockTest {
             val context = LocalContext.current
             val controller = rememberNavController()
             nav = controller
-            val vaultHolder = remember { VaultHolder(Vault(context)) }
-            holder = vaultHolder
-            InactivityLock(controller, vaultHolder, policy) { compose.mainClock.currentTime }
+            val vaultGate = remember { testVaultGate(Vault(context)) }
+            gate = vaultGate
+            InactivityLock(controller, vaultGate, policy) { compose.mainClock.currentTime }
             NavHost(navController = controller, startDestination = LenslyRoute.CAMERA) {
                 composable(LenslyRoute.CAMERA) {}
                 composable(LenslyRoute.HIDDEN) {}
@@ -145,7 +146,7 @@ class CoverLockTest {
         assertEquals(LenslyRoute.HIDDEN, route())
         compose.mainClock.advanceTimeBy(2 * MINUTE)
         assertEquals(LenslyRoute.CAMERA, route(), "the thirty minutes ran through the rotation, not from it")
-        assertEquals(1L, holder.unlockEpoch())
+        assertEquals(1L, gate.unlockEpoch())
     }
 
     @Test
@@ -158,7 +159,7 @@ class CoverLockTest {
         }
         compose.mainClock.advanceTimeBy(3 * MINUTE)
         assertEquals(LenslyRoute.CAMERA, route(), "rotating every seven minutes must not hold the vault open")
-        assertEquals(1L, holder.unlockEpoch())
+        assertEquals(1L, gate.unlockEpoch())
     }
 
     @Test
@@ -167,7 +168,7 @@ class CoverLockTest {
         lifecycle(Lifecycle.Event.ON_STOP)
         lifecycle(Lifecycle.Event.ON_START)
         assertEquals(LenslyRoute.HIDDEN, route())
-        assertEquals(0L, holder.unlockEpoch(), "switching apps must not lock with the switch off")
+        assertEquals(0L, gate.unlockEpoch(), "switching apps must not lock with the switch off")
     }
 
     @Test
@@ -177,7 +178,7 @@ class CoverLockTest {
         assertEquals(LenslyRoute.HIDDEN, route())
         compose.mainClock.advanceTimeBy(2 * MINUTE)
         assertEquals(LenslyRoute.CAMERA, route())
-        assertEquals(1L, holder.unlockEpoch())
+        assertEquals(1L, gate.unlockEpoch())
     }
 
     @Test
@@ -200,7 +201,7 @@ class CoverLockTest {
         assertEquals(LenslyRoute.HIDDEN, route())
         compose.mainClock.advanceTimeBy(2 * MINUTE)
         assertEquals(LenslyRoute.CAMERA, route(), "the countdown ran through the stop")
-        assertEquals(1L, holder.unlockEpoch())
+        assertEquals(1L, gate.unlockEpoch())
     }
 
     @Test
@@ -219,7 +220,7 @@ class CoverLockTest {
         showHiddenArea(immediately)
         lifecycle(Lifecycle.Event.ON_STOP)
         assertEquals(LenslyRoute.CAMERA, route())
-        assertEquals(1L, holder.unlockEpoch())
+        assertEquals(1L, gate.unlockEpoch())
     }
 
     @Test
@@ -228,13 +229,13 @@ class CoverLockTest {
         onUi { PickerStop.arm() }
         lifecycle(Lifecycle.Event.ON_STOP)
         assertEquals(LenslyRoute.HIDDEN, route(), "the picker's own stop must not lock")
-        assertEquals(0L, holder.unlockEpoch())
+        assertEquals(0L, gate.unlockEpoch())
 
         onUi { PickerStop.disarm(compose.mainClock.currentTime) }
         lifecycle(Lifecycle.Event.ON_START)
         lifecycle(Lifecycle.Event.ON_STOP)
         assertEquals(LenslyRoute.CAMERA, route(), "a stop after the picker returned locks as usual")
-        assertEquals(1L, holder.unlockEpoch())
+        assertEquals(1L, gate.unlockEpoch())
     }
 
     @Test
@@ -244,7 +245,7 @@ class CoverLockTest {
         onUi { PickerStop.arm() }
         compose.mainClock.advanceTimeBy(40 * MINUTE)
         assertEquals(LenslyRoute.HIDDEN, route(), "the idle lock waits for an open picker")
-        assertEquals(0L, holder.unlockEpoch())
+        assertEquals(0L, gate.unlockEpoch())
     }
 
     @Test
@@ -259,7 +260,7 @@ class CoverLockTest {
         assertEquals(LenslyRoute.HIDDEN, route(), "the return restarts the thirty minutes")
         compose.mainClock.advanceTimeBy(2 * MINUTE)
         assertEquals(LenslyRoute.CAMERA, route())
-        assertEquals(1L, holder.unlockEpoch())
+        assertEquals(1L, gate.unlockEpoch())
     }
 
     @Test
@@ -280,7 +281,7 @@ class CoverLockTest {
         showHiddenArea(LockPolicy.LENSLY)
         compose.mainClock.advanceTimeBy(INACTIVITY_TWO_MINUTES + 1L)
         assertEquals(LenslyRoute.CAMERA, route())
-        assertEquals(1L, holder.unlockEpoch())
+        assertEquals(1L, gate.unlockEpoch())
     }
 
     @Test

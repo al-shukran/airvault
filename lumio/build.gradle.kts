@@ -130,6 +130,10 @@ tasks.withType<Test>().configureEach {
 
 dependencies {
     implementation(project(":shared"))
+    // VaultGate and the gate screens.
+    implementation(project(":vault-gate"))
+    // Lumio's vault and Reset Lumio. :vault is on neither module's api, so Lumio's main code cannot name the vault (FS-655 property 3).
+    implementation(project(":lumio-gate"))
     implementation(project(":core:islands"))
 
     // Chain apps compiled into Lumio: each chain's wallet module is one dependency here.
@@ -162,6 +166,9 @@ dependencies {
 
     // Unit tests on Robolectric. The JUnit 4 tests run on the Vintage engine, as they do in :app.
     testImplementation(testFixtures(project(":shared")))
+    // testVaultGate: the gate fixture. The tests build real vaults, so they name the vault itself.
+    testImplementation(testFixtures(project(":vault-gate")))
+    testImplementation(project(":vault"))
     // Keys on the JVM need the native secp256k1 that :shared's own unit tests load.
     testImplementation(libs.secp256k1.kmp.jni.jvm)
     testImplementation(libs.junit)

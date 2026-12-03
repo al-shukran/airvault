@@ -5,7 +5,6 @@ package app.airvault.core.model
  * reason in the manifest.
  */
 enum class Capability {
-    RAW_PRIVATE_KEY,
     MESSAGE_SIGNING,
     TYPED_DATA_SIGNING,
     BLIND_SIGNING,

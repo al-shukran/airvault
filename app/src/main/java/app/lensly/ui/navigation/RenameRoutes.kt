@@ -13,7 +13,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.WalletStore
 import app.lensly.app.batchBaseMaxLength
 import app.lensly.ui.wallet.WalletNameScreen
@@ -26,13 +26,13 @@ import kotlinx.coroutines.withContext
  * to the wallet, whose detail reads the names again when it is shown. A single account's name, its colour, icon, label and group,
  * and a wallet's profile are edited on their profile screens.
  */
-internal fun NavGraphBuilder.renameRoutes(navController: NavHostController, holder: VaultHolder) {
+internal fun NavGraphBuilder.renameRoutes(navController: NavHostController, gate: VaultGate) {
     vaultComposable(
         HiddenRoute.RENAME_ACCOUNTS,
         arguments = walletIdArguments() + navArgument(HiddenRoute.ACCOUNT_INDICES_ARG) { type = NavType.StringType },
     ) { entry ->
         HiddenBackdrop {
-            RenameAccountsRoute(navController, holder, entry.walletId(), entry.accountIndices())
+            RenameAccountsRoute(navController, gate, entry.walletId(), entry.accountIndices())
         }
     }
 }
@@ -43,12 +43,12 @@ internal fun NavGraphBuilder.renameRoutes(navController: NavHostController, hold
  * as it is. A route whose accounts do not all exist goes back without saving.
  */
 @Composable
-private fun RenameAccountsRoute(navController: NavHostController, holder: VaultHolder, walletId: String, indices: List<Int>) {
-    val session = rememberOpenSession(navController, holder) ?: return
+private fun RenameAccountsRoute(navController: NavHostController, gate: VaultGate, walletId: String, indices: List<Int>) {
+    val session = rememberOpenSession(navController, gate) ?: return
     val scope = rememberCoroutineScope()
     var loaded by remember(walletId, indices) { mutableStateOf(false) }
     LaunchedEffect(walletId, indices) {
-        whileUnlocked(navController, holder) {
+        whileUnlocked(navController, gate) {
             val meta = withContext(Dispatchers.IO) { WalletStore(session).meta(walletId) }
             if (meta == null || indices.isEmpty() || indices.any { it !in 0 until meta.accountCount }) {
                 navController.popBackStack()
@@ -83,7 +83,7 @@ private fun RenameAccountsRoute(navController: NavHostController, holder: VaultH
                     refusal = null
                     saving = true
                     scope.launch {
-                        whileUnlocked(navController, holder) {
+                        whileUnlocked(navController, gate) {
                             try {
                                 withContext(Dispatchers.IO) { WalletStore(session).renameAccounts(walletId, indices, typed) }
                                 navController.popBackStack()

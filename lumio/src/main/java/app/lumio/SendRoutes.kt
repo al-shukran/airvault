@@ -21,13 +21,14 @@ import androidx.navigation.NavHostController
 import app.airvault.chains.evm.CALLDATA_HASH_LABEL
 import app.airvault.chains.evm.calldataHash
 import app.airvault.chains.evm.signer.showsCalldataHash
+import app.airvault.core.islands.PairedSignature
 import app.airvault.core.model.AccountId
 import app.lensly.DebugBtcFixture
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.AddressNotes
 import app.lensly.app.EVM_FAMILY
 import app.lensly.app.InternalAccount
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.addressKeyOf
 import app.lensly.app.addressNotesOf
 import app.lensly.app.addressEnds
@@ -148,7 +149,7 @@ private sealed interface SendStep {
     class Mismatch(val send: PreparedSend, val requestId: ByteArray, val parts: List<String>) : SendStep
 
     /** Lensly's signature is held in memory, and the transaction waits for Last Chance. Leaving the page discards it. */
-    class Signed(val send: PreparedSend, val machine: SubmitMachine<ByteArray, String>) : SendStep
+    class Signed(val send: PreparedSend, val machine: SubmitMachine<PairedSignature<ByteArray>, String>) : SendStep
 
     /** The owner ended the send before Lensly's signature was scanned, so nothing reached Lumio. */
     class Declined(val send: PreparedSend) : SendStep
@@ -178,7 +179,7 @@ private const val BITCOIN_PREFIX_TEST = "tb1"
 @Composable
 internal fun SendRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     walletId: String,
     account: AccountId,
     mode: NetworkMode,
@@ -191,7 +192,7 @@ internal fun SendRoute(
     val transactions = rememberTransactions(app)
     val context = LocalContext.current
     val offline = rememberSendOffline(app)
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }
@@ -327,12 +328,12 @@ internal fun SendRoute(
                         scanNotice = ownerWords(error, SIGNATURE_FAILED)
                     }
                 },
-                onSuccess = { raw ->
+                onSuccess = { paired ->
                     val reads = app.evmReadsFor(checkNotNull(session))
                     val chain = scanning.send.chain
                     val machine = SubmitMachine(
-                        signed = raw,
-                        broadcast = { bytes -> withContext(Dispatchers.IO) { EvmSend.broadcast(reads, chain, bytes) } },
+                        signed = paired,
+                        broadcast = { sent -> withContext(Dispatchers.IO) { EvmSend.broadcast(reads, chain, sent) } },
                         describe = { error -> SubmitFailure(ownerWords(error, BROADCAST_FAILED)) },
                     )
                     notice = null

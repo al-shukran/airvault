@@ -15,7 +15,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navArgument
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.entryGestureHolder
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.flow.checkAppPassword
@@ -58,7 +58,7 @@ import kotlinx.coroutines.withContext
 /** The Settings tab's route: the root of the tab, with the list of pages in it. */
 internal fun NavGraphBuilder.settingsRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     listVersion: Int,
     selection: NetworkSelection,
     lockChoices: LockSettingsState,
@@ -68,7 +68,7 @@ internal fun NavGraphBuilder.settingsRoute(
         LumioBackdrop(selection) {
             SettingsRoute(
                 navController = navController,
-                holder = holder,
+                gate = gate,
                 listVersion = listVersion,
                 selection = selection,
                 lockChoices = lockChoices,
@@ -86,14 +86,14 @@ internal fun NavGraphBuilder.settingsRoute(
 @Composable
 private fun SettingsRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     listVersion: Int,
     selection: NetworkSelection,
     lockChoices: LockSettingsState,
     onLock: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }
@@ -108,7 +108,7 @@ private fun SettingsRoute(
     val current = cached ?: remember(store) { store.refresh(); store.facts.value } ?: return
     val gesture = LocalContext.current.entryGestureHolder().current
     val scope = rememberCoroutineScope()
-    TabRoute(tab = LumioTab.SETTINGS, navController = navController, holder = holder, selection = selection, listVersion = listVersion, onLock = onLock) {
+    TabRoute(tab = LumioTab.SETTINGS, navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = onLock) {
         LumioSettingsScreen(
             rows = settingsRows(current, gesture, BuildConfig.VERSION_NAME),
             finish = current.finish,
@@ -171,7 +171,7 @@ internal fun rememberSettingsOffline(): String? {
 /** The routes of the pages below the list. Each one is a Hidden Area screen, with the testnet banner like every Lumio screen. */
 internal fun NavGraphBuilder.settingsPageRoutes(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     selection: NetworkSelection,
     listVersion: Int,
     onChanged: () -> Unit,
@@ -179,19 +179,19 @@ internal fun NavGraphBuilder.settingsPageRoutes(
     onLock: () -> Unit,
 ) {
     lumioComposable(LumioRoute.SETTINGS_DISPLAY) {
-        LumioBackdrop(selection) { DisplaySettingsRoute(navController = navController, holder = holder, onLock = onLock) }
+        LumioBackdrop(selection) { DisplaySettingsRoute(navController = navController, gate = gate, onLock = onLock) }
     }
     lumioComposable(LumioRoute.SETTINGS_TRANSACTIONS) {
-        LumioBackdrop(selection) { TransactionsSettingsRoute(navController = navController, holder = holder, onLock = onLock) }
+        LumioBackdrop(selection) { TransactionsSettingsRoute(navController = navController, gate = gate, onLock = onLock) }
     }
     lumioComposable(LumioRoute.SETTINGS_NETWORKS) {
-        LumioBackdrop(selection) { NetworksSettingsRoute(navController = navController, holder = holder, onLock = onLock) }
+        LumioBackdrop(selection) { NetworksSettingsRoute(navController = navController, gate = gate, onLock = onLock) }
     }
     lumioComposable(LumioRoute.SETTINGS_BITCOIN) {
-        LumioBackdrop(selection) { BitcoinServersRoute(navController = navController, holder = holder, onLock = onLock) }
+        LumioBackdrop(selection) { BitcoinServersRoute(navController = navController, gate = gate, onLock = onLock) }
     }
     lumioComposable(LumioRoute.SETTINGS_ADD_NETWORK) {
-        LumioBackdrop(selection) { AddCustomNetworkRoute(navController = navController, holder = holder, onLock = onLock) }
+        LumioBackdrop(selection) { AddCustomNetworkRoute(navController = navController, gate = gate, onLock = onLock) }
     }
     lumioComposable(LumioRoute.SETTINGS_WALLETS) {
         LumioBackdrop(selection) {
@@ -199,7 +199,7 @@ internal fun NavGraphBuilder.settingsPageRoutes(
                 offline = rememberSettingsOffline(),
                 onBack = { navController.popBackStack() },
                 onLock = onLock,
-                wallets = { WalletsSettingsRoute(navController = navController, holder = holder, selection = selection, listVersion = listVersion) },
+                wallets = { WalletsSettingsRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion) },
             )
         }
     }
@@ -209,16 +209,16 @@ internal fun NavGraphBuilder.settingsPageRoutes(
     ) { entry ->
         val walletId = entry.arguments?.getString(LumioRoute.WALLET_ARG).orEmpty()
         LumioBackdrop(selection) {
-            WalletSettingsRoute(navController = navController, holder = holder, walletId = walletId, listVersion = listVersion, onChanged = onChanged, onLock = onLock)
+            WalletSettingsRoute(navController = navController, gate = gate, walletId = walletId, listVersion = listVersion, onChanged = onChanged, onLock = onLock)
         }
     }
     lumioComposable(LumioRoute.SETTINGS_ADDRESSES) {
         LumioBackdrop(selection) {
-            AddressBookSettingsRoute(navController = navController, holder = holder, listVersion = listVersion, onLock = onLock)
+            AddressBookSettingsRoute(navController = navController, gate = gate, listVersion = listVersion, onLock = onLock)
         }
     }
     lumioComposable(LumioRoute.SETTINGS_SECURITY) {
-        LumioBackdrop(selection) { SecuritySettingsRoute(navController = navController, holder = holder, lockChoices = lockChoices, onLock = onLock) }
+        LumioBackdrop(selection) { SecuritySettingsRoute(navController = navController, gate = gate, lockChoices = lockChoices, onLock = onLock) }
     }
     lumioComposable(LumioRoute.SETTINGS_ABOUT) {
         LumioBackdrop(selection) { AboutSettingsRoute(navController = navController, onLock = onLock) }
@@ -227,20 +227,20 @@ internal fun NavGraphBuilder.settingsPageRoutes(
 
 /** The Networks page: the EVM networks, with the way to the Bitcoin servers, read and written by [EvmSettingsRoute]. */
 @Composable
-private fun NetworksSettingsRoute(navController: NavHostController, holder: VaultHolder, onLock: () -> Unit) {
+private fun NetworksSettingsRoute(navController: NavHostController, gate: VaultGate, onLock: () -> Unit) {
     NetworksSettingsPage(
         offline = rememberSettingsOffline(),
         onBack = { navController.popBackStack() },
         onLock = onLock,
         backLabel = navController.backLabel(),
     ) {
-        EvmSettingsRoute(navController = navController, holder = holder)
+        EvmSettingsRoute(navController = navController, gate = gate)
     }
 }
 
 /** The Bitcoin servers page, pushed from the Networks page. [BitcoinSettingsRoute] reads and writes its fields. */
 @Composable
-private fun BitcoinServersRoute(navController: NavHostController, holder: VaultHolder, onLock: () -> Unit) {
+private fun BitcoinServersRoute(navController: NavHostController, gate: VaultGate, onLock: () -> Unit) {
     SettingsFrame(
         title = "Bitcoin Servers",
         offline = rememberSettingsOffline(),
@@ -248,7 +248,7 @@ private fun BitcoinServersRoute(navController: NavHostController, holder: VaultH
         onLock = onLock,
         backLabel = "Networks",
     ) {
-        BitcoinSettingsRoute(navController = navController, holder = holder)
+        BitcoinSettingsRoute(navController = navController, gate = gate)
     }
 }
 
@@ -257,9 +257,9 @@ private fun BitcoinServersRoute(navController: NavHostController, holder: VaultH
  * Networks page, which reads the chains again when it is shown; a refusal stays on the page under the field it concerns.
  */
 @Composable
-private fun AddCustomNetworkRoute(navController: NavHostController, holder: VaultHolder, onLock: () -> Unit) {
+private fun AddCustomNetworkRoute(navController: NavHostController, gate: VaultGate, onLock: () -> Unit) {
     val app = LocalContext.current.applicationContext as LumioApp
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }
@@ -293,8 +293,8 @@ private fun AddCustomNetworkRoute(navController: NavHostController, holder: Vaul
  * Password step, the Hidden Entry Gesture, whose row opens the choice shared through :shared, and the lock. Each choice applies as the owner makes it.
  */
 @Composable
-private fun SecuritySettingsRoute(navController: NavHostController, holder: VaultHolder, lockChoices: LockSettingsState, onLock: () -> Unit) {
-    val session = holder.openSession() ?: return
+private fun SecuritySettingsRoute(navController: NavHostController, gate: VaultGate, lockChoices: LockSettingsState, onLock: () -> Unit) {
+    val session = gate.openSession() ?: return
     val biometric = (LocalContext.current.applicationContext as LumioApp).biometricUnlock
     val top by navController.currentBackStackEntryAsState()
     val scope = rememberCoroutineScope()
@@ -319,7 +319,7 @@ private fun SecuritySettingsRoute(navController: NavHostController, holder: Vaul
             }
         },
         onEntryGesture = { navController.navigate(LumioRoute.ENTRY_GESTURE) },
-        checkPassword = { password -> checkAppPassword(holder, password) },
+        checkPassword = { password -> checkAppPassword(gate, password) },
         onAutoLock = { choice -> lockChoices.change { it.copy(autoLock = choice) } },
         onBack = { navController.popBackStack() },
         onLock = onLock,

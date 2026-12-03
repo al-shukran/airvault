@@ -1,6 +1,7 @@
 package app.lumio
 
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
@@ -30,15 +31,15 @@ class PasswordChangeTest {
     private val clock = FakeClock()
     // Lazy, because the rule creates the temporary folder only after the test instance is built.
     private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), clock, KDF) }
-    private val holder by lazy { VaultHolder(vault) }
+    private val gate by lazy { testVaultGate(vault) }
 
     @Test
     fun aWrongCurrentPasswordChangesNothing() = runBlocking {
         create()
 
-        assertEquals(PasswordChange.WrongCurrent, changeLumioPassword(holder, WRONG, NEW, NEW))
+        assertEquals(PasswordChange.WrongCurrent, changeLumioPassword(gate, WRONG, NEW, NEW))
 
-        holder.lock()
+        gate.lock()
         unlocked(unlockAfterDelay(OLD)).close()
     }
 
@@ -47,10 +48,10 @@ class PasswordChangeTest {
         create()
 
         // The current password here is wrong, so a result of WrongCurrent would mean the new password was never checked first.
-        assertEquals(PasswordChange.NewPassword(NewPasswordProblem.TooShort), changeLumioPassword(holder, WRONG, "short", "short"))
-        assertEquals(PasswordChange.NewPassword(NewPasswordProblem.Mismatch), changeLumioPassword(holder, WRONG, NEW, OTHER))
+        assertEquals(PasswordChange.NewPassword(NewPasswordProblem.TooShort), changeLumioPassword(gate, WRONG, "short", "short"))
+        assertEquals(PasswordChange.NewPassword(NewPasswordProblem.Mismatch), changeLumioPassword(gate, WRONG, NEW, OTHER))
 
-        holder.lock()
+        gate.lock()
         unlocked(unlockAfterDelay(OLD)).close()
     }
 
@@ -58,9 +59,9 @@ class PasswordChangeTest {
     fun theRightCurrentPasswordChangesTheAppPassword() = runBlocking {
         create()
 
-        assertEquals(PasswordChange.Changed, changeLumioPassword(holder, OLD, NEW, NEW))
+        assertEquals(PasswordChange.Changed, changeLumioPassword(gate, OLD, NEW, NEW))
 
-        holder.lock()
+        gate.lock()
         assertEquals(UnlockResult.Rejected, unlockAfterDelay(OLD))
         unlocked(unlockAfterDelay(NEW)).close()
     }
@@ -69,15 +70,15 @@ class PasswordChangeTest {
     fun aChangeWithTheVaultLockedChangesNothing() = runBlocking {
         assertEquals(CreateResult.Created, vault.create(OLD.toCharArray()))
 
-        assertEquals(PasswordChange.Locked, changeLumioPassword(holder, OLD, NEW, NEW))
+        assertEquals(PasswordChange.Locked, changeLumioPassword(gate, OLD, NEW, NEW))
 
         unlocked(unlockAfterDelay(OLD)).close()
     }
 
-    /** Creates the vault with [OLD] and opens it into the holder, as the gate does. */
+    /** Creates the vault with [OLD] and opens it into the gate, as the gate does. */
     private suspend fun create() {
         assertEquals(CreateResult.Created, vault.create(OLD.toCharArray()))
-        holder.adopt(unlocked(unlockAfterDelay(OLD)), holder.unlockEpoch())
+        gate.adopt(unlocked(unlockAfterDelay(OLD)), gate.unlockEpoch())
     }
 
     /** Moves the clock past any failure delay, then tries [password]. */

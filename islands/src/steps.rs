@@ -21,6 +21,9 @@ pub const UNKNOWN_ID: u32 = 8;
 /// unshown with a reason. `line_count` is the number of step lines, `warning_count` the number of their warnings, and `described` says
 /// whether a describer produced the steps. Steps that are warnings with no line show no value, so [UNREAD] is not set for them.
 pub fn check(decoded: &[u32], consumed: &[u32], exempt: &[u32], line_count: u32, warning_count: u32, described: bool) -> u32 {
+    let every_decoded_is_read_or_exempt = first_unlisted(decoded, consumed, exempt) == decoded.len();
+    let every_read_id_is_decoded = first_unlisted(consumed, decoded, &[]) == consumed.len();
+    let every_exempt_id_is_decoded = first_unlisted(exempt, decoded, &[]) == exempt.len();
     let mut reasons = 0;
     if !described {
         reasons |= NOT_DESCRIBED;
@@ -29,49 +32,64 @@ pub fn check(decoded: &[u32], consumed: &[u32], exempt: &[u32], line_count: u32,
         reasons |= NO_LINES;
     }
     let warnings_only = line_count == 0 && warning_count >= 1;
-    if !warnings_only && !all_in_either(decoded, consumed, exempt) {
+    if !warnings_only && !every_decoded_is_read_or_exempt {
         reasons |= UNREAD;
     }
-    if !(all_in(consumed, decoded) && all_in(exempt, decoded)) {
+    if !(every_read_id_is_decoded && every_exempt_id_is_decoded) {
         reasons |= UNKNOWN_ID;
     }
     reasons
 }
 
-/// Whether `id` is one of `list`.
-fn contains(list: &[u32], id: u32) -> bool {
-    let mut i = 0;
-    while i < list.len() {
-        if list[i] == id {
-            return true;
-        }
-        i += 1;
-    }
-    false
+/// A probe index into the list that [position] searches (proofs only). A proof stores any index in it; the loop invariant of [position]
+/// then holds at that index, so it holds at every index. It replaces a quantifier, which Kani 0.68 cannot instrument in a loop invariant.
+#[cfg(kani)]
+static LIST_PROBE: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+/// A probe index into the ids that [first_unlisted] walks (proofs only), used as [LIST_PROBE] is.
+#[cfg(kani)]
+static IDS_PROBE: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+/// The loop invariant of [position] at the probe index: the probe is not below `i`, or the entry there is not `id`.
+#[cfg(kani)]
+fn not_id_at_probe(list: &[u32], id: u32, i: usize) -> bool {
+    let probe = LIST_PROBE.load(core::sync::atomic::Ordering::Relaxed);
+    probe >= i || list[probe] != id
 }
 
-/// Whether every id of `ids` is one of `list`.
-fn all_in(ids: &[u32], list: &[u32]) -> bool {
-    let mut i = 0;
-    while i < ids.len() {
-        if !contains(list, ids[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    true
+/// The loop invariant of [first_unlisted] at the probe index: the probe is not below `i`, or the id there is listed.
+#[cfg(kani)]
+fn listed_at_probe(ids: &[u32], first: &[u32], second: &[u32], i: usize) -> bool {
+    let probe = IDS_PROBE.load(core::sync::atomic::Ordering::Relaxed);
+    probe >= i || listed(ids, probe, first, second)
 }
 
-/// Whether every id of `ids` is one of `first` or one of `second`.
-fn all_in_either(ids: &[u32], first: &[u32], second: &[u32]) -> bool {
+/// The index of the first entry of `list` that is `id`, or the length of `list` when no entry is. Its loop has a loop invariant under Kani,
+/// which also says that `i` rises on every step, so `list` may have any length and the loop ends.
+fn position(list: &[u32], id: u32) -> usize {
     let mut i = 0;
-    while i < ids.len() {
-        if !contains(first, ids[i]) && !contains(second, ids[i]) {
-            return false;
-        }
+    #[cfg_attr(kani, kani::loop_invariant(i <= list.len() && prev(i) < i && not_id_at_probe(list, id, i)))]
+    while i < list.len() && list[i] != id {
         i += 1;
     }
-    true
+    i
+}
+
+/// Whether id `i` of `ids` is one of `first` or one of `second`. `i` is below the length of `ids`.
+fn listed(ids: &[u32], i: usize, first: &[u32], second: &[u32]) -> bool {
+    position(first, ids[i]) < first.len() || position(second, ids[i]) < second.len()
+}
+
+/// The index of the first id of `ids` that is in neither `first` nor `second`, or the length of `ids` when every id is in one of them.
+/// Its loop has a loop invariant under Kani, which also says that `i` rises on every step, so the lists may have any length and the loop
+/// ends.
+fn first_unlisted(ids: &[u32], first: &[u32], second: &[u32]) -> usize {
+    let mut i = 0;
+    #[cfg_attr(kani, kani::loop_invariant(i <= ids.len() && prev(i) < i && listed_at_probe(ids, first, second, i)))]
+    while i < ids.len() && listed(ids, i, first, second) {
+        i += 1;
+    }
+    i
 }
 
 #[cfg(test)]
@@ -136,138 +154,214 @@ mod tests {
 
 #[cfg(kani)]
 mod proofs {
+    //! The proofs hold for lists of any length and any ids, in four layers, each over the one below it replaced by its proved
+    //! postcondition (FS-660 gives the argument that composes them): lemma A for `position`, lemma B for `listed`, lemma C for
+    //! `first_unlisted`, and the POST harnesses for `check`.
     use super::*;
+    use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 
-    /// The longest list an input takes in these proofs. Every loop unwinds 6 times, which covers it with one to spare.
-    const BOUND: usize = 4;
-
-    /// An id: one of 16 values. The check reads ids only through equality, and at most 12 ids are in play (three lists of at most four),
-    /// which 12 distinct values already tell apart. So 16 values realize every pattern of equal ids the check can meet, and a proof over
-    /// them holds for every 32-bit id (the argument is in FS-660, not a machine proof).
-    fn any_id() -> u32 {
-        u32::from(kani::any::<u8>() & 0x0f)
+    /// Any list of ids the JNI export can pass: any length up to `i32::MAX` (a Java array is no longer), and any 32-bit ids.
+    fn any_ids() -> &'static [u32] {
+        let ids = kani::arbitrary::any_slice_ref_unbounded::<u32>();
+        kani::assume(ids.len() <= i32::MAX as usize);
+        ids
     }
 
-    /// A list of at most `BOUND` symbolic ids, with the first `len` of them in use.
-    fn any_ids() -> ([u32; BOUND], usize) {
-        let mut ids = [0u32; BOUND];
-        let mut i = 0;
-        while i < BOUND {
-            ids[i] = any_id();
-            i += 1;
-        }
-        let len: usize = kani::any();
-        kani::assume(len <= BOUND);
-        (ids, len)
+    /// The address and length of up to three lists a harness names, so a stub can check that it was called with those very lists.
+    static NAMED: [AtomicUsize; 6] = [const { AtomicUsize::new(0) }; 6];
+
+    fn name(index: usize, list: &[u32]) {
+        NAMED[2 * index].store(list.as_ptr() as usize, Relaxed);
+        NAMED[2 * index + 1].store(list.len(), Relaxed);
     }
 
-    /// Whether `id` is one of `list`, by a loop of its own. The proofs state the rule with it, apart from the loops of the check.
-    fn among(id: u32, list: &[u32]) -> bool {
-        let mut found = false;
-        let mut i = 0;
-        while i < list.len() {
-            found |= list[i] == id;
-            i += 1;
+    /// Whether `list` is the very list named `index`: the same address and the same length.
+    fn is_named(index: usize, list: &[u32]) -> bool {
+        NAMED[2 * index].load(Relaxed) == list.as_ptr() as usize && NAMED[2 * index + 1].load(Relaxed) == list.len()
+    }
+
+    /// The number of calls a stub has answered, and the answers it gave, in order.
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    static ANSWERS: [AtomicUsize; 3] = [const { AtomicUsize::new(usize::MAX) }; 3];
+
+    /// Counts a call and keeps its answer. A harness that expects fewer calls than a stub answers fails on the count.
+    fn keep(answer: usize) {
+        let call = CALLS.fetch_add(1, Relaxed);
+        if call < 3 {
+            ANSWERS[call].store(answer, Relaxed);
         }
+    }
+
+    fn answer(call: usize) -> usize {
+        ANSWERS[call].load(Relaxed)
+    }
+
+    /// The postcondition of [position], at the probe index: the answer is at most the length; below the length, the entry at the answer
+    /// is `id`; and when the probe is below the answer, the entry at the probe is not `id`. The probe is any index, so no entry before
+    /// the answer is `id`.
+    fn position_post(list: &[u32], id: u32, found: usize) -> bool {
+        let probe = LIST_PROBE.load(Relaxed);
+        found <= list.len() && (found == list.len() || list[found] == id) && (probe >= found || list[probe] != id)
+    }
+
+    /// Lemma A: for a list of any length, any id and any probe, [position] returns, without a panic, the index of the first entry that is
+    /// the id, or the length when none is.
+    #[kani::proof]
+    fn position_is_the_first_entry_that_is_the_id() {
+        let list = any_ids();
+        let id: u32 = kani::any();
+        LIST_PROBE.store(kani::any(), Relaxed);
+        let found = position(list, id);
+        assert!(position_post(list, id, found));
+    }
+
+    /// [position] as lemma A proves it: any answer that meets its postcondition at the probe.
+    fn position_as_proved(list: &[u32], id: u32) -> usize {
+        let found: usize = kani::any();
+        kani::assume(position_post(list, id, found));
+        keep(found);
         found
     }
 
-    /// The rule, transcribed: every decoded id is read or exempt.
-    fn every_decoded_is_read_or_exempt(decoded: &[u32], consumed: &[u32], exempt: &[u32]) -> bool {
-        let mut ok = true;
-        let mut i = 0;
-        while i < decoded.len() {
-            ok &= among(decoded[i], consumed) || among(decoded[i], exempt);
-            i += 1;
+    /// Lemma B: for lists of any length and any index of `ids`, [listed] is true exactly when id `i` is an entry of `first` or of
+    /// `second`. When it is true, an answer of [position] is an index where the id is; when it is false, the entry at the probe, which is
+    /// any index, is not the id in either list.
+    #[kani::proof]
+    #[kani::stub(position, position_as_proved)]
+    fn listed_is_true_exactly_when_the_id_is_in_either_list() {
+        let (ids, first, second) = (any_ids(), any_ids(), any_ids());
+        let i: usize = kani::any();
+        kani::assume(i < ids.len());
+        let probe: usize = kani::any();
+        LIST_PROBE.store(probe, Relaxed);
+        let id = ids[i];
+        if listed(ids, i, first, second) {
+            let (in_first, in_second) = (answer(0), answer(1));
+            assert!((in_first < first.len() && first[in_first] == id) || (in_second < second.len() && second[in_second] == id));
+        } else {
+            assert!(probe >= first.len() || first[probe] != id);
+            assert!(probe >= second.len() || second[probe] != id);
         }
-        ok
     }
 
-    /// The rule, transcribed: every read or exempt id is decoded.
-    fn every_read_or_exempt_is_decoded(decoded: &[u32], consumed: &[u32], exempt: &[u32]) -> bool {
-        let mut ok = true;
-        let mut i = 0;
-        while i < consumed.len() {
-            ok &= among(consumed[i], decoded);
-            i += 1;
+    /// What [listed] answers at the probe index of the ids. Its answer at every other index is any answer.
+    static LISTED_AT_PROBE: AtomicBool = AtomicBool::new(false);
+
+    /// [listed] as a pure function of its arguments, which lemma B proves: called only with the lists [first_unlisted] was given and an
+    /// index of its ids, and the same answer at the probe on every call. Any other index may get any answer on each call.
+    fn listed_as_proved(ids: &[u32], i: usize, first: &[u32], second: &[u32]) -> bool {
+        assert!(is_named(0, ids) && is_named(1, first) && is_named(2, second));
+        assert!(i < ids.len());
+        if i == IDS_PROBE.load(Relaxed) {
+            LISTED_AT_PROBE.load(Relaxed)
+        } else {
+            kani::any()
         }
-        let mut j = 0;
-        while j < exempt.len() {
-            ok &= among(exempt[j], decoded);
-            j += 1;
+    }
+
+    /// Lemma C: for lists of any length, [first_unlisted] returns, without a panic, the index of the first id that [listed] says is in
+    /// neither list, or the length of the ids when every id is listed. The probe is any index: below the answer [listed] is true there,
+    /// and at the answer, when it is below the length, false.
+    #[kani::proof]
+    #[kani::stub(listed, listed_as_proved)]
+    fn first_unlisted_is_the_first_id_in_neither_list() {
+        let (ids, first, second) = (any_ids(), any_ids(), any_ids());
+        name(0, ids);
+        name(1, first);
+        name(2, second);
+        let probe: usize = kani::any();
+        IDS_PROBE.store(probe, Relaxed);
+        let listed_at_probe: bool = kani::any();
+        LISTED_AT_PROBE.store(listed_at_probe, Relaxed);
+        let found = first_unlisted(ids, first, second);
+        assert!(found <= ids.len());
+        assert!(probe >= found || listed_at_probe);
+        assert!(probe != found || found == ids.len() || !listed_at_probe);
+    }
+
+    /// [first_unlisted] as lemma C proves it: any index up to the length of the ids. It checks that [check] calls it three times, in
+    /// order, on the decoded ids with the read and exempt ids, on the read ids with the decoded ids, and on the exempt ids with the
+    /// decoded ids. The lists it names are the decoded (0), read (1) and exempt (2) ids.
+    fn first_unlisted_as_proved(ids: &[u32], first: &[u32], second: &[u32]) -> usize {
+        match CALLS.load(Relaxed) {
+            0 => assert!(is_named(0, ids) && is_named(1, first) && is_named(2, second)),
+            1 => assert!(is_named(1, ids) && is_named(0, first) && second.is_empty()),
+            2 => assert!(is_named(2, ids) && is_named(0, first) && second.is_empty()),
+            _ => panic!("check calls first_unlisted three times"),
         }
-        ok
+        let found: usize = kani::any();
+        kani::assume(found <= ids.len());
+        keep(found);
+        found
+    }
+
+    /// The answer of [check] on any input, with [first_unlisted] as lemma C proves it, and the three facts the answer rests on, by lemmas
+    /// B and C: every decoded id is read or exempt, every read id is decoded, and every exempt id is decoded.
+    fn check_any(lines: u32, warnings: u32, described: bool) -> (u32, bool, bool, bool) {
+        let (decoded, consumed, exempt) = (any_ids(), any_ids(), any_ids());
+        name(0, decoded);
+        name(1, consumed);
+        name(2, exempt);
+        let reasons = check(decoded, consumed, exempt, lines, warnings, described);
+        assert_eq!(CALLS.load(Relaxed), 3);
+        (reasons, answer(0) == decoded.len(), answer(1) == consumed.len(), answer(2) == exempt.len())
     }
 
     /// (a) POST-1: the answer is 0 exactly when the steps are described, have a line or a warning, name no other id, and read or exempt
     /// every decoded value unless they are warnings with no line.
     #[kani::proof]
-    #[kani::unwind(6)]
+    #[kani::stub(first_unlisted, first_unlisted_as_proved)]
     fn zero_exactly_when_every_condition_holds() {
-        let (decoded, n) = any_ids();
-        let (consumed, c) = any_ids();
-        let (exempt, e) = any_ids();
         let (lines, warnings, described): (u32, u32, bool) = (kani::any(), kani::any(), kani::any());
-        let (decoded, consumed, exempt) = (&decoded[..n], &consumed[..c], &exempt[..e]);
+        let (reasons, every_decoded_is_read_or_exempt, every_read_is_decoded, every_exempt_is_decoded) =
+            check_any(lines, warnings, described);
         let warnings_only = lines == 0 && warnings >= 1;
         let ok = described
             && (lines >= 1 || warnings >= 1)
-            && (warnings_only || every_decoded_is_read_or_exempt(decoded, consumed, exempt))
-            && every_read_or_exempt_is_decoded(decoded, consumed, exempt);
-        assert_eq!(check(decoded, consumed, exempt, lines, warnings, described) == 0, ok);
+            && (warnings_only || every_decoded_is_read_or_exempt)
+            && every_read_is_decoded
+            && every_exempt_is_decoded;
+        assert_eq!(reasons == 0, ok);
     }
 
     /// (b1) POST-2: UNREAD is set exactly when a decoded value is neither read nor exempt, and the steps are not warnings with no line.
     #[kani::proof]
-    #[kani::unwind(6)]
+    #[kani::stub(first_unlisted, first_unlisted_as_proved)]
     fn unread_is_set_exactly_when_a_decoded_value_is_unaccounted() {
-        let (decoded, n) = any_ids();
-        let (consumed, c) = any_ids();
-        let (exempt, e) = any_ids();
         let (lines, warnings, described): (u32, u32, bool) = (kani::any(), kani::any(), kani::any());
-        let (decoded, consumed, exempt) = (&decoded[..n], &consumed[..c], &exempt[..e]);
-        let reasons = check(decoded, consumed, exempt, lines, warnings, described);
+        let (reasons, every_decoded_is_read_or_exempt, _, _) = check_any(lines, warnings, described);
         let warnings_only = lines == 0 && warnings >= 1;
-        assert_eq!(reasons & UNREAD != 0, !warnings_only && !every_decoded_is_read_or_exempt(decoded, consumed, exempt));
+        assert_eq!(reasons & UNREAD != 0, !warnings_only && !every_decoded_is_read_or_exempt);
     }
 
     /// (b2) POST-2: each of the other reason bits is set for its own cause, and no bit outside the four is ever set.
     #[kani::proof]
-    #[kani::unwind(6)]
+    #[kani::stub(first_unlisted, first_unlisted_as_proved)]
     fn the_other_reason_bits_are_set_for_their_own_causes() {
-        let (decoded, n) = any_ids();
-        let (consumed, c) = any_ids();
-        let (exempt, e) = any_ids();
         let (lines, warnings, described): (u32, u32, bool) = (kani::any(), kani::any(), kani::any());
-        let (decoded, consumed, exempt) = (&decoded[..n], &consumed[..c], &exempt[..e]);
-        let reasons = check(decoded, consumed, exempt, lines, warnings, described);
+        let (reasons, _, every_read_is_decoded, every_exempt_is_decoded) = check_any(lines, warnings, described);
         assert_eq!(reasons & NOT_DESCRIBED != 0, !described);
         assert_eq!(reasons & NO_LINES != 0, lines == 0 && warnings == 0);
-        assert_eq!(reasons & UNKNOWN_ID != 0, !every_read_or_exempt_is_decoded(decoded, consumed, exempt));
+        assert_eq!(reasons & UNKNOWN_ID != 0, !(every_read_is_decoded && every_exempt_is_decoded));
         assert_eq!(reasons & !(NOT_DESCRIBED | NO_LINES | UNREAD | UNKNOWN_ID), 0);
     }
 
     /// (c) POST-3: steps that no describer produced are never shown, whatever the ids say.
     #[kani::proof]
-    #[kani::unwind(6)]
+    #[kani::stub(first_unlisted, first_unlisted_as_proved)]
     fn steps_that_no_describer_produced_are_never_ok() {
-        let (decoded, n) = any_ids();
-        let (consumed, c) = any_ids();
-        let (exempt, e) = any_ids();
         let (lines, warnings): (u32, u32) = (kani::any(), kani::any());
-        let reasons = check(&decoded[..n], &consumed[..c], &exempt[..e], lines, warnings, false);
+        let (reasons, _, _, _) = check_any(lines, warnings, false);
         assert!(reasons & NOT_DESCRIBED != 0);
     }
 
-    /// (d) POST-4: no input panics, and the answer is only ever one of the defined reason bits.
+    /// (d) POST-4: no input panics, and the answer is only ever one of the defined reason bits. Lemmas A and C show that the loops of
+    /// [position] and [first_unlisted] end without a panic, and lemma B that [listed] does.
     #[kani::proof]
-    #[kani::unwind(6)]
+    #[kani::stub(first_unlisted, first_unlisted_as_proved)]
     fn never_panics() {
-        let (decoded, n) = any_ids();
-        let (consumed, c) = any_ids();
-        let (exempt, e) = any_ids();
         let (lines, warnings, described): (u32, u32, bool) = (kani::any(), kani::any(), kani::any());
-        let reasons = check(&decoded[..n], &consumed[..c], &exempt[..e], lines, warnings, described);
+        let (reasons, _, _, _) = check_any(lines, warnings, described);
         assert!(reasons <= NOT_DESCRIBED | NO_LINES | UNREAD | UNKNOWN_ID);
     }
 }

@@ -28,7 +28,8 @@ internal fun isSecureRequired(
     fingerprint: String,
 ): Boolean = !((debug || benchmark) && isEmulator(hardware, product, fingerprint))
 
-internal fun isEmulator(hardware: String, product: String, fingerprint: String): Boolean =
+/** Used by :vault. */
+fun isEmulator(hardware: String, product: String, fingerprint: String): Boolean =
     hardware == "ranchu" ||
         hardware == "goldfish" ||
         product.startsWith("sdk_") ||

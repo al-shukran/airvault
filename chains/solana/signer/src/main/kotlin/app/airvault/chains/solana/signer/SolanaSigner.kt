@@ -40,8 +40,8 @@ object SolanaSigner : SignerApp<SolanaDecoded> {
 
     /**
      * Signs the sign data that [decoded] holds with the Ed25519 key of the path its header names, and answers with the `sol-signature`. The key must
-     * be the account the request names, checked under the same rules as the review. The signature covers the sign data as it is, which is the
-     * transaction message or the off-chain message.
+     * be the account the request names, checked under the same rules as the review. A transaction is signed as the fields of its review encode it, and
+     * those must equal the sign data. An off-chain message is signed the same way, from the fields of its review.
      */
     override fun sign(decoded: SolanaDecoded, approval: Approval, keys: KeyAccess): SignResponse {
         val ok = when (decoded) {
@@ -57,8 +57,18 @@ object SolanaSigner : SignerApp<SolanaDecoded> {
         val index = SolanaRequestCheck.accountIndexOf(path.steps) ?: throw IllegalArgumentException(SolanaRequestCheck.PATH_REFUSED)
         val key = keys.publicKey(Curve.ED25519_SLIP10, path).bytes
         val checked = SolanaRequestCheck.checkSigner(sol, ok.signData, ok.instructions, index, key)
-        if (checked is SolanaRequestCheck.Result.Refused) throw IllegalArgumentException(checked.reason)
-        val signature = keys.signEd25519(Curve.ED25519_SLIP10, path, sol.signData)
+        val review = when (checked) {
+            is SolanaRequestCheck.Result.Ok -> checked.review
+            is SolanaRequestCheck.Result.Refused -> throw IllegalArgumentException(checked.reason)
+        }
+        // A transaction is signed as its review's fields spell it out. A message is signed as its review's fields spell it out,
+        // and they must be the request's bytes.
+        val signed = when (review.signType) {
+            SolSignType.TRANSACTION -> SolanaSigned(review.signedFields()).bytes
+            SolSignType.MESSAGE -> OffchainSigned(checkNotNull(review.offchainMessage).signedFields()).bytes
+        }
+        require(signed.contentEquals(sol.signData)) { SolanaRequestCheck.UNREADABLE_TRANSACTION }
+        val signature = keys.signEd25519(Curve.ED25519_SLIP10, path, signed)
         return SignResponse(SolSignResponse.UR_TYPE, SolSignResponse.cbor(requestId, signature))
     }
 }

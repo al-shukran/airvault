@@ -1,6 +1,5 @@
 package app.lensly.app
 
-import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultSession
 
 /**
@@ -13,15 +12,11 @@ import app.lensly.core.vault.VaultSession
  * [attach] makes the state that an app keeps for each open session. The shared cover keeps none, so it defaults to nothing.
  */
 class VaultHolder(
-    val vault: Vault,
     private val attach: (VaultSession) -> SessionAttachment? = { null },
 ) {
     private var session: VaultSession? = null
     private var attachment: SessionAttachment? = null
     private var epoch = 0L
-
-    /** The tries left before erase to warn with, as [Vault.triesBeforeErase] says. */
-    suspend fun triesBeforeErase(): Int? = vault.triesBeforeErase()
 
     /** The open session, or null while the vault is locked. */
     @Synchronized

@@ -67,14 +67,14 @@ class SessionReadsTest {
 
     @Test
     fun lockingTheHolderDropsTheKeptReads() {
-        val holder = VaultHolder(Vault(VaultLayout(tmp.root), keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))) { SessionReads(it) }
-        val epoch = holder.unlockEpoch()
-        assertTrue(holder.adopt(VaultSession(VaultLayout(tmp.root), keys, key.copyOf()), epoch))
-        assertNotNull(holder.sessionReads(), "An open session has its reads.")
+        val gate = testVaultGate(Vault(VaultLayout(tmp.root), keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))) { SessionReads(it) }
+        val epoch = gate.unlockEpoch()
+        assertTrue(gate.adopt(VaultSession(VaultLayout(tmp.root), keys, key.copyOf()), epoch))
+        assertNotNull(gate.sessionReads(), "An open session has its reads.")
 
-        holder.lock()
-        assertNull(holder.sessionReads(), "Locking drops the reads with the session.")
-        assertNull(holder.openSession())
+        gate.lock()
+        assertNull(gate.sessionReads(), "Locking drops the reads with the session.")
+        assertNull(gate.openSession())
     }
 
     @Test
@@ -134,16 +134,16 @@ class SessionReadsTest {
     @Test
     fun lockingWipesTheKeptEthereumView() {
         val id = newWallet("FIRST")
-        val holder = VaultHolder(Vault(VaultLayout(tmp.root), keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))) { SessionReads(it) }
-        val epoch = holder.unlockEpoch()
-        assertTrue(holder.adopt(VaultSession(VaultLayout(tmp.root), keys, key.copyOf()), epoch))
-        val reads = requireNotNull(holder.sessionReads())
+        val gate = testVaultGate(Vault(VaultLayout(tmp.root), keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))) { SessionReads(it) }
+        val epoch = gate.unlockEpoch()
+        assertTrue(gate.adopt(VaultSession(VaultLayout(tmp.root), keys, key.copyOf()), epoch))
+        val reads = requireNotNull(gate.sessionReads())
         reads.ethereumAccounts(id)
         assertNotNull(reads.cachedEthereumAccounts(id))
 
-        holder.lock()
+        gate.lock()
         assertNull(reads.cachedEthereumAccounts(id), "Locking wipes the view the old reads kept.")
-        assertNull(holder.sessionReads(), "The next unlock starts with no reads.")
+        assertNull(gate.sessionReads(), "The next unlock starts with no reads.")
     }
 
     @Test

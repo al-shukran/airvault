@@ -11,7 +11,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import app.lensly.app.HideDelay
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.WalletDraft
 import app.lensly.core.wallet.Mnemonic
 import app.lensly.ui.wallet.CeremonyChoiceScreen
@@ -30,15 +30,15 @@ import app.lensly.ui.wallet.WalletStartScreen
  * 24 words, and the quiz. The passphrase and name screens are shared with restore, in [walletRoutes]. Each flow
  * screen needs the draft of a started ceremony, so a missing draft sends the owner back to the start.
  */
-internal fun NavGraphBuilder.createRoutes(navController: NavHostController, holder: VaultHolder) {
+internal fun NavGraphBuilder.createRoutes(navController: NavHostController, gate: VaultGate) {
     vaultComposable(HiddenRoute.CEREMONY_CHOICE) { entry ->
         HiddenBackdrop { CeremonyChoiceRoute(navController, entry) }
     }
     vaultComposable(HiddenRoute.DICE) { entry ->
-        HiddenBackdrop { EntropyRoute(navController, holder, EntropyMode.Dice, entry) }
+        HiddenBackdrop { EntropyRoute(navController, gate, EntropyMode.Dice, entry) }
     }
     vaultComposable(HiddenRoute.COINS) { entry ->
-        HiddenBackdrop { EntropyRoute(navController, holder, EntropyMode.Coins, entry) }
+        HiddenBackdrop { EntropyRoute(navController, gate, EntropyMode.Coins, entry) }
     }
     vaultComposable(HiddenRoute.SKIP) { entry -> HiddenBackdrop { SkipRoute(navController, entry) } }
     vaultComposable(HiddenRoute.RESULT) { entry -> HiddenBackdrop { ResultRoute(navController, entry) } }
@@ -80,12 +80,12 @@ private fun CeremonyChoiceRoute(navController: NavHostController, entry: NavBack
  * string is the mixer input, whatever its length.
  */
 @Composable
-private fun EntropyRoute(navController: NavHostController, holder: VaultHolder, mode: EntropyMode, entry: NavBackStackEntry) {
+private fun EntropyRoute(navController: NavHostController, gate: VaultGate, mode: EntropyMode, entry: NavBackStackEntry) {
     val draft = draftOf(navController, entry)
     RequireDraft(navController, ready = draft.commitmentHex.isNotEmpty())
     // The delay the owner saved in Settings. The default shows until it is read.
     var hideDelay by remember { mutableStateOf(HideDelay.DEFAULT) }
-    LaunchedEffect(Unit) { hideDelay = readHideDelay(holder) }
+    LaunchedEffect(Unit) { hideDelay = readHideDelay(gate) }
     val minimum = EntropyTargets.minimumFor(mode)
     val fullStrength = EntropyTargets.fullStrengthFor(mode)
     var entered by remember(mode) { mutableStateOf("") }

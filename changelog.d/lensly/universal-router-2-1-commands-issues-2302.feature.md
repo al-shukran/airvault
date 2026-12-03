@@ -1,0 +1,1 @@
+Lensly can read swaps and payments sent to Uniswap's Universal Router 2.1.1 and 2.1.2, once the approved-contracts list it ships is signed again. A swap that sets a minimum price for each hop is shown as raw input with a warning for now.

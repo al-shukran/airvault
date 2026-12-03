@@ -1,6 +1,6 @@
 package app.lumio
 
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.vault.DuressResult
 import app.lensly.core.vault.PolicyReason
 import app.lensly.core.vault.VaultException
@@ -24,19 +24,19 @@ import kotlinx.coroutines.withContext
  * row reads Not Set. NonCancellable from the session on, so a set that has started runs to its outcome. Setting it again replaces the Duress
  * Password and its decoy.
  */
-suspend fun setLumioDuressPassword(holder: VaultHolder, current: String?, password: String, repeat: String): PasswordChange {
+suspend fun setLumioDuressPassword(gate: VaultGate, current: String?, password: String, repeat: String): PasswordChange {
     newPasswordProblem(password, repeat)?.let { return PasswordChange.NewPassword(it) }
     if (current != null) {
-        when (checkAppPassword(holder, current.toCharArray())) {
+        when (checkAppPassword(gate, current.toCharArray())) {
             PasswordCheck.Accepted -> Unit
             PasswordCheck.Rejected -> return PasswordChange.WrongCurrent
             PasswordCheck.Unavailable -> return PasswordChange.Unavailable
         }
     }
     return withContext(NonCancellable) {
-        val session = holder.openSession() ?: return@withContext PasswordChange.Locked
+        val session = gate.openSession() ?: return@withContext PasswordChange.Locked
         try {
-            when (val result = holder.vault.setDuress(session, password.toCharArray(), ::populateDecoy)) {
+            when (val result = gate.setDuress(session, password.toCharArray(), ::populateDecoy)) {
                 DuressResult.Enabled -> tickDuress(session)
                 is DuressResult.PolicyRejected -> PasswordChange.NewPassword(
                     if (result.reason == PolicyReason.TOO_SHORT) NewPasswordProblem.TooShort else NewPasswordProblem.TooWeak,

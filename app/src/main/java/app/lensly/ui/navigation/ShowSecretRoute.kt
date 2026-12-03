@@ -15,7 +15,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.navigation.NavHostController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.WalletStore
 import app.lensly.core.vault.RealClock
 import app.lensly.core.vault.VaultSession
@@ -41,11 +41,11 @@ private const val COUNTDOWN_TICK_MS = 1_000L
  * the app leaves the foreground, and when this screen goes away. Lock still takes the owner to the camera.
  */
 @Composable
-internal fun ShowSecretRoute(navController: NavHostController, holder: VaultHolder, walletId: String) {
-    val session = rememberOpenSession(navController, holder) ?: return
+internal fun ShowSecretRoute(navController: NavHostController, gate: VaultGate, walletId: String) {
+    val session = rememberOpenSession(navController, gate) ?: return
     val scope = rememberCoroutineScope()
     val password = remember { PasswordBuffer() }
-    val flow = remember(walletId) { RevealFlow(VaultRevealPorts(holder, walletId)) { RealClock.elapsedMillis() } }
+    val flow = remember(walletId) { RevealFlow(VaultRevealPorts(gate, walletId)) { RealClock.elapsedMillis() } }
     val step by flow.state.collectAsState()
     var length by remember { mutableIntStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -74,7 +74,7 @@ internal fun ShowSecretRoute(navController: NavHostController, holder: VaultHold
         }
     }
     // The tries left are read each time the App Password is asked, so the warning counts the wrong tries just made.
-    LaunchedEffect(awaitingPassword) { if (awaitingPassword) triesLeft = holder.triesBeforeErase() }
+    LaunchedEffect(awaitingPassword) { if (awaitingPassword) triesLeft = gate.triesBeforeErase() }
     // A lock has its own navigation, so LOCKED does nothing here.
     LaunchedEffect(step) {
         when ((step as? RevealStep.Cleared)?.reason) {

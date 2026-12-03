@@ -19,7 +19,7 @@ import androidx.core.net.toUri
 import androidx.navigation.NavHostController
 import app.airvault.core.model.AccountId
 import app.lensly.app.ALGORAND_FAMILY
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
 import app.lensly.app.isolated
 import app.lensly.app.plainLabel
@@ -148,7 +148,7 @@ private const val COIN_NOT_OFFERED = "This asset cannot be sent from here."
 @Composable
 internal fun AlgorandSendRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     mode: NetworkMode,
     walletId: String,
     account: AccountId,
@@ -161,7 +161,7 @@ internal fun AlgorandSendRoute(
     val transactions = rememberTransactions(app)
     val context = LocalContext.current
     val offline = rememberSendOffline(app)
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }
@@ -204,7 +204,7 @@ internal fun AlgorandSendRoute(
     val isAlgo = selected.assetId == null
     // The fee of an ALGO send and the most that can be sent, both worked out from the loaded parameters. An asset's most is what the account holds.
     val feeEstimate: BigInteger? = if (loaded != null && to != null && isAlgo) {
-        runCatching { AlgorandSend.estimateFee(loaded, signer, to, BigInteger.ONE) }.getOrNull()
+        runCatching { algorandAmountFee(loaded, signer, to, amount) }.getOrNull()
     } else {
         null
     }
@@ -332,10 +332,10 @@ internal fun AlgorandSendRoute(
                     scanReading = null
                     scanNotice = AlgorandSend.ownerWords(error, SIGNATURE_FAILED)
                 },
-                onSuccess = { bytes ->
+                onSuccess = { paired ->
                     val machine = SubmitMachine(
-                        signed = bytes,
-                        broadcast = { signedBytes -> withContext(Dispatchers.IO) { AlgorandSend.broadcast(scheduler, current.plan, signedBytes) } },
+                        signed = paired,
+                        broadcast = { sent -> withContext(Dispatchers.IO) { AlgorandSend.broadcast(scheduler, current.plan, sent) } },
                         describe = ::algorandFailure,
                     )
                     notice = null
@@ -663,6 +663,14 @@ private fun assetDetail(asset: AlgorandAsset): String = when (val held = asset.h
     null -> if (asset.assetId == null) "Native Coin" else "No balance on this address"
     else -> "Balance ${AlgorandAssets.text(held, asset.decimals)} ${asset.symbol}"
 }
+
+/**
+ * The fee the Amount page shows for an ALGO send of the amount typed as [amount]: the fee of that amount, which the signed transaction carries, since
+ * the size of the transaction and so its fee grow with the amount. Before an amount is typed, the fee of 1 microAlgo is shown.
+ */
+@VisibleForTesting
+internal fun algorandAmountFee(funds: AlgorandFunds, signer: ByteArray, to: ByteArray, amount: String): BigInteger =
+    AlgorandSend.estimateFee(funds, signer, to, runCatching { AlgorandSend.microAlgos(amount) }.getOrDefault(BigInteger.ONE))
 
 /** The reason [text] cannot be sent in [asset], given the most that can be: null when it can, or when nothing is typed yet. */
 internal fun amountError(text: String, asset: AlgorandAsset, max: BigInteger?): String? {

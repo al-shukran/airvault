@@ -11,7 +11,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
 import app.lumio.data.config.ProviderConfig
@@ -53,9 +53,9 @@ private fun catalogOf(app: LumioApp, settings: EvmSettings): List<EvmChain> = Ev
  * it, and the section says why it failed.
  */
 @Composable
-internal fun EvmSettingsRoute(navController: NavHostController, holder: VaultHolder) {
+internal fun EvmSettingsRoute(navController: NavHostController, gate: VaultGate) {
     val app = LocalContext.current.applicationContext as LumioApp
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }
@@ -137,9 +137,9 @@ internal suspend fun customRpcStatus(reads: EvmReads, saved: Map<String, Provide
  * stored addresses kept as they were.
  */
 @Composable
-internal fun EvmNetworkRoute(navController: NavHostController, holder: VaultHolder, chainId: Long, onLock: () -> Unit) {
+internal fun EvmNetworkRoute(navController: NavHostController, gate: VaultGate, chainId: Long, onLock: () -> Unit) {
     val app = LocalContext.current.applicationContext as LumioApp
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }

@@ -10,7 +10,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
 import app.lumio.data.config.DisplaySettings
@@ -40,13 +40,13 @@ private class SettingChange<T>(
 @Composable
 private fun <T> rememberSettingChange(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     defaults: T,
     settingOf: (LumioVault) -> StateFlow<T>,
     update: (LumioVault, (T) -> T) -> Unit,
 ): SettingChange<T>? {
     val app = LocalContext.current.applicationContext as LumioApp
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }
@@ -67,8 +67,8 @@ private fun <T> rememberSettingChange(
 
 /** The Display page of the settings: whether balances show, the currency, the theme and the smallest balance a list shows. */
 @Composable
-internal fun DisplaySettingsRoute(navController: NavHostController, holder: VaultHolder, onLock: () -> Unit) {
-    val display = rememberSettingChange(navController, holder, DisplaySettings(), LumioVault::display, LumioVault::updateDisplay) ?: return
+internal fun DisplaySettingsRoute(navController: NavHostController, gate: VaultGate, onLock: () -> Unit) {
+    val display = rememberSettingChange(navController, gate, DisplaySettings(), LumioVault::display, LumioVault::updateDisplay) ?: return
     DisplaySettingsPage(
         settings = display.settings,
         notice = display.notice,
@@ -85,8 +85,8 @@ internal fun DisplaySettingsRoute(navController: NavHostController, holder: Vaul
 
 /** The Transactions page of the settings: whether spam is hidden, the Last Chance pause, and the backup of the comments on the transactions. */
 @Composable
-internal fun TransactionsSettingsRoute(navController: NavHostController, holder: VaultHolder, onLock: () -> Unit) {
-    val transactions = rememberSettingChange(navController, holder, TransactionSettings(), LumioVault::transactions, LumioVault::updateTransactions)
+internal fun TransactionsSettingsRoute(navController: NavHostController, gate: VaultGate, onLock: () -> Unit) {
+    val transactions = rememberSettingChange(navController, gate, TransactionSettings(), LumioVault::transactions, LumioVault::updateTransactions)
         ?: return
     TransactionsSettingsPage(
         settings = transactions.settings,
@@ -96,6 +96,6 @@ internal fun TransactionsSettingsRoute(navController: NavHostController, holder:
         offline = rememberSettingsOffline(),
         onBack = { navController.popBackStack() },
         onLock = onLock,
-        comments = { CommentBackupRoute(holder = holder) },
+        comments = { CommentBackupRoute(gate = gate) },
     )
 }

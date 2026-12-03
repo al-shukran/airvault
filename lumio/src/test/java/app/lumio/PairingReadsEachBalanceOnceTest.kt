@@ -15,7 +15,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.test.core.app.ApplicationProvider
 import android.os.Looper
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
@@ -69,7 +70,7 @@ class PairingReadsEachBalanceOnceTest {
     private val clock = FakeClock()
     private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), clock, KDF) }
     private val database by lazy { LumioDatabase.open(context, File(tmp.root, "lumio.db")) }
-    private val holder by lazy { VaultHolder(vault, attach = { LumioVault(it, database) }) }
+    private val gate by lazy { testVaultGate(vault, attach = { LumioVault(it, database) }) }
     private val draft = PairDraft()
     private lateinit var nav: NavHostController
 
@@ -108,12 +109,12 @@ class PairingReadsEachBalanceOnceTest {
         val walletId = pairedWallet()
         val rpcUrl = rpc.url("/").toString()
         EvmSettingsStore.write(
-            checkNotNull(holder.openSession()),
+            checkNotNull(gate.openSession()),
             EvmSettings(addressCount = 1, enabled = setOf(MONAD_TESTNET), rpc = mapOf(MONAD_TESTNET to ChainRpcs(custom = listOf(rpcUrl), active = rpcUrl))),
         )
         setGraph()
         // The Wallets home is open on the testnet side, as it is once the vault opens.
-        val vaultAttachment = checkNotNull(holder.sessionAttachment() as? LumioVault)
+        val vaultAttachment = checkNotNull(gate.sessionAttachment() as? LumioVault)
         val home = WalletsBoard(app, vaultAttachment).also { vaultAttachment.wallets = it }
         home.showSide(NetworkMode.TESTNET, listVersion = 0)
         awaitUntil { home.view != null }
@@ -136,8 +137,8 @@ class PairingReadsEachBalanceOnceTest {
 
     /** An open vault with one paired wallet, saved as the pairing review saves it. */
     private fun pairedWallet(): String = runBlocking {
-        assertEquals(GateOutcome.Opened, createFirstVault(holder, PASSWORD.toCharArray()))
-        val session = checkNotNull(holder.openSession())
+        assertEquals(GateOutcome.Opened, createFirstVault(gate, PASSWORD.toCharArray()))
+        val session = checkNotNull(gate.openSession())
         PairedWallets.save(session, PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Account 0"))), nowMs = 100L).id
     }
 
@@ -148,7 +149,7 @@ class PairingReadsEachBalanceOnceTest {
                 NavHost(navController = nav, startDestination = LumioRoute.WALLETS) {
                     composable(LumioRoute.WALLETS) { Text("Accounts root") }
                     composable(LumioRoute.PAIR_REVIEW) {
-                        PairReviewRoute(navController = nav, holder = holder, draft = draft, onChanged = {}, onLock = {})
+                        PairReviewRoute(navController = nav, gate = gate, draft = draft, onChanged = {}, onLock = {})
                     }
                     composable(
                         route = LumioRoute.FIRST_SYNC,
@@ -156,7 +157,7 @@ class PairingReadsEachBalanceOnceTest {
                     ) { entry ->
                         FirstSyncRoute(
                             navController = nav,
-                            holder = holder,
+                            gate = gate,
                             walletId = entry.arguments?.getString(LumioRoute.WALLET_ARG).orEmpty(),
                             mode = NetworkMode.TESTNET,
                             onLock = {},

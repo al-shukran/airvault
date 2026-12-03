@@ -19,7 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
 import androidx.navigation.NavHostController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.addressBookEntryFor
 import app.lensly.app.canonicalAddressOn
 import app.lensly.app.chainOfAddress
@@ -50,10 +50,10 @@ import kotlinx.coroutines.withContext
  * first frame has it. A transaction the store does not hold leaves the screen.
  */
 @Composable
-internal fun TransactionDetailRoute(navController: NavHostController, holder: VaultHolder, walletId: String, account: String, txId: String, onLock: () -> Unit) {
+internal fun TransactionDetailRoute(navController: NavHostController, gate: VaultGate, walletId: String, account: String, txId: String, onLock: () -> Unit) {
     val app = LocalContext.current.applicationContext as LumioApp
     val context = LocalContext.current
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }
@@ -148,7 +148,7 @@ internal fun isSameAddress(counterparty: String?, address: String): Boolean {
  * so only this vault can open it. Each action reports its result under the rows.
  */
 @Composable
-internal fun CommentBackupRoute(holder: VaultHolder) {
+internal fun CommentBackupRoute(gate: VaultGate) {
     val context = LocalContext.current
     val app = context.applicationContext as LumioApp
     val scope = rememberCoroutineScope()
@@ -157,13 +157,13 @@ internal fun CommentBackupRoute(holder: VaultHolder) {
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(EXPORT_TYPE)) { uri ->
         PickerStop.disarm()
         if (uri != null) {
-            scope.launch { notice = withContext(Dispatchers.IO) { exportComments(context, app, holder.openSession(), uri) } }
+            scope.launch { notice = withContext(Dispatchers.IO) { exportComments(context, app, gate.openSession(), uri) } }
         }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         PickerStop.disarm()
         if (uri != null) {
-            scope.launch { notice = withContext(Dispatchers.IO) { importComments(context, app, holder.openSession(), uri) } }
+            scope.launch { notice = withContext(Dispatchers.IO) { importComments(context, app, gate.openSession(), uri) } }
         }
     }
     // A device without the picker reports it under the rows, and the launch is undone, so the idle countdown is not left waiting for it.

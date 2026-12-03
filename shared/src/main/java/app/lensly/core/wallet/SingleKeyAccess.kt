@@ -34,9 +34,6 @@ class SingleKeyAccess(private val privateKey: ByteArray, private val heldPath: P
     override fun signEd25519(curve: Curve, path: Path, message: ByteArray): ByteArray =
         throw UnsupportedOperationException("A Single Key holds no Ed25519 key.")
 
-    override fun <T> withPrivateKey(curve: Curve, path: Path, block: (ByteArray) -> T): T =
-        throw UnsupportedOperationException("This wallet's key access does not hand out raw private keys.")
-
     /** Refuses a key other than the one held: it must be a secp256k1 key at the held path. */
     private fun requireHeld(curve: Curve, path: Path) {
         require(curve == Curve.SECP256K1 && path == heldPath) { "$path on $curve is not the account this Single Key holds." }

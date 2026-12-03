@@ -17,6 +17,8 @@ import app.airvault.core.model.checked
 import app.airvault.core.model.printableText
 import app.airvault.core.model.text
 import app.airvault.core.model.trimmedAmount
+import app.airvault.core.model.unsignedBig
+import app.airvault.core.model.unsignedText
 import app.airvault.chains.algorand.AlgoAddress
 import java.math.BigInteger
 import java.util.Base64
@@ -59,17 +61,17 @@ private object Fields {
     val lease = FieldPath("algorand.lease")
     val group = FieldPath("algorand.group")
     val closeTo = FieldPath("algorand.closeTo")
-    val rekeyTo = FieldPath("algorand.rekeyTo")
-    val assetSender = FieldPath("algorand.assetSender")
     val origin = FieldPath("algorand.origin")
 }
 
 /**
- * The review of this request (spec 3.2), with the coverage check applied: a field the parser read that no row shows is a BLOCK. The title,
- * the sentence, the rows and the warnings are the ones the Algorand review has always shown.
+ * The review of this request (spec 3.2), with the coverage check applied: a signed value that no row shows and no exclusion names is a BLOCK.
+ * The decoded set is the path of every signed value the signed bytes carry ([written]), plus the claimed origin, never what the rows name.
+ * The title, the sentence, the rows and the warnings are the ones the Algorand review has always shown.
  */
 fun AlgorandRequestReview.toReview(): Review {
     val chain = algorandChainId(network.genesisHash)
+    val items = accounting(chain)
     return Review(
         title = if ((txn as? AssetTransfer)?.isOptIn == true) "Opt In to Asset" else "Review",
         chain = chain,
@@ -77,9 +79,12 @@ fun AlgorandRequestReview.toReview(): Review {
         summary = listOf(sentence()),
         // The fee is a row of the Transaction section. The Review Record keeps the rows, so the fee is recorded once, there.
         facts = emptyList(),
-        sections = listOf(ReviewSection("Transaction", rows(chain))),
+        sections = listOf(ReviewSection("Transaction", items.flatMap { it.rows })),
         warnings = warnings.map { warningOf(it) },
-        coverage = Coverage(decoded = decodedFields(), excluded = excludedFields()),
+        coverage = Coverage(
+            decoded = signedFields().written().mapTo(LinkedHashSet()) { it.path } + listOfNotNull(origin?.let { Fields.origin }),
+            excluded = items.mapNotNull { item -> item.exclusion?.let { item.path to it } }.toMap(),
+        ),
     ).checked()
 }
 
@@ -93,11 +98,11 @@ fun AlgorandRequestReview.warningText(warning: AlgorandWarning): String = when (
     }
     AlgorandWarning.UNKNOWN_ASSET -> when (val t = txn) {
         is AssetTransfer ->
-            "Unknown asset #${t.assetId}: Lensly does not know its name or decimals, so its amount is shown in base units."
+            "Unknown asset #${unsignedText(t.assetId)}: Lensly does not know its name or decimals, so its amount is shown in base units."
         is Payment -> "Lensly does not know this asset."
     }
     AlgorandWarning.GROUP -> "Part of a group: other transactions in the group are not shown"
-    AlgorandWarning.LEASE -> "This transaction carries a lease: another transaction with the same lease cannot be confirmed until round ${txn.lastValid}."
+    AlgorandWarning.LEASE -> "This transaction carries a lease: another transaction with the same lease cannot be confirmed until round ${unsignedText(txn.lastValid)}."
 }
 
 private fun AlgorandRequestReview.warningOf(warning: AlgorandWarning): Warning = when (warning) {
@@ -134,20 +139,20 @@ private fun AlgorandRequestReview.sentence(): SummaryPart = when (val t = txn) {
  * called by its ID, and its amount is in base units.
  */
 private fun AlgorandRequestReview.assetSummary(txn: AssetTransfer, asset: Asa?): SummaryPart {
-    val name = asset?.unitName ?: "asset ${txn.assetId}"
+    val name = asset?.unitName ?: "asset ${unsignedText(txn.assetId)}"
     val receiver = AlgoAddress.encode(txn.receiver)
     val closeTo = txn.closeTo?.let { AlgoAddress.encode(it) }
     return when {
         txn.isOptIn -> SummaryPart.Text("Opt in to $name.")
         txn.isOptOut && closeTo != null -> SummaryPart.Text("Opt out of $name, remaining balance goes to $closeTo.")
         closeTo != null -> {
-            val amount = if (asset == null) "${txn.amount} base units of asset ${txn.assetId}" else assetAmount(txn.amount, asset).text()
+            val amount = if (asset == null) "${unsignedText(txn.amount)} base units of asset ${unsignedText(txn.assetId)}" else assetAmount(txn.amount, asset).text()
             SummaryPart.Text("Sends $amount to $receiver. The rest goes to $closeTo, and the asset is removed.")
         }
         else -> {
             val from = txn.assetSender?.let { AlgoAddress.encode(it) } ?: signerAddress
             if (asset == null) {
-                SummaryPart.Send(txn.amount.toString(), "base units of asset ${txn.assetId}", from, receiver)
+                SummaryPart.Send(unsignedText(txn.amount), "base units of asset ${unsignedText(txn.assetId)}", from, receiver)
             } else {
                 SummaryPart.Send(trimmedAmount(txn.amount.toBig(), asset.decimals), asset.unitName, from, receiver)
             }
@@ -156,78 +161,122 @@ private fun AlgorandRequestReview.assetSummary(txn: AssetTransfer, asset: Asa?):
 }
 
 /**
- * The rows of the Transaction section, in order: the sender, the origin the wallet names, what the transaction moves, its fee, its rounds,
- * lease, group, note and close-to.
+ * The path the review decodes this signed value as, which its row or its exclusion must name (FS-656-P1). The `when` is exhaustive, so a new
+ * kind of signed value does not compile until it has a path.
  */
-private fun AlgorandRequestReview.rows(chain: ChainId): List<ReviewRow> = buildList {
-    add(ReviewRow("Sender", DisplayValue.Address(chain, signerAddress), Fields.sender))
-    origin?.let { add(ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(it), Fields.origin, notes = listOf(ORIGIN_NOTE))) }
-    when (val t = txn) {
-        is Payment -> {
-            add(ReviewRow("Receiver", addressOf(chain, t.receiver), Fields.receiver))
-            add(ReviewRow("Amount", algoAmount(t.amount), Fields.amount))
-        }
-        is AssetTransfer -> {
-            add(ReviewRow("Asset", DisplayValue.Text(assetName(t.assetId, asset)), Fields.assetId))
-            add(ReviewRow("Asset ID", DisplayValue.Number(t.assetId.toBig()), Fields.assetId))
-            // An opt-in moves no units, and its receiver is the sender itself, so it shows neither an amount nor a receiver.
-            if (!t.isOptIn) {
-                add(ReviewRow("Amount", assetAmount(t.amount, asset), Fields.amount))
-                add(ReviewRow("Receiver", addressOf(chain, t.receiver), Fields.receiver))
-            }
-        }
+private val AlgoSignedField.path: FieldPath
+    get() = when (this) {
+        is AlgoSignedField.Type -> Fields.type
+        is AlgoSignedField.Sender -> Fields.sender
+        is AlgoSignedField.Fee -> Fields.fee
+        is AlgoSignedField.FirstValid -> Fields.firstValid
+        is AlgoSignedField.LastValid -> Fields.lastValid
+        is AlgoSignedField.GenesisId -> Fields.genesisId
+        is AlgoSignedField.GenesisHash -> Fields.genesisHash
+        is AlgoSignedField.Lease -> Fields.lease
+        is AlgoSignedField.Group -> Fields.group
+        is AlgoSignedField.Note -> Fields.note
+        is AlgoSignedField.Receiver -> Fields.receiver
+        is AlgoSignedField.Amount -> Fields.amount
+        is AlgoSignedField.AssetId -> Fields.assetId
+        is AlgoSignedField.CloseTo -> Fields.closeTo
     }
-    add(ReviewRow("Fee", algoAmount(txn.fee), Fields.fee))
-    add(ReviewRow("Valid from Round", DisplayValue.Number(txn.firstValid.toBig()), Fields.firstValid))
-    add(ReviewRow("Valid until Round", DisplayValue.Number(txn.lastValid.toBig()), Fields.lastValid))
-    txn.lease?.let { add(ReviewRow("Lease", DisplayValue.Bytes(it), Fields.lease)) }
-    txn.group?.let { add(ReviewRow("Group ID", DisplayValue.Bytes(it), Fields.group)) }
-    noteValue(txn.note)?.let { add(ReviewRow(if (it is DisplayValue.Text) "Note (Text)" else "Note (Hex)", it, Fields.note)) }
-    closeTo?.let {
-        val label = if (txn is Payment) "Close Remainder To" else "Close Holding To"
-        add(ReviewRow(label, addressOf(chain, it), Fields.closeTo))
+
+/**
+ * What the review does with one signed value. [path] is the field the rows and the exclusion name it by. [rows] are the rows it shows, none when
+ * the transaction has no such value. [exclusion] is the reason the review does not show it, when it does not.
+ */
+private class Accounted(val path: FieldPath, val rows: List<ReviewRow>, val exclusion: String? = null)
+
+/**
+ * The accounting of every signed value, in the order the Transaction section shows them: the sender, then the claimed origin, then the rest.
+ * The origin is claimed by the request and is not signed, so it is no field. It is counted here beside the signed values, with its row.
+ */
+private fun AlgorandRequestReview.accounting(chain: ChainId): List<Accounted> {
+    val (sender, signed) = signedFields().map { accounted(it, chain) }.partition { it.path == Fields.sender }
+    // The claimed origin from the request, not signed: shown after the sender. The review counts it as decoded.
+    val claimedOrigin = origin?.let {
+        Accounted(Fields.origin, listOf(ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(it), Fields.origin, notes = listOf(ORIGIN_NOTE))))
     }
+    return sender + listOfNotNull(claimedOrigin) + signed
 }
 
-/** The fields the parser read from this transaction: each one the encoding carries, since canonical msgpack leaves out a zero value. */
-private fun AlgorandRequestReview.decodedFields(): Set<FieldPath> = buildSet {
-    val t = txn
-    add(Fields.type)
-    add(Fields.sender)
-    origin?.let { add(Fields.origin) }
-    add(Fields.genesisId)
-    add(Fields.genesisHash)
-    if (t.fee != 0UL) add(Fields.fee)
-    if (t.firstValid != 0UL) add(Fields.firstValid)
-    if (t.lastValid != 0UL) add(Fields.lastValid)
-    if (t.note.isNotEmpty()) add(Fields.note)
-    if (t.lease != null) add(Fields.lease)
-    if (t.group != null) add(Fields.group)
-    if (t.rekeyTo != null) add(Fields.rekeyTo)
-    when (t) {
-        is Payment -> {
-            add(Fields.receiver)
-            if (t.amount != 0UL) add(Fields.amount)
-            if (t.closeTo != null) add(Fields.closeTo)
-        }
-        is AssetTransfer -> {
-            add(Fields.assetId)
-            add(Fields.receiver)
-            if (t.amount != 0UL) add(Fields.amount)
-            if (t.closeTo != null) add(Fields.closeTo)
-            if (t.assetSender != null) add(Fields.assetSender)
-        }
+/**
+ * The rows and the coverage of one signed value. The `when` is exhaustive over the sealed type, so a new kind does not compile until it is
+ * accounted for here. The value comes from [field]; the review supplies only the context a value cannot give, such as the asset or an opt-in.
+ */
+private fun AlgorandRequestReview.accounted(field: AlgoSignedField, chain: ChainId): Accounted = when (field) {
+    is AlgoSignedField.Type ->
+        Accounted(Fields.type, emptyList(), exclusion = "the title and the summary name the transaction type")
+    is AlgoSignedField.Sender -> Accounted(
+        Fields.sender,
+        listOf(ReviewRow("Sender", DisplayValue.Address(chain, AlgoAddress.encode(field.address)), Fields.sender)),
+    )
+    is AlgoSignedField.Fee -> Accounted(
+        Fields.fee,
+        listOf(ReviewRow("Fee", algoAmount(field.microAlgos), Fields.fee)),
+    )
+    is AlgoSignedField.FirstValid -> Accounted(
+        Fields.firstValid,
+        listOf(ReviewRow("Valid from Round", DisplayValue.Number(field.round.toBig()), Fields.firstValid)),
+    )
+    is AlgoSignedField.LastValid -> Accounted(
+        Fields.lastValid,
+        listOf(ReviewRow("Valid until Round", DisplayValue.Number(field.round.toBig()), Fields.lastValid)),
+    )
+    is AlgoSignedField.GenesisId -> Accounted(
+        Fields.genesisId,
+        emptyList(),
+        exclusion = "the header names the network by its genesis ID",
+    )
+    is AlgoSignedField.GenesisHash -> Accounted(
+        Fields.genesisHash,
+        emptyList(),
+        exclusion = "the genesis hash is checked against the network, and a transaction for another network is refused",
+    )
+    is AlgoSignedField.Lease -> Accounted(
+        Fields.lease,
+        listOfNotNull(field.lease?.let { ReviewRow("Lease", DisplayValue.Bytes(it), Fields.lease) }),
+    )
+    is AlgoSignedField.Group -> Accounted(
+        Fields.group,
+        listOfNotNull(field.group?.let { ReviewRow("Group ID", DisplayValue.Bytes(it), Fields.group) }),
+    )
+    is AlgoSignedField.Note -> Accounted(
+        Fields.note,
+        listOfNotNull(noteValue(field.note)?.let { ReviewRow(if (it is DisplayValue.Text) "Note (Text)" else "Note (Hex)", it, Fields.note) }),
+    )
+    // An opt-in sends to the sender's own address, so the review shows no receiver.
+    is AlgoSignedField.Receiver -> if (optIn) {
+        Accounted(Fields.receiver, emptyList(), exclusion = "an opt-in sends to the sender's own address, so the review shows no receiver")
+    } else {
+        Accounted(Fields.receiver, listOf(ReviewRow("Receiver", addressOf(chain, field.address), Fields.receiver)))
     }
+    // An opt-in moves no units, so the review shows no amount.
+    is AlgoSignedField.Amount -> Accounted(
+        Fields.amount,
+        if (optIn) emptyList() else listOf(ReviewRow("Amount", amountValue(field.units), Fields.amount)),
+    )
+    is AlgoSignedField.AssetId -> Accounted(
+        Fields.assetId,
+        listOf(
+            ReviewRow("Asset", DisplayValue.Text(assetName(field.id, asset)), Fields.assetId),
+            ReviewRow("Asset ID", DisplayValue.Number(field.id.toBig()), Fields.assetId),
+        ),
+    )
+    is AlgoSignedField.CloseTo -> Accounted(
+        Fields.closeTo,
+        listOfNotNull(field.address?.let { ReviewRow(if (txn is Payment) "Close Remainder To" else "Close Holding To", addressOf(chain, it), Fields.closeTo) }),
+    )
 }
 
-/** The decoded fields that the review does not show, with the reason it does not. */
-private fun AlgorandRequestReview.excludedFields(): Map<FieldPath, String> = buildMap {
-    put(Fields.type, "the title and the summary name the transaction type")
-    put(Fields.genesisId, "the header names the network by its genesis ID")
-    put(Fields.genesisHash, "the genesis hash is checked against the network, and a transaction for another network is refused")
-    if ((txn as? AssetTransfer)?.isOptIn == true) {
-        put(Fields.receiver, "an opt-in sends to the sender's own address, so the review shows no receiver")
-    }
+/** An opt-in: an asset transfer of no units to the sender's own address, which adds the asset to the account. */
+private val AlgorandRequestReview.optIn: Boolean get() = (txn as? AssetTransfer)?.isOptIn == true
+
+/** The amount a row shows: microAlgos for a payment, and the asset's own units for an asset transfer. */
+private fun AlgorandRequestReview.amountValue(units: ULong): DisplayValue.Amount = when (txn) {
+    is Payment -> algoAmount(units)
+    is AssetTransfer -> assetAmount(units, asset)
 }
 
 private fun addressOf(chain: ChainId, key: ByteArray): DisplayValue = DisplayValue.Address(chain, AlgoAddress.encode(key))
@@ -246,9 +295,9 @@ private fun assetAmount(amount: ULong, asset: Asa?): DisplayValue.Amount =
 
 /** The name of an asset in a row: its unit name, with its name in brackets when the two differ, or "Unknown asset #id". */
 private fun assetName(assetId: ULong, asset: Asa?): String = when {
-    asset == null -> "Unknown asset #$assetId"
+    asset == null -> "Unknown asset #${unsignedText(assetId)}"
     asset.name.isEmpty() || asset.name == asset.unitName -> asset.unitName
     else -> "${asset.unitName} (${asset.name})"
 }
 
-private fun ULong.toBig(): BigInteger = BigInteger(toString())
+private fun ULong.toBig(): BigInteger = unsignedBig(this)

@@ -2,6 +2,7 @@
 package app.lensly.app.export
 
 import app.airvault.chains.evm.evmAddressOf
+import app.airvault.core.islands.Islands
 import app.airvault.core.model.AddressKind
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.Curve
@@ -261,29 +262,40 @@ object PairingCodec {
     /** The accounts of [accounts] in runs: each run is consecutive accounts that [continues] one another. */
     private fun runsOf(accounts: List<PairingAccount>): List<List<PairingAccount>> {
         val runs = mutableListOf<MutableList<PairingAccount>>()
+        val ids = mutableMapOf<Any, Long>()
         for (account in accounts) {
             val last = runs.lastOrNull()
-            if (last != null && continues(last, account)) last += account else runs += mutableListOf(account)
+            if (last != null && continues(last, account, ids)) last += account else runs += mutableListOf(account)
         }
         return runs
     }
 
     /**
      * True when [account] extends [run]: it is the next account index of the same chain, with the same curve, kind, path shape, key length and
-     * chain-code shape, so the run can state each of them once.
+     * chain-code shape, so the run can state each of them once. The island decides it (islands/src/pairing.rs) from the numbers that [fieldsOf]
+     * gives, in which the chains and the suffixes are numbered by [ids] over one encode.
      */
-    private fun continues(run: List<PairingAccount>, account: PairingAccount): Boolean {
-        val head = run[0].export
-        val next = account.export
-        return next.chain == head.chain &&
-            next.publicKey.curve == head.publicKey.curve &&
-            next.kind == head.kind &&
-            purposeOf(next) == purposeOf(head) &&
-            coinOf(next) == coinOf(head) &&
-            suffixOf(next) == suffixOf(head) &&
-            next.publicKey.bytes.size == head.publicKey.bytes.size &&
-            (next.chainCode == null) == (head.chainCode == null) &&
-            indexOf(next) == indexOf(head) + run.size
+    internal fun continues(run: List<PairingAccount>, account: PairingAccount, ids: MutableMap<Any, Long>): Boolean =
+        Islands.continuesRun(fieldsOf(run[0].export, ids), run.size.toLong(), fieldsOf(account.export, ids))
+
+    /**
+     * The nine numbers that [continues] compares for [export]: the chain id, the curve code, the kind code, the purpose, the coin type, the
+     * suffix id, the key length, the chain-code presence (0 or 1) and the account index. A chain or a suffix takes the next number of [ids]
+     * the first time it is seen, so equal chains and equal suffixes get equal numbers.
+     */
+    private fun fieldsOf(export: AccountExport, ids: MutableMap<Any, Long>): LongArray {
+        fun numberOf(key: Any): Long = ids.getOrPut(key) { ids.size.toLong() }
+        return longArrayOf(
+            numberOf(export.chain),
+            curveCode(export.publicKey.curve),
+            kindCode(export.kind),
+            purposeOf(export),
+            coinOf(export),
+            numberOf(suffixOf(export)),
+            export.publicKey.bytes.size.toLong(),
+            if (export.chainCode == null) 0L else 1L,
+            indexOf(export),
+        )
     }
 
     private fun encodeRun(run: List<PairingAccount>, autoNameBase: String, indexes: Map<String, Int>): Cbor {
@@ -321,7 +333,7 @@ object PairingCodec {
         val coin = uintValue(required(fields, 5L), INDEX_MASK).toInt()
         val first = uintValue(required(fields, 6L), INDEX_MASK)
         val count = uintValue(required(fields, 7L), MAX_ACCOUNTS.toLong()).toInt()
-        if (count < 1 || first + count - 1 > INDEX_MASK) refuse()
+        if (!Islands.runFits(first, count.toLong())) refuse()
         val suffix = items(required(fields, 8L), MAX_SUFFIX).map { uintValue(it, INDEX_MASK).toInt() }
         val material = (required(fields, 9L) as? Cbor.Bytes)?.value ?: refuse()
         if (material.size % count != 0 || material.size / count != keyBytesOf(curve)) refuse()
@@ -419,7 +431,7 @@ object PairingCodec {
     /** A lower-case UUID is packed as its 16 bytes. Any other id stays text, so the id that is read back is the one that was written. */
     private fun entryIdItem(id: String): Cbor {
         val uuid = runCatching { UUID.fromString(id) }.getOrNull()
-        if (uuid == null || uuid.toString() != id) return Cbor.Text(id)
+        if (uuid == null || !Islands.isCanonicalUuid(id.toByteArray())) return Cbor.Text(id)
         val bytes = ByteBuffer.allocate(UUID_BYTES).putLong(uuid.mostSignificantBits).putLong(uuid.leastSignificantBits).array()
         return Cbor.Bytes(bytes)
     }
@@ -558,4 +570,16 @@ object PairingCodec {
         if (size !in minBytes..maxBytes || !hasNoHiddenCharacter(value)) refuse()
         return value
     }
+}
+
+/**
+ * [text] cut to at most [maxBytes] UTF-8 bytes, at a character boundary. Lensly cuts every name, label and group it pairs with it, so an
+ * Auto-Name longer than [PairingCodec.MAX_NAME_BYTES] (a long base and its index) travels cut, and Lumio tells it apart by cutting the same way.
+ */
+fun fitBytes(text: String, maxBytes: Int): String {
+    var end = text.length
+    while (text.substring(0, end).toByteArray(Charsets.UTF_8).size > maxBytes) {
+        end = text.offsetByCodePoints(end, -1)
+    }
+    return text.substring(0, end)
 }

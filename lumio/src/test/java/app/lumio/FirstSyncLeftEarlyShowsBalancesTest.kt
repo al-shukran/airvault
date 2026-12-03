@@ -15,7 +15,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.test.core.app.ApplicationProvider
 import android.os.Looper
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
@@ -71,7 +72,7 @@ class FirstSyncLeftEarlyShowsBalancesTest {
     private val clock = FakeClock()
     private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), clock, KDF) }
     private val database by lazy { LumioDatabase.open(context, File(tmp.root, "lumio.db")) }
-    private val holder by lazy { VaultHolder(vault, attach = { LumioVault(it, database) }) }
+    private val vaultGate by lazy { testVaultGate(vault, attach = { LumioVault(it, database) }) }
     private val draft = PairDraft()
     private lateinit var nav: NavHostController
 
@@ -111,15 +112,15 @@ class FirstSyncLeftEarlyShowsBalancesTest {
 
     @Test
     fun leavingTheFirstSyncEarlyStillShowsTheBalancesItReads() {
-        assertEquals(GateOutcome.Opened, runBlocking { createFirstVault(holder, PASSWORD.toCharArray()) })
+        assertEquals(GateOutcome.Opened, runBlocking { createFirstVault(vaultGate, PASSWORD.toCharArray()) })
         val rpcUrl = rpc.url("/").toString()
         EvmSettingsStore.write(
-            checkNotNull(holder.openSession()),
+            checkNotNull(vaultGate.openSession()),
             EvmSettings(addressCount = 1, enabled = setOf(MONAD_TESTNET), rpc = mapOf(MONAD_TESTNET to ChainRpcs(custom = listOf(rpcUrl), active = rpcUrl))),
         )
         setGraph()
         // The Wallets home is open on the testnet side with no wallet, as it is once the vault opens.
-        val vaultAttachment = checkNotNull(holder.sessionAttachment() as? LumioVault)
+        val vaultAttachment = checkNotNull(vaultGate.sessionAttachment() as? LumioVault)
         val board = WalletsBoard(app, vaultAttachment).also { vaultAttachment.wallets = it }
         board.showSide(NetworkMode.TESTNET, listVersion = 0)
         awaitUntil { board.view != null }
@@ -157,7 +158,7 @@ class FirstSyncLeftEarlyShowsBalancesTest {
                 NavHost(navController = nav, startDestination = LumioRoute.WALLETS) {
                     composable(LumioRoute.WALLETS) { Text("Accounts root") }
                     composable(LumioRoute.PAIR_REVIEW) {
-                        PairReviewRoute(navController = nav, holder = holder, draft = draft, onChanged = {}, onLock = {})
+                        PairReviewRoute(navController = nav, gate = vaultGate, draft = draft, onChanged = {}, onLock = {})
                     }
                     composable(
                         route = LumioRoute.FIRST_SYNC,
@@ -165,7 +166,7 @@ class FirstSyncLeftEarlyShowsBalancesTest {
                     ) { entry ->
                         FirstSyncRoute(
                             navController = nav,
-                            holder = holder,
+                            gate = vaultGate,
                             walletId = entry.arguments?.getString(LumioRoute.WALLET_ARG).orEmpty(),
                             mode = NetworkMode.TESTNET,
                             onLock = {},

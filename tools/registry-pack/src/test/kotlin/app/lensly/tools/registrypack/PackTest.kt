@@ -137,6 +137,8 @@ class PackTest {
             ),
             "impossible date" to source.copy(createdAt = "2026-02-30"),
             "control character in name" to source.copy(networks = listOf(network.copy(name = "Li\u0007nea"))),
+            "space in token symbol" to source.copy(tokens = listOf(token.copy(symbol = "US DC"))),
+            "space in native symbol" to source.copy(networks = listOf(network.copy(nativeSymbol = "E TH"))),
             "bidi control in token name" to source.copy(tokens = listOf(token.copy(name = "USD‮Coin"))),
             "repeated network" to source.copy(networks = listOf(network, network.copy(name = "Again"))),
             "repeated token" to source.copy(tokens = listOf(token, token.copy(symbol = "USDC2"))),

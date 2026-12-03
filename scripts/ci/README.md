@@ -15,8 +15,9 @@ master starts no run, so push a commit to start the gate.
 
 1. DCO (`scripts/dco_check.py`, pull requests only).
 2. `static`: no Gradle.
-3. `kani` (`islands-needed.sh` decides): only when a file under `islands/` changed. It installs Kani on a cache miss and proves the
-   islands' decisions, every harness except the slow ones in `islands/kani-nightly.txt`, in parallel. It needs no Gradle.
+3. `kani` (`islands-needed.sh` decides): only when a file under `islands/` changed, except Lean files (`islands/lean/`) and `.md`
+   files, which skip it. It installs Kani on a cache miss and proves the islands' decisions, every harness except the slow ones in
+   `islands/kani-nightly.txt`, in parallel. It needs no Gradle. The `ci.yml` step times out after 25 minutes.
 4. The secrets scan (gitleaks over the commits of the event) and dependency review (pull requests only, once
    `DEPENDENCY_GRAPH_ENABLED=true`).
 5. The dependency cache, and `resolve` on a miss.
@@ -31,13 +32,14 @@ Gradle. A push to master, a failed diff and an empty list run it. Nightly runs e
 | Step | Runs | Where |
 |---|---|---|
 | `resolve` | `./gradlew resolveAll`, the only online step; retried when a repository is unreachable | `ci.yml` and nightly `build`, on a dependency-cache miss |
-| `static` | `bash -n` on every script, `check-test-network.sh`, `check-mnemonics.sh`, `check-cleartext-sources.sh`, `check-release-log-identifiers.sh`, `check-address-short.sh`, `check-vault-entry-callers.sh`, `check-unlock-stretch.sh`, `check-key-access-callers.sh`, `check-chains-dependencies.sh`, the `shasum` check of `app/src/main/cpp/brotli/UPSTREAM.sha256`, `check-workflow-guards.sh`, `selftest-guards.sh` | `ci.yml` |
-| `kani` | `cargo kani list` names the harnesses of `islands/`; `cargo kani --exact --output-format=terse -j` runs every one except the names in `islands/kani-nightly.txt`. `kani-full` runs them all with `cargo kani --output-format=terse -j`. Installs Kani 0.68.0 with `cargo install --locked kani-verifier` when `cargo-kani` is missing, then runs `cargo kani setup --use-local-bundle` on the release bundle, whose SHA-256 is checked first (`KANI_BUNDLE_SHA256` in `run-step.sh`, #1943); `ci.yml` caches `~/.kani` and the cargo-kani binaries by version. Runs only when `islands-needed.sh` finds a changed file under `islands/` | `ci.yml`; `kani-full` in nightly `kani` |
+| `static` | `bash -n` on every script, `check-test-network.sh`, `check-mnemonics.sh`, `check-cleartext-sources.sh`, `check-java-sources.sh`, `check-release-log-identifiers.sh`, `check-address-short.sh`, `check-vault-entry-callers.sh`, `check-unlock-stretch.sh`, `check-key-access-callers.sh`, `check-chains-dependencies.sh`, the `shasum` check of `app/src/main/cpp/brotli/UPSTREAM.sha256`, `check-workflow-guards.sh`, `selftest-guards.sh` | `ci.yml` |
+| `kani` | `cargo kani list` names the harnesses of `islands/`; `cargo kani --exact --output-format=terse -j` runs every one except the names in `islands/kani-nightly.txt`. `kani-full` runs them all with `cargo kani --output-format=terse -j`. Installs Kani 0.68.0 with `cargo install --locked kani-verifier` when `cargo-kani` is missing, then runs `cargo kani setup --use-local-bundle` on the release bundle, whose SHA-256 is checked first (`KANI_BUNDLE_SHA256` in `run-step.sh`, #1943); `ci.yml` caches `~/.kani` and the cargo-kani binaries by version. Runs only when `islands-needed.sh` finds a changed file under `islands/` other than Lean (`islands/lean/`) or `.md`; `ci.yml` gives the step `timeout-minutes: 25` so a hung run fails there | `ci.yml`; `kani-full` in nightly `kani` |
+| `lean` | `lean` on each file of `islands/lean/`, from `islands/`: the Lean 4 proofs that the FS-658 Kani proofs build on. Downloads the Lean 4.35.0 Linux release and checks its SHA-256 first (`LEAN_BUNDLE_SHA256` in `run-step.sh`). Runs on every push, before `kani`. `ci.yml` saves it under `~/.cache/lean-4.35.0` by version, nightly `kani` only restores it, and a hit skips the download | `ci.yml`; nightly `kani` |
 | `manifest` | merged manifests (no INTERNET or ACCESS_NETWORK_STATE in `:app`, Lumio's allow-list), no OkHttp on `:app`'s release classpath | `ci.yml` |
-| `compile` | the main and unit-test code of `:app`, `:lumio`, `:shared` and every pure JVM module with a `src/test` set | `ci.yml` |
-| `unit` | every unit test with `--fail-fast` (it fails first when `app`, `lumio` or `shared` has no `src/test` folder with a `*Test.kt` file, which Gradle would pass as NO-SOURCE), except the pixel tests of `:app` and `:lumio` (`-PskipScreenshotTests` leaves out `*ScreenshotTest`) and the fuzz targets | `ci.yml`; nightly `build` on the schedule |
+| `compile` | the main and unit-test code of `:app`, `:lumio`, `:shared`, `:vault`, `:vault-gate` and every pure JVM module with a `src/test` set | `ci.yml` |
+| `unit` | every unit test with `--fail-fast` (it fails first when `app`, `lumio`, `shared`, `vault` or `vault-gate` has no `src/test` folder with a `*Test.kt` file, which Gradle would pass as NO-SOURCE), except the pixel tests of `:app` and `:lumio` (`-PskipScreenshotTests` leaves out `*ScreenshotTest`) and the fuzz targets | `ci.yml`; nightly `build` on the schedule |
 | `fuzz` | the Jazzer seed replays, `app.lensly.fuzz.*`, with `-PfuzzLane` in their own JVM | `ci.yml` |
-| `lint` | `lintReportDebug` of the main sources of `:app`, `:lumio` and `:shared` | nightly `build` |
+| `lint` | `lintReportDebug` of the main sources of `:app`, `:lumio`, `:shared`, `:vault`, `:vault-gate` and `:lumio-gate` | nightly `build` |
 | `apk` | the Lumio debug APK, `:lumio:assembleDebug` | nightly `build` |
 | `android-tests` | androidTest and benchmark compile of `:app` and `:lumio` | nightly `build` |
 
@@ -97,6 +99,14 @@ classpath for OkHttp. Cleartext HTTP is checked in the sources by `check-clearte
 module's `src/` outside `src/debug/` (so quotes, spacing, case and `shared/` resources cannot hide `cleartextTrafficPermitted` or
 `usesCleartextTraffic` set to true). It runs in the `static` step, with no Gradle.
 
+## Java source guard — `check-java-sources.sh`
+
+Runs in the `static` step, with no Gradle. Kotlin compiles `internal` to public bytecode, so Java source in any module could call the
+declarations FS-660's compile-time claims keep to their own module (#2329). The check fails for every `.java` file (any case of the
+extension, in any directory except `.git/` and `.claude/worktrees/`; git-ignored build output is skipped) that `java-sources.sha256` does not list with its exact
+SHA-256, and for a listed file that is missing. It rejects symlinks. The list holds the vendored Brotli decoder (`shared/src/main/java/org/brotli/dec`); a change
+to one of its files updates the line with `shasum -a 256 <file>`.
+
 ## Guard self-test — `selftest-guards.sh`
 
 Runs in the `static` step. It feeds `check-cleartext-sources.sh` and `check-workflow-guards.sh` broken copies (single quotes, upper case,
@@ -125,25 +135,29 @@ scripts/ci/check-mnemonics.sh   # prints the count of files checked, or each fil
 
 ## Vault entry callers — `check-vault-entry-callers.sh`
 
-Runs in the `static` step, with no Gradle. It fails when a shipped source file calls `Vault.wipe`, `unlock`, `unlockWithVaultKey`,
-`verify` or `setFailureLimits` on a receiver whose name ends in `vault`, or uses the failure store (its constructor, `recordKeyFile`,
-`recordFailure`, `recordSuccess`, `recordLimits`, `FailureStore.forget`), and the file is not listed in
-`scripts/ci/vault-entry-callers.txt`. Each listed file needs a one-line reason. Every source set counts except the test sets. A listed
-file also fails when it declares an exported component of an `AndroidManifest`, or lies under a QR, UR or network package that the
-list's header names. The guard checks the callers only. FS-655 (`docs/formal-verification/fs-655-vault-fail-closed-wipe.md`) states why
-the callers matter, and a new caller needs a review under it before it is listed. The one debug caller, `DebugDemoSeed.kt`, is driven only by the shell: `DebugDemoActivity` starts it, and that activity is exported only behind `android.permission.DUMP`.
+Runs in the `static` step, with no Gradle. It fails when a shipped source file calls a vault entry point or uses the failure store, and the
+file is not listed in `scripts/ci/vault-entry-callers.txt`. The entry points are `Vault.wipe`, `unlock`, `unlockWithVaultKey`, `verify`,
+`setFailureLimits` and `finishPendingWipe`, called on a receiver whose name ends in `vault`. In a file that names the `Vault` type, the
+names only `Vault` declares (`unlockWithVaultKey`, `setFailureLimits`, `finishPendingWipe`) are called on any receiver, and `wipe`,
+`unlock` and `verify` are called on a receiver declared as a `Vault` in that file. The failure store is its constructor, `recordKeyFile`,
+`recordFailure`, `recordSuccess`, `recordLimits` and `FailureStore.forget`. Each listed file needs a one-line reason. Every source set
+counts except the test sets. A listed file also fails when it declares an exported component of an `AndroidManifest`, or lies under a QR,
+UR or network package that the list's header names. An exported component's file must not name a class declared in a listed file. A
+reviewed exception to that last rule goes in `scripts/ci/vault-entry-exemptions.txt`, and the guard refuses any path outside a debug source
+set there. The one exemption today is `DebugDemoActivity.kt`: it is debug only, exported only behind `android.permission.DUMP`, and starts
+`DebugDemoSeed.kt`, which is a listed caller. The guard checks the callers only. FS-655 (`docs/formal-verification/fs-655-vault-fail-closed-wipe.md`)
+states why the callers matter, and a new caller needs a review under it before it is listed.
 
 ## Unlock stretch — `check-unlock-stretch.sh`
 
-Runs in the `static` step, with no Gradle. It reads the tokens of `shared/src/main/java/app/lensly/core/vault/Vault.kt` (or the file it is
+Runs in the `static` step, with no Gradle. It reads the tokens of `vault/src/main/java/app/lensly/core/vault/Vault.kt` (or the file it is
 given), and checks five rules. (a) A name that reaches a password stretch (`deriveSoftKey`, `deriveStoredKey`, `opensSlot`,
 `calibrateKdf`, `KdfCalibration`, `argon2*`, the PBKDF2 and scrypt names, and reflection) is named only inside a Vault function on its
 allowed list, each with a reason; `unlockSoftKey` names only `deriveSoftKey`. (b) Every `unlockSoftKey` takes `FailureChecked` or
-`FailureCheck.Refused` first. (c) `FailureChecked` is built by one factory, `of`, which only `checkFailureStateLocked` calls. (d) The
+`FailureCheck.Refused` first. (c) `FailureChecked` is built by one factory, `count`, which only `checkFailureStateLocked` calls. (d) The
 declarations reached from `checkPasswordLocked`, by any name they contain, stop at `unlockSoftKey` and reach no allowed non-unlock
-function. (e) Every Vault function that takes a password (a `CharArray` or `String` parameter named `pass*` or `pin`) is on the rule (a)
-list, is `unlockSoftKey`, is on the non-unlock list (`create`, `rekey`, `setDuress`), or reaches `checkPasswordLocked` before its body
-names `openSessionLocked`. A key-only unlock (`unlockWithVaultKey`) takes no password, so (e) does not check it.
+function. (e) `OpenGate.KeyOnly`, the gate of a session opened from a vault key with no password, is constructed exactly once, inside
+`unlockWithVaultKey`, and no string template names it.
 
 It is a text check, not a type check. Declarations are found from their keywords at any indentation, annotated or not, and bodies from
 their braces. Comments and plain string text are ignored; the code inside a string template (`${...}`) is read. It cannot see a stretch
@@ -151,13 +165,15 @@ under a name it does not list, such as a new KDF primitive or one defined in ano
 guard checks the names a type cannot see. FS-655 (`docs/formal-verification/fs-655-vault-fail-closed-wipe.md`) states what it establishes.
 ## Key access callers — `check-key-access-callers.sh`
 
-Runs in the `static` step, with no Gradle. It fails when a file that ships reaches a raw key, an unscoped `KeyAccess` or, under
-`chains/`, a signing primitive, and the file is not listed in `scripts/ci/key-access-callers.txt` with a one-line reason. The rules are
+Runs in the `static` step, with no Gradle. It fails when a file that ships reaches a raw key, an unscoped `KeyAccess`, reflects on
+its classes, or, under `chains/`, `core/` or `abi/`, uses a signing primitive, and the file is not listed in `scripts/ci/key-access-callers.txt` with a one-line reason. The rules are
 named in the script's header and in the failure message: `raw-key` (`withPrivateKey`), `keyaccess-supertype` (a class, object or
 interface with `KeyAccess` as a supertype, in Kotlin or Java, with generics or a full name), `keyaccess-return`, `keyaccess-new`,
 `holder-construct` (`WalletKeyAccess`, `SingleKeyAccess`, `StoredKeyAccess`), `alias` (an import alias or typealias of those, and of
 signing types under `chains/`), `chain-primitive` (`ECKeyPair`, `Bip32ECKeyPair`, the bouncycastle signers, every `Sign.sign*` and
-`Crypto.sign*`), `chain-secp256k1` and `chain-library`. Before matching, the text is decoded and comments are blanked. The whitespace
+`Crypto.sign*`), `chain-secp256k1`, `chain-library` and `reflection` (`java.lang.reflect`, `Class.forName`, `getDeclared*`,
+`getMethod`/`getField` and their plurals, `setAccessible`, `kotlin.reflect.full`, `KClass.members`; the one allowlisted use is the vendored
+Brotli `Dictionary.java`). Before matching, the text is decoded and comments are blanked. The whitespace
 around each `.` is removed, so a split member chain still matches.
 
 Every `.kt` and `.java` file is scanned, case-insensitively, except files under a test source set (`test`, `androidTest`,
@@ -166,7 +182,7 @@ directory. A symbolic link is refused.
 
 Known limits: an allowlisted file is exempt as a whole, so a new use inside it passes, and its review is the control. A reflective
 lookup built from a computed name is not matched. A raw key read through an accessor other than `withPrivateKey` (for example
-`HdWallet.privateKey`, outside `chains/`) is not matched. The signing-primitive and library rules apply under `chains/` only: `shared/`,
+`HdWallet.privateKey`, outside `chains/`) is not matched. The signing-primitive and library rules apply under `chains/`, `core/` and `abi/` only: `shared/`,
 `app/` and `lumio/` are the core's modules, and `check-chains-dependencies.sh` keeps a chain module from reaching them. The guard is not
 a proof. FS-657 property 3 also rests on `check-chains-dependencies.sh`, which keeps a chain module from reaching the key holders. The
 `selftest-guards.sh` fixtures show that

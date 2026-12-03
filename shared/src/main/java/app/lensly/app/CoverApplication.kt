@@ -6,16 +6,12 @@ import android.util.Log
 import app.lensly.core.vault.BackupExclusion
 
 /**
- * The application object of a cover app, Lensly or Lumio. It owns the holders that the shared cover and gate use, so an open vault is
- * shared by every screen. The entry gesture is kept outside the vault, because the camera reads it before the vault is unlocked.
+ * The application object of a cover app, Lensly or Lumio. It owns the holders that the shared cover uses. The entry gesture is kept
+ * outside the vault, because the camera reads it before the vault is unlocked. The vault's own holder is in [VaultApplication], in :vault.
  */
 interface CoverApplication {
-    val vaultHolder: VaultHolder
     val entryGestureHolder: EntryGestureHolder
 }
-
-/** The app-wide [VaultHolder]. */
-fun Context.vaultHolder(): VaultHolder = (applicationContext as CoverApplication).vaultHolder
 
 /** The app-wide [EntryGestureHolder]. */
 fun Context.entryGestureHolder(): EntryGestureHolder = (applicationContext as CoverApplication).entryGestureHolder

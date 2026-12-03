@@ -12,7 +12,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
@@ -87,13 +87,13 @@ private fun loadTokens(app: LumioApp, session: VaultSession, chainId: Long, sele
 @Composable
 internal fun AddTokenRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     chainId: Long,
     selection: NetworkSelection,
     onLock: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }

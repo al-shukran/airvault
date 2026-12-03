@@ -5,6 +5,7 @@ import app.airvault.chains.bitcoin.signer.InputVerificationPolicy
 import app.airvault.chains.bitcoin.signer.UNVERIFIED_CHECK
 import app.airvault.chains.bitcoin.bitcoinManifest
 import app.airvault.core.model.checkLabels
+import app.airvault.core.model.text
 import app.airvault.core.signer.AppRequest
 import app.airvault.core.signer.RequestHeader
 import app.airvault.core.signer.RequestKind
@@ -18,7 +19,11 @@ import app.lensly.core.btc.ScriptType
 import app.lensly.core.wallet.Mnemonic
 import app.lensly.ui.sign.SAMPLE_SIGNER
 import app.lensly.ui.sign.bitcoinReviewOf
+import fr.acinq.bitcoin.ByteVector
+import fr.acinq.bitcoin.Satoshi
+import fr.acinq.bitcoin.TxOut
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import org.junit.Test
 
 /** A Bitcoin record keeps the check the owner ticked before a signature, and no ticks on a request that was not signed. */
@@ -34,13 +39,9 @@ class BitcoinReviewRecordTest {
      * A segwit spend with only a witness UTXO, so its input amount is unverified. Under the warning policy the review asks the owner to tick
      * the check before it can be signed.
      */
-    private fun reviewed(): AppPrepared.Ready {
+    private fun reviewed(outputs: List<TxOut> = BtcFixtures.paying(account, paid = 30_000L, change = 60_000L)): AppPrepared.Ready {
         val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
-        val psbt = BtcFixtures.psbt(
-            listOf(spend),
-            BtcFixtures.paying(account, paid = 30_000L, change = 60_000L),
-            withPreviousTransaction = false,
-        )
+        val psbt = BtcFixtures.psbt(listOf(spend), outputs, withPreviousTransaction = false)
         val signer = BtcFixtures.signerOf(account, seed, InputVerificationPolicy.SEGWIT_WITNESS_UTXO_WITH_WARNING)
         val review = signer.review(psbt)
         val record = BitcoinAccountRecord(BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0, account.receiveAddress(0))
@@ -54,7 +55,8 @@ class BitcoinReviewRecordTest {
             addressChain = BITCOIN_FAMILY,
             counterparties = review.outputs.mapNotNull { it.address },
             addressNotes = emptyMap(),
-            bitcoin = bitcoinRecordFactsOf(BitcoinReviewed(record, review, SAMPLE_SIGNER), core),
+            acceptance = acceptedRequest(),
+            bitcoin = bitcoinRecordFactsOf(BitcoinReviewed(record, review, SAMPLE_SIGNER, acceptedRequest()), core),
         )
     }
 
@@ -85,5 +87,23 @@ class BitcoinReviewRecordTest {
         val entry = AppReviewEntry("wallet", ReviewOutcome.REFUSED, request, reviewed(), acknowledged = emptyList(), refusal = "No")
 
         assertEquals(account.receiveAddress(0), bitcoinReviewRecordOf(entry, atMs = 1L).bitcoin?.accountAddress)
+    }
+
+    /**
+     * An output whose script pushes a P2WPKH program with OP_PUSHDATA1 is not the script of the address that program would name, so the
+     * review shows its bytes in a Script row, names it as a script with no address, and the record keeps no address for it.
+     */
+    @Test
+    fun aScriptThatItsAddressDoesNotEncodeBackToIsShownAndRecordedAsAScript() {
+        val script = "004c14751e76e8199196d454941c45d1b3a323f1433bd6"
+        val change = BtcFixtures.paying(account, paid = 30_000L, change = 60_000L)[1]
+        val ready = reviewed(listOf(TxOut(Satoshi(30_000L), ByteVector.fromHex(script)), change))
+        val rows = ready.review.sections.single { it.heading == "Outputs" }.rows
+
+        assertEquals(listOf(script), rows.filter { it.label == "Script" }.map { it.value.text() })
+        assertEquals(listOf("bitcoin.output.1.address"), rows.filter { it.label == "Address" }.map { it.field?.value })
+        assertEquals("Send 0.0003 BTC to a script with no address", ready.review.summary.text())
+        val entry = AppReviewEntry("wallet", ReviewOutcome.REFUSED, request, ready, acknowledged = emptyList(), refusal = "No")
+        assertNull(bitcoinReviewRecordOf(entry, atMs = 1L).bitcoin?.outputs?.first()?.address)
     }
 }

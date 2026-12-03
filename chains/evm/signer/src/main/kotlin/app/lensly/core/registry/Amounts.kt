@@ -1,5 +1,6 @@
 package app.lensly.core.registry
 
+import app.airvault.core.model.trimmedText
 import java.math.BigInteger
 
 /** Exact decimal formatting of integer token or native amounts. No floating-point arithmetic. */
@@ -11,9 +12,6 @@ object Amounts {
     fun format(wei: BigInteger, decimals: Int): String {
         require(wei.signum() >= 0) { "amount must not be negative" }
         require(decimals >= 0) { "decimals must not be negative" }
-        val (whole, fraction) = wei.divideAndRemainder(BigInteger.TEN.pow(decimals))
-        if (fraction.signum() == 0) return whole.toString()
-        val digits = fraction.toString().padStart(decimals, '0').trimEnd('0')
-        return "$whole.$digits"
+        return trimmedText(wei, decimals)
     }
 }

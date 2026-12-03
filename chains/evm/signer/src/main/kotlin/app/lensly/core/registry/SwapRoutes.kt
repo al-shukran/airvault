@@ -12,20 +12,15 @@ private const val FEE_BYTES = 3
 private const val V3_POOL_BYTES = FEE_BYTES + ADDRESS_BYTES_LENGTH
 private const val V3_ONE_POOL_BYTES = ADDRESS_BYTES_LENGTH + V3_POOL_BYTES
 
-/** The route of a swap, as "via Uniswap v3 (0.05%)" for one pool, and each pool of several, in trade order. */
+/**
+ * The route of a swap through pools that each have a fee, as each pool's tokens and fee in trade order, such as "via Uniswap v3: WETH → USDC
+ * (0.05%)" for one pool: the text names every token and fee of the route, so it tells the route apart from every other.
+ */
 internal fun via(call: StepCall, protocol: String, route: Route): String {
     val hops = route.tokens.zipWithNext()
-    if (hops.size == 1) {
-        return if (route.fees.isEmpty()) "via $protocol" else "via $protocol (${feeText(route.fees[0])})"
+    return "via $protocol: " + hops.indices.joinToString(", ") { index ->
+        "${call.symbolOf(hops[index].first)} → ${call.symbolOf(hops[index].second)} (${feeText(route.fees[index])})"
     }
-    val path = if (route.fees.isEmpty()) {
-        route.tokens.joinToString(" → ") { call.symbolOf(it) }
-    } else {
-        hops.indices.joinToString(", ") { index ->
-            "${call.symbolOf(hops[index].first)} → ${call.symbolOf(hops[index].second)} (${feeText(route.fees[index])})"
-        }
-    }
-    return "via $protocol: $path"
 }
 
 /** A Uniswap v3 fee in hundredths of a bip, as a percentage: 500 is 0.05%, and 10000 is 1%. */

@@ -1,13 +1,14 @@
 package app.lumio
 
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
-import app.lensly.core.vault.KeystoreBackend
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultKeys
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lumio.data.config.FinishItem
@@ -46,11 +47,11 @@ class DuressPasswordTest {
     /** The vault key file before a set. While it is set, the first folder key read after the set has written a new key file closes the session. */
     private var keyFileBeforeSet: ByteArray? = null
     private val memory = MemoryKeystore()
-    private val keys: KeystoreBackend = object : KeystoreBackend by memory {
+    private val keys: VaultKeys = object : VaultKeys by memory {
         override fun headerMac(message: ByteArray): ByteArray {
             if (lockOnHeaderCheck) {
                 lockOnHeaderCheck = false
-                holder.lock()
+                gate.lock()
             }
             return memory.headerMac(message)
         }
@@ -60,20 +61,20 @@ class DuressPasswordTest {
             keyFileBeforeSet?.let { before ->
                 if (!layout.vaultKey.readBytes().contentEquals(before)) {
                     keyFileBeforeSet = null
-                    holder.lock()
+                    gate.lock()
                 }
             }
             return memory.folderKey(keyId)
         }
     }
-    private val holder: VaultHolder by lazy { VaultHolder(vault) }
+    private val gate: VaultGate by lazy { testVaultGate(vault) }
 
     @Test
     fun theDuressPasswordOpensAnEmptyLumioAndTheAppPasswordOpensTheWallets() = runBlocking {
         create()
 
-        assertEquals(PasswordChange.Changed, setLumioDuressPassword(holder, REAL, DURESS, DURESS))
-        holder.lock()
+        assertEquals(PasswordChange.Changed, setLumioDuressPassword(gate, REAL, DURESS, DURESS))
+        gate.lock()
 
         val real = unlocked(unlockAfterDelay(REAL))
         assertEquals(0, real.side)
@@ -91,10 +92,10 @@ class DuressPasswordTest {
     fun theFirstRunSetsItWithNoCurrentPasswordAndTicksTheChecklist() = runBlocking {
         create()
 
-        assertEquals(PasswordChange.Changed, setLumioDuressPassword(holder, current = null, password = DURESS, repeat = DURESS))
+        assertEquals(PasswordChange.Changed, setLumioDuressPassword(gate, current = null, password = DURESS, repeat = DURESS))
 
-        assertEquals(setOf(FinishItem.DURESS), FinishSetupStore.read(holder.openSession()!!).done)
-        holder.lock()
+        assertEquals(setOf(FinishItem.DURESS), FinishSetupStore.read(gate.openSession()!!).done)
+        gate.lock()
         assertEquals(1, unlocked(unlockAfterDelay(DURESS)).also { it.close() }.side)
     }
 
@@ -104,11 +105,11 @@ class DuressPasswordTest {
 
         assertEquals(
             PasswordChange.NewPassword(NewPasswordProblem.SameAsLumio),
-            setLumioDuressPassword(holder, REAL, REAL, REAL),
+            setLumioDuressPassword(gate, REAL, REAL, REAL),
         )
 
-        assertEquals(emptySet(), FinishSetupStore.read(holder.openSession()!!).done, "Nothing is ticked.")
-        holder.lock()
+        assertEquals(emptySet(), FinishSetupStore.read(gate.openSession()!!).done, "Nothing is ticked.")
+        gate.lock()
         // The App Password still opens the real vault, and no other password opens a decoy.
         assertEquals(0, unlocked(unlockAfterDelay(REAL)).also { it.close() }.side)
         assertEquals(UnlockResult.Rejected, unlockAfterDelay(DURESS))
@@ -118,9 +119,9 @@ class DuressPasswordTest {
     fun aWrongCurrentPasswordSetsNothing() = runBlocking {
         create()
 
-        assertEquals(PasswordChange.WrongCurrent, setLumioDuressPassword(holder, WRONG, DURESS, DURESS))
+        assertEquals(PasswordChange.WrongCurrent, setLumioDuressPassword(gate, WRONG, DURESS, DURESS))
 
-        holder.lock()
+        gate.lock()
         assertEquals(UnlockResult.Rejected, unlockAfterDelay(DURESS))
         assertEquals(0, unlocked(unlockAfterDelay(REAL)).also { it.close() }.side)
     }
@@ -130,19 +131,19 @@ class DuressPasswordTest {
         create()
 
         // The current password is wrong, so a WrongCurrent here would mean the new password was never checked first.
-        assertEquals(PasswordChange.NewPassword(NewPasswordProblem.TooShort), setLumioDuressPassword(holder, WRONG, "short", "short"))
-        assertEquals(PasswordChange.NewPassword(NewPasswordProblem.Mismatch), setLumioDuressPassword(holder, WRONG, DURESS, REAL))
+        assertEquals(PasswordChange.NewPassword(NewPasswordProblem.TooShort), setLumioDuressPassword(gate, WRONG, "short", "short"))
+        assertEquals(PasswordChange.NewPassword(NewPasswordProblem.Mismatch), setLumioDuressPassword(gate, WRONG, DURESS, REAL))
     }
 
     @Test
     fun theAppPasswordCannotBeChangedToTheDuressPassword() = runBlocking {
         create()
-        assertEquals(PasswordChange.Changed, setLumioDuressPassword(holder, REAL, DURESS, DURESS))
+        assertEquals(PasswordChange.Changed, setLumioDuressPassword(gate, REAL, DURESS, DURESS))
 
         // One password must never open both vaults, so the change is refused and the App Password stays.
-        assertIs<PasswordChange.NewPassword>(changeLumioPassword(holder, REAL, DURESS, DURESS))
+        assertIs<PasswordChange.NewPassword>(changeLumioPassword(gate, REAL, DURESS, DURESS))
 
-        holder.lock()
+        gate.lock()
         assertEquals(0, unlocked(unlockAfterDelay(REAL)).also { it.close() }.side)
     }
 
@@ -150,7 +151,7 @@ class DuressPasswordTest {
     fun aSetWithTheVaultLockedSetsNothing() = runBlocking {
         assertEquals(CreateResult.Created, vault.create(REAL.toCharArray()))
 
-        assertEquals(PasswordChange.Locked, setLumioDuressPassword(holder, current = null, password = DURESS, repeat = DURESS))
+        assertEquals(PasswordChange.Locked, setLumioDuressPassword(gate, current = null, password = DURESS, repeat = DURESS))
 
         assertEquals(UnlockResult.Rejected, unlockAfterDelay(DURESS))
     }
@@ -158,44 +159,44 @@ class DuressPasswordTest {
     @Test
     fun aChecklistRecordThatDoesNotParseDoesNotBlockTheSetAndIsReplaced() = runBlocking {
         create()
-        FinishSetupStore.tick(holder.openSession()!!, FinishItem.PAIR)
-        holder.openSession()!!.putVaultRecord(FinishSetupStore.RECORD, "not json".encodeToByteArray())
+        FinishSetupStore.tick(gate.openSession()!!, FinishItem.PAIR)
+        gate.openSession()!!.putVaultRecord(FinishSetupStore.RECORD, "not json".encodeToByteArray())
 
-        assertEquals(PasswordChange.Changed, setLumioDuressPassword(holder, REAL, DURESS, DURESS))
+        assertEquals(PasswordChange.Changed, setLumioDuressPassword(gate, REAL, DURESS, DURESS))
 
-        assertEquals(setOf(FinishItem.DURESS), FinishSetupStore.read(holder.openSession()!!).done, "The unreadable record is reset, then ticked.")
-        holder.lock()
+        assertEquals(setOf(FinishItem.DURESS), FinishSetupStore.read(gate.openSession()!!).done, "The unreadable record is reset, then ticked.")
+        gate.lock()
         assertEquals(1, unlocked(unlockAfterDelay(DURESS)).also { it.close() }.side)
     }
 
     @Test
     fun aChecklistRecordThatFailsAuthenticationDoesNotBlockTheSetAndIsReplaced() = runBlocking {
         create()
-        val session = holder.openSession()!!
+        val session = gate.openSession()!!
         FinishSetupStore.tick(session, FinishItem.PAIR)
         val file = session.vaultRecordFileForTesting(FinishSetupStore.RECORD)
         val bytes = file.readBytes()
         bytes[bytes.size - 1] = (bytes[bytes.size - 1].toInt() xor 1).toByte()
         file.writeBytes(bytes)
 
-        assertEquals(PasswordChange.Changed, setLumioDuressPassword(holder, REAL, DURESS, DURESS))
+        assertEquals(PasswordChange.Changed, setLumioDuressPassword(gate, REAL, DURESS, DURESS))
 
-        assertEquals(setOf(FinishItem.DURESS), FinishSetupStore.read(holder.openSession()!!).done, "The record that fails authentication is reset, then ticked.")
+        assertEquals(setOf(FinishItem.DURESS), FinishSetupStore.read(gate.openSession()!!).done, "The record that fails authentication is reset, then ticked.")
     }
 
     @Test
     fun aTickThatCannotBeWrittenAfterEnabledAnswersUnavailableAndTheRowReadsNotSet() = runBlocking {
         create()
         // A non-empty folder where the record file goes: the tick reads it as no record, and the write cannot replace it.
-        val file = holder.openSession()!!.vaultRecordFileForTesting(FinishSetupStore.RECORD)
+        val file = gate.openSession()!!.vaultRecordFileForTesting(FinishSetupStore.RECORD)
         // The vault starts with a file for every record, so it goes first.
         file.delete()
         file.mkdirs()
         File(file, "blocker").writeText("x")
 
-        assertEquals(PasswordChange.Unavailable, setLumioDuressPassword(holder, REAL, DURESS, DURESS))
+        assertEquals(PasswordChange.Unavailable, setLumioDuressPassword(gate, REAL, DURESS, DURESS))
 
-        assertEquals(emptySet(), FinishSetupStore.read(holder.openSession()!!).done, "No tick was written, so the row reads Not Set.")
+        assertEquals(emptySet(), FinishSetupStore.read(gate.openSession()!!).done, "No tick was written, so the row reads Not Set.")
     }
 
     @Test
@@ -203,7 +204,7 @@ class DuressPasswordTest {
         create()
         lockOnHeaderCheck = true
 
-        assertEquals(PasswordChange.Locked, setLumioDuressPassword(holder, current = null, password = DURESS, repeat = DURESS))
+        assertEquals(PasswordChange.Locked, setLumioDuressPassword(gate, current = null, password = DURESS, repeat = DURESS))
 
         assertFalse(lockOnHeaderCheck, "The lock ran inside the set.")
         val session = unlocked(unlockAfterDelay(REAL))
@@ -216,7 +217,7 @@ class DuressPasswordTest {
         create()
         keyFileBeforeSet = layout.vaultKey.readBytes()
 
-        assertEquals(PasswordChange.Locked, setLumioDuressPassword(holder, current = null, password = DURESS, repeat = DURESS))
+        assertEquals(PasswordChange.Locked, setLumioDuressPassword(gate, current = null, password = DURESS, repeat = DURESS))
 
         assertNull(keyFileBeforeSet, "The lock ran after the new key file was committed.")
         val session = unlocked(unlockAfterDelay(REAL))
@@ -228,27 +229,27 @@ class DuressPasswordTest {
     fun aRefusedSetWithNoTickBeforeLeavesTheRowNotSet() = runBlocking {
         create()
 
-        assertEquals(PasswordChange.NewPassword(NewPasswordProblem.SameAsLumio), setLumioDuressPassword(holder, REAL, REAL, REAL))
+        assertEquals(PasswordChange.NewPassword(NewPasswordProblem.SameAsLumio), setLumioDuressPassword(gate, REAL, REAL, REAL))
 
-        assertEquals(emptySet(), FinishSetupStore.read(holder.openSession()!!).done)
+        assertEquals(emptySet(), FinishSetupStore.read(gate.openSession()!!).done)
     }
 
     @Test
     fun aRefusedSetKeepsTheTickOfTheDuressPasswordThatIsSet() = runBlocking {
         create()
-        assertEquals(PasswordChange.Changed, setLumioDuressPassword(holder, REAL, DURESS, DURESS))
+        assertEquals(PasswordChange.Changed, setLumioDuressPassword(gate, REAL, DURESS, DURESS))
 
-        assertEquals(PasswordChange.NewPassword(NewPasswordProblem.SameAsLumio), setLumioDuressPassword(holder, REAL, REAL, REAL))
+        assertEquals(PasswordChange.NewPassword(NewPasswordProblem.SameAsLumio), setLumioDuressPassword(gate, REAL, REAL, REAL))
 
-        assertEquals(setOf(FinishItem.DURESS), FinishSetupStore.read(holder.openSession()!!).done)
+        assertEquals(setOf(FinishItem.DURESS), FinishSetupStore.read(gate.openSession()!!).done)
     }
 
-    /** Creates the vault with [REAL], opens it into the holder as the gate does, and pairs one wallet in it. */
+    /** Creates the vault with [REAL], opens it into the gate as the gate does, and pairs one wallet in it. */
     private suspend fun create() {
         assertEquals(CreateResult.Created, vault.create(REAL.toCharArray()))
         val session = unlocked(unlockAfterDelay(REAL))
         PairedWallets.save(session, PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Main"))), nowMs = 100L)
-        holder.adopt(session, holder.unlockEpoch())
+        gate.adopt(session, gate.unlockEpoch())
     }
 
     /** Moves the clock past any failure delay, then tries [password]. */

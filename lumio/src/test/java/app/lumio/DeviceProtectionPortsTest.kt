@@ -1,6 +1,7 @@
 package app.lumio
 
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
@@ -36,13 +37,13 @@ class DeviceProtectionPortsTest {
     private val clock = FakeClock()
     // Lazy, because the rule creates the temporary folder only after the test instance is built.
     private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), clock, KDF) }
-    private val holder by lazy { VaultHolder(vault) }
+    private val gate by lazy { testVaultGate(vault) }
 
     @Test
     fun aSealThatWorksTicksDeviceProtectionOffTheChecklist() {
         val session = openVault()
 
-        assertTrue(runBlocking { DeviceProtectionPorts(FakeSeal(seals = true), holder).enable() })
+        assertTrue(runBlocking { DeviceProtectionPorts(FakeSeal(seals = true), gate).enable() })
 
         assertEquals(setOf(FinishItem.DEVICE_PROTECTION), FinishSetupStore.read(session).done)
     }
@@ -51,16 +52,16 @@ class DeviceProtectionPortsTest {
     fun aSealThatDoesNotWorkLeavesTheChecklistAsItWas() {
         val session = openVault()
 
-        assertFalse(runBlocking { DeviceProtectionPorts(FakeSeal(seals = false), holder).enable() })
+        assertFalse(runBlocking { DeviceProtectionPorts(FakeSeal(seals = false), gate).enable() })
 
         assertEquals(FinishSetup(), FinishSetupStore.read(session))
     }
 
-    /** Creates the vault and opens it into [holder], as the app does at unlock. */
+    /** Creates the vault and opens it into [gate], as the app does at unlock. */
     private fun openVault(): VaultSession {
         assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
         val session = assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(APP.toCharArray()) }).session
-        assertTrue(holder.adopt(session, holder.unlockEpoch()))
+        assertTrue(gate.adopt(session, gate.unlockEpoch()))
         return session
     }
 

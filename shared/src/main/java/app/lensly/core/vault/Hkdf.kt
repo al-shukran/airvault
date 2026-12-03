@@ -9,8 +9,9 @@ private const val HASH_BYTES = 32
 /**
  * HKDF with HMAC-SHA256 (RFC 5869): extracts the key material under [salt], then expands it to [length] bytes under [info]. A null [salt]
  * is a string of zeros, as the RFC allows. The caller zeroes the result.
+ * Used by :vault.
  */
-internal fun hkdfSha256(ikm: ByteArray, salt: ByteArray?, info: ByteArray, length: Int): ByteArray {
+fun hkdfSha256(ikm: ByteArray, salt: ByteArray?, info: ByteArray, length: Int): ByteArray {
     require(length in 1..255 * HASH_BYTES) { "An HKDF output is 1 to ${255 * HASH_BYTES} bytes." }
     val mac = Mac.getInstance("HmacSHA256")
     mac.init(SecretKeySpec(salt ?: ByteArray(HASH_BYTES), "HmacSHA256"))

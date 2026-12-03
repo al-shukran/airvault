@@ -16,7 +16,7 @@ import app.lensly.app.AccountDraft
 import app.lensly.app.AccountProfile
 import app.lensly.app.StyleChange
 import app.lensly.app.StyleEdits
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.VisualIdentity
 import app.lensly.app.WalletProfileDraft
 import app.lensly.app.WalletStore
@@ -33,27 +33,27 @@ import kotlinx.coroutines.withContext
  * The profile routes of the hidden graph: a wallet's profile, one account's profile, and the style of a batch of accounts. Each
  * saves on DONE and returns to the wallet, whose detail reads the profiles again when it is shown.
  */
-internal fun NavGraphBuilder.profileRoutes(navController: NavHostController, holder: VaultHolder) {
+internal fun NavGraphBuilder.profileRoutes(navController: NavHostController, gate: VaultGate) {
     vaultComposable(HiddenRoute.EDIT_WALLET, arguments = walletIdArguments()) { entry ->
-        HiddenBackdrop { EditWalletRoute(navController, holder, entry.walletId()) }
+        HiddenBackdrop { EditWalletRoute(navController, gate, entry.walletId()) }
     }
     vaultComposable(
         HiddenRoute.EDIT_ACCOUNT,
         arguments = walletIdArguments() + navArgument(HiddenRoute.ACCOUNT_INDEX_ARG) { type = NavType.IntType },
     ) { entry ->
-        HiddenBackdrop { EditAccountRoute(navController, holder, entry.walletId(), entry.accountIndex()) }
+        HiddenBackdrop { EditAccountRoute(navController, gate, entry.walletId(), entry.accountIndex()) }
     }
     vaultComposable(
         HiddenRoute.EDIT_BITCOIN_ACCOUNT,
         arguments = walletIdArguments() + navArgument(HiddenRoute.ACCOUNT_INDEX_ARG) { type = NavType.IntType },
     ) { entry ->
-        HiddenBackdrop { EditBitcoinAccountRoute(navController, holder, entry.walletId(), entry.accountIndex()) }
+        HiddenBackdrop { EditBitcoinAccountRoute(navController, gate, entry.walletId(), entry.accountIndex()) }
     }
     vaultComposable(
         HiddenRoute.STYLE_ACCOUNTS,
         arguments = walletIdArguments() + navArgument(HiddenRoute.ACCOUNT_INDICES_ARG) { type = NavType.StringType },
     ) { entry ->
-        HiddenBackdrop { StyleAccountsRoute(navController, holder, entry.walletId(), entry.accountIndices()) }
+        HiddenBackdrop { StyleAccountsRoute(navController, gate, entry.walletId(), entry.accountIndices()) }
     }
 }
 
@@ -76,10 +76,10 @@ private class WalletEditor(val draft: WalletProfileDraft, val currentName: Strin
  * does not have are the generated ones. An index the wallet does not have goes back without a screen.
  */
 @Composable
-private fun EditAccountRoute(navController: NavHostController, holder: VaultHolder, walletId: String, index: Int) {
+private fun EditAccountRoute(navController: NavHostController, gate: VaultGate, walletId: String, index: Int) {
     AccountProfileRoute(
         navController = navController,
-        holder = holder,
+        gate = gate,
         walletId = walletId,
         index = index,
         load = { store ->
@@ -104,10 +104,10 @@ private fun EditAccountRoute(navController: NavHostController, holder: VaultHold
  * accounts. It is edited as an Ethereum account is, and its look is generated from its position, as the Ethereum one is from its index.
  */
 @Composable
-private fun EditBitcoinAccountRoute(navController: NavHostController, holder: VaultHolder, walletId: String, position: Int) {
+private fun EditBitcoinAccountRoute(navController: NavHostController, gate: VaultGate, walletId: String, position: Int) {
     AccountProfileRoute(
         navController = navController,
-        holder = holder,
+        gate = gate,
         walletId = walletId,
         index = position,
         load = { store ->
@@ -140,17 +140,17 @@ private fun EditBitcoinAccountRoute(navController: NavHostController, holder: Va
 @Composable
 private fun AccountProfileRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     walletId: String,
     index: Int,
     load: (WalletStore) -> AccountEditor?,
     save: (WalletStore, AccountProfile) -> Unit,
 ) {
-    val session = rememberOpenSession(navController, holder) ?: return
+    val session = rememberOpenSession(navController, gate) ?: return
     val scope = rememberCoroutineScope()
     var editor by remember(walletId, index) { mutableStateOf<AccountEditor?>(null) }
     LaunchedEffect(walletId, index) {
-        whileUnlocked(navController, holder) {
+        whileUnlocked(navController, gate) {
             val loaded = withContext(Dispatchers.IO) { load(WalletStore(session)) }
             if (loaded == null) {
                 navController.popBackStack()
@@ -183,7 +183,7 @@ private fun AccountProfileRoute(
                 refusal = null
                 val profile = draft.toProfile(current.generated)
                 scope.launch {
-                    whileUnlocked(navController, holder) {
+                    whileUnlocked(navController, gate) {
                         try {
                             withContext(Dispatchers.IO) { save(WalletStore(session), profile) }
                             navController.popBackStack()
@@ -203,12 +203,12 @@ private fun AccountProfileRoute(
  * name and the profile are saved together on DONE, and the accounts keep theirs.
  */
 @Composable
-private fun EditWalletRoute(navController: NavHostController, holder: VaultHolder, walletId: String) {
-    val session = rememberOpenSession(navController, holder) ?: return
+private fun EditWalletRoute(navController: NavHostController, gate: VaultGate, walletId: String) {
+    val session = rememberOpenSession(navController, gate) ?: return
     val scope = rememberCoroutineScope()
     var editor by remember(walletId) { mutableStateOf<WalletEditor?>(null) }
     LaunchedEffect(walletId) {
-        whileUnlocked(navController, holder) {
+        whileUnlocked(navController, gate) {
             val store = WalletStore(session)
             val loaded = withContext(Dispatchers.IO) {
                 val meta = store.meta(walletId)
@@ -252,7 +252,7 @@ private fun EditWalletRoute(navController: NavHostController, holder: VaultHolde
                 val name = draft.nameToSave(current.currentName)
                 val profile = draft.toProfile(generatedIdentity(current.position))
                 scope.launch {
-                    whileUnlocked(navController, holder) {
+                    whileUnlocked(navController, gate) {
                         try {
                             withContext(Dispatchers.IO) {
                                 val store = WalletStore(session)
@@ -277,12 +277,12 @@ private fun EditWalletRoute(navController: NavHostController, holder: VaultHolde
  * do not all exist goes back without saving.
  */
 @Composable
-private fun StyleAccountsRoute(navController: NavHostController, holder: VaultHolder, walletId: String, indices: List<Int>) {
-    val session = rememberOpenSession(navController, holder) ?: return
+private fun StyleAccountsRoute(navController: NavHostController, gate: VaultGate, walletId: String, indices: List<Int>) {
+    val session = rememberOpenSession(navController, gate) ?: return
     val scope = rememberCoroutineScope()
     var loaded by remember(walletId, indices) { mutableStateOf(false) }
     LaunchedEffect(walletId, indices) {
-        whileUnlocked(navController, holder) {
+        whileUnlocked(navController, gate) {
             val meta = withContext(Dispatchers.IO) { WalletStore(session).meta(walletId) }
             if (meta == null || indices.isEmpty() || indices.any { it !in 0 until meta.accountCount }) {
                 navController.popBackStack()
@@ -301,7 +301,7 @@ private fun StyleAccountsRoute(navController: NavHostController, holder: VaultHo
         if (saving) return
         saving = true
         scope.launch {
-            whileUnlocked(navController, holder) {
+            whileUnlocked(navController, gate) {
                 withContext(Dispatchers.IO) { WalletStore(session).changeAccountStyles(walletId, indices, changes) }
                 navController.popBackStack()
             }

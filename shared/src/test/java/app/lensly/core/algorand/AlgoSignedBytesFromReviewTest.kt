@@ -1,7 +1,6 @@
 package app.lensly.core.algorand
 
 import app.airvault.chains.algorand.AlgoTxn
-import app.airvault.chains.algorand.AlgorandNetwork
 import app.airvault.chains.algorand.AssetTransfer
 import app.airvault.chains.algorand.Payment
 import app.airvault.chains.algorand.signer.AlgorandRequestCheck
@@ -20,79 +19,27 @@ import kotlin.test.assertTrue
  * py-algorand-sdk vectors, which the review and the signer both read.
  */
 class AlgoSignedBytesFromReviewTest {
-    private val sender = ByteArray(32) { 7 }
-    private val receiver = ByteArray(32) { 9 }
-    private val network = AlgorandNetwork.TESTNET
-
-    /** The fixtures the review refuses before any review exists, with the reason it gives. Nothing is signed from them. */
-    private val refused = mapOf(
-        "pay_rekey" to AlgorandRequestCheck.REKEY_REFUSED,
-        "axfer_rekey" to AlgorandRequestCheck.REKEY_REFUSED,
-        "axfer_full_16_keys" to AlgorandRequestCheck.REKEY_REFUSED,
-        "axfer_clawback" to AlgorandRequestCheck.CLAWBACK_REFUSED,
-    )
-
-    /**
-     * Transactions the review tests build that no reviewed vector carries: a payment with a lease and a group, and an opt-in with both. The
-     * production encoder writes them, so their bytes are what the signer would sign.
-     */
-    private fun constructed(): List<Pair<String, ByteArray>> = listOf(
-        "a payment with a lease, a group, a note and a close-to" to AlgoTxnEncoder.encodePayment(
-            Payment(
-                sender = sender,
-                fee = 1_000UL,
-                firstValid = 100UL,
-                lastValid = 200UL,
-                genesisId = network.genesisId,
-                genesisHash = network.genesisHash,
-                note = byteArrayOf(0x68, 0x69),
-                lease = ByteArray(32) { 1 },
-                group = ByteArray(32) { 2 },
-                rekeyTo = null,
-                receiver = receiver,
-                amount = 1_500_000UL,
-                closeTo = ByteArray(32) { 5 },
-            ),
-        ),
-        "an opt-in with a lease and a group" to AlgoTxnEncoder.encodeAssetTransfer(
-            AssetTransfer(
-                sender = sender,
-                fee = 1_000UL,
-                firstValid = 100UL,
-                lastValid = 200UL,
-                genesisId = network.genesisId,
-                genesisHash = network.genesisHash,
-                note = ByteArray(0),
-                lease = ByteArray(32) { 1 },
-                group = ByteArray(32) { 2 },
-                rekeyTo = null,
-                assetId = 31_566_704UL,
-                amount = 0UL,
-                receiver = sender,
-                closeTo = null,
-                assetSender = null,
-            ),
-        ),
-    )
 
     @Test
     fun everyReviewedFixtureIsRebuiltFromItsReviewedFields() {
-        val fixtures = AlgoTxnVectors.valid().map { it.name to it.raw } + constructed()
+        val fixtures = AlgoTxnVectors.valid().map { it.name to it.raw } + AlgoReviewCorpus.constructed()
         val rebuilt = HashSet<String>()
         for ((name, raw) in fixtures) {
             val txn = AlgoTxnDecoder.decode(raw)
             val result = AlgorandRequestCheck.checkSigner(raw, 0, txn.sender)
             if (result is AlgorandRequestCheck.Result.Refused) {
-                assertEquals(refused[name], result.reason, "$name is refused by the review for another reason")
+                assertEquals(AlgoReviewCorpus.refused[name], result.reason, "$name is refused by the review for another reason")
                 continue
             }
-            val covered = (result as AlgorandRequestCheck.Result.Ok).review.toReview().coveredFields()
+            val review = (result as AlgorandRequestCheck.Result.Ok).review.toReview()
+            val covered = review.coveredFields()
             val carried = carriedFields(txn)
+            assertEquals(carried.keys, review.coverage.decoded, "$name: the decoded set is not the fields the signed bytes carry")
             assertEquals(emptySet(), carried.keys - covered, "$name: signed fields that no row shows and no exclusion names")
             assertContentEquals(raw, rebuild(carried.filterKeys { it in covered }), "$name: rebuilt bytes differ")
             rebuilt += name
         }
-        assertEquals(fixtures.map { it.first }.toSet() - refused.keys, rebuilt)
+        assertEquals(fixtures.map { it.first }.toSet() - AlgoReviewCorpus.refused.keys, rebuilt)
     }
 
     /** The check has teeth: a signed field the review leaves out is named, and its bytes cannot be rebuilt. */

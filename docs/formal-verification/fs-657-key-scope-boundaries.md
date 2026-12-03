@@ -46,7 +46,7 @@ Let `covers(P, p)` mean that prefix `P` has no more levels than path `p` has ste
 
 - Every POST and INV has a Kani harness that reports VERIFIED within the bounds stated under Verification Method, with no `kani::assume` beyond those bounds.
 - A mutation of the rule makes a harness fail. Checked: changing `levels.len() > path.len()` to `levels.len() >= path.len()` in `covers` (islands/src/scope.rs) makes POST-1 fail.
-- pr-ok runs `cargo kani` whenever a file under `islands/` changes, except the harnesses listed in `islands/kani-nightly.txt`, which nightly.yml runs.
+- pr-ok runs `cargo kani` when a file under `islands/` other than `islands/lean/` or a Markdown file changes, except the harnesses listed in `islands/kani-nightly.txt`, which nightly.yml runs.
 
 ### Verification Method
 
@@ -134,17 +134,35 @@ The refusal rules have these tests in `core/model/src/test/kotlin/app/airvault/c
 
 The four installed manifests (Bitcoin, EVM, Solana and Algorand) pass these checks. `ConformanceKitTest.everySignerPassesTheManifestChecks` runs each one through the registry.
 
+### Compiled: No Raw Key on a Chain's Classpath (Property 3)
+
+#657 property 3, no chain app obtains raw private key bytes, the seed or the mnemonic, is enforced by the compiler and the build, except
+through reflection:
+
+- `KeyAccess` (core/signer-api), the only key interface a chain app gets, has no method that returns private key bytes, the seed or the
+  mnemonic. It gives a public key and three signatures (`signEcdsaSecp256k1`, `signSchnorrBip340`, `signEd25519`). A call to a removed
+  method such as `withPrivateKey` fails to compile ("Unresolved reference 'withPrivateKey' on receiver of type 'KeyAccess'").
+- The types that hold a seed or a private key (`WalletKeyAccess`, `SingleKeyAccess` and `StoredKeyAccess`, and the vault's records)
+  are declared in `:shared` and `:app`. A chain module reaches only modules under `chains/`, `core/` and `abi/`, so those types are not
+  on its compile classpath and a chain source file cannot name them ("Unresolved reference 'WalletKeyAccess'"). The root
+  `build.gradle.kts` checks this on Gradle's dependency model after every project is configured: every configuration of a chain module,
+  and then the non-test configurations of each module it reaches. A build with any other edge fails before it compiles anything.
+
+Trusted base: the Kotlin compiler, Gradle's dependency model and the 20-line check in `build.gradle.kts`. Not covered: reflection. A
+chain app runs in the same process as the core, so reflection (for example on the private `delegate` of `ScopedKeyAccess`) can reach a
+key holder at run time without naming it. `scripts/ci/check-key-access-callers.sh` is the net for that (#2002).
+
 ### Guarded by a Static Check (Static, Not Proved)
 
-#657 property 3, no chain app obtains raw private key bytes, the seed or the mnemonic, and property 4, only the core signs and only the approved request, are guarded by `scripts/ci/check-key-access-callers.sh` (static, with self-tests in `scripts/ci/selftest-guards.sh`), not proved. The check fails when a shipped file that is not listed in `scripts/ci/key-access-callers.txt`:
+The reflection route of #657 property 3 (see above), and property 4, only the core signs and only the approved request, are guarded by `scripts/ci/check-key-access-callers.sh` (static, with self-tests in `scripts/ci/selftest-guards.sh`), not proved. The check fails when a shipped file that is not listed in `scripts/ci/key-access-callers.txt`:
 
-- calls `withPrivateKey`, the only `KeyAccess` method that gives raw private key bytes to a caller. It requires `Capability.RAW_PRIVATE_KEY`, and the bytes are zeroed when the block returns (KeyAccess.kt);
+- calls `withPrivateKey`, which `KeyAccess` no longer declares; the rule stops a key holder from adding it back under the same name;
 - implements or returns a `KeyAccess`, or constructs `WalletKeyAccess`, `SingleKeyAccess` or `StoredKeyAccess`, the unscoped holders of a seed or a private key. Only `ScopedKeyAccess` wraps them with the app's scopes;
 - under `chains/`, uses a signing primitive: web3j's `ECKeyPair`, `Bip32ECKeyPair`, `Sign.sign*`, bouncycastle's Ed25519 and ECDSA signers, bitcoin-kmp's `Crypto.sign*`, or `Secp256k1`, the raw-key signer. A chain app signs only through `signEcdsaSecp256k1`, `signSchnorrBip340` and `signEd25519`, which `ScopedKeyAccess` checks before it delegates.
 
 The text rules are matched after decoding `\uXXXX` escapes, blanking comments and joining each member chain split over lines. They also resolve import aliases and typealiases. Each listed file has a reason in the allowlist. The scan covers every `.kt` and `.java` file except the test source sets (`test`, `androidTest`, `testFixtures` and their `Debug`, `Release` and `Benchmark` variants), so a test-only helper in `src/testFixtures` is not production code, and a file with a name that ships is scanned.
 
-A second static check, `scripts/ci/check-chains-dependencies.sh`, guards the boundary the text rules rely on. A chain module's dependencies are listed with reasons in `scripts/ci/chains-dependencies.txt`. A chain module may reach, directly or through the project graph, only `chains/`, `core/` and `abi/`, so it cannot reach the key holders in `shared/`, `app/` or `lumio/`. `testFixtures` is never a main dependency, so the test-only raw-key signer cannot reach the release classpath.
+A second static check, `scripts/ci/check-chains-dependencies.sh`, repeats the build's chain boundary as text and lists each library with a reason. A chain module's dependencies are listed with reasons in `scripts/ci/chains-dependencies.txt`. A chain module may reach, directly or through the project graph, only `chains/`, `core/` and `abi/`, so it cannot reach the key holders in `shared/`, `app/` or `lumio/`. `testFixtures` is never a main dependency, so the test-only raw-key signer cannot reach the release classpath.
 
 Known limits. A whole allowlisted file is exempt, so a new use inside it passes; its review is the control. The text rules do not match a reflective lookup built from a computed name, nor a raw key read through an accessor other than `withPrivateKey`, such as `HdWallet.privateKey` outside `chains/`. The signing-primitive and library rules apply under `chains/` only: `shared/`, `app/` and `lumio/` are the core's modules, and a chain module cannot reach them. A catalog entry that changes its artifact is caught only in review of `gradle/libs.versions.toml`. The two checks are a guard, not a proof: property 3 and property 4 hold for the code they scan, and they are not a proof that no other route exists.
 
@@ -154,4 +172,4 @@ Known limits. A whole allowlisted file is exempt, so a new use inside it passes;
 
 ### Status
 
-Partly proved. Property 2 is proved for the core check: POST-1 to POST-5 and INV-1 and INV-2 hold within the bounds above, and six harnesses report VERIFIED. Property 1: rules and their predicates proved (full width); the manifest and set composition is tested by the 1000-seed differential test and the generated property (`ChainRegistryKeyScopePropertyTest`); not proved. The islands in `islands/src/registry.rs` decide the rules at registry construction. The per-path check that a request lies under one of its app's scopes is the `allows` decision that scope.rs proves. Properties 3 and 4 are guarded by two static checks with self-tests, `scripts/ci/check-key-access-callers.sh` and `scripts/ci/check-chains-dependencies.sh`, and are not proved. The `kani` step of the `ci` workflow reruns the proofs on every change to `islands/`.
+Partly proved. Property 2 is proved for the core check: POST-1 to POST-5 and INV-1 and INV-2 hold within the bounds above, and six harnesses report VERIFIED. Property 1: rules and their predicates proved (full width); the manifest and set composition is tested by the 1000-seed differential test and the generated property (`ChainRegistryKeyScopePropertyTest`); not proved. The islands in `islands/src/registry.rs` decide the rules at registry construction. The per-path check that a request lies under one of its app's scopes is the `allows` decision that scope.rs proves. Property 3 is compiled: `KeyAccess` hands out no key bytes, and the build keeps every key holder off a chain module's classpath; reflection is the residual, guarded by `scripts/ci/check-key-access-callers.sh`. Property 4 is guarded by the static checks `scripts/ci/check-key-access-callers.sh` and `scripts/ci/check-chains-dependencies.sh`, and is not proved. The `kani` step of the `ci` workflow reruns the proofs on every change to `islands/`.

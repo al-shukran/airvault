@@ -1,0 +1,1 @@
+A Uniswap v4 exact output on Universal Router V2 and 2.1.1 no longer says "up to" its output. Those routers do not check what the pool delivers, so the line now says the amount with "(the pool may deliver more or less)".

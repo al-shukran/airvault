@@ -9,7 +9,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.navigation.GateRoutes
@@ -56,8 +56,8 @@ internal fun bitcoinRefs(session: VaultSession): List<BtcAccountRef> = try {
  * a lock, and each reads the settings it changes, so one field's save never overwrites another's.
  */
 @Composable
-internal fun BitcoinSettingsRoute(navController: NavHostController, holder: VaultHolder) {
-    val session = holder.openSession()
+internal fun BitcoinSettingsRoute(navController: NavHostController, gate: VaultGate) {
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }

@@ -1,0 +1,1 @@
+Lumio now keeps every account name exactly as Lensly sent it. Before, a wallet with many long Bitcoin account names, or a long wallet name, could show some accounts in Lumio under their Auto-Names instead of the names given in Lensly. Wallets paired with Lumio 1.1.0 keep working without pairing again.

@@ -164,6 +164,7 @@ private class FakePorts(
                 addressChain = EVM_FAMILY,
                 counterparties = evmCounterparties(prepared.review),
                 addressNotes = emptyMap(),
+                acceptance = prepared.acceptance,
             )
             is Prepared.Refused -> AppPrepared.Refused(prepared.reason, prepared.rows)
         }

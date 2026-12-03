@@ -2,6 +2,7 @@ package app.lensly.ui.screenshot
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import app.airvault.chains.bitcoin.signer.BtcOutputScript
 import app.airvault.chains.bitcoin.signer.BtcReview
 import app.airvault.chains.bitcoin.signer.BtcReviewInput
 import app.airvault.chains.bitcoin.signer.BtcReviewOutput
@@ -16,10 +17,14 @@ import app.lensly.ui.settings.FeeWarningScreen
 import app.lensly.ui.sign.ReviewScreen
 import app.lensly.ui.sign.SAMPLE_SIGNER
 import app.lensly.ui.sign.bitcoinReviewOf
+import fr.acinq.bitcoin.Bitcoin
+import fr.acinq.bitcoin.ByteVector
 import fr.acinq.bitcoin.ByteVector32
+import fr.acinq.bitcoin.Chain
 import fr.acinq.bitcoin.DeterministicWallet
 import fr.acinq.bitcoin.KeyPath
 import fr.acinq.bitcoin.OutPoint
+import fr.acinq.bitcoin.Script
 import fr.acinq.bitcoin.TxHash
 import org.junit.Rule
 import org.junit.Test
@@ -136,8 +141,8 @@ private fun cleanReview() = BtcReview(
     inputPolicy = InputVerificationPolicy.STRICT,
     inputs = listOf(BtcReviewInput(0, outPointOf(0), 100_000L, amountVerified = true, ownerPath = ownPath(0), sequence = 0xFFFFFFFDL)),
     outputs = listOf(
-        BtcReviewOutput(0, "tb1qexampleexampleexampleexampleexample0", 30_000L, isOwnChange = false, changeIndex = null),
-        BtcReviewOutput(1, "tb1qexampleexampleexampleexampleexample1", 60_000L, isOwnChange = true, changeIndex = 0),
+        BtcReviewOutput(0, paid("tb1qzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3apj6d3"), 30_000L, isOwnChange = false, changeIndex = null),
+        BtcReviewOutput(1, paid("tb1qyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zjuhu9x"), 60_000L, isOwnChange = true, changeIndex = 0),
     ),
     feeSats = 10_000L,
     requiresConfirmation = false,
@@ -152,8 +157,8 @@ private fun externalInputReview() = cleanReview().copy(
         BtcReviewInput(1, outPointOf(1), 50_000L, amountVerified = true, ownerPath = null, sequence = 0xFFFFFFFDL),
     ),
     outputs = listOf(
-        BtcReviewOutput(0, "tb1qexampleexampleexampleexampleexample0", 30_000L, isOwnChange = false, changeIndex = null),
-        BtcReviewOutput(1, "tb1qexampleexampleexampleexampleexample1", 110_000L, isOwnChange = true, changeIndex = 0),
+        BtcReviewOutput(0, paid("tb1qzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3apj6d3"), 30_000L, isOwnChange = false, changeIndex = null),
+        BtcReviewOutput(1, paid("tb1qyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zjuhu9x"), 110_000L, isOwnChange = true, changeIndex = 0),
     ),
 )
 
@@ -167,8 +172,8 @@ private fun riskMarkedReview() = cleanReview().copy(
         BtcReviewInput(1, outPointOf(1), 50_000L, amountVerified = true, ownerPath = ownPath(1), sequence = 0xFFFFFFFDL),
     ),
     outputs = listOf(
-        BtcReviewOutput(0, "tb1qexampleexampleexampleexampleexample0", 30_000L, isOwnChange = false, changeIndex = null),
-        BtcReviewOutput(1, "tb1qexampleexampleexampleexampleexample1", 110_000L, isOwnChange = true, changeIndex = 0),
+        BtcReviewOutput(0, paid("tb1qzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3apj6d3"), 30_000L, isOwnChange = false, changeIndex = null),
+        BtcReviewOutput(1, paid("tb1qyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zjuhu9x"), 110_000L, isOwnChange = true, changeIndex = 0),
     ),
     estimatedVsize = 205L,
 )
@@ -184,10 +189,10 @@ private fun warnedReview() = BtcReview(
         BtcReviewInput(1, outPointOf(1), 50_000L, amountVerified = false, ownerPath = null, sequence = 0xFFFFFFFDL),
     ),
     outputs = listOf(
-        BtcReviewOutput(0, "tb1qexampleexampleexampleexampleexample2", 120_000L, isOwnChange = false, changeIndex = null),
+        BtcReviewOutput(0, paid("tb1qxvenxvenxvenxvenxvenxvenxvenxvenqzqps5"), 120_000L, isOwnChange = false, changeIndex = null),
         BtcReviewOutput(
             1,
-            "tb1qexampleexampleexampleexampleexample3",
+            paid("tb1qg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyldg7k6"),
             20_000L,
             isOwnChange = false,
             changeIndex = null,
@@ -199,3 +204,8 @@ private fun warnedReview() = BtcReview(
     estimatedVsize = 205L,
     lockTime = 0L,
 )
+
+/** The output script that pays [address] on testnet4, which the review shows as that address. */
+private fun paid(address: String): BtcOutputScript = Chain.Testnet4.chainHash.let { chain ->
+    BtcOutputScript.of(ByteVector(Script.write(Bitcoin.addressToPublicKeyScript(chain, address).right!!)), chain)
+}

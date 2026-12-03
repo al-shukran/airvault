@@ -8,7 +8,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import app.lensly.app.RegistryHolder
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.ui.settings.ApprovedContractsScreen
 import app.lensly.ui.settings.Catalog
 import app.lensly.ui.settings.NetworksScreen
@@ -17,10 +17,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** The Networks, Tokens and Approved contracts lists, in the hidden graph, from Settings. */
-internal fun NavGraphBuilder.catalogRoutes(navController: NavHostController, holder: VaultHolder) {
-    vaultComposable(HiddenRoute.NETWORKS) { HiddenBackdrop { NetworksRoute(navController, holder) } }
-    vaultComposable(HiddenRoute.TOKENS) { HiddenBackdrop { TokensRoute(navController, holder) } }
-    vaultComposable(HiddenRoute.APPROVED_CONTRACTS) { HiddenBackdrop { ApprovedContractsRoute(navController, holder) } }
+internal fun NavGraphBuilder.catalogRoutes(navController: NavHostController, gate: VaultGate) {
+    vaultComposable(HiddenRoute.NETWORKS) { HiddenBackdrop { NetworksRoute(navController, gate) } }
+    vaultComposable(HiddenRoute.TOKENS) { HiddenBackdrop { TokensRoute(navController, gate) } }
+    vaultComposable(HiddenRoute.APPROVED_CONTRACTS) { HiddenBackdrop { ApprovedContractsRoute(navController, gate) } }
 }
 
 /** The networks, tokens and whitelist the catalog holds. The first read loads the assets, so it runs off the main thread. */
@@ -38,8 +38,8 @@ internal suspend fun readCatalog(context: Context): Catalog = withContext(Dispat
 }
 
 @Composable
-private fun ApprovedContractsRoute(navController: NavHostController, holder: VaultHolder) {
-    rememberOpenSession(navController, holder) ?: return
+private fun ApprovedContractsRoute(navController: NavHostController, gate: VaultGate) {
+    rememberOpenSession(navController, gate) ?: return
     val catalog = rememberCatalog() ?: return
     ApprovedContractsScreen(
         entries = catalog.whitelist,
@@ -50,8 +50,8 @@ private fun ApprovedContractsRoute(navController: NavHostController, holder: Vau
 }
 
 @Composable
-private fun NetworksRoute(navController: NavHostController, holder: VaultHolder) {
-    rememberOpenSession(navController, holder) ?: return
+private fun NetworksRoute(navController: NavHostController, gate: VaultGate) {
+    rememberOpenSession(navController, gate) ?: return
     val catalog = rememberCatalog() ?: return
     NetworksScreen(
         networks = catalog.networks,
@@ -61,8 +61,8 @@ private fun NetworksRoute(navController: NavHostController, holder: VaultHolder)
 }
 
 @Composable
-private fun TokensRoute(navController: NavHostController, holder: VaultHolder) {
-    rememberOpenSession(navController, holder) ?: return
+private fun TokensRoute(navController: NavHostController, gate: VaultGate) {
+    rememberOpenSession(navController, gate) ?: return
     val catalog = rememberCatalog() ?: return
     TokensScreen(
         networks = catalog.networks,

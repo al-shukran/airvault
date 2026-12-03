@@ -1,0 +1,14 @@
+# The only Java sources the build may compile, with their SHA-256 (scripts/ci/check-java-sources.sh, #2329): the vendored Brotli decoder.
+b8877c4c29054f942b1a731164605f7b9e047d48fec1116e87a0f650f0e743a1  shared/src/main/java/org/brotli/dec/BitReader.java
+45b1f63023bf8b37f80673d4f4f1e0effb486c707f834ab1600c4f9e86720059  shared/src/main/java/org/brotli/dec/BrotliError.java
+116f2695bdaaa5a28a169e439abf0218b849403a4439c0355bb84ed28e65d2ff  shared/src/main/java/org/brotli/dec/BrotliInputStream.java
+6f81b032c60eda39177f73c9805677962770a1519796c492b5f367270a8a4aa8  shared/src/main/java/org/brotli/dec/BrotliRuntimeException.java
+862a4e8a0310b02c55f6a85e6a1aeb580a4f1a1bebc10b51e60b5ddb3229817c  shared/src/main/java/org/brotli/dec/Context.java
+cc0753f59a2ab22a57c3f165e395629dc529fc5cd07638a1204a64100e5ae701  shared/src/main/java/org/brotli/dec/Decode.java
+f7297d089f9d2b140844d062742d679399757c589049fedf3f76749d65bb2364  shared/src/main/java/org/brotli/dec/Decoder.java
+2e400896e740f3b1fe343f22e9d07726bee930a4574c6a564269d0c808114cea  shared/src/main/java/org/brotli/dec/Dictionary.java
+a4046e6e3cb1815b0d81767bcbca85b73e9dd706852f617f53b9818157b91bc0  shared/src/main/java/org/brotli/dec/DictionaryData.java
+67b20cf74a8a54b500956595dcd50f104dbcad46ab1b2d2025c993179d0fa6bc  shared/src/main/java/org/brotli/dec/Huffman.java
+76bc3e9757814c2824363256f6bf91e277b2e65f635587a88b0fb725cb966daf  shared/src/main/java/org/brotli/dec/State.java
+b43509c93ff67ed195a6ab45c90ae751bf4b52f28be52998d82d72071558a619  shared/src/main/java/org/brotli/dec/Transform.java
+bd78e842b95cc12aa02633acecd3ff38dbf6fd747a15d8ed5e7613486d218180  shared/src/main/java/org/brotli/dec/Utils.java

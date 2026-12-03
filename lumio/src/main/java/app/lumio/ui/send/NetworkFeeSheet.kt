@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -70,11 +71,14 @@ fun SendFeeSheet(
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(ClearAirSpacing.lg)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(text = "Network Fee", style = ClearAirType.titleL, color = palette.ink, modifier = Modifier.weight(1f))
+                // The title is measured first at its own width, so the amount takes only the room left and wraps between words, never the title.
+                Text(text = "Network Fee", style = ClearAirType.titleL, color = palette.ink)
                 Text(
                     text = valid?.let { "Up to ${EvmFormat.amount(it.send.maxFeeWei, it.send.chain.decimals, it.send.chain.symbol)}" } ?: "Check the fees",
                     style = ClearAirType.rowValue,
                     color = palette.ink,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f),
                 )
             }
             Text(text = timing, style = ClearAirType.body, color = palette.ink2, modifier = Modifier.padding(top = ClearAirSpacing.xxs))

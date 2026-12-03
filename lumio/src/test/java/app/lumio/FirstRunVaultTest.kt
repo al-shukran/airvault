@@ -1,6 +1,7 @@
 package app.lumio
 
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
@@ -30,12 +31,12 @@ class FirstRunVaultTest {
 
     private val clock = FakeClock()
     private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), clock, KDF) }
-    private val holder by lazy { VaultHolder(vault) }
+    private val gate by lazy { testVaultGate(vault) }
 
     @Test
     fun theFirstTryMakesAndOpensTheVault(): Unit = runBlocking {
-        assertEquals(GateOutcome.Opened, createFirstVault(holder, FIRST.toCharArray()))
-        assertNotNull(holder.openSession())
+        assertEquals(GateOutcome.Opened, createFirstVault(gate, FIRST.toCharArray()))
+        assertNotNull(gate.openSession())
     }
 
     @Test
@@ -43,7 +44,7 @@ class FirstRunVaultTest {
         assertEquals(CreateResult.Created, vault.create(FIRST.toCharArray()))
         val second = SECOND.toCharArray()
 
-        assertNull(createFirstVault(holder, second))
+        assertNull(createFirstVault(gate, second))
 
         assertEquals(CharArray(second.size).concatToString(), second.concatToString())
         clock.advance(ONE_DAY_MS)

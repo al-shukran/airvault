@@ -1,7 +1,8 @@
 package app.lensly.ui.flow
 
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.WalletStore
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
@@ -44,9 +45,9 @@ class VaultRevealPortsTest {
             FakeClock(),
             KdfParams(memoryKiB = 8 * 1024, iterations = 1),
         )
-        val holder = VaultHolder(vault).also { it.adopt(session, it.unlockEpoch()) }
+        val gate = testVaultGate(vault).also { it.adopt(session, it.unlockEpoch()) }
 
-        val secret = assertIs<SecretLoad.Loaded>(VaultRevealPorts(holder, walletId).loadSecret()).secret
+        val secret = assertIs<SecretLoad.Loaded>(VaultRevealPorts(gate, walletId).loadSecret()).secret
         assertEquals(Mnemonic.WORD_COUNT, secret.pageCount(RevealPart.WORDS))
         assertEquals("art", secret.page(RevealPart.WORDS, Mnemonic.WORD_COUNT - 1))
 

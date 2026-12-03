@@ -1,6 +1,7 @@
 package app.airvault.chains.algorand.signer
 
 import app.airvault.chains.algorand.AlgorandNetwork
+import app.airvault.core.model.unsignedText
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
@@ -55,7 +56,7 @@ class AsaCatalog private constructor(private val assetsByGenesisHash: Map<String
                 decimals = entry.getValue("decimals").jsonPrimitive.int,
             )
             require(asset.unitName.isNotEmpty() && asset.decimals in 0..MAX_DECIMALS) {
-                "asa-catalog: asset ${asset.id} needs a unit name and decimals from 0 to $MAX_DECIMALS"
+                "asa-catalog: asset ${unsignedText(asset.id)} needs a unit name and decimals from 0 to $MAX_DECIMALS"
             }
             return asset
         }

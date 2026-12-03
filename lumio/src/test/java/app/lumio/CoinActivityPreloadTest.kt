@@ -2,7 +2,8 @@ package app.lumio
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
@@ -46,12 +47,12 @@ class CoinActivityPreloadTest {
     private val app: LumioApp get() = context.applicationContext as LumioApp
     private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF) }
     private val database by lazy { LumioDatabase.open(context, File(tmp.root, "lumio.db")) }
-    private val holder by lazy { VaultHolder(vault, attach = { LumioVault(it, database) }) }
+    private val gate by lazy { testVaultGate(vault, attach = { LumioVault(it, database) }) }
     private val key = CoinActivityKey(WatchedAsset(NetworkId(Networks.BTC_MAINNET, testnet = false)), NetworkMode.MAINNET, includeSpam = false)
 
     private fun open(): LumioVault = runBlocking {
-        assertEquals(GateOutcome.Opened, createFirstVault(holder, PASSWORD.toCharArray()))
-        checkNotNull(holder.sessionAttachment() as? LumioVault)
+        assertEquals(GateOutcome.Opened, createFirstVault(gate, PASSWORD.toCharArray()))
+        checkNotNull(gate.sessionAttachment() as? LumioVault)
     }
 
     @Test
@@ -61,7 +62,7 @@ class CoinActivityPreloadTest {
         assertNotNull(CoinActivityPreload.read(app, open, key))
         assertNotNull(CoinActivityPreload.pageOf(open, key))
 
-        holder.lock()
+        gate.lock()
 
         assertNull(CoinActivityPreload.pageOf(open, key))
     }
@@ -69,7 +70,7 @@ class CoinActivityPreloadTest {
     @Test
     fun aReadOfAVaultThatLockedGivesNothingAndDoesNotThrow(): Unit = runBlocking {
         val open = open()
-        holder.lock()
+        gate.lock()
 
         assertNull(CoinActivityPreload.read(app, open, key))
         CoinActivityPreload.preload(app, open, key)
@@ -92,19 +93,19 @@ class CoinActivityPreloadTest {
     @Test
     fun aSlowReadDoesNotHoldTheTapBeyondTheWaitAndKeepsItsPageWhenItFinishes() = runTest {
         val open = open()
-        val gate = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
 
         val started = testScheduler.currentTime
         withTimeout(CoinActivityPreload.WAIT_MS + SLACK_MS) {
             CoinActivityPreload.preload(app, open, key) {
-                gate.await()
+                release.await()
                 CoinActivityPreload.read(app, open, key, live = false)
             }
         }
 
         assertEquals(CoinActivityPreload.WAIT_MS, testScheduler.currentTime - started)
         assertNull(CoinActivityPreload.pageOf(open, key))
-        gate.complete(Unit)
+        release.complete(Unit)
         withContext(Dispatchers.Default) {
             withTimeout(10_000) { while (CoinActivityPreload.pageOf(open, key) == null) delay(10) }
         }
@@ -126,7 +127,7 @@ class CoinActivityPreloadTest {
             }
         }
         started.await()
-        holder.lock()
+        gate.lock()
 
         withTimeout(10_000) { cancelled.await() }
     }

@@ -2,6 +2,11 @@ package app.airvault.chains.evm.signer
 
 import app.lensly.core.wallet.toHex
 import java.math.BigInteger
+import org.web3j.abi.FunctionEncoder
+import org.web3j.abi.datatypes.Address
+import org.web3j.abi.datatypes.Bool
+import org.web3j.abi.datatypes.Type
+import org.web3j.abi.datatypes.generated.Uint256
 import org.web3j.utils.Numeric
 
 /**
@@ -44,23 +49,25 @@ sealed class ContractCall(val name: String, val signature: String) {
         ContractCall("safeTransferFrom", "safeTransferFrom(address,address,uint256)")
 
     /**
-     * The calldata of this call, rebuilt from its arguments the way [decode] reads them: the selector, then one 32-byte word for
-     * each argument. Comparing it with the signed calldata shows that the labels are what is signed. Null for an address that is
-     * not 20 bytes of hex, or for a value that does not fit in 256 bits.
+     * The calldata of this call, rebuilt from its arguments the way [decode] reads them: the selector, then the arguments as web3j's
+     * `FunctionEncoder` writes them, one 32-byte word each. Comparing it with the signed calldata shows that the labels are what is
+     * signed. Null for an address that is not 20 bytes of hex, or for a value that does not fit in 256 bits.
      */
     fun encode(): ByteArray? {
-        val (selector, words) = when (this) {
-            is Transfer -> TRANSFER to listOf(addressWord(to), uintWord(value))
-            is Approve -> APPROVE to listOf(addressWord(spender), uintWord(value))
-            is TransferFrom -> TRANSFER_FROM to listOf(addressWord(from), addressWord(to), uintWord(value))
-            is IncreaseAllowance -> INCREASE_ALLOWANCE to listOf(addressWord(spender), uintWord(addedValue))
-            is DecreaseAllowance -> DECREASE_ALLOWANCE to listOf(addressWord(spender), uintWord(subtractedValue))
-            is SetApprovalForAll -> SET_APPROVAL_FOR_ALL to listOf(addressWord(operator), boolWord(approved))
-            is SafeTransferFrom -> SAFE_TRANSFER_FROM to listOf(addressWord(from), addressWord(to), uintWord(tokenId))
+        val (selector, arguments) = when (this) {
+            is Transfer -> TRANSFER to listOf(addressArg(to), uintArg(value))
+            is Approve -> APPROVE to listOf(addressArg(spender), uintArg(value))
+            is TransferFrom -> TRANSFER_FROM to listOf(addressArg(from), addressArg(to), uintArg(value))
+            is IncreaseAllowance -> INCREASE_ALLOWANCE to listOf(addressArg(spender), uintArg(addedValue))
+            is DecreaseAllowance -> DECREASE_ALLOWANCE to listOf(addressArg(spender), uintArg(subtractedValue))
+            is SetApprovalForAll -> SET_APPROVAL_FOR_ALL to listOf(addressArg(operator), Bool(approved))
+            is SafeTransferFrom -> SAFE_TRANSFER_FROM to listOf(addressArg(from), addressArg(to), uintArg(tokenId))
         }
-        val args = words.map { it ?: return null }
-        return args.fold(Numeric.hexStringToByteArray(selector)) { all, word -> all + word }
+        return Numeric.hexStringToByteArray(selector + FunctionEncoder.encodeConstructor(arguments.map { it ?: return null }))
     }
+
+    /** True when this call encodes to exactly [calldata]: the bytes it was decoded from, or the bytes a review checks it against. */
+    fun encodesTo(calldata: ByteArray): Boolean = encode()?.contentEquals(calldata) == true
 
     companion object {
         /** 2^256 - 1, the "unlimited allowance" value most contracts use. */
@@ -90,11 +97,12 @@ sealed class ContractCall(val name: String, val signature: String) {
 
         /**
          * Decodes calldata with one of the selectors above. Returns null for any other selector, for an argument count other
-         * than the signature's, for an address word whose top 12 bytes are not zero, and for a bool word that is not 0 or 1.
+         * than the signature's, for an address word whose top 12 bytes are not zero, for a bool word that is not 0 or 1, and for
+         * calldata that the decoded call does not encode back to exactly ([encodesTo]).
          */
         fun decode(data: ByteArray): ContractCall? {
             if (data.size < SELECTOR_BYTES) return null
-            return when (data.copyOfRange(0, SELECTOR_BYTES).toHex()) {
+            val call = when (data.copyOfRange(0, SELECTOR_BYTES).toHex()) {
                 TRANSFER -> argsOf(data, 2)?.let { (to, value) -> address(to)?.let { Transfer(it, uint(value)) } }
                 APPROVE -> argsOf(data, 2)?.let { (spender, value) -> address(spender)?.let { Approve(it, uint(value)) } }
                 TRANSFER_FROM -> argsOf(data, 3)?.let { (from, to, value) ->
@@ -114,6 +122,8 @@ sealed class ContractCall(val name: String, val signature: String) {
                 }
                 else -> null
             }
+            // A call is decoded only when its encoding is exactly the calldata, so the labels shown are the bytes that get signed.
+            return call?.takeIf { it.encodesTo(data) }
         }
 
         /** The [count] 32-byte words after the selector, or null unless the calldata holds exactly that many. */
@@ -135,17 +145,9 @@ sealed class ContractCall(val name: String, val signature: String) {
 
         private val ADDRESS = Regex("0x[0-9a-fA-F]{40}")
 
-        private fun addressWord(address: String): ByteArray? =
-            if (ADDRESS.matches(address)) ByteArray(WORD_BYTES - 20) + Numeric.hexStringToByteArray(address) else null
+        private fun addressArg(address: String): Type<*>? = if (ADDRESS.matches(address)) Address(address) else null
 
-        private fun uintWord(value: BigInteger): ByteArray? {
-            if (value.signum() < 0 || value.bitLength() > 256) return null
-            val bytes = value.toByteArray().dropWhile { it == 0.toByte() }.toByteArray()
-            return ByteArray(WORD_BYTES - bytes.size) + bytes
-        }
-
-        private fun boolWord(approved: Boolean): ByteArray =
-            ByteArray(WORD_BYTES).also { it[WORD_BYTES - 1] = (if (approved) 1 else 0).toByte() }
+        private fun uintArg(value: BigInteger): Type<*>? = if (value.signum() < 0 || value.bitLength() > 256) null else Uint256(value)
 
         private fun uint(word: ByteArray): BigInteger = BigInteger(1, word)
 

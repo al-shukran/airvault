@@ -1,7 +1,7 @@
 name: ci
 
 # The blocking gate for pull requests and master: one job, `pr-ok`, the single required check. Its steps run in order, cheapest
-# first, and the job stops at the first failing step: the Gradle wrapper check, DCO, the static guards (no Gradle), Kani when islands/ changed, the secrets scan,
+# first, and the job stops at the first failing step: the Gradle wrapper check, DCO, the static guards (no Gradle), Lean, Kani when islands/ changed, the secrets scan,
 # dependency review, the dependency cache, the manifest guards, compile, the unit tests, then the fuzz seed replays. A pull request that changes no
 # Kotlin or Android build input (scripts/ci/gradle-needed.sh) skips every Gradle step, at step level: the job itself always runs.
 # One job per pull request keeps the load predictable: 15 open pull requests hold at most 15 runners, under the account's 20-job ceiling.
@@ -113,8 +113,23 @@ jobs:
             ~/.cargo/bin/kani*
           key: kani-0.68.0-${{ runner.os }}
 
+      # Lean is cached by its version, as Kani is. A hit skips the download in the Lean step (scripts/ci/run-step.sh lean).
+      # It runs on every push, not only when islands/ changed: islands/lean/Amounts.lean also pins Kotlin lines outside islands/.
+      - name: Restore Lean
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/lean-4.35.0
+          key: lean-4.35.0-${{ runner.os }}
+
+      # Lean 4 proves the ceilings that the FS-658 Kani proofs replace by their specification, and the FS-656 amount text
+      # (islands/lean/). Each file also checks that the source lines it transcribes are unchanged. It takes seconds, so it runs first.
+      - name: Lean
+        run: scripts/ci/run-step.sh lean
+
+      # Normal runs take 6-8 min; a hung run fails here instead of blocking later master runs (master runs do not cancel in progress).
       - name: Kani
         if: steps.kani-scope.outputs.islands == 'true'
+        timeout-minutes: 25
         run: scripts/ci/run-step.sh kani
 
       # gitleaks CLI instead of gitleaks-action: the action v3 requires a license key for organization repositories

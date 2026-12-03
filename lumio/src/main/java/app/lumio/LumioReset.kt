@@ -1,25 +1,25 @@
 package app.lumio
 
 import app.lensly.app.EntryGestureHolder
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.eraseGestureAfterVaultErase
 import app.lensly.core.vault.VaultLayout
 import app.lumio.data.config.LockSettingsStore
 import app.lumio.data.db.LumioDatabase
+import app.lumio.gate.LumioGate
 import java.io.File
 
 /**
  * Erases every store Lumio keeps on this phone, for Reset Lumio: the App Password vault with its Keystore keys, which hold the pairings, the address
  * books, the Biometric Unlock key and the photos; the chain data database at [databaseFile], with its balances, scan jobs and history; the shared
  * receive code in [receiveShares]; and the lock choices. The camera's Hidden Entry Gesture is kept, so the cover is the same after a reset, and
- * Lensly is not touched. The vault locks first, so its keys are zeroed before any file goes. The caller closes the database first. The stores
- * outside the vault are erased even when the vault cannot be deleted, and then the vault's [app.lensly.core.vault.VaultException] reaches the caller.
- * The vault's erase is then finished the next time the gate opens (see [app.lensly.core.vault.Vault.finishPendingWipe]).
+ * Lensly is not touched. [gate] wipes the vault, and its gate locks first, so its keys are zeroed before any file goes (see [LumioGate.reset]). The
+ * caller closes the database first. The stores outside the vault are erased even when the vault cannot be deleted, and then the vault's
+ * [app.lensly.core.vault.VaultException] reaches the caller. The vault's erase is then finished the next time the gate opens.
  */
-internal fun eraseLumioStores(holder: VaultHolder, databaseFile: File, receiveShares: File, lock: LockSettingsStore) {
-    holder.lock()
+internal fun eraseLumioStores(gate: LumioGate, databaseFile: File, receiveShares: File, lock: LockSettingsStore) {
     try {
-        holder.vault.wipe()
+        gate.reset()
     } finally {
         eraseOutsideVault(databaseFile, receiveShares, lock)
     }
@@ -32,14 +32,14 @@ internal fun eraseLumioStores(holder: VaultHolder, databaseFile: File, receiveSh
  * cover shows no sign that a hidden area existed. Reset Lumio keeps it.
  */
 internal fun eraseAfterVaultErase(
-    holder: VaultHolder,
+    gate: VaultGate,
     closeDatabase: () -> Unit,
     databaseFile: File,
     receiveShares: File,
     lock: LockSettingsStore,
     gestures: EntryGestureHolder,
 ) {
-    holder.lock()
+    gate.lock()
     try {
         closeDatabase()
     } finally {

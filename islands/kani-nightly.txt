@@ -14,7 +14,37 @@ scope::proofs::a_malformed_scope_list_is_refused
 scope::proofs::no_input_panics
 # FS-657: the registry proof that check_manifest never panics on any six words took 779 s locally. The other registry proofs stay in the gate.
 registry::proofs::check_manifest_never_panics_on_any_words
-# FS-659: the two-pair map proof took 1463 s on CI. The other cbor proofs stay in the PR gate.
-cbor::proofs::accepted_two_pair_maps_have_increasing_keys
-# FS-659: the four-byte walk of check took 384 s to 508 s locally. The head step lemmas stay in the PR gate.
-cbor::proofs::check_never_panics_on_up_to_four_bytes
+# FS-659: the step proofs of check's walk, the equivalence with the walk before it, and is_utf8 for any length. Times measured locally
+# with two to four proofs at once on a loaded host. The head, key-comparison and start-state proofs stay in the PR gate.
+# 647 s
+cbor::proofs::step_keeps_the_invariant_and_advances
+# 413 s
+cbor::proofs::step_reads_one_shortest_head
+# 787 s
+cbor::proofs::step_counts_the_items_left
+# 846 s
+cbor::proofs::step_records_only_increasing_map_keys
+# 408 s
+cbor::proofs::step_refuses_only_for_the_named_condition
+# 1142 s
+cbor::proofs::step_walk_matches_the_reference_check_on_up_to_three_bytes
+# 107 s
+cbor::proofs::is_utf8_never_panics_on_any_length
+# FS-660 router ledger, the induction's frame and link lemmas (islands/src/router.rs). Each was PROVED over 4 minutes on the laptop
+# (2026-12-01), so it runs nightly. With the nine op kinds and the flagged spend of #2434 (2026-12-02, three runs in parallel, load 7-12):
+# apply_changes_only_the_slot_of_its_token 153 s; apply_wrap_changes_only_the_slots_of_its_two_tokens 102 s;
+# apply_writes_the_rule_result_into_its_slot 326 s; apply_wrap_writes_the_rule_result_into_its_slots 102 s.
+# With PAY_PORTION, the tenth op kind (#2459, portion_of stubbed, 2026-12-02, two runs in parallel, load 6-8):
+# apply_changes_only_the_slot_of_its_token 169 s; apply_writes_the_rule_result_into_its_slot 525 s.
+router::proofs::apply_changes_only_the_slot_of_its_token
+router::proofs::apply_wrap_changes_only_the_slots_of_its_two_tokens
+router::proofs::apply_writes_the_rule_result_into_its_slot
+router::proofs::apply_wrap_writes_the_rule_result_into_its_slots
+# FS-660 router ledger, the induction step of the accounting (INV-C): SUCCESSFUL in 456 s on the laptop (2026-12-02, ten op kinds with PAY_PORTION stubbed, #2459, load 6-9), so nightly.
+router::proofs::apply_keeps_every_token_balanced
+# FS-661: the Bitcoin path-request proof, about 4 min on a loaded laptop. The EVM one stays in the PR gate.
+transport::proofs::path_request_is_the_request_rule_of_its_facts
+# FS-656 I15: the Solana off-chain first-signer rule over up to three signer keys. 185 s locally. The malformed-input proof stays in the PR gate.
+solana_offchain::proofs::a_well_formed_list_follows_the_first_signer_rule
+# FS-660 router ledger, the flat parsers: amount_at_reads_32_big_endian_bytes SUCCESSFUL in 107 s on the laptop (2026-12-01, load 6), so nightly.
+router::proofs::amount_at_reads_32_big_endian_bytes

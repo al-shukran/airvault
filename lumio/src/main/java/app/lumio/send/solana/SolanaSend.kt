@@ -2,6 +2,9 @@ package app.lumio.send.solana
 
 import app.airvault.chains.solana.signer.SolCluster
 import app.airvault.core.islands.Islands
+import app.airvault.core.islands.PairedSignature
+import app.airvault.core.islands.ResponseAcceptance
+import app.airvault.core.islands.Verdict
 import app.airvault.chains.solana.wallet.SolanaWallet
 import app.airvault.chains.solana.signer.SolSignRequest
 import app.airvault.chains.solana.signer.SolSignType
@@ -290,34 +293,45 @@ object SolanaSend {
      * account's key over the plan's message. Nothing is signed or sent for an answer that fails either check. Throws IllegalArgumentException, with
      * the owner's words.
      */
-    fun signed(plan: SolanaSendPlan, ur: UR): SolanaSignedSend {
+    fun signed(plan: SolanaSendPlan, ur: UR): PairedSignature<SolanaSignedSend> {
         val answer = when (val decoded = SolSignature.decode(ur)) {
             is SolSignature.Result.Ok -> decoded.signature
             is SolSignature.Result.Rejected -> throw IllegalArgumentException("This code is not a signature from Lensly.")
         }
-        val reasons = Islands.acceptResponse(
+        val verdict = ResponseAcceptance.decide(
             answersThisRequest = answer.requestId.contentEquals(plan.requestId),
             // The signature is checked against the account's own key, so a valid signature is by the paired account.
             signatureVerifies = Ed25519Signer.verify(plan.account.key, plan.message, answer.signature),
             signerIsPairedAccount = true,
         )
-        require((reasons and Islands.OTHER_REQUEST) == 0) { "This signature is for a different request." }
-        require((reasons and Islands.BAD_SIGNATURE) == 0) {
-            "This signature does not match the account. Scan the signature that Lensly shows for this send."
+        return when (verdict) {
+            is Verdict.Accepted -> PairedSignature.of(
+                verdict.acceptance,
+                SolanaSignedSend(
+                    raw = SolanaTransaction.signed(listOf(answer.signature), plan.message),
+                    signature = Base58.encode(answer.signature),
+                ),
+            )
+            is Verdict.Refused -> throw refusalOf(verdict.reasons)
         }
-        return SolanaSignedSend(
-            raw = SolanaTransaction.signed(listOf(answer.signature), plan.message),
-            signature = Base58.encode(answer.signature),
-        )
     }
+
+    /** The refusal of a signature that the island refused: another request, then a signature that does not match the account. */
+    private fun refusalOf(reasons: Int): IllegalArgumentException = IllegalArgumentException(
+        if ((reasons and Islands.OTHER_REQUEST) != 0) {
+            "This signature is for a different request."
+        } else {
+            "This signature does not match the account. Scan the signature that Lensly shows for this send."
+        },
+    )
 
     /**
      * Sends [signed] and returns its signature. The network must report the signature of [signed], so the owner is never sent to a transaction that
      * Lumio did not sign. The call is routed by the scheduler, as every Solana call is.
      */
-    suspend fun broadcast(scheduler: Scheduler, network: NetworkId, signed: SolanaSignedSend): String {
-        val reported = scheduler.run(Broadcast(network, signed.raw), Priority.FOREGROUND)
-        if (reported != signed.signature) {
+    suspend fun broadcast(scheduler: Scheduler, network: NetworkId, signed: PairedSignature<SolanaSignedSend>): String {
+        val reported = scheduler.run(Broadcast(network, signed.value.raw), Priority.FOREGROUND)
+        if (reported != signed.value.signature) {
             // The network accepted the broadcast, so the transaction may be on it: the cause marks the outcome unknown.
             val words = "The server reported a different signature. Check the explorer before you send again."
             throw IllegalArgumentException(words, ProviderError.Unreadable(words))

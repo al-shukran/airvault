@@ -10,6 +10,7 @@ import app.airvault.chains.solana.signer.solanaWarningText
 import app.airvault.chains.solana.signer.toReview
 import app.airvault.chains.solana.solanaManifest
 import app.airvault.core.model.Danger
+import app.airvault.core.model.FieldPath
 import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.text
 import app.airvault.core.model.unaccounted
@@ -427,6 +428,39 @@ class SolanaReviewRowsTest {
         assertEquals(emptyList(), review.warnings)
     }
 
+    /**
+     * A seed with a character that is not printable shows its UTF-8 bytes in hex, with the note that says so. The zero-width space in
+     * "nonce" + U+200B + "1" would otherwise read as "nonce1", so the owner sees the bytes that are signed.
+     */
+    @Test
+    fun aSeedThatIsNotPrintableShowsItsUtf8HexWithTheNotPrintableNote() {
+        val seed = "nonce​1"
+        val account = SolanaAccount.addressOf(seededAccount(key(1), seed))
+        val row = transaction(seededNonceSetup(account, seed)).toReview().sections.flatMap { it.rows }.single { it.label == "Seed" }
+        assertEquals("0x6e6f6e6365e2808b31", row.value.text())
+        assertEquals(listOf("Not printable"), row.notes)
+    }
+
+    /** A printable seed shows its text, with no note. */
+    @Test
+    fun aPrintableSeedShowsItsTextWithNoNote() {
+        val seed = "nonce1"
+        val account = SolanaAccount.addressOf(seededAccount(key(1), seed))
+        val row = transaction(seededNonceSetup(account, seed)).toReview().sections.flatMap { it.rows }.single { it.label == "Seed" }
+        assertEquals("nonce1", row.value.text())
+        assertEquals(emptyList(), row.notes)
+    }
+
+    /** A printable seed with a tab shows the tab escaped, so the seed cannot look like spaces. It is printable, so it has no note. */
+    @Test
+    fun aPrintableSeedWithATabShowsTheTabEscapedWithNoNote() {
+        val seed = "a\tb"
+        val account = SolanaAccount.addressOf(seededAccount(key(1), seed))
+        val row = transaction(seededNonceSetup(account, seed)).toReview().sections.flatMap { it.rows }.single { it.label == "Seed" }
+        assertEquals("a\\tb", row.value.text())
+        assertEquals(emptyList(), row.notes)
+    }
+
     /** A nonce authority that is not the signing account is an error-level warning, and the review still shows. */
     @Test
     fun aNonceAuthorityThatIsNotTheSignerWarnsAtErrorLevel() {
@@ -555,6 +589,33 @@ class SolanaReviewRowsTest {
         assertEquals("Send 2 of an unknown token (1 decimal) from ${address(1)} to ${address(9)}?", solanaSentence(checkedTransfer(20L, 1)))
     }
 
+    /** The decimals exclusion names every amount row that shows the decimal places: a checked transfer, approval or burn. */
+    @Test
+    fun theDecimalsExclusionNamesEveryAmountRowThatShowsThem() {
+        // Keys as in anUnlistedTokensHeadlineNamesItsDecimalPlaces. TransferChecked (12), ApproveChecked (13) and BurnChecked (15) each
+        // take the amount and then the decimals.
+        fun checkedInstruction(accounts: List<Int>, data: ByteArray) = transaction(
+            legacy(
+                keys = listOf(key(1), key(3), key(9), key(4), TOKEN, SYSTEM, RECENT_BLOCKHASHES, RENT),
+                instructions = listOf(Instruction(4, accounts, data)),
+                readonly = 4,
+            ),
+        )
+        val reason = "the amount row (Token Transfer, Token Approval or Token Burn) shows the amount in the decimal places the instruction " +
+            "names: a known token by its symbol, an unknown token in brackets"
+        val labels = listOf(
+            checkedInstruction(listOf(1, 3, 2, 0), byteArrayOf(12) + le64(2_000_000L) + byteArrayOf(6)),
+            checkedInstruction(listOf(1, 3, 2, 0), byteArrayOf(13) + le64(1_000L) + byteArrayOf(6)),
+            checkedInstruction(listOf(1, 3, 0), byteArrayOf(15) + le64(5L) + byteArrayOf(6)),
+        ).map { request ->
+            val review = request.toReview()
+            assertEquals(reason, review.coverage.excluded[FieldPath("solana.decimals")])
+            review.sections.flatMap { it.rows }.single { it.field == FieldPath("solana.amount") }.label
+        }
+        assertEquals(listOf("Token Transfer", "Token Approval", "Token Burn"), labels)
+        labels.forEach { assertTrue(reason.contains(it), it) }
+    }
+
     /** An instruction Lensly does not read could do anything, so beside a transfer the headline is not a send. */
     @Test
     fun aRawInstructionBesideATransferKeepsTheHeadlineNeutral() {
@@ -601,11 +662,11 @@ class SolanaReviewRowsTest {
     )
 
     /**
-     * The seeded setup for [nonce], where key 1 pays, is the base and is the authority. CreateAccountWithSeed names [SEED] as the seed, and
-     * InitializeNonceAccount names key 1.
+     * The seeded setup for [nonce], where key 1 pays, is the base and is the authority. CreateAccountWithSeed names [seedText] as the seed
+     * ([SEED] unless another is given), and InitializeNonceAccount names key 1.
      */
-    private fun seededNonceSetup(nonce: String): ByteArray {
-        val seed = SEED.toByteArray()
+    private fun seededNonceSetup(nonce: String, seedText: String = SEED): ByteArray {
+        val seed = seedText.toByteArray()
         return legacy(
             keys = listOf(key(1), Base58.decode(nonce), SYSTEM, RECENT_BLOCKHASHES, RENT),
             instructions = listOf(
@@ -684,6 +745,7 @@ class SolanaReviewRowsTest {
                 addressChain = SOLANA_FAMILY,
                 counterparties = counterpartiesOf(it.toReview()),
                 addressNotes = emptyMap(),
+                acceptance = acceptedRequest(),
             )
         }
         val (origin, dataHash) = appRequestFactsOf(request)

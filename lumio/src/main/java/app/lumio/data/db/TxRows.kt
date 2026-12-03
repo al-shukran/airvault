@@ -13,22 +13,15 @@ import androidx.sqlite.db.SupportSQLiteQuery
 
 /**
  * One transaction in one account's history. [txId] and [accountKey] are keyed hashes, so no column names a transaction or an account. [payload] is the
- * whole transaction sealed under the vault's key, and it is the only place that holds the hash, the counterparty and the memo in the clear. The other
- * columns are what search, filter and sort need: the network, the time, [amountKey] and [feeKey] (see `app.lumio.data.tx.TxAmounts`), the asset symbol,
- * the direction and the status. [spam] is set by the spam heuristic. [settled] is set once the transaction is final, so a later read never replaces it.
+ * whole transaction sealed under the vault's key, so the file holds no network, time, amount, asset symbol, direction or status in the clear: filter and
+ * sort read them from the opened payload. [assetKey] is a keyed hash of the asset. [spam] is set by the spam heuristic. [settled] is set once the
+ * transaction is final, so a later read never replaces it.
  */
 @Entity(tableName = "tx", primaryKeys = ["txId", "accountKey"], indices = [Index(value = ["accountKey"])])
 class TxRow(
     val txId: ByteArray,
     val accountKey: ByteArray,
     val assetKey: ByteArray,
-    val network: String,
-    val timestampMs: Long,
-    val amountKey: String,
-    val feeKey: String,
-    val assetSymbol: String,
-    val direction: String,
-    val status: String,
     val spam: Boolean,
     val settled: Boolean,
     val payload: ByteArray,
@@ -89,11 +82,9 @@ abstract class TxDao {
     @Query("SELECT EXISTS(SELECT 1 FROM tx WHERE txId = :txId)")
     abstract suspend fun hasRow(txId: ByteArray): Boolean
 
+    /** The rows that [query] selects. The store filters and sorts them after it opens their payloads. */
     @RawQuery
-    abstract suspend fun page(query: SupportSQLiteQuery): List<TxRow>
-
-    @RawQuery
-    abstract suspend fun count(query: SupportSQLiteQuery): Int
+    abstract suspend fun matching(query: SupportSQLiteQuery): List<TxRow>
 
     /**
      * Runs `PRAGMA wal_checkpoint(TRUNCATE)` in [query]: the log's pages go into the file and the log is truncated, so it holds no deleted row. Returns the

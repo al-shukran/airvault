@@ -3,7 +3,9 @@ package app.lensly.app.sign
 import app.airvault.chains.evm.signer.DataType
 import app.airvault.chains.evm.signer.EthSignRequest
 import app.lensly.core.ur.PathStep
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import org.junit.Test
 
 private const val FINGERPRINT = 0x1a2b3c4d
@@ -105,5 +107,20 @@ class WalletMatchTest {
 
         assertEquals(WalletMatch.One("first"), routed(request(FINGERPRINT), wallets))
         assertEquals(WalletMatch.One("key"), routed(request(fingerprint = null, address = SINGLE_ADDRESS_BYTES), wallets))
+    }
+
+    @Test
+    fun addressBytesReadsBothPrefixesAndRejectsOtherText() {
+        val digits = "00112233445566778899aabbccddeeff00112233"
+        val expected = digits.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+        assertContentEquals(expected, addressBytes("0x$digits"))
+        assertContentEquals(expected, addressBytes("0X$digits"))
+        assertContentEquals(expected, addressBytes("0x" + digits.uppercase()))
+        assertNull(addressBytes("0x" + digits.dropLast(1)))
+        assertNull(addressBytes("0x$digits" + "0"))
+        assertNull(addressBytes("0x" + digits.replaceRange(0, 1, "g")))
+        assertNull(addressBytes("0y$digits"))
+        assertNull(addressBytes(digits))
     }
 }

@@ -34,6 +34,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -293,12 +295,17 @@ internal fun MessageBlock(label: String, text: String, modifier: Modifier = Modi
     }
 }
 
-/** A label with no value under it, such as the name of a struct that the rows below it belong to. */
+/**
+ * A label with no value under it, such as the name of a struct that the rows below it belong to. [spokenLabel] is what a screen reader
+ * says instead of [label], when given: the one node of the empty array's "(none)" row reads "items, none".
+ */
 @Composable
-internal fun ReviewHeading(label: String, modifier: Modifier = Modifier) {
+internal fun ReviewHeading(label: String, modifier: Modifier = Modifier, spokenLabel: String? = null) {
     Text(
         text = label,
-        modifier = modifier.fillMaxWidth().clipToRow().padding(vertical = LenslySpacing.xxs),
+        modifier = modifier.fillMaxWidth().clipToRow().padding(vertical = LenslySpacing.xxs).semantics {
+            if (spokenLabel != null) contentDescription = spokenLabel
+        },
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -311,7 +318,7 @@ internal fun ReviewStep(number: Int, text: String, modifier: Modifier = Modifier
         Text(text = "$number.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(LenslySpacing.sm))
         Text(
-            text = keepAddressesWhole(text),
+            text = sentenceText(text, LocalMonoFamily.current),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
@@ -321,8 +328,23 @@ internal fun ReviewStep(number: Int, text: String, modifier: Modifier = Modifier
 
 private val GROUPED_ADDRESS = Regex("0x[0-9A-Fa-f]{4}(?: (?:[0-9A-Fa-f]{4}|…)){1,9}(?![0-9A-Fa-f])")
 
-/** [text] with the groups of each address in it joined by no-break spaces, so a line breaks before an address and never inside it. */
-internal fun keepAddressesWhole(text: String): String = GROUPED_ADDRESS.replace(text) { it.value.replace(' ', '\u00A0') }
+/** An EVM address in full, in its ten groups of 4, or a 32-byte hash in full, in its sixteen, such as a CoW order digest. */
+private val FULL_ADDRESS = Regex("0x[0-9A-Fa-f]{4}(?: [0-9A-Fa-f]{4}){9}(?:(?: [0-9A-Fa-f]{4}){6})?(?![0-9A-Fa-f])")
+
+/**
+ * [text] with the groups of each short address in it, such as `0x1593 D398 … 3eA2 5343`, joined by no-break spaces, so a line breaks before
+ * it and never inside it. An address in full is wider than a line can be, so it wraps between its groups, as an address row does.
+ */
+internal fun keepAddressesWhole(text: String): String =
+    GROUPED_ADDRESS.replace(text) { if ('…' in it.value) it.value.replace(' ', '\u00A0') else it.value }
+
+/** [text] as [keepAddressesWhole] keeps it, with each address or hash in full in the [mono] face, as an address row shows it. */
+internal fun sentenceText(text: String, mono: FontFamily): AnnotatedString {
+    val kept = keepAddressesWhole(text)
+    return AnnotatedString.Builder(kept).apply {
+        FULL_ADDRESS.findAll(kept).forEach { addStyle(SpanStyle(fontFamily = mono), it.range.first, it.range.last + 1) }
+    }.toAnnotatedString()
+}
 
 /**
  * The one banner for every warning a review holds. Its colour is the highest severity among its rows, and its title counts them. A
@@ -345,7 +367,7 @@ internal fun RiskBanner(items: List<RiskItem>, modifier: Modifier = Modifier) {
     }
     val color = if (items.maxOf { it.tone } == BannerTone.Error) MaterialTheme.colorScheme.error else LocalLumenPalette.current.warning
     val count = items.size
-    val title = if (count == 1) "1 warning — review before signing" else "$count warnings — review before signing"
+    val title = if (count == 1) "1 Warning — Review before Signing" else "$count Warnings — Review before Signing"
     val shape = MaterialTheme.shapes.medium
     Column(
         modifier = modifier
@@ -367,7 +389,7 @@ internal fun RiskBanner(items: List<RiskItem>, modifier: Modifier = Modifier) {
         }
         items.forEach { item ->
             Column(verticalArrangement = Arrangement.spacedBy(LenslySpacing.xxs)) {
-                Text(text = keepAddressesWhole(item.text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(text = sentenceText(item.text, LocalMonoFamily.current), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 item.check?.let { check ->
                     AckCheckbox(label = check.label, checked = check.checked, onCheckedChange = check.onCheckedChange)
                 }

@@ -9,7 +9,10 @@ import app.lensly.core.wallet.toHex
 import java.math.BigInteger
 import kotlin.random.Random
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import org.junit.Test
 import org.web3j.utils.Numeric
@@ -30,14 +33,38 @@ private fun vectorParams(): List<DecodedParam> =
 class CowStepsTest {
 
     @Test
+    fun theSetPreSignatureSignatureWithAnotherSelectorIsNotReadAsAPreSignature() {
+        // The describer reads only the selector of setPreSignature(bytes,bool), which CowSteps.lean proves is the settlement's (#2448).
+        val steps = CallSteps.describe(STEP_REGISTRY, 1, COW_SETTLEMENT, "0xec6cb13e", PRE_SIGN_SIGNATURE, OWNER, BigInteger.ZERO, vectorParams())
+
+        assertSame(ShownSteps.UNREADABLE, steps)
+    }
+
+    @Test
     fun aPreSignatureOfTheSignersOrderSaysWhenItExpires() {
-        // Transaction 0x0f29ddc8, CoW settlement: pre-sign an order owned by the sender, valid until 2026-11-16 03:43 UTC.
+        // Transaction 0x0f29ddc8, CoW settlement: pre-sign an order owned by the sender, valid until 2026-11-16 03:43:35 UTC.
         val steps = assertNotNull(
             CallSteps.describe(STEP_REGISTRY, 1, COW_SETTLEMENT, PRE_SIGN_SELECTOR, PRE_SIGN_SIGNATURE, OWNER, BigInteger.ZERO, vectorParams()),
         )
 
-        assertEquals(listOf("Pre-sign CoW order 0x9153…8843 for you, valid until 2026-11-16 03:43 UTC"), steps.lines)
+        assertEquals(listOf("Pre-sign CoW order 0x9153 4a42 a731 bf5c 3dc1 05cd 8b7d 5b28 c415 9209 d90d b698 fa33 033b 85f5 8843 for you, valid until 2026-11-16 03:43:35 UTC"), steps.lines)
         assertEquals(listOf("Solvers may fill this order on its terms until it expires. Revoke it to cancel."), steps.warnings)
+    }
+
+    @Test
+    fun twoOrdersThatShareTheEndsOfTheirDigestShowDifferentLines() {
+        val params = vectorParams()
+        val uid = (params[0].value as AbiValue.Dynamic).hex
+        // A byte in the middle of the 32-byte digest, which a digest cut to its ends does not show.
+        val other = uid.substring(0, 32) + (if (uid[32] == '0') '1' else '0') + uid.substring(33)
+        fun line(hex: String) = assertNotNull(
+            CallSteps.describe(
+                STEP_REGISTRY, 1, COW_SETTLEMENT, PRE_SIGN_SELECTOR, PRE_SIGN_SIGNATURE, OWNER, BigInteger.ZERO,
+                listOf(DecodedParam(params[0].param, AbiValue.Dynamic(hex)), params[1]),
+            ),
+        ).lines.single()
+
+        assertNotEquals(line(uid), line(other))
     }
 
     @Test
@@ -50,6 +77,18 @@ class CowStepsTest {
         assertEquals(1, steps.warnings.size)
         assertTrue(steps.warnings.single().endsWith("not you, so the call reverts"), steps.warnings.single())
         assertAddressesInGroupsOfFour(steps)
+        // Warnings with no line are not a described call, so the review keeps its cannot-read caution and tick.
+        assertFalse(steps.described)
+    }
+
+    @Test
+    fun aPreSignatureLeavesNoValueUnshown() {
+        // The step reads the signed flag, so the pre-sign has no "not shown" row.
+        val steps = assertNotNull(
+            CallSteps.describe(STEP_REGISTRY, 1, COW_SETTLEMENT, PRE_SIGN_SELECTOR, PRE_SIGN_SIGNATURE, OWNER, BigInteger.ZERO, vectorParams()),
+        )
+
+        assertEquals(emptyList(), steps.unshown)
     }
 
     @Test

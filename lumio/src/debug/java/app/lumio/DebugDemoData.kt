@@ -9,9 +9,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
+import app.airvault.core.islands.PairedSignature
+import app.airvault.core.islands.ResponseAcceptance
+import app.airvault.core.islands.Verdict
 import app.airvault.core.model.AccountId
 import app.lensly.app.export.PairingPayload
-import app.lensly.app.vaultHolder
+import app.lensly.app.vaultGate
 import app.lumio.btc.networkId
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
@@ -111,11 +114,17 @@ internal object DebugDemoData {
     } ?: if (screen?.id == "p1-10") "recipient" else null
 
     /** A signed send of the demo: its broadcast answers with the transaction's hash, or fails as a refused one does. */
-    fun signedMachine(failed: Boolean): SubmitMachine<ByteArray, String> = SubmitMachine(
-        signed = ByteArray(1),
-        broadcast = { raw -> if (failed) throw IOException("The demo network refused the transaction.") else "0x" + raw.joinToString("") { "%02x".format(it) }.padEnd(64, 'a') },
+    fun signedMachine(failed: Boolean): SubmitMachine<PairedSignature<ByteArray>, String> = SubmitMachine(
+        signed = PairedSignature.of(demoAcceptance(), ByteArray(1)),
+        broadcast = { signed -> if (failed) throw IOException("The demo network refused the transaction.") else "0x" + signed.value.joinToString("") { "%02x".format(it) }.padEnd(64, 'a') },
         describe = { SubmitFailure("The transaction could not be sent. Check the balance, then try again.") },
     )
+
+    /** The island's acceptance of the demo's signature. Its facts are all true, so the island accepts them. */
+    private fun demoAcceptance(): ResponseAcceptance {
+        val verdict = ResponseAcceptance.decide(answersThisRequest = true, signatureVerifies = true, signerIsPairedAccount = true)
+        return (verdict as Verdict.Accepted<ResponseAcceptance>).acceptance
+    }
 
     /** The Last Chance countdown: held long while the frame is Last Chance, so the page can be captured, and zero for the frames after it, which send at once. */
     fun lastChanceSeconds(seconds: Int, stage: String?): Int = when (stage) {
@@ -130,7 +139,7 @@ internal object DebugDemoData {
         val target = screen ?: return
         if (!enabled || request == 0) return
         val app = LocalContext.current.applicationContext as LumioApp
-        val holder = LocalContext.current.vaultHolder()
+        val gate = LocalContext.current.vaultGate()
         val entry by controller.currentBackStackEntryAsState()
         val atHome = entry?.destination?.route in LumioRoute.TAB_ROOTS
         val opened = remember(request) { booleanArrayOf(false) }
@@ -138,15 +147,15 @@ internal object DebugDemoData {
             if (!atHome || opened[0]) return@LaunchedEffect
             opened[0] = true
             selection.mode = target.mode
-            val context = withContext(Dispatchers.IO) { contextOf(app, holder, target.mode) } ?: return@LaunchedEffect
+            val context = withContext(Dispatchers.IO) { contextOf(app, gate, target.mode) } ?: return@LaunchedEffect
             controller.navigate(target.route(context)) { launchSingleTop = true }
             Log.i(TAG, "opened ${target.id}")
         }
     }
 
     /** What the routes need from the seeded vault. The history of the demo account is read first, so a transaction page has rows to open. */
-    private suspend fun contextOf(app: LumioApp, holder: app.lensly.app.VaultHolder, mode: NetworkMode): DemoContext? {
-        val session = holder.openSession() ?: return null
+    private suspend fun contextOf(app: LumioApp, gate: app.lensly.app.VaultGate, mode: NetworkMode): DemoContext? {
+        val session = gate.openSession() ?: return null
         val wallet = PairedWallets.list(session).firstOrNull { it.name == DemoFixtures.WALLET_NAME } ?: return null
         val chain = if (mode == NetworkMode.TESTNET) DemoFixtures.MONAD_TESTNET else DemoFixtures.ETHEREUM
         val evm = wallet.evmAccounts.map { AccountId.of(Networks.evm(chain), it.address) }

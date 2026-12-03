@@ -7,7 +7,7 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import app.lensly.app.RegistryHolder
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.WalletDraft
 import app.lensly.app.WalletDraftViewModel
 
@@ -15,11 +15,11 @@ import app.lensly.app.WalletDraftViewModel
  * Lensly's hidden area: the shared gate, then the wallet and settings screens. The catalog loads as the owner unlocks, because Home
  * shows its counts. The wallet screens are in [walletRoutes].
  */
-internal fun NavGraphBuilder.hiddenGraph(navController: NavHostController, holder: VaultHolder) {
-    hiddenArea(navController, holder, home = HiddenRoute.HOME, appName = "Lensly", warmUp = { RegistryHolder.get(it) }) {
-        walletRoutes(navController, holder)
-        settingsRoutes(navController, holder)
-        addressBookRoutes(navController, holder)
+internal fun NavGraphBuilder.hiddenGraph(navController: NavHostController, gate: VaultGate) {
+    hiddenArea(navController, gate, home = HiddenRoute.HOME, appName = "Lensly", warmUp = { RegistryHolder.get(it) }) {
+        walletRoutes(navController, gate)
+        settingsRoutes(navController, gate)
+        addressBookRoutes(navController, gate)
     }
 }
 

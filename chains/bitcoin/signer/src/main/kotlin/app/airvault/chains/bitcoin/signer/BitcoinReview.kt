@@ -12,6 +12,7 @@ import app.airvault.core.model.ReviewSection
 import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.Warning
 import app.airvault.core.model.checked
+import app.airvault.core.model.hex32Upper
 import app.airvault.core.model.text
 import app.airvault.core.model.trimmedAmount
 import app.lensly.core.wallet.toHex
@@ -57,33 +58,90 @@ private val TOTAL = FieldPath("bitcoin.total")
 private val CHANGE = FieldPath("bitcoin.change")
 private val SCRIPT_TYPE = FieldPath("bitcoin.script-type")
 private val SIZE = FieldPath("bitcoin.size")
-private val LOCK_TIME = FieldPath("bitcoin.locktime")
-private val VERSION = FieldPath("bitcoin.version")
-
-private fun inputField(index: Int, name: String) = FieldPath("bitcoin.input.$index.$name")
-
-private fun outputField(index: Int, name: String) = FieldPath("bitcoin.output.$index.$name")
 
 /**
  * The review of this request (spec 3.2), built for the one review renderer. [chain] is the Bitcoin network's chain ID and [network] names it.
- * [scriptType] is the Script Type of the account in words, and [from] is the address of the account the request spends from. The coverage
- * check is applied, so a decoded field that no row shows is a BLOCK.
+ * [scriptType] is the Script Type of the account in words, and [from] is the address of the account the request spends from. The decoded set
+ * is the path of every signed value ([BtcSignedField.path]), never what the rows name, and the coverage check is applied, so a signed value
+ * that no row shows and no exclusion names is a BLOCK.
  */
 fun BtcReview.toReview(
     chain: ChainId,
     network: NetworkLabel,
     scriptType: String,
     from: String,
-): Review = Review(
-    title = "Review",
-    chain = chain,
-    network = network,
-    summary = listOf(sentence(from)),
-    facts = facts(),
-    sections = listOf(inputsSection(), outputsSection(chain), transactionSection(scriptType)),
-    warnings = warnings().map { warningOf(it, requiresConfirmation, riskCheck()) },
-    coverage = Coverage(decoded = decodedFields(), excluded = excludedFields()),
-).checked()
+): Review {
+    val accounted = signedFields().map { accounted(it, chain) }
+    val shown = accounted.filterIsInstance<Accounted.Shown>()
+    fun rows(section: Section) = shown.filter { it.section == section }.map { it.row }
+    val excluded = accounted.filterIsInstance<Accounted.Excluded>()
+    return Review(
+        title = "Review",
+        chain = chain,
+        network = network,
+        summary = listOf(sentence(from)),
+        facts = facts(),
+        sections = listOf(
+            ReviewSection("Inputs", rows(Section.INPUTS)),
+            ReviewSection("Outputs", rows(Section.OUTPUTS)),
+            ReviewSection("Transaction", transactionRows(scriptType) + rows(Section.TRANSACTION)),
+        ),
+        warnings = warnings().map { warningOf(it, requiresConfirmation, riskCheck()) },
+        coverage = Coverage(
+            decoded = signedFields().mapTo(LinkedHashSet()) { it.path },
+            excluded = excluded.associate { it.field to it.reason },
+        ),
+    ).checked()
+}
+
+/** The section a signed value's row goes in. */
+private enum class Section { INPUTS, OUTPUTS, TRANSACTION }
+
+/** What the review does with one signed value: a row in a section that shows it, or the reason it is not shown. */
+private sealed interface Accounted {
+    class Shown(val section: Section, val row: ReviewRow) : Accounted
+
+    class Excluded(val field: FieldPath, val reason: String) : Accounted
+}
+
+/**
+ * The row that shows [field], or the reason it is not shown (FS-656-P2). The `when` is exhaustive, so a new kind of signed value does not compile
+ * until it is shown or excluded. Each row shows the value [field] holds, the very value the signer hashes ([BtcSigned]).
+ */
+private fun BtcReview.accounted(field: BtcSignedField, chain: ChainId): Accounted = when (field) {
+    is BtcSignedField.Version -> Accounted.Excluded(VERSION, VERSION_REASON)
+    is BtcSignedField.Prevout -> Accounted.Excluded(inputField(field.input, "prevout"), PREVOUT_REASON)
+    is BtcSignedField.Sighash -> Accounted.Excluded(inputField(field.input, "sighash"), SIGHASH_REASON)
+    is BtcSignedField.SpentScript -> Accounted.Excluded(
+        inputField(field.input, "script"),
+        if (inputs[field.input].ownerPath != null) OWNED_SCRIPT_REASON else FOREIGN_SCRIPT_REASON,
+    )
+    is BtcSignedField.InputAmount -> Accounted.Shown(
+        Section.INPUTS,
+        ReviewRow("Input ${field.input}", amount(field.sats), inputField(field.input, "amount"), notes = inputNotes(inputs[field.input])),
+    )
+    is BtcSignedField.Sequence ->
+        Accounted.Shown(Section.INPUTS, ReviewRow("Sequence", DisplayValue.Text(sequenceText(field.sequence)), inputField(field.input, "sequence")))
+    is BtcSignedField.OutputAmount -> Accounted.Shown(
+        Section.OUTPUTS,
+        ReviewRow(
+            "Output ${field.output}",
+            amount(field.sats),
+            outputField(field.output, "amount"),
+            notes = if (field.paid is BtcOutputScript.Raw) listOf(NO_ADDRESS_NOTE) else emptyList(),
+        ),
+    )
+    is BtcSignedField.OutputScript -> Accounted.Shown(Section.OUTPUTS, scriptRow(field, outputs[field.output], chain))
+    is BtcSignedField.LockTime -> Accounted.Shown(
+        Section.TRANSACTION,
+        ReviewRow(
+            "Locktime",
+            DisplayValue.Text(lockTimeText(field.lockTime)),
+            LOCK_TIME,
+            notes = if (field.lockTime != 0L && !lockTimeEnforced) listOf(NOT_ENFORCED_NOTE) else emptyList(),
+        ),
+    )
+}
 
 /**
  * The summary: a single outside output with an address is a [SummaryPart.Send] from [from]. A request that pays nothing outside the wallet
@@ -123,57 +181,30 @@ private fun BtcReview.facts(): List<ReviewRow> {
     )
 }
 
-private fun BtcReview.inputsSection(): ReviewSection = ReviewSection(
-    heading = "Inputs",
-    rows = inputs.flatMap { input ->
-        listOf(
-            ReviewRow("Input ${input.index}", amount(input.amountSats), inputField(input.index, "amount"), notes = inputNotes(input)),
-            ReviewRow("Sequence", DisplayValue.Text(sequenceText(input)), inputField(input.index, "sequence")),
-        )
-    },
-)
+/**
+ * The row of an output's script: the address of a [BtcOutputScript.Paid] script, which encodes back to exactly the signed script, or the
+ * script itself. The change note comes from the review's output, which says whether the output is the owner's own change.
+ */
+private fun scriptRow(field: BtcSignedField.OutputScript, output: BtcReviewOutput, chain: ChainId): ReviewRow = when (val paid = field.paid) {
+    is BtcOutputScript.Raw -> ReviewRow("Script", DisplayValue.Text(scriptText(paid.script.toByteArray())), outputField(output.index, "script"))
+    is BtcOutputScript.Paid -> ReviewRow(
+        "Address",
+        DisplayValue.Address(chain, paid.address),
+        outputField(output.index, "address"),
+        notes = if (output.isOwnChange) listOf("Your change, at change index ${output.changeIndex}") else emptyList(),
+    )
+}
 
-private fun BtcReview.outputsSection(chain: ChainId): ReviewSection = ReviewSection(
-    heading = "Outputs",
-    rows = outputs.flatMap { output ->
-        val address = output.address
-        buildList {
-            add(
-                ReviewRow(
-                    "Output ${output.index}",
-                    amount(output.amountSats),
-                    outputField(output.index, "amount"),
-                    notes = if (address == null) listOf(NO_ADDRESS_NOTE) else emptyList(),
-                ),
-            )
-            if (address != null) {
-                val change = if (output.isOwnChange) listOf("Your change, at change index ${output.changeIndex}") else emptyList()
-                add(ReviewRow("Address", DisplayValue.Address(chain, address), outputField(output.index, "address"), notes = change))
-            } else {
-                add(ReviewRow("Script", DisplayValue.Text(scriptText(output.script)), outputField(output.index, "script")))
-            }
-        }
-    },
-)
-
-private fun BtcReview.transactionSection(scriptType: String): ReviewSection = ReviewSection(
-    heading = "Transaction",
-    rows = listOf(
-        ReviewRow("Script Type", DisplayValue.Text(scriptType), SCRIPT_TYPE),
-        ReviewRow(
-            "Fee",
-            DisplayValue.Text(feeSats?.let { "$it sat" } ?: "Unknown"),
-            FEE,
-            notes = if (feeSats == null) listOf(UNKNOWN_FEE_NOTE) else emptyList(),
-        ),
-        ReviewRow("Estimated Size", DisplayValue.Text("$estimatedVsize vB"), SIZE, notes = listOf(SIZE_NOTE)),
-        ReviewRow(
-            "Locktime",
-            DisplayValue.Text(lockTimeText(lockTime)),
-            LOCK_TIME,
-            notes = if (lockTime != 0L && !lockTimeEnforced) listOf(NOT_ENFORCED_NOTE) else emptyList(),
-        ),
+/** The Transaction section's rows that show no signed value: the script type, the fee and the size. The locktime row follows them. */
+private fun BtcReview.transactionRows(scriptType: String): List<ReviewRow> = listOf(
+    ReviewRow("Script Type", DisplayValue.Text(scriptType), SCRIPT_TYPE),
+    ReviewRow(
+        "Fee",
+        DisplayValue.Text(feeSats?.let { "$it sat" } ?: "Unknown"),
+        FEE,
+        notes = if (feeSats == null) listOf(UNKNOWN_FEE_NOTE) else emptyList(),
     ),
+    ReviewRow("Estimated Size", DisplayValue.Text("$estimatedVsize vB"), SIZE, notes = listOf(SIZE_NOTE)),
 )
 
 /** The notes an input's row carries: whose key signs it, and whether its amount is verified. */
@@ -183,40 +214,6 @@ private fun inputNotes(input: BtcReviewInput): List<String> = buildList {
         else "Not owned by this account, so Lensly does not sign it",
     )
     if (!input.amountVerified) add("Amount not verified against its previous transaction")
-}
-
-/**
- * The fields the parser read from this request: the version, each input's previous output, amount, sequence, sighash type and spent script,
- * each output's amount and its address or, with no address, its script, and the locktime.
- */
-private fun BtcReview.decodedFields(): Set<FieldPath> = buildSet {
-    add(VERSION)
-    inputs.forEach {
-        add(inputField(it.index, "prevout"))
-        add(inputField(it.index, "amount"))
-        add(inputField(it.index, "sequence"))
-        add(inputField(it.index, "sighash"))
-        add(inputField(it.index, "script"))
-    }
-    outputs.forEach { output ->
-        add(outputField(output.index, "amount"))
-        add(outputField(output.index, if (output.address != null) "address" else "script"))
-    }
-    add(LOCK_TIME)
-}
-
-/**
- * The decoded fields that no row shows, with the reason each one is not shown. The version, each previous output, each sighash type
- * and each spent script are in the signed bytes, and the reasons say what the owner needs to know about them. An owned input's spent
- * script is the account's own script; a foreign input's is one the wallet does not sign.
- */
-private fun BtcReview.excludedFields(): Map<FieldPath, String> = buildMap {
-    put(VERSION, VERSION_REASON)
-    inputs.forEach {
-        put(inputField(it.index, "prevout"), PREVOUT_REASON)
-        put(inputField(it.index, "sighash"), SIGHASH_REASON)
-        put(inputField(it.index, "script"), if (it.ownerPath != null) OWNED_SCRIPT_REASON else FOREIGN_SCRIPT_REASON)
-    }
 }
 
 /**
@@ -324,10 +321,10 @@ internal fun lockTimePoint(lockTime: Long): String =
 internal fun lockTimeText(lockTime: Long): String =
     if (lockTime == 0L) "None" else lockTimePoint(lockTime).replaceFirstChar { it.uppercaseChar() }
 
-/** The sequence of an input and its replace-by-fee state, for the input's row. */
-internal fun sequenceText(input: BtcReviewInput): String {
-    val sequence = String.format(Locale.ROOT, "0x%08X", input.sequence)
-    return "$sequence, replace-by-fee ${if (input.replaceableByFee) "on" else "off"}"
+/** An input's sequence and its replace-by-fee state, for the input's row. */
+internal fun sequenceText(sequence: Long): String {
+    val hex = "0x" + hex32Upper(sequence)
+    return "$hex, replace-by-fee ${if (sequence < NO_RBF_SEQUENCE) "on" else "off"}"
 }
 
 /** An amount in satoshis as BTC, with all eight decimal places. */

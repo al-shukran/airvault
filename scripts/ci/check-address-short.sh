@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Every short display of an address goes through AddressGroups (core/model), so an EVM 0x address reads in groups of 4 on every screen (#1684).
-# Only app/, lumio/, shared/, core/, chains/ and abi/ are checked. Fails when a Kotlin or Java file under a module's shipped source set
-# (src/main or src/release), outside the exceptions below, holds an ellipsis and cuts a string, which is how a local 4...4 helper is written:
+# Only app/, lumio/, shared/, vault/, vault-gate/, lumio-gate/, core/, chains/ and abi/ are checked. Fails when a Kotlin or Java file under a module's
+# shipped source set (src/main or src/release), outside the exceptions below, holds an ellipsis and cuts a string, which is how a local 4...4 helper is written:
 #   - an ellipsis is "…", "...", "..", a \u2026 escape, 0x2026, 8230 (also toChar, toChars or %c), dots built from characters or joined strings, any-case typography.ellipsis, or a name (val NAME(: Type)? =) set from one of these in any checked file;
 #   - a cut is two slicing calls (take, takeLast, drop, dropLast, substring, slice, removeRange, subSequence, chunked, windowed, a %.Ns width, a regex .{n} count, or a function reference such as String::takeLast) or a substring(0, ..);
 #   - one unit is one function (to its closing brace or the end of its expression body) or the code between functions, so a lambda or a val
@@ -9,8 +9,8 @@
 #     (take, substring(0, ..), dropLast) and a tail slice (takeLast, drop, substring(n)) anywhere in the file's checked code (#1766-#1769).
 #
 # The exceptions name the functions that never show an 0x address: AddressGroups.short and ends, the Solana review (base58 only), the sentence
-# helper of the Lensly review (it shortens non-0x addresses only, after an 0x address has gone to AddressGroups), the CoW order digest and the seed
-# ceremony's commitment preview, which are hashes; AddressLine only splits the text AddressGroups wrote at its ellipsis, plainNameOf cuts a name and dynamicText previews call bytes. Only the function itself is exempt, and only while its name is declared once in the file, so an overload or the code after it is checked.
+# helper of the Lensly review (it shortens non-0x addresses only, after an 0x address has gone to AddressGroups) and the seed
+# ceremony's commitment preview, which is a hash; AddressLine only splits the text AddressGroups wrote at its ellipsis, plainNameOf cuts a name and dynamicText previews call bytes. Only the function itself is exempt, and only while its name is declared once in the file, so an overload or the code after it is checked.
 #
 # Usage: scripts/ci/check-address-short.sh [root]   (root defaults to the repository root)
 set -euo pipefail
@@ -26,13 +26,12 @@ EXEMPT = {
     "core/model/src/main/kotlin/app/airvault/core/model/AddressGroups.kt": {"short", "ends"},
     "chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt": {"shortAddress"},
     "app/src/main/java/app/lensly/ui/sign/ReviewBlocks.kt": {"shortAddress"},
-    "chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CowSteps.kt": {"describe"},
     "lumio/src/main/java/app/lumio/ui/kit/AddressLine.kt": {"AddressLine"},
     "shared/src/main/java/app/lensly/app/PlainName.kt": {"plainNameOf"},
     "chains/evm/signer/src/main/kotlin/app/lensly/core/registry/AbiRows.kt": {"dynamicText"},
     "app/src/main/java/app/lensly/ui/wallet/CeremonyModel.kt": {"previewHex"},
 }
-CHECKED = {"app", "lumio", "shared", "core", "chains", "abi"}
+CHECKED = {"app", "lumio", "shared", "vault", "vault-gate", "lumio-gate", "core", "chains", "abi"}
 SHIPPED = {"main", "release"}
 SKIP_DIRS = {".git", ".gradle", "build", "node_modules"}
 FUN = re.compile(r"\bfun\b")

@@ -1,6 +1,5 @@
 package app.airvault.chains.evm.signer
 
-import app.airvault.abi.AbiDecoder
 import app.airvault.abi.CallDecode
 import app.airvault.abi.WhitelistParam
 import app.airvault.chains.evm.CALLDATA_HASH_LABEL
@@ -17,6 +16,7 @@ import app.airvault.core.model.ReviewSection
 import app.airvault.core.model.SectionStyle
 import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.Warning
+import app.airvault.core.model.boolText
 import app.airvault.core.model.checked
 import app.airvault.core.model.isPrintableText
 import app.airvault.core.model.isSingleLinePrintable
@@ -25,6 +25,7 @@ import app.lensly.core.parse.ParserLimits
 import app.lensly.core.registry.AbiRows
 import app.lensly.core.registry.Amounts
 import app.lensly.core.registry.CallSteps
+import app.lensly.core.registry.ShownSteps
 import app.lensly.core.registry.DenylistEntry
 import app.lensly.core.registry.DenylistSeverity
 import app.lensly.core.registry.FeeModel
@@ -37,6 +38,7 @@ import app.lensly.core.registry.Registry
 import app.lensly.core.registry.SwapRouterSteps
 import app.lensly.core.registry.TokenEntry
 import app.lensly.core.registry.UnknownCallPolicy
+import app.lensly.core.registry.UniversalRouterSteps
 import app.lensly.core.registry.WhitelistEntry
 import app.lensly.core.registry.batchName
 import app.lensly.core.registry.isHypeSystemAddress
@@ -149,7 +151,7 @@ class EvmReviewBuilder(
         }
 
         private fun message(): Review {
-            val bytes = request.signData
+            val bytes = messageBytesOf(EvmMessageField.Message(request.signData))
             header += ReviewRow("Type", DisplayValue.Text(PERSONAL_MESSAGE_TYPE), null)
             // A 32-byte message may be a hash that happens to read as text, so its bytes are always shown, next to the text.
             val hashRows = if (bytes.size == WORD_BYTES && printableMessage(bytes) != null) {
@@ -276,12 +278,14 @@ class EvmReviewBuilder(
         private fun requestedChain(requestChain: Long?): String = requestChain?.let { "chain ID $it" } ?: "no chain ID"
 
         private fun transaction(): Review {
-            val tx = when (val result = parsed.tx) {
+            val decoded = when (val result = parsed.tx) {
                 is UnsignedTx.Result.Ok -> result.tx
                 is UnsignedTx.Result.Rejected -> throw Refusal(result.reason)
                 null -> throw Refusal(CANNOT_BE_READ)
             }
-            // The review shows the fields of tx, so they must rebuild the bytes that get signed. Otherwise it shows another transaction.
+            // The review shows the transaction that the signature covers: EvmSigned builds it from the fields of the decoded one. Those fields
+            // must rebuild the bytes that get signed. Otherwise it shows another transaction.
+            val tx = EvmSigned(decoded.signedFields()).tx
             if (tx.encode()?.contentEquals(request.signData) != true) throw Refusal(CANNOT_BE_READ)
             if (tx.chainId != BigInteger.valueOf(chainId)) {
                 throw Refusal("The transaction is for chain ${tx.chainId}, but the request is for chain $chainId")
@@ -312,12 +316,17 @@ class EvmReviewBuilder(
             header += ReviewRow("Nonce", DisplayValue.Number(tx.nonce), decode("evm.nonce"))
             facts += feeRows(tx)
             feeNote(tx)?.let { facts += ReviewRow("Fee Note", DisplayValue.Text(it), null) }
-            if (tx.accessList.isNotEmpty()) sections += accessListSection(tx.accessList)
+            if (tx.accessList.isNotEmpty()) {
+                sections += accessListSection(tx.accessList)
+            } else {
+                excluded[decode("evm.accessList")] = "the transaction has no access list"
+            }
             return assemble(title, summary, heading = "Transaction")
         }
 
         /** A native transfer: its value in the network's coin, to [to]. A native transfer shows its value even at zero. */
         private fun nativeTransaction(tx: UnsignedTx, to: String): Pair<String, List<SummaryPart>> {
+            excluded[decode("evm.data.calldata")] = "a native transfer carries no calldata"
             targetRow("To", to)
             valueRow(tx.value, always = true)
             val title = if (isHyperEvm(chainId) && isHypeSystemAddress(to)) MOVE_TO_HYPERCORE else "Native Transfer"
@@ -327,14 +336,14 @@ class EvmReviewBuilder(
         /** A decoded contract call on [to]. A token call sends no native currency, so the request is refused when it does. */
         private fun callTransaction(tx: UnsignedTx, to: String, calldata: ByteArray, call: ContractCall): Pair<String, List<SummaryPart>> {
             // The labels are shown only when the decoded call is exactly the calldata that gets signed.
-            if (call.encode()?.contentEquals(calldata) != true) throw Refusal(CANNOT_BE_READ)
+            val checked = CheckedCall.of(call, calldata) ?: throw Refusal(CANNOT_BE_READ)
             if (tx.value.signum() != 0) throw Refusal("Token calls must not send native currency")
             targetRow("Contract", to)
             functionRow(call.signature)
             valueRow(tx.value, always = false)
             // A contract outside the registry is an unknown token. Its decimals are not known, so its amounts stay raw.
             val token = registry.token(chainId, to)
-            val part = callPart(call, to, token)
+            val part = callPart(checked, to, token)
             sections += ReviewSection("Arguments", rowsOf(part.params, "evm.data", 0) + noteRows(part.note))
             part.warnings.forEach { warnings += it.toWarning("evm.data") }
             if (part.unregistered) warnings += registryWarning(TOKEN_UNREGISTERED, FieldPath("evm.to"))
@@ -406,7 +415,8 @@ class EvmReviewBuilder(
             calldata: ByteArray,
             multicall: Multicall,
         ): Pair<String, List<SummaryPart>> {
-            val shape = encodesAs(calldata, multicall) ?: throw Refusal(CANNOT_BE_READ)
+            val batch = CheckedBatch.of(multicall, calldata) ?: throw Refusal(CANNOT_BE_READ)
+            val shape = batch.shape
             if (multicall.deepestLevel() > ParserLimits.MAX_NESTED_DEPTH) throw Refusal(TOO_DEEP_REFUSAL)
             if (multicall.callCount() > ParserLimits.MAX_NESTED_CALLS) throw Refusal(TOO_MANY_CALLS_REFUSAL)
             targetRow("Contract", to)
@@ -415,15 +425,17 @@ class EvmReviewBuilder(
             multicall.deadline?.let { header += ReviewRow(DEADLINE_LABEL, DisplayValue.Number(it), decode("evm.data.deadline")) }
             valueRow(tx.value, always = false)
             val rows = ArrayList<ReviewRow>()
-            checkCalls(to, shape, multicall, tx.value, caller = sender, level = 1, parent = "evm.data", rows = rows)
+            val funded = FundedBatch.of(batch, tx.value) ?: throw Refusal(VALUE_MISMATCH_REFUSAL)
+            checkCalls(to, funded, caller = sender, level = 1, parent = "evm.data", rows = rows)
             if (rows.isNotEmpty()) sections += ReviewSection("Calls", rows)
             val summary = listOf(SummaryPart.Text("Runs ${multicall.callCount()} calls in one transaction."))
             return shape.function to summary
         }
 
         /**
-         * Decides each call of [multicall], whose calldata has [shape], and lists it in [rows] at [level]. A nested batch is checked against its
-         * own calldata, and its calls one level down. [value] is what the call that holds the batch sends. Each call is described with the
+         * Decides each call of the batch of [funded] and lists it in [rows] at [level]. A nested batch is checked against its own calldata and
+         * the value it receives (a [FundedBatch]), and its calls one level down. The value of [funded] is what the call that holds the batch
+         * sends. Each call is described with the
          * value it really receives: its own value in `aggregate3Value`, zero in the other Multicall3 shapes, and [value] in Uniswap's
          * `multicall`, which delegates. A `multicall` on a contract not known to delegate is refused when it sends value, because the split is
          * unknown. [caller] is the address that calls [to]. A Multicall3 call is made by Multicall3, so its contract sees
@@ -432,14 +444,16 @@ class EvmReviewBuilder(
          */
         private fun checkCalls(
             to: String,
-            shape: MulticallShape,
-            multicall: Multicall,
-            value: BigInteger,
+            funded: FundedBatch,
             caller: String,
             level: Int,
             parent: String,
             rows: MutableList<ReviewRow>,
         ) {
+            val batch = funded.checked
+            val value = funded.value
+            val shape = batch.shape
+            val multicall = batch.batch
             val delegates = !shape.hasTarget && SwapRouterSteps.delegatesItsBatch(chainId, to)
             val callerOfCalls = if (delegates) caller else to
             // A `multicall` passes value to its calls only if its contract chooses to, so unless it is known to delegate the split is unknown.
@@ -447,7 +461,6 @@ class EvmReviewBuilder(
             if (shape.hasTarget && !shape.hasValue && value.signum() > 0) {
                 warnings += Warning(Danger.DANGER, CODE_STRANDED_VALUE, strandedValueWarning(to), FieldPath("$parent.function"), ACK_STRANDED_VALUE)
             }
-            if (shape.hasValue && multicall.calls.sumOf { it.value ?: BigInteger.ZERO } != value) throw Refusal(VALUE_MISMATCH_REFUSAL)
             multicall.calls.forEachIndexed { index, inner ->
                 // A Multicall3 call sends its own value, or none. A call of a multicall that delegates sees the value
                 // of its batch. Any other multicall sends none, or is refused above.
@@ -469,16 +482,17 @@ class EvmReviewBuilder(
                 val lone = inner.call
                 when {
                     nested != null && isBatchContract(contract, inner.calldata) -> {
-                        val nestedShape = encodesAs(inner.calldata, nested) ?: throw Refusal(CANNOT_BE_READ)
+                        val nestedBatch = CheckedBatch.of(nested, inner.calldata) ?: throw Refusal(CANNOT_BE_READ)
                         val proxyRows = batchProxyRows(contract, inner.calldata, sent, FieldPath("$prefix.function"))
-                        callRows(rows, prefix, index, level, nestedShape.function, target, flags + proxyRows, note = null)
+                        callRows(rows, prefix, index, level, nestedBatch.shape.function, target, flags + proxyRows, note = null)
                         nested.deadline?.let { rows += ReviewRow(DEADLINE_LABEL, DisplayValue.Number(it), decode("$prefix.deadline"), level) }
-                        checkCalls(contract, nestedShape, nested, sent, callerOfCalls, level + 1, prefix, rows)
+                        val nestedFunded = FundedBatch.of(nestedBatch, sent) ?: throw Refusal(VALUE_MISMATCH_REFUSAL)
+                        checkCalls(contract, nestedFunded, callerOfCalls, level + 1, prefix, rows)
                     }
                     lone != null -> {
                         // The labels are shown only when the decoded call is exactly the calldata that gets signed.
-                        if (lone.encode()?.contentEquals(inner.calldata) != true) throw Refusal(CANNOT_BE_READ)
-                        val part = callPart(lone, contract, registry.token(chainId, contract), callerOfCalls)
+                        val checked = CheckedCall.of(lone, inner.calldata) ?: throw Refusal(CANNOT_BE_READ)
+                        val part = callPart(checked, contract, registry.token(chainId, contract), callerOfCalls)
                         callRows(rows, prefix, index, level, part.function, target, flags + part.params, part.note)
                         part.warnings.forEach { warnings += it.toWarning(prefix) }
                         if (part.unregistered) warnings += registryWarning(TOKEN_UNREGISTERED, FieldPath("$prefix.function"))
@@ -544,10 +558,10 @@ class EvmReviewBuilder(
             // The decoder must answer with exactly the params the entry declares, in their order.
             if (arguments.map { it.param } != entry.params) throw Refusal(CANNOT_BE_READ, details)
             // The labels are shown only when the decoded values are exactly the arguments that get signed.
-            if (AbiDecoder.encode(arguments)?.contentEquals(argumentsOf(calldata)) != true) throw Refusal(CANNOT_BE_READ, details)
+            val checked = CheckedArguments.of(arguments, calldata) ?: throw Refusal(CANNOT_BE_READ, details)
             val token = registry.token(chainId, contract)
-            val steps = CallSteps.describe(registry, chainId, contract, entry.selector, entry.signature, sender, value, arguments, caller)
-            val params = arguments.flatMapIndexed { index, argument ->
+            val steps = CallSteps.describe(registry, chainId, contract, entry.selector, entry.signature, sender, value, checked.arguments, caller)
+            val params = checked.arguments.flatMapIndexed { index, argument ->
                 AbiRows.typed(argument) { amount ->
                     if (token != null && argument.param.name in AMOUNT_PARAMS) amountText(amount, token) else null
                 }.map { row ->
@@ -610,25 +624,38 @@ class EvmReviewBuilder(
          * reach the signer.
          */
         private fun approvedWarnings(gap: Gap.Approved, field: FieldPath, batched: Boolean = false): List<Warning> = buildList {
-            add(
-                Warning(
-                    Danger.CAUTION,
-                    CODE_WHITELIST,
-                    "Lensly cannot read this call. The signed list approves it: ${gap.meaning}",
-                    field,
-                    ACK_WHITELIST,
-                ),
-            )
+            // A call with described steps needs no "cannot read" caution or tick: its steps say what it does.
+            if (!gap.steps.described) {
+                add(
+                    Warning(
+                        Danger.CAUTION,
+                        CODE_WHITELIST,
+                        "Lensly cannot read this call. The signed list approves it: ${gap.meaning}",
+                        field,
+                        ACK_WHITELIST,
+                    ),
+                )
+            }
             if (gap.proxy != null) add(Warning(Danger.DANGER, CODE_PROXY, PROXY_WARNING, field, ACK_UPGRADE))
             if (gap.steps.leavesInRouter) add(Warning(Danger.DANGER, CODE_ROUTER_LEFTOVER, ROUTER_LEFTOVER_WARNING, field, ACK_ROUTER_LEFTOVER))
+            // A part that stays only if the pool fills short is a caution with no check to tick, never with the DANGER above (#2368).
+            if (gap.steps.mayStayInRouter) add(Warning(Danger.CAUTION, CODE_ROUTER_MAY_STAY, ROUTER_MAY_STAY_WARNING, field))
             val paysOther = batched && gap.steps.addresses.isNotEmpty()
             gap.steps.warnings.forEach {
                 add(if (paysOther) Warning(Danger.DANGER, CODE_STEPS, it, field, ACK_STEP_PAYEE) else Warning(Danger.CAUTION, CODE_STEPS, it, field))
             }
+            // A command Lensly does not read keeps the level its warning has, and it gets its own check, which the owner ticks.
+            gap.steps.unreadCommands.forEach { command ->
+                val level = if (paysOther) Danger.DANGER else Danger.CAUTION
+                add(Warning(level, CODE_STEPS, UniversalRouterSteps.unreadCommandWarning(command), field, unreadCommandAck(command)))
+            }
+            // A value the steps leave unshown gets its caution row after the other warnings, with no check to tick.
+            gap.steps.unshown.forEach { add(Warning(Danger.CAUTION, CODE_STEPS, it, field)) }
         }
 
         /** The review of one call, as the owner reads it: what it does, its arguments and the warnings it earns. */
-        private fun callPart(call: ContractCall, contract: String, token: TokenEntry?, caller: String = sender): CallPart {
+        private fun callPart(checked: CheckedCall, contract: String, token: TokenEntry?, caller: String = sender): CallPart {
+            val call = checked.call
             val symbol = token?.symbol
             val note = if (token == null) UNKNOWN_DECIMALS_NOTE else null
             val unregistered = token == null
@@ -727,7 +754,7 @@ class EvmReviewBuilder(
                 )
                 is ContractCall.SetApprovalForAll -> CallPart(
                     function = call.name,
-                    params = listOf(addressParam("operator", call.operator), ParamRow("approved", text("${call.approved}"), "approved")),
+                    params = listOf(addressParam("operator", call.operator), ParamRow("approved", text(boolText(call.approved)), "approved")),
                     warnings = if (call.approved) {
                         listOf(CallWarning(Danger.DANGER, CODE_ALL_NFTS, ALL_NFTS_WARNING, ACK_ALL_NFTS, "approved"))
                     } else {
@@ -786,8 +813,8 @@ class EvmReviewBuilder(
             ParamRow(label, DisplayValue.Address(chain, checksum(address)), label)
 
         private fun flagsOf(shape: MulticallShape, inner: InnerCall): List<ParamRow> = buildList {
-            if (shape.hasAllowFailure) add(ParamRow("allowFailure (bool)", DisplayValue.Text("${inner.allowFailure}"), "allowFailure"))
-            if (shape.hasValue) inner.value?.let { add(ParamRow("value (uint256)", DisplayValue.Text(nativeAmount(it)), "value")) }
+            if (shape.hasAllowFailure) add(ParamRow("allowFailure (bool)", DisplayValue.Text(boolText(checkNotNull(inner.allowFailure))), "allowFailure"))
+            if (shape.hasValue) inner.value?.let { add(ParamRow("value (uint256)", DisplayValue.Text(nativeAmount(it)), "callValue")) }
         }
 
         /**
@@ -961,7 +988,7 @@ private sealed interface Gap {
         val meaning: String,
         val params: List<ParamRow>,
         val proxy: ProxyBinding?,
-        val steps: CallSteps,
+        val steps: ShownSteps,
     ) : Gap
 
     class Unknown(val selector: String) : Gap
@@ -1014,6 +1041,9 @@ private fun offChainCautionText(label: String): String =
 
 /** The tick of an off-chain signature for [label]. */
 private fun offChainAck(label: String): String = "I understand this signature goes to $label, and Lensly cannot tell what it does."
+
+/** The tick of a call Lensly does not read, by the phrase its check names. */
+private fun unreadCommandAck(command: String): String = "I understand Lensly cannot read $command."
 
 /** The top label of a transfer that moves an asset from HyperCore to HyperEVM. */
 private const val MOVE_TO_HYPEREVM = "Move to HyperEVM"
@@ -1119,7 +1149,7 @@ private fun assumedEighteen(wei: BigInteger): String {
 private fun maxFeeWei(tx: UnsignedTx): BigInteger = tx.gasLimit * checkNotNull(tx.gasPrice ?: tx.maxFeePerGas)
 
 /** The arguments of [calldata], which is what follows its selector. A calldata shorter than a selector has none. */
-private fun argumentsOf(calldata: ByteArray): ByteArray = calldata.copyOfRange(minOf(SELECTOR_BYTES, calldata.size), calldata.size)
+internal fun argumentsOf(calldata: ByteArray): ByteArray = calldata.copyOfRange(minOf(SELECTOR_BYTES, calldata.size), calldata.size)
 
 private fun checksum(address: String): String = Keys.toChecksumAddress(address)
 
@@ -1221,6 +1251,9 @@ internal const val ACK_STEP_PAYEE = "I understand this call pays an account othe
 /** The DANGER on a router call whose steps leave ETH or tokens in the router, where the next caller can take them. */
 internal const val ROUTER_LEFTOVER_WARNING = "This leaves ETH or tokens in the router, where anyone can take them"
 
+/** The caution on a router call whose swap the pool may fill in part, when nothing else is left in the router (#2368). */
+internal const val ROUTER_MAY_STAY_WARNING = "If the pool cannot fill this swap in full, part of it may stay in the router, where anyone can take it"
+
 /** The check the owner ticks for a router call that leaves ETH or tokens in the router, by name. */
 internal const val ACK_ROUTER_LEFTOVER = "I understand this call leaves ETH or tokens in the router, where anyone can take them."
 
@@ -1242,6 +1275,7 @@ internal const val CODE_WHITELIST = "evm.whitelisted-call"
 internal const val CODE_PROXY = "evm.proxy"
 internal const val CODE_STEPS = "evm.steps"
 internal const val CODE_ROUTER_LEFTOVER = "evm.router-leftover"
+internal const val CODE_ROUTER_MAY_STAY = "evm.router-may-stay"
 internal const val CODE_MESSAGE = "evm.personal-message"
 private const val CODE_MESSAGE_CHAIN = "evm.personal-message.chain"
 internal const val CODE_MESSAGE_HASH = "evm.personal-message.hash"

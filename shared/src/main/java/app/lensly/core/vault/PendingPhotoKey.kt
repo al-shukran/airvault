@@ -1,6 +1,5 @@
 package app.lensly.core.vault
 
-import android.content.Context
 import java.io.File
 import java.io.IOException
 
@@ -10,9 +9,9 @@ import java.io.IOException
  * [KeystoreBackend.pendingPhotoKey], so no plain copy is on disk. When the vault is created it adopts the pair (see
  * [VaultSession.adoptPendingPhotoKey]), so those photos open through the vault's photo key from then on. A pair that cannot be verified is
  * erased with the photos sealed to it, since nothing can open them. A wipe removes the pending file with the photo folder, and the Keystore
- * key with the vault's other keys.
+ * key with the vault's other keys. Public for :vault, which holds the app's Keystore backend; it deletes no vault key but the pending one.
  */
-internal object PendingPhotoKey {
+object PendingPhotoKey {
     private val AAD = "lensly.vault.pending-photo-key".toByteArray(Charsets.US_ASCII)
     private val lock = Any()
 
@@ -119,12 +118,3 @@ internal object PendingPhotoKey {
         file.delete()
     }
 }
-
-/** [PendingPhotoKey.ensure] for the app's vault folder and Keystore. The camera calls it on its sealing thread, before a shot is saved. */
-internal fun ensurePendingPhotoKey(context: Context) {
-    PendingPhotoKey.ensure(VaultLayout.of(context), AndroidKeystoreBackend(context.applicationContext))
-}
-
-/** [PendingPhotoKey.read] for the app's vault folder and Keystore. The caller zeroes the result. */
-internal fun readPendingPhotoKey(context: Context): ByteArray? =
-    PendingPhotoKey.read(VaultLayout.of(context), AndroidKeystoreBackend(context.applicationContext))

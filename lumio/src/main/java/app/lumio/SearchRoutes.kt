@@ -10,7 +10,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.ui.components.groupAddress
 import app.lumio.data.config.Fiat
 import app.lumio.data.net.Networks
@@ -66,13 +66,13 @@ private typealias Open = () -> Unit
 @Composable
 internal fun SearchRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     selection: NetworkSelection,
     listVersion: Int,
     onClose: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
-    holder.openSession() ?: return
+    gate.openSession() ?: return
     val board = rememberWalletsBoard(app, selection.mode, listVersion) ?: return
     val view = board.view ?: return
     // A watched coin opens on a wallet's page: the one the profile panel chose, as Home shows it, and the first paired wallet until the owner chooses one.
@@ -121,13 +121,13 @@ internal fun SearchRoute(
 @Composable
 internal fun WatchlistAddRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     selection: NetworkSelection,
     listVersion: Int,
     onLock: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
-    holder.openSession() ?: return
+    gate.openSession() ?: return
     val board = rememberWalletsBoard(app, selection.mode, listVersion) ?: return
     var query by rememberSaveable { mutableStateOf(if (DebugDemoData.flag("watchlist:search")) DEMO_QUERY else "") }
     val current = board.watchlist ?: Watchlist(assets = FIRST_RUN_ASSETS)

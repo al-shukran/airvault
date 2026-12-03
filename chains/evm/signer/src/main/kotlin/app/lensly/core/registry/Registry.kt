@@ -34,6 +34,9 @@ class Registry constructor(
     private val whitelistByKey: Map<Triple<Long, String, String>, WhitelistEntry> =
         whitelistList.associateBy { Triple(it.chainId, it.contract, it.selector) }
 
+    /** How many tokens of each chain have each symbol, ignoring case. */
+    private val symbolCounts: Map<Pair<Long, String>, Int> = tokenList.groupingBy { it.chainId to it.symbol.lowercase() }.eachCount()
+
     init {
         require(networksById.size == networkList.size) { "duplicate chainId in registry" }
         require(tokensByKey.size == tokenList.size) { "duplicate token in registry" }
@@ -62,6 +65,16 @@ class Registry constructor(
     /** The token at [contract] on [chainId]. [contract] is matched case-insensitively. */
     fun token(chainId: Long, contract: String): TokenEntry? =
         tokensByKey[chainId to contract.lowercase()]
+
+    /**
+     * The symbol of the token at [contract] on [chainId] when it names that token alone: no other token of the chain and not the chain's
+     * native coin has it, ignoring case. Null for an unregistered token and for a symbol that names more than one.
+     */
+    internal fun uniqueSymbol(chainId: Long, contract: String): String? {
+        val symbol = token(chainId, contract)?.symbol ?: return null
+        val native = networksById[chainId]?.nativeSymbol
+        return symbol.takeIf { symbolCounts[chainId to it.lowercase()] == 1 && !it.equals(native, ignoreCase = true) }
+    }
 
     /**
      * The whitelist entry that approves [selector] on [contract] on [chainId], or null when that pair is not on the whitelist.

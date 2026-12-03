@@ -10,7 +10,7 @@ import javax.crypto.spec.SecretKeySpec
 
 /**
  * On-disk layout under `noBackupFilesDir/data/`:
- * `header.bin`, `unlock.bin`, `failures.bin`, `failures.bak`, `spare.bin`, `wipe.bin` (only while an erase is under way), `promote.bin` (only while a promotion's cleanup is pending), `records/`
+ * `header.bin`, `unlock.bin`, `failures.bin`, `failures.bak`, `spare.bin`, `wipe.bin` (only while an erase is under way), `promote.bin` (always: random bytes, or the mark of a promotion whose cleanup is pending), `records/`
  * (records that belong to one vault as a whole, such as settings), `review-pool/` (the Review Records of every wallet, in equal-size files outside the wallet
  * folders, see [ReviewPool]), and `items/<id>/` holding the key file and the other records.
  *
@@ -122,10 +122,12 @@ class VaultLayout(
     fun photoKeyFile(side: Int): File = File(photos, "$side.bin")
 
     /**
-     * Written before an unlock replaces `unlock.bin` to promote the Decoy Vault (see [Vault.unlock]), holding the SHA-256 of the new file,
-     * and removed once the old vault's files are gone. A crash between the marker and the replace is recovered by the next unlock: the new
-     * file waits in a temp file beside `unlock.bin` (named `unlock.bin.<random>.tmp`) and is renamed into place, or, when the commit never
-     * got as far as the failure state, the marker and the temp file are removed.
+     * Always 32 bytes, so that a file listing shows nothing of a promotion. Random bytes, refreshed by each unlock, unless a promotion is
+     * pending. A pending promotion writes the HMAC, in the Keystore, of the SHA-256 of the new `unlock.bin` (see [Vault.unlock]), and the claimed
+     * promotion writes the HMAC of the same digest under another label. Without the device's Keystore key the bytes are indistinguishable from
+     * random. The mark is overwritten with random bytes once the old vault's files are gone. A crash between the marker and the replace is
+     * recovered by the next unlock: the new file waits in a temp file beside `unlock.bin` (named `unlock.bin.<random>.tmp`), which the marker
+     * is checked against, and is renamed into place, or, when the commit never got as far as the failure state, the temp file is removed.
      */
     val promotionMarker = File(root, "promote.bin")
 
@@ -158,8 +160,9 @@ class VaultLayout(
 /**
  * A public key whose private half is thrown away, in the place of a key file that no key of its own has filled yet. It is made as a real
  * key is, since uniform random bytes differ from one in the top bit of the last byte, which an X25519 public key never sets.
+ * Used by :vault.
  */
-internal fun placeholderPhotoKey(): ByteArray {
+fun placeholderPhotoKey(): ByteArray {
     val privateKey = MediaEnvelope.newPrivateKey()
     try {
         return MediaEnvelope.publicKeyOf(privateKey)
@@ -173,8 +176,9 @@ internal fun placeholderPhotoKey(): ByteArray {
  * (0 or 1) picks the vault's section of the wallet pad and its photo folder, and stays with the vault for good: when a Duress Password
  * promotes the Decoy Vault, the decoy keeps its side and becomes the real vault there, so no photo or pad data moves. A vault's decoy
  * sits on the other side. Roles 1 and 2 are the first real vault and its decoy.
+ * Used by :vault.
  */
-internal object VaultRole {
+object VaultRole {
     const val REAL_SIDE_0: Byte = 1
     const val DECOY_SIDE_1: Byte = 2
     const val REAL_SIDE_1: Byte = 3
@@ -197,8 +201,9 @@ internal object VaultRole {
 /**
  * The vault format version. `header.bin` and `unlock.bin` both hold it after their magic, and the slot key label names it (see [Vault]).
  * A vault with a file of any other version is unverifiable, so an unlock erases it, and nothing is migrated (see [VaultFormatChangedException]).
+ * Used by :vault.
  */
-internal const val VAULT_FORMAT_VERSION: Byte = 5
+const val VAULT_FORMAT_VERSION: Byte = 5
 
 /**
  * Contents of `unlock.bin`, which holds one slot for the real vault and one for the decoy vault that a Duress Password
@@ -208,8 +213,9 @@ internal const val VAULT_FORMAT_VERSION: Byte = 5
  * its own slot by that tag, so it never needs to open the other slot to know which one is its own. While no Duress
  * Password is set, the decoy slot is random bytes of the same length. The slots are written in random order, so the
  * file shows neither which slot is the real one nor whether a decoy exists.
+ * Used by :vault.
  */
-internal object VaultKeyFile {
+object VaultKeyFile {
     private val MAGIC = "LNVK".toByteArray(Charsets.US_ASCII)
     private const val VERSION: Byte = VAULT_FORMAT_VERSION
     private const val PREFIX_BYTES = 4 + 1

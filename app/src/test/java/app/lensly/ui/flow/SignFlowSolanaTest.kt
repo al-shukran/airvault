@@ -17,6 +17,7 @@ import app.lensly.app.sign.AppPrepared
 import app.lensly.app.sign.AppReviewEntry
 import app.lensly.app.sign.ReviewOutcome
 import app.lensly.app.sign.WalletView
+import app.lensly.app.sign.acceptedRequest
 import app.lensly.app.sign.counterpartiesOf
 import app.lensly.core.parse.RequestParser
 import app.lensly.core.parse.ScanReply
@@ -255,6 +256,7 @@ class SignFlowSolanaTest {
                         addressChain = SOLANA_FAMILY,
                         counterparties = counterpartiesOf(checked.review.toReview()),
                         addressNotes = emptyMap(),
+                        acceptance = acceptedRequest(),
                     )
                 }
                 is SolanaRequestCheck.Result.Refused -> AppPrepared.Refused(checked.reason)

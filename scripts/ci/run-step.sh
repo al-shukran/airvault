@@ -13,7 +13,7 @@ usage: scripts/ci/run-step.sh <step>
 
 steps:
   resolve        the one online step: ./gradlew resolveAll, retried only on network errors
-  static         no Gradle: bash -n on every script, the test-network, workflow, cleartext, release-log-identifier, short-address, mnemonic, vault-entry-caller, unlock-stretch, key-access-caller and chain-dependency guards, the vendored brotli checksums, the guard self-test
+  static         no Gradle: bash -n on every script, the test-network, workflow, cleartext, Java-source, release-log-identifier, short-address, mnemonic, vault-entry-caller, unlock-stretch, key-access-caller and chain-dependency guards, the vendored brotli checksums, the guard self-test
   manifest       merged manifests: no INTERNET or ACCESS_NETWORK_STATE in :app, Lumio's allow-list, OkHttp off :app's release classpath
   compile        the main and unit-test code of :app, :lumio, :shared and of every pure JVM module with tests
   unit           every unit test except the Roborazzi pixel tests of :app and :lumio and the fuzz targets
@@ -21,6 +21,8 @@ steps:
   kani           the Kani proofs of the Rust islands in parallel, without the slow harnesses in islands/kani-nightly.txt; no Gradle;
                  ci.yml runs it only when islands/ changed
   kani-full      every Kani proof in parallel, the slow ones included (nightly.yml)
+  lean           the Lean 4 proofs of islands/lean/: the FS-658 ceilings the Kani proofs build on, the FS-656 texts, and the FS-660 describers' effect choice;
+                 no Gradle; ci.yml runs it on every push, and nightly.yml with kani-full
   lint           lintReportDebug of the main sources of :app, :lumio and :shared (nightly)
   apk            the Lumio debug APK, :lumio:assembleDebug (nightly)
   android-tests  androidTest and benchmark compile of :app and :lumio (nightly)
@@ -74,7 +76,7 @@ prime_tasks=(
     :app:testDebugUnitTest :app:processReleaseMainManifest :app:verifyRoborazziDebug
     :app:compileDebugAndroidTestKotlin :app:compileBenchmarkKotlin :app:compileBenchmarkAndroidTestKotlin
     :lumio:testDebugUnitTest :lumio:verifyRoborazziDebug :lumio:compileDebugAndroidTestKotlin :lumio:compileBenchmarkKotlin
-    :lumio:assembleDebug :shared:testDebugUnitTest lintDebug
+    :lumio:assembleDebug :shared:testDebugUnitTest :vault:testDebugUnitTest :vault-gate:testDebugUnitTest lintDebug
 )
 
 run_resolve() {
@@ -92,6 +94,7 @@ run_static() {
     scripts/ci/check-test-network.sh
     scripts/ci/check-mnemonics.sh
     scripts/ci/check-cleartext-sources.sh
+    scripts/ci/check-java-sources.sh
     scripts/ci/check-release-log-identifiers.sh
     scripts/ci/check-address-short.sh
     scripts/ci/check-vault-entry-callers.sh
@@ -133,7 +136,8 @@ run_manifest() {
 }
 
 run_compile() {
-    local -a tasks=(:app:compileDebugUnitTestKotlin :lumio:compileDebugUnitTestKotlin :shared:compileDebugUnitTestKotlin)
+    local -a tasks=(:app:compileDebugUnitTestKotlin :lumio:compileDebugUnitTestKotlin :shared:compileDebugUnitTestKotlin
+        :vault:compileDebugUnitTestKotlin :vault-gate:compileDebugUnitTestKotlin)
     local m
     while IFS= read -r m; do
         tasks+=("$m:testClasses")
@@ -142,10 +146,10 @@ run_compile() {
 }
 
 # Gradle reports NO-SOURCE, and passes, for a module whose src/test folder was renamed or removed, so the unit step would go green
-# with no tests. Each of the three Android modules must keep a test source file.
+# with no tests. Each of the five Android library and app modules must keep a test source file.
 require_unit_tests() {
     local module
-    for module in app lumio shared; do
+    for module in app lumio shared vault vault-gate; do
         if [ -z "$(find "$module/src/test/java" "$module/src/test/kotlin" -type f -name '*Test.kt' -print -quit 2>/dev/null)" ]; then
             echo "error: no *Test.kt file under $module/src/test/java or $module/src/test/kotlin; the unit step would pass with no $module tests" >&2
             exit 1
@@ -161,6 +165,8 @@ run_unit() {
         :app:testDebugUnitTest --fail-fast
         :lumio:testDebugUnitTest --fail-fast
         :shared:testDebugUnitTest --fail-fast
+        :vault:testDebugUnitTest --fail-fast
+        :vault-gate:testDebugUnitTest --fail-fast
     )
     local m
     while IFS= read -r m; do
@@ -185,7 +191,7 @@ KANI_BUNDLE_SHA256=32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae784
 KANI_NIGHTLY="$ROOT/islands/kani-nightly.txt"
 
 # The harness names of the islands, one per line: the Harness column of `cargo kani list`. The list build needs -Z stubbing (cbor.rs
-# stubs decode_head), which the metadata in islands/Cargo.toml does not reach; the runs read that metadata.
+# stubs is_utf8 and bytes_ge), which the metadata in islands/Cargo.toml does not reach; the runs read that metadata.
 kani_listed() {
     (cd "$ROOT/islands" && cargo kani list -Z stubbing) | awk -F'|' '$3 ~ /^ *airvault_islands *$/ { gsub(/^ +| +$/, "", $4); print $4 }'
 }
@@ -231,13 +237,47 @@ run_kani() {
     (cd "$ROOT/islands" && cargo kani --exact --output-format=terse -j "${gate[@]}")
 }
 
+# Lean 4 proves the arithmetic that Kani's divider cannot finish: islands/lean/Ceilings.lean proves the ceilings of fee.rs and
+# solana_fee.rs at full width, and the Kani harnesses of FS-658 replace those functions by the specification it proves. Core Lean
+# only, so the check is the one release below. run_lean downloads it on a cache miss and checks this SHA-256 (the digest GitHub publishes for the asset).
+LEAN_VERSION=4.35.0
+LEAN_BUNDLE_URL="https://github.com/leanprover/lean4/releases/download/v$LEAN_VERSION/lean-$LEAN_VERSION-linux.tar.zst"
+LEAN_BUNDLE_SHA256=7289597a44543246c9227b8cae501767e095ce17f6d448b95fc4a8dc97268f6d
+
+# ci.yml and nightly.yml cache ~/.cache/lean-<version> by version. A hit skips the download, but its binary must still report
+# LEAN_VERSION; otherwise the bundle is downloaded, its SHA-256 checked, and extracted there.
+run_lean() {
+    local home="$HOME/.cache/lean-$LEAN_VERSION" lean_bin
+    lean_bin="$home/lean-$LEAN_VERSION-linux/bin/lean"
+    if [ -x "$lean_bin" ] && "$lean_bin" --version | grep -q "version $LEAN_VERSION,"; then
+        echo "run-step: Lean $LEAN_VERSION restored from the cache, not downloaded"
+    else
+        local dir
+        dir="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/lean.XXXXXX")"
+        echo "run-step: downloading Lean $LEAN_VERSION"
+        curl -sSfL -o "$dir/lean.tar.zst" "$LEAN_BUNDLE_URL"
+        echo "$LEAN_BUNDLE_SHA256  $dir/lean.tar.zst" | sha256sum -c -
+        rm -rf "$home"
+        mkdir -p "$home"
+        tar --zstd -xf "$dir/lean.tar.zst" -C "$home"
+    fi
+    local file
+    for file in "$ROOT"/islands/lean/*.lean; do
+        (cd "$ROOT/islands" && "$lean_bin" "lean/$(basename "$file")")
+    done
+}
+
 # Lint analyses the main sources of each module; the unit-test, androidTest and test-fixture analyses are left out. Lint still
 # compiles each module and the modules it depends on, because it analyses the compiled classes.
 run_lint() {
-    gradle :app:lintReportDebug :lumio:lintReportDebug :shared:lintReportDebug \
+    gradle :app:lintReportDebug :lumio:lintReportDebug :shared:lintReportDebug :vault:lintReportDebug :vault-gate:lintReportDebug \
+        :lumio-gate:lintReportDebug \
         -x :app:lintAnalyzeDebugUnitTest -x :app:lintAnalyzeDebugAndroidTest \
         -x :lumio:lintAnalyzeDebugUnitTest -x :lumio:lintAnalyzeDebugAndroidTest \
-        -x :shared:lintAnalyzeDebugUnitTest -x :shared:lintAnalyzeDebugAndroidTest -x :shared:lintAnalyzeDebugTestFixtures
+        -x :shared:lintAnalyzeDebugUnitTest -x :shared:lintAnalyzeDebugAndroidTest -x :shared:lintAnalyzeDebugTestFixtures \
+        -x :vault:lintAnalyzeDebugUnitTest -x :vault:lintAnalyzeDebugAndroidTest -x :vault:lintAnalyzeDebugTestFixtures \
+        -x :vault-gate:lintAnalyzeDebugUnitTest -x :vault-gate:lintAnalyzeDebugAndroidTest -x :vault-gate:lintAnalyzeDebugTestFixtures \
+        -x :lumio-gate:lintAnalyzeDebugUnitTest -x :lumio-gate:lintAnalyzeDebugAndroidTest
 }
 
 run_apk() {
@@ -258,6 +298,7 @@ case "$step" in
     fuzz) run_fuzz ;;
     kani) run_kani kani ;;
     kani-full) run_kani kani-full ;;
+    lean) run_lean ;;
     lint) run_lint ;;
     apk) run_apk ;;
     android-tests) run_android_tests ;;

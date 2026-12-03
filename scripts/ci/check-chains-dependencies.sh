@@ -8,8 +8,8 @@
 #   2. a chain module's project dependency lies under chains/, core/ or abi/;
 #   3. a chain module's dependencies, followed transitively through every module's project(":path") edges, stay under chains/, core/ or abi/;
 #   4. no chain module uses a literal coordinate ("group:name:version") or a dependency form the guard cannot read;
-#   5. testFixtures(...) is not used in api, implementation, compileOnly or runtimeOnly: test-only classes must not reach the main
-#      classpath, nor the release classpath of an app.
+#   5. testFixtures(...) is used only in a test configuration (name starting with test, androidTest or testFixtures): test-only classes
+#      must not reach the main, debug or release classpath of any module.
 # A listed entry whose dependency no longer exists fails too, so the list matches the build.
 #
 # Known limits: dependencies added through a version-catalog entry keep their name, so a catalog change that points an existing name at
@@ -42,7 +42,8 @@ CONFIGURATIONS = (
     "debugImplementation|releaseImplementation|kapt|ksp|annotationProcessor"
 )
 DECLARATION = re.compile(rf"^\s*(?:{CONFIGURATIONS})\s*\(")
-MAIN_DECLARATION = re.compile(r"^\s*(?:api|implementation|compileOnly|runtimeOnly)\s*\(")
+CALL = re.compile(r"^\s*([A-Za-z]\w*)\s*\(")
+TEST_CONFIGURATIONS = ("test", "androidTest", "testFixtures")
 ANY_PROJECT = re.compile(r"\bproject\s*\(")
 PROJECT = re.compile(r'\bproject\(\s*"(:[^"]+)"\s*\)')
 TEST_FIXTURES = re.compile(r"\btestFixtures\s*\(")
@@ -83,8 +84,9 @@ for relative, path in build_files():
         where = f"{relative}:{number}"
         if chain and len(ANY_PROJECT.findall(code)) != len(PROJECT.findall(code)):
             error(f'{where} has a project(...) call this guard cannot read; write project(":path") with a literal path')
-        if MAIN_DECLARATION.match(code) and TEST_FIXTURES.search(code):
-            error(f"{where} puts testFixtures on a main configuration, so test-only classes reach the main and release classpaths. "
+        call = CALL.match(code)
+        if call and TEST_FIXTURES.search(code) and not call.group(1).startswith(TEST_CONFIGURATIONS):
+            error(f"{where} puts testFixtures on {call.group(1)}, so test-only classes reach a non-test classpath. "
                   "Use testImplementation or androidTestImplementation")
         if not DECLARATION.match(code):
             continue
@@ -167,5 +169,5 @@ if errors:
     print("\n".join(errors), file=sys.stderr)
     sys.exit(1)
 print(f"check-chains-dependencies: {len(chain_modules)} chain module(s), {len(entries)} allowlisted dependencies, no edge outside "
-      "chains/, core/ and abi/, no unlisted library, and no testFixtures on a main configuration")
+      "chains/, core/ and abi/, no unlisted library, and no testFixtures outside a test configuration")
 PY

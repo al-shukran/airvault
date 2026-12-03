@@ -13,10 +13,10 @@ import app.airvault.chains.evm.evmManifest
 import app.airvault.chains.evm.signer.DataType
 import app.airvault.chains.evm.signer.EvmSigner
 import app.airvault.chains.evm.signer.EvmRequestBody
-import app.airvault.chains.evm.signer.HASHES_MISMATCH
 import app.airvault.chains.evm.signer.ParsedRequest
 import app.airvault.chains.evm.signer.TypedDataParser
 import app.airvault.chains.solana.signer.SolSignRequest
+import app.airvault.chains.solana.signer.SolanaDecoded
 import app.airvault.chains.solana.signer.toReview
 import app.airvault.chains.solana.solanaManifest
 import app.airvault.core.model.Approval
@@ -24,6 +24,8 @@ import app.airvault.core.model.AppId
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.Curve
 import app.airvault.core.islands.Islands
+import app.airvault.core.islands.RequestAcceptance
+import app.airvault.core.islands.Verdict
 import app.airvault.core.signer.AppRequest
 import app.airvault.core.signer.EcdsaSignature
 import app.airvault.core.signer.KeyAccess
@@ -46,7 +48,7 @@ import app.lensly.app.SOLANA_FAMILY
 import app.lensly.app.SettingsStore
 import app.lensly.app.SigningAccount
 import app.lensly.app.SolanaTokensHolder
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.WalletApp
 import app.lensly.app.WalletKind
 import app.lensly.app.WalletMeta
@@ -73,7 +75,9 @@ import app.lensly.app.sign.evmCounterparties
 import app.lensly.app.visualIdentity
 import app.lensly.chains.installedSignerOf
 import app.lensly.ui.sign.bitcoinReviewOf
+import app.airvault.chains.algorand.signer.AlgorandDecoded
 import app.airvault.chains.algorand.signer.AlgorandRequestCheck
+import app.airvault.chains.algorand.signer.AsaCatalog
 import app.lensly.core.parse.CANNOT_BE_READ
 import app.lensly.core.parse.RequestParser
 import app.lensly.core.parse.ScanReply
@@ -120,6 +124,9 @@ private const val ALGORAND_UNREADABLE = "This Algorand request could not be revi
 /** The refusal of a request whose header or body is not the one its approval was given for. Nothing is signed for it (#656). */
 private const val NOT_THE_APPROVED_REQUEST = "This request changed after you approved it. Nothing was signed."
 
+/** The refusal of a typed-data request whose signData asks to sign other data than its body carries. Nothing is signed for it (#2020). */
+private const val SIGN_DATA_BODY_MISMATCH = "This request asks to sign different data from what it contains."
+
 /**
  * Runs one main-process decode or check of request bytes that the Parser Sandbox has accepted. Any failure of [decode], an Error such as a
  * StackOverflowError included, gives [failed]: the refusal, or the fallback, that the site gives for bytes it cannot read. The decoders read
@@ -149,6 +156,8 @@ internal fun <D : Any> signDecodedRequest(
     openKeys: ((KeyAccess) -> SignResponse) -> SignResponse,
 ): SignResponse {
     val decoded = guardedDecode<D?>(null) { signer.decode(request) } ?: throw IllegalArgumentException(CANNOT_BE_READ)
+    // Solana and Algorand return a body they cannot read as a Rejected value, not a throw, so that refusal is checked here too.
+    if (decoded is SolanaDecoded.Rejected || decoded is AlgorandDecoded.Rejected) throw IllegalArgumentException(CANNOT_BE_READ)
     return openKeys { keys -> signer.sign(decoded, approval, keys) }
 }
 
@@ -166,7 +175,7 @@ private fun typedDataRefusalOf(parsed: ParsedRequest): String? {
         is TypedDataParser.Result.Ok -> {
             val same = read.data.domainSeparator().contentEquals(carried.domainSeparator()) &&
                 read.data.messageHash().contentEquals(carried.messageHash())
-            if (same) null else HASHES_MISMATCH
+            if (same) null else SIGN_DATA_BODY_MISMATCH
         }
     }
 }
@@ -178,11 +187,13 @@ private fun typedDataRefusalOf(parsed: ParsedRequest): String? {
  */
 internal class VaultSignPorts(
     private val context: Context,
-    private val holder: VaultHolder,
+    private val gate: VaultGate,
     private val parser: RequestParser = context.requestParser(),
     /** Checks a Solana request against the wallet's keys and token list. A test replaces it with one that throws. */
     private val checkSolana: (SolSignRequest, List<ByteArray>, SolanaTokenList, UnknownCallPolicy, SolanaFees) -> SolanaRequestCheck.Result =
         SolanaRequestCheck::check,
+    /** Checks an Algorand request against the wallet's keys and asset catalog. A test replaces it with one that skips the account and address rules. */
+    private val checkAlgorand: (AlgoSignRequest, List<ByteArray>, AsaCatalog) -> AlgorandRequestCheck.Result = AlgorandRequestCheck::check,
     /** Writes [ReviewRecord] [record] of wallet [walletId] through [session]. */
     private val writeRecord: (VaultSession, String, ReviewRecord) -> Unit = { session, walletId, record ->
         ReviewHistory(session).append(walletId, record)
@@ -232,7 +243,7 @@ internal class VaultSignPorts(
         }
     }
 
-    override suspend fun checkPassword(password: CharArray): PasswordCheck = checkAppPassword(holder, password)
+    override suspend fun checkPassword(password: CharArray): PasswordCheck = checkAppPassword(gate, password)
 
     /**
      * Reviews the request [request] of an installed chain app against wallet [walletId]. Every installed chain app has a review on the one sign
@@ -245,6 +256,10 @@ internal class VaultSignPorts(
         evmManifest.id -> evmPrepare(walletId, request)
         else -> AppPrepared.Refused(UNKNOWN_REQUEST)
     }
+
+    /** The words for a Solana or Algorand request the island refused but its check accepted: the account first, then the address. */
+    private fun keyRefusal(reasons: Int, unknownAccount: String, differentAddress: String): String =
+        if ((reasons and Islands.UNKNOWN_ACCOUNT) != 0) unknownAccount else differentAddress
 
     /**
      * Reviews the Algorand [appRequest] against wallet [walletId]. The request must name the wallet's master fingerprint, and the review uses
@@ -264,13 +279,28 @@ internal class VaultSignPorts(
         val masterFingerprint = wallet.masterFingerprint ?: return@withContext AppPrepared.Refused(ALGORAND_NO_ACCOUNTS)
         val sourceFingerprint = request.sourceFingerprint
             ?: return@withContext AppPrepared.Refused("The request does not say which wallet it is for")
-        // The wallet is the only fact this gate decides. The account and the address are checked by the Algorand request check.
-        if (Islands.acceptRequest(sourceFingerprint == masterFingerprint, accountKnown = true, addressMatches = true) != Islands.ACCEPT) {
+        val keys = readWallet { WalletStore(it).algorandKeys(walletId) }
+        val named = guardedDecode<ByteArray?>(ByteArray(0)) { AlgorandRequestCheck.namedKey(request.address) }
+        // The island decides the wallet, the account and the address. A request for another wallet gives that reason first.
+        val verdict = RequestAcceptance.decideForKeys(
+            walletMatches = sourceFingerprint == masterFingerprint,
+            account = AlgorandRequestCheck.accountIndexOf(request.derivationPath),
+            keys = keys,
+            named = named,
+        )
+        if (verdict is Verdict.Refused && (verdict.reasons and Islands.DIFFERENT_WALLET) != 0) {
             return@withContext AppPrepared.Refused("This request is for a different wallet")
         }
-        val keys = readWallet { WalletStore(it).algorandKeys(walletId) }
         val checked = guardedDecode(AlgorandRequestCheck.Result.Refused(ALGORAND_UNREADABLE)) {
-            AlgorandRequestCheck.check(request, keys, AsaCatalogHolder.get(context))
+            checkAlgorand(request, keys, AsaCatalogHolder.get(context))
+        }
+        // The check refuses what the island refused, in the words it has always shown. A check that accepts it is refused all the same.
+        val acceptance = when (verdict) {
+            is Verdict.Accepted -> verdict.acceptance
+            is Verdict.Refused -> return@withContext AppPrepared.Refused(
+                (checked as? AlgorandRequestCheck.Result.Refused)?.reason
+                    ?: keyRefusal(verdict.reasons, AlgorandRequestCheck.UNKNOWN_ACCOUNT, AlgorandRequestCheck.DIFFERENT_ADDRESS),
+            )
         }
         when (checked) {
             is AlgorandRequestCheck.Result.Ok -> {
@@ -285,6 +315,7 @@ internal class VaultSignPorts(
                     addressChain = ALGORAND_FAMILY,
                     counterparties = counterparties,
                     addressNotes = addressNotesFor(walletId, counterparties, ALGORAND_FAMILY),
+                    acceptance = acceptance,
                 )
             }
             is AlgorandRequestCheck.Result.Refused -> AppPrepared.Refused(checked.reason)
@@ -311,14 +342,28 @@ internal class VaultSignPorts(
         val masterFingerprint = wallet.masterFingerprint ?: return@withContext AppPrepared.Refused(SOLANA_NO_ACCOUNTS)
         val sourceFingerprint = request.sourceFingerprint
             ?: return@withContext AppPrepared.Refused("The request does not say which wallet it is for")
-        // The wallet is the only fact this gate decides. The account and the address are checked by the Solana request check.
-        if (Islands.acceptRequest(sourceFingerprint == masterFingerprint, accountKnown = true, addressMatches = true) != Islands.ACCEPT) {
+        val keys = readWallet { WalletStore(it).solanaKeys(walletId) }
+        // The island decides the wallet, the account and the address. A request for another wallet gives that reason first.
+        val verdict = RequestAcceptance.decideForKeys(
+            walletMatches = sourceFingerprint == masterFingerprint,
+            account = SolanaRequestCheck.accountIndexOf(request.derivationPath),
+            keys = keys,
+            named = request.address,
+        )
+        if (verdict is Verdict.Refused && (verdict.reasons and Islands.DIFFERENT_WALLET) != 0) {
             return@withContext AppPrepared.Refused("This request is for a different wallet")
         }
-        val keys = readWallet { WalletStore(it).solanaKeys(walletId) }
         val unknownCalls = readWallet { SettingsStore(it).load().unknownCallPolicy }
         val checked = guardedDecode(SolanaRequestCheck.Result.Refused(SOLANA_UNREADABLE)) {
             checkSolana(request, keys, SolanaTokensHolder.get(context), unknownCalls, RegistryHolder.get(context).solanaFees)
+        }
+        // The check refuses what the island refused, in the words it has always shown. A check that accepts it is refused all the same.
+        val acceptance = when (verdict) {
+            is Verdict.Accepted -> verdict.acceptance
+            is Verdict.Refused -> return@withContext AppPrepared.Refused(
+                (checked as? SolanaRequestCheck.Result.Refused)?.reason
+                    ?: keyRefusal(verdict.reasons, SolanaRequestCheck.UNKNOWN_ACCOUNT, SolanaRequestCheck.DIFFERENT_ADDRESS),
+            )
         }
         when (checked) {
             is SolanaRequestCheck.Result.Ok -> {
@@ -333,6 +378,7 @@ internal class VaultSignPorts(
                     addressChain = SOLANA_FAMILY,
                     counterparties = counterparties,
                     addressNotes = addressNotesFor(walletId, counterparties, SOLANA_FAMILY),
+                    acceptance = acceptance,
                 )
             }
             is SolanaRequestCheck.Result.Refused -> AppPrepared.Refused(checked.reason)
@@ -361,7 +407,7 @@ internal class VaultSignPorts(
         val request = appRequest.copy(
             header = appRequest.header.copy(signers = appRequest.header.signers.filter { it.fingerprint == masterFingerprint }),
         )
-        val session = holder.openSession() ?: throw WalletUnavailable()
+        val session = gate.openSession() ?: throw WalletUnavailable()
         try {
             val settings = SettingsStore(session).load()
             val book = try {
@@ -387,6 +433,7 @@ internal class VaultSignPorts(
                 addressChain = BITCOIN_FAMILY,
                 counterparties = listOf(reviewed.signer.address) + reviewed.review.outputs.mapNotNull { it.address },
                 addressNotes = reviewed.addressNotes,
+                acceptance = reviewed.acceptance,
                 bitcoin = bitcoinRecordFactsOf(reviewed, review),
             )
         } catch (e: BtcRefusedException) {
@@ -436,6 +483,7 @@ internal class VaultSignPorts(
                     addressChain = EVM_FAMILY,
                     counterparties = counterparties,
                     addressNotes = addressNotesFor(walletId, counterparties, EVM_FAMILY),
+                    acceptance = prepared.acceptance,
                 )
             }
             is Prepared.Refused -> AppPrepared.Refused(prepared.reason, prepared.rows)
@@ -449,7 +497,7 @@ internal class VaultSignPorts(
      * the ones [approval] was given for, or nothing is signed and no key is opened (#656).
      */
     override suspend fun appSign(ready: AppPrepared.Ready, approval: Approval): List<String> = withContext(Dispatchers.Default) {
-        val session = holder.openSession() ?: throw WalletUnavailable()
+        val session = gate.openSession() ?: throw WalletUnavailable()
         try {
             if (!approval.approves(ready.walletId, ready.accountIndex, ready.request.canonicalBytes())) {
                 throw IllegalArgumentException(NOT_THE_APPROVED_REQUEST)
@@ -457,7 +505,7 @@ internal class VaultSignPorts(
             val signer = signerOfApp(session, ready.request.header.app) ?: throw IllegalArgumentException(UNKNOWN_REQUEST)
             val response = signDecodedRequest(signer, ready.request, approval) { sign ->
                 WalletStore(session).withKeys(ready.walletId) { keys ->
-                    val scoped = ScopedKeyAccess(signer.manifest.keys, keys, signer.manifest.capabilities)
+                    val scoped = ScopedKeyAccess(signer.manifest.keys, keys)
                     sign(reviewedKeys(session, ready, scoped))
                 }
             }
@@ -501,7 +549,7 @@ internal class VaultSignPorts(
      * is left.
      */
     override suspend fun recordApp(entry: AppReviewEntry): Unit = withContext(Dispatchers.IO + NonCancellable) {
-        val session = holder.openSession() ?: throw ReviewNotSaved()
+        val session = gate.openSession() ?: throw ReviewNotSaved()
         try {
             val now = System.currentTimeMillis()
             val record = if (entry.request.header.app == bitcoinManifest.id) {
@@ -579,7 +627,7 @@ internal class VaultSignPorts(
      * vault throws IllegalStateException too), or when [read] finds nothing.
      */
     private inline fun <T : Any> readWallet(read: (VaultSession) -> T?): T {
-        val session = holder.openSession() ?: throw WalletUnavailable()
+        val session = gate.openSession() ?: throw WalletUnavailable()
         val value = try {
             read(session)
         } catch (e: CancellationException) {
@@ -611,11 +659,6 @@ internal class StoredKeyAccess(private val keys: KeyAccess, private val stored: 
     override fun signEd25519(curve: Curve, path: Path, message: ByteArray): ByteArray {
         requireStored(keys.publicKey(curve, path).bytes)
         return keys.signEd25519(curve, path, message)
-    }
-
-    override fun <T> withPrivateKey(curve: Curve, path: Path, block: (ByteArray) -> T): T {
-        requireStored(keys.publicKey(curve, path).bytes)
-        return keys.withPrivateKey(curve, path, block)
     }
 
     private fun requireStored(key: ByteArray) {

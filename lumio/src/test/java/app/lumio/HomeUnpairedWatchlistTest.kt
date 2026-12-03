@@ -55,7 +55,7 @@ class HomeUnpairedWatchlistTest {
 
     @After
     fun lock() {
-        app.vaultHolder.lock()
+        app.vaultGate.lock()
     }
 
     @Test
@@ -66,7 +66,7 @@ class HomeUnpairedWatchlistTest {
                 val nav = rememberNavController()
                 NavHost(navController = nav, startDestination = LumioRoute.HOME) {
                     composable(LumioRoute.HOME) {
-                        HomeRoute(navController = nav, holder = app.vaultHolder, selection = NetworkSelection(), listVersion = 0, onLock = {})
+                        HomeRoute(navController = nav, gate = app.vaultGate, selection = NetworkSelection(), listVersion = 0, onLock = {})
                     }
                 }
             }
@@ -93,12 +93,12 @@ class HomeUnpairedWatchlistTest {
                 nav = rememberNavController()
                 NavHost(navController = nav, startDestination = LumioRoute.HOME) {
                     composable(LumioRoute.HOME) {
-                        HomeRoute(navController = nav, holder = app.vaultHolder, selection = NetworkSelection(), listVersion = 0, onLock = {})
+                        HomeRoute(navController = nav, gate = app.vaultGate, selection = NetworkSelection(), listVersion = 0, onLock = {})
                     }
                     composable(LumioRoute.COIN_PRICE, arguments = coinAssetArguments()) { entry ->
                         AssetRoute(
                             navController = nav,
-                            holder = app.vaultHolder,
+                            gate = app.vaultGate,
                             selection = NetworkSelection(),
                             listVersion = 0,
                             walletId = null,
@@ -126,8 +126,8 @@ class HomeUnpairedWatchlistTest {
         assertEquals(CreateResult.Created, vault.create(PASSWORD.toCharArray()))
         val opened = vault.unlock(PASSWORD.toCharArray())
         assertIs<UnlockResult.Unlocked>(opened)
-        val holder = app.vaultHolder
-        assertEquals(true, holder.adopt(opened.session, holder.unlockEpoch()))
+        val gate = app.vaultGate
+        assertEquals(true, gate.adopt(opened.session, gate.unlockEpoch()))
     }
 
     private companion object {

@@ -8,6 +8,9 @@ object WalletRecordNames {
     /** The wallet's metadata record, 8192 bytes. */
     val META: String = WalletFolder.META
 
+    /** The plaintext size of the META record. A record that holds more is refused when it is written. */
+    val META_CAPACITY: Int = WalletFolder.META_CAPACITY
+
     /** The wallet's Bitcoin record, 8192 bytes. */
     val BITCOIN: String = WalletFolder.BITCOIN
 

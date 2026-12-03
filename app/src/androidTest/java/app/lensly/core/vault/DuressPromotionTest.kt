@@ -2,7 +2,8 @@ package app.lensly.core.vault
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.ui.flow.PasswordCheck
 import app.lensly.ui.flow.checkAppPassword
 import kotlinx.coroutines.runBlocking
@@ -53,7 +54,7 @@ class DuressPromotionTest {
         // A prompt that only checks the App Password refuses B, counts it as a wrong try and promotes nothing.
         assertRejected(verify(B))
         assertArrayEquals(keyFileBefore, layout.vaultKey.readBytes())
-        assertFalse(layout.promotionMarker.exists())
+        assertMarkerFixedSize()
         val checked = unlocked(A)
         assertEquals(listOf(realWallet), checked.listWallets())
         checked.close()
@@ -65,7 +66,7 @@ class DuressPromotionTest {
         assertFalse("the old vault's wallet is gone", promoted.listWallets().contains(realWallet))
         assertFalse("the key file is the decoy's", layout.vaultKey.readBytes().contentEquals(keyFileBefore))
         awaitCleanup()
-        assertFalse(layout.promotionMarker.exists())
+        assertMarkerFixedSize()
         // The old wallet's record is gone or overwritten, so its sealed bytes are not on disk any more.
         val sealedFile = layout.walletRecordFile(realWallet, "secret")
         assertTrue("the old wallet's record is shredded", !sealedFile.exists() || !sealedFile.readBytes().contentEquals(sealedSecret))
@@ -81,15 +82,15 @@ class DuressPromotionTest {
         val keyFileSecond = layout.vaultKey.readBytes()
         assertRejected(verify(C))
         // The password step of Show Secret and of the other flows, with the vault open as it is there: refused, and the session stays.
-        val holder = VaultHolder(vault)
-        assertTrue(holder.adopt(again, holder.unlockEpoch()))
+        val gate = testVaultGate(vault)
+        assertTrue(gate.adopt(again, gate.unlockEpoch()))
         clock.advance(FailureDelay.MAX_CAP_MS + 1)
-        assertEquals(PasswordCheck.Rejected, runBlocking { checkAppPassword(holder, C.toCharArray()) })
-        assertSame(again, holder.openSession())
+        assertEquals(PasswordCheck.Rejected, runBlocking { checkAppPassword(gate, C.toCharArray()) })
+        assertSame(again, gate.openSession())
         assertEquals(firstDecoy, again.listWallets())
-        holder.lock()
+        gate.lock()
         assertArrayEquals(keyFileSecond, layout.vaultKey.readBytes())
-        assertFalse(layout.promotionMarker.exists())
+        assertMarkerFixedSize()
         val stillB = unlocked(B)
         assertEquals(firstDecoy, stillB.listWallets())
         stillB.close()
@@ -99,7 +100,7 @@ class DuressPromotionTest {
         assertEquals(0, second.side)
         assertEquals(secondDecoy, second.listWallets())
         awaitCleanup()
-        assertFalse(layout.promotionMarker.exists())
+        assertMarkerFixedSize()
         second.close()
         assertRejected(attempt(B))
         unlocked(C).close()
@@ -138,12 +139,11 @@ class DuressPromotionTest {
         return ids
     }
 
-    /** Waits until the cleanup that a promotion left has removed its marker, which it does last. */
-    private fun awaitCleanup() {
-        val deadline = System.nanoTime() + 30_000_000_000L
-        while (layout.promotionMarker.exists() && System.nanoTime() < deadline) Thread.sleep(50)
-        assertFalse("the cleanup of the promotion finished", layout.promotionMarker.exists())
-    }
+    /** Waits for the cleanup that a promotion left: it overwrites the marker last. */
+    private fun awaitCleanup() = runBlocking { vault.awaitCleanup() }
+
+    /** The marker is always the same size, so its length shows nothing of a promotion. */
+    private fun assertMarkerFixedSize() = assertEquals(32L, layout.promotionMarker.length())
 
     private companion object {
         const val A = "Tq7#vLm2@Rx9!Kp4"

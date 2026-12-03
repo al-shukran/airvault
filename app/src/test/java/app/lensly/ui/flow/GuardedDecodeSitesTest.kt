@@ -105,7 +105,7 @@ class GuardedDecodeSitesTest {
         val messageToSign = bodyOf(code, "private fun messageToSign(")
         assertEquals(emptyList<String>(), callsWithin(code, solanaSignDecoders, listOf(transaction, messageToSign)), "$path decodes on its sign path")
         // The checkSigner overload that the signer calls takes the decoded instructions as a parameter, and decodes none.
-        val checkSigner = bodyOf(code, "instructions: List<SolanaInstruction>,")
+        val checkSigner = bodyOf(code, "signData: SignData,\n        instructions: List<SolanaInstruction>,")
         assertEquals(emptyList<String>(), callsWithin(code, solanaSignDecoders, listOf(checkSigner)), "$path decodes in its sign-time checkSigner")
     }
 
@@ -113,7 +113,8 @@ class GuardedDecodeSitesTest {
     private val decodeSites = mapOf(
         "src/main/java/app/lensly/ui/flow/VaultSignPorts.kt" to listOf(
             "AlgoSignRequest.decode(",
-            "AlgorandRequestCheck.check(",
+            "checkAlgorand(",
+            "AlgorandRequestCheck.namedKey(",
             "SolSignRequest.decode(",
             "checkSolana(",
             "BtcPsbt.parse(",
@@ -146,7 +147,7 @@ class GuardedDecodeSitesTest {
     private val solanaSignDecoders = signDecoders + listOf("decodeInstructions(", "instructionsOf(", "readSignData(")
 
     /** The decoders the key scope of VaultSignPorts must not call. */
-    private val keyScopeDecoders = listOf("decode(", "parse(", "requestPsbt(", "requestUrType(", "checkSolana(", "SignPipeline(", "AlgorandRequestCheck.check(")
+    private val keyScopeDecoders = listOf("decode(", "parse(", "requestPsbt(", "requestUrType(", "checkSolana(", "SignPipeline(", "AlgorandRequestCheck.check(", "checkAlgorand(")
 
     /** The signers whose sign bodies are scanned, by path from the module directory. */
     private val signerFiles = listOf(
@@ -156,10 +157,11 @@ class GuardedDecodeSitesTest {
         "../chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BitcoinSigner.kt",
     )
 
-    /** The index range of the body of the first function whose header is [header], from its opening brace to its closing one. */
+    /** The index range of the body of the function whose header is [header], from its opening brace to its closing one. The header must occur once. */
     private fun bodyOf(code: String, header: String): IntRange {
         val start = code.indexOf(header)
         assertTrue(start >= 0, "no $header in the code")
+        assertEquals(-1, code.indexOf(header, start + 1), "$header occurs more than once, so its body is ambiguous")
         val open = code.indexOf('{', start)
         return open..closeOf(code, open)
     }

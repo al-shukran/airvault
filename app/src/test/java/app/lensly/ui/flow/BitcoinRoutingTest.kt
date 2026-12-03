@@ -6,10 +6,11 @@ import app.airvault.core.signer.AppRequest
 import app.airvault.core.signer.RequestHeader
 import app.airvault.core.signer.RequestKind
 import app.airvault.core.signer.SignerRef
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.WalletStore
 import app.lensly.app.sign.WalletMatch
 import app.lensly.app.sign.routeScan
+import app.lensly.app.testVaultGate
 import app.lensly.core.ur.PathStep
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
@@ -59,9 +60,9 @@ class BitcoinRoutingTest {
                 FakeClock(),
                 KdfParams(memoryKiB = 8 * 1024, iterations = 1),
             )
-            val holder = VaultHolder(vault)
-            holder.adopt(session, holder.unlockEpoch())
-            val wallets = runBlocking { VaultSignPorts(context, holder).wallets() }
+            val gate = testVaultGate(vault)
+            gate.adopt(session, gate.unlockEpoch())
+            val wallets = runBlocking { VaultSignPorts(context, gate).wallets() }
             val fingerprint = checkNotNull(wallets.single().masterFingerprint)
 
             for (type in ScriptType.entries) {

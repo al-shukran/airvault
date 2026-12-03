@@ -70,7 +70,7 @@ class EvmSignerTest {
 
         val signature = signatureOf(EvmSigner.sign(EvmSigner.decode(requestOf(unsigned, MONAD)), approvalOf(MONAD, senderOf(KEY)), keys))
 
-        assertContentEquals(TxSigner.signatureOf(unsigned, tx, keySigner(KEY)), signature)
+        assertContentEquals(TxSigner.signatureOf(unsigned, EvmSigned(tx.signedFields()), keySigner(KEY)), signature)
         assertEquals(66, signature.size)
         val v = BigInteger(1, signature.copyOfRange(64, 66)).toInt()
         assertTrue(v == 20321 || v == 20322, "v must be 20321 or 20322, was $v")
@@ -380,8 +380,6 @@ class EvmSignerTest {
         override fun signSchnorrBip340(path: Path, digest32: ByteArray, tweak: ByteArray?): ByteArray = error("not used by EVM")
 
         override fun signEd25519(curve: Curve, path: Path, message: ByteArray): ByteArray = error("not used by EVM")
-
-        override fun <T> withPrivateKey(curve: Curve, path: Path, block: (ByteArray) -> T): T = error("not used by EVM")
     }
 
     private companion object {

@@ -11,8 +11,9 @@ import java.nio.file.StandardOpenOption
  * Writes [bytes] to a synced temp file beside [target] and returns it. The name is unique, so a stale or planted
  * `<name>.tmp` is neither written nor renamed over [target]. A failed write deletes the temp file.
  * Nothing at [target] changes until [commitTemp] runs.
+ * Used by :vault.
  */
-internal fun writeTemp(target: File, bytes: ByteArray): File {
+fun writeTemp(target: File, bytes: ByteArray): File {
     val temp = File.createTempFile("${target.name}.", ".tmp", target.parentFile)
     try {
         FileOutputStream(temp).use { out ->
@@ -30,8 +31,9 @@ internal fun writeTemp(target: File, bytes: ByteArray): File {
 /**
  * Atomically renames [temp] over [target], so a reader sees either the old file or the new one. A failed rename
  * deletes [temp].
+ * Used by :vault.
  */
-internal fun commitTemp(temp: File, target: File) {
+fun commitTemp(temp: File, target: File) {
     try {
         Files.move(
             temp.toPath(),
@@ -45,12 +47,12 @@ internal fun commitTemp(temp: File, target: File) {
     }
 }
 
-/** [writeTemp] followed by [commitTemp]. */
-internal fun writeAtomically(target: File, bytes: ByteArray) {
+/** [writeTemp] followed by [commitTemp]. Used by :vault. */
+fun writeAtomically(target: File, bytes: ByteArray) {
     commitTemp(writeTemp(target, bytes), target)
 }
 
-/** Syncs [dir] itself, so a file created or renamed in it is still there after a power cut. */
-internal fun syncDirectory(dir: File) {
+/** Syncs [dir] itself, so a file created or renamed in it is still there after a power cut. Used by :vault. */
+fun syncDirectory(dir: File) {
     FileChannel.open(dir.toPath(), StandardOpenOption.READ).use { it.force(true) }
 }

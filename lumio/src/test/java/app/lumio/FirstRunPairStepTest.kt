@@ -9,7 +9,8 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
@@ -44,7 +45,7 @@ class FirstRunPairStepTest {
     val tmp = TemporaryFolder()
 
     private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1)) }
-    private val holder by lazy { VaultHolder(vault) }
+    private val gate by lazy { testVaultGate(vault) }
     private lateinit var nav: NavHostController
 
     @Test
@@ -77,7 +78,7 @@ class FirstRunPairStepTest {
                 nav = rememberNavController()
                 NavHost(navController = nav, startDestination = LenslyRoute.HIDDEN) {
                     navigation(startDestination = FirstRunStep.DeviceProtection.route, route = LenslyRoute.HIDDEN) {
-                        firstRunRoutes(nav, holder, PairDraft(), home = LumioRoute.HOME)
+                        firstRunRoutes(nav, gate, PairDraft(), home = LumioRoute.HOME)
                         lumioComposable(LumioRoute.HOME) { Text("Home") }
                     }
                 }

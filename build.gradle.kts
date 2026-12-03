@@ -45,6 +45,68 @@ buildscript {
     }
 }
 
+// FS-657: a chain module reaches only modules under chains/, core/ and abi/, so the key holders in :shared, :app and :lumio are never
+// on its classpath and it cannot name them. Checked on Gradle's own dependency model, after every project is configured, so every way of
+// declaring a dependency counts. Every configuration of a chain module is followed, then the non-test configurations of each module it
+// reaches. scripts/ci/check-chains-dependencies.sh stays as the second net and lists the libraries.
+gradle.projectsEvaluated {
+    fun allowedForChains(path: String) = path.startsWith(":chains:") || path.startsWith(":core:") || path == ":abi"
+    fun Project.projectDependencies(withTests: Boolean): List<String> = configurations
+        .filter { withTests || !(it.name.startsWith("test") || it.name.startsWith("androidTest")) }
+        .flatMap { configuration -> configuration.dependencies.withType<ProjectDependency>().map { it.path } }
+        .distinct()
+    rootProject.subprojects.filter { it.path.startsWith(":chains:") }.forEach { chain ->
+        val reached = mutableSetOf<String>()
+        val pending = ArrayDeque(chain.projectDependencies(withTests = true).map { it to chain.path })
+        while (pending.isNotEmpty()) {
+            val (path, via) = pending.removeFirst()
+            if (!reached.add(path)) continue
+            check(allowedForChains(path)) {
+                "${chain.path} reaches $path through $via: a chain module may depend only on modules under chains/, core/ and abi/ (FS-657)"
+            }
+            pending += project(path).projectDependencies(withTests = false).map { it to path }
+        }
+    }
+}
+
+// FS-655: the vault is reached only through :vault-gate, and Lumio's through :lumio-gate. Checked like the chain rule above, on the
+// non-test configurations of every module: only :vault-gate and :lumio-gate may depend on :vault, only :lumio may depend on :lumio-gate
+// (its Reset wipes without a password), neither gate may expose :vault through an api bucket, and :shared, :core:*, :chains:*, :abi and
+// :tools:* may not depend on :vault-gate. Test source sets are not checked: test setup builds real vaults.
+// Only the declaration configurations count (implementation, api, ...). The resolvable classpaths AGP derives, such as
+// debugAndroidTestCompileClasspath, also list a module's own testFixtures, which is not a dependency anyone declared.
+gradle.projectsEvaluated {
+    fun mayNotReachVaultGate(path: String) = path == ":shared" || path == ":abi" || path.startsWith(":core:") ||
+        path.startsWith(":chains:") || path.startsWith(":tools:")
+    rootProject.subprojects.forEach { module ->
+        module.configurations
+            .filter { !it.isCanBeResolved && !(it.name.startsWith("test") || it.name.startsWith("androidTest")) }
+            .forEach { configuration ->
+                configuration.dependencies.withType<ProjectDependency>().forEach { dependency ->
+                    if (dependency.path == ":vault") {
+                        check(module.path == ":vault-gate" || module.path == ":lumio-gate") {
+                            "${module.path} ${configuration.name} depends on :vault: only :vault-gate and :lumio-gate may depend on the vault (FS-655)"
+                        }
+                        // A gate's api buckets (api, compileOnlyApi and variant buckets such as debugApi) would hand :vault to its users.
+                        check(!(configuration.name == "api" || configuration.name.endsWith("Api"))) {
+                            "${module.path} ${configuration.name} exposes :vault: a gate must use implementation so the vault stays off its users' classpath (FS-655)"
+                        }
+                    }
+                    if (dependency.path == ":lumio-gate") {
+                        check(module.path == ":lumio") {
+                            "${module.path} ${configuration.name} depends on :lumio-gate: only :lumio may reach Reset Lumio, which wipes without a password (FS-655)"
+                        }
+                    }
+                    if (dependency.path == ":vault-gate") {
+                        check(!mayNotReachVaultGate(module.path)) {
+                            "${module.path} ${configuration.name} depends on :vault-gate: :shared, :core:*, :chains:*, :abi and :tools:* may not reach the vault gate (FS-655)"
+                        }
+                    }
+                }
+            }
+    }
+}
+
 // Alert 27: androidx.benchmark pulls wire-runtime 6.4.0 onto the app's benchmark androidTest classpath, not
 // the shipped runtime. 6.4.5 is the first patched release; pin Wire 7.2.2, the latest release. wire has no entry on
 // releaseRuntimeClasspath, so the app's shipped dependencies stay exactly as they are.
@@ -72,6 +134,26 @@ subprojects {
     }
 }
 
+// FS-655 property 3b: an App Password is an OwnerPassword, whose private constructor only the in-app keyboard's taps reach. A private
+// constructor that a companion or a lambda calls gets a public synthetic twin in the bytecode, and Kotlin code that suppresses
+// INVISIBLE_REFERENCE compiles a call to that twin. Every Kotlin compilation therefore treats error suppression as an error, and refuses to
+// run when a build file has changed that or turned warnings off. Java cannot name a synthetic constructor. Reflection stays residual R1.
+subprojects {
+    tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask<*>>().configureEach {
+        val refuseErrorSuppression = "-Xwarning-level=ERROR_SUPPRESSION:error"
+        compilerOptions.freeCompilerArgs.add(refuseErrorSuppression)
+        val freeArgs = compilerOptions.freeCompilerArgs
+        val warningsOff = compilerOptions.suppressWarnings
+        val taskPath = path
+        doFirst {
+            val args = freeArgs.get().filter { "ERROR_SUPPRESSION" in it || it == "-nowarn" }
+            check(args == listOf(refuseErrorSuppression) && !warningsOff.get()) {
+                "$taskPath must compile with $refuseErrorSuppression and with warnings on (FS-655 property 3b); it has $args"
+            }
+        }
+    }
+}
+
 // Robolectric runs offline. Robolectric 4.17 downloads the Android SDK jar of the API level a test runs at (sdk = 36 here) from
 // Maven Central during the test, with no retry, and a failed download failed the CI run. Here the jar is a Gradle dependency:
 // Gradle fetches it with its retries and keeps it in the Gradle user home, which the CI dependency cache holds, so the offline CI
@@ -94,7 +176,7 @@ val syncRobolectricSdk by tasks.registering(Sync::class) {
 }
 
 // Only the modules whose unit tests run on Robolectric depend on the jar, so a JVM-only test task never waits for it.
-listOf("app", "lumio", "shared").forEach { module ->
+listOf("app", "lumio", "shared", "vault", "vault-gate").forEach { module ->
     project(":$module").tasks.withType<Test>().configureEach {
         dependsOn(syncRobolectricSdk)
         systemProperty("robolectric.offline", "true")

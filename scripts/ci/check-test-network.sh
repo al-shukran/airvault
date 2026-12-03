@@ -39,7 +39,7 @@ done < <(
   grep -rnIE \
     --include='*.kt' --include='*.java' \
     "$pattern" \
-    app/src/test app/src/androidTest lumio/src/test lumio/src/androidTest shared/src/test shared/src/testFixtures tools/*/src/test tools/*/src/androidTest \
+    app/src/test app/src/androidTest lumio/src/test lumio/src/androidTest shared/src/test shared/src/testFixtures vault/src/test vault/src/testFixtures vault-gate/src/test vault-gate/src/testFixtures tools/*/src/test tools/*/src/androidTest \
     core/*/src/test chains/*/*/src/test abi/src/test \
     2>/dev/null || true
 )

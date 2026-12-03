@@ -38,7 +38,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * What Lumio keeps for one open vault: the cache, the scan job rows, the last known balances and the provider settings. Every key in it comes
- * from [session], so when the vault locks, [app.lensly.app.VaultHolder] drops this object and nothing it holds can be read.
+ * from [session], so when the vault locks, [app.lensly.app.VaultGate] drops this object and nothing it holds can be read.
  */
 class LumioVault(
     val session: VaultSession,

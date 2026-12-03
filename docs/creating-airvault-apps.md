@@ -133,7 +133,6 @@ Capabilities are off by default. Each one needs a written reason in the manifest
 
 ```kotlin
 enum class Capability {
-    RAW_PRIVATE_KEY,        // app receives private key bytes in a zeroing scope (see 3.4). Needs justification.
     MESSAGE_SIGNING,        // off-chain message signing (EIP-191, Solana off-chain message, ...)
     TYPED_DATA_SIGNING,     // structured data signing (EIP-712)
     BLIND_SIGNING,          // app may offer a "cannot decode" review; the owner's default policy is WARN (8.4)
@@ -397,9 +396,6 @@ interface KeyAccess {
     fun signEcdsaSecp256k1(path: Path, digest32: ByteArray): EcdsaSignature   // low-S, with recovery id
     fun signSchnorrBip340(path: Path, digest32: ByteArray, tweak: ByteArray?): ByteArray
     fun signEd25519(curve: Curve, path: Path, message: ByteArray): ByteArray
-
-    /** Only with Capability.RAW_PRIVATE_KEY. Bytes are zeroed when the block returns. */
-    fun <T> withPrivateKey(curve: Curve, path: Path, block: (ByteArray) -> T): T
 }
 ```
 
@@ -411,7 +407,7 @@ Every call checks `path` against the app's `KeyScope` (2.2 rule 6). The seed is 
 data class SignResponse(val urType: String, val cbor: ByteArray)
 ```
 
-`RAW_PRIVATE_KEY` exists because some libraries (for example bitcoin-kmp's PSBT signer) want a key object. Prefer the primitive calls. New apps should not need the capability.
+No call hands out private key bytes. A library that wants a key object (for example bitcoin-kmp's PSBT signer) is driven through the primitive calls instead: the app builds the digest and `KeyAccess` signs it.
 
 #### Account matching
 
@@ -831,7 +827,7 @@ These rules are not optional. A chain app that breaks one does not merge.
 
 - The app never sees the seed or mnemonic.
 - Every key request is checked against the manifest's `KeyScope` (2.2), at load time and at each call.
-- Key material lives only inside `KeyAccess` calls and is zeroed after. `RAW_PRIVATE_KEY` needs a justification and a review approved by the project.
+- Key material lives only inside `KeyAccess` calls and is zeroed after. No call returns it, and the build keeps the core's key holders off a chain module's classpath (FS-657).
 - A path in a request that is in scope but not one of the user's known accounts is shown as a CAUTION ("this request asks for an account you have not used before") with the full path.
 
 ### 8.3 Clear signing

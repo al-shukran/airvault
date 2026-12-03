@@ -11,6 +11,7 @@ import app.airvault.abi.TupleType
 import app.airvault.abi.WhitelistParam
 import app.airvault.abi.hexBytesOrNull
 import app.airvault.abi.utf8TextOf
+import app.airvault.core.model.boolText
 import java.math.BigInteger
 import org.web3j.crypto.Keys
 
@@ -84,7 +85,7 @@ object AbiRows {
 
     private fun wordText(type: String, hex: String): String = when {
         type == "address" -> Keys.toChecksumAddress("0x" + hex.takeLast(ADDRESS_HEX))
-        type == "bool" -> if (hex.last() == '1') "true" else "false"
+        type == "bool" -> boolText(BigInteger(hex, 16).signum() != 0)
         type.startsWith("uint") -> BigInteger(hex, 16).toString()
         type.startsWith("int") -> {
             val unsigned = BigInteger(hex, 16)

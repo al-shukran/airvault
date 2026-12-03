@@ -1,6 +1,7 @@
 package app.lumio
 
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.DuressResult
 import app.lensly.core.vault.FakeClock
@@ -61,19 +62,19 @@ class DuressUnlockClearsRealRowsTest {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), clock, KdfParams(memoryKiB = 8 * 1024, iterations = 1))
         assertEquals(CreateResult.Created, vault.create(REAL.toCharArray()))
         val real = unlocked(vault.unlock(REAL.toCharArray()))
-        val holder = VaultHolder(vault)
-        holder.adopt(real, holder.unlockEpoch())
+        val gate = testVaultGate(vault)
+        gate.adopt(real, gate.unlockEpoch())
         // The decoy that the promotion makes the vault has rows of its own, which the real vault's purge must leave alone.
         val seedDatabase = LumioDatabase.open(app, lumioDatabaseFile(VaultLayout.of(app)))
         assertEquals(
             DuressResult.Enabled,
-            holder.vault.setDuress(holder.openSession()!!, DURESS.toCharArray()) { decoy ->
+            gate.setDuress(gate.openSession()!!, DURESS.toCharArray()) { decoy ->
                 decoy.createWallet()
                 runBlocking { seed(LumioVault(decoy, seedDatabase), DECOY_TX, "decoy memo", "3500") }
             },
         )
         seedDatabase.close()
-        holder.lock()
+        gate.lock()
         clock.advance(ONE_DAY_MS)
         val realSession = unlocked(vault.unlock(REAL.toCharArray()))
         clock.advance(ONE_DAY_MS)
@@ -93,7 +94,7 @@ class DuressUnlockClearsRealRowsTest {
         clock.advance(ONE_DAY_MS)
         val promoted = unlocked(vault.unlock(DURESS.toCharArray()))
         assertEquals(1, promoted.side)
-        val appHolder = app.vaultHolder
+        val appHolder = app.vaultGate
         appHolder.adopt(promoted, appHolder.unlockEpoch())
         // The purge runs on the app's own scope, so it shows only after the scope has had time to run it.
         delay(SETTLE_MS)

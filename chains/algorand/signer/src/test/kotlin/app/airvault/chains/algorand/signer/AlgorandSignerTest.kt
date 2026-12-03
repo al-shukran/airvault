@@ -94,8 +94,6 @@ class AlgorandSignerTest {
         override fun signEcdsaSecp256k1(path: Path, digest32: ByteArray): EcdsaSignature = error("not used by Algorand")
 
         override fun signSchnorrBip340(path: Path, digest32: ByteArray, tweak: ByteArray?): ByteArray = error("not used by Algorand")
-
-        override fun <T> withPrivateKey(curve: Curve, path: Path, block: (ByteArray) -> T): T = error("not used by Algorand")
     }
 
     /** An algo-sign-request for [TXN] on the path [PATH] of [FINGERPRINT], with the codec's fields as a wallet sends them. */

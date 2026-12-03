@@ -5,7 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.navigation.NavHostController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
 import app.lumio.pair.PairedWallet
@@ -15,8 +15,8 @@ import app.lumio.ui.settings.AddressBookScreen
 
 /** The Address Book of the paired wallet [walletId]. The wallet's book is replaced by its next pairing from Lensly. */
 @Composable
-internal fun AddressBookRoute(navController: NavHostController, holder: VaultHolder, walletId: String, onLock: () -> Unit) {
-    val session = holder.openSession()
+internal fun AddressBookRoute(navController: NavHostController, gate: VaultGate, walletId: String, onLock: () -> Unit) {
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }
@@ -36,8 +36,8 @@ internal fun AddressBookRoute(navController: NavHostController, holder: VaultHol
 
 /** The Address Book page of Settings: the books of every paired wallet as one, read again when [listVersion] changes. An entry two wallets share shows once. */
 @Composable
-internal fun AddressBookSettingsRoute(navController: NavHostController, holder: VaultHolder, listVersion: Int, onLock: () -> Unit) {
-    val wallets = pairedWallets(navController = navController, holder = holder, listVersion = listVersion)
+internal fun AddressBookSettingsRoute(navController: NavHostController, gate: VaultGate, listVersion: Int, onLock: () -> Unit) {
+    val wallets = pairedWallets(navController = navController, gate = gate, listVersion = listVersion)
     AddressBookScreen(
         entries = sharedAddressBook(wallets),
         offline = rememberSettingsOffline(),

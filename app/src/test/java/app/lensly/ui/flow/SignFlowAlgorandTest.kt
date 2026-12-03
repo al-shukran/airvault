@@ -16,6 +16,7 @@ import app.airvault.core.model.checked
 import app.airvault.core.signer.AppRequest
 import app.airvault.core.signer.Path
 import app.airvault.core.signer.ScopedKeyAccess
+import app.lensly.app.sign.acceptedRequest
 import app.lensly.core.ur.PathStep
 import app.lensly.core.wallet.WalletKeyAccess
 import app.lensly.app.export.partsOf
@@ -378,6 +379,7 @@ class SignFlowAlgorandTest {
                     addressChain = ALGORAND_FAMILY,
                     counterparties = emptyList(),
                     addressNotes = emptyMap(),
+                    acceptance = acceptedRequest(),
                 )
                 is AlgorandRequestCheck.Result.Refused -> AppPrepared.Refused(checked.reason)
             }

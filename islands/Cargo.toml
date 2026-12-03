@@ -25,5 +25,6 @@ strip = true
 codegen-units = 1
 
 [package.metadata.kani]
-# The walk proof of `check` stubs `decode_head` (FS-659), which Kani allows only with its unstable stubbing feature.
-unstable = { stubbing = true }
+# FS-659: the loops of `is_utf8` and `common_prefix` are proved by loop invariants, for inputs of any length, and the equivalence proof
+# of `check` stubs the two predicates; Kani allows both only with these unstable features.
+unstable = { stubbing = true, loop-contracts = true }

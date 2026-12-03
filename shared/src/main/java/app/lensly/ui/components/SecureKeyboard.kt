@@ -59,6 +59,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import app.lensly.ui.theme.LocalMonoFamily
 import app.lensly.ui.theme.labelCase
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -138,6 +139,42 @@ fun SecureKeyboard(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     doneHeld: Boolean = false,
+) = KeyboardBody(onKey, onBackspace, onDone, modifier, enabled, doneHeld)
+
+/**
+ * One tap of a character key on [KeyPress.Keyboard], the keyboard that App Password screens type into (FS-655 property 3b). The constructor
+ * is private, and the only call that makes one is the tap handler that [KeyPress.Keyboard] hands to the keys, so a key press exists only
+ * where the owner tapped a key: no decoded QR code, pairing payload, file or message can become one. [take] gives its character once.
+ */
+class KeyPress private constructor(private val char: Char) {
+    private val taken = AtomicBoolean(false)
+
+    /** The character of this press, the first time only. Later calls return null, so one tap types at most one character. */
+    fun take(): Char? = if (taken.compareAndSet(false, true)) char else null
+
+    companion object {
+        /** [SecureKeyboard], whose character keys give a [KeyPress] for each tap. Use it on every screen that types an App Password. */
+        @Composable
+        fun Keyboard(
+            onKey: (KeyPress) -> Unit,
+            onBackspace: () -> Unit,
+            onDone: () -> Unit,
+            modifier: Modifier = Modifier,
+            enabled: Boolean = true,
+            doneHeld: Boolean = false,
+        ) = KeyboardBody({ c -> onKey(KeyPress(c)) }, onBackspace, onDone, modifier, enabled, doneHeld)
+    }
+}
+
+/** The keys of [SecureKeyboard] and [KeyPress.Keyboard]. [onKey] runs only from a key's tap, or its choice of an alternate. */
+@Composable
+private fun KeyboardBody(
+    onKey: (Char) -> Unit,
+    onBackspace: () -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    doneHeld: Boolean,
 ) {
     var page by rememberSaveable { mutableStateOf(KeyboardPage.Letters) }
     val shift = rememberSaveable(saver = ShiftSaver) { Shift() }

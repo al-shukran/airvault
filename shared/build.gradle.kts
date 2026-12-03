@@ -180,6 +180,8 @@ dependencies {
     implementation(libs.androidx.camera.video)
     implementation(libs.zxing.cpp.android)
 
+    // The storage tests that read :shared internals build a real vault around them. Test source sets only: :shared main never sees :vault.
+    testImplementation(project(":vault"))
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)
     // Secp256k1, the test-only raw-key signer that the evm signer's test fixtures hold (shared's wallet and signer tests use it).
@@ -197,6 +199,8 @@ dependencies {
 
     // Test fixtures are used from the app's unit tests, so their API types are api here.
     testFixturesApi(libs.androidx.compose.ui.test.junit4)
+    // MemoryKeystore is a VaultKeys, which :vault declares (FS-655: no :shared main code can name the vault's own key calls).
+    testFixturesApi(project(":vault"))
     testFixturesImplementation(libs.roborazzi.core)
     testFixturesImplementation(libs.roborazzi.compose)
 }

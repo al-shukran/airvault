@@ -15,7 +15,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.test.core.app.ApplicationProvider
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
+import app.lensly.app.testVaultGate
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
@@ -59,7 +60,7 @@ class FirstSyncNavigationTest {
     private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), clock, KDF) }
     private val context: Context get() = ApplicationProvider.getApplicationContext()
     private val database by lazy { LumioDatabase.open(context, File(tmp.root, "lumio.db")) }
-    private val holder by lazy { VaultHolder(vault, attach = { LumioVault(it, database) }) }
+    private val gate by lazy { testVaultGate(vault, attach = { LumioVault(it, database) }) }
     private val draft = PairDraft()
     private lateinit var nav: NavHostController
     private lateinit var walletId: String
@@ -117,7 +118,7 @@ class FirstSyncNavigationTest {
         compose.onNodeWithText("Update").performClick()
 
         compose.waitUntil(timeoutMillis = 10_000) { currentRoute() == LumioRoute.FIRST_SYNC }
-        val imports = checkNotNull(holder.sessionAttachment() as? LumioVault).firstSyncs
+        val imports = checkNotNull(gate.sessionAttachment() as? LumioVault).firstSyncs
         compose.waitUntil(timeoutMillis = 10_000) { imports.get(walletId, NetworkMode.TESTNET) != null }
 
         assertTrue(
@@ -131,7 +132,7 @@ class FirstSyncNavigationTest {
         showImport()
         compose.onNodeWithText("View Accounts").performClick()
         compose.waitForIdle()
-        PairedWallets.delete(checkNotNull(holder.openSession()), walletId)
+        PairedWallets.delete(checkNotNull(gate.openSession()), walletId)
 
         systemBack()
 
@@ -149,8 +150,8 @@ class FirstSyncNavigationTest {
 
     /** An open vault with one paired wallet. The first run makes the vault, and the wallet is saved as the pairing review saves it. */
     private fun pairedWallet(): String = runBlocking {
-        assertEquals(GateOutcome.Opened, createFirstVault(holder, PASSWORD.toCharArray()))
-        val session = checkNotNull(holder.openSession())
+        assertEquals(GateOutcome.Opened, createFirstVault(gate, PASSWORD.toCharArray()))
+        val session = checkNotNull(gate.openSession())
         PairedWallets.save(session, PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Account 0"))), nowMs = 100L).id
     }
 
@@ -161,7 +162,7 @@ class FirstSyncNavigationTest {
                 NavHost(navController = nav, startDestination = LumioRoute.WALLETS) {
                     composable(LumioRoute.WALLETS) { Text("Accounts root") }
                     composable(LumioRoute.PAIR_REVIEW) {
-                        PairReviewRoute(navController = nav, holder = holder, draft = draft, onChanged = {}, onLock = {})
+                        PairReviewRoute(navController = nav, gate = gate, draft = draft, onChanged = {}, onLock = {})
                     }
                     composable(
                         route = LumioRoute.FIRST_SYNC,
@@ -169,7 +170,7 @@ class FirstSyncNavigationTest {
                     ) { entry ->
                         FirstSyncRoute(
                             navController = nav,
-                            holder = holder,
+                            gate = gate,
                             walletId = entry.arguments?.getString(LumioRoute.WALLET_ARG).orEmpty(),
                             mode = NetworkMode.TESTNET,
                             onLock = {},

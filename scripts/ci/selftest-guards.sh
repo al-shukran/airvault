@@ -2,17 +2,18 @@
 # Checks the CI guards against broken inputs: each case must make its guard fail, and the real files must still pass. Needs yq and
 # python3, no Gradle and no network. Runs in the static step of ci.yml (run-step.sh static), so a guard that stops rejecting a case fails a pull request.
 #   check-cleartext-sources.sh   cleartext allowed outside src/debug/ (#1406, #1441)
+#   check-java-sources.sh        a Java source file the allowlist does not name with its exact SHA-256 (#2329)
 #   check-release-log-identifiers.sh a release Log call naming a wallet id, key, path, address, xpub, txid or amount outside BuildConfig.DEBUG (#1905)
 #   check-address-short.sh       a local short-address helper outside AddressGroups (#1684, #1766, #1767, #1768, #1769)
 #   check-vault-entry-callers.sh a shipped file calls a vault entry point or the failure store without being listed (FS-655)
-#   check-unlock-stretch.sh      the unlock path of Vault.kt stretches a password only through unlockSoftKey, and every password function checks it first (FS-655)
+#   check-unlock-stretch.sh      the unlock path of Vault.kt stretches a password only through unlockSoftKey, and only unlockWithVaultKey builds the key-only gate (FS-655)
 #   check-key-access-callers.sh  a shipped file calls withPrivateKey, builds an unscoped KeyAccess or signs with a chain primitive without being listed (FS-657)
 #   check-chains-dependencies.sh a chain module depends on an unlisted module or library, reaches shared, app or lumio, or puts testFixtures on main (FS-657)
 #   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the always-run pr-ok (#1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493)
 #   close-refresh-pr.sh          the refresh pull request is closed and the comment posted once (#1396, #1443)
 #   gradle-needed.sh             Gradle runs for a build input, a diff that fails or an empty list, and is skipped for docs and CI scripts
-#   islands-needed.sh            Kani runs for a change under islands/, a diff that fails or an empty base, and is skipped otherwise
+#   islands-needed.sh            Kani runs for a change under islands/ other than islands/lean/ or Markdown, a diff that fails or an empty base, and is skipped otherwise
 #   run-step.sh require_unit_tests  every module has a *Test.kt under src/test/java or src/test/kotlin, not under resources (#1625)
 #
 # Usage: scripts/ci/selftest-guards.sh
@@ -96,6 +97,54 @@ rm "$work/tree/lumio/src/main/AndroidManifest.xml"
 expect_fail "XML that cannot be parsed" "$cleartext" "$work/tree"
 expect_pass "the repository sources" "$cleartext"
 
+# --- check-java-sources.sh: each case is a copy of the vendored Brotli decoder plus one change (#2329).
+java=$root/scripts/ci/check-java-sources.sh
+java_tree() {
+    rm -rf "$work/tree"
+    mkdir -p "$work/tree/shared/src/main/java/org/brotli"
+    cp -R "$root/shared/src/main/java/org/brotli/dec" "$work/tree/shared/src/main/java/org/brotli/"
+    # Its own repository, so the build output it holds is ignored only where the case writes a .gitignore (#2454).
+    git -C "$work/tree" init -q
+}
+java_stray() {
+    # java_stray <path>: the decoder plus one Java file at <path>.
+    java_tree
+    mkdir -p "$work/tree/$(dirname "$1")"
+    printf 'package app.lensly.core.registry;\nclass Stray {}\n' >"$work/tree/$1"
+}
+java_tree
+expect_pass "the vendored Brotli decoder alone" "$java" "$work/tree"
+java_stray shared/build/generated/source/Stray.java
+printf 'build/\n' >"$work/tree/.gitignore"
+expect_pass "a Java file in a build directory git ignores" "$java" "$work/tree"
+java_stray shared/build/generated/source/Stray.java
+expect_fail "a Java file in a build directory git does not ignore" "$java" "$work/tree"
+java_stray chains/evm/signer/src/main/java/app/lensly/core/registry/Stray.java
+expect_fail "a Java file in a chain module" "$java" "$work/tree"
+java_stray chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Stray.java
+expect_fail "a Java file in a Kotlin source directory" "$java" "$work/tree"
+java_stray shared/src/main/java/org/brotli/dec/Stray.java
+expect_fail "a new Java file beside the decoder" "$java" "$work/tree"
+java_stray app/src/test/java/app/Stray.JAVA
+expect_fail "an upper case .JAVA extension in a test source set" "$java" "$work/tree"
+java_stray app/src/main/java/build/Stray.java
+expect_fail "a build directory inside src" "$java" "$work/tree"
+java_stray tools/gen/Stray.java
+expect_fail "a Java file outside any src directory" "$java" "$work/tree"
+java_tree
+printf '// changed\n' >>"$work/tree/shared/src/main/java/org/brotli/dec/Decode.java"
+expect_fail "a changed decoder file" "$java" "$work/tree"
+java_tree
+rm "$work/tree/shared/src/main/java/org/brotli/dec/Decode.java"
+expect_fail "a listed file that is missing" "$java" "$work/tree"
+java_tree
+mkdir -p "$work/tree/build" "$work/tree/app/src/main/java"
+printf 'package app;\nclass Evil {}\n' >"$work/tree/build/Evil.java"
+printf 'build/\n' >"$work/tree/.gitignore"
+ln -s ../../../../build "$work/tree/app/src/main/java/evil"
+expect_fail "a symlink to a build directory, with a Java file that git ignores" "$java" "$work/tree"
+expect_pass "the repository sources" "$java"
+
 # --- check-address-short.sh: each variant is a Kotlin file written into a fresh tree.
 address_short=$root/scripts/ci/check-address-short.sh
 kotlin() {
@@ -134,7 +183,7 @@ kotlin app/src/main/java/A.java 'String shortAddress(String a) { return a.substr
 expect_fail "a Java substring helper" "$address_short" "$work/tree"
 kotlin app/src/release/java/A.kt 'fun shortAddress(a: String) = a.take(6) + "…" + a.takeLast(4)'
 expect_fail "a release source set" "$address_short" "$work/tree"
-for exempt in core/model/src/main/kotlin/app/airvault/core/model/AddressGroups.kt chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt app/src/main/java/app/lensly/ui/sign/ReviewBlocks.kt chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CowSteps.kt; do
+for exempt in core/model/src/main/kotlin/app/airvault/core/model/AddressGroups.kt chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt app/src/main/java/app/lensly/ui/sign/ReviewBlocks.kt; do
     kotlin "$exempt" 'fun shortEvm(a: String) = a.take(6) + "…" + a.takeLast(4)'
     expect_fail "a 0x helper in $(basename "$exempt")" "$address_short" "$work/tree"
 done
@@ -804,13 +853,20 @@ unit_tree() {
 }
 sed -n '/^require_unit_tests() {/,/^}/p' "$root/scripts/ci/run-step.sh" >"$work/require_unit_tests.sh"
 units_guard() { (cd "$units" && . "$work/require_unit_tests.sh" && require_unit_tests); }
-unit_tree app/src/test/java/AppTest.kt lumio/src/test/java/LumioTest.kt shared/src/test/resources/SharedTest.kt
+unit_tree app/src/test/java/AppTest.kt lumio/src/test/java/LumioTest.kt shared/src/test/resources/SharedTest.kt vault/src/test/java/VaultTest.kt \
+    vault-gate/src/test/java/GateTest.kt
 expect_fail "a module whose only *Test.kt is under src/test/resources" units_guard
-unit_tree app/src/test/java/AppTest.kt lumio/src/test/java/LumioTest.kt shared/src/test/java/SharedTest.kt
+unit_tree app/src/test/java/AppTest.kt lumio/src/test/java/LumioTest.kt shared/src/test/java/SharedTest.kt vault/src/test/java/VaultTest.kt \
+    vault-gate/src/test/java/GateTest.kt
 expect_pass "a *Test.kt under src/test/java in every module" units_guard
-unit_tree app/src/test/kotlin/AppTest.kt lumio/src/test/java/LumioTest.kt shared/src/test/java/SharedTest.kt
+unit_tree app/src/test/kotlin/AppTest.kt lumio/src/test/java/LumioTest.kt shared/src/test/java/SharedTest.kt vault/src/test/java/VaultTest.kt \
+    vault-gate/src/test/java/GateTest.kt
 expect_pass "a *Test.kt under src/test/kotlin" units_guard
-unit_tree lumio/src/test/java/LumioTest.kt shared/src/test/java/SharedTest.kt
+unit_tree app/src/test/java/AppTest.kt lumio/src/test/java/LumioTest.kt shared/src/test/java/SharedTest.kt vault-gate/src/test/java/GateTest.kt
+expect_fail "no *Test.kt under vault" units_guard
+unit_tree app/src/test/java/AppTest.kt lumio/src/test/java/LumioTest.kt shared/src/test/java/SharedTest.kt vault/src/test/java/VaultTest.kt
+expect_fail "no *Test.kt under vault-gate" units_guard
+unit_tree lumio/src/test/java/LumioTest.kt shared/src/test/java/SharedTest.kt vault/src/test/java/VaultTest.kt vault-gate/src/test/java/GateTest.kt
 mkdir -p "$units/app/src/test/java/AppTest.kt"
 expect_fail "a directory named *Test.kt and no file under app" units_guard
 # run_unit must call the guard, or the unit step runs Gradle with no check (#1632). The copy with the call removed must be rejected.
@@ -913,6 +969,11 @@ expect_kani() {
 expect_kani true "a file of the islands" islands/src/fee.rs islands/Cargo.lock
 expect_kani false "no file of the islands" app/src/main/java/app/lensly/Foo.kt scripts/ci/run-step.sh
 expect_kani false "an empty list"
+expect_kani false "a Lean file alone" islands/lean/Amounts.lean
+expect_kani false "a Markdown file under islands alone" islands/README.md
+expect_kani true "a Lean file with a Rust file" islands/lean/X.lean islands/src/router.rs
+expect_kani true "the nightly harness list" islands/kani-nightly.txt
+expect_kani true "the islands manifest" islands/Cargo.toml
 [ "$("$islands_needed" 0000000000000000000000000000000000000001 2>/dev/null)" = true ] || fail "islands-needed.sh did not run Kani when the diff failed"
 [ "$("$islands_needed" 2>/dev/null)" = true ] || fail "islands-needed.sh did not run Kani with no base commit"
 
@@ -924,6 +985,7 @@ vault_tree() {
     mkdir -p "$work/tree/scripts/ci"
     printf '%s\n' "# Fixture header." "#   shared/src/main/java/app/lensly/core/qr/" "#   lumio/src/main/java/app/lumio/data/" "$1" \
         >"$work/tree/scripts/ci/vault-entry-callers.txt"
+    : >"$work/tree/scripts/ci/vault-entry-exemptions.txt"
 }
 vault_source() {
     # vault_source <path> <source text>: one source file of the fixture tree.
@@ -976,6 +1038,28 @@ expect_error_naming "an entry that calls nothing" app/src/main/java/Gone.kt "$ca
 vault_tree 'app/src/main/java/A.kt'
 vault_source app/src/main/java/A.kt 'fun a(holder: Holder) = holder.vault.wipe()'
 expect_error_naming "an entry with no reason" scripts/ci/vault-entry-callers.txt "$callers" "$work/tree"
+vault_tree ''
+vault_source app/src/main/java/H.kt 'fun h(v: Vault) { val g: Vault = v; g.wipe() }'
+expect_error_naming "a wipe on a receiver declared as Vault" app/src/main/java/H.kt "$callers" "$work/tree"
+vault_tree ''
+vault_source app/src/main/java/J.kt 'class J(v: Vault, attachment: SessionAttachment?) { fun j() = attachment?.wipe() }'
+expect_pass "a wipe on a receiver of another class in a file that names Vault" "$callers" "$work/tree"
+vault_tree ''
+vault_source app/src/main/java/I.kt 'fun i(vault: Vault) = vault.finishPendingWipe()'
+expect_error_naming "finishPendingWipe called outside the vault" app/src/main/java/I.kt "$callers" "$work/tree"
+vault_tree 'app/src/main/java/B.kt # the App Password check'
+vault_source app/src/main/java/B.kt 'object AppPassword { fun check(holder: Holder) = holder.vault.verify(holder.password) }'
+vault_source app/src/main/AndroidManifest.xml '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application><activity android:name=".Entry" android:exported="true"/></application></manifest>'
+vault_source app/src/main/java/A.kt 'class Entry : Activity() { fun onCreate(holder: Holder) = AppPassword.check(holder) }'
+expect_error_naming "an exported activity that names a class of a listed caller" app/src/main/java/A.kt "$callers" "$work/tree"
+printf '%s\n' 'app/src/main/java/A.kt # reviewed' >"$work/tree/scripts/ci/vault-entry-exemptions.txt"
+expect_error_naming "an exemption outside a debug source set" scripts/ci/vault-entry-exemptions.txt "$callers" "$work/tree"
+vault_tree 'app/src/debug/java/B.kt # the App Password check'
+vault_source app/src/debug/java/B.kt 'object AppPassword { fun check(holder: Holder) = holder.vault.verify(holder.password) }'
+vault_source app/src/debug/AndroidManifest.xml '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application><activity android:name=".Entry" android:exported="true"/></application></manifest>'
+vault_source app/src/debug/java/A.kt 'class Entry : Activity() { fun onCreate(holder: Holder) = AppPassword.check(holder) }'
+printf '%s\n' 'app/src/debug/java/A.kt # debug only' >"$work/tree/scripts/ci/vault-entry-exemptions.txt"
+expect_pass "a reviewed exemption in a debug source set" "$callers" "$work/tree"
 expect_pass "the repository sources" "$callers"
 
 # --- check-unlock-stretch.sh: small vaults and variants of the real file, each with its verdict (FS-655).
@@ -991,7 +1075,7 @@ stretch_base() {
         '        return Checked.Refused' \
         '    }' \
         '    private fun checkFailureStateLocked(): FailureCheck =' \
-        '        FailureCheck.Counted(FailureChecked.of(header))' \
+        '        FailureCheck.Counted(FailureChecked.count(header))' \
         '    private fun unlockSoftKey(token: FailureChecked, password: CharArray): ByteArray =' \
         '        deriveSoftKey(password, token.header.salt, token.header.kdf)' \
         '    private fun unlockSoftKey(refused: FailureCheck.Refused): ByteArray =' \
@@ -1002,9 +1086,10 @@ stretch_base() {
         '        deriveSoftKey(password, salt, kdf)' \
         '        return Checked.Erased' \
         '    }' \
+        '    private fun unlockWithVaultKey(vaultKey: ByteArray, side: Int): OpenGate = OpenGate.KeyOnly(vaultKey, side)' \
         '    private class FailureChecked private constructor(val header: VaultHeader) {' \
         '        companion object {' \
-        '            fun of(header: VaultHeader): FailureChecked = FailureChecked(header)' \
+        '            fun count(header: VaultHeader): FailureChecked = FailureChecked(header)' \
         '        }' \
         '    }' \
         "$2" \
@@ -1048,8 +1133,8 @@ stretch_case "a non-unlock function reached from the unlock path" "rekeyLocked i
     '        rekeyLocked(password)' '    private fun rekeyLocked(password: CharArray): Checked = Checked.Erased' ''
 stretch_case "a second FailureChecked construction" "FailureChecked( is called 2 time" \
     '' '    private fun other(): FailureChecked = FailureChecked(header)' ''
-stretch_case "FailureChecked.of called outside checkFailureStateLocked" "FailureChecked.of( must be called exactly once" \
-    '' '    private fun other2(): FailureChecked = FailureChecked.of(header)' ''
+stretch_case "FailureChecked.count called outside checkFailureStateLocked" "FailureChecked.count( must be called exactly once" \
+    '' '    private fun other2(): FailureChecked = FailureChecked.count(header)' ''
 stretch_base '' '' '' | sed 's/ private constructor(/(/' >"$work/Vault.kt"
 expect_error_naming "a FailureChecked constructor that is not private" "constructor of FailureChecked must be private" "$stretch_guard" "$work/Vault.kt"
 stretch_base '' '' '' | grep -v 'unlockSoftKey(token, password)' >"$work/Vault.kt"
@@ -1062,24 +1147,22 @@ stretch_base '        // deriveSoftKey(password, salt, kdf) is reached only thro
 expect_pass "a comment that names a stretch" "$stretch_guard" "$work/Vault.kt"
 stretch_base '        val note = "deriveSoftKey and rekeyLocked are named here as plain text"' '' '' >"$work/Vault.kt"
 expect_pass "plain string text that names a stretch" "$stretch_guard" "$work/Vault.kt"
-# Rule (e): a function that takes a password reaches checkPasswordLocked before it opens a session, or is on the non-unlock list.
-stretch_case "a password function that opens a session without the check" \
-    "openFast takes a password and does not reach checkPasswordLocked" \
-    '' '    fun openFast(password: CharArray): Checked = openSessionLocked(password)' ''
-stretch_case "a password function that opens a session before the check" \
-    "lateOpen opens a session before checkPasswordLocked is reached" \
-    '' '    fun lateOpen(password: CharArray): Checked {
-        openSessionLocked(password)
-        return checkPasswordLocked(password)
-    }' ''
-stretch_base '' '    fun viaHelper(password: CharArray): Checked = checkedHelper(password)
-    private fun checkedHelper(password: CharArray): Checked = checkPasswordLocked(password)' '' >"$work/Vault.kt"
-expect_pass "a password function that reaches the check through a helper" "$stretch_guard" "$work/Vault.kt"
-stretch_base '' '    fun create(password: CharArray): Checked = createLocked(password)' '' >"$work/Vault.kt"
-expect_pass "a creation function on the non-unlock list that takes a password and opens nothing" "$stretch_guard" "$work/Vault.kt"
+# Rule (e): OpenGate.KeyOnly is constructed exactly once, inside unlockWithVaultKey.
+stretch_base '' '' '' | sed 's/unlockWithVaultKey/unlockOther/' >"$work/Vault.kt"
+expect_error_naming "a KeyOnly built outside unlockWithVaultKey" "OpenGate.KeyOnly( is constructed outside unlockWithVaultKey" \
+    "$stretch_guard" "$work/Vault.kt"
+stretch_case "a second KeyOnly construction" "OpenGate.KeyOnly( is constructed 2 time" \
+    '' '    private fun other(vaultKey: ByteArray, side: Int): OpenGate = OpenGate.KeyOnly(vaultKey, side)' ''
+stretch_case "a KeyOnly constructor reference passed as a value outside unlockWithVaultKey" "KeyOnly is referenced as a constructor" \
+    '' '    private fun viaValue(k: ByteArray): OpenGate = pass(::KeyOnly, k)' ''
+stretch_base '' '' '' | sed 's/OpenGate\.KeyOnly(vaultKey, side)$/OpenGate.KeyOnly(vaultKey, side) ?: OpenGate::KeyOnly/' >"$work/Vault.kt"
+expect_error_naming "a KeyOnly constructor reference inside unlockWithVaultKey" "KeyOnly is referenced as a constructor" \
+    "$stretch_guard" "$work/Vault.kt"
+stretch_case "a KeyOnly named in a string template" "KeyOnly is named in a string template" \
+    '' '    private fun describeGate(k: ByteArray, s: Int): String = "${OpenGate.KeyOnly(k, s)}"' ''
 
 # The real vault, and variants of it. Each variant injects one bypass the guard must reject; the anchors must each occur once.
-python3 -I - "$root/shared/src/main/java/app/lensly/core/vault/Vault.kt" "$work/mutants" <<'PY'
+python3 -I - "$root/vault/src/main/java/app/lensly/core/vault/Vault.kt" "$work/mutants" <<'PY'
 import pathlib
 import sys
 
@@ -1107,12 +1190,6 @@ def add_helper(text, src):
     return text.replace(HELPER_MARK, src + "\n" + HELPER_MARK, 1)
 
 
-def add_member(text, src):
-    member_mark = "    fun exists(): Boolean = layout.exists()\n"
-    once(text, member_mark)
-    return text.replace(member_mark, member_mark + src + "\n", 1)
-
-
 mutants = {
     "v1_this_prefix": add_helper(add_call(base, "        val leak = this.leakHelper(password)"),
                                  "    private fun leakHelper(password: CharArray): ByteArray = " + STRETCH),
@@ -1133,15 +1210,6 @@ mutants = {
                                  "    private fun leakBare(password: CharArray): ByteArray = " + STRETCH),
     "accept_comment": add_call(base, "        // " + STRETCH + " is what the unlock path reaches, through unlockSoftKey only"),
     "accept_plain_string": add_call(base, '        val note = "deriveSoftKey and rekeyLocked are named here as plain text"'),
-    "p3_unlock_fast": add_member(base, "    suspend fun unlockFast(password: CharArray): UnlockResult =\n"
-                                       "        UnlockResult.Unlocked(openSessionLocked(vaultKeyOf(password), 0, finishPromotion = false))"),
-    "p4_unlock_late": add_member(base, "    suspend fun unlockLate(password: CharArray): UnlockResult {\n"
-                                       "        val session = openSessionLocked(vaultKeyOf(password), 0, finishPromotion = false)\n"
-                                       "        checkPasswordLocked(password, promote = false)\n"
-                                       "        return UnlockResult.Unlocked(session)\n"
-                                       "    }"),
-    "accept_unlock_checked": add_member(base, "    suspend fun unlockChecked(password: CharArray): Checked =\n"
-                                             "        checkPasswordLocked(password, promote = false)"),
 }
 for name, text in mutants.items():
     (out / (name + ".kt")).write_text(text, encoding="utf-8")
@@ -1164,11 +1232,6 @@ expect_error_naming "the real vault with a bare helper that stretches" "named in
     "$stretch_guard" "$work/mutants/p2_bare_helper.kt"
 expect_pass "the real vault with a comment that names the stretch" "$stretch_guard" "$work/mutants/accept_comment.kt"
 expect_pass "the real vault with plain string text that names the stretch" "$stretch_guard" "$work/mutants/accept_plain_string.kt"
-expect_error_naming "the real vault with a public unlock that opens a session without checkPasswordLocked" \
-    "unlockFast takes a password and does not reach checkPasswordLocked" "$stretch_guard" "$work/mutants/p3_unlock_fast.kt"
-expect_error_naming "the real vault with a public unlock that opens a session before checkPasswordLocked" \
-    "unlockLate opens a session before checkPasswordLocked is reached" "$stretch_guard" "$work/mutants/p4_unlock_late.kt"
-expect_pass "the real vault with a public unlock that checks the password first" "$stretch_guard" "$work/mutants/accept_unlock_checked.kt"
 expect_pass "the repository vault" "$stretch_guard"
 # --- check-key-access-callers.sh: each case is a fresh fixture tree with its own allowlist (FS-657, properties 3 and 4).
 key_callers=$root/scripts/ci/check-key-access-callers.sh
@@ -1223,11 +1286,16 @@ key_fail "a Java interface extending KeyAccess" app/src/main/java/app/lensly/app
 # keyaccess-return: a function or a Java method returning KeyAccess.
 key_fail "a fully qualified KeyAccess return type" app/src/main/java/app/lensly/app/R.kt 'fun keys(): app.airvault.core.signer.KeyAccess = unscoped'
 key_fail "a Java method returning KeyAccess" app/src/main/java/app/lensly/app/M.java 'class B { KeyAccess keys() { return store.keys(); } }'
+key_fail "a KeyAccess return after a type parameter whose bound holds parentheses" app/src/main/java/app/lensly/app/G1.kt 'fun <T : () -> Unit> keys(): KeyAccess = unscoped()'
+key_fail "a KeyAccess return after a type parameter with nested angle brackets" app/src/main/java/app/lensly/app/G2.kt 'fun <T : Comparable<T>> keys(x: T = y): KeyAccess = unscoped()'
+key_fail "a KeyAccess return from an extension with a type parameter" app/src/main/java/app/lensly/app/G3.kt 'fun <T> String.keys(): KeyAccess = unscoped()'
+key_pass "a generic function returning another type" app/src/main/java/app/lensly/app/G4.kt 'fun <T : () -> Unit> keys(): Store<T> = store()'
 # alias: import aliases and typealiases of KeyAccess types everywhere, and of signing types under chains/.
 key_fail "an alias of KeyAccess used as a supertype" app/src/main/java/app/lensly/app/A2.kt $'import app.airvault.core.signer.KeyAccess as KA\nabstract class Evil : KA'
 key_fail "a typealias of KeyAccess" app/src/main/java/app/lensly/app/A3.kt 'typealias KA = KeyAccess'
 key_fail "an alias of WalletKeyAccess used as a constructor" app/src/main/java/app/lensly/app/A4.kt $'import app.lensly.core.wallet.WalletKeyAccess as W\nfun e6(s: ByteArray) = W(s)'
 key_fail "an alias of web3j Sign under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/A5.kt $'import org.web3j.crypto.Sign as SIG\nfun a5(h: ByteArray, p: Any) = SIG.signMessage(h, p, false)'
+key_fail "a typealias of a signing type under abi (#2138)" abi/src/main/kotlin/app/lensly/abi/A8.kt 'typealias AbiCreds = Credentials'
 key_fail "an alias of Secp256k1 under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/A6.kt $'import app.lensly.core.evm.Secp256k1 as S\nfun e1(h: ByteArray, k: ByteArray) = S.sign(h, k)'
 key_fail "an alias of bitcoin-kmp Crypto under chains" chains/bitcoin/signer/src/main/kotlin/app/lensly/core/btc/A7.kt $'import fr.acinq.bitcoin.Crypto as C\nfun a7(d: ByteArray, k: Any) = C.signSchnorr(d, k, null, null)'
 # chain-primitive: signing primitives and signing members under chains/.
@@ -1291,6 +1359,35 @@ key_tree 'app/src/main/java/app/lensly/app/A.kt'
 key_source app/src/main/java/app/lensly/app/A.kt 'fun a(keys: KeyAccess, p: Path) = keys.withPrivateKey(c, p) { it }'
 expect_error_naming "an entry with no reason" scripts/ci/key-access-callers.txt "$key_callers" "$work/tree"
 expect_pass "the repository sources" "$key_callers"
+# --- check-key-access-callers.sh (#2001, #2004): signing types in every form under chains/, string literal contents, return types.
+key_fail "fr.acinq PrivateKey as a fully qualified name under chains" chains/bitcoin/signer/src/main/kotlin/app/lensly/core/btc/K1.kt 'fun k1(d: ByteArray) = fr.acinq.bitcoin.PrivateKey(d).value'
+key_fail "fr.acinq PrivateKey as an explicit import under chains" chains/bitcoin/signer/src/main/kotlin/app/lensly/core/btc/K2.kt $'import fr.acinq.bitcoin.PrivateKey\nfun k2(d: ByteArray) = PrivateKey(d).value'
+key_fail "fr.acinq PrivateKey through a wildcard import under chains" chains/bitcoin/signer/src/main/kotlin/app/lensly/core/btc/K3.kt $'import fr.acinq.bitcoin.*\nfun k3(d: ByteArray) = PrivateKey(d).value'
+key_fail "fr.acinq PrivateKey as an alias under chains" chains/bitcoin/signer/src/main/kotlin/app/lensly/core/btc/K4.kt $'import fr.acinq.bitcoin.PrivateKey as PK\nfun k4(d: ByteArray) = PK(d).value'
+key_fail "java.security Signature as a fully qualified name under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/K5.kt 'fun k5(d: ByteArray) = java.security.Signature.getInstance("SHA256withECDSA")'
+key_fail "java.security Signature as an explicit import under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/K6.kt $'import java.security.Signature\nfun k6() = Signature.getInstance("SHA256withECDSA")'
+key_fail "java.security Signature through a wildcard import under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/K7.kt $'import java.security.*\nfun k7() = Signature.getInstance("SHA256withECDSA")'
+key_fail "java.security Signature as an alias under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/K8.kt $'import java.security.Signature as JS\nfun k8() = JS.getInstance("SHA256withECDSA")'
+key_fail "KeyPairGenerator as a fully qualified name under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/K9.kt 'fun k9() = java.security.KeyPairGenerator.getInstance("EC")'
+key_fail "KeyPairGenerator as an explicit import under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/K10.kt $'import java.security.KeyPairGenerator\nfun k10() = KeyPairGenerator.getInstance("EC")'
+key_fail "KeyPairGenerator through a wildcard import under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/K11.kt $'import java.security.*\nfun k11() = KeyPairGenerator.getInstance("EC")'
+key_fail "KeyPairGenerator as an alias under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/K12.kt $'import java.security.KeyPairGenerator as KPG\nfun k12() = KPG.getInstance("EC")'
+key_rule chain-key-type chains/evm/signer/src/main/kotlin/app/lensly/core/evm/K13.kt 'fun k13(d: ByteArray) = PrivateKey(d)'
+key_fail "a wildcard java.security import under chains with no key type used" chains/solana/signer/src/main/kotlin/app/lensly/core/sol/K14.kt $'import java.security.*\nfun k14() = 1'
+key_fail "a wildcard javax.crypto import under chains" chains/solana/signer/src/main/kotlin/app/lensly/core/sol/K15.kt $'import javax.crypto.*\nfun k15() = 1'
+key_pass "MessageDigest imported under chains" chains/solana/common/src/main/kotlin/app/lensly/core/sol/Digest.kt $'import java.security.MessageDigest\nfun digest(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b)'
+key_pass "a string literal naming Signature under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/Ui.kt 'val title = "Signature Deadline"'
+key_pass "a raw string literal naming Signature under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/Ui2.kt 'val raw = """Signature for Chain"""'
+key_fail "a Signature call in a string template under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/Ui3.kt 'val t = "${Signature.getInstance("EC")}"'
+key_fail "a Signature call in a raw string template under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/Ui4.kt 'val t = """${Signature.getInstance("EC")}"""'
+key_fail "a double quote char literal does not hide the code after it under chains" chains/evm/signer/src/main/kotlin/app/lensly/core/evm/Ui5.kt $'val q = \'"\'\nfun c5(d: ByteArray) = Signature.getInstance("EC")'
+key_fail "a default value in a Kotlin parameter list returning KeyAccess" app/src/main/java/app/lensly/app/D1.kt 'fun keys(x: Int = 0): KeyAccess = unscoped()'
+key_fail "a wrapped default value returning KeyAccess" app/src/main/java/app/lensly/app/D2.kt $'fun keys(\n    id: String = "a",\n): KeyAccess = unscoped()'
+key_fail "a wrapped signature returning KeyAccess" app/src/main/java/app/lensly/app/W1.kt $'fun keys(\n): KeyAccess = unscoped()'
+key_pass "a default value returning a plain type" app/src/main/java/app/lensly/app/D3.kt 'fun plain(x: Int = 0): Int = x'
+key_pass "a Signature type outside chains" app/src/main/java/app/lensly/app/Sig.kt 'data class Signature(val r: ByteArray, val s: ByteArray)'
+key_fail "a KeyPairGenerator call under abi (#2003)" abi/src/main/kotlin/app/lensly/abi/K16.kt 'fun k16() = java.security.KeyPairGenerator.getInstance("EC")'
+key_fail "a Class.forName of a vault class in a shipped Kotlin file (#2002)" app/src/main/java/app/lensly/app/R1.kt 'fun r() = Class.forName("app.lensly.core.vault.Vault")'
 
 # --- check-chains-dependencies.sh: fixture trees with a build file per module and their own allowlist (FS-657, property 3).
 deps_check=$root/scripts/ci/check-chains-dependencies.sh
@@ -1362,6 +1459,30 @@ deps_build app/build.gradle.kts 'dependencies {
     androidTestImplementation(testFixtures(project(":shared")))
 }'
 expect_pass "testFixtures on testImplementation and androidTestImplementation" "$deps_check" "$work/tree"
+# testFixtures on every non-test configuration, variant-prefixed ones included (#2005).
+deps_tree ''
+deps_build app/build.gradle.kts 'dependencies {
+    releaseImplementation(testFixtures(project(":chains:evm:signer")))
+}'
+expect_error_naming "testFixtures on releaseImplementation" app/build.gradle.kts "$deps_check" "$work/tree"
+deps_tree ''
+deps_build app/build.gradle.kts 'dependencies {
+    debugImplementation(testFixtures(project(":chains:evm:signer")))
+}'
+expect_error_naming "testFixtures on debugImplementation" app/build.gradle.kts "$deps_check" "$work/tree"
+deps_tree ''
+deps_build app/build.gradle.kts 'dependencies {
+    stagingRuntimeOnly(testFixtures(project(":chains:evm:signer")))
+    debugApi(testFixtures(project(":chains:evm:signer")))
+    kapt(testFixtures(project(":chains:evm:signer")))
+}'
+expect_error_naming "testFixtures on stagingRuntimeOnly" app/build.gradle.kts "$deps_check" "$work/tree"
+deps_tree ''
+deps_build app/build.gradle.kts 'dependencies {
+    testFixturesApi(testFixtures(project(":chains:evm:signer")))
+    androidTestImplementation(testFixtures(project(":chains:evm:signer")))
+}'
+expect_pass "testFixtures on testFixturesApi and androidTestImplementation" "$deps_check" "$work/tree"
 deps_tree 'chains/evm/signer :core:model # the domain types'
 deps_chain 'dependencies {
     api(project(":core:model"))

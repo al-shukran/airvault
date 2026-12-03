@@ -9,6 +9,7 @@ import app.lensly.core.wallet.toHex
 import java.math.BigInteger
 import kotlin.random.Random
 import kotlin.test.assertEquals import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -50,7 +51,7 @@ private val MULTICALL_PARAMS = listOf(WhitelistParam("data", "bytes[]"))
 private val DEADLINE_PARAMS = listOf(WhitelistParam("deadline", "uint256"), WhitelistParam("data", "bytes[]"))
 
 /** The steps of the real [calldata] sent to the SwapRouter02 by [from], decoded with [params] as the sandbox decodes an approved call. */
-private fun stepsOf(calldata: String, selector: String, signature: String, params: List<WhitelistParam>, from: String): CallSteps? {
+private fun stepsOf(calldata: String, selector: String, signature: String, params: List<WhitelistParam>, from: String): ShownSteps? {
     val decoded = (AbiDecoder.decode(Numeric.hexStringToByteArray(calldata), params) as CallDecode.Ok).params
     return CallSteps.describe(STEP_REGISTRY, 1, SWAP_ROUTER, selector, signature, from, BigInteger.ZERO, decoded)
 }
@@ -105,7 +106,7 @@ class SwapRouterStepsTest {
             ),
         )
 
-        assertEquals(listOf("Swap exactly 93.6 USDT for ≥ 93.056291 USDC via Uniswap v3 (0.01%)"), steps.lines)
+        assertEquals(listOf("Swap up to 93.6 USDT for ≥ 93.056291 USDC via Uniswap v3 (0.01%)"), steps.lines)
         assertEquals(emptyList(), steps.warnings)
     }
 
@@ -123,8 +124,42 @@ class SwapRouterStepsTest {
         )
 
         assertEquals(
-            listOf("Swap up to 6.513472 USDT for exactly 40000000000 base units of 0x972a 7A92 … 648f 2F68 via Uniswap v3 (0.3%)"),
+            listOf("Swap up to 6.513472 USDT for exactly 40000000000 base units of 0x972a 7A92 D927 96a9 8801 A881 8bcF 91f1 648f 2F68 via Uniswap v3 (0.3%)"),
             steps.lines,
+        )
+    }
+
+    /**
+     * #2375: the pool stops at the router's price limit, which is the widest, so it may take less than an exact input. An exact input says
+     * "up to" its amount, the whole balance the router holds included, and an exact output says "exactly" what it buys, because the router
+     * reverts unless it buys all of it.
+     */
+    @Test
+    fun anExactInputSaysUpToItsAmountAndAnExactOutputSaysExactly() {
+        fun line(selector: String, signature: String, amount: BigInteger, limit: BigInteger): String = assertNotNull(
+            CallSteps.describe(
+                STEP_REGISTRY,
+                1,
+                SWAP_ROUTER,
+                selector,
+                signature,
+                SENDER_EXACT_INPUT_SINGLE,
+                BigInteger.ZERO,
+                singlePoolArgs(USDT, USDC, BigInteger.valueOf(100), FLAG_SIGNER, amount, limit, BigInteger.ZERO),
+            ),
+        ).lines.single()
+
+        assertEquals(
+            "Swap up to 93.6 USDT for ≥ 93.056291 USDC via Uniswap v3 (0.01%)",
+            line(EXACT_INPUT_SINGLE, EXACT_INPUT_SINGLE_SIG, BigInteger.valueOf(93_600_000), BigInteger.valueOf(93_056_291)),
+        )
+        assertEquals(
+            "Swap up to all USDT the router holds for ≥ 93.056291 USDC via Uniswap v3 (0.01%)",
+            line(EXACT_INPUT_SINGLE, EXACT_INPUT_SINGLE_SIG, BigInteger.ZERO, BigInteger.valueOf(93_056_291)),
+        )
+        assertEquals(
+            "Swap up to 93.6 USDT for exactly 93.056291 USDC via Uniswap v3 (0.01%)",
+            line(EXACT_OUTPUT_SINGLE, EXACT_OUTPUT_SINGLE_SIG, BigInteger.valueOf(93_056_291), BigInteger.valueOf(93_600_000)),
         )
     }
 
@@ -137,8 +172,8 @@ class SwapRouterStepsTest {
 
         assertEquals(
             listOf(
-                "Swap exactly 50 USDT for ≥ 1356863935555867246592 base units of 0x8CD4 1041 … BE8a ae7E via Uniswap v3: " +
-                    "USDT → WETH (0.01%), WETH → 0x8CD4 1041 … BE8a ae7E (1%)",
+                "Swap up to 50 USDT for ≥ 1356863935555867246592 base units of 0x8CD4 1041 5058 85EF 0aD3 8581 81D6 6f17 BE8a ae7E via Uniswap v3: " +
+                    "USDT → WETH (0.01%), WETH → 0x8CD4 1041 5058 85EF 0aD3 8581 81D6 6f17 BE8a ae7E (1%)",
             ),
             steps.lines,
         )
@@ -154,11 +189,57 @@ class SwapRouterStepsTest {
 
         assertEquals(
             listOf(
-                "Swap up to 2919943589650316656640 base units of 0x8CD4 1041 … BE8a ae7E for exactly 100 USDT via Uniswap v3: " +
-                    "0x8CD4 1041 … BE8a ae7E → WETH (1%), WETH → USDT (0.01%)",
+                "Swap up to 2919943589650316656640 base units of 0x8CD4 1041 5058 85EF 0aD3 8581 81D6 6f17 BE8a ae7E for exactly 100 USDT via Uniswap v3: " +
+                    "0x8CD4 1041 5058 85EF 0aD3 8581 81D6 6f17 BE8a ae7E → WETH (1%), WETH → USDT (0.01%)",
             ),
             steps.lines,
         )
+    }
+
+    @Test
+    fun anExactInputAcrossTwoPoolsMayLeaveItsMiddleTokenInTheRouterThatThePoolMayNotTake() {
+        // The middle token, WETH, is the first pool's output and the second pool's input: the router keeps it, and the second pool may take
+        // less of it (#2405). The output goes to the signer, so nothing is surely left.
+        val twoPools = assertNotNull(stepsOf(StepVectors.SWAP_ROUTER_EXACT_INPUT, EXACT_INPUT, EXACT_INPUT_SIG, PATH_PARAMS, SENDER_TWO_POOLS))
+        assertTrue(twoPools.mayStayInRouter)
+        assertFalse(twoPools.leavesInRouter)
+        // One pool has no middle token, and an exact output pays pool to pool, so neither is changed.
+        val onePool = assertNotNull(
+            stepsOf(StepVectors.SWAP_ROUTER_EXACT_INPUT_SINGLE, EXACT_INPUT_SINGLE, EXACT_INPUT_SINGLE_SIG, SINGLE_PARAMS, SENDER_EXACT_INPUT_SINGLE),
+        )
+        assertFalse(onePool.mayStayInRouter)
+        assertFalse(onePool.leavesInRouter)
+        val exactOut = assertNotNull(stepsOf(StepVectors.SWAP_ROUTER_EXACT_OUTPUT, EXACT_OUTPUT, EXACT_OUTPUT_SIG, PATH_PARAMS, SENDER_TWO_POOLS))
+        assertFalse(exactOut.mayStayInRouter)
+        assertFalse(exactOut.leavesInRouter)
+    }
+
+    @Test
+    fun aWethMiddleTokenMayStayWithNoEthButIsASureLeftoverWhenTheRouterHoldsEth() {
+        val dai = "0x6b175474e89094c44da98b954eedeac495271d0f"
+        val viaWeth = exactInputItem(BigInteger.valueOf(93_600_000), USDC, WETH, dai)
+
+        // With no ETH in the router, the first pool pays its WETH to the router and the second pool takes up to all of it, so part may stay (#2405).
+        multicallWith(BigInteger.ZERO, viaWeth).let {
+            assertTrue(it.mayStayInRouter)
+            assertFalse(it.leavesInRouter)
+        }
+        // With ETH held, WRAP_ETH strands the WETH for this hop, so the WETH is a sure leftover (DANGER), not a caution (#2405).
+        multicallWith(oneEth, viaWeth, refundEth).let {
+            assertTrue(it.leavesInRouter)
+            assertFalse(it.mayStayInRouter)
+        }
+    }
+
+    @Test
+    fun aTokenKeptInTheRouterIsStillASureLeftoverAfterASwapThatPassesItBetweenTwoPools() {
+        val dai = "0x6b175474e89094c44da98b954eedeac495271d0f"
+
+        // The first call keeps its USDC in the router. The second pool of the second call takes at most the USDC the first pool paid out.
+        multicallOf(swapItem(FLAG_ROUTER), exactInputItem(oneEth, dai, USDC, WETH)).let {
+            assertTrue(it.leavesInRouter)
+            assertFalse(it.mayStayInRouter)
+        }
     }
 
     @Test
@@ -170,7 +251,7 @@ class SwapRouterStepsTest {
 
         assertEquals(
             listOf(
-                "Swap exactly 421723804899518709760 base units of 0xE7E7 E741 … 5aC1 E7E7 for ≥ 0 WETH via Uniswap v3 (1%), kept in the router",
+                "Swap up to 421723804899518709760 base units of 0xE7E7 E741 C23a 4767 831A 56A8 C99F 522c 5aC1 E7E7 for ≥ 0 WETH via Uniswap v3 (1%), kept in the router",
                 "Unwrap all WETH the router holds → ETH for you",
             ),
             steps.lines,
@@ -216,6 +297,19 @@ class SwapRouterStepsTest {
 
         assertTrue(steps.lines.single().startsWith("Unknown router call 0x472b43f3: raw input 0x472b43f3"), steps.lines.single())
         assertEquals(listOf("Lensly cannot read router call 0x472b43f3 in this multicall. Its raw input is under Details."), steps.warnings)
+    }
+
+    @Test
+    fun everyValueTheDeadlineMulticallLeavesUnshownHasOneCautionRow() {
+        // The deadline is the value the steps leave unshown: one row, and the ledger counts exactly that one exemption.
+        val ledger = StepLedger()
+        val params = (AbiDecoder.decode(Numeric.hexStringToByteArray(StepVectors.SWAP_ROUTER_DEADLINE_MULTICALL_REFUND), DEADLINE_PARAMS) as CallDecode.Ok).params
+        val call = StepCall(STEP_REGISTRY, assertNotNull(STEP_REGISTRY.network(1)), SWAP_ROUTER, SENDER_REFUND, BigInteger.ZERO, params, ledger = ledger)
+
+        assertNotNull(SwapRouterSteps.describe(call, MULTICALL_DEADLINE, MULTICALL_DEADLINE_SIG))
+
+        assertEquals(1, ledger.exemptCount())
+        assertEquals(listOf("Router deadline not shown. The router checks it before it runs the calls."), ledger.unshownRows())
     }
 
     @Test
@@ -276,7 +370,7 @@ class SwapRouterStepsTest {
     @Test
     fun theRecipientFlagsNameTheSignerAndTheRouter() {
         // V3SwapRouter.sol reads address(1) as the signer and address(2) as the router, so the steps name them that way.
-        fun steps(recipient: String): CallSteps? = CallSteps.describe(
+        fun steps(recipient: String): ShownSteps? = CallSteps.describe(
             STEP_REGISTRY,
             1,
             SWAP_ROUTER,
@@ -296,11 +390,11 @@ class SwapRouterStepsTest {
         )
 
         assertEquals(
-            listOf("Swap exactly 93.6 USDT for ≥ 93.056291 USDC via Uniswap v3 (0.01%)"),
+            listOf("Swap up to 93.6 USDT for ≥ 93.056291 USDC via Uniswap v3 (0.01%)"),
             assertNotNull(steps(FLAG_SIGNER)).lines,
         )
         assertEquals(
-            listOf("Swap exactly 93.6 USDT for ≥ 93.056291 USDC via Uniswap v3 (0.01%), kept in the router"),
+            listOf("Swap up to 93.6 USDT for ≥ 93.056291 USDC via Uniswap v3 (0.01%), kept in the router"),
             assertNotNull(steps(FLAG_ROUTER)).lines,
         )
     }
@@ -310,7 +404,7 @@ class SwapRouterStepsTest {
         // A lookalike of the signer: the same first and last four hex characters.
         val lookalike = "0x7546" + "00000000000000000000000000000000" + "0ecf"
         val multicall3 = "0xca11bde05977b3631167028862be2a173976ca11"
-        fun steps(recipient: String, caller: String = SENDER_EXACT_INPUT_SINGLE): CallSteps = assertNotNull(
+        fun steps(recipient: String, caller: String = SENDER_EXACT_INPUT_SINGLE): ShownSteps = assertNotNull(
             CallSteps.describe(
                 STEP_REGISTRY,
                 1,
@@ -328,7 +422,7 @@ class SwapRouterStepsTest {
         assertEquals(listOf("This pays the swap output to ${shortAddress(lookalike)}, not you"), other.warnings)
         assertAddressesInGroupsOfFour(other)
         assertEquals(listOf(lookalike), other.addresses)
-        assertTrue(other.lines.single().endsWith(", sent to ${shortAddress(lookalike)}"), other.lines.single())
+        assertTrue(other.lines.single().endsWith(", sent to ${fullAddress(lookalike)}"), other.lines.single())
         listOf(SENDER_EXACT_INPUT_SINGLE, FLAG_SIGNER, FLAG_ROUTER).forEach { own ->
             assertEquals(emptyList(), steps(own).warnings, own)
             assertEquals(emptyList(), steps(own).addresses, own)
@@ -414,12 +508,14 @@ class SwapRouterStepsTest {
             )
             val call = StepCall(STEP_REGISTRY, network, SWAP_ROUTER, SENDER_EXACT_INPUT_SINGLE, BigInteger.ZERO, args)
 
-            val steps = assertNotNull(
-                if (exactIn) {
-                    SwapRouterSteps.describe(call, EXACT_INPUT_SINGLE, EXACT_INPUT_SINGLE_SIG)
-                } else {
-                    SwapRouterSteps.describe(call, EXACT_OUTPUT_SINGLE, EXACT_OUTPUT_SINGLE_SIG)
-                },
+            val steps = CallSteps(
+                assertNotNull(
+                    if (exactIn) {
+                        SwapRouterSteps.describe(call, EXACT_INPUT_SINGLE, EXACT_INPUT_SINGLE_SIG)
+                    } else {
+                        SwapRouterSteps.describe(call, EXACT_OUTPUT_SINGLE, EXACT_OUTPUT_SINGLE_SIG)
+                    },
+                ),
             )
             assertTrue(steps.lines.isNotEmpty() || steps.warnings.isNotEmpty())
         }
@@ -441,7 +537,7 @@ class SwapRouterStepsTest {
             val args = listOf(DecodedParam(MULTICALL_PARAMS[0], AbiValue.Items(items)))
             val call = StepCall(STEP_REGISTRY, network, SWAP_ROUTER, SENDER_EXACT_INPUT_SINGLE, BigInteger.ZERO, args)
 
-            val steps = assertNotNull(SwapRouterSteps.describe(call, MULTICALL, MULTICALL_SIG))
+            val steps = CallSteps(assertNotNull(SwapRouterSteps.describe(call, MULTICALL, MULTICALL_SIG)))
             assertTrue(steps.lines.isNotEmpty() || steps.warnings.isNotEmpty())
         }
     }
@@ -466,10 +562,10 @@ class SwapRouterStepsTest {
         item("0xdf2ab5bb", abiAddressWord(token), abiWord(BigInteger.ZERO), abiAddressWord(recipient))
 
     /** The steps of a multicall of [items], sent by the signer. */
-    private fun multicallOf(vararg items: ByteArray): CallSteps = multicallWith(BigInteger.ZERO, *items)
+    private fun multicallOf(vararg items: ByteArray): ShownSteps = multicallWith(BigInteger.ZERO, *items)
 
     /** The steps of a multicall of [items], sent by the signer with [value] ETH. */
-    private fun multicallWith(value: BigInteger, vararg items: ByteArray): CallSteps = assertNotNull(
+    private fun multicallWith(value: BigInteger, vararg items: ByteArray): ShownSteps = assertNotNull(
         CallSteps.describe(
             STEP_REGISTRY,
             1,
@@ -528,7 +624,7 @@ class SwapRouterStepsTest {
     fun aSweepOfTheRouterToTheMessageSenderNamesThemAndTakesTheOutputOut() {
         val steps = multicallOf(swapItem(FLAG_ROUTER), item("0xe90a182f", abiAddressWord(USDC), abiWord(BigInteger.ZERO)))
 
-        assertEquals("Sweep all USDC held by the router to you", steps.lines.last())
+        assertEquals("Sweep all USDC held by the router to you, the sender", steps.lines.last())
         assertFalse(steps.leavesInRouter)
         assertEquals(emptyList(), steps.warnings)
         val other = multicallOf(sweepItem(USDC, "0x7546" + "00000000000000000000000000000000" + "0ecf"))
@@ -559,9 +655,10 @@ class SwapRouterStepsTest {
     )
 
     /** A swap of USDT into [token] that keeps the output in the router. */
+    /** A swap of USDT, or of USDC into USDT, as no pool swaps a token for itself (#2478), that leaves its output in the router. */
     private fun swapInto(token: String): ByteArray = item(
         EXACT_INPUT_SINGLE,
-        abiAddressWord(USDT),
+        abiAddressWord(if (token == USDT) USDC else USDT),
         abiAddressWord(token),
         abiWord(BigInteger.valueOf(100)),
         abiAddressWord(FLAG_ROUTER),
@@ -584,13 +681,65 @@ class SwapRouterStepsTest {
             assertFalse(steps.leavesInRouter, call.signature)
             assertEquals(2, steps.lines.size, call.signature)
             if (call.signature.contains("WithFee")) {
-                assertTrue(steps.lines.last().contains("less a 0.5% fee for ${shortAddress(feeRecipient)}"), steps.lines.last())
+                assertTrue(steps.lines.last().contains("less a 0.5% fee for ${fullAddress(feeRecipient)}"), steps.lines.last())
                 assertEquals(listOf("This pays the fee to ${shortAddress(feeRecipient)}, not you"), steps.warnings, call.signature)
                 assertEquals(listOf(feeRecipient), steps.addresses, call.signature)
             } else {
                 assertEquals(emptyList(), steps.warnings, call.signature)
             }
         }
+    }
+
+    @Test
+    fun eachOfTwoCallsThatCanDoTheSameThingTellsItsLineApart() {
+        // Each pair names one effect two ways: a swap through one pool by its own call or by a path of that one pool, and a payout to the
+        // signer by a call that names no recipient (the sender) or by one that names the signer. The selector a line shows must tell which.
+        val zero = abiWord(BigInteger.ZERO)
+        val amount = BigInteger.valueOf(93_600_000)
+        fun single(selector: String) =
+            item(selector, abiAddressWord(USDT), abiAddressWord(USDC), abiWord(BigInteger.valueOf(500)), abiAddressWord(sender), abiWord(amount), zero, zero)
+        val pairs = listOf(
+            single(EXACT_INPUT_SINGLE) to exactInputItem(amount, USDT, USDC),
+            single(EXACT_OUTPUT_SINGLE) to exactOutputItem(amount, USDC, USDT),
+            item("0x49616997", zero) to item("0x49404b7c", zero, abiAddressWord(sender)),
+            item("0xd4ef38de", zero, fee50, abiAddressWord(feeRecipient)) to item("0x9b2c0a37", zero, abiAddressWord(sender), fee50, abiAddressWord(feeRecipient)),
+            item("0xe90a182f", abiAddressWord(USDC), zero) to item("0xdf2ab5bb", abiAddressWord(USDC), zero, abiAddressWord(sender)),
+            item("0x3068c554", abiAddressWord(USDC), zero, fee50, abiAddressWord(feeRecipient)) to
+                item("0xe0e189a0", abiAddressWord(USDC), zero, abiAddressWord(sender), fee50, abiAddressWord(feeRecipient)),
+        )
+        pairs.forEach { (first, second) ->
+            val one = multicallOf(first).lines.single()
+            val other = multicallOf(second).lines.single()
+            assertNotEquals(one, other)
+        }
+    }
+
+    @Test
+    fun aSweepWithANonZeroMinimumShowsIt() {
+        val minimum = abiWord(BigInteger.valueOf(93_056_291))
+
+        assertEquals(
+            "Sweep all USDC held by the router to you (at least 93.056291 USDC)",
+            multicallOf(swapInto(USDC), item("0xdf2ab5bb", abiAddressWord(USDC), minimum, abiAddressWord(sender))).lines.last(),
+        )
+        assertEquals(
+            "Sweep all USDC held by the router to you, the sender, less a 0.5% fee for ${fullAddress(feeRecipient)} (at least 93.056291 USDC)",
+            multicallOf(swapInto(USDC), item("0x3068c554", abiAddressWord(USDC), minimum, fee50, abiAddressWord(feeRecipient))).lines.last(),
+        )
+    }
+
+    @Test
+    fun anUnwrapWithANonZeroMinimumShowsIt() {
+        val minimum = abiWord(BigInteger.TEN.pow(17))
+
+        assertEquals(
+            "Unwrap all WETH the router holds → ETH for you (at least 0.1 WETH)",
+            multicallOf(swapInto(WETH), item("0x49404b7c", minimum, abiAddressWord(sender))).lines.last(),
+        )
+        assertEquals(
+            "Unwrap all WETH the router holds → ETH for you, the sender, less a 0.5% fee for ${fullAddress(feeRecipient)} (at least 0.1 WETH)",
+            multicallOf(swapInto(WETH), item("0xd4ef38de", minimum, fee50, abiAddressWord(feeRecipient))).lines.last(),
+        )
     }
 
     @Test
@@ -604,7 +753,7 @@ class SwapRouterStepsTest {
         val other = "0x" + "cd".repeat(20)
         val steps = multicallOf(swapInto(USDC), feeCalls[3].item(other))
 
-        assertTrue(steps.lines.last().startsWith("Sweep all USDC held by the router to ${shortAddress(other)}, less a 0.5% fee"), steps.lines.last())
+        assertTrue(steps.lines.last().startsWith("Sweep all USDC held by the router to ${fullAddress(other)}, less a 0.5% fee"), steps.lines.last())
         assertEquals(
             listOf("This sweeps the router's tokens to ${shortAddress(other)}, not you", "This pays the fee to ${shortAddress(feeRecipient)}, not you"),
             steps.warnings,
@@ -643,6 +792,8 @@ class SwapRouterStepsTest {
 
         assertTrue(steps.lines.last().startsWith("Unknown router call 0x12345678"), steps.lines.last())
         assertEquals(listOf("Lensly cannot read router call 0x12345678 in this multicall. Its raw input is under Details."), steps.warnings)
+        // The review gives the unread call its own check, which the owner ticks before signing (#2079).
+        assertEquals(listOf("router call 0x12345678"), steps.unreadCommands)
         assertTrue(steps.leavesInRouter)
     }
 
@@ -654,7 +805,31 @@ class SwapRouterStepsTest {
         assertFalse(multicallOf(swapItem(SWAP_ROUTER), sweepItem(USDC, SENDER_EXACT_INPUT_SINGLE)).leavesInRouter)
     }
 
+    @Test
+    fun anUnwrapToTheRouterItselfLeavesNoWethAndNoEth() {
+        // The router takes ETH only from WETH9 (PeripheryPayments.sol:14-16), so an unwrap of any WETH to itself reverts: a call that
+        // succeeds leaves neither the WETH nor ETH in the router (#2456). The deployed router answers an eth_call of
+        // multicall([wrapETH(1), unwrapWETH9(0, router)]) with "STE".
+        val unwrapWithFee = item(
+            "0x9b2c0a37",
+            abiWord(BigInteger.ZERO),
+            abiAddressWord(SWAP_ROUTER),
+            abiWord(BigInteger.ONE),
+            abiAddressWord(SENDER_EXACT_INPUT_SINGLE),
+        )
+        listOf(unwrapItem(SWAP_ROUTER), unwrapWithFee).forEach { unwrap ->
+            listOf(
+                multicallOf(swapInto(WETH), unwrap, sweepItem(WETH, SENDER_EXACT_INPUT_SINGLE)),
+                multicallOf(swapInto(WETH), unwrap),
+            ).forEach { steps ->
+                assertFalse(steps.leavesInRouter, steps.lines.toString())
+                assertFalse(steps.mayStayInRouter, steps.lines.toString())
+            }
+        }
+    }
+
     /** A swap of WETH to USDC through one pool, paid to the signer: an exact input or output of [amount] for [selector]. */
+    /** A WETH to USDC swap of [amount] through the 0.05% pool, paid to the signer; an exact output pays at most 0.4 WETH. */
     private fun wethSwapItem(selector: String, amount: BigInteger): ByteArray = item(
         selector,
         abiAddressWord(WETH),
@@ -662,7 +837,7 @@ class SwapRouterStepsTest {
         abiWord(BigInteger.valueOf(500)),
         abiAddressWord(FLAG_SIGNER),
         abiWord(amount),
-        abiWord(BigInteger.ZERO),
+        abiWord(if (selector == EXACT_OUTPUT_SINGLE) fourTenthsEth else BigInteger.ZERO),
         abiWord(BigInteger.ZERO),
     )
 
@@ -684,13 +859,35 @@ class SwapRouterStepsTest {
         // 1 ETH sent and 0.4 spent: 0.6 ETH stays in the router, and refundETH sends it back.
         assertTrue(multicallWith(oneEth, exactIn).leavesInRouter)
         assertFalse(multicallWith(oneEth, exactIn, refundEth).leavesInRouter)
-        // The ETH sent is the amount swapped: nothing stays. When it is less than the amount the router does not wrap it, so it stays.
+        // The ETH sent is the amount swapped: nothing surely stays, but the pool may take less, and pay() wraps only what it takes, so the
+        // rest may stay (#2375) until a refund. When it is less than the amount the router does not wrap it on a full fill, so it stays:
+        // a part fill may still take it, so this warning is deliberate (#2434).
         assertFalse(multicallWith(fourTenthsEth, exactIn).leavesInRouter)
-        assertTrue(multicallWith(fourTenthsEth.divide(BigInteger.TWO), exactIn).leavesInRouter)
+        assertTrue(multicallWith(fourTenthsEth, exactIn).mayStayInRouter)
+        assertFalse(multicallWith(fourTenthsEth, exactIn, refundEth).mayStayInRouter)
+        assertFalse(multicallWith(oneEth, exactIn).mayStayInRouter)
+        val half = fourTenthsEth.divide(BigInteger.TWO)
+        assertTrue(multicallWith(half, exactIn).leavesInRouter)
+        assertFalse(multicallWith(half, exactIn, refundEth).leavesInRouter)
+        // The same for a second swap of more than the first leaves on a full fill.
+        assertTrue(multicallWith(fourTenthsEth + half, exactIn, exactIn).leavesInRouter)
+        assertFalse(multicallWith(fourTenthsEth + half, exactIn, exactIn, refundEth).leavesInRouter)
         // An exact output spends some of the ETH, how much is not known, so only a refund takes the rest out.
         val exactOut = wethSwapItem(EXACT_OUTPUT_SINGLE, fourTenthsEth)
         assertTrue(multicallWith(oneEth, exactOut).leavesInRouter)
         assertFalse(multicallWith(oneEth, exactOut, refundEth).leavesInRouter)
+    }
+
+    @Test
+    fun aSwapPaidInWethSpendsItsAmountOfTheEthSentOnce() {
+        val exactIn = wethSwapItem(EXACT_INPUT_SINGLE, fourTenthsEth)
+        val twice = fourTenthsEth.multiply(BigInteger.TWO)
+
+        // 0.8 ETH sent and one swap of 0.4: the other 0.4 stays in the router, so a spend counted twice would hide it.
+        assertTrue(multicallWith(twice, exactIn).leavesInRouter)
+        // Two swaps of 0.4 spend all 0.8, but either pool may take less, so part may stay.
+        assertFalse(multicallWith(twice, exactIn, exactIn).leavesInRouter)
+        assertTrue(multicallWith(twice, exactIn, exactIn).mayStayInRouter)
     }
 
     @Test
@@ -710,20 +907,24 @@ class SwapRouterStepsTest {
 
         assertTrue(alone(oneEth).leavesInRouter)
         assertFalse(alone(fourTenthsEth).leavesInRouter)
+        assertTrue(alone(fourTenthsEth).mayStayInRouter)
     }
 
     /** An exactInput of [tokens] through 0.05% pools, paid to the signer: (path, recipient, amountIn, amountOutMinimum). */
-    private fun exactInputItem(amount: BigInteger, vararg tokens: String): ByteArray {
+    private fun exactInputItem(amount: BigInteger, vararg tokens: String): ByteArray = pathItem(EXACT_INPUT, amount, BigInteger.ZERO, *tokens)
+
+    /** A swap [selector] along [tokens] through 0.05% pools, paid to the signer: (path, recipient, [amount], [limit]). */
+    private fun pathItem(selector: String, amount: BigInteger, limit: BigInteger, vararg tokens: String): ByteArray {
         val fee = byteArrayOf(0, 1, 0xf4.toByte())
         val path = tokens.map { Numeric.hexStringToByteArray(it) }.reduce { a, b -> a + fee + b }
         val padded = path + ByteArray((ABI_WORD - path.size % ABI_WORD) % ABI_WORD)
         return item(
-            EXACT_INPUT,
+            selector,
             abiWord(BigInteger.valueOf(32)),
             abiWord(BigInteger.valueOf(128)),
             abiAddressWord(FLAG_SIGNER),
             abiWord(amount),
-            abiWord(BigInteger.ZERO),
+            abiWord(limit),
             abiWord(BigInteger.valueOf(path.size.toLong())),
             padded,
         )
@@ -766,21 +967,188 @@ class SwapRouterStepsTest {
         assertFalse(multicallWith(oneEth, paidInWeth, refundEth).leavesInRouter)
     }
 
-    /** An exactOutput of [amount] along [tokens] through 0.05% pools, bought first and paid last, to the signer: (path, recipient, amountOut, amountInMaximum). */
-    private fun exactOutputItem(amount: BigInteger, vararg tokens: String): ByteArray {
-        val fee = byteArrayOf(0, 1, 0xf4.toByte())
-        val path = tokens.map { Numeric.hexStringToByteArray(it) }.reduce { a, b -> a + fee + b }
-        val padded = path + ByteArray((ABI_WORD - path.size % ABI_WORD) % ABI_WORD)
-        return item(
-            EXACT_OUTPUT,
-            abiWord(BigInteger.valueOf(32)),
-            abiWord(BigInteger.valueOf(128)),
+    /**
+     * An exactOutput of [amount] along [tokens] through 0.05% pools, bought first and paid last, to the signer, for at most 0.4 of the
+     * last token (4 * 10^17): (path, recipient, amountOut, amountInMaximum).
+     */
+    private fun exactOutputItem(amount: BigInteger, vararg tokens: String): ByteArray = pathItem(EXACT_OUTPUT, amount, fourTenthsEth, *tokens)
+
+    /**
+     * #2469: no Uniswap v3 pool holds the zero address (v3-core UniswapV3Factory.sol :41-42), so the router's call to the pool of a hop
+     * that names it reverts. Each v3 swap whose route names it, first, in the middle or last, is shown raw with its reason, on its own and
+     * inside a multicall, where the rest of the multicall is still read; the same routes through WETH are read.
+     */
+    @Test
+    fun aSwapThroughTheZeroAddressAtAnyHopIsShownRawWithItsReason() {
+        val reason = "SwapRouter02 cannot swap through a pool with the zero address, which cannot exist, so this call would revert. Its raw input is under Details."
+        val dai = "0x6b175474e89094c44da98b954eedeac495271d0f"
+        val amount = BigInteger.valueOf(1_000_000)
+        fun single(selector: String, tokenIn: String, tokenOut: String): ByteArray = item(
+            selector,
+            abiAddressWord(tokenIn),
+            abiAddressWord(tokenOut),
+            abiWord(BigInteger.valueOf(500)),
             abiAddressWord(FLAG_SIGNER),
             abiWord(amount),
+            abiWord(amount),
             abiWord(BigInteger.ZERO),
-            abiWord(BigInteger.valueOf(path.size.toLong())),
-            padded,
         )
+        /** A call to the router: its bytes, its selector, and the signature and layout it is decoded with on its own. */
+        class Swap(val bytes: ByteArray, val selector: String, val signature: String, val params: List<WhitelistParam>)
+        val singles = listOf(EXACT_INPUT_SINGLE to EXACT_INPUT_SINGLE_SIG, EXACT_OUTPUT_SINGLE to EXACT_OUTPUT_SINGLE_SIG)
+        val zeroRoutes = listOf(listOf(NATIVE_COIN, USDC), listOf(USDC, NATIVE_COIN), listOf(NATIVE_COIN, WETH, USDC), listOf(WETH, NATIVE_COIN, USDC), listOf(WETH, USDC, NATIVE_COIN))
+        val refused = singles.flatMap { (selector, signature) ->
+            listOf(single(selector, NATIVE_COIN, USDC), single(selector, USDC, NATIVE_COIN)).map { Swap(it, selector, signature, SINGLE_PARAMS) }
+        } + zeroRoutes.flatMap { route ->
+            listOf(
+                Swap(exactInputItem(amount, *route.toTypedArray()), EXACT_INPUT, EXACT_INPUT_SIG, PATH_PARAMS),
+                Swap(exactOutputItem(amount, *route.toTypedArray()), EXACT_OUTPUT, EXACT_OUTPUT_SIG, PATH_PARAMS),
+            )
+        }
+        refused.forEach { swap ->
+            val alone = assertNotNull(stepsOf(swap.bytes.toHex(), swap.selector, swap.signature, swap.params, SENDER_EXACT_INPUT_SINGLE))
+            assertEquals(emptyList(), alone.lines, swap.selector)
+            assertEquals(listOf(reason), alone.warnings, swap.selector)
+            // In a multicall the call is shown raw with the reason and its own check, and the swap after it is still read.
+            val batch = multicallOf(swap.bytes, swapItem(FLAG_SIGNER))
+            assertTrue(batch.lines[0].startsWith("Router call ${swap.selector} could not be read: raw input 0x"), batch.lines[0])
+            assertEquals("Swap up to 93.6 USDT for ≥ 0 USDC via Uniswap v3 (0.01%)", batch.lines[1])
+            assertEquals(listOf(reason), batch.warnings, swap.selector)
+            assertEquals(listOf("router call ${swap.selector}"), batch.unreadCommands, swap.selector)
+        }
+        // The same routes through WETH are read.
+        (singles.map { (selector, _) -> single(selector, WETH, USDC) } + exactInputItem(amount, WETH, USDC, dai) + exactOutputItem(amount, WETH, USDC, dai))
+            .forEach { assertTrue(multicallOf(it).lines.single().startsWith("Swap up to "), multicallOf(it).lines.toString()) }
+    }
+
+    /**
+     * #2478: each swap SwapRouter02 always reverts on is shown raw with its reason, on its own and inside a multicall, where the rest of
+     * the multicall is still read: a hop from a token to itself, for which PoolAddress.computeAddress (v3-periphery :34) finds no pool;
+     * an amount of 2^255 or more, which SafeCast.toInt256 refuses; an exact output of 0, which the pool refuses ('AS'); and an exact
+     * output whose maximum input is 0, below any payment a pool asks (V3SwapRouter.sol :51, :220, :235). An exact input of 0, which
+     * swaps the router's balance, an exact output of 1 for at most 1, and a round trip back to a token it left are still read.
+     */
+    @Test
+    fun aSwapTheRouterAlwaysRevertsOnIsShownRawWithItsReason() {
+        fun reason(why: String) = "$why Its raw input is under Details."
+        val sameToken = reason("SwapRouter02 cannot swap a token for itself, which no pool allows, so this call would revert.")
+        val tooLarge = reason("SwapRouter02 cannot swap more than a Uniswap v3 pool can take, so this call would revert.")
+        val zeroAmount = reason("SwapRouter02 cannot swap an amount of 0, so this call would revert.")
+        val zeroMaximum = reason("This call sets a maximum input of 0, so SwapRouter02 would revert.")
+        val dai = "0x6b175474e89094c44da98b954eedeac495271d0f"
+        val amount = BigInteger.valueOf(1_000_000)
+        val int256 = BigInteger.ONE.shiftLeft(255)
+        fun single(selector: String, tokenIn: String, tokenOut: String, amount: BigInteger, limit: BigInteger): ByteArray = item(
+            selector,
+            abiAddressWord(tokenIn),
+            abiAddressWord(tokenOut),
+            abiWord(BigInteger.valueOf(500)),
+            abiAddressWord(FLAG_SIGNER),
+            abiWord(amount),
+            abiWord(limit),
+            abiWord(BigInteger.ZERO),
+        )
+        /** A call to the router: its bytes, its selector, and the signature and layout it is decoded with on its own. */
+        class Swap(val bytes: ByteArray, val selector: String, val signature: String, val params: List<WhitelistParam>)
+        fun single(selector: String, signature: String, tokenIn: String, tokenOut: String, amount: BigInteger, limit: BigInteger) =
+            Swap(single(selector, tokenIn, tokenOut, amount, limit), selector, signature, SINGLE_PARAMS)
+        fun path(selector: String, signature: String, amount: BigInteger, limit: BigInteger, vararg tokens: String) =
+            Swap(pathItem(selector, amount, limit, *tokens), selector, signature, PATH_PARAMS)
+        val sameTokenRoutes = listOf(listOf(USDC, USDC), listOf(WETH, WETH, USDC), listOf(USDC, WETH, WETH, dai), listOf(WETH, USDC, USDC))
+        val refused: List<Pair<Swap, String>> =
+            listOf(EXACT_INPUT_SINGLE to EXACT_INPUT_SINGLE_SIG, EXACT_OUTPUT_SINGLE to EXACT_OUTPUT_SINGLE_SIG).flatMap { (selector, signature) ->
+                listOf(
+                    single(selector, signature, USDC, USDC, amount, amount) to sameToken,
+                    single(selector, signature, WETH, USDC, int256, amount) to tooLarge,
+                    single(selector, signature, WETH, USDC, int256.shiftLeft(1).subtract(BigInteger.ONE), amount) to tooLarge,
+                )
+            } + listOf(EXACT_INPUT to EXACT_INPUT_SIG, EXACT_OUTPUT to EXACT_OUTPUT_SIG).flatMap { (selector, signature) ->
+                sameTokenRoutes.map { route -> path(selector, signature, amount, amount, *route.toTypedArray()) to sameToken } +
+                    (path(selector, signature, int256, amount, WETH, USDC, dai) to tooLarge)
+            } + listOf(
+                single(EXACT_OUTPUT_SINGLE, EXACT_OUTPUT_SINGLE_SIG, WETH, USDC, BigInteger.ZERO, amount) to zeroAmount,
+                single(EXACT_OUTPUT_SINGLE, EXACT_OUTPUT_SINGLE_SIG, WETH, USDC, amount, BigInteger.ZERO) to zeroMaximum,
+                path(EXACT_OUTPUT, EXACT_OUTPUT_SIG, BigInteger.ZERO, amount, WETH, USDC, dai) to zeroAmount,
+                path(EXACT_OUTPUT, EXACT_OUTPUT_SIG, amount, BigInteger.ZERO, WETH, USDC, dai) to zeroMaximum,
+                path(EXACT_OUTPUT, EXACT_OUTPUT_SIG, amount, BigInteger.ZERO, WETH, USDC) to zeroMaximum,
+            )
+        refused.forEach { (swap, why) ->
+            val alone = assertNotNull(stepsOf(swap.bytes.toHex(), swap.selector, swap.signature, swap.params, SENDER_EXACT_INPUT_SINGLE))
+            assertEquals(emptyList(), alone.lines, swap.selector)
+            assertEquals(listOf(why), alone.warnings, swap.selector)
+            // In a multicall the call is shown raw with the reason and its own check, and the swap after it is still read.
+            val batch = multicallOf(swap.bytes, swapItem(FLAG_SIGNER))
+            assertTrue(batch.lines[0].startsWith("Router call ${swap.selector} could not be read: raw input 0x"), batch.lines[0])
+            assertEquals("Swap up to 93.6 USDT for ≥ 0 USDC via Uniswap v3 (0.01%)", batch.lines[1])
+            assertEquals(listOf(why), batch.warnings, swap.selector)
+            assertEquals(listOf("router call ${swap.selector}"), batch.unreadCommands, swap.selector)
+        }
+        // An exact input of 0, the largest amount below 2^255, an exact output of 1 for at most 1, and a round trip are read.
+        val below = int256.subtract(BigInteger.ONE)
+        listOf(
+            single(EXACT_INPUT_SINGLE, WETH, USDC, BigInteger.ZERO, BigInteger.ZERO),
+            single(EXACT_INPUT_SINGLE, WETH, USDC, below, BigInteger.ZERO),
+            single(EXACT_OUTPUT_SINGLE, WETH, USDC, below, below),
+            single(EXACT_OUTPUT_SINGLE, WETH, USDC, BigInteger.ONE, BigInteger.ONE),
+            pathItem(EXACT_INPUT, BigInteger.ZERO, BigInteger.ZERO, WETH, USDC, dai),
+            pathItem(EXACT_OUTPUT, BigInteger.ONE, BigInteger.ONE, WETH, USDC, dai),
+            pathItem(EXACT_INPUT, amount, BigInteger.ZERO, WETH, USDC, WETH),
+            pathItem(EXACT_OUTPUT, amount, amount, WETH, USDC, WETH),
+        ).forEach { swap ->
+            val read = multicallOf(swap)
+            assertTrue(read.lines.single().startsWith("Swap up to "), read.lines.toString())
+            assertEquals(emptyList(), read.unreadCommands, read.lines.toString())
+        }
+    }
+
+    /**
+     * #2482: no Uniswap v3 pool pays out 2^255 or more (v3-core UniswapV3Pool.sol :641-675), and an exact input reverts when it receives
+     * less than its minimum (V3SwapRouter.sol :128, :167). An exactInputSingle or exactInput whose minimum output is 2^255 or more is
+     * shown raw with its reason, on its own and inside a multicall, for a stated amount or the router's balance (0); a minimum of
+     * 2^255 - 1 is still read, and so is an exact output whose maximum input is 2^255, which has no minimum.
+     */
+    @Test
+    fun anExactInputWhoseMinimumNoPoolPaysOutIsShownRawWithItsReason() {
+        val why = "This call asks for more than a Uniswap v3 pool can ever pay out, so SwapRouter02 would revert. Its raw input is under Details."
+        val dai = "0x6b175474e89094c44da98b954eedeac495271d0f"
+        val int256 = BigInteger.ONE.shiftLeft(255)
+        fun single(selector: String, amount: BigInteger, limit: BigInteger): ByteArray = item(
+            selector,
+            abiAddressWord(WETH),
+            abiAddressWord(USDC),
+            abiWord(BigInteger.valueOf(500)),
+            abiAddressWord(FLAG_SIGNER),
+            abiWord(amount),
+            abiWord(limit),
+            abiWord(BigInteger.ZERO),
+        )
+        listOf(BigInteger.valueOf(1_000_000), BigInteger.ZERO).forEach { amount ->
+            listOf(int256, int256.shiftLeft(1).subtract(BigInteger.ONE)).forEach { minimum ->
+                listOf(
+                    Triple(single(EXACT_INPUT_SINGLE, amount, minimum), EXACT_INPUT_SINGLE, EXACT_INPUT_SINGLE_SIG to SINGLE_PARAMS),
+                    Triple(pathItem(EXACT_INPUT, amount, minimum, WETH, USDC), EXACT_INPUT, EXACT_INPUT_SIG to PATH_PARAMS),
+                    Triple(pathItem(EXACT_INPUT, amount, minimum, WETH, USDC, dai), EXACT_INPUT, EXACT_INPUT_SIG to PATH_PARAMS),
+                ).forEach { (bytes, selector, call) ->
+                    val alone = assertNotNull(stepsOf(bytes.toHex(), selector, call.first, call.second, SENDER_EXACT_INPUT_SINGLE))
+                    assertEquals(emptyList(), alone.lines, selector)
+                    assertEquals(listOf(why), alone.warnings, "$selector ${minimum.bitLength()}")
+                    // In a multicall the call is shown raw with the reason and its own check, and the swap after it is still read.
+                    val batch = multicallOf(bytes, swapItem(FLAG_SIGNER))
+                    assertTrue(batch.lines[0].startsWith("Router call $selector could not be read: raw input 0x"), batch.lines[0])
+                    assertEquals("Swap up to 93.6 USDT for ≥ 0 USDC via Uniswap v3 (0.01%)", batch.lines[1])
+                    assertEquals(listOf(why), batch.warnings, selector)
+                    assertEquals(listOf("router call $selector"), batch.unreadCommands, selector)
+                }
+            }
+            val below = int256.subtract(BigInteger.ONE)
+            listOf(single(EXACT_INPUT_SINGLE, amount, below), pathItem(EXACT_INPUT, amount, below, WETH, USDC, dai)).forEach { swap ->
+                val read = multicallOf(swap)
+                assertTrue(read.lines.single().startsWith("Swap up to "), read.lines.toString())
+                assertEquals(emptyList(), read.unreadCommands, read.lines.toString())
+            }
+        }
+        listOf(single(EXACT_OUTPUT_SINGLE, BigInteger.valueOf(1_000_000), int256), pathItem(EXACT_OUTPUT, BigInteger.valueOf(1_000_000), int256, WETH, USDC, dai))
+            .forEach { swap -> assertTrue(multicallOf(swap).lines.single().startsWith("Swap up to "), multicallOf(swap).lines.toString()) }
     }
 
     @Test
@@ -801,5 +1169,56 @@ class SwapRouterStepsTest {
         assertTrue(multicallWith(oneEth, wethToRouter, allWeth, refundEth).leavesInRouter)
         // With no ETH sent the zero-amount swap spends the WETH, and nothing stays.
         assertFalse(multicallWith(BigInteger.ZERO, wethToRouter, allWeth).leavesInRouter)
+    }
+
+    @Test
+    fun anExactInputOfZeroOnWethPaidWithTheRoutersEthNamesTheEth() {
+        val allWeth = wethSwapItem(EXACT_INPUT_SINGLE, BigInteger.ZERO)
+        val wethToRouter = item(
+            EXACT_INPUT_SINGLE,
+            abiAddressWord(USDC),
+            abiAddressWord(WETH),
+            abiWord(BigInteger.valueOf(500)),
+            abiAddressWord(FLAG_ROUTER),
+            abiWord(BigInteger.valueOf(93_600_000)),
+            abiWord(BigInteger.ZERO),
+            abiWord(BigInteger.ZERO),
+        )
+
+        // pay() wraps the router's ETH instead of spending its WETH when it holds as much ETH as the pool asks (PeripheryPayments.sol
+        // :58-61), so the line names the ETH that pays.
+        assertEquals(
+            "Swap up to all WETH the router holds, paid with its ETH when it holds enough, for ≥ 0 USDC via Uniswap v3 (0.05%)",
+            multicallWith(oneEth, wethToRouter, allWeth).lines[1],
+        )
+        // With no ETH sent the router pays with its WETH.
+        assertEquals("Swap up to all WETH the router holds for ≥ 0 USDC via Uniswap v3 (0.05%)", multicallWith(BigInteger.ZERO, wethToRouter, allWeth).lines[1])
+    }
+
+    @Test
+    fun aSwapOfAStatedAmountOfWethNamesTheEthOnlyWhereTheRouterMayHoldIt() {
+        val tenUsdc = BigInteger.valueOf(10_000_000)
+        val exactInputs = listOf(
+            wethSwapItem(EXACT_INPUT_SINGLE, fourTenthsEth) to "≥ 0 USDC via Uniswap v3 (0.05%)",
+            exactInputItem(fourTenthsEth, WETH, USDC, USDT) to "≥ 0 USDT via Uniswap v3: WETH → USDC (0.05%), USDC → USDT (0.05%)",
+        )
+        val exactOutputs = listOf(
+            wethSwapItem(EXACT_OUTPUT_SINGLE, tenUsdc) to "exactly 10 USDC via Uniswap v3 (0.05%)",
+            exactOutputItem(tenUsdc, USDC, USDT, WETH) to "exactly 10 USDC via Uniswap v3: WETH → USDT (0.05%), USDT → USDC (0.05%)",
+        )
+        val swaps = (exactInputs + exactOutputs).map { (swap, words) -> Triple(swap, "Swap up to 0.4 WETH", words) }
+
+        swaps.forEach { (swap, head, words) ->
+            // pay() wraps the router's ETH instead of taking the payer's WETH when it holds as much ETH as the pool asks
+            // (PeripheryPayments.sol :58-61), which may be less than the amount of the swap.
+            listOf(oneEth, BigInteger.ONE).forEach { value ->
+                assertEquals("$head, paid with the router's ETH when it holds enough, for $words", multicallWith(value, swap).lines.single())
+            }
+            // With no ETH sent, or the ETH refunded before the swap, the payer's WETH pays.
+            assertEquals("$head for $words", multicallWith(BigInteger.ZERO, swap).lines.single())
+            assertEquals("$head for $words", multicallWith(oneEth, refundEth, swap).lines.last())
+        }
+        // A swap of another token never names the ETH.
+        assertFalse("ETH" in multicallWith(oneEth, swapItem(FLAG_SIGNER)).lines.single())
     }
 }

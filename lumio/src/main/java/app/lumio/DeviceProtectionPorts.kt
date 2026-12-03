@@ -1,6 +1,6 @@
 package app.lumio
 
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.ui.flow.BiometricEnablePorts
 import app.lensly.ui.flow.PasswordCheck
 import app.lumio.data.config.FinishItem
@@ -14,14 +14,14 @@ import kotlinx.coroutines.withContext
  */
 internal class DeviceProtectionPorts(
     private val inner: BiometricEnablePorts,
-    private val holder: VaultHolder,
+    private val gate: VaultGate,
 ) : BiometricEnablePorts {
     override suspend fun checkPassword(password: CharArray): PasswordCheck = inner.checkPassword(password)
 
     override suspend fun enable(): Boolean {
         if (!inner.enable()) return false
         withContext(Dispatchers.IO) {
-            holder.openSession()?.let { session -> runCatching { FinishSetupStore.tick(session, FinishItem.DEVICE_PROTECTION) } }
+            gate.openSession()?.let { session -> runCatching { FinishSetupStore.tick(session, FinishItem.DEVICE_PROTECTION) } }
         }
         return true
     }

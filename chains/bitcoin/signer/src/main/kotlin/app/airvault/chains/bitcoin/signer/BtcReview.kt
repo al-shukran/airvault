@@ -1,6 +1,7 @@
 package app.airvault.chains.bitcoin.signer
 
 import app.airvault.core.islands.Islands
+import fr.acinq.bitcoin.ByteVector
 import fr.acinq.bitcoin.KeyPath
 import fr.acinq.bitcoin.OutPoint
 
@@ -25,6 +26,11 @@ data class BtcReview(
     val lockTime: Long,
     /** The fee WARN notices, against the owner's [BtcFeeThresholds]. Empty while the fee is unknown. */
     val feeWarnings: List<BtcWarning> = emptyList(),
+    /**
+     * The transaction's version. [BtcSigner.review] sets it from the request, and the signer refuses a transaction that [signedFields] does not
+     * rebuild exactly. The default serves reviews built by hand in tests.
+     */
+    val version: Long = DEFAULT_VERSION,
 ) {
     /** True when every input amount was verified against its previous transaction. */
     val allInputsVerified: Boolean
@@ -51,8 +57,11 @@ const val LOCK_TIME_THRESHOLD = 500_000_000L
 /** The sequence of an input that is final: with it, the transaction's locktime is not enforced. */
 const val FINAL_SEQUENCE = 0xFFFFFFFFL
 
+/** The version of a review built by hand. */
+const val DEFAULT_VERSION = 2L
+
 /** The first sequence that does not signal replace-by-fee (BIP125). */
-private const val NO_RBF_SEQUENCE = 0xFFFFFFFEL
+internal const val NO_RBF_SEQUENCE = 0xFFFFFFFEL
 
 /**
  * One input of the request. [outPoint] is the output it spends. [ownerPath] is the full path of the key that signs it, or null for an input
@@ -67,6 +76,10 @@ data class BtcReviewInput(
     val ownerPath: KeyPath?,
     val sequence: Long,
     val riskMarked: Boolean = false,
+    /** The script of the output the input spends. [BtcSigner.review] sets it; the default serves reviews built by hand in tests. */
+    val spentScript: ByteVector = ByteVector.empty,
+    /** The sighash type the input names, or null when it names none. */
+    val sighash: Int? = null,
 ) {
     /** True when the sequence signals replace-by-fee, so the owner can bump the fee of the request after it is sent. */
     val replaceableByFee: Boolean
@@ -76,17 +89,23 @@ data class BtcReviewInput(
 /** One output of the request. Only a change-path address of this Account within the known index range is the user's own. */
 data class BtcReviewOutput(
     val index: Int,
-    /** The address the output pays, or null for a script with no address, such as OP_RETURN. */
-    val address: String?,
+    /** The output's locking script, with the address it pays when it pays one. The review shows it, and the signed transaction carries it. */
+    val output: BtcOutputScript,
     val amountSats: Long,
     val isOwnChange: Boolean,
     /** The change index when [isOwnChange] is true. */
     val changeIndex: Int?,
     /** True when the output's derivation names a key of this wallet, so the PSBT claims it as this wallet's own output. */
     val claimsOwnKey: Boolean = false,
-    /** The output's locking script. The review shows it for an output with no address. */
-    val script: ByteArray = ByteArray(0),
-)
+) {
+    /** The address the output pays, or null for a script shown as itself, such as OP_RETURN. */
+    val address: String?
+        get() = (output as? BtcOutputScript.Paid)?.address
+
+    /** The output's locking script. */
+    val script: ByteArray
+        get() = output.script.toByteArray()
+}
 
 /** Why a Bitcoin request was refused. Each reason names the input it concerns, where one does. */
 sealed class BtcRefusal {

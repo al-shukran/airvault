@@ -29,13 +29,14 @@ import kotlin.test.assertTrue
 import org.web3j.crypto.Hash
 
 /**
- * FS-656 property 1 for EVM typed data (EIP-712): the digest that gets signed is rebuilt from the fields the review accounts for (its rows
- * and its exclusions), and nothing else. The values come from the decoded document. The rebuild uses [Eip712Reference], an encoder written
+ * FS-656 property 1 for EVM typed data (EIP-712): the digest that gets signed is rebuilt from the fields the review shows (its rows), and
+ * nothing else. The values come from the decoded document. The rebuild uses [Eip712Reference], an encoder written
  * for these tests from the EIP-712 rules, not the encoder of [TypedData]. The review also shows the domain separator and the message hash
  * it signs over, so the rebuilt hashes must equal those two rows.
  *
  * Covered here: a Permit, the Permit2 layouts (single, transfer and batch), a permit whose domain names no chain, a mail message with a
- * chain-only domain, an EIP-3009 transfer with a bytes32 nonce, a struct inside an array, a bytes20 value and a domain with a salt.
+ * chain-only domain, an EIP-3009 transfer with a bytes32 nonce, a struct inside an array, a bytes20 value, a domain with a salt, and signed
+ * integers (int8 and int256, at their bounds and below zero).
  */
 class EvmTypedDataSignedBytesFromReviewTest {
     private val builder = EvmReviewBuilder(REGISTRY, { calldata, params -> AbiDecoder.decode(calldata, params) }, ProxyPolicy.DEFAULT, UnknownCallPolicy.WARN)
@@ -85,12 +86,28 @@ class EvmTypedDataSignedBytesFromReviewTest {
         }
     }
 
+    /** The only exclusion of a typed data review is its chain ID, which the header names. Nothing else is left out. */
+    @Test
+    fun theOnlyExclusionOfEveryTypedDataReviewIsTheChainId() {
+        for ((name, json) in fixtures()) {
+            assertEquals(setOf(FieldPath("evm.chainId")), reviewOf(json).coverage.excluded.keys, "$name: the exclusions differ")
+        }
+    }
+
+    /** A signed integer shows its signed value: a negative one keeps its minus sign. The rebuild of its bytes is in the fixture test. */
+    @Test
+    fun aSignedIntegerShowsItsSignedValue() {
+        for ((type, value) in signedIntegers()) {
+            assertEquals(value, reviewOf(signedJson(type, value)).valueOf("delta ($type)"), "$type $value: the row shows another value")
+        }
+    }
+
     /** The review of [json] on the request's chain. */
     private fun reviewOf(json: String): Review = assertIs<EvmReviewResult.Ok>(builder.review(requestOf(json), OWNER)).review
 
-    /** Every field a row shows (in its facts, sections or network) and every field an exclusion names. */
+    /** Every field a row shows (in its facts, sections or network). An exclusion names a field the review leaves out, so it does not count. */
     private fun Review.coveredFields(): Set<FieldPath> =
-        (facts + sections.flatMap { it.rows } + listOfNotNull(network.row)).mapNotNullTo(HashSet()) { it.field } + coverage.excluded.keys
+        (facts + sections.flatMap { it.rows } + listOfNotNull(network.row)).mapNotNullTo(HashSet()) { it.field }
 
     /** The value of the one row labelled [label]. */
     private fun Review.valueOf(label: String): String = sections.flatMap { it.rows }.single { it.label == label }.value.text()
@@ -177,8 +194,16 @@ class EvmTypedDataSignedBytesFromReviewTest {
                 type == "address" -> ByteArray(12) + (value as TypedValue.BytesValue).bytes
                 type.startsWith("bytes") -> (value as TypedValue.BytesValue).bytes.copyOf(32)
                 type.startsWith("uint") -> word((value as TypedValue.IntValue).value)
+                type.startsWith("int") -> signedWord((value as TypedValue.IntValue).value, type.removePrefix("int").toInt())
                 else -> error("the reference encoder has no rule for $type")
             }
+        }
+
+        /** An intN as one 32-byte word in two's complement. The value must fit N bits: a negative one is 2^256 less its magnitude. */
+        private fun signedWord(value: BigInteger, bits: Int): ByteArray {
+            val half = BigInteger.ONE.shiftLeft(bits - 1)
+            require(value >= half.negate() && value < half) { "the value does not fit int$bits" }
+            return word(value.mod(TWO_256))
         }
 
         /** A uint256 as one 32-byte word, big-endian. */
@@ -204,7 +229,21 @@ class EvmTypedDataSignedBytesFromReviewTest {
         "a struct inside an array" to nestedRecipientJson(),
         "a bytes20 value that holds an address" to bytes20Json(),
         "a domain with a name and a salt" to saltDomainJson(),
+    ) + signedIntegers().map { (type, value) -> "a $type holding $value" to signedJson(type, value) }
+
+    /** Signed integers at both bounds of int8 and int256, and below zero. */
+    private fun signedIntegers(): List<Pair<String, String>> = listOf(
+        "int8" to "-128",
+        "int8" to "-1",
+        "int8" to "127",
+        "int256" to BigInteger.ONE.shiftLeft(255).negate().toString(),
+        "int256" to "-1",
+        "int256" to BigInteger.ONE.shiftLeft(255).subtract(BigInteger.ONE).toString(),
     )
+
+    private fun signedJson(type: String, value: String): String =
+        """{"types":{"Ledger":[{"name":"delta","type":"$type"}]},"primaryType":"Ledger","domain":{"name":"Shop","chainId":1},""" +
+            """"message":{"delta":"$value"}}"""
 
     private fun permitJson(value: String = "1000000"): String =
         """{"types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"version","type":"string"},""" +
@@ -280,6 +319,7 @@ class EvmTypedDataSignedBytesFromReviewTest {
         const val USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
         const val PERMIT2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
         val PATH = listOf(PathStep(44, true), PathStep(60, true), PathStep(0, true), PathStep(0, false), PathStep(0, false))
+        val TWO_256: BigInteger = BigInteger.ONE.shiftLeft(256)
 
         val REGISTRY = Registry(
             networks = listOf(

@@ -2,7 +2,7 @@ package app.lumio
 
 import app.lensly.app.EntryGestureHolder
 import app.lensly.app.EntryGestureStore
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.FailureCapResult
 import app.lensly.core.vault.FailureDelay
@@ -18,6 +18,7 @@ import app.lumio.data.config.AutoLock
 import app.lumio.data.config.LockSettings
 import app.lumio.data.config.LockSettingsStore
 import app.lumio.data.db.LumioDatabase
+import app.lumio.gate.LumioGate
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -55,10 +56,11 @@ class LumioResetTest {
     // choices go, as on Reset Lumio.
     private val vault: Vault by lazy {
         Vault(layout, MemoryKeystore(), clock, KDF, onErased = {
-            eraseAfterVaultErase(holder, closeDatabase, lumioDatabaseFile(layout), receiveShares, LockSettingsStore.open(context), gestures)
+            eraseAfterVaultErase(gate, closeDatabase, lumioDatabaseFile(layout), receiveShares, LockSettingsStore.open(context), gestures)
         })
     }
-    private val holder: VaultHolder by lazy { VaultHolder(vault) }
+    private val lumioGate by lazy { LumioGate(vault) }
+    private val gate: VaultGate get() = lumioGate.gate
     private val gestures by lazy { EntryGestureHolder(EntryGestureStore.open(context)) }
 
     @Test
@@ -81,7 +83,7 @@ class LumioResetTest {
         repeat(WIPE_AFTER - 1) { assertEquals(UnlockResult.Rejected, wrongTry()) }
         assertEquals(UnlockResult.Erased, wrongTry())
 
-        assertNull(holder.openSession(), "the session outlived the erase")
+        assertNull(gate.openSession(), "the session outlived the erase")
         assertFalse(vault.exists())
         assertFalse(databaseFile.exists())
         assertFalse(receiveShares.exists(), "the shared receive code outlived the erase")
@@ -124,7 +126,7 @@ class LumioResetTest {
     fun resetErasesEveryLumioStoreAndKeepsTheCameraGesture() = runBlocking {
         assertEquals(CreateResult.Created, vault.create(PASSWORD.toCharArray()))
         open()
-        holder.openSession()!!.putVaultRecord(PROBE, PROBE_VALUE.toByteArray())
+        gate.openSession()!!.putVaultRecord(PROBE, PROBE_VALUE.toByteArray())
         val databaseFile = lumioDatabaseFile(layout).apply { parentFile!!.mkdirs() }
         LumioDatabase.open(context, databaseFile).close()
         val lock = LockSettingsStore.open(context).also { it.save(LockSettings(AutoLock.AFTER_FIVE_MINUTES)) }
@@ -134,9 +136,9 @@ class LumioResetTest {
         assertTrue(databaseFile.isFile)
 
         // The caller closes the database first, as LumioApp does.
-        eraseLumioStores(holder, databaseFile, receiveShares, lock)
+        eraseLumioStores(lumioGate, databaseFile, receiveShares, lock)
 
-        assertNull(holder.openSession())
+        assertNull(gate.openSession())
         assertFalse(vault.exists())
         assertFalse(File(tmp.root, "data").exists())
         assertFalse(layout.photos.exists(), "the photos outlived the reset")
@@ -159,7 +161,7 @@ class LumioResetTest {
         layout.wallets.setWritable(false)
         try {
             assumeFalse(layout.wallets.canWrite())
-            assertFailsWith<VaultException> { eraseLumioStores(holder, databaseFile, receiveShares, lock) }
+            assertFailsWith<VaultException> { eraseLumioStores(lumioGate, databaseFile, receiveShares, lock) }
         } finally {
             layout.wallets.setWritable(true)
         }
@@ -196,11 +198,11 @@ class LumioResetTest {
         return vault.unlock(WRONG.toCharArray())
     }
 
-    /** Opens the vault with [PASSWORD] and keeps the session in the holder, as the gate does. */
+    /** Opens the vault with [PASSWORD] and keeps the session in the gate, as the gate does. */
     private suspend fun open() {
         val result = vault.unlock(PASSWORD.toCharArray())
         assertIs<UnlockResult.Unlocked>(result)
-        holder.adopt(result.session, holder.unlockEpoch())
+        gate.adopt(result.session, gate.unlockEpoch())
     }
 
     private companion object {

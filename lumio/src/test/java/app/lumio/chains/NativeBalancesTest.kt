@@ -69,13 +69,15 @@ class NativeBalancesTest {
                     createdAtMs = 0L,
                     name = "Demo",
                     autoNameBase = "Demo",
-                    addresses = listOf(PairFixtures.address(PairFixtures.seed, 0)),
+                    ethereumCount = 1,
                     bitcoinNames = emptyList(),
                     solanaNames = List(solana) { null },
                     algorandNames = List(algorand) { null },
                 ),
             ),
-            WalletRecordNames.account(0) to PairRecords.encodeAccount(PairRecords.Account(name = null, label = null, group = null)),
+            WalletRecordNames.account(0) to PairRecords.encodeAccount(
+                PairRecords.Account(address = PairFixtures.address(PairFixtures.seed, 0), name = null, label = null, group = null),
+            ),
             WalletRecordNames.ALGORAND to PairRecords.encodeAlgorand((0 until algorand).map { AlgorandAccount.publicKey(PairFixtures.seed, it) }),
             WalletRecordNames.SOLANA to PairRecords.encodeSolana((0 until solana).map { SolanaAccount.publicKey(PairFixtures.seed, it) }),
         )

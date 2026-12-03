@@ -18,7 +18,7 @@ import app.lensly.app.AppSettings
 import app.lensly.app.DecoyVault
 import app.lensly.app.HideDelay
 import app.lensly.app.SettingsStore
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.app.entryGestureHolder
 import app.lensly.app.withFeeRate
 import app.lensly.app.withFeeShare
@@ -28,7 +28,6 @@ import app.airvault.chains.bitcoin.signer.InputVerificationPolicy
 import app.airvault.chains.bitcoin.signer.SigningSourcePolicy
 import app.lensly.core.registry.ProxyPolicy
 import app.lensly.core.vault.DuressResult
-import app.lensly.core.vault.FailureDelay
 import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.settings.BitcoinPolicyScreen
@@ -37,6 +36,7 @@ import app.lensly.ui.settings.ChangeCopy
 import app.lensly.ui.settings.ChangeOutcome
 import app.lensly.ui.settings.ChangePasswordFlow
 import app.lensly.ui.settings.FailureCapChoice
+import app.lensly.ui.settings.FailureLimits
 import app.lensly.ui.settings.FeeWarningScreen
 import app.lensly.ui.settings.HideDelayScreen
 import app.lensly.ui.settings.NoticeBlock
@@ -53,20 +53,20 @@ import kotlinx.coroutines.withContext
 
 
 /** The Settings screen and the App Password change, in the hidden graph. */
-internal fun NavGraphBuilder.settingsRoutes(navController: NavHostController, holder: VaultHolder) {
-    vaultComposable(HiddenRoute.SETTINGS, motion = NavMotion.FADE) { HiddenBackdrop { SettingsRoute(navController, holder) } }
-    vaultComposable(HiddenRoute.CHANGE_PASSWORD) { HiddenBackdrop { ChangePasswordRoute(navController, holder) } }
-    vaultComposable(HiddenRoute.DURESS) { HiddenBackdrop { ChangePasswordRoute(navController, holder, duress = true) } }
-    vaultComposable(HiddenRoute.DURESS_REMOVE) { HiddenBackdrop { RemoveDuressRoute(navController, holder) } }
-    vaultComposable(HiddenRoute.FAILURE_CAP) { HiddenBackdrop { FailureCapRoute(navController, holder) } }
-    vaultComposable(HiddenRoute.HIDE_DELAY) { HiddenBackdrop { HideDelayRoute(navController, holder) } }
-    vaultComposable(HiddenRoute.BITCOIN_POLICY) { HiddenBackdrop { BitcoinPolicyRoute(navController, holder) } }
-    vaultComposable(HiddenRoute.BITCOIN_FEE_WARNINGS) { HiddenBackdrop { BitcoinFeeWarningRoute(navController, holder) } }
-    vaultComposable(HiddenRoute.PROXY_POLICY) { HiddenBackdrop { ProxyPolicyRoute(navController, holder) } }
+internal fun NavGraphBuilder.settingsRoutes(navController: NavHostController, gate: VaultGate) {
+    vaultComposable(HiddenRoute.SETTINGS, motion = NavMotion.FADE) { HiddenBackdrop { SettingsRoute(navController, gate) } }
+    vaultComposable(HiddenRoute.CHANGE_PASSWORD) { HiddenBackdrop { ChangePasswordRoute(navController, gate) } }
+    vaultComposable(HiddenRoute.DURESS) { HiddenBackdrop { ChangePasswordRoute(navController, gate, duress = true) } }
+    vaultComposable(HiddenRoute.DURESS_REMOVE) { HiddenBackdrop { RemoveDuressRoute(navController, gate) } }
+    vaultComposable(HiddenRoute.FAILURE_CAP) { HiddenBackdrop { FailureCapRoute(navController, gate) } }
+    vaultComposable(HiddenRoute.HIDE_DELAY) { HiddenBackdrop { HideDelayRoute(navController, gate) } }
+    vaultComposable(HiddenRoute.BITCOIN_POLICY) { HiddenBackdrop { BitcoinPolicyRoute(navController, gate) } }
+    vaultComposable(HiddenRoute.BITCOIN_FEE_WARNINGS) { HiddenBackdrop { BitcoinFeeWarningRoute(navController, gate) } }
+    vaultComposable(HiddenRoute.PROXY_POLICY) { HiddenBackdrop { ProxyPolicyRoute(navController, gate) } }
     vaultComposable(HiddenRoute.LICENCES) { HiddenBackdrop { LicencesRoute(navController) } }
-    vaultComposable(HiddenRoute.WIPE) { HiddenBackdrop { WipeRoute(navController, holder) } }
-    entryGestureRoutes(navController, holder)
-    catalogRoutes(navController, holder)
+    vaultComposable(HiddenRoute.WIPE) { HiddenBackdrop { WipeRoute(navController, gate) } }
+    entryGestureRoutes(navController, gate)
+    catalogRoutes(navController, gate)
 }
 
 /**
@@ -74,19 +74,19 @@ internal fun NavGraphBuilder.settingsRoutes(navController: NavHostController, ho
  * About notices. Every store read and write runs off the main thread, and a closed session returns the owner to the camera.
  */
 @Composable
-private fun SettingsRoute(navController: NavHostController, holder: VaultHolder) {
-    val session = rememberOpenSession(navController, holder) ?: return
+private fun SettingsRoute(navController: NavHostController, gate: VaultGate) {
+    val session = rememberOpenSession(navController, gate) ?: return
     val context = LocalContext.current
     val entryGestures = context.entryGestureHolder()
     val scope = rememberCoroutineScope()
     var settings by remember { mutableStateOf<AppSettings?>(null) }
     var catalog by remember { mutableStateOf<Catalog?>(null) }
     var failureCap by remember { mutableStateOf<FailureCapChoice?>(null) }
-    var failureErase by remember { mutableStateOf(FailureDelay.DEFAULT_WIPE_AFTER) }
+    var failureErase by remember { mutableStateOf(FailureLimits.DEFAULT_WIPE_AFTER) }
     var proxyPolicy by remember { mutableStateOf<ProxyPolicy?>(null) }
 
     LaunchedEffect(session) {
-        whileUnlocked(navController, holder) {
+        whileUnlocked(navController, gate) {
             settings = withContext(Dispatchers.IO) { SettingsStore(session).load() }
         }
     }
@@ -95,11 +95,11 @@ private fun SettingsRoute(navController: NavHostController, holder: VaultHolder)
     val entry by navController.currentBackStackEntryAsState()
     LaunchedEffect(entry) {
         catalog = readCatalog(context)
-        failureCap = readFailureCap(holder)
-        failureErase = readEraseAfter(holder)
-        proxyPolicy = readProxyPolicy(holder)
+        failureCap = readFailureCap(gate)
+        failureErase = readEraseAfter(gate)
+        proxyPolicy = readProxyPolicy(gate)
         // A hide delay saved on its screen shows here when the owner comes back.
-        whileUnlocked(navController, holder) {
+        whileUnlocked(navController, gate) {
             settings = withContext(Dispatchers.IO) { SettingsStore(session).load() }
         }
     }
@@ -108,7 +108,7 @@ private fun SettingsRoute(navController: NavHostController, holder: VaultHolder)
         bulkCap = settings?.bulkCap,
         onBulkCap = { cap ->
             scope.launch {
-                whileUnlocked(navController, holder) {
+                whileUnlocked(navController, gate) {
                     // Only the cap changes, so the saved Proxy Policy is kept.
                     val next = withContext(Dispatchers.IO) {
                         SettingsStore(session).let { store -> store.load().copy(bulkCap = cap).also(store::save) }
@@ -120,7 +120,7 @@ private fun SettingsRoute(navController: NavHostController, holder: VaultHolder)
         unknownCallPolicy = settings?.unknownCallPolicy,
         onUnknownCallPolicy = { policy ->
             scope.launch {
-                whileUnlocked(navController, holder) {
+                whileUnlocked(navController, gate) {
                     // Only the policy changes, so the other saved settings are kept.
                     val next = withContext(Dispatchers.IO) {
                         SettingsStore(session).let { store -> store.load().copy(unknownCallPolicy = policy).also(store::save) }
@@ -177,14 +177,14 @@ private fun LicencesRoute(navController: NavHostController) {
  * back when the screen opens.
  */
 @Composable
-private fun HideDelayRoute(navController: NavHostController, holder: VaultHolder) {
-    val session = rememberOpenSession(navController, holder) ?: return
+private fun HideDelayRoute(navController: NavHostController, gate: VaultGate) {
+    val session = rememberOpenSession(navController, gate) ?: return
     val scope = rememberCoroutineScope()
     var shortest by remember { mutableStateOf<Int?>(null) }
     var longest by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(session) {
-        whileUnlocked(navController, holder) {
+        whileUnlocked(navController, gate) {
             val saved = withContext(Dispatchers.IO) { SettingsStore(session).load().hideDelay }
             shortest = saved.minMs.toInt()
             longest = saved.maxMs.toInt()
@@ -195,11 +195,11 @@ private fun HideDelayRoute(navController: NavHostController, holder: VaultHolder
         longest = longest,
         onShortest = { min ->
             shortest = min
-            scope.launch { writeSettings(navController, holder, session) { it.withHideDelayMin(min.toLong()) } }
+            scope.launch { writeSettings(navController, gate, session) { it.withHideDelayMin(min.toLong()) } }
         },
         onLongest = { max ->
             longest = max
-            scope.launch { writeSettings(navController, holder, session) { it.withHideDelayMax(max.toLong()) } }
+            scope.launch { writeSettings(navController, gate, session) { it.withHideDelayMax(max.toLong()) } }
         },
         onBack = { navController.popBackStack() },
     )
@@ -210,15 +210,15 @@ private fun HideDelayRoute(navController: NavHostController, holder: VaultHolder
  * back when the screen opens. A tap applies its choice at once, and only that field of the saved settings is written.
  */
 @Composable
-private fun BitcoinPolicyRoute(navController: NavHostController, holder: VaultHolder) {
-    val session = rememberOpenSession(navController, holder) ?: return
+private fun BitcoinPolicyRoute(navController: NavHostController, gate: VaultGate) {
+    val session = rememberOpenSession(navController, gate) ?: return
     val scope = rememberCoroutineScope()
     var inputPolicy by remember { mutableStateOf(InputVerificationPolicy.STRICT) }
     var signingSource by remember { mutableStateOf(SigningSourcePolicy.ANY) }
     var ready by remember { mutableStateOf(false) }
 
     LaunchedEffect(session) {
-        whileUnlocked(navController, holder) {
+        whileUnlocked(navController, gate) {
             val saved = withContext(Dispatchers.IO) { SettingsStore(session).load() }
             inputPolicy = saved.bitcoinInputPolicy
             signingSource = saved.bitcoinSigningSource()
@@ -231,11 +231,11 @@ private fun BitcoinPolicyRoute(navController: NavHostController, holder: VaultHo
         ready = ready,
         onInputPolicy = { policy ->
             inputPolicy = policy
-            scope.launch { writeSettings(navController, holder, session) { it.copy(bitcoinInputPolicy = policy) } }
+            scope.launch { writeSettings(navController, gate, session) { it.copy(bitcoinInputPolicy = policy) } }
         },
         onSigningSource = { source ->
             signingSource = source
-            scope.launch { writeSettings(navController, holder, session) { it.withBitcoinSigningSource(source) } }
+            scope.launch { writeSettings(navController, gate, session) { it.withBitcoinSigningSource(source) } }
         },
         onBack = { navController.popBackStack() },
     )
@@ -251,12 +251,12 @@ private val settingsWrites = Mutex()
  */
 private suspend fun writeSettings(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     session: VaultSession,
     change: (AppSettings) -> AppSettings?,
 ) {
     settingsWrites.withLock {
-        whileUnlocked(navController, holder) {
+        whileUnlocked(navController, gate) {
             withContext(Dispatchers.IO) {
                 SettingsStore(session).let { store -> store.load().let(change)?.also(store::save) }
             }
@@ -265,8 +265,8 @@ private suspend fun writeSettings(
 }
 
 /** The saved hide delay, or the default when the vault cannot be read. The dice and coin screens start from it. */
-internal suspend fun readHideDelay(holder: VaultHolder): HideDelay = withContext(Dispatchers.IO) {
-    val session = holder.openSession() ?: return@withContext HideDelay.DEFAULT
+internal suspend fun readHideDelay(gate: VaultGate): HideDelay = withContext(Dispatchers.IO) {
+    val session = gate.openSession() ?: return@withContext HideDelay.DEFAULT
     try {
         SettingsStore(session).load().hideDelay
     } catch (e: IllegalStateException) {
@@ -279,14 +279,14 @@ internal suspend fun readHideDelay(holder: VaultHolder): HideDelay = withContext
  * changes, and only that limit is written, so the other saved settings are kept. The saved limits are read back when the screen opens.
  */
 @Composable
-private fun BitcoinFeeWarningRoute(navController: NavHostController, holder: VaultHolder) {
-    val session = rememberOpenSession(navController, holder) ?: return
+private fun BitcoinFeeWarningRoute(navController: NavHostController, gate: VaultGate) {
+    val session = rememberOpenSession(navController, gate) ?: return
     val scope = rememberCoroutineScope()
     var rate by remember { mutableStateOf<Int?>(null) }
     var share by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(session) {
-        whileUnlocked(navController, holder) {
+        whileUnlocked(navController, gate) {
             val saved = withContext(Dispatchers.IO) { SettingsStore(session).load().bitcoinFeeThresholds }
             rate = saved.highFeeRateSatPerVb
             share = saved.feeSharePercent
@@ -297,11 +297,11 @@ private fun BitcoinFeeWarningRoute(navController: NavHostController, holder: Vau
         share = share,
         onRate = { value ->
             rate = value
-            scope.launch { writeSettings(navController, holder, session) { it.withFeeRate(value) } }
+            scope.launch { writeSettings(navController, gate, session) { it.withFeeRate(value) } }
         },
         onShare = { value ->
             share = value
-            scope.launch { writeSettings(navController, holder, session) { it.withFeeShare(value) } }
+            scope.launch { writeSettings(navController, gate, session) { it.withFeeShare(value) } }
         },
         onBack = { navController.popBackStack() },
     )
@@ -312,17 +312,17 @@ private fun BitcoinFeeWarningRoute(navController: NavHostController, holder: Vau
  * [ChangePasswordFlow]. The App Password is re-wrapped by [changeAppPassword], and the Duress Password is set by [setDuressWith].
  */
 @Composable
-private fun ChangePasswordRoute(navController: NavHostController, holder: VaultHolder, duress: Boolean = false) {
+private fun ChangePasswordRoute(navController: NavHostController, gate: VaultGate, duress: Boolean = false) {
     ChangePasswordFlow(
-        holder = holder,
+        gate = gate,
         copy = if (duress) {
             ChangeCopy.DURESS_PASSWORD.copy(warning = stringResource(R.string.duress_password_warning))
         } else {
             ChangeCopy.APP_PASSWORD
         },
-        change = { password -> if (duress) setDuressWith(holder, password) else changeAppPassword(holder, password) },
+        change = { password -> if (duress) setDuressWith(gate, password) else changeAppPassword(gate, password) },
         onLeave = { navController.popBackStack() },
-        onLocked = { leaveHidden(navController, holder) },
+        onLocked = { leaveHidden(navController, gate) },
         onUnavailable = { navController.openHidden(HiddenRoute.UNAVAILABLE) },
     )
 }
@@ -330,16 +330,16 @@ private fun ChangePasswordRoute(navController: NavHostController, holder: VaultH
 /**
  * Sets the Duress Password from the open session, with the decoy's first wallet made by [DecoyVault]. NonCancellable, so a set that has started runs to its outcome. The vault zeroes [password] on every path.
  */
-private suspend fun setDuressWith(holder: VaultHolder, password: CharArray): ChangeOutcome =
+private suspend fun setDuressWith(gate: VaultGate, password: CharArray): ChangeOutcome =
     withContext(NonCancellable) {
-        val session = holder.openSession()
+        val session = gate.openSession()
         if (session == null) {
             password.fill('\u0000')
             return@withContext ChangeOutcome.Locked
         }
         try {
             val settings = SettingsStore(session).load()
-            when (val result = holder.vault.setDuress(session, password) { DecoyVault.populate(it, settings) }) {
+            when (val result = gate.setDuress(session, password) { DecoyVault.populate(it, settings) }) {
                 DuressResult.Enabled -> ChangeOutcome.Changed
                 is DuressResult.PolicyRejected -> ChangeOutcome.Refused(result.reason)
                 DuressResult.SameAsAppPassword -> ChangeOutcome.SameAsApp

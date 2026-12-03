@@ -10,7 +10,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
 import app.lumio.data.config.ProviderConfig
@@ -60,9 +60,9 @@ internal class ProviderLists(
  * to the open vault's provider settings. The routers read those settings on their next call, so a change takes effect at once.
  */
 @Composable
-internal fun DataProvidersRoute(navController: NavHostController, holder: VaultHolder, onLock: () -> Unit) {
+internal fun DataProvidersRoute(navController: NavHostController, gate: VaultGate, onLock: () -> Unit) {
     val app = LocalContext.current.applicationContext as LumioApp
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }

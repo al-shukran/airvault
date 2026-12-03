@@ -15,7 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
 import app.airvault.core.model.AccountId
-import app.lensly.app.VaultHolder
+import app.lensly.app.VaultGate
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
@@ -121,13 +121,13 @@ internal fun rememberSideRead(session: VaultSession?, selection: NetworkSelectio
 @Composable
 internal fun WalletsRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     selection: NetworkSelection,
     listVersion: Int,
     onLock: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }
@@ -141,7 +141,7 @@ internal fun WalletsRoute(
     }
     val display = rememberDisplay(app)
     val view = board.view
-    TabRoute(tab = LumioTab.ACCOUNTS, navController = navController, holder = holder, selection = selection, listVersion = listVersion, onLock = onLock) {
+    TabRoute(tab = LumioTab.ACCOUNTS, navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = onLock) {
         WalletsScreen(
             rows = view?.let { shown -> walletRows(shown, selection) }.orEmpty(),
             loading = view == null,
@@ -165,14 +165,14 @@ internal fun WalletsRoute(
 @Composable
 internal fun WalletRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     walletId: String,
     selection: NetworkSelection,
     listVersion: Int,
     onLock: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }
@@ -229,7 +229,7 @@ internal fun WalletRoute(
 @Composable
 internal fun AccountRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     walletId: String,
     accountId: AccountId,
     selection: NetworkSelection,
@@ -240,7 +240,7 @@ internal fun AccountRoute(
     var receiveOpen by remember { mutableStateOf(false) }
     var receiveOpening by remember { mutableIntStateOf(0) }
     val app = LocalContext.current.applicationContext as LumioApp
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }
@@ -326,7 +326,7 @@ internal fun AccountRoute(
 @Composable
 internal fun AssetRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     walletId: String,
     accountId: AccountId,
     assetKey: String,
@@ -340,7 +340,7 @@ internal fun AssetRoute(
     var receiveOptedIn by remember { mutableStateOf<Boolean?>(null) }
     val receiveScope = rememberCoroutineScope()
     val app = LocalContext.current.applicationContext as LumioApp
-    val session = holder.openSession()
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }
@@ -549,8 +549,8 @@ private fun allWalletsUsd(view: WalletsView): Double? = view.wallets.mapNotNull 
  * The paired wallets of the open vault, read again when [listVersion] changes. Empty while the vault is locked, and the gate takes over then.
  */
 @Composable
-internal fun pairedWallets(navController: NavHostController, holder: VaultHolder, listVersion: Int): List<PairedWallet> {
-    val session = holder.openSession()
+internal fun pairedWallets(navController: NavHostController, gate: VaultGate, listVersion: Int): List<PairedWallet> {
+    val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }
@@ -571,8 +571,8 @@ internal suspend fun removeWalletHistory(vault: LumioVault, wallet: PairedWallet
 
 /** The Wallets page of Settings: the paired wallets, each opening its own settings, and the pairing of one more. [selection] says which wallet is the active one. */
 @Composable
-internal fun WalletsSettingsRoute(navController: NavHostController, holder: VaultHolder, selection: NetworkSelection, listVersion: Int) {
-    val wallets = pairedWallets(navController = navController, holder = holder, listVersion = listVersion)
+internal fun WalletsSettingsRoute(navController: NavHostController, gate: VaultGate, selection: NetworkSelection, listVersion: Int) {
+    val wallets = pairedWallets(navController = navController, gate = gate, listVersion = listVersion)
     WalletsSettings(
         wallets = wallets,
         activeId = wallets.active(selection) { it.id }?.id,
@@ -588,15 +588,15 @@ internal fun WalletsSettingsRoute(navController: NavHostController, holder: Vaul
 @Composable
 internal fun WalletSettingsRoute(
     navController: NavHostController,
-    holder: VaultHolder,
+    gate: VaultGate,
     walletId: String,
     listVersion: Int,
     onChanged: () -> Unit,
     onLock: () -> Unit,
 ) {
-    val session = holder.openSession()
+    val session = gate.openSession()
     val scope = rememberCoroutineScope()
-    val wallets = pairedWallets(navController = navController, holder = holder, listVersion = listVersion)
+    val wallets = pairedWallets(navController = navController, gate = gate, listVersion = listVersion)
     val wallet = wallets.firstOrNull { it.id == walletId } ?: return
     WalletSettingsPage(
         wallet = wallet,
@@ -607,7 +607,7 @@ internal fun WalletSettingsRoute(
             if (session != null) {
                 scope.launch {
                     onVault(Unit) { PairedWallets.delete(session, wallet.id) }
-                    (holder.sessionAttachment() as? LumioVault)?.let { vault -> onVault(Unit) { removeWalletHistory(vault, wallet) } }
+                    (gate.sessionAttachment() as? LumioVault)?.let { vault -> onVault(Unit) { removeWalletHistory(vault, wallet) } }
                     onChanged()
                     navController.popBackStack()
                 }
