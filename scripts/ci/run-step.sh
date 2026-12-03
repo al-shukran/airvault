@@ -259,7 +259,13 @@ run_kani() {
         grep -qxF -- "$name" <<< "$excluded" || gate+=(--harness "$name")
     done <<< "$all"
     [ "${#gate[@]}" -gt 0 ] || { echo "run-step: every harness is slow or heavy, so the pull request gate has none" >&2; exit 1; }
-    (cd "$ROOT/islands" && cargo kani --exact --output-format=terse -j "$KANI_GATE_JOBS" "${gate[@]}")
+    # GNU time -v prints the peak resident memory of this call on stderr ("Maximum resident set size"). That is the largest single
+    # process of the call (cargo or one CBMC run), so it is an upper limit for every harness. BSD time (macOS) has no -v: no timing.
+    local time_version
+    time_version="$(/usr/bin/time --version 2>&1 || true)"
+    local -a timed=(cargo)
+    if [[ "$time_version" == *GNU* ]]; then timed=(/usr/bin/time -v cargo); fi
+    (cd "$ROOT/islands" && "${timed[@]}" kani --exact --output-format=terse -j "$KANI_GATE_JOBS" "${gate[@]}")
 }
 
 # Lean 4 proves the arithmetic that Kani's divider cannot finish: islands/lean/Ceilings.lean proves the ceilings of fee.rs and

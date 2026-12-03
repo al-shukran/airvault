@@ -13,7 +13,7 @@
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493)
 #   close-refresh-pr.sh          the refresh pull request is closed and the comment posted once (#1396, #1443)
 #   gradle-needed.sh             Gradle runs for a build input, a diff that fails or an empty list, and is skipped for docs and CI scripts
-#   islands-needed.sh            Kani runs for a change under islands/ other than islands/lean/ or Markdown, a diff that fails or an empty base, and is skipped otherwise
+#   islands-needed.sh            Kani runs for a change under islands/ other than islands/lean/ or Markdown, for a change to scripts/ci/run-step.sh, a diff that fails or an empty base, and is skipped otherwise
 #   run-step.sh require_unit_tests  every module has a *Test.kt under src/test/java or src/test/kotlin, not under resources (#1625)
 #
 # Usage: scripts/ci/selftest-guards.sh
@@ -967,7 +967,8 @@ expect_kani() {
     [ "$got" = "$want" ] || fail "islands-needed.sh said '$got' for $name, not $want"
 }
 expect_kani true "a file of the islands" islands/src/fee.rs islands/Cargo.lock
-expect_kani false "no file of the islands" app/src/main/java/app/lensly/Foo.kt scripts/ci/run-step.sh
+expect_kani false "no file of the islands" app/src/main/java/app/lensly/Foo.kt scripts/ci/gradle-needed.sh
+expect_kani true "the Kani step script alone" scripts/ci/run-step.sh
 expect_kani false "an empty list"
 expect_kani false "a Lean file alone" islands/lean/Amounts.lean
 expect_kani false "a Markdown file under islands alone" islands/README.md
