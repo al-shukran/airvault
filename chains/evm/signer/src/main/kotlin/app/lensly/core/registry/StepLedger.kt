@@ -331,6 +331,16 @@ internal enum class Default(val text: String) {
     },
 
     /**
+     * The empty hookData of a v4 pool with no hook, in a single-pool swap or a path's PathKey: the pool manager passes the data only to the
+     * pool's hook (v4-core src/libraries/Hooks.sol), and a pool with no hook has none, so nothing reads it. [holds] checks that the data is
+     * empty, and V4SwapSteps leaves it unshown this way only for a pool whose hooks address is the zero address. Any other hook data has
+     * its caution row.
+     */
+    NO_HOOK_DATA("Hook data not shown. It is empty, and the pool has no hook.") {
+        override fun holds(call: StepCall, value: StepValue): Boolean = value.peekBytes().isEmpty()
+    },
+
+    /**
      * A v4 swap's minHopPriceX36 that sets no minimum price per pool, from v4-periphery 3231810e on: 0 for a single-pool swap, and an empty
      * list for a path, so the router checks no price per pool (V4Router.sol at 3231810e :93, :111-112, :145 and :166-167). Any other is shown
      * as raw input.
