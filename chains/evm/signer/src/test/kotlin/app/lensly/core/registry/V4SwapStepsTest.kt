@@ -582,9 +582,17 @@ class V4SwapStepsTest {
         val netted = steps(byteArrayOf(0x08, 0x06, 0x0c, 0x0f), buyEth, sellEth, settleUsdc, takeUsdc)
         assertTrue(netted.leavesInRouter)
         assertFalse(netted.mayStayInRouter)
-        // A settle of the whole native debt nets the stated 5 ETH credit against the 5 ETH debt and spends nothing, so the ETH still surely
-        // stays (#2458).
-        assertTrue(steps(byteArrayOf(0x08, 0x06, 0x0c, 0x0c, 0x0f), buyEth, sellEth, pairParam(NATIVE_COIN, five), settleUsdc, takeUsdc).leavesInRouter)
+        // A settle of the whole native debt after an exact output of 5 ETH: UR V2 does not check what the pool delivers, which may be
+        // nothing, so the settle may spend all 5 ETH and no part surely stays (#2555). 2.1.2 reverts below 5 ETH, so there the credit nets
+        // the 5 ETH debt and the ETH surely stays (#2458).
+        val nettedBySettle = assertNotNull(stepsOfV4(v4Input(byteArrayOf(0x08, 0x06, 0x0c, 0x0c, 0x0f),
+            listOf(buyEth, sellEth, pairParam(NATIVE_COIN, five), settleUsdc, takeUsdc)), value = five))
+        assertFalse(nettedBySettle.leavesInRouter)
+        assertTrue(nettedBySettle.mayStayInRouter)
+        val buyEthAtLeast = singlePoolWithPrice(key, zeroForOne = false, amount = five, limit = BigInteger.TEN.pow(12), price = BigInteger.ZERO)
+        val sellEthPriced = singlePoolWithPrice(key, zeroForOne = true, amount = five, limit = BigInteger.ZERO, price = BigInteger.ZERO)
+        assertTrue(assertNotNull(stepsOfV4(v4Input(byteArrayOf(0x08, 0x06, 0x0c, 0x0c, 0x0f),
+            listOf(buyEthAtLeast, sellEthPriced, pairParam(NATIVE_COIN, five), settleUsdc, takeUsdc)), value = five, router = UR_2_1_2)).leavesInRouter)
         // A settle-all reverts when the debt is above its maximum, so one of at most 1 ETH pays no more than 1 ETH, and the other 4 ETH
         // surely stay.
         assertTrue(steps(byteArrayOf(0x06, 0x0c, 0x0f), sellEth, pairParam(NATIVE_COIN, BigInteger.TEN.pow(18)), takeUsdc).leavesInRouter)
@@ -639,6 +647,36 @@ class V4SwapStepsTest {
         val takeAll = steps(eth, byteArrayOf(0x06, 0x08, 0x0f, 0x0c, 0x0c, 0x0f), sellSix, buyFive, pairParam(NATIVE_COIN, BigInteger.ZERO),
             pairParam(NATIVE_COIN, eth.multiply(BigInteger.valueOf(6))), settleUsdc, takeUsdc)
         assertTrue(takeAll.leavesInRouter)
+    }
+
+    /**
+     * #2555: 6 ETH sent, an exact output of 5 ETH, an exact input of 6 ETH, a SETTLE_ALL of ETH of at most 6 and a TAKE_ALL of USDC. Where
+     * the router does not check what an exact output delivers (V2, 2.1.1), the pool may deliver none of the 5 ETH, the settle then pays all
+     * 6 ETH, and no ETH surely stays: a caution, not a leftover. 2.1.2 reverts unless the 5 ETH arrive, so it pays at most 1 ETH and 5 ETH
+     * surely stay.
+     */
+    @Test
+    fun aSettleAfterAnExactOutputTheRouterDoesNotCheckMaySpendAllItHolds() {
+        val eth = BigInteger.TEN.pow(18)
+        val six = eth.multiply(BigInteger.valueOf(6))
+        val key = poolKey(NATIVE_COIN, USDC, 500)
+        val five = eth.multiply(BigInteger.valueOf(5))
+        val limit = BigInteger.TEN.pow(12)
+        // 4d85e047 (V2) has no minHopPriceX36; 3231810e (2.1.1) and 545a5d2a (2.1.2) add it to each swap struct.
+        fun input(priced: Boolean) = v4Input(byteArrayOf(0x08, 0x06, 0x0c, 0x0f), listOf(
+            if (priced) singlePoolWithPrice(key, false, five, limit, BigInteger.ZERO) else singlePool(key, false, five, limit),
+            if (priced) singlePoolWithPrice(key, true, six, BigInteger.ZERO, BigInteger.ZERO) else singlePool(key, true, six, BigInteger.ZERO),
+            pairParam(NATIVE_COIN, six),
+            pairParam(USDC, BigInteger.ZERO),
+        ))
+        listOf(UR_V2 to false, UR_2_1_1 to true).forEach { (router, priced) ->
+            val unchecked = assertNotNull(stepsOfV4(input(priced), value = six, router = router))
+            assertFalse(unchecked.leavesInRouter, router)
+            assertTrue(unchecked.mayStayInRouter, router)
+        }
+        val checked = assertNotNull(stepsOfV4(input(priced = true), value = six, router = UR_2_1_2))
+        assertTrue(checked.leavesInRouter)
+        assertFalse(checked.mayStayInRouter)
     }
 
     /** #2457: a SETTLE of 0 of a token, paid by the router, pays the router's whole debt of it from the router's own balance. */
