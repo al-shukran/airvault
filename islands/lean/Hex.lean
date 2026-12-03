@@ -4,7 +4,8 @@
 `hexText` (`core/model/.../Review.kt`) writes bytes as lowercase hex, two digits a byte. `DisplayValue.Bytes` shows bytes that way, and so
 does `toHex()` of `app.lensly.core.wallet`, which calls `hexText`. `hex32Upper` writes a 32-bit number as eight upper-case digits, for the
 sequence of a Bitcoin input. This file proves that a reader who reads the text the hex way gets back exactly the bytes (`read_hexText`) or
-the number (`read_hex32Upper`), so two different values never show the same text (`hexText_injective`, `hex32Upper_injective`).
+the number (`read_hex32Upper`), so two different values never show the same text (`hexText_injective`, `hex32Upper_injective`). The step-line display `Display.Hex`
+writes `0x` and `toHex()`, so it too shows each byte string by its own text (`hexDisplay_injective`, FS-660 property 2, #2565).
 
 The reader reads each digit by its value (`0`-`9`, `a`-`f`, `A`-`F`) and never looks at the writer's table, so a wrong character in a
 table is a digit that reads as another value, and the proofs fail.
@@ -142,6 +143,24 @@ theorem hex32Upper_injective (v w : Nat) (hv : v < 4294967296) (hw : w < 4294967
   rw [h] at h1
   exact Option.some.inj (h1.symm.trans h2)
 
+/-! ## The hex display of a step line (FS-660 property 2, #2565)
+
+`Display.Hex` (`chains/evm/signer/.../registry/Display.kt`) shows a bytes value as `0x` and `toHex()` of its bytes, which Display.kt
+imports from `app.lensly.core.wallet`, where it is `hexText` of `core/model`. A step line counts a value as shown through this display
+only if equal text means equal bytes: `hexDisplay_injective` proves that for bytes of any length. A JVM byte is read as its unsigned
+value, below 256, as above. -/
+
+/-- The prefix `Display.Hex` writes before the hex digits. -/
+def hexPrefix : String := "0x"
+
+/-- `Display.Hex.text`: `"0x" + value.peekBytes().toHex()`, with `toHex()` = `hexText`. -/
+def hexDisplay (bs : List Nat) : List Char := hexPrefix.toList ++ hexText bs
+
+/-- One `Display.Hex` never shows two byte strings by one text. -/
+theorem hexDisplay_injective (bs cs : List Nat) (hb : ∀ b ∈ bs, b < 256) (hc : ∀ c ∈ cs, c < 256)
+    (h : hexDisplay bs = hexDisplay cs) : bs = cs :=
+  hexText_injective bs cs hb hc (List.append_cancel_left h)
+
 /-! ## The Kotlin the definitions above transcribe -/
 
 /-- Each file, and the lines of it that a definition above transcribes. -/
@@ -168,6 +187,16 @@ def transcribed : List (String × String) := [
     }
     return String(text)
 }
+"),
+  ("../core/signer-api/src/main/kotlin/app/lensly/core/wallet/Hex.kt", r#"import app.airvault.core.model.hexText
+"#),
+  ("../core/signer-api/src/main/kotlin/app/lensly/core/wallet/Hex.kt", r#"fun ByteArray.toHex(): String = hexText(this)
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Display.kt", r#"import app.lensly.core.wallet.toHex
+"#),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Display.kt", s!"    object Hex : Identifying \{
+        override fun text(value: StepValue): String = \"{hexPrefix}\" + value.peekBytes().toHex()
+    }
 ")]
 
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
