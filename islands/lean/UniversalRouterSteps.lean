@@ -40,6 +40,11 @@ type and each approved dialect: V1.2, V2, and 2.1.x for the 2.1.1 and 2.1.2 depl
 - `permitBatchSteps_length`, `permitBatchSteps_by_index`, `transferBatchSteps_length` and `transferBatchSteps_by_index` (#2564): a
   PERMIT2_PERMIT_BATCH or PERMIT2_TRANSFER_FROM_BATCH of one detail or more is a batch of one step per detail, in order, and step `i` is
   the step of detail `i`.
+- `noted_batch_one_step_per_item`, `batchMap_one_step_per_item`, `noted_keeps_the_kind`, `noted_leaves` and
+  `the_allow_revert_batch_has_one_step_per_command` (#2572): the allow-revert note keeps one step per command, and `noted` keeps the
+  kind of each step: a line stays a line with the note after its text and the same warnings, address rows, unread commands and shown
+  values; an unread step stays the same step; a batch, through `Step.Batch.map(::noted)`, stays a batch with one step per item, step `i`
+  the note of step `i`; so the review reads the same leaves, each noted.
 - `the_execute_call_is_the_routers` (#2439): the call the describer reads has the signature of the router's `execute`, and its selector is
   the first four bytes of the signature's Keccak-256 hash, computed here (`selectorOf`) and checked by the kernel.
 - `the_allow_revert_note_is_the_routers`: the commands whose step says the batch still runs when they fail are exactly those the
@@ -72,7 +77,7 @@ from `model`; the text around it is copied.
 
 Trusted base, not proved here: the Kotlin semantics of `when` on an `Int`, of `and`, of a positional constructor call and of
 destructuring (`val (a, b) = list` binds `list[0]`, `list[1]`); `mapIndexed`, which `Step.Batch.each` calls (pinned) and which passes
-each item with its index, in order; `StepValue.arguments` and `items`, which give the decoded values
+each item with its index, in order; `map` and `flatMap` on a list, and `is` on the sealed `Step`; `StepValue.arguments` and `items`, which give the decoded values
 of a layout and of a tuple or array in ABI order (FS-656); `takeUnless` and `signum`; `ByteArray.addressAt(0)`, which reads a v3
 path's first 20 bytes as the token `path.decodeFirstToken()` reads, and `addressAt(at + FEE_BYTES)` each next token as the router's
 `skipToken` and `decodeFirstPool` read it, each as the same lowercase hex for the same 20 bytes; `zipWithNext` and `any`; the factory's
@@ -1659,6 +1664,94 @@ theorem transferBatchSteps_by_index {D S : Type} (itemStep : D → S) {details :
   · cases h
   · cases h; simp [each, List.getElem?_eq_getElem hi]
 
+/-! ## The allow-revert note: one step per item, each of its own kind (#2572)
+
+A command whose failure the allow-revert flag lets the batch pass gets `noted(step)` in `describe` (pinned there), and `noted` adds the
+note after the text of each line of the step: `Step.Line.noted` on a line, nothing on an unread step, and `Step.Batch.map(::noted)` on
+a batch, such as the one step per permit of a PERMIT2_PERMIT_BATCH (0x03). `Step` below is `Step` of Step.kt: a line (its text,
+warnings, address rows, unread commands and shown values, in the order of the constructor of `Step.Line`, pinned), an unread step (its
+warnings) or a batch (its items). -/
+
+/-- `Step` (Step.kt): a `Step.Line`, a `Step.Unread` or a `Step.Batch`. `V` stands for `StepValue`. -/
+inductive Step (V : Type) where
+  | line (text : String) (warnings addresses unreadCommands : List String) (shown : List V)
+  | unread (warnings : List String)
+  | batch (items : List (Step V))
+
+/-- `Step.Batch.map(transform)`: `Batch(items.map(transform))`, pinned whole (`batchClass`). -/
+def batchMap {V : Type} (transform : Step V → Step V) (items : List (Step V)) : Step V := .batch (items.map transform)
+
+/-- `noted(step)` (UniversalRouterSteps.kt, pinned whole, `notedFun`) with `ALLOW_REVERT_NOTE` as `note`: a line becomes
+`Line(text + note, warnings, addresses, unreadCommands, shown)` (`Step.Line.noted`, pinned, `lineNoted`), an unread step stays itself,
+and a batch is `step.map(::noted)`. -/
+def noted {V : Type} (note : String) : Step V → Step V
+  | .line text warnings addresses unreadCommands shown => .line (text ++ note) warnings addresses unreadCommands shown
+  | .unread warnings => .unread warnings
+  | .batch items => .batch (items.map (noted note))
+
+/-- `CallSteps.leavesOf` (pinned): the lines and unread steps of a step, in order, a batch read through. -/
+def leavesOf {V : Type} : Step V → List (Step V)
+  | .batch items => items.flatMap leavesOf
+  | s => [s]
+
+/-- `Step.Batch.map` keeps one step per item, for any transform: the result has as many items, and item `i` is the transform of
+item `i`. -/
+theorem batchMap_one_step_per_item {V : Type} (transform : Step V → Step V) (items : List (Step V)) :
+    ∃ out, batchMap transform items = .batch out ∧ out.length = items.length ∧
+      ∀ i, ∀ hi : i < items.length, out[i]? = some (transform items[i]) :=
+  ⟨items.map transform, rfl, by simp, fun i hi => by simp [List.getElem?_eq_getElem hi]⟩
+
+/-- The allow-revert note of a batch is `Step.Batch.map(::noted)`: still one step per item, step `i` the note of step `i`. -/
+theorem noted_batch_one_step_per_item {V : Type} (note : String) (items : List (Step V)) :
+    noted note (.batch items) = batchMap (noted note) items ∧
+      ∃ out, noted note (.batch items) = .batch out ∧ out.length = items.length ∧
+        ∀ i, ∀ hi : i < items.length, out[i]? = some (noted note items[i]) := by
+  have hb : noted note (.batch items) = batchMap (noted note) items := by simp [noted, batchMap]
+  have ⟨out, he, hl, hx⟩ := batchMap_one_step_per_item (noted note) items
+  exact ⟨hb, out, hb.trans he, hl, hx⟩
+
+/-- `noted` keeps the kind of a step: a line stays a line, with the note after its text and the same warnings, address rows, unread
+commands and shown values; an unread step stays the same step; a batch stays a batch of the same number of items. -/
+theorem noted_keeps_the_kind {V : Type} (note : String) :
+    (∀ text warnings addresses unreadCommands (shown : List V),
+      noted note (.line text warnings addresses unreadCommands shown) = .line (text ++ note) warnings addresses unreadCommands shown) ∧
+    (∀ warnings, noted note (.unread warnings : Step V) = .unread warnings) ∧
+    (∀ items : List (Step V), ∃ out, noted note (.batch items) = .batch out ∧ out.length = items.length) := by
+  refine ⟨fun _ _ _ _ _ => by simp [noted], fun _ => by simp [noted], fun items => ?_⟩
+  have ⟨_, out, he, hl, _⟩ := noted_batch_one_step_per_item note items
+  exact ⟨out, he, hl⟩
+
+/-- Two `flatMap`s over one list agree when their functions agree on its items. -/
+theorem flatMap_congr_mem {α β : Type} {f g : α → List β} : ∀ {l : List α}, (∀ x ∈ l, f x = g x) → l.flatMap f = l.flatMap g
+  | [], _ => rfl
+  | x :: l, h => by
+    have hl : l.flatMap f = l.flatMap g := flatMap_congr_mem (l := l) fun y hy => h y (List.mem_cons_of_mem x hy)
+    simp only [List.flatMap_cons, h x List.mem_cons_self, hl]
+
+/-- The review reads a noted step as the same leaves, in order, each noted: the same lines, each with the note after its text, and the
+same unread steps, so the same warnings, address rows, unread commands and shown values. -/
+theorem noted_leaves {V : Type} (note : String) : ∀ s : Step V, leavesOf (noted note s) = (leavesOf s).map (noted note)
+  | .line .. => by simp [noted, leavesOf]
+  | .unread _ => by simp [noted, leavesOf]
+  | .batch items => by
+    simp only [noted, leavesOf, List.flatMap_map, List.map_flatMap]
+    apply flatMap_congr_mem
+    intro x hx
+    have := List.sizeOf_lt_of_mem hx
+    exact noted_leaves note x
+termination_by s => sizeOf s
+
+/-- `describe`'s batch, with the allow-revert note: item `i` is the step of command `i` on input `i`, noted when the command sets the
+allow-revert flag and may fail without a revert (pinned in `describe`), so the note keeps one step per command. -/
+theorem the_allow_revert_batch_has_one_step_per_command {I V : Type} (d : Dialect) (note : String) (stepOf : Nat → I → Step V)
+    {commands : List Nat} {inputs : List I} (h : commands.length = inputs.length) {items : List (Step V)}
+    (hi : batchSteps (fun c input => if c &&& allowRevertFlag != 0 && mayFail d (c &&& commandMask d) then noted note (stepOf c input)
+      else stepOf c input) commands inputs = some items) {i : Nat} (hc : i < commands.length) (hn : i < inputs.length) :
+    items.length = commands.length ∧
+      items[i]? = some (if commands[i] &&& allowRevertFlag != 0 && mayFail d (commands[i] &&& commandMask d) then
+        noted note (stepOf commands[i] inputs[i]) else stepOf commands[i] inputs[i]) :=
+  ⟨batchSteps_length _ h hi, batchSteps_pairs_by_index _ h hi hc hn⟩
+
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
 -- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
 
@@ -2246,6 +2339,57 @@ through. -/
 #eval show IO Unit from do
   for (file, within, kotlin) in transcribed do
     match pinCheck file within kotlin (← IO.FS.readFile file) with
+    | .ok () => pure ()
+    | .error e => throw <| IO.userError s!"{e}\nwhich lean/UniversalRouterSteps.lean proves."
+
+/-! ## The allow-revert note, in Step.kt, UniversalRouterSteps.kt and CallSteps.kt (#2572) -/
+
+def callStepsKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CallSteps.kt"
+
+/-- The head of `Step.Line`, its constructor parameters in order, and `Step.Line.noted`, which `noted` models on a line. -/
+def lineNoted : String :=
+  "    class Line private constructor(\n" ++
+  "        val text: String,\n" ++
+  "        val warnings: List<String>,\n" ++
+  "        val addresses: List<String>,\n" ++
+  "        val unreadCommands: List<String>,\n" ++
+  "        /**\n" ++
+  "         * The decoded values whose text this line shows, in its text or in one of its warnings. The call's ledger counts a value as read when\n" ++
+  "         * a line of its steps holds it.\n" ++
+  "         */\n" ++
+  "        internal val shown: List<StepValue>,\n" ++
+  "    ) : Step {\n" ++
+  "        /** This line with [note] after its text, such as the allow-revert note of a router command. It shows the same values. */\n" ++
+  "        fun noted(note: String): Line = Line(text + note, warnings, addresses, unreadCommands, shown)\n"
+
+/-- `Step.Batch`, whole: its private constructor, `map` (`batchMap`) and `each`. -/
+def batchClass : String :=
+  "    class Batch private constructor(val items: List<Step>) : Step {\n" ++
+  "        /** This batch with [transform] applied to each item's step, so it still has exactly one step per item. */\n" ++
+  "        fun map(transform: (Step) -> Step): Batch = Batch(items.map(transform))\n" ++
+  "\n" ++
+  "        companion object {\n" ++
+  "            fun each(values: List<StepValue>, describe: (Int, StepValue) -> Step): Batch = Batch(values.mapIndexed(describe))\n" ++
+  "        }\n" ++
+  "    }\n"
+
+/-- `noted`, whole, which `noted` models. -/
+def notedFun : String :=
+  "    private fun noted(step: Step): Step = when (step) {\n" ++
+  "        is Step.Line -> step.noted(ALLOW_REVERT_NOTE)\n" ++
+  "        is Step.Unread -> step\n" ++
+  "        is Step.Batch -> step.map(::noted)\n" ++
+  "    }\n"
+
+/-- `CallSteps.leavesOf`, whole, which `leavesOf` models. -/
+def leavesOfFun : String :=
+  "        private fun leavesOf(step: Step): List<Step> = if (step is Step.Batch) step.items.flatMap(::leavesOf) else listOf(step)\n"
+
+/- Fails unless each piece that `batchMap`, `noted` and `leavesOf` model occurs once outside comments, as whole lines starting a line
+(`pinCheck` with no `within`), so a change to any of them fails this file. -/
+#eval show IO Unit from do
+  for (file, kotlin) in [(stepKt, lineNoted), (stepKt, batchClass), (kt, notedFun), (callStepsKt, leavesOfFun)] do
+    match pinCheck file none kotlin (← IO.FS.readFile file) with
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/UniversalRouterSteps.lean proves."
 

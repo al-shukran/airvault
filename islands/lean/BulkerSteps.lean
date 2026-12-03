@@ -21,6 +21,10 @@ file proves that choice equal to the bulker's own, for every action:
 - `the_invoke_arguments_are_the_bulkers`: the signature, and the arguments the describer reads the action words and their data from.
 - `bulkerBatch_length` and `bulkerBatch_pairs_by_index` (#2564): the batch `describe` builds has one step per action, in order, and step
   `i` is the step of action word `i` with data item `i`; `bulkerBatch_none_when_counts_differ`: unequal counts give no batch.
+- `bulker_describe_is_the_first_unread_action_or_the_batch` (#2572): the step `describe` returns for a call of one action or more is,
+  when some action's step is `Step.Unread` (an action Comet refuses), the first such step, with its own reason, every action before
+  it being read; and otherwise the batch above. So one unread action makes the whole call that one unread step, and the readable
+  actions' lines are not shown. `stepOfActions_is_firstUnreadOr`: the approval theorems read the same model of the same pinned line.
 - `the_selector_is_the_bulkers`: the selector `invoke` is called with is the first four bytes of the Keccak-256 hash of its signature,
   checked by the kernel; the Kotlin constant `INVOKE_SELECTOR` is pinned to the same value, and so is the guard of `describe` that
   compares the call's selector with it (#2448).
@@ -646,6 +650,65 @@ theorem bulkerBatch_pairs_by_index {N V S : Type} [Inhabited N] (actionStep : N 
     · cases h
       simp [each, List.getElem?_eq_getElem hd, List.getElem?_eq_getElem hn]
 
+/-! ## The step `describe` returns: the first unread action, or the batch (#2572) -/
+
+/-- `steps.firstOrNull { it is Step.Unread } ?: whole` (Kotlin's `firstOrNull`, trusted): the first of `steps` that `isUnread` holds for
+(`is Step.Unread`), and `whole` when there is none. -/
+def firstUnreadOr {S : Type} (isUnread : S → Bool) (steps : List S) (whole : S) : S := (steps.find? isUnread).getD whole
+
+/-- `firstUnreadOr` is the first unread step, every step before it being read, or, when no step is unread, `whole`. -/
+theorem firstUnreadOr_cases {S : Type} (isUnread : S → Bool) (whole : S) : ∀ steps : List S,
+    (∃ i, ∃ hi : i < steps.length, isUnread steps[i] = true ∧ (∀ j, ∀ hj : j < i, isUnread (steps[j]'(by omega)) = false) ∧
+      firstUnreadOr isUnread steps whole = steps[i]) ∨
+    ((∀ s ∈ steps, isUnread s = false) ∧ firstUnreadOr isUnread steps whole = whole)
+  | [] => .inr ⟨by simp, rfl⟩
+  | s :: rest => by
+    cases hs : isUnread s with
+    | true => exact .inl ⟨0, by simp, hs, fun _ hj => absurd hj (Nat.not_lt_zero _), by simp [firstUnreadOr, hs]⟩
+    | false =>
+      have hf : firstUnreadOr isUnread (s :: rest) whole = firstUnreadOr isUnread rest whole := by
+        simp [firstUnreadOr, hs]
+      rcases firstUnreadOr_cases isUnread whole rest with ⟨i, hi, hu, hb, he⟩ | ⟨hn, he⟩
+      · refine .inl ⟨i + 1, by simp; omega, by simpa using hu, fun j hj => ?_, by rw [hf, he]; simp⟩
+        cases j with
+        | zero => simpa using hs
+        | succ k => simpa using hb k (by omega)
+      · exact .inr ⟨by simp [hs]; exact hn, by rw [hf, he]⟩
+
+/-- `describe` from `names` and `data` on (pinned whole, `describeText`): `none` where `bulkerBatch` is (the count check and the line of
+no action), and otherwise `steps.items.firstOrNull { it is Step.Unread } ?: steps` (`returnText`), with `batch` the `Step.Batch` that
+`Step.Batch.each` makes of its items. -/
+def bulkerDescribe {N V S : Type} [Inhabited N] (actionStep : N → V → S) (isUnread : S → Bool) (batch : List S → S) (names : List N)
+    (data : List V) : Option S :=
+  (bulkerBatch actionStep names data).map fun steps => firstUnreadOr isUnread steps (batch steps)
+
+/-- The step a bulker call of one action or more returns (any actions, any data, whatever each action's step is): when an action's step
+is unread (`Step.Unread`, an action Comet refuses), the whole call is the first such step, with its own reason and nothing else, every
+action before it being read; otherwise it is the batch of one step per action, step `i` the step of action word `i` with data item `i`. -/
+theorem bulker_describe_is_the_first_unread_action_or_the_batch {N V S : Type} [Inhabited N] (actionStep : N → V → S)
+    (isUnread : S → Bool) (batch : List S → S) {names : List N} {data : List V} {r : S}
+    (h : bulkerDescribe actionStep isUnread batch names data = some r) :
+    ∃ steps : List S, steps.length = names.length ∧ steps.length = data.length ∧
+      (∀ i, ∀ hn : i < names.length, ∀ hd : i < data.length, steps[i]? = some (actionStep names[i] data[i])) ∧
+      ((∃ i, ∃ hi : i < steps.length, isUnread steps[i] = true ∧ (∀ j, ∀ hj : j < i, isUnread (steps[j]'(by omega)) = false) ∧
+          r = steps[i]) ∨
+        ((∀ s ∈ steps, isUnread s = false) ∧ r = batch steps)) := by
+  unfold bulkerDescribe at h
+  cases hb : bulkerBatch actionStep names data with
+  | none => simp [hb] at h
+  | some steps =>
+    simp only [hb, Option.map_some, Option.some.injEq] at h
+    have ⟨hn, hd⟩ := bulkerBatch_length actionStep hb
+    refine ⟨steps, hn, hd, fun i hi hj => bulkerBatch_pairs_by_index actionStep hb hi hj, ?_⟩
+    rcases firstUnreadOr_cases isUnread (batch steps) steps with ⟨i, hi, hu, hp, he⟩ | ⟨hu, he⟩
+    · exact .inl ⟨i, hi, hu, hp, h.symm.trans he⟩
+    · exact .inr ⟨hu, h.symm.trans he⟩
+
+/-- The end of `describe` that the approval theorems above read (`stepOfActions`) is this `firstUnreadOr`, with the batch of the steps as
+`whole`: one model of the one pinned line. -/
+theorem stepOfActions_is_firstUnreadOr (steps : List Step) :
+    stepOfActions steps = firstUnreadOr (fun | .unread => true | _ => false) steps (.batch steps) := rfl
+
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
 -- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
 
@@ -1003,6 +1066,10 @@ selector the proofs above cover is the one it checks (#2448). -/
 def guardText : String :=
   "        if (call.chainId != MAINNET || call.contract != BULKER || selector != INVOKE_SELECTOR || signature != INVOKE_SIGNATURE) return null\n"
 
+/-- The step `describe` returns, which `bulkerDescribe` models as `firstUnreadOr` (#2572): the first action whose step is
+`Step.Unread`, or the batch of every action's step. -/
+def returnText : String := "        return steps.items.firstOrNull { it is Step.Unread } ?: steps\n"
+
 /-- The whole `describe`: the guard, the decoded `names` and `data`, the count check, the line of no action, and the batch `bulkerBatch`
 models, whose step `index` is the action of `names[index]` with data `index` (#2564). -/
 def describeText : String :=
@@ -1014,7 +1081,7 @@ def describeText : String :=
   "        // One step per action: the names and data have the same count, so each data item pairs with the name at its index.\n" ++
   "        val steps = Step.Batch.each(data) { index, item -> actionStep(call, names[index], item) }\n" ++
   "        // An action Comet refuses reverts the whole call, so the call is shown as that refusal.\n" ++
-  "        return steps.items.firstOrNull { it is Step.Unread } ?: steps\n    }\n"
+  returnText ++ "    }\n"
 
 /-- Each piece, the declaration it must lie in (`none`: the piece's own first line), and the Kotlin rendered from the model that the
 file must contain. -/
