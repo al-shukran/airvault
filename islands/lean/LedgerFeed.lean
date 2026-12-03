@@ -43,12 +43,15 @@ Trusted base, not proved here: the JDK's `BigInteger` (`signum`, `bitLength`, `t
 `BigInteger(text, 16)`), `String.format("%064x", n)` for 0 <= n < 2^256, which writes the 64 hex digits that `BigInteger(text, 16)`
 reads back as n, `ByteArrayOutputStream` (`write` appends, `toByteArray` returns what was written), and `ByteArray(n)` (n zero
 bytes), `copyInto`, `copyOf`, `takeLast` and `+`; Kotlin's `ArrayList`, `HashMap` and `getOrPut` (as in `Coverage.lean`),
-`HashSet`, `filter`, `map`, `mapNotNullTo`, `subList(...).clear()` and `toIntArray`, which keep the elements in order; object
-identity, which `in` uses for a `StepValue` (it has no `equals`); that `toHex().padStart(64, '0')` of four bytes is the hex text
+`HashSet`, `filter`, `map`, `mapNotNullTo`, `subList(...).clear()` and `toIntArray`, which keep the elements in order; Kotlin's
+`==` and `in` on a class that declares no `equals` and extends no class but `Any`, which compare object identity (the section "A
+`StepValue` is equal only to itself" pins the whole class `StepValue.Value`, which declares neither `equals` nor `hashCode` and
+extends nothing); that `toHex().padStart(64, '0')` of four bytes is the hex text
 `BigInteger(text, 16)` reads as their big-endian number (`Hex.lean` proves `toHex` reads back to the bytes); Kotlin's evaluation of
 arguments in the order they are written, and of a class's initializers in declaration order (`items` before `id`). An amount
-`toUint256` refuses throws, which the model reads as no log: a log is covered while every append returned. The `topLevel` flag of
-a value orders only the caution rows, so the model leaves it out.
+`toUint256` refuses throws, which the model reads as no log; UnreadRollback.lean proves that such a throw leaves no half-appended op
+in any log whose steps are shown (`described_steps_read_a_whole_log`). The `topLevel` flag of a value orders only the caution rows,
+so the model leaves it out.
 
 The last command of this file checks, with the shared `pinCheck` (#2328), that the Kotlin and Rust files still hold each transcribed
 piece exactly once as code, inside the declaration it names; the op helpers, the `RouterOp` entries, the Rust op constants and the

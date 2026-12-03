@@ -16,6 +16,9 @@ before the command and cuts the log back to it. This file proves:
   any order and nested to any depth (`Prog`), only appends to the log, so the first theorem holds for each of them.
 - `rollBack_of_grows`: `RouterLog.rollBack` of the mark of a log, on any log that grew from it, gives that log back, and
   `nested_grows`: a nested read only appends, so a read inside a read is covered too.
+- `described_steps_read_a_whole_log` (#2573): when a describer throws anywhere, a `toUint256` refusal in the middle of
+  `RouterLog.append` included, the log of every call whose steps `CallSteps.describe` returns holds only whole ops; and
+  `described_escapes_only_other`: only a throw no catch of the registry package matches leaves `CallSteps.describe`.
 
 The model is the four lists of `RouterLog` that `report` passes to the island: `kinds`, `tokens`, `flags` and the bytes of
 `amounts`. The token numbering (`ids`) is not rolled back: a number given in a rolled-back command names no op left in the log,
@@ -25,7 +28,10 @@ Trusted base, not proved here: the Kotlin semantics of `ArrayList.subList(from, 
 throws when `from` is past the end), `ByteArray.copyOf(n)` (the first `n` bytes, padded with zeros), `ByteArrayOutputStream`
 (`reset` empties it, `write` appends, `size` and `toByteArray` read it); that only `RouterLog`'s own methods touch its private
 lists (COMPILED); that a describer reaches the log only through its `StepCall` (`RouterLog` is private to `StepCall`, COMPILED);
-and that the `catch` of `stepOf` catches what a describer throws, a `RuntimeException` (an `Error` leaves the whole describe).
+and the JVM's exception semantics: a `catch (e: RuntimeException)` catches exactly the throwables whose class extends
+`RuntimeException` (`require`, `check`, `checkNotNull`, an index past the end and a failed cast all throw one), and a throwable no
+`catch` on the way matches leaves every frame it passes, so an `Error` or a checked exception thrown in a describer leaves the
+review, which `guardedDecode` turns into a refusal (section "The catches a throw passes", pinned).
 
 The last command of this file checks, with the shared `pinCheck` (#2328), that the Kotlin still holds each transcribed piece:
 the whole of `RouterLog`, so no other method of it can change the lists; `StepCall.nested` and `StepLedger.nested`; the only

@@ -727,7 +727,8 @@ Kotlin throws there is no text, so the model gives `none` and the theorems speak
 
 Trusted base besides the header's: `BigInteger.bitLength()` of a number is at most 24 exactly when it is at least -2^24 and below 2^24,
 `BigInteger.toInt()` is its low 32 bits read as a signed number (`javaToInt`), and `Int.toLong()` and `BigInteger.valueOf` keep a
-number; `decimalsOf(token)` gives one answer for one token; and the Kotlin compiler resolves each call in the pinned lines to the
+number; that `decimalsOf(token)` gives one answer for one token is proved below (section "One token, one number of places",
+`decimalsOf_one_answer`); and the Kotlin compiler resolves each call in the pinned lines to the
 declaration of that name pinned here (no member or import of the same name shadows it). Each display is pinned whole, so its own
 members are pinned too. -/
 
