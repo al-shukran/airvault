@@ -18,11 +18,12 @@ steps:
   compile        the main and unit-test code of :app, :lumio, :shared and of every pure JVM module with tests
   unit           every unit test except the Roborazzi pixel tests of :app and :lumio and the fuzz targets
   fuzz           the Jazzer seed replays (app.lensly.fuzz.*), in their own JVM with -PfuzzLane
-  kani           the Kani proofs of the Rust islands in parallel, without the slow harnesses in islands/kani-nightly.txt; no Gradle;
-                 ci.yml runs it only when islands/ changed
-  kani-full      every Kani proof in parallel, the slow ones included (nightly.yml)
+  kani           the Kani proofs of the Rust islands in parallel, without the slow harnesses in islands/kani-nightly.txt and the heavy
+                 ones in islands/kani-heavy.txt; no Gradle; ci.yml runs it only when islands/ changed
+  kani-nightly   the slow Kani proofs that islands/kani-nightly.txt lists, KANI_NIGHTLY_JOBS at a time (nightly.yml, after kani)
+  kani-heavy     the heavy Kani proofs that islands/kani-heavy.txt lists, one at a time, on a machine with 32 GB or more; no workflow runs it
   lean           the Lean 4 proofs of islands/lean/: the FS-658 ceilings the Kani proofs build on, the FS-656 texts, and the FS-660 describers' effect choice;
-                 no Gradle; ci.yml runs it on every push, and nightly.yml with kani-full
+                 no Gradle; ci.yml runs it on every push, and nightly.yml before kani
   lint           lintReportDebug of the main sources of :app, :lumio and :shared (nightly)
   apk            the Lumio debug APK, :lumio:assembleDebug (nightly)
   android-tests  androidTest and benchmark compile of :app and :lumio (nightly)
@@ -181,7 +182,8 @@ run_fuzz() {
 }
 
 # Kani proves the islands' decisions (islands/src/), in islands/, where rust-toolchain.toml pins the toolchain. A harness that
-# islands/kani-nightly.txt lists is too slow for the pull request gate: `kani` leaves it out, and `kani-full` runs every harness.
+# islands/kani-nightly.txt lists is too slow for the pull request gate, and one that islands/kani-heavy.txt lists is too heavy for the
+# 16 GB runner: `kani` leaves both out, `kani-nightly` runs only the first and `kani-heavy` only the second.
 # ci.yml caches Kani by KANI_VERSION (~/.kani and the cargo-kani binaries), and a cache miss installs it here.
 KANI_VERSION=0.68.0
 # The CBMC release bundle that `cargo kani setup` unpacks. Setup would download it unchecked, so run_kani downloads it, checks this
@@ -189,6 +191,10 @@ KANI_VERSION=0.68.0
 KANI_BUNDLE_URL="https://github.com/model-checking/kani/releases/download/kani-$KANI_VERSION/kani-$KANI_VERSION-x86_64-unknown-linux-gnu.tar.gz"
 KANI_BUNDLE_SHA256=32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae7843d3
 KANI_NIGHTLY="$ROOT/islands/kani-nightly.txt"
+KANI_HEAVY="$ROOT/islands/kani-heavy.txt"
+# How many slow harnesses `kani-nightly` runs at once. One alone peaks at several GB (registry 5.6 GB); four at once (-j on four
+# CPUs), and then two, starved the 16 GB nightly runner until GitHub lost it (#2037).
+KANI_NIGHTLY_JOBS=1
 
 # The harness names of the islands, one per line: the Harness column of `cargo kani list`. The list build needs -Z stubbing (cbor.rs
 # stubs is_utf8 and bytes_ge), which the metadata in islands/Cargo.toml does not reach; the runs read that metadata.
@@ -196,14 +202,27 @@ kani_listed() {
     (cd "$ROOT/islands" && cargo kani list -Z stubbing) | awk -F'|' '$3 ~ /^ *airvault_islands *$/ { gsub(/^ +| +$/, "", $4); print $4 }'
 }
 
-# The names in islands/kani-nightly.txt, one per line. Blank lines and # comments are left out.
-kani_nightly() {
-    grep -v -E '^[[:space:]]*(#|$)' "$KANI_NIGHTLY" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' || true
+# The names in the list file $1 (islands/kani-nightly.txt or islands/kani-heavy.txt), one per line. Blank lines and # comments are left out.
+kani_names() {
+    grep -v -E '^[[:space:]]*(#|$)' "$1" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' || true
 }
 
-# $1 is kani (the pull request gate: every harness but the nightly ones) or kani-full (every harness).
+# Runs the harnesses named in $1, one per line, $2 at a time.
+run_kani_listed() {
+    local -a picked=()
+    local name
+    while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        picked+=(--harness "$name")
+    done <<< "$1"
+    [ "${#picked[@]}" -gt 0 ] || { echo "run-step: the Kani list names no harness" >&2; exit 1; }
+    (cd "$ROOT/islands" && cargo kani --exact --output-format=terse -j "$2" "${picked[@]}")
+}
+
+# $1 is kani (the pull request gate: every harness but the slow and the heavy ones), kani-nightly (only the slow ones) or
+# kani-heavy (only the heavy ones).
 run_kani() {
-    local mode="$1" all nightly name
+    local mode="$1" all nightly heavy excluded name
     if ! command -v cargo-kani >/dev/null 2>&1; then
         cargo install --locked kani-verifier --version "$KANI_VERSION"
     fi
@@ -215,25 +234,28 @@ run_kani() {
     curl -sSfL -o "$bundle" "$KANI_BUNDLE_URL"
     echo "$KANI_BUNDLE_SHA256  $bundle" | sha256sum -c -
     cargo kani setup --use-local-bundle "$bundle"
-    # Kani 0.68 runs --jobs only with the terse output format.
-    if [ "$mode" = kani-full ]; then
-        (cd "$ROOT/islands" && cargo kani --output-format=terse -j)
-        return 0
-    fi
     [ -f "$KANI_NIGHTLY" ] || { echo "run-step: $KANI_NIGHTLY is missing" >&2; exit 1; }
+    [ -f "$KANI_HEAVY" ] || { echo "run-step: $KANI_HEAVY is missing" >&2; exit 1; }
     all="$(kani_listed)"
     [ -n "$all" ] || { echo "run-step: cargo kani list names no harness" >&2; exit 1; }
-    nightly="$(kani_nightly)"
+    nightly="$(kani_names "$KANI_NIGHTLY")"
+    heavy="$(kani_names "$KANI_HEAVY")"
+    excluded="$(printf '%s\n%s\n' "$nightly" "$heavy")"
     while IFS= read -r name; do
         [ -n "$name" ] || continue
-        grep -qxF -- "$name" <<< "$all" || { echo "run-step: $KANI_NIGHTLY names $name, which cargo kani does not list" >&2; exit 1; }
-    done <<< "$nightly"
+        grep -qxF -- "$name" <<< "$all" || { echo "run-step: $KANI_NIGHTLY or $KANI_HEAVY names $name, which cargo kani does not list" >&2; exit 1; }
+    done <<< "$excluded"
+    # Kani 0.68 runs --jobs only with the terse output format.
+    case "$mode" in
+        kani-nightly) run_kani_listed "$nightly" "$KANI_NIGHTLY_JOBS"; return 0 ;;
+        kani-heavy) run_kani_listed "$heavy" 1; return 0 ;;
+    esac
     local -a gate=()
     while IFS= read -r name; do
         [ -n "$name" ] || continue
-        grep -qxF -- "$name" <<< "$nightly" || gate+=(--harness "$name")
+        grep -qxF -- "$name" <<< "$excluded" || gate+=(--harness "$name")
     done <<< "$all"
-    [ "${#gate[@]}" -gt 0 ] || { echo "run-step: every harness is nightly, so the pull request gate has none" >&2; exit 1; }
+    [ "${#gate[@]}" -gt 0 ] || { echo "run-step: every harness is slow or heavy, so the pull request gate has none" >&2; exit 1; }
     (cd "$ROOT/islands" && cargo kani --exact --output-format=terse -j "${gate[@]}")
 }
 
@@ -297,7 +319,8 @@ case "$step" in
     unit) run_unit ;;
     fuzz) run_fuzz ;;
     kani) run_kani kani ;;
-    kani-full) run_kani kani-full ;;
+    kani-nightly) run_kani kani-nightly ;;
+    kani-heavy) run_kani kani-heavy ;;
     lean) run_lean ;;
     lint) run_lint ;;
     apk) run_apk ;;

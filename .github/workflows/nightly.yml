@@ -450,14 +450,15 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # Every Kani proof of the islands (islands/), the slow ones included, and the Lean proofs they build on (islands/lean/). The pull request gate (ci.yml, `kani`) leaves out the harnesses
-  # listed in islands/kani-nightly.txt, so this job reruns them. It restores Kani and Lean by the keys ci.yml uses and saves nothing: a
+  # The Kani proofs of the islands (islands/) and the Lean proofs they build on (islands/lean/). The pull request gate (ci.yml, `kani`) leaves out the harnesses
+  # listed in islands/kani-nightly.txt and islands/kani-heavy.txt. This job runs the gate set, then the harnesses in kani-nightly.txt one at a time (#2037);
+  # kani-heavy.txt runs in no CI job, only by hand. It restores Kani and Lean by the keys ci.yml uses and saves nothing: a
   # cache miss installs Kani, or downloads Lean, for this run only. A scheduled run skips it when master has not changed, as it skips `build`.
   kani:
     needs: changes
     if: ${{ !cancelled() && github.event_name != 'push' && needs.changes.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -481,8 +482,14 @@ jobs:
       - name: Lean
         run: scripts/ci/run-step.sh lean
 
-      - name: Kani, every harness
-        run: scripts/ci/run-step.sh kani-full
+      - name: Kani, the gate harnesses
+        timeout-minutes: 25
+        run: scripts/ci/run-step.sh kani
+
+      # Measured times are in islands/kani-nightly.txt.
+      - name: Kani, the nightly harnesses
+        timeout-minutes: 270
+        run: scripts/ci/run-step.sh kani-nightly
 
   report:
     # Guideline 2.5: one issue per failing check, named for the check. A run that fails a check with an open issue comments on
