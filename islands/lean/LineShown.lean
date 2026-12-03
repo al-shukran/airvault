@@ -9,7 +9,7 @@ shows it (`alsoShown`). `noted_inv` proves `noted` keeps that. A display that th
 `StepValue.unshownAsDefault` (`StepLedger.kt`) leaves a value unshown as a `Default` only when that Default's `holds` is true for it, and
 `holds_iff` proves that each `holds` is exactly the no-effect condition FS-660 lists for its Default (`spec`): a word of 0; a recipient
 that pays the signer (`StepCall.paysSigner`, which `TokenText.lean` proves is "the account `paid` gives is the signer"); the account that
-calls the market; the zero address; an empty list; a permit with no details; a call with no withdrawal amounts.
+calls the market; the zero address; an empty list; a permit with no details; a call with no withdrawal amounts; empty hook data.
 
 Trusted, not modelled: `BigInteger(hex, 16)` of hex digits is never negative, so `signum() == 0` means the word is 0; `StringBuilder.append`
 and `ArrayList` add to the end; `CharSequence.contains` is "occurs as a substring"; Kotlin's `String.equals` compares characters.
@@ -142,13 +142,13 @@ theorem noted_inv (b : Builder V) (note : Text) (h : Inv' b) : Inv' (b.noted not
 /-- The entries of `enum class Default`. -/
 inductive Default where
   | priceLimitZero | minimumZero | recipientSigner | payerRouter | noHook | noHopPrice | permitNoDetails | aaveReferralZero
-  | compoundAccountCaller | lidoReferralNone | withdrawalOwnerNoRequest | withdrawalOwnerCaller
+  | compoundAccountCaller | lidoReferralNone | withdrawalOwnerNoRequest | withdrawalOwnerCaller | noHookData
   deriving DecidableEq
 
 /-- What a `holds` reads of the value and the call. `word` is `peekWord()`, which is never negative; `address` is `peekAddress()`;
 `id < 0` for an array or tuple; `itemsEmpty` is `items().isEmpty()`; `firstItemsEmpty` is `items().first().items().isEmpty()`, none
 where `first()` throws; `paysSigner` is `call.paysSigner(peekAddress())`; `caller` is `call.caller`; `firstArgEmpty` is
-`call.items(0).isEmpty()`. -/
+`call.items(0).isEmpty()`; `bytesEmpty` is `peekBytes().isEmpty()`, none where `peekBytes` throws. -/
 structure Reads where
   word : Nat
   address : Text
@@ -158,6 +158,17 @@ structure Reads where
   paysSigner : Bool
   caller : Text
   firstArgEmpty : Bool
+  bytesEmpty : Option Bool
+
+/-- Every `Default`, once each. -/
+def Default.all : List Default :=
+  [.priceLimitZero, .minimumZero, .recipientSigner, .payerRouter, .noHook, .noHopPrice, .permitNoDetails, .aaveReferralZero,
+   .compoundAccountCaller, .lidoReferralNone, .withdrawalOwnerNoRequest, .withdrawalOwnerCaller, .noHookData]
+
+theorem Default.mem_all (d : Default) : d ∈ Default.all := by
+  cases d <;> simp [Default.all]
+
+theorem Default.all_nodup : Default.all.Nodup := by decide
 
 /-- `ProtocolSteps.NO_ADDRESS`. -/
 def noAddress : Text := "0x0000000000000000000000000000000000000000".toList
@@ -179,6 +190,7 @@ def Default.holds : Default → Reads → Option Bool
   | .lidoReferralNone, r => some (r.address == noAddress)
   | .withdrawalOwnerNoRequest, r => some r.firstArgEmpty
   | .withdrawalOwnerCaller, r => some (r.address == noAddress)
+  | .noHookData, r => r.bytesEmpty
 
 /-- The no-effect value of each `Default`, as FS-660 lists it. -/
 def Default.spec : Default → Reads → Prop
@@ -194,6 +206,7 @@ def Default.spec : Default → Reads → Prop
   | .lidoReferralNone, r => r.address = noAddress
   | .withdrawalOwnerNoRequest, r => r.firstArgEmpty = true
   | .withdrawalOwnerCaller, r => r.address = noAddress
+  | .noHookData, r => r.bytesEmpty = some true
 
 theorem signum_eq_zero (n : Nat) : signum n = 0 ↔ n = 0 := by
   unfold signum; split <;> simp_all
@@ -333,6 +346,12 @@ def transcribed : List (String × Option String × String) := [
   (stepLedgerKt, some "internal enum class Default(val text: String) {", r#"    WITHDRAWAL_OWNER_CALLER("Withdrawal owner not shown. It is the zero address, so the queue makes the account that calls it the owner.") {
         override fun holds(call: StepCall, value: StepValue): Boolean = value.peekAddress() == ProtocolSteps.NO_ADDRESS
     },
+"#),
+  (stepLedgerKt, some "internal enum class Default(val text: String) {", r#"    NO_HOOK_DATA("Hook data not shown. It is empty, and the pool has no hook.") {
+        override fun holds(call: StepCall, value: StepValue): Boolean = value.peekBytes().isEmpty()
+    },
+"#),
+  (stepLedgerKt, none, r#"        fun peekBytes(): ByteArray = checkNotNull(hexBytesOrNull((value as AbiValue.Dynamic).hex)) { "not bytes" }
 "#),
   (protocolStepsKt, none, r#"    internal const val NO_ADDRESS = "0x0000000000000000000000000000000000000000"
 "#),
@@ -529,3 +548,11 @@ through. -/
     match pinCheck file within text (← IO.FS.readFile file) with
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/LineShown.lean proves."
+
+/- Fails the check when `StepLedger.kt` overrides `holds` more or fewer times than `Default` has entries (`Default.all`, which
+`Default.mem_all` and `Default.all_nodup` prove lists each once): every `Default` entry overrides `holds` once, so an entry added in
+Kotlin must be added to `Default` here, with its `holds`, its `spec` and its pin, before the check passes. -/
+#eval show IO Unit from do
+  let entries := ((← IO.FS.readFile stepLedgerKt).splitOn "override fun holds(").length - 1
+  unless entries = Default.all.length do
+    throw <| IO.userError s!"StepLedger.kt overrides holds {entries} times, and lean/LineShown.lean models {Default.all.length} Defaults"
