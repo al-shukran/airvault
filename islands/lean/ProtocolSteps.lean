@@ -17,6 +17,8 @@ by an `Exemption` or a `Default`. This file proves that choice equal to the cont
 - `a_repayment_of_the_maximum_is_refused_where_the_pool_always_reverts`: an Aave `repay` or `repayWithPermit` is refused
   (`refusedRepayAll`, rendered from `repayAllConds` and pinned below) exactly when the pool reverts on it whatever else holds: an
   amount of 2^256 - 1 on behalf of an account other than the message sender (ValidationLogic.sol :180-183).
+- `lidoRequests_length` and `lidoRequests_by_index` (#2564): a Lido `requestWithdrawals` of one amount or more is a batch of one step per
+  amount, in order, and step `i` is the line of amount `i` (with the owner's warning on step 0 only).
 
 `spec` models each contract at a pinned commit, and it is TRUSTED as that model (FS-660 Trusted Base): Aave V3 aave-dao/aave-v3-origin
 8305565ae342f1773c42cd2e4593f175fe5968a0 (`src/contracts/protocol/pool/Pool.sol`, `src/contracts/protocol/libraries/logic/
@@ -39,7 +41,8 @@ holds each declaration exactly once outside comments, whole (`pinCheck`, #2328).
 checks that changing any one part of the model changes the rendered Kotlin, and that no index in it is written outside the model.
 
 Trusted base, not proved here: the Kotlin semantics of `mapOf`, `+` on maps (the right side wins), `buildMap` and `put` (a later put
-wins), `if`, and `forEach`; `StepCall.arg`, `items`, `exempt`, `sent`, `caller` and `from`, which give the decoded value at an index, the
+wins), `if`, `forEach`, and `mapIndexed`, which `Step.Batch.each` calls (pinned) and which passes each item with its index, in order;
+`StepCall.arg`, `items`, `exempt`, `sent`, `caller` and `from`, which give the decoded value at an index, the
 items of an array, the native amount sent and the message sender and signer of the call (FS-656); `describe` receives the lowercase
 contract and selector of an approved entry, whose parameters are decoded with its signature's types (`CallSteps.describe`,
 `WhitelistEntry`); `ContractCall.MAX_UINT256` is 2^256 - 1 (`maxUint256`), and `peekAddress` and `caller` are lowercase addresses, so
@@ -736,6 +739,42 @@ theorem a_repayment_of_the_maximum_is_refused_where_the_pool_always_reverts :
       ne_eq] at this
     simp [repayAllRefused, repayAllConds, RepayCond.holds, Src.account, this.1, hm, Ne.symm this.2]
 
+/-! ## A Lido withdrawal request's steps: one step per amount, in order (#2564) -/
+
+/-- `Step.Batch.each(values, describe)`, pinned in Step.kt: `Batch(values.mapIndexed(describe))`, whose item `i` is `describe` of index
+`i` and item `i` of `values` (Kotlin's `mapIndexed`, trusted). -/
+def each {V S : Type} (values : List V) (describe : Nat → V → S) : List S := values.mapIdx describe
+
+/-- The steps of `requestWithdrawals` in `LIDO_WITHDRAWALS` (`0xd6681042`, rendered by `body` and pinned with the whole
+map `LIDO_WITHDRAWALS`): `none` for no amounts (its line "Request no Lido withdrawals"), and otherwise
+`Step.Batch.each(amounts) { index, amount -> line { … } }`, with `lineOf index amount` that line, which says the owner's warning only
+when `index == 0`. `amounts` is `c.items(0)` (`bd`, from the model's `("amounts", .items 0)`), the queue's `_amounts` by
+`every_call_chooses_the_contracts_effect`. -/
+def lidoRequests {V S : Type} (lineOf : Nat → V → S) (amounts : List V) : Option (List S) :=
+  if amounts.isEmpty then none else some (each amounts lineOf)
+
+/-- A request of one amount or more is a batch, and a request of none is its line. -/
+theorem lidoRequests_isSome {V S : Type} (lineOf : Nat → V → S) (amounts : List V) :
+    (lidoRequests lineOf amounts).isSome = !amounts.isEmpty := by
+  cases amounts <;> simp [lidoRequests]
+
+/-- The batch has one step per amount the call requests. -/
+theorem lidoRequests_length {V S : Type} (lineOf : Nat → V → S) {amounts : List V} {steps : List S}
+    (h : lidoRequests lineOf amounts = some steps) : steps.length = amounts.length := by
+  unfold lidoRequests at h
+  split at h
+  · cases h
+  · cases h; simp [each]
+
+/-- Step `i` of the batch is the line of amount `i`, at every index the call has an amount for. -/
+theorem lidoRequests_by_index {V S : Type} (lineOf : Nat → V → S) {amounts : List V} {steps : List S}
+    (h : lidoRequests lineOf amounts = some steps) {i : Nat} (hi : i < amounts.length) :
+    steps[i]? = some (lineOf i amounts[i]) := by
+  unfold lidoRequests at h
+  split at h
+  · cases h
+  · cases h; simp [each, List.getElem?_eq_getElem hi]
+
 -- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
 
 /-- What the scanner is inside: a string, a raw string, or the code of a `${…}` template at a brace depth. -/
@@ -1394,6 +1433,11 @@ def collateralFunText : String := lines [
 
 def kt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/ProtocolSteps.kt"
 def candidates : String := "../tools/registry-data/approved-contracts/candidate-whitelist.json"
+def stepKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Step.kt"
+
+/-- `Step.Batch.each`, which `each` models (#2564). -/
+def eachText : String :=
+  "            fun each(values: List<StepValue>, describe: (Int, StepValue) -> Step): Batch = Batch(values.mapIndexed(describe))\n"
 
 /-- Each Kotlin declaration rendered from the model, which `ProtocolSteps.kt` must hold exactly once outside comments, whole. -/
 def transcribed : List String :=
@@ -1489,3 +1533,6 @@ comments, whole (`pinCheck`). A change to the Kotlin must change the model here,
     match pinCheck kt none kotlin source with
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/ProtocolSteps.lean proves."
+  match pinCheck stepKt none eachText (← IO.FS.readFile stepKt) with
+  | .ok () => pure ()
+  | .error e => throw <| IO.userError s!"{e}\nwhich lean/ProtocolSteps.lean proves."
