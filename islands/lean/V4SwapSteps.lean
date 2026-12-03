@@ -41,6 +41,12 @@ that choice equal to V4Router's own, for every action byte and every pinned v4-p
   null, shown as raw input, outside this theorem.
   `the_describer_reads_no_action_the_router_does_not_run`: every action the describer reads is one the router runs; the `example`s after it
   show 0x00 and 0x0a, alone or after a swap, read as nothing, and 0x06 and 0x10 read, with stand-in params that the model takes as decoded.
+- `v4_describe_is_the_first_unread_action_or_the_batch` (#2572): the step `describe` returns for a command of one action or more, when no
+  action is null, holds one step per action, step `i` the step of action `i` with params `i`; when one of them is `Step.Unread` (a
+  minimum hop price Lensly does not show, or a hop price count the router reverts on), the whole command is the first such step, with
+  its own reason, every action before it being read; otherwise it is the batch of those steps, in order. So one unread action makes the
+  whole command that one unread step, and the readable actions' lines are not shown. `v4Steps_none_iff`: `describe` is null exactly when
+  some action is.
 - `a_settle_of_the_whole_debt_spends_no_more_than_the_router_can_pay` (#2457, #2458) and `a_settle_of_the_whole_debt_pays_no_more_than_recorded`
   (#2555): `StepCall` keeps the router's debt in each currency of a V4_SWAP command (`V4Debt`: what the exact inputs and takes of an
   amount owe, less the least the router takes of each exact output, its stated amount at 545a5d2a and `leastDelivery` elsewhere, or an
@@ -68,7 +74,8 @@ names are the Solidity types' names, not the comments'.
 unless the Kotlin source holds each block exactly once outside comments, whole (`pinCheck`, #2328): with them the `Periphery` enum, the
 layout constants and the amounts of `V4Swap.line`. A change on either side fails it.
 
-Trusted base, not proved here: the Kotlin semantics of `when`, `map`, named and positional constructor calls and destructuring;
+Trusted base, not proved here: the Kotlin semantics of `when`, `map`, `mapIndexed`, `firstOrNull`, `?:`, named and positional
+constructor calls and destructuring;
 `StepValue.arguments`, `items`, `eachByte` and `peekWord`, which give the decoded values of a layout, a tuple, an array and a byte list
 in ABI order (FS-656); and that `CallSteps.describe` shows a call whose describer throws (`peekBytes` or `items` on a value of another
 type, `parts[i]` past the end) as unreadable. Guards that only make the describer return null fail closed: they are rendered and pinned, but they are not part
@@ -1010,6 +1017,144 @@ example : ∀ d, outputFillsAt d = false → recorded (some 6) (track d [.credit
   intro d h; cases d <;> simp_all [track, recorded, outputFillsAt, leastDelivery, deliveryBits]
 example : recorded none (track .at4d85e047 [.owe 100]).1 0 = 100 := by decide
 
+/-! ## The step `describe` returns: the first unread action, or the batch (#2572)
+
+`describe`, after its guards and for one action or more (pinned whole, `describeBlock`), makes the step of each action in order,
+`val steps = params.mapIndexed { index, param -> action(V4Parts(command, parts[index]), param, call, periphery) ?: return null }`, and
+returns `steps.firstOrNull { it is Step.Unread } ?: Step.Batch.each(params) { index, _ -> steps[index] }` (`returnText`). Here `action`
+is any function of the index and the params value: the step of action byte `index` (paired as `pairUp_pairs_by_index` proves) with
+that params value, or none for null. -/
+
+/-- `Step.Batch.each(values, describe)`, pinned in Step.kt: `Batch(values.mapIndexed(describe))`, whose item `i` is `describe` of index
+`i` and item `i` of `values` (Kotlin's `mapIndexed`, trusted). -/
+def each {V S : Type} (values : List V) (describe : Nat → V → S) : List S := values.mapIdx describe
+
+/-- Every value of the list, or none when one is none: `mapIndexed { … ?: return null }` returns null at the first null. -/
+def allSome {S : Type} : List (Option S) → Option (List S)
+  | [] => some []
+  | o :: os => o.bind fun s => (allSome os).map (s :: ·)
+
+/-- `val steps = params.mapIndexed { index, param -> action(…) ?: return null }`: the step of each params value with its index, or none
+(`describe` returns null) when `action` gives none for any. -/
+def v4Steps {P S : Type} (action : Nat → P → Option S) (params : List P) : Option (List S) := allSome (params.mapIdx action)
+
+/-- `steps.firstOrNull { it is Step.Unread } ?: whole` (Kotlin's `firstOrNull`, trusted): the first of `steps` that `isUnread` holds for
+(`is Step.Unread`), and `whole` when there is none. -/
+def firstUnreadOr {S : Type} (isUnread : S → Bool) (steps : List S) (whole : S) : S := (steps.find? isUnread).getD whole
+
+/-- `describe` from `val steps` on: none when an action is null, and otherwise `returnText`, with `batch` the `Step.Batch` that
+`Step.Batch.each` makes of its items. -/
+def v4Describe {P S : Type} [Inhabited S] (action : Nat → P → Option S) (isUnread : S → Bool) (batch : List S → S) (params : List P) :
+    Option S :=
+  (v4Steps action params).map fun steps => firstUnreadOr isUnread steps (batch (each params fun index _ => steps[index]!))
+
+theorem allSome_some {S : Type} : ∀ {os : List (Option S)} {xs : List S}, allSome os = some xs →
+    ∃ hl : xs.length = os.length, ∀ i, ∀ hi : i < os.length, os[i] = some (xs[i]'(by omega))
+  | [], xs, h => by
+    simp only [allSome, Option.some.injEq] at h
+    subst h
+    exact ⟨rfl, fun _ hi => absurd hi (Nat.not_lt_zero _)⟩
+  | o :: os, xs, h => by
+    cases o with
+    | none => simp [allSome] at h
+    | some s =>
+      cases hr : allSome os with
+      | none => simp [allSome, hr] at h
+      | some rest =>
+        simp only [allSome, hr, Option.bind_some, Option.map_some, Option.some.injEq] at h
+        subst h
+        have ⟨hl, hx⟩ := allSome_some hr
+        refine ⟨by simp [hl], fun i hi => ?_⟩
+        cases i with
+        | zero => rfl
+        | succ k => simpa using hx k (by simp at hi; omega)
+
+theorem allSome_none {S : Type} : ∀ {os : List (Option S)}, allSome os = none ↔ ∃ i, ∃ hi : i < os.length, os[i] = none
+  | [] => by simp [allSome]
+  | o :: os => by
+    cases o with
+    | none => exact ⟨fun _ => ⟨0, by simp, rfl⟩, fun _ => rfl⟩
+    | some s =>
+      have ih := @allSome_none S os
+      constructor
+      · intro h
+        cases hr : allSome os with
+        | none =>
+          have ⟨i, hi, he⟩ := ih.1 hr
+          exact ⟨i + 1, by simp; omega, by simpa using he⟩
+        | some _ => simp [allSome, hr] at h
+      · rintro ⟨i, hi, he⟩
+        cases i with
+        | zero => simp at he
+        | succ k =>
+          have hr : allSome os = none := ih.2 ⟨k, by simp at hi; omega, by simpa using he⟩
+          simp [allSome, hr]
+
+/-- `describe` returns null exactly when `action` is null for some action, wherever it stands. -/
+theorem v4Steps_none_iff {P S : Type} (action : Nat → P → Option S) (params : List P) :
+    v4Steps action params = none ↔ ∃ i, ∃ hi : i < params.length, action i params[i] = none := by
+  unfold v4Steps
+  rw [allSome_none]
+  constructor
+  · rintro ⟨i, hi, he⟩
+    exact ⟨i, by simpa using hi, by simpa using he⟩
+  · rintro ⟨i, hi, he⟩
+    exact ⟨i, by simpa using hi, by simpa using he⟩
+
+/-- The batch `Step.Batch.each(params) { index, _ -> steps[index] }` holds `steps` itself, when there is one step per params value. -/
+theorem each_index_is_the_steps {P S : Type} [Inhabited S] (params : List P) (steps : List S) (hl : steps.length = params.length) :
+    each params (fun index _ => steps[index]!) = steps := by
+  apply List.ext_getElem
+  · simp [each, hl]
+  · intro i h1 h2
+    simp [each, List.getElem?_eq_getElem h2]
+
+/-- `firstUnreadOr` is the first unread step, every step before it being read, or, when no step is unread, `whole`. -/
+theorem firstUnreadOr_cases {S : Type} (isUnread : S → Bool) (whole : S) : ∀ steps : List S,
+    (∃ i, ∃ hi : i < steps.length, isUnread steps[i] = true ∧ (∀ j, ∀ hj : j < i, isUnread (steps[j]'(by omega)) = false) ∧
+      firstUnreadOr isUnread steps whole = steps[i]) ∨
+    ((∀ s ∈ steps, isUnread s = false) ∧ firstUnreadOr isUnread steps whole = whole)
+  | [] => .inr ⟨by simp, rfl⟩
+  | s :: rest => by
+    cases hs : isUnread s with
+    | true => exact .inl ⟨0, by simp, hs, fun _ hj => absurd hj (Nat.not_lt_zero _), by simp [firstUnreadOr, hs]⟩
+    | false =>
+      have hf : firstUnreadOr isUnread (s :: rest) whole = firstUnreadOr isUnread rest whole := by
+        simp [firstUnreadOr, hs]
+      rcases firstUnreadOr_cases isUnread whole rest with ⟨i, hi, hu, hb, he⟩ | ⟨hn, he⟩
+      · refine .inl ⟨i + 1, by simp; omega, by simpa using hu, fun j hj => ?_, by rw [hf, he]; simp⟩
+        cases j with
+        | zero => simpa using hs
+        | succ k => simpa using hb k (by omega)
+      · exact .inr ⟨by simp [hs]; exact hn, by rw [hf, he]⟩
+
+/-- The step a V4_SWAP command of one action or more returns, when no action is null (any actions, any params, whatever each action's
+step is): there is one step per action, step `i` the step of action `i` with params `i`; when one of them is unread (`Step.Unread`), the
+whole command is the first such step, with its own reason and nothing else, every action before it being read; otherwise it is the
+batch of those steps, one per action, in order. -/
+theorem v4_describe_is_the_first_unread_action_or_the_batch {P S : Type} [Inhabited S] (action : Nat → P → Option S)
+    (isUnread : S → Bool) (batch : List S → S) {params : List P} {r : S} (h : v4Describe action isUnread batch params = some r) :
+    ∃ steps : List S, ∃ hl : steps.length = params.length,
+      (∀ i, ∀ hi : i < params.length, action i params[i] = some (steps[i]'(by omega))) ∧
+      ((∃ i, ∃ hi : i < steps.length, isUnread steps[i] = true ∧ (∀ j, ∀ hj : j < i, isUnread (steps[j]'(by omega)) = false) ∧
+          r = steps[i]) ∨
+        ((∀ s ∈ steps, isUnread s = false) ∧ r = batch steps)) := by
+  unfold v4Describe at h
+  cases hs : v4Steps action params with
+  | none => simp [hs] at h
+  | some steps =>
+    simp only [hs, Option.map_some, Option.some.injEq] at h
+    have ⟨hl, hx⟩ := allSome_some hs
+    have hl' : steps.length = params.length := by simpa using hl
+    refine ⟨steps, hl', fun i hi => ?_, ?_⟩
+    · have hm := hx i (by simpa using hi)
+      rw [List.getElem_mapIdx] at hm
+      exact hm
+    · rw [each_index_is_the_steps params steps hl'] at h
+      rcases firstUnreadOr_cases isUnread (batch steps) steps with ⟨i, hi, hu, hp, he⟩ | ⟨hu, he⟩
+      · exact .inl ⟨i, hi, hu, hp, h.symm.trans he⟩
+      · exact .inr ⟨hu, h.symm.trans he⟩
+
 -- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
 
 /-- What the scanner is inside: a string, a raw string, or the code of a `${…}` template at a brace depth. -/
@@ -1231,6 +1376,11 @@ def v4HopHeader : String := "internal class V4Hop(val currency: StepValue, val f
 def v4PartsHeader : String := "internal class V4Parts(val command: StepValue, val action: StepValue)"
 
 def kt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/V4SwapSteps.kt"
+def stepKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Step.kt"
+
+/-- `Step.Batch.each`, whole, which `each` models (#2572). -/
+def eachLine : String :=
+  "            fun each(values: List<StepValue>, describe: (Int, StepValue) -> Step): Batch = Batch(values.mapIndexed(describe))\n"
 def effects : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/RouterEffect.kt"
 def ledger : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepLedger.kt"
 
@@ -1407,6 +1557,11 @@ def inputLine : String := s!"    private val INPUT = {(Lay.fields outer.input).k
 /-- `parts[index]`, or `parts[index + k]` for a model that pairs params `index` with a later action. -/
 def partAt (shift : Nat) : String := if shift = 0 then "parts[index]" else s!"parts[index + {shift}]"
 
+/-- The step `describe` returns, which `v4Describe` models as `firstUnreadOr` (#2572): the first action whose step is `Step.Unread`, or the
+batch of every action's step. -/
+def returnText : String :=
+  "        return steps.firstOrNull { it is Step.Unread } ?: Step.Batch.each(params) { index, _ -> steps[index] }"
+
 /-- `describe`, with its decode, guards and pairing rendered from `outer`. The empty branch is copied: it is the empty list of pairs. -/
 def describeBlock : String := "\n".intercalate [
   "    fun describe(command: StepValue, input: StepValue, call: StepCall, periphery: Periphery): Step? {",
@@ -1426,7 +1581,7 @@ def describeBlock : String := "\n".intercalate [
   "        val parts = actions.eachByte()",
   "        // Every action is read before the batch is made, so one action Lensly cannot read makes the whole command unreadable.",
   s!"        val steps = params.mapIndexed \{ index, param -> action(V4Parts(command, {partAt outer.shift}), param, call, periphery) ?: return null }",
-  "        return steps.firstOrNull { it is Step.Unread } ?: Step.Batch.each(params) { index, _ -> steps[index] }",
+  returnText,
   "    }"]
 
 /-- The text `V4SettleAll.line` in RouterEffect.kt shows before the maximum of a SETTLE_ALL that states one. -/
@@ -1444,7 +1599,8 @@ def transcribed : List (String × String) :=
    (effects, effectHeader v4Swap), (effects, effectHeader v4Settle), (effects, effectHeader v4SettleAll), (effects, effectHeader v4Take),
    (effects, effectHeader v4TakePortion), (effects, onePoolHeader), (effects, pathHeader), (effects, v4HopHeader),
    (effects, v4PartsHeader), (effects, amountBranches), (effects, settleAllMaxText), (effects, payerIsUserGetter),
-   (ledger, noHopPriceHolds), (ledger, noHookDataHolds)]
+   (ledger, noHopPriceHolds), (ledger, noHookDataHolds),
+   (stepKt, eachLine)]
 
 /- Fails the check unless each Kotlin block rendered from the model above occurs exactly once outside comments, whole, as `pinCheck`
 requires. A change to any of it must change the model here, and then the theorem must still go through. -/
