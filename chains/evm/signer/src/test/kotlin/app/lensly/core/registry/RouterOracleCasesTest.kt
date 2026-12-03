@@ -61,6 +61,6 @@ class RouterOracleCasesTest {
 
     private companion object {
         const val SELECTOR_CHARS = 10
-        const val MINIMUM_CASES = 13
+        const val MINIMUM_CASES = 18
     }
 }
