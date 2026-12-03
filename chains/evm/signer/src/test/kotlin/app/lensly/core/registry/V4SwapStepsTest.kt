@@ -716,6 +716,52 @@ class V4SwapStepsTest {
         assertTrue(steps(byteArrayOf(0x08, 0x0b, 0x0f), buy, settleParam(USDC, BigInteger.ZERO, payerIsUser = false), takeEth).leavesInRouter)
     }
 
+    /**
+     * #2558: a V4_SWAP command that is not read leaves no router op, wherever its first unread action stands. The readable SETTLE before a
+     * dynamic-fee swap, which the router runs and Lensly does not read, must not pay the router's 100 USDC in the report: the call reads as
+     * the transfer alone, which leaves the USDC in the router.
+     */
+    @Test
+    fun anUnreadV4SwapLeavesNoRouterOpOfTheActionsReadBeforeIt() {
+        val hundred = BigInteger.valueOf(100_000_000)
+        // PERMIT2_TRANSFER_FROM: 100 USDC from the signer to the router.
+        val transfer = abiAddressWord(USDC) + abiAddressWord(ADDRESS_THIS) + abiWord(hundred)
+        fun steps(commands: String, vararg inputs: ByteArray): ShownSteps = assertNotNull(
+            CallSteps.describe(
+                STEP_REGISTRY,
+                1,
+                UR_V2,
+                EXECUTE,
+                EXECUTE_SIGNATURE,
+                SIGNER,
+                BigInteger.ZERO,
+                listOf(
+                    DecodedParam(EXECUTE_PARAMS[0], AbiValue.Dynamic(commands)),
+                    DecodedParam(EXECUTE_PARAMS[1], AbiValue.Items(inputs.map { AbiValue.Dynamic(it.toHex()) })),
+                    DecodedParam(EXECUTE_PARAMS[2], AbiValue.Word("00".repeat(ABI_WORD))),
+                ),
+            ),
+        )
+        val sell = singlePool(poolKey(NATIVE_COIN, USDC, 500), zeroForOne = false, amount = hundred, limit = BigInteger.ZERO)
+        val settle = settleParam(USDC, BigInteger.ZERO, payerIsUser = false)
+        // 0x800000 is the dynamic-fee flag: the router runs the swap, and Lensly does not read its pool.
+        val dynamic = singlePool(poolKey(NATIVE_COIN, USDC, 0x800000), zeroForOne = false, amount = BigInteger.ONE, limit = BigInteger.ZERO)
+        val takeEth = pairParam(NATIVE_COIN, BigInteger.ZERO)
+        val unreadLast = v4Input(byteArrayOf(0x06, 0x0b, 0x06, 0x0f), listOf(sell, settle, dynamic, takeEth))
+        val unreadFirst = v4Input(byteArrayOf(0x06, 0x06, 0x0b, 0x0f), listOf(dynamic, sell, settle, takeEth))
+
+        val last = steps("0210", transfer, unreadLast)
+        assertEquals("Command 0x10 could not be read: raw input 0x${unreadLast.toHex()}", last.lines.last())
+        assertTrue(last.leavesInRouter)
+        assertFalse(last.mayStayInRouter)
+        val first = steps("0210", transfer, unreadFirst)
+        val transferOnly = steps("02", transfer)
+        listOf(first, transferOnly).forEach {
+            assertEquals(last.leavesInRouter, it.leavesInRouter)
+            assertEquals(last.mayStayInRouter, it.mayStayInRouter)
+        }
+    }
+
     @Test
     fun ethSentWithAV4CallThatNeverSpendsItIsLeftInTheRouterUnlessASettleOfTheWholeBalanceTakesIt() {
         fun leaves(actions: ByteArray, params: List<ByteArray>, value: BigInteger = BigInteger.TEN) =

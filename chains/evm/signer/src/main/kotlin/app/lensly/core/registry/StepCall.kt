@@ -602,6 +602,19 @@ internal class StepCall private constructor(
         StepCall(registry, network, contract, from, BigInteger.ZERO, caller, router, ledger, call.arguments)
 
     /**
+     * [describe], read whole or not at all: when it returns null, the values it registered are rolled back ([StepLedger.nested]), and so
+     * are the router ops it appended, so the router log is again exactly as it was before (FS-660 property 3, #2558). A router command
+     * that is not read leaves nothing in the log, wherever its first unread action stands.
+     */
+    fun <T : Any> nested(describe: () -> T?): T? {
+        val mark = router.mark()
+        return ledger.nested(describe) ?: run {
+            router.rollBack(mark)
+            null
+        }
+    }
+
+    /**
      * The step of one action, the line [write] writes, that pays or credits other accounts. Each of [others] is an action and the account it
      * reaches, as [notYou] reads them, and an account that is not the signer earns its warning after the warnings [write] adds. Inside a
      * batch those accounts are also address rows, which makes the review warn of them as a DANGER; outside a batch the step is the line and
@@ -654,6 +667,25 @@ internal class StepCall private constructor(
             idOf(queryToken),
             queryAmount.toUint256(),
         )
+
+        /** Where the log ends now: the length of each of its lists, which [rollBack] cuts the log back to. */
+        fun mark(): Mark = Mark(kinds.size, tokens.size, flags.size, amounts.size())
+
+        /**
+         * Removes everything appended to the log since [mark] was taken, so its lists are again exactly as they were then, also the part
+         * of an op whose amount was refused as it was appended. Only [append] adds to the lists, so they have only grown since.
+         */
+        fun rollBack(mark: Mark) {
+            kinds.subList(mark.kinds, kinds.size).clear()
+            tokens.subList(mark.tokens, tokens.size).clear()
+            flags.subList(mark.flags, flags.size).clear()
+            val kept = amounts.toByteArray().copyOf(mark.amounts)
+            amounts.reset()
+            amounts.write(kept)
+        }
+
+        /** The length of each list of a log, when [mark] took it: the number of op kinds, tokens and flags, and of amount bytes. */
+        class Mark(val kinds: Int, val tokens: Int, val flags: Int, val amounts: Int)
 
         private fun idOf(token: String): Int = ids.getOrPut(token) { ids.size }
 
