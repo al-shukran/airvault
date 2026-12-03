@@ -22,7 +22,7 @@ that choice equal to V4Router's own, for every action byte and every pinned v4-p
   takes, at every periphery, with no assumption on what the pool or its hook delivers (#2427, #2442).
   `up_to_and_at_least_would_be_false_where_the_router_checks_nothing`: at 4d85e047 and 3231810e, for every amount `asked` with `0 < asked`
   and `asked + 1 < 2 ^ 127`, the router takes a delivery that makes "up to" false, and one that makes "at least" false, the second even from
-  a pool with no hook. An amount of 0 (the whole debt) is left out, as v4-core's swap reverts on a zero amount (`SwapAmountCannotBeZero`,
+  a pool with no hook. An amount of 0 is left out, as v4-core's swap reverts on a zero amount (`SwapAmountCannotBeZero`,
   `src/PoolManager.sol:192` at b619b6718e), and from 2 ^ 127 - 1 on no int128 delivery is above the amount, so "up to" is not refuted there.
   `more_or_less_is_said_exactly_where_both_are_taken`: "may deliver more or less" is said exactly where, for every amount with the same
   bounds, the router takes both a larger delivery (from a pool with a hook) and a smaller one (from a pool with no hook).
