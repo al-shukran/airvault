@@ -37,6 +37,9 @@ type and each approved dialect: V1.2, V2, and 2.1.x for the 2.1.1 and 2.1.2 depl
   is exactly an exact input of 0. `the_v2_swap_is_refused_where_its_payment_always_reverts`: the refusal is exact.
 - `the_permit2_batch_says_what_permit2_moves` (#2439): a PERMIT2_TRANSFER_FROM_BATCH of no details says "nothing", and any other has one
   step for each detail.
+- `permitBatchSteps_length`, `permitBatchSteps_by_index`, `transferBatchSteps_length` and `transferBatchSteps_by_index` (#2564): a
+  PERMIT2_PERMIT_BATCH or PERMIT2_TRANSFER_FROM_BATCH of one detail or more is a batch of one step per detail, in order, and step `i` is
+  the step of detail `i`.
 - `the_execute_call_is_the_routers` (#2439): the call the describer reads has the signature of the router's `execute`, and its selector is
   the first four bytes of the signature's Keccak-256 hash, computed here (`selectorOf`) and checked by the kernel.
 - `the_allow_revert_note_is_the_routers`: the commands whose step says the batch still runs when they fail are exactly those the
@@ -68,7 +71,8 @@ the check, and a stray copy in a comment or in another declaration does not sati
 from `model`; the text around it is copied.
 
 Trusted base, not proved here: the Kotlin semantics of `when` on an `Int`, of `and`, of a positional constructor call and of
-destructuring (`val (a, b) = list` binds `list[0]`, `list[1]`); `StepValue.arguments` and `items`, which give the decoded values
+destructuring (`val (a, b) = list` binds `list[0]`, `list[1]`); `mapIndexed`, which `Step.Batch.each` calls (pinned) and which passes
+each item with its index, in order; `StepValue.arguments` and `items`, which give the decoded values
 of a layout and of a tuple or array in ABI order (FS-656); `takeUnless` and `signum`; `ByteArray.addressAt(0)`, which reads a v3
 path's first 20 bytes as the token `path.decodeFirstToken()` reads, and `addressAt(at + FEE_BYTES)` each next token as the router's
 `skipToken` and `decodeFirstPool` read it, each as the same lowercase hex for the same 20 bytes; `zipWithNext` and `any`; the factory's
@@ -1589,6 +1593,71 @@ theorem batchSteps_pairs_by_index {I S : Type} (stepOf : Nat → I → S) {comma
 theorem batchSteps_unread_when_counts_differ {I S : Type} (stepOf : Nat → I → S) {commands : List Nat} {inputs : List I}
     (h : commands.length ≠ inputs.length) : batchSteps stepOf commands inputs = none := by
   simp [batchSteps, h]
+
+/-! ## The batch of a Permit2 permit or transfer: one step per detail, in order (#2564) -/
+
+/-- `Step.Batch.each(values, describe)`, pinned in Step.kt: `Batch(values.mapIndexed(describe))`, whose item `i` is `describe` of index
+`i` and item `i` of `values` (Kotlin's `mapIndexed`, trusted). -/
+def each {V S : Type} (values : List V) (describe : Nat → V → S) : List S := values.mapIdx describe
+
+/-- The steps `permitBatch` makes of its details `batch[batchPermit.details].items()`, pinned whole (`permitBatchText`): `none` for no
+details (its line "nothing: the permit holds no details"), and otherwise
+`Step.Batch.each(details) { _, detail -> permitLine(call, part, batch[batchPermit.spender], detail.items(), inBatch = true) }`, with
+`permitLine` the line of one detail. -/
+def permitBatchSteps {D S : Type} (permitLine : D → S) (details : List D) : Option (List S) :=
+  if details.isEmpty then none else some (each details fun _ detail => permitLine detail)
+
+/-- The steps `permit2TransferBatch` makes of its details `values[0].items()`, pinned whole (`permit2TransferBatchText`): `none` for no
+details when `emptyBatchPieces` renders that branch (its line of no details), and otherwise `Step.Batch.each(details) { _, item -> … }`,
+with `itemStep` the `UniversalRouterPermit2TransferBatchItem` step of one detail. -/
+def transferBatchSteps {D S : Type} (itemStep : D → S) (details : List D) : Option (List S) :=
+  if details.isEmpty && emptyBatchPieces.isSome then none else some (each details fun _ item => itemStep item)
+
+/-- A permit batch of one detail or more is a batch, and one of none is its line. -/
+theorem permitBatchSteps_isSome {D S : Type} (permitLine : D → S) (details : List D) :
+    (permitBatchSteps permitLine details).isSome = !details.isEmpty := by
+  cases details <;> simp [permitBatchSteps]
+
+/-- The permit batch has one step per detail. -/
+theorem permitBatchSteps_length {D S : Type} (permitLine : D → S) {details : List D} {steps : List S}
+    (h : permitBatchSteps permitLine details = some steps) : steps.length = details.length := by
+  unfold permitBatchSteps at h
+  split at h
+  · cases h
+  · cases h; simp [each]
+
+/-- Step `i` of the permit batch is the line of detail `i`, at every index the permit has a detail for. -/
+theorem permitBatchSteps_by_index {D S : Type} (permitLine : D → S) {details : List D} {steps : List S}
+    (h : permitBatchSteps permitLine details = some steps) {i : Nat} (hi : i < details.length) :
+    steps[i]? = some (permitLine details[i]) := by
+  unfold permitBatchSteps at h
+  split at h
+  · cases h
+  · cases h; simp [each, List.getElem?_eq_getElem hi]
+
+/-- A transfer batch of one detail or more is a batch. -/
+theorem transferBatchSteps_isSome {D S : Type} (itemStep : D → S) {details : List D} (hne : details ≠ []) :
+    (transferBatchSteps itemStep details).isSome := by
+  cases details with
+  | nil => exact absurd rfl hne
+  | cons _ _ => simp [transferBatchSteps]
+
+/-- The transfer batch has one step per detail. -/
+theorem transferBatchSteps_length {D S : Type} (itemStep : D → S) {details : List D} {steps : List S}
+    (h : transferBatchSteps itemStep details = some steps) : steps.length = details.length := by
+  unfold transferBatchSteps at h
+  split at h
+  · cases h
+  · cases h; simp [each]
+
+/-- Step `i` of the transfer batch is the step of detail `i`, at every index the transfer has a detail for. -/
+theorem transferBatchSteps_by_index {D S : Type} (itemStep : D → S) {details : List D} {steps : List S}
+    (h : transferBatchSteps itemStep details = some steps) {i : Nat} (hi : i < details.length) :
+    steps[i]? = some (itemStep details[i]) := by
+  unfold transferBatchSteps at h
+  split at h
+  · cases h
+  · cases h; simp [each, List.getElem?_eq_getElem hi]
 
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
 -- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
