@@ -248,8 +248,9 @@ class RouterLedgerDifferentialTest {
             mayStay += token
         }
 
-        /** Whether [token] is held as an amount that is not known. */
-        private fun isUnknown(token: String): Boolean = held.containsKey(token) && held[token] == null
+        /** Whether [token] is held as an amount that is not known, which a spend of [amount] may empty: any but 0 (#2571). */
+        private fun mayEmptyUnknown(token: String, amount: BigInteger): Boolean =
+            held.containsKey(token) && held[token] == null && amount.signum() != 0
 
         fun keepInRouter(token: String, amount: BigInteger, recipient: String) {
             if (recipient != ADDRESS_THIS || amount.signum() == 0) return
@@ -268,13 +269,13 @@ class RouterLedgerDifferentialTest {
         }
 
         fun spendFromRouter(token: String, amount: BigInteger) {
-            if (isUnknown(token)) return mayEmpty(token)
+            if (mayEmptyUnknown(token, amount)) return mayEmpty(token)
             val known = held[token] ?: return
             if (amount < known) held[token] = known - amount else if (token in mayStay) held[token] = BigInteger.ZERO else held -= token
         }
 
         fun spendUpTo(token: String, amount: BigInteger, overWarns: Boolean) {
-            if (isUnknown(token)) return mayEmpty(token)
+            if (mayEmptyUnknown(token, amount)) return mayEmpty(token)
             val known = held[token] ?: return
             // Flagged, less than the amount stays as it is: all of it stays when the pool takes the whole amount (#2434).
             if (overWarns && known < amount) return

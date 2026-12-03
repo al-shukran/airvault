@@ -23,12 +23,14 @@ pub const SLOTS: usize = 8;
 
 /// The op that puts `amount` of `token` in the router, which a step pays to the router with a known amount.
 pub const KEEP: u32 = 1;
-/// The op that puts an amount of `token` in the router that is not known, such as a swap's output.
+/// The op that puts an amount of `token` in the router that is not known, and that is positive in every run, such as the output of a swap
+/// that reverts below a positive minimum: Kotlin appends it only where every run keeps a positive amount, and [MAY_KEEP] where the amount
+/// may be zero (FS-660 Assumptions, #2571).
 pub const KEEP_UNKNOWN: u32 = 2;
 /// The op that takes all of `token` out of the router.
 pub const TAKE_ALL: u32 = 3;
-/// The op that takes `amount` of `token` out of the router, and no more than the router holds. Of an amount that is not known it may take
-/// all, so only a part may stay (#2571).
+/// The op that takes `amount` of `token` out of the router, and no more than the router holds. Of an amount that is not known a positive
+/// amount may take all, so only a part may stay, and zero takes nothing (#2571).
 pub const SPEND: u32 = 4;
 /// The op that takes some unknown part of `token` out of the router, which may be all of it, so only a part may stay (#2571).
 pub const SPEND_UNKNOWN: u32 = 5;
@@ -302,8 +304,9 @@ fn change(entry: Option<Held>, op: &Op, full: bool) -> Option<(Option<Held>, boo
         (SPEND | SPEND_UP_TO, Some(Held::AtLeast(known))) | (SPEND_UP_TO, Some(Held::Known(known))) => {
             (Some(Held::AtLeast(rest(known, amount))), false)
         }
-        // A spend may take all of an amount that is not known, and a spend of an unknown part may take all of any amount: only a part may
-        // stay (#2571).
+        // A spend of zero takes nothing, so an amount that is not known stays surely held; any other spend may take all of it, and a spend
+        // of an unknown part may take all of any amount: only a part may stay (#2571).
+        (SPEND | SPEND_UP_TO, Some(Held::Unknown)) if amount.is_zero() => (entry, false),
         (SPEND | SPEND_UP_TO, Some(Held::Unknown)) | (SPEND_UNKNOWN, Some(_)) => (Some(Held::AtLeast(Amount::ZERO)), false),
         (SPEND | SPEND_UP_TO | SPEND_UNKNOWN, None) => (entry, false),
         (TAKE_UP_TO_ALL, Some(_)) => (Some(Held::AtLeast(Amount::ZERO)), false),
@@ -536,9 +539,10 @@ mod tests {
         let part = [op(KEEP, TOKEN, 5), op(SPEND_UP_TO, TOKEN, 3), op(SPEND_UNKNOWN, TOKEN, 0)];
         assert_eq!(report(NATIVE, &part, TOKEN, amount(1)), PRESENT | MAY_STAY);
         assert_eq!(report(NATIVE, &[op(KEEP_UNKNOWN, TOKEN, 0), op(SPEND_UNKNOWN, TOKEN, 0)], TOKEN, amount(1)), PRESENT | MAY_STAY);
-        // A spend of an amount, or of up to an amount, may take all of an amount that is not known.
+        // A spend of an amount, or of up to an amount, may take all of an amount that is not known, and a spend of zero takes nothing.
         for kind in [SPEND, SPEND_UP_TO] {
             assert_eq!(report(NATIVE, &[op(KEEP_UNKNOWN, TOKEN, 0), op(kind, TOKEN, 3)], TOKEN, amount(1)), PRESENT | MAY_STAY);
+            assert_eq!(report(NATIVE, &[op(KEEP_UNKNOWN, TOKEN, 0), op(kind, TOKEN, 0)], TOKEN, amount(1)), PRESENT | LEFTOVER);
         }
         // A later keep, or a sure leftover of another token, is still a sure leftover; a spend of nothing held leaves nothing.
         assert_eq!(report(NATIVE, &[known[0], known[1], op(KEEP, NATIVE, 2)], NATIVE, amount(2)), PRESENT | KNOWN_AT_LEAST | LEFTOVER);
@@ -914,7 +918,8 @@ mod proofs {
             (SPEND_UP_TO, Some(Held::Known(k))) => (up_to(k), false),
             (TAKE_UP_TO_ALL, Some(_)) => (Some(Held::AtLeast(Amount::ZERO)), false),
             (MAY_KEEP, None | Some(Held::Known(_))) => (Some(Held::AtLeast(shown(entry))), entry.is_none() && full),
-            // A spend that may take all of the token leaves only a part that may stay (#2571).
+            // A spend of zero takes nothing; any other spend may take all of the token, which leaves only a part that may stay (#2571).
+            (SPEND | SPEND_UP_TO, Some(Held::Unknown)) if a.is_zero() => (entry, false),
             (SPEND | SPEND_UP_TO, Some(Held::Unknown)) => (Some(Held::AtLeast(Amount::ZERO)), false),
             (SPEND_UNKNOWN, Some(_)) => (Some(Held::AtLeast(Amount::ZERO)), false),
             // `portion_paid` is what the router pays of `k`, `k * parts / 10^18` rounded down (islands/lean/RouterPortion.lean).
@@ -1182,7 +1187,7 @@ mod proofs {
         paid
     }
 
-    /// No rule shows a sure leftover that a run may empty (FS-660 POST-5 and POST-6, #2571): for every entry state but a known amount of
+    /// No rule shows a sure leftover that a run may empty, and none hides one that every run keeps (FS-660 POST-5 and POST-6, #2571): for every entry state but a known amount of
     /// zero (`no_op_leaves_a_known_amount_of_zero`), every balance of the token the entry allows (`fits`), every well-formed op of the
     /// nine single-token kinds, the ledger full or not, and every balance a run of the op may leave (`may_run`), the entry the rule gives
     /// allows that balance, but for the one deliberate over-warning, the flagged SPEND_UP_TO of more than is known to be held (#2434). So
@@ -1212,6 +1217,25 @@ mod proofs {
         if !over_warns {
             assert!(fits(rule, after));
             assert!(!rule.is_some_and(Held::surely_held) || !after.is_zero());
+        }
+        // No missed leftover: an entry the rule leaves not surely held, or without an entry, has a run that empties the router of the token.
+        if !rule.is_some_and(Held::surely_held) {
+            let (start, spent) = emptying_run(entry, &op);
+            assert!(fits(entry, start) && may_run(&op, start, Amount::ZERO, spent));
+        }
+    }
+
+    /// A run of the single-token op `op` from a balance its entry `entry` allows that may empty the router of the token, as
+    /// (balance before, what a PAY_PORTION pays): the least balance the entry allows, the op's amount for a spend of an amount that is not
+    /// known, and the whole of a portion, which `portion_of` answered for a known amount, and which is all of an amount that is not known
+    /// (`the_whole_portion_pays_all`). `no_rule_shows_a_sure_leftover_that_a_run_may_empty` checks it is a run and leaves zero whenever the
+    /// rule leaves the entry not surely held, so no rule hides a leftover that every run keeps.
+    fn emptying_run(entry: Option<Held>, op: &Op) -> (Amount, Amount) {
+        match entry {
+            Some(Held::Known(known) | Held::AtLeast(known)) => (known, if op.kind == PAY_PORTION { portion_paid() } else { Amount::ZERO }),
+            Some(Held::Unknown) if matches!(op.kind, SPEND | SPEND_UP_TO) => (op.amount, Amount::ZERO),
+            Some(Held::Unknown) => (Amount([1, 0, 0, 0, 0]), Amount([1, 0, 0, 0, 0])),
+            None => (Amount::ZERO, Amount::ZERO),
         }
     }
 

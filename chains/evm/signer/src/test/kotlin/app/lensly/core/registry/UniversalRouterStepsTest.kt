@@ -92,6 +92,12 @@ private val WETH_TO_USDC = Numeric.hexStringToByteArray(WETH) + byteArrayOf(0, 1
 
 private const val SWAP_WARNING = "This pays the swap output to "
 
+/**
+ * A least output of one base unit: a swap to the router with it keeps a positive amount there in every run, a sure leftover. With a least
+ * output of 0 the output only may stay (#2571).
+ */
+private val SOME_OUT: BigInteger = BigInteger.ONE
+
 /** ActionConstants.CONTRACT_BALANCE: an amount that means the whole balance the router holds. */
 private val ALL_OF_BALANCE: BigInteger = BigInteger.ONE.shiftLeft(255)
 
@@ -137,6 +143,87 @@ private fun tokenInput(recipient: String, amount: BigInteger = BigInteger.TEN): 
     abiAddressWord(USDC) + abiAddressWord(recipient) + abiWord(amount)
 
 class UniversalRouterStepsTest {
+
+    /**
+     * #2571: a step that keeps an amount in the router that may be zero is a part that may stay, never a sure leftover: a V3 swap with no
+     * minimum output, an UNWRAP_WETH of no minimum when the router holds no WETH, and a WRAP_ETH of all the router's ETH when it holds none.
+     * With a positive minimum, or WETH or ETH the router surely holds, every run keeps a positive amount: it stays the must-tick danger.
+     */
+    @Test
+    fun anAmountKeptInTheRouterThatMayBeZeroOnlyMayStay() {
+        fun steps(commands: ByteArray, inputs: List<ByteArray>, value: BigInteger = BigInteger.ZERO) =
+            assertNotNull(stepsOfParts(UR_V2, commands, inputs, value = value))
+        fun assertMayStay(steps: ShownSteps) {
+            assertFalse(steps.leavesInRouter, steps.lines.toString())
+            assertTrue(steps.mayStayInRouter, steps.lines.toString())
+        }
+        val swapOut = { limit: BigInteger -> v3ExactInInput(USDC_TO_WETH, ADDRESS_THIS, limit = limit) }
+        assertMayStay(steps(byteArrayOf(V3_SWAP), listOf(swapOut(BigInteger.ZERO))))
+        assertTrue(steps(byteArrayOf(V3_SWAP), listOf(swapOut(BigInteger.ONE))).leavesInRouter)
+        assertMayStay(steps(byteArrayOf(UNWRAP), listOf(wrapInput(ADDRESS_THIS, BigInteger.ZERO))))
+        assertTrue(steps(byteArrayOf(UNWRAP), listOf(wrapInput(ADDRESS_THIS, BigInteger.ONE))).leavesInRouter)
+        assertTrue(steps(byteArrayOf(V3_SWAP, UNWRAP), listOf(swapOut(BigInteger.ONE), wrapInput(ADDRESS_THIS, BigInteger.ZERO))).leavesInRouter)
+        assertMayStay(steps(byteArrayOf(WRAP), listOf(wrapInput(ADDRESS_THIS, ALL_OF_BALANCE))))
+        assertTrue(steps(byteArrayOf(WRAP), listOf(wrapInput(ADDRESS_THIS, ALL_OF_BALANCE)), value = ONE_ETH).leavesInRouter)
+        // The ETH an unwrap of no minimum may keep is itself only a part that may stay, so a wrap of all of it keeps only such a part.
+        assertMayStay(steps(byteArrayOf(UNWRAP, WRAP), listOf(wrapInput(ADDRESS_THIS, BigInteger.ZERO), wrapInput(ADDRESS_THIS, ALL_OF_BALANCE))))
+        // 10 wei of WETH wrapped in the router, then unwrapped there with no minimum: the 10 wei surely stay, as ETH.
+        val wrapTen = wrapInput(ADDRESS_THIS, BigInteger.TEN)
+        assertTrue(steps(byteArrayOf(WRAP, UNWRAP), listOf(wrapTen, wrapInput(ADDRESS_THIS, BigInteger.ZERO)), value = BigInteger.TEN).leavesInRouter)
+        // A v2 exact input to the router follows the same rule as a v3 one, and an exact output of a positive amount pays all of it.
+        val v2Out = { limit: BigInteger -> v2Input(listOf(USDC, WETH), ADDRESS_THIS, BigInteger.TEN, limit = limit, payerIsUser = true) }
+        assertMayStay(steps(byteArrayOf(0x08), listOf(v2Out(BigInteger.ZERO))))
+        assertTrue(steps(byteArrayOf(0x08), listOf(v2Out(BigInteger.ONE))).leavesInRouter)
+        assertTrue(steps(byteArrayOf(V3_SWAP_EXACT_OUT), listOf(v3ExactInInput(USDC_TO_WETH, ADDRESS_THIS, amountIn = BigInteger.TEN, limit = ONE_ETH))).leavesInRouter)
+        // An output of no minimum into a token the router surely holds keeps that token surely held: 10 USDC moved in stay.
+        assertTrue(steps(byteArrayOf(PERMIT2_TRANSFER_FROM, V3_SWAP), listOf(tokenInput(ADDRESS_THIS), v3ExactInInput(WETH_TO_USDC, ADDRESS_THIS))).leavesInRouter)
+    }
+
+    /**
+     * #2571: a WRAP_ETH or a TRANSFER of 0 ETH takes nothing, so ETH the router surely holds, here unwrapped from the output of a swap kept
+     * there, surely stays: the must-tick danger, not the caution.
+     */
+    @Test
+    fun aStepOfNoEthKeepsTheEthTheRouterSurelyHolds() {
+        val held = listOf(v3ExactInInput(USDC_TO_WETH, ADDRESS_THIS, limit = BigInteger.ONE), wrapInput(ADDRESS_THIS, BigInteger.ZERO))
+        listOf(WRAP to wrapInput(SIGNER, BigInteger.ZERO), TRANSFER to nativeInput(SIGNER, BigInteger.ZERO)).forEach { (command, input) ->
+            val steps = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(V3_SWAP, UNWRAP, command), held + listOf(input)))
+            assertTrue(steps.leavesInRouter, steps.lines.toString())
+            assertFalse(steps.mayStayInRouter, steps.lines.toString())
+        }
+    }
+
+    /**
+     * #2571: a V3 or V2 exact output the router pays spends at most its amountInMaximum of the router's input token. Of 10 wei of WETH the
+     * router holds, a maximum of 10 may spend all, a caution; a maximum of 4 surely leaves 6, the must-tick danger.
+     */
+    @Test
+    fun anExactOutputTheRouterPaysSpendsUpToItsMaximum() {
+        val ten = BigInteger.TEN
+        val wrapTen = wrapInput(ADDRESS_THIS, ten)
+        fun v3(maximum: Long) = v3ExactInInput(USDC_TO_WETH, SIGNER, payerIsUser = false, amountIn = BigInteger.ONE, limit = BigInteger.valueOf(maximum))
+        fun v2(maximum: Long) = v2Input(listOf(WETH, USDC), SIGNER, BigInteger.ONE, limit = BigInteger.valueOf(maximum), payerIsUser = false)
+        listOf(V3_SWAP_EXACT_OUT to ::v3, 0x09.toByte() to ::v2).forEach { (command, input) ->
+            val all = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(WRAP, command), listOf(wrapTen, input(10)), value = ten))
+            assertFalse(all.leavesInRouter, all.lines.toString())
+            assertTrue(all.mayStayInRouter, all.lines.toString())
+            val part = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(WRAP, command), listOf(wrapTen, input(4)), value = ten))
+            assertTrue(part.leavesInRouter, part.lines.toString())
+            // A maximum above what the router holds may spend all of it.
+            val above = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(WRAP, command), listOf(wrapTen, input(20)), value = ten))
+            assertFalse(above.leavesInRouter, above.lines.toString())
+            assertTrue(above.mayStayInRouter, above.lines.toString())
+        }
+        // The user pays this exact output, so the 10 wei of WETH the router holds surely stay.
+        val userPays = v3ExactInInput(USDC_TO_WETH, SIGNER, payerIsUser = true, amountIn = BigInteger.ONE, limit = BigInteger.valueOf(4))
+        assertTrue(assertNotNull(stepsOfParts(UR_V2, byteArrayOf(WRAP, V3_SWAP_EXACT_OUT), listOf(wrapTen, userPays), value = ten)).leavesInRouter)
+        // WETH the router holds that is not known, an earlier output, may all be spent by an exact output the router pays.
+        val wethOut = v3ExactInInput(USDC_TO_WETH, ADDRESS_THIS, limit = SOME_OUT)
+        val routerPays = v3ExactInInput(USDC_TO_WETH, SIGNER, payerIsUser = false, amountIn = BigInteger.ONE, limit = BigInteger.valueOf(4))
+        val spent = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(V3_SWAP, V3_SWAP_EXACT_OUT), listOf(wethOut, routerPays)))
+        assertFalse(spent.leavesInRouter, spent.lines.toString())
+        assertTrue(spent.mayStayInRouter, spent.lines.toString())
+    }
 
     @Test
     fun aMultiStepSwapWithAPermitIsReadStepByStepAndAnUnlimitedApprovalWarns() {
@@ -483,7 +570,7 @@ class UniversalRouterStepsTest {
 
     @Test
     fun aSwapToTheRouterWithNothingToTakeItOutLeavesItsOutputThere() {
-        assertTrue(leaves(byteArrayOf(V3_SWAP), listOf(v3ExactInInput(WETH_TO_USDC, ADDRESS_THIS))))
+        assertTrue(leaves(byteArrayOf(V3_SWAP), listOf(v3ExactInInput(WETH_TO_USDC, ADDRESS_THIS, limit = SOME_OUT))))
         // A swap to the signer, or to the message sender flag, leaves nothing.
         assertFalse(leaves(byteArrayOf(V3_SWAP), listOf(v3ExactInInput(WETH_TO_USDC, SIGNER))))
         assertFalse(leaves(byteArrayOf(V3_SWAP), listOf(v3ExactInInput(WETH_TO_USDC, MSG_SENDER))))
@@ -491,7 +578,7 @@ class UniversalRouterStepsTest {
 
     @Test
     fun aSweepOrAnUnwrapToTheSignerTakesTheSwapOutputOutOfTheRouter() {
-        val swap = v3ExactInInput(WETH_TO_USDC, ADDRESS_THIS)
+        val swap = v3ExactInInput(WETH_TO_USDC, ADDRESS_THIS, limit = SOME_OUT)
         fun afterSweep(recipient: String, token: String = USDC) =
             leaves(byteArrayOf(V3_SWAP, SWEEP), listOf(swap, abiAddressWord(token) + abiAddressWord(recipient) + abiWord(BigInteger.ZERO)))
 
@@ -502,21 +589,21 @@ class UniversalRouterStepsTest {
         assertTrue(afterSweep(SIGNER, token = WETH))
         val unwrapped = leaves(
             byteArrayOf(V3_SWAP, UNWRAP),
-            listOf(v3ExactInInput(USDC_TO_WETH, ADDRESS_THIS), abiAddressWord(SIGNER) + abiWord(BigInteger.ZERO)),
+            listOf(v3ExactInInput(USDC_TO_WETH, ADDRESS_THIS, limit = SOME_OUT), abiAddressWord(SIGNER) + abiWord(BigInteger.ZERO)),
         )
         assertFalse(unwrapped)
         // The unwrapped coin stays in the router when the unwrap pays the router.
         assertTrue(
             leaves(
                 byteArrayOf(V3_SWAP, UNWRAP),
-                listOf(v3ExactInInput(USDC_TO_WETH, ADDRESS_THIS), abiAddressWord(ADDRESS_THIS) + abiWord(BigInteger.ZERO)),
+                listOf(v3ExactInInput(USDC_TO_WETH, ADDRESS_THIS, limit = SOME_OUT), abiAddressWord(ADDRESS_THIS) + abiWord(BigInteger.ZERO)),
             ),
         )
     }
 
     @Test
     fun aTransferOrPortionTakesTheOutputOutOnlyWhenItTakesAllOfIt() {
-        val swap = v3ExactInInput(WETH_TO_USDC, ADDRESS_THIS)
+        val swap = v3ExactInInput(WETH_TO_USDC, ADDRESS_THIS, limit = SOME_OUT)
         fun after(command: Byte, amount: BigInteger) = leaves(byteArrayOf(V3_SWAP, command), listOf(swap, tokenInput(SIGNER, amount)))
 
         assertFalse(after(TRANSFER, ALL_OF_BALANCE))
@@ -537,7 +624,7 @@ class UniversalRouterStepsTest {
     /** Payments.payPortion differs between the two deployments (V1.2 also reverts on 0 bips), and both pay all the router holds for 10,000 bips. */
     @Test
     fun aWholePortionTakesTheOutputOutOnBothDeployments() {
-        val swap = v3ExactInInput(WETH_TO_USDC, ADDRESS_THIS)
+        val swap = v3ExactInInput(WETH_TO_USDC, ADDRESS_THIS, limit = SOME_OUT)
         listOf(UR_V1_2, UR_V2).forEach { contract ->
             fun after(bips: Long) =
                 assertNotNull(stepsOfParts(contract, byteArrayOf(V3_SWAP, PAY_PORTION), listOf(swap, tokenInput(SIGNER, BigInteger.valueOf(bips)))))
@@ -602,9 +689,9 @@ class UniversalRouterStepsTest {
     @Test
     fun aStepThatPaysTheRoutersOwnAddressLeavesTheTokensThereLikeTheRouterFlag() {
         fun after(command: Byte, input: ByteArray) =
-            assertNotNull(stepsOfParts(UR_V2, byteArrayOf(V3_SWAP, command), listOf(v3ExactInInput(WETH_TO_USDC, UR_V2), input)))
+            assertNotNull(stepsOfParts(UR_V2, byteArrayOf(V3_SWAP, command), listOf(v3ExactInInput(WETH_TO_USDC, UR_V2, limit = SOME_OUT), input)))
 
-        val swap = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(V3_SWAP), listOf(v3ExactInInput(WETH_TO_USDC, UR_V2))))
+        val swap = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(V3_SWAP), listOf(v3ExactInInput(WETH_TO_USDC, UR_V2, limit = SOME_OUT))))
         assertTrue(swap.leavesInRouter)
         assertTrue(swap.lines.single().endsWith(", kept in the router"), swap.lines.single())
         assertEquals(emptyList(), swap.warnings)
@@ -617,7 +704,7 @@ class UniversalRouterStepsTest {
         assertFalse(after(SWEEP, tokenInput(SIGNER, BigInteger.ZERO)).leavesInRouter)
         assertFalse(assertNotNull(stepsOfParts(UR_V2, byteArrayOf(V3_SWAP), listOf(v3ExactInInput(WETH_TO_USDC, OTHER)))).leavesInRouter)
         // The V1.2 router is its own address, and the V2 address is just another payee to it.
-        assertTrue(assertNotNull(stepsOfParts(UR_V1_2, byteArrayOf(V3_SWAP), listOf(v3ExactInInput(WETH_TO_USDC, UR_V1_2)))).leavesInRouter)
+        assertTrue(assertNotNull(stepsOfParts(UR_V1_2, byteArrayOf(V3_SWAP), listOf(v3ExactInInput(WETH_TO_USDC, UR_V1_2, limit = SOME_OUT)))).leavesInRouter)
         assertFalse(assertNotNull(stepsOfParts(UR_V1_2, byteArrayOf(V3_SWAP), listOf(v3ExactInInput(WETH_TO_USDC, UR_V2)))).leavesInRouter)
     }
 
@@ -649,7 +736,7 @@ class UniversalRouterStepsTest {
     @Test
     fun aTokenKeptInTheRouterIsStillASureLeftoverAfterASwapThatPassesItBetweenTwoPools() {
         val transfer = tokenInput(ADDRESS_THIS, BigInteger.valueOf(1_000_000_000))
-        val keptOutput = v3ExactInInput(WETH_TO_USDC, ADDRESS_THIS)
+        val keptOutput = v3ExactInInput(WETH_TO_USDC, ADDRESS_THIS, limit = SOME_OUT)
         val twoPools = v3ExactInInput(WETH_TO_USDC_TO_DAI, SIGNER)
 
         // The second pool takes at most what the first paid out, never the USDC kept before: 1000 USDC moved in, or an earlier swap's output.
@@ -1288,7 +1375,7 @@ class UniversalRouterStepsTest {
     @Test
     fun aFullPrecisionPortionIsShownExactlyAndRefusedAboveTheWholeBalance() {
         val whole = BigInteger.TEN.pow(18)
-        val swap = withHopPrices(v3ExactInInput(WETH_TO_USDC, ADDRESS_THIS))
+        val swap = withHopPrices(v3ExactInInput(WETH_TO_USDC, ADDRESS_THIS, limit = SOME_OUT))
         UR_2_1.forEach { contract ->
             fun portion(value: BigInteger) =
                 assertNotNull(stepsOfParts(contract, byteArrayOf(V3_SWAP, PAY_PORTION_FULL), listOf(swap, tokenInput(SIGNER, value))), contract)

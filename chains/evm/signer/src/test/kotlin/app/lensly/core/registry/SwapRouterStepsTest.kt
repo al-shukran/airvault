@@ -236,7 +236,7 @@ class SwapRouterStepsTest {
         val dai = "0x6b175474e89094c44da98b954eedeac495271d0f"
 
         // The first call keeps its USDC in the router. The second pool of the second call takes at most the USDC the first pool paid out.
-        multicallOf(swapItem(FLAG_ROUTER), exactInputItem(oneEth, dai, USDC, WETH)).let {
+        multicallOf(swapItem(FLAG_ROUTER, someOut), exactInputItem(oneEth, dai, USDC, WETH)).let {
             assertTrue(it.leavesInRouter)
             assertFalse(it.mayStayInRouter)
         }
@@ -545,16 +545,23 @@ class SwapRouterStepsTest {
     /** A call to the router's [selector] with static [args], as one item of a multicall. */
     private fun item(selector: String, vararg args: ByteArray): ByteArray = Numeric.hexStringToByteArray(selector) + args.fold(ByteArray(0)) { a, b -> a + b }
 
-    private fun swapItem(recipient: String): ByteArray = item(
+    /** An exact input of 93.6 USDT for at least [minimum] USDC, paid to [recipient]. */
+    private fun swapItem(recipient: String, minimum: BigInteger = BigInteger.ZERO): ByteArray = item(
         EXACT_INPUT_SINGLE,
         abiAddressWord(USDT),
         abiAddressWord(USDC),
         abiWord(BigInteger.valueOf(100)),
         abiAddressWord(recipient),
         abiWord(BigInteger.valueOf(93_600_000)),
-        abiWord(BigInteger.ZERO),
+        abiWord(minimum),
         abiWord(BigInteger.ZERO),
     )
+
+    /**
+     * A least output of one base unit: a swap to the router with it keeps a positive amount there in every run, a sure leftover. With a
+     * least output of 0 the output only may stay (#2571).
+     */
+    private val someOut = BigInteger.ONE
 
     private fun unwrapItem(recipient: String): ByteArray = item("0x49404b7c", abiWord(BigInteger.ZERO), abiAddressWord(recipient))
 
@@ -580,7 +587,9 @@ class SwapRouterStepsTest {
 
     @Test
     fun aSwapToTheRouterWithNoUnwrapOrSweepLeavesItsOutputThereInAMulticallAndOnItsOwn() {
-        assertTrue(multicallOf(swapItem(FLAG_ROUTER)).leavesInRouter)
+        assertTrue(multicallOf(swapItem(FLAG_ROUTER, someOut)).leavesInRouter)
+        // With no least output the pool may pay 0, so the output only may stay: the caution, not the must-tick danger (#2571).
+        multicallOf(swapItem(FLAG_ROUTER)).let { assertFalse(it.leavesInRouter); assertTrue(it.mayStayInRouter) }
         assertFalse(multicallOf(swapItem(FLAG_SIGNER)).leavesInRouter)
         assertFalse(multicallOf(swapItem(SENDER_EXACT_INPUT_SINGLE)).leavesInRouter)
         val alone = assertNotNull(
@@ -592,7 +601,7 @@ class SwapRouterStepsTest {
                 EXACT_INPUT_SINGLE_SIG,
                 SENDER_EXACT_INPUT_SINGLE,
                 BigInteger.ZERO,
-                singlePoolArgs(USDT, USDC, BigInteger.valueOf(100), FLAG_ROUTER, BigInteger.valueOf(93_600_000), BigInteger.ZERO, BigInteger.ZERO),
+                singlePoolArgs(USDT, USDC, BigInteger.valueOf(100), FLAG_ROUTER, BigInteger.valueOf(93_600_000), someOut, BigInteger.ZERO),
             ),
         )
         assertTrue(alone.leavesInRouter)
@@ -601,8 +610,8 @@ class SwapRouterStepsTest {
     @Test
     fun anUnwrapOrASweepOfTheOutputTakesItOutOfTheRouter() {
         val signer = SENDER_EXACT_INPUT_SINGLE
-        assertFalse(multicallOf(swapItem(FLAG_ROUTER), sweepItem(USDC, signer)).leavesInRouter)
-        assertTrue(multicallOf(swapItem(FLAG_ROUTER), sweepItem(WETH, signer)).leavesInRouter)
+        assertFalse(multicallOf(swapItem(FLAG_ROUTER, someOut), sweepItem(USDC, signer)).leavesInRouter)
+        assertTrue(multicallOf(swapItem(FLAG_ROUTER, someOut), sweepItem(WETH, signer)).leavesInRouter)
         // An unwrap takes WETH out, so it takes a swap of WETH out, and a swap of another token it leaves.
         val toWeth = item(
             EXACT_INPUT_SINGLE,
@@ -615,14 +624,14 @@ class SwapRouterStepsTest {
             abiWord(BigInteger.ZERO),
         )
         assertFalse(multicallOf(toWeth, unwrapItem(signer)).leavesInRouter)
-        assertTrue(multicallOf(swapItem(FLAG_ROUTER), unwrapItem(signer)).leavesInRouter)
+        assertTrue(multicallOf(swapItem(FLAG_ROUTER, someOut), unwrapItem(signer)).leavesInRouter)
         // The refund of the native coin takes none of the swap output.
-        assertTrue(multicallOf(swapItem(FLAG_ROUTER), item("0x12210e8a")).leavesInRouter)
+        assertTrue(multicallOf(swapItem(FLAG_ROUTER, someOut), item("0x12210e8a")).leavesInRouter)
     }
 
     @Test
     fun aSweepOfTheRouterToTheMessageSenderNamesThemAndTakesTheOutputOut() {
-        val steps = multicallOf(swapItem(FLAG_ROUTER), item("0xe90a182f", abiAddressWord(USDC), abiWord(BigInteger.ZERO)))
+        val steps = multicallOf(swapItem(FLAG_ROUTER, someOut), item("0xe90a182f", abiAddressWord(USDC), abiWord(BigInteger.ZERO)))
 
         assertEquals("Sweep all USDC held by the router to you, the sender", steps.lines.last())
         assertFalse(steps.leavesInRouter)
@@ -663,7 +672,7 @@ class SwapRouterStepsTest {
         abiWord(BigInteger.valueOf(100)),
         abiAddressWord(FLAG_ROUTER),
         abiWord(BigInteger.valueOf(93_600_000)),
-        abiWord(BigInteger.ZERO),
+        abiWord(someOut),
         abiWord(BigInteger.ZERO),
     )
 
@@ -799,10 +808,10 @@ class SwapRouterStepsTest {
 
     @Test
     fun aSwapOrASweepToTheRoutersOwnAddressLeavesTheOutputInTheRouter() {
-        assertTrue(multicallOf(swapItem(SWAP_ROUTER)).leavesInRouter)
-        assertTrue(multicallOf(swapItem(FLAG_ROUTER), sweepItem(USDC, SWAP_ROUTER)).leavesInRouter)
-        assertTrue(multicallOf(swapItem(FLAG_ROUTER), unwrapItem(SWAP_ROUTER)).leavesInRouter)
-        assertFalse(multicallOf(swapItem(SWAP_ROUTER), sweepItem(USDC, SENDER_EXACT_INPUT_SINGLE)).leavesInRouter)
+        assertTrue(multicallOf(swapItem(SWAP_ROUTER, someOut)).leavesInRouter)
+        assertTrue(multicallOf(swapItem(FLAG_ROUTER, someOut), sweepItem(USDC, SWAP_ROUTER)).leavesInRouter)
+        assertTrue(multicallOf(swapItem(FLAG_ROUTER, someOut), unwrapItem(SWAP_ROUTER)).leavesInRouter)
+        assertFalse(multicallOf(swapItem(SWAP_ROUTER, someOut), sweepItem(USDC, SENDER_EXACT_INPUT_SINGLE)).leavesInRouter)
     }
 
     @Test
@@ -1196,7 +1205,7 @@ class SwapRouterStepsTest {
             abiWord(BigInteger.valueOf(500)),
             abiAddressWord(FLAG_ROUTER),
             abiWord(BigInteger.valueOf(93_600_000)),
-            abiWord(BigInteger.ZERO),
+            abiWord(someOut),
             abiWord(BigInteger.ZERO),
         )
 

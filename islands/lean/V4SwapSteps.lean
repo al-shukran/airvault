@@ -839,12 +839,16 @@ theorem more_or_less_is_said_exactly_where_both_are_taken (d : Periphery) :
 whole debt. The pool manager keeps the router's delta in the currency (v4-core `PoolManager.sol` `_accountDelta`): a credit adds to it, a
 debt takes from it, and a settle of the whole debt leaves none.
 - `owe x`: an exact input of `x`, not zero, paid in the currency (`V4Router.sol` `_swapExactInput`, `_swapExactInputSingle`). The router
-  swaps with the widest price limit, so the pool takes at most `x` (#2407).
+  swaps with the widest price limit, so the pool takes at most `x` (#2407). Also an exact output paid in the currency, of amountInMaximum
+  `x`: the router reverts when the pool asks more (`_swapExactOutput`, `_swapExactOutputSingle`: `V4TooMuchRequested`), so the pool takes
+  at most `x` (#2571).
 - `take y`: a TAKE of `y`, not zero (`DeltaResolver.sol` `_take`; `PoolManager.sol` `take`: `_accountDelta(currency, -amount)`).
 - `credit y`: an exact output of `y`, not zero, whose last pool pays the currency out: the router takes the delivery `accepts` takes.
-- `unstated`: every other action on the currency: an exact input of OPEN_DELTA or an exact output paid in it, a pool that pays it out of an
-  exact input or between two pools, an exact output of OPEN_DELTA, a SETTLE of an amount or of all the router holds, a TAKE of OPEN_DELTA,
-  a TAKE_ALL and a TAKE_PORTION. The model sets no bound on what it moves. -/
+- `unstated`: every other action on the currency: an exact input of OPEN_DELTA, a pool that pays it out of an exact input or between two
+  pools, an exact output of OPEN_DELTA, a SETTLE of an amount or of all the router holds, and a TAKE_PORTION. The model sets no bound on
+  what it moves.
+A TAKE of OPEN_DELTA and a TAKE_ALL take the whole credit and revert on a debt (`DeltaResolver.sol` `_getFullCredit`), so, as a settle of
+the whole debt, they leave no delta, and the actions after them start from none (#2571). -/
 inductive DebtAct where
   | owe (x : Nat)
   | take (y : Nat)
@@ -1022,6 +1026,11 @@ example : track .at545a5d2a [.credit 5, .owe 6] = (6, some 5) ∧ recorded (some
 example : ∀ d, outputFillsAt d = false → recorded (some 6) (track d [.credit 5, .owe 6]).1 ((track d [.credit 5, .owe 6]).2.getD 0) = 6 := by
   intro d h; cases d <;> simp_all [track, recorded, outputFillsAt, leastDelivery, deliveryBits]
 example : recorded none (track .at4d85e047 [.owe 100]).1 0 = 100 := by decide
+
+/-- #2571: an exact output from ETH of amountInMaximum 4 and a SETTLE_ALL of at most 10 spend up to 4 at every periphery, so of 10 ETH sent
+6 surely stay; a SETTLE of 0 after an exact output of amountInMaximum 10 spends up to 10. -/
+example : ∀ d, recorded (some 10) (track d [.owe 4]).1 ((track d [.owe 4]).2.getD 0) = 4 := by intro d; cases d <;> decide
+example : ∀ d, recorded none (track d [.owe 10]).1 ((track d [.owe 10]).2.getD 0) = 10 := by intro d; cases d <;> decide
 
 /-! ## The step `describe` returns: the first unread action, or the batch (#2572)
 
@@ -1621,12 +1630,13 @@ requires. A change to any of it must change the model here, and then the theorem
 def stepCallKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt"
 
 /-- A v4 swap moves no coin (V4Router.sol `_swap` leaves a delta), so it appends no op: the router's coin leaves only by a settle (#2571).
-Its input: an exact input of an amount is `DebtAct.owe`, and an exact input of OPEN_DELTA or an exact output is `unstated`. Each currency it
-pays out: the last of an exact output of an amount is `DebtAct.credit`, and every other is `unstated`. -/
+Its input: an exact input of an amount is `DebtAct.owe` of it, an exact output `DebtAct.owe` of its amountInMaximum (#2571), and an exact
+input of OPEN_DELTA `unstated`. Each currency it pays out: the last of an exact output of an amount is `DebtAct.credit`, and every other
+is `unstated`. The V4Swap branch is pinned whole (`v4SwapBranch`), so no line of it appends an op. -/
 def v4SwapOps : String := "\n".intercalate [
   "            val amount = effect.amount.peekWord()",
   "            val input = v4Debt(effect.parts, effect.tokenIn)",
-  "            if (effect.exactIn && amount.signum() != 0) input.owed += amount else input.credit = null",
+  "            if (effect.exactIn && amount.signum() == 0) input.credit = null else input.owed += if (effect.exactIn) amount else effect.limit.peekWord()",
   "            val out = paidOut(effect.pools)",
   "            out.forEachIndexed { index, currency ->",
   "                val debt = v4Debt(effect.parts, currency.peekAddress())",
@@ -1649,15 +1659,24 @@ def v4SettleOps : String := "\n".intercalate [
 def v4SettleAllOp : String :=
   "            payDebt(currency, v4Debt(effect.parts, currency), effect.maximum.peekWord(), fromRouter = currency == NATIVE_COIN)"
 
-/-- A TAKE of an amount is `DebtAct.take`, and of OPEN_DELTA `unstated`. -/
-def v4TakeOp : String :=
-  "            if (amount.signum() != 0) debt.owed += amount else debt.credit = null"
+/-- A TAKE of an amount is `DebtAct.take`. A TAKE of OPEN_DELTA takes the whole credit and reverts on a debt (DeltaResolver.sol
+`_getFullCredit`), so it leaves no delta: the actions after it start from none, as after a settle of the whole debt (#2571). -/
+def v4TakeOp : String := "\n".intercalate [
+  "            if (amount.signum() != 0) {",
+  "                debt.owed += amount",
+  "            } else {",
+  "                debt.owed = BigInteger.ZERO",
+  "                debt.credit = BigInteger.ZERO",
+  "            }"]
 
-/-- A TAKE_PORTION, of any bips, and a TAKE_ALL read the whole credit: `unstated`. -/
+/-- A TAKE_PORTION, of any bips, reads the whole credit and may leave part of it: `unstated`. A TAKE_ALL takes the whole credit and leaves no
+delta, as a TAKE of OPEN_DELTA (#2571). -/
 def v4TakePortionOp : String :=
   "            v4Debt(effect.parts, effect.currency.peekAddress()).credit = null"
-def v4TakeAllOp : String :=
-  "        v4Debt(parts, currency.peekAddress()).credit = null"
+def v4TakeAllOp : String := "\n".intercalate [
+  "        val debt = v4Debt(parts, currency.peekAddress())",
+  "        debt.owed = BigInteger.ZERO",
+  "        debt.credit = BigInteger.ZERO"]
 
 /-- `V4_LEAST_DELIVERY`, the credit of an exact output the router does not check: `leastDelivery`, rendered from `deliveryBits`. -/
 def leastDeliveryOp : String :=
@@ -1710,13 +1729,35 @@ def v4SettleAllBranch : String := "\n".intercalate [
   "            payDebt(currency, v4Debt(effect.parts, currency), effect.maximum.peekWord(), fromRouter = currency == NATIVE_COIN)",
   "            effect.line(this)\n"]
 
-/-- The V4Take branch, whole, from its head through `effect.line(this)`: the lines that choose its amount and debt key are pinned too. -/
+/-- The V4Take branch, whole, from its head through `effect.line(this)`: the lines that choose its amount and debt key are pinned too. Its
+output is a sure leftover in the router only for a stated amount; a TAKE of OPEN_DELTA of a credit of 0 takes nothing (`_take`), so it
+only may stay (#2571). -/
 def v4TakeBranch : String := "\n".intercalate [
   "is RouterEffect.V4Take -> {",
   "            val amount = effect.amount.peekWord()",
   "            val debt = v4Debt(effect.parts, effect.currency.peekAddress())",
-  "            if (amount.signum() != 0) debt.owed += amount else debt.credit = null",
-  "            keepInRouter(effect.currency.peekAddress(), effect.recipient.peekAddress())",
+  "            if (amount.signum() != 0) {",
+  "                debt.owed += amount",
+  "            } else {",
+  "                debt.owed = BigInteger.ZERO",
+  "                debt.credit = BigInteger.ZERO",
+  "            }",
+  "            keepOutputInRouter(effect.currency.peekAddress(), effect.recipient.peekAddress(), positive = amount.signum() != 0)",
+  "            effect.line(this)\n"]
+
+/-- The V4Swap branch, whole, from its head through its close (#2571): it appends no op. -/
+def v4SwapBranch : String := "\n".intercalate [
+  "is RouterEffect.V4Swap -> {",
+  v4SwapOps,
+  "            effect.line(this)",
+  "        }\n"]
+
+/-- The V4TakePortion branch, whole, from its head through `effect.line(this)`: a portion of a credit may be 0, so its output only may stay
+in the router (#2571). -/
+def v4TakePortionBranch : String := "\n".intercalate [
+  "is RouterEffect.V4TakePortion -> {",
+  v4TakePortionOp,
+  "            if (effect.bips.peekWord().signum() != 0) mayKeepInRouter(effect.currency.peekAddress(), effect.recipient.peekAddress())",
   "            effect.line(this)\n"]
 
 /- Fails unless each snippet above occurs once outside comments, inside the declaration it names (`pinCheck`), so a change to any of
@@ -1730,7 +1771,8 @@ these ops fails this file. -/
       ("private class V4Debt(val command: StepValue) {", v4DebtFields),
       ("private fun paidOut(pools: V4Pools): List<StepValue> = when (pools) {", paidOutOps),
       ("is RouterEffect.V4Settle -> {", v4SettleBranch), ("is RouterEffect.V4SettleAll -> {", v4SettleAllBranch),
-      ("is RouterEffect.V4Take -> {", v4TakeBranch)] do
+      ("is RouterEffect.V4Take -> {", v4TakeBranch), ("is RouterEffect.V4Swap -> {", v4SwapBranch),
+      ("is RouterEffect.V4TakePortion -> {", v4TakePortionBranch)] do
     match pinCheck stepCallKt (some head) snippet (← IO.FS.readFile stepCallKt) with
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/V4SwapSteps.lean proves."

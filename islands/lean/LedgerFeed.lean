@@ -25,7 +25,9 @@ Kotlin between them passes the islands what the call holds:
   native coin as number 0, and two tokens get one number exactly when they are the same token (`report_passes_every_op`).
   `spendFromRouter`, `emptyRouterOf`, `spendUnknownFromRouter` and `wrapEthInstead` append exactly one op of their kind with the
   stated amount or flag; `keepInRouter` appends exactly one KEEP of the stated amount, or one KEEP_UNKNOWN, when the router keeps the
-  tokens (`paid` is ADDRESS_THIS, `paid_router_iff`) and the amount is not 0, and nothing otherwise.
+  tokens (`paid` is ADDRESS_THIS, `paid_router_iff`) and the amount is not 0, and nothing otherwise; `mayKeepInRouter` one MAY_KEEP on the
+  same condition (`mayKeepInRouter_appends_one_may_keep`), and `keepOutputInRouter` the KEEP_UNKNOWN when its caller says the amount is
+  positive and the MAY_KEEP otherwise (#2571).
 - The `RouterOp` codes are 1 to 10, one per op (`op_codes_are_one_to_ten`, `op_codes_differ`), and the Kotlin enum and the Rust
   constants are both rendered from the one table `Op.name`/`Op.code`, so they hold the same code for each name.
 - `toUint256` refuses exactly the amounts outside 0 to 2^256 - 1 (`toUint256_none_iff`) and writes every other as its 32 big-endian
@@ -830,6 +832,24 @@ theorem keepInRouterUnknown_appends_nothing_else (caller contract : String) (g :
   · contradiction
   · rfl
 
+def mayKeepInRouter (caller contract : String) (g : Log) (token recipient : String) : Option Log :=
+  if paid caller contract recipient = ADDRESS_THIS then g.append ⟨.mayKeep, token, false, 0⟩ else some g
+
+theorem mayKeepInRouter_appends_one_may_keep {g g' : Log} {pre : List Entry} (h : Inv g pre)
+    (caller contract t r : String) (hc : paid caller contract r = ADDRESS_THIS)
+    (hs : mayKeepInRouter caller contract g t r = some g') : Inv g' (pre ++ [⟨.mayKeep, t, false, 0⟩]) := by
+  unfold mayKeepInRouter at hs
+  split at hs
+  · exact append_inv h hs
+  · contradiction
+
+theorem mayKeepInRouter_appends_nothing_else (caller contract : String) (g : Log) (t r : String)
+    (hc : ¬paid caller contract r = ADDRESS_THIS) : mayKeepInRouter caller contract g t r = some g := by
+  unfold mayKeepInRouter
+  split
+  · contradiction
+  · rfl
+
 theorem emptyRouterOf_appends_one_take_all {g g' : Log} {pre : List Entry} (h : Inv g pre) (t : String)
     (hs : emptyRouterOf g t = some g') : Inv g' (pre ++ [⟨.takeAll, t, false, 0⟩]) := append_inv h hs
 
@@ -1128,6 +1148,10 @@ def rendered : List (String × Option String × String) :=
   let helper (head : String) (body : String) : String × Option String × String := (stepCallKt, none, head ++ body ++ "    }\n")
   [helper "    private fun keepInRouter(token: String, recipient: String) {\n"
      ("        if (paid(recipient) == ADDRESS_THIS) router.append(RouterOp." ++ Op.keepUnknown.name ++ ", token)\n"),
+   helper "    private fun mayKeepInRouter(token: String, recipient: String) {\n"
+     ("        if (paid(recipient) == ADDRESS_THIS) router.append(RouterOp." ++ Op.mayKeep.name ++ ", token)\n"),
+   helper "    private fun keepOutputInRouter(token: String, recipient: String, positive: Boolean) {\n"
+     "        if (positive) keepInRouter(token, recipient) else mayKeepInRouter(token, recipient)\n",
    helper "    private fun keepInRouter(token: String, amount: BigInteger, recipient: String) {\n"
      ("        if (paid(recipient) == ADDRESS_THIS && amount.signum() != 0) router.append(RouterOp." ++ Op.keep.name ++
        ", token, amount = amount)\n"),

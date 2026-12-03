@@ -2401,11 +2401,24 @@ def middleTokensOp : String :=
   "for (token in route.tokens.drop(1).dropLast(1)) router.append(RouterOp.MAY_KEEP, token)"
 
 /-- The ops of `StepCall.apply`'s V3 swap branch, in order (#2420): an exact input the router pays (not the user, `payerIsUser` false)
-spends up to its amount of what the router holds; then each middle token may stay; then the output is kept for the recipient. -/
+spends up to its amount of what the router holds, and an exact output the router pays up to its amountInMaximum, unflagged, as
+`specCallbackReverts` reverts above it (#2571); then each middle token may stay; then the output is kept for the recipient, as a sure
+leftover in the router only when every run pays a positive amount, and otherwise as a part that may stay (#2571). -/
 def urMiddleCallOp : String := "\n".intercalate [
   "            if (effect.exactIn && !effect.payerIsUser.peekBool()) spendUpTo(effect.tokenIn, effect.amount.peekWord())",
+  "            if (!effect.exactIn && !effect.payerIsUser.peekBool()) router.append(RouterOp.SPEND_UP_TO, effect.tokenIn, amount = effect.limit.peekWord())",
   "            if (effect.exactIn) middleTokensMayStay(effect.route)",
-  "            keepInRouter(effect.tokenOut, effect.recipient.peekAddress())",
+  "            keepOutputInRouter(effect.tokenOut, effect.recipient.peekAddress(), positive = (if (effect.exactIn) effect.limit else effect.amount).peekWord().signum() > 0)",
+  "            effect.line(this)"]
+
+/-- The ops of `StepCall.apply`'s V2 swap branch, in order: an exact input the router pays spends its amount, or all of the token for
+CONTRACT_BALANCE, and an exact input of ALREADY_PAID spends nothing; an exact output the router pays spends up to its amountInMaximum, unflagged, as the router
+reverts above it (`V2TooMuchRequested`, #2571); then the output is kept for the recipient, as a sure leftover in the router only when
+every run pays a positive amount, and otherwise as a part that may stay (#2571). -/
+def urV2CallOps : String := "\n".intercalate [
+  "            if (effect.exactIn && !effect.alreadyPaid && !effect.payerIsUser.peekBool()) spendOrEmpty(effect.tokenIn, effect.amount.peekWord())",
+  "            if (!effect.exactIn && !effect.payerIsUser.peekBool()) router.append(RouterOp.SPEND_UP_TO, effect.tokenIn, amount = effect.limit.peekWord())",
+  "            keepOutputInRouter(effect.tokenOut, effect.recipient.peekAddress(), positive = (if (effect.exactIn) effect.limit else effect.amount).peekWord().signum() > 0)",
   "            effect.line(this)"]
 
 /-- The op `spendUpTo` appends for a v3 exact input the router pays: `SPEND_UP_TO` of its amount, which the pool may leave a part of in the
@@ -2419,6 +2432,7 @@ fails this file. -/
 #eval show IO Unit from do
   for (head, snippet) in [("private fun middleTokensMayStay(route: Route) {", middleTokensOp),
       ("is RouterEffect.UniversalRouterV3Swap -> {", urMiddleCallOp),
+      ("is RouterEffect.UniversalRouterV2Swap -> {", urV2CallOps),
       ("    private fun spendUpTo(token: String, amount: BigInteger) {", spendUpToOp)] do
     match pinCheck stepCallKt (some head) snippet (← IO.FS.readFile stepCallKt) with
     | .ok () => pure ()

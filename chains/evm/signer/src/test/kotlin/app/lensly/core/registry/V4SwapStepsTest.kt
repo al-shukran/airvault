@@ -500,7 +500,9 @@ class V4SwapStepsTest {
         val toRouter = takeParam(USDC, ADDRESS_THIS, BigInteger.TEN)
 
         assertTrue(leaves(byteArrayOf(0x0e), listOf(toRouter)))
-        assertTrue(leaves(byteArrayOf(0x10), listOf(abiAddressWord(USDC) + abiAddressWord(ADDRESS_THIS) + abiWord(BigInteger.valueOf(50)))))
+        // A portion of a credit that may be 0 may keep nothing, so it only may stay (#2571).
+        assertNotNull(stepsOfV4(v4Input(byteArrayOf(0x10), listOf(abiAddressWord(USDC) + abiAddressWord(ADDRESS_THIS) + abiWord(BigInteger.valueOf(50))))))
+            .let { assertFalse(it.leavesInRouter); assertTrue(it.mayStayInRouter) }
         // A take to the signer or the message sender, and a take-all, leave nothing.
         assertFalse(leaves(byteArrayOf(0x0e), listOf(takeParam(USDC, SIGNER, BigInteger.TEN))))
         assertFalse(leaves(byteArrayOf(0x0e), listOf(takeParam(USDC, MSG_SENDER, BigInteger.TEN))))
@@ -550,7 +552,9 @@ class V4SwapStepsTest {
         val toRouter = takeParam(USDC, UR_V2, BigInteger.TEN)
 
         assertTrue(leaves(byteArrayOf(0x0e), listOf(toRouter)))
-        assertTrue(leaves(byteArrayOf(0x10), listOf(abiAddressWord(USDC) + abiAddressWord(UR_V2) + abiWord(BigInteger.valueOf(50)))))
+        // A portion of a credit that may be 0 may keep nothing, so it only may stay (#2571).
+        assertNotNull(stepsOfV4(v4Input(byteArrayOf(0x10), listOf(abiAddressWord(USDC) + abiAddressWord(UR_V2) + abiWord(BigInteger.valueOf(50))))))
+            .let { assertFalse(it.leavesInRouter); assertTrue(it.mayStayInRouter) }
         assertFalse(leaves(byteArrayOf(0x0e, 0x0b), listOf(toRouter, settleParam(USDC, CONTRACT_BALANCE, payerIsUser = false))))
     }
 
@@ -642,12 +646,12 @@ class V4SwapStepsTest {
         assertFalse(control.leavesInRouter)
         assertTrue(control.mayStayInRouter)
 
-        // A take of the whole credit after the swaps moves the delta by an amount not stated: the stated credit no longer nets against the
-        // debt, so the settle-all spends an unknown part of the 1 ETH, which may be all of it: a part may stay, and none surely does (#2571).
+        // A take of the whole credit after the swaps leaves no debt, since `_getFullCredit` reverts on one, so the settle-all pays nothing
+        // and the 1 ETH sent surely stays: the must-tick danger (#2571).
         val takeAll = steps(eth, byteArrayOf(0x06, 0x08, 0x0f, 0x0c, 0x0c, 0x0f), sellSix, buyFive, pairParam(NATIVE_COIN, BigInteger.ZERO),
             pairParam(NATIVE_COIN, eth.multiply(BigInteger.valueOf(6))), settleUsdc, takeUsdc)
-        assertFalse(takeAll.leavesInRouter)
-        assertTrue(takeAll.mayStayInRouter)
+        assertTrue(takeAll.leavesInRouter)
+        assertFalse(takeAll.mayStayInRouter)
     }
 
     /**
@@ -832,6 +836,51 @@ class V4SwapStepsTest {
             assertTrue(more.leavesInRouter, router)
             assertFalse(more.mayStayInRouter, router)
         }
+    }
+
+    /**
+     * #2571: a settle of the whole ETH debt pays at most an exact output's own amountInMaximum, whatever the settle's maximum, and after a
+     * TAKE of OPEN_DELTA or a TAKE_ALL, which take the whole credit, nothing. What the ETH sent exceeds that by surely stays: the must-tick
+     * danger, not the caution.
+     */
+    @Test
+    fun aSettleOfTheEthDebtSpendsNoMoreThanTheExactOutputsMaximumOrTheDebtLeftAfterATakeOfTheWholeCredit() {
+        val key = poolKey(NATIVE_COIN, USDC, 500)
+        fun exactOut(maximum: Long) = singlePool(key, true, BigInteger.TEN, BigInteger.valueOf(maximum))
+        fun steps(actions: ByteArray, params: List<ByteArray>, value: Long) =
+            assertNotNull(stepsOfV4(v4Input(actions, params), value = BigInteger.valueOf(value)))
+        val settleAll = listOf(exactOut(4), pairParam(NATIVE_COIN, BigInteger.TEN), pairParam(USDC, BigInteger.ZERO))
+        steps(byteArrayOf(0x08, 0x0c, 0x0f), settleAll, 10).let { assertTrue(it.leavesInRouter, it.lines.toString()) }
+        steps(byteArrayOf(0x08, 0x0c, 0x0f), settleAll, 4).let { assertFalse(it.leavesInRouter); assertTrue(it.mayStayInRouter) }
+        val settleZero = listOf(exactOut(10), settleParam(NATIVE_COIN, BigInteger.ZERO, false), pairParam(USDC, BigInteger.ZERO))
+        steps(byteArrayOf(0x08, 0x0b, 0x0f), settleZero, 25).let { assertTrue(it.leavesInRouter, it.lines.toString()) }
+        steps(byteArrayOf(0x08, 0x0b, 0x0f), settleZero, 10).let { assertFalse(it.leavesInRouter); assertTrue(it.mayStayInRouter) }
+        val takeThenSettle = listOf(takeParam(NATIVE_COIN, MSG_SENDER, BigInteger.ZERO), pairParam(NATIVE_COIN, BigInteger.TEN))
+        steps(byteArrayOf(0x0e, 0x0c), takeThenSettle, 10).let { assertTrue(it.leavesInRouter, it.lines.toString()) }
+        val takeAllThenSettle = listOf(pairParam(NATIVE_COIN, BigInteger.ZERO), pairParam(NATIVE_COIN, BigInteger.TEN))
+        steps(byteArrayOf(0x0f, 0x0c), takeAllThenSettle, 10).let { assertTrue(it.leavesInRouter, it.lines.toString()) }
+        // A settle maximum below the exact output's bounds the spend: of 4 wei sent, at most 3 are paid and 1 surely stays.
+        val settleThree = listOf(exactOut(4), pairParam(NATIVE_COIN, BigInteger.valueOf(3)), pairParam(USDC, BigInteger.ZERO))
+        steps(byteArrayOf(0x08, 0x0c, 0x0f), settleThree, 4).let { assertTrue(it.leavesInRouter, it.lines.toString()) }
+        // Less sent than either maximum may all be paid; with none sent, nothing is in the router.
+        steps(byteArrayOf(0x08, 0x0c, 0x0f), settleAll, 2).let { assertFalse(it.leavesInRouter); assertTrue(it.mayStayInRouter) }
+        steps(byteArrayOf(0x08, 0x0c, 0x0f), settleAll, 0).let { assertFalse(it.leavesInRouter); assertFalse(it.mayStayInRouter) }
+        // A TAKE of a stated 3 wei to the sender owes 3, so a settle of the whole debt pays at most 3 of the 10 wei sent.
+        val takeThree = listOf(takeParam(NATIVE_COIN, MSG_SENDER, BigInteger.valueOf(3)), pairParam(NATIVE_COIN, BigInteger.TEN))
+        steps(byteArrayOf(0x0e, 0x0c), takeThree, 10).let { assertTrue(it.leavesInRouter, it.lines.toString()) }
+        steps(byteArrayOf(0x0e, 0x0c), takeThree, 3).let { assertFalse(it.leavesInRouter); assertTrue(it.mayStayInRouter) }
+    }
+
+    /** #2571: a TAKE of OPEN_DELTA or a TAKE_PORTION to the router may take a credit of 0, so what it keeps there only may stay. */
+    @Test
+    fun aTakeOfTheWholeCreditOrOfAPortionToTheRouterOnlyMayStay() {
+        listOf(0x0e.toByte() to takeParam(USDC, ADDRESS_THIS, BigInteger.ZERO), 0x10.toByte() to takeParam(USDC, ADDRESS_THIS, BigInteger.ONE))
+            .forEach { (action, param) ->
+                val steps = assertNotNull(stepsOfV4(v4Input(byteArrayOf(action), listOf(param))))
+                assertFalse(steps.leavesInRouter, steps.lines.toString())
+                assertTrue(steps.mayStayInRouter, steps.lines.toString())
+            }
+        assertTrue(assertNotNull(stepsOfV4(v4Input(byteArrayOf(0x0e), listOf(takeParam(USDC, ADDRESS_THIS, BigInteger.TEN))))).leavesInRouter)
     }
 
     @Test

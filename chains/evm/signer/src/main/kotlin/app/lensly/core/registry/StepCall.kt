@@ -222,9 +222,35 @@ internal class StepCall private constructor(
     /** The router report of this call's log for [token] and [amount], as the island answers it for the log. [ShownSteps.of] reads the leftover with it. */
     internal fun routerReport(token: String = NATIVE_COIN, amount: BigInteger = BigInteger.ZERO): RouterReport = router.report(token, amount)
 
-    /** A step that pays an unknown amount of [token] to [recipient]: the flag 0x…02 or the router's own address keeps it in the router. */
+    /**
+     * A step that pays an unknown amount of [token] to [recipient], positive in every run: the flag 0x…02 or the router's own address keeps
+     * it in the router. Called only through [keepOutputInRouter], whose callers name why the amount is positive (FS-660 Assumptions, #2571).
+     */
     private fun keepInRouter(token: String, recipient: String) {
         if (paid(recipient) == ADDRESS_THIS) router.append(RouterOp.KEEP_UNKNOWN, token)
+    }
+
+    /** A step that pays an unknown amount of [token] to [recipient] that may be zero: the router may keep a part of it, and none surely (#2571). */
+    private fun mayKeepInRouter(token: String, recipient: String) {
+        if (paid(recipient) == ADDRESS_THIS) router.append(RouterOp.MAY_KEEP, token)
+    }
+
+    /**
+     * A step that pays an unknown amount of [token] to [recipient]: a sure leftover in the router when [positive] says every run pays a
+     * positive amount, and otherwise only a part that may stay, as the amount may be zero (#2571).
+     */
+    private fun keepOutputInRouter(token: String, recipient: String, positive: Boolean) {
+        if (positive) keepInRouter(token, recipient) else mayKeepInRouter(token, recipient)
+    }
+
+    /**
+     * Whether the router surely holds a positive amount of [token]: a known amount, surely held, of at least 1, or an amount that is not
+     * known, which every run leaves positive. A refused log stays refused, so the call is unreadable whichever way this is read.
+     */
+    private fun surelyHolds(token: String): Boolean {
+        val one = router.report(token, BigInteger.ONE) as? RouterReport.Read ?: return false
+        val any = router.report(token) as? RouterReport.Read ?: return false
+        return one.knownAtLeast || (any.present && !any.knownAtLeast)
     }
 
     /** A step that pays [amount] of [token] to [recipient], such as a wrap of a stated amount: it adds to any amount of [token] already known there. */
@@ -320,6 +346,9 @@ internal class StepCall private constructor(
          *    surely kept when the router holds ETH to wrap (#2414).
          * 5. A WETH hop between two pools of an exact input: its WETH is left in the router when ETH is wrapped for the next pool instead.
          *    An exact output pays pool to pool, so its hops never pass through the router.
+         * 6. The output, when the recipient is the router: a sure leftover when every run pays a positive amount, as an exact input reverts
+         *    below a positive amountOutMinimum ('Too little received') and an exact output of a positive amount buys all of it; otherwise, with a
+         *    minimum of 0, only a part that may stay (#2571).
          */
         is RouterEffect.SwapRouter02Swap -> {
             val wrapped = effect.tokenIn == WETH_MAINNET && mayHoldEth()
@@ -330,7 +359,7 @@ internal class StepCall private constructor(
             }
             if (effect.exactIn) middleTokensMayStay(effect.route)
             if (effect.exactIn && WETH_MAINNET in effect.route.tokens.drop(1).dropLast(1)) wrapEthInstead(WETH_MAINNET, strands = true)
-            keepInRouter(effect.tokenOut, effect.recipient.peekAddress())
+            keepOutputInRouter(effect.tokenOut, effect.recipient.peekAddress(), positive = (if (effect.exactIn) effect.limit else effect.amount).peekWord().signum() > 0)
             effect.line(this, wrapped)
         }
         /**
@@ -367,10 +396,14 @@ internal class StepCall private constructor(
          */
         is RouterEffect.UniversalRouterV3Swap -> {
             // The router swaps with the widest price limit (V3SwapRouter.sol:150, V1.2 :155), so the pool may take less than the amount and
-            // leave the rest in the router (#2368).
+            // leave the rest in the router (#2368). An exact output the router pays spends at most its amountInMaximum, as the callback
+            // reverts above it (V3SwapRouter.sol:58, V1.2 :63, 2.1.1 :78; islands/lean/UniversalRouterSteps.lean `specCallbackReverts`), so
+            // what the router holds beyond it surely stays (#2571). The output is a sure leftover in the router only when every run pays a
+            // positive amount: an exact input reverts below a positive amountOutMinimum, and an exact output buys all its amount.
             if (effect.exactIn && !effect.payerIsUser.peekBool()) spendUpTo(effect.tokenIn, effect.amount.peekWord())
+            if (!effect.exactIn && !effect.payerIsUser.peekBool()) router.append(RouterOp.SPEND_UP_TO, effect.tokenIn, amount = effect.limit.peekWord())
             if (effect.exactIn) middleTokensMayStay(effect.route)
-            keepInRouter(effect.tokenOut, effect.recipient.peekAddress())
+            keepOutputInRouter(effect.tokenOut, effect.recipient.peekAddress(), positive = (if (effect.exactIn) effect.limit else effect.amount).peekWord().signum() > 0)
             effect.line(this)
         }
         /**
@@ -379,9 +412,13 @@ internal class StepCall private constructor(
          * Permit2Payments.sol:42-45 (2.1.1 the same) and Payments.sol:25-35 (V1.2 :28-38, 2.1.1 :26-36).
          */
         is RouterEffect.UniversalRouterV2Swap -> {
-            // An exact input of ALREADY_PAID (0) makes no payment (V2SwapRouter.sol:61-65, V1.2 :62-66, 2.1.1 :82-86).
+            // An exact input of ALREADY_PAID (0) makes no payment (V2SwapRouter.sol:61-65, V1.2 :62-66, 2.1.1 :82-86). An exact output the
+            // router pays spends at most its amountInMaximum, as the router reverts above it (V2TooMuchRequested) (#2571). The output is a sure
+            // leftover in the router only when every run pays a positive amount: an exact input reverts below a positive amountOutMinimum,
+            // and an exact output pays out its amount.
             if (effect.exactIn && !effect.alreadyPaid && !effect.payerIsUser.peekBool()) spendOrEmpty(effect.tokenIn, effect.amount.peekWord())
-            keepInRouter(effect.tokenOut, effect.recipient.peekAddress())
+            if (!effect.exactIn && !effect.payerIsUser.peekBool()) router.append(RouterOp.SPEND_UP_TO, effect.tokenIn, amount = effect.limit.peekWord())
+            keepOutputInRouter(effect.tokenOut, effect.recipient.peekAddress(), positive = (if (effect.exactIn) effect.limit else effect.amount).peekWord().signum() > 0)
             effect.line(this)
         }
         /**
@@ -441,11 +478,13 @@ internal class StepCall private constructor(
          * :111-123, 2.1.1 :91-103).
          */
         is RouterEffect.UniversalRouterWrapEth -> {
-            // The wrap spends the router's ETH: all of it for CONTRACT_BALANCE, and the stated amount otherwise.
+            // The wrap spends the router's ETH: all of it for CONTRACT_BALANCE, and the stated amount otherwise. All of it is a positive
+            // amount of WETH only when the router surely holds ETH, as a wrap of 0 does nothing (Payments.sol `if (amount > 0)`, #2571).
             val amount = effect.amount.peekWord()
             if (amount == CONTRACT_BALANCE) {
+                val positive = surelyHolds(NATIVE_COIN)
                 emptyRouterOf(NATIVE_COIN)
-                keepInRouter(WETH_MAINNET, effect.recipient.peekAddress())
+                keepOutputInRouter(WETH_MAINNET, effect.recipient.peekAddress(), positive)
             } else {
                 spendFromRouter(NATIVE_COIN, amount)
                 keepInRouter(WETH_MAINNET, amount, effect.recipient.peekAddress())
@@ -457,16 +496,20 @@ internal class StepCall private constructor(
          * :128-139, 2.1.1 :108-119).
          */
         is RouterEffect.UniversalRouterUnwrapWeth -> {
+            // The unwrap reverts below its minimum and unwraps nothing of 0 (Payments.sol `if (value > 0)`), so the ETH it keeps in the
+            // router is a positive amount only with a positive minimum or WETH the router surely holds (#2571).
+            val positive = effect.minimum.peekWord().signum() > 0 || surelyHolds(WETH_MAINNET)
             emptyRouterOf(WETH_MAINNET)
-            keepInRouter(NATIVE_COIN, effect.recipient.peekAddress())
+            keepOutputInRouter(NATIVE_COIN, effect.recipient.peekAddress(), positive)
             effect.line(this)
         }
         /**
          * universal-router contracts/base/Dispatcher.sol:248-250 (V2 only); v4-periphery src/V4Router.sol:34-49 (the four swaps), which
          * leave deltas in the pool manager and move no coin (#2418): see [V4Debt]. An exact input owes at most its amount of its input
          * currency, as the pool may fill it in part (#2407), and of zero (OPEN_DELTA) it spends the router's credit, not its coin (#2423), by an
-         * amount not stated. An exact output owes an amount that is not known; paid in the native coin, the router's ETH leaves only by the
-         * settle that pays that debt (V4SettleAll, V4Settle), so the swap itself spends none of it (#2571).
+         * amount not stated. An exact output owes at most its amountInMaximum, as the router reverts above it (V4Router.sol
+         * `V4TooMuchRequested`), and at least nothing; paid in the native coin, the router's ETH leaves only by the settle that pays that
+         * debt (V4SettleAll, V4Settle), so the swap itself spends none of it (#2571).
          * Each currency a swap pays out is a credit that a later debt nets against: for the last currency of an exact output of an amount, the
          * least the router takes of it, which is the stated amount only where the router reverts on less ([RouterEffect.V4Swap.fills]), and
          * elsewhere [V4_LEAST_DELIVERY] (#2458, #2555); an amount not stated for any other.
@@ -474,7 +517,7 @@ internal class StepCall private constructor(
         is RouterEffect.V4Swap -> {
             val amount = effect.amount.peekWord()
             val input = v4Debt(effect.parts, effect.tokenIn)
-            if (effect.exactIn && amount.signum() != 0) input.owed += amount else input.credit = null
+            if (effect.exactIn && amount.signum() == 0) input.credit = null else input.owed += if (effect.exactIn) amount else effect.limit.peekWord()
             val out = paidOut(effect.pools)
             out.forEachIndexed { index, currency ->
                 val debt = v4Debt(effect.parts, currency.peekAddress())
@@ -514,22 +557,29 @@ internal class StepCall private constructor(
         /**
          * v4-periphery src/V4Router.sol:68-71, src/base/DeltaResolver.sol:27-30 and :90-96, src/base/BaseActionsRouter.sol:60-69 (recipient
          * flags); v4-core src/PoolManager.sol `take` (the amount is a debt of the router). A stated amount adds to the debt, and zero takes
-         * the whole credit, an amount not stated.
+         * the whole credit and reverts on a debt (DeltaResolver.sol `_getFullCredit`), so it leaves no delta and the debt starts again from
+         * none, as after a settle of the whole debt; that credit may be 0, which `_take` skips, so the router may keep none of it (#2571).
          */
         is RouterEffect.V4Take -> {
             val amount = effect.amount.peekWord()
             val debt = v4Debt(effect.parts, effect.currency.peekAddress())
-            if (amount.signum() != 0) debt.owed += amount else debt.credit = null
-            keepInRouter(effect.currency.peekAddress(), effect.recipient.peekAddress())
+            if (amount.signum() != 0) {
+                debt.owed += amount
+            } else {
+                debt.owed = BigInteger.ZERO
+                debt.credit = BigInteger.ZERO
+            }
+            keepOutputInRouter(effect.currency.peekAddress(), effect.recipient.peekAddress(), positive = amount.signum() != 0)
             effect.line(this)
         }
         /**
          * v4-periphery src/V4Router.sol:72-75, src/base/DeltaResolver.sol:27-30 (a take of 0 returns at once), src/base/BaseActionsRouter.sol:60-69
          * (recipient flags). A portion of 0 bips is 0, so nothing is taken. Any portion reads the whole credit, which reverts on a debt.
+         * A portion of a credit may be 0, so the router may keep none of it (#2571).
          */
         is RouterEffect.V4TakePortion -> {
             v4Debt(effect.parts, effect.currency.peekAddress()).credit = null
-            if (effect.bips.peekWord().signum() != 0) keepInRouter(effect.currency.peekAddress(), effect.recipient.peekAddress())
+            if (effect.bips.peekWord().signum() != 0) mayKeepInRouter(effect.currency.peekAddress(), effect.recipient.peekAddress())
             effect.line(this)
         }
     }
@@ -543,8 +593,8 @@ internal class StepCall private constructor(
      * What the router owes the pool manager in one currency in one V4_SWAP command, which is one unlock of the pool manager (#2418). A v4
      * swap moves no coin: it leaves a delta, and the router's coin leaves it only by a settle (DeltaResolver.sol:38-48). A credit of the
      * same unlock nets against a debt, so a debt does not say that the coin is paid. [owed] is the sum of the amounts of the exact inputs
-     * paid in the currency and of the takes of a stated amount since the last settle of the whole debt: the most they owe when every pool
-     * fills them in full. [credit] is the sum of the least the router takes of each exact output that pays the currency out since then:
+     * paid in the currency, of the amountInMaximum of the exact outputs paid in it (#2571) and of the takes of a stated amount since the
+     * last settle of the whole debt, or TAKE of the whole credit: the most they owe. [credit] is the sum of the least the router takes of each exact output that pays the currency out since then:
      * its stated amount where the router reverts on less, and [V4_LEAST_DELIVERY] elsewhere (#2458, #2555). It is null once an action may
      * have moved the delta by an amount not stated, so that settle may pay less or more by a part that is not known.
      */
@@ -576,9 +626,14 @@ internal class StepCall private constructor(
         debt.credit = BigInteger.ZERO
     }
 
-    /** A TAKE_ALL of [currency] (V4Router.sol:58-63, DeltaResolver.sol:71-76): it takes the whole credit, an amount not stated. */
+    /**
+     * A TAKE_ALL of [currency] (V4Router.sol:58-63, DeltaResolver.sol:71-76): it takes the whole credit, and reverts on a debt
+     * (`_getFullCredit`), so it leaves no delta, and the debt starts again from none, as after a settle of the whole debt (#2571).
+     */
     fun v4TakeAll(parts: V4Parts, currency: StepValue) {
-        v4Debt(parts, currency.peekAddress()).credit = null
+        val debt = v4Debt(parts, currency.peekAddress())
+        debt.owed = BigInteger.ZERO
+        debt.credit = BigInteger.ZERO
     }
 
     /** The currencies a v4 swap pays out to the router: each one after its input, in trade order. */
