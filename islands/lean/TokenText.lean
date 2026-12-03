@@ -1,5 +1,5 @@
 /-!
-# FS-660 property 2: the name of a token and the words of a Uniswap v3 path (#2535)
+# FS-660 property 2: the names of tokens and accounts and the words of a Uniswap v3 path (#2535)
 
 `Display.Symbol` (`chains/evm/signer/.../registry/Display.kt`) shows a token as `StepCall.symbolOf` names it: the network's native symbol
 for the zero address, the registered symbol when `Registry.uniqueSymbol` finds that it names the token alone (exactly one registered token
@@ -10,6 +10,13 @@ Proved, for every registry, every network it holds and every two addresses:
 - two tokens share a name only when they are one token, or when the name is a symbol that holds a space (`symbolOf_same`);
 - in a registry whose symbols hold no space (`Registry.Plain`), equal names are equal tokens (`symbolOf_injective`), and two paths that show
   one text, both read as exact input or both as exact output, are the same bytes (`v3PathText_injective`).
+
+Proved of the account displays, for every call whose signer and message sender are addresses and every two addresses, whatever
+`MULTICALL3_ADDRESS` is:
+- `Display.Who` names two accounts alike only when they are one (`who_injective`);
+- `Display.RecipientName` and `Display.Destination` name two recipients alike exactly when `paid` gives one account for both
+  (`recipientName_same`, `destination_same`);
+- `paysSigner` is true exactly when `paid` gives the signer, which is when there is no destination text (`paysSigner_iff`).
 
 `Registry.Plain` is an assumption about the registry's data, not a fact of the code: the checked `example`s show a registry without it that
 names two tokens, or two paths, alike. The last command checks it for the built-in catalog's JSON files. A signed catalog package is held
@@ -1146,6 +1153,204 @@ example :
     viaText (symbolOf id r exampleCasing exampleNetwork) "Uniswap v3".toList [exampleAddress 'a', exampleAddress 'b'] [3000] =
       "via Uniswap v3: USDC → 0xbbbb bbbb bbbb bbbb bbbb bbbb bbbb bbbb bbbb bbbb (0.3%)".toList := by decide +kernel
 
+/-! ## The name of an account -/
+
+/-- `MSG_SENDER`, the router flag for the message sender. -/
+def msgSender : Text := "0x0000000000000000000000000000000000000001".toList
+
+/-- `ADDRESS_THIS`, the router flag for the router. -/
+def addressThis : Text := "0x0000000000000000000000000000000000000002".toList
+
+/-- What the account names read of a `StepCall`: the signer, the message sender and the contract. -/
+structure Call where
+  from_ : Text
+  caller : Text
+  contract : Text
+
+/-- The signer and the message sender are addresses. -/
+def Call.Addresses (c : Call) : Prop := IsAddress c.from_ ∧ IsAddress c.caller
+
+/-- `paid(recipient)`. -/
+def Call.paid (c : Call) (recipient : Text) : Text :=
+  if recipient = msgSender then c.caller else if recipient = c.contract then addressThis else recipient
+
+/-- `paysSigner(recipient)`. -/
+def Call.paysSigner (c : Call) (recipient : Text) : Bool := c.paid recipient == c.from_
+
+section Accounts
+
+variable (checksum : Text → Text) (hck : IsChecksum checksum) (isMulticall : Text → Bool)
+
+/-- `callerName`. `isMulticall` is `equals(MULTICALL3_ADDRESS, ignoreCase = true)`, of which nothing is assumed. -/
+def Call.callerName (c : Call) : Text :=
+  if c.caller = c.from_ then "you".toList
+  else if isMulticall c.caller then "Multicall3".toList else fullAddress checksum c.caller
+
+/-- `who(address)`. -/
+def Call.who (c : Call) (address : Text) : Text :=
+  if address = c.from_ then "you".toList
+  else if address = c.caller then c.callerName checksum isMulticall else fullAddress checksum address
+
+/-- `recipientName(recipient)`. -/
+def Call.recipientName (c : Call) (recipient : Text) : Text :=
+  if c.paid recipient = addressThis then "the router".toList else c.who checksum isMulticall (c.paid recipient)
+
+/-- `destination(recipient)`: none is Kotlin's `null`. -/
+def Call.destination (c : Call) (recipient : Text) : Option Text :=
+  if c.paid recipient = c.from_ then none
+  else if c.paid recipient = addressThis then some "kept in the router".toList
+  else some ("sent to ".toList ++ c.recipientName checksum isMulticall (c.paid recipient))
+
+include hck in
+theorem fullAddress_ne (a s : Text) (ha : IsAddress a) (c : Char) (hc : addressChar c = false) (hs : c ≠ ' ') (hm : c ∈ s) :
+    fullAddress checksum a ≠ s := fun e => fullAddress_no_char checksum hck a ha c hc hs (e ▸ hm)
+
+/-- The three ways `who` names an account. -/
+theorem who_cases (c : Call) (a : Text) :
+    (a = c.from_ ∧ c.who checksum isMulticall a = "you".toList) ∨
+    (a = c.caller ∧ c.who checksum isMulticall a = "Multicall3".toList) ∨
+    c.who checksum isMulticall a = fullAddress checksum a := by
+  unfold Call.who
+  by_cases h1 : a = c.from_
+  · exact Or.inl ⟨h1, by rw [ite_eq_left h1]⟩
+  · rw [ite_eq_right h1]
+    by_cases h2 : a = c.caller
+    · rw [ite_eq_left h2]
+      unfold Call.callerName
+      rw [ite_eq_right (fun e => h1 (h2.trans e))]
+      cases hm : isMulticall c.caller with
+      | true => exact Or.inr (Or.inl ⟨h2, by simp⟩)
+      | false => exact Or.inr (Or.inr (by simp [h2]))
+    · exact Or.inr (Or.inr (by rw [ite_eq_right h2]))
+
+include hck in
+/-- `who` names two accounts alike only when they are one. -/
+theorem who_injective (c : Call) (a b : Text) (ha : IsAddress a) (hb : IsAddress b)
+    (h : c.who checksum isMulticall a = c.who checksum isMulticall b) : a = b := by
+  have ny (x : Text) (hx : IsAddress x) : fullAddress checksum x ≠ "you".toList :=
+    fullAddress_ne checksum hck x _ hx 'o' (by decide) (by decide) (by decide)
+  have nm (x : Text) (hx : IsAddress x) : fullAddress checksum x ≠ "Multicall3".toList :=
+    fullAddress_ne checksum hck x _ hx 'M' (by decide) (by decide) (by decide)
+  have ym : "you".toList ≠ "Multicall3".toList := by decide
+  rcases who_cases checksum isMulticall c a with ⟨h1, e1⟩ | ⟨h1, e1⟩ | e1 <;>
+    rcases who_cases checksum isMulticall c b with ⟨h2, e2⟩ | ⟨h2, e2⟩ | e2 <;> rw [e1, e2] at h
+  · exact h1.trans h2.symm
+  · exact absurd h ym
+  · exact absurd h.symm (ny b hb)
+  · exact absurd h.symm ym
+  · exact h1.trans h2.symm
+  · exact absurd h.symm (nm b hb)
+  · exact absurd h (ny a ha)
+  · exact absurd h (nm a ha)
+  · exact fullAddress_injective checksum hck a b ha hb h
+
+include hck in
+theorem who_ne_router (c : Call) (a : Text) (ha : IsAddress a) : c.who checksum isMulticall a ≠ "the router".toList := by
+  rcases who_cases checksum isMulticall c a with ⟨_, e⟩ | ⟨_, e⟩ | e <;> rw [e]
+  · decide
+  · decide
+  · exact fullAddress_ne checksum hck a _ ha 'o' (by decide) (by decide) (by decide)
+
+theorem paid_isAddress (c : Call) (hc : c.Addresses) (r : Text) (hr : IsAddress r) : IsAddress (c.paid r) := by
+  unfold Call.paid
+  split
+  · exact hc.2
+  split
+  · exact ⟨_, rfl, rfl, by decide⟩
+  · exact hr
+
+/-- `recipientName`, of the account it pays. -/
+def Call.paidName (c : Call) (address : Text) : Text :=
+  if address = addressThis then "the router".toList else c.who checksum isMulticall address
+
+include hck in
+theorem paidName_injective (c : Call) (a b : Text) (ha : IsAddress a) (hb : IsAddress b)
+    (h : c.paidName checksum isMulticall a = c.paidName checksum isMulticall b) : a = b := by
+  unfold Call.paidName at h
+  split at h <;> split at h
+  · rename_i h1 h2; exact h1.trans h2.symm
+  · exact absurd h.symm (who_ne_router checksum hck isMulticall c b hb)
+  · exact absurd h (who_ne_router checksum hck isMulticall c a ha)
+  · exact who_injective checksum hck isMulticall c a b ha hb h
+
+include hck in
+/-- Two recipients share a name exactly when a step pays the same account for both. -/
+theorem recipientName_same (c : Call) (hc : c.Addresses) (r s : Text) (hr : IsAddress r) (hs : IsAddress s) :
+    c.recipientName checksum isMulticall r = c.recipientName checksum isMulticall s ↔ c.paid r = c.paid s := by
+  constructor
+  · exact paidName_injective checksum hck isMulticall c _ _ (paid_isAddress c hc r hr) (paid_isAddress c hc s hs)
+  · intro h
+    unfold Call.recipientName
+    rw [h]
+
+/-- The account a destination pays pays itself, unless it is the contract, which is then the message sender too. -/
+theorem paid_paid (c : Call) (r : Text) :
+    c.paid (c.paid r) = c.paid r ∨ (c.paid r = c.contract ∧ c.paid (c.paid r) = addressThis) := by
+  by_cases h1 : c.paid r = msgSender
+  · left
+    by_cases h3 : r = msgSender
+    · rw [h1]
+      exact h3 ▸ h1
+    · unfold Call.paid at h1
+      rw [ite_eq_right h3] at h1
+      split at h1
+      · exact absurd h1 (by decide)
+      · exact absurd h1 h3
+  · by_cases h2 : c.paid r = c.contract
+    · exact Or.inr ⟨h2, by rw [Call.paid, ite_eq_right h1, ite_eq_left h2]⟩
+    · exact Or.inl (by rw [Call.paid, ite_eq_right h1, ite_eq_right h2])
+
+include hck in
+/-- Two recipients have one destination text exactly when a step pays the same account for both. -/
+theorem destination_same (c : Call) (hc : c.Addresses) (r s : Text) (hr : IsAddress r) (hs : IsAddress s) :
+    c.destination checksum isMulticall r = c.destination checksum isMulticall s ↔ c.paid r = c.paid s := by
+  constructor
+  · intro h
+    have kept (x : Text) : "kept in the router".toList ≠ "sent to ".toList ++ x := fun e => absurd (List.cons.inj e).1 (by decide)
+    have none_ (x : Text) (hx : c.paid x ≠ c.from_) : c.destination checksum isMulticall x ≠ none := by
+      rw [Call.destination, ite_eq_right hx]
+      split <;> simp
+    by_cases h1 : c.paid r = c.from_
+    · by_cases h2 : c.paid s = c.from_
+      · exact h1.trans h2.symm
+      · exact absurd (by rw [← h, Call.destination, ite_eq_left h1]) (none_ s h2)
+    · by_cases h2 : c.paid s = c.from_
+      · exact absurd (by rw [h, Call.destination, ite_eq_left h2]) (none_ r h1)
+      · rw [Call.destination, Call.destination, ite_eq_right h1, ite_eq_right h2] at h
+        by_cases nr : c.paid r = addressThis
+        · by_cases ns : c.paid s = addressThis
+          · exact nr.trans ns.symm
+          · rw [ite_eq_left nr, ite_eq_right ns] at h
+            exact absurd (Option.some.inj h) (kept _)
+        · by_cases ns : c.paid s = addressThis
+          · rw [ite_eq_right nr, ite_eq_left ns] at h
+            exact absurd (Option.some.inj h).symm (kept _)
+          · rw [ite_eq_right nr, ite_eq_right ns] at h
+            have hpr := paid_isAddress c hc r hr
+            have hps := paid_isAddress c hc s hs
+            have e := (recipientName_same checksum hck isMulticall c hc _ _ hpr hps).1 (List.append_cancel_left (Option.some.inj h))
+            rcases paid_paid c r with e1 | ⟨k1, e1⟩ <;> rcases paid_paid c s with e2 | ⟨k2, e2⟩
+            · rw [← e1, e, e2]
+            · exact absurd (by rw [← e1, e, e2]) nr
+            · exact absurd (by rw [← e2, ← e, e1]) ns
+            · exact k1.trans k2.symm
+  · intro h
+    unfold Call.destination
+    rw [h]
+
+/-- A step says it pays the signer, and so shows no destination, exactly when the account it pays is the signer. -/
+theorem paysSigner_iff (c : Call) (r : Text) :
+    (c.paysSigner r = true ↔ c.paid r = c.from_) ∧ (c.paysSigner r = true ↔ c.destination checksum isMulticall r = none) := by
+  have h1 : c.paysSigner r = true ↔ c.paid r = c.from_ := by simp [Call.paysSigner]
+  refine ⟨h1, h1.trans ⟨fun h => ?_, fun h => ?_⟩⟩
+  · rw [Call.destination, ite_eq_left h]
+  · by_cases h2 : c.paid r = c.from_
+    · exact h2
+    · rw [Call.destination, ite_eq_right h2] at h
+      split at h <;> exact absurd h (by simp)
+
+end Accounts
+
 /-! ## The Kotlin the definitions above transcribe -/
 
 def registryKt := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Registry.kt"
@@ -1328,6 +1533,49 @@ private const val V3_ONE_POOL_BYTES = ADDRESS_BYTES_LENGTH + V3_POOL_BYTES
     if (hex.length % 2 != 0 || !hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
     return ByteArray(hex.length / 2) { hex.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
 }
+"#),
+  (stepCallKt, none, r#"internal const val MSG_SENDER = "0x0000000000000000000000000000000000000001"
+"#),
+  (stepCallKt, none, r#"internal const val ADDRESS_THIS = "0x0000000000000000000000000000000000000002"
+"#),
+  (stepCallKt, none, r#"    fun who(address: String): String = when (address) {
+        from -> "you"
+        caller -> callerName
+        else -> fullAddress(address)
+    }
+"#),
+  (stepCallKt, none, r#"    val callerName: String get() = when {
+        caller == from -> "you"
+        caller.equals(MULTICALL3_ADDRESS, ignoreCase = true) -> "Multicall3"
+        else -> fullAddress(caller)
+    }
+"#),
+  (stepCallKt, none, r#"    private fun paid(recipient: String): String = when (recipient) {
+        MSG_SENDER -> caller
+        contract -> ADDRESS_THIS
+        else -> recipient
+    }
+"#),
+  (stepCallKt, none, r#"    fun paysSigner(recipient: String): Boolean = paid(recipient) == from
+"#),
+  (stepCallKt, none, r#"    fun recipientName(recipient: String): String = paid(recipient).let { if (it == ADDRESS_THIS) "the router" else who(it) }
+"#),
+  (stepCallKt, none, r#"    fun destination(recipient: String): String? = when (val address = paid(recipient)) {
+        from -> null
+        ADDRESS_THIS -> "kept in the router"
+        else -> "sent to ${recipientName(address)}"
+"#),
+  (displayKt, none, r#"    class Who(private val call: StepCall) : Identifying {
+        override fun text(value: StepValue): String = call.who(value.peekAddress())
+    }
+"#),
+  (displayKt, none, r#"    class Destination(private val call: StepCall) : Identifying {
+        override fun text(value: StepValue): String = requireNotNull(call.destination(value.peekAddress())) { "the signer is not a destination" }
+    }
+"#),
+  (displayKt, none, r#"    class RecipientName(private val call: StepCall) : Identifying {
+        override fun text(value: StepValue): String = call.recipientName(value.peekAddress())
+    }
 "#)]
 
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
