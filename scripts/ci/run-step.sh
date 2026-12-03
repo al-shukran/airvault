@@ -195,6 +195,9 @@ KANI_HEAVY="$ROOT/islands/kani-heavy.txt"
 # How many slow harnesses `kani-nightly` runs at once. One alone peaks at several GB (registry 5.6 GB); four at once (-j on four
 # CPUs), and then two, starved the 16 GB nightly runner until GitHub lost it (#2037).
 KANI_NIGHTLY_JOBS=1
+# How many harnesses the pull request gate runs at once. A bare -j let Kani start as many as it chose on the 16 GB runner, and GitHub
+# lost the runner during the gate (#2579).
+KANI_GATE_JOBS=2
 
 # The harness names of the islands, one per line: the Harness column of `cargo kani list`. The list build needs -Z stubbing (cbor.rs
 # stubs is_utf8 and bytes_ge), which the metadata in islands/Cargo.toml does not reach; the runs read that metadata.
@@ -256,7 +259,13 @@ run_kani() {
         grep -qxF -- "$name" <<< "$excluded" || gate+=(--harness "$name")
     done <<< "$all"
     [ "${#gate[@]}" -gt 0 ] || { echo "run-step: every harness is slow or heavy, so the pull request gate has none" >&2; exit 1; }
-    (cd "$ROOT/islands" && cargo kani --exact --output-format=terse -j "${gate[@]}")
+    # GNU time -v prints the peak resident memory of this call on stderr ("Maximum resident set size"). That is the largest single
+    # process of the call (cargo or one CBMC run), so it is an upper limit for every harness. BSD time (macOS) has no -v: no timing.
+    local time_version
+    time_version="$(/usr/bin/time --version 2>&1 || true)"
+    local -a timed=(cargo)
+    if [[ "$time_version" == *GNU* ]]; then timed=(/usr/bin/time -v cargo); fi
+    (cd "$ROOT/islands" && "${timed[@]}" kani --exact --output-format=terse -j "$KANI_GATE_JOBS" "${gate[@]}")
 }
 
 # Lean 4 proves the arithmetic that Kani's divider cannot finish: islands/lean/Ceilings.lean proves the ceilings of fee.rs and
