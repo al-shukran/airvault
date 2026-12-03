@@ -54,3 +54,7 @@ transport::proofs::path_request_is_the_request_rule_of_its_facts
 solana_offchain::proofs::a_well_formed_list_follows_the_first_signer_rule
 # FS-660 router ledger, the flat parsers: amount_at_reads_32_big_endian_bytes SUCCESSFUL in 107 s on the laptop (2026-12-01, load 6), so nightly.
 router::proofs::amount_at_reads_32_big_endian_bytes
+# FS-660 router ledger, no rule shows a sure leftover that a run may empty (#2571): SUCCESSFUL in 105 s alone on the laptop (2026-12-03,
+# load 5, 2.3 GB peak) but 1182 s alone on an x86_64 box (2.2 GB peak), and with it the PR gate's Kani step starved its runner, so nightly.
+# no_wrap_shows_a_sure_leftover_that_a_run_may_empty (5 s on the laptop, 65 s on the x86_64 box) stays in the PR gate.
+router::proofs::no_rule_shows_a_sure_leftover_that_a_run_may_empty
