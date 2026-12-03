@@ -345,11 +345,15 @@ object Islands {
     ): Int
 
     /**
-     * Whether the 32-byte big-endian amounts in [values] (one after another) sum exactly to [total], as islands/src/router.rs decides it. A
-     * sum that does not fit in 320 bits, and malformed input, are not equal, so the batch is refused.
+     * Whether the 32-byte big-endian amounts in [values] (one after another) sum exactly to [total], as islands/src/router.rs decides it:
+     * [BatchSum.Equal] when they do. A sum that does not fit in 320 bits, and malformed input, are [BatchSum.NotEqual], so the batch is
+     * refused.
      */
+    fun routerBatchSum(values: ByteArray, total: ByteArray): BatchSum = BatchSum.of(routerSumsTo(values, total))
+
+    /** The island's answer for [routerBatchSum]. It is private, so Kotlin reads it only as a [BatchSum] (FS-660 property 3). */
     @JvmStatic
-    external fun routerSumsTo(values: ByteArray, total: ByteArray): Boolean
+    private external fun routerSumsTo(values: ByteArray, total: ByteArray): Boolean
 
     /**
      * Whether [next] continues the run that starts at [head], as islands/src/pairing.rs decides it. Fields 0 to 7 of each are the chain id,
@@ -397,6 +401,22 @@ sealed interface StepsVerdict {
 
     companion object {
         internal fun of(answer: Int): StepsVerdict = if (answer == 0) Shown else Refused(answer)
+    }
+}
+
+/**
+ * The island's answer for the sum of a batch's values ([Islands.routerBatchSum], islands/src/router.rs). The island's answer reaches Kotlin
+ * only through [of], so every answer is one of these two cases, and only an exact sum is [Equal].
+ */
+sealed interface BatchSum {
+    /** The amounts sum exactly to the total. */
+    data object Equal : BatchSum
+
+    /** The amounts do not sum exactly to the total, their sum does not fit in 320 bits, or the input is malformed: the batch is refused. */
+    data object NotEqual : BatchSum
+
+    companion object {
+        internal fun of(equal: Boolean): BatchSum = if (equal) Equal else NotEqual
     }
 }
 
