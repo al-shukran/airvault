@@ -18,6 +18,8 @@ selector:
 - `every_call_lensly_cannot_read_has_its_check`: every call inside a multicall that Lensly cannot read, whatever its bytes, shows a line
   that names the call for its own check; `no_approval_without_the_check_of_every_unread_call`: no approval of the review exists until
   the owner ticked each of those checks, or, when the island refuses the steps, the check that Lensly cannot read the call (#2425).
+- `multicallSteps_length` and `multicallSteps_by_index` (#2564): a multicall of one call or more is a batch of one step per call, in
+  order, and step `i` is the step of call `i`.
 - `the_line_says_what_pays_the_swap` and `the_line_names_eth_only_where_it_can_pay`: the line of a swap, an exact input of all the
   router holds (#2426) or of a stated amount, or an exact output (#2441), names the router's ETH exactly where `pay()` may pay the pool
   with it instead of the WETH.
@@ -51,8 +53,9 @@ around it is copied.
 Trusted base, not proved here: the Kotlin semantics of `when` on a `String`, of `mapOf` with distinct keys, of positional, named
 and default arguments, and of `?.let`; `StepCall.arg`, `items` and `StepValue.call`, which give the decoded values of a layout and
 of a tuple in ABI order (FS-656); the registry decoding a call made on its own with the signature its whitelist entry names, whose
-selector it checks (`WhitelistEntry`); `buildList`, `+=` on a list, `flatMap`, `distinct` and `containsAll`; that the review's `warnings`,
-which are only added to, are the ones its approval reads; `addressAt` and `peekAddress`, which read a path's tokens as the router's
+selector it checks (`WhitelistEntry`); `buildList`, `+=` on a list, `flatMap`, `distinct` and `containsAll`; `mapIndexed`, which
+`Step.Batch.each` calls (pinned) and which passes each item with its index, in order; that the review's `warnings`, which are only added
+to, are the ones its approval reads; `addressAt` and `peekAddress`, which read a path's tokens as the router's
 `Path` library does and a struct's as its decoder does, each as the same lowercase hex for the same 20 bytes; `zipWithNext` and `any`;
 the factory's rule that no Uniswap v3 pool holds the zero address (`specFactoryRule`, v3-core e3589b19
 `UniswapV3Factory.sol` :41-42 and `UniswapV3PoolDeployer.sol` :35), and that the router's call to an address with no code reverts
@@ -1001,6 +1004,41 @@ theorem the_line_names_eth_only_where_it_can_pay (exactIn isWeth ethPresent : Bo
   cases isWeth <;> cases ethPresent <;>
     simp [payersOf, pays, wrapped, wrappedConds, clauseConds, Cond.holds, LineCond.holds]
   exact ⟨1, 1, by omega, by omega⟩
+
+/-! ## A multicall's steps: one step per call, in order (#2564) -/
+
+/-- `Step.Batch.each(values, describe)`, pinned in Step.kt: `Batch(values.mapIndexed(describe))`, whose item `i` is `describe` of index
+`i` and item `i` of `values` (Kotlin's `mapIndexed`, trusted). -/
+def each {V S : Type} (values : List V) (describe : Nat → V → S) : List S := values.mapIdx describe
+
+/-- The steps `multicall(call, items)` makes, pinned whole: `none` for no calls (its line "No calls: the router does nothing"), and
+otherwise `Step.Batch.each(items) { _, item -> callStep(call, item) }`, with `callStep` the step of one call. `items` is
+`call.items(m.items)` in the multicall arm of `describe` (pinned by `describeArmsText`), the router's `data` argument by
+`every_call_chooses_the_routers_effect`. -/
+def multicallSteps {V S : Type} (callStep : V → S) (items : List V) : Option (List S) :=
+  if items.isEmpty then none else some (each items fun _ item => callStep item)
+
+/-- A multicall of one call or more is a batch, and a multicall of none is its line. -/
+theorem multicallSteps_isSome {V S : Type} (callStep : V → S) (items : List V) :
+    (multicallSteps callStep items).isSome = !items.isEmpty := by
+  cases items <;> simp [multicallSteps]
+
+/-- The batch has one step per call of the multicall. -/
+theorem multicallSteps_length {V S : Type} (callStep : V → S) {items : List V} {steps : List S}
+    (h : multicallSteps callStep items = some steps) : steps.length = items.length := by
+  unfold multicallSteps at h
+  split at h
+  · cases h
+  · cases h; simp [each]
+
+/-- Step `i` of the batch is the step of call `i`, at every index the multicall has a call for. -/
+theorem multicallSteps_by_index {V S : Type} (callStep : V → S) {items : List V} {steps : List S}
+    (h : multicallSteps callStep items = some steps) {i : Nat} (hi : i < items.length) :
+    steps[i]? = some (callStep items[i]) := by
+  unfold multicallSteps at h
+  split at h
+  · cases h
+  · cases h; simp [each, List.getElem?_eq_getElem hi]
 
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
 -- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)

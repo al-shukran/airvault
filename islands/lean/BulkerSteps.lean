@@ -19,6 +19,8 @@ file proves that choice equal to the bulker's own, for every action:
   (#2460).
 - `every_action_shows_its_own_word`: the verb each line shows is keyed by the word of the action it describes.
 - `the_invoke_arguments_are_the_bulkers`: the signature, and the arguments the describer reads the action words and their data from.
+- `bulkerBatch_length` and `bulkerBatch_pairs_by_index` (#2564): the batch `describe` builds has one step per action, in order, and step
+  `i` is the step of action word `i` with data item `i`; `bulkerBatch_none_when_counts_differ`: unequal counts give no batch.
 - `the_selector_is_the_bulkers`: the selector `invoke` is called with is the first four bytes of the Keccak-256 hash of its signature,
   checked by the kernel; the Kotlin constant `INVOKE_SELECTOR` is pinned to the same value, and so is the guard of `describe` that
   compares the call's selector with it (#2448).
@@ -37,7 +39,8 @@ rendered from `model`; the text around it is copied.
 
 Trusted base, not proved here: the Kotlin semantics of `when` on a `String?`, of `?.let` and of positional calls;
 `StepValue.arguments`, which gives the decoded values of a layout in ABI order, and `peekHex`, which gives the 64 hex digits of a
-`bytes32` word (FS-656); `Step.Batch.each`, which passes each item with its index; `String(bytes, US_ASCII)`, which reads bytes
+`bytes32` word (FS-656); Kotlin's `mapIndexed`, which `Step.Batch.each` calls (pinned) and which passes each item with its index, in
+order; `firstOrNull`; `String(bytes, US_ASCII)`, which reads bytes
 0x20 to 0x7e as the characters with those codes. What Comet does with an amount of 2^256 - 1 is modelled from
 compound-finance/comet f766f515 `contracts/CometWithExtendedAssetList.sol` (`supplyInternal` :737-749, `withdrawInternal` :959-971);
 `ProtocolSteps.refusedMaximum` and `WHOLE_DEBT`, which the lines call, are pinned by `lean/ProtocolSteps.lean`. For the approval:
@@ -593,6 +596,56 @@ theorem no_approval_without_the_check_of_every_unread_action (hex : List Nat →
 /-- The selector `invoke` is called with is the first four bytes of the Keccak-256 hash of its signature. -/
 theorem the_selector_is_the_bulkers : selectorOf invokeSignature = invokeSelector := by decide +kernel
 
+/-! ## The batch of a bulker call: one step per action, paired with its word (#2564) -/
+
+/-- `Step.Batch.each(values, describe)`, pinned in Step.kt: `Batch(values.mapIndexed(describe))`, whose item `i` is `describe` of index
+`i` and item `i` of `values` (Kotlin's `mapIndexed`, trusted). -/
+def each {V S : Type} (values : List V) (describe : Nat → V → S) : List S := values.mapIdx describe
+
+/-- The batch `describe` builds (`val steps`), from `names = call.items(namesArg)` and `data = call.items(dataArg)` on, pinned whole
+(`describeText`): `none` when the counts differ (its `Step.Unread`, where the bulker reverts) or there is no action (its line), and
+otherwise `Step.Batch.each(data) { index, item -> actionStep(call, names[index], item) }`, with `actionStep` the step of one action.
+`describe` returns `stepOfActions` of it: the first action Comet refuses, or the batch. -/
+def bulkerBatch {N V S : Type} [Inhabited N] (actionStep : N → V → S) (names : List N) (data : List V) : Option (List S) :=
+  if names.length ≠ data.length then none
+  else if names.isEmpty then none
+  else some (each data fun index item => actionStep names[index]! item)
+
+/-- Equal counts of one action or more give a batch. -/
+theorem bulkerBatch_isSome {N V S : Type} [Inhabited N] (actionStep : N → V → S) {names : List N} {data : List V}
+    (h : names.length = data.length) (hne : names ≠ []) : (bulkerBatch actionStep names data).isSome := by
+  cases names with
+  | nil => exact absurd rfl hne
+  | cons _ _ => simp [bulkerBatch, h]
+
+/-- Unequal counts give no batch: the bulker reverts, and `describe` returns `Step.Unread`. -/
+theorem bulkerBatch_none_when_counts_differ {N V S : Type} [Inhabited N] (actionStep : N → V → S) {names : List N} {data : List V}
+    (h : names.length ≠ data.length) : bulkerBatch actionStep names data = none := by
+  simp [bulkerBatch, h]
+
+/-- The batch has one step per action: as many as the call has action words, and as many as it has data items. -/
+theorem bulkerBatch_length {N V S : Type} [Inhabited N] (actionStep : N → V → S) {names : List N} {data : List V} {steps : List S}
+    (h : bulkerBatch actionStep names data = some steps) : steps.length = names.length ∧ steps.length = data.length := by
+  unfold bulkerBatch at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · cases h
+      constructor <;> simp [each] <;> omega
+
+/-- Step `i` of the batch is the step of action word `i` with data item `i`, at every index the call has an action for. -/
+theorem bulkerBatch_pairs_by_index {N V S : Type} [Inhabited N] (actionStep : N → V → S) {names : List N} {data : List V}
+    {steps : List S} (h : bulkerBatch actionStep names data = some steps) {i : Nat} (hn : i < names.length) (hd : i < data.length) :
+    steps[i]? = some (actionStep names[i] data[i]) := by
+  unfold bulkerBatch at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · cases h
+      simp [each, List.getElem?_eq_getElem hd, List.getElem?_eq_getElem hn]
+
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/
 -- BEGIN PIN HELPER (identical in every file of islands/lean; Pin.lean checks the copies)
 
@@ -950,6 +1003,19 @@ selector the proofs above cover is the one it checks (#2448). -/
 def guardText : String :=
   "        if (call.chainId != MAINNET || call.contract != BULKER || selector != INVOKE_SELECTOR || signature != INVOKE_SIGNATURE) return null\n"
 
+/-- The whole `describe`: the guard, the decoded `names` and `data`, the count check, the line of no action, and the batch `bulkerBatch`
+models, whose step `index` is the action of `names[index]` with data `index` (#2564). -/
+def describeText : String :=
+  describeHead ++ "\n" ++ guardText ++ s!"        val names = call.items({namesArg})\n        val data = call.items({dataArg})\n" ++
+  "        if (names.size != data.size) {\n" ++
+  "            return Step.Unread(listOf(\"The bulker call has ${names.size} actions and ${data.size} data items, so the bulker would revert\"))\n" ++
+  "        }\n" ++
+  "        if (names.isEmpty()) return line { text(\"No actions: the bulker does nothing\") }\n" ++
+  "        // One step per action: the names and data have the same count, so each data item pairs with the name at its index.\n" ++
+  "        val steps = Step.Batch.each(data) { index, item -> actionStep(call, names[index], item) }\n" ++
+  "        // An action Comet refuses reverts the whole call, so the call is shown as that refusal.\n" ++
+  "        return steps.items.firstOrNull { it is Step.Unread } ?: steps\n    }\n"
+
 /-- Each piece, the declaration it must lie in (`none`: the piece's own first line), and the Kotlin rendered from the model that the
 file must contain. -/
 def transcribed : List (Option String × String) :=
@@ -960,11 +1026,7 @@ def transcribed : List (Option String × String) :=
    (none, s!"    private const val ASCII_FROM = {hex2 asciiFrom}"), (none, s!"    private const val ASCII_TO = {hex2 asciiTo}"),
    (none, s!"    private const val WORD_BYTES = {wordBytes}"),
    (none, "    private class Action(val layout: List<WhitelistParam>, val describe: (StepCall, StepValue, List<StepValue>) -> Step?)"),
-   (some describeHead, guardText ++ s!"        val names = call.items({namesArg})\n        val data = call.items({dataArg})\n" ++
-     "        if (names.size != data.size) {"),
-   (some describeHead, "        val steps = Step.Batch.each(data) { index, item -> actionStep(call, names[index], item) }\n" ++
-     "        // An action Comet refuses reverts the whole call, so the call is shown as that refusal.\n" ++
-     "        return steps.items.firstOrNull { it is Step.Unread } ?: steps\n    }\n"),
+   (none, describeText),
    (none, actionStepText), (none, actionLabelText),
    (none, actionForText), (none, verbFunText), (none, actionNameText), (none, marketText),
    (none, supplyAssetText), (none, supplyNativeText), (none, withdrawNativeText), (none, withdrawAssetText)] ++
