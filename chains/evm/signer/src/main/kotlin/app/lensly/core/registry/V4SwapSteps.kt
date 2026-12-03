@@ -25,8 +25,8 @@ import java.math.BigInteger
  * ([StepValue.arguments]), `actions` one byte at a time ([StepValue.eachByte]), and each action's params from their own bytes. Each line
  * shows its action's byte by its first words ("Swap ", "Pay ", "Take "), and the router command byte that ran the v4 swap by the name of
  * the pool manager, "Uniswap v4" (an empty list of actions, by its first words, "No actions"). Three values are left unshown with a caution
- * row ([Exemption]): a pool's tick spacing, its hook data, and the payer flag of a native settle. A minimum of 0, a pool with no hook, and
- * a swap with no minimum price per hop are left unshown as a [Default], with no caution row.
+ * row ([Exemption]): a pool's tick spacing, its hook data, and the payer flag of a native settle. A minimum of 0, a pool with no hook, the
+ * empty hook data of a pool with no hook, and a swap with no minimum price per hop are left unshown as a [Default], with no caution row.
  */
 internal object V4SwapSteps {
     /** The most actions one command may hold. This is a Lensly bound: a longer list is shown as raw input. */
@@ -36,8 +36,9 @@ internal object V4SwapSteps {
     private const val MAX_HOPS = 4
 
     /** Each pool of a route and each hook has its own row, so each call makes its own [Exemption]. */
-    private fun tickSpacingExemption() = Exemption("Pool tick spacing", "The pool is named by its tokens and fee.")
-    private fun hookDataExemption() = Exemption("Hook data", "The hook is named by its address.")
+    private fun tickSpacingExemption() =
+        Exemption("Pool tick spacing", "The review shows the pool's tokens, fee and any hook, but two pools that share these can have different tick spacings.")
+    private fun hookDataExemption() = Exemption("Hook data", "Only the pool's hook reads it, and a warning names the hook if the pool has one.")
     private val NATIVE_PAYER_EXEMPTION = Exemption("Payer flag", "A native coin always comes from the router.")
 
     /** LPFeeLibrary.MAX_LP_FEE, in hundredths of a bip: 1,000,000 is 100%. */
@@ -160,7 +161,7 @@ internal object V4SwapSteps {
             price.unshownAsDefault(Default.NO_HOP_PRICE, c)
         }
         tickSpacing.exempt(tickSpacingExemption())
-        s[4].exempt(hookDataExemption())
+        unshownHookData(c, hook, s[4])
         return c.apply(RouterEffect.V4Swap(parts, V4Pools.OnePool(currency0, currency1, fee, hook, zeroForOne = s[1]), s[2], s[3], exactIn, fills = !exactIn && periphery.outputFills))
     }
 
@@ -184,10 +185,18 @@ internal object V4SwapSteps {
         }
         hops.forEach { hop ->
             hop[2].exempt(tickSpacingExemption())
-            hop[4].exempt(hookDataExemption())
+            unshownHookData(c, hook = hop[3], data = hop[4])
         }
         val pools = V4Pools.Path(s[0], hops.map { V4Hop(currency = it[0], fee = it[1], hook = it[3]) }, exactIn)
         return c.apply(RouterEffect.V4Swap(parts, pools, s[2], s[3], exactIn, fills = !exactIn && periphery.outputFills))
+    }
+
+    /**
+     * Leaves a pool's hook [data] unshown: as [Default.NO_HOOK_DATA] when the pool's [hook] is the zero address and the data is empty, and
+     * otherwise with a caution row of its own. The pool manager passes the data only to the pool's hook (v4-core src/libraries/Hooks.sol).
+     */
+    private fun unshownHookData(c: StepCall, hook: StepValue, data: StepValue) {
+        if (hook.peekWord().signum() == 0 && data.peekBytes().isEmpty()) data.unshownAsDefault(Default.NO_HOOK_DATA, c) else data.exempt(hookDataExemption())
     }
 
     /**
