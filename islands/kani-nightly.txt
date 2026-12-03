@@ -14,22 +14,14 @@ scope::proofs::a_malformed_scope_list_is_refused
 scope::proofs::no_input_panics
 # FS-657: the registry proof that check_manifest never panics on any six words took 779 s locally. The other registry proofs stay in the gate.
 registry::proofs::check_manifest_never_panics_on_any_words
-# FS-659: the step proofs of check's walk, the equivalence with the walk before it, and is_utf8 for any length. Times measured locally
-# with two to four proofs at once on a loaded host. The head, key-comparison and start-state proofs stay in the PR gate.
+# FS-659: the step proofs of check's walk that stay nightly. Times measured locally with two to four proofs at once on a loaded host.
+# The head, key-comparison and start-state proofs stay in the PR gate; the heavy step proofs are in kani-heavy.txt.
 # 647 s
 cbor::proofs::step_keeps_the_invariant_and_advances
 # 413 s
 cbor::proofs::step_reads_one_shortest_head
-# 787 s
-cbor::proofs::step_counts_the_items_left
-# 846 s
-cbor::proofs::step_records_only_increasing_map_keys
 # 408 s
 cbor::proofs::step_refuses_only_for_the_named_condition
-# 1142 s
-cbor::proofs::step_walk_matches_the_reference_check_on_up_to_three_bytes
-# 107 s
-cbor::proofs::is_utf8_never_panics_on_any_length
 # FS-660 router ledger, the induction's frame and link lemmas (islands/src/router.rs). Each was PROVED over 4 minutes on the laptop
 # (2026-12-01), so it runs nightly. With the nine op kinds and the flagged spend of #2434 (2026-12-02, three runs in parallel, load 7-12):
 # apply_changes_only_the_slot_of_its_token 153 s; apply_wrap_changes_only_the_slots_of_its_two_tokens 102 s;

@@ -1,0 +1,12 @@
+# Kani harnesses too heavy for the 16 GB GitHub runner: each peaks at 13.5 to 14.9 GB, and the nightly job died on them even one at a
+# time (#2037). No workflow runs them. `scripts/ci/run-step.sh kani-heavy` runs them one at a time on a machine with 32 GB or more;
+# `kani` and `kani-nightly` leave them out. One harness per line, by the name `cargo kani list` prints in its Harness column. Blank
+# lines and lines that start with # are ignored. Times and peak RSS measured on a 64 GB laptop, 2026-12-03.
+# 834 s, peak 14.7 GB
+cbor::proofs::step_walk_matches_the_reference_check_on_up_to_three_bytes
+# 532 s, peak 14.9 GB
+cbor::proofs::step_counts_the_items_left
+# 338 s, peak 13.7 GB
+cbor::proofs::step_records_only_increasing_map_keys
+# 64 s, peak 13.5 GB
+cbor::proofs::is_utf8_never_panics_on_any_length

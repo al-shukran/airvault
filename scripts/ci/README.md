@@ -17,7 +17,7 @@ master starts no run, so push a commit to start the gate.
 2. `static`: no Gradle.
 3. `kani` (`islands-needed.sh` decides): only when a file under `islands/` changed, except Lean files (`islands/lean/`) and `.md`
    files, which skip it. It installs Kani on a cache miss and proves the islands' decisions, every harness except the slow ones in
-   `islands/kani-nightly.txt`, in parallel. It needs no Gradle. The `ci.yml` step times out after 25 minutes.
+   `islands/kani-nightly.txt` and `islands/kani-heavy.txt`, in parallel. It needs no Gradle. The `ci.yml` step times out after 25 minutes.
 4. The secrets scan (gitleaks over the commits of the event) and dependency review (pull requests only, once
    `DEPENDENCY_GRAPH_ENABLED=true`).
 5. The dependency cache, and `resolve` on a miss.
@@ -33,7 +33,7 @@ Gradle. A push to master, a failed diff and an empty list run it. Nightly runs e
 |---|---|---|
 | `resolve` | `./gradlew resolveAll`, the only online step; retried when a repository is unreachable | `ci.yml` and nightly `build`, on a dependency-cache miss |
 | `static` | `bash -n` on every script, `check-test-network.sh`, `check-mnemonics.sh`, `check-cleartext-sources.sh`, `check-java-sources.sh`, `check-release-log-identifiers.sh`, `check-address-short.sh`, `check-vault-entry-callers.sh`, `check-unlock-stretch.sh`, `check-key-access-callers.sh`, `check-chains-dependencies.sh`, the `shasum` check of `app/src/main/cpp/brotli/UPSTREAM.sha256`, `check-workflow-guards.sh`, `selftest-guards.sh` | `ci.yml` |
-| `kani` | `cargo kani list` names the harnesses of `islands/`; `cargo kani --exact --output-format=terse -j` runs every one except the names in `islands/kani-nightly.txt`. `kani-nightly` runs only those names, one at a time (`KANI_NIGHTLY_JOBS`; several at once starved the runner of memory, #2037); nightly `kani` runs `kani` and then `kani-nightly`. Installs Kani 0.68.0 with `cargo install --locked kani-verifier` when `cargo-kani` is missing, then runs `cargo kani setup --use-local-bundle` on the release bundle, whose SHA-256 is checked first (`KANI_BUNDLE_SHA256` in `run-step.sh`, #1943); `ci.yml` caches `~/.kani` and the cargo-kani binaries by version. Runs only when `islands-needed.sh` finds a changed file under `islands/` other than Lean (`islands/lean/`) or `.md`; `ci.yml` gives the step `timeout-minutes: 25` so a hung run fails there | `ci.yml`; `kani` and `kani-nightly` in nightly `kani` |
+| `kani` | `cargo kani list` names the harnesses of `islands/`; `cargo kani --exact --output-format=terse -j` runs every one except the names in `islands/kani-nightly.txt` and `islands/kani-heavy.txt`. `kani-nightly` runs only the names in `islands/kani-nightly.txt`, one at a time (`KANI_NIGHTLY_JOBS`; several at once starved the runner of memory, #2037); `kani-heavy` runs only the names in `islands/kani-heavy.txt`, one at a time, by hand (no workflow runs it); nightly `kani` runs `kani` and then `kani-nightly`. Installs Kani 0.68.0 with `cargo install --locked kani-verifier` when `cargo-kani` is missing, then runs `cargo kani setup --use-local-bundle` on the release bundle, whose SHA-256 is checked first (`KANI_BUNDLE_SHA256` in `run-step.sh`, #1943); `ci.yml` caches `~/.kani` and the cargo-kani binaries by version. Runs only when `islands-needed.sh` finds a changed file under `islands/` other than Lean (`islands/lean/`) or `.md`; `ci.yml` gives the step `timeout-minutes: 25` so a hung run fails there | `ci.yml`; `kani` and `kani-nightly` in nightly `kani` |
 | `lean` | `lean` on each file of `islands/lean/`, from `islands/`: the Lean 4 proofs that the FS-658 Kani proofs build on. Downloads the Lean 4.35.0 Linux release and checks its SHA-256 first (`LEAN_BUNDLE_SHA256` in `run-step.sh`). Runs on every push, before `kani`. `ci.yml` saves it under `~/.cache/lean-4.35.0` by version, nightly `kani` only restores it, and a hit skips the download | `ci.yml`; nightly `kani` |
 | `manifest` | merged manifests (no INTERNET or ACCESS_NETWORK_STATE in `:app`, Lumio's allow-list), no OkHttp on `:app`'s release classpath | `ci.yml` |
 | `compile` | the main and unit-test code of `:app`, `:lumio`, `:shared`, `:vault`, `:vault-gate` and every pure JVM module with a `src/test` set | `ci.yml` |
@@ -42,6 +42,8 @@ Gradle. A push to master, a failed diff and an empty list run it. Nightly runs e
 | `lint` | `lintReportDebug` of the main sources of `:app`, `:lumio`, `:shared`, `:vault`, `:vault-gate` and `:lumio-gate` | nightly `build` |
 | `apk` | the Lumio debug APK, `:lumio:assembleDebug` | nightly `build` |
 | `android-tests` | androidTest and benchmark compile of `:app` and `:lumio` | nightly `build` |
+
+`islands/kani-heavy.txt` holds the Kani harnesses whose peak memory (13.5 to 14.9 GB each) is too close to the 16 GB GitHub runner's limit: the runner died on them even one at a time. No workflow runs them. `scripts/ci/run-step.sh kani-heavy` runs them by hand, one at a time, on a machine with 32 GB or more. Each passed on a 64 GB laptop on 2026-12-03; #2037 tracks reshaping them to fit the runner.
 
 Every Gradle call runs with `--offline`, except `resolve`, and none runs with `--continue`. A missing artifact then fails by name.
 The fix is in the build's `resolveAll` wiring (`build.gradle.kts`), not a rerun of the job.
