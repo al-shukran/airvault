@@ -20,10 +20,15 @@ that choice equal to V4Router's own, for every action byte and every pinned v4-p
   "exactly", as a pool with a hook may deliver more than asked, which every commit allows.
 - `the_output_word_is_true_of_what_the_router_takes`: what an exact output's line says of its amount is true of every delivery the router
   takes, at every periphery, with no assumption on what the pool or its hook delivers (#2427, #2442).
-  `up_to_and_at_least_would_be_false_where_the_router_checks_nothing`: at 4d85e047 and 3231810e, for every amount, the router takes a
-  delivery that makes "up to" false, and one that makes "at least" false, the second even from a pool with no hook.
-  `more_or_less_is_said_exactly_where_both_are_taken`, `at_least_is_said_exactly_where_the_router_ensures_it` and
-  `exactly_is_never_said_and_would_be_false`: each of these words is said exactly where it is true, and "exactly" nowhere.
+  `up_to_and_at_least_would_be_false_where_the_router_checks_nothing`: at 4d85e047 and 3231810e, for every amount `asked` with `0 < asked`
+  and `asked + 1 < 2 ^ 127`, the router takes a delivery that makes "up to" false, and one that makes "at least" false, the second even from
+  a pool with no hook. An amount of 0 is left out, as v4-core's swap reverts on a zero amount (`SwapAmountCannotBeZero`,
+  `src/PoolManager.sol:192` at b619b6718e), and from 2 ^ 127 - 1 on no int128 delivery is above the amount, so "up to" is not refuted there.
+  `more_or_less_is_said_exactly_where_both_are_taken`: "may deliver more or less" is said exactly where, for every amount with the same
+  bounds, the router takes both a larger delivery (from a pool with a hook) and a smaller one (from a pool with no hook).
+  `at_least_is_said_exactly_where_the_router_ensures_it`, for every amount, says "at least" exactly where the router takes no smaller
+  delivery, and `exactly_is_never_said_and_would_be_false`: "exactly" is never said, since for every amount with `asked + 1 < 2 ^ 127`
+  the router takes a delivery other than the amount.
 - `the_describer_pairs_each_action_with_the_routers_params`: for every periphery and every V4_SWAP input, `describe` decodes it with the
   router's layout `(bytes actions, bytes[] params)`, reads `actions` and `params` from the router's positions, and reads exactly the
   router's run: action byte i with params i, for each i in order, when the router runs at most `maxActions` (16) actions. When the router
@@ -31,8 +36,11 @@ that choice equal to V4Router's own, for every action byte and every pinned v4-p
   more actions, or the input does not decode, the describer reads nothing (null, shown as raw input): `action` finds no arm in `ACTIONS`
   for such a byte, and one null action makes `describe` null (#2449). The pairing holds for lists of any length (`pairUp_pairs_by_index`,
   by induction), not by enumeration, and the nine bytes are the same on both sides for every number (`reads_exactly_what_the_router_runs`).
+  The pairs it covers are those `describe` hands to `action`: `Outer.run` takes each params value as decoded, and a params value that does
+  not decode fails closed through the pinned guard `param.arguments(...) ?: return null` in `action` (`actionBlock`), which makes `describe`
+  null, shown as raw input, outside this theorem.
   `the_describer_reads_no_action_the_router_does_not_run`: every action the describer reads is one the router runs; the `example`s after it
-  show 0x00 and 0x0a, alone or after a swap, read as nothing, and 0x06 and 0x10 read.
+  show 0x00 and 0x0a, alone or after a swap, read as nothing, and 0x06 and 0x10 read, with stand-in params that the model takes as decoded.
 - `a_settle_of_the_whole_debt_spends_no_more_than_the_router_can_pay` (#2457, #2458) and `a_settle_of_the_whole_debt_pays_no_more_than_recorded`
   (#2555): `StepCall` keeps the router's debt in each currency of a V4_SWAP command (`V4Debt`: what the exact inputs and takes of an
   amount owe, less the least the router takes of each exact output, its stated amount at 545a5d2a and `leastDelivery` elsewhere, or an
@@ -43,7 +51,9 @@ that choice equal to V4Router's own, for every action byte and every pinned v4-p
   exact input and deliver any amount `accepts` takes, independently of the others, as Lensly knows neither the pools' state nor their
   hooks. The last `#eval` pins to the Kotlin the ops `StepCall.apply` appends in the V4Swap,
   V4Settle, V4SettleAll, V4Take and V4TakePortion branches, in `v4TakeAll` and in `payDebt`, and the debt state of `v4Debt`, `V4Debt` and
-  `paidOut`; the island proves what each op does to the amounts (POST-5 and POST-6).
+  `paidOut`; the V4Settle, V4SettleAll and V4Take branches are pinned whole, from each head through `effect.line(this)`, so every line that
+  picks their currency, amount, recipient or maximum is pinned too, and the `transcribed` list pins the `payerIsUser` getter of `V4Settle`
+  whole. The island proves what each op does to the amounts (POST-5 and POST-6).
 
 `spec` is a model of V4Router at Uniswap/v4-periphery 4d85e047e321d0c02134fec9044879c0cd00ea7d (Universal Router V2), 3231810e39b8c4d569b9d66907fa4ef8cd2cec22
 (2.1.1) and 545a5d2a87228167edde48f3b9eda122d1e3c4d6 (2.1.2): the action ids
@@ -1422,6 +1432,10 @@ def describeBlock : String := "\n".intercalate [
 /-- The text `V4SettleAll.line` in RouterEffect.kt shows before the maximum of a SETTLE_ALL that states one. -/
 def settleAllMaxText : String := "                text(\" (at most \")\n"
 
+/-- The `payerIsUser` getter of `V4Settle` (RouterEffect.kt), whole: its native check makes a native settle come from the router. -/
+def payerIsUserGetter : String :=
+  "        val payerIsUser: Boolean get() = currency.peekAddress() != NATIVE_COIN && payer.peekBool()\n"
+
 /-- Each file, and the Kotlin rendered from the model that it must contain exactly once outside comments, whole (`pinCheck`). -/
 def transcribed : List (String × String) :=
   [(kt, maxActionsLine), (kt, inputLine), (kt, describeBlock), (kt, peripheryBlock), (kt, actionClassBlock)] ++ constLines.map (kt, ·) ++
@@ -1429,7 +1443,8 @@ def transcribed : List (String × String) :=
    (kt, takeLine), (kt, takeAllBlock), (kt, takePortionBlock),
    (effects, effectHeader v4Swap), (effects, effectHeader v4Settle), (effects, effectHeader v4SettleAll), (effects, effectHeader v4Take),
    (effects, effectHeader v4TakePortion), (effects, onePoolHeader), (effects, pathHeader), (effects, v4HopHeader),
-   (effects, v4PartsHeader), (effects, amountBranches), (effects, settleAllMaxText), (ledger, noHopPriceHolds), (ledger, noHookDataHolds)]
+   (effects, v4PartsHeader), (effects, amountBranches), (effects, settleAllMaxText), (effects, payerIsUserGetter),
+   (ledger, noHopPriceHolds), (ledger, noHookDataHolds)]
 
 /- Fails the check unless each Kotlin block rendered from the model above occurs exactly once outside comments, whole, as `pinCheck`
 requires. A change to any of it must change the model here, and then the theorem must still go through. -/
@@ -1512,6 +1527,36 @@ def paidOutOps : String := "\n".intercalate [
   "        is V4Pools.OnePool -> listOf(pools.tokenOut)",
   "        is V4Pools.Path -> pools.tokens.drop(1)"]
 
+/-- The V4Settle branch, whole, from its head through `effect.line(this)`: the lines that choose its currency and amount are pinned too. -/
+def v4SettleBranch : String := "\n".intercalate [
+  "is RouterEffect.V4Settle -> {",
+  "            val currency = effect.currency.peekAddress()",
+  "            val amount = effect.amount.peekWord()",
+  "            val debt = v4Debt(effect.parts, currency)",
+  "            if (amount.signum() == 0) {",
+  "                payDebt(currency, debt, maximum = null, fromRouter = !effect.payerIsUser)",
+  "            } else {",
+  "                if (!effect.payerIsUser) spendOrEmpty(currency, amount)",
+  "                debt.credit = null",
+  "            }",
+  "            effect.line(this)\n"]
+
+/-- The V4SettleAll branch, whole, from its head through `effect.line(this)`: the line that chooses its currency is pinned too. -/
+def v4SettleAllBranch : String := "\n".intercalate [
+  "is RouterEffect.V4SettleAll -> {",
+  "            val currency = effect.currency.peekAddress()",
+  "            payDebt(currency, v4Debt(effect.parts, currency), effect.maximum.peekWord(), fromRouter = currency == NATIVE_COIN)",
+  "            effect.line(this)\n"]
+
+/-- The V4Take branch, whole, from its head through `effect.line(this)`: the lines that choose its amount and debt key are pinned too. -/
+def v4TakeBranch : String := "\n".intercalate [
+  "is RouterEffect.V4Take -> {",
+  "            val amount = effect.amount.peekWord()",
+  "            val debt = v4Debt(effect.parts, effect.currency.peekAddress())",
+  "            if (amount.signum() != 0) debt.owed += amount else debt.credit = null",
+  "            keepInRouter(effect.currency.peekAddress(), effect.recipient.peekAddress())",
+  "            effect.line(this)\n"]
+
 /- Fails unless each snippet above occurs once outside comments, inside the declaration it names (`pinCheck`), so a change to any of
 these ops fails this file. -/
 #eval show IO Unit from do
@@ -1521,7 +1566,9 @@ these ops fails this file. -/
       ("private fun payDebt(currency: String, debt: V4Debt, maximum: BigInteger?, fromRouter: Boolean) {", payDebtOps),
       ("private fun v4Debt(parts: V4Parts, currency: String): V4Debt =", v4DebtOfOp),
       ("private class V4Debt(val command: StepValue) {", v4DebtFields),
-      ("private fun paidOut(pools: V4Pools): List<StepValue> = when (pools) {", paidOutOps)] do
+      ("private fun paidOut(pools: V4Pools): List<StepValue> = when (pools) {", paidOutOps),
+      ("is RouterEffect.V4Settle -> {", v4SettleBranch), ("is RouterEffect.V4SettleAll -> {", v4SettleAllBranch),
+      ("is RouterEffect.V4Take -> {", v4TakeBranch)] do
     match pinCheck stepCallKt (some head) snippet (← IO.FS.readFile stepCallKt) with
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/V4SwapSteps.lean proves."
