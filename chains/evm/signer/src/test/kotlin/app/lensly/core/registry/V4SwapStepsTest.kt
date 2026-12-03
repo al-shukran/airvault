@@ -883,6 +883,58 @@ class V4SwapStepsTest {
         assertTrue(assertNotNull(stepsOfV4(v4Input(byteArrayOf(0x0e), listOf(takeParam(USDC, ADDRESS_THIS, BigInteger.TEN))))).leavesInRouter)
     }
 
+    /**
+     * #2571 (review): a TAKE keeps in the router at least its stated amount, or of the whole credit, or a portion of it, at least that of
+     * the stated credit less what is owed. A SETTLE of a stated amount nets against the debt, and an exact input of the whole credit leaves
+     * none, so a later settle of the whole debt spends no more than what is left of it.
+     */
+    @Test
+    fun aTakeKeepsAtLeastTheStatedCreditAndAStatedSettleOrAnInputOfTheWholeCreditBoundsTheDebt() {
+        val key = poolKey(NATIVE_COIN, USDC, 500)
+        val five = BigInteger.valueOf(5)
+        val ten = BigInteger.TEN
+        fun steps(actions: ByteArray, params: List<ByteArray>, value: BigInteger = BigInteger.ZERO, router: String = UR_V2) =
+            assertNotNull(stepsOfV4(v4Input(actions, params), value = value, router = router))
+        fun assertLeaves(steps: ShownSteps) = assertTrue(steps.leavesInRouter, steps.lines.toString())
+        fun assertMayStay(steps: ShownSteps) {
+            assertFalse(steps.leavesInRouter, steps.lines.toString())
+            assertTrue(steps.mayStayInRouter, steps.lines.toString())
+        }
+        // An exact output of 5 wei of ETH, paid in USDC, then a TAKE of the whole ETH credit, or of half of it, to the router: 2.1.2
+        // reverts below 5 wei, so at least 5, or 2, surely stay; 2.1.1 does not check, so the credit may be 0 and it only may stay.
+        val buyEth = singlePoolWithPrice(key, zeroForOne = false, amount = five, limit = BigInteger.TEN.pow(12), price = BigInteger.ZERO)
+        val payUsdc = pairParam(USDC, BigInteger.TEN.pow(12))
+        val takeAll = takeParam(NATIVE_COIN, ADDRESS_THIS, BigInteger.ZERO)
+        fun portion(bips: Long) = abiAddressWord(NATIVE_COIN) + abiAddressWord(ADDRESS_THIS) + word(bips)
+        assertLeaves(steps(byteArrayOf(0x08, 0x0c, 0x0e), listOf(buyEth, payUsdc, takeAll), router = UR_2_1_2))
+        assertMayStay(steps(byteArrayOf(0x08, 0x0c, 0x0e), listOf(buyEth, payUsdc, takeAll), router = UR_2_1_1))
+        assertLeaves(steps(byteArrayOf(0x08, 0x0c, 0x10), listOf(buyEth, payUsdc, portion(5_000)), router = UR_2_1_2))
+        assertMayStay(steps(byteArrayOf(0x08, 0x0c, 0x10), listOf(buyEth, payUsdc, portion(5_000)), router = UR_2_1_1))
+        // A portion of 1 bip of 5 wei rounds down to 0, so it only may stay.
+        assertMayStay(steps(byteArrayOf(0x08, 0x0c, 0x10), listOf(buyEth, payUsdc, portion(1)), router = UR_2_1_2))
+        // A TAKE of 3 wei of ETH to the router, which a settle of the whole debt pays back: of 10 wei sent, 10 surely stay; of none, the
+        // 3 taken may all be paid back.
+        val takeThree = takeParam(NATIVE_COIN, ADDRESS_THIS, BigInteger.valueOf(3))
+        val settleEth = pairParam(NATIVE_COIN, ten)
+        assertLeaves(steps(byteArrayOf(0x0e, 0x0c), listOf(takeThree, settleEth), value = ten))
+        assertMayStay(steps(byteArrayOf(0x0e, 0x0c), listOf(takeThree, settleEth)))
+        // An exact output of 10 USDC from at most 10 wei of ETH, a SETTLE of 4 wei from the router, and a SETTLE_ALL of at most 100: the
+        // settle-all pays at most the 6 left, so of 20 wei sent 10 surely stay, and of 10 sent all may be paid.
+        val sellEth = singlePool(key, zeroForOne = true, amount = ten, limit = ten)
+        val settleFour = settleParam(NATIVE_COIN, BigInteger.valueOf(4), payerIsUser = false)
+        val settleAllHundred = pairParam(NATIVE_COIN, BigInteger.valueOf(100))
+        val takeUsdc = pairParam(USDC, BigInteger.ZERO)
+        val partSettled = listOf(sellEth, settleFour, settleAllHundred, takeUsdc)
+        assertLeaves(steps(byteArrayOf(0x08, 0x0b, 0x0c, 0x0f), partSettled, value = BigInteger.valueOf(20)))
+        assertMayStay(steps(byteArrayOf(0x08, 0x0b, 0x0c, 0x0f), partSettled, value = ten))
+        // A SETTLE of 5 wei from the router, then an exact input of the whole ETH credit: no debt is left, so a SETTLE_ALL of at most 100
+        // pays none, and of 20 wei sent the other 15 surely stay.
+        val sellCredit = singlePool(key, zeroForOne = true, amount = BigInteger.ZERO, limit = BigInteger.ZERO)
+        val creditSpent = listOf(settleParam(NATIVE_COIN, five, payerIsUser = false), sellCredit, settleAllHundred, takeUsdc)
+        assertLeaves(steps(byteArrayOf(0x0b, 0x06, 0x0c, 0x0f), creditSpent, value = BigInteger.valueOf(20)))
+        assertFalse(steps(byteArrayOf(0x0b, 0x06, 0x0c, 0x0f), creditSpent, value = five).mayStayInRouter)
+    }
+
     @Test
     fun aHookSharedByPoolsOfAPathIsOneWarningAndEachDistinctHookHasItsOwn() {
         val shared = "0x00000000000000000000000000000000000000bb"

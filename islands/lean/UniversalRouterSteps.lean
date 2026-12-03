@@ -2402,23 +2402,23 @@ def middleTokensOp : String :=
 
 /-- The ops of `StepCall.apply`'s V3 swap branch, in order (#2420): an exact input the router pays (not the user, `payerIsUser` false)
 spends up to its amount of what the router holds, and an exact output the router pays up to its amountInMaximum, unflagged, as
-`specCallbackReverts` reverts above it (#2571); then each middle token may stay; then the output is kept for the recipient, as a sure
-leftover in the router only when every run pays a positive amount, and otherwise as a part that may stay (#2571). -/
+`specCallbackReverts` reverts above it (#2571); then each middle token may stay; then the output is kept for the recipient, in the
+router as a part that may stay to which its least, the amountOutMinimum or the exact amount, is surely added (#2571). -/
 def urMiddleCallOp : String := "\n".intercalate [
   "            if (effect.exactIn && !effect.payerIsUser.peekBool()) spendUpTo(effect.tokenIn, effect.amount.peekWord())",
   "            if (!effect.exactIn && !effect.payerIsUser.peekBool()) router.append(RouterOp.SPEND_UP_TO, effect.tokenIn, amount = effect.limit.peekWord())",
   "            if (effect.exactIn) middleTokensMayStay(effect.route)",
-  "            keepOutputInRouter(effect.tokenOut, effect.recipient.peekAddress(), positive = (if (effect.exactIn) effect.limit else effect.amount).peekWord().signum() > 0)",
+  "            keepOutputInRouter(effect.tokenOut, effect.recipient.peekAddress(), least = (if (effect.exactIn) effect.limit else effect.amount).peekWord())",
   "            effect.line(this)"]
 
 /-- The ops of `StepCall.apply`'s V2 swap branch, in order: an exact input the router pays spends its amount, or all of the token for
 CONTRACT_BALANCE, and an exact input of ALREADY_PAID spends nothing; an exact output the router pays spends up to its amountInMaximum, unflagged, as the router
-reverts above it (`V2TooMuchRequested`, #2571); then the output is kept for the recipient, as a sure leftover in the router only when
-every run pays a positive amount, and otherwise as a part that may stay (#2571). -/
+reverts above it (`V2TooMuchRequested`, #2571); then the output is kept for the recipient, in the router as a part that may stay to
+which its least, the amountOutMinimum or the exact amount, is surely added (#2571). -/
 def urV2CallOps : String := "\n".intercalate [
   "            if (effect.exactIn && !effect.alreadyPaid && !effect.payerIsUser.peekBool()) spendOrEmpty(effect.tokenIn, effect.amount.peekWord())",
   "            if (!effect.exactIn && !effect.payerIsUser.peekBool()) router.append(RouterOp.SPEND_UP_TO, effect.tokenIn, amount = effect.limit.peekWord())",
-  "            keepOutputInRouter(effect.tokenOut, effect.recipient.peekAddress(), positive = (if (effect.exactIn) effect.limit else effect.amount).peekWord().signum() > 0)",
+  "            keepOutputInRouter(effect.tokenOut, effect.recipient.peekAddress(), least = (if (effect.exactIn) effect.limit else effect.amount).peekWord())",
   "            effect.line(this)"]
 
 /-- The op `spendUpTo` appends for a v3 exact input the router pays: `SPEND_UP_TO` of its amount, which the pool may leave a part of in the

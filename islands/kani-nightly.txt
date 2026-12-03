@@ -49,5 +49,7 @@ solana_offchain::proofs::a_well_formed_list_follows_the_first_signer_rule
 router::proofs::amount_at_reads_32_big_endian_bytes
 # FS-660 router ledger, no rule shows a sure leftover that a run may empty (#2571): SUCCESSFUL in 105 s alone on the laptop (2026-12-03,
 # load 5, 2.3 GB peak) but 1182 s alone on an x86_64 box (2.2 GB peak), and with it the PR gate's Kani step starved its runner, so nightly.
+# With the review fixes of #2571 (a spend of 0 changes nothing, and the harness also proves no sure leftover is hidden; 2026-12-03, alone):
+# 196 s on the laptop (2.9 GB peak) and 1953 s on the x86_64 box (2.8 GB peak).
 # no_wrap_shows_a_sure_leftover_that_a_run_may_empty (5 s on the laptop, 65 s on the x86_64 box) stays in the PR gate.
 router::proofs::no_rule_shows_a_sure_leftover_that_a_run_may_empty

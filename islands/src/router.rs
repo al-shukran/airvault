@@ -379,8 +379,8 @@ fn rest(known: Amount, amount: Amount) -> Amount {
 
 /// WRAP_ETH on the entries of the native coin and of the wrapped token: their entries after the wrap, and whether it overflows. Nothing
 /// changes when the router holds no native coin. Otherwise the wrap may take all the native coin, which then only may stay (#2571), and
-/// the wrapped token becomes unknown when `flag` says the router holds it from an earlier step, or when it is surely held; a part that may
-/// stay, or no entry, stays as it was. A wrapped token with no entry needs a free slot only when the wrap gives it one (the router holds
+/// the wrapped token becomes unknown when `flag` says the router holds it from an earlier step, whatever its entry, or when it is surely
+/// held; unflagged, a part that may stay, or no entry, stays as it was. A wrapped token with no entry needs a free slot only when the wrap gives it one (the router holds
 /// native coin and `flag` is set), and `full` says there is none; otherwise it needs none.
 fn wrap(native: Option<Held>, wrapped: Option<Held>, flag: bool, full: bool) -> (Option<Held>, Option<Held>, bool) {
     if native.is_none() {
@@ -627,6 +627,9 @@ mod tests {
         assert_eq!(report(NATIVE, &[op(KEEP, TOKEN, 3), kept[0], kept[1]], TOKEN, amount(1)), PRESENT | LEFTOVER);
         let part = [op(KEEP, TOKEN, 3), op(SPEND_UP_TO, TOKEN, 3), kept[0], kept[1]];
         assert_eq!(report(NATIVE, &part, TOKEN, amount(0)), PRESENT | KNOWN_AT_LEAST | MAY_STAY);
+        // Flagged, that part becomes unknown too: the named WRAP_ETH over-warning (FS-660 property 3, #2411, #2414).
+        let flagged_part = [part[0], part[1], kept[0], flagged[1]];
+        assert_eq!(report(NATIVE, &flagged_part, TOKEN, amount(0)), PRESENT | LEFTOVER);
         assert_eq!(report(NATIVE, &[op(WRAP_ETH, TOKEN, 0)], TOKEN, amount(0)), 0);
     }
 
@@ -966,8 +969,8 @@ mod proofs {
     /// PAY_PORTION follows its rule on every entry state, for every amount, flagged or not, with the ledger full or not (FS-660 POST-5,
     /// #2459). A portion above the whole is malformed. Otherwise the op never overflows and balances for its token: a known amount loses
     /// exactly what the router pays of it, and its entry goes only when that is all of it, so a part that is left stays a sure leftover; a
-    /// known amount with a part that may stay loses what the router pays of that amount; an unknown amount, or a token with no entry, is
-    /// left as it is. What the router pays is asked once, of the entry's known amount and the op's parts.
+    /// known amount with a part that may stay loses what the router pays of that amount; an unknown amount is left as it is below the
+    /// whole, and the whole pays all of it, so its entry goes; a token with no entry is left as it is. What the router pays is asked once, of the entry's known amount and the op's parts.
     #[kani::proof]
     #[kani::stub(portion_of, portion_of_as_proved)]
     #[kani::unwind(50)]

@@ -24,10 +24,11 @@ Kotlin between them passes the islands what the call holds:
   passes the island every op in order: its kind's code, its token's number, its flag and its amount as 32 big-endian bytes, with the
   native coin as number 0, and two tokens get one number exactly when they are the same token (`report_passes_every_op`).
   `spendFromRouter`, `emptyRouterOf`, `spendUnknownFromRouter` and `wrapEthInstead` append exactly one op of their kind with the
-  stated amount or flag; `keepInRouter` appends exactly one KEEP of the stated amount, or one KEEP_UNKNOWN, when the router keeps the
-  tokens (`paid` is ADDRESS_THIS, `paid_router_iff`) and the amount is not 0, and nothing otherwise; `mayKeepInRouter` one MAY_KEEP on the
-  same condition (`mayKeepInRouter_appends_one_may_keep`), and `keepOutputInRouter` the KEEP_UNKNOWN when its caller says the amount is
-  positive and the MAY_KEEP otherwise (#2571).
+  stated amount or flag; `keepInRouter` appends exactly one KEEP of the stated amount when the router keeps the tokens (`paid` is
+  ADDRESS_THIS, `paid_router_iff`) and the amount is not 0, and nothing otherwise; `mayKeepInRouter` one MAY_KEEP on the same condition
+  (`mayKeepInRouter_appends_one_may_keep`), and `keepOutputInRouter` that MAY_KEEP and then the KEEP of the least its caller names
+  (`keepOutputInRouter_appends_may_keep_then_keep`, #2571). `leastHeld` halves over uint256 on the report's bound, and finds the
+  greatest amount the bound holds for (`halving_finds_the_greatest`, #2571).
 - The `RouterOp` codes are 1 to 10, one per op (`op_codes_are_one_to_ten`, `op_codes_differ`), and the Kotlin enum and the Rust
   constants are both rendered from the one table `Op.name`/`Op.code`, so they hold the same code for each name.
 - `toUint256` refuses exactly the amounts outside 0 to 2^256 - 1 (`toUint256_none_iff`) and writes every other as its 32 big-endian
@@ -783,9 +784,6 @@ theorem paid_router_iff (caller contract r : String) :
       simp [h1]
     · simp [h1, h2]
 
-def keepInRouterUnknown (caller contract : String) (g : Log) (token recipient : String) : Option Log :=
-  if paid caller contract recipient = ADDRESS_THIS then g.append ⟨.keepUnknown, token, false, 0⟩ else some g
-
 def keepInRouterAmount (caller contract : String) (g : Log) (token : String) (amount : Int) (recipient : String) : Option Log :=
   if paid caller contract recipient = ADDRESS_THIS ∧ amount ≠ 0 then g.append ⟨.keep, token, false, amount⟩ else some g
 
@@ -817,21 +815,6 @@ theorem keepInRouterAmount_appends_nothing_else (caller contract : String) (g : 
   · contradiction
   · rfl
 
-theorem keepInRouterUnknown_appends_one_keep_unknown {g g' : Log} {pre : List Entry} (h : Inv g pre)
-    (caller contract t r : String) (hc : paid caller contract r = ADDRESS_THIS)
-    (hs : keepInRouterUnknown caller contract g t r = some g') : Inv g' (pre ++ [⟨.keepUnknown, t, false, 0⟩]) := by
-  unfold keepInRouterUnknown at hs
-  split at hs
-  · exact append_inv h hs
-  · contradiction
-
-theorem keepInRouterUnknown_appends_nothing_else (caller contract : String) (g : Log) (t r : String)
-    (hc : ¬paid caller contract r = ADDRESS_THIS) : keepInRouterUnknown caller contract g t r = some g := by
-  unfold keepInRouterUnknown
-  split
-  · contradiction
-  · rfl
-
 def mayKeepInRouter (caller contract : String) (g : Log) (token recipient : String) : Option Log :=
   if paid caller contract recipient = ADDRESS_THIS then g.append ⟨.mayKeep, token, false, 0⟩ else some g
 
@@ -849,6 +832,72 @@ theorem mayKeepInRouter_appends_nothing_else (caller contract : String) (g : Log
   split
   · contradiction
   · rfl
+
+/-- `keepOutputInRouter`: the MAY_KEEP of `mayKeepInRouter`, then the KEEP of `least` of `keepInRouter` (#2571). -/
+def keepOutputInRouter (caller contract : String) (g : Log) (token recipient : String) (least : Int) : Option Log :=
+  (mayKeepInRouter caller contract g token recipient).bind (keepInRouterAmount caller contract · token least recipient)
+
+/-- Kept in the router, an output of a positive least appends exactly a MAY_KEEP and then a KEEP of that least, which the island reads as
+a part that may stay with the least surely added (`router.rs` `change`, MAY_KEEP then KEEP)... -/
+theorem keepOutputInRouter_appends_may_keep_then_keep {g g' : Log} {pre : List Entry} (h : Inv g pre) (caller contract t r : String)
+    (a : Int) (hc : paid caller contract r = ADDRESS_THIS ∧ a ≠ 0) (hs : keepOutputInRouter caller contract g t r a = some g') :
+    Inv g' (pre ++ [⟨.mayKeep, t, false, 0⟩, ⟨.keep, t, false, a⟩]) := by
+  unfold keepOutputInRouter at hs
+  rcases hm : mayKeepInRouter caller contract g t r with _ | g1
+  · simp [hm] at hs
+  · simp only [hm, Option.bind_some] at hs
+    have := keepInRouterAmount_appends_one_keep (mayKeepInRouter_appends_one_may_keep h caller contract t r hc.1 hm) caller contract t r a
+      hc hs
+    simpa using this
+
+/-- ...of a least of 0 only the MAY_KEEP, a part that may stay... -/
+theorem keepOutputInRouter_of_zero_appends_one_may_keep {g g' : Log} {pre : List Entry} (h : Inv g pre) (caller contract t r : String)
+    (hc : paid caller contract r = ADDRESS_THIS) (hs : keepOutputInRouter caller contract g t r 0 = some g') :
+    Inv g' (pre ++ [⟨.mayKeep, t, false, 0⟩]) := by
+  unfold keepOutputInRouter at hs
+  rcases hm : mayKeepInRouter caller contract g t r with _ | g1
+  · simp [hm] at hs
+  · simp only [hm, Option.bind_some] at hs
+    rw [keepInRouterAmount_appends_nothing_else caller contract g1 t 0 r (by simp)] at hs
+    cases hs
+    exact mayKeepInRouter_appends_one_may_keep h caller contract t r hc hm
+
+/-- ...and nothing when the router does not keep it. -/
+theorem keepOutputInRouter_appends_nothing_else (caller contract : String) (g : Log) (t r : String) (a : Int)
+    (hc : ¬paid caller contract r = ADDRESS_THIS) : keepOutputInRouter caller contract g t r a = some g := by
+  unfold keepOutputInRouter
+  rw [mayKeepInRouter_appends_nothing_else caller contract g t r hc, Option.bind_some,
+    keepInRouterAmount_appends_nothing_else caller contract g t a r (fun h => hc h.1)]
+
+/-! ## `leastHeld`: the greatest amount the report's bound holds for (#2571)
+
+The island's report says, for an amount `q`, whether a known or at-least entry is at least `q` (`KNOWN_AT_LEAST`): a bound `P` closed
+downward, true at 0. `leastHeld` keeps `low`, where `P` holds, and `high`, `2 ^ 256` or where it does not, and halves between them while
+they are more than 1 apart. Each step keeps both, and brings them closer; once they are 1 apart, `P q` holds below `2 ^ 256` exactly for
+`q` up to `low`. A refused report reads as `P` false, which only lowers the least. -/
+
+/-- One step of the loop: `val middle = (low + high).shiftRight(1)`, then `low = middle` where `P` holds and `high = middle` otherwise. -/
+def halve (P : Nat → Bool) (low high : Nat) : Nat × Nat :=
+  if P ((low + high) / 2) then ((low + high) / 2, high) else (low, (low + high) / 2)
+
+theorem halve_keeps (P : Nat → Bool) (top low high : Nat) (hl : P low = true) (hh : high = top ∨ P high = false)
+    (gap : low + 1 < high) :
+    P (halve P low high).1 = true ∧ ((halve P low high).2 = top ∨ P (halve P low high).2 = false) ∧
+      (halve P low high).1 < (halve P low high).2 ∧ (halve P low high).2 - (halve P low high).1 < high - low := by
+  unfold halve
+  split <;> simp_all <;> omega
+
+theorem halving_finds_the_greatest (P : Nat → Bool) (down : ∀ a b, a ≤ b → P b = true → P a = true) (top low : Nat)
+    (hl : P low = true) (hh : low + 1 = top ∨ P (low + 1) = false) (q : Nat) (hq : q < top) : P q = true ↔ q ≤ low := by
+  constructor
+  · intro hp
+    refine Nat.le_of_not_lt fun big => ?_
+    rcases hh with e | f
+    · omega
+    · have := down (low + 1) q (by omega) hp
+      simp_all
+  · intro le
+    exact down q low le hl
 
 theorem emptyRouterOf_appends_one_take_all {g g' : Log} {pre : List Entry} (h : Inv g pre) (t : String)
     (hs : emptyRouterOf g t = some g') : Inv g' (pre ++ [⟨.takeAll, t, false, 0⟩]) := append_inv h hs
@@ -1146,12 +1195,21 @@ def transcribed : List (String × Option String × String) := [
 and each Rust op constant with the op's name and code, and the router's address constants. -/
 def rendered : List (String × Option String × String) :=
   let helper (head : String) (body : String) : String × Option String × String := (stepCallKt, none, head ++ body ++ "    }\n")
-  [helper "    private fun keepInRouter(token: String, recipient: String) {\n"
-     ("        if (paid(recipient) == ADDRESS_THIS) router.append(RouterOp." ++ Op.keepUnknown.name ++ ", token)\n"),
-   helper "    private fun mayKeepInRouter(token: String, recipient: String) {\n"
+  [helper "    private fun mayKeepInRouter(token: String, recipient: String) {\n"
      ("        if (paid(recipient) == ADDRESS_THIS) router.append(RouterOp." ++ Op.mayKeep.name ++ ", token)\n"),
-   helper "    private fun keepOutputInRouter(token: String, recipient: String, positive: Boolean) {\n"
-     "        if (positive) keepInRouter(token, recipient) else mayKeepInRouter(token, recipient)\n",
+   helper "    private fun keepOutputInRouter(token: String, recipient: String, least: BigInteger) {\n"
+     "        mayKeepInRouter(token, recipient)\n        keepInRouter(token, least, recipient)\n",
+   helper "    private fun leastHeld(token: String): BigInteger {\n"
+     ("        val any = router.report(token) as? RouterReport.Read ?: return BigInteger.ZERO\n" ++
+      "        if (!any.present) return BigInteger.ZERO\n" ++
+      "        if (!any.knownAtLeast) return BigInteger.ONE\n" ++
+      "        var low = BigInteger.ZERO\n" ++
+      "        var high = BigInteger.ONE.shiftLeft(256)\n" ++
+      "        while (high - low > BigInteger.ONE) {\n" ++
+      "            val middle = (low + high).shiftRight(1)\n" ++
+      "            if ((router.report(token, middle) as? RouterReport.Read)?.knownAtLeast == true) low = middle else high = middle\n" ++
+      "        }\n" ++
+      "        return low\n"),
    helper "    private fun keepInRouter(token: String, amount: BigInteger, recipient: String) {\n"
      ("        if (paid(recipient) == ADDRESS_THIS && amount.signum() != 0) router.append(RouterOp." ++ Op.keep.name ++
        ", token, amount = amount)\n"),

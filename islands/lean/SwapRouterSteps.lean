@@ -1453,8 +1453,8 @@ def stepCallKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core
 /-- The whole of `StepCall.apply`'s SwapRouter02 branch, in order (#2408, #2420): a swap of all the router holds takes up to all of it
 (`TAKE_UP_TO_ALL`) unless ETH the router may hold stands in for the WETH; any other WETH input spends up to its amount of the ETH the
 router may hold (`SPEND_UP_TO`, flagged, #2434), or for an exact output up to its amountInMaximum, unflagged (#2571); then each middle token may stay, before a middle WETH
-strands the ETH; then the output is kept for the recipient, as a sure leftover in the router only when every run pays a positive amount
-(an exact input of a positive amountOutMinimum, an exact output of a positive amount), and otherwise as a part that may stay (#2571). -/
+strands the ETH; then the output is kept for the recipient, in the router as a part that may stay to which its least is surely added:
+the amountOutMinimum of an exact input, the amount of an exact output (`keepOutputInRouter`, #2571). -/
 def swapRouterMiddleCallOp : String := "\n".intercalate [
   "            val wrapped = effect.tokenIn == WETH_MAINNET && mayHoldEth()",
   "            when {",
@@ -1466,7 +1466,7 @@ def swapRouterMiddleCallOp : String := "\n".intercalate [
   "            }",
   "            if (effect.exactIn) middleTokensMayStay(effect.route)",
   "            if (effect.exactIn && WETH_MAINNET in effect.route.tokens.drop(1).dropLast(1)) wrapEthInstead(WETH_MAINNET, strands = true)",
-  "            keepOutputInRouter(effect.tokenOut, effect.recipient.peekAddress(), positive = (if (effect.exactIn) effect.limit else effect.amount).peekWord().signum() > 0)",
+  "            keepOutputInRouter(effect.tokenOut, effect.recipient.peekAddress(), least = (if (effect.exactIn) effect.limit else effect.amount).peekWord())",
   "            effect.line(this, wrapped)"]
 
 /- Fails unless the snippet above occurs once outside comments, inside the declaration it names (`pinCheck`), so reverting the op choice

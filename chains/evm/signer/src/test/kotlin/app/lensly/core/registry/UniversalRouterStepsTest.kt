@@ -180,6 +180,43 @@ class UniversalRouterStepsTest {
     }
 
     /**
+     * #2571 (review): an output kept in the router is at least its amountOutMinimum, or the amount of an exact output, and an unwrap or a
+     * wrap of all keeps at least what the router surely held, so a later spend of less leaves a sure leftover, the must-tick danger. A
+     * spend of all of that least may take all of it, the caution.
+     */
+    @Test
+    fun anOutputKeptInTheRouterKeepsAtLeastItsMinimumOrItsExactAmount() {
+        fun steps(commands: ByteArray, inputs: List<ByteArray>, value: BigInteger = BigInteger.ZERO) =
+            assertNotNull(stepsOfParts(UR_V2, commands, inputs, value = value))
+        fun assertLeaves(steps: ShownSteps) = assertTrue(steps.leavesInRouter, steps.lines.toString())
+        fun assertMayStay(steps: ShownSteps) {
+            assertFalse(steps.leavesInRouter, steps.lines.toString())
+            assertTrue(steps.mayStayInRouter, steps.lines.toString())
+        }
+        val five = BigInteger.valueOf(5)
+        val ten = BigInteger.TEN
+        val fifteen = BigInteger.valueOf(15)
+        fun sendWeth(amount: BigInteger) = abiAddressWord(WETH) + abiAddressWord(SIGNER) + abiWord(amount)
+        // A v3 exact output of 10 USDC to the router: a TRANSFER of 5 leaves 5, and one of 10 may leave none.
+        val exactOut = v3ExactInInput(USDC_TO_WETH, ADDRESS_THIS, amountIn = ten, limit = ONE_ETH)
+        assertLeaves(steps(byteArrayOf(V3_SWAP_EXACT_OUT, TRANSFER), listOf(exactOut, tokenInput(SIGNER, five))))
+        assertMayStay(steps(byteArrayOf(V3_SWAP_EXACT_OUT, TRANSFER), listOf(exactOut, tokenInput(SIGNER, ten))))
+        // A v2 exact input of minimum 15 WETH to the router: a TRANSFER of 10 leaves 5, and one of 15 may leave none.
+        val exactIn = v2Input(listOf(USDC, WETH), ADDRESS_THIS, ten, limit = fifteen, payerIsUser = true)
+        assertLeaves(steps(byteArrayOf(0x08, TRANSFER), listOf(exactIn, sendWeth(ten))))
+        assertMayStay(steps(byteArrayOf(0x08, TRANSFER), listOf(exactIn, sendWeth(fifteen))))
+        // 10 wei wrapped, then unwrapped in the router with no minimum: 10 wei of ETH, of which a TRANSFER of 5 leaves 5.
+        val wrapTen = wrapInput(ADDRESS_THIS, ten)
+        val unwrapAll = wrapInput(ADDRESS_THIS, BigInteger.ZERO)
+        assertLeaves(steps(byteArrayOf(WRAP, UNWRAP, TRANSFER), listOf(wrapTen, unwrapAll, nativeInput(SIGNER, five)), value = ten))
+        assertMayStay(steps(byteArrayOf(WRAP, UNWRAP, TRANSFER), listOf(wrapTen, unwrapAll, nativeInput(SIGNER, ten)), value = ten))
+        // 10 wei sent and all of it wrapped in the router: 10 wei of WETH, of which a TRANSFER of 5 leaves 5.
+        val wrapAll = wrapInput(ADDRESS_THIS, ALL_OF_BALANCE)
+        assertLeaves(steps(byteArrayOf(WRAP, TRANSFER), listOf(wrapAll, sendWeth(five)), value = ten))
+        assertMayStay(steps(byteArrayOf(WRAP, TRANSFER), listOf(wrapAll, sendWeth(ten)), value = ten))
+    }
+
+    /**
      * #2571: a WRAP_ETH or a TRANSFER of 0 ETH takes nothing, so ETH the router surely holds, here unwrapped from the output of a swap kept
      * there, surely stays: the must-tick danger, not the caution.
      */
