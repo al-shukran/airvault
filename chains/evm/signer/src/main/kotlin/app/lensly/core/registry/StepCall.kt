@@ -14,6 +14,12 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import org.web3j.crypto.Keys
 
+/**
+ * The least a v4 pool may deliver for an exact output where the router does not check what it delivered (v4-periphery 4d85e047 and
+ * 3231810e): a delivery is an amount of a BalanceDelta, an int128, which a hook may make negative (#2555).
+ */
+private val V4_LEAST_DELIVERY: BigInteger = BigInteger.ONE.shiftLeft(127).negate()
+
 /** The address a call names for the native coin, which a router uses as ETH. */
 internal const val NATIVE_COIN = "0x0000000000000000000000000000000000000000"
 
@@ -458,8 +464,9 @@ internal class StepCall private constructor(
          * leave deltas in the pool manager and move no coin (#2418): see [V4Debt]. An exact input owes at most its amount of its input
          * currency, as the pool may fill it in part (#2407), and of zero (OPEN_DELTA) it spends the router's credit, not its coin (#2423), by an
          * amount not stated. An exact output owes an amount that is not known, so paid in the native coin it spends some of the router's ETH.
-         * Each currency a swap pays out is a credit that a later debt nets against: the stated amount for the last currency of an exact output
-         * of an amount (the pool may deliver more or less of it), and an amount not stated for any other (#2458).
+         * Each currency a swap pays out is a credit that a later debt nets against: for the last currency of an exact output of an amount, the
+         * least the router takes of it, which is the stated amount only where the router reverts on less ([RouterEffect.V4Swap.fills]), and
+         * elsewhere [V4_LEAST_DELIVERY] (#2458, #2555); an amount not stated for any other.
          */
         is RouterEffect.V4Swap -> {
             val amount = effect.amount.peekWord()
@@ -469,7 +476,7 @@ internal class StepCall private constructor(
             val out = paidOut(effect.pools)
             out.forEachIndexed { index, currency ->
                 val debt = v4Debt(effect.parts, currency.peekAddress())
-                debt.credit = if (index == out.lastIndex && !effect.exactIn && amount.signum() != 0) debt.credit?.plus(amount) else null
+                debt.credit = if (index == out.lastIndex && !effect.exactIn && amount.signum() != 0) debt.credit?.plus(if (effect.fills) amount else V4_LEAST_DELIVERY) else null
             }
             effect.line(this)
         }
@@ -535,8 +542,9 @@ internal class StepCall private constructor(
      * swap moves no coin: it leaves a delta, and the router's coin leaves it only by a settle (DeltaResolver.sol:38-48). A credit of the
      * same unlock nets against a debt, so a debt does not say that the coin is paid. [owed] is the sum of the amounts of the exact inputs
      * paid in the currency and of the takes of a stated amount since the last settle of the whole debt: the most they owe when every pool
-     * fills them in full. [credit] is the sum of the stated amounts of the exact outputs that pay the currency out since then (#2458), or
-     * null once an action may have moved the delta by an amount not stated, so that settle may pay less by a part that is not known.
+     * fills them in full. [credit] is the sum of the least the router takes of each exact output that pays the currency out since then:
+     * its stated amount where the router reverts on less, and [V4_LEAST_DELIVERY] elsewhere (#2458, #2555). It is null once an action may
+     * have moved the delta by an amount not stated, so that settle may pay less or more by a part that is not known.
      */
     private class V4Debt(val command: StepValue) {
         var owed: BigInteger = BigInteger.ZERO
@@ -552,7 +560,8 @@ internal class StepCall private constructor(
     /**
      * A settle of the router's whole debt of [currency], at most [maximum] when it names one (SETTLE_ALL reverts above it), paid from the
      * router when [fromRouter]: with every credit since the last such settle stated, it spends up to [V4Debt.owed] less [V4Debt.credit] and
-     * no more than [maximum], as the pools may fill in part, and never more than the router can pay (V4SwapSteps.lean,
+     * no more than [maximum], as the pools may fill in part. Every run that goes through pays no more than that, and some run pays at least
+     * it, so the ledger shows exactly what surely stays (V4SwapSteps.lean, `a_settle_of_the_whole_debt_pays_no_more_than_recorded` and
      * `a_settle_of_the_whole_debt_spends_no_more_than_the_router_can_pay`); otherwise some part that is not known. The pool manager then
      * holds no delta for the router in [currency], so the debt starts again from none.
      */
