@@ -451,7 +451,7 @@ jobs:
           if-no-files-found: ignore
 
   # Every Kani proof of the islands (islands/), the slow ones included, and the Lean proofs they build on (islands/lean/). The pull request gate (ci.yml, `kani`) leaves out the harnesses
-  # listed in islands/kani-nightly.txt, so this job runs the gate's harnesses and then those slow ones, a few at a time (#2037). It restores Kani and Lean by the keys ci.yml uses and saves nothing: a
+  # listed in islands/kani-nightly.txt, so this job runs the gate's harnesses and then those slow ones, one at a time (#2037). It restores Kani and Lean by the keys ci.yml uses and saves nothing: a
   # cache miss installs Kani, or downloads Lean, for this run only. A scheduled run skips it when master has not changed, as it skips `build`.
   kani:
     needs: changes

@@ -189,9 +189,9 @@ KANI_VERSION=0.68.0
 KANI_BUNDLE_URL="https://github.com/model-checking/kani/releases/download/kani-$KANI_VERSION/kani-$KANI_VERSION-x86_64-unknown-linux-gnu.tar.gz"
 KANI_BUNDLE_SHA256=32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae7843d3
 KANI_NIGHTLY="$ROOT/islands/kani-nightly.txt"
-# How many slow harnesses `kani-nightly` runs at once. All of them at once (-j on four CPUs) starved the 16 GB nightly runner until
+# How many slow harnesses `kani-nightly` runs at once. Each takes up to several GB; four at once (-j on four CPUs), and even two,
 # GitHub lost it (#2037).
-KANI_NIGHTLY_JOBS=2
+KANI_NIGHTLY_JOBS=1
 
 # The harness names of the islands, one per line: the Harness column of `cargo kani list`. The list build needs -Z stubbing (cbor.rs
 # stubs is_utf8 and bytes_ge), which the metadata in islands/Cargo.toml does not reach; the runs read that metadata.
