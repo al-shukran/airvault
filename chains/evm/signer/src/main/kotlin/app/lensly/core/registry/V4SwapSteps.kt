@@ -117,7 +117,8 @@ internal object V4SwapSteps {
     /**
      * The steps of the V4_SWAP command [command], a part of the router's commands, on its [input] as [periphery] runs it, one per action, or
      * null when the input or any of its actions cannot be read. An action that is [Step.Unread], with its reason, makes the whole command
-     * that one [Step.Unread]. The caller runs it inside [StepLedger.nested], so a null or an unread command rolls back every value it read.
+     * that one [Step.Unread]. The caller runs it inside [StepCall.nested], so a null or an unread command rolls back every value it read and
+     * every router op its readable actions appended (#2558).
      */
     fun describe(command: StepValue, input: StepValue, call: StepCall, periphery: Periphery): Step? {
         val values = input.arguments(INPUT) ?: return null
