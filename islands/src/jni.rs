@@ -4,9 +4,9 @@
 //! A `u64` travels as the `Long` with the same bits, so a value above `Long.MAX_VALUE` is passed and returned as the same unsigned value.
 //!
 //! `keyScopeAllows`, `stepsCheck`, `coverageUncovered`, `approvalVerdict`, `acceptKeyRequest`, `acceptAddressRequest`, `acceptPathRequest`, `cborCheck`, `registryManifestRule`, `registrySharedRule`,
-//! `routerReport`, `routerSumsTo` and `pairingNamesFit` are the exceptions to "the same name": each copies its arrays out of the JVM through the
+//! `routerSumsTo` and `pairingNamesFit` are the exceptions to "the same name": each copies its arrays out of the JVM through the
 //! JNI function table, and passes them to `scope::allows`, `steps::check`, `coverage::uncovered`, `approval::verdict`, `transport::accept_key_request`, `transport::accept_address_request`, `transport::accept_path_request`, `cbor::check`,
-//! `registry::check_manifest`, `registry::check_shared`, `router::report_flat`, `router::sums_to_flat` and `pairing::names_fit`. The last two registry functions
+//! `registry::check_manifest`, `registry::check_shared`, `batch_sum::sums_to_flat` and `pairing::names_fit`. The last two registry functions
 //! also write their location into the `long[4]` they are given.
 use core::ffi::c_void;
 
@@ -600,48 +600,13 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_registrySha
     verdict.rule as i32
 }
 
-/// The `routerReport` export: the report of the router ledger for one call (`router::report_flat`). `kinds`, `tokens` and `flags` are Java
-/// `int[]`s with one entry per op (`flags` holds 0 or 1), `amounts` is a `byte[]` of the ops' 32-byte big-endian amounts one after
-/// another, and `query_amount` is a 32-byte `byte[]`. The copies run one after another and stop at the first failure, so the island is
-/// given no array it could not read: it refuses that as malformed.
-///
-/// # Safety
-///
-/// The JVM calls this with a live JNI environment, a class reference and array references of the calling thread, as for `keyScopeAllows`.
-#[no_mangle]
-pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_routerReport(
-    env: *mut c_void,
-    _class: *mut c_void,
-    native: i32,
-    kinds: *mut c_void,
-    tokens: *mut c_void,
-    flags: *mut c_void,
-    amounts: *mut c_void,
-    query_token: i32,
-    query_amount: *mut c_void,
-) -> i32 {
-    let copied = (|| {
-        Some((
-            copy_ints(env, kinds)?,
-            copy_ints(env, tokens)?,
-            copy_ints(env, flags)?,
-            copy_bytes(env, amounts)?,
-            copy_bytes(env, query_amount)?,
-        ))
-    })();
-    let Some((kinds, tokens, flags, amounts, query_amount)) = copied else {
-        return crate::router::report_flat(0, &[], &[], &[], &[], 0, &[]) as i32;
-    };
-    crate::router::report_flat(native as u32, &kinds, &tokens, &flags, &amounts, query_token as u32, &query_amount) as i32
-}
-
 /// The `routerSumsTo` export: whether the 32-byte big-endian amounts in `values` (a `byte[]`, one after another) sum exactly to the 32-byte
-/// `total` (`router::sums_to_flat`). A null or unreadable array is not equal, so the batch is refused: the failed copy's exception is
+/// `total` (`batch_sum::sums_to_flat`). A null or unreadable array is not equal, so the batch is refused: the failed copy's exception is
 /// cleared, so Kotlin gets that answer and no exception.
 ///
 /// # Safety
 ///
-/// As `routerReport`.
+/// As `keyScopeAllows`.
 #[no_mangle]
 pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_routerSumsTo(
     env: *mut c_void,
@@ -651,9 +616,9 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_routerSumsT
 ) -> u8 {
     let copied = (|| Some((copy_bytes(env, values)?, copy_bytes(env, total)?)))();
     let Some((values, total)) = copied else {
-        return crate::router::sums_to_flat(&[], &[]) as u8;
+        return crate::batch_sum::sums_to_flat(&[], &[]) as u8;
     };
-    crate::router::sums_to_flat(&values, &total) as u8
+    crate::batch_sum::sums_to_flat(&values, &total) as u8
 }
 
 /// The `continuesRun` export: whether `next` continues the run that starts at `head` (`pairing::continues_run`). `head` and `next` are Java
@@ -1153,91 +1118,7 @@ mod proofs {
         assert_eq!(answer, unsafe { ANSWER } as i32);
     }
 
-    /// Stands in for `router::report_flat`, whose answer FS-660 POST-5 and POST-6 prove on their own: it checks that it receives exactly
-    /// the export's arguments, and answers any bits.
-    fn report_flat_spy(
-        native: u32,
-        kinds: &[u32],
-        tokens: &[u32],
-        flags: &[u32],
-        amounts: &[u8],
-        query_token: u32,
-        query_amount: &[u8],
-    ) -> u32 {
-        unsafe {
-            assert!(holds_ints(kinds, ARRAYS[0]) && holds_ints(tokens, ARRAYS[1]) && holds_ints(flags, ARRAYS[2]));
-            assert!(holds_bytes(amounts, ARRAYS[3]) && holds_bytes(query_amount, ARRAYS[4]));
-            assert!(native == SCALARS[0] && query_token == SCALARS[1]);
-            ANSWER
-        }
-    }
-
-    #[kani::proof]
-    #[kani::stub(crate::router::report_flat, report_flat_spy)]
-    fn router_report_export_passes_its_arguments_unchanged() {
-        let (kinds, tokens, flags) = (any_java_ints(), any_java_ints(), any_java_ints());
-        let (amounts, query_amount) = (any_java_bytes(), any_java_bytes());
-        let (native, query_token): (i32, i32) = (kani::any(), kani::any());
-        unsafe {
-            ARRAYS = [addr_of!(kinds), addr_of!(tokens), addr_of!(flags), addr_of!(amounts), addr_of!(query_amount)];
-            SCALARS = [native as u32, query_token as u32, 0];
-            ANSWER = kani::any();
-        }
-        let answer = with_env(|env| unsafe {
-            Java_app_airvault_core_islands_Islands_routerReport(
-                env,
-                null_mut(),
-                native,
-                reference(&kinds, false),
-                reference(&tokens, false),
-                reference(&flags, false),
-                reference(&amounts, false),
-                query_token,
-                reference(&query_amount, false),
-            )
-        });
-        assert_eq!(answer, unsafe { ANSWER } as i32);
-    }
-
-    /// Stands in for `router::report_flat` where an array is null or unreadable: it checks that the export passes empty arrays, whose
-    /// query amount is not 32 bytes, which `report_flat_refuses_every_malformed_shape` proves is refused (MALFORMED with LEFTOVER).
-    fn report_flat_of_nothing(
-        native: u32,
-        kinds: &[u32],
-        tokens: &[u32],
-        flags: &[u32],
-        amounts: &[u8],
-        query_token: u32,
-        query_amount: &[u8],
-    ) -> u32 {
-        assert!(kinds.is_empty() && tokens.is_empty() && flags.is_empty() && amounts.is_empty() && query_amount.is_empty());
-        assert!(native == 0 && query_token == 0);
-        unsafe { ANSWER }
-    }
-
-    #[kani::proof]
-    #[kani::stub(crate::router::report_flat, report_flat_of_nothing)]
-    fn router_report_export_refuses_a_null_or_unreadable_array() {
-        let mut arrays = [any_java_ints(), any_java_ints(), any_java_ints(), any_java_bytes(), any_java_bytes()];
-        let nulls = fail_some(&mut arrays, kani::any());
-        unsafe { ANSWER = kani::any() };
-        let answer = with_env(|env| unsafe {
-            Java_app_airvault_core_islands_Islands_routerReport(
-                env,
-                null_mut(),
-                kani::any(),
-                reference(&arrays[0], nulls[0]),
-                reference(&arrays[1], nulls[1]),
-                reference(&arrays[2], nulls[2]),
-                reference(&arrays[3], nulls[3]),
-                kani::any(),
-                reference(&arrays[4], nulls[4]),
-            )
-        });
-        assert_eq!(answer, unsafe { ANSWER } as i32);
-    }
-
-    /// Stands in for `router::sums_to_flat`, whose answer FS-660 proves on its own (`sums_to_is_exact`): it checks that it receives
+    /// Stands in for `batch_sum::sums_to_flat`, whose answer FS-660 proves on its own (`sums_to_is_exact`): it checks that it receives
     /// exactly the two Java arrays, and answers either way.
     fn sums_to_flat_spy(values: &[u8], total: &[u8]) -> bool {
         unsafe {
@@ -1247,7 +1128,7 @@ mod proofs {
     }
 
     #[kani::proof]
-    #[kani::stub(crate::router::sums_to_flat, sums_to_flat_spy)]
+    #[kani::stub(crate::batch_sum::sums_to_flat, sums_to_flat_spy)]
     fn router_sums_to_export_passes_its_arguments_unchanged() {
         let (values, total) = (any_java_bytes(), any_java_bytes());
         unsafe {
@@ -1260,7 +1141,7 @@ mod proofs {
         assert_eq!(equal, (unsafe { ANSWER } != 0) as u8);
     }
 
-    /// Stands in for `router::sums_to_flat` where an array is null or unreadable: it checks that the export passes two empty arrays,
+    /// Stands in for `batch_sum::sums_to_flat` where an array is null or unreadable: it checks that the export passes two empty arrays,
     /// whose total is not 32 bytes, which `sums_to_flat_refuses_every_malformed_shape` proves is not equal.
     fn sums_to_flat_of_nothing(values: &[u8], total: &[u8]) -> bool {
         assert!(values.is_empty() && total.is_empty());
@@ -1268,7 +1149,7 @@ mod proofs {
     }
 
     #[kani::proof]
-    #[kani::stub(crate::router::sums_to_flat, sums_to_flat_of_nothing)]
+    #[kani::stub(crate::batch_sum::sums_to_flat, sums_to_flat_of_nothing)]
     fn router_sums_to_export_refuses_a_null_or_unreadable_array() {
         let mut arrays = [any_java_bytes(), any_java_bytes()];
         let nulls = fail_some(&mut arrays, kani::any());

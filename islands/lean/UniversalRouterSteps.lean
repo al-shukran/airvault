@@ -1068,7 +1068,7 @@ def transcribed : List (String × Option String × String) :=
      "        if (count != inputs.size) {\n" ++
      "            return Step.Unread(listOf(\"The router call has $count commands and ${inputs.size} inputs, so the router would revert\"))\n" ++
      "        }\n" ++
-     "        // After the early return above, where the router reverts: the sent ETH enters the router log, also for a call of no commands,\n" ++
+     "        // After the early return above, where the router reverts: the sent ETH enters the held set, also for a call of no commands,\n" ++
      "        // which the router runs without reverting and so leaves the ETH in the router (#2310).\n" ++
      "        call.keepSent()\n" ++
      "        if (count == 0) {\n" ++

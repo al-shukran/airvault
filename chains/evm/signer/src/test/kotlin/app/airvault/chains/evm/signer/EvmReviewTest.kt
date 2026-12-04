@@ -17,6 +17,7 @@ import app.airvault.core.model.checked
 import app.airvault.core.model.stopsSigning
 import app.airvault.core.model.text
 import app.airvault.core.model.unaccounted
+import app.airvault.core.model.uncoveredCount
 import app.lensly.core.registry.DenylistCondition
 import app.lensly.core.registry.DenylistEntry
 import app.lensly.core.registry.DenylistSeverity
@@ -1209,9 +1210,8 @@ class EvmReviewTest {
         assertEquals(MULTICALL3, viaBatch.sections.flatMap { it.rows }.single { it.label == "Recipient" }.value.text())
         val steps = viaBatch.sections.flatMap { it.rows }.map { it.label }.filter { it.startsWith("Swap up to") }
         assertEquals(listOf("Swap up to 1 WETH for ≥ 3,000 USDC via Uniswap v3: WETH → USDC (0.05%), sent to Multicall3"), steps)
-        // Straight to the router the same call pays the signer: only the listed-contract warning and the router deadline caution, no
-        // recipient row.
-        assertEquals(listOf("evm.listed-contract", "evm.steps"), direct.warnings.map { it.code })
+        // Straight to the router the same call pays the signer: only the listed-contract warning, no recipient row.
+        assertEquals(listOf("evm.listed-contract"), direct.warnings.map { it.code })
         assertTrue(direct.sections.flatMap { it.rows }.none { it.label == "Recipient" })
     }
 
@@ -1555,8 +1555,16 @@ class EvmReviewTest {
         listOf(UR_MSG_SENDER, SENDER).forEach { recipient ->
             val review = reviewOf(txParsed(UR_V2_TX, urExecute(byteArrayOf(0x00), listOf(urSwapInput(recipient)))), builder(registry))
 
-            assertEquals(listOf("evm.listed-contract", "evm.steps"), review.warnings.map { it.code }, recipient)
-            assertEquals("Router deadline not shown. The router checks it before it runs the commands.", review.warnings.last().message, recipient)
+            assertEquals(listOf("evm.listed-contract"), review.warnings.map { it.code }, recipient)
+            assertEquals(
+                listOf(
+                    "Router deadline not shown. The router checks it before it runs the commands.",
+                    "Recipient not shown. It is the signing account.",
+                    "Payer not shown. It is the router, which pays from the tokens it holds.",
+                ),
+                unshownRowsOf(review),
+                recipient,
+            )
             assertTrue(review.sections.flatMap { it.rows }.none { it.label == "Recipient" }, recipient)
         }
     }
@@ -1771,7 +1779,7 @@ class EvmReviewTest {
     }
 
     @Test
-    fun aPermitInARouterCallShowsOneCautionRowForEachValueTheStepsLeaveUnshownInSignedOrder() {
+    fun aPermitInARouterCallShowsOneLineForEachValueTheStepsLeaveUnshownInSignedOrder() {
         val router = urEntry().copy(contract = UR_V1_2)
         val review = reviewOf(txParsed(UR_V1_2_TX, Numeric.hexStringToByteArray(StepVectors.UR_MULTI_STEP)), builder(REGISTRY.withWhitelist(listOf(router))))
 
@@ -1784,15 +1792,13 @@ class EvmReviewTest {
             ),
             unshownRowsOf(review),
         )
-        review.warnings.filter { " not shown. " in it.message }.forEach {
-            assertEquals(Danger.CAUTION, it.level)
-            assertTrue(it.acknowledge == null)
-        }
+        assertTrue(review.warnings.none { " not shown. " in it.message }, "${review.warnings}")
     }
 
     @Test
-    fun aV4SwapInARouterCallShowsFiveCautionRowsInSignedOrder() {
-        // The swap's pool has no hook and its hook data is empty, so the hook data has no row (#2305).
+    fun aV4SwapInARouterCallShowsEightLinesInSignedOrder() {
+        // Five values with their reason, then the swap's pool with no hook, its empty hook data (#2305) and the take-all minimum of 0, each
+        // as the line of its Default.
         val review = reviewOf(txParsed(UR_V2_TX, Numeric.hexStringToByteArray(StepVectors.UR_V2_V4)), builder(REGISTRY.withWhitelist(listOf(urEntry()))))
 
         assertEquals(
@@ -1803,6 +1809,9 @@ class EvmReviewTest {
                 "Pool tick spacing not shown. The review shows the pool's tokens, fee and any hook, but two pools that share these can have " +
                     "different tick spacings.",
                 "Router deadline not shown. The router checks it before it runs the commands.",
+                "Hook not shown. The pool has no hook.",
+                "Hook data not shown. It is empty, and the pool has no hook.",
+                "Minimum not shown. It is 0, no minimum.",
             ),
             unshownRowsOf(review),
         )
@@ -1848,6 +1857,110 @@ class EvmReviewTest {
         assertEquals(ACK_WHITELIST, approved.acknowledge)
     }
 
+    @Test
+    fun aValueTheStepsDoNotShowIsALineUnderDetailsAndNotAWarning() {
+        val permit = reviewOf(
+            txParsed(UR_V1_2_TX, Numeric.hexStringToByteArray(StepVectors.UR_MULTI_STEP)),
+            builder(REGISTRY.withWhitelist(listOf(urEntry().copy(contract = UR_V1_2)))),
+        )
+        val v4 = reviewOf(txParsed(UR_V2_TX, Numeric.hexStringToByteArray(StepVectors.UR_V2_V4)), builder(REGISTRY.withWhitelist(listOf(urEntry()))))
+        val permitLines = listOf(
+            "Permit nonce not shown. Permit2 checks it against its stored nonce.",
+            "Permit signature deadline not shown. Permit2 checks it when the permit is used.",
+            "Permit signature not shown. Permit2 checks it against the permit.",
+            "Router deadline not shown. The router checks it before it runs the commands.",
+        )
+        val v4Lines = permitLines.take(3) + listOf(
+            "Pool tick spacing not shown. The review shows the pool's tokens, fee and any hook, but two pools that share these can have " +
+                "different tick spacings.",
+            "Router deadline not shown. The router checks it before it runs the commands.",
+            "Hook not shown. The pool has no hook.",
+            "Hook data not shown. It is empty, and the pool has no hook.",
+            "Minimum not shown. It is 0, no minimum.",
+        )
+        // The labels of the Arguments section before the lines moved there (master at #2627), so no argument row is lost or moved.
+        val permitArguments = listOf(
+            "Approved Meaning", "commands (bytes)", "inputs (bytes[])", "inputs[0] (bytes)", "inputs[1] (bytes)", "inputs[2] (bytes)",
+            "deadline (uint256)", "Selector", "Calldata",
+        ) + (1..33).map { "Word $it" }
+        val v4Arguments = listOf(
+            "Approved Meaning", "commands (bytes)", "inputs (bytes[])", "inputs[0] (bytes)", "inputs[1] (bytes)", "deadline (uint256)", "Selector",
+            "Calldata",
+        ) + (1..47).map { "Word $it" }
+
+        listOf(Triple(permit, permitLines, permitArguments), Triple(v4, v4Lines, v4Arguments)).forEach { (review, lines, arguments) ->
+            val rows = review.sections.single { it.heading == "Arguments" }.rows
+            assertEquals(lines, rows.filter { it.label == STEPS_NOTE }.map { it.value.text() })
+            assertTrue(rows.filter { it.label == STEPS_NOTE }.all { it.field == null })
+            assertTrue(review.warnings.none { " not shown. " in it.message }, "${review.warnings}")
+            assertEquals(0, review.uncoveredCount())
+            assertEquals(arguments, rows.map { it.label }.filter { it != STEPS_NOTE })
+        }
+    }
+
+    @Test
+    fun aCallLenslyCannotReadHasNoStepsNote() {
+        // The SwapRouter02 swap with a price limit of #2590, which Lensly does not read: its raw arguments are under Details.
+        val single = "(address,address,uint24,address,uint256,uint256,uint160)"
+        val entry = router02Entry("exactInputSingle($single)", "params" to single)
+        val swap = Numeric.hexStringToByteArray(entry.selector) + listOf(
+            BigInteger(WETH_ADDRESS.removePrefix("0x"), 16), BigInteger(USDC_LOWER.removePrefix("0x"), 16), BigInteger.valueOf(500),
+            BigInteger(SENDER.removePrefix("0x"), 16), ONE_ETH, BigInteger.ONE, BigInteger.TEN,
+        ).map { word(it) }.reduce(ByteArray::plus)
+
+        val review = reviewOf(txParsed(Keys.toChecksumAddress(UNISWAP_ROUTER02), swap, value = ONE_ETH), builder(REGISTRY.withWhitelist(listOf(entry))))
+
+        assertEquals(emptyList(), unshownRowsOf(review))
+        val cannotRead = review.warnings.single { it.code == "evm.steps" }
+        assertEquals(Danger.CAUTION, cannotRead.level)
+        assertEquals("Lensly cannot read this call. Its raw arguments are shown under Details.", cannotRead.message)
+        val approved = review.warnings.single { it.code == "evm.whitelisted-call" }
+        assertEquals(Danger.CAUTION, approved.level)
+        assertEquals(ACK_WHITELIST, approved.acknowledge)
+        assertEquals(listOf(ACK_LISTED_CONTRACT, ACK_WHITELIST), review.checkLabels())
+    }
+
+    @Test
+    fun aZeroMinimumIsALineUnderDetails() {
+        // Wrap 1 ETH in the router, then unwrap it to the signer with a minimum of 0; then the same with a sweep of ETH of minimum 0 after it.
+        val toSigner = word(BigInteger(SENDER.removePrefix("0x"), 16))
+        val unwrap = toSigner + word(BigInteger.ZERO)
+        val sweepEth = word(BigInteger.ZERO) + toSigner + word(BigInteger.ZERO)
+        val reviews = builder(REGISTRY.withWhitelist(listOf(urEntry())))
+        val one = urExecute(byteArrayOf(0x0b, 0x0c), listOf(urWrapInput(UR_ADDRESS_THIS), unwrap))
+        val two = urExecute(byteArrayOf(0x0b, 0x0c, 0x04), listOf(urWrapInput(UR_ADDRESS_THIS), unwrap, sweepEth))
+
+        listOf(one, two).forEach { calldata ->
+            val review = reviewOf(txParsed(UR_V2_TX, calldata, value = ONE_ETH), reviews)
+            assertEquals(1, unshownRowsOf(review).count { it == "Minimum not shown. It is 0, no minimum." }, "${unshownRowsOf(review)}")
+            assertTrue(review.warnings.none { " not shown. " in it.message }, "${review.warnings}")
+        }
+    }
+
+    @Test
+    fun aRouterCallInAMulticall3BatchHasItsLinesUnderThatCall() {
+        val commands = byteArrayOf(0x0b, 0x00)
+        val inputs = listOf(urWrapInput(UR_ADDRESS_THIS), urSwapInput(UR_MSG_SENDER))
+        val call = InnerCall(UR_V2_TX, allowFailure = false, value = ONE_ETH, calldata = urExecute(commands, inputs), call = null, nested = null)
+        val batch = encodeMulticall(MulticallShape.AGGREGATE3_VALUE, deadline = null, calls = listOf(call))!!
+
+        val review = reviewOf(txParsed(MULTICALL3, batch, value = ONE_ETH), builder(REGISTRY.withWhitelist(listOf(urEntry()))))
+
+        val rows = review.sections.single { it.heading == "Calls" }.rows
+        val callRow = rows.single { it.label == "Call 1" }
+        val notes = rows.filter { it.label == STEPS_NOTE }
+        assertEquals(
+            listOf(
+                "Router deadline not shown. The router checks it before it runs the commands.",
+                "Payer not shown. It is the router, which pays from the tokens it holds.",
+            ),
+            notes.map { it.value.text() },
+        )
+        assertTrue(notes.all { it.depth == callRow.depth + 1 && it.field == null })
+        assertTrue(rows.indexOf(callRow) < rows.indexOf(notes.first()))
+        assertTrue(review.warnings.none { " not shown. " in it.message }, "${review.warnings}")
+    }
+
     /** The CAUTIONs a personal message of [path] gets, as their texts: none when [path] is null. */
     private fun bip44CautionsOf(path: String?): List<String> =
         assertIs<EvmReviewResult.Ok>(builder().review(personalParsed("hi".toByteArray()), SENDER, path)).review.warnings
@@ -1878,8 +1991,9 @@ private val UR_V2_TX = Keys.toChecksumAddress(UR_V2)
 private const val UR_V1_2 = "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad"
 private val UR_V1_2_TX = Keys.toChecksumAddress(UR_V1_2)
 
-/** The rows of a review that say a value is left unshown, in the order the review lists them. */
-private fun unshownRowsOf(review: Review): List<String> = review.warnings.map { it.message }.filter { " not shown. " in it }
+/** The lines under a review's details that say a value is left unshown, in the order the review lists them. */
+private fun unshownRowsOf(review: Review): List<String> = review.sections.flatMap { it.rows }.filter { it.label == STEPS_NOTE }.map { it.value.text() }
+private const val STEPS_NOTE = "Steps Note"
 private const val UR_MSG_SENDER = "0x0000000000000000000000000000000000000001"
 private const val UR_ADDRESS_THIS = "0x0000000000000000000000000000000000000002"
 private const val WETH_ADDRESS = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"

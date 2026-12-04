@@ -654,6 +654,8 @@ class EvmReviewBuilder(
         private fun approvedDetails(gap: Gap.Approved, calldata: ByteArray): List<ParamRow> = buildList {
             add(ParamRow("Approved Meaning", DisplayValue.Text(gap.meaning), null))
             addAll(gap.params)
+            // A value the steps leave unshown has a plain line here, after the arguments that show it. It is not a warning.
+            gap.steps.unshown.forEach { add(ParamRow(STEPS_NOTE_LABEL, DisplayValue.Text(it), null)) }
             add(ParamRow("Selector", DisplayValue.Text("0x" + calldata.copyOfRange(0, SELECTOR_BYTES).toHex()), "selector"))
             add(calldataRow(calldata))
             wordsOf(calldata).forEachIndexed { index, word -> add(ParamRow("Word ${index + 1}", DisplayValue.Bytes(word), null)) }
@@ -688,8 +690,6 @@ class EvmReviewBuilder(
                 val level = if (paysOther) Danger.DANGER else Danger.CAUTION
                 add(Warning(level, CODE_STEPS, UniversalRouterSteps.unreadCommandWarning(command), field, unreadCommandAck(command)))
             }
-            // A value the steps leave unshown gets its caution row after the other warnings, with no check to tick.
-            gap.steps.unshown.forEach { add(Warning(Danger.CAUTION, CODE_STEPS, it, field)) }
         }
 
         /** The review of one call, as the owner reads it: what it does, its arguments and the warnings it earns. */
@@ -1401,6 +1401,9 @@ private fun hyperliquidNetworkRow(network: HyperliquidNetwork): ReviewRow = Revi
 )
 private const val L2_FEE_NOTE = "L1 data fee is not computable offline; total may be higher"
 private const val DEADLINE_LABEL = "deadline (uint256)"
+
+/** The label of a plain line under a call's details that names a value its steps do not show, and why ([ShownSteps.unshown]). */
+private const val STEPS_NOTE_LABEL = "Steps Note"
 
 /** The label of the origin a request names. The request sets it, so the review does not vouch for it. */
 private const val CLAIMED_ORIGIN_LABEL = "Claimed by Request (Not Verified)"

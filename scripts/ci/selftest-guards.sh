@@ -1090,7 +1090,7 @@ expect_kani true "the Kani step script alone" scripts/ci/run-step.sh
 expect_kani false "an empty list"
 expect_kani false "a Lean file alone" islands/lean/Amounts.lean
 expect_kani false "a Markdown file under islands alone" islands/README.md
-expect_kani true "a Lean file with a Rust file" islands/lean/X.lean islands/src/router.rs
+expect_kani true "a Lean file with a Rust file" islands/lean/X.lean islands/src/batch_sum.rs
 expect_kani true "the nightly harness list" islands/kani-nightly.txt
 expect_kani true "the islands manifest" islands/Cargo.toml
 expect_kani true "the scope script itself" scripts/ci/islands-needed.sh
@@ -1130,8 +1130,6 @@ grep -q '^gate coverage::proofs::' "$root/islands/kani-gate.txt" \
     || fail "the coverage rule runs no coverage proof in pr-ok (#2615)"
 grep -q '^nightly coverage::proofs::' "$root/islands/kani-gate.txt" \
     && fail "a coverage proof is nightly-only in pr-ok (#2615)"
-grep -qxF -- 'run router::proofs::overflow_and_malformed_fail_closed' <<<"$("$root/scripts/ci/kani-gate.sh" extra "$root/islands" router)" \
-    || fail "the router fail-closed proof is nightly-only in pr-ok (#2616)"
 # --- kani-gate.sh: the harnesses cargo kani lists must be exactly the ones islands/kani-gate.txt commits, and the nightly and heavy
 # lists must name the classes it gives them (#2596). Each fixture copies the committed files and changes one thing.
 kg=$root/scripts/ci/kani-gate.sh
