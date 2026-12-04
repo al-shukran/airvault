@@ -11,6 +11,8 @@ import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultException
+import app.lensly.core.vault.VaultKeys
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.camera.EntryGesture
@@ -115,6 +117,24 @@ class WipeGestureTest {
         assertEquals(EntryGesture.DEFAULT, gestures.current)
     }
 
+    /** A check that cannot run gives no token, so a wrong password wipes nothing then either (FS-655 property 3). */
+    @Test
+    fun aPasswordCheckThatCannotRunErasesNothing() = runBlocking<Unit> {
+        val slotKey = FailingSlotKey(keys)
+        vault = Vault(VaultLayout(File(tmp.root, "vault")), slotKey, clock, KDF)
+        gate = testVaultGate(vault)
+        create()
+        adopt(unlocked(APP))
+        val flow = ShredFlow(WipeVaultPorts(gate, gestures))
+
+        slotKey.fails = true
+        flow.submitPassword("Zx8#Vb2!Nm5\$Qw7%Ld4".toCharArray())
+        flow.confirm()
+
+        assertEquals(ShredStep.Ended(ShredOutcome.UNAVAILABLE), flow.state.value)
+        assertTrue(vault.exists())
+    }
+
     @Test
     fun aFailedGestureResetIsReportedAndTheOldGestureStays() = runBlocking<Unit> {
         create()
@@ -189,6 +209,14 @@ class WipeGestureTest {
 
     private fun adopt(session: VaultSession) {
         assertTrue(gate.adopt(session, gate.unlockEpoch()))
+    }
+
+    /** Vault keys whose slot key stops answering once [fails] is set, so a password can no longer be checked. */
+    private class FailingSlotKey(private val inner: VaultKeys) : VaultKeys by inner {
+        var fails = false
+
+        override fun slotMac(message: ByteArray): ByteArray =
+            if (fails) throw VaultException("The slot key does not answer.") else inner.slotMac(message)
     }
 
     /** Preferences that refuse to commit a removal, as storage that cannot be written does. Reads and other writes pass. */
