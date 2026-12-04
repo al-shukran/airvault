@@ -15,7 +15,7 @@
 - P1.2 Kotlin computes the facts from the MAC-checked failure state, the header and the key file. [TESTED: VaultEraseTest, FailureDelayDifferentialTest] [accepted 2026-12-05]
 - P1.3 `FailureStore` reads, writes, MACs and locks the saved state. [TESTED: FailureStoreTest] [accepted 2026-12-05]
 - P1.4 The 9 vault and delay JNI exports pass their values unchanged, and a null or mis-sized array gives the longest wait. [ARGUED] [OPEN]
-- P2.1 The unlock stretch takes a `FailureChecked` token that only the failure check makes. [COMPILED: FailureChecked, unlockSoftKey]
+- P2.1 The unlock stretch takes a `FailureChecked` token that only the failure check makes. [TESTED: VaultEraseTest, VaultRollbackTest] [OPEN]
 - P2.2 A password opens a session only from an `OpenedSlot` that holds the token. [COMPILED: OpenedSlot]
 - P2.3 The steps of `checkFailureStateLocked` and `checkPasswordLocked` run in the stated order. [TESTED: VaultEraseOrderTest, VaultStretchTokenTest] [accepted 2026-12-05]
 - P2.4 No unlock path names a raw stretch outside `unlockSoftKey`. [GUARDED: check-unlock-stretch.sh] [accepted 2026-12-05]
