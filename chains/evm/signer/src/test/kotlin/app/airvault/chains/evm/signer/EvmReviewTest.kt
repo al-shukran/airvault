@@ -1178,6 +1178,7 @@ class EvmReviewTest {
         val review = reviewOf(txParsed(FAKE_BATCH, batch), builder(registry, proxyPolicy = ProxyPolicy.WARN_AND_CONFIRM))
 
         assertEquals("multicall", review.title)
+        assertListedContractWarning("an upgradeable batch contract", review)
         val warning = review.warnings.single { it.code == "evm.proxy" }
         assertEquals(Danger.DANGER, warning.level)
         assertEquals(ACK_UPGRADE, warning.acknowledge)
@@ -1450,11 +1451,14 @@ class EvmReviewTest {
         val swap = urExecute(byteArrayOf(0x00), listOf(urSwapInput(SENDER)))
         val call = InnerCall(UR_V2_TX, allowFailure = false, value = null, calldata = swap, call = null, nested = null)
         val twoSwaps = encodeMulticall(MulticallShape.AGGREGATE3, deadline = null, calls = listOf(call, call))!!
+        val nested = InnerCall(MULTICALL3, allowFailure = false, value = null, calldata = twoSwaps, call = null, nested = multicallOf(twoSwaps))
+        val nestedSwaps = encodeMulticall(MulticallShape.AGGREGATE3, deadline = null, calls = listOf(nested))!!
         val router = builder(REGISTRY.withWhitelist(listOf(urEntry())))
         val aave = builder(REGISTRY.withWhitelist(listOf(aavePoolBatchEntry(), aaveBorrowEntry())))
 
         assertListedContractWarning("a swap Lensly reads whole", reviewOf(txParsed(UR_V2_TX, swap), router))
         assertListedContractWarning("two swaps in a Multicall3 batch", reviewOf(txParsed(MULTICALL3, twoSwaps), router))
+        assertListedContractWarning("two swaps in a Multicall3 batch of a Multicall3 batch", reviewOf(txParsed(MULTICALL3, nestedSwaps), router))
         assertListedContractWarning("a batch on a lending pool", reviewOf(txParsed(Keys.toChecksumAddress(AAVE_POOL), aaveBorrowBatch()), aave))
         assertListedContractWarning("a call no describer reads", reviewOf(txParsed(NFT, fooCalldata()), builder(REGISTRY.withWhitelist(listOf(fooEntry())))))
         assertListedContractWarning("a plain transfer of ETH", reviewOf(txParsed(UR_V2_TX, ByteArray(0), value = ONE_ETH), router))
@@ -1556,6 +1560,7 @@ class EvmReviewTest {
 
         val review = reviewOf(txParsed(NFT, fooCalldata()), builder(registry, proxyPolicy = ProxyPolicy.WARN_AND_CONFIRM))
 
+        assertListedContractWarning("an upgradeable contract", review)
         val warning = review.warnings.single { it.code == "evm.proxy" }
         assertEquals(Danger.DANGER, warning.level)
         assertEquals(ACK_UPGRADE, warning.acknowledge)
@@ -1573,6 +1578,7 @@ class EvmReviewTest {
 
         val review = reviewOf(txParsed(MULTICALL3, batch), builder(registry, proxyPolicy = ProxyPolicy.WARN_AND_CONFIRM))
 
+        assertListedContractWarning("an upgradeable contract in a batch", review)
         val warning = review.warnings.single { it.code == "evm.proxy" }
         assertEquals(Danger.DANGER, warning.level)
         assertEquals(FieldPath("evm.data.call[0].function"), warning.field)
