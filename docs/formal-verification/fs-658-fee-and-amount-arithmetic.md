@@ -20,7 +20,7 @@
 - P2.3 The tenths text shows the tenths value. [TESTED: BtcFeeDisplayTest, BitcoinReviewTest] [accepted 2026-12-05]
 - P4.1 A fee exactly on a limit never warns, the mask is monotone in the fee, and the limit products are monotone. [PROVED: on_limit_never_warns, monotone_in_fee, rate_limit_product_monotone, share_limit_product_monotone]
 - P4.2 `BtcFeeThresholds.of` and the mapping of mask bits to `BtcWarning`. [TESTED: BtcFeeThresholdsTest] [accepted 2026-12-05]
-- P4.3 The six fee exports pass their values unchanged. [TESTED: BtcFeeWarningsDifferentialTest, BtcFeeThresholdsTest, SolanaFeeIslandTest] [OPEN]
+- P4.3 The six fee exports pass their values unchanged. [PROVED: btc_fee_warnings_export_passes_its_arguments_unchanged, fee_rate_tenths_export_passes_its_arguments_unchanged, fee_share_tenths_export_passes_its_arguments_unchanged, solana_base_fee_export_passes_its_arguments_unchanged, solana_priority_fee_export_passes_its_arguments_unchanged, solana_max_fee_export_passes_its_arguments_unchanged]
 
 ### Copies
 
@@ -39,6 +39,6 @@ Notes explain. They are not claims, and nothing below is evidence.
 - Island signatures: `fee::warnings(r, s, f, p, v) -> u32`, `fee::fee_rate_tenths(f, v) -> i64` and `fee::fee_share_tenths(f, p) -> i64` in `islands/src/fee.rs`; `solana_fee::base_fee(s, l)`, `solana_fee::priority_fee(u, m)` and `solana_fee::max_fee(s, l, u, m)`, all `u64`, in `islands/src/solana_fee.rs`.
 - P2.1 and P2.2 are proved in two parts: Kani proves the caller with `ceil_div` or `lamports_rounded_up` replaced by its specification (`kani::stub`), and `Ceilings.lean` proves the copied division meets that specification and that the specification admits exactly its value. C1 ties the copy to the Rust by `pinCheck`.
 - P1.2: `max_fee` is not proved by a harness of its own; it is the composition of the base and priority harnesses with `capped_parts_add_to_the_capped_sum`.
-- P4.3: the six exports are the Bitcoin warning and tenths exports and the three Solana fee exports in `islands/src/jni.rs`; no harness covers them.
+- P4.3: the six exports are the Bitcoin warning and tenths exports and the three Solana fee exports in `islands/src/jni.rs`. Each harness replaces the island function by one that checks its arguments and answers anything.
 - Bite checks: `>` to `>=` in either warning rule, or a ceiling to a floor in either tenths function, makes at least one harness fail. Earlier bites are recorded in the merged PRs of #658 (#1807, #2259, #2260, #2261).
 - Earlier prose (Purpose, State, the money-domain derivations, Traceability, Trusted Base, Status, the Algorand fee argument and the Audit section) is deleted; git history keeps it.
