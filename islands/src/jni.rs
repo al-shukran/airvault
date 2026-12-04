@@ -848,8 +848,8 @@ mod tests {
     }
 }
 
-/// FS-656 P1 and FS-660: the JNI reads pass each Java array to the island unchanged, and an array that is null or cannot be read reaches
-/// the island only as the input it refuses. The harnesses build a JNI environment whose function table holds, at the jni.h slots the
+/// FS-655 to FS-661: the exports pass their values and each Java array to the island unchanged and return its answer, and an array that is
+/// null or cannot be read is refused, or reaches the island only as the input it refuses. The harnesses build a JNI environment whose function table holds, at the jni.h slots the
 /// exports use, functions that behave as the JNI specification states, and call the production code unchanged. The arrays have any length
 /// a Java array can have (up to `i32::MAX`) and any elements; each copy is checked at any index, so at every index. No exception is
 /// left pending when an export returns, so Kotlin gets the export's answer and not an exception.
@@ -952,6 +952,14 @@ mod proofs {
         }
     }
 
+    /// SetLongArrayRegion: writes `len` elements from `start`. Only arrays of [any_location] are written.
+    unsafe extern "system" fn set_long_array_region(_env: *mut c_void, array: *mut c_void, start: i32, len: i32, buffer: *const i64) {
+        let array = &*(array as *const JavaArray);
+        if let Some(start) = region_start(array, start, len) {
+            core::ptr::copy_nonoverlapping(buffer, array.longs.add(start).cast_mut(), len as usize);
+        }
+    }
+
     /// ExceptionCheck.
     unsafe extern "system" fn exception_check(_env: *mut c_void) -> u8 {
         PENDING as u8
@@ -971,6 +979,7 @@ mod proofs {
         table[GET_BYTE_ARRAY_REGION] = byte_array_region as *const c_void;
         table[GET_INT_ARRAY_REGION] = int_array_region as *const c_void;
         table[GET_LONG_ARRAY_REGION] = long_array_region as *const c_void;
+        table[SET_LONG_ARRAY_REGION] = set_long_array_region as *const c_void;
         table[EXCEPTION_CHECK] = exception_check as *const c_void;
         table[EXCEPTION_CLEAR] = exception_clear as *const c_void;
         let table_ptr = table.as_ptr();
@@ -1063,6 +1072,10 @@ mod proofs {
     static mut ARRAYS: [*const JavaArray; 5] = [null(); 5];
     static mut SCALARS: [u32; 3] = [0; 3];
     static mut ANSWER: u32 = 0;
+
+    /// As [SCALARS] and [ANSWER], for the 64-bit arguments and answers.
+    static mut LONGS: [i64; 4] = [0; 4];
+    static mut LONG_ANSWER: i64 = 0;
 
     /// Makes each array null or unreadable as `failures` says (bit 2i: array i is null, bit 2i+1: its copy raises), and assumes that at
     /// least one is.
@@ -1317,5 +1330,952 @@ mod proofs {
             )
         });
         assert_eq!(count, i32::MAX);
+    }
+
+    /// Stands in for `vault::before_password`: it checks that it receives exactly the export's arguments, and answers anything.
+    fn before_password_spy(header_verified: bool, key_file_verified: bool, failures: u32) -> u32 {
+        unsafe {
+            assert!(header_verified == (SCALARS[0] != 0) && key_file_verified == (SCALARS[1] != 0) && failures == SCALARS[2]);
+            ANSWER
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::vault::before_password, before_password_spy)]
+    fn before_password_export_passes_its_arguments_unchanged() {
+        let (header_verified, key_file_verified, failures): (u8, u8, i32) = (kani::any(), kani::any(), kani::any());
+        unsafe {
+            SCALARS = [header_verified as u32, key_file_verified as u32, failures as u32];
+            ANSWER = kani::any();
+        }
+        let answer =
+            Java_app_airvault_core_islands_Islands_beforePassword(null_mut(), null_mut(), header_verified, key_file_verified, failures);
+        assert_eq!(answer, unsafe { ANSWER } as i32);
+    }
+
+    /// Stands in for `vault::after_wrong_try`: it checks that it receives exactly the export's arguments, and answers anything.
+    fn after_wrong_try_spy(failures: u32, wipe_after: u32) -> u32 {
+        unsafe {
+            assert!(failures == SCALARS[0] && wipe_after == SCALARS[1]);
+            ANSWER
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::vault::after_wrong_try, after_wrong_try_spy)]
+    fn after_wrong_try_export_passes_its_arguments_unchanged() {
+        let (failures, wipe_after): (i32, i32) = (kani::any(), kani::any());
+        unsafe {
+            SCALARS = [failures as u32, wipe_after as u32, 0];
+            ANSWER = kani::any();
+        }
+        let answer = Java_app_airvault_core_islands_Islands_afterWrongTry(null_mut(), null_mut(), failures, wipe_after);
+        assert_eq!(answer, unsafe { ANSWER } as i32);
+    }
+
+    /// Stands in for `vault::next_failures`: it checks that it receives exactly the export's arguments, and answers anything.
+    fn next_failures_spy(previous: u32) -> u32 {
+        unsafe {
+            assert!(previous == SCALARS[0]);
+            ANSWER
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::vault::next_failures, next_failures_spy)]
+    fn next_failures_export_passes_its_arguments_unchanged() {
+        let previous: i32 = kani::any();
+        unsafe {
+            SCALARS = [previous as u32, 0, 0];
+            ANSWER = kani::any();
+        }
+        let answer = Java_app_airvault_core_islands_Islands_nextFailures(null_mut(), null_mut(), previous);
+        assert_eq!(answer, unsafe { ANSWER } as i32);
+    }
+
+    /// Stands in for `delay::delay_for`: it checks that it receives exactly the export's arguments, and answers anything.
+    fn delay_for_spy(failures: i32, learning_week: bool, configured_cap_ms: i64) -> i64 {
+        unsafe {
+            assert!(failures == SCALARS[0] as i32 && learning_week == (SCALARS[1] != 0) && configured_cap_ms == LONGS[0]);
+            LONG_ANSWER
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::delay::delay_for, delay_for_spy)]
+    fn failure_delay_for_export_passes_its_arguments_unchanged() {
+        let (failures, learning_week, configured_cap_ms): (i32, u8, i64) = (kani::any(), kani::any(), kani::any());
+        unsafe {
+            SCALARS = [failures as u32, learning_week as u32, 0];
+            LONGS = [configured_cap_ms, 0, 0, 0];
+            LONG_ANSWER = kani::any();
+        }
+        let answer =
+            Java_app_airvault_core_islands_Islands_failureDelayFor(null_mut(), null_mut(), failures, learning_week, configured_cap_ms);
+        assert_eq!(answer, unsafe { LONG_ANSWER });
+    }
+
+    /// Stands in for `delay::cap_ms`: it checks that it receives exactly the export's arguments, and answers anything.
+    fn cap_ms_spy(learning_week: bool, configured_cap_ms: i64) -> i64 {
+        unsafe {
+            assert!(learning_week == (SCALARS[0] != 0) && configured_cap_ms == LONGS[0]);
+            LONG_ANSWER
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::delay::cap_ms, cap_ms_spy)]
+    fn failure_cap_export_passes_its_arguments_unchanged() {
+        let (learning_week, configured_cap_ms): (u8, i64) = (kani::any(), kani::any());
+        unsafe {
+            SCALARS = [learning_week as u32, 0, 0];
+            LONGS = [configured_cap_ms, 0, 0, 0];
+            LONG_ANSWER = kani::any();
+        }
+        let answer = Java_app_airvault_core_islands_Islands_failureCapMs(null_mut(), null_mut(), learning_week, configured_cap_ms);
+        assert_eq!(answer, unsafe { LONG_ANSWER });
+    }
+
+    /// The input `delay::from_longs` reads from the Java `long[]` itself.
+    static mut INPUT: Option<crate::delay::Input> = None;
+
+    /// A failure-delay export that reads the packed input.
+    type DelayExport<R> = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) -> R;
+
+    /// The answer of `export` for any readable `long[]` of the packed length, with the input it must pass on in [INPUT].
+    fn delay_answer<R>(export: DelayExport<R>) -> R {
+        let array = any_java_longs();
+        kani::assume(array.length as usize == crate::delay::INPUT_LEN);
+        unsafe {
+            INPUT = crate::delay::from_longs(core::slice::from_raw_parts(array.longs.cast(), crate::delay::INPUT_LEN));
+            ANSWER = kani::any();
+            LONG_ANSWER = kani::any();
+        }
+        with_env(|env| unsafe { export(env, null_mut(), reference(&array, false)) })
+    }
+
+    /// The answer of `export` for any `long[]` that is null, unreadable or not of the packed length.
+    fn malformed_delay_answer<R>(export: DelayExport<R>) -> R {
+        let mut array = any_java_longs();
+        let is_null: bool = kani::any();
+        array.raises = kani::any();
+        kani::assume(is_null || array.raises || array.length as usize != crate::delay::INPUT_LEN);
+        with_env(|env| unsafe { export(env, null_mut(), reference(&array, is_null)) })
+    }
+
+    /// Stands in for `delay::wait_ms`, `delay::elapsed_ms` or `delay::remaining_ms`: it checks that it receives exactly the input of
+    /// the Java array, and answers anything.
+    fn delay_spy(input: &crate::delay::Input) -> i64 {
+        unsafe {
+            assert!(INPUT == Some(*input));
+            LONG_ANSWER
+        }
+    }
+
+    /// As [delay_spy], for `delay::reboot_latch`.
+    fn reboot_latch_spy(input: &crate::delay::Input) -> bool {
+        unsafe {
+            assert!(INPUT == Some(*input));
+            ANSWER != 0
+        }
+    }
+
+    /// Stands in for a delay function where the export must not call it.
+    fn never_timed(_input: &crate::delay::Input) -> i64 {
+        panic!("an export with a malformed array decides nothing")
+    }
+
+    /// As [never_timed], for `delay::reboot_latch`.
+    fn never_latched(_input: &crate::delay::Input) -> bool {
+        panic!("an export with a malformed array decides nothing")
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::delay::wait_ms, delay_spy)]
+    fn failure_wait_export_passes_its_arguments_unchanged() {
+        assert_eq!(delay_answer(Java_app_airvault_core_islands_Islands_failureWaitMs), unsafe { LONG_ANSWER });
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::delay::wait_ms, never_timed)]
+    fn failure_wait_export_refuses_a_null_unreadable_or_mis_sized_array() {
+        assert_eq!(malformed_delay_answer(Java_app_airvault_core_islands_Islands_failureWaitMs), i64::MAX);
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::delay::remaining_ms, delay_spy)]
+    fn failure_remaining_export_passes_its_arguments_unchanged() {
+        assert_eq!(delay_answer(Java_app_airvault_core_islands_Islands_failureRemainingMs), unsafe { LONG_ANSWER });
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::delay::remaining_ms, never_timed)]
+    fn failure_remaining_export_refuses_a_null_unreadable_or_mis_sized_array() {
+        assert_eq!(malformed_delay_answer(Java_app_airvault_core_islands_Islands_failureRemainingMs), i64::MAX);
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::delay::elapsed_ms, delay_spy)]
+    fn failure_elapsed_export_passes_its_arguments_unchanged() {
+        assert_eq!(delay_answer(Java_app_airvault_core_islands_Islands_failureElapsedMs), unsafe { LONG_ANSWER });
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::delay::elapsed_ms, never_timed)]
+    fn failure_elapsed_export_refuses_a_null_unreadable_or_mis_sized_array() {
+        assert_eq!(malformed_delay_answer(Java_app_airvault_core_islands_Islands_failureElapsedMs), i64::MIN);
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::delay::reboot_latch, reboot_latch_spy)]
+    fn failure_reboot_latch_export_passes_its_arguments_unchanged() {
+        assert_eq!(delay_answer(Java_app_airvault_core_islands_Islands_failureRebootLatch), (unsafe { ANSWER } != 0) as u8);
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::delay::reboot_latch, never_latched)]
+    fn failure_reboot_latch_export_refuses_a_null_unreadable_or_mis_sized_array() {
+        assert_eq!(malformed_delay_answer(Java_app_airvault_core_islands_Islands_failureRebootLatch), 1);
+    }
+
+    /// Stands in for `approval::verdict`: it checks that it receives exactly the export's arguments, and answers anything.
+    fn verdict_spy(approved: &[u8], requested: &[u8]) -> u32 {
+        unsafe {
+            assert!(holds_bytes(approved, ARRAYS[0]) && holds_bytes(requested, ARRAYS[1]));
+            ANSWER
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::approval::verdict, verdict_spy)]
+    fn approval_export_passes_its_arguments_unchanged() {
+        let (approved, requested) = (any_java_bytes(), any_java_bytes());
+        unsafe {
+            ARRAYS = [addr_of!(approved), addr_of!(requested), null(), null(), null()];
+            ANSWER = kani::any();
+        }
+        let answer = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_approvalVerdict(
+                env,
+                null_mut(),
+                reference(&approved, false),
+                reference(&requested, false),
+            )
+        });
+        assert_eq!(answer, unsafe { ANSWER } as i32);
+    }
+
+    /// Stands in for `approval::verdict` where the export must not call it.
+    fn never_verdict(_approved: &[u8], _requested: &[u8]) -> u32 {
+        panic!("an export with an unreadable array decides nothing")
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::approval::verdict, never_verdict)]
+    fn approval_export_refuses_a_null_or_unreadable_array() {
+        let mut arrays = [any_java_bytes(), any_java_bytes()];
+        let nulls = fail_some(&mut arrays, kani::any());
+        let answer = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_approvalVerdict(
+                env,
+                null_mut(),
+                reference(&arrays[0], nulls[0]),
+                reference(&arrays[1], nulls[1]),
+            )
+        });
+        assert_eq!(answer, crate::approval::NOT_APPROVED_REQUEST as i32);
+    }
+
+    /// As [holds_bytes], for a Java `byte[]` that may be null: None exactly for null.
+    unsafe fn holds_optional_bytes(copied: Option<&[u8]>, array: *const JavaArray) -> bool {
+        match copied {
+            None => array.is_null(),
+            Some(copied) => !array.is_null() && holds_bytes(copied, array),
+        }
+    }
+
+    /// Stands in for `transport::accept_key_request`: it checks that it receives exactly the export's arguments, and answers anything.
+    fn accept_key_request_spy(wallet_matches: bool, account: i64, keys: &[u8], named: Option<&[u8]>) -> u32 {
+        unsafe {
+            assert!(wallet_matches == (SCALARS[0] != 0) && account == LONGS[0]);
+            assert!(holds_bytes(keys, ARRAYS[0]) && holds_optional_bytes(named, ARRAYS[1]));
+            ANSWER
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::transport::accept_key_request, accept_key_request_spy)]
+    fn accept_key_request_export_passes_its_arguments_unchanged() {
+        let (keys, named) = (any_java_bytes(), any_java_bytes());
+        let (wallet_matches, account, no_name): (u8, i64, bool) = (kani::any(), kani::any(), kani::any());
+        unsafe {
+            ARRAYS = [addr_of!(keys), if no_name { null() } else { addr_of!(named) }, null(), null(), null()];
+            SCALARS = [wallet_matches as u32, 0, 0];
+            LONGS = [account, 0, 0, 0];
+            ANSWER = kani::any();
+        }
+        let answer = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_acceptKeyRequest(
+                env,
+                null_mut(),
+                wallet_matches,
+                account,
+                reference(&keys, false),
+                reference(&named, no_name),
+            )
+        });
+        assert_eq!(answer, unsafe { ANSWER } as i32);
+    }
+
+    /// Stands in for `transport::accept_key_request` where the export must not call it.
+    fn never_accept_key_request(_wallet_matches: bool, _account: i64, _keys: &[u8], _named: Option<&[u8]>) -> u32 {
+        panic!("an export with an unreadable array decides nothing")
+    }
+
+    /// The reasons of a request that names no known account and no matching address, with the wallet reason kept.
+    fn unreadable_request(wallet_matches: u8) -> i32 {
+        use crate::transport::{ADDRESS_MISMATCH, DIFFERENT_WALLET, UNKNOWN_ACCOUNT};
+        let wallet = if wallet_matches == 0 { DIFFERENT_WALLET } else { 0 };
+        (wallet | UNKNOWN_ACCOUNT | ADDRESS_MISMATCH) as i32
+    }
+
+    /// A null `named` names no address, so it is refused only when it cannot be read.
+    #[kani::proof]
+    #[kani::stub(crate::transport::accept_key_request, never_accept_key_request)]
+    fn accept_key_request_export_refuses_a_null_or_unreadable_array() {
+        let (mut keys, mut named) = (any_java_bytes(), any_java_bytes());
+        let (wallet_matches, no_keys, no_name): (u8, bool, bool) = (kani::any(), kani::any(), kani::any());
+        keys.raises = kani::any();
+        named.raises = kani::any();
+        kani::assume(no_keys || keys.raises || (!no_name && named.raises));
+        let answer = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_acceptKeyRequest(
+                env,
+                null_mut(),
+                wallet_matches,
+                kani::any(),
+                reference(&keys, no_keys),
+                reference(&named, no_name),
+            )
+        });
+        assert_eq!(answer, unreadable_request(wallet_matches));
+    }
+
+    /// Stands in for `transport::accept_address_request`: it checks that it receives exactly the export's arguments, and answers anything.
+    fn accept_address_request_spy(
+        wallet_matches: bool,
+        account: i64,
+        account_count: i64,
+        address: Option<&[u8]>,
+        named: Option<&[u8]>,
+    ) -> u32 {
+        unsafe {
+            assert!(wallet_matches == (SCALARS[0] != 0) && account == LONGS[0] && account_count == LONGS[1]);
+            assert!(holds_optional_bytes(address, ARRAYS[0]) && holds_optional_bytes(named, ARRAYS[1]));
+            ANSWER
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::transport::accept_address_request, accept_address_request_spy)]
+    fn accept_address_request_export_passes_its_arguments_unchanged() {
+        let (address, named) = (any_java_bytes(), any_java_bytes());
+        let (wallet_matches, account, account_count): (u8, i64, i64) = (kani::any(), kani::any(), kani::any());
+        let (no_address, no_name): (bool, bool) = (kani::any(), kani::any());
+        unsafe {
+            ARRAYS = [
+                if no_address { null() } else { addr_of!(address) },
+                if no_name { null() } else { addr_of!(named) },
+                null(),
+                null(),
+                null(),
+            ];
+            SCALARS = [wallet_matches as u32, 0, 0];
+            LONGS = [account, account_count, 0, 0];
+            ANSWER = kani::any();
+        }
+        let answer = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_acceptAddressRequest(
+                env,
+                null_mut(),
+                wallet_matches,
+                account,
+                account_count,
+                reference(&address, no_address),
+                reference(&named, no_name),
+            )
+        });
+        assert_eq!(answer, unsafe { ANSWER } as i32);
+    }
+
+    /// Stands in for `transport::accept_address_request` where the export must not call it.
+    fn never_accept_address_request(
+        _wallet_matches: bool,
+        _account: i64,
+        _account_count: i64,
+        _address: Option<&[u8]>,
+        _named: Option<&[u8]>,
+    ) -> u32 {
+        panic!("an export with an unreadable array decides nothing")
+    }
+
+    /// Both arrays may be null, so an array is refused only when it cannot be read.
+    #[kani::proof]
+    #[kani::stub(crate::transport::accept_address_request, never_accept_address_request)]
+    fn accept_address_request_export_refuses_an_unreadable_array() {
+        let (mut address, mut named) = (any_java_bytes(), any_java_bytes());
+        let (wallet_matches, no_address, no_name): (u8, bool, bool) = (kani::any(), kani::any(), kani::any());
+        address.raises = kani::any();
+        named.raises = kani::any();
+        kani::assume((!no_address && address.raises) || (!no_name && named.raises));
+        let answer = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_acceptAddressRequest(
+                env,
+                null_mut(),
+                wallet_matches,
+                kani::any(),
+                kani::any(),
+                reference(&address, no_address),
+                reference(&named, no_name),
+            )
+        });
+        assert_eq!(answer, unreadable_request(wallet_matches));
+    }
+
+    /// Stands in for `transport::accept_path_request`: it checks that it receives exactly the export's arguments, and answers anything.
+    fn accept_path_request_spy(fingerprint: u32, accounts: &[u32], claims: &[u32]) -> u32 {
+        unsafe {
+            assert!(holds_ints(accounts, ARRAYS[0]) && holds_ints(claims, ARRAYS[1]) && fingerprint == SCALARS[0]);
+            ANSWER
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::transport::accept_path_request, accept_path_request_spy)]
+    fn accept_path_request_export_passes_its_arguments_unchanged() {
+        let (accounts, claims) = (any_java_ints(), any_java_ints());
+        let fingerprint: i32 = kani::any();
+        unsafe {
+            ARRAYS = [addr_of!(accounts), addr_of!(claims), null(), null(), null()];
+            SCALARS = [fingerprint as u32, 0, 0];
+            ANSWER = kani::any();
+        }
+        let answer = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_acceptPathRequest(
+                env,
+                null_mut(),
+                fingerprint,
+                reference(&accounts, false),
+                reference(&claims, false),
+            )
+        });
+        assert_eq!(answer, unsafe { ANSWER } as i32);
+    }
+
+    /// Stands in for `transport::accept_path_request` where the export must not call it.
+    fn never_accept_path_request(_fingerprint: u32, _accounts: &[u32], _claims: &[u32]) -> u32 {
+        panic!("an export with an unreadable array decides nothing")
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::transport::accept_path_request, never_accept_path_request)]
+    fn accept_path_request_export_refuses_a_null_or_unreadable_array() {
+        let mut arrays = [any_java_ints(), any_java_ints()];
+        let nulls = fail_some(&mut arrays, kani::any());
+        let answer = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_acceptPathRequest(
+                env,
+                null_mut(),
+                kani::any(),
+                reference(&arrays[0], nulls[0]),
+                reference(&arrays[1], nulls[1]),
+            )
+        });
+        assert_eq!(answer, unreadable_request(0));
+    }
+
+    /// Stands in for `scope::allows`: it checks that it receives exactly the export's arguments, and answers anything.
+    fn allows_spy(curve: u32, path: &[u32], scopes: &[u64]) -> bool {
+        unsafe {
+            assert!(holds_ints(path, ARRAYS[0]) && holds_longs(scopes, ARRAYS[1]) && curve == SCALARS[0]);
+            ANSWER != 0
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::scope::allows, allows_spy)]
+    fn key_scope_export_passes_its_arguments_unchanged() {
+        let (path, scopes) = (any_java_ints(), any_java_longs());
+        let curve: i32 = kani::any();
+        unsafe {
+            ARRAYS = [addr_of!(path), addr_of!(scopes), null(), null(), null()];
+            SCALARS = [curve as u32, 0, 0];
+            ANSWER = kani::any();
+        }
+        let answer = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_keyScopeAllows(
+                env,
+                null_mut(),
+                curve,
+                reference(&path, false),
+                reference(&scopes, false),
+            )
+        });
+        assert_eq!(answer, (unsafe { ANSWER } != 0) as u8);
+    }
+
+    /// Stands in for `scope::allows` where the export must not call it.
+    fn never_allows(_curve: u32, _path: &[u32], _scopes: &[u64]) -> bool {
+        panic!("an export with an unreadable array decides nothing")
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::scope::allows, never_allows)]
+    fn key_scope_export_refuses_a_null_or_unreadable_array() {
+        let mut arrays = [any_java_ints(), any_java_longs()];
+        let nulls = fail_some(&mut arrays, kani::any());
+        let answer = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_keyScopeAllows(
+                env,
+                null_mut(),
+                kani::any(),
+                reference(&arrays[0], nulls[0]),
+                reference(&arrays[1], nulls[1]),
+            )
+        });
+        assert_eq!(answer, 0);
+    }
+
+    /// The verdict the stubbed registry check gives.
+    static mut VERDICT: crate::registry::Verdict = crate::registry::Verdict { rule: 0, at: [0; 4] };
+
+    /// Stands in for `registry::check_manifest` or `registry::check_shared`: it checks that it receives exactly the Java array, and
+    /// answers any verdict.
+    fn registry_spy(words: &[u64]) -> crate::registry::Verdict {
+        unsafe {
+            assert!(holds_longs(words, ARRAYS[0]));
+            VERDICT
+        }
+    }
+
+    /// Stands in for a registry check where the export must not call it.
+    fn never_checked(_words: &[u64]) -> crate::registry::Verdict {
+        panic!("an export with an unreadable array decides nothing")
+    }
+
+    /// A registry export: the words, and the `long[4]` that receives the location.
+    type RegistryExport = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void) -> i32;
+
+    /// `export` passes any readable `long[]` to its check, returns the rule of the verdict, and writes its location into the Java
+    /// `long[4]`, or nowhere when that is null.
+    fn registry_export_passes_the_words_and_the_verdict(export: RegistryExport) {
+        let words = any_java_longs();
+        let mut location: [i64; 4] = kani::any();
+        let before = location;
+        let at = JavaArray { length: 4, ints: null(), longs: location.as_mut_ptr(), bytes: null(), raises: false };
+        let no_location: bool = kani::any();
+        unsafe {
+            ARRAYS = [addr_of!(words), null(), null(), null(), null()];
+            VERDICT = crate::registry::Verdict { rule: kani::any(), at: kani::any() };
+        }
+        let rule = with_env(|env| unsafe { export(env, null_mut(), reference(&words, false), reference(&at, no_location)) });
+        assert_eq!(rule, unsafe { VERDICT.rule } as i32);
+        let i: usize = kani::any();
+        kani::assume(i < 4);
+        assert_eq!(location[i], if no_location { before[i] } else { unsafe { VERDICT.at[i] as i64 } });
+    }
+
+    /// `export` refuses a null or unreadable `long[]` as malformed.
+    fn registry_export_refuses_the_words(export: RegistryExport) {
+        let mut arrays = [any_java_longs()];
+        let nulls = fail_some(&mut arrays, kani::any());
+        let rule = with_env(|env| unsafe { export(env, null_mut(), reference(&arrays[0], nulls[0]), null_mut()) });
+        assert_eq!(rule, crate::registry::MALFORMED as i32);
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::registry::check_manifest, registry_spy)]
+    fn registry_manifest_export_passes_its_arguments_unchanged() {
+        registry_export_passes_the_words_and_the_verdict(Java_app_airvault_core_islands_Islands_registryManifestRule);
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::registry::check_manifest, never_checked)]
+    fn registry_manifest_export_refuses_a_null_or_unreadable_array() {
+        registry_export_refuses_the_words(Java_app_airvault_core_islands_Islands_registryManifestRule);
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::registry::check_shared, registry_spy)]
+    fn registry_shared_export_passes_its_arguments_unchanged() {
+        registry_export_passes_the_words_and_the_verdict(Java_app_airvault_core_islands_Islands_registrySharedRule);
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::registry::check_shared, never_checked)]
+    fn registry_shared_export_refuses_a_null_or_unreadable_array() {
+        registry_export_refuses_the_words(Java_app_airvault_core_islands_Islands_registrySharedRule);
+    }
+
+    /// Stands in for `cbor::check`: it checks that it receives exactly the export's arguments, and answers any code.
+    fn cbor_check_spy(bytes: &[u8], max_depth: u32, max_items: u32, strict_key_order: bool) -> u32 {
+        unsafe {
+            assert!(holds_bytes(bytes, ARRAYS[0]));
+            assert!(max_depth == SCALARS[0] && max_items == SCALARS[1] && strict_key_order == (SCALARS[2] != 0));
+            ANSWER
+        }
+    }
+
+    /// A negative limit is refused as a bad argument.
+    #[kani::proof]
+    #[kani::stub(crate::cbor::check, cbor_check_spy)]
+    fn cbor_check_export_passes_its_arguments_unchanged() {
+        let bytes = any_java_bytes();
+        let (max_depth, max_items, strict_key_order): (i32, i32, u8) = (kani::any(), kani::any(), kani::any());
+        unsafe {
+            ARRAYS = [addr_of!(bytes), null(), null(), null(), null()];
+            SCALARS = [max_depth as u32, max_items as u32, strict_key_order as u32];
+            ANSWER = kani::any();
+        }
+        let code = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_cborCheck(
+                env,
+                null_mut(),
+                reference(&bytes, false),
+                max_depth,
+                max_items,
+                strict_key_order,
+            )
+        });
+        let expected = if max_depth < 0 || max_items < 0 { crate::cbor::BAD_ARGUMENT } else { unsafe { ANSWER } };
+        assert_eq!(code, expected as i32);
+    }
+
+    /// Stands in for `cbor::check` where the array is null or unreadable: it checks that the export passes the empty input, which
+    /// `cbor_check_refuses_the_empty_input` proves is refused, and answers any refusal.
+    fn cbor_check_of_nothing(bytes: &[u8], _max_depth: u32, _max_items: u32, _strict_key_order: bool) -> u32 {
+        assert!(bytes.is_empty());
+        unsafe { ANSWER }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::cbor::check, cbor_check_of_nothing)]
+    fn cbor_check_export_refuses_a_null_or_unreadable_array() {
+        let mut arrays = [any_java_bytes()];
+        let nulls = fail_some(&mut arrays, kani::any());
+        let refusal: u32 = kani::any();
+        kani::assume(refusal != crate::cbor::OK);
+        unsafe { ANSWER = refusal };
+        let code = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_cborCheck(
+                env,
+                null_mut(),
+                reference(&arrays[0], nulls[0]),
+                kani::any(),
+                kani::any(),
+                kani::any(),
+            )
+        });
+        assert_ne!(code, crate::cbor::OK as i32);
+    }
+
+    #[kani::proof]
+    #[kani::unwind(2)]
+    fn cbor_check_refuses_the_empty_input() {
+        assert_ne!(crate::cbor::check(&[], kani::any(), kani::any(), kani::any()), crate::cbor::OK);
+    }
+
+    /// Stands in for `fee::warnings`: it checks that it receives exactly the export's arguments, and answers anything.
+    fn warnings_spy(rate: i32, share: i32, fee: i64, paid: i64, vsize: i64) -> u32 {
+        unsafe {
+            assert!(rate == SCALARS[0] as i32 && share == SCALARS[1] as i32 && fee == LONGS[0] && paid == LONGS[1] && vsize == LONGS[2]);
+            ANSWER
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::fee::warnings, warnings_spy)]
+    fn btc_fee_warnings_export_passes_its_arguments_unchanged() {
+        let (rate, share, fee, paid, vsize): (i32, i32, i64, i64, i64) = (kani::any(), kani::any(), kani::any(), kani::any(), kani::any());
+        unsafe {
+            SCALARS = [rate as u32, share as u32, 0];
+            LONGS = [fee, paid, vsize, 0];
+            ANSWER = kani::any();
+        }
+        let answer = Java_app_airvault_core_islands_Islands_btcFeeWarnings(null_mut(), null_mut(), rate, share, fee, paid, vsize);
+        assert_eq!(answer, unsafe { ANSWER } as i32);
+    }
+
+    /// Stands in for `fee::fee_rate_tenths`: it checks that it receives exactly the export's arguments, and answers anything.
+    fn fee_rate_tenths_spy(fee: i64, vsize: i64) -> i64 {
+        unsafe {
+            assert!(fee == LONGS[0] && vsize == LONGS[1]);
+            LONG_ANSWER
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::fee::fee_rate_tenths, fee_rate_tenths_spy)]
+    fn fee_rate_tenths_export_passes_its_arguments_unchanged() {
+        let (fee, vsize): (i64, i64) = (kani::any(), kani::any());
+        unsafe {
+            LONGS = [fee, vsize, 0, 0];
+            LONG_ANSWER = kani::any();
+        }
+        let answer = Java_app_airvault_core_islands_Islands_feeRateTenths(null_mut(), null_mut(), fee, vsize);
+        assert_eq!(answer, unsafe { LONG_ANSWER });
+    }
+
+    /// Stands in for `fee::fee_share_tenths`: it checks that it receives exactly the export's arguments, and answers anything.
+    fn fee_share_tenths_spy(fee: i64, paid: i64) -> i64 {
+        unsafe {
+            assert!(fee == LONGS[0] && paid == LONGS[1]);
+            LONG_ANSWER
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::fee::fee_share_tenths, fee_share_tenths_spy)]
+    fn fee_share_tenths_export_passes_its_arguments_unchanged() {
+        let (fee, paid): (i64, i64) = (kani::any(), kani::any());
+        unsafe {
+            LONGS = [fee, paid, 0, 0];
+            LONG_ANSWER = kani::any();
+        }
+        let answer = Java_app_airvault_core_islands_Islands_feeShareTenths(null_mut(), null_mut(), fee, paid);
+        assert_eq!(answer, unsafe { LONG_ANSWER });
+    }
+
+    /// Stands in for `solana_fee::base_fee`: it checks that it receives exactly the export's arguments, and answers anything.
+    fn base_fee_spy(signatures: u64, lamports_per_signature: u64) -> u64 {
+        unsafe {
+            assert!(signatures == LONGS[0] as u64 && lamports_per_signature == LONGS[1] as u64);
+            LONG_ANSWER as u64
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::solana_fee::base_fee, base_fee_spy)]
+    fn solana_base_fee_export_passes_its_arguments_unchanged() {
+        let (signatures, lamports_per_signature): (i64, i64) = (kani::any(), kani::any());
+        unsafe {
+            LONGS = [signatures, lamports_per_signature, 0, 0];
+            LONG_ANSWER = kani::any();
+        }
+        let answer = Java_app_airvault_core_islands_Islands_solanaBaseFee(null_mut(), null_mut(), signatures, lamports_per_signature);
+        assert_eq!(answer, unsafe { LONG_ANSWER });
+    }
+
+    /// Stands in for `solana_fee::priority_fee`: it checks that it receives exactly the export's arguments, and answers anything.
+    fn priority_fee_spy(units: u64, micro_lamports_per_unit: u64) -> u64 {
+        unsafe {
+            assert!(units == LONGS[0] as u64 && micro_lamports_per_unit == LONGS[1] as u64);
+            LONG_ANSWER as u64
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::solana_fee::priority_fee, priority_fee_spy)]
+    fn solana_priority_fee_export_passes_its_arguments_unchanged() {
+        let (units, micro_lamports_per_unit): (i64, i64) = (kani::any(), kani::any());
+        unsafe {
+            LONGS = [units, micro_lamports_per_unit, 0, 0];
+            LONG_ANSWER = kani::any();
+        }
+        let answer = Java_app_airvault_core_islands_Islands_solanaPriorityFee(null_mut(), null_mut(), units, micro_lamports_per_unit);
+        assert_eq!(answer, unsafe { LONG_ANSWER });
+    }
+
+    /// Stands in for `solana_fee::max_fee`: it checks that it receives exactly the export's arguments, and answers anything.
+    fn max_fee_spy(signatures: u64, lamports_per_signature: u64, units: u64, micro_lamports_per_unit: u64) -> u64 {
+        unsafe {
+            assert!(signatures == LONGS[0] as u64 && lamports_per_signature == LONGS[1] as u64);
+            assert!(units == LONGS[2] as u64 && micro_lamports_per_unit == LONGS[3] as u64);
+            LONG_ANSWER as u64
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::solana_fee::max_fee, max_fee_spy)]
+    fn solana_max_fee_export_passes_its_arguments_unchanged() {
+        let (signatures, lamports_per_signature): (i64, i64) = (kani::any(), kani::any());
+        let (units, micro_lamports_per_unit): (i64, i64) = (kani::any(), kani::any());
+        unsafe {
+            LONGS = [signatures, lamports_per_signature, units, micro_lamports_per_unit];
+            LONG_ANSWER = kani::any();
+        }
+        let answer = Java_app_airvault_core_islands_Islands_solanaMaxFee(
+            null_mut(),
+            null_mut(),
+            signatures,
+            lamports_per_signature,
+            units,
+            micro_lamports_per_unit,
+        );
+        assert_eq!(answer, unsafe { LONG_ANSWER });
+    }
+
+    /// Stands in for `solana_offchain::offchain_signers`: it checks that it receives exactly the export's arguments, and answers anything.
+    fn offchain_signers_spy(account: &[u8], signers: &[u8]) -> u32 {
+        unsafe {
+            assert!(holds_bytes(account, ARRAYS[0]) && holds_bytes(signers, ARRAYS[1]));
+            ANSWER
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::solana_offchain::offchain_signers, offchain_signers_spy)]
+    fn solana_offchain_signers_export_passes_its_arguments_unchanged() {
+        let (account, signers) = (any_java_bytes(), any_java_bytes());
+        unsafe {
+            ARRAYS = [addr_of!(account), addr_of!(signers), null(), null(), null()];
+            ANSWER = kani::any();
+        }
+        let answer = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_solanaOffchainSigners(
+                env,
+                null_mut(),
+                reference(&account, false),
+                reference(&signers, false),
+            )
+        });
+        assert_eq!(answer, unsafe { ANSWER } as i32);
+    }
+
+    /// Stands in for `solana_offchain::offchain_signers` where the export must not call it.
+    fn never_offchain_signers(_account: &[u8], _signers: &[u8]) -> u32 {
+        panic!("an export with an unreadable array decides nothing")
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::solana_offchain::offchain_signers, never_offchain_signers)]
+    fn solana_offchain_signers_export_refuses_a_null_or_unreadable_array() {
+        let mut arrays = [any_java_bytes(), any_java_bytes()];
+        let nulls = fail_some(&mut arrays, kani::any());
+        let answer = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_solanaOffchainSigners(
+                env,
+                null_mut(),
+                reference(&arrays[0], nulls[0]),
+                reference(&arrays[1], nulls[1]),
+            )
+        });
+        assert_eq!(answer, (crate::solana_offchain::NOT_FIRST | crate::solana_offchain::NOT_NAMED) as i32);
+    }
+
+    /// Stands in for `pairing::continues_run`: it checks that it receives exactly the export's arguments, and answers either way.
+    fn continues_run_spy(head: &[u64; 9], run_len: u64, next: &[u64; 9]) -> bool {
+        unsafe {
+            assert!(holds_longs(head, ARRAYS[0]) && run_len == LONGS[0] as u64 && holds_longs(next, ARRAYS[1]));
+            ANSWER != 0
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::pairing::continues_run, continues_run_spy)]
+    fn continues_run_export_passes_its_arguments_unchanged() {
+        let (head, next) = (any_java_longs(), any_java_longs());
+        kani::assume(head.length == 9 && next.length == 9);
+        let run_len: i64 = kani::any();
+        unsafe {
+            ARRAYS = [addr_of!(head), addr_of!(next), null(), null(), null()];
+            LONGS = [run_len, 0, 0, 0];
+            ANSWER = kani::any();
+        }
+        let answer = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_continuesRun(env, null_mut(), reference(&head, false), run_len, reference(&next, false))
+        });
+        assert_eq!(answer, (unsafe { ANSWER } != 0) as u8);
+    }
+
+    /// Stands in for `pairing::continues_run` where the export must not call it.
+    fn never_continues_run(_head: &[u64; 9], _run_len: u64, _next: &[u64; 9]) -> bool {
+        panic!("an export with a malformed array decides nothing")
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::pairing::continues_run, never_continues_run)]
+    fn continues_run_export_refuses_a_null_unreadable_or_mis_sized_array() {
+        let (mut head, mut next) = (any_java_longs(), any_java_longs());
+        let (no_head, no_next): (bool, bool) = (kani::any(), kani::any());
+        head.raises = kani::any();
+        next.raises = kani::any();
+        kani::assume(no_head || no_next || head.raises || next.raises || head.length != 9 || next.length != 9);
+        let answer = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_continuesRun(
+                env,
+                null_mut(),
+                reference(&head, no_head),
+                kani::any(),
+                reference(&next, no_next),
+            )
+        });
+        assert_eq!(answer, 0);
+    }
+
+    /// Stands in for `pairing::run_fits`: it checks that it receives exactly the export's arguments, and answers anything.
+    fn run_fits_spy(first: u64, count: u64) -> bool {
+        unsafe {
+            assert!(first == LONGS[0] as u64 && count == LONGS[1] as u64);
+            ANSWER != 0
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::pairing::run_fits, run_fits_spy)]
+    fn run_fits_export_passes_its_arguments_unchanged() {
+        let (first, count): (i64, i64) = (kani::any(), kani::any());
+        unsafe {
+            LONGS = [first, count, 0, 0];
+            ANSWER = kani::any();
+        }
+        let answer = Java_app_airvault_core_islands_Islands_runFits(null_mut(), null_mut(), first, count);
+        assert_eq!(answer, (unsafe { ANSWER } != 0) as u8);
+    }
+
+    /// Stands in for `pairing::is_canonical_uuid`: it checks that it receives exactly the export's arguments, and answers anything.
+    fn is_canonical_uuid_spy(text: &[u8]) -> bool {
+        unsafe {
+            assert!(holds_bytes(text, ARRAYS[0]));
+            ANSWER != 0
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::pairing::is_canonical_uuid, is_canonical_uuid_spy)]
+    fn is_canonical_uuid_export_passes_its_arguments_unchanged() {
+        let text = any_java_bytes();
+        unsafe {
+            ARRAYS = [addr_of!(text), null(), null(), null(), null()];
+            ANSWER = kani::any();
+        }
+        let answer = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_isCanonicalUuid(
+                env,
+                null_mut(),
+                reference(&text, false),
+            )
+        });
+        assert_eq!(answer, (unsafe { ANSWER } != 0) as u8);
+    }
+
+    /// Stands in for `pairing::is_canonical_uuid` where the export must not call it.
+    fn never_is_canonical_uuid(_text: &[u8]) -> bool {
+        panic!("an export with an unreadable array decides nothing")
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::pairing::is_canonical_uuid, never_is_canonical_uuid)]
+    fn is_canonical_uuid_export_refuses_a_null_or_unreadable_array() {
+        let mut arrays = [any_java_bytes()];
+        let nulls = fail_some(&mut arrays, kani::any());
+        let answer = with_env(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_isCanonicalUuid(
+                env,
+                null_mut(),
+                reference(&arrays[0], nulls[0]),
+            )
+        });
+        assert_eq!(answer, 0);
     }
 }
