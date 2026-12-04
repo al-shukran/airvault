@@ -11,12 +11,12 @@ dependencies. What a proof means here, and the specifications, are in
 | `lean/AbiText.lean` | The text of one call-data word (FS-656 L6) reads back to the signed word. |
 | `lean/AddressText.lean` | The full address text of a review row (FS-660 property 2): the grouped text shows every character of the address once and in order, and two addresses never show the same text. |
 | `lean/Amounts.lean` | The amount text of a review row (FS-656 P2) reads back to the amount. |
-| `lean/BulkerSteps.lean` | The step the Compound V3 bulker describer chooses for each action (FS-660). |
+| `lean/BulkerSteps.lean` | The steps the Compound V3 bulker describer makes of a call: one per action, or the first unread one, and the check of each action it cannot read (FS-660 properties 1 and 2). |
 | `lean/BulkerText.lean` | The market symbol and the action label of a Compound V3 bulker line (FS-660 property 2): two markets on one network never show the same symbol, and two action words never show the same label. |
 | `lean/Ceilings.lean` | The Lean 4 proof that `ceil_div` (`fee.rs`) and `lamports_rounded_up` (`solana_fee.rs`) are the exact ceilings and never wrap, for every input; the fee proofs replace them by that specification (FS-658). |
 | `lean/ChoiceText.lean` | The text of a choice or an empty display (FS-660 property 2): two words that show the same text are one word, and every choice the shipped code builds has distinct texts. |
 | `lean/Coverage.lean` | The field coverage count of a review, one number per field (FS-656 P1). |
-| `lean/CowSteps.lean` | The step the CoW Protocol describer chooses for a pre-signature (FS-660). |
+| `lean/CowSteps.lean` | The selector and the address the CoW Protocol describer checks a call with (FS-660). |
 | `lean/DateText.lean` | The date text of a typed-data review row and of a #660 step (FS-656 P2). |
 | `lean/Hex.lean` | The hex text of a review row (FS-656 P2). |
 | `lean/IslandAnswers.lean` | The Kotlin mapping of the step and router answers (FS-660). |
@@ -25,12 +25,12 @@ dependencies. What a proof means here, and the specifications, are in
 | `lean/LineShown.lean` | A line counts as shown only the values whose text it holds, and leaves a value unshown as a `Default` only where it holds (FS-660 property 2). |
 | `lean/LockTime.lean` | The locktime text of a Bitcoin review row (FS-656 P2). |
 | `lean/Pin.lean` | The source pins (#2328): each Lean proof's transcription still occurs in the shipped source. |
-| `lean/ProtocolSteps.lean` | The effect the protocol describer chooses for each approved call (FS-660 property 2). |
+| `lean/ProtocolSteps.lean` | The steps of a Lido withdrawal request: one per amount (FS-660 property 1). |
 | `lean/QuotedText.lean` | The typed-data string text (FS-656 T9) reads back to the signed string. |
 | `lean/RouterPortion.lean` | What a router portion pays at full width (FS-660, #2459): `portion_of` returns exactly the known amount times the part over 10^18, which is at most the known amount, and no step wraps. |
 | `lean/RowText.lean` | The Solana row text of a lookup-table account, a removed authority and instruction data (FS-656 P2). |
 | `lean/ScriptText.lean` | The Bitcoin script text (FS-656 L1) reads back to the signed script. |
-| `lean/SwapRouterSteps.lean` | The effect the SwapRouter02 describer chooses for each call (FS-660). |
+| `lean/SwapRouterSteps.lean` | The steps of a SwapRouter02 multicall, one per call (FS-660 property 1), and the coin sent with a router call, kept once (property 3). |
 | `lean/Tables.lean` | The fixed texts of the review name the value they show (FS-656 P2). |
 | `lean/TokenText.lean` | The name of an account, the name of a token and the words of a Uniswap v3 path tell their values apart (FS-660 property 2). |
 | `lean/UniversalRouterSteps.lean` | The steps the Universal Router describer makes of a call: one per command and per Permit2 detail, also with the allow-revert note (FS-660 property 1). |
