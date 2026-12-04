@@ -9,6 +9,7 @@
 #   check-unlock-stretch.sh      the unlock path of Vault.kt stretches a password only through unlockSoftKey, and only unlockWithVaultKey builds the key-only gate (FS-655)
 #   check-key-access-callers.sh  a shipped file calls withPrivateKey, builds an unscoped KeyAccess or signs with a chain primitive without being listed (FS-657)
 #   check-chains-dependencies.sh a chain module depends on an unlisted module or library, reaches shared, app or lumio, or puts testFixtures on main (FS-657)
+#   check-fs-claims.sh           an FS document breaks a rule of the claims format, its evidence names or its README row (rules 1 to 8, #660)
 #   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the always-run pr-ok (#1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493)
 #   close-refresh-pr.sh          the refresh pull request is closed and the comment posted once (#1396, #1443)
@@ -1617,6 +1618,184 @@ expect_pass "a commented-out log line" "$logids" "$work/tree"
 log_tree lumio/src/debug/java/app/lumio/Probe.kt 'Log.w("P", "${walletId}")'
 expect_pass "a src/debug source set" "$logids" "$work/tree"
 expect_pass "the repository sources" "$logids"
+
+# --- check-fs-claims.sh (#660, plan 3.7): each case changes one file of a fresh tree that holds the seven legacy FS documents,
+# one converted document (fs-990) and the evidence its claims name. Each rule 1 to 8 has a case that fails with its own message.
+claims=$root/scripts/ci/check-fs-claims.sh
+legacy_docs=(fs-655-vault-fail-closed-wipe.md fs-656-shown-equals-signed.md fs-657-key-scope-boundaries.md
+    fs-658-fee-and-amount-arithmetic.md fs-659-canonical-encodings.md fs-660-registry-step-coverage.md fs-661-pairing-and-transport.md)
+claims_legacy_row='LEGACY: not yet in the claims format. Its status words do not follow the evidence ladder.'
+claims_tree() {
+    # claims_tree: a tree that passes check-fs-claims.sh.
+    local t=$work/claims doc
+    rm -rf "$t"
+    mkdir -p "$t/docs/formal-verification" "$t/scripts/ci" "$t/islands/src" "$t/islands/lean" "$t/core/src/main/kotlin" \
+        "$t/core/src/test/kotlin" "$t/chains/x/src/test/resources"
+    printf '# Formal Verification\n\n| Issue | Specification | Status |\n| :--- | :--- | :--- |\n' >"$t/docs/formal-verification/README.md"
+    : >"$t/scripts/ci/fs-claims-legacy.txt"
+    for doc in "${legacy_docs[@]}"; do
+        printf '# A legacy document\n\nIt says what it does.\n' >"$t/docs/formal-verification/$doc"
+        printf '| #1 | [Doc](%s) | %s |\n' "$doc" "$claims_legacy_row" >>"$t/docs/formal-verification/README.md"
+        printf '%s 0\n' "$doc" >>"$t/scripts/ci/fs-claims-legacy.txt"
+    done
+    printf '| #990 | [FS-990](fs-990-fixture.md) | %s |\n' \
+        'P1 EXECUTED; P2 ASSUMED. Open lines: 3. Accepted lines: 1. Outside facts: 2.' >>"$t/docs/formal-verification/README.md"
+    printf '# Accepted Gaps\n\n- fs-990-fixture.md P2.2 2026-12-01 Values are tested.\n' >"$t/docs/formal-verification/accepted-gaps.md"
+    cat >"$t/docs/formal-verification/fs-990-fixture.md" <<'MD'
+# FS-990: Fixture
+
+## Claims
+### Scope
+- P1 Every call is shown. — FULL
+- P2 No value is dropped. — PART: dates are not covered [OPEN]
+### Our Code
+- P1.1 The gate is sealed. [COMPILED: SealedGate]
+- P1.2 The sum never overflows. [PROVED: sum_never_overflows]
+- P2.1 The copy keeps every value. [PROVED: copy_keeps_values]
+- P2.2 Values are tested. [TESTED: GateTest] [accepted 2026-12-01]
+### Copies
+- C1 (P2) Copy.lean is a copy of Gate.show. [GUARDED: pinCheck] [OPEN]
+### Outside Facts
+- M1 (P1) The router 0x66a9: coin enters it by the value sent. [EXECUTED: m1-]
+- L1 (P2) web3j 6.1.0: it encodes as the standard says. [ASSUMED] [OPEN]
+## Notes
+Notes explain. They are not claims, and nothing below is evidence.
+MD
+    printf '#[cfg(kani)]\n#[kani::proof]\n#[kani::unwind(2)]\nfn sum_never_overflows() {}\n' >"$t/islands/src/lib.rs"
+    printf 'theorem copy_keeps_values : True := trivial\ntheorem other_keeps_values : True := trivial\n#eval pinCheck "Gate.kt" none "a" "b"\n' >"$t/islands/lean/Copy.lean"
+    printf 'theorem other_copy_keeps_values : True := trivial\ndef pinCheck (f : String) : Unit := ()\n#eval pinCheck "Other.kt"\n' >"$t/islands/lean/Other.lean"
+    printf 'class SealedGate private constructor()\n' >"$t/core/src/main/kotlin/Gate.kt"
+    printf 'class GateTest\n' >"$t/core/src/test/kotlin/GateTest.kt"
+    printf 'm1-value-sent\tin\tout\n' >"$t/chains/x/src/test/resources/demo-cases.tsv"
+}
+claims_edit() {
+    # claims_edit <file under the tree> <python expression of the new text from the old text, named t>
+    python3 -I -c 'import sys; p = sys.argv[1]; t = open(p).read(); n = eval(sys.argv[2]); assert n != t, "no change"; open(p, "w").write(n)' \
+        "$work/claims/$1" "$2"
+}
+expect_claims_error() {
+    # expect_claims_error <name> <fixed text the error names> [option...]: check-fs-claims.sh rejects the tree with that message.
+    local name=$1 text=$2 output
+    shift 2
+    if output=$("$claims" "$@" "$work/claims" 2>&1); then
+        fail "$name was accepted"
+    elif ! grep -qF -- "$text" <<<"$(grep 'error:' <<<"$output")"; then
+        fail "$name was rejected without the message '$text': $output"
+    fi
+}
+fv=docs/formal-verification
+claims_tree
+expect_pass "a tree that follows the claims rules" "$claims" "$work/claims"
+# Rule 1: every document is converted or legacy; a converted one leaves the list; a name never joins it.
+claims_tree
+printf '# A new document\n' >"$work/claims/$fv/fs-991-new.md"
+expect_claims_error "a new FS document that is not converted" "fs-991-new.md: is neither converted (no '## Claims') nor on the legacy list; a new FS document is born converted (rule 1)"
+claims_tree
+cp "$work/claims/$fv/fs-990-fixture.md" "$work/claims/$fv/fs-655-vault-fail-closed-wipe.md"
+expect_claims_error "a converted document still on the legacy list" "fs-655-vault-fail-closed-wipe.md: is converted (it has '## Claims') and still on the legacy list"
+claims_tree
+printf 'fs-990-fixture.md 0\n' >>"$work/claims/scripts/ci/fs-claims-legacy.txt"
+expect_claims_error "a name that joins fs-claims-legacy.txt" "fs-990-fixture.md is not on the legacy list of check-fs-claims.sh; a name never joins it (rule 1)"
+# Rule 2: the shape of the claims list.
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("### Copies\n", "### Copies\nSome prose.\n")'
+expect_claims_error "prose between Claims and Notes" "a line is neither one of the four headings nor a claim line (rule 2)"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("- P1.2 ", "- P1.1 ")'
+expect_claims_error "a repeated ID" "the ID P1.1 repeats (first at line 8) (rule 2)"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("The gate is sealed.", "The gate is sealed" + " and sealed" * 18 + ".")'
+expect_claims_error "a sentence over 200 characters" "more than 200 (rule 2)"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[COMPILED: SealedGate]", "")'
+expect_claims_error "a claim with no word" "the line has no word of the ladder (rule 2)"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[COMPILED: SealedGate]", "[COMPILED: SealedGate] [PROVED: sum_never_overflows]")'
+expect_claims_error "a claim with two words" "the line has two words"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[COMPILED: SealedGate]", "[VERIFIED: SealedGate]")'
+expect_claims_error "a word outside the ladder" "[VERIFIED: SealedGate] is not a word of the ladder"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[TESTED: GateTest]", "[ASSUMED]")'
+expect_claims_error "ASSUMED under Our Code" "ASSUMED is not allowed under '### Our Code'"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[GUARDED: pinCheck] [OPEN]", "[ASSUMED] [OPEN]")'
+expect_claims_error "ASSUMED on a copy line" "ASSUMED is not allowed under '### Copies'"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[COMPILED: SealedGate]", "[EXECUTED: m1-]")'
+expect_claims_error "EXECUTED under Our Code" "EXECUTED is not allowed under '### Our Code'"
+# Rule 3: every name exists.
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[PROVED: sum_never_overflows]", "[PROVED: sum_never_wraps]")'
+expect_claims_error "a PROVED name that is no harness and no theorem" "PROVED names sum_never_wraps, which is neither a #[kani::proof] function in islands/src/ nor a theorem in islands/lean/ (rule 3)"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[COMPILED: SealedGate]", "[COMPILED: SealedDoor]")'
+expect_claims_error "a COMPILED name found nowhere" "COMPILED names SealedDoor, which is not a whole word in the source, test or scripts/ci trees (rule 3)"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: m2-]")'
+expect_claims_error "an EXECUTED case that no cases file holds" "EXECUTED names m2-, which is not a file, a test or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: GateTest, chains/x/src/test/resources/demo-cases.tsv, m1-value]")'
+expect_pass "EXECUTED names that are a declared test, a file and a whole part of a case name" "$claims" "$work/claims"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: SealedGate]")'
+expect_claims_error "an EXECUTED name declared outside the test trees" "EXECUTED names SealedGate, which is not a file, a test or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
+claims_tree
+printf '// AgreementTest runs both.\nval note = "class AgreementTest"\n' >>"$work/claims/core/src/test/kotlin/GateTest.kt"
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: AgreementTest]")'
+expect_claims_error "an EXECUTED name that only a comment and a string hold" "EXECUTED names AgreementTest, which is not a file, a test or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: m1-val]")'
+expect_claims_error "an EXECUTED name that stops inside a part of a case name" "EXECUTED names m1-val, which is not a file, a test or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: /etc/hosts]")'
+expect_claims_error "an EXECUTED file outside the repository" "EXECUTED names /etc/hosts, which is not a file, a test or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
+# Rule 4: a PROVED theorem of a pinned Lean file needs a copy line for that file.
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[PROVED: copy_keeps_values]", "[PROVED: other_copy_keeps_values]")'
+expect_claims_error "a pinned Lean file with no copy line" "PROVED names other_copy_keeps_values of Other.lean, which calls pinCheck, and fs-990-fixture.md has no copy line for Other.lean (rule 4)"
+# Rule 5: open or accepted, and accepted only with its line in accepted-gaps.md.
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[accepted 2026-12-01]", "[accepted 2026-12-02]")'
+expect_claims_error "an acceptance accepted-gaps.md does not hold" "P2.2 is [accepted 2026-12-02] and docs/formal-verification/accepted-gaps.md has no line '- fs-990-fixture.md P2.2 2026-12-02"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[ASSUMED] [OPEN]", "[ASSUMED]")'
+expect_claims_error "an ASSUMED line with no tag" "L1 is not done and has neither [OPEN] nor [accepted DATE] (rule 5)"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("dates are not covered [OPEN]", "dates are not covered")'
+expect_claims_error "a PART scope line with no tag" "P2 is not done and has neither [OPEN] nor [accepted DATE] (rule 5)"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[COMPILED: SealedGate]", "[COMPILED: SealedGate] [OPEN]")'
+expect_claims_error "a done line marked open" "P1.1 is done (COMPILED) and carries [OPEN] (rule 5)"
+# Rule 6: the README row of a converted document is the text the script makes; --write restores it.
+claims_tree
+claims_edit "$fv/README.md" 't.replace("P1 EXECUTED; P2 ASSUMED.", "P1 PROVED; P2 PROVED.")'
+expect_claims_error "a converted README row written by hand" "the status of fs-990-fixture.md is not the text made from its claims list (run check-fs-claims.sh --write): 'P1 EXECUTED; P2 ASSUMED. Open lines: 3. Accepted lines: 1. Outside facts: 2.' (rule 6)"
+"$claims" --write "$work/claims" >/dev/null 2>&1 || fail "check-fs-claims.sh --write did not restore the README rows"
+expect_pass "the README rows after --write" "$claims" "$work/claims"
+# Rule 7: the README row of a legacy document is the fixed LEGACY text.
+claims_tree
+claims_edit "$fv/README.md" 't.replace("| [Doc](fs-659-canonical-encodings.md) | LEGACY: not yet in the claims format.", "| [Doc](fs-659-canonical-encodings.md) | Proved for every input.")'
+expect_claims_error "a legacy README row written by hand" "the status of legacy fs-659-canonical-encodings.md is not exactly '$claims_legacy_row' (rule 7)"
+# Rule 8: a legacy document cannot gain a line with a universal word, and a lower count must be written down.
+claims_tree
+printf 'The check never fails open.\n' >>"$work/claims/$fv/fs-657-key-scope-boundaries.md"
+expect_claims_error "a legacy document that gains a universal line" "fs-657-key-scope-boundaries.md: has 1 lines with a universal word (never, always, every, no, only), more than the 0 in scripts/ci/fs-claims-legacy.txt; a legacy document cannot gain one (rule 8)"
+claims_tree
+printf 'The check runs `every` time and on `no` input.\n' >>"$work/claims/$fv/fs-657-key-scope-boundaries.md"
+expect_pass "universal words inside code spans" "$claims" "$work/claims"
+claims_tree
+claims_edit scripts/ci/fs-claims-legacy.txt 't.replace("fs-661-pairing-and-transport.md 0", "fs-661-pairing-and-transport.md 2")'
+expect_claims_error "a legacy count that is higher than the document" "fs-661-pairing-and-transport.md: has 0 lines with a universal word, fewer than the 2 in scripts/ci/fs-claims-legacy.txt; lower its number to 0 (rule 8)"
+# --closable: only a converted document with no [OPEN] line.
+claims_tree
+expect_claims_error "--closable on a document with open lines" "fs-990-fixture.md:6: P2 is [OPEN]" --closable fs-990-fixture.md
+expect_claims_error "--closable on a legacy document" "fs-655-vault-fail-closed-wipe.md is not converted to the claims format" --closable fs-655-vault-fail-closed-wipe.md
+claims_edit "$fv/fs-990-fixture.md" 't.replace(" [OPEN]", " [accepted 2026-12-01]")'
+printf -- '- fs-990-fixture.md %s 2026-12-01 Accepted.\n' P2 C1 L1 >>"$work/claims/$fv/accepted-gaps.md"
+"$claims" --write "$work/claims" >/dev/null 2>&1 || fail "check-fs-claims.sh --write failed on a document with every gap accepted"
+expect_pass "--closable on a document with every gap accepted" "$claims" --closable fs-990-fixture.md "$work/claims"
+expect_pass "the repository FS documents" "$claims"
 
 if [ "$failed" -ne 0 ]; then
     exit 1
