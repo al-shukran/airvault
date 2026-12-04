@@ -13,7 +13,7 @@ import kotlinx.coroutines.withContext
 // :vault-gate, which checks the App Password itself before it wipes.
 
 /**
- * The app's [ShredPorts] for Delete Wallet. The App Password goes through [checkAppPassword], and the erase crypto-shreds
+ * The app's [ShredPorts] for Delete Wallet. The App Password goes through [PasswordAccepted.check], and the erase crypto-shreds
  * one wallet through the open session. The other wallets are not touched.
  */
 internal class DeleteWalletPorts(
@@ -21,10 +21,10 @@ internal class DeleteWalletPorts(
     private val walletId: String,
 ) : ShredPorts {
 
-    override suspend fun checkPassword(password: CharArray): PasswordCheck = checkAppPassword(gate, password)
+    override suspend fun checkPassword(password: CharArray): ShredCheck = PasswordAccepted.check(gate, password)
 
     /** NonCancellable, so leaving the screen cannot stop the shred half way. */
-    override suspend fun erase(): ShredOutcome = withContext(Dispatchers.IO + NonCancellable) {
+    override suspend fun erase(accepted: PasswordAccepted): ShredOutcome = withContext(Dispatchers.IO + NonCancellable) {
         val session = gate.openSession() ?: return@withContext ShredOutcome.LOCKED
         try {
             WalletStore(session).delete(walletId)
@@ -47,14 +47,14 @@ internal class DeleteWalletPorts(
 }
 
 /**
- * The app's [ShredPorts] for Remove Duress Password. The App Password goes through [checkAppPassword]. The erase removes the
+ * The app's [ShredPorts] for Remove Duress Password. The App Password goes through [PasswordAccepted.check]. The erase removes the
  * Duress Password, through the open session. NonCancellable, so a removal that has started runs to its end.
  */
 internal class RemoveDuressPorts(private val gate: VaultGate) : ShredPorts {
 
-    override suspend fun checkPassword(password: CharArray): PasswordCheck = checkAppPassword(gate, password)
+    override suspend fun checkPassword(password: CharArray): ShredCheck = PasswordAccepted.check(gate, password)
 
-    override suspend fun erase(): ShredOutcome = withContext(Dispatchers.IO + NonCancellable) {
+    override suspend fun erase(accepted: PasswordAccepted): ShredOutcome = withContext(Dispatchers.IO + NonCancellable) {
         val session = gate.openSession() ?: return@withContext ShredOutcome.LOCKED
         try {
             gate.removeDuress(session)

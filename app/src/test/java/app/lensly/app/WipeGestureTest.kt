@@ -11,12 +11,18 @@ import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultException
+import app.lensly.core.vault.VaultKeys
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.camera.EntryGesture
-import app.lensly.ui.flow.PasswordCheck
+import app.lensly.ui.flow.PasswordAccepted
+import app.lensly.ui.flow.ShredCheck
+import app.lensly.ui.flow.ShredFlow
 import app.lensly.ui.flow.ShredOutcome
+import app.lensly.ui.flow.ShredStep
 import app.lensly.ui.flow.WipeVaultPorts
+import app.lensly.ui.flow.passwordAcceptedForTest
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -62,11 +68,26 @@ class WipeGestureTest {
         adopt(real)
 
         val ports = WipeVaultPorts(gate, gestures)
-        assertEquals(PasswordCheck.Accepted, ports.checkPassword(APP.toCharArray()))
-        assertEquals(ShredOutcome.ERASED, ports.erase())
+        assertEquals(ShredOutcome.ERASED, ports.erase(ports.accepted()))
 
         assertEquals(EntryGesture.DEFAULT, gestures.current)
         assertEquals(EntryGesture.DEFAULT, EntryGestureStore(prefs).load())
+        assertFalse(vault.exists())
+    }
+
+    /** The Wipe screen's flow hands the wipe the token of its own check. */
+    @Test
+    fun theWipeFlowWipesOnTheConfirmation() = runBlocking<Unit> {
+        create()
+        adopt(unlocked(APP))
+        val flow = ShredFlow(WipeVaultPorts(gate, gestures))
+
+        flow.submitPassword(APP.toCharArray())
+        assertEquals(ShredStep.Confirm(busy = false), flow.state.value)
+        assertTrue(vault.exists())
+        flow.confirm()
+
+        assertEquals(ShredStep.Ended(ShredOutcome.ERASED), flow.state.value)
         assertFalse(vault.exists())
     }
 
@@ -78,20 +99,40 @@ class WipeGestureTest {
         assertTrue(gestures.save(EntryGesture.PINCH_TRIPLE_TAP))
         val ports = WipeVaultPorts(gate, gestures)
 
-        assertEquals(ShredOutcome.UNAVAILABLE, ports.erase())
+        assertEquals(ShredOutcome.UNAVAILABLE, ports.erase(passwordAcceptedForTest()))
         assertTrue(vault.exists())
-        assertEquals(PasswordCheck.Rejected, ports.checkPassword(DURESS.toCharArray()))
-        assertEquals(ShredOutcome.UNAVAILABLE, ports.erase())
+        // A check that did not accept ends what an earlier one allowed.
+        val earlier = ports.accepted()
+        assertEquals(ShredCheck.Rejected, ports.checkPassword(DURESS.toCharArray()))
+        assertEquals(ShredOutcome.UNAVAILABLE, ports.erase(earlier))
         assertTrue(vault.exists())
         assertEquals(EntryGesture.PINCH_TRIPLE_TAP, gestures.current)
         clock.advance(FailureDelay.MAX_CAP_MS + 1)
-        assertEquals(PasswordCheck.Accepted, ports.checkPassword(APP.toCharArray()))
-        assertEquals(ShredOutcome.ERASED, ports.erase())
+        val accepted = ports.accepted()
+        assertEquals(ShredOutcome.ERASED, ports.erase(accepted))
         // One accepted check allows one wipe.
-        assertEquals(ShredOutcome.UNAVAILABLE, ports.erase())
+        assertEquals(ShredOutcome.UNAVAILABLE, ports.erase(accepted))
 
         assertFalse(vault.exists())
         assertEquals(EntryGesture.DEFAULT, gestures.current)
+    }
+
+    /** A check that cannot run gives no token, so a wrong password wipes nothing then either (FS-655 property 3). */
+    @Test
+    fun aPasswordCheckThatCannotRunErasesNothing() = runBlocking<Unit> {
+        val slotKey = FailingSlotKey(keys)
+        vault = Vault(VaultLayout(File(tmp.root, "vault")), slotKey, clock, KDF)
+        gate = testVaultGate(vault)
+        create()
+        adopt(unlocked(APP))
+        val flow = ShredFlow(WipeVaultPorts(gate, gestures))
+
+        slotKey.fails = true
+        flow.submitPassword("Zx8#Vb2!Nm5\$Qw7%Ld4".toCharArray())
+        flow.confirm()
+
+        assertEquals(ShredStep.Ended(ShredOutcome.UNAVAILABLE), flow.state.value)
+        assertTrue(vault.exists())
     }
 
     @Test
@@ -104,8 +145,7 @@ class WipeGestureTest {
         val refusingGestures = EntryGestureHolder(EntryGestureStore(RemovalRefusingPrefs(prefs)))
 
         val ports = WipeVaultPorts(gate, refusingGestures)
-        assertEquals(PasswordCheck.Accepted, ports.checkPassword(APP.toCharArray()))
-        assertEquals(ShredOutcome.UNAVAILABLE, ports.erase())
+        assertEquals(ShredOutcome.UNAVAILABLE, ports.erase(ports.accepted()))
 
         assertFalse(vault.exists())
         assertEquals(EntryGesture.PINCH_TRIPLE_TAP, refusingGestures.current)
@@ -150,6 +190,13 @@ class WipeGestureTest {
         assertEquals(EntryGesture.DEFAULT, EntryGestureStore(prefs).load())
     }
 
+    /** What the check gives for the right App Password. */
+    private suspend fun WipeVaultPorts.accepted(): PasswordAccepted {
+        val check = checkPassword(APP.toCharArray())
+        assertTrue(check is PasswordAccepted, "Expected PasswordAccepted but was $check")
+        return check
+    }
+
     private fun create() {
         assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
     }
@@ -162,6 +209,14 @@ class WipeGestureTest {
 
     private fun adopt(session: VaultSession) {
         assertTrue(gate.adopt(session, gate.unlockEpoch()))
+    }
+
+    /** Vault keys whose slot key stops answering once [fails] is set, so a password can no longer be checked. */
+    private class FailingSlotKey(private val inner: VaultKeys) : VaultKeys by inner {
+        var fails = false
+
+        override fun slotMac(message: ByteArray): ByteArray =
+            if (fails) throw VaultException("The slot key does not answer.") else inner.slotMac(message)
     }
 
     /** Preferences that refuse to commit a removal, as storage that cannot be written does. Reads and other writes pass. */

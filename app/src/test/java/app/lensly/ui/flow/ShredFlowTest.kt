@@ -9,19 +9,19 @@ private const val PASSWORD = "cobalt lantern marsh vivid tundra pepper"
 
 /** Answers each password check, and gives [outcome] for each erase. Both are counted. */
 private class FakeShredPorts(
-    private val answer: (CharArray) -> PasswordCheck = { PasswordCheck.Accepted },
+    private val answer: (CharArray) -> ShredCheck = { passwordAcceptedForTest() },
     private val outcome: ShredOutcome = ShredOutcome.ERASED,
 ) : ShredPorts {
     val checked = mutableListOf<CharArray>()
     var erases = 0
         private set
 
-    override suspend fun checkPassword(password: CharArray): PasswordCheck {
+    override suspend fun checkPassword(password: CharArray): ShredCheck {
         checked += password
         return answer(password)
     }
 
-    override suspend fun erase(): ShredOutcome {
+    override suspend fun erase(accepted: PasswordAccepted): ShredOutcome {
         erases++
         return outcome
     }
@@ -40,7 +40,7 @@ class ShredFlowTest {
 
     @Test
     fun aWrongPasswordRefusesWithNothingShownAndErasesNothing() = runBlocking<Unit> {
-        val ports = FakeShredPorts(answer = { PasswordCheck.Rejected })
+        val ports = FakeShredPorts(answer = { ShredCheck.Rejected })
         val flow = ShredFlow(ports)
 
         flow.submitPassword(PASSWORD.toCharArray())
@@ -89,7 +89,7 @@ class ShredFlowTest {
 
     @Test
     fun aPasswordCheckThatCannotRunEndsUnavailableWithoutErasing() = runBlocking<Unit> {
-        val ports = FakeShredPorts(answer = { PasswordCheck.Unavailable })
+        val ports = FakeShredPorts(answer = { ShredCheck.Unavailable })
         val flow = ShredFlow(ports)
 
         flow.submitPassword(PASSWORD.toCharArray())
