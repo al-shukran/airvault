@@ -72,7 +72,7 @@ jobs:
         id: scope
         env:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
-        run: printf '%s\n' 'README.md' 'docs/testing/guideline.md' | python3 -I scripts/ci/scope.py --files >> "$GITHUB_OUTPUT" # THROWAWAY measurement: a Markdown-only change
+        run: python3 -I scripts/ci/scope.py --base "$BASE_SHA" >> "$GITHUB_OUTPUT"
 
       # The committed gradle-wrapper.jar must be the official one. distributionSha256Sum checks only the Gradle zip, not the jar (#1941).
       - name: Gradle wrapper
@@ -123,7 +123,7 @@ jobs:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         # Fails closed: a scope script that fails, or prints anything but true or false, runs Kani (#2596).
         run: |
-          out=$(printf '%s\n' 'README.md' 'docs/testing/guideline.md' | scripts/ci/islands-needed.sh --files) || out=true
+          out=$(scripts/ci/islands-needed.sh "$BASE_SHA") || out=true
           case "$out" in true | false) ;; *) out=true ;; esac
           echo "islands=$out" >> "$GITHUB_OUTPUT"
 
