@@ -20,9 +20,9 @@
 - P3.2 A step counts the items left frame by frame. [ARGUED] [accepted 2026-12-05]
 - P3.3 In strict mode a step records a map key only after it compared above the key before it. [ARGUED] [accepted 2026-12-05]
 - P4.1 A step refuses only for the condition its code names. [PROVED: step_refuses_only_for_the_named_condition, head_refusal_names_its_condition]
-- P4.2 Text is accepted only when `core::str::from_utf8` accepts it. [TESTED: utf8_check_agrees_with_the_standard_library] [OPEN]
+- P4.2 Text is accepted only when it is well-formed UTF-8. [TESTED: CborCheckUtf8Test] [OPEN]
 - P4.3 `Cbor.decode` reads nothing when the check answers a code other than 0. [TESTED: CborTest, CanonicalRequestTest] [accepted 2026-12-05]
-- P4.4 Every request parser reaches the strict check through one entry that has no key-order switch. [TESTED: CanonicalRequestTest] [OPEN]
+- P4.4 The EVM, Solana and Algorand request parsers reach the strict check through one entry that has no key-order switch. [TESTED: CanonicalRequestTest] [OPEN]
 - P4.6 The `cborCheck` export passes its array unchanged. [PROVED: cbor_check_export_passes_its_arguments_unchanged, cbor_check_export_refuses_a_null_or_unreadable_array, cbor_check_refuses_the_empty_input]
 
 ### Outside Facts
@@ -41,8 +41,8 @@ Notes explain. They are not claims, and nothing below is evidence.
 - The step harnesses take any input of up to 2^31 − 1 bytes (Kani's unbounded slice); the JNI export copies a Java `byte[]`, which is no longer. They let the UTF-8 and key-order predicates answer anything.
 - P1.3: the induction from the step facts to the whole walk is written out in the earlier text of this document (git history); no tool checks it.
 - P3.2 and P3.3: `step_counts_the_items_left` (peak 14.9 GB) and `step_records_only_increasing_map_keys` (13.7 GB) pass when run by hand; they are in `islands/kani-heavy.txt` and no CI job runs them, so the lines are ARGUED (owner question Q6).
-- P4.2: `check` calls `core::str::from_utf8` itself. The unit test runs `check` on a text of every content of up to three bytes, and of every lead byte with three boundary bytes after it, and compares the answer with `core::str::from_utf8`.
-- P4.4: the three request parsers (`EthSignRequest`, `SolSignRequest`, `AlgoSignRequest`) call `Cbor.decodeRequest(bytes)`. The function with the key-order switch is private to `Cbor`, so a parser that passes a switch does not compile. A parser that calls the reader of the other payloads, `Cbor.decode(bytes)`, does compile, and its case in `CanonicalRequestTest` fails; so the line is TESTED, not COMPILED.
+- P4.2: `check` calls `core::str::from_utf8`. The test calls `Islands.cborCheck` with named texts: well-formed ones of one to four bytes, and overlong, surrogate, above U+10FFFF, truncated and bad-lead-byte ones. `Cbor.decode` checks the text again in Kotlin, so a test through it does not see the island's answer.
+- P4.4: the three request parsers (`EthSignRequest`, `SolSignRequest`, `AlgoSignRequest`) call `Cbor.decodeRequest(bytes)`. The `Cbor` function with the key-order switch is private. A parser that calls `Cbor.decode(bytes)` or `Islands.cborCheck` with the switch does compile; for these three parsers its case in `CanonicalRequestTest` fails, so the line is TESTED, not COMPILED. A new parser has no case until one is written.
 - P4.6: a null or unreadable array reaches the check as the empty input, which it refuses, and a negative limit is refused as `BAD_ARGUMENT`.
 - Not claimed any more: the RFC 8949 and Keystone vector sentences (the unit tests stay); the table of released producers (history, in git).
 - Bite checks, each reverted: accepting a one-byte non-shortest head in `step` fails `step_refuses_only_for_the_named_condition`; dropping the key comparison from `step` fails `step_records_only_increasing_map_keys`; dropping the byte comparison from `common_prefix` fails its loop invariant. They are recorded in the merged PRs of #659 and #1806.
