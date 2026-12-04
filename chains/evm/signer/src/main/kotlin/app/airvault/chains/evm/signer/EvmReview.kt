@@ -327,6 +327,7 @@ class EvmReviewBuilder(
         /** A native transfer: its value in the network's coin, to [to]. A native transfer shows its value even at zero. */
         private fun nativeTransaction(tx: UnsignedTx, to: String): Pair<String, List<SummaryPart>> {
             excluded[decode("evm.data.calldata")] = "a native transfer carries no calldata"
+            if (registry.isListed(chainId, to)) warnListedContract()
             targetRow("To", to)
             valueRow(tx.value, always = true)
             val title = if (isHyperEvm(chainId) && isHypeSystemAddress(to)) MOVE_TO_HYPERCORE else "Native Transfer"
@@ -421,7 +422,7 @@ class EvmReviewBuilder(
             if (multicall.callCount() > ParserLimits.MAX_NESTED_CALLS) throw Refusal(TOO_MANY_CALLS_REFUSAL)
             targetRow("Contract", to)
             functionRow(shape.signature)
-            header += rowsOf(batchProxyRows(to, calldata, tx.value, FieldPath("evm.data.function")), "evm.data", 0)
+            header += rowsOf(batchListedRows(to, calldata, tx.value, FieldPath("evm.data.function")), "evm.data", 0)
             multicall.deadline?.let { header += ReviewRow(DEADLINE_LABEL, DisplayValue.Number(it), decode("evm.data.deadline")) }
             valueRow(tx.value, always = false)
             val rows = ArrayList<ReviewRow>()
@@ -483,7 +484,7 @@ class EvmReviewBuilder(
                 when {
                     nested != null && isBatchContract(contract, inner.calldata) -> {
                         val nestedBatch = CheckedBatch.of(nested, inner.calldata) ?: throw Refusal(CANNOT_BE_READ)
-                        val proxyRows = batchProxyRows(contract, inner.calldata, sent, FieldPath("$prefix.function"))
+                        val proxyRows = batchListedRows(contract, inner.calldata, sent, FieldPath("$prefix.function"))
                         callRows(rows, prefix, index, level, nestedBatch.shape.function, target, flags + proxyRows, note = null)
                         nested.deadline?.let { rows += ReviewRow(DEADLINE_LABEL, DisplayValue.Number(it), decode("$prefix.deadline"), level) }
                         val nestedFunded = FundedBatch.of(nestedBatch, sent) ?: throw Refusal(VALUE_MISMATCH_REFUSAL)
@@ -550,6 +551,7 @@ class EvmReviewBuilder(
                 if (unknownCalls == UnknownCallPolicy.REFUSE) throw Refusal(UNKNOWN_CALL_REFUSAL, details)
                 return Gap.Unknown(calldata.copyOfRange(0, minOf(SELECTOR_BYTES, calldata.size)).toHex())
             }
+            warnListedContract()
             refuseProxy(entry, details)
             val arguments = when (val result = decodeCall(calldata, entry.params)) {
                 is CallDecode.Ok -> result.params
@@ -588,11 +590,23 @@ class EvmReviewBuilder(
         }
 
         /**
-         * The proxy checks of the contract that runs a whitelisted batch, which a batch skips because [whitelisted] decides only its calls.
-         * An upgradeable entry is refused or warned about as a normal whitelisted call is. It returns the implementation rows to show, or none.
+         * Adds [LISTED_CONTRACT_WARNING], once for the whole transaction. Every path that approves a call by the signed list comes here:
+         * a call ([whitelisted]), a batch the listed contract runs, also one of no calls ([batchListedRows]), and a plain transfer to it.
          */
-        private fun batchProxyRows(contract: String, calldata: ByteArray, value: BigInteger, field: FieldPath): List<ParamRow> {
-            val entry = whitelistEntry(contract, calldata)?.takeIf { it.upgradeable } ?: return emptyList()
+        private fun warnListedContract() {
+            if (warnings.any { it.code == CODE_LISTED_CONTRACT }) return
+            warnings += Warning(Danger.DANGER, CODE_LISTED_CONTRACT, LISTED_CONTRACT_WARNING, acknowledge = ACK_LISTED_CONTRACT)
+        }
+
+        /**
+         * The list checks of the contract that runs a whitelisted batch, which a batch skips because [whitelisted] decides only its calls.
+         * The batch earns the listed-contract warning, and an upgradeable entry is refused or warned about as a normal whitelisted call is.
+         * It returns the implementation rows to show, or none.
+         */
+        private fun batchListedRows(contract: String, calldata: ByteArray, value: BigInteger, field: FieldPath): List<ParamRow> {
+            val entry = whitelistEntry(contract, calldata) ?: return emptyList()
+            warnListedContract()
+            if (!entry.upgradeable) return emptyList()
             refuseProxy(entry, undecodedRows(contract, value, calldata, entry.proxy))
             warnings += Warning(Danger.DANGER, CODE_PROXY, PROXY_WARNING, field, ACK_UPGRADE)
             return implementationRows(entry.proxy)
@@ -637,9 +651,6 @@ class EvmReviewBuilder(
                 )
             }
             if (gap.proxy != null) add(Warning(Danger.DANGER, CODE_PROXY, PROXY_WARNING, field, ACK_UPGRADE))
-            if (gap.steps.leavesInRouter) add(Warning(Danger.DANGER, CODE_ROUTER_LEFTOVER, ROUTER_LEFTOVER_WARNING, field, ACK_ROUTER_LEFTOVER))
-            // A part that stays only if the pool fills short is a caution with no check to tick, never with the DANGER above (#2368).
-            if (gap.steps.mayStayInRouter) add(Warning(Danger.CAUTION, CODE_ROUTER_MAY_STAY, ROUTER_MAY_STAY_WARNING, field))
             val paysOther = batched && gap.steps.addresses.isNotEmpty()
             gap.steps.warnings.forEach {
                 add(if (paysOther) Warning(Danger.DANGER, CODE_STEPS, it, field, ACK_STEP_PAYEE) else Warning(Danger.CAUTION, CODE_STEPS, it, field))
@@ -1248,14 +1259,12 @@ internal const val ACK_ALL_NFTS = "I understand this grants control of all NFTs 
 /** The check the owner ticks for a batch call whose router step pays an account other than the signer, by name. */
 internal const val ACK_STEP_PAYEE = "I understand this call pays an account other than mine."
 
-/** The DANGER on a router call whose steps can leave ETH or tokens in the router, where the next caller can take them. */
-internal const val ROUTER_LEFTOVER_WARNING = "This can leave ETH or tokens in the router, where anyone can take them"
+/** The one DANGER on a transaction that calls a router or DeFi contract on the signed list, whatever Lensly reads of the call (#2590). */
+internal const val LISTED_CONTRACT_WARNING = "Lensly cannot check this contract. This calls a router or DeFi contract. " +
+    "Lensly cannot check what it does with your ETH or tokens. They can be lost."
 
-/** The caution on a router call whose swap the pool may fill in part, when nothing else is left in the router (#2368). */
-internal const val ROUTER_MAY_STAY_WARNING = "If the pool cannot fill this swap in full, part of it may stay in the router, where anyone can take it"
-
-/** The check the owner ticks for a router call that can leave ETH or tokens in the router, by name. */
-internal const val ACK_ROUTER_LEFTOVER = "I understand this call can leave ETH or tokens in the router, where anyone can take them."
+/** The check the owner ticks for [LISTED_CONTRACT_WARNING], by name. */
+internal const val ACK_LISTED_CONTRACT = "I understand Lensly cannot check this contract."
 
 /** The check the owner ticks for a transfer that moves tokens out of an account other than the signer, by name. */
 internal const val ACK_FOREIGN_FROM = "I understand these tokens move out of another account."
@@ -1274,8 +1283,7 @@ internal const val CODE_REGISTRY = "evm.registry"
 internal const val CODE_WHITELIST = "evm.whitelisted-call"
 internal const val CODE_PROXY = "evm.proxy"
 internal const val CODE_STEPS = "evm.steps"
-internal const val CODE_ROUTER_LEFTOVER = "evm.router-leftover"
-internal const val CODE_ROUTER_MAY_STAY = "evm.router-may-stay"
+internal const val CODE_LISTED_CONTRACT = "evm.listed-contract"
 internal const val CODE_MESSAGE = "evm.personal-message"
 private const val CODE_MESSAGE_CHAIN = "evm.personal-message.chain"
 internal const val CODE_MESSAGE_HASH = "evm.personal-message.hash"

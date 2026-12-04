@@ -1,1 +1,0 @@
-A Universal Router or SwapRouter02 swap of a set input amount that the router pays now says, as a caution, that part of it may stay in the router if the pool cannot fill it in full. Before, Lensly counted the whole amount as spent and gave no warning for the part that may stay.
