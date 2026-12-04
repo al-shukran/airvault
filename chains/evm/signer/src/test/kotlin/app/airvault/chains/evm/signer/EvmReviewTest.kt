@@ -507,6 +507,29 @@ class EvmReviewTest {
     }
 
     @Test
+    fun aNestedAggregate3ValueBatchWhoseValuesDoNotAddUpToItsValueIsRefused() {
+        // The outer batch sends 1 ETH to Multicall3, which runs a nested batch of 1 ETH and 2 ETH: the nested values do not add up to 1 ETH.
+        val stake = Numeric.hexStringToByteArray(lidoEntry().selector) + word(BigInteger.ZERO)
+        val nestedCalls = listOf(ONE_ETH, TWO_ETH).map {
+            InnerCall(target = LIDO, allowFailure = false, value = it, calldata = stake, call = null, nested = null)
+        }
+        val nestedBytes = encodeMulticall(MulticallShape.AGGREGATE3_VALUE, deadline = null, calls = nestedCalls)!!
+        val outer = InnerCall(
+            target = MULTICALL3,
+            allowFailure = false,
+            value = ONE_ETH,
+            calldata = nestedBytes,
+            call = null,
+            nested = Multicall(deadline = null, calls = nestedCalls),
+        )
+        val batch = encodeMulticall(MulticallShape.AGGREGATE3_VALUE, deadline = null, calls = listOf(outer))!!
+
+        val refused = refusalOf(txParsed(MULTICALL3, batch, value = ONE_ETH), builder(REGISTRY.withWhitelist(listOf(lidoEntry()))))
+
+        assertEquals(VALUE_MISMATCH, refused.reason)
+    }
+
+    @Test
     fun anAggregate3BatchThatSendsAmountsShowsNoValueAndStrandsIt() {
         val batch = lidoBatch(MulticallShape.AGGREGATE3, null, null)
 
