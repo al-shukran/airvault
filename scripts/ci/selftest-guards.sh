@@ -815,6 +815,12 @@ mutate ci.yml '.jobs."pr-ok".steps |= map(select(.id != "kani-scope"))'
 expect_environment_error "pr-ok without the kani-scope step" 'kani-scope'
 mutate ci.yml '.jobs."pr-ok".steps |= map(select(.run != "scripts/ci/run-step.sh kani"))'
 expect_environment_error "pr-ok without the Kani step" 'run-step.sh kani'
+mutate ci.yml '(.jobs."pr-ok".steps[] | select(.run == "scripts/ci/run-step.sh kani") | .continue-on-error) = true'
+expect_environment_error "a continue-on-error on the Kani step of pr-ok (#2608)" 'continue-on-error'
+mutate ci.yml '(.jobs."pr-ok".steps[] | select(.run == "scripts/ci/run-step.sh kani") | .if) = "always()"'
+expect_environment_error "a Kani step of pr-ok that is not gated by the kani-scope output (#2608)" 'kani-scope output'
+mutate ci.yml '(.jobs."pr-ok" | .continue-on-error) = true'
+expect_environment_error "a continue-on-error on the pr-ok job (#2608)" 'continue-on-error'
 
 # --- The Gradle ban in a job that reads a signing secret matches the word as a token, not as a substring (#1532).
 # Each of these hides Gradle behind quoting, a backslash or an invisible character; the steps are the real ones, so only the ban can reject them.
@@ -901,6 +907,16 @@ unit_calls_guard() {
     }
 }
 sed '/^    require_unit_tests$/d' "$root/scripts/ci/run-step.sh" >"$work/run-step-no-guard.sh"
+# run_selected (the pull request path) must call the guard too, or a tree whose :vault tests were deleted passes pr-ok (#2620).
+selected_calls_guard() {
+    sed -n '/^run_selected() {/,/^}/p' "$1" | grep -q '^    require_unit_tests$' || {
+        echo "error: run_selected does not call require_unit_tests" >&2
+        return 1
+    }
+}
+sed '/^run_selected() {/,/^}/{/^    require_unit_tests$/d;}' "$root/scripts/ci/run-step.sh" >"$work/run-step-no-selected-guard.sh"
+expect_pass "run_selected calls require_unit_tests" selected_calls_guard "$root/scripts/ci/run-step.sh"
+expect_fail "run_selected without the require_unit_tests call" selected_calls_guard "$work/run-step-no-selected-guard.sh"
 expect_pass "run_unit calls require_unit_tests" unit_calls_guard "$root/scripts/ci/run-step.sh"
 expect_fail "run_unit without the require_unit_tests call" unit_calls_guard "$work/run-step-no-guard.sh"
 
@@ -975,6 +991,13 @@ printf 'package q\nobject Fixtures { val money = p.Money() }\n' >"$tree/app/src/
 printf 'package q\nclass ScreenTest {\n    @Test fun shows() { Fixtures.money }\n}\n' >"$tree/app/src/test/java/q/ScreenTest.kt"
 printf 'package q\nclass PlainTest {\n    @Test fun passes() {}\n}\n' >"$tree/app/src/test/java/q/PlainTest.kt"
 printf 'package q\nclass HomeScreenshotTest {\n    @Test fun draws() { Screen() }\n}\n' >"$tree/app/src/test/java/q/HomeScreenshotTest.kt"
+printf 'package p\nclass Codec { fun encode() = 1 }\n' >"$tree/lib/src/main/kotlin/p/Codec.kt"
+printf 'package p\nclass Session { val codec = Codec() }\n' >"$tree/lib/src/main/kotlin/p/Session.kt"
+printf 'package p\nclass SessionTest {\n    @Test fun opens() { Session() }\n}\n' >"$tree/lib/src/test/kotlin/p/SessionTest.kt"
+printf 'package q\nclass BackupTest {\n    @Test fun names() { "backup_rules.xml" }\n}\n' >"$tree/app/src/test/java/q/BackupTest.kt"
+mkdir -p "$tree/app/src/main/res/xml"
+: >"$tree/app/src/main/res/xml/backup_rules.xml"
+: >"$tree/app/src/main/res/xml/other_rules.xml"
 printf 'def pins := [("../lib/src/main/kotlin/p/Money.kt", "class Money")]\n' >"$tree/islands/lean/Pinned.lean"
 printf 'theorem t : True := trivial\n' >"$tree/islands/lean/Alone.lean"
 expect_scope() {
@@ -997,6 +1020,10 @@ expect_scope "a source only a pixel test names" 'gradle=selected&gradle_args=:ap
 expect_scope "a module build file" 'gradle=selected&gradle_args=:app:compileDebugUnitTestKotlin :lib:test --fail-fast&manifest=true&deps=true&guards=mnemonics chains-dependencies' lib/build.gradle.kts
 expect_scope "a resource value of :app" 'gradle_args=:app:testDebugUnitTest --fail-fast' app/src/main/res/values/strings.xml
 expect_scope "a drawable of :app" 'gradle_args=:app:compileDebugUnitTestKotlin' app/src/main/res/drawable/icon.xml
+expect_scope "a backup rule that a test names (#2607)" 'gradle_args=:app:testDebugUnitTest --tests q.BackupTest --fail-fast' app/src/main/res/xml/backup_rules.xml
+expect_scope "a resource xml no test names runs its module (#2607)" 'gradle_args=:app:testDebugUnitTest --fail-fast' app/src/main/res/xml/other_rules.xml
+expect_scope "the own file of an island runs its nightly harnesses of at most 240 s (#2615, #2616)" 'kani_own=fee' islands/src/fee.rs
+expect_scope "a source that a test of its module reaches through a caller (#2619)" 'gradle_args=:app:compileDebugUnitTestKotlin :lib:test --tests p.SessionTest --fail-fast' lib/src/main/kotlin/p/Codec.kt
 expect_scope "an androidTest source" 'gradle=none' app/src/androidTest/java/q/DeviceTest.kt
 expect_scope "a Lean file" 'gradle=none&lean=Alone.lean&lean_run=true' islands/lean/Alone.lean
 expect_scope "a guard script" 'gradle=none&selftest=true&lean_run=false' scripts/ci/check-mnemonics.sh
@@ -1091,6 +1118,18 @@ echo 'more notes' >>"$scope_repo/docs/notes.md"
 scope_commit "a docs change"
 [ "$("$scope_repo/scripts/ci/islands-needed.sh" "$scope_base" 2>/dev/null)" = false ] || fail "islands-needed.sh ran Kani for a docs-only change against its base"
 
+# --- kani-gate.sh extra: a change to islands/src/<module>.rs runs the module's nightly harnesses of at most 240 s (#2615, #2616).
+mkdir -p "$work/extra"
+printf '# time fee::proofs::quick 30\n# time fee::proofs::edge 240\n# time fee::proofs::slow 241\nfee::proofs::quick\nfee::proofs::edge\nfee::proofs::slow\nfee::proofs::unrecorded\nfeeder::proofs::quick\n' >"$work/extra/kani-nightly.txt"
+extra_out=$("$root/scripts/ci/kani-gate.sh" extra "$work/extra" fee 2>&1) || fail "kani-gate.sh extra failed: $extra_out"
+for want in 'run fee::proofs::quick' 'run fee::proofs::edge' 'slow fee::proofs::slow' 'slow fee::proofs::unrecorded'; do
+    grep -qxF -- "$want" <<<"$extra_out" || fail "kani-gate.sh extra did not answer '$want': $(tr '\n' ' ' <<<"$extra_out")"
+done
+grep -q 'feeder' <<<"$extra_out" && fail "kani-gate.sh extra answered for feeder, a module that was not named"
+grep -qxF -- 'run coverage::proofs::count_equals_spec_for_every_bounded_input' <<<"$("$root/scripts/ci/kani-gate.sh" extra "$root/islands" coverage)" \
+    || fail "the coverage rule runs no coverage proof in pr-ok (#2615)"
+grep -qxF -- 'run router::proofs::overflow_and_malformed_fail_closed' <<<"$("$root/scripts/ci/kani-gate.sh" extra "$root/islands" router)" \
+    || fail "the router fail-closed proof is nightly-only in pr-ok (#2616)"
 # --- kani-gate.sh: the harnesses cargo kani lists must be exactly the ones islands/kani-gate.txt commits, and the nightly and heavy
 # lists must name the classes it gives them (#2596). Each fixture copies the committed files and changes one thing.
 kg=$root/scripts/ci/kani-gate.sh
@@ -1782,6 +1821,27 @@ expect_claims_error "a converted document still on the legacy list" "fs-655-vaul
 claims_tree
 printf 'fs-990-fixture.md 0\n' >>"$work/claims/scripts/ci/fs-claims-legacy.txt"
 expect_claims_error "a name that joins fs-claims-legacy.txt" "fs-990-fixture.md is not on the legacy list of check-fs-claims.sh; a name never joins it (rule 1)"
+# Rule 2: a copy is GUARDED or EXECUTED and an outside fact EXECUTED or ASSUMED, so PROVED there is refused (#2618).
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("### Outside Facts\n", "### Outside Facts\n- O1 (P1) The router keeps the value sent. [PROVED: sum_never_overflows]\n")'
+expect_claims_error "PROVED on an outside fact" "PROVED is not allowed under '### Outside Facts'"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("- C1 (P2) Copy.lean", "- C2 (P2) Copy.lean is a copy of Gate.show. [PROVED: copy_keeps_values]\n- C1 (P2) Copy.lean")'
+expect_claims_error "PROVED on a copy" "PROVED is not allowed under '### Copies'"
+# Rule 3 (#2618): EXECUTED names a test or a script that the gate runs, not any repository file.
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: docs/formal-verification/README.md]")'
+expect_claims_error "EXECUTED on a repository file that no gate runs (#2618)" "EXECUTED names docs/formal-verification/README.md, which is not a test, a script under scripts/ that run-step.sh or .github/workflows runs"
+claims_tree
+cp "$root/scripts/ci/kani-gate.sh" "$work/claims/scripts/ci/kani-gate.sh"
+printf 'run_kani() {\n    "$ROOT/scripts/ci/kani-gate.sh" check\n}\n' >"$work/claims/scripts/ci/run-step.sh"
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: scripts/ci/kani-gate.sh]")'
+expect_pass "EXECUTED on a script that run-step.sh runs (#2618)" "$claims_copy" "$work/claims"
+# Rule 3: a name that only the self-test holds is not a name of the source, test or scripts/ci trees (#2617).
+claims_tree
+printf 'UnderSelftestOnly\n' >>"$work/claims/scripts/ci/selftest-guards.sh"
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[COMPILED: SealedGate]", "[COMPILED: UnderSelftestOnly]")'
+expect_claims_error "a COMPILED name that only the self-test holds" "COMPILED names UnderSelftestOnly, which is not a whole word"
 # Rule 2: the shape of the claims list.
 claims_tree
 claims_edit "$fv/fs-990-fixture.md" 't.replace("### Copies\n", "### Copies\nSome prose.\n")'
@@ -1819,23 +1879,26 @@ claims_edit "$fv/fs-990-fixture.md" 't.replace("[COMPILED: SealedGate]", "[COMPI
 expect_claims_error "a COMPILED name found nowhere" "COMPILED names SealedDoor, which is not a whole word in the source, test or scripts/ci trees (rule 3)"
 claims_tree
 claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: m2-]")'
-expect_claims_error "an EXECUTED case that no cases file holds" "EXECUTED names m2-, which is not a file, a test or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
+expect_claims_error "an EXECUTED case that no cases file holds" "EXECUTED names m2-, which is not a test, a script under scripts/ that run-step.sh or .github/workflows runs, or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
 claims_tree
-claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: GateTest, chains/x/src/test/resources/demo-cases.tsv, m1-value]")'
-expect_pass "EXECUTED names that are a declared test, a file and a whole part of a case name" "$claims_copy" "$work/claims"
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: GateTest, m1-value]")'
+expect_pass "EXECUTED names that are a declared test and a whole part of a case name" "$claims_copy" "$work/claims"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: chains/x/src/test/resources/demo-cases.tsv]")'
+expect_claims_error "EXECUTED on a cases file (not a test or a script; #2618)" "EXECUTED names chains/x/src/test/resources/demo-cases.tsv, which is not a test, a script under scripts/ that run-step.sh or .github/workflows runs"
 claims_tree
 claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: SealedGate]")'
-expect_claims_error "an EXECUTED name declared outside the test trees" "EXECUTED names SealedGate, which is not a file, a test or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
+expect_claims_error "an EXECUTED name declared outside the test trees" "EXECUTED names SealedGate, which is not a test, a script under scripts/ that run-step.sh or .github/workflows runs, or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
 claims_tree
 printf '// AgreementTest runs both.\nval note = "class AgreementTest"\n' >>"$work/claims/core/src/test/kotlin/GateTest.kt"
 claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: AgreementTest]")'
-expect_claims_error "an EXECUTED name that only a comment and a string hold" "EXECUTED names AgreementTest, which is not a file, a test or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
+expect_claims_error "an EXECUTED name that only a comment and a string hold" "EXECUTED names AgreementTest, which is not a test, a script under scripts/ that run-step.sh or .github/workflows runs, or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
 claims_tree
 claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: m1-val]")'
-expect_claims_error "an EXECUTED name that stops inside a part of a case name" "EXECUTED names m1-val, which is not a file, a test or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
+expect_claims_error "an EXECUTED name that stops inside a part of a case name" "EXECUTED names m1-val, which is not a test, a script under scripts/ that run-step.sh or .github/workflows runs, or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
 claims_tree
 claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: /etc/hosts]")'
-expect_claims_error "an EXECUTED file outside the repository" "EXECUTED names /etc/hosts, which is not a file, a test or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
+expect_claims_error "an EXECUTED file outside the repository" "EXECUTED names /etc/hosts, which is not a test, a script under scripts/ that run-step.sh or .github/workflows runs, or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
 # Rule 4: a PROVED theorem of a pinned Lean file needs a copy line for that file.
 claims_tree
 claims_edit "$fv/fs-990-fixture.md" 't.replace("[PROVED: copy_keeps_values]", "[PROVED: other_copy_keeps_values]")'
