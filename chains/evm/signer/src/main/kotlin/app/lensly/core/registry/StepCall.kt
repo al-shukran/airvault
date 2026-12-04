@@ -566,8 +566,9 @@ internal class StepCall private constructor(
         v4Debts[currency]?.takeIf { it.command === parts.command } ?: V4Debt(parts.command).also { v4Debts[currency] = it }
 
     /**
-     * A settle of the router's whole debt of [currency], at most [maximum] when it names one, paid from the router when [fromRouter]. With
-     * [V4Debt.owed] known it spends up to that and no more than [maximum], as a pool may fill in part (the caution). With it not known it
+     * A settle of the router's whole debt of [currency], at most [maximum] when it names one (SETTLE_ALL reverts above it), paid from the
+     * router when [fromRouter]. With [V4Debt.owed] known it spends up to that and no more than [maximum], as a pool may fill in part (the
+     * caution). With it not known it
      * spends a part that is not known, so what the router holds of [currency] shows the DANGER unless a later step takes it all out.
      */
     private fun payDebt(currency: String, debt: V4Debt, maximum: BigInteger?, fromRouter: Boolean) {

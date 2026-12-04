@@ -55,6 +55,7 @@ class RouterOracleCasesTest {
     fun aCaseShowsTheDangerExactlyWhenTheRealRouterKeepsCoin() {
         for (case in cases) {
             assertTrue(case.real == "stays" || case.real == "empty", "${case.name}: real is '${case.real}'")
+            assertTrue(case.lensly in READ, "${case.name}: lensly is '${case.lensly}', which says nothing about the leftover warning")
             assertEquals(case.real == "stays", case.lensly == "danger", "${case.name}: real ${case.real}, lensly ${case.lensly}")
         }
     }
@@ -62,5 +63,6 @@ class RouterOracleCasesTest {
     private companion object {
         const val SELECTOR_CHARS = 10
         const val MINIMUM_CASES = 18
+        val READ = setOf("danger", "caution", "clean")
     }
 }

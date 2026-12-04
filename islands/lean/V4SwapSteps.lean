@@ -1459,8 +1459,9 @@ def v4TakePortionOp : String :=
 def v4TakeAllOp : String :=
   "        v4Debt(parts, currency.peekAddress()).owed = null"
 
-/-- A settle of the whole debt: with what is owed known, it spends up to that and no more than the maximum, and otherwise a part that is
-not known. It leaves no delta, so the debt starts again from none. -/
+/-- A settle of the whole debt: when the router pays it (`fromRouter`), with what is owed known it spends up to that and no more than the
+maximum, and otherwise a part that is not known; when the signer pays it, the router spends nothing. It leaves no delta, so the debt
+starts again at 0. -/
 def payDebtOps : String := "\n".intercalate [
   "        val most = debt.owed?.let { maximum?.min(it) ?: it }",
   "        if (fromRouter && most == null) spendUnknownFromRouter(currency)",

@@ -1,1 +1,1 @@
-A Uniswap v4 swap that settles its whole debt no longer warns that tokens surely stay in the router when they are paid. A settle of 0 of a token from the router now spends what the router owes.
+A Uniswap v4 swap that settles its whole debt no longer warns that tokens surely stay in the router when they are paid. A settle of 0 of a token from the router now spends what the router owes, when the swaps before it state what is owed; after an exact output the warning stays.

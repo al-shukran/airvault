@@ -293,13 +293,13 @@ structure Debt where
 deriving DecidableEq
 
 /-- `StepCall.v4Debt`: the debt `v4Debts` holds for the currency (`stored`, any value) when it was made for this command (`takeIf
-{ it.command === parts.command }`), else a new debt of none for this command, which replaces it. -/
+{ it.command === parts.command }`), else a new debt for this command that owes 0 (`some 0`), which replaces it. -/
 def v4Debt (stored : Option Debt) (command : Nat) : Debt :=
   match stored.filter (fun d => d.command == command) with
   | some d => d
   | none => ⟨command, some 0⟩
 
-/-- A V4_SWAP command reads only a debt made for its own command value, or a new one of none: so whatever debts a command that
+/-- A V4_SWAP command reads only a debt made for its own command value, or a new one that owes 0: so whatever debts a command that
 is not read left in `v4Debts`, no later command, whose command value is another object, reads them (#2558). -/
 theorem v4Debt_is_its_own_commands (stored : Option Debt) (command : Nat) :
     (v4Debt stored command).command = command ∧
