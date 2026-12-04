@@ -54,3 +54,9 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)
 }
+
+// RouterOracleGeneratorTest writes the generated router oracle cases only when run with -DrouterOracle.generate=<path>. Gradle keeps
+// -D options in its own JVM, so the path is handed to the test JVM here; without it the test is skipped.
+providers.systemProperty("routerOracle.generate").orNull?.let { path ->
+    tasks.test { systemProperty("routerOracle.generate", path) }
+}

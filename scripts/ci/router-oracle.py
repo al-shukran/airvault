@@ -9,6 +9,11 @@ code accepts plain ETH (so refundETH and flag 0x...01 pay the signer) and delega
 
     python3 scripts/ci/router-oracle.py            # every case
     python3 scripts/ci/router-oracle.py ur-sweep   # cases whose name starts with the argument
+    python3 scripts/ci/router-oracle.py --generated <path>   # the cases RouterOracleGeneratorTest wrote to <path>
+
+With --generated, each case Lensly shows as clean or caution is run (a revert is skipped and counted). A case whose coin stays in the
+router FAILs when Lensly shows it clean, and when Lensly shows caution unless the only token that grew is the input token of an
+exact-input swap in that call. Fewer than 50 runs that do not revert FAIL too ("generator too weak").
 
 ROUTER_ORACLE_RPC names the JSON-RPC endpoint (default: a public one). Exit 0: every case matches. Exit 1: a case does not match
 or reverts. Exit 2: the endpoint could not be reached, so nothing was checked.
@@ -17,6 +22,7 @@ import json
 import os
 import pathlib
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -41,6 +47,13 @@ SIGNER_CODE = "0x" + "".join([
 AGGREGATE3_VALUE = bytes.fromhex("174dea71")
 GET_ETH_BALANCE = bytes.fromhex("4d2301cc")
 BALANCE_OF = bytes.fromhex("70a08231")
+EXECUTE = "3593564c"
+MULTICALL = "ac9650d8"
+EXACT_INPUT_SINGLE = "04e45aaf"
+V3_SWAP_EXACT_IN = 0x00
+MINIMUM_GENERATED_RUNS = 50
+REQUEST_INTERVAL = 0.2  # at most 5 requests per second
+last_request = 0.0
 
 
 def word(value):
@@ -52,6 +65,9 @@ def address_word(address):
 
 
 def rpc(method, params):
+    global last_request
+    time.sleep(max(0.0, last_request + REQUEST_INTERVAL - time.monotonic()))
+    last_request = time.monotonic()
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
     request = urllib.request.Request(RPC, body, {"Content-Type": "application/json", "User-Agent": "router-oracle"})
     with urllib.request.urlopen(request, timeout=30) as response:
@@ -94,15 +110,86 @@ def run(case):
     call = {"from": SIGNER, "to": SIGNER, "value": hex(int(value)), "data": "0x" + aggregate(calls).hex()}
     reply = rpc("eth_call", [call, "latest", {SIGNER: {"code": SIGNER_CODE, "balance": SIGNER_BALANCE}}])
     if "error" in reply:
-        return "reverts", str(reply["error"].get("message", reply["error"]))[:120]
+        return "reverts", str(reply["error"].get("message", reply["error"]))[:120], []
     data = results(bytes.fromhex(reply["result"][2:]))
     before = [int.from_bytes(d[:32], "big") for d in data[:len(tokens)]]
     after = [int.from_bytes(d[:32], "big") for d in data[len(tokens) + 1:]]
+    grew = [token for token, a, b in zip(tokens, before, after) if b > a]
     stays = [f"{token} +{b - a}" for token, a, b in zip(tokens, before, after) if b > a]
-    return ("stays" if stays else "empty"), ", ".join(stays) or "no watched balance grew"
+    return ("stays" if stays else "empty"), ", ".join(stays) or "no watched balance grew", grew
+
+
+def dynamic_items(body, at):
+    """The items of the bytes[] whose count word sits at `body[at:]`."""
+    def number(start):
+        return int.from_bytes(body[start:start + 32], "big")
+    base = at + 32
+    starts = [base + number(base + 32 * index) for index in range(number(at))]
+    return [body[start + 32:start + 32 + number(start)] for start in starts]
+
+
+def exact_input_tokens(calldata):
+    """The input token of each exact-input swap in a generated call: Universal Router V3_SWAP_EXACT_IN and SwapRouter02
+    exactInputSingle, the generator's only exact-input swaps. Any other swap gives no token, so it never earns the exception."""
+    data = bytes.fromhex(calldata[2:])
+    selector, body = data[:4].hex(), data[4:]
+    tokens = set()
+    if selector == EXECUTE:
+        at = int.from_bytes(body[:32], "big")
+        commands = body[at + 32:at + 32 + int.from_bytes(body[at:at + 32], "big")]
+        for command, item in zip(commands, dynamic_items(body, int.from_bytes(body[32:64], "big"))):
+            if command == V3_SWAP_EXACT_IN:
+                path = item[int.from_bytes(item[96:128], "big") + 32:]
+                tokens.add("0x" + path[:20].hex())
+    elif selector == MULTICALL:
+        for item in dynamic_items(body, int.from_bytes(body[:32], "big")):
+            if item[:4].hex() == EXACT_INPUT_SINGLE:
+                tokens.add("0x" + item[4 + 12:4 + 32].hex())
+    return tokens
+
+
+def generated(path):
+    """Runs the generated cases at `path` (see the module docstring). Returns the exit code."""
+    cases = [line.split("\t") for line in pathlib.Path(path).read_text().splitlines() if line and not line.startswith("#")]
+    shown = {verdict: sum(case[4] == verdict for case in cases) for verdict in ("clean", "caution", "danger", "unreadable")}
+    unknown = len(cases) - sum(shown.values())
+    block = int(rpc("eth_blockNumber", [])["result"], 16)
+    print(f"router oracle: {len(cases)} generated cases, mainnet block {block}")
+    ran = reverted = failed = 0
+    for case in cases:
+        if case[4] not in ("clean", "caution"):
+            continue
+        got, detail, grew = run(case)
+        if got == "reverts":
+            reverted += 1
+            continue
+        ran += 1
+        excused = case[4] == "caution" and len(grew) == 1 and grew[0] in exact_input_tokens(case[6])
+        if got == "stays" and not excused:
+            failed += 1
+            print(f"FAIL {case[0]}: real=stays lensly={case[4]} ({detail}) value={case[2]} calldata={case[6]}")
+        elif got == "stays":
+            print(f"ok   {case[0]}: real=stays lensly=caution, only the exact-input swap's input token grew ({detail})")
+    print(f"generated {len(cases)}: Lensly clean {shown['clean']}, caution {shown['caution']}, danger {shown['danger']}, "
+          f"unreadable {shown['unreadable']}, other {unknown}; run {ran}, reverted {reverted}, FAIL {failed}")
+    weak = ran < MINIMUM_GENERATED_RUNS
+    if weak:
+        print(f"FAIL generator too weak: {ran} runs did not revert, fewer than {MINIMUM_GENERATED_RUNS}")
+    bad = failed or weak or unknown
+    print(f"ROUTER ORACLE: {'FAILED' if bad else 'SUCCESSFUL'} ({ran} generated runs, {failed} leftovers Lensly does not show)")
+    return 1 if bad else 0
 
 
 def main():
+    if sys.argv[1:2] == ["--generated"]:
+        if len(sys.argv) != 3:
+            print("usage: router-oracle.py --generated <path>")
+            return 1
+        try:
+            return generated(sys.argv[2])
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            print(f"ROUTER ORACLE NOT RUN: endpoint unreachable: {error}")
+            return 2
     prefix = sys.argv[1] if len(sys.argv) > 1 else ""
     rows = [line.split("\t") for line in CASES.read_text().splitlines() if line and not line.startswith("#")]
     cases = [row for row in rows if row[0].startswith(prefix)]
@@ -114,7 +201,7 @@ def main():
         print(f"router oracle: {len(cases)} cases, mainnet block {block}")
         failed = 0
         for case in cases:
-            got, detail = run(case)
+            got, detail, _grew = run(case)
             ok = got == case[3]
             failed += not ok
             print(f"{'ok  ' if ok else 'FAIL'} {case[0]}: real={got} expected={case[3]} ({detail})")

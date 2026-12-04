@@ -264,6 +264,10 @@ The fuzz package needs its own JVM, because Jazzer and Robolectric cannot share 
 the tests read them through `@MethodSource`. A crash a nightly run finds lands in
 `shared/src/test/resources/app/lensly/fuzz/<Class>Inputs/<method>/`, which the regression run replays as soon as the file is committed.
 
+## Router oracle — `router-oracle.py [--generated <path>]`
+
+Checks `router-oracle-cases.tsv` against the real routers on mainnet (FS-660); `--generated <path>` instead runs the cases `RouterOracleGeneratorTest` writes with `-DrouterOracle.generate=<path>` (300 from a fixed seed plus the UTC day) and fails on a leftover Lensly shows as clean or caution, or on fewer than 50 runs that do not revert.
+
 ## Nightly and comment runs — one report each
 
 `nightly.yml` runs `build` first (lint, the Lumio APK and the androidTest compile; on the schedule also the unit tests), then
