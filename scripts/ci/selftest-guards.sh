@@ -1620,8 +1620,10 @@ expect_pass "a src/debug source set" "$logids" "$work/tree"
 expect_pass "the repository sources" "$logids"
 
 # --- check-fs-claims.sh (#660, plan 3.7): each case changes one file of a fresh tree that holds the seven legacy FS documents,
-# one converted document (fs-990) and the evidence its claims name. Each rule 1 to 8 has a case that fails with its own message.
+# one converted document (fs-990) and the evidence its claims name. The tree's checker copy lists those seven as its LEGACY, so
+# rules 7 and 8 run on the fixture alone. Each rule 1 to 8 has a case that fails with its own message.
 claims=$root/scripts/ci/check-fs-claims.sh
+claims_copy=$work/claims/scripts/ci/check-fs-claims.sh
 legacy_docs=(fs-655-vault-fail-closed-wipe.md fs-656-shown-equals-signed.md fs-657-key-scope-boundaries.md
     fs-658-fee-and-amount-arithmetic.md fs-659-canonical-encodings.md fs-660-registry-step-coverage.md fs-661-pairing-and-transport.md)
 claims_legacy_row='LEGACY: not yet in the claims format. Its status words do not follow the evidence ladder.'
@@ -1638,6 +1640,9 @@ claims_tree() {
         printf '| #1 | [Doc](%s) | %s |\n' "$doc" "$claims_legacy_row" >>"$t/docs/formal-verification/README.md"
         printf '%s 0\n' "$doc" >>"$t/scripts/ci/fs-claims-legacy.txt"
     done
+    python3 -I -c 'import sys; s = open(sys.argv[1]).read(); old = "LEGACY = ()\n"; assert s.count(old) == 1; open(sys.argv[2], "w").write(s.replace(old, "LEGACY = (\n" + "".join(f"    \"{d}\",\n" for d in sys.argv[3:]) + ")\n"))' \
+        "$root/scripts/ci/check-fs-claims.sh" "$t/scripts/ci/check-fs-claims.sh" "${legacy_docs[@]}"
+    chmod +x "$t/scripts/ci/check-fs-claims.sh"
     printf '| #990 | [FS-990](fs-990-fixture.md) | %s |\n' \
         'P1 EXECUTED; P2 ASSUMED. Open lines: 3. Accepted lines: 1. Outside facts: 2.' >>"$t/docs/formal-verification/README.md"
     printf '# Accepted Gaps\n\n- fs-990-fixture.md P2.2 2026-12-01 Values are tested.\n' >"$t/docs/formal-verification/accepted-gaps.md"
@@ -1677,7 +1682,7 @@ expect_claims_error() {
     # expect_claims_error <name> <fixed text the error names> [option...]: check-fs-claims.sh rejects the tree with that message.
     local name=$1 text=$2 output
     shift 2
-    if output=$("$claims" "$@" "$work/claims" 2>&1); then
+    if output=$("$claims_copy" "$@" "$work/claims" 2>&1); then
         fail "$name was accepted"
     elif ! grep -qF -- "$text" <<<"$(grep 'error:' <<<"$output")"; then
         fail "$name was rejected without the message '$text': $output"
@@ -1685,7 +1690,7 @@ expect_claims_error() {
 }
 fv=docs/formal-verification
 claims_tree
-expect_pass "a tree that follows the claims rules" "$claims" "$work/claims"
+expect_pass "a tree that follows the claims rules" "$claims_copy" "$work/claims"
 # Rule 1: every document is converted or legacy; a converted one leaves the list; a name never joins it.
 claims_tree
 printf '# A new document\n' >"$work/claims/$fv/fs-991-new.md"
@@ -1736,7 +1741,7 @@ claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: m2
 expect_claims_error "an EXECUTED case that no cases file holds" "EXECUTED names m2-, which is not a file, a test or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
 claims_tree
 claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: GateTest, chains/x/src/test/resources/demo-cases.tsv, m1-value]")'
-expect_pass "EXECUTED names that are a declared test, a file and a whole part of a case name" "$claims" "$work/claims"
+expect_pass "EXECUTED names that are a declared test, a file and a whole part of a case name" "$claims_copy" "$work/claims"
 claims_tree
 claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: SealedGate]")'
 expect_claims_error "an EXECUTED name declared outside the test trees" "EXECUTED names SealedGate, which is not a file, a test or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
@@ -1771,8 +1776,8 @@ expect_claims_error "a done line marked open" "P1.1 is done (COMPILED) and carri
 claims_tree
 claims_edit "$fv/README.md" 't.replace("P1 EXECUTED; P2 ASSUMED.", "P1 PROVED; P2 PROVED.")'
 expect_claims_error "a converted README row written by hand" "the status of fs-990-fixture.md is not the text made from its claims list (run check-fs-claims.sh --write): 'P1 EXECUTED; P2 ASSUMED. Open lines: 3. Accepted lines: 1. Outside facts: 2.' (rule 6)"
-"$claims" --write "$work/claims" >/dev/null 2>&1 || fail "check-fs-claims.sh --write did not restore the README rows"
-expect_pass "the README rows after --write" "$claims" "$work/claims"
+"$claims_copy" --write "$work/claims" >/dev/null 2>&1 || fail "check-fs-claims.sh --write did not restore the README rows"
+expect_pass "the README rows after --write" "$claims_copy" "$work/claims"
 # Rule 7: the README row of a legacy document is the fixed LEGACY text.
 claims_tree
 claims_edit "$fv/README.md" 't.replace("| [Doc](fs-659-canonical-encodings.md) | LEGACY: not yet in the claims format.", "| [Doc](fs-659-canonical-encodings.md) | Proved for every input.")'
@@ -1783,7 +1788,7 @@ printf 'The check never fails open.\n' >>"$work/claims/$fv/fs-657-key-scope-boun
 expect_claims_error "a legacy document that gains a universal line" "fs-657-key-scope-boundaries.md: has 1 lines with a universal word (never, always, every, no, only), more than the 0 in scripts/ci/fs-claims-legacy.txt; a legacy document cannot gain one (rule 8)"
 claims_tree
 printf 'The check runs `every` time and on `no` input.\n' >>"$work/claims/$fv/fs-657-key-scope-boundaries.md"
-expect_pass "universal words inside code spans" "$claims" "$work/claims"
+expect_pass "universal words inside code spans" "$claims_copy" "$work/claims"
 claims_tree
 claims_edit scripts/ci/fs-claims-legacy.txt 't.replace("fs-661-pairing-and-transport.md 0", "fs-661-pairing-and-transport.md 2")'
 expect_claims_error "a legacy count that is higher than the document" "fs-661-pairing-and-transport.md: has 0 lines with a universal word, fewer than the 2 in scripts/ci/fs-claims-legacy.txt; lower its number to 0 (rule 8)"
@@ -1793,8 +1798,8 @@ expect_claims_error "--closable on a document with open lines" "fs-990-fixture.m
 expect_claims_error "--closable on a legacy document" "fs-655-vault-fail-closed-wipe.md is not converted to the claims format" --closable fs-655-vault-fail-closed-wipe.md
 claims_edit "$fv/fs-990-fixture.md" 't.replace(" [OPEN]", " [accepted 2026-12-01]")'
 printf -- '- fs-990-fixture.md %s 2026-12-01 Accepted.\n' P2 C1 L1 >>"$work/claims/$fv/accepted-gaps.md"
-"$claims" --write "$work/claims" >/dev/null 2>&1 || fail "check-fs-claims.sh --write failed on a document with every gap accepted"
-expect_pass "--closable on a document with every gap accepted" "$claims" --closable fs-990-fixture.md "$work/claims"
+"$claims_copy" --write "$work/claims" >/dev/null 2>&1 || fail "check-fs-claims.sh --write failed on a document with every gap accepted"
+expect_pass "--closable on a document with every gap accepted" "$claims_copy" --closable fs-990-fixture.md "$work/claims"
 expect_pass "the repository FS documents" "$claims"
 
 if [ "$failed" -ne 0 ]; then
