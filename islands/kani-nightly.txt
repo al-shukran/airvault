@@ -44,3 +44,6 @@ transport::proofs::path_request_is_the_request_rule_of_its_facts
 solana_offchain::proofs::a_well_formed_list_follows_the_first_signer_rule
 # FS-660 router ledger, the flat parsers: amount_at_reads_32_big_endian_bytes SUCCESSFUL in 107 s on the laptop (2026-12-01, load 6), so nightly.
 router::proofs::amount_at_reads_32_big_endian_bytes
+# #2579: the Solana and Algorand key request proof (transport) peaks above 6 GB. Alone on the laptop 5.8 and 6.2 GiB (124 s and 115 s);
+# on claudeserver02 (7 GiB) cbmc was OOM-killed at 7.4 GiB after 365 s, so its true peak is higher. Nightly only, one at a time.
+transport::proofs::key_request_is_the_request_rule_of_its_facts
