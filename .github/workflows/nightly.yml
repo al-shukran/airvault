@@ -8,8 +8,8 @@ name: nightly
 # tests), and `screenshots`, `fuzz` and `emulator` need it, so a master that does not lint or compile stops there. On a master
 # push only `build` and then `screenshots` run: one job at a time. `screenshots` re-records the Roborazzi goldens on the Linux
 # runner (the image they must come from), and a changed golden goes to the goldens-refresh pull request for review rather than
-# failing the run. `full` (the R8 build and OWASP), `fuzz` (real fuzzing), `emulator` (instrumented tests and benchmarks) and
-# `kani` (every Kani proof) are schedule-only. A scheduled run on an unchanged master runs `full` only (`changes`).
+# failing the run. `full` (the R8 build and OWASP), `fuzz` (real fuzzing), `emulator` (instrumented tests and benchmarks), `kani`
+# (every Kani proof) and `router-oracle` (the mainnet router check) are schedule-only. A scheduled run on an unchanged master runs `full` only (`changes`).
 #
 # Nightly saves no build cache: its setup-gradle steps run with cache-disabled or cache-read-only. `build` saves the dependency
 # cache only on a miss, under the key ci.yml uses.
@@ -491,12 +491,67 @@ jobs:
         timeout-minutes: 270
         run: scripts/ci/run-step.sh kani-nightly
 
+  # The router oracle (FS-660, #660 plan step 5d) against Ethereum mainnet, through the public endpoint of scripts/ci/router-oracle.py
+  # (owner ruling N3; no secret). It runs the fixed cases, then the cases RouterOracleGeneratorTest generates for this UTC day. Exit 2
+  # means the endpoint could not be reached and nothing was checked: the script is retried once after 60 seconds, then the job fails
+  # with its "NOT RUN" line. Not in pr-ok. It saves no cache: a restore only, as in screenshots.
+  router-oracle:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21.0.13+9'
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-disabled: true
+
+      - name: Restore the Gradle dependency cache
+        id: deps
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.DEPS_CACHE_PATHS }}
+          key: deps-v3-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/verification-metadata.xml', 'gradle/wrapper/gradle-wrapper.properties', '**/*.gradle.kts', 'settings.gradle.kts', 'gradle.properties') }}
+
+      - name: Resolve every configuration (online, on a cache miss only)
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: scripts/ci/run-step.sh resolve
+
+      # The generator writes to $RUNNER_TEMP (an absolute path: the test JVM runs in its module directory). --rerun, because the
+      # test writes a file outside the build and Gradle would not know to run it again.
+      - name: Router oracle, the fixed cases then the generated ones
+        run: |
+          set -euo pipefail
+          oracle() {
+            local rc=0
+            python3 scripts/ci/router-oracle.py "$@" || rc=$?
+            if [ "$rc" -eq 2 ]; then
+              echo "::warning::router oracle: the endpoint could not be reached; retrying in 60 seconds"
+              sleep 60
+              python3 scripts/ci/router-oracle.py "$@"
+            elif [ "$rc" -ne 0 ]; then
+              return "$rc"
+            fi
+          }
+          generated="$RUNNER_TEMP/router-oracle-generated.tsv"
+          oracle
+          ./gradlew --offline :chains:evm:signer:test --rerun --tests '*RouterOracleGeneratorTest*' -DrouterOracle.generate="$generated"
+          test -s "$generated"
+          oracle --generated "$generated"
+
   report:
     # Guideline 2.5: one issue per failing check, named for the check. A run that fails a check with an open issue comments on
     # that issue instead. This one job reads the needs results, so parallel failures cannot open several issues.
     # Only master reports: a manual run on a branch cannot restore master's dependency cache once the branch changes a Gradle file
     # (fuzz fails on that miss by design), and it checks code that is not on master, so its failures are not master's.
-    needs: [build, full, screenshots, fuzz, emulator, kani]
+    needs: [build, full, screenshots, fuzz, emulator, kani, router-oracle]
     if: failure() && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
