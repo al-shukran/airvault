@@ -344,6 +344,12 @@ def check_ci(doc):
     steps = [s for s in job.get("steps") or [] if isinstance(s, dict)]
     if not any(s.get("id") == "kani-scope" and "scripts/ci/islands-needed.sh" in str(s.get("run", "")) for s in steps):
         errors.append("ci.yml pr-ok has no kani-scope step that runs scripts/ci/islands-needed.sh, so nothing decides whether Kani runs")
+    if not any(s.get("id") == "scope" and "scripts/ci/scope.py" in str(s.get("run", "")) for s in steps):
+        errors.append("ci.yml pr-ok has no scope step that runs scripts/ci/scope.py, so nothing decides what a pull request checks")
+    for s in steps:
+        for output, no in re.findall(r"steps\.scope\.outputs\.(\w+)\s*==\s*'([^']*)'", str(s.get("if", ""))):
+            if (output, no) != ("gradle", "selected"):
+                errors.append("ci.yml pr-ok step %s runs only when the scope output %s is '%s', so it skips when the scope step gave no answer; compare with != instead" % (s.get("name") or s.get("id") or s.get("uses"), output, no))
     if not any(s.get("run") == "scripts/ci/run-step.sh kani" for s in steps):
         errors.append("ci.yml pr-ok has no step that runs scripts/ci/run-step.sh kani, so the Kani proofs never run")
 

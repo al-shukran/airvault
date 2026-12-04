@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Runs one CI step (scripts/ci/README.md). ci.yml runs the gate steps in this order, in one job: static, manifest, compile, unit,
-# fuzz. nightly.yml runs lint, apk and android-tests. Every Gradle call runs --offline except `resolve`, the one online step, and
+# Runs one CI step (scripts/ci/README.md). ci.yml runs the gate steps in this order, in one job: guards, selftest, lean, kani,
+# manifest, then compile, unit and fuzz on a push, or selected and fuzz on a pull request. scripts/ci/scope.py decides which of
+# them a pull request runs, and passes what it selected in CI_GUARDS, CI_LEAN_FILES, CI_GRADLE_ARGS and CI_FUZZ_TESTS; without
+# those variables each step checks everything. nightly.yml runs lint, apk and android-tests. Every Gradle call runs --offline except `resolve`, the one online step, and
 # none runs --continue: the first failing task stops the step, and a test task stops at its first failing test (--fail-fast).
 set -euo pipefail
 
@@ -13,17 +15,20 @@ usage: scripts/ci/run-step.sh <step>
 
 steps:
   resolve        the one online step: ./gradlew resolveAll, retried only on network errors
-  static         no Gradle: bash -n on every script, the test-network, workflow, cleartext, Java-source, release-log-identifier, short-address, mnemonic, vault-entry-caller, unlock-stretch, key-access-caller and chain-dependency guards, the vendored brotli checksums, the guard self-test
+  static         no Gradle: guards, then selftest
+  guards         no Gradle: bash -n on every script, the test-network, workflow, cleartext, Java-source, release-log-identifier, short-address, mnemonic, vault-entry-caller, unlock-stretch, key-access-caller, chain-dependency and FS-claims guards, the vendored brotli checksums; CI_GUARDS names the ones to run
+  selftest       no Gradle: the guard self-test (scripts/ci/selftest-guards.sh)
   manifest       merged manifests: no INTERNET or ACCESS_NETWORK_STATE in :app, Lumio's allow-list, OkHttp off :app's release classpath
   compile        the main and unit-test code of :app, :lumio, :shared and of every pure JVM module with tests
   unit           every unit test except the Roborazzi pixel tests of :app and :lumio and the fuzz targets
-  fuzz           the Jazzer seed replays (app.lensly.fuzz.*), in their own JVM with -PfuzzLane
+  selected       the compile and test tasks in CI_GRADLE_ARGS: what scripts/ci/scope.py selected for a pull request
+  fuzz           the Jazzer seed replays (app.lensly.fuzz.*, or the targets in CI_FUZZ_TESTS), in their own JVM with -PfuzzLane
   kani           the Kani proofs of the Rust islands in parallel, without the slow harnesses in islands/kani-nightly.txt and the heavy
                  ones in islands/kani-heavy.txt; no Gradle; ci.yml runs it only when islands/ or its scripts changed, and it fails when cargo kani lists a harness that islands/kani-gate.txt does not name
   kani-nightly   the slow Kani proofs that islands/kani-nightly.txt lists, KANI_NIGHTLY_JOBS at a time (nightly.yml, after kani)
   kani-heavy     the heavy Kani proofs that islands/kani-heavy.txt lists, one at a time, on a machine with 32 GB or more; no workflow runs it
   lean           the Lean 4 proofs of islands/lean/: the FS-658 ceilings the Kani proofs build on, the FS-656 texts, and the FS-660 describers' effect choice;
-                 no Gradle; ci.yml runs it on every push, and nightly.yml before kani
+                 no Gradle; CI_LEAN_FILES names the files to check; nightly.yml runs it before kani
   lint           lintReportDebug of the main sources of :app, :lumio and :shared (nightly)
   apk            the Lumio debug APK, :lumio:assembleDebug (nightly)
   android-tests  androidTest and benchmark compile of :app and :lumio (nightly)
@@ -85,27 +90,58 @@ run_resolve() {
     online ./gradlew --dry-run --configuration-cache "${prime_tasks[@]}"
 }
 
+# Puts the words of the variable named $1 into SELECTED, each checked against the pattern $2. scripts/ci/scope.py writes these
+# variables from the names of changed files, so a word outside the pattern stops the step.
+SELECTED=()
+selected_words() {
+    local word
+    SELECTED=()
+    read -r -a SELECTED <<< "${!1}"
+    for word in ${SELECTED[@]+"${SELECTED[@]}"}; do
+        [[ "$word" =~ $2 ]] || { echo "error: $1 holds the unexpected word '$word'" >&2; exit 1; }
+    done
+}
+
+# The static guards, by the names scripts/ci/scope.py selects them with (its GUARDS table names the files each one reads).
+GUARD_NAMES=(bash-n test-network mnemonics cleartext-sources java-sources release-log-identifiers address-short vault-entry-callers
+    unlock-stretch key-access-callers chains-dependencies fs-claims brotli workflow-guards)
+
+run_guard() {
+    case "$1" in
+        bash-n)
+            local scripts=0 script
+            while IFS= read -r script; do
+                bash -n "$script"
+                scripts=$((scripts + 1))
+            done < <(find "$ROOT/scripts" -type f -name '*.sh' | sort)
+            echo "run-step: bash -n passed for $scripts script(s)"
+            ;;
+        # The vendored brotli tree matches the checksums recorded for upstream v1.2.1 (app/src/main/cpp/brotli/UPSTREAM.sha256).
+        brotli) (cd app/src/main/cpp/brotli && shasum -a 256 -c --quiet UPSTREAM.sha256) ;;
+        test-network | mnemonics | cleartext-sources | java-sources | release-log-identifiers | address-short | vault-entry-callers | \
+            unlock-stretch | key-access-callers | chains-dependencies | fs-claims | workflow-guards)
+            "scripts/ci/check-$1.sh"
+            ;;
+        *) echo "run-step: unknown guard: $1" >&2; exit 1 ;;
+    esac
+}
+
+# Every guard, or the ones CI_GUARDS names (set and empty: none).
+run_guards() {
+    local -a picked=("${GUARD_NAMES[@]}")
+    local guard
+    if [ -n "${CI_GUARDS+set}" ]; then
+        selected_words CI_GUARDS '^[a-z-]+$'
+        picked=(${SELECTED[@]+"${SELECTED[@]}"})
+    fi
+    for guard in ${picked[@]+"${picked[@]}"}; do
+        run_guard "$guard"
+    done
+    echo "run-step: ${#picked[@]} of ${#GUARD_NAMES[@]} static guard(s) ran"
+}
+
 run_static() {
-    local scripts=0 script
-    while IFS= read -r script; do
-        bash -n "$script"
-        scripts=$((scripts + 1))
-    done < <(find "$ROOT/scripts" -type f -name '*.sh' | sort)
-    echo "run-step: bash -n passed for $scripts script(s)"
-    scripts/ci/check-test-network.sh
-    scripts/ci/check-mnemonics.sh
-    scripts/ci/check-cleartext-sources.sh
-    scripts/ci/check-java-sources.sh
-    scripts/ci/check-release-log-identifiers.sh
-    scripts/ci/check-address-short.sh
-    scripts/ci/check-vault-entry-callers.sh
-    scripts/ci/check-unlock-stretch.sh
-    scripts/ci/check-key-access-callers.sh
-    scripts/ci/check-chains-dependencies.sh
-    scripts/ci/check-fs-claims.sh
-    # The vendored brotli tree matches the checksums recorded for upstream v1.2.1 (app/src/main/cpp/brotli/UPSTREAM.sha256).
-    (cd app/src/main/cpp/brotli && shasum -a 256 -c --quiet UPSTREAM.sha256)
-    scripts/ci/check-workflow-guards.sh
+    (unset CI_GUARDS; run_guards)
     scripts/ci/selftest-guards.sh
 }
 
@@ -177,9 +213,24 @@ run_unit() {
     gradle -PskipScreenshotTests "${tasks[@]}"
 }
 
+# The compile and test tasks that scripts/ci/scope.py selected for the change (CI_GRADLE_ARGS), in one Gradle call. A test task
+# carries one --tests per selected class; selected-tests.init.gradle lets a class that holds no test pass.
+run_selected() {
+    selected_words CI_GRADLE_ARGS '^(:[A-Za-z0-9_:-]+|--tests|--fail-fast|[A-Za-z0-9_.]+)$'
+    [ "${#SELECTED[@]}" -gt 0 ] || { echo "error: CI_GRADLE_ARGS names no task" >&2; exit 1; }
+    gradle -PskipScreenshotTests --init-script scripts/ci/selected-tests.init.gradle "${SELECTED[@]}"
+}
+
 run_fuzz() {
     # Jazzer and Robolectric cannot share a JVM, so the fuzz targets run in their own Gradle invocation.
-    gradle :shared:testDebugUnitTest --tests 'app.lensly.fuzz.*' --fail-fast -PfuzzLane
+    local -a targets=(--tests 'app.lensly.fuzz.*')
+    local word
+    if [ -n "${CI_FUZZ_TESTS:-}" ]; then
+        targets=()
+        selected_words CI_FUZZ_TESTS '^app\.lensly\.fuzz\.[A-Za-z0-9_.*]+$'
+        for word in "${SELECTED[@]}"; do targets+=(--tests "$word"); done
+    fi
+    gradle :shared:testDebugUnitTest "${targets[@]}" --fail-fast -PfuzzLane
 }
 
 # Kani proves the islands' decisions (islands/src/), in islands/, where rust-toolchain.toml pins the toolchain. A harness that
@@ -292,10 +343,21 @@ run_lean() {
         mkdir -p "$home"
         tar --zstd -xf "$dir/lean.tar.zst" -C "$home"
     fi
-    local file
-    for file in "$ROOT"/islands/lean/*.lean; do
-        (cd "$ROOT/islands" && "$lean_bin" "lean/$(basename "$file")")
-    done
+    # Every file of islands/lean, or the ones CI_LEAN_FILES names. Each file is checked on its own, so they run side by side, one
+    # per CPU; a failing file prints its output and stops the rest.
+    local -a files=()
+    local file logs
+    if [ -n "${CI_LEAN_FILES:-}" ]; then
+        selected_words CI_LEAN_FILES '^[A-Za-z0-9_]+\.lean$'
+        files=("${SELECTED[@]}")
+    else
+        for file in "$ROOT"/islands/lean/*.lean; do files+=("$(basename "$file")"); done
+    fi
+    logs="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/lean-logs.XXXXXX")"
+    (cd "$ROOT/islands" && printf '%s\n' "${files[@]}" | xargs -P "$(getconf _NPROCESSORS_ONLN)" -I '{}' \
+        sh -c '"$0" "lean/$2" > "$1/$2.log" 2>&1 || { cat "$1/$2.log"; echo "run-step: lean/$2 failed" >&2; exit 255; }' "$lean_bin" "$logs" '{}')
+    cat "$logs"/*.log
+    echo "run-step: Lean checked ${#files[@]} file(s)"
 }
 
 # Lint analyses the main sources of each module; the unit-test, androidTest and test-fixture analyses are left out. Lint still
@@ -323,6 +385,9 @@ run_android_tests() {
 case "$step" in
     resolve) run_resolve ;;
     static) run_static ;;
+    guards) run_guards ;;
+    selftest) scripts/ci/selftest-guards.sh ;;
+    selected) run_selected ;;
     manifest) run_manifest ;;
     compile) run_compile ;;
     unit) run_unit ;;

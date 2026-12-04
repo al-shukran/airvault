@@ -1,0 +1,9 @@
+// scripts/ci/run-step.sh passes this file when the pull request gate runs only the test classes a change selects
+// (scripts/ci/scope.py). A selected class can hold no test that the task runs (a helper beside the tests, a class the task
+// filters out), and Gradle fails a filtered test task that matches nothing. The selection is computed, not typed, so a filter
+// that matches nothing is not an error here.
+allprojects {
+    tasks.withType(Test).configureEach {
+        filter.failOnNoMatchingTests = false
+    }
+}
