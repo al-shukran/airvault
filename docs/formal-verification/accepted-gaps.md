@@ -5,7 +5,7 @@
 ## Question 1: scope lines (PART and NOT), answer A, 2026-12-05
 
 - fs-655-vault-fail-closed-wipe.md P1 2026-12-05 If any part of the vault's saved state cannot be checked, the vault never unlocks.
-- fs-655-vault-fail-closed-wipe.md P2 2026-12-05 When that happens, the vault wipes itself on the next unlock attempt, before any password is checked.
+- superseded 2026-12-05, new text waits for the owner: fs-655-vault-fail-closed-wipe.md P2 2026-12-05 When that happens, the vault wipes itself on the next unlock attempt, before any password is checked.
 - fs-655-vault-fail-closed-wipe.md P3 2026-12-05 Nothing a remote app, QR code, or network message sends can cause the wipe.
 - fs-655-vault-fail-closed-wipe.md P4 2026-12-05 Wrong tries wipe the vault at the user's chosen limit, and changing the phone clock or reboot count cannot prevent it.
 - fs-656-shown-equals-signed.md P1 2026-12-05 Every field in the bytes that get signed appears in the review rows, or is explicitly excluded with a reason.
@@ -23,7 +23,7 @@
 - fs-659-canonical-encodings.md P2 2026-12-05 Decoding then encoding the same request gives back the same bytes.
 - fs-659-canonical-encodings.md P3 2026-12-05 No second, different encoding can describe the same request.
 - fs-659-canonical-encodings.md P4 2026-12-05 Invalid or unusual bytes are rejected, not reinterpreted as something else.
-- fs-660-registry-step-coverage.md P2 2026-12-05 No amount, token, or recipient is left out of the steps.
+- superseded 2026-12-05, new text waits for the owner: fs-660-registry-step-coverage.md P2 2026-12-05 No amount, token, or recipient is left out of the steps.
 - fs-661-pairing-and-transport.md P1 2026-12-05 A pairing can be read back correctly after it is created.
 - fs-661-pairing-and-transport.md P2 2026-12-05 A message from a different pairing is rejected.
 - fs-661-pairing-and-transport.md P3 2026-12-05 A changed or forged message is rejected.
