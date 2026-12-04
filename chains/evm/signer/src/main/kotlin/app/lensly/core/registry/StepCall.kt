@@ -14,12 +14,6 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import org.web3j.crypto.Keys
 
-/**
- * The least a v4 pool may deliver for an exact output where the router does not check what it delivered (v4-periphery 4d85e047 and
- * 3231810e): a delivery is an amount of a BalanceDelta, an int128, which a hook may make negative (#2555).
- */
-private val V4_LEAST_DELIVERY: BigInteger = BigInteger.ONE.shiftLeft(127).negate()
-
 /** The address a call names for the native coin, which a router uses as ETH. */
 internal const val NATIVE_COIN = "0x0000000000000000000000000000000000000000"
 
@@ -487,20 +481,14 @@ internal class StepCall private constructor(
          * leave deltas in the pool manager and move no coin (#2418): see [V4Debt]. An exact input owes at most its amount of its input
          * currency, as the pool may fill it in part (#2407), and of zero (OPEN_DELTA) it spends the router's credit, not its coin (#2423), by an
          * amount not stated. An exact output owes an amount that is not known, so paid in the native coin it spends some of the router's ETH.
-         * Each currency a swap pays out is a credit that a later debt nets against: for the last currency of an exact output of an amount, the
-         * least the router takes of it, which is the stated amount only where the router reverts on less ([RouterEffect.V4Swap.fills]), and
-         * elsewhere [V4_LEAST_DELIVERY] (#2458, #2555); an amount not stated for any other.
+         * Each currency a swap pays out makes its debt not known.
          */
         is RouterEffect.V4Swap -> {
             val amount = effect.amount.peekWord()
             val input = v4Debt(effect.parts, effect.tokenIn)
-            if (effect.exactIn && amount.signum() != 0) input.owed += amount else input.credit = null
+            input.owed = if (effect.exactIn && amount.signum() != 0) input.owed?.plus(amount) else null
             if (!effect.exactIn && effect.tokenIn == NATIVE_COIN) spendUnknownFromRouter(NATIVE_COIN)
-            val out = paidOut(effect.pools)
-            out.forEachIndexed { index, currency ->
-                val debt = v4Debt(effect.parts, currency.peekAddress())
-                debt.credit = if (index == out.lastIndex && !effect.exactIn && amount.signum() != 0) debt.credit?.plus(if (effect.fills) amount else V4_LEAST_DELIVERY) else null
-            }
+            for (currency in paidOut(effect.pools)) v4Debt(effect.parts, currency.peekAddress()).owed = null
             effect.line(this)
         }
         /**
@@ -519,7 +507,7 @@ internal class StepCall private constructor(
                 payDebt(currency, debt, maximum = null, fromRouter = !effect.payerIsUser)
             } else {
                 if (!effect.payerIsUser) spendOrEmpty(currency, amount)
-                debt.credit = null
+                debt.owed = null
             }
             effect.line(this)
         }
@@ -540,7 +528,7 @@ internal class StepCall private constructor(
         is RouterEffect.V4Take -> {
             val amount = effect.amount.peekWord()
             val debt = v4Debt(effect.parts, effect.currency.peekAddress())
-            if (amount.signum() != 0) debt.owed += amount else debt.credit = null
+            debt.owed = if (amount.signum() != 0) debt.owed?.plus(amount) else null
             keepInRouter(effect.currency.peekAddress(), effect.recipient.peekAddress())
             effect.line(this)
         }
@@ -549,7 +537,7 @@ internal class StepCall private constructor(
          * (recipient flags). A portion of 0 bips is 0, so nothing is taken. Any portion reads the whole credit, which reverts on a debt.
          */
         is RouterEffect.V4TakePortion -> {
-            v4Debt(effect.parts, effect.currency.peekAddress()).credit = null
+            v4Debt(effect.parts, effect.currency.peekAddress()).owed = null
             if (effect.bips.peekWord().signum() != 0) keepInRouter(effect.currency.peekAddress(), effect.recipient.peekAddress())
             effect.line(this)
         }
@@ -561,17 +549,14 @@ internal class StepCall private constructor(
     }
 
     /**
-     * What the router owes the pool manager in one currency in one V4_SWAP command, which is one unlock of the pool manager (#2418). A v4
-     * swap moves no coin: it leaves a delta, and the router's coin leaves it only by a settle (DeltaResolver.sol:38-48). A credit of the
-     * same unlock nets against a debt, so a debt does not say that the coin is paid. [owed] is the sum of the amounts of the exact inputs
-     * paid in the currency and of the takes of a stated amount since the last settle of the whole debt: the most they owe when every pool
-     * fills them in full. [credit] is the sum of the least the router takes of each exact output that pays the currency out since then:
-     * its stated amount where the router reverts on less, and [V4_LEAST_DELIVERY] elsewhere (#2458, #2555). It is null once an action may
-     * have moved the delta by an amount not stated, so that settle may pay less or more by a part that is not known.
+     * What the router may owe the pool manager in one currency in one V4_SWAP command (#2418). A v4 swap moves no coin: the router's coin
+     * leaves it only by a settle. [owed] is the sum of the amounts of the exact inputs paid in the currency and of the takes of a stated
+     * amount since the last settle of the whole debt: the most they owe. It is null once an action moved the delta by an amount the call
+     * does not state (an exact output, a currency a swap pays out, OPEN_DELTA, a settle of an amount, a take of all or of a portion).
+     * Lensly does not net a credit against a debt (FS-660 M5).
      */
     private class V4Debt(val command: StepValue) {
-        var owed: BigInteger = BigInteger.ZERO
-        var credit: BigInteger? = BigInteger.ZERO
+        var owed: BigInteger? = BigInteger.ZERO
     }
 
     /** The debt in each currency of the last V4_SWAP command: each command starts with none, as the pool manager reverts on an open delta. */
@@ -582,23 +567,20 @@ internal class StepCall private constructor(
 
     /**
      * A settle of the router's whole debt of [currency], at most [maximum] when it names one (SETTLE_ALL reverts above it), paid from the
-     * router when [fromRouter]: with every credit since the last such settle stated, it spends up to [V4Debt.owed] less [V4Debt.credit] and
-     * no more than [maximum], as the pools may fill in part. Every run that goes through pays no more than that, and some run pays at least
-     * it, so the ledger shows exactly what surely stays (V4SwapSteps.lean, `a_settle_of_the_whole_debt_pays_no_more_than_recorded` and
-     * `a_settle_of_the_whole_debt_spends_no_more_than_the_router_can_pay`); otherwise some part that is not known. The pool manager then
-     * holds no delta for the router in [currency], so the debt starts again from none.
+     * router when [fromRouter]. With [V4Debt.owed] known it spends up to that and no more than [maximum], as a pool may fill in part (the
+     * caution). With it not known it
+     * spends a part that is not known, so what the router holds of [currency] shows the DANGER unless a later step takes it all out.
      */
     private fun payDebt(currency: String, debt: V4Debt, maximum: BigInteger?, fromRouter: Boolean) {
-        val most = debt.credit?.let { (debt.owed - it).max(BigInteger.ZERO) }?.let { maximum?.min(it) ?: it }
+        val most = debt.owed?.let { maximum?.min(it) ?: it }
         if (fromRouter && most == null) spendUnknownFromRouter(currency)
         if (fromRouter && most != null && most.signum() != 0) router.append(RouterOp.SPEND_UP_TO, currency, amount = most)
         debt.owed = BigInteger.ZERO
-        debt.credit = BigInteger.ZERO
     }
 
     /** A TAKE_ALL of [currency] (V4Router.sol:58-63, DeltaResolver.sol:71-76): it takes the whole credit, an amount not stated. */
     fun v4TakeAll(parts: V4Parts, currency: StepValue) {
-        v4Debt(parts, currency.peekAddress()).credit = null
+        v4Debt(parts, currency.peekAddress()).owed = null
     }
 
     /** The currencies a v4 swap pays out to the router: each one after its input, in trade order. */

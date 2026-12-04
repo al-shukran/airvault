@@ -4,6 +4,8 @@
 Runs each case of chains/evm/signer/src/test/resources/router-oracle-cases.tsv against the real router bytecode on Ethereum
 mainnet and checks the `real` column. One read-only eth_call per case: Multicall3.aggregate3Value reads the router's balance of
 each watched token, makes the router call with its value, and reads the balances again. Nothing is signed or sent.
+The router's caller is the signer, as in a real transaction: the eth_call goes to the signer's address with a state override whose
+code accepts plain ETH (so refundETH and flag 0x...01 pay the signer) and delegatecalls Multicall3 for everything else.
 
     python3 scripts/ci/router-oracle.py            # every case
     python3 scripts/ci/router-oracle.py ur-sweep   # cases whose name starts with the argument
@@ -22,8 +24,20 @@ RPC = os.environ.get("ROUTER_ORACLE_RPC", "https://ethereum-rpc.publicnode.com")
 CASES = pathlib.Path(__file__).resolve().parents[2] / "chains/evm/signer/src/test/resources/router-oracle-cases.tsv"
 MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11"
 NATIVE = "0x" + "00" * 20
-# The eth_call sender: any account that holds more ETH than a case sends. WETH9 holds millions.
-SENDER = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"
+# The signer of every case (the address the case file names); the override gives it more ETH than any case sends.
+SIGNER = "0x0bf93ea5a1fa4ce3dd22c7ffd314462d3869777f"
+SIGNER_BALANCE = hex(10**20)
+# The signer's code for the eth_call: empty calldata stops (accepts ETH); any other calldata is delegatecalled to Multicall3 and
+# its return data or revert is passed back.
+SIGNER_CODE = "0x" + "".join([
+    "36", "15", "6032", "57",                     # 00: if calldatasize == 0, jump to 0x32 (stop)
+    "36", "5f", "5f", "37",                       # 05: copy the calldata to memory 0
+    "5f", "5f", "36", "5f", "73" + MULTICALL3[2:], "5a", "f4",  # 09: delegatecall(gas, Multicall3, 0, calldatasize, 0, 0)
+    "3d", "5f", "5f", "3e",                       # 24: copy the return data to memory 0
+    "602e", "57", "3d", "5f", "fd",               # 28: on failure revert with it
+    "5b", "3d", "5f", "f3",                       # 2e: on success return it
+    "5b", "00",                                   # 32: stop
+])
 AGGREGATE3_VALUE = bytes.fromhex("174dea71")
 GET_ETH_BALANCE = bytes.fromhex("4d2301cc")
 BALANCE_OF = bytes.fromhex("70a08231")
@@ -77,10 +91,13 @@ def run(case):
     tokens = watched.split(",")
     reads = [balance_call(token, router) for token in tokens]
     calls = reads + [(router, int(value), bytes.fromhex(calldata[2:]))] + reads
-    reply = rpc("eth_call", [{"from": SENDER, "to": MULTICALL3, "value": hex(int(value)), "data": "0x" + aggregate(calls).hex()}, "latest"])
+    call = {"from": SIGNER, "to": SIGNER, "value": hex(int(value)), "data": "0x" + aggregate(calls).hex()}
+    reply = rpc("eth_call", [call, "latest", {SIGNER: {"code": SIGNER_CODE, "balance": SIGNER_BALANCE}}])
     if "error" in reply:
         return "reverts", str(reply["error"].get("message", reply["error"]))[:120]
     data = results(bytes.fromhex(reply["result"][2:]))
+    if len(data) != 2 * len(tokens) + 1:
+        return "reverts", f"the call returned {len(data)} results, not {2 * len(tokens) + 1}"
     before = [int.from_bytes(d[:32], "big") for d in data[:len(tokens)]]
     after = [int.from_bytes(d[:32], "big") for d in data[len(tokens) + 1:]]
     stays = [f"{token} +{b - a}" for token, a, b in zip(tokens, before, after) if b > a]

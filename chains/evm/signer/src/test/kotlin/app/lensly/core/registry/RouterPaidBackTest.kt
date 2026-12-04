@@ -13,8 +13,8 @@ import org.web3j.utils.Numeric
 
 /**
  * A payment that comes back to the router is not out of it (FS-660 M2, #660). WETH9 wraps the native coin it is paid and credits the
- * sender, and a fee can name the router itself. Each case was run on the mainnet bytecode (scripts/ci/router-oracle.py, cases of the
- * same names): the router held what the test says. A call that leaves coin in the router must show the leftover DANGER.
+ * sender, and a fee can name the router itself. These tests check what Lensly shows. What the real routers do with calls of these shapes
+ * is checked on mainnet bytecode by scripts/ci/router-oracle.py, with the amounts and tokens of router-oracle-cases.tsv.
  */
 class RouterPaidBackTest {
     private val swapRouter = "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45"
