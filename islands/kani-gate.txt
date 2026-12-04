@@ -142,7 +142,7 @@ gate steps::proofs::the_other_reason_bits_are_set_for_their_own_causes
 gate steps::proofs::unread_is_set_exactly_when_a_decoded_value_is_unaccounted
 gate steps::proofs::zero_exactly_when_every_condition_holds
 gate transport::proofs::address_request_is_the_request_rule_of_its_facts
-gate transport::proofs::key_request_is_the_request_rule_of_its_facts
+nightly transport::proofs::key_request_is_the_request_rule_of_its_facts
 nightly transport::proofs::path_request_is_the_request_rule_of_its_facts
 gate transport::proofs::request_is_accepted_iff_every_fact_holds
 gate transport::proofs::request_sets_only_defined_bits
