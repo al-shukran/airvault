@@ -38,15 +38,15 @@
 - P3.10 A call to a listed contract whose calldata is not its canonical encoding is refused with its raw data, and nothing is signed. [ARGUED] [OPEN]
 - P3.11 Only the companion of `ShownSteps` (`of` and `UNREADABLE`) makes a `ShownSteps`, which carries a call's steps to the review. [COMPILED: ShownSteps]
 - P3.12 A router call whose steps may leave more than 8 different tokens in the router at once, or that sends a value wider than 256 bits, is shown as 'cannot read'. [TESTED: RouterDescribeTest] [OPEN]
-- P3.13 A Multicall3 batch whose call values do not sum exactly to the value sent is refused. [PROVED: sums_to_is_exact, add_to_sum_is_exact, router_sums_to_export_passes_its_arguments_unchanged]
-- P3.13b A batch whose calls name their values is made only by `FundedBatch.of`, which asks the island for that sum. [COMPILED: FundedBatch]
+- P3.13 A Multicall3 batch whose call values do not sum exactly to the value sent is refused. [PROVED: sums_to_is_exact, add_to_sum_is_exact, router_sums_to_export_passes_its_arguments_unchanged, funded_batch_made_iff]
+- P3.13b Only `FundedBatch.of` makes a `FundedBatch`, which carries a batch and the value it receives to the review. [COMPILED: FundedBatch]
 - P4.1 When no describer produced the steps, the step check never answers 0. [PROVED: steps_that_no_describer_produced_are_never_ok]
 - P4.2 Kotlin reads the island's answer as the sealed `StepsVerdict`, and the review holds a call's steps only as a `ShownSteps`. [COMPILED: StepsVerdict, ShownSteps]
 - P4.3 `ShownSteps.of` shows a describer's steps only when they exist, the step answer is 0 and the held set did not overflow; every other case is the unreadable line. [PROVED: shown_iff_zero, shown_iff, unreadable_when_the_answer_is_not_zero, unreadable_when_the_held_set_overflows]
 
 ### Copies
 
-- C1 (P2, P3) `islands/lean/LedgerFeed.lean` is a copy of `StepLedger.verdict` and the `StepValue` registrations. [GUARDED: pinCheck] [OPEN]
+- C1 (P2, P3) `islands/lean/LedgerFeed.lean` is a copy of `StepLedger.verdict`, the `StepValue` registrations, `toUint256` and `FundedBatch.of` with `BatchSum`. [GUARDED: pinCheck] [OPEN]
 - C2 (P3) `islands/lean/UnreadRollback.lean` is a copy of `RouterHeld`, `StepCall.nested`, `StepLedger.nested` and the command read in `stepOf`. [GUARDED: pinCheck] [OPEN]
 - C3 (P1, P3) `islands/lean/SwapRouterSteps.lean` is a copy of the multicall batch of `SwapRouterSteps.kt` and of `StepCall.keepSent`. [GUARDED: pinCheck] [accepted 2026-12-05]
 - C4 (P1) `islands/lean/UniversalRouterSteps.lean` is a copy of the command, Permit2 batch and allow-revert code of `UniversalRouterSteps.kt` and `Step.kt`. [GUARDED: pinCheck] [accepted 2026-12-05]
