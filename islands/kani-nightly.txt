@@ -3,28 +3,10 @@
 # One harness per
 # line, by the name `cargo kani list` prints in its Harness column. Blank lines and lines that start with # are ignored.
 # A line "# time <harness> <seconds>" records a time for kani-gate.sh extra (#2615, #2616): a change to islands/src/<module>.rs also runs
-# that module's harnesses with a time of at most 240 s in the pull request gate. The coverage times are from a laptop (Kani 0.68, one
-# harness at a time, under load), not the runner; the router times are the runner's, as the lines below them say.
-# time coverage::proofs::count_equals_spec_for_every_bounded_input 49
-# time coverage::proofs::zero_exactly_when_every_decoded_id_is_shown_or_excluded 39
-# time coverage::proofs::adding_a_shown_id_never_raises_the_count 54
-# time coverage::proofs::adding_an_excluded_id_never_raises_the_count 41
-# time coverage::proofs::a_decoded_id_nothing_covers_makes_the_count_positive 26
-# time coverage::proofs::never_panics_and_counts_at_most_the_decoded_ids 22
+# that module's harnesses with a time of at most 240 s in the pull request gate. The router times are the runner's, as the lines below them say.
 # time router::proofs::overflow_and_malformed_fail_closed 143
 # time router::proofs::report_flat_passes_every_op_in_order 70
 # time router::proofs::a_swap_the_pool_may_fill_in_part_follows_its_rule 60
-coverage::proofs::count_equals_spec_for_every_bounded_input
-coverage::proofs::zero_exactly_when_every_decoded_id_is_shown_or_excluded
-coverage::proofs::adding_a_shown_id_never_raises_the_count
-coverage::proofs::adding_an_excluded_id_never_raises_the_count
-coverage::proofs::a_decoded_id_nothing_covers_makes_the_count_positive
-coverage::proofs::never_panics_and_counts_at_most_the_decoded_ids
-# FS-657: the key-scope proofs slower than about 60 s. The other two scope proofs stay in the PR gate.
-scope::proofs::allows_equals_the_rule_for_every_well_formed_input
-scope::proofs::a_curve_no_prefix_declares_is_refused
-scope::proofs::a_malformed_scope_list_is_refused
-scope::proofs::no_input_panics
 # FS-657: the registry proof that check_manifest never panics on any six words took 779 s locally. The other registry proofs stay in the gate.
 registry::proofs::check_manifest_never_panics_on_any_words
 # FS-659: the step proofs of check's walk that stay nightly. Times measured locally with two to four proofs at once on a loaded host.

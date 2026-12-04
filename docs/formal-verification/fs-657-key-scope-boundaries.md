@@ -5,7 +5,7 @@
 ### Scope
 
 - P1 A chain app can only request signatures under account paths that belong to its own blockchain. — PART: each registry rule is proved on one prefix, one network or one pair of prefixes, within the bounds in the lines; the loops that apply them over an app and over a set of apps are argued and tested. [accepted 2026-12-05]
-- P2 No request can make a chain app reach a key at a path outside its allowed range, or on the wrong curve. — PART: proved within the harness bounds, which are below the shipped Bitcoin scope (8 prefixes). [accepted 2026-12-05]
+- P2 No request can make a chain app reach a key at a path outside its allowed range, or on the wrong curve. — FULL for the island's decision: proved for a scope list of any length (P2.1). [accepted 2026-12-05]
 - P3 No chain app can obtain raw private key bytes, the seed, or the mnemonic. — PART: compiled for named access; reflection inside the one process is guarded by a text check. [accepted 2026-12-05]
 - P4 Only the core can produce a signature, and it signs only the request that was approved. — PART: guarded by a text check for "only the core signs"; "only the approved request" is #656 P3. [accepted 2026-12-05]
 
@@ -17,7 +17,7 @@
 - P1.4 `check_manifest` never panics on any six words. [PROVED: check_manifest_never_panics_on_any_words]
 - P1.5 `check_manifest` and `check_shared` apply those rules to every prefix, network and pair, and return the first one broken. [ARGUED] [accepted 2026-12-05]
 - P1.6 `encodeManifest` and `encodeSet` give the island the registry's curves, masks, coin types and links. [TESTED: ChainRegistryIslandDifferentialTest] [accepted 2026-12-05]
-- P2.1 `allows` follows the rule for well-formed input, refuses a foreign curve, a differing fixed level, a bad path or list, and never panics, for at most 2 prefixes of 5 levels and paths of 6 steps. [PROVED: allows_equals_the_rule_for_every_well_formed_input, a_curve_no_prefix_declares_is_refused, a_fixed_level_that_differs_from_its_step_refuses_the_path, an_empty_or_overlong_path_is_refused, a_malformed_scope_list_is_refused, no_input_panics]
+- P2.1 `allows` follows the rule for well-formed input, refuses a foreign curve, a differing fixed level, a bad path or list, and never panics, for a scope list of any length and paths of up to 16 steps. [PROVED: allows_equals_the_rule_for_a_scope_list_of_any_length, an_entry_is_read_by_the_rule]
 - P2.2 The `ScopedKeyAccess` encoder gives the island the app's scopes. [TESTED: ScopedKeyAccessEncodingTest, ScopedKeyAccessDifferentialTest] [accepted 2026-12-05]
 - P2.3 The `keyScopeAllows`, `registryManifestRule` and `registrySharedRule` exports pass their arrays unchanged. [PROVED: key_scope_export_passes_its_arguments_unchanged, key_scope_export_refuses_a_null_or_unreadable_array, registry_manifest_export_passes_its_arguments_unchanged, registry_manifest_export_refuses_a_null_or_unreadable_array, registry_shared_export_passes_its_arguments_unchanged, registry_shared_export_refuses_a_null_or_unreadable_array]
 - P3.1 `KeyAccess` has no member that returns a private key, the seed or the mnemonic. [COMPILED: KeyAccess]
@@ -37,10 +37,10 @@ Notes explain. They are not claims, and nothing below is evidence.
 - Out of scope: the derivation and signing arithmetic of each curve (BIP-32, SLIP-10, secp256k1, Ed25519), which O1 names; Lumio code; what a chain does with a signature.
 - Island signatures: `scope::allows(curve: u32, path: &[u32], scopes: &[u64]) -> bool` in `islands/src/scope.rs`; `registry::check_manifest` and `registry::check_shared` in `islands/src/registry.rs`, each returning the first broken rule and where it breaks.
 - Scope encoding: a path step is its BIP-32 form (bit 31 = hardened). A scope entry is its curve code, its number of levels `n`, then `n` levels; a wildcard level sets bit 32.
-- P2.1 bounds, from the harness module of `scope.rs` (`ENTRIES = 2`, `LEVELS = 5`, `PATH = 6`): the refusal harness for an empty or overlong path uses 0, 17 or 18 steps, and `no_input_panics` takes any list of up to 8 values and any path of up to 18 values. The 16-step limit itself is tested by `sixteen_steps_are_decided_and_seventeen_are_refused`.
+- P2.1 bounds, from the harness module of `scope.rs`: a scope list has any length up to `i32::MAX`, the longest Java array, and a path of more than 16 steps is refused. The second harness proves what one entry is and when it covers the path; the first proves the walk over every entry through a loop invariant, with `entry` replaced by what the second proves.
 - P1.1 to P1.3 bounds come from the harness module of `registry.rs` (`NETWORKS = 3`, `LEVELS = 6`). `check_manifest_never_panics_on_any_words` runs nightly (`islands/kani-nightly.txt`).
 - P1.5 argument: each loop body is one of the proved predicates and reads only the item at its own index, so the first refusal is the first broken rule in the order `ChainRegistry` checks. Composition harnesses ran past 20 minutes and are not in the tree. Tests: `ChainRegistryIslandDifferentialTest` (1000 seeded sets) and `ChainRegistryKeyScopePropertyTest` (2000 seeded sets).
 - P3.2: the edge check is in the root `build.gradle.kts`; it runs after every project is configured and fails the build on any edge from a chain module outside `chains/`, `core/` and `abi/`.
 - P3.3 and P4.1: reflection from a computed name, and a raw key read through an accessor other than `withPrivateKey` outside `chains/`, are not matched by the text rules; an allowlisted file in `key-access-callers.txt` is exempt as a whole.
-- Bite checks: changing `levels.len() > path.len()` to `>=` in `covers` (`islands/src/scope.rs`) makes `allows_equals_the_rule_for_every_well_formed_input` fail. Earlier bites are recorded in the merged PRs of #657.
+- Bite checks: letting `covers` (`islands/src/scope.rs`) accept a path one level short makes `an_entry_is_read_by_the_rule` fail. Earlier bites are recorded in the merged PRs of #657.
 - Earlier prose (Purpose, State, Postconditions, Traceability, Trusted Base, Status) is deleted; git history keeps it.
