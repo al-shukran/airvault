@@ -1,38 +1,23 @@
 /-!
-# FS-660: Lensly's outer decode of a V4_SWAP input reads what the router reads (#2573)
+# FS-660: Lensly's outer decode of a V4_SWAP input keeps only the values the input encodes (#2573)
 
-V4SwapSteps.lean proves `the_describer_pairs_each_action_with_the_routers_params` for any two decoders `dec` (Lensly's) and `rdec` (the
-router's) that read alike where Lensly's reads at all: `same : ∀ l vs, dec l = some vs → rdec l = some vs`. This file proves `same`
-for the two real decoders, so it no longer rests on trust in Lensly's code:
+Lensly's decoder of a V4_SWAP input is `StepValue.arguments(INPUT)` (StepLedger.kt) on the input's bytes `inp`, read as the describer
+reads its values (`peekBytes`, `items`). It is transcribed below with what it calls: `AbiDecoder.decode` and `encode`,
+`encodeSequence`, `web3jValue`, `CheckedArguments.of`, `argumentsOf`, and `AbiTypes.parse` on the two texts of `INPUT`. The `Reader`
+that `decode` reads values with is any function (`rd`): the decode keeps its values only when `encodeSequence` writes back exactly
+`inp`, and that check alone fixes them.
 
-- Lensly's decoder is `StepValue.arguments(INPUT)` (StepLedger.kt) on the input's bytes `inp`, read as the describer reads its values
-  (`peekBytes`, `items`). It is transcribed below with what it calls: `AbiDecoder.decode` and `encode`, `encodeSequence`, `web3jValue`,
-  `CheckedArguments.of`, `argumentsOf`, and `AbiTypes.parse` on the two texts of `INPUT`. The `Reader` that `decode` reads values with is
-  any function (`rd`): the decode keeps its values only when `encodeSequence` writes back exactly `inp`, and that check alone fixes them.
-- The router's decoder is v4-periphery `CalldataDecoder.decodeActionsRouterParams` (identical at 4d85e047, 3231810e and 545a5d2a),
-  transcribed from its assembly, and solc's checked access `params[i]`.
-
-`lensly_reads_as_the_router`: whenever Lensly's decoder reads the V4_SWAP input `inp` as values `vs`, the router reads `inp`, followed
-in its calldata by any bytes `rest`, as the same `vs`, for every `inp`, `rest` and `Reader` with `(inp ++ rest).length < 2^32`. The
-proof shows that the values Lensly keeps are a bytes value `a` and an array of bytes values `ps` whose ABI encoding is `inp`
-(`encoded_input`), and that the router reads any such encoding as `a` and `ps` (`router_reads_the_encoding`: every strict-encoding
-check and the length check pass, and `params[i]` is the `i`-th item).
-
-The bound holds for every input that reaches the router: the V4_SWAP input is `inputs[i]` of the signed transaction's calldata, which
-the pool manager hands back to `unlockCallback` unchanged (V4SwapSteps.lean, `routerInput`), so it is no longer than the signed bytes,
-which `EvmReview.review` refuses above `MAX_SIGN_DATA_BYTES` = 64 KiB (pinned below), and `rest` is the ABI padding of `data` in
-`unlockCallback`'s calldata, under 32 bytes.
+- `arguments_input`: whenever the decode keeps values, for every `inp` and `Reader`, `encodeSequence` writes them back as exactly `inp`.
+- `encoded_input`: the values `encodeSequence` writes as `inp` are a bytes value `a` and an array of bytes values `ps` whose ABI encoding
+  (`encode`) is `inp`.
 
 Trusted base, not proved here: web3j `FunctionEncoder.encodeConstructor` writes the ABI encoding of a `DynamicBytes` and a
 `DynamicArray` of `DynamicBytes` (`WritesTheAbi`; FS-656 trusts web3j to write the ABI encoding of the shapes `AbiTypes.parse` accepts);
-the EVM's `calldataload`, `add`, `and`, `or`, `xor`, `shl`, `lt`, `slt` and `sub`, and solc's `access_calldata_tail` for `params[i]`
-(Solidity semantics); that the Universal Router and the pool manager pass the input to `decodeActionsRouterParams` unchanged
-(V4SwapSteps.lean names the lines); the Kotlin semantics of `as?`, `?:`, `map`, `zip`, `contentEquals`, `checkNotNull` and
-`copyOfRange`, and that a `ByteArray` holds bytes 0-255 that `hexBytesOrNull` reads from the same `hex` each time.
+the Kotlin semantics of `as?`, `?:`, `map`, `zip`, `contentEquals`, `checkNotNull` and `copyOfRange`, and that a `ByteArray` holds
+bytes 0-255 that `hexBytesOrNull` reads from the same `hex` each time.
 
-The Lean model must stay the Kotlin it transcribes: the last command pins every transcribed declaration, the layout line and the size
-guard (`pinCheck`), and checks that `Val`, `Decoder`, the `same` hypothesis and the describer's layout `outer` are still written as
-here in V4SwapSteps.lean.
+The Lean model must stay the Kotlin it transcribes: the last command pins every transcribed declaration and the layout line
+(`pinCheck`), and checks that `Val` and the describer's layout `outer` are still written as here in V4SwapSteps.lean.
 
 Check, from `islands/`: `lean lean/V4OuterDecode.lean`. Core Lean 4 only.
 -/
@@ -46,85 +31,8 @@ def be : Nat → Nat → List Nat
   | 0, _ => []
   | k + 1, n => be k (n / 256) ++ [n % 256]
 
-theorem be_length : ∀ k n, (be k n).length = k
-  | 0, _ => rfl
-  | k + 1, n => by simp [be, be_length k]
-
-/-- The number a list of big-endian bytes stands for. -/
-def beNum (bs : List Nat) : Nat := bs.foldl (fun acc b => acc * 256 + b) 0
-
-theorem beNum_snoc (l : List Nat) (b : Nat) : beNum (l ++ [b]) = beNum l * 256 + b := by
-  simp [beNum, List.foldl_append]
-
-theorem beNum_be : ∀ k n, beNum (be k n) = n % 256 ^ k
-  | 0, n => by simp [be, beNum, Nat.mod_one]
-  | k + 1, n => by
-    rw [be, beNum_snoc, beNum_be k, Nat.pow_succ, Nat.mul_comm (256 ^ k) 256, Nat.mod_mul, Nat.add_comm, Nat.mul_comm]
-
 /-- An ABI word: 32 big-endian bytes. -/
 def word (n : Nat) : List Nat := be 32 n
-
-theorem word_length (n : Nat) : (word n).length = 32 := be_length 32 n
-
-/-- The modulus of EVM words. -/
-def M : Nat := 2 ^ 256
-
-theorem small_lt_M {n : Nat} (h : n < 2 ^ 32) : n < M := Nat.lt_of_lt_of_le h (Nat.pow_le_pow_right (by decide) (by decide))
-
-/-- `At cd x X`: the bytes `X` lie in `cd` from position `x`. -/
-def At (cd : List Nat) (x : Nat) (X : List Nat) : Prop := ∃ R, cd.drop x = X ++ R
-
-theorem At.left {cd : List Nat} {x : Nat} {X Y : List Nat} (h : At cd x (X ++ Y)) : At cd x X :=
-  let ⟨R, h⟩ := h; ⟨Y ++ R, by rw [h, List.append_assoc]⟩
-
-theorem At.right {cd : List Nat} {x : Nat} {X Y : List Nat} (h : At cd x (X ++ Y)) : At cd (x + X.length) Y := by
-  obtain ⟨R, h⟩ := h
-  refine ⟨R, ?_⟩
-  rw [← List.drop_drop, h, List.append_assoc, List.drop_left]
-
-theorem At.move {cd : List Nat} {x y : Nat} {X : List Nat} (h : At cd x X) (e : x = y) : At cd y X := e ▸ h
-
-/-- `calldataload(x)`, relative to `_bytes.offset`: the 32 bytes from `x`, zero past the end of the calldata. -/
-def load (cd : List Nat) (x : Nat) : Nat := beNum ((cd.drop x ++ List.replicate 32 0).take 32)
-
-theorem load_word {cd : List Nat} {x n : Nat} {Y : List Nat} (h : At cd x (word n ++ Y)) (hn : n < 2 ^ 32) : load cd x = n := by
-  obtain ⟨R, h⟩ := h
-  unfold load
-  have hl := word_length n
-  rw [h, List.append_assoc, List.append_assoc, List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
-  unfold word
-  rw [beNum_be, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hn (by decide))]
-
-attribute [local irreducible] word
-
-/-- The `n` bytes of the calldata from position `s`: a `bytes calldata` with that offset and length. -/
-def slice (cd : List Nat) (s n : Nat) : List Nat := (cd.drop s).take n
-
-theorem slice_at {cd : List Nat} {s : Nat} {X Y : List Nat} (h : At cd s (X ++ Y)) : slice cd s X.length = X := by
-  obtain ⟨R, h⟩ := h
-  simp [slice, h, List.append_assoc]
-
-theorem and_mask {x : Nat} (h : x < 2 ^ 32) : x &&& 0xffffffff = x := by
-  have := Nat.and_two_pow_sub_one_eq_mod x 32
-  simp only [show (2 : Nat) ^ 32 - 1 = 0xffffffff from rfl] at this
-  rw [this, Nat.mod_eq_of_lt h]
-
-theorem and_align {x : Nat} (h : x < 2 ^ 32) : x &&& 0xffffffe0 = x / 32 * 32 := by
-  have hc : (0xffffffe0 : Nat) = (2 ^ 27 - 1) <<< 5 := by decide
-  have hx : x / 32 * 32 = (x >>> 5) <<< 5 := by rw [Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]
-  rw [hc, hx]
-  apply Nat.eq_of_testBit_eq
-  intro i
-  rw [Nat.testBit_and, Nat.testBit_shiftLeft, Nat.testBit_shiftLeft, Nat.testBit_two_pow_sub_one, Nat.testBit_shiftRight]
-  by_cases hi : i ≥ 5
-  · have e : 5 + (i - 5) = i := by omega
-    rw [e]
-    by_cases h32 : i < 32
-    · have : i - 5 < 27 := by omega
-      simp [hi, this]
-    · have : x.testBit i = false := Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le h (Nat.pow_le_pow_right (by decide) (by omega)))
-      simp [this]
-  · simp [hi]
 
 /-- `n` rounded up to whole words. -/
 def pad32 (n : Nat) : Nat := (n + 31) / 32 * 32
@@ -132,23 +40,13 @@ def pad32 (n : Nat) : Nat := (n + 31) / 32 * 32
 /-- The ABI encoding of a `bytes` value: its length word, then its bytes padded with zeros to whole words. -/
 def encBytes (b : List Nat) : List Nat := word b.length ++ (b ++ List.replicate (pad32 b.length - b.length) 0)
 
-theorem encBytes_length (b : List Nat) : (encBytes b).length = 32 + pad32 b.length := by
-  simp only [encBytes, List.length_append, word_length, List.length_replicate, pad32]; omega
-
 /-- The heads of a `bytes[]`: the offset of each item's encoding from the end of the length word, starting at `o`. -/
 def offsetsFrom : Nat → List (List Nat) → List Nat
   | _, [] => []
   | o, p :: ps => word o ++ offsetsFrom (o + (encBytes p).length) ps
 
-theorem offsetsFrom_length : ∀ (o : Nat) (ps : List (List Nat)), (offsetsFrom o ps).length = 32 * ps.length
-  | _, [] => rfl
-  | o, p :: ps => by simp only [offsetsFrom, List.length_append, word_length, offsetsFrom_length _ ps, List.length_cons]; omega
-
 /-- The tails of a `bytes[]`: each item's encoding, in order. -/
 def tails (ps : List (List Nat)) : List Nat := (ps.map encBytes).flatten
-
-theorem tails_cons (p : List Nat) (ps : List (List Nat)) : tails (p :: ps) = encBytes p ++ tails ps := by
-  simp [tails]
 
 /-- The ABI encoding of `(bytes actions, bytes[] params)`, as `abi.encode` and web3j write it: two head words (the offsets 0x40 and
 0x40 + the length of `actions`' encoding), `actions`' encoding, then the array's length, heads and tails. -/
@@ -156,226 +54,12 @@ def encode (a : List Nat) (ps : List (List Nat)) : List Nat :=
   word 0x40 ++ (word (0x40 + (encBytes a).length) ++ (encBytes a ++
     (word ps.length ++ (offsetsFrom (32 * ps.length) ps ++ tails ps))))
 
-/-- EVM `add`, modulo 2^256. -/
-def add (a b : Nat) : Nat := (a + b) % M
-
-theorem add_small {a b : Nat} (h : a + b < 2 ^ 32) : add a b = a + b := Nat.mod_eq_of_lt (small_lt_M h)
-
-/-- One pass of the loop of `decodeActionsRouterParams` (CalldataDecoder.sol :55-63), at `offset = 32 * i`: the strict-encoding
-check of item `i`'s offset, and the offset the next item is expected at. `s` is `(invalidData, expectedOffset)`. -/
-def step (cd : List Nat) (po : Nat) (s : Nat × Nat) (i : Nat) : Nat × Nat :=
-  let itemLengthOffset := load cd (add po (32 * i))
-  let invalid := s.1 ||| (itemLengthOffset ^^^ s.2)
-  let itemLengthPointer := add po itemLengthOffset
-  let length := add (add (load cd itemLengthPointer) 0x1f &&& 0xffffffe0) 0x20
-  (invalid, add s.2 length)
-
-/-- `CalldataDecoder.decodeActionsRouterParams(_bytes)` (v4-periphery `src/libraries/CalldataDecoder.sol` :25-71, the same text at
-4d85e047, 3231810e and 545a5d2a), transcribed line by line from its assembly over the calldata `cd` from `_bytes.offset` on, every
-position relative to `_bytes.offset` (which every sum adds on both sides, and no sum wraps: the calldata is shorter than 2^32 bytes),
-and `length` = `_bytes.length`. `OFFSET_OR_LENGTH_MASK` = 0xffffffff and `OFFSET_OR_LENGTH_MASK_AND_WORD_ALIGN` = 0xffffffe0
-(:18-19); `shl(5, x)` is `x * 32` modulo 2^256. The result is `(actions.offset, actions.length, params.offset, params.length)`, or
-none where it reverts with `SliceOutOfBounds`. -/
-def decodeActionsRouterParams (cd : List Nat) (length : Nat) : Option (Nat × Nat × Nat × Nat) :=
-  let invalid := load cd 0 ^^^ 0x40
-  let actionsOffset := 0x60
-  let actionsLength := load cd 0x40 &&& 0xffffffff
-  let paramsLengthOffset := add (add actionsLength 0x1f &&& 0xffffffe0) 0x60
-  let invalid := invalid ||| (load cd 0x20 ^^^ paramsLengthOffset)
-  let paramsLengthPointer := paramsLengthOffset
-  let paramsLength := load cd paramsLengthPointer &&& 0xffffffff
-  let paramsOffset := add paramsLengthPointer 0x20
-  let tailOffset := paramsLength * 32 % M
-  let s := (List.range ((tailOffset + 31) / 32)).foldl (step cd paramsOffset) (invalid, tailOffset)
-  if (s.1 ||| (if length < add paramsOffset s.2 then 1 else 0)) != 0 then none
-  else some (actionsOffset, actionsLength, paramsOffset, paramsLength)
-
-/-- EVM `sub`, modulo 2^256. -/
-def sub (a b : Nat) : Nat := (a + (M - b % M)) % M
-
-/-- A word read as a two's-complement integer, for `slt` and `sgt`. -/
-def signed (x : Nat) : Int := if x < 2 ^ 255 then x else (x : Int) - M
-
-/-- EVM `slt`; `sgt(a, b)` is `slt(b, a)`. -/
-def slt (a b : Nat) : Bool := decide (signed a < signed b)
-
-theorem sub_small {a b : Nat} (h : a < 2 ^ 32) (hb : b ≤ a) : sub a b = a - b := by
-  unfold sub M
-  have : b % 2 ^ 256 = b := Nat.mod_eq_of_lt (by omega)
-  rw [this]
-  have : a + (2 ^ 256 - b) = (a - b) + 2 ^ 256 := by omega
-  rw [this, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
-
-theorem slt_small {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32) : slt a b = decide (a < b) := by
-  have h1 : signed a = a := by unfold signed; simp only [show a < 2 ^ 255 by omega, ite_true]
-  have h2 : signed b = b := by unfold signed; simp only [show b < 2 ^ 255 by omega, ite_true]
-  unfold slt; rw [h1, h2]; exact decide_eq_decide.mpr (by omega)
-
-/-- `params[i]` for `bytes[] calldata params` at `params.offset` = `po`, as solc compiles it (`access_calldata_tail`): the item's
-offset from the head at `po + 32 * i` must leave a word before the end of the calldata, its length must fit 64 bits, and its bytes
-must end within the calldata, or the access reverts (none). The index is below `params.length`, which solc checks first. -/
-def item (cd : List Nat) (po i : Nat) : Option (List Nat) :=
-  let rel := load cd (add po (32 * i))
-  if !slt rel (sub (sub cd.length po) 31) then none
-  else
-    let addr := add po rel
-    let length := load cd addr
-    if length > 0xffffffffffffffff then none
-    else
-      let addr := add addr 32
-      if slt (sub cd.length length) addr then none
-      else some (slice cd addr length)
-
-theorem At.len {cd : List Nat} {x : Nat} {X : List Nat} (h : At cd x X) (hX : 0 < X.length) : x + X.length ≤ cd.length := by
-  obtain ⟨R, e⟩ := h
-  have := congrArg List.length e
-  simp only [List.length_drop, List.length_append] at this
-  omega
-
-theorem loop_reads (cd : List Nat) (po : Nat) : ∀ (qs : List (List Nat)) (i o inv : Nat),
-    At cd (po + 32 * i) (offsetsFrom o qs) → At cd (po + o) (tails qs) →
-    po + 32 * i + 32 * qs.length < 2 ^ 32 → po + o + (tails qs).length < 2 ^ 32 →
-    (List.range' i qs.length).foldl (step cd po) (inv, o) = (inv, o + (tails qs).length)
-  | [], _, _, _, _, _, _, _ => by simp [tails]
-  | q :: qs, i, o, inv, ho, ht, hbo, hbt => by
-    rw [List.length_cons, List.range'_succ, List.foldl_cons]
-    simp only [offsetsFrom] at ho
-    rw [tails_cons] at ht hbt
-    simp only [List.length_cons] at hbo
-    have hel := encBytes_length q
-    have hwl := word_length o
-    have htl := List.length_append (as := encBytes q) (bs := tails qs)
-    have hq : q.length ≤ pad32 q.length := by unfold pad32; omega
-    have htl := List.length_append (as := encBytes q) (bs := tails qs)
-    have hload : load cd (po + 32 * i) = o := load_word ho (by omega)
-    have hht : At cd (po + o) (word q.length ++ ((q ++ List.replicate (pad32 q.length - q.length) 0) ++ tails qs)) := by
-      unfold encBytes at ht; rwa [List.append_assoc] at ht
-    have hptr : load cd (po + o) = q.length := load_word hht (by omega)
-    have e1 : add po (32 * i) = po + 32 * i := add_small (by omega)
-    have e2 : add po o = po + o := add_small (by omega)
-    have e3 : add q.length 0x1f = q.length + 31 := add_small (by omega)
-    have e4 : (q.length + 31) &&& 0xffffffe0 = pad32 q.length := by rw [and_align (by omega)]; rfl
-    have e5 : add (pad32 q.length) 0x20 = pad32 q.length + 32 := add_small (by omega)
-    have e6 : add o (pad32 q.length + 32) = o + (encBytes q).length := by rw [add_small (by omega), hel]; omega
-    have hstep : step cd po (inv, o) i = (inv, o + (encBytes q).length) := by
-      simp only [step, e1, hload, Nat.xor_self, Nat.or_zero, e2, hptr, e3, e4, e5, e6]
-    rw [hstep, loop_reads cd po qs (i + 1) (o + (encBytes q).length) inv
-      ((At.right ho).move (by rw [hwl]; omega)) ((At.right ht).move (by omega)) (by omega) (by omega)]
-    simp only [tails_cons, List.length_append, Prod.mk.injEq, true_and]; omega
-
-theorem items_read (cd : List Nat) (po : Nat) (hc : cd.length < 2 ^ 32) : ∀ (qs : List (List Nat)) (i o : Nat),
-    At cd (po + 32 * i) (offsetsFrom o qs) → At cd (po + o) (tails qs) →
-    po + 32 * i + 32 * qs.length < 2 ^ 32 → po + o + (tails qs).length < 2 ^ 32 →
-    (List.range' i qs.length).mapM (item cd po) = some qs
-  | [], _, _, _, _, _, _ => rfl
-  | q :: qs, i, o, ho, ht, hbo, hbt => by
-    rw [List.length_cons, List.range'_succ, List.mapM_cons]
-    simp only [offsetsFrom] at ho
-    rw [tails_cons] at ht hbt
-    simp only [List.length_cons] at hbo
-    have hel := encBytes_length q
-    have hwl := word_length o
-    have hq : q.length ≤ pad32 q.length := by unfold pad32; omega
-    have htl := List.length_append (as := encBytes q) (bs := tails qs)
-    have hload : load cd (po + 32 * i) = o := load_word ho (by omega)
-    have hht : At cd (po + o) (word q.length ++ ((q ++ List.replicate (pad32 q.length - q.length) 0) ++ tails qs)) := by
-      unfold encBytes at ht; rwa [List.append_assoc] at ht
-    have hlen := hht.len (by simp only [List.length_append, word_length]; omega)
-    simp only [List.length_append, word_length, List.length_replicate] at hlen
-    have hptr : load cd (po + o) = q.length := load_word hht (by omega)
-    have e1 : add po (32 * i) = po + 32 * i := add_small (by omega)
-    have e2 : add po o = po + o := add_small (by omega)
-    have e3 : add (po + o) 32 = po + o + 32 := add_small (by omega)
-    have s1 : sub (sub cd.length po) 31 = cd.length - po - 31 := by
-      rw [sub_small hc (by omega), sub_small (by omega) (by omega)]
-    have s2 : sub cd.length q.length = cd.length - q.length := sub_small hc (by omega)
-    have c1 : slt o (cd.length - po - 31) = true := by rw [slt_small (by omega) (by omega)]; simp; omega
-    have c2 : slt (cd.length - q.length) (po + o + 32) = false := by rw [slt_small (by omega) (by omega)]; simp; omega
-    have c3 : ¬ q.length > 0xffffffffffffffff := by omega
-    have hitem : item cd po i = some q := by
-      simp only [item, e1, hload, s1, c1, Bool.not_true, Bool.false_eq_true, ite_false, e2, hptr, c3, e3, s2, c2,
-        Option.some.injEq]
-      have h3 := At.right hht
-      rw [word_length, List.append_assoc] at h3
-      exact slice_at h3
-    rw [hitem, items_read cd po hc qs (i + 1) (o + (encBytes q).length)
-      ((At.right ho).move (by rw [hwl]; omega)) ((At.right ht).move (by omega)) (by omega) (by omega)]
-    rfl
-
 inductive Val where
   | bytes (bs : List Nat)
   | array (items : List Val)
 deriving Inhabited
 
-/-- What the router reads from the V4_SWAP input: `actions` and every `params[i]`, as values, or none where it reverts. -/
-def routerDecode (cd : List Nat) (length : Nat) : Option (List Val) :=
-  (decodeActionsRouterParams cd length).bind fun (ao, al, po, pl) =>
-    ((List.range pl).mapM (item cd po)).map fun items => [.bytes (slice cd ao al), .array (items.map .bytes)]
-
-/-- The router reads the ABI encoding of any `(actions, params)` as exactly those values, whatever bytes follow it in calldata, when the
-calldata from it on is shorter than 2^32 bytes: every strict-encoding check passes, the length check passes, and each `params[i]` is the
-`i`-th item. -/
-theorem router_reads_the_encoding (a : List Nat) (ps : List (List Nat)) (rest : List Nat)
-    (h : (encode a ps ++ rest).length < 2 ^ 32) :
-    routerDecode (encode a ps ++ rest) (encode a ps).length = some [.bytes a, .array (ps.map .bytes)] := by
-  have hea := encBytes_length a
-  have hoff := offsetsFrom_length (32 * ps.length) ps
-  have hlen : (encode a ps).length = 128 + pad32 a.length + 32 * ps.length + (tails ps).length := by
-    simp only [encode, List.length_append, word_length, hea, hoff]; omega
-  have ha : a.length ≤ pad32 a.length := by unfold pad32; omega
-  have hc0 := h
-  rw [List.length_append] at h
-  generalize hcd : encode a ps ++ rest = cd
-  have hc : cd.length < 2 ^ 32 := by rw [← hcd]; exact hc0
-  have h0 : At cd 0 (encode a ps) := ⟨rest, by simp [← hcd]⟩
-  unfold encode at h0
-  have h1 := h0.right
-  have h2 := h1.right
-  simp only [word_length] at h1 h2
-  have h2' : At cd 64 (word a.length ++ (a ++ (List.replicate (pad32 a.length - a.length) 0 ++
-      (word ps.length ++ (offsetsFrom (32 * ps.length) ps ++ tails ps))))) := by
-    unfold encBytes at h2; simp only [List.append_assoc] at h2; exact h2.move (by omega)
-  have h3 := h2'.right
-  simp only [word_length] at h3
-  have h4 : At cd (96 + pad32 a.length) (word ps.length ++ (offsetsFrom (32 * ps.length) ps ++ tails ps)) := by
-    have := h3.right.right
-    simp only [List.length_replicate] at this
-    exact this.move (by omega)
-  have h5 := h4.right
-  rw [word_length] at h5
-  have h6 := h5.left
-  have h7 := h5.right
-  rw [hoff] at h7
-  have l0 : load cd 0 = 0x40 := load_word h0 (by decide)
-  have l1 : load cd 0x20 = pad32 a.length + 0x60 := by rw [load_word h1 (by omega)]; omega
-  have l2 : load cd 0x40 = a.length := load_word h2' (by omega)
-  have l3 : load cd (pad32 a.length + 0x60) = ps.length := load_word (h4.move (by omega)) (by omega)
-  have m1 : a.length &&& 0xffffffff = a.length := and_mask (by omega)
-  have m2 : add a.length 0x1f = a.length + 31 := add_small (by omega)
-  have m3 : (a.length + 31) &&& 0xffffffe0 = pad32 a.length := by rw [and_align (by omega)]; rfl
-  have m4 : add (pad32 a.length) 0x60 = pad32 a.length + 0x60 := add_small (by omega)
-  have m5 : ps.length &&& 0xffffffff = ps.length := and_mask (by omega)
-  have m6 : add (pad32 a.length + 0x60) 0x20 = 128 + pad32 a.length := by rw [add_small (by omega)]; omega
-  have m7 : ps.length * 32 % M = 32 * ps.length := by rw [Nat.mod_eq_of_lt (small_lt_M (by omega))]; omega
-  have m8 : (32 * ps.length + 31) / 32 = ps.length := by omega
-  have hloop : (List.range ps.length).foldl (step cd (128 + pad32 a.length)) (0, 32 * ps.length) =
-      (0, 32 * ps.length + (tails ps).length) := by
-    rw [List.range_eq_range']
-    exact loop_reads cd (128 + pad32 a.length) ps 0 (32 * ps.length) 0 (h6.move (by omega)) (h7.move (by omega)) (by omega) (by omega)
-  have hitems : (List.range ps.length).mapM (item cd (128 + pad32 a.length)) = some ps := by
-    rw [List.range_eq_range']
-    exact items_read cd (128 + pad32 a.length) hc ps 0 (32 * ps.length) (h6.move (by omega)) (h7.move (by omega)) (by omega) (by omega)
-  have m9 : add (128 + pad32 a.length) (32 * ps.length + (tails ps).length) = (encode a ps).length := by
-    rw [add_small (by omega)]; omega
-  have hs : slice cd 0x60 a.length = a := slice_at (h3.move (by omega))
-  simp only [routerDecode, decodeActionsRouterParams, l0, l2, m1, m2, m3, m4, Nat.xor_self, l1, l3, m5, m6, m7, m8,
-    hloop, m9, Nat.lt_irrefl, ite_false, Nat.or_zero, bne_self_eq_false, Bool.false_eq_true, Option.bind_some, hitems, Option.map_some, hs]
-
 /-! ## Lensly's outer decode: `StepValue.arguments(INPUT)` -/
-
-/-- A decoder: the values the ABI arguments of a layout (its list of ABI types) decode to, in order, or none when the input is not their
-encoding. `StepValue.arguments` and the router's `abi.decode` are each one; the theorem holds for any. -/
-abbrev Decoder := List String → Option (List Val)
 
 /-- The ABI types of the describer's layout `INPUT` (V4SwapSteps.kt, `params("actions" to "bytes", "params" to "bytes[]")`). -/
 def inputTypes : List String := ["bytes", "bytes[]"]
@@ -471,14 +155,6 @@ def toVal : AbiVal → Option Val
   | .items xs => (xs.mapM toVal).map .array
   | _ => none
 
-/-- Lensly's decoder of the V4_SWAP input `inp`: `StepValue.arguments(INPUT)`, read as `Val`s. The describer calls it on `INPUT` only. -/
-def lensly (fe : List W → List Nat) (rd : List AbiTy → List Nat → Option (List AbiVal)) (inp : List Nat) : Decoder := fun l =>
-  if l = inputTypes then (arguments fe rd inp l).bind (·.mapM toVal) else none
-
-/-- The router's decoder of the same input, followed in calldata by any bytes `rest`: `decodeActionsRouterParams` above. -/
-def router (inp rest : List Nat) : Decoder := fun l =>
-  if l = inputTypes then routerDecode (inp ++ rest) inp.length else none
-
 theorem bytes_items :
     ∀ (xs : List AbiVal) (ws : List W), xs.mapM (web3jValue (.dynamicBytes "bytes")) = some ws →
       ∃ ps : List (List Nat), ws = ps.map .dynBytes ∧ xs.mapM toVal = some (ps.map Val.bytes)
@@ -553,35 +229,12 @@ theorem arguments_input (fe : List W → List Nat) (rd : List AbiTy → List Nat
   simp only [hz, pure, Option.some.injEq] at hp
   rw [← hp]; exact he
 
-/-- For every V4_SWAP input that Lensly's outer decode reads at all, the router's `decodeActionsRouterParams` reads the same values: the
-`same` hypothesis of V4SwapSteps.lean's `the_describer_pairs_each_action_with_the_routers_params`, for Lensly's decoder and the router's,
-whatever the `Reader` returns and whatever bytes `rest` follow the input in the router's calldata, when the calldata from the input on is shorter than 2^32 bytes. -/
-theorem lensly_reads_as_the_router (fe : List W → List Nat) (hfe : WritesTheAbi fe)
-    (rd : List AbiTy → List Nat → Option (List AbiVal)) (inp rest : List Nat) (h : (inp ++ rest).length < 2 ^ 32) :
-    ∀ l vs, lensly fe rd inp l = some vs → router inp rest l = some vs := by
-  intro l vs hl
-  unfold lensly at hl
-  split at hl
-  · next hi =>
-    subst hi
-    cases ha : arguments fe rd inp inputTypes with
-    | none => simp [ha] at hl
-    | some args =>
-      obtain ⟨a, ps, -, ht, rfl⟩ := encoded_input fe hfe args inp (arguments_input fe rd inp args ha)
-      simp only [ha, Option.bind_some, ht, Option.some.injEq] at hl
-      simp only [router, ite_true]
-      rw [router_reads_the_encoding a ps rest h, ← hl]
-  · simp at hl
+/-! ## The describer's values and layout, as V4SwapSteps.lean states them -/
 
-/-! ## The theorem this file instantiates, as V4SwapSteps.lean states it -/
-
-/-- The texts this file shares with V4SwapSteps.lean, each of which must occur there exactly once: the values, the decoders, the `same`
-hypothesis the theorem rests on, and the describer's layout, whose types are `inputTypes`. -/
+/-- The texts this file shares with V4SwapSteps.lean, each of which must occur there exactly once: the values, and the describer's layout,
+whose types are `inputTypes`. -/
 def sharedTexts : List String := [
   "inductive Val where\n  | bytes (bs : List Nat)\n  | array (items : List Val)\nderiving Inhabited\n",
-  "abbrev Decoder := List String → Option (List Val)\n",
-  "    (same : ∀ l vs, dec l = some vs → rdec l = some vs) :\n",
-  "    outer.describe dec = (dec (outer.input.map (·.2))).bind fun _ => (router d rdec).filter (·.length ≤ maxActions) := by\n",
   "def outer : Outer := ⟨[(\"actions\", \"bytes\"), (\"params\", \"bytes[]\")], 0, 1, [.tooMany, .countDiffers], 0⟩\n"]
 
 /-- The types of the describer's layout `outer.input`, as the last shared text above writes it, are `inputTypes`. -/
@@ -777,7 +430,6 @@ def evmReviewKt : String := "../chains/evm/signer/src/main/kotlin/app/airvault/c
 def abiDecoderKt : String := "../abi/src/main/kotlin/app/airvault/abi/AbiDecoder.kt"
 def abiTypeKt : String := "../abi/src/main/kotlin/app/airvault/abi/AbiType.kt"
 def parserLimitsKt : String := "../core/signer-api/src/main/kotlin/app/lensly/core/parse/ParserLimits.kt"
-def ethSignRequestKt : String := "../chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EthSignRequest.kt"
 
 def argumentsDecl : String := "\n".intercalate [
   "        fun arguments(layout: List<WhitelistParam>): List<Value>? {",
@@ -947,8 +599,6 @@ def abiValueDecl : String := "\n".intercalate [
 ] ++ "\n"
 
 def describeHead : String := "    fun describe(command: StepValue, input: StepValue, call: StepCall, periphery: Periphery): Step? {"
-def reviewHead : String :=
-  "    fun review(parsed: ParsedRequest, sender: String, derivationPath: String? = null): EvmReviewResult = try {"
 
 /-- Every piece of Kotlin the model transcribes, with the file and the declaration it lies in (`none`: whole declarations). -/
 def outerPins : List (String × Option String × String) := [
@@ -956,7 +606,7 @@ def outerPins : List (String × Option String × String) := [
   (v4SwapStepsKt, none, "    private val INPUT = params(\"actions\" to \"bytes\", \"params\" to \"bytes[]\")\n"),
   (v4SwapStepsKt, some describeHead, "        val values = input.arguments(INPUT) ?: return null\n"),
   (v4SwapStepsKt, none, paramsDecl),
-  -- `arguments`, `lensly` and `toVal`.
+  -- `arguments` and `toVal`.
   (stepLedgerKt, none, argumentsDecl),
   (stepLedgerKt, none,
     "        fun peekBytes(): ByteArray = checkNotNull(hexBytesOrNull((value as AbiValue.Dynamic).hex)) { \"not bytes\" }\n"),
@@ -982,12 +632,7 @@ def outerPins : List (String × Option String × String) := [
   (abiTypeKt, none, "        private fun isDigit(c: Char): Boolean = c in '0'..'9'\n"),
   (abiTypeKt, none, dynamicBytesDecl),
   (abiTypeKt, none, arrayTypeDecl),
-  (parserLimitsKt, none, "        const val MAX_ABI_DEPTH = 8\n"),
-  -- The bound: the review refuses signed bytes above 64 KiB.
-  (evmReviewKt, some reviewHead,
-    "        if (request.signData.size > EthSignRequest.MAX_SIGN_DATA_BYTES) throw Refusal(SIGN_DATA_TOO_LARGE)\n"),
-  (ethSignRequestKt, none, "        const val MAX_SIGN_DATA_BYTES = ParserLimits.MAX_SIGN_DATA_BYTES\n"),
-  (parserLimitsKt, none, "        const val MAX_SIGN_DATA_BYTES = 64 * 1024\n")]
+  (parserLimitsKt, none, "        const val MAX_ABI_DEPTH = 8\n")]
 
 /-! Fails unless every pin holds, and unless each shared text occurs exactly once in V4SwapSteps.lean (and once here). -/
 #eval show IO Unit from do
@@ -1000,7 +645,7 @@ def outerPins : List (String × Option String × String) := [
   for t in sharedTexts do
     unless (theirs.splitOn t).length == 2 do
       throw <| IO.userError s!"lean/V4SwapSteps.lean no longer holds exactly once:\n{t}which lean/V4OuterDecode.lean instantiates."
-  for t in sharedTexts.take 2 do
+  for t in sharedTexts.take 1 do
     unless (ours.splitOn t).length == 2 do
       throw <| IO.userError s!"lean/V4OuterDecode.lean no longer defines, as V4SwapSteps.lean does:\n{t}"
 

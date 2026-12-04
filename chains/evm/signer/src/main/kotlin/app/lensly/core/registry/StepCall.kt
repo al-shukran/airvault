@@ -316,8 +316,7 @@ internal class StepCall private constructor(
          * contracts/libraries/Constants.sol:8, swaps the router's balance and pays from it), :149 and :159 (each hop but the last pays the router, which pays the next pool), :84-85 and :178-179
          * (recipient flags); v3-periphery contracts/base/PeripheryPayments.sol:58-61 (pay() of WETH wraps the router's ETH when it holds
          * enough, whoever the payer is, and leaves the payer's WETH in place; :125, :141, :217 and :231 name the payer). `wrapped` says
-         * that may happen: the input is WETH and the router may hold ETH (#2426, #2441). The ops, in order (islands/lean/SwapRouterSteps.lean
-         * pins them, order included):
+         * that may happen: the input is WETH and the router may hold ETH (#2426, #2441). The ops, in order:
          * 1. An exact input of zero spends all the router holds, up to all of it: it swaps with the widest price limit (:96-98), so the pool
          *    may take less than the amount and leave the rest in the router (#2375). When `wrapped`, pay() wraps the router's ETH instead, so
          *    the WETH stays in the router.
