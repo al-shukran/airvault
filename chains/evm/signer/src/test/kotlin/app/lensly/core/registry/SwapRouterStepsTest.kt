@@ -345,6 +345,10 @@ class SwapRouterStepsTest {
 
         assertEquals(emptyList(), steps.lines)
         assertEquals(listOf(UNREADABLE_CALL), steps.warnings)
+        // Lensly shows no step of this router call, so it cannot show that nothing stays: the leftover DANGER, never the caution (#2600).
+        assertFalse(steps.described)
+        assertTrue(steps.leavesInRouter)
+        assertFalse(steps.mayStayInRouter)
     }
 
     @Test

@@ -36,6 +36,9 @@ class CallSteps internal constructor(internal val step: Step) {
      */
     val unreadCommands: List<String> = leaves.filterIsInstance<Step.Line>().flatMap { it.unreadCommands }
 
+    /** Whether Lensly did not read one of the steps: a command or call shown as raw input, or a [Step.Unread]. */
+    internal val holdsUnread: Boolean = leaves.any { it is Step.Unread || (it is Step.Line && it.unreadCommands.isNotEmpty()) }
+
     /** The decoded values the lines show, which the call's ledger counts as read (FS-660 property 2). */
     internal val shown: List<StepValue> = leaves.filterIsInstance<Step.Line>().flatMap { it.shown }
 
@@ -43,18 +46,16 @@ class CallSteps internal constructor(internal val step: Step) {
         /** The lines and unread actions of [step], in order: a batch is its items' leaves. */
         private fun leavesOf(step: Step): List<Step> = if (step is Step.Batch) step.items.flatMap(::leavesOf) else listOf(step)
 
-        /**
-         * The steps of a router call. When one of them is a command or call Lensly did not read, the call's router log keeps one entry
-         * for it ([StepCall.keepUnread]), so the call shows the leftover DANGER (#2590).
-         */
-        private fun routerSteps(call: StepCall, step: Step): CallSteps =
-            CallSteps(step).also { if (it.unreadCommands.isNotEmpty()) call.keepUnread() }
+        /** Whether [contract] on [chainId] is a router Lensly knows: a Universal Router deployment or SwapRouter02. */
+        private fun isRouter(chainId: Long, contract: String): Boolean =
+            UniversalRouterSteps.isDeployment(chainId, contract.lowercase()) || SwapRouterSteps.isRouter(chainId, contract.lowercase())
 
         /**
          * The steps of the approved call with [selector] and [signature] to [contract] on [chainId], whose decoded arguments are [params]
          * as the sandbox read them. [from] is the signing address, [caller] the address the contract sees as its message sender (the batch
          * contract inside a batch), and [value] the native amount the call sends. [ShownSteps.of] decides whether the steps are shown
-         * (FS-660); when no network applies, the call is shown as [UNREADABLE_CALL] with its raw arguments.
+         * (FS-660); when no network applies, the call is shown as [UNREADABLE_CALL] with its raw arguments. A call to a router, whatever
+         * its selector, shows the leftover DANGER unless Lensly shows that nothing stays there ([ShownSteps.ofRouter], #2590).
          */
         fun describe(
             registry: Registry,
@@ -67,22 +68,25 @@ class CallSteps internal constructor(internal val step: Step) {
             params: List<DecodedParam>,
             caller: String = from,
         ): ShownSteps {
-            val network = registry.network(chainId) ?: return ShownSteps.UNREADABLE
+            val router = isRouter(chainId, contract)
+            val unreadable = if (router) ShownSteps.UNREADABLE_ROUTER else ShownSteps.UNREADABLE
+            val network = registry.network(chainId) ?: return unreadable
             // An approved call whose arguments do not have the shape its entry names is unreadable, not a crash in the sign flow.
             val call = try {
                 StepCall(registry, network, contract.lowercase(), from.lowercase(), value, params, caller.lowercase())
             } catch (e: RuntimeException) {
                 null
-            } ?: return ShownSteps.UNREADABLE
+            } ?: return unreadable
             val steps = try {
-                UniversalRouterSteps.describe(call, selector.lowercase(), signature)?.let { routerSteps(call, it) }
-                    ?: SwapRouterSteps.describe(call, selector.lowercase(), signature)?.let { routerSteps(call, it) }
+                UniversalRouterSteps.describe(call, selector.lowercase(), signature)?.let(::CallSteps)
+                    ?: SwapRouterSteps.describe(call, selector.lowercase(), signature)?.let(::CallSteps)
                     ?: ProtocolSteps.describe(call, selector.lowercase(), signature)
                     ?: BulkerSteps.describe(call, selector.lowercase(), signature)?.let(::CallSteps)
                     ?: CowSteps.describe(call, selector.lowercase(), signature)
             } catch (e: RuntimeException) {
                 null
             }
+            if (router) return ShownSteps.ofRouter(call, steps)
             return ShownSteps.of(call, steps)
         }
     }
@@ -91,10 +95,11 @@ class CallSteps internal constructor(internal val step: Step) {
 /**
  * The steps the review shows for one approved call (FS-660 INV-1, COMPILED). Only [of] makes one with a describer's steps, after the island
  * accepts them; every other one is [UNREADABLE], the unreadable line and no steps. The review holds only this type, so no steps reach it
- * that the island refused.
+ * that the island refused. For a call to a router, [ofRouter] and [UNREADABLE_ROUTER] hold what [of] and [UNREADABLE] hold, with the
+ * leftover DANGER unless Lensly shows that nothing stays in the router.
  */
 class ShownSteps private constructor(
-    steps: CallSteps,
+    private val steps: CallSteps,
     unshown: List<String>,
     described: Boolean,
     leavesInRouter: Boolean,
@@ -165,6 +170,22 @@ class ShownSteps private constructor(
                 leavesInRouter = router.leftover,
                 mayStayInRouter = router.mayStay,
             )
+        }
+
+        /** [UNREADABLE] for a call to a router: no steps, and the leftover DANGER, since Lensly cannot show that nothing stays there. */
+        val UNREADABLE_ROUTER =
+            ShownSteps(CallSteps(line { text(UNREADABLE_CALL) }), emptyList(), described = false, leavesInRouter = true, mayStayInRouter = false)
+
+        /**
+         * What [of] gives for a [call] to a router, with the leftover DANGER unless Lensly shows that nothing stays: a step Lensly did
+         * not read can put any coin in the router, and so can a call it shows no steps for. The island's answer stands only when the
+         * call is described and holds no unread step; every other router call leaves in the router, and never only may (#2590).
+         */
+        @JvmSynthetic // Hidden from Java, as [of].
+        internal fun ofRouter(call: StepCall, steps: CallSteps?): ShownSteps {
+            val shown = of(call, steps)
+            if (shown.described && !shown.steps.holdsUnread) return shown
+            return ShownSteps(shown.steps, shown.unshown, shown.described, leavesInRouter = true, mayStayInRouter = false)
         }
     }
 }

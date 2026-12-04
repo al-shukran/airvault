@@ -20,7 +20,7 @@ A Kotlin `Int` has the bits of the `u32` the island answers (`as i32` keeps them
 `or` and `inv()` are `&&&`, `|||` and `~~~` on the same bits, and `!= 0` and `== 0` compare the same bits with zero. The last command
 of this file checks, with the shared `pinCheck` (#2328), that the Rust and Kotlin files still hold each transcribed piece exactly once
 outside comments. The pins also cover the two functions that call the `of` functions (`stepsVerdict` and `routerLogReport`), the six
-`RouterReport` constants, the whole of `ShownSteps.of`, the `UNREADABLE` value and the private constructor of `ShownSteps`, so a change
+`RouterReport` constants, the whole of `ShownSteps.of` and `ShownSteps.ofRouter`, the `UNREADABLE` and `UNREADABLE_ROUTER` values and the private constructor of `ShownSteps`, so a change
 to any of them fails the check.
 
 Check, from `islands/`: `lean lean/IslandAnswers.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release); no Mathlib.
@@ -230,6 +230,15 @@ def transcribed : List (String × String) := [
                 mayStayInRouter = router.mayStay,
             )
         }
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CallSteps.kt", "        internal fun ofRouter(call: StepCall, steps: CallSteps?): ShownSteps {
+            val shown = of(call, steps)
+            if (shown.described && !shown.steps.holdsUnread) return shown
+            return ShownSteps(shown.steps, shown.unshown, shown.described, leavesInRouter = true, mayStayInRouter = false)
+        }
+"),
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CallSteps.kt", "        val UNREADABLE_ROUTER =
+            ShownSteps(CallSteps(line { text(UNREADABLE_CALL) }), emptyList(), described = false, leavesInRouter = true, mayStayInRouter = false)
 "),
   ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CallSteps.kt", "        val UNREADABLE =
             ShownSteps(CallSteps(line { text(UNREADABLE_CALL) }), emptyList(), described = false, leavesInRouter = false, mayStayInRouter = false)

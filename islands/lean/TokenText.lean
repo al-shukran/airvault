@@ -1469,7 +1469,7 @@ def transcribed : List (String × Option String × String) := [
   (stepCallKt, none, r#"    fun inner(call: StepLedger.InnerCall): StepCall =
         StepCall(registry, network, contract, from, BigInteger.ZERO, caller, router, ledger, call.arguments)
 "#),
-  (callStepsKt, some "        fun describe(", r#"            val network = registry.network(chainId) ?: return ShownSteps.UNREADABLE
+  (callStepsKt, some "        fun describe(", r#"            val network = registry.network(chainId) ?: return unreadable
 "#),
   (callStepsKt, some "        fun describe(", r#"                StepCall(registry, network, contract.lowercase(), from.lowercase(), value, params, caller.lowercase())
 "#),

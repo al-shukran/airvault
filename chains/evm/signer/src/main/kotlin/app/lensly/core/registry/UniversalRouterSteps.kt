@@ -126,6 +126,9 @@ internal object UniversalRouterSteps {
     /** A PERMIT2_TRANSFER_FROM_BATCH input of an empty list, shown by the words that say it moves nothing. */
     private val NO_DETAILS = Display.Empty("nothing", Display.Empty.EMPTY_LIST)
 
+    /** Whether [contract], in lower case, on [chainId] is a Universal Router deployment Lensly approves. */
+    fun isDeployment(chainId: Long, contract: String): Boolean = (chainId to contract) in DEPLOYMENTS
+
     /** The steps of [call] when it is a Universal Router `execute` call on an approved deployment, and null for any other call. */
     fun describe(call: StepCall, selector: String, signature: String): Step? {
         val dialect = DEPLOYMENTS[call.chainId to call.contract] ?: return null
@@ -218,7 +221,6 @@ internal object UniversalRouterSteps {
         // A known command whose input does not decode is shown as raw input too, and it warns the same way. One the router would revert
         // on is a [Step.Unread] of the reason ([reverts]), and it is shown as raw input with that reason as its warning. Either way the
         // command is read whole or not at all ([StepCall.nested]): it leaves no value in the ledger and no op in the router log (#2558).
-        // A call with such a command keeps one entry of its own instead ([StepCall.keepUnread]).
         var reasons = listOf("Lensly cannot read the input of command $command. Its raw input is under Details.")
         val step = call.nested {
             when (val read = try { decode(dialect, type, part, input, call) } catch (e: RuntimeException) { null }) {

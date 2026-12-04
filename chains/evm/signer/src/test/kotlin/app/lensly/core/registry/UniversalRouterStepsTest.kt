@@ -700,14 +700,30 @@ class UniversalRouterStepsTest {
         assertTrue(leaves(byteArrayOf(WRAP, V3_SWAP), listOf(wrap, half)))
     }
 
+    @Test
+    fun anUnreadCommandTurnsTheMayStayCautionIntoTheLeftoverDanger() {
+        // The usual swap of wrapped ETH may leave part in the router, a caution. With a command Lensly does not read beside it (0x07 on
+        // Universal Router V2), the call shows the leftover DANGER and never both (#2590).
+        val wrap = wrapInput(ADDRESS_THIS)
+        val swap = v3ExactInInput(WETH_TO_USDC, SIGNER, payerIsUser = false)
+        val unread = ByteArray(ABI_WORD) { 1 }
+
+        assertTrue(mayStay(byteArrayOf(WRAP, V3_SWAP), listOf(wrap, swap)))
+        assertFalse(leaves(byteArrayOf(WRAP, V3_SWAP), listOf(wrap, swap)))
+        assertFalse(mayStay(byteArrayOf(WRAP, V3_SWAP, 0x07), listOf(wrap, swap, unread)))
+        assertTrue(leaves(byteArrayOf(WRAP, V3_SWAP, 0x07), listOf(wrap, swap, unread)))
+    }
+
     /** Whether the router still holds anything after [commands] on [inputs], called with [value] ETH. */
     private fun leavesWith(value: BigInteger, commands: ByteArray, inputs: List<ByteArray>): Boolean =
         assertNotNull(stepsOfParts(UR_V2, commands, inputs, value = value)).leavesInRouter
 
     @Test
-    fun aCallWithMismatchedCommandsShowsNoLeftoverAndOneWithNoCommandsLeavesTheEthSent() {
-        // The router reverts on a count of commands that is not the count of inputs, so nothing stays.
-        assertFalse(leavesWith(ONE_ETH, byteArrayOf(V3_SWAP), emptyList()))
+    fun aCallWithMismatchedCommandsShowsTheLeftoverAndOneWithNoCommandsLeavesTheEthSent() {
+        // Lensly reads no step of a call whose count of commands is not its count of inputs, so it cannot show that nothing stays: the
+        // call shows the leftover DANGER, with ETH sent or without (#2600). Lensly's own reading that the router would revert is no exception.
+        assertTrue(leavesWith(ONE_ETH, byteArrayOf(V3_SWAP), emptyList()))
+        assertTrue(leavesWith(BigInteger.ZERO, byteArrayOf(V3_SWAP), emptyList()))
         // #2310: with no commands the router runs nothing and does not revert (UniversalRouter.sol 999d561c :40-46, :70-88), so the ETH
         // sent stays in the router, where any later caller can sweep it.
         assertTrue(leavesWith(ONE_ETH, byteArrayOf(), emptyList()))

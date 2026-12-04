@@ -1294,6 +1294,44 @@ class EvmReviewTest {
     }
 
     @Test
+    fun aSwapRouterCallLenslyShowsNoStepsForShowsTheLeftoverDangerWithItsOwnTick() {
+        // A direct exactInputSingle of 1 WETH to USDC with a price limit, kept in the router. Lensly does not read a price limit, so it
+        // shows no steps: the "cannot read" caution and the router-leftover DANGER, each with its own tick (#2600).
+        val single = "(address,address,uint24,address,uint256,uint256,uint160)"
+        val entry = WhitelistEntry(
+            chainId = 1,
+            contract = UNISWAP_ROUTER02,
+            selector = "0x04e45aaf",
+            signature = "exactInputSingle($single)",
+            meaning = "Swaps through one pool.",
+            params = listOf(WhitelistParam("params", single)),
+            upgradeable = false,
+        )
+        val calldata = Numeric.hexStringToByteArray(
+            "0x04e45aaf" +
+                "000000000000000000000000c02aaa39b223fe8d0a0e5c4f27ead9083c756cc2" +
+                "000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" +
+                "0000000000000000000000000000000000000000000000000000000000000bb8" +
+                "00000000000000000000000068b3465833fb72a70ecdf485e0e4c7bd8665fc45" +
+                "0000000000000000000000000000000000000000000000000de0b6b3a7640000" +
+                "0000000000000000000000000000000000000000000000000000000000000000" +
+                "000000000000000000000000fffd8963efd1fc6a506488495d951d5263988d25",
+        )
+
+        val review = reviewOf(txParsed(Keys.toChecksumAddress(UNISWAP_ROUTER02), calldata), builder(REGISTRY.withWhitelist(listOf(entry))))
+
+        val unreadable = review.warnings.single { it.acknowledge == ACK_WHITELIST }
+        assertEquals(Danger.CAUTION, unreadable.level)
+        val leftover = review.warnings.single { it.code == CODE_ROUTER_LEFTOVER }
+        assertEquals(Danger.DANGER, leftover.level)
+        assertEquals(ACK_ROUTER_LEFTOVER, leftover.acknowledge)
+        assertTrue(review.warnings.none { it.message == ROUTER_MAY_STAY_WARNING }, "${review.warnings}")
+        assertNull(Approval.of(review, setOf(assertNotNull(unreadable.acknowledge)), "wallet", 0, ByteArray(0)))
+        assertNull(Approval.of(review, setOf(ACK_ROUTER_LEFTOVER), "wallet", 0, ByteArray(0)))
+        assertNotNull(Approval.of(review, setOf(assertNotNull(unreadable.acknowledge), ACK_ROUTER_LEFTOVER), "wallet", 0, ByteArray(0)))
+    }
+
+    @Test
     fun aRouterBatchOfReadCommandsHasNoStepTick() {
         val unwrap = word(BigInteger(SENDER.removePrefix("0x"), 16)) + word(BigInteger.ZERO)
         val registry = REGISTRY.withWhitelist(listOf(urEntry().copy(contract = UR_V1_2)))

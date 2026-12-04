@@ -123,6 +123,9 @@ internal object SwapRouterSteps {
      */
     fun delegatesItsBatch(chainId: Long, contract: String): Boolean = chainId == MAINNET && contract.lowercase() == ROUTER
 
+    /** Whether [contract], in lower case, on [chainId] is SwapRouter02 on mainnet. */
+    fun isRouter(chainId: Long, contract: String): Boolean = chainId == MAINNET && contract == ROUTER
+
     /** The step of [call] when it is an approved SwapRouter02 call on mainnet, and null for any other call. */
     fun describe(call: StepCall, selector: String, signature: String): Step? {
         if (call.chainId != MAINNET || call.contract != ROUTER) return null

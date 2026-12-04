@@ -144,7 +144,7 @@ class BulkerStepsTest {
         )
         // The review gives the unread action its own check, which the owner ticks before signing (#2079).
         assertEquals(listOf("bulker action ACTION_SUPPLY_STETH in this call"), steps.unreadCommands)
-        // A bulker has no router log: the unread action does not put the router-leftover DANGER on it (#2590).
+        // A bulker is not a router, and only a call to a router gets the leftover DANGER for a step Lensly does not read (#2590).
         assertFalse(steps.leavesInRouter)
     }
 

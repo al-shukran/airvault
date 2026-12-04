@@ -101,6 +101,8 @@ class CowStepsTest {
 
         assertEquals(emptyList(), steps.lines)
         assertEquals(listOf(UNREADABLE_CALL), steps.warnings)
+        // The settlement contract is not a router: a call Lensly does not read there gets no router-leftover DANGER (#2600).
+        assertFalse(steps.leavesInRouter)
     }
 
     @Test
