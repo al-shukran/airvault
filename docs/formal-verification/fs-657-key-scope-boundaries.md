@@ -5,7 +5,7 @@
 ### Scope
 
 - P1 A chain app can only request signatures under account paths that belong to its own blockchain. — PART: each registry rule is proved on one prefix, one network or one pair of prefixes, within the bounds in the lines; the loops that apply them over an app and over a set of apps are argued and tested. [accepted 2026-12-05]
-- P2 No request can make a chain app reach a key at a path outside its allowed range, or on the wrong curve. — PART: proved within the harness bounds, which are below the shipped Bitcoin scope (8 prefixes). [accepted 2026-12-05]
+- P2 No request can make a chain app reach a key at a path outside its allowed range, or on the wrong curve. — FULL for the island's decision: proved for a scope list of any length (P2.1). [accepted 2026-12-05]
 - P3 No chain app can obtain raw private key bytes, the seed, or the mnemonic. — PART: compiled for named access; reflection inside the one process is guarded by a text check. [accepted 2026-12-05]
 - P4 Only the core can produce a signature, and it signs only the request that was approved. — PART: guarded by a text check for "only the core signs"; "only the approved request" is #656 P3. [accepted 2026-12-05]
 
