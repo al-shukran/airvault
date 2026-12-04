@@ -83,6 +83,10 @@ class Registry constructor(
     fun whitelist(chainId: Long, contract: String, selector: String): WhitelistEntry? =
         whitelistByKey[Triple(chainId, contract.lowercase(), selector.lowercase())]
 
+    /** Whether the whitelist approves any call on [contract] on [chainId]. [contract] is matched case-insensitively. */
+    fun isListed(chainId: Long, contract: String): Boolean =
+        whitelistList.any { it.chainId == chainId && it.contract == contract.lowercase() }
+
     /** The denylist entries that a call with [calldata] to [contract] on [chainId] matches, in the order the denylist holds them. */
     fun denylistMatches(chainId: Long, contract: String, calldata: ByteArray): List<DenylistEntry> =
         matchingDenylist(denylistList, chainId, contract, calldata)

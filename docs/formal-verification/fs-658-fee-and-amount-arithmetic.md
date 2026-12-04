@@ -12,7 +12,7 @@
 ### Our Code
 
 - P1.1 The Bitcoin warning mask equals its rule for every input, sets only defined bits, and never panics or overflows. [PROVED: mask_equals_spec_for_all_inputs, only_defined_bits_are_set, never_panics_or_overflows]
-- P1.2 The Solana base fee, priority fee and max fee are the capped exact values and never panic or overflow. [PROVED: base_fee_is_the_capped_product, priority_fee_is_the_capped_exact_ceiling, capped_parts_add_to_the_capped_sum, fees_never_panic_or_overflow]
+- P1.2 The Solana base fee, priority fee and max fee are the capped exact values and never panic or overflow. [PROVED: base_fee_is_the_capped_product, priority_fee_is_the_capped_exact_ceiling, capped_parts_add_to_the_capped_sum, fees_never_panic_or_overflow, max_fee_is_the_capped_sum]
 - P1.3 The Bitcoin signer's input, output and fee sums stay within the money range. [TESTED: BtcSignerRefusalTest] [accepted 2026-12-05]
 - P1.4 The EVM Max Fee is a `BigInteger` product of the gas limit and the fee per gas. [TESTED: SignPipelineTest] [accepted 2026-12-05]
 - P2.1 The shown Bitcoin rate and share are the exact ceilings to a tenth inside the money range, and above every limit outside it. [PROVED: shown_rate_is_the_exact_ceiling, shown_share_is_the_exact_ceiling, tenths_fail_closed_outside_the_money_domain, shown_rate_gap_times_size_is_nonnegative, shown_share_gap_times_amount_is_nonnegative, ceil_div_is_the_ceiling, ceil_div_never_wraps, ceil_div_spec_admits_exactly_ceil_div]
@@ -38,7 +38,7 @@ Notes explain. They are not claims, and nothing below is evidence.
 - The money range is Lensly's own constant `MAX_MONEY` (in `islands/src/fee.rs` and `BtcSigner.kt`), with `MAX_VSIZE` in `fee.rs`; `Ceilings.lean` pins all three literals.
 - Island signatures: `fee::warnings(r, s, f, p, v) -> u32`, `fee::fee_rate_tenths(f, v) -> i64` and `fee::fee_share_tenths(f, p) -> i64` in `islands/src/fee.rs`; `solana_fee::base_fee(s, l)`, `solana_fee::priority_fee(u, m)` and `solana_fee::max_fee(s, l, u, m)`, all `u64`, in `islands/src/solana_fee.rs`.
 - P2.1 and P2.2 are proved in two parts: Kani proves the caller with `ceil_div` or `lamports_rounded_up` replaced by its specification (`kani::stub`), and `Ceilings.lean` proves the copied division meets that specification and that the specification admits exactly its value. C1 ties the copy to the Rust by `pinCheck`.
-- P1.2: `max_fee` is not proved by a harness of its own; it is the composition of the base and priority harnesses with `capped_parts_add_to_the_capped_sum`.
+- P1.2: `max_fee_is_the_capped_sum` proves `max_fee` with `base_fee` and `priority_fee` replaced by stand-ins that record their values; the two real fees are proved by their own harnesses, and `capped_parts_add_to_the_capped_sum` gives the sum step.
 - P4.3: the six exports are the Bitcoin warning and tenths exports and the three Solana fee exports in `islands/src/jni.rs`. Each harness replaces the island function by one that checks its arguments and answers anything.
 - Bite checks: `>` to `>=` in either warning rule, or a ceiling to a floor in either tenths function, makes at least one harness fail. Earlier bites are recorded in the merged PRs of #658 (#1807, #2259, #2260, #2261).
 - Earlier prose (Purpose, State, the money-domain derivations, Traceability, Trusted Base, Status, the Algorand fee argument and the Audit section) is deleted; git history keeps it.

@@ -1,1 +1,0 @@
-A Universal Router payment of part of the router's balance now takes out exactly what the router pays, rounded down as the router rounds it. A known balance paid out in parts no longer shows a false warning that tokens stay in the router, and a wei that rounding keeps there is still shown.

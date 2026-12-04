@@ -21,13 +21,13 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * The must-tick warning on a router call that can leave ETH or tokens in the router says "can leave", because it also shows when the amount
- * left is not known (#2571). The warning and its check show whole on a 360 dp screen, at the normal and at a large font size.
+ * The one must-tick warning on a call to a router or DeFi contract on the signed list. The warning and its check show whole on a 360 dp
+ * screen, at the normal and at a large font size.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w360dp-h800dp-port-420dpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class LeftoverWarningTextTest {
+class ListedContractWarningTextTest {
     @get:Rule
     val compose = createComposeRule()
 
@@ -61,7 +61,8 @@ class LeftoverWarningTextTest {
     }
 
     private companion object {
-        const val WARNING = "This can leave ETH or tokens in the router, where anyone can take them"
-        const val CHECK = "I understand this call can leave ETH or tokens in the router, where anyone can take them."
+        const val WARNING = "Lensly cannot check this contract. This calls a router or DeFi contract. " +
+            "Lensly cannot check what it does with your ETH or tokens. They can be lost."
+        const val CHECK = "I understand Lensly cannot check this contract."
     }
 }
