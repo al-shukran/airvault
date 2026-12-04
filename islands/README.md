@@ -33,10 +33,10 @@ dependencies. What a proof means here, and the specifications, are in
 | `lean/SwapRouterSteps.lean` | The effect the SwapRouter02 describer chooses for each call (FS-660). |
 | `lean/Tables.lean` | The fixed texts of the review name the value they show (FS-656 P2). |
 | `lean/TokenText.lean` | The name of an account, the name of a token and the words of a Uniswap v3 path tell their values apart (FS-660 property 2). |
-| `lean/UniversalRouterSteps.lean` | The effect the Universal Router describer chooses for each command (FS-660). |
+| `lean/UniversalRouterSteps.lean` | The steps the Universal Router describer makes of a call: one per command and per Permit2 detail, also with the allow-revert note (FS-660 property 1). |
 | `lean/UnreadRollback.lean` | A router command that is not read leaves the router log as it was before it (FS-660 property 3). |
-| `lean/V4OuterDecode.lean` | Lensly's outer decode of a V4_SWAP input (FS-660, #2573): wherever Lensly's decoder reads the input, the router reads the same values. |
-| `lean/V4SwapSteps.lean` | The effect the V4 describer chooses for each action (FS-660 property 2). |
+| `lean/V4OuterDecode.lean` | Lensly's outer decode of a V4_SWAP input (FS-660, #2573): the values it keeps are the ones whose ABI encoding is the input. |
+| `lean/V4SwapSteps.lean` | The pairing of each v4 action with its params, and the step they become (FS-660 property 1). |
 | `src/solana_offchain.rs` | The signer rule of a Solana off-chain message (FS-656, I15): `offchain_signers`, which accepts a message only when this account is its first signer and no later one, the unit tests, and the Kani proofs in `#[cfg(kani)] mod proofs`. |
 | `src/transport.rs` | The acceptance rules of a sign request on Lensly and of a signature answering it on Lumio (FS-661), and their Kani proofs. |
 | `src/vault.rs` | The vault's wipe decision (FS-655): `before_password`, `after_wrong_try` and `next_failures`, and the Kani proofs in `#[cfg(kani)] mod proofs`. |
