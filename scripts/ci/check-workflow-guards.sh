@@ -352,6 +352,13 @@ def check_ci(doc):
                 errors.append("ci.yml pr-ok step %s runs only when the scope output %s is '%s', so it skips when the scope step gave no answer; compare with != instead" % (s.get("name") or s.get("id") or s.get("uses"), output, no))
     if not any(s.get("run") == "scripts/ci/run-step.sh kani" for s in steps):
         errors.append("ci.yml pr-ok has no step that runs scripts/ci/run-step.sh kani, so the Kani proofs never run")
+    if "continue-on-error" in job:
+        errors.append("ci.yml pr-ok job sets continue-on-error, so a failed gate step would still pass the required check")
+    for s in steps:
+        if "continue-on-error" in s:
+            errors.append("ci.yml pr-ok step %s sets continue-on-error, so its failure passes the required check" % (s.get("name") or s.get("id") or s.get("uses")))
+        if s.get("run") == "scripts/ci/run-step.sh kani" and s.get("if") != "steps.kani-scope.outputs.islands == 'true'":
+            errors.append("ci.yml pr-ok Kani step has if %r, not the kani-scope output check, so Kani can be skipped when it is needed" % (s.get("if"),))
 
 
 directory = Path(sys.argv[1])

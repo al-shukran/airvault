@@ -25,7 +25,8 @@ steps:
   fuzz           the Jazzer seed replays (app.lensly.fuzz.*, or the targets in CI_FUZZ_TESTS), in their own JVM with -PfuzzLane
   kani           the Kani proofs of the Rust islands in parallel, without the slow harnesses in islands/kani-nightly.txt and the heavy
                  ones in islands/kani-heavy.txt; no Gradle; ci.yml runs it only when islands/ or its scripts changed, and it fails when cargo kani lists a harness that islands/kani-gate.txt does not name;
-                 CI_KANI_MODULES names the islands modules whose gate harnesses run (a pull request that changed only those sources)
+                 CI_KANI_MODULES names the islands modules whose gate harnesses run (a pull request that changed only those sources);
+                 CI_KANI_OWN names those whose own islands/src/<module>.rs changed, which also run their nightly harnesses of at most 240 s
                  or when the proofs take longer than KANI_GATE_BUDGET_SECONDS
   kani-nightly   the slow Kani proofs that islands/kani-nightly.txt lists, KANI_NIGHTLY_JOBS at a time (nightly.yml, after kani)
   kani-heavy     the heavy Kani proofs that islands/kani-heavy.txt lists, one at a time, on a machine with 32 GB or more; no workflow runs it
@@ -218,6 +219,7 @@ run_unit() {
 # The compile and test tasks that scripts/ci/scope.py selected for the change (CI_GRADLE_ARGS), in one Gradle call. A test task
 # carries one --tests per selected class; selected-tests.init.gradle lets a class that holds no test pass.
 run_selected() {
+    require_unit_tests
     selected_words CI_GRADLE_ARGS '^(:[A-Za-z0-9_:-]+|--tests|--fail-fast|[A-Za-z0-9_.]+)$'
     [ "${#SELECTED[@]}" -gt 0 ] || { echo "error: CI_GRADLE_ARGS names no task" >&2; exit 1; }
     gradle -PskipScreenshotTests --init-script scripts/ci/selected-tests.init.gradle "${SELECTED[@]}"
@@ -283,8 +285,8 @@ run_kani_listed() {
 # $1 is kani (the pull request gate: every harness but the slow and the heavy ones), kani-nightly (only the slow ones) or
 # kani-heavy (only the heavy ones).
 run_kani() {
-    local mode="$1" all nightly heavy excluded name
-    local -a modules=()
+    local mode="$1" all nightly heavy excluded name extra="" slow="" extra_lines=""
+    local -a modules=() own=()
     if [ "$mode" = kani ] && [ -n "${CI_KANI_MODULES:-}" ]; then
         selected_words CI_KANI_MODULES '^[a-z0-9_]+$'
         modules=("${SELECTED[@]}")
@@ -314,6 +316,24 @@ run_kani() {
         "$ROOT/scripts/ci/kani-gate.sh" source "$ROOT/islands" "${modules[@]}"
         all="$(awk -v modules="${modules[*]}" 'BEGIN { split(modules, m, " "); for (i in m) want[m[i]] = 1 }
             $1 == "gate" { name = $2; sub(/::.*/, "", name); if (name in want) print $2 }' "$ROOT/islands/kani-gate.txt")"
+        # A change to islands/src/<module>.rs also runs that module's nightly harnesses that record at most 240 s (kani-gate.sh
+        # extra, #2615, #2616). The slower ones stay nightly, and the step names them.
+        if [ -n "${CI_KANI_OWN:-}" ]; then
+            selected_words CI_KANI_OWN '^[a-z0-9_]+$'
+            own=("${SELECTED[@]}")
+        fi
+        if [ "${#own[@]}" -gt 0 ]; then
+            extra_lines="$("$ROOT/scripts/ci/kani-gate.sh" extra "$ROOT/islands" "${own[@]}")"
+            extra="$(awk '$1 == "run" { print $2 }' <<< "$extra_lines")"
+            slow="$(awk '$1 == "slow" { print $2 }' <<< "$extra_lines")"
+            if [ -n "$slow" ]; then
+                echo "run-step: nightly harness(es) of ${own[*]} that stay nightly (recorded time over 240 s, or none): $(tr '\n' ' ' <<< "$slow")"
+            fi
+            if [ -n "$extra" ]; then
+                echo "run-step: nightly harness(es) of ${own[*]} with a recorded time of at most 240 s, run in the gate: $(tr '\n' ' ' <<< "$extra")"
+                all="$(printf '%s\n%s\n' "$all" "$extra" | awk 'NF')"
+            fi
+        fi
         if [ -z "$all" ]; then
             echo "run-step: the changed modules (${modules[*]}) have no gate harness; nightly.yml runs their slow ones"
             return 0
@@ -326,7 +346,7 @@ run_kani() {
     fi
     nightly="$(kani_names "$KANI_NIGHTLY")"
     heavy="$(kani_names "$KANI_HEAVY")"
-    excluded="$(printf '%s\n%s\n' "$nightly" "$heavy")"
+    excluded="$(printf '%s\n%s\n' "$nightly" "$heavy" | grep -vxF -f <(printf '%s\n' "$extra") || true)"
     # Kani 0.68 runs --jobs only with the terse output format.
     case "$mode" in
         kani-nightly) run_kani_listed "$nightly" "$KANI_NIGHTLY_JOBS"; return 0 ;;

@@ -180,6 +180,7 @@ jobs:
         timeout-minutes: 15
         env:
           CI_KANI_MODULES: ${{ steps.scope.outputs.kani }}
+          CI_KANI_OWN: ${{ steps.scope.outputs.kani_own }}
         run: scripts/ci/run-step.sh kani
 
       # gitleaks CLI instead of gitleaks-action: the action v3 requires a license key for organization repositories
