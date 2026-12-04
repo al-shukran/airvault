@@ -17,7 +17,8 @@
 #      sentence over 200 characters, no word, two words, a word outside the ladder, EXECUTED outside Copies and Outside Facts, or
 #      ASSUMED outside Outside Facts;
 #   3. a name does not exist: PROVED names a function under #[kani::proof] in islands/src/ or a theorem in islands/lean/; COMPILED,
-#      TESTED and GUARDED name a whole word in the source, test or scripts/ci trees (Markdown and docs/ are not searched);
+#      TESTED and GUARDED name a whole word in the source, test or scripts/ci trees (Markdown and docs/ are not searched), or a
+#      name ending in .sh that is an existing script under scripts/;
 #      EXECUTED names a script under scripts/ that scripts/ci/run-step.sh or a file of .github/workflows runs (#2618), a test (a class
 #      or function declared at the start of a line of a Kotlin or Java
 #      file under src/test or src/androidTest, or a Rust #[test] function; a mention in a comment or a string is not one), or
@@ -31,6 +32,8 @@
 #   8. a legacy document has more lines with a universal word (never, always, every, no, only, whole words outside code spans)
 #      than its number in fs-claims-legacy.txt; with fewer, it prints the new number and fails until the file is lowered.
 #
+# Names are looked up in the source, test and scripts/ci trees without their comments: a name that only a comment mentions is not
+#   evidence (#2617).
 # Usage: scripts/ci/check-fs-claims.sh [--write | --closable <document>] [root]
 #   --write                  rewrites the README status of every FS document, then checks
 #   --closable <document>    exits 0 only when the checks pass, the document is converted and it has no [OPEN] line
@@ -75,6 +78,8 @@ FACT_LINE = re.compile(r"([A-Z]+\d+[a-z]?) " + PROPS + r" (.+)")
 KANI = re.compile(r"#\[kani::proof\]\s*(?:#\[[^\n]*\]\s*|//[^\n]*\n\s*)*(?:pub(?:\([^)]*\))?\s+)?fn\s+(\w+)")
 THEOREM = re.compile(r"^[ \t]*(?:@\[[^\]\n]*\][ \t]*)?(?:(?:private|protected|nonrec)[ \t]+)*theorem[ \t]+([^\s:({\[⦃]+)", re.M)
 LEAN_COMMENT = re.compile(r"/-.*?-/|--[^\n]*", re.S)
+HASH_COMMENT = re.compile(r"(?:^|(?<=\s))#[^\n]*", re.M)
+C_COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 TEST_DIRS = ("/src/test/", "/src/androidTest/")
 TEST_DECLARED = re.compile(
     r"^[ \t]*(?:(?:@[\w.]+(?:\([^)\n]*\))?|public|private|internal|protected|open|abstract|final|sealed|data|inner|suspend|override)[ \t]+)*"
@@ -222,9 +227,21 @@ def universal_lines(text):
 _index = None
 
 
+def strip_comments(name, text):
+    # The text of a file without its comments: # lines (shell, Python, YAML, TOML), // and /* */ (Kotlin, Java, Rust, Gradle),
+    # -- and /- -/ (Lean). A '#' counts only after a space, so $# and ${#x} stay.
+    if name.endswith((".sh", ".py", ".yml", ".yaml", ".toml")):
+        return HASH_COMMENT.sub(" ", text)
+    if name.endswith((".kt", ".kts", ".java", ".rs", ".gradle")):
+        return C_COMMENT.sub(" ", text)
+    if name.endswith(".lean"):
+        return LEAN_COMMENT.sub(" ", text)
+    return text
+
+
 def index():
     # The names the evidence can point at: Kani harnesses, Lean theorems (with the Lean files that call pinCheck), the words of
-    # the source, test and scripts/ci trees, the declared tests, and the case names of the *-cases.tsv files under src/test/resources.
+    # the source, test and scripts/ci trees outside their comments, the declared tests, and the case names of the *-cases.tsv files under src/test/resources.
     global _index
     if _index is not None:
         return _index
@@ -240,10 +257,11 @@ def index():
                 text = read(relative)
             except (UnicodeDecodeError, OSError):
                 continue
-            texts.append(text)
-            words.update(re.findall(r"\w+", text))
+            indexed = strip_comments(name, text)
+            texts.append(indexed)
+            words.update(re.findall(r"\w+", indexed))
             if relative.startswith("islands/src/") and name.endswith(".rs"):
-                harnesses.update(KANI.findall(text))
+                harnesses.update(KANI.findall(indexed))
             if relative.startswith("islands/lean/") and name.endswith(".lean"):
                 code = LEAN_COMMENT.sub(" ", text)
                 for theorem in THEOREM.findall(code):
@@ -251,9 +269,9 @@ def index():
                 if len(re.findall(r"\bpinCheck\b", code)) > len(re.findall(r"\bdef\s+pinCheck\b", code)):
                     pinned.add(name)
             if name.endswith((".kt", ".java")) and any(d in "/" + relative for d in TEST_DIRS):
-                tests.update(found.strip("`") for found in TEST_DECLARED.findall(text))
+                tests.update(found.strip("`") for found in TEST_DECLARED.findall(indexed))
             if name.endswith(".rs"):
-                tests.update(RUST_TEST.findall(text))
+                tests.update(RUST_TEST.findall(indexed))
             if name.endswith("-cases.tsv") and "/src/test/resources/" in "/" + relative:
                 cases.extend(line.split("\t")[0] for line in text.split("\n") if line.strip() and not line.startswith("#"))
     _index = (harnesses, theorems, pinned, words, texts, cases, tests)
@@ -266,6 +284,15 @@ def is_word(name):
         return name in words
     pattern = re.compile(r"(?<!\w)" + re.escape(name) + r"(?!\w)")
     return any(pattern.search(text) for text in texts)
+
+
+def is_script(name):
+    # A name ending in .sh is the script itself when the file exists under scripts/: a path, or a file name somewhere under it (#2617).
+    if not name.endswith(".sh"):
+        return False
+    if "/" in name:
+        return name.startswith("scripts/") and exists(name)
+    return any(name in files for _, _, files in os.walk(os.path.join(root, "scripts")))
 
 
 def runs_in_gate(name):
@@ -298,7 +325,7 @@ def check_names(claim):
             kept_case = any(c == name or (c.startswith(name) and not (name[-1].isalnum() and c[len(name)].isalnum())) for c in cases)
             if not (kept_script or name in tests or kept_case):
                 err(3, claim.where, f"EXECUTED names {name}, which is not a test, a script under scripts/ that run-step.sh or .github/workflows runs, or the start of a case name in a *-cases.tsv under src/test/resources")
-        elif not is_word(name):
+        elif not (is_script(name) or is_word(name)):
             err(3, claim.where, f"{claim.word} names {name}, which is not a whole word in the source, test or scripts/ci trees")
 
 

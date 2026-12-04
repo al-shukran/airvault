@@ -1880,6 +1880,24 @@ claims_tree
 claims_edit "$fv/fs-990-fixture.md" 't.replace("[COMPILED: SealedGate]", "[COMPILED: SealedDoor]")'
 expect_claims_error "a COMPILED name found nowhere" "COMPILED names SealedDoor, which is not a whole word in the source, test or scripts/ci trees (rule 3)"
 claims_tree
+printf '# ZetaFrobnicator is only mentioned in this comment\n' >"$work/claims/scripts/ci/zeta-notes.sh"
+claims_edit "$fv/fs-990-fixture.md" 't.replace("### Copies\n", "- P1.3 A name that only a comment holds. [COMPILED: ZetaFrobnicator]\n### Copies\n")'
+expect_claims_error "a COMPILED name that only a comment in scripts/ci holds (#2617)" "COMPILED names ZetaFrobnicator, which is not a whole word in the source, test or scripts/ci trees (rule 3)"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("### Copies\n", "- P1.3 A script the gate runs. [COMPILED: check-fs-claims.sh]\n### Copies\n")'
+expect_pass "a COMPILED name that is an existing script under scripts/" "$claims_copy" "$work/claims"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("### Copies\n", "- P1.3 A script that does not exist. [GUARDED: check-nonexistent.sh] [OPEN]\n### Copies\n")'
+expect_claims_error "a GUARDED name that is a .sh script that does not exist (#2617)" "GUARDED names check-nonexistent.sh, which is not a whole word in the source, test or scripts/ci trees (rule 3)"
+claims_tree
+printf '// #[test]\nfn commented_test_fn() {}\n' >"$work/claims/islands/src/lib.rs"
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: commented_test_fn]")'
+expect_claims_error "an EXECUTED Rust test named only in a comment (#2617)" "EXECUTED names commented_test_fn, which is not a test"
+claims_tree
+printf '// #[kani::proof]\nfn commented_harness() {}\n' >"$work/claims/islands/src/lib.rs"
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[PROVED: sum_never_overflows]", "[PROVED: commented_harness]")'
+expect_claims_error "a PROVED harness named only in a comment (#2617)" "PROVED names commented_harness, which is neither"
+claims_tree
 claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: m2-]")'
 expect_claims_error "an EXECUTED case that no cases file holds" "EXECUTED names m2-, which is not a test, a script under scripts/ that run-step.sh or .github/workflows runs, or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
 claims_tree
