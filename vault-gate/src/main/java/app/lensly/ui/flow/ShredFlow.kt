@@ -36,10 +36,10 @@ sealed interface ShredStep {
 /** What [ShredFlow] asks of the app. [WipeVaultPorts] and the app's VaultShredPorts.kt hold the implementations, and tests use fakes. */
 interface ShredPorts {
     /** Checks the App Password through the gate's unlock, so the Failure Delay applies. The caller keeps [password]. */
-    suspend fun checkPassword(password: CharArray): PasswordCheck
+    suspend fun checkPassword(password: CharArray): ShredCheck
 
-    /** Erases the target once, and says how it ended. */
-    suspend fun erase(): ShredOutcome
+    /** Erases the target once, and says how it ended. [accepted] is what [checkPassword] gave for the right password. */
+    suspend fun erase(accepted: PasswordAccepted): ShredOutcome
 }
 
 /**
@@ -51,6 +51,9 @@ class ShredFlow(private val ports: ShredPorts) {
     private val gate = Mutex()
     private val current = MutableStateFlow<ShredStep>(ShredStep.Password(busy = false))
 
+    /** What the accepted check gave, for the erase. Set before the step becomes [ShredStep.Confirm]. */
+    private var accepted: PasswordAccepted? = null
+
     /** Where the screen is now. */
     val state: StateFlow<ShredStep> = current.asStateFlow()
 
@@ -60,10 +63,13 @@ class ShredFlow(private val ports: ShredPorts) {
             gate.withLock {
                 if (current.value !is ShredStep.Password) return
                 current.value = ShredStep.Password(busy = true)
-                current.value = when (ports.checkPassword(password)) {
-                    PasswordCheck.Accepted -> ShredStep.Confirm(busy = false)
-                    PasswordCheck.Rejected -> ShredStep.Password(busy = false)
-                    PasswordCheck.Unavailable -> ShredStep.Ended(ShredOutcome.UNAVAILABLE)
+                current.value = when (val check = ports.checkPassword(password)) {
+                    is PasswordAccepted -> {
+                        accepted = check
+                        ShredStep.Confirm(busy = false)
+                    }
+                    ShredCheck.Rejected -> ShredStep.Password(busy = false)
+                    ShredCheck.Unavailable -> ShredStep.Ended(ShredOutcome.UNAVAILABLE)
                 }
             }
         } finally {
@@ -75,8 +81,9 @@ class ShredFlow(private val ports: ShredPorts) {
     suspend fun confirm() {
         gate.withLock {
             if (current.value !is ShredStep.Confirm) return
+            val token = accepted ?: return
             current.value = ShredStep.Confirm(busy = true)
-            current.value = ShredStep.Ended(ports.erase())
+            current.value = ShredStep.Ended(ports.erase(token))
         }
     }
 }

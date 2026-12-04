@@ -48,7 +48,7 @@ class DeleteWalletPortsTest {
         val store = WalletStore(session)
         val walletId = newWallet(store, "GONE")
 
-        assertEquals(ShredOutcome.ERASED, DeleteWalletPorts(gate, walletId).erase())
+        assertEquals(ShredOutcome.ERASED, DeleteWalletPorts(gate, walletId).erase(passwordAcceptedForTest()))
         assertNull(store.meta(walletId))
         session.close()
     }
@@ -62,7 +62,7 @@ class DeleteWalletPortsTest {
         val kept = newWallet(store, "KEPT")
         keys.failFolderKeyDeletes = true
 
-        assertEquals(ShredOutcome.ERASED_KEY_PENDING, DeleteWalletPorts(gate, walletId).erase())
+        assertEquals(ShredOutcome.ERASED_KEY_PENDING, DeleteWalletPorts(gate, walletId).erase(passwordAcceptedForTest()))
         assertNull(store.meta(walletId))
         assertNotNull(store.meta(kept))
         session.close()
