@@ -1126,8 +1126,10 @@ for want in 'run fee::proofs::quick' 'run fee::proofs::edge' 'slow fee::proofs::
     grep -qxF -- "$want" <<<"$extra_out" || fail "kani-gate.sh extra did not answer '$want': $(tr '\n' ' ' <<<"$extra_out")"
 done
 grep -q 'feeder' <<<"$extra_out" && fail "kani-gate.sh extra answered for feeder, a module that was not named"
-grep -qxF -- 'run coverage::proofs::count_equals_spec_for_every_bounded_input' <<<"$("$root/scripts/ci/kani-gate.sh" extra "$root/islands" coverage)" \
+grep -q '^gate coverage::proofs::' "$root/islands/kani-gate.txt" \
     || fail "the coverage rule runs no coverage proof in pr-ok (#2615)"
+grep -q '^nightly coverage::proofs::' "$root/islands/kani-gate.txt" \
+    && fail "a coverage proof is nightly-only in pr-ok (#2615)"
 grep -qxF -- 'run router::proofs::overflow_and_malformed_fail_closed' <<<"$("$root/scripts/ci/kani-gate.sh" extra "$root/islands" router)" \
     || fail "the router fail-closed proof is nightly-only in pr-ok (#2616)"
 # --- kani-gate.sh: the harnesses cargo kani lists must be exactly the ones islands/kani-gate.txt commits, and the nightly and heavy
