@@ -828,7 +828,6 @@ class SwapRouterStepsTest {
      */
     @Test
     fun aSwapThroughTheZeroAddressAtAnyHopIsShownRawWithItsReason() {
-        val reason = "SwapRouter02 cannot swap through a pool with the zero address, which cannot exist, so this call would revert. Its raw input is under Details."
         val dai = "0x6b175474e89094c44da98b954eedeac495271d0f"
         val amount = BigInteger.valueOf(1_000_000)
         fun single(selector: String, tokenIn: String, tokenOut: String): ByteArray = item(
@@ -856,12 +855,12 @@ class SwapRouterStepsTest {
         refused.forEach { swap ->
             val alone = assertNotNull(stepsOf(swap.bytes.toHex(), swap.selector, swap.signature, swap.params, SENDER_EXACT_INPUT_SINGLE))
             assertEquals(emptyList(), alone.lines, swap.selector)
-            assertEquals(listOf(reason), alone.warnings, swap.selector)
-            // In a multicall the call is shown raw with the reason and its own check, and the swap after it is still read.
+            assertEquals(listOf(UNREADABLE_CALL), alone.warnings, swap.selector)
+            // In a multicall the call is shown raw with its warning and its own check, and the swap after it is still read.
             val batch = multicallOf(swap.bytes, swapItem(FLAG_SIGNER))
             assertTrue(batch.lines[0].startsWith("Router call ${swap.selector} could not be read: raw input 0x"), batch.lines[0])
             assertEquals("Swap up to 93.6 USDT for ≥ 0 USDC via Uniswap v3 (0.01%)", batch.lines[1])
-            assertEquals(listOf(reason), batch.warnings, swap.selector)
+            assertEquals(listOf("Lensly cannot read the input of router call ${swap.selector}. Its raw input is under Details."), batch.warnings, swap.selector)
             assertEquals(listOf("router call ${swap.selector}"), batch.unreadCommands, swap.selector)
         }
         // The same routes through WETH are read.
@@ -878,11 +877,11 @@ class SwapRouterStepsTest {
      */
     @Test
     fun aSwapTheRouterAlwaysRevertsOnIsShownRawWithItsReason() {
-        fun reason(why: String) = "$why Its raw input is under Details."
-        val sameToken = reason("SwapRouter02 cannot swap a token for itself, which no pool allows, so this call would revert.")
-        val tooLarge = reason("SwapRouter02 cannot swap more than a Uniswap v3 pool can take, so this call would revert.")
-        val zeroAmount = reason("SwapRouter02 cannot swap an amount of 0, so this call would revert.")
-        val zeroMaximum = reason("This call sets a maximum input of 0, so SwapRouter02 would revert.")
+        // Why the router always reverts on each swap below. The review does not say it: it names the row when an assertion fails.
+        val sameToken = "a token for itself"
+        val tooLarge = "an amount of 2^255 or more"
+        val zeroAmount = "an exact output of 0"
+        val zeroMaximum = "a maximum input of 0"
         val dai = "0x6b175474e89094c44da98b954eedeac495271d0f"
         val amount = BigInteger.valueOf(1_000_000)
         val int256 = BigInteger.ONE.shiftLeft(255)
@@ -923,12 +922,12 @@ class SwapRouterStepsTest {
         refused.forEach { (swap, why) ->
             val alone = assertNotNull(stepsOf(swap.bytes.toHex(), swap.selector, swap.signature, swap.params, SENDER_EXACT_INPUT_SINGLE))
             assertEquals(emptyList(), alone.lines, swap.selector)
-            assertEquals(listOf(why), alone.warnings, swap.selector)
-            // In a multicall the call is shown raw with the reason and its own check, and the swap after it is still read.
+            assertEquals(listOf(UNREADABLE_CALL), alone.warnings, "${swap.selector}: $why")
+            // In a multicall the call is shown raw with its warning and its own check, and the swap after it is still read.
             val batch = multicallOf(swap.bytes, swapItem(FLAG_SIGNER))
             assertTrue(batch.lines[0].startsWith("Router call ${swap.selector} could not be read: raw input 0x"), batch.lines[0])
             assertEquals("Swap up to 93.6 USDT for ≥ 0 USDC via Uniswap v3 (0.01%)", batch.lines[1])
-            assertEquals(listOf(why), batch.warnings, swap.selector)
+            assertEquals(listOf("Lensly cannot read the input of router call ${swap.selector}. Its raw input is under Details."), batch.warnings, "${swap.selector}: $why")
             assertEquals(listOf("router call ${swap.selector}"), batch.unreadCommands, swap.selector)
         }
         // An exact input of 0, the largest amount below 2^255, an exact output of 1 for at most 1, and a round trip are read.
@@ -957,7 +956,6 @@ class SwapRouterStepsTest {
      */
     @Test
     fun anExactInputWhoseMinimumNoPoolPaysOutIsShownRawWithItsReason() {
-        val why = "This call asks for more than a Uniswap v3 pool can ever pay out, so SwapRouter02 would revert. Its raw input is under Details."
         val dai = "0x6b175474e89094c44da98b954eedeac495271d0f"
         val int256 = BigInteger.ONE.shiftLeft(255)
         fun single(selector: String, amount: BigInteger, limit: BigInteger): ByteArray = item(
@@ -979,12 +977,12 @@ class SwapRouterStepsTest {
                 ).forEach { (bytes, selector, call) ->
                     val alone = assertNotNull(stepsOf(bytes.toHex(), selector, call.first, call.second, SENDER_EXACT_INPUT_SINGLE))
                     assertEquals(emptyList(), alone.lines, selector)
-                    assertEquals(listOf(why), alone.warnings, "$selector ${minimum.bitLength()}")
-                    // In a multicall the call is shown raw with the reason and its own check, and the swap after it is still read.
+                    assertEquals(listOf(UNREADABLE_CALL), alone.warnings, "$selector ${minimum.bitLength()}")
+                    // In a multicall the call is shown raw with its warning and its own check, and the swap after it is still read.
                     val batch = multicallOf(bytes, swapItem(FLAG_SIGNER))
                     assertTrue(batch.lines[0].startsWith("Router call $selector could not be read: raw input 0x"), batch.lines[0])
                     assertEquals("Swap up to 93.6 USDT for ≥ 0 USDC via Uniswap v3 (0.01%)", batch.lines[1])
-                    assertEquals(listOf(why), batch.warnings, selector)
+                    assertEquals(listOf("Lensly cannot read the input of router call $selector. Its raw input is under Details."), batch.warnings, selector)
                     assertEquals(listOf("router call $selector"), batch.unreadCommands, selector)
                 }
             }

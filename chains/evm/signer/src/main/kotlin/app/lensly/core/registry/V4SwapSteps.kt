@@ -70,10 +70,6 @@ internal object V4SwapSteps {
     private const val HOP_PRICE_UNREAD =
         "Command 0x10 sets a minimum price for each pool of a v4 swap, which Lensly does not show yet. Its raw input is under Details."
 
-    /** Why a path swap whose minimum prices are not one per pool is shown as raw input: the router reverts with InvalidHopPriceLength. */
-    private const val HOP_PRICE_COUNT_REVERTS =
-        "Command 0x10 sets a different number of minimum prices than pools in a v4 swap, so the router would revert. Its raw input is under Details."
-
     private val INPUT = params("actions" to "bytes", "params" to "bytes[]")
 
     /**
@@ -180,7 +176,7 @@ internal object V4SwapSteps {
         if (hops.isEmpty() || hops.size > MAX_HOPS || hops.any { it[1].peekWord() > MAX_LP_FEE }) return null
         if (prices != null) {
             val count = prices.items().size
-            if (count != 0 && count != hops.size) return Step.Unread(listOf(HOP_PRICE_COUNT_REVERTS))
+            if (count != 0 && count != hops.size) return null
             if (count != 0) return Step.Unread(listOf(HOP_PRICE_UNREAD))
             prices.unshownAsDefault(Default.NO_HOP_PRICE, c)
         }

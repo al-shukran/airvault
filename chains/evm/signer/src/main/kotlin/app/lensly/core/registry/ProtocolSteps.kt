@@ -9,9 +9,9 @@ import java.math.BigInteger
  * entry approved. Addresses and selectors are the candidate entries in tools/registry-data/approved-contracts. Each Compound market's name
  * and base token were read on its network with `symbol()` and `baseToken()`.
  *
- * The Aave pool runs only interest rate mode 2, variable, so a borrow or repayment at any other mode is shown as one the pool refuses. An
+ * The Aave pool runs only interest rate mode 2, variable, so a borrow or repayment at any other mode is not described. An
  * amount of 2^256 - 1 is the whole balance for a withdrawal or a repayment, and it is shown as "all"; the pool repays it only for the
- * sender's own debt, so a repayment of it on behalf of another account is shown as refused. A Compound market reads that amount
+ * sender's own debt, so a repayment of it on behalf of another account is not described. A Compound market reads that amount
  * only for its base token: a supply of it repays the whole debt, a withdrawal takes the whole balance, and for collateral the market
  * refuses the call (comet f766f515 CometWithExtendedAssetList.sol :741-747, :963-969). The permit variants of the Aave pool,
  * the Aave WETH gateway, the Compound withdrawal to another account and the Lido withdrawal queue are approved on Ethereum only, and the
@@ -56,9 +56,6 @@ internal object ProtocolSteps {
     /** A Compound supply of 2^256 - 1 of the base token, which the market reads as the borrow balance of the account it supplies to. */
     internal val WHOLE_DEBT = Display.Choice(mapOf(ContractCall.MAX_UINT256 to "the whole debt"))
 
-    /** Why a Compound call or bulker action of 2^256 - 1 of a collateral token is refused: the market reverts on it. */
-    private const val COLLATERAL_MAXIMUM_REFUSED =
-        "Compound V3 refuses this call: it asks for the maximum of a collateral token, which the market allows only for its base token"
     private val COLLATERAL = Display.Choice(mapOf(BigInteger.ONE to "Use", BigInteger.ZERO to "Stop using"))
     private val EMODE_OFF = Display.Choice(mapOf(BigInteger.ZERO to "Turn off"))
     private fun emodeWarning(c: StepCall) = "Efficiency mode changes the limits and liquidation thresholds of ${c.callerOwn} Aave V3 positions"
@@ -478,12 +475,12 @@ internal object ProtocolSteps {
     }
 
     /**
-     * Null unless [amount] is 2^256 - 1 of an [asset] other than [market]'s base token, and then the unread step that says the market
+     * Null unless [amount] is 2^256 - 1 of an [asset] other than [market]'s base token, and then the unread step, as the market
      * refuses the call: it reads that amount only for the base token, and reverts on it for collateral (`safe128`, :747, :969).
      */
     internal fun refusedMaximum(market: CompoundMarket, asset: StepValue, amount: StepValue): Step? =
         if (amount.peekWord() == ContractCall.MAX_UINT256 && asset.peekAddress() != market.base) {
-            Step.Unread(listOf(COLLATERAL_MAXIMUM_REFUSED))
+            Step.Unread(listOf(UNREADABLE_CALL))
         } else {
             null
         }
@@ -510,30 +507,25 @@ internal object ProtocolSteps {
     }
 
     /**
-     * Null for Aave's variable rate [mode], which the line then shows by name, and for any other mode the unread step that says the pool
+     * Null for Aave's variable rate [mode], which the line then shows by name, and for any other mode the unread step, as the pool
      * refuses the call: the pool runs no other mode.
      */
     private fun refusedRate(mode: StepValue): Step? = if (mode.peekWord() == VARIABLE_RATE) {
         null
     } else {
-        val asked = mode.peekWord()
-        Step.Unread(listOf("Aave V3 refuses this call: it asks for interest rate mode $asked, and the pool allows only the variable rate"))
+        Step.Unread(listOf(UNREADABLE_CALL))
     }
 
     /**
-     * Null unless [amount] is 2^256 - 1 and [onBehalfOf] is not the account the pool sees as its message sender, and then the unread step
-     * that says the pool refuses the call: it repays the maximum only of the sender's own debt (ValidationLogic.sol :180-183).
+     * Null unless [amount] is 2^256 - 1 and [onBehalfOf] is not the account the pool sees as its message sender, and then the unread step,
+     * as the pool refuses the call: it repays the maximum only of the sender's own debt (ValidationLogic.sol :180-183).
      */
     private fun refusedRepayAll(c: StepCall, amount: StepValue, onBehalfOf: StepValue): Step? =
         if (amount.peekWord() == ContractCall.MAX_UINT256 && onBehalfOf.peekAddress() != c.caller) {
-            Step.Unread(listOf(repayAllRefusal(c)))
+            Step.Unread(listOf(UNREADABLE_CALL))
         } else {
             null
         }
-
-    /** Why [refusedRepayAll] refuses a repayment, said from the signer's side: "your own debt", or the batch's own debt inside a batch. */
-    private fun repayAllRefusal(c: StepCall) =
-        "Aave V3 refuses this call: it asks to repay the maximum of another account's debt, which the pool allows only for ${c.callerOwn} own debt"
 
     /** [words] when [asset] is not the market's base token, which makes it collateral, and nothing for the base token. */
     private fun collateral(market: CompoundMarket, asset: StepValue, words: String): String =

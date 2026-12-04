@@ -734,9 +734,7 @@ def returnText : String := "        return steps.items.firstOrNull { it is Step.
 models, whose step `index` is the action of `names[index]` with data `index` (#2564). -/
 def describeText : String :=
   describeHead ++ "\n" ++ guardText ++ s!"        val names = call.items({namesArg})\n        val data = call.items({dataArg})\n" ++
-  "        if (names.size != data.size) {\n" ++
-  "            return Step.Unread(listOf(\"The bulker call has ${names.size} actions and ${data.size} data items, so the bulker would revert\"))\n" ++
-  "        }\n" ++
+  "        if (names.size != data.size) return Step.Unread(listOf(UNREADABLE_CALL))\n" ++
   "        if (names.isEmpty()) return line { text(\"No actions: the bulker does nothing\") }\n" ++
   "        // One step per action: the names and data have the same count, so each data item pairs with the name at its index.\n" ++
   "        val steps = Step.Batch.each(data) { index, item -> actionStep(call, names[index], item) }\n" ++

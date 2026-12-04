@@ -21,9 +21,9 @@ import java.math.BigInteger
  *
  * A multicall reverts the whole batch when one of its calls fails. A multicall inside a multicall is not read, since no real transaction has
  * one. A call Lensly cannot read is shown as raw input and warns, and the owner ticks its check before signing (#2425); so is a swap the
- * router always reverts on, with its reason ([reverts]): a route through the zero address or from a token to itself, an amount of 2^255
- * or more, an exact output of 0 or with a maximum input of 0, or an exact input with a minimum output of 2^255 or more (#2469, #2478,
- * #2482). The recipient flags
+ * router always reverts on ([reverts]), with the same warning: a route through the zero address or from a token to itself, an amount of
+ * 2^255 or more, an exact output of 0 or with a maximum input of 0, or an exact input with a minimum output of 2^255 or more (#2469,
+ * #2478, #2482). The recipient flags
  * are read as in V3SwapRouter.sol: address(1) is the signer, and address(2) is the router. A swap that leaves its output in the router, with
  * no unwrapWETH9, sweepToken or refundETH to take it out, is flagged: the next caller can take it.
  */
@@ -40,33 +40,6 @@ internal object SwapRouterSteps {
     private const val PATH = "(bytes,address,uint256,uint256)"
     private val MAX_FEE_BIPS: BigInteger = BigInteger.valueOf(100)
     private val DEADLINE_EXEMPTION = Exemption("Router deadline", "The router checks it before it runs the calls.")
-
-    /**
-     * Why a swap whose route names the zero address is shown as raw input: no Uniswap v3 pool holds it, as the factory requires a pool's
-     * lower token to be another address, so the router's call to that pool, which has no code, reverts (#2469).
-     */
-    private const val ZERO_ADDRESS_POOL =
-        "SwapRouter02 cannot swap through a pool with the zero address, which cannot exist, so this call would revert. Its raw input is under Details."
-
-    /** Why a swap with a hop from a token to itself is shown as raw input: the router computes no pool address for it (#2478). */
-    private const val SAME_TOKEN_POOL =
-        "SwapRouter02 cannot swap a token for itself, which no pool allows, so this call would revert. Its raw input is under Details."
-
-    /** Why a swap of 2^255 or more is shown as raw input: the router's cast of its amount to int256 reverts. */
-    private const val INT256_AMOUNT =
-        "SwapRouter02 cannot swap more than a Uniswap v3 pool can take, so this call would revert. Its raw input is under Details."
-
-    /** Why an exact output of 0 is shown as raw input: the pool reverts on an amount of 0 (#2478). */
-    private const val ZERO_AMOUNT =
-        "SwapRouter02 cannot swap an amount of 0, so this call would revert. Its raw input is under Details."
-
-    /** Why an exact output whose maximum input is 0 is shown as raw input: the pool always asks for more than 0 (#2478). */
-    private const val ZERO_MAXIMUM =
-        "This call sets a maximum input of 0, so SwapRouter02 would revert. Its raw input is under Details."
-
-    /** Why an exact input whose minimum output is 2^255 or more is shown as raw input: no pool ever pays out that much (#2482). */
-    private const val UNPAYABLE_MINIMUM =
-        "This call asks for more than a Uniswap v3 pool can ever pay out, so SwapRouter02 would revert. Its raw input is under Details."
 
     private val INT256_LIMIT: BigInteger = BigInteger.ONE.shiftLeft(255)
 
@@ -158,17 +131,8 @@ internal object SwapRouterSteps {
         // A multicall inside a multicall has no real transaction behind it, so it is shown as raw input.
         if (selector == MULTICALL || selector == MULTICALL_DEADLINE) return unreadable(selector, item)
         val known = CALLS[selector] ?: return unknown(selector, item)
-        // A call the router would revert on is a [Step.Unread] of the reason, and it is shown as raw input with that reason as its warning.
-        var refusal: Step.Unread? = null
-        return call.ledger.nested {
-            when (val read = item.call(known.layout)?.let { inner -> known.describe(call.inner(inner), inner.selector) }) {
-                is Step.Unread -> {
-                    refusal = read
-                    null
-                }
-                else -> read
-            }
-        } ?: unreadable(selector, item, refusal)
+        return call.ledger.nested { item.call(known.layout)?.let { inner -> known.describe(call.inner(inner), inner.selector) } }
+            ?: unreadable(selector, item)
     }
 
     /** The line of a call Lensly does not know, which shows [item] raw. [selector] is its first 4 bytes, as the raw input shows them too. */
@@ -180,13 +144,12 @@ internal object SwapRouterSteps {
     }
 
     /**
-     * The line of a call Lensly knows but cannot read, which shows [item] raw. [selector] is its first 4 bytes, or 0x when it has none. A
-     * call its describer refuses because the router would revert on it warns with the reasons of its [refusal].
+     * The line of a call Lensly knows but cannot read, which shows [item] raw. [selector] is its first 4 bytes, or 0x when it has none.
      */
-    private fun unreadable(selector: String, item: StepValue, refusal: Step.Unread? = null): Step = line {
+    private fun unreadable(selector: String, item: StepValue): Step = line {
         text("Router call $selector could not be read: raw input ")
         shown(item, Display.Hex)
-        (refusal?.warnings ?: listOf("Lensly cannot read the input of router call $selector. Its raw input is under Details.")).forEach { warning(it) }
+        warning("Lensly cannot read the input of router call $selector. Its raw input is under Details.")
         unreadCommand("router call $selector")
     }
 
@@ -196,7 +159,7 @@ internal object SwapRouterSteps {
      */
     private fun singlePool(c: StepCall, selector: StepValue?, exactIn: Boolean): Step? {
         val p = c.items(0)
-        reverts(listOf(p[0].peekAddress(), p[1].peekAddress()), p[4], p[5], exactIn)?.let { return it }
+        if (reverts(listOf(p[0].peekAddress(), p[1].peekAddress()), p[4], p[5], exactIn)) return null
         if (p[6].peekWord().signum() != 0) return null
         // A pool fee is a uint24, so a larger value is not a fee the pool can have.
         if (p[2].peekWord().bitLength() > UINT24_BITS) return null
@@ -208,26 +171,24 @@ internal object SwapRouterSteps {
     private fun multiHop(c: StepCall, selector: StepValue?, exactIn: Boolean): Step? {
         val p = c.items(0)
         val route = v3Route(p[0].peekBytes()) ?: return null
-        reverts(route.tokens, p[2], p[3], exactIn)?.let { return it }
+        if (reverts(route.tokens, p[2], p[3], exactIn)) return null
         return swap(c, selector, SwapPath.Pools(p[0]), p[1], p[2], p[3], exactIn)
     }
 
     /**
-     * Why the router always reverts on a swap whose route's tokens, in path order, are [tokens], of [amount] with [limit], or null when
-     * it may not: no pool holds the zero address or one token twice, so the router's call to its pool reverts; the router's cast of the
+     * Whether the router always reverts on a swap whose route's tokens, in path order, are [tokens], of [amount] with [limit], so the swap
+     * is not read: no pool holds the zero address or one token twice, so the router's call to its pool reverts; the router's cast of the
      * amount to int256 reverts on 2^255 or more; and an exact output reverts on an amount of 0, which the pool refuses, and on a maximum
      * input of 0, below any payment a pool asks; an exact input reverts on a minimum output of 2^255 or more, which no pool ever pays
      * out (#2482). An exact input of 0 swaps the router's balance, so it is not refused.
      */
-    private fun reverts(tokens: List<String>, amount: StepValue, limit: StepValue, exactIn: Boolean): Step.Unread? = when {
-        NATIVE_COIN in tokens -> ZERO_ADDRESS_POOL
-        tokens.zipWithNext().any { (a, b) -> a == b } -> SAME_TOKEN_POOL
-        amount.peekWord() >= INT256_LIMIT -> INT256_AMOUNT
-        !exactIn && amount.peekWord().signum() == 0 -> ZERO_AMOUNT
-        !exactIn && limit.peekWord().signum() == 0 -> ZERO_MAXIMUM
-        exactIn && limit.peekWord() >= INT256_LIMIT -> UNPAYABLE_MINIMUM
-        else -> null
-    }?.let { Step.Unread(listOf(it)) }
+    private fun reverts(tokens: List<String>, amount: StepValue, limit: StepValue, exactIn: Boolean): Boolean =
+        NATIVE_COIN in tokens ||
+            tokens.zipWithNext().any { (a, b) -> a == b } ||
+            amount.peekWord() >= INT256_LIMIT ||
+            (!exactIn && amount.peekWord().signum() == 0) ||
+            (!exactIn && limit.peekWord().signum() == 0) ||
+            (exactIn && limit.peekWord() >= INT256_LIMIT)
 
     /**
      * One swap, as the signer reads it: an exact input is spent for at least its minimum, and an exact output is bought for at most its

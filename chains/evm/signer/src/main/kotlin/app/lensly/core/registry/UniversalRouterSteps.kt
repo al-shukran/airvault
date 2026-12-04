@@ -27,7 +27,7 @@ import java.math.BigInteger
  * the deployment's v4-periphery to [V4SwapSteps].
  *
  * A command Lensly does not read is shown as "Unknown command", with its raw input, and the review warns. A command whose input does not
- * decode is shown the same way, and so is one the router would revert on, with the reason as its warning. None hides the rest of the batch.
+ * decode is shown the same way, and so is one the router always reverts on, with the same warning. None hides the rest of the batch.
  */
 internal object UniversalRouterSteps {
     private const val EXECUTE_SELECTOR = "0x3593564c"
@@ -134,9 +134,7 @@ internal object UniversalRouterSteps {
         val commands = call.arg(0)
         val inputs = call.items(1)
         val count = commands.peekBytes().size
-        if (count != inputs.size) {
-            return Step.Unread(listOf("The router call has $count commands and ${inputs.size} inputs, so the router would revert"))
-        }
+        if (count != inputs.size) return Step.Unread(listOf(UNREADABLE_CALL))
         // After the early return above, where the router reverts: the sent ETH enters the held set, also for a call of no commands,
         // which the router runs without reverting and so leaves the ETH in the router (#2310).
         call.keepSent()
@@ -215,8 +213,8 @@ internal object UniversalRouterSteps {
                 unreadCommand("command $command in this router call")
             }
         }
-        // A known command whose input does not decode is shown as raw input too, and it warns the same way. One the router would revert
-        // on is a [Step.Unread] of the reason ([reverts]), and it is shown as raw input with that reason as its warning. Either way the
+        // A known command whose input does not decode is shown as raw input too, and it warns the same way, and so does one the router
+        // always reverts on. A v4 swap Lensly does not show yet is a [Step.Unread] of its reason, which is then the warning. Either way the
         // command is read whole or not at all ([StepCall.nested]): it leaves no value in the ledger and no change in the held set (#2558).
         var reasons = listOf("Lensly cannot read the input of command $command. Its raw input is under Details.")
         val step = call.nested {
@@ -237,10 +235,6 @@ internal object UniversalRouterSteps {
             unreadCommand("command $command in this router call")
         }
     }
-
-    /** A command [part] the router would revert on because it [does] something it cannot: [stepOf] shows its input raw, with this reason. */
-    private fun reverts(part: StepValue, does: String): Step.Unread =
-        Step.Unread(listOf("Command ${hexOf(part.peekWord().toInt())} $does, so the router would revert. Its raw input is under Details."))
 
     private fun decode(dialect: Dialect, type: Int, part: StepValue, input: StepValue, call: StepCall): Step? = when (type) {
         0x00 -> v3Swap(dialect, part, input, call, exactIn = true)
@@ -269,17 +263,13 @@ internal object UniversalRouterSteps {
         // No pool holds the zero address, or one token twice, so the router's call to a pool of a path that names it or swaps a token for
         // itself reverts (#2469, #2478). An exact output reverts when the input pool asks for more than its maximum input, and a pool always
         // asks for more than 0. An exact input reverts when its minimum output is 2^255 or more, which no pool ever pays out (#2482).
-        val refusal = when {
-            values[1].peekWord().signum() == 0 -> reverts(part, "swaps an amount of 0")
-            values[1].peekWord() >= INT256_LIMIT && !(exactIn && values[1].peekWord() == CONTRACT_BALANCE) -> reverts(part, "swaps more than a Uniswap v3 pool can take")
-            NATIVE_COIN in route.tokens -> reverts(part, "swaps through a pool with the zero address, which cannot exist")
-            route.tokens.zipWithNext().any { (a, b) -> a == b } -> reverts(part, "swaps a token for itself, which no pool allows")
-            !exactIn && values[2].peekWord().signum() == 0 -> reverts(part, "sets a maximum input of 0")
-            exactIn && values[2].peekWord() >= INT256_LIMIT -> reverts(part, "asks for more than a Uniswap v3 pool can ever pay out")
-            else -> null
-        }
-        // Before it swaps, the router reverts unless the path is a 20-byte token and 23 bytes per hop (V3SwapRouter.sol :109-112, :179-182).
-        hopPrices(dialect, part, values, refusal) { prices -> values[3].peekBytes().size != prices * 23 + 20 }?.let { return it }
+        val reverts = values[1].peekWord().signum() == 0 ||
+            (values[1].peekWord() >= INT256_LIMIT && !(exactIn && values[1].peekWord() == CONTRACT_BALANCE)) ||
+            NATIVE_COIN in route.tokens ||
+            route.tokens.zipWithNext().any { (a, b) -> a == b } ||
+            (!exactIn && values[2].peekWord().signum() == 0) ||
+            (exactIn && values[2].peekWord() >= INT256_LIMIT)
+        if (reverts || setsHopPrices(dialect, values)) return null
         return call.apply(RouterEffect.UniversalRouterV3Swap(part, values[3], values[0], values[1], values[2], exactIn, values[4]))
     }
 
@@ -288,9 +278,8 @@ internal object UniversalRouterSteps {
         val path = values[3].items()
         if (path.size < 2) return null
         // An exact input paid by the signer goes through Permit2, which moves at most a uint160: a larger amount, CONTRACT_BALANCE among them, reverts.
-        val refusal = if (exactIn && values[4].peekBool() && values[1].peekWord() > MAX_UINT160) reverts(part, "takes more from ${call.callerName} than Permit2 can move") else null
-        // Before it pays, the router reverts unless there is one price per hop, a hop between each two tokens of the path (V2SwapRouter.sol :76-86, :113-121).
-        hopPrices(dialect, part, values, refusal) { prices -> prices != path.size - 1 }?.let { return it }
+        val reverts = exactIn && values[4].peekBool() && values[1].peekWord() > MAX_UINT160
+        if (reverts || setsHopPrices(dialect, values)) return null
         return call.apply(RouterEffect.UniversalRouterV2Swap(part, path, values[0], values[1], values[2], exactIn, values[4]))
     }
 
@@ -299,20 +288,11 @@ internal object UniversalRouterSteps {
         if (dialect == Dialect.V2_1) layout + MIN_HOP_PRICES else layout
 
     /**
-     * Why a swap [part] is not shown, or null when it is, in the order the router checks: on 2.1.x a list of minimum prices per hop
-     * ([MIN_HOP_PRICES], at [values] index 5) whose length [mismatches] its route, then the [refusal] its caller found in the amount, and
-     * then any other non-empty list, as Lensly does not show the prices yet. An empty list sets no price and holds no value.
+     * Whether a swap on 2.1.x sets a minimum price per hop ([MIN_HOP_PRICES], at [values] index 5), which Lensly does not read. An empty
+     * list sets no price and holds no value.
      */
-    private fun hopPrices(dialect: Dialect, part: StepValue, values: List<StepValue>, refusal: Step.Unread?, mismatches: (Int) -> Boolean): Step.Unread? {
-        if (dialect != Dialect.V2_1) return refusal
-        val prices = values[5].items().size
-        return when {
-            prices != 0 && mismatches(prices) -> reverts(part, "sets a minimum price for $prices hops, which is not one for each hop of its route")
-            refusal != null -> refusal
-            prices == 0 -> null
-            else -> Step.Unread(listOf("Command ${hexOf(part.peekWord().toInt())} sets a minimum price for each hop, which Lensly does not show yet. Its raw input is under Details."))
-        }
-    }
+    private fun setsHopPrices(dialect: Dialect, values: List<StepValue>): Boolean =
+        dialect == Dialect.V2_1 && values[5].items().isNotEmpty()
 
     private fun permit2Transfer(part: StepValue, input: StepValue, call: StepCall): Step? {
         val values = input.arguments(PERMIT2_TRANSFER) ?: return null
@@ -383,21 +363,21 @@ internal object UniversalRouterSteps {
     private fun transfer(part: StepValue, input: StepValue, call: StepCall): Step? {
         val values = input.arguments(TOKEN_RECIPIENT_AMOUNT) ?: return null
         // The router sends ETH as the value it is, CONTRACT_BALANCE among them, and it never holds 2^255 wei, so a larger value reverts.
-        if (values[0].peekAddress() == NATIVE_COIN && values[2].peekWord() >= CONTRACT_BALANCE) return reverts(part, "sends more ${call.symbolOf(NATIVE_COIN)} than the router can ever hold")
+        if (values[0].peekAddress() == NATIVE_COIN && values[2].peekWord() >= CONTRACT_BALANCE) return null
         return call.apply(RouterEffect.UniversalRouterTransfer(part, values[0], values[1], values[2]))
     }
 
     private fun payPortion(dialect: Dialect, part: StepValue, input: StepValue, call: StepCall): Step? {
         val values = input.arguments(TOKEN_RECIPIENT_AMOUNT) ?: return null
-        if (values[2].peekWord() > BPS_DENOMINATOR) return reverts(part, "pays more than 100% of the router's balance")
+        if (values[2].peekWord() > BPS_DENOMINATOR) return null
         // V1.2 also reverts on a portion of 0 bips; V2 pays 0 of the balance.
-        if (dialect == Dialect.V1_2 && values[2].peekWord().signum() == 0) return reverts(part, "pays 0% of the router's balance, which this router version does not accept")
+        if (dialect == Dialect.V1_2 && values[2].peekWord().signum() == 0) return null
         return call.apply(RouterEffect.UniversalRouterPayPortion(part, values[0], values[1], values[2]))
     }
 
     private fun payPortionFullPrecision(part: StepValue, input: StepValue, call: StepCall): Step? {
         val values = input.arguments(TOKEN_RECIPIENT_AMOUNT) ?: return null
-        if (values[2].peekWord() > PORTION_WHOLE) return reverts(part, "pays more than 100% of the router's balance")
+        if (values[2].peekWord() > PORTION_WHOLE) return null
         return call.apply(RouterEffect.UniversalRouterPayPortionFullPrecision(part, values[0], values[1], values[2]))
     }
 

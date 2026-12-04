@@ -1,1 +1,1 @@
-A Uniswap v3 swap through the Universal Router or SwapRouter02 whose route names the zero address at any hop always fails on chain, as no pool can hold it, and is now shown as raw input with that reason.
+A Uniswap v3 swap through the Universal Router or SwapRouter02 whose route names the zero address at any hop always fails on chain, as no pool can hold it, and is now shown as raw input with a warning.

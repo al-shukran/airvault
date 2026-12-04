@@ -1,1 +1,1 @@
-A Uniswap v3 exact input through the Universal Router or SwapRouter02 whose minimum output is 2^255 or more, which no pool can ever pay out, always fails on chain, and is now shown as raw input with its reason.
+A Uniswap v3 exact input through the Universal Router or SwapRouter02 whose minimum output is 2^255 or more, which no pool can ever pay out, always fails on chain, and is now shown as raw input with a warning.

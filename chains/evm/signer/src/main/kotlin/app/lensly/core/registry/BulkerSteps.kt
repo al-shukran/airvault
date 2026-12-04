@@ -11,7 +11,7 @@ import java.math.BigInteger
  * decoder as a whitelisted call. Lensly reads four actions: supply an asset, supply the native coin, withdraw an asset, and withdraw the native coin, each on a
  * market it knows. Any other action, or a market it does not know, is shown as raw data, and the review warns. The names and layouts are
  * those of contracts/bulkers/BaseBulker.sol in compound-finance/comet at f766f515. An action of the maximum amount of a collateral token
- * makes Comet revert, and so the whole call, which is then shown as refused.
+ * makes Comet revert, and so the whole call, which is then shown as a call Lensly cannot read.
  */
 internal object BulkerSteps {
     private const val BULKER = "0xa397a8c2086c554b531c02e29f3291c9704b00c7"
@@ -60,9 +60,7 @@ internal object BulkerSteps {
         if (call.chainId != MAINNET || call.contract != BULKER || selector != INVOKE_SELECTOR || signature != INVOKE_SIGNATURE) return null
         val names = call.items(0)
         val data = call.items(1)
-        if (names.size != data.size) {
-            return Step.Unread(listOf("The bulker call has ${names.size} actions and ${data.size} data items, so the bulker would revert"))
-        }
+        if (names.size != data.size) return Step.Unread(listOf(UNREADABLE_CALL))
         if (names.isEmpty()) return line { text("No actions: the bulker does nothing") }
         // One step per action: the names and data have the same count, so each data item pairs with the name at its index.
         val steps = Step.Batch.each(data) { index, item -> actionStep(call, names[index], item) }
