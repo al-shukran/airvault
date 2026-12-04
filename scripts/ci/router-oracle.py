@@ -96,6 +96,8 @@ def run(case):
     if "error" in reply:
         return "reverts", str(reply["error"].get("message", reply["error"]))[:120]
     data = results(bytes.fromhex(reply["result"][2:]))
+    if len(data) != 2 * len(tokens) + 1:
+        return "reverts", f"the call returned {len(data)} results, not {2 * len(tokens) + 1}"
     before = [int.from_bytes(d[:32], "big") for d in data[:len(tokens)]]
     after = [int.from_bytes(d[:32], "big") for d in data[len(tokens) + 1:]]
     stays = [f"{token} +{b - a}" for token, a, b in zip(tokens, before, after) if b > a]
