@@ -5,8 +5,8 @@
 ### Scope
 
 - P1 Every supported contract call produces exactly one review step. — FULL as restated: one step per action of a call [accepted 2026-12-01]
-- P2 No amount, token, or recipient is left out of the steps. — PART: a value may be left unshown with a stated reason (an Exemption row or a listed Default). [OPEN]
-- P3 No amount is counted twice. — PART: restated as "Lensly's router ledger shows the call as clean only when its own log holds nothing for the router at the end; each op Lensly appends reaches the verdict once and in order; a step Lensly cannot read gives the must-tick DANGER". Lensly makes no claim that its log matches what a router does. The command-to-op table is Lensly's design, not a proved fact. The user decides at the warning. [OPEN]
+- P2 No amount, token, or recipient is left out of the steps. — PART: a value may be left unshown with a stated reason (an Exemption row or a listed Default). [accepted 2026-12-05]
+- P3 No amount is counted twice. — PART: restated as "Lensly's router ledger shows the call as clean only when its own log holds nothing for the router at the end; each op Lensly appends reaches the verdict once and in order; a step Lensly cannot read gives the must-tick DANGER". Lensly makes no claim that its log matches what a router does. The command-to-op table is Lensly's design, not a proved fact. The user decides at the warning. [accepted 2026-12-05]
 - P4 An unsupported call is shown as unsupported rather than silently skipped. — FULL
 
 ### Our Code
@@ -14,7 +14,7 @@
 - P1.1 Each step is one `Step.Line`, one `Step.Unread` or one nested `Step.Batch` over a decoded list. [COMPILED: Step.Line, Step.Unread, Step.Batch]
 - P1.2 Every batch (router commands, v4 actions, multicall calls, Bulker actions, Lido requests, Permit2 batches) passes its decoded list, and item i is the step of item i. [PROVED: batchSteps_length, batchSteps_pairs_by_index, permitBatchSteps_length, permitBatchSteps_by_index, transferBatchSteps_length, transferBatchSteps_by_index, pairUp_pairs_by_index, multicallSteps_length, multicallSteps_by_index, bulkerBatch_length, bulkerBatch_pairs_by_index, bulkerBatch_none_when_counts_differ, lidoRequests_length, lidoRequests_by_index]
 - P1.3 An unread action makes a V4_SWAP command or Bulker call one step, the first unread one with its check; the allow-revert note keeps each step's kind and one step per item. [PROVED: v4_describe_is_the_first_unread_action_or_the_batch, v4Steps_none_iff, bulker_describe_is_the_first_unread_action_or_the_batch, stepOfActions_is_firstUnreadOr, batchMap_one_step_per_item, noted_batch_one_step_per_item, noted_keeps_the_kind, noted_leaves, the_allow_revert_batch_has_one_step_per_command]
-- P1.4 `items` and `eachByte` give the values of a decoded list in ABI order, and `mapIndexed` passes each item with its index in order. [ARGUED] [OPEN]
+- P1.4 `items` and `eachByte` give the values of a decoded list in ABI order, and `mapIndexed` passes each item with its index in order. [ARGUED] [accepted 2026-12-05]
 - P1.5 The step check answers 0 exactly when the call is described, has a line or warning, every decoded id is read or exempt (unless it shows warnings only) and no other id is named. [PROVED: zero_exactly_when_every_condition_holds]
 - P1.6 The step check's list helpers find the first entry that is an id, test membership in either list and find the first id in neither, for lists of any length. [PROVED: position_is_the_first_entry_that_is_the_id, listed_is_true_exactly_when_the_id_is_in_either_list, first_unlisted_is_the_first_id_in_neither_list]
 - P1.7 The step check returns for every input with no panic, and its answer is 0 or a combination of the four reason bits. [PROVED: never_panics]
@@ -31,7 +31,7 @@
 - P2.10 The step check sets `UNREAD` exactly when a decoded id is neither read nor exempt and the steps show a line. [PROVED: unread_is_set_exactly_when_a_decoded_value_is_unaccounted]
 - P2.11 The step check sets `NOT_DESCRIBED`, `NO_LINES` and `UNKNOWN_ID` for their own causes only. [PROVED: the_other_reason_bits_are_set_for_their_own_causes]
 - P2.12 A Bulker action Lensly cannot read has its own check, named for it, and the review is not approved until that check is ticked. [PROVED: every_action_lensly_cannot_read_has_its_check, every_unread_action_is_named_for_its_check, no_approval_without_the_check_of_every_unread_action]
-- P2.13 Two commands, calls or actions with the same effect in Lensly's describers show lines that differ in words. [TESTED: eachOfTwoCommandsThatCanDoTheSameThingTellsItsLineApart, eachOfTwoCallsThatCanDoTheSameThingTellsItsLineApart, eachOfTwoActionsThatCanDoTheSameThingTellsItsLineApart] [OPEN]
+- P2.13 Two commands, calls or actions with the same effect in Lensly's describers show lines that differ in words. [TESTED: eachOfTwoCommandsThatCanDoTheSameThingTellsItsLineApart, eachOfTwoCallsThatCanDoTheSameThingTellsItsLineApart, eachOfTwoActionsThatCanDoTheSameThingTellsItsLineApart] [accepted 2026-12-05]
 - P3.1 The leftover verdict is router::report over the op log; the JNI export passes its arrays unchanged. [PROVED: router_report_export_passes_its_arguments_unchanged]
 - P3.1b Kotlin reads that answer only through Islands.routerLogReport and RouterReport.of. [COMPILED: routerLogReport, RouterReport]
 - P3.2 report shows clean only when the ledger holds no entry. [PROVED: report_of_sets_each_bit_by_its_rule, leftover_is_exactly_a_surely_held_entry]
@@ -40,7 +40,7 @@
 - P3.5 Each ledger helper appends exactly one op of its kind, and every appended op reaches the island in order. [PROVED: report_passes_every_op, append_inv, spendFromRouter_appends_one_spend, keepInRouterAmount_appends_one_keep, keepInRouterUnknown_appends_one_keep_unknown, emptyRouterOf_appends_one_take_all, spendUnknownFromRouter_appends_one_spend_unknown, wrapEthInstead_appends_one_wrap_eth]
 - P3.6 A command that is not read leaves the log and the v4 debts as before it. [PROVED: unread_command_leaves_the_log, every_unread_program_leaves_the_log, v4Debt_is_its_own_commands]
 - P3.7 The coin sent with a call is kept once. [PROVED: the_sent_coin_is_kept_once, nothing_is_kept_when_nothing_is_sent]
-- P3.8 The DANGER and caution rows come from the two report bits only. [TESTED: EvmReviewTest] [OPEN]
+- P3.8 The DANGER and caution rows come from the two report bits only. [TESTED: EvmReviewTest] [accepted 2026-12-05]
 - P3.9 A Universal Router or SwapRouter02 call with a step shown as raw input shows the router-leftover DANGER. [ARGUED] [OPEN]
 - P3.10 A call Lensly cannot decode in its canonical form is shown as "cannot read" with its tick and no steps. [ARGUED] [OPEN]
 - P3.11 Only the companion of `ShownSteps` (`of` and `UNREADABLE`) makes a `ShownSteps`, which carries a call's steps and router report to the review. [COMPILED: ShownSteps]
@@ -50,26 +50,26 @@
 
 ### Copies
 
-- C1 (P2, P3) `islands/lean/LedgerFeed.lean` is a copy of `StepLedger.verdict`, the `StepValue` registrations and `RouterLog.report` with its one-op helpers. [GUARDED: pinCheck] [OPEN]
-- C2 (P3) `islands/lean/UnreadRollback.lean` is a copy of `RouterLog`, `StepCall.nested`, `StepLedger.nested`, `v4Debt` and the command read in `stepOf`. [GUARDED: pinCheck] [OPEN]
-- C3 (P1, P3) `islands/lean/SwapRouterSteps.lean` is a copy of the multicall batch of `SwapRouterSteps.kt` and of `StepCall.keepSent`. [GUARDED: pinCheck] [OPEN]
-- C4 (P1) `islands/lean/UniversalRouterSteps.lean` is a copy of the command, Permit2 batch and allow-revert code of `UniversalRouterSteps.kt` and `Step.kt`. [GUARDED: pinCheck] [OPEN]
-- C5 (P1) `islands/lean/V4SwapSteps.lean` is a copy of the action pairing and unread rule of `V4SwapSteps.kt`. [GUARDED: pinCheck] [OPEN]
-- C6 (P1, P2) `islands/lean/BulkerSteps.lean` is a copy of the batch, unread rule and unread checks of `BulkerSteps.kt`. [GUARDED: pinCheck] [OPEN]
-- C7 (P1) `islands/lean/ProtocolSteps.lean` is a copy of the Lido withdrawal request batch of `ProtocolSteps.kt`. [GUARDED: pinCheck] [OPEN]
-- C8 (P2) `islands/lean/TokenText.lean` is a copy of the token, path and account texts of `StepCall.kt`, `Registry.kt` and `SwapRoutes.kt`. [GUARDED: pinCheck] [OPEN]
-- C9 (P2) `islands/lean/LineShown.lean` is a copy of `Step.Line.Builder` and every `Default` of `StepLedger.kt`. [GUARDED: pinCheck] [OPEN]
-- C10 (P2) `islands/lean/Amounts.lean` is a copy of the amount, percentage, portion, pool fee and raw displays of `Display.kt` and `StepCall.kt`. [GUARDED: pinCheck] [OPEN]
-- C11 (P2) `islands/lean/Hex.lean` is a copy of `toHex` and `Display.Hex`. [GUARDED: pinCheck] [OPEN]
-- C12 (P2) `islands/lean/AddressText.lean` is a copy of `Display.FullAddress`, `Display.Spender` and the address grouping. [GUARDED: pinCheck] [OPEN]
-- C13 (P2) `islands/lean/DateText.lean` is a copy of `Display.Date` and `Display.CowOrder`. [GUARDED: pinCheck] [OPEN]
-- C14 (P2) `islands/lean/BulkerText.lean` is a copy of the market symbol and action label displays of `Display.kt`, `ProtocolSteps.kt` and `BulkerSteps.kt`. [GUARDED: pinCheck] [OPEN]
-- C15 (P2) `islands/lean/ChoiceText.lean` is a copy of `Display.Choice`, every `Display.Choice` site and `Display.Empty`. [GUARDED: pinCheck] [OPEN]
-- C16 (P4) `islands/lean/IslandAnswers.lean` is a copy of `StepsVerdict.of`, `RouterReport.of` and `ShownSteps.of`. [GUARDED: pinCheck] [OPEN]
+- C1 (P2, P3) `islands/lean/LedgerFeed.lean` is a copy of `StepLedger.verdict`, the `StepValue` registrations and `RouterLog.report` with its one-op helpers. [GUARDED: pinCheck] [accepted 2026-12-05]
+- C2 (P3) `islands/lean/UnreadRollback.lean` is a copy of `RouterLog`, `StepCall.nested`, `StepLedger.nested`, `v4Debt` and the command read in `stepOf`. [GUARDED: pinCheck] [accepted 2026-12-05]
+- C3 (P1, P3) `islands/lean/SwapRouterSteps.lean` is a copy of the multicall batch of `SwapRouterSteps.kt` and of `StepCall.keepSent`. [GUARDED: pinCheck] [accepted 2026-12-05]
+- C4 (P1) `islands/lean/UniversalRouterSteps.lean` is a copy of the command, Permit2 batch and allow-revert code of `UniversalRouterSteps.kt` and `Step.kt`. [GUARDED: pinCheck] [accepted 2026-12-05]
+- C5 (P1) `islands/lean/V4SwapSteps.lean` is a copy of the action pairing and unread rule of `V4SwapSteps.kt`. [GUARDED: pinCheck] [accepted 2026-12-05]
+- C6 (P1, P2) `islands/lean/BulkerSteps.lean` is a copy of the batch, unread rule and unread checks of `BulkerSteps.kt`. [GUARDED: pinCheck] [accepted 2026-12-05]
+- C7 (P1) `islands/lean/ProtocolSteps.lean` is a copy of the Lido withdrawal request batch of `ProtocolSteps.kt`. [GUARDED: pinCheck] [accepted 2026-12-05]
+- C8 (P2) `islands/lean/TokenText.lean` is a copy of the token, path and account texts of `StepCall.kt`, `Registry.kt` and `SwapRoutes.kt`. [GUARDED: pinCheck] [accepted 2026-12-05]
+- C9 (P2) `islands/lean/LineShown.lean` is a copy of `Step.Line.Builder` and every `Default` of `StepLedger.kt`. [GUARDED: pinCheck] [accepted 2026-12-05]
+- C10 (P2) `islands/lean/Amounts.lean` is a copy of the amount, percentage, portion, pool fee and raw displays of `Display.kt` and `StepCall.kt`. [GUARDED: pinCheck] [accepted 2026-12-05]
+- C11 (P2) `islands/lean/Hex.lean` is a copy of `toHex` and `Display.Hex`. [GUARDED: pinCheck] [accepted 2026-12-05]
+- C12 (P2) `islands/lean/AddressText.lean` is a copy of `Display.FullAddress`, `Display.Spender` and the address grouping. [GUARDED: pinCheck] [accepted 2026-12-05]
+- C13 (P2) `islands/lean/DateText.lean` is a copy of `Display.Date` and `Display.CowOrder`. [GUARDED: pinCheck] [accepted 2026-12-05]
+- C14 (P2) `islands/lean/BulkerText.lean` is a copy of the market symbol and action label displays of `Display.kt`, `ProtocolSteps.kt` and `BulkerSteps.kt`. [GUARDED: pinCheck] [accepted 2026-12-05]
+- C15 (P2) `islands/lean/ChoiceText.lean` is a copy of `Display.Choice`, every `Display.Choice` site and `Display.Empty`. [GUARDED: pinCheck] [accepted 2026-12-05]
+- C16 (P4) `islands/lean/IslandAnswers.lean` is a copy of `StepsVerdict.of`, `RouterReport.of` and `ShownSteps.of`. [GUARDED: pinCheck] [accepted 2026-12-05]
 
 ### Outside Facts
 
-- O1 (P1, P2) web3j `org.web3j:abi` 6.1.0: ABI decoding as called by `AbiDecoder`; Lensly takes its answer. [ASSUMED] [OPEN]
+- O1 (P1, P2) web3j `org.web3j:abi` 6.1.0: ABI decoding as called by `AbiDecoder`; Lensly takes its answer. [ASSUMED] [accepted 2026-12-05]
 
 ## Notes
 
