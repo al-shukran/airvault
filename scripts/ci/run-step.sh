@@ -19,7 +19,7 @@ steps:
   unit           every unit test except the Roborazzi pixel tests of :app and :lumio and the fuzz targets
   fuzz           the Jazzer seed replays (app.lensly.fuzz.*), in their own JVM with -PfuzzLane
   kani           the Kani proofs of the Rust islands in parallel, without the slow harnesses in islands/kani-nightly.txt and the heavy
-                 ones in islands/kani-heavy.txt; no Gradle; ci.yml runs it only when islands/ changed
+                 ones in islands/kani-heavy.txt; no Gradle; ci.yml runs it only when islands/ or its scripts changed, and it fails when cargo kani lists a harness that islands/kani-gate.txt does not name
   kani-nightly   the slow Kani proofs that islands/kani-nightly.txt lists, KANI_NIGHTLY_JOBS at a time (nightly.yml, after kani)
   kani-heavy     the heavy Kani proofs that islands/kani-heavy.txt lists, one at a time, on a machine with 32 GB or more; no workflow runs it
   lean           the Lean 4 proofs of islands/lean/: the FS-658 ceilings the Kani proofs build on, the FS-656 texts, and the FS-660 describers' effect choice;
@@ -241,13 +241,10 @@ run_kani() {
     [ -f "$KANI_HEAVY" ] || { echo "run-step: $KANI_HEAVY is missing" >&2; exit 1; }
     all="$(kani_listed)"
     [ -n "$all" ] || { echo "run-step: cargo kani list names no harness" >&2; exit 1; }
+    "$ROOT/scripts/ci/kani-gate.sh" check "$ROOT/islands" <(printf '%s\n' "$all")
     nightly="$(kani_names "$KANI_NIGHTLY")"
     heavy="$(kani_names "$KANI_HEAVY")"
     excluded="$(printf '%s\n%s\n' "$nightly" "$heavy")"
-    while IFS= read -r name; do
-        [ -n "$name" ] || continue
-        grep -qxF -- "$name" <<< "$all" || { echo "run-step: $KANI_NIGHTLY or $KANI_HEAVY names $name, which cargo kani does not list" >&2; exit 1; }
-    done <<< "$excluded"
     # Kani 0.68 runs --jobs only with the terse output format.
     case "$mode" in
         kani-nightly) run_kani_listed "$nightly" "$KANI_NIGHTLY_JOBS"; return 0 ;;
@@ -266,6 +263,8 @@ run_kani() {
     local -a timed=(cargo)
     if [[ "$time_version" == *GNU* ]]; then timed=(/usr/bin/time -v cargo); fi
     (cd "$ROOT/islands" && "${timed[@]}" kani --exact --output-format=terse -j "$KANI_GATE_JOBS" "${gate[@]}")
+    # The runner-wide peak of this job, beside the per-process figure above (#2579).
+    "$ROOT/scripts/ci/kani-gate.sh" peak
 }
 
 # Lean 4 proves the arithmetic that Kani's divider cannot finish: islands/lean/Ceilings.lean proves the ceilings of fee.rs and

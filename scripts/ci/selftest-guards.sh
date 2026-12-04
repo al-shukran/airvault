@@ -13,7 +13,8 @@
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493)
 #   close-refresh-pr.sh          the refresh pull request is closed and the comment posted once (#1396, #1443)
 #   gradle-needed.sh             Gradle runs for a build input, a diff that fails or an empty list, and is skipped for docs and CI scripts
-#   islands-needed.sh            Kani runs for a change under islands/ other than islands/lean/ or Markdown, for a change to scripts/ci/run-step.sh, a diff that fails or an empty base, and is skipped otherwise
+#   islands-needed.sh            Kani runs for a change under islands/ other than islands/lean/ or Markdown, for a change to scripts/ci/run-step.sh, islands-needed.sh or ci.yml, a diff that fails or an empty base, and is skipped otherwise
+#   kani-gate.sh                 the harnesses cargo kani lists are the ones islands/kani-gate.txt commits, and the runner's memory peak warns above 14 GB (#2596)
 #   run-step.sh require_unit_tests  every module has a *Test.kt under src/test/java or src/test/kotlin, not under resources (#1625)
 #
 # Usage: scripts/ci/selftest-guards.sh
@@ -792,6 +793,28 @@ expect_environment_error "a closed pull request type in ci.yml" 'closed'
 mutate ci.yml 'del(.jobs."pr-ok")'
 expect_environment_error "ci.yml without the pr-ok job" 'no pr-ok job'
 
+# --- The Kani scope step fails closed (#2596): a scope script that fails, or prints anything but true or false, runs Kani.
+decide=$work/decide-step.sh
+yq -r '.jobs."pr-ok".steps[] | select(.id == "kani-scope") | .run' "$root/.github/workflows/ci.yml" >"$decide" 2>/dev/null || : >"$decide"
+scope_answer() {
+    # scope_answer <script body>: the value the decide step writes when scripts/ci/islands-needed.sh runs this body.
+    rm -rf "$work/scope" && mkdir -p "$work/scope/scripts/ci"
+    printf '#!/usr/bin/env bash\n%s\n' "$1" >"$work/scope/scripts/ci/islands-needed.sh"
+    chmod +x "$work/scope/scripts/ci/islands-needed.sh"
+    : >"$work/scope/output"
+    (cd "$work/scope" && BASE_SHA=0123 GITHUB_OUTPUT="$work/scope/output" bash -e "$decide" >/dev/null 2>&1) || true
+    sed -n 's/^islands=//p' "$work/scope/output"
+}
+[ "$(scope_answer 'echo false')" = false ] || fail "the decide step did not write false for a false scope answer"
+[ "$(scope_answer 'echo true')" = true ] || fail "the decide step did not write true for a true scope answer"
+[ "$(scope_answer 'exit 3')" = true ] || fail "the decide step did not run Kani when the scope script failed"
+[ "$(scope_answer 'echo maybe')" = true ] || fail "the decide step did not run Kani for an answer other than true or false"
+# --- check_ci requires the Kani scope step and the Kani step in pr-ok (#2596).
+mutate ci.yml '.jobs."pr-ok".steps |= map(select(.id != "kani-scope"))'
+expect_environment_error "pr-ok without the kani-scope step" 'kani-scope'
+mutate ci.yml '.jobs."pr-ok".steps |= map(select(.run != "scripts/ci/run-step.sh kani"))'
+expect_environment_error "pr-ok without the Kani step" 'run-step.sh kani'
+
 # --- The Gradle ban in a job that reads a signing secret matches the word as a token, not as a substring (#1532).
 # Each of these hides Gradle behind quoting, a backslash or an invisible character; the steps are the real ones, so only the ban can reject them.
 for hidden in './gr""adlew :app:assembleRelease' "./gr''adlew" './gr\adlew' './gradlew' 'gradle build' 'g"r"adle' $'./gradle\xe2\x80\x8bw'; do
@@ -975,8 +998,62 @@ expect_kani false "a Markdown file under islands alone" islands/README.md
 expect_kani true "a Lean file with a Rust file" islands/lean/X.lean islands/src/router.rs
 expect_kani true "the nightly harness list" islands/kani-nightly.txt
 expect_kani true "the islands manifest" islands/Cargo.toml
+expect_kani true "the scope script itself" scripts/ci/islands-needed.sh
+expect_kani true "the workflow file" .github/workflows/ci.yml
 [ "$("$islands_needed" 0000000000000000000000000000000000000001 2>/dev/null)" = true ] || fail "islands-needed.sh did not run Kani when the diff failed"
 [ "$("$islands_needed" 2>/dev/null)" = true ] || fail "islands-needed.sh did not run Kani with no base commit"
+# The workflow passes a base commit, so the git diff path runs: a real repository with one islands/src change and one docs change (#2596).
+scope_repo=$work/scope-repo
+rm -rf "$scope_repo"
+mkdir -p "$scope_repo/scripts/ci" "$scope_repo/islands/src" "$scope_repo/docs"
+cp "$islands_needed" "$scope_repo/scripts/ci/islands-needed.sh"
+echo 'pub fn f() {}' >"$scope_repo/islands/src/x.rs"
+echo 'notes' >"$scope_repo/docs/notes.md"
+git init -q "$scope_repo"
+scope_commit() { git -C "$scope_repo" add -A && git -C "$scope_repo" -c user.name=selftest -c user.email=selftest@example.invalid -c commit.gpgsign=false commit -q -m "$1"; }
+scope_commit base
+scope_base=$(git -C "$scope_repo" rev-parse HEAD)
+echo 'pub fn g() {}' >>"$scope_repo/islands/src/x.rs"
+scope_commit "an islands change"
+[ "$("$scope_repo/scripts/ci/islands-needed.sh" "$scope_base" 2>/dev/null)" = true ] || fail "islands-needed.sh did not run Kani for an islands/src change against its base"
+scope_base=$(git -C "$scope_repo" rev-parse HEAD)
+echo 'more notes' >>"$scope_repo/docs/notes.md"
+scope_commit "a docs change"
+[ "$("$scope_repo/scripts/ci/islands-needed.sh" "$scope_base" 2>/dev/null)" = false ] || fail "islands-needed.sh ran Kani for a docs-only change against its base"
+
+# --- kani-gate.sh: the harnesses cargo kani lists must be exactly the ones islands/kani-gate.txt commits, and the nightly and heavy
+# lists must name the classes it gives them (#2596). Each fixture copies the committed files and changes one thing.
+kg=$root/scripts/ci/kani-gate.sh
+kg_fixture() {
+    rm -rf "$work/gate"
+    mkdir -p "$work/gate/islands"
+    cp "$root/islands/kani-gate.txt" "$root/islands/kani-nightly.txt" "$root/islands/kani-heavy.txt" "$work/gate/islands/" 2>/dev/null || fail "islands/kani-gate.txt, kani-nightly.txt or kani-heavy.txt is missing"
+    awk '$1 ~ /^(gate|nightly|heavy)$/ { print $2 }' "$work/gate/islands/kani-gate.txt" >"$work/gate/listed" 2>/dev/null || true
+}
+kg_check() { "$kg" check "$work/gate/islands" "$work/gate/listed"; }
+kg_drop() { grep -vxF -- "$1" "$work/gate/listed" >"$work/gate/listed.new" || true; mv "$work/gate/listed.new" "$work/gate/listed"; }
+gate_name=$(awk '$1 == "gate" { print $2; exit }' "$root/islands/kani-gate.txt" 2>/dev/null || true)
+kg_fixture
+expect_pass "the committed gate file agrees with the nightly and heavy lists" kg_check
+kg_fixture
+kg_drop "$gate_name"
+expect_fail "a harness that cargo kani no longer lists" kg_check
+kg_fixture
+printf '%s\n' "fee::proofs::a_new_harness" >>"$work/gate/listed"
+expect_fail "a harness that cargo kani lists and the gate file does not commit" kg_check
+kg_fixture
+printf '%s\n' "$gate_name" >>"$work/gate/islands/kani-heavy.txt"
+expect_fail "a gate harness moved into kani-heavy.txt" kg_check
+kg_fixture
+printf '%s\n' "$gate_name" >>"$work/gate/islands/kani-nightly.txt"
+expect_fail "a gate harness moved into kani-nightly.txt" kg_check
+
+# --- kani-gate.sh peak: the runner-wide peak is read from the cgroup file, and a peak above 14 GB warns (#2596).
+printf '%s\n' 15000000000 >"$work/peak-high"
+printf '%s\n' 1000000000 >"$work/peak-low"
+[[ "$("$kg" peak "$work/peak-high" 2>&1)" == *'::warning::'* ]] || fail "kani-gate.sh peak did not warn above 14 GB"
+[[ "$("$kg" peak "$work/peak-low" 2>&1)" != *'::warning::'* ]] || fail "kani-gate.sh peak warned below 14 GB"
+expect_pass "no cgroup memory.peak file, as on macOS" "$kg" peak "$work/no-such-file"
 
 # --- check-vault-entry-callers.sh: each case is a fixture tree with its own allowlist and sources (FS-655).
 callers=$root/scripts/ci/check-vault-entry-callers.sh

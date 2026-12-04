@@ -93,13 +93,17 @@ jobs:
         run: scripts/ci/run-step.sh static
 
       # Kani proves the islands (islands/src/): every harness except those listed in islands/kani-nightly.txt (nightly.yml runs them) and
-      # islands/kani-heavy.txt (no CI job runs them; by hand only). It runs only when a file under islands/, or scripts/ci/run-step.sh, changed against the base (scripts/ci/islands-needed.sh). A push compares with the
+      # islands/kani-heavy.txt (no CI job runs them; by hand only). It runs only when a file under islands/, or scripts/ci/run-step.sh, scripts/ci/islands-needed.sh or this file, changed against the base (scripts/ci/islands-needed.sh). A push compares with the
       # commit it replaces, and any doubt runs the proof.
       - name: Decide whether Kani runs
         id: kani-scope
         env:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-        run: echo "islands=$(scripts/ci/islands-needed.sh "$BASE_SHA")" >> "$GITHUB_OUTPUT"
+        # Fails closed: a scope script that fails, or prints anything but true or false, runs Kani (#2596).
+        run: |
+          out=$(scripts/ci/islands-needed.sh "$BASE_SHA") || out=true
+          case "$out" in true | false) ;; *) out=true ;; esac
+          echo "islands=$out" >> "$GITHUB_OUTPUT"
 
       # Kani is cached by its version. A hit restores the install; a miss installs it in the Kani step (scripts/ci/run-step.sh kani).
       - name: Restore Kani
