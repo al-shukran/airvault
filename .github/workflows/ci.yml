@@ -93,13 +93,17 @@ jobs:
         run: scripts/ci/run-step.sh static
 
       # Kani proves the islands (islands/src/): every harness except those listed in islands/kani-nightly.txt (nightly.yml runs them) and
-      # islands/kani-heavy.txt (no CI job runs them; by hand only). It runs only when a file under islands/, or scripts/ci/run-step.sh, changed against the base (scripts/ci/islands-needed.sh). A push compares with the
+      # islands/kani-heavy.txt (no CI job runs them; by hand only). It runs only when a file under islands/, or scripts/ci/run-step.sh, scripts/ci/islands-needed.sh or this file, changed against the base (scripts/ci/islands-needed.sh). A push compares with the
       # commit it replaces, and any doubt runs the proof.
       - name: Decide whether Kani runs
         id: kani-scope
         env:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-        run: echo "islands=$(scripts/ci/islands-needed.sh "$BASE_SHA")" >> "$GITHUB_OUTPUT"
+        # Fails closed: a scope script that fails, or prints anything but true or false, runs Kani (#2596).
+        run: |
+          out=$(scripts/ci/islands-needed.sh "$BASE_SHA") || out=true
+          case "$out" in true | false) ;; *) out=true ;; esac
+          echo "islands=$out" >> "$GITHUB_OUTPUT"
 
       # Kani is cached by its version. A hit restores the install; a miss installs it in the Kani step (scripts/ci/run-step.sh kani).
       - name: Restore Kani
@@ -126,10 +130,11 @@ jobs:
       - name: Lean
         run: scripts/ci/run-step.sh lean
 
-      # Normal runs take 6-8 min; a hung run fails here instead of blocking later master runs (master runs do not cancel in progress).
+      # The step must end within 10 minutes: run-step.sh fails it when the proofs alone take over 9 (KANI_GATE_BUDGET_SECONDS). A hung
+      # run fails at the timeout instead of blocking later master runs (master runs do not cancel in progress).
       - name: Kani
         if: steps.kani-scope.outputs.islands == 'true'
-        timeout-minutes: 25
+        timeout-minutes: 15
         run: scripts/ci/run-step.sh kani
 
       # gitleaks CLI instead of gitleaks-action: the action v3 requires a license key for organization repositories

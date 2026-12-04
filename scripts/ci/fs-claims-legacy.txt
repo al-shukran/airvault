@@ -1,0 +1,2 @@
+# The legacy FS documents of check-fs-claims.sh and their number of lines with a universal word (never, always, every, no,
+# only). A number may only go down; a document leaves this file when it is converted to the claims format, and never joins it.

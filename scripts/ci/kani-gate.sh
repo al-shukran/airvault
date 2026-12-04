@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# The checks of the Kani gate (scripts/ci/run-step.sh kani), in four commands.
+#
+#   kani-gate.sh check <islands-dir> <listed-file>
+#       <listed-file> holds the harness names that cargo kani lists for the islands, one per line. They must be exactly the names
+#       that <islands-dir>/kani-gate.txt commits (one "class name" per line, class gate, nightly or heavy), so a harness deleted,
+#       renamed, disabled or added fails the gate until that file changes too. The names of kani-nightly.txt and kani-heavy.txt
+#       must be exactly the ones the committed file gives the classes nightly and heavy, so moving a harness between classes is a
+#       visible edit of that file (#2596). Prints "error:" lines and exits 1 otherwise.
+#
+#   kani-gate.sh watch <pid> <low-file>
+#       While the process <pid> lives, reads MemAvailable from /proc/meminfo every 2 s and keeps the least value (kB) in <low-file>.
+#       MemAvailable counts every process of the runner. GNU time reports only the largest single process, and the gate runs several
+#       CBMC processes at once (#2579). Without /proc/meminfo (macOS) it writes nothing and exits 0.
+#
+#   kani-gate.sh low <low-file>
+#       Prints the least free memory that watch saw, and warns below 2 GB. With an empty or missing file it prints nothing and exits 0.
+#
+#   kani-gate.sh budget <seconds> <limit>
+#       Prints "error:" and exits 1 when the gate's cargo kani call took more than <limit> seconds: the Kani step of pr-ok must end
+#       within 10 minutes, so a gate that grew past its budget fails until its slowest harnesses move to kani-nightly.txt.
+#
+# Usage: scripts/ci/kani-gate.sh check <islands-dir> <listed-file> | watch <pid> <low-file> | low <low-file> | budget <seconds> <limit>
+set -euo pipefail
+
+usage() {
+    echo "usage: kani-gate.sh check <islands-dir> <listed-file> | watch <pid> <low-file> | low <low-file> | budget <seconds> <limit>" >&2
+    exit 2
+}
+
+# The names of the list file $1, without blank lines and # comments, sorted.
+names_of() {
+    grep -v -E '^[[:space:]]*(#|$)' "$1" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | sort || true
+}
+
+check() {
+    local islands=$1 listed=$2 gate cls file failed=0
+    gate="$islands/kani-gate.txt"
+    for file in "$gate" "$islands/kani-nightly.txt" "$islands/kani-heavy.txt"; do
+        [ -f "$file" ] || { echo "kani-gate: error: $file is missing" >&2; return 1; }
+    done
+    if awk 'NF && $1 !~ /^#/ && $1 !~ /^(gate|nightly|heavy)$/ { bad = 1 } END { exit !bad }' "$gate"; then
+        echo "kani-gate: error: $gate has a line whose class is not gate, nightly or heavy" >&2
+        failed=1
+    fi
+    if ! diff <(sort "$listed") <(awk 'NF && $1 !~ /^#/ { print $2 }' "$gate" | sort) >&2; then
+        echo "kani-gate: error: cargo kani lists other harnesses than $gate names (< listed only, > named only): name each harness there with its class" >&2
+        failed=1
+    fi
+    for cls in nightly heavy; do
+        case "$cls" in
+            nightly) file="$islands/kani-nightly.txt" ;;
+            heavy) file="$islands/kani-heavy.txt" ;;
+        esac
+        if ! diff <(awk -v c="$cls" 'NF && $1 == c { print $2 }' "$gate" | sort) <(names_of "$file") >&2; then
+            echo "kani-gate: error: $file does not name the harnesses that $gate gives the class $cls (< the gate file, > the list)" >&2
+            failed=1
+        fi
+    done
+    return "$failed"
+}
+
+watch() {
+    local pid=$1 file=$2 low="" now
+    [ -r /proc/meminfo ] || return 0
+    while kill -0 "$pid" 2>/dev/null; do
+        now=$(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo)
+        if [ -z "$low" ] || [ "$now" -lt "$low" ]; then
+            low=$now
+            echo "$low" >"$file"
+        fi
+        sleep 2
+    done
+}
+
+low() {
+    local file=$1 kb
+    [ -s "$file" ] || return 0
+    kb=$(cat "$file")
+    echo "kani-gate: least free memory of the runner during the gate, every process counted (MemAvailable): $((kb / 1000)) MB" >&2
+    if [ "$kb" -lt 2000000 ]; then
+        echo "::warning::kani-gate: the runner had less than 2 GB of memory free during the gate; lower KANI_GATE_JOBS or move a harness to kani-nightly.txt (#2579)" >&2
+    fi
+}
+
+budget() {
+    local seconds=$1 limit=$2
+    echo "kani-gate: the gate's cargo kani call took $seconds s (budget $limit s)" >&2
+    if [ "$seconds" -gt "$limit" ]; then
+        echo "kani-gate: error: the Kani gate took $seconds s, over its budget of $limit s: move its slowest harnesses (Verification Time, above) to islands/kani-nightly.txt and islands/kani-gate.txt" >&2
+        return 1
+    fi
+}
+
+case "${1:-}" in
+    check)
+        [ "$#" -eq 3 ] || usage
+        check "$2" "$3"
+        ;;
+    watch)
+        [ "$#" -eq 3 ] || usage
+        watch "$2" "$3"
+        ;;
+    low)
+        [ "$#" -eq 2 ] || usage
+        low "$2"
+        ;;
+    budget)
+        [ "$#" -eq 3 ] || usage
+        budget "$2" "$3"
+        ;;
+    *) usage ;;
+esac
