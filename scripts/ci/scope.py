@@ -19,6 +19,8 @@ It prints key=value lines for $GITHUB_OUTPUT and one reason per decision on stde
   fuzz=true|false, fuzz_tests=<classes>   the fuzz seed replays; gradle=selected names the targets (CI_FUZZ_TESTS)
   kani=<modules>         the islands modules whose gate harnesses run when islands-needed.sh says Kani runs (CI_KANI_MODULES);
                          empty means every gate harness
+  kani_own=<modules>     the islands modules whose own islands/src/<module>.rs changed (CI_KANI_OWN): their nightly harnesses of
+                         at most 240 s run in the gate too (kani-gate.sh extra, #2615, #2616)
 
 The rule: whoever touches a file answers for that file. A Markdown or docs change runs no build, test or proof. A Kotlin or Java
 source selects the test classes that name one of its declarations (in its module and the modules that depend on it), through test
@@ -28,7 +30,9 @@ island source selects the tests that name the Kotlin bindings of :core:islands. 
 release source sets belong to nightly.yml. Everything runs
 (gradle=full, every guard, every Lean file) for a push, for a change to the gate itself (ci.yml, run-step.sh, this script), and
 whenever the answer is in doubt: no base, a failed diff, an empty list or an error here. islands-needed.sh decides whether Kani
-runs; a change to islands/src/<module>.rs alone then runs the gate harnesses of that module and of the modules that use it.
+runs; a change to islands/src/<module>.rs alone then runs the gate harnesses of that module and of the modules that use it, and
+its nightly harnesses of at most 240 s when its own file changed (kani_own). Limit (#2619): a test of another module that reaches a
+changed main source only through a caller in another module is not selected; the full suite runs on a master push.
 """
 import os
 import re
@@ -347,11 +351,17 @@ def kani_modules(root, files):
     return sorted(changed)
 
 
+def kani_own(files):
+    """The islands modules whose own source changed (islands/src/<module>.rs, not lib.rs): run-step.sh adds their nightly harnesses of
+    at most 240 s to the gate (#2615, #2616)."""
+    return sorted({m.group(1) for m in (re.fullmatch(r"islands/src/(\w+)\.rs", path) for path in files) if m and m.group(1) != "lib"})
+
+
 def full(reason):
     log(reason + ", so everything runs")
     return {"wrapper": "true", "guards": " ".join(g for g, _ in GUARDS), "guards_run": "true", "selftest": "true", "lean": "",
             "lean_run": "true", "lean_all": "true", "deps": "true", "gradle": "full", "manifest": "true", "gradle_args": "",
-            "fuzz": "true", "fuzz_tests": "", "kani": ""}
+            "fuzz": "true", "fuzz_tests": "", "kani": "", "kani_own": ""}
 
 
 def decide(root, files):
@@ -367,7 +377,8 @@ def decide(root, files):
     out = {"wrapper": str(any(WRAPPER.search(f) for f in files)).lower(), "guards": " ".join(guards), "guards_run": "true",
            "selftest": str(ci).lower(), "lean": " ".join(lean), "lean_run": str(bool(lean)).lower(), "lean_all": "false",
            "deps": str(any(DEPS.search(f) for f in files)).lower(), "gradle": "none", "manifest": "false", "gradle_args": "",
-           "fuzz": "false", "fuzz_tests": "", "kani": " ".join(kani_modules(root, files))}
+           "fuzz": "false", "fuzz_tests": "", "kani": " ".join(kani_modules(root, files)),
+           "kani_own": " ".join(kani_own(files))}
     code = [f for f in files if not DOC.search(f)]
     hit = next((f for f in code if GRADLE_GLOBAL.search(f)), None)
     if hit:

@@ -18,7 +18,8 @@
 #      ASSUMED outside Outside Facts;
 #   3. a name does not exist: PROVED names a function under #[kani::proof] in islands/src/ or a theorem in islands/lean/; COMPILED,
 #      TESTED and GUARDED name a whole word in the source, test or scripts/ci trees (Markdown and docs/ are not searched);
-#      EXECUTED names a file of the repository, a test (a class or function declared at the start of a line of a Kotlin or Java
+#      EXECUTED names a script under scripts/ that scripts/ci/run-step.sh or a file of .github/workflows runs (#2618), a test (a class
+#      or function declared at the start of a line of a Kotlin or Java
 #      file under src/test or src/androidTest, or a Rust #[test] function; a mention in a comment or a string is not one), or
 #      the start of a case name in a *-cases.tsv under src/test/resources, up to the end of a part of that name;
 #   4. a PROVED line names a theorem of a Lean file that calls pinCheck, and the document has no copy line for that file;
@@ -267,6 +268,20 @@ def is_word(name):
     return any(pattern.search(text) for text in texts)
 
 
+def runs_in_gate(name):
+    """Whether scripts/ci/run-step.sh or a file of .github/workflows runs the script: its path on a line that is not a comment, or
+    the check-<guard>.sh that run-step.sh builds from a guard's name (#2618)."""
+    run_step = read("scripts/ci/run-step.sh") if exists("scripts/ci/run-step.sh") else ""
+    workflows = os.path.join(root, ".github", "workflows")
+    texts = [run_step]
+    if os.path.isdir(workflows):
+        texts += [read(".github/workflows/" + leaf) for leaf in sorted(os.listdir(workflows)) if leaf.endswith((".yml", ".yaml"))]
+    if any(re.search(r"^[^#\n]*" + re.escape(name) + r"(?![\w./-])", text, re.M) for text in texts):
+        return True
+    guard = re.fullmatch(r"scripts/ci/check-([\w-]+)\.sh", name)
+    return bool(guard) and re.search(r"(?<![\w-])" + re.escape(guard.group(1)) + r"(?![\w-])", run_step) is not None
+
+
 def check_names(claim):
     if claim.word is None or claim.word in UNNAMED:
         return
@@ -278,11 +293,11 @@ def check_names(claim):
             if name not in harnesses and name not in theorems:
                 err(3, claim.where, f"PROVED names {name}, which is neither a #[kani::proof] function in islands/src/ nor a theorem in islands/lean/")
         elif claim.word == "EXECUTED":
-            kept_file = not os.path.isabs(name) and ".." not in name.split("/") and exists(name)
+            kept_script = name.startswith("scripts/") and exists(name) and runs_in_gate(name)
             # A case name is named whole or by its start up to the end of a part ("m1-" or "ur-sweep", not "m" or "ur-sw").
             kept_case = any(c == name or (c.startswith(name) and not (name[-1].isalnum() and c[len(name)].isalnum())) for c in cases)
-            if not (kept_file or name in tests or kept_case):
-                err(3, claim.where, f"EXECUTED names {name}, which is not a file, a test or the start of a case name in a *-cases.tsv under src/test/resources")
+            if not (kept_script or name in tests or kept_case):
+                err(3, claim.where, f"EXECUTED names {name}, which is not a test, a script under scripts/ that run-step.sh or .github/workflows runs, or the start of a case name in a *-cases.tsv under src/test/resources")
         elif not is_word(name):
             err(3, claim.where, f"{claim.word} names {name}, which is not a whole word in the source, test or scripts/ci trees")
 
