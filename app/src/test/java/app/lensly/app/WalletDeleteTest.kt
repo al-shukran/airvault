@@ -4,11 +4,13 @@ import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
-import app.lensly.ui.flow.PasswordCheck
+import app.lensly.ui.flow.PasswordAccepted
+import app.lensly.ui.flow.ShredCheck
 import app.lensly.ui.flow.ShredFlow
 import app.lensly.ui.flow.ShredOutcome
 import app.lensly.ui.flow.ShredPorts
 import app.lensly.ui.flow.ShredStep
+import app.lensly.ui.flow.passwordAcceptedForTest
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -58,11 +60,11 @@ class WalletDeleteTest {
     )
 
     /** A flow whose password check gives [check], and whose erase deletes [target] through the store. */
-    private fun flowDeleting(target: String, check: PasswordCheck): ShredFlow = ShredFlow(
+    private fun flowDeleting(target: String, check: ShredCheck): ShredFlow = ShredFlow(
         object : ShredPorts {
-            override suspend fun checkPassword(password: CharArray): PasswordCheck = check
+            override suspend fun checkPassword(password: CharArray): ShredCheck = check
 
-            override suspend fun erase(): ShredOutcome {
+            override suspend fun erase(accepted: PasswordAccepted): ShredOutcome {
                 store.delete(target)
                 return ShredOutcome.ERASED
             }
@@ -76,7 +78,7 @@ class WalletDeleteTest {
         val other = newWallet("OTHER", "three")
         val keptAddress = store.addresses(kept, 1)
         val otherAddress = store.addresses(other, 1)
-        val flow = flowDeleting(gone, PasswordCheck.Accepted)
+        val flow = flowDeleting(gone, passwordAcceptedForTest())
 
         flow.submitPassword(PASSWORD.toCharArray())
         flow.confirm()
@@ -109,7 +111,7 @@ class WalletDeleteTest {
     fun aWrongPasswordLeavesEveryWalletInPlace() = runBlocking<Unit> {
         val first = newWallet("FIRST", "one")
         val second = newWallet("SECOND", "two")
-        val flow = flowDeleting(first, PasswordCheck.Rejected)
+        val flow = flowDeleting(first, ShredCheck.Rejected)
 
         flow.submitPassword(PASSWORD.toCharArray())
         flow.confirm()

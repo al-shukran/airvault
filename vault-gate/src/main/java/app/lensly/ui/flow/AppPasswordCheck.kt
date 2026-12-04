@@ -35,3 +35,27 @@ suspend fun checkAppPassword(gate: VaultGate, password: CharArray): PasswordChec
             PasswordCheck.Unavailable
         }
     }.also { currentCoroutineContext().ensureActive() }
+
+/** How the App Password check of a [ShredPorts] ended: with a [PasswordAccepted], or with the reason there is none. */
+sealed interface ShredCheck {
+    /** As [PasswordCheck.Rejected]. */
+    data object Rejected : ShredCheck
+
+    /** As [PasswordCheck.Unavailable]. */
+    data object Unavailable : ShredCheck
+}
+
+/**
+ * The proof that [checkAppPassword] accepted the App Password. [ShredPorts.erase] takes one, so no erase can be called without an accepted
+ * check (FS-655 property 3). The constructor is private, and [check] is the only call that makes one.
+ */
+class PasswordAccepted private constructor() : ShredCheck {
+    companion object {
+        /** Checks [password] through [checkAppPassword]. Only an accepted password gives a [PasswordAccepted]. */
+        suspend fun check(gate: VaultGate, password: CharArray): ShredCheck = when (checkAppPassword(gate, password)) {
+            PasswordCheck.Accepted -> PasswordAccepted()
+            PasswordCheck.Rejected -> ShredCheck.Rejected
+            PasswordCheck.Unavailable -> ShredCheck.Unavailable
+        }
+    }
+}
