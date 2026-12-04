@@ -2,11 +2,8 @@ package app.lensly.core.registry
 
 import app.airvault.abi.DecodedParam
 import app.airvault.chains.evm.signer.MULTICALL3_ADDRESS
-import app.airvault.core.islands.Islands
-import app.airvault.core.islands.RouterReport
 import app.airvault.core.model.AddressGroups
 import app.lensly.core.wallet.toHex
-import java.io.ByteArrayOutputStream
 import java.math.BigInteger
 import java.time.Instant
 import java.time.LocalDateTime
@@ -79,10 +76,9 @@ internal fun ByteArray.addressAt(at: Int): String = "0x" + copyOfRange(at, at + 
  * One approved call a step describes: its contract, the signing address, the native amount it sends, its decoded arguments, and its
  * network. [caller] is the address the contract sees as its message sender: the signer, or the batch contract that calls it inside a
  * batch. A router flag for the message sender means [caller], so inside a batch it is not the signer. Addresses are lowercase. The names and amounts a step shows come from [registry], so a token it does not know is shown as its
- * full address and raw base units, and never as a guessed symbol or decimals. [router] is what the router steps leave in the router and no later
- * step has taken out, as the island's ops record it (FS-660), so the steps of one call share it. The native coin sent with the call counts as held from the start. A token's value is the amount known to be there (a wrap of a stated
- * amount), which a later spend of that amount takes out, or unknown when the amount is not known (a swap output), which only a step that
- * takes everything takes out.
+ * full address and raw base units, and never as a guessed symbol or decimals. [router] is the set of tokens the router steps may leave
+ * in the router and no later step has taken all of ([RouterHeld], FS-660), so the steps of one call share it. The native coin sent with the
+ * call counts as held from the start ([keepSent]).
  */
 internal class StepCall private constructor(
     val registry: Registry,
@@ -92,16 +88,16 @@ internal class StepCall private constructor(
     val sent: BigInteger,
     val caller: String,
     /**
-     * The router ops of this call and of the calls inside it, which the island replays (FS-660). Only this class makes one: a top-level
-     * call makes its own, and a call inside it shares it ([inner]), so no code outside this class appends to a call's log.
+     * The tokens the steps of this call and of the calls inside it may leave in the router. Only this class makes one: a top-level call
+     * makes its own, and a call inside it shares it ([inner]), so no code outside this class changes it.
      */
-    private val router: RouterLog,
+    private val router: RouterHeld,
     /** The ledger the values of the call are registered in, which the steps read (FS-660). A call inside this one shares it. */
     val ledger: StepLedger,
     /** The values of the call's arguments, registered in [ledger]. */
     private val values: List<StepValue>,
 ) {
-    /** A top-level call with arguments [params], which registers them in [ledger] and starts an empty router log of its own. */
+    /** A top-level call with arguments [params], which registers them in [ledger] and starts an empty held set of its own. */
     constructor(
         registry: Registry,
         network: NetworkEntry,
@@ -111,7 +107,7 @@ internal class StepCall private constructor(
         params: List<DecodedParam>,
         caller: String = from,
         ledger: StepLedger = StepLedger(),
-    ) : this(registry, network, contract, from, sent, caller, RouterLog(), ledger, ledger.register(params, topLevel = true))
+    ) : this(registry, network, contract, from, sent, caller, RouterHeld(), ledger, ledger.register(params, topLevel = true))
 
     /** Whether [keepSent] has run for this call, so the native coin sent with it is kept in the router once. */
     private var sentKept = false
@@ -213,101 +209,44 @@ internal class StepCall private constructor(
         else -> "sent to ${recipientName(address)}"
     }
 
-    /** The router report of this call's log for [token] and [amount], as the island answers it for the log. [ShownSteps.of] reads the leftover with it. */
-    internal fun routerReport(token: String = NATIVE_COIN, amount: BigInteger = BigInteger.ZERO): RouterReport = router.report(token, amount)
+    /** Whether the steps of this call may leave more different tokens in the router than [RouterHeld.SLOTS], so the call is shown as unreadable ([ShownSteps.of]). */
+    internal fun routerOverflows(): Boolean = router.overflow
 
     /** A step that pays an unknown amount of [token] to [recipient]: the flag 0x…02 or the router's own address keeps it in the router. */
     private fun keepInRouter(token: String, recipient: String) {
-        if (paid(recipient) == ADDRESS_THIS) router.append(RouterOp.KEEP_UNKNOWN, token)
+        if (paid(recipient) == ADDRESS_THIS) router.keep(token)
     }
 
-    /** A step that pays [amount] of [token] to [recipient], such as a wrap of a stated amount: it adds to any amount of [token] already known there. */
+    /** A step that pays [amount] of [token] to [recipient], such as a wrap of a stated amount: an amount of 0 keeps nothing. */
     private fun keepInRouter(token: String, amount: BigInteger, recipient: String) {
-        if (paid(recipient) == ADDRESS_THIS && amount.signum() != 0) router.append(RouterOp.KEEP, token, amount = amount)
+        if (paid(recipient) == ADDRESS_THIS && amount.signum() != 0) router.keep(token)
     }
 
     /**
-     * A step that takes all [token], or only [amount] of it, out of the router to [recipient]: the router itself leaves it there, and
-     * WETH9 pays the native coin back as WETH ([paidBackAsWeth]).
+     * A step that takes [token] out of the router to [recipient]: [all] of it empties the router of it, and the router itself leaves it
+     * there. WETH9 pays the native coin back as WETH ([paidBackAsWeth]).
      */
-    private fun takeFromRouter(token: String, recipient: String, amount: BigInteger? = null) {
+    private fun takeFromRouter(token: String, recipient: String, all: Boolean) {
         if (paid(recipient) == ADDRESS_THIS) return
-        if (amount == null) emptyRouterOf(token) else spendFromRouter(token, amount)
+        if (all) router.empty(token)
         paidBackAsWeth(token, recipient)
     }
 
     /**
      * A payment of [token] by the router to [recipient] that comes back to it: WETH9 wraps the native coin it is paid and credits the
-     * sender (WETH9 `receive`/fallback is `deposit()`), so the router then holds that much WETH, an amount the ledger does not state.
-     * A payment never counts as out of the router when it is paid to the router itself or, in the native coin, to WETH9 (FS-660 M2).
+     * sender, so the router may then hold WETH.
      */
     private fun paidBackAsWeth(token: String, recipient: String?) {
-        if (token == NATIVE_COIN && recipient == WETH_MAINNET) router.append(RouterOp.KEEP_UNKNOWN, WETH_MAINNET)
+        if (token == NATIVE_COIN && recipient == WETH_MAINNET) router.keep(WETH_MAINNET)
     }
 
-    /**
-     * A step that pays [portion] parts in [PORTION_WHOLE] of all the [token] the router holds, rounded down, to [recipient]: the whole, or
-     * more, which reverts, takes all of it out, and the router itself keeps it. A known amount loses exactly what is paid of it (#2459).
-     */
-    private fun payPortion(token: String, recipient: String, portion: BigInteger) {
-        if (portion >= PORTION_WHOLE) {
-            takeFromRouter(token, recipient)
-        } else if (paid(recipient) != ADDRESS_THIS) {
-            router.append(RouterOp.PAY_PORTION, token, amount = portion)
-            paidBackAsWeth(token, recipient)
-        }
-    }
-
-    /** A step that spends or unwraps all [token] the router holds, so none is left. */
-    private fun emptyRouterOf(token: String) {
-        router.append(RouterOp.TAKE_ALL, token)
-    }
-
-    /** A step that spends [amount] of [token] from the router: it takes out the amount a wrap left there, and no more than that. */
-    private fun spendFromRouter(token: String, amount: BigInteger) {
-        router.append(RouterOp.SPEND, token, amount = amount)
-    }
-
-    /** A step that spends some unknown part of the [token] the router holds, so only a step that takes all of it takes the rest out. */
-    private fun spendUnknownFromRouter(token: String) {
-        router.append(RouterOp.SPEND_UNKNOWN, token)
-    }
-
-    /**
-     * A swap the pool may fill in part, paid from the router: it spends at most [amount] of [token], or at most all the router holds of it
-     * for [CONTRACT_BALANCE], and what the pool does not take may stay in the router (#2368).
-     */
-    private fun spendUpTo(token: String, amount: BigInteger) {
-        if (amount == CONTRACT_BALANCE) router.append(RouterOp.TAKE_UP_TO_ALL, token) else router.append(RouterOp.SPEND_UP_TO, token, amount = amount)
-    }
-
-    /**
-     * A multi-hop exact input, paid by the router or the signer: each middle token is the output of one pool and the input of the next, which
-     * takes at most that output and never what the router held before. What that pool does not take may stay in the router (#2405, #2414).
-     */
+    /** Each middle token of a multi-hop exact input passes through the router, and a part of it may stay there. */
     private fun middleTokensMayStay(route: Route) {
-        for (token in route.tokens.drop(1).dropLast(1)) router.append(RouterOp.MAY_KEEP, token)
+        for (token in route.tokens.drop(1).dropLast(1)) router.keep(token)
     }
 
     /**
-     * Whether the router may hold ETH that the calls so far sent it or left there. A refused log stays refused, so the call is unreadable
-     * whichever way the swap is read.
-     */
-    private fun mayHoldEth(): Boolean = when (val report = router.report(NATIVE_COIN)) {
-        is RouterReport.Read -> report.present
-        is RouterReport.Refused -> false
-    }
-
-    /**
-     * A swap pays WETH from the router: when the router holds ETH, pay() wraps some of that ETH instead, how much is not known, and leaves
-     * the WETH where it is. [strands] says the router holds WETH from an earlier hop, which is not known to be held otherwise.
-     */
-    private fun wrapEthInstead(token: String, strands: Boolean) {
-        router.append(RouterOp.WRAP_ETH, token, flag = strands)
-    }
-
-    /**
-     * The step of one router command: appends the ops of [effect] to [router] once, and renders its line from the same fields (FS-660
+     * The step of one router command: changes [router] once, and renders its line from the same fields (FS-660
      * property 3). Each branch models the Uniswap source it cites, at the commits pinned in [RouterEffect] (TRUSTED, FS-660 Trusted Base).
      */
     fun apply(effect: RouterEffect): Step.Line = when (effect) {
@@ -316,28 +255,13 @@ internal class StepCall private constructor(
          * contracts/libraries/Constants.sol:8, swaps the router's balance and pays from it), :149 and :159 (each hop but the last pays the router, which pays the next pool), :84-85 and :178-179
          * (recipient flags); v3-periphery contracts/base/PeripheryPayments.sol:58-61 (pay() of WETH wraps the router's ETH when it holds
          * enough, whoever the payer is, and leaves the payer's WETH in place; :125, :141, :217 and :231 name the payer). `wrapped` says
-         * that may happen: the input is WETH and the router may hold ETH (#2426, #2441). The ops, in order:
-         * 1. An exact input of zero spends all the router holds, up to all of it: it swaps with the widest price limit (:96-98), so the pool
-         *    may take less than the amount and leave the rest in the router (#2375). When `wrapped`, pay() wraps the router's ETH instead, so
-         *    the WETH stays in the router.
-         * 2. When `wrapped`, an exact input of a stated amount spends up to that much ETH, as the pool may ask for less. Flagged: when the
-         *    router is known to hold less than the amount, the ETH stays shown, as it all stays when the pool takes the whole amount, a
-         *    deliberate over-warning, since a part fill may take it (#2434).
-         * 3. When `wrapped`, an exact output spends some of the ETH, how much is not known.
-         * 4. Each middle token of an exact input may stay in part (#2405), before the WETH hop of 5, which reads a WETH middle token as
-         *    surely kept when the router holds ETH to wrap (#2414).
-         * 5. A WETH hop between two pools of an exact input: its WETH is left in the router when ETH is wrapped for the next pool instead.
-         *    An exact output pays pool to pool, so its hops never pass through the router.
+         * that may happen: the input is WETH and the router may hold ETH (#2426, #2441). Each middle token of an exact input may stay in
+         * part (#2405), and an output paid to the router stays there. An exact output pays pool to pool, so its hops never pass through the
+         * router.
          */
         is RouterEffect.SwapRouter02Swap -> {
-            val wrapped = effect.tokenIn == WETH_MAINNET && mayHoldEth()
-            when {
-                effect.allIn -> if (wrapped) wrapEthInstead(effect.tokenIn, strands = false) else router.append(RouterOp.TAKE_UP_TO_ALL, effect.tokenIn)
-                wrapped && effect.exactIn -> router.append(RouterOp.SPEND_UP_TO, NATIVE_COIN, flag = true, amount = effect.amount.peekWord())
-                wrapped -> spendUnknownFromRouter(NATIVE_COIN)
-            }
+            val wrapped = effect.tokenIn == WETH_MAINNET && router.holds(NATIVE_COIN)
             if (effect.exactIn) middleTokensMayStay(effect.route)
-            if (effect.exactIn && WETH_MAINNET in effect.route.tokens.drop(1).dropLast(1)) wrapEthInstead(WETH_MAINNET, strands = true)
             keepInRouter(effect.tokenOut, effect.recipient.peekAddress())
             effect.line(this, wrapped)
         }
@@ -350,7 +274,7 @@ internal class StepCall private constructor(
          * as the recipient or as the fee recipient, comes back to the router as WETH ([paidBackAsWeth]).
          */
         is RouterEffect.SwapRouter02Unwrap -> {
-            emptyRouterOf(WETH_MAINNET)
+            router.empty(WETH_MAINNET)
             paidBackAsWeth(NATIVE_COIN, effect.recipient?.peekAddress())
             paidBackAsWeth(NATIVE_COIN, effect.fee?.recipient?.peekAddress())
             effect.line(this)
@@ -362,13 +286,13 @@ internal class StepCall private constructor(
          * (PeripheryPaymentsWithFee.sol:50-52) stays in it, an amount the ledger does not state.
          */
         is RouterEffect.SwapRouter02Sweep -> {
-            if (effect.recipient?.peekAddress() != contract) emptyRouterOf(effect.token.peekAddress())
-            if (effect.fee?.recipient?.peekAddress() == contract) router.append(RouterOp.KEEP_UNKNOWN, effect.token.peekAddress())
+            if (effect.recipient?.peekAddress() != contract) router.empty(effect.token.peekAddress())
+            if (effect.fee?.recipient?.peekAddress() == contract) router.keep(effect.token.peekAddress())
             effect.line(this)
         }
         /** v3-periphery contracts/base/PeripheryPayments.sol:44-46: all the router's native coin goes to the message sender. */
         is RouterEffect.SwapRouter02Refund -> {
-            emptyRouterOf(NATIVE_COIN)
+            router.empty(NATIVE_COIN)
             effect.line(this)
         }
         /**
@@ -381,7 +305,6 @@ internal class StepCall private constructor(
         is RouterEffect.UniversalRouterV3Swap -> {
             // The router swaps with the widest price limit (V3SwapRouter.sol:150, V1.2 :155), so the pool may take less than the amount and
             // leave the rest in the router (#2368).
-            if (effect.exactIn && !effect.payerIsUser.peekBool()) spendUpTo(effect.tokenIn, effect.amount.peekWord())
             if (effect.exactIn) middleTokensMayStay(effect.route)
             keepInRouter(effect.tokenOut, effect.recipient.peekAddress())
             effect.line(this)
@@ -393,7 +316,7 @@ internal class StepCall private constructor(
          */
         is RouterEffect.UniversalRouterV2Swap -> {
             // An exact input of ALREADY_PAID (0) makes no payment (V2SwapRouter.sol:61-65, V1.2 :62-66, 2.1.1 :82-86).
-            if (effect.exactIn && !effect.alreadyPaid && !effect.payerIsUser.peekBool()) spendOrEmpty(effect.tokenIn, effect.amount.peekWord())
+            if (effect.exactIn && !effect.alreadyPaid && !effect.payerIsUser.peekBool() && effect.amount.peekWord() == CONTRACT_BALANCE) router.empty(effect.tokenIn)
             keepInRouter(effect.tokenOut, effect.recipient.peekAddress())
             effect.line(this)
         }
@@ -419,7 +342,7 @@ internal class StepCall private constructor(
          * :76-87, 2.1.1 :75-86).
          */
         is RouterEffect.UniversalRouterSweep -> {
-            takeFromRouter(effect.token.peekAddress(), effect.recipient.peekAddress())
+            takeFromRouter(effect.token.peekAddress(), effect.recipient.peekAddress(), all = true)
             effect.line(this)
         }
         /**
@@ -428,7 +351,7 @@ internal class StepCall private constructor(
          */
         is RouterEffect.UniversalRouterTransfer -> {
             if (effect.allOfToken || effect.value.peekWord() != CONTRACT_BALANCE) {
-                takeFromRouter(effect.token.peekAddress(), effect.recipient.peekAddress(), effect.value.peekWord().takeIf { !effect.allOfToken })
+                takeFromRouter(effect.token.peekAddress(), effect.recipient.peekAddress(), all = effect.allOfToken)
             }
             effect.line(this)
         }
@@ -438,7 +361,7 @@ internal class StepCall private constructor(
          * through v4-periphery BipsLibrary.calculatePortion), which is the same share as bips * 10^14 parts of PORTION_WHOLE (#2459).
          */
         is RouterEffect.UniversalRouterPayPortion -> {
-            payPortion(effect.token.peekAddress(), effect.recipient.peekAddress(), effect.bips.peekWord() * (PORTION_WHOLE / BPS_DENOMINATOR))
+            takeFromRouter(effect.token.peekAddress(), effect.recipient.peekAddress(), all = effect.bips.peekWord() >= BPS_DENOMINATOR)
             effect.line(this)
         }
         /**
@@ -446,7 +369,7 @@ internal class StepCall private constructor(
          * balance * portion / 1e18, rounded down, so PORTION_WHOLE pays all it holds, and more reverts (#2459).
          */
         is RouterEffect.UniversalRouterPayPortionFullPrecision -> {
-            payPortion(effect.token.peekAddress(), effect.recipient.peekAddress(), effect.portion.peekWord())
+            takeFromRouter(effect.token.peekAddress(), effect.recipient.peekAddress(), all = effect.portion.peekWord() >= PORTION_WHOLE)
             effect.line(this)
         }
         /**
@@ -457,10 +380,9 @@ internal class StepCall private constructor(
             // The wrap spends the router's ETH: all of it for CONTRACT_BALANCE, and the stated amount otherwise.
             val amount = effect.amount.peekWord()
             if (amount == CONTRACT_BALANCE) {
-                emptyRouterOf(NATIVE_COIN)
+                router.empty(NATIVE_COIN)
                 keepInRouter(WETH_MAINNET, effect.recipient.peekAddress())
             } else {
-                spendFromRouter(NATIVE_COIN, amount)
                 keepInRouter(WETH_MAINNET, amount, effect.recipient.peekAddress())
             }
             effect.line(this)
@@ -470,64 +392,38 @@ internal class StepCall private constructor(
          * :128-139, 2.1.1 :108-119).
          */
         is RouterEffect.UniversalRouterUnwrapWeth -> {
-            emptyRouterOf(WETH_MAINNET)
+            router.empty(WETH_MAINNET)
             keepInRouter(NATIVE_COIN, effect.recipient.peekAddress())
             paidBackAsWeth(NATIVE_COIN, effect.recipient.peekAddress())
             effect.line(this)
         }
         /**
          * universal-router contracts/base/Dispatcher.sol:248-250 (V2 only); v4-periphery src/V4Router.sol:34-49 (the four swaps), which
-         * leave deltas in the pool manager and move no coin (#2418): see [V4Debt]. An exact input owes at most its amount of its input
-         * currency, as the pool may fill it in part (#2407), and of zero (OPEN_DELTA) it spends the router's credit, not its coin (#2423), by an
-         * amount not stated. An exact output owes an amount that is not known, so paid in the native coin it spends some of the router's ETH.
-         * Each currency a swap pays out makes its debt not known.
+         * leave deltas in the pool manager and move no coin (#2418), so they change no held token.
          */
-        is RouterEffect.V4Swap -> {
-            val amount = effect.amount.peekWord()
-            val input = v4Debt(effect.parts, effect.tokenIn)
-            input.owed = if (effect.exactIn && amount.signum() != 0) input.owed?.plus(amount) else null
-            if (!effect.exactIn && effect.tokenIn == NATIVE_COIN) spendUnknownFromRouter(NATIVE_COIN)
-            for (currency in paidOut(effect.pools)) v4Debt(effect.parts, currency.peekAddress()).owed = null
-            effect.line(this)
-        }
+        is RouterEffect.V4Swap -> effect.line(this)
         /**
          * v4-periphery src/V4Router.sol:64-67, src/base/DeltaResolver.sol:38-48 and :79-87 (CONTRACT_BALANCE is the router's balance, and
          * OPEN_DELTA, zero, the whole debt), src/base/BaseActionsRouter.sol:71-73 (payer); universal-router
          * contracts/modules/uniswap/v4/V4SwapRouter.sol:14-16 and contracts/modules/Permit2Payments.sol:42-45 (the router pays from its own
-         * balance). A native coin comes from the router whoever is named as payer, by `settle{value: amount}`. Zero pays the whole debt, from
-         * the router unless the user pays (#2457). A stated amount is spent exactly, and it or all the router holds may pay more than the debt,
-         * which leaves a credit of an amount not stated.
+         * balance). A native coin comes from the router whoever is named as payer, by `settle{value: amount}`. A settle of all the router holds,
+         * paid by the router, takes all of that currency out of it.
          */
         is RouterEffect.V4Settle -> {
-            val currency = effect.currency.peekAddress()
-            val amount = effect.amount.peekWord()
-            val debt = v4Debt(effect.parts, currency)
-            if (amount.signum() == 0) {
-                payDebt(currency, debt, maximum = null, fromRouter = !effect.payerIsUser)
-            } else {
-                if (!effect.payerIsUser) spendOrEmpty(currency, amount)
-                debt.owed = null
-            }
+            if (!effect.payerIsUser && effect.amount.peekWord() == CONTRACT_BALANCE) router.empty(effect.currency.peekAddress())
             effect.line(this)
         }
         /**
          * v4-periphery src/V4Router.sol:52-57 (the whole debt, at most the maximum, paid by the message sender) and DeltaResolver.sol:38-48:
          * the signer pays an ERC-20, and the router pays a native coin.
          */
-        is RouterEffect.V4SettleAll -> {
-            val currency = effect.currency.peekAddress()
-            payDebt(currency, v4Debt(effect.parts, currency), effect.maximum.peekWord(), fromRouter = currency == NATIVE_COIN)
-            effect.line(this)
-        }
+        is RouterEffect.V4SettleAll -> effect.line(this)
         /**
          * v4-periphery src/V4Router.sol:68-71, src/base/DeltaResolver.sol:27-30 and :90-96, src/base/BaseActionsRouter.sol:60-69 (recipient
-         * flags); v4-core src/PoolManager.sol `take` (the amount is a debt of the router). A stated amount adds to the debt, and zero takes
-         * the whole credit, an amount not stated.
+         * flags); v4-core src/PoolManager.sol `take` (the amount is a debt of the router). A take to the router keeps the currency
+         * there.
          */
         is RouterEffect.V4Take -> {
-            val amount = effect.amount.peekWord()
-            val debt = v4Debt(effect.parts, effect.currency.peekAddress())
-            debt.owed = if (amount.signum() != 0) debt.owed?.plus(amount) else null
             keepInRouter(effect.currency.peekAddress(), effect.recipient.peekAddress())
             effect.line(this)
         }
@@ -536,66 +432,21 @@ internal class StepCall private constructor(
          * (recipient flags). A portion of 0 bips is 0, so nothing is taken. Any portion reads the whole credit, which reverts on a debt.
          */
         is RouterEffect.V4TakePortion -> {
-            v4Debt(effect.parts, effect.currency.peekAddress()).owed = null
             if (effect.bips.peekWord().signum() != 0) keepInRouter(effect.currency.peekAddress(), effect.recipient.peekAddress())
             effect.line(this)
         }
     }
 
-    /** Spends all [token] the router holds for [CONTRACT_BALANCE], and [amount] of it otherwise. */
-    private fun spendOrEmpty(token: String, amount: BigInteger) {
-        if (amount == CONTRACT_BALANCE) emptyRouterOf(token) else spendFromRouter(token, amount)
-    }
-
-    /**
-     * What the router may owe the pool manager in one currency in one V4_SWAP command (#2418). A v4 swap moves no coin: the router's coin
-     * leaves it only by a settle. [owed] is the sum of the amounts of the exact inputs paid in the currency and of the takes of a stated
-     * amount since the last settle of the whole debt: the most they owe. It is null once an action moved the delta by an amount the call
-     * does not state (an exact output, a currency a swap pays out, OPEN_DELTA, a settle of an amount, a take of all or of a portion).
-     * Lensly does not net a credit against a debt (FS-660 M5).
-     */
-    private class V4Debt(val command: StepValue) {
-        var owed: BigInteger? = BigInteger.ZERO
-    }
-
-    /** The debt in each currency of the last V4_SWAP command: each command starts with none, as the pool manager reverts on an open delta. */
-    private val v4Debts = HashMap<String, V4Debt>()
-
-    private fun v4Debt(parts: V4Parts, currency: String): V4Debt =
-        v4Debts[currency]?.takeIf { it.command === parts.command } ?: V4Debt(parts.command).also { v4Debts[currency] = it }
-
-    /**
-     * A settle of the router's whole debt of [currency], at most [maximum] when it names one (SETTLE_ALL reverts above it), paid from the
-     * router when [fromRouter]. With [V4Debt.owed] known it spends up to that and no more than [maximum], as a pool may fill in part (the
-     * caution). With it not known it
-     * spends a part that is not known, so what the router holds of [currency] shows the DANGER unless a later step takes it all out.
-     */
-    private fun payDebt(currency: String, debt: V4Debt, maximum: BigInteger?, fromRouter: Boolean) {
-        val most = debt.owed?.let { maximum?.min(it) ?: it }
-        if (fromRouter && most == null) spendUnknownFromRouter(currency)
-        if (fromRouter && most != null && most.signum() != 0) router.append(RouterOp.SPEND_UP_TO, currency, amount = most)
-        debt.owed = BigInteger.ZERO
-    }
-
-    /** A TAKE_ALL of [currency] (V4Router.sol:58-63, DeltaResolver.sol:71-76): it takes the whole credit, an amount not stated. */
-    fun v4TakeAll(parts: V4Parts, currency: StepValue) {
-        v4Debt(parts, currency.peekAddress()).owed = null
-    }
-
-    /** The currencies a v4 swap pays out to the router: each one after its input, in trade order. */
-    private fun paidOut(pools: V4Pools): List<StepValue> = when (pools) {
-        is V4Pools.OnePool -> listOf(pools.tokenOut)
-        is V4Pools.Path -> pools.tokens.drop(1)
-    }
-
     /**
      * The native coin sent with the call is in the router until a step spends or takes it out. A router step calls this first; a call
-     * inside another sends none. It appends one KEEP the first time and nothing after, so the sent coin is counted once.
+     * inside another sends none. It adds the native coin the first time and nothing after.
      */
     fun keepSent() {
         if (sentKept) return
         sentKept = true
-        if (sent.signum() > 0) router.append(RouterOp.KEEP, NATIVE_COIN, amount = sent)
+        // A native amount wider than a uint256 is no amount a call can send, so the call is unreadable.
+        require(sent.bitLength() <= UINT256_BYTES * Byte.SIZE_BITS) { "$sent is not a uint256" }
+        if (sent.signum() > 0) router.keep(NATIVE_COIN)
     }
 
     /**
@@ -607,8 +458,8 @@ internal class StepCall private constructor(
 
     /**
      * [describe], read whole or not at all: when it returns null, the values it registered are rolled back ([StepLedger.nested]), and so
-     * are the router ops it appended, so the router log is again exactly as it was before (FS-660 property 3, #2558). A router command
-     * that is not read leaves nothing in the log, wherever its first unread action stands.
+     * is the held set, so it is again exactly as it was before (FS-660 property 3, #2558). A router command that is not read leaves the
+     * held set as it was, wherever its first unread action stands.
      */
     fun <T : Any> nested(describe: () -> T?): T? {
         val mark = router.mark()
@@ -640,103 +491,50 @@ internal class StepCall private constructor(
     }
 
     /**
-     * The router ops of one top-level call, in describe order, which the island replays to count each amount once (FS-660 POST-5 and
-     * POST-6). Kotlin chooses the ops; the island decides what each one does to the amounts. A token is numbered when it first appears, and
-     * the native coin is always number [NATIVE_ID]. An amount travels as 32 big-endian bytes, so one wider than 256 bits is refused when it
-     * is appended, and the steps show the call as unreadable. It is private to [StepCall], so no code outside the class makes a log or
-     * appends to one (FS-660 property 3).
+     * The tokens the steps of one top-level call may leave in the router, by name only: no amounts. A step that keeps a token in the
+     * router adds it, and a step that takes all of a token out removes it. It decides two things and no warning: a call that may leave
+     * more than [SLOTS] different tokens there at once is shown as unreadable ([overflow]), and a SwapRouter02 swap paid in WETH names the
+     * router's ETH when the router may hold some ([holds]). It is private to [StepCall], so no code outside the class changes it.
      */
-    private class RouterLog {
-        private val ids = hashMapOf(NATIVE_COIN to NATIVE_ID)
-        private val kinds = ArrayList<Int>()
-        private val tokens = ArrayList<Int>()
-        private val flags = ArrayList<Int>()
-        private val amounts = ByteArrayOutputStream()
+    private class RouterHeld {
+        private val tokens = LinkedHashSet<String>()
 
-        /** Appends [op] on [token]: [flag] is read by [RouterOp.WRAP_ETH] only, and [amount] by the ops that take one (zero for the rest). */
-        fun append(op: RouterOp, token: String, flag: Boolean = false, amount: BigInteger = BigInteger.ZERO) {
-            kinds += op.code
-            tokens += idOf(token)
-            flags += if (flag) 1 else 0
-            amounts.write(amount.toUint256())
+        /** Whether a step needed room for one more token than [SLOTS]. It stays set, and the call is then unreadable. */
+        var overflow = false
+            private set
+
+        /** [token] may now be in the router. A token beyond [SLOTS] is not added: it sets [overflow]. */
+        fun keep(token: String) {
+            if (token in tokens) return
+            if (tokens.size == SLOTS) overflow = true else tokens += token
         }
 
-        /** The island's report for [queryToken] and [queryAmount] (islands/src/router.rs). */
-        fun report(queryToken: String, queryAmount: BigInteger = BigInteger.ZERO): RouterReport = Islands.routerLogReport(
-            NATIVE_ID,
-            kinds.toIntArray(),
-            tokens.toIntArray(),
-            flags.toIntArray(),
-            amounts.toByteArray(),
-            idOf(queryToken),
-            queryAmount.toUint256(),
-        )
+        /** All of [token] leaves the router. */
+        fun empty(token: String) {
+            tokens -= token
+        }
 
-        /** Where the log ends now: the length of each of its lists, which [rollBack] cuts the log back to. */
-        fun mark(): Mark = Mark(kinds.size, tokens.size, flags.size, amounts.size())
+        /** Whether [token] may be in the router. */
+        fun holds(token: String): Boolean = token in tokens
 
-        /**
-         * Removes everything appended to the log since [mark] was taken, so its lists are again exactly as they were then, also the part
-         * of an op whose amount was refused as it was appended. Only [append] adds to the lists, so they have only grown since.
-         */
+        /** What is held now, which [rollBack] puts back. */
+        fun mark(): Mark = Mark(tokens.toList(), overflow)
+
+        /** Puts back what was held when [mark] was taken, and the overflow flag as it was then. */
         fun rollBack(mark: Mark) {
-            kinds.subList(mark.kinds, kinds.size).clear()
-            tokens.subList(mark.tokens, tokens.size).clear()
-            flags.subList(mark.flags, flags.size).clear()
-            val kept = amounts.toByteArray().copyOf(mark.amounts)
-            amounts.reset()
-            amounts.write(kept)
+            tokens.clear()
+            tokens += mark.tokens
+            overflow = mark.overflow
         }
 
-        /** The length of each list of a log, when [mark] took it: the number of op kinds, tokens and flags, and of amount bytes. */
-        class Mark(val kinds: Int, val tokens: Int, val flags: Int, val amounts: Int)
-
-        private fun idOf(token: String): Int = ids.getOrPut(token) { ids.size }
+        /** The tokens held and the overflow flag when [mark] took them. */
+        class Mark(val tokens: List<String>, val overflow: Boolean)
 
         companion object {
-            /** The number of the native coin in every log. */
-            private const val NATIVE_ID = 0
+            /** The most different tokens the steps of a call may leave in the router at once. */
+            const val SLOTS = 8
         }
     }
-}
-
-/** The kinds of router op a step emits, with the codes of islands/src/router.rs. The ops that take an amount are given one by the step. */
-internal enum class RouterOp(val code: Int) {
-    /** Puts an amount of the token in the router, which a step pays to the router with a known amount. */
-    KEEP(1),
-
-    /** Puts an amount of the token in the router that is not known, such as a swap's output. */
-    KEEP_UNKNOWN(2),
-
-    /** Takes all of the token out of the router. */
-    TAKE_ALL(3),
-
-    /** Takes an amount of the token out of the router, and no more than the router holds. */
-    SPEND(4),
-
-    /** Takes some unknown part of the token out of the router, so only a step that takes all of it takes the rest. */
-    SPEND_UNKNOWN(5),
-
-    /** Wraps the native coin the router holds into the token. The flag says the router already holds the token from an earlier step. */
-    WRAP_ETH(6),
-
-    /**
-     * Takes at most an amount of the token out of the router: a swap the pool may fill in part, so what it does not take may stay. A swap
-     * paid in WETH spends the router's ETH this way, flagged: an amount known to be less than the swap's stays shown (#2434).
-     */
-    SPEND_UP_TO(7),
-
-    /** Takes all of the token out of the router but a part that may stay: a swap of all the router holds, which the pool may fill in part. */
-    TAKE_UP_TO_ALL(8),
-
-    /** Leaves a part of the token that may stay, and takes nothing held before: a token that passes between two pools of one swap. */
-    MAY_KEEP(9),
-
-    /**
-     * Pays an amount of parts in 10^18 of all the router holds of the token, rounded down, as the Universal Router's PAY_PORTION does:
-     * a known amount keeps exactly what is not paid (#2459).
-     */
-    PAY_PORTION(10),
 }
 
 /** The number of bytes in a uint256 word. */
@@ -752,7 +550,7 @@ internal fun BigInteger.toUint256(): ByteArray {
     return ByteArray(UINT256_BYTES - bytes.size) + bytes
 }
 
-/** The 32-byte words of these amounts, one after another: the form the island takes for a list of amounts (islands/src/router.rs). */
+/** The 32-byte words of these amounts, one after another: the form the island takes for a list of amounts (islands/src/batch_sum.rs). */
 internal fun List<BigInteger>.toUint256Words(): ByteArray {
     val words = ByteArray(size * UINT256_BYTES)
     forEachIndexed { index, amount -> amount.toUint256().copyInto(words, index * UINT256_BYTES) }
