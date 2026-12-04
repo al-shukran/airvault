@@ -172,6 +172,8 @@ private fun onPeriphery(input: ByteArray, periphery: V4SwapSteps.Periphery): Pai
 private const val TICK_SPACING_REASON =
     "not shown. The review shows the pool's tokens, fee and any hook, but two pools that share these can have different tick spacings."
 private const val HOOK_DATA_ROW = "Hook data not shown. Only the pool's hook reads it, and a warning names the hook if the pool has one."
+private const val NO_HOOK_DATA_LINE = "Hook data not shown. It is empty, and the pool has no hook."
+private const val NO_HOP_PRICE_LINE = "Minimum price per pool not shown. None is set."
 
 private const val HOP_PRICE_UNREAD =
     "Command 0x10 sets a minimum price for each pool of a v4 swap, which Lensly does not show yet. Its raw input is under Details."
@@ -662,8 +664,11 @@ class V4SwapStepsTest {
                 assertNull(onPeriphery(input(action, oldParam), periphery).first, "0x%02x on $periphery".format(action))
                 val after = onPeriphery(input(action, newSwap.second), periphery).second
                 assertTrue(after.described, "0x%02x on $periphery".format(action))
-                // No minimum price per hop is left unshown with no caution row, so the rows are those of the same swap on 4d85e047.
-                assertEquals(before.unshown, after.unshown, "0x%02x on $periphery".format(action))
+                // A single pool's minimum price of 0 adds the line of its Default once; a path's empty list of prices holds no value, so it adds
+                // none. The other lines are those of the same swap on 4d85e047.
+                val single = action == 0x06 || action == 0x08
+                assertEquals(if (single) 1 else 0, after.unshown.count { it == NO_HOP_PRICE_LINE }, "0x%02x on $periphery".format(action))
+                assertEquals(before.unshown, after.unshown - NO_HOP_PRICE_LINE, "0x%02x on $periphery".format(action))
                 if (action == 0x06 || action == 0x07) assertEquals(before.lines, after.lines, "0x%02x on $periphery".format(action))
             }
         }
@@ -773,7 +778,7 @@ class V4SwapStepsTest {
             steps.unshown.filter { it.startsWith("Hook data") }
         }
 
-        assertEquals(listOf(emptyList(), emptyList()), hookRows(NO_HOOK, ByteArray(0)))
+        assertEquals(listOf(listOf(NO_HOOK_DATA_LINE), listOf(NO_HOOK_DATA_LINE)), hookRows(NO_HOOK, ByteArray(0)))
         assertEquals(listOf(listOf(HOOK_DATA_ROW), listOf(HOOK_DATA_ROW)), hookRows(NO_HOOK, data))
         assertEquals(listOf(listOf(HOOK_DATA_ROW), listOf(HOOK_DATA_ROW)), hookRows(OTHER, ByteArray(0)))
         assertEquals(listOf(listOf(HOOK_DATA_ROW), listOf(HOOK_DATA_ROW)), hookRows(OTHER, data))
@@ -786,10 +791,10 @@ class V4SwapStepsTest {
         val steps = assertNotNull(stepsOfV4(v4Input(byteArrayOf(0x07), listOf(pathSwap(USDC, hops, BigInteger.valueOf(1_000_000), BigInteger.ZERO)))))
 
         assertEquals(
-            listOf("First pool tick spacing $TICK_SPACING_REASON", "Second pool tick spacing $TICK_SPACING_REASON", HOOK_DATA_ROW),
+            listOf("First pool tick spacing $TICK_SPACING_REASON", "Second pool tick spacing $TICK_SPACING_REASON", HOOK_DATA_ROW, NO_HOOK_DATA_LINE),
             steps.unshown.filter { "tick spacing" in it || it.startsWith("Hook data") },
         )
         val single = assertNotNull(stepsOfV4(v4Input(byteArrayOf(0x06), listOf(singlePool(poolKey(USDC, WETH, 500), true, BigInteger.TEN, BigInteger.ZERO)))))
-        assertEquals(listOf("Pool tick spacing $TICK_SPACING_REASON"), single.unshown.filter { "tick spacing" in it || it.startsWith("Hook data") })
+        assertEquals(listOf("Pool tick spacing $TICK_SPACING_REASON", NO_HOOK_DATA_LINE), single.unshown.filter { "tick spacing" in it || it.startsWith("Hook data") })
     }
 }

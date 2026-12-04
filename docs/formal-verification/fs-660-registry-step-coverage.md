@@ -5,7 +5,7 @@
 ### Scope
 
 - P1 Every supported contract call produces exactly one review step. — FULL as restated: one step per action of a call [accepted 2026-12-01]
-- P2 No amount, token, or recipient is left out of the steps. — PART: a value may be left unshown with a stated reason (an Exemption row or a listed Default). [accepted 2026-12-05]
+- P2 No amount, token, or recipient is left out of the steps. — PART: a value may be left out of the steps with a stated reason; it then has a line under the call's details, and its argument is shown there. [OPEN]
 - P3 No amount is counted twice. — NOT: Lensly no longer counts amounts in a router. Every call to a listed contract shows the one must-tick DANGER, and the user decides there. Lensly keeps only a list of the token names a call's steps may leave in a router: more than 8 at once shows the call as 'cannot read'. [accepted 2026-12-05]
 - P4 An unsupported call is shown as unsupported rather than silently skipped. — FULL
 
@@ -73,7 +73,7 @@ Notes explain. They are not claims, and nothing below is evidence.
 
 - Out of scope: how a router, pool, hook, lending market, token contract or chain acts on a call; whether Lensly's command-to-op table (`StepCall.apply` over `RouterEffect`) matches a router; the wording and placement of steps and warnings; Lumio code.
 - Island signatures: `steps::check(decoded, consumed, exempt, line_count, warning_count, described) -> u32` in `islands/src/steps.rs`, with the reason bits `NOT_DESCRIBED` 1, `NO_LINES` 2, `UNREAD` 4 and `UNKNOWN_ID` 8; `batch_sum::sums_to` in `islands/src/batch_sum.rs`; the exports `stepsCheck` and `routerSumsTo` in `islands/src/jni.rs`.
-- Every `Exemption` states its reason in the code and adds a caution row; every `Default` is listed in `StepLedger.kt`, and `LineShown.lean` fails when the model and the Kotlin list differ.
+- Every `Exemption` and every `Default` states its reason in the code and adds one line under the call's details; `LineShown.lean` fails when the model and the Kotlin list of Defaults differ.
 - P1.4 is what the batch proofs of P1.2 take as given about the decoder and the Kotlin standard library.
 - P3.10 is the refusal of `CallDecode.Refused` in `EvmReview.whitelisted`. An argument of one router command that is not canonical is another case: only that command is shown as raw input.
 - Bite checks are recorded in the merged PRs of #660 (among them #2535, #2537, #2546, #2558, #2564, #2565 and #2572) and in the pin checks of each Lean file.

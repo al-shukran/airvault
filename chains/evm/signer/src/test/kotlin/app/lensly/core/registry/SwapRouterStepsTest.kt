@@ -254,7 +254,8 @@ class SwapRouterStepsTest {
 
     @Test
     fun everyValueTheDeadlineMulticallLeavesUnshownHasOneCautionRow() {
-        // The deadline is the value the steps leave unshown: one row, and the ledger counts exactly that one exemption.
+        // The deadline is the value the steps leave unshown with its reason: one line, and the ledger counts exactly that one exemption. The
+        // swap's recipient (the signer) and price limit of 0 add the lines of their Defaults.
         val ledger = StepLedger()
         val params = (AbiDecoder.decode(Numeric.hexStringToByteArray(StepVectors.SWAP_ROUTER_DEADLINE_MULTICALL_REFUND), DEADLINE_PARAMS) as CallDecode.Ok).params
         val call = StepCall(STEP_REGISTRY, assertNotNull(STEP_REGISTRY.network(1)), SWAP_ROUTER, SENDER_REFUND, BigInteger.ZERO, params, ledger = ledger)
@@ -262,7 +263,14 @@ class SwapRouterStepsTest {
         assertNotNull(SwapRouterSteps.describe(call, MULTICALL_DEADLINE, MULTICALL_DEADLINE_SIG))
 
         assertEquals(1, ledger.exemptCount())
-        assertEquals(listOf("Router deadline not shown. The router checks it before it runs the calls."), ledger.unshownRows())
+        assertEquals(
+            listOf(
+                "Router deadline not shown. The router checks it before it runs the calls.",
+                "Recipient not shown. It is the signing account.",
+                "Price limit not shown. It is 0, no limit.",
+            ),
+            ledger.unshownRows(),
+        )
     }
 
     @Test
