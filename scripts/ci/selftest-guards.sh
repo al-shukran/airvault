@@ -1657,6 +1657,22 @@ expect_claims_error "a COMPILED name found nowhere" "COMPILED names SealedDoor, 
 claims_tree
 claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: m2-]")'
 expect_claims_error "an EXECUTED case that no cases file holds" "EXECUTED names m2-, which is not a file, a test or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: GateTest, chains/x/src/test/resources/demo-cases.tsv, m1-value]")'
+expect_pass "EXECUTED names that are a declared test, a file and a whole part of a case name" "$claims" "$work/claims"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: SealedGate]")'
+expect_claims_error "an EXECUTED name declared outside the test trees" "EXECUTED names SealedGate, which is not a file, a test or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
+claims_tree
+printf '// AgreementTest runs both.\nval note = "class AgreementTest"\n' >>"$work/claims/core/src/test/kotlin/GateTest.kt"
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: AgreementTest]")'
+expect_claims_error "an EXECUTED name that only a comment and a string hold" "EXECUTED names AgreementTest, which is not a file, a test or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: m1-val]")'
+expect_claims_error "an EXECUTED name that stops inside a part of a case name" "EXECUTED names m1-val, which is not a file, a test or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: /etc/hosts]")'
+expect_claims_error "an EXECUTED file outside the repository" "EXECUTED names /etc/hosts, which is not a file, a test or the start of a case name in a *-cases.tsv under src/test/resources (rule 3)"
 # Rule 4: a PROVED theorem of a pinned Lean file needs a copy line for that file.
 claims_tree
 claims_edit "$fv/fs-990-fixture.md" 't.replace("[PROVED: copy_keeps_values]", "[PROVED: other_copy_keeps_values]")'

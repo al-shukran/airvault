@@ -18,7 +18,9 @@
 #      ASSUMED outside Outside Facts;
 #   3. a name does not exist: PROVED names a function under #[kani::proof] in islands/src/ or a theorem in islands/lean/; COMPILED,
 #      TESTED and GUARDED name a whole word in the source, test or scripts/ci trees (Markdown and docs/ are not searched);
-#      EXECUTED names a file that exists, such a word (a test), or the start of a case name in a *-cases.tsv under src/test/resources;
+#      EXECUTED names a file of the repository, a test (a class or function declared at the start of a line of a Kotlin or Java
+#      file under src/test or src/androidTest, or a Rust #[test] function; a mention in a comment or a string is not one), or
+#      the start of a case name in a *-cases.tsv under src/test/resources, up to the end of a part of that name;
 #   4. a PROVED line names a theorem of a Lean file that calls pinCheck, and the document has no copy line for that file;
 #   5. a line that is not done (or a scope line with PART or NOT) has neither [OPEN] nor [accepted DATE]; an [accepted DATE] has no
 #      line with that document, ID and date in accepted-gaps.md; a done line carries either tag;
@@ -80,6 +82,11 @@ FACT_LINE = re.compile(r"([A-Z]+\d+[a-z]?) " + PROPS + r" (.+)")
 KANI = re.compile(r"#\[kani::proof\]\s*(?:#\[[^\n]*\]\s*|//[^\n]*\n\s*)*(?:pub(?:\([^)]*\))?\s+)?fn\s+(\w+)")
 THEOREM = re.compile(r"^[ \t]*(?:@\[[^\]\n]*\][ \t]*)?(?:(?:private|protected|nonrec)[ \t]+)*theorem[ \t]+([^\s:({\[⦃]+)", re.M)
 LEAN_COMMENT = re.compile(r"/-.*?-/|--[^\n]*", re.S)
+TEST_DIRS = ("/src/test/", "/src/androidTest/")
+TEST_DECLARED = re.compile(
+    r"^[ \t]*(?:(?:@[\w.]+(?:\([^)\n]*\))?|public|private|internal|protected|open|abstract|final|sealed|data|inner|suspend|override)[ \t]+)*"
+    r"(?:class|object|interface|fun)[ \t]+(?:<[^>\n]*>[ \t]*)?(`[^`\n]+`|\w+)", re.M)
+RUST_TEST = re.compile(r"#\[(?:\w+::)?test\]\s*(?:#\[[^\n]*\]\s*|//[^\n]*\n\s*)*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)")
 
 args = sys.argv[2:]
 mode, target, root = "check", None, sys.argv[1]
@@ -224,11 +231,11 @@ _index = None
 
 def index():
     # The names the evidence can point at: Kani harnesses, Lean theorems (with the Lean files that call pinCheck), the words of
-    # the source, test and scripts/ci trees, and the case names of the *-cases.tsv files under src/test/resources.
+    # the source, test and scripts/ci trees, the declared tests, and the case names of the *-cases.tsv files under src/test/resources.
     global _index
     if _index is not None:
         return _index
-    harnesses, theorems, pinned, words, texts, cases = set(), {}, set(), set(), [], []
+    harnesses, theorems, pinned, words, texts, cases, tests = set(), {}, set(), set(), [], [], set()
     for directory, subdirs, files in os.walk(root):
         relative_dir = os.path.relpath(directory, root).replace(os.sep, "/")
         subdirs[:] = [d for d in subdirs if d not in SKIP_DIRS and not (relative_dir == "." and d == "docs")]
@@ -250,14 +257,18 @@ def index():
                     theorems.setdefault(theorem, set()).add(name)
                 if len(re.findall(r"\bpinCheck\b", code)) > len(re.findall(r"\bdef\s+pinCheck\b", code)):
                     pinned.add(name)
+            if name.endswith((".kt", ".java")) and any(d in "/" + relative for d in TEST_DIRS):
+                tests.update(found.strip("`") for found in TEST_DECLARED.findall(text))
+            if name.endswith(".rs"):
+                tests.update(RUST_TEST.findall(text))
             if name.endswith("-cases.tsv") and "/src/test/resources/" in "/" + relative:
                 cases.extend(line.split("\t")[0] for line in text.split("\n") if line.strip() and not line.startswith("#"))
-    _index = (harnesses, theorems, pinned, words, texts, cases)
+    _index = (harnesses, theorems, pinned, words, texts, cases, tests)
     return _index
 
 
 def is_word(name):
-    _, _, _, words, texts, _ = index()
+    _, _, _, words, texts, _, _ = index()
     if re.fullmatch(r"\w+", name):
         return name in words
     pattern = re.compile(r"(?<!\w)" + re.escape(name) + r"(?!\w)")
@@ -269,13 +280,16 @@ def check_names(claim):
         return
     if not claim.names:
         err(3, claim.where, f"[{claim.word}] names no evidence")
-    harnesses, theorems, _, _, _, cases = index()
+    harnesses, theorems, _, _, _, cases, tests = index()
     for name in claim.names:
         if claim.word == "PROVED":
             if name not in harnesses and name not in theorems:
                 err(3, claim.where, f"PROVED names {name}, which is neither a #[kani::proof] function in islands/src/ nor a theorem in islands/lean/")
         elif claim.word == "EXECUTED":
-            if not (exists(name) or is_word(name) or any(case.startswith(name) for case in cases)):
+            kept_file = not os.path.isabs(name) and ".." not in name.split("/") and exists(name)
+            # A case name is named whole or by its start up to the end of a part ("m1-" or "ur-sweep", not "m" or "ur-sw").
+            kept_case = any(c == name or (c.startswith(name) and not (name[-1].isalnum() and c[len(name)].isalnum())) for c in cases)
+            if not (kept_file or name in tests or kept_case):
                 err(3, claim.where, f"EXECUTED names {name}, which is not a file, a test or the start of a case name in a *-cases.tsv under src/test/resources")
         elif not is_word(name):
             err(3, claim.where, f"{claim.word} names {name}, which is not a whole word in the source, test or scripts/ci trees")
@@ -345,7 +359,7 @@ for name in docs:
 
 for name, claims in converted.items():
     copies = {c.copy_of for c in claims if c.section == "Copies"}
-    _, theorems, pinned, _, _, _ = index()
+    _, theorems, pinned, _, _, _, _ = index()
     for claim in claims:
         check_names(claim)
         if claim.word == "PROVED":
