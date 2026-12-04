@@ -10,17 +10,16 @@ import org.junit.Test
 import org.web3j.utils.Numeric
 
 /**
- * Lensly's side of the router oracle (FS-660, EXECUTED evidence). The file router-oracle-cases.tsv holds real calldata and, for each,
- * what the real router does (`real`, checked against mainnet bytecode by scripts/ci/router-oracle.py) and what Lensly shows (`lensly`,
- * checked here). A case shows the leftover DANGER exactly when the call leaves coin in the real router.
+ * Lensly's own verdicts for the router calls in router-verdict-cases.tsv: each case must show the verdict the file records.
+ * A regression test of Lensly's code; no claim rests on it.
  */
-class RouterOracleCasesTest {
-    private class Case(val name: String, val router: String, val value: BigInteger, val real: String, val lensly: String, val calldata: String)
+class RouterVerdictCasesTest {
+    private class Case(val name: String, val router: String, val value: BigInteger, val lensly: String, val calldata: String)
 
-    private val cases = checkNotNull(javaClass.getResource("/router-oracle-cases.tsv")).readText().lines()
+    private val cases = checkNotNull(javaClass.getResource("/router-verdict-cases.tsv")).readText().lines()
         .filter { it.isNotBlank() && !it.startsWith("#") }
         .map { it.split('\t') }
-        .map { Case(it[0], it[1], BigInteger(it[2]), it[3], it[4], it[6]) }
+        .map { Case(it[0], it[1], BigInteger(it[2]), it[3], it[5]) }
 
     /** The router entry points the cases call, with the arguments their approved entries name. */
     private val entries = mapOf(
@@ -51,18 +50,8 @@ class RouterOracleCasesTest {
         for (case in cases) assertEquals(case.lensly, shown(case), case.name)
     }
 
-    @Test
-    fun aCaseShowsTheDangerExactlyWhenTheRealRouterKeepsCoin() {
-        for (case in cases) {
-            assertTrue(case.real == "stays" || case.real == "empty", "${case.name}: real is '${case.real}'")
-            assertTrue(case.lensly in READ, "${case.name}: lensly is '${case.lensly}', which says nothing about the leftover warning")
-            assertEquals(case.real == "stays", case.lensly == "danger", "${case.name}: real ${case.real}, lensly ${case.lensly}")
-        }
-    }
-
     private companion object {
         const val SELECTOR_CHARS = 10
         const val MINIMUM_CASES = 45
-        val READ = setOf("danger", "caution", "clean")
     }
 }

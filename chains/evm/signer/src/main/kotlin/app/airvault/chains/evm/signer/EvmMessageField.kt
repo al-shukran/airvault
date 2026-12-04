@@ -1,5 +1,7 @@
 package app.airvault.chains.evm.signer
 
+import app.airvault.core.model.FieldPath
+
 /**
  * One value an EVM personal message signature commits to (FS-656-P2). The signer signs the bytes of this field and the review shows them, so
  * both read the same value.
@@ -16,3 +18,12 @@ sealed interface EvmMessageField {
 fun messageBytesOf(field: EvmMessageField): ByteArray = when (field) {
     is EvmMessageField.Message -> field.bytes
 }
+
+/**
+ * The path the review decodes this signed value as, which a row must name (FS-656-P1). The `when` is exhaustive, so a new kind does not compile
+ * until it has a path.
+ */
+internal val EvmMessageField.path: FieldPath
+    get() = when (this) {
+        is EvmMessageField.Message -> FieldPath("evm.message")
+    }

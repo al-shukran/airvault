@@ -54,16 +54,22 @@ sealed class ContractCall(val name: String, val signature: String) {
      * signed. Null for an address that is not 20 bytes of hex, or for a value that does not fit in 256 bits.
      */
     fun encode(): ByteArray? {
-        val (selector, arguments) = when (this) {
-            is Transfer -> TRANSFER to listOf(addressArg(to), uintArg(value))
-            is Approve -> APPROVE to listOf(addressArg(spender), uintArg(value))
-            is TransferFrom -> TRANSFER_FROM to listOf(addressArg(from), addressArg(to), uintArg(value))
-            is IncreaseAllowance -> INCREASE_ALLOWANCE to listOf(addressArg(spender), uintArg(addedValue))
-            is DecreaseAllowance -> DECREASE_ALLOWANCE to listOf(addressArg(spender), uintArg(subtractedValue))
-            is SetApprovalForAll -> SET_APPROVAL_FOR_ALL to listOf(addressArg(operator), Bool(approved))
-            is SafeTransferFrom -> SAFE_TRANSFER_FROM to listOf(addressArg(from), addressArg(to), uintArg(tokenId))
-        }
-        return Numeric.hexStringToByteArray(selector + FunctionEncoder.encodeConstructor(arguments.map { it ?: return null }))
+        val (selector, arguments) = encoding()
+        return Numeric.hexStringToByteArray(selector + FunctionEncoder.encodeConstructor(arguments.map { (_, value) -> value ?: return null }))
+    }
+
+    /** The name of each argument [encode] writes, in calldata order. The review's decoded set names each one (FS-656-P1). */
+    internal val argumentNames: List<String> get() = encoding().second.map { (name, _) -> name }
+
+    /** The selector, then each argument by name with its web3j value, which is null when the argument does not fit its type. */
+    private fun encoding(): Pair<String, List<Pair<String, Type<*>?>>> = when (this) {
+        is Transfer -> TRANSFER to listOf("to" to addressArg(to), "value" to uintArg(value))
+        is Approve -> APPROVE to listOf("spender" to addressArg(spender), "value" to uintArg(value))
+        is TransferFrom -> TRANSFER_FROM to listOf("from" to addressArg(from), "to" to addressArg(to), "value" to uintArg(value))
+        is IncreaseAllowance -> INCREASE_ALLOWANCE to listOf("spender" to addressArg(spender), "addedValue" to uintArg(addedValue))
+        is DecreaseAllowance -> DECREASE_ALLOWANCE to listOf("spender" to addressArg(spender), "subtractedValue" to uintArg(subtractedValue))
+        is SetApprovalForAll -> SET_APPROVAL_FOR_ALL to listOf("operator" to addressArg(operator), "approved" to Bool(approved))
+        is SafeTransferFrom -> SAFE_TRANSFER_FROM to listOf("from" to addressArg(from), "to" to addressArg(to), "tokenId" to uintArg(tokenId))
     }
 
     /** True when this call encodes to exactly [calldata]: the bytes it was decoded from, or the bytes a review checks it against. */
