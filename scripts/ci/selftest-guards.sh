@@ -15,7 +15,7 @@
 #   close-refresh-pr.sh          the refresh pull request is closed and the comment posted once (#1396, #1443)
 #   gradle-needed.sh             Gradle runs for a build input, a diff that fails or an empty list, and is skipped for docs and CI scripts
 #   islands-needed.sh            Kani runs for a change under islands/ other than islands/lean/ or Markdown, for a change to scripts/ci/run-step.sh, islands-needed.sh or ci.yml, a diff that fails or an empty base, and is skipped otherwise
-#   kani-gate.sh                 the harnesses cargo kani lists are the ones islands/kani-gate.txt commits, and the runner's memory peak warns above 14 GB (#2596)
+#   kani-gate.sh                 the harnesses cargo kani lists are the ones islands/kani-gate.txt commits (#2596), free memory below 2 GB warns, and a gate over its time budget fails
 #   run-step.sh require_unit_tests  every module has a *Test.kt under src/test/java or src/test/kotlin, not under resources (#1625)
 #
 # Usage: scripts/ci/selftest-guards.sh
@@ -1049,12 +1049,24 @@ kg_fixture
 printf '%s\n' "$gate_name" >>"$work/gate/islands/kani-nightly.txt"
 expect_fail "a gate harness moved into kani-nightly.txt" kg_check
 
-# --- kani-gate.sh peak: the runner-wide peak is read from the cgroup file, and a peak above 14 GB warns (#2596).
-printf '%s\n' 15000000000 >"$work/peak-high"
-printf '%s\n' 1000000000 >"$work/peak-low"
-[[ "$("$kg" peak "$work/peak-high" 2>&1)" == *'::warning::'* ]] || fail "kani-gate.sh peak did not warn above 14 GB"
-[[ "$("$kg" peak "$work/peak-low" 2>&1)" != *'::warning::'* ]] || fail "kani-gate.sh peak warned below 14 GB"
-expect_pass "no cgroup memory.peak file, as on macOS" "$kg" peak "$work/no-such-file"
+# --- kani-gate.sh watch and low: the least free memory of the runner (kB of MemAvailable), and a warning below 2 GB (#2579).
+printf '%s\n' 1500000 >"$work/free-low"
+printf '%s\n' 6000000 >"$work/free-high"
+[[ "$("$kg" low "$work/free-low" 2>&1)" == *'::warning::'* ]] || fail "kani-gate.sh low did not warn below 2 GB of free memory"
+[[ "$("$kg" low "$work/free-high" 2>&1)" != *'::warning::'* ]] || fail "kani-gate.sh low warned at 6 GB of free memory"
+expect_pass "no free-memory file, as on macOS" "$kg" low "$work/no-such-file"
+sleep 1 &
+watched=$!
+"$kg" watch "$watched" "$work/free-seen" || fail "kani-gate.sh watch failed"
+if [ -r /proc/meminfo ]; then
+    if kill -0 "$watched" 2>/dev/null; then fail "kani-gate.sh watch returned while its process still ran"; fi
+    grep -q -x -E '[0-9]+' "$work/free-seen" 2>/dev/null || fail "kani-gate.sh watch wrote no free-memory figure"
+fi
+wait "$watched"
+
+# --- kani-gate.sh budget: the gate's cargo kani call took 605 to 627 s before three harnesses moved to nightly, over the 540 s budget.
+expect_fail "a gate call of 605 s, over its 540 s budget" "$kg" budget 605 540
+expect_pass "a gate call of 380 s, within its 540 s budget" "$kg" budget 380 540
 
 # --- check-vault-entry-callers.sh: each case is a fixture tree with its own allowlist and sources (FS-655).
 callers=$root/scripts/ci/check-vault-entry-callers.sh

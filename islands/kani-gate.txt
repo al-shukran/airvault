@@ -90,7 +90,7 @@ gate registry::proofs::two_prefixes_overlap_exactly_when_some_path_covers_both
 gate router::proofs::a_part_that_may_stay_is_never_a_sure_leftover
 gate router::proofs::a_portion_takes_out_what_the_router_pays
 gate router::proofs::a_spend_up_to_shows_what_surely_stays
-gate router::proofs::a_swap_the_pool_may_fill_in_part_follows_its_rule
+nightly router::proofs::a_swap_the_pool_may_fill_in_part_follows_its_rule
 gate router::proofs::a_token_between_two_pools_never_changes_what_is_surely_held
 gate router::proofs::add_to_sum_is_exact
 gate router::proofs::amount_arithmetic_is_exact
@@ -106,12 +106,12 @@ gate router::proofs::keep_follows_its_rule
 gate router::proofs::leftover_is_exactly_a_surely_held_entry
 gate router::proofs::no_op_leaves_a_known_amount_of_zero
 gate router::proofs::op_at_reads_one_index_of_each_array
-gate router::proofs::overflow_and_malformed_fail_closed
+nightly router::proofs::overflow_and_malformed_fail_closed
 gate router::proofs::replay_of_no_ops_holds_nothing
 gate router::proofs::replay_step_applies_or_refuses
 gate router::proofs::replay_steps_through_every_op_in_order
 gate router::proofs::report_flat_passes_an_empty_list
-gate router::proofs::report_flat_passes_every_op_in_order
+nightly router::proofs::report_flat_passes_every_op_in_order
 gate router::proofs::report_flat_refuses_every_malformed_shape
 gate router::proofs::report_of_sets_each_bit_by_its_rule
 gate router::proofs::report_sets_leftover_exactly_for_a_surely_held_entry

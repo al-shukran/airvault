@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The checks of the Kani gate (scripts/ci/run-step.sh kani), in two commands.
+# The checks of the Kani gate (scripts/ci/run-step.sh kani), in four commands.
 #
 #   kani-gate.sh check <islands-dir> <listed-file>
 #       <listed-file> holds the harness names that cargo kani lists for the islands, one per line. They must be exactly the names
@@ -8,16 +8,23 @@
 #       must be exactly the ones the committed file gives the classes nightly and heavy, so moving a harness between classes is a
 #       visible edit of that file (#2596). Prints "error:" lines and exits 1 otherwise.
 #
-#   kani-gate.sh peak [memory.peak-file]
-#       Prints the peak memory of the whole runner from the cgroup v2 file, which counts every process of the job. GNU time reports only
-#       the largest single process, and the gate runs two CBMC processes at once (#2579). Warns above 14 GB. Without the file (macOS)
-#       it prints nothing and exits 0.
+#   kani-gate.sh watch <pid> <low-file>
+#       While the process <pid> lives, reads MemAvailable from /proc/meminfo every 2 s and keeps the least value (kB) in <low-file>.
+#       MemAvailable counts every process of the runner. GNU time reports only the largest single process, and the gate runs several
+#       CBMC processes at once (#2579). Without /proc/meminfo (macOS) it writes nothing and exits 0.
 #
-# Usage: scripts/ci/kani-gate.sh check <islands-dir> <listed-file>   or   scripts/ci/kani-gate.sh peak [memory.peak-file]
+#   kani-gate.sh low <low-file>
+#       Prints the least free memory that watch saw, and warns below 2 GB. With an empty or missing file it prints nothing and exits 0.
+#
+#   kani-gate.sh budget <seconds> <limit>
+#       Prints "error:" and exits 1 when the gate's cargo kani call took more than <limit> seconds: the Kani step of pr-ok must end
+#       within 10 minutes, so a gate that grew past its budget fails until its slowest harnesses move to kani-nightly.txt.
+#
+# Usage: scripts/ci/kani-gate.sh check <islands-dir> <listed-file> | watch <pid> <low-file> | low <low-file> | budget <seconds> <limit>
 set -euo pipefail
 
 usage() {
-    echo "usage: kani-gate.sh check <islands-dir> <listed-file> | peak [memory.peak-file]" >&2
+    echo "usage: kani-gate.sh check <islands-dir> <listed-file> | watch <pid> <low-file> | low <low-file> | budget <seconds> <limit>" >&2
     exit 2
 }
 
@@ -53,15 +60,35 @@ check() {
     return "$failed"
 }
 
-peak() {
-    local file=$1 bytes
-    if [ ! -r "$file" ]; then
-        return 0
+watch() {
+    local pid=$1 file=$2 low="" now
+    [ -r /proc/meminfo ] || return 0
+    while kill -0 "$pid" 2>/dev/null; do
+        now=$(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo)
+        if [ -z "$low" ] || [ "$now" -lt "$low" ]; then
+            low=$now
+            echo "$low" >"$file"
+        fi
+        sleep 2
+    done
+}
+
+low() {
+    local file=$1 kb
+    [ -s "$file" ] || return 0
+    kb=$(cat "$file")
+    echo "kani-gate: least free memory of the runner during the gate, every process counted (MemAvailable): $((kb / 1000)) MB" >&2
+    if [ "$kb" -lt 2000000 ]; then
+        echo "::warning::kani-gate: the runner had less than 2 GB of memory free during the gate; lower KANI_GATE_JOBS or move a harness to kani-nightly.txt (#2579)" >&2
     fi
-    bytes=$(cat "$file")
-    echo "kani-gate: runner peak memory, all processes of this job (cgroup memory.peak): $((bytes / 1000000)) MB" >&2
-    if [ "$bytes" -gt 14000000000 ]; then
-        echo "::warning::kani-gate: the runner peaked above 14 GB of its 16 GB; lower KANI_GATE_JOBS or move a harness to kani-heavy.txt (#2579)" >&2
+}
+
+budget() {
+    local seconds=$1 limit=$2
+    echo "kani-gate: the gate's cargo kani call took $seconds s (budget $limit s)" >&2
+    if [ "$seconds" -gt "$limit" ]; then
+        echo "kani-gate: error: the Kani gate took $seconds s, over its budget of $limit s: move its slowest harnesses (Verification Time, above) to islands/kani-nightly.txt and islands/kani-gate.txt" >&2
+        return 1
     fi
 }
 
@@ -70,9 +97,17 @@ case "${1:-}" in
         [ "$#" -eq 3 ] || usage
         check "$2" "$3"
         ;;
-    peak)
-        [ "$#" -le 2 ] || usage
-        peak "${2:-/sys/fs/cgroup/memory.peak}"
+    watch)
+        [ "$#" -eq 3 ] || usage
+        watch "$2" "$3"
+        ;;
+    low)
+        [ "$#" -eq 2 ] || usage
+        low "$2"
+        ;;
+    budget)
+        [ "$#" -eq 3 ] || usage
+        budget "$2" "$3"
         ;;
     *) usage ;;
 esac
