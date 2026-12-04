@@ -6,7 +6,7 @@
 
 - P1 Every supported contract call produces exactly one review step. — FULL as restated: one step per action of a call [accepted 2026-12-01]
 - P2 No amount, token, or recipient is left out of the steps. — PART: a value may be left unshown with a stated reason (an Exemption row or a listed Default). [accepted 2026-12-05]
-- P3 No amount is counted twice. — PART: restated as "Lensly's router ledger shows the call as clean only when its own log holds nothing for the router at the end; each op Lensly appends reaches the verdict once and in order; a step Lensly cannot read gives the must-tick DANGER". Lensly makes no claim that its log matches what a router does. The command-to-op table is Lensly's design, not a proved fact. The user decides at the warning. [accepted 2026-12-05]
+- P3 No amount is counted twice. — NOT: Lensly no longer counts amounts in a router. Every call to a listed contract shows the one must-tick DANGER, and the user decides there. Lensly keeps only a list of the token names a call's steps may leave in a router: more than 8 at once shows the call as 'cannot read'. [accepted 2026-12-05]
 - P4 An unsupported call is shown as unsupported rather than silently skipped. — FULL
 
 ### Our Code
@@ -32,25 +32,22 @@
 - P2.11 The step check sets `NOT_DESCRIBED`, `NO_LINES` and `UNKNOWN_ID` for their own causes only. [PROVED: the_other_reason_bits_are_set_for_their_own_causes]
 - P2.12 A Bulker action Lensly cannot read has its own check, named for it, and the review is not approved until that check is ticked. [PROVED: every_action_lensly_cannot_read_has_its_check, every_unread_action_is_named_for_its_check, no_approval_without_the_check_of_every_unread_action]
 - P2.13 Two commands, calls or actions with the same effect in Lensly's describers show lines that differ in words. [TESTED: eachOfTwoCommandsThatCanDoTheSameThingTellsItsLineApart, eachOfTwoCallsThatCanDoTheSameThingTellsItsLineApart, eachOfTwoActionsThatCanDoTheSameThingTellsItsLineApart] [accepted 2026-12-05]
-- P3.1 The leftover verdict is router::report over the op log; the JNI export passes its arrays unchanged. [PROVED: router_report_export_passes_its_arguments_unchanged]
-- P3.1b Kotlin reads that answer only through Islands.routerLogReport and RouterReport.of. [COMPILED: routerLogReport, RouterReport]
-- P3.2 report shows clean only when the ledger holds no entry. [PROVED: report_of_sets_each_bit_by_its_rule, leftover_is_exactly_a_surely_held_entry]
-- P3.3 An op changes an entry only by its rule in change; only TAKE_ALL, SPEND, PAY_PORTION, SPEND_UP_TO and TAKE_UP_TO_ALL reduce one. [PROVED: apply_keeps_every_token_balanced, keep_follows_its_rule, spend_takes_at_most_what_is_held, a_spend_up_to_shows_what_surely_stays, a_part_that_may_stay_is_never_a_sure_leftover, a_portion_takes_out_what_the_router_pays]
-- P3.4 A malformed log or an overflow reports a leftover and never clean. [PROVED: overflow_and_malformed_fail_closed]
-- P3.5 Each ledger helper appends exactly one op of its kind, and every appended op reaches the island in order. [PROVED: report_passes_every_op, append_inv, spendFromRouter_appends_one_spend, keepInRouterAmount_appends_one_keep, keepInRouterUnknown_appends_one_keep_unknown, emptyRouterOf_appends_one_take_all, spendUnknownFromRouter_appends_one_spend_unknown, wrapEthInstead_appends_one_wrap_eth]
-- P3.6 A command that is not read leaves the log and the v4 debts as before it. [PROVED: unread_command_leaves_the_log, every_unread_program_leaves_the_log, v4Debt_is_its_own_commands]
-- P3.7 The coin sent with a call is kept once. [PROVED: the_sent_coin_is_kept_once, nothing_is_kept_when_nothing_is_sent]
+- P3.6 A command that is not read leaves the held set and its overflow flag as before it. [PROVED: unread_command_leaves_the_held_set, unread_described_command_leaves_the_held_set]
+- P3.7 The native coin sent with a call is added to the held set at most once, and only when value is sent. [PROVED: the_sent_coin_is_kept_once, nothing_is_kept_when_nothing_is_sent]
 - P3.9 A transaction with a call or batch the signed list approves, read or not, shows the one must-tick listed-contract DANGER. [TESTED: aSwapRouterMulticallOfNoCallsThatSendsEthShowsTheListedContractWarning, aRouterCallLenslyCannotReadShowsTheListedContractWarning, everyOtherWayToReachAListedContractShowsTheOneWarningOnce] [OPEN]
 - P3.10 A call to a listed contract whose calldata is not its canonical encoding is refused with its raw data, and nothing is signed. [ARGUED] [OPEN]
-- P3.11 Only the companion of `ShownSteps` (`of` and `UNREADABLE`) makes a `ShownSteps`, which carries a call's steps and router report to the review. [COMPILED: ShownSteps]
+- P3.11 Only the companion of `ShownSteps` (`of` and `UNREADABLE`) makes a `ShownSteps`, which carries a call's steps to the review. [COMPILED: ShownSteps]
+- P3.12 A router call whose steps may leave more than 8 different tokens in the router at once, or that sends a value wider than 256 bits, is shown as 'cannot read'. [TESTED: RouterDescribeTest] [OPEN]
+- P3.13 A Multicall3 batch whose call values do not sum exactly to the value sent is refused. [PROVED: sums_to_is_exact, add_to_sum_is_exact, router_sums_to_export_passes_its_arguments_unchanged]
+- P3.13b A batch whose calls name their values is made only by `FundedBatch.of`, which asks the island for that sum. [COMPILED: FundedBatch]
 - P4.1 When no describer produced the steps, the step check never answers 0. [PROVED: steps_that_no_describer_produced_are_never_ok]
-- P4.2 Kotlin reads the island's answers as the sealed `StepsVerdict` and `RouterReport`, and the review holds a call's steps only as a `ShownSteps`. [COMPILED: StepsVerdict, RouterReport, ShownSteps]
-- P4.3 `ShownSteps.of` shows a describer's steps only when they exist, the step answer is 0 and the router report is read; every other case is the unreadable line. [PROVED: shown_iff_zero, shown_iff, unreadable_when_the_answer_is_not_zero, unreadable_when_the_island_refuses_the_router_log, unreadable_when_a_router_bit_is_unknown, refused_when_the_island_refuses, refused_when_a_bit_is_unknown, read_reads_the_island_bits]
+- P4.2 Kotlin reads the island's answer as the sealed `StepsVerdict`, and the review holds a call's steps only as a `ShownSteps`. [COMPILED: StepsVerdict, ShownSteps]
+- P4.3 `ShownSteps.of` shows a describer's steps only when they exist, the step answer is 0 and the held set did not overflow; every other case is the unreadable line. [PROVED: shown_iff_zero, shown_iff, unreadable_when_the_answer_is_not_zero, unreadable_when_the_held_set_overflows]
 
 ### Copies
 
-- C1 (P2, P3) `islands/lean/LedgerFeed.lean` is a copy of `StepLedger.verdict`, the `StepValue` registrations and `RouterLog.report` with its one-op helpers. [GUARDED: pinCheck] [accepted 2026-12-05]
-- C2 (P3) `islands/lean/UnreadRollback.lean` is a copy of `RouterLog`, `StepCall.nested`, `StepLedger.nested`, `v4Debt` and the command read in `stepOf`. [GUARDED: pinCheck] [accepted 2026-12-05]
+- C1 (P2, P3) `islands/lean/LedgerFeed.lean` is a copy of `StepLedger.verdict` and the `StepValue` registrations. [GUARDED: pinCheck] [OPEN]
+- C2 (P3) `islands/lean/UnreadRollback.lean` is a copy of `RouterHeld`, `StepCall.nested`, `StepLedger.nested` and the command read in `stepOf`. [GUARDED: pinCheck] [OPEN]
 - C3 (P1, P3) `islands/lean/SwapRouterSteps.lean` is a copy of the multicall batch of `SwapRouterSteps.kt` and of `StepCall.keepSent`. [GUARDED: pinCheck] [accepted 2026-12-05]
 - C4 (P1) `islands/lean/UniversalRouterSteps.lean` is a copy of the command, Permit2 batch and allow-revert code of `UniversalRouterSteps.kt` and `Step.kt`. [GUARDED: pinCheck] [accepted 2026-12-05]
 - C5 (P1) `islands/lean/V4SwapSteps.lean` is a copy of the action pairing and unread rule of `V4SwapSteps.kt`. [GUARDED: pinCheck] [accepted 2026-12-05]
@@ -64,7 +61,7 @@
 - C13 (P2) `islands/lean/DateText.lean` is a copy of `Display.Date` and `Display.CowOrder`. [GUARDED: pinCheck] [accepted 2026-12-05]
 - C14 (P2) `islands/lean/BulkerText.lean` is a copy of the market symbol and action label displays of `Display.kt`, `ProtocolSteps.kt` and `BulkerSteps.kt`. [GUARDED: pinCheck] [accepted 2026-12-05]
 - C15 (P2) `islands/lean/ChoiceText.lean` is a copy of `Display.Choice`, every `Display.Choice` site and `Display.Empty`. [GUARDED: pinCheck] [accepted 2026-12-05]
-- C16 (P4) `islands/lean/IslandAnswers.lean` is a copy of `StepsVerdict.of`, `RouterReport.of` and `ShownSteps.of`. [GUARDED: pinCheck] [accepted 2026-12-05]
+- C16 (P4) `islands/lean/IslandAnswers.lean` is a copy of `StepsVerdict.of` and `ShownSteps.of`. [GUARDED: pinCheck] [OPEN]
 
 ### Outside Facts
 
@@ -75,10 +72,9 @@
 Notes explain. They are not claims, and nothing below is evidence.
 
 - Out of scope: how a router, pool, hook, lending market, token contract or chain acts on a call; whether Lensly's command-to-op table (`StepCall.apply` over `RouterEffect`) matches a router; the wording and placement of steps and warnings; Lumio code.
-- Island signatures: `steps::check(decoded, consumed, exempt, line_count, warning_count, described) -> u32` in `islands/src/steps.rs`, with the reason bits `NOT_DESCRIBED` 1, `NO_LINES` 2, `UNREAD` 4 and `UNKNOWN_ID` 8; `router::report` and `router::sums_to` in `islands/src/router.rs`; the exports `stepsCheck`, `routerReport` and `routerSumsTo` in `islands/src/jni.rs`.
+- Island signatures: `steps::check(decoded, consumed, exempt, line_count, warning_count, described) -> u32` in `islands/src/steps.rs`, with the reason bits `NOT_DESCRIBED` 1, `NO_LINES` 2, `UNREAD` 4 and `UNKNOWN_ID` 8; `batch_sum::sums_to` in `islands/src/batch_sum.rs`; the exports `stepsCheck` and `routerSumsTo` in `islands/src/jni.rs`.
 - Every `Exemption` states its reason in the code and adds a caution row; every `Default` is listed in `StepLedger.kt`, and `LineShown.lean` fails when the model and the Kotlin list differ.
 - P1.4 is what the batch proofs of P1.2 take as given about the decoder and the Kotlin standard library.
 - P3.10 is the refusal of `CallDecode.Refused` in `EvmReview.whitelisted`. An argument of one router command that is not canonical is another case: only that command is shown as raw input.
-- The router ledger has more harnesses in `islands/src/router.rs` (per-op writes, the accounting induction, the batch sum `sums_to`, the flat parsers) and the batch-sum gate `FundedBatch`; no line above names them.
 - Bite checks are recorded in the merged PRs of #660 (among them #2535, #2537, #2546, #2558, #2564, #2565 and #2572) and in the pin checks of each Lean file.
 - Earlier prose (Purpose, State, Preconditions, Postconditions, Invariants, Verification Method, Traceability, Assumptions, Trusted Base, Out of Scope and Status) is deleted; git history keeps it.

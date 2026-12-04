@@ -537,12 +537,11 @@ class V4SwapStepsTest {
     }
 
     /**
-     * #2558: a V4_SWAP command that is not read leaves no router op, wherever its first unread action stands. The readable SETTLE before a
-     * dynamic-fee swap, which the router runs and Lensly does not read, must not pay the router's 100 USDC in the report: the call reads as
-     * the transfer alone, which leaves the USDC in the router.
+     * #2558: a V4_SWAP command that is not read is shown as its raw input, wherever its first unread action stands: here a readable SETTLE
+     * comes before a dynamic-fee swap, which the router runs and Lensly does not read.
      */
     @Test
-    fun anUnreadV4SwapLeavesNoRouterOpOfTheActionsReadBeforeIt() {
+    fun anUnreadV4SwapIsItsRawInputWhateverWasReadBeforeIt() {
         val hundred = BigInteger.valueOf(100_000_000)
         // PERMIT2_TRANSFER_FROM: 100 USDC from the signer to the router.
         val transfer = abiAddressWord(USDC) + abiAddressWord(ADDRESS_THIS) + abiWord(hundred)

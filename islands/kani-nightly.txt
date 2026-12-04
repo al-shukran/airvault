@@ -3,10 +3,7 @@
 # One harness per
 # line, by the name `cargo kani list` prints in its Harness column. Blank lines and lines that start with # are ignored.
 # A line "# time <harness> <seconds>" records a time for kani-gate.sh extra (#2615, #2616): a change to islands/src/<module>.rs also runs
-# that module's harnesses with a time of at most 240 s in the pull request gate. The router times are the runner's, as the lines below them say.
-# time router::proofs::overflow_and_malformed_fail_closed 143
-# time router::proofs::report_flat_passes_every_op_in_order 70
-# time router::proofs::a_swap_the_pool_may_fill_in_part_follows_its_rule 60
+# that module's harnesses with a time of at most 240 s in the pull request gate.
 # FS-657: the registry proof that check_manifest never panics on any six words took 779 s locally. The other registry proofs stay in the gate.
 registry::proofs::check_manifest_never_panics_on_any_words
 # FS-659: the step proofs of check's walk that stay nightly. Times measured locally with two to four proofs at once on a loaded host.
@@ -17,60 +14,20 @@ cbor::proofs::step_keeps_the_invariant_and_advances
 cbor::proofs::step_reads_one_shortest_head
 # 408 s
 cbor::proofs::step_refuses_only_for_the_named_condition
-# FS-660 router ledger, the induction's frame and link lemmas (islands/src/router.rs). Each was PROVED over 4 minutes on the laptop
-# (2026-12-01), so it runs nightly. With the nine op kinds and the flagged spend of #2434 (2026-12-02, three runs in parallel, load 7-12):
-# apply_changes_only_the_slot_of_its_token 153 s; apply_wrap_changes_only_the_slots_of_its_two_tokens 102 s;
-# apply_writes_the_rule_result_into_its_slot 326 s; apply_wrap_writes_the_rule_result_into_its_slots 102 s.
-# With PAY_PORTION, the tenth op kind (#2459, portion_of stubbed, 2026-12-02, two runs in parallel, load 6-8):
-# apply_changes_only_the_slot_of_its_token 169 s; apply_writes_the_rule_result_into_its_slot 525 s.
-router::proofs::apply_changes_only_the_slot_of_its_token
-router::proofs::apply_wrap_changes_only_the_slots_of_its_two_tokens
-router::proofs::apply_writes_the_rule_result_into_its_slot
-router::proofs::apply_wrap_writes_the_rule_result_into_its_slots
-# FS-660 router ledger, the induction step of the accounting (INV-C): SUCCESSFUL in 456 s on the laptop (2026-12-02, ten op kinds with PAY_PORTION stubbed, #2459, load 6-9), so nightly.
-router::proofs::apply_keeps_every_token_balanced
-# FS-660 router ledger, the frame by token (#2545): apply_keeps_what_every_other_token_holds SUCCESSFUL in 220 s alone on the laptop
-# (2026-12-03, load 4-5; 280 s with two runs at load 10-28, and its two halves by op kind 409 s each on an x86_64 box), so nightly.
-router::proofs::apply_keeps_what_every_other_token_holds
 # FS-661: the Bitcoin path-request proof, about 4 min on a loaded laptop. The EVM one stays in the PR gate.
 transport::proofs::path_request_is_the_request_rule_of_its_facts
 # FS-656 I15: the Solana off-chain first-signer rule over up to three signer keys. 185 s locally. The malformed-input proof stays in the PR gate.
 solana_offchain::proofs::a_well_formed_list_follows_the_first_signer_rule
-# FS-660 router ledger, the flat parsers: amount_at_reads_32_big_endian_bytes SUCCESSFUL in 107 s on the laptop (2026-12-01, load 6), so nightly.
-router::proofs::amount_at_reads_32_big_endian_bytes
+# FS-660 batch sum, the flat parser: amount_at_reads_32_big_endian_bytes SUCCESSFUL in 107 s on the laptop (2026-12-01, load 6), so nightly.
+batch_sum::proofs::amount_at_reads_32_big_endian_bytes
 # #2579: the Solana and Algorand key request proof (transport) peaks above 6 GB. Alone on the laptop 5.8 and 6.2 GiB (124 s and 115 s);
 # on claudeserver02 (7 GiB) cbmc was OOM-killed at 7.4 GiB after 365 s, so its true peak is higher. Nightly only, one at a time.
 transport::proofs::key_request_is_the_request_rule_of_its_facts
-# The 10-minute gate: the three gate harnesses that took about 60 s or longer on the GitHub runner, two at a time (pr-ok runs
-# 47358065406, 47362652337 and 47363890339, 2026-12-04). Together they were a quarter of the gate's 1100 s of proof time.
-# 137 to 143 s, peak 3.8 GB (309 s and 3.7 GB on the 8 GB x86_64 test box)
-router::proofs::overflow_and_malformed_fail_closed
-# 62 to 70 s (503 s and 2.1 GB on the test box)
-router::proofs::report_flat_passes_every_op_in_order
-# 56 to 60 s (326 s and 2.0 GB on the test box)
-router::proofs::a_swap_the_pool_may_fill_in_part_follows_its_rule
-
 # Moved from the gate to nightly (#2626): the gate call took 458 s on the PR run and 562 s on master (run 47409409655), over its
 # 540 s budget. Each time is the runner time of its harness. A change to islands/src/<module>.rs still runs those of at most 240 s in the gate.
-# time router::proofs::sums_to_flat_passes_every_amount_in_order 92
-# time router::proofs::report_flat_refuses_every_malformed_shape 84
-# time router::proofs::report_of_sets_each_bit_by_its_rule 82
-# time router::proofs::sums_to_flat_refuses_every_malformed_shape 70
-# time jni::proofs::router_report_export_passes_its_arguments_unchanged 62
-# time router::proofs::replay_steps_through_every_op_in_order 61
-# time router::proofs::a_portion_takes_out_what_the_router_pays 59
-# time router::proofs::report_sets_leftover_exactly_for_a_surely_held_entry 54
-# time jni::proofs::router_report_export_refuses_a_null_or_unreadable_array 44
-# time router::proofs::sums_to_is_exact 41
-# time router::proofs::apply_keeps_the_tokens_distinct 41
-router::proofs::sums_to_flat_passes_every_amount_in_order
-router::proofs::report_flat_refuses_every_malformed_shape
-router::proofs::report_of_sets_each_bit_by_its_rule
-router::proofs::sums_to_flat_refuses_every_malformed_shape
-jni::proofs::router_report_export_passes_its_arguments_unchanged
-router::proofs::replay_steps_through_every_op_in_order
-router::proofs::a_portion_takes_out_what_the_router_pays
-router::proofs::report_sets_leftover_exactly_for_a_surely_held_entry
-jni::proofs::router_report_export_refuses_a_null_or_unreadable_array
-router::proofs::sums_to_is_exact
-router::proofs::apply_keeps_the_tokens_distinct
+# time batch_sum::proofs::sums_to_flat_passes_every_amount_in_order 92
+# time batch_sum::proofs::sums_to_flat_refuses_every_malformed_shape 70
+# time batch_sum::proofs::sums_to_is_exact 41
+batch_sum::proofs::sums_to_flat_passes_every_amount_in_order
+batch_sum::proofs::sums_to_flat_refuses_every_malformed_shape
+batch_sum::proofs::sums_to_is_exact

@@ -1,60 +1,29 @@
 /-!
-# FS-660: the Kotlin mapping of the step and router answers
+# FS-660: the Kotlin mapping of the step answer
 
-The step check and the router ledger answer Kotlin with a 32-bit number through JNI (`islands/src/jni.rs`, whose Kani proofs show the
-exports return the island's answer with the same bits). Kotlin reads each answer only through one function of `Islands.kt`
-(`core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt`): `StepsVerdict.of` and `RouterReport.of`. The JNI methods are
-private to `Islands`, so no other Kotlin code sees the number (COMPILED). This file proves that the two functions read the island's
-answers by the island's own constants:
+The step check answers Kotlin with a 32-bit number through JNI (`islands/src/jni.rs`, whose Kani proofs show the export returns the
+island's answer with the same bits). Kotlin reads the answer only through `StepsVerdict.of` of `Islands.kt`
+(`core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt`). The JNI method is private to `Islands`, so no other Kotlin code
+sees the number (COMPILED). This file proves:
 
-- `refused_when_the_island_refuses`: an answer with OVERFLOW or MALFORMED, as `islands/src/router.rs` defines them, is `Refused`, and
-  so is an answer with any bit the island's PRESENT, KNOWN_AT_LEAST, LEFTOVER and MAY_STAY do not name (`refused_when_a_bit_is_unknown`).
-- `read_reads_the_island_bits`: a `Read` report holds exactly the island's PRESENT, KNOWN_AT_LEAST, LEFTOVER and MAY_STAY bits.
 - `shown_iff_zero`: the steps are `Shown` exactly when the island answers 0, which `steps::check` answers exactly when every condition
   of FS-660 POST-1 to POST-4 holds (Kani, `zero_exactly_when_every_condition_holds`).
-- `shown_iff`: `ShownSteps.of` shows a call as described exactly when a describer produced its steps, the step verdict is `Shown` and the
-  router report is `Read`; `unreadable_when_the_answer_is_not_zero`, `unreadable_when_the_island_refuses_the_router_log` and
-  `unreadable_when_a_router_bit_is_unknown` give the unreadable line for every other answer.
+- `shown_iff`: `ShownSteps.of` shows a call as described exactly when a describer produced its steps, the step verdict is `Shown` and
+  the held set did not overflow (`StepCall.routerOverflows`); `unreadable_when_the_answer_is_not_zero` and
+  `unreadable_when_the_held_set_overflows` give the unreadable line for every other case.
 
-A Kotlin `Int` has the bits of the `u32` the island answers (`as i32` keeps them), so the transcription uses `UInt32`: Kotlin's `and`,
-`or` and `inv()` are `&&&`, `|||` and `~~~` on the same bits, and `!= 0` and `== 0` compare the same bits with zero. The last command
-of this file checks, with the shared `pinCheck` (#2328), that the Rust and Kotlin files still hold each transcribed piece exactly once
-outside comments. The pins also cover the two functions that call the `of` functions (`stepsVerdict` and `routerLogReport`), the six
-`RouterReport` constants, the whole of `ShownSteps.of`, the `UNREADABLE` value and the private constructor of `ShownSteps`, so a change
-to any of them fails the check.
+A Kotlin `Int` has the bits of the `u32` the island answers (`as i32` keeps them), so the transcription uses `UInt32`, and `== 0`
+compares the same bits with zero. The last command of this file checks, with the shared `pinCheck` (#2328), that the Kotlin files still
+hold each transcribed piece exactly once outside comments. The pins also cover the function that calls `StepsVerdict.of`
+(`stepsVerdict`), `StepCall.routerOverflows`, the whole of `ShownSteps.of`, the `UNREADABLE` value and the private constructor of
+`ShownSteps`, so a change to any of them fails the check.
 
 Check, from `islands/`: `lean lean/IslandAnswers.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release); no Mathlib.
 -/
 
 set_option warningAsError true
 
-/-! ## The island's constants, as `islands/src/router.rs` defines them -/
-
-def rustPRESENT : UInt32 := 1
-def rustKNOWN_AT_LEAST : UInt32 := 2
-def rustLEFTOVER : UInt32 := 4
-def rustOVERFLOW : UInt32 := 8
-def rustMALFORMED : UInt32 := 16
-def rustMAY_STAY : UInt32 := 32
-
-/-! ## The Kotlin mapping, as `Islands.kt` writes it -/
-
-def PRESENT : UInt32 := 1
-def KNOWN_AT_LEAST : UInt32 := 2
-def LEFTOVER : UInt32 := 4
-def MAY_STAY : UInt32 := 32
-
-/-- `RouterReport` of `Islands.kt`. -/
-inductive RouterReport where
-  | refused (bits : UInt32)
-  | read (present knownAtLeast leftover mayStay : Bool)
-
-/-- `RouterReport.of`. -/
-def routerReportOf (bits : UInt32) : RouterReport :=
-  if (bits &&& ~~~(PRESENT ||| KNOWN_AT_LEAST ||| LEFTOVER ||| MAY_STAY)) != 0 then
-    .refused bits
-  else
-    .read ((bits &&& PRESENT) != 0) ((bits &&& KNOWN_AT_LEAST) != 0) ((bits &&& LEFTOVER) != 0) ((bits &&& MAY_STAY) != 0)
+/-! ## The Kotlin mapping, as `Islands.kt` and `CallSteps.kt` write it -/
 
 /-- `StepsVerdict` of `Islands.kt`. -/
 inductive StepsVerdict where
@@ -69,118 +38,46 @@ inductive ShownSteps where
   | shown
   | unreadable
 
-/-- `ShownSteps.of`: a call is shown as described only when a describer produced its steps (`hasSteps`), the step verdict is `Shown`
-and the router report is `Read`; every other case is the unreadable line. -/
-def shownStepsOf (hasSteps : Bool) (verdict : StepsVerdict) (report : RouterReport) : ShownSteps :=
-  match report with
-  | .refused _ => .unreadable
-  | .read .. =>
+/-- `ShownSteps.of`: a call is shown as described only when the held set did not overflow (`overflows`, `call.routerOverflows()`), the
+step verdict is `Shown` and a describer produced its steps (`hasSteps`); every other case is the unreadable line. -/
+def shownStepsOf (hasSteps : Bool) (verdict : StepsVerdict) (overflows : Bool) : ShownSteps :=
+  if overflows then .unreadable else
     match verdict with
     | .refused _ => .unreadable
     | .shown => if hasSteps then .shown else .unreadable
 
 /-! ## The proofs -/
 
-/-- An answer whose bits outside the island's PRESENT, KNOWN_AT_LEAST, LEFTOVER and MAY_STAY are not all zero is refused. -/
-theorem refused_when_a_bit_is_unknown (bits : UInt32)
-    (h : (bits &&& ~~~(rustPRESENT ||| rustKNOWN_AT_LEAST ||| rustLEFTOVER ||| rustMAY_STAY)) ≠ 0) :
-    routerReportOf bits = .refused bits := by
-  unfold routerReportOf
-  have h' : (bits &&& ~~~(PRESENT ||| KNOWN_AT_LEAST ||| LEFTOVER ||| MAY_STAY)) ≠ 0 := h
-  simp [h']
-
-/-- An answer with the island's OVERFLOW or MALFORMED bit is refused. -/
-theorem refused_when_the_island_refuses (bits : UInt32) (h : (bits &&& (rustOVERFLOW ||| rustMALFORMED)) ≠ 0) :
-    routerReportOf bits = .refused bits := by
-  apply refused_when_a_bit_is_unknown
-  intro hz
-  have outside : (~~~(rustPRESENT ||| rustKNOWN_AT_LEAST ||| rustLEFTOVER ||| rustMAY_STAY) &&& (rustOVERFLOW ||| rustMALFORMED))
-      = rustOVERFLOW ||| rustMALFORMED := by decide
-  apply h
-  rw [← outside, ← UInt32.and_assoc, hz]
-  decide
-
-/-- A report Kotlin reads holds exactly the island's PRESENT, KNOWN_AT_LEAST, LEFTOVER and MAY_STAY bits. -/
-theorem read_reads_the_island_bits (bits : UInt32) (present knownAtLeast leftover mayStay : Bool)
-    (h : routerReportOf bits = .read present knownAtLeast leftover mayStay) :
-    present = ((bits &&& rustPRESENT) != 0) ∧ knownAtLeast = ((bits &&& rustKNOWN_AT_LEAST) != 0) ∧
-      leftover = ((bits &&& rustLEFTOVER) != 0) ∧ mayStay = ((bits &&& rustMAY_STAY) != 0) := by
-  unfold routerReportOf at h
-  split at h
-  · cases h
-  · cases h
-    exact ⟨rfl, rfl, rfl, rfl⟩
-
 /-- The steps are shown exactly when the island answers 0. -/
 theorem shown_iff_zero (answer : UInt32) : stepsVerdictOf answer = .shown ↔ answer = 0 := by
   unfold stepsVerdictOf
   by_cases h : answer = 0 <;> simp [h]
 
-/-- `ShownSteps.of` shows the call as described exactly when a describer produced its steps, the step verdict is `Shown` and the router
-report is `Read`. -/
-theorem shown_iff (hasSteps : Bool) (verdict : StepsVerdict) (report : RouterReport) :
-    shownStepsOf hasSteps verdict report = .shown ↔
-      hasSteps = true ∧ verdict = .shown ∧
-        ∃ present knownAtLeast leftover mayStay : Bool, report = .read present knownAtLeast leftover mayStay := by
-  cases report <;> cases verdict <;> cases hasSteps <;> simp [shownStepsOf]
+/-- `ShownSteps.of` shows the call as described exactly when a describer produced its steps, the step verdict is `Shown` and the held
+set did not overflow. -/
+theorem shown_iff (hasSteps : Bool) (verdict : StepsVerdict) (overflows : Bool) :
+    shownStepsOf hasSteps verdict overflows = .shown ↔ hasSteps = true ∧ verdict = .shown ∧ overflows = false := by
+  cases overflows <;> cases verdict <;> cases hasSteps <;> simp [shownStepsOf]
 
-/-- An island step answer other than 0 is refused, so the call is the unreadable line whatever the router report and the steps. -/
-theorem unreadable_when_the_answer_is_not_zero (hasSteps : Bool) (report : RouterReport) (answer : UInt32) (h : answer ≠ 0) :
-    shownStepsOf hasSteps (stepsVerdictOf answer) report = .unreadable := by
+/-- An island step answer other than 0 is refused, so the call is the unreadable line whatever the held set and the steps. -/
+theorem unreadable_when_the_answer_is_not_zero (hasSteps overflows : Bool) (answer : UInt32) (h : answer ≠ 0) :
+    shownStepsOf hasSteps (stepsVerdictOf answer) overflows = .unreadable := by
   have refused : stepsVerdictOf answer = .refused answer := by
     unfold stepsVerdictOf
     simp [h]
   rw [refused]
-  cases report <;> rfl
+  cases overflows <;> rfl
 
-/-- A router log the island refuses (its OVERFLOW or MALFORMED bit) is the unreadable line, whatever the step verdict and the steps. -/
-theorem unreadable_when_the_island_refuses_the_router_log (hasSteps : Bool) (verdict : StepsVerdict) (bits : UInt32)
-    (h : (bits &&& (rustOVERFLOW ||| rustMALFORMED)) ≠ 0) :
-    shownStepsOf hasSteps verdict (routerReportOf bits) = .unreadable := by
-  rw [refused_when_the_island_refuses bits h]
-  rfl
-
-/-- A router log with a bit the island's PRESENT, KNOWN_AT_LEAST, LEFTOVER and MAY_STAY do not name is the unreadable line. -/
-theorem unreadable_when_a_router_bit_is_unknown (hasSteps : Bool) (verdict : StepsVerdict) (bits : UInt32)
-    (h : (bits &&& ~~~(rustPRESENT ||| rustKNOWN_AT_LEAST ||| rustLEFTOVER ||| rustMAY_STAY)) ≠ 0) :
-    shownStepsOf hasSteps verdict (routerReportOf bits) = .unreadable := by
-  rw [refused_when_a_bit_is_unknown bits h]
-  rfl
+/-- A call whose steps may leave more different tokens in the router than the held set holds is the unreadable line, whatever the step
+verdict and the steps. -/
+theorem unreadable_when_the_held_set_overflows (hasSteps : Bool) (verdict : StepsVerdict) :
+    shownStepsOf hasSteps verdict true = .unreadable := rfl
 
 /-! ## The pins -/
 
-/-- The Rust and Kotlin lines transcribed above, verbatim. -/
+/-- The Kotlin lines transcribed above, verbatim. -/
 def transcribed : List (String × String) := [
-  ("src/router.rs", "pub const PRESENT: u32 = 1;"),
-  ("src/router.rs", "pub const KNOWN_AT_LEAST: u32 = 2;"),
-  ("src/router.rs", "pub const LEFTOVER: u32 = 4;"),
-  ("src/router.rs", "pub const OVERFLOW: u32 = 8;"),
-  ("src/router.rs", "pub const MALFORMED: u32 = 16;"),
-  ("src/router.rs", "pub const MAY_STAY: u32 = 32;"),
-  ("../core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt", "        const val PRESENT = 1
-"),
-  ("../core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt", "        const val KNOWN_AT_LEAST = 2
-"),
-  ("../core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt", "        const val LEFTOVER = 4
-"),
-  ("../core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt", "        const val MAY_STAY = 32
-"),
-  ("../core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt", "        internal fun of(bits: Int): RouterReport = if ((bits and (PRESENT or KNOWN_AT_LEAST or LEFTOVER or MAY_STAY).inv()) != 0) {
-            Refused(bits)
-        } else {
-            Read(
-                present = (bits and PRESENT) != 0,
-                knownAtLeast = (bits and KNOWN_AT_LEAST) != 0,
-                leftover = (bits and LEFTOVER) != 0,
-                mayStay = (bits and MAY_STAY) != 0,
-            )
-        }
-"),
   ("../core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt", "        internal fun of(answer: Int): StepsVerdict = if (answer == 0) Shown else Refused(answer)
-"),
-  ("../core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt", "        const val OVERFLOW = 8
-"),
-  ("../core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt", "        const val MALFORMED = 16
 "),
   ("../core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt", "    fun stepsVerdict(
         decoded: IntArray,
@@ -191,19 +88,7 @@ def transcribed : List (String × String) := [
         described: Boolean,
     ): StepsVerdict = StepsVerdict.of(stepsCheck(decoded, consumed, exempt, lineCount, warningCount, described))
 "),
-  ("../core/islands/src/main/kotlin/app/airvault/core/islands/Islands.kt", "    fun routerLogReport(
-        native: Int,
-        kinds: IntArray,
-        tokens: IntArray,
-        flags: IntArray,
-        amounts: ByteArray,
-        queryToken: Int,
-        queryAmount: ByteArray,
-    ): RouterReport = RouterReport.of(routerReport(native, kinds, tokens, flags, amounts, queryToken, queryAmount))
-"),
-  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CallSteps.kt", "                leavesInRouter = router.leftover,
-"),
-  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CallSteps.kt", "                mayStayInRouter = router.mayStay,
+  ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/StepCall.kt", "    internal fun routerOverflows(): Boolean = router.overflow
 "),
   ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CallSteps.kt", "        internal fun of(call: StepCall, steps: CallSteps?): ShownSteps {
             val verdict = call.ledger.verdict(
@@ -213,26 +98,17 @@ def transcribed : List (String × String) := [
                 warningCount = steps?.let { it.warnings.size + it.unreadCommands.size } ?: 0,
                 shown = steps?.shown.orEmpty(),
             )
-            val router = when (val report = call.routerReport()) {
-                is RouterReport.Refused -> return UNREADABLE
-                is RouterReport.Read -> report
-            }
+            if (call.routerOverflows()) return UNREADABLE
             when (verdict) {
                 is StepsVerdict.Refused -> return UNREADABLE
                 StepsVerdict.Shown -> {}
             }
             if (steps == null) return UNREADABLE
-            return ShownSteps(
-                steps,
-                call.ledger.unshownRows(),
-                described = steps.lines.isNotEmpty(),
-                leavesInRouter = router.leftover,
-                mayStayInRouter = router.mayStay,
-            )
+            return ShownSteps(steps, call.ledger.unshownRows(), described = steps.lines.isNotEmpty())
         }
 "),
   ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CallSteps.kt", "        val UNREADABLE =
-            ShownSteps(CallSteps(line { text(UNREADABLE_CALL) }), emptyList(), described = false, leavesInRouter = false, mayStayInRouter = false)
+            ShownSteps(CallSteps(line { text(UNREADABLE_CALL) }), emptyList(), described = false)
 "),
   ("../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CallSteps.kt", "class ShownSteps private constructor(
 ")]
@@ -419,17 +295,11 @@ def pinCheck (file : String) (within : Option String) (snippet source : String) 
 
 -- END PIN HELPER
 
-/-- The declaration that holds each pinned piece that does not start one: the piece's first line, and the declaration's first line. -/
-def pinWithin : List (String × String) := [
-  ("                leavesInRouter = router.leftover,", "        internal fun of(call: StepCall, steps: CallSteps?): ShownSteps {"),
-  ("                mayStayInRouter = router.mayStay,", "        internal fun of(call: StepCall, steps: CallSteps?): ShownSteps {")]
-
-/- Fails the check unless each piece transcribed above occurs exactly once outside comments in its file, inside the declaration
-it transcribes (`pinCheck`, #2328): a change to any of it must change its transcription here, and then its proof must still go
-through, and a stray copy in a comment or in another declaration does not satisfy it. -/
+/- Fails the check unless each piece transcribed above occurs exactly once outside comments in its file, as a whole declaration
+(`pinCheck`, #2328): a change to any of it must change its transcription here, and then its proof must still go through, and a stray
+copy in a comment or in another declaration does not satisfy it. -/
 #eval show IO Unit from do
   for (file, text) in transcribed do
-    let within := pinWithin.lookup (text.splitOn "\n" |>.headD "")
-    match pinCheck file within text (← IO.FS.readFile file) with
+    match pinCheck file none text (← IO.FS.readFile file) with
     | .ok () => pure ()
     | .error e => throw <| IO.userError s!"{e}\nwhich lean/IslandAnswers.lean proves."

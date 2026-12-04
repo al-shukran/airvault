@@ -800,10 +800,10 @@ def checkChain : List (String × Option String × String) :=
    (callStepsKt, some shownStepsHead, "    val unreadCommands: List<String> = steps.unreadCommands\n"),
    (callStepsKt, some shownStepsHead, "    val described: Boolean = described\n"),
    (callStepsKt, some shownStepsHead, "        val UNREADABLE =\n" ++
-     "            ShownSteps(CallSteps(line { text(UNREADABLE_CALL) }), emptyList(), described = false, leavesInRouter = false, mayStayInRouter = false)"),
+     "            ShownSteps(CallSteps(line { text(UNREADABLE_CALL) }), emptyList(), described = false)"),
    (callStepsKt, some "        internal fun of(call: StepCall, steps: CallSteps?): ShownSteps {",
-     "            if (steps == null) return UNREADABLE\n            return ShownSteps(\n                steps,\n" ++
-     "                call.ledger.unshownRows(),\n                described = steps.lines.isNotEmpty(),\n"),
+     "            if (steps == null) return UNREADABLE\n" ++
+     "            return ShownSteps(steps, call.ledger.unshownRows(), described = steps.lines.isNotEmpty())\n"),
    (reviewKt, some approvedWarningsHead,
      "            if (!gap.steps.described) {\n                add(\n                    Warning(\n                        Danger.CAUTION,\n" ++
      "                        CODE_WHITELIST,\n" ++

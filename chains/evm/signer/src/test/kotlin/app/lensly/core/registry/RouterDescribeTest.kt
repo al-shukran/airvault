@@ -12,7 +12,7 @@ import org.junit.Test
 import org.web3j.utils.Numeric
 
 /**
- * The router ledger as the steps read it (FS-660 P3-2). A call that needs more distinct tokens in the router than the island's slots, or
+ * The held set as the steps read it (FS-660 P3.12). A call that needs more distinct tokens in the router than the held set's slots, or
  * sends more than 256 bits of native coin, is shown as the unreadable line. A call within both limits is shown as its steps.
  */
 class RouterDescribeTest {

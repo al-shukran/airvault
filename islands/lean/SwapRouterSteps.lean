@@ -6,8 +6,8 @@ SwapRouter02 deployment: a call made on its own, and each call inside a `multica
 
 - `multicallSteps_length` and `multicallSteps_by_index` (#2564): a multicall of one call or more is a batch of one step per call, in
   order, and step `i` is the step of call `i`.
-- `the_sent_coin_is_kept_once` and `nothing_is_kept_when_nothing_is_sent` (#2536): the native coin a router call sends is kept by one KEEP
-  op, however many times `keepSent` runs, and by no op when it sends none; the model is pinned to `StepCall.keepSent`, its `sentKept`
+- `the_sent_coin_is_kept_once` and `nothing_is_kept_when_nothing_is_sent` (#2536): `keepSent` adds the native coin to the held set at
+  most once, however many times it runs, and only when value is sent; the model is pinned to `StepCall.keepSent`, its `sentKept`
   declaration, `StepCall.inner` (which sends no coin) and the two statements of `SwapRouterSteps.describe` that call it.
 - `the_deployment_is_the_approved_one`: the address and chain the describer reads.
 
@@ -369,19 +369,19 @@ def wholeLines (kotlin : String) : String := if kotlin.endsWith "\n" then kotlin
 
 /-! ## The native coin sent with a router call is kept once, in StepCall.kt (#2536) -/
 
-/-- The router log of one call as `StepCall.keepSent` leaves it: whether `keepSent` has run (`sentKept`), and the amount of each KEEP
-op the call appended, in order. -/
+/-- What `StepCall.keepSent` leaves of one call: whether `keepSent` has run (`sentKept`), and how many times it added the native coin
+to the held set (`router.keep(NATIVE_COIN)`). -/
 structure KeepState where
   kept : Bool
-  ops : List Nat
+  adds : Nat
 
-/-- A call's log before any `keepSent`: `sentKept = false` and no op. -/
-def freshKeep : KeepState := ⟨false, []⟩
+/-- A call before any `keepSent`: `sentKept = false` and no add. -/
+def freshKeep : KeepState := ⟨false, 0⟩
 
-/-- `StepCall.keepSent` on the sent coin `sent`: it does nothing once it has run; otherwise it runs, and appends one KEEP of `sent` when
-`sent > 0`. -/
+/-- `StepCall.keepSent` on the sent coin `sent`: it does nothing once it has run; otherwise it runs, refuses a value of 2^256 or more (the
+`require` throws before the add, so the call is unreadable), and adds the native coin once when `sent > 0`. -/
 def keepSent (sent : Nat) (s : KeepState) : KeepState :=
-  if s.kept then s else ⟨true, if 0 < sent then s.ops ++ [sent] else s.ops⟩
+  if s.kept then s else ⟨true, if 0 < sent ∧ sent < 2 ^ 256 then s.adds + 1 else s.adds⟩
 
 /-- `n` calls to `keepSent sent` on the log `s`, one after another. -/
 def keepSentN (sent : Nat) : Nat → KeepState → KeepState
@@ -399,25 +399,25 @@ theorem keepSentN_kept (sent n : Nat) (s : KeepState) : (keepSentN sent (n + 1) 
   rw [keepSentN]
   exact keepSent_kept sent _
 
-theorem keepSent_zero_ops (s : KeepState) : (keepSent 0 s).ops = s.ops := by
+theorem keepSent_zero_adds (s : KeepState) : (keepSent 0 s).adds = s.adds := by
   unfold keepSent
   split <;> simp
 
-/-- After `n + 1` calls, the router log holds one KEEP of the sent coin when it is positive, and no op when it is 0. -/
+/-- After `n + 1` calls, `keepSent` has added the native coin once when value is sent (a uint256 above 0), and never otherwise. -/
 theorem the_sent_coin_is_kept_once (sent n : Nat) :
-    (keepSentN sent (n + 1) freshKeep).ops = if 0 < sent then [sent] else [] := by
+    (keepSentN sent (n + 1) freshKeep).adds = if 0 < sent ∧ sent < 2 ^ 256 then 1 else 0 := by
   induction n with
   | zero => simp [keepSentN, keepSent, freshKeep]
   | succ n ih =>
     rw [keepSentN, keepSent_of_kept sent _ (keepSentN_kept sent n freshKeep)]
     exact ih
 
-/-- With no sent coin, any number of calls leaves the router log with no op. -/
-theorem nothing_is_kept_when_nothing_is_sent (n : Nat) : (keepSentN 0 n freshKeep).ops = [] := by
+/-- With no sent coin, any number of calls adds nothing. -/
+theorem nothing_is_kept_when_nothing_is_sent (n : Nat) : (keepSentN 0 n freshKeep).adds = 0 := by
   induction n with
   | zero => rfl
   | succ n ih =>
-    rw [keepSentN, keepSent_zero_ops]
+    rw [keepSentN, keepSent_zero_adds]
     exact ih
 
 /-- The statements of `StepCall.kt` and `SwapRouterSteps.kt` that the model above transcribes: `keepSent` with its KDoc, the `sentKept`
@@ -426,12 +426,14 @@ statements of `describe` that stop an unapproved call and keep the sent coin. -/
 def keepSentKt : String := wholeLines ("\n".intercalate [
   "    /**",
   "     * The native coin sent with the call is in the router until a step spends or takes it out. A router step calls this first; a call",
-  "     * inside another sends none. It appends one KEEP the first time and nothing after, so the sent coin is counted once.",
+  "     * inside another sends none. It adds the native coin the first time and nothing after.",
   "     */",
   "    fun keepSent() {",
   "        if (sentKept) return",
   "        sentKept = true",
-  "        if (sent.signum() > 0) router.append(RouterOp.KEEP, NATIVE_COIN, amount = sent)",
+  "        // A native amount wider than a uint256 is no amount a call can send, so the call is unreadable.",
+  "        require(sent.bitLength() <= UINT256_BYTES * Byte.SIZE_BITS) { \"$sent is not a uint256\" }",
+  "        if (sent.signum() > 0) router.keep(NATIVE_COIN)",
   "    }"])
 
 def sentKeptKt : String := wholeLines "    private var sentKept = false"
