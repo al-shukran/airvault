@@ -653,7 +653,7 @@ class V4SwapStepsTest {
      * 6 ETH sent, an exact output of 5 ETH, an exact input of 6 ETH, a SETTLE_ALL of ETH of at most 6 and a TAKE_ALL of USDC. The exact
      * output makes the ETH debt not known, so every router shows the leftover whatever stays, also the two that do not check what an exact
      * output delivers (V2, 2.1.1). When the pool fills both swaps the settle pays 1 ETH and 5 ETH stay: the case
-     * v4-eth-bought-nets-the-eth-debt of router-oracle-cases.tsv runs this shape on V2.
+     * v4-eth-bought-nets-the-eth-debt of router-verdict-cases.tsv runs this shape on V2.
      */
     @Test
     fun aSettleAfterAnExactOutputOfEthShowsTheLeftoverOnEveryRouter() {
