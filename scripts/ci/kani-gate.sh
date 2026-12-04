@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The checks of the Kani gate (scripts/ci/run-step.sh kani), in four commands.
+# The checks of the Kani gate (scripts/ci/run-step.sh kani), in five commands.
 #
 #   kani-gate.sh check <islands-dir> <listed-file>
 #       <listed-file> holds the harness names that cargo kani lists for the islands, one per line. They must be exactly the names
@@ -7,6 +7,11 @@
 #       renamed, disabled or added fails the gate until that file changes too. The names of kani-nightly.txt and kani-heavy.txt
 #       must be exactly the ones the committed file gives the classes nightly and heavy, so moving a harness between classes is a
 #       visible edit of that file (#2596). Prints "error:" lines and exits 1 otherwise.
+#
+#   kani-gate.sh source <islands-dir> <module>...
+#       The pull request form of check, for a run of some modules only, without cargo kani list: the functions under #[kani::proof]
+#       in <islands-dir>/src/<module>.rs must be exactly the harnesses <islands-dir>/kani-gate.txt names for that module, in any
+#       class. Prints "error:" lines and exits 1 otherwise. The master push and nightly.yml still run check on the real list.
 #
 #   kani-gate.sh watch <pid> <low-file>
 #       While the process <pid> lives, reads MemAvailable from /proc/meminfo every 2 s and keeps the least value (kB) in <low-file>.
@@ -20,11 +25,11 @@
 #       Prints "error:" and exits 1 when the gate's cargo kani call took more than <limit> seconds: the Kani step of pr-ok must end
 #       within 10 minutes, so a gate that grew past its budget fails until its slowest harnesses move to kani-nightly.txt.
 #
-# Usage: scripts/ci/kani-gate.sh check <islands-dir> <listed-file> | watch <pid> <low-file> | low <low-file> | budget <seconds> <limit>
+# Usage: scripts/ci/kani-gate.sh check <islands-dir> <listed-file> | source <islands-dir> <module>... | watch <pid> <low-file> | low <low-file> | budget <seconds> <limit>
 set -euo pipefail
 
 usage() {
-    echo "usage: kani-gate.sh check <islands-dir> <listed-file> | watch <pid> <low-file> | low <low-file> | budget <seconds> <limit>" >&2
+    echo "usage: kani-gate.sh check <islands-dir> <listed-file> | source <islands-dir> <module>... | watch <pid> <low-file> | low <low-file> | budget <seconds> <limit>" >&2
     exit 2
 }
 
@@ -54,6 +59,20 @@ check() {
         esac
         if ! diff <(awk -v c="$cls" 'NF && $1 == c { print $2 }' "$gate" | sort) <(names_of "$file") >&2; then
             echo "kani-gate: error: $file does not name the harnesses that $gate gives the class $cls (< the gate file, > the list)" >&2
+            failed=1
+        fi
+    done
+    return "$failed"
+}
+
+source_check() {
+    local islands=$1 module failed=0
+    shift
+    for module in "$@"; do
+        [ -f "$islands/src/$module.rs" ] || { echo "kani-gate: error: $islands/src/$module.rs is missing" >&2; return 1; }
+        if ! diff <(awk '/#\[kani::proof/ { proof = 1; next } proof && match($0, /fn [A-Za-z0-9_]+/) { print substr($0, RSTART + 3, RLENGTH - 3); proof = 0 }' "$islands/src/$module.rs" | sort) \
+            <(awk -v m="$module" 'NF && $1 !~ /^#/ && index($2, m "::") == 1 { name = $2; sub(/.*::/, "", name); print name }' "$islands/kani-gate.txt" | sort) >&2; then
+            echo "kani-gate: error: the proofs of $islands/src/$module.rs are not the harnesses $islands/kani-gate.txt names for $module (< the source only, > named only): name each harness there with its class" >&2
             failed=1
         fi
     done
@@ -96,6 +115,11 @@ case "${1:-}" in
     check)
         [ "$#" -eq 3 ] || usage
         check "$2" "$3"
+        ;;
+    source)
+        [ "$#" -ge 3 ] || usage
+        shift
+        source_check "$@"
         ;;
     watch)
         [ "$#" -eq 3 ] || usage

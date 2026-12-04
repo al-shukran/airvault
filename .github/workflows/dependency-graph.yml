@@ -12,6 +12,8 @@ name: dependency-graph
 on:
   push:
     branches: [master]
+    # Only a file that declares a dependency changes the graph.
+    paths: ['**.gradle.kts', 'gradle/**', 'gradle.properties', '.github/workflows/dependency-graph.yml']
   workflow_dispatch:
 
 permissions:

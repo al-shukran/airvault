@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks the CI guards against broken inputs: each case must make its guard fail, and the real files must still pass. Needs yq and
-# python3, no Gradle and no network. Runs in the static step of ci.yml (run-step.sh static), so a guard that stops rejecting a case fails a pull request.
+# python3, no Gradle and no network. Runs in ci.yml when a script or a workflow changed (run-step.sh selftest), so a guard that stops rejecting a case fails a pull request.
 #   check-cleartext-sources.sh   cleartext allowed outside src/debug/ (#1406, #1441)
 #   check-java-sources.sh        a Java source file the allowlist does not name with its exact SHA-256 (#2329)
 #   check-release-log-identifiers.sh a release Log call naming a wallet id, key, path, address, xpub, txid or amount outside BuildConfig.DEBUG (#1905)
@@ -13,7 +13,7 @@
 #   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the always-run pr-ok (#1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493)
 #   close-refresh-pr.sh          the refresh pull request is closed and the comment posted once (#1396, #1443)
-#   gradle-needed.sh             Gradle runs for a build input, a diff that fails or an empty list, and is skipped for docs and CI scripts
+#   scope.py                     a change selects only the guards, Lean files, modules and test classes it touches, and everything for the gate itself, a diff that fails or an empty list
 #   islands-needed.sh            Kani runs for a change under islands/ other than islands/lean/ or Markdown, for a change to scripts/ci/run-step.sh, islands-needed.sh or ci.yml, a diff that fails or an empty base, and is skipped otherwise
 #   kani-gate.sh                 the harnesses cargo kani lists are the ones islands/kani-gate.txt commits (#2596), free memory below 2 GB warns, and a gate over its time budget fails
 #   run-step.sh require_unit_tests  every module has a *Test.kt under src/test/java or src/test/kotlin, not under resources (#1625)
@@ -956,30 +956,97 @@ for mode in ok drop lost; do
 done
 RUN_URL= expect_fail "an empty RUN_URL" env PATH="$bin:$PATH" "$root/scripts/ci/close-refresh-pr.sh" 7
 
-# --- gradle-needed.sh: Gradle runs when any changed file is a build input, and when the list or the diff cannot be trusted.
-gradle_needed=$root/scripts/ci/gradle-needed.sh
-expect_gradle() {
-    # expect_gradle <true|false> <name> <changed file>...
-    local want=$1 name=$2 got
+# --- scope.py: a pull request runs only what its changed files select, and everything when the answer cannot be trusted.
+scope=$root/scripts/ci/scope.py
+tree=$work/scope-tree
+mkdir -p "$tree/app/src/main/java/q" "$tree/app/src/test/java/q" "$tree/lib/src/main/kotlin/p" "$tree/lib/src/test/kotlin/p" \
+    "$tree/lib/src/test/resources" "$tree/core/leaf/src/main/kotlin/r" "$tree/islands/lean" "$tree/islands/src"
+printf 'include(":app")\ninclude(":lib")\ninclude(":core:leaf")\n' >"$tree/settings.gradle.kts"
+printf 'plugins { id("com.android.application") }\ndependencies { implementation(project(":lib")) }\n' >"$tree/app/build.gradle.kts"
+printf 'dependencies { api(project(":core:leaf")) }\n' >"$tree/lib/build.gradle.kts"
+: >"$tree/core/leaf/build.gradle.kts"
+printf 'package r\nclass Leaf\n' >"$tree/core/leaf/src/main/kotlin/r/Leaf.kt"
+printf 'package p\nclass Money\n' >"$tree/lib/src/main/kotlin/p/Money.kt"
+printf 'package p\nclass MoneyTest {\n    @Test fun adds() { Money() }\n}\n' >"$tree/lib/src/test/kotlin/p/MoneyTest.kt"
+printf 'package p\nclass VectorTest {\n    @Test fun reads() { open("vectors.json") }\n}\n' >"$tree/lib/src/test/kotlin/p/VectorTest.kt"
+: >"$tree/lib/src/test/resources/vectors.json"
+printf 'package q\nclass Screen\n' >"$tree/app/src/main/java/q/Screen.kt"
+printf 'package q\nobject Fixtures { val money = p.Money() }\n' >"$tree/app/src/test/java/q/Fixtures.kt"
+printf 'package q\nclass ScreenTest {\n    @Test fun shows() { Fixtures.money }\n}\n' >"$tree/app/src/test/java/q/ScreenTest.kt"
+printf 'package q\nclass PlainTest {\n    @Test fun passes() {}\n}\n' >"$tree/app/src/test/java/q/PlainTest.kt"
+printf 'package q\nclass HomeScreenshotTest {\n    @Test fun draws() { Screen() }\n}\n' >"$tree/app/src/test/java/q/HomeScreenshotTest.kt"
+printf 'def pins := [("../lib/src/main/kotlin/p/Money.kt", "class Money")]\n' >"$tree/islands/lean/Pinned.lean"
+printf 'theorem t : True := trivial\n' >"$tree/islands/lean/Alone.lean"
+expect_scope() {
+    # expect_scope <name> <key=value expected among the answers, "&" between several> <changed file>...
+    local name=$1 want=$2 got line
     shift 2
-    got=$(printf '%s\n' "$@" | "$gradle_needed" --files 2>/dev/null) || got="the script failed"
-    [ "$got" = "$want" ] || fail "gradle-needed.sh said '$got' for $name, not $want"
+    got=$(printf '%s\n' "$@" | python3 -I "$scope" --root "$tree" --files 2>/dev/null) || fail "scope.py failed for $name"
+    while IFS= read -r line; do
+        grep -qxF -- "$line" <<<"$got" || fail "scope.py did not answer '$line' for $name; it said: $(tr '\n' ' ' <<<"$got")"
+    done < <(tr '&' '\n' <<<"$want")
 }
-expect_gradle false "scripts and docs only" scripts/ci/run-step.sh scripts/ci/selftest-guards.sh docs/testing/guideline.md CHANGELOG-lensly.md changelog.d/lensly/x.md .github/workflows/ci.yml
-expect_gradle true "a Kotlin file of :app" docs/a.md app/src/main/java/app/lensly/Foo.kt
-expect_gradle true "a Kotlin file outside a module" tools/x.kt
-expect_gradle true "the version catalog" scripts/ci/run-step.sh gradle/libs.versions.toml
-expect_gradle true "a resource of :lumio" lumio/src/main/res/values/strings.xml
-expect_gradle true "a file of a nested module" chains/evm/signer/src/main/java/Signer.java
-expect_gradle true "a licence file" licenses/THIRD-PARTY-NOTICES.txt
-expect_gradle true "gradle.properties" gradle.properties
-expect_gradle true "the root build file" build.gradle.kts
-expect_gradle true "the wrapper script" gradlew
-expect_gradle true "a file of the Rust islands" islands/src/fee.rs
-expect_gradle true "an empty list"
-expect_gradle true "an empty line" ""
-[ "$("$gradle_needed" 0000000000000000000000000000000000000001 2>/dev/null)" = true ] || fail "gradle-needed.sh did not run Gradle when the diff failed"
-[ "$("$gradle_needed" 2>/dev/null)" = true ] || fail "gradle-needed.sh did not run Gradle with no base commit"
+expect_scope "Markdown, docs and changelog only" 'gradle=none&gradle_args=&lean_run=false&selftest=false&guards=mnemonics&wrapper=false&deps=false&fuzz=false&manifest=false' \
+    docs/testing/guideline.md CHANGELOG-lensly.md changelog.d/lensly/x.md lib/README.md
+expect_scope "a source of :lib" 'gradle=selected&gradle_args=:app:testDebugUnitTest --tests q.ScreenTest --fail-fast :lib:test --tests p.MoneyTest --fail-fast&lean=Pinned.lean&lean_run=true&selftest=false' \
+    docs/a.md lib/src/main/kotlin/p/Money.kt
+expect_scope "a changed test class" 'gradle=selected&gradle_args=:app:testDebugUnitTest --tests q.PlainTest --fail-fast&lean_run=false' app/src/test/java/q/PlainTest.kt
+expect_scope "a test resource" 'gradle_args=:lib:test --tests p.VectorTest --fail-fast' lib/src/test/resources/vectors.json
+expect_scope "a source no test names" 'gradle=selected&gradle_args=:app:compileDebugUnitTestKotlin :core:leaf:classes :lib:testClasses' core/leaf/src/main/kotlin/r/Leaf.kt
+expect_scope "a source only a pixel test names" 'gradle=selected&gradle_args=:app:compileDebugUnitTestKotlin' app/src/main/java/q/Screen.kt
+expect_scope "a module build file" 'gradle=selected&gradle_args=:app:compileDebugUnitTestKotlin :lib:test --fail-fast&manifest=true&deps=true&guards=mnemonics chains-dependencies' lib/build.gradle.kts
+expect_scope "a resource value of :app" 'gradle_args=:app:testDebugUnitTest --fail-fast' app/src/main/res/values/strings.xml
+expect_scope "a drawable of :app" 'gradle_args=:app:compileDebugUnitTestKotlin' app/src/main/res/drawable/icon.xml
+expect_scope "an androidTest source" 'gradle=none' app/src/androidTest/java/q/DeviceTest.kt
+expect_scope "a Lean file" 'gradle=none&lean=Alone.lean&lean_run=true' islands/lean/Alone.lean
+expect_scope "a guard script" 'gradle=none&selftest=true&lean_run=false' scripts/ci/check-mnemonics.sh
+expect_scope "the version catalog" 'gradle=full&manifest=true&fuzz=true&deps=true&selftest=false' gradle/libs.versions.toml
+expect_scope "the wrapper" 'gradle=full&wrapper=true' gradle/wrapper/gradle-wrapper.jar
+expect_scope "a licence file" 'gradle=full' licenses/THIRD-PARTY-NOTICES.txt
+for gate in .github/workflows/ci.yml scripts/ci/run-step.sh scripts/ci/scope.py; do
+    expect_scope "the gate file $gate" 'gradle=full&lean_run=true&lean=&selftest=true&guards_run=true&manifest=true&fuzz=true&wrapper=true' docs/a.md "$gate"
+done
+expect_scope "an empty list" 'gradle=full&lean_run=true&selftest=true'
+expect_scope "an empty line" 'gradle=full&lean_run=true&selftest=true' ""
+grep -qx 'gradle=full' <<<"$(python3 -I "$scope" --base 0000000000000000000000000000000000000001 2>/dev/null)" || fail "scope.py did not run everything when the diff failed"
+grep -qx 'gradle=full' <<<"$(python3 -I "$scope" --base "" 2>/dev/null)" || fail "scope.py did not run everything with no base commit"
+grep -qx 'gradle=full' <<<"$(python3 -I "$scope" --root "$work/no-such-tree" --files 2>/dev/null <<<"app/src/main/java/q/Screen.kt")" || fail "scope.py did not run everything when it could not read the tree"
+# The real tree: Markdown selects no build, test or proof, and a module's test class selects that module's test task.
+real=$(printf '%s\n' README.md docs/testing/guideline.md | python3 -I "$scope" --files 2>/dev/null)
+grep -qx 'gradle=none' <<<"$real" && grep -qx 'lean_run=false' <<<"$real" && grep -qx 'selftest=false' <<<"$real" || fail "scope.py selected a build, a proof or the self-test for a Markdown-only change of the real tree"
+real_test=$(cd "$root" && find vault/src/test -name '*Test.kt' | sort | head -n 1)
+grep -q '^gradle_args=:vault:testDebugUnitTest --tests [A-Za-z0-9_.]* --fail-fast$' <<<"$(python3 -I "$scope" --files 2>/dev/null <<<"$real_test")" || fail "scope.py did not select the :vault test task for $real_test"
+# Kani: a changed islands source selects its module and the modules that use it; any other islands file selects every module.
+printf 'pub fn fee() {}\n' >"$tree/islands/src/fee.rs"
+printf 'pub fn call() { crate::fee::fee() }\n' >"$tree/islands/src/jni.rs"
+printf 'pub fn other() {}\n' >"$tree/islands/src/vault.rs"
+expect_scope "a source of one island" 'kani=fee jni' islands/src/fee.rs
+expect_scope "a source no island uses" 'kani=vault' docs/a.md islands/src/vault.rs
+expect_scope "the islands manifest" 'kani=' islands/src/fee.rs islands/Cargo.toml
+expect_scope "the crate root" 'kani=' islands/src/lib.rs
+expect_scope "the gate list" 'kani=' islands/src/fee.rs islands/kani-gate.txt
+expect_scope "the Kani gate script" 'kani=' islands/src/fee.rs scripts/ci/kani-gate.sh
+# kani-gate.sh source: the proofs written in a module are the harnesses kani-gate.txt names for it.
+ksrc=$work/kani-source
+mkdir -p "$ksrc/src"
+printf 'mod proofs {\n    #[kani::proof]\n    #[kani::unwind(3)]\n    fn first() {}\n    #[kani::proof]\n    fn second() {}\n    fn helper() {}\n}\n' >"$ksrc/src/fee.rs"
+printf 'gate fee::proofs::first\nnightly fee::proofs::second\ngate feeder::proofs::third\n' >"$ksrc/kani-gate.txt"
+"$root/scripts/ci/kani-gate.sh" source "$ksrc" fee >/dev/null 2>&1 || fail "kani-gate.sh source rejected a module whose proofs are the named harnesses"
+printf 'gate fee::proofs::first\n' >"$ksrc/kani-gate.txt"
+expect_fail "a proof that kani-gate.txt does not name" "$root/scripts/ci/kani-gate.sh" source "$ksrc" fee
+printf 'gate fee::proofs::first\nnightly fee::proofs::second\ngate fee::proofs::gone\n' >"$ksrc/kani-gate.txt"
+expect_fail "a named harness with no proof in the source" "$root/scripts/ci/kani-gate.sh" source "$ksrc" fee
+expect_fail "a module with no source file" "$root/scripts/ci/kani-gate.sh" source "$ksrc" absent
+expect_fail "a module name that is not a name" env CI_KANI_MODULES='fee;id' "$root/scripts/ci/run-step.sh" kani
+# The selections reach run-step.sh as words of a fixed shape: anything else stops the step before a guard or Gradle runs.
+expect_fail "a guard name that is not a name" env CI_GUARDS='mnemonics;id' "$root/scripts/ci/run-step.sh" guards
+expect_fail "a Gradle flag in the selection" env CI_GRADLE_ARGS=':app:test --init-script x.gradle' "$root/scripts/ci/run-step.sh" selected
+expect_fail "an empty Gradle selection" env CI_GRADLE_ARGS='' "$root/scripts/ci/run-step.sh" selected
+# --- check_ci requires the scope step, and the workflow may skip a step only on an explicit no from it.
+mutate ci.yml '.jobs."pr-ok".steps |= map(select(.id != "scope"))'
+expect_environment_error "pr-ok without the scope step" 'scripts/ci/scope.py'
+mutate ci.yml '(.jobs."pr-ok".steps[] | select(.name == "Lean") | .if) = "steps.scope.outputs.lean_run == '"'"'true'"'"'"'
+expect_environment_error "a step that runs only on a yes from the scope step" 'skips when the scope step gave no answer'
 
 # --- islands-needed.sh: Kani runs when a file under islands/ changed, and when the base or the diff cannot be trusted.
 islands_needed=$root/scripts/ci/islands-needed.sh
@@ -991,7 +1058,7 @@ expect_kani() {
     [ "$got" = "$want" ] || fail "islands-needed.sh said '$got' for $name, not $want"
 }
 expect_kani true "a file of the islands" islands/src/fee.rs islands/Cargo.lock
-expect_kani false "no file of the islands" app/src/main/java/app/lensly/Foo.kt scripts/ci/gradle-needed.sh
+expect_kani false "no file of the islands" app/src/main/java/app/lensly/Foo.kt scripts/ci/check-mnemonics.sh
 expect_kani true "the Kani step script alone" scripts/ci/run-step.sh
 expect_kani false "an empty list"
 expect_kani false "a Lean file alone" islands/lean/Amounts.lean
@@ -1001,6 +1068,8 @@ expect_kani true "the nightly harness list" islands/kani-nightly.txt
 expect_kani true "the islands manifest" islands/Cargo.toml
 expect_kani true "the scope script itself" scripts/ci/islands-needed.sh
 expect_kani true "the workflow file" .github/workflows/ci.yml
+expect_kani true "the script that picks the harnesses" scripts/ci/scope.py
+expect_kani true "the Kani gate checks" scripts/ci/kani-gate.sh
 [ "$("$islands_needed" 0000000000000000000000000000000000000001 2>/dev/null)" = true ] || fail "islands-needed.sh did not run Kani when the diff failed"
 [ "$("$islands_needed" 2>/dev/null)" = true ] || fail "islands-needed.sh did not run Kani with no base commit"
 # The workflow passes a base commit, so the git diff path runs: a real repository with one islands/src change and one docs change (#2596).
