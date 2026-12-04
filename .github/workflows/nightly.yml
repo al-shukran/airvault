@@ -19,6 +19,8 @@ on:
     - cron: '17 3 * * *'       # 03:17 UTC daily
   push:
     branches: [master]
+    # A master push that changed only docs, changelog fragments, Lean files or the Kani lists has nothing for build or screenshots.
+    paths-ignore: ['**.md', 'docs/**', 'changelog.d/**', 'signatures/**', 'islands/lean/**', 'islands/kani-*.txt']
   workflow_dispatch:
 
 # Least privilege at the top. `screenshots` writes the goldens-refresh branch and its pull request, and `report` writes issues.

@@ -24,7 +24,8 @@ steps:
   selected       the compile and test tasks in CI_GRADLE_ARGS: what scripts/ci/scope.py selected for a pull request
   fuzz           the Jazzer seed replays (app.lensly.fuzz.*, or the targets in CI_FUZZ_TESTS), in their own JVM with -PfuzzLane
   kani           the Kani proofs of the Rust islands in parallel, without the slow harnesses in islands/kani-nightly.txt and the heavy
-                 ones in islands/kani-heavy.txt; no Gradle; ci.yml runs it only when islands/ or its scripts changed, and it fails when cargo kani lists a harness that islands/kani-gate.txt does not name
+                 ones in islands/kani-heavy.txt; no Gradle; ci.yml runs it only when islands/ or its scripts changed, and it fails when cargo kani lists a harness that islands/kani-gate.txt does not name;
+                 CI_KANI_MODULES names the islands modules whose gate harnesses run (a pull request that changed only those sources)
                  or when the proofs take longer than KANI_GATE_BUDGET_SECONDS
   kani-nightly   the slow Kani proofs that islands/kani-nightly.txt lists, KANI_NIGHTLY_JOBS at a time (nightly.yml, after kani)
   kani-heavy     the heavy Kani proofs that islands/kani-heavy.txt lists, one at a time, on a machine with 32 GB or more; no workflow runs it
@@ -283,22 +284,46 @@ run_kani_listed() {
 # kani-heavy (only the heavy ones).
 run_kani() {
     local mode="$1" all nightly heavy excluded name
+    local -a modules=()
+    if [ "$mode" = kani ] && [ -n "${CI_KANI_MODULES:-}" ]; then
+        selected_words CI_KANI_MODULES '^[a-z0-9_]+$'
+        modules=("${SELECTED[@]}")
+    fi
     if ! command -v cargo-kani >/dev/null 2>&1; then
         cargo install --locked kani-verifier --version "$KANI_VERSION"
     fi
-    # Idempotent and quick once Kani's CBMC and toolchain are present, so a cache hit runs it as well. It needs the bundle file, so
-    # the download happens here, each time setup runs.
-    local bundle_dir bundle
-    bundle_dir="${RUNNER_TEMP:-$(mktemp -d)}"
-    bundle="$bundle_dir/kani-$KANI_VERSION-x86_64-unknown-linux-gnu.tar.gz"
-    curl -sSfL -o "$bundle" "$KANI_BUNDLE_URL"
-    echo "$KANI_BUNDLE_SHA256  $bundle" | sha256sum -c -
-    cargo kani setup --use-local-bundle "$bundle"
+    # Setup unpacks the CBMC bundle into ~/.kani/kani-<version> and installs Kani's Rust toolchain, which that directory links to.
+    # ci.yml caches both, so a restored install whose toolchain link resolves needs no download and no setup.
+    if [ -x "$HOME/.kani/kani-$KANI_VERSION/toolchain/bin/rustc" ]; then
+        echo "run-step: Kani $KANI_VERSION and its toolchain restored from the cache, not set up again"
+    else
+        local bundle_dir bundle
+        bundle_dir="${RUNNER_TEMP:-$(mktemp -d)}"
+        bundle="$bundle_dir/kani-$KANI_VERSION-x86_64-unknown-linux-gnu.tar.gz"
+        curl -sSfL -o "$bundle" "$KANI_BUNDLE_URL"
+        echo "$KANI_BUNDLE_SHA256  $bundle" | sha256sum -c -
+        cargo kani setup --use-local-bundle "$bundle"
+    fi
     [ -f "$KANI_NIGHTLY" ] || { echo "run-step: $KANI_NIGHTLY is missing" >&2; exit 1; }
     [ -f "$KANI_HEAVY" ] || { echo "run-step: $KANI_HEAVY is missing" >&2; exit 1; }
-    all="$(kani_listed)"
-    [ -n "$all" ] || { echo "run-step: cargo kani list names no harness" >&2; exit 1; }
-    "$ROOT/scripts/ci/kani-gate.sh" check "$ROOT/islands" <(printf '%s\n' "$all")
+    # A pull request that changed only islands/src/<module>.rs files runs the gate harnesses of the modules scripts/ci/scope.py
+    # names in CI_KANI_MODULES. It skips cargo kani list: the proofs written in those source files must be the ones
+    # islands/kani-gate.txt names (kani-gate.sh source), and --exact fails for a named harness that does not exist. Every other
+    # run (a push to master, nightly, any other change) lists the harnesses and checks them all (kani-gate.sh check).
+    if [ "${#modules[@]}" -gt 0 ]; then
+        "$ROOT/scripts/ci/kani-gate.sh" source "$ROOT/islands" "${modules[@]}"
+        all="$(awk -v modules="${modules[*]}" 'BEGIN { split(modules, m, " "); for (i in m) want[m[i]] = 1 }
+            $1 == "gate" { name = $2; sub(/::.*/, "", name); if (name in want) print $2 }' "$ROOT/islands/kani-gate.txt")"
+        if [ -z "$all" ]; then
+            echo "run-step: the changed modules (${modules[*]}) have no gate harness; nightly.yml runs their slow ones"
+            return 0
+        fi
+        echo "run-step: $(wc -l <<< "$all" | tr -d ' ') gate harness(es) of the changed modules: ${modules[*]}"
+    else
+        all="$(kani_listed)"
+        [ -n "$all" ] || { echo "run-step: cargo kani list names no harness" >&2; exit 1; }
+        "$ROOT/scripts/ci/kani-gate.sh" check "$ROOT/islands" <(printf '%s\n' "$all")
+    fi
     nightly="$(kani_names "$KANI_NIGHTLY")"
     heavy="$(kani_names "$KANI_HEAVY")"
     excluded="$(printf '%s\n%s\n' "$nightly" "$heavy")"

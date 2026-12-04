@@ -13,6 +13,8 @@ on:
     - cron: "23 4 * * *"
   push:
     branches: [master]
+    # A master push that changed only docs or proofs holds nothing CodeQL scans; the daily run still scans master.
+    paths-ignore: ['**.md', 'docs/**', 'changelog.d/**', 'signatures/**', 'islands/lean/**', 'islands/kani-*.txt']
   workflow_dispatch:
   workflow_call:
     inputs:

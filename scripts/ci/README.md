@@ -13,8 +13,9 @@ so the cheapest checks that catch the most mistakes report first:
 (`check-workflow-guards.sh` enforces both). A gate still running when its pull request closes runs to its end, and a retarget to
 master starts no run, so push a commit to start the gate.
 
+0. The scope decision (`scope.py`, below): what the change needs. Every later step reads it.
 1. DCO (`scripts/dco_check.py`, pull requests only).
-2. `static`: no Gradle.
+2. `guards`, then `selftest`: no Gradle. Then `lean`.
 3. `kani` (`islands-needed.sh` decides): only when a file under `islands/` changed, except Lean files (`islands/lean/`) and `.md`
    files, which skip it, or when `scripts/ci/run-step.sh` (the step itself) changed. It installs Kani on a cache miss and proves the
    islands' decisions, every harness except the slow ones in `islands/kani-nightly.txt` and `islands/kani-heavy.txt`, four at a time
@@ -25,22 +26,44 @@ master starts no run, so push a commit to start the gate.
 5. The dependency cache, and `resolve` on a miss.
 6. `manifest`, `compile`, `unit`, `fuzz`.
 
-A pull request that changes no Kotlin or Android build input skips steps 5 and 6 (and the Java and Gradle setup before them) at step
-level; `pr-ok` itself always runs. `gradle-needed.sh <base-sha>` decides: Gradle runs when any changed file is under
-a Gradle module directory, is a `.kt`, `.kts` or `.java` file, is under `gradle/`, `build-logic/`, `buildSrc/`, `licenses/` or `islands/`,
-or is `gradlew*`, `gradle.properties` or a root settings or build file. Docs, changelog fragments, `scripts/` and `.github/` do not run
-Gradle. A push to master, a failed diff and an empty list run it. Nightly runs everything.
+## What a Pull Request Runs
+
+A pull request runs only the checks whose inputs it changes. Whoever touches a file answers for that file; nothing else is checked
+again on the pull request. A push to master runs everything, and so does nightly. `scope.py --base <sha>` reads the changed files
+once (`git diff base...HEAD`) and writes the answers that the later steps of `pr-ok` read; a skipped check is a skipped step, and
+`pr-ok` itself always runs.
+
+| The change | What runs |
+|---|---|
+| Markdown, `docs/`, changelog fragments | DCO, the secrets scan, the mnemonic guard (and the FS-claims guard for an FS document). No build, test, Lean or Kani |
+| A Kotlin or Java source of a module | The guards that read sources; the Lean files that pin or scan it; one Gradle call (`selected`) that compiles the module and the modules that depend on it, and runs the test classes that name one of the file's declarations, also through test helpers and fixtures |
+| A test class | That class |
+| A test resource | The test classes of the module that name the file; all tests of the module when none does |
+| A module build file, a resource value, an asset | All tests of that module, and the compile of the modules that depend on it; a build file or a manifest also runs `manifest` |
+| A drawable, font or icon | The compile only |
+| `islands/src/<module>.rs` | Kani for the gate harnesses of that module and of the modules that use it (`crate::<module>`), without `cargo kani list`: `kani-gate.sh source` checks that the proofs in those files are the ones `islands/kani-gate.txt` names. The Lean files that pin the file, and the unit tests that name the Kotlin bindings of `:core:islands` |
+| Another file of `islands/` (the manifest, a harness list), `kani-gate.sh`, `islands-needed.sh` | Kani for every gate harness, with `cargo kani list` and `kani-gate.sh check` |
+| `islands/lean/<file>.lean` | That file and the Lean files that read it |
+| `scripts/`, `.github/` | Every guard and the guard self-test |
+| `gradle/`, `gradlew`, `gradle.properties`, a root build or settings file, `licenses/` | Every Gradle step |
+| `ci.yml`, `run-step.sh`, `scope.py` (the gate itself), no base, a failed diff, an empty list | Everything |
+
+The pixel tests, androidTest, the benchmarks and the release source sets are nightly's. The selection reaches `run-step.sh` in
+`CI_GUARDS`, `CI_LEAN_FILES`, `CI_KANI_MODULES`, `CI_GRADLE_ARGS` and `CI_FUZZ_TESTS`; without them each step checks everything,
+which is what a local run does. The first log line of the "Decide what the change needs" step says what was selected and why.
+`selftest-guards.sh` holds the cases, on a fixture tree.
 
 | Step | Runs | Where |
 |---|---|---|
 | `resolve` | `./gradlew resolveAll`, the only online step; retried when a repository is unreachable | `ci.yml` and nightly `build`, on a dependency-cache miss |
-| `static` | `bash -n` on every script, `check-test-network.sh`, `check-mnemonics.sh`, `check-cleartext-sources.sh`, `check-java-sources.sh`, `check-release-log-identifiers.sh`, `check-address-short.sh`, `check-vault-entry-callers.sh`, `check-unlock-stretch.sh`, `check-key-access-callers.sh`, `check-chains-dependencies.sh`, the `shasum` check of `app/src/main/cpp/brotli/UPSTREAM.sha256`, `check-workflow-guards.sh`, `selftest-guards.sh` | `ci.yml` |
+| `guards`, `selftest`, `static` | `static` runs both. `guards`: `bash -n` on every script, `check-test-network.sh`, `check-mnemonics.sh`, `check-cleartext-sources.sh`, `check-java-sources.sh`, `check-release-log-identifiers.sh`, `check-address-short.sh`, `check-vault-entry-callers.sh`, `check-unlock-stretch.sh`, `check-key-access-callers.sh`, `check-chains-dependencies.sh`, the `shasum` check of `app/src/main/cpp/brotli/UPSTREAM.sha256`, `check-workflow-guards.sh`, `selftest-guards.sh` | `ci.yml` |
 | `kani` | `cargo kani list` names the harnesses of `islands/`, and `kani-gate.sh check` fails unless they are exactly the names that `islands/kani-gate.txt` commits with their class; `cargo kani --exact --output-format=terse -j $KANI_GATE_JOBS` (4 harnesses at once, one per CPU of the runner; none peaks above 3.1 GB, #2579) runs every one except the names in `islands/kani-nightly.txt` and `islands/kani-heavy.txt`. `kani-nightly` runs only the names in `islands/kani-nightly.txt`, one at a time (`KANI_NIGHTLY_JOBS`; several at once starved the runner of memory, #2037); `kani-heavy` runs only the names in `islands/kani-heavy.txt`, one at a time, by hand (no workflow runs it); nightly `kani` runs `kani` and then `kani-nightly`. Installs Kani 0.68.0 with `cargo install --locked kani-verifier` when `cargo-kani` is missing, then runs `cargo kani setup --use-local-bundle` on the release bundle, whose SHA-256 is checked first (`KANI_BUNDLE_SHA256` in `run-step.sh`, #1943); `ci.yml` caches `~/.kani` and the cargo-kani binaries by version. Runs only when `islands-needed.sh` finds a changed file under `islands/` other than Lean (`islands/lean/`) or `.md`, or a change to `run-step.sh`, `islands-needed.sh` or `ci.yml`; the call runs under GNU `/usr/bin/time -v` when it exists, and prints `Maximum resident set size`, the peak of its largest single process, then `kani-gate.sh low` prints the least free memory of the whole runner during the call (`MemAvailable`, read every 2 s by `kani-gate.sh watch`; warning below 2 GB), and `kani-gate.sh budget` fails the step when the call took longer than `KANI_GATE_BUDGET_SECONDS` (540 s): move the slowest harnesses to `islands/kani-nightly.txt` then; `ci.yml` gives the step `timeout-minutes: 15` so a hung run fails there | `ci.yml`; `kani` and `kani-nightly` in nightly `kani` |
-| `lean` | `lean` on each file of `islands/lean/`, from `islands/`: the Lean 4 proofs that the FS-658 Kani proofs build on. Downloads the Lean 4.35.0 Linux release and checks its SHA-256 first (`LEAN_BUNDLE_SHA256` in `run-step.sh`). Runs on every push, before `kani`. `ci.yml` saves it under `~/.cache/lean-4.35.0` by version, nightly `kani` only restores it, and a hit skips the download | `ci.yml`; nightly `kani` |
+| `lean` | `lean` on each file of `islands/lean/`, from `islands/`: the Lean 4 proofs that the FS-658 Kani proofs build on. Downloads the Lean 4.35.0 Linux release and checks its SHA-256 first (`LEAN_BUNDLE_SHA256` in `run-step.sh`). The files run side by side, one per CPU. A pull request checks only the files `scope.py` selects. `ci.yml` saves it under `~/.cache/lean-4.35.0` by version, nightly `kani` only restores it, and a hit skips the download | `ci.yml`; nightly `kani` |
 | `manifest` | merged manifests (no INTERNET or ACCESS_NETWORK_STATE in `:app`, Lumio's allow-list), no OkHttp on `:app`'s release classpath | `ci.yml` |
 | `compile` | the main and unit-test code of `:app`, `:lumio`, `:shared`, `:vault`, `:vault-gate` and every pure JVM module with a `src/test` set | `ci.yml` |
 | `unit` | every unit test with `--fail-fast` (it fails first when `app`, `lumio`, `shared`, `vault` or `vault-gate` has no `src/test` folder with a `*Test.kt` file, which Gradle would pass as NO-SOURCE), except the pixel tests of `:app` and `:lumio` (`-PskipScreenshotTests` leaves out `*ScreenshotTest`) and the fuzz targets | `ci.yml`; nightly `build` on the schedule |
-| `fuzz` | the Jazzer seed replays, `app.lensly.fuzz.*`, with `-PfuzzLane` in their own JVM | `ci.yml` |
+| `selected` | one Gradle call with the compile tasks and the test classes that `scope.py` selected for a pull request (`CI_GRADLE_ARGS`); `selected-tests.init.gradle` lets a selected class that holds no test pass | `ci.yml`, pull requests |
+| `fuzz` | the Jazzer seed replays, `app.lensly.fuzz.*`, with `-PfuzzLane` in their own JVM; on a pull request only the targets that name the changed code | `ci.yml` |
 | `lint` | `lintReportDebug` of the main sources of `:app`, `:lumio`, `:shared`, `:vault`, `:vault-gate` and `:lumio-gate` | nightly `build` |
 | `apk` | the Lumio debug APK, `:lumio:assembleDebug` | nightly `build` |
 | `android-tests` | androidTest and benchmark compile of `:app` and `:lumio` | nightly `build` |
@@ -50,7 +73,7 @@ Gradle. A push to master, a failed diff and an empty list run it. Nightly runs e
 Every Gradle call runs with `--offline`, except `resolve`, and none runs with `--continue`. A missing artifact then fails by name.
 The fix is in the build's `resolveAll` wiring (`build.gradle.kts`), not a rerun of the job.
 
-New tests need no CI change: `unit` runs the whole test task of each module, and a new pure JVM module under `core`, `chains`,
+New tests need no CI change: `unit` runs the whole test task of each module, `scope.py` finds test classes by their sources, and a new pure JVM module under `core`, `chains`,
 `abi` or `tools` is found by its `src/test` directory.
 
 ## Load

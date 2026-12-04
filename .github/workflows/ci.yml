@@ -127,7 +127,8 @@ jobs:
           case "$out" in true | false) ;; *) out=true ;; esac
           echo "islands=$out" >> "$GITHUB_OUTPUT"
 
-      # Kani is cached by its version. A hit restores the install; a miss installs it in the Kani step (scripts/ci/run-step.sh kani).
+      # Kani is cached by its version, with the nightly Rust toolchain its setup installs and links from ~/.kani. A hit restores
+      # the install, and the Kani step then runs no setup; a miss installs it in the Kani step (scripts/ci/run-step.sh kani).
       - name: Restore Kani
         id: kani-cache
         if: steps.kani-scope.outputs.islands == 'true'
@@ -137,7 +138,21 @@ jobs:
             ~/.kani
             ~/.cargo/bin/cargo-kani
             ~/.cargo/bin/kani*
-          key: kani-0.68.0-${{ runner.os }}
+            ~/.rustup/toolchains/nightly-*
+            ~/.rustup/update-hashes/nightly-*
+          key: kani-0.68.0-toolchain-${{ runner.os }}
+
+      # The Rust toolchain that islands/rust-toolchain.toml pins, which rustup would otherwise install in each run: Kani builds the
+      # islands with it, and so does Gradle for the host library the unit tests load. The runner's own toolchain is named stable,
+      # so the pinned one is the only directory that starts with a digit.
+      - name: Restore the pinned Rust toolchain
+        if: steps.kani-scope.outputs.islands == 'true' || steps.scope.outputs.gradle != 'none'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.rustup/toolchains/[0-9]*
+            ~/.rustup/update-hashes/[0-9]*
+          key: rust-${{ runner.os }}-${{ hashFiles('islands/rust-toolchain.toml') }}
 
       # Lean is cached by its version, as Kani is. A hit skips the download in the Lean step (scripts/ci/run-step.sh lean).
       - name: Restore Lean
@@ -158,9 +173,13 @@ jobs:
 
       # The step must end within 10 minutes: run-step.sh fails it when the proofs alone take over 9 (KANI_GATE_BUDGET_SECONDS). A hung
       # run fails at the timeout instead of blocking later master runs (master runs do not cancel in progress).
+      # A pull request that changed only islands/src/<module>.rs files runs the gate harnesses of those modules and of the modules
+      # that use them (scripts/ci/scope.py); a push to master and any other change of the islands or of the Kani step run them all.
       - name: Kani
         if: steps.kani-scope.outputs.islands == 'true'
         timeout-minutes: 15
+        env:
+          CI_KANI_MODULES: ${{ steps.scope.outputs.kani }}
         run: scripts/ci/run-step.sh kani
 
       # gitleaks CLI instead of gitleaks-action: the action v3 requires a license key for organization repositories

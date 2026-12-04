@@ -1016,6 +1016,28 @@ real=$(printf '%s\n' README.md docs/testing/guideline.md | python3 -I "$scope" -
 grep -qx 'gradle=none' <<<"$real" && grep -qx 'lean_run=false' <<<"$real" && grep -qx 'selftest=false' <<<"$real" || fail "scope.py selected a build, a proof or the self-test for a Markdown-only change of the real tree"
 real_test=$(cd "$root" && find vault/src/test -name '*Test.kt' | sort | head -n 1)
 grep -q '^gradle_args=:vault:testDebugUnitTest --tests [A-Za-z0-9_.]* --fail-fast$' <<<"$(python3 -I "$scope" --files 2>/dev/null <<<"$real_test")" || fail "scope.py did not select the :vault test task for $real_test"
+# Kani: a changed islands source selects its module and the modules that use it; any other islands file selects every module.
+printf 'pub fn fee() {}\n' >"$tree/islands/src/fee.rs"
+printf 'pub fn call() { crate::fee::fee() }\n' >"$tree/islands/src/jni.rs"
+printf 'pub fn other() {}\n' >"$tree/islands/src/vault.rs"
+expect_scope "a source of one island" 'kani=fee jni' islands/src/fee.rs
+expect_scope "a source no island uses" 'kani=vault' docs/a.md islands/src/vault.rs
+expect_scope "the islands manifest" 'kani=' islands/src/fee.rs islands/Cargo.toml
+expect_scope "the crate root" 'kani=' islands/src/lib.rs
+expect_scope "the gate list" 'kani=' islands/src/fee.rs islands/kani-gate.txt
+expect_scope "the Kani gate script" 'kani=' islands/src/fee.rs scripts/ci/kani-gate.sh
+# kani-gate.sh source: the proofs written in a module are the harnesses kani-gate.txt names for it.
+ksrc=$work/kani-source
+mkdir -p "$ksrc/src"
+printf 'mod proofs {\n    #[kani::proof]\n    #[kani::unwind(3)]\n    fn first() {}\n    #[kani::proof]\n    fn second() {}\n    fn helper() {}\n}\n' >"$ksrc/src/fee.rs"
+printf 'gate fee::proofs::first\nnightly fee::proofs::second\ngate feeder::proofs::third\n' >"$ksrc/kani-gate.txt"
+"$root/scripts/ci/kani-gate.sh" source "$ksrc" fee >/dev/null 2>&1 || fail "kani-gate.sh source rejected a module whose proofs are the named harnesses"
+printf 'gate fee::proofs::first\n' >"$ksrc/kani-gate.txt"
+expect_fail "a proof that kani-gate.txt does not name" "$root/scripts/ci/kani-gate.sh" source "$ksrc" fee
+printf 'gate fee::proofs::first\nnightly fee::proofs::second\ngate fee::proofs::gone\n' >"$ksrc/kani-gate.txt"
+expect_fail "a named harness with no proof in the source" "$root/scripts/ci/kani-gate.sh" source "$ksrc" fee
+expect_fail "a module with no source file" "$root/scripts/ci/kani-gate.sh" source "$ksrc" absent
+expect_fail "a module name that is not a name" env CI_KANI_MODULES='fee;id' "$root/scripts/ci/run-step.sh" kani
 # The selections reach run-step.sh as words of a fixed shape: anything else stops the step before a guard or Gradle runs.
 expect_fail "a guard name that is not a name" env CI_GUARDS='mnemonics;id' "$root/scripts/ci/run-step.sh" guards
 expect_fail "a Gradle flag in the selection" env CI_GRADLE_ARGS=':app:test --init-script x.gradle' "$root/scripts/ci/run-step.sh" selected
@@ -1036,7 +1058,7 @@ expect_kani() {
     [ "$got" = "$want" ] || fail "islands-needed.sh said '$got' for $name, not $want"
 }
 expect_kani true "a file of the islands" islands/src/fee.rs islands/Cargo.lock
-expect_kani false "no file of the islands" app/src/main/java/app/lensly/Foo.kt scripts/ci/scope.py
+expect_kani false "no file of the islands" app/src/main/java/app/lensly/Foo.kt scripts/ci/check-mnemonics.sh
 expect_kani true "the Kani step script alone" scripts/ci/run-step.sh
 expect_kani false "an empty list"
 expect_kani false "a Lean file alone" islands/lean/Amounts.lean
@@ -1046,6 +1068,8 @@ expect_kani true "the nightly harness list" islands/kani-nightly.txt
 expect_kani true "the islands manifest" islands/Cargo.toml
 expect_kani true "the scope script itself" scripts/ci/islands-needed.sh
 expect_kani true "the workflow file" .github/workflows/ci.yml
+expect_kani true "the script that picks the harnesses" scripts/ci/scope.py
+expect_kani true "the Kani gate checks" scripts/ci/kani-gate.sh
 [ "$("$islands_needed" 0000000000000000000000000000000000000001 2>/dev/null)" = true ] || fail "islands-needed.sh did not run Kani when the diff failed"
 [ "$("$islands_needed" 2>/dev/null)" = true ] || fail "islands-needed.sh did not run Kani with no base commit"
 # The workflow passes a base commit, so the git diff path runs: a real repository with one islands/src change and one docs change (#2596).

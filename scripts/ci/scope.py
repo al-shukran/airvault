@@ -17,6 +17,8 @@ It prints key=value lines for $GITHUB_OUTPUT and one reason per decision on stde
   gradle_args=<args>     gradle=selected: the compile tasks of the changed modules and of the modules that depend on them, and
                          the test tasks with one --tests per selected class (CI_GRADLE_ARGS)
   fuzz=true|false, fuzz_tests=<classes>   the fuzz seed replays; gradle=selected names the targets (CI_FUZZ_TESTS)
+  kani=<modules>         the islands modules whose gate harnesses run when islands-needed.sh says Kani runs (CI_KANI_MODULES);
+                         empty means every gate harness
 
 The rule: whoever touches a file answers for that file. A Markdown or docs change runs no build, test or proof. A Kotlin or Java
 source selects the test classes that name one of its declarations (in its module and the modules that depend on it), through test
@@ -25,7 +27,8 @@ file (a build file, a resource value, an asset) selects all tests of its module;
 island source selects the tests that name the Kotlin bindings of :core:islands. The pixel tests, androidTest, the benchmarks and the
 release source sets belong to nightly.yml. Everything runs
 (gradle=full, every guard, every Lean file) for a push, for a change to the gate itself (ci.yml, run-step.sh, this script), and
-whenever the answer is in doubt: no base, a failed diff, an empty list or an error here. Kani has its own script (islands-needed.sh).
+whenever the answer is in doubt: no base, a failed diff, an empty list or an error here. islands-needed.sh decides whether Kani
+runs; a change to islands/src/<module>.rs alone then runs the gate harnesses of that module and of the modules that use it.
 """
 import os
 import re
@@ -51,6 +54,8 @@ GUARDS = [  # name, the files it reads
 DOC = re.compile(r"\.md$|^docs/|^changelog\.d/|^signatures/|^LICENSE$|^\.gitignore$|^\.gitattributes$")
 GATE = re.compile(r"^\.github/workflows/ci\.yml$|^scripts/ci/(run-step\.sh|scope\.py|selected-tests\.init\.gradle)$")
 CI_FILES = re.compile(r"^scripts/|^\.github/")
+KANI_ALL = re.compile(r"^islands/|^scripts/ci/(kani-gate|islands-needed)\.sh$")
+KANI_NONE = re.compile(r"^islands/lean/|\.md$")
 GRADLE_GLOBAL = re.compile(r"^gradle/|^gradlew|^gradle\.properties$|^(settings|build)\.gradle(\.kts)?$|^(build-logic|buildSrc)/|^licenses/")
 DEPS = re.compile(r"\.gradle(\.kts)?$|^gradle/|^gradle\.properties$|(^|/)Cargo\.(toml|lock)$|^\.github/workflows/")
 WRAPPER = re.compile(r"^gradle/wrapper/|^gradlew")
@@ -284,11 +289,36 @@ def lean_files(root, files):
     return sorted(picked)
 
 
+def kani_modules(root, files):
+    """The islands modules whose gate harnesses a change reaches: each changed islands/src/<module>.rs and the modules that use it
+    (crate::<module>). Empty means every module: another file of the islands or of the Kani step changed."""
+    src = os.path.join(root, "islands", "src")
+    changed = set()
+    for path in files:
+        module = re.fullmatch(r"islands/src/(\w+)\.rs", path)
+        if module and module.group(1) != "lib":
+            changed.add(module.group(1))
+        elif KANI_ALL.search(path) and not KANI_NONE.search(path):
+            return []
+    users = {}
+    for leaf in os.listdir(src) if os.path.isdir(src) else []:
+        if leaf.endswith(".rs"):
+            for used in set(re.findall(r"\bcrate::(\w+)", read(os.path.join(src, leaf)))):
+                users.setdefault(used, set()).add(leaf[:-3])
+    todo = list(changed)
+    while todo:
+        for user in users.get(todo.pop(), ()):
+            if user not in changed:
+                changed.add(user)
+                todo.append(user)
+    return sorted(changed)
+
+
 def full(reason):
     log(reason + ", so everything runs")
     return {"wrapper": "true", "guards": " ".join(g for g, _ in GUARDS), "guards_run": "true", "selftest": "true", "lean": "",
             "lean_run": "true", "lean_all": "true", "deps": "true", "gradle": "full", "manifest": "true", "gradle_args": "",
-            "fuzz": "true", "fuzz_tests": ""}
+            "fuzz": "true", "fuzz_tests": "", "kani": ""}
 
 
 def decide(root, files):
@@ -304,7 +334,7 @@ def decide(root, files):
     out = {"wrapper": str(any(WRAPPER.search(f) for f in files)).lower(), "guards": " ".join(guards), "guards_run": "true",
            "selftest": str(ci).lower(), "lean": " ".join(lean), "lean_run": str(bool(lean)).lower(), "lean_all": "false",
            "deps": str(any(DEPS.search(f) for f in files)).lower(), "gradle": "none", "manifest": "false", "gradle_args": "",
-           "fuzz": "false", "fuzz_tests": ""}
+           "fuzz": "false", "fuzz_tests": "", "kani": " ".join(kani_modules(root, files))}
     code = [f for f in files if not DOC.search(f)]
     hit = next((f for f in code if GRADLE_GLOBAL.search(f)), None)
     if hit:
@@ -321,8 +351,8 @@ def decide(root, files):
         if args or fuzz or selection.manifest:
             out.update(gradle="selected", manifest=str(selection.manifest).lower(), gradle_args=" ".join(args),
                        fuzz=str(bool(fuzz)).lower(), fuzz_tests=" ".join(fuzz))
-    log("%d changed file(s), %d outside docs; guards: %s; self-test: %s; Lean: %s; Gradle: %s%s" % (
-        len(files), len(code), out["guards"] or "none", out["selftest"], out["lean"] or "none", out["gradle"],
+    log("%d changed file(s), %d outside docs; guards: %s; self-test: %s; Lean: %s; Kani modules, if Kani runs: %s; Gradle: %s%s" % (
+        len(files), len(code), out["guards"] or "none", out["selftest"], out["lean"] or "none", out["kani"] or "all", out["gradle"],
         " " + out["gradle_args"] if out["gradle_args"] else ""))
     return out
 
