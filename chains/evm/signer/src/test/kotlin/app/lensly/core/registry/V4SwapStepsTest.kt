@@ -172,6 +172,8 @@ private fun onPeriphery(input: ByteArray, periphery: V4SwapSteps.Periphery): Pai
 private const val TICK_SPACING_REASON =
     "not shown. The review shows the pool's tokens, fee and any hook, but two pools that share these can have different tick spacings."
 private const val HOOK_DATA_ROW = "Hook data not shown. Only the pool's hook reads it, and a warning names the hook if the pool has one."
+private const val NO_HOOK_DATA_LINE = "Hook data not shown. It is empty, and the pool has no hook."
+private const val NO_HOP_PRICE_LINE = "Minimum price per pool not shown. None is set."
 
 private const val HOP_PRICE_UNREAD =
     "Command 0x10 sets a minimum price for each pool of a v4 swap, which Lensly does not show yet. Its raw input is under Details."
@@ -179,7 +181,6 @@ private const val HOP_PRICE_COUNT_REVERTS =
     "Command 0x10 sets a different number of minimum prices than pools in a v4 swap, so the router would revert. Its raw input is under Details."
 
 class V4SwapStepsTest {
-
     @Test
     fun anExactInputSwapFromEthReadsItsSwapSettleAndTakeAll() {
         // Transaction 0xcd9bb2ab02b0ae29c5c2db0b512faf598341a30eafee971ab7f3c6afbd733667, on Universal Router V2: a swap of 0.2985 ETH with no
@@ -494,78 +495,12 @@ class V4SwapStepsTest {
         assertEquals(emptyList(), steps.warnings)
     }
 
-    @Test
-    fun aTakeToTheRouterLeavesTheOutputThereUntilAnotherStepTakesItOut() {
-        fun leaves(actions: ByteArray, params: List<ByteArray>) = assertNotNull(stepsOfV4(v4Input(actions, params))).leavesInRouter
-        val toRouter = takeParam(USDC, ADDRESS_THIS, BigInteger.TEN)
-
-        assertTrue(leaves(byteArrayOf(0x0e), listOf(toRouter)))
-        assertTrue(leaves(byteArrayOf(0x10), listOf(abiAddressWord(USDC) + abiAddressWord(ADDRESS_THIS) + abiWord(BigInteger.valueOf(50)))))
-        // A take to the signer or the message sender, and a take-all, leave nothing.
-        assertFalse(leaves(byteArrayOf(0x0e), listOf(takeParam(USDC, SIGNER, BigInteger.TEN))))
-        assertFalse(leaves(byteArrayOf(0x0e), listOf(takeParam(USDC, MSG_SENDER, BigInteger.TEN))))
-        assertFalse(leaves(byteArrayOf(0x0f), listOf(pairParam(USDC, BigInteger.ZERO))))
-        // The router pays the whole of it into the pool manager.
-        assertFalse(leaves(byteArrayOf(0x0e, 0x0b), listOf(toRouter, settleParam(USDC, CONTRACT_BALANCE, payerIsUser = false))))
-        assertTrue(leaves(byteArrayOf(0x0e, 0x0b), listOf(toRouter, settleParam(USDC, CONTRACT_BALANCE, payerIsUser = true))))
-    }
-
     /** #2331: a take portion of 0 bips takes nothing (DeltaResolver `_take` returns at once), so it leaves nothing in the router. */
     @Test
     fun aTakePortionOfNothingToTheRouterLeavesNothingThere() {
         val steps = assertNotNull(stepsOfV4(v4Input(byteArrayOf(0x10), listOf(abiAddressWord(USDC) + abiAddressWord(ADDRESS_THIS) + abiWord(BigInteger.ZERO)))))
 
         assertEquals(listOf("Take 0% of all USDC owed to the router from Uniswap v4 to the router"), steps.lines)
-        assertFalse(steps.leavesInRouter)
-    }
-
-    @Test
-    fun aSweepAfterAV4TakeToTheRouterTakesTheOutputOut() {
-        val take = v4Input(byteArrayOf(0x0e), listOf(takeParam(USDC, ADDRESS_THIS, BigInteger.TEN)))
-        val sweep = abiAddressWord(USDC) + abiAddressWord(SIGNER) + abiWord(BigInteger.ZERO)
-        fun leaves(vararg inputs: ByteArray): Boolean = assertNotNull(
-            CallSteps.describe(
-                STEP_REGISTRY,
-                1,
-                UR_V2,
-                EXECUTE,
-                EXECUTE_SIGNATURE,
-                SIGNER,
-                BigInteger.ZERO,
-                listOf(
-                    DecodedParam(EXECUTE_PARAMS[0], AbiValue.Dynamic(if (inputs.size == 1) "10" else "1004")),
-                    DecodedParam(EXECUTE_PARAMS[1], AbiValue.Items(inputs.map { AbiValue.Dynamic(it.toHex()) })),
-                    DecodedParam(EXECUTE_PARAMS[2], AbiValue.Word("00".repeat(ABI_WORD))),
-                ),
-            ),
-        ).leavesInRouter
-
-        assertTrue(leaves(take))
-        assertFalse(leaves(take, sweep))
-    }
-
-    @Test
-    fun aTakeToTheRoutersOwnAddressLeavesTheOutputThereAndAnExactSettleFromTheRouterTakesItOut() {
-        fun leaves(actions: ByteArray, params: List<ByteArray>) = assertNotNull(stepsOfV4(v4Input(actions, params))).leavesInRouter
-        val toRouter = takeParam(USDC, UR_V2, BigInteger.TEN)
-
-        assertTrue(leaves(byteArrayOf(0x0e), listOf(toRouter)))
-        assertTrue(leaves(byteArrayOf(0x10), listOf(abiAddressWord(USDC) + abiAddressWord(UR_V2) + abiWord(BigInteger.valueOf(50)))))
-        assertFalse(leaves(byteArrayOf(0x0e, 0x0b), listOf(toRouter, settleParam(USDC, CONTRACT_BALANCE, payerIsUser = false))))
-    }
-
-    @Test
-    fun ethSentWithAV4SwapIsSpentByTheSwapThatPaysItAndOtherwiseLeftInTheRouter() {
-        val ethIn = BigInteger("2985").multiply(BigInteger.TEN.pow(14))
-        val signer = "0x5ea7fcf5a8ac7a5d9aaa762ed9ffdd98323c703e"
-
-        // The real swap of 0.2985 ETH: with exactly that sent, Lensly shows no leftover (a part may stay, see below); with more sent,
-        // the rest stays in the router and Lensly shows it.
-        assertFalse(assertNotNull(stepsOf(StepVectors.V4_SWAP_EXACT_IN_SINGLE_TAKE_ALL, signer, ethIn)).leavesInRouter)
-        assertTrue(assertNotNull(stepsOf(StepVectors.V4_SWAP_EXACT_IN_SINGLE_TAKE_ALL, signer, ethIn + BigInteger.ONE)).leavesInRouter)
-        // The pool may fill that swap in part (#2407): with exactly that sent, what it does not take may stay, which is a caution and no leftover.
-        assertTrue(assertNotNull(stepsOf(StepVectors.V4_SWAP_EXACT_IN_SINGLE_TAKE_ALL, signer, ethIn)).mayStayInRouter)
-        assertFalse(assertNotNull(stepsOf(StepVectors.V4_SWAP_EXACT_IN_SINGLE_TAKE_ALL, signer, ethIn + BigInteger.ONE)).mayStayInRouter)
     }
 
     @Test
@@ -573,41 +508,14 @@ class V4SwapStepsTest {
         // #2418: a v4 swap leaves a delta in the pool manager, and only a native settle pays the router's ETH (DeltaResolver `_settle`).
         val five = BigInteger.valueOf(5).multiply(BigInteger.TEN.pow(18))
         val key = poolKey(NATIVE_COIN, USDC, 500)
-        val buyEth = singlePool(key, zeroForOne = false, amount = five, limit = BigInteger.TEN.pow(12))
         val sellEth = singlePool(key, zeroForOne = true, amount = five, limit = BigInteger.ZERO)
-        val settleUsdc = pairParam(USDC, BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE))
         val takeUsdc = pairParam(USDC, BigInteger.ZERO)
         fun steps(actions: ByteArray, vararg params: ByteArray) = assertNotNull(stepsOfV4(v4Input(actions, params.toList()), value = five))
 
-        // The exact output's 5 ETH covers the exact input's 5 ETH debt, no native settle runs, and the 5 ETH sent surely stays.
-        val netted = steps(byteArrayOf(0x08, 0x06, 0x0c, 0x0f), buyEth, sellEth, settleUsdc, takeUsdc)
-        assertTrue(netted.leavesInRouter)
-        assertFalse(netted.mayStayInRouter)
-        // After an exact output of 5 ETH the native debt is not known, so a settle of all of it spends a part that is not known, and the
-        // ETH still shows as left in the router, on V2 and on 2.1.2 (FS-660 M5).
-        val nettedBySettle = assertNotNull(stepsOfV4(v4Input(byteArrayOf(0x08, 0x06, 0x0c, 0x0c, 0x0f),
-            listOf(buyEth, sellEth, pairParam(NATIVE_COIN, five), settleUsdc, takeUsdc)), value = five))
-        assertTrue(nettedBySettle.leavesInRouter)
-        assertFalse(nettedBySettle.mayStayInRouter)
-        val buyEthAtLeast = singlePoolWithPrice(key, zeroForOne = false, amount = five, limit = BigInteger.TEN.pow(12), price = BigInteger.ZERO)
-        val sellEthPriced = singlePoolWithPrice(key, zeroForOne = true, amount = five, limit = BigInteger.ZERO, price = BigInteger.ZERO)
-        assertTrue(assertNotNull(stepsOfV4(v4Input(byteArrayOf(0x08, 0x06, 0x0c, 0x0c, 0x0f),
-            listOf(buyEthAtLeast, sellEthPriced, pairParam(NATIVE_COIN, five), settleUsdc, takeUsdc)), value = five, router = UR_2_1_2)).leavesInRouter)
-        // A settle-all reverts when the debt is above its maximum: when the pool fills the 5 ETH swap the call reverts, and when the call
-        // goes through it pays at most 1 ETH, so the rest of the 5 ETH sent can stay. Lensly shows the DANGER.
-        assertTrue(steps(byteArrayOf(0x06, 0x0c, 0x0f), sellEth, pairParam(NATIVE_COIN, BigInteger.TEN.pow(18)), takeUsdc).leavesInRouter)
         // The usual swap: the settle of the whole debt pays up to the 5 ETH, so a part may stay, and no part surely does.
         listOf(pairParam(NATIVE_COIN, five) to 0x0c, settleParam(NATIVE_COIN, BigInteger.ZERO, payerIsUser = true) to 0x0b).forEach { (settle, id) ->
             val usual = steps(byteArrayOf(0x06, id.toByte(), 0x0f), sellEth, settle, takeUsdc)
-            assertFalse(usual.leavesInRouter)
-            assertTrue(usual.mayStayInRouter)
         }
-        // A settle of a stated amount pays exactly it, or the unlock reverts on the open credit, so the 5 ETH settled first is all spent,
-        // and a later exact input of the router's whole credit (OPEN_DELTA) spends that credit, not the router's ETH.
-        val settledFirst = steps(byteArrayOf(0x0b, 0x06, 0x0f, 0x0f), settleParam(NATIVE_COIN, five, payerIsUser = false),
-            singlePool(key, zeroForOne = true, amount = BigInteger.ZERO, limit = BigInteger.ZERO), takeUsdc, pairParam(NATIVE_COIN, BigInteger.ZERO))
-        assertFalse(settledFirst.leavesInRouter)
-        assertFalse(settledFirst.mayStayInRouter)
     }
 
     /** Lensly does not net the ETH a swap pays out against the ETH debt (FS-660 M5), so a settle after it shows the ETH sent as left. */
@@ -620,14 +528,6 @@ class V4SwapStepsTest {
         fun steps(value: BigInteger, actions: ByteArray, vararg params: ByteArray) =
             assertNotNull(stepsOfV4(v4Input(actions, params.toList()), value = value))
 
-        // 1 ETH sent, an exact output of 5 ETH and an exact input of 6 ETH: the settle-all pays an amount that is not known.
-        val buyFive = singlePool(key, zeroForOne = false, amount = eth.multiply(BigInteger.valueOf(5)), limit = BigInteger.TEN.pow(12))
-        val sellSix = singlePool(key, zeroForOne = true, amount = eth.multiply(BigInteger.valueOf(6)), limit = BigInteger.ZERO)
-        val netDebt = steps(eth, byteArrayOf(0x08, 0x06, 0x0c, 0x0c, 0x0f), buyFive, sellSix, pairParam(NATIVE_COIN, eth.multiply(BigInteger.valueOf(6))),
-            settleUsdc, takeUsdc)
-        assertTrue(netDebt.leavesInRouter)
-        assertFalse(netDebt.mayStayInRouter)
-
         // The same for an exact output path of 5 ETH, 5 ETH taken to the sender (a debt) and an exact input of 5 ETH. Without the exact output
         // the debt is at most 10 ETH, and the settle-all spends up to that.
         val five = eth.multiply(BigInteger.valueOf(5))
@@ -636,90 +536,14 @@ class V4SwapStepsTest {
         val sellFive = singlePool(key, zeroForOne = true, amount = five, limit = BigInteger.ZERO)
         val settleTen = pairParam(NATIVE_COIN, eth.multiply(BigInteger.TEN))
         val taken = steps(five, byteArrayOf(0x09, 0x0e, 0x06, 0x0c, 0x0c, 0x0f), buyPath, takeFive, sellFive, settleTen, settleUsdc, takeUsdc)
-        assertTrue(taken.leavesInRouter)
-        assertFalse(taken.mayStayInRouter)
-        val control = steps(five, byteArrayOf(0x0e, 0x06, 0x0c, 0x0c, 0x0f), takeFive, sellFive, settleTen, settleUsdc, takeUsdc)
-        assertFalse(control.leavesInRouter)
-        assertTrue(control.mayStayInRouter)
-
-        // A take of all the ETH makes the ETH debt not known, so the settle-all spends a part that is not known and the 1 ETH shows as left
-        // (the real router reverts this order: DeltaNotPositive).
-        val takeAll = steps(eth, byteArrayOf(0x06, 0x08, 0x0f, 0x0c, 0x0c, 0x0f), sellSix, buyFive, pairParam(NATIVE_COIN, BigInteger.ZERO),
-            pairParam(NATIVE_COIN, eth.multiply(BigInteger.valueOf(6))), settleUsdc, takeUsdc)
-        assertTrue(takeAll.leavesInRouter)
     }
 
     /**
-     * 6 ETH sent, an exact output of 5 ETH, an exact input of 6 ETH, a SETTLE_ALL of ETH of at most 6 and a TAKE_ALL of USDC. The exact
-     * output makes the ETH debt not known, so every router shows the leftover whatever stays, also the two that do not check what an exact
-     * output delivers (V2, 2.1.1). When the pool fills both swaps the settle pays 1 ETH and 5 ETH stay: the case
-     * v4-eth-bought-nets-the-eth-debt of router-verdict-cases.tsv runs this shape on V2.
+     * #2558: a V4_SWAP command that is not read is shown as its raw input, wherever its first unread action stands: here a readable SETTLE
+     * comes before a dynamic-fee swap, which the router runs and Lensly does not read.
      */
     @Test
-    fun aSettleAfterAnExactOutputOfEthShowsTheLeftoverOnEveryRouter() {
-        val eth = BigInteger.TEN.pow(18)
-        val six = eth.multiply(BigInteger.valueOf(6))
-        val key = poolKey(NATIVE_COIN, USDC, 500)
-        val five = eth.multiply(BigInteger.valueOf(5))
-        val limit = BigInteger.TEN.pow(12)
-        // 4d85e047 (V2) has no minHopPriceX36; 3231810e (2.1.1) and 545a5d2a (2.1.2) add it to each swap struct.
-        fun input(priced: Boolean) = v4Input(byteArrayOf(0x08, 0x06, 0x0c, 0x0f), listOf(
-            if (priced) singlePoolWithPrice(key, false, five, limit, BigInteger.ZERO) else singlePool(key, false, five, limit),
-            if (priced) singlePoolWithPrice(key, true, six, BigInteger.ZERO, BigInteger.ZERO) else singlePool(key, true, six, BigInteger.ZERO),
-            pairParam(NATIVE_COIN, six),
-            pairParam(USDC, BigInteger.ZERO),
-        ))
-        listOf(UR_V2 to false, UR_2_1_1 to true, UR_2_1_2 to true).forEach { (router, priced) ->
-            val shown = assertNotNull(stepsOfV4(input(priced), value = six, router = router))
-            assertTrue(shown.leavesInRouter, router)
-            assertFalse(shown.mayStayInRouter, router)
-        }
-    }
-
-    /** #2457: a SETTLE of 0 of a token, paid by the router, pays the router's whole debt of it from the router's own balance. */
-    @Test
-    fun aSettleOfZeroOfATokenFromTheRouterSpendsUpToItsDebt() {
-        val hundred = BigInteger.valueOf(100_000_000)
-        val key = poolKey(NATIVE_COIN, USDC, 500)
-        // PERMIT2_TRANSFER_FROM: 100 USDC from the signer to the router.
-        val transfer = abiAddressWord(USDC) + abiAddressWord(ADDRESS_THIS) + abiWord(hundred)
-        val takeEth = pairParam(NATIVE_COIN, BigInteger.ZERO)
-        fun steps(actions: ByteArray, vararg params: ByteArray): ShownSteps = assertNotNull(
-            CallSteps.describe(
-                STEP_REGISTRY,
-                1,
-                UR_V2,
-                EXECUTE,
-                EXECUTE_SIGNATURE,
-                SIGNER,
-                BigInteger.ZERO,
-                listOf(
-                    DecodedParam(EXECUTE_PARAMS[0], AbiValue.Dynamic("0210")),
-                    DecodedParam(EXECUTE_PARAMS[1], AbiValue.Items(listOf(transfer, v4Input(actions, params.toList())).map { AbiValue.Dynamic(it.toHex()) })),
-                    DecodedParam(EXECUTE_PARAMS[2], AbiValue.Word("00".repeat(ABI_WORD))),
-                ),
-            ),
-        )
-
-        // The swap of the 100 USDC owes up to 100 USDC, which the settle pays from the router: none surely stays, and a part may.
-        val sell = singlePool(key, zeroForOne = false, amount = hundred, limit = BigInteger.ZERO)
-        val paid = steps(byteArrayOf(0x06, 0x0b, 0x0f), sell, settleParam(USDC, BigInteger.ZERO, payerIsUser = false), takeEth)
-        assertFalse(paid.leavesInRouter)
-        assertTrue(paid.mayStayInRouter)
-        // Paid by the signer, the router keeps its 100 USDC.
-        assertTrue(steps(byteArrayOf(0x06, 0x0b, 0x0f), sell, settleParam(USDC, BigInteger.ZERO, payerIsUser = true), takeEth).leavesInRouter)
-        // After an exact output paid in USDC the debt is not known, so the settle spends an unknown part and the USDC is still read as staying.
-        val buy = singlePool(key, zeroForOne = false, amount = BigInteger.TEN, limit = hundred)
-        assertTrue(steps(byteArrayOf(0x08, 0x0b, 0x0f), buy, settleParam(USDC, BigInteger.ZERO, payerIsUser = false), takeEth).leavesInRouter)
-    }
-
-    /**
-     * #2558: a V4_SWAP command that is not read leaves no router op, wherever its first unread action stands. The readable SETTLE before a
-     * dynamic-fee swap, which the router runs and Lensly does not read, must not pay the router's 100 USDC in the report: the call reads as
-     * the transfer alone, which leaves the USDC in the router.
-     */
-    @Test
-    fun anUnreadV4SwapLeavesNoRouterOpOfTheActionsReadBeforeIt() {
+    fun anUnreadV4SwapIsItsRawInputWhateverWasReadBeforeIt() {
         val hundred = BigInteger.valueOf(100_000_000)
         // PERMIT2_TRANSFER_FROM: 100 USDC from the signer to the router.
         val transfer = abiAddressWord(USDC) + abiAddressWord(ADDRESS_THIS) + abiWord(hundred)
@@ -745,60 +569,9 @@ class V4SwapStepsTest {
         val dynamic = singlePool(poolKey(NATIVE_COIN, USDC, 0x800000), zeroForOne = false, amount = BigInteger.ONE, limit = BigInteger.ZERO)
         val takeEth = pairParam(NATIVE_COIN, BigInteger.ZERO)
         val unreadLast = v4Input(byteArrayOf(0x06, 0x0b, 0x06, 0x0f), listOf(sell, settle, dynamic, takeEth))
-        val unreadFirst = v4Input(byteArrayOf(0x06, 0x06, 0x0b, 0x0f), listOf(dynamic, sell, settle, takeEth))
 
         val last = steps("0210", transfer, unreadLast)
         assertEquals("Command 0x10 could not be read: raw input 0x${unreadLast.toHex()}", last.lines.last())
-        assertTrue(last.leavesInRouter)
-        assertFalse(last.mayStayInRouter)
-        val first = steps("0210", transfer, unreadFirst)
-        val transferOnly = steps("02", transfer)
-        listOf(first, transferOnly).forEach {
-            assertEquals(last.leavesInRouter, it.leavesInRouter)
-            assertEquals(last.mayStayInRouter, it.mayStayInRouter)
-        }
-    }
-
-    @Test
-    fun ethSentWithAV4CallThatNeverSpendsItIsLeftInTheRouterUnlessASettleOfTheWholeBalanceTakesIt() {
-        fun leaves(actions: ByteArray, params: List<ByteArray>, value: BigInteger = BigInteger.TEN) =
-            assertNotNull(stepsOfV4(v4Input(actions, params), value = value)).leavesInRouter
-        val takeToSigner = takeParam(USDC, SIGNER, BigInteger.TEN)
-
-        assertTrue(leaves(byteArrayOf(0x0e), listOf(takeToSigner)))
-        assertFalse(leaves(byteArrayOf(0x0e), listOf(takeToSigner), value = BigInteger.ZERO))
-        // A settle of the router's whole ETH balance takes all of it, and a settle of a stated amount does not, nor does a settle-all.
-        assertFalse(leaves(byteArrayOf(0x0e, 0x0b), listOf(takeToSigner, settleParam(NATIVE_COIN, CONTRACT_BALANCE, payerIsUser = false))))
-        assertTrue(leaves(byteArrayOf(0x0e, 0x0b), listOf(takeToSigner, settleParam(NATIVE_COIN, BigInteger.ONE, payerIsUser = false))))
-        assertTrue(leaves(byteArrayOf(0x0e, 0x0c), listOf(takeToSigner, pairParam(NATIVE_COIN, BigInteger.TEN))))
-    }
-
-    @Test
-    fun anExactOutputSwapFromEthSpendsAnUnknownPartOfTheEthSent() {
-        val key = poolKey(NATIVE_COIN, USDC, 500)
-        val exactOut = singlePool(key, zeroForOne = true, amount = BigInteger.TEN, limit = BigInteger.TEN)
-        val sweepNative = abiAddressWord(NATIVE_COIN) + abiAddressWord(SIGNER) + abiWord(BigInteger.ZERO)
-        fun steps(vararg inputs: ByteArray, commands: String) = assertNotNull(
-            CallSteps.describe(
-                STEP_REGISTRY,
-                1,
-                UR_V2,
-                EXECUTE,
-                EXECUTE_SIGNATURE,
-                SIGNER,
-                BigInteger.TEN,
-                listOf(
-                    DecodedParam(EXECUTE_PARAMS[0], AbiValue.Dynamic(commands)),
-                    DecodedParam(EXECUTE_PARAMS[1], AbiValue.Items(inputs.map { AbiValue.Dynamic(it.toHex()) })),
-                    DecodedParam(EXECUTE_PARAMS[2], AbiValue.Word("00".repeat(ABI_WORD))),
-                ),
-            ),
-        )
-        val swap = v4Input(byteArrayOf(0x08), listOf(exactOut))
-
-        // The router cannot say how much ETH the swap used, so the rest is left until a sweep of the native coin takes it out.
-        assertTrue(steps(swap, commands = "10").leavesInRouter)
-        assertFalse(steps(swap, sweepNative, commands = "1004").leavesInRouter)
     }
 
     @Test
@@ -891,8 +664,11 @@ class V4SwapStepsTest {
                 assertNull(onPeriphery(input(action, oldParam), periphery).first, "0x%02x on $periphery".format(action))
                 val after = onPeriphery(input(action, newSwap.second), periphery).second
                 assertTrue(after.described, "0x%02x on $periphery".format(action))
-                // No minimum price per hop is left unshown with no caution row, so the rows are those of the same swap on 4d85e047.
-                assertEquals(before.unshown, after.unshown, "0x%02x on $periphery".format(action))
+                // A single pool's minimum price of 0 adds the line of its Default once; a path's empty list of prices holds no value, so it adds
+                // none. The other lines are those of the same swap on 4d85e047.
+                val single = action == 0x06 || action == 0x08
+                assertEquals(if (single) 1 else 0, after.unshown.count { it == NO_HOP_PRICE_LINE }, "0x%02x on $periphery".format(action))
+                assertEquals(before.unshown, after.unshown - NO_HOP_PRICE_LINE, "0x%02x on $periphery".format(action))
                 if (action == 0x06 || action == 0x07) assertEquals(before.lines, after.lines, "0x%02x on $periphery".format(action))
             }
         }
@@ -1002,7 +778,7 @@ class V4SwapStepsTest {
             steps.unshown.filter { it.startsWith("Hook data") }
         }
 
-        assertEquals(listOf(emptyList(), emptyList()), hookRows(NO_HOOK, ByteArray(0)))
+        assertEquals(listOf(listOf(NO_HOOK_DATA_LINE), listOf(NO_HOOK_DATA_LINE)), hookRows(NO_HOOK, ByteArray(0)))
         assertEquals(listOf(listOf(HOOK_DATA_ROW), listOf(HOOK_DATA_ROW)), hookRows(NO_HOOK, data))
         assertEquals(listOf(listOf(HOOK_DATA_ROW), listOf(HOOK_DATA_ROW)), hookRows(OTHER, ByteArray(0)))
         assertEquals(listOf(listOf(HOOK_DATA_ROW), listOf(HOOK_DATA_ROW)), hookRows(OTHER, data))
@@ -1015,10 +791,10 @@ class V4SwapStepsTest {
         val steps = assertNotNull(stepsOfV4(v4Input(byteArrayOf(0x07), listOf(pathSwap(USDC, hops, BigInteger.valueOf(1_000_000), BigInteger.ZERO)))))
 
         assertEquals(
-            listOf("First pool tick spacing $TICK_SPACING_REASON", "Second pool tick spacing $TICK_SPACING_REASON", HOOK_DATA_ROW),
+            listOf("First pool tick spacing $TICK_SPACING_REASON", "Second pool tick spacing $TICK_SPACING_REASON", HOOK_DATA_ROW, NO_HOOK_DATA_LINE),
             steps.unshown.filter { "tick spacing" in it || it.startsWith("Hook data") },
         )
         val single = assertNotNull(stepsOfV4(v4Input(byteArrayOf(0x06), listOf(singlePool(poolKey(USDC, WETH, 500), true, BigInteger.TEN, BigInteger.ZERO)))))
-        assertEquals(listOf("Pool tick spacing $TICK_SPACING_REASON"), single.unshown.filter { "tick spacing" in it || it.startsWith("Hook data") })
+        assertEquals(listOf("Pool tick spacing $TICK_SPACING_REASON", NO_HOOK_DATA_LINE), single.unshown.filter { "tick spacing" in it || it.startsWith("Hook data") })
     }
 }

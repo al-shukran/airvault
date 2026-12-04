@@ -303,7 +303,7 @@ class StepLedgerTest {
     }
 
     @Test
-    fun aDefaultAddsNoCautionRow() {
+    fun aDefaultAddsItsLine() {
         // The flag 0x...01 is the message sender, which outside a batch is the signer.
         listOf(SIGNER, "0x0000000000000000000000000000000000000001").forEach { recipient ->
             val call = defaultCall(BigInteger.ZERO, recipient)
@@ -313,8 +313,9 @@ class StepLedgerTest {
 
             val steps = ShownSteps.of(call, CallSteps(line { text("a step") }))
             assertEquals(listOf("a step"), steps.lines, recipient)
-            assertEquals(emptyList(), steps.unshown, recipient)
-            assertEquals(emptyList(), call.ledger.unshownRows(), recipient)
+            val lines = listOf("Price limit not shown. It is 0, no limit.", "Recipient not shown. It is the signing account.")
+            assertEquals(lines, steps.unshown, recipient)
+            assertEquals(lines, call.ledger.unshownRows(), recipient)
             assertEquals(0, call.ledger.exemptCount(), recipient)
         }
     }
@@ -356,7 +357,7 @@ class StepLedgerTest {
         assertFailsWith<IllegalArgumentException> { paidByYou.arg(0).unshownAsDefault(Default.PAYER_ROUTER, paidByYou) }
         paidByRouter.arg(0).unshownAsDefault(Default.PAYER_ROUTER, paidByRouter)
         assertEquals(listOf("a step"), ShownSteps.of(paidByRouter, CallSteps(line { text("a step") })).lines)
-        assertEquals(emptyList(), paidByRouter.ledger.unshownRows())
+        assertEquals(listOf("Payer not shown. It is the router, which pays from the tokens it holds."), paidByRouter.ledger.unshownRows())
     }
 
     @Test
@@ -379,7 +380,7 @@ class StepLedgerTest {
         assertFailsWith<IllegalArgumentException> { some.arg(0).unshownAsDefault(Default.PERMIT_NO_DETAILS, some) }
         none.arg(0).unshownAsDefault(Default.PERMIT_NO_DETAILS, none)
         assertEquals(listOf("a step"), ShownSteps.of(none, CallSteps(line { text("a step") })).lines)
-        assertEquals(emptyList(), none.ledger.unshownRows())
+        assertEquals(listOf("Permit spender not shown. The permit holds no details, so it approves nothing."), none.ledger.unshownRows())
     }
 
     @Test
@@ -393,7 +394,7 @@ class StepLedgerTest {
         assertFailsWith<IllegalArgumentException> { hooked.arg(0).unshownAsDefault(Default.NO_HOOK, hooked) }
         none.arg(0).unshownAsDefault(Default.NO_HOOK, none)
         assertEquals(listOf("a step"), ShownSteps.of(none, CallSteps(line { text("a step") })).lines)
-        assertEquals(emptyList(), none.ledger.unshownRows())
+        assertEquals(listOf("Hook not shown. The pool has no hook."), none.ledger.unshownRows())
     }
 
     /** #2305: the no-hook-data default holds only for empty hook data, so data that holds anything keeps its caution row. */
@@ -408,7 +409,7 @@ class StepLedgerTest {
         assertFailsWith<IllegalArgumentException> { some.arg(0).unshownAsDefault(Default.NO_HOOK_DATA, some) }
         none.arg(0).unshownAsDefault(Default.NO_HOOK_DATA, none)
         assertEquals(listOf("a step"), ShownSteps.of(none, CallSteps(line { text("a step") })).lines)
-        assertEquals(emptyList(), none.ledger.unshownRows())
+        assertEquals(listOf("Hook data not shown. It is empty, and the pool has no hook."), none.ledger.unshownRows())
     }
 
     @Test

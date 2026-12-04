@@ -30,7 +30,7 @@ private const val SELECTOR_BYTES = 4
  * one value that changes nothing, such as a price limit of 0, may be left unshown as a [Default], which adds no caution row.
  * [verdict] asks the island whether the steps of the call may be shown.
  *
- * One ledger belongs to one approved call and is shared by the calls inside it, as the router log of [StepCall] is.
+ * One ledger belongs to one approved call and is shared by the calls inside it, as the held set of [StepCall] is.
  */
 internal class StepLedger {
     private val leaves = ArrayList<StepValue>()
@@ -81,15 +81,15 @@ internal class StepLedger {
     fun exemptCount(): Int = leaves.mapNotNull { it.exemption }.distinct().size
 
     /**
-     * One caution row per [Exemption] the steps leave unshown, in signed order: "<Value> not shown. <reason>". The values nested in the call
+     * One line per [Exemption] the steps leave unshown, in signed order: "<Value> not shown. <reason>". The values nested in the call
      * come first, in decode order, and the call's own arguments last. A value whose name repeats in the call gets its ordinal, such as
-     * "Second pool tick spacing not shown."
+     * "Second pool tick spacing not shown." Then the [Default.text] of each distinct [Default], once, in decode order of its first value.
      */
     fun unshownRows(): List<String> {
         val exemptions = leaves.sortedBy { it.topLevel }.mapNotNull { it.exemption }.distinct()
         val repeats = exemptions.groupingBy { it.name }.eachCount()
         val seen = HashMap<String, Int>()
-        return exemptions.map { exemption ->
+        val exempt = exemptions.map { exemption ->
             val n = seen.merge(exemption.name, 1, Int::plus)!!
             if (repeats.getValue(exemption.name) == 1) {
                 "${exemption.name} not shown. ${exemption.reason}"
@@ -97,6 +97,7 @@ internal class StepLedger {
                 "${ordinal(n)} ${exemption.name.replaceFirstChar { it.lowercase() }} not shown. ${exemption.reason}"
             }
         }
+        return exempt + leaves.mapNotNull { it.default }.distinct().map { it.text }
     }
 
     /** Adds the word or bytes value [value] to the ledger and returns its id. Only [Value] calls it, when it is made. */
@@ -272,7 +273,7 @@ private fun ordinal(n: Int): String = ORDINAL_WORDS.getOrNull(n - 1) ?: when {
 
 /**
  * A reason a step leaves a value unshown. [name] is what the owner sees the value called, such as "Permit nonce", and [reason] says in one
- * plain sentence why the steps do not show it. The review shows each Exemption as one caution row, "<name> not shown. <reason>".
+ * plain sentence why the steps do not show it. The review shows each Exemption as one line under the call's details, "<name> not shown. <reason>".
  *
  * Exemptions compare by identity: the values that hold one instance share one row, such as a permit's v, r and s. A value that needs a row
  * of its own gets a new instance at its call, such as each nonce of a batch permit.
@@ -286,7 +287,7 @@ internal class Exemption(val name: String, val reason: String) {
 
 /**
  * A value a step leaves unshown because it holds the one value that changes nothing, such as a price limit of 0. Unlike an [Exemption] it
- * adds no caution row: [text] is the reason FS-660 lists for it. [holds] says whether a value holds that no-effect value, and
+ * adds one line under the call's details, [text], the reason FS-660 lists for it. [holds] says whether a value holds that no-effect value, and
  * [StepValue.unshownAsDefault] refuses any value that does not, so any other value must be shown.
  */
 internal enum class Default(val text: String) {

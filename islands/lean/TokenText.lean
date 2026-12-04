@@ -1456,7 +1456,7 @@ def transcribed : List (String × Option String × String) := [
         params: List<DecodedParam>,
         caller: String = from,
         ledger: StepLedger = StepLedger(),
-    ) : this(registry, network, contract, from, sent, caller, RouterLog(), ledger, ledger.register(params, topLevel = true))
+    ) : this(registry, network, contract, from, sent, caller, RouterHeld(), ledger, ledger.register(params, topLevel = true))
 "#),
   (stepCallKt, none, r#"    val chainId: Long get() = network.chainId
 "#),

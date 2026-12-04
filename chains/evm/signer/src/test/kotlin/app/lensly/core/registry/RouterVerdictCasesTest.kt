@@ -30,18 +30,13 @@ class RouterVerdictCasesTest {
             ),
     )
 
-    /** What Lensly shows for the leftover of [case], decoded as the sandbox decodes an approved call. */
+    /** Whether Lensly reads [case], decoded as the sandbox decodes an approved call. */
     private fun shown(case: Case): String {
         val selector = case.calldata.take(SELECTOR_CHARS)
         val (signature, params) = entries.getValue(selector)
         val decoded = (AbiDecoder.decode(Numeric.hexStringToByteArray(case.calldata), params) as CallDecode.Ok).params
         val steps = CallSteps.describe(STEP_REGISTRY, 1, case.router, selector, signature, SIGNER, case.value, decoded)
-        return when {
-            !steps.described -> "unreadable"
-            steps.leavesInRouter -> "danger"
-            steps.mayStayInRouter -> "caution"
-            else -> "clean"
-        }
+        return if (steps.described) "read" else "unreadable"
     }
 
     @Test

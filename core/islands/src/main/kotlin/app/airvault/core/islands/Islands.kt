@@ -313,39 +313,7 @@ object Islands {
     external fun registrySharedRule(words: LongArray, at: LongArray): Int
 
     /**
-     * The report of the router ledger for one call, as islands/src/router.rs decides it (FS-660 POST-5 and POST-6). [kinds], [tokens] and
-     * [flags] hold one entry per op in describe order, with [flags] 0 or 1, and [amounts] holds each op's amount as 32 big-endian bytes, one
-     * after another. [queryAmount] is 32 big-endian bytes. A log the island refuses (a token or a sum overflowed, or the input was
-     * malformed) is [RouterReport.Refused], so the call is refused.
-     */
-    fun routerLogReport(
-        native: Int,
-        kinds: IntArray,
-        tokens: IntArray,
-        flags: IntArray,
-        amounts: ByteArray,
-        queryToken: Int,
-        queryAmount: ByteArray,
-    ): RouterReport = RouterReport.of(routerReport(native, kinds, tokens, flags, amounts, queryToken, queryAmount))
-
-    /**
-     * The island's answer for [routerLogReport], a bit set: [RouterReport.PRESENT], [RouterReport.KNOWN_AT_LEAST], [RouterReport.LEFTOVER],
-     * [RouterReport.OVERFLOW], [RouterReport.MALFORMED] and [RouterReport.MAY_STAY]. Malformed input is reported with the leftover bit and the
-     * malformed bit.
-     */
-    @JvmStatic
-    private external fun routerReport(
-        native: Int,
-        kinds: IntArray,
-        tokens: IntArray,
-        flags: IntArray,
-        amounts: ByteArray,
-        queryToken: Int,
-        queryAmount: ByteArray,
-    ): Int
-
-    /**
-     * Whether the 32-byte big-endian amounts in [values] (one after another) sum exactly to [total], as islands/src/router.rs decides it:
+     * Whether the 32-byte big-endian amounts in [values] (one after another) sum exactly to [total], as islands/src/batch_sum.rs decides it:
      * [BatchSum.Equal] when they do. A sum that does not fit in 320 bits, and malformed input, are [BatchSum.NotEqual], so the batch is
      * refused.
      */
@@ -405,7 +373,7 @@ sealed interface StepsVerdict {
 }
 
 /**
- * The island's answer for the sum of a batch's values ([Islands.routerBatchSum], islands/src/router.rs). The island's answer reaches Kotlin
+ * The island's answer for the sum of a batch's values ([Islands.routerBatchSum], islands/src/batch_sum.rs). The island's answer reaches Kotlin
  * only through [of], so every answer is one of these two cases, and only an exact sum is [Equal].
  */
 sealed interface BatchSum {
@@ -417,53 +385,5 @@ sealed interface BatchSum {
 
     companion object {
         internal fun of(equal: Boolean): BatchSum = if (equal) Equal else NotEqual
-    }
-}
-
-/**
- * The island's report of a router log ([Islands.routerLogReport], islands/src/router.rs). The island's answer reaches Kotlin only through
- * [of], so every answer is one of these two cases: it is [Read] only when it holds no bit but [PRESENT], [KNOWN_AT_LEAST], [LEFTOVER]
- * and [MAY_STAY], and every other answer, [OVERFLOW], [MALFORMED] or a bit the island never sets, is [Refused].
- */
-sealed interface RouterReport {
-    /** The island refused the log, with the [bits] it answered: the call is shown as unreadable. */
-    data class Refused(val bits: Int) : RouterReport
-
-    /**
-     * The island read the log: the query token has an entry ([present]), it is held as a known amount that is at least the query amount
-     * ([knownAtLeast]), some entry is surely left in the router ([leftover]), and, when none is, some part of a swap the pool may fill in
-     * part may stay there ([mayStay]).
-     */
-    data class Read(val present: Boolean, val knownAtLeast: Boolean, val leftover: Boolean, val mayStay: Boolean) : RouterReport
-
-    companion object {
-        /** Bit 0 of the island's answer: the query token has an entry in the router. */
-        const val PRESENT = 1
-
-        /** Bit 1: the query token is held as a known amount that is at least the query amount. */
-        const val KNOWN_AT_LEAST = 2
-
-        /** Bit 2: some entry is surely left in the router. */
-        const val LEFTOVER = 4
-
-        /** Bit 3: the log needs more distinct tokens than the island holds, or a sum does not fit in 320 bits. */
-        const val OVERFLOW = 8
-
-        /** Bit 4: the log is malformed. */
-        const val MALFORMED = 16
-
-        /** Bit 5: no entry is surely left in the router, but part of a swap the pool may fill in part may stay there. */
-        const val MAY_STAY = 32
-
-        internal fun of(bits: Int): RouterReport = if ((bits and (PRESENT or KNOWN_AT_LEAST or LEFTOVER or MAY_STAY).inv()) != 0) {
-            Refused(bits)
-        } else {
-            Read(
-                present = (bits and PRESENT) != 0,
-                knownAtLeast = (bits and KNOWN_AT_LEAST) != 0,
-                leftover = (bits and LEFTOVER) != 0,
-                mayStay = (bits and MAY_STAY) != 0,
-            )
-        }
     }
 }

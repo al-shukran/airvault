@@ -137,7 +137,7 @@ internal object UniversalRouterSteps {
         if (count != inputs.size) {
             return Step.Unread(listOf("The router call has $count commands and ${inputs.size} inputs, so the router would revert"))
         }
-        // After the early return above, where the router reverts: the sent ETH enters the router log, also for a call of no commands,
+        // After the early return above, where the router reverts: the sent ETH enters the held set, also for a call of no commands,
         // which the router runs without reverting and so leaves the ETH in the router (#2310).
         call.keepSent()
         if (count == 0) {
@@ -217,7 +217,7 @@ internal object UniversalRouterSteps {
         }
         // A known command whose input does not decode is shown as raw input too, and it warns the same way. One the router would revert
         // on is a [Step.Unread] of the reason ([reverts]), and it is shown as raw input with that reason as its warning. Either way the
-        // command is read whole or not at all ([StepCall.nested]): it leaves no value in the ledger and no op in the router log (#2558).
+        // command is read whole or not at all ([StepCall.nested]): it leaves no value in the ledger and no change in the held set (#2558).
         var reasons = listOf("Lensly cannot read the input of command $command. Its raw input is under Details.")
         val step = call.nested {
             when (val read = try { decode(dialect, type, part, input, call) } catch (e: RuntimeException) { null }) {
