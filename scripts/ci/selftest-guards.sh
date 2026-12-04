@@ -1940,6 +1940,13 @@ claims_edit "$fv/README.md" 't.replace("P1 EXECUTED; P2 ASSUMED.", "P1 PROVED; P
 expect_claims_error "a converted README row written by hand" "the status of fs-990-fixture.md is not the text made from its claims list (run check-fs-claims.sh --write): 'P1 EXECUTED; P2 ASSUMED. Open lines: 3. Accepted lines: 1. Outside facts: 2.' (rule 6)"
 "$claims_copy" --write "$work/claims" >/dev/null 2>&1 || fail "check-fs-claims.sh --write did not restore the README rows"
 expect_pass "the README rows after --write" "$claims_copy" "$work/claims"
+# Rule 6 (R1): a property takes the lowest word of all its lines, accepted ones included: P3 has a PROVED line and an accepted TESTED line.
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("### Copies\n", "- P3.1 The seal holds. [PROVED: sum_never_overflows]\n- P3.2 The seal is tested. [TESTED: GateTest] [accepted 2026-12-01]\n### Copies\n")'
+printf -- '- fs-990-fixture.md P3.2 2026-12-01 The seal is tested.\n' >>"$work/claims/$fv/accepted-gaps.md"
+"$claims_copy" --write "$work/claims" >/dev/null 2>&1 || fail "check-fs-claims.sh --write did not write the README rows"
+grep -qF 'P3 TESTED' "$work/claims/$fv/README.md" || fail "P3 (a PROVED line and an accepted TESTED line) is not TESTED in the README row: $(grep 'fs-990' "$work/claims/$fv/README.md")"
+expect_pass "a property whose accepted line is its lowest word" "$claims_copy" "$work/claims"
 # Rule 7: the README row of a legacy document is the fixed LEGACY text.
 claims_tree
 claims_edit "$fv/README.md" 't.replace("| [Doc](fs-659-canonical-encodings.md) | LEGACY: not yet in the claims format.", "| [Doc](fs-659-canonical-encodings.md) | Proved for every input.")'

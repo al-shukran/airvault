@@ -27,7 +27,7 @@
 #   5. a line that is not done (or a scope line with PART or NOT) has neither [OPEN] nor [accepted DATE]; an [accepted DATE] has no
 #      line with that document, ID and date in accepted-gaps.md; a done line carries either tag;
 #   6. the README status of a converted document is not the text this script makes from its list: per property the lowest word of
-#      its lines that are not accepted, then the counts of open lines, accepted lines and outside facts;
+#      all its lines, accepted ones included (R1), then the counts of open lines, accepted lines and outside facts;
 #   7. the README status of a legacy document is not exactly the LEGACY_ROW text below;
 #   8. a legacy document has more lines with a universal word (never, always, every, no, only, whole words outside code spans)
 #      than its number in fs-claims-legacy.txt; with fewer, it prints the new number and fails until the file is lowered.
@@ -333,7 +333,7 @@ def row_text(claims):
     props = sorted({p for c in claims for p in c.props}, key=lambda p: int(p[1:]))
     parts = []
     for prop in props:
-        serving = [c.word for c in claims if prop in c.props and c.section != "Scope" and c.state != "accepted" and c.word]
+        serving = [c.word for c in claims if prop in c.props and c.section != "Scope" and c.word]
         parts.append(f"{prop} {max(serving, key=LADDER.index) if serving else 'none'}")
     opened = sum(1 for c in claims if c.state == "OPEN")
     accepted = sum(1 for c in claims if c.state == "accepted")
