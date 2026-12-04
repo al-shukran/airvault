@@ -20,14 +20,13 @@ import org.web3j.crypto.Keys
 
 /**
  * The rows and warnings of one typed message (EIP-712) as its review shows them: the domain, the summary of a Permit or Permit2 payload, and
- * every field of the message, nested. [decoded] holds every field the parser read. Each of them is a row of [domain], [summary] or [fields].
+ * every field of the message, nested.
  */
 internal class TypedPart(
     val domain: List<ReviewRow>,
     val summary: List<ReviewRow>,
     val fields: List<ReviewRow>,
     val warnings: List<Warning>,
-    val decoded: Set<FieldPath>,
     val unknownToken: Boolean,
 )
 
@@ -55,10 +54,25 @@ internal fun typedPart(
         summary = permit?.rows.orEmpty(),
         fields = fields,
         warnings = permit?.warnings.orEmpty(),
-        // Every field a row shows is decoded, so the domain's rows and the message's name them all.
-        decoded = (domain + fields).mapNotNullTo(HashSet<FieldPath>()) { it.field },
         unknownToken = permit?.unknownToken == true,
     )
+}
+
+/**
+ * The review's decoded set of [typed] (FS-656-P1): the path of each value the signed digest covers, reduced from the domain and the message by
+ * the same [fold] that hashes them, never from the rows.
+ */
+internal fun typedPaths(typed: TypedData): List<FieldPath> =
+    typed.fold(EIP712_DOMAIN, typed.domain, TypedPaths("eip712.domain")) + typed.fold(typed.primaryType, typed.message, TypedPaths("eip712"))
+
+/** The path of each atomic value under [prefix], and of each empty array, since its length is signed. */
+private class TypedPaths(private val prefix: String) : TypedAlgebra<List<FieldPath>> {
+    override fun leaf(path: String, type: String, value: TypedValue): List<FieldPath> = listOf(FieldPath("$prefix.$path"))
+
+    override fun struct(path: String, type: String, members: List<Pair<String, List<FieldPath>>>): List<FieldPath> = members.flatMap { it.second }
+
+    override fun array(path: String, type: String, items: List<List<FieldPath>>): List<FieldPath> =
+        if (items.isEmpty()) listOf(FieldPath("$prefix.$path")) else items.flatten()
 }
 
 internal val STRING_ADDRESS = Regex("0x[0-9a-fA-F]{40}")

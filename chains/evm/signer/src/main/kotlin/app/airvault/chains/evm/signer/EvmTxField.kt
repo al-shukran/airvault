@@ -1,6 +1,8 @@
 package app.airvault.chains.evm.signer
 
+import app.airvault.core.model.FieldPath
 import java.math.BigInteger
+import org.web3j.utils.Numeric
 
 /**
  * One value an EVM transaction signature commits to (FS-656-P2). [UnsignedTx.signedFields] lists every one of a transaction, each kind once, and
@@ -51,6 +53,29 @@ fun UnsignedTx.signedFields(): List<EvmTxField> = listOf(
     EvmTxField.MaxFee(maxFeePerGas),
     EvmTxField.AccessList(accessList),
 )
+
+/**
+ * The paths the review decodes this signed value as, which its rows or its exclusions must name (FS-656-P1). [read] is how the review reads the
+ * calldata of the transaction, and it must be a reading of this transaction's own calldata. The `when` is exhaustive, so a new kind of signed
+ * value does not compile until it has its paths, and the review's decoded set is these paths, never what the rows name.
+ */
+internal fun EvmTxField.paths(read: CalldataRead): List<FieldPath> = when (this) {
+    is EvmTxField.Type -> listOf(FieldPath("evm.type"))
+    is EvmTxField.ChainId -> listOf(FieldPath("evm.chainId"))
+    is EvmTxField.Nonce -> listOf(FieldPath("evm.nonce"))
+    is EvmTxField.To -> listOf(FieldPath("evm.to"))
+    is EvmTxField.Value -> listOf(FieldPath("evm.value"))
+    is EvmTxField.Data -> {
+        require(read.calldata.contentEquals(Numeric.hexStringToByteArray(calldata))) { OTHER_CALLDATA }
+        read.paths("evm.data")
+    }
+    is EvmTxField.GasLimit -> listOf(FieldPath("evm.gasLimit"))
+    // A fee the transaction type does not carry is not signed, so it has no path.
+    is EvmTxField.GasPrice -> listOfNotNull(wei?.let { FieldPath("evm.gasPrice") })
+    is EvmTxField.MaxPriorityFee -> listOfNotNull(wei?.let { FieldPath("evm.maxPriorityFeePerGas") })
+    is EvmTxField.MaxFee -> listOfNotNull(wei?.let { FieldPath("evm.maxFeePerGas") })
+    is EvmTxField.AccessList -> listOf(FieldPath("evm.accessList"))
+}
 
 /**
  * The transaction a signature covers, built from [fields] and nothing else: a field of each kind must be given once. A field missing or repeated is
