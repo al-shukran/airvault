@@ -177,8 +177,6 @@ private const val NO_HOP_PRICE_LINE = "Minimum price per pool not shown. None is
 
 private const val HOP_PRICE_UNREAD =
     "Command 0x10 sets a minimum price for each pool of a v4 swap, which Lensly does not show yet. Its raw input is under Details."
-private const val HOP_PRICE_COUNT_REVERTS =
-    "Command 0x10 sets a different number of minimum prices than pools in a v4 swap, so the router would revert. Its raw input is under Details."
 
 class V4SwapStepsTest {
     @Test
@@ -747,11 +745,10 @@ class V4SwapStepsTest {
                 assertEquals(listOf(HOP_PRICE_UNREAD), assertIs<Step.Unread>(read).warnings, "$periphery")
                 assertFalse(shown.described, "$periphery")
             }
-            assertEquals(
-                listOf(HOP_PRICE_COUNT_REVERTS),
-                assertIs<Step.Unread>(step(byteArrayOf(0x07), listOf(path(listOf(1, 2))), periphery).first).warnings,
-                "$periphery",
-            )
+            // Two prices for one pool: the router reverts, and the command is not read.
+            val misfit = step(byteArrayOf(0x07), listOf(path(listOf(1, 2))), periphery)
+            assertNull(misfit.first, "$periphery")
+            assertFalse(misfit.second.described, "$periphery")
             assertTrue(step(byteArrayOf(0x07), listOf(path(emptyList())), periphery).second.described, "$periphery")
         }
     }

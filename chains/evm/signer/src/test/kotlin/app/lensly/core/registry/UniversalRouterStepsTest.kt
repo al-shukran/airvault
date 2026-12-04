@@ -313,7 +313,7 @@ class UniversalRouterStepsTest {
         val steps = assertNotNull(stepsOfParts(UR_V1_2, byteArrayOf(0x00, 0x04), listOf(ByteArray(0))))
 
         assertEquals(emptyList(), steps.lines)
-        assertEquals(listOf("The router call has 2 commands and 1 inputs, so the router would revert"), steps.warnings)
+        assertEquals(listOf(UNREADABLE_CALL), steps.warnings)
     }
 
     @Test
@@ -629,7 +629,7 @@ class UniversalRouterStepsTest {
                 assertTrue(refused.lines[0].startsWith("Swap up to 1 WETH"), refused.lines[0])
                 assertTrue(refused.lines[1].startsWith("Command 0x08 could not be read: raw input 0x"), refused.lines[1])
                 assertEquals(
-                    listOf("Command 0x08 takes more from you than Permit2 can move, so the router would revert. Its raw input is under Details."),
+                    listOf("Lensly cannot read the input of command 0x08. Its raw input is under Details."),
                     refused.warnings,
                 )
                 assertTrue(refused.described, contract)
@@ -676,7 +676,7 @@ class UniversalRouterStepsTest {
         val refused = portion(UR_V1_2, 0)
         assertTrue(refused.lines.single().startsWith("Command 0x06 could not be read: raw input 0x"), refused.lines.single())
         assertEquals(
-            listOf("Command 0x06 pays 0% of the router's balance, which this router version does not accept, so the router would revert. Its raw input is under Details."),
+            listOf("Lensly cannot read the input of command 0x06. Its raw input is under Details."),
             refused.warnings,
         )
         assertEquals(listOf("Pay 0.01% of the router's USDC balance to you"), portion(UR_V1_2, 1).lines)
@@ -691,7 +691,7 @@ class UniversalRouterStepsTest {
 
             assertTrue(steps.lines.single().startsWith("Command 0x06 could not be read: raw input 0x"), steps.lines.single())
             assertEquals(
-                listOf("Command 0x06 pays more than 100% of the router's balance, so the router would revert. Its raw input is under Details."),
+                listOf("Lensly cannot read the input of command 0x06. Its raw input is under Details."),
                 steps.warnings,
             )
         }
@@ -713,14 +713,13 @@ class UniversalRouterStepsTest {
                 fun swap(amount: BigInteger) = assertNotNull(
                     stepsOfParts(contract, byteArrayOf(command), listOf(swapInput(contract, v3ExactInInput(WETH_TO_USDC, SIGNER, amountIn = amount, limit = BigInteger.ONE)))),
                 )
-                fun assertRefused(amount: BigInteger, reason: String) {
+                fun assertRefused(amount: BigInteger) {
                     val steps = swap(amount)
                     assertTrue(steps.lines.single().startsWith("$name could not be read: raw input 0x"), "$contract $amount: ${steps.lines}")
-                    assertEquals(listOf("$name $reason, so the router would revert. Its raw input is under Details."), steps.warnings, "$contract $amount")
+                    assertEquals(listOf("Lensly cannot read the input of c${name.drop(1)}. Its raw input is under Details."), steps.warnings, "$contract $amount")
                 }
 
-                assertRefused(BigInteger.ZERO, "swaps an amount of 0")
-                listOf(limit.add(BigInteger.ONE), largest).forEach { assertRefused(it, "swaps more than a Uniswap v3 pool can take") }
+                listOf(BigInteger.ZERO, limit.add(BigInteger.ONE), largest).forEach { assertRefused(it) }
                 listOf(BigInteger.ONE, limit.subtract(BigInteger.ONE)).forEach {
                     val read = swap(it).lines.single()
                     assertTrue(read.startsWith("Swap up to "), "$contract $it: $read")
@@ -731,7 +730,7 @@ class UniversalRouterStepsTest {
             val exactOut =
                 assertNotNull(stepsOfParts(contract, byteArrayOf(V3_SWAP_EXACT_OUT), listOf(swapInput(contract, v3ExactInInput(WETH_TO_USDC, SIGNER, amountIn = limit)))))
             assertEquals(
-                listOf("Command 0x01 swaps more than a Uniswap v3 pool can take, so the router would revert. Its raw input is under Details."),
+                listOf("Lensly cannot read the input of command 0x01. Its raw input is under Details."),
                 exactOut.warnings,
             )
         }
@@ -786,7 +785,7 @@ class UniversalRouterStepsTest {
                         val steps = assertNotNull(stepsOfParts(contract, byteArrayOf(command), listOf(input)), contract)
                         assertTrue(steps.lines.single().startsWith("Command $name could not be read: raw input 0x"), "$contract: ${steps.lines}")
                         assertEquals(
-                            listOf("Command $name swaps through a pool with the zero address, which cannot exist, so the router would revert. Its raw input is under Details."),
+                            listOf("Lensly cannot read the input of command $name. Its raw input is under Details."),
                             steps.warnings,
                             "$contract $name ${amount.bitLength()}",
                         )
@@ -818,7 +817,7 @@ class UniversalRouterStepsTest {
                     val refused = steps(sameTokenPath)
                     assertTrue(refused.lines.single().startsWith("Command $name could not be read: raw input 0x"), "$contract: ${refused.lines}")
                     assertEquals(
-                        listOf("Command $name swaps a token for itself, which no pool allows, so the router would revert. Its raw input is under Details."),
+                        listOf("Lensly cannot read the input of command $name. Its raw input is under Details."),
                         refused.warnings,
                         "$contract $name",
                     )
@@ -847,7 +846,7 @@ class UniversalRouterStepsTest {
                     val refused = steps(BigInteger.ZERO)
                     assertTrue(refused.lines.single().startsWith("Command 0x01 could not be read: raw input 0x"), "$contract: ${refused.lines}")
                     assertEquals(
-                        listOf("Command 0x01 sets a maximum input of 0, so the router would revert. Its raw input is under Details."),
+                        listOf("Lensly cannot read the input of command 0x01. Its raw input is under Details."),
                         refused.warnings,
                         contract,
                     )
@@ -879,7 +878,7 @@ class UniversalRouterStepsTest {
                         val refused = steps(minimum)
                         assertTrue(refused.lines.single().startsWith("Command 0x00 could not be read: raw input 0x"), "$contract: ${refused.lines}")
                         assertEquals(
-                            listOf("Command 0x00 asks for more than a Uniswap v3 pool can ever pay out, so the router would revert. Its raw input is under Details."),
+                            listOf("Lensly cannot read the input of command 0x00. Its raw input is under Details."),
                             refused.warnings,
                             "$contract ${minimum.bitLength()}",
                         )
@@ -909,7 +908,7 @@ class UniversalRouterStepsTest {
                     val steps = assertNotNull(stepsOfParts(contract, byteArrayOf(command), listOf(nativeInput(SIGNER, amount)), value = ONE_ETH), contract)
                     assertTrue(steps.lines.single().startsWith("Command 0x05 could not be read: raw input 0x"), "$contract $amount: ${steps.lines}")
                     assertEquals(
-                        listOf("Command 0x05 sends more ETH than the router can ever hold, so the router would revert. Its raw input is under Details."),
+                        listOf("Lensly cannot read the input of command 0x05. Its raw input is under Details."),
                         steps.warnings,
                         "$contract $amount",
                     )
@@ -1022,7 +1021,7 @@ class UniversalRouterStepsTest {
             val refused = portion(whole.add(BigInteger.ONE))
             assertTrue(refused.lines[1].startsWith("Command 0x07 could not be read: raw input 0x"), refused.lines[1])
             assertEquals(
-                listOf("Command 0x07 pays more than 100% of the router's balance, so the router would revert. Its raw input is under Details."),
+                listOf("Lensly cannot read the input of command 0x07. Its raw input is under Details."),
                 refused.warnings,
             )
         }
@@ -1082,16 +1081,17 @@ class UniversalRouterStepsTest {
                 assertTrue(set.lines[0].startsWith("Swap up to 1 WETH"), set.lines[0])
                 assertTrue(set.lines[1].startsWith("Command $name could not be read: raw input 0x"), set.lines[1])
                 assertEquals(
-                    listOf("Command $name sets a minimum price for each hop, which Lensly does not show yet. Its raw input is under Details."),
+                    listOf("Lensly cannot read the input of command $name. Its raw input is under Details."),
                     set.warnings,
                 )
                 assertTrue(set.described, contract)
 
                 val misfit = steps(hops + 1)
-                assertEquals(
-                    listOf("Command $name sets a minimum price for ${hops + 1} hops, which is not one for each hop of its route, so the router would revert. Its raw input is under Details."),
-                    misfit.warnings,
-                )
+                assertTrue(misfit.lines[1].startsWith("Command $name could not be read: raw input 0x"), misfit.lines[1])
+                assertEquals(listOf("Lensly cannot read the input of command $name. Its raw input is under Details."), misfit.warnings)
+
+                // No price per hop: the swap is read.
+                assertTrue(steps(0).lines[1].startsWith("Swap "), steps(0).lines[1])
             }
         }
     }
@@ -1110,14 +1110,13 @@ class UniversalRouterStepsTest {
         val v2Swap = v2Input(listOf(USDC, WETH), SIGNER, BigInteger.ONE.shiftLeft(160), payerIsUser = true)
         fun warnings(contract: String, command: Byte, input: ByteArray, prices: Int) =
             assertNotNull(stepsOfParts(contract, byteArrayOf(command), listOf(withHopPrices(input, List(prices) { price }))), contract).warnings
-        fun reason(command: Byte, why: String) =
-            listOf("Command ${"0x%02x".format(command)} $why, so the router would revert. Its raw input is under Details.")
-        val misfit = "sets a minimum price for 2 hops, which is not one for each hop of its route"
+        fun unread(command: Byte) = listOf("Lensly cannot read the input of command ${"0x%02x".format(command)}. Its raw input is under Details.")
         UR_2_1.forEach { contract ->
-            assertEquals(reason(V3_SWAP, misfit), warnings(contract, V3_SWAP, v3Input, 2), contract)
-            assertEquals(reason(v2, misfit), warnings(contract, v2, v2Swap, 2), contract)
-            assertEquals(reason(V3_SWAP, "swaps an amount of 0"), warnings(contract, V3_SWAP, v3Input, 1), contract)
-            assertEquals(reason(v2, "takes more from you than Permit2 can move"), warnings(contract, v2, v2Swap, 1), contract)
+            // Two prices do not fit the route, and one does: either way the swap the router reverts on is not read.
+            listOf(2, 1).forEach { prices ->
+                assertEquals(unread(V3_SWAP), warnings(contract, V3_SWAP, v3Input, prices), "$contract $prices")
+                assertEquals(unread(v2), warnings(contract, v2, v2Swap, prices), "$contract $prices")
+            }
         }
     }
 

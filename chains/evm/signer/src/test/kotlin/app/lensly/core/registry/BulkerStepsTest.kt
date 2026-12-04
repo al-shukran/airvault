@@ -19,8 +19,6 @@ private const val BULKER = "0xa397a8c2086c554b531c02e29f3291c9704b00c7"
 private const val BULKER_SELECTOR = "0x555029a6"
 private const val BULKER_SIGNATURE = "invoke(bytes32[],bytes[])"
 private const val FUZZ_ROUNDS = 2000
-private const val COLLATERAL_REFUSED =
-    "Compound V3 refuses this call: it asks for the maximum of a collateral token, which the market allows only for its base token"
 private const val WORD = 32
 private const val CUSDC_V3 = "0xc3d688b66703497daa19211eedff47f25384cdc3"
 private const val CWETH_V3 = "0xa17581a9e3356d9a858b789d68b4d866e593ae94"
@@ -213,7 +211,7 @@ class BulkerStepsTest {
         )
 
         assertEquals(emptyList(), steps.lines)
-        assertEquals(listOf("The bulker call has 2 actions and 1 data items, so the bulker would revert"), steps.warnings)
+        assertEquals(listOf(UNREADABLE_CALL), steps.warnings)
     }
 
     @Test
@@ -267,7 +265,7 @@ class BulkerStepsTest {
             val maximum = action to word(CUSDC_V3) + word(SIGNER) + word(WETH) + "ff".repeat(WORD)
             listOf(bulker(maximum), bulker(withdrawEth, maximum)).forEach { steps ->
                 assertEquals(emptyList(), steps.lines, action)
-                assertEquals(listOf(COLLATERAL_REFUSED), steps.warnings, action)
+                assertEquals(listOf(UNREADABLE_CALL), steps.warnings, action)
                 assertTrue(!steps.described, action)
             }
         }

@@ -16,8 +16,8 @@ proves what the describer does with the commands it reads:
   values; an unread step stays the same step; a batch, through `Step.Batch.map(::noted)`, stays a batch with one step per item, step `i`
   the note of step `i`; so the review reads the same leaves, each noted.
 - `v2Line_closed`, `alreadyPaid_closed` and `v2Refused_closed` (#2439): what the line of a v2 swap says of its amount and payer, when it
-  says the swap is already paid, and when the describer refuses the swap, each in closed form for every amount, limit, direction and payer.
-- `hopPrices_closed`: whether a swap is read, refused or left unread by its minimum prices per hop, in closed form.
+  says the swap is already paid, and when the describer does not read the swap, each in closed form for every amount, limit, direction and payer.
+- `setsHopPrices_iff`: a swap is left unread for its minimum prices per hop exactly on 2.1.x with a list that is not empty.
 - `the_describer_knows_the_listed_deployments` and `the_v4_peripheries_are_the_routers`: `DEPLOYMENTS` and `V4_PERIPHERIES` hold the listed
   entries, and `stepOf` knows 0x10 exactly on the deployments that have a periphery, so `V4_PERIPHERIES.getValue` finds one there.
 
@@ -99,15 +99,6 @@ def Dialect.kotlin : Dialect → String
   | .v2 => "V2"
   | .v2_1 => "V2_1"
 
-/-- What `hopPrices` makes of a swap: read it, refuse it for its minimum prices per hop, refuse it with the caller's `refusal`, or leave it
-unread. -/
-inductive HopOutcome where
-  | read
-  | reverts
-  | refused
-  | unread
-deriving DecidableEq, Repr
-
 /-- The Universal Router deployments on Ethereum (chain 1) that Lensly reads, and the source each runs (FS-660 Trusted Base; whether
 the shipped registry approves each is `ShippedRegistryDataTest`'s check, not this file's): 2.1.1 and 2.1.2 as
 `deploy-addresses/mainnet.json` of Uniswap/universal-router records them (`UniversalRouterV2_1_1`, cb222d35, #478;
@@ -154,10 +145,10 @@ def v2SwapEffect : Effect := ⟨"UniversalRouterV2Swap",
 def ctorText (e : Effect) (args : List Arg) : String :=
   s!"call.apply(RouterEffect.{e.name}(" ++ ", ".intercalate (args.map Arg.kotlin) ++ "))"
 
-/-- The deployment whose swaps read minimum prices per hop (`hopPrices`: `Dialect.V2_1`). -/
+/-- The deployment whose swaps read minimum prices per hop (`setsHopPrices`: `Dialect.V2_1`). -/
 def hopPricesDialect : Dialect := .v2_1
 
-/-- The index into the decoded values that `hopPrices` reads the prices from (`values[5]`). -/
+/-- The index into the decoded values that `setsHopPrices` reads the prices from (`values[5]`). -/
 def hopPricesIndex : Nat := 5
 
 /-- The constructor arguments of `v2Swap`. -/
@@ -267,7 +258,7 @@ def V2Cond.holds (exactIn payerIsUser : Bool) (amount : Nat) : V2Cond → Bool
 def alreadyPaidConds : List V2Cond := [.exactIn, .signum 0]
 def alreadyPaid (exactIn : Bool) (amount : Nat) : Bool := alreadyPaidConds.all (·.holds exactIn false amount)
 
-/-- `v2Swap`'s `refusal`, whose conditions the Kotlin joins with `&&`: a swap it refuses shows no swap line. -/
+/-- `v2Swap`'s `reverts`, whose conditions the Kotlin joins with `&&`: a swap it holds for shows no swap line. -/
 def v2RefusalConds : List V2Cond := [.exactIn, .payerIsUser, .aboveUint160]
 def v2Refused (exactIn payerIsUser : Bool) (amount : Nat) : Bool := v2RefusalConds.all (·.holds exactIn payerIsUser amount)
 
@@ -429,43 +420,15 @@ def valueIndex (e : Effect) (args : List Arg) (f : String) : Option Nat :=
 def v2PayerIndex : Option Nat := valueIndex v2SwapEffect v2SwapArgs "payerIsUser"
 def v2AmountIndex : Option Nat := valueIndex v2SwapEffect v2SwapArgs "amount"
 
-/-- An arm of `hopPrices`' `when`: prices that do not fit the route, the caller's `refusal` of the amount, no prices, or any other. -/
-inductive HopArm where
-  | mismatch
-  | refusal
-  | noPrices
-  | notShown
-
-/-- The arms of `hopPrices`' `when`, in order (`hopPricesText` renders them). -/
-def hopArms : List HopArm := [.mismatch, .refusal, .noPrices, .notShown]
-
-def HopArm.applies (mismatches : Nat → Bool) (refused : Bool) (prices : Nat) : HopArm → Bool
-  | .mismatch => prices != 0 && mismatches prices
-  | .refusal => refused
-  | .noPrices => prices == 0
-  | .notShown => true
-
-def HopArm.outcome : HopArm → HopOutcome
-  | .mismatch => .reverts
-  | .refusal => .refused
-  | .noPrices => .read
-  | .notShown => .unread
-
-/-- `hopPrices(dialect, part, values, refusal) { prices -> mismatches(prices) }`, where `refused` says whether `refusal` is not null:
-the refusal, or none, on any other deployment, and on `hopPricesDialect` the outcome of the first arm that applies. -/
-def hopPrices (d : Dialect) (mismatches : Nat → Bool) (refused : Bool) (prices : Nat) : HopOutcome :=
-  if d != hopPricesDialect then (if refused then .refused else .read)
-  else ((hopArms.find? (·.applies mismatches refused prices)).map HopArm.outcome).getD .read
+/-- `setsHopPrices(dialect, values)`, with `prices` the length of the list at `hopPricesIndex`: whether the swap sets a minimum price
+per hop, which the describer does not read (`setsHopPricesText` renders it). -/
+def setsHopPrices (d : Dialect) (prices : Nat) : Bool := d == hopPricesDialect && prices != 0
 
 /-! ## The theorems -/
 
-/-- `hopPrices` in closed form: the first arm of `hopArms` that applies, for any `mismatches`. -/
-theorem hopPrices_closed (d : Dialect) (m : Nat → Bool) (r : Bool) (p : Nat) :
-    hopPrices d m r p = if d != hopPricesDialect then (if r then .refused else .read)
-      else if (p != 0 && m p) then .reverts else if r then .refused else if p == 0 then .read else .unread := by
-  unfold hopPrices
-  cases hm : (p != 0 && m p) <;> cases hp : (p == 0) <;>
-    simp only [hopArms, List.find?_cons, HopArm.applies, hm, hp] <;> cases r <;> simp [HopArm.outcome]
+/-- A swap is left unread for its minimum prices per hop exactly on 2.1.x with a list that is not empty. -/
+theorem setsHopPrices_iff (d : Dialect) (p : Nat) : setsHopPrices d p = true ↔ d = .v2_1 ∧ p ≠ 0 := by
+  cases d <;> simp [setsHopPrices, hopPricesDialect]
 
 /-- The describer knows the listed deployments, each with the dialect of the source it runs. That Lensly's shipped registry approves
 them is not proved here: `ShippedRegistryDataTest` checks the bundle. -/
@@ -912,10 +875,8 @@ def v2SwapText : String :=
   s!"        val path = values[{pathIndex}].items()\n" ++
   "        if (path.size < 2) return null\n" ++
   "        // An exact input paid by the signer goes through Permit2, which moves at most a uint160: a larger amount, CONTRACT_BALANCE among them, reverts.\n" ++
-  s!"        val refusal = if ({condsText s!"values[{v2AmountIndex.getD 99}]" s!"values[{v2PayerIndex.getD 99}]" v2RefusalConds}) " ++
-  "reverts(part, \"takes more from ${call.callerName} than Permit2 can move\") else null\n" ++
-  "        // Before it pays, the router reverts unless there is one price per hop, a hop between each two tokens of the path (V2SwapRouter.sol :76-86, :113-121).\n" ++
-  s!"        hopPrices(dialect, part, values, refusal) \{ prices -> prices != path.size - 1 }?.let \{ return it }\n" ++
+  s!"        val reverts = {condsText s!"values[{v2AmountIndex.getD 99}]" s!"values[{v2PayerIndex.getD 99}]" v2RefusalConds}\n" ++
+  "        if (reverts || setsHopPrices(dialect, values)) return null\n" ++
   s!"        return {ctorText v2SwapEffect v2SwapArgs}\n    }"
 
 /-- The pieces of a line, one to a line of Kotlin. -/
@@ -977,20 +938,9 @@ def payerRouterText : String :=
   s!"        override fun holds(call: StepCall, value: StepValue): Boolean = value.peekWord().signum() == {payerRouterSignum}\n" ++
   "    },\n"
 
-def HopArm.kotlin : HopArm → String
-  | .mismatch => "prices != 0 && mismatches(prices) -> reverts(part, \"sets a minimum price for $prices hops, which is not one for each hop of its route\")"
-  | .refusal => "refusal != null -> refusal"
-  | .noPrices => "prices == 0 -> null"
-  | .notShown =>
-    "else -> Step.Unread(listOf(\"Command ${hexOf(part.peekWord().toInt())} sets a minimum price for each hop, which Lensly does not show yet. Its raw input is under Details.\"))"
-
-def hopPricesText : String :=
-  "    private fun hopPrices(dialect: Dialect, part: StepValue, values: List<StepValue>, refusal: Step.Unread?, mismatches: (Int) -> Boolean): Step.Unread? {\n" ++
-  s!"        if (dialect != Dialect.{hopPricesDialect.kotlin}) return refusal\n" ++
-  s!"        val prices = values[{hopPricesIndex}].items().size\n" ++
-  "        return when {\n" ++
-  String.join (hopArms.map fun a => s!"            {a.kotlin}\n") ++
-  "        }\n    }"
+def setsHopPricesText : String :=
+  "    private fun setsHopPrices(dialect: Dialect, values: List<StepValue>): Boolean =\n" ++
+  s!"        dialect == Dialect.{hopPricesDialect.kotlin} && values[{hopPricesIndex}].items().isNotEmpty()\n"
 
 def permitBatchText : String :=
   "    private fun permitBatch(part: StepValue, input: StepValue, call: StepCall): Step? {\n" ++
@@ -1065,9 +1015,7 @@ def transcribed : List (String × Option String × String) :=
      "        val count = commands.peekBytes().size\n"),
    -- #2537: the count check, the sent ETH (#2310) and the batch, whose item `index` is the step of command `index` on its input.
    (kt, some describeHead,
-     "        if (count != inputs.size) {\n" ++
-     "            return Step.Unread(listOf(\"The router call has $count commands and ${inputs.size} inputs, so the router would revert\"))\n" ++
-     "        }\n" ++
+     "        if (count != inputs.size) return Step.Unread(listOf(UNREADABLE_CALL))\n" ++
      "        // After the early return above, where the router reverts: the sent ETH enters the held set, also for a call of no commands,\n" ++
      "        // which the router runs without reverting and so leaves the ETH in the router (#2310).\n" ++
      "        call.keepSent()\n" ++
@@ -1088,7 +1036,7 @@ def transcribed : List (String × Option String × String) :=
    (kt, none, mayFailText), (kt, some stepOfHead, knownText),
    (kt, none, s!"    private val MAX_UINT160: BigInteger = BigInteger.ONE.shiftLeft({permit2Bits}).subtract(BigInteger.ONE)"),
    (effects, none, s!"internal val CONTRACT_BALANCE: BigInteger = BigInteger.ONE.shiftLeft({contractBalanceBits})"),
-   (kt, none, hopPricesText), (kt, none, v2SwapText), (effects, none, v2SwapClassText), (effects, none, tailText),
+   (kt, none, setsHopPricesText), (kt, none, v2SwapText), (effects, none, v2SwapClassText), (effects, none, tailText),
    (effects, none, alreadyPaidWording.text), (effects, none, allBalanceWording.text), (effects, none, paidByWording.text),
    (ledgerKt, none, payerRouterText),
    (kt, none, permitBatchText), (kt, none, permit2TransferBatchText)]

@@ -1,0 +1,1 @@
+A router, Aave or Compound call that always fails on chain keeps its raw input and its check, and now carries the same warning as any call Lensly cannot read, in place of a reason for each way it can fail.

@@ -26,8 +26,6 @@ private const val WSTETH = "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0"
 private const val LIDO_QUEUE = "0x889edc2edab5f40e902b864ad4d7ade8e412f9b1"
 private const val STRANGER = "0x0000000000000000000000000000000000000abc"
 private const val FUZZ_ROUNDS = 2000
-private const val COLLATERAL_REFUSED =
-    "Compound V3 refuses this call: it asks for the maximum of a collateral token, which the market allows only for its base token"
 
 private val AAVE_SUPPLY = listOf(
     WhitelistParam("asset", "address"),
@@ -246,7 +244,6 @@ class ProtocolStepsTest {
     @Test
     fun anAaveBorrowOrRepaymentAtAnyRateModeButVariableIsShownAsRefused() {
         // The pool runs only the variable rate, mode 2 (ValidationLogic.sol :139, :177): mode 1, once stable, and mode 3 both revert.
-        fun refusal(mode: Long) = "Aave V3 refuses this call: it asks for interest rate mode $mode, and the pool allows only the variable rate"
         val amount = abiWord(BigInteger.valueOf(1_000_000L))
         val permit = arrayOf(abiWord(BigInteger.ONE), abiWord(BigInteger.valueOf(27L)), abiWord(BigInteger.valueOf(2L)), abiWord(BigInteger.TEN))
         for (mode in listOf(1L, 3L)) {
@@ -284,7 +281,7 @@ class ProtocolStepsTest {
             calls.forEach { steps ->
                 assertNotNull(steps)
                 assertEquals(emptyList(), steps.lines, "mode $mode")
-                assertEquals(listOf(refusal(mode)), steps.warnings, "mode $mode")
+                assertEquals(listOf(UNREADABLE_CALL), steps.warnings, "mode $mode")
                 assertFalse(steps.described, "mode $mode")
             }
         }
@@ -432,7 +429,7 @@ class ProtocolStepsTest {
         calls.forEachIndexed { index, steps ->
             assertNotNull(steps)
             assertEquals(emptyList(), steps.lines, "call $index")
-            assertEquals(listOf(COLLATERAL_REFUSED), steps.warnings, "call $index")
+            assertEquals(listOf(UNREADABLE_CALL), steps.warnings, "call $index")
             assertFalse(steps.described, "call $index")
         }
 
@@ -750,18 +747,16 @@ class ProtocolStepsTest {
                 caller = caller,
             ),
         )
-        fun refusal(own: String) =
-            "Aave V3 refuses this call: it asks to repay the maximum of another account's debt, which the pool allows only for $own own debt"
 
         for (steps in listOf(repay(max, STRANGER), repayWithPermit(max, STRANGER))) {
             assertEquals(emptyList(), steps.lines)
-            assertEquals(listOf(refusal("your")), steps.warnings)
+            assertEquals(listOf(UNREADABLE_CALL), steps.warnings)
             assertFalse(steps.described)
         }
         // Inside a batch the pool's message sender is the batch contract, so the maximum on behalf of the signer reverts too.
         for (steps in listOf(repay(max, SIGNER, caller = STRANGER), repayWithPermit(max, SIGNER, caller = STRANGER))) {
             assertEquals(emptyList(), steps.lines)
-            assertEquals(listOf(refusal("${fullAddress(STRANGER)}'s")), steps.warnings)
+            assertEquals(listOf(UNREADABLE_CALL), steps.warnings)
             assertFalse(steps.described)
         }
 

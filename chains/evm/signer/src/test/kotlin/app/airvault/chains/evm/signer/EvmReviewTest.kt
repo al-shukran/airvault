@@ -1845,12 +1845,12 @@ class EvmReviewTest {
 
     @Test
     fun aCallWhoseStepsAreWarningsOnlyKeepsItsCannotReadCautionAndItsTick() {
-        // One command with two inputs: the router would revert, so the steps are a warning with no line.
+        // One command with two inputs: the router reverts, so the steps are a warning with no line.
         val calldata = urExecute(byteArrayOf(0x00), listOf(urSwapInput(SENDER), urSwapInput(SENDER)))
 
         val review = reviewOf(txParsed(UR_V2_TX, calldata), builder(REGISTRY.withWhitelist(listOf(urEntry()))))
 
-        assertTrue(review.warnings.any { it.message == "The router call has 1 commands and 2 inputs, so the router would revert" })
+        assertTrue(review.warnings.any { it.message == "Lensly cannot read this call. Its raw arguments are shown under Details." })
         val approved = review.warnings.single { it.code == "evm.whitelisted-call" }
         assertEquals(Danger.CAUTION, approved.level)
         assertTrue(approved.message.startsWith("Lensly cannot read this call. The signed list approves it: "))
