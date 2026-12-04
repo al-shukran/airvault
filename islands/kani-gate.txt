@@ -164,12 +164,8 @@ gate router::proofs::sums_to_flat_passes_every_amount_in_order
 gate router::proofs::sums_to_flat_refuses_every_malformed_shape
 gate router::proofs::sums_to_is_exact
 gate router::proofs::take_all_unknown_and_wrap_follow_their_rules
-nightly scope::proofs::a_curve_no_prefix_declares_is_refused
-gate scope::proofs::a_fixed_level_that_differs_from_its_step_refuses_the_path
-nightly scope::proofs::a_malformed_scope_list_is_refused
-nightly scope::proofs::allows_equals_the_rule_for_every_well_formed_input
-gate scope::proofs::an_empty_or_overlong_path_is_refused
-nightly scope::proofs::no_input_panics
+gate scope::proofs::allows_equals_the_rule_for_a_scope_list_of_any_length
+gate scope::proofs::an_entry_is_read_by_the_rule
 gate solana_fee::proofs::base_fee_is_the_capped_product
 gate solana_fee::proofs::capped_parts_add_to_the_capped_sum
 gate solana_fee::proofs::fees_never_panic_or_overflow
