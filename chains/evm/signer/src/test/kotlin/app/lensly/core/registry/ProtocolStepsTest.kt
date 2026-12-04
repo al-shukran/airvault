@@ -915,7 +915,7 @@ class ProtocolStepsTest {
             steps.lines,
         )
         assertEquals(emptyList(), steps.warnings)
-        assertEquals(emptyList(), steps.unshown)
+        assertEquals(listOf("Withdrawal owner not shown. It is the zero address, so the queue makes the account that calls it the owner."), steps.unshown)
         assertTrue(steps.described)
 
         // Inside a batch the caller is the batch contract, which then owns the request, and the review says it is not the signer.
@@ -1051,6 +1051,7 @@ class ProtocolStepsTest {
             listOf(
                 "Permit deadline not shown. The pool checks it before it uses the permit.",
                 "Permit signature not shown. The pool checks it against the permit.",
+                "Referral code not shown. It is 0, no referral, and it does not change the action.",
             ),
             steps.unshown,
         )

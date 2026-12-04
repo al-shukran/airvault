@@ -460,16 +460,20 @@ class UniversalRouterStepsTest {
     @Test
     fun everyValueTheStepsLeaveUnshownHasOneCautionRow() {
         // The permit's nonce, signature deadline and signature, then the router deadline: four. The V4 swap adds its tick spacing; its pool
-        // has no hook and its hook data is empty, so the hook data has no row (#2305).
-        val fixtures = listOf(Triple(StepVectors.UR_MULTI_STEP, UR_V1_2, 4), Triple(StepVectors.UR_V2_V4, UR_V2, 5))
-        fixtures.forEach { (calldata, contract, expected) ->
+        // has no hook, its hook data is empty (#2305) and its take-all minimum is 0, so these three are the lines of their Defaults, after the
+        // lines of the exemptions.
+        val noHook = listOf("Hook not shown. The pool has no hook.", "Hook data not shown. It is empty, and the pool has no hook.", "Minimum not shown. It is 0, no minimum.")
+        val fixtures = listOf(Triple(StepVectors.UR_MULTI_STEP, UR_V1_2, 4 to emptyList<String>()), Triple(StepVectors.UR_V2_V4, UR_V2, 5 to noHook))
+        fixtures.forEach { (calldata, contract, expectedRows) ->
+            val (expected, defaults) = expectedRows
             val ledger = StepLedger()
             val decoded = (AbiDecoder.decode(Numeric.hexStringToByteArray(calldata), EXECUTE_PARAMS) as CallDecode.Ok).params
             val call = StepCall(STEP_REGISTRY, assertNotNull(STEP_REGISTRY.network(1)), contract, SIGNER, BigInteger.ZERO, decoded, ledger = ledger)
 
             assertNotNull(UniversalRouterSteps.describe(call, EXECUTE, EXECUTE_SIGNATURE))
             assertEquals(expected, ledger.exemptCount())
-            assertEquals(ledger.exemptCount(), ledger.unshownRows().size)
+            assertEquals(ledger.exemptCount() + defaults.size, ledger.unshownRows().size)
+            assertEquals(defaults, ledger.unshownRows().drop(ledger.exemptCount()))
         }
     }
 
@@ -860,6 +864,7 @@ class UniversalRouterStepsTest {
                 "Permit signature deadline not shown. Permit2 checks it when the permit is used.",
                 "Permit signature not shown. Permit2 checks it against the permit.",
                 "Router deadline not shown. The router checks it before it runs the commands.",
+                "Permit spender not shown. The permit holds no details, so it approves nothing.",
             ),
             steps.unshown,
         )
