@@ -17,7 +17,7 @@ internal val ROWS_SIGNER = SigningAccount(name = "Preview 0", walletName = "Prev
 
 /** [ReviewScreen] with [ROWS_SIGNER] as the signing account on Ethereum, as the approved frames show it. */
 @Composable
-internal fun RowsReviewScreen(review: Review) {
+internal fun RowsReviewScreen(review: Review, ticked: Set<String> = emptySet()) {
     ReviewScreen(
         review = review,
         signer = ROWS_SIGNER,
@@ -31,6 +31,7 @@ internal fun RowsReviewScreen(review: Review) {
         onApprove = {},
         onReject = {},
         networks = EVM_NETWORKS,
+        ticked = ticked,
     )
 }
 

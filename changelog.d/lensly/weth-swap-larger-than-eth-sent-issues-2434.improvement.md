@@ -1,1 +1,0 @@
-A SwapRouter02 swap paid in WETH of more than the ETH the router holds still warns that the ETH stays in the router, as it does when the pool takes the whole amount. This warning is now deliberate and documented, since a pool that takes less may use that ETH.

@@ -1,0 +1,1 @@
+Every call to a router or DeFi contract on the signed list now shows one warning with one check, in place of the separate warnings about coins left in a router. It also shows when Lensly cannot read the call, and on a router batch of no calls that sends ETH.

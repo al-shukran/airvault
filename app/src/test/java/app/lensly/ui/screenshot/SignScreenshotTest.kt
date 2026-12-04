@@ -475,7 +475,7 @@ internal fun urBatchRealSample(): Review = realReviewOf(UR_V1_2, UR_BATCH_CALLDA
 /** The Aave V3 supply on behalf of [OTHER_ACCOUNT], as the app reviews it. */
 internal fun aaveSupplySample(): Review = realReviewOf(AAVE_POOL, AAVE_SUPPLY_CALLDATA)
 
-/** A Universal Router V2 call that wraps ETH into the router and takes nothing out, as the app reviews it: the leftover DANGER and its check. */
+/** A Universal Router V2 call that wraps ETH into the router and takes nothing out, as the app reviews it: the listed-contract DANGER and its check. */
 internal fun urWrapLeftInRouterSample(): Review =
     realReviewOf(Keys.toChecksumAddress(UR_V2), UR_WRAP_TO_ROUTER_CALLDATA, value = WRAPPED_WEI)
 

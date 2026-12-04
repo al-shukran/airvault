@@ -39,4 +39,4 @@ The apps stay Kotlin. Each property's decision lives in a small Rust island in `
 | #655 | [FS-655: Vault Fail-Closed Wipe](fs-655-vault-fail-closed-wipe.md) | P1 PROVED; P2 TESTED; P3 TESTED; P4 PROVED. Open lines: 2. Accepted lines: 13. Outside facts: 3. |
 | #656 | [FS-656: Shown Equals Signed](fs-656-shown-equals-signed.md) | P1 TESTED; P2 PROVED; P3 PROVED. Open lines: 3. Accepted lines: 23. Outside facts: 4. |
 | #659 | [FS-659: Canonical Encodings](fs-659-canonical-encodings.md) | P1 PROVED; P2 PROVED; P3 PROVED; P4 ARGUED. Open lines: 2. Accepted lines: 11. Outside facts: 2. |
-| #660 | [FS-660: Registry Step Coverage](fs-660-registry-step-coverage.md) | P1 PROVED; P2 TESTED; P3 ARGUED; P4 PROVED. Open lines: 3. Accepted lines: 23. Outside facts: 1. |
+| #660 | [FS-660: Registry Step Coverage](fs-660-registry-step-coverage.md) | P1 PROVED; P2 TESTED; P3 ARGUED; P4 PROVED. Open lines: 3. Accepted lines: 22. Outside facts: 1. |

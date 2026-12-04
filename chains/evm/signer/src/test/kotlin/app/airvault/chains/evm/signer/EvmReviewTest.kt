@@ -1102,6 +1102,7 @@ class EvmReviewTest {
         val review = reviewOf(txParsed(MULTICALL3, outer), builder(registry))
 
         assertEquals(listOf(AAVE_BORROW_PAYEE_WARNING), review.warnings.filter { it.code == "evm.steps" }.map { it.message })
+        assertListedContractWarning("a listed batch with a call inside a Multicall3 batch", review)
     }
 
     @Test
@@ -1154,6 +1155,7 @@ class EvmReviewTest {
 
         assertEquals(listOf("Unwrap all WETH the router holds → ETH for you, the sender"), review.sections.flatMap { it.rows }.map { it.label }.filter { it.startsWith("Unwrap") })
         assertTrue(review.warnings.none { it.code == "evm.steps" }, "${review.warnings}")
+        assertListedContractWarning("a SwapRouter02 multicall with a call", review)
     }
 
     @Test
@@ -1178,6 +1180,7 @@ class EvmReviewTest {
         val review = reviewOf(txParsed(FAKE_BATCH, batch), builder(registry, proxyPolicy = ProxyPolicy.WARN_AND_CONFIRM))
 
         assertEquals("multicall", review.title)
+        assertListedContractWarning("an upgradeable batch contract", review)
         val warning = review.warnings.single { it.code == "evm.proxy" }
         assertEquals(Danger.DANGER, warning.level)
         assertEquals(ACK_UPGRADE, warning.acknowledge)
@@ -1206,9 +1209,9 @@ class EvmReviewTest {
         assertEquals(MULTICALL3, viaBatch.sections.flatMap { it.rows }.single { it.label == "Recipient" }.value.text())
         val steps = viaBatch.sections.flatMap { it.rows }.map { it.label }.filter { it.startsWith("Swap up to") }
         assertEquals(listOf("Swap up to 1 WETH for ≥ 3,000 USDC via Uniswap v3: WETH → USDC (0.05%), sent to Multicall3"), steps)
-        // Straight to the router the same call pays the signer: only the caution that part of the swap may stay in the router if the pool
-        // fills it in part (#2368) and the router deadline caution, no recipient row.
-        assertEquals(listOf("evm.router-may-stay", "evm.steps"), direct.warnings.map { it.code })
+        // Straight to the router the same call pays the signer: only the listed-contract warning and the router deadline caution, no
+        // recipient row.
+        assertEquals(listOf("evm.listed-contract", "evm.steps"), direct.warnings.map { it.code })
         assertTrue(direct.sections.flatMap { it.rows }.none { it.label == "Recipient" })
     }
 
@@ -1264,8 +1267,8 @@ class EvmReviewTest {
         val unread = review.warnings.single { it.code == "evm.steps" && it.message.startsWith("Lensly cannot read command 0x00") }
         assertEquals(Danger.CAUTION, unread.level)
         assertEquals("I understand Lensly cannot read command 0x00 in this router call.", unread.acknowledge)
-        assertNull(Approval.of(review, emptySet(), "wallet", 0, ByteArray(0)))
-        assertNotNull(Approval.of(review, setOf(assertNotNull(unread.acknowledge)), "wallet", 0, ByteArray(0)))
+        assertNull(Approval.of(review, setOf(ACK_LISTED_CONTRACT), "wallet", 0, ByteArray(0)))
+        assertNotNull(Approval.of(review, setOf(ACK_LISTED_CONTRACT, assertNotNull(unread.acknowledge)), "wallet", 0, ByteArray(0)))
     }
 
     @Test
@@ -1279,8 +1282,8 @@ class EvmReviewTest {
 
         val unread = review.warnings.single { it.code == "evm.steps" && it.message.startsWith("Lensly cannot read command 0x00") }
         assertEquals("I understand Lensly cannot read command 0x00 in this router call.", unread.acknowledge)
-        assertNull(Approval.of(review, emptySet(), "wallet", 0, ByteArray(0)))
-        assertNotNull(Approval.of(review, setOf(assertNotNull(unread.acknowledge)), "wallet", 0, ByteArray(0)))
+        assertNull(Approval.of(review, setOf(ACK_LISTED_CONTRACT), "wallet", 0, ByteArray(0)))
+        assertNotNull(Approval.of(review, setOf(ACK_LISTED_CONTRACT, assertNotNull(unread.acknowledge)), "wallet", 0, ByteArray(0)))
     }
 
     @Test
@@ -1376,109 +1379,153 @@ class EvmReviewTest {
         assertEquals(Danger.CAUTION, unread.level)
         assertEquals("Lensly cannot read bulker action ACTION_CLAIM_REWARD in this call. Its raw input is under Details.", unread.message)
         assertEquals(tick, unread.acknowledge)
-        assertNull(Approval.of(review, emptySet(), "wallet", 0, ByteArray(0)))
-        assertNotNull(Approval.of(review, setOf(assertNotNull(unread.acknowledge)), "wallet", 0, ByteArray(0)))
+        assertNull(Approval.of(review, setOf(ACK_LISTED_CONTRACT), "wallet", 0, ByteArray(0)))
+        assertNotNull(Approval.of(review, setOf(ACK_LISTED_CONTRACT, assertNotNull(unread.acknowledge)), "wallet", 0, ByteArray(0)))
     }
 
-    @Test
-    fun aRouterSwapThatLeavesItsOutputInTheRouterIsADangerTheOwnerTicksDirectAndInABatch() {
-        val registry = REGISTRY.withWhitelist(listOf(urEntry()))
-        val swap = urSwapInput(UR_ADDRESS_THIS)
-        val sweep = word(BigInteger(USDC_LOWER.removePrefix("0x"), 16)) + word(BigInteger(SENDER.removePrefix("0x"), 16)) + word(BigInteger.ZERO)
-        fun direct(commands: ByteArray, inputs: List<ByteArray>) = reviewOf(txParsed(UR_V2_TX, urExecute(commands, inputs)), builder(registry))
-        fun batched(commands: ByteArray, inputs: List<ByteArray>): Review {
-            val call = InnerCall(UR_V2_TX, allowFailure = false, value = BigInteger.ZERO, calldata = urExecute(commands, inputs), call = null, nested = null)
-            val batch = encodeMulticall(MulticallShape.AGGREGATE3_VALUE, deadline = null, calls = listOf(call))!!
-            return reviewOf(txParsed(MULTICALL3, batch), builder(registry))
-        }
-
-        listOf(direct(byteArrayOf(0x00), listOf(swap)), batched(byteArrayOf(0x00), listOf(swap))).forEach { review ->
-            val danger = review.warnings.single { it.code == "evm.router-leftover" }
-            assertEquals(Danger.DANGER, danger.level)
-            assertEquals("This can leave ETH or tokens in the router, where anyone can take them", danger.message)
-            assertEquals(ACK_ROUTER_LEFTOVER, danger.acknowledge)
-        }
-        // A sweep to the signer after the swap takes the output out, so the review has no such warning.
-        listOf(direct(byteArrayOf(0x00, 0x04), listOf(swap, sweep)), batched(byteArrayOf(0x00, 0x04), listOf(swap, sweep))).forEach { review ->
-            assertTrue(review.warnings.none { it.code == "evm.router-leftover" }, "${review.warnings}")
-        }
-    }
-
-    @Test
-    fun aRouterStepThatPaysTheRoutersOwnAddressOrWrapsIntoTheRouterIsAlsoALeftoverDanger() {
-        val registry = REGISTRY.withWhitelist(listOf(urEntry()))
-        fun review(commands: ByteArray, inputs: List<ByteArray>) = reviewOf(txParsed(UR_V2_TX, urExecute(commands, inputs)), builder(registry))
-        fun leftover(review: Review) = review.warnings.filter { it.code == "evm.router-leftover" }
-        val wrap = byteArrayOf(0x0b)
-        val swap = byteArrayOf(0x00)
-
-        // The router's own address as the recipient does what the flag does, so it earns the same DANGER.
-        leftover(review(swap, listOf(urSwapInput(UR_V2)))).single().let {
-            assertEquals(Danger.DANGER, it.level)
-            assertEquals("This can leave ETH or tokens in the router, where anyone can take them", it.message)
-            assertEquals(ACK_ROUTER_LEFTOVER, it.acknowledge)
-        }
-        // A wrap into the router that nothing spends is a DANGER too, and the usual swap of the wrapped ETH is not.
-        assertEquals(1, leftover(review(wrap, listOf(urWrapInput(UR_ADDRESS_THIS)))).size)
-        val usual = review(byteArrayOf(0x0b, 0x00), listOf(urWrapInput(UR_ADDRESS_THIS), urSwapInput(SENDER)))
-        assertEquals(emptyList(), leftover(usual))
-        assertEquals(emptyList(), leftover(review(wrap, listOf(urWrapInput(SENDER)))))
-        // The pool may fill that swap in part (#2368): what it does not take may stay in the router, a caution with no check to tick.
-        usual.warnings.single { it.code == "evm.router-may-stay" }.let {
-            assertEquals(Danger.CAUTION, it.level)
-            assertEquals("If the pool cannot fill this swap in full, part of it may stay in the router, where anyone can take it", it.message)
-            assertEquals(null, it.acknowledge)
-        }
-        assertTrue(review(wrap, listOf(urWrapInput(UR_ADDRESS_THIS))).warnings.none { it.code == "evm.router-may-stay" })
-    }
-
-    @Test
-    fun aV3SwapAcrossTwoPoolsCautionsWhatMayStayInTheRouterAndIsNoDanger() {
-        val registry = REGISTRY.withWhitelist(listOf(urEntry()))
-        fun review(input: ByteArray) = reviewOf(txParsed(UR_V2_TX, urExecute(byteArrayOf(0x00), listOf(input))), builder(registry))
-        val twoPools = listOf(WETH_ADDRESS, USDC_LOWER, DAI_ADDRESS)
-
-        // The middle token, USDC, is the first pool's output and the second pool's input, so part of it may stay in the router (#2405).
-        listOf(urSwapInput(SENDER, payerIsUser = true, route = twoPools), urSwapInput(SENDER, route = twoPools)).forEach { input ->
-            val review = review(input)
-            assertTrue(review.warnings.none { it.level == Danger.DANGER }, "${review.warnings}")
-            review.warnings.single { it.code == "evm.router-may-stay" }.let {
-                assertEquals(Danger.CAUTION, it.level)
-                assertEquals(null, it.acknowledge)
-            }
-        }
-        // WETH wrapped into the router is not what the second pool takes, so a swap that passes WETH between two pools leaves it: a DANGER.
-        val throughWeth = urSwapInput(SENDER, payerIsUser = true, route = listOf(USDC_LOWER, WETH_ADDRESS, DAI_ADDRESS))
-        val kept = reviewOf(
-            txParsed(UR_V2_TX, urExecute(byteArrayOf(0x0b, 0x00), listOf(urWrapInput(UR_ADDRESS_THIS), throughWeth))),
-            builder(registry),
+    /** [review] shows the listed-contract warning once, with its exact text, and cannot be signed while its check alone is not ticked. */
+    private fun assertListedContractWarning(name: String, review: Review) {
+        val warning = review.warnings.filter { it.code == "evm.listed-contract" }.also { assertEquals(1, it.size, "$name: ${review.warnings}") }.single()
+        assertEquals(Danger.DANGER, warning.level, name)
+        assertEquals(
+            "Lensly cannot check this contract. This calls a router or DeFi contract. " +
+                "Lensly cannot check what it does with your ETH or tokens. They can be lost.",
+            warning.message,
+            name,
         )
-        assertEquals(ACK_ROUTER_LEFTOVER, kept.warnings.single { it.code == "evm.router-leftover" }.acknowledge)
-        assertTrue(kept.warnings.none { it.code == "evm.router-may-stay" })
-        // One pool has no middle token, so its review says nothing about the router's part that may stay.
-        assertTrue(review(urSwapInput(SENDER, payerIsUser = true)).warnings.none { it.code == "evm.router-may-stay" })
+        assertEquals(ACK_LISTED_CONTRACT, warning.acknowledge, name)
+        val checks = review.checkLabels().toSet()
+        assertNull(Approval.of(review, checks - ACK_LISTED_CONTRACT, "wallet", 0, ByteArray(0)), name)
+        assertNotNull(Approval.of(review, checks, "wallet", 0, ByteArray(0)), name)
+    }
+
+    private fun router02Entry(signature: String, vararg params: Pair<String, String>) = WhitelistEntry(
+        chainId = 1,
+        contract = UNISWAP_ROUTER02,
+        selector = WhitelistEntry.selectorOf(signature),
+        signature = signature,
+        meaning = "A router call.",
+        params = params.map { (name, type) -> WhitelistParam(name, type) },
+        upgradeable = false,
+    )
+
+    @Test
+    fun aSwapRouterMulticallOfNoCallsThatSendsEthShowsTheListedContractWarning() {
+        // multicall(bytes[]) of an empty list with 0.001 ETH, and the same with a deadline: the review had no warning at all (#2604).
+        val plain = router02Entry("multicall(bytes[])", "data" to "bytes[]")
+        val deadline = router02Entry("multicall(uint256,bytes[])", "deadline" to "uint256", "data" to "bytes[]")
+        val reviews = builder(REGISTRY.withWhitelist(listOf(plain, deadline)))
+        val milliEth = BigInteger.TEN.pow(15)
+        val empty = Numeric.hexStringToByteArray("0xac9650d8") + word(BigInteger.valueOf(32)) + word(BigInteger.ZERO)
+        val emptyDeadline = encodeMulticall(MulticallShape.DEADLINE_BYTES_ARRAY, deadline = BigInteger.valueOf(1_900_000_000), calls = emptyList())!!
+
+        for ((name, calldata) in listOf("plain" to empty, "deadline" to emptyDeadline)) {
+            assertListedContractWarning(name, reviewOf(txParsed(Keys.toChecksumAddress(UNISWAP_ROUTER02), calldata, value = milliEth), reviews))
+        }
+        // The same empty batch as a call of a Multicall3 batch.
+        val call = InnerCall(
+            Keys.toChecksumAddress(UNISWAP_ROUTER02), allowFailure = false, value = milliEth, calldata = empty, call = null, nested = multicallOf(empty),
+        )
+        val outer = encodeMulticall(MulticallShape.AGGREGATE3_VALUE, deadline = null, calls = listOf(call))!!
+        assertListedContractWarning("nested", reviewOf(txParsed(MULTICALL3, outer, value = milliEth), reviews))
     }
 
     @Test
-    fun aV4SwapPaidFromTheRouterInTheNativeCoinCautionsWhatMayStayAndOnlyASureLeftoverIsADanger() {
-        // The real swap of 0.2985 ETH (V4SwapStepsTest): with exactly that sent, the pool may fill it in part (#2407).
-        val ethIn = BigInteger("2985").multiply(BigInteger.TEN.pow(14))
-        val registry = REGISTRY.withWhitelist(listOf(urEntry()))
-        fun review(value: BigInteger) = reviewOf(
-            txParsed(UR_V2_TX, Numeric.hexStringToByteArray(StepVectors.V4_SWAP_EXACT_IN_SINGLE_TAKE_ALL), value = value),
-            builder(registry),
-        )
+    fun aRouterCallLenslyCannotReadShowsTheListedContractWarning() {
+        // A direct SwapRouter02 swap with a price limit, which Lensly does not read, and a Universal Router call with a command it does not
+        // know before a sweep of ETH: neither had a DANGER (#2590).
+        val single = "(address,address,uint24,address,uint256,uint256,uint160)"
+        val entry = router02Entry("exactInputSingle($single)", "params" to single)
+        val swap = Numeric.hexStringToByteArray(entry.selector) + listOf(
+            BigInteger(WETH_ADDRESS.removePrefix("0x"), 16), BigInteger(USDC_LOWER.removePrefix("0x"), 16), BigInteger.valueOf(500),
+            BigInteger(SENDER.removePrefix("0x"), 16), ONE_ETH, BigInteger.ONE, BigInteger.TEN,
+        ).map { word(it) }.reduce(ByteArray::plus)
+        val sweepEth = word(BigInteger.ZERO) + word(BigInteger(SENDER.removePrefix("0x"), 16)) + word(BigInteger.ZERO)
+        val unknownThenSweep = urExecute(byteArrayOf(0x21, 0x04), listOf(ByteArray(32) { 1 }, sweepEth))
+        val reviews = builder(REGISTRY.withWhitelist(listOf(entry, urEntry())))
 
-        val exact = review(ethIn)
-        assertTrue(exact.warnings.none { it.code == "evm.router-leftover" })
-        exact.warnings.single { it.code == "evm.router-may-stay" }.let {
-            assertEquals(Danger.CAUTION, it.level)
-            assertEquals(null, it.acknowledge)
+        assertListedContractWarning("price limit", reviewOf(txParsed(Keys.toChecksumAddress(UNISWAP_ROUTER02), swap, value = ONE_ETH), reviews))
+        assertListedContractWarning("unknown command", reviewOf(txParsed(UR_V2_TX, unknownThenSweep, value = ONE_ETH), reviews))
+    }
+
+    @Test
+    fun everyOtherWayToReachAListedContractShowsTheOneWarningOnce() {
+        val swap = urExecute(byteArrayOf(0x00), listOf(urSwapInput(SENDER)))
+        val call = InnerCall(UR_V2_TX, allowFailure = false, value = null, calldata = swap, call = null, nested = null)
+        val twoSwaps = encodeMulticall(MulticallShape.AGGREGATE3, deadline = null, calls = listOf(call, call))!!
+        val nested = InnerCall(MULTICALL3, allowFailure = false, value = null, calldata = twoSwaps, call = null, nested = multicallOf(twoSwaps))
+        val nestedSwaps = encodeMulticall(MulticallShape.AGGREGATE3, deadline = null, calls = listOf(nested))!!
+        val router = builder(REGISTRY.withWhitelist(listOf(urEntry())))
+        val aave = builder(REGISTRY.withWhitelist(listOf(aavePoolBatchEntry(), aaveBorrowEntry())))
+
+        assertListedContractWarning("a swap Lensly reads whole", reviewOf(txParsed(UR_V2_TX, swap), router))
+        assertListedContractWarning("two swaps in a Multicall3 batch", reviewOf(txParsed(MULTICALL3, twoSwaps), router))
+        assertListedContractWarning("two swaps in a Multicall3 batch of a Multicall3 batch", reviewOf(txParsed(MULTICALL3, nestedSwaps), router))
+        assertListedContractWarning("a batch on a lending pool", reviewOf(txParsed(Keys.toChecksumAddress(AAVE_POOL), aaveBorrowBatch()), aave))
+        assertListedContractWarning("a call no describer reads", reviewOf(txParsed(NFT, fooCalldata()), builder(REGISTRY.withWhitelist(listOf(fooEntry())))))
+        assertListedContractWarning("a plain transfer of ETH", reviewOf(txParsed(UR_V2_TX, ByteArray(0), value = ONE_ETH), router))
+    }
+
+    @Test
+    fun aTransactionThatReachesNoListedContractHasNoListedContractWarning() {
+        val registry = REGISTRY.withWhitelist(listOf(urEntry(), urEntry().copy(contract = USDC_LOWER)))
+        val reviews = builder(registry, unknownCalls = UnknownCallPolicy.WARN)
+        val transfer = ContractCall.Transfer(SPENDER, BigInteger.ONE).encode()!!
+        val call = InnerCall(USDC, allowFailure = false, value = null, calldata = transfer, call = ContractCall.decode(transfer), nested = null)
+        val batch = encodeMulticall(MulticallShape.AGGREGATE3, deadline = null, calls = listOf(call))!!
+        val swap = urExecute(byteArrayOf(0x00), listOf(urSwapInput(SENDER)))
+
+        val cases = mapOf(
+            "a plain transfer to an account" to txParsed(SPENDER, ByteArray(0), value = ONE_ETH),
+            "a token call Lensly decodes, on a token that is also listed" to txParsed(USDC, transfer),
+            "the same in a Multicall3 batch" to txParsed(MULTICALL3, batch),
+            "a router call to a contract that is not listed" to txParsed(UR_V1_2_TX, swap),
+            "a function the list does not approve" to txParsed(UR_V2_TX, Numeric.hexStringToByteArray("0xdeadbeef")),
+        )
+        cases.forEach { (name, parsed) ->
+            assertTrue(reviewOf(parsed, reviews).warnings.none { it.code == "evm.listed-contract" }, name)
         }
-        // More than the swap takes stays in the router for sure: the DANGER, with its check to tick.
-        review(ethIn + BigInteger.ONE).warnings.single { it.code == "evm.router-leftover" }.let {
-            assertEquals(Danger.DANGER, it.level)
-            assertEquals(ACK_ROUTER_LEFTOVER, it.acknowledge)
+        // The last two are unknown calls, which keep their own DANGER and tick.
+        listOf(txParsed(UR_V1_2_TX, swap), txParsed(UR_V2_TX, Numeric.hexStringToByteArray("0xdeadbeef"))).forEach {
+            assertEquals(ACK_UNKNOWN_CALL, reviewOf(it, reviews).warnings.single { warning -> warning.code == "evm.unknown-call" }.acknowledge)
+        }
+    }
+
+    @Test
+    fun aPlainTransferToAListedContractInsideABatchKeepsTheUnknownCallDangerAlone() {
+        val registry = REGISTRY.withWhitelist(listOf(urEntry()))
+        val warn = builder(registry, unknownCalls = UnknownCallPolicy.WARN)
+        val refuse = builder(registry, unknownCalls = UnknownCallPolicy.REFUSE)
+        fun call(target: String, calldata: ByteArray, value: BigInteger = ONE_ETH) =
+            InnerCall(target, allowFailure = false, value = value, calldata = calldata, call = null, nested = multicallOf(calldata))
+        fun batch(vararg calls: InnerCall) = encodeMulticall(MulticallShape.AGGREGATE3_VALUE, deadline = null, calls = calls.toList())!!
+        val transfer = call(UR_V2_TX, ByteArray(0))
+        val swap = call(UR_V2_TX, urExecute(byteArrayOf(0x00), listOf(urSwapInput(SENDER))), value = BigInteger.ZERO)
+
+        // The list approves no selector here, so the call is an unknown call, with one DANGER and one tick.
+        val alone = mapOf(
+            "no calldata" to batch(transfer),
+            "no calldata, in a nested batch" to batch(call(MULTICALL3, batch(transfer))),
+            "one byte of calldata" to batch(call(UR_V2_TX, byteArrayOf(0x01))),
+        )
+        for ((name, calldata) in alone) {
+            val review = reviewOf(txParsed(MULTICALL3, calldata, value = ONE_ETH), warn)
+            assertEquals(listOf("evm.unknown-call"), review.warnings.map { it.code }, name)
+            assertEquals(Danger.DANGER, review.warnings.single().level, name)
+            assertEquals(ACK_UNKNOWN_CALL, review.warnings.single().acknowledge, name)
+        }
+        refusalOf(txParsed(MULTICALL3, batch(transfer), value = ONE_ETH), refuse)
+
+        // A call the list approves in the same batch still earns its own DANGER.
+        val both = reviewOf(txParsed(MULTICALL3, batch(transfer, swap), value = ONE_ETH), warn)
+        assertListedContractWarning("a transfer and a swap", both)
+        assertEquals(1, both.warnings.count { it.code == "evm.unknown-call" })
+
+        // The same transfer as the transaction itself shows the listed-contract DANGER, under both policies.
+        for (reviews in listOf(warn, refuse)) {
+            val direct = reviewOf(txParsed(UR_V2_TX, ByteArray(0), value = ONE_ETH), reviews)
+            assertListedContractWarning("the transaction itself", direct)
+            assertTrue(direct.warnings.none { it.code == "evm.unknown-call" })
         }
     }
 
@@ -1508,8 +1555,8 @@ class EvmReviewTest {
         listOf(UR_MSG_SENDER, SENDER).forEach { recipient ->
             val review = reviewOf(txParsed(UR_V2_TX, urExecute(byteArrayOf(0x00), listOf(urSwapInput(recipient)))), builder(registry))
 
-            assertEquals(listOf("evm.steps"), review.warnings.map { it.code }, recipient)
-            assertEquals(listOf("Router deadline not shown. The router checks it before it runs the commands."), review.warnings.map { it.message }, recipient)
+            assertEquals(listOf("evm.listed-contract", "evm.steps"), review.warnings.map { it.code }, recipient)
+            assertEquals("Router deadline not shown. The router checks it before it runs the commands.", review.warnings.last().message, recipient)
             assertTrue(review.sections.flatMap { it.rows }.none { it.label == "Recipient" }, recipient)
         }
     }
@@ -1553,6 +1600,7 @@ class EvmReviewTest {
 
         val review = reviewOf(txParsed(NFT, fooCalldata()), builder(registry, proxyPolicy = ProxyPolicy.WARN_AND_CONFIRM))
 
+        assertListedContractWarning("an upgradeable contract", review)
         val warning = review.warnings.single { it.code == "evm.proxy" }
         assertEquals(Danger.DANGER, warning.level)
         assertEquals(ACK_UPGRADE, warning.acknowledge)
@@ -1570,6 +1618,7 @@ class EvmReviewTest {
 
         val review = reviewOf(txParsed(MULTICALL3, batch), builder(registry, proxyPolicy = ProxyPolicy.WARN_AND_CONFIRM))
 
+        assertListedContractWarning("an upgradeable contract in a batch", review)
         val warning = review.warnings.single { it.code == "evm.proxy" }
         assertEquals(Danger.DANGER, warning.level)
         assertEquals(FieldPath("evm.data.call[0].function"), warning.field)
@@ -1760,11 +1809,11 @@ class EvmReviewTest {
     }
 
     @Test
-    fun aCallWithDescribedStepsHasNoCannotReadCautionAndNoTickSoItSignsWithNoTick() {
+    fun aCallWithDescribedStepsHasNoCannotReadCautionAndOnlyTheListedContractTick() {
         val review = reviewOf(txParsed(UR_V2_TX, Numeric.hexStringToByteArray(StepVectors.UR_V2_V4)), builder(REGISTRY.withWhitelist(listOf(urEntry()))))
 
         assertTrue(review.warnings.none { it.message.startsWith("Lensly cannot read this call") })
-        assertTrue(review.warnings.none { it.acknowledge != null })
+        assertEquals(listOf(ACK_LISTED_CONTRACT), review.checkLabels())
         assertTrue(review.warnings.none { it.stopsSigning })
     }
 
@@ -1836,7 +1885,7 @@ private const val UR_ADDRESS_THIS = "0x0000000000000000000000000000000000000002"
 private const val WETH_ADDRESS = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"
 private const val DAI_ADDRESS = "0x6b175474e89094c44da98b954eedeac495271d0f"
 private const val ACK_STEP_PAYEE = "I understand this call pays an account other than mine."
-private const val ACK_ROUTER_LEFTOVER = "I understand this call can leave ETH or tokens in the router, where anyone can take them."
+private const val ACK_LISTED_CONTRACT = "I understand Lensly cannot check this contract."
 
 /** The approved Universal Router V2 `execute(bytes,bytes[],uint256)` on Ethereum. */
 private fun urEntry(): WhitelistEntry {

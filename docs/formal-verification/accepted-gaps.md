@@ -105,7 +105,6 @@
 - fs-659-canonical-encodings.md P4.3 2026-12-05 `Cbor.decode` reads nothing when the check answers a code other than 0.
 - fs-660-registry-step-coverage.md P1.4 2026-12-05 `items` and `eachByte` give the values of a decoded list in ABI order, and `mapIndexed` passes each item with its index in order.
 - fs-660-registry-step-coverage.md P2.13 2026-12-05 Two commands, calls or actions with the same effect in Lensly's describers show lines that differ in words.
-- fs-660-registry-step-coverage.md P3.8 2026-12-05 The DANGER and caution rows come from the two report bits only.
 - fs-661-pairing-and-transport.md P1.3 2026-12-05 A generated pairing decodes to the fields it was made from.
 - fs-661-pairing-and-transport.md P2.5 2026-12-05 Kotlin computes the path's account number, the address bytes and the Algorand named key.
 - fs-661-pairing-and-transport.md P4.1 2026-12-05 A request with no matching wallet is refused, for 200 seeds per chain.
