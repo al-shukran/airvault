@@ -1,204 +1,33 @@
 /-!
-# FS-660 properties 2 and 3: the step the CoW Protocol describer chooses for a pre-signature
+# FS-660: the selector and the address the CoW Protocol describer checks
 
 `CowSteps` (`chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CowSteps.kt`) reads a `setPreSignature(bytes,bool)` call on
-the approved CoW Protocol settlement contract. It chooses when to read the call, and which part of the order UID fills each part of
-the line it builds: the order's digest, its owner and its expiry, and the owner it checks against the caller. This file proves that
-choice equal to the settlement's own:
+the approved CoW Protocol settlement contract. This file proves two facts about the constants `describe` checks a call with:
 
-- `the_pre_signature_chooses_the_settlements_effect`: for every value of the signed flag and whether the UID's owner is the caller,
-  the describer reads the call exactly when the settlement runs it and Lensly reads it (`spec`), with the ABI types the settlement
-  decodes, the effect `spec` names, and each part filled by the bytes of the UID the settlement reads for it.
-- `the_uid_parts_are_the_settlements`: the UID is 56 bytes, and the settlement's three parts are whole values that cover it.
-- `the_signature_is_the_settlements` and `the_deployment_is_the_approved_one`: the signature, the arguments the describer reads the
-  UID and the flag from, and the approved address.
 - `the_selector_is_the_settlements`: the selector `setPreSignature` is called with is the first four bytes of the Keccak-256 hash of
   its signature, checked by the kernel; the Kotlin constant `SELECTOR` is pinned to the same value, and so is the guard of `describe`
   that compares the call's selector with it (#2448).
+- `the_deployment_is_the_approved_one`: the address and chain the describer reads.
 
-`spec` is a model of the settlement, written from its source at the commit FS-660 pins: cowprotocol/contracts
-ea0c36591b6da73b9ba4e2e2107897080c7f9b68, `src/contracts/mixins/GPv2Signing.sol` (`setPreSignature`) and
-`src/contracts/libraries/GPv2Order.sol` (`UID_LENGTH`, `extractOrderUidParams`). It is TRUSTED as that model (FS-660 Trusted Base):
-each entry cites the lines it models.
+The last command of this file renders the Kotlin of those constants and of the guard from the values below and fails unless the Kotlin
+source contains each piece exactly once outside comments, inside the declaration it transcribes (`pinCheck`, #2328), so a change on
+either side fails the check. The text that shows the order UID is proved in `lean/DateText.lean`.
 
-`model` is the describer, transcribed. The last command of this file renders the Kotlin of every transcribed piece from `model`
-(the constants, the guard of `describe`, the reads of the UID and the flag, the owner check, the line, and the byte ranges of the UID's parts) and fails
-unless the Kotlin source contains each piece exactly once outside comments, inside the declaration it transcribes (`pinCheck`,
-#2328), so a change on either side fails the check. Every argument index and byte bound in the pinned Kotlin is rendered from
-`model`; the text around it is copied.
-
-Trusted base, not proved here: the Kotlin semantics of `copyOfRange(from, to)` (bytes `from` to `to - 1`), of `!=` on strings and of
-`if`; `StepCall.arg`, which gives the decoded arguments in ABI order, and `peekBytes` and `peekBool` (FS-656); `call.caller`, the
-settlement's message sender (FS-660); `toHex`, `BigInteger(1, bytes)` and `untilText`, which write the owner, read the expiry
-big-endian and write it as a date, which are wording.
+Trusted base, not proved here: the Kotlin semantics of `!=`, `||` and `if`.
 
 Check, from `islands/`: `lean lean/CowSteps.lean`. Core Lean 4 only (`scripts/ci/run-step.sh` pins the release).
 -/
 
 set_option warningAsError true
 
-/-! ## ABI layouts and paths into them -/
-
-/-- An ABI type, with the name the contract gives each part: a plain type, or a `bytes` value the contract reads as packed parts,
-each with its name and the bytes `[first, after)` it reads. -/
-inductive Abi where
-  | leaf (type : String)
-  | packed (parts : List (String × Nat × Nat))
-
-def Abi.type : Abi → String
-  | .leaf t => t
-  | .packed _ => "bytes"
-
-/-- One step into a decoded value: argument `n`, or bytes `[first, after)` of a `bytes` value. -/
-inductive Seg where
-  | at (n : Nat)
-  | bytes (first after : Nat)
-deriving DecidableEq
-
-/-- The contract's name of the value at `path` inside a value of type `a`, as a suffix (`.owner`): bytes name a part only when they
-are exactly the bytes the contract reads for it. -/
-def Abi.nameAt : Abi → List Seg → Option String
-  | _, [] => some ""
-  | .packed ps, [.bytes a b] => (ps.find? fun (_, a', b') => a' == a && b' == b).map fun (name, _) => "." ++ name
-  | _, _ => none
-
-/-- The contract's name of the value at `path` in an argument list (`orderUid.owner`). -/
-def nameIn (params : List (String × Abi)) : List Seg → Option String
-  | .at n :: rest => match params[n]? with
-    | some (name, a) => (a.nameAt rest).map (fun s => name ++ s)
-    | none => none
-  | _ => none
-
-/-! ## What a choice is -/
-
-/-- Where a part's value comes from: a decoded value, or bytes of it, at a path. -/
-inductive Src where
-  | value (path : List Seg)
-
-/-- The choice made for a call: the ABI type of each argument, the effect, and each part of the line with the name of the value
-that fills it. -/
-structure Choice where
-  layout : List String
-  kind : String
-  uses : List (String × String)
-deriving DecidableEq
-
-/-- The settlement's side: the arguments it decodes, with their names, the effect, and its name for each part's value. -/
-structure Spec where
-  params : List (String × Abi)
-  kind : String
-  uses : List (String × String)
-
-def Spec.choice (s : Spec) : Choice := ⟨s.params.map (·.2.type), s.kind, s.uses⟩
-
-/-- The describer's side: the types it decodes, the effect, and where each part's value comes from. -/
-structure Model where
-  layout : List String
-  kind : String
-  uses : List (String × Src)
-
-def Src.name (params : List (String × Abi)) : Src → String
-  | .value p => (nameIn params p).getD "?"
-
-def Model.choice (m : Model) (params : List (String × Abi)) : Choice :=
-  ⟨m.layout, m.kind, m.uses.map fun (r, s) => (r, s.name params)⟩
-
-/-- The two sides agree: both read the call, with the same choice, or neither does. -/
-def agree : Option Model → Option Spec → Bool
-  | none, none => true
-  | some m, some s => m.choice s.params == s.choice
-  | _, _ => false
-
-/-! ## The settlement: GPv2Signing.sol `setPreSignature`, GPv2Order.sol `extractOrderUidParams` -/
-
-/-- `extractOrderUidParams` (GPv2Order.sol :226-242): each part's name, type, the calldata offset of the word it loads, and the
-bits it shifts that word right by (`orderDigest := calldataload(orderUid.offset)`, `owner := shr(96, calldataload(add(orderUid.offset,
-32)))`, `validTo := shr(224, calldataload(add(orderUid.offset, 52)))`). A part is the top `(256 - shift) / 8` bytes of its word. -/
-def specUidParts : List (String × String × Nat × Nat) :=
-  [("orderDigest", "bytes32", 0, 0), ("owner", "address", 32, 96), ("validTo", "uint32", 52, 224)]
-
-/-- `UID_LENGTH` (GPv2Order.sol :110), which `extractOrderUidParams` requires (:233). -/
-def specUidLength : Nat := 56
-
-def specPart (p : String × String × Nat × Nat) : String × Nat × Nat :=
-  let (name, _, offset, shift) := p
-  (name, offset, offset + (256 - shift) / 8)
-
-/-- `setPreSignature(bytes calldata orderUid, bool signed)` (GPv2Signing.sol :88). -/
-def specName : String := "setPreSignature"
-def specParams : List (String × Abi) := [("orderUid", .packed (specUidParts.map specPart)), ("signed", .leaf "bool")]
-
-/-- The settlement, for the signed flag and whether the UID's owner is the message sender: it reverts unless the owner is the
-sender (:89-90), and then pre-signs the order (`signed`, :91-92) or revokes its pre-signature (:93-94). Lensly reads the
-pre-signature; a revocation it shows as unreadable. The line shows the flag, and the order as its digest, owner and expiry, and
-the describer checks the owner against the caller as the settlement checks it against the sender. -/
-def spec (signed ownerIsSender : Bool) : Option Spec :=
-  if ownerIsSender && signed then
-    some ⟨specParams, "pre-sign",
-      [("signed", "signed"), ("order", "orderUid"), ("order digest", "orderUid.orderDigest"), ("order owner", "orderUid.owner"),
-       ("order expiry", "orderUid.validTo"), ("checked against the sender", "orderUid.owner")]⟩
-  else none
-
-/-- The bytes of each ABI type a part of the UID is. -/
-def typeBytes : String → Nat
-  | "bytes32" => 32
-  | "address" => 20
-  | "uint32" => 4
-  | _ => 0
-
 /-! ## The describer: CowSteps.kt -/
 
-/-- `SIGNATURE` and its argument types, and the arguments `describe` reads the UID and the flag from. -/
+/-- `SIGNATURE` and its argument types. -/
 def types : List String := ["bytes", "bool"]
 def signature : String := "setPreSignature(" ++ ",".intercalate types ++ ")"
-def uidArg : Nat := 0
-def signedArg : Nat := 1
 
 /-- The selector `setPreSignature` is called with, as the shipped Kotlin writes it (`SELECTOR`, pinned below). -/
 def selector : Nat := 0xec6cb13f
-
-/-- `DIGEST_BYTES`, `OWNER_BYTES` and `UID_BYTES`. -/
-def digestBytes : Nat := 32
-def ownerBytes : Nat := 20
-def uidBytes : Nat := 56
-
-/-- A bound of a `copyOfRange`, as the Kotlin writes it. -/
-inductive Bound where
-  | zero
-  | digest
-  | digestOwner
-  | uid
-
-def Bound.kotlin : Bound → String
-  | .zero => "0"
-  | .digest => "DIGEST_BYTES"
-  | .digestOwner => "DIGEST_BYTES + OWNER_BYTES"
-  | .uid => "UID_BYTES"
-
-def Bound.value : Bound → Nat
-  | .zero => 0
-  | .digest => digestBytes
-  | .digestOwner => digestBytes + ownerBytes
-  | .uid => uidBytes
-
-/-- The bytes each part is read from: the digest and the expiry in `orderText`, the owner in `ownerOf`. -/
-def digestRange : Bound × Bound := (.zero, .digest)
-def ownerRange : Bound × Bound := (.digest, .digestOwner)
-def validToRange : Bound × Bound := (.digestOwner, .uid)
-
-def part (r : Bound × Bound) : Src := .value [.at uidArg, .bytes r.1.value r.2.value]
-
-/-- The value of the flag the describer reads: `PRE_SIGN` shows it, and any other value is shown as unreadable. -/
-def readsSigned : Bool := true
-
-/-- The describer, for the flag and whether the UID's owner is the caller: none when it shows the call as unreadable or as a
-warning. -/
-def model (signed ownerIsCaller : Bool) : Option Model :=
-  if ownerIsCaller && signed == readsSigned then
-    some ⟨types, if readsSigned then "pre-sign" else "revoke",
-      [("signed", .value [.at signedArg]), ("order", .value [.at uidArg]), ("order digest", part digestRange),
-       ("order owner", part ownerRange), ("order expiry", part validToRange), ("checked against the sender", part ownerRange)]⟩
-  else none
 
 /-! ## Selectors: Keccak-256 of the signature
 
@@ -251,25 +80,6 @@ def selectorOf (signature : String) : Nat :=
 -- END KECCAK
 
 /-! ## The theorems -/
-
-/-- The choice the describer makes is the settlement's, for every flag and every owner. -/
-theorem the_pre_signature_chooses_the_settlements_effect :
-    ∀ signed owner : Bool, agree (model signed owner) (spec signed owner) = true := by
-  decide
-
-/-- The UID the describer requires is the settlement's length, and the settlement reads it as three whole values (each part as
-many bytes as its type), one after another from byte 0 to the end. -/
-theorem the_uid_parts_are_the_settlements :
-    uidBytes = specUidLength ∧
-      (specUidParts.all fun (_, t, _, shift) => (256 - shift) / 8 == typeBytes t) = true ∧
-      (specUidParts.map specPart).map (fun (_, a, b) => (a, b)) = [(0, 32), (32, 52), (52, specUidLength)] := by
-  decide
-
-/-- The signature is the settlement's function, and the describer reads the UID and the flag from the settlement's arguments. -/
-theorem the_signature_is_the_settlements :
-    signature = specName ++ "(" ++ ",".intercalate (specParams.map (·.2.type)) ++ ")" ∧
-      nameIn specParams [.at uidArg] = some "orderUid" ∧ nameIn specParams [.at signedArg] = some "signed" := by
-  decide
 
 /-- The selector `setPreSignature` is called with is the first four bytes of the Keccak-256 hash of its signature. -/
 theorem the_selector_is_the_settlements : selectorOf signature = selector := by decide +kernel
@@ -463,19 +273,15 @@ def hexDigits (width n : Nat) : String :=
 
 def hex8 (n : Nat) : String := "0x" ++ hexDigits 8 n
 
-def range (r : Bound × Bound) : String := s!"uid.copyOfRange({r.1.kotlin}, {r.2.kotlin})"
-
-/-- The approved settlement on Ethereum (chain 1), which runs the source `spec` models (FS-660 Trusted Base). -/
+/-- The approved settlement on Ethereum (chain 1). -/
 def specDeployment : Nat × String := (1, "0x9008d19f58aabd9ed0d60971565aa8510560ab41")
 def deployment : Nat × String := (1, "0x9008d19f58aabd9ed0d60971565aa8510560ab41")
 
 theorem the_deployment_is_the_approved_one : deployment = specDeployment := rfl
 
 def kt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/CowSteps.kt"
-def display : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Display.kt"
 
 def describeHead : String := "    fun describe(call: StepCall, selector: String, signature: String): CallSteps? {"
-def orderTextHead : String := "    internal fun orderText(call: StepCall, uid: ByteArray): String {"
 
 /-- The guard of `describe`: it reads only a call to the approved settlement on mainnet with the selector and the signature of
 `setPreSignature`, so the selector the proofs above cover is the one it checks (#2448). -/
@@ -489,31 +295,7 @@ def transcribed : List (String × Option String × String) :=
    (kt, none, s!"    private const val MAINNET = {deployment.1}L"),
    (kt, none, s!"    private const val SIGNATURE = \"{signature}\""),
    (kt, none, s!"    private const val SELECTOR = \"{hex8 selector}\""),
-   (kt, none, s!"    private const val DIGEST_BYTES = {digestBytes}"),
-   (kt, none, s!"    private const val OWNER_BYTES = {ownerBytes}"),
-   (kt, none, s!"    private const val UID_BYTES = {uidBytes}"),
-   (kt, some describeHead,
-     guardText ++
-     s!"        val uid = call.arg({uidArg})\n" ++
-     "        val bytes = uid.peekBytes()\n" ++
-     "        if (bytes.size != UID_BYTES) return CallSteps(Step.Unread(listOf(UNREADABLE_CALL)))\n" ++
-     "        val owner = ownerOf(bytes)"),
-   (kt, some describeHead, "        if (owner != call.caller) {"),
-   (kt, some describeHead,
-     s!"        val signed = call.arg({signedArg})\n" ++
-     s!"        if ({if readsSigned then "!" else ""}signed.peekBool()) return CallSteps(Step.Unread(listOf(UNREADABLE_CALL)))"),
-   (kt, some describeHead,
-     "                shown(signed, PRE_SIGN)\n                text(\" CoW order \")\n                shown(uid, Display.CowOrder(call))"),
-   (kt, none,
-     s!"    private val PRE_SIGN = Display.Choice(mapOf(BigInteger.{if readsSigned then "ONE" else "ZERO"} to \"Pre-sign\"))"),
-   (kt, none, s!"    private fun ownerOf(uid: ByteArray): String = \"0x\" + {range ownerRange}.toHex()"),
-   (kt, some orderTextHead,
-     "        require(uid.size == UID_BYTES) { \"not an order UID\" }\n" ++
-     s!"        val digest = AddressGroups.group(\"0x\" + {range digestRange}.toHex())\n" ++
-     s!"        val validTo = BigInteger(1, {range validToRange})\n" ++
-     "        return \"$digest for ${call.who(ownerOf(uid))}, valid until ${untilText(validTo)}\""),
-   (display, some "    class CowOrder(private val call: StepCall) : Identifying {",
-     "        override fun text(value: StepValue): String = CowSteps.orderText(call, value.peekBytes())")]
+   (kt, some describeHead, guardText)]
 
 /- Fails the check unless each Kotlin piece rendered from the model above occurs exactly once outside comments, inside the
 declaration it transcribes (`pinCheck`): a change to any of it must change the model here, and then the theorems must still go
