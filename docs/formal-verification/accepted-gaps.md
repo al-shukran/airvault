@@ -1,3 +1,116 @@
 # Accepted Gaps
 
 - fs-660-registry-step-coverage.md P1 2026-12-01 Every supported contract call produces exactly one review step.
+
+## Question 1: scope lines (PART and NOT), answer A, 2026-12-05
+
+- fs-655-vault-fail-closed-wipe.md P1 2026-12-05 If any part of the vault's saved state cannot be checked, the vault never unlocks.
+- fs-655-vault-fail-closed-wipe.md P2 2026-12-05 When that happens, the vault wipes itself on the next unlock attempt, before any password is checked.
+- fs-655-vault-fail-closed-wipe.md P3 2026-12-05 Nothing a remote app, QR code, or network message sends can cause the wipe.
+- fs-655-vault-fail-closed-wipe.md P4 2026-12-05 Wrong tries wipe the vault at the user's chosen limit, and changing the phone clock or reboot count cannot prevent it.
+- fs-656-shown-equals-signed.md P1 2026-12-05 Every field in the bytes that get signed appears in the review rows, or is explicitly excluded with a reason.
+- fs-656-shown-equals-signed.md P2 2026-12-05 Every row shows the correct value for its field, not just the correct field name.
+- fs-656-shown-equals-signed.md P3 2026-12-05 A request cannot be signed unless that same request was reviewed and approved.
+- fs-657-key-scope-boundaries.md P1 2026-12-05 A chain app can only request signatures under account paths that belong to its own blockchain.
+- fs-657-key-scope-boundaries.md P2 2026-12-05 No request can make a chain app reach a key at a path outside its allowed range, or on the wrong curve.
+- fs-657-key-scope-boundaries.md P3 2026-12-05 No chain app can obtain raw private key bytes, the seed, or the mnemonic.
+- fs-657-key-scope-boundaries.md P4 2026-12-05 Only the core can produce a signature, and it signs only the request that was approved.
+- fs-658-fee-and-amount-arithmetic.md P1 2026-12-05 No calculation overflows or wraps around to a wrong amount.
+- fs-658-fee-and-amount-arithmetic.md P2 2026-12-05 Rounding never favours the fee over the user.
+- fs-658-fee-and-amount-arithmetic.md P3 2026-12-05 The fee can never be larger than the amount being sent.
+- fs-658-fee-and-amount-arithmetic.md P4 2026-12-05 Fee limits and warnings appear at the correct thresholds.
+- fs-659-canonical-encodings.md P1 2026-12-05 Every valid request has exactly one correct encoding.
+- fs-659-canonical-encodings.md P2 2026-12-05 Decoding then encoding the same request gives back the same bytes.
+- fs-659-canonical-encodings.md P3 2026-12-05 No second, different encoding can describe the same request.
+- fs-659-canonical-encodings.md P4 2026-12-05 Invalid or unusual bytes are rejected, not reinterpreted as something else.
+- fs-660-registry-step-coverage.md P2 2026-12-05 No amount, token, or recipient is left out of the steps.
+- fs-660-registry-step-coverage.md P3 2026-12-05 No amount is counted twice.
+- fs-661-pairing-and-transport.md P1 2026-12-05 A pairing can be read back correctly after it is created.
+- fs-661-pairing-and-transport.md P2 2026-12-05 A message from a different pairing is rejected.
+- fs-661-pairing-and-transport.md P3 2026-12-05 A changed or forged message is rejected.
+- fs-661-pairing-and-transport.md P4 2026-12-05 No message is accepted without the pairing it claims to belong to.
+
+## Question 3: copy lines, answer A, 2026-12-05
+
+- fs-656-shown-equals-signed.md C1 2026-12-05 Amounts.lean is a copy of the amount text code it pins, `decimalText`, `trimmedText` and `scaled` of Review.kt and the rows that call them.
+- fs-656-shown-equals-signed.md C2 2026-12-05 Hex.lean is a copy of `hexText`, `HEX` and `HEX_UPPER` of Review.kt and the hex texts that call them.
+- fs-656-shown-equals-signed.md C3 2026-12-05 QuotedText.lean is a copy of `quotedOrHex` of EvmTypedReview.kt and the Printable.kt functions it calls.
+- fs-656-shown-equals-signed.md C4 2026-12-05 LabelledText.lean is a copy of `noteValue` of AlgorandReview.kt and `messageValue` of EvmReview.kt.
+- fs-656-shown-equals-signed.md C5 2026-12-05 ScriptText.lean is a copy of `scriptText` of BitcoinReview.kt.
+- fs-656-shown-equals-signed.md C6 2026-12-05 LockTime.lean is a copy of `lockTimeText` of BitcoinReview.kt and `LOCK_TIME_THRESHOLD` of BtcReview.kt.
+- fs-656-shown-equals-signed.md C7 2026-12-05 DateText.lean is a copy of `dateText` of Review.kt and `untilText` of StepCall.kt.
+- fs-656-shown-equals-signed.md C8 2026-12-05 Tables.lean is a copy of the fixed text tables it pins, in DisplayText.kt, EvmReview.kt, Multicall.kt and SolanaReview.kt.
+- fs-656-shown-equals-signed.md C9 2026-12-05 AbiText.lean is a copy of `AbiRows.wordText` of AbiRows.kt and `hexBytesOrNull` of AbiDecoder.kt.
+- fs-656-shown-equals-signed.md C10 2026-12-05 RowText.lean is a copy of `accountText` and the row texts it pins in SolanaReview.kt.
+- fs-656-shown-equals-signed.md C11 2026-12-05 Coverage.lean is a copy of `Review.uncoveredCount` of Review.kt.
+- fs-656-shown-equals-signed.md C12 2026-12-05 BulkerText.lean is a copy of the bulker display texts it pins in Display.kt; it also holds a `read_hexText` and a `hexText_injective`.
+- fs-656-shown-equals-signed.md C13 2026-12-05 TokenText.lean is a copy of the token-name and route texts it pins in Display.kt; it also holds a `read_hexText` and a `hexText_injective`.
+- fs-658-fee-and-amount-arithmetic.md C1 2026-12-05 `islands/lean/Ceilings.lean` is a copy of `ceil_div`, `lamports_rounded_up` and their Kani specifications.
+- fs-660-registry-step-coverage.md C1 2026-12-05 `islands/lean/LedgerFeed.lean` is a copy of `StepLedger.verdict`, the `StepValue` registrations and `RouterLog.report` with its one-op helpers.
+- fs-660-registry-step-coverage.md C2 2026-12-05 `islands/lean/UnreadRollback.lean` is a copy of `RouterLog`, `StepCall.nested`, `StepLedger.nested`, `v4Debt` and the command read in `stepOf`.
+- fs-660-registry-step-coverage.md C3 2026-12-05 `islands/lean/SwapRouterSteps.lean` is a copy of the multicall batch of `SwapRouterSteps.kt` and of `StepCall.keepSent`.
+- fs-660-registry-step-coverage.md C4 2026-12-05 `islands/lean/UniversalRouterSteps.lean` is a copy of the command, Permit2 batch and allow-revert code of `UniversalRouterSteps.kt` and `Step.kt`.
+- fs-660-registry-step-coverage.md C5 2026-12-05 `islands/lean/V4SwapSteps.lean` is a copy of the action pairing and unread rule of `V4SwapSteps.kt`.
+- fs-660-registry-step-coverage.md C6 2026-12-05 `islands/lean/BulkerSteps.lean` is a copy of the batch, unread rule and unread checks of `BulkerSteps.kt`.
+- fs-660-registry-step-coverage.md C7 2026-12-05 `islands/lean/ProtocolSteps.lean` is a copy of the Lido withdrawal request batch of `ProtocolSteps.kt`.
+- fs-660-registry-step-coverage.md C8 2026-12-05 `islands/lean/TokenText.lean` is a copy of the token, path and account texts of `StepCall.kt`, `Registry.kt` and `SwapRoutes.kt`.
+- fs-660-registry-step-coverage.md C9 2026-12-05 `islands/lean/LineShown.lean` is a copy of `Step.Line.Builder` and every `Default` of `StepLedger.kt`.
+- fs-660-registry-step-coverage.md C10 2026-12-05 `islands/lean/Amounts.lean` is a copy of the amount, percentage, portion, pool fee and raw displays of `Display.kt` and `StepCall.kt`.
+- fs-660-registry-step-coverage.md C11 2026-12-05 `islands/lean/Hex.lean` is a copy of `toHex` and `Display.Hex`.
+- fs-660-registry-step-coverage.md C12 2026-12-05 `islands/lean/AddressText.lean` is a copy of `Display.FullAddress`, `Display.Spender` and the address grouping.
+- fs-660-registry-step-coverage.md C13 2026-12-05 `islands/lean/DateText.lean` is a copy of `Display.Date` and `Display.CowOrder`.
+- fs-660-registry-step-coverage.md C14 2026-12-05 `islands/lean/BulkerText.lean` is a copy of the market symbol and action label displays of `Display.kt`, `ProtocolSteps.kt` and `BulkerSteps.kt`.
+- fs-660-registry-step-coverage.md C15 2026-12-05 `islands/lean/ChoiceText.lean` is a copy of `Display.Choice`, every `Display.Choice` site and `Display.Empty`.
+- fs-660-registry-step-coverage.md C16 2026-12-05 `islands/lean/IslandAnswers.lean` is a copy of `StepsVerdict.of`, `RouterReport.of` and `ShownSteps.of`.
+
+## Question 4: outside facts, answer A, 2026-12-05
+
+- fs-655-vault-fail-closed-wipe.md O1 2026-12-05 Android's monotonic clock and `Settings.Global.BOOT_COUNT`: they return the readings Lensly packs.
+- fs-655-vault-fail-closed-wipe.md O2 2026-12-05 The Android Keystore: it keeps and deletes keys as its API states.
+- fs-655-vault-fail-closed-wipe.md O3 2026-12-05 Gradle's dependency model: it keeps a module that is not a dependency off the compile classpath.
+- fs-656-shown-equals-signed.md O1 2026-12-05 JDK `BigInteger`, `Long.toUnsignedString`, `String.padStart` and `DateTimeFormatter`: Lensly calls them and takes their answer.
+- fs-656-shown-equals-signed.md O2 2026-12-05 JDK `MessageDigest` SHA-256: Lensly calls it and takes its answer.
+- fs-656-shown-equals-signed.md O3 2026-12-05 bitcoin-kmp, the hashing and address calls Lensly's code makes: Lensly calls them and takes their answer.
+- fs-656-shown-equals-signed.md O4 2026-12-05 web3j 6.1.0 `FunctionEncoder`, `Hash.sha3` and `Keys.toChecksumAddress`: Lensly calls them and takes their answer.
+- fs-657-key-scope-boundaries.md O1 2026-12-05 The BIP-32, SLIP-10, secp256k1 and Ed25519 code of the libraries Lensly calls: it derives and signs as called.
+- fs-657-key-scope-boundaries.md O2 2026-12-05 Gradle's dependency model: a module that is not a dependency stays off the compile classpath.
+- fs-658-fee-and-amount-arithmetic.md O1 2026-12-05 JDK `BigInteger`: its arithmetic is exact.
+- fs-659-canonical-encodings.md O1 2026-12-05 Kani 0.68: its unbounded slices and loop contracts are sound.
+- fs-659-canonical-encodings.md O2 2026-12-05 Rust `core::str::from_utf8`: it accepts exactly the well-formed UTF-8 sequences.
+- fs-660-registry-step-coverage.md O1 2026-12-05 web3j `org.web3j:abi` 6.1.0: ABI decoding as called by `AbiDecoder`; Lensly takes its answer.
+- fs-661-pairing-and-transport.md O1 2026-12-05 The secp256k1, Ed25519, BIP-32, PSBT and Brotli code of the libraries Lensly calls: it computes what it is called for.
+
+## Question 5: list G (TESTED, GUARDED and ARGUED lines this plan does not work on), answer A, 2026-12-05
+
+- fs-655-vault-fail-closed-wipe.md P1.2 2026-12-05 Kotlin computes the facts from the MAC-checked failure state, the header and the key file.
+- fs-655-vault-fail-closed-wipe.md P1.3 2026-12-05 `FailureStore` reads, writes, MACs and locks the saved state.
+- fs-655-vault-fail-closed-wipe.md P2.3 2026-12-05 The steps of `checkFailureStateLocked` and `checkPasswordLocked` run in the stated order.
+- fs-655-vault-fail-closed-wipe.md P2.4 2026-12-05 No unlock path names a raw stretch outside `unlockSoftKey`.
+- fs-655-vault-fail-closed-wipe.md P3.3 2026-12-05 The callers of the vault entry points are a fixed list, none in a QR, UR or network package.
+- fs-655-vault-fail-closed-wipe.md P4.5 2026-12-05 `FailureDelay.packed` writes the 13 numbers in the order `delay::from_longs` reads.
+- fs-656-shown-equals-signed.md P1.7 2026-12-05 The Bitcoin exclusions (version, previous output, sighash, spent script) are made only for the stated reasons.
+- fs-656-shown-equals-signed.md P3.3 2026-12-05 The approved digest is the SHA-256 of a contract that names the wallet, the account and the whole request.
+- fs-656-shown-equals-signed.md P3.4 2026-12-05 The approval is made from the reviewed request and `appSign` checks it before any key is opened.
+- fs-657-key-scope-boundaries.md P1.5 2026-12-05 `check_manifest` and `check_shared` apply those rules to every prefix, network and pair, and return the first one broken.
+- fs-657-key-scope-boundaries.md P1.6 2026-12-05 `encodeManifest` and `encodeSet` give the island the registry's curves, masks, coin types and links.
+- fs-657-key-scope-boundaries.md P2.2 2026-12-05 The `ScopedKeyAccess` encoder gives the island the app's scopes.
+- fs-657-key-scope-boundaries.md P3.3 2026-12-05 No shipped chain file reaches a key holder by reflection or uses a signing primitive.
+- fs-657-key-scope-boundaries.md P4.1 2026-12-05 A chain app signs only through the three `KeyAccess` signing calls, which `ScopedKeyAccess` checks before it delegates.
+- fs-658-fee-and-amount-arithmetic.md P1.3 2026-12-05 The Bitcoin signer's input, output and fee sums stay within the money range.
+- fs-658-fee-and-amount-arithmetic.md P1.4 2026-12-05 The EVM Max Fee is a `BigInteger` product of the gas limit and the fee per gas.
+- fs-658-fee-and-amount-arithmetic.md P2.3 2026-12-05 The tenths text shows the tenths value.
+- fs-658-fee-and-amount-arithmetic.md P4.2 2026-12-05 `BtcFeeThresholds.of` and the mapping of mask bits to `BtcWarning`.
+- fs-659-canonical-encodings.md P1.3 2026-12-05 The whole walk is the loop of that step, so the step facts give: it returns, it accepts exactly one item that fills the input, and it writes back to the same bytes.
+- fs-659-canonical-encodings.md P2.2 2026-12-05 The Kotlin writer gives back the bytes of every accepted seed.
+- fs-659-canonical-encodings.md P4.3 2026-12-05 `Cbor.decode` reads nothing when the check answers a code other than 0.
+- fs-660-registry-step-coverage.md P1.4 2026-12-05 `items` and `eachByte` give the values of a decoded list in ABI order, and `mapIndexed` passes each item with its index in order.
+- fs-660-registry-step-coverage.md P2.13 2026-12-05 Two commands, calls or actions with the same effect in Lensly's describers show lines that differ in words.
+- fs-660-registry-step-coverage.md P3.8 2026-12-05 The DANGER and caution rows come from the two report bits only.
+- fs-661-pairing-and-transport.md P1.3 2026-12-05 A generated pairing decodes to the fields it was made from.
+- fs-661-pairing-and-transport.md P2.5 2026-12-05 Kotlin computes the path's account number, the address bytes and the Algorand named key.
+- fs-661-pairing-and-transport.md P4.1 2026-12-05 A request with no matching wallet is refused, for 200 seeds per chain.
+
+## Question 6: the two CBOR proofs, answer A, 2026-12-05
+
+- fs-659-canonical-encodings.md P3.2 2026-12-05 A step counts the items left frame by frame.
+- fs-659-canonical-encodings.md P3.3 2026-12-05 In strict mode a step records a map key only after it compared above the key before it.

@@ -4,10 +4,10 @@
 
 ### Scope
 
-- P1 A chain app can only request signatures under account paths that belong to its own blockchain. — PART: each registry rule is proved on one prefix, one network or one pair of prefixes, within the bounds in the lines; the loops that apply them over an app and over a set of apps are argued and tested. [OPEN]
-- P2 No request can make a chain app reach a key at a path outside its allowed range, or on the wrong curve. — PART: proved within the harness bounds, which are below the shipped Bitcoin scope (8 prefixes). [OPEN]
-- P3 No chain app can obtain raw private key bytes, the seed, or the mnemonic. — PART: compiled for named access; reflection inside the one process is guarded by a text check. [OPEN]
-- P4 Only the core can produce a signature, and it signs only the request that was approved. — PART: guarded by a text check for "only the core signs"; "only the approved request" is #656 P3. [OPEN]
+- P1 A chain app can only request signatures under account paths that belong to its own blockchain. — PART: each registry rule is proved on one prefix, one network or one pair of prefixes, within the bounds in the lines; the loops that apply them over an app and over a set of apps are argued and tested. [accepted 2026-12-05]
+- P2 No request can make a chain app reach a key at a path outside its allowed range, or on the wrong curve. — PART: proved within the harness bounds, which are below the shipped Bitcoin scope (8 prefixes). [accepted 2026-12-05]
+- P3 No chain app can obtain raw private key bytes, the seed, or the mnemonic. — PART: compiled for named access; reflection inside the one process is guarded by a text check. [accepted 2026-12-05]
+- P4 Only the core can produce a signature, and it signs only the request that was approved. — PART: guarded by a text check for "only the core signs"; "only the approved request" is #656 P3. [accepted 2026-12-05]
 
 ### Our Code
 
@@ -15,20 +15,20 @@
 - P1.2 Rule 8 holds for one network and scope, for any mask and curve code. [PROVED: allows_equals_the_spec_for_every_mask_and_curve]
 - P1.3 Two prefixes of up to 6 levels overlap exactly when some path covers both. [PROVED: two_prefixes_overlap_exactly_when_some_path_covers_both]
 - P1.4 `check_manifest` never panics on any six words. [PROVED: check_manifest_never_panics_on_any_words]
-- P1.5 `check_manifest` and `check_shared` apply those rules to every prefix, network and pair, and return the first one broken. [ARGUED] [OPEN]
-- P1.6 `encodeManifest` and `encodeSet` give the island the registry's curves, masks, coin types and links. [TESTED: ChainRegistryIslandDifferentialTest] [OPEN]
+- P1.5 `check_manifest` and `check_shared` apply those rules to every prefix, network and pair, and return the first one broken. [ARGUED] [accepted 2026-12-05]
+- P1.6 `encodeManifest` and `encodeSet` give the island the registry's curves, masks, coin types and links. [TESTED: ChainRegistryIslandDifferentialTest] [accepted 2026-12-05]
 - P2.1 `allows` follows the rule for well-formed input, refuses a foreign curve, a differing fixed level, a bad path or list, and never panics, for at most 2 prefixes of 5 levels and paths of 6 steps. [PROVED: allows_equals_the_rule_for_every_well_formed_input, a_curve_no_prefix_declares_is_refused, a_fixed_level_that_differs_from_its_step_refuses_the_path, an_empty_or_overlong_path_is_refused, a_malformed_scope_list_is_refused, no_input_panics]
-- P2.2 The `ScopedKeyAccess` encoder gives the island the app's scopes. [TESTED: ScopedKeyAccessEncodingTest, ScopedKeyAccessDifferentialTest] [OPEN]
+- P2.2 The `ScopedKeyAccess` encoder gives the island the app's scopes. [TESTED: ScopedKeyAccessEncodingTest, ScopedKeyAccessDifferentialTest] [accepted 2026-12-05]
 - P2.3 The `keyScopeAllows`, `registryManifestRule` and `registrySharedRule` exports pass their arrays unchanged. [PROVED: key_scope_export_passes_its_arguments_unchanged, key_scope_export_refuses_a_null_or_unreadable_array, registry_manifest_export_passes_its_arguments_unchanged, registry_manifest_export_refuses_a_null_or_unreadable_array, registry_shared_export_passes_its_arguments_unchanged, registry_shared_export_refuses_a_null_or_unreadable_array]
 - P3.1 `KeyAccess` has no member that returns a private key, the seed or the mnemonic. [COMPILED: KeyAccess]
 - P3.2 The key holders are off every chain module's compile classpath, and the build fails on any other edge. [COMPILED: WalletKeyAccess, SingleKeyAccess, StoredKeyAccess]
-- P3.3 No shipped chain file reaches a key holder by reflection or uses a signing primitive. [GUARDED: check-key-access-callers.sh, check-chains-dependencies.sh] [OPEN]
-- P4.1 A chain app signs only through the three `KeyAccess` signing calls, which `ScopedKeyAccess` checks before it delegates. [GUARDED: check-key-access-callers.sh] [OPEN]
+- P3.3 No shipped chain file reaches a key holder by reflection or uses a signing primitive. [GUARDED: check-key-access-callers.sh, check-chains-dependencies.sh] [accepted 2026-12-05]
+- P4.1 A chain app signs only through the three `KeyAccess` signing calls, which `ScopedKeyAccess` checks before it delegates. [GUARDED: check-key-access-callers.sh] [accepted 2026-12-05]
 
 ### Outside Facts
 
-- O1 (P2, P4) The BIP-32, SLIP-10, secp256k1 and Ed25519 code of the libraries Lensly calls: it derives and signs as called. [ASSUMED] [OPEN]
-- O2 (P3) Gradle's dependency model: a module that is not a dependency stays off the compile classpath. [ASSUMED] [OPEN]
+- O1 (P2, P4) The BIP-32, SLIP-10, secp256k1 and Ed25519 code of the libraries Lensly calls: it derives and signs as called. [ASSUMED] [accepted 2026-12-05]
+- O2 (P3) Gradle's dependency model: a module that is not a dependency stays off the compile classpath. [ASSUMED] [accepted 2026-12-05]
 
 ## Notes
 

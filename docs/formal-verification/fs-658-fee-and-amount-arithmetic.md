@@ -4,31 +4,31 @@
 
 ### Scope
 
-- P1 No calculation overflows or wraps around to a wrong amount. — PART: proved for the Bitcoin warning mask and tenths and for the three Solana fees; the Bitcoin signer's own sums and the EVM Max Fee product are tested. Algorand: Lensly shows the fee field as read and computes nothing. [OPEN]
-- P2 Rounding never favours the fee over the user. — PART: restated as "a rate, share or fee Lensly shows is never below the exact value". Proved for Bitcoin tenths and the Solana priority fee; EVM and Algorand amounts are shown exactly (#656 P2.3). [OPEN]
-- P3 The fee can never be larger than the amount being sent. — NOT: Lensly does not stop such a fee. What it does is warn: the Bitcoin share warning (P4.1). No other chain has a fee warning. [OPEN]
-- P4 Fee limits and warnings appear at the correct thresholds. — PART: proved for the Bitcoin mask; the mapping of bits to the warning the user sees and the threshold ranges are tested. No other chain has fee limits. [OPEN]
+- P1 No calculation overflows or wraps around to a wrong amount. — PART: proved for the Bitcoin warning mask and tenths and for the three Solana fees; the Bitcoin signer's own sums and the EVM Max Fee product are tested. Algorand: Lensly shows the fee field as read and computes nothing. [accepted 2026-12-05]
+- P2 Rounding never favours the fee over the user. — PART: restated as "a rate, share or fee Lensly shows is never below the exact value". Proved for Bitcoin tenths and the Solana priority fee; EVM and Algorand amounts are shown exactly (#656 P2.3). [accepted 2026-12-05]
+- P3 The fee can never be larger than the amount being sent. — NOT: Lensly does not stop such a fee. What it does is warn: the Bitcoin share warning (P4.1). No other chain has a fee warning. [accepted 2026-12-05]
+- P4 Fee limits and warnings appear at the correct thresholds. — PART: proved for the Bitcoin mask; the mapping of bits to the warning the user sees and the threshold ranges are tested. No other chain has fee limits. [accepted 2026-12-05]
 
 ### Our Code
 
 - P1.1 The Bitcoin warning mask equals its rule for every input, sets only defined bits, and never panics or overflows. [PROVED: mask_equals_spec_for_all_inputs, only_defined_bits_are_set, never_panics_or_overflows]
 - P1.2 The Solana base fee, priority fee and max fee are the capped exact values and never panic or overflow. [PROVED: base_fee_is_the_capped_product, priority_fee_is_the_capped_exact_ceiling, capped_parts_add_to_the_capped_sum, fees_never_panic_or_overflow]
-- P1.3 The Bitcoin signer's input, output and fee sums stay within the money range. [TESTED: BtcSignerRefusalTest] [OPEN]
-- P1.4 The EVM Max Fee is a `BigInteger` product of the gas limit and the fee per gas. [TESTED: SignPipelineTest] [OPEN]
+- P1.3 The Bitcoin signer's input, output and fee sums stay within the money range. [TESTED: BtcSignerRefusalTest] [accepted 2026-12-05]
+- P1.4 The EVM Max Fee is a `BigInteger` product of the gas limit and the fee per gas. [TESTED: SignPipelineTest] [accepted 2026-12-05]
 - P2.1 The shown Bitcoin rate and share are the exact ceilings to a tenth inside the money range, and above every limit outside it. [PROVED: shown_rate_is_the_exact_ceiling, shown_share_is_the_exact_ceiling, tenths_fail_closed_outside_the_money_domain, shown_rate_gap_times_size_is_nonnegative, shown_share_gap_times_amount_is_nonnegative, ceil_div_is_the_ceiling, ceil_div_never_wraps, ceil_div_spec_admits_exactly_ceil_div]
 - P2.2 The Solana priority fee is rounded up exactly. [PROVED: priority_fee_is_the_capped_exact_ceiling, lamports_rounded_up_is_the_ceiling, lamports_rounded_up_never_wraps, lamports_spec_admits_exactly_lamports_rounded_up]
-- P2.3 The tenths text shows the tenths value. [TESTED: BtcFeeDisplayTest, BitcoinReviewTest] [OPEN]
+- P2.3 The tenths text shows the tenths value. [TESTED: BtcFeeDisplayTest, BitcoinReviewTest] [accepted 2026-12-05]
 - P4.1 A fee exactly on a limit never warns, the mask is monotone in the fee, and the limit products are monotone. [PROVED: on_limit_never_warns, monotone_in_fee, rate_limit_product_monotone, share_limit_product_monotone]
-- P4.2 `BtcFeeThresholds.of` and the mapping of mask bits to `BtcWarning`. [TESTED: BtcFeeThresholdsTest] [OPEN]
+- P4.2 `BtcFeeThresholds.of` and the mapping of mask bits to `BtcWarning`. [TESTED: BtcFeeThresholdsTest] [accepted 2026-12-05]
 - P4.3 The six fee exports pass their values unchanged. [PROVED: btc_fee_warnings_export_passes_its_arguments_unchanged, fee_rate_tenths_export_passes_its_arguments_unchanged, fee_share_tenths_export_passes_its_arguments_unchanged, solana_base_fee_export_passes_its_arguments_unchanged, solana_priority_fee_export_passes_its_arguments_unchanged, solana_max_fee_export_passes_its_arguments_unchanged]
 
 ### Copies
 
-- C1 (P1, P2) `islands/lean/Ceilings.lean` is a copy of `ceil_div`, `lamports_rounded_up` and their Kani specifications. [GUARDED: pinCheck] [OPEN]
+- C1 (P1, P2) `islands/lean/Ceilings.lean` is a copy of `ceil_div`, `lamports_rounded_up` and their Kani specifications. [GUARDED: pinCheck] [accepted 2026-12-05]
 
 ### Outside Facts
 
-- O1 (P1) JDK `BigInteger`: its arithmetic is exact. [ASSUMED] [OPEN]
+- O1 (P1) JDK `BigInteger`: its arithmetic is exact. [ASSUMED] [accepted 2026-12-05]
 
 ## Notes
 
