@@ -11,6 +11,8 @@ before the command and cuts the log back to it. This file proves:
   read leaves the log exactly as it was before the command: the same op kinds, tokens, flags and amount bytes, list by list,
   wherever its first unread action stands and also when an op was half appended (an amount `toUint256` refuses throws after the
   kind, token and flag are appended).
+  After the rollback, `CallSteps.describe` appends one KEEP_UNKNOWN for a router call that holds an unread step
+  (`StepCall.keepUnread`, #2590); that op is outside this theorem.
 - `read_command_keeps_its_ops`: a command that is read keeps every op its describer appended.
 - `every_program_grows`: every describer that reaches the log only through `RouterLog.append`, `StepCall.nested` and throws, in
   any order and nested to any depth (`Prog`), only appends to the log, so the first theorem holds for each of them.
@@ -951,8 +953,8 @@ def callStepsDescribe : String := "\n".intercalate [
   "                null",
   "            } ?: return ShownSteps.UNREADABLE",
   "            val steps = try {",
-  "                UniversalRouterSteps.describe(call, selector.lowercase(), signature)?.let(::CallSteps)",
-  "                    ?: SwapRouterSteps.describe(call, selector.lowercase(), signature)?.let(::CallSteps)",
+  "                UniversalRouterSteps.describe(call, selector.lowercase(), signature)?.let { routerSteps(call, it) }",
+  "                    ?: SwapRouterSteps.describe(call, selector.lowercase(), signature)?.let { routerSteps(call, it) }",
   "                    ?: ProtocolSteps.describe(call, selector.lowercase(), signature)",
   "                    ?: BulkerSteps.describe(call, selector.lowercase(), signature)?.let(::CallSteps)",
   "                    ?: CowSteps.describe(call, selector.lowercase(), signature)",

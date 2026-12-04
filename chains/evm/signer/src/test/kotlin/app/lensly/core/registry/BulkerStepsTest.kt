@@ -9,6 +9,7 @@ import app.lensly.core.wallet.toHex
 import java.math.BigInteger
 import kotlin.random.Random
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -143,6 +144,8 @@ class BulkerStepsTest {
         )
         // The review gives the unread action its own check, which the owner ticks before signing (#2079).
         assertEquals(listOf("bulker action ACTION_SUPPLY_STETH in this call"), steps.unreadCommands)
+        // A bulker has no router log: the unread action does not put the router-leftover DANGER on it (#2590).
+        assertFalse(steps.leavesInRouter)
     }
 
     @Test

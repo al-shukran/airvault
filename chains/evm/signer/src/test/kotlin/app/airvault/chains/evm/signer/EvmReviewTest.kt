@@ -1265,7 +1265,12 @@ class EvmReviewTest {
         assertEquals(Danger.CAUTION, unread.level)
         assertEquals("I understand Lensly cannot read command 0x00 in this router call.", unread.acknowledge)
         assertNull(Approval.of(review, emptySet(), "wallet", 0, ByteArray(0)))
-        assertNotNull(Approval.of(review, setOf(assertNotNull(unread.acknowledge)), "wallet", 0, ByteArray(0)))
+        // The unread command can leave any coin in the router, so the call also shows the leftover DANGER and needs its tick (#2590).
+        val leftover = review.warnings.single { it.code == CODE_ROUTER_LEFTOVER }
+        assertEquals(Danger.DANGER, leftover.level)
+        assertEquals(ACK_ROUTER_LEFTOVER, leftover.acknowledge)
+        assertNull(Approval.of(review, setOf(assertNotNull(unread.acknowledge)), "wallet", 0, ByteArray(0)))
+        assertNotNull(Approval.of(review, setOf(assertNotNull(unread.acknowledge), ACK_ROUTER_LEFTOVER), "wallet", 0, ByteArray(0)))
     }
 
     @Test
@@ -1280,7 +1285,12 @@ class EvmReviewTest {
         val unread = review.warnings.single { it.code == "evm.steps" && it.message.startsWith("Lensly cannot read command 0x00") }
         assertEquals("I understand Lensly cannot read command 0x00 in this router call.", unread.acknowledge)
         assertNull(Approval.of(review, emptySet(), "wallet", 0, ByteArray(0)))
-        assertNotNull(Approval.of(review, setOf(assertNotNull(unread.acknowledge)), "wallet", 0, ByteArray(0)))
+        // The unread command can leave any coin in the router, so the call also shows the leftover DANGER and needs its tick (#2590).
+        val leftover = review.warnings.single { it.code == CODE_ROUTER_LEFTOVER }
+        assertEquals(Danger.DANGER, leftover.level)
+        assertEquals(ACK_ROUTER_LEFTOVER, leftover.acknowledge)
+        assertNull(Approval.of(review, setOf(assertNotNull(unread.acknowledge)), "wallet", 0, ByteArray(0)))
+        assertNotNull(Approval.of(review, setOf(assertNotNull(unread.acknowledge), ACK_ROUTER_LEFTOVER), "wallet", 0, ByteArray(0)))
     }
 
     @Test

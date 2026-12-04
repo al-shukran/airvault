@@ -20,6 +20,9 @@ internal const val NATIVE_COIN = "0x0000000000000000000000000000000000000000"
 /** The router flag for the message sender, ActionConstants.MSG_SENDER: whoever calls the router, which inside a batch is the batch contract. */
 internal const val MSG_SENDER = "0x0000000000000000000000000000000000000001"
 
+/** The name the router log gives the coin a step Lensly did not read may keep. It is not an address, so no step names it as a token. */
+private const val UNREAD_COIN = "unread"
+
 /** The router flag for the router itself, ActionConstants.ADDRESS_THIS. */
 internal const val ADDRESS_THIS = "0x0000000000000000000000000000000000000002"
 
@@ -271,6 +274,15 @@ internal class StepCall private constructor(
     /** A step that spends some unknown part of the [token] the router holds, so only a step that takes all of it takes the rest out. */
     private fun spendUnknownFromRouter(token: String) {
         router.append(RouterOp.SPEND_UNKNOWN, token)
+    }
+
+    /**
+     * A router command or call Lensly did not read can put any coin in the router, in an amount that is not known. The log keeps one entry
+     * under [UNREAD_COIN], which no step takes out, so the call shows the leftover DANGER: Lensly warns unless it can show that nothing
+     * stays (FS-660 M8, #2590).
+     */
+    fun keepUnread() {
+        router.append(RouterOp.KEEP_UNKNOWN, UNREAD_COIN)
     }
 
     /**

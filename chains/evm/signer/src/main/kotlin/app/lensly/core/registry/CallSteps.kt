@@ -44,6 +44,13 @@ class CallSteps internal constructor(internal val step: Step) {
         private fun leavesOf(step: Step): List<Step> = if (step is Step.Batch) step.items.flatMap(::leavesOf) else listOf(step)
 
         /**
+         * The steps of a router call. When one of them is a command or call Lensly did not read, the call's router log keeps one entry
+         * for it ([StepCall.keepUnread]), so the call shows the leftover DANGER (#2590).
+         */
+        private fun routerSteps(call: StepCall, step: Step): CallSteps =
+            CallSteps(step).also { if (it.unreadCommands.isNotEmpty()) call.keepUnread() }
+
+        /**
          * The steps of the approved call with [selector] and [signature] to [contract] on [chainId], whose decoded arguments are [params]
          * as the sandbox read them. [from] is the signing address, [caller] the address the contract sees as its message sender (the batch
          * contract inside a batch), and [value] the native amount the call sends. [ShownSteps.of] decides whether the steps are shown
@@ -68,8 +75,8 @@ class CallSteps internal constructor(internal val step: Step) {
                 null
             } ?: return ShownSteps.UNREADABLE
             val steps = try {
-                UniversalRouterSteps.describe(call, selector.lowercase(), signature)?.let(::CallSteps)
-                    ?: SwapRouterSteps.describe(call, selector.lowercase(), signature)?.let(::CallSteps)
+                UniversalRouterSteps.describe(call, selector.lowercase(), signature)?.let { routerSteps(call, it) }
+                    ?: SwapRouterSteps.describe(call, selector.lowercase(), signature)?.let { routerSteps(call, it) }
                     ?: ProtocolSteps.describe(call, selector.lowercase(), signature)
                     ?: BulkerSteps.describe(call, selector.lowercase(), signature)?.let(::CallSteps)
                     ?: CowSteps.describe(call, selector.lowercase(), signature)
