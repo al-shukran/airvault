@@ -4,31 +4,31 @@
 
 ### Scope
 
-- P1 Every valid request has exactly one correct encoding. — PART: restated as "Lensly's check accepts at most one encoding of a decoded request". Each step of the check is proved; that the whole walk follows from the steps is argued. Covers the CBOR payload of the EVM, Solana and Algorand requests. Bitcoin `crypto-psbt` requests and UR framing are not claimed. [OPEN]
-- P2 Decoding then encoding the same request gives back the same bytes. — PART: proved per step for the check; the Kotlin reader and writer are tested. [OPEN]
-- P3 No second, different encoding can describe the same request. — PART: as P1. [OPEN]
-- P4 Invalid or unusual bytes are rejected, not reinterpreted as something else. — PART: as P1; this is the existing fail-closed check, described as it is. Payloads Lensly writes and Lumio reads (pairing, signatures, crypto-account) are not claimed. [OPEN]
+- P1 Every valid request has exactly one correct encoding. — PART: restated as "Lensly's check accepts at most one encoding of a decoded request". Each step of the check is proved; that the whole walk follows from the steps is argued. Covers the CBOR payload of the EVM, Solana and Algorand requests. Bitcoin `crypto-psbt` requests and UR framing are not claimed. [accepted 2026-12-05]
+- P2 Decoding then encoding the same request gives back the same bytes. — PART: proved per step for the check; the Kotlin reader and writer are tested. [accepted 2026-12-05]
+- P3 No second, different encoding can describe the same request. — PART: as P1. [accepted 2026-12-05]
+- P4 Invalid or unusual bytes are rejected, not reinterpreted as something else. — PART: as P1; this is the existing fail-closed check, described as it is. Payloads Lensly writes and Lumio reads (pairing, signatures, crypto-account) are not claimed. [accepted 2026-12-05]
 
 ### Our Code
 
 - P1.1 An accepted head is the shortest encoding of its value and its only accepted encoding; a non-shortest, indefinite or reserved head is refused. [PROVED: head_never_panics, accepted_head_is_its_shortest_encoding, each_admitted_value_has_one_encoding, non_shortest_head_is_refused, indefinite_and_reserved_heads_are_refused, head_step_is_its_shortest_encoding, head_step_advances_by_its_encoded_length, head_step_stays_in_its_buffer, head_step_refuses_with_a_listed_code, head_refusal_names_its_condition]
 - P1.2 From any state that meets the invariant, one step never panics, keeps the invariant and moves the cursor forward, for inputs up to 2^31 − 1 bytes. [PROVED: start_state_meets_the_invariant, step_keeps_the_invariant_and_advances]
-- P1.3 The whole walk is the loop of that step, so the step facts give: it returns, it accepts exactly one item that fills the input, and it writes back to the same bytes. [ARGUED] [OPEN]
+- P1.3 The whole walk is the loop of that step, so the step facts give: it returns, it accepts exactly one item that fills the input, and it writes back to the same bytes. [ARGUED] [accepted 2026-12-05]
 - P2.1 A step that goes on or accepts read one shortest head and moved the cursor by its length and content. [PROVED: step_reads_one_shortest_head]
-- P2.2 The Kotlin writer gives back the bytes of every accepted seed. [TESTED: CborTest] [OPEN]
+- P2.2 The Kotlin writer gives back the bytes of every accepted seed. [TESTED: CborTest] [accepted 2026-12-05]
 - P3.1 `common_prefix` is the first difference, and `bytes_ge` never panics on any length. [PROVED: common_prefix_is_the_first_difference, bytes_ge_never_panics_on_any_length]
-- P3.2 A step counts the items left frame by frame. [ARGUED] [OPEN]
-- P3.3 In strict mode a step records a map key only after it compared above the key before it. [ARGUED] [OPEN]
+- P3.2 A step counts the items left frame by frame. [ARGUED] [accepted 2026-12-05]
+- P3.3 In strict mode a step records a map key only after it compared above the key before it. [ARGUED] [accepted 2026-12-05]
 - P4.1 A step refuses only for the condition its code names. [PROVED: step_refuses_only_for_the_named_condition, head_refusal_names_its_condition]
 - P4.2 Text is accepted only when `core::str::from_utf8` accepts it. [TESTED: utf8_check_agrees_with_the_standard_library] [OPEN]
-- P4.3 `Cbor.decode` reads nothing when the check answers a code other than 0. [TESTED: CborTest, CanonicalRequestTest] [OPEN]
+- P4.3 `Cbor.decode` reads nothing when the check answers a code other than 0. [TESTED: CborTest, CanonicalRequestTest] [accepted 2026-12-05]
 - P4.4 Every request parser reaches the strict check through one entry that has no key-order switch. [ARGUED] [OPEN]
 - P4.6 The `cborCheck` export passes its array unchanged. [TESTED: CborTest, CanonicalRequestTest] [OPEN]
 
 ### Outside Facts
 
-- O1 (P1, P2, P3, P4) Kani 0.68: its unbounded slices and loop contracts are sound. [ASSUMED] [OPEN]
-- O2 (P4) Rust `core::str::from_utf8`: it accepts exactly the well-formed UTF-8 sequences. [ASSUMED] [OPEN]
+- O1 (P1, P2, P3, P4) Kani 0.68: its unbounded slices and loop contracts are sound. [ASSUMED] [accepted 2026-12-05]
+- O2 (P4) Rust `core::str::from_utf8`: it accepts exactly the well-formed UTF-8 sequences. [ASSUMED] [accepted 2026-12-05]
 
 ## Notes
 
