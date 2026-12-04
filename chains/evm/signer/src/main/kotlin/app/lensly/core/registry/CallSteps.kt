@@ -114,7 +114,7 @@ class ShownSteps private constructor(
     /** The commands Lensly does not read, as [CallSteps.unreadCommands]. */
     val unreadCommands: List<String> = steps.unreadCommands
 
-    /** The caution rows of the values these steps leave unshown, in signed order (see [StepLedger.unshownRows]). */
+    /** The lines of the values these steps leave unshown, in signed order (see [StepLedger.unshownRows]). */
     val unshown: List<String> = unshown
 
     /**
