@@ -24,7 +24,6 @@
 - fs-659-canonical-encodings.md P3 2026-12-05 No second, different encoding can describe the same request.
 - fs-659-canonical-encodings.md P4 2026-12-05 Invalid or unusual bytes are rejected, not reinterpreted as something else.
 - fs-660-registry-step-coverage.md P2 2026-12-05 No amount, token, or recipient is left out of the steps.
-- fs-660-registry-step-coverage.md P3 2026-12-05 No amount is counted twice.
 - fs-661-pairing-and-transport.md P1 2026-12-05 A pairing can be read back correctly after it is created.
 - fs-661-pairing-and-transport.md P2 2026-12-05 A message from a different pairing is rejected.
 - fs-661-pairing-and-transport.md P3 2026-12-05 A changed or forged message is rejected.
@@ -46,8 +45,6 @@
 - fs-656-shown-equals-signed.md C12 2026-12-05 BulkerText.lean is a copy of the bulker display texts it pins in Display.kt; it also holds a `read_hexText` and a `hexText_injective`.
 - fs-656-shown-equals-signed.md C13 2026-12-05 TokenText.lean is a copy of the token-name and route texts it pins in Display.kt; it also holds a `read_hexText` and a `hexText_injective`.
 - fs-658-fee-and-amount-arithmetic.md C1 2026-12-05 `islands/lean/Ceilings.lean` is a copy of `ceil_div`, `lamports_rounded_up` and their Kani specifications.
-- fs-660-registry-step-coverage.md C1 2026-12-05 `islands/lean/LedgerFeed.lean` is a copy of `StepLedger.verdict`, the `StepValue` registrations and `RouterLog.report` with its one-op helpers.
-- fs-660-registry-step-coverage.md C2 2026-12-05 `islands/lean/UnreadRollback.lean` is a copy of `RouterLog`, `StepCall.nested`, `StepLedger.nested`, `v4Debt` and the command read in `stepOf`.
 - fs-660-registry-step-coverage.md C3 2026-12-05 `islands/lean/SwapRouterSteps.lean` is a copy of the multicall batch of `SwapRouterSteps.kt` and of `StepCall.keepSent`.
 - fs-660-registry-step-coverage.md C4 2026-12-05 `islands/lean/UniversalRouterSteps.lean` is a copy of the command, Permit2 batch and allow-revert code of `UniversalRouterSteps.kt` and `Step.kt`.
 - fs-660-registry-step-coverage.md C5 2026-12-05 `islands/lean/V4SwapSteps.lean` is a copy of the action pairing and unread rule of `V4SwapSteps.kt`.
@@ -61,7 +58,6 @@
 - fs-660-registry-step-coverage.md C13 2026-12-05 `islands/lean/DateText.lean` is a copy of `Display.Date` and `Display.CowOrder`.
 - fs-660-registry-step-coverage.md C14 2026-12-05 `islands/lean/BulkerText.lean` is a copy of the market symbol and action label displays of `Display.kt`, `ProtocolSteps.kt` and `BulkerSteps.kt`.
 - fs-660-registry-step-coverage.md C15 2026-12-05 `islands/lean/ChoiceText.lean` is a copy of `Display.Choice`, every `Display.Choice` site and `Display.Empty`.
-- fs-660-registry-step-coverage.md C16 2026-12-05 `islands/lean/IslandAnswers.lean` is a copy of `StepsVerdict.of`, `RouterReport.of` and `ShownSteps.of`.
 
 ## Question 4: outside facts, answer A, 2026-12-05
 
@@ -113,3 +109,7 @@
 
 - fs-659-canonical-encodings.md P3.2 2026-12-05 A step counts the items left frame by frame.
 - fs-659-canonical-encodings.md P3.3 2026-12-05 In strict mode a step records a map key only after it compared above the key before it.
+
+## FS-660 P3 scope line, PART to NOT, the owner's yes, 2026-12-05
+
+- fs-660-registry-step-coverage.md P3 2026-12-05 No amount is counted twice.

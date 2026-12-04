@@ -5,10 +5,10 @@ import java.math.BigInteger
 
 /**
  * What one router command a describer reads does to the router's balances, as one value (FS-660 property 3). A describer builds the effect
- * from the values it decoded and hands it to [StepCall.apply], the one place that appends the effect's ops to the router log and renders
- * its line from the same fields, so the line shows the amount and token the ops record, and each effect appends its ops once.
+ * from the values it decoded and hands it to [StepCall.apply], the one place that changes the call's held set for the effect and renders
+ * its line from the same fields.
  *
- * Which ops each kind appends is a model of Uniswap's own contracts, which Lensly cannot run: it is TRUSTED, and each branch of
+ * Which tokens each kind leaves in the router or takes out of it is a model of Uniswap's own contracts, which Lensly cannot run: it is TRUSTED, and each branch of
  * [StepCall.apply] cites the upstream source it models at these pinned commits (FS-660 Trusted Base):
  * - SwapRouter02: Uniswap/swap-router-contracts v1.3.0, commit c696aada49b33c8e764e6f0bd0a0a56bd8aa455f. The previous release, v1.1.0
  *   (8fe4f086cee7c08f0bdb6ebe20c9ab615921c65f), has the same router contracts line for line.
@@ -26,7 +26,7 @@ import java.math.BigInteger
 internal sealed interface RouterEffect {
     /*
      * The SwapRouter02 effects carry the decoded values their line shows, and [StepCall.apply] reads the same values with `peek` for the
-     * ops (FS-660 properties 2 and 3). [selector] is the selector part of a call inside a multicall ([StepValue.call]), which the line shows
+     * held set (FS-660 properties 2 and 3). [selector] is the selector part of a call inside a multicall ([StepValue.call]), which the line shows
      * by its first words, or null for a call made on its own, whose selector is not a decoded value.
      */
 

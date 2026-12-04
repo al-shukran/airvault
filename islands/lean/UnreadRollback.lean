@@ -2,42 +2,35 @@
 # FS-660 property 3: a router command is read whole or not at all (#2558)
 
 A Universal Router command is read inside `StepCall.nested` (`stepOf` in `UniversalRouterSteps.kt`). While it is read, its
-describer appends router ops to the call's router log (`StepCall.RouterLog`), one for each readable action of a V4_SWAP. When the
-command is then not read (its input does not decode, the describer returns null or a `Step.Unread`, or it throws a
-`RuntimeException`), the command is shown as raw input, and its ops must not count: `StepCall.nested` takes a mark of the log
-before the command and cuts the log back to it. This file proves:
+describer adds tokens to and removes tokens from the call's held set (`StepCall.RouterHeld`: the names of the tokens the steps may
+leave in the router, and the flag `overflow`, set when a step needs room for more than `SLOTS` of them). When the command is then
+not read (its input does not decode, the describer returns null or a `Step.Unread`, or it throws a `RuntimeException`), the command
+is shown as raw input, and what it did to the held set must not count: `StepCall.nested` takes a mark of the held set before the
+command and puts it back. This file proves:
 
-- `unread_command_leaves_the_log`: for every log and every describer that only appends to the log (`Grows`), a command that is not
-  read leaves the log exactly as it was before the command: the same op kinds, tokens, flags and amount bytes, list by list,
-  wherever its first unread action stands and also when an op was half appended (an amount `toUint256` refuses throws after the
-  kind, token and flag are appended).
-- `read_command_keeps_its_ops`: a command that is read keeps every op its describer appended.
-- `every_program_grows`: every describer that reaches the log only through `RouterLog.append`, `StepCall.nested` and throws, in
-  any order and nested to any depth (`Prog`), only appends to the log, so the first theorem holds for each of them.
-- `rollBack_of_grows`: `RouterLog.rollBack` of the mark of a log, on any log that grew from it, gives that log back, and
-  `nested_grows`: a nested read only appends, so a read inside a read is covered too.
-- `described_steps_read_a_whole_log` (#2573): when a describer throws anywhere, a `toUint256` refusal in the middle of
-  `RouterLog.append` included, the log of every call whose steps `CallSteps.describe` returns holds only whole ops; and
-  `described_escapes_only_other`: only a throw no catch of the registry package matches leaves `CallSteps.describe`.
-- `commandValues_nodup` (#2573): no two commands of one router call share a command value, so `v4Debt`, which compares them by
-  identity, never reads one V4_SWAP command's debt for another.
+- `unread_command_leaves_the_held_set`: for every held set and every describer, whatever it does to the held set, a command that is
+  not read leaves the held set and its overflow flag exactly as they were before the command.
+- `read_command_keeps_its_changes`: a command that is read keeps every change its describer made.
+- `rollBack_of_mark`: `RouterHeld.rollBack` of the mark of a held set gives that held set back, whatever it became since; so a nested
+  read inside a read is covered too.
+- `command_throws_only_other` and `described_escapes_only_other` (#2573): the read of a command throws only what is not a
+  `RuntimeException`, and only such a throw leaves `CallSteps.describe`, which then shows no steps.
+- `commandValues_nodup` (#2573): no two commands of one router call share a command value.
 
-The model is the four lists of `RouterLog` that `report` passes to the island: `kinds`, `tokens`, `flags` and the bytes of
-`amounts`. The token numbering (`ids`) is not rolled back: a number given in a rolled-back command names no op left in the log,
-and the island compares token numbers only with each other (`islands/src/router.rs`), so it changes no report.
+The model is the two fields of `RouterHeld`: `tokens`, a `LinkedHashSet` read here as the list of its names in the order they were
+added, and `overflow`.
 
-Trusted base, not proved here: the Kotlin semantics of `ArrayList.subList(from, size).clear()` (keeps the first `from` items, and
-throws when `from` is past the end), `ByteArray.copyOf(n)` (the first `n` bytes, padded with zeros), `ByteArrayOutputStream`
-(`reset` empties it, `write` appends, `size` and `toByteArray` read it); that only `RouterLog`'s own methods touch its private
-lists (COMPILED); that a describer reaches the log only through its `StepCall` (`RouterLog` is private to `StepCall`, COMPILED);
-and the JVM's exception semantics: a `catch (e: RuntimeException)` catches exactly the throwables whose class extends
-`RuntimeException` (`require`, `check`, `checkNotNull`, an index past the end and a failed cast all throw one), and a throwable no
-`catch` on the way matches leaves every frame it passes, so an `Error` or a checked exception thrown in a describer leaves the
-review, which `guardedDecode` turns into a refusal (section "The catches a throw passes", pinned); and that a JVM constructor call
-returns an object distinct from every object made before it.
+Trusted base, not proved here: the Kotlin semantics of `LinkedHashSet` (`toList` gives its names in the order they were added,
+`clear` empties it, and `+=` of a list of distinct names adds them in that order); that only `RouterHeld`'s own methods change its
+fields (`tokens` is private and `overflow` has a private setter, COMPILED); that a describer reaches the held set only through its
+`StepCall` (`RouterHeld` is private to `StepCall`, COMPILED); and the JVM's exception semantics: a `catch (e: RuntimeException)`
+catches exactly the throwables whose class extends `RuntimeException` (`require`, `check`, `checkNotNull`, an index past the end
+and a failed cast all throw one), and a throwable no `catch` on the way matches leaves every frame it passes, so an `Error` or a
+checked exception thrown in a describer leaves the review, which `guardedDecode` turns into a refusal (section "The catches a throw
+passes", pinned); and that a JVM constructor call returns an object distinct from every object made before it.
 
 The last command of this file checks, with the shared `pinCheck` (#2328), that the Kotlin still holds each transcribed piece:
-the whole of `RouterLog`, so no other method of it can change the lists; `StepCall.nested` and `StepLedger.nested`; the only
+the whole of `RouterHeld`, so no other method of it can change its fields; `StepCall.nested` and `StepLedger.nested`; the only
 call of `rollBack`; and the read of a command in `stepOf`, whose null, unread and thrown outcomes all reach the rollback.
 
 Check, from `islands/`: `lean lean/UnreadRollback.lean`. Core Lean 4 only; no Mathlib.
@@ -47,72 +40,58 @@ set_option warningAsError true
 
 namespace UnreadRollback
 
-/-! ## The router log -/
+/-! ## The held set -/
 
-/-- The lists of `RouterLog` that `report` passes to the island: one kind, token number and flag per op, and the 32-byte words of
-the amounts, one after another. -/
-structure Log where
-  kinds : List Nat
-  tokens : List Nat
-  flags : List Nat
-  amounts : List Nat
+/-- The fields of `RouterHeld`: the names of the tokens held, in the order they were added, and the overflow flag. -/
+structure Held where
+  tokens : List String
+  overflow : Bool
 deriving DecidableEq, Repr
 
-/-- `RouterLog.Mark`, which `RouterLog.mark` takes: the length of each list. -/
+/-- `RouterHeld.SLOTS`. -/
+def SLOTS : Nat := 8
+
+/-- `RouterHeld.keep`: a name already held changes nothing; a new one is added, or sets `overflow` when `SLOTS` names are held. -/
+def keep (token : String) (g : Held) : Held :=
+  if token ∈ g.tokens then g
+  else if g.tokens.length = SLOTS then { g with overflow := true } else { g with tokens := g.tokens ++ [token] }
+
+/-- `RouterHeld.empty`: the name is no longer held. -/
+def empty (token : String) (g : Held) : Held := { g with tokens := g.tokens.erase token }
+
+/-- `RouterHeld.Mark`, which `RouterHeld.mark` takes: the names held and the overflow flag. -/
 structure Mark where
-  kinds : Nat
-  tokens : Nat
-  flags : Nat
-  amounts : Nat
+  tokens : List String
+  overflow : Bool
 
-/-- `RouterLog.mark`: `Mark(kinds.size, tokens.size, flags.size, amounts.size())`. -/
-def mark (g : Log) : Mark := ⟨g.kinds.length, g.tokens.length, g.flags.length, g.amounts.length⟩
+/-- `RouterHeld.mark`: `Mark(tokens.toList(), overflow)`. -/
+def mark (g : Held) : Mark := ⟨g.tokens, g.overflow⟩
 
-/-- `l.subList(n, l.size).clear()`: the first `n` items, or a throw (none) when `n` is past the end. -/
-def cut (l : List Nat) (n : Nat) : Option (List Nat) := if n ≤ l.length then some (l.take n) else none
+/-- `RouterHeld.rollBack`: `tokens` cleared and given the names of the mark, and `overflow` set to the flag of the mark, whatever the
+held set holds now. -/
+def rollBack (m : Mark) (_ : Held) : Held := ⟨m.tokens, m.overflow⟩
 
-/-- `ByteArray.copyOf(n)`: the first `n` bytes, padded with zeros up to `n`. -/
-def copyOf (b : List Nat) (n : Nat) : List Nat := b.take n ++ List.replicate (n - b.length) 0
-
-/-- `RouterLog.rollBack`: each list cut back to its length in the mark, and `amounts` reset and written with the first
-`mark.amounts` bytes it held; none when a `subList` throws. -/
-def rollBack (m : Mark) (g : Log) : Option Log := do
-  let kinds ← cut g.kinds m.kinds
-  let tokens ← cut g.tokens m.tokens
-  let flags ← cut g.flags m.flags
-  pure ⟨kinds, tokens, flags, copyOf g.amounts m.amounts⟩
-
-/-- How a piece of Kotlin that touches the log ends: it returns a value (`some`) or null (`none`) with the log it leaves, or it
-throws with the log as it was when it threw (the lists are not undone by the throw). -/
+/-- How a piece of Kotlin that touches the held set ends: it returns a value (`some`) or null (`none`) with the held set it leaves, or
+it throws with the held set as it was when it threw (a throw undoes nothing). -/
 inductive Result (α : Type) where
-  | done (value : Option α) (log : Log)
-  | threw (log : Log)
+  | done (value : Option α) (held : Held)
+  | threw (held : Held)
 deriving DecidableEq
 
-def Result.log : Result α → Log
+def Result.held : Result α → Held
   | .done _ g => g
   | .threw g => g
 
-/-- `RouterLog.append` of an op whose kind, token number and flag are `kind`, `token` and `flag`, and whose amount's word is
-`word`: `none` when `toUint256` refuses the amount and throws, after the first three lists were appended to. -/
-def append (kind token flag : Nat) (word : Option (List Nat)) (g : Log) : Result Unit :=
-  let g₁ : Log := ⟨g.kinds ++ [kind], g.tokens ++ [token], g.flags ++ [flag], g.amounts⟩
-  match word with
-  | some w => .done (some ()) ⟨g₁.kinds, g₁.tokens, g₁.flags, g₁.amounts ++ w⟩
-  | none => .threw g₁
-
 /-- `StepLedger.nested(describe)`: it returns what `describe` returns (null when that is null), and rolls back only ledger values,
-never the router log. -/
+never the held set. -/
 def ledgerNested (r : Result α) : Result α := r
 
-/-- `StepCall.nested(describe)`: the mark of the log, then `ledger.nested(describe)`; when that is null, `router.rollBack(mark)`
-cuts the log back (a throw of `rollBack` is a throw). A throw of `describe` passes through, as no `nested` catches. -/
-def nested (d : Log → Result α) (g : Log) : Result α :=
+/-- `StepCall.nested(describe)`: the mark of the held set, then `ledger.nested(describe)`; when that is null, `router.rollBack(mark)`
+puts the held set back. A throw of `describe` passes through, as no `nested` catches. -/
+def nested (d : Held → Result α) (g : Held) : Result α :=
   match ledgerNested (d g) with
   | .done (some v) g' => .done (some v) g'
-  | .done none g' => match rollBack (mark g) g' with
-    | some g'' => .done none g''
-    | none => .threw g'
+  | .done none g' => .done none (rollBack (mark g) g')
   | .threw g' => .threw g'
 
 /-- What `decode` gives `stepOf` for one command: a step that is read, or a `Step.Unread`; a null return is `Result.done none`. -/
@@ -123,7 +102,7 @@ deriving DecidableEq
 
 /-- The describe `stepOf` passes to `call.nested`: `try { decode(...) } catch (e: RuntimeException) { null }`, then a
 `Step.Unread` is null (its warnings kept for the raw line) and any other step is itself. -/
-def readCommand (decode : Log → Result Decoded) (g : Log) : Result Unit :=
+def readCommand (decode : Held → Result Decoded) (g : Held) : Result Unit :=
   match decode g with
   | .done (some .step) g' => .done (some ()) g'
   | .done (some .unread) g' => .done none g'
@@ -131,191 +110,51 @@ def readCommand (decode : Log → Result Decoded) (g : Log) : Result Unit :=
   | .threw g' => .done none g'
 
 /-- The step of one command in `stepOf`: `val step = call.nested { ... }`; the command is shown raw when it is null. -/
-def stepOf (decode : Log → Result Decoded) (g : Log) : Result Unit := nested (readCommand decode) g
-
-/-! ## Growth: a log only grows while a command is read -/
-
-/-- Each list of `g'` starts with the same list of `g`. -/
-def Grows (g g' : Log) : Prop :=
-  g.kinds <+: g'.kinds ∧ g.tokens <+: g'.tokens ∧ g.flags <+: g'.flags ∧ g.amounts <+: g'.amounts
-
-theorem grows_refl (g : Log) : Grows g g :=
-  ⟨List.prefix_refl _, List.prefix_refl _, List.prefix_refl _, List.prefix_refl _⟩
-
-theorem grows_trans {a b c : Log} (h₁ : Grows a b) (h₂ : Grows b c) : Grows a c :=
-  ⟨h₁.1.trans h₂.1, h₁.2.1.trans h₂.2.1, h₁.2.2.1.trans h₂.2.2.1, h₁.2.2.2.trans h₂.2.2.2⟩
-
-/-- A piece of Kotlin that only appends to the log, whatever log it starts from and however it ends. -/
-def Growing (d : Log → Result α) : Prop := ∀ g, Grows g (d g).log
-
-theorem cut_of_prefix {l l' : List Nat} (h : l <+: l') : cut l' l.length = some l := by
-  have ht := List.prefix_iff_eq_take.1 h
-  simp only [cut, h.length_le, ↓reduceIte]
-  exact congrArg some ht.symm
-
-theorem copyOf_of_prefix {b b' : List Nat} (h : b <+: b') : copyOf b' b.length = b := by
-  have ht := List.prefix_iff_eq_take.1 h
-  have hn : b.length - b'.length = 0 := Nat.sub_eq_zero_of_le h.length_le
-  simp only [copyOf, hn, List.replicate_zero, List.append_nil]
-  exact ht.symm
-
-/-- `RouterLog.rollBack` of the mark of a log, on any log that grew from it, gives that log back exactly. -/
-theorem rollBack_of_grows {g g' : Log} (h : Grows g g') : rollBack (mark g) g' = some g := by
-  obtain ⟨hk, ht, hf, ha⟩ := h
-  simp only [rollBack, mark, cut_of_prefix hk, cut_of_prefix ht, cut_of_prefix hf, copyOf_of_prefix ha]
-  rfl
-
-theorem append_grows (kind token flag : Nat) (word : Option (List Nat)) : Growing (append kind token flag word) := by
-  intro g
-  cases word with
-  | some w =>
-    exact ⟨List.prefix_append _ _, List.prefix_append _ _, List.prefix_append _ _, List.prefix_append _ _⟩
-  | none =>
-    exact ⟨List.prefix_append _ _, List.prefix_append _ _, List.prefix_append _ _, List.prefix_refl _⟩
-
-/-- A nested read only appends to the log: what it keeps grew from the log it started from, and what it rolls back is that log. -/
-theorem nested_grows {d : Log → Result α} (hd : Growing d) : Growing (nested d) := by
-  intro g
-  have h := hd g
-  unfold nested ledgerNested
-  split
-  · rename_i heq; rw [heq] at h; exact h
-  · rename_i g' heq
-    rw [heq] at h
-    rw [rollBack_of_grows (g' := g') h]
-    exact grows_refl g
-  · rename_i heq; rw [heq] at h; exact h
-
-theorem readCommand_grows {decode : Log → Result Decoded} (hd : Growing decode) : Growing (readCommand decode) := by
-  intro g
-  have h := hd g
-  unfold readCommand
-  split <;> (rename_i heq; rw [heq] at h; exact h)
-
-/-- Each command of a call is read by `stepOf` in turn, and each only appends to the log, so the mark the next command takes is
-valid however the commands before it were read. -/
-theorem stepOf_grows {decode : Log → Result Decoded} (hd : Growing decode) : Growing (stepOf decode) :=
-  nested_grows (readCommand_grows hd)
+def stepOf (decode : Held → Result Decoded) (g : Held) : Result Unit := nested (readCommand decode) g
 
 /-! ## The property -/
 
-/-- FS-660 property 3 (#2558): a command that is not read (its describe returns null or a `Step.Unread`, or throws) leaves the
-router log exactly as it was before the command, for every log and every describer that only appends to it. -/
-theorem unread_command_leaves_the_log (decode : Log → Result Decoded) (hd : Growing decode) (g : Log)
-    (hr : ∀ g', decode g ≠ .done (some .step) g') : stepOf decode g = .done none g := by
-  have h := hd g
-  unfold stepOf nested ledgerNested readCommand
-  split
-  · rename_i v g' heq
-    split at heq
-    · rename_i g₁ h₁; exact absurd h₁ (hr g₁)
-    all_goals simp at heq
-  · rename_i g' heq
-    have hg : Grows g g' := by
-      split at heq <;> (rename_i heq'; rw [heq'] at h; simp only [Result.done.injEq] at heq) <;> simp_all [Result.log]
-    rw [rollBack_of_grows hg]
-  · rename_i g' heq
-    split at heq <;> simp at heq
+/-- `RouterHeld.rollBack` of the mark of a held set gives that held set back exactly, whatever it holds now. -/
+theorem rollBack_of_mark (g g' : Held) : rollBack (mark g) g' = g := by
+  cases g
+  rfl
 
-/-- A command that is read keeps every op its describe appended: nothing is rolled back. -/
-theorem read_command_keeps_its_ops (decode : Log → Result Decoded) (g g' : Log) (hs : decode g = .done (some .step) g') :
+/-- FS-660 property 3 (#2558): a command that is not read (its describe returns null or a `Step.Unread`, or throws) leaves the held
+set and its overflow flag exactly as they were before the command, for every held set and every describer. -/
+theorem unread_command_leaves_the_held_set (decode : Held → Result Decoded) (g : Held)
+    (hr : ∀ g', decode g ≠ .done (some .step) g') : stepOf decode g = .done none g := by
+  unfold stepOf nested ledgerNested readCommand
+  cases h : decode g with
+  | done v g' =>
+    cases v with
+    | none => simp [rollBack_of_mark]
+    | some d =>
+      cases d with
+      | step => exact absurd h (hr g')
+      | unread => simp [rollBack_of_mark]
+  | threw g' => simp [rollBack_of_mark]
+
+/-- A command that is read keeps every change its describe made: nothing is rolled back. -/
+theorem read_command_keeps_its_changes (decode : Held → Result Decoded) (g g' : Held) (hs : decode g = .done (some .step) g') :
     stepOf decode g = .done (some ()) g' := by
   simp only [stepOf, nested, ledgerNested, readCommand, hs]
 
-/-- The case of #2558: a log that holds the KEEP of 100 USDC (kind 1, token 1), then a V4_SWAP whose readable SETTLE appends a
-SPEND_UP_TO (kind 7) of 100 USDC before an action Lensly does not read makes the command null. The command leaves the log as it was. -/
+/-- The eight tokens of the case below. -/
+def eight : List String := ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"]
+
+/-- The case of `anUnreadCommandLeavesTheHeldSetAsItWas` (`RouterDescribeTest`): eight tokens are held; a V4_SWAP command empties
+the first (a SETTLE of all the router holds of it) and then holds an action Lensly does not read, so the command is null. The command
+leaves the eight tokens held, so a ninth sets the overflow flag. -/
 example :
-    let before : Log := ⟨[1], [1], [0], List.replicate 31 0 ++ [100]⟩
-    stepOf (fun g => match append 7 1 0 (some (List.replicate 31 0 ++ [100])) g with
-      | .done _ g' => .done none g'
-      | .threw g' => .threw g') before = .done none before := by decide
-
-/-! ## Every describer only appends -/
-
-/-- A describer as it touches the router log: an append of one op, two pieces one after the other, a nested read whose describe
-returns a value or null (`read`), or a throw. -/
-inductive Prog where
-  | append (kind token flag : Nat) (word : Option (List Nat))
-  | seq (first rest : Prog)
-  | nested (body : Prog) (read : Bool)
-  | throw
-
-/-- The log a describer leaves, and how it ends. A throw stops it; a nested read catches nothing. -/
-def Prog.run : Prog → Log → Result Unit
-  | .append k t f w, g => UnreadRollback.append k t f w g
-  | .seq a b, g => match a.run g with
-    | .done _ g' => b.run g'
-    | .threw g' => .threw g'
-  | .nested body read, g => UnreadRollback.nested (fun g₀ => match body.run g₀ with
-      | .done _ g' => .done (if read then some () else none) g'
-      | .threw g' => .threw g') g
-  | .throw, g => .threw g
-
-theorem every_program_grows : ∀ p : Prog, Growing p.run
-  | .append k t f w => append_grows k t f w
-  | .seq a b => by
-    intro g
-    have ha := every_program_grows a g
-    simp only [Prog.run]
-    split
-    · rename_i g' heq; rw [heq] at ha; exact grows_trans ha (every_program_grows b g')
-    · rename_i g' heq; rw [heq] at ha; exact ha
-  | .nested body read => by
-    apply nested_grows
-    intro g
-    have hb := every_program_grows body g
-    cases hrun : body.run g <;> simp only [hrun, Result.log] at hb ⊢ <;> exact hb
-  | .throw => fun g => grows_refl g
-
-/-- The property for every describer: whichever ops it appends, nested reads it makes and where it throws, and whichever of a step,
-a `Step.Unread`, null or a throw it ends with, a command that is not read leaves the router log exactly as it was. -/
-theorem every_unread_program_leaves_the_log (p : Prog) (outcome : Log → Option Decoded) (g : Log)
-    (hr : ∀ g', outcome g' ≠ some .step) :
-    stepOf (fun g₀ => match p.run g₀ with
-      | .done _ g' => .done (outcome g') g'
-      | .threw g' => .threw g') g = .done none g := by
-  apply unread_command_leaves_the_log
-  · intro g₀
-    have hp := every_program_grows p g₀
-    cases hrun : p.run g₀ <;> simp only [hrun, Result.log] at hp ⊢ <;> exact hp
-  · intro g' h
-    split at h
-    · rename_i g₁ _; simp only [Result.done.injEq] at h; exact hr g₁ h.1
-    · simp at h
-
-/-! ## The v4 debts of a command that is not read -/
-
-/-- `StepCall.V4Debt`: the command value it was made for (`command`, compared by identity, here a number per object), and what is
-owed, `none` when it is not known. -/
-structure Debt where
-  command : Nat
-  owed : Option Int
-deriving DecidableEq
-
-/-- `StepCall.v4Debt`: the debt `v4Debts` holds for the currency (`stored`, any value) when it was made for this command (`takeIf
-{ it.command === parts.command }`), else a new debt for this command that owes 0 (`some 0`), which replaces it. -/
-def v4Debt (stored : Option Debt) (command : Nat) : Debt :=
-  match stored.filter (fun d => d.command == command) with
-  | some d => d
-  | none => ⟨command, some 0⟩
-
-/-- A V4_SWAP command reads only a debt made for its own command value, or a new one that owes 0: so whatever debts a command that
-is not read left in `v4Debts`, no later command, whose command value is another object, reads them (#2558). -/
-theorem v4Debt_is_its_own_commands (stored : Option Debt) (command : Nat) :
-    (v4Debt stored command).command = command ∧
-      (v4Debt stored command = ⟨command, some 0⟩ ∨ stored = some (v4Debt stored command)) := by
-  unfold v4Debt
-  cases stored with
-  | none => simp
-  | some d =>
-    by_cases h : d.command = command
-    · simp [Option.filter, h]
-    · simp [Option.filter, h]
+    let before : Held := ⟨eight, false⟩
+    let after := stepOf (fun g => .done none (empty "t1" g)) before
+    after = .done none before ∧ (keep "t9" after.held).overflow = true := by decide
 
 /-! ## One command, one command value (#2573)
 
-`v4Debt` compares command values by identity, so `v4Debt_is_its_own_commands` keeps the debts of two V4_SWAP commands apart only when
-they have two command values. This section proves that no two commands of one router call share a command value. The Universal Router
+The ledger compares values by identity (`StepValue` has no `equals`, `LedgerFeed.lean`), so a command value one command marks is not
+another command's only when they have two command values. This section proves that no two commands of one router call share a command
+value. The Universal Router
 describer makes `parts = commands.eachByte()`, one `Value(...)` constructor call per byte (`StepLedger.kt`, inside the pinned `Value`
 class), and then, for command `index` of the batch (`Step.Batch.each`, a `mapIndexed`), takes its command value from
 `commandType(parts[index], mask)`: `parts[index]` itself, or the first of the two values `parts[index].split(mask)` makes, two more
@@ -355,7 +194,7 @@ theorem commandValues_from : ∀ (ps : List Nat) (rest : List (Bool × Nat)) (c 
   | [], _, _, _, hx => by simp [commandValues] at hx
   | _ :: _, [], _, _, hx => by simp [commandValues] at hx
 
-/-- No two commands of one router call share a command value: `v4Debt` never reads one command's debt for another. -/
+/-- No two commands of one router call share a command value. -/
 theorem commandValues_nodup : ∀ (ps : List Nat) (rest : List (Bool × Nat)) (c : Nat),
     ps.Nodup → (∀ p ∈ ps, p < c) → (commandValues ps rest c).Nodup
   | p :: ps, (s, m) :: rest, c, hn, hc => by
@@ -380,12 +219,11 @@ theorem commandValues_nodup : ∀ (ps : List Nat) (rest : List (Bool × Nat)) (c
 
 /-! ## What a throw leaves (#2573)
 
-A describer can throw anywhere: `toUint256` refuses an amount with `require`, which throws an `IllegalArgumentException`, in the
-middle of `RouterLog.append` (after the kind, token and flag are appended), and any other code may throw a `RuntimeException`, an
-`Error` or a checked exception. The registry package catches only a `RuntimeException`, in `stepOf` and in `CallSteps.describe`
-(the last command of this file checks that no other catch exists in it). A throw of any other kind leaves `CallSteps.describe`,
-which then returns no `ShownSteps`. This section proves that the router log of every call whose steps `CallSteps.describe` hands
-to `ShownSteps.of` holds no half-appended op, so the island never reads one. -/
+A describer can throw anywhere: `keepSent` refuses a native value wider than 256 bits with `require`, which throws an
+`IllegalArgumentException`, and any other code may throw a `RuntimeException`, an `Error` or a checked exception. The registry
+package catches only a `RuntimeException`, in `stepOf` and in `CallSteps.describe` (the last command of this file checks that no
+other catch exists in it). A throw of any other kind leaves `CallSteps.describe`, which then returns no `ShownSteps`. This section
+proves that the read of a command throws only such a throw, and that only such a throw leaves `CallSteps.describe`. -/
 
 /-- A throw, as the catches of the registry package see it: a `RuntimeException`, which the catches of `stepOf` and
 `CallSteps.describe` match, or any other throwable (an `Error` or a checked exception), which no catch in the package matches. -/
@@ -394,39 +232,38 @@ inductive Thrown where
   | other
 deriving DecidableEq
 
-/-- How a piece of a describe ends: it returns, with a value (`true`) or null (`false`), and the log it leaves, or it throws `t`
-with the log as it was when it threw. -/
+/-- How a piece of a describe ends: it returns, with a value (`true`) or null (`false`), and the held set it leaves, or it throws
+`t` with the held set as it was when it threw. -/
 inductive Ends where
-  | returned (read : Bool) (log : Log)
-  | threw (t : Thrown) (log : Log)
+  | returned (read : Bool) (held : Held)
+  | threw (t : Thrown) (held : Held)
 deriving DecidableEq
 
-def Ends.log : Ends → Log
+def Ends.held : Ends → Held
   | .returned _ g => g
   | .threw _ g => g
 
-/-- A `Result` of the model above as an `Ends`: its throws are `RuntimeException`s (the refusal of `toUint256` and a `subList`
-that throws). -/
+/-- A `Result` of the model above as an `Ends`. -/
 def Ends.ofResult : Result Unit → Ends
   | .done (some _) g => .returned true g
   | .done none g => .returned false g
   | .threw g => .threw .runtime g
 
-/-- A describer of a call as it touches the router log: an append of one op, two pieces one after the other, a nested read
-(`StepCall.nested`) whose describe returns a value or null (`read`), the read of a Universal Router command (`stepOf`), whose
-describe is read (`read`) or a `Step.Unread` or null, or a throw of either kind. -/
+/-- A describer of a call as it touches the held set: any change of it (`keep`, `empty` or several of them), two pieces one after
+the other, a nested read (`StepCall.nested`) whose describe returns a value or null (`read`), the read of a Universal Router
+command (`stepOf`), whose describe is read (`read`) or a `Step.Unread` or null, or a throw of either kind. -/
 inductive Desc where
-  | append (kind token flag : Nat) (word : Option (List Nat))
+  | change (f : Held → Held)
   | seq (first rest : Desc)
   | nested (body : Desc) (read : Bool)
   | command (body : Desc) (read : Bool)
   | throw (t : Thrown)
 
-/-- The log a describer leaves, and how it ends. A throw stops it. `StepCall.nested` (`nested` above) catches nothing, so any
+/-- The held set a describer leaves, and how it ends. A throw stops it. `StepCall.nested` (`nested` above) catches nothing, so any
 throw passes through it; `stepOf` catches a `RuntimeException` as null (`readCommand` above), which `nested` then rolls back, and
 any other throw leaves it. -/
-def Desc.run : Desc → Log → Ends
-  | .append k t f w, g => .ofResult (UnreadRollback.append k t f w g)
+def Desc.run : Desc → Held → Ends
+  | .change f, g => .returned true (f g)
   | .seq a b, g => match a.run g with
     | .returned _ g' => b.run g'
     | .threw t g' => .threw t g'
@@ -439,184 +276,54 @@ def Desc.run : Desc → Log → Ends
     | .threw .other g' => .threw .other g'
   | .throw t, g => .threw t g
 
-/-- Every append of `d` writes a 32-byte amount word when it writes one (`toUint256` writes 32 bytes, `LedgerFeed.lean`). -/
-def Desc.Words : Desc → Prop
-  | .append _ _ _ w => ∀ x, w = some x → x.length = 32
-  | .seq a b => a.Words ∧ b.Words
-  | .nested body _ => body.Words
-  | .command body _ => body.Words
-  | .throw _ => True
-
-/-- A log with no half-appended op: one kind, token number and flag per op, and a 32-byte amount word for each. -/
-def Whole (g : Log) : Prop :=
-  g.tokens.length = g.kinds.length ∧ g.flags.length = g.kinds.length ∧ g.amounts.length = 32 * g.kinds.length
-
-theorem ofResult_log (r : Result Unit) : (Ends.ofResult r).log = r.log := by
-  cases r with
-  | done v g => cases v <;> rfl
-  | threw g => rfl
-
-/-- `StepCall.nested` and `stepOf` keep or roll back a describe that only appended: either way the log only grew. -/
-theorem stepOf_after_grows {g g₁ : Log} (hb : Grows g g₁) (x : Result Decoded) (hx : x.log = g₁) :
-    Grows g (stepOf (fun _ => x) g).log := by
-  cases x with
-  | done v g₂ =>
-    simp only [Result.log] at hx; subst hx
-    rcases v with _ | _ | _ <;> simp [stepOf, UnreadRollback.nested, ledgerNested, readCommand, rollBack_of_grows hb, Result.log, hb, grows_refl]
-  | threw g₂ =>
-    simp only [Result.log] at hx; subst hx
-    simp [stepOf, UnreadRollback.nested, ledgerNested, readCommand, rollBack_of_grows hb, Result.log, grows_refl]
-
-theorem nested_after_grows {g g₁ : Log} (hb : Grows g g₁) (v : Option Unit) :
-    Grows g (UnreadRollback.nested (fun _ => (Result.done v g₁ : Result Unit)) g).log := by
-  cases v <;> simp [UnreadRollback.nested, ledgerNested, rollBack_of_grows hb, Result.log, hb, grows_refl]
-
-theorem desc_grows : ∀ (d : Desc) (g : Log), Grows g (d.run g).log
-  | .append k t f w, g => by
-    simp only [Desc.run, ofResult_log]; exact append_grows k t f w g
-  | .seq a b, g => by
-    have ha := desc_grows a g
-    simp only [Desc.run]
-    split
-    · rename_i g' heq; rw [heq] at ha; exact grows_trans ha (desc_grows b g')
-    · rename_i g' heq; rw [heq] at ha; exact ha
-  | .nested body read, g => by
-    have hb := desc_grows body g
-    simp only [Desc.run]
-    split
-    · rename_i g' heq
-      rw [heq] at hb; simp only [Ends.log] at hb
-      rw [ofResult_log]; exact nested_after_grows hb _
-    · rename_i g' heq; rw [heq] at hb; exact hb
-  | .command body read, g => by
-    have hb := desc_grows body g
-    simp only [Desc.run]
-    split
-    · rename_i g' heq
-      rw [heq] at hb; simp only [Ends.log] at hb
-      rw [ofResult_log]; exact stepOf_after_grows hb _ rfl
-    · rename_i g' heq
-      rw [heq] at hb; simp only [Ends.log] at hb
-      rw [ofResult_log]; exact stepOf_after_grows hb _ rfl
-    · rename_i g' heq; rw [heq] at hb; exact hb
-  | .throw t, g => grows_refl g
-
 /-- The read of a Universal Router command throws only what is not a `RuntimeException`: its catch takes every
-`RuntimeException` of its describe, and the rollback after it does not throw, as the log only grew. -/
-theorem command_throws_only_other (body : Desc) (read : Bool) (g g' : Log) (t : Thrown)
+`RuntimeException` of its describe, and the rollback after it does not throw. -/
+theorem command_throws_only_other (body : Desc) (read : Bool) (g g' : Held) (t : Thrown)
     (h : (Desc.command body read).run g = .threw t g') : t = .other := by
-  have hb := desc_grows body g
   simp only [Desc.run] at h
   split at h
-  · rename_i g₁ heq
-    rw [heq] at hb; simp only [Ends.log] at hb
-    cases read <;> simp [stepOf, UnreadRollback.nested, ledgerNested, readCommand, Ends.ofResult, rollBack_of_grows hb] at h
-  · rename_i g₁ heq
-    rw [heq] at hb; simp only [Ends.log] at hb
-    simp [stepOf, UnreadRollback.nested, ledgerNested, readCommand, Ends.ofResult, rollBack_of_grows hb] at h
+  · cases read <;> simp [stepOf, UnreadRollback.nested, ledgerNested, readCommand, Ends.ofResult] at h
+  · simp [stepOf, UnreadRollback.nested, ledgerNested, readCommand, Ends.ofResult] at h
   · simp only [Ends.threw.injEq] at h; exact h.1.symm
 
-theorem whole_of_rollBack {g g₁ g' : Log} (hg : Whole g) (hb : Grows g g₁) (h : rollBack (mark g) g₁ = some g') : Whole g' := by
-  rw [rollBack_of_grows hb] at h
-  cases h
-  exact hg
+/-- A command whose describe is not read, or throws a `RuntimeException` anywhere, nested reads included, returns null with the held
+set as it was before the command; only a throw that is not a `RuntimeException` passes it. -/
+theorem unread_described_command_leaves_the_held_set (body : Desc) (read : Bool) (g : Held) :
+    (Desc.command body read).run g = .returned false g ∨ (Desc.command body read).run g = .returned true (body.run g).held ∨
+      ∃ g', (Desc.command body read).run g = .threw .other g' := by
+  simp only [Desc.run]
+  split
+  · rename_i r g' heq
+    cases read
+    · left; simp [stepOf, UnreadRollback.nested, ledgerNested, readCommand, Ends.ofResult, rollBack_of_mark]
+    · right; left; simp [stepOf, UnreadRollback.nested, ledgerNested, readCommand, Ends.ofResult, heq, Ends.held]
+  · left; simp [stepOf, UnreadRollback.nested, ledgerNested, readCommand, Ends.ofResult, rollBack_of_mark]
+  · right; right; exact ⟨_, rfl⟩
 
-/-- Every describer that returns leaves a log with no half-appended op, when it started from one: an op whose amount
-`toUint256` refused is either rolled back by the command that read it or ends the describe with a throw. -/
-theorem returned_whole : ∀ (d : Desc), d.Words → ∀ (g : Log), Whole g → ∀ (r : Bool) (g' : Log), d.run g = .returned r g' → Whole g'
-  | .append k t f w, hw, g, hg, r, g', h => by
-    cases w with
-    | none => simp [Desc.run, UnreadRollback.append, Ends.ofResult] at h
-    | some x =>
-      simp only [Desc.run, UnreadRollback.append, Ends.ofResult, Ends.returned.injEq] at h
-      obtain ⟨-, rfl⟩ := h
-      obtain ⟨h1, h2, h3⟩ := hg
-      have hx := hw x rfl
-      refine ⟨?_, ?_, ?_⟩ <;> simp only [List.length_append, List.length_cons, List.length_nil] <;> omega
-  | .seq a b, hw, g, hg, r, g', h => by
-    simp only [Desc.run] at h
-    split at h
-    · rename_i r₁ g₁ heq; exact returned_whole b hw.2 g₁ (returned_whole a hw.1 g hg r₁ g₁ heq) r g' h
-    · cases h
-  | .nested body read, hw, g, hg, r, g', h => by
-    have hgr := desc_grows body g
-    simp only [Desc.run] at h
-    split at h
-    · rename_i r₁ g₁ heq
-      have h₁ := returned_whole body hw g hg r₁ g₁ heq
-      rw [heq] at hgr; simp only [Ends.log] at hgr
-      cases read
-      · simp only [UnreadRollback.nested, ledgerNested, Bool.false_eq_true, ↓reduceIte, rollBack_of_grows hgr, Ends.ofResult,
-          Ends.returned.injEq] at h
-        rw [← h.2]; exact hg
-      · simp only [UnreadRollback.nested, ledgerNested, ↓reduceIte, Ends.ofResult, Ends.returned.injEq] at h
-        rw [← h.2]; exact h₁
-    · cases h
-  | .command body read, hw, g, hg, r, g', h => by
-    have hgr := desc_grows body g
-    simp only [Desc.run] at h
-    split at h
-    · rename_i r₁ g₁ heq
-      have h₁ := returned_whole body hw g hg r₁ g₁ heq
-      rw [heq] at hgr; simp only [Ends.log] at hgr
-      cases read
-      · simp only [stepOf, UnreadRollback.nested, ledgerNested, readCommand, Bool.false_eq_true, ↓reduceIte,
-          rollBack_of_grows hgr, Ends.ofResult, Ends.returned.injEq] at h
-        rw [← h.2]; exact hg
-      · simp only [stepOf, UnreadRollback.nested, ledgerNested, readCommand, ↓reduceIte, Ends.ofResult, Ends.returned.injEq] at h
-        rw [← h.2]; exact h₁
-    · rename_i g₁ heq
-      rw [heq] at hgr; simp only [Ends.log] at hgr
-      simp only [stepOf, UnreadRollback.nested, ledgerNested, readCommand, rollBack_of_grows hgr, Ends.ofResult,
-        Ends.returned.injEq] at h
-      rw [← h.2]; exact hg
-    · cases h
-  | .throw t, _, g, _, r, g', h => by cases h
-
-/-- What `CallSteps.describe` gives for a call whose describers run as `d` from the log `g` of its new `StepCall`: the steps a
-describer returned, with the log `ShownSteps.of` then reads; none (`ShownSteps.of(call, null)`, which is `UNREADABLE` by
-`IslandAnswers.lean` `shown_iff`, or a throw of its island read, which also shows no steps) when the describers return null or
-one throws a `RuntimeException`; or a throw that leaves it, which is not a `RuntimeException`. -/
+/-- What `CallSteps.describe` gives for a call whose describers run as `d` from the held set `g` of its new `StepCall`: the steps a
+describer returned, with the held set `ShownSteps.of` then reads; none (`ShownSteps.of(call, null)`, which is `UNREADABLE` by
+`IslandAnswers.lean` `shown_iff`) when the describers return null or one throws a `RuntimeException`; or a throw that leaves it,
+which is not a `RuntimeException`. -/
 inductive Described where
-  | steps (log : Log)
+  | steps (held : Held)
   | unreadable
   | escaped
 deriving DecidableEq
 
-def describeCall (d : Desc) (g : Log) : Described :=
+def describeCall (d : Desc) (g : Held) : Described :=
   match d.run g with
   | .returned true g' => .steps g'
   | .returned false _ => .unreadable
   | .threw .runtime _ => .unreadable
   | .threw .other _ => .escaped
 
-/-- The log of a new `StepCall` is empty, so it holds no half-appended op. -/
-theorem whole_empty : Whole ⟨[], [], [], []⟩ := ⟨rfl, rfl, rfl⟩
-
-/-- FS-660 (#2573): the router log the island reads for steps `CallSteps.describe` shows holds no half-appended op, for every
-describer: an amount `toUint256` refuses throws in the middle of `RouterLog.append`, and that op is then rolled back by the
-command that read it (`stepOf`), or the call shows no steps (`CallSteps.describe`'s catch), or the throw leaves the describe. -/
-theorem described_steps_read_a_whole_log (d : Desc) (hw : d.Words) (g g' : Log) (hg : Whole g)
-    (h : describeCall d g = .steps g') : Whole g' := by
-  unfold describeCall at h
-  split at h
-  · rename_i g₁ heq; cases h; exact returned_whole d hw g hg true _ heq
-  all_goals cases h
-
 /-- A throw leaves `CallSteps.describe` only when it is not a `RuntimeException`: then the call has no `ShownSteps`, and the throw
 goes on to `review`, whose only catch is of its own `Refusal`, a `RuntimeException`, and on to `guardedDecode`, which refuses
 the request as one that could not be reviewed (the last command of this file checks each of these catches). -/
-theorem described_escapes_only_other (d : Desc) (g : Log) :
+theorem described_escapes_only_other (d : Desc) (g : Held) :
     describeCall d g = .escaped ↔ ∃ g', d.run g = .threw .other g' := by
   unfold describeCall
   split <;> simp_all
-
-/-- The case of a refused amount in a command that is read: the half-appended op is rolled back with the command, which is then
-shown raw, and the log is as it was. -/
-example :
-    let before : Log := ⟨[1], [1], [0], List.replicate 31 0 ++ [100]⟩
-    (Desc.command (.seq (.append 7 1 0 (some (List.replicate 31 0 ++ [100]))) (.append 3 2 0 none)) true).run before =
-      .returned false before := by decide
 
 end UnreadRollback
 
@@ -813,58 +520,46 @@ def stepOfHead : String :=
 /-- The Kotlin the model above transcribes: each file, the declaration the piece must lie in (none: the piece is whole
 declarations), and the piece. -/
 def transcribed : List (String × Option String × String) := [
-  -- The whole of `RouterLog`: `append`, `mark`, `rollBack` and `Mark` as modelled, and no other method that changes the lists.
+  -- The whole of `RouterHeld`: `keep`, `empty`, `mark`, `rollBack` and `Mark` as modelled, and no other method that changes its
+  -- fields.
   (stepCallKt, none,
-  "    private class RouterLog {\n" ++
-  "        private val ids = hashMapOf(NATIVE_COIN to NATIVE_ID)\n" ++
-  "        private val kinds = ArrayList<Int>()\n" ++
-  "        private val tokens = ArrayList<Int>()\n" ++
-  "        private val flags = ArrayList<Int>()\n" ++
-  "        private val amounts = ByteArrayOutputStream()\n" ++
+  "    private class RouterHeld {\n" ++
+  "        private val tokens = LinkedHashSet<String>()\n" ++
   "\n" ++
-  "        /** Appends [op] on [token]: [flag] is read by [RouterOp.WRAP_ETH] only, and [amount] by the ops that take one (zero for the rest). */\n" ++
-  "        fun append(op: RouterOp, token: String, flag: Boolean = false, amount: BigInteger = BigInteger.ZERO) {\n" ++
-  "            kinds += op.code\n" ++
-  "            tokens += idOf(token)\n" ++
-  "            flags += if (flag) 1 else 0\n" ++
-  "            amounts.write(amount.toUint256())\n" ++
+  "        /** Whether a step needed room for one more token than [SLOTS]. It stays set, and the call is then unreadable. */\n" ++
+  "        var overflow = false\n" ++
+  "            private set\n" ++
+  "\n" ++
+  "        /** [token] may now be in the router. A token beyond [SLOTS] is not added: it sets [overflow]. */\n" ++
+  "        fun keep(token: String) {\n" ++
+  "            if (token in tokens) return\n" ++
+  "            if (tokens.size == SLOTS) overflow = true else tokens += token\n" ++
   "        }\n" ++
   "\n" ++
-  "        /** The island's report for [queryToken] and [queryAmount] (islands/src/router.rs). */\n" ++
-  "        fun report(queryToken: String, queryAmount: BigInteger = BigInteger.ZERO): RouterReport = Islands.routerLogReport(\n" ++
-  "            NATIVE_ID,\n" ++
-  "            kinds.toIntArray(),\n" ++
-  "            tokens.toIntArray(),\n" ++
-  "            flags.toIntArray(),\n" ++
-  "            amounts.toByteArray(),\n" ++
-  "            idOf(queryToken),\n" ++
-  "            queryAmount.toUint256(),\n" ++
-  "        )\n" ++
+  "        /** All of [token] leaves the router. */\n" ++
+  "        fun empty(token: String) {\n" ++
+  "            tokens -= token\n" ++
+  "        }\n" ++
   "\n" ++
-  "        /** Where the log ends now: the length of each of its lists, which [rollBack] cuts the log back to. */\n" ++
-  "        fun mark(): Mark = Mark(kinds.size, tokens.size, flags.size, amounts.size())\n" ++
+  "        /** Whether [token] may be in the router. */\n" ++
+  "        fun holds(token: String): Boolean = token in tokens\n" ++
   "\n" ++
-  "        /**\n" ++
-  "         * Removes everything appended to the log since [mark] was taken, so its lists are again exactly as they were then, also the part\n" ++
-  "         * of an op whose amount was refused as it was appended. Only [append] adds to the lists, so they have only grown since.\n" ++
-  "         */\n" ++
+  "        /** What is held now, which [rollBack] puts back. */\n" ++
+  "        fun mark(): Mark = Mark(tokens.toList(), overflow)\n" ++
+  "\n" ++
+  "        /** Puts back what was held when [mark] was taken, and the overflow flag as it was then. */\n" ++
   "        fun rollBack(mark: Mark) {\n" ++
-  "            kinds.subList(mark.kinds, kinds.size).clear()\n" ++
-  "            tokens.subList(mark.tokens, tokens.size).clear()\n" ++
-  "            flags.subList(mark.flags, flags.size).clear()\n" ++
-  "            val kept = amounts.toByteArray().copyOf(mark.amounts)\n" ++
-  "            amounts.reset()\n" ++
-  "            amounts.write(kept)\n" ++
+  "            tokens.clear()\n" ++
+  "            tokens += mark.tokens\n" ++
+  "            overflow = mark.overflow\n" ++
   "        }\n" ++
   "\n" ++
-  "        /** The length of each list of a log, when [mark] took it: the number of op kinds, tokens and flags, and of amount bytes. */\n" ++
-  "        class Mark(val kinds: Int, val tokens: Int, val flags: Int, val amounts: Int)\n" ++
-  "\n" ++
-  "        private fun idOf(token: String): Int = ids.getOrPut(token) { ids.size }\n" ++
+  "        /** The tokens held and the overflow flag when [mark] took them. */\n" ++
+  "        class Mark(val tokens: List<String>, val overflow: Boolean)\n" ++
   "\n" ++
   "        companion object {\n" ++
-  "            /** The number of the native coin in every log. */\n" ++
-  "            private const val NATIVE_ID = 0\n" ++
+  "            /** The most different tokens the steps of a call may leave in the router at once. */\n" ++
+  "            const val SLOTS = 8\n" ++
   "        }\n" ++
   "    }\n"),
   -- `StepCall.nested`, `nested` above.
@@ -876,13 +571,8 @@ def transcribed : List (String × Option String × String) := [
   "            null\n" ++
   "        }\n" ++
   "    }\n"),
-  -- The only call of `rollBack` in `StepCall.kt`, inside `StepCall.nested`: no other code cuts the log back.
+  -- The only call of `rollBack` in `StepCall.kt`, inside `StepCall.nested`: no other code puts a mark back.
   (stepCallKt, some callNestedHead, ".rollBack("),
-  -- `StepCall.v4Debt`, `v4Debt` above, and its `V4Debt`, which keeps the command value it was made for.
-  (stepCallKt, none,
-  "    private fun v4Debt(parts: V4Parts, currency: String): V4Debt =\n" ++
-  "        v4Debts[currency]?.takeIf { it.command === parts.command } ?: V4Debt(parts.command).also { v4Debts[currency] = it }\n"),
-  (stepCallKt, some "internal class StepCall private constructor(", "    private class V4Debt(val command: StepValue) {\n        var owed: BigInteger? = BigInteger.ZERO\n    }\n"),
   -- `StepLedger.nested`, `ledgerNested` above: it returns what `describe` returns and touches only the ledger's values.
   (stepLedgerKt, none,
   "    fun <T : Any> nested(describe: () -> T?): T? {\n" ++
@@ -918,7 +608,7 @@ go through. -/
 /-! ## The catches a throw passes (#2573)
 
 The section "What a throw leaves" models the catches of the registry package as two, both of a `RuntimeException`. The commands
-below check that `CallSteps.describe` and `toUint256` are as modelled, and that the registry package holds no other catch. They
+below check that `CallSteps.describe` is as modelled, and that the registry package holds no other catch. They
 also check the way a throw that leaves `CallSteps.describe` takes: its only call is in `EvmReview.kt`'s `whitelisted`, a private
 function of the private class `Build`, which only `review` makes; `EvmReview.kt` catches only `review`'s own `Refusal`, a
 `RuntimeException`, and the decoding error of `utf8OrNull`, which runs no review; `SignPipeline.prepare` calls `review` and
@@ -1000,14 +690,6 @@ def guardedDecodeDecl : String := "\n".intercalate [
   "    failed",
   "}"
 ] ++ "\n"
-def toUint256Decl : String := "\n".intercalate [
-  "internal fun BigInteger.toUint256(): ByteArray {",
-  "    require(signum() >= 0 && bitLength() <= 256) { \"$this is not a uint256\" }",
-  "    // toByteArray puts a sign byte first, so an amount with bit 255 set has 33 bytes, and the first of them is zero.",
-  "    val bytes = toByteArray().takeLast(UINT256_BYTES).toByteArray()",
-  "    return ByteArray(UINT256_BYTES - bytes.size) + bytes",
-  "}"
-] ++ "\n"
 def evmPrepareGuard : String := "\n".intercalate [
   "        val prepared = guardedDecode(Prepared.Refused(EVM_UNREADABLE)) {",
   "            SignPipeline(RegistryHolder.get(context), parser, settings.proxyPolicy, settings.unknownCallPolicy).prepare(parsed, wallet)",
@@ -1025,8 +707,6 @@ def throwPins : List (String × Option String × String) := [
   -- `CallSteps.describe`, `describeCall` above: a `RuntimeException` of a describer is null steps, and `ShownSteps.of` is outside
   -- the catch.
   (callStepsKt, none, callStepsDescribe),
-  -- `toUint256`, whose refusal in `RouterLog.append` is a `RuntimeException` (`require` throws an `IllegalArgumentException`).
-  (stepCallKt, none, toUint256Decl),
   -- `review` catches only its `Refusal`, which is a `RuntimeException`.
   (evmReviewKt, none, reviewDecl),
   (evmReviewKt, none,
@@ -1089,7 +769,7 @@ unless the registry package catches only in the two catches of `CallSteps.descri
 
 /-! ## One command, one command value: the pins (#2573)
 
-The lines the section "One command, one command value" reads, from `eachByte` to the `V4Parts` that `v4Debt` compares. -/
+The lines the section "One command, one command value" reads, from `eachByte` to the `V4Parts` of each action. -/
 
 def stepKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/Step.kt"
 def v4SwapStepsKt : String := "../chains/evm/signer/src/main/kotlin/app/lensly/core/registry/V4SwapSteps.kt"

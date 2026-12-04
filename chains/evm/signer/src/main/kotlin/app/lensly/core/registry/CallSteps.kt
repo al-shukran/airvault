@@ -1,7 +1,6 @@
 package app.lensly.core.registry
 
 import app.airvault.abi.DecodedParam
-import app.airvault.core.islands.RouterReport
 import app.airvault.core.islands.StepsVerdict
 import java.math.BigInteger
 
@@ -90,8 +89,6 @@ class ShownSteps private constructor(
     steps: CallSteps,
     unshown: List<String>,
     described: Boolean,
-    leavesInRouter: Boolean,
-    mayStayInRouter: Boolean,
 ) {
     /** The lines of [CallSteps.lines]. */
     val lines: List<String> = steps.lines
@@ -101,15 +98,6 @@ class ShownSteps private constructor(
 
     /** The other accounts the steps pay, as [CallSteps.addresses]. */
     val addresses: List<String> = steps.addresses
-
-    /** Whether a router step can leave ETH or tokens in the router, in a known amount or not, that no later step takes out, read from the router log (see [of]). */
-    val leavesInRouter: Boolean = leavesInRouter
-
-    /**
-     * Whether nothing is surely left in the router, but part of a swap the pool may fill in part may stay there, read from the router log
-     * (see [of]). The island never reports it with [leavesInRouter].
-     */
-    val mayStayInRouter: Boolean = mayStayInRouter
 
     /** The commands Lensly does not read, as [CallSteps.unreadCommands]. */
     val unreadCommands: List<String> = steps.unreadCommands
@@ -126,12 +114,12 @@ class ShownSteps private constructor(
     companion object {
         /** The unreadable line and no steps: what a call shows when Lensly cannot read it. */
         val UNREADABLE =
-            ShownSteps(CallSteps(line { text(UNREADABLE_CALL) }), emptyList(), described = false, leavesInRouter = false, mayStayInRouter = false)
+            ShownSteps(CallSteps(line { text(UNREADABLE_CALL) }), emptyList(), described = false)
 
         /**
          * The steps a describer produced for [call], or [UNREADABLE] when no describer did ([steps] is null), the island's step check answers
-         * other than 0, or the island refuses the call's router log (more tokens than it holds, a sum beyond 320 bits, or a malformed log).
-         * Both checks read [call]'s own ledger and router log, which hold every value and router op of the call (FS-660 POST-1 to POST-6).
+         * other than 0, or the call's steps may leave more different tokens in the router than [StepCall.routerOverflows] allows. Both
+         * checks read [call]'s own ledger and held set, which hold every value and router step of the call (FS-660 POST-1 to POST-6).
          */
         @JvmSynthetic // Hidden from Java, which sees Kotlin internal as public (#2329).
         internal fun of(call: StepCall, steps: CallSteps?): ShownSteps {
@@ -142,22 +130,13 @@ class ShownSteps private constructor(
                 warningCount = steps?.let { it.warnings.size + it.unreadCommands.size } ?: 0,
                 shown = steps?.shown.orEmpty(),
             )
-            val router = when (val report = call.routerReport()) {
-                is RouterReport.Refused -> return UNREADABLE
-                is RouterReport.Read -> report
-            }
+            if (call.routerOverflows()) return UNREADABLE
             when (verdict) {
                 is StepsVerdict.Refused -> return UNREADABLE
                 StepsVerdict.Shown -> {}
             }
             if (steps == null) return UNREADABLE
-            return ShownSteps(
-                steps,
-                call.ledger.unshownRows(),
-                described = steps.lines.isNotEmpty(),
-                leavesInRouter = router.leftover,
-                mayStayInRouter = router.mayStay,
-            )
+            return ShownSteps(steps, call.ledger.unshownRows(), described = steps.lines.isNotEmpty())
         }
     }
 }

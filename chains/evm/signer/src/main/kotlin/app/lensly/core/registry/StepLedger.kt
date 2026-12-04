@@ -30,7 +30,7 @@ private const val SELECTOR_BYTES = 4
  * one value that changes nothing, such as a price limit of 0, may be left unshown as a [Default], which adds no caution row.
  * [verdict] asks the island whether the steps of the call may be shown.
  *
- * One ledger belongs to one approved call and is shared by the calls inside it, as the router log of [StepCall] is.
+ * One ledger belongs to one approved call and is shared by the calls inside it, as the held set of [StepCall] is.
  */
 internal class StepLedger {
     private val leaves = ArrayList<StepValue>()

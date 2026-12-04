@@ -34,7 +34,7 @@ class CheckedBatch private constructor(val batch: Multicall, val shape: Multical
 
 /**
  * A checked batch with the value it receives. When its calls name their own values (aggregate3Value), those values sum exactly to [value]:
- * the island's exact sum `router::sums_to` (`Islands.routerBatchSum`, FS-660 property 3) decides it, so a sum that wraps past 256 bits does
+ * the island's exact sum `batch_sum::sums_to` (`Islands.routerBatchSum`, FS-660 property 3) decides it, so a sum that wraps past 256 bits does
  * not match. Only [of] makes one, so no batch is reviewed without that sum (COMPILED).
  */
 class FundedBatch private constructor(val checked: CheckedBatch, val value: BigInteger) {
