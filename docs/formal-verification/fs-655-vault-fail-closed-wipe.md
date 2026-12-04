@@ -14,7 +14,7 @@
 - P1.1 The decision before a password erases on any fact that is not verified and never answers open. [PROVED: before_password_equals_spec_for_all_inputs, unverified_state_erases_before_password]
 - P1.2 Kotlin computes the facts from the MAC-checked failure state, the header and the key file. [TESTED: VaultEraseTest, FailureDelayDifferentialTest] [accepted 2026-12-05]
 - P1.3 `FailureStore` reads, writes, MACs and locks the saved state. [TESTED: FailureStoreTest] [accepted 2026-12-05]
-- P1.4 The 9 vault and delay JNI exports pass their values unchanged, and a null or mis-sized array gives the longest wait. [ARGUED] [OPEN]
+- P1.4 The 9 vault and delay JNI exports pass their values unchanged, and a null or mis-sized array gives the longest wait. [PROVED: before_password_export_passes_its_arguments_unchanged, after_wrong_try_export_passes_its_arguments_unchanged, next_failures_export_passes_its_arguments_unchanged, failure_delay_for_export_passes_its_arguments_unchanged, failure_cap_export_passes_its_arguments_unchanged, failure_wait_export_passes_its_arguments_unchanged, failure_wait_export_refuses_a_null_unreadable_or_mis_sized_array, failure_remaining_export_passes_its_arguments_unchanged, failure_remaining_export_refuses_a_null_unreadable_or_mis_sized_array, failure_elapsed_export_passes_its_arguments_unchanged, failure_elapsed_export_refuses_a_null_unreadable_or_mis_sized_array, failure_reboot_latch_export_passes_its_arguments_unchanged, failure_reboot_latch_export_refuses_a_null_unreadable_or_mis_sized_array]
 - P2.1 The unlock stretch takes a `FailureChecked` token that only the failure check makes. [TESTED: VaultEraseTest, VaultRollbackTest] [OPEN]
 - P2.2 A password opens a session only from an `OpenedSlot` that holds the token. [COMPILED: OpenedSlot]
 - P2.3 The steps of `checkFailureStateLocked` and `checkPasswordLocked` run in the stated order. [TESTED: VaultEraseOrderTest, VaultStretchTokenTest] [accepted 2026-12-05]
@@ -43,7 +43,8 @@ Notes explain. They are not claims, and nothing below is evidence.
   `reboot_latch`, `cap_ms` and `delay_for`, over one `Input` that Kotlin packs as a `long[]` of 13 entries (`FailureDelay.packed`,
   `delay::from_longs`). No input of `vault.rs` is a clock or a boot count.
 - The 9 JNI exports of P1.4 are `beforePassword`, `afterWrongTry`, `nextFailures`, `failureWaitMs`, `failureElapsedMs`,
-  `failureRemainingMs`, `failureRebootLatch`, `failureCapMs` and `failureDelayFor` in `islands/src/jni.rs`.
+  `failureRemainingMs`, `failureRebootLatch`, `failureCapMs` and `failureDelayFor` in `islands/src/jni.rs`. For a null, unreadable or
+  mis-sized array the wait and the remaining wait are `i64::MAX`, the served time is `i64::MIN`, and the reboot latch is set.
 - The stated order of P2.3: `checkFailureStateLocked` reads the header, then runs the delay check, then reads the key file, then saves
   the count; only then does it make the `FailureChecked` token.
 - P3.1 rests on the `gradle.projectsEvaluated` edge check of the root `build.gradle.kts` (the FS-655 block) and on `:vault-gate`

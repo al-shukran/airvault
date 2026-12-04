@@ -23,7 +23,7 @@
 - P4.2 Text is accepted only when `core::str::from_utf8` accepts it. [TESTED: utf8_check_agrees_with_the_standard_library] [OPEN]
 - P4.3 `Cbor.decode` reads nothing when the check answers a code other than 0. [TESTED: CborTest, CanonicalRequestTest] [accepted 2026-12-05]
 - P4.4 Every request parser reaches the strict check through one entry that has no key-order switch. [ARGUED] [OPEN]
-- P4.6 The `cborCheck` export passes its array unchanged. [TESTED: CborTest, CanonicalRequestTest] [OPEN]
+- P4.6 The `cborCheck` export passes its array unchanged. [PROVED: cbor_check_export_passes_its_arguments_unchanged, cbor_check_export_refuses_a_null_or_unreadable_array, cbor_check_refuses_the_empty_input]
 
 ### Outside Facts
 
@@ -43,7 +43,7 @@ Notes explain. They are not claims, and nothing below is evidence.
 - P3.2 and P3.3: `step_counts_the_items_left` (peak 14.9 GB) and `step_records_only_increasing_map_keys` (13.7 GB) pass when run by hand; they are in `islands/kani-heavy.txt` and no CI job runs them, so the lines are ARGUED (owner question Q6).
 - P4.2: today the check calls `is_utf8`, which the unit test compares with `core::str::from_utf8` on every sequence of up to three bytes and on every lead byte with three boundary bytes after it.
 - P4.4 is ARGUED, lowered under the stop rule: today the three request parsers (`EthSignRequest`, `SolSignRequest`, `AlgoSignRequest`) call `Cbor.decode(…, strictKeyOrder = true)`, an entry that still has the key-order switch, so no test states the sentence.
-- P4.6: no test calls `Islands.cborCheck` directly; `CborTest` and `CanonicalRequestTest` reach the export through `Cbor.decode` with known accepted and refused bytes.
+- P4.6: a null or unreadable array reaches the check as the empty input, which it refuses, and a negative limit is refused as `BAD_ARGUMENT`.
 - Not claimed any more: `reference::check` and its equivalence harness and unit tests (they show only that an earlier refactor changed no answer); `is_utf8_never_panics_on_any_length`; the RFC 8949 and Keystone vector sentences (the unit tests stay); the table of released producers (history, in git).
 - Bite checks, each reverted: accepting a one-byte non-shortest head in `step` fails `step_refuses_only_for_the_named_condition`; dropping the key comparison from `step` fails `step_records_only_increasing_map_keys`; dropping the byte comparison from `common_prefix` fails its loop invariant. They are recorded in the merged PRs of #659 and #1806.
 - Earlier prose (Purpose, State, Preconditions, Postconditions, Invariants, Proof Structure, Traceability, Assumptions, Trusted Base, Status) is deleted; git history keeps it.
