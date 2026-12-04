@@ -132,6 +132,12 @@ class EvmReviewBuilder(
         private val sections = ArrayList<ReviewSection>()
         private val facts = ArrayList<ReviewRow>()
         private val warnings = ArrayList<Warning>()
+
+        /**
+         * The decoded set (FS-656-P1): the paths of the signed values ([EvmTxField.paths], [EvmMessageField.path] or [typedPaths]), and the origin
+         * and the chain ID the request names beside them. No row adds to it, so a signed value that no row shows and no exclusion names blocks
+         * the review.
+         */
         private val decoded = HashSet<FieldPath>()
         private val excluded = HashMap<FieldPath, String>()
 
@@ -141,7 +147,11 @@ class EvmReviewBuilder(
                 header += ReviewRow("Derivation Path", DisplayValue.Text(path), null)
                 if (BIP44_ADDRESS_PATH.matches(path)) warnings += Warning(Danger.CAUTION, CODE_BIP44_ADDRESS, BIP44_ADDRESS_WARNING)
             }
-            request.origin?.let { origin -> header += ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(origin), decode("evm.origin")) }
+            request.origin?.let { origin ->
+                val field = FieldPath("evm.origin")
+                decoded += field
+                header += ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(origin), field)
+            }
         }
 
         fun build(): Review = when (request.dataType) {
@@ -151,11 +161,13 @@ class EvmReviewBuilder(
         }
 
         private fun message(): Review {
-            val bytes = messageBytesOf(EvmMessageField.Message(request.signData))
+            val message = EvmMessageField.Message(request.signData)
+            decoded += message.path
+            val bytes = messageBytesOf(message)
             header += ReviewRow("Type", DisplayValue.Text(PERSONAL_MESSAGE_TYPE), null)
             // A 32-byte message may be a hash that happens to read as text, so its bytes are always shown, next to the text.
             val hashRows = if (bytes.size == WORD_BYTES && printableMessage(bytes) != null) {
-                listOf(ReviewRow("Message Bytes", DisplayValue.Bytes(bytes), decode("evm.message")))
+                listOf(ReviewRow("Message Bytes", DisplayValue.Bytes(bytes), message.path))
             } else {
                 emptyList()
             }
@@ -163,8 +175,8 @@ class EvmReviewBuilder(
             val label = if (value is DisplayValue.Message) "Message (Text)" else "Message (Hex)"
             sections += ReviewSection(
                 "Message",
-                listOf(ReviewRow(label, value, decode("evm.message"))) + hashRows +
-                    ReviewRow("Size", DisplayValue.Text(sizeText(bytes)), decode("evm.message")),
+                listOf(ReviewRow(label, value, message.path)) + hashRows +
+                    ReviewRow("Size", DisplayValue.Text(sizeText(bytes)), message.path),
             )
             printableMessage(bytes)?.let(::lighterReview)?.let { lighter ->
                 sections.add(0, lighter.section)
@@ -219,7 +231,7 @@ class EvmReviewBuilder(
                 domainNetworkName = domainNetworkName,
                 stringAddressMembers = offChain?.stringAddressMembers.orEmpty(),
             )
-            decoded += part.decoded
+            decoded += typedPaths(typedData)
             warnings += part.warnings
             if (part.unknownToken) warnings += registryWarning(TOKEN_UNREGISTERED, field = null)
             sections += ReviewSection("Domain", part.domain)
@@ -278,14 +290,14 @@ class EvmReviewBuilder(
         private fun requestedChain(requestChain: Long?): String = requestChain?.let { "chain ID $it" } ?: "no chain ID"
 
         private fun transaction(): Review {
-            val decoded = when (val result = parsed.tx) {
-                is UnsignedTx.Result.Ok -> result.tx
+            val fields = when (val result = parsed.tx) {
+                is UnsignedTx.Result.Ok -> result.tx.signedFields()
                 is UnsignedTx.Result.Rejected -> throw Refusal(result.reason)
                 null -> throw Refusal(CANNOT_BE_READ)
             }
             // The review shows the transaction that the signature covers: EvmSigned builds it from the fields of the decoded one. Those fields
             // must rebuild the bytes that get signed. Otherwise it shows another transaction.
-            val tx = EvmSigned(decoded.signedFields()).tx
+            val tx = EvmSigned(fields).tx
             if (tx.encode()?.contentEquals(request.signData) != true) throw Refusal(CANNOT_BE_READ)
             if (tx.chainId != BigInteger.valueOf(chainId)) {
                 throw Refusal("The transaction is for chain ${tx.chainId}, but the request is for chain $chainId")
@@ -301,40 +313,47 @@ class EvmReviewBuilder(
             if (tx.value.signum() > 0 && isHyperEvm(chainId) && isSystemAddress(to) && !isHypeSystemAddress(to)) {
                 warnings += Warning(Danger.DANGER, CODE_SYSTEM_DESTINATION, NATIVE_SYSTEM_DESTINATION_TEXT, FieldPath("evm.to"), ACK_SYSTEM_DESTINATION)
             }
-            val (title, summary) = when {
+            val (title, summary, read) = when {
                 calldata.isEmpty() -> nativeTransaction(tx, to)
                 multicall != null -> multicallTransaction(tx, to, calldata, multicall)
                 call == null -> gapTransaction(tx, to, calldata)
                 else -> callTransaction(tx, to, calldata, call)
             }
+            fields.forEach { decoded += it.paths(read) }
             // The denylist is checked after the call, as the sign pipeline checks it: a BLOCK match refuses, and a WARN match needs the owner's check.
             val denied = registry.denylistMatches(chainId, to, calldata)
             // The refusal keeps the call's rows built so far, so a call Lensly cannot decode still shows its raw data.
             denied.firstOrNull { it.severity == DenylistSeverity.BLOCK }?.let { throw Refusal(it.reason, sections.flatMap { s -> s.rows }) }
             denied.forEach { warnings += denylistWarning(it, FieldPath("evm.to")) }
-            header += ReviewRow("Transaction Type", DisplayValue.Text(txTypeText(tx.type)), decode("evm.type"))
-            header += ReviewRow("Nonce", DisplayValue.Number(tx.nonce), decode("evm.nonce"))
+            header += ReviewRow("Transaction Type", DisplayValue.Text(txTypeText(tx.type)), FieldPath("evm.type"))
+            header += ReviewRow("Nonce", DisplayValue.Number(tx.nonce), FieldPath("evm.nonce"))
             facts += feeRows(tx)
             feeNote(tx)?.let { facts += ReviewRow("Fee Note", DisplayValue.Text(it), null) }
             if (tx.accessList.isNotEmpty()) {
                 sections += accessListSection(tx.accessList)
             } else {
-                excluded[decode("evm.accessList")] = "the transaction has no access list"
+                excluded[FieldPath("evm.accessList")] = "the transaction has no access list"
             }
             return assemble(title, summary, heading = "Transaction")
         }
 
         /** A native transfer: its value in the network's coin, to [to]. A native transfer shows its value even at zero. */
-        private fun nativeTransaction(tx: UnsignedTx, to: String): Pair<String, List<SummaryPart>> {
-            excluded[decode("evm.data.calldata")] = "a native transfer carries no calldata"
+        private fun nativeTransaction(tx: UnsignedTx, to: String): Triple<String, List<SummaryPart>, CalldataRead> {
+            excluded[FieldPath("evm.data.calldata")] = "a native transfer carries no calldata"
             targetRow("To", to)
             valueRow(tx.value, always = true)
             val title = if (isHyperEvm(chainId) && isHypeSystemAddress(to)) MOVE_TO_HYPERCORE else "Native Transfer"
-            return title to listOf(sendOf(tx.value, network?.nativeDecimals, network?.nativeSymbol, sender, to))
+            val summary = listOf(sendOf(tx.value, network?.nativeDecimals, network?.nativeSymbol, sender, to))
+            return Triple(title, summary, CalldataRead.Empty)
         }
 
         /** A decoded contract call on [to]. A token call sends no native currency, so the request is refused when it does. */
-        private fun callTransaction(tx: UnsignedTx, to: String, calldata: ByteArray, call: ContractCall): Pair<String, List<SummaryPart>> {
+        private fun callTransaction(
+            tx: UnsignedTx,
+            to: String,
+            calldata: ByteArray,
+            call: ContractCall,
+        ): Triple<String, List<SummaryPart>, CalldataRead> {
             // The labels are shown only when the decoded call is exactly the calldata that gets signed.
             val checked = CheckedCall.of(call, calldata) ?: throw Refusal(CANNOT_BE_READ)
             if (tx.value.signum() != 0) throw Refusal("Token calls must not send native currency")
@@ -349,7 +368,7 @@ class EvmReviewBuilder(
             if (part.unregistered) warnings += registryWarning(TOKEN_UNREGISTERED, FieldPath("evm.to"))
             // The bridge title needs the token's own system address. Any other transfer to a system address keeps its plain title and is warned.
             val moves = movesToHyperCore(call, to, FieldPath("evm.data"))
-            return (if (moves) MOVE_TO_HYPERCORE else part.function) to part.sentence
+            return Triple(if (moves) MOVE_TO_HYPERCORE else part.function, part.sentence, CalldataRead.Call(checked))
         }
 
         /**
@@ -375,7 +394,7 @@ class EvmReviewBuilder(
          * A call Lensly cannot decode. The signed whitelist decides it: an approved call is reviewed with its approved meaning and its
          * arguments, and an unapproved one is refused, or reviewed under the Warn policy with its raw data.
          */
-        private fun gapTransaction(tx: UnsignedTx, to: String, calldata: ByteArray): Pair<String, List<SummaryPart>> {
+        private fun gapTransaction(tx: UnsignedTx, to: String, calldata: ByteArray): Triple<String, List<SummaryPart>, CalldataRead> {
             targetRow("Contract", to)
             return when (val gap = whitelisted(to, calldata, tx.value)) {
                 is Gap.Approved -> {
@@ -391,7 +410,7 @@ class EvmReviewBuilder(
                         SummaryPart.Counterparty(to),
                         SummaryPart.Text(", which the signed list approves."),
                     )
-                    gap.function to summary
+                    Triple(gap.function, summary, gap.read)
                 }
                 is Gap.Unknown -> {
                     valueRow(tx.value, always = false)
@@ -403,7 +422,8 @@ class EvmReviewBuilder(
                         FieldPath("evm.data.selector"),
                         ACK_UNKNOWN_CALL,
                     )
-                    "0x${gap.selector}" to listOf(SummaryPart.Text("Calls an unknown function on "), SummaryPart.Counterparty(to), SummaryPart.Text("."))
+                    val summary = listOf(SummaryPart.Text("Calls an unknown function on "), SummaryPart.Counterparty(to), SummaryPart.Text("."))
+                    Triple("0x${gap.selector}", summary, gap.read)
                 }
             }
         }
@@ -414,7 +434,7 @@ class EvmReviewBuilder(
             to: String,
             calldata: ByteArray,
             multicall: Multicall,
-        ): Pair<String, List<SummaryPart>> {
+        ): Triple<String, List<SummaryPart>, CalldataRead> {
             val batch = CheckedBatch.of(multicall, calldata) ?: throw Refusal(CANNOT_BE_READ)
             val shape = batch.shape
             if (multicall.deepestLevel() > ParserLimits.MAX_NESTED_DEPTH) throw Refusal(TOO_DEEP_REFUSAL)
@@ -422,14 +442,14 @@ class EvmReviewBuilder(
             targetRow("Contract", to)
             functionRow(shape.signature)
             header += rowsOf(batchProxyRows(to, calldata, tx.value, FieldPath("evm.data.function")), "evm.data", 0)
-            multicall.deadline?.let { header += ReviewRow(DEADLINE_LABEL, DisplayValue.Number(it), decode("evm.data.deadline")) }
+            multicall.deadline?.let { header += ReviewRow(DEADLINE_LABEL, DisplayValue.Number(it), FieldPath("evm.data.deadline")) }
             valueRow(tx.value, always = false)
             val rows = ArrayList<ReviewRow>()
             val funded = FundedBatch.of(batch, tx.value) ?: throw Refusal(VALUE_MISMATCH_REFUSAL)
-            checkCalls(to, funded, caller = sender, level = 1, parent = "evm.data", rows = rows)
+            val read = checkCalls(to, funded, caller = sender, level = 1, parent = "evm.data", rows = rows)
             if (rows.isNotEmpty()) sections += ReviewSection("Calls", rows)
             val summary = listOf(SummaryPart.Text("Runs ${multicall.callCount()} calls in one transaction."))
-            return shape.function to summary
+            return Triple(shape.function, summary, read)
         }
 
         /**
@@ -440,7 +460,8 @@ class EvmReviewBuilder(
          * `multicall`, which delegates. A `multicall` on a contract not known to delegate is refused when it sends value, because the split is
          * unknown. [caller] is the address that calls [to]. A Multicall3 call is made by Multicall3, so its contract sees
          * Multicall3 as its message sender. A `multicall` keeps its [caller] only on a contract known to delegate (Uniswap's SwapRouter02);
-         * on any other contract its calls are ordinary calls made by [to]. A call that fails any check refuses the whole request.
+         * on any other contract its calls are ordinary calls made by [to]. A call that fails any check refuses the whole request. It returns
+         * how each call was read, which names the signed values of the batch.
          */
         private fun checkCalls(
             to: String,
@@ -449,7 +470,7 @@ class EvmReviewBuilder(
             level: Int,
             parent: String,
             rows: MutableList<ReviewRow>,
-        ) {
+        ): CalldataRead.Batch {
             val batch = funded.checked
             val value = funded.value
             val shape = batch.shape
@@ -461,7 +482,7 @@ class EvmReviewBuilder(
             if (shape.hasTarget && !shape.hasValue && value.signum() > 0) {
                 warnings += Warning(Danger.DANGER, CODE_STRANDED_VALUE, strandedValueWarning(to), FieldPath("$parent.function"), ACK_STRANDED_VALUE)
             }
-            multicall.calls.forEachIndexed { index, inner ->
+            val reads = multicall.calls.mapIndexed { index, inner ->
                 // A Multicall3 call sends its own value, or none. A call of a multicall that delegates sees the value
                 // of its batch. Any other multicall sends none, or is refused above.
                 val sent = if (shape.hasTarget) inner.value ?: BigInteger.ZERO else value
@@ -485,7 +506,7 @@ class EvmReviewBuilder(
                         val nestedBatch = CheckedBatch.of(nested, inner.calldata) ?: throw Refusal(CANNOT_BE_READ)
                         val proxyRows = batchProxyRows(contract, inner.calldata, sent, FieldPath("$prefix.function"))
                         callRows(rows, prefix, index, level, nestedBatch.shape.function, target, flags + proxyRows, note = null)
-                        nested.deadline?.let { rows += ReviewRow(DEADLINE_LABEL, DisplayValue.Number(it), decode("$prefix.deadline"), level) }
+                        nested.deadline?.let { rows += ReviewRow(DEADLINE_LABEL, DisplayValue.Number(it), FieldPath("$prefix.deadline"), level) }
                         val nestedFunded = FundedBatch.of(nestedBatch, sent) ?: throw Refusal(VALUE_MISMATCH_REFUSAL)
                         checkCalls(contract, nestedFunded, callerOfCalls, level + 1, prefix, rows)
                     }
@@ -497,6 +518,7 @@ class EvmReviewBuilder(
                         part.warnings.forEach { warnings += it.toWarning(prefix) }
                         if (part.unregistered) warnings += registryWarning(TOKEN_UNREGISTERED, FieldPath("$prefix.function"))
                         movesToHyperCore(lone, contract, FieldPath("$prefix.function"))
+                        CalldataRead.Call(checked)
                     }
                     else -> when (val gap = whitelisted(contract, inner.calldata, sent, callerOfCalls)) {
                         is Gap.Approved -> {
@@ -512,6 +534,7 @@ class EvmReviewBuilder(
                             )
                             gap.steps.lines.forEach { rows += ReviewRow(it, null, null, level) }
                             warnings += approvedWarnings(gap, FieldPath("$prefix.function"), batched = !callerOfCalls.equals(sender, ignoreCase = true))
+                            gap.read
                         }
                         is Gap.Unknown -> {
                             callRows(
@@ -531,10 +554,12 @@ class EvmReviewBuilder(
                                 FieldPath("$prefix.selector"),
                                 ACK_UNKNOWN_CALL,
                             )
+                            gap.read
                         }
                     }
                 }
             }
+            return CalldataRead.Batch(batch, reads)
         }
 
         /**
@@ -548,7 +573,7 @@ class EvmReviewBuilder(
             val details = undecodedRows(contract, value, calldata, proxy)
             if (entry == null) {
                 if (unknownCalls == UnknownCallPolicy.REFUSE) throw Refusal(UNKNOWN_CALL_REFUSAL, details)
-                return Gap.Unknown(calldata.copyOfRange(0, minOf(SELECTOR_BYTES, calldata.size)).toHex())
+                return Gap.Unknown(calldata.copyOfRange(0, minOf(SELECTOR_BYTES, calldata.size)).toHex(), CalldataRead.Unread(calldata))
             }
             refuseProxy(entry, details)
             val arguments = when (val result = decodeCall(calldata, entry.params)) {
@@ -577,6 +602,7 @@ class EvmReviewBuilder(
                 params = params,
                 proxy = proxy,
                 steps = steps,
+                read = CalldataRead.Approved(checked),
             )
         }
 
@@ -819,7 +845,7 @@ class EvmReviewBuilder(
 
         /**
          * The rows of one call of a batch: its number and function, then its contract and details one level deeper. [details] name the
-         * fields they show under [prefix], so each one is decoded.
+         * fields they show under [prefix].
          */
         private fun callRows(
             rows: MutableList<ReviewRow>,
@@ -831,20 +857,20 @@ class EvmReviewBuilder(
             details: List<ParamRow>,
             note: String?,
         ) {
-            rows += ReviewRow("Call ${index + 1}", DisplayValue.Text(function), decode("$prefix.function"), level - 1)
-            target?.let { rows += ReviewRow("Contract", DisplayValue.Address(chain, it), decode("$prefix.target"), level) }
+            rows += ReviewRow("Call ${index + 1}", DisplayValue.Text(function), FieldPath("$prefix.function"), level - 1)
+            target?.let { rows += ReviewRow("Contract", DisplayValue.Address(chain, it), FieldPath("$prefix.target"), level) }
             rows += rowsOf(details, prefix, level)
             note?.let { rows += ReviewRow("Amount Note", DisplayValue.Text(it), null, level) }
         }
 
         /** The rows of [params], each shown under [prefix] at [depth]. A row with no field shows no decoded field. */
         private fun rowsOf(params: List<ParamRow>, prefix: String, depth: Int): List<ReviewRow> = params.map { param ->
-            ReviewRow(param.label, param.value, param.field?.let { decode("$prefix.$it") }, depth)
+            ReviewRow(param.label, param.value, param.field?.let { FieldPath("$prefix.$it") }, depth)
         }
 
         /** The native value of a transaction. A call that sends none shows no amount, and its coverage says why. */
         private fun valueRow(value: BigInteger, always: Boolean) {
-            val field = decode("evm.value")
+            val field = FieldPath("evm.value")
             if (!always && value.signum() == 0) {
                 excluded[field] = "a call that sends no native currency shows no amount"
                 return
@@ -854,16 +880,16 @@ class EvmReviewBuilder(
         }
 
         private fun targetRow(label: String, to: String) {
-            header += ReviewRow(label, DisplayValue.Address(chain, to), decode("evm.to"))
+            header += ReviewRow(label, DisplayValue.Address(chain, to), FieldPath("evm.to"))
         }
 
         private fun functionRow(signature: String) {
-            header += ReviewRow("Function", DisplayValue.Text(signature), decode("evm.data.function"))
+            header += ReviewRow("Function", DisplayValue.Text(signature), FieldPath("evm.data.function"))
         }
 
         private fun accessListSection(entries: List<AccessListEntry>): ReviewSection {
             val rows = ArrayList<ReviewRow>()
-            val field = decode("evm.accessList")
+            val field = FieldPath("evm.accessList")
             for (entry in entries) {
                 rows += ReviewRow("Address", DisplayValue.Address(chain, checksum(entry.address)), field)
                 for (key in entry.storageKeys) rows += ReviewRow("Storage Key", DisplayValue.Text(key, mono = true), field, depth = 1)
@@ -873,21 +899,21 @@ class EvmReviewBuilder(
 
         /** The fee rows of [tx], in the units of the network. On an unknown network the fee stays in base units. */
         private fun feeRows(tx: UnsignedTx): List<ReviewRow> = buildList {
-            add(ReviewRow("Gas Limit", DisplayValue.Number(tx.gasLimit), decode("evm.gasLimit")))
+            add(ReviewRow("Gas Limit", DisplayValue.Number(tx.gasLimit), FieldPath("evm.gasLimit")))
             when (tx.type) {
                 TxType.LEGACY_EIP155, TxType.EIP2930 -> {
                     val gasPrice = checkNotNull(tx.gasPrice)
-                    add(ReviewRow("Gas Price", DisplayValue.Text(gwei(gasPrice)), decode("evm.gasPrice")))
+                    add(ReviewRow("Gas Price", DisplayValue.Text(gwei(gasPrice)), FieldPath("evm.gasPrice")))
                     add(ReviewRow("Max Fee", DisplayValue.Text(nativeAmount(tx.gasLimit * gasPrice)), null))
                 }
                 TxType.EIP1559 -> {
                     val maxFee = checkNotNull(tx.maxFeePerGas)
-                    add(ReviewRow("Max Fee per Gas", DisplayValue.Text(gwei(maxFee)), decode("evm.maxFeePerGas")))
+                    add(ReviewRow("Max Fee per Gas", DisplayValue.Text(gwei(maxFee)), FieldPath("evm.maxFeePerGas")))
                     add(
                         ReviewRow(
                             "Max Priority Fee",
                             DisplayValue.Text(gwei(checkNotNull(tx.maxPriorityFeePerGas))),
-                            decode("evm.maxPriorityFeePerGas"),
+                            FieldPath("evm.maxPriorityFeePerGas"),
                         ),
                     )
                     add(ReviewRow("Max Fee", DisplayValue.Text(nativeAmount(tx.gasLimit * maxFee)), null))
@@ -937,12 +963,11 @@ class EvmReviewBuilder(
             }
         }
 
-        /** Marks [path] as a field the review shows, and returns it. */
-        private fun decode(path: String): FieldPath = FieldPath(path).also { decoded += it }
-
         /** Names the network, shows its coverage, and puts the request's rows first. A chain outside the registry is a registry warning. */
         private fun assemble(title: String, summary: List<SummaryPart>, heading: String): Review {
-            excluded[decode("evm.chainId")] = "the header names the network by its chain ID"
+            val chainField = FieldPath("evm.chainId")
+            decoded += chainField
+            excluded[chainField] = "the header names the network by its chain ID"
             if (network == null) warnings += registryWarning(NETWORK_UNREGISTERED, field = null)
             sections.add(0, ReviewSection(heading, header))
             return Review(
@@ -982,6 +1007,9 @@ private class CallPart(
 
 /** What the signed whitelist decides for an undecodable call: approved, with its facts, or unapproved, with its selector. */
 private sealed interface Gap {
+    /** How the review reads the call's calldata, which names the signed values its rows must show. */
+    val read: CalldataRead
+
     class Approved(
         val signature: String,
         val function: String,
@@ -989,9 +1017,10 @@ private sealed interface Gap {
         val params: List<ParamRow>,
         val proxy: ProxyBinding?,
         val steps: ShownSteps,
+        override val read: CalldataRead,
     ) : Gap
 
-    class Unknown(val selector: String) : Gap
+    class Unknown(val selector: String, override val read: CalldataRead) : Gap
 }
 
 /** The rows of a call Lensly cannot read: its selector, its calldata in full, and the hash of that calldata for comparison with Lumio. */
