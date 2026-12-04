@@ -5,7 +5,7 @@
 ### Scope
 
 - P1 A pairing can be read back correctly after it is created. — PART: Lensly writes the code and Lumio reads it; the round trip is tested. This changes the 2026-12-02 decision "P1 is proved for Lensly 1.4.0 and later": the read-back-before-show work (#2506, size L) is cut. [accepted 2026-12-05]
-- P2 A message from a different pairing is rejected. — PART: restated for Lensly as "Lensly reviews a request as Ready only with an acceptance that the island gave". The rule is proved and the token is compiled; the facts Kotlin hands the island (account number of a path, address bytes, the Algorand named key) are tested. This is existing behaviour, described as it is. Lumio's handling of signatures is not claimed. [accepted 2026-12-05]
+- P2 A message from a different pairing is rejected. — PART: restated for Lensly as "Lensly reviews a request as Ready only with an acceptance that the island gave". The rule is proved. The compiler refuses a Ready without the token; which answer of the island makes the token is tested; the facts Kotlin hands the island (account number of a path, address bytes, the Algorand named key) are tested. This is existing behaviour, described as it is. Lumio's handling of signatures is not claimed. [accepted 2026-12-05]
 - P3 A changed or forged message is rejected. — NOT: for transport, the released format has no MAC and no pairing ID. By the 2026-12-02 ruling the guarantee is #656 (shown is signed, and the approval binds the request). [accepted 2026-12-05]
 - P4 No message is accepted without the pairing it claims to belong to. — PART: on Lensly, as P2. Lumio's send plan is not claimed. [accepted 2026-12-05]
 
@@ -18,10 +18,11 @@
 - P2.1 A request is accepted exactly when the wallet, account and address facts all hold, and only defined reason bits are set. [PROVED: request_is_accepted_iff_every_fact_holds, request_sets_only_defined_bits]
 - P2.2 For Solana and Algorand requests the island decides the account and the address from the stored keys and the named key. [PROVED: key_request_is_the_request_rule_of_its_facts]
 - P2.3 For EVM and Bitcoin requests the island decides from the account number, count, derived and named address, and paths (Bitcoin: up to 2 stored accounts and 3 claims). [PROVED: address_request_is_the_request_rule_of_its_facts, path_request_is_the_request_rule_of_its_facts]
-- P2.4 Every `Prepared.Ready`, `AppPrepared.Ready` and `BitcoinReviewed` takes a `RequestAcceptance`, whose constructor is private and has no factory from Kotlin booleans. [TESTED: KeyRequestFactsDifferentialTest, EvmRequestFactsDifferentialTest, BitcoinRequestFactsDifferentialTest] [OPEN]
-- P2.5 Kotlin computes the path's account number, the address bytes and the Algorand named key. [TESTED: KeyRequestFactsDifferentialTest, EvmRequestFactsDifferentialTest] [accepted 2026-12-05]
+- P2.4 Every `Prepared.Ready`, `AppPrepared.Ready` and `BitcoinReviewed` takes a `RequestAcceptance`, whose constructor is private. [ARGUED] [OPEN]
+- P2.5 Kotlin computes the path's account number, the address bytes and the Algorand named key. [TESTED: KeyRequestFactsDifferentialTest, EvmRequestFactsDifferentialTest, theAccountPathIsExactlyPurposeCoinAndHardenedAccount, accountIndexOfReadsOnlyTheAlgorandPath] [accepted 2026-12-05]
 - P2.6 The `acceptKeyRequest`, `acceptAddressRequest` and `acceptPathRequest` exports pass their arrays unchanged. [PROVED: accept_key_request_export_passes_its_arguments_unchanged, accept_key_request_export_refuses_a_null_or_unreadable_array, accept_address_request_export_passes_its_arguments_unchanged, accept_address_request_export_refuses_an_unreadable_array, accept_path_request_export_passes_its_arguments_unchanged, accept_path_request_export_refuses_a_null_or_unreadable_array]
 - P2.7 The response rule accepts exactly when every fact holds (island code Lumio calls). [PROVED: response_is_accepted_iff_every_fact_holds, response_sets_only_defined_bits]
+- P2.8 A `RequestAcceptance` is made only when the island answers 0; `decideForKeys` and `decideForAddress` take the wallet match as a Kotlin Boolean (P4.1). [TESTED: KeyRequestFactsDifferentialTest, EvmRequestFactsDifferentialTest, BitcoinRequestFactsDifferentialTest] [OPEN]
 - P4.1 A request with no matching wallet is refused, for 200 seeds per chain. [TESTED: VaultSignPortsTest] [accepted 2026-12-05]
 
 ### Outside Facts
@@ -36,6 +37,10 @@ Notes explain. They are not claims, and nothing below is evidence.
 - Island signatures, in `islands/src/transport.rs`, each returning `ACCEPT` (0) or a set of reason bits: `accept_request(w, a, m)`, `accept_response(q, v, p)`, `accept_key_request(w, n, K, x)`, `accept_address_request(w, n, c, d, x)` and `accept_path_request(f, P, C)`. In `islands/src/pairing.rs`: `continues_run`, `run_fits`, `is_canonical_uuid` and `names_fit`.
 - Bounds: the key and address request harnesses take key lists, names and addresses of any length up to 2^31 − 1 bytes (Kani's unbounded slice; JNI passes a Java `byte[]`, which is no longer). The path request harness takes up to 2 stored accounts and 3 claims of any words, and every malformed length below those. `names_fit_is_the_record_size_rule` takes up to 4 names; `canonical_uuid_is_the_rule` takes ids of up to 40 bytes; `run_fits` is checked on first indexes up to `INDEX_MASK` and counts up to `MAX_RUN`.
 - P1.2 rests on Lensly's limits: names, the wallet name and the base of at most 96 bytes; at most 100 accounts of each chain; Solana and Algorand accounts named only by their Auto-Names; Bitcoin names kept in Lensly's Bitcoin record of at most 8192 bytes. `without_the_lensly_limit_the_names_would_not_fit` shows the last limit is needed.
+- P2.4 is read from the types: `Prepared.Ready`, `AppPrepared.Ready` and `BitcoinReviewed` take a non-null `RequestAcceptance`. The three
+  differential tests of P2.8 call the `decideFor*` factories and compare reason bits; none builds a Ready or touches the constructor.
+- P2.5: `KeyRequestFactsDifferentialTest` computes the account number once for both of its sides, so the Solana and Algorand account
+  numbers are tested by `SolanaRequestCheckTest` and `AlgorandRequestCheckTest`. The wallet match of P2.8 is P4.1's test.
 - P2.7: `accept_response` is island code that only Lumio calls; its proof is kept as it is.
 - The five Lensly call sites, each reached only through a `RequestAcceptance` factory: `SignPipeline.prepare`, single key and mnemonic (`decideForAddress`); `WalletStore.bitcoinReview` (`decideForPaths`); `VaultSignPorts.algorandPrepare` and `VaultSignPorts.solanaPrepare` (`decideForKeys`).
 - P4.1: `VaultSignPortsTest` generates an Ethereum, Solana, Algorand and Bitcoin request without its pairing for 200 seeds each, with a positive control.

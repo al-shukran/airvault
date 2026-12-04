@@ -28,7 +28,7 @@
 - P2.7 Equal address, spender, date and CoW order texts are equal values. [PROVED: fullAddress_injective, spenderName_injective, until_injective, untilClock_consistent, orderText_injective]
 - P2.8 Equal market symbols, Bulker action labels, choice texts and empty texts are equal values. [PROVED: marketSymbol_injective, table_symbols_distinct, actionLabel_injective, choice_injective, every_choice_names_each_value_with_its_own_text, empty_injective]
 - P2.9 A full address is shown in groups of 4 that keep every character of the address. [PROVED: group_lossless, groupsOf_groups]
-- P2.10 The step check sets `UNREAD` exactly when a decoded id is neither read nor exempt and the steps show a line. [PROVED: unread_is_set_exactly_when_a_decoded_value_is_unaccounted]
+- P2.10 The step check sets `UNREAD` exactly when a decoded id is neither read nor exempt and the steps are not warnings only (no line and at least one warning). [PROVED: unread_is_set_exactly_when_a_decoded_value_is_unaccounted]
 - P2.11 The step check sets `NOT_DESCRIBED`, `NO_LINES` and `UNKNOWN_ID` for their own causes only. [PROVED: the_other_reason_bits_are_set_for_their_own_causes]
 - P2.12 A Bulker action Lensly cannot read has its own check, named for it, and the review is not approved until that check is ticked. [PROVED: every_action_lensly_cannot_read_has_its_check, every_unread_action_is_named_for_its_check, no_approval_without_the_check_of_every_unread_action]
 - P2.13 Two commands, calls or actions with the same effect in Lensly's describers show lines that differ in words. [TESTED: eachOfTwoCommandsThatCanDoTheSameThingTellsItsLineApart, eachOfTwoCallsThatCanDoTheSameThingTellsItsLineApart, eachOfTwoActionsThatCanDoTheSameThingTellsItsLineApart] [accepted 2026-12-05]

@@ -20,9 +20,9 @@
 - P3.2 A step counts the items left frame by frame. [ARGUED] [accepted 2026-12-05]
 - P3.3 In strict mode a step records a map key only after it compared above the key before it. [ARGUED] [accepted 2026-12-05]
 - P4.1 A step refuses only for the condition its code names. [PROVED: step_refuses_only_for_the_named_condition, head_refusal_names_its_condition]
-- P4.2 Text is accepted only when it is well-formed UTF-8. [TESTED: CborCheckUtf8Test] [OPEN]
+- P4.2 Text is accepted only when it is well-formed UTF-8. [TESTED: CborCheckUtf8Test] [accepted 2026-12-05]
 - P4.3 `Cbor.decode` reads nothing when the check answers a code other than 0. [TESTED: CborTest, CanonicalRequestTest] [accepted 2026-12-05]
-- P4.4 The EVM, Solana and Algorand request parsers reach the strict check through one entry that has no key-order switch. [TESTED: CanonicalRequestTest] [OPEN]
+- P4.4 The EVM, Solana and Algorand request parsers reach the strict check through one entry that has no key-order switch. [TESTED: CanonicalRequestTest] [accepted 2026-12-05]
 - P4.6 The `cborCheck` export passes its array unchanged. [PROVED: cbor_check_export_passes_its_arguments_unchanged, cbor_check_export_refuses_a_null_or_unreadable_array, cbor_check_refuses_the_empty_input]
 
 ### Outside Facts

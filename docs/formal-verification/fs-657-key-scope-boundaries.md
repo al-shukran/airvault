@@ -20,7 +20,7 @@
 - P2.1 `allows` follows the rule for well-formed input, refuses a foreign curve, a differing fixed level, a bad path or list, and never panics, for a scope list of any length and paths of up to 16 steps. [PROVED: allows_equals_the_rule_for_a_scope_list_of_any_length, an_entry_is_read_by_the_rule]
 - P2.2 The `ScopedKeyAccess` encoder gives the island the app's scopes. [TESTED: ScopedKeyAccessEncodingTest, ScopedKeyAccessDifferentialTest] [accepted 2026-12-05]
 - P2.3 The `keyScopeAllows`, `registryManifestRule` and `registrySharedRule` exports pass their arrays unchanged. [PROVED: key_scope_export_passes_its_arguments_unchanged, key_scope_export_refuses_a_null_or_unreadable_array, registry_manifest_export_passes_its_arguments_unchanged, registry_manifest_export_refuses_a_null_or_unreadable_array, registry_shared_export_passes_its_arguments_unchanged, registry_shared_export_refuses_a_null_or_unreadable_array]
-- P3.1 `KeyAccess` has no member that returns a private key, the seed or the mnemonic. [COMPILED: KeyAccess]
+- P3.1 `KeyAccess` has no member that returns a private key, the seed or the mnemonic. [ARGUED] [OPEN]
 - P3.2 The key holders are off every chain module's compile classpath, and the build fails on any other edge. [COMPILED: WalletKeyAccess, SingleKeyAccess, StoredKeyAccess]
 - P3.3 No shipped chain file reaches a key holder by reflection or uses a signing primitive. [GUARDED: check-key-access-callers.sh, check-chains-dependencies.sh] [accepted 2026-12-05]
 - P4.1 A chain app signs only through the three `KeyAccess` signing calls, which `ScopedKeyAccess` checks before it delegates. [GUARDED: check-key-access-callers.sh] [accepted 2026-12-05]
@@ -42,5 +42,7 @@ Notes explain. They are not claims, and nothing below is evidence.
 - P1.5 argument: each loop body is one of the proved predicates and reads only the item at its own index, so the first refusal is the first broken rule in the order `ChainRegistry` checks. Composition harnesses ran past 20 minutes and are not in the tree. Tests: `ChainRegistryIslandDifferentialTest` (1000 seeded sets) and `ChainRegistryKeyScopePropertyTest` (2000 seeded sets).
 - P3.2: the edge check is in the root `build.gradle.kts`; it runs after every project is configured and fails the build on any edge from a chain module outside `chains/`, `core/` and `abi/`.
 - P3.3 and P4.1: reflection from a computed name, and a raw key read through an accessor other than `withPrivateKey` outside `chains/`, are not matched by the text rules; an allowlisted file in `key-access-callers.txt` is exempt as a whole.
+- P3.1: a `KeyAccess` member with a default body that returns key material compiles, and every implementer inherits it; the raw-key rule of
+  `check-key-access-callers.sh` matches only the name `withPrivateKey`. The line is read from the interface.
 - Bite checks: letting `covers` (`islands/src/scope.rs`) accept a path one level short makes `an_entry_is_read_by_the_rule` fail. Earlier bites are recorded in the merged PRs of #657.
 - Earlier prose (Purpose, State, Postconditions, Traceability, Trusted Base, Status) is deleted; git history keeps it.
