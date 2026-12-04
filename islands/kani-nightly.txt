@@ -2,12 +2,6 @@
 # rest, except the heavy ones in kani-heavy.txt. `scripts/ci/run-step.sh kani` leaves these out, and `kani-nightly` (nightly.yml) runs only these, one at a time.
 # One harness per
 # line, by the name `cargo kani list` prints in its Harness column. Blank lines and lines that start with # are ignored.
-coverage::proofs::count_equals_spec_for_every_bounded_input
-coverage::proofs::zero_exactly_when_every_decoded_id_is_shown_or_excluded
-coverage::proofs::adding_a_shown_id_never_raises_the_count
-coverage::proofs::adding_an_excluded_id_never_raises_the_count
-coverage::proofs::a_decoded_id_nothing_covers_makes_the_count_positive
-coverage::proofs::never_panics_and_counts_at_most_the_decoded_ids
 # FS-657: the key-scope proofs slower than about 60 s. The other two scope proofs stay in the PR gate.
 scope::proofs::allows_equals_the_rule_for_every_well_formed_input
 scope::proofs::a_curve_no_prefix_declares_is_refused

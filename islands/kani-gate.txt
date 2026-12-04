@@ -29,12 +29,11 @@ nightly cbor::proofs::step_reads_one_shortest_head
 heavy cbor::proofs::step_records_only_increasing_map_keys
 nightly cbor::proofs::step_refuses_only_for_the_named_condition
 heavy cbor::proofs::step_walk_matches_the_reference_check_on_up_to_three_bytes
-nightly coverage::proofs::a_decoded_id_nothing_covers_makes_the_count_positive
-nightly coverage::proofs::adding_a_shown_id_never_raises_the_count
-nightly coverage::proofs::adding_an_excluded_id_never_raises_the_count
-nightly coverage::proofs::count_equals_spec_for_every_bounded_input
-nightly coverage::proofs::never_panics_and_counts_at_most_the_decoded_ids
-nightly coverage::proofs::zero_exactly_when_every_decoded_id_is_shown_or_excluded
+gate coverage::proofs::a_decoded_id_in_neither_list_makes_the_count_positive
+gate coverage::proofs::an_id_counts_exactly_when_it_is_first_and_in_neither_list
+gate coverage::proofs::the_count_is_the_number_of_ids_that_count
+gate coverage::proofs::the_count_is_zero_when_every_decoded_id_is_in_a_list
+gate coverage::proofs::the_search_ends_at_the_first_entry_that_is_the_id
 gate delay::proofs::a_backward_wall_step_never_shortens_the_wait
 gate delay::proofs::a_count_below_the_saved_one_gives_the_full_cap
 gate delay::proofs::a_detected_reboot_sets_the_reboot_latch
