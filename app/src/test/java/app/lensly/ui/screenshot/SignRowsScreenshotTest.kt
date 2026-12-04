@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.airvault.core.model.Review
+import app.airvault.core.model.checkLabels
 import app.lensly.ui.sign.HOLD_TO_SIGN_TAG
 import app.lensly.ui.theme.LumenTheme
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -146,7 +147,7 @@ class SignRowsScreenshotTest {
 
 /**
  * Where a frame's list is scrolled: the top, the banner with its end [BANNER_GAP_DP] above the list's bottom edge, or the list's true end,
- * where Hold to Sign is enabled.
+ * where every check is ticked and Hold to Sign is enabled.
  */
 private enum class Position { TOP, BANNER, END }
 
@@ -188,7 +189,8 @@ private fun ComposeContentTestRule.snapshotRows(name: String, review: Review, po
                         .requiredSize(width = width, height = height)
                         .background(MaterialTheme.colorScheme.background),
                 ) {
-                    RowsReviewScreen(review = review)
+                    // Hold to Sign is off until the listed-contract check is ticked, and the end frames show it on.
+                    RowsReviewScreen(review = review, ticked = if (position == Position.END) review.checkLabels().toSet() else emptySet())
                 }
             }
         }
@@ -230,8 +232,8 @@ private fun ComposeContentTestRule.scrollListBy(dy: Float) {
 }
 
 /**
- * Scrolls the list to its true end: the scroll position reaches its maximum, so the last step and the end of the list show. Hold to Sign is
- * then enabled, with no tick hint, as the approved end frames show it.
+ * Scrolls the list to its true end: the scroll position reaches its maximum, so the last step and the end of the list show. With every check
+ * ticked, Hold to Sign is then enabled, with no tick hint, as the approved end frames show it.
  */
 private fun ComposeContentTestRule.scrollListToEnd() {
     scrollListBy(SCROLL_TO_END_PX)
