@@ -110,6 +110,18 @@
 - fs-659-canonical-encodings.md P3.2 2026-12-05 A step counts the items left frame by frame.
 - fs-659-canonical-encodings.md P3.3 2026-12-05 In strict mode a step records a map key only after it compared above the key before it.
 
+## Question 5: lines whose session-2 task missed its box, accepted in advance (answer A), 2026-12-05
+
+- fs-656-shown-equals-signed.md P1.4 2026-12-05 The Bitcoin, Algorand and Solana decoded sets are the signed list's paths by an exhaustive `when`, plus Algorand's origin and Solana's signer, origin, cluster and instructions.
+- fs-656-shown-equals-signed.md P1.5 2026-12-05 The EVM transaction decoded set is computed from the signed list by an exhaustive `when`.
+- fs-656-shown-equals-signed.md P1.6 2026-12-05 The EVM message decoded set is computed from the signed field by an exhaustive `when`, and the typed-data set by the fold that hashes it.
+
+## Round 2 scope rulings (owner, question tool), 2026-12-05
+
+- fs-661-pairing-and-transport.md P2 2026-12-05 A message from a different pairing is rejected. Text: the rule is proved; the compiler refuses a Ready without the token; which answer of the island makes the token is tested.
+- fs-659-canonical-encodings.md P4.2 2026-12-05 Text is accepted only when it is well-formed UTF-8. (TESTED)
+- fs-659-canonical-encodings.md P4.4 2026-12-05 The EVM, Solana and Algorand request parsers reach the strict check through one entry that has no key-order switch. (TESTED)
+
 ## FS-660 P3 scope line, PART to NOT, the owner's yes, 2026-12-05
 
 - fs-660-registry-step-coverage.md P3 2026-12-05 No amount is counted twice.

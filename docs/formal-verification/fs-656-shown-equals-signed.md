@@ -6,21 +6,22 @@
 - P2 Every row shows the correct value for its field, not just the correct field name. — PART: restated as "a row's text is the value Lensly put in the signed list, or reads back to it". Integer and date texts made by the JDK, base58 and address texts made by a library, and Lensly's encoders against any outside standard (RLP, EIP-712, msgpack, the Solana message, base32) are not claimed. [accepted 2026-12-05]
 - P3 A request cannot be signed unless that same request was reviewed and approved. — PART: the sign-time digest check is proved for digests of up to 32 bytes; that the digest is the SHA-256 of a contract naming the wallet, the account and the whole request, and that the approval is made from the reviewed request, are tested. [accepted 2026-12-05]
 ### Our Code
-- P1.1 A review with a decoded field that is neither shown nor excluded is blocked, for lists of any length. [PROVED: a_decoded_id_in_neither_list_makes_the_count_positive, the_count_is_zero_when_every_decoded_id_is_in_a_list, the_count_is_the_number_of_ids_that_count, an_id_counts_exactly_when_it_is_first_and_in_neither_list, the_search_ends_at_the_first_entry_that_is_the_id]
-- P1.2 The same field always takes the same number and different fields take different numbers. [PROVED: same_field_same_number, different_fields_different_numbers, numbers_covered_iff_fields_covered]
+- P1.1 The coverage count is positive exactly when a decoded field number is in neither the shown nor the excluded list, for lists of any length. [PROVED: a_decoded_id_in_neither_list_makes_the_count_positive, the_count_is_zero_when_every_decoded_id_is_in_a_list, the_count_is_the_number_of_ids_that_count, an_id_counts_exactly_when_it_is_first_and_in_neither_list, the_search_ends_at_the_first_entry_that_is_the_id]
+- P1.2 In the Lean copy C11, the same field always takes the same number and different fields take different numbers. [PROVED: same_field_same_number, different_fields_different_numbers, numbers_covered_iff_fields_covered]
 - P1.3 The coverage export passes its three arrays unchanged and blocks a null array. [PROVED: coverage_export_passes_the_three_arrays_unchanged, coverage_export_blocks_a_null_array]
-- P1.4 The Bitcoin, Algorand and Solana decoded sets are computed from the signed list by an exhaustive `when`. [TESTED: DecodedSetSnapshotTest, SolanaReviewSnapshotTest] [OPEN]
-- P1.5 The EVM transaction decoded set is computed from the signed list by an exhaustive `when`. [TESTED: EvmDecodedPathsTest] [OPEN]
-- P1.6 The EVM message decoded set is computed from the signed field by an exhaustive `when`, and the typed-data set by the fold that hashes it. [TESTED: EvmDecodedPathsTest] [OPEN]
+- P1.4 The Bitcoin, Algorand and Solana decoded sets are the signed list's paths by an exhaustive `when`, plus Algorand's origin and Solana's signer, origin, cluster and instructions. [TESTED: DecodedSetSnapshotTest, SolanaReviewSnapshotTest] [accepted 2026-12-05]
+- P1.5 The EVM transaction decoded set is computed from the signed list by an exhaustive `when`. [TESTED: EvmDecodedPathsTest] [accepted 2026-12-05]
+- P1.6 The EVM message decoded set is computed from the signed field by an exhaustive `when`, and the typed-data set by the fold that hashes it. [TESTED: EvmDecodedPathsTest] [accepted 2026-12-05]
 - P1.7 The Bitcoin exclusions (version, previous output, sighash, spent script) are made only for the stated reasons. [TESTED: BitcoinReviewTest, DecodedSetSnapshotTest] [accepted 2026-12-05]
-- P2.1 The bytes a key signs are built from one sealed list per chain and nothing else. [COMPILED: BtcSigned, AlgoSigned, EvmSigned, SolanaSigned, OffchainSigned, EvmMessageField]
+- P1.8 A review whose coverage count is positive carries the coverage BLOCK, and Approve refuses it even with its check ticked. [TESTED: aCoverageBlockRefusesApproveEvenWithItsCheckTicked] [OPEN]
+- P2.1 The bytes a key signs are built from one sealed list per chain; Bitcoin P2SH and nested P2WPKH inputs also hash the PSBT's redeem script, checked against the signed spent script. [ARGUED] [OPEN]
 - P2.2 The rows of the signed values are built from the same list. [COMPILED: BtcSignedField, AlgoSignedField, SolanaSignedField, EvmTxField]
-- P2.3 Amount texts read back to the amount, and equal texts mean equal amounts. [PROVED: read_decimalText, amountText_injective, read_trimmedText, read_amountsFormat, amountsFormat_injective, read_groupedAmount, groupedAmount_injective, read_suffixedDecimal, read_suffixedTrimmed]
-- P2.4 Hex texts read back to the bytes. [PROVED: read_hexText, hexText_injective, read_hex32Upper, hex32Upper_injective]
-- P2.5 Quoted, labelled, note, message and script texts read back to their bytes. [PROVED: read_quoted, read_hex_branch, quotedOrHex_injective, forms_disjoint, read_labelledRow, labelledRow_injective, read_noteRow, noteRow_injective, read_messageRow, messageRow_injective, read_scriptText, scriptText_injective]
-- P2.6 A lock time or date text has the stated form and bound and falls back to the number outside it; which calendar date the text names is not claimed. [PROVED: threshold_block, threshold_date, readback_below_threshold, date_branch, fallback_branch, date_shape, readback_fallback]
-- P2.7 The fixed tables (transaction types, call names, selectors, formats, authority types, booleans) hold no two equal texts. [PROVED: txTypes_nodup, names_nodup, signatures_nodup, formats_nodup, authorityTypeText_injective, boolText_injective]
-- P2.8 ABI word texts and Solana row texts read back to their values. [PROVED: read_signedOf, signedOf_injective, read_bytesText, read_address, read_lookupText, lookupText_injective, read_rawData]
+- P2.3 In the Lean copy C1, amount texts read back to the amount, and equal texts mean equal amounts. [PROVED: read_decimalText, amountText_injective, read_trimmedText, read_amountsFormat, amountsFormat_injective, read_groupedAmount, groupedAmount_injective, read_suffixedDecimal, read_suffixedTrimmed]
+- P2.4 In the Lean copy C2, hex texts read back to the bytes. [PROVED: read_hexText, hexText_injective, read_hex32Upper, hex32Upper_injective]
+- P2.5 In the Lean copies C3 to C5, quoted, labelled, note, message and script texts read back to their bytes, given O5 and that `singlePushData` answers only an OP_RETURN, its push prefix and the data. [ARGUED] [OPEN]
+- P2.6 In the Lean copies C6 and C7, a lock time or date text has the stated form and bound and falls back to the number outside it; which calendar date the text names is not claimed. [PROVED: threshold_block, threshold_date, readback_below_threshold, date_branch, fallback_branch, date_shape, readback_fallback]
+- P2.7 In the Lean copy C8, the fixed tables (transaction types, call names, selectors, formats, authority types, booleans) hold no two equal texts. [PROVED: txTypes_nodup, names_nodup, signatures_nodup, formats_nodup, authorityTypeText_injective, boolText_injective]
+- P2.8 In the Lean copies C9 and C10, ABI word texts and Solana row texts read back to their values. [PROVED: read_signedOf, signedOf_injective, read_bytesText, read_address, read_lookupText, lookupText_injective, read_rawData]
 - P2.9 The Solana off-chain signer rule holds for lists of at most three signers, and malformed input of at most three keys and one byte is refused. [PROVED: a_well_formed_list_follows_the_first_signer_rule, malformed_input_is_refused]
 - P3.1 The sign-time check approves exactly when the two digests are equal byte for byte, for digests of up to 32 bytes. [PROVED: approved_exactly_when_the_digests_are_equal, a_single_differing_byte_is_refused, digests_of_different_lengths_are_refused, never_panics_and_returns_a_defined_verdict]
 - P3.2 The `approvalVerdict` and `solanaOffchainSigners` exports pass their arrays unchanged. [PROVED: approval_export_passes_its_arguments_unchanged, approval_export_refuses_a_null_or_unreadable_array, solana_offchain_signers_export_passes_its_arguments_unchanged, solana_offchain_signers_export_refuses_a_null_or_unreadable_array]
@@ -45,6 +46,7 @@
 - O2 (P3) JDK `MessageDigest` SHA-256: Lensly calls it and takes its answer. [ASSUMED] [accepted 2026-12-05]
 - O3 (P1, P2) bitcoin-kmp, the hashing and address calls Lensly's code makes: Lensly calls them and takes their answer. [ASSUMED] [accepted 2026-12-05]
 - O4 (P1, P2) web3j 6.1.0 `FunctionEncoder`, `Hash.sha3` and `Keys.toChecksumAddress`: Lensly calls them and takes their answer. [ASSUMED] [accepted 2026-12-05]
+- O5 (P2) The JDK UTF-8 codec (`StandardCharsets.UTF_8` decoding with `REPORT`, and `toByteArray(UTF_8)`): a text it decodes encodes back to the same bytes, and an encoded text decodes back to the text. [ASSUMED] [OPEN]
 
 ## Notes
 Notes explain. They are not claims, and nothing below is evidence.
@@ -53,6 +55,16 @@ The islands this document rests on:
 - `coverage::uncovered(decoded: &[u32], shown: &[u32], excluded: &[u32]) -> u32` (islands/src/coverage.rs), called by `Review.uncoveredCount` through `Islands.coverageUncovered`.
 - `approval::verdict(approved: &[u8], requested: &[u8]) -> u32` (islands/src/approval.rs), called by `Approval.approves` through `Islands.approvalVerdict`.
 - `solana_offchain::offchain_signers(account: &[u8], signers: &[u8]) -> u32` (islands/src/solana_offchain.rs), called through `Islands.solanaOffchainSigners`.
+
+Lines P1.2 and P2.3 to P2.8 are proofs about the Lean copies; that each copy agrees with the shipped code is its copy line (C1 to C11).
+
+P1.1 proves the island's count; the BLOCK warning (`Review.checked`) and the refusal of Approve (`ReviewScreen`) are Kotlin, which P1.8 tests.
+
+P1.4 to P1.6 are accepted under Question 5 of 2026-12-05: their session-2 task did not reach COMPILED, so they keep TESTED.
+
+P2.1: the lists are `BtcSigned`, `AlgoSigned`, `EvmSigned`, `SolanaSigned`, `OffchainSigned` and `EvmMessageField`. The compiler does not stop a signer from reading the PSBT, which is in scope in every Bitcoin sign function (`BtcSigner.signNonWitness`, `signWitness`).
+
+P2.5's theorems are `read_quoted`, `read_hex_branch`, `quotedOrHex_injective`, `forms_disjoint`, `read_labelledRow`, `labelledRow_injective`, `read_noteRow`, `noteRow_injective`, `read_messageRow`, `messageRow_injective`, `read_scriptText` and `scriptText_injective`. They take the UTF-8 round trip (`hround` in LabelledText.lean, `hdec` in QuotedText.lean, outside fact O5) and the push rule `hsp` (ScriptText.lean) as hypotheses. `hsp` is Lensly's own `singlePushData`, tied to the theorem only by a text pin, so the line is ARGUED.
 
 Out of scope:
 - That a chain, a standard or an SDK reads Lensly's signed bytes as Lensly's list names them; that Lensly's encoders (RLP, EIP-712, msgpack, the Solana message, base32, base58, addresses) match an outside standard. No claim line is written for #2521, #2522, #2523 and #2524.
