@@ -13,7 +13,7 @@
 #
 # ci.yml: the required check pr-ok never ends as skipped. GitHub counts a skipped required check as passing and matches checks by name and
 # commit, so the job has no job-level if, and the pull_request types have no closed (a closed or merged pull request would write a skipped
-# pr-ok onto its head commit, which then counts as verified for any pull request or push that carries it) (#1604).
+# pr-ok onto its head commit, which then counts as verified for any pull request or push that carries it) (#1604). The pr-ok job must also keep its Kani scope step and its Kani step (#2596).
 #
 # scripts/ci/sign-release.sh, the one script a sign job runs with the keystore and its password, must hash to SIGN_SCRIPT_SHA256 (#1581).
 # Changing the script means changing that constant in the same pull request: run `shasum -a 256 scripts/ci/sign-release.sh`
@@ -341,6 +341,11 @@ def check_ci(doc):
     types = (doc.get("on") or {}).get("pull_request", {}).get("types") or []
     if "closed" in types:
         errors.append("ci.yml has the pull_request type closed: closing a pull request would write a skipped, therefore passing, pr-ok onto its head commit")
+    steps = [s for s in job.get("steps") or [] if isinstance(s, dict)]
+    if not any(s.get("id") == "kani-scope" and "scripts/ci/islands-needed.sh" in str(s.get("run", "")) for s in steps):
+        errors.append("ci.yml pr-ok has no kani-scope step that runs scripts/ci/islands-needed.sh, so nothing decides whether Kani runs")
+    if not any(s.get("run") == "scripts/ci/run-step.sh kani" for s in steps):
+        errors.append("ci.yml pr-ok has no step that runs scripts/ci/run-step.sh kani, so the Kani proofs never run")
 
 
 directory = Path(sys.argv[1])
