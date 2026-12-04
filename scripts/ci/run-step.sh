@@ -102,6 +102,7 @@ run_static() {
     scripts/ci/check-unlock-stretch.sh
     scripts/ci/check-key-access-callers.sh
     scripts/ci/check-chains-dependencies.sh
+    scripts/ci/check-fs-claims.sh
     # The vendored brotli tree matches the checksums recorded for upstream v1.2.1 (app/src/main/cpp/brotli/UPSTREAM.sha256).
     (cd app/src/main/cpp/brotli && shasum -a 256 -c --quiet UPSTREAM.sha256)
     scripts/ci/check-workflow-guards.sh
