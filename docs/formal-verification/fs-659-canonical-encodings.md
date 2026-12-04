@@ -11,7 +11,7 @@
 
 ### Our Code
 
-- P1.1 An accepted head is the shortest encoding of its value and its only accepted encoding; a non-shortest, indefinite or reserved head is refused. [PROVED: head_never_panics, accepted_head_is_its_shortest_encoding, each_admitted_value_has_one_encoding, non_shortest_head_is_refused, indefinite_and_reserved_heads_are_refused, head_step_is_its_shortest_encoding, head_step_advances_by_its_encoded_length, head_step_stays_in_its_buffer, head_step_refuses_with_a_listed_code, head_refusal_names_its_condition]
+- P1.1 An accepted head is the shortest encoding of its value and its only accepted encoding; the island refuses a non-shortest, indefinite or reserved head. [PROVED: head_never_panics, accepted_head_is_its_shortest_encoding, each_admitted_value_has_one_encoding, non_shortest_head_is_refused, indefinite_and_reserved_heads_are_refused, head_step_is_its_shortest_encoding, head_step_advances_by_its_encoded_length, head_step_stays_in_its_buffer, head_step_refuses_with_a_listed_code, head_refusal_names_its_condition]
 - P1.2 From any state that meets the invariant, one step never panics, keeps the invariant and moves the cursor forward, for inputs up to 2^31 − 1 bytes. [PROVED: start_state_meets_the_invariant, step_keeps_the_invariant_and_advances]
 - P1.3 The whole walk is the loop of that step, so the step facts give: it returns, it accepts exactly one item that fills the input, and it writes back to the same bytes. [ARGUED] [accepted 2026-12-05]
 - P2.1 A step that goes on or accepts read one shortest head and moved the cursor by its length and content. [PROVED: step_reads_one_shortest_head]

@@ -8,7 +8,7 @@
 ### Our Code
 - P1.1 The coverage count is positive exactly when a decoded field number is in neither the shown nor the excluded list, for lists of any length. [PROVED: a_decoded_id_in_neither_list_makes_the_count_positive, the_count_is_zero_when_every_decoded_id_is_in_a_list, the_count_is_the_number_of_ids_that_count, an_id_counts_exactly_when_it_is_first_and_in_neither_list, the_search_ends_at_the_first_entry_that_is_the_id]
 - P1.2 In the Lean copy C11, the same field always takes the same number and different fields take different numbers. [PROVED: same_field_same_number, different_fields_different_numbers, numbers_covered_iff_fields_covered]
-- P1.3 The coverage export passes its three arrays unchanged and blocks a null array. [PROVED: coverage_export_passes_the_three_arrays_unchanged, coverage_export_blocks_a_null_array]
+- P1.3 The coverage export passes its three arrays unchanged and answers the largest count for a null array. [PROVED: coverage_export_passes_the_three_arrays_unchanged, coverage_export_blocks_a_null_array]
 - P1.4 The Bitcoin, Algorand and Solana decoded sets are the signed list's paths by an exhaustive `when`, plus Algorand's origin and Solana's signer, origin, cluster and instructions. [TESTED: DecodedSetSnapshotTest, SolanaReviewSnapshotTest] [accepted 2026-12-05]
 - P1.5 The EVM transaction decoded set is computed from the signed list by an exhaustive `when`. [TESTED: EvmDecodedPathsTest] [accepted 2026-12-05]
 - P1.6 The EVM message decoded set is computed from the signed field by an exhaustive `when`, and the typed-data set by the fold that hashes it. [TESTED: EvmDecodedPathsTest] [accepted 2026-12-05]
@@ -22,8 +22,8 @@
 - P2.6 In the Lean copies C6 and C7, a lock time or date text has the stated form and bound and falls back to the number outside it; which calendar date the text names is not claimed. [PROVED: threshold_block, threshold_date, readback_below_threshold, date_branch, fallback_branch, date_shape, readback_fallback]
 - P2.7 In the Lean copy C8, the fixed tables (transaction types, call names, selectors, formats, authority types, booleans) hold no two equal texts. [PROVED: txTypes_nodup, names_nodup, signatures_nodup, formats_nodup, authorityTypeText_injective, boolText_injective]
 - P2.8 In the Lean copies C9 and C10, ABI word texts and Solana row texts read back to their values. [PROVED: read_signedOf, signedOf_injective, read_bytesText, read_address, read_lookupText, lookupText_injective, read_rawData]
-- P2.9 The Solana off-chain signer rule holds for lists of at most three signers, and malformed input of at most three keys and one byte is refused. [PROVED: a_well_formed_list_follows_the_first_signer_rule, malformed_input_is_refused]
-- P3.1 The sign-time check approves exactly when the two digests are equal byte for byte, for digests of up to 32 bytes. [PROVED: approved_exactly_when_the_digests_are_equal, a_single_differing_byte_is_refused, digests_of_different_lengths_are_refused, never_panics_and_returns_a_defined_verdict]
+- P2.9 The island's Solana off-chain signer rule holds for lists of at most three signers and refuses malformed input of at most three keys and one byte. [PROVED: a_well_formed_list_follows_the_first_signer_rule, malformed_input_is_refused]
+- P3.1 The island's digest check answers approved exactly when the two digests are equal byte for byte, for digests of up to 32 bytes. [PROVED: approved_exactly_when_the_digests_are_equal, a_single_differing_byte_is_refused, digests_of_different_lengths_are_refused, never_panics_and_returns_a_defined_verdict]
 - P3.2 The `approvalVerdict` and `solanaOffchainSigners` exports pass their arrays unchanged. [PROVED: approval_export_passes_its_arguments_unchanged, approval_export_refuses_a_null_or_unreadable_array, solana_offchain_signers_export_passes_its_arguments_unchanged, solana_offchain_signers_export_refuses_a_null_or_unreadable_array]
 - P3.3 The approved digest is the SHA-256 of a contract that names the wallet, the account and the whole request. [TESTED: anApprovalSignsOnlyTheRequestBytesItWasGivenFor, anApprovalForOneWalletRefusesTheSameRequestOfAnotherWallet, anApprovalForOneAccountRefusesTheSameRequestOfAnotherAccount, theApprovedDigestIsTheSha256OfTheDomainSeparatedContract, everyFieldOfTheHeaderAndTheBodyChangesTheEncoding, aByteMovedFromTheBodyIntoTheRequestIdChangesTheEncoding] [accepted 2026-12-05]
 - P3.4 The approval is made from the reviewed request and `appSign` checks it before any key is opened. [ARGUED] [accepted 2026-12-05]
@@ -58,7 +58,7 @@ The islands this document rests on:
 
 Lines P1.2 and P2.3 to P2.8 are proofs about the Lean copies; that each copy agrees with the shipped code is its copy line (C1 to C11).
 
-P1.1 proves the island's count; the BLOCK warning (`Review.checked`) and the refusal of Approve (`ReviewScreen`) are Kotlin, which P1.8 tests.
+P1.1 and P1.3 prove the island's count; the BLOCK warning (`Review.checked`) and the refusal of Approve (`ReviewScreen`) are Kotlin, which P1.8 tests.
 
 P1.4 to P1.6 are accepted under Question 5 of 2026-12-05: their session-2 task did not reach COMPILED, so they keep TESTED.
 
