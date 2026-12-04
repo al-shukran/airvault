@@ -43,7 +43,7 @@ fn cap(value: u128) -> u64 {
 #[cfg(kani)]
 mod proofs {
     use super::*;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
     /// `u64::MAX` as a u128, the cap of every fee.
     const CAP: u128 = u64::MAX as u128;
@@ -105,32 +105,54 @@ mod proofs {
         }
     }
 
-    /// The fee the stand-in for `base_fee` last returned, and the one for `priority_fee`: `max_fee_is_the_capped_sum` reads them back.
+    /// The inputs of the `max_fee` call that `max_fee_is_the_capped_sum` makes. The stand-ins check that `max_fee` calls them with these
+    /// arguments, so the harness sees which arguments `max_fee` passes to each part.
+    static SIGNATURES: AtomicU64 = AtomicU64::new(0);
+    static LAMPORTS_PER_SIGNATURE: AtomicU64 = AtomicU64::new(0);
+    static UNITS: AtomicU64 = AtomicU64::new(0);
+    static MICRO_LAMPORTS_PER_UNIT: AtomicU64 = AtomicU64::new(0);
+    /// How many times `max_fee` called each stand-in, and the fee each one last returned: `max_fee_is_the_capped_sum` reads them back.
+    static BASE_CALLS: AtomicUsize = AtomicUsize::new(0);
+    static PRIORITY_CALLS: AtomicUsize = AtomicUsize::new(0);
     static BASE_RETURNED: AtomicU64 = AtomicU64::new(0);
     static PRIORITY_RETURNED: AtomicU64 = AtomicU64::new(0);
 
-    /// `base_fee` answers any value and records it. `base_fee_is_the_capped_product` proves the real function.
-    fn base_fee_any(_signatures: u64, _lamports_per_signature: u64) -> u64 {
+    /// `base_fee` checks its arguments against the harness, answers any value and records it. `base_fee_is_the_capped_product` proves
+    /// the real function.
+    fn base_fee_any(signatures: u64, lamports_per_signature: u64) -> u64 {
+        assert_eq!(signatures, SIGNATURES.load(Ordering::SeqCst));
+        assert_eq!(lamports_per_signature, LAMPORTS_PER_SIGNATURE.load(Ordering::SeqCst));
+        BASE_CALLS.fetch_add(1, Ordering::SeqCst);
         let fee: u64 = kani::any();
         BASE_RETURNED.store(fee, Ordering::SeqCst);
         fee
     }
 
-    /// `priority_fee` answers any value and records it. `priority_fee_is_the_capped_exact_ceiling` proves the real function.
-    fn priority_fee_any(_units: u64, _micro_lamports_per_unit: u64) -> u64 {
+    /// `priority_fee` checks its arguments against the harness, answers any value and records it.
+    /// `priority_fee_is_the_capped_exact_ceiling` proves the real function.
+    fn priority_fee_any(units: u64, micro_lamports_per_unit: u64) -> u64 {
+        assert_eq!(units, UNITS.load(Ordering::SeqCst));
+        assert_eq!(micro_lamports_per_unit, MICRO_LAMPORTS_PER_UNIT.load(Ordering::SeqCst));
+        PRIORITY_CALLS.fetch_add(1, Ordering::SeqCst);
         let fee: u64 = kani::any();
         PRIORITY_RETURNED.store(fee, Ordering::SeqCst);
         fee
     }
 
-    /// SOL-POST-4: the max fee is the capped sum of its two parts, `min(base + priority, u64::MAX)`. The parts are stood in for by the
-    /// recording stand-ins above, so no multiplication is in this proof: it is the sum and the cap that `max_fee` itself adds.
+    /// SOL-POST-4 and P1.5: the max fee is the capped sum of its two parts, `min(base + priority, u64::MAX)`, and `max_fee` calls each
+    /// part once, with its own arguments. The parts are stood in for by the stand-ins above, so no multiplication is in this proof.
     #[kani::proof]
     #[kani::stub(base_fee, base_fee_any)]
     #[kani::stub(priority_fee, priority_fee_any)]
     fn max_fee_is_the_capped_sum() {
         let (signatures, lamports, units, micro_price): (u64, u64, u64, u64) = inputs();
+        SIGNATURES.store(signatures, Ordering::SeqCst);
+        LAMPORTS_PER_SIGNATURE.store(lamports, Ordering::SeqCst);
+        UNITS.store(units, Ordering::SeqCst);
+        MICRO_LAMPORTS_PER_UNIT.store(micro_price, Ordering::SeqCst);
         let shown = u128::from(max_fee(signatures, lamports, units, micro_price));
+        assert_eq!(BASE_CALLS.load(Ordering::SeqCst), 1);
+        assert_eq!(PRIORITY_CALLS.load(Ordering::SeqCst), 1);
         let base = u128::from(BASE_RETURNED.load(Ordering::SeqCst));
         let priority = u128::from(PRIORITY_RETURNED.load(Ordering::SeqCst));
         assert_eq!(shown, (base + priority).min(CAP));

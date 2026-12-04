@@ -15,7 +15,7 @@
 - P1.2 The Solana base and priority fees are the capped exact values, given `lamports_rounded_up` meets its spec; `max_fee` caps the sum of the two fee answers; none panics or overflows. [PROVED: base_fee_is_the_capped_product, priority_fee_is_the_capped_exact_ceiling, capped_parts_add_to_the_capped_sum, fees_never_panic_or_overflow, max_fee_is_the_capped_sum]
 - P1.3 The Bitcoin signer's input, output and fee sums stay within the money range. [TESTED: BtcSignerRefusalTest] [accepted 2026-12-05]
 - P1.4 The EVM Max Fee is a `BigInteger` product of the gas limit and the fee per gas. [TESTED: SignPipelineTest] [accepted 2026-12-05]
-- P1.5 `max_fee` passes its own arguments to `base_fee` and `priority_fee`. [ARGUED] [OPEN]
+- P1.5 `max_fee` passes its own arguments to `base_fee` and `priority_fee`. [PROVED: max_fee_is_the_capped_sum]
 - P2.1 Given `ceil_div` meets its spec, as its Lean copy C1 does, the shown Bitcoin rate and share are the exact ceilings to a tenth inside the money range, and above every limit outside it. [PROVED: shown_rate_is_the_exact_ceiling, shown_share_is_the_exact_ceiling, tenths_fail_closed_outside_the_money_domain, shown_rate_gap_times_size_is_nonnegative, shown_share_gap_times_amount_is_nonnegative, ceil_div_is_the_ceiling, ceil_div_never_wraps, ceil_div_spec_admits_exactly_ceil_div]
 - P2.2 Given `lamports_rounded_up` meets its spec, as its Lean copy C1 does, the Solana priority fee is rounded up exactly. [PROVED: priority_fee_is_the_capped_exact_ceiling, lamports_rounded_up_is_the_ceiling, lamports_rounded_up_never_wraps, lamports_spec_admits_exactly_lamports_rounded_up]
 - P2.3 The tenths text shows the tenths value. [TESTED: BtcFeeDisplayTest, BitcoinReviewTest] [accepted 2026-12-05]
@@ -40,8 +40,9 @@ Notes explain. They are not claims, and nothing below is evidence.
 - Island signatures: `fee::warnings(r, s, f, p, v) -> u32`, `fee::fee_rate_tenths(f, v) -> i64` and `fee::fee_share_tenths(f, p) -> i64` in `islands/src/fee.rs`; `solana_fee::base_fee(s, l)`, `solana_fee::priority_fee(u, m)` and `solana_fee::max_fee(s, l, u, m)`, all `u64`, in `islands/src/solana_fee.rs`.
 - P2.1 and P2.2 are proved in two parts: Kani proves the caller with `ceil_div` or `lamports_rounded_up` replaced by its specification (`kani::stub`), and `Ceilings.lean` proves the copied division meets that specification and that the specification admits exactly its value. C1 ties the copy to the Rust by `pinCheck`.
 - P1.2: `max_fee_is_the_capped_sum` proves `max_fee` with `base_fee` and `priority_fee` replaced by stand-ins that record their values; the two real fees are proved by their own harnesses, and `capped_parts_add_to_the_capped_sum` gives the sum step.
-- P1.2 and P1.5: the stand-ins of `max_fee_is_the_capped_sum` ignore their arguments, so the harness does not see which arguments `max_fee`
-  passes to the two fees; P1.5 is that step. P1.2 and P2.2 rest on `lamports_rounded_up` meeting its specification, which C1's copy does.
+- P1.5: the same stand-ins check the arguments that `max_fee` passes them against the harness's inputs, and each must be called once, so the
+  harness sees which arguments `max_fee` passes to the two fees. P1.2 and P2.2 rest on `lamports_rounded_up` meeting its specification, which
+  C1's copy does.
 - P4.3: the six exports are the Bitcoin warning and tenths exports and the three Solana fee exports in `islands/src/jni.rs`. Each harness replaces the island function by one that checks its arguments and answers anything.
 - Bite checks: `>` to `>=` in either warning rule, or a ceiling to a floor in either tenths function, makes at least one harness fail. Earlier bites are recorded in the merged PRs of #658 (#1807, #2259, #2260, #2261).
 - Earlier prose (Purpose, State, the money-domain derivations, Traceability, Trusted Base, Status, the Algorand fee argument and the Audit section) is deleted; git history keeps it.
