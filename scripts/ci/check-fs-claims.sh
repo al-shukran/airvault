@@ -43,15 +43,7 @@ import re
 import sys
 
 # The documents not yet in the claims format. A name leaves this list when its document is converted and never joins it.
-LEGACY = (
-    "fs-655-vault-fail-closed-wipe.md",
-    "fs-656-shown-equals-signed.md",
-    "fs-657-key-scope-boundaries.md",
-    "fs-658-fee-and-amount-arithmetic.md",
-    "fs-659-canonical-encodings.md",
-    "fs-660-registry-step-coverage.md",
-    "fs-661-pairing-and-transport.md",
-)
+LEGACY = ()
 LEGACY_ROW = "LEGACY: not yet in the claims format. Its status words do not follow the evidence ladder."
 LADDER = ("COMPILED", "PROVED", "EXECUTED", "TESTED", "GUARDED", "ARGUED", "ASSUMED")
 DONE = {"COMPILED", "PROVED", "EXECUTED"}

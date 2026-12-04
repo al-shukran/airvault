@@ -18,18 +18,25 @@ A claim that is not done is marked `[OPEN]` or `[accepted DATE]`, and each accep
 
 The apps stay Kotlin. Each property's decision lives in a small Rust island in `islands/`, proved with Kani, and Kotlin calls it through hand-written JNI that decides nothing. Verified Rust already ships in Android apps (Signal's hax-verified ratchet), and Kani is bit-precise and complete for loop-free code over every input.
 
-## Trusted Base Shared by Every Proof
+## Shared Outside Facts
 
-A proof holds only if each of these is correct: rustc and LLVM, the NDK linker, the JNI binding and the Kotlin mapping of results (tested, not proved, except where a specification proves them, as FS-660 does for its exports and the mapping of their answers), kotlinc, D8/R8, ART, and the specification itself.
+- rustc and LLVM [ASSUMED]
+- the NDK linker [ASSUMED]
+- the JNI functions the exports call [ASSUMED]
+- kotlinc [ASSUMED]
+- D8/R8 [ASSUMED]
+- ART [ASSUMED]
+- Kani 0.68 and CBMC 6.11 [ASSUMED]
+- the Lean 4.35 kernel [ASSUMED]
 
 ## Specifications
 
 | Issue | Specification | Status |
 | :--- | :--- | :--- |
-| #657 | [FS-657: Key Scope Boundaries](fs-657-key-scope-boundaries.md) | LEGACY: not yet in the claims format. Its status words do not follow the evidence ladder. |
-| #658 | [FS-658: Fee and Amount Arithmetic](fs-658-fee-and-amount-arithmetic.md) | LEGACY: not yet in the claims format. Its status words do not follow the evidence ladder. |
-| #661 | [FS-661: Pairing and Transport Acceptance](fs-661-pairing-and-transport.md) | LEGACY: not yet in the claims format. Its status words do not follow the evidence ladder. |
-| #655 | [FS-655: Vault Fail-Closed Wipe](fs-655-vault-fail-closed-wipe.md) | LEGACY: not yet in the claims format. Its status words do not follow the evidence ladder. |
-| #656 | [FS-656: Shown Equals Signed](fs-656-shown-equals-signed.md) | LEGACY: not yet in the claims format. Its status words do not follow the evidence ladder. |
-| #659 | [FS-659: Canonical Encodings](fs-659-canonical-encodings.md) | LEGACY: not yet in the claims format. Its status words do not follow the evidence ladder. |
-| #660 | [FS-660: Registry Step Coverage](fs-660-registry-step-coverage.md) | LEGACY: not yet in the claims format. Its status words do not follow the evidence ladder. |
+| #657 | [FS-657: Key Scope Boundaries](fs-657-key-scope-boundaries.md) | P1 ARGUED; P2 ASSUMED; P3 ASSUMED; P4 ASSUMED. Open lines: 12. Accepted lines: 0. Outside facts: 2. |
+| #658 | [FS-658: Fee and Amount Arithmetic](fs-658-fee-and-amount-arithmetic.md) | P1 ASSUMED; P2 GUARDED; P3 none; P4 TESTED. Open lines: 11. Accepted lines: 0. Outside facts: 1. |
+| #661 | [FS-661: Pairing and Transport Acceptance](fs-661-pairing-and-transport.md) | P1 ASSUMED; P2 ASSUMED; P3 none; P4 TESTED. Open lines: 10. Accepted lines: 0. Outside facts: 1. |
+| #655 | [FS-655: Vault Fail-Closed Wipe](fs-655-vault-fail-closed-wipe.md) | P1 ASSUMED; P2 ASSUMED; P3 ASSUMED; P4 ASSUMED. Open lines: 15. Accepted lines: 0. Outside facts: 3. |
+| #656 | [FS-656: Shown Equals Signed](fs-656-shown-equals-signed.md) | P1 ASSUMED; P2 ASSUMED; P3 ASSUMED. Open lines: 26. Accepted lines: 0. Outside facts: 4. |
+| #659 | [FS-659: Canonical Encodings](fs-659-canonical-encodings.md) | P1 ASSUMED; P2 ASSUMED; P3 ASSUMED; P4 ASSUMED. Open lines: 14. Accepted lines: 0. Outside facts: 2. |
+| #660 | [FS-660: Registry Step Coverage](fs-660-registry-step-coverage.md) | P1 ASSUMED; P2 ASSUMED; P3 ARGUED; P4 GUARDED. Open lines: 24. Accepted lines: 1. Outside facts: 1. |
