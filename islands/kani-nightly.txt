@@ -47,3 +47,11 @@ router::proofs::amount_at_reads_32_big_endian_bytes
 # #2579: the Solana and Algorand key request proof (transport) peaks above 6 GB. Alone on the laptop 5.8 and 6.2 GiB (124 s and 115 s);
 # on claudeserver02 (7 GiB) cbmc was OOM-killed at 7.4 GiB after 365 s, so its true peak is higher. Nightly only, one at a time.
 transport::proofs::key_request_is_the_request_rule_of_its_facts
+# The 10-minute gate: the three gate harnesses that took about 60 s or longer on the GitHub runner, two at a time (pr-ok runs
+# 47358065406, 47362652337 and 47363890339, 2026-12-04). Together they were a quarter of the gate's 1100 s of proof time.
+# 137 to 143 s, peak 3.8 GB (309 s and 3.7 GB on the 8 GB x86_64 test box)
+router::proofs::overflow_and_malformed_fail_closed
+# 62 to 70 s (503 s and 2.1 GB on the test box)
+router::proofs::report_flat_passes_every_op_in_order
+# 56 to 60 s (326 s and 2.0 GB on the test box)
+router::proofs::a_swap_the_pool_may_fill_in_part_follows_its_rule

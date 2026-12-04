@@ -20,6 +20,7 @@ steps:
   fuzz           the Jazzer seed replays (app.lensly.fuzz.*), in their own JVM with -PfuzzLane
   kani           the Kani proofs of the Rust islands in parallel, without the slow harnesses in islands/kani-nightly.txt and the heavy
                  ones in islands/kani-heavy.txt; no Gradle; ci.yml runs it only when islands/ or its scripts changed, and it fails when cargo kani lists a harness that islands/kani-gate.txt does not name
+                 or when the proofs take longer than KANI_GATE_BUDGET_SECONDS
   kani-nightly   the slow Kani proofs that islands/kani-nightly.txt lists, KANI_NIGHTLY_JOBS at a time (nightly.yml, after kani)
   kani-heavy     the heavy Kani proofs that islands/kani-heavy.txt lists, one at a time, on a machine with 32 GB or more; no workflow runs it
   lean           the Lean 4 proofs of islands/lean/: the FS-658 ceilings the Kani proofs build on, the FS-656 texts, and the FS-660 describers' effect choice;
@@ -195,9 +196,13 @@ KANI_HEAVY="$ROOT/islands/kani-heavy.txt"
 # How many slow harnesses `kani-nightly` runs at once. One alone peaks at several GB (registry 5.6 GB); four at once (-j on four
 # CPUs), and then two, starved the 16 GB nightly runner until GitHub lost it (#2037).
 KANI_NIGHTLY_JOBS=1
-# How many harnesses the pull request gate runs at once. A bare -j let Kani start as many as it chose on the 16 GB runner, and GitHub
-# lost the runner during the gate (#2579).
-KANI_GATE_JOBS=2
+# How many harnesses the pull request gate runs at once: one per CPU of the runner (4 vCPU, 16 GB). A bare -j also started four, but
+# with a harness that peaked at 11.6 GB, and GitHub lost the runner during the gate (#2579). That harness now runs nightly. The gate
+# harnesses peak at 3.1 GB or less each, and the four largest together at 10.4 GB (islands/kani-nightly.txt holds the larger ones).
+KANI_GATE_JOBS=4
+# The longest the gate's cargo kani call may take, in seconds. Setup and the harness list take about a minute more, and the Kani step
+# of pr-ok must end within 10 minutes. A longer call fails the step (kani-gate.sh budget).
+KANI_GATE_BUDGET_SECONDS=540
 
 # The harness names of the islands, one per line: the Harness column of `cargo kani list`. The list build needs -Z stubbing (cbor.rs
 # stubs is_utf8 and bytes_ge), which the metadata in islands/Cargo.toml does not reach; the runs read that metadata.
@@ -262,9 +267,14 @@ run_kani() {
     time_version="$(/usr/bin/time --version 2>&1 || true)"
     local -a timed=(cargo)
     if [[ "$time_version" == *GNU* ]]; then timed=(/usr/bin/time -v cargo); fi
+    # The least free memory of the whole runner during the call, beside the per-process figure above (#2579). The watcher ends
+    # within 2 s of this script, however the script ends.
+    local low_file started=$SECONDS
+    low_file="$(mktemp)"
+    "$ROOT/scripts/ci/kani-gate.sh" watch "$$" "$low_file" >/dev/null 2>&1 &
     (cd "$ROOT/islands" && "${timed[@]}" kani --exact --output-format=terse -j "$KANI_GATE_JOBS" "${gate[@]}")
-    # The runner-wide peak of this job, beside the per-process figure above (#2579).
-    "$ROOT/scripts/ci/kani-gate.sh" peak
+    "$ROOT/scripts/ci/kani-gate.sh" low "$low_file"
+    "$ROOT/scripts/ci/kani-gate.sh" budget "$((SECONDS - started))" "$KANI_GATE_BUDGET_SECONDS"
 }
 
 # Lean 4 proves the arithmetic that Kani's divider cannot finish: islands/lean/Ceilings.lean proves the ceilings of fee.rs and
