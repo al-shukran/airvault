@@ -13,6 +13,12 @@
 #       in <islands-dir>/src/<module>.rs must be exactly the harnesses <islands-dir>/kani-gate.txt names for that module, in any
 #       class. Prints "error:" lines and exits 1 otherwise. The master push and nightly.yml still run check on the real list.
 #
+#   kani-gate.sh extra <islands-dir> <module>...
+#       Prints "run <harness>" for each nightly harness of those modules (islands/kani-nightly.txt) whose recorded time is at most
+#       240 s, and "slow <harness>" for the other nightly harnesses of them. A change to islands/src/<module>.rs runs the "run" ones in
+#       the pull request gate too (run-step.sh kani, #2615, #2616). A time is recorded by a line "# time <harness> <seconds>" of
+#       kani-nightly.txt; a harness without one stays nightly.
+#
 #   kani-gate.sh watch <pid> <low-file>
 #       While the process <pid> lives, reads MemAvailable from /proc/meminfo every 2 s and keeps the least value (kB) in <low-file>.
 #       MemAvailable counts every process of the runner. GNU time reports only the largest single process, and the gate runs several
@@ -25,11 +31,11 @@
 #       Prints "error:" and exits 1 when the gate's cargo kani call took more than <limit> seconds: the Kani step of pr-ok must end
 #       within 10 minutes, so a gate that grew past its budget fails until its slowest harnesses move to kani-nightly.txt.
 #
-# Usage: scripts/ci/kani-gate.sh check <islands-dir> <listed-file> | source <islands-dir> <module>... | watch <pid> <low-file> | low <low-file> | budget <seconds> <limit>
+# Usage: scripts/ci/kani-gate.sh check <islands-dir> <listed-file> | source <islands-dir> <module>... | extra <islands-dir> <module>... | watch <pid> <low-file> | low <low-file> | budget <seconds> <limit>
 set -euo pipefail
 
 usage() {
-    echo "usage: kani-gate.sh check <islands-dir> <listed-file> | source <islands-dir> <module>... | watch <pid> <low-file> | low <low-file> | budget <seconds> <limit>" >&2
+    echo "usage: kani-gate.sh check <islands-dir> <listed-file> | source <islands-dir> <module>... | extra <islands-dir> <module>... | watch <pid> <low-file> | low <low-file> | budget <seconds> <limit>" >&2
     exit 2
 }
 
@@ -79,6 +85,25 @@ source_check() {
     return "$failed"
 }
 
+extra() {
+    local islands=$1 nightly
+    shift
+    nightly="$islands/kani-nightly.txt"
+    [ -f "$nightly" ] || { echo "kani-gate: error: $nightly is missing" >&2; return 1; }
+    awk -v modules=" $* " '
+        $1 == "#" && $2 == "time" && NF == 4 { seconds[$3] = $4 + 0; next }
+        NF && $1 !~ /^#/ { count++; names[count] = $1 }
+        END {
+            for (i = 1; i <= count; i++) {
+                module = names[i]
+                sub(/::.*/, "", module)
+                if (index(modules, " " module " ") == 0) continue
+                if ((names[i] in seconds) && seconds[names[i]] <= 240) print "run " names[i]
+                else print "slow " names[i]
+            }
+        }' "$nightly"
+}
+
 watch() {
     local pid=$1 file=$2 low="" now
     [ -r /proc/meminfo ] || return 0
@@ -120,6 +145,11 @@ case "${1:-}" in
         [ "$#" -ge 3 ] || usage
         shift
         source_check "$@"
+        ;;
+    extra)
+        [ "$#" -ge 3 ] || usage
+        shift
+        extra "$@"
         ;;
     watch)
         [ "$#" -eq 3 ] || usage
