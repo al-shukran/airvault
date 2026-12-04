@@ -218,6 +218,7 @@ run_unit() {
 # The compile and test tasks that scripts/ci/scope.py selected for the change (CI_GRADLE_ARGS), in one Gradle call. A test task
 # carries one --tests per selected class; selected-tests.init.gradle lets a class that holds no test pass.
 run_selected() {
+    require_unit_tests
     selected_words CI_GRADLE_ARGS '^(:[A-Za-z0-9_:-]+|--tests|--fail-fast|[A-Za-z0-9_.]+)$'
     [ "${#SELECTED[@]}" -gt 0 ] || { echo "error: CI_GRADLE_ARGS names no task" >&2; exit 1; }
     gradle -PskipScreenshotTests --init-script scripts/ci/selected-tests.init.gradle "${SELECTED[@]}"

@@ -102,6 +102,18 @@ class Tree:
                     self.users[dep].add(m)
         self._files = None
 
+    def main_files(self, modules):
+        """Every Kotlin or Java file of the main source sets of the modules: (module, path, text, words)."""
+        out = []
+        for m in sorted(modules):
+            for folder, _, names in os.walk(os.path.join(self.root, self.dirs[m], "src", "main")):
+                for leaf in sorted(names):
+                    if SOURCE.search(leaf):
+                        path = os.path.join(folder, leaf)
+                        text = read(path)
+                        out.append((m, os.path.relpath(path, self.root), text, set(WORD.findall(text))))
+        return out
+
     def owner(self, path):
         best = None
         for m, d in self.dirs.items():
@@ -199,6 +211,22 @@ class Selection:
                 elif through:
                     todo.append((frozenset(declared(self.tree, path, text)), frozenset(self.tree.with_users(module) if fixture else {module})))
 
+    def callers(self, path, text, modules):
+        """The names of a changed main source and of the main sources of its module that name one of them, followed to the end.
+        A test of the module that names only a caller reaches the file through that caller (#2619). Users of the module are not
+        followed: a caller in another module would select every test that uses it (565 test classes for CanonicalMsgpack.kt)."""
+        names = declared(self.tree, path, text)
+        seen, grew = {path}, True
+        mains = self.tree.main_files(modules)
+        while grew:
+            grew = False
+            for _, other, other_text, words in mains:
+                if other not in seen and words & names:
+                    seen.add(other)
+                    names |= declared(self.tree, other, other_text)
+                    grew = True
+        return names
+
     def named(self, base, modules):
         """Selects the test classes of the modules whose text holds the file name; false when none does."""
         hit = False
@@ -245,7 +273,12 @@ class Selection:
         self.compile |= users
         if source_set and SOURCE.search(base):
             self.reach(declared(tree, path, text), users)
-        elif not (len(rel) > 4 and rel[2] == "res" and not rel[3].startswith("values")):  # a drawable, font or icon is compiled only
+            self.reach(self.callers(path, text, {module}), {module})
+        elif len(rel) > 4 and rel[2] == "res" and rel[3].startswith(("drawable", "mipmap", "font")):
+            pass  # a drawable, font or icon is compiled only
+        elif len(rel) > 4 and rel[2] == "res" and not rel[3].startswith("values") and self.named(base, {module}):
+            pass  # a resource file that a test names (a backup rule, a shortcut) selects that test (#2607)
+        else:
             self.whole.add(module)
 
     def result(self):

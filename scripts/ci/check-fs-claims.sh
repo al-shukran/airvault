@@ -50,8 +50,8 @@ DONE = {"COMPILED", "PROVED", "EXECUTED"}
 UNNAMED = {"ARGUED", "ASSUMED"}
 ALLOWED = {
     "Our Code": {"COMPILED", "PROVED", "TESTED", "GUARDED", "ARGUED"},
-    "Copies": {"COMPILED", "PROVED", "EXECUTED", "TESTED", "GUARDED", "ARGUED"},
-    "Outside Facts": set(LADDER),
+    "Copies": {"GUARDED", "EXECUTED"},
+    "Outside Facts": {"EXECUTED", "ASSUMED"},
 }
 HEADINGS = ("Scope", "Our Code", "Copies", "Outside Facts")
 MAX_SENTENCE = 200
@@ -59,7 +59,7 @@ FV = "docs/formal-verification"
 LEGACY_FILE = "scripts/ci/fs-claims-legacy.txt"
 GAPS = FV + "/accepted-gaps.md"
 README = FV + "/README.md"
-SELF = {"scripts/ci/check-fs-claims.sh", LEGACY_FILE}
+SELF = {"scripts/ci/check-fs-claims.sh", LEGACY_FILE, "scripts/ci/selftest-guards.sh"}  # the self-test names made-up words on purpose
 SKIP_DIRS = {".git", ".gradle", ".lake", ".idea", ".claude", "build", "target", "node_modules"}
 TEXT = (".kt", ".kts", ".java", ".rs", ".lean", ".sh", ".py", ".tsv", ".toml", ".yml", ".yaml", ".gradle")
 UNIVERSAL = re.compile(r"\b(?:never|always|every|no|only)\b", re.I)
@@ -172,7 +172,7 @@ def parse_line(doc, where, section, body):
                 word = parsed.group(1)
                 names = [n.strip().strip("`") for n in (parsed.group(2) or "").split(",") if n.strip()]
                 if word not in ALLOWED[section]:
-                    err(2, where, f"{word} is not allowed under '### {section}' (EXECUTED only for copies and outside facts, ASSUMED only for outside facts)")
+                    err(2, where, f"{word} is not allowed under '### {section}' (a copy is GUARDED or EXECUTED, an outside fact EXECUTED or ASSUMED)")
     if len(sentence.strip()) > MAX_SENTENCE:
         err(2, where, f"the sentence has {len(sentence.strip())} characters, more than {MAX_SENTENCE}")
     state, date = (states[0] if states else (None, None))

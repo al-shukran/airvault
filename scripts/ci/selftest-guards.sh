@@ -815,6 +815,12 @@ mutate ci.yml '.jobs."pr-ok".steps |= map(select(.id != "kani-scope"))'
 expect_environment_error "pr-ok without the kani-scope step" 'kani-scope'
 mutate ci.yml '.jobs."pr-ok".steps |= map(select(.run != "scripts/ci/run-step.sh kani"))'
 expect_environment_error "pr-ok without the Kani step" 'run-step.sh kani'
+mutate ci.yml '(.jobs."pr-ok".steps[] | select(.run == "scripts/ci/run-step.sh kani") | .continue-on-error) = true'
+expect_environment_error "a continue-on-error on the Kani step of pr-ok (#2608)" 'continue-on-error'
+mutate ci.yml '(.jobs."pr-ok".steps[] | select(.run == "scripts/ci/run-step.sh kani") | .if) = "always()"'
+expect_environment_error "a Kani step of pr-ok that is not gated by the kani-scope output (#2608)" 'kani-scope output'
+mutate ci.yml '(.jobs."pr-ok" | .continue-on-error) = true'
+expect_environment_error "a continue-on-error on the pr-ok job (#2608)" 'continue-on-error'
 
 # --- The Gradle ban in a job that reads a signing secret matches the word as a token, not as a substring (#1532).
 # Each of these hides Gradle behind quoting, a backslash or an invisible character; the steps are the real ones, so only the ban can reject them.
@@ -901,6 +907,16 @@ unit_calls_guard() {
     }
 }
 sed '/^    require_unit_tests$/d' "$root/scripts/ci/run-step.sh" >"$work/run-step-no-guard.sh"
+# run_selected (the pull request path) must call the guard too, or a tree whose :vault tests were deleted passes pr-ok (#2620).
+selected_calls_guard() {
+    sed -n '/^run_selected() {/,/^}/p' "$1" | grep -q '^    require_unit_tests$' || {
+        echo "error: run_selected does not call require_unit_tests" >&2
+        return 1
+    }
+}
+sed '/^run_selected() {/,/^}/{/^    require_unit_tests$/d;}' "$root/scripts/ci/run-step.sh" >"$work/run-step-no-selected-guard.sh"
+expect_pass "run_selected calls require_unit_tests" selected_calls_guard "$root/scripts/ci/run-step.sh"
+expect_fail "run_selected without the require_unit_tests call" selected_calls_guard "$work/run-step-no-selected-guard.sh"
 expect_pass "run_unit calls require_unit_tests" unit_calls_guard "$root/scripts/ci/run-step.sh"
 expect_fail "run_unit without the require_unit_tests call" unit_calls_guard "$work/run-step-no-guard.sh"
 
@@ -975,6 +991,13 @@ printf 'package q\nobject Fixtures { val money = p.Money() }\n' >"$tree/app/src/
 printf 'package q\nclass ScreenTest {\n    @Test fun shows() { Fixtures.money }\n}\n' >"$tree/app/src/test/java/q/ScreenTest.kt"
 printf 'package q\nclass PlainTest {\n    @Test fun passes() {}\n}\n' >"$tree/app/src/test/java/q/PlainTest.kt"
 printf 'package q\nclass HomeScreenshotTest {\n    @Test fun draws() { Screen() }\n}\n' >"$tree/app/src/test/java/q/HomeScreenshotTest.kt"
+printf 'package p\nclass Codec { fun encode() = 1 }\n' >"$tree/lib/src/main/kotlin/p/Codec.kt"
+printf 'package p\nclass Session { val codec = Codec() }\n' >"$tree/lib/src/main/kotlin/p/Session.kt"
+printf 'package p\nclass SessionTest {\n    @Test fun opens() { Session() }\n}\n' >"$tree/lib/src/test/kotlin/p/SessionTest.kt"
+printf 'package q\nclass BackupTest {\n    @Test fun names() { "backup_rules.xml" }\n}\n' >"$tree/app/src/test/java/q/BackupTest.kt"
+mkdir -p "$tree/app/src/main/res/xml"
+: >"$tree/app/src/main/res/xml/backup_rules.xml"
+: >"$tree/app/src/main/res/xml/other_rules.xml"
 printf 'def pins := [("../lib/src/main/kotlin/p/Money.kt", "class Money")]\n' >"$tree/islands/lean/Pinned.lean"
 printf 'theorem t : True := trivial\n' >"$tree/islands/lean/Alone.lean"
 expect_scope() {
@@ -997,6 +1020,9 @@ expect_scope "a source only a pixel test names" 'gradle=selected&gradle_args=:ap
 expect_scope "a module build file" 'gradle=selected&gradle_args=:app:compileDebugUnitTestKotlin :lib:test --fail-fast&manifest=true&deps=true&guards=mnemonics chains-dependencies' lib/build.gradle.kts
 expect_scope "a resource value of :app" 'gradle_args=:app:testDebugUnitTest --fail-fast' app/src/main/res/values/strings.xml
 expect_scope "a drawable of :app" 'gradle_args=:app:compileDebugUnitTestKotlin' app/src/main/res/drawable/icon.xml
+expect_scope "a backup rule that a test names (#2607)" 'gradle_args=:app:testDebugUnitTest --tests q.BackupTest --fail-fast' app/src/main/res/xml/backup_rules.xml
+expect_scope "a resource xml no test names runs its module (#2607)" 'gradle_args=:app:testDebugUnitTest --fail-fast' app/src/main/res/xml/other_rules.xml
+expect_scope "a source that a test of its module reaches through a caller (#2619)" 'gradle_args=:app:compileDebugUnitTestKotlin :lib:test --tests p.SessionTest --fail-fast' lib/src/main/kotlin/p/Codec.kt
 expect_scope "an androidTest source" 'gradle=none' app/src/androidTest/java/q/DeviceTest.kt
 expect_scope "a Lean file" 'gradle=none&lean=Alone.lean&lean_run=true' islands/lean/Alone.lean
 expect_scope "a guard script" 'gradle=none&selftest=true&lean_run=false' scripts/ci/check-mnemonics.sh
@@ -1782,6 +1808,18 @@ expect_claims_error "a converted document still on the legacy list" "fs-655-vaul
 claims_tree
 printf 'fs-990-fixture.md 0\n' >>"$work/claims/scripts/ci/fs-claims-legacy.txt"
 expect_claims_error "a name that joins fs-claims-legacy.txt" "fs-990-fixture.md is not on the legacy list of check-fs-claims.sh; a name never joins it (rule 1)"
+# Rule 2: a copy is GUARDED or EXECUTED and an outside fact EXECUTED or ASSUMED, so PROVED there is refused (#2618).
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("### Outside Facts\n", "### Outside Facts\n- O1 (P1) The router keeps the value sent. [PROVED: sum_never_overflows]\n")'
+expect_claims_error "PROVED on an outside fact" "PROVED is not allowed under '### Outside Facts'"
+claims_tree
+claims_edit "$fv/fs-990-fixture.md" 't.replace("- C1 (P2) Copy.lean", "- C2 (P2) Copy.lean is a copy of Gate.show. [PROVED: copy_keeps_values]\n- C1 (P2) Copy.lean")'
+expect_claims_error "PROVED on a copy" "PROVED is not allowed under '### Copies'"
+# Rule 3: a name that only the self-test holds is not a name of the source, test or scripts/ci trees (#2617).
+claims_tree
+printf 'UnderSelftestOnly\n' >>"$work/claims/scripts/ci/selftest-guards.sh"
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[COMPILED: SealedGate]", "[COMPILED: UnderSelftestOnly]")'
+expect_claims_error "a COMPILED name that only the self-test holds" "COMPILED names UnderSelftestOnly, which is not a whole word"
 # Rule 2: the shape of the claims list.
 claims_tree
 claims_edit "$fv/fs-990-fixture.md" 't.replace("### Copies\n", "### Copies\nSome prose.\n")'
