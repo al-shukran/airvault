@@ -1,9 +1,2 @@
 # The legacy FS documents of check-fs-claims.sh and their number of lines with a universal word (never, always, every, no,
 # only). A number may only go down; a document leaves this file when it is converted to the claims format, and never joins it.
-fs-655-vault-fail-closed-wipe.md 76
-fs-656-shown-equals-signed.md 57
-fs-657-key-scope-boundaries.md 44
-fs-658-fee-and-amount-arithmetic.md 47
-fs-659-canonical-encodings.md 50
-fs-660-registry-step-coverage.md 95
-fs-661-pairing-and-transport.md 36
