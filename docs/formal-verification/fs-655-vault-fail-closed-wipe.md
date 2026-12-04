@@ -4,35 +4,35 @@
 
 ### Scope
 
-- P1 If any part of the vault's saved state cannot be checked, the vault never unlocks. — PART: proved for the decision over the facts; how Kotlin reads the saved state into those facts is tested. [OPEN]
-- P2 When that happens, the vault wipes itself on the next unlock attempt, before any password is checked. — PART: the decision and the token order are done; the order of the steps inside `checkPasswordLocked` is tested. [OPEN]
-- P3 Nothing a remote app, QR code, or network message sends can cause the wipe. — PART: restated as "no Lensly module outside `:vault` and `:vault-gate` can name a vault entry point, and the one direct wipe takes a token that only an accepted password check makes". Which code feeds a password to the gate is guarded. Plain platform deletes (`File.delete`, `KeyStore.deleteEntry`) are not covered. Lumio's Reset and biometric unlock are Lumio code, not claimed. [OPEN]
-- P4 Wrong tries wipe the vault at the user's chosen limit, and changing the phone clock or reboot count cannot prevent it. — PART: proved for the decision and the wait rule over the readings Lensly takes; a boot count set back after a restart that the saved reading does not show (#1853) is not covered; the readings themselves are the platform's. [OPEN]
+- P1 If any part of the vault's saved state cannot be checked, the vault never unlocks. — PART: proved for the decision over the facts; how Kotlin reads the saved state into those facts is tested. [accepted 2026-12-05]
+- P2 When that happens, the vault wipes itself on the next unlock attempt, before any password is checked. — PART: the decision and the token order are done; the order of the steps inside `checkPasswordLocked` is tested. [accepted 2026-12-05]
+- P3 Nothing a remote app, QR code, or network message sends can cause the wipe. — PART: restated as "no Lensly module outside `:vault` and `:vault-gate` can name a vault entry point, and the one direct wipe takes a token that only an accepted password check makes". Which code feeds a password to the gate is guarded. Plain platform deletes (`File.delete`, `KeyStore.deleteEntry`) are not covered. Lumio's Reset and biometric unlock are Lumio code, not claimed. [accepted 2026-12-05]
+- P4 Wrong tries wipe the vault at the user's chosen limit, and changing the phone clock or reboot count cannot prevent it. — PART: proved for the decision and the wait rule over the readings Lensly takes; a boot count set back after a restart that the saved reading does not show (#1853) is not covered; the readings themselves are the platform's. [accepted 2026-12-05]
 
 ### Our Code
 
 - P1.1 The decision before a password erases on any fact that is not verified and never answers open. [PROVED: before_password_equals_spec_for_all_inputs, unverified_state_erases_before_password]
-- P1.2 Kotlin computes the facts from the MAC-checked failure state, the header and the key file. [TESTED: VaultEraseTest, FailureDelayDifferentialTest] [OPEN]
-- P1.3 `FailureStore` reads, writes, MACs and locks the saved state. [TESTED: FailureStoreTest] [OPEN]
+- P1.2 Kotlin computes the facts from the MAC-checked failure state, the header and the key file. [TESTED: VaultEraseTest, FailureDelayDifferentialTest] [accepted 2026-12-05]
+- P1.3 `FailureStore` reads, writes, MACs and locks the saved state. [TESTED: FailureStoreTest] [accepted 2026-12-05]
 - P1.4 The 9 vault and delay JNI exports pass their values unchanged, and a null or mis-sized array gives the longest wait. [ARGUED] [OPEN]
 - P2.1 The unlock stretch takes a `FailureChecked` token that only the failure check makes. [COMPILED: FailureChecked, unlockSoftKey]
 - P2.2 A password opens a session only from an `OpenedSlot` that holds the token. [COMPILED: OpenedSlot]
-- P2.3 The steps of `checkFailureStateLocked` and `checkPasswordLocked` run in the stated order. [TESTED: VaultEraseOrderTest, VaultStretchTokenTest] [OPEN]
-- P2.4 No unlock path names a raw stretch outside `unlockSoftKey`. [GUARDED: check-unlock-stretch.sh] [OPEN]
+- P2.3 The steps of `checkFailureStateLocked` and `checkPasswordLocked` run in the stated order. [TESTED: VaultEraseOrderTest, VaultStretchTokenTest] [accepted 2026-12-05]
+- P2.4 No unlock path names a raw stretch outside `unlockSoftKey`. [GUARDED: check-unlock-stretch.sh] [accepted 2026-12-05]
 - P3.1 `:shared`, `core/*`, `chains/*`, `abi` and `:app` cannot name `Vault`, `wipeVault`, `FailureStore` or `VaultKeystore`; the build fails on an edge that reaches `:vault`. [COMPILED: VaultKeystore, mayNotReachVaultGate]
 - P3.2 A direct wipe without an accepted password erases nothing. [TESTED: WipeGestureTest] [OPEN]
-- P3.3 The callers of the vault entry points are a fixed list, none in a QR, UR or network package. [GUARDED: check-vault-entry-callers.sh] [OPEN]
+- P3.3 The callers of the vault entry points are a fixed list, none in a QR, UR or network package. [GUARDED: check-vault-entry-callers.sh] [accepted 2026-12-05]
 - P4.1 A wrong try erases exactly at the chosen count, a count outside the range erases, and the count only grows. [PROVED: erases_exactly_at_the_erase_count, erase_count_outside_the_range_erases, nth_wrong_try_erases_and_no_earlier_one_does, next_failures_equals_spec_for_all_inputs, count_only_grows_and_stays_within_the_cap, never_panics_or_overflows]
 - P4.2 A wall-clock change or a boot count below the saved one never shortens the wait. [PROVED: a_backward_wall_step_never_shortens_the_wait, a_lower_boot_count_never_shortens_the_wait, a_count_below_the_saved_one_gives_the_full_cap, a_forward_wall_jump_within_a_boot_never_serves_more_than_the_monotonic_time, a_wall_jump_across_a_reboot_never_credits_more_than_the_continued_time, a_raised_boot_count_without_a_reboot_measures_the_monotonic_time_alone]
 - P4.3 A restart the saved failure shows keeps the learning week closed, and the latch is never lost. [PROVED: a_reboot_continues_the_served_time, after_a_detected_reboot_the_learning_week_never_applies, a_latched_reboot_keeps_the_learning_week_closed, the_reboot_latch_is_never_lost, a_detected_reboot_sets_the_reboot_latch, a_latch_set_by_one_save_keeps_the_learning_week_closed_after_the_next_save]
 - P4.4 The wait never exceeds the documented maximum and the delay functions never panic. [PROVED: wait_never_exceeds_the_documented_maximum, never_panics]
-- P4.5 `FailureDelay.packed` writes the 13 numbers in the order `delay::from_longs` reads. [TESTED: FailureDelayDifferentialTest] [OPEN]
+- P4.5 `FailureDelay.packed` writes the 13 numbers in the order `delay::from_longs` reads. [TESTED: FailureDelayDifferentialTest] [accepted 2026-12-05]
 
 ### Outside Facts
 
-- O1 (P4) Android's monotonic clock and `Settings.Global.BOOT_COUNT`: they return the readings Lensly packs. [ASSUMED] [OPEN]
-- O2 (P1, P2) The Android Keystore: it keeps and deletes keys as its API states. [ASSUMED] [OPEN]
-- O3 (P3) Gradle's dependency model: it keeps a module that is not a dependency off the compile classpath. [ASSUMED] [OPEN]
+- O1 (P4) Android's monotonic clock and `Settings.Global.BOOT_COUNT`: they return the readings Lensly packs. [ASSUMED] [accepted 2026-12-05]
+- O2 (P1, P2) The Android Keystore: it keeps and deletes keys as its API states. [ASSUMED] [accepted 2026-12-05]
+- O3 (P3) Gradle's dependency model: it keeps a module that is not a dependency off the compile classpath. [ASSUMED] [accepted 2026-12-05]
 
 ## Notes
 
