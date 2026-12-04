@@ -12,7 +12,7 @@
 //! The decision fails closed. It refuses an empty path, a path longer than [`MAX_LEVELS`], and a malformed scope list: a truncated
 //! entry, an entry of more than [`MAX_LEVELS`] levels, a curve above 32 bits, or a level with a bit that its form does not use. For a
 //! path of 1 to [`MAX_LEVELS`] steps and a well-formed scope list, it answers the rule above. The proofs are in the `proofs` module
-//! and state the bounds they use (spec FS-657).
+//! and hold for a scope list of any length (spec FS-657).
 #![forbid(unsafe_code)]
 
 /// The most steps a path has, and so the most levels a prefix can have and still cover one. It is the depth limit of a key path
@@ -27,37 +27,55 @@ pub const WILDCARD: u64 = 1 << 32;
 
 /// Whether some prefix on `curve` covers `path`, over the flat `scopes` described in the module documentation.
 ///
-/// The loops are indexed `while` loops rather than iterator chains. The proofs in this file run under Kani, which unrolls every loop,
-/// and iterator adapters make that proof about ten times slower.
+/// Its loop has a loop invariant under Kani, so `scopes` may have any length. Every turn ends the walk or moves `at` past an entry, which
+/// takes at least two values, so the loop ends.
 pub fn allows(curve: u32, path: &[u32], scopes: &[u64]) -> bool {
     if path.is_empty() || path.len() > MAX_LEVELS {
         return false;
     }
+    let mut at = 0;
     let mut covered = false;
-    let mut rest = scopes;
-    while !rest.is_empty() {
-        let [entry_curve, levels, tail @ ..] = rest else {
-            return false;
-        };
-        if *entry_curve > u64::from(u32::MAX) || *levels > MAX_LEVELS as u64 {
-            return false;
-        }
-        let count = *levels as usize;
-        if tail.len() < count {
-            return false;
-        }
-        let (prefix, next) = tail.split_at(count);
-        let mut level = 0;
-        while level < count {
-            if !well_formed(prefix[level]) {
-                return false;
-            }
-            level += 1;
-        }
-        covered |= *entry_curve == u64::from(curve) && covers(prefix, path);
-        rest = next;
+    let mut malformed = false;
+    #[cfg_attr(kani, kani::loop_invariant(at <= scopes.len() && proofs::walked(at, covered, malformed)))]
+    #[cfg_attr(kani, kani::loop_modifies(&at, &covered, &malformed, &proofs::START))]
+    while !malformed && at < scopes.len() {
+        let (length, covers) = entry(curve, path, &scopes[at..]);
+        malformed = length == 0;
+        covered |= covers;
+        at += length;
     }
-    covered
+    covered && !malformed
+}
+
+/// What [`entry`] answers for a malformed entry: it takes no values and covers nothing. A well-formed entry takes at least two values.
+const MALFORMED: (usize, bool) = (0, false);
+
+/// Reads the first entry of `scopes`: the number of values it takes, and whether its prefix is on `curve` and covers `path`. The answer is
+/// [`MALFORMED`] when the entry is malformed. It is a plain pair, not an `Option`, because an `Option` in the loop of [`allows`] makes its
+/// proof run out of memory.
+///
+/// The loops here and in [`covers`] are indexed `while` loops rather than iterator chains. The proofs in this file run under Kani, which
+/// unrolls them, and iterator adapters make that proof about ten times slower.
+fn entry(curve: u32, path: &[u32], scopes: &[u64]) -> (usize, bool) {
+    let [entry_curve, levels, tail @ ..] = scopes else {
+        return MALFORMED;
+    };
+    if *entry_curve > u64::from(u32::MAX) || *levels > MAX_LEVELS as u64 {
+        return MALFORMED;
+    }
+    let count = *levels as usize;
+    if tail.len() < count {
+        return MALFORMED;
+    }
+    let prefix = &tail[..count];
+    let mut level = 0;
+    while level < count {
+        if !well_formed(prefix[level]) {
+            return MALFORMED;
+        }
+        level += 1;
+    }
+    (2 + count, *entry_curve == u64::from(curve) && covers(prefix, path))
 }
 
 /// Whether the levels of one prefix cover `path`: the prefix is no deeper than the path, and each level agrees with its step.
@@ -225,271 +243,150 @@ mod tests {
 
 #[cfg(kani)]
 mod proofs {
+    //! The proofs hold for a scope list of any length that JNI can pass and any path, in two layers. The first is one entry: `entry`
+    //! reads the first entry of any list by the rule. The second is the walk: `allows` applies `entry` to every entry of the list, with
+    //! `entry` replaced by what the first layer proves. Kani checks the walk's induction through the loop invariant [`walked`]. With a
+    //! loop invariant Kani gives every static any first value, so a harness sets each static it uses.
     use super::*;
+    use core::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
-    /// The bounds of the structured inputs, as the harnesses state them: at most `ENTRIES` prefixes, each of at most `LEVELS` levels,
-    /// and paths of at most `PATH` steps. Every harness here unwinds its loops 8 times, which covers these bounds with one to spare.
-    const ENTRIES: usize = 2;
-    const LEVELS: usize = 5;
-    const PATH: usize = 6;
+    /// No position: no list that JNI can pass is this long.
+    const NONE: usize = usize::MAX;
 
-    /// The longest flat list that `ENTRIES` prefixes of `LEVELS` levels make.
-    const FLAT: usize = ENTRIES * (2 + LEVELS);
+    /// Where the next entry starts: the start of the list, and then the end of the entry that [`entry_as_proved`] answered last.
+    pub static START: AtomicUsize = AtomicUsize::new(0);
 
-    /// A step as the rule reads it: an index below 2^31 and its hardening.
-    #[derive(Clone, Copy)]
-    struct Step {
-        index: u32,
-        hardened: bool,
+    /// Some entry that covers the path on the curve, or [`NONE`] when no entry does.
+    static COVERING: AtomicUsize = AtomicUsize::new(NONE);
+
+    /// Some malformed entry, or [`NONE`] when every entry is well formed.
+    static BROKEN: AtomicUsize = AtomicUsize::new(NONE);
+
+    /// The loop invariant of [`allows`] at position `at`: the walk stands where an entry starts or at the end; the covering entry is
+    /// counted or still ahead, and nothing is counted when there is none; the malformed entry is still ahead or the walk has stopped, and
+    /// it has not stopped when there is none.
+    pub fn walked(at: usize, covered: bool, malformed: bool) -> bool {
+        let (covering, broken) = (COVERING.load(Relaxed), BROKEN.load(Relaxed));
+        at == START.load(Relaxed)
+            && if covering == NONE { !covered } else { covered || malformed || covering >= at }
+            && if broken == NONE { !malformed } else { malformed || broken >= at }
     }
 
-    impl Step {
-        /// The step in BIP-32 form, as the island reads it.
-        fn bits(self) -> u32 {
-            self.index | if self.hardened { HARDENED } else { 0 }
-        }
+    /// Any scope list the JNI export can pass: any length up to `i32::MAX` (a Java array is no longer), and any values.
+    fn any_scopes() -> &'static [u64] {
+        let scopes = kani::arbitrary::any_slice_ref_unbounded::<u64>();
+        kani::assume(scopes.len() <= i32::MAX as usize);
+        scopes
     }
 
     /// A level as the rule reads it: a fixed index with its hardening, or a wildcard with its hardening.
-    #[derive(Clone, Copy)]
     enum Level {
-        Fixed { index: u32, hardened: bool },
+        Fixed { index: u64, hardened: bool },
         Wildcard { hardened: bool },
     }
 
-    /// One prefix: its curve, and its first `count` levels.
-    #[derive(Clone, Copy)]
-    struct Prefix {
-        curve: u32,
-        levels: [Level; LEVELS],
-        count: usize,
-    }
-
-    /// A path of one to `PATH` steps, with the first `len` steps in use.
-    #[derive(Clone, Copy)]
-    struct Path {
-        steps: [Step; PATH],
-        len: usize,
-    }
-
-    fn any_step() -> Step {
-        Step { index: kani::any::<u32>() & !HARDENED, hardened: kani::any() }
-    }
-
-    fn any_level() -> Level {
-        let hardened: bool = kani::any();
-        if kani::any() {
-            Level::Wildcard { hardened }
-        } else {
-            Level::Fixed { index: kani::any::<u32>() & !HARDENED, hardened }
+    /// The level that a value stands for, if it stands for one: the form the module documentation gives, in arithmetic.
+    fn level_of(value: u64) -> Option<Level> {
+        const INDEXES: u64 = 1 << 31;
+        match value {
+            0..0x1_0000_0000 => Some(Level::Fixed { index: value % INDEXES, hardened: value >= INDEXES }),
+            0x1_0000_0000 => Some(Level::Wildcard { hardened: false }),
+            0x1_8000_0000 => Some(Level::Wildcard { hardened: true }),
+            _ => None,
         }
     }
 
-    fn any_prefix() -> Prefix {
-        let mut levels = [Level::Wildcard { hardened: false }; LEVELS];
-        let mut i = 0;
-        while i < LEVELS {
-            levels[i] = any_level();
-            i += 1;
+    /// The rule of ScopedKeyAccess.kt for one level and the step at its depth: a fixed level agrees on index and hardening, a wildcard on
+    /// hardening alone.
+    fn level_agrees(level: &Level, step: u32) -> bool {
+        let (step_index, step_hardened) = (u64::from(step) % (1 << 31), step >= 1 << 31);
+        match *level {
+            Level::Fixed { index, hardened } => index == step_index && hardened == step_hardened,
+            Level::Wildcard { hardened } => hardened == step_hardened,
         }
-        let count: usize = kani::any();
-        kani::assume(count <= LEVELS);
-        Prefix { curve: kani::any(), levels, count }
     }
 
-    /// Up to `ENTRIES` prefixes on any curves, and how many of them are in use.
-    fn any_prefixes() -> ([Prefix; ENTRIES], usize) {
-        let empty = Prefix { curve: 0, levels: [Level::Wildcard { hardened: false }; LEVELS], count: 0 };
-        let mut prefixes = [empty; ENTRIES];
-        let mut i = 0;
-        while i < ENTRIES {
-            prefixes[i] = any_prefix();
-            i += 1;
-        }
-        let entries: usize = kani::any();
-        kani::assume(entries <= ENTRIES);
-        (prefixes, entries)
-    }
-
-    fn any_path() -> Path {
-        let mut steps = [Step { index: 0, hardened: false }; PATH];
-        let mut i = 0;
-        while i < PATH {
-            steps[i] = any_step();
-            i += 1;
-        }
+    /// The first entry of a list of any length, for any curve and any path of 1 to 16 steps, is read by the rule. It is malformed
+    /// exactly when it is cut short, its curve is above 32 bits, it has more than 16 levels, or a value stands for no level. Otherwise it takes two values and one for each level, and it covers the path exactly when it is on the curve, is no deeper than
+    /// the path, and each of its levels agrees with the step at its depth. No entry panics.
+    #[kani::proof]
+    #[kani::unwind(17)]
+    fn an_entry_is_read_by_the_rule() {
+        let scopes = any_scopes();
+        kani::assume(!scopes.is_empty());
+        let curve: u32 = kani::any();
+        let steps: [u32; MAX_LEVELS] = kani::any();
         let len: usize = kani::any();
-        kani::assume(len >= 1 && len <= PATH);
-        Path { steps, len }
-    }
+        kani::assume(1 <= len && len <= MAX_LEVELS);
 
-    fn encode_level(level: Level) -> u64 {
-        match level {
-            Level::Fixed { index, hardened } => u64::from(index | if hardened { HARDENED } else { 0 }),
-            Level::Wildcard { hardened } => WILDCARD | if hardened { u64::from(HARDENED) } else { 0 },
-        }
-    }
-
-    /// The flat list of the prefixes, as the Kotlin encoder writes it, and its length.
-    fn encode(prefixes: &[Prefix]) -> ([u64; FLAT], usize) {
-        let mut flat = [0u64; FLAT];
-        let mut len = 0;
-        let mut p = 0;
-        while p < prefixes.len() {
-            let prefix = prefixes[p];
-            flat[len] = u64::from(prefix.curve);
-            flat[len + 1] = prefix.count as u64;
-            len += 2;
-            let mut l = 0;
-            while l < prefix.count {
-                flat[len] = encode_level(prefix.levels[l]);
-                len += 1;
-                l += 1;
+        let mut well_formed = scopes.len() >= 2 && scopes[0] < 1 << 32 && scopes[1] <= 16 && scopes[1] <= scopes.len() as u64 - 2;
+        let count = if well_formed { scopes[1] as usize } else { 0 };
+        let mut covers = scopes[0] == u64::from(curve) && count <= len;
+        let mut depth = 0;
+        while depth < count {
+            match level_of(scopes[2 + depth]) {
+                Some(level) => covers = covers && level_agrees(&level, steps[depth]),
+                None => well_formed = false,
             }
-            p += 1;
+            depth += 1;
         }
-        (flat, len)
+        let expected = if well_formed { (2 + count, covers) } else { (0, false) };
+        assert!(entry(curve, &steps[..len], scopes) == expected);
     }
 
-    /// The steps of the path in BIP-32 form, and their number.
-    fn encode_path(path: &Path) -> ([u32; PATH], usize) {
-        let mut bits = [0u32; PATH];
-        let mut i = 0;
-        while i < path.len {
-            bits[i] = path.steps[i].bits();
-            i += 1;
+    /// The curve, path and list that a harness passes to [`allows`], so [`entry_as_proved`] can check that it gets those very ones.
+    static PASSED: [AtomicUsize; 5] = [const { AtomicUsize::new(0) }; 5];
+
+    fn pass(curve: u32, path: &[u32], scopes: &[u64]) {
+        PASSED[0].store(curve as usize, Relaxed);
+        PASSED[1].store(path.as_ptr() as usize, Relaxed);
+        PASSED[2].store(path.len(), Relaxed);
+        PASSED[3].store(scopes.as_ptr() as usize, Relaxed);
+        PASSED[4].store(scopes.len(), Relaxed);
+    }
+
+    /// [`entry`] as the first layer proves it, for the entries the harness describes. An entry is malformed, or has the next entry after
+    /// it and no start between the two. The entry at [`BROKEN`] is malformed and none is when that is [`NONE`]; the entry at
+    /// [`COVERING`] covers the path and none does when that is [`NONE`].
+    fn entry_as_proved(curve: u32, path: &[u32], scopes: &[u64]) -> (usize, bool) {
+        assert!(curve as usize == PASSED[0].load(Relaxed));
+        assert!(path.as_ptr() as usize == PASSED[1].load(Relaxed) && path.len() == PASSED[2].load(Relaxed));
+        assert!(1 <= path.len() && path.len() <= MAX_LEVELS);
+        let list_len = PASSED[4].load(Relaxed);
+        assert!(!scopes.is_empty() && scopes.len() <= list_len);
+        let at = list_len - scopes.len();
+        assert!(scopes.as_ptr() as usize == PASSED[3].load(Relaxed) + at * size_of::<u64>());
+        assert!(at == START.load(Relaxed));
+        let (covering, broken) = (COVERING.load(Relaxed), BROKEN.load(Relaxed));
+        if at == broken || (broken != NONE && at != covering && kani::any()) {
+            return (0, false);
         }
-        (bits, path.len)
+        let next: usize = kani::any();
+        kani::assume(at + 2 <= next && next <= at + 2 + MAX_LEVELS && next <= list_len);
+        START.store(next, Relaxed);
+        kani::assume(covering <= at || next <= covering);
+        kani::assume(broken <= at || next <= broken);
+        (next - at, at == covering || (covering != NONE && kani::any()))
     }
 
-    /// The rule of ScopedKeyAccess.kt for a path of at least one step: some prefix on the curve is no deeper than the path, and each
-    /// of its levels agrees with the step at its depth. A fixed level agrees on index and hardening; a wildcard on hardening alone.
-    fn rule(curve: u32, path: &Path, prefixes: &[Prefix]) -> bool {
-        let mut p = 0;
-        while p < prefixes.len() {
-            let prefix = prefixes[p];
-            if prefix.curve == curve && prefix.count <= path.len {
-                let mut matches = true;
-                let mut l = 0;
-                while l < prefix.count {
-                    let step = path.steps[l];
-                    let agrees = match prefix.levels[l] {
-                        Level::Fixed { index, hardened } => index == step.index && hardened == step.hardened,
-                        Level::Wildcard { hardened } => hardened == step.hardened,
-                    };
-                    matches = matches && agrees;
-                    l += 1;
-                }
-                if matches {
-                    return true;
-                }
-            }
-            p += 1;
-        }
-        false
-    }
-
-    /// (a) The decision equals the rule for every path of one to six steps and every list of up to two prefixes of up to five levels,
-    /// on any curves, with every index below 2^31. No other input is assumed away.
+    /// The decision equals the rule, for a scope list of any length, any path and any curve: a path is allowed exactly when it has 1 to 16
+    /// steps, every entry of the list is well formed, and some entry covers the path on the curve. What an entry is, and when it is
+    /// well formed and covers the path, is what [`an_entry_is_read_by_the_rule`] proves. No input panics.
     #[kani::proof]
-    #[kani::unwind(8)]
-    fn allows_equals_the_rule_for_every_well_formed_input() {
+    #[kani::stub(entry, entry_as_proved)]
+    fn allows_equals_the_rule_for_a_scope_list_of_any_length() {
         let curve: u32 = kani::any();
-        let path = any_path();
-        let (prefixes, entries) = any_prefixes();
-        let (flat, flat_len) = encode(&prefixes[..entries]);
-        let (steps, len) = encode_path(&path);
-        assert_eq!(allows(curve, &steps[..len], &flat[..flat_len]), rule(curve, &path, &prefixes[..entries]));
-    }
+        let path = kani::arbitrary::any_slice_ref_unbounded::<u32>();
+        let scopes = any_scopes();
+        pass(curve, path, scopes);
+        let (covering, broken): (usize, usize) = (kani::any(), kani::any());
+        kani::assume(covering == NONE || covering < scopes.len());
+        kani::assume(broken == NONE || (broken < scopes.len() && broken != covering));
+        COVERING.store(covering, Relaxed);
+        BROKEN.store(broken, Relaxed);
+        START.store(0, Relaxed);
 
-    /// (b) No prefix on another curve allows a path, whatever the path and the levels are.
-    #[kani::proof]
-    #[kani::unwind(8)]
-    fn a_curve_no_prefix_declares_is_refused() {
-        let curve: u32 = kani::any();
-        let path = any_path();
-        let (prefixes, entries) = any_prefixes();
-        let mut p = 0;
-        while p < entries {
-            kani::assume(prefixes[p].curve != curve);
-            p += 1;
-        }
-        let (flat, flat_len) = encode(&prefixes[..entries]);
-        let (steps, len) = encode_path(&path);
-        assert!(!allows(curve, &steps[..len], &flat[..flat_len]));
-    }
-
-    /// (c) A fixed level whose index or hardening differs from the step at its depth does not cover the path. The prefix is on the
-    /// path's curve and no deeper than the path, so that level is the only reason the prefix can be refused.
-    #[kani::proof]
-    #[kani::unwind(8)]
-    fn a_fixed_level_that_differs_from_its_step_refuses_the_path() {
-        let curve: u32 = kani::any();
-        let mut prefix = any_prefix();
-        prefix.curve = curve;
-        let depth: usize = kani::any();
-        kani::assume(depth < prefix.count);
-        let index: u32 = kani::any::<u32>() & !HARDENED;
-        let hardened: bool = kani::any();
-        prefix.levels[depth] = Level::Fixed { index, hardened };
-        let path = any_path();
-        kani::assume(prefix.count <= path.len);
-        let step = path.steps[depth];
-        kani::assume(step.index != index || step.hardened != hardened);
-        let (flat, flat_len) = encode(&[prefix]);
-        let (steps, len) = encode_path(&path);
-        assert!(!allows(curve, &steps[..len], &flat[..flat_len]));
-    }
-
-    /// (d1) An empty path, or a path longer than 16 steps, is refused whatever the scopes are. Paths of up to 18 steps are tried.
-    #[kani::proof]
-    #[kani::unwind(8)]
-    fn an_empty_or_overlong_path_is_refused() {
-        let curve: u32 = kani::any();
-        let steps: [u32; MAX_LEVELS + 2] = kani::any();
-        let len: usize = kani::any();
-        kani::assume(len == 0 || (MAX_LEVELS < len && len <= MAX_LEVELS + 2));
-        let (prefixes, entries) = any_prefixes();
-        let (flat, flat_len) = encode(&prefixes[..entries]);
-        assert!(!allows(curve, &steps[..len], &flat[..flat_len]));
-    }
-
-    /// (d2) A malformed scope list is refused whatever the path is. The list is a well-formed one of one or two prefixes, damaged in
-    /// one of five ways: truncated, a count of 17, a curve above 32 bits, a stray bit above the wildcard flag, or index bits on a
-    /// wildcard.
-    #[kani::proof]
-    #[kani::unwind(8)]
-    fn a_malformed_scope_list_is_refused() {
-        let curve: u32 = kani::any();
-        let path = any_path();
-        let (prefixes, entries) = any_prefixes();
-        kani::assume(entries >= 1);
-        let (mut flat, mut flat_len) = encode(&prefixes[..entries]);
-        let damage: u8 = kani::any();
-        kani::assume(damage < 5);
-        match damage {
-            0 => flat_len -= 1,
-            1 => flat[1] = MAX_LEVELS as u64 + 1,
-            2 => flat[0] |= 1 << 32,
-            3 => flat[flat_len - 1] |= 1 << 40,
-            _ => flat[flat_len - 1] = WILDCARD | 1,
-        }
-        let (steps, len) = encode_path(&path);
-        assert!(!allows(curve, &steps[..len], &flat[..flat_len]));
-    }
-
-    /// (e) No input panics, indexes out of bounds or overflows: any list of up to 8 values, with any values, and any path of up to 18
-    /// values. Kani checks these properties on every run by default; this harness makes no other claim.
-    #[kani::proof]
-    #[kani::unwind(8)]
-    fn no_input_panics() {
-        let curve: u32 = kani::any();
-        let flat: [u64; 8] = kani::any();
-        let flat_len: usize = kani::any();
-        kani::assume(flat_len <= 8);
-        let steps: [u32; 18] = kani::any();
-        let len: usize = kani::any();
-        kani::assume(len <= 18);
-        let _ = allows(curve, &steps[..len], &flat[..flat_len]);
+        let rule = 1 <= path.len() && path.len() <= 16 && broken == NONE && covering != NONE;
+        assert!(allows(curve, path, scopes) == rule);
     }
 }
