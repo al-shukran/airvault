@@ -62,7 +62,7 @@ class RouterOracleCasesTest {
 
     private companion object {
         const val SELECTOR_CHARS = 10
-        const val MINIMUM_CASES = 18
+        const val MINIMUM_CASES = 45
         val READ = setOf("danger", "caution", "clean")
     }
 }
