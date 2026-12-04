@@ -87,7 +87,7 @@ class EthSignRequest(
             }
 
         private fun parse(urCbor: ByteArray): EthSignRequest {
-            val fields = fieldsOf(Cbor.decode(urCbor, strictKeyOrder = true))
+            val fields = fieldsOf(Cbor.decodeRequest(urCbor))
 
             val requestId = fields[1L]?.let { requestIdOf(it) }
 

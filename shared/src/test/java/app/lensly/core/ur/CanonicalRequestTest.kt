@@ -1,7 +1,9 @@
 package app.lensly.core.ur
 
+import app.airvault.chains.algorand.AlgoSignRequest
 import app.airvault.chains.evm.signer.EthSignRequest
 import app.airvault.chains.solana.signer.SolSignRequest
+import app.lensly.fuzz.FuzzSeeds
 import com.sparrowwallet.hummingbird.URDecoder
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -10,7 +12,7 @@ import org.web3j.utils.Numeric
 
 /**
  * #1806 and #659: a request parser refuses a payload whose map keys are out of order, and reads the same fields in their canonical
- * order. The payloads are Keystone's test vectors, which are canonical.
+ * order. The Ethereum and Solana payloads are Keystone's test vectors, which are canonical; the Algorand one is the seed of its fuzz target.
  */
 class CanonicalRequestTest {
 
@@ -27,6 +29,14 @@ class CanonicalRequestTest {
         val canonical = Numeric.hexStringToByteArray(KEYSTONE_SOL_REQUEST)
         assertIs<SolSignRequest.Result.Ok>(SolSignRequest.decode(canonical))
         val rejected = assertIs<SolSignRequest.Result.Rejected>(SolSignRequest.decode(reversedEntries(canonical)))
+        assertTrue(rejected.reason.contains("strictly increasing"), rejected.reason)
+    }
+
+    @Test
+    fun algoSignRequestRefusesKeysOutOfOrder() {
+        val canonical = FuzzSeeds.bytes("algorand").first()
+        assertIs<AlgoSignRequest.Result.Ok>(AlgoSignRequest.decode(canonical))
+        val rejected = assertIs<AlgoSignRequest.Result.Rejected>(AlgoSignRequest.decode(reversedEntries(canonical)))
         assertTrue(rejected.reason.contains("strictly increasing"), rejected.reason)
     }
 

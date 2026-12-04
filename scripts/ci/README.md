@@ -68,7 +68,7 @@ which is what a local run does. The first log line of the "Decide what the chang
 | `apk` | the Lumio debug APK, `:lumio:assembleDebug` | nightly `build` |
 | `android-tests` | androidTest and benchmark compile of `:app` and `:lumio` | nightly `build` |
 
-`islands/kani-heavy.txt` holds the Kani harnesses whose peak memory (13.5 to 14.9 GB each) is too close to the 16 GB GitHub runner's limit: the runner died on them even one at a time. No workflow runs them. `scripts/ci/run-step.sh kani-heavy` runs them by hand, one at a time, on a machine with 32 GB or more. Each passed on a 64 GB laptop on 2026-12-03; #2037 tracks reshaping them to fit the runner.
+`islands/kani-heavy.txt` holds the Kani harnesses whose peak memory (13.7 to 14.9 GB each) is too close to the 16 GB GitHub runner's limit: the runner died on them even one at a time. No workflow runs them. `scripts/ci/run-step.sh kani-heavy` runs them by hand, one at a time, on a machine with 32 GB or more. Each passed on a 64 GB laptop on 2026-12-03; #2037 tracks reshaping them to fit the runner.
 
 Every Gradle call runs with `--offline`, except `resolve`, and none runs with `--continue`. A missing artifact then fails by name.
 The fix is in the build's `resolveAll` wiring (`build.gradle.kts`), not a rerun of the job.

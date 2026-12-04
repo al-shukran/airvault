@@ -22,7 +22,7 @@ const val UUID_TAG = 37L
  *
  * Decoding is strict. Indefinite lengths, floats, simple values other than booleans, negative integers,
  * integers of 2^63 or more, and nesting deeper than [ParserLimits.MAX_CBOR_DEPTH] are rejected. Every argument must be in
- * its shortest form, and with `strictKeyOrder` the keys of a map must be strictly increasing (see [decode]). A payload with
+ * its shortest form, and [decodeRequest] also requires the keys of a map to be strictly increasing. A payload with
  * more than [ParserLimits.MAX_CBOR_ITEMS] items, or one that runs past its decode budget, is rejected too. Every declared
  * length is checked against the bytes that remain before anything is allocated.
  */
@@ -51,18 +51,25 @@ sealed class Cbor {
             Islands.cborCheck(ByteArray(0), ParserLimits.MAX_CBOR_DEPTH, ParserLimits.MAX_CBOR_ITEMS, false) == Islands.CBOR_TRUNCATED
 
         /**
-         * Decodes exactly one item that fills all of [bytes]. Throws [MalformedPayloadException] otherwise.
-         *
-         * The canonical check of islands/src/cbor.rs runs first. It refuses every argument that is not in its shortest form, and,
-         * with [strictKeyOrder], every map whose keys are not strictly increasing by their encodings (RFC 8949 section 4.2.1).
-         * Only the request payloads ask for the key order. A pairing that a released Lensly wrote has unsorted keys, so its
-         * reader does not.
+         * Decodes the payload of a sign request: exactly one item that fills all of [bytes], in which the keys of every map are
+         * strictly increasing by their encodings (RFC 8949 section 4.2.1). Throws [MalformedPayloadException] otherwise. Every
+         * request parser reads its payload here.
          */
-        fun decode(
-            bytes: ByteArray,
-            budget: DecodeBudget = DecodeBudget("CBOR", ParserLimits.MAX_CBOR_ITEMS),
-            strictKeyOrder: Boolean = false,
-        ): Cbor {
+        fun decodeRequest(bytes: ByteArray): Cbor =
+            decode(bytes, DecodeBudget("CBOR", ParserLimits.MAX_CBOR_ITEMS), strictKeyOrder = true)
+
+        /**
+         * Decodes exactly one item that fills all of [bytes], with map keys in any order. Throws [MalformedPayloadException]
+         * otherwise. It reads payloads that are not requests: a pairing that a released Lensly wrote has unsorted keys.
+         */
+        fun decode(bytes: ByteArray, budget: DecodeBudget = DecodeBudget("CBOR", ParserLimits.MAX_CBOR_ITEMS)): Cbor =
+            decode(bytes, budget, strictKeyOrder = false)
+
+        /**
+         * The canonical check of islands/src/cbor.rs runs first. It refuses every argument that is not in its shortest form, and,
+         * with [strictKeyOrder], every map whose keys are not strictly increasing.
+         */
+        private fun decode(bytes: ByteArray, budget: DecodeBudget, strictKeyOrder: Boolean): Cbor {
             val refusal = Islands.cborCheck(bytes, ParserLimits.MAX_CBOR_DEPTH, budget.maxItems, strictKeyOrder)
             if (refusal != Islands.CBOR_OK) malformed(refusalReason(refusal, budget.maxItems))
             val reader = Reader(bytes, budget)

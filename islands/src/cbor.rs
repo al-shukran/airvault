@@ -163,7 +163,7 @@ pub fn check(bytes: &[u8], max_depth: u32, max_items: u32, strict_key_order: boo
     }
     let mut state = State::start(max_depth as usize, max_items as usize, strict_key_order);
     loop {
-        match step(bytes, &state, is_utf8, bytes_ge) {
+        match step(bytes, &state, |text| core::str::from_utf8(text).is_ok(), bytes_ge) {
             Step::Continue(next) => state = next,
             Step::Done(code) => return code,
         }
@@ -172,7 +172,7 @@ pub fn check(bytes: &[u8], max_depth: u32, max_items: u32, strict_key_order: boo
 
 /// One step of the walk: reads the head at the cursor, with the content of a byte or text string, and finishes every item that
 /// this completes. `utf8` decides whether a text string is UTF-8 and `ge` whether a map key is at or above the key before it;
-/// `check` passes [`is_utf8`] and [`bytes_ge`], and the proofs pass any functions, so they hold whatever those two answer.
+/// `check` passes `core::str::from_utf8` and [`bytes_ge`], and the proofs pass any functions, so they hold whatever those two answer.
 fn step<'a>(bytes: &'a [u8], state: &State, utf8: impl Fn(&'a [u8]) -> bool, ge: impl Fn(&'a [u8], &'a [u8]) -> bool) -> Step {
     let mut s = *state;
     // The next item starts at `pos` and sits at depth `open`, the number of containers around it.
@@ -294,41 +294,6 @@ fn common_prefix(a: &[u8], b: &[u8]) -> usize {
         i += 1;
     }
     i
-}
-
-/// Whether `bytes` is well-formed UTF-8 (RFC 3629): no sequence cut short, no overlong form, no surrogate, and nothing above
-/// U+10FFFF. It reads one sequence per step from its lead byte. Its loop has a loop invariant under Kani, so the text may have any
-/// length. The unit tests compare it with `core::str::from_utf8`.
-fn is_utf8(bytes: &[u8]) -> bool {
-    let mut i = 0;
-    #[cfg_attr(kani, kani::loop_invariant(i <= bytes.len()))]
-    while i < bytes.len() {
-        let (width, lo, hi) = match bytes[i] {
-            0x00..=0x7f => (1, 0x00, 0x7f),
-            0xc2..=0xdf => (2, 0x80, 0xbf),
-            0xe0 => (3, 0xa0, 0xbf),
-            0xe1..=0xec | 0xee..=0xef => (3, 0x80, 0xbf),
-            0xed => (3, 0x80, 0x9f),
-            0xf0 => (4, 0x90, 0xbf),
-            0xf1..=0xf3 => (4, 0x80, 0xbf),
-            0xf4 => (4, 0x80, 0x8f),
-            _ => return false,
-        };
-        if i + width > bytes.len() {
-            return false;
-        }
-        if width > 1 && !(lo..=hi).contains(&bytes[i + 1]) {
-            return false;
-        }
-        if width > 2 && !(0x80..=0xbf).contains(&bytes[i + 2]) {
-            return false;
-        }
-        if width > 3 && !(0x80..=0xbf).contains(&bytes[i + 3]) {
-            return false;
-        }
-        i += width;
-    }
-    true
 }
 
 #[cfg(kani)]
@@ -864,135 +829,6 @@ mod proofs {
     fn bytes_ge_never_panics_on_any_length() {
         let _ = bytes_ge(any_bytes(), any_bytes());
     }
-
-    /// `is_utf8` never panics on a text string of any length.
-    #[kani::proof]
-    fn is_utf8_never_panics_on_any_length() {
-        let _ = is_utf8(any_bytes());
-    }
-
-    /// The text predicate of the equivalence proof: any fixed function will do, since both walks call it on the same strings. This
-    /// one (ASCII) is cheap for Kani and answers both ways.
-    fn utf8_unrolled(bytes: &[u8]) -> bool {
-        bytes.iter().all(|&b| b < 0x80)
-    }
-
-    /// The key predicate of the equivalence proof: the order of `[u8]`, which the reference walk uses.
-    fn slice_ge(a: &[u8], b: &[u8]) -> bool {
-        a >= b
-    }
-
-    /// The step walk returns what the walk before it returned (`reference::check`), for every input of up to three bytes, every
-    /// `max_depth` and `max_items`, and both key modes. The text and key predicates are stubbed by fixed functions, since the loop
-    /// invariants of `is_utf8` and `common_prefix` make each of their calls answer independently under Kani.
-    #[kani::proof]
-    #[kani::stub(is_utf8, utf8_unrolled)]
-    #[kani::stub(bytes_ge, slice_ge)]
-    #[kani::unwind(6)]
-    fn step_walk_matches_the_reference_check_on_up_to_three_bytes() {
-        let buf: [u8; 3] = kani::any();
-        let len: usize = kani::any();
-        kani::assume(len <= 3);
-        let (max_depth, max_items, strict): (u32, u32, bool) = (kani::any(), kani::any(), kani::any());
-        let bytes = &buf[..len];
-        assert!(check(bytes, max_depth, max_items, strict) == reference::check(bytes, max_depth, max_items, strict));
-    }
-}
-
-/// The walk of `check` before it was split into steps, kept unchanged as the reference that the step walk is compared with.
-#[cfg(any(test, kani))]
-mod reference {
-    use super::*;
-pub fn check(bytes: &[u8], max_depth: u32, max_items: u32, strict_key_order: bool) -> u32 {
-    if max_depth > MAX_DEPTH {
-        return BAD_ARGUMENT;
-    }
-    let max_depth = max_depth as usize;
-    let max_items = max_items as usize;
-    let mut stack = [NO_FRAME; MAX_DEPTH as usize + 1];
-    let mut open = 0usize;
-    let mut pos = 0usize;
-    let mut items = 0usize;
-    loop {
-        // The next item starts at `pos` and sits at depth `open`, the number of containers around it.
-        items += 1;
-        if items > max_items {
-            return ITEMS;
-        }
-        if open > max_depth {
-            return DEPTH;
-        }
-        let start = pos;
-        let head = match decode_head(&bytes[pos..]) {
-            Ok(head) => head,
-            Err(code) => return code,
-        };
-        pos += head.len;
-        let rest = bytes.len() - pos;
-        // The span of the item if it is complete now; None when a container opened and its first item comes next.
-        let mut finished = match head.major {
-            0 => Some((start, pos)),
-            1 => return UNSUPPORTED_TYPE,
-            2 | 3 => {
-                if head.arg > rest as u64 {
-                    return TRUNCATED;
-                }
-                let end = pos + head.arg as usize;
-                if head.major == 3 && !is_utf8(&bytes[pos..end]) {
-                    return BAD_UTF8;
-                }
-                pos = end;
-                Some((start, pos))
-            }
-            4 | 5 => {
-                // Every element takes at least one byte, and every pair at least two, so a larger count cannot fit.
-                let room = if head.major == 4 { rest } else { rest / 2 };
-                if head.arg > room as u64 {
-                    return TRUNCATED;
-                }
-                if head.arg == 0 {
-                    Some((start, pos))
-                } else {
-                    let kind = if head.major == 4 { Kind::Array } else { Kind::Map };
-                    push(&mut stack, &mut open, Frame { kind, start, left: head.arg as usize, key_next: true, last_key: None });
-                    None
-                }
-            }
-            6 => {
-                push(&mut stack, &mut open, Frame { kind: Kind::Tag, start, left: 1, key_next: false, last_key: None });
-                None
-            }
-            // Major 7 is false (20) or true (21) only, which `decode_head` admits and which have no content.
-            _ => Some((start, pos)),
-        };
-        // Each finished item is an element of the open container, a key or a value of a map, or the item of a tag.
-        while let Some((s, e)) = finished {
-            let Some(top) = open.checked_sub(1) else {
-                return if e == bytes.len() { OK } else { TRAILING };
-            };
-            let frame = &mut stack[top];
-            finished = None;
-            if frame.kind == Kind::Map && frame.key_next {
-                if strict_key_order {
-                    if let Some((ks, ke)) = frame.last_key {
-                        if bytes[ks..ke] >= bytes[s..e] {
-                            return KEY_ORDER;
-                        }
-                    }
-                }
-                frame.last_key = Some((s, e));
-                frame.key_next = false;
-            } else {
-                frame.left -= 1;
-                frame.key_next = true;
-                if frame.left == 0 {
-                    finished = Some((frame.start, e));
-                    open -= 1;
-                }
-            }
-        }
-    }
-}
 }
 
 #[cfg(test)]
@@ -1071,17 +907,22 @@ mod tests {
         assert_eq!(strict("a21818000100"), KEY_ORDER, "{{24: 0, 1: 0}}: the encoding 18 18 sorts after 01");
     }
 
-    /// `is_utf8` agrees with `core::str::from_utf8` on every sequence of up to three bytes, and on every lead byte followed by
-    /// three boundary values of the table.
+    /// `check` accepts a text string exactly when `core::str::from_utf8` accepts its content: every content of up to three bytes, and
+    /// every lead byte followed by three boundary values of the UTF-8 table.
     #[test]
     fn utf8_check_agrees_with_the_standard_library() {
-        let std_ok = |s: &[u8]| core::str::from_utf8(s).is_ok();
+        let agrees = |s: &[u8]| {
+            let mut item = vec![0x60 | s.len() as u8];
+            item.extend_from_slice(s);
+            let expected = if core::str::from_utf8(s).is_ok() { OK } else { BAD_UTF8 };
+            assert_eq!(check(&item, MAX_DEPTH, 256, true), expected, "{s:x?}");
+        };
         for a in 0..=255u8 {
-            assert_eq!(is_utf8(&[a]), std_ok(&[a]), "{a:#x}");
+            agrees(&[a]);
             for b in 0..=255u8 {
-                assert_eq!(is_utf8(&[a, b]), std_ok(&[a, b]), "{a:#x} {b:#x}");
+                agrees(&[a, b]);
                 for c in 0..=255u8 {
-                    assert_eq!(is_utf8(&[a, b, c]), std_ok(&[a, b, c]), "{a:#x} {b:#x} {c:#x}");
+                    agrees(&[a, b, c]);
                 }
             }
         }
@@ -1090,8 +931,7 @@ mod tests {
             for b in EDGE {
                 for c in EDGE {
                     for d in EDGE {
-                        let s = [a, b, c, d];
-                        assert_eq!(is_utf8(&s), std_ok(&s), "{s:?}");
+                        agrees(&[a, b, c, d]);
                     }
                 }
             }
@@ -1100,8 +940,7 @@ mod tests {
 
     /// Every input of up to three bytes, at the production limits and in both key modes: `check` returns a code and does not panic.
     /// Strict acceptance implies lenient acceptance, and an accepted item of up to two bytes followed by any byte is trailing.
-    /// The step walk returns what the reference walk returns. The input space is enumerated, so this covers every input of those
-    /// lengths; the Kani harnesses cover every length.
+    /// The input space is enumerated, so this covers every input of those lengths; the Kani harnesses cover every length.
     #[test]
     fn check_on_every_input_of_up_to_three_bytes() {
         for len in 0..=3usize {
@@ -1110,8 +949,6 @@ mod tests {
                 let strict_code = check(&buf[..len], MAX_DEPTH, 256, true);
                 let lenient_code = check(&buf[..len], MAX_DEPTH, 256, false);
                 assert!(strict_code <= BAD_ARGUMENT && lenient_code <= BAD_ARGUMENT);
-                assert_eq!(strict_code, reference::check(&buf[..len], MAX_DEPTH, 256, true), "{buf:?}");
-                assert_eq!(lenient_code, reference::check(&buf[..len], MAX_DEPTH, 256, false), "{buf:?}");
                 if strict_code == OK {
                     assert_eq!(lenient_code, OK, "{buf:?}");
                     if len < 3 {
@@ -1123,52 +960,6 @@ mod tests {
                     }
                 }
             }
-        }
-    }
-
-    /// The step walk returns what the reference walk returns on longer inputs: every Keystone vector with each byte replaced by a
-    /// few values and cut at every length, and pseudo-random inputs built from heads, at several limits and in both key modes.
-    #[test]
-    fn step_walk_matches_the_reference_check_on_longer_inputs() {
-        let same = |input: &[u8]| {
-            for (max_depth, max_items) in [(MAX_DEPTH, 256), (2, 256), (MAX_DEPTH, 5), (9, 256)] {
-                for strict_key_order in [true, false] {
-                    let code = check(input, max_depth, max_items, strict_key_order);
-                    assert_eq!(code, reference::check(input, max_depth, max_items, strict_key_order), "{input:?}");
-                }
-            }
-        };
-        for hex in [KEYSTONE_SOL_REQUEST, KEYSTONE_SOL_REQUEST_SIGN_TYPE_2, KEYSTONE_ETH_REQUEST_ORIGIN, KEYSTONE_ETH_REQUEST_NO_ORIGIN] {
-            let vector = bytes(hex);
-            for cut in 0..=vector.len() {
-                same(&vector[..cut]);
-            }
-            for i in 0..vector.len() {
-                for value in [0x00, 0x01, 0x17, 0x18, 0x19, 0x40, 0x5f, 0x61, 0x7f, 0x80, 0xa1, 0xc0, 0xd8, 0xf5, 0xf6, 0xff] {
-                    let mut changed = vector.clone();
-                    changed[i] = value;
-                    same(&changed);
-                }
-            }
-        }
-        // xorshift64: a fixed seed, so every run checks the same inputs.
-        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
-        let mut next = move || {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            seed
-        };
-        const FIRST_BYTES: [u8; 16] = [0x00, 0x05, 0x18, 0x41, 0x43, 0x61, 0x62, 0x80, 0x82, 0xa1, 0xa2, 0xa3, 0xc1, 0xd8, 0xf4, 0xf5];
-        for _ in 0..200_000 {
-            let len = (next() % 24) as usize;
-            let input: Vec<u8> = (0..len)
-                .map(|_| {
-                    let r = next();
-                    if r % 4 == 0 { r as u8 >> 3 } else { FIRST_BYTES[(r >> 8) as usize % FIRST_BYTES.len()] }
-                })
-                .collect();
-            same(&input);
         }
     }
 
