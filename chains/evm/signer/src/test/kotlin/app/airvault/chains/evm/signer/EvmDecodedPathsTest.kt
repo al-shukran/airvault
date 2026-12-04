@@ -1,9 +1,12 @@
 package app.airvault.chains.evm.signer
 
+import app.airvault.abi.AbiDecoder
 import app.airvault.abi.AbiValue
 import app.airvault.abi.DecodedParam
 import app.airvault.abi.WhitelistParam
 import app.airvault.core.model.FieldPath
+import app.lensly.core.registry.Registry
+import app.lensly.core.ur.PathStep
 import app.lensly.core.wallet.toHex
 import java.math.BigInteger
 import java.nio.charset.StandardCharsets
@@ -93,6 +96,25 @@ class EvmDecodedPathsTest {
             "domain.name", "domain.chainId", "items[0].receiver", "items[0].tags[0]", "items[0].tags[1]", "items[1].receiver", "items[1].tags", "none",
         )
         assertEquals(expected.map { FieldPath("eip712.$it") }, typedPaths(typed))
+    }
+
+    /** The review's decoded set is the paths of the signed values and the chain ID, so a path the builder leaves out fails here. */
+    @Test
+    fun theReviewDecodesThePathOfEverySignedValue() {
+        val tx = transaction(TxType.EIP1559).copy(value = BigInteger.ZERO, data = "0x" + transfer.toHex())
+        val json = """{"types":{"Mail":[{"name":"text","type":"string"}]},"primaryType":"Mail","domain":{"name":"Shop"},"message":{"text":"hi"}}"""
+        val signed = "type,chainId,nonce,to,value,data.function,data.to,data.value,gasLimit,maxPriorityFeePerGas,maxFeePerGas,accessList"
+        assertEquals(signed.split(',').map { FieldPath("evm.$it") }.toSet(), decodedOf(DataType.TYPED_TRANSACTION, checkNotNull(tx.encode())))
+        assertEquals(setOf(FieldPath("evm.message"), FieldPath("evm.chainId")), decodedOf(DataType.PERSONAL_MESSAGE, "hi".toByteArray()))
+        val typed = setOf("eip712.domain.name", "eip712.text", "evm.chainId")
+        assertEquals(typed.map(::FieldPath).toSet(), decodedOf(DataType.TYPED_DATA, json.toByteArray()))
+    }
+
+    private fun decodedOf(type: DataType, signData: ByteArray): Set<FieldPath> {
+        val path = listOf(PathStep(44, true), PathStep(60, true), PathStep(0, true), PathStep(0, false), PathStep(0, false))
+        val request = EthSignRequest(null, signData, type, 1, path, null, null, null)
+        val builder = EvmReviewBuilder(Registry(networks = emptyList(), tokens = emptyList()), { calldata, params -> AbiDecoder.decode(calldata, params) })
+        return assertIs<EvmReviewResult.Ok>(builder.review(EvmRequestParser.parsedOf(request), SPENDER)).review.coverage.decoded
     }
 
     private fun callRead(call: ContractCall) = CalldataRead.Call(assertNotNull(CheckedCall.of(call, checkNotNull(call.encode()))))
