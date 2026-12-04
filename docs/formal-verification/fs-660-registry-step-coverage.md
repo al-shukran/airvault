@@ -82,6 +82,6 @@ Notes explain. They are not claims, and nothing below is evidence.
 - P3.9 names no evidence on master: the test that checks it comes with the fix of #2590.
 - P3.10: P4.3 proves that a call with no steps is the unreadable line; that a call not in its canonical form gives no steps, and the tick, are not proved.
 - The router ledger has more harnesses in `islands/src/router.rs` (per-op writes, the accounting induction, the batch sum `sums_to`, the flat parsers) and the batch-sum gate `FundedBatch`; no line above names them.
-- The Lean files `UniversalRouterSteps.lean`, `V4SwapSteps.lean`, `V4OuterDecode.lean`, `SwapRouterSteps.lean`, `ProtocolSteps.lean`, `BulkerSteps.lean` and `CowSteps.lean` also hold theorems that compare Lensly's choices with a hand-written description of a contract (a `def` whose comment cites a `.sol` file). They are not claim lines.
+- The Lean files `UniversalRouterSteps.lean`, `V4SwapSteps.lean` and `V4OuterDecode.lean` also hold theorems that compare Lensly's choices with a hand-written description of a contract (a `def` whose comment cites a `.sol` file). They are not claim lines.
 - Bite checks are recorded in the merged PRs of #660 (among them #2535, #2537, #2546, #2558, #2564, #2565 and #2572) and in the pin checks of each Lean file.
 - Earlier prose (Purpose, State, Preconditions, Postconditions, Invariants, Verification Method, Traceability, Assumptions, Trusted Base, Out of Scope and Status) is deleted; git history keeps it.
