@@ -578,6 +578,77 @@ class SwapRouterStepsTest {
         ),
     )
 
+    /**
+     * One SwapRouter02 call of the ETH-clause test: its item, whether it is a swap paid in WETH (whose line names the router's ETH when the
+     * router may hold some), and what it leaves of that ETH: [ethAfter] maps "may hold ETH" before the call to after it.
+     */
+    private class EthKind(val name: String, val item: ByteArray, val swapsWeth: Boolean, val ethAfter: (Boolean) -> Boolean = { it })
+
+    /**
+     * The calls of the ETH-clause test: the three swaps paid in WETH, a swap that keeps WETH in the router, refundETH, sweepToken of the
+     * zero address and of USDC to the caller, to the router and with a fee paid to the router, and unwrapWETH9.
+     */
+    private fun ethKinds(): List<EthKind> {
+        val zero = abiWord(BigInteger.ZERO)
+        val oneEth = abiWord(BigInteger.TEN.pow(18))
+        val fee500 = abiWord(BigInteger.valueOf(500))
+        fun sweep(token: String, recipient: String) = item("0xdf2ab5bb", abiAddressWord(token), zero, abiAddressWord(recipient))
+        fun sweepFeeToRouter(token: String) =
+            item("0xe0e189a0", abiAddressWord(token), zero, abiAddressWord(sender), fee50, abiAddressWord(SWAP_ROUTER))
+        return listOf(
+            EthKind("WETH exact input", item(EXACT_INPUT_SINGLE, abiAddressWord(WETH), abiAddressWord(USDC), fee500, abiAddressWord(sender), oneEth, zero, zero), true),
+            EthKind("WETH all in", item(EXACT_INPUT_SINGLE, abiAddressWord(WETH), abiAddressWord(USDC), fee500, abiAddressWord(sender), zero, zero, zero), true),
+            EthKind(
+                "WETH exact output",
+                item(EXACT_OUTPUT_SINGLE, abiAddressWord(WETH), abiAddressWord(USDC), fee500, abiAddressWord(sender), abiWord(BigInteger.valueOf(1000)), oneEth, zero),
+                true,
+            ),
+            EthKind("swap keeping WETH", item(EXACT_INPUT_SINGLE, abiAddressWord(USDC), abiAddressWord(WETH), fee500, abiAddressWord(FLAG_ROUTER), oneEth, zero, zero), false),
+            EthKind("refundETH", item("0x12210e8a"), false) { false },
+            EthKind("sweep ETH to the caller", sweep(NATIVE_COIN, sender), false) { false },
+            EthKind("sweep ETH to the router", sweep(NATIVE_COIN, SWAP_ROUTER), false),
+            EthKind("sweep ETH, fee to the router", sweepFeeToRouter(NATIVE_COIN), false) { true },
+            EthKind("sweep USDC to the caller", sweep(USDC, sender), false),
+            EthKind("sweep USDC to the router", sweep(USDC, SWAP_ROUTER), false),
+            EthKind("sweep USDC, fee to the router", sweepFeeToRouter(USDC), false),
+            EthKind("unwrapWETH9", unwrapItem(sender), false),
+        )
+    }
+
+    /**
+     * The swap display is unchanged by the router ledger's deletion (FS-660 L): a SwapRouter02 swap paid in WETH says it may be paid with
+     * the router's ETH exactly when the value sent, or a fee of a zero-address sweep paid to the router, put ETH there and no refundETH or
+     * zero-address sweep to another account took it out since. Every sequence of up to 3 calls, with no value and with 1 ETH.
+     */
+    @Test
+    fun theEthClauseFollowsTheValueSentARefundAndAZeroAddressSweep() {
+        val kinds = ethKinds()
+        var sequences = listOf(emptyList<Int>())
+        var checked = 0
+        repeat(3) {
+            sequences = sequences.flatMap { seq -> kinds.indices.map { seq + it } }
+            for (seq in sequences) {
+                for (value in listOf(BigInteger.ZERO, BigInteger.TEN.pow(18))) {
+                    val names = seq.map { kinds[it].name }
+                    val steps = multicallWith(value, *seq.map { kinds[it].item }.toTypedArray())
+                    assertTrue(steps.described, "$names $value")
+                    assertEquals(seq.size, steps.lines.size, "$names $value: ${steps.lines}")
+                    var holds = value.signum() > 0
+                    seq.forEachIndexed { index, k ->
+                        val line = steps.lines[index]
+                        assertFalse(line.contains("could not be read"), "$names $value: $line")
+                        if (kinds[k].swapsWeth) {
+                            assertEquals(holds, line.contains("ETH when it holds enough,"), "$names $value line $index: $line")
+                            checked++
+                        }
+                        holds = kinds[k].ethAfter(holds)
+                    }
+                }
+            }
+        }
+        assertTrue(checked > 0)
+    }
+
     @Test
     fun aSwapToTheRouterWithNoUnwrapOrSweepLeavesItsOutputThereInAMulticallAndOnItsOwn() {
         assertTrue(multicallOf(swapItem(FLAG_ROUTER)).leavesInRouter)
