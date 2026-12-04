@@ -184,7 +184,7 @@ class PairingCodecTest {
         val payload = RealisticPairing.payload().copy(addressBook = listOf(entry(0)))
         val envelope = Cbor.decode(PairingCodec.encode(payload, null)) as Cbor.Dict
         val body = (envelope.entries.first { (key, _) -> (key as Cbor.Uint).value == 7L }.second as Cbor.Bytes).value
-        Cbor.decode(body, strictKeyOrder = true)
+        Cbor.decodeRequest(body)
     }
 
     @Test

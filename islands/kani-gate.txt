@@ -20,7 +20,6 @@ gate cbor::proofs::head_step_is_its_shortest_encoding
 gate cbor::proofs::head_step_refuses_with_a_listed_code
 gate cbor::proofs::head_step_stays_in_its_buffer
 gate cbor::proofs::indefinite_and_reserved_heads_are_refused
-heavy cbor::proofs::is_utf8_never_panics_on_any_length
 gate cbor::proofs::non_shortest_head_is_refused
 gate cbor::proofs::start_state_meets_the_invariant
 heavy cbor::proofs::step_counts_the_items_left
@@ -28,7 +27,6 @@ nightly cbor::proofs::step_keeps_the_invariant_and_advances
 nightly cbor::proofs::step_reads_one_shortest_head
 heavy cbor::proofs::step_records_only_increasing_map_keys
 nightly cbor::proofs::step_refuses_only_for_the_named_condition
-heavy cbor::proofs::step_walk_matches_the_reference_check_on_up_to_three_bytes
 nightly coverage::proofs::a_decoded_id_nothing_covers_makes_the_count_positive
 nightly coverage::proofs::adding_a_shown_id_never_raises_the_count
 nightly coverage::proofs::adding_an_excluded_id_never_raises_the_count

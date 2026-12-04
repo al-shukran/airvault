@@ -104,26 +104,26 @@ class CborTest {
 
     // #1806: the reader accepted map keys in any order and repeated keys. The canonical order is requested by the request payloads.
     @Test
-    fun strictKeyOrderRefusesUnsortedAndDuplicateKeys() {
+    fun decodeRequestRefusesUnsortedAndDuplicateKeys() {
         val unsorted = Numeric.hexStringToByteArray("a202000100") // {2: 0, 1: 0}
         val duplicate = Numeric.hexStringToByteArray("a201000100") // {1: 0, 1: 0}
         assertEquals(2, (Cbor.decode(unsorted) as Cbor.Dict).entries.size)
         assertEquals(2, (Cbor.decode(duplicate) as Cbor.Dict).entries.size)
-        val unsortedError = assertFailsWith<MalformedPayloadException> { Cbor.decode(unsorted, strictKeyOrder = true) }
+        val unsortedError = assertFailsWith<MalformedPayloadException> { Cbor.decodeRequest(unsorted) }
         assertEquals("CBOR map keys are not in strictly increasing order", unsortedError.message)
-        assertFailsWith<MalformedPayloadException> { Cbor.decode(duplicate, strictKeyOrder = true) }
+        assertFailsWith<MalformedPayloadException> { Cbor.decodeRequest(duplicate) }
     }
 
     @Test
-    fun strictKeyOrderComparesTheEncodingsOfKeys() {
+    fun decodeRequestComparesTheEncodingsOfKeys() {
         // RFC 8949 section 4.2.1 sorts by the encoded bytes: "b" (61 62) before "aa" (62 61 61), and 1 (01) before 24 (18 18).
-        Cbor.decode(Numeric.hexStringToByteArray("a261620162616102"), strictKeyOrder = true)
-        Cbor.decode(Numeric.hexStringToByteArray("a20100181800"), strictKeyOrder = true)
+        Cbor.decodeRequest(Numeric.hexStringToByteArray("a261620162616102"))
+        Cbor.decodeRequest(Numeric.hexStringToByteArray("a20100181800"))
         assertFailsWith<MalformedPayloadException> {
-            Cbor.decode(Numeric.hexStringToByteArray("a262616101616202"), strictKeyOrder = true)
+            Cbor.decodeRequest(Numeric.hexStringToByteArray("a262616101616202"))
         }
         assertFailsWith<MalformedPayloadException> {
-            Cbor.decode(Numeric.hexStringToByteArray("a21818000100"), strictKeyOrder = true)
+            Cbor.decodeRequest(Numeric.hexStringToByteArray("a21818000100"))
         }
     }
 
@@ -141,7 +141,7 @@ class CborTest {
         )
         val bytes = Cbor.encode(released)
         assertEquals(5, (Cbor.decode(bytes) as Cbor.Dict).entries.size)
-        assertFailsWith<MalformedPayloadException> { Cbor.decode(bytes, strictKeyOrder = true) }
+        assertFailsWith<MalformedPayloadException> { Cbor.decodeRequest(bytes) }
     }
 
     @Test
