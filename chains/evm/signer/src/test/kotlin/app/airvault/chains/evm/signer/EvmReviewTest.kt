@@ -1102,6 +1102,7 @@ class EvmReviewTest {
         val review = reviewOf(txParsed(MULTICALL3, outer), builder(registry))
 
         assertEquals(listOf(AAVE_BORROW_PAYEE_WARNING), review.warnings.filter { it.code == "evm.steps" }.map { it.message })
+        assertListedContractWarning("a listed batch with a call inside a Multicall3 batch", review)
     }
 
     @Test
@@ -1154,6 +1155,7 @@ class EvmReviewTest {
 
         assertEquals(listOf("Unwrap all WETH the router holds → ETH for you, the sender"), review.sections.flatMap { it.rows }.map { it.label }.filter { it.startsWith("Unwrap") })
         assertTrue(review.warnings.none { it.code == "evm.steps" }, "${review.warnings}")
+        assertListedContractWarning("a SwapRouter02 multicall with a call", review)
     }
 
     @Test
@@ -1486,6 +1488,44 @@ class EvmReviewTest {
         // The last two are unknown calls, which keep their own DANGER and tick.
         listOf(txParsed(UR_V1_2_TX, swap), txParsed(UR_V2_TX, Numeric.hexStringToByteArray("0xdeadbeef"))).forEach {
             assertEquals(ACK_UNKNOWN_CALL, reviewOf(it, reviews).warnings.single { warning -> warning.code == "evm.unknown-call" }.acknowledge)
+        }
+    }
+
+    @Test
+    fun aPlainTransferToAListedContractInsideABatchKeepsTheUnknownCallDangerAlone() {
+        val registry = REGISTRY.withWhitelist(listOf(urEntry()))
+        val warn = builder(registry, unknownCalls = UnknownCallPolicy.WARN)
+        val refuse = builder(registry, unknownCalls = UnknownCallPolicy.REFUSE)
+        fun call(target: String, calldata: ByteArray, value: BigInteger = ONE_ETH) =
+            InnerCall(target, allowFailure = false, value = value, calldata = calldata, call = null, nested = multicallOf(calldata))
+        fun batch(vararg calls: InnerCall) = encodeMulticall(MulticallShape.AGGREGATE3_VALUE, deadline = null, calls = calls.toList())!!
+        val transfer = call(UR_V2_TX, ByteArray(0))
+        val swap = call(UR_V2_TX, urExecute(byteArrayOf(0x00), listOf(urSwapInput(SENDER))), value = BigInteger.ZERO)
+
+        // The list approves no selector here, so the call is an unknown call, with one DANGER and one tick.
+        val alone = mapOf(
+            "no calldata" to batch(transfer),
+            "no calldata, in a nested batch" to batch(call(MULTICALL3, batch(transfer))),
+            "one byte of calldata" to batch(call(UR_V2_TX, byteArrayOf(0x01))),
+        )
+        for ((name, calldata) in alone) {
+            val review = reviewOf(txParsed(MULTICALL3, calldata, value = ONE_ETH), warn)
+            assertEquals(listOf("evm.unknown-call"), review.warnings.map { it.code }, name)
+            assertEquals(Danger.DANGER, review.warnings.single().level, name)
+            assertEquals(ACK_UNKNOWN_CALL, review.warnings.single().acknowledge, name)
+        }
+        refusalOf(txParsed(MULTICALL3, batch(transfer), value = ONE_ETH), refuse)
+
+        // A call the list approves in the same batch still earns its own DANGER.
+        val both = reviewOf(txParsed(MULTICALL3, batch(transfer, swap), value = ONE_ETH), warn)
+        assertListedContractWarning("a transfer and a swap", both)
+        assertEquals(1, both.warnings.count { it.code == "evm.unknown-call" })
+
+        // The same transfer as the transaction itself shows the listed-contract DANGER, under both policies.
+        for (reviews in listOf(warn, refuse)) {
+            val direct = reviewOf(txParsed(UR_V2_TX, ByteArray(0), value = ONE_ETH), reviews)
+            assertListedContractWarning("the transaction itself", direct)
+            assertTrue(direct.warnings.none { it.code == "evm.unknown-call" })
         }
     }
 

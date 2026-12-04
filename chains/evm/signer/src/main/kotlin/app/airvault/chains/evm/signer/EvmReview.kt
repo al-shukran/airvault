@@ -591,7 +591,9 @@ class EvmReviewBuilder(
 
         /**
          * Adds [LISTED_CONTRACT_WARNING], once for the whole transaction. Every path that approves a call by the signed list comes here:
-         * a call ([whitelisted]), a batch the listed contract runs, also one of no calls ([batchListedRows]), and a plain transfer to it.
+         * a call ([whitelisted]), a batch the listed contract runs, also one of no calls ([batchListedRows]), and a transaction that is itself
+         * a plain transfer to it ([nativeTransaction]). A transfer with no calldata inside a batch is an unknown call ([checkCalls]) and keeps
+         * that DANGER alone.
          */
         private fun warnListedContract() {
             if (warnings.any { it.code == CODE_LISTED_CONTRACT }) return
