@@ -93,13 +93,13 @@ fun EvmSettingsSection(
     val testnets = chains.filter { it.testnet }
     SettingsExplainer(
         text = "${networkCount(mainnets.size, "EVM network")} · ${networkCount(testnets.size, "test network")}",
-        modifier = Modifier.padding(top = 2.dp),
+        modifier = Modifier.padding(top = 4.dp),
     )
     notice?.let {
         ClearAirStatusMark(glyph = "!", text = it, tone = ClearAirTone.Failed, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
     }
     SearchField(query = query, onQuery = { query = it })
-    ChainGroup("Mainnet", 16.dp, shown.filterNot { it.testnet }, mainnets, settings, logos, busy, onEnabled, onNetwork)
+    ChainGroup("Mainnet", 18.dp, shown.filterNot { it.testnet }, mainnets, settings, logos, busy, onEnabled, onNetwork)
     ChainGroup("Testnet", 18.dp, shown.filter { it.testnet }, testnets, settings, logos, busy, onEnabled, onNetwork)
     AddNetworkAction(enabled = !busy, onClick = onAddNetwork)
     SettingsGroup(title = "Addresses per Wallet") {
@@ -120,7 +120,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = ClearAirSpacing.md, end = ClearAirSpacing.md, top = 10.dp)
+            .padding(start = ClearAirSpacing.md, end = ClearAirSpacing.md, top = 14.dp)
             .height(48.dp)
             .clip(RoundedCornerShape(24.dp))
             .background(palette.raised)
