@@ -62,8 +62,8 @@ internal fun canonicalAddress(address: String): String = if (EVM_ADDRESS.matches
  */
 internal fun addressLineText(address: String): String = unbroken(AddressGroups.ends(canonicalAddress(address)))
 
-/** [address] as a row's detail line writes it: [AddressGroups.short] of [canonicalAddress], its groups joined by no-break spaces. */
-internal fun shortAddressLineText(address: String): String = unbroken(AddressGroups.short(canonicalAddress(address)))
+/** [address] as a row's detail line writes it in one line: [AddressGroups.compact] of [canonicalAddress], as the frames set it, such as "0x1020…122D". */
+internal fun compactAddressText(address: String): String = AddressGroups.compact(canonicalAddress(address))
 
 /** A transaction hash as a row writes it: the groups of [addressLineText], with the hash's own case. */
 internal fun hashLineText(hash: String): String = unbroken(AddressGroups.ends(hash))

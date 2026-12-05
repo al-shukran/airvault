@@ -23,7 +23,7 @@ import re
 import sys
 
 EXEMPT = {
-    "core/model/src/main/kotlin/app/airvault/core/model/AddressGroups.kt": {"short", "ends"},
+    "core/model/src/main/kotlin/app/airvault/core/model/AddressGroups.kt": {"short", "ends", "compact"},
     "chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt": {"shortAddress"},
     "app/src/main/java/app/lensly/ui/sign/ReviewBlocks.kt": {"shortAddress"},
     "lumio/src/main/java/app/lumio/ui/kit/AddressLine.kt": {"AddressLine"},

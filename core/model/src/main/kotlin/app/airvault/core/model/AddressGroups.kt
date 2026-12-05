@@ -32,6 +32,10 @@ object AddressGroups {
     fun short(address: String): String = when {
         address.startsWith("0x") -> ends(address)
         address.length <= SHORT_HEAD + SHORT_TAIL -> address
-        else -> address.take(SHORT_HEAD) + "…" + address.takeLast(SHORT_TAIL)
+        else -> compact(address)
     }
+
+    /** The frame's short form of [address]: its first 6 characters, an ellipsis and its last 4. Pass the checksum form for a 0x address. */
+    fun compact(address: String): String =
+        if (address.length <= SHORT_HEAD + SHORT_TAIL) address else address.take(SHORT_HEAD) + "…" + address.takeLast(SHORT_TAIL)
 }

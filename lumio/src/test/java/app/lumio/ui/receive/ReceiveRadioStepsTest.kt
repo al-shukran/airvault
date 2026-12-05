@@ -24,8 +24,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 
-private const val NBSP = "\u00A0"
-
 /**
  * The network and account steps of a Receive: each choice is a radio row that names what it is, and a tap picks it and goes on to the next step. The
  * network's short name is its title, and the rest of its name is the line under it.
@@ -104,7 +102,7 @@ class ReceiveRadioStepsTest {
         compose.onNodeWithText("Into Which Account?").assertIsDisplayed()
         compose.onNodeWithText("PulsarNova").assertIsDisplayed()
         compose.onNodeWithText("#5").assertIsDisplayed()
-        compose.onNodeWithText("Trading · Group DeFi · 0x1020${NBSP}3040${NBSP}… 9011${NBSP}22b").assertIsDisplayed()
+        compose.onNodeWithText("Trading · Group DeFi · 0x1020…122b").assertIsDisplayed()
     }
 
     @Test
@@ -113,8 +111,24 @@ class ReceiveRadioStepsTest {
 
         compose.onNodeWithText("Base").performClick()
 
-        val row = "Trading · Group DeFi · 0x1020${NBSP}3040${NBSP}… 9011${NBSP}22b"
+        val row = "Trading · Group DeFi · 0x1020…122b"
         compose.onNodeWithText(row, useUnmergedTree = true).assertIsDisplayed()
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(row, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertEquals(1, layouts.single().lineCount)
+    }
+
+    @Test
+    fun anAccountAddressIsSetInTheSansFaceOfItsFrame() {
+        show()
+
+        compose.onNodeWithText("Base").performClick()
+
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("Trading · Group DeFi · 0x1020…122b", useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val style = layouts.single().layoutInput.style
+        assertEquals(ClearAirType.body.fontFamily, style.fontFamily)
+        assertEquals(12.5.sp, style.fontSize)
     }
 
     @Test
@@ -123,7 +137,7 @@ class ReceiveRadioStepsTest {
 
         compose.onNodeWithText("Base").performClick()
 
-        val row = "Trading · Group DeFi · 0x1020${NBSP}3040${NBSP}… 9011${NBSP}22b"
+        val row = "Trading · Group DeFi · 0x1020…122b"
         val spoken = compose.onNodeWithText(row, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].first().text
         assertEquals("Trading · Group DeFi · " + spokenAddress(pulsar.address).text, spoken)
     }
@@ -132,7 +146,7 @@ class ReceiveRadioStepsTest {
     fun anAccountRowShowsTheChecksumAddressAndSpeaksItsGroups() {
         showAccounts(ReceiveNetwork(name = "Ethereum", icon = AssetIconSpec.Letter("E"), accounts = listOf(checksummed, felix)))
 
-        val row = "Cold · 0x5aAe${NBSP}b605${NBSP}… Ef1B${NBSP}eAed"
+        val row = "Cold · 0x5aAe…eAed"
         compose.onNodeWithText(row, useUnmergedTree = true).assertIsDisplayed()
         val spoken = compose.onNodeWithText(row, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].first().text
         assertEquals("Cold · " + spokenAddress(checksummed.address).text, spoken)
@@ -157,6 +171,6 @@ class ReceiveRadioStepsTest {
         val plain = ReceiveAccount(name = "Account 3", label = null, group = null, address = "0x1020304050607080901127a1020304050607080")
         showAccounts(ReceiveNetwork(name = "Ethereum", icon = AssetIconSpec.Letter("E"), accounts = listOf(plain, felix)))
 
-        compose.onNodeWithText("No label · 0x1020${NBSP}3040${NBSP}… 0607${NBSP}080").assertIsDisplayed()
+        compose.onNodeWithText("No label · 0x1020…7080").assertIsDisplayed()
     }
 }
