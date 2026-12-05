@@ -27,6 +27,7 @@ import app.airvault.chains.evm.calldataHash
 import app.airvault.chains.evm.signer.showsCalldataHash
 import app.airvault.core.islands.PairedSignature
 import app.airvault.core.model.AccountId
+import app.airvault.core.model.AddressGroups
 import app.lensly.DebugBtcFixture
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.AddressNotes
@@ -99,6 +100,7 @@ import app.lumio.ui.send.SignatureScanScreen
 import app.lumio.ui.send.SignedSendSteps
 import app.lumio.ui.send.SummaryRow
 import app.lumio.ui.send.rememberSendOffline
+import app.lumio.ui.kit.canonicalAddress
 import app.lumio.wallets.WalletAccounts
 import com.sparrowwallet.hummingbird.UR
 import java.math.BigInteger
@@ -614,7 +616,7 @@ internal fun SendRoute(
             headline = "Your ${now.send.chain.symbol} Is on Its Way",
             amount = amountText(now.send),
             recipient = nameWithAddress(notesFor(now.send.to, ready.accounts, ready.wallet.addressBook), now.send.to),
-            address = now.send.to,
+            summary = sendSummary(amountText(now.send), notesFor(now.send.to, ready.accounts, ready.wallet.addressBook), now.send.to),
             network = now.send.chain.name,
             timing = "Usually about 1 second on ${now.send.chain.name}",
             fromName = fromName,
@@ -661,6 +663,15 @@ internal fun nameOrAddress(notes: AddressNotes?, address: String): String =
 /** [address] in a sentence: "Name (address in groups)" when [notes] name it, else the address in groups. A name never stands for it alone. */
 internal fun nameWithAddress(notes: AddressNotes?, address: String): String =
     notes?.let(::notesName)?.takeIf { it.isNotEmpty() }?.let { "${isolated(it)} (${groupAddress(address)})" } ?: groupAddress(address)
+
+/**
+ * The On Its Way line of an Ethereum send: the amount to the name the notes give, then the short form of the recipient's address, as the frame writes
+ * it, "0.25 MON to Name · 0x1020…122D". With no name, the amount to the short form alone.
+ */
+internal fun sendSummary(amount: String, notes: AddressNotes?, address: String): String {
+    val short = AddressGroups.compact(canonicalAddress(address))
+    return notes?.let(::notesName)?.takeIf { it.isNotEmpty() }?.let { "$amount to ${isolated(it)} · $short" } ?: "$amount to $short"
+}
 
 /**
  * The recipient in a heading: "Name (start and end of the address)" when [notes] name it, else the address in groups. The address is in the mono face,

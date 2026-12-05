@@ -25,7 +25,7 @@ private const val COUNT_STEP_MS = 1_000L
  * The pages of a signed transaction, shared by every chain, in the order its state moves: Last Chance while it waits and then sends, On Its Way once
  * the network has it, and the failure page if the network refused it. The countdown runs only while the transaction is still idle, and "Send Now"
  * skips the wait. [lastChanceSeconds] is the length of that countdown, from the Transactions settings; zero sends at once.
- * [headline] and [timing] say what the network is doing, and [onSent] is told the id the network reported.
+ * [headline] and [timing] say what the network is doing, and [onSent] is told the id the network reported. [summary] is the line under the heading of On Its Way.
  * [arrival] watches the sent transaction until it lands, and then the page says so, or until the network refuses it, and then the page says that instead.
  * Null watches nothing, and the page stays on its way.
  * [onStop] ends the send before anything is sent, [onDone] leaves the sent or failed transaction, and [onReview] is where a failure that cannot be
@@ -52,6 +52,7 @@ internal fun SignedSendSteps(
     lastChanceSeconds: Int,
     offline: String?,
     onLock: () -> Unit,
+    summary: String = "$amount to $recipient",
 ) {
     val state by machine.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -86,7 +87,6 @@ internal fun SignedSendSteps(
                 haptics.success()
                 onSent(now.id)
             }
-            val summary = "$amount to $recipient"
             val landing by remember(now.id) { arrival?.landingOf(now.id) ?: MutableStateFlow(Landing.PENDING) }.collectAsState()
             ArrivalHaptic(arrived = landing == Landing.LANDED, id = now.id, haptics = haptics)
             if (landing == Landing.REFUSED) {
