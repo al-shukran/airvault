@@ -153,7 +153,7 @@ private fun AnnotatedString.Builder.withVerbatim(text: String) {
 /**
  * The address line of a row: [address] as [addressLineText] writes it, in the address style, in [color] with its ellipsis in [ellipsisColor]. A [word]
  * such as "From" leads it, in [wordStyle], and the address is set on the word's baseline; when the address takes a second line, that line starts under
- * the first line's address and not under the word. The row stays one stop for a screen reader: the address says its groups verbatim after [lead].
+ * the first line's address and not under the word. The row stays one stop for a screen reader: the address says its groups verbatim after [lead]. With [spokenFull], it says every group of the address, as [spokenFullAddress] does, and not the two at its ends.
  */
 @Composable
 internal fun AddressLine(
@@ -164,6 +164,7 @@ internal fun AddressLine(
     word: String? = null,
     wordStyle: TextStyle = ClearAirType.body,
     lead: String? = "address ",
+    spokenFull: Boolean = false,
 ) {
     val shown = addressLineText(address)
     val text = buildAnnotatedString {
@@ -189,7 +190,7 @@ internal fun AddressLine(
                 .weight(1f, fill = false)
                 .alignByBaseline()
                 .testTag(ADDRESS_LINE_TAG)
-                .clearAndSetSemantics { this.text = spokenAddress(address, lead) },
+                .clearAndSetSemantics { this.text = if (spokenFull) spokenFullAddress(address, lead) else spokenAddress(address, lead) },
         )
     }
 }
@@ -210,6 +211,7 @@ internal fun AddressRow(
     press: Modifier = Modifier,
     footerWord: String? = null,
     footerWordStyle: TextStyle = ClearAirType.body,
+    footerSpokenFull: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
     if (footerAddress != null) {
@@ -218,7 +220,7 @@ internal fun AddressRow(
             addressInset = addressInset,
             modifier = modifier.fillMaxWidth().then(press).padding(horizontal = ClearAirSpacing.gutter),
             header = { Row(verticalAlignment = Alignment.CenterVertically, content = content) },
-            address = { AddressLine(address = footerAddress, word = footerWord, wordStyle = footerWordStyle) },
+            address = { AddressLine(address = footerAddress, word = footerWord, wordStyle = footerWordStyle, spokenFull = footerSpokenFull) },
         )
     } else {
         Row(

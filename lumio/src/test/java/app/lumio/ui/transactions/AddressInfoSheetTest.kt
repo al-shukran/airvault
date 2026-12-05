@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import app.lensly.app.AddressBookEntry
 import app.lensly.ui.theme.ClearAirTheme
 import kotlin.test.assertEquals
@@ -90,7 +91,7 @@ class AddressInfoSheetTest {
         compose.onNodeWithText("Address book · from Lensly").assertIsDisplayed()
         compose.onNodeWithText("Monad test buddy").assertIsDisplayed()
         compose.onNodeWithText("Splits test MON").assertIsDisplayed()
-        compose.onNodeWithText("Edit on Lensly").performClick()
+        compose.onNodeWithText("Edit on Lensly").performScrollTo().performClick()
 
         assertEquals(listOf("edit"), actions)
     }
@@ -105,6 +106,6 @@ class AddressInfoSheetTest {
         }
 
         compose.onNodeWithText("Lena Park").assertIsDisplayed()
-        compose.onNodeWithText("0x5c5c 5c5c 5c5c 5c5c 5c5c 5c5c 5c5c 5c5c 5c5c 5c5c").assertIsDisplayed()
+        compose.onNodeWithText("0x5c5c 5c5c 5c5c 5c5c 5c5c\n5c5c 5c5c 5c5c 5c5c 5c5c").assertIsDisplayed()
     }
 }

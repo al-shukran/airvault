@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.ClearAirSpacing
@@ -23,12 +24,15 @@ private val NOTE_CORNER = 14.dp
 
 /**
  * An inline note: a line of fact on the raised layer with an info mark, under a row or inside a group. It says what did not happen and what happens
- * next, and it never blocks the page around it. It sits inside the page gutter.
+ * next, and it never blocks the page around it. It sits inside the page gutter. A frame that sets the text in a full line box passes it as [textStyle].
  */
 @Composable
-fun ClearAirNote(text: String, modifier: Modifier = Modifier) {
-    NoteCard(glyph = ClearAirGlyph.INFO, text = text, modifier = modifier.padding(horizontal = ClearAirSpacing.gutter))
+fun ClearAirNote(text: String, modifier: Modifier = Modifier, textStyle: TextStyle = NOTE_TEXT) {
+    NoteCard(glyph = ClearAirGlyph.INFO, text = text, modifier = modifier.padding(horizontal = ClearAirSpacing.gutter), textStyle = textStyle)
 }
+
+/** The text of a note: the body face at 13 on 18, regular. */
+private val NOTE_TEXT = ClearAirType.label.copy(fontWeight = FontWeight.Normal)
 
 /**
  * An alert note: the same card with an alert mark, for something the owner must read before acting, such as the networks an address accepts. It is
@@ -41,7 +45,7 @@ fun ClearAirAlertNote(text: String, modifier: Modifier = Modifier) {
 
 /** The note card itself, with no page gutter: for a note that sits inside a column the caller already padded. */
 @Composable
-internal fun NoteCard(glyph: ClearAirGlyph, text: String, modifier: Modifier) {
+internal fun NoteCard(glyph: ClearAirGlyph, text: String, modifier: Modifier, textStyle: TextStyle = NOTE_TEXT) {
     val palette = LocalClearAirPalette.current
     Row(
         modifier = modifier
@@ -56,7 +60,7 @@ internal fun NoteCard(glyph: ClearAirGlyph, text: String, modifier: Modifier) {
         Text(
             text = text,
             modifier = Modifier.weight(1f),
-            style = ClearAirType.label.copy(fontWeight = FontWeight.Normal),
+            style = textStyle,
             color = palette.ink,
         )
     }

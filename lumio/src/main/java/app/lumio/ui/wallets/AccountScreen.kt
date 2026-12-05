@@ -193,7 +193,7 @@ private fun AccountAddress(address: String) {
         if (copy.copied) {
             Text(text = "Address copied", style = ClearAirType.label, color = palette.ink2)
         } else {
-            AddressLine(address = canonical, color = palette.ink, ellipsisColor = palette.ink2, modifier = Modifier.weight(1f, fill = false))
+            AddressLine(address = canonical, color = palette.ink, ellipsisColor = palette.ink2, spokenFull = true, modifier = Modifier.weight(1f, fill = false))
             Spacer(Modifier.width(ClearAirSpacing.xs))
             ClearAirIcon(glyph = ClearAirGlyph.COPY, color = palette.ink2)
         }
