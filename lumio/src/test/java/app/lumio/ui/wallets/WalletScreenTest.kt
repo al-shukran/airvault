@@ -1,8 +1,10 @@
 package app.lumio.ui.wallets
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.airvault.core.model.AccountId
@@ -11,6 +13,8 @@ import app.lensly.ui.theme.ClearAirTheme
 import app.lumio.data.Clock
 import app.lumio.data.net.Networks
 import app.lumio.network.NetworkMode
+import app.lumio.ui.kit.ADDRESS_LINE_TAG
+import app.lumio.ui.kit.spokenAddress
 import app.lumio.wallets.WalletAccount
 import app.lumio.wallets.WalletReads
 import org.junit.Assert.assertEquals
@@ -40,6 +44,7 @@ class WalletScreenTest {
         refreshing: Boolean = false,
         updatedAtMs: Long? = null,
         clock: Clock = Clock { NOW_MS },
+        address: String = "0x" + "%040x".format(1),
     ) {
         compose.setContent {
             ClearAirTheme {
@@ -48,7 +53,7 @@ class WalletScreenTest {
                     accounts = listOf(
                         WalletAccount(
                             walletId = "wallet-demo",
-                            id = AccountId.of(ethereum, "0x" + "%040x".format(1)),
+                            id = AccountId.of(ethereum, address),
                             index = 0,
                             networkName = "Ethereum",
                             coin = null,
@@ -133,8 +138,18 @@ class WalletScreenTest {
         compose.onNodeWithText("Updated 3 min ago").assertIsDisplayed()
     }
 
+    @Test
+    fun anAccountRowShowsItsAddressAsTheChecksumAddressLineAndSpeaksIt() {
+        render(address = EVM_LOWER)
+
+        // The row's address line says the address group by group in its EIP-55 checksum case: the spoken text carries the checksum capitals.
+        val spoken = compose.onNodeWithTag(ADDRESS_LINE_TAG, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].first().text
+        assertEquals(spokenAddress(EVM_LOWER).text, spoken)
+    }
+
     private companion object {
         const val NOW_MS = 1_700_000_000_000L
+        const val EVM_LOWER = "0xf278cf59f5d0e2a6d0c3c2f4a9d2a3d9f25c1cdb"
         const val MINUTE_MS = 60_000L
         const val REFRESH_NOTICE = "Some balances could not be refreshed. The last known balances are shown."
     }
