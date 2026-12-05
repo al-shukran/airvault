@@ -373,7 +373,7 @@ fun SendReviewPage(
                 .clip(RoundedCornerShape(18.dp))
                 .background(palette.sheet)
                 .border(1.5.dp, palette.ink, RoundedCornerShape(18.dp))
-                .padding(start = 14.dp, top = ClearAirSpacing.sm, end = 14.dp, bottom = 10.dp),
+                .padding(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 15.dp),
         ) {
             Text(
                 text = "TO",
@@ -391,7 +391,7 @@ fun SendReviewPage(
                     Text(text = toDetail, style = ClearAirType.label.copy(fontWeight = FontWeight.Normal), color = palette.ink2)
                 }
             }
-            AddressGrid(address = toAddress, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+            AddressGrid(address = toAddress, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.xs)) {
                 ClearAirIcon(glyph = ClearAirGlyph.CHECK, color = palette.vaultBlue, size = 15.dp)
                 Text(text = validLine, style = ClearAirType.body.copy(fontSize = 12.5.sp, lineHeight = 18.sp), color = palette.ink2)
@@ -448,7 +448,7 @@ internal fun AddressGrid(address: String, modifier: Modifier = Modifier) {
         val slotPx = if (prefix.isEmpty()) 0f else measurer.measure(prefix, style).size.width + gapPx
         val fits = floor((constraints.maxWidth - slotPx + gapPx) / (groupPx + gapPx)).toInt()
         val perLine = min(GRID_COLUMNS, max(1, fits))
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(ADDRESS_LINE_GAP)) {
             groups.chunked(perLine).forEachIndexed { lineIndex, line ->
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                     if (prefix.isNotEmpty()) {
@@ -469,6 +469,9 @@ internal fun AddressGrid(address: String, modifier: Modifier = Modifier) {
 }
 
 private const val ADDRESS_GROUP = 4
+
+/** The space between two lines of an address: the frame sets its lines 27 dp apart, the 25 dp line plus 2. */
+private val ADDRESS_LINE_GAP = 2.dp
 private const val GRID_COLUMNS = 5
 
 /**
@@ -499,7 +502,7 @@ fun SendShowPage(
     ) {
         SendStepper(current = STEP_SIGN)
         CrossingLine()
-        SendHeading(text = "Show This to Lensly", top = ClearAirSpacing.sm, bottom = 14.dp)
+        SendHeading(text = "Show This to Lensly", top = 14.dp, bottom = 15.dp)
         Box(
             modifier = Modifier
                 .align(Alignment.CenterHorizontally)
@@ -513,18 +516,18 @@ fun SendShowPage(
         }
         Text(
             text = "This code moves. Hold steady until Lensly shows the details.",
-            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-            style = ClearAirType.label.copy(fontWeight = FontWeight.Normal),
+            modifier = Modifier.fillMaxWidth().padding(top = 1.dp),
+            style = ClearAirType.label.copy(fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp),
             color = palette.ink2,
             textAlign = TextAlign.Center,
         )
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.xxs),
+            modifier = Modifier.fillMaxWidth().padding(top = 1.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ClearAirIcon(glyph = ClearAirGlyph.SUN, color = palette.ink2, size = 15.dp)
-            Text(text = "Brightness raised while the code shows", style = ClearAirType.label.copy(fontWeight = FontWeight.Normal), color = palette.ink2)
+            Text(text = "Brightness raised while the code shows", style = ClearAirType.label.copy(fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp), color = palette.ink2)
         }
     }
 }
@@ -535,7 +538,7 @@ private fun CrossingLine() {
     val palette = LocalClearAirPalette.current
     val side = ClearAirType.label.copy(fontSize = 11.5.sp, lineHeight = 21.sp)
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -558,7 +561,7 @@ private fun CrossingLine() {
 private const val CROSSING_DOTS = 6
 private const val CROSSING_SPARK = 2
 
-private val QR_SIZE_DP = 236.dp
+private val QR_SIZE_DP = 204.dp
 
 /**
  * The page an opt-in shows while its asset is read from the network, before its review opens. It holds no action; [notice] is why the read failed,
