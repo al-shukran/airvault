@@ -19,7 +19,8 @@
 - P3.1 `common_prefix` is the first difference, and `bytes_ge` never panics on any length. [PROVED: common_prefix_is_the_first_difference, bytes_ge_never_panics_on_any_length]
 - P3.2 A step counts the items left frame by frame. [ARGUED] [accepted 2026-12-05]
 - P3.3 In strict mode a step records a map key only after it compared above the key before it. [ARGUED] [accepted 2026-12-05]
-- P4.1 A step refuses only for the condition its code names. [PROVED: step_refuses_only_for_the_named_condition, head_refusal_names_its_condition]
+- P4.1 With any code but `KEY_ORDER`, a step refuses only for the condition the code names. [PROVED: step_refuses_only_for_the_named_condition, head_refusal_names_its_condition, step_reads_one_shortest_head]
+- P4.1b The strict check answers `KEY_ORDER` for a map key that is not above the key before it by their encoded bytes, and only for that. [TESTED: keystone_requests_are_accepted_in_both_key_modes, map_keys_must_strictly_increase_by_encoded_bytes, map_keys_compare_by_their_encodings] [accepted 2026-12-05]
 - P4.2 Text is accepted only when it is well-formed UTF-8. [TESTED: CborCheckUtf8Test] [accepted 2026-12-05]
 - P4.3 `Cbor.decode` reads nothing when the check answers a code other than 0. [TESTED: CborTest, CanonicalRequestTest] [accepted 2026-12-05]
 - P4.4 The EVM, Solana and Algorand request parsers reach the strict check through one entry that has no key-order switch. [TESTED: CanonicalRequestTest] [accepted 2026-12-05]
@@ -41,6 +42,7 @@ Notes explain. They are not claims, and nothing below is evidence.
 - The step harnesses take any input of up to 2^31 − 1 bytes (Kani's unbounded slice); the JNI export copies a Java `byte[]`, which is no longer. They let the UTF-8 and key-order predicates answer anything.
 - P1.3: the induction from the step facts to the whole walk is written out in the earlier text of this document (git history); no tool checks it.
 - P3.2 and P3.3: `step_counts_the_items_left` (peak 14.9 GB) and `step_records_only_increasing_map_keys` (13.7 GB) pass when run by hand; they are in `islands/kani-heavy.txt` and no CI job runs them, so the lines are ARGUED (owner question Q6).
+- P4.1 and P4.1b: the harness for the refusal codes replaces the key comparison with one that ignores both keys, so it does not show that `KEY_ORDER` names its condition. `step_reads_one_shortest_head` is the harness that ties `TRAILING` to bytes after the item. The tests of P4.1b run `check` on named inputs.
 - P4.2: `check` calls `core::str::from_utf8`. The test calls `Islands.cborCheck` with named texts: well-formed ones of one to four bytes, and overlong, surrogate, above U+10FFFF, truncated and bad-lead-byte ones. `Cbor.decode` checks the text again in Kotlin, so a test through it does not see the island's answer.
 - P4.4: the three request parsers (`EthSignRequest`, `SolSignRequest`, `AlgoSignRequest`) call `Cbor.decodeRequest(bytes)`. The `Cbor` function with the key-order switch is private. A parser that calls `Cbor.decode(bytes)` or `Islands.cborCheck` with the switch does compile; for these three parsers its case in `CanonicalRequestTest` fails, so the line is TESTED, not COMPILED. A new parser has no case until one is written.
 - P4.6: a null or unreadable array reaches the check as the empty input, which it refuses, and a negative limit is refused as `BAD_ARGUMENT`.

@@ -41,7 +41,7 @@
 - P3.13 `sums_to` answers yes exactly when up to 4 amounts sum exactly to the total, one `add_to_sum` step is exact for any running sum, and the `routerSumsTo` export passes its arrays unchanged. [PROVED: sums_to_is_exact, add_to_sum_is_exact, router_sums_to_export_passes_its_arguments_unchanged]
 - P3.13b No Kotlin code outside `FundedBatch` can call its constructor. [COMPILED: FundedBatch]
 - P3.13c In the Lean copy C1, `FundedBatch.of` makes a batch whose calls name values exactly when every amount is a uint256 and the island answers that they sum to the total. [PROVED: funded_batch_made_iff]
-- P3.13d A top-level `aggregate3Value` batch whose call values do not sum to the value sent is refused. [TESTED: anAggregate3ValueBatchWhoseValuesDoNotAddUpToTheAmountIsRefused] [OPEN]
+- P3.13d A top-level `aggregate3Value` batch whose call values do not sum to the value sent is refused. [TESTED: anAggregate3ValueBatchWhoseValuesDoNotAddUpToTheAmountIsRefused] [accepted 2026-12-05]
 - P4.1 When no describer produced the steps, the step check never answers 0. [PROVED: steps_that_no_describer_produced_are_never_ok]
 - P4.2 Outside `Islands`, Kotlin gets the step answer only as a sealed `StepsVerdict`, and `Gap.Approved` of the review takes its steps only as a `ShownSteps`. [COMPILED: StepsVerdict, ShownSteps]
 - P4.3 In the Lean copy C16, `ShownSteps.of` shows a describer's steps only when they exist, the step answer is 0 and the held set did not overflow; every other case is the unreadable line. [PROVED: shown_iff_zero, shown_iff, unreadable_when_the_answer_is_not_zero, unreadable_when_the_held_set_overflows]
