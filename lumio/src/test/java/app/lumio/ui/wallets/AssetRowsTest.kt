@@ -11,6 +11,7 @@ import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxDirection
 import app.lumio.data.tx.TxStatus
 import app.lumio.evm.EvmChain
+import app.lumio.home.HomeFormat
 import app.lumio.home.NativeAsset
 import app.lumio.tokens.Token
 import app.lumio.tokens.TokenHolding
@@ -40,6 +41,24 @@ class AssetRowsTest {
         AssetId.Native(native) to Price(usd = 2.0, change24hPct = null, asOfMs = 0L, stale = false),
         AssetId.Erc20.of(native, MIXED_CASE_USDC) to Price(usd = 1.0, change24hPct = null, asOfMs = 0L, stale = false),
     )
+
+    @Test
+    fun theTopTokenIsTheHeldOneWorthMostDollarsAmongThePricedOnes() {
+        val weth = "0x" + "d".repeat(40)
+        val wethHolding = TokenHolding(monad, Token(10143L, weth, "WETH", "Wrapped Ether", 18), BigInteger.TEN.pow(18), atMs = 0L)
+        val unpriced = TokenHolding(monad, Token(10143L, "0x" + "c".repeat(40), "NOPE", "No Price", 6), BigInteger.valueOf(9_000_000_000_000L), atMs = 0L)
+        val held = prices + (AssetId.Erc20.of(native, weth) to Price(usd = 2000.0, change24hPct = null, asOfMs = 0L, stale = false))
+        assertEquals(wethHolding, AssetRows.topToken(listOf(usdcHolding, unpriced, wethHolding), held), "1 WETH at $2,000 is worth more than 1,250.5 USDC")
+        assertEquals(usdcHolding, AssetRows.topToken(listOf(usdcHolding, unpriced), held), "an unpriced token is never the top one")
+        assertNull(AssetRows.topToken(listOf(unpriced), held), "no priced token, no top token")
+        val none = TokenHolding(monad, Token(10143L, weth, "WETH", "Wrapped Ether", 18), BigInteger.ZERO, atMs = 0L)
+        assertNull(AssetRows.topToken(listOf(none), held), "a token held at zero is not held")
+    }
+
+    @Test
+    fun theTopTokenLineIsItsAmountAndSymbol() {
+        assertEquals("${HomeFormat.coins(BigDecimal("1250.5"))} USDC", topTokenText(usdcHolding))
+    }
 
     @Test
     fun theNativeCoinIsKeyedNativeAndPricedByItsNetwork() {

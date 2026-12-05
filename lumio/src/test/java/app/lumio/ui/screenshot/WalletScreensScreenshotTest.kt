@@ -402,6 +402,7 @@ class WalletScreensScreenshotTest {
                 mode = NetworkMode.MAINNET,
                 accounts = frameWalletAccounts,
                 tokenCounts = mapOf(frameWalletAccounts[0] to 2),
+                topTokens = mapOf(frameWalletAccounts[0] to "20.1K USDC"),
                 totalUsd = 149_769.10,
                 usdOf = frameUsdOf,
                 showTotal = true,

@@ -199,6 +199,7 @@ internal fun WalletRoute(
                 mode = selection.mode,
                 accounts = view.accountsOf(walletId),
                 tokenCounts = board.tokenCounts,
+                topTokens = board.topTokens,
                 tokenUsd = board.tokenUsd,
                 totalUsd = total.usd,
                 changePct = total.changePct,

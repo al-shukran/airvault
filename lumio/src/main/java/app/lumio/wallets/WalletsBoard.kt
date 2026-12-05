@@ -30,6 +30,7 @@ import app.lumio.tokens.TokenHolding
 import app.lumio.tokens.TokenPortfolio
 import app.lumio.transactions.TxFeedItem
 import app.lumio.ui.wallets.AssetRows
+import app.lumio.ui.wallets.topTokenText
 import app.lumio.watchlist.FIRST_RUN_ASSETS
 import app.lumio.watchlist.WatchedAsset
 import app.lumio.watchlist.WatchedLabel
@@ -64,6 +65,7 @@ private class Loaded(
     val tokenCounts: Map<WalletAccount, Int>,
     val tokenUsd: Map<WalletAccount, Double>,
     val tokenHeld: Map<WalletAccount, List<TokenHolding>>,
+    val topTokens: Map<WalletAccount, String>,
     val watchlist: Watchlist,
     val prices: Map<AssetId, Price>,
     val trending: Kept<TrendingList>?,
@@ -145,6 +147,10 @@ internal class WalletsBoard(
     var tokenHeld by mutableStateOf<Map<WalletAccount, List<TokenHolding>>>(emptyMap())
         private set
 
+    /** The top token of each Ethereum account on the side: the held token worth most dollars, as its amount and symbol on the coin line. */
+    var topTokens by mutableStateOf<Map<WalletAccount, String>>(emptyMap())
+        private set
+
     /** True while a read of the networks runs. The freshness line says "Refreshing…" then. */
     var refreshing by mutableStateOf(false)
         private set
@@ -219,6 +225,7 @@ internal class WalletsBoard(
             tokenCounts = emptyMap()
             tokenUsd = emptyMap()
             tokenHeld = emptyMap()
+            topTokens = emptyMap()
             refreshDue = true
         }
         side = mode
@@ -441,6 +448,7 @@ internal class WalletsBoard(
         tokenCounts = emptyMap()
         tokenUsd = emptyMap()
         tokenHeld = emptyMap()
+        topTokens = emptyMap()
         accountReads.clear()
         chartReads.clear()
         dayCharts.clear()
@@ -473,6 +481,7 @@ internal class WalletsBoard(
         tokenCounts = loaded.tokenCounts
         tokenUsd = loaded.tokenUsd
         tokenHeld = loaded.tokenHeld
+        topTokens = loaded.topTokens
         // A list or price read since the vault was read is newer than the vault, so it wins.
         watchlist = watchlist ?: loaded.watchlist
         prices = loaded.prices + prices
@@ -538,6 +547,7 @@ internal class WalletsBoard(
             tokenCounts = held.mapValues { (_, tokens) -> tokens.count { it.amount.signum() > 0 } },
             tokenUsd = held.mapNotNull { (account, tokens) -> AssetRows.tokensUsd(tokens, tokenPrices)?.let { account to it } }.toMap(),
             tokenHeld = held,
+            topTokens = held.mapNotNull { (account, tokens) -> AssetRows.topToken(tokens, tokenPrices)?.let { account to topTokenText(it) } }.toMap(),
             watchlist = watchlist,
             prices = prices,
             trending = trending,
