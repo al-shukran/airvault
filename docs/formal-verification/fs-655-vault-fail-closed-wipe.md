@@ -15,6 +15,7 @@
 - P1.2 A header whose MAC check fails, a failure state with no copy that passes its MAC check, or a key file whose digest is not the saved one erases the vault on the next unlock try. [TESTED: anUnverifiableHeaderErasesBeforeAnyPasswordIsStretched, anUnverifiedFailureStateErasesBeforeAnyPasswordIsStretched, anUnverifiableKeyFileErasesBeforeAnyPasswordIsStretched] [accepted 2026-12-05]
 - P1.3 `FailureStore` reads, writes, MACs and locks the saved state. [TESTED: FailureStoreTest] [accepted 2026-12-05]
 - P1.4 The 9 vault and delay JNI exports pass their values unchanged, and a null or mis-sized array gives the longest wait. [PROVED: before_password_export_passes_its_arguments_unchanged, after_wrong_try_export_passes_its_arguments_unchanged, next_failures_export_passes_its_arguments_unchanged, failure_delay_for_export_passes_its_arguments_unchanged, failure_cap_export_passes_its_arguments_unchanged, failure_wait_export_passes_its_arguments_unchanged, failure_wait_export_refuses_a_null_unreadable_or_mis_sized_array, failure_remaining_export_passes_its_arguments_unchanged, failure_remaining_export_refuses_a_null_unreadable_or_mis_sized_array, failure_elapsed_export_passes_its_arguments_unchanged, failure_elapsed_export_refuses_a_null_unreadable_or_mis_sized_array, failure_reboot_latch_export_passes_its_arguments_unchanged, failure_reboot_latch_export_refuses_a_null_unreadable_or_mis_sized_array]
+- P1.5 A failure-state copy with a valid MAC and an erase count of 2 or 21 does not verify; with both copies so, `load` gives the tamper count and `FailureDelay.unverified` is true. [TESTED: validMacOverAnEraseCountBelowTheRangeIsTampering, validMacOverAnEraseCountAboveTheRangeIsTampering] [OPEN]
 - P2.1 The unlock stretch takes a `FailureChecked` token that only the failure check makes. [GUARDED: check-unlock-stretch.sh] [accepted 2026-12-05]
 - P2.2 A password opens a session only from an `OpenedSlot` that holds the token. [GUARDED: check-unlock-stretch.sh] [accepted 2026-12-05]
 - P2.3 An unlock try stretches no password before it erases for an unverified header, failure state or key file; a try whose key file cannot be read is not counted; each stretch sees its own try counted. [TESTED: VaultEraseOrderTest, VaultStretchTokenTest] [accepted 2026-12-05]
@@ -29,6 +30,8 @@
 - P4.3b A wrong try saved after a restart that the saved failure shows writes the latch, so a boot count that reads as at creation does not bring back the learning cap; a right password clears the latch. [TESTED: aWrongTrySavedInANewBootKeepsTheRebootSoACountSetBackDoesNotReopenTheLearningCap, aRightPasswordAfterALatchedRebootRestoresTheLearningCapForTheNextWrongTries] [accepted 2026-12-05]
 - P4.4 The wait never exceeds the documented maximum for a configured cap of 10 s to 1 h, and the delay functions never panic. [PROVED: wait_never_exceeds_the_documented_maximum, never_panics]
 - P4.5 `FailureDelay.packed` writes the 13 numbers in the order `delay::from_longs` reads. [TESTED: FailureDelayDifferentialTest] [accepted 2026-12-05]
+- P4.6 With the clock moved past the longest wait before each try, the wrong try that reaches the erase count erases the vault and no earlier one does, for erase counts 3 and 5. [TESTED: theLastAllowedWrongTryErasesTheVaultAndNothingOpensIt, theLowestEraseCountErasesOnTheThirdWrongTry] [OPEN]
+- P4.7 `FailureDelay.isBlocked` is false once the island's remaining wait is zero, and a wrong try made `MAX_CAP_MS` and 1 ms after the last one is counted, not refused for the wait. [TESTED: blocksUntilTheDelayHasRunOut, theLowestEraseCountErasesOnTheThirdWrongTry] [OPEN]
 
 ### Outside Facts
 
@@ -79,4 +82,10 @@ Notes explain. They are not claims, and nothing below is evidence.
   `unlockWithVaultKey`). Plain platform deletes (`File.delete`, `KeyStore.deleteEntry`) from `:shared` code are not covered.
   How far the clock readings are from the true time is the platform's. A boot count set back after a restart that the saved failure
   does not show can reopen the learning-week cap (#1853); the wipe limit still bounds the tries.
+- P1.5, P4.6 and P4.7 are the Kotlin steps between the island's answers and the vault. P1.5: `FailureStore.parse` refuses a copy whose erase
+  count is outside `MIN_WIPE_AFTER` to `MAX_WIPE_AFTER`, so Kotlin never hands the island such a count from a saved copy; the island's own
+  answer for one is part of P4.1. P4.6: `Vault.wrongTry` calls `eraseLocked` when `FailureDelay.erases` is true. P4.7: `FailureDelay.isBlocked`
+  is the island's remaining wait above zero, and `FailureStore.checkDelay` and `Vault.checkFailureStateLocked` refuse the try on it. Bites
+  (2026-12-05): without the range test in `parse`, both P1.5 tests fail; without the `eraseLocked` call, or with `isBlocked` as `>= 0`,
+  or with `checkDelay` always blocked, the named `VaultEraseTest` tests fail, and `blocksUntilTheDelayHasRunOut` fails on `>= 0`.
 - No Lean file copies vault or delay code, so this document has no copy line.
