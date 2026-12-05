@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
 import app.lensly.app.isolated
 import app.lumio.send.ArrivalWatch
 import app.lumio.send.Landing
@@ -152,6 +153,8 @@ internal fun SignedSendSteps(
                     },
                 ),
                 detail = now.detail,
+                bodyMinHeight = 62.dp,
+                noteMinHeights = listOf(104.dp, 96.dp),
                 primary = "Try Again",
                 onPrimary = {
                     if (now.retryable) scope.launch { machine.submit() } else onReview()

@@ -433,6 +433,8 @@ class SendScreenshotTest {
                 "What You Can Do" to "Try Again sends the same signed transaction. Lensly does not need to sign it again.",
             ),
             detail = "replacement transaction underpriced",
+            bodyMinHeight = 62.dp,
+            noteMinHeights = listOf(104.dp, 96.dp),
             primary = "Try Again",
             onPrimary = {},
             secondary = "Back to PulsarNova",
