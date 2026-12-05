@@ -119,16 +119,20 @@ class ReceiveRadioStepsTest {
     }
 
     @Test
-    fun anAccountAddressIsSetInTheSansFaceOfItsFrame() {
+    fun anAccountAddressIsSetInTheAddressFaceAndItsLabelInSans() {
         show()
 
         compose.onNodeWithText("Base").performClick()
 
+        val row = "Trading · Group DeFi · 0x1020…122b"
         val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText("Trading · Group DeFi · 0x1020…122b", useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-        val style = layouts.single().layoutInput.style
-        assertEquals(ClearAirType.body.fontFamily, style.fontFamily)
-        assertEquals(12.5.sp, style.fontSize)
+        compose.onNodeWithText(row, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val input = layouts.single().layoutInput
+        val run = "0x1020…122b"
+        val start = input.text.text.indexOf(run)
+        val span = input.text.spanStyles.first { it.start == start && it.end == start + run.length }
+        assertEquals(ClearAirType.address.fontFamily, span.item.fontFamily)
+        assertEquals(ClearAirType.body.fontFamily, input.style.fontFamily)
     }
 
     @Test

@@ -23,7 +23,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -65,8 +64,7 @@ private val INDEX = ClearAirType.address.copy(fontSize = 11.5.sp, lineHeight = 1
 
 /**
  * A row of a list: an optional [leading] logo, monogram or glyph disc, a [title], a [description] under it when given, an optional [trailing] value, and a
- * chevron when the row opens something ([onClick]). The row is 62 dp at least and grows with its text, which wraps and is never cut. A [descriptionSpoken] is what a
- * screen reader says in place of the description, such as an address in its groups. A [descriptionSuffix]
+ * chevron when the row opens something ([onClick]). The row is 62 dp at least and grows with its text, which wraps and is never cut. A [descriptionSuffix]
  * is drawn in the description's text right after its last word, such as a row of chain logos, so it follows that word when the description wraps. A [descriptionLine] takes the place of the [description] when its parts are
  * separate elements, such as a status glyph, its word and a note. A [tag] and an [index] follow the title. A [divider] is a hairline on the
  * row's top edge, which starts at the text when the row has a [leading] mark and at the gutter when it has none, so a list sets it on every row but the
@@ -82,7 +80,6 @@ fun ClearAirRow(
     description: String? = null,
     descriptionLine: (@Composable RowScope.() -> Unit)? = null,
     descriptionSuffix: InlineTextContent? = null,
-    descriptionSpoken: AnnotatedString? = null,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
@@ -143,9 +140,7 @@ fun ClearAirRow(
                 Row(modifier = descriptionModifier, verticalAlignment = Alignment.CenterVertically, content = descriptionLine)
             } else if (description != null) {
                 if (descriptionSuffix == null) {
-                    // A spoken [descriptionSpoken] replaces what a screen reader says of the description, such as an address in its groups.
-                    val spokenInstead = if (descriptionSpoken != null) Modifier.semantics { this[SemanticsProperties.Text] = listOf(descriptionSpoken, AnnotatedString(description)) } else Modifier
-                    Text(text = description, style = descriptionStyle, color = palette.ink2, modifier = descriptionModifier.spokenMint(description).then(spokenInstead))
+                    Text(text = description, style = descriptionStyle, color = palette.ink2, modifier = descriptionModifier.spokenMint(description))
                 } else {
                     // The word joiner keeps the suffix on its last word's line; the description is spoken without the suffix's placeholder.
                     Text(

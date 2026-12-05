@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,9 +28,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -48,12 +51,15 @@ import app.lumio.ui.home.AssetIcon
 import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.kit.ClearAirDisc
 import app.lumio.ui.kit.compactAddressText
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
 import app.lumio.ui.kit.spokenAddress
 import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
 import app.lumio.ui.kit.ClearAirIconButton
 import app.lumio.ui.kit.ClearAirRadio
+import app.lumio.ui.kit.ROW_DESCRIPTION
 import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.ClearAirSheet
 
@@ -322,8 +328,8 @@ private fun RadioRow(
     ClearAirRow(
         title = title,
         index = index,
-        description = address?.let { detail.orEmpty() + " · " + compactAddressText(it) } ?: detail,
-        descriptionSpoken = address?.let { AnnotatedString(detail.orEmpty() + " · ") + spokenAddress(it) },
+        description = detail,
+        descriptionLine = address?.let { accountDetailLine(text = detail.orEmpty(), address = it) },
         leading = leading,
         trailing = { ClearAirRadio(selected = false, modifier = Modifier.offset(y = 2.dp)) },
         onClick = onPick,
@@ -385,6 +391,28 @@ private fun networkDetail(network: ReceiveNetwork): String? = network.name.remov
  */
 private fun accountDetail(account: ReceiveAccount): String =
     listOfNotNull(account.label ?: "No label", account.group?.let { "Group $it" }).joinToString(" · ")
+
+/**
+ * The detail line of an account: its [text], then its address in the address face, on one line as the frame sets it, such as "Trading · Group DeFi · 0x1020…122b".
+ * A screen reader says the address as master's address line does, with [spokenAddress].
+ */
+private fun accountDetailLine(text: String, address: String): @Composable RowScope.() -> Unit = {
+    val palette = LocalClearAirPalette.current
+    val shown = buildAnnotatedString {
+        append("$text · ")
+        withStyle(SpanStyle(fontFamily = ClearAirType.address.fontFamily)) { append(compactAddressText(address)) }
+    }
+    val spoken = buildAnnotatedString {
+        append("$text · ")
+        append(spokenAddress(address))
+    }
+    Text(
+        text = shown,
+        style = ROW_DESCRIPTION,
+        color = palette.ink2,
+        modifier = Modifier.semantics { this[SemanticsProperties.Text] = listOf(spoken, shown) },
+    )
+}
 
 private fun ReceiveCoin.matches(query: String): Boolean {
     val needle = query.trim()
