@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -232,6 +233,9 @@ private fun ReceiveSearchField(query: String, onQueryChange: (String) -> Unit) {
     )
 }
 
+/** The tag of a receive row's logo disc, for the layout tests. */
+internal const val RECEIVE_LOGO_TAG = "receive-row-logo"
+
 /** One coin of the asset step: its logo in a disc, its name, and its line of networks or accounts. */
 @Composable
 private fun CoinRow(coin: ReceiveCoin, divider: Boolean, onPick: (ReceiveCoin) -> Unit, modifier: Modifier = Modifier) {
@@ -243,6 +247,10 @@ private fun CoinRow(coin: ReceiveCoin, divider: Boolean, onPick: (ReceiveCoin) -
         onClick = { onPick(coin) },
         divider = divider,
         descriptionLift = DESCRIPTION_LIFT,
+        // As the approved frame sets them: the chevron on the logo's centre, and the rule 2 dp lower, one pixel thick.
+        chevronDrop = 2.dp,
+        dividerDrop = 2.dp,
+        dividerFromEdge = true,
     )
 }
 
@@ -336,6 +344,8 @@ private fun RadioRow(
         chevron = false,
         divider = divider,
         descriptionLift = DESCRIPTION_LIFT,
+        dividerDrop = 2.dp,
+        dividerFromEdge = true,
     )
 }
 
@@ -369,7 +379,7 @@ private fun FootNote(text: String) {
 /** The logo of a coin or network in its disc, as a row of the Receive sheet leads with it. */
 @Composable
 private fun LogoDisc(spec: AssetIconSpec) {
-    ClearAirDisc(modifier = Modifier.offset(y = 2.dp)) { AssetIcon(spec = spec, size = LOGO_IN_DISC) }
+    ClearAirDisc(modifier = Modifier.offset(y = 2.dp).testTag(RECEIVE_LOGO_TAG)) { AssetIcon(spec = spec, size = LOGO_IN_DISC) }
 }
 
 /** The initials of an account, in its disc, where a logo would be. */
