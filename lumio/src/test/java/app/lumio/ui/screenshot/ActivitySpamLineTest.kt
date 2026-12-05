@@ -8,13 +8,16 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import app.lumio.ui.transactions.SPAM_ROW_TAG
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import org.junit.Assert.assertTrue
+import kotlin.math.abs
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,6 +37,26 @@ class ActivitySpamLineTest {
         val results = mutableListOf<TextLayoutResult>()
         node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
         return results.single()
+    }
+
+    @Test
+    fun theSpamRowIsThirtySixDpAtNormalFont() {
+        var density = 0f
+        compose.setContent {
+            val outer = LocalDensity.current
+            density = outer.density
+            CompositionLocalProvider(LocalDensity provides Density(outer.density, fontScale = 1f)) {
+                LumenTheme {
+                    ClearAirTheme {
+                        Box(modifier = Modifier.size(width = 360.dp, height = 740.dp)) { ActivitySample() }
+                    }
+                }
+            }
+        }
+
+        val row = compose.onNodeWithTag(SPAM_ROW_TAG, useUnmergedTree = true).fetchSemanticsNode().size
+        val expected = 36f * density
+        assertTrue("the spam row is ${row.height}px at fontScale 1, 36 dp is ${expected}px", abs(row.height - expected) <= 1f)
     }
 
     @Test
