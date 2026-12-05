@@ -5,8 +5,8 @@
 ## Question 1: scope lines (PART and NOT), answer A, 2026-12-05
 
 - fs-655-vault-fail-closed-wipe.md P1 2026-12-05 If any part of the vault's saved state cannot be checked, the vault never unlocks.
-- fs-655-vault-fail-closed-wipe.md P2 2026-12-05 When that happens, the vault wipes itself on the next unlock attempt, before any password is checked.
-- fs-655-vault-fail-closed-wipe.md P3 2026-12-05 Nothing a remote app, QR code, or network message sends can cause the wipe.
+- superseded 2026-12-05, new text waits for the owner: fs-655-vault-fail-closed-wipe.md P2 2026-12-05 When that happens, the vault wipes itself on the next unlock attempt, before any password is checked.
+- superseded 2026-12-05, new text waits for the owner: fs-655-vault-fail-closed-wipe.md P3 2026-12-05 Nothing a remote app, QR code, or network message sends can cause the wipe.
 - fs-655-vault-fail-closed-wipe.md P4 2026-12-05 Wrong tries wipe the vault at the user's chosen limit, and changing the phone clock or reboot count cannot prevent it.
 - fs-656-shown-equals-signed.md P1 2026-12-05 Every field in the bytes that get signed appears in the review rows, or is explicitly excluded with a reason.
 - fs-656-shown-equals-signed.md P2 2026-12-05 Every row shows the correct value for its field, not just the correct field name.
@@ -22,8 +22,8 @@
 - fs-659-canonical-encodings.md P1 2026-12-05 Every valid request has exactly one correct encoding.
 - fs-659-canonical-encodings.md P2 2026-12-05 Decoding then encoding the same request gives back the same bytes.
 - fs-659-canonical-encodings.md P3 2026-12-05 No second, different encoding can describe the same request.
-- fs-659-canonical-encodings.md P4 2026-12-05 Invalid or unusual bytes are rejected, not reinterpreted as something else.
-- fs-660-registry-step-coverage.md P2 2026-12-05 No amount, token, or recipient is left out of the steps.
+- superseded 2026-12-05, new text waits for the owner: fs-659-canonical-encodings.md P4 2026-12-05 Invalid or unusual bytes are rejected, not reinterpreted as something else.
+- superseded 2026-12-05, new text waits for the owner: fs-660-registry-step-coverage.md P2 2026-12-05 No amount, token, or recipient is left out of the steps.
 - fs-661-pairing-and-transport.md P1 2026-12-05 A pairing can be read back correctly after it is created.
 - fs-661-pairing-and-transport.md P2 2026-12-05 A message from a different pairing is rejected.
 - fs-661-pairing-and-transport.md P3 2026-12-05 A changed or forged message is rejected.
@@ -78,9 +78,9 @@
 
 ## Question 5: list G (TESTED, GUARDED and ARGUED lines this plan does not work on), answer A, 2026-12-05
 
-- fs-655-vault-fail-closed-wipe.md P1.2 2026-12-05 Kotlin computes the facts from the MAC-checked failure state, the header and the key file.
+- fs-655-vault-fail-closed-wipe.md P1.2 2026-12-05 A header whose MAC check fails, a failure state with no copy that passes its MAC check, or a key file whose digest is not the saved one erases the vault on the next unlock try. (Q5 answer A, list G. Sentence narrowed to what its tests show, word unchanged: final review finding FS-655 P1.2, judged reproduced.)
 - fs-655-vault-fail-closed-wipe.md P1.3 2026-12-05 `FailureStore` reads, writes, MACs and locks the saved state.
-- fs-655-vault-fail-closed-wipe.md P2.3 2026-12-05 The steps of `checkFailureStateLocked` and `checkPasswordLocked` run in the stated order.
+- fs-655-vault-fail-closed-wipe.md P2.3 2026-12-05 An unlock try stretches no password before it erases for an unverified header, failure state or key file; a try whose key file cannot be read is not counted; each stretch sees its own try counted. (Q5 answer A, list G. Sentence narrowed to what its tests show, word unchanged: final review finding FS-655 P2.3, judged reproduced.)
 - fs-655-vault-fail-closed-wipe.md P2.4 2026-12-05 No unlock path names a raw stretch outside `unlockSoftKey`.
 - fs-655-vault-fail-closed-wipe.md P3.3 2026-12-05 The callers of the vault entry points are a fixed list, none in a QR, UR or network package.
 - fs-655-vault-fail-closed-wipe.md P4.5 2026-12-05 `FailureDelay.packed` writes the 13 numbers in the order `delay::from_longs` reads.
@@ -92,8 +92,8 @@
 - fs-657-key-scope-boundaries.md P2.2 2026-12-05 The `ScopedKeyAccess` encoder gives the island the app's scopes.
 - fs-657-key-scope-boundaries.md P3.3 2026-12-05 No shipped chain file reaches a key holder by reflection or uses a signing primitive.
 - fs-657-key-scope-boundaries.md P4.1 2026-12-05 A chain app signs only through the three `KeyAccess` signing calls, which `ScopedKeyAccess` checks before it delegates.
-- fs-658-fee-and-amount-arithmetic.md P1.3 2026-12-05 The Bitcoin signer's input, output and fee sums stay within the money range.
-- fs-658-fee-and-amount-arithmetic.md P1.4 2026-12-05 The EVM Max Fee is a `BigInteger` product of the gas limit and the fee per gas.
+- fs-658-fee-and-amount-arithmetic.md P1.3 2026-12-05 The Bitcoin signer refuses a negative input or output amount, inputs or outputs that add up past the money range, and outputs worth more than the verified inputs. (Q5 answer A, list G. Sentence narrowed to what its tests show, word unchanged: final review finding FS-658 P1.3, judged reproduced.)
+- fs-658-fee-and-amount-arithmetic.md P1.4 2026-12-05 The EVM Max Fee row (legacy and EIP-1559) and the fee note of an unknown chain show the exact product of gas limit and fee per gas, tested on a product above `Long.MAX_VALUE`. (Q5 answer A, list G. Sentence narrowed to what its tests show, word unchanged: final review finding FS-658 P1.4, judged reproduced.)
 - fs-658-fee-and-amount-arithmetic.md P2.3 2026-12-05 The tenths text shows the tenths value.
 - fs-658-fee-and-amount-arithmetic.md P4.2 2026-12-05 `BtcFeeThresholds.of` and the mapping of mask bits to `BtcWarning`.
 - fs-659-canonical-encodings.md P1.3 2026-12-05 The whole walk is the loop of that step, so the step facts give: it returns, it accepts exactly one item that fills the input, and it writes back to the same bytes.
@@ -102,7 +102,7 @@
 - fs-660-registry-step-coverage.md P1.4 2026-12-05 `items` and `eachByte` give the values of a decoded list in ABI order, and `mapIndexed` passes each item with its index in order.
 - fs-660-registry-step-coverage.md P2.13 2026-12-05 Two commands, calls or actions with the same effect in Lensly's describers show lines that differ in words.
 - fs-661-pairing-and-transport.md P1.3 2026-12-05 A generated pairing decodes to the fields it was made from.
-- fs-661-pairing-and-transport.md P2.5 2026-12-05 Kotlin computes the path's account number, the address bytes and the Algorand named key.
+- fs-661-pairing-and-transport.md P2.5 2026-12-05 Kotlin computes the path's account number, the address bytes and the Algorand named key. (Q5 answer A, list G. Sentence and word unchanged; `EvmKeyTest` added to its evidence: final review finding FS-661 P2.5, judged reproduced.)
 - fs-661-pairing-and-transport.md P4.1 2026-12-05 A request with no matching wallet is refused, for 200 seeds per chain.
 
 ## Question 6: the two CBOR proofs, answer A, 2026-12-05
@@ -115,6 +115,30 @@
 - fs-656-shown-equals-signed.md P1.4 2026-12-05 The Bitcoin, Algorand and Solana decoded sets are the signed list's paths by an exhaustive `when`, plus Algorand's origin and Solana's signer, origin, cluster and instructions.
 - fs-656-shown-equals-signed.md P1.5 2026-12-05 The EVM transaction decoded set is computed from the signed list by an exhaustive `when`.
 - fs-656-shown-equals-signed.md P1.6 2026-12-05 The EVM message decoded set is computed from the signed field by an exhaustive `when`, and the typed-data set by the fold that hashes it.
+
+## Question 5: lines the round 2 review lowered or split from a higher word, accepted in advance (answer A), 2026-12-05
+
+- fs-655-vault-fail-closed-wipe.md P2.2 2026-12-05 A password opens a session only from an `OpenedSlot` that holds the token. (Q5 answer A. COMPILED to GUARDED: lane A finding FS-655 P2.2, judged reproduced, #2635.)
+- fs-655-vault-fail-closed-wipe.md P4.3b 2026-12-05 A wrong try saved after a restart that the saved failure shows writes the latch, so a boot count that reads as at creation does not bring back the learning cap; a right password clears the latch. (Q5 answer A. TESTED, split from P4.3 (PROVED): confirm finding FS-655 P4.3, reproduced by the designer's runs, split in the PR that adds this line.)
+- fs-656-shown-equals-signed.md P1.8 2026-12-05 A review whose coverage count is positive carries the coverage BLOCK, and Approve refuses it even with its check ticked. (Q5 answer A. TESTED, split from P1.1 (PROVED): lane A finding FS-656 P1.1, judged reproduced, #2635.)
+- fs-656-shown-equals-signed.md P2.1 2026-12-05 The bytes a key signs are built from one sealed list per chain; Bitcoin P2SH and nested P2WPKH inputs also hash the PSBT's redeem script, checked against the signed spent script. (Q5 answer A. COMPILED to ARGUED: lane A finding FS-656 P2.1, judged reproduced, #2635.)
+- fs-656-shown-equals-signed.md P2.5 2026-12-05 In the Lean copies C3 to C5, quoted, labelled, note, message and script texts read back to their bytes, given O5 and that `singlePushData` answers only an OP_RETURN, its push prefix and the data. (Q5 answer A. PROVED to ARGUED: lane A finding FS-656 P2.5, judged reproduced, #2635.)
+- fs-657-key-scope-boundaries.md P3.1 2026-12-05 `KeyAccess` has no member that returns a private key, the seed or the mnemonic. (Q5 answer A. COMPILED to ARGUED: lane A finding FS-657 P3.1, judged reproduced, #2635.)
+- fs-659-canonical-encodings.md P4.1b 2026-12-05 `Cbor.decodeRequest` refuses a map with a key that is not above the key before it by their encoded bytes, a repeated key included, and reads a map whose keys rise in that order. (Q5 answer A. TESTED, split from P4.1 (PROVED): Kani assumptions finding FS-659 P4.1, judged reproduced, split in the PR that adds this line; the sentence and its tests follow the confirm finding FS-659 P4.1b. Sentence and word unchanged; three tests added to its evidence: third review finding FS-659 P4.1b, judged reproduced.)
+- fs-660-registry-step-coverage.md P3.13d 2026-12-05 A top-level `aggregate3Value` batch whose call values do not sum to the value sent is refused. (Q5 answer A. TESTED, split from P3.13 (PROVED): second review finding FS-660 P3.13, judged reproduced, #2641.)
+- fs-661-pairing-and-transport.md P2.4 2026-12-05 Every `Prepared.Ready`, `AppPrepared.Ready` and `BitcoinReviewed` takes a `RequestAcceptance`, whose constructor is private. (Q5 answer A. TESTED to ARGUED: lane B finding FS-661 P2.4, judged reproduced, #2635.)
+
+## Question 5: lines the final review lowered or split from a higher word, accepted in advance (answer A), 2026-12-05
+
+- fs-655-vault-fail-closed-wipe.md P3.1b 2026-12-05 `testFixtures(...)` is declared only in a configuration whose name starts with `test`, `androidTest` or `testFixtures`; the `:shared` test fixtures carry `:vault`. (Q5 answer A. GUARDED, split from P3.1 (COMPILED): final review finding FS-655 P3.1, judged reproduced.)
+- fs-656-shown-equals-signed.md P2.2 2026-12-05 For the fixtures of the four row-text tests, the signed bytes (Bitcoin: the digest of each owned input) are rebuilt from the texts of the review rows and the named exclusions. (Q5 answer A. COMPILED to TESTED: final review finding FS-656 P2.2, judged reproduced.)
+
+## Question 5: lines the third review lowered or split from a higher word, accepted in advance (answer A), 2026-12-05
+
+- fs-656-shown-equals-signed.md P2.8b 2026-12-05 `AbiDecoder.decode` refuses as non-zero padding a `bytesN` word, N from 1 to 31, in which one byte after the first N is 0x01 or 0x80, for each such byte. (Q5 answer A. TESTED, split from P2.8 (PROVED): third review finding FS-656 P2.8, judged reproduced.)
+- fs-660-registry-step-coverage.md P2.5b 2026-12-05 `Builder.shown` appends the display's text of its value to the line and records that value once; `warningShowing` throws unless its values have one text and its warning holds it. (Q5 answer A. TESTED, split from P2.5 (PROVED): third review finding FS-660 P2.5, judged reproduced.)
+- fs-661-pairing-and-transport.md P1.2c 2026-12-05 A wallet of 100 Bitcoin accounts takes 96-byte names until its record refuses one past 8192 bytes; those names, with 200 Auto-Names under a 96-byte wallet name and base, fit `pairingNamesFit`. (Q5 answer A. TESTED, split from P1.2 (PROVED): third review finding FS-661 P1.2, judged reproduced.)
+- fs-661-pairing-and-transport.md P1.2d 2026-12-05 `pairingNamesFit` answers yes for a record of exactly 8192 bytes, counting 19 fixed bytes, the wallet name, the base and each name with one length byte, and no for one byte more. (Q5 answer A. TESTED, split from P1.2 (PROVED): third review finding FS-661 P1.2 and the designer's Kani runs, where the size comparison of `names_fit` is never reached with 4 names.)
 
 ## Round 2 scope rulings (owner, question tool), 2026-12-05
 

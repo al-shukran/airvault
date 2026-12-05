@@ -78,6 +78,10 @@ private val STORAGE_KEY = "0x" + "22".repeat(32)
 private const val BASE = 8453L
 private const val UNKNOWN_CHAIN = 999_999L
 
+/** 30,000,000 gas at 2,000 gwei: a Max Fee of 6 * 10^19 wei, above Long.MAX_VALUE (FS-658 P1.4). */
+private val HIGH_GAS_LIMIT = BigInteger.valueOf(30_000_000)
+private val HIGH_FEE_PER_GAS = BigInteger.valueOf(2_000_000_000_000L)
+
 private const val ART_ADDRESS = "0xF278cF59F82eDcf871d630F28EcC8056f25C1cdb"
 private const val RECIPIENT = "0x9858EfFD232B4033E47d90003D41EC34EcaEda94"
 private const val USDC_ETHEREUM = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
@@ -1044,6 +1048,35 @@ class SignPipelineTest {
         )
     }
 
+    /**
+     * FS-658 P1.4: the Max Fee is the exact product. 30,000,000 gas at 2,000 gwei is 6 * 10^19 wei, above Long.MAX_VALUE, and a product
+     * taken in Long would wrap to 4.659767778871345152 * 10^18, another positive amount.
+     */
+    @Test
+    fun aLegacyMaxFeeAboveTheLongRangeIsShownExactly() {
+        val review = ready(requestCbor(legacyTx(gasPrice = HIGH_FEE_PER_GAS, gasLimit = HIGH_GAS_LIMIT), dataType = 1)).review
+
+        assertEquals("60 MON", review.fact("Max Fee"))
+    }
+
+    @Test
+    fun anEip1559MaxFeeAboveTheLongRangeIsShownExactly() {
+        val review = ready(requestCbor(eip1559Tx(gasLimit = HIGH_GAS_LIMIT, maxFeePerGas = HIGH_FEE_PER_GAS))).review
+
+        assertEquals("60 MON", review.fact("Max Fee"))
+    }
+
+    @Test
+    fun theFeeNoteOfAnUnknownChainAboveTheLongRangeIsShownExactly() {
+        val tx = eip1559Tx(chainId = UNKNOWN_CHAIN, gasLimit = HIGH_GAS_LIMIT, maxFeePerGas = HIGH_FEE_PER_GAS)
+        val review = ready(requestCbor(tx, chainId = UNKNOWN_CHAIN)).review
+
+        assertEquals(
+            "≈ 60.0 if 18 decimals (assumption, not verified). The fee model is unknown, so the total may be higher.",
+            review.fact("Fee Note"),
+        )
+    }
+
     @Test
     fun layer2NetworkAddsTheL1FeeNote() {
         val prepared = ready(requestCbor(eip1559Tx(chainId = BASE), chainId = BASE))
@@ -1384,16 +1417,18 @@ class SignPipelineTest {
         to: String = RECIPIENT,
         value: BigInteger = ONE_CENT_OF_MON,
         data: String = "0x",
+        gasLimit: BigInteger = BigInteger.valueOf(21_000),
+        maxFeePerGas: BigInteger = BigInteger.valueOf(30_000_000_000L),
     ): ByteArray = TransactionEncoder.encode(
         RawTransaction.createTransaction(
             chainId,
             BigInteger.valueOf(7),
-            BigInteger.valueOf(21_000),
+            gasLimit,
             to,
             value,
             data,
             BigInteger.valueOf(1_500_000_000L),
-            BigInteger.valueOf(30_000_000_000L),
+            maxFeePerGas,
         ),
     )
 
@@ -1402,11 +1437,13 @@ class SignPipelineTest {
         to: String = RECIPIENT,
         value: BigInteger = ONE_CENT_OF_MON,
         data: String = "0x",
+        gasPrice: BigInteger = BigInteger.valueOf(20_000_000_000L),
+        gasLimit: BigInteger = BigInteger.valueOf(60_000),
     ): ByteArray = TransactionEncoder.encode(
         RawTransaction.createTransaction(
             BigInteger.valueOf(3),
-            BigInteger.valueOf(20_000_000_000L),
-            BigInteger.valueOf(60_000),
+            gasPrice,
+            gasLimit,
             to,
             value,
             data,

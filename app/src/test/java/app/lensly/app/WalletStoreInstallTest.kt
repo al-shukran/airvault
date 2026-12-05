@@ -1,6 +1,8 @@
 package app.lensly.app
 
+import app.airvault.core.islands.Islands
 import app.airvault.core.model.AppId
+import app.lensly.app.export.PairingCodec
 import app.lensly.chains.signerRegistry
 import app.lensly.core.algorand.AlgorandAccount
 import app.lensly.core.btc.BtcAccount
@@ -463,6 +465,41 @@ class WalletStoreInstallTest {
     }
 
     /** A wallet with [count] Native SegWit mainnet accounts, each named "Account N". */
+    /**
+     * FS-661 P1.2c: the Bitcoin record refuses a profile that takes it past 8192 bytes, so a wallet cannot give all 100 of its Bitcoin accounts
+     * the longest name. The names it does take, sent with 100 Solana and 100 Algorand Auto-Names under the longest wallet name and base, fit
+     * the wallet record of Lumio, as the island that Lumio asks decides it (islands/src/pairing.rs, `names_fit`).
+     */
+    @Test
+    fun theNamesTheBitcoinRecordTakesFitLumiosWalletRecord() {
+        val id = newWallet()
+        store.addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.MAINNET, count = 99, cap = 99)
+        val longest = "名".repeat(DISPLAY_NAME_MAX_LENGTH)
+        assertEquals(PairingCodec.MAX_NAME_BYTES, longest.toByteArray(Charsets.UTF_8).size)
+
+        var refused = 0
+        store.bitcoinAccounts(id).forEach { account ->
+            try {
+                store.saveBitcoinProfile(id, account, AccountProfile(name = longest))
+            } catch (e: IllegalArgumentException) {
+                assertTrue(e.message.orEmpty().startsWith("The Bitcoin accounts of this wallet take too much room"), e.message)
+                refused++
+            }
+        }
+
+        val accounts = store.bitcoinAccounts(id)
+        assertEquals(100, accounts.size)
+        val names = accounts.map { it.profile.name?.toByteArray(Charsets.UTF_8)?.size ?: 0 }
+        assertTrue(refused > 0 && names.count { it == PairingCodec.MAX_NAME_BYTES } == 100 - refused, "named ${100 - refused}, refused $refused")
+        assertTrue(assertNotNull(session.getRecord(id, WalletRecords.BITCOIN)).size <= 8192)
+        // What Lumio stores: the length of each Bitcoin name, and 0 for each of 100 Solana and 100 Algorand accounts, which have Auto-Names.
+        val lengths = (names + List(200) { 0 }).toIntArray()
+        assertTrue(
+            Islands.pairingNamesFit(PairingCodec.MAX_NAME_BYTES, PairingCodec.MAX_NAME_BYTES, lengths),
+            "${names.sum()} bytes of names in ${100 - refused} Bitcoin accounts do not fit Lumio's wallet record",
+        )
+    }
+
     private fun newWalletWithNamedBitcoinAccounts(count: Int): String {
         val id = newWallet()
         store.addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.MAINNET, count = count - 1, cap = count - 1)

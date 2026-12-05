@@ -1891,6 +1891,22 @@ claims_tree
 printf '// #[test]\nfn commented_test_fn() {}\n' >"$work/claims/islands/src/lib.rs"
 claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: commented_test_fn]")'
 expect_claims_error "an EXECUTED Rust test named only in a comment (#2617)" "EXECUTED names commented_test_fn, which is not a test"
+# Rule 3 (PR #2644): a Rust #[test] function is TESTED or EXECUTED evidence only while a CI step runs cargo test. FS-659 P4.2 and
+# P4.1b each named Rust tests that no CI step ran.
+claims_tree
+printf '#[test]\nfn rust_only_test() {}\n' >>"$work/claims/islands/src/lib.rs"
+printf '# cargo test is not run here\nrun_kani() {\n    cargo kani\n}\n' >"$work/claims/scripts/ci/run-step.sh"
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[TESTED: GateTest]", "[TESTED: rust_only_test]")'
+expect_claims_error "a TESTED Rust test while no CI step runs cargo test" "TESTED names rust_only_test, a Rust #[test] function, and no step of scripts/ci/run-step.sh or .github/workflows runs cargo test"
+printf 'run_islands_tests() {\n    (cd "$ROOT/islands" && cargo test --lib)\n}\n' >>"$work/claims/scripts/ci/run-step.sh"
+expect_pass "a TESTED Rust test while run-step.sh runs cargo test" "$claims_copy" "$work/claims"
+claims_tree
+printf '#[test]\nfn rust_only_test() {}\n' >>"$work/claims/islands/src/lib.rs"
+claims_edit "$fv/fs-990-fixture.md" 't.replace("[EXECUTED: m1-]", "[EXECUTED: rust_only_test]")'
+expect_claims_error "an EXECUTED Rust test while no CI step runs cargo test" "EXECUTED names rust_only_test, which is not a test"
+mkdir -p "$work/claims/.github/workflows"
+printf 'jobs:\n  islands:\n    steps:\n      - run: cargo test --manifest-path islands/Cargo.toml\n' >"$work/claims/.github/workflows/ci.yml"
+expect_pass "an EXECUTED Rust test while a workflow runs cargo test" "$claims_copy" "$work/claims"
 claims_tree
 printf '// #[kani::proof]\nfn commented_harness() {}\n' >"$work/claims/islands/src/lib.rs"
 claims_edit "$fv/fs-990-fixture.md" 't.replace("[PROVED: sum_never_overflows]", "[PROVED: commented_harness]")'

@@ -3,6 +3,7 @@ package app.lensly.core.vault
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -95,6 +96,27 @@ class VaultEraseOrderTest {
         } finally {
             layout.root.setWritable(true)
         }
+    }
+
+    /**
+     * The key file is read before the try is counted (FS-655 P2.3): a try whose key file cannot be read is refused, and the count stays as
+     * it was. With the count saved first, this try would be counted.
+     */
+    @Test
+    fun aTryWhoseKeyFileCannotBeReadIsNotCounted() {
+        createVault()
+        restart()
+        layout.vaultKey.setReadable(false)
+        try {
+            assumeFalse(layout.vaultKey.canRead())
+            clock.advance(MAX_WAIT)
+            assertFailsWith<VaultException> { runBlocking { vault.unlock(APP.toCharArray()) } }
+        } finally {
+            layout.vaultKey.setReadable(true)
+        }
+
+        assertEquals(0, vault.failureCountForTesting())
+        assertTrue(layout.root.exists())
     }
 
     private fun countingVault(): Vault = Vault(layout, keys, clock, KDF, argon2 = { password, salt, params ->

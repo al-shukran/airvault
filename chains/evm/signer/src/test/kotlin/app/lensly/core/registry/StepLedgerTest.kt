@@ -485,6 +485,51 @@ class StepLedgerTest {
         none.arg(1).unshownAsDefault(Default.WITHDRAWAL_OWNER_NO_REQUEST, none)
     }
 
+    /** FS-660 P2.1: a single-pool swap's price per pool is one word, and a path's is a list. Neither is left unshown when it sets a price. */
+    @Test
+    fun aNoHopPriceDefaultHoldsOnlyForAPriceOf0AndForAnEmptyList() {
+        val call = { type: String, price: AbiValue ->
+            StepCall(STEP_REGISTRY, assertNotNull(STEP_REGISTRY.network(1)), aavePool, SIGNER, BigInteger.ZERO, listOf(param("minHopPriceX36", type, price)))
+        }
+        val priced = call("uint256", word(BigInteger.ONE))
+        val unpriced = call("uint256", word(BigInteger.ZERO))
+        val pricedPath = call("uint256[]", AbiValue.Items(listOf(word(BigInteger.ONE))))
+        val unpricedPath = call("uint256[]", AbiValue.Items(emptyList()))
+
+        assertFailsWith<IllegalArgumentException> { priced.arg(0).unshownAsDefault(Default.NO_HOP_PRICE, priced) }
+        assertFailsWith<IllegalArgumentException> { pricedPath.arg(0).unshownAsDefault(Default.NO_HOP_PRICE, pricedPath) }
+        unpriced.arg(0).unshownAsDefault(Default.NO_HOP_PRICE, unpriced)
+        unpricedPath.arg(0).unshownAsDefault(Default.NO_HOP_PRICE, unpricedPath)
+    }
+
+    @Test
+    fun aWithdrawalOwnerCallerDefaultHoldsOnlyForTheZeroAddress() {
+        val request = { owner: String ->
+            StepCall(STEP_REGISTRY, assertNotNull(STEP_REGISTRY.network(1)), aavePool, SIGNER, BigInteger.ZERO, listOf(param("_owner", "address", address(owner))))
+        }
+        val owned = request(aavePool)
+        val none = request("0x" + "00".repeat(20))
+
+        assertFailsWith<IllegalArgumentException> { owned.arg(0).unshownAsDefault(Default.WITHDRAWAL_OWNER_CALLER, owned) }
+        none.arg(0).unshownAsDefault(Default.WITHDRAWAL_OWNER_CALLER, none)
+    }
+
+    // FS-660 P2.5b: the value a line counts as shown is the one whose text `shown` wrote into the line, and no other.
+    @Test
+    fun aValueALineShowsHasItsTextInTheLine() {
+        val ledger = StepLedger()
+        val pool = ledger.register(listOf(param("a", "address", address(aavePool)))).single()
+        val shown = line {
+            text("Pay ")
+            shown(pool, Display.FullAddress)
+        }
+
+        assertEquals("Pay 0x8787 0Bca 3F3f D633 5C3F 4ce8 392D 6935 0B4f A4E2", shown.text)
+        assertEquals(1, shown.shown.size)
+        assertTrue(shown.shown.single() === pool)
+        assertEquals(StepsVerdict.Shown, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = CallSteps(shown).shown))
+    }
+
     @Test
     fun aValueShownOnlyInAWarningCountsAsShown() {
         val ledger = StepLedger()
