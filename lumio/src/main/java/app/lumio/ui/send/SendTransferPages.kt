@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -225,7 +226,7 @@ fun SendOnItsWayPage(
         bottomAction = {
             ClearAirPrimaryButton(text = "Done", onClick = onDone)
             explorerLabel?.let {
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.fillMaxWidth().offset(y = (-6).dp), contentAlignment = Alignment.Center) {
                     ClearAirTextAction(text = it, onClick = onExplorer)
                 }
             }
@@ -349,9 +350,11 @@ fun SendOutcomePage(
         bottomAction = {
             ClearAirPrimaryButton(text = primary, onClick = onPrimary)
             if (secondary != null && onSecondary != null) {
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.fillMaxWidth().offset(y = (-6).dp), contentAlignment = Alignment.Center) {
                     ClearAirTextAction(text = secondary, onClick = onSecondary)
                 }
+            } else {
+                Spacer(Modifier.height(18.dp))
             }
         },
     ) {
@@ -378,10 +381,10 @@ fun SendOutcomePage(
             style = ClearAirType.body,
             color = palette.ink,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
         )
         notes.forEachIndexed { index, (label, text) ->
-            OutcomeNote(label = label, text = text, detail = detail.takeIf { index == 0 }, modifier = Modifier.padding(top = if (index == 0) 16.dp else 10.dp))
+            OutcomeNote(label = label, text = text, detail = detail.takeIf { index == 0 }, modifier = Modifier.padding(top = if (index == 0) 21.dp else 10.dp))
         }
     }
 }
@@ -396,7 +399,7 @@ private fun OutcomeNote(label: String, text: String, detail: String?, modifier: 
             .fillMaxWidth()
             .clip(RoundedCornerShape(NOTE_CORNER))
             .background(palette.raised)
-            .padding(horizontal = 14.dp, vertical = ClearAirSpacing.sm),
+            .padding(horizontal = 14.dp, vertical = ClearAirSpacing.sm + 3.dp),
     ) {
         ClearAirEyebrow(text = label, top = 0.dp, bottom = 4.dp)
         Text(text = text, style = ClearAirType.label.copy(fontWeight = FontWeight.Normal), color = palette.ink)
