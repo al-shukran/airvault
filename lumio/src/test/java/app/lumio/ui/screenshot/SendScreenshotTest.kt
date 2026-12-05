@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import app.airvault.chains.evm.CALLDATA_HASH_LABEL
@@ -246,8 +247,9 @@ class SendScreenshotTest {
     @Test
     fun ethereumSendReview() = compose.sendFrame("ethereum_send_review") {
         SendReviewPage(
-            heading = "Send 0.25 MON from PulsarNova to FelixStone?",
+            heading = AnnotatedString("Send 0.25 MON from PulsarNova to FelixStone?"),
             toTitle = "FelixStone",
+            toIndex = "#0",
             toDetail = "Your account · Air 1",
             toAddress = frameTo,
             validLine = "Address is valid on Monad Testnet",
@@ -274,7 +276,7 @@ class SendScreenshotTest {
     @Test
     fun ethereumSendReviewFirstTime() = compose.lumioSnapshot("ethereum_send_review_first_time") {
         SendReviewPage(
-            heading = "Send 0.25 MON from PulsarNova to ${groupAddress(to)}?",
+            heading = AnnotatedString("Send 0.25 MON from PulsarNova to ${groupAddress(to)}?"),
             toTitle = "Not in address book",
             toDetail = "",
             toAddress = to,
@@ -296,7 +298,7 @@ class SendScreenshotTest {
     @Test
     fun ethereumSendReviewLongNames() = compose.lumioSnapshot("ethereum_send_review_long_names") {
         SendReviewPage(
-            heading = "Send 0.25 MON from PulsarNova to $longName?",
+            heading = AnnotatedString("Send 0.25 MON from PulsarNova to $longName?"),
             toTitle = longName,
             toDetail = "Address book",
             toAddress = to,
@@ -319,7 +321,7 @@ class SendScreenshotTest {
     fun ethereumTokenSendReview() = compose.lumioSnapshot("ethereum_token_send_review") {
         val calldata = Numeric.hexStringToByteArray(Erc20.transfer(to, BigInteger.valueOf(12_500_000)))
         SendReviewPage(
-            heading = "Send 12.5 USDC from PulsarNova to FelixStone?",
+            heading = AnnotatedString("Send 12.5 USDC from PulsarNova to FelixStone?"),
             toTitle = "FelixStone",
             toDetail = "Your account",
             toAddress = to,
@@ -373,6 +375,7 @@ class SendScreenshotTest {
     fun ethereumSendLastChance() = compose.sendFrame("ethereum_send_last_chance") {
         SendLastChancePage(
             recipient = "FelixStone",
+            address = frameTo,
             amount = "0.25 MON",
             remaining = 2,
             total = TransactionSettings.DEFAULT_LAST_CHANCE_SECONDS,

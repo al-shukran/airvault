@@ -15,6 +15,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.core.net.toUri
 import androidx.navigation.NavHostController
 import app.airvault.core.model.AccountId
@@ -22,6 +23,7 @@ import app.lensly.app.ALGORAND_FAMILY
 import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
 import app.lensly.app.isolated
+import app.lensly.app.placeMark
 import app.lensly.app.plainLabel
 import app.lensly.app.plainName
 import app.lensly.core.algorand.AlgorandAccount
@@ -43,6 +45,7 @@ import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
+import app.lumio.headingWithRecipient
 import app.lumio.network.NetworkMode
 import app.lumio.notesDetail
 import app.lumio.isFirstTime
@@ -509,11 +512,12 @@ internal fun AlgorandSendRoute(
             val toAddress = if (optIn) current.plan.fromAddress else current.plan.toAddress
             SendReviewPage(
                 heading = if (optIn) {
-                    "Opt In to ${selected.symbol} (ASA ${selected.assetId})?"
+                    AnnotatedString("Opt In to ${selected.symbol} (ASA ${selected.assetId})?")
                 } else {
-                    "Send ${AlgorandAssets.amountText(current.plan, selected.symbol, selected.decimals)} from ${isolated(fromName)} to ${nameWithEnds(notes, current.plan.toAddress)}?"
+                    headingWithRecipient("Send ${AlgorandAssets.amountText(current.plan, selected.symbol, selected.decimals)} from ${isolated(fromName)} to ", nameWithEnds(notes, current.plan.toAddress))
                 },
                 toTitle = toName,
+                toIndex = if (optIn) null else notes?.internal?.placeMark(),
                 toDetail = if (optIn) "Your account" else notes?.let(::notesDetail).orEmpty(),
                 toAddress = toAddress,
                 validLine = "Address is valid on $networkLabel",
@@ -562,6 +566,7 @@ internal fun AlgorandSendRoute(
             headline = "Your ${selected.symbol} Is on Its Way",
             amount = AlgorandAssets.amountText(current.plan, selected.symbol, selected.decimals),
             recipient = if (current.plan is AsaSendPlan && current.plan.isOptIn) fromName else groupAddress(current.plan.toAddress),
+            address = current.plan.toAddress,
             network = networkLabel,
             timing = PENDING_TEXT,
             fromName = fromName,

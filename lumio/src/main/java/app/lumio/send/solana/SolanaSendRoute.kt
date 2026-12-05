@@ -15,6 +15,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.core.net.toUri
 import androidx.navigation.NavHostController
 import app.airvault.core.model.AccountId
@@ -22,6 +23,7 @@ import app.lensly.app.SOLANA_FAMILY
 import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
 import app.lensly.app.isolated
+import app.lensly.app.placeMark
 import app.lensly.app.plainLabel
 import app.lensly.app.plainName
 import app.lensly.core.solana.SolanaNonce
@@ -45,6 +47,7 @@ import app.lumio.data.rpc.JsonRpc
 import app.lumio.data.sched.Priority
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
+import app.lumio.headingWithRecipient
 import app.lumio.network.NetworkMode
 import app.lumio.notesDetail
 import app.lumio.isFirstTime
@@ -569,8 +572,9 @@ internal fun SolanaSendRoute(
             }
             val toName = nameOrAddress(notes, current.plan.recipientAddress)
             SendReviewPage(
-                heading = "Send ${solanaAmountText(current.plan, selected.symbol)} from ${isolated(fromName)} to ${nameWithEnds(notes, current.plan.recipientAddress)}?",
+                heading = headingWithRecipient("Send ${solanaAmountText(current.plan, selected.symbol)} from ${isolated(fromName)} to ", nameWithEnds(notes, current.plan.recipientAddress)),
                 toTitle = toName,
+                toIndex = notes?.internal?.placeMark(),
                 toDetail = notes?.let(::notesDetail).orEmpty(),
                 toAddress = current.plan.recipientAddress,
                 validLine = "Address is valid on $networkLabel",
@@ -597,7 +601,7 @@ internal fun SolanaSendRoute(
             )
         }
         is SolanaSendStep.SetupReview -> SendReviewPage(
-            heading = "Offline Signing",
+            heading = AnnotatedString("Offline Signing"),
             toTitle = "Nonce account",
             toDetail = "Created once for this account",
             toAddress = current.nonceAccount,
@@ -659,6 +663,7 @@ internal fun SolanaSendRoute(
             headline = if (current.setup) "Offline Signing Is on Its Way" else "Your ${selected.symbol} Is on Its Way",
             amount = solanaAmountText(current.plan, selected.symbol),
             recipient = if (current.setup) "your nonce account" else groupAddress(current.plan.recipientAddress),
+            address = current.plan.recipientAddress,
             network = networkLabel,
             timing = "About 1 second on $networkLabel",
             fromName = fromName,

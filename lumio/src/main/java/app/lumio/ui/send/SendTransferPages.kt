@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import app.lensly.app.isolated
+import app.lensly.ui.components.groupAddress
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -73,6 +74,7 @@ import java.util.Locale
 @Composable
 fun SendLastChancePage(
     recipient: String,
+    address: String,
     amount: String,
     remaining: Int,
     total: Int,
@@ -107,12 +109,13 @@ fun SendLastChancePage(
         }
         SendHeading(text = "Signed by Lensly", top = 22.dp, bottom = 0.dp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
         Text(
-            text = withMonoRuns(
+            text = sentenceWithAddress(
                 if (sendingNow) {
                     "Sending $amount to $recipient."
                 } else {
                     "Sending $amount to $recipient in $remaining ${if (remaining == 1) "second" else "seconds"}."
                 },
+                address,
             ),
             style = ClearAirType.body,
             color = palette.ink,
@@ -284,13 +287,18 @@ internal fun withMonoAddress(text: String, size: TextUnit = TextUnit.Unspecified
     return AnnotatedString(text, listOf(AnnotatedString.Range(monoStyle(size), address.first, address.last + 1)))
 }
 
-/** [text] with every 0x address in groups of four set in the mono face, wherever it stands in the sentence. The words around it stay as they are. */
-internal fun withMonoRuns(text: String): AnnotatedString =
-    AnnotatedString(text, EVM_RUN.findAll(text).map { AnnotatedString.Range(monoStyle(TextUnit.Unspecified), it.range.first, it.range.last + 1) }.toList())
+/**
+ * [text] with the group form of [address] set in the mono face, wherever it stands in the sentence. The address is a value, so every chain's address is
+ * set, and the words around it stay as they are. A text that does not hold the group form is left as it is.
+ */
+internal fun sentenceWithAddress(text: String, address: String): AnnotatedString {
+    val run = groupAddress(address)
+    val start = text.indexOf(run)
+    if (start < 0) return AnnotatedString(text)
+    return AnnotatedString(text, listOf(AnnotatedString.Range(monoStyle(TextUnit.Unspecified), start, start + run.length)))
+}
 
-private val EVM_RUN = Regex("""(?<![0-9A-Za-z])0x[0-9A-Za-z]{4}(?: [0-9A-Za-z]{4})+(?![0-9A-Za-z])""")
-
-private fun monoStyle(size: TextUnit) = SpanStyle(fontFamily = ClearAirType.address.fontFamily, fontWeight = FontWeight.Normal, fontSize = size, letterSpacing = (-0.02).em, fontFeatureSettings = "tnum")
+internal fun monoStyle(size: TextUnit) = SpanStyle(fontFamily = ClearAirType.address.fontFamily, fontWeight = FontWeight.Normal, fontSize = size, letterSpacing = (-0.02).em, fontFeatureSettings = "tnum")
 
 private val NAMED_RECIPIENT = Regex("""^(\u2068?.+?\u2069?) \([^()]+\)$""")
 
