@@ -75,6 +75,7 @@ fun ActivityRowItem(item: TxFeedItem, names: Map<String, String>, zone: ZoneId, 
         footerAddress = line.address,
         footerWord = line.addressWord,
         footerWordStyle = if (frame) ClearAirType.caption else ClearAirType.body,
+        footerSpokenFull = true,
         press = Modifier.lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = onClick),
     ) {
         Box(

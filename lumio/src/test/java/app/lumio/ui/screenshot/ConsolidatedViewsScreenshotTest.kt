@@ -434,7 +434,7 @@ internal fun ActivitySample() {
 /** The address sheet of a known or an unknown address. */
 @Composable
 internal fun AddressSheetSample(known: Boolean) {
-    val address = if (known) "0x4b1e2c90f7a366d808be9a4c13f5e2d87b6aa07c" else "0x7e215ac390d4b8f126e04c7a5d93e1b20f683c5e"
+    val address = if (known) "0x4b1e2c90f7a366d108be9a4c13f5e2d87b6aa07c" else "0x7e215ac390d4b8f126e04c7a5d93e1b20f683c5e"
     AddressInfoSheet(
         address = address,
         entry = if (known) AddressBookEntry(id = "entry-1", address = address, name = "Lena Park", label = "Monad test buddy", notes = "Splits test MON for app trials", group = "Friends") else null,

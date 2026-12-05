@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.lensly.app.addressKeyOf
 import app.lensly.ui.theme.ClearAirTheme
+import app.lensly.ui.theme.ClearAirType
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.tx.LumioTx
@@ -20,7 +21,8 @@ import app.lumio.data.tx.TxDirection
 import app.lumio.data.tx.TxStatus
 import app.lumio.transactions.TxFeedItem
 import app.lumio.ui.kit.ADDRESS_LINE_TAG
-import app.lumio.ui.kit.spokenAddress
+import app.lumio.ui.kit.ADDRESS_LINE_STYLE
+import app.lumio.ui.kit.spokenFullAddress
 import java.math.BigInteger
 import java.time.ZoneId
 import kotlin.test.assertEquals
@@ -110,9 +112,23 @@ class ActivityRowItemTest {
 
         compose.onNodeWithText("From").assertIsDisplayed()
         val spoken = compose.onNodeWithTag(ADDRESS_LINE_TAG, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].first().text
-        assertEquals(spokenAddress(friend).text, spoken)
+        assertEquals(spokenFullAddress(friend).text, spoken)
         compose.onAllNodesWithText("0x", substring = true, useUnmergedTree = true).assertCountEquals(1)
         assertTrue(compose.onNodeWithTag(ADDRESS_LINE_TAG, useUnmergedTree = true).getBoundsInRoot().top > compose.onNodeWithText("Received", useUnmergedTree = true).getBoundsInRoot().bottom)
+    }
+
+    @Test
+    fun aFrameRowSetsItsAddressInTheAddressFaceAndItsLabelsInArchivo() {
+        compose.setContent {
+            ClearAirTheme {
+                ActivityRowItem(item = item(TxStatus.CONFIRMED), names = emptyMap(), zone = ZoneId.of("UTC"), shown = true, onClick = {}, frame = true)
+            }
+        }
+
+        // The address line clears its semantics to the spoken form, so its face is read from the style it is set in.
+        assertEquals(ClearAirType.address.fontFamily, ADDRESS_LINE_STYLE.fontFamily)
+        assertEquals(ClearAirType.caption.fontFamily, compose.onNodeWithText("From", useUnmergedTree = true).fontFamily())
+        assertEquals(ClearAirType.rowTitle.fontFamily, compose.onNodeWithText("Received", useUnmergedTree = true).fontFamily())
     }
 
     @Test
