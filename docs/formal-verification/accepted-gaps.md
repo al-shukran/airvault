@@ -86,7 +86,7 @@
 - fs-655-vault-fail-closed-wipe.md P4.5 2026-12-05 `FailureDelay.packed` writes the 13 numbers in the order `delay::from_longs` reads.
 - fs-656-shown-equals-signed.md P1.7 2026-12-05 The Bitcoin exclusions (version, previous output, sighash, spent script) are made only for the stated reasons.
 - fs-656-shown-equals-signed.md P3.3 2026-12-05 The approved digest is the SHA-256 of a contract that names the wallet, the account and the whole request.
-- fs-656-shown-equals-signed.md P3.4 2026-12-05 The approval is made from the reviewed request and `appSign` checks it before any key is opened.
+- superseded 2026-12-05, new text waits for the owner: fs-656-shown-equals-signed.md P3.4 2026-12-05 The approval is made from the reviewed request and `appSign` checks it before any key is opened.
 - fs-657-key-scope-boundaries.md P1.5 2026-12-05 `check_manifest` and `check_shared` apply those rules to every prefix, network and pair, and return the first one broken.
 - fs-657-key-scope-boundaries.md P1.6 2026-12-05 `encodeManifest` and `encodeSet` give the island the registry's curves, masks, coin types and links.
 - fs-657-key-scope-boundaries.md P2.2 2026-12-05 The `ScopedKeyAccess` encoder gives the island the app's scopes.
