@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -69,12 +68,6 @@ internal const val STEP_SEND = 4
 
 /** An address the recipient can be picked from: its [title], its [detail] line and the [address] it sends to. */
 class SendChoice(val title: String, val detail: String, val address: String, val index: String? = null)
-
-/** A row's second line for [choice]: its detail, then its address shortened, joined by a middle dot, as the approved frames set it. */
-internal fun choiceDescription(choice: SendChoice): String = listOf(choice.detail, shortAddress(choice.address)).filter { it.isNotBlank() }.joinToString(" · ")
-
-/** An address as a row shows it: its first six characters, three dots and its last four. */
-internal fun shortAddress(address: String): String = "${address.take(6)}...${address.takeLast(4)}"
 
 /** One line of the Review page's facts, under the recipient: its [label], its [value], and whether the value is set in the mono figures. */
 class SummaryRow(val label: String, val value: String, val mono: Boolean = false)
@@ -223,9 +216,8 @@ fun SendRecipientPage(
                 ClearAirRow(
                     title = choice.title,
                     index = choice.index,
-                    description = choiceDescription(choice),
-                    descriptionLift = (-2.5).dp,
-                    indexLift = 1.5.dp,
+                    description = choice.detail.ifBlank { null },
+                    address = choice.address,
                     leading = { ClearAirMonogram(text = monogramOf(choice.title)) },
                     onClick = { onPick(choice) },
                     divider = index > 0,
@@ -239,9 +231,8 @@ fun SendRecipientPage(
                 ClearAirRow(
                     title = choice.title,
                     index = choice.index,
-                    description = choiceDescription(choice),
-                    descriptionLift = (-2.5).dp,
-                    indexLift = 1.5.dp,
+                    description = choice.detail.ifBlank { null },
+                    address = choice.address,
                     leading = { ClearAirMonogram(text = monogramOf(choice.title)) },
                     onClick = { onPick(choice) },
                     divider = index > 0,
@@ -306,9 +297,9 @@ fun SendAmountPage(
         ClearAirRow(
             title = toTitle,
             index = toIndex,
-            description = listOf(toDetail, shortAddress(toAddress)).filter { it.isNotBlank() }.joinToString(" · "),
+            description = toDetail.ifBlank { null },
+            address = toAddress,
             titleLift = 2.dp,
-            descriptionLift = (-2).dp,
             indexLift = 2.5.dp,
             leading = { ClearAirMonogram(text = monogramOf(toTitle)) },
             trailing = { ClearAirTextAction(text = "Change", onClick = onChangeRecipient) },
@@ -325,30 +316,30 @@ fun SendAmountPage(
             descriptionLift = (-2).dp,
             indexLift = 2.5.dp,
             compact = true,
-            modifier = Modifier.padding(top = 4.dp).fullBleed(),
+            modifier = Modifier.fullBleed(),
         )
-        Spacer(Modifier.height(19.dp))
+        Spacer(Modifier.height(22.dp))
         SendAmountInput(value = amount, onValueChange = onAmount, symbol = symbol, error = amountError)
         amountError?.let {
-            ClearAirStatusMark(glyph = "!", text = it, tone = ClearAirTone.Failed, modifier = Modifier.padding(top = 2.5.dp, bottom = 3.5.dp))
+            ClearAirStatusMark(glyph = "!", text = it, tone = ClearAirTone.Failed, modifier = Modifier.padding(top = ClearAirSpacing.xxs))
         } ?: leaves?.let {
             Text(
                 text = it,
-                modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.xxs).offset(y = -2.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.xxs),
                 style = ClearAirType.label.copy(fontWeight = FontWeight.Normal),
                 color = palette.ink2,
                 textAlign = TextAlign.Center,
             )
         }
         onUseMax?.let {
-            Box(modifier = Modifier.fillMaxWidth().offset(y = -5.dp), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 ClearAirTextAction(text = "Use Max", onClick = it)
             }
         }
         Spacer(Modifier.height(ClearAirSpacing.xxs))
-        SendFactRow(label = "Network", value = networkName, text = true, modifier = Modifier.offset(y = -8.dp))
+        SendFactRow(label = "Network", value = networkName, text = true)
         if (asset != null && onAsset != null) SendFactRow(label = "Asset", value = asset, text = true, onClick = onAsset)
-        SendFactRow(label = "Network Fee", value = feeText ?: "Reading the network", hairline = false, modifier = Modifier.offset(y = -3.dp), onClick = onFee)
+        SendFactRow(label = "Network Fee", value = feeText ?: "Reading the network", hairline = false, onClick = onFee)
         note?.let { NoteCard(glyph = ClearAirGlyph.INFO, text = it, modifier = Modifier.padding(top = ClearAirSpacing.xs)) }
     }
 }
