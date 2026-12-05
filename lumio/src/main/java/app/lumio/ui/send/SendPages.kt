@@ -72,11 +72,7 @@ internal const val STEP_SEND = 4
 /** An address the recipient can be picked from: its [title], its [detail] line and the [address] it sends to. */
 class SendChoice(val title: String, val detail: String, val address: String, val index: String? = null)
 
-/** A row's second line in the frame's form: its [detail] and the address in short form, as "Air 1 · 0x1020…122D". */
-private fun rowDetail(detail: String, address: String): String =
-    listOf(detail, AddressGroups.compact(canonicalAddress(address))).filter { it.isNotBlank() }.joinToString(" · ")
-
-/** What a screen reader says of [rowDetail]: the [detail], then the whole address character by character. */
+/** What a screen reader says of a send row's detail and address: the [detail], then the whole address character by character. */
 private fun rowDetailSpoken(detail: String, address: String): String =
     listOf(detail, spokenAddress(address, lead = null).text).filter { it.isNotBlank() }.joinToString(", ")
 
@@ -227,7 +223,8 @@ fun SendRecipientPage(
                 ClearAirRow(
                     title = choice.title,
                     index = choice.index,
-                    description = rowDetail(choice.detail, choice.address),
+                    description = choice.detail.ifBlank { null },
+                    descriptionAddress = AddressGroups.compact(canonicalAddress(choice.address)),
                     descriptionSpoken = rowDetailSpoken(choice.detail, choice.address),
                     leading = { ClearAirMonogram(text = monogramOf(choice.title)) },
                     onClick = { onPick(choice) },
@@ -242,7 +239,8 @@ fun SendRecipientPage(
                 ClearAirRow(
                     title = choice.title,
                     index = choice.index,
-                    description = rowDetail(choice.detail, choice.address),
+                    description = choice.detail.ifBlank { null },
+                    descriptionAddress = AddressGroups.compact(canonicalAddress(choice.address)),
                     descriptionSpoken = rowDetailSpoken(choice.detail, choice.address),
                     leading = { ClearAirMonogram(text = monogramOf(choice.title)) },
                     onClick = { onPick(choice) },
@@ -308,7 +306,8 @@ fun SendAmountPage(
         ClearAirRow(
             title = toTitle,
             index = toIndex,
-            description = rowDetail(toDetail, toAddress),
+            description = toDetail.ifBlank { null },
+            descriptionAddress = AddressGroups.compact(canonicalAddress(toAddress)),
             descriptionSpoken = rowDetailSpoken(toDetail, toAddress),
             titleLift = 2.dp,
             indexLift = 2.5.dp,

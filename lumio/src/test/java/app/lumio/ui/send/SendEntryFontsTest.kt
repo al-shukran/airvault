@@ -3,6 +3,7 @@ package app.lumio.ui.send
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -39,12 +40,21 @@ class SendEntryFontsTest {
         compose.runOnIdle { value.value = typed }
         compose.waitForIdle()
         assertEquals(compose.onNodeWithText(typed, useUnmergedTree = true).fontFamily(), placeholder)
+        assertEquals(ClearAirType.address.fontFamily, placeholder)
     }
 
     @Test
-    fun anAccountsAddressLineIsInTheBodyFace() {
+    fun theRecipientLabelIsInTheSansFace() {
+        compose.setContent { ClearAirTheme { recipientPage(value = "", accounts = emptyList()) } }
+        assertEquals(ClearAirType.body.fontFamily, compose.onNodeWithText("Address or Name", useUnmergedTree = true).fontFamily())
+    }
+
+    @Test
+    fun anAccountsAddressRunIsInTheMonoFaceAndItsDetailInTheSansFace() {
         compose.setContent { ClearAirTheme { recipientPage(value = "", accounts = listOf(SendChoice(title = "FelixStone", detail = "Air 1", address = evm, index = "#0"))) } }
-        assertEquals(ClearAirType.body.fontFamily, compose.onNodeWithText("Air 1 · 0x1020…1234", useUnmergedTree = true).fontFamily())
+        val row = compose.onNodeWithText("Air 1 · 0x1020…1234", useUnmergedTree = true)
+        assertEquals(ClearAirType.address.fontFamily, row.addressRunFamily("0x1020…1234"))
+        assertEquals(ClearAirType.body.fontFamily, row.fontFamily())
     }
 
     @Test
@@ -58,7 +68,9 @@ class SendEntryFontsTest {
     @Test
     fun theAmountPagesToAddressLineIsInTheBodyFace() {
         amount()
-        assertEquals(ClearAirType.body.fontFamily, compose.onNodeWithText("Your account · 0x1020…1234", useUnmergedTree = true).fontFamily())
+        val row = compose.onNodeWithText("Your account · 0x1020…1234", useUnmergedTree = true)
+        assertEquals(ClearAirType.address.fontFamily, row.addressRunFamily("0x1020…1234"))
+        assertEquals(ClearAirType.body.fontFamily, row.fontFamily())
     }
 
     @Composable
@@ -114,6 +126,14 @@ class SendEntryFontsTest {
             }
         }
     }
+}
+
+/** The family of the run that holds [address] inside this text, from the text's own span styles; null when no span sets one. */
+private fun SemanticsNodeInteraction.addressRunFamily(address: String): FontFamily? {
+    val text = fetchSemanticsNode().config[SemanticsProperties.Text].single()
+    val start = text.text.indexOf(address)
+    check(start >= 0) { "\"$address\" is not in \"${text.text}\"" }
+    return text.spanStyles.lastOrNull { it.start <= start && it.end >= start + address.length }?.item?.fontFamily
 }
 
 /** The font family [this] text is laid out in. */
