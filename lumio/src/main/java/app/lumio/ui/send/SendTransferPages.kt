@@ -101,8 +101,8 @@ fun SendLastChancePage(
         },
     ) {
         SendStepper(current = STEP_SEND)
-        SendStepLabel(name = "Send", number = STEP_SEND + 1)
-        Box(modifier = Modifier.fillMaxWidth().padding(top = 28.dp), contentAlignment = Alignment.Center) {
+        SendStepLabel(name = "Send", number = STEP_SEND + 1, modifier = Modifier.padding(top = 5.dp))
+        Box(modifier = Modifier.fillMaxWidth().padding(top = 33.dp), contentAlignment = Alignment.Center) {
             CountdownRing(remaining = remaining, total = total)
         }
         SendHeading(text = "Signed by Lensly", top = 22.dp, bottom = 0.dp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
@@ -115,14 +115,14 @@ fun SendLastChancePage(
             style = ClearAirType.body,
             color = palette.ink,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.xs),
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
         )
         Text(
             text = "Changed your mind? This is the last moment you can stop it. After this, no one can.",
-            style = ClearAirType.small,
+            style = ClearAirType.small.copy(fontSize = 13.sp, lineHeight = 18.sp),
             color = palette.ink2,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.xxs),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         )
     }
 }

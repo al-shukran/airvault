@@ -1,0 +1,1 @@
+The Ethereum Send review, Show to Lensly and Last Chance pages are closer to their approved designs: the Show page's code is smaller and its explanation fits on one line, the review's address lines are spaced as designed, and the Last Chance text sits where the design puts it.
