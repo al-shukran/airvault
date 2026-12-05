@@ -7,7 +7,7 @@
 - P1 Every valid request has exactly one correct encoding. — PART: restated as "Lensly's check accepts at most one encoding of a decoded request". Each step of the check is proved; that the whole walk follows from the steps is argued. Covers the CBOR payload of the EVM, Solana and Algorand requests. Bitcoin `crypto-psbt` requests and UR framing are not claimed. [accepted 2026-12-05]
 - P2 Decoding then encoding the same request gives back the same bytes. — PART: proved per step for the check; the Kotlin reader and writer are tested. [accepted 2026-12-05]
 - P3 No second, different encoding can describe the same request. — PART: as P1. [accepted 2026-12-05]
-- P4 Invalid or unusual bytes are rejected, not reinterpreted as something else. — PART: as P1; this is the existing fail-closed check, described as it is. Which refusal code a rejection carries is not claimed (P4.1 is deleted). Payloads Lensly writes and Lumio reads (pairing, signatures, crypto-account) are not claimed. [OPEN]
+- P4 Invalid or unusual bytes are rejected, not reinterpreted as something else. — PART: as P1; this is the existing fail-closed check, described as it is. Which refusal code a rejection carries is not claimed (P4.1 is deleted). Payloads Lensly writes and Lumio reads (pairing, signatures, crypto-account) are not claimed. [accepted 2026-12-05]
 
 ### Our Code
 

@@ -47,7 +47,7 @@
 - O2 (P3) JDK `MessageDigest` SHA-256: Lensly calls it and takes its answer. [ASSUMED] [accepted 2026-12-05]
 - O3 (P1, P2) bitcoin-kmp, the hashing and address calls Lensly's code makes: Lensly calls them and takes their answer. [ASSUMED] [accepted 2026-12-05]
 - O4 (P1, P2) web3j 6.1.0 `FunctionEncoder`, `Hash.sha3` and `Keys.toChecksumAddress`: Lensly calls them and takes their answer. [ASSUMED] [accepted 2026-12-05]
-- O5 (P2) The JDK UTF-8 codec (`StandardCharsets.UTF_8` decoding with `REPORT`, and `toByteArray(UTF_8)`): a text it decodes encodes back to the same bytes, and an encoded text decodes back to the text. [ASSUMED] [OPEN]
+- O5 (P2) The JDK UTF-8 codec (`StandardCharsets.UTF_8` decoding with `REPORT`, and `toByteArray(UTF_8)`): a text it decodes encodes back to the same bytes, and an encoded text decodes back to the text. [ASSUMED] [accepted 2026-12-05]
 
 ## Notes
 Notes explain. They are not claims, and nothing below is evidence.

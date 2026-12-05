@@ -32,7 +32,10 @@
 #      all its lines, accepted ones included (R1), then the counts of open lines, accepted lines and outside facts;
 #   7. the README status of a legacy document is not exactly the LEGACY_ROW text below;
 #   8. a legacy document has more lines with a universal word (never, always, every, no, only, whole words outside code spans)
-#      than its number in fs-claims-legacy.txt; with fewer, it prints the new number and fails until the file is lowered.
+#      than its number in fs-claims-legacy.txt; with fewer, it prints the new number and fails until the file is lowered;
+#   9. a converted document fs-<n>-*.md has no issue text docs/formal-verification/issues/<n>.md, a claim ID of it is cited in no
+#      sentence of that text, or the text cites an ID the document does not have. A citation is a list of IDs in parentheses, as
+#      " (P1.1, P1.2, O3)" at the end of a rule or a Limits bullet.
 #
 # Names are looked up in the source, test and scripts/ci trees without their comments: a name that only a comment mentions is not
 #   evidence (#2617).
@@ -65,6 +68,7 @@ FV = "docs/formal-verification"
 LEGACY_FILE = "scripts/ci/fs-claims-legacy.txt"
 GAPS = FV + "/accepted-gaps.md"
 README = FV + "/README.md"
+ISSUES = FV + "/issues"
 SELF = {"scripts/ci/check-fs-claims.sh", LEGACY_FILE, "scripts/ci/selftest-guards.sh"}  # the self-test names made-up words on purpose
 SKIP_DIRS = {".git", ".gradle", ".lake", ".idea", ".claude", "build", "target", "node_modules"}
 TEXT = (".kt", ".kts", ".java", ".rs", ".lean", ".sh", ".py", ".tsv", ".toml", ".yml", ".yaml", ".gradle")
@@ -73,6 +77,8 @@ CODE_SPAN = re.compile(r"(`+).+?\1")
 TAIL_TAGS = re.compile(r"(?:\s*\[[^\[\]]*\])+\s*$")
 DATE = r"\d{4}-\d{2}-\d{2}"
 PROPS = r"\((P\d+(?:,\s*P\d+)*)\)"
+CITED_ID = r"[A-Z]+\d+(?:\.\d+)?[a-z]?"
+CITATION = re.compile(r"\((" + CITED_ID + r"(?:,\s*" + CITED_ID + r")*)\)")
 SCOPE_LINE = re.compile(r"(P\d+) (.+?) — (FULL\b.*|PART: .+|NOT: .+)")
 CODE_LINE = re.compile(r"(P(\d+)\.\d+[a-z]?) (.+)")
 COPY_LINE = re.compile(r"(C\d+[a-z]?) " + PROPS + r" (`?([^\s`]+)`?.*)")
@@ -425,6 +431,26 @@ for name, claims in converted.items():
             err(5, claim.where, f"{claim.ident} is done ({claim.word}) and carries [{'OPEN' if claim.state == 'OPEN' else 'accepted ' + claim.date}]")
         if claim.state == "accepted" and (name, claim.ident, claim.date) not in gaps:
             err(5, claim.where, f"{claim.ident} is [accepted {claim.date}] and {GAPS} has no line '- {name} {claim.ident} {claim.date} …'")
+
+# --- Rule 9: the issue text of each converted document cites every claim ID of its list, and no other ID.
+for name, claims in converted.items():
+    number = re.match(r"fs-(\d+)-", name)
+    issue = f"{ISSUES}/{number.group(1)}.md" if number else None
+    if issue is None or not exists(issue):
+        err(9, name, f"has no issue text {issue or ISSUES + '/<number>.md'}; each of its claim IDs is cited there")
+        continue
+    cited = {}
+    for line_number, line in enumerate(read(issue).split("\n"), 1):
+        for group in CITATION.findall(line):
+            for ident in re.split(r",\s*", group):
+                cited.setdefault(ident, line_number)
+    for claim in claims:
+        if claim.ident not in cited:
+            err(9, claim.where, f"{claim.ident} is cited in no sentence of {issue}; append ' ({claim.ident})' to the sentence it covers")
+    known = {claim.ident for claim in claims}
+    for ident, line_number in sorted(cited.items(), key=lambda item: item[1]):
+        if ident not in known:
+            err(9, f"{issue}:{line_number}", f"cites {ident}, which is not a claim ID of {name}")
 
 # --- The README status rows.
 wanted = {name: (row_text(converted[name]) if name in converted else LEGACY_ROW) for name in docs}

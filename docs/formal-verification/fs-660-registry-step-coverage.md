@@ -5,7 +5,7 @@
 ### Scope
 
 - P1 Every supported contract call produces exactly one review step. — FULL as restated: one step per action of a call [accepted 2026-12-01]
-- P2 No amount, token, or recipient is left out of the steps. — PART: a value may be left out of the steps with a stated reason; it then has a line under the call's details, and its argument is shown there. [OPEN]
+- P2 No amount, token, or recipient is left out of the steps. — PART: a value may be left out of the steps with a stated reason; it then has a line under the call's details, and its argument is shown there. [accepted 2026-12-05]
 - P3 No amount is counted twice. — NOT: Lensly no longer counts amounts in a router. Every call to a listed contract shows the one must-tick DANGER, and the user decides there. Lensly keeps only a list of the token names a call's steps may leave in a router: more than 8 at once shows the call as 'cannot read'. [accepted 2026-12-05]
 - P4 An unsupported call is shown as unsupported rather than silently skipped. — FULL
 
@@ -19,7 +19,7 @@
 - P1.6 The step check's list helpers find the first entry that is an id, test membership in either list and find the first id in neither, for lists of any length. [PROVED: position_is_the_first_entry_that_is_the_id, listed_is_true_exactly_when_the_id_is_in_either_list, first_unlisted_is_the_first_id_in_neither_list]
 - P1.7 Given P1.6, the step check returns for every input with no panic, and its answer is 0 or a combination of the four reason bits. [PROVED: never_panics, first_unlisted_is_the_first_id_in_neither_list]
 - P1.8 The `stepsCheck` export passes its arrays unchanged and refuses a null or unreadable array, and its array copies return exactly the Java array. [PROVED: copy_ints_returns_exactly_the_java_array, copy_ints_refuses_when_an_exception_is_pending, copy_longs_returns_exactly_the_java_array, copy_longs_refuses_when_an_exception_is_pending, copy_bytes_returns_exactly_the_java_array, copy_bytes_refuses_when_an_exception_is_pending, steps_export_passes_its_arguments_unchanged, steps_export_refuses_a_null_or_unreadable_array]
-- P2.1 `unshownAsDefault` throws for a value that does not hold its `Default`, for each of the 13 Defaults. [TESTED: StepLedgerTest] [OPEN]
+- P2.1 `unshownAsDefault` throws for a value that does not hold its `Default`, for each of the 13 Defaults. [TESTED: StepLedgerTest] [accepted 2026-12-05]
 - P2.2 In the Lean copy C1, for a ledger numbered from 0, `verdict` passes every registered id, as read exactly those a line shows or a value was decoded from, as exempt exactly the exempt and Default ones. [PROVED: verdict_decoded, verdict_consumed, verdict_exempt]
 - P2.2b In the Lean copy C1, for a ledger numbered from 0, a value and a container (`eachByte` of bytes below 256, `split`, `arguments`, `call`) register exactly their decoded values and keep the numbering. [PROVED: make_spec, eachByte_registers_its_bytes, split_registers_two_parts, arguments_registers_exactly_its_decode, call_registers_exactly_its_selector_and_decode]
 - P2.3 In the Lean copy C8, given O2 and O3, equal token names are equal tokens, and equal v3 path texts are equal paths, for every registry whose symbols hold no space and every network it holds. [PROVED: entries_symbolOf_injective, entries_v3PathText_injective, Entries.plain, uniqueSymbol_injective]
@@ -36,10 +36,10 @@
 - P2.13 Two commands, calls or actions with the same effect in Lensly's describers show lines that differ in words. [TESTED: eachOfTwoCommandsThatCanDoTheSameThingTellsItsLineApart, eachOfTwoCallsThatCanDoTheSameThingTellsItsLineApart, eachOfTwoActionsThatCanDoTheSameThingTellsItsLineApart] [accepted 2026-12-05]
 - P3.6 In the Lean copy C2, a command that is not read leaves the held set and its overflow flag as before it. [PROVED: unread_command_leaves_the_held_set, unread_described_command_leaves_the_held_set]
 - P3.7 In the Lean copy C3, the native coin sent with a call is added to the held set at most once, and only when value is sent. [PROVED: the_sent_coin_is_kept_once, nothing_is_kept_when_nothing_is_sent]
-- P3.9 A transaction with a call or batch the signed list approves, read or not, shows the one must-tick listed-contract DANGER. [TESTED: aSwapRouterMulticallOfNoCallsThatSendsEthShowsTheListedContractWarning, aRouterCallLenslyCannotReadShowsTheListedContractWarning, everyOtherWayToReachAListedContractShowsTheOneWarningOnce] [OPEN]
-- P3.10 A call to a listed contract whose calldata is not its canonical encoding is refused with its raw data, and nothing is signed. [ARGUED] [OPEN]
+- P3.9 A transaction with a call or batch the signed list approves, read or not, shows the one must-tick listed-contract DANGER. [TESTED: aSwapRouterMulticallOfNoCallsThatSendsEthShowsTheListedContractWarning, aRouterCallLenslyCannotReadShowsTheListedContractWarning, everyOtherWayToReachAListedContractShowsTheOneWarningOnce] [accepted 2026-12-05]
+- P3.10 A call to a listed contract whose calldata is not its canonical encoding is refused with its raw data, and nothing is signed. [ARGUED] [accepted 2026-12-05]
 - P3.11 No Kotlin code outside `ShownSteps` can call its constructor. [COMPILED: ShownSteps]
-- P3.12 A router call whose steps may leave more than 8 different tokens in the router at once, or that sends a value wider than 256 bits, is shown as 'cannot read'. [TESTED: RouterDescribeTest] [OPEN]
+- P3.12 A router call whose steps may leave more than 8 different tokens in the router at once, or that sends a value wider than 256 bits, is shown as 'cannot read'. [TESTED: RouterDescribeTest] [accepted 2026-12-05]
 - P3.13 `sums_to` answers yes exactly when up to 4 amounts sum exactly to the total, one `add_to_sum` step is exact for any running sum, and the `routerSumsTo` export passes its arrays unchanged. [PROVED: sums_to_is_exact, add_to_sum_is_exact, router_sums_to_export_passes_its_arguments_unchanged]
 - P3.13b No Kotlin code outside `FundedBatch` can call its constructor. [COMPILED: FundedBatch]
 - P3.13c In the Lean copy C1, `FundedBatch.of` makes a batch whose calls name values exactly when every amount is a uint256 and the island answers that they sum to the total. [PROVED: funded_batch_made_iff]
@@ -50,8 +50,8 @@
 
 ### Copies
 
-- C1 (P2, P3) `islands/lean/LedgerFeed.lean` is a copy of `StepLedger.verdict`, the `StepValue` registrations, `toUint256` and `FundedBatch.of` with `BatchSum`. [GUARDED: pinCheck] [OPEN]
-- C2 (P3) `islands/lean/UnreadRollback.lean` is a copy of `RouterHeld`, `StepCall.nested`, `StepLedger.nested` and the command read in `stepOf`. [GUARDED: pinCheck] [OPEN]
+- C1 (P2, P3) `islands/lean/LedgerFeed.lean` is a copy of `StepLedger.verdict`, the `StepValue` registrations, `toUint256` and `FundedBatch.of` with `BatchSum`. [GUARDED: pinCheck] [accepted 2026-12-05]
+- C2 (P3) `islands/lean/UnreadRollback.lean` is a copy of `RouterHeld`, `StepCall.nested`, `StepLedger.nested` and the command read in `stepOf`. [GUARDED: pinCheck] [accepted 2026-12-05]
 - C3 (P1, P3) `islands/lean/SwapRouterSteps.lean` is a copy of the multicall batch of `SwapRouterSteps.kt` and of `StepCall.keepSent`. [GUARDED: pinCheck] [accepted 2026-12-05]
 - C4 (P1) `islands/lean/UniversalRouterSteps.lean` is a copy of the command, Permit2 batch and allow-revert code of `UniversalRouterSteps.kt` and `Step.kt`. [GUARDED: pinCheck] [accepted 2026-12-05]
 - C5 (P1) `islands/lean/V4SwapSteps.lean` is a copy of the action pairing and unread rule of `V4SwapSteps.kt`. [GUARDED: pinCheck] [accepted 2026-12-05]
@@ -65,15 +65,15 @@
 - C13 (P2) `islands/lean/DateText.lean` is a copy of `Display.Date` and `Display.CowOrder`. [GUARDED: pinCheck] [accepted 2026-12-05]
 - C14 (P2) `islands/lean/BulkerText.lean` is a copy of the market symbol and action label displays of `Display.kt`, `ProtocolSteps.kt` and `BulkerSteps.kt`. [GUARDED: pinCheck] [accepted 2026-12-05]
 - C15 (P2) `islands/lean/ChoiceText.lean` is a copy of `Display.Choice`, every `Display.Choice` site and `Display.Empty`. [GUARDED: pinCheck] [accepted 2026-12-05]
-- C16 (P4) `islands/lean/IslandAnswers.lean` is a copy of `StepsVerdict.of` and `ShownSteps.of`. [GUARDED: pinCheck] [OPEN]
-- C17 (P2) `islands/lean/BulkerSteps.lean` is a copy of the warning and approval code it pins in `CallSteps.kt`, `EvmReview.kt` and `Approval.kt`. [GUARDED: pinCheck] [OPEN]
+- C16 (P4) `islands/lean/IslandAnswers.lean` is a copy of `StepsVerdict.of` and `ShownSteps.of`. [GUARDED: pinCheck] [accepted 2026-12-05]
+- C17 (P2) `islands/lean/BulkerSteps.lean` is a copy of the warning and approval code it pins in `CallSteps.kt`, `EvmReview.kt` and `Approval.kt`. [GUARDED: pinCheck] [accepted 2026-12-05]
 
 ### Outside Facts
 
 - O1 (P1, P2) web3j `org.web3j:abi` 6.1.0: ABI decoding as called by `AbiDecoder`; Lensly takes its answer. [ASSUMED] [accepted 2026-12-05]
-- O2 (P2) web3j `org.web3j:crypto` 6.1.0 `Keys.toChecksumAddress`: its answer for a text of `0x` and 40 lowercase hex digits is that text with only the case of letters changed. [ASSUMED] [OPEN]
-- O3 (P2) Kotlin standard library 2.4.21 on Android API 31 and later: `lowercase()` returns a text of `0x` and 40 lowercase hex digits unchanged, and `equals(ignoreCase = true)` holds of a text and itself. [ASSUMED] [OPEN]
-- O4 (P2) Android API 31 and later `DateTimeFormatter`, pattern `UNTIL`: the year is digits after an optional `+`, the other five fields have 2 characters, and the six field texts name one second. [ASSUMED] [OPEN]
+- O2 (P2) web3j `org.web3j:crypto` 6.1.0 `Keys.toChecksumAddress`: its answer for a text of `0x` and 40 lowercase hex digits is that text with only the case of letters changed. [ASSUMED] [accepted 2026-12-05]
+- O3 (P2) Kotlin standard library 2.4.21 on Android API 31 and later: `lowercase()` returns a text of `0x` and 40 lowercase hex digits unchanged, and `equals(ignoreCase = true)` holds of a text and itself. [ASSUMED] [accepted 2026-12-05]
+- O4 (P2) Android API 31 and later `DateTimeFormatter`, pattern `UNTIL`: the year is digits after an optional `+`, the other five fields have 2 characters, and the six field texts name one second. [ASSUMED] [accepted 2026-12-05]
 
 ## Notes
 

@@ -149,3 +149,27 @@
 ## FS-660 P3 scope line, PART to NOT, the owner's yes, 2026-12-05
 
 - fs-660-registry-step-coverage.md P3 2026-12-05 No amount is counted twice.
+
+## Round 3 acceptances (owner, question tool), 2026-12-05
+
+The owner said yes to every line below with the question tool on 2026-12-05, shown on the page plans/2026-12-05-fv-issues-before-after.html ("All 19 lines are approved").
+
+- fs-655-vault-fail-closed-wipe.md P2 2026-12-05 When that happens, the vault wipes itself on the next unlock attempt, before any password is checked. (PART)
+- fs-655-vault-fail-closed-wipe.md P3 2026-12-05 Nothing a remote app, QR code, or network message sends can cause the wipe. (PART)
+- fs-655-vault-fail-closed-wipe.md P2.1 2026-12-05 The unlock stretch takes a `FailureChecked` token that only the failure check makes. (GUARDED)
+- fs-655-vault-fail-closed-wipe.md P3.2 2026-12-05 The direct wipe (`WipeVaultPorts.erase`, `ShredPorts.erase`) takes a `PasswordAccepted` token that only an accepted password check makes. (TESTED)
+- fs-656-shown-equals-signed.md O5 2026-12-05 The JDK UTF-8 codec (`StandardCharsets.UTF_8` decoding with `REPORT`, and `toByteArray(UTF_8)`): a text it decodes encodes back to the same bytes, and an encoded text decodes back to the text. (ASSUMED)
+- fs-659-canonical-encodings.md P4 2026-12-05 Invalid or unusual bytes are rejected, not reinterpreted as something else. (PART)
+- fs-660-registry-step-coverage.md P2 2026-12-05 No amount, token, or recipient is left out of the steps. (PART)
+- fs-660-registry-step-coverage.md P2.1 2026-12-05 `unshownAsDefault` throws for a value that does not hold its `Default`, for each of the 13 Defaults. (TESTED)
+- fs-660-registry-step-coverage.md P3.9 2026-12-05 A transaction with a call or batch the signed list approves, read or not, shows the one must-tick listed-contract DANGER. (TESTED)
+- fs-660-registry-step-coverage.md P3.10 2026-12-05 A call to a listed contract whose calldata is not its canonical encoding is refused with its raw data, and nothing is signed. (ARGUED)
+- fs-660-registry-step-coverage.md P3.12 2026-12-05 A router call whose steps may leave more than 8 different tokens in the router at once, or that sends a value wider than 256 bits, is shown as 'cannot read'. (TESTED)
+- fs-660-registry-step-coverage.md C1 2026-12-05 `islands/lean/LedgerFeed.lean` is a copy of `StepLedger.verdict`, the `StepValue` registrations, `toUint256` and `FundedBatch.of` with `BatchSum`. (GUARDED)
+- fs-660-registry-step-coverage.md C2 2026-12-05 `islands/lean/UnreadRollback.lean` is a copy of `RouterHeld`, `StepCall.nested`, `StepLedger.nested` and the command read in `stepOf`. (GUARDED)
+- fs-660-registry-step-coverage.md C16 2026-12-05 `islands/lean/IslandAnswers.lean` is a copy of `StepsVerdict.of` and `ShownSteps.of`. (GUARDED)
+- fs-660-registry-step-coverage.md C17 2026-12-05 `islands/lean/BulkerSteps.lean` is a copy of the warning and approval code it pins in `CallSteps.kt`, `EvmReview.kt` and `Approval.kt`. (GUARDED)
+- fs-660-registry-step-coverage.md O2 2026-12-05 web3j `org.web3j:crypto` 6.1.0 `Keys.toChecksumAddress`: its answer for a text of `0x` and 40 lowercase hex digits is that text with only the case of letters changed. (ASSUMED)
+- fs-660-registry-step-coverage.md O3 2026-12-05 Kotlin standard library 2.4.21 on Android API 31 and later: `lowercase()` returns a text of `0x` and 40 lowercase hex digits unchanged, and `equals(ignoreCase = true)` holds of a text and itself. (ASSUMED)
+- fs-660-registry-step-coverage.md O4 2026-12-05 Android API 31 and later `DateTimeFormatter`, pattern `UNTIL`: the year is digits after an optional `+`, the other five fields have 2 characters, and the six field texts name one second. (ASSUMED)
+- fs-661-pairing-and-transport.md P2.8 2026-12-05 A `RequestAcceptance` is made only when the island answers 0; `decideForKeys` and `decideForAddress` take the wallet match as a Kotlin Boolean (P4.1). (TESTED)

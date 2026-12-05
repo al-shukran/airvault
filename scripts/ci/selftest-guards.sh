@@ -9,7 +9,7 @@
 #   check-unlock-stretch.sh      the unlock path of Vault.kt stretches a password only through unlockSoftKey, and only unlockWithVaultKey builds the key-only gate (FS-655)
 #   check-key-access-callers.sh  a shipped file calls withPrivateKey, builds an unscoped KeyAccess or signs with a chain primitive without being listed (FS-657)
 #   check-chains-dependencies.sh a chain module depends on an unlisted module or library, reaches shared, app or lumio, or puts testFixtures on main (FS-657)
-#   check-fs-claims.sh           an FS document breaks a rule of the claims format, its evidence names or its README row (rules 1 to 8, #660)
+#   check-fs-claims.sh           an FS document breaks a rule of the claims format, its evidence names, its README row or its issue text's citations (rules 1 to 9, #660)
 #   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the always-run pr-ok (#1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493)
 #   close-refresh-pr.sh          the refresh pull request is closed and the comment posted once (#1396, #1443)
@@ -1741,7 +1741,7 @@ expect_pass "the repository sources" "$logids"
 
 # --- check-fs-claims.sh (#660, plan 3.7): each case changes one file of a fresh tree that holds the seven legacy FS documents,
 # one converted document (fs-990) and the evidence its claims name. The tree's checker copy lists those seven as its LEGACY, so
-# rules 7 and 8 run on the fixture alone. Each rule 1 to 8 has a case that fails with its own message.
+# rules 7 and 8 run on the fixture alone. Each rule 1 to 9 has a case that fails with its own message.
 claims=$root/scripts/ci/check-fs-claims.sh
 claims_copy=$work/claims/scripts/ci/check-fs-claims.sh
 legacy_docs=(fs-655-vault-fail-closed-wipe.md fs-656-shown-equals-signed.md fs-657-key-scope-boundaries.md
@@ -1751,7 +1751,7 @@ claims_tree() {
     # claims_tree: a tree that passes check-fs-claims.sh.
     local t=$work/claims doc
     rm -rf "$t"
-    mkdir -p "$t/docs/formal-verification" "$t/scripts/ci" "$t/islands/src" "$t/islands/lean" "$t/core/src/main/kotlin" \
+    mkdir -p "$t/docs/formal-verification/issues" "$t/scripts/ci" "$t/islands/src" "$t/islands/lean" "$t/core/src/main/kotlin" \
         "$t/core/src/test/kotlin" "$t/chains/x/src/test/resources"
     printf '# Formal Verification\n\n| Issue | Specification | Status |\n| :--- | :--- | :--- |\n' >"$t/docs/formal-verification/README.md"
     : >"$t/scripts/ci/fs-claims-legacy.txt"
@@ -1786,6 +1786,7 @@ claims_tree() {
 ## Notes
 Notes explain. They are not claims, and nothing below is evidence.
 MD
+    printf '1. Every call is shown. (P1, P1.1, P1.2, M1)\n2. No value is dropped. (P2, P2.1, P2.2, C1, L1)\n' >"$t/docs/formal-verification/issues/990.md"
     printf '#[cfg(kani)]\n#[kani::proof]\n#[kani::unwind(2)]\nfn sum_never_overflows() {}\n' >"$t/islands/src/lib.rs"
     printf 'theorem copy_keeps_values : True := trivial\ntheorem other_keeps_values : True := trivial\n#eval pinCheck "Gate.kt" none "a" "b"\n' >"$t/islands/lean/Copy.lean"
     printf 'theorem other_copy_keeps_values : True := trivial\ndef pinCheck (f : String) : Unit := ()\n#eval pinCheck "Other.kt"\n' >"$t/islands/lean/Other.lean"
@@ -1883,6 +1884,7 @@ claims_edit "$fv/fs-990-fixture.md" 't.replace("### Copies\n", "- P1.3 A name th
 expect_claims_error "a COMPILED name that only a comment in scripts/ci holds (#2617)" "COMPILED names ZetaFrobnicator, which is not a whole word in the source, test or scripts/ci trees (rule 3)"
 claims_tree
 claims_edit "$fv/fs-990-fixture.md" 't.replace("### Copies\n", "- P1.3 A script the gate runs. [COMPILED: check-fs-claims.sh]\n### Copies\n")'
+claims_edit "$fv/issues/990.md" 't.replace("(P1, ", "(P1, P1.3, ")'
 expect_pass "a COMPILED name that is an existing script under scripts/" "$claims_copy" "$work/claims"
 claims_tree
 claims_edit "$fv/fs-990-fixture.md" 't.replace("### Copies\n", "- P1.3 A script that does not exist. [GUARDED: check-nonexistent.sh] [OPEN]\n### Copies\n")'
@@ -1960,6 +1962,7 @@ expect_pass "the README rows after --write" "$claims_copy" "$work/claims"
 claims_tree
 claims_edit "$fv/fs-990-fixture.md" 't.replace("### Copies\n", "- P3.1 The seal holds. [PROVED: sum_never_overflows]\n- P3.2 The seal is tested. [TESTED: GateTest] [accepted 2026-12-01]\n### Copies\n")'
 printf -- '- fs-990-fixture.md P3.2 2026-12-01 The seal is tested.\n' >>"$work/claims/$fv/accepted-gaps.md"
+printf '3. The seal holds. (P3.1, P3.2)\n' >>"$work/claims/$fv/issues/990.md"
 "$claims_copy" --write "$work/claims" >/dev/null 2>&1 || fail "check-fs-claims.sh --write did not write the README rows"
 grep -qF 'P3 TESTED' "$work/claims/$fv/README.md" || fail "P3 (a PROVED line and an accepted TESTED line) is not TESTED in the README row: $(grep 'fs-990' "$work/claims/$fv/README.md")"
 expect_pass "a property whose accepted line is its lowest word" "$claims_copy" "$work/claims"
@@ -1977,6 +1980,16 @@ expect_pass "universal words inside code spans" "$claims_copy" "$work/claims"
 claims_tree
 claims_edit scripts/ci/fs-claims-legacy.txt 't.replace("fs-661-pairing-and-transport.md 0", "fs-661-pairing-and-transport.md 2")'
 expect_claims_error "a legacy count that is higher than the document" "fs-661-pairing-and-transport.md: has 0 lines with a universal word, fewer than the 2 in scripts/ci/fs-claims-legacy.txt; lower its number to 0 (rule 8)"
+# Rule 9: the issue text cites every claim ID of its document, and no other ID.
+claims_tree
+claims_edit "$fv/issues/990.md" 't.replace(", L1)", ")")'
+expect_claims_error "a claim ID that no sentence of the issue text cites" "L1 is cited in no sentence of docs/formal-verification/issues/990.md"
+claims_tree
+claims_edit "$fv/issues/990.md" 't.replace("(P1, ", "(P1, P9.9, ")'
+expect_claims_error "an issue text that cites an ID the claims list lacks" "docs/formal-verification/issues/990.md:1: cites P9.9, which is not a claim ID of fs-990-fixture.md"
+claims_tree
+rm "$work/claims/$fv/issues/990.md"
+expect_claims_error "a converted document with no issue text" "fs-990-fixture.md: has no issue text docs/formal-verification/issues/990.md"
 # --closable: only a converted document with no [OPEN] line.
 claims_tree
 expect_claims_error "--closable on a document with open lines" "fs-990-fixture.md:6: P2 is [OPEN]" --closable fs-990-fixture.md
