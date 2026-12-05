@@ -52,12 +52,13 @@ fun SendFeeSheet(
     suggested: PreparedSend,
     current: PreparedSend,
     timing: String,
+    initiallyAdvanced: Boolean = DebugDemoData.flag("fee:advanced"),
     onApply: (PreparedSend) -> Unit,
     onClose: () -> Unit,
 ) {
     val palette = LocalClearAirPalette.current
     var fields by remember(visible, current) { mutableStateOf(EvmAdvanced.fieldsOf(current)) }
-    var advanced by remember(visible, current) { mutableStateOf(DebugDemoData.flag("fee:advanced")) }
+    var advanced by remember(visible, current) { mutableStateOf(initiallyAdvanced) }
     val check = EvmAdvanced.check(suggested, fields)
     val valid = check as? EvmAdvancedCheck.Valid
     val errors = (check as? EvmAdvancedCheck.Invalid)?.errors.orEmpty()

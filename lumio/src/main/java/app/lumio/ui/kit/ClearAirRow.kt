@@ -93,6 +93,7 @@ fun ClearAirRow(
     address: String? = null,
     titleLift: Dp = 0.dp,
     descriptionLift: Dp = 0.dp,
+    indexLift: Dp = 0.dp,
 ) {
     val palette = LocalClearAirPalette.current
     val titleStyle = if (lineBox) ClearAirType.rowTitle.inLineBox() else ClearAirType.rowTitle
@@ -129,7 +130,7 @@ fun ClearAirRow(
                     modifier = Modifier.weight(1f, fill = false).spokenMint(title).offset(y = -titleLift),
                 )
                 if (index != null) {
-                    Text(text = index, style = INDEX, color = palette.ink2, maxLines = 1, modifier = Modifier.padding(start = ClearAirSpacing.xxs))
+                    Text(text = index, style = INDEX, color = palette.ink2, maxLines = 1, modifier = Modifier.padding(start = ClearAirSpacing.xxs).offset(y = -indexLift))
                 }
                 if (tag != null) {
                     ClearAirTag(text = tag, modifier = Modifier.padding(start = 6.dp))
