@@ -53,7 +53,7 @@ import app.lumio.ui.kit.ClearAirDisc
 import app.lumio.ui.kit.compactAddressText
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.withStyle
-import app.lumio.ui.kit.spokenAddress
+import app.lumio.ui.kit.spokenFullAddress
 import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
@@ -394,7 +394,7 @@ private fun accountDetail(account: ReceiveAccount): String =
 
 /**
  * The detail line of an account: its [text], then its address in the address face, on one line as the frame sets it, such as "Trading · Group DeFi · 0x1020…122b".
- * A screen reader says the address as master's address line does, with [spokenAddress].
+ * A screen reader says the whole address, every group of it, with [spokenFullAddress].
  */
 private fun accountDetailLine(text: String, address: String): @Composable RowScope.() -> Unit = {
     val palette = LocalClearAirPalette.current
@@ -404,7 +404,7 @@ private fun accountDetailLine(text: String, address: String): @Composable RowSco
     }
     val spoken = buildAnnotatedString {
         append("$text · ")
-        append(spokenAddress(address))
+        append(spokenFullAddress(address))
     }
     Text(
         text = shown,

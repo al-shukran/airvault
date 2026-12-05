@@ -78,6 +78,9 @@ private fun unbroken(ends: String): String = ends.replace(' ', NO_BREAK).replace
  */
 internal fun spokenAddress(address: String, lead: String? = "address "): AnnotatedString = spoken(AddressGroups.ends(canonicalAddress(address)), lead)
 
+/** What a screen reader says of the whole [address], every group of it, as [spokenAddress] says the address line: for a row that shows only the short form. */
+internal fun spokenFullAddress(address: String, lead: String? = "address "): AnnotatedString = spoken(AddressGroups.group(canonicalAddress(address)), lead)
+
 /** What a screen reader says of a transaction [hash]: its groups verbatim, as [spokenAddress] says an address, with no lead. */
 internal fun spokenHash(hash: String): AnnotatedString = spoken(AddressGroups.ends(hash), lead = null)
 

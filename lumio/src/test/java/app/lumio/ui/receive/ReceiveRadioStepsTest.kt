@@ -16,7 +16,8 @@ import app.lumio.receive.ReceiveAnswers
 import app.lumio.receive.ReceiveCoin
 import app.lumio.receive.ReceiveNetwork
 import app.lumio.ui.home.AssetIconSpec
-import app.lumio.ui.kit.spokenAddress
+import app.airvault.core.model.AddressGroups
+import org.web3j.crypto.Keys
 import kotlin.test.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -136,24 +137,25 @@ class ReceiveRadioStepsTest {
     }
 
     @Test
-    fun anAccountRowSpeaksItsAddressAsMasterDoes() {
+    fun anAccountRowSpeaksTheWholeAddressNotItsShortForm() {
         show()
 
         compose.onNodeWithText("Base").performClick()
 
         val row = "Trading · Group DeFi · 0x1020…122b"
         val spoken = compose.onNodeWithText(row, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].first().text
-        assertEquals("Trading · Group DeFi · " + spokenAddress(pulsar.address).text, spoken)
+        assertEquals("Trading · Group DeFi · address 0x1020, 3040, 5060, 7080, 9011, 22b", spoken)
     }
 
     @Test
-    fun anAccountRowShowsTheChecksumAddressAndSpeaksItsGroups() {
+    fun anAccountRowShowsTheChecksumAddressAndSpeaksAllItsGroups() {
         showAccounts(ReceiveNetwork(name = "Ethereum", icon = AssetIconSpec.Letter("E"), accounts = listOf(checksummed, felix)))
 
         val row = "Cold · 0x5aAe…eAed"
         compose.onNodeWithText(row, useUnmergedTree = true).assertIsDisplayed()
         val spoken = compose.onNodeWithText(row, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].first().text
-        assertEquals("Cold · " + spokenAddress(checksummed.address).text, spoken)
+        val groups = AddressGroups.group(Keys.toChecksumAddress(checksummed.address)).split(" ").joinToString(", ")
+        assertEquals("Cold · address $groups", spoken)
     }
 
     @Test
