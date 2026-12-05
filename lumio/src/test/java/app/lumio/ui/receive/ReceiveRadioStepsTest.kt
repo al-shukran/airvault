@@ -79,7 +79,7 @@ class ReceiveRadioStepsTest {
         compose.onNodeWithText("Into Which Account?").assertIsDisplayed()
         compose.onNodeWithText("PulsarNova").assertIsDisplayed()
         compose.onNodeWithText("#5").assertIsDisplayed()
-        compose.onNodeWithText("Trading · Group DeFi · 0x1020…122b").assertIsDisplayed()
+        compose.onNodeWithText("Trading · Group DeFi · 0x1020 3040 … 9011 22b").assertIsDisplayed()
     }
 
     @Test
@@ -88,7 +88,7 @@ class ReceiveRadioStepsTest {
 
         compose.onNodeWithText("Base").performClick()
 
-        compose.onNodeWithText("Trading · Group DeFi · 0x1020…122b").assertIsDisplayed()
+        compose.onNodeWithText("Trading · Group DeFi · 0x1020 3040 … 9011 22b").assertIsDisplayed()
     }
 
     @Test
@@ -107,6 +107,6 @@ class ReceiveRadioStepsTest {
             }
         }
 
-        compose.onNodeWithText("No label · 0x1020…7080").assertIsDisplayed()
+        compose.onNodeWithText("No label · 0x1020 3040 … 0607 080").assertIsDisplayed()
     }
 }

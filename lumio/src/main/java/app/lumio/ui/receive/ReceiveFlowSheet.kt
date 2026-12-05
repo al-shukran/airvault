@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.airvault.core.model.AddressGroups
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -373,14 +374,11 @@ private fun Monogram(initials: String) {
 private fun networkDetail(network: ReceiveNetwork): String? = network.name.removePrefix(network.label).trim().ifEmpty { null }
 
 /**
- * The line under an account's name: its label, its group and its short address, as in "Trading · Group DeFi · 0x1020…122b". An account with no label
+ * The line under an account's name: its label, its group and its short address, as in "Trading · Group DeFi · 0x1020 3040 … 9011 22b". An account with no label
  * says "No label", and one with no group has no group part.
  */
 private fun accountDetail(account: ReceiveAccount): String =
-    listOfNotNull(account.label ?: "No label", account.group?.let { "Group $it" }, shortAddress(account.address)).joinToString(" · ")
-
-/** An address shortened as the Receive rows show it: its first four digits after the 0x, an ellipsis, and its last four. */
-private fun shortAddress(address: String): String = "${address.take(6)}…${address.takeLast(4)}"
+    listOfNotNull(account.label ?: "No label", account.group?.let { "Group $it" }, AddressGroups.short(account.address)).joinToString(" · ")
 
 private fun ReceiveCoin.matches(query: String): Boolean {
     val needle = query.trim()
