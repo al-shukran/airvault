@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.app.AddressBookEntry
@@ -407,14 +408,14 @@ private fun Details(detail: TxDetail) {
 
 /** One label and its value, as a row of the details. */
 @Composable
-internal fun KeyValue(label: String, value: String) {
+internal fun KeyValue(label: String, value: String, valueStyle: TextStyle = ClearAirType.rowValue) {
     val palette = LocalClearAirPalette.current
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text = label, style = ClearAirType.body, color = palette.ink2, modifier = Modifier.weight(1f))
-        Text(text = value, style = ClearAirType.rowValue, color = palette.ink, textAlign = TextAlign.End)
+        Text(text = value, style = valueStyle, color = palette.ink, textAlign = TextAlign.End)
     }
 }
 

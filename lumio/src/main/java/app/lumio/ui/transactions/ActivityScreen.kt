@@ -6,7 +6,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -15,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -33,6 +38,12 @@ import app.lumio.ui.kit.ClearAirFilterSentence
 import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirTextAction
 import java.time.ZoneId
+
+/** The height of the spam line, which says what is hidden and offers Show. A larger system font makes it grow to fit its text. */
+private val SPAM_ROW_HEIGHT = 36.dp
+
+/** The tag of the spam row, so its height can be measured. */
+internal const val SPAM_ROW_TAG = "spam-row"
 
 /**
  * The activity of every account on one side, newest or largest first. The filter sentence says what it shows, and spam is left out and counted until
@@ -59,11 +70,13 @@ fun ActivityList(
         ClearAirFilterSentence(
             parts = filter.sentence(),
             onPick = { picker = it },
-            modifier = Modifier.padding(top = ClearAirSpacing.sm),
         )
         if (spamHidden > 0 && !showingSpam) {
+            // At the normal font the row is exactly 36 dp, as its frame. Only a larger font grows it, so its text is never clipped.
+            val grows = LocalDensity.current.fontScale > 1f
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter).testTag(SPAM_ROW_TAG)
+                    .then(if (grows) Modifier.heightIn(min = SPAM_ROW_HEIGHT) else Modifier.height(SPAM_ROW_HEIGHT)),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val noun = if (spamHidden == 1) "spam transaction" else "spam transactions"
@@ -87,11 +100,11 @@ fun ActivityList(
                         section = day
                         ClearAirEyebrow(text = day, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.xs))
                     }
-                    ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpen(item) })
+                    ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpen(item) }, frame = true, nowMs = nowMs, dayHeaders = true)
                 }
             }
             else -> for (item in items) {
-                ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpen(item) })
+                ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpen(item) }, frame = true, nowMs = nowMs)
             }
         }
     }

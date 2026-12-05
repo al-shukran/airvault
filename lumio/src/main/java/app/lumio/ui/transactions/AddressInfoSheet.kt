@@ -13,6 +13,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import app.lensly.app.ADDRESS_NOTES_MAX_LENGTH
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.plainName
@@ -28,6 +30,15 @@ import app.lumio.ui.kit.ClearAirPrimaryButton
 import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.rememberCopyAction
+
+/** A sheet's value in the frame's Archivo face, 14/21 SemiBold. */
+private val SHEET_VALUE = ClearAirType.rowTitle.copy(fontSize = 14.sp, lineHeight = 21.sp, letterSpacing = 0.sp)
+
+/** The notes of a sheet: the same face as [SHEET_VALUE], Regular. */
+private val SHEET_NOTES = SHEET_VALUE.copy(fontWeight = FontWeight.Normal)
+
+/** The address on the sheet, in the frame's JetBrains Mono at 16/25. */
+private val SHEET_ADDRESS = ClearAirType.address.copy(fontSize = 16.sp, lineHeight = 25.sp, letterSpacing = 0.sp)
 
 /** How Lumio says it knows a saved address: its group when the owner gave one, otherwise that the entry came from Lensly. */
 internal fun addressBookSourceOf(entry: AddressBookEntry): String =
@@ -74,11 +85,11 @@ fun AddressInfoSheet(
                     Text(text = summary, style = ClearAirType.body, color = palette.ink2)
                 }
             }
-            entry?.group?.takeIf { it.isNotEmpty() }?.let { KeyValue(label = "Group", value = it) }
-            plainNameOrNull(entry?.label)?.let { KeyValue(label = "Label", value = it) }
-            plainNameOf(entry?.notes.orEmpty(), ADDRESS_NOTES_MAX_LENGTH).takeIf { it.isNotEmpty() }?.let { KeyValue(label = "Notes", value = it) }
+            entry?.group?.takeIf { it.isNotEmpty() }?.let { KeyValue(label = "Group", value = it, valueStyle = SHEET_VALUE) }
+            plainNameOrNull(entry?.label)?.let { KeyValue(label = "Label", value = it, valueStyle = SHEET_VALUE) }
+            plainNameOf(entry?.notes.orEmpty(), ADDRESS_NOTES_MAX_LENGTH).takeIf { it.isNotEmpty() }?.let { KeyValue(label = "Notes", value = it, valueStyle = SHEET_NOTES) }
             ClearAirEyebrow(text = "Address", modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
-            ClearAirAddressGrid(address = address, modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter))
+            ClearAirAddressGrid(address = address, modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter), groupsPerLine = 5, style = SHEET_ADDRESS, ends = true)
             Spacer(Modifier.height(ClearAirSpacing.md))
             ClearAirNote(text = "Address-book entries are made on Lensly. Add or edit it there, then re-pair to update Lumio.")
             Column(
