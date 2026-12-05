@@ -581,11 +581,8 @@ internal fun SendRoute(
             val toName = nameWithAddress(notesFor(now.send.to, ready.accounts, ready.wallet.addressBook), now.send.to)
             SendOutcomePage(
                 heading = "This Signature Is for a Different Send",
-                body = "Lensly's reply doesn't match this send. Nothing was sent, and your ${amountText(now.send)} is still in ${isolated(fromName)}.",
-                notes = listOf(
-                    "What Happened" to "Lensly's reply doesn't match this send. Lumio never broadcasts a signature that doesn't match.",
-                    "What You Can Do" to "On Lensly, check that it shows ${amountText(now.send)} to $toName, then scan its reply again.",
-                ),
+                body = mismatchBody(amountText(now.send), fromName),
+                notes = mismatchNotes(amountText(now.send), toName),
                 detail = null,
                 primary = "Scan Again",
                 onPrimary = { startScan(now.send, now.requestId, now.parts) },
@@ -684,6 +681,15 @@ private fun amountText(send: PreparedSend): String {
         EvmFormat.amount(send.valueWei, token.decimals, token.symbol)
     }
 }
+
+/** The signature-mismatch page's body: Lensly's reply answers another send, so this one is still in the account. */
+internal fun mismatchBody(amount: String, fromName: String): String = "Nothing was sent, and your $amount is still in ${isolated(fromName)}."
+
+/** The signature-mismatch page's notes: Lumio never sends a signature that does not match the send, so it sends none here. */
+internal fun mismatchNotes(amount: String, toName: String): List<Pair<String, String>> = listOf(
+    "What Happened" to "Lensly's reply doesn't match this send. Lumio never sends a signature that doesn't match.",
+    "What You Can Do" to "On Lensly, check that it shows $amount to $toName, then scan its reply again.",
+)
 
 private fun reviewHeading(send: PreparedSend, fromName: String, toName: String): String =
     "Send ${amountText(send)} from ${isolated(fromName)} to $toName?"

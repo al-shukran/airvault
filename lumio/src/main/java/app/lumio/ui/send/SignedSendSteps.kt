@@ -128,7 +128,11 @@ internal fun SignedSendSteps(
             LaunchedEffect(Unit) { haptics.failure() }
             SendOutcomePage(
                 heading = if (now.unknown) "We Couldn't Confirm It Was Sent" else "Nothing Left Your Account",
-                body = now.message,
+                body = if (now.unknown) {
+                    "Your $amount may have left ${isolated(fromName)}. Check its activity before you try again."
+                } else {
+                    "Your $amount is still in ${isolated(fromName)}. The network did not take this send."
+                },
                 notes = listOf(
                     "What Happened" to now.message,
                     "What You Can Do" to if (now.retryable) {
@@ -136,7 +140,7 @@ internal fun SignedSendSteps(
                             "The network may have taken the transaction. Check the account's activity before you try again. " +
                                 "Try again sends the same signed transaction, and the network may answer that it already has it."
                         } else {
-                            "Try again sends the same signed transaction. Nothing was sent."
+                            "Try Again sends the same signed transaction. Lensly does not need to sign it again."
                         }
                     } else if (now.unknown) {
                         "The network may have taken the transaction. Check the account's activity before you try again. " +
