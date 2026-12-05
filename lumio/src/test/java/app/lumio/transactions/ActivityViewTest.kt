@@ -70,7 +70,8 @@ class ActivityViewTest {
         assertEquals("1 min", ActivityText.age(now - 10_000L, now, zone))
         assertEquals("59 min", ActivityText.age(now - hour + 1, now, zone))
         assertEquals("23 h", ActivityText.age(now - 24 * hour + 1, now, zone))
-        assertEquals("20 Nov", ActivityText.age(now - 24 * hour, now, zone))
+        assertEquals("15:00", ActivityText.age(now - 24 * hour, now, zone))
+        assertEquals("23 h", ActivityText.age(now - (24 * hour - 60_000L), now, zone))
     }
 
     @Test
@@ -118,6 +119,15 @@ class ActivityViewTest {
 
         assertEquals("Sent", line.title)
         assertEquals("Fee only", line.amount)
+    }
+
+    @Test
+    fun aNativeZeroAmountRowShowsItsFeeAsItsAmountAndSaysFeeOnly() {
+        val feeOnly = tx(TxDirection.OUT, "0", input = "0x").copy(fee = BigInteger("1200000000000000"))
+        val line = ActivityText.line(feeOnly, chain = "Ethereum", usd = null, party = null, zone = zone)
+
+        assertEquals("0.0012 ETH", line.amount)
+        assertTrue(line.feeOnly)
     }
 
     @Test

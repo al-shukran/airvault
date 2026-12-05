@@ -42,9 +42,11 @@ import app.lumio.ui.portfolio.OtherSide
 import app.lumio.ui.portfolio.PortfolioScreen
 import app.lumio.ui.portfolio.PortfolioSheet
 import app.lumio.ui.shell.LumioRootScreen
+import app.lumio.ui.shell.LumioPageScreen
 import app.lumio.ui.transactions.ActivityList
 import app.lumio.ui.transactions.AddOnLenslyScreen
 import app.lumio.ui.transactions.AddressInfoSheet
+import app.lumio.ui.kit.ClearAirTestnetHatch
 import app.lumio.ui.wallets.AssetRows
 import java.io.File
 import java.math.BigDecimal
@@ -108,16 +110,16 @@ class ConsolidatedViewsScreenshotTest {
     }
 
     @Test
-    fun activityList() = compose.lumioSnapshot("activity_list") { ActivitySample() }
+    fun activityList() = compose.pageFrame("activity_list", "Activity") { ActivitySample() }
 
     @Test
-    fun addressKnown() = compose.lumioSnapshot("address_known") { AddressSheetSample(known = true) }
+    fun addressKnown() = compose.lumioSnapshot("address_known", frame = DpSize(360.dp, 740.dp)) { AddressSheetSample(known = true) }
 
     @Test
-    fun addressUnknown() = compose.lumioSnapshot("address_unknown") { AddressSheetSample(known = false) }
+    fun addressUnknown() = compose.lumioSnapshot("address_unknown", frame = DpSize(360.dp, 740.dp)) { AddressSheetSample(known = false) }
 
     @Test
-    fun addOnLensly() = compose.lumioSnapshot("address_handoff") { HandoffSample() }
+    fun addOnLensly() = compose.lumioSnapshot("address_handoff", frame = DpSize(360.dp, 740.dp)) { HandoffSample() }
 }
 
 /** The networks of the sample balances: Ethereum mainnet with two of its layer 2s, Bitcoin, Solana and Algorand. */
@@ -317,6 +319,65 @@ internal fun sampleActivity(): List<TxFeedItem> = listOf(
 /** The names of the sample parties, by their address key. */
 internal fun sampleNames(): Map<String, String> = mapOf(("0x" + "9f".repeat(20)) to "Exchange Deposit")
 
+/** The clock of the activity frame: 20:30 on 21 November, in UTC. */
+private val FRAME_NOW_MS = Instant.parse("2026-11-21T20:30:00Z").toEpochMilli()
+
+private val FRAME_ETH = TxAsset(contract = null, symbol = "ETH", name = "Ether", decimals = 18)
+private val FRAME_USDC = TxAsset(contract = "0x" + "ab".repeat(20), symbol = "USDC", name = "USD Coin", decimals = 6)
+private val FRAME_SOL = TxAsset(contract = null, symbol = "SOL", name = "Solana", decimals = 9)
+private val FRAME_ALGO = TxAsset(contract = null, symbol = "ALGO", name = "Algorand", decimals = 6)
+private val FRAME_FELIX = "0x" + "b1".repeat(20)
+private val FRAME_EXCHANGE = "0x" + "9f".repeat(20)
+private val FRAME_LENA = "0x" + "c2".repeat(20)
+
+/** The activity rows of the approved frame p2-08, at [FRAME_NOW_MS]. */
+internal fun frameActivity(): List<TxFeedItem> = listOf(
+    TxFeedItem(tx = frameTx("frame-sent", SampleArbitrum, FRAME_ETH, TxDirection.OUT, "500000000000000000", "0", TxStatus.PENDING, FRAME_NOW_MS - 10 * MINUTE_MS, FRAME_FELIX), usd = 2142.85, chain = "Arbitrum"),
+    TxFeedItem(tx = frameTx("frame-received", SampleBase, FRAME_ETH, TxDirection.IN, "1000000000000000000", "0", TxStatus.CONFIRMED, FRAME_NOW_MS - 2 * HOUR_MS, FRAME_EXCHANGE), usd = 4285.7, chain = "Base"),
+    TxFeedItem(tx = frameTx("frame-call", SampleEthereum, FRAME_ETH, TxDirection.OUT, "0", "1200000000000000", TxStatus.CONFIRMED, FRAME_NOW_MS - 6 * HOUR_MS, null, input = "0xa9059cbb"), chain = "Ethereum"),
+    TxFeedItem(tx = frameTx("frame-optin", SampleAlgorand, FRAME_ALGO, TxDirection.OUT, "0", "1000", TxStatus.CONFIRMED, FRAME_NOW_MS - 26 * HOUR_MS - 10 * MINUTE_MS, null), chain = "Algorand"),
+    TxFeedItem(tx = frameTx("frame-sol", SampleSolana, FRAME_SOL, TxDirection.IN, "12500000000", "5000", TxStatus.CONFIRMED, FRAME_NOW_MS - 35 * HOUR_MS - 18 * MINUTE_MS, FRAME_LENA), usd = 2302.5, chain = "Solana"),
+    TxFeedItem(tx = frameTx("frame-usdc", SampleEthereum, FRAME_USDC, TxDirection.OUT, "5000000000", "300000000000000", TxStatus.CONFIRMED, FRAME_NOW_MS - 75 * HOUR_MS - 45 * MINUTE_MS, FRAME_EXCHANGE), usd = 5000.0, chain = "Ethereum"),
+)
+
+/** The names of the frame's parties, by their address key. */
+internal fun frameNames(): Map<String, String> = mapOf(FRAME_FELIX to "FelixStone", FRAME_EXCHANGE to "Exchange Deposit", FRAME_LENA to "Lena Park")
+
+private fun frameTx(
+    id: String,
+    network: NetworkId,
+    asset: TxAsset,
+    direction: TxDirection,
+    amountWei: String,
+    feeWei: String,
+    status: TxStatus,
+    timestampMs: Long,
+    counterparty: String?,
+    input: String? = null,
+): LumioTx = LumioTx(
+    id = id,
+    network = network,
+    account = "0x" + "a1".repeat(20),
+    hash = "0x" + id.hashCode().toUInt().toString(16).padStart(64, '0'),
+    timestampMs = timestampMs,
+    asset = asset,
+    amount = BigInteger(amountWei),
+    direction = direction,
+    fee = BigInteger(feeWei),
+    counterparty = counterparty,
+    status = status,
+    confirmations = if (status == TxStatus.PENDING) 0L else 120L,
+    inputData = input,
+    memo = null,
+)
+
+/** A golden of one page of the shell in the approved frame's 360 × 740 dp: its top bar titled [title], with a plain back arrow, and [content]. */
+internal fun ComposeContentTestRule.pageFrame(name: String, title: String, content: @Composable ColumnScope.() -> Unit) =
+    lumioSnapshot(name = name, frame = DpSize(360.dp, 740.dp)) {
+        LumioPageScreen(title = title, backLabel = null, offline = null, onBack = {}, onLock = {}, content = content)
+    }
+
+private const val MINUTE_MS = 60 * 1000L
 private const val HOUR_MS = 60 * 60 * 1000L
 private const val DAY_MS = 24 * HOUR_MS
 private val NOON_MS = Instant.parse("2026-11-21T12:00:00Z").toEpochMilli()
@@ -355,17 +416,17 @@ private fun sampleTx(
 @Composable
 internal fun ActivitySample() {
     ActivityList(
-        items = sampleActivity(),
+        items = frameActivity(),
         filter = ActivityFilter(),
         onFilter = {},
         families = listOf(ChainFamily.EVM, ChainFamily.BTC),
-        names = sampleNames(),
+        names = frameNames(),
         spamHidden = 3,
         showingSpam = false,
         onShowSpam = {},
         showBalance = true,
         zone = ZoneOffset.UTC,
-        nowMs = NOON_MS,
+        nowMs = FRAME_NOW_MS,
         onOpen = {},
     )
 }
@@ -373,10 +434,10 @@ internal fun ActivitySample() {
 /** The address sheet of a known or an unknown address. */
 @Composable
 internal fun AddressSheetSample(known: Boolean) {
-    val address = "0x" + "5c".repeat(20)
+    val address = if (known) "0x4b1e2c90f7a366d808be9a4c13f5e2d87b6aa07c" else "0x7e215ac390d4b8f126e04c7a5d93e1b20f683c5e"
     AddressInfoSheet(
         address = address,
-        entry = if (known) AddressBookEntry(id = "entry-1", address = address, name = "Lena Park", label = "Monad test buddy", notes = "Splits test MON") else null,
+        entry = if (known) AddressBookEntry(id = "entry-1", address = address, name = "Lena Park", label = "Monad test buddy", notes = "Splits test MON for app trials", group = "Friends") else null,
         walletName = "Air 1",
         seenIn = 2,
         onEdit = {},
@@ -388,8 +449,16 @@ internal fun AddressSheetSample(known: Boolean) {
 /** The handoff page that shows an address as a code for Lensly. */
 @Composable
 internal fun HandoffSample() {
+    Column(modifier = Modifier.fillMaxSize()) {
+        ClearAirTestnetHatch(text = "TESTNET · TEST FUNDS HAVE NO VALUE")
+        Box(modifier = Modifier.weight(1f)) { HandoffPage() }
+    }
+}
+
+@Composable
+private fun HandoffPage() {
     AddOnLenslyScreen(
-        address = "0x" + "7e21" + "5ac3".repeat(6) + "3c5e",
+        address = "0x7e215ac390d4b8f126e04c7a5d93e1b20f683c5e",
         edit = false,
         backLabel = "Transaction",
         onBack = {},

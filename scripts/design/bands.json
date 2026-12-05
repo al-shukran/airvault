@@ -7864,5 +7864,1196 @@
 "bottom": 653.0
 }
 ]
+},
+"activity_list": {
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e0",
+"what": "icon",
+"x": 19,
+"top": 19,
+"bottom": 33
+},
+{
+"id": "e1",
+"what": "Activity",
+"x": 58,
+"top": 19,
+"bottom": 32
+},
+{
+"id": "e2",
+"what": "icon",
+"x": 319,
+"top": 18,
+"bottom": 35
+},
+{
+"id": "e4",
+"what": "all chains",
+"x": 73.11,
+"top": 59,
+"bottom": 71
+},
+{
+"id": "e5",
+"what": "all accounts",
+"x": 148.89,
+"top": 59,
+"bottom": 71
+},
+{
+"id": "e6",
+"what": "newest",
+"x": 244.92,
+"top": 62,
+"bottom": 71
+},
+{
+"id": "e7",
+"what": "3 spam transactions hidden",
+"x": 20,
+"top": 107,
+"bottom": 120
+},
+{
+"id": "e8",
+"what": "Show",
+"x": 299.67,
+"top": 107,
+"bottom": 118
+},
+{
+"id": "e9",
+"what": "TODAY",
+"x": 20,
+"top": 140,
+"bottom": 148
+},
+{
+"id": "e10",
+"what": "box",
+"x": 20,
+"top": 172,
+"bottom": 208
+},
+{
+"id": "e11",
+"what": "icon",
+"x": 29,
+"top": 172,
+"bottom": 208
+},
+{
+"id": "e12",
+"what": "Sent",
+"x": 68,
+"top": 166,
+"bottom": 179
+},
+{
+"id": "e14",
+"what": "box",
+"x": 67.55,
+"top": 185,
+"bottom": 196
+},
+{
+"id": "e15",
+"what": "\u22120.50 ETH",
+"x": 266.91,
+"top": 176,
+"bottom": 188
+},
+{
+"id": "e16",
+"what": "$2,142.85",
+"x": 277.36,
+"top": 193,
+"bottom": 206
+},
+{
+"id": "e17",
+"what": "box",
+"x": 20,
+"top": 238,
+"bottom": 274
+},
+{
+"id": "e18",
+"what": "icon",
+"x": 29,
+"top": 238,
+"bottom": 274
+},
+{
+"id": "e19",
+"what": "Received",
+"x": 68,
+"top": 242,
+"bottom": 254
+},
+{
+"id": "e20",
+"what": "From Exchange Deposit \u00b7 Base \u00b7 2 h",
+"x": 68,
+"top": 261,
+"bottom": 271
+},
+{
+"id": "e21",
+"what": "+1.00 ETH",
+"x": 266.91,
+"top": 242,
+"bottom": 253
+},
+{
+"id": "e22",
+"what": "$4,285.70",
+"x": 277.36,
+"top": 259,
+"bottom": 272
+},
+{
+"id": "e23",
+"what": "box",
+"x": 20,
+"top": 300,
+"bottom": 336
+},
+{
+"id": "e24",
+"what": "icon",
+"x": 29,
+"top": 300,
+"bottom": 336
+},
+{
+"id": "e25",
+"what": "Contract Call",
+"x": 68,
+"top": 303,
+"bottom": 316
+},
+{
+"id": "e26",
+"what": "Approve USDC \u00b7 Ethereum \u00b7 6 h",
+"x": 68,
+"top": 323,
+"bottom": 335
+},
+{
+"id": "e27",
+"what": "0.0012 ETH",
+"x": 258.8,
+"top": 304,
+"bottom": 316
+},
+{
+"id": "e28",
+"what": "Fee only",
+"x": 284.31,
+"top": 323,
+"bottom": 332
+},
+{
+"id": "e29",
+"what": "YESTERDAY",
+"x": 20,
+"top": 370,
+"bottom": 379
+},
+{
+"id": "e30",
+"what": "box",
+"x": 20,
+"top": 398,
+"bottom": 434
+},
+{
+"id": "e31",
+"what": "icon",
+"x": 29,
+"top": 398,
+"bottom": 434
+},
+{
+"id": "e32",
+"what": "Opt-In",
+"x": 68,
+"top": 401,
+"bottom": 416
+},
+{
+"id": "e33",
+"what": "USDC \u00b7 Algorand \u00b7 18:20",
+"x": 68,
+"top": 421,
+"bottom": 431
+},
+{
+"id": "e34",
+"what": "0.001 ALGO",
+"x": 258.8,
+"top": 402,
+"bottom": 414
+},
+{
+"id": "e35",
+"what": "Fee only",
+"x": 284.31,
+"top": 421,
+"bottom": 430
+},
+{
+"id": "e36",
+"what": "box",
+"x": 20,
+"top": 460,
+"bottom": 496
+},
+{
+"id": "e37",
+"what": "icon",
+"x": 29,
+"top": 460,
+"bottom": 496
+},
+{
+"id": "e38",
+"what": "Received",
+"x": 68,
+"top": 464,
+"bottom": 476
+},
+{
+"id": "e39",
+"what": "From Lena Park \u00b7 Solana \u00b7 09:12",
+"x": 68,
+"top": 483,
+"bottom": 493
+},
+{
+"id": "e40",
+"what": "+12.5 SOL",
+"x": 266.91,
+"top": 464,
+"bottom": 475
+},
+{
+"id": "e41",
+"what": "$2,302.50",
+"x": 277.36,
+"top": 481,
+"bottom": 494
+},
+{
+"id": "e42",
+"what": "18 NOV",
+"x": 20,
+"top": 530,
+"bottom": 539
+},
+{
+"id": "e43",
+"what": "box",
+"x": 20,
+"top": 562,
+"bottom": 598
+},
+{
+"id": "e44",
+"what": "icon",
+"x": 29,
+"top": 562,
+"bottom": 598
+},
+{
+"id": "e45",
+"what": "Sent",
+"x": 68,
+"top": 556,
+"bottom": 569
+},
+{
+"id": "e47",
+"what": "\u22125,000 USDC",
+"x": 250.67,
+"top": 566,
+"bottom": 580
+},
+{
+"id": "e48",
+"what": "$5,000.00",
+"x": 277.36,
+"top": 583,
+"bottom": 596
+}
+]
+},
+"activity_list_light": {
+"ref": [
+251,
+246,
+236
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e0",
+"what": "icon",
+"x": 19,
+"top": 19,
+"bottom": 33
+},
+{
+"id": "e1",
+"what": "Activity",
+"x": 58,
+"top": 19,
+"bottom": 32
+},
+{
+"id": "e2",
+"what": "icon",
+"x": 319,
+"top": 18,
+"bottom": 35
+},
+{
+"id": "e4",
+"what": "all chains",
+"x": 73.11,
+"top": 59,
+"bottom": 71
+},
+{
+"id": "e5",
+"what": "all accounts",
+"x": 148.89,
+"top": 59,
+"bottom": 71
+},
+{
+"id": "e6",
+"what": "newest",
+"x": 244.92,
+"top": 62,
+"bottom": 71
+},
+{
+"id": "e7",
+"what": "3 spam transactions hidden",
+"x": 20,
+"top": 107,
+"bottom": 120
+},
+{
+"id": "e8",
+"what": "Show",
+"x": 299.67,
+"top": 107,
+"bottom": 118
+},
+{
+"id": "e9",
+"what": "TODAY",
+"x": 20,
+"top": 140,
+"bottom": 148
+},
+{
+"id": "e10",
+"what": "box",
+"x": 20,
+"top": 185,
+"bottom": 195
+},
+{
+"id": "e11",
+"what": "icon",
+"x": 29,
+"top": 185,
+"bottom": 195
+},
+{
+"id": "e12",
+"what": "Sent",
+"x": 68,
+"top": 166,
+"bottom": 179
+},
+{
+"id": "e14",
+"what": "box",
+"x": 67.55,
+"top": 185,
+"bottom": 196
+},
+{
+"id": "e15",
+"what": "\u22120.50 ETH",
+"x": 266.91,
+"top": 176,
+"bottom": 188
+},
+{
+"id": "e16",
+"what": "$2,142.85",
+"x": 277.36,
+"top": 193,
+"bottom": 206
+},
+{
+"id": "e17",
+"what": "box",
+"x": 20,
+"top": 253,
+"bottom": 261
+},
+{
+"id": "e18",
+"what": "icon",
+"x": 29,
+"top": 251,
+"bottom": 261
+},
+{
+"id": "e19",
+"what": "Received",
+"x": 68,
+"top": 242,
+"bottom": 254
+},
+{
+"id": "e20",
+"what": "From Exchange Deposit \u00b7 Base \u00b7 2 h",
+"x": 68,
+"top": 261,
+"bottom": 270
+},
+{
+"id": "e21",
+"what": "+1.00 ETH",
+"x": 266.91,
+"top": 242,
+"bottom": 253
+},
+{
+"id": "e22",
+"what": "$4,285.70",
+"x": 277.36,
+"top": 259,
+"bottom": 272
+},
+{
+"id": "e23",
+"what": "box",
+"x": 20,
+"top": 314,
+"bottom": 322
+},
+{
+"id": "e24",
+"what": "icon",
+"x": 29,
+"top": 314,
+"bottom": 322
+},
+{
+"id": "e25",
+"what": "Contract Call",
+"x": 68,
+"top": 303,
+"bottom": 316
+},
+{
+"id": "e26",
+"what": "Approve USDC \u00b7 Ethereum \u00b7 6 h",
+"x": 68,
+"top": 323,
+"bottom": 335
+},
+{
+"id": "e27",
+"what": "0.0012 ETH",
+"x": 258.8,
+"top": 304,
+"bottom": 315
+},
+{
+"id": "e28",
+"what": "Fee only",
+"x": 284.31,
+"top": 323,
+"bottom": 332
+},
+{
+"id": "e29",
+"what": "YESTERDAY",
+"x": 20,
+"top": 370,
+"bottom": 379
+},
+{
+"id": "e30",
+"what": "box",
+"x": 20,
+"top": 410,
+"bottom": 422
+},
+{
+"id": "e31",
+"what": "icon",
+"x": 29,
+"top": 410,
+"bottom": 422
+},
+{
+"id": "e32",
+"what": "Opt-In",
+"x": 68,
+"top": 401,
+"bottom": 416
+},
+{
+"id": "e33",
+"what": "USDC \u00b7 Algorand \u00b7 18:20",
+"x": 68,
+"top": 421,
+"bottom": 431
+},
+{
+"id": "e34",
+"what": "0.001 ALGO",
+"x": 258.8,
+"top": 402,
+"bottom": 413
+},
+{
+"id": "e35",
+"what": "Fee only",
+"x": 284.31,
+"top": 421,
+"bottom": 430
+},
+{
+"id": "e36",
+"what": "box",
+"x": 20,
+"top": 475,
+"bottom": 483
+},
+{
+"id": "e37",
+"what": "icon",
+"x": 29,
+"top": 473,
+"bottom": 483
+},
+{
+"id": "e38",
+"what": "Received",
+"x": 68,
+"top": 464,
+"bottom": 476
+},
+{
+"id": "e39",
+"what": "From Lena Park \u00b7 Solana \u00b7 09:12",
+"x": 68,
+"top": 483,
+"bottom": 492
+},
+{
+"id": "e40",
+"what": "+12.5 SOL",
+"x": 266.91,
+"top": 464,
+"bottom": 475
+},
+{
+"id": "e41",
+"what": "$2,302.50",
+"x": 277.36,
+"top": 481,
+"bottom": 494
+},
+{
+"id": "e42",
+"what": "18 NOV",
+"x": 20,
+"top": 530,
+"bottom": 539
+},
+{
+"id": "e43",
+"what": "box",
+"x": 20,
+"top": 575,
+"bottom": 585
+},
+{
+"id": "e44",
+"what": "icon",
+"x": 29,
+"top": 575,
+"bottom": 585
+},
+{
+"id": "e45",
+"what": "Sent",
+"x": 68,
+"top": 556,
+"bottom": 569
+},
+{
+"id": "e47",
+"what": "\u22125,000 USDC",
+"x": 250.67,
+"top": 566,
+"bottom": 580
+},
+{
+"id": "e48",
+"what": "$5,000.00",
+"x": 277.36,
+"top": 583,
+"bottom": 596
+}
+]
+},
+"address_known_light": {
+"ref": [
+251,
+246,
+236
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e17",
+"what": "box",
+"x": 162,
+"top": 230,
+"bottom": 234
+},
+{
+"id": "e18",
+"what": "LP",
+"x": 32.83,
+"top": 266,
+"bottom": 277
+},
+{
+"id": "e19",
+"what": "box",
+"x": 20,
+"top": 266,
+"bottom": 277
+},
+{
+"id": "e20",
+"what": "Lena Park",
+"x": 80,
+"top": 256,
+"bottom": 271
+},
+{
+"id": "e21",
+"what": "Address book \u00b7 from Lensly",
+"x": 80,
+"top": 279,
+"bottom": 289
+},
+{
+"id": "e23",
+"what": "Group",
+"x": 20,
+"top": 319,
+"bottom": 331
+},
+{
+"id": "e24",
+"what": "Friends",
+"x": 284.23,
+"top": 319,
+"bottom": 330
+},
+{
+"id": "e26",
+"what": "Label",
+"x": 20,
+"top": 359,
+"bottom": 371
+},
+{
+"id": "e27",
+"what": "Monad test buddy",
+"x": 206.84,
+"top": 360,
+"bottom": 371
+},
+{
+"id": "e28",
+"what": "Notes",
+"x": 20,
+"top": 400,
+"bottom": 411
+},
+{
+"id": "e29",
+"what": "Splits test MON for app trials",
+"x": 135.89,
+"top": 399,
+"bottom": 413
+},
+{
+"id": "e30",
+"what": "ADDRESS",
+"x": 20,
+"top": 438,
+"bottom": 446
+},
+{
+"id": "e31",
+"what": "0x",
+"x": 20,
+"top": 465,
+"bottom": 477
+},
+{
+"id": "e32",
+"what": "4b1e",
+"x": 50.2,
+"top": 465,
+"bottom": 478
+},
+{
+"id": "e33",
+"what": "2c90",
+"x": 99.61,
+"top": 464,
+"bottom": 477
+},
+{
+"id": "e34",
+"what": "f7a3",
+"x": 149.02,
+"top": 465,
+"bottom": 477
+},
+{
+"id": "e35",
+"what": "66d1",
+"x": 198.42,
+"top": 465,
+"bottom": 477
+},
+{
+"id": "e36",
+"what": "08be",
+"x": 247.83,
+"top": 464,
+"bottom": 478
+},
+{
+"id": "e37",
+"what": "9a4c",
+"x": 50.2,
+"top": 492,
+"bottom": 504
+},
+{
+"id": "e38",
+"what": "13f5",
+"x": 99.61,
+"top": 492,
+"bottom": 504
+},
+{
+"id": "e39",
+"what": "e2d8",
+"x": 149.02,
+"top": 491,
+"bottom": 504
+},
+{
+"id": "e40",
+"what": "7b6a",
+"x": 198.42,
+"top": 492,
+"bottom": 504
+},
+{
+"id": "e41",
+"what": "a07c",
+"x": 247.83,
+"top": 491,
+"bottom": 505
+},
+{
+"id": "e43",
+"what": "icon",
+"x": 34,
+"top": 532,
+"bottom": 546
+},
+{
+"id": "e45",
+"what": "Copy Address",
+"x": 134.89,
+"top": 627,
+"bottom": 679
+},
+{
+"id": "e47",
+"what": "icon",
+"x": 108.89,
+"top": 627,
+"bottom": 679
+},
+{
+"id": "e48",
+"what": "Edit on Lensly",
+"x": 124.27,
+"top": 692,
+"bottom": 705
+}
+]
+},
+"address_unknown": {
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e24",
+"what": "box",
+"x": 162,
+"top": 340,
+"bottom": 344
+},
+{
+"id": "e25",
+"what": "?",
+"x": 38.91,
+"top": 375,
+"bottom": 387
+},
+{
+"id": "e26",
+"what": "box",
+"x": 20,
+"top": 382,
+"bottom": 385
+},
+{
+"id": "e27",
+"what": "Not in Address Book",
+"x": 80,
+"top": 366,
+"bottom": 380
+},
+{
+"id": "e28",
+"what": "Seen in 2 transactions with Air 1",
+"x": 80,
+"top": 389,
+"bottom": 400
+},
+{
+"id": "e29",
+"what": "ADDRESS",
+"x": 20,
+"top": 421,
+"bottom": 429
+},
+{
+"id": "e30",
+"what": "0x",
+"x": 20,
+"top": 447,
+"bottom": 461
+},
+{
+"id": "e31",
+"what": "7e21",
+"x": 50.2,
+"top": 448,
+"bottom": 461
+},
+{
+"id": "e32",
+"what": "5ac3",
+"x": 99.61,
+"top": 448,
+"bottom": 461
+},
+{
+"id": "e33",
+"what": "90d4",
+"x": 149.02,
+"top": 447,
+"bottom": 461
+},
+{
+"id": "e34",
+"what": "b8f1",
+"x": 198.42,
+"top": 447,
+"bottom": 461
+},
+{
+"id": "e35",
+"what": "26e0",
+"x": 247.83,
+"top": 447,
+"bottom": 461
+},
+{
+"id": "e36",
+"what": "4c7a",
+"x": 50.2,
+"top": 475,
+"bottom": 488
+},
+{
+"id": "e37",
+"what": "5d93",
+"x": 99.61,
+"top": 475,
+"bottom": 488
+},
+{
+"id": "e38",
+"what": "e1b2",
+"x": 149.02,
+"top": 475,
+"bottom": 488
+},
+{
+"id": "e39",
+"what": "0f68",
+"x": 198.42,
+"top": 474,
+"bottom": 488
+},
+{
+"id": "e40",
+"what": "3c5e",
+"x": 247.83,
+"top": 475,
+"bottom": 488
+},
+{
+"id": "e42",
+"what": "icon",
+"x": 34,
+"top": 500,
+"bottom": 560
+},
+{
+"id": "e43",
+"what": "Address-book entries are made on Lensly. Add or edit it there, then re-pair to update Lumio.",
+"x": 62,
+"top": 500,
+"bottom": 560
+},
+{
+"id": "e44",
+"what": "Copy Address",
+"x": 134.89,
+"top": 627,
+"bottom": 679
+},
+{
+"id": "e46",
+"what": "icon",
+"x": 108.89,
+"top": 627,
+"bottom": 679
+},
+{
+"id": "e47",
+"what": "Add on Lensly",
+"x": 123.89,
+"top": 693,
+"bottom": 705
+}
+]
+},
+"address_handoff": {
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e0",
+"what": "TESTNET \u00b7 TEST FUNDS HAVE NO VALUE",
+"x": 61,
+"top": 0,
+"bottom": 24
+},
+{
+"id": "e2",
+"what": "icon",
+"x": 19,
+"top": 43,
+"bottom": 57
+},
+{
+"id": "e3",
+"what": "Add on Lensly",
+"x": 58,
+"top": 43,
+"bottom": 57
+},
+{
+"id": "e4",
+"what": "icon",
+"x": 319,
+"top": 42,
+"bottom": 59
+},
+{
+"id": "e8",
+"what": "Re-pair Lumio to see the new name here.",
+"x": 56,
+"top": 271,
+"bottom": 282
+},
+{
+"id": "e9",
+"what": "box",
+"x": 82,
+"top": 309,
+"bottom": 507
+},
+{
+"id": "e10",
+"what": "icon",
+"x": 98,
+"top": 366,
+"bottom": 416
+},
+{
+"id": "e11",
+"what": "box",
+"x": 153,
+"top": 354,
+"bottom": 434
+},
+{
+"id": "e12",
+"what": "icon",
+"x": 162,
+"top": 354,
+"bottom": 507
+},
+{
+"id": "e13",
+"what": "0x",
+"x": 65.06,
+"top": 522,
+"bottom": 533
+},
+{
+"id": "e14",
+"what": "7e21",
+"x": 90.88,
+"top": 522,
+"bottom": 534
+},
+{
+"id": "e15",
+"what": "5ac3",
+"x": 133.48,
+"top": 522,
+"bottom": 534
+},
+{
+"id": "e16",
+"what": "90d4",
+"x": 176.09,
+"top": 522,
+"bottom": 534
+},
+{
+"id": "e17",
+"what": "b8f1",
+"x": 218.7,
+"top": 522,
+"bottom": 534
+},
+{
+"id": "e18",
+"what": "26e0",
+"x": 261.31,
+"top": 522,
+"bottom": 533
+},
+{
+"id": "e19",
+"what": "4c7a",
+"x": 90.88,
+"top": 545,
+"bottom": 557
+},
+{
+"id": "e20",
+"what": "5d93",
+"x": 133.48,
+"top": 545,
+"bottom": 557
+},
+{
+"id": "e21",
+"what": "e1b2",
+"x": 176.09,
+"top": 545,
+"bottom": 557
+},
+{
+"id": "e22",
+"what": "0f68",
+"x": 218.7,
+"top": 545,
+"bottom": 556
+},
+{
+"id": "e23",
+"what": "3c5e",
+"x": 261.31,
+"top": 545,
+"bottom": 557
+},
+{
+"id": "e24",
+"what": "This code holds only the public address.",
+"x": 77.58,
+"top": 631,
+"bottom": 642
+},
+{
+"id": "e25",
+"what": "Done",
+"x": 157.94,
+"top": 658,
+"bottom": 710
+}
+]
 }
 }

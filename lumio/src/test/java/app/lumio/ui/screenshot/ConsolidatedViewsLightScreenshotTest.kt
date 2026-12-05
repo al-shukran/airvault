@@ -21,7 +21,7 @@ class ConsolidatedViewsLightScreenshotTest {
     fun portfolioBalancesLight() = compose.portfolioFrame("portfolio_balances_light") { PortfolioSample(PortfolioFilter()) }
 
     @Test
-    fun activityListLight() = compose.lumioSnapshot("activity_list_light") { ActivitySample() }
+    fun activityListLight() = compose.pageFrame("activity_list_light", "Activity") { ActivitySample() }
 
     @Test
     fun addressKnownLight() = compose.lumioSnapshot("address_known_light") { AddressSheetSample(known = true) }

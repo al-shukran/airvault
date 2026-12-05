@@ -112,8 +112,12 @@ fun ActivityRowItem(item: TxFeedItem, names: Map<String, String>, zone: ZoneId, 
                 color = if (line.incoming) palette.vaultBlue else palette.ink,
                 textAlign = TextAlign.End,
             )
-            line.usd?.let {
-                Text(text = Masking.amount(LocalFiat.current.amount(it), hidden = !shown), style = if (frame) USD_STYLE else ClearAirType.body, color = palette.ink2, textAlign = TextAlign.End)
+            if (line.feeOnly) {
+                Text(text = "Fee only", style = if (frame) USD_STYLE else ClearAirType.body, color = palette.ink2, textAlign = TextAlign.End)
+            } else {
+                line.usd?.let {
+                    Text(text = Masking.amount(LocalFiat.current.amount(it), hidden = !shown), style = if (frame) USD_STYLE else ClearAirType.body, color = palette.ink2, textAlign = TextAlign.End)
+                }
             }
         }
     }
