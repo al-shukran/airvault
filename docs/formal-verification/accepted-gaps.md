@@ -86,7 +86,7 @@
 - fs-655-vault-fail-closed-wipe.md P4.5 2026-12-05 `FailureDelay.packed` writes the 13 numbers in the order `delay::from_longs` reads.
 - fs-656-shown-equals-signed.md P1.7 2026-12-05 The Bitcoin exclusions (version, previous output, sighash, spent script) are made only for the stated reasons.
 - fs-656-shown-equals-signed.md P3.3 2026-12-05 The approved digest is the SHA-256 of a contract that names the wallet, the account and the whole request.
-- superseded 2026-12-05, new text waits for the owner: fs-656-shown-equals-signed.md P3.4 2026-12-05 The approval is made from the reviewed request and `appSign` checks it before any key is opened.
+- superseded 2026-12-05, reworded and accepted in Round 6 below: fs-656-shown-equals-signed.md P3.4 2026-12-05 The approval is made from the reviewed request and `appSign` checks it before any key is opened.
 - fs-657-key-scope-boundaries.md P1.5 2026-12-05 `check_manifest` and `check_shared` apply those rules to every prefix, network and pair, and return the first one broken.
 - fs-657-key-scope-boundaries.md P1.6 2026-12-05 `encodeManifest` and `encodeSet` give the island the registry's curves, masks, coin types and links.
 - fs-657-key-scope-boundaries.md P2.2 2026-12-05 The `ScopedKeyAccess` encoder gives the island the app's scopes.
@@ -194,3 +194,11 @@ The owner said yes to every line below with the question tool on 2026-12-05 at 1
 - fs-659-canonical-encodings.md P1 2026-12-05 Every valid request has exactly one correct encoding. — PART: restated as "Lensly's check accepts at most one encoding of a decoded data item". Each step of the check is proved; that the whole walk follows from the steps is argued. Covers the CBOR payload of the EVM, Solana and Algorand requests. The request parsers read more than one data item as the same request (a request ID with or without tag 37 for EVM and Solana, a keypath with or without its depth, an empty Solana address as none), so "one encoding for each request" is not claimed. Bitcoin `crypto-psbt` requests and UR framing are not claimed. (PART)
 - fs-660-registry-step-coverage.md P2.14 2026-12-05 Under a described call's Details the review has one line, name and reason, for each `Exemption` and each `Default` its steps leave unshown; values with the same one share the line. (TESTED)
 - fs-660-registry-step-coverage.md P2.15 2026-12-05 A describer that throws while it reads an argument makes `CallSteps.describe` answer the unreadable steps: the one line that Lensly cannot read the call. (TESTED)
+
+## Round 6 acceptances (owner, question tool), 2026-12-05
+
+The owner said yes to every line below with the question tool on 2026-12-05 at 16:59 UTC, shown on the page plans/2026-12-05-fv-round6-before-after.html ("accept all round-6 lines as shown"). P3.4 was reworded after its first acceptance; its old line is marked superseded in Question 5 above.
+
+- fs-656-shown-equals-signed.md P3.4 2026-12-05 The approval is made from the reviewed request, and `appSign` checks it before `appSign` opens any key.
+- fs-656-shown-equals-signed.md P3.5 2026-12-05 `WalletStore.bitcoinReview` opens the seed and gives `BtcSigner.review` keys that can sign, before any approval exists; `review` calls no signing member of `KeyAccess`.
+- fs-656-shown-equals-signed.md P3.6 2026-12-05 `WalletStore.addresses` reads a Single Key wallet's private key and derives its address, also while a review is built and no approval exists; it builds no `KeyAccess` and makes no signature.
