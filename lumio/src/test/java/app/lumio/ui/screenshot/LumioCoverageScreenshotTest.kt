@@ -16,6 +16,7 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.lensly.app.export.PairingPayload
@@ -254,7 +255,7 @@ class LumioCoverageScreenshotTest {
     @Test
     fun bitcoinSendReview() = compose.lumioSnapshot("bitcoin_send_review") {
         SendReviewPage(
-            heading = "Send ${btcText(btcPlan.amountSats)} from Native SegWit to ${groupAddress(btcPlan.recipient)}?",
+            heading = AnnotatedString("Send ${btcText(btcPlan.amountSats)} from Native SegWit to ${groupAddress(btcPlan.recipient)}?"),
             toTitle = groupAddress(btcPlan.recipient),
             toDetail = "",
             toAddress = btcPlan.recipient,
@@ -324,7 +325,7 @@ class LumioCoverageScreenshotTest {
     @Test
     fun bitcoinSendReviewRequestFailed() = compose.lumioSnapshot("bitcoin_send_review_error") {
         SendReviewPage(
-            heading = "Send ${btcText(btcPlan.amountSats)} from Native SegWit to ${groupAddress(btcPlan.recipient)}?",
+            heading = AnnotatedString("Send ${btcText(btcPlan.amountSats)} from Native SegWit to ${groupAddress(btcPlan.recipient)}?"),
             toTitle = groupAddress(btcPlan.recipient),
             toDetail = "",
             toAddress = btcPlan.recipient,

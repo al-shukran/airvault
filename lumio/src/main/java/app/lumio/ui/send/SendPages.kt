@@ -27,11 +27,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -69,7 +73,7 @@ internal const val STEP_SEND = 4
 class SendChoice(val title: String, val detail: String, val address: String)
 
 /** One line of the Review page's facts, under the recipient: its [label], its [value], and whether the value is set in the mono figures. */
-class SummaryRow(val label: String, val value: String, val mono: Boolean = false)
+class SummaryRow(val label: String, val value: String, val mono: Boolean = false, val spoken: AnnotatedString? = null)
 
 /** One option of a choice sheet, such as a coin of the send: its [title] and what it says under it. */
 class SendOption(val title: String, val detail: String)
@@ -340,8 +344,9 @@ fun SendAmountPage(
  */
 @Composable
 fun SendReviewPage(
-    heading: String,
+    heading: AnnotatedString,
     toTitle: String,
+    toIndex: String? = null,
     toDetail: String,
     toAddress: String,
     validLine: String,
@@ -391,7 +396,16 @@ fun SendReviewPage(
             ) {
                 ClearAirMonogram(text = monogramOf(toTitle))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(text = toTitle, style = ClearAirType.titleL.copy(fontSize = 16.sp, lineHeight = 21.sp), color = palette.ink)
+                    Text(
+                        text = buildAnnotatedString {
+                            append(toTitle)
+                            toIndex?.let { index ->
+                                withStyle(SpanStyle(fontFamily = ClearAirType.address.fontFamily, fontSize = 11.5.sp, color = palette.ink2)) { append(" $index") }
+                            }
+                        },
+                        style = ClearAirType.titleL.copy(fontSize = 16.sp, lineHeight = 21.sp),
+                        color = palette.ink,
+                    )
                     Text(text = toDetail, style = ClearAirType.label.copy(fontWeight = FontWeight.Normal), color = palette.ink2)
                 }
             }
@@ -414,6 +428,7 @@ fun SendReviewPage(
                 text = !figure,
                 figureSize = if (index == 0 && figure) 16f else 0f,
                 hairline = index < rows.lastIndex,
+                spoken = row.spoken,
             )
         }
         warnings.forEach { warning ->

@@ -45,6 +45,7 @@ class SignedSendStepsTest {
                         headline = "Your MON Is on Its Way",
                         amount = "0.25 MON",
                         recipient = "FelixStone",
+                        address = "0x1020000000000000000000000000000000001234",
                         network = "Monad Testnet",
                         timing = "About 1 second",
                         fromName = "Account 1",
