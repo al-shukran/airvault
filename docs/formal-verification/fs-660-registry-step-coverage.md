@@ -42,7 +42,7 @@
 - P3.10 A call to a listed contract whose calldata is not its canonical encoding is refused with its raw data, and nothing is signed. [ARGUED] [accepted 2026-12-05]
 - P3.11 No Kotlin code outside `ShownSteps` can call its constructor. [COMPILED: ShownSteps]
 - P3.12 A router call whose steps may leave more than 8 different tokens in the router at once, or that sends a value wider than 256 bits, is shown as 'cannot read'. [TESTED: RouterDescribeTest] [accepted 2026-12-05]
-- P3.13 `sums_to` is exact for up to 4 amounts and `add_to_sum` is exact; `routerSumsTo` passes both arrays unchanged when both are readable, else `sums_to_flat` gets two empty arrays and says no. [PROVED: sums_to_is_exact, add_to_sum_is_exact, router_sums_to_export_passes_its_arguments_unchanged, router_sums_to_export_refuses_a_null_or_unreadable_array]
+- P3.13 `sums_to` is exact for up to 4 amounts and `add_to_sum` is exact; `routerSumsTo` passes both arrays unchanged when both are readable, else `sums_to_flat` gets two empty arrays. [PROVED: sums_to_is_exact, add_to_sum_is_exact, router_sums_to_export_passes_its_arguments_unchanged, router_sums_to_export_refuses_a_null_or_unreadable_array]
 - P3.13b No Kotlin code outside `FundedBatch` can call its constructor. [COMPILED: FundedBatch]
 - P3.13c In the Lean copy C1, `FundedBatch.of` makes a batch whose calls name values exactly when every amount is a uint256 and the island answers that they sum to the total. [PROVED: funded_batch_made_iff]
 - P3.13d A top-level `aggregate3Value` batch whose call values do not sum to the value sent is refused. [TESTED: anAggregate3ValueBatchWhoseValuesDoNotAddUpToTheAmountIsRefused, anAggregate3ValueBatchWhoseValuesWrapPast256BitsIsRefused] [accepted 2026-12-05]
