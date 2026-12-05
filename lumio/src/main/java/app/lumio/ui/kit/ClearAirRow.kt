@@ -23,7 +23,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -72,7 +71,7 @@ private val INDEX = ClearAirType.address.copy(fontSize = 11.5.sp, lineHeight = 1
  * first. A [lineBox] row sets its title and description in the line box of the mock's browser, centred as its flex row centres them, as the approved
  * Explore frame has them. An [address] is the row's last line, in the address style: under the header band, from the text's left edge to the gutter, when the
  * row has a description, and in the description's place when it has none. The row is full-bleed with the page gutter on each side, and it scales to 0.98 while pressed. A [destructive] row has its title in rose. A [titleLift] or [descriptionLift] moves that line up by that distance, for a mock that sets its ink higher in its line
- * than Compose does. A [descriptionSpoken] is what a screen reader says for a plain [description] in place of its text, such as an address written in short form and spoken in full.
+ * than Compose does.
  */
 @Composable
 fun ClearAirRow(
@@ -92,7 +91,6 @@ fun ClearAirRow(
     chevron: Boolean = onClick != null,
     lineBox: Boolean = false,
     address: String? = null,
-    descriptionSpoken: String? = null,
     titleLift: Dp = 0.dp,
     descriptionLift: Dp = 0.dp,
 ) {
@@ -142,8 +140,7 @@ fun ClearAirRow(
                 Row(modifier = descriptionModifier, verticalAlignment = Alignment.CenterVertically, content = descriptionLine)
             } else if (description != null) {
                 if (descriptionSuffix == null) {
-                    val spokenModifier = descriptionSpoken?.let { spoken -> Modifier.semantics { contentDescription = spoken } } ?: Modifier
-                    Text(text = description, style = descriptionStyle, color = palette.ink2, modifier = descriptionModifier.spokenMint(description).then(spokenModifier))
+                    Text(text = description, style = descriptionStyle, color = palette.ink2, modifier = descriptionModifier.spokenMint(description))
                 } else {
                     // The word joiner keeps the suffix on its last word's line; the description is spoken without the suffix's placeholder.
                     Text(

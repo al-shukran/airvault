@@ -149,10 +149,12 @@ class WalletScreenTest {
     fun anAccountRowWritesItsAddressInTheShortFormInTheDescriptionFont() {
         render(address = EVM_LOWER)
 
-        // The frames set the short address and the summary on one line in the sans description style, with the checksum capitals; no mono address line.
+        // The short address and the summary sit on one line: the address run is in the address font, and the summary in the sans description style.
         val layout = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText(SHORT_ADDRESS, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layout)
-        assertEquals(ClearAirType.body.fontFamily, layout.first().layoutInput.style.fontFamily)
+        val drawn = layout.first().layoutInput
+        assertEquals(ClearAirType.body.fontFamily, drawn.style.fontFamily)
+        assertTrue(drawn.text.spanStyles.any { it.item.fontFamily == ClearAirType.address.fontFamily && it.start == 0 && it.end == SHORT_ADDRESS.length })
         assertTrue(compose.onAllNodesWithTag(ADDRESS_LINE_TAG, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
     }
 

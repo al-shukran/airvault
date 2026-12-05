@@ -1,5 +1,11 @@
 package app.lumio.ui.wallets
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import app.lumio.ui.kit.ROW_DESCRIPTION
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -255,9 +261,24 @@ private fun ChainIsland(
     }
 }
 
-/** The line under an account's title: its address in the frames' short form and its summary, such as "0x1020…122D · 3 assets". */
-internal fun accountLine(account: WalletAccount, tokens: Int): String =
-    listOfNotNull(AddressGroups.compact(canonicalAddress(account.address)), accountSummary(account, tokens)).joinToString(" · ")
+/**
+ * The line under an account's title: its address in the frames' short form, in the address font, then its summary in the sans description style, such as
+ * "0x1020…122D · 3 assets". A screen reader says the whole address group by group.
+ */
+@Composable
+private fun AccountLine(account: WalletAccount, tokens: Int) {
+    val summary = accountSummary(account, tokens)
+    val text = buildAnnotatedString {
+        withStyle(SpanStyle(fontFamily = ClearAirType.address.fontFamily)) { append(AddressGroups.compact(canonicalAddress(account.address))) }
+        if (summary != null) append(" · $summary")
+    }
+    Text(
+        text = text,
+        style = ROW_DESCRIPTION,
+        color = LocalClearAirPalette.current.ink2,
+        modifier = Modifier.semantics { contentDescription = accountSpoken(account, tokens) },
+    )
+}
 
 /** The same line for a screen reader: the whole address spoken group by group, then the summary. */
 internal fun accountSpoken(account: WalletAccount, tokens: Int): String =
@@ -282,8 +303,7 @@ private fun AccountItem(
     ClearAirRow(
         title = accountTitle(account),
         index = accountIndex(account),
-        description = accountLine(account, tokens),
-        descriptionSpoken = accountSpoken(account, tokens),
+        descriptionLine = { AccountLine(account = account, tokens = tokens) },
         leading = { ClearAirMonogram(text = monogramOf(account)) },
         trailing = { AccountValue(account = account, usd = usd, showTotal = showTotal, showBalances = showBalances, slot = slot, clock = clock) },
         onClick = onClick,
