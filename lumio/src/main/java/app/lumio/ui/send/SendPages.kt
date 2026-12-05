@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,6 +37,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -144,10 +146,10 @@ private fun SendPageFrame(bottomAction: (@Composable () -> Unit)?, content: @Com
 
 /** The line above a page's action, such as what to do next. */
 @Composable
-private fun SendHint(text: String) {
+private fun SendHint(text: String, bottom: Dp = 10.dp) {
     Text(
         text = text,
-        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = bottom),
         style = ClearAirType.body.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
         color = LocalClearAirPalette.current.ink2,
         textAlign = TextAlign.Center,
@@ -369,33 +371,34 @@ fun SendReviewPage(
         onBack = onBack,
         onLock = onLock,
         bottomAction = {
-            SendHint(text = "Lensly shows this same sentence, address and fee next.")
+            SendHint(text = "Lensly shows this same sentence, address and fee next.", bottom = 14.dp)
             ClearAirPrimaryButton(text = "Show to Lensly", onClick = onShow)
-            ClearAirTextAction(text = "Edit", onClick = onEdit)
+            ClearAirTextAction(text = "Edit", onClick = onEdit, modifier = Modifier.padding(top = 1.dp), labelLift = 6.dp)
         },
     ) {
         SendStepper(current = STEP_REVIEW)
-        SendHeading(text = heading, top = 14.dp, bottom = ClearAirSpacing.sm, small = true)
+        SendHeading(text = heading, top = 14.dp, bottom = 15.dp, small = true)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
                 .background(palette.sheet)
                 .border(1.5.dp, palette.ink, RoundedCornerShape(18.dp))
-                .padding(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 15.dp),
+                .padding(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 18.dp),
         ) {
             Text(
                 text = "TO",
                 style = ClearAirType.eyebrow.copy(letterSpacing = 0.09.em),
                 color = palette.ink2,
             )
+            // The frame sets the TO rows' positions by measure; see scripts/design/measure-bands.py.
             Row(
-                modifier = Modifier.padding(top = ClearAirSpacing.xs),
+                modifier = Modifier.padding(top = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
             ) {
                 ClearAirMonogram(text = monogramOf(toTitle))
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).padding(top = 1.dp)) {
                     Text(
                         text = buildAnnotatedString {
                             append(toTitle)
@@ -406,10 +409,15 @@ fun SendReviewPage(
                         style = ClearAirType.titleL.copy(fontSize = 16.sp, lineHeight = 21.sp),
                         color = palette.ink,
                     )
-                    Text(text = toDetail, style = ClearAirType.label.copy(fontWeight = FontWeight.Normal), color = palette.ink2)
+                    Text(
+                        text = toDetail,
+                        modifier = Modifier.padding(top = 5.dp),
+                        style = ClearAirType.label.copy(fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp),
+                        color = palette.ink2,
+                    )
                 }
             }
-            AddressGrid(address = toAddress, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
+            AddressGrid(address = toAddress, modifier = Modifier.padding(top = 13.dp, bottom = 14.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.xs)) {
                 ClearAirIcon(glyph = ClearAirGlyph.CHECK, color = palette.vaultBlue, size = 15.dp)
                 Text(text = validLine, style = ClearAirType.body.copy(fontSize = 12.5.sp, lineHeight = 18.sp), color = palette.ink2)
@@ -422,13 +430,17 @@ fun SendReviewPage(
         Spacer(Modifier.height(ClearAirSpacing.xxs))
         rows.forEachIndexed { index, row ->
             val figure = row.label !in TEXT_ROWS
+            // Each row is 40 dp, as the frame has it; the text sits where the frame puts it (the 16 sp first figure 2 dp higher than the others).
             SendFactRow(
                 label = row.label,
                 value = row.value,
+                modifier = Modifier.heightIn(min = 40.dp),
                 text = !figure,
                 figureSize = if (index == 0 && figure) 16f else 0f,
                 hairline = index < rows.lastIndex,
                 spoken = row.spoken,
+                padTop = if (index == 0) 8.dp else if (figure) 10.dp else 11.dp,
+                padBottom = if (figure) 9.dp else 8.dp,
             )
         }
         warnings.forEach { warning ->
@@ -489,8 +501,8 @@ internal fun AddressGrid(address: String, modifier: Modifier = Modifier) {
 
 private const val ADDRESS_GROUP = 4
 
-/** The space between two lines of an address: the frame sets its lines 27 dp apart, the 25 dp line plus 2. */
-private val ADDRESS_LINE_GAP = 2.dp
+/** The space between two lines of an address: the frame sets its lines 27 dp apart, and a line of 16 sp type takes 21 dp of ink box, plus 6. */
+private val ADDRESS_LINE_GAP = 6.dp
 private const val GRID_COLUMNS = 5
 
 /**
@@ -516,7 +528,7 @@ fun SendShowPage(
         onLock = onLock,
         bottomAction = {
             ClearAirPrimaryButton(text = "Next: Scan Lensly's Reply", onClick = onNext)
-            ClearAirTextAction(text = "Cancel Send", onClick = onCancel)
+            ClearAirTextAction(text = "Cancel Send", onClick = onCancel, labelLift = 6.dp)
         },
     ) {
         SendStepper(current = STEP_SIGN)

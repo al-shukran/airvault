@@ -195,6 +195,8 @@ internal fun SendFactRow(
     figureSize: Float = 0f,
     hairline: Boolean = true,
     spoken: AnnotatedString? = null,
+    padTop: Dp = 9.dp,
+    padBottom: Dp = 9.dp,
     onClick: (() -> Unit)? = null,
 ) {
     val palette = LocalClearAirPalette.current
@@ -219,7 +221,7 @@ internal fun SendFactRow(
                     Modifier
                 },
             )
-            .padding(vertical = 9.dp),
+            .padding(top = padTop, bottom = padBottom),
         horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.sm),
         verticalAlignment = Alignment.Top,
     ) {

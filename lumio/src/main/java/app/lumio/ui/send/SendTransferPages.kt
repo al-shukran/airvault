@@ -98,7 +98,7 @@ fun SendLastChancePage(
             ClearAirPrimaryButton(text = "Send Now", onClick = onSendNow, enabled = !sendingNow && offline == null)
             if (offline != null) Text(text = "Sending needs a connection", style = ClearAirType.label, color = palette.ink2)
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                ClearAirTextAction(text = "Stop, Don't Send", onClick = onStop, enabled = !sendingNow)
+                ClearAirTextAction(text = "Stop, Don't Send", onClick = onStop, enabled = !sendingNow, labelLift = 6.dp)
             }
         },
     ) {
