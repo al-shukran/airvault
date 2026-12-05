@@ -27,11 +27,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -69,7 +73,7 @@ internal const val STEP_SEND = 4
 class SendChoice(val title: String, val detail: String, val address: String)
 
 /** One line of the Review page's facts, under the recipient: its [label], its [value], and whether the value is set in the mono figures. */
-class SummaryRow(val label: String, val value: String, val mono: Boolean = false)
+class SummaryRow(val label: String, val value: String, val mono: Boolean = false, val spoken: AnnotatedString? = null)
 
 /** One option of a choice sheet, such as a coin of the send: its [title] and what it says under it. */
 class SendOption(val title: String, val detail: String)
@@ -336,8 +340,9 @@ fun SendAmountPage(
  */
 @Composable
 fun SendReviewPage(
-    heading: String,
+    heading: AnnotatedString,
     toTitle: String,
+    toIndex: String? = null,
     toDetail: String,
     toAddress: String,
     validLine: String,
@@ -373,7 +378,7 @@ fun SendReviewPage(
                 .clip(RoundedCornerShape(18.dp))
                 .background(palette.sheet)
                 .border(1.5.dp, palette.ink, RoundedCornerShape(18.dp))
-                .padding(start = 14.dp, top = ClearAirSpacing.sm, end = 14.dp, bottom = 10.dp),
+                .padding(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 15.dp),
         ) {
             Text(
                 text = "TO",
@@ -387,11 +392,20 @@ fun SendReviewPage(
             ) {
                 ClearAirMonogram(text = monogramOf(toTitle))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(text = toTitle, style = ClearAirType.titleL.copy(fontSize = 16.sp, lineHeight = 21.sp), color = palette.ink)
+                    Text(
+                        text = buildAnnotatedString {
+                            append(toTitle)
+                            toIndex?.let { index ->
+                                withStyle(SpanStyle(fontFamily = ClearAirType.address.fontFamily, fontSize = 11.5.sp, color = palette.ink2)) { append(" $index") }
+                            }
+                        },
+                        style = ClearAirType.titleL.copy(fontSize = 16.sp, lineHeight = 21.sp),
+                        color = palette.ink,
+                    )
                     Text(text = toDetail, style = ClearAirType.label.copy(fontWeight = FontWeight.Normal), color = palette.ink2)
                 }
             }
-            AddressGrid(address = toAddress, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+            AddressGrid(address = toAddress, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.xs)) {
                 ClearAirIcon(glyph = ClearAirGlyph.CHECK, color = palette.vaultBlue, size = 15.dp)
                 Text(text = validLine, style = ClearAirType.body.copy(fontSize = 12.5.sp, lineHeight = 18.sp), color = palette.ink2)
@@ -410,6 +424,7 @@ fun SendReviewPage(
                 text = !figure,
                 figureSize = if (index == 0 && figure) 16f else 0f,
                 hairline = index < rows.lastIndex,
+                spoken = row.spoken,
             )
         }
         warnings.forEach { warning ->
@@ -448,7 +463,7 @@ internal fun AddressGrid(address: String, modifier: Modifier = Modifier) {
         val slotPx = if (prefix.isEmpty()) 0f else measurer.measure(prefix, style).size.width + gapPx
         val fits = floor((constraints.maxWidth - slotPx + gapPx) / (groupPx + gapPx)).toInt()
         val perLine = min(GRID_COLUMNS, max(1, fits))
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(ADDRESS_LINE_GAP)) {
             groups.chunked(perLine).forEachIndexed { lineIndex, line ->
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                     if (prefix.isNotEmpty()) {
@@ -469,6 +484,9 @@ internal fun AddressGrid(address: String, modifier: Modifier = Modifier) {
 }
 
 private const val ADDRESS_GROUP = 4
+
+/** The space between two lines of an address: the frame sets its lines 27 dp apart, the 25 dp line plus 2. */
+private val ADDRESS_LINE_GAP = 2.dp
 private const val GRID_COLUMNS = 5
 
 /**
@@ -499,7 +517,7 @@ fun SendShowPage(
     ) {
         SendStepper(current = STEP_SIGN)
         CrossingLine()
-        SendHeading(text = "Show This to Lensly", top = ClearAirSpacing.sm, bottom = 14.dp)
+        SendHeading(text = "Show This to Lensly", top = 14.dp, bottom = 15.dp)
         Box(
             modifier = Modifier
                 .align(Alignment.CenterHorizontally)
@@ -513,18 +531,18 @@ fun SendShowPage(
         }
         Text(
             text = "This code moves. Hold steady until Lensly shows the details.",
-            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-            style = ClearAirType.label.copy(fontWeight = FontWeight.Normal),
+            modifier = Modifier.fillMaxWidth().padding(top = 1.dp),
+            style = ClearAirType.label.copy(fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp),
             color = palette.ink2,
             textAlign = TextAlign.Center,
         )
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.xxs),
+            modifier = Modifier.fillMaxWidth().padding(top = 1.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ClearAirIcon(glyph = ClearAirGlyph.SUN, color = palette.ink2, size = 15.dp)
-            Text(text = "Brightness raised while the code shows", style = ClearAirType.label.copy(fontWeight = FontWeight.Normal), color = palette.ink2)
+            Text(text = "Brightness raised while the code shows", style = ClearAirType.label.copy(fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp), color = palette.ink2)
         }
     }
 }
@@ -535,7 +553,7 @@ private fun CrossingLine() {
     val palette = LocalClearAirPalette.current
     val side = ClearAirType.label.copy(fontSize = 11.5.sp, lineHeight = 21.sp)
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -558,7 +576,7 @@ private fun CrossingLine() {
 private const val CROSSING_DOTS = 6
 private const val CROSSING_SPARK = 2
 
-private val QR_SIZE_DP = 236.dp
+private val QR_SIZE_DP = 204.dp
 
 /**
  * The page an opt-in shows while its asset is read from the network, before its review opens. It holds no action; [notice] is why the read failed,

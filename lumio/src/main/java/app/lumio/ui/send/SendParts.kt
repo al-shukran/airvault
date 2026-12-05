@@ -23,6 +23,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -119,7 +122,7 @@ internal fun SendStepLabel(name: String, number: Int, modifier: Modifier = Modif
     )
 }
 
-/** The page title of a send step: a 26 sp heading, [top] below what is above it and [bottom] above what follows. */
+/** The page title of a send step, as plain text. */
 @Composable
 internal fun SendHeading(
     text: String,
@@ -130,10 +133,24 @@ internal fun SendHeading(
     textAlign: TextAlign = TextAlign.Start,
     fontSize: TextUnit = TextUnit.Unspecified,
 ) {
+    SendHeading(AnnotatedString(text), top, bottom, modifier, small, textAlign, fontSize)
+}
+
+/** The page title of a send step: a 26 sp heading, [top] below what is above it and [bottom] above what follows. [text] keeps its styles, such as the mono face of an address. */
+@Composable
+internal fun SendHeading(
+    text: AnnotatedString,
+    top: Dp,
+    bottom: Dp,
+    modifier: Modifier = Modifier,
+    small: Boolean = false,
+    textAlign: TextAlign = TextAlign.Start,
+    fontSize: TextUnit = TextUnit.Unspecified,
+) {
     Text(
         text = text,
         textAlign = textAlign,
-        modifier = modifier.padding(top = top, bottom = bottom).spokenMint(text),
+        modifier = modifier.padding(top = top, bottom = bottom).spokenMint(text.text),
         style = if (small) ClearAirType.titleXL.copy(fontSize = 22.sp, lineHeight = 27.sp) else if (fontSize.isSpecified) ClearAirType.titleXL.copy(fontSize = fontSize, lineHeight = fontSize * 1.125f) else ClearAirType.titleXL,
         color = LocalClearAirPalette.current.ink,
     )
@@ -167,7 +184,7 @@ internal fun SendGroupHeading(text: String, top: Dp, note: String? = null) {
 
 /**
  * A fact of a send as a label at the start and its [value] at the end, over a hairline. [text] sets the value in the heading face, as a network or
- * an account is, and otherwise it is a figure in the mono face. [figureSize] sets the value's size when the mock sets it larger. A row with [onClick] ends in a chevron.
+ * an account is, and otherwise it is a figure in the mono face. [figureSize] sets the value's size when the mock sets it larger. A row with [onClick] ends in a chevron, and [spoken] is what a screen reader says of [value] when it is not the mint spelled out.
  */
 @Composable
 internal fun SendFactRow(
@@ -177,6 +194,7 @@ internal fun SendFactRow(
     text: Boolean = false,
     figureSize: Float = 0f,
     hairline: Boolean = true,
+    spoken: AnnotatedString? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val palette = LocalClearAirPalette.current
@@ -213,7 +231,7 @@ internal fun SendFactRow(
         )
         Text(
             text = value,
-            modifier = Modifier.weight(1f).alignByBaseline().spokenMint(value),
+            modifier = Modifier.weight(1f).alignByBaseline().let { if (spoken != null) it.semantics { this[SemanticsProperties.Text] = listOf(spoken, AnnotatedString(value)) } else it.spokenMint(value) },
             style = if (figureSize > 0f) base.copy(fontSize = figureSize.sp) else base,
             color = palette.ink,
             textAlign = TextAlign.End,

@@ -23,6 +23,7 @@ import app.lensly.app.BITCOIN_FAMILY
 import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
 import app.lensly.app.isolated
+import app.lensly.app.placeMark
 import app.lensly.app.plainLabel
 import app.lensly.app.plainName
 import app.lensly.core.btc.BtcNetwork
@@ -499,8 +500,9 @@ internal fun BtcSendRoute(
             val toName = nameOrAddress(notes, current.plan.recipient)
             val warnings = lookalikeWarnings(notes) + BtcAdvanced.warnings(suggestedRate ?: current.plan.feeRateSatPerVb, current.plan.feeRateSatPerVb)
             SendReviewPage(
-                heading = "Send ${btcText(current.plan.amountSats)} from ${isolated(fromName)} to ${nameWithEnds(notes, current.plan.recipient)}?",
+                heading = headingWithRecipient("Send ${btcText(current.plan.amountSats)} from ${isolated(fromName)} to ", nameWithEnds(notes, current.plan.recipient)),
                 toTitle = toName,
+                toIndex = notes?.internal?.placeMark(),
                 toDetail = notes?.let(::notesDetail).orEmpty(),
                 toAddress = current.plan.recipient,
                 validLine = "Address is valid on ${btcNetworkName(network)}",
@@ -557,6 +559,7 @@ internal fun BtcSendRoute(
                 headline = "Your BTC Is on Its Way",
                 amount = btcText(current.plan.amountSats),
                 recipient = toName,
+                address = current.plan.recipient,
                 network = btcNetworkName(network),
                 timing = TIMING,
                 fromName = fromName,

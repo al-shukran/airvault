@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import app.lensly.core.wallet.AccountAddresses
@@ -139,7 +140,7 @@ class SendTextWrappingTest {
     @Composable
     private fun Review(rows: List<SummaryRow>) {
         SendReviewPage(
-            heading = "Send 0.01 MON from PulsarNova to FelixStone?",
+            heading = AnnotatedString("Send 0.01 MON from PulsarNova to FelixStone?"),
             toTitle = "FelixStone",
             toDetail = "Your account",
             toAddress = to,
