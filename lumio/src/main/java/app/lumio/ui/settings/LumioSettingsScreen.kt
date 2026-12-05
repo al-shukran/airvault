@@ -46,6 +46,12 @@ private val SettingsPage.glyph: ClearAirGlyph
         SettingsPage.ABOUT -> ClearAirGlyph.INFO
     }
 
+/** How far a settings row's title sits above, and its summary below, the line box Compose gives them, as the approved frame sets their ink. */
+private val ROW_LIFT = 1.5.dp
+
+/** The top of the page's first card: the approved frame puts it 2 dp above the 8 dp that the top bar's padding gives, at 58 dp. */
+private val FIRST_CARD_TOP = 6.dp
+
 /** The size of the glyph on a settings row's disc, a little under the 21 dp of a logo. */
 private val GLYPH = 19.dp
 
@@ -72,10 +78,10 @@ fun LumioSettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(vertical = ClearAirSpacing.xs),
+            .padding(top = FIRST_CARD_TOP, bottom = ClearAirSpacing.xs),
     ) {
         if (!finish.complete) {
-            FinishSetupCard(setup = finish, onOpen = onFinish, modifier = Modifier.padding(bottom = ClearAirSpacing.xs))
+            FinishSetupCard(setup = finish, onOpen = onFinish, modifier = Modifier.padding(bottom = ClearAirSpacing.xxs))
         }
         rows.forEachIndexed { index, row ->
             ClearAirRow(
@@ -85,6 +91,8 @@ fun LumioSettingsScreen(
                 onClick = { onOpen(row.page) },
                 divider = index > 0,
                 compact = true,
+                titleLift = ROW_LIFT,
+                descriptionLift = -ROW_LIFT,
             )
         }
         ClearAirRow(
