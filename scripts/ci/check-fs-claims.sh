@@ -23,6 +23,8 @@
 #      or function declared at the start of a line of a Kotlin or Java
 #      file under src/test or src/androidTest, or a Rust #[test] function; a mention in a comment or a string is not one), or
 #      the start of a case name in a *-cases.tsv under src/test/resources, up to the end of a part of that name;
+#      a Rust #[test] function is TESTED or EXECUTED evidence only while scripts/ci/run-step.sh or a file of .github/workflows has
+#      `cargo test` on a line that is not a comment: no CI step runs it otherwise (PR #2644);
 #   4. a PROVED line names a theorem of a Lean file that calls pinCheck, and the document has no copy line for that file;
 #   5. a line that is not done (or a scope line with PART or NOT) has neither [OPEN] nor [accepted DATE]; an [accepted DATE] has no
 #      line with that document, ID and date in accepted-gaps.md; a done line carries either tag;
@@ -245,7 +247,7 @@ def index():
     global _index
     if _index is not None:
         return _index
-    harnesses, theorems, pinned, words, texts, cases, tests = set(), {}, set(), set(), [], [], set()
+    harnesses, theorems, pinned, words, texts, cases, tests, rust_tests = set(), {}, set(), set(), [], [], set(), set()
     for directory, subdirs, files in os.walk(root):
         relative_dir = os.path.relpath(directory, root).replace(os.sep, "/")
         subdirs[:] = [d for d in subdirs if d not in SKIP_DIRS and not (relative_dir == "." and d == "docs")]
@@ -271,15 +273,15 @@ def index():
             if name.endswith((".kt", ".java")) and any(d in "/" + relative for d in TEST_DIRS):
                 tests.update(found.strip("`") for found in TEST_DECLARED.findall(indexed))
             if name.endswith(".rs"):
-                tests.update(RUST_TEST.findall(indexed))
+                rust_tests.update(RUST_TEST.findall(indexed))
             if name.endswith("-cases.tsv") and "/src/test/resources/" in "/" + relative:
                 cases.extend(line.split("\t")[0] for line in text.split("\n") if line.strip() and not line.startswith("#"))
-    _index = (harnesses, theorems, pinned, words, texts, cases, tests)
+    _index = (harnesses, theorems, pinned, words, texts, cases, tests, rust_tests)
     return _index
 
 
 def is_word(name):
-    _, _, _, words, texts, _, _ = index()
+    _, _, _, words, texts, _, _, _ = index()
     if re.fullmatch(r"\w+", name):
         return name in words
     pattern = re.compile(r"(?<!\w)" + re.escape(name) + r"(?!\w)")
@@ -309,12 +311,23 @@ def runs_in_gate(name):
     return bool(guard) and re.search(r"(?<![\w-])" + re.escape(guard.group(1)) + r"(?![\w-])", run_step) is not None
 
 
+def runs_cargo_test():
+    """Whether scripts/ci/run-step.sh or a file of .github/workflows has `cargo test` on a line that is not a comment. No CI step runs
+    a Rust #[test] function without it, so such a function is then no TESTED or EXECUTED evidence."""
+    texts = [read("scripts/ci/run-step.sh")] if exists("scripts/ci/run-step.sh") else []
+    workflows = os.path.join(root, ".github", "workflows")
+    if os.path.isdir(workflows):
+        texts += [read(".github/workflows/" + leaf) for leaf in sorted(os.listdir(workflows)) if leaf.endswith((".yml", ".yaml"))]
+    return any(re.search(r"^[^#\n]*\bcargo\s+test\b", text, re.M) for text in texts)
+
+
 def check_names(claim):
     if claim.word is None or claim.word in UNNAMED:
         return
     if not claim.names:
         err(3, claim.where, f"[{claim.word}] names no evidence")
-    harnesses, theorems, _, _, _, cases, tests = index()
+    harnesses, theorems, _, _, _, cases, tests, rust_tests = index()
+    cargo_test = runs_cargo_test()
     for name in claim.names:
         if claim.word == "PROVED":
             if name not in harnesses and name not in theorems:
@@ -323,8 +336,10 @@ def check_names(claim):
             kept_script = name.startswith("scripts/") and exists(name) and runs_in_gate(name)
             # A case name is named whole or by its start up to the end of a part ("m1-" or "ur-sweep", not "m" or "ur-sw").
             kept_case = any(c == name or (c.startswith(name) and not (name[-1].isalnum() and c[len(name)].isalnum())) for c in cases)
-            if not (kept_script or name in tests or kept_case):
+            if not (kept_script or name in tests or (name in rust_tests and cargo_test) or kept_case):
                 err(3, claim.where, f"EXECUTED names {name}, which is not a test, a script under scripts/ that run-step.sh or .github/workflows runs, or the start of a case name in a *-cases.tsv under src/test/resources")
+        elif claim.word == "TESTED" and name in rust_tests and name not in tests and not cargo_test:
+            err(3, claim.where, f"TESTED names {name}, a Rust #[test] function, and no step of scripts/ci/run-step.sh or .github/workflows runs cargo test; name a test that CI runs")
         elif not (is_script(name) or is_word(name)):
             err(3, claim.where, f"{claim.word} names {name}, which is not a whole word in the source, test or scripts/ci trees")
 
@@ -393,7 +408,7 @@ for name in docs:
 
 for name, claims in converted.items():
     copies = {c.copy_of for c in claims if c.section == "Copies"}
-    _, theorems, pinned, _, _, _, _ = index()
+    _, theorems, pinned, _, _, _, _, _ = index()
     for claim in claims:
         check_names(claim)
         if claim.word == "PROVED":
