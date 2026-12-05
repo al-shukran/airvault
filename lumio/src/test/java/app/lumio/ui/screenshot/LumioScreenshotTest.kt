@@ -1,14 +1,23 @@
 package app.lumio.ui.screenshot
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import app.lensly.app.export.PairingPayload
 import app.lensly.ui.components.groupAddress
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.BtcWatchOnly
 import app.lensly.core.btc.BtcWatchOnlyAccount
+import app.lensly.core.registry.NetworkEntry
 import app.lensly.core.registry.Registry
 import app.lensly.core.registry.RegistryLoader
 import app.lensly.core.registry.TokenEntry
@@ -22,6 +31,7 @@ import app.lumio.btc.BtcAccountRef
 import app.lumio.data.config.AutoLock
 import app.lumio.data.config.DisplaySettings
 import app.lumio.data.config.FiatCurrency
+import app.lumio.data.config.FinishItem
 import app.lumio.data.config.FinishSetup
 import app.lumio.data.config.LockSettings
 import app.lumio.data.config.TransactionSettings
@@ -33,12 +43,17 @@ import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxDirection
 import app.lumio.data.tx.TxStatus
+import app.lumio.evm.ChainRpcs
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmSettings
 import app.lumio.home.TokenAsset
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairedWallet
+import app.lumio.network.NetworkMode
+import app.lumio.ui.kit.LumioTab
 import app.lumio.ui.kit.WalletEmblemTone
+import app.lumio.ui.network.PanelWallet
+import app.lumio.ui.shell.LumioRootScreen
 import app.lumio.ui.send.SendAmountPage
 import app.lumio.ui.pair.PairReviewScreen
 import app.lumio.ui.settings.AboutSettingsPage
@@ -83,8 +98,11 @@ class LumioScreenshotTest {
     val compose = createComposeRule()
 
     private val ethereum = EvmChain(1L, "Ethereum", "ETH", 18, false, "https://etherscan.io")
-    private val sepolia = EvmChain(11155111L, "Sepolia", "ETH", 18, true, null)
-    private val chains = listOf(ethereum, sepolia)
+    private val base = EvmChain(8453L, "Base", "ETH", 18, false, "https://basescan.org")
+    private val arbitrum = EvmChain(42161L, "Arbitrum", "ETH", 18, false, "https://arbiscan.io")
+    private val optimism = EvmChain(10L, "Optimism", "ETH", 18, false, "https://optimistic.etherscan.io")
+    private val monad = EvmChain(10143L, "Monad Testnet", "MON", 18, true, "https://testnet.monadexplorer.com")
+    private val chains = listOf(ethereum, base, arbitrum, optimism, monad)
     private val address = "0x" + "a1".repeat(20)
 
     @Test
@@ -125,13 +143,47 @@ class LumioScreenshotTest {
 
     /** The top-level list: one row per page with its state, and the Developer row last, as the debug build shows it. */
     @Test
-    fun settings() = compose.lumioSnapshot("settings", content = settingsScreen)
+    fun settings() = compose.lumioSnapshot("settings", frame = frameSize, content = settingsScreen)
 
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
-    fun settingsLight() = compose.lumioSnapshot("settings_light", content = settingsScreen)
+    fun settingsLight() = compose.lumioSnapshot("settings_light", frame = frameSize, content = settingsScreen)
+
+    /** The approved frames: the Finish Setting Up checklist has its device protection and pairing ticked, and the duress password open (2 of 3). */
+    private val settingsFinish = FinishSetup(done = setOf(FinishItem.DEVICE_PROTECTION, FinishItem.PAIR))
+
+    /** The approved frames' size: 360 x 740 dp, with the app's top bar and bottom navigation where the frame draws them. */
+    private val frameSize = DpSize(360.dp, 740.dp)
 
     private val settingsScreen: @Composable () -> Unit = {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.weight(1f)) {
+                LumioRootScreen(
+                    tab = LumioTab.SETTINGS,
+                    mode = NetworkMode.MAINNET,
+                    onMode = {},
+                    panelWallets = listOf(PanelWallet(id = "air-1", name = "Air 1", detail = "", tone = WalletEmblemTone.BLUE)),
+                    activeWalletId = "air-1",
+                    onWallet = {},
+                    testNetworks = 0,
+                    networkSentence = "",
+                    offline = null,
+                    onTab = {},
+                    onScan = {},
+                    onTestNetworks = {},
+                    onPair = {},
+                    onLock = {},
+                    search = { _ -> },
+                ) {
+                    settingsList()
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    @Composable
+    private fun settingsList() {
         LumioSettingsScreen(
             rows = settingsRows(
                 facts = SettingsFacts(
@@ -143,12 +195,12 @@ class LumioScreenshotTest {
                     providersTotal = 11,
                     wallets = 1,
                     addresses = 2,
-                    finish = FinishSetup(),
+                    finish = settingsFinish,
                 ),
                 gesture = EntryGesture.DOUBLE_TAP_HOLD,
                 version = "0.1.0",
             ),
-            finish = FinishSetup(),
+            finish = settingsFinish,
             onFinish = {},
             onOpen = {},
             onReset = {},
@@ -156,7 +208,7 @@ class LumioScreenshotTest {
     }
 
     @Test
-    fun settingsDisplay() = compose.lumioSnapshot("settings_display") {
+    fun settingsDisplay() = compose.lumioSnapshot("settings_display", frame = frameSize) {
         DisplaySettingsPage(
             settings = DisplaySettings(),
             notice = null,
@@ -183,7 +235,7 @@ class LumioScreenshotTest {
 
     /** The Currency and Theme sheets open over the Display page, with its scrim, as the mock draws them. */
     @Test
-    fun settingsDisplayCurrencySheet() = compose.lumioSnapshot("settings_display_currency_sheet", beforeCapture = { openSheet("Currency") }) {
+    fun settingsDisplayCurrencySheet() = compose.lumioSnapshot("settings_display_currency_sheet", frame = frameSize, beforeCapture = { openSheet("Currency") }) {
         DisplaySettingsPage(
             settings = DisplaySettings(), notice = null, onShowTotal = {}, onShowAssets = {}, onCurrency = {}, onTheme = {}, onSmallBalance = {},
             offline = null, onLock = {}, onBack = {},
@@ -205,7 +257,7 @@ class LumioScreenshotTest {
     }
 
     @Test
-    fun settingsTransactions() = compose.lumioSnapshot("settings_transactions") {
+    fun settingsTransactions() = compose.lumioSnapshot("settings_transactions", frame = frameSize) {
         TransactionsSettingsPage(
             settings = TransactionSettings(),
             notice = null,
@@ -229,14 +281,17 @@ class LumioScreenshotTest {
     }
 
     @Test
-    fun settingsNetworks() = compose.lumioSnapshot("settings_networks") {
+    fun settingsNetworks() = compose.lumioSnapshot("settings_networks", frame = frameSize) {
         NetworksSettingsPage(
             offline = null, onLock = {}, onBack = {},
         ) {
             EvmSettingsSection(
-                settings = EvmSettings(),
+                settings = EvmSettings(
+                    enabled = setOf(1L, 8453L, 42161L, 10143L),
+                    rpc = mapOf(8453L to ChainRpcs(custom = listOf("https://base.example.org"), active = "https://base.example.org")),
+                ),
                 chains = chains,
-                logos = emptyMap(),
+                logos = chainLogos,
                 busy = false,
                 notice = null,
                 onAddressCount = {},
@@ -476,6 +531,11 @@ class LumioScreenshotTest {
     private val homeTokenEntries: Map<String, TokenEntry> = homeRegistry.tokens().associateBy {
         TokenAsset.idOf(NetworkId(Networks.evm(it.chainId), testnet = false), it.contract)
     }
+
+    /** The registry's network entries of the sample chains, so the Networks page draws the logos the app ships. */
+    private val chainLogos: Map<Long, NetworkEntry> = listOf(ethereum, base, arbitrum, optimism, monad).mapNotNull { chain ->
+        homeRegistry.network(chain.chainId)?.let { chain.chainId to it }
+    }.toMap()
 
     /** The Bitcoin accounts of [network]: the four script types of the seed. */
     private fun bitcoinAccounts(network: BtcNetwork): List<BtcWatchOnlyAccount> = BtcWatchOnly.accounts(PairFixtures.seed, network)
