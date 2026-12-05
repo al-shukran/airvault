@@ -19,7 +19,7 @@
 - P2.2 For Solana and Algorand requests the island decides the account and the address from the stored keys and the named key. [PROVED: key_request_is_the_request_rule_of_its_facts]
 - P2.3 For EVM and Bitcoin requests the island decides from the account number, count, derived and named address, and paths (Bitcoin: up to 2 stored accounts and 3 claims). [PROVED: address_request_is_the_request_rule_of_its_facts, path_request_is_the_request_rule_of_its_facts]
 - P2.4 Every `Prepared.Ready`, `AppPrepared.Ready` and `BitcoinReviewed` takes a `RequestAcceptance`, whose constructor is private. [ARGUED] [accepted 2026-12-05]
-- P2.5 Kotlin computes the path's account number, the address bytes and the Algorand named key. [TESTED: KeyRequestFactsDifferentialTest, EvmRequestFactsDifferentialTest, theAccountPathIsExactlyPurposeCoinAndHardenedAccount, accountIndexOfReadsOnlyTheAlgorandPath] [accepted 2026-12-05]
+- P2.5 Kotlin computes the path's account number, the address bytes and the Algorand named key. [TESTED: EvmKeyTest, KeyRequestFactsDifferentialTest, EvmRequestFactsDifferentialTest, theAccountPathIsExactlyPurposeCoinAndHardenedAccount, accountIndexOfReadsOnlyTheAlgorandPath] [accepted 2026-12-05]
 - P2.6 The `acceptKeyRequest`, `acceptAddressRequest` and `acceptPathRequest` exports pass their arrays unchanged. [PROVED: accept_key_request_export_passes_its_arguments_unchanged, accept_key_request_export_refuses_a_null_or_unreadable_array, accept_address_request_export_passes_its_arguments_unchanged, accept_address_request_export_refuses_an_unreadable_array, accept_path_request_export_passes_its_arguments_unchanged, accept_path_request_export_refuses_a_null_or_unreadable_array]
 - P2.7 The response rule accepts exactly when every fact holds (island code Lumio calls). [PROVED: response_is_accepted_iff_every_fact_holds, response_sets_only_defined_bits]
 - P2.8 A `RequestAcceptance` is made only when the island answers 0; `decideForKeys` and `decideForAddress` take the wallet match as a Kotlin Boolean (P4.1). [TESTED: KeyRequestFactsDifferentialTest, EvmRequestFactsDifferentialTest, BitcoinRequestFactsDifferentialTest] [OPEN]
@@ -40,7 +40,9 @@ Notes explain. They are not claims, and nothing below is evidence.
 - P2.4 is read from the types: `Prepared.Ready`, `AppPrepared.Ready` and `BitcoinReviewed` take a non-null `RequestAcceptance`. The three
   differential tests of P2.8 call the `decideFor*` factories and compare reason bits; none builds a Ready or touches the constructor.
 - P2.5: `KeyRequestFactsDifferentialTest` computes the account number once for both of its sides, so the Solana and Algorand account
-  numbers are tested by `SolanaRequestCheckTest` and `AlgorandRequestCheckTest`. The wallet match of P2.8 is P4.1's test.
+  numbers are tested by `SolanaRequestCheckTest` and `AlgorandRequestCheckTest`. `EvmRequestFactsDifferentialTest` reads the EVM number
+  through `EvmAccountPath` on both of its sides too, so the EVM number is tested by `EvmKeyTest`, with fixed expected values. The wallet
+  match of P2.8 is P4.1's test.
 - P2.7: `accept_response` is island code that only Lumio calls; its proof is kept as it is.
 - The five Lensly call sites, each reached only through a `RequestAcceptance` factory: `SignPipeline.prepare`, single key and mnemonic (`decideForAddress`); `WalletStore.bitcoinReview` (`decideForPaths`); `VaultSignPorts.algorandPrepare` and `VaultSignPorts.solanaPrepare` (`decideForKeys`).
 - P4.1: `VaultSignPortsTest` generates an Ethereum, Solana, Algorand and Bitcoin request without its pairing for 200 seeds each, with a positive control.
