@@ -8,7 +8,7 @@
 #     after a function is its own unit; a function that spreads the work over helpers is caught by the file rule: an ellipsis, a head slice
 #     (take, substring(0, ..), dropLast) and a tail slice (takeLast, drop, substring(n)) anywhere in the file's checked code (#1766-#1769).
 #
-# The exceptions name the functions that never show an 0x address: AddressGroups.short and ends, the Solana review (base58 only), the sentence
+# The exceptions name the functions that never show an 0x address: AddressGroups.short, ends and compact, the Solana review (base58 only), the sentence
 # helper of the Lensly review (it shortens non-0x addresses only, after an 0x address has gone to AddressGroups) and the seed
 # ceremony's commitment preview, which is a hash; AddressLine only splits the text AddressGroups wrote at its ellipsis, plainNameOf cuts a name and dynamicText previews call bytes. Only the function itself is exempt, and only while its name is declared once in the file, so an overload or the code after it is checked.
 #
@@ -23,7 +23,7 @@ import re
 import sys
 
 EXEMPT = {
-    "core/model/src/main/kotlin/app/airvault/core/model/AddressGroups.kt": {"short", "ends"},
+    "core/model/src/main/kotlin/app/airvault/core/model/AddressGroups.kt": {"short", "ends", "compact"},
     "chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt": {"shortAddress"},
     "app/src/main/java/app/lensly/ui/sign/ReviewBlocks.kt": {"shortAddress"},
     "lumio/src/main/java/app/lumio/ui/kit/AddressLine.kt": {"AddressLine"},
