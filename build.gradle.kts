@@ -74,7 +74,7 @@ gradle.projectsEvaluated {
 // (its Reset wipes without a password), neither gate may expose :vault through an api bucket, and :shared, :core:*, :chains:*, :abi and
 // :tools:* may not depend on :vault-gate. Test source sets are not checked: test setup builds real vaults.
 // Every configuration counts, resolvable ones too, so a bucket that implementation extends cannot hide an edge (#2646). A non-test
-// configuration may not ask for a variant of a module, such as testFixtures(project(":shared")): test fixtures are test code and may
+// configuration may not ask for a variant of a module, by capability (testFixtures(project(":shared"))) or by configuration name: test fixtures are test code and may
 // carry :vault, as those of :shared do. A module's edge to its own main code adds nothing; the unit-test and androidTest classpaths AGP
 // derives (debugUnitTestCompileClasspath, ...) also list the module's own test fixtures, and they are test classpaths.
 gradle.projectsEvaluated {
@@ -86,7 +86,7 @@ gradle.projectsEvaluated {
             .filter { !(it.name.startsWith("test") || it.name.startsWith("androidTest")) }
             .forEach { configuration ->
                 configuration.dependencies.withType<ProjectDependency>().forEach { dependency ->
-                    val variant = dependency.requestedCapabilities.isNotEmpty()
+                    val variant = dependency.requestedCapabilities.isNotEmpty() || dependency.targetConfiguration != null
                     if (dependency.path == module.path && (!variant || isAgpTestClasspath(configuration.name))) return@forEach
                     check(!variant) {
                         "${module.path} ${configuration.name} asks for a variant of ${dependency.path} (such as its test fixtures): test fixtures may carry :vault, so only test configurations may use them (FS-655)"
