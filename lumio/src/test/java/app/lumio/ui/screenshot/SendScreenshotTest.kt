@@ -427,10 +427,10 @@ class SendScreenshotTest {
     fun ethereumSendFailed() = compose.lumioSnapshot("ethereum_send_failed", frame = SEND_FRAME) {
         OnTestnet { SendOutcomePage(
             heading = "Nothing Left Your Account",
-            body = "The transaction could not be sent. Check the balance, then try again.",
+            body = "Your 0.25 MON is still in PulsarNova. The network did not take this send.",
             notes = listOf(
                 "What Happened" to "The transaction could not be sent. Check the balance, then try again.",
-                "What You Can Do" to "Try again sends the same signed transaction. Nothing was sent.",
+                "What You Can Do" to "Try Again sends the same signed transaction. Lensly does not need to sign it again.",
             ),
             detail = "replacement transaction underpriced",
             primary = "Try Again",
@@ -453,9 +453,9 @@ class SendScreenshotTest {
     fun ethereumSendSignatureMismatch() = compose.lumioSnapshot("ethereum_send_signature_mismatch", frame = SEND_FRAME) {
         OnTestnet { SendOutcomePage(
             heading = "This Signature Is for a Different Send",
-            body = "Lensly's reply doesn't match this send. Nothing was sent, and your 0.25 MON is still in PulsarNova.",
+            body = "Nothing was sent, and your 0.25 MON is still in PulsarNova.",
             notes = listOf(
-                "What Happened" to "Lensly's reply doesn't match this send. Lumio never broadcasts a signature that doesn't match.",
+                "What Happened" to "Lensly's reply doesn't match this send. Lumio never sends a signature that doesn't match.",
                 "What You Can Do" to "On Lensly, check that it shows 0.25 MON to FelixStone, then scan its reply again.",
             ),
             detail = null,
