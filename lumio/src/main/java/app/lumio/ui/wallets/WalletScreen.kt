@@ -282,7 +282,7 @@ private fun AccountLine(account: WalletAccount, tokens: Int) {
 
 /** The same line for a screen reader: the whole address spoken group by group, then the summary. */
 internal fun accountSpoken(account: WalletAccount, tokens: Int): String =
-    listOfNotNull(spokenFullAddress(account.address), accountSummary(account, tokens)).joinToString(", ")
+    listOfNotNull(spokenFullAddress(account.address, lead = null).text, accountSummary(account, tokens)).joinToString(", ")
 
 /**
  * One account of a wallet: its monogram, its title, its short address and summary on one line, and its value at the right. The value is its dollars

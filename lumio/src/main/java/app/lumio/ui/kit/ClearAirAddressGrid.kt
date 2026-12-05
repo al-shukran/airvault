@@ -13,14 +13,15 @@ import app.lensly.ui.theme.LocalClearAirPalette
 
 /**
  * An address in groups of four, as [groupAddress] writes it: the `0x` stays with the first group, and every second group is dimmed, so the address
- * reads aloud in pairs. Text wraps only at the spaces, so a group is never split.
+ * reads aloud in pairs. Text wraps only at the spaces, so a group is never split. [groupsPerLine] breaks the address after that many groups, for a frame
+ * that sets a line of groups, such as the Receive code's five.
  */
 @Composable
-fun ClearAirAddressGrid(address: String, modifier: Modifier = Modifier) {
+fun ClearAirAddressGrid(address: String, modifier: Modifier = Modifier, groupsPerLine: Int? = null) {
     val palette = LocalClearAirPalette.current
     val grouped = buildAnnotatedString {
         groupAddress(address).split(' ').forEachIndexed { index, group ->
-            if (index > 0) append(' ')
+            if (index > 0) append(if (groupsPerLine != null && index % groupsPerLine == 0) '\n' else ' ')
             withStyle(SpanStyle(color = if (index % 2 == 1) palette.ink2 else palette.ink)) { append(group) }
         }
     }

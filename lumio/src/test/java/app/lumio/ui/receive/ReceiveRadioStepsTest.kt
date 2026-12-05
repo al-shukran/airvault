@@ -1,25 +1,24 @@
 package app.lumio.ui.receive
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import app.lensly.ui.theme.ClearAirTheme
+import app.lensly.ui.theme.ClearAirType
 import app.lumio.receive.ReceiveAccount
 import app.lumio.receive.ReceiveAnswers
 import app.lumio.receive.ReceiveCoin
 import app.lumio.receive.ReceiveNetwork
 import app.lumio.ui.home.AssetIconSpec
-import app.lumio.ui.kit.ADDRESS_LINE_TAG
-import app.lumio.ui.kit.spokenAddress
-import androidx.compose.ui.unit.dp
+import app.airvault.core.model.AddressGroups
+import org.web3j.crypto.Keys
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,8 +35,9 @@ class ReceiveRadioStepsTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private val pulsar = ReceiveAccount(name = "PulsarNova 5", label = "Trading", group = "DeFi", address = "0x1020304050607080901122b")
-    private val felix = ReceiveAccount(name = "FelixStone 0", label = "Savings", group = "Core", address = "0x1020304050607080901127a")
+    private val pulsar = ReceiveAccount(name = "PulsarNova", label = "Trading", group = "DeFi", address = "0x1020304050607080901122b", index = 5)
+    private val felix = ReceiveAccount(name = "FelixStone", label = "Savings", group = "Core", address = "0x1020304050607080901127a", index = 0)
+    private val checksummed = ReceiveAccount(name = "Vault", label = "Cold", group = null, address = "0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed")
     private val ethereum = ReceiveNetwork(name = "Ethereum", icon = AssetIconSpec.Letter("E"), accounts = listOf(pulsar))
     private val base = ReceiveNetwork(
         name = "Base L2 on Ethereum",
@@ -69,6 +69,20 @@ class ReceiveRadioStepsTest {
         }
     }
 
+    private fun showAccounts(network: ReceiveNetwork) {
+        compose.setContent {
+            ClearAirTheme {
+                ReceiveFlowSheet(
+                    visible = true,
+                    opening = 0,
+                    start = ReceiveAnswers(coin = usdc.copy(networks = listOf(network)), network = network),
+                    assets = emptyList(),
+                    onClose = {},
+                )
+            }
+        }
+    }
+
     @Test
     fun theNetworkStepNamesEachNetworkWithWhatItIs() {
         show()
@@ -87,40 +101,82 @@ class ReceiveRadioStepsTest {
         compose.onNodeWithText("Base").performClick()
 
         compose.onNodeWithText("Into Which Account?").assertIsDisplayed()
-        compose.onNodeWithText("PulsarNova 5").assertIsDisplayed()
-        compose.onNodeWithText("Trading · Group DeFi", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("PulsarNova").assertIsDisplayed()
+        compose.onNodeWithText("#5").assertIsDisplayed()
+        compose.onNodeWithText("Trading · Group DeFi · 0x1020…122b").assertIsDisplayed()
     }
 
     @Test
-    fun anAccountRowHoldsItsLabelAndGroupAndItsAddressOnALineOfItsOwn() {
+    fun anAccountRowHoldsItsLabelGroupAndShortAddressOnOneLine() {
         show()
 
         compose.onNodeWithText("Base").performClick()
 
-        compose.onNodeWithText("Trading · Group DeFi").assertIsDisplayed()
-        val spoken = compose.onAllNodesWithTag(ADDRESS_LINE_TAG, useUnmergedTree = true)[0].fetchSemanticsNode().config[SemanticsProperties.Text].first().text
-        assertEquals(spokenAddress(pulsar.address).text, spoken)
-        compose.onAllNodesWithText("0x", substring = true, useUnmergedTree = true).assertCountEquals(2)
+        val row = "Trading · Group DeFi · 0x1020…122b"
+        compose.onNodeWithText(row, useUnmergedTree = true).assertIsDisplayed()
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(row, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertEquals(1, layouts.single().lineCount)
     }
 
     @Test
-    fun anAccountWithNeitherLabelNorGroupHasItsAddressWhereTheDetailWouldBe() {
-        val plain = ReceiveAccount(name = "Account 3", label = null, group = null, address = "0x1020304050607080901127a1020304050607080")
-        val network = ReceiveNetwork(name = "Ethereum", icon = AssetIconSpec.Letter("E"), accounts = listOf(plain, felix))
-        compose.setContent {
-            ClearAirTheme {
-                ReceiveFlowSheet(
-                    visible = true,
-                    opening = 0,
-                    start = ReceiveAnswers(coin = usdc.copy(networks = listOf(network)), network = network),
-                    assets = emptyList(),
-                    onClose = {},
-                )
-            }
-        }
+    fun anAccountAddressIsSetInTheAddressFaceAndItsLabelInSans() {
+        show()
 
-        val title = compose.onNodeWithText("Account 3", useUnmergedTree = true).getBoundsInRoot()
-        val address = compose.onAllNodesWithTag(ADDRESS_LINE_TAG, useUnmergedTree = true)[0].getBoundsInRoot()
-        assertTrue(address.top >= title.bottom && address.top - title.bottom < 6.dp, "the address sits right under the title: title $title, address $address")
+        compose.onNodeWithText("Base").performClick()
+
+        val row = "Trading · Group DeFi · 0x1020…122b"
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(row, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val input = layouts.single().layoutInput
+        val run = "0x1020…122b"
+        val start = input.text.text.indexOf(run)
+        val span = input.text.spanStyles.first { it.start == start && it.end == start + run.length }
+        assertEquals(ClearAirType.address.fontFamily, span.item.fontFamily)
+        assertEquals(ClearAirType.body.fontFamily, input.style.fontFamily)
+    }
+
+    @Test
+    fun anAccountRowSpeaksTheWholeAddressNotItsShortForm() {
+        show()
+
+        compose.onNodeWithText("Base").performClick()
+
+        val row = "Trading · Group DeFi · 0x1020…122b"
+        val spoken = compose.onNodeWithText(row, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].first().text
+        assertEquals("Trading · Group DeFi · address 0x1020, 3040, 5060, 7080, 9011, 22b", spoken)
+    }
+
+    @Test
+    fun anAccountRowShowsTheChecksumAddressAndSpeaksAllItsGroups() {
+        showAccounts(ReceiveNetwork(name = "Ethereum", icon = AssetIconSpec.Letter("E"), accounts = listOf(checksummed, felix)))
+
+        val row = "Cold · 0x5aAe…eAed"
+        compose.onNodeWithText(row, useUnmergedTree = true).assertIsDisplayed()
+        val spoken = compose.onNodeWithText(row, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].first().text
+        val groups = AddressGroups.group(Keys.toChecksumAddress(checksummed.address)).split(" ").joinToString(", ")
+        assertEquals("Cold · address $groups", spoken)
+    }
+
+    @Test
+    fun anAccountMonogramIsTheLabelFaceBoldAtTwelveAndAHalfPoints() {
+        show()
+
+        compose.onNodeWithText("Base").performClick()
+
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("PN", useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val style = layouts.single().layoutInput.style
+        assertEquals(ClearAirType.label.fontFamily, style.fontFamily)
+        assertEquals(12.5.sp, style.fontSize)
+        assertEquals(FontWeight.Bold, style.fontWeight)
+    }
+
+    @Test
+    fun anAccountWithNeitherLabelNorGroupSaysNoLabelAndItsShortAddress() {
+        val plain = ReceiveAccount(name = "Account 3", label = null, group = null, address = "0x1020304050607080901127a1020304050607080")
+        showAccounts(ReceiveNetwork(name = "Ethereum", icon = AssetIconSpec.Letter("E"), accounts = listOf(plain, felix)))
+
+        compose.onNodeWithText("No label · 0x1020…7080").assertIsDisplayed()
     }
 }
