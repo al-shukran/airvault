@@ -58,6 +58,7 @@ import app.lumio.ui.wallets.WalletLoadingScreen
 import app.lumio.ui.wallets.WalletRow
 import app.lumio.ui.wallets.WalletScreen
 import app.lumio.ui.wallets.WalletsScreen
+import app.lumio.ui.wallets.accountIndex
 import app.lumio.ui.wallets.accountTitle
 import app.lumio.ui.wallets.summaryLine
 import app.lumio.wallets.AccountReads
@@ -198,6 +199,7 @@ internal fun WalletRoute(
                 mode = selection.mode,
                 accounts = view.accountsOf(walletId),
                 tokenCounts = board.tokenCounts,
+                topTokens = board.topTokens,
                 tokenUsd = board.tokenUsd,
                 totalUsd = total.usd,
                 changePct = total.changePct,
@@ -265,6 +267,7 @@ internal fun AccountRoute(
     LaunchedEffect(account != null) { if (account != null && DebugDemoData.flag("receive")) openReceive() }
     LumioPageScreen(
         title = account?.let(::accountTitle).orEmpty(),
+        index = account?.let(::accountIndex),
         backLabel = navController.backLabel(),
         offline = if (online) null else offlineBand(board.updatedAtMs),
         onBack = { navController.popBackStack() },

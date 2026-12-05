@@ -29,8 +29,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.lensly.app.familyLabel
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -41,8 +43,13 @@ import app.lumio.ui.home.agoText
 import app.lumio.ui.kit.ClearAirTextAction
 import app.airvault.core.model.AddressGroups
 import app.lumio.data.net.Networks
+import app.lumio.home.HomeFormat
+import app.lumio.home.NativeAsset
+import app.lumio.tokens.TokenHolding
 import app.lumio.wallets.WalletAccount
 import app.lumio.wallets.WalletAccounts
+import java.math.BigDecimal
+import java.math.RoundingMode
 import kotlinx.coroutines.delay
 
 /** The indent of a row's divider in a list: past the gutter, the 36 dp leading mark and the gap after it, so the line starts at the row's text. */
@@ -121,11 +128,53 @@ internal fun monogramOf(account: WalletAccount): String {
 }
 
 /**
- * The line under an account's title: its script for Bitcoin or its count of assets for the rest, or null. The count needs a read of the native coin, so
- * an account no read has reached has no line, and its address, which is a line of its own, takes its place.
+ * The line under an account's title: its script for Bitcoin, the name of its chain when it holds no token, or its count of assets, or null. The token
+ * count needs a read of the native coin, so an account no read has reached has no line, and its address, which is a line of its own, takes its place.
  */
 internal fun accountSummary(account: WalletAccount, tokens: Int): String? =
-    account.script ?: account.balance?.let { plural(1 + tokens, "asset") }
+    account.script ?: account.balance?.let { if (tokens == 0) account.networkName else plural(1 + tokens, "asset") }
+
+/**
+ * The coins of a native balance as the wallet screens write them: Bitcoin in four decimals, cut down, as the approved frames set it ("0.2000 BTC");
+ * other coins as [HomeFormat.coins]. The shared formatter is not changed.
+ */
+internal fun nativeCoins(balance: NativeAsset): String =
+    if (balance.network.isBtc) balance.balance.setScale(4, RoundingMode.DOWN).toPlainString() else HomeFormat.coins(balance.balance)
+
+/** Ten thousand, where a token's amount turns to thousands. */
+private val TEN_THOUSAND = BigDecimal(10_000)
+
+/** Ten million, where a token's amount turns to millions. */
+private val TEN_MILLION = BigDecimal(10_000_000)
+
+/**
+ * A token's amount on a coin line: under 10,000 as [HomeFormat.coins]; from 10,000 in thousands with one decimal and "K", such as "20.1K" and "10K";
+ * from 10,000,000 in millions with "M". Each is cut down, never rounded up.
+ */
+internal fun tokenCoins(amount: BigDecimal): String = when {
+    amount < TEN_THOUSAND -> HomeFormat.coins(amount)
+    amount < TEN_MILLION -> oneDecimalCutDown(amount.movePointLeft(3)) + "K"
+    else -> oneDecimalCutDown(amount.movePointLeft(6)) + "M"
+}
+
+/** [value] cut down to one decimal, with a ".0" dropped. */
+private fun oneDecimalCutDown(value: BigDecimal): String = value.setScale(1, RoundingMode.DOWN).stripTrailingZeros().toPlainString()
+
+/** A token as the coin line names it: its amount and its symbol, such as "20.1K USDC". */
+internal fun topTokenText(holding: TokenHolding): String =
+    "${tokenCoins(BigDecimal(holding.amount).movePointLeft(holding.token.decimals))} ${holding.token.symbol}"
+
+/** The coin line of an account's value: its native coin, then its [top] token after " · " when it has one, such as "11 ETH · 20.1K USDC". */
+internal fun coinsLine(balance: NativeAsset, top: String?): String = listOfNotNull("${nativeCoins(balance)} ${balance.symbol}", top).joinToString(" · ")
+
+/** The coin line of an account's value as the approved account frames set it: JetBrains Mono 12 on a 17 dp line. */
+internal val ROW_COINS: TextStyle = TextStyle(
+    fontFamily = ClearAirType.address.fontFamily,
+    fontWeight = FontWeight.Normal,
+    fontSize = 12.sp,
+    lineHeight = 17.sp,
+    letterSpacing = (-0.24).sp,
+)
 
 /** The sum of the dollar values [usdOf] gives the [accounts], or null when none of them has a price. */
 internal fun groupUsd(accounts: List<WalletAccount>, usdOf: (WalletAccount) -> Double?): Double? =

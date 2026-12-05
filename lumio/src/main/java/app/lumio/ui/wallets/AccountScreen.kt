@@ -30,7 +30,6 @@ import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.data.Clock
 import app.lumio.data.WallClock
 import app.lumio.data.net.Networks
-import app.lumio.home.HomeFormat
 import app.lumio.transactions.TxFeedItem
 import app.lumio.ui.home.AssetDisc
 import app.lumio.ui.kit.AddressLine
@@ -98,7 +97,7 @@ internal fun AccountScreen(
     online: Boolean = true,
 ) {
     val balance = account.balance
-    val heroText = balance?.let { "${HomeFormat.coins(it.balance)} ${it.symbol}" }
+    val heroText = balance?.let { "${nativeCoins(it)} ${it.symbol}" }
     val usd = assets.firstOrNull { it.isNative }?.usd
     var tab by rememberSaveable { mutableStateOf(AccountTab.ASSETS) }
     var showSmall by rememberSaveable { mutableStateOf(false) }

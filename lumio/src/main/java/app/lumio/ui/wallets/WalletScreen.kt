@@ -34,7 +34,6 @@ import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.data.Clock
 import app.lumio.data.WallClock
-import app.lumio.home.HomeFormat
 import app.lumio.network.NetworkMode
 import app.lumio.ui.kit.ClearAirAmount
 import app.lumio.ui.kit.ClearAirChangeLine
@@ -67,7 +66,7 @@ private val DETAIL_EMBLEM = 24.dp
  * its total. An account opens its own page. A family's
  * accounts that hold nothing, or are worth under [FOLD_BELOW_USD], fold into one "More Accounts" row that opens them in place. Pulling down reads the
  * balances again. The page's top bar is the shell's, so this has none. [tokenCounts] holds the tokens each Ethereum account holds, and [usdOf] gives an
- * account's value in dollars. [tokenUsd] gives the dollars of the tokens an account holds, which count toward its fold. [notice] names a read that failed as a
+ * account's value in dollars. [tokenUsd] gives the dollars of the tokens an account holds, which count toward its fold. [topTokens] names the token on each account's coin line. [notice] names a read that failed as a
  * whole. [reads] says which chains are checked and which did not answer: an island that has a value missing, last known or incomplete because of a chain
  * that did not answer says so under its eyebrow, with a Retry that calls [onRetry] with the chain's family. That Retry is hidden while [refreshing].
  */
@@ -86,6 +85,7 @@ fun WalletScreen(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
     tokenUsd: Map<WalletAccount, Double> = emptyMap(),
+    topTokens: Map<WalletAccount, String> = emptyMap(),
     changePct: Double? = null,
     changeUsd: Double? = null,
     refreshing: Boolean = false,
@@ -136,6 +136,7 @@ fun WalletScreen(
                         tokenCounts = tokenCounts,
                         usdOf = usdOf,
                         tokenUsd = tokenUsd,
+                        topTokens = topTokens,
                         showTotal = showTotal,
                         showBalances = showBalances,
                         reads = reads,
@@ -206,6 +207,7 @@ private fun ChainIsland(
     tokenCounts: Map<WalletAccount, Int>,
     usdOf: (WalletAccount) -> Double?,
     tokenUsd: Map<WalletAccount, Double>,
+    topTokens: Map<WalletAccount, String>,
     showTotal: Boolean,
     showBalances: Boolean,
     reads: WalletReads,
@@ -239,6 +241,7 @@ private fun ChainIsland(
             AccountItem(
                 account = account,
                 tokens = tokenCounts[account] ?: 0,
+                topToken = topTokens[account],
                 usd = usdOf(account),
                 showTotal = showTotal,
                 showBalances = showBalances,
@@ -292,6 +295,7 @@ internal fun accountSpoken(account: WalletAccount, tokens: Int): String =
 private fun AccountItem(
     account: WalletAccount,
     tokens: Int,
+    topToken: String?,
     usd: Double?,
     showTotal: Boolean,
     showBalances: Boolean,
@@ -305,7 +309,7 @@ private fun AccountItem(
         index = accountIndex(account),
         descriptionLine = { AccountLine(account = account, tokens = tokens) },
         leading = { ClearAirMonogram(text = monogramOf(account)) },
-        trailing = { AccountValue(account = account, usd = usd, showTotal = showTotal, showBalances = showBalances, slot = slot, clock = clock) },
+        trailing = { AccountValue(account = account, topToken = topToken, usd = usd, showTotal = showTotal, showBalances = showBalances, slot = slot, clock = clock) },
         onClick = onClick,
         divider = divider,
         chevron = false,
@@ -318,7 +322,7 @@ private fun AccountItem(
  * last known balance says how old it is.
  */
 @Composable
-private fun AccountValue(account: WalletAccount, usd: Double?, showTotal: Boolean, showBalances: Boolean, slot: BalanceSlot, clock: Clock) {
+private fun AccountValue(account: WalletAccount, topToken: String?, usd: Double?, showTotal: Boolean, showBalances: Boolean, slot: BalanceSlot, clock: Clock) {
     val balance = account.balance
     Column(horizontalAlignment = Alignment.End) {
         if (balance == null) {
@@ -329,12 +333,12 @@ private fun AccountValue(account: WalletAccount, usd: Double?, showTotal: Boolea
             }
             return@Column
         }
-        val coins = "${HomeFormat.coins(balance.balance)} ${balance.symbol}"
+        val coins = coinsLine(balance, topToken)
         if (usd == null) {
             ClearAirAmount(text = coins, hidden = !showBalances, style = ClearAirType.rowValue)
         } else {
             ClearAirAmount(text = LocalFiat.current.amount(usd), hidden = !showTotal, style = ClearAirType.rowValue)
-            ClearAirAmount(text = coins, hidden = !showBalances, style = ClearAirType.label, color = LocalClearAirPalette.current.ink2)
+            ClearAirAmount(text = coins, hidden = !showBalances, style = ROW_COINS, color = LocalClearAirPalette.current.ink2)
         }
         if (slot is BalanceSlot.Value && slot.incomplete) {
             Text(text = "Incomplete", style = ClearAirType.label, color = LocalClearAirPalette.current.ink2)
