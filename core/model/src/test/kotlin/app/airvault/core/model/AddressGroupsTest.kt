@@ -19,6 +19,12 @@ class AddressGroupsTest {
     }
 
     @Test
+    fun theFramesShortFormIsTheFirstSixAndLastFourCharactersAroundAnEllipsis() {
+        assertEquals("0x1020…1234", AddressGroups.compact("0x1020" + "0".repeat(32) + "1234"))
+        assertEquals("bc1qw5…f3t4", AddressGroups.compact("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"))
+    }
+
+    @Test
     fun aRowWritesAnEvmAddressAsItsEndsAndAnyOtherAddressAsItsFirstSixAndLastFour() {
         assertEquals("0x1a2B 3c4D … 7e8F 9a0B", AddressGroups.short(evm))
         assertEquals("0xabc", AddressGroups.short("0xabc"))

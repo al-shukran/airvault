@@ -42,6 +42,7 @@ import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.evm.SendInput
 import app.lumio.receive.monogramOf
+import app.airvault.core.model.AddressGroups
 import app.lumio.ui.kit.ClearAirField
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
@@ -54,6 +55,8 @@ import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirStatusMark
 import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.ClearAirTone
+import app.lumio.ui.kit.canonicalAddress
+import app.lumio.ui.kit.spokenAddress
 import app.lumio.ui.shell.LumioPageScreen
 import kotlin.math.floor
 import kotlin.math.max
@@ -68,6 +71,14 @@ internal const val STEP_SEND = 4
 
 /** An address the recipient can be picked from: its [title], its [detail] line and the [address] it sends to. */
 class SendChoice(val title: String, val detail: String, val address: String, val index: String? = null)
+
+/** A row's second line in the frame's form: its [detail] and the address in short form, as "Air 1 · 0x1020…122D". */
+private fun rowDetail(detail: String, address: String): String =
+    listOf(detail, AddressGroups.compact(canonicalAddress(address))).filter { it.isNotBlank() }.joinToString(" · ")
+
+/** What a screen reader says of [rowDetail]: the [detail], then the whole address character by character. */
+private fun rowDetailSpoken(detail: String, address: String): String =
+    listOf(detail, spokenAddress(address, lead = null).text).filter { it.isNotBlank() }.joinToString(", ")
 
 /** One line of the Review page's facts, under the recipient: its [label], its [value], and whether the value is set in the mono figures. */
 class SummaryRow(val label: String, val value: String, val mono: Boolean = false)
@@ -216,8 +227,8 @@ fun SendRecipientPage(
                 ClearAirRow(
                     title = choice.title,
                     index = choice.index,
-                    description = choice.detail.ifBlank { null },
-                    address = choice.address,
+                    description = rowDetail(choice.detail, choice.address),
+                    descriptionSpoken = rowDetailSpoken(choice.detail, choice.address),
                     leading = { ClearAirMonogram(text = monogramOf(choice.title)) },
                     onClick = { onPick(choice) },
                     divider = index > 0,
@@ -231,8 +242,8 @@ fun SendRecipientPage(
                 ClearAirRow(
                     title = choice.title,
                     index = choice.index,
-                    description = choice.detail.ifBlank { null },
-                    address = choice.address,
+                    description = rowDetail(choice.detail, choice.address),
+                    descriptionSpoken = rowDetailSpoken(choice.detail, choice.address),
                     leading = { ClearAirMonogram(text = monogramOf(choice.title)) },
                     onClick = { onPick(choice) },
                     divider = index > 0,
@@ -297,8 +308,8 @@ fun SendAmountPage(
         ClearAirRow(
             title = toTitle,
             index = toIndex,
-            description = toDetail.ifBlank { null },
-            address = toAddress,
+            description = rowDetail(toDetail, toAddress),
+            descriptionSpoken = rowDetailSpoken(toDetail, toAddress),
             titleLift = 2.dp,
             indexLift = 2.5.dp,
             leading = { ClearAirMonogram(text = monogramOf(toTitle)) },
