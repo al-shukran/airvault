@@ -19,7 +19,7 @@
 - P2.2 A password opens a session only from an `OpenedSlot` that holds the token. [GUARDED: check-unlock-stretch.sh] [accepted 2026-12-05]
 - P2.3 An unlock try stretches no password before it erases for an unverified header, failure state or key file; a try whose key file cannot be read is not counted; each stretch sees its own try counted. [TESTED: VaultEraseOrderTest, VaultStretchTokenTest] [accepted 2026-12-05]
 - P2.4 No unlock path names a raw stretch outside `unlockSoftKey`. [GUARDED: check-unlock-stretch.sh] [accepted 2026-12-05]
-- P3.1 The root build fails when a non-resolvable, non-test bucket declares `:vault` outside the two gates or in a gate's api bucket, or `:vault-gate` in `:shared`, `core/*`, `chains/*`, `abi` or `tools/*`. [COMPILED: mayNotReachVaultGate]
+- P3.1 At check time the build fails if a non-test bucket declares `:vault` outside `:vault` and the gates or in a gate's api bucket, or `:vault-gate` in `:shared`, `core/*`, `chains/*`, `abi` or `tools/*`. [COMPILED: mayNotReachVaultGate]
 - P3.1b `testFixtures(...)` is declared only in a configuration whose name starts with `test`, `androidTest` or `testFixtures`; the `:shared` test fixtures carry `:vault`. [GUARDED: check-chains-dependencies.sh] [accepted 2026-12-05]
 - P3.2 The direct wipe (`WipeVaultPorts.erase`, `ShredPorts.erase`) takes a `PasswordAccepted` token that only an accepted password check makes. [TESTED: WipeGestureTest] [accepted 2026-12-05]
 - P3.3 The callers of the vault entry points are a fixed list, none in a QR, UR or network package. [GUARDED: check-vault-entry-callers.sh] [accepted 2026-12-05]
@@ -50,12 +50,15 @@ Notes explain. They are not claims, and nothing below is evidence.
 - P1.2 and P2.3 say what `VaultEraseOrderTest` and `VaultStretchTokenTest` see. `checkFailureStateLocked` reads the header, runs the
   delay check, reads the key file, saves the count and only then makes the `FailureChecked` token. No test tells whether the delay check
   comes before the key file is read, so no line claims that part of the order. The count that a wrong try adds is P4.1.
-- P3.1 is the `gradle.projectsEvaluated` check of the root `build.gradle.kts` (the FS-655 block), stated as what it checks: the project
-  dependencies declared in each bucket that cannot be resolved and whose name does not start with `test` or `androidTest`. The two gates
-  are `:vault-gate` and `:lumio-gate`. The check does not follow edges. `:shared` declares `testFixturesApi(project(":vault"))`, so a
-  main bucket that took `testFixtures(project(":shared"))` would compile against `:vault`; only the text check of P3.1b refuses that line.
-  A bucket that can be resolved and that a main bucket extends is read by neither check. So no line claims that main code cannot name
-  `Vault`, `wipeVault` or `VaultKeystore` after a build edit; with the dependencies declared today it cannot (it does not compile).
+- P3.1 is the `gradle.projectsEvaluated` check of the root `build.gradle.kts` (the FS-655 block), stated as what it reads. Check time is
+  the moment that callback runs: after every project is evaluated, and before any callback that a module's own build file registers
+  for the same event. A non-test bucket is one whose name does not start with `test` or `androidTest`. The check reads the project
+  dependencies each such bucket declares itself at check time. It does not read what a bucket takes from a bucket it extends, it does
+  not follow edges, and it skips a module's plain edge to itself. The two gates are `:vault-gate` and `:lumio-gate`. A dependency added
+  after check time is not read: in a judge run (2026-12-05) a `gradle.projectsEvaluated` callback in `app/build.gradle.kts` added
+  `:vault` to `implementation`, the build passed, and `:app` main code compiled against `Vault` and `wipeVault`. So no line claims
+  that main code cannot name `Vault`, `wipeVault` or `VaultKeystore` after a build edit; with the dependencies declared today it cannot
+  (it does not compile).
 - Scope P2 is the owner's text of 2026-12-05, narrowed: a judge run showed that a password stretched by `deriveSoftKey`, which takes no token,
   can feed `openSessionLocked` through `OpenGate.KeyOnly` and compiles; only `check-unlock-stretch.sh` refuses it. The owner accepted the
   narrowed text on 2026-12-05 (question tool). P2.1 is also run by `VaultEraseTest` and `VaultRollbackTest`.
