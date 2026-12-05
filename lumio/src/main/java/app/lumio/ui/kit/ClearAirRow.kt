@@ -20,9 +20,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -59,6 +61,9 @@ private val LINE_BOX_DESCRIPTION_NUDGE = 1.dp
 private const val SUFFIX = "suffix"
 private const val WORD_JOINER = '\u2060'
 
+/** The tag of a row's chevron, for the layout tests. */
+internal const val ROW_CHEVRON_TAG = "clearair-row-chevron"
+
 /** The index after a title, such as the "#5" of an account, in the mono face. */
 private val INDEX = ClearAirType.address.copy(fontSize = 11.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium)
 
@@ -71,7 +76,7 @@ private val INDEX = ClearAirType.address.copy(fontSize = 11.5.sp, lineHeight = 1
  * first. A [lineBox] row sets its title and description in the line box of the mock's browser, centred as its flex row centres them, as the approved
  * Explore frame has them. An [address] is the row's last line, in the address style: under the header band, from the text's left edge to the gutter, when the
  * row has a description, and in the description's place when it has none. The row is full-bleed with the page gutter on each side, and it scales to 0.98 while pressed. A [destructive] row has its title in rose. A [titleLift] or [descriptionLift] moves that line up by that distance, for a mock that sets its ink higher in its line
- * than Compose does.
+ * than Compose does. A [chevronDrop] moves the chevron down by its distance. A [dividerDrop] moves the divider down, and a [dividerFromEdge] divider is one 1 dp rule drawn down from the row's edge, not a stroke centred on it, so it fills one pixel row at a whole-pixel edge.
  */
 @Composable
 fun ClearAirRow(
@@ -93,6 +98,9 @@ fun ClearAirRow(
     address: String? = null,
     titleLift: Dp = 0.dp,
     descriptionLift: Dp = 0.dp,
+    chevronDrop: Dp = 0.dp,
+    dividerDrop: Dp = 0.dp,
+    dividerFromEdge: Boolean = false,
 ) {
     val palette = LocalClearAirPalette.current
     val titleStyle = if (lineBox) ClearAirType.rowTitle.inLineBox() else ClearAirType.rowTitle
@@ -102,12 +110,21 @@ fun ClearAirRow(
     val minHeight = if (compact) COMPACT_HEIGHT else ROW_HEIGHT
     val divided = Modifier.drawBehind {
         if (divider) {
-            drawLine(
-                color = palette.hairline,
-                start = Offset(inset.toPx(), 0f),
-                end = Offset(size.width - ClearAirSpacing.gutter.toPx(), 0f),
-                strokeWidth = 1.dp.toPx(),
-            )
+            val y = dividerDrop.toPx()
+            if (dividerFromEdge) {
+                drawRect(
+                    color = palette.hairline,
+                    topLeft = Offset(inset.toPx(), y),
+                    size = Size(size.width - inset.toPx() - ClearAirSpacing.gutter.toPx(), 1.dp.toPx()),
+                )
+            } else {
+                drawLine(
+                    color = palette.hairline,
+                    start = Offset(inset.toPx(), y),
+                    end = Offset(size.width - ClearAirSpacing.gutter.toPx(), y),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            }
         }
     }
     val pressed = if (onClick != null) {
@@ -170,7 +187,7 @@ fun ClearAirRow(
                 glyph = ClearAirGlyph.CHEVRON,
                 color = palette.ink3,
                 size = 16.dp,
-                modifier = Modifier.graphicsLayer { scaleX = if (mirrored) -1f else 1f },
+                modifier = Modifier.offset(y = chevronDrop).testTag(ROW_CHEVRON_TAG).graphicsLayer { scaleX = if (mirrored) -1f else 1f },
             )
         }
     }
