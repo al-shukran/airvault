@@ -34,6 +34,7 @@ class ReceiveStartTest {
         assertEquals("MON", step.coin.symbol)
         assertEquals("Monad testnet", step.network.name)
         assertEquals(ADDRESS, step.account.address)
+        assertEquals(0, step.account.index)
     }
 
     private companion object {

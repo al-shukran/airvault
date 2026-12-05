@@ -2,8 +2,7 @@ package app.lumio.ui.receive
 
 import app.lensly.app.InternalAccount
 import app.lensly.app.addressKeyOf
-import app.lensly.app.autoAccountName
-import app.lensly.app.plainName
+import app.lensly.app.plainNameOrNull
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.pair.PairedWallet
@@ -110,9 +109,10 @@ private fun receiveAccountOf(account: WalletAccount, wallets: List<PairedWallet>
     val key = addressKeyOf(account.address)
     val named = own[key]
     return ReceiveAccount(
-        name = named?.plainName() ?: autoAccountName(wallet?.autoNameBase.orEmpty(), account.index),
+        name = plainNameOrNull(named?.displayName) ?: wallet?.autoNameBase.orEmpty(),
         label = named?.label,
         group = wallet?.evmAccounts?.firstOrNull { addressKeyOf(it.address) == key }?.group,
         address = account.address,
+        index = account.index,
     )
 }
