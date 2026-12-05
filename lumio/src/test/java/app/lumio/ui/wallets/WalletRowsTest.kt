@@ -83,12 +83,6 @@ class WalletRowsTest {
     }
 
     @Test
-    fun shortAddressKeepsFourCharactersEitherSideOfAnEllipsis() {
-        assertEquals("0x1020…122b", shortAddress("0x10203040000000000000000000008191122b"))
-        assertEquals("bc1q…7k2m", shortAddress("bc1qk3z8f0d6c2m9a7v4w5x1y2z3q4r5s6t7u8v7k2m"))
-    }
-
-    @Test
     fun accountTitleIsTheNameInLenslyOrItsPlaceInTheWallet() {
         assertEquals("PulsarNova", accountTitle(account(Networks.evm(10143L), name = "PulsarNova")))
         assertEquals("Account 2", accountTitle(account(Networks.evm(10143L), index = 1)))

@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.airvault.core.model.AddressGroups
 import app.lensly.app.familyLabel
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -271,7 +272,7 @@ private fun AccountItem(
     ClearAirRow(
         title = accountTitle(account),
         index = accountIndex(account),
-        description = listOfNotNull(shortAddress(account.address), accountSummary(account, tokens)).joinToString(" · "),
+        description = listOfNotNull(AddressGroups.short(account.address), accountSummary(account, tokens)).joinToString(" · "),
         leading = { ClearAirMonogram(text = monogramOf(account)) },
         trailing = { AccountValue(account = account, usd = usd, showTotal = showTotal, showBalances = showBalances, slot = slot, clock = clock) },
         onClick = onClick,

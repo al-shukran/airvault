@@ -39,6 +39,7 @@ import app.lensly.ui.theme.LocalReducedMotion
 import app.lumio.data.Clock
 import app.lumio.ui.home.agoText
 import app.lumio.ui.kit.ClearAirTextAction
+import app.airvault.core.model.AddressGroups
 import app.lumio.data.net.Networks
 import app.lumio.wallets.WalletAccount
 import app.lumio.wallets.WalletAccounts
@@ -125,13 +126,6 @@ internal fun monogramOf(account: WalletAccount): String {
  */
 internal fun accountSummary(account: WalletAccount, tokens: Int): String? =
     account.script ?: account.balance?.let { plural(1 + tokens, "asset") }
-
-/** An account's address on its row's line: its first and last four characters, with an ellipsis between, such as "0x1020…122b" or "bc1q…7k2m". */
-internal fun shortAddress(address: String): String {
-    val body = address.removePrefix("0x")
-    val prefix = if (address.startsWith("0x")) "0x" else ""
-    return prefix + body.take(4) + "…" + body.takeLast(4)
-}
 
 /** The sum of the dollar values [usdOf] gives the [accounts], or null when none of them has a price. */
 internal fun groupUsd(accounts: List<WalletAccount>, usdOf: (WalletAccount) -> Double?): Double? =
