@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -36,6 +37,7 @@ import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.receive.ReceiveCapsule
 import app.lumio.receive.ReceiveStep
+import app.lumio.receive.accountTitleOf
 import app.lumio.receive.receiveCapsuleOf
 import app.lumio.receive.receiveNote
 import app.lumio.receive.receiveShareText
@@ -59,7 +61,7 @@ private val QR_CORNER = 24.dp
 private val QR_PADDING = 16.dp
 
 /** The logo at the code's centre, and the white disc behind it that keeps the modules around it clear. */
-private val LOGO_SIZE = 44.dp
+private val LOGO_SIZE = 33.dp
 private val LOGO_DISC = 52.dp
 
 /** The code's pixels on the sheet, and its white quiet zone in modules: the card's padding gives the rest of it. */
@@ -82,12 +84,13 @@ internal fun ReceiveSheetStep(step: ReceiveStep.Receive, optedIn: Boolean?, onOp
     val network = step.network.label
     val copy = rememberCopyAction(value = address, label = "Address")
     ReceiveSheetFrame(
+        height = RECEIVE_CODE_SHEET_HEIGHT,
         bottom = {
             when (val capsule = receiveCapsuleOf(step.coin, optedIn)) {
                 is ReceiveCapsule.OptInFirst -> ClearAirPrimaryButton(text = "Opt In First", onClick = { onOptIn(capsule.assetId) })
                 ReceiveCapsule.CopyAddress -> ClearAirPrimaryButton(text = if (copy.copied) "Copied ✓" else "Copy Address", onClick = copy.copy, icon = ClearAirGlyph.COPY)
             }
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.fillMaxWidth().offset(y = (-5).dp), contentAlignment = Alignment.Center) {
                 ClearAirTextAction(
                     text = "Share",
                     icon = ClearAirGlyph.SHARE,
@@ -112,32 +115,34 @@ internal fun ReceiveSheetStep(step: ReceiveStep.Receive, optedIn: Boolean?, onOp
                 )
             }
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.xxl),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter).offset(y = (-7).dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 ClearAirEyebrow(text = network)
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = "Receive $symbol",
                     style = ClearAirType.titleL,
                     color = palette.ink,
                     textAlign = TextAlign.Center,
                 )
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Into ${step.account.name} · only you see this name",
+                    text = "Into ${accountTitleOf(step.account)} · only you see this name",
                     style = ClearAirType.label.copy(fontWeight = FontWeight.Normal),
                     color = palette.ink2,
                     textAlign = TextAlign.Center,
                 )
             }
         }
-        Spacer(Modifier.height(ClearAirSpacing.md))
+        Spacer(Modifier.height(10.dp))
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             ReceiveCodeCard(address = address, icon = step.coin.icon, description = "QR code of your $symbol address")
         }
-        Spacer(Modifier.height(ClearAirSpacing.md))
         ClearAirEyebrow(text = "Your $symbol Address", modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
-        ClearAirAddressGrid(address = address, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
-        Spacer(Modifier.height(ClearAirSpacing.md))
+        Spacer(Modifier.height(ClearAirSpacing.xxs))
+        ClearAirAddressGrid(address = address, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter), groupsPerLine = 5)
+        Spacer(Modifier.height(14.dp))
         ClearAirAlertNote(text = receiveNote(network), modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
     }
 }

@@ -7864,5 +7864,1468 @@
 "bottom": 653.0
 }
 ]
+},
+"receive_choose_account": {
+"ref": [
+31,
+28,
+34
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e12",
+"what": "box",
+"x": 162,
+"top": 306,
+"bottom": 310
+},
+{
+"id": "e13",
+"what": "icon",
+"x": 19,
+"top": 329,
+"bottom": 343
+},
+{
+"id": "e14",
+"what": "RECEIVE USDC ON BASE \u00b7 STEP 3 OF 3",
+"x": 54,
+"top": 332,
+"bottom": 340
+},
+{
+"id": "e15",
+"what": "Into Which Account?",
+"x": 20,
+"top": 363,
+"bottom": 377
+},
+{
+"id": "e16",
+"what": "PN",
+"x": 27.39,
+"top": 413,
+"bottom": 422
+},
+{
+"id": "e17",
+"what": "box",
+"x": 20,
+"top": 413,
+"bottom": 422
+},
+{
+"id": "e18",
+"what": "PulsarNova",
+"x": 68,
+"top": 403,
+"bottom": 415
+},
+{
+"id": "e19",
+"what": "#5",
+"x": 164.53,
+"top": 405,
+"bottom": 414
+},
+{
+"id": "e20",
+"what": "Trading \u00b7 Group DeFi \u00b7 0x1020\u2026122b",
+"x": 68,
+"top": 423,
+"bottom": 433
+},
+{
+"id": "e21",
+"what": "box",
+"x": 318,
+"top": 407,
+"bottom": 429
+},
+{
+"id": "e22",
+"what": "FS",
+"x": 28.39,
+"top": 475,
+"bottom": 485
+},
+{
+"id": "e23",
+"what": "box",
+"x": 20,
+"top": 475,
+"bottom": 484
+},
+{
+"id": "e24",
+"what": "FelixStone",
+"x": 68,
+"top": 465,
+"bottom": 477
+},
+{
+"id": "e25",
+"what": "#0",
+"x": 156.88,
+"top": 467,
+"bottom": 476
+},
+{
+"id": "e26",
+"what": "Savings \u00b7 Group Core \u00b7 0x1020\u2026122D",
+"x": 68,
+"top": 485,
+"bottom": 495
+},
+{
+"id": "e27",
+"what": "box",
+"x": 318,
+"top": 469,
+"bottom": 491
+},
+{
+"id": "e28",
+"what": "NL",
+"x": 28.08,
+"top": 537,
+"bottom": 546
+},
+{
+"id": "e29",
+"what": "box",
+"x": 20,
+"top": 537,
+"bottom": 546
+},
+{
+"id": "e30",
+"what": "NothingLess",
+"x": 68,
+"top": 527,
+"bottom": 539
+},
+{
+"id": "e31",
+"what": "#1",
+"x": 172.83,
+"top": 529,
+"bottom": 538
+},
+{
+"id": "e32",
+"what": "No label \u00b7 0x1020\u2026127a",
+"x": 68,
+"top": 546,
+"bottom": 557
+},
+{
+"id": "e33",
+"what": "box",
+"x": 318,
+"top": 531,
+"bottom": 553
+},
+{
+"id": "e34",
+"what": "Only accounts that can hold USDC on Base are listed.",
+"x": 20,
+"top": 584,
+"bottom": 597
+}
+]
+},
+"receive_choose_asset": {
+"ref": [
+31,
+28,
+34
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e12",
+"what": "box",
+"x": 162,
+"top": 154,
+"bottom": 158
+},
+{
+"id": "e13",
+"what": "Receive What?",
+"x": 20,
+"top": 175,
+"bottom": 189
+},
+{
+"id": "e15",
+"what": "icon",
+"x": 32,
+"top": 224,
+"bottom": 239
+},
+{
+"id": "e16",
+"what": "Search assets",
+"x": 62,
+"top": 224,
+"bottom": 237
+},
+{
+"id": "e17",
+"what": "YOUR ASSETS",
+"x": 20,
+"top": 272,
+"bottom": 281
+},
+{
+"id": "e18",
+"what": "box",
+"x": 20,
+"top": 310,
+"bottom": 327
+},
+{
+"id": "e19",
+"what": "icon",
+"x": 27.5,
+"top": 310,
+"bottom": 327
+},
+{
+"id": "e20",
+"what": "Ethereum",
+"x": 68,
+"top": 303,
+"bottom": 316
+},
+{
+"id": "e21",
+"what": "ETH \u00b7 on 3 networks you use",
+"x": 68,
+"top": 323,
+"bottom": 332
+},
+{
+"id": "e22",
+"what": "icon",
+"x": 324,
+"top": 313,
+"bottom": 323
+},
+{
+"id": "e23",
+"what": "box",
+"x": 20,
+"top": 372,
+"bottom": 389
+},
+{
+"id": "e24",
+"what": "icon",
+"x": 27.5,
+"top": 372,
+"bottom": 389
+},
+{
+"id": "e25",
+"what": "USD Coin",
+"x": 68,
+"top": 365,
+"bottom": 378
+},
+{
+"id": "e26",
+"what": "USDC \u00b7 on 6 networks",
+"x": 68,
+"top": 385,
+"bottom": 395
+},
+{
+"id": "e27",
+"what": "icon",
+"x": 324,
+"top": 375,
+"bottom": 385
+},
+{
+"id": "e28",
+"what": "box",
+"x": 20,
+"top": 435,
+"bottom": 450
+},
+{
+"id": "e29",
+"what": "icon",
+"x": 27.5,
+"top": 435,
+"bottom": 450
+},
+{
+"id": "e30",
+"what": "Bitcoin",
+"x": 68,
+"top": 427,
+"bottom": 440
+},
+{
+"id": "e31",
+"what": "BTC \u00b7 2 accounts",
+"x": 68,
+"top": 447,
+"bottom": 457
+},
+{
+"id": "e32",
+"what": "icon",
+"x": 324,
+"top": 437,
+"bottom": 447
+},
+{
+"id": "e33",
+"what": "box",
+"x": 20,
+"top": 503,
+"bottom": 506
+},
+{
+"id": "e34",
+"what": "icon",
+"x": 27.5,
+"top": 503,
+"bottom": 506
+},
+{
+"id": "e35",
+"what": "Solana",
+"x": 68,
+"top": 489,
+"bottom": 502
+},
+{
+"id": "e36",
+"what": "SOL \u00b7 1 account",
+"x": 68,
+"top": 509,
+"bottom": 519
+},
+{
+"id": "e37",
+"what": "icon",
+"x": 324,
+"top": 499,
+"bottom": 509
+},
+{
+"id": "e38",
+"what": "OTHER ASSETS",
+"x": 20,
+"top": 556,
+"bottom": 564
+},
+{
+"id": "e39",
+"what": "box",
+"x": 20,
+"top": 595,
+"bottom": 610
+},
+{
+"id": "e40",
+"what": "icon",
+"x": 27.5,
+"top": 595,
+"bottom": 610
+},
+{
+"id": "e41",
+"what": "Algorand",
+"x": 68,
+"top": 587,
+"bottom": 602
+},
+{
+"id": "e42",
+"what": "ALGO \u00b7 17 accounts",
+"x": 68,
+"top": 607,
+"bottom": 617
+},
+{
+"id": "e43",
+"what": "icon",
+"x": 324,
+"top": 597,
+"bottom": 607
+},
+{
+"id": "e44",
+"what": "box",
+"x": 20,
+"top": 657,
+"bottom": 672
+},
+{
+"id": "e45",
+"what": "icon",
+"x": 27.5,
+"top": 657,
+"bottom": 672
+},
+{
+"id": "e46",
+"what": "Monad",
+"x": 68,
+"top": 650,
+"bottom": 662
+},
+{
+"id": "e47",
+"what": "MON \u00b7 Ethereum App accounts",
+"x": 68,
+"top": 669,
+"bottom": 679
+},
+{
+"id": "e48",
+"what": "icon",
+"x": 324,
+"top": 659,
+"bottom": 669
+}
+]
+},
+"receive_choose_asset_light": {
+"ref": [
+255,
+253,
+248
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e12",
+"what": "box",
+"x": 162,
+"top": 154,
+"bottom": 158
+},
+{
+"id": "e13",
+"what": "Receive What?",
+"x": 20,
+"top": 175,
+"bottom": 189
+},
+{
+"id": "e15",
+"what": "icon",
+"x": 32,
+"top": 207,
+"bottom": 255
+},
+{
+"id": "e16",
+"what": "Search assets",
+"x": 62,
+"top": 207,
+"bottom": 255
+},
+{
+"id": "e17",
+"what": "YOUR ASSETS",
+"x": 20,
+"top": 272,
+"bottom": 280
+},
+{
+"id": "e18",
+"what": "box",
+"x": 20,
+"top": 300,
+"bottom": 336
+},
+{
+"id": "e19",
+"what": "icon",
+"x": 27.5,
+"top": 300,
+"bottom": 336
+},
+{
+"id": "e20",
+"what": "Ethereum",
+"x": 68,
+"top": 303,
+"bottom": 316
+},
+{
+"id": "e21",
+"what": "ETH \u00b7 on 3 networks you use",
+"x": 68,
+"top": 323,
+"bottom": 332
+},
+{
+"id": "e22",
+"what": "icon",
+"x": 324,
+"top": 313,
+"bottom": 323
+},
+{
+"id": "e23",
+"what": "box",
+"x": 20,
+"top": 362,
+"bottom": 398
+},
+{
+"id": "e24",
+"what": "icon",
+"x": 27.5,
+"top": 362,
+"bottom": 398
+},
+{
+"id": "e25",
+"what": "USD Coin",
+"x": 68,
+"top": 365,
+"bottom": 378
+},
+{
+"id": "e26",
+"what": "USDC \u00b7 on 6 networks",
+"x": 68,
+"top": 385,
+"bottom": 395
+},
+{
+"id": "e27",
+"what": "icon",
+"x": 324,
+"top": 375,
+"bottom": 385
+},
+{
+"id": "e28",
+"what": "box",
+"x": 20,
+"top": 424,
+"bottom": 460
+},
+{
+"id": "e29",
+"what": "icon",
+"x": 27.5,
+"top": 424,
+"bottom": 460
+},
+{
+"id": "e30",
+"what": "Bitcoin",
+"x": 68,
+"top": 427,
+"bottom": 440
+},
+{
+"id": "e31",
+"what": "BTC \u00b7 2 accounts",
+"x": 68,
+"top": 447,
+"bottom": 457
+},
+{
+"id": "e32",
+"what": "icon",
+"x": 324,
+"top": 437,
+"bottom": 447
+},
+{
+"id": "e33",
+"what": "box",
+"x": 20,
+"top": 486,
+"bottom": 522
+},
+{
+"id": "e34",
+"what": "icon",
+"x": 27.5,
+"top": 486,
+"bottom": 522
+},
+{
+"id": "e35",
+"what": "Solana",
+"x": 68,
+"top": 489,
+"bottom": 502
+},
+{
+"id": "e36",
+"what": "SOL \u00b7 1 account",
+"x": 68,
+"top": 509,
+"bottom": 519
+},
+{
+"id": "e37",
+"what": "icon",
+"x": 324,
+"top": 499,
+"bottom": 509
+},
+{
+"id": "e38",
+"what": "OTHER ASSETS",
+"x": 20,
+"top": 556,
+"bottom": 564
+},
+{
+"id": "e39",
+"what": "box",
+"x": 20,
+"top": 584,
+"bottom": 620
+},
+{
+"id": "e40",
+"what": "icon",
+"x": 27.5,
+"top": 584,
+"bottom": 620
+},
+{
+"id": "e41",
+"what": "Algorand",
+"x": 68,
+"top": 587,
+"bottom": 602
+},
+{
+"id": "e42",
+"what": "ALGO \u00b7 17 accounts",
+"x": 68,
+"top": 607,
+"bottom": 617
+},
+{
+"id": "e43",
+"what": "icon",
+"x": 324,
+"top": 597,
+"bottom": 607
+},
+{
+"id": "e44",
+"what": "box",
+"x": 20,
+"top": 646,
+"bottom": 682
+},
+{
+"id": "e45",
+"what": "icon",
+"x": 27.5,
+"top": 646,
+"bottom": 682
+},
+{
+"id": "e46",
+"what": "Monad",
+"x": 68,
+"top": 650,
+"bottom": 662
+},
+{
+"id": "e47",
+"what": "MON \u00b7 Ethereum App accounts",
+"x": 68,
+"top": 669,
+"bottom": 679
+},
+{
+"id": "e48",
+"what": "icon",
+"x": 324,
+"top": 659,
+"bottom": 669
+}
+]
+},
+"receive_choose_network": {
+"ref": [
+31,
+28,
+34
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e12",
+"what": "box",
+"x": 162,
+"top": 154,
+"bottom": 158
+},
+{
+"id": "e13",
+"what": "icon",
+"x": 19,
+"top": 177,
+"bottom": 191
+},
+{
+"id": "e14",
+"what": "RECEIVE USDC \u00b7 STEP 2 OF 3",
+"x": 54,
+"top": 180,
+"bottom": 188
+},
+{
+"id": "e15",
+"what": "On Which Network?",
+"x": 20,
+"top": 210,
+"bottom": 226
+},
+{
+"id": "e16",
+"what": "box",
+"x": 20,
+"top": 258,
+"bottom": 275
+},
+{
+"id": "e17",
+"what": "icon",
+"x": 27.5,
+"top": 258,
+"bottom": 275
+},
+{
+"id": "e18",
+"what": "Ethereum",
+"x": 68,
+"top": 251,
+"bottom": 264
+},
+{
+"id": "e19",
+"what": "Layer 1",
+"x": 68,
+"top": 271,
+"bottom": 283
+},
+{
+"id": "e20",
+"what": "box",
+"x": 318,
+"top": 255,
+"bottom": 277
+},
+{
+"id": "e21",
+"what": "box",
+"x": 20,
+"top": 319,
+"bottom": 338
+},
+{
+"id": "e22",
+"what": "icon",
+"x": 27.5,
+"top": 319,
+"bottom": 338
+},
+{
+"id": "e23",
+"what": "Base",
+"x": 68,
+"top": 314,
+"bottom": 326
+},
+{
+"id": "e24",
+"what": "L2 on Ethereum",
+"x": 68,
+"top": 333,
+"bottom": 343
+},
+{
+"id": "e25",
+"what": "box",
+"x": 318,
+"top": 317,
+"bottom": 339
+},
+{
+"id": "e26",
+"what": "box",
+"x": 20,
+"top": 381,
+"bottom": 400
+},
+{
+"id": "e27",
+"what": "icon",
+"x": 27.5,
+"top": 381,
+"bottom": 400
+},
+{
+"id": "e28",
+"what": "Arbitrum",
+"x": 68,
+"top": 375,
+"bottom": 387
+},
+{
+"id": "e29",
+"what": "L2 on Ethereum",
+"x": 68,
+"top": 395,
+"bottom": 405
+},
+{
+"id": "e30",
+"what": "box",
+"x": 318,
+"top": 379,
+"bottom": 401
+},
+{
+"id": "e31",
+"what": "box",
+"x": 20,
+"top": 443,
+"bottom": 462
+},
+{
+"id": "e32",
+"what": "icon",
+"x": 27.5,
+"top": 443,
+"bottom": 462
+},
+{
+"id": "e33",
+"what": "Optimism",
+"x": 68,
+"top": 437,
+"bottom": 452
+},
+{
+"id": "e34",
+"what": "L2 on Ethereum",
+"x": 68,
+"top": 457,
+"bottom": 467
+},
+{
+"id": "e35",
+"what": "box",
+"x": 318,
+"top": 441,
+"bottom": 463
+},
+{
+"id": "e36",
+"what": "box",
+"x": 20,
+"top": 513,
+"bottom": 516
+},
+{
+"id": "e37",
+"what": "icon",
+"x": 27.5,
+"top": 513,
+"bottom": 516
+},
+{
+"id": "e38",
+"what": "Solana",
+"x": 68,
+"top": 499,
+"bottom": 512
+},
+{
+"id": "e39",
+"what": "SPL token",
+"x": 68,
+"top": 519,
+"bottom": 529
+},
+{
+"id": "e40",
+"what": "box",
+"x": 318,
+"top": 503,
+"bottom": 525
+},
+{
+"id": "e41",
+"what": "box",
+"x": 20,
+"top": 569,
+"bottom": 584
+},
+{
+"id": "e42",
+"what": "icon",
+"x": 27.5,
+"top": 569,
+"bottom": 584
+},
+{
+"id": "e43",
+"what": "Algorand",
+"x": 68,
+"top": 561,
+"bottom": 576
+},
+{
+"id": "e44",
+"what": "ASA 31566704",
+"x": 68,
+"top": 581,
+"bottom": 591
+},
+{
+"id": "e45",
+"what": "box",
+"x": 318,
+"top": 565,
+"bottom": 587
+}
+]
+},
+"receive_choose_network_light": {
+"ref": [
+255,
+253,
+248
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e12",
+"what": "box",
+"x": 162,
+"top": 154,
+"bottom": 158
+},
+{
+"id": "e13",
+"what": "icon",
+"x": 19,
+"top": 177,
+"bottom": 191
+},
+{
+"id": "e14",
+"what": "RECEIVE USDC \u00b7 STEP 2 OF 3",
+"x": 54,
+"top": 180,
+"bottom": 188
+},
+{
+"id": "e15",
+"what": "On Which Network?",
+"x": 20,
+"top": 210,
+"bottom": 226
+},
+{
+"id": "e16",
+"what": "box",
+"x": 20,
+"top": 248,
+"bottom": 284
+},
+{
+"id": "e17",
+"what": "icon",
+"x": 27.5,
+"top": 248,
+"bottom": 284
+},
+{
+"id": "e18",
+"what": "Ethereum",
+"x": 68,
+"top": 251,
+"bottom": 264
+},
+{
+"id": "e19",
+"what": "Layer 1",
+"x": 68,
+"top": 271,
+"bottom": 283
+},
+{
+"id": "e20",
+"what": "box",
+"x": 318,
+"top": 255,
+"bottom": 277
+},
+{
+"id": "e21",
+"what": "box",
+"x": 20,
+"top": 310,
+"bottom": 346
+},
+{
+"id": "e22",
+"what": "icon",
+"x": 27.5,
+"top": 310,
+"bottom": 346
+},
+{
+"id": "e23",
+"what": "Base",
+"x": 68,
+"top": 314,
+"bottom": 326
+},
+{
+"id": "e24",
+"what": "L2 on Ethereum",
+"x": 68,
+"top": 333,
+"bottom": 343
+},
+{
+"id": "e25",
+"what": "box",
+"x": 318,
+"top": 317,
+"bottom": 339
+},
+{
+"id": "e26",
+"what": "box",
+"x": 20,
+"top": 372,
+"bottom": 408
+},
+{
+"id": "e27",
+"what": "icon",
+"x": 27.5,
+"top": 372,
+"bottom": 408
+},
+{
+"id": "e28",
+"what": "Arbitrum",
+"x": 68,
+"top": 375,
+"bottom": 387
+},
+{
+"id": "e29",
+"what": "L2 on Ethereum",
+"x": 68,
+"top": 395,
+"bottom": 405
+},
+{
+"id": "e30",
+"what": "box",
+"x": 318,
+"top": 379,
+"bottom": 401
+},
+{
+"id": "e31",
+"what": "box",
+"x": 20,
+"top": 434,
+"bottom": 470
+},
+{
+"id": "e32",
+"what": "icon",
+"x": 27.5,
+"top": 434,
+"bottom": 470
+},
+{
+"id": "e33",
+"what": "Optimism",
+"x": 68,
+"top": 437,
+"bottom": 452
+},
+{
+"id": "e34",
+"what": "L2 on Ethereum",
+"x": 68,
+"top": 457,
+"bottom": 467
+},
+{
+"id": "e35",
+"what": "box",
+"x": 318,
+"top": 441,
+"bottom": 463
+},
+{
+"id": "e36",
+"what": "box",
+"x": 20,
+"top": 496,
+"bottom": 532
+},
+{
+"id": "e37",
+"what": "icon",
+"x": 27.5,
+"top": 496,
+"bottom": 532
+},
+{
+"id": "e38",
+"what": "Solana",
+"x": 68,
+"top": 499,
+"bottom": 512
+},
+{
+"id": "e39",
+"what": "SPL token",
+"x": 68,
+"top": 519,
+"bottom": 529
+},
+{
+"id": "e40",
+"what": "box",
+"x": 318,
+"top": 503,
+"bottom": 525
+},
+{
+"id": "e41",
+"what": "box",
+"x": 20,
+"top": 558,
+"bottom": 594
+},
+{
+"id": "e42",
+"what": "icon",
+"x": 27.5,
+"top": 558,
+"bottom": 594
+},
+{
+"id": "e43",
+"what": "Algorand",
+"x": 68,
+"top": 561,
+"bottom": 576
+},
+{
+"id": "e44",
+"what": "ASA 31566704",
+"x": 68,
+"top": 581,
+"bottom": 591
+},
+{
+"id": "e45",
+"what": "box",
+"x": 318,
+"top": 565,
+"bottom": 587
+}
+]
+},
+"receive_code": {
+"ref": [
+31,
+28,
+34
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e5",
+"what": "box",
+"x": 162,
+"top": 84,
+"bottom": 88
+},
+{
+"id": "e6",
+"what": "MONAD TESTNET",
+"x": 129.42,
+"top": 103,
+"bottom": 112
+},
+{
+"id": "e7",
+"what": "Receive MON",
+"x": 107.13,
+"top": 123,
+"bottom": 137
+},
+{
+"id": "e8",
+"what": "Into PulsarNova #5 \u00b7 only you see this name",
+"x": 63.48,
+"top": 149,
+"bottom": 159
+},
+{
+"id": "e9",
+"what": "box",
+"x": 70,
+"top": 179,
+"bottom": 399
+},
+{
+"id": "e10",
+"what": "icon",
+"x": 86,
+"top": 240,
+"bottom": 299
+},
+{
+"id": "e11",
+"what": "box",
+"x": 153,
+"top": 227,
+"bottom": 318
+},
+{
+"id": "e12",
+"what": "icon",
+"x": 162,
+"top": 227,
+"bottom": 400
+},
+{
+"id": "e13",
+"what": "YOUR MON ADDRESS",
+"x": 20,
+"top": 418,
+"bottom": 427
+},
+{
+"id": "e15",
+"what": "3040",
+"x": 79.89,
+"top": 440,
+"bottom": 452
+},
+{
+"id": "e16",
+"what": "7080",
+"x": 165.47,
+"top": 440,
+"bottom": 452
+},
+{
+"id": "e17",
+"what": "2131",
+"x": 20,
+"top": 462,
+"bottom": 473
+},
+{
+"id": "e18",
+"what": "6171",
+"x": 105.58,
+"top": 462,
+"bottom": 473
+},
+{
+"id": "e20",
+"what": "icon",
+"x": 34,
+"top": 506,
+"bottom": 519
+},
+{
+"id": "e22",
+"what": "Copy Address",
+"x": 134.89,
+"top": 627,
+"bottom": 679
+},
+{
+"id": "e24",
+"what": "icon",
+"x": 108.89,
+"top": 627,
+"bottom": 679
+},
+{
+"id": "e25",
+"what": "Share",
+"x": 168.44,
+"top": 692,
+"bottom": 705
+},
+{
+"id": "e26",
+"what": "icon",
+"x": 144.44,
+"top": 693,
+"bottom": 707
+}
+]
+},
+"receive_code_light": {
+"ref": [
+255,
+253,
+248
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e5",
+"what": "box",
+"x": 162,
+"top": 84,
+"bottom": 88
+},
+{
+"id": "e6",
+"what": "MONAD TESTNET",
+"x": 129.42,
+"top": 103,
+"bottom": 111
+},
+{
+"id": "e7",
+"what": "Receive MON",
+"x": 107.13,
+"top": 123,
+"bottom": 137
+},
+{
+"id": "e8",
+"what": "Into PulsarNova #5 \u00b7 only you see this name",
+"x": 63.48,
+"top": 149,
+"bottom": 159
+},
+{
+"id": "e10",
+"what": "icon",
+"x": 86,
+"top": 247,
+"bottom": 305
+},
+{
+"id": "e11",
+"what": "box",
+"x": 153,
+"top": 280,
+"bottom": 298
+},
+{
+"id": "e12",
+"what": "icon",
+"x": 162,
+"top": 276,
+"bottom": 302
+},
+{
+"id": "e13",
+"what": "YOUR MON ADDRESS",
+"x": 20,
+"top": 418,
+"bottom": 426
+},
+{
+"id": "e15",
+"what": "3040",
+"x": 79.89,
+"top": 440,
+"bottom": 452
+},
+{
+"id": "e16",
+"what": "7080",
+"x": 165.47,
+"top": 440,
+"bottom": 452
+},
+{
+"id": "e17",
+"what": "2131",
+"x": 20,
+"top": 462,
+"bottom": 473
+},
+{
+"id": "e18",
+"what": "6171",
+"x": 105.58,
+"top": 462,
+"bottom": 473
+},
+{
+"id": "e20",
+"what": "icon",
+"x": 34,
+"top": 491,
+"bottom": 551
+},
+{
+"id": "e21",
+"what": "Send only Monad Testnet assets here. Assets sent on other networks may be lost.",
+"x": 62,
+"top": 491,
+"bottom": 551
+},
+{
+"id": "e22",
+"what": "Copy Address",
+"x": 134.89,
+"top": 627,
+"bottom": 679
+},
+{
+"id": "e24",
+"what": "icon",
+"x": 108.89,
+"top": 627,
+"bottom": 679
+},
+{
+"id": "e25",
+"what": "Share",
+"x": 168.44,
+"top": 692,
+"bottom": 705
+},
+{
+"id": "e26",
+"what": "icon",
+"x": 144.44,
+"top": 693,
+"bottom": 707
+}
+]
 }
 }

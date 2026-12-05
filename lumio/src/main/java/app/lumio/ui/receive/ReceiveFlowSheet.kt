@@ -7,16 +7,14 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -31,9 +29,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.lensly.ui.components.lumioPress
-import app.lensly.ui.theme.ClearAirMotion
+import androidx.compose.ui.unit.sp
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -44,10 +42,9 @@ import app.lumio.receive.ReceiveFlow
 import app.lumio.receive.ReceiveNetwork
 import app.lumio.receive.ReceiveStep
 import app.lumio.receive.monogramOf
-import app.lumio.ui.kit.ADDRESS_GAP
-import app.lumio.ui.kit.AddressLine
-import app.lumio.ui.kit.AddressRow
 import app.lumio.ui.home.AssetIcon
+import app.lumio.ui.home.AssetIconSpec
+import app.lumio.ui.kit.ClearAirDisc
 import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
@@ -56,15 +53,32 @@ import app.lumio.ui.kit.ClearAirRadio
 import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.ClearAirSheet
 
-/** The logo or monogram at the start of a row of the Receive sheet. */
-private val ROW_LOGO = 36.dp
+/** The logo of a row of the Receive sheet, drawn in the row's 36 dp disc. */
+private val LOGO_IN_DISC = 21.dp
 
-/** The height of a choice row of the network and account steps, which is the height of a kit row. */
-private val CHOICE_MIN_HEIGHT = 62.dp
+/** The line under a row's name sits 4 dp lower than the line box puts it, as the frames set it. */
+private val DESCRIPTION_LIFT = (-4).dp
+
+/** The eyebrow of a step sits 5 dp higher than its line box puts it, as the frames set it. */
+private val EYEBROW_LIFT = (-5).dp
+
+/**
+ * The body heights of the sheets, as the frames draw them: the frame's sheet is these plus the 14 dp handle above the body, from the sheet's top to
+ * the page's bottom. The coin and network steps are 594 dp tall in their frames, the account step 442 dp, and the code sheet 664 dp.
+ */
+private val CHOICE_SHEET_HEIGHT = 580.dp
+private val ACCOUNT_SHEET_HEIGHT = 428.dp
+internal val RECEIVE_CODE_SHEET_HEIGHT = 650.dp
 
 /** The height and corner of the search field, the proposal's capsule-like field. */
 private val SEARCH_HEIGHT = 48.dp
 private val SEARCH_CORNER = 24.dp
+
+/** The inset of a step's back arrow, whose 48 dp target starts here. */
+private val BACK_INSET = 6.dp
+
+/** The monogram of an account: the mono face at 12.5 sp, spaced as the frame sets it. */
+private val MONOGRAM = ClearAirType.address.copy(fontSize = 12.5.sp, lineHeight = 16.sp, letterSpacing = 0.3.sp)
 
 /**
  * The Receive sheet: the one short task of receiving, asked one question at a time in the same sheet. [start] holds what the Receive already knows, so a
@@ -119,15 +133,17 @@ internal fun ReceiveFlowSheet(
 }
 
 /**
- * The body of one step of the Receive sheet: the step's [content] in a column that scrolls, and the step's [bottom] action at the foot. The
- * content carries its own gutter, so a choice row sits full width as a kit row does, and every heading and note pads itself to the same gutter.
+ * The body of one step of the Receive sheet, [height] tall as its frame draws it: the step's [content] in a column that scrolls, and the step's [bottom] action
+ * pinned to the foot. The content carries its own gutter, so a choice row sits full width as a kit row does, and every heading and note pads itself to the same
+ * gutter.
  */
 @Composable
 internal fun ReceiveSheetFrame(
+    height: Dp,
     bottom: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars)) {
+    Column(modifier = Modifier.fillMaxWidth().height(height).windowInsetsPadding(WindowInsets.navigationBars)) {
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -150,24 +166,24 @@ private fun ReceiveAssetStep(assets: List<ReceiveCoin>, onPick: (ReceiveCoin) ->
     val palette = LocalClearAirPalette.current
     var query by remember { mutableStateOf("") }
     val shown = assets.filter { it.matches(query) }
-    ReceiveSheetFrame {
+    ReceiveSheetFrame(height = CHOICE_SHEET_HEIGHT) {
         Text(
             text = "Receive What?",
             style = ClearAirType.titleL,
             color = palette.ink,
             modifier = Modifier.padding(start = ClearAirSpacing.gutter, top = ClearAirSpacing.sm, end = ClearAirSpacing.gutter),
         )
-        Spacer(Modifier.height(ClearAirSpacing.md))
+        Spacer(Modifier.height(13.dp))
         ReceiveSearchField(query = query, onQueryChange = { query = it })
         val held = shown.filter { it.held }
         if (held.isNotEmpty()) {
-            ClearAirEyebrow(text = "Your Assets", modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
-            held.forEach { coin -> CoinRow(coin = coin, onPick = onPick) }
+            ClearAirEyebrow(text = "Your Assets", modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter).offset(y = (-3).dp))
+            held.forEachIndexed { index, coin -> CoinRow(coin = coin, divider = index > 0, onPick = onPick, modifier = Modifier.offset(y = (-4).dp)) }
         }
         val other = shown.filterNot { it.held }
         if (other.isNotEmpty()) {
-            ClearAirEyebrow(text = "Other Assets", modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
-            other.forEach { coin -> CoinRow(coin = coin, onPick = onPick) }
+            ClearAirEyebrow(text = "Other Assets", modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter).offset(y = (-2).dp))
+            other.forEachIndexed { index, coin -> CoinRow(coin = coin, divider = index > 0, onPick = onPick, modifier = Modifier.offset(y = (-2).dp)) }
         }
     }
 }
@@ -182,7 +198,7 @@ private fun ReceiveSearchField(query: String, onQueryChange: (String) -> Unit) {
         singleLine = true,
         textStyle = ClearAirType.body.copy(color = palette.ink),
         cursorBrush = SolidColor(palette.ink),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.md),
         decorationBox = { field ->
             Row(
                 modifier = Modifier
@@ -206,14 +222,17 @@ private fun ReceiveSearchField(query: String, onQueryChange: (String) -> Unit) {
     )
 }
 
-/** One coin of the asset step: its logo, its name, and its line of networks or accounts. */
+/** One coin of the asset step: its logo in a disc, its name, and its line of networks or accounts. */
 @Composable
-private fun CoinRow(coin: ReceiveCoin, onPick: (ReceiveCoin) -> Unit) {
+private fun CoinRow(coin: ReceiveCoin, divider: Boolean, onPick: (ReceiveCoin) -> Unit, modifier: Modifier = Modifier) {
     ClearAirRow(
+        modifier = modifier,
         title = coin.name,
         description = coin.subtitle,
-        leading = { AssetIcon(spec = coin.icon, size = ROW_LOGO) },
+        leading = { LogoDisc(spec = coin.icon) },
         onClick = { onPick(coin) },
+        divider = divider,
+        descriptionLift = DESCRIPTION_LIFT,
     )
 }
 
@@ -229,19 +248,20 @@ private fun ReceiveNetworkStep(
     onPick: (ReceiveNetwork) -> Unit,
 ) {
     val palette = LocalClearAirPalette.current
-    ReceiveSheetFrame {
+    ReceiveSheetFrame(height = CHOICE_SHEET_HEIGHT) {
         StepHeader(label = label, onBack = onBack)
         Text(
             text = "On Which Network?",
             style = ClearAirType.titleL,
             color = palette.ink,
-            modifier = Modifier.padding(start = ClearAirSpacing.gutter, top = ClearAirSpacing.sm, end = ClearAirSpacing.gutter, bottom = ClearAirSpacing.md),
+            modifier = Modifier.padding(start = ClearAirSpacing.gutter, top = 3.dp, end = ClearAirSpacing.gutter, bottom = 4.dp),
         )
-        coin.networks.forEach { network ->
+        coin.networks.forEachIndexed { index, network ->
             RadioRow(
                 title = network.label,
                 detail = networkDetail(network),
-                leading = { AssetIcon(spec = network.icon, size = ROW_LOGO) },
+                leading = { LogoDisc(spec = network.icon) },
+                divider = index > 0,
                 onPick = { onPick(network) },
             )
         }
@@ -249,7 +269,7 @@ private fun ReceiveNetworkStep(
     }
 }
 
-/** The account step: the accounts that can take the coin on [network], each with its label, group and short address. */
+/** The account step: the accounts that can take the coin on [network], each with its name and index, its label, group and short address. */
 @Composable
 private fun ReceiveAccountStep(
     network: ReceiveNetwork,
@@ -258,20 +278,21 @@ private fun ReceiveAccountStep(
     onPick: (ReceiveAccount) -> Unit,
 ) {
     val palette = LocalClearAirPalette.current
-    ReceiveSheetFrame {
+    ReceiveSheetFrame(height = ACCOUNT_SHEET_HEIGHT) {
         StepHeader(label = label, onBack = onBack)
         Text(
             text = "Into Which Account?",
             style = ClearAirType.titleL,
             color = palette.ink,
-            modifier = Modifier.padding(start = ClearAirSpacing.gutter, top = ClearAirSpacing.sm, end = ClearAirSpacing.gutter, bottom = ClearAirSpacing.md),
+            modifier = Modifier.padding(start = ClearAirSpacing.gutter, top = 3.dp, end = ClearAirSpacing.gutter, bottom = 4.dp),
         )
-        network.accounts.forEach { account ->
+        network.accounts.forEachIndexed { index, account ->
             RadioRow(
                 title = account.name,
+                index = account.index?.let { "#$it" },
                 detail = accountDetail(account),
-                address = account.address,
                 leading = { Monogram(initials = monogramOf(account.name)) },
+                divider = index > 0,
                 onPick = { onPick(account) },
             )
         }
@@ -280,66 +301,69 @@ private fun ReceiveAccountStep(
 }
 
 /**
- * One choice of the network and account steps, as the mock draws it: its logo or monogram, its name with a line under it, and a radio at its end. A tap
- * picks it, and the step goes on, so the radio is never filled here.
+ * One choice of the network and account steps, as the mock draws it: its logo or monogram in a disc, its name with a line under it, and a radio at its
+ * end. A tap picks it, and the step goes on, so the radio is never filled here.
  */
 @Composable
-private fun RadioRow(title: String, detail: String?, leading: @Composable () -> Unit, onPick: () -> Unit, address: String? = null) {
-    val palette = LocalClearAirPalette.current
-    AddressRow(
-        minHeight = CHOICE_MIN_HEIGHT,
-        addressInset = ROW_LOGO + ClearAirSpacing.sm,
-        footerAddress = address.takeIf { detail != null },
-        press = Modifier.lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = onPick),
-    ) {
-        leading()
-        Spacer(Modifier.width(ClearAirSpacing.sm))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = ClearAirType.rowTitle, color = palette.ink)
-            if (detail != null) {
-                Text(text = detail, style = ClearAirType.body, color = palette.ink2)
-            } else if (address != null) {
-                AddressLine(address = address, modifier = Modifier.padding(top = ADDRESS_GAP))
-            }
-        }
-        Spacer(Modifier.width(ClearAirSpacing.sm))
-        ClearAirRadio(selected = false)
-    }
+private fun RadioRow(
+    title: String,
+    detail: String?,
+    leading: @Composable () -> Unit,
+    divider: Boolean,
+    onPick: () -> Unit,
+    index: String? = null,
+) {
+    ClearAirRow(
+        title = title,
+        index = index,
+        description = detail,
+        leading = leading,
+        trailing = { ClearAirRadio(selected = false, modifier = Modifier.offset(y = 2.dp)) },
+        onClick = onPick,
+        chevron = false,
+        divider = divider,
+        descriptionLift = DESCRIPTION_LIFT,
+    )
 }
 
 /** The eyebrow of a step, with a back arrow in front of it when the step has one to go back to. */
 @Composable
 private fun StepHeader(label: String, onBack: (() -> Unit)?) {
-    Row(modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter), verticalAlignment = Alignment.CenterVertically) {
+    // With a back arrow, its 48 dp target starts 6 dp in, which puts the arrow's glyph at 19 dp as the frame does, and the eyebrow after it.
+    Row(
+        modifier = Modifier.padding(start = if (onBack != null) BACK_INSET else ClearAirSpacing.gutter, end = ClearAirSpacing.gutter).offset(y = EYEBROW_LIFT),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (onBack != null) {
-            ClearAirIconButton(glyph = ClearAirGlyph.BACK, label = "Back", onClick = onBack)
+            ClearAirIconButton(glyph = ClearAirGlyph.BACK, label = "Back", onClick = onBack, modifier = Modifier.offset(y = 7.dp))
         }
         ClearAirEyebrow(text = label)
     }
 }
 
-/** A line under the choices of a step, in the secondary ink. */
+/** A line under the choices of a step, in the secondary ink, at the label size the frames set. */
 @Composable
 private fun FootNote(text: String) {
     val palette = LocalClearAirPalette.current
     Text(
         text = text,
-        style = ClearAirType.body,
+        style = ClearAirType.label.copy(fontWeight = FontWeight.Normal),
         color = palette.ink2,
-        modifier = Modifier.padding(start = ClearAirSpacing.gutter, top = ClearAirSpacing.md, end = ClearAirSpacing.gutter),
+        modifier = Modifier.padding(start = ClearAirSpacing.gutter, top = 12.dp, end = ClearAirSpacing.gutter),
     )
 }
 
-/** The round monogram of an account: its initials on the raised layer, where a logo would be. */
+/** The logo of a coin or network in its disc, as a row of the Receive sheet leads with it. */
+@Composable
+private fun LogoDisc(spec: AssetIconSpec) {
+    ClearAirDisc(modifier = Modifier.offset(y = 2.dp)) { AssetIcon(spec = spec, size = LOGO_IN_DISC) }
+}
+
+/** The initials of an account, in its disc, where a logo would be. */
 @Composable
 private fun Monogram(initials: String) {
     val palette = LocalClearAirPalette.current
-    Box(
-        modifier = Modifier.size(ROW_LOGO).clip(CircleShape).background(palette.raised),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text = initials, style = ClearAirType.label.copy(fontWeight = FontWeight.Bold), color = palette.ink)
-    }
+    ClearAirDisc(modifier = Modifier.offset(y = 2.dp)) { Text(text = initials, style = MONOGRAM, color = palette.ink) }
 }
 
 /**
@@ -348,12 +372,17 @@ private fun Monogram(initials: String) {
  */
 private fun networkDetail(network: ReceiveNetwork): String? = network.name.removePrefix(network.label).trim().ifEmpty { null }
 
-/** The line under an account's name: its label and its group, as in "Trading · Group DeFi", or null when it has neither. The address is a line of its own. */
-private fun accountDetail(account: ReceiveAccount): String? =
-    listOfNotNull(account.label, account.group?.let { "Group $it" }).joinToString(" · ").ifEmpty { null }
+/**
+ * The line under an account's name: its label, its group and its short address, as in "Trading · Group DeFi · 0x1020…122b". An account with no label
+ * says "No label", and one with no group has no group part.
+ */
+private fun accountDetail(account: ReceiveAccount): String =
+    listOfNotNull(account.label ?: "No label", account.group?.let { "Group $it" }, shortAddress(account.address)).joinToString(" · ")
+
+/** An address shortened as the Receive rows show it: its first four digits after the 0x, an ellipsis, and its last four. */
+private fun shortAddress(address: String): String = "${address.take(6)}…${address.takeLast(4)}"
 
 private fun ReceiveCoin.matches(query: String): Boolean {
     val needle = query.trim()
     return needle.isEmpty() || name.contains(needle, ignoreCase = true) || symbol.contains(needle, ignoreCase = true)
 }
-
