@@ -7,7 +7,7 @@
 - P1 Every valid request has exactly one correct encoding. — PART: restated as "Lensly's check accepts at most one encoding of a decoded request". Each step of the check is proved; that the whole walk follows from the steps is argued. Covers the CBOR payload of the EVM, Solana and Algorand requests. Bitcoin `crypto-psbt` requests and UR framing are not claimed. [accepted 2026-12-05]
 - P2 Decoding then encoding the same request gives back the same bytes. — PART: proved per step for the check; the Kotlin reader and writer are tested. [accepted 2026-12-05]
 - P3 No second, different encoding can describe the same request. — PART: as P1. [accepted 2026-12-05]
-- P4 Invalid or unusual bytes are rejected, not reinterpreted as something else. — PART: as P1; this is the existing fail-closed check, described as it is. Payloads Lensly writes and Lumio reads (pairing, signatures, crypto-account) are not claimed. [accepted 2026-12-05]
+- P4 Invalid or unusual bytes are rejected, not reinterpreted as something else. — PART: as P1; this is the existing fail-closed check, described as it is. Which refusal code a rejection carries is not claimed (P4.1 is deleted). Payloads Lensly writes and Lumio reads (pairing, signatures, crypto-account) are not claimed. [OPEN]
 
 ### Our Code
 
@@ -19,7 +19,7 @@
 - P3.1 `common_prefix` is the first difference, and `bytes_ge` never panics on any length. [PROVED: common_prefix_is_the_first_difference, bytes_ge_never_panics_on_any_length]
 - P3.2 A step counts the items left frame by frame. [ARGUED] [accepted 2026-12-05]
 - P3.3 In strict mode a step records a map key only after it compared above the key before it. [ARGUED] [accepted 2026-12-05]
-- P4.1 A step refuses only for the condition its code names. [PROVED: step_refuses_only_for_the_named_condition, head_refusal_names_its_condition]
+- P4.1b `Cbor.decodeRequest` refuses a map with a key that is not above the key before it by their encoded bytes, a repeated key included, and reads a map whose keys rise in that order. [TESTED: decodeRequestRefusesUnsortedAndDuplicateKeys, decodeRequestComparesTheEncodingsOfKeys] [accepted 2026-12-05]
 - P4.2 Text is accepted only when it is well-formed UTF-8. [TESTED: CborCheckUtf8Test] [accepted 2026-12-05]
 - P4.3 `Cbor.decode` reads nothing when the check answers a code other than 0. [TESTED: CborTest, CanonicalRequestTest] [accepted 2026-12-05]
 - P4.4 The EVM, Solana and Algorand request parsers reach the strict check through one entry that has no key-order switch. [TESTED: CanonicalRequestTest] [accepted 2026-12-05]
@@ -41,6 +41,8 @@ Notes explain. They are not claims, and nothing below is evidence.
 - The step harnesses take any input of up to 2^31 − 1 bytes (Kani's unbounded slice); the JNI export copies a Java `byte[]`, which is no longer. They let the UTF-8 and key-order predicates answer anything.
 - P1.3: the induction from the step facts to the whole walk is written out in the earlier text of this document (git history); no tool checks it.
 - P3.2 and P3.3: `step_counts_the_items_left` (peak 14.9 GB) and `step_records_only_increasing_map_keys` (13.7 GB) pass when run by hand; they are in `islands/kani-heavy.txt` and no CI job runs them, so the lines are ARGUED (owner question Q6).
+- P4.1 (no claim line): which refusal code a rejection carries is not claimed, and scope P4 says so. Two reviews each found a code whose condition the harnesses do not show (`KEY_ORDER`, then `TRAILING`), so the line is deleted. `step_refuses_only_for_the_named_condition` still runs nightly; no line names it.
+- P4.1b: the two tests call `Cbor.decodeRequest` on named maps. `{2: 0, 1: 0}`, `{1: 0, 1: 0}`, `{"aa": 1, "b": 2}` and `{24: 0, 1: 0}` are refused; `{"b": 1, "aa": 2}` and `{1: 0, 24: 0}` are read. The tests see a refusal, not its code, and no case tells the order by encoded bytes from an order by length first.
 - P4.2: `check` calls `core::str::from_utf8`. The test calls `Islands.cborCheck` with named texts: well-formed ones of one to four bytes, and overlong, surrogate, above U+10FFFF, truncated and bad-lead-byte ones. `Cbor.decode` checks the text again in Kotlin, so a test through it does not see the island's answer.
 - P4.4: the three request parsers (`EthSignRequest`, `SolSignRequest`, `AlgoSignRequest`) call `Cbor.decodeRequest(bytes)`. The `Cbor` function with the key-order switch is private. A parser that calls `Cbor.decode(bytes)` or `Islands.cborCheck` with the switch does compile; for these three parsers its case in `CanonicalRequestTest` fails, so the line is TESTED, not COMPILED. A new parser has no case until one is written.
 - P4.6: a null or unreadable array reaches the check as the empty input, which it refuses, and a negative limit is refused as `BAD_ARGUMENT`.

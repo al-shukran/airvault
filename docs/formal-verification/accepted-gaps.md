@@ -22,7 +22,7 @@
 - fs-659-canonical-encodings.md P1 2026-12-05 Every valid request has exactly one correct encoding.
 - fs-659-canonical-encodings.md P2 2026-12-05 Decoding then encoding the same request gives back the same bytes.
 - fs-659-canonical-encodings.md P3 2026-12-05 No second, different encoding can describe the same request.
-- fs-659-canonical-encodings.md P4 2026-12-05 Invalid or unusual bytes are rejected, not reinterpreted as something else.
+- superseded 2026-12-05, new text waits for the owner: fs-659-canonical-encodings.md P4 2026-12-05 Invalid or unusual bytes are rejected, not reinterpreted as something else.
 - superseded 2026-12-05, new text waits for the owner: fs-660-registry-step-coverage.md P2 2026-12-05 No amount, token, or recipient is left out of the steps.
 - fs-661-pairing-and-transport.md P1 2026-12-05 A pairing can be read back correctly after it is created.
 - fs-661-pairing-and-transport.md P2 2026-12-05 A message from a different pairing is rejected.
@@ -115,6 +115,18 @@
 - fs-656-shown-equals-signed.md P1.4 2026-12-05 The Bitcoin, Algorand and Solana decoded sets are the signed list's paths by an exhaustive `when`, plus Algorand's origin and Solana's signer, origin, cluster and instructions.
 - fs-656-shown-equals-signed.md P1.5 2026-12-05 The EVM transaction decoded set is computed from the signed list by an exhaustive `when`.
 - fs-656-shown-equals-signed.md P1.6 2026-12-05 The EVM message decoded set is computed from the signed field by an exhaustive `when`, and the typed-data set by the fold that hashes it.
+
+## Question 5: lines the round 2 review lowered or split from a higher word, accepted in advance (answer A), 2026-12-05
+
+- fs-655-vault-fail-closed-wipe.md P2.2 2026-12-05 A password opens a session only from an `OpenedSlot` that holds the token. (Q5 answer A. COMPILED to GUARDED: lane A finding FS-655 P2.2, judged reproduced, #2635.)
+- fs-655-vault-fail-closed-wipe.md P4.3b 2026-12-05 A wrong try saved after a restart that the saved failure shows writes the latch, so a boot count that reads as at creation does not bring back the learning cap; a right password clears the latch. (Q5 answer A. TESTED, split from P4.3 (PROVED): confirm finding FS-655 P4.3, reproduced by the designer's runs, split in the PR that adds this line.)
+- fs-656-shown-equals-signed.md P1.8 2026-12-05 A review whose coverage count is positive carries the coverage BLOCK, and Approve refuses it even with its check ticked. (Q5 answer A. TESTED, split from P1.1 (PROVED): lane A finding FS-656 P1.1, judged reproduced, #2635.)
+- fs-656-shown-equals-signed.md P2.1 2026-12-05 The bytes a key signs are built from one sealed list per chain; Bitcoin P2SH and nested P2WPKH inputs also hash the PSBT's redeem script, checked against the signed spent script. (Q5 answer A. COMPILED to ARGUED: lane A finding FS-656 P2.1, judged reproduced, #2635.)
+- fs-656-shown-equals-signed.md P2.5 2026-12-05 In the Lean copies C3 to C5, quoted, labelled, note, message and script texts read back to their bytes, given O5 and that `singlePushData` answers only an OP_RETURN, its push prefix and the data. (Q5 answer A. PROVED to ARGUED: lane A finding FS-656 P2.5, judged reproduced, #2635.)
+- fs-657-key-scope-boundaries.md P3.1 2026-12-05 `KeyAccess` has no member that returns a private key, the seed or the mnemonic. (Q5 answer A. COMPILED to ARGUED: lane A finding FS-657 P3.1, judged reproduced, #2635.)
+- fs-659-canonical-encodings.md P4.1b 2026-12-05 `Cbor.decodeRequest` refuses a map with a key that is not above the key before it by their encoded bytes, a repeated key included, and reads a map whose keys rise in that order. (Q5 answer A. TESTED, split from P4.1 (PROVED): Kani assumptions finding FS-659 P4.1, judged reproduced, split in the PR that adds this line; the sentence and its tests follow the confirm finding FS-659 P4.1b.)
+- fs-660-registry-step-coverage.md P3.13d 2026-12-05 A top-level `aggregate3Value` batch whose call values do not sum to the value sent is refused. (Q5 answer A. TESTED, split from P3.13 (PROVED): second review finding FS-660 P3.13, judged reproduced, #2641.)
+- fs-661-pairing-and-transport.md P2.4 2026-12-05 Every `Prepared.Ready`, `AppPrepared.Ready` and `BitcoinReviewed` takes a `RequestAcceptance`, whose constructor is private. (Q5 answer A. TESTED to ARGUED: lane B finding FS-661 P2.4, judged reproduced, #2635.)
 
 ## Round 2 scope rulings (owner, question tool), 2026-12-05
 
