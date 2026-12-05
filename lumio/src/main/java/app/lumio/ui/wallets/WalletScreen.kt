@@ -271,8 +271,7 @@ private fun AccountItem(
     ClearAirRow(
         title = accountTitle(account),
         index = accountIndex(account),
-        description = accountSummary(account, tokens),
-        address = account.address,
+        description = listOfNotNull(shortAddress(account.address), accountSummary(account, tokens)).joinToString(" · "),
         leading = { ClearAirMonogram(text = monogramOf(account)) },
         trailing = { AccountValue(account = account, usd = usd, showTotal = showTotal, showBalances = showBalances, slot = slot, clock = clock) },
         onClick = onClick,

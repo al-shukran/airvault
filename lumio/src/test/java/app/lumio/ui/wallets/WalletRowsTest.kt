@@ -69,7 +69,7 @@ class WalletRowsTest {
     }
 
     @Test
-    fun accountsGroupByChainInChainOrderAndSkipEmptyChains() {
+    fun accountsGroupByChainEthereumFirstAndSkipEmptyChains() {
         val accounts = listOf(
             account(Networks.BTC_MAINNET),
             account(Networks.evm(1L)),
@@ -77,8 +77,15 @@ class WalletRowsTest {
             account(Networks.ALGO_MAINNET),
         )
         val groups = accountsByChain(accounts)
-        assertEquals(listOf(Networks.BIP122, Networks.EIP155, Networks.ALGORAND), groups.map { it.first })
+        // Ethereum leads, as the approved Accounts frames list the islands (issue #1427).
+        assertEquals(listOf(Networks.EIP155, Networks.BIP122, Networks.ALGORAND), groups.map { it.first })
         assertEquals(2, groups.single { it.first == Networks.EIP155 }.second.size)
+    }
+
+    @Test
+    fun shortAddressKeepsFourCharactersEitherSideOfAnEllipsis() {
+        assertEquals("0x1020…122b", shortAddress("0x10203040000000000000000000008191122b"))
+        assertEquals("bc1q…7k2m", shortAddress("bc1qk3z8f0d6c2m9a7v4w5x1y2z3q4r5s6t7u8v7k2m"))
     }
 
     @Test

@@ -181,7 +181,7 @@ class WalletScreensScreenshotTest {
         name = "PulsarNova",
         label = "Trading",
         group = "Group DeFi",
-        balance = ethereum.balance?.copy(balance = BigDecimal("11")),
+        balance = ethereum.balance?.copy(symbol = "ETH", balance = BigDecimal("11")),
     )
 
     /** The accounts of the approved wallet frame p1-05, by name: ten Ethereum accounts (four empty, three under $13K) and two Bitcoin ones. */
@@ -196,9 +196,14 @@ class WalletScreensScreenshotTest {
         frameNamed(10, "Under A", "0x10203040" + "0".repeat(24) + "8191a005", "Ethereum", "1"),
         frameNamed(11, "Under B", "0x10203040" + "0".repeat(24) + "8191a006", "Ethereum", "2"),
         frameNamed(12, "Under C", "0x10203040" + "0".repeat(24) + "8191a007", "Ethereum", "3"),
-        bitcoin.copy(name = "Savings", index = 0, balance = bitcoin.balance?.copy(balance = BigDecimal("0.2"))),
-        bitcoin.copy(name = "Spending", index = 1, balance = bitcoin.balance?.copy(balance = BigDecimal("0.0104"))),
-    )
+        bitcoin.copy(id = AccountId.of(Networks.BTC_TESTNET4, "bc1qk3z8f0d6c2m9a7v4w5x1y2z3q4r5s6t7u8v7k2m"), name = "Savings", index = 0, balance = bitcoin.balance?.copy(balance = BigDecimal("0.2000"))),
+        bitcoin.copy(id = AccountId.of(Networks.BTC_TESTNET4, "bc1qk3z8f0d6c2m9a7v4w5x1y2z3q4r5s6t7u8v7k3f9x"), name = "Spending", index = 1, balance = bitcoin.balance?.copy(balance = BigDecimal("0.0104"))),
+    ) + (0 until 12).map { n ->
+        // Eighteen more accounts below the fold, in Solana and Algorand, so the wallet holds 30 accounts in 4 apps as the frame says.
+        solana.copy(id = AccountId.of(Networks.SOL_DEVNET, "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAs%02d".format(n)), index = n, name = "Sol $n")
+    } + (0 until 6).map { n ->
+        algorand.copy(id = AccountId.of(Networks.ALGO_TESTNET, "ALGOSCREENSHOTONLY%02d".format(n)), index = n, name = "Algo $n")
+    }
 
     /** An Ethereum account of the approved frame p1-05, under [name], with [coins] of the Monad coin and the given index. */
     private fun frameNamed(index: Int, name: String, address: String, network: String, coins: String) = ethereum.copy(
@@ -206,7 +211,7 @@ class WalletScreensScreenshotTest {
         index = index,
         name = name,
         networkName = network,
-        balance = ethereum.balance?.copy(balance = BigDecimal(coins)),
+        balance = ethereum.balance?.copy(symbol = "ETH", balance = BigDecimal(coins)),
     )
 
     /** The dollars of each account of the frame p1-05, by its name: the fold takes the empty and the under-$13K ones. */
@@ -272,7 +277,7 @@ class WalletScreensScreenshotTest {
                         totalUsd = 151_909.65,
                         showTotal = true,
                         refreshing = false,
-                        updatedAtMs = null,
+                        updatedAtMs = UPDATED_3_MIN_AGO,
                         notice = null,
                         onWallet = {},
                         onPair = {},
@@ -389,19 +394,19 @@ class WalletScreensScreenshotTest {
     /** One wallet's accounts on the testnet side: Bitcoin, Ethereum, Solana and Algorand, each with its address and its asset count. */
     /** One wallet's accounts, as the approved frame p1-05 draws them: Air 1's Ethereum and Bitcoin accounts, in the page's top bar. */
     @Test
-    fun walletAccountsTestnet() = compose.lumioSnapshot("wallet_accounts_testnet", frame = FRAME_PHONE, content = walletAccountsFrame)
+    fun walletAccounts() = compose.lumioSnapshot("wallet_accounts", frame = FRAME_PHONE, content = walletAccountsFrame)
 
     private val walletAccountsFrame: @Composable () -> Unit = {
         LumioPageScreen(title = "Air 1", backLabel = null, offline = null, onBack = {}, onLock = {}) {
             WalletScreen(
                 mode = NetworkMode.MAINNET,
                 accounts = frameWalletAccounts,
-                tokenCounts = mapOf(frameWalletAccounts[0] to 3),
+                tokenCounts = mapOf(frameWalletAccounts[0] to 2),
                 totalUsd = 149_769.10,
                 usdOf = frameUsdOf,
                 showTotal = true,
                 showBalances = true,
-                updatedAtMs = null,
+                updatedAtMs = UPDATED_3_MIN_AGO,
                 notice = null,
                 changePct = -1.15,
                 changeUsd = -1_728.13,
