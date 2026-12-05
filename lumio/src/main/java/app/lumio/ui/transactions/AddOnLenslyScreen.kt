@@ -38,7 +38,7 @@ import app.lumio.ui.shell.LumioPageScreen
 /** The side of the code. It is drawn on white, so it reads the same in both themes. */
 private val CODE_SIZE = 164.dp
 
-/** The space around the code, which keeps its quiet zone white: the card is the code and 16 dp on each side. */
+/** The white border the code takes on each side, so the card is the code and this on each side. */
 private val CODE_PAD = 16.dp
 
 /** The corner of the white card. */
@@ -87,7 +87,7 @@ fun AddOnLenslyScreen(
             Step(number = 3, text = "Re-pair Lumio to see the new name here.")
             Spacer(Modifier.height(ClearAirSpacing.lg))
             Box(
-                modifier = Modifier.size(CODE_SIZE + CODE_PAD * 2).clip(RoundedCornerShape(CODE_CORNER)).background(Color.White).padding(CODE_PAD),
+                modifier = Modifier.size(CODE_SIZE + CODE_PAD * 2).clip(RoundedCornerShape(CODE_CORNER)).background(Color.White),
             ) {
                 AnimatedQr(parts = listOf(address), modifier = Modifier.fillMaxSize(), keepCase = true)
             }

@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,7 +36,7 @@ import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirTextAction
 import java.time.ZoneId
 
-/** The height of the spam line, which says what is hidden and offers Show. */
+/** The least height of the spam line, which says what is hidden and offers Show. It grows when the system font needs more room for its text. */
 private val SPAM_ROW_HEIGHT = 36.dp
 
 /**
@@ -67,7 +67,7 @@ fun ActivityList(
         )
         if (spamHidden > 0 && !showingSpam) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter).height(SPAM_ROW_HEIGHT),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter).heightIn(min = SPAM_ROW_HEIGHT),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val noun = if (spamHidden == 1) "spam transaction" else "spam transactions"
@@ -91,7 +91,7 @@ fun ActivityList(
                         section = day
                         ClearAirEyebrow(text = day, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.xs))
                     }
-                    ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpen(item) }, frame = true, nowMs = nowMs)
+                    ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpen(item) }, frame = true, nowMs = nowMs, dayHeaders = true)
                 }
             }
             else -> for (item in items) {
