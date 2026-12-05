@@ -10,6 +10,7 @@ import app.lumio.portfolio.SentencePart
 import app.lumio.portfolio.SentencePicker
 import app.lumio.watchlist.WatchedAsset
 import java.math.BigDecimal
+import java.math.BigInteger
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -48,6 +49,8 @@ data class ActivityLine(
     val address: String? = null,
     /** "From" for money in and "To" for money out. */
     val addressWord: String = "To",
+    /** True for a native-coin row that moved no amount and has a fee: the fee is its amount, and its value reads "Fee only" in place of a price. */
+    val feeOnly: Boolean = false,
 )
 
 /** The text of the activity rows: what each one is, who it went to or came from, when, and how much. */
@@ -73,24 +76,24 @@ object ActivityText {
     }
 
     /**
-     * How long before [nowMs] [timestampMs] was: "5 min" under an hour, "2 h" under a day, and the day after that, such as "18 Nov". A row read
-     * without a day's section over it, as on the Asset page, says when by its age.
+     * How long before [nowMs] [timestampMs] was: "5 min" under an hour and "2 h" under a day. A day or more before, it is the clock time under a day's
+     * section ([dayHeaders]), and the day otherwise, such as "18 Nov", as on the Asset page, which has no day sections.
      */
-    fun age(timestampMs: Long, nowMs: Long, zone: ZoneId): String {
+    fun age(timestampMs: Long, nowMs: Long, zone: ZoneId, dayHeaders: Boolean): String {
         val minutes = (nowMs - timestampMs).coerceAtLeast(0L) / MINUTE_MS
         return when {
             minutes < MINUTES_PER_HOUR -> "${minutes.coerceAtLeast(1L)} min"
             minutes < MINUTES_PER_DAY -> "${minutes / MINUTES_PER_HOUR} h"
-            else -> DAY.format(Instant.ofEpochMilli(timestampMs).atZone(zone))
+            else -> (if (dayHeaders) CLOCK else DAY).format(Instant.ofEpochMilli(timestampMs).atZone(zone))
         }
     }
 
     /**
      * The line of [tx]. [party] names the other side of a transfer, from the address book or the wallet's own accounts, or null when neither
      * knows it, and the line then carries the address, on a line of its own, after the direction word. [chain] is the network's name and [usd] the value in dollars, or null without a price.
-     * The line ends with the clock time, or with the [age] at [nowMs] when it is given.
+     * The line ends with the clock time, or with the [age] at [nowMs] when it is given; [dayHeaders] says the row is under a day's section.
      */
-    fun line(tx: LumioTx, chain: String, usd: Double?, party: String?, zone: ZoneId, nowMs: Long? = null): ActivityLine {
+    fun line(tx: LumioTx, chain: String, usd: Double?, party: String?, zone: ZoneId, nowMs: Long? = null, dayHeaders: Boolean = false): ActivityLine {
         val incoming = tx.direction == TxDirection.IN
         val title = when {
             incoming -> "Received"
@@ -98,7 +101,7 @@ object ActivityText {
             else -> "Sent"
         }
         val address = tx.counterparty?.takeIf { party == null }
-        val time = nowMs?.let { age(tx.timestampMs, it, zone) } ?: CLOCK.format(Instant.ofEpochMilli(tx.timestampMs).atZone(zone))
+        val time = nowMs?.let { age(tx.timestampMs, it, zone, dayHeaders) } ?: CLOCK.format(Instant.ofEpochMilli(tx.timestampMs).atZone(zone))
         val pending = tx.status == TxStatus.PENDING
         val word = if (incoming) "From" else "To"
         val direction = party?.let { "$word $it" }
@@ -114,15 +117,22 @@ object ActivityText {
             else -> "−"
         }
         val amount = BigDecimal(tx.amount).movePointLeft(tx.asset.decimals)
+        val fee = tx.fee?.takeIf { it.signum() > 0 }
+        val feeOnly = tx.amount.signum() == 0 && tx.asset.contract == null && fee != null
         return ActivityLine(
             title = title,
             detail = parts.joinToString(" · "),
-            amount = if (amount.signum() == 0) "Fee only" else "$sign${PortfolioFormat.coins(amount)} ${tx.asset.symbol}",
+            amount = when {
+                feeOnly -> "${PortfolioFormat.coins(BigDecimal(fee).movePointLeft(tx.asset.decimals))} ${tx.asset.symbol}"
+                amount.signum() == 0 -> "Fee only"
+                else -> "$sign${PortfolioFormat.coins(amount)} ${tx.asset.symbol}"
+            },
             address = address,
             addressWord = word,
             usd = usd,
             incoming = incoming,
             pending = pending,
+            feeOnly = feeOnly,
         )
     }
 

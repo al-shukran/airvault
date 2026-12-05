@@ -1,6 +1,10 @@
 package app.lumio.ui.transactions
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,6 +39,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.app.AddressBookEntry
@@ -407,14 +412,26 @@ private fun Details(detail: TxDetail) {
 
 /** One label and its value, as a row of the details. */
 @Composable
-internal fun KeyValue(label: String, value: String) {
+internal fun KeyValue(
+    label: String,
+    value: String,
+    valueStyle: TextStyle = ClearAirType.rowValue,
+    labelStyle: TextStyle = ClearAirType.body,
+    minHeight: Dp = 0.dp,
+    divider: Boolean = false,
+) {
     val palette = LocalClearAirPalette.current
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.xs),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = ClearAirSpacing.gutter)
+            .heightIn(min = minHeight)
+            .then(if (divider) Modifier.drawBehind { drawRect(palette.hairline, topLeft = Offset(0f, size.height - 1.dp.toPx()), size = Size(size.width, 1.dp.toPx())) } else Modifier)
+            .padding(vertical = ClearAirSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = label, style = ClearAirType.body, color = palette.ink2, modifier = Modifier.weight(1f))
-        Text(text = value, style = ClearAirType.rowValue, color = palette.ink, textAlign = TextAlign.End)
+        Text(text = label, style = labelStyle, color = palette.ink2, modifier = Modifier.weight(1f))
+        Text(text = value, style = valueStyle, color = palette.ink, textAlign = TextAlign.End)
     }
 }
 
@@ -426,14 +443,14 @@ private fun Sectioned(label: String) {
 
 /** The initials in a circle: a sunk disc for a known party, and a dashed ring for one that is not in the address book. */
 @Composable
-internal fun Monogram(text: String, known: Boolean = true, size: Dp = ADDRESS_DISC) {
+internal fun Monogram(text: String, known: Boolean = true, size: Dp = ADDRESS_DISC, textStyle: TextStyle = ClearAirType.label, ring: Dp = 1.6.dp) {
     val palette = LocalClearAirPalette.current
     Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
         if (known) {
             Box(modifier = Modifier.fillMaxSize().clip(CircleShape).background(palette.raised))
         } else {
             Canvas(Modifier.fillMaxSize()) {
-                val stroke = 1.6.dp.toPx()
+                val stroke = ring.toPx()
                 drawCircle(
                     color = palette.ink3,
                     radius = this.size.minDimension / 2 - stroke / 2,
@@ -441,7 +458,7 @@ internal fun Monogram(text: String, known: Boolean = true, size: Dp = ADDRESS_DI
                 )
             }
         }
-        Text(text = text, style = ClearAirType.label, color = palette.ink)
+        Text(text = text, style = textStyle, color = palette.ink)
     }
 }
 

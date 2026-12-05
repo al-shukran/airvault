@@ -604,10 +604,12 @@ internal fun bitcoinSendAccount(session: VaultSession, walletId: String, account
 }
 
 /** The name of a Bitcoin network on the send pages. */
-private fun btcNetworkName(network: BtcNetwork): String = if (network == BtcNetwork.TESTNET4) "Bitcoin Testnet4" else "Bitcoin Mainnet"
+@VisibleForTesting
+internal fun btcNetworkName(network: BtcNetwork): String = if (network == BtcNetwork.TESTNET4) "Bitcoin Testnet4" else "Bitcoin Mainnet"
 
 /** The rows under the recipient on the Review page: the amount's fee, the inputs the send spends, the change when there is some, the network, and the account. */
-private fun btcRows(plan: BtcSendPlan, fromName: String, fromPath: String): List<SummaryRow> = buildList {
+@VisibleForTesting
+internal fun btcRows(plan: BtcSendPlan, fromName: String, fromPath: String): List<SummaryRow> = buildList {
     add(SummaryRow("Amount", btcText(plan.amountSats)))
     add(SummaryRow("Fee", btcText(plan.feeSats)))
     add(SummaryRow("Spends", "${plan.coins.size} ${if (plan.coins.size == 1) "Input" else "Inputs"}"))
