@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -41,14 +42,14 @@ fun ClearAirAlertNote(text: String, modifier: Modifier = Modifier) {
 
 /** The note card itself, with no page gutter: for a note that sits inside a column the caller already padded. */
 @Composable
-internal fun NoteCard(glyph: ClearAirGlyph, text: String, modifier: Modifier) {
+internal fun NoteCard(glyph: ClearAirGlyph, text: String, modifier: Modifier, vertical: Dp = ClearAirSpacing.sm) {
     val palette = LocalClearAirPalette.current
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(NOTE_CORNER))
             .background(palette.raised)
-            .padding(horizontal = 14.dp, vertical = ClearAirSpacing.sm),
+            .padding(horizontal = 14.dp, vertical = vertical),
         verticalAlignment = Alignment.Top,
     ) {
         ClearAirIcon(glyph = glyph, color = palette.ink2, size = 18.dp, modifier = Modifier.padding(top = 1.dp))

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -226,6 +227,7 @@ fun SendRecipientPage(
                     description = choice.detail.ifBlank { null },
                     descriptionAddress = AddressGroups.compact(canonicalAddress(choice.address)),
                     descriptionSpoken = rowDetailSpoken(choice.detail, choice.address),
+                    descriptionLift = (-1).dp,
                     leading = { ClearAirMonogram(text = monogramOf(choice.title)) },
                     onClick = { onPick(choice) },
                     divider = index > 0,
@@ -234,7 +236,8 @@ fun SendRecipientPage(
             }
         }
         if (addressBook.isNotEmpty()) {
-            SendGroupHeading(text = "Address Book", top = 23.dp, note = "from Lensly")
+            SendGroupHeading(text = "Address Book", top = 21.dp, note = "from Lensly")
+            Spacer(Modifier.height(2.dp))
             addressBook.forEachIndexed { index, choice ->
                 ClearAirRow(
                     title = choice.title,
@@ -242,6 +245,7 @@ fun SendRecipientPage(
                     description = choice.detail.ifBlank { null },
                     descriptionAddress = AddressGroups.compact(canonicalAddress(choice.address)),
                     descriptionSpoken = rowDetailSpoken(choice.detail, choice.address),
+                    descriptionLift = (-1).dp,
                     leading = { ClearAirMonogram(text = monogramOf(choice.title)) },
                     onClick = { onPick(choice) },
                     divider = index > 0,
@@ -326,9 +330,9 @@ fun SendAmountPage(
             descriptionLift = (-2).dp,
             indexLift = 2.5.dp,
             compact = true,
-            modifier = Modifier.fullBleed(),
+            modifier = Modifier.fullBleed().padding(top = 4.dp),
         )
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(18.dp))
         SendAmountInput(value = amount, onValueChange = onAmount, symbol = symbol, error = amountError)
         amountError?.let {
             ClearAirStatusMark(glyph = "!", text = it, tone = ClearAirTone.Failed, modifier = Modifier.padding(top = ClearAirSpacing.xxs))
@@ -342,15 +346,15 @@ fun SendAmountPage(
             )
         }
         onUseMax?.let {
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.fillMaxWidth().offset(y = if (amountError == null) (-4).dp else (-2).dp), contentAlignment = Alignment.Center) {
                 ClearAirTextAction(text = "Use Max", onClick = it)
             }
         }
         Spacer(Modifier.height(ClearAirSpacing.xxs))
-        SendFactRow(label = "Network", value = networkName, text = true)
+        SendFactRow(label = "Network", value = networkName, text = true, modifier = Modifier.offset(y = if (amountError == null) (-7).dp else (-5).dp))
         if (asset != null && onAsset != null) SendFactRow(label = "Asset", value = asset, text = true, onClick = onAsset)
-        SendFactRow(label = "Network Fee", value = feeText ?: "Reading the network", hairline = false, onClick = onFee)
-        note?.let { NoteCard(glyph = ClearAirGlyph.INFO, text = it, modifier = Modifier.padding(top = ClearAirSpacing.xs)) }
+        SendFactRow(label = "Network Fee", value = feeText ?: "Reading the network", hairline = false, onClick = onFee, modifier = Modifier.offset(y = if (amountError == null) (-2).dp else 0.dp))
+        note?.let { NoteCard(glyph = ClearAirGlyph.INFO, text = it, modifier = Modifier.padding(top = ClearAirSpacing.xs), vertical = 14.dp) }
     }
 }
 
