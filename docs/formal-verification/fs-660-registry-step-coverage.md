@@ -43,7 +43,7 @@
 - P3.13 `sums_to` answers yes exactly when up to 4 amounts sum exactly to the total, one `add_to_sum` step is exact for any running sum, and the `routerSumsTo` export passes its arrays unchanged. [PROVED: sums_to_is_exact, add_to_sum_is_exact, router_sums_to_export_passes_its_arguments_unchanged]
 - P3.13b No Kotlin code outside `FundedBatch` can call its constructor. [COMPILED: FundedBatch]
 - P3.13c In the Lean copy C1, `FundedBatch.of` makes a batch whose calls name values exactly when every amount is a uint256 and the island answers that they sum to the total. [PROVED: funded_batch_made_iff]
-- P3.13d A top-level `aggregate3Value` batch whose call values do not sum to the value sent is refused. [TESTED: anAggregate3ValueBatchWhoseValuesDoNotAddUpToTheAmountIsRefused] [accepted 2026-12-05]
+- P3.13d A top-level `aggregate3Value` batch whose call values do not sum to the value sent is refused. [TESTED: anAggregate3ValueBatchWhoseValuesDoNotAddUpToTheAmountIsRefused, anAggregate3ValueBatchWhoseValuesWrapPast256BitsIsRefused] [accepted 2026-12-05]
 - P4.1 When no describer produced the steps, the step check never answers 0. [PROVED: steps_that_no_describer_produced_are_never_ok]
 - P4.2 Outside `Islands`, Kotlin gets the step answer only as a sealed `StepsVerdict`, and `Gap.Approved` of the review takes its steps only as a `ShownSteps`. [COMPILED: StepsVerdict, ShownSteps]
 - P4.3 In the Lean copy C16, `ShownSteps.of` shows a describer's steps only when they exist, the step answer is 0 and the held set did not overflow; every other case is the unreadable line. [PROVED: shown_iff_zero, shown_iff, unreadable_when_the_answer_is_not_zero, unreadable_when_the_held_set_overflows]
@@ -96,7 +96,7 @@ Notes explain. They are not claims, and nothing below is evidence.
 - Comments in `islands/lean` that cite "FS-660 Trusted Base" mean O1 to O4 and the copy lines of this document. `UniversalRouterSteps.lean` cites it for router deployments, which are out of scope.
 - P1.4 is what the batch proofs of P1.2 take as given about the decoder and the Kotlin standard library.
 - P3.13 is the island's answer: `sums_to` is proved for up to 4 amounts, and `add_to_sum` gives none for a sum past 320 bits. That the steps give the sum of any number of amounts is an induction no tool checks.
-- P3.13d is the refusal in `EvmReview.multicallTransaction`. The refusal of a nested batch in `EvmReview.checkCalls` is a second call site, which that test does not reach, so no line claims it.
+- P3.13d is the refusal in `EvmReview.multicallTransaction`. The refusal of a nested batch in `EvmReview.checkCalls` is a second call site, which these two tests do not reach, so no line claims it.
 - P1.1, P3.11, P3.13b and P4.2 say what the compiler refuses. A batch over a list that a describer builds by hand compiles; that each batch passes its decoded list is P1.2. A second function inside the companion of `FundedBatch` that makes one without the sum compiles, and so does a `CallSteps` made in `EvmReview.kt`.
 - P2.12: when the island refuses the steps or an action is a `Step.Unread`, the check is the one that Lensly cannot read the whole call.
 - P3.10 is the refusal of `CallDecode.Refused` in `EvmReview.whitelisted`. An argument of one router command that is not canonical is another case: only that command is shown as raw input.
