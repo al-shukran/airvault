@@ -9,7 +9,6 @@ import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.price.Price
 import app.lumio.data.tx.LumioTx
-import app.lumio.home.HomeFormat
 import app.lumio.home.NativeAsset
 import app.lumio.send.algorand.VERIFIED_ASSETS
 import app.lumio.tokens.TokenHolding
@@ -119,7 +118,7 @@ internal object AssetRows {
             symbol = balance.symbol,
             name = balance.name,
             network = networkName,
-            amountText = HomeFormat.coins(balance.balance),
+            amountText = nativeCoins(balance),
             usd = price?.let { balance.balance.toDouble() * it.usd },
             icon = nativeIcon(balance.network, balance.symbol, network),
             assetId = id,
