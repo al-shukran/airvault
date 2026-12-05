@@ -24,7 +24,8 @@
 - P3.3 The callers of the vault entry points are a fixed list, none in a QR, UR or network package. [GUARDED: check-vault-entry-callers.sh] [accepted 2026-12-05]
 - P4.1 After a wrong try the island answers erase exactly at the chosen count and for a count outside the range, and a saved count of at most `MAX_FAILURES` only grows. [PROVED: erases_exactly_at_the_erase_count, erase_count_outside_the_range_erases, nth_wrong_try_erases_and_no_earlier_one_does, next_failures_equals_spec_for_all_inputs, count_only_grows_and_stays_within_the_cap, never_panics_or_overflows]
 - P4.2 A wall clock set back or a boot count below the saved one never shortens the wait; the time served is at most the monotonic time since the failure or, after a shown restart, saved time plus uptime. [PROVED: a_backward_wall_step_never_shortens_the_wait, a_lower_boot_count_never_shortens_the_wait, a_count_below_the_saved_one_gives_the_full_cap, a_forward_wall_jump_within_a_boot_never_serves_more_than_the_monotonic_time, a_wall_jump_across_a_reboot_never_credits_more_than_the_continued_time, a_raised_boot_count_without_a_reboot_measures_the_monotonic_time_alone]
-- P4.3 Until a right password, a restart the saved failure shows keeps the learning week closed, and no decision loses the latch. [PROVED: a_reboot_continues_the_served_time, after_a_detected_reboot_the_learning_week_never_applies, a_latched_reboot_keeps_the_learning_week_closed, the_reboot_latch_is_never_lost, a_detected_reboot_sets_the_reboot_latch, a_latch_set_by_one_save_keeps_the_learning_week_closed_after_the_next_save]
+- P4.3 A decision whose saved failure shows a restart, or whose input carries the latch, keeps the learning week closed and returns the latch set. [PROVED: a_reboot_continues_the_served_time, after_a_detected_reboot_the_learning_week_never_applies, a_latched_reboot_keeps_the_learning_week_closed, the_reboot_latch_is_never_lost, a_detected_reboot_sets_the_reboot_latch, a_latch_set_by_one_save_keeps_the_learning_week_closed_after_the_next_save]
+- P4.3b A wrong try saved after a restart that the saved failure shows writes the latch, so a boot count that reads as at creation does not bring back the learning cap; a right password clears the latch. [TESTED: aWrongTrySavedInANewBootKeepsTheRebootSoACountSetBackDoesNotReopenTheLearningCap, aRightPasswordAfterALatchedRebootRestoresTheLearningCapForTheNextWrongTries] [accepted 2026-12-05]
 - P4.4 The wait never exceeds the documented maximum for a configured cap of 10 s to 1 h, and the delay functions never panic. [PROVED: wait_never_exceeds_the_documented_maximum, never_panics]
 - P4.5 `FailureDelay.packed` writes the 13 numbers in the order `delay::from_longs` reads. [TESTED: FailureDelayDifferentialTest] [accepted 2026-12-05]
 
@@ -57,8 +58,11 @@ Notes explain. They are not claims, and nothing below is evidence.
   The cap range comes from Kotlin's `require` in `FailureDelay` and `FailureStore.recordLimits`; no line above claims it.
 - P4.2: a wall clock set forward can shorten the remaining wait. After an earlier change back it takes away the extra wait that change added,
   and inside a proven learning week it can bring back the 10 s learning cap. The bound on the time served holds for both directions.
-- P4.3: `FailureStore.recordSuccess` clears the latch after a right password, and the learning week can then be open again. That every save
-  before it writes the latch the decision returned is Kotlin (P1.3).
+- P4.3 and P4.3b: a restart that the saved failure shows is a monotonic reading below the saved failure time plus the time served. P4.3 is
+  about one decision, whatever the rest of its input. That a save writes the latch its decision returned is Kotlin, which no harness reads.
+  P4.3b tests it for a wrong try (`FailureStore.recordFailure` and `stamped`). No test fails when the lockout save (`lockAsTampered`)
+  drops the latch, or when `stamped` keeps a set latch and sets none itself, so no line claims those two. `FailureStore.recordSuccess`
+  clears the latch after a right password, and the learning week can then be open again.
 - Bite checks: recorded in the text this document held before the claims rewrite (git history) and in the PRs that added each harness.
   A `<` to `<=` change in `after_wrong_try` or in the tamper test of `before_password` fails its harness; each delay harness fails
   on a copy of `delay.rs` with its rule broken. `cd islands && cargo kani --exact --harness <module>::proofs::<name>` runs one.
