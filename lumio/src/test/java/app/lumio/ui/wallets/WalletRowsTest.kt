@@ -98,12 +98,21 @@ class WalletRowsTest {
     }
 
     @Test
-    fun accountSummaryIsTheScriptOrTheAssetCountWithoutTheAddress() {
-        val held = account(Networks.evm(10143L), balance = coins("12.5"))
-        assertEquals("1 asset", accountSummary(held, tokens = 0))
+    fun accountSummaryIsTheScriptForBitcoinTheChainWithNoTokenAndTheAssetCountWithTokens() {
+        val held = account(Networks.evm(10143L), balance = coins("12.5")).copy(networkName = "Ethereum")
+        assertEquals("Ethereum", accountSummary(held, tokens = 0), "an account that holds no token names its chain")
         assertEquals("3 assets", accountSummary(held, tokens = 2), "the coin and two tokens")
         val bitcoin = account(Networks.BTC_TESTNET4, script = "Native SegWit")
         assertEquals("Native SegWit", accountSummary(bitcoin, tokens = 0))
+    }
+
+    @Test
+    fun aBitcoinBalanceShowsFourDecimalsCutDownAndOtherCoinsAsBefore() {
+        val btc = NativeAsset("BTC-T4", "BTC", "Bitcoin testnet4", NetworkId(Networks.BTC_TESTNET4, testnet = true), BigDecimal("0.2"))
+        assertEquals("0.2000", nativeCoins(btc), "the frame's 0.2000 BTC")
+        assertEquals("0.0104", nativeCoins(btc.copy(balance = BigDecimal("0.0104"))))
+        assertEquals("0.0000", nativeCoins(btc.copy(balance = BigDecimal("0.00009"))), "cut down, never up")
+        assertEquals("12.5", nativeCoins(coins("12.5")), "other coins keep HomeFormat.coins")
     }
 
     @Test

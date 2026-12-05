@@ -34,7 +34,6 @@ import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.data.Clock
 import app.lumio.data.WallClock
-import app.lumio.home.HomeFormat
 import app.lumio.network.NetworkMode
 import app.lumio.ui.kit.ClearAirAmount
 import app.lumio.ui.kit.ClearAirChangeLine
@@ -329,7 +328,7 @@ private fun AccountValue(account: WalletAccount, usd: Double?, showTotal: Boolea
             }
             return@Column
         }
-        val coins = "${HomeFormat.coins(balance.balance)} ${balance.symbol}"
+        val coins = "${nativeCoins(balance)} ${balance.symbol}"
         if (usd == null) {
             ClearAirAmount(text = coins, hidden = !showBalances, style = ClearAirType.rowValue)
         } else {

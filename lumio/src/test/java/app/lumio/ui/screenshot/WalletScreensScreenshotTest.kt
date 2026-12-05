@@ -614,7 +614,7 @@ class WalletScreensScreenshotTest {
 
     /** The approved frame p1-06: PulsarNova of Air 1 in the account page's top bar, with the Assets and Activity tabs and the balance. */
     private val frameAccountScreen: @Composable () -> Unit = {
-        LumioPageScreen(title = "PulsarNova", backLabel = null, offline = null, onBack = {}, onLock = {}) {
+        LumioPageScreen(title = "PulsarNova", backLabel = null, offline = null, onBack = {}, onLock = {}, index = "#5") {
             AccountScreen(
                 walletName = "Air 1",
                 account = frameAccount,

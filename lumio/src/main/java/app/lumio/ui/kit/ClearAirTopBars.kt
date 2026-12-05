@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -42,6 +43,12 @@ private val ICON_SIZE = 22.dp
 private val TITLE_START = 6.dp
 private val TITLE_GAP = 6.dp
 private val SWITCHER_CHEVRON = 16.dp
+
+/** The space between a page's title and its index, such as "#5". */
+private val TITLE_INDEX_GAP = 10.dp
+
+/** The index after a page's title: the mono index style of a row's index, 11.5 sp medium. */
+private val TOP_BAR_INDEX = ClearAirType.address.copy(fontSize = 11.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium)
 
 /** The top bar's title: 18 sp, bold, one step under a row title. */
 private val topBarTitle
@@ -93,7 +100,7 @@ fun ClearAirRootTopBar(
 /**
  * The top bar of a page: a back arrow labelled "Back to [backLabel]", or just "Back" when [backLabel] is null, the page's [title], which wraps rather
  * than clips, and the lock. Back and the system back both return one page. A page that ends the flow rather than going back ([close]) shows a ×
- * labelled "Close" in place of the arrow.
+ * labelled "Close" in place of the arrow. An [index], such as "#5", follows the title in the index style, 10 dp after it.
  */
 @Composable
 fun ClearAirPageTopBar(
@@ -103,6 +110,7 @@ fun ClearAirPageTopBar(
     onLock: () -> Unit,
     modifier: Modifier = Modifier,
     close: Boolean = false,
+    index: String? = null,
 ) {
     val palette = LocalClearAirPalette.current
     Row(
@@ -114,13 +122,19 @@ fun ClearAirPageTopBar(
         } else {
             ClearAirIconButton(glyph = ClearAirGlyph.BACK, label = backLabel?.let { "Back to $it" } ?: "Back", onClick = onBack)
         }
-        Text(
-            text = title,
-            modifier = Modifier.weight(1f).padding(start = TITLE_START).spokenMint(title),
-            style = topBarTitle,
-            color = palette.ink,
-            textAlign = TextAlign.Start,
-        )
+        Row(modifier = Modifier.weight(1f).padding(start = TITLE_START), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = title,
+                modifier = Modifier.weight(1f, fill = index == null).spokenMint(title),
+                style = topBarTitle,
+                color = palette.ink,
+                textAlign = TextAlign.Start,
+            )
+            if (index != null) {
+                Spacer(Modifier.width(TITLE_INDEX_GAP))
+                Text(text = index, style = TOP_BAR_INDEX, color = palette.ink2, maxLines = 1)
+            }
+        }
         ClearAirIconButton(glyph = ClearAirGlyph.LOCK, label = "Lock", onClick = onLock)
     }
 }
