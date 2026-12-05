@@ -127,6 +127,45 @@ class CborTest {
         }
     }
 
+    // FS-659 P4.1b: an order by length first (RFC 7049) answers these two maps the other way round, so the order is by the bytes alone.
+    @Test
+    fun decodeRequestOrdersKeysByTheirBytesNotByTheirLength() {
+        Cbor.decodeRequest(Numeric.hexStringToByteArray("a21864006000")) // {100: 0, "": 0}: 18 64 before 60
+        assertFailsWith<MalformedPayloadException> {
+            Cbor.decodeRequest(Numeric.hexStringToByteArray("a26000186400")) // {"": 0, 100: 0}
+        }
+    }
+
+    // FS-659 P4.1b: the first byte at which two keys differ decides, read as an unsigned byte: 18 7f before 18 80, and 61 61 before 61 62.
+    @Test
+    fun decodeRequestComparesKeysAtTheirFirstDifferentByteAsUnsigned() {
+        Cbor.decodeRequest(Numeric.hexStringToByteArray("a2187f00188000")) // {127: 0, 128: 0}
+        Cbor.decodeRequest(Numeric.hexStringToByteArray("a2616100616200")) // {"a": 0, "b": 0}
+        assertFailsWith<MalformedPayloadException> {
+            Cbor.decodeRequest(Numeric.hexStringToByteArray("a2188000187f00")) // {128: 0, 127: 0}
+        }
+        assertFailsWith<MalformedPayloadException> {
+            Cbor.decodeRequest(Numeric.hexStringToByteArray("a2616200616100")) // {"b": 0, "a": 0}
+        }
+    }
+
+    // FS-659 P4.1b: each key is compared with the key before it, not with the first, and in a map inside a map or an array too.
+    @Test
+    fun decodeRequestChecksEachKeyAgainstTheKeyBeforeItInEveryMap() {
+        Cbor.decodeRequest(Numeric.hexStringToByteArray("a3010002000300")) // {1: 0, 2: 0, 3: 0}
+        Cbor.decodeRequest(Numeric.hexStringToByteArray("a101a201000200")) // {1: {1: 0, 2: 0}}
+        Cbor.decodeRequest(Numeric.hexStringToByteArray("81a201000200")) // [{1: 0, 2: 0}]
+        assertFailsWith<MalformedPayloadException> {
+            Cbor.decodeRequest(Numeric.hexStringToByteArray("a3010003000200")) // {1: 0, 3: 0, 2: 0}
+        }
+        assertFailsWith<MalformedPayloadException> {
+            Cbor.decodeRequest(Numeric.hexStringToByteArray("a101a202000100")) // {1: {2: 0, 1: 0}}
+        }
+        assertFailsWith<MalformedPayloadException> {
+            Cbor.decodeRequest(Numeric.hexStringToByteArray("81a202000100")) // [{2: 0, 1: 0}]
+        }
+    }
+
     // Released Lensly 1.3.0 wrote an Address Book entry with a label as keys 1, 2, 3, 5, 4. Its pairing still reads by default.
     @Test
     fun releasedUnsortedPairingKeysStillDecodeByDefault() {

@@ -79,6 +79,22 @@ class AbiDecoderTest {
         assertRefused(call(padded), listOf(WhitelistParam("v", "bytes4")), AbiDecoder.PADDING_REFUSAL)
     }
 
+    // FS-656 P2.8b: a bytesN word shows its first N bytes only, so the decoder refuses a word with any other byte that is not zero.
+    @Test
+    fun aBytesNWordWithAnyNonZeroByteAfterItsFirstNBytesIsRefused() {
+        for (n in 1..31) {
+            val param = WhitelistParam("v", "bytes$n")
+            val clean = "ab".repeat(n) + "00".repeat(32 - n)
+            assertEquals("0x" + "ab".repeat(n), shown(param, clean), "bytes$n")
+            for (position in n until 32) {
+                for (byte in listOf("01", "80")) {
+                    val dirty = clean.substring(0, 2 * position) + byte + clean.substring(2 * position + 2)
+                    assertRefused(call(dirty), listOf(param), AbiDecoder.PADDING_REFUSAL)
+                }
+            }
+        }
+    }
+
     @Test
     fun calldataMustBeExactlyTheSelectorAndOneWordPerStaticParam() {
         val params = listOf(WhitelistParam("v", "uint256"))
