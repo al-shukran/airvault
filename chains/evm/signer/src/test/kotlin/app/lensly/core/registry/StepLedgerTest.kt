@@ -514,6 +514,22 @@ class StepLedgerTest {
         none.arg(0).unshownAsDefault(Default.WITHDRAWAL_OWNER_CALLER, none)
     }
 
+    // FS-660 P2.5b: the value a line counts as shown is the one whose text `shown` wrote into the line, and no other.
+    @Test
+    fun aValueALineShowsHasItsTextInTheLine() {
+        val ledger = StepLedger()
+        val pool = ledger.register(listOf(param("a", "address", address(aavePool)))).single()
+        val shown = line {
+            text("Pay ")
+            shown(pool, Display.FullAddress)
+        }
+
+        assertEquals("Pay 0x8787 0Bca 3F3f D633 5C3F 4ce8 392D 6935 0B4f A4E2", shown.text)
+        assertEquals(1, shown.shown.size)
+        assertTrue(shown.shown.single() === pool)
+        assertEquals(StepsVerdict.Shown, ledger.verdict(described = true, lineCount = 1, warningCount = 0, shown = CallSteps(shown).shown))
+    }
+
     @Test
     fun aValueShownOnlyInAWarningCountsAsShown() {
         val ledger = StepLedger()
