@@ -1,20 +1,24 @@
 package app.lumio.ui.wallets
 
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.text.TextLayoutResult
 import app.airvault.core.model.AccountId
+import app.airvault.core.model.AddressGroups
 import app.airvault.core.model.ChainId
 import app.lensly.ui.theme.ClearAirTheme
+import app.lensly.ui.theme.ClearAirType
 import app.lumio.data.Clock
 import app.lumio.data.net.Networks
 import app.lumio.network.NetworkMode
 import app.lumio.ui.kit.ADDRESS_LINE_TAG
-import app.lumio.ui.kit.spokenAddress
+import app.lumio.ui.kit.canonicalAddress
 import app.lumio.wallets.WalletAccount
 import app.lumio.wallets.WalletReads
 import org.junit.Assert.assertEquals
@@ -34,6 +38,9 @@ class WalletScreenTest {
     val compose = createComposeRule()
 
     private val ethereum: ChainId = Networks.evm(1L)
+
+    /** The short form of [EVM_LOWER] in its checksum case: its first six and last four characters around an ellipsis. */
+    private val SHORT_ADDRESS = canonicalAddress(EVM_LOWER).let { it.take(6) + "…" + it.takeLast(4) }
 
     private fun render(
         changePct: Double? = null,
@@ -139,12 +146,22 @@ class WalletScreenTest {
     }
 
     @Test
-    fun anAccountRowShowsItsAddressAsTheChecksumAddressLineAndSpeaksIt() {
+    fun anAccountRowWritesItsAddressInTheShortFormInTheDescriptionFont() {
         render(address = EVM_LOWER)
 
-        // The row's address line says the address group by group in its EIP-55 checksum case: the spoken text carries the checksum capitals.
-        val spoken = compose.onNodeWithTag(ADDRESS_LINE_TAG, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].first().text
-        assertEquals(spokenAddress(EVM_LOWER).text, spoken)
+        // The frames set the short address and the summary on one line in the sans description style, with the checksum capitals; no mono address line.
+        val layout = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(SHORT_ADDRESS, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layout)
+        assertEquals(ClearAirType.body.fontFamily, layout.first().layoutInput.style.fontFamily)
+        assertTrue(compose.onAllNodesWithTag(ADDRESS_LINE_TAG, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun anAccountRowSpeaksTheWholeAddressGroupByGroup() {
+        render(address = EVM_LOWER)
+
+        // The short form is drawn, but the address is spoken in full, in its checksum case, group by group.
+        compose.onNodeWithContentDescription(AddressGroups.group(canonicalAddress(EVM_LOWER)).split(" ").joinToString(", "), useUnmergedTree = true).assertExists()
     }
 
     private companion object {

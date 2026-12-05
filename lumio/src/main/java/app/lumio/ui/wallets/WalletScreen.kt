@@ -19,6 +19,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.airvault.core.model.AddressGroups
+import app.lumio.ui.kit.canonicalAddress
+import app.lumio.ui.kit.spokenFullAddress
 import app.lensly.app.familyLabel
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -252,8 +255,16 @@ private fun ChainIsland(
     }
 }
 
+/** The line under an account's title: its address in the frames' short form and its summary, such as "0x1020…122D · 3 assets". */
+internal fun accountLine(account: WalletAccount, tokens: Int): String =
+    listOfNotNull(AddressGroups.compact(canonicalAddress(account.address)), accountSummary(account, tokens)).joinToString(" · ")
+
+/** The same line for a screen reader: the whole address spoken group by group, then the summary. */
+internal fun accountSpoken(account: WalletAccount, tokens: Int): String =
+    listOfNotNull(spokenFullAddress(account.address), accountSummary(account, tokens)).joinToString(", ")
+
 /**
- * One account of a wallet: its monogram, its title with its asset count and its address under it, and its value at the right. The value is its dollars
+ * One account of a wallet: its monogram, its title, its short address and summary on one line, and its value at the right. The value is its dollars
  * when it has a price, with its coins under it; a balance no read has reached is a bar of the value's size.
  */
 @Composable
@@ -271,8 +282,8 @@ private fun AccountItem(
     ClearAirRow(
         title = accountTitle(account),
         index = accountIndex(account),
-        description = accountSummary(account, tokens),
-        address = account.address,
+        description = accountLine(account, tokens),
+        descriptionSpoken = accountSpoken(account, tokens),
         leading = { ClearAirMonogram(text = monogramOf(account)) },
         trailing = { AccountValue(account = account, usd = usd, showTotal = showTotal, showBalances = showBalances, slot = slot, clock = clock) },
         onClick = onClick,

@@ -25,4 +25,11 @@ class AddressGroupsTest {
         assertEquals("bc1qar…5mdq", AddressGroups.short("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"))
         assertEquals("1A1zP1eP5Q", AddressGroups.short("1A1zP1eP5Q"))
     }
+
+    @Test
+    fun aCompactAddressIsItsFirstSixAndLastFourCharactersAroundAnEllipsis() {
+        assertEquals("0x1020…122D", AddressGroups.compact("0x1020" + "0".repeat(32) + "122D"))
+        assertEquals("bc1qar…5mdq", AddressGroups.compact("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"))
+        assertEquals("abcdef…ghij", AddressGroups.compact("abcdefghij"))
+    }
 }
