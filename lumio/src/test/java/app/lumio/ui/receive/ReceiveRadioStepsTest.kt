@@ -1,20 +1,30 @@
 package app.lumio.ui.receive
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import app.lensly.ui.theme.ClearAirTheme
+import app.lensly.ui.theme.ClearAirType
 import app.lumio.receive.ReceiveAccount
 import app.lumio.receive.ReceiveAnswers
 import app.lumio.receive.ReceiveCoin
 import app.lumio.receive.ReceiveNetwork
 import app.lumio.ui.home.AssetIconSpec
+import app.lumio.ui.kit.spokenAddress
+import kotlin.test.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
+
+private const val NBSP = "\u00A0"
 
 /**
  * The network and account steps of a Receive: each choice is a radio row that names what it is, and a tap picks it and goes on to the next step. The
@@ -28,6 +38,7 @@ class ReceiveRadioStepsTest {
 
     private val pulsar = ReceiveAccount(name = "PulsarNova", label = "Trading", group = "DeFi", address = "0x1020304050607080901122b", index = 5)
     private val felix = ReceiveAccount(name = "FelixStone", label = "Savings", group = "Core", address = "0x1020304050607080901127a", index = 0)
+    private val checksummed = ReceiveAccount(name = "Vault", label = "Cold", group = null, address = "0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed")
     private val ethereum = ReceiveNetwork(name = "Ethereum", icon = AssetIconSpec.Letter("E"), accounts = listOf(pulsar))
     private val base = ReceiveNetwork(
         name = "Base L2 on Ethereum",
@@ -59,6 +70,20 @@ class ReceiveRadioStepsTest {
         }
     }
 
+    private fun showAccounts(network: ReceiveNetwork) {
+        compose.setContent {
+            ClearAirTheme {
+                ReceiveFlowSheet(
+                    visible = true,
+                    opening = 0,
+                    start = ReceiveAnswers(coin = usdc.copy(networks = listOf(network)), network = network),
+                    assets = emptyList(),
+                    onClose = {},
+                )
+            }
+        }
+    }
+
     @Test
     fun theNetworkStepNamesEachNetworkWithWhatItIs() {
         show()
@@ -79,7 +104,7 @@ class ReceiveRadioStepsTest {
         compose.onNodeWithText("Into Which Account?").assertIsDisplayed()
         compose.onNodeWithText("PulsarNova").assertIsDisplayed()
         compose.onNodeWithText("#5").assertIsDisplayed()
-        compose.onNodeWithText("Trading · Group DeFi · 0x1020 3040 … 9011 22b").assertIsDisplayed()
+        compose.onNodeWithText("Trading · Group DeFi · 0x1020${NBSP}3040${NBSP}… 9011${NBSP}22b").assertIsDisplayed()
     }
 
     @Test
@@ -88,25 +113,50 @@ class ReceiveRadioStepsTest {
 
         compose.onNodeWithText("Base").performClick()
 
-        compose.onNodeWithText("Trading · Group DeFi · 0x1020 3040 … 9011 22b").assertIsDisplayed()
+        val row = "Trading · Group DeFi · 0x1020${NBSP}3040${NBSP}… 9011${NBSP}22b"
+        compose.onNodeWithText(row, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun anAccountRowSpeaksItsAddressAsMasterDoes() {
+        show()
+
+        compose.onNodeWithText("Base").performClick()
+
+        val row = "Trading · Group DeFi · 0x1020${NBSP}3040${NBSP}… 9011${NBSP}22b"
+        val spoken = compose.onNodeWithText(row, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].first().text
+        assertEquals("Trading · Group DeFi · " + spokenAddress(pulsar.address).text, spoken)
+    }
+
+    @Test
+    fun anAccountRowShowsTheChecksumAddressAndSpeaksItsGroups() {
+        showAccounts(ReceiveNetwork(name = "Ethereum", icon = AssetIconSpec.Letter("E"), accounts = listOf(checksummed, felix)))
+
+        val row = "Cold · 0x5aAe${NBSP}b605${NBSP}… Ef1B${NBSP}eAed"
+        compose.onNodeWithText(row, useUnmergedTree = true).assertIsDisplayed()
+        val spoken = compose.onNodeWithText(row, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].first().text
+        assertEquals("Cold · " + spokenAddress(checksummed.address).text, spoken)
+    }
+
+    @Test
+    fun anAccountMonogramIsTheLabelFaceBoldAtTwelveAndAHalfPoints() {
+        show()
+
+        compose.onNodeWithText("Base").performClick()
+
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("PN", useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val style = layouts.single().layoutInput.style
+        assertEquals(ClearAirType.label.fontFamily, style.fontFamily)
+        assertEquals(12.5.sp, style.fontSize)
+        assertEquals(FontWeight.Bold, style.fontWeight)
     }
 
     @Test
     fun anAccountWithNeitherLabelNorGroupSaysNoLabelAndItsShortAddress() {
         val plain = ReceiveAccount(name = "Account 3", label = null, group = null, address = "0x1020304050607080901127a1020304050607080")
-        val network = ReceiveNetwork(name = "Ethereum", icon = AssetIconSpec.Letter("E"), accounts = listOf(plain, felix))
-        compose.setContent {
-            ClearAirTheme {
-                ReceiveFlowSheet(
-                    visible = true,
-                    opening = 0,
-                    start = ReceiveAnswers(coin = usdc.copy(networks = listOf(network)), network = network),
-                    assets = emptyList(),
-                    onClose = {},
-                )
-            }
-        }
+        showAccounts(ReceiveNetwork(name = "Ethereum", icon = AssetIconSpec.Letter("E"), accounts = listOf(plain, felix)))
 
-        compose.onNodeWithText("No label · 0x1020 3040 … 0607 080").assertIsDisplayed()
+        compose.onNodeWithText("No label · 0x1020${NBSP}3040${NBSP}… 0607${NBSP}080").assertIsDisplayed()
     }
 }

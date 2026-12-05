@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,12 +28,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.airvault.core.model.AddressGroups
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -46,11 +50,14 @@ import app.lumio.receive.monogramOf
 import app.lumio.ui.home.AssetIcon
 import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.kit.ClearAirDisc
+import app.lumio.ui.kit.shortAddressLineText
+import app.lumio.ui.kit.spokenAddress
 import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
 import app.lumio.ui.kit.ClearAirIconButton
 import app.lumio.ui.kit.ClearAirRadio
+import app.lumio.ui.kit.ROW_DESCRIPTION
 import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.ClearAirSheet
 
@@ -78,8 +85,8 @@ private val SEARCH_CORNER = 24.dp
 /** The inset of a step's back arrow, whose 48 dp target starts here. */
 private val BACK_INSET = 6.dp
 
-/** The monogram of an account: the mono face at 12.5 sp, spaced as the frame sets it. */
-private val MONOGRAM = ClearAirType.address.copy(fontSize = 12.5.sp, lineHeight = 16.sp, letterSpacing = 0.3.sp)
+/** The initials of an account: the label face, bold, at 12.5 sp, as the frame sets them. */
+private val MONOGRAM = ClearAirType.label.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
 
 /**
  * The Receive sheet: the one short task of receiving, asked one question at a time in the same sheet. [start] holds what the Receive already knows, so a
@@ -292,6 +299,7 @@ private fun ReceiveAccountStep(
                 title = account.name,
                 index = account.index?.let { "#$it" },
                 detail = accountDetail(account),
+                address = account.address,
                 leading = { Monogram(initials = monogramOf(account.name)) },
                 divider = index > 0,
                 onPick = { onPick(account) },
@@ -313,11 +321,13 @@ private fun RadioRow(
     divider: Boolean,
     onPick: () -> Unit,
     index: String? = null,
+    address: String? = null,
 ) {
     ClearAirRow(
         title = title,
         index = index,
         description = detail,
+        descriptionLine = address?.let { accountDetailLine(text = detail.orEmpty(), address = it) },
         leading = leading,
         trailing = { ClearAirRadio(selected = false, modifier = Modifier.offset(y = 2.dp)) },
         onClick = onPick,
@@ -374,11 +384,30 @@ private fun Monogram(initials: String) {
 private fun networkDetail(network: ReceiveNetwork): String? = network.name.removePrefix(network.label).trim().ifEmpty { null }
 
 /**
- * The line under an account's name: its label, its group and its short address, as in "Trading · Group DeFi · 0x1020 3040 … 9011 22b". An account with no label
- * says "No label", and one with no group has no group part.
+ * The line under an account's name: its label and its group, as in "Trading · Group DeFi". An account with no label says "No label", and one with no group has no
+ * group part. Its address follows on the same line, in [accountDetailLine].
  */
 private fun accountDetail(account: ReceiveAccount): String =
-    listOfNotNull(account.label ?: "No label", account.group?.let { "Group $it" }, AddressGroups.short(account.address)).joinToString(" · ")
+    listOfNotNull(account.label ?: "No label", account.group?.let { "Group $it" }).joinToString(" · ")
+
+/**
+ * The detail line of an account: its [text], then its short address in groups with the no-break spaces of an address row. A screen reader says the address as
+ * master's address line does, with [spokenAddress].
+ */
+private fun accountDetailLine(text: String, address: String): @Composable RowScope.() -> Unit = {
+    val palette = LocalClearAirPalette.current
+    val shown = "$text · ${shortAddressLineText(address)}"
+    val spoken = buildAnnotatedString {
+        append("$text · ")
+        append(spokenAddress(address))
+    }
+    Text(
+        text = shown,
+        style = ROW_DESCRIPTION,
+        color = palette.ink2,
+        modifier = Modifier.semantics { this[SemanticsProperties.Text] = listOf(spoken, AnnotatedString(shown)) },
+    )
+}
 
 private fun ReceiveCoin.matches(query: String): Boolean {
     val needle = query.trim()
