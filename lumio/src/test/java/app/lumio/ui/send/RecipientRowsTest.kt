@@ -3,10 +3,8 @@ package app.lumio.ui.send
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import app.lensly.ui.theme.ClearAirTheme
-import app.lumio.ui.kit.ADDRESS_LINE_TAG
 import app.lumio.ui.kit.spokenAddress
 import kotlin.test.assertEquals
 import org.junit.Rule
@@ -16,7 +14,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 import org.web3j.crypto.Keys
 
-/** The Recipient page's rows (#1692): the line under a name is who it is, and its address is a line of its own, in checksum case for an EVM address. */
+/**
+ * The Recipient page's rows follow the approved frame (owner ruling 2026-12-06): one line under a name reads "detail · short address", as "Air 1 · 0x9414…6598",
+ * in checksum case for an EVM address, and the screen reader says the whole address character by character.
+ */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RecipientRowsTest {
@@ -27,7 +28,7 @@ class RecipientRowsTest {
     private val bitcoin = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
 
     @Test
-    fun eachRowSaysWhoItIsAndShowsItsAddressInGroupsOfFourInChecksumCase() {
+    fun eachRowShowsItsDetailAndShortAddressAndSaysTheWholeAddress() {
         compose.setContent {
             ClearAirTheme {
                 SendRecipientPage(
@@ -49,8 +50,9 @@ class RecipientRowsTest {
             }
         }
 
-        compose.onNodeWithText("Your account", useUnmergedTree = true).assertIsDisplayed()
-        val spoken = compose.onAllNodesWithTag(ADDRESS_LINE_TAG, useUnmergedTree = true).fetchSemanticsNodes().map { it.config[SemanticsProperties.Text].first().text }
-        assertEquals(listOf(spokenAddress(Keys.toChecksumAddress(lower)).text, spokenAddress(bitcoin).text), spoken)
+        compose.onNodeWithText("Your account · 0x9414…6598", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Address Book · bc1qw5…f3t4", useUnmergedTree = true).fetchSemanticsNode()
+        val spoken = compose.onNodeWithText("Your account · 0x9414…6598", useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
+        assertEquals("Your account, " + spokenAddress(Keys.toChecksumAddress(lower), lead = null).text, spoken)
     }
 }

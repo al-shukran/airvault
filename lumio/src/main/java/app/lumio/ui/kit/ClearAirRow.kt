@@ -23,11 +23,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -65,7 +68,7 @@ private val INDEX = ClearAirType.address.copy(fontSize = 11.5.sp, lineHeight = 1
 /**
  * A row of a list: an optional [leading] logo, monogram or glyph disc, a [title], a [description] under it when given, an optional [trailing] value, and a
  * chevron when the row opens something ([onClick]). The row is 62 dp at least and grows with its text, which wraps and is never cut. A [descriptionSuffix]
- * is drawn in the description's text right after its last word, such as a row of chain logos, so it follows that word when the description wraps. A [descriptionLine] takes the place of the [description] when its parts are
+ * is drawn in the description's text right after its last word, such as a row of chain logos, so it follows that word when the description wraps. A [descriptionSpoken] is what a screen reader says for the [description] in its place, such as an address said in full. A [descriptionAddress] is an address drawn after the [description] and a " · ", in the mono face, as the send frames have "Air 1 · 0x1020…122D"; the description keeps its own face. A [descriptionLine] takes the place of the [description] when its parts are
  * separate elements, such as a status glyph, its word and a note. A [tag] and an [index] follow the title. A [divider] is a hairline on the
  * row's top edge, which starts at the text when the row has a [leading] mark and at the gutter when it has none, so a list sets it on every row but the
  * first. A [lineBox] row sets its title and description in the line box of the mock's browser, centred as its flex row centres them, as the approved
@@ -78,6 +81,8 @@ fun ClearAirRow(
     title: String,
     modifier: Modifier = Modifier,
     description: String? = null,
+    descriptionSpoken: String? = null,
+    descriptionAddress: String? = null,
     descriptionLine: (@Composable RowScope.() -> Unit)? = null,
     descriptionSuffix: InlineTextContent? = null,
     leading: (@Composable () -> Unit)? = null,
@@ -93,6 +98,7 @@ fun ClearAirRow(
     address: String? = null,
     titleLift: Dp = 0.dp,
     descriptionLift: Dp = 0.dp,
+    indexLift: Dp = 0.dp,
 ) {
     val palette = LocalClearAirPalette.current
     val titleStyle = if (lineBox) ClearAirType.rowTitle.inLineBox() else ClearAirType.rowTitle
@@ -129,7 +135,7 @@ fun ClearAirRow(
                     modifier = Modifier.weight(1f, fill = false).spokenMint(title).offset(y = -titleLift),
                 )
                 if (index != null) {
-                    Text(text = index, style = INDEX, color = palette.ink2, maxLines = 1, modifier = Modifier.padding(start = ClearAirSpacing.xxs))
+                    Text(text = index, style = INDEX, color = palette.ink2, maxLines = 1, modifier = Modifier.padding(start = ClearAirSpacing.xxs).offset(y = -indexLift))
                 }
                 if (tag != null) {
                     ClearAirTag(text = tag, modifier = Modifier.padding(start = 6.dp))
@@ -138,9 +144,11 @@ fun ClearAirRow(
             val descriptionModifier = (if (lineBox) Modifier.offset { IntOffset(0, LINE_BOX_DESCRIPTION_NUDGE.toPx().toInt()) } else Modifier).offset(y = -descriptionLift)
             if (descriptionLine != null) {
                 Row(modifier = descriptionModifier, verticalAlignment = Alignment.CenterVertically, content = descriptionLine)
+            } else if (descriptionAddress != null) {
+                Text(text = addressRun(description, descriptionAddress), style = descriptionStyle, color = palette.ink2, modifier = descriptionModifier.spokenAs(descriptionSpoken))
             } else if (description != null) {
                 if (descriptionSuffix == null) {
-                    Text(text = description, style = descriptionStyle, color = palette.ink2, modifier = descriptionModifier.spokenMint(description))
+                    Text(text = description, style = descriptionStyle, color = palette.ink2, modifier = descriptionModifier.spokenMint(description).spokenAs(descriptionSpoken))
                 } else {
                     // The word joiner keeps the suffix on its last word's line; the description is spoken without the suffix's placeholder.
                     Text(
@@ -183,6 +191,16 @@ fun ClearAirRow(
         content = content,
     )
 }
+
+/** [description] and then [address] after a " · ": the address in the address face, and the rest in the description's face. */
+private fun addressRun(description: String?, address: String): AnnotatedString = buildAnnotatedString {
+    if (!description.isNullOrEmpty()) append("$description · ")
+    withStyle(SpanStyle(fontFamily = ClearAirType.address.fontFamily)) { append(address) }
+}
+
+/** Says [spoken] for this node instead of its text; a null [spoken] leaves the node as it is. */
+private fun Modifier.spokenAs(spoken: String?): Modifier =
+    if (spoken == null) this else semantics { this[SemanticsProperties.ContentDescription] = listOf(spoken) }
 
 /** A logo, monogram or glyph on the raised disc that leads a row, 36 dp unless a page head sets its own [size]. */
 @Composable

@@ -7865,1660 +7865,3166 @@
 }
 ]
 },
+"ethereum_send_recipient": {
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740.0,
+"elements": [
+{
+"id": "e0",
+"what": "TESTNET \u00b7 TEST FUNDS HAVE NO VALUE",
+"x": 61,
+"top": 0.0,
+"bottom": 24.0
+},
+{
+"id": "e2",
+"what": "icon",
+"x": 19,
+"top": 43.0,
+"bottom": 57.0
+},
+{
+"id": "e3",
+"what": "Send",
+"x": 58,
+"top": 42.0,
+"bottom": 57.0
+},
+{
+"id": "e4",
+"what": "icon",
+"x": 319,
+"top": 42.0,
+"bottom": 59.0
+},
+{
+"id": "e5",
+"what": "box",
+"x": 24.14,
+"top": 74.0,
+"bottom": 99.0
+},
+{
+"id": "e6",
+"what": "box",
+"x": 35,
+"top": 79.0,
+"bottom": 94.0
+},
+{
+"id": "e7",
+"what": "box",
+"x": 98.89,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e8",
+"what": "box",
+"x": 109.75,
+"top": 84.0,
+"bottom": 89.0
+},
+{
+"id": "e9",
+"what": "box",
+"x": 173.64,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e10",
+"what": "box",
+"x": 184.5,
+"top": 84.0,
+"bottom": 89.0
+},
+{
+"id": "e11",
+"what": "box",
+"x": 248.39,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e12",
+"what": "box",
+"x": 259.25,
+"top": 85.0,
+"bottom": 88.0
+},
+{
+"id": "e13",
+"what": "box",
+"x": 323.14,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e14",
+"what": "\u00b7 1 OF 5",
+"x": 189.25,
+"top": 105.0,
+"bottom": 113.0
+},
+{
+"id": "e15",
+"what": "RECIPIENT",
+"x": 126.8,
+"top": 105.0,
+"bottom": 113.0
+},
+{
+"id": "e18",
+"what": "Address or Name",
+"x": 39,
+"top": 214.0,
+"bottom": 224.0
+},
+{
+"id": "e19",
+"what": "box",
+"x": 34,
+"top": 214.0,
+"bottom": 223.0
+},
+{
+"id": "e20",
+"what": "0x\u2026, bc1\u2026, or a name",
+"x": 38,
+"top": 240.0,
+"bottom": 252.0
+},
+{
+"id": "e21",
+"what": "icon",
+"x": 253,
+"top": 237.0,
+"bottom": 255.0
+},
+{
+"id": "e22",
+"what": "icon",
+"x": 299,
+"top": 245.0,
+"bottom": 247.0
+},
+{
+"id": "e23",
+"what": "YOUR ACCOUNTS",
+"x": 20,
+"top": 301.0,
+"bottom": 310.0
+},
+{
+"id": "e24",
+"what": "FS",
+"x": 28.39,
+"top": 329.0,
+"bottom": 365.0
+},
+{
+"id": "e25",
+"what": "box",
+"x": 20,
+"top": 329.0,
+"bottom": 365.0
+},
+{
+"id": "e26",
+"what": "FelixStone",
+"x": 68,
+"top": 332.0,
+"bottom": 344.0
+},
+{
+"id": "e27",
+"what": "#0",
+"x": 156.88,
+"top": 334.0,
+"bottom": 343.0
+},
+{
+"id": "e28",
+"what": "Air 1 \u00b7 0x1020\u2026122D",
+"x": 68,
+"top": 351.0,
+"bottom": 361.0
+},
+{
+"id": "e29",
+"what": "icon",
+"x": 324,
+"top": 342.0,
+"bottom": 352.0
+},
+{
+"id": "e30",
+"what": "NL",
+"x": 28.08,
+"top": 391.0,
+"bottom": 427.0
+},
+{
+"id": "e31",
+"what": "box",
+"x": 20,
+"top": 391.0,
+"bottom": 427.0
+},
+{
+"id": "e32",
+"what": "NothingLess",
+"x": 68,
+"top": 394.0,
+"bottom": 406.0
+},
+{
+"id": "e33",
+"what": "#1",
+"x": 172.83,
+"top": 396.0,
+"bottom": 405.0
+},
+{
+"id": "e34",
+"what": "Air 1 \u00b7 0x1020\u2026127a",
+"x": 68,
+"top": 413.0,
+"bottom": 423.0
+},
+{
+"id": "e35",
+"what": "icon",
+"x": 324,
+"top": 404.0,
+"bottom": 414.0
+},
+{
+"id": "e36",
+"what": "ADDRESS BOOK",
+"x": 20,
+"top": 463.0,
+"bottom": 471.0
+},
+{
+"id": "e37",
+"what": "from Lensly",
+"x": 277.89,
+"top": 461.0,
+"bottom": 472.0
+},
+{
+"id": "e38",
+"what": "ED",
+"x": 27.53,
+"top": 493.0,
+"bottom": 529.0
+},
+{
+"id": "e39",
+"what": "box",
+"x": 20,
+"top": 493.0,
+"bottom": 529.0
+},
+{
+"id": "e40",
+"what": "Exchange Deposit",
+"x": 68,
+"top": 497.0,
+"bottom": 508.0
+},
+{
+"id": "e41",
+"what": "Group Exchanges \u00b7 0x9f3c\u202641d0",
+"x": 68,
+"top": 516.0,
+"bottom": 526.0
+},
+{
+"id": "e42",
+"what": "icon",
+"x": 324,
+"top": 506.0,
+"bottom": 516.0
+},
+{
+"id": "e43",
+"what": "LP",
+"x": 28.69,
+"top": 555.0,
+"bottom": 591.0
+},
+{
+"id": "e44",
+"what": "box",
+"x": 20,
+"top": 555.0,
+"bottom": 591.0
+},
+{
+"id": "e45",
+"what": "Lena Park",
+"x": 68,
+"top": 559.0,
+"bottom": 571.0
+},
+{
+"id": "e46",
+"what": "Group Friends \u00b7 0x4b1e\u2026a07c",
+"x": 68,
+"top": 578.0,
+"bottom": 588.0
+},
+{
+"id": "e47",
+"what": "icon",
+"x": 324,
+"top": 568.0,
+"bottom": 578.0
+},
+{
+"id": "e48",
+"what": "Tap a name, or paste or scan an address.",
+"x": 75.34,
+"top": 632.0,
+"bottom": 644.0
+},
+{
+"id": "e49",
+"what": "Continue",
+"x": 142.63,
+"top": 658.0,
+"bottom": 710.0
+}
+]
+},
+"ethereum_send_recipient_invalid_address": {
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740.0,
+"elements": [
+{
+"id": "e0",
+"what": "TESTNET \u00b7 TEST FUNDS HAVE NO VALUE",
+"x": 61,
+"top": 0.0,
+"bottom": 24.0
+},
+{
+"id": "e2",
+"what": "icon",
+"x": 19,
+"top": 43.0,
+"bottom": 57.0
+},
+{
+"id": "e3",
+"what": "Send",
+"x": 58,
+"top": 42.0,
+"bottom": 57.0
+},
+{
+"id": "e4",
+"what": "icon",
+"x": 319,
+"top": 42.0,
+"bottom": 59.0
+},
+{
+"id": "e5",
+"what": "box",
+"x": 24.14,
+"top": 74.0,
+"bottom": 99.0
+},
+{
+"id": "e6",
+"what": "box",
+"x": 35,
+"top": 79.0,
+"bottom": 94.0
+},
+{
+"id": "e7",
+"what": "box",
+"x": 98.89,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e8",
+"what": "box",
+"x": 109.75,
+"top": 84.0,
+"bottom": 89.0
+},
+{
+"id": "e9",
+"what": "box",
+"x": 173.64,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e10",
+"what": "box",
+"x": 184.5,
+"top": 84.0,
+"bottom": 89.0
+},
+{
+"id": "e11",
+"what": "box",
+"x": 248.39,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e12",
+"what": "box",
+"x": 259.25,
+"top": 85.0,
+"bottom": 88.0
+},
+{
+"id": "e13",
+"what": "box",
+"x": 323.14,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e14",
+"what": "\u00b7 1 OF 5",
+"x": 189.25,
+"top": 105.0,
+"bottom": 113.0
+},
+{
+"id": "e15",
+"what": "RECIPIENT",
+"x": 126.8,
+"top": 105.0,
+"bottom": 113.0
+},
+{
+"id": "e18",
+"what": "Address or Name",
+"x": 39,
+"top": 214.0,
+"bottom": 224.0
+},
+{
+"id": "e19",
+"what": "box",
+"x": 34,
+"top": 214.0,
+"bottom": 224.0
+},
+{
+"id": "e21",
+"what": "icon",
+"x": 253,
+"top": 245.0,
+"bottom": 259.0
+},
+{
+"id": "e22",
+"what": "icon",
+"x": 299,
+"top": 251.0,
+"bottom": 253.0
+},
+{
+"id": "e23",
+"what": "This isn't a Monad Testnet address",
+"x": 43,
+"top": 297.0,
+"bottom": 308.0
+},
+{
+"id": "e24",
+"what": "icon",
+"x": 22,
+"top": 298.0,
+"bottom": 309.0
+},
+{
+"id": "e26",
+"what": "YOUR ACCOUNTS",
+"x": 20,
+"top": 375.0,
+"bottom": 384.0
+},
+{
+"id": "e27",
+"what": "FS",
+"x": 28.39,
+"top": 403.0,
+"bottom": 439.0
+},
+{
+"id": "e28",
+"what": "box",
+"x": 20,
+"top": 403.0,
+"bottom": 439.0
+},
+{
+"id": "e29",
+"what": "FelixStone",
+"x": 68,
+"top": 406.0,
+"bottom": 418.0
+},
+{
+"id": "e30",
+"what": "#0",
+"x": 156.88,
+"top": 408.0,
+"bottom": 417.0
+},
+{
+"id": "e31",
+"what": "Air 1 \u00b7 0x1020\u2026122D",
+"x": 68,
+"top": 425.0,
+"bottom": 435.0
+},
+{
+"id": "e32",
+"what": "icon",
+"x": 324,
+"top": 416.0,
+"bottom": 426.0
+},
+{
+"id": "e33",
+"what": "NL",
+"x": 28.08,
+"top": 465.0,
+"bottom": 501.0
+},
+{
+"id": "e34",
+"what": "box",
+"x": 20,
+"top": 465.0,
+"bottom": 501.0
+},
+{
+"id": "e35",
+"what": "NothingLess",
+"x": 68,
+"top": 468.0,
+"bottom": 480.0
+},
+{
+"id": "e36",
+"what": "#1",
+"x": 172.83,
+"top": 470.0,
+"bottom": 479.0
+},
+{
+"id": "e37",
+"what": "Air 1 \u00b7 0x1020\u2026127a",
+"x": 68,
+"top": 487.0,
+"bottom": 497.0
+},
+{
+"id": "e38",
+"what": "icon",
+"x": 324,
+"top": 478.0,
+"bottom": 488.0
+},
+{
+"id": "e39",
+"what": "Tap a name, or paste or scan an address.",
+"x": 75.34,
+"top": 632.0,
+"bottom": 644.0
+},
+{
+"id": "e40",
+"what": "Continue",
+"x": 142.63,
+"top": 658.0,
+"bottom": 710.0
+}
+]
+},
+"ethereum_send_amount": {
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740.0,
+"elements": [
+{
+"id": "e0",
+"what": "TESTNET \u00b7 TEST FUNDS HAVE NO VALUE",
+"x": 61,
+"top": 0.0,
+"bottom": 24.0
+},
+{
+"id": "e2",
+"what": "icon",
+"x": 19,
+"top": 43.0,
+"bottom": 57.0
+},
+{
+"id": "e3",
+"what": "Send MON",
+"x": 58,
+"top": 42.0,
+"bottom": 57.0
+},
+{
+"id": "e4",
+"what": "icon",
+"x": 319,
+"top": 42.0,
+"bottom": 59.0
+},
+{
+"id": "e5",
+"what": "box",
+"x": 24.14,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e6",
+"what": "box",
+"x": 35,
+"top": 84.0,
+"bottom": 89.0
+},
+{
+"id": "e7",
+"what": "box",
+"x": 98.89,
+"top": 74.0,
+"bottom": 99.0
+},
+{
+"id": "e8",
+"what": "box",
+"x": 109.75,
+"top": 78.0,
+"bottom": 95.0
+},
+{
+"id": "e9",
+"what": "box",
+"x": 173.64,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e10",
+"what": "box",
+"x": 184.5,
+"top": 84.0,
+"bottom": 89.0
+},
+{
+"id": "e11",
+"what": "box",
+"x": 248.39,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e12",
+"what": "box",
+"x": 259.25,
+"top": 85.0,
+"bottom": 88.0
+},
+{
+"id": "e13",
+"what": "box",
+"x": 323.14,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e14",
+"what": "\u00b7 2 OF 5",
+"x": 183.02,
+"top": 105.0,
+"bottom": 113.0
+},
+{
+"id": "e15",
+"what": "AMOUNT",
+"x": 132.91,
+"top": 105.0,
+"bottom": 113.0
+},
+{
+"id": "e16",
+"what": "TO",
+"x": 20,
+"top": 139.0,
+"bottom": 147.0
+},
+{
+"id": "e17",
+"what": "FS",
+"x": 28.39,
+"top": 167.0,
+"bottom": 203.0
+},
+{
+"id": "e18",
+"what": "box",
+"x": 20,
+"top": 167.0,
+"bottom": 203.0
+},
+{
+"id": "e19",
+"what": "FelixStone",
+"x": 68,
+"top": 170.0,
+"bottom": 182.0
+},
+{
+"id": "e20",
+"what": "#0",
+"x": 156.88,
+"top": 172.0,
+"bottom": 181.0
+},
+{
+"id": "e21",
+"what": "Your account \u00b7 0x1020\u2026122D",
+"x": 68,
+"top": 190.0,
+"bottom": 200.0
+},
+{
+"id": "e22",
+"what": "Change",
+"x": 277.92,
+"top": 179.0,
+"bottom": 190.0
+},
+{
+"id": "e23",
+"what": "FROM",
+"x": 20,
+"top": 224.0,
+"bottom": 233.0
+},
+{
+"id": "e24",
+"what": "PN",
+"x": 27.39,
+"top": 252.0,
+"bottom": 288.0
+},
+{
+"id": "e25",
+"what": "box",
+"x": 20,
+"top": 252.0,
+"bottom": 288.0
+},
+{
+"id": "e26",
+"what": "PulsarNova",
+"x": 68,
+"top": 255.0,
+"bottom": 267.0
+},
+{
+"id": "e27",
+"what": "#5",
+"x": 164.53,
+"top": 257.0,
+"bottom": 266.0
+},
+{
+"id": "e28",
+"what": "12.5 MON available",
+"x": 68,
+"top": 275.0,
+"bottom": 285.0
+},
+{
+"id": "e29",
+"what": "Change",
+"x": 277.92,
+"top": 264.0,
+"bottom": 275.0
+},
+{
+"id": "e30",
+"what": "0.25",
+"x": 77.53,
+"top": 329.0,
+"bottom": 365.0
+},
+{
+"id": "e31",
+"what": "box",
+"x": 179.73,
+"top": 328.0,
+"bottom": 368.0
+},
+{
+"id": "e32",
+"what": "MON",
+"x": 206.55,
+"top": 329.0,
+"bottom": 364.0
+},
+{
+"id": "e33",
+"what": "Leaves 12.2479 MON after the fee",
+"x": 89.2,
+"top": 382.0,
+"bottom": 392.0
+},
+{
+"id": "e34",
+"what": "Use Max",
+"x": 148.5,
+"top": 409.0,
+"bottom": 420.0
+},
+{
+"id": "e36",
+"what": "Network",
+"x": 20,
+"top": 451.0,
+"bottom": 462.0
+},
+{
+"id": "e37",
+"what": "Monad Testnet",
+"x": 228.84,
+"top": 451.0,
+"bottom": 462.0
+},
+{
+"id": "e38",
+"what": "Network Fee",
+"x": 20,
+"top": 491.0,
+"bottom": 502.0
+},
+{
+"id": "e39",
+"what": "\u2248 0.0021 MON \u203a",
+"x": 230.38,
+"top": 490.0,
+"bottom": 502.0
+},
+{
+"id": "e41",
+"what": "icon",
+"x": 34,
+"top": 524.0,
+"bottom": 584.0
+},
+{
+"id": "e42",
+"what": "Chosen for you: Monad Testnet is the only test network where PulsarNova holds MON.",
+"x": 62,
+"top": 524.0,
+"bottom": 584.0
+},
+{
+"id": "e43",
+"what": "Review",
+"x": 149.88,
+"top": 658.0,
+"bottom": 710.0
+}
+]
+},
+"ethereum_send_amount_insufficient_funds": {
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740.0,
+"elements": [
+{
+"id": "e0",
+"what": "TESTNET \u00b7 TEST FUNDS HAVE NO VALUE",
+"x": 61,
+"top": 0.0,
+"bottom": 24.0
+},
+{
+"id": "e2",
+"what": "icon",
+"x": 19,
+"top": 43.0,
+"bottom": 57.0
+},
+{
+"id": "e3",
+"what": "Send MON",
+"x": 58,
+"top": 42.0,
+"bottom": 57.0
+},
+{
+"id": "e4",
+"what": "icon",
+"x": 319,
+"top": 42.0,
+"bottom": 59.0
+},
+{
+"id": "e5",
+"what": "box",
+"x": 24.14,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e6",
+"what": "box",
+"x": 35,
+"top": 84.0,
+"bottom": 89.0
+},
+{
+"id": "e7",
+"what": "box",
+"x": 98.89,
+"top": 74.0,
+"bottom": 99.0
+},
+{
+"id": "e8",
+"what": "box",
+"x": 109.75,
+"top": 78.0,
+"bottom": 95.0
+},
+{
+"id": "e9",
+"what": "box",
+"x": 173.64,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e10",
+"what": "box",
+"x": 184.5,
+"top": 84.0,
+"bottom": 89.0
+},
+{
+"id": "e11",
+"what": "box",
+"x": 248.39,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e12",
+"what": "box",
+"x": 259.25,
+"top": 85.0,
+"bottom": 88.0
+},
+{
+"id": "e13",
+"what": "box",
+"x": 323.14,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e14",
+"what": "\u00b7 2 OF 5",
+"x": 183.02,
+"top": 105.0,
+"bottom": 113.0
+},
+{
+"id": "e15",
+"what": "AMOUNT",
+"x": 132.91,
+"top": 105.0,
+"bottom": 113.0
+},
+{
+"id": "e16",
+"what": "TO",
+"x": 20,
+"top": 139.0,
+"bottom": 147.0
+},
+{
+"id": "e17",
+"what": "FS",
+"x": 28.39,
+"top": 167.0,
+"bottom": 203.0
+},
+{
+"id": "e18",
+"what": "box",
+"x": 20,
+"top": 167.0,
+"bottom": 203.0
+},
+{
+"id": "e19",
+"what": "FelixStone",
+"x": 68,
+"top": 170.0,
+"bottom": 182.0
+},
+{
+"id": "e20",
+"what": "#0",
+"x": 156.88,
+"top": 172.0,
+"bottom": 181.0
+},
+{
+"id": "e21",
+"what": "Your account \u00b7 0x1020\u2026122D",
+"x": 68,
+"top": 190.0,
+"bottom": 200.0
+},
+{
+"id": "e22",
+"what": "Change",
+"x": 277.92,
+"top": 179.0,
+"bottom": 190.0
+},
+{
+"id": "e23",
+"what": "FROM",
+"x": 20,
+"top": 224.0,
+"bottom": 233.0
+},
+{
+"id": "e24",
+"what": "PN",
+"x": 27.39,
+"top": 252.0,
+"bottom": 288.0
+},
+{
+"id": "e25",
+"what": "box",
+"x": 20,
+"top": 252.0,
+"bottom": 288.0
+},
+{
+"id": "e26",
+"what": "PulsarNova",
+"x": 68,
+"top": 255.0,
+"bottom": 267.0
+},
+{
+"id": "e27",
+"what": "#5",
+"x": 164.53,
+"top": 257.0,
+"bottom": 266.0
+},
+{
+"id": "e28",
+"what": "12.5 MON available",
+"x": 68,
+"top": 275.0,
+"bottom": 285.0
+},
+{
+"id": "e29",
+"what": "Change",
+"x": 277.92,
+"top": 264.0,
+"bottom": 275.0
+},
+{
+"id": "e30",
+"what": "14",
+"x": 102.83,
+"top": 329.0,
+"bottom": 364.0
+},
+{
+"id": "e31",
+"what": "box",
+"x": 154.44,
+"top": 328.0,
+"bottom": 368.0
+},
+{
+"id": "e32",
+"what": "MON",
+"x": 181.25,
+"top": 329.0,
+"bottom": 364.0
+},
+{
+"id": "e33",
+"what": "More than your available 12.5 MON",
+"x": 96.64,
+"top": 384.0,
+"bottom": 394.0
+},
+{
+"id": "e34",
+"what": "icon",
+"x": 75.64,
+"top": 384.0,
+"bottom": 395.0
+},
+{
+"id": "e35",
+"what": "Use Max",
+"x": 148.5,
+"top": 411.0,
+"bottom": 422.0
+},
+{
+"id": "e37",
+"what": "Network",
+"x": 20,
+"top": 453.0,
+"bottom": 464.0
+},
+{
+"id": "e38",
+"what": "Monad Testnet",
+"x": 228.84,
+"top": 453.0,
+"bottom": 464.0
+},
+{
+"id": "e39",
+"what": "Network Fee",
+"x": 20,
+"top": 493.0,
+"bottom": 504.0
+},
+{
+"id": "e40",
+"what": "\u2248 0.0021 MON \u203a",
+"x": 230.38,
+"top": 492.0,
+"bottom": 504.0
+},
+{
+"id": "e41",
+"what": "Review",
+"x": 149.88,
+"top": 658.0,
+"bottom": 710.0
+}
+]
+},
+"ethereum_send_fee_sheet": {
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740.0,
+"elements": [
+{
+"id": "e0",
+"what": "TESTNET \u00b7 TEST FUNDS HAVE NO VALUE",
+"x": 61,
+"top": 7.0,
+"bottom": 15.0
+},
+{
+"id": "e2",
+"what": "icon",
+"x": 19,
+"top": 44.0,
+"bottom": 56.0
+},
+{
+"id": "e3",
+"what": "Send MON",
+"x": 58,
+"top": 42.0,
+"bottom": 57.0
+},
+{
+"id": "e4",
+"what": "icon",
+"x": 319,
+"top": 42.0,
+"bottom": 59.0
+},
+{
+"id": "e5",
+"what": "box",
+"x": 24.14,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e6",
+"what": "box",
+"x": 35,
+"top": 85.0,
+"bottom": 88.0
+},
+{
+"id": "e7",
+"what": "box",
+"x": 98.89,
+"top": 75.0,
+"bottom": 98.0
+},
+{
+"id": "e8",
+"what": "box",
+"x": 109.75,
+"top": 79.0,
+"bottom": 94.0
+},
+{
+"id": "e9",
+"what": "box",
+"x": 173.64,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e10",
+"what": "box",
+"x": 184.5,
+"top": 84.0,
+"bottom": 89.0
+},
+{
+"id": "e11",
+"what": "box",
+"x": 248.39,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e12",
+"what": "box",
+"x": 259.25,
+"top": 85.0,
+"bottom": 88.0
+},
+{
+"id": "e13",
+"what": "box",
+"x": 323.14,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e14",
+"what": "\u00b7 2 OF 5",
+"x": 183.02,
+"top": 105.0,
+"bottom": 113.0
+},
+{
+"id": "e15",
+"what": "AMOUNT",
+"x": 132.91,
+"top": 105.0,
+"bottom": 113.0
+},
+{
+"id": "e16",
+"what": "TO",
+"x": 20,
+"top": 139.0,
+"bottom": 147.0
+},
+{
+"id": "e17",
+"what": "FS",
+"x": 28.39,
+"top": 176.0,
+"bottom": 186.0
+},
+{
+"id": "e18",
+"what": "box",
+"x": 20,
+"top": 176.0,
+"bottom": 185.0
+},
+{
+"id": "e19",
+"what": "FelixStone",
+"x": 68,
+"top": 166.0,
+"bottom": 177.0
+},
+{
+"id": "e20",
+"what": "#0",
+"x": 156.88,
+"top": 168.0,
+"bottom": 177.0
+},
+{
+"id": "e21",
+"what": "Your account \u00b7 0x1020\u2026122D",
+"x": 68,
+"top": 186.0,
+"bottom": 195.0
+},
+{
+"id": "e24",
+"what": "box",
+"x": 162,
+"top": 230.0,
+"bottom": 234.0
+},
+{
+"id": "e25",
+"what": "Network Fee",
+"x": 20,
+"top": 251.0,
+"bottom": 265.0
+},
+{
+"id": "e26",
+"what": "\u2248 0.0021 MON",
+"x": 235.59,
+"top": 254.0,
+"bottom": 265.0
+},
+{
+"id": "e27",
+"what": "Arrives in about 1 second on Monad",
+"x": 20,
+"top": 276.0,
+"bottom": 286.0
+},
+{
+"id": "e28",
+"what": "box",
+"x": 28,
+"top": 320.0,
+"bottom": 326.0
+},
+{
+"id": "e29",
+"what": "box",
+"x": 326,
+"top": 320.0,
+"bottom": 326.0
+},
+{
+"id": "e30",
+"what": "box",
+"x": 169,
+"top": 312.0,
+"bottom": 334.0
+},
+{
+"id": "e31",
+"what": "Slow",
+"x": 20,
+"top": 346.0,
+"bottom": 357.0
+},
+{
+"id": "e32",
+"what": "Normal",
+"x": 156.33,
+"top": 347.0,
+"bottom": 357.0
+},
+{
+"id": "e33",
+"what": "Fast",
+"x": 316.63,
+"top": 347.0,
+"bottom": 357.0
+},
+{
+"id": "e34",
+"what": "Advanced",
+"x": 20,
+"top": 386.0,
+"bottom": 399.0
+},
+{
+"id": "e35",
+"what": "icon",
+"x": 324,
+"top": 390.0,
+"bottom": 396.0
+},
+{
+"id": "e37",
+"what": "Max Fee per Gas",
+"x": 39,
+"top": 427.0,
+"bottom": 437.0
+},
+{
+"id": "e38",
+"what": "box",
+"x": 34,
+"top": 427.0,
+"bottom": 437.0
+},
+{
+"id": "e39",
+"what": "52",
+"x": 38,
+"top": 450.0,
+"bottom": 463.0
+},
+{
+"id": "e40",
+"what": "gwei",
+"x": 288.8,
+"top": 454.0,
+"bottom": 465.0
+},
+{
+"id": "e42",
+"what": "Priority Fee",
+"x": 38,
+"top": 500.0,
+"bottom": 510.0
+},
+{
+"id": "e43",
+"what": "box",
+"x": 33,
+"top": 500.0,
+"bottom": 509.0
+},
+{
+"id": "e44",
+"what": "2",
+"x": 37,
+"top": 524.0,
+"bottom": 536.0
+},
+{
+"id": "e45",
+"what": "gwei",
+"x": 289.8,
+"top": 528.0,
+"bottom": 539.0
+},
+{
+"id": "e46",
+"what": "Max Fee",
+"x": 20,
+"top": 579.0,
+"bottom": 590.0
+},
+{
+"id": "e47",
+"what": "0.0034 MON",
+"x": 261.69,
+"top": 578.0,
+"bottom": 590.0
+},
+{
+"id": "e48",
+"what": "Changes apply when you close this sheet.",
+"x": 20,
+"top": 609.0,
+"bottom": 620.0
+}
+]
+},
 "settings": {
-  "ref": [
-    21,
-    19,
-    23
-  ],
-  "ymax": 740,
-  "elements": [
-    {
-      "id": "e0",
-      "what": "box",
-      "x": 12,
-      "top": 8.0,
-      "bottom": 44.0
-    },
-    {
-      "id": "e1",
-      "what": "icon",
-      "x": 16,
-      "top": 8.0,
-      "bottom": 44.0
-    },
-    {
-      "id": "e2",
-      "what": "Settings",
-      "x": 58,
-      "top": 18.0,
-      "bottom": 33.0
-    },
-    {
-      "id": "e3",
-      "what": "icon",
-      "x": 319,
-      "top": 18.0,
-      "bottom": 35.0
-    },
-    {
-      "id": "e5",
-      "what": "Finish Setting Up",
-      "x": 36,
-      "top": 58.0,
-      "bottom": 149.0
-    },
-    {
-      "id": "e6",
-      "what": "2 of 3",
-      "x": 278.75,
-      "top": 58.0,
-      "bottom": 149.0
-    },
-    {
-      "id": "e7",
-      "what": "box",
-      "x": 36,
-      "top": 58.0,
-      "bottom": 149.0
-    },
-    {
-      "id": "e8",
-      "what": "box",
-      "x": 134,
-      "top": 58.0,
-      "bottom": 149.0
-    },
-    {
-      "id": "e9",
-      "what": "box",
-      "x": 232,
-      "top": 58.0,
-      "bottom": 149.0
-    },
-    {
-      "id": "e10",
-      "what": "Set a duress password",
-      "x": 36,
-      "top": 58.0,
-      "bottom": 149.0
-    },
-    {
-      "id": "e11",
-      "what": "icon",
-      "x": 308,
-      "top": 58.0,
-      "bottom": 149.0
-    },
-    {
-      "id": "e12",
-      "what": "box",
-      "x": 20,
-      "top": 163.0,
-      "bottom": 199.0
-    },
-    {
-      "id": "e13",
-      "what": "icon",
-      "x": 28.5,
-      "top": 163.0,
-      "bottom": 199.0
-    },
-    {
-      "id": "e14",
-      "what": "Display",
-      "x": 68,
-      "top": 166.0,
-      "bottom": 178.0
-    },
-    {
-      "id": "e15",
-      "what": "Balances shown · USD · Follow system theme",
-      "x": 68,
-      "top": 185.0,
-      "bottom": 196.0
-    },
-    {
-      "id": "e16",
-      "what": "icon",
-      "x": 324,
-      "top": 176.0,
-      "bottom": 186.0
-    },
-    {
-      "id": "e17",
-      "what": "box",
-      "x": 20,
-      "top": 219.0,
-      "bottom": 255.0
-    },
-    {
-      "id": "e18",
-      "what": "icon",
-      "x": 28.5,
-      "top": 219.0,
-      "bottom": 255.0
-    },
-    {
-      "id": "e19",
-      "what": "Transactions",
-      "x": 68,
-      "top": 223.0,
-      "bottom": 235.0
-    },
-    {
-      "id": "e20",
-      "what": "Spam hidden · 3 s last chance before sending",
-      "x": 68,
-      "top": 242.0,
-      "bottom": 254.0
-    },
-    {
-      "id": "e21",
-      "what": "icon",
-      "x": 324,
-      "top": 232.0,
-      "bottom": 242.0
-    },
-    {
-      "id": "e22",
-      "what": "box",
-      "x": 20,
-      "top": 275.0,
-      "bottom": 311.0
-    },
-    {
-      "id": "e23",
-      "what": "icon",
-      "x": 28.5,
-      "top": 275.0,
-      "bottom": 311.0
-    },
-    {
-      "id": "e24",
-      "what": "Networks",
-      "x": 68,
-      "top": 279.0,
-      "bottom": 291.0
-    },
-    {
-      "id": "e25",
-      "what": "55 EVM networks · 4 test networks",
-      "x": 68,
-      "top": 298.0,
-      "bottom": 308.0
-    },
-    {
-      "id": "e26",
-      "what": "icon",
-      "x": 324,
-      "top": 288.0,
-      "bottom": 298.0
-    },
-    {
-      "id": "e27",
-      "what": "box",
-      "x": 20,
-      "top": 331.0,
-      "bottom": 367.0
-    },
-    {
-      "id": "e28",
-      "what": "icon",
-      "x": 28.5,
-      "top": 331.0,
-      "bottom": 367.0
-    },
-    {
-      "id": "e29",
-      "what": "Data Providers",
-      "x": 68,
-      "top": 335.0,
-      "bottom": 347.0
-    },
-    {
-      "id": "e30",
-      "what": "4 providers · all work without an API key",
-      "x": 68,
-      "top": 354.0,
-      "bottom": 366.0
-    },
-    {
-      "id": "e31",
-      "what": "icon",
-      "x": 324,
-      "top": 344.0,
-      "bottom": 354.0
-    },
-    {
-      "id": "e32",
-      "what": "box",
-      "x": 20,
-      "top": 387.0,
-      "bottom": 423.0
-    },
-    {
-      "id": "e33",
-      "what": "icon",
-      "x": 28.5,
-      "top": 387.0,
-      "bottom": 423.0
-    },
-    {
-      "id": "e34",
-      "what": "Address Book",
-      "x": 68,
-      "top": 390.0,
-      "bottom": 403.0
-    },
-    {
-      "id": "e35",
-      "what": "Read only · 14 entries, edited on Lensly",
-      "x": 68,
-      "top": 410.0,
-      "bottom": 420.0
-    },
-    {
-      "id": "e36",
-      "what": "icon",
-      "x": 324,
-      "top": 400.0,
-      "bottom": 410.0
-    },
-    {
-      "id": "e37",
-      "what": "box",
-      "x": 20,
-      "top": 443.0,
-      "bottom": 479.0
-    },
-    {
-      "id": "e38",
-      "what": "icon",
-      "x": 28.5,
-      "top": 443.0,
-      "bottom": 479.0
-    },
-    {
-      "id": "e39",
-      "what": "Security",
-      "x": 68,
-      "top": 446.0,
-      "bottom": 459.0
-    },
-    {
-      "id": "e40",
-      "what": "Password · Duress not set · Fingerprint",
-      "x": 68,
-      "top": 466.0,
-      "bottom": 476.0
-    },
-    {
-      "id": "e41",
-      "what": "icon",
-      "x": 324,
-      "top": 456.0,
-      "bottom": 466.0
-    },
-    {
-      "id": "e42",
-      "what": "box",
-      "x": 20,
-      "top": 499.0,
-      "bottom": 535.0
-    },
-    {
-      "id": "e43",
-      "what": "icon",
-      "x": 28.5,
-      "top": 499.0,
-      "bottom": 535.0
-    },
-    {
-      "id": "e44",
-      "what": "About Lumio",
-      "x": 68,
-      "top": 502.0,
-      "bottom": 515.0
-    },
-    {
-      "id": "e45",
-      "what": "Version 0.1.0 · Licences",
-      "x": 68,
-      "top": 522.0,
-      "bottom": 532.0
-    },
-    {
-      "id": "e46",
-      "what": "icon",
-      "x": 324,
-      "top": 512.0,
-      "bottom": 522.0
-    },
-    {
-      "id": "e47",
-      "what": "box",
-      "x": 20,
-      "top": 555.0,
-      "bottom": 591.0
-    },
-    {
-      "id": "e48",
-      "what": "icon",
-      "x": 28.5,
-      "top": 555.0,
-      "bottom": 591.0
-    },
-    {
-      "id": "e49",
-      "what": "Reset Lumio",
-      "x": 68,
-      "top": 559.0,
-      "bottom": 571.0
-    },
-    {
-      "id": "e50",
-      "what": "Erase pairings and settings on this phone",
-      "x": 68,
-      "top": 578.0,
-      "bottom": 588.0
-    },
-    {
-      "id": "e52",
-      "what": "Home",
-      "x": 25.17,
-      "top": 701.0,
-      "bottom": 710.0
-    },
-    {
-      "id": "e53",
-      "what": "icon",
-      "x": 27.69,
-      "top": 675.0,
-      "bottom": 693.0
-    },
-    {
-      "id": "e54",
-      "what": "Accounts",
-      "x": 87.47,
-      "top": 701.0,
-      "bottom": 710.0
-    },
-    {
-      "id": "e55",
-      "what": "icon",
-      "x": 98.09,
-      "top": 674.0,
-      "bottom": 693.0
-    },
-    {
-      "id": "e56",
-      "what": "Portfolio",
-      "x": 160.31,
-      "top": 701.0,
-      "bottom": 710.0
-    },
-    {
-      "id": "e57",
-      "what": "icon",
-      "x": 168.48,
-      "top": 675.0,
-      "bottom": 692.0
-    },
-    {
-      "id": "e58",
-      "what": "Explore",
-      "x": 232.45,
-      "top": 701.0,
-      "bottom": 711.0
-    },
-    {
-      "id": "e59",
-      "what": "icon",
-      "x": 238.89,
-      "top": 674.0,
-      "bottom": 693.0
-    },
-    {
-      "id": "e60",
-      "what": "Settings",
-      "x": 300.39,
-      "top": 701.0,
-      "bottom": 710.0
-    }
-  ]
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e0",
+"what": "box",
+"x": 12,
+"top": 8.0,
+"bottom": 44.0
+},
+{
+"id": "e1",
+"what": "icon",
+"x": 16,
+"top": 8.0,
+"bottom": 44.0
+},
+{
+"id": "e2",
+"what": "Settings",
+"x": 58,
+"top": 18.0,
+"bottom": 33.0
+},
+{
+"id": "e3",
+"what": "icon",
+"x": 319,
+"top": 18.0,
+"bottom": 35.0
+},
+{
+"id": "e5",
+"what": "Finish Setting Up",
+"x": 36,
+"top": 58.0,
+"bottom": 149.0
+},
+{
+"id": "e6",
+"what": "2 of 3",
+"x": 278.75,
+"top": 58.0,
+"bottom": 149.0
+},
+{
+"id": "e7",
+"what": "box",
+"x": 36,
+"top": 58.0,
+"bottom": 149.0
+},
+{
+"id": "e8",
+"what": "box",
+"x": 134,
+"top": 58.0,
+"bottom": 149.0
+},
+{
+"id": "e9",
+"what": "box",
+"x": 232,
+"top": 58.0,
+"bottom": 149.0
+},
+{
+"id": "e10",
+"what": "Set a duress password",
+"x": 36,
+"top": 58.0,
+"bottom": 149.0
+},
+{
+"id": "e11",
+"what": "icon",
+"x": 308,
+"top": 58.0,
+"bottom": 149.0
+},
+{
+"id": "e12",
+"what": "box",
+"x": 20,
+"top": 163.0,
+"bottom": 199.0
+},
+{
+"id": "e13",
+"what": "icon",
+"x": 28.5,
+"top": 163.0,
+"bottom": 199.0
+},
+{
+"id": "e14",
+"what": "Display",
+"x": 68,
+"top": 166.0,
+"bottom": 178.0
+},
+{
+"id": "e15",
+"what": "Balances shown \u00b7 USD \u00b7 Follow system theme",
+"x": 68,
+"top": 185.0,
+"bottom": 196.0
+},
+{
+"id": "e16",
+"what": "icon",
+"x": 324,
+"top": 176.0,
+"bottom": 186.0
+},
+{
+"id": "e17",
+"what": "box",
+"x": 20,
+"top": 219.0,
+"bottom": 255.0
+},
+{
+"id": "e18",
+"what": "icon",
+"x": 28.5,
+"top": 219.0,
+"bottom": 255.0
+},
+{
+"id": "e19",
+"what": "Transactions",
+"x": 68,
+"top": 223.0,
+"bottom": 235.0
+},
+{
+"id": "e20",
+"what": "Spam hidden \u00b7 3 s last chance before sending",
+"x": 68,
+"top": 242.0,
+"bottom": 254.0
+},
+{
+"id": "e21",
+"what": "icon",
+"x": 324,
+"top": 232.0,
+"bottom": 242.0
+},
+{
+"id": "e22",
+"what": "box",
+"x": 20,
+"top": 275.0,
+"bottom": 311.0
+},
+{
+"id": "e23",
+"what": "icon",
+"x": 28.5,
+"top": 275.0,
+"bottom": 311.0
+},
+{
+"id": "e24",
+"what": "Networks",
+"x": 68,
+"top": 279.0,
+"bottom": 291.0
+},
+{
+"id": "e25",
+"what": "55 EVM networks \u00b7 4 test networks",
+"x": 68,
+"top": 298.0,
+"bottom": 308.0
+},
+{
+"id": "e26",
+"what": "icon",
+"x": 324,
+"top": 288.0,
+"bottom": 298.0
+},
+{
+"id": "e27",
+"what": "box",
+"x": 20,
+"top": 331.0,
+"bottom": 367.0
+},
+{
+"id": "e28",
+"what": "icon",
+"x": 28.5,
+"top": 331.0,
+"bottom": 367.0
+},
+{
+"id": "e29",
+"what": "Data Providers",
+"x": 68,
+"top": 335.0,
+"bottom": 347.0
+},
+{
+"id": "e30",
+"what": "4 providers \u00b7 all work without an API key",
+"x": 68,
+"top": 354.0,
+"bottom": 366.0
+},
+{
+"id": "e31",
+"what": "icon",
+"x": 324,
+"top": 344.0,
+"bottom": 354.0
+},
+{
+"id": "e32",
+"what": "box",
+"x": 20,
+"top": 387.0,
+"bottom": 423.0
+},
+{
+"id": "e33",
+"what": "icon",
+"x": 28.5,
+"top": 387.0,
+"bottom": 423.0
+},
+{
+"id": "e34",
+"what": "Address Book",
+"x": 68,
+"top": 390.0,
+"bottom": 403.0
+},
+{
+"id": "e35",
+"what": "Read only \u00b7 14 entries, edited on Lensly",
+"x": 68,
+"top": 410.0,
+"bottom": 420.0
+},
+{
+"id": "e36",
+"what": "icon",
+"x": 324,
+"top": 400.0,
+"bottom": 410.0
+},
+{
+"id": "e37",
+"what": "box",
+"x": 20,
+"top": 443.0,
+"bottom": 479.0
+},
+{
+"id": "e38",
+"what": "icon",
+"x": 28.5,
+"top": 443.0,
+"bottom": 479.0
+},
+{
+"id": "e39",
+"what": "Security",
+"x": 68,
+"top": 446.0,
+"bottom": 459.0
+},
+{
+"id": "e40",
+"what": "Password \u00b7 Duress not set \u00b7 Fingerprint",
+"x": 68,
+"top": 466.0,
+"bottom": 476.0
+},
+{
+"id": "e41",
+"what": "icon",
+"x": 324,
+"top": 456.0,
+"bottom": 466.0
+},
+{
+"id": "e42",
+"what": "box",
+"x": 20,
+"top": 499.0,
+"bottom": 535.0
+},
+{
+"id": "e43",
+"what": "icon",
+"x": 28.5,
+"top": 499.0,
+"bottom": 535.0
+},
+{
+"id": "e44",
+"what": "About Lumio",
+"x": 68,
+"top": 502.0,
+"bottom": 515.0
+},
+{
+"id": "e45",
+"what": "Version 0.1.0 \u00b7 Licences",
+"x": 68,
+"top": 522.0,
+"bottom": 532.0
+},
+{
+"id": "e46",
+"what": "icon",
+"x": 324,
+"top": 512.0,
+"bottom": 522.0
+},
+{
+"id": "e47",
+"what": "box",
+"x": 20,
+"top": 555.0,
+"bottom": 591.0
+},
+{
+"id": "e48",
+"what": "icon",
+"x": 28.5,
+"top": 555.0,
+"bottom": 591.0
+},
+{
+"id": "e49",
+"what": "Reset Lumio",
+"x": 68,
+"top": 559.0,
+"bottom": 571.0
+},
+{
+"id": "e50",
+"what": "Erase pairings and settings on this phone",
+"x": 68,
+"top": 578.0,
+"bottom": 588.0
+},
+{
+"id": "e52",
+"what": "Home",
+"x": 25.17,
+"top": 701.0,
+"bottom": 710.0
+},
+{
+"id": "e53",
+"what": "icon",
+"x": 27.69,
+"top": 675.0,
+"bottom": 693.0
+},
+{
+"id": "e54",
+"what": "Accounts",
+"x": 87.47,
+"top": 701.0,
+"bottom": 710.0
+},
+{
+"id": "e55",
+"what": "icon",
+"x": 98.09,
+"top": 674.0,
+"bottom": 693.0
+},
+{
+"id": "e56",
+"what": "Portfolio",
+"x": 160.31,
+"top": 701.0,
+"bottom": 710.0
+},
+{
+"id": "e57",
+"what": "icon",
+"x": 168.48,
+"top": 675.0,
+"bottom": 692.0
+},
+{
+"id": "e58",
+"what": "Explore",
+"x": 232.45,
+"top": 701.0,
+"bottom": 711.0
+},
+{
+"id": "e59",
+"what": "icon",
+"x": 238.89,
+"top": 674.0,
+"bottom": 693.0
+},
+{
+"id": "e60",
+"what": "Settings",
+"x": 300.39,
+"top": 701.0,
+"bottom": 710.0
+}
+]
 },
 "settings_light": {
-  "ref": [
-    251,
-    246,
-    236
-  ],
-  "ymax": 740,
-  "elements": [
-    {
-      "id": "e0",
-      "what": "box",
-      "x": 12,
-      "top": 17.0,
-      "bottom": 35.0
-    },
-    {
-      "id": "e1",
-      "what": "icon",
-      "x": 16,
-      "top": 17.0,
-      "bottom": 35.0
-    },
-    {
-      "id": "e2",
-      "what": "Settings",
-      "x": 58,
-      "top": 18.0,
-      "bottom": 33.0
-    },
-    {
-      "id": "e3",
-      "what": "icon",
-      "x": 319,
-      "top": 18.0,
-      "bottom": 35.0
-    },
-    {
-      "id": "e5",
-      "what": "Finish Setting Up",
-      "x": 36,
-      "top": 75.0,
-      "bottom": 87.0
-    },
-    {
-      "id": "e6",
-      "what": "2 of 3",
-      "x": 278.75,
-      "top": 76.0,
-      "bottom": 88.0
-    },
-    {
-      "id": "e7",
-      "what": "box",
-      "x": 36,
-      "top": 101.0,
-      "bottom": 104.0
-    },
-    {
-      "id": "e8",
-      "what": "box",
-      "x": 134,
-      "top": 101.0,
-      "bottom": 104.0
-    },
-    {
-      "id": "e9",
-      "what": "box",
-      "x": 232,
-      "top": 101.0,
-      "bottom": 104.0
-    },
-    {
-      "id": "e10",
-      "what": "Set a duress password",
-      "x": 36,
-      "top": 118.0,
-      "bottom": 130.0
-    },
-    {
-      "id": "e11",
-      "what": "icon",
-      "x": 308,
-      "top": 120.0,
-      "bottom": 130.0
-    },
-    {
-      "id": "e12",
-      "what": "box",
-      "x": 20,
-      "top": 173.0,
-      "bottom": 190.0
-    },
-    {
-      "id": "e13",
-      "what": "icon",
-      "x": 28.5,
-      "top": 173.0,
-      "bottom": 190.0
-    },
-    {
-      "id": "e14",
-      "what": "Display",
-      "x": 68,
-      "top": 166.0,
-      "bottom": 178.0
-    },
-    {
-      "id": "e15",
-      "what": "Balances shown · USD · Follow system theme",
-      "x": 68,
-      "top": 185.0,
-      "bottom": 196.0
-    },
-    {
-      "id": "e16",
-      "what": "icon",
-      "x": 324,
-      "top": 176.0,
-      "bottom": 186.0
-    },
-    {
-      "id": "e17",
-      "what": "box",
-      "x": 20,
-      "top": 233.0,
-      "bottom": 243.0
-    },
-    {
-      "id": "e18",
-      "what": "icon",
-      "x": 28.5,
-      "top": 232.0,
-      "bottom": 243.0
-    },
-    {
-      "id": "e19",
-      "what": "Transactions",
-      "x": 68,
-      "top": 223.0,
-      "bottom": 235.0
-    },
-    {
-      "id": "e20",
-      "what": "Spam hidden · 3 s last chance before sending",
-      "x": 68,
-      "top": 242.0,
-      "bottom": 254.0
-    },
-    {
-      "id": "e21",
-      "what": "icon",
-      "x": 324,
-      "top": 232.0,
-      "bottom": 242.0
-    },
-    {
-      "id": "e22",
-      "what": "box",
-      "x": 20,
-      "top": 286.0,
-      "bottom": 301.0
-    },
-    {
-      "id": "e23",
-      "what": "icon",
-      "x": 28.5,
-      "top": 286.0,
-      "bottom": 301.0
-    },
-    {
-      "id": "e24",
-      "what": "Networks",
-      "x": 68,
-      "top": 279.0,
-      "bottom": 291.0
-    },
-    {
-      "id": "e25",
-      "what": "55 EVM networks · 4 test networks",
-      "x": 68,
-      "top": 298.0,
-      "bottom": 308.0
-    },
-    {
-      "id": "e26",
-      "what": "icon",
-      "x": 324,
-      "top": 288.0,
-      "bottom": 298.0
-    },
-    {
-      "id": "e27",
-      "what": "box",
-      "x": 20,
-      "top": 342.0,
-      "bottom": 357.0
-    },
-    {
-      "id": "e28",
-      "what": "icon",
-      "x": 28.5,
-      "top": 342.0,
-      "bottom": 357.0
-    },
-    {
-      "id": "e29",
-      "what": "Data Providers",
-      "x": 68,
-      "top": 335.0,
-      "bottom": 347.0
-    },
-    {
-      "id": "e30",
-      "what": "4 providers · all work without an API key",
-      "x": 68,
-      "top": 354.0,
-      "bottom": 366.0
-    },
-    {
-      "id": "e31",
-      "what": "icon",
-      "x": 324,
-      "top": 344.0,
-      "bottom": 354.0
-    },
-    {
-      "id": "e32",
-      "what": "box",
-      "x": 20,
-      "top": 398.0,
-      "bottom": 414.0
-    },
-    {
-      "id": "e33",
-      "what": "icon",
-      "x": 28.5,
-      "top": 398.0,
-      "bottom": 414.0
-    },
-    {
-      "id": "e34",
-      "what": "Address Book",
-      "x": 68,
-      "top": 390.0,
-      "bottom": 403.0
-    },
-    {
-      "id": "e35",
-      "what": "Read only · 14 entries, edited on Lensly",
-      "x": 68,
-      "top": 410.0,
-      "bottom": 420.0
-    },
-    {
-      "id": "e36",
-      "what": "icon",
-      "x": 324,
-      "top": 400.0,
-      "bottom": 410.0
-    },
-    {
-      "id": "e37",
-      "what": "box",
-      "x": 20,
-      "top": 454.0,
-      "bottom": 469.0
-    },
-    {
-      "id": "e38",
-      "what": "icon",
-      "x": 28.5,
-      "top": 454.0,
-      "bottom": 469.0
-    },
-    {
-      "id": "e39",
-      "what": "Security",
-      "x": 68,
-      "top": 446.0,
-      "bottom": 459.0
-    },
-    {
-      "id": "e40",
-      "what": "Password · Duress not set · Fingerprint",
-      "x": 68,
-      "top": 466.0,
-      "bottom": 476.0
-    },
-    {
-      "id": "e41",
-      "what": "icon",
-      "x": 324,
-      "top": 456.0,
-      "bottom": 466.0
-    },
-    {
-      "id": "e42",
-      "what": "box",
-      "x": 20,
-      "top": 510.0,
-      "bottom": 525.0
-    },
-    {
-      "id": "e43",
-      "what": "icon",
-      "x": 28.5,
-      "top": 510.0,
-      "bottom": 525.0
-    },
-    {
-      "id": "e44",
-      "what": "About Lumio",
-      "x": 68,
-      "top": 502.0,
-      "bottom": 515.0
-    },
-    {
-      "id": "e45",
-      "what": "Version 0.1.0 · Licences",
-      "x": 68,
-      "top": 522.0,
-      "bottom": 532.0
-    },
-    {
-      "id": "e46",
-      "what": "icon",
-      "x": 324,
-      "top": 512.0,
-      "bottom": 522.0
-    },
-    {
-      "id": "e47",
-      "what": "box",
-      "x": 20,
-      "top": 566.0,
-      "bottom": 580.0
-    },
-    {
-      "id": "e48",
-      "what": "icon",
-      "x": 28.5,
-      "top": 566.0,
-      "bottom": 580.0
-    },
-    {
-      "id": "e49",
-      "what": "Reset Lumio",
-      "x": 68,
-      "top": 559.0,
-      "bottom": 571.0
-    },
-    {
-      "id": "e50",
-      "what": "Erase pairings and settings on this phone",
-      "x": 68,
-      "top": 578.0,
-      "bottom": 588.0
-    },
-    {
-      "id": "e52",
-      "what": "Home",
-      "x": 25.17,
-      "top": 701.0,
-      "bottom": 709.0
-    },
-    {
-      "id": "e53",
-      "what": "icon",
-      "x": 27.69,
-      "top": 675.0,
-      "bottom": 693.0
-    },
-    {
-      "id": "e54",
-      "what": "Accounts",
-      "x": 87.47,
-      "top": 701.0,
-      "bottom": 710.0
-    },
-    {
-      "id": "e55",
-      "what": "icon",
-      "x": 98.09,
-      "top": 674.0,
-      "bottom": 693.0
-    },
-    {
-      "id": "e56",
-      "what": "Portfolio",
-      "x": 160.31,
-      "top": 701.0,
-      "bottom": 710.0
-    },
-    {
-      "id": "e57",
-      "what": "icon",
-      "x": 168.48,
-      "top": 675.0,
-      "bottom": 692.0
-    },
-    {
-      "id": "e58",
-      "what": "Explore",
-      "x": 232.45,
-      "top": 701.0,
-      "bottom": 711.0
-    },
-    {
-      "id": "e59",
-      "what": "icon",
-      "x": 238.89,
-      "top": 674.0,
-      "bottom": 693.0
-    },
-    {
-      "id": "e60",
-      "what": "Settings",
-      "x": 300.39,
-      "top": 701.0,
-      "bottom": 710.0
-    }
-  ]
+"ref": [
+251,
+246,
+236
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e0",
+"what": "box",
+"x": 12,
+"top": 17.0,
+"bottom": 35.0
+},
+{
+"id": "e1",
+"what": "icon",
+"x": 16,
+"top": 17.0,
+"bottom": 35.0
+},
+{
+"id": "e2",
+"what": "Settings",
+"x": 58,
+"top": 18.0,
+"bottom": 33.0
+},
+{
+"id": "e3",
+"what": "icon",
+"x": 319,
+"top": 18.0,
+"bottom": 35.0
+},
+{
+"id": "e5",
+"what": "Finish Setting Up",
+"x": 36,
+"top": 75.0,
+"bottom": 87.0
+},
+{
+"id": "e6",
+"what": "2 of 3",
+"x": 278.75,
+"top": 76.0,
+"bottom": 88.0
+},
+{
+"id": "e7",
+"what": "box",
+"x": 36,
+"top": 101.0,
+"bottom": 104.0
+},
+{
+"id": "e8",
+"what": "box",
+"x": 134,
+"top": 101.0,
+"bottom": 104.0
+},
+{
+"id": "e9",
+"what": "box",
+"x": 232,
+"top": 101.0,
+"bottom": 104.0
+},
+{
+"id": "e10",
+"what": "Set a duress password",
+"x": 36,
+"top": 118.0,
+"bottom": 130.0
+},
+{
+"id": "e11",
+"what": "icon",
+"x": 308,
+"top": 120.0,
+"bottom": 130.0
+},
+{
+"id": "e12",
+"what": "box",
+"x": 20,
+"top": 173.0,
+"bottom": 190.0
+},
+{
+"id": "e13",
+"what": "icon",
+"x": 28.5,
+"top": 173.0,
+"bottom": 190.0
+},
+{
+"id": "e14",
+"what": "Display",
+"x": 68,
+"top": 166.0,
+"bottom": 178.0
+},
+{
+"id": "e15",
+"what": "Balances shown \u00b7 USD \u00b7 Follow system theme",
+"x": 68,
+"top": 185.0,
+"bottom": 196.0
+},
+{
+"id": "e16",
+"what": "icon",
+"x": 324,
+"top": 176.0,
+"bottom": 186.0
+},
+{
+"id": "e17",
+"what": "box",
+"x": 20,
+"top": 233.0,
+"bottom": 243.0
+},
+{
+"id": "e18",
+"what": "icon",
+"x": 28.5,
+"top": 232.0,
+"bottom": 243.0
+},
+{
+"id": "e19",
+"what": "Transactions",
+"x": 68,
+"top": 223.0,
+"bottom": 235.0
+},
+{
+"id": "e20",
+"what": "Spam hidden \u00b7 3 s last chance before sending",
+"x": 68,
+"top": 242.0,
+"bottom": 254.0
+},
+{
+"id": "e21",
+"what": "icon",
+"x": 324,
+"top": 232.0,
+"bottom": 242.0
+},
+{
+"id": "e22",
+"what": "box",
+"x": 20,
+"top": 286.0,
+"bottom": 301.0
+},
+{
+"id": "e23",
+"what": "icon",
+"x": 28.5,
+"top": 286.0,
+"bottom": 301.0
+},
+{
+"id": "e24",
+"what": "Networks",
+"x": 68,
+"top": 279.0,
+"bottom": 291.0
+},
+{
+"id": "e25",
+"what": "55 EVM networks \u00b7 4 test networks",
+"x": 68,
+"top": 298.0,
+"bottom": 308.0
+},
+{
+"id": "e26",
+"what": "icon",
+"x": 324,
+"top": 288.0,
+"bottom": 298.0
+},
+{
+"id": "e27",
+"what": "box",
+"x": 20,
+"top": 342.0,
+"bottom": 357.0
+},
+{
+"id": "e28",
+"what": "icon",
+"x": 28.5,
+"top": 342.0,
+"bottom": 357.0
+},
+{
+"id": "e29",
+"what": "Data Providers",
+"x": 68,
+"top": 335.0,
+"bottom": 347.0
+},
+{
+"id": "e30",
+"what": "4 providers \u00b7 all work without an API key",
+"x": 68,
+"top": 354.0,
+"bottom": 366.0
+},
+{
+"id": "e31",
+"what": "icon",
+"x": 324,
+"top": 344.0,
+"bottom": 354.0
+},
+{
+"id": "e32",
+"what": "box",
+"x": 20,
+"top": 398.0,
+"bottom": 414.0
+},
+{
+"id": "e33",
+"what": "icon",
+"x": 28.5,
+"top": 398.0,
+"bottom": 414.0
+},
+{
+"id": "e34",
+"what": "Address Book",
+"x": 68,
+"top": 390.0,
+"bottom": 403.0
+},
+{
+"id": "e35",
+"what": "Read only \u00b7 14 entries, edited on Lensly",
+"x": 68,
+"top": 410.0,
+"bottom": 420.0
+},
+{
+"id": "e36",
+"what": "icon",
+"x": 324,
+"top": 400.0,
+"bottom": 410.0
+},
+{
+"id": "e37",
+"what": "box",
+"x": 20,
+"top": 454.0,
+"bottom": 469.0
+},
+{
+"id": "e38",
+"what": "icon",
+"x": 28.5,
+"top": 454.0,
+"bottom": 469.0
+},
+{
+"id": "e39",
+"what": "Security",
+"x": 68,
+"top": 446.0,
+"bottom": 459.0
+},
+{
+"id": "e40",
+"what": "Password \u00b7 Duress not set \u00b7 Fingerprint",
+"x": 68,
+"top": 466.0,
+"bottom": 476.0
+},
+{
+"id": "e41",
+"what": "icon",
+"x": 324,
+"top": 456.0,
+"bottom": 466.0
+},
+{
+"id": "e42",
+"what": "box",
+"x": 20,
+"top": 510.0,
+"bottom": 525.0
+},
+{
+"id": "e43",
+"what": "icon",
+"x": 28.5,
+"top": 510.0,
+"bottom": 525.0
+},
+{
+"id": "e44",
+"what": "About Lumio",
+"x": 68,
+"top": 502.0,
+"bottom": 515.0
+},
+{
+"id": "e45",
+"what": "Version 0.1.0 \u00b7 Licences",
+"x": 68,
+"top": 522.0,
+"bottom": 532.0
+},
+{
+"id": "e46",
+"what": "icon",
+"x": 324,
+"top": 512.0,
+"bottom": 522.0
+},
+{
+"id": "e47",
+"what": "box",
+"x": 20,
+"top": 566.0,
+"bottom": 580.0
+},
+{
+"id": "e48",
+"what": "icon",
+"x": 28.5,
+"top": 566.0,
+"bottom": 580.0
+},
+{
+"id": "e49",
+"what": "Reset Lumio",
+"x": 68,
+"top": 559.0,
+"bottom": 571.0
+},
+{
+"id": "e50",
+"what": "Erase pairings and settings on this phone",
+"x": 68,
+"top": 578.0,
+"bottom": 588.0
+},
+{
+"id": "e52",
+"what": "Home",
+"x": 25.17,
+"top": 701.0,
+"bottom": 709.0
+},
+{
+"id": "e53",
+"what": "icon",
+"x": 27.69,
+"top": 675.0,
+"bottom": 693.0
+},
+{
+"id": "e54",
+"what": "Accounts",
+"x": 87.47,
+"top": 701.0,
+"bottom": 710.0
+},
+{
+"id": "e55",
+"what": "icon",
+"x": 98.09,
+"top": 674.0,
+"bottom": 693.0
+},
+{
+"id": "e56",
+"what": "Portfolio",
+"x": 160.31,
+"top": 701.0,
+"bottom": 710.0
+},
+{
+"id": "e57",
+"what": "icon",
+"x": 168.48,
+"top": 675.0,
+"bottom": 692.0
+},
+{
+"id": "e58",
+"what": "Explore",
+"x": 232.45,
+"top": 701.0,
+"bottom": 711.0
+},
+{
+"id": "e59",
+"what": "icon",
+"x": 238.89,
+"top": 674.0,
+"bottom": 693.0
+},
+{
+"id": "e60",
+"what": "Settings",
+"x": 300.39,
+"top": 701.0,
+"bottom": 710.0
+}
+]
 },
 "settings_display": {
-  "ref": [
-    21,
-    19,
-    23
-  ],
-  "ymax": 740,
-  "elements": [
-    {
-      "id": "e0",
-      "what": "icon",
-      "x": 19,
-      "top": 19.0,
-      "bottom": 33.0
-    },
-    {
-      "id": "e1",
-      "what": "Display",
-      "x": 58,
-      "top": 18.0,
-      "bottom": 32.0
-    },
-    {
-      "id": "e2",
-      "what": "icon",
-      "x": 319,
-      "top": 18.0,
-      "bottom": 35.0
-    },
-    {
-      "id": "e3",
-      "what": "Hide Balances",
-      "x": 20,
-      "top": 68.0,
-      "bottom": 80.0
-    },
-    {
-      "id": "e4",
-      "what": "Shows •••• in place of every amount",
-      "x": 20,
-      "top": 87.0,
-      "bottom": 98.0
-    },
-    {
-      "id": "e5",
-      "what": "box",
-      "x": 294,
-      "top": 69.0,
-      "bottom": 97.0
-    },
-    {
-      "id": "e6",
-      "what": "Currency",
-      "x": 20,
-      "top": 130.0,
-      "bottom": 143.0
-    },
-    {
-      "id": "e7",
-      "what": "Prices and totals",
-      "x": 20,
-      "top": 149.0,
-      "bottom": 160.0
-    },
-    {
-      "id": "e8",
-      "what": "USD",
-      "x": 289.38,
-      "top": 138.0,
-      "bottom": 150.0
-    },
-    {
-      "id": "e9",
-      "what": "icon",
-      "x": 324,
-      "top": 140.0,
-      "bottom": 150.0
-    },
-    {
-      "id": "e10",
-      "what": "Theme",
-      "x": 20,
-      "top": 192.0,
-      "bottom": 204.0
-    },
-    {
-      "id": "e11",
-      "what": "Light, dark or as the phone is set",
-      "x": 20,
-      "top": 211.0,
-      "bottom": 224.0
-    },
-    {
-      "id": "e12",
-      "what": "Follow System",
-      "x": 233.48,
-      "top": 201.0,
-      "bottom": 212.0
-    },
-    {
-      "id": "e13",
-      "what": "icon",
-      "x": 324,
-      "top": 202.0,
-      "bottom": 212.0
-    },
-    {
-      "id": "e14",
-      "what": "HIDE SMALL BALANCES",
-      "x": 20,
-      "top": 266.0,
-      "bottom": 274.0
-    },
-    {
-      "id": "e15",
-      "what": "$1.00",
-      "x": 296.48,
-      "top": 261.0,
-      "bottom": 278.0
-    },
-    {
-      "id": "e16",
-      "what": "box",
-      "x": 31,
-      "top": 305.0,
-      "bottom": 315.0
-    },
-    {
-      "id": "e17",
-      "what": "box",
-      "x": 49.8,
-      "top": 299.0,
-      "bottom": 321.0
-    },
-    {
-      "id": "e18",
-      "what": "$0",
-      "x": 20,
-      "top": 333.0,
-      "bottom": 344.0
-    },
-    {
-      "id": "e19",
-      "what": "$10",
-      "x": 320.64,
-      "top": 333.0,
-      "bottom": 344.0
-    }
-  ]
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e0",
+"what": "icon",
+"x": 19,
+"top": 19.0,
+"bottom": 33.0
+},
+{
+"id": "e1",
+"what": "Display",
+"x": 58,
+"top": 18.0,
+"bottom": 32.0
+},
+{
+"id": "e2",
+"what": "icon",
+"x": 319,
+"top": 18.0,
+"bottom": 35.0
+},
+{
+"id": "e3",
+"what": "Hide Balances",
+"x": 20,
+"top": 68.0,
+"bottom": 80.0
+},
+{
+"id": "e4",
+"what": "Shows \u2022\u2022\u2022\u2022 in place of every amount",
+"x": 20,
+"top": 87.0,
+"bottom": 98.0
+},
+{
+"id": "e5",
+"what": "box",
+"x": 294,
+"top": 69.0,
+"bottom": 97.0
+},
+{
+"id": "e6",
+"what": "Currency",
+"x": 20,
+"top": 130.0,
+"bottom": 143.0
+},
+{
+"id": "e7",
+"what": "Prices and totals",
+"x": 20,
+"top": 149.0,
+"bottom": 160.0
+},
+{
+"id": "e8",
+"what": "USD",
+"x": 289.38,
+"top": 138.0,
+"bottom": 150.0
+},
+{
+"id": "e9",
+"what": "icon",
+"x": 324,
+"top": 140.0,
+"bottom": 150.0
+},
+{
+"id": "e10",
+"what": "Theme",
+"x": 20,
+"top": 192.0,
+"bottom": 204.0
+},
+{
+"id": "e11",
+"what": "Light, dark or as the phone is set",
+"x": 20,
+"top": 211.0,
+"bottom": 224.0
+},
+{
+"id": "e12",
+"what": "Follow System",
+"x": 233.48,
+"top": 201.0,
+"bottom": 212.0
+},
+{
+"id": "e13",
+"what": "icon",
+"x": 324,
+"top": 202.0,
+"bottom": 212.0
+},
+{
+"id": "e14",
+"what": "HIDE SMALL BALANCES",
+"x": 20,
+"top": 266.0,
+"bottom": 274.0
+},
+{
+"id": "e15",
+"what": "$1.00",
+"x": 296.48,
+"top": 261.0,
+"bottom": 278.0
+},
+{
+"id": "e16",
+"what": "box",
+"x": 31,
+"top": 305.0,
+"bottom": 315.0
+},
+{
+"id": "e17",
+"what": "box",
+"x": 49.8,
+"top": 299.0,
+"bottom": 321.0
+},
+{
+"id": "e18",
+"what": "$0",
+"x": 20,
+"top": 333.0,
+"bottom": 344.0
+},
+{
+"id": "e19",
+"what": "$10",
+"x": 320.64,
+"top": 333.0,
+"bottom": 344.0
+}
+]
 },
 "settings_display_currency_sheet": {
-  "ref": [
-    21,
-    19,
-    23
-  ],
-  "ymax": 740,
-  "elements": [
-    {
-      "id": "e0",
-      "what": "icon",
-      "x": 19,
-      "top": 20.0,
-      "bottom": 32.0
-    },
-    {
-      "id": "e1",
-      "what": "Display",
-      "x": 58,
-      "top": 18.0,
-      "bottom": 32.0
-    },
-    {
-      "id": "e2",
-      "what": "icon",
-      "x": 319,
-      "top": 18.0,
-      "bottom": 35.0
-    },
-    {
-      "id": "e3",
-      "what": "Hide Balances",
-      "x": 20,
-      "top": 68.0,
-      "bottom": 80.0
-    },
-    {
-      "id": "e4",
-      "what": "Shows •••• in place of every amount",
-      "x": 20,
-      "top": 88.0,
-      "bottom": 97.0
-    },
-    {
-      "id": "e5",
-      "what": "box",
-      "x": 294,
-      "top": 69.0,
-      "bottom": 97.0
-    },
-    {
-      "id": "e6",
-      "what": "Currency",
-      "x": 20,
-      "top": 131.0,
-      "bottom": 142.0
-    },
-    {
-      "id": "e7",
-      "what": "Prices and totals",
-      "x": 20,
-      "top": 150.0,
-      "bottom": 159.0
-    },
-    {
-      "id": "e8",
-      "what": "USD",
-      "x": 289.38,
-      "top": 139.0,
-      "bottom": 149.0
-    },
-    {
-      "id": "e9",
-      "what": "icon",
-      "x": 324,
-      "top": 140.0,
-      "bottom": 150.0
-    },
-    {
-      "id": "e10",
-      "what": "Theme",
-      "x": 20,
-      "top": 192.0,
-      "bottom": 204.0
-    },
-    {
-      "id": "e11",
-      "what": "Light, dark or as the phone is set",
-      "x": 20,
-      "top": 212.0,
-      "bottom": 224.0
-    },
-    {
-      "id": "e12",
-      "what": "Follow System",
-      "x": 233.48,
-      "top": 201.0,
-      "bottom": 211.0
-    },
-    {
-      "id": "e13",
-      "what": "icon",
-      "x": 324,
-      "top": 202.0,
-      "bottom": 212.0
-    },
-    {
-      "id": "e16",
-      "what": "box",
-      "x": 162,
-      "top": 336.0,
-      "bottom": 340.0
-    },
-    {
-      "id": "e17",
-      "what": "Currency",
-      "x": 20,
-      "top": 356.0,
-      "bottom": 372.0
-    },
-    {
-      "id": "e18",
-      "what": "US Dollar",
-      "x": 20,
-      "top": 397.0,
-      "bottom": 410.0
-    },
-    {
-      "id": "e19",
-      "what": "USD · $",
-      "x": 20,
-      "top": 417.0,
-      "bottom": 427.0
-    },
-    {
-      "id": "e20",
-      "what": "box",
-      "x": 318,
-      "top": 401.0,
-      "bottom": 423.0
-    },
-    {
-      "id": "e21",
-      "what": "Euro",
-      "x": 20,
-      "top": 460.0,
-      "bottom": 472.0
-    },
-    {
-      "id": "e22",
-      "what": "EUR · €",
-      "x": 20,
-      "top": 479.0,
-      "bottom": 489.0
-    },
-    {
-      "id": "e23",
-      "what": "box",
-      "x": 318,
-      "top": 463.0,
-      "bottom": 485.0
-    },
-    {
-      "id": "e24",
-      "what": "British Pound",
-      "x": 20,
-      "top": 521.0,
-      "bottom": 533.0
-    },
-    {
-      "id": "e25",
-      "what": "GBP · £",
-      "x": 20,
-      "top": 541.0,
-      "bottom": 551.0
-    },
-    {
-      "id": "e26",
-      "what": "box",
-      "x": 318,
-      "top": 525.0,
-      "bottom": 547.0
-    },
-    {
-      "id": "e27",
-      "what": "Japanese Yen",
-      "x": 20,
-      "top": 584.0,
-      "bottom": 596.0
-    },
-    {
-      "id": "e28",
-      "what": "JPY · ¥",
-      "x": 20,
-      "top": 603.0,
-      "bottom": 613.0
-    },
-    {
-      "id": "e29",
-      "what": "box",
-      "x": 318,
-      "top": 587.0,
-      "bottom": 609.0
-    },
-    {
-      "id": "e30",
-      "what": "Swiss Franc",
-      "x": 20,
-      "top": 645.0,
-      "bottom": 658.0
-    },
-    {
-      "id": "e31",
-      "what": "CHF",
-      "x": 20,
-      "top": 665.0,
-      "bottom": 675.0
-    },
-    {
-      "id": "e32",
-      "what": "box",
-      "x": 318,
-      "top": 649.0,
-      "bottom": 671.0
-    }
-  ]
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e0",
+"what": "icon",
+"x": 19,
+"top": 20.0,
+"bottom": 32.0
+},
+{
+"id": "e1",
+"what": "Display",
+"x": 58,
+"top": 18.0,
+"bottom": 32.0
+},
+{
+"id": "e2",
+"what": "icon",
+"x": 319,
+"top": 18.0,
+"bottom": 35.0
+},
+{
+"id": "e3",
+"what": "Hide Balances",
+"x": 20,
+"top": 68.0,
+"bottom": 80.0
+},
+{
+"id": "e4",
+"what": "Shows \u2022\u2022\u2022\u2022 in place of every amount",
+"x": 20,
+"top": 88.0,
+"bottom": 97.0
+},
+{
+"id": "e5",
+"what": "box",
+"x": 294,
+"top": 69.0,
+"bottom": 97.0
+},
+{
+"id": "e6",
+"what": "Currency",
+"x": 20,
+"top": 131.0,
+"bottom": 142.0
+},
+{
+"id": "e7",
+"what": "Prices and totals",
+"x": 20,
+"top": 150.0,
+"bottom": 159.0
+},
+{
+"id": "e8",
+"what": "USD",
+"x": 289.38,
+"top": 139.0,
+"bottom": 149.0
+},
+{
+"id": "e9",
+"what": "icon",
+"x": 324,
+"top": 140.0,
+"bottom": 150.0
+},
+{
+"id": "e10",
+"what": "Theme",
+"x": 20,
+"top": 192.0,
+"bottom": 204.0
+},
+{
+"id": "e11",
+"what": "Light, dark or as the phone is set",
+"x": 20,
+"top": 212.0,
+"bottom": 224.0
+},
+{
+"id": "e12",
+"what": "Follow System",
+"x": 233.48,
+"top": 201.0,
+"bottom": 211.0
+},
+{
+"id": "e13",
+"what": "icon",
+"x": 324,
+"top": 202.0,
+"bottom": 212.0
+},
+{
+"id": "e16",
+"what": "box",
+"x": 162,
+"top": 336.0,
+"bottom": 340.0
+},
+{
+"id": "e17",
+"what": "Currency",
+"x": 20,
+"top": 356.0,
+"bottom": 372.0
+},
+{
+"id": "e18",
+"what": "US Dollar",
+"x": 20,
+"top": 397.0,
+"bottom": 410.0
+},
+{
+"id": "e19",
+"what": "USD \u00b7 $",
+"x": 20,
+"top": 417.0,
+"bottom": 427.0
+},
+{
+"id": "e20",
+"what": "box",
+"x": 318,
+"top": 401.0,
+"bottom": 423.0
+},
+{
+"id": "e21",
+"what": "Euro",
+"x": 20,
+"top": 460.0,
+"bottom": 472.0
+},
+{
+"id": "e22",
+"what": "EUR \u00b7 \u20ac",
+"x": 20,
+"top": 479.0,
+"bottom": 489.0
+},
+{
+"id": "e23",
+"what": "box",
+"x": 318,
+"top": 463.0,
+"bottom": 485.0
+},
+{
+"id": "e24",
+"what": "British Pound",
+"x": 20,
+"top": 521.0,
+"bottom": 533.0
+},
+{
+"id": "e25",
+"what": "GBP \u00b7 \u00a3",
+"x": 20,
+"top": 541.0,
+"bottom": 551.0
+},
+{
+"id": "e26",
+"what": "box",
+"x": 318,
+"top": 525.0,
+"bottom": 547.0
+},
+{
+"id": "e27",
+"what": "Japanese Yen",
+"x": 20,
+"top": 584.0,
+"bottom": 596.0
+},
+{
+"id": "e28",
+"what": "JPY \u00b7 \u00a5",
+"x": 20,
+"top": 603.0,
+"bottom": 613.0
+},
+{
+"id": "e29",
+"what": "box",
+"x": 318,
+"top": 587.0,
+"bottom": 609.0
+},
+{
+"id": "e30",
+"what": "Swiss Franc",
+"x": 20,
+"top": 645.0,
+"bottom": 658.0
+},
+{
+"id": "e31",
+"what": "CHF",
+"x": 20,
+"top": 665.0,
+"bottom": 675.0
+},
+{
+"id": "e32",
+"what": "box",
+"x": 318,
+"top": 649.0,
+"bottom": 671.0
+}
+]
 },
 "settings_transactions": {
-  "ref": [
-    21,
-    19,
-    23
-  ],
-  "ymax": 740,
-  "elements": [
-    {
-      "id": "e0",
-      "what": "icon",
-      "x": 19,
-      "top": 19.0,
-      "bottom": 33.0
-    },
-    {
-      "id": "e1",
-      "what": "Transactions",
-      "x": 58,
-      "top": 19.0,
-      "bottom": 32.0
-    },
-    {
-      "id": "e2",
-      "what": "icon",
-      "x": 319,
-      "top": 18.0,
-      "bottom": 35.0
-    },
-    {
-      "id": "e3",
-      "what": "Hide Spam",
-      "x": 20,
-      "top": 63.0,
-      "bottom": 75.0
-    },
-    {
-      "id": "e5",
-      "what": "box",
-      "x": 294,
-      "top": 73.0,
-      "bottom": 101.0
-    },
-    {
-      "id": "e6",
-      "what": "LAST CHANCE BEFORE SENDING",
-      "x": 20,
-      "top": 150.0,
-      "bottom": 159.0
-    },
-    {
-      "id": "e7",
-      "what": "3 s",
-      "x": 313.89,
-      "top": 147.0,
-      "bottom": 160.0
-    },
-    {
-      "id": "e8",
-      "what": "box",
-      "x": 31,
-      "top": 192.0,
-      "bottom": 196.0
-    },
-    {
-      "id": "e9",
-      "what": "box",
-      "x": 147.19,
-      "top": 191.0,
-      "bottom": 197.0
-    },
-    {
-      "id": "e10",
-      "what": "box",
-      "x": 177,
-      "top": 191.0,
-      "bottom": 197.0
-    },
-    {
-      "id": "e11",
-      "what": "box",
-      "x": 206.8,
-      "top": 191.0,
-      "bottom": 197.0
-    },
-    {
-      "id": "e12",
-      "what": "box",
-      "x": 236.59,
-      "top": 191.0,
-      "bottom": 197.0
-    },
-    {
-      "id": "e13",
-      "what": "box",
-      "x": 266.39,
-      "top": 191.0,
-      "bottom": 197.0
-    },
-    {
-      "id": "e14",
-      "what": "box",
-      "x": 296.19,
-      "top": 191.0,
-      "bottom": 197.0
-    },
-    {
-      "id": "e15",
-      "what": "box",
-      "x": 326,
-      "top": 191.0,
-      "bottom": 197.0
-    },
-    {
-      "id": "e16",
-      "what": "box",
-      "x": 109.39,
-      "top": 183.0,
-      "bottom": 205.0
-    },
-    {
-      "id": "e17",
-      "what": "0 s",
-      "x": 20,
-      "top": 217.0,
-      "bottom": 228.0
-    },
-    {
-      "id": "e18",
-      "what": "10 s",
-      "x": 318.14,
-      "top": 217.0,
-      "bottom": 228.0
-    },
-    {
-      "id": "e21",
-      "what": "icon",
-      "x": 34,
-      "top": 294.0,
-      "bottom": 372.0
-    },
-    {
-      "id": "e22",
-      "what": "The countdown shows on \"Signed by Lensly\", with Send Now and Stop, Don't Send. The default is 3 seconds.",
-      "x": 62,
-      "top": 294.0,
-      "bottom": 372.0
-    }
-  ]
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e0",
+"what": "icon",
+"x": 19,
+"top": 19.0,
+"bottom": 33.0
+},
+{
+"id": "e1",
+"what": "Transactions",
+"x": 58,
+"top": 19.0,
+"bottom": 32.0
+},
+{
+"id": "e2",
+"what": "icon",
+"x": 319,
+"top": 18.0,
+"bottom": 35.0
+},
+{
+"id": "e3",
+"what": "Hide Spam",
+"x": 20,
+"top": 63.0,
+"bottom": 75.0
+},
+{
+"id": "e5",
+"what": "box",
+"x": 294,
+"top": 73.0,
+"bottom": 101.0
+},
+{
+"id": "e6",
+"what": "LAST CHANCE BEFORE SENDING",
+"x": 20,
+"top": 150.0,
+"bottom": 159.0
+},
+{
+"id": "e7",
+"what": "3 s",
+"x": 313.89,
+"top": 147.0,
+"bottom": 160.0
+},
+{
+"id": "e8",
+"what": "box",
+"x": 31,
+"top": 192.0,
+"bottom": 196.0
+},
+{
+"id": "e9",
+"what": "box",
+"x": 147.19,
+"top": 191.0,
+"bottom": 197.0
+},
+{
+"id": "e10",
+"what": "box",
+"x": 177,
+"top": 191.0,
+"bottom": 197.0
+},
+{
+"id": "e11",
+"what": "box",
+"x": 206.8,
+"top": 191.0,
+"bottom": 197.0
+},
+{
+"id": "e12",
+"what": "box",
+"x": 236.59,
+"top": 191.0,
+"bottom": 197.0
+},
+{
+"id": "e13",
+"what": "box",
+"x": 266.39,
+"top": 191.0,
+"bottom": 197.0
+},
+{
+"id": "e14",
+"what": "box",
+"x": 296.19,
+"top": 191.0,
+"bottom": 197.0
+},
+{
+"id": "e15",
+"what": "box",
+"x": 326,
+"top": 191.0,
+"bottom": 197.0
+},
+{
+"id": "e16",
+"what": "box",
+"x": 109.39,
+"top": 183.0,
+"bottom": 205.0
+},
+{
+"id": "e17",
+"what": "0 s",
+"x": 20,
+"top": 217.0,
+"bottom": 228.0
+},
+{
+"id": "e18",
+"what": "10 s",
+"x": 318.14,
+"top": 217.0,
+"bottom": 228.0
+},
+{
+"id": "e21",
+"what": "icon",
+"x": 34,
+"top": 294.0,
+"bottom": 372.0
+},
+{
+"id": "e22",
+"what": "The countdown shows on \"Signed by Lensly\", with Send Now and Stop, Don't Send. The default is 3 seconds.",
+"x": 62,
+"top": 294.0,
+"bottom": 372.0
+}
+]
 },
 "settings_networks": {
-  "ref": [
-    21,
-    19,
-    23
-  ],
-  "ymax": 740,
-  "elements": [
-    {
-      "id": "e0",
-      "what": "icon",
-      "x": 19,
-      "top": 19.0,
-      "bottom": 33.0
-    },
-    {
-      "id": "e1",
-      "what": "Networks",
-      "x": 58,
-      "top": 19.0,
-      "bottom": 32.0
-    },
-    {
-      "id": "e2",
-      "what": "icon",
-      "x": 319,
-      "top": 18.0,
-      "bottom": 35.0
-    },
-    {
-      "id": "e3",
-      "what": "55 EVM networks · 4 test networks",
-      "x": 20,
-      "top": 58.0,
-      "bottom": 68.0
-    },
-    {
-      "id": "e5",
-      "what": "icon",
-      "x": 32,
-      "top": 84.0,
-      "bottom": 132.0
-    },
-    {
-      "id": "e6",
-      "what": "Search networks",
-      "x": 62,
-      "top": 84.0,
-      "bottom": 132.0
-    },
-    {
-      "id": "e7",
-      "what": "MAINNET",
-      "x": 20,
-      "top": 153.0,
-      "bottom": 161.0
-    },
-    {
-      "id": "e8",
-      "what": "12 on",
-      "x": 310.58,
-      "top": 151.0,
-      "bottom": 162.0
-    },
-    {
-      "id": "e9",
-      "what": "box",
-      "x": 20,
-      "top": 183.0,
-      "bottom": 219.0
-    },
-    {
-      "id": "e10",
-      "what": "icon",
-      "x": 27.5,
-      "top": 183.0,
-      "bottom": 219.0
-    },
-    {
-      "id": "e11",
-      "what": "Ethereum",
-      "x": 68,
-      "top": 186.0,
-      "bottom": 199.0
-    },
-    {
-      "id": "e12",
-      "what": "ID 1 · built-in RPC",
-      "x": 68,
-      "top": 206.0,
-      "bottom": 215.0
-    },
-    {
-      "id": "e13",
-      "what": "box",
-      "x": 294,
-      "top": 187.0,
-      "bottom": 215.0
-    },
-    {
-      "id": "e14",
-      "what": "box",
-      "x": 20,
-      "top": 245.0,
-      "bottom": 281.0
-    },
-    {
-      "id": "e15",
-      "what": "icon",
-      "x": 27.5,
-      "top": 245.0,
-      "bottom": 281.0
-    },
-    {
-      "id": "e16",
-      "what": "Base",
-      "x": 68,
-      "top": 249.0,
-      "bottom": 261.0
-    },
-    {
-      "id": "e17",
-      "what": "ID 8453 · custom RPC in use",
-      "x": 68,
-      "top": 268.0,
-      "bottom": 278.0
-    },
-    {
-      "id": "e18",
-      "what": "box",
-      "x": 294,
-      "top": 249.0,
-      "bottom": 277.0
-    },
-    {
-      "id": "e19",
-      "what": "box",
-      "x": 20,
-      "top": 307.0,
-      "bottom": 343.0
-    },
-    {
-      "id": "e20",
-      "what": "icon",
-      "x": 27.5,
-      "top": 307.0,
-      "bottom": 343.0
-    },
-    {
-      "id": "e21",
-      "what": "Arbitrum",
-      "x": 68,
-      "top": 310.0,
-      "bottom": 322.0
-    },
-    {
-      "id": "e22",
-      "what": "ID 42161 · built-in RPC",
-      "x": 68,
-      "top": 330.0,
-      "bottom": 339.0
-    },
-    {
-      "id": "e23",
-      "what": "box",
-      "x": 294,
-      "top": 311.0,
-      "bottom": 339.0
-    },
-    {
-      "id": "e24",
-      "what": "box",
-      "x": 20,
-      "top": 369.0,
-      "bottom": 405.0
-    },
-    {
-      "id": "e25",
-      "what": "icon",
-      "x": 27.5,
-      "top": 369.0,
-      "bottom": 405.0
-    },
-    {
-      "id": "e26",
-      "what": "Optimism",
-      "x": 68,
-      "top": 372.0,
-      "bottom": 387.0
-    },
-    {
-      "id": "e27",
-      "what": "ID 10 · off",
-      "x": 68,
-      "top": 392.0,
-      "bottom": 401.0
-    },
-    {
-      "id": "e28",
-      "what": "box",
-      "x": 294,
-      "top": 373.0,
-      "bottom": 401.0
-    },
-    {
-      "id": "e29",
-      "what": "TESTNET",
-      "x": 20,
-      "top": 441.0,
-      "bottom": 450.0
-    },
-    {
-      "id": "e30",
-      "what": "4 on",
-      "x": 317.06,
-      "top": 439.0,
-      "bottom": 450.0
-    },
-    {
-      "id": "e31",
-      "what": "box",
-      "x": 20,
-      "top": 471.0,
-      "bottom": 507.0
-    },
-    {
-      "id": "e32",
-      "what": "icon",
-      "x": 27.5,
-      "top": 471.0,
-      "bottom": 507.0
-    },
-    {
-      "id": "e33",
-      "what": "Monad Testnet",
-      "x": 68,
-      "top": 475.0,
-      "bottom": 487.0
-    },
-    {
-      "id": "e34",
-      "what": "DEFAULT",
-      "x": 200.09,
-      "top": 478.0,
-      "bottom": 486.0
-    },
-    {
-      "id": "e35",
-      "what": "box",
-      "x": 193.09,
-      "top": 473.0,
-      "bottom": 491.0
-    },
-    {
-      "id": "e36",
-      "what": "ID 10143 · where Send starts",
-      "x": 68,
-      "top": 494.0,
-      "bottom": 503.0
-    },
-    {
-      "id": "e37",
-      "what": "box",
-      "x": 294,
-      "top": 475.0,
-      "bottom": 503.0
-    },
-    {
-      "id": "e38",
-      "what": "Add Custom Network",
-      "x": 50,
-      "top": 535.0,
-      "bottom": 548.0
-    },
-    {
-      "id": "e39",
-      "what": "icon",
-      "x": 26,
-      "top": 537.0,
-      "bottom": 549.0
-    }
-  ]
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e0",
+"what": "icon",
+"x": 19,
+"top": 19.0,
+"bottom": 33.0
+},
+{
+"id": "e1",
+"what": "Networks",
+"x": 58,
+"top": 19.0,
+"bottom": 32.0
+},
+{
+"id": "e2",
+"what": "icon",
+"x": 319,
+"top": 18.0,
+"bottom": 35.0
+},
+{
+"id": "e3",
+"what": "55 EVM networks \u00b7 4 test networks",
+"x": 20,
+"top": 58.0,
+"bottom": 68.0
+},
+{
+"id": "e5",
+"what": "icon",
+"x": 32,
+"top": 84.0,
+"bottom": 132.0
+},
+{
+"id": "e6",
+"what": "Search networks",
+"x": 62,
+"top": 84.0,
+"bottom": 132.0
+},
+{
+"id": "e7",
+"what": "MAINNET",
+"x": 20,
+"top": 153.0,
+"bottom": 161.0
+},
+{
+"id": "e8",
+"what": "12 on",
+"x": 310.58,
+"top": 151.0,
+"bottom": 162.0
+},
+{
+"id": "e9",
+"what": "box",
+"x": 20,
+"top": 183.0,
+"bottom": 219.0
+},
+{
+"id": "e10",
+"what": "icon",
+"x": 27.5,
+"top": 183.0,
+"bottom": 219.0
+},
+{
+"id": "e11",
+"what": "Ethereum",
+"x": 68,
+"top": 186.0,
+"bottom": 199.0
+},
+{
+"id": "e12",
+"what": "ID 1 \u00b7 built-in RPC",
+"x": 68,
+"top": 206.0,
+"bottom": 215.0
+},
+{
+"id": "e13",
+"what": "box",
+"x": 294,
+"top": 187.0,
+"bottom": 215.0
+},
+{
+"id": "e14",
+"what": "box",
+"x": 20,
+"top": 245.0,
+"bottom": 281.0
+},
+{
+"id": "e15",
+"what": "icon",
+"x": 27.5,
+"top": 245.0,
+"bottom": 281.0
+},
+{
+"id": "e16",
+"what": "Base",
+"x": 68,
+"top": 249.0,
+"bottom": 261.0
+},
+{
+"id": "e17",
+"what": "ID 8453 \u00b7 custom RPC in use",
+"x": 68,
+"top": 268.0,
+"bottom": 278.0
+},
+{
+"id": "e18",
+"what": "box",
+"x": 294,
+"top": 249.0,
+"bottom": 277.0
+},
+{
+"id": "e19",
+"what": "box",
+"x": 20,
+"top": 307.0,
+"bottom": 343.0
+},
+{
+"id": "e20",
+"what": "icon",
+"x": 27.5,
+"top": 307.0,
+"bottom": 343.0
+},
+{
+"id": "e21",
+"what": "Arbitrum",
+"x": 68,
+"top": 310.0,
+"bottom": 322.0
+},
+{
+"id": "e22",
+"what": "ID 42161 \u00b7 built-in RPC",
+"x": 68,
+"top": 330.0,
+"bottom": 339.0
+},
+{
+"id": "e23",
+"what": "box",
+"x": 294,
+"top": 311.0,
+"bottom": 339.0
+},
+{
+"id": "e24",
+"what": "box",
+"x": 20,
+"top": 369.0,
+"bottom": 405.0
+},
+{
+"id": "e25",
+"what": "icon",
+"x": 27.5,
+"top": 369.0,
+"bottom": 405.0
+},
+{
+"id": "e26",
+"what": "Optimism",
+"x": 68,
+"top": 372.0,
+"bottom": 387.0
+},
+{
+"id": "e27",
+"what": "ID 10 \u00b7 off",
+"x": 68,
+"top": 392.0,
+"bottom": 401.0
+},
+{
+"id": "e28",
+"what": "box",
+"x": 294,
+"top": 373.0,
+"bottom": 401.0
+},
+{
+"id": "e29",
+"what": "TESTNET",
+"x": 20,
+"top": 441.0,
+"bottom": 450.0
+},
+{
+"id": "e30",
+"what": "4 on",
+"x": 317.06,
+"top": 439.0,
+"bottom": 450.0
+},
+{
+"id": "e31",
+"what": "box",
+"x": 20,
+"top": 471.0,
+"bottom": 507.0
+},
+{
+"id": "e32",
+"what": "icon",
+"x": 27.5,
+"top": 471.0,
+"bottom": 507.0
+},
+{
+"id": "e33",
+"what": "Monad Testnet",
+"x": 68,
+"top": 475.0,
+"bottom": 487.0
+},
+{
+"id": "e34",
+"what": "DEFAULT",
+"x": 200.09,
+"top": 478.0,
+"bottom": 486.0
+},
+{
+"id": "e35",
+"what": "box",
+"x": 193.09,
+"top": 473.0,
+"bottom": 491.0
+},
+{
+"id": "e36",
+"what": "ID 10143 \u00b7 where Send starts",
+"x": 68,
+"top": 494.0,
+"bottom": 503.0
+},
+{
+"id": "e37",
+"what": "box",
+"x": 294,
+"top": 475.0,
+"bottom": 503.0
+},
+{
+"id": "e38",
+"what": "Add Custom Network",
+"x": 50,
+"top": 535.0,
+"bottom": 548.0
+},
+{
+"id": "e39",
+"what": "icon",
+"x": 26,
+"top": 537.0,
+"bottom": 549.0
+}
+]
 }
 }

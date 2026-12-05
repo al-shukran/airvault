@@ -32,6 +32,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -41,6 +42,7 @@ import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.evm.SendInput
 import app.lumio.receive.monogramOf
+import app.airvault.core.model.AddressGroups
 import app.lumio.ui.kit.ClearAirField
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
@@ -53,6 +55,8 @@ import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirStatusMark
 import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.ClearAirTone
+import app.lumio.ui.kit.canonicalAddress
+import app.lumio.ui.kit.spokenAddress
 import app.lumio.ui.shell.LumioPageScreen
 import kotlin.math.floor
 import kotlin.math.max
@@ -66,7 +70,11 @@ internal const val STEP_SIGN = 3
 internal const val STEP_SEND = 4
 
 /** An address the recipient can be picked from: its [title], its [detail] line and the [address] it sends to. */
-class SendChoice(val title: String, val detail: String, val address: String)
+class SendChoice(val title: String, val detail: String, val address: String, val index: String? = null)
+
+/** What a screen reader says of a send row's detail and address: the [detail], then the whole address character by character. */
+private fun rowDetailSpoken(detail: String, address: String): String =
+    listOf(detail, spokenAddress(address, lead = null).text).filter { it.isNotBlank() }.joinToString(", ")
 
 /** One line of the Review page's facts, under the recipient: its [label], its [value], and whether the value is set in the mono figures. */
 class SummaryRow(val label: String, val value: String, val mono: Boolean = false)
@@ -131,7 +139,7 @@ private fun SendPageFrame(bottomAction: (@Composable () -> Unit)?, content: @Com
         )
         bottomAction?.let {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.sm),
+                modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.sm, bottom = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) { it() }
         }
@@ -140,10 +148,10 @@ private fun SendPageFrame(bottomAction: (@Composable () -> Unit)?, content: @Com
 
 /** The line above a page's action, such as what to do next. */
 @Composable
-private fun SendHint(text: String) {
+private fun SendHint(text: String, bottom: Dp = 10.dp) {
     Text(
         text = text,
-        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = bottom),
         style = ClearAirType.body.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
         color = LocalClearAirPalette.current.ink2,
         textAlign = TextAlign.Center,
@@ -181,13 +189,13 @@ fun SendRecipientPage(
         onBack = onBack,
         onLock = onLock,
         bottomAction = {
-            SendHint(text = hint ?: "Tap a name, or paste or scan an address.")
+            SendHint(text = "Tap a name, or paste or scan an address.", bottom = 13.5.dp)
             ClearAirPrimaryButton(text = "Continue", onClick = onContinue, enabled = canContinue)
         },
     ) {
         SendStepper(current = STEP_RECIPIENT)
-        SendStepLabel(name = "Recipient", number = STEP_RECIPIENT + 1)
-        SendHeading(text = "Who Are You Sending To?", top = 18.dp, bottom = 18.dp)
+        SendStepLabel(name = "Recipient", number = STEP_RECIPIENT + 1, modifier = Modifier.padding(top = 5.dp))
+        SendHeading(text = "Who Are You Sending To?", top = 23.dp, bottom = 11.dp)
         ClearAirField(
             label = "Address or Name",
             value = value,
@@ -198,7 +206,7 @@ fun SendRecipientPage(
             keyboard = KeyboardType.Uri,
             trailing = {
                 if (value.isNotEmpty()) ClearAirIconButton(glyph = ClearAirGlyph.CLOSE, label = "Clear", onClick = { onValueChange("") })
-                ClearAirIconButton(
+                if (value.isEmpty()) ClearAirIconButton(
                     glyph = ClearAirGlyph.PASTE,
                     label = "Paste",
                     onClick = { clipboard.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let(onValueChange) },
@@ -206,13 +214,18 @@ fun SendRecipientPage(
                 ClearAirIconButton(glyph = ClearAirGlyph.SCAN, label = "Scan", onClick = onScan)
             },
         )
+        hint?.let {
+            Text(text = it, modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.xs), style = ClearAirType.body.copy(fontSize = 12.5.sp, lineHeight = 18.sp), color = palette.ink2)
+        }
         if (accounts.isNotEmpty()) {
-            SendGroupHeading(text = "Your Accounts", top = 22.dp)
+            SendGroupHeading(text = "Your Accounts", top = if (hint != null) 21.dp else 23.dp)
             accounts.forEachIndexed { index, choice ->
                 ClearAirRow(
                     title = choice.title,
+                    index = choice.index,
                     description = choice.detail.ifBlank { null },
-                    address = choice.address,
+                    descriptionAddress = AddressGroups.compact(canonicalAddress(choice.address)),
+                    descriptionSpoken = rowDetailSpoken(choice.detail, choice.address),
                     leading = { ClearAirMonogram(text = monogramOf(choice.title)) },
                     onClick = { onPick(choice) },
                     divider = index > 0,
@@ -221,12 +234,14 @@ fun SendRecipientPage(
             }
         }
         if (addressBook.isNotEmpty()) {
-            SendGroupHeading(text = "Address Book", top = ClearAirSpacing.lg, note = "from Lensly")
+            SendGroupHeading(text = "Address Book", top = 23.dp, note = "from Lensly")
             addressBook.forEachIndexed { index, choice ->
                 ClearAirRow(
                     title = choice.title,
+                    index = choice.index,
                     description = choice.detail.ifBlank { null },
-                    address = choice.address,
+                    descriptionAddress = AddressGroups.compact(canonicalAddress(choice.address)),
+                    descriptionSpoken = rowDetailSpoken(choice.detail, choice.address),
                     leading = { ClearAirMonogram(text = monogramOf(choice.title)) },
                     onClick = { onPick(choice) },
                     divider = index > 0,
@@ -248,7 +263,9 @@ fun SendAmountPage(
     toTitle: String,
     toDetail: String,
     toAddress: String,
+    toIndex: String? = null,
     fromTitle: String,
+    fromIndex: String? = null,
     fromDetail: String,
     /** The coin the send moves, when the owner can pick among several; the row opens [onAsset]. Null when the coin is chosen for them. */
     asset: String?,
@@ -284,22 +301,30 @@ fun SendAmountPage(
         },
     ) {
         SendStepper(current = STEP_AMOUNT)
-        SendStepLabel(name = "Amount", number = STEP_AMOUNT + 1)
-        SendGroupHeading(text = "To", top = ClearAirSpacing.md)
+        SendStepLabel(name = "Amount", number = STEP_AMOUNT + 1, modifier = Modifier.padding(top = 5.dp))
+        SendGroupHeading(text = "To", top = 22.dp)
         ClearAirRow(
             title = toTitle,
+            index = toIndex,
             description = toDetail.ifBlank { null },
-            address = toAddress,
+            descriptionAddress = AddressGroups.compact(canonicalAddress(toAddress)),
+            descriptionSpoken = rowDetailSpoken(toDetail, toAddress),
+            titleLift = 2.dp,
+            indexLift = 2.5.dp,
             leading = { ClearAirMonogram(text = monogramOf(toTitle)) },
             trailing = { ClearAirTextAction(text = "Change", onClick = onChangeRecipient) },
             compact = true,
             modifier = Modifier.fullBleed(),
         )
-        SendGroupHeading(text = "From", top = ClearAirSpacing.xs)
+        SendGroupHeading(text = "From", top = 5.dp)
         ClearAirRow(
             title = fromTitle,
+            index = fromIndex,
             description = fromDetail,
             leading = { ClearAirMonogram(text = monogramOf(fromTitle)) },
+            titleLift = 2.dp,
+            descriptionLift = (-2).dp,
+            indexLift = 2.5.dp,
             compact = true,
             modifier = Modifier.fullBleed(),
         )
