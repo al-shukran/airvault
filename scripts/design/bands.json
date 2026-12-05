@@ -7864,5 +7864,1193 @@
 "bottom": 653.0
 }
 ]
+},
+"wallets": {
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e0",
+"what": "box",
+"x": 12,
+"top": 8,
+"bottom": 44
+},
+{
+"id": "e1",
+"what": "icon",
+"x": 16,
+"top": 8,
+"bottom": 44
+},
+{
+"id": "e2",
+"what": "Accounts",
+"x": 58,
+"top": 19,
+"bottom": 32
+},
+{
+"id": "e3",
+"what": "icon",
+"x": 275,
+"top": 18,
+"bottom": 35
+},
+{
+"id": "e4",
+"what": "icon",
+"x": 319,
+"top": 18,
+"bottom": 35
+},
+{
+"id": "e5",
+"what": "LENSLY WALLETS \u00b7 2",
+"x": 20,
+"top": 67,
+"bottom": 75
+},
+{
+"id": "e6",
+"what": "$151,909.65",
+"x": 257.05,
+"top": 63,
+"bottom": 77
+},
+{
+"id": "e7",
+"what": "box",
+"x": 20,
+"top": 97,
+"bottom": 133
+},
+{
+"id": "e8",
+"what": "icon",
+"x": 24,
+"top": 97,
+"bottom": 133
+},
+{
+"id": "e9",
+"what": "Air 1",
+"x": 68,
+"top": 100,
+"bottom": 112
+},
+{
+"id": "e10",
+"what": "ACTIVE",
+"x": 116.53,
+"top": 104,
+"bottom": 113
+},
+{
+"id": "e11",
+"what": "box",
+"x": 109.53,
+"top": 99,
+"bottom": 117
+},
+{
+"id": "e12",
+"what": "30 accounts \u00b7 4 apps",
+"x": 68,
+"top": 120,
+"bottom": 130
+},
+{
+"id": "e13",
+"what": "$149,769.10",
+"x": 222.67,
+"top": 99,
+"bottom": 114
+},
+{
+"id": "e14",
+"what": "\u25bc 1.15%",
+"x": 263.27,
+"top": 120,
+"bottom": 129
+},
+{
+"id": "e15",
+"what": "icon",
+"x": 324,
+"top": 110,
+"bottom": 120
+},
+{
+"id": "e16",
+"what": "box",
+"x": 20,
+"top": 159,
+"bottom": 195
+},
+{
+"id": "e17",
+"what": "icon",
+"x": 24,
+"top": 159,
+"bottom": 195
+},
+{
+"id": "e18",
+"what": "Air 2",
+"x": 68,
+"top": 162,
+"bottom": 174
+},
+{
+"id": "e19",
+"what": "3 accounts \u00b7 2 apps",
+"x": 68,
+"top": 182,
+"bottom": 192
+},
+{
+"id": "e20",
+"what": "$2,140.55",
+"x": 238.91,
+"top": 161,
+"bottom": 176
+},
+{
+"id": "e21",
+"what": "\u25b2 0.62%",
+"x": 263.27,
+"top": 182,
+"bottom": 191
+},
+{
+"id": "e22",
+"what": "icon",
+"x": 324,
+"top": 172,
+"bottom": 182
+},
+{
+"id": "e23",
+"what": "Pair Another Wallet",
+"x": 50,
+"top": 228,
+"bottom": 240
+},
+{
+"id": "e24",
+"what": "icon",
+"x": 26,
+"top": 229,
+"bottom": 241
+},
+{
+"id": "e27",
+"what": "Home",
+"x": 25.17,
+"top": 701,
+"bottom": 710
+},
+{
+"id": "e28",
+"what": "icon",
+"x": 27.69,
+"top": 675,
+"bottom": 693
+},
+{
+"id": "e29",
+"what": "Accounts",
+"x": 86.11,
+"top": 701,
+"bottom": 710
+},
+{
+"id": "e30",
+"what": "icon",
+"x": 98.09,
+"top": 674,
+"bottom": 693
+},
+{
+"id": "e31",
+"what": "Portfolio",
+"x": 160.31,
+"top": 701,
+"bottom": 710
+},
+{
+"id": "e32",
+"what": "icon",
+"x": 168.48,
+"top": 675,
+"bottom": 692
+},
+{
+"id": "e33",
+"what": "Explore",
+"x": 232.45,
+"top": 701,
+"bottom": 711
+},
+{
+"id": "e34",
+"what": "icon",
+"x": 238.89,
+"top": 674,
+"bottom": 693
+},
+{
+"id": "e35",
+"what": "Settings",
+"x": 301.63,
+"top": 701,
+"bottom": 710
+}
+]
+},
+"wallets_light": {
+"ref": [
+251,
+246,
+236
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e0",
+"what": "box",
+"x": 12,
+"top": 17,
+"bottom": 35
+},
+{
+"id": "e1",
+"what": "icon",
+"x": 16,
+"top": 17,
+"bottom": 35
+},
+{
+"id": "e2",
+"what": "Accounts",
+"x": 58,
+"top": 19,
+"bottom": 32
+},
+{
+"id": "e3",
+"what": "icon",
+"x": 275,
+"top": 18,
+"bottom": 35
+},
+{
+"id": "e4",
+"what": "icon",
+"x": 319,
+"top": 18,
+"bottom": 35
+},
+{
+"id": "e5",
+"what": "LENSLY WALLETS \u00b7 2",
+"x": 20,
+"top": 67,
+"bottom": 75
+},
+{
+"id": "e6",
+"what": "$151,909.65",
+"x": 257.05,
+"top": 63,
+"bottom": 77
+},
+{
+"id": "e7",
+"what": "box",
+"x": 20,
+"top": 106,
+"bottom": 124
+},
+{
+"id": "e8",
+"what": "icon",
+"x": 24,
+"top": 106,
+"bottom": 124
+},
+{
+"id": "e9",
+"what": "Air 1",
+"x": 68,
+"top": 100,
+"bottom": 112
+},
+{
+"id": "e10",
+"what": "ACTIVE",
+"x": 116.53,
+"top": 104,
+"bottom": 113
+},
+{
+"id": "e11",
+"what": "box",
+"x": 109.53,
+"top": 99,
+"bottom": 117
+},
+{
+"id": "e12",
+"what": "30 accounts \u00b7 4 apps",
+"x": 68,
+"top": 120,
+"bottom": 130
+},
+{
+"id": "e13",
+"what": "$149,769.10",
+"x": 222.67,
+"top": 99,
+"bottom": 114
+},
+{
+"id": "e14",
+"what": "\u25bc 1.15%",
+"x": 263.27,
+"top": 120,
+"bottom": 129
+},
+{
+"id": "e15",
+"what": "icon",
+"x": 324,
+"top": 110,
+"bottom": 120
+},
+{
+"id": "e16",
+"what": "box",
+"x": 20,
+"top": 168,
+"bottom": 186
+},
+{
+"id": "e17",
+"what": "icon",
+"x": 24,
+"top": 168,
+"bottom": 186
+},
+{
+"id": "e18",
+"what": "Air 2",
+"x": 68,
+"top": 162,
+"bottom": 174
+},
+{
+"id": "e19",
+"what": "3 accounts \u00b7 2 apps",
+"x": 68,
+"top": 182,
+"bottom": 192
+},
+{
+"id": "e20",
+"what": "$2,140.55",
+"x": 238.91,
+"top": 161,
+"bottom": 176
+},
+{
+"id": "e21",
+"what": "\u25b2 0.62%",
+"x": 263.27,
+"top": 182,
+"bottom": 191
+},
+{
+"id": "e22",
+"what": "icon",
+"x": 324,
+"top": 172,
+"bottom": 182
+},
+{
+"id": "e23",
+"what": "Pair Another Wallet",
+"x": 50,
+"top": 228,
+"bottom": 240
+},
+{
+"id": "e24",
+"what": "icon",
+"x": 26,
+"top": 229,
+"bottom": 241
+},
+{
+"id": "e27",
+"what": "Home",
+"x": 25.17,
+"top": 701,
+"bottom": 709
+},
+{
+"id": "e28",
+"what": "icon",
+"x": 27.69,
+"top": 675,
+"bottom": 693
+},
+{
+"id": "e29",
+"what": "Accounts",
+"x": 86.11,
+"top": 701,
+"bottom": 710
+},
+{
+"id": "e30",
+"what": "icon",
+"x": 98.09,
+"top": 674,
+"bottom": 693
+},
+{
+"id": "e31",
+"what": "Portfolio",
+"x": 160.31,
+"top": 701,
+"bottom": 710
+},
+{
+"id": "e32",
+"what": "icon",
+"x": 168.48,
+"top": 675,
+"bottom": 692
+},
+{
+"id": "e33",
+"what": "Explore",
+"x": 232.45,
+"top": 701,
+"bottom": 711
+},
+{
+"id": "e34",
+"what": "icon",
+"x": 238.89,
+"top": 674,
+"bottom": 693
+},
+{
+"id": "e35",
+"what": "Settings",
+"x": 301.63,
+"top": 701,
+"bottom": 710
+}
+]
+},
+"wallet_accounts_testnet": {
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e0",
+"what": "icon",
+"x": 19,
+"top": 19,
+"bottom": 33
+},
+{
+"id": "e1",
+"what": "Air 1",
+"x": 58,
+"top": 18,
+"bottom": 32
+},
+{
+"id": "e2",
+"what": "icon",
+"x": 319,
+"top": 18,
+"bottom": 35
+},
+{
+"id": "e3",
+"what": "icon",
+"x": 20,
+"top": 56,
+"bottom": 72
+},
+{
+"id": "e4",
+"what": "30 accounts in 4 Lensly apps \u00b7 paired 21 Nov",
+"x": 54,
+"top": 58,
+"bottom": 69
+},
+{
+"id": "e5",
+"what": "TOTAL",
+"x": 20,
+"top": 95,
+"bottom": 103
+},
+{
+"id": "e6",
+"what": "149,769",
+"x": 29.08,
+"top": 119,
+"bottom": 140
+},
+{
+"id": "e7",
+"what": "$",
+"x": 20,
+"top": 118,
+"bottom": 131
+},
+{
+"id": "e9",
+"what": "\u25bc 1.15% \u00b7 \u2212$1,728.13 Today",
+"x": 20,
+"top": 154,
+"bottom": 164
+},
+{
+"id": "e10",
+"what": "ETHEREUM APP \u00b7 10",
+"x": 20,
+"top": 193,
+"bottom": 201
+},
+{
+"id": "e11",
+"what": "$120,728.66",
+"x": 257.05,
+"top": 189,
+"bottom": 203
+},
+{
+"id": "e12",
+"what": "PN",
+"x": 27.39,
+"top": 223,
+"bottom": 259
+},
+{
+"id": "e13",
+"what": "box",
+"x": 20,
+"top": 223,
+"bottom": 259
+},
+{
+"id": "e14",
+"what": "PulsarNova",
+"x": 68,
+"top": 226,
+"bottom": 238
+},
+{
+"id": "e15",
+"what": "#5",
+"x": 164.53,
+"top": 228,
+"bottom": 237
+},
+{
+"id": "e16",
+"what": "0x1020\u2026122b \u00b7 3 assets",
+"x": 68,
+"top": 246,
+"bottom": 256
+},
+{
+"id": "e17",
+"what": "$70,885.55",
+"x": 258.8,
+"top": 225,
+"bottom": 240
+},
+{
+"id": "e18",
+"what": "11 ETH \u00b7 20.1K USDC",
+"x": 207.75,
+"top": 246,
+"bottom": 255
+},
+{
+"id": "e19",
+"what": "NL",
+"x": 28.08,
+"top": 285,
+"bottom": 321
+},
+{
+"id": "e20",
+"what": "box",
+"x": 20,
+"top": 285,
+"bottom": 321
+},
+{
+"id": "e21",
+"what": "NothingLess",
+"x": 68,
+"top": 288,
+"bottom": 300
+},
+{
+"id": "e22",
+"what": "#1",
+"x": 172.83,
+"top": 290,
+"bottom": 299
+},
+{
+"id": "e23",
+"what": "0x1020\u2026127a \u00b7 Ethereum",
+"x": 68,
+"top": 308,
+"bottom": 318
+},
+{
+"id": "e24",
+"what": "$17,142.80",
+"x": 258.8,
+"top": 287,
+"bottom": 302
+},
+{
+"id": "e25",
+"what": "4 ETH",
+"x": 305.19,
+"top": 308,
+"bottom": 317
+},
+{
+"id": "e26",
+"what": "FS",
+"x": 28.39,
+"top": 347,
+"bottom": 383
+},
+{
+"id": "e27",
+"what": "box",
+"x": 20,
+"top": 347,
+"bottom": 383
+},
+{
+"id": "e28",
+"what": "FelixStone",
+"x": 68,
+"top": 350,
+"bottom": 362
+},
+{
+"id": "e29",
+"what": "#0",
+"x": 156.88,
+"top": 352,
+"bottom": 361
+},
+{
+"id": "e30",
+"what": "0x1020\u2026122D \u00b7 Arbitrum",
+"x": 68,
+"top": 370,
+"bottom": 380
+},
+{
+"id": "e31",
+"what": "$13,842.81",
+"x": 258.8,
+"top": 349,
+"bottom": 364
+},
+{
+"id": "e32",
+"what": "3.23 ETH",
+"x": 284.31,
+"top": 370,
+"bottom": 379
+},
+{
+"id": "e33",
+"what": "+7",
+"x": 29.33,
+"top": 422,
+"bottom": 431
+},
+{
+"id": "e34",
+"what": "box",
+"x": 20,
+"top": 422,
+"bottom": 435
+},
+{
+"id": "e35",
+"what": "7 More Accounts",
+"x": 68,
+"top": 413,
+"bottom": 424
+},
+{
+"id": "e36",
+"what": "4 empty, 3 under $13K",
+"x": 68,
+"top": 432,
+"bottom": 442
+},
+{
+"id": "e37",
+"what": "$18,857.50",
+"x": 258.8,
+"top": 419,
+"bottom": 434
+},
+{
+"id": "e38",
+"what": "BITCOIN APP \u00b7 2",
+"x": 20,
+"top": 481,
+"bottom": 489
+},
+{
+"id": "e39",
+"what": "$22,811.64",
+"x": 264.59,
+"top": 477,
+"bottom": 491
+},
+{
+"id": "e40",
+"what": "SV",
+"x": 27.89,
+"top": 511,
+"bottom": 547
+},
+{
+"id": "e41",
+"what": "box",
+"x": 20,
+"top": 511,
+"bottom": 547
+},
+{
+"id": "e42",
+"what": "Savings",
+"x": 68,
+"top": 513,
+"bottom": 526
+},
+{
+"id": "e43",
+"what": "#0",
+"x": 135.48,
+"top": 516,
+"bottom": 525
+},
+{
+"id": "e44",
+"what": "bc1q\u20267k2m \u00b7 Native SegWit",
+"x": 68,
+"top": 533,
+"bottom": 544
+},
+{
+"id": "e45",
+"what": "$21,684.07",
+"x": 258.8,
+"top": 513,
+"bottom": 528
+},
+{
+"id": "e46",
+"what": "0.2000 BTC",
+"x": 270.39,
+"top": 534,
+"bottom": 543
+},
+{
+"id": "e47",
+"what": "SP",
+"x": 28,
+"top": 573,
+"bottom": 609
+},
+{
+"id": "e48",
+"what": "box",
+"x": 20,
+"top": 573,
+"bottom": 609
+},
+{
+"id": "e49",
+"what": "Spending",
+"x": 68,
+"top": 575,
+"bottom": 590
+},
+{
+"id": "e50",
+"what": "#1",
+"x": 147.34,
+"top": 578,
+"bottom": 587
+},
+{
+"id": "e51",
+"what": "bc1q\u20263f9x \u00b7 Native SegWit",
+"x": 68,
+"top": 595,
+"bottom": 606
+},
+{
+"id": "e52",
+"what": "$1,127.57",
+"x": 266.91,
+"top": 575,
+"bottom": 590
+},
+{
+"id": "e53",
+"what": "0.0104 BTC",
+"x": 270.39,
+"top": 596,
+"bottom": 605
+}
+]
+},
+"account_ethereum_activity": {
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740,
+"elements": [
+{
+"id": "e0",
+"what": "icon",
+"x": 19,
+"top": 19,
+"bottom": 33
+},
+{
+"id": "e1",
+"what": "PulsarNova",
+"x": 58,
+"top": 19,
+"bottom": 33
+},
+{
+"id": "e2",
+"what": "#5",
+"x": 179.14,
+"top": 22,
+"bottom": 31
+},
+{
+"id": "e3",
+"what": "icon",
+"x": 319,
+"top": 18,
+"bottom": 35
+},
+{
+"id": "e4",
+"what": "Trading \u00b7 Group DeFi \u00b7 Air 1",
+"x": 20,
+"top": 56,
+"bottom": 66
+},
+{
+"id": "e5",
+"what": "0x1020 \u2026 122b",
+"x": 20,
+"top": 79,
+"bottom": 91
+},
+{
+"id": "e6",
+"what": "3040",
+"x": 73.7,
+"top": 80,
+"bottom": 90
+},
+{
+"id": "e7",
+"what": "8191",
+"x": 127.41,
+"top": 79,
+"bottom": 91
+},
+{
+"id": "e8",
+"what": "icon",
+"x": 204.45,
+"top": 80,
+"bottom": 92
+},
+{
+"id": "e9",
+"what": "TOTAL",
+"x": 20,
+"top": 114,
+"bottom": 122
+},
+{
+"id": "e10",
+"what": "70,885",
+"x": 29.08,
+"top": 138,
+"bottom": 159
+},
+{
+"id": "e11",
+"what": "$",
+"x": 20,
+"top": 137,
+"bottom": 150
+},
+{
+"id": "e12",
+"what": ".55",
+"x": 123.17,
+"top": 138,
+"bottom": 149
+},
+{
+"id": "e13",
+"what": "\u25bc 1.73% \u00b7 \u2212$1,223.93 Today",
+"x": 20,
+"top": 173,
+"bottom": 183
+},
+{
+"id": "e14",
+"what": "Send",
+"x": 68,
+"top": 202,
+"bottom": 246
+},
+{
+"id": "e15",
+"what": "box",
+"x": 20,
+"top": 202,
+"bottom": 246
+},
+{
+"id": "e16",
+"what": "icon",
+"x": 42,
+"top": 202,
+"bottom": 246
+},
+{
+"id": "e17",
+"what": "Receive",
+"x": 179.41,
+"top": 217,
+"bottom": 229
+},
+{
+"id": "e18",
+"what": "icon",
+"x": 155.41,
+"top": 219,
+"bottom": 229
+},
+{
+"id": "e20",
+"what": "Assets",
+"x": 20,
+"top": 272,
+"bottom": 284
+},
+{
+"id": "e21",
+"what": "Activity",
+"x": 99.56,
+"top": 272,
+"bottom": 284
+},
+{
+"id": "e22",
+"what": "box",
+"x": 20,
+"top": 313,
+"bottom": 349
+},
+{
+"id": "e23",
+"what": "icon",
+"x": 27.5,
+"top": 313,
+"bottom": 349
+},
+{
+"id": "e24",
+"what": "Ethereum",
+"x": 68,
+"top": 316,
+"bottom": 329
+},
+{
+"id": "e25",
+"what": "11 ETH \u00b7 2 chains",
+"x": 68,
+"top": 336,
+"bottom": 345
+},
+{
+"id": "e26",
+"what": "icon",
+"x": 159.77,
+"top": 334,
+"bottom": 347
+},
+{
+"id": "e27",
+"what": "icon",
+"x": 170.77,
+"top": 334,
+"bottom": 347
+},
+{
+"id": "e28",
+"what": "$47,142.70",
+"x": 258.8,
+"top": 315,
+"bottom": 330
+},
+{
+"id": "e29",
+"what": "\u25bc 2.41%",
+"x": 291.27,
+"top": 336,
+"bottom": 345
+},
+{
+"id": "e30",
+"what": "box",
+"x": 20,
+"top": 375,
+"bottom": 411
+},
+{
+"id": "e31",
+"what": "icon",
+"x": 27.5,
+"top": 375,
+"bottom": 411
+},
+{
+"id": "e32",
+"what": "USD Coin",
+"x": 68,
+"top": 378,
+"bottom": 391
+},
+{
+"id": "e33",
+"what": "20,100 USDC \u00b7 2 chains",
+"x": 68,
+"top": 398,
+"bottom": 409
+},
+{
+"id": "e34",
+"what": "$20,100.00",
+"x": 258.8,
+"top": 377,
+"bottom": 392
+},
+{
+"id": "e35",
+"what": "0.00%",
+"x": 305.19,
+"top": 397,
+"bottom": 408
+},
+{
+"id": "e36",
+"what": "box",
+"x": 20,
+"top": 437,
+"bottom": 473
+},
+{
+"id": "e37",
+"what": "icon",
+"x": 27.5,
+"top": 437,
+"bottom": 473
+},
+{
+"id": "e38",
+"what": "box",
+"x": 42,
+"top": 438,
+"bottom": 474
+},
+{
+"id": "e39",
+"what": "icon",
+"x": 44.5,
+"top": 463,
+"bottom": 474
+},
+{
+"id": "e40",
+"what": "WETH",
+"x": 68,
+"top": 441,
+"bottom": 452
+},
+{
+"id": "e41",
+"what": "0.85 WETH \u00b7 Arbitrum",
+"x": 68,
+"top": 460,
+"bottom": 470
+},
+{
+"id": "e42",
+"what": "$3,642.85",
+"x": 266.91,
+"top": 439,
+"bottom": 454
+},
+{
+"id": "e43",
+"what": "\u25bc 2.41%",
+"x": 291.27,
+"top": 460,
+"bottom": 469
+}
+]
 }
 }

@@ -1,6 +1,12 @@
 package app.lumio.ui.screenshot
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -31,7 +37,11 @@ import app.lumio.tokens.Token
 import app.lumio.tokens.TokenHolding
 import app.lumio.transactions.TxFeedItem
 import app.lumio.ui.home.AssetIconSpec
+import app.lumio.ui.kit.LumioTab
 import app.lumio.ui.kit.WalletEmblemTone
+import app.lumio.ui.network.PanelWallet
+import app.lumio.ui.shell.LumioPageScreen
+import app.lumio.ui.shell.LumioRootScreen
 import app.lumio.ui.wallets.AccountScreen
 import app.lumio.ui.wallets.AssetRowModel
 import app.lumio.ui.wallets.AssetRows
@@ -158,31 +168,121 @@ class WalletScreensScreenshotTest {
         WalletRow("wallet-second", "Savings", summary = "2 accounts · 1 app", usd = 980.0, tone = WalletEmblemTone.STONE),
     )
 
+    /** The Air 1 wallet of the approved frames: its two wallets on the Accounts tab, with their totals and 24-hour changes. */
+    private val frameWalletRows = listOf(
+        WalletRow("wallet-air-1", "Air 1", summary = "30 accounts · 4 apps", usd = 149_769.10, changePct = -1.15, active = true),
+        WalletRow("wallet-air-2", "Air 2", summary = "3 accounts · 2 apps", usd = 2_140.55, changePct = 0.62, tone = WalletEmblemTone.STONE),
+    )
+
+    /** PulsarNova, the account of the approved account frame p1-06: Trading in Group DeFi, index 5, holding 11 ETH. */
+    private val frameAccount = ethereum.copy(
+        id = AccountId.of(Networks.evm(10143), "0x10203040" + "0".repeat(24) + "8191122b"),
+        index = 5,
+        name = "PulsarNova",
+        label = "Trading",
+        group = "Group DeFi",
+        balance = ethereum.balance?.copy(balance = BigDecimal("11")),
+    )
+
+    /** The accounts of the approved wallet frame p1-05, by name: ten Ethereum accounts (four empty, three under $13K) and two Bitcoin ones. */
+    private val frameWalletAccounts: List<WalletAccount> = listOf(
+        frameAccount,
+        frameNamed(1, "NothingLess", "0x10203040" + "0".repeat(24) + "8191127a", "Ethereum", "4"),
+        frameNamed(0, "FelixStone", "0x10203040" + "0".repeat(24) + "8191122D", "Arbitrum", "3.23"),
+        frameNamed(6, "Empty A", "0x10203040" + "0".repeat(24) + "8191a001", "Ethereum", "0"),
+        frameNamed(7, "Empty B", "0x10203040" + "0".repeat(24) + "8191a002", "Ethereum", "0"),
+        frameNamed(8, "Empty C", "0x10203040" + "0".repeat(24) + "8191a003", "Ethereum", "0"),
+        frameNamed(9, "Empty D", "0x10203040" + "0".repeat(24) + "8191a004", "Ethereum", "0"),
+        frameNamed(10, "Under A", "0x10203040" + "0".repeat(24) + "8191a005", "Ethereum", "1"),
+        frameNamed(11, "Under B", "0x10203040" + "0".repeat(24) + "8191a006", "Ethereum", "2"),
+        frameNamed(12, "Under C", "0x10203040" + "0".repeat(24) + "8191a007", "Ethereum", "3"),
+        bitcoin.copy(name = "Savings", index = 0, balance = bitcoin.balance?.copy(balance = BigDecimal("0.2"))),
+        bitcoin.copy(name = "Spending", index = 1, balance = bitcoin.balance?.copy(balance = BigDecimal("0.0104"))),
+    )
+
+    /** An Ethereum account of the approved frame p1-05, under [name], with [coins] of the Monad coin and the given index. */
+    private fun frameNamed(index: Int, name: String, address: String, network: String, coins: String) = ethereum.copy(
+        id = AccountId.of(Networks.evm(10143), address),
+        index = index,
+        name = name,
+        networkName = network,
+        balance = ethereum.balance?.copy(balance = BigDecimal(coins)),
+    )
+
+    /** The dollars of each account of the frame p1-05, by its name: the fold takes the empty and the under-$13K ones. */
+    private val frameUsd: Map<String, Double> = mapOf(
+        "PulsarNova" to 70_885.55,
+        "NothingLess" to 17_142.80,
+        "FelixStone" to 13_842.81,
+        "Empty A" to 0.0,
+        "Empty B" to 0.0,
+        "Empty C" to 0.0,
+        "Empty D" to 0.0,
+        "Under A" to 4_000.0,
+        "Under B" to 8_000.0,
+        "Under C" to 6_857.50,
+        "Savings" to 21_684.07,
+        "Spending" to 1_127.57,
+    )
+
+    private val frameUsdOf: (WalletAccount) -> Double? = { account -> account.name?.let { frameUsd[it] } }
+
+    /** 21 November, the day Air 1 was paired, which the frame's detail line reads as "paired 21 Nov" in UTC. */
+    private val FRAME_PAIRED_AT_MS = 1_732_190_400_000L
+
+    /** The frame's Accounts tab, account page and the top bar's gesture area: 360 by 740 dp, and 24 dp under the tab bar. */
+    private val FRAME_PHONE = DpSize(360.dp, 740.dp)
+    private val NAV_GESTURE_AREA = 24.dp
+
     /** The dollar values the wallet goldens show: the Monad coin at $2.50, and no price for the other chains. */
     private val usdOf: (WalletAccount) -> Double? = { account ->
         if (account.namespace == Networks.EIP155) account.balance?.balance?.multiply(BigDecimal("2.5"))?.toDouble() else null
     }
 
     @Test
-    fun wallets() = compose.lumioSnapshot("wallets", content = walletsScreen)
+    fun wallets() = compose.lumioSnapshot("wallets", frame = FRAME_PHONE, content = walletsFrame)
 
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
-    fun walletsLight() = compose.lumioSnapshot("wallets_light", content = walletsScreen)
+    fun walletsLight() = compose.lumioSnapshot("wallets_light", frame = FRAME_PHONE, content = walletsFrame)
 
-    private val walletsScreen: @Composable () -> Unit = {
-        WalletsScreen(
-            rows = walletRows,
-            totalUsd = 2214.56,
-            showTotal = true,
-            refreshing = false,
-            updatedAtMs = UPDATED_3_MIN_AGO,
-            notice = null,
-            onWallet = {},
-            onPair = {},
-            onRefresh = {},
-            clock = fixedClock,
-        )
+    /** The Accounts tab of the approved frame: the root's top bar and tab bar around the two wallets, and the gesture area under the tab bar. */
+    private val walletsFrame: @Composable () -> Unit = {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.weight(1f)) {
+                LumioRootScreen(
+                    tab = LumioTab.ACCOUNTS,
+                    mode = NetworkMode.MAINNET,
+                    onMode = {},
+                    panelWallets = listOf(PanelWallet(id = "wallet-air-1", name = "Air 1", detail = "", tone = WalletEmblemTone.BLUE)),
+                    activeWalletId = "wallet-air-1",
+                    onWallet = {},
+                    testNetworks = 0,
+                    networkSentence = "",
+                    offline = null,
+                    onTab = {},
+                    onScan = {},
+                    onTestNetworks = {},
+                    onPair = {},
+                    onLock = {},
+                    search = { _ -> },
+                ) {
+                    WalletsScreen(
+                        rows = frameWalletRows,
+                        totalUsd = 151_909.65,
+                        showTotal = true,
+                        refreshing = false,
+                        updatedAtMs = null,
+                        notice = null,
+                        onWallet = {},
+                        onPair = {},
+                        onRefresh = {},
+                        clock = fixedClock,
+                    )
+                }
+            }
+            Spacer(Modifier.height(NAV_GESTURE_AREA))
+        }
     }
 
     /** The totals are hidden: the group total and each wallet's total show the mask, and nothing moves. */
@@ -287,24 +387,31 @@ class WalletScreensScreenshotTest {
     }
 
     /** One wallet's accounts on the testnet side: Bitcoin, Ethereum, Solana and Algorand, each with its address and its asset count. */
+    /** One wallet's accounts, as the approved frame p1-05 draws them: Air 1's Ethereum and Bitcoin accounts, in the page's top bar. */
     @Test
-    fun walletAccountsTestnet() = compose.lumioSnapshot("wallet_accounts_testnet") {
-        WalletScreen(
-            mode = NetworkMode.TESTNET,
-            accounts = listOf(bitcoin, ethereum, solana, algorand),
-            tokenCounts = mapOf(ethereum to 2),
-            totalUsd = 31.25,
-            usdOf = usdOf,
-            showTotal = true,
-            showBalances = true,
-            updatedAtMs = UPDATED_3_MIN_AGO,
-            notice = null,
-            pairedAtMs = PAIRED_AT_MS,
-            zone = ZoneOffset.UTC,
-            onAccount = {},
-            onRefresh = {},
-            clock = fixedClock,
-        )
+    fun walletAccountsTestnet() = compose.lumioSnapshot("wallet_accounts_testnet", frame = FRAME_PHONE, content = walletAccountsFrame)
+
+    private val walletAccountsFrame: @Composable () -> Unit = {
+        LumioPageScreen(title = "Air 1", backLabel = null, offline = null, onBack = {}, onLock = {}) {
+            WalletScreen(
+                mode = NetworkMode.MAINNET,
+                accounts = frameWalletAccounts,
+                tokenCounts = mapOf(frameWalletAccounts[0] to 3),
+                totalUsd = 149_769.10,
+                usdOf = frameUsdOf,
+                showTotal = true,
+                showBalances = true,
+                updatedAtMs = null,
+                notice = null,
+                changePct = -1.15,
+                changeUsd = -1_728.13,
+                pairedAtMs = FRAME_PAIRED_AT_MS,
+                zone = ZoneOffset.UTC,
+                onAccount = {},
+                onRefresh = {},
+                clock = fixedClock,
+            )
+        }
     }
 
     /** The testnet side with its Solana devnet unreachable: the Solana island says so under its eyebrow, and its account keeps the balance it had. */
@@ -498,7 +605,24 @@ class WalletScreensScreenshotTest {
 
     /** An Ethereum account with one held token and two transactions: the Assets tab lists its coins, and Activity is one tap away. */
     @Test
-    fun accountEthereumWithTokensAndActivity() = compose.lumioSnapshot("account_ethereum_activity", content = accountEthereumScreen)
+    fun accountEthereumWithTokensAndActivity() = compose.lumioSnapshot("account_ethereum_activity", frame = FRAME_PHONE, content = frameAccountScreen)
+
+    /** The approved frame p1-06: PulsarNova of Air 1 in the account page's top bar, with the Assets and Activity tabs and the balance. */
+    private val frameAccountScreen: @Composable () -> Unit = {
+        LumioPageScreen(title = "PulsarNova", backLabel = null, offline = null, onBack = {}, onLock = {}) {
+            AccountScreen(
+                walletName = "Air 1",
+                account = frameAccount,
+                showBalance = true,
+                assets = rowsOf(frameAccount, tokens = listOf(usdcHolding)),
+                activity = ethereumActivity,
+                onSend = {},
+                onReceive = {},
+                onRefresh = {},
+                clock = fixedClock,
+            )
+        }
+    }
 
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
