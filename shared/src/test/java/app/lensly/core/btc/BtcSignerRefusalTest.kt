@@ -173,6 +173,30 @@ class BtcSignerRefusalTest {
     }
 
     @Test
+    fun aNegativeAmountIsRefused() {
+        val spend = BtcFixtures.Spend(BtcFixtures.funding(native, 0, 0, 100_000L), native, 0, 0)
+        val negativeOutput = BtcFixtures.psbt(listOf(spend), outputs(native, 90_000L) + outputs(native, -1L))
+        assertRefusal(BtcRefusal.AmountOutOfRange) { BtcFixtures.signerOf(native, seed).review(negativeOutput) }
+
+        val spends = listOf(spend, BtcFixtures.Spend(BtcFixtures.funding(native, 0, 1, -1L, salt = 2), native, 0, 1))
+        val negativeInput = BtcFixtures.psbt(spends, outputs(native, 90_000L))
+        assertRefusal(BtcRefusal.AmountOutOfRange) { BtcFixtures.signerOf(native, seed).review(negativeInput) }
+    }
+
+    /** FS-658 P1.3: the fee is the input sum less the output sum, so an input sum past the supply is refused as an output sum is. */
+    @Test
+    fun inputsThatAddUpPastTheSupplyAreRefusedWithoutWrapping() {
+        // Each input is within the supply, and their sum is not.
+        val half = 1_500_000_000_000_000L
+        val spends = listOf(
+            BtcFixtures.Spend(BtcFixtures.funding(native, 0, 0, half), native, 0, 0),
+            BtcFixtures.Spend(BtcFixtures.funding(native, 0, 1, half, salt = 2), native, 0, 1),
+        )
+        val psbt = BtcFixtures.psbt(spends, outputs(native, 90_000L))
+        assertRefusal(BtcRefusal.AmountOutOfRange) { BtcFixtures.signerOf(native, seed).review(psbt) }
+    }
+
+    @Test
     fun anInputBeyondTheSupplyIsRefused() {
         val spend = BtcFixtures.Spend(BtcFixtures.funding(native, 0, 0, Long.MAX_VALUE), native, 0, 0)
         val psbt = BtcFixtures.psbt(listOf(spend), outputs(native, 90_000L))
