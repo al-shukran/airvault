@@ -158,6 +158,34 @@ class BtcReviewWarningsTest {
         assertTrue(review.warnings().none { it is BtcWarning.HighFeeShare })
     }
 
+    /**
+     * The fee check gets the review's own numbers: its fee, the amount it sends to others (not the owner's change) and its estimated size.
+     * The request spends 100,000 sat, pays 30,000 sat to others and returns 60,000 sat as change, so its fee is 10,000 sat.
+     */
+    @Test
+    fun theFeeWarningsComeFromTheReviewsFeeItsAmountSentToOthersAndItsEstimatedSize() {
+        val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
+        val psbt = BtcFixtures.psbt(listOf(spend), BtcFixtures.paying(account, 30_000L, 60_000L))
+        fun reviewWith(rate: Int, share: Int): BtcReview {
+            val thresholds = BtcFeeThresholds(highFeeRateSatPerVb = rate, feeSharePercent = share)
+            return BtcFixtures.signerOf(account, seed, feeThresholds = thresholds).review(psbt)
+        }
+
+        val plain = reviewWith(rate = 10_000, share = 100)
+        assertEquals(10_000L, plain.feeSats)
+        assertEquals(141L, plain.estimatedVsize)
+        assertEquals(emptyList(), plain.feeWarnings)
+
+        // 10,000 sat of the 30,000 sat sent to others is 33.4 per cent, rounded up: above a limit of 33, not above a limit of 34. Of the
+        // 90,000 sat of both outputs it would be 11.2 per cent, so the 60,000 sat of change is not counted.
+        assertEquals(listOf(BtcWarning.HighFeeShare(334L, 33)), reviewWith(rate = 10_000, share = 33).feeWarnings)
+        assertEquals(emptyList(), reviewWith(rate = 10_000, share = 34).feeWarnings)
+
+        // 10,000 sat over 141 vbytes is 70.93 sat/vB, 71.0 rounded up to a tenth: above a limit of 70, not above a limit of 71.
+        assertEquals(listOf(BtcWarning.HighFeeRate(710L, 70)), reviewWith(rate = 70, share = 100).feeWarnings)
+        assertEquals(emptyList(), reviewWith(rate = 71, share = 100).feeWarnings)
+    }
+
     @Test
     fun aFeeOfAnUnverifiedRequestHasNoFeeWarning() {
         val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)

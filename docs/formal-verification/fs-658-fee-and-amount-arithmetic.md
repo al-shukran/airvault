@@ -19,6 +19,9 @@
 - P2.1 Given `ceil_div` meets its spec, as its Lean copy C1 does, the island's Bitcoin rate and share are the exact ceilings to a tenth inside the money range, and above every limit outside it. [PROVED: shown_rate_is_the_exact_ceiling, shown_share_is_the_exact_ceiling, tenths_fail_closed_outside_the_money_domain, shown_rate_gap_times_size_is_nonnegative, shown_share_gap_times_amount_is_nonnegative, ceil_div_is_the_ceiling, ceil_div_never_wraps, ceil_div_spec_admits_exactly_ceil_div]
 - P2.2 Given `lamports_rounded_up` meets its spec, as its Lean copy C1 does, the Solana priority fee is rounded up exactly. [PROVED: priority_fee_is_the_capped_exact_ceiling, lamports_rounded_up_is_the_ceiling, lamports_rounded_up_never_wraps, lamports_spec_admits_exactly_lamports_rounded_up]
 - P2.3 The tenths text shows the tenths value. [TESTED: BtcFeeDisplayTest, BitcoinReviewTest] [accepted 2026-12-05]
+- P2.4 A Solana priority fee and maximum fee above the signed 64-bit range show as their exact unsigned number, and above the largest u64 as 18446744073709551615, in the review's fee rows. [TESTED: aPriorityFeeAboveTheLongRangeIsShownExactlyAndCappedAtTheLargestU64, aMaximumFeeAtTheLargestPriorityFeeIsCappedNotWrapped] [OPEN]
+- P2.5 The Solana fees are computed from the required signatures plus those of each signature-verify instruction, and from the set unit limit or, with none, the default units. [TESTED: theBaseFeeCountsTheSignaturesOfSignatureVerifyInstructions, eachSignatureVerifyProgramCountsItsSignaturesAndAnEmptyOneCountsNone, aSetLimitSetsTheUnitsOfThePriorityFee, aPriceWithNoLimitHasAPriorityFeeAtTheDefaultUnits] [OPEN]
+- P2.6 The Bitcoin fee check and the shown fee rate get the review's fee, the amount it sends to others without the owner's change, and its estimated size. [TESTED: theFeeWarningsComeFromTheReviewsFeeItsAmountSentToOthersAndItsEstimatedSize, theDerivedRowsAgreeWithTheValuesTheyCameFrom] [OPEN]
 - P4.1 The mask has no bit for a limit the fee is exactly on, the mask is monotone in the fee, and the limit products are monotone. [PROVED: on_limit_never_warns, monotone_in_fee, rate_limit_product_monotone, share_limit_product_monotone]
 - P4.2 `BtcFeeThresholds.of` and the mapping of mask bits to `BtcWarning`. [TESTED: BtcFeeThresholdsTest] [accepted 2026-12-05]
 - P4.3 The six fee exports pass their values unchanged. [PROVED: btc_fee_warnings_export_passes_its_arguments_unchanged, fee_rate_tenths_export_passes_its_arguments_unchanged, fee_share_tenths_export_passes_its_arguments_unchanged, solana_base_fee_export_passes_its_arguments_unchanged, solana_priority_fee_export_passes_its_arguments_unchanged, solana_max_fee_export_passes_its_arguments_unchanged]
@@ -46,5 +49,11 @@ Notes explain. They are not claims, and nothing below is evidence.
   harness sees which arguments `max_fee` passes to the two fees. P1.2 and P2.2 rest on `lamports_rounded_up` meeting its specification, which
   C1's copy does.
 - P4.3: the six exports are the Bitcoin warning and tenths exports and the three Solana fee exports in `islands/src/jni.rs`. Each harness replaces the island function by one that checks its arguments and answers anything.
+- P2.4 to P2.6 are the Kotlin steps around the island's fee answers. P2.4: the exports return a `u64` as a signed `long`, and `.toULong()` in
+  `SolanaRequestReview` (`maxFeeLamports`, `priorityFee`) reads it back; the base fee cannot pass the signed range, since `SolanaFees`
+  holds at most 5,000,000 lamports a signature. P2.5: `chargedSignatures` and `feeUnits` of `SolanaRequestReview`. P2.6: `BtcSigner.review`
+  and `BtcReview.feeRateTenths`; the size is `BtcFeeRate.estimatedVsize`, an estimate. Bites (2026-12-05): `.coerceAtLeast(0L)` before either
+  `.toULong()`, a dropped signature count, an ignored unit limit, and a doubled fee, amount or size in `BtcSigner` or
+  `feeRateTenths` each fail a named test.
 - Bite checks: `>` to `>=` in either warning rule, or a ceiling to a floor in either tenths function, makes at least one harness fail. Earlier bites are recorded in the merged PRs of #658 (#1807, #2259, #2260, #2261).
 - Earlier prose (Purpose, State, the money-domain derivations, Traceability, Trusted Base, Status, the Algorand fee argument and the Audit section) is deleted; git history keeps it.

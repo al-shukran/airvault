@@ -30,6 +30,9 @@ class FailureStoreTest {
     /** Where the cap starts in a record: magic (4) + version (1) + seq (8) + failures (4) + wall (8) + elapsed (8). */
     private val capOffset = 33
 
+    /** Where the erase count starts in a record: the cap (8), the boot count (4) and the time at the save (8) come between. */
+    private val eraseCountOffset = capOffset + 20
+
     /** Where the succeeded flag sits in a record: the reboot flag and the 32-byte key-file digest follow it, at the end of the payload. */
     private val succeededFlagOffset = FailureStore.PAYLOAD_SIZE - 34
 
@@ -728,6 +731,47 @@ class FailureStoreTest {
         val locked = open(dir).load(clock)
         assertEquals(FailureStore.TAMPER_FAILURES, locked.failures)
         assertEquals(FailureDelay.MAX_CAP_MS, locked.capMs)
+    }
+
+    @Test
+    fun validMacOverAnEraseCountBelowTheRangeIsTampering() = assertAnEraseCountOutsideTheRangeIsTampering(FailureDelay.MIN_WIPE_AFTER - 1)
+
+    @Test
+    fun validMacOverAnEraseCountAboveTheRangeIsTampering() = assertAnEraseCountOutsideTheRangeIsTampering(FailureDelay.MAX_WIPE_AFTER + 1)
+
+    /** Both copies hold [outOfRange] as the erase count under a valid MAC: neither verifies, so the state is the one that erases. */
+    private fun assertAnEraseCountOutsideTheRangeIsTampering(outOfRange: Int) {
+        val dir = File(tmp.root, "vault")
+        val clock = FakeClock()
+        open(dir).initialize(clock)
+
+        // A record with the production layout and a valid MAC for the given erase count, so only the erase count can refuse it.
+        fun recordWithEraseCount(eraseCount: Int): ByteArray {
+            val payload = dir.primary().readBytes().copyOfRange(0, FailureStore.PAYLOAD_SIZE)
+            ByteBuffer.wrap(payload).putInt(eraseCountOffset, eraseCount)
+            val seq = ByteBuffer.wrap(payload).getLong(magic.size + 1)
+            return payload + macOf(keys.failureMacKey(seq)!!, payload)
+        }
+
+        // Control: the same record with the nearest erase count in the range is accepted, so the refusal below comes from the range check.
+        val inRange = outOfRange.coerceIn(FailureDelay.MIN_WIPE_AFTER, FailureDelay.MAX_WIPE_AFTER)
+        val accepted = recordWithEraseCount(inRange)
+        dir.primary().writeBytes(accepted)
+        dir.backup().writeBytes(accepted)
+        val loaded = open(dir).load(clock)
+        assertEquals(0, loaded.failures)
+        assertEquals(inRange, loaded.wipeAfter)
+
+        // A record this app would never write: the MAC is valid, but the erase count is outside the range.
+        val refused = recordWithEraseCount(outOfRange)
+        dir.primary().writeBytes(refused)
+        dir.backup().writeBytes(refused)
+
+        // Neither copy verifies, so the state is the tamper count with the strictest erase count: the next unlock attempt erases.
+        val locked = open(dir).load(clock)
+        assertEquals(FailureStore.TAMPER_FAILURES, locked.failures)
+        assertEquals(FailureDelay.MIN_WIPE_AFTER, locked.wipeAfter)
+        assertTrue(FailureDelay.unverified(locked))
     }
 
     @Test

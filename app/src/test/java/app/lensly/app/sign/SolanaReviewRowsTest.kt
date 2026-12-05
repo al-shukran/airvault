@@ -221,6 +221,39 @@ class SolanaReviewRowsTest {
         assertEquals("${ULong.MAX_VALUE} lamports", solanaFacts(review).toMap()["Max Fee"])
     }
 
+    /**
+     * A priority fee above the signed 64-bit range is shown as its exact unsigned number, and one above the largest u64 as that largest
+     * u64, in the review's values and in its Priority Fee and Max Fee rows: never as a negative number or as zero.
+     */
+    @Test
+    fun aPriorityFeeAboveTheLongRangeIsShownExactlyAndCappedAtTheLargestU64() {
+        fun priced(units: Int, microLamportsPerUnit: Long) = transaction(
+            legacy(
+                keys = listOf(key(1), key(9), SYSTEM, COMPUTE_BUDGET),
+                instructions = listOf(
+                    // SetComputeUnitLimit: tag 2, then a u32 of units. SetComputeUnitPrice: tag 3, then a u64 of micro-lamports per unit.
+                    Instruction(program = 3, accounts = emptyList(), data = byteArrayOf(2) + le32(units)),
+                    Instruction(program = 3, accounts = emptyList(), data = byteArrayOf(3) + le64(microLamportsPerUnit)),
+                    transfer(from = 0, to = 1, lamports = 5L),
+                ),
+                readonly = 2,
+            ),
+        )
+
+        // 1,000,000 units at 2^63 micro-lamports each are exactly 2^63 lamports, one more than the largest signed 64-bit number.
+        val exact = priced(1_000_000, Long.MIN_VALUE)
+        assertEquals(9_223_372_036_854_775_808uL, exact.priorityFeeLamports)
+        assertEquals(9_223_372_036_854_780_808uL, exact.maxFeeLamports)
+        assertEquals("9223372036854775808 lamports", solanaFacts(exact).toMap()["Priority Fee"])
+        assertEquals("9223372036854780808 lamports", solanaFacts(exact).toMap()["Max Fee"])
+
+        // 1,400,000 units at the largest u64 of micro-lamports each are more lamports than a u64 holds, so the fee is the largest u64.
+        val capped = priced(1_400_000, -1L)
+        assertEquals(ULong.MAX_VALUE, capped.priorityFeeLamports)
+        assertEquals("18446744073709551615 lamports", solanaFacts(capped).toMap()["Priority Fee"])
+        assertEquals("18446744073709551615 lamports", solanaFacts(capped).toMap()["Max Fee"])
+    }
+
     /** #1491: a message commits to no cluster, so a cluster the request states never marks the header as a test network. */
     @Test
     fun aClusterTheRequestStatesNeverMarksTheHeaderAsATestnet() {

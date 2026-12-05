@@ -17,9 +17,11 @@
 - P1.4 `check_manifest` never panics on any six words. [PROVED: check_manifest_never_panics_on_any_words]
 - P1.5 `check_manifest` and `check_shared` apply those rules to every prefix, network and pair, and return the first one broken. [ARGUED] [accepted 2026-12-05]
 - P1.6 `encodeManifest` and `encodeSet` give the island the registry's curves, masks, coin types and links. [TESTED: ChainRegistryIslandDifferentialTest] [accepted 2026-12-05]
+- P1.7 `ChainRegistry` throws when the island names a rule that a manifest or a pair of manifests breaks. [TESTED: ChainRegistryTest, theIslandRefusesWithTheFirstRuleTheSpecBreaksInCodeOrder] [OPEN]
 - P2.1 `allows` follows the rule for well-formed input, refuses a foreign curve, a differing fixed level, a bad path or list, and never panics, for a scope list of any length and paths of up to 16 steps. [PROVED: allows_equals_the_rule_for_a_scope_list_of_any_length, an_entry_is_read_by_the_rule]
 - P2.2 The `ScopedKeyAccess` encoder gives the island the app's scopes. [TESTED: ScopedKeyAccessEncodingTest, ScopedKeyAccessDifferentialTest] [accepted 2026-12-05]
 - P2.3 The `keyScopeAllows`, `registryManifestRule` and `registrySharedRule` exports pass their arrays unchanged. [PROVED: key_scope_export_passes_its_arguments_unchanged, key_scope_export_refuses_a_null_or_unreadable_array, registry_manifest_export_passes_its_arguments_unchanged, registry_manifest_export_refuses_a_null_or_unreadable_array, registry_shared_export_passes_its_arguments_unchanged, registry_shared_export_refuses_a_null_or_unreadable_array]
+- P2.4 `ScopedKeyAccess` throws before its delegate sees a `publicKey` or signing call whose curve and path the island does not allow. [TESTED: ScopedKeyAccessTest] [OPEN]
 - P3.1 `KeyAccess` has no member that returns a private key, the seed or the mnemonic. [ARGUED] [accepted 2026-12-05]
 - P3.2 As the tree stands, chain code that names a key holder does not compile. At check time the build fails if a chain module's project dependencies reach a module outside `chains/`, `core/` and `abi`. [COMPILED: WalletKeyAccess, SingleKeyAccess, StoredKeyAccess, allowedForChains]
 - P3.3 No shipped chain file reaches a key holder by reflection or uses a signing primitive. [GUARDED: check-key-access-callers.sh, check-chains-dependencies.sh] [accepted 2026-12-05]
@@ -44,5 +46,10 @@ Notes explain. They are not claims, and nothing below is evidence.
 - P3.3 and P4.1: reflection from a computed name, and a raw key read through an accessor other than `withPrivateKey` outside `chains/`, are not matched by the text rules; an allowlisted file in `key-access-callers.txt` is exempt as a whole.
 - P3.1: a `KeyAccess` member with a default body that returns key material compiles, and every implementer inherits it; the raw-key rule of
   `check-key-access-callers.sh` matches only the name `withPrivateKey`. The line is read from the interface.
+- P1.7 and P2.4 are the Kotlin steps that act on the island's answers: `checkKeyScopes` and `checkSharedKeys` of `ChainRegistry` throw the
+  refusal, and `ScopedKeyAccess.requireInScope` throws `KeyScopeViolation`. P1.7's tests in `ChainRegistryTest` are
+  `rejectsKeyPathsThatBreakRulesOneToFour` and `rejectsOverlappingKeysOnOneCurveUnlessTheAppsLinkThem`; P2.4's in `ScopedKeyAccessTest`
+  are `refusesEachPathJustOutsideThePrefixBeforeTheDelegateSeesIt` and `checksEverySigningCallNotOnlyPublicKey`. Bites (2026-12-05):
+  without either `throw`, or with `requireInScope` only reporting, those tests fail.
 - Bite checks: letting `covers` (`islands/src/scope.rs`) accept a path one level short makes `an_entry_is_read_by_the_rule` fail. Earlier bites are recorded in the merged PRs of #657.
 - Earlier prose (Purpose, State, Postconditions, Traceability, Trusted Base, Status) is deleted; git history keeps it.
