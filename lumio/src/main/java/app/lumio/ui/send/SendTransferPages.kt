@@ -107,11 +107,13 @@ fun SendLastChancePage(
         }
         SendHeading(text = "Signed by Lensly", top = 22.dp, bottom = 0.dp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
         Text(
-            text = if (sendingNow) {
-                "Sending $amount to $recipient."
-            } else {
-                "Sending $amount to $recipient in $remaining ${if (remaining == 1) "second" else "seconds"}."
-            },
+            text = withMonoRuns(
+                if (sendingNow) {
+                    "Sending $amount to $recipient."
+                } else {
+                    "Sending $amount to $recipient in $remaining ${if (remaining == 1) "second" else "seconds"}."
+                },
+            ),
             style = ClearAirType.body,
             color = palette.ink,
             textAlign = TextAlign.Center,
@@ -279,9 +281,16 @@ private val ADDRESS_TAIL = Regex("""\(([^()]+)\)$|(?<= )(?:0x)?[0-9A-Za-z]{4}(?:
  */
 internal fun withMonoAddress(text: String, size: TextUnit = TextUnit.Unspecified): AnnotatedString {
     val address = ADDRESS_TAIL.find(text)?.let { it.groups[1]?.range ?: it.range } ?: return AnnotatedString(text)
-    val mono = SpanStyle(fontFamily = ClearAirType.address.fontFamily, fontWeight = FontWeight.Normal, fontSize = size, letterSpacing = (-0.02).em, fontFeatureSettings = "tnum")
-    return AnnotatedString(text, listOf(AnnotatedString.Range(mono, address.first, address.last + 1)))
+    return AnnotatedString(text, listOf(AnnotatedString.Range(monoStyle(size), address.first, address.last + 1)))
 }
+
+/** [text] with every 0x address in groups of four set in the mono face, wherever it stands in the sentence. The words around it stay as they are. */
+internal fun withMonoRuns(text: String): AnnotatedString =
+    AnnotatedString(text, EVM_RUN.findAll(text).map { AnnotatedString.Range(monoStyle(TextUnit.Unspecified), it.range.first, it.range.last + 1) }.toList())
+
+private val EVM_RUN = Regex("""(?<![0-9A-Za-z])0x[0-9A-Za-z]{4}(?: [0-9A-Za-z]{4})+(?![0-9A-Za-z])""")
+
+private fun monoStyle(size: TextUnit) = SpanStyle(fontFamily = ClearAirType.address.fontFamily, fontWeight = FontWeight.Normal, fontSize = size, letterSpacing = (-0.02).em, fontFeatureSettings = "tnum")
 
 private val NAMED_RECIPIENT = Regex("""^(\u2068?.+?\u2069?) \([^()]+\)$""")
 
