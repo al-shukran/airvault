@@ -25,7 +25,7 @@
 - P2.5 Kotlin computes the path's account number, the address bytes and the Algorand named key. [TESTED: EvmKeyTest, KeyRequestFactsDifferentialTest, EvmRequestFactsDifferentialTest, theAccountPathIsExactlyPurposeCoinAndHardenedAccount, accountIndexOfReadsOnlyTheAlgorandPath] [accepted 2026-12-05]
 - P2.6 The `acceptKeyRequest`, `acceptAddressRequest` and `acceptPathRequest` exports pass their arrays unchanged. [PROVED: accept_key_request_export_passes_its_arguments_unchanged, accept_key_request_export_refuses_a_null_or_unreadable_array, accept_address_request_export_passes_its_arguments_unchanged, accept_address_request_export_refuses_an_unreadable_array, accept_path_request_export_passes_its_arguments_unchanged, accept_path_request_export_refuses_a_null_or_unreadable_array]
 - P2.7 The response rule accepts exactly when every fact holds (island code Lumio calls). [PROVED: response_is_accepted_iff_every_fact_holds, response_sets_only_defined_bits]
-- P2.8 A `RequestAcceptance` is made only when the island answers 0; `decideForKeys` and `decideForAddress` take the wallet match as a Kotlin Boolean (P4.1). [TESTED: KeyRequestFactsDifferentialTest, EvmRequestFactsDifferentialTest, BitcoinRequestFactsDifferentialTest] [OPEN]
+- P2.8 A `RequestAcceptance` is made only when the island answers 0; `decideForKeys` and `decideForAddress` take the wallet match as a Kotlin Boolean (P4.1). [TESTED: KeyRequestFactsDifferentialTest, EvmRequestFactsDifferentialTest, BitcoinRequestFactsDifferentialTest] [accepted 2026-12-05]
 - P4.1 A request with no matching wallet is refused, for 200 seeds per chain. [TESTED: VaultSignPortsTest] [accepted 2026-12-05]
 
 ### Outside Facts
