@@ -6,7 +6,7 @@
 
 - P1 No calculation overflows or wraps around to a wrong amount. — PART: proved for the Bitcoin warning mask and tenths and for the three Solana fees; the Bitcoin signer's own sums and the EVM Max Fee product are tested. Algorand: Lensly shows the fee field as read and computes nothing. [accepted 2026-12-05]
 - P2 Rounding never favours the fee over the user. — PART: restated as "a rate, share or fee Lensly shows is never below the exact value". Proved for Bitcoin tenths and the Solana priority fee; EVM and Algorand amounts are shown exactly (#656 P2.3). [accepted 2026-12-05]
-- P3 The fee can never be larger than the amount being sent. — NOT: Lensly does not stop such a fee. What it does is warn: the Bitcoin share warning (P4.1). No other chain has a fee warning. [accepted 2026-12-05]
+- P3 The fee can never be larger than the amount being sent. — NOT: Lensly does not stop such a fee. On Bitcoin it warns when every input amount is verified, some amount goes to others, and the fee is above the share limit of that amount (P4.1). With nothing sent to others, or an unverified input amount, there is no share warning. No other chain has a fee warning. [OPEN]
 - P4 Fee limits and warnings appear at the correct thresholds. — PART: proved for the Bitcoin mask; the mapping of bits to the warning the user sees and the threshold ranges are tested. No other chain has fee limits. [accepted 2026-12-05]
 
 ### Our Code
@@ -25,6 +25,8 @@
 - P4.1 The mask has no bit for a limit the fee is exactly on, the mask is monotone in the fee, and the limit products are monotone. [PROVED: on_limit_never_warns, monotone_in_fee, rate_limit_product_monotone, share_limit_product_monotone]
 - P4.2 `BtcFeeThresholds.of` and the mapping of mask bits to `BtcWarning`. [TESTED: BtcFeeThresholdsTest] [accepted 2026-12-05]
 - P4.3 The six fee exports pass their values unchanged. [PROVED: btc_fee_warnings_export_passes_its_arguments_unchanged, fee_rate_tenths_export_passes_its_arguments_unchanged, fee_share_tenths_export_passes_its_arguments_unchanged, solana_base_fee_export_passes_its_arguments_unchanged, solana_priority_fee_export_passes_its_arguments_unchanged, solana_max_fee_export_passes_its_arguments_unchanged]
+- P4.4 The Bitcoin review that `VaultSignPorts` prepares takes its fee limits from the saved settings: saving 1 sat/vB and 100 per cent turns a fixed payment's share warning into the rate warning. [TESTED: theOwnersSavedFeeLimitsDecideTheFeeWarningsOfTheBitcoinReview] [OPEN]
+- P4.5 A Bitcoin review with an unverified input amount has no fee warning, and `BtcFeeThresholds.warnings` gives no share warning for an amount sent to others of 0. [TESTED: aFeeOfAnUnverifiedRequestHasNoFeeWarning, aRequestThatSendsNothingToOthersHasNoShareToCheck] [OPEN]
 
 ### Copies
 
@@ -55,5 +57,6 @@ Notes explain. They are not claims, and nothing below is evidence.
   and `BtcReview.feeRateTenths`; the size is `BtcFeeRate.estimatedVsize`, an estimate. Bites (2026-12-05): `.coerceAtLeast(0L)` before either
   `.toULong()`, a dropped signature count, an ignored unit limit, and a doubled fee, amount or size in `BtcSigner` or
   `feeRateTenths` each fail a named test.
+- P4.4 and P4.5 are the cases around the fee check. P4.4: `VaultSignPorts` passes `settings.bitcoinFeeThresholds` to `WalletStore.bitcoinReview`; before 2026-12-05 no test failed with the default limits passed instead. P4.5: `BtcSigner.review` has no fee (`feeSats` null) and no fee warnings unless every input amount is verified, and the review then shows "Unknown"; the island's share rule needs `paid > 0` (P1.1), and `paid` is the outputs that are not the owner's change (P2.6), so a request whose outputs are all change has no share warning whatever its fee. Bites (2026-12-05): the default limits in `VaultSignPorts`, a fee made up for an unverified request in `BtcSigner`, and `paid > 0` dropped from `fee.rs` each fail a named test.
 - Bite checks: `>` to `>=` in either warning rule, or a ceiling to a floor in either tenths function, makes at least one harness fail. Earlier bites are recorded in the merged PRs of #658 (#1807, #2259, #2260, #2261).
 - Earlier prose (Purpose, State, the money-domain derivations, Traceability, Trusted Base, Status, the Algorand fee argument and the Audit section) is deleted; git history keeps it.
