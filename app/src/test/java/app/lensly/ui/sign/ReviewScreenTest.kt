@@ -180,6 +180,25 @@ class ReviewScreenTest {
         compose.onNodeWithText("Swap the tokens").assertExists()
     }
 
+    /** The facts under the summary and the network's row count as shown fields in the coverage check, so the screen must draw each one. */
+    @Test
+    fun eachFactAndTheNetworkRowIsDrawnWithItsLabelAndItsWholeValue() {
+        val facts = listOf(
+            ReviewRow("Fee", DisplayValue.Text("0.001 ALGO", mono = true), FieldPath("algo.fee")),
+            ReviewRow("Last Valid Round", DisplayValue.Text("18446744073709551615"), FieldPath("algo.lv")),
+        )
+        val network = NetworkLabel(
+            "Algorand Testnet",
+            testnet = true,
+            detail = null,
+            row = ReviewRow("Genesis ID", DisplayValue.Text("testnet-v1.0"), FieldPath("algo.gen")),
+        )
+        setScreen(review().copy(facts = facts, network = network))
+        listOf("Fee", "0.001 ALGO", "Last Valid Round", "18446744073709551615", "Genesis ID", "testnet-v1.0").forEach { text ->
+            compose.onNodeWithText(text).assertExists()
+        }
+    }
+
     @Test
     fun aMessageShowsItsLabelAndItsTextWhole() {
         val message = "Sign in to Lensly, nonce 42"

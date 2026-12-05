@@ -17,9 +17,9 @@
 - fs-657-key-scope-boundaries.md P4 2026-12-05 Only the core can produce a signature, and it signs only the request that was approved.
 - fs-658-fee-and-amount-arithmetic.md P1 2026-12-05 No calculation overflows or wraps around to a wrong amount.
 - fs-658-fee-and-amount-arithmetic.md P2 2026-12-05 Rounding never favours the fee over the user.
-- fs-658-fee-and-amount-arithmetic.md P3 2026-12-05 The fee can never be larger than the amount being sent.
+- superseded 2026-12-05, new text waits for the owner: fs-658-fee-and-amount-arithmetic.md P3 2026-12-05 The fee can never be larger than the amount being sent.
 - fs-658-fee-and-amount-arithmetic.md P4 2026-12-05 Fee limits and warnings appear at the correct thresholds.
-- fs-659-canonical-encodings.md P1 2026-12-05 Every valid request has exactly one correct encoding.
+- superseded 2026-12-05, new text waits for the owner: fs-659-canonical-encodings.md P1 2026-12-05 Every valid request has exactly one correct encoding.
 - fs-659-canonical-encodings.md P2 2026-12-05 Decoding then encoding the same request gives back the same bytes.
 - fs-659-canonical-encodings.md P3 2026-12-05 No second, different encoding can describe the same request.
 - superseded 2026-12-05, new text waits for the owner: fs-659-canonical-encodings.md P4 2026-12-05 Invalid or unusual bytes are rejected, not reinterpreted as something else.

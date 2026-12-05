@@ -17,6 +17,7 @@ import app.airvault.chains.solana.signer.SolanaRequestParser
 import app.airvault.core.model.Approval
 import app.airvault.core.model.ChainId
 import app.airvault.chains.bitcoin.signer.BitcoinSigner
+import app.airvault.chains.bitcoin.signer.BtcFeeThresholds
 import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.airvault.chains.bitcoin.signer.BtcRefusal
 import app.airvault.chains.bitcoin.signer.SigningSourcePolicy
@@ -483,6 +484,30 @@ class VaultSignPortsTest {
             val refused = assertFailsWith<IllegalArgumentException> { runBlocking { ports.appSign(ready, approval) } }
 
             assertEquals(BtcRefusal.SourceExcluded.reason, refused.message)
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * The owner's saved fee limits are the limits of the Bitcoin review. A payment of 30,000 sat with a fee of 10,000 sat (a third of it, at
+     * 71 sat/vB) has the fee-share warning alone under the default limits of 200 sat/vB and 10 per cent, and the fee-rate warning alone once
+     * the saved limits are 1 sat/vB and 100 per cent.
+     */
+    @Test
+    fun theOwnersSavedFeeLimitsDecideTheFeeWarningsOfTheBitcoinReview() {
+        val (session, id) = sessionWithWallet()
+        try {
+            WalletStore(session).addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, BulkCap.DEFAULT.accounts)
+            val ports = VaultSignPorts(context, holderOf(session))
+            val account = BtcAccount.fromSeed(seed(), BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0)
+            val request = bitcoinRequest(paidPsbt(account), account.masterFingerprint.toInt())
+            fun feeWarnings(): List<String> = reviewed(ports, id, request).review.warnings.map { it.code }.filter { it.startsWith("bitcoin.high-fee") }
+
+            assertEquals(listOf("bitcoin.high-fee-share"), feeWarnings())
+            SettingsStore(session).save(AppSettings(bitcoinFeeThresholds = assertNotNull(BtcFeeThresholds.of(1, 100))))
+
+            assertEquals(listOf("bitcoin.high-fee-rate"), feeWarnings())
         } finally {
             session.close()
         }
