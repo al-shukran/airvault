@@ -54,6 +54,9 @@ private val SHEET_NOTES = SHEET_VALUE.copy(fontWeight = FontWeight.Normal)
 private val SHEET_ADDRESS = ClearAirType.address.copy(fontSize = 16.sp, lineHeight = 25.sp, letterSpacing = 0.sp).inLineBox()
 private val SHEET_CELLS = AddressCells(gap = 11.dp, pitch = 27.dp)
 
+/** The initials in the sheet's 48 dp disc: the heading face at 15, bold, as the frame sets them. */
+private val MONOGRAM_TEXT = ClearAirType.rowTitle.copy(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp)
+
 /** A key's label on the sheet: the body face at 14/21, as the frame sets it. */
 private val SHEET_LABEL = ClearAirType.body.copy(fontSize = 14.sp, lineHeight = 21.sp, lineHeightStyle = ROW_LINE)
 
@@ -109,6 +112,8 @@ fun AddressInfoSheet(
                         text = monogramOf(entry?.plainName().orEmpty(), named = entry != null),
                         known = entry != null,
                         size = MONOGRAM_BIG,
+                        textStyle = MONOGRAM_TEXT,
+                        ring = 1.dp,
                     )
                     Spacer(Modifier.width(ClearAirSpacing.sm))
                     Column(modifier = Modifier.weight(1f)) {
