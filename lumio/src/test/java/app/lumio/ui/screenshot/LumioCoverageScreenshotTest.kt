@@ -19,9 +19,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.lensly.app.export.PairingPayload
+import app.lensly.app.isolated
 import app.lensly.core.btc.BtcAccount
 import app.lensly.core.btc.BtcCoin
 import app.lensly.core.btc.BtcFixtures
+import app.lensly.core.btc.BtcMultiAddressSpend
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.BtcWatchOnly
 import app.lensly.core.btc.ScriptType
@@ -36,6 +38,8 @@ import app.lensly.ui.theme.LumenTheme
 import app.lensly.ui.components.groupAddress
 import app.lumio.btc.BtcSend
 import app.lumio.btc.btcText
+import app.lumio.btcNetworkName
+import app.lumio.btcRows
 import app.lumio.ui.settings.ResetLumioDialog
 import app.lumio.btc.BtcSendPlan
 import app.lumio.btc.BtcSpendable
@@ -49,6 +53,7 @@ import app.lumio.evm.rpcInUse
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairImport
 import app.lumio.tokens.Token
+import app.lumio.ui.pair.PairLabels
 import app.lumio.ui.pair.PairReviewScreen
 import app.lumio.ui.scan.ReplyReading
 import app.lumio.ui.send.SignatureScanScreen
@@ -64,6 +69,7 @@ import app.lumio.ui.settings.ProviderRow
 import app.lumio.ui.settings.ProviderStatus
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import kotlin.test.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -270,6 +276,49 @@ class LumioCoverageScreenshotTest {
             onBack = {},
             onLock = {},
         )
+    }
+
+    /**
+     * The review of a send that spends five coins at four addresses of one account, so it reads "Spends: 5 Inputs". The rows are the app's
+     * own. The same unsigned payment is the one in Lensly's review screenshot, `bitcoin_review_multi_address` in :app, and the checks below
+     * keep the two pictures on one payment: the same five coins, fee, change and transaction.
+     */
+    @Test
+    fun bitcoinSendReviewFromSeveralAddresses() {
+        val spend = BtcMultiAddressSpend.of()
+        val plan = BtcSend.plan(
+            spend.account.watchOnly(),
+            BtcSpendable(spend.coins, nextChangeIndex = spend.changeIndex),
+            spend.recipient,
+            spend.amountSats,
+            spend.feeRateSatPerVb,
+        )
+        assertEquals(5, plan.coins.size)
+        assertEquals(spend.feeSats, plan.feeSats)
+        assertEquals(spend.changeSats, plan.changeSats)
+        assertEquals(spend.tx, plan.tx)
+        val fromName = PairLabels.scriptType(plan.account.scriptType)
+        val rows = btcRows(plan, fromName, plan.account.path.asString('\''))
+        assertEquals("5 Inputs", rows.single { it.label == "Spends" }.value)
+        compose.lumioSnapshot("bitcoin_send_review_multi_address") {
+            SendReviewPage(
+                heading = "Send ${btcText(plan.amountSats)} from ${isolated(fromName)} to ${groupAddress(plan.recipient)}?",
+                toTitle = groupAddress(plan.recipient),
+                toDetail = "",
+                toAddress = plan.recipient,
+                validLine = "Address is valid on ${btcNetworkName(plan.network)}",
+                firstTime = "First time sending here. Compare every group with where you got it.",
+                rows = rows,
+                warnings = emptyList(),
+                notice = null,
+                onShow = {},
+                onEdit = {},
+                backLabel = "Amount",
+                offline = null,
+                onBack = {},
+                onLock = {},
+            )
+        }
     }
 
     @Test

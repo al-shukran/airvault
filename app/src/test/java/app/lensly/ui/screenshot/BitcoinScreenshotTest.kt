@@ -1,7 +1,13 @@
 package app.lensly.ui.screenshot
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import app.airvault.chains.bitcoin.signer.BtcOutputScript
 import app.airvault.chains.bitcoin.signer.BtcReview
 import app.airvault.chains.bitcoin.signer.BtcReviewInput
@@ -9,7 +15,10 @@ import app.airvault.chains.bitcoin.signer.BtcReviewOutput
 import app.airvault.chains.bitcoin.signer.BtcWarning
 import app.airvault.chains.bitcoin.signer.InputVerificationPolicy
 import app.airvault.chains.bitcoin.signer.SigningSourcePolicy
+import app.airvault.chains.bitcoin.signer.warnings
 import app.lensly.app.BITCOIN_FAMILY
+import app.lensly.app.SigningAccount
+import app.lensly.core.btc.BtcMultiAddressSpend
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
 import app.lensly.ui.settings.BitcoinPolicyScreen
@@ -26,6 +35,8 @@ import fr.acinq.bitcoin.KeyPath
 import fr.acinq.bitcoin.OutPoint
 import fr.acinq.bitcoin.Script
 import fr.acinq.bitcoin.TxHash
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,6 +80,40 @@ class BitcoinScreenshotTest {
     @Test
     fun bitcoinReviewWithAMarkedInput() = compose.snapshot("bitcoin_review_risk_marked") {
         BitcoinReviewAt(review = riskMarkedReview())
+    }
+
+    /**
+     * The review of the payment that spends five coins at four addresses of one account, the same unsigned request as Lumio's
+     * `bitcoin_send_review_multi_address`. The review is scrolled to its first input, so the phone's frame shows all five inputs, each noted
+     * as owned by this wallet. The change output is below the fold; the checks below keep it this account's own change.
+     */
+    @Test
+    fun bitcoinReviewFromSeveralAddresses() {
+        val spend = BtcMultiAddressSpend.of()
+        val review = spend.lenslyReview()
+        assertEquals(4, spend.coins.map { it.branch to it.index }.distinct().size, "five coins at four addresses of one account")
+        assertEquals(1, spend.coins.count { it.branch == 1 }, "one coin on the change chain, the other four on the receive chain")
+        assertEquals(5, review.inputs.size)
+        assertTrue(review.inputs.all { it.ownerPath != null })
+        assertEquals(listOf(1), review.outputs.filter { it.isOwnChange }.map { it.index })
+        assertEquals(spend.amountSats, review.outputs.single { !it.isOwnChange }.amountSats)
+        assertEquals(spend.feeSats, review.feeSats)
+        assertTrue(review.warnings().none { it is BtcWarning.ExternalInputs || it is BtcWarning.UnverifiedAmounts })
+        val account = spend.account
+        val signer = SigningAccount(name = "Native SegWit", walletName = "Seed wallet", address = account.receiveAddress(0))
+        compose.snapshot(
+            name = "bitcoin_review_multi_address",
+            beforeCapture = { scrollReviewToTop("Input 0") },
+        ) {
+            ReviewScreen(
+                review = bitcoinReviewOf(review, account.network, account.scriptType, signer.address),
+                signer = signer,
+                addressNotes = emptyMap(),
+                addressChain = BITCOIN_FAMILY,
+                onApprove = {},
+                onReject = {},
+            )
+        }
     }
 
     @Test
@@ -209,3 +254,19 @@ private fun warnedReview() = BtcReview(
 private fun paid(address: String): BtcOutputScript = Chain.Testnet4.chainHash.let { chain ->
     BtcOutputScript.of(ByteVector(Script.write(Bitcoin.addressToPublicKeyScript(chain, address).right!!)), chain)
 }
+
+/**
+ * Scrolls the review so the row labelled [label] sits at the top edge of its list. [performScrollTo] alone bottom-aligns the row, so this scrolls
+ * by the measured gap in one exact [SemanticsActions.ScrollBy]. The clock advances for the gesture, then stops again for the capture.
+ */
+private fun ComposeContentTestRule.scrollReviewToTop(label: String) {
+    mainClock.autoAdvance = true
+    onNodeWithText(label).performScrollTo()
+    waitForIdle()
+    val scroll = onNode(hasScrollAction())
+    fun gap(): Float = onNodeWithText(label).fetchSemanticsNode().boundsInRoot.top - scroll.fetchSemanticsNode().boundsInRoot.top
+    scroll.performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy -> scrollBy(0f, gap()) }
+    waitForIdle()
+    mainClock.autoAdvance = false
+}
+
