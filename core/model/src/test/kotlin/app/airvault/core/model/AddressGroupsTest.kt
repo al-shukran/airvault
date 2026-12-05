@@ -19,10 +19,26 @@ class AddressGroupsTest {
     }
 
     @Test
+    fun aCompactAddressKeepsItsFirstSixAndLastFourCharactersAroundAnEllipsis() {
+        assertEquals("0x1a2B…9a0B", AddressGroups.compact(evm))
+        assertEquals("bc1qar…5mdq", AddressGroups.compact("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"))
+        assertEquals("0xabc", AddressGroups.compact("0xabc"))
+        assertEquals("1A1zP1eP5Q", AddressGroups.compact("1A1zP1eP5Q"))
+    }
+
+    @Test
     fun aRowWritesAnEvmAddressAsItsEndsAndAnyOtherAddressAsItsFirstSixAndLastFour() {
         assertEquals("0x1a2B 3c4D … 7e8F 9a0B", AddressGroups.short(evm))
         assertEquals("0xabc", AddressGroups.short("0xabc"))
         assertEquals("bc1qar…5mdq", AddressGroups.short("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"))
         assertEquals("1A1zP1eP5Q", AddressGroups.short("1A1zP1eP5Q"))
+    }
+
+    @Test
+    fun aCompactAddressIsItsFirstSixAndLastFourCharactersAroundAnEllipsis() {
+        assertEquals("0x1020…122D", AddressGroups.compact("0x1020" + "0".repeat(32) + "122D"))
+        assertEquals("bc1qar…5mdq", AddressGroups.compact("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"))
+        assertEquals("abcdef…hijk", AddressGroups.compact("abcdefghijk"))
+        assertEquals("abcdefghij", AddressGroups.compact("abcdefghij"))
     }
 }

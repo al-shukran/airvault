@@ -39,6 +39,8 @@ import app.lensly.ui.theme.LocalReducedMotion
 import app.lumio.data.Clock
 import app.lumio.ui.home.agoText
 import app.lumio.ui.kit.ClearAirTextAction
+import app.airvault.core.model.AddressGroups
+import app.lumio.data.net.Networks
 import app.lumio.wallets.WalletAccount
 import app.lumio.wallets.WalletAccounts
 import kotlinx.coroutines.delay
@@ -63,9 +65,12 @@ internal fun summaryLine(accounts: List<WalletAccount>): String {
 
 private fun plural(count: Int, noun: String): String = if (count == 1) "1 $noun" else "$count ${noun}s"
 
-/** The accounts of each chain family on the side, in family order, by CAIP-2 namespace. A family with no account has no island. */
+/** The chain families of a wallet's islands, Ethereum first, in the order the approved Accounts frames list them (issue #1427). */
+private val ISLAND_FAMILIES = listOf(Networks.EIP155, Networks.BIP122, Networks.SOLANA, Networks.ALGORAND)
+
+/** The accounts of each chain family on the side, in island order, by CAIP-2 namespace. A family with no account has no island. */
 internal fun accountsByChain(accounts: List<WalletAccount>): List<Pair<String, List<WalletAccount>>> =
-    WalletAccounts.FAMILIES.mapNotNull { family -> accounts.filter { it.namespace == family }.takeIf { it.isNotEmpty() }?.let { family to it } }
+    ISLAND_FAMILIES.mapNotNull { family -> accounts.filter { it.namespace == family }.takeIf { it.isNotEmpty() }?.let { family to it } }
 
 /**
  * The line under a total: "Checking…" while a read runs, else the age of the last complete read. A read that did not answer keeps the time before it.

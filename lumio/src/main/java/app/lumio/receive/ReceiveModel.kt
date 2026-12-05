@@ -50,7 +50,10 @@ internal data class ReceiveNetwork(
 )
 
 /** An account that can receive. [name], [label] and [group] are for the owner to read: the share text never has them. */
-internal data class ReceiveAccount(val name: String, val label: String?, val group: String?, val address: String)
+internal data class ReceiveAccount(val name: String, val label: String?, val group: String?, val address: String, val index: Int? = null)
+
+/** The account's name with its index after it, such as "PulsarNova #5", for the line that names the account. */
+internal fun accountTitleOf(account: ReceiveAccount): String = account.index?.let { "${account.name} #$it" } ?: account.name
 
 /** What a Receive knows: the coin, network and account it opened with, and the ones the owner has picked since. A null answer is asked. */
 internal data class ReceiveAnswers(val coin: ReceiveCoin? = null, val network: ReceiveNetwork? = null, val account: ReceiveAccount? = null)
