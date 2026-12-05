@@ -62,6 +62,9 @@ internal fun canonicalAddress(address: String): String = if (EVM_ADDRESS.matches
  */
 internal fun addressLineText(address: String): String = unbroken(AddressGroups.ends(canonicalAddress(address)))
 
+/** [address] as a row's detail line writes it in one line: [AddressGroups.compact] of [canonicalAddress], as the frames set it, such as "0x1020…122D". */
+internal fun compactAddressText(address: String): String = AddressGroups.compact(canonicalAddress(address))
+
 /** A transaction hash as a row writes it: the groups of [addressLineText], with the hash's own case. */
 internal fun hashLineText(hash: String): String = unbroken(AddressGroups.ends(hash))
 
@@ -74,6 +77,9 @@ private fun unbroken(ends: String): String = ends.replace(' ', NO_BREAK).replace
  * read as "to", as in "address 0 x F 2 7 8, c F 5 9, to f 2 5 C, 1 c d b". A null [lead] leaves it out.
  */
 internal fun spokenAddress(address: String, lead: String? = "address "): AnnotatedString = spoken(AddressGroups.ends(canonicalAddress(address)), lead)
+
+/** What a screen reader says of the whole [address], every group of it, as [spokenAddress] says the address line: for a row that shows only the short form. */
+internal fun spokenFullAddress(address: String, lead: String? = "address "): AnnotatedString = spoken(AddressGroups.group(canonicalAddress(address)), lead)
 
 /** What a screen reader says of a transaction [hash]: its groups verbatim, as [spokenAddress] says an address, with no lead. */
 internal fun spokenHash(hash: String): AnnotatedString = spoken(AddressGroups.ends(hash), lead = null)
