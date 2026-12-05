@@ -73,16 +73,24 @@ gradle.projectsEvaluated {
 // non-test configurations of every module: only :vault-gate and :lumio-gate may depend on :vault, only :lumio may depend on :lumio-gate
 // (its Reset wipes without a password), neither gate may expose :vault through an api bucket, and :shared, :core:*, :chains:*, :abi and
 // :tools:* may not depend on :vault-gate. Test source sets are not checked: test setup builds real vaults.
-// Only the declaration configurations count (implementation, api, ...). The resolvable classpaths AGP derives, such as
-// debugAndroidTestCompileClasspath, also list a module's own testFixtures, which is not a dependency anyone declared.
+// Every configuration counts, resolvable ones too, so a bucket that implementation extends cannot hide an edge (#2646). A non-test
+// configuration may not ask for a variant of a module, such as testFixtures(project(":shared")): test fixtures are test code and may
+// carry :vault, as those of :shared do. A module's edge to its own main code adds nothing; the unit-test and androidTest classpaths AGP
+// derives (debugUnitTestCompileClasspath, ...) also list the module's own test fixtures, and they are test classpaths.
 gradle.projectsEvaluated {
     fun mayNotReachVaultGate(path: String) = path == ":shared" || path == ":abi" || path.startsWith(":core:") ||
         path.startsWith(":chains:") || path.startsWith(":tools:")
+    fun isAgpTestClasspath(name: String) = name.contains("UnitTest") || name.contains("AndroidTest")
     rootProject.subprojects.forEach { module ->
         module.configurations
-            .filter { !it.isCanBeResolved && !(it.name.startsWith("test") || it.name.startsWith("androidTest")) }
+            .filter { !(it.name.startsWith("test") || it.name.startsWith("androidTest")) }
             .forEach { configuration ->
                 configuration.dependencies.withType<ProjectDependency>().forEach { dependency ->
+                    val variant = dependency.requestedCapabilities.isNotEmpty()
+                    if (dependency.path == module.path && (!variant || isAgpTestClasspath(configuration.name))) return@forEach
+                    check(!variant) {
+                        "${module.path} ${configuration.name} asks for a variant of ${dependency.path} (such as its test fixtures): test fixtures may carry :vault, so only test configurations may use them (FS-655)"
+                    }
                     if (dependency.path == ":vault") {
                         check(module.path == ":vault-gate" || module.path == ":lumio-gate") {
                             "${module.path} ${configuration.name} depends on :vault: only :vault-gate and :lumio-gate may depend on the vault (FS-655)"
