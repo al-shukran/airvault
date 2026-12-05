@@ -271,7 +271,7 @@ fun SendOnItsWayPage(
     }
 }
 
-private val ADDRESS_TAIL = Regex("""\(([^()]+)\)$|(?<= )(?:0x)?[0-9A-Za-z]{4}(?: [0-9A-Za-z]{1,4}){5,}$""")
+private val ADDRESS_TAIL = Regex("""\(([^()]+)\)$|(?<= )(?:0x)?[0-9A-Za-z]{4}(?: [0-9A-Za-z]{1,4}){5,}$|(?<= )[0-9A-Za-z]{6}…[0-9A-Za-z]{4}$""")
 
 /**
  * [text] with its address set in the mono face of the mock's recipient line: the part in brackets at the end, as in "Name (0x12 34 ...)", or a bare
