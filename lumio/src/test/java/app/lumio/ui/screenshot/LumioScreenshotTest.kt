@@ -1,6 +1,12 @@
 package app.lumio.ui.screenshot
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -11,6 +17,7 @@ import app.lensly.ui.components.groupAddress
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.BtcWatchOnly
 import app.lensly.core.btc.BtcWatchOnlyAccount
+import app.lensly.core.registry.NetworkEntry
 import app.lensly.core.registry.Registry
 import app.lensly.core.registry.RegistryLoader
 import app.lensly.core.registry.TokenEntry
@@ -42,7 +49,11 @@ import app.lumio.evm.EvmSettings
 import app.lumio.home.TokenAsset
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairedWallet
+import app.lumio.network.NetworkMode
+import app.lumio.ui.kit.LumioTab
 import app.lumio.ui.kit.WalletEmblemTone
+import app.lumio.ui.network.PanelWallet
+import app.lumio.ui.shell.LumioRootScreen
 import app.lumio.ui.send.SendAmountPage
 import app.lumio.ui.pair.PairReviewScreen
 import app.lumio.ui.settings.AboutSettingsPage
@@ -145,6 +156,34 @@ class LumioScreenshotTest {
     private val frameSize = DpSize(360.dp, 740.dp)
 
     private val settingsScreen: @Composable () -> Unit = {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.weight(1f)) {
+                LumioRootScreen(
+                    tab = LumioTab.SETTINGS,
+                    mode = NetworkMode.MAINNET,
+                    onMode = {},
+                    panelWallets = listOf(PanelWallet(id = "air-1", name = "Air 1", detail = "", tone = WalletEmblemTone.BLUE)),
+                    activeWalletId = "air-1",
+                    onWallet = {},
+                    testNetworks = 0,
+                    networkSentence = "",
+                    offline = null,
+                    onTab = {},
+                    onScan = {},
+                    onTestNetworks = {},
+                    onPair = {},
+                    onLock = {},
+                    search = { _ -> },
+                ) {
+                    settingsList()
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    @Composable
+    private fun settingsList() {
         LumioSettingsScreen(
             rows = settingsRows(
                 facts = SettingsFacts(
@@ -252,7 +291,7 @@ class LumioScreenshotTest {
                     rpc = mapOf(8453L to ChainRpcs(custom = listOf("https://base.example.org"), active = "https://base.example.org")),
                 ),
                 chains = chains,
-                logos = emptyMap(),
+                logos = chainLogos,
                 busy = false,
                 notice = null,
                 onAddressCount = {},
@@ -492,6 +531,11 @@ class LumioScreenshotTest {
     private val homeTokenEntries: Map<String, TokenEntry> = homeRegistry.tokens().associateBy {
         TokenAsset.idOf(NetworkId(Networks.evm(it.chainId), testnet = false), it.contract)
     }
+
+    /** The registry's network entries of the sample chains, so the Networks page draws the logos the app ships. */
+    private val chainLogos: Map<Long, NetworkEntry> = listOf(ethereum, base, arbitrum, optimism, monad).mapNotNull { chain ->
+        homeRegistry.network(chain.chainId)?.let { chain.chainId to it }
+    }.toMap()
 
     /** The Bitcoin accounts of [network]: the four script types of the seed. */
     private fun bitcoinAccounts(network: BtcNetwork): List<BtcWatchOnlyAccount> = BtcWatchOnly.accounts(PairFixtures.seed, network)
