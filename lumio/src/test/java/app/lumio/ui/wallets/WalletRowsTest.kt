@@ -4,6 +4,7 @@ import app.airvault.core.model.AccountId
 import app.airvault.core.model.ChainId
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
+import app.lumio.home.HomeFormat
 import app.lumio.home.NativeAsset
 import app.lumio.wallets.WalletAccount
 import java.math.BigDecimal
@@ -98,12 +99,39 @@ class WalletRowsTest {
     }
 
     @Test
-    fun accountSummaryIsTheScriptOrTheAssetCountWithoutTheAddress() {
-        val held = account(Networks.evm(10143L), balance = coins("12.5"))
-        assertEquals("1 asset", accountSummary(held, tokens = 0))
+    fun accountSummaryIsTheScriptForBitcoinTheChainWithNoTokenAndTheAssetCountWithTokens() {
+        val held = account(Networks.evm(10143L), balance = coins("12.5")).copy(networkName = "Ethereum")
+        assertEquals("Ethereum", accountSummary(held, tokens = 0), "an account that holds no token names its chain")
         assertEquals("3 assets", accountSummary(held, tokens = 2), "the coin and two tokens")
         val bitcoin = account(Networks.BTC_TESTNET4, script = "Native SegWit")
         assertEquals("Native SegWit", accountSummary(bitcoin, tokens = 0))
+    }
+
+    @Test
+    fun aBitcoinBalanceShowsFourDecimalsCutDownAndOtherCoinsAsBefore() {
+        val btc = NativeAsset("BTC-T4", "BTC", "Bitcoin testnet4", NetworkId(Networks.BTC_TESTNET4, testnet = true), BigDecimal("0.2"))
+        assertEquals("0.2000", nativeCoins(btc), "the frame's 0.2000 BTC")
+        assertEquals("0.0104", nativeCoins(btc.copy(balance = BigDecimal("0.0104"))))
+        assertEquals("0.0000", nativeCoins(btc.copy(balance = BigDecimal("0.00009"))), "cut down, never up")
+        assertEquals("12.5", nativeCoins(coins("12.5")), "other coins keep HomeFormat.coins")
+    }
+
+    @Test
+    fun aTokenAmountIsHomeCoinsBelowTenThousandThenThousandsAndMillionsCutDown() {
+        assertEquals(HomeFormat.coins(BigDecimal("9999.99")), tokenCoins(BigDecimal("9999.99")), "under 10,000 keeps HomeFormat.coins")
+        assertEquals("10K", tokenCoins(BigDecimal("10000")), "from 10,000 the .0 is dropped")
+        assertEquals("19.9K", tokenCoins(BigDecimal("19999")), "cut down, never up")
+        assertEquals("20.1K", tokenCoins(BigDecimal("20100")), "the frame's 20.1K USDC")
+        assertEquals("9999.9K", tokenCoins(BigDecimal("9999999")), "under 10,000,000 is still thousands")
+        assertEquals("10M", tokenCoins(BigDecimal("10000000")), "from 10,000,000 it is millions")
+        assertEquals("12.5M", tokenCoins(BigDecimal("12500000")), "cut down, never up")
+    }
+
+    @Test
+    fun theCoinLineNamesTheTopTokenAfterTheCoinOrNotAtAll() {
+        val eth = NativeAsset("EVM-1", "ETH", "Ethereum", NetworkId(Networks.evm(1L), testnet = false), BigDecimal("11"))
+        assertEquals("11 ETH · 20.1K USDC", coinsLine(eth, "20.1K USDC"), "the frame's line")
+        assertEquals("11 ETH", coinsLine(eth, null), "an account with no priced token shows its coin alone")
     }
 
     @Test

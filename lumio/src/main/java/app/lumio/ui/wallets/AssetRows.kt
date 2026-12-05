@@ -9,7 +9,6 @@ import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.price.Price
 import app.lumio.data.tx.LumioTx
-import app.lumio.home.HomeFormat
 import app.lumio.home.NativeAsset
 import app.lumio.send.algorand.VERIFIED_ASSETS
 import app.lumio.tokens.TokenHolding
@@ -103,6 +102,15 @@ internal object AssetRows {
         BigDecimal(holding.amount).movePointLeft(holding.token.decimals).toDouble() * price.usd
     }.takeIf { it.isNotEmpty() }?.sum()
 
+    /** The held token that [prices] values most in dollars, or null when no held token has a price. A token held at zero is not held. */
+    fun topToken(holdings: List<TokenHolding>, prices: Map<AssetId, Price>): TokenHolding? = holdings
+        .filter { it.amount.signum() > 0 }
+        .mapNotNull { holding ->
+            val price = erc20IdOf(holding)?.let { prices[it] } ?: return@mapNotNull null
+            holding to BigDecimal(holding.amount).movePointLeft(holding.token.decimals).toDouble() * price.usd
+        }
+        .maxByOrNull { it.second }?.first
+
     /** The key of the asset that [tx] moves: its lowercase contract, or [NATIVE_ASSET_KEY] for the native coin. */
     fun assetKeyOf(tx: LumioTx): String = tx.asset.contract?.lowercase() ?: NATIVE_ASSET_KEY
 
@@ -119,7 +127,7 @@ internal object AssetRows {
             symbol = balance.symbol,
             name = balance.name,
             network = networkName,
-            amountText = HomeFormat.coins(balance.balance),
+            amountText = nativeCoins(balance),
             usd = price?.let { balance.balance.toDouble() * it.usd },
             icon = nativeIcon(balance.network, balance.symbol, network),
             assetId = id,
