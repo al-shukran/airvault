@@ -16,6 +16,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,10 +64,10 @@ private val FRAME_ROW_MIN_HEIGHT = 62.dp
  * the parties by their address key, and [shown] hides the amounts. A [frame] row is set at the approved Asset frame's measures: a 62 dp row, an ink mark on
  * the disc, the detail in the caption face and the value in dollars in the mono face, each in the frame's line box. A row given [nowMs] ends its detail
  * with the transaction's age at that time, such as "2 h", instead of its clock time. A row a day or older says its clock time under a day section
- * ([dayHeaders]) and its day otherwise.
+ * ([dayHeaders]) and its day otherwise. A [divider] row draws the hairline above it, from where its text starts to the gutter, inside its height.
  */
 @Composable
-fun ActivityRowItem(item: TxFeedItem, names: Map<String, String>, zone: ZoneId, shown: Boolean, onClick: () -> Unit, frame: Boolean = false, nowMs: Long? = null, dayHeaders: Boolean = false) {
+fun ActivityRowItem(item: TxFeedItem, names: Map<String, String>, zone: ZoneId, shown: Boolean, onClick: () -> Unit, frame: Boolean = false, nowMs: Long? = null, dayHeaders: Boolean = false, divider: Boolean = false) {
     val palette = LocalClearAirPalette.current
     val tx = item.tx
     val party = tx.counterparty?.let { names[addressKeyOf(it)] }
@@ -76,6 +79,7 @@ fun ActivityRowItem(item: TxFeedItem, names: Map<String, String>, zone: ZoneId, 
         footerWord = line.addressWord,
         footerWordStyle = if (frame) ClearAirType.caption else ClearAirType.body,
         footerSpokenFull = true,
+        modifier = if (divider) Modifier.drawBehind { drawRect(palette.hairline, topLeft = Offset((ClearAirSpacing.gutter + DISC + ClearAirSpacing.sm).toPx(), 0f), size = Size(size.width - (ClearAirSpacing.gutter * 2 + DISC + ClearAirSpacing.sm).toPx(), 1.dp.toPx())) } else Modifier,
         press = Modifier.lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = onClick),
     ) {
         Box(

@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
+import app.lumio.ui.transactions.CODE_DESCRIPTION
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -26,7 +27,7 @@ class HandoffCodeSizeTest {
     fun theHandoffCodeIsAtLeastAsLargeAsMastersOneHundredSixtyFourDp() {
         compose.setContent { LumenTheme { ClearAirTheme { HandoffSample() } } }
 
-        val code = compose.onNodeWithContentDescription("QR code 1 of 1").getBoundsInRoot()
+        val code = compose.onNodeWithContentDescription(CODE_DESCRIPTION).getBoundsInRoot()
         val width = code.right - code.left
         assertTrue("the code is $width wide, master draws 164 dp", width >= 164.dp)
     }

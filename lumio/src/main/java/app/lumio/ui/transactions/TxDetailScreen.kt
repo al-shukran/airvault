@@ -1,6 +1,10 @@
 package app.lumio.ui.transactions
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -408,13 +412,25 @@ private fun Details(detail: TxDetail) {
 
 /** One label and its value, as a row of the details. */
 @Composable
-internal fun KeyValue(label: String, value: String, valueStyle: TextStyle = ClearAirType.rowValue) {
+internal fun KeyValue(
+    label: String,
+    value: String,
+    valueStyle: TextStyle = ClearAirType.rowValue,
+    labelStyle: TextStyle = ClearAirType.body,
+    minHeight: Dp = 0.dp,
+    divider: Boolean = false,
+) {
     val palette = LocalClearAirPalette.current
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.xs),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = ClearAirSpacing.gutter)
+            .heightIn(min = minHeight)
+            .then(if (divider) Modifier.drawBehind { drawRect(palette.hairline, topLeft = Offset(0f, size.height - 1.dp.toPx()), size = Size(size.width, 1.dp.toPx())) } else Modifier)
+            .padding(vertical = ClearAirSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = label, style = ClearAirType.body, color = palette.ink2, modifier = Modifier.weight(1f))
+        Text(text = label, style = labelStyle, color = palette.ink2, modifier = Modifier.weight(1f))
         Text(text = value, style = valueStyle, color = palette.ink, textAlign = TextAlign.End)
     }
 }
