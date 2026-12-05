@@ -168,7 +168,8 @@ internal fun identityLine(account: WalletAccount, walletName: String): String =
 /** The identity of an account: its line, and its address under it. */
 @Composable
 private fun AccountIdentity(line: String, address: String) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.xs)) {
+    // The identity sits 6 dp higher than the default xs under the top bar, as the approved account frames set it (issue #1427).
+    Column(modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = 2.dp, bottom = ClearAirSpacing.xs)) {
         Text(text = line, style = ClearAirType.body, color = LocalClearAirPalette.current.ink2)
         AccountAddress(address = address)
     }
@@ -186,7 +187,7 @@ private fun AccountAddress(address: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = ClearAirSpacing.xxs)
+            .padding(top = 2.dp)
             .lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = copy.copy),
         verticalAlignment = Alignment.CenterVertically,
     ) {

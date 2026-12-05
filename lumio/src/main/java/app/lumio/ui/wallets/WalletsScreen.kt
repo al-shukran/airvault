@@ -15,6 +15,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -49,6 +51,12 @@ data class WalletRow(
 
 /** The caption under the wallets: what a wallet is, and where its accounts are grouped. */
 private const val CAPTION = "Each wallet is one Lensly vault. Open it to see its accounts, grouped by the Lensly app that owns them."
+
+/** The caption at the approved Accounts frames' 13 on 18, smaller than the body text (issue #1427). */
+private val CAPTION_STYLE = ClearAirType.body.copy(fontSize = 13.sp, lineHeight = 18.sp)
+
+/** The wallets' total in the eyebrow row at the frames' 13 on 17, so the eyebrow sits where the frames put it (issue #1427). */
+private val HEADER_TOTAL_STYLE = ClearAirType.rowValue.copy(fontSize = 13.sp, lineHeight = 17.sp)
 
 /**
  * The Accounts tab (C1): an eyebrow over the wallets with their total and the freshness line, then a row per wallet, "Pair Another Wallet" as the one
@@ -117,7 +125,7 @@ fun WalletsScreen(
                     Text(
                         text = CAPTION,
                         modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.sm),
-                        style = ClearAirType.body,
+                        style = CAPTION_STYLE,
                         color = LocalClearAirPalette.current.ink2,
                     )
                 }
@@ -151,9 +159,10 @@ private fun EmptyWallets(onPair: () -> Unit, modifier: Modifier = Modifier) {
 @Composable
 private fun WalletsHeader(count: Int, totalUsd: Double?, showTotal: Boolean, refreshing: Boolean, updatedAtMs: Long?, clock: Clock) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter)) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            ClearAirEyebrow(text = "Lensly Wallets · $count", modifier = Modifier.weight(1f))
-            totalUsd?.let { usd -> ClearAirAmount(text = LocalFiat.current.amount(usd), hidden = !showTotal, style = ClearAirType.rowValue) }
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            // The eyebrow sits 11 dp under the top of the row, where the frames set it, not under its default 18 dp.
+            ClearAirEyebrow(text = "Lensly Wallets · $count", modifier = Modifier.weight(1f), top = 14.dp)
+            totalUsd?.let { usd -> ClearAirAmount(text = LocalFiat.current.amount(usd), hidden = !showTotal, style = HEADER_TOTAL_STYLE, modifier = Modifier.padding(top = 9.dp)) }
         }
         FreshnessLine(refreshing = refreshing, updatedAtMs = updatedAtMs, clock = clock)
     }
