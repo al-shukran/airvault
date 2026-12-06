@@ -3,6 +3,8 @@ package app.lumio.data.db
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import app.lumio.data.containsBytes
 import java.io.File
 import java.io.RandomAccessFile
@@ -60,6 +62,10 @@ class LumioDatabaseTest {
      */
     private fun builtByVersionThree() {
         val db = SQLiteDatabase.openOrCreateDatabase(file, null)
+        // Robolectric's SQLite starts a file with auto_vacuum on, which truncates the freed pages at commit and so hides what a migration leaves in
+        // them. A device file has it off. The pragma alone did not take effect on this file, so VACUUM applies it.
+        db.rawQuery("PRAGMA auto_vacuum=NONE", null).use { it.moveToFirst() }
+        db.execSQL("VACUUM")
         db.execSQL("CREATE TABLE IF NOT EXISTS `kv` (`k` BLOB NOT NULL, `v` BLOB NOT NULL, `policy` INTEGER NOT NULL, `atMs` INTEGER NOT NULL, PRIMARY KEY(`k`))")
         db.execSQL("CREATE TABLE IF NOT EXISTS `scan_job` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `payload` BLOB NOT NULL)")
         db.execSQL(
@@ -72,8 +78,12 @@ class LumioDatabaseTest {
         db.execSQL("CREATE TABLE IF NOT EXISTS `tx_comment` (`txId` BLOB NOT NULL, `text` BLOB NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`txId`))")
         db.execSQL("CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)")
         db.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '212c4fc9a81adb9e72dbf6400af64874')")
+        // The payload spills into overflow pages: DROP TABLE frees more pages than the rebuilt tables reuse, so a freed page keeps the marker
+        // unless the migration zeroes it, and the test sees whether it does.
+        val payload = ByteArray(PAYLOAD_COPIES * marker.size) { marker[it % marker.size] }
         db.execSQL(
-            "INSERT INTO tx VALUES (X'$TX_ID', X'$ACCOUNT_ID', zeroblob(32), 'net', 1, 'a', 'f', 'REMNANTMARKER', 'IN', 'CONFIRMED', 0, 1, zeroblob(8))",
+            "INSERT INTO tx VALUES (X'$TX_ID', X'$ACCOUNT_ID', zeroblob(32), 'net', 1, 'a', 'f', 'REMNANTMARKER', 'IN', 'CONFIRMED', 0, 1, ?)",
+            arrayOf<Any>(payload),
         )
         db.execSQL("INSERT INTO tx_term VALUES (X'$TX_ID', X'$ACCOUNT_ID', zeroblob(32))")
         db.execSQL("INSERT INTO tx_comment VALUES (X'$TX_ID', X'$COMMENT_TEXT_HEX', 42)")
@@ -115,12 +125,49 @@ class LumioDatabaseTest {
         assertMarkerGone()
     }
 
+    /**
+     * Opens [file] with `secure_delete` off from `onConfigure`, which runs before the migrations. The fixture's default is on, so without this the
+     * migration's own pragma would never be tested: only that pragma can zero the rows the migration deletes.
+     */
+    private fun openWithSecureDeleteOffBeforeMigrations(): LumioDatabase = LumioDatabase.open(context, file) {
+        openHelperFactory(secureDeleteOffFactory)
+    }
+
+    /** Room's open helper, with the callback's `onConfigure` turning `secure_delete` off first. `RoomDatabase.Callback` has no `onConfigure`. */
+    private val secureDeleteOffFactory = SupportSQLiteOpenHelper.Factory { configuration ->
+        val room = configuration.callback
+        val wrapped = object : SupportSQLiteOpenHelper.Callback(room.version) {
+            override fun onConfigure(db: SupportSQLiteDatabase) {
+                db.query("PRAGMA secure_delete=OFF").use { it.moveToFirst() }
+                room.onConfigure(db)
+            }
+
+            override fun onCreate(db: SupportSQLiteDatabase) = room.onCreate(db)
+
+            override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = room.onUpgrade(db, oldVersion, newVersion)
+
+            override fun onDowngrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = room.onDowngrade(db, oldVersion, newVersion)
+
+            override fun onOpen(db: SupportSQLiteDatabase) = room.onOpen(db)
+        }
+        FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration(
+                configuration.context,
+                configuration.name,
+                wrapped,
+                configuration.useNoBackupDirectory,
+                configuration.allowDataLossOnRecovery,
+            ),
+        )
+    }
+
     /** A version 3 file opens: its transactions go, since they are a cache the history scan reads again, and its comment and the comment's term stay. */
     @Test
     fun aVersionThreeFileKeepsItsCommentAndDropsItsTransactions() = runBlocking {
         builtByVersionThree()
+        assertEquals(true, file.readBytes().containsBytes(marker), "the fixture holds the marker")
 
-        val db = LumioDatabase.open(context, file)
+        val db = openWithSecureDeleteOffBeforeMigrations()
         val comments = db.txs().comments()
         val rows = db.txs().rowsPage(10, 0)
         val terms = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM tx_term").use { it.moveToFirst(); it.getInt(0) }
@@ -180,6 +227,9 @@ class LumioDatabaseTest {
     private companion object {
         /** The schema number of Lumio 1.0.0, whose database was written without `secure_delete`. */
         const val RELEASED_SCHEMA = 2
+
+        /** Copies of the marker in the version 3 fixture's payload: enough overflow pages to outlive the tables rebuilt over them. */
+        const val PAYLOAD_COPIES = 1000
 
         /** The ids and the text of the version 3 fixture, as hex and as plain text. */
         val TX_ID = "01".repeat(32)
