@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -180,7 +181,12 @@ const val CAMERA_DENIED_TEXT = "Lumio needs the camera to read codes. Nothing is
  * mock's pairing page does, passes null.
  */
 @Composable
-fun CameraDeniedNote(onOpenSettings: (() -> Unit)?, modifier: Modifier = Modifier, text: String = CAMERA_DENIED_TEXT) {
+fun CameraDeniedNote(
+    onOpenSettings: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    text: String = CAMERA_DENIED_TEXT,
+    textWidth: Dp = DENIED_TEXT_WIDTH,
+) {
     val palette = LocalClearAirPalette.current
     Column(
         modifier = modifier
@@ -207,7 +213,7 @@ fun CameraDeniedNote(onOpenSettings: (() -> Unit)?, modifier: Modifier = Modifie
         Spacer(Modifier.height(DENIED_GAP))
         Text(
             text = text,
-            modifier = Modifier.widthIn(max = DENIED_TEXT_WIDTH),
+            modifier = Modifier.widthIn(max = textWidth),
             style = PageBody,
             color = palette.ink,
             textAlign = TextAlign.Center,
@@ -226,10 +232,10 @@ fun CameraDeniedNote(onOpenSettings: (() -> Unit)?, modifier: Modifier = Modifie
     }
 }
 
-/** The dashes of the Camera Denied frame: the stroke, and the length of each dash and of the gap after it. */
-private val DENIED_DASH_WIDTH = 1.5.dp
-private val DENIED_DASH_ON = 3.dp
-private val DENIED_DASH_OFF = 2.dp
+/** The dashes of the Camera Denied frame: the stroke, and the length of each dash and of the gap after it, as the approved Pair frame p2-35 draws them. */
+internal val DENIED_DASH_WIDTH = 1.dp
+internal val DENIED_DASH_ON = 2.5.dp
+internal val DENIED_DASH_OFF = 2.5.dp
 
 /** The note's corner radius, 2 dp under the viewfinder's, as the mock draws it. */
 private val DENIED_RADIUS = 26.dp

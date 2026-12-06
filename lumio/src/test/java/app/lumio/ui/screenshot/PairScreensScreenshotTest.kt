@@ -56,7 +56,7 @@ class PairScreensScreenshotTest {
 
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
-    fun pairOnboardingCameraDeniedLight() = compose.lumioSnapshot("pair_onboarding_camera_denied_light") { Page(PairChrome.Onboarding, denied = true) }
+    fun pairOnboardingCameraDeniedLight() = compose.lumioSnapshot("pair_onboarding_camera_denied_light", frame = frame) { Page(PairChrome.Onboarding, denied = true) }
 
     @Test
     fun pairManual() = compose.lumioSnapshot("pair_manual") { Page(manual("Pair with Lensly")) }
