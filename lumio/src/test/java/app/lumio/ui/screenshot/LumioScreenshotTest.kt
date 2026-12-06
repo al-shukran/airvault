@@ -337,7 +337,14 @@ class LumioScreenshotTest {
     }
 
     @Test
-    fun settingsWallets() = compose.lumioSnapshot("settings_wallets", frame = frameSize) {
+    fun settingsWallets() = compose.lumioSnapshot("settings_wallets", frame = frameSize, content = walletsScreen)
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun settingsWalletsLight() = compose.lumioSnapshot("settings_wallets_light", frame = frameSize, content = walletsScreen)
+
+    /** The Wallets page of the approved frames p2-45, dark and light: Air 1 is active, and Air 2 follows it. */
+    private val walletsScreen: @Composable () -> Unit = {
         WalletsSettingsPage(
             offline = null, onLock = {}, onBack = {},
             wallets = {
