@@ -45,11 +45,11 @@ env:
     ~/.gradle/caches/*/transforms
     ~/.gradle/caches/jars-*
 
-# A newer push to a pull request cancels its running gate and frees the runner. Master pushes share one group and
-# queue, never cancel: a running push always finishes, and master-red.yml always sees a finished run of the newest master it judges. A push that waits behind a newer one is replaced by it (GitHub keeps one
-# pending run per group), and the newer commit contains it and is verified.
+# A newer push to a pull request cancels its running gate and frees the runner. Each push to master has a group of its own (its run
+# id), so no master run waits for another one and none cancels another: every master push gets its verdict. master-red.yml judges
+# the newest finished master run, so runs that finish out of order are safe.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -183,7 +183,7 @@ jobs:
         run: scripts/ci/run-step.sh lean
 
       # The step must end within 10 minutes: run-step.sh fails it when the proofs alone take over 9 (KANI_GATE_BUDGET_SECONDS). A hung
-      # run fails at the timeout instead of blocking later master runs (master runs do not cancel in progress).
+      # run fails at the timeout.
       # A pull request that changed only islands/src/<module>.rs files runs the gate harnesses of those modules and of the modules
       # that use them (scripts/ci/scope.py); a push to master and any other change of the islands or of the Kani step run them all.
       - name: Kani
@@ -258,7 +258,7 @@ jobs:
 
       # The build cache that master saves. The configuration cache is not saved: it records the JDK home path, which differs
       # between runner images. Each master push saves its own bc-master-<run id> entry, so the key never hits and restore-keys
-      # restores the newest entry.
+      # restores the newest entry. Master runs run side by side, so a run restores the newest entry saved before it started.
       - name: Restore the Gradle build cache
         if: steps.scope.outputs.gradle != 'none'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -15,6 +15,9 @@
 # commit, so the job has no job-level if, and the pull_request types have no closed (a closed or merged pull request would write a skipped
 # pr-ok onto its head commit, which then counts as verified for any pull request or push that carries it) (#1604). The pr-ok job must also keep its Kani scope step and its Kani step (#2596).
 #
+# nightly.yml: the screenshots job needs changes, not build, so it runs beside build (check_screenshots). ci.yml: a push to master
+# has its own concurrency group (its run id), so master runs never queue behind each other (check (c)).
+#
 # scripts/ci/sign-release.sh, the one script a sign job runs with the keystore and its password, must hash to SIGN_SCRIPT_SHA256 (#1581).
 # Changing the script means changing that constant in the same pull request: run `shasum -a 256 scripts/ci/sign-release.sh`
 # (or `sha256sum`) and paste the hash into SIGN_SCRIPT_SHA256 below, so a reviewer sees both edits together.
@@ -42,6 +45,12 @@ group=$(yq '.concurrency.group' "$workflows/comment-run.yml")
 gate="startsWith(github.event.comment.body, '/run-') && contains(fromJSON('[\"OWNER\",\"MEMBER\",\"COLLABORATOR\"]'), github.event.comment.author_association) && 'command' || github.run_id"
 expected="comment-run-\${{ github.event.issue.number }}-\${{ $gate }}"
 [ "$group" = "$expected" ] || fail "comment-run.yml concurrency.group is not exactly: $expected"
+
+# (c) ci.yml: a push to master has a concurrency group of its own (its run id), so no master run waits for another one, and a pull
+# request keeps its pr-<number> group.
+ci_group=$(yq '.concurrency.group' "$workflows/ci.yml")
+ci_expected="ci-\${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}"
+[ "$ci_group" = "$ci_expected" ] || fail "ci.yml concurrency.group is not exactly: $ci_expected (a push that shares a group with another push waits behind it)"
 
 # (b) Secrets, in every workflow file, and the refusal order in release.yml (the python below; #624, #1408, #1451, #1465, #1470, #1481).
 # Every secret a workflow may read is listed here, one "file expression" per line. Anything else that mentions the secrets context
@@ -393,6 +402,18 @@ def check_prune(doc):
             errors.append("nightly.yml prune-build-cache lists the caches in a pipe without shell: bash, so a failed listing passes the step (#2099)")
 
 
+# nightly.yml: the screenshots job runs beside build, so it needs changes (the skip that build also needs) and not build.
+def check_screenshots(doc):
+    jobs = doc.get("jobs") if isinstance(doc, dict) else None
+    job = jobs.get("screenshots") if isinstance(jobs, dict) else None
+    if not isinstance(job, dict):
+        errors.append("nightly.yml has no screenshots job")
+        return
+    needs = job.get("needs") or []
+    if "build" in ([needs] if isinstance(needs, str) else needs):
+        errors.append("nightly.yml screenshots needs build, so it waits for build's lint and compile: it must need changes and run beside build")
+
+
 for path in files:
     allowed = ALLOW.get(path.name, set())
     try:
@@ -415,6 +436,7 @@ for path in files:
             errors.append("release.yml is not a single YAML mapping")
     if path.name == "nightly.yml" and len(docs) == 1:
         check_prune(docs[0])
+        check_screenshots(docs[0])
     if path.name == "ci.yml":
         check_ci(docs[0] if len(docs) == 1 else None)
         check_wrapper(docs[0] if len(docs) == 1 else None)
@@ -433,4 +455,4 @@ PY
 if [ "$failed" -ne 0 ]; then
     exit 1
 fi
-echo "check-workflow-guards: comment-run concurrency gate, release refusal order, signing environment and the always-run pr-ok hold"
+echo "check-workflow-guards: comment-run concurrency gate, release refusal order, signing environment, the always-run pr-ok hold, the ci.yml push groups and the nightly screenshots needs"

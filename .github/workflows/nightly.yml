@@ -4,15 +4,16 @@ name: nightly
 # schedule and on every push to master. A failing check opens or refreshes one issue for that check (`report`). It never opens the
 # ci-red alarm (master-red.yml watches ci.yml only).
 #
-# Fail-fast order: `build` runs first (dependencies, lint, the Lumio APK, the androidTest compile; on the schedule also the unit
-# tests), and `screenshots`, `fuzz` and `emulator` need it, so a master that does not lint or compile stops there. On a master
-# push only `build` and then `screenshots` run: one job at a time. `screenshots` re-records the Roborazzi goldens on the Linux
-# runner (the image they must come from), and a changed golden goes to the goldens-refresh pull request for review rather than
-# failing the run. `full` (the R8 build and OWASP), `fuzz` (real fuzzing), `emulator` (instrumented tests and benchmarks) and
-# `kani` (every Kani proof) are schedule-only. A scheduled run on an unchanged master runs `full` only (`changes`).
+# `build` (dependencies, lint, the Lumio APK, the androidTest compile; on the schedule also the unit tests) and
+# `screenshots` run side by side. `fuzz` and `emulator` need `build`, so a master that does not lint or compile stops there. On a
+# master push only `build` and `screenshots` run. `screenshots` re-records the Roborazzi goldens on the Linux runner (the image they
+# must come from), and a changed golden goes to the goldens-refresh pull request for review rather than failing the run. `full` (the
+# R8 build and OWASP), `fuzz` (real fuzzing), `emulator` (instrumented tests and benchmarks) and `kani` (every Kani proof) are
+# schedule-only. A scheduled run on an unchanged master runs `full` only (`changes`).
 #
 # Nightly saves no build cache: its setup-gradle steps run with cache-disabled or cache-read-only. `build` saves the dependency
-# cache only on a miss, under the key ci.yml uses.
+# cache only on a miss, under the key ci.yml uses. On a push, `build` and `screenshots` restore master's build cache read-only, as
+# ci.yml does. `build` does not restore it on the schedule, where its unit tests must really run.
 
 on:
   schedule:
@@ -123,6 +124,16 @@ jobs:
       - name: Resolve every configuration (online, on a cache miss only)
         if: steps.deps.outputs.cache-hit != 'true'
         run: scripts/ci/run-step.sh resolve
+
+      # Master's build cache, read-only, as ci.yml restores it. Not on the schedule: the unit tests below must really run there, and
+      # a cache hit would replay the result that ci.yml recorded for the same commit.
+      - name: Restore the Gradle build cache
+        if: github.event_name == 'push'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: bc-master-${{ github.run_id }}
+          restore-keys: bc-master-
 
       # The islands (islands/) are packaged into the Lumio APK and the androidTest APKs, so the Android targets are added before
       # Gradle. Run in islands/, where rust-toolchain.toml pins the toolchain: rustup reads the pin from the working directory.
@@ -257,10 +268,11 @@ jobs:
   # Records the Roborazzi goldens on the Linux runner (record-goldens.yml does the same by hand). A pixel change does not fail
   # the run: a changed golden goes to the goldens-refresh pull request, which a coordinator reviews and merges. A test that
   # cannot run fails the job, and `report` opens its issue. The refresh pull request gets no ci run, because a workflow
-  # token creates it and GitHub does not start workflows from such events.
+  # token creates it and GitHub does not start workflows from such events. It runs beside build, not after it, so it resolves
+  # the dependencies on a cache miss and restores master's build cache itself.
   screenshots:
-    if: ${{ always() && needs.build.result == 'success' }}
-    needs: build
+    if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' }}
+    needs: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -285,14 +297,30 @@ jobs:
           cache-disabled: true
 
       - name: Restore the Gradle dependency cache
+        id: deps
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.DEPS_CACHE_PATHS }}
           key: deps-v3-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/verification-metadata.xml', 'gradle/wrapper/gradle-wrapper.properties', '**/*.gradle.kts', 'settings.gradle.kts', 'gradle.properties') }}
-          fail-on-cache-miss: true
 
+      # Resolves the dependencies on a cache miss, as build does: screenshots runs beside build and does not wait for its cache.
+      - name: Resolve every configuration (online, on a cache miss only)
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: scripts/ci/run-step.sh resolve
+
+      # Master's build cache, read-only, as ci.yml restores it.
+      - name: Restore the Gradle build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: bc-master-${{ github.run_id }}
+          restore-keys: bc-master-
+
+      # --rerun on the two test tasks: the Roborazzi plugin declares the screenshot directories as outputs of its test tasks, so a
+      # cache hit would restore the PNGs instead of recording them. The record tasks depend on those test tasks. --rerun reruns only
+      # the named tasks (--rerun-tasks would rerun the whole graph).
       - name: Record goldens
-        run: ./gradlew --offline :app:recordRoborazziDebug :lumio:recordRoborazziDebug
+        run: ./gradlew --offline :app:testDebugUnitTest --rerun :lumio:testDebugUnitTest --rerun :app:recordRoborazziDebug :lumio:recordRoborazziDebug
 
       # Runs only after a clean recording. The branch always starts from this run's commit, so it never carries stale goldens.
       - name: Propose the changed goldens
