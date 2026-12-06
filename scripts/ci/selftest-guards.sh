@@ -1761,6 +1761,25 @@ log_tree lumio/src/release/java/app/lumio/Probe.kt 'class Probe { fun f(snapshot
 expect_fail "an account key in a lumio release source set" "$logids" "$work/tree"
 log_tree app/src/benchmark/java/app/lensly/Probe.kt 'Log.d("P", "account $address")'
 expect_fail "an address in a benchmark source set" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'Log.println(Log.WARN, "P", "scan of ${snapshot.key}")'
+expect_fail "an account key in a println" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'if (BuildConfig.DEBUG) Log.println(Log.WARN, "P", "scan of ${snapshot.key}")'
+expect_pass "a println inside a BuildConfig.DEBUG statement" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'import android.util.Log as AndroidLog
+class Probe { fun f(walletId: String) { AndroidLog.w("P", "account ${walletId}") } }'
+expect_fail "a wallet id through an import alias of Log" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'val log = Log
+class Probe { fun f(address: String) { log.d("P", "to $address") } }'
+expect_fail "an address through a variable alias of Log" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'fun logit(m: String) { Log.w("P", m) }
+class Probe { fun f(snapshot: Any) { logit("scan of ${snapshot.key}") } }'
+expect_fail "an account key passed to a helper that writes to Log" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'fun logit(m: String) { Log.w("P", m) }
+class Probe { fun f(snapshot: Any) { logit("scan of ${snapshot.size}") } }'
+expect_pass "a non-sensitive literal passed to a helper that writes to Log" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'fun dbg(m: String) { if (BuildConfig.DEBUG) Log.d("P", m) }
+class Probe { fun f(walletId: String) { dbg("account ${walletId}") } }'
+expect_pass "a helper whose Log call is gated by BuildConfig.DEBUG" "$logids" "$work/tree"
 expect_pass "the repository sources" "$logids"
 
 # --- check-fs-claims.sh (#660, plan 3.7): each case changes one file of a fresh tree that holds the seven legacy FS documents,
