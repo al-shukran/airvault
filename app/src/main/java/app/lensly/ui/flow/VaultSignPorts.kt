@@ -54,6 +54,7 @@ import app.lensly.app.WalletKind
 import app.lensly.app.WalletMeta
 import app.lensly.app.WalletStore
 import app.lensly.app.addressNotesOf
+import app.lensly.app.inputAddresses
 import app.lensly.app.autoAccountName
 import app.lensly.app.export.partsOf
 import app.lensly.app.internalAccountsOf
@@ -431,7 +432,7 @@ internal class VaultSignPorts(
                 accountIndex = reviewed.account.index,
                 signer = reviewed.signer,
                 addressChain = BITCOIN_FAMILY,
-                counterparties = listOf(reviewed.signer.address) + reviewed.review.outputs.mapNotNull { it.address },
+                counterparties = listOf(reviewed.signer.address) + reviewed.review.inputAddresses() + reviewed.review.outputs.mapNotNull { it.address },
                 addressNotes = reviewed.addressNotes,
                 acceptance = reviewed.acceptance,
                 bitcoin = bitcoinRecordFactsOf(reviewed, review),

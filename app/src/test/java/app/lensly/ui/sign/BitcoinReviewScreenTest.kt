@@ -110,12 +110,13 @@ class BitcoinReviewScreenTest {
     }
 
     @Test
-    fun aShortRequestWithAWarningShowsItsDetailsAndCanBeSignedOnceItFits() {
-        // The request fits on screen, and its warnings have no check, so the fit is the whole read.
+    fun aShortRequestWithAWarningShowsItsDetailsAndCanBeSignedOnceItIsRead() {
+        // Each input now shows its address, so the request is taller than the screen. Its warnings have no check, so reading it to the end is the whole read.
         show(externalInputRequest())
 
         compose.onNodeWithText("2 Warnings — Review before Signing").assertExists()
         compose.onNodeWithText("Inputs").assertExists()
+        compose.scrollReviewToEnd()
         compose.onNodeWithTag(HOLD_TO_SIGN_TAG).assertIsEnabled()
     }
 

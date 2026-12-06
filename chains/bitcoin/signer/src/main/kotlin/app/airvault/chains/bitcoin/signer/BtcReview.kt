@@ -76,8 +76,8 @@ data class BtcReviewInput(
     val ownerPath: KeyPath?,
     val sequence: Long,
     val riskMarked: Boolean = false,
-    /** The script of the output the input spends. [BtcSigner.review] sets it; the default serves reviews built by hand in tests. */
-    val spentScript: ByteVector = ByteVector.empty,
+    /** The script of the output the input spends, with the address it pays when it pays one. [BtcSigner.review] sets it; the default serves reviews built by hand in tests. */
+    val spentScript: BtcOutputScript = BtcOutputScript.Raw(ByteVector.empty),
     /** The sighash type the input names, or null when it names none. */
     val sighash: Int? = null,
 ) {
