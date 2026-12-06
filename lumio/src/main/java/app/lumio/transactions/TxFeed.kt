@@ -51,8 +51,9 @@ internal suspend fun accountPage(app: LumioApp, vault: LumioVault, addresses: Se
     val query = TxQuery(accounts = addresses, networks = networks)
     val chains = vaultChains(app, vault)
     val notes = store.comments().associate { it.txId to it.text }
-    val items = store.page(query, 0, limit).map { tx ->
+    val matches = store.search(query)
+    val items = matches.take(limit).map { tx ->
         TxFeedItem(tx = tx, comment = notes[tx.id], chain = chainLabel(tx.network, chains))
     }
-    return TxPage(items = items, count = store.count(query))
+    return TxPage(items = items, count = matches.size)
 }

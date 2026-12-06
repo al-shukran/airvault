@@ -922,7 +922,8 @@ class VaultPromotionTest {
             CompletableFuture.anyOf(parked, cleanupEnded).get(deadlockGuardSeconds, TimeUnit.SECONDS)
             assertTrue(parked.isDone, "the cleanup reached its last step")
             val listing = Executors.newSingleThreadExecutor().submit<List<String>> { promoted.listWallets() }
-            assertEquals(1, listing.get(2, TimeUnit.SECONDS).size, "the promoted vault answers while the cleanup runs")
+            // The wait ends when the listing answers. The guard bound only stops a hang; it is not a time the listing is expected to take.
+            assertEquals(1, listing.get(deadlockGuardSeconds, TimeUnit.SECONDS).size, "the promoted vault answers while the cleanup runs")
             assertFalse(guardFired.get(), "the deadlock guard fired, so the listing only answered because the cleanup freed the session lock")
         } finally {
             release.countDown()

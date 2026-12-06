@@ -4,6 +4,7 @@ import app.airvault.core.model.Approval
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.Coverage
 import app.airvault.core.model.Danger
+import app.airvault.core.model.DisplayValue
 import app.airvault.core.model.FieldPath
 import app.airvault.core.model.NetworkLabel
 import app.airvault.core.model.Review
@@ -340,25 +341,60 @@ class BitcoinReviewTest {
     }
 
     /**
-     * The version, and each input's previous output, sighash type and spent script, are in the signed bytes, so the review decodes them
-     * and the coverage check sees them. Each one is excluded with its reason, so the review is not blocked for it. With the exclusions
-     * removed, the check blocks the review for exactly those four fields.
+     * The version, and each input's previous output and sighash type, are in the signed bytes, so the review decodes them and the coverage
+     * check sees them. Each one is excluded with its reason, so the review is not blocked for it. With the exclusions removed, the check
+     * blocks the review for exactly those three fields. The spent script is shown (see [eachInputShowsTheAddressOfItsSpentScript]).
      */
     @Test
-    fun theVersionAndEachInputsPreviousOutputSighashAndScriptAreDecodedAndExcluded() {
-        val review = reviewOf(request(feeSats = 10_000L).copy(inputs = listOf(BtcReviewInput(0, first, 40_000L, true, owned, 0xFFFFFFFDL))))
+    fun theVersionAndEachInputsPreviousOutputAndSighashAreDecodedAndExcluded() {
+        val review = reviewOf(request(feeSats = 10_000L).copy(inputs = listOf(BtcReviewInput(0, first, 40_000L, true, owned, 0xFFFFFFFDL, spentScript = paid(RECEIVER)))))
         val fields = setOf(
             FieldPath("bitcoin.version"),
             FieldPath("bitcoin.input.0.prevout"),
             FieldPath("bitcoin.input.0.sighash"),
-            FieldPath("bitcoin.input.0.script"),
         )
-        assertTrue(review.coverage.decoded.containsAll(fields), review.coverage.decoded.toString())
+        assertTrue(review.coverage.decoded.containsAll(fields + FieldPath("bitcoin.input.0.address")), review.coverage.decoded.toString())
         assertEquals(fields, review.coverage.excluded.keys)
         assertTrue(review.unaccounted().isEmpty())
         val unexcluded = review.copy(warnings = emptyList(), coverage = Coverage(review.coverage.decoded, emptyMap())).checked()
         assertEquals(fields, unexcluded.unaccounted())
         assertEquals(listOf(Danger.BLOCK), unexcluded.warnings.map { it.level })
+    }
+
+    /** Each input shows the address its spent script pays, as an address value, right after its amount in the Inputs section. */
+    @Test
+    fun eachInputShowsTheAddressOfItsSpentScript() {
+        val review = reviewOf(
+            request(feeSats = 10_000L).copy(
+                inputs = listOf(
+                    BtcReviewInput(0, first, 40_000L, true, owned, 0xFFFFFFFDL, spentScript = paid(RECEIVER)),
+                    BtcReviewInput(1, second, 20_000L, true, owned, 0xFFFFFFFDL, spentScript = paid(CHANGE)),
+                ),
+            ),
+        )
+        val rows = review.sections.single { it.heading == "Inputs" }.rows
+        assertEquals(
+            listOf("Input 0", "Address", "Sequence", "Input 1", "Address", "Sequence"),
+            rows.map { it.label },
+        )
+        val addresses = rows.filter { it.label == "Address" }
+        assertEquals(listOf(RECEIVER, CHANGE), addresses.map { (it.value as DisplayValue.Address).address })
+        assertEquals(listOf("bitcoin.input.0.address", "bitcoin.input.1.address"), addresses.map { it.field?.value })
+    }
+
+    /** An input whose spent script pays no address shows the script, by the rule an output's script follows. */
+    @Test
+    fun anInputWhoseScriptPaysNoAddressShowsTheScript() {
+        val review = reviewOf(
+            request(feeSats = 10_000L).copy(
+                inputs = listOf(
+                    BtcReviewInput(0, first, 40_000L, true, owned, 0xFFFFFFFDL, spentScript = BtcOutputScript.Raw(ByteVector.fromHex("6a0568656c6c6f"))),
+                ),
+            ),
+        )
+        val row = review.sections.single { it.heading == "Inputs" }.rows.single { it.field?.value == "bitcoin.input.0.script" }
+        assertEquals("Script", row.label)
+        assertEquals("OP_RETURN 68656c6c6f (hello)", row.value?.text())
     }
 }
 

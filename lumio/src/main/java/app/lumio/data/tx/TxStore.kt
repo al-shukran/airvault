@@ -21,7 +21,8 @@ data class TxNote(val txId: String, val text: String, val updatedAt: Long)
  * The transaction history of the open vault, in Room: one row per transaction per account, the terms that search reads, and the comments.
  *
  * The row's payload is the whole [LumioTx], sealed. Its name, and every account, asset and word the index names, is a keyed hash, so the database holds
- * no transaction id, address, memo, comment, network, time, amount or status in the clear. [put] never replaces a settled
+ * no transaction id, address, memo, comment text, network, transaction time, amount or status in the clear. Two values stay plain: a row's
+ * [settled] flag, which says the transaction is final, and a comment's update time. [put] never replaces a settled
  * row, that is, one that is final on its network, so a later read cannot change it. A pending row is replaced by its newer form. [dropPending] removes the
  * pending rows that the network no longer lists, and no settled row.
  *
@@ -86,14 +87,20 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
     suspend fun counterparties(account: String): Set<String> =
         dao.rowsOf(accountKeyOf(account)).asSequence().filter { !it.spam }.mapNotNull { open(it)?.counterparty }.toSet()
 
-    /** The transactions that [query] matches, in its order, from [offset] on, at most [limit] of them. */
+    /**
+     * The transactions that [query] matches, in its order. The store is read once for the call, so a screen that shows a page and counts the matches
+     * takes both from one list: [search] once, not [page] and [count] each reading the store.
+     */
+    suspend fun search(query: TxQuery): List<LumioTx> = matching(query).map { it.tx }
+
+    /** The transactions that [query] matches, from [offset] on, at most [limit] of them. */
     suspend fun page(query: TxQuery, offset: Int, limit: Int): List<LumioTx> {
         require(offset >= 0 && limit >= 1) { "A page starts at 0 or later and holds at least one row." }
-        return matching(query).drop(offset).take(limit).map { it.tx }
+        return search(query).drop(offset).take(limit)
     }
 
     /** The number of transactions that [query] matches. */
-    suspend fun count(query: TxQuery): Int = matching(query).size
+    suspend fun count(query: TxQuery): Int = search(query).size
 
     /** The rows that [query] matches, opened, filtered and sorted. A row that does not open is left out. */
     private suspend fun matching(query: TxQuery): List<Hit> {

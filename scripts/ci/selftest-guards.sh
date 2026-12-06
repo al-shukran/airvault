@@ -2,6 +2,7 @@
 # Checks the CI guards against broken inputs: each case must make its guard fail, and the real files must still pass. Needs yq and
 # python3, no Gradle and no network. Runs in ci.yml when a script or a workflow changed (run-step.sh selftest), so a guard that stops rejecting a case fails a pull request.
 #   check-cleartext-sources.sh   cleartext allowed outside src/debug/ (#1406, #1441)
+#   check-brotli.sh              the vendored Brotli tree: every listed file matches, no file is unlisted, every C file CMake compiles is listed (#2094)
 #   check-java-sources.sh        a Java source file the allowlist does not name with its exact SHA-256 (#2329)
 #   check-release-log-identifiers.sh a release Log call naming a wallet id, key, path, address, xpub, txid or amount outside BuildConfig.DEBUG (#1905)
 #   check-address-short.sh       a local short-address helper outside AddressGroups (#1684, #1766, #1767, #1768, #1769)
@@ -98,6 +99,47 @@ echo '<broken' >"$work/tree/lumio/src/main/res.xml"
 rm "$work/tree/lumio/src/main/AndroidManifest.xml"
 expect_fail "XML that cannot be parsed" "$cleartext" "$work/tree"
 expect_pass "the repository sources" "$cleartext"
+
+# --- check-brotli.sh: each case is a copy of the vendored Brotli tree and its CMakeLists.txt plus one change (#2094).
+brotli=$root/scripts/ci/check-brotli.sh
+brotli_tree() {
+    rm -rf "$work/tree"
+    mkdir -p "$work/tree/app/src/main/cpp"
+    cp -R "$root/app/src/main/cpp/brotli" "$root/app/src/main/cpp/CMakeLists.txt" "$work/tree/app/src/main/cpp/"
+}
+brotli_tree
+expect_pass "the vendored Brotli tree" "$brotli" "$work/tree"
+brotli_tree
+printf 'int extra;\n' >"$work/tree/app/src/main/cpp/brotli/enc/extra.c"
+expect_fail "an unlisted C file in the encoder directory that CMake compiles" "$brotli" "$work/tree"
+brotli_tree
+printf 'int extra;\n' >"$work/tree/app/src/main/cpp/brotli/include/brotli/extra.h"
+expect_fail "an unlisted header in the public include directory" "$brotli" "$work/tree"
+brotli_tree
+mkdir -p "$work/tree/app/src/main/cpp/brotli/dec"
+printf 'int extra;\n' >"$work/tree/app/src/main/cpp/brotli/dec/extra.c"
+expect_fail "an unlisted file in a directory CMake does not compile" "$brotli" "$work/tree"
+brotli_tree
+printf '// changed\n' >>"$work/tree/app/src/main/cpp/brotli/common/context.c"
+expect_fail "a listed file that differs from upstream" "$brotli" "$work/tree"
+brotli_tree
+rm "$work/tree/app/src/main/cpp/brotli/common/context.c"
+expect_fail "a listed file that is missing" "$brotli" "$work/tree"
+brotli_tree
+rm "$work/tree/app/src/main/cpp/CMakeLists.txt"
+expect_fail "a tree without its CMakeLists.txt" "$brotli" "$work/tree"
+# --- kani-version.sh: a cargo-kani that reports another version, or none, is rejected (#2240).
+kanibin=$work/kani-bin
+mkdir -p "$kanibin"
+kani_stub() {
+    printf '#!/usr/bin/env bash\necho "Kani Rust Verifier %s (cargo plugin)"\n' "$1" >"$kanibin/cargo-kani"
+    chmod +x "$kanibin/cargo-kani"
+}
+kani_stub 0.67.0
+expect_fail "a cargo-kani of another version" env PATH="$kanibin:$PATH" "$root/scripts/ci/kani-version.sh" 0.68.0
+kani_stub 0.68.0
+expect_pass "a cargo-kani of the pinned version" env PATH="$kanibin:$PATH" "$root/scripts/ci/kani-version.sh" 0.68.0
+expect_fail "no cargo-kani on PATH" env PATH="$work/no-kani" /bin/bash "$root/scripts/ci/kani-version.sh" 0.68.0
 
 # --- check-java-sources.sh: each case is a copy of the vendored Brotli decoder plus one change (#2329).
 java=$root/scripts/ci/check-java-sources.sh
@@ -207,6 +249,13 @@ kotlin lumio/src/main/java/A.kt 'fun s(a: String) = a.slice(0..5) + "…" + a.re
 expect_fail "a slice and removeRange helper" "$address_short" "$work/tree"
 kotlin lumio/src/main/java/A.kt $'fun head(a: String) = a.take(6)\nfun tail(a: String) = a.takeLast(4)\nfun s(a: String) = head(a) + "…" + tail(a)'
 expect_fail "a helper split over head, tail and joiner functions" "$address_short" "$work/tree"
+# A chunked head and tail (#2007) and a replaceRange cut (#2007).
+kotlin lumio/src/main/java/A.kt $'fun head(a: String) = a.chunked(4).first()\nfun tail(a: String) = a.chunked(4).last()\nfun s(a: String) = head(a) + "…" + tail(a)'
+expect_fail "a chunked first and last helper" "$address_short" "$work/tree"
+kotlin app/src/main/java/A.kt 'fun s(a: String) = a.replaceRange(6, a.length - 4, "…")'
+expect_fail "a replaceRange helper" "$address_short" "$work/tree"
+kotlin app/src/main/java/A.kt 'fun groups(a: String) = a.chunked(4).joinToString(" ")'
+expect_pass "chunked groups with no ellipsis" "$address_short" "$work/tree"
 kotlin "$reviewblocks" $'internal fun shortAddress(a: String) = "${a.take(10)}...${a.takeLast(6)}"\nval shortEvm = { a: String -> a.take(6) + "…" + a.takeLast(4) }'
 expect_fail "a lambda after an exempt function" "$address_short" "$work/tree"
 kotlin "$reviewblocks" $'internal fun shortAddress(a: String) = "${a.take(10)}...${a.takeLast(6)}"\nval o = fun(a: String) = a.take(6) + "…" + a.takeLast(4)'
@@ -318,6 +367,14 @@ mutate comment-run.yml 'sed:s/-\${{ startsWith(/-${{ true || startsWith(/'
 expect_fail "a true || prefix in the group" guard_with
 mutate comment-run.yml 'sed:s/-\${{ startsWith(/-${{ !startsWith(/'
 expect_fail "a negated /run- test in the group" guard_with
+mutate ci.yml 'del(.jobs["pr-ok"].steps[] | select(.name == "Gradle wrapper") | .with)'
+expect_fail "a wrapper-validation step with no allow-checksums" guard_with
+mutate nightly.yml 'del(.jobs.prune-build-cache.steps[].shell)'
+expect_fail "a build-cache prune that pipes without shell: bash" guard_with
+mutate ci.yml 'del(.jobs["pr-ok"].steps[] | select(.name == "DCO"))'
+expect_fail "a pr-ok gate with no DCO step" guard_with
+mutate ci.yml '(.jobs["pr-ok"].steps[] | select(.name == "DCO") | .run) = "true"'
+expect_fail "a DCO step whose run is true" guard_with
 # A secret read before the refusal, in any form the old text match and an env/with scan would miss.
 for read in 'echo ${{ secrets.LENSLY_KEYSTORE_PASS }}' "echo \${{ secrets['LENSLY_KEYSTORE_PASS'] }}" 'echo ${{ secrets.lensly_keystore_pass }}' \
     'echo # ${{ secrets.LENSLY_KEYSTORE_PASS }}' 'echo ${{ toJSON(secrets) }}'; do
@@ -1488,6 +1545,10 @@ key_fail "a Java method returning KeyAccess" app/src/main/java/app/lensly/app/M.
 key_fail "a KeyAccess return after a type parameter whose bound holds parentheses" app/src/main/java/app/lensly/app/G1.kt 'fun <T : () -> Unit> keys(): KeyAccess = unscoped()'
 key_fail "a KeyAccess return after a type parameter with nested angle brackets" app/src/main/java/app/lensly/app/G2.kt 'fun <T : Comparable<T>> keys(x: T = y): KeyAccess = unscoped()'
 key_fail "a KeyAccess return from an extension with a type parameter" app/src/main/java/app/lensly/app/G3.kt 'fun <T> String.keys(): KeyAccess = unscoped()'
+# A function-type receiver has parentheses of its own, so the return type is still read after the parameter list (#2070).
+key_fail "a KeyAccess return from an extension on a function-type receiver" app/src/main/java/app/lensly/app/G5.kt 'fun (() -> Unit).keys(): KeyAccess = unscoped()'
+key_fail "a KeyAccess return from an extension on a function-type receiver with a type parameter" app/src/main/java/app/lensly/app/G7.kt 'fun <T> (() -> T).keys(): KeyAccess = unscoped()'
+key_pass "an extension on a function-type receiver returning another type" app/src/main/java/app/lensly/app/G6.kt 'fun (() -> Unit).keys(): Store = store()'
 key_pass "a generic function returning another type" app/src/main/java/app/lensly/app/G4.kt 'fun <T : () -> Unit> keys(): Store<T> = store()'
 # alias: import aliases and typealiases of KeyAccess types everywhere, and of signing types under chains/.
 key_fail "an alias of KeyAccess used as a supertype" app/src/main/java/app/lensly/app/A2.kt $'import app.airvault.core.signer.KeyAccess as KA\nabstract class Evil : KA'
@@ -1737,6 +1798,36 @@ log_tree lumio/src/main/java/app/lumio/Probe.kt '// Log.w("P", "${walletId}")'
 expect_pass "a commented-out log line" "$logids" "$work/tree"
 log_tree lumio/src/debug/java/app/lumio/Probe.kt 'Log.w("P", "${walletId}")'
 expect_pass "a src/debug source set" "$logids" "$work/tree"
+# A sensitive template outside the logged message is not a hit (#2019); release and benchmark source sets are shipped code (#2017).
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'Log.d("P", "ok") // ${walletId}'
+expect_pass "a wallet id in a comment after a log call" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'val t = "${snapshot.key}"; Log.d("P", "hello")'
+expect_pass "a key in a string before a log call" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'Log.d("a", "x"); Log.d("b", "${walletId}")'
+expect_fail "a wallet id in a second log call on the line" "$logids" "$work/tree"
+log_tree lumio/src/release/java/app/lumio/Probe.kt 'class Probe { fun f(snapshot: Any) { Log.w("P", "scan of ${snapshot.key} is big") } }'
+expect_fail "an account key in a lumio release source set" "$logids" "$work/tree"
+log_tree app/src/benchmark/java/app/lensly/Probe.kt 'Log.d("P", "account $address")'
+expect_fail "an address in a benchmark source set" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'Log.println(Log.WARN, "P", "scan of ${snapshot.key}")'
+expect_fail "an account key in a println" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'if (BuildConfig.DEBUG) Log.println(Log.WARN, "P", "scan of ${snapshot.key}")'
+expect_pass "a println inside a BuildConfig.DEBUG statement" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'import android.util.Log as AndroidLog
+class Probe { fun f(walletId: String) { AndroidLog.w("P", "account ${walletId}") } }'
+expect_fail "a wallet id through an import alias of Log" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'val log = Log
+class Probe { fun f(address: String) { log.d("P", "to $address") } }'
+expect_fail "an address through a variable alias of Log" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'fun logit(m: String) { Log.w("P", m) }
+class Probe { fun f(snapshot: Any) { logit("scan of ${snapshot.key}") } }'
+expect_fail "an account key passed to a helper that writes to Log" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'fun logit(m: String) { Log.w("P", m) }
+class Probe { fun f(snapshot: Any) { logit("scan of ${snapshot.size}") } }'
+expect_pass "a non-sensitive literal passed to a helper that writes to Log" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'fun dbg(m: String) { if (BuildConfig.DEBUG) Log.d("P", m) }
+class Probe { fun f(walletId: String) { dbg("account ${walletId}") } }'
+expect_pass "a helper whose Log call is gated by BuildConfig.DEBUG" "$logids" "$work/tree"
 expect_pass "the repository sources" "$logids"
 
 # --- check-fs-claims.sh (#660, plan 3.7): each case changes one file of a fresh tree that holds the seven legacy FS documents,

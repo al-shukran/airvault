@@ -61,7 +61,10 @@ import app.airvault.chains.algorand.signer.AlgorandRequestParser
 import app.airvault.core.signer.canonicalBytes
 import app.airvault.core.signer.ParseOutcome
 import app.lensly.app.VaultGate
+import app.lensly.app.AddressBookEntry
+import app.lensly.app.AddressBookStore
 import app.lensly.app.WalletStore
+import app.lensly.app.notesOf
 import app.lensly.app.installAll
 import app.lensly.app.sign.AppPrepared
 import app.lensly.app.sign.AppReviewEntry
@@ -436,6 +439,38 @@ class VaultSignPortsTest {
 
             assertEquals(listOf(fingerprintOf(ports)), ready.request.header.signers.map { it.fingerprint })
             assertEquals(expectedFrames(ready.request, approval), runBlocking { ports.appSign(ready, approval) })
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * An input that spends from an Address Book address, and one that spends from the wallet's own receive address 5 that no output pays, name
+     * their addresses as the outputs' are named: the Address Book name and the account name are in the notes the review carries, and the
+     * addresses are counterparties, so they open the Address Book.
+     */
+    @Test
+    fun aBitcoinInputsAddressesAreNamedAsTheOutputsAre() {
+        val (session, id) = sessionWithWallet()
+        try {
+            WalletStore(session).addBitcoinAccounts(id, ScriptType.NATIVE_SEGWIT, BtcNetwork.TESTNET4, 1, BulkCap.DEFAULT.accounts)
+            val ours = BtcAccount.fromSeed(seed(), BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0)
+            val outside = BtcAccount.fromSeed(ByteArray(16) { 9 }, BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT, 0)
+            val bookAddress = outside.receiveAddress(0)
+            val ownAddress = ours.receiveAddress(5)
+            AddressBookStore(session).put(AddressBookEntry("entry-1", bookAddress, "Alice", null))
+            val spends = listOf(
+                BtcFixtures.Spend(BtcFixtures.funding(outside, 0, 0, 100_000L), outside, 0, 0),
+                BtcFixtures.Spend(BtcFixtures.funding(ours, 0, 5, 50_000L, salt = 2), ours, 0, 5),
+            )
+            val ports = VaultSignPorts(context, holderOf(session))
+            val psbt = BtcFixtures.psbt(spends, BtcFixtures.paying(ours, paid = 30_000L, change = 110_000L))
+            val ready = reviewed(ports, id, bitcoinRequest(psbt, ours.masterFingerprint.toInt()))
+
+            assertEquals("Alice", ready.addressNotes.notesOf(bookAddress)?.entry?.name)
+            assertNotNull(ready.addressNotes.notesOf(ownAddress)?.internal)
+            assertTrue(bookAddress in ready.counterparties, ready.counterparties.toString())
+            assertTrue(ownAddress in ready.counterparties, ready.counterparties.toString())
         } finally {
             session.close()
         }

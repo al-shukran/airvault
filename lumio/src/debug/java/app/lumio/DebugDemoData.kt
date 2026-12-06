@@ -2,6 +2,7 @@ package app.lumio
 
 import android.content.Intent
 import android.util.Log
+import java.util.UUID
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +51,7 @@ internal object DebugDemoData {
     private const val EXTRA_DATA = "debugDemoData"
     private const val EXTRA_SCREEN = "debugScreen"
     private const val EXTRA_PROFILE = "debugProfile"
+    private const val EXTRA_TOKEN = "debugDemoToken"
 
     @Volatile
     private var enabled = false
@@ -59,6 +61,9 @@ internal object DebugDemoData {
 
     @Volatile
     private var profile = DemoProfile.FULL
+
+    /** The token that the shell's launches of the demo carry. A new one for each shell launch of the demo entry. */
+    private var launchToken: String? = null
 
     /** The profile the launch asked for. It takes effect when [settle] runs, so the seed always reads the full demo values first. */
     private var requested = DemoProfile.FULL
@@ -71,6 +76,7 @@ internal object DebugDemoData {
 
     /** Reads the demo extras of [intent]. A launch with none leaves the mode as it was. */
     fun offer(intent: Intent) {
+        launchToken = UUID.randomUUID().toString()
         val id = intent.getStringExtra(EXTRA_SCREEN)
         if (!intent.getBooleanExtra(EXTRA_DATA, false) && id == null) return
         enabled = true
@@ -79,6 +85,20 @@ internal object DebugDemoData {
             ?: screen?.profile ?: DemoProfile.FULL
         profile = DemoProfile.FULL
     }
+
+    /**
+     * Ends the seeded demo unless [intent] carries the token of the shell's launch. Any other launch of the activity ends it, so no app's
+     * intent reuses the demo state (#1987).
+     */
+    fun claim(intent: Intent) {
+        val token = launchToken
+        if (token != null && intent.getStringExtra(EXTRA_TOKEN) == token) return
+        enabled = false
+        screen = null
+    }
+
+    /** Puts the token of the shell's launch on [intent], so that the activity keeps the seeded demo for it. */
+    fun tokenFor(intent: Intent): Intent = intent.putExtra(EXTRA_TOKEN, launchToken)
 
     /** Applies the requested profile. The seed calls it once the demo balances are read. */
     fun settle() {

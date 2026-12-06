@@ -12,6 +12,7 @@ import app.lensly.app.AddressBookEntry
 import app.lensly.core.btc.BtcAccount
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
+import app.lensly.ui.components.groupAddress
 import app.lensly.ui.theme.ClearAirTheme
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
@@ -33,6 +34,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
+import org.web3j.crypto.Keys
 
 /**
  * Every address on a transaction page is a tappable row that opens its address-book sheet, and an address that the wallet's Address Book names shows
@@ -141,7 +143,7 @@ class TransactionDetailAddressTest {
         }
 
         compose.onNodeWithText("Lena Park").assertIsDisplayed()
-        compose.onNodeWithText("0x5c5c 5c5c 5c5c 5c5c 5c5c 5c5c 5c5c 5c5c 5c5c 5c5c").assertIsDisplayed()
+        compose.onNodeWithText(groupAddress(Keys.toChecksumAddress(friend))).assertIsDisplayed()
     }
 
     private fun show(names: Map<String, String>, face: AccountFace = AccountFace.UNKNOWN) {

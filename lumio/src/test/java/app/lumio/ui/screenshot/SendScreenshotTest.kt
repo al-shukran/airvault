@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import app.airvault.chains.evm.CALLDATA_HASH_LABEL
@@ -33,6 +34,7 @@ import app.lumio.ui.send.SendOutcomePage
 import app.lumio.ui.send.SendRecipientPage
 import app.lumio.ui.send.SendReviewPage
 import app.lumio.ui.send.SendShowPage
+import app.lumio.ui.kit.ClearAirTestnetHatch
 import app.lumio.ui.send.SummaryRow
 import java.math.BigInteger
 import org.junit.Rule
@@ -60,11 +62,24 @@ class SendScreenshotTest {
     private val from = AccountAddresses.addressAt(HdWallet(PairFixtures.seed).accountXpub(), 0)
     private val to = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
     private val usdc = Token(1L, "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", "USDC", "USD Coin", 6)
-    private val frameTo = "0x10207a3e98bc41d5e62f0b87c3a15d946e2b122D"
+    /** The recipient of the approved review frame, whose groups are 1020 3040 5060 7080 9011 2131 4151 6171 8191 122D. */
+    private val frameTo = "0x102030405060708090112131415161718191122D"
     private val longName = "Savings for the house in the countryside and the boat"
     private val signPart = "ur:eth-sign-request/golden"
     private val accounts = listOf(SendChoice(title = "NothingLess", detail = "Your account", address = "0x" + "b2".repeat(20)))
     private val book = listOf(SendChoice(title = "Lena Park", detail = "Friends", address = "0x4b1e" + "c3".repeat(16)))
+
+    /** The approved frames of the result screens: 360 x 740 dp, the page drawn bare, with no tab bar or navigation. */
+    private val SEND_FRAME = DpSize(360.dp, 740.dp)
+
+    /** The testnet band over a page, as the navigation draws it on the testnet side. The goldens draw the page bare, so the result pages wear it here. */
+    @Composable
+    private fun OnTestnet(page: @Composable () -> Unit) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            ClearAirTestnetHatch(text = "TESTNET · TEST FUNDS HAVE NO VALUE")
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) { page() }
+        }
+    }
 
     /** 0.25 MON to a known recipient, from an account holding 12.5 MON, at a suggested fee cap of 161.9 gwei and a tip of 2 gwei. */
     private fun send(): PreparedSend = PreparedSend(
@@ -80,8 +95,17 @@ class SendScreenshotTest {
         balanceWei = BigInteger.valueOf(125).multiply(BigInteger.TEN.pow(17)),
     )
 
+    /** The approved frame's 360 x 740 dp, with the testnet band above the page as the app draws it on Monad Testnet. */
+    private fun ComposeContentTestRule.sendFrame(name: String, content: @Composable () -> Unit) =
+        lumioSnapshot(name = name, frame = DpSize(360.dp, 740.dp)) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                ClearAirTestnetHatch(text = "TESTNET · TEST FUNDS HAVE NO VALUE")
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) { content() }
+            }
+        }
+
     @Test
-    fun ethereumSendRecipient() = compose.sendFrame("ethereum_send_recipient") {
+    fun ethereumSendRecipient() = compose.gestureFrame("ethereum_send_recipient") {
         SendRecipientPage(
             value = "",
             onValueChange = {},
@@ -102,7 +126,7 @@ class SendScreenshotTest {
 
     /** The recipient is not an address: the field says why under it, and Continue stays disabled. */
     @Test
-    fun ethereumSendRecipientInvalidAddress() = compose.sendFrame("ethereum_send_recipient_invalid_address") {
+    fun ethereumSendRecipientInvalidAddress() = compose.gestureFrame("ethereum_send_recipient_invalid_address") {
         SendRecipientPage(
             value = "bc1q9h7w3kx0g2lz8f5yt6v4r0d8qsm3p2a7kxw5e",
             onValueChange = {},
@@ -143,11 +167,11 @@ class SendScreenshotTest {
     }
 
     @Test
-    fun ethereumSendAmount() = compose.sendFrame("ethereum_send_amount") { FrameAmountPage() }
+    fun ethereumSendAmount() = compose.gestureFrame("ethereum_send_amount") { FrameAmountPage() }
 
     /** The amount is more than the balance: the error takes the line under the amount, and Review is disabled. */
     @Test
-    fun ethereumSendAmountInsufficientFunds() = compose.sendFrame("ethereum_send_amount_insufficient_funds") {
+    fun ethereumSendAmountInsufficientFunds() = compose.gestureFrame("ethereum_send_amount_insufficient_funds") {
         SendAmountPage(
             symbol = "MON",
             toTitle = "FelixStone",
@@ -210,15 +234,22 @@ class SendScreenshotTest {
     }
 
     @Test
-    fun ethereumSendReview() = compose.lumioSnapshot("ethereum_send_review") {
+    fun ethereumSendReview() = compose.sendFrame("ethereum_send_review") {
         SendReviewPage(
-            heading = "Send 0.25 MON from PulsarNova to FelixStone?",
+            heading = AnnotatedString("Send 0.25 MON from PulsarNova to FelixStone?"),
             toTitle = "FelixStone",
-            toDetail = "Your account",
-            toAddress = to,
+            toIndex = "#0",
+            toDetail = "Your account · Air 1",
+            toAddress = frameTo,
             validLine = "Address is valid on Monad Testnet",
             firstTime = null,
-            rows = reviewRows(fromName = "PulsarNova"),
+            rows = listOf(
+                SummaryRow("Amount", "0.25 MON"),
+                SummaryRow("Max Fee", "0.0034 MON"),
+                SummaryRow("Total at Most", "0.2534 MON"),
+                SummaryRow("Network", "Monad Testnet · ID 10143"),
+                SummaryRow("From", "PulsarNova #5 · Air 1"),
+            ),
             warnings = emptyList(),
             notice = null,
             onShow = {},
@@ -234,7 +265,7 @@ class SendScreenshotTest {
     @Test
     fun ethereumSendReviewFirstTime() = compose.lumioSnapshot("ethereum_send_review_first_time") {
         SendReviewPage(
-            heading = "Send 0.25 MON from PulsarNova to ${groupAddress(to)}?",
+            heading = AnnotatedString("Send 0.25 MON from PulsarNova to ${groupAddress(to)}?"),
             toTitle = "Not in address book",
             toDetail = "",
             toAddress = to,
@@ -256,7 +287,7 @@ class SendScreenshotTest {
     @Test
     fun ethereumSendReviewLongNames() = compose.lumioSnapshot("ethereum_send_review_long_names") {
         SendReviewPage(
-            heading = "Send 0.25 MON from PulsarNova to $longName?",
+            heading = AnnotatedString("Send 0.25 MON from PulsarNova to $longName?"),
             toTitle = longName,
             toDetail = "Address book",
             toAddress = to,
@@ -279,7 +310,7 @@ class SendScreenshotTest {
     fun ethereumTokenSendReview() = compose.lumioSnapshot("ethereum_token_send_review") {
         val calldata = Numeric.hexStringToByteArray(Erc20.transfer(to, BigInteger.valueOf(12_500_000)))
         SendReviewPage(
-            heading = "Send 12.5 USDC from PulsarNova to FelixStone?",
+            heading = AnnotatedString("Send 12.5 USDC from PulsarNova to FelixStone?"),
             toTitle = "FelixStone",
             toDetail = "Your account",
             toAddress = to,
@@ -304,7 +335,7 @@ class SendScreenshotTest {
     }
 
     @Test
-    fun ethereumSendShow() = compose.lumioSnapshot("ethereum_send_show") {
+    fun ethereumSendShow() = compose.sendFrame("ethereum_send_show") {
         SendShowPage(
             parts = listOf(signPart),
             onNext = {},
@@ -341,11 +372,12 @@ class SendScreenshotTest {
     }
 
     @Test
-    fun ethereumSendLastChance() = compose.lumioSnapshot("ethereum_send_last_chance") {
+    fun ethereumSendLastChance() = compose.sendFrame("ethereum_send_last_chance") {
         SendLastChancePage(
             recipient = "FelixStone",
+            address = frameTo,
             amount = "0.25 MON",
-            remaining = 42,
+            remaining = 2,
             total = TransactionSettings.DEFAULT_LAST_CHANCE_SECONDS,
             sending = false,
             onSendNow = {},
@@ -358,10 +390,10 @@ class SendScreenshotTest {
     }
 
     @Test
-    fun ethereumSendOnItsWay() = compose.lumioSnapshot("ethereum_send_on_its_way") {
-        SendOnItsWayPage(
+    fun ethereumSendOnItsWay() = compose.lumioSnapshot("ethereum_send_on_its_way", frame = SEND_FRAME) {
+        OnTestnet { SendOnItsWayPage(
             headline = "Your MON Is on Its Way",
-            summary = "0.25 MON to FelixStone (0x1020 7a3e 98bc 41d5 e62f 0b87 c3a1 5d94 6e2b 122D)",
+            summary = "0.25 MON to FelixStone · 0x1020…122D",
             network = monad.name,
             timing = "Usually about 1 second on Monad Testnet",
             recipient = "FelixStone (0x1020 7a3e 98bc 41d5 e62f 0b87 c3a1 5d94 6e2b 122D)",
@@ -374,20 +406,22 @@ class SendScreenshotTest {
             backLabel = "",
             onBack = {},
             onLock = {},
-        )
+        ) }
     }
 
     /** The network refused the transaction and the same bytes can be sent again: Try Again is the one action. */
     @Test
-    fun ethereumSendFailed() = compose.lumioSnapshot("ethereum_send_failed") {
-        SendOutcomePage(
+    fun ethereumSendFailed() = compose.lumioSnapshot("ethereum_send_failed", frame = SEND_FRAME) {
+        OnTestnet { SendOutcomePage(
             heading = "Nothing Left Your Account",
-            body = "The transaction could not be sent. Check the balance, then try again.",
+            body = "Your 0.25 MON is still in PulsarNova. The network did not take this send.",
             notes = listOf(
                 "What Happened" to "The transaction could not be sent. Check the balance, then try again.",
-                "What You Can Do" to "Try again sends the same signed transaction. Nothing was sent.",
+                "What You Can Do" to "Try Again sends the same signed transaction. Lensly does not need to sign it again.",
             ),
             detail = "replacement transaction underpriced",
+            bodyMinHeight = 62.dp,
+            noteMinHeights = listOf(104.dp, 96.dp),
             primary = "Try Again",
             onPrimary = {},
             secondary = "Back to PulsarNova",
@@ -395,20 +429,20 @@ class SendScreenshotTest {
             backLabel = "",
             onBack = {},
             onLock = {},
-        )
+        ) }
     }
 
     @Test
-    fun ethereumSendLenslyDidntSign() = compose.lumioSnapshot("ethereum_send_lensly_didnt_sign") {
-        SendDeclinedPage(amount = "0.25 MON", fromName = "PulsarNova", backLabel = "", onBack = {}, onLock = {})
+    fun ethereumSendLenslyDidntSign() = compose.lumioSnapshot("ethereum_send_lensly_didnt_sign", frame = SEND_FRAME) {
+        OnTestnet { SendDeclinedPage(amount = "0.25 MON", fromName = "PulsarNova", backLabel = "", onBack = {}, onLock = {}) }
     }
 
     /** Lensly's reply answers another send, so the page says so and never broadcasts it. Scan Again is the one way on. */
     @Test
-    fun ethereumSendSignatureMismatch() = compose.lumioSnapshot("ethereum_send_signature_mismatch") {
-        SendOutcomePage(
+    fun ethereumSendSignatureMismatch() = compose.lumioSnapshot("ethereum_send_signature_mismatch", frame = SEND_FRAME) {
+        OnTestnet { SendOutcomePage(
             heading = "This Signature Is for a Different Send",
-            body = "Lensly's reply doesn't match this send. Nothing was sent, and your 0.25 MON is still in PulsarNova.",
+            body = "Nothing was sent, and your 0.25 MON is still in PulsarNova.",
             notes = listOf(
                 "What Happened" to "Lensly's reply doesn't match this send. Lumio never sends a signature that doesn't match.",
                 "What You Can Do" to "On Lensly, check that it shows 0.25 MON to FelixStone, then scan its reply again.",
@@ -421,7 +455,7 @@ class SendScreenshotTest {
             backLabel = "",
             onBack = {},
             onLock = {},
-        )
+        ) }
     }
 
     private val frameAccounts = listOf(
@@ -434,7 +468,7 @@ class SendScreenshotTest {
     )
 
     /** A golden of a send page in the approved frame's 360 x 740 dp, with the testnet band over the page as the nav host draws it on a testnet. */
-    private fun ComposeContentTestRule.sendFrame(name: String, settleMs: Long = 0L, content: @Composable () -> Unit) =
+    private fun ComposeContentTestRule.gestureFrame(name: String, settleMs: Long = 0L, content: @Composable () -> Unit) =
         lumioSnapshot(name = name, settleMs = settleMs, frame = DpSize(360.dp, 740.dp)) {
             Column(modifier = Modifier.fillMaxSize()) {
                 ClearAirTestnetHatch(text = "TESTNET · TEST FUNDS HAVE NO VALUE")
@@ -498,3 +532,4 @@ class SendScreenshotTest {
         SummaryRow("From", fromName),
     )
 }
+

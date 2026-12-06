@@ -23,8 +23,10 @@ import app.lensly.app.BITCOIN_FAMILY
 import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
 import app.lensly.app.isolated
+import app.lensly.app.placeMark
 import app.lensly.app.plainLabel
 import app.lensly.app.plainName
+import app.lensly.core.btc.BtcCoin
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.components.groupAddress
@@ -41,6 +43,7 @@ import app.lumio.btc.BtcSendPlan
 import app.lumio.btc.BtcSpendable
 import app.lumio.btc.FALLBACK_FEE_RATE_SAT_PER_VB
 import app.lumio.btc.btcText
+import app.lumio.btc.coinAddress
 import app.lumio.btc.indexerOf
 import app.lumio.btc.networkId
 import app.lumio.data.net.NetworkId
@@ -68,6 +71,8 @@ import app.lumio.ui.send.RecipientScanScreen
 import app.lumio.ui.send.SendAmountPage
 import app.lumio.ui.send.SendChangeRecipientDialog
 import app.lumio.ui.send.SendChoice
+import app.lumio.ui.send.SendCoin
+import app.lumio.ui.send.SendCoinControlPage
 import app.lumio.ui.send.SendDeclinedPage
 import app.lumio.ui.send.SendFeeRateSheet
 import app.lumio.ui.send.SendRecipientPage
@@ -96,6 +101,9 @@ private sealed interface BtcSendStep {
     data object ScanRecipient : BtcSendStep
 
     data object Amount : BtcSendStep
+
+    /** The coins the send spends, ticked by the owner. Back and Review return to [Amount]. */
+    data object Coins : BtcSendStep
 
     class Review(val plan: BtcSendPlan) : BtcSendStep
 
@@ -192,6 +200,10 @@ internal fun BtcSendRoute(
     var spendable by remember { mutableStateOf<BtcSpendable?>(null) }
     // The send as the amount is typed: its fee is the network's for these coins, so the Amount page can show it.
     var preview by remember { mutableStateOf<BtcSendPlan?>(null) }
+    // The coins the owner ticked on the coin control page, by [coinKey]. Null while the send spends what the automatic choice picks.
+    var coinTicks by remember { mutableStateOf<Set<String>?>(null) }
+    // Why the owner's ticked coins cannot pay the send, in words. Null when they can, or while the choice is automatic.
+    var coinRefusal by remember { mutableStateOf<String?>(null) }
 
     val network = selected.account.network
     val fromName = PairLabels.scriptType(selected.account.scriptType)
@@ -221,24 +233,34 @@ internal fun BtcSendRoute(
         feeRate = BtcSend.fieldAfterSuggestion(feeRate, feeEdited, suggestion.satPerVb)
     }
 
-    // The coins are read when the Amount page opens, and the send is planned again whenever the owner changes what it moves.
-    LaunchedEffect(step is BtcSendStep.Amount) {
-        if (step !is BtcSendStep.Amount) return@LaunchedEffect
+    // The coins the send spends when the owner has ticked them, in the pool's order; null while the choice is automatic.
+    fun chosenCoins(pool: BtcSpendable): List<BtcCoin>? = coinTicks?.let { ticks -> pool.coins.filter { coinKey(it) in ticks } }
+
+    // The coins are read when the Amount page opens, and the send is planned again whenever the owner changes what it moves or which coins it spends.
+    val onSendPage = step is BtcSendStep.Amount || step is BtcSendStep.Coins
+    LaunchedEffect(onSendPage) {
+        if (!onSendPage) return@LaunchedEffect
         if (spendable == null) {
             runCatching { withContext(Dispatchers.IO) { readSpendable() } }
                 .onSuccess { spendable = it }
                 .onFailure { notice = ownerWords(it, NETWORK_FAILED) }
         }
     }
-    LaunchedEffect(step is BtcSendStep.Amount, recipient, amount, feeRate, spendable) {
+    LaunchedEffect(onSendPage, recipient, amount, feeRate, spendable, coinTicks) {
         val pool = spendable
         preview = null
-        if (step !is BtcSendStep.Amount || pool == null) return@LaunchedEffect
-        preview = withContext(Dispatchers.Default) {
-            runCatching {
-                BtcSend.plan(selected.account, pool, BtcSendInput.recipient(recipient, network), BtcSendInput.amountSats(amount), BtcSendInput.feeRate(feeRate))
-            }.getOrNull()
+        coinRefusal = null
+        if (!onSendPage || pool == null) return@LaunchedEffect
+        val chosen = chosenCoins(pool)
+        val (outcome, typedOk) = withContext(Dispatchers.Default) {
+            val typed = runCatching {
+                Triple(BtcSendInput.recipient(recipient, network), BtcSendInput.amountSats(amount), BtcSendInput.feeRate(feeRate))
+            }
+            typed.mapCatching { (to, sats, rate) -> BtcSend.plan(selected.account, pool, to, sats, rate, chosen) } to typed.isSuccess
         }
+        preview = outcome.getOrNull()
+        // A coin choice that cannot pay is refused in words here; a wrong amount or fee is shown by its own field.
+        coinRefusal = if (chosen != null && typedOk) outcome.exceptionOrNull()?.message else null
     }
 
     fun review() {
@@ -252,7 +274,7 @@ internal fun BtcSendRoute(
                     val rate = BtcSendInput.feeRate(feeRate.ifBlank { BtcSend.formatFeeRate(suggestedRate ?: FALLBACK_FEE_RATE_SAT_PER_VB) })
                     // The coins are read again here, not reused from the Amount page, so a coin spent since then is not planned.
                     val pool = readSpendable()
-                    pool to BtcSend.plan(selected.account, pool, to, sats, rate)
+                    pool to BtcSend.plan(selected.account, pool, to, sats, rate, chosenCoins(pool))
                 }
             }
             busy = false
@@ -370,6 +392,7 @@ internal fun BtcSendRoute(
             BtcSendStep.Recipient -> navController.popBackStack()
             BtcSendStep.ScanRecipient -> step = BtcSendStep.Recipient
             BtcSendStep.Amount -> step = BtcSendStep.Recipient
+            BtcSendStep.Coins -> step = BtcSendStep.Amount
             is BtcSendStep.Review -> {
                 notice = null
                 step = BtcSendStep.Amount
@@ -436,6 +459,8 @@ internal fun BtcSendRoute(
             val notes = remember(recipient, own, addressBook) { addressNotesOf(recipient, BITCOIN_FAMILY, own, addressBook) }
             val toName = nameOrAddress(notes, recipient)
             val sent = preview
+            // The row names the coins the send spends: the owner's ticks, or else the automatic pick.
+            val spent = coinTicks ?: sent?.coins?.map(::coinKey)?.toSet()
             SendAmountPage(
                 symbol = "BTC",
                 toTitle = toName,
@@ -447,7 +472,7 @@ internal fun BtcSendRoute(
                 onAsset = null,
                 amount = amount,
                 onAmount = { amount = it },
-                amountError = BtcSendInput.amountError(amount, total) ?: notice,
+                amountError = BtcSendInput.amountError(amount, total) ?: coinRefusal ?: notice,
                 leaves = if (sent != null && total != null && total - sent.amountSats - sent.feeSats >= 0) {
                     "Leaves ${btcText(total - sent.amountSats - sent.feeSats)} after the fee"
                 } else {
@@ -455,8 +480,10 @@ internal fun BtcSendRoute(
                 },
                 onUseMax = if (total != null) ::useMax else null,
                 networkName = btcNetworkName(network),
-                feeText = sent?.let { btcText(it.feeSats) } ?: "Reading the network",
+                feeText = sent?.let { btcText(it.feeSats) } ?: if (coinRefusal != null) "Not covered" else "Reading the network",
                 onFee = if (sent != null) { { feeSheet = true } } else null,
+                spends = spent?.let { spendsRowText(it.size) },
+                onSpends = { step = BtcSendStep.Coins },
                 note = null,
                 canReview = sent != null && !busy,
                 onReview = ::review,
@@ -492,6 +519,29 @@ internal fun BtcSendRoute(
                 )
             }
         }
+        BtcSendStep.Coins -> spendable?.let { pool ->
+            val sent = preview
+            val ticked = coinTicks ?: sent?.coins?.map(::coinKey)?.toSet().orEmpty()
+            SendCoinControlPage(
+                amount = runCatching { btcText(BtcSendInput.amountSats(amount)) }.getOrDefault(amount),
+                coins = pool.coins.map { coin ->
+                    SendCoin(value = btcText(coin.valueSats), address = coinAddress(selected.account, coin), ticked = coinKey(coin) in ticked)
+                },
+                onToggle = { index ->
+                    val key = coinKey(pool.coins[index])
+                    coinTicks = if (key in ticked) ticked - key else ticked + key
+                },
+                change = sent?.let { if (it.changeSats > 0) btcText(it.changeSats) else "None" } ?: "Not covered",
+                fee = sent?.let { btcText(it.feeSats) } ?: "Not covered",
+                refusal = coinRefusal,
+                canReview = sent != null,
+                onReview = { step = BtcSendStep.Amount },
+                backLabel = "Amount",
+                offline = offline,
+                onBack = { step = BtcSendStep.Amount },
+                onLock = onLock,
+            )
+        }
         is BtcSendStep.Review -> {
             val notes = remember(current.plan.recipient, own, addressBook) {
                 addressNotesOf(current.plan.recipient, BITCOIN_FAMILY, own, addressBook)
@@ -499,8 +549,9 @@ internal fun BtcSendRoute(
             val toName = nameOrAddress(notes, current.plan.recipient)
             val warnings = lookalikeWarnings(notes) + BtcAdvanced.warnings(suggestedRate ?: current.plan.feeRateSatPerVb, current.plan.feeRateSatPerVb)
             SendReviewPage(
-                heading = "Send ${btcText(current.plan.amountSats)} from ${isolated(fromName)} to ${nameWithEnds(notes, current.plan.recipient)}?",
+                heading = headingWithRecipient("Send ${btcText(current.plan.amountSats)} from ${isolated(fromName)} to ", nameWithEnds(notes, current.plan.recipient)),
                 toTitle = toName,
+                toIndex = notes?.internal?.placeMark(),
                 toDetail = notes?.let(::notesDetail).orEmpty(),
                 toAddress = current.plan.recipient,
                 validLine = "Address is valid on ${btcNetworkName(network)}",
@@ -557,6 +608,7 @@ internal fun BtcSendRoute(
                 headline = "Your BTC Is on Its Way",
                 amount = btcText(current.plan.amountSats),
                 recipient = toName,
+                address = current.plan.recipient,
                 network = btcNetworkName(network),
                 timing = TIMING,
                 fromName = fromName,
@@ -619,6 +671,12 @@ internal fun btcRows(plan: BtcSendPlan, fromName: String, fromPath: String): Lis
 }
 
 /** The reason [text] is not a Bitcoin address on [network], or null when it is one. */
+/** The row that names the coins of a send, such as "Spends – 5 Inputs" or "Spends – 1 Input". */
+internal fun spendsRowText(count: Int): String = "Spends – $count ${if (count == 1) "Input" else "Inputs"}"
+
+/** The key of [coin] in a coin choice: its previous transaction and output index. */
+private fun coinKey(coin: BtcCoin): String = "${coin.previous.txid}:${coin.vout}"
+
 internal fun btcRecipientError(text: String, network: BtcNetwork): String? = runCatching { BtcSendInput.recipient(text, network) }
     .exceptionOrNull()
     ?.let { it.message ?: "Enter a valid recipient address." }

@@ -30,7 +30,7 @@ class OwnAccountsTest {
     fun anEthereumAccountIsNamedByThePairingNameAndLabel() {
         val accounts = ownAccountsOf(listOf(wallet("Vault", PairedAccount(0, savings, "Savings", "Cold", null))))
 
-        assertEquals(InternalAccount(displayName = "Savings", autoName = "Vault 0", label = "Cold"), accounts[addressKeyOf(savings)])
+        assertEquals(InternalAccount(displayName = "Savings", autoName = "Vault 0", label = "Cold", walletName = "Vault", index = 0), accounts[addressKeyOf(savings)])
     }
 
     @Test
@@ -52,7 +52,7 @@ class OwnAccountsTest {
     fun anAccountWithNoNameKeepsItsAutoName() {
         val accounts = ownAccountsOf(listOf(wallet("Vault", PairedAccount(1, trading, null, null, null))))
 
-        assertEquals(InternalAccount(displayName = null, autoName = "Vault 1", label = null), accounts[addressKeyOf(trading)])
+        assertEquals(InternalAccount(displayName = null, autoName = "Vault 1", label = null, walletName = "Vault", index = 1), accounts[addressKeyOf(trading)])
     }
 
     @Test
@@ -117,16 +117,16 @@ class OwnAccountsTest {
     fun aSolanaAccountIsNamedByItsAddress() {
         val accounts = ownAccountsOf(listOf(wallet("Vault", solana = listOf(solanaKey, solanaOtherKey), solanaNames = listOf("Daily", null))))
 
-        assertEquals(InternalAccount(displayName = "Daily", autoName = "Vault 0", label = null), accounts[addressKeyOf(SolanaAccount.addressOf(solanaKey))])
-        assertEquals(InternalAccount(displayName = null, autoName = "Vault 1", label = null), accounts[addressKeyOf(SolanaAccount.addressOf(solanaOtherKey))])
+        assertEquals(InternalAccount(displayName = "Daily", autoName = "Vault 0", label = null, walletName = "Vault", index = 0), accounts[addressKeyOf(SolanaAccount.addressOf(solanaKey))])
+        assertEquals(InternalAccount(displayName = null, autoName = "Vault 1", label = null, walletName = "Vault", index = 1), accounts[addressKeyOf(SolanaAccount.addressOf(solanaOtherKey))])
     }
 
     @Test
     fun anAlgorandAccountIsNamedByItsAddress() {
         val accounts = ownAccountsOf(listOf(wallet("Vault", algorand = listOf(algorandKey, algorandOtherKey), algorandNames = listOf("Rewards", null))))
 
-        assertEquals(InternalAccount(displayName = "Rewards", autoName = "Vault 0", label = null), accounts[addressKeyOf(AlgorandAccount.addressOf(algorandKey))])
-        assertEquals(InternalAccount(displayName = null, autoName = "Vault 1", label = null), accounts[addressKeyOf(AlgorandAccount.addressOf(algorandOtherKey))])
+        assertEquals(InternalAccount(displayName = "Rewards", autoName = "Vault 0", label = null, walletName = "Vault", index = 0), accounts[addressKeyOf(AlgorandAccount.addressOf(algorandKey))])
+        assertEquals(InternalAccount(displayName = null, autoName = "Vault 1", label = null, walletName = "Vault", index = 1), accounts[addressKeyOf(AlgorandAccount.addressOf(algorandOtherKey))])
     }
 
     @Test
@@ -134,20 +134,20 @@ class OwnAccountsTest {
         val accounts = ownAccountsOf(listOf(wallet("Vault", bitcoinAccounts = listOf(bitcoin, bitcoinTestnet), bitcoinNames = listOf("Cold storage", null))))
         val address = bitcoin.receiveAddress(0)
 
-        assertEquals(InternalAccount(displayName = "Cold storage", autoName = "Vault 0", label = null), accounts[addressKeyOf(address)])
+        assertEquals(InternalAccount(displayName = "Cold storage", autoName = "Vault 0", label = null, walletName = "Vault", index = 0), accounts[addressKeyOf(address)])
         assertEquals("Cold storage", accounts[addressKeyOf(address.uppercase())]?.displayName)
-        assertEquals(InternalAccount(displayName = null, autoName = "Vault 0", label = null), accounts[addressKeyOf(bitcoinTestnet.receiveAddress(0))])
+        assertEquals(InternalAccount(displayName = null, autoName = "Vault 0", label = null, walletName = "Vault", index = 0), accounts[addressKeyOf(bitcoinTestnet.receiveAddress(0))])
     }
 
     @Test
     fun aBitcoinAccountIsNamedByEveryReceiveAndChangeAddressWithinTheGapLimit() {
         val accounts = ownAccountsOf(listOf(wallet("Vault", bitcoinAccounts = listOf(bitcoin, bitcoinTestnet), bitcoinNames = listOf("Cold storage", null))))
-        val named = InternalAccount(displayName = "Cold storage", autoName = "Vault 0", label = null)
+        val named = InternalAccount(displayName = "Cold storage", autoName = "Vault 0", label = null, walletName = "Vault", index = 0)
 
         assertEquals(named, accounts[addressKeyOf(bitcoin.receiveAddress(BtcAccount.GAP_LIMIT - 1))])
         assertEquals(named, accounts[addressKeyOf(bitcoin.changeAddress(0))])
         assertEquals(named, accounts[addressKeyOf(bitcoin.changeAddress(BtcAccount.GAP_LIMIT - 1))])
-        assertEquals(InternalAccount(displayName = null, autoName = "Vault 0", label = null), accounts[addressKeyOf(bitcoinTestnet.changeAddress(2))])
+        assertEquals(InternalAccount(displayName = null, autoName = "Vault 0", label = null, walletName = "Vault", index = 0), accounts[addressKeyOf(bitcoinTestnet.changeAddress(2))])
         assertNull(accounts[addressKeyOf(bitcoin.receiveAddress(BtcAccount.GAP_LIMIT))])
         assertNull(accounts[addressKeyOf(bitcoin.changeAddress(BtcAccount.GAP_LIMIT))])
     }

@@ -59,6 +59,10 @@ class UrScanner {
     val progress: Double
         get() = if (result() != null) 1.0 else decoder.estimatedPercentComplete
 
+    /** True once the decoder has failed the UR, for example because the checksum of the joined message does not match. No part is taken after that. */
+    val failed: Boolean
+        get() = decoder.result?.type == ResultType.FAILURE
+
     /** The complete UR, or null until every fragment has arrived or if decoding failed. */
     fun result(): UR? {
         val result = decoder.result ?: return null

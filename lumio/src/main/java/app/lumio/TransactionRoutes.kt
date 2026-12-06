@@ -58,7 +58,7 @@ internal fun TransactionDetailRoute(navController: NavHostController, gate: Vaul
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }
     if (session == null) return
-    val vault = app.lumioVault()
+    val vault = gate.sessionAttachment() as? LumioVault
     val board = vault?.portfolio
     val display = rememberDisplay(app)
     val load by produceState<DetailLoad?>(

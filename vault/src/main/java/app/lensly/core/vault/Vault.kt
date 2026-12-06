@@ -270,7 +270,8 @@ class Vault constructor(
      * Opens the real vault from its Vault Key, for Lumio's biometric unlock, which keeps that key sealed under a biometric key (see
      * [BiometricUnlock]), and the [side] it was made on (see [VaultSession.side]). The key must name a slot of this vault's key file, or nothing opens and the result is null. A key file that names the key in both of its slots is damaged, and it is erased. No password is
      * checked, so no try is counted. An open leaves the count of wrong passwords and any tamper lock as they are: only a right App
-     * Password clears them. The session takes its own copy of [vaultKey], and the caller zeroes its own.
+     * Password clears them, and so does a Duress Password unlock, which promotes the decoy and records that success (see [unlock]).
+     * The session takes its own copy of [vaultKey], and the caller zeroes its own.
      */
     suspend fun unlockWithVaultKey(vaultKey: ByteArray, side: Int): VaultSession? =
         withContext(Dispatchers.IO) {

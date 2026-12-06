@@ -51,7 +51,7 @@ Run commands assume the wrapper at the repo root.
 - **Tools:** Roborazzi (`roborazzi-compose`) on Robolectric.
 - **Why Roborazzi, not Paparazzi:** Roborazzi captures from the same Robolectric `createComposeRule()` tests as 1.4, so one test source checks behavior and pixels. Paparazzi renders through layoutlib, not Robolectric, and cannot reuse those tests or their shadows.
 - **Files:** goldens in `app/src/test/screenshots/`; move to Git LFS if they exceed about 2 MB.
-- **Run:** `./gradlew :app:verifyRoborazziDebug` (and `:lumio:verifyRoborazziDebug`) locally, which compares against the committed PNGs with a 0.0005 pixel-change threshold (`ScreenshotHarness.kt`). CI does not verify pixels: the nightly `screenshots` job re-records them on each push to master and opens the `goldens-refresh` pull request for any change.
+- **Run:** `./gradlew :app:verifyRoborazziDebug` (and `:lumio:verifyRoborazziDebug`) locally, which compares against the committed PNGs with a 0.0005 pixel-change threshold (`ScreenshotHarness.kt`). The PR gate does not compare goldens: its unit step passes `-PskipScreenshotTests`, and comparing them there would add minutes to `pr-ok` (#2390). The nightly `screenshots` job re-records them on each push to master and opens the `goldens-refresh` pull request for any change. That pull request is the comparison: a pixel change does not fail the nightly run. `/run-screenshot-testing` runs the `verifyRoborazziDebug` check on demand.
 - **Record:** on Linux CI only. The nightly `screenshots` job records them on the same runner image; review its `goldens-refresh` pull request, which is the diff to commit. To record now, run the `record-goldens` workflow (`gh workflow run record-goldens`), download the `goldens-linux` artifact, review the PNG diff, and commit it. A macOS render differs from the Linux runner on anti-aliased edges, so a local macOS run is advisory, not the gate.
 
 ### 1.6 End-to-end
@@ -115,7 +115,7 @@ New test classes and new pure JVM modules need no CI change: the unit step runs 
 ### 2.3 Speed levers
 
 - `org.gradle.configuration-cache=true` and the build cache are on. CI never saves the configuration cache (it records the runner's JDK path).
-- The dependency cache is keyed on the build files; master saves one pruned build cache (`bc-master`) that pull requests restore (`scripts/ci/README.md`).
+- The dependency cache is keyed on the build files; each master push saves one pruned build cache (`bc-master-<run id>`) that pull requests restore (`scripts/ci/README.md`).
 - Gradle runs the modules' tasks in parallel inside the one job (`org.gradle.parallel=true`), so splitting the gate into more jobs would only add queueing.
 
 ### 2.4 Master and the ci-red alarm
