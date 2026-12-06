@@ -389,6 +389,11 @@ internal fun SolanaSendRoute(
                 scanReading = ReplyReading(result.received, result.expected)
             }
             is SignatureStep.Complete -> applySignature(current, result.ur)
+            SignatureStep.Refused -> {
+                scan = SignatureScan()
+                scanReading = null
+                scanNotice = SIGNATURE_FAILED
+            }
             SignatureStep.Ignored -> Unit
         }
     }

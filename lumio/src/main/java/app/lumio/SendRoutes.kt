@@ -360,6 +360,11 @@ internal fun SendRoute(
                 scanReading = ReplyReading(result.received, result.expected)
             }
             is SignatureStep.Complete -> applySignature(scanning, result.ur)
+            SignatureStep.Refused -> {
+                scan = SignatureScan()
+                scanReading = null
+                scanNotice = SIGNATURE_FAILED
+            }
             SignatureStep.Ignored -> Unit
         }
     }

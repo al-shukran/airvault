@@ -11,6 +11,9 @@ sealed interface SignatureStep {
     /** The code is whole. What it says is checked when the signature is applied to the send. */
     class Complete(val ur: UR) : SignatureStep
 
+    /** A part's checksum failed, so the code cannot be read. The scan takes no more text: the caller starts a new scan. */
+    data object Refused : SignatureStep
+
     /** The text is not a frame of a UR, so it changes nothing. */
     data object Ignored : SignatureStep
 }
@@ -25,6 +28,10 @@ class SignatureScan {
 
     fun onText(text: String): SignatureStep {
         if (finished || !scanner.receive(text)) return SignatureStep.Ignored
+        if (scanner.failed) {
+            finished = true
+            return SignatureStep.Refused
+        }
         val ur = scanner.result() ?: return SignatureStep.Reading(scanner.progress.toFloat(), scanner.receivedParts, scanner.expectedParts)
         finished = true
         return SignatureStep.Complete(ur)
