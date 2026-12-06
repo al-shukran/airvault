@@ -79,6 +79,8 @@ fun ClearAirSwitchRow(
     tag: String? = null,
     divider: Boolean = false,
     compact: Boolean = false,
+    switchDrop: Dp = 0.dp,
+    descriptionLift: Dp = 0.dp,
 ) {
     ClearAirRow(
         title = title,
@@ -87,10 +89,11 @@ fun ClearAirSwitchRow(
             .toggleableRow(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange),
         description = description,
         leading = leading,
-        trailing = { ClearAirSwitch(checked = checked) },
+        trailing = { Box(modifier = Modifier.offset(y = switchDrop)) { ClearAirSwitch(checked = checked) } },
         tag = tag,
         divider = divider,
         compact = compact,
+        descriptionLift = descriptionLift,
     )
 }
 

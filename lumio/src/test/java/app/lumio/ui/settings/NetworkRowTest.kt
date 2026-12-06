@@ -22,7 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** A network row is 62 dp high, as the mockup draws it, and its switch keeps a 48 dp touch target inside that height. Native graphics give the text its real height. */
+/** A network row is 61 dp high; with its 1 dp divider the pitch is 62 dp, as the frame draws it. Its switch keeps a 48 dp touch target inside that height. Native graphics give the text its real height. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = LUMIO_DARK_QUALIFIERS)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -32,7 +32,7 @@ class NetworkRowTest {
     val compose = createComposeRule()
 
     @Test
-    fun theRowIs62DpHighAndItsSwitchIs48Dp() {
+    fun theRowIs61DpHighAndItsSwitchIs48Dp() {
         compose.setContent {
             LumenTheme {
                 ClearAirTheme {
@@ -50,7 +50,7 @@ class NetworkRowTest {
             }
         }
 
-        compose.onNodeWithTag("row").assertHeightIsEqualTo(62.dp)
+        compose.onNodeWithTag("row").assertHeightIsEqualTo(61.dp)
         compose.onNode(hasContentDescription("Ethereum network")).assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
     }
 }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -79,7 +80,7 @@ internal fun FinishSetupCard(setup: FinishSetup, onOpen: (FinishItem) -> Unit, m
                 )
                 Text(
                     text = "${setup.done.size} of ${FinishItem.entries.size}",
-                    modifier = Modifier.alignByBaseline(),
+                    modifier = Modifier.alignByBaseline().offset(x = 2.dp, y = 1.dp),
                     style = ClearAirType.rowValue.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = (-0.02).em, fontWeight = FontWeight.Normal),
                     color = palette.ink2,
                 )
@@ -95,7 +96,7 @@ internal fun FinishSetupCard(setup: FinishSetup, onOpen: (FinishItem) -> Unit, m
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(text = next.title, style = ClearAirType.body.copy(fontSize = 14.sp, lineHeight = 21.sp, lineHeightStyle = ClearAirLineBox), color = palette.ink)
+                Text(text = next.title, modifier = Modifier.offset(y = 2.dp), style = ClearAirType.body.copy(fontSize = 14.sp, lineHeight = 21.sp, lineHeightStyle = ClearAirLineBox), color = palette.ink)
                 ClearAirIcon(glyph = ClearAirGlyph.CHEVRON, color = palette.ink2, size = 16.dp)
             }
         }

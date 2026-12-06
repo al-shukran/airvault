@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -100,7 +101,7 @@ fun EvmSettingsSection(
     }
     SearchField(query = query, onQuery = { query = it })
     ChainGroup("Mainnet", 18.dp, shown.filterNot { it.testnet }, mainnets, settings, logos, busy, onEnabled, onNetwork)
-    ChainGroup("Testnet", 18.dp, shown.filter { it.testnet }, testnets, settings, logos, busy, onEnabled, onNetwork)
+    ChainGroup("Testnet", 21.dp, shown.filter { it.testnet }, testnets, settings, logos, busy, onEnabled, onNetwork)
     AddNetworkAction(enabled = !busy, onClick = onAddNetwork)
     SettingsGroup(title = "Addresses per Wallet") {
         AddressCountRow(count = settings.addressCount, busy = busy, onCount = onAddressCount)
@@ -162,6 +163,7 @@ private fun ChainGroup(
     SettingsValueLine(title = title, value = "${all.count { it.chainId in settings.enabled }} on", top = top, valueMono = false)
     rows.forEachIndexed { index, chain ->
         if (index > 0) SettingsDivider(start = ROW_DIVIDER_INDENT)
+        if (index == 0) Spacer(Modifier.height(2.dp))
         ChainRow(
             chain = chain,
             settings = settings,
@@ -187,7 +189,7 @@ private fun AddNetworkAction(enabled: Boolean, onClick: () -> Unit) {
     ) {
         ClearAirIcon(glyph = ClearAirGlyph.PLUS, color = palette.ink, size = 18.dp)
         Spacer(Modifier.width(6.dp))
-        Text(text = "Add Custom Network", style = ClearAirType.rowTitle, color = palette.ink, maxLines = 1)
+        Text(text = "Add Custom Network", modifier = Modifier.offset(y = (-2).dp), style = ClearAirType.rowTitle, color = palette.ink, maxLines = 1)
     }
 }
 
@@ -205,8 +207,8 @@ private fun AddressCountRow(count: Int, busy: Boolean, onCount: (Int) -> Unit) {
     )
 }
 
-/** The height of a network row in the mockup. The switch's 48 dp touch target fits inside it. */
-private val NETWORK_ROW_HEIGHT = 62.dp
+/** The height of a network row in the mockup, not counting the 1 dp divider above it, so the rows sit 62 dp apart. The switch's 48 dp touch target fits inside it. */
+private val NETWORK_ROW_HEIGHT = 61.dp
 
 /**
  * One network: its logo, its name with DEFAULT when it is where Send starts, and under it its ID and whether its RPC address is the owner's. The row opens the
@@ -233,8 +235,8 @@ internal fun ChainRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = NETWORK_ROW_HEIGHT)
-            .padding(horizontal = ClearAirSpacing.gutter, vertical = (NETWORK_ROW_HEIGHT - ClearAirSpacing.touchTarget) / 2),
+            .height(NETWORK_ROW_HEIGHT)
+            .padding(horizontal = ClearAirSpacing.gutter),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -255,15 +257,15 @@ internal fun ChainRow(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = chain.name,
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier.weight(1f, fill = false).offset(y = (-1.5).dp),
                         style = ClearAirType.rowTitle,
                         color = palette.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (default) ClearAirTag(text = "DEFAULT", modifier = Modifier.padding(start = 6.dp))
+                    if (default) ClearAirTag(text = "DEFAULT", modifier = Modifier.padding(start = 6.dp, top = 2.dp, bottom = 2.dp))
                 }
-                Text(text = "ID ${chain.chainId} · $line", style = ClearAirType.caption, color = palette.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(text = "ID ${chain.chainId} · $line", modifier = Modifier.offset(y = 2.dp), style = ClearAirType.caption, color = palette.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Spacer(Modifier.width(ClearAirSpacing.sm))
