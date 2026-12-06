@@ -47,11 +47,11 @@ class BtcStore(private val cache: Cache, private val usedIndexes: BtcUsedIndexes
     }
 
     /**
-     * Drops the stored scans and the highest used indexes of accounts that are no longer paired, so a deleted wallet leaves no balance or address
-     * behind. [keys] are the paired accounts. The last-known entries that are not scans, such as the prices, are not this store's to drop, so they stay.
+     * Drops the stored scans of accounts that are no longer paired, so a deleted wallet leaves no balance behind. [keys] are the paired accounts. The
+     * last-known entries that are not scans, such as the prices, are not this store's to drop, so they stay. The highest used indexes stay too: an
+     * unreadable pairing keeps its window, and [PairedWallets.delete] drops the indexes of a deleted one.
      */
     suspend fun retain(keys: Set<String>) {
-        usedIndexes.retain(keys)
         cache.retainStored(CachePolicy.LastKnown) { bytes ->
             try {
                 SnapshotCodec.decode(bytes).keys.all { it in keys }

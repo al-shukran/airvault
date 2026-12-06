@@ -262,7 +262,7 @@ class BtcSendPlanTest {
 
     @Test
     fun theSpendsRowCountsItsInputsInWords() {
-        assertEquals("Spends – 1 Input", spendsRowText(1))
-        assertEquals("Spends – 5 Inputs", spendsRowText(5))
+        assertEquals("1 Input", spendsRowText(1))
+        assertEquals("5 Inputs", spendsRowText(5))
     }
 }

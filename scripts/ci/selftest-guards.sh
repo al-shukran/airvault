@@ -141,6 +141,11 @@ kani_stub 0.68.0
 expect_pass "a cargo-kani of the pinned version" env PATH="$kanibin:$PATH" "$root/scripts/ci/kani-version.sh" 0.68.0
 expect_fail "no cargo-kani on PATH" env PATH="$work/no-kani" /bin/bash "$root/scripts/ci/kani-version.sh" 0.68.0
 
+# --- UPSTREAM.sha256 names the upstream c/ path of each vendored directory (#2095): a reviewer who follows it must not get a 404.
+for dir in common enc include/brotli; do
+    grep -q "c/$dir/" "$root/app/src/main/cpp/brotli/UPSTREAM.sha256" || fail "UPSTREAM.sha256 does not name the upstream path c/$dir/"
+done
+
 # --- check-java-sources.sh: each case is a copy of the vendored Brotli decoder plus one change (#2329).
 java=$root/scripts/ci/check-java-sources.sh
 java_tree() {

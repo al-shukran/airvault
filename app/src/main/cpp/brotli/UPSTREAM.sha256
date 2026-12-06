@@ -3,7 +3,9 @@
 # Upstream: https://github.com/google/brotli
 # Tag: v1.2.1
 # Commit: db24a98aed38a16de78cc05ca15cdd8dc2a0d92d
-# Every file below was compared byte for byte with the upstream file at the same path (LICENSE with the upstream root LICENSE).
+# Every file below was compared byte for byte with the upstream file at the same path, in upstream's c/ directory: common/ is c/common/,
+# enc/ is c/enc/, include/brotli/ is c/include/brotli/ (LICENSE with the upstream root LICENSE). Example URL:
+# https://github.com/google/brotli/blob/v1.2.1/c/common/constants.c
 # Check (run by scripts/ci/run-step.sh static): cd app/src/main/cpp/brotli && shasum -a 256 -c UPSTREAM.sha256
 3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94  LICENSE
 630f40ca2ac787025175eaf39b9569a60aff6ddec7e5085197e4cb0d43641b0d  common/constants.c

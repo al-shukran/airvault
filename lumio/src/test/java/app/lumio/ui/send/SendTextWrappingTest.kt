@@ -22,6 +22,8 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import app.airvault.chains.evm.signer.DataType
+import app.airvault.chains.evm.signer.UnsignedTx
 import app.lensly.core.wallet.AccountAddresses
 import app.lensly.core.wallet.HdWallet
 import app.lensly.ui.components.groupAddress
@@ -42,8 +44,9 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * The send screens at a font scale of 1.3 (#1972). At 360 dp the fee sheet's title breaks only between words and its last line is inside the
- * compose root. At 360 dp and 412 dp each group of the recipient address stays on one line and the next line starts under the first. Other
- * widths and font scales are not measured here.
+ * compose root. At 360 dp and 412 dp each group of the recipient address stays on one line and the next line starts under the first. The
+ * recipient is the one the signed payload names, read back from it; a Bitcoin address is measured at 360 dp as well. Other widths and font
+ * scales are not measured here.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -118,18 +121,29 @@ class SendTextWrappingTest {
 
     @Test
     @Config(qualifiers = "w360dp-h740dp-xhdpi")
-    fun theRecipientGroupsEachStayOnOneLineAt360() = assertRecipientGroupsStayWhole()
+    fun theRecipientGroupsEachStayOnOneLineAt360() = assertRecipientGroupsStayWhole(signedRecipient(), perLine = listOf(4, 4, 2))
 
     @Test
     @Config(qualifiers = "w412dp-h740dp-xhdpi")
-    fun theRecipientGroupsEachStayOnOneLineAt412() = assertRecipientGroupsStayWhole()
+    fun theRecipientGroupsEachStayOnOneLineAt412() = assertRecipientGroupsStayWhole(signedRecipient(), perLine = listOf(5, 5))
 
-    private fun assertRecipientGroupsStayWhole() {
-        setAtFontScale { Review(rows = listOf(SummaryRow("Amount", "0.01 MON"))) }
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun theBitcoinRecipientGroupsEachStayOnOneLineAt360() = assertRecipientGroupsStayWhole(BITCOIN, perLine = listOf(5, 5, 1))
+
+    /** The recipient that the signed payload names, read back from the payload the wallet signs. */
+    private fun signedRecipient(): String {
+        val read = UnsignedTx.decode(send.payload, DataType.TYPED_TRANSACTION) as UnsignedTx.Result.Ok
+        return read.tx.to ?: error("the signed payload names no recipient")
+    }
+
+    /** [address] is shown in full; [perLine] is the number of groups on each line of it, top to bottom. */
+    private fun assertRecipientGroupsStayWhole(address: String, perLine: List<Int>) {
+        setAtFontScale { Review(rows = listOf(SummaryRow("Amount", "0.01 MON")), toAddress = address) }
 
         // The address as groupAddress writes it: the 0x in a cell of its own, then the groups of four, in this order.
-        val groups = to.removePrefix("0x").chunked(4)
-        val expected = groupAddress(to).split(' ').flatMap { if (it.startsWith("0x")) listOf("0x", it.removePrefix("0x")) else listOf(it) }
+        val groups = address.removePrefix("0x").chunked(4)
+        val expected = groupAddress(address).split(' ').flatMap { if (it.startsWith("0x")) listOf("0x", it.removePrefix("0x")) else listOf(it) }
         val nodes = textNodes(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode()).filter { it.first in expected }
         // A later line starts with a transparent 0x of the same width (AddressGrid), so only the first line's 0x is shown text.
         val shown = nodes
@@ -141,6 +155,9 @@ class SendTextWrappingTest {
             assertEquals(1, layout.lineCount, "the group \"$group\" is split over ${layout.lineCount} lines")
             assertFitsItsBox(node, layout, "the group \"$group\"")
         }
+        val groupsPerLine = nodes.filter { it.first != "0x" }
+            .groupBy { it.second.positionInRoot.y }.toSortedMap().values.map { it.size }
+        assertEquals(perLine, groupsPerLine, "the groups of the address are not on the lines they should be")
         val first = nodes.first { it.first == groups.first() }.second
         val secondLine = shown.map { it.second }
             .filter { it.positionInRoot.y > first.positionInRoot.y + 1f }
@@ -175,12 +192,12 @@ class SendTextWrappingTest {
     }
 
     @Composable
-    private fun Review(rows: List<SummaryRow>) {
+    private fun Review(rows: List<SummaryRow>, toAddress: String) {
         SendReviewPage(
             heading = AnnotatedString("Send 0.01 MON from PulsarNova to FelixStone?"),
             toTitle = "FelixStone",
             toDetail = "Your account",
-            toAddress = to,
+            toAddress = toAddress,
             validLine = "Address is valid on Monad Testnet",
             firstTime = null,
             rows = rows,
@@ -214,6 +231,9 @@ class SendTextWrappingTest {
     private companion object {
         /** A navigation bar's height in pixels, as the window reports it to the test. */
         const val BAR_PX = 96
+
+        /** A testnet Bitcoin address, which has no 0x prefix. */
+        const val BITCOIN = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"
     }
 
     /** Every line of the text is whole words: the lines, joined by one space, are the text. */

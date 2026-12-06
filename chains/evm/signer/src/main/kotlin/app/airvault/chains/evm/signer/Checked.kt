@@ -26,11 +26,21 @@ class CheckedCall private constructor(val call: ContractCall, val calldata: Byte
  */
 class CheckedBatch private constructor(val batch: Multicall, val shape: MulticallShape, val calldata: ByteArray) {
     companion object {
-        /** The checked batch for [calldata], or null when [batch] does not encode to exactly [calldata] in any shape. */
-        fun of(batch: Multicall, calldata: ByteArray): CheckedBatch? =
-            encodesAs(calldata, batch)?.let { CheckedBatch(batch, it, calldata.copyOf()) }
+        /**
+         * The checked batch for [calldata], or null when [batch] does not encode to exactly [calldata] in any shape. The batch holds a deep
+         * copy of [batch], so no later change to the caller's lists or arrays changes it.
+         */
+        fun of(batch: Multicall, calldata: ByteArray): CheckedBatch? {
+            val copy = batch.deepCopy()
+            return encodesAs(calldata, copy)?.let { CheckedBatch(copy, it, calldata.copyOf()) }
+        }
     }
 }
+
+/** A copy that shares no mutable state with this batch: its calls, the calldata of each call, and every nested batch. */
+private fun Multicall.deepCopy(): Multicall = Multicall(deadline, calls.map { it.deepCopy() })
+
+private fun InnerCall.deepCopy(): InnerCall = copy(calldata = calldata.copyOf(), nested = nested?.deepCopy())
 
 /**
  * A checked batch with the value it receives. When its calls name their own values (aggregate3Value), those values sum exactly to [value]:
