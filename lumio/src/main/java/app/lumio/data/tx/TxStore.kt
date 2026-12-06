@@ -87,14 +87,20 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
     suspend fun counterparties(account: String): Set<String> =
         dao.rowsOf(accountKeyOf(account)).asSequence().filter { !it.spam }.mapNotNull { open(it)?.counterparty }.toSet()
 
-    /** The transactions that [query] matches, in its order, from [offset] on, at most [limit] of them. */
+    /**
+     * The transactions that [query] matches, in its order. The store is read once for the call, so a screen that shows a page and counts the matches
+     * takes both from one list: [search] once, not [page] and [count] each reading the store.
+     */
+    suspend fun search(query: TxQuery): List<LumioTx> = matching(query).map { it.tx }
+
+    /** The transactions that [query] matches, from [offset] on, at most [limit] of them. */
     suspend fun page(query: TxQuery, offset: Int, limit: Int): List<LumioTx> {
         require(offset >= 0 && limit >= 1) { "A page starts at 0 or later and holds at least one row." }
-        return matching(query).drop(offset).take(limit).map { it.tx }
+        return search(query).drop(offset).take(limit)
     }
 
     /** The number of transactions that [query] matches. */
-    suspend fun count(query: TxQuery): Int = matching(query).size
+    suspend fun count(query: TxQuery): Int = search(query).size
 
     /** The rows that [query] matches, opened, filtered and sorted. A row that does not open is left out. */
     private suspend fun matching(query: TxQuery): List<Hit> {
