@@ -88,6 +88,12 @@ internal class PortfolioBoard(private val app: LumioApp, private val vault: Lumi
     fun transactionOf(account: String, txId: String): TransactionPage? = transactions.get(account, txId)
 
     /**
+     * Drops the transaction page that was read last. A page holds the names of the wallet it was read with, so a pairing that is saved after
+     * the read (a re-pair) calls this, and the next page reads the names of the saved pairing (#2009).
+     */
+    fun forgetTransaction() = transactions.clear()
+
+    /**
      * Reads the holdings of the wallet [walletId] on [mode]'s side, or of every wallet when it is null. A change of scope clears the holdings of the scope
      * before it first.
      */
