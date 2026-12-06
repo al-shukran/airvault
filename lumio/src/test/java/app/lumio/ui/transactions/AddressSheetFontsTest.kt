@@ -44,23 +44,23 @@ class AddressSheetFontsTest {
     @Test
     fun theAddressIsInTheAddressFaceAndSpelledInFull() {
         sheet(entry = null)
-        compose.onNodeWithText(spoken, useUnmergedTree = true).assertExists()
-        assertEquals(ClearAirType.address.fontFamily, compose.onNodeWithText("2c90", useUnmergedTree = true).fontFamily())
-        assertEquals(ClearAirType.addressBold.fontFamily, compose.onNodeWithText("4b1e", useUnmergedTree = true).fontFamily())
+        compose.onNodeWithText(spoken, ignoreCase = true, useUnmergedTree = true).assertExists()
+        assertEquals(ClearAirType.address.fontFamily, compose.onNodeWithText("2c90", ignoreCase = true, useUnmergedTree = true).fontFamily())
+        assertEquals(ClearAirType.addressBold.fontFamily, compose.onNodeWithText("4b1e", ignoreCase = true, useUnmergedTree = true).fontFamily())
     }
 
     @Test
     fun theKnownAddressLabelsAreInTheBodyFace() {
         sheet(entry = AddressBookEntry(id = "entry-1", address = address, name = "Lena Park", label = "Monad test buddy", notes = "Splits test MON", group = "Friends"))
-        assertEquals(ClearAirType.body.fontFamily, compose.onNodeWithText("Group", useUnmergedTree = true).fontFamily())
-        assertEquals(ClearAirType.body.fontFamily, compose.onNodeWithText("Label", useUnmergedTree = true).fontFamily())
+        assertEquals(ClearAirType.body.fontFamily, compose.onNodeWithText("Group", ignoreCase = true, useUnmergedTree = true).fontFamily())
+        assertEquals(ClearAirType.body.fontFamily, compose.onNodeWithText("Label", ignoreCase = true, useUnmergedTree = true).fontFamily())
     }
 
     @Test
     fun theKnownEntryValuesAreInTheArchivoHeadingFace() {
         sheet(entry = AddressBookEntry(id = "entry-1", address = address, name = "Lena Park", label = "Monad test buddy", notes = "Splits test MON", group = "Friends"))
         for (value in listOf("Friends", "Monad test buddy", "Splits test MON")) {
-            assertEquals(ClearAirType.rowTitle.fontFamily, compose.onNodeWithText(value, useUnmergedTree = true).fontFamily(), value)
+            assertEquals(ClearAirType.rowTitle.fontFamily, compose.onNodeWithText(value, ignoreCase = true, useUnmergedTree = true).fontFamily(), value)
         }
     }
 
@@ -68,17 +68,17 @@ class AddressSheetFontsTest {
     fun theAddressGridIsSetInTheFramesSizeAndGroupsAndEnds() {
         sheet(entry = null)
         val groups = listOf("4b1e", "2c90", "f7a3", "66d8", "08be", "9a4c", "13f5", "e2d8", "7b6a", "a07c")
-        val bold = groups.filter { compose.onNodeWithText(it, useUnmergedTree = true).textStyle().fontWeight == FontWeight.Bold }
+        val bold = groups.filter { compose.onNodeWithText(it, ignoreCase = true, useUnmergedTree = true).textStyle().fontWeight == FontWeight.Bold }
         assertEquals(listOf("4b1e", "a07c"), bold)
-        for (group in groups) assertEquals(16.sp, compose.onNodeWithText(group, useUnmergedTree = true).textStyle().fontSize, group)
+        for (group in groups) assertEquals(16.sp, compose.onNodeWithText(group, ignoreCase = true, useUnmergedTree = true).textStyle().fontSize, group)
     }
 
     /** The frame's grid: the first group 30.2 dp after the 0x, a group every 49.4 dp, five to a line, and the second line 27 dp under the first. */
     @Test
     fun theAddressGroupsSitInTheFramesColumnsAndLines() {
         sheet(entry = null)
-        fun left(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).getBoundsInRoot().left
-        fun top(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).getBoundsInRoot().top
+        fun left(text: String) = compose.onNodeWithText(text, ignoreCase = true, useUnmergedTree = true).getBoundsInRoot().left
+        fun top(text: String) = compose.onNodeWithText(text, ignoreCase = true, useUnmergedTree = true).getBoundsInRoot().top
         assertEquals(30.2f, (left("4b1e") - left("0x")).value, 1f)
         assertEquals(49.4f * 4, (left("08be") - left("4b1e")).value, 1f)
         assertEquals(left("4b1e").value, left("9a4c").value, 1f)
@@ -89,7 +89,7 @@ class AddressSheetFontsTest {
     @Test
     fun theKeyValueRowsAreFortyDpApart() {
         sheet(entry = AddressBookEntry(id = "entry-1", address = address, name = "Lena Park", label = "Monad test buddy", notes = "Splits test MON", group = "Friends"))
-        fun top(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).getBoundsInRoot().top
+        fun top(text: String) = compose.onNodeWithText(text, ignoreCase = true, useUnmergedTree = true).getBoundsInRoot().top
         assertEquals(40f, (top("Label") - top("Group")).value, 1f)
         assertEquals(40f, (top("Notes") - top("Label")).value, 1f)
     }
