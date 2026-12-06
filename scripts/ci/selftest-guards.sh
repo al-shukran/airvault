@@ -327,6 +327,10 @@ mutate comment-run.yml 'sed:s/-\${{ startsWith(/-${{ !startsWith(/'
 expect_fail "a negated /run- test in the group" guard_with
 mutate nightly.yml 'del(.jobs.prune-build-cache.steps[].shell)'
 expect_fail "a build-cache prune that pipes without shell: bash" guard_with
+mutate ci.yml 'del(.jobs["pr-ok"].steps[] | select(.name == "DCO"))'
+expect_fail "a pr-ok gate with no DCO step" guard_with
+mutate ci.yml '(.jobs["pr-ok"].steps[] | select(.name == "DCO") | .run) = "true"'
+expect_fail "a DCO step whose run is true" guard_with
 # A secret read before the refusal, in any form the old text match and an env/with scan would miss.
 for read in 'echo ${{ secrets.LENSLY_KEYSTORE_PASS }}' "echo \${{ secrets['LENSLY_KEYSTORE_PASS'] }}" 'echo ${{ secrets.lensly_keystore_pass }}' \
     'echo # ${{ secrets.LENSLY_KEYSTORE_PASS }}' 'echo ${{ toJSON(secrets) }}'; do

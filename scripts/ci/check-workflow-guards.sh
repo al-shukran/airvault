@@ -346,6 +346,8 @@ def check_ci(doc):
         errors.append("ci.yml pr-ok has no kani-scope step that runs scripts/ci/islands-needed.sh, so nothing decides whether Kani runs")
     if not any(s.get("id") == "scope" and "scripts/ci/scope.py" in str(s.get("run", "")) for s in steps):
         errors.append("ci.yml pr-ok has no scope step that runs scripts/ci/scope.py, so nothing decides what a pull request checks")
+    if not any(s.get("name") == "DCO" and 'python3 -I "$RUNNER_TEMP/dco_check.py"' in str(s.get("run", "")) for s in steps):
+        errors.append("ci.yml pr-ok has no DCO step that runs the base copy of scripts/dco_check.py, so a pull request could drop the Signed-off-by check (#2092)")
     for s in steps:
         for output, no in re.findall(r"steps\.scope\.outputs\.(\w+)\s*==\s*'([^']*)'", str(s.get("if", ""))):
             if (output, no) != ("gradle", "selected"):
