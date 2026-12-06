@@ -31,8 +31,9 @@ class AddressCells(val gap: Dp, val pitch: Dp, val centred: Boolean = false)
  * An address in groups of four, as [groupAddress] writes it: the `0x` stays with the first group, and every second group is dimmed, so the address
  * reads aloud in pairs. Text wraps only at the spaces, so a group is never split. [groupsPerLine] breaks the address after that many groups, for a frame
  * that sets a line of groups, such as the Receive code's five. [style] sets the size and line height. [cells] sets each group in a cell of its own, in
- * place of the pairs, [groupsPerLine] to a line (five when not given). An EVM address is shown in its EIP-55 case, as [canonicalAddress] gives it. A screen
- * reader reads the whole address as one text, in its groups, either way.
+ * place of the pairs, [groupsPerLine] to a line (five when not given). [lastGroupInk] draws the last group in ink, as the Receive frame sets it, where the
+ * pairs would dim it. An EVM address is shown in its EIP-55 case, as [canonicalAddress] gives it. A screen reader reads the whole address as one text, in
+ * its groups, either way.
  */
 @Composable
 fun ClearAirAddressGrid(
@@ -41,13 +42,15 @@ fun ClearAirAddressGrid(
     groupsPerLine: Int? = null,
     style: TextStyle = ClearAirType.address.copy(fontSize = 14.5.sp, lineHeight = 22.sp),
     cells: AddressCells? = null,
+    lastGroupInk: Boolean = false,
 ) {
     val palette = LocalClearAirPalette.current
     val groups = groupAddress(canonicalAddress(address)).split(' ')
     val grouped = buildAnnotatedString {
         groups.forEachIndexed { index, group ->
             if (index > 0) append(if (groupsPerLine != null && index % groupsPerLine == 0) '\n' else ' ')
-            withStyle(SpanStyle(color = if (index % 2 == 1) palette.ink2 else palette.ink)) { append(group) }
+            val dimmed = index % 2 == 1 && !(lastGroupInk && index == groups.lastIndex)
+            withStyle(SpanStyle(color = if (dimmed) palette.ink2 else palette.ink)) { append(group) }
         }
     }
     if (cells == null) {
