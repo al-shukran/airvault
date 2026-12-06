@@ -150,7 +150,9 @@ class PairReadBackPropertyTest {
     /** A host encoder that never finishes fails within its timeout, and the caller does not wait for it (#2211). */
     @Test
     fun aHungHostEncoderFailsWithinItsTimeout() {
-        val hung = tmp.newFile("hung-encoder")
+        // The script sits under the module's build directory: the temp folder is mounted noexec on the remote test boxes.
+        val hung = File.createTempFile("hung-encoder", ".sh", File("build").apply { mkdirs() })
+        hung.deleteOnExit()
         hung.writeText("#!/bin/sh\nexec sleep 600\n")
         hung.setExecutable(true)
         val encoder = HostBrotli(hung.path, timeoutMs = 1_000L)
