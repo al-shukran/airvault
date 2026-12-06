@@ -1,5 +1,6 @@
 package app.lumio.ui.transactions
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getBoundsInRoot
@@ -18,6 +19,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
@@ -83,6 +85,26 @@ class AddressSheetFontsTest {
         assertEquals(49.4f * 4, (left("08be") - left("4b1e")).value, 1f)
         assertEquals(left("4b1e").value, left("9a4c").value, 1f)
         assertEquals(27f, (top("9a4c") - top("4b1e")).value, 1f)
+    }
+
+    /**
+     * The dark frame of an unknown address (p2-13) sets its question mark in the muted ink and its capsule label at 15.5 sp. It is the only approved
+     * look of this sheet, so the light theme keeps its tokens (the next test).
+     */
+    @Test
+    @Config(qualifiers = "night")
+    fun theDarkUnknownSheetSetsItsQuestionMarkAndCapsuleLabelAsTheFrameDoes() {
+        sheet(entry = null)
+        assertEquals(Color(0xFFABA3AE), compose.onNodeWithText("?", useUnmergedTree = true).textStyle().color)
+        assertEquals(15.5.sp, compose.onNodeWithText("Copy Address", useUnmergedTree = true).textStyle().fontSize)
+    }
+
+    @Test
+    @Config(qualifiers = "notnight")
+    fun theLightUnknownSheetKeepsItsTokens() {
+        sheet(entry = null)
+        assertEquals(Color(0xFF2B2530), compose.onNodeWithText("?", useUnmergedTree = true).textStyle().color)
+        assertEquals(15.sp, compose.onNodeWithText("Copy Address", useUnmergedTree = true).textStyle().fontSize)
     }
 
     /** The frame's key and value rows are 40 dp apart. */

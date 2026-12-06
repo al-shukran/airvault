@@ -1,5 +1,6 @@
 package app.lumio.ui.transactions
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -97,6 +98,9 @@ fun AddressInfoSheet(
 ) {
     val palette = LocalClearAirPalette.current
     val copy = rememberCopyAction(value = address, label = "Address")
+    // The dark frame of an unknown address (p2-13) is the only approved look of this sheet: its question mark is in the muted ink and its capsule label
+    // is 15.5 sp. No light frame exists, so the light theme keeps its tokens (coordinator ruling 2026-12-07).
+    val frameDark = entry == null && isSystemInDarkTheme()
     ClearAirSheet(visible = true, onClose = onClose) {
         // The footer sits at the bottom of a sheet that is at least the frame's height, and at least FOOTER_GAP under the note.
         Column(
@@ -114,6 +118,7 @@ fun AddressInfoSheet(
                         size = MONOGRAM_BIG,
                         textStyle = MONOGRAM_TEXT,
                         ring = 1.dp,
+                        textColor = if (frameDark) palette.ink2 else null,
                     )
                     Spacer(Modifier.width(ClearAirSpacing.sm))
                     Column(modifier = Modifier.weight(1f)) {
@@ -144,7 +149,12 @@ fun AddressInfoSheet(
                 modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = FOOTER_GAP, bottom = FOOTER_BOTTOM),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                ClearAirPrimaryButton(text = if (copy.copied) "Address Copied" else "Copy Address", onClick = copy.copy, icon = ClearAirGlyph.COPY)
+                ClearAirPrimaryButton(
+                    text = if (copy.copied) "Address Copied" else "Copy Address",
+                    onClick = copy.copy,
+                    icon = ClearAirGlyph.COPY,
+                    labelStyle = if (frameDark) ClearAirType.button else ClearAirType.rowTitle,
+                )
                 ClearAirTextAction(
                     text = if (entry != null) "Edit on Lensly" else "Add on Lensly",
                     onClick = if (entry != null) onEdit else onAdd,

@@ -452,7 +452,7 @@ private fun Sectioned(label: String) {
 
 /** The initials in a circle: a sunk disc for a known party, and a dashed ring for one that is not in the address book. */
 @Composable
-internal fun Monogram(text: String, known: Boolean = true, size: Dp = ADDRESS_DISC, textStyle: TextStyle = ClearAirType.label, ring: Dp = 1.6.dp) {
+internal fun Monogram(text: String, known: Boolean = true, size: Dp = ADDRESS_DISC, textStyle: TextStyle = ClearAirType.label, ring: Dp = 1.6.dp, textColor: Color? = null) {
     val palette = LocalClearAirPalette.current
     Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
         if (known) {
@@ -467,7 +467,7 @@ internal fun Monogram(text: String, known: Boolean = true, size: Dp = ADDRESS_DI
                 )
             }
         }
-        Text(text = text, style = textStyle, color = palette.ink)
+        Text(text = text, style = textStyle, color = textColor ?: palette.ink)
     }
 }
 
