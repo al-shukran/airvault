@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -173,7 +172,7 @@ private const val SWITCHER_CHEVRON_TAG = "clearair-top-bar-switcher-chevron"
 private fun switcherChevron(color: Color): InlineTextContent {
     val placeholder = with(LocalDensity.current) { Placeholder((TITLE_GAP + SWITCHER_CHEVRON).toSp(), SWITCHER_CHEVRON.toSp(), PlaceholderVerticalAlign.Center) }
     return InlineTextContent(placeholder) {
-        Box(modifier = Modifier.fillMaxSize().testTag(SWITCHER_CHEVRON_TAG), contentAlignment = Alignment.CenterEnd) {
+        Box(modifier = Modifier.padding(start = TITLE_GAP).testTag(SWITCHER_CHEVRON_TAG)) {
             ClearAirIcon(glyph = ClearAirGlyph.DOWN, size = SWITCHER_CHEVRON, color = color)
         }
     }
