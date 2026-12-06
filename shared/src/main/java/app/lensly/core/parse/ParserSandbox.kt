@@ -100,7 +100,7 @@ internal class ScanSession(val id: Long) {
             if (taken) accepted++
         }
         if (!taken) return ScanReply.NotPart
-        val ur = scanner.result() ?: return ScanReply.Incomplete(scanner.progress)
+        val ur = scanner.result() ?: return if (scanner.failed) ScanReply.Refused(CANNOT_BE_READ) else ScanReply.Incomplete(scanner.progress)
         return InProcessParser.replyOf(ur)
     }
 }
