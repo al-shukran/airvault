@@ -21,7 +21,8 @@ data class TxNote(val txId: String, val text: String, val updatedAt: Long)
  * The transaction history of the open vault, in Room: one row per transaction per account, the terms that search reads, and the comments.
  *
  * The row's payload is the whole [LumioTx], sealed. Its name, and every account, asset and word the index names, is a keyed hash, so the database holds
- * no transaction id, address, memo, comment, network, time, amount or status in the clear. [put] never replaces a settled
+ * no transaction id, address, memo, comment text, network, transaction time, amount or status in the clear. Two values stay plain: a row's
+ * [settled] flag, which says the transaction is final, and a comment's update time. [put] never replaces a settled
  * row, that is, one that is final on its network, so a later read cannot change it. A pending row is replaced by its newer form. [dropPending] removes the
  * pending rows that the network no longer lists, and no settled row.
  *
