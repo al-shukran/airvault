@@ -104,6 +104,15 @@ class SolanaReviewSnapshotTest {
         assertContentEquals(request.signData, SolanaSigned(review.signedFields()).bytes)
     }
 
+    /** The v0 transaction with one lookup table: its lookup is a signed field, and SolanaSigned rebuilds its exact bytes from the review. */
+    @Test
+    fun aV0LookupTransactionIsSignedAsItsReviewedFields() {
+        val request = cases().single { it.first == "v0-lookup-raw" }.second
+        val review = assertIs<SolanaRequestCheck.Result.Ok>(SolanaRequestCheck.check(request, listOf(Base58.decode(SolanaVectors.PAYER)))).review
+        assertEquals(1, review.signedFields().filterIsInstance<SolanaSignedField.Lookup>().size)
+        assertContentEquals(request.signData, SolanaSigned(review.signedFields()).bytes)
+    }
+
     /** The text of one case: its refusal, or its review with the coverage sets sorted. */
     private fun render(name: String, request: SolSignRequest): String =
         when (val outcome = SolanaRequestCheck.check(request, listOf(Base58.decode(SolanaVectors.PAYER)))) {

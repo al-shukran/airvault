@@ -25,7 +25,8 @@ import org.junit.Test
 /**
  * FS-656 property 2 for Solana: each value a review row shows is read back from the text of that row, and the transaction is rebuilt from
  * those values and the exclusions the review names. The rebuilt bytes must equal the signed bytes. The fixtures are those of
- * [SolanaSignedBytesFromReviewTest], which covers property 1, and the encoder is [SolanaTestEncoder].
+ * [SolanaSignedBytesFromReviewTest], which covers property 1. The rebuild is [SolanaTestEncoder], which frames the message with the
+ * production [SolanaMessageEncoder.encode], so the framing is not checked here.
  *
  * Read back from the rows: the recent blockhash, the base fee (as a signature count), each amount, count, seed, authority and data, and the
  * fee payer, signer and other signers, which must name accounts of the message. An account row of an instruction must name an account of
