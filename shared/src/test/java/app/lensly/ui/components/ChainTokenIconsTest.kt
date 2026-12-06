@@ -147,9 +147,11 @@ class ChainTokenIconsTest {
     }
 
     @Test
-    fun theAlgorandLogoIsTheOfficialMarkAndNeedsNoDisc() {
-        assertEquals(LogoTone.NEUTRAL, logoTone(R.drawable.ic_algorand))
+    fun theAlgorandLogoIsTheOfficialMarkAndSitsOnADarkDiscOnlyOnALightPage() {
         assertTrue(File("src/main/res/drawable/ic_algorand.xml").readText().contains("raw-svgs/networks/branded/algorand.svg"))
+        assertEquals(LogoTone.PALE, logoTone(R.drawable.ic_algorand))
+        assertEquals(LenslyLogoDarkBackdrop, backdropColor(LogoTone.PALE, onDarkPage = false))
+        assertNull(backdropColor(LogoTone.PALE, onDarkPage = true))
     }
 
     @Test
