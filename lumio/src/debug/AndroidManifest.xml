@@ -11,8 +11,9 @@
             android:name=".MainActivity"
             android:launchMode="singleTop" />
         <!--
-            The demo seed's entry (DebugDemoActivity). Only the shell starts it: adb's shell holds android.permission.DUMP and no app can hold it.
-            It finishes at once after it starts Lumio, so it never shows a window.
+            The demo seed's entry (DebugDemoActivity). Only the shell starts it: DUMP keeps out most apps, and DebugDemoActivity checks the caller's uid,
+            because an app signed with the platform key can hold DUMP on an emulator (#1986).
+            It refuses any launch that is not from the shell's uid, and it finishes at once after it starts Lumio, so it never shows a window.
         -->
         <activity
             android:name=".DebugDemoActivity"

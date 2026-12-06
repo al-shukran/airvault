@@ -41,7 +41,18 @@ class DebugDemoSeedShellOnlyTest {
     fun theDemoEntryIsStartableOnlyByTheShell() {
         val entry = context.packageManager.getActivityInfo(ComponentName(context, ENTRY), 0)
         assertTrue(entry.exported, "the entry must be exported, so that the shell can start it")
-        assertEquals("android.permission.DUMP", entry.permission, "DUMP is held by the shell and by no app")
+        assertEquals("android.permission.DUMP", entry.permission, "DUMP keeps other apps from starting the entry")
+    }
+
+    @Test
+    fun aSeedLaunchNotFromTheShellIsRefusedBeforeItSeeds() {
+        // Robolectric gives this launch no shell uid, which is what a launch by another app looks like to the entry.
+        val intent = Intent(context, DebugDemoActivity::class.java).putExtra("debugDemoSeed", DemoFixtures.MNEMONIC)
+        val entry = Robolectric.buildActivity(DebugDemoActivity::class.java, intent).create().get()
+
+        val seedStarted = waitUntil(SEED_WAIT_MS) { ShadowLog.getLogsForTag(SEED_TAG).isNotEmpty() }
+        assertFalse(seedStarted, "an app's launch of the entry reached the demo seed")
+        assertTrue(entry.isFinishing, "the entry must finish without seeding when the shell did not start it")
     }
 
     private fun waitUntil(timeoutMs: Long, condition: () -> Boolean): Boolean {
