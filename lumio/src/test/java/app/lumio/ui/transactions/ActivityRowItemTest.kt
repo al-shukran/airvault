@@ -1,6 +1,15 @@
 package app.lumio.ui.transactions
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
@@ -31,6 +40,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /** An activity row: a pending one leads its line with "Confirming", and a settled one says nothing of it. A tap opens the transaction. */
@@ -141,5 +151,41 @@ class ActivityRowItemTest {
 
         compose.onNodeWithText("From Lena Park", substring = true).assertIsDisplayed()
         assertTrue(compose.onAllNodesWithTag(ADDRESS_LINE_TAG, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    /** The detail line of a pending row from a long party name, with its text layout at [fontScale] in a 360 dp row. */
+    private fun detailLayoutAt(fontScale: Float): Pair<String, TextLayoutResult> {
+        val name = "Grandmother Margaret's Savings"
+        val detail = "Confirming · From $name · Ethereum"
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                ClearAirTheme {
+                    Box(Modifier.requiredWidth(360.dp)) {
+                        ActivityRowItem(item = item(TxStatus.PENDING), names = mapOf(addressKeyOf(friend) to name), zone = ZoneId.of("UTC"), shown = true, onClick = {})
+                    }
+                }
+            }
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(detail, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        return detail to layouts.single()
+    }
+
+    /** A detail line longer than its column wraps between words onto as many lines as it needs, and is never cut with an ellipsis (#1759). */
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-port-420dpi")
+    fun aLongDetailLineWrapsBetweenWordsAtLargeText() {
+        val (detail, layout) = detailLayoutAt(fontScale = 1.3f)
+        assertEquals(detail.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true), "\"$detail\" is cut at font scale 1.3")
+        for (line in 0 until layout.lineCount - 1) {
+            assertEquals(' ', detail[layout.getLineEnd(line) - 1], "line $line of \"$detail\" breaks inside a word")
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-port-420dpi")
+    fun aLongDetailLineIsNotCutAtTheLargestText() {
+        val (detail, layout) = detailLayoutAt(fontScale = 2f)
+        assertEquals(detail.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true), "\"$detail\" is cut at font scale 2")
     }
 }
