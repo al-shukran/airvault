@@ -372,13 +372,13 @@ mutate comment-run.yml 'sed:s/-\${{ startsWith(/-${{ true || startsWith(/'
 expect_fail "a true || prefix in the group" guard_with
 mutate comment-run.yml 'sed:s/-\${{ startsWith(/-${{ !startsWith(/'
 expect_fail "a negated /run- test in the group" guard_with
-mutate ci.yml 'del(.jobs["pr-ok"].steps[] | select(.name == "Gradle wrapper") | .with)'
+mutate ci.yml 'del(.jobs.checks.steps[] | select(.name == "Gradle wrapper") | .with)'
 expect_fail "a wrapper-validation step with no allow-checksums" guard_with
 mutate nightly.yml 'del(.jobs.prune-build-cache.steps[].shell)'
 expect_fail "a build-cache prune that pipes without shell: bash" guard_with
-mutate ci.yml 'del(.jobs["pr-ok"].steps[] | select(.name == "DCO"))'
-expect_fail "a pr-ok gate with no DCO step" guard_with
-mutate ci.yml '(.jobs["pr-ok"].steps[] | select(.name == "DCO") | .run) = "true"'
+mutate ci.yml 'del(.jobs.checks.steps[] | select(.name == "DCO"))'
+expect_fail "a checks job with no DCO step" guard_with
+mutate ci.yml '(.jobs.checks.steps[] | select(.name == "DCO") | .run) = "true"'
 expect_fail "a DCO step whose run is true" guard_with
 # ci.yml: a push to master has a concurrency group of its own (its run id), so no master run queues behind another one.
 mutate ci.yml 'sed:s/|| github.run_id }}/|| github.ref }}/'
@@ -851,12 +851,26 @@ done
 # A job that reads no signing secret keeps its freedom: the build and publish jobs have many steps.
 expect_pass "the real workflows, after the step mutations" "$guards"
 
-# --- The required check pr-ok must never end as skipped: no job-level if, and no closed pull request type, which writes a skipped
-# pr-ok onto the head commit of a closed or merged pull request (#1604).
+# --- The required check pr-ok must never end as skipped: it runs with if: always(), needs both gate jobs and passes only when both
+# succeed, and no closed pull request type, which writes a skipped pr-ok onto the head commit of a closed or merged pull request (#1604).
 mutate ci.yml '.jobs."pr-ok".if = "github.event.action != '"'"'closed'"'"'"'
-expect_environment_error "pr-ok with a job-level if" 'pr-ok has a job-level if'
+expect_environment_error "pr-ok with a job-level if" 'pr-ok must have exactly'
 mutate ci.yml '.jobs."pr-ok".if = "github.event_name == '"'"'push'"'"'"'
-expect_environment_error "pr-ok with another job-level if" 'pr-ok has a job-level if'
+expect_environment_error "pr-ok with another job-level if" 'pr-ok must have exactly'
+mutate ci.yml '.jobs."pr-ok".needs = ["checks"]'
+expect_environment_error "pr-ok that needs only checks" 'need exactly checks and tests'
+mutate ci.yml '.jobs."pr-ok".steps += [{"name": "Extra", "run": "true"}]'
+expect_environment_error "pr-ok with a second step" 'exactly one step'
+mutate ci.yml '.jobs."pr-ok".steps[0].run = "exit 0"'
+expect_environment_error "a pr-ok step that passes whatever the gate results" 'only for success and success'
+mutate ci.yml '.jobs.checks.if = "always()"'
+expect_environment_error "a checks job with a job-level if" 'checks has a job-level if'
+mutate ci.yml '.jobs.tests."continue-on-error" = true'
+expect_environment_error "a tests job with continue-on-error" 'tests job sets continue-on-error'
+mutate ci.yml '.jobs.tests.strategy.matrix.part = [1, 2, 3]'
+expect_environment_error "a tests matrix that is not parts 1 and 2" 'matrix of exactly part'
+mutate ci.yml 'del(.jobs.tests.steps[] | select(.id == "scope"))'
+expect_environment_error "tests without its own scope step" 'tests has no scope step'
 mutate ci.yml '.on.pull_request.types += ["closed"]'
 expect_environment_error "a closed pull request type in ci.yml" 'closed'
 mutate ci.yml 'del(.jobs."pr-ok")'
@@ -864,7 +878,7 @@ expect_environment_error "ci.yml without the pr-ok job" 'no pr-ok job'
 
 # --- The Kani scope step fails closed (#2596): a scope script that fails, or prints anything but true or false, runs Kani.
 decide=$work/decide-step.sh
-yq -r '.jobs."pr-ok".steps[] | select(.id == "kani-scope") | .run' "$root/.github/workflows/ci.yml" >"$decide" 2>/dev/null || : >"$decide"
+yq -r '.jobs.checks.steps[] | select(.id == "kani-scope") | .run' "$root/.github/workflows/ci.yml" >"$decide" 2>/dev/null || : >"$decide"
 scope_answer() {
     # scope_answer <script body>: the value the decide step writes when scripts/ci/islands-needed.sh runs this body.
     rm -rf "$work/scope" && mkdir -p "$work/scope/scripts/ci"
@@ -878,15 +892,15 @@ scope_answer() {
 [ "$(scope_answer 'echo true')" = true ] || fail "the decide step did not write true for a true scope answer"
 [ "$(scope_answer 'exit 3')" = true ] || fail "the decide step did not run Kani when the scope script failed"
 [ "$(scope_answer 'echo maybe')" = true ] || fail "the decide step did not run Kani for an answer other than true or false"
-# --- check_ci requires the Kani scope step and the Kani step in pr-ok (#2596).
-mutate ci.yml '.jobs."pr-ok".steps |= map(select(.id != "kani-scope"))'
-expect_environment_error "pr-ok without the kani-scope step" 'kani-scope'
-mutate ci.yml '.jobs."pr-ok".steps |= map(select(.run != "scripts/ci/run-step.sh kani"))'
-expect_environment_error "pr-ok without the Kani step" 'run-step.sh kani'
-mutate ci.yml '(.jobs."pr-ok".steps[] | select(.run == "scripts/ci/run-step.sh kani") | .continue-on-error) = true'
-expect_environment_error "a continue-on-error on the Kani step of pr-ok (#2608)" 'continue-on-error'
-mutate ci.yml '(.jobs."pr-ok".steps[] | select(.run == "scripts/ci/run-step.sh kani") | .if) = "always()"'
-expect_environment_error "a Kani step of pr-ok that is not gated by the kani-scope output (#2608)" 'kani-scope output'
+# --- check_ci requires the Kani scope step and the Kani step in checks (#2596).
+mutate ci.yml '.jobs.checks.steps |= map(select(.id != "kani-scope"))'
+expect_environment_error "checks without the kani-scope step" 'kani-scope'
+mutate ci.yml '.jobs.checks.steps |= map(select(.run != "scripts/ci/run-step.sh kani"))'
+expect_environment_error "checks without the Kani step" 'run-step.sh kani'
+mutate ci.yml '(.jobs.checks.steps[] | select(.run == "scripts/ci/run-step.sh kani") | .continue-on-error) = true'
+expect_environment_error "a continue-on-error on the Kani step of checks (#2608)" 'continue-on-error'
+mutate ci.yml '(.jobs.checks.steps[] | select(.run == "scripts/ci/run-step.sh kani") | .if) = "always()"'
+expect_environment_error "a Kani step of checks that is not gated by the kani-scope output (#2608)" 'kani-scope output'
 mutate ci.yml '(.jobs."pr-ok" | .continue-on-error) = true'
 expect_environment_error "a continue-on-error on the pr-ok job (#2608)" 'continue-on-error'
 
@@ -1138,9 +1152,9 @@ expect_fail "a guard name that is not a name" env CI_GUARDS='mnemonics;id' "$roo
 expect_fail "a Gradle flag in the selection" env CI_GRADLE_ARGS=':app:test --init-script x.gradle' "$root/scripts/ci/run-step.sh" selected
 expect_fail "an empty Gradle selection" env CI_GRADLE_ARGS='' "$root/scripts/ci/run-step.sh" selected
 # --- check_ci requires the scope step, and the workflow may skip a step only on an explicit no from it.
-mutate ci.yml '.jobs."pr-ok".steps |= map(select(.id != "scope"))'
-expect_environment_error "pr-ok without the scope step" 'scripts/ci/scope.py'
-mutate ci.yml '(.jobs."pr-ok".steps[] | select(.name == "Lean") | .if) = "steps.scope.outputs.lean_run == '"'"'true'"'"'"'
+mutate ci.yml '.jobs.checks.steps |= map(select(.id != "scope"))'
+expect_environment_error "checks without the scope step" 'scripts/ci/scope.py'
+mutate ci.yml '(.jobs.checks.steps[] | select(.name == "Lean") | .if) = "steps.scope.outputs.lean_run == '"'"'true'"'"'"'
 expect_environment_error "a step that runs only on a yes from the scope step" 'skips when the scope step gave no answer'
 
 # --- islands-needed.sh: Kani runs when a file under islands/ changed, and when the base or the diff cannot be trusted.

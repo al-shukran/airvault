@@ -1,17 +1,20 @@
 name: ci
 
-# The blocking gate for pull requests and master: one job, `pr-ok`, the single required check. Its steps run in order, cheapest
-# first, and the job stops at the first failing step: the scope decision, the Gradle wrapper check, DCO, the static guards (no Gradle), Lean, Kani, the secrets scan,
-# dependency review, the dependency cache, the manifest guards, compile, the unit tests, then the fuzz seed replays.
+# The blocking gate for pull requests and master. Its single required check is `pr-ok`, which passes only when both gate jobs succeed.
+# The two jobs run side by side:
+#   checks  no Gradle: the scope decision, the Gradle wrapper check, DCO, the static guards, the guard self-test, Kani, Lean, the
+#           secrets scan and the dependency review, in that order, cheapest first.
+#   tests   a matrix of two parts. Each part compiles the Gradle modules and runs its half of the test classes (-PtestPart in
+#           build.gradle.kts). The manifest guards run in part 2 only and the fuzz seed replays in part 1 only.
+# A job stops at its first failing step. Every skip is a skipped step, never a skipped job: pr-ok always runs and concludes.
 #
 # A pull request runs only the checks whose inputs it changes (scripts/ci/scope.py, and scripts/ci/islands-needed.sh for Kani): a
 # Markdown or docs change runs DCO, the secrets scan and the mnemonic guard, and nothing else; a Kotlin change compiles its module
 # and the modules that depend on it and runs the test classes that name the changed code; a Lean file or a source it pins runs
-# those Lean files. A push to master, and a pull request that changes the gate itself, runs everything. Every skip is a skipped
-# step, never a skipped job: pr-ok itself always runs and concludes.
-# One job per pull request keeps the load predictable: 15 open pull requests hold at most 15 runners, under the account's 20-job ceiling.
-# Lint, screenshot goldens, the APK and androidTest compile, the R8 build, OWASP, real fuzzing and the emulator runs are in
-# nightly.yml and never block a pull request.
+# those Lean files. A push to master, and a pull request that changes the gate itself, runs everything.
+# Each pull request holds at most three gate jobs and the short pr-ok job at once, so about five open pull requests fill the
+# account's 20-job ceiling. Lint, screenshot goldens, the APK and androidTest compile, the R8 build, OWASP, real fuzzing and the emulator
+# runs are in nightly.yml and never block a pull request.
 #
 # Gradle runs offline in every step except the dependency resolve, which runs only on a dependency-cache miss. A missing artifact
 # then fails by name, not by a network fetch, so a red run is never a dependency flake.
@@ -53,8 +56,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  pr-ok: # the single required check
-    name: pr-ok
+  checks:
+    name: checks
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -154,10 +157,10 @@ jobs:
           key: kani-${{ env.KANI_VERSION }}-toolchain-${{ runner.os }}
 
       # The Rust toolchain that islands/rust-toolchain.toml pins, which rustup would otherwise install in each run: Kani builds the
-      # islands with it, and so does Gradle for the host library the unit tests load. The runner's own toolchain is named stable,
-      # so the pinned one is the only directory that starts with a digit.
+      # islands with it. The runner's own toolchain is named stable, so the pinned one is the only directory that starts with a digit.
+      # The tests job restores the same cache for the host library that its unit tests load.
       - name: Restore the pinned Rust toolchain
-        if: steps.kani-scope.outputs.islands == 'true' || steps.scope.outputs.gradle != 'none'
+        if: steps.kani-scope.outputs.islands == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -225,9 +228,45 @@ jobs:
         with:
           fail-on-severity: high
 
-      # Every step from here on that runs or prepares Gradle has `if: steps.scope.outputs.gradle != 'none'`. The scope is none
-      # (no Gradle input changed), selected (one Gradle call: the compile tasks and the test classes the change selects) or full
-      # (the compile, unit and fuzz steps over every module: a push, a root build file, any doubt).
+  # The Gradle half of the gate, in two matrix parts that run side by side. Every step from here on that runs or prepares Gradle has
+  # an if: steps.scope.outputs.gradle != 'none'. The scope is none (no Gradle input changed), selected (one Gradle call: the
+  # compile tasks and the test classes the change selects) or full (the compile, unit and fuzz steps over every module: a push, a root
+  # build file, any doubt). In full mode each part runs the compile and its half of the unit tests (CI_TEST_PART, build.gradle.kts
+  # -PtestPart); the manifest guards run in part 2 only and the fuzz seed replays in part 1 only.
+  tests:
+    name: tests (part ${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # Both parts run to their end, so a failure in one part does not hide the result of the other.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The same decision as checks makes, taken here on its own, so neither job waits for the other (scope.py takes about a second).
+      - name: Decide what the change needs
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
+        run: python3 -I scripts/ci/scope.py --base "$BASE_SHA" >> "$GITHUB_OUTPUT"
+
+      # The Rust toolchain that islands/rust-toolchain.toml pins: Gradle builds the host library of the islands with it for the unit tests.
+      - name: Restore the pinned Rust toolchain
+        if: steps.scope.outputs.gradle != 'none'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.rustup/toolchains/[0-9]*
+            ~/.rustup/update-hashes/[0-9]*
+          key: rust-${{ runner.os }}-${{ hashFiles('islands/rust-toolchain.toml') }}
+
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         if: steps.scope.outputs.gradle != 'none'
         with:
@@ -257,15 +296,18 @@ jobs:
         run: scripts/ci/run-step.sh resolve
 
       # The build cache that master saves. The configuration cache is not saved: it records the JDK home path, which differs
-      # between runner images. Each master push saves its own bc-master-<run id> entry, so the key never hits and restore-keys
-      # restores the newest entry. Master runs run side by side, so a run restores the newest entry saved before it started.
+      # between runner images. Each master push saves one bc-master-p<part>-<run id> entry per part, so the key never hits and
+      # restore-keys restores the newest entry of this part (or, before any part-keyed entry exists, of any part). Master runs run
+      # side by side, so a run restores the newest entry saved before it started.
       - name: Restore the Gradle build cache
         if: steps.scope.outputs.gradle != 'none'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.gradle/caches/build-cache-1
-          key: bc-master-${{ github.run_id }}
-          restore-keys: bc-master-
+          key: bc-master-p${{ matrix.part }}-${{ github.run_id }}
+          restore-keys: |
+            bc-master-p${{ matrix.part }}-
+            bc-master-
 
       # A master push adds its new outputs to the entry, so an unpruned entry grows with each push. On a master push, the entries
       # the run does not read or store are dropped before the save.
@@ -273,8 +315,9 @@ jobs:
         if: github.event_name == 'push'
         run: scripts/ci/prune-build-cache.sh age
 
+      # Part 2 only: the manifest guards need no test class, so one part runs them.
       - name: Manifest guards
-        if: steps.scope.outputs.gradle != 'none' && steps.scope.outputs.manifest != 'false'
+        if: steps.scope.outputs.gradle != 'none' && steps.scope.outputs.manifest != 'false' && matrix.part == 2
         run: scripts/ci/run-step.sh manifest
 
       - name: Compile
@@ -283,12 +326,15 @@ jobs:
 
       - name: Unit tests
         if: steps.scope.outputs.gradle != 'none' && steps.scope.outputs.gradle != 'selected'
+        env:
+          CI_TEST_PART: ${{ matrix.part }}
         run: scripts/ci/run-step.sh unit
 
       - name: Compile and test what changed
         if: steps.scope.outputs.gradle == 'selected' && steps.scope.outputs.gradle_args != ''
         env:
           CI_GRADLE_ARGS: ${{ steps.scope.outputs.gradle_args }}
+          CI_TEST_PART: ${{ matrix.part }}
         run: scripts/ci/run-step.sh selected
 
       # Before the fuzz step, which reruns :shared:testDebugUnitTest and so replaces its result files.
@@ -296,13 +342,14 @@ jobs:
         if: always() && steps.scope.outputs.gradle != 'none'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: junit
+          name: junit-${{ matrix.part }}
           path: '**/build/test-results/**/*.xml'
           retention-days: 3
           if-no-files-found: ignore
 
+      # Part 1 only: the fuzz seed replays run once, in their own JVM (-PfuzzLane, which never takes the test part).
       - name: Fuzz seed replays
-        if: steps.scope.outputs.gradle != 'none' && steps.scope.outputs.fuzz != 'false'
+        if: steps.scope.outputs.gradle != 'none' && steps.scope.outputs.fuzz != 'false' && matrix.part == 1
         env:
           CI_FUZZ_TESTS: ${{ steps.scope.outputs.fuzz_tests }}
         run: scripts/ci/run-step.sh fuzz
@@ -316,10 +363,31 @@ jobs:
         if: always() && github.event_name == 'push'
         run: scripts/ci/prune-build-cache.sh prune
 
-      # The key is unique per run, because a cache entry cannot be overwritten. nightly.yml keeps only the newest entry.
+      # The key is unique per run and part, because a cache entry cannot be overwritten. nightly.yml keeps the newest entry of each part.
       - name: Save the Gradle build cache
         if: always() && github.event_name == 'push'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.gradle/caches/build-cache-1
-          key: bc-master-${{ github.run_id }}
+          key: bc-master-p${{ matrix.part }}-${{ github.run_id }}
+
+  # The required check. It runs after both gate jobs, whatever they concluded: a failed or cancelled job must fail it, and a skipped
+  # one must not pass it, which is why the job has if: always() and the step accepts only success.
+  pr-ok: # the single required check
+    name: pr-ok
+    needs: [checks, tests]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Require checks and tests to succeed
+        env:
+          CHECKS_RESULT: ${{ needs.checks.result }}
+          TESTS_RESULT: ${{ needs.tests.result }}
+        run: |
+          if [ "$CHECKS_RESULT" = success ] && [ "$TESTS_RESULT" = success ]; then
+            echo "checks and tests succeeded"
+          else
+            echo "error: checks ended '$CHECKS_RESULT' and tests ended '$TESTS_RESULT'" >&2
+            exit 1
+          fi
