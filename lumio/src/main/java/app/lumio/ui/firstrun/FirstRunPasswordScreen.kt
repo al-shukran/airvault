@@ -25,6 +25,7 @@ import app.lensly.core.vault.PolicyReason
 import app.lensly.core.vault.PolicyResult
 import app.lensly.ui.gate.MIN_PASSWORD_LENGTH
 import app.lensly.ui.theme.ClearAirSpacing
+import androidx.compose.ui.text.TextStyle
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.R
@@ -84,6 +85,7 @@ internal data class FirstRunPasswordCopy(
     val label: String,
     val repeatLabel: String,
     val button: String,
+    val buttonStyle: TextStyle = ClearAirType.rowTitle,
     val note: String,
     @StringRes val warning: Int? = null,
 ) {
@@ -96,6 +98,7 @@ internal data class FirstRunPasswordCopy(
             label = "Password",
             repeatLabel = "Repeat Password",
             button = "Next",
+            buttonStyle = ClearAirType.button,
             note = "Lumio can't recover this password. If you forget it, reset Lumio and pair again. Your keys stay safe on Lensly.",
         )
         val Duress = FirstRunPasswordCopy(
@@ -135,7 +138,7 @@ internal fun FirstRunPasswordScreen(
         step = copy.step,
         eyebrow = copy.eyebrow,
         title = copy.title,
-        footer = { ClearAirPrimaryButton(text = copy.button, onClick = onNext, enabled = !busy) },
+        footer = { ClearAirPrimaryButton(text = copy.button, onClick = onNext, enabled = !busy, labelStyle = copy.buttonStyle) },
         spacing = PageSpacing(eyebrowTop = 25.5.dp, bodyTop = 9.2.dp),
     ) {
         Text(

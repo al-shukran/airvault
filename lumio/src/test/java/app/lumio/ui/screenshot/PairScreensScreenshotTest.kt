@@ -1,6 +1,8 @@
 package app.lumio.ui.screenshot
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import app.lumio.ui.pair.PairChrome
 import app.lumio.ui.pair.PairWithLensly
@@ -27,15 +29,17 @@ class PairScreensScreenshotTest {
     @get:Rule
     val compose = createComposeRule()
 
+    private val frame = DpSize(360.dp, 740.dp)
+
     @Test
-    fun pairOnboarding() = compose.lumioSnapshot("pair_onboarding") { Page(PairChrome.Onboarding) }
+    fun pairOnboarding() = compose.lumioSnapshot("pair_onboarding", frame = frame) { Page(PairChrome.Onboarding) }
 
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
     fun pairOnboardingLight() = compose.lumioSnapshot("pair_onboarding_light") { Page(PairChrome.Onboarding) }
 
     @Test
-    fun pairOnboardingCameraDenied() = compose.lumioSnapshot("pair_onboarding_camera_denied") { Page(PairChrome.Onboarding, denied = true) }
+    fun pairOnboardingCameraDenied() = compose.lumioSnapshot("pair_onboarding_camera_denied", frame = frame) { Page(PairChrome.Onboarding, denied = true) }
 
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
