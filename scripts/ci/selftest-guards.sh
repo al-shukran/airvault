@@ -207,6 +207,13 @@ kotlin lumio/src/main/java/A.kt 'fun s(a: String) = a.slice(0..5) + "…" + a.re
 expect_fail "a slice and removeRange helper" "$address_short" "$work/tree"
 kotlin lumio/src/main/java/A.kt $'fun head(a: String) = a.take(6)\nfun tail(a: String) = a.takeLast(4)\nfun s(a: String) = head(a) + "…" + tail(a)'
 expect_fail "a helper split over head, tail and joiner functions" "$address_short" "$work/tree"
+# A chunked head and tail (#2007) and a replaceRange cut (#2007).
+kotlin lumio/src/main/java/A.kt $'fun head(a: String) = a.chunked(4).first()\nfun tail(a: String) = a.chunked(4).last()\nfun s(a: String) = head(a) + "…" + tail(a)'
+expect_fail "a chunked first and last helper" "$address_short" "$work/tree"
+kotlin app/src/main/java/A.kt 'fun s(a: String) = a.replaceRange(6, a.length - 4, "…")'
+expect_fail "a replaceRange helper" "$address_short" "$work/tree"
+kotlin app/src/main/java/A.kt 'fun groups(a: String) = a.chunked(4).joinToString(" ")'
+expect_pass "chunked groups with no ellipsis" "$address_short" "$work/tree"
 kotlin "$reviewblocks" $'internal fun shortAddress(a: String) = "${a.take(10)}...${a.takeLast(6)}"\nval shortEvm = { a: String -> a.take(6) + "…" + a.takeLast(4) }'
 expect_fail "a lambda after an exempt function" "$address_short" "$work/tree"
 kotlin "$reviewblocks" $'internal fun shortAddress(a: String) = "${a.take(10)}...${a.takeLast(6)}"\nval o = fun(a: String) = a.take(6) + "…" + a.takeLast(4)'
