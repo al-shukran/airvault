@@ -167,24 +167,30 @@ class AlgorandSendTest {
 
     @Test
     fun useMaxIsTheLargestAmountThatFitsAndTheBuilderAcceptsIt() {
-        // The encoded amount grows at 2^8, 2^16 and 2^32 microAlgos, and the varint lengths change at 2^7, 2^14, 2^21, 2^28 and 2^35. Each balance puts
-        // the largest amount on either side of one of those sizes, so its fee changes there.
-        for (exponent in listOf(7, 8, 14, 16, 21, 28, 32, 35)) {
-            val centre = (1L shl exponent) + AlgorandSend.MIN_BALANCE + 3_000L
-            for (balance in centre - 1_000L..centre + 1_000L) {
-                val costly = AlgorandFunds(balance = BigInteger.valueOf(balance), params = params.copy(feePerByte = 10L))
-                val available = costly.balance - costly.minimum
-                val feeOf = { amount: BigInteger -> AlgorandSend.estimateFee(costly, signer, recipient, amount) }
-                val max = AlgorandSend.maxSendable(costly, signer, recipient)
+        // The amount and the fee are msgpack integers, and each one's width changes at 2^7, 2^8, 2^16 and 2^32 microAlgos. Each balance puts
+        // the largest amount on either side of one of those sizes, so its fee changes there. A fee per byte of 260 with a minimum fee of
+        // 1 makes the fee itself reach 2^8 and 2^16, so the fee's own width changes the bytes it is paid on.
+        for ((feePerByte, minFee) in listOf(10L to 1_000L, 260L to 1L)) {
+            for (exponent in listOf(7, 8, 14, 16, 21, 28, 32, 35)) {
+                val centre = (1L shl exponent) + AlgorandSend.MIN_BALANCE + 3_000L
+                for (balance in centre - 1_000L..centre + 1_000L) {
+                    val costly = AlgorandFunds(
+                        balance = BigInteger.valueOf(balance),
+                        params = params.copy(feePerByte = feePerByte, minFee = minFee),
+                    )
+                    val available = costly.balance - costly.minimum
+                    val feeOf = { amount: BigInteger -> AlgorandSend.estimateFee(costly, signer, recipient, amount) }
+                    val max = AlgorandSend.maxSendable(costly, signer, recipient)
 
-                // Use Max is offered exactly when one microAlgo fits, since a larger amount fits only if that one does.
-                assertEquals(BigInteger.ONE + feeOf(BigInteger.ONE) <= available, max.signum() > 0, "at balance $balance")
-                if (max.signum() == 0) continue
+                    // Use Max is offered exactly when one microAlgo fits, since a larger amount fits only if that one does.
+                    assertEquals(BigInteger.ONE + feeOf(BigInteger.ONE) <= available, max.signum() > 0, "at balance $balance, fee $feePerByte")
+                    if (max.signum() == 0) continue
 
-                val signed = plan(max, costly)
-                assertEquals(max, signed.amount, "at balance $balance")
-                assertTrue(max + feeOf(max) <= available, "at balance $balance")
-                assertTrue(max + BigInteger.ONE + feeOf(max + BigInteger.ONE) > available, "at balance $balance")
+                    val signed = plan(max, costly)
+                    assertEquals(max, signed.amount, "at balance $balance, fee $feePerByte")
+                    assertTrue(max + feeOf(max) <= available, "at balance $balance, fee $feePerByte")
+                    assertTrue(max + BigInteger.ONE + feeOf(max + BigInteger.ONE) > available, "at balance $balance, fee $feePerByte")
+                }
             }
         }
     }
