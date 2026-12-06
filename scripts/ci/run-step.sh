@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Runs one CI step (scripts/ci/README.md). ci.yml runs the gate steps in this order, in one job: guards, selftest, lean, kani,
-# manifest, then compile, unit and fuzz on a push, or selected and fuzz on a pull request. scripts/ci/scope.py decides which of
+# Runs one CI step (scripts/ci/README.md). ci.yml runs the gate steps in two jobs side by side: checks runs guards, selftest, lean and
+# kani; tests runs manifest, compile, unit (or selected) and fuzz, the unit and selected steps in one part of the test classes
+# (CI_TEST_PART, 1 or 2). In order, the steps are guards, selftest, lean, kani, manifest, then compile, unit and fuzz on a push, or selected and fuzz on a pull request. scripts/ci/scope.py decides which of
 # them a pull request runs, and passes what it selected in CI_GUARDS, CI_LEAN_FILES, CI_GRADLE_ARGS and CI_FUZZ_TESTS; without
 # those variables each step checks everything. nightly.yml runs lint, apk and android-tests. Every Gradle call runs --offline except `resolve`, the one online step, and
 # none runs --continue: the first failing task stops the step, and a test task stops at its first failing test (--fail-fast).
@@ -20,7 +21,8 @@ steps:
   selftest       no Gradle: the guard self-test (scripts/ci/selftest-guards.sh)
   manifest       merged manifests: no INTERNET or ACCESS_NETWORK_STATE in :app, Lumio's allow-list, OkHttp off :app's release classpath
   compile        the main and unit-test code of :app, :lumio, :shared and of every pure JVM module with tests
-  unit           every unit test except the Roborazzi pixel tests of :app and :lumio and the fuzz targets
+  unit           every unit test except the Roborazzi pixel tests of :app and :lumio and the fuzz targets;
+                 CI_TEST_PART (1 or 2, ci.yml's tests matrix) runs only that part of the test classes
   selected       the compile and test tasks in CI_GRADLE_ARGS: what scripts/ci/scope.py selected for a pull request
   fuzz           the Jazzer seed replays (app.lensly.fuzz.*, or the targets in CI_FUZZ_TESTS), in their own JVM with -PfuzzLane
   kani           the Kani proofs of the Rust islands in parallel, without the slow harnesses in islands/kani-nightly.txt and the heavy
@@ -198,8 +200,21 @@ require_unit_tests() {
     done
 }
 
+# CI_TEST_PART is 1 or 2 in ci.yml's tests job: the unit and selected steps then run only that part of the test classes (-PtestPart,
+# build.gradle.kts). Unset, they run every test, as they do locally and in nightly.yml.
+PART_FLAG=()
+test_part_flag() {
+    PART_FLAG=()
+    [ -n "${CI_TEST_PART+set}" ] || return 0
+    case "$CI_TEST_PART" in
+        1 | 2) PART_FLAG=("-PtestPart=$CI_TEST_PART") ;;
+        *) echo "error: CI_TEST_PART holds '$CI_TEST_PART', not 1 or 2" >&2; exit 1 ;;
+    esac
+}
+
 run_unit() {
     require_unit_tests
+    test_part_flag
     # -PskipScreenshotTests leaves out the pixel tests of :app and :lumio (root build.gradle.kts); nightly records their goldens.
     # :shared leaves out the fuzz targets unless -PfuzzLane is set (shared/build.gradle.kts), so the fuzz step runs them alone.
     local -a tasks=(
@@ -213,16 +228,17 @@ run_unit() {
     while IFS= read -r m; do
         tasks+=("$m:test" --fail-fast)
     done < <(jvm_test_modules)
-    gradle -PskipScreenshotTests "${tasks[@]}"
+    gradle -PskipScreenshotTests ${PART_FLAG[@]+"${PART_FLAG[@]}"} "${tasks[@]}"
 }
 
 # The compile and test tasks that scripts/ci/scope.py selected for the change (CI_GRADLE_ARGS), in one Gradle call. A test task
 # carries one --tests per selected class; selected-tests.init.gradle lets a class that holds no test pass.
 run_selected() {
     require_unit_tests
+    test_part_flag
     selected_words CI_GRADLE_ARGS '^(:[A-Za-z0-9_:-]+|--tests|--fail-fast|[A-Za-z0-9_.]+)$'
     [ "${#SELECTED[@]}" -gt 0 ] || { echo "error: CI_GRADLE_ARGS names no task" >&2; exit 1; }
-    gradle -PskipScreenshotTests --init-script scripts/ci/selected-tests.init.gradle "${SELECTED[@]}"
+    gradle -PskipScreenshotTests ${PART_FLAG[@]+"${PART_FLAG[@]}"} --init-script scripts/ci/selected-tests.init.gradle "${SELECTED[@]}"
 }
 
 run_fuzz() {

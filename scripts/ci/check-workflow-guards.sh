@@ -11,9 +11,10 @@
 # permission, no Gradle, the secrets of one app only (#1493, GitHub advisory on repository-level signing secrets) and no step
 # other than the six of SIGN_STEPS (#1531, #1532).
 #
-# ci.yml: the required check pr-ok never ends as skipped. GitHub counts a skipped required check as passing and matches checks by name and
-# commit, so the job has no job-level if, and the pull_request types have no closed (a closed or merged pull request would write a skipped
-# pr-ok onto its head commit, which then counts as verified for any pull request or push that carries it) (#1604). The pr-ok job must also keep its Kani scope step and its Kani step (#2596).
+# ci.yml: the required check pr-ok never ends as skipped. It runs with if: always() and passes only when both gate jobs succeed, because
+# GitHub counts a skipped required check as passing and matches checks by name and commit, so a skipped pr-ok would count as verified for
+# any pull request or push with its head commit (#1604). The checks job keeps its Kani scope step and its Kani step (#2596). check_ci pins
+# the shape of pr-ok and of both gate jobs, and runs the step of pr-ok on each pair of results.
 #
 # nightly.yml: the screenshots job needs changes, not build, so it runs beside build (check_screenshots). ci.yml: a push to master
 # has its own concurrency group (its run id), so master runs never queue behind each other (check (c)).
@@ -340,43 +341,104 @@ def check_release(doc):
         errors.append("release.yml has no valid step that refuses a tag not on master (only name, run and id keys; if ! git merge-base --is-ancestor against origin/master, then exit 1)")
 
 
-def check_ci(doc):
-    job = doc.get("jobs", {}).get("pr-ok") if isinstance(doc, dict) else None
-    if not isinstance(job, dict):
-        errors.append("ci.yml has no pr-ok job, the required check")
+GATE_RESULTS = ("success", "failure", "cancelled", "skipped", "")
+
+
+def job_steps(job):
+    steps = job.get("steps") if isinstance(job, dict) else None
+    return [s for s in steps or [] if isinstance(s, dict)]
+
+
+def check_result_step(step):
+    # The step of pr-ok reads the results of both gate jobs. It is run with each pair of results (an empty result included), and it
+    # must pass for success and success only.
+    env = step.get("env") if isinstance(step.get("env"), dict) else {}
+    names = {}
+    for key, value in env.items():
+        if value == "$" + "{{ needs.checks.result }}":
+            names["checks"] = key
+        elif value == "$" + "{{ needs.tests.result }}":
+            names["tests"] = key
+    if set(names) != {"checks", "tests"} or len(env) != 2 or set(step) != {"name", "env", "run"} or not isinstance(step.get("run"), str):
+        errors.append("ci.yml pr-ok's step must have exactly the keys name, env and run, and its env must hold only needs.checks.result and needs.tests.result")
         return
-    if "if" in job:
-        errors.append("ci.yml pr-ok has a job-level if (%s): a skipped required check counts as passing, so the job must always run" % job["if"])
+    for checks in GATE_RESULTS:
+        for tests in GATE_RESULTS:
+            run_env = {"PATH": os.environ.get("PATH", "")}
+            run_env[names["checks"]] = checks
+            run_env[names["tests"]] = tests
+            try:
+                proc = subprocess.run(["bash", "-e", "-c", step["run"]], env=run_env, capture_output=True, text=True, timeout=30)
+            except subprocess.TimeoutExpired:
+                errors.append("ci.yml pr-ok's step did not end within 30 s")
+                return
+            if (proc.returncode == 0) != (checks == "success" and tests == "success"):
+                errors.append("ci.yml pr-ok's step exits %d for checks '%s' and tests '%s', so it must pass only for success and success" % (proc.returncode, checks, tests))
+                return
+
+
+def check_ci(doc):
+    jobs = doc.get("jobs") if isinstance(doc, dict) else None
+    jobs = jobs if isinstance(jobs, dict) else {}
+    pr_ok = jobs.get("pr-ok")
+    if not isinstance(pr_ok, dict):
+        errors.append("ci.yml has no pr-ok job, the required check")
+    else:
+        if pr_ok.get("if") != "always()":
+            errors.append("ci.yml pr-ok must have exactly 'if: always()', so it runs after a failed or skipped gate job (it has %r)" % (pr_ok.get("if"),))
+        needs = pr_ok.get("needs")
+        needs = [needs] if isinstance(needs, str) else needs
+        if not isinstance(needs, list) or sorted(needs) != ["checks", "tests"]:
+            errors.append("ci.yml pr-ok must need exactly checks and tests (it needs %r)" % (pr_ok.get("needs"),))
+        if "continue-on-error" in pr_ok:
+            errors.append("ci.yml pr-ok job sets continue-on-error, so a failed gate job would still pass the required check")
+        steps = pr_ok.get("steps")
+        if not isinstance(steps, list) or len(steps) != 1 or not isinstance(steps[0], dict):
+            errors.append("ci.yml pr-ok must have exactly one step, the result check")
+        else:
+            check_result_step(steps[0])
     types = (doc.get("on") or {}).get("pull_request", {}).get("types") or []
     if "closed" in types:
         errors.append("ci.yml has the pull_request type closed: closing a pull request would write a skipped, therefore passing, pr-ok onto its head commit")
-    steps = [s for s in job.get("steps") or [] if isinstance(s, dict)]
-    if not any(s.get("id") == "kani-scope" and "scripts/ci/islands-needed.sh" in str(s.get("run", "")) for s in steps):
-        errors.append("ci.yml pr-ok has no kani-scope step that runs scripts/ci/islands-needed.sh, so nothing decides whether Kani runs")
-    if not any(s.get("id") == "scope" and "scripts/ci/scope.py" in str(s.get("run", "")) for s in steps):
-        errors.append("ci.yml pr-ok has no scope step that runs scripts/ci/scope.py, so nothing decides what a pull request checks")
-    if not any(s.get("name") == "DCO" and 'python3 -I "$RUNNER_TEMP/dco_check.py"' in str(s.get("run", "")) for s in steps):
-        errors.append("ci.yml pr-ok has no DCO step that runs the base copy of scripts/dco_check.py, so a pull request could drop the Signed-off-by check (#2092)")
-    for s in steps:
-        for output, no in re.findall(r"steps\.scope\.outputs\.(\w+)\s*==\s*'([^']*)'", str(s.get("if", ""))):
-            if (output, no) != ("gradle", "selected"):
-                errors.append("ci.yml pr-ok step %s runs only when the scope output %s is '%s', so it skips when the scope step gave no answer; compare with != instead" % (s.get("name") or s.get("id") or s.get("uses"), output, no))
-    if not any(s.get("run") == "scripts/ci/run-step.sh kani" for s in steps):
-        errors.append("ci.yml pr-ok has no step that runs scripts/ci/run-step.sh kani, so the Kani proofs never run")
-    if "continue-on-error" in job:
-        errors.append("ci.yml pr-ok job sets continue-on-error, so a failed gate step would still pass the required check")
-    for s in steps:
-        if "continue-on-error" in s:
-            errors.append("ci.yml pr-ok step %s sets continue-on-error, so its failure passes the required check" % (s.get("name") or s.get("id") or s.get("uses")))
+    tests = jobs.get("tests") if isinstance(jobs.get("tests"), dict) else {}
+    strategy = tests.get("strategy") if isinstance(tests.get("strategy"), dict) else {}
+    if strategy.get("matrix") != {"part": [1, 2]}:
+        errors.append("ci.yml tests must run a matrix of exactly part: [1, 2] (it has %r)" % (strategy.get("matrix"),))
+    for name in ("checks", "tests"):
+        job = jobs.get(name)
+        if not isinstance(job, dict):
+            errors.append("ci.yml has no %s job" % name)
+            continue
+        if "if" in job:
+            errors.append("ci.yml %s has a job-level if (%s): a gate job always runs, so a skip cannot pass for it" % (name, job["if"]))
+        if "continue-on-error" in job:
+            errors.append("ci.yml %s job sets continue-on-error, so its failure would still pass the required check" % name)
+        steps = job_steps(job)
+        if not any(s.get("id") == "scope" and "scripts/ci/scope.py" in str(s.get("run", "")) for s in steps):
+            errors.append("ci.yml %s has no scope step that runs scripts/ci/scope.py, so nothing decides what a pull request checks" % name)
+        for s in steps:
+            for output, no in re.findall(r"steps\.scope\.outputs\.(\w+)\s*==\s*'([^']*)'", str(s.get("if", ""))):
+                if (output, no) != ("gradle", "selected"):
+                    errors.append("ci.yml %s step %s runs only when the scope output %s is '%s', so it skips when the scope step gave no answer; compare with != instead" % (name, s.get("name") or s.get("id") or s.get("uses"), output, no))
+            if "continue-on-error" in s:
+                errors.append("ci.yml %s step %s sets continue-on-error, so its failure passes the required check" % (name, s.get("name") or s.get("id") or s.get("uses")))
+    checks_steps = job_steps(jobs.get("checks"))
+    if not any(s.get("id") == "kani-scope" and "scripts/ci/islands-needed.sh" in str(s.get("run", "")) for s in checks_steps):
+        errors.append("ci.yml checks has no kani-scope step that runs scripts/ci/islands-needed.sh, so nothing decides whether Kani runs")
+    if not any(s.get("name") == "DCO" and 'python3 -I "$RUNNER_TEMP/dco_check.py"' in str(s.get("run", "")) for s in checks_steps):
+        errors.append("ci.yml checks has no DCO step that runs the base copy of scripts/dco_check.py, so a pull request could drop the Signed-off-by check (#2092)")
+    if not any(s.get("run") == "scripts/ci/run-step.sh kani" for s in checks_steps):
+        errors.append("ci.yml checks has no step that runs scripts/ci/run-step.sh kani, so the Kani proofs never run")
+    for s in checks_steps:
         if s.get("run") == "scripts/ci/run-step.sh kani" and s.get("if") != "steps.kani-scope.outputs.islands == 'true'":
-            errors.append("ci.yml pr-ok Kani step has if %r, not the kani-scope output check, so Kani can be skipped when it is needed" % (s.get("if"),))
+            errors.append("ci.yml checks Kani step has if %r, not the kani-scope output check, so Kani can be skipped when it is needed" % (s.get("if"),))
 
 
 # The wrapper step validates the jar against the action's own checksum list, which lacks this Gradle version, so without allow-checksums
 # the action fetches services.gradle.org on every run (#2093). The step must allow the SHA-256 of the committed jar.
 def check_wrapper(doc):
     jobs = doc.get("jobs") if isinstance(doc, dict) else None
-    job = jobs.get("pr-ok") if isinstance(jobs, dict) else None
+    job = jobs.get("checks") if isinstance(jobs, dict) else None
     steps = job.get("steps") if isinstance(job, dict) else None
     uses = [s for s in steps or [] if isinstance(s, dict) and str(s.get("uses", "")).startswith("gradle/actions/wrapper-validation@")]
     jar = Path("gradle/wrapper/gradle-wrapper.jar")

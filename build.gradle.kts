@@ -240,6 +240,27 @@ subprojects {
     }
 }
 
+// -PtestPart=1 or 2 runs half of the test classes of every module: each part is one leg of ci.yml's tests job. A class belongs to the
+// part of the parity of the hash of its class-file path, so a class and its nested classes (Outer$Inner) stay together, and every class
+// is in exactly one part. Without the property every test runs, as it does locally and in nightly.yml. The fuzz lane never sets it.
+val testPart = providers.gradleProperty("testPart").orNull
+if (testPart != null) {
+    check(testPart == "1" || testPart == "2") { "-PtestPart must be 1 or 2, not '$testPart'" }
+    // A local, not the script's property: the configuration cache cannot store a reference to the build script.
+    val part = testPart.toInt()
+    subprojects {
+        tasks.withType<Test>().configureEach {
+            // A module whose classes all belong to the other part discovers no test here, and that is correct: the other part runs them.
+            failOnNoDiscoveredTests = false
+            exclude { element ->
+                val path = element.relativePath.pathString
+                !element.isDirectory && path.endsWith(".class") &&
+                    Math.floorMod(path.removeSuffix(".class").substringBefore('$').hashCode(), 2) + 1 != part
+            }
+        }
+    }
+}
+
 // resolveAll resolves every resolvable configuration of every project and every buildscript classpath. That covers the
 // robolectricSdk configuration above, which holds the Robolectric android-all jar the tests read. CI runs it online on a
 // dependency-cache miss to fill the Gradle module cache; every other CI step runs with --offline against that cache, so a

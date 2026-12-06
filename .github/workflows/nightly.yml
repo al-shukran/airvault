@@ -74,8 +74,8 @@ jobs:
           fi
 
   # The only build-cache pruning job with actions: write. ci.yml runs pull request code and never deletes a cache, so the master
-  # pushes save one bc-master-<run id> entry each and this scheduled run deletes all but the newest. It needs no other job, so a
-  # failure here cannot skip the checks.
+  # pushes save one bc-master-p<part>-<run id> entry per test part each, and this scheduled run keeps the newest entry of each part
+  # and deletes the rest (the unpartitioned entries of older runs included). It needs no other job, so a failure here cannot skip the checks.
   prune-build-cache:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-24.04
@@ -88,7 +88,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh cache list --key bc-master- --sort created_at --order desc --limit 100 --json id --jq '.[1:][].id' | xargs -r -n1 gh cache delete
+        run: |
+          gh cache list --key bc-master- --sort created_at --order desc --limit 100 --json id,key --jq '
+            map(. + {part: (.key | if test("^bc-master-p[0-9]+-") then capture("^bc-master-(?<p>p[0-9]+)-").p else "" end)})
+            | group_by(.part)[]
+            | (if .[0].part == "" then . else .[1:] end)[]
+            | .id' | xargs -r -n1 gh cache delete
 
   # Resolves the dependencies (online on a cache miss only, as ci.yml does), so the jobs after it restore a complete cache, then
   # runs the cheap checks in order: lint, the Lumio debug APK, the androidTest and benchmark compile, and on the schedule the unit
