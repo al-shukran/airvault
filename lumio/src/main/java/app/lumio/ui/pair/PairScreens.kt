@@ -128,7 +128,7 @@ fun PairReviewScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.md),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            ClearAirPrimaryButton(text = if (alreadyPaired) "Update" else "Save Wallet", onClick = onSave)
+            ClearAirPrimaryButton(text = if (alreadyPaired) "Update" else "Save Wallet", onClick = onSave, labelStyle = ClearAirType.button)
             Spacer(Modifier.height(ClearAirSpacing.xs))
             ClearAirTextAction(text = "Cancel", onClick = onCancel)
         }

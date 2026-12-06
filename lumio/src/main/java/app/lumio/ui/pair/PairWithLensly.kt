@@ -27,6 +27,7 @@ import app.lumio.ui.firstrun.PageSmall
 import app.lumio.ui.firstrun.PageSpacing
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirPageTopBar
+import app.lensly.ui.theme.ClearAirType
 import app.lumio.ui.kit.ClearAirPrimaryButton
 import app.lumio.ui.kit.NoteCard
 import app.lumio.ui.scan.CameraDeniedNote
@@ -91,7 +92,7 @@ fun PairWithLensly(
         }
     }
     val footer: @Composable () -> Unit = {
-        if (denied) ClearAirPrimaryButton(text = "Open Settings", onClick = onOpenSettings)
+        if (denied) ClearAirPrimaryButton(text = "Open Settings", onClick = onOpenSettings, labelStyle = ClearAirType.button)
         FirstRunTextAction(
             text = "Where Is Pair on Lensly?",
             onClick = { help = !help },

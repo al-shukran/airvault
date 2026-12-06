@@ -469,7 +469,7 @@ class LumioScreenshotTest {
     }
 
     @Test
-    fun pairReview() = compose.lumioSnapshot("pair_review") {
+    fun pairReview() = compose.lumioSnapshot("pair_review", frame = DpSize(360.dp, 740.dp)) {
         PairReviewScreen(
             pairing = PairingPayload(
                 fingerprint = 0x1a2b3c4dL,
