@@ -101,7 +101,7 @@ fun SendFeeRateSheet(
 
 /**
  * The rate of [stop] for the server's [suggested] rate, as a whole number of sat/vB and never below one.
- * Slow rounds its half down, so it never exceeds half the suggestion; Normal is the suggestion and Fast its double, both rounded.
+ * Slow rounds its half down, so it never exceeds half the suggestion, except where the one sat/vB floor applies; Normal is the suggestion and Fast its double, both rounded.
  */
 internal fun stopRate(suggested: Double, stop: FeeStop): Double {
     val rate = when (stop) {
