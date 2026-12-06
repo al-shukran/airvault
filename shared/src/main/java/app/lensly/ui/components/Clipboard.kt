@@ -36,10 +36,22 @@ fun copyToClipboard(context: Context, label: String, text: String) {
     }, CLIPBOARD_CLEAR_DELAY_MS)
 }
 
+/** Forgets the copy state of this process, as a fresh launch starts with it. Tests call it so that each one starts from a launch. */
+internal fun resetCopyStateForTest() {
+    lastCopy = null
+    launchChecked = false
+}
+
 /** The last copy Lensly made, and when. [clearStaleCopy] checks it when Lensly gains focus. */
 private class CopiedText(val text: String, val copiedAtMs: Long)
 
 private var lastCopy: CopiedText? = null
+
+/** The label of an address copy (see AddressText). A process that was killed before its clear leaves such a clip behind. */
+private const val ADDRESS_CLIP_LABEL = "Address"
+
+/** False until the first focus check of this process, which looks for an address clip a killed process left behind. */
+private var launchChecked = false
 
 /** What a focus check does with the last copy: keep watching it, clear it, or forget it. */
 internal enum class StaleCopyAction { KeepWatching, Clear, Forget }
@@ -61,8 +73,15 @@ internal fun staleCopyAction(copiedAtMs: Long, nowMs: Long, copiedText: String, 
  * this runs when the window gains focus, and the clipboard can be read and cleared again.
  */
 internal fun clearStaleCopy(context: Context) {
-    val copy = lastCopy ?: return
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
+    val firstCheck = !launchChecked
+    launchChecked = true
+    val copy = lastCopy
+    if (copy == null) {
+        // A killed process forgot its copy, so the first check of a launch clears an address clip by its label.
+        if (firstCheck && clipboard.primaryClipDescription?.label?.toString() == ADDRESS_CLIP_LABEL) clipboard.clearPrimaryClip()
+        return
+    }
     val held = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
     when (staleCopyAction(copy.copiedAtMs, SystemClock.elapsedRealtime(), copy.text, held)) {
         StaleCopyAction.KeepWatching -> Unit
