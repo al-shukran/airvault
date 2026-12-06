@@ -30,6 +30,7 @@ import app.lumio.ui.home.tokenIcon
 import app.lensly.ui.components.chainIconDrawables
 import kotlinx.coroutines.delay
 import app.lumio.ui.kit.LocalFiat
+import app.lumio.ui.kit.canonicalAddress
 import app.lumio.ui.search.SearchRow
 import app.lumio.ui.search.SearchSection
 import app.lumio.ui.search.SearchSheet
@@ -274,7 +275,7 @@ internal fun algorandAssetRows(query: String, account: WalletAccount?, mode: Net
 /** The address row of the Main tab: a whole address that is pasted opens the wallet the profile panel chose, when there is one. */
 internal fun addressRows(query: String, wallet: PairedWallet?, openRoute: (String) -> Unit): List<SearchRow> =
     if (wallet != null && looksLikeAddress(query)) {
-        listOf(SearchRow(key = "send-to-address", title = "Send to This Address", detail = groupAddress(query), onOpen = { openRoute(LumioRoute.wallet(wallet.id)) }))
+        listOf(SearchRow(key = "send-to-address", title = "Send to This Address", detail = groupAddress(canonicalAddress(query)), onOpen = { openRoute(LumioRoute.wallet(wallet.id)) }))
     } else {
         emptyList()
     }
@@ -365,7 +366,7 @@ private fun addressBookEntries(view: WalletsView, openRoute: (String) -> Unit): 
     wallet.addressBook.map { entry ->
         SearchEntry(
             title = entry.name,
-            detail = entry.label ?: groupAddress(entry.address),
+            detail = entry.label ?: groupAddress(canonicalAddress(entry.address)),
             terms = listOfNotNull(entry.name, entry.label, entry.address),
             target = { openRoute(LumioRoute.addressBook(wallet.id)) },
         )

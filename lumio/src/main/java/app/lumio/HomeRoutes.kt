@@ -34,6 +34,7 @@ import app.lumio.ui.home.WatchlistRow
 import app.lumio.ui.home.WatchlistSortSheet
 import app.lumio.ui.kit.LocalFiat
 import app.lumio.ui.kit.LumioTab
+import app.lumio.ui.kit.canonicalAddress
 import app.lumio.ui.receive.ReceiveFlowSheet
 import app.lumio.ui.receive.receiveCoinsOf
 import app.lumio.ui.send.clockOf
@@ -188,7 +189,7 @@ private fun rowOf(
 
 /** The symbol and the name of a watched asset: the coin's own, or a token's grouped contract, which no name is read for. */
 internal fun coinNames(asset: WatchedAsset): Pair<String, String> {
-    asset.contract?.let { return groupAddress(it) to groupAddress(it) }
+    asset.contract?.let { val shown = groupAddress(canonicalAddress(it)); return shown to shown }
     NATIVE_COINS.firstOrNull { it.network == asset.network }?.let { return it.symbol to it.name }
     return when {
         asset.network.isBtc -> "BTC" to "Bitcoin"

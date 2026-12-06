@@ -78,6 +78,7 @@ import app.lumio.send.SubmitMachine
 import app.lumio.tokens.TokenBalanceCache
 import app.lumio.tokens.TokenHolding
 import app.lumio.tokens.TokenPortfolio
+import app.lumio.ui.kit.canonicalAddress
 import app.lumio.ui.kit.spokenMintName
 import app.lumio.ui.send.RECIPIENT_SCAN_HINT
 import app.lumio.ui.send.RecipientScanScreen
@@ -659,21 +660,21 @@ internal fun notesName(notes: AddressNotes): String =
 
 /** The title of [address]: its name when [notes] give one, else the address in groups. The address is in full on the page, never replaced. */
 internal fun nameOrAddress(notes: AddressNotes?, address: String): String =
-    notes?.let(::notesName)?.takeIf { it.isNotEmpty() } ?: groupAddress(address)
+    notes?.let(::notesName)?.takeIf { it.isNotEmpty() } ?: groupAddress(canonicalAddress(address))
 
 /** [address] in a sentence: "Name (address in groups)" when [notes] name it, else the address in groups. A name never stands for it alone. */
 internal fun nameWithAddress(notes: AddressNotes?, address: String): String =
-    notes?.let(::notesName)?.takeIf { it.isNotEmpty() }?.let { "${isolated(it)} (${groupAddress(address)})" } ?: groupAddress(address)
+    notes?.let(::notesName)?.takeIf { it.isNotEmpty() }?.let { "${isolated(it)} (${groupAddress(canonicalAddress(address))})" } ?: groupAddress(canonicalAddress(address))
 
 /**
  * The recipient in a heading: "Name (start and end of the address)" when [notes] name it, else the address in groups. The address is in the mono face,
  * and the full address is on the page.
  */
 internal fun nameWithEnds(notes: AddressNotes?, address: String): AnnotatedString {
-    val name = notes?.let(::notesName)?.takeIf { it.isNotEmpty() } ?: return monoText(groupAddress(address))
+    val name = notes?.let(::notesName)?.takeIf { it.isNotEmpty() } ?: return monoText(groupAddress(canonicalAddress(address)))
     return buildAnnotatedString {
         append("${isolated(name)} (")
-        withStyle(monoStyle(TextUnit.Unspecified)) { append(addressEnds(address)) }
+        withStyle(monoStyle(TextUnit.Unspecified)) { append(addressEnds(canonicalAddress(address))) }
         append(")")
     }
 }
@@ -693,7 +694,7 @@ internal fun isFirstTime(notes: AddressNotes?): Boolean = notes?.internal == nul
 
 /** The warning of an address that looks like a saved entry but differs, with the saved address to compare. Empty when it does not. */
 internal fun lookalikeWarnings(notes: AddressNotes?): List<String> =
-    notes?.lookalike?.let { listOf("${lookalikeWarningText(it)}. ${isolated(it.plainName())} is saved as ${groupAddress(it.address)}.") }.orEmpty()
+    notes?.lookalike?.let { listOf("${lookalikeWarningText(it)}. ${isolated(it.plainName())} is saved as ${groupAddress(canonicalAddress(it.address))}.") }.orEmpty()
 
 internal fun notesDetail(notes: AddressNotes): String {
     notes.internal?.let { return it.reviewDetail() }
@@ -741,9 +742,10 @@ internal fun reviewRows(
  * unnamed one keeps "Name (address)".
  */
 internal fun fromRowOf(from: String, account: InternalAccount?, fromName: String, index: Int, walletName: String): SummaryRow {
-    if (account?.let { plainNameOrNull(it.displayName) } == null) return SummaryRow("From", "${isolated(fromName)} (${groupAddress(from)})")
+    val shown = groupAddress(canonicalAddress(from))
+    if (account?.let { plainNameOrNull(it.displayName) } == null) return SummaryRow("From", "${isolated(fromName)} (${shown})")
     val line = "${isolated(fromName)} #$index · ${isolated(walletName)}"
-    val address = groupAddress(from)
+    val address = shown
     return SummaryRow("From", line, spoken = AnnotatedString("$line, ") + (spokenMintName(address) ?: AnnotatedString(address)))
 }
 
