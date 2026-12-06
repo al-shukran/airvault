@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -477,20 +478,30 @@ internal fun AddressGrid(address: String, modifier: Modifier = Modifier) {
         val gapPx = with(LocalDensity.current) { gap.toPx() }
         val groupPx = maxOf(measurer.measure("0000", style).size.width, measurer.measure("0000", edgeStyle).size.width).toFloat()
         val slotPx = if (prefix.isEmpty()) 0f else measurer.measure(prefix, style).size.width + gapPx
+        // A group never splits (#2291). When the prefix and the widest group are wider than the width, the whole address is set smaller until
+        // they fit, one group to a line; the gap between the prefix and the first group keeps its size.
+        val widestPx = groups.maxOf { maxOf(measurer.measure(it, style).size.width, measurer.measure(it, edgeStyle).size.width) }.toFloat()
+        val naturalPx = slotPx + widestPx
+        val fixedPx = if (prefix.isEmpty()) 0f else gapPx
+        val scale = if (naturalPx <= constraints.maxWidth) 1f else (constraints.maxWidth - fixedPx) / (naturalPx - fixedPx)
+        val lineStyle = style.scaledBy(scale)
+        val lineEdgeStyle = edgeStyle.scaledBy(scale)
         val fits = floor((constraints.maxWidth - slotPx + gapPx) / (groupPx + gapPx)).toInt()
-        val perLine = min(GRID_COLUMNS, max(1, fits))
+        val perLine = if (scale < 1f) 1 else min(GRID_COLUMNS, max(1, fits))
         Column(verticalArrangement = Arrangement.spacedBy(ADDRESS_LINE_GAP)) {
             groups.chunked(perLine).forEachIndexed { lineIndex, line ->
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                     if (prefix.isNotEmpty()) {
-                        Text(text = prefix, style = style, color = if (lineIndex == 0) palette.ink3 else Color.Transparent)
+                        Text(text = prefix, style = lineStyle, color = if (lineIndex == 0) palette.ink3 else Color.Transparent, maxLines = 1, softWrap = false)
                     }
                     line.forEachIndexed { column, group ->
                         val edge = lineIndex * perLine + column == 0 || lineIndex * perLine + column == groups.lastIndex
                         Text(
                             text = group,
-                            style = if (edge) edgeStyle else style,
+                            style = if (edge) lineEdgeStyle else lineStyle,
                             color = if (edge) palette.ink else palette.ink2,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
@@ -500,6 +511,10 @@ internal fun AddressGrid(address: String, modifier: Modifier = Modifier) {
 }
 
 private const val ADDRESS_GROUP = 4
+
+/** [style] with its sizes multiplied by [scale]: the same type, set smaller (see [AddressGrid]). */
+private fun TextStyle.scaledBy(scale: Float): TextStyle =
+    if (scale == 1f) this else copy(fontSize = fontSize * scale, lineHeight = lineHeight * scale)
 
 /** The space between two lines of an address: the frame sets its lines 27 dp apart, and a line of 16 sp type takes 21 dp of ink box, plus 6. */
 private val ADDRESS_LINE_GAP = 6.dp
