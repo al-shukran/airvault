@@ -431,7 +431,7 @@ private fun AllocationLine(slices: List<AllocationSlice>, legend: Boolean) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(modifier = Modifier.size(LEGEND_SWATCH).clip(RoundedCornerShape(LEGEND_SWATCH_CORNER)).background(strength(index)))
                         Spacer(Modifier.width(LEGEND_SWATCH_GAP))
-                        Text(text = "${slice.label} ${Math.round(slice.share * PERCENT)}%", style = LEGEND, color = palette.ink2, maxLines = 1)
+                        Text(text = "${slice.label} ${Math.round(slice.share * PERCENT)}%", style = LEGEND, color = palette.ink2)
                     }
                 }
             }
