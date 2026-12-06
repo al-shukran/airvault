@@ -29,25 +29,26 @@ class TxHistory(
     private val clock: Clock,
 ) {
     /**
-     * Reads [page] of the history of [address] on [net], and stores it. Returns the number of transactions read. A Bitcoin history has one page.
+     * Reads the history of [address] on [net], and stores it. Returns the number of transactions read. An EVM history is read page by page, from the
+     * first page, until a page holds fewer than [MAX_TX_PAGE] transactions; each page is stored as it arrives, so a failed page keeps the pages before it.
+     * A Bitcoin history has one page.
      * @throws ProviderError when the providers cannot serve the history now, and [ProviderError.Unsupported] when none can serve it at all.
      */
-    suspend fun refresh(net: NetworkId, address: String, priority: Priority = Priority.VISIBLE, page: Int = 1): Int {
-        require(page >= 1) { "A page counts from 1." }
+    suspend fun refresh(net: NetworkId, address: String, priority: Priority = Priority.VISIBLE): Int {
         if (net.isBtc) {
-            require(page == 1) { "A Bitcoin history has one page." }
             val tip = scheduler.run(TipHeight(net), priority)
             return storeBitcoin(net, address, scheduler.run(AddressTxs(net, address), priority), tip)
         }
-        val fetched: List<LumioTx> = when {
-            net.isEvm -> {
-                if (preferRpc()) throw ProviderError.Unsupported()
-                val native = nativeAsset(net) ?: throw ProviderError.Unsupported()
-                scheduler.run(AddressTxHistory(net, address, page, MAX_TX_PAGE), priority).toLumioTxs(address, net, native)
-            }
-            else -> throw ProviderError.Unsupported()
+        if (!net.isEvm || preferRpc()) throw ProviderError.Unsupported()
+        val native = nativeAsset(net) ?: throw ProviderError.Unsupported()
+        var stored = 0
+        var page = 1
+        while (true) {
+            val rows = scheduler.run(AddressTxHistory(net, address, page, MAX_TX_PAGE), priority)
+            stored += write(address, rows.toLumioTxs(address, net, native))
+            if (rows.size < MAX_TX_PAGE) return stored
+            page++
         }
-        return write(address, fetched)
     }
 
     /**
