@@ -16053,4 +16053,3 @@
 ]
 }
 }
-spliced ['ethereum_send_recipient', 'ethereum_send_recipient_invalid_address', 'ethereum_send_amount', 'ethereum_send_amount_insufficient_funds', 'ethereum_send_fee_sheet']
