@@ -303,7 +303,7 @@ class LumioCoverageScreenshotTest {
         assertEquals("5 Inputs", rows.single { it.label == "Spends" }.value)
         compose.lumioSnapshot("bitcoin_send_review_multi_address") {
             SendReviewPage(
-                heading = "Send ${btcText(plan.amountSats)} from ${isolated(fromName)} to ${groupAddress(plan.recipient)}?",
+                heading = AnnotatedString("Send ${btcText(plan.amountSats)} from ${isolated(fromName)} to ${groupAddress(plan.recipient)}?"),
                 toTitle = groupAddress(plan.recipient),
                 toDetail = "",
                 toAddress = plan.recipient,
