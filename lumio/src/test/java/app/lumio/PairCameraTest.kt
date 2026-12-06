@@ -255,7 +255,16 @@ class PairCameraTest {
         compose.onNodeWithText("Reading Lensly's reply · 2 of 5").assert(isNotLive)
     }
 
-    /** The contrast of the status line's paper text, at its alpha over the brightest pixel in the line's rows, in the camera on the page. */
+    /** The camera's caption is full paper, as the frame draws it: its colour has alpha 1. */
+    @Test
+    fun captionIsFullPaper() {
+        compose.setContent { Theme { SegmentedViewfinder(progress = 0.6f, complete = false, caption = SCAN_HINT) { } } }
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(SCAN_HINT, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertEquals(PAPER, layouts.single().layoutInput.style.color)
+    }
+
+    /** The contrast of the status line's paper text over the brightest pixel in the line's rows, in the camera on the page. */
     private fun contrastOfStatus(): Float {
         val camera = compose.onNodeWithTag("camera")
         val density = camera.fetchSemanticsNode().layoutInfo.density.density
@@ -265,7 +274,7 @@ class PairCameraTest {
         val rows = ((text.top - cameraBounds.top).value * density).toInt() until ((text.bottom - cameraBounds.top).value * density).toInt()
         // The status is centred, so the first 30 dp of each row are clear of its glyphs and of the brackets (62 dp in).
         val behind = rows.flatMap { y -> (0 until (30 * density).toInt()).map { x -> pixels[x, y] } }.maxBy { it.luminance() }
-        val paper = PAPER.copy(alpha = 0.85f).compositeOver(behind)
+        val paper = PAPER.compositeOver(behind)
         val light = maxOf(paper.luminance(), behind.luminance())
         val dark = minOf(paper.luminance(), behind.luminance())
         return (light + 0.05f) / (dark + 0.05f)
