@@ -74,6 +74,19 @@ class PairRefusalTest {
     }
 
     @Test
+    fun aPairingOfDeprecatedFormat7IsRefusedByItsVersion() {
+        // Lensly 1.0.0 to 1.2.0 wrote format 7. That format is deprecated on purpose, so Lumio refuses it by its version and adds no reader (issue #2215).
+        val format7 = Cbor.encode(
+            Cbor.Dict(listOf(Cbor.Uint(1) to Cbor.Uint(7), Cbor.Uint(6) to Cbor.Uint(0), Cbor.Uint(7) to Cbor.Bytes(byteArrayOf(0x01)))),
+        )
+
+        assertEquals(
+            "This pairing uses format 7, and this app reads format ${PairingCodec.VERSION}. Update the app, then pair again.",
+            refusalOf(UR(PairingCodec.UR_TYPE, format7)),
+        )
+    }
+
+    @Test
     fun aNewerVersionOfThePairingIsRefusedByItsVersion() {
         val newer = Cbor.encode(
             Cbor.Dict(listOf(Cbor.Uint(1) to Cbor.Uint(9), Cbor.Uint(9) to Cbor.Text("a field of a later format"))),
