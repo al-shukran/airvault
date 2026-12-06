@@ -27,8 +27,10 @@ class CheckedCall private constructor(val call: ContractCall, val calldata: Byte
 class CheckedBatch private constructor(val batch: Multicall, val shape: MulticallShape, val calldata: ByteArray) {
     companion object {
         /** The checked batch for [calldata], or null when [batch] does not encode to exactly [calldata] in any shape. */
-        fun of(batch: Multicall, calldata: ByteArray): CheckedBatch? =
-            encodesAs(calldata, batch)?.let { CheckedBatch(batch, it, calldata.copyOf()) }
+        fun of(batch: Multicall, calldata: ByteArray): CheckedBatch? {
+            val copy = Multicall(batch.deadline, batch.calls.toList())
+            return encodesAs(calldata, copy)?.let { CheckedBatch(copy, it, calldata.copyOf()) }
+        }
     }
 }
 

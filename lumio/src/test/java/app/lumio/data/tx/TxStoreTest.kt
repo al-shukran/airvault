@@ -118,6 +118,23 @@ class TxStoreTest {
         tx(8, 8_000L, oneEth, account = other),
     )
 
+    private fun btcTx(name: String, status: TxStatus, confirmations: Long) = LumioTx(
+        id = "BTC:mainnet:$name",
+        network = btc,
+        account = btcAccount,
+        hash = name,
+        timestampMs = 1_000L,
+        asset = BTC_ASSET,
+        amount = BigInteger.valueOf(5_000L),
+        direction = TxDirection.IN,
+        fee = null,
+        counterparty = "bc1qother",
+        status = status,
+        confirmations = confirmations,
+        inputData = null,
+        memo = null,
+    )
+
     private fun seed() = runBlocking { store.put(rows) }
 
     private fun query(q: TxQuery): List<LumioTx> = runBlocking { store.page(q, 0, 100) }
@@ -250,27 +267,25 @@ class TxStoreTest {
 
     @Test
     fun droppingPendingRemovesOnlyThePendingRowsTheNetworkNoLongerLists() = runBlocking {
-        fun btcTx(name: String, status: TxStatus, confirmations: Long) = LumioTx(
-            id = "BTC:mainnet:$name",
-            network = btc,
-            account = btcAccount,
-            hash = name,
-            timestampMs = 1_000L,
-            asset = BTC_ASSET,
-            amount = BigInteger.valueOf(5_000L),
-            direction = TxDirection.IN,
-            fee = null,
-            counterparty = "bc1qother",
-            status = status,
-            confirmations = confirmations,
-            inputData = null,
-            memo = null,
-        )
         store.put(listOf(btcTx("aa", TxStatus.PENDING, 0L), btcTx("bb", TxStatus.PENDING, 0L), btcTx("cc", TxStatus.CONFIRMED, 10L)))
 
         store.dropPending(btcAccount, btc, keep = setOf("BTC:mainnet:bb"))
 
         assertEquals(setOf("bb", "cc"), store.page(TxQuery(accounts = setOf(btcAccount)), 0, 10).map { it.hash }.toSet())
+    }
+
+    @Test
+    fun droppingPendingRemovesAPendingRowThatOpensButDoesNotDecode() = runBlocking {
+        store.put(listOf(btcTx("aa", TxStatus.PENDING, 0L), btcTx("cc", TxStatus.CONFIRMED, 10L)))
+        // Each payload is replaced by sealed text that is not a transaction. The rows keep their names and their settled flags.
+        for (row in database.txs().rowsPage(10, 0)) {
+            val aad = "lumio-tx-row-v1".toByteArray() + row.txId + row.accountKey
+            database.txs().insertRow(TxRow(row.txId, row.accountKey, row.assetKey, row.spam, row.settled, Aead.seal(keys().encKey, aad, "{not a transaction".toByteArray())))
+        }
+
+        store.dropPending(btcAccount, btc, keep = emptySet())
+
+        assertEquals(listOf(true), database.txs().rowsPage(10, 0).map { it.settled }, "the pending row is gone and the settled row stays")
     }
 
     @Test
