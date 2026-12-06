@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,6 +25,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -30,6 +33,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
@@ -79,7 +85,7 @@ private val INDEX = ClearAirType.address.copy(fontSize = 11.5.sp, lineHeight = 1
  * first. A [lineBox] row sets its title and description in the line box of the mock's browser, centred as its flex row centres them, as the approved
  * Explore frame has them. An [address] is the row's last line, in the address style: under the header band, from the text's left edge to the gutter, when the
  * row has a description, and in the description's place when it has none. The row is full-bleed with the page gutter on each side, and it scales to 0.98 while pressed. A [destructive] row has its title in rose. A [titleLift] or [descriptionLift] moves that line up by that distance, for a mock that sets its ink higher in its line
- * than Compose does. A [chevronDrop] moves the chevron down by its distance. A [dividerDrop] moves the divider down, and a [dividerFromEdge] divider is one 1 dp rule drawn down from the row's edge, not a stroke centred on it, so it fills one pixel row at a whole-pixel edge.
+ * than Compose does. A [chevronDrop] moves the chevron down by its distance. A [dividerDrop] moves the divider down, and a [dividerFromEdge] divider is one 1 dp rule drawn down from the row's edge, not a stroke centred on it, so it fills one pixel row at a whole-pixel edge. A [valueLayout] row keeps its numbers on their words, and draws its [trailing] value under its description when its group stacks. A [descriptionRun] is the widest unbreakable part of a [descriptionLine], for the group to measure.
  */
 @Composable
 fun ClearAirRow(
@@ -107,6 +113,8 @@ fun ClearAirRow(
     chevronDrop: Dp = 0.dp,
     dividerDrop: Dp = 0.dp,
     dividerFromEdge: Boolean = false,
+    valueLayout: ValueLayout? = null,
+    descriptionRun: AnnotatedString? = null,
 ) {
     val palette = LocalClearAirPalette.current
     val titleStyle = if (lineBox) ClearAirType.rowTitle.inLineBox() else ClearAirType.rowTitle
@@ -114,6 +122,30 @@ fun ClearAirRow(
     val inset = if (leading != null) ClearAirSpacing.gutter + DISC + ClearAirSpacing.sm else ClearAirSpacing.gutter
     val footer = address != null && (description != null || descriptionLine != null)
     val minHeight = if (compact) COMPACT_HEIGHT else ROW_HEIGHT
+    val shownTitle = if (valueLayout != null) keepNumbersWithWords(title) else title
+    val shownDescription = if (valueLayout != null) description?.let(::keepNumbersWithWords) else description
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val insetPx = with(density) { (inset + ClearAirSpacing.gutter).roundToPx() }
+    val chevronPx = if (chevron) with(density) { (ClearAirSpacing.sm + 16.dp).roundToPx() } else 0
+    val smPx = with(density) { ClearAirSpacing.sm.roundToPx() }
+    val gapPx = with(density) { ClearAirSpacing.xxs.roundToPx() }
+    val stacked = valueLayout?.stacked == true && trailing != null
+    // The text column: the full row less the inset and the chevron, and beside the value (its spacer and its width) when the values do not stack.
+    val fullPx = (valueLayout?.widthPx ?: 0) - insetPx - chevronPx
+    val besidePx = fullPx - (if (trailing != null) smPx + (valueLayout?.valuePx ?: 0) else 0)
+    // The index follows the title's last word on the same line when the title and its index do not fit on one line.
+    val titleWraps = index != null && valueLayout != null && measurer.lineWidth(shownTitle, titleStyle) + gapPx + measurer.lineWidth(index, INDEX) > (if (stacked) fullPx else besidePx)
+    val inlineIndex = if (index != null && titleWraps) {
+        buildAnnotatedString {
+            append(shownTitle)
+            append(' ')
+            append(WORD_JOINER)
+            withStyle(INDEX.toSpanStyle()) { append(index) }
+        }
+    } else {
+        null
+    }
     val divided = Modifier.drawBehind {
         if (divider) {
             val y = dividerDrop.toPx()
@@ -145,14 +177,23 @@ fun ClearAirRow(
         }
         Column(modifier = Modifier.weight(1f).then(if (lineBox) Modifier.align(CssCentre) else Modifier)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = title,
-                    style = titleStyle,
-                    color = if (destructive) palette.rose else palette.ink,
-                    modifier = Modifier.weight(1f, fill = false).spokenMint(title).offset(y = -titleLift),
-                )
-                if (index != null) {
-                    Text(text = index, style = INDEX, color = palette.ink2, maxLines = 1, modifier = Modifier.padding(start = ClearAirSpacing.xxs).offset(y = -indexLift))
+                if (inlineIndex != null) {
+                    Text(
+                        text = inlineIndex,
+                        style = titleStyle,
+                        color = if (destructive) palette.rose else palette.ink,
+                        modifier = Modifier.weight(1f, fill = false).spokenMint(title).offset(y = -titleLift),
+                    )
+                } else {
+                    Text(
+                        text = shownTitle,
+                        style = titleStyle,
+                        color = if (destructive) palette.rose else palette.ink,
+                        modifier = Modifier.weight(1f, fill = false).spokenMint(title).offset(y = -titleLift),
+                    )
+                    if (index != null) {
+                        Text(text = index, style = INDEX, color = palette.ink2, maxLines = 1, modifier = Modifier.padding(start = ClearAirSpacing.xxs).offset(y = -indexLift))
+                    }
                 }
                 if (tag != null) {
                     ClearAirTag(text = tag, modifier = Modifier.padding(start = 6.dp))
@@ -165,7 +206,7 @@ fun ClearAirRow(
                 Text(text = addressRun(description, descriptionAddress), style = descriptionStyle, color = palette.ink2, modifier = descriptionModifier.spokenAs(descriptionSpoken))
             } else if (description != null) {
                 if (descriptionSuffix == null) {
-                    Text(text = description, style = descriptionStyle, color = palette.ink2, modifier = descriptionModifier.spokenMint(description).spokenAs(descriptionSpoken))
+                    Text(text = shownDescription ?: description, style = descriptionStyle, color = palette.ink2, modifier = descriptionModifier.spokenMint(description).spokenAs(descriptionSpoken))
                 } else {
                     // The word joiner keeps the suffix on its last word's line; the description is spoken without the suffix's placeholder.
                     Text(
@@ -183,10 +224,15 @@ fun ClearAirRow(
             } else if (address != null) {
                 AddressLine(address = address, modifier = Modifier.padding(top = ADDRESS_GAP))
             }
+            if (stacked && trailing != null) {
+                Box(modifier = Modifier.padding(top = STACKED_VALUE_GAP)) {
+                    CompositionLocalProvider(LocalValueStacked provides true) { trailing() }
+                }
+            }
         }
-        if (trailing != null) {
+        if (trailing != null && !stacked) {
             Spacer(Modifier.width(ClearAirSpacing.sm))
-            trailing()
+            CompositionLocalProvider(LocalValueStacked provides false) { trailing() }
         }
         if (chevron) {
             Spacer(Modifier.width(ClearAirSpacing.sm))
@@ -208,6 +254,78 @@ fun ClearAirRow(
         content = content,
     )
 }
+
+/** The gap between a stacked value and the description above it. */
+private val STACKED_VALUE_GAP = 2.dp
+
+/** Whether the value of the row being drawn sits under its description, so a trailing value aligns to the start. */
+internal val LocalValueStacked = compositionLocalOf { false }
+
+/** A space that a line may break at: one that no word joiner follows. */
+private val BREAKABLE_SPACE = Regex(" (?!$WORD_JOINER)")
+
+/**
+ * One row of a value group, as the group's stacking decision needs it: its [title] and [index], its [description] and the widest unbreakable [descriptionRun] of it,
+ * and the width in pixels of its value, or null when it has no trailing value. A [chevron] row leaves room for its chevron.
+ */
+class ValueRow(
+    val title: String,
+    val index: String? = null,
+    val description: String? = null,
+    val descriptionRun: AnnotatedString? = null,
+    val valuePx: Int? = null,
+    val chevron: Boolean = true,
+)
+
+/** Where one row of a value group lays out: the group's [widthPx], the row's [valuePx] and whether the group's values [stacked] under their descriptions. */
+class ValueLayout(val widthPx: Int, val valuePx: Int?, val stacked: Boolean)
+
+/**
+ * Whether the values of a group of [rows] stack under their descriptions, in a group [widthPx] wide. They do when one row's text column, beside its value, is narrower
+ * than the widest unbreakable run of any row's title (its last word with its index included), description or description run. Then every row of the group stacks, so
+ * the group moves together (owner ruling 2026-12-06, #1746). The rows of a group have a leading mark and a chevron, which the widths allow for.
+ */
+@Composable
+fun valuesStack(rows: List<ValueRow>, widthPx: Int): Boolean {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val insetPx = with(density) { (ClearAirSpacing.gutter + DISC + ClearAirSpacing.sm + ClearAirSpacing.gutter).roundToPx() }
+    val chevronPx = with(density) { (ClearAirSpacing.sm + 16.dp).roundToPx() }
+    val smPx = with(density) { ClearAirSpacing.sm.roundToPx() }
+    val gapPx = with(density) { ClearAirSpacing.xxs.roundToPx() }
+    return rows.any { row ->
+        val chevronSpace = if (row.chevron) chevronPx else 0
+        val besidePx = widthPx - insetPx - chevronSpace - (row.valuePx?.let { smPx + it } ?: 0)
+        besidePx < measurer.widestRun(row, gapPx)
+    }
+}
+
+/** The widest run in pixels that a row's text cannot break inside: a word of its title, its last word with its index, a word of its description, or its description run. */
+private fun TextMeasurer.widestRun(row: ValueRow, gapPx: Int): Int {
+    val title = keepNumbersWithWords(row.title)
+    val titleRun = title.split(BREAKABLE_SPACE).filter { it.isNotEmpty() }.maxOfOrNull { lineWidth(it, ClearAirType.rowTitle) } ?: 0
+    val indexRun = row.index?.let { lineWidth(title.split(BREAKABLE_SPACE).last(), ClearAirType.rowTitle) + gapPx + lineWidth(it, INDEX) } ?: 0
+    val descriptionRun = row.description?.let(::keepNumbersWithWords)?.split(BREAKABLE_SPACE)?.filter { it.isNotEmpty() }?.maxOfOrNull { lineWidth(it, ROW_DESCRIPTION) } ?: 0
+    val run = row.descriptionRun?.let { lineWidth(it, ROW_DESCRIPTION) } ?: 0
+    return maxOf(titleRun, indexRun, descriptionRun, run)
+}
+
+/** The width of [text] set on one line, in pixels. */
+internal fun TextMeasurer.lineWidth(text: String, style: TextStyle): Int = measure(text, style, softWrap = false).size.width
+
+/** The width of [text] set on one line, in pixels. */
+internal fun TextMeasurer.lineWidth(text: AnnotatedString, style: TextStyle): Int = measure(text, style, softWrap = false).size.width
+
+/** The width of a trailing value's [lines], each a text and its style, as the value draws them one under another: the widest. */
+internal fun TextMeasurer.valueWidthPx(lines: List<Pair<String, TextStyle>>): Int = lines.maxOfOrNull { (text, style) -> lineWidth(text, style) } ?: 0
+
+/**
+ * [text] with its numbers kept on their words, so a line break never leaves a number alone: a count joins the word after it ("4 accounts"), and a number that ends the
+ * text joins the word before it ("Account 1", "Algorand 0"). The space stays, with a word joiner after it, since a line may break after a plain space.
+ */
+internal fun keepNumbersWithWords(text: String): String = text
+    .replace(Regex("""(\d+) (?=\S)"""), "$1 $WORD_JOINER")
+    .replace(Regex("""(\S) (\d+)$"""), "$1 $WORD_JOINER$2")
 
 /** [description] and then [address] after a " · ": the address in the address face, and the rest in the description's face. */
 private fun addressRun(description: String?, address: String): AnnotatedString = buildAnnotatedString {

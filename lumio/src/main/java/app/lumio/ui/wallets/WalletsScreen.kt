@@ -23,6 +23,18 @@ import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.data.Clock
 import app.lumio.data.WallClock
 import app.lumio.ui.kit.ClearAirAmount
+import app.lumio.ui.kit.LocalValueStacked
+import app.lumio.ui.kit.ClearAirEyebrowTotal
+import app.lumio.ui.kit.HIDDEN_AMOUNT
+import app.lumio.ui.kit.ValueLayout
+import app.lumio.ui.kit.ValueRow
+import app.lumio.ui.kit.valueWidthPx
+import app.lumio.ui.kit.valuesStack
+import app.lumio.portfolio.PortfolioFormat
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import app.lumio.ui.kit.ClearAirChangePercent
 import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirPrimaryButton
@@ -104,17 +116,26 @@ fun WalletsScreen(
                     }
                 }
                 item(key = "wallets") {
-                    Column {
-                        rows.forEachIndexed { index, row ->
-                            ClearAirRow(
-                                title = row.name,
-                                description = row.summary,
-                                leading = { ClearAirWalletEmblem(tone = row.tone) },
-                                tag = if (row.active) "ACTIVE" else null,
-                                trailing = if (row.usd == null) null else ({ WalletValue(usd = row.usd, changePct = row.changePct, shown = showTotal) }),
-                                onClick = { onWallet(row.id) },
-                                divider = index > 0,
-                            )
+                    val measurer = rememberTextMeasurer()
+                    val amountOf: (Double) -> String = LocalFiat.current::amount
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val widthPx = with(LocalDensity.current) { maxWidth.roundToPx() }
+                        val valuePxs = rows.map { row -> row.usd?.let { measurer.valueWidthPx(walletValueLines(it, row.changePct, showTotal, amountOf)) } }
+                        val valueRows = rows.mapIndexed { index, row -> ValueRow(title = row.name, description = row.summary, valuePx = valuePxs[index]) }
+                        val stacked = valuesStack(valueRows, widthPx)
+                        Column {
+                            rows.forEachIndexed { index, row ->
+                                ClearAirRow(
+                                    title = row.name,
+                                    description = row.summary,
+                                    leading = { ClearAirWalletEmblem(tone = row.tone) },
+                                    tag = if (row.active) "ACTIVE" else null,
+                                    trailing = if (row.usd == null) null else ({ WalletValue(usd = row.usd, changePct = row.changePct, shown = showTotal) }),
+                                    onClick = { onWallet(row.id) },
+                                    divider = index > 0,
+                                    valueLayout = ValueLayout(widthPx, valuePxs[index], stacked),
+                                )
+                            }
                         }
                     }
                 }
@@ -159,19 +180,27 @@ private fun EmptyWallets(onPair: () -> Unit, modifier: Modifier = Modifier) {
 @Composable
 private fun WalletsHeader(count: Int, totalUsd: Double?, showTotal: Boolean, refreshing: Boolean, updatedAtMs: Long?, clock: Clock) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter)) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            // The eyebrow sits 11 dp under the top of the row, where the frames set it, not under its default 18 dp.
-            ClearAirEyebrow(text = "Lensly Wallets · $count", modifier = Modifier.weight(1f), top = 14.dp)
-            totalUsd?.let { usd -> ClearAirAmount(text = LocalFiat.current.amount(usd), hidden = !showTotal, style = HEADER_TOTAL_STYLE, modifier = Modifier.padding(top = 9.dp)) }
-        }
+        // The eyebrow sits 11 dp under the top of the row, where the frames set it, not under its default 18 dp.
+        ClearAirEyebrowTotal(
+            text = "Lensly Wallets · $count",
+            total = totalUsd?.let { LocalFiat.current.amount(it) },
+            totalHidden = !showTotal,
+            totalStyle = HEADER_TOTAL_STYLE,
+            top = 14.dp,
+            totalTop = 9.dp,
+        )
         FreshnessLine(refreshing = refreshing, updatedAtMs = updatedAtMs, clock = clock)
     }
 }
 
+/** The lines a wallet's value draws, each with its style, as [WalletValue] sets them: its dollars, masked when hidden, over its change when that is known. */
+private fun walletValueLines(usd: Double, changePct: Double?, shown: Boolean, amountOf: (Double) -> String): List<Pair<String, TextStyle>> =
+    listOfNotNull((if (shown) amountOf(usd) else HIDDEN_AMOUNT) to ClearAirType.rowValue, changePct?.let { PortfolioFormat.change(it) to ClearAirType.body })
+
 /** A wallet's value at the end of its row: its dollars, and under them its change over 24 hours. */
 @Composable
 private fun WalletValue(usd: Double, changePct: Double?, shown: Boolean) {
-    Column(horizontalAlignment = Alignment.End) {
+    Column(horizontalAlignment = if (LocalValueStacked.current) Alignment.Start else Alignment.End) {
         ClearAirAmount(text = LocalFiat.current.amount(usd), hidden = !shown, style = ClearAirType.rowValue)
         changePct?.let { ClearAirChangePercent(percent = it) }
     }
