@@ -188,11 +188,9 @@ def transcribed : List (String × String) := [
 "#),
   ("../chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BitcoinReview.kt", r#"private const val OP_RETURN_OPCODE: Byte = 0x6a
 "#),
-  ("../chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BitcoinReview.kt", r#"private fun scriptRow(field: BtcSignedField.OutputScript, output: BtcReviewOutput, chain: ChainId): ReviewRow = when (val paid = field.paid) {
-    is BtcOutputScript.Raw -> ReviewRow("Script", DisplayValue.Text(scriptText(paid.script.toByteArray())), outputField(output.index, "script"))
-    is BtcOutputScript.Paid -> ReviewRow(
-        "Address",
-        DisplayValue.Address(chain, paid.address),
+  ("../chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BitcoinReview.kt", r#"private fun scriptRow(paid: BtcOutputScript, chain: ChainId, field: FieldPath, notes: List<String>): ReviewRow = when (paid) {
+    is BtcOutputScript.Raw -> ReviewRow("Script", DisplayValue.Text(scriptText(paid.script.toByteArray())), field)
+    is BtcOutputScript.Paid -> ReviewRow("Address", DisplayValue.Address(chain, paid.address), field, notes = notes)
 "#)]
 
 /-! ## Source pins (FS-660, #2328): each pinned snippet occurs exactly once outside comments, inside the declaration it names -/

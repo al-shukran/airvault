@@ -1,5 +1,8 @@
 package app.airvault.chains.solana.signer
 
+/** The largest compact-u16 value: the reader refuses it above, and [SolanaMessageEncoder] refuses to write it. */
+internal const val COMPACT_U16_MAX = 65535
+
 /** A message that does not parse or fails a bounds check. [SolanaMessage.decode] turns it into a rejection. */
 class MalformedSolanaMessageException(message: String) : Exception(message)
 
@@ -34,11 +37,10 @@ class SolanaMessageReader(private val input: ByteArray) {
         var value = 0
         for (index in 0 until 3) {
             val byte = u8(what)
-            // The third byte carries bits 14 and 15 only, so it must be 0x00 to 0x03: that also refuses a fourth byte.
-            if (index == 2 && byte > 0x03) malformedSolanaMessage("$what: the length is above 65535 or longer than 3 bytes")
             value = value or ((byte and 0x7F) shl (7 * index))
             if ((byte and 0x80) == 0) {
                 if (index > 0 && byte == 0) malformedSolanaMessage("$what: the length is not in its shortest form")
+                if (value > COMPACT_U16_MAX) malformedSolanaMessage("$what: the length is above 65535 or longer than 3 bytes")
                 return value
             }
         }

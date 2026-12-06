@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,13 +51,14 @@ fun ClearAirTimeline(steps: List<ClearAirTimelineStep>, modifier: Modifier = Mod
             .clip(RoundedCornerShape(20.dp))
             .background(palette.sheet)
             .border(1.dp, palette.hairline, RoundedCornerShape(20.dp))
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .padding(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 6.dp),
     ) {
         steps.forEachIndexed { index, step ->
             val last = index == steps.lastIndex
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 61.dp)
                     .drawBehind {
                         if (!last) {
                             val x = 10.5.dp.toPx()
@@ -71,7 +73,7 @@ fun ClearAirTimeline(steps: List<ClearAirTimelineStep>, modifier: Modifier = Mod
                     .padding(vertical = 12.dp),
                 verticalAlignment = Alignment.Top,
             ) {
-                val mark = Modifier.padding(top = 1.dp).size(MARK)
+                val mark = Modifier.padding(top = 2.dp).size(MARK)
                 Box(
                     modifier = when (step.state) {
                         ClearAirStepState.Done -> mark.clip(CircleShape).background(palette.ink)
@@ -89,20 +91,20 @@ fun ClearAirTimeline(steps: List<ClearAirTimelineStep>, modifier: Modifier = Mod
                     }
                 }
                 Spacer(Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).padding(top = 2.5.dp)) {
                     Text(
                         text = step.title,
                         style = ClearAirType.rowTitle,
                         color = if (step.state == ClearAirStepState.Todo) palette.ink2 else palette.ink,
                     )
-                    Text(text = step.detail, style = ClearAirType.caption, color = palette.ink2)
+                    Text(text = step.detail, style = ClearAirType.caption, color = palette.ink2, modifier = Modifier.padding(top = 3.5.dp))
                 }
                 step.time?.let { time ->
                     Text(
                         text = time,
                         style = ClearAirType.time,
                         color = if (step.state == ClearAirStepState.Now) palette.sparkText else palette.ink2,
-                        modifier = Modifier.padding(start = 14.dp, top = 2.dp),
+                        modifier = Modifier.padding(start = 14.dp, top = 3.dp),
                     )
                 }
             }

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performScrollTo
 import app.lensly.app.AddressBookEntry
 import app.lensly.ui.theme.ClearAirTheme
 import kotlin.test.assertEquals
+import org.web3j.crypto.Keys
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -106,6 +107,8 @@ class AddressInfoSheetTest {
         }
 
         compose.onNodeWithText("Lena Park").assertIsDisplayed()
-        compose.onNodeWithText("0x5c5c 5c5c 5c5c 5c5c 5c5c\n5c5c 5c5c 5c5c 5c5c 5c5c").assertIsDisplayed()
+        // The grid shows the EIP-55 case of the address, as the rows do (#1799).
+        val groups = Keys.toChecksumAddress(address).removePrefix("0x").chunked(4)
+        compose.onNodeWithText("0x${groups.take(5).joinToString(" ")}\n${groups.drop(5).joinToString(" ")}").assertIsDisplayed()
     }
 }

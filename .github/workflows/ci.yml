@@ -78,11 +78,16 @@ jobs:
       - name: Gradle wrapper
         if: steps.scope.outputs.wrapper != 'false'
         uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          # The action's own checksum list lacks this jar, so allow its pinned SHA-256 and validate without a network fetch (#2093).
+          allow-checksums: 621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8
 
       # Every commit of the pull request carries a Signed-off-by trailer. The step runs the base branch's copy of dco_check.py, never the
-      # pull request's own, so a pull request cannot change its own DCO result (#1942). The copy reads the pull request's commits with
-      # GITHUB_TOKEN, which holds only the read permissions this job grants. Branch protection requires only the pr-ok
-      # check and no review, so a pull request that edits this file or scripts/ci/ is covered only by reading its diff before the merge.
+      # pull request's own. The copy reads the pull request's commits with GITHUB_TOKEN, which holds only the read permissions this job
+      # grants. check_ci in check-workflow-guards.sh fails when this step is removed or stops running dco_check.py (#2092). That guard
+      # reads the pull request's own tree, so a pull request that removes both is covered only by reading its diff before the merge.
+      # Branch protection requires only the pr-ok check and no review, so a pull request that edits this file or scripts/ci/ is covered
+      # only by reading its diff before the merge.
       - name: DCO
         if: github.event_name == 'pull_request'
         env:
@@ -129,6 +134,12 @@ jobs:
 
       # Kani is cached by its version, with the nightly Rust toolchain its setup installs and links from ~/.kani. A hit restores
       # the install, and the Kani step then runs no setup; a miss installs it in the Kani step (scripts/ci/run-step.sh kani).
+      - name: Read the Kani version
+        run: |
+          version=$(sed -n 's/^KANI_VERSION=//p' scripts/ci/run-step.sh)
+          test -n "$version" || { echo "error: scripts/ci/run-step.sh does not set KANI_VERSION" >&2; exit 1; }
+          echo "KANI_VERSION=$version" >> "$GITHUB_ENV"
+
       - name: Restore Kani
         id: kani-cache
         if: steps.kani-scope.outputs.islands == 'true'
@@ -140,7 +151,7 @@ jobs:
             ~/.cargo/bin/kani*
             ~/.rustup/toolchains/nightly-*
             ~/.rustup/update-hashes/nightly-*
-          key: kani-0.68.0-toolchain-${{ runner.os }}
+          key: kani-${{ env.KANI_VERSION }}-toolchain-${{ runner.os }}
 
       # The Rust toolchain that islands/rust-toolchain.toml pins, which rustup would otherwise install in each run: Kani builds the
       # islands with it, and so does Gradle for the host library the unit tests load. The runner's own toolchain is named stable,

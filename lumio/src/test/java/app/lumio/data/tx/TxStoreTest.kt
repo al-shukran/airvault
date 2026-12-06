@@ -13,9 +13,11 @@ import app.lumio.data.net.Networks
 import java.io.File
 import java.math.BigDecimal
 import java.math.BigInteger
+import java.util.concurrent.Executor
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -52,9 +54,14 @@ class TxStoreTest {
     private val oneEth: BigInteger = BigInteger.TEN.pow(18)
     private val fee: BigInteger = BigInteger.valueOf(21_000L) * BigInteger.valueOf(20_000_000_000L)
 
+    /** The reads of the store by a search: each statement that selects the rows of a query. */
+    private val reads = AtomicInteger()
+
     @Before
     fun open() {
-        database = LumioDatabase.open(context, File(tmp.root, "tx.db"))
+        database = LumioDatabase.open(context, File(tmp.root, "tx.db")) {
+            setQueryCallback({ sql, _ -> if (sql.startsWith("SELECT t.* FROM tx t ")) reads.incrementAndGet() }, Executor { it.run() })
+        }
         store = TxStore(database.txs(), keys())
     }
 
@@ -123,6 +130,18 @@ class TxStoreTest {
         store.put(listOf(rows[0]))
 
         assertEquals(rows[0], store.page(TxQuery(accounts = setOf(me)), 0, 10).single())
+    }
+
+    @Test
+    fun aSearchReadsTheStoreOnceAndItsSpamFlagIsTheFilterOfTheCount() {
+        seed()
+        reads.set(0)
+
+        val matches = runBlocking { store.search(TxQuery(accounts = setOf(me), includeSpam = true)) }
+
+        assertEquals(1, reads.get(), "one read of the store serves the page, the count and the spam count")
+        assertEquals(7, matches.size)
+        assertEquals(runBlocking<Int> { store.count(TxQuery(accounts = setOf(me))) }, matches.count { !it.spam })
     }
 
     @Test
