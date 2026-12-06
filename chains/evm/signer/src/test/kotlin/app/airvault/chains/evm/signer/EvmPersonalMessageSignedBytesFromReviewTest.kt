@@ -22,6 +22,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import org.web3j.crypto.Hash
 
@@ -78,6 +79,15 @@ class EvmPersonalMessageSignedBytesFromReviewTest {
                     "$name: removing the exclusion of ${field.value} does not block",
                 )
             }
+        }
+    }
+
+    /** A personal message has no signed domain, so its chain ID exclusion never gives the reason of a typed data domain that names no chain (#2247). */
+    @Test
+    fun noPersonalMessageGivesTheChainlessDomainReason() {
+        for ((name, message, chainId) in fixtures()) {
+            val reason = reviewOf(message, chainId).coverage.excluded[FieldPath("evm.chainId")]
+            assertNotEquals("the signed domain names no chain ID; the header shows Any Chain", reason, "$name: gives the typed data domain reason")
         }
     }
 

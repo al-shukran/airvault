@@ -25,6 +25,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import org.web3j.crypto.Hash
 
@@ -86,12 +87,35 @@ class EvmTypedDataSignedBytesFromReviewTest {
         }
     }
 
-    /** The only exclusion of a typed data review is its chain ID, which the header names. Nothing else is left out. */
+    /** The only exclusion of a typed data review is its chain ID. Nothing else is left out. */
     @Test
     fun theOnlyExclusionOfEveryTypedDataReviewIsTheChainId() {
         for ((name, json) in fixtures()) {
             assertEquals(setOf(FieldPath("evm.chainId")), reviewOf(json).coverage.excluded.keys, "$name: the exclusions differ")
         }
+    }
+
+    /**
+     * The chain ID exclusion gives a reason that is true for its fixture (#2247): a domain that names no chain says so and that the header
+     * shows Any Chain, and the header does; a domain that names a chain gets the header reason. The fixtures hold both kinds.
+     */
+    @Test
+    fun theChainIdExclusionReasonIsTrueForItsDomain() {
+        val kinds = HashSet<Boolean>()
+        for ((name, json) in fixtures()) {
+            val review = reviewOf(json)
+            val chainless = typedOf(json).domainChainId == null
+            kinds += chainless
+            val reason = review.coverage.excluded[FieldPath("evm.chainId")]
+            if (chainless) {
+                assertEquals(CHAINLESS_DOMAIN_REASON, reason, "$name: the chain ID reason differs")
+                assertEquals("Any Chain", review.network.name, "$name: the header does not show Any Chain")
+            } else {
+                assertEquals(HEADER_REASON, reason, "$name: the chain ID reason differs")
+                assertNotEquals("Any Chain", review.network.name, "$name: the header shows Any Chain")
+            }
+        }
+        assertEquals(setOf(true, false), kinds, "the fixtures do not hold both a chainless domain and a domain with a chain")
     }
 
     /** A signed integer shows its signed value: a negative one keeps its minus sign. The rebuild of its bytes is in the fixture test. */
@@ -318,6 +342,8 @@ class EvmTypedDataSignedBytesFromReviewTest {
         const val RECIPIENT = "0x6666666666666666666666666666666666666666"
         const val USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
         const val PERMIT2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+        const val CHAINLESS_DOMAIN_REASON = "the signed domain names no chain ID; the header shows Any Chain"
+        const val HEADER_REASON = "the header names the network by its chain ID"
         val PATH = listOf(PathStep(44, true), PathStep(60, true), PathStep(0, true), PathStep(0, false), PathStep(0, false))
         val TWO_256: BigInteger = BigInteger.ONE.shiftLeft(256)
 

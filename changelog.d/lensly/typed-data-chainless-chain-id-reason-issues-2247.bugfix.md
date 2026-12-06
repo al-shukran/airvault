@@ -1,0 +1,1 @@
+For typed data whose domain names no chain, the coverage reason for the excluded chain ID now reads "the signed domain names no chain ID; the header shows Any Chain" instead of saying that the header names the network by its chain ID.
