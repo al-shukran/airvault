@@ -9,6 +9,7 @@ import app.airvault.core.model.FieldPath
 import app.airvault.core.model.Review
 import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.text
+import app.lensly.app.bitcoinNetworkName
 import app.lensly.core.btc.BtcSignedFixtures.chainOf
 import app.lensly.core.btc.BtcSignedFixtures.fixtures
 import app.lensly.core.btc.BtcSignedFixtures.mainnetVectors
@@ -486,7 +487,7 @@ class BtcSignedBytesFromRowTextTest {
 
     private companion object {
         const val TESTNET4_NAME = "Bitcoin Testnet4"
-        const val MAINNET_NAME = "Bitcoin"
+        val MAINNET_NAME = bitcoinNetworkName(BtcNetwork.MAINNET)
 
         /** The address encodings the read-back knows, by the network name the review shows. */
         val ENCODINGS = mapOf(
