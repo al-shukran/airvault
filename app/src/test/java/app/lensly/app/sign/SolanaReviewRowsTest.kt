@@ -5,6 +5,7 @@ import app.airvault.chains.solana.signer.SolSignRequest
 import app.airvault.chains.solana.signer.SolSignType
 import app.airvault.chains.solana.signer.SolanaRequestCheck
 import app.airvault.chains.solana.signer.SolanaRequestReview
+import app.airvault.chains.solana.signer.SolanaTokenList
 import app.airvault.chains.solana.signer.SolanaWarning
 import app.airvault.chains.solana.signer.solanaWarningText
 import app.airvault.chains.solana.signer.toReview
@@ -622,31 +623,58 @@ class SolanaReviewRowsTest {
         assertEquals("Send 2 of an unknown token (1 decimal) from ${address(1)} to ${address(9)}?", solanaSentence(checkedTransfer(20L, 1)))
     }
 
-    /** The decimals exclusion names every amount row that shows the decimal places: a checked transfer, approval or burn. */
+    /**
+     * The decimals exclusion names every amount row that shows the decimal places: a checked transfer, approval or burn. Its wording matches
+     * the rows: a known token by its symbol, an unknown token as "an unknown token" with its decimal count in brackets. An amount with no
+     * decimals in the instruction has no decimals exclusion.
+     */
     @Test
     fun theDecimalsExclusionNamesEveryAmountRowThatShowsThem() {
         // Keys as in anUnlistedTokensHeadlineNamesItsDecimalPlaces. TransferChecked (12), ApproveChecked (13) and BurnChecked (15) each
-        // take the amount and then the decimals.
-        fun checkedInstruction(accounts: List<Int>, data: ByteArray) = transaction(
-            legacy(
-                keys = listOf(key(1), key(3), key(9), key(4), TOKEN, SYSTEM, RECENT_BLOCKHASHES, RENT),
+        // take the amount and then the decimals; Transfer (3) takes only the amount.
+        fun checkedInstruction(
+            accounts: List<Int>,
+            data: ByteArray,
+            mint: ByteArray = key(4),
+            tokens: SolanaTokenList = SolanaTokenList.EMPTY,
+        ): SolanaRequestReview {
+            val signData = legacy(
+                keys = listOf(key(1), key(3), key(9), mint, TOKEN, SYSTEM, RECENT_BLOCKHASHES, RENT),
                 instructions = listOf(Instruction(4, accounts, data)),
                 readonly = 4,
-            ),
-        )
+            )
+            return assertIs<SolanaRequestCheck.Result.Ok>(SolanaRequestCheck.check(request(signData), listOf(key(1)), tokens)).review
+        }
         val reason = "the amount row (Token Transfer, Token Approval or Token Burn) shows the amount in the decimal places the instruction " +
-            "names: a known token by its symbol, an unknown token in brackets"
-        val labels = listOf(
+            "names: a known token by its symbol, an unknown token as 'an unknown token' with its decimal count in brackets"
+        fun amountRow(request: SolanaRequestReview) = request.toReview().sections.flatMap { it.rows }.single { it.field == FieldPath("solana.amount") }
+        val rows = listOf(
             checkedInstruction(listOf(1, 3, 2, 0), byteArrayOf(12) + le64(2_000_000L) + byteArrayOf(6)),
             checkedInstruction(listOf(1, 3, 2, 0), byteArrayOf(13) + le64(1_000L) + byteArrayOf(6)),
             checkedInstruction(listOf(1, 3, 0), byteArrayOf(15) + le64(5L) + byteArrayOf(6)),
         ).map { request ->
-            val review = request.toReview()
-            assertEquals(reason, review.coverage.excluded[FieldPath("solana.decimals")])
-            review.sections.flatMap { it.rows }.single { it.field == FieldPath("solana.amount") }.label
+            assertEquals(reason, request.toReview().coverage.excluded[FieldPath("solana.decimals")])
+            amountRow(request)
         }
-        assertEquals(listOf("Token Transfer", "Token Approval", "Token Burn"), labels)
-        labels.forEach { assertTrue(reason.contains(it), it) }
+        assertEquals(listOf("Token Transfer", "Token Approval", "Token Burn"), rows.map { it.label })
+        rows.forEach { assertTrue(reason.contains(it.label), it.label) }
+        assertEquals(listOf("2 of an unknown token (6 decimals)", "0.001 of an unknown token (6 decimals)", "0.000005 of an unknown token (6 decimals)"), rows.map { it.value.text() })
+
+        val usdc = SolanaTokenList.parse(
+            """{"tokens": [{"mint": "${SolanaSplFixtures.USDC}", "symbol": "USDC", "name": "USD Coin", "decimals": 6}]}""",
+        )
+        val known = checkedInstruction(
+            listOf(1, 3, 2, 0),
+            byteArrayOf(12) + le64(2_000_000L) + byteArrayOf(6),
+            mint = Base58.decode(SolanaSplFixtures.USDC),
+            tokens = usdc,
+        )
+        assertEquals(reason, known.toReview().coverage.excluded[FieldPath("solana.decimals")])
+        assertEquals("2 USDC", amountRow(known).value.text())
+
+        val unchecked = checkedInstruction(listOf(1, 2, 0), byteArrayOf(3) + le64(2_000_000L))
+        assertNull(unchecked.toReview().coverage.excluded[FieldPath("solana.decimals")])
+        assertEquals("2000000 base units, decimals unknown", amountRow(unchecked).value.text())
     }
 
     /** An instruction Lensly does not read could do anything, so beside a transfer the headline is not a send. */
