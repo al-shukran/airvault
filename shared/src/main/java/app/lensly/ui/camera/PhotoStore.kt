@@ -246,10 +246,10 @@ private fun withoutRecord(plain: ByteArray): ByteArray {
 internal suspend fun shredThenStart(shred: () -> Boolean, shredContext: CoroutineContext, start: () -> Boolean): Boolean =
     withContext(shredContext) { shred() } && start()
 
-/** Overwrites [file] with random bytes, then deletes it. A file that cannot be overwritten is deleted all the same. True when it is gone. */
-internal fun shredFile(file: File): Boolean {
+/** Overwrites [file] with random bytes (through [overwrite]), then deletes it. A file that cannot be overwritten is deleted all the same. True when it is gone. */
+internal fun shredFile(file: File, overwrite: (File) -> Unit = ::overwriteInPlace): Boolean {
     try {
-        overwriteInPlace(file)
+        overwrite(file)
     } catch (e: IOException) {
         // Deleted below all the same.
     }
