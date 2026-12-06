@@ -1,6 +1,7 @@
 package app.lensly.core.btc
 
 import app.airvault.chains.bitcoin.signer.BtcFeeThresholds
+import app.airvault.chains.bitcoin.signer.BtcOutputScript
 import app.airvault.chains.bitcoin.signer.BtcParsedScripts
 import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.airvault.chains.bitcoin.signer.BtcRefusal
@@ -107,7 +108,7 @@ class BtcSigner(
                 owner,
                 txIn.sequence,
                 riskMarked = BtcPsbt.isRiskMarked(input),
-                spentScript = ByteVector(spent.script),
+                spentScript = BtcOutputScript.of(ByteVector(spent.script), network.chain.chainHash),
                 sighash = input.sighashType,
             )
         }
