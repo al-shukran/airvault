@@ -152,17 +152,20 @@ private fun DisplaySheets(
     ClearAirSheet(visible = picker == DisplayPicker.CURRENCY, onClose = onClose) {
         ClearAirChoiceSheet(
             title = "Currency",
-            titleTop = 10.dp,
+            titleTop = 11.dp,
             titleBottom = 6.dp,
-            bottom = 50.dp,
+            bottom = 49.dp,
+            textDividers = true,
             groups = listOf(
                 ChoiceGroup(
                     null,
-                    FiatCurrency.entries.map { currency ->
+                    FiatCurrency.entries.mapIndexed { index, currency ->
                         ChoiceRow(
                             title = currency.title,
                             detail = if (currency.symbol == currency.code) currency.code else "${currency.code} · ${currency.symbol}",
                             selected = currency == settings.currency,
+                            // The approved frame draws the full-width divider under its first row only.
+                            fullDividerBelow = index == 0,
                             onPick = {
                                 onClose()
                                 onCurrency(currency)
