@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -60,9 +61,12 @@ private val QR_SIZE = 220.dp
 private val QR_CORNER = 24.dp
 private val QR_PADDING = 16.dp
 
+/** The Copy Address capsule sits 1 dp higher than the footer's line puts it, as the frame sets it. */
+private val COPY_LIFT = (-1).dp
+
 /** The logo at the code's centre, and the white disc behind it that keeps the modules around it clear. */
 private val LOGO_SIZE = 33.dp
-private val LOGO_DISC = 52.dp
+private val LOGO_DISC = 54.dp
 
 /** The code's pixels on the sheet, and its white quiet zone in modules: the card's padding gives the rest of it. */
 private const val SCREEN_PIXELS = 384
@@ -88,7 +92,13 @@ internal fun ReceiveSheetStep(step: ReceiveStep.Receive, optedIn: Boolean?, onOp
         bottom = {
             when (val capsule = receiveCapsuleOf(step.coin, optedIn)) {
                 is ReceiveCapsule.OptInFirst -> ClearAirPrimaryButton(text = "Opt In First", onClick = { onOptIn(capsule.assetId) })
-                ReceiveCapsule.CopyAddress -> ClearAirPrimaryButton(text = if (copy.copied) "Copied ✓" else "Copy Address", onClick = copy.copy, icon = ClearAirGlyph.COPY)
+                ReceiveCapsule.CopyAddress -> ClearAirPrimaryButton(
+                    text = if (copy.copied) "Copied ✓" else "Copy Address",
+                    onClick = copy.copy,
+                    icon = ClearAirGlyph.COPY,
+                    labelStyle = ClearAirType.button,
+                    modifier = Modifier.offset(y = COPY_LIFT),
+                )
             }
             Box(modifier = Modifier.fillMaxWidth().offset(y = (-5).dp), contentAlignment = Alignment.Center) {
                 ClearAirTextAction(
@@ -135,15 +145,15 @@ internal fun ReceiveSheetStep(step: ReceiveStep.Receive, optedIn: Boolean?, onOp
                 )
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(11.dp))
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             ReceiveCodeCard(address = address, icon = step.coin.icon, description = "QR code of your $symbol address")
         }
-        ClearAirEyebrow(text = "Your $symbol Address", modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
+        ClearAirEyebrow(text = "Your $symbol Address", top = 17.dp, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
         Spacer(Modifier.height(ClearAirSpacing.xxs))
-        ClearAirAddressGrid(address = address, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter), groupsPerLine = 5)
+        ClearAirAddressGrid(address = address, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter), groupsPerLine = 5, lastGroupInk = true)
         Spacer(Modifier.height(14.dp))
-        ClearAirAlertNote(text = receiveNote(network), modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
+        ClearAirAlertNote(text = receiveNote(network), modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter).heightIn(min = 60.dp))
     }
 }
 
