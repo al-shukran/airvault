@@ -1,5 +1,7 @@
 <!--
-    Generated from chains/algorand.svg by tools/icons/convert.mjs. Do not edit by hand.
+    The Algorand mark, converted from web3icons raw-svgs/networks/branded/algorand.svg (commit d39b3e096ce9baf9eea714e711105f3cff7d4d94, MIT)
+    by the conversion in tools/icons/convert.mjs, with the black fill drawn in white. Kept outside the generated chain set, so the Home
+    collage, which shows every registry logo, does not change.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"

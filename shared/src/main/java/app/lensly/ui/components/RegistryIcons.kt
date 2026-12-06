@@ -6,7 +6,6 @@ import app.lensly.shared.R
 /** Chain logos, keyed by the `icon` value of a network entry. */
 val chainIconDrawables: Map<String, Int> = mapOf(
     "chain_abstract" to R.drawable.chain_abstract,
-    "chain_algorand" to R.drawable.chain_algorand,
     "chain_apechain" to R.drawable.chain_apechain,
     "chain_arbitrum_nova" to R.drawable.chain_arbitrum_nova,
     "chain_arbitrum_one" to R.drawable.chain_arbitrum_one,

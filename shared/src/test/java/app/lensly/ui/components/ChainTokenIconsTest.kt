@@ -10,7 +10,6 @@ import app.lensly.ui.theme.LenslyLogoBackdrop
 import app.lensly.ui.theme.LenslyLogoDarkBackdrop
 import java.io.File
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
@@ -148,11 +147,9 @@ class ChainTokenIconsTest {
     }
 
     @Test
-    fun theAlgorandNetworkShowsTheOfficialAlgorandLogoAndNeedsNoDisc() {
-        assertEquals(R.drawable.chain_algorand, chainLogo(network(icon = "chain_algorand", name = "Algorand")))
-        assertEquals(LogoTone.NEUTRAL, logoTone(R.drawable.chain_algorand))
-        assertTrue(File("src/main/res/drawable/chain_algorand.xml").readText().contains("Generated from chains/algorand.svg"))
-        assertFalse(File("src/main/res/drawable/ic_algorand.xml").exists())
+    fun theAlgorandLogoIsTheOfficialMarkAndNeedsNoDisc() {
+        assertEquals(LogoTone.NEUTRAL, logoTone(R.drawable.ic_algorand))
+        assertTrue(File("src/main/res/drawable/ic_algorand.xml").readText().contains("raw-svgs/networks/branded/algorand.svg"))
     }
 
     @Test
