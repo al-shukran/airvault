@@ -1,0 +1,1 @@
+Lumio Settings pages (Wallets, a wallet, About and Security) follow their approved frames more closely: text sizes and row and header spacing. While biometric unlock is on, Device Protection shows "Fingerprint or face" in place of the help line.

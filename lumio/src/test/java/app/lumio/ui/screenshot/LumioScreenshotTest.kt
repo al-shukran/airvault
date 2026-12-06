@@ -47,6 +47,7 @@ import app.lumio.evm.ChainRpcs
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmSettings
 import app.lumio.home.TokenAsset
+import app.lumio.pair.ADDRESS_BOOK_ALICE
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairedWallet
 import app.lumio.network.NetworkMode
@@ -154,6 +155,23 @@ class LumioScreenshotTest {
 
     /** The approved frames' size: 360 x 740 dp, with the app's top bar and bottom navigation where the frame draws them. */
     private val frameSize = DpSize(360.dp, 740.dp)
+
+    /** The paired days of the Wallets frames: noon UTC on 21 Nov and 18 Nov 2026. */
+    private val paired21Nov = 1_795_262_400_000L
+    private val paired18Nov = 1_795_003_200_000L
+
+    /** Air 1 of the Wallets frames: 30 accounts in 4 Lensly apps (10 Ethereum, 2 Bitcoin, 12 Solana, 6 Algorand), and 14 Address Book entries. */
+    private fun airOne(): PairedWallet = PairedWallet(
+        id = "wallet-Demo",
+        name = "Air 1",
+        fingerprint = 0x1a2b3c4dL,
+        createdAtMs = paired21Nov,
+        evmAccounts = PairFixtures.evmAccounts(10),
+        bitcoin = PairFixtures.allAccounts(PairFixtures.seed).take(2),
+        solana = List(12) { index -> ByteArray(32) { index.toByte() } },
+        algorand = List(6) { index -> ByteArray(32) { index.toByte() } },
+        addressBook = List(14) { ADDRESS_BOOK_ALICE.copy(id = "entry-$it") },
+    )
 
     private val settingsScreen: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -319,14 +337,14 @@ class LumioScreenshotTest {
     }
 
     @Test
-    fun settingsWallets() = compose.lumioSnapshot("settings_wallets") {
+    fun settingsWallets() = compose.lumioSnapshot("settings_wallets", frame = frameSize) {
         WalletsSettingsPage(
             offline = null, onLock = {}, onBack = {},
             wallets = {
                 WalletsSettings(
                     wallets = listOf(
-                        PairedWallet(id = "wallet-Demo", name = "Air 1", fingerprint = 0x1a2b3c4dL, createdAtMs = NOW, evmAccounts = emptyList(), bitcoin = emptyList()),
-                        PairedWallet(id = "wallet-Two", name = "Air 2", fingerprint = 0x2b3c4d5eL, createdAtMs = NOW, evmAccounts = emptyList(), bitcoin = emptyList()),
+                        airOne(),
+                        PairedWallet(id = "wallet-Two", name = "Air 2", fingerprint = 0x2b3c4d5eL, createdAtMs = paired18Nov, evmAccounts = PairFixtures.evmAccounts(3), bitcoin = emptyList()),
                     ),
                     activeId = "wallet-Demo",
                     onOpen = {},
@@ -337,15 +355,15 @@ class LumioScreenshotTest {
     }
 
     @Test
-    fun settingsWallet() = compose.lumioSnapshot("settings_wallet") {
+    fun settingsWallet() = compose.lumioSnapshot("settings_wallet", frame = frameSize) {
         WalletSettingsPage(
-            wallet = PairedWallet(id = "wallet-Demo", name = "Air 1", fingerprint = 0x1a2b3c4dL, createdAtMs = NOW, evmAccounts = emptyList(), bitcoin = emptyList()),
+            wallet = airOne(),
             tone = WalletEmblemTone.BLUE, offline = null, onRePair = {}, onRemove = {}, onBack = {}, onLock = {},
         )
     }
 
     @Test
-    fun settingsSecurity() = compose.lumioSnapshot("settings_security") {
+    fun settingsSecurity() = compose.lumioSnapshot("settings_security", frame = frameSize) {
         SecuritySettingsPage(
             // The locked mockup frame shows After 1 Minute, which is not the default, so the frame names it.
             lock = LockSettings(AutoLock.AFTER_ONE_MINUTE),
@@ -428,7 +446,7 @@ class LumioScreenshotTest {
     }
 
     @Test
-    fun settingsAbout() = compose.lumioSnapshot("settings_about") {
+    fun settingsAbout() = compose.lumioSnapshot("settings_about", frame = frameSize) {
         AboutSettingsPage(version = "0.1.0", onLicences = {}, offline = null, onLock = {}, onBack = {})
     }
 
