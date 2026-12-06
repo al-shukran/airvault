@@ -83,13 +83,13 @@ class BtcUsedIndexesTest {
     }
 
     @Test
-    fun retainDropsTheAccountsThatAreNoLongerPaired() {
+    fun dropWalletRemovesOnlyTheAccountsOfThatWallet() {
         val used = BtcUsedIndexes(session)
         used.raise("wallet-1_MAINNET", BtcUsed(receive = 20))
         used.raise("wallet-2_MAINNET", BtcUsed(change = 4))
 
-        used.retain(setOf("wallet-1_MAINNET"))
+        BtcUsedIndexes.dropWallet(session, "wallet-1")
 
-        assertEquals(mapOf("wallet-1_MAINNET" to BtcUsed(receive = 20)), BtcUsedIndexes.read(session))
+        assertEquals(mapOf("wallet-2_MAINNET" to BtcUsed(change = 4)), BtcUsedIndexes.read(session))
     }
 }

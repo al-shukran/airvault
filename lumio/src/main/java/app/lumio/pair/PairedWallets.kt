@@ -246,10 +246,14 @@ object PairedWallets {
         return PairSaved(id, created = paired == null)
     }
 
-    /** Erases the paired wallet [id], its records and its Address Book. The folder keeps its shape, as every wallet folder does. */
+    /**
+     * Erases the paired wallet [id], its records, its Address Book and the highest used indexes of its Bitcoin accounts. The folder keeps its shape, as
+     * every wallet folder does. Deleting is the only signal that the pairing is gone, since an unreadable pairing keeps its indexes.
+     */
     fun delete(session: VaultSession, id: String) {
         session.deleteWallet(id)
         PairAddressBooks.replace(session, id, emptyList())
+        BtcUsedIndexes.dropWallet(session, id)
     }
 
     /**
