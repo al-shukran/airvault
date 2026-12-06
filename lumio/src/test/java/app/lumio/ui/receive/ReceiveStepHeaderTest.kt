@@ -156,6 +156,34 @@ class ReceiveStepHeaderTest {
         )
     }
 
+    @Test
+    fun theBackArrowLinesUpWithTheHeadingAtNormalText() = assertArrowLinesUpWithHeading(fontScale = 1f, Header.USDC)
+
+    @Test
+    fun theBackArrowLinesUpWithTheHeadingWhenTheLabelSplitsAtNormalText() = assertArrowLinesUpWithHeading(fontScale = 1f, Header.ALGO)
+
+    @Test
+    fun theBackArrowLinesUpWithTheHeadingAtLargerText() = assertArrowLinesUpWithHeading(fontScale = 1.3f, Header.ALGO)
+
+    @Test
+    fun theBackArrowLinesUpWithTheHeadingAtLargestText() = assertArrowLinesUpWithHeading(fontScale = 2f, Header.ALGO)
+
+    /**
+     * The arrow's glyph is centred in its target, and its drawn stroke starts [ARROW_INK] dp into the glyph's box. The ink of the arrow must sit within 1 dp
+     * of the heading's left edge, as the approved frame draws it.
+     */
+    private fun assertArrowLinesUpWithHeading(fontScale: Float, header: Header) {
+        showAccountStep(fontScale, header)
+
+        val heading = compose.onNodeWithText("Into Which Account?").fetchSemanticsNode().boundsInRoot.left
+        val arrowInk = compose.onNodeWithContentDescription("Back").fetchSemanticsNode().boundsInRoot.center.x + (ARROW_INK - ARROW_GLYPH / 2) * DENSITY
+
+        assertTrue(
+            abs(arrowInk - heading) <= DENSITY,
+            "the back arrow's left edge is $arrowInk px and the heading's is $heading px at font scale $fontScale",
+        )
+    }
+
     private fun assertStepOnItsOwnLine(fontScale: Float, header: Header = Header.ALGO) {
         showAccountStep(fontScale, header)
 
@@ -178,5 +206,9 @@ class ReceiveStepHeaderTest {
     private companion object {
         /** A 360 dp phone at 420 dpi, the density the Lumio frames are drawn at. */
         const val DENSITY = 2.625f
+
+        /** The back arrow's glyph box, in dp: the path's tip is at 4 of its 24 units, so the stroke starts 4/24 of the glyph in. */
+        const val ARROW_GLYPH = 22f
+        const val ARROW_INK = 22f * 4f / 24f
     }
 }

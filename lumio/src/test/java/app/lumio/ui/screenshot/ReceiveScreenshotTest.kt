@@ -75,14 +75,88 @@ class ReceiveScreenshotTest {
         "receive_choose_account_light",
         beforeCapture = { pick("USD Coin", "Base") },
     ) { ReceiveSheetScene(assets = assets()) }
+
+    @Test
+    fun receiveChooseAccountFont13() = compose.receiveFrame(
+        "receive_choose_account_font_1_3",
+        fontScale = 1.3f,
+        beforeCapture = { pick("USD Coin", "Base") },
+    ) { ReceiveSheetScene(assets = assets()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun receiveChooseAccountFont13Light() = compose.receiveFrame(
+        "receive_choose_account_font_1_3_light",
+        fontScale = 1.3f,
+        beforeCapture = { pick("USD Coin", "Base") },
+    ) { ReceiveSheetScene(assets = assets()) }
+
+    @Test
+    fun receiveChooseAccountFont20() = compose.receiveFrame(
+        "receive_choose_account_font_2_0",
+        fontScale = 2f,
+        beforeCapture = { pick("USD Coin", "Base") },
+    ) { ReceiveSheetScene(assets = assets()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun receiveChooseAccountFont20Light() = compose.receiveFrame(
+        "receive_choose_account_font_2_0_light",
+        fontScale = 2f,
+        beforeCapture = { pick("USD Coin", "Base") },
+    ) { ReceiveSheetScene(assets = assets()) }
+
+    @Test
+    fun receiveChooseAccountLongestLabel() = compose.receiveFrame(
+        "receive_choose_account_longest_1_0",
+        beforeCapture = { pick("Algorand") },
+    ) { ReceiveSheetScene(assets = assets()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun receiveChooseAccountLongestLabelLight() = compose.receiveFrame(
+        "receive_choose_account_longest_1_0_light",
+        beforeCapture = { pick("Algorand") },
+    ) { ReceiveSheetScene(assets = assets()) }
+
+    @Test
+    fun receiveChooseAccountLongestLabelFont13() = compose.receiveFrame(
+        "receive_choose_account_longest_1_3",
+        fontScale = 1.3f,
+        beforeCapture = { pick("Algorand") },
+    ) { ReceiveSheetScene(assets = assets()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun receiveChooseAccountLongestLabelFont13Light() = compose.receiveFrame(
+        "receive_choose_account_longest_1_3_light",
+        fontScale = 1.3f,
+        beforeCapture = { pick("Algorand") },
+    ) { ReceiveSheetScene(assets = assets()) }
+
+    @Test
+    fun receiveChooseAccountLongestLabelFont20() = compose.receiveFrame(
+        "receive_choose_account_longest_2_0",
+        fontScale = 2f,
+        beforeCapture = { pick("Algorand") },
+    ) { ReceiveSheetScene(assets = assets()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun receiveChooseAccountLongestLabelFont20Light() = compose.receiveFrame(
+        "receive_choose_account_longest_2_0_light",
+        fontScale = 2f,
+        beforeCapture = { pick("Algorand") },
+    ) { ReceiveSheetScene(assets = assets()) }
 }
 
 /** A golden in the approved frame's 360 × 740 dp, as the Portfolio goldens are. */
 private fun ComposeContentTestRule.receiveFrame(
     name: String,
+    fontScale: Float = 1f,
     beforeCapture: ComposeContentTestRule.() -> Unit = {},
     content: @Composable () -> Unit,
-) = lumioSnapshot(name = name, beforeCapture = beforeCapture, frame = DpSize(360.dp, 740.dp), content = content)
+) = lumioSnapshot(name = name, beforeCapture = beforeCapture, frame = DpSize(360.dp, 740.dp), fontScale = fontScale, content = content)
 
 /**
  * Taps each row named in [rows], in order, as a person would: each tap is one step of the Receive. The clock runs during a tap, because the press
@@ -156,7 +230,7 @@ private fun assets(): List<ReceiveCoin> {
         ),
         ReceiveCoin("BTC", "Bitcoin", "BTC · 2 accounts", true, AssetIconSpec.Bitcoin, listOf(ReceiveNetwork("Bitcoin Testnet4", AssetIconSpec.Bitcoin, listOf(pulsar)))),
         ReceiveCoin("SOL", "Solana", "SOL · 1 account", true, AssetIconSpec.Solana, listOf(ReceiveNetwork("Solana Devnet", AssetIconSpec.Solana, listOf(pulsar)))),
-        ReceiveCoin("ALGO", "Algorand", "ALGO · 17 accounts", false, AssetIconSpec.Algorand, listOf(ReceiveNetwork("Algorand Testnet", AssetIconSpec.Algorand, listOf(pulsar)))),
+        ReceiveCoin("ALGO", "Algorand", "ALGO · 17 accounts", false, AssetIconSpec.Algorand, listOf(ReceiveNetwork("Algorand Testnet", AssetIconSpec.Algorand, listOf(pulsar, felix)))),
         ReceiveCoin("MON", "Monad", "MON · Ethereum App accounts", false, AssetIconSpec.Chain(registry.network(10143L)), listOf(monad)),
     )
 }
