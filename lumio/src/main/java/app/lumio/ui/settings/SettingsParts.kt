@@ -77,7 +77,7 @@ internal fun SettingsHeading(title: String, top: Dp) {
 internal fun SettingsFact(label: String, value: String, last: Boolean = false) {
     val palette = LocalClearAirPalette.current
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter)) {
-        Row(modifier = Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(modifier = Modifier.fillMaxWidth().height(if (last) 40.dp else 39.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text(text = label, style = ClearAirType.body, color = palette.ink2)
             Text(text = value, style = ClearAirType.rowTitle, color = palette.ink, textAlign = TextAlign.End)
         }

@@ -8,8 +8,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.lensly.ui.flow.PasswordCheck
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -33,14 +36,25 @@ internal const val WRONG_CURRENT_PASSWORD = "That isn't your current password"
 
 /** The Auto-Lock row of the Security page: its value in words. [onOpen] asks the page to open [AutoLockSheet]. */
 @Composable
-fun AutoLockRow(current: AutoLock, onOpen: () -> Unit) {
+fun AutoLockRow(
+    current: AutoLock,
+    onOpen: () -> Unit,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
+    titleLift: Dp = 0.dp,
+    descriptionLift: Dp = 0.dp,
+) {
     val palette = LocalClearAirPalette.current
     ClearAirRow(
         title = "Auto-Lock",
         description = "When Lumio locks itself",
         leading = { ClearAirGlyphDisc(ClearAirGlyph.CLOCK, size = 19.dp) },
-        trailing = { Text(text = current.label, style = ClearAirType.body, color = palette.ink) },
+        trailing = { Text(text = current.label, style = ClearAirType.body.copy(fontSize = 13.sp, lineHeight = 18.sp), color = palette.ink) },
         onClick = onOpen,
+        compact = compact,
+        modifier = modifier,
+        titleLift = titleLift,
+        descriptionLift = descriptionLift,
     )
 }
 

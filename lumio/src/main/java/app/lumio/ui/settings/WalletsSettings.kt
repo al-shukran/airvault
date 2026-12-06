@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
@@ -16,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.lensly.ui.components.lumioPress
 import app.lensly.ui.theme.ClearAirMotion
 import app.lensly.ui.theme.ClearAirSpacing
@@ -54,6 +56,9 @@ private fun accountCount(wallet: PairedWallet): Int = wallet.evmAccounts.size + 
 
 private fun plural(count: Int, noun: String): String = "$count $noun${if (count == 1) "" else "s"}"
 
+/** The caption of the Wallets page: the body face at 13 on 18, as the frame sets it. */
+private val CAPTION_STYLE = ClearAirType.body.copy(fontSize = 13.sp, lineHeight = 18.sp)
+
 /** A wallet's line in a list: its account count and the day it was paired, such as "30 accounts · paired 21 Nov". */
 fun walletSummary(wallet: PairedWallet): String {
     val paired = SimpleDateFormat("d MMM", Locale.ENGLISH).format(Date(wallet.createdAtMs))
@@ -77,19 +82,22 @@ fun WalletsSettings(wallets: List<PairedWallet>, activeId: String?, onOpen: (Pai
                 leading = { ClearAirWalletEmblem(tone = WalletEmblemTone.at(index)) },
                 tag = if (wallet.id == activeId) "ACTIVE" else null,
                 onClick = { onOpen(wallet) },
-                modifier = Modifier.testTag(walletRowTag(wallet.id)),
+                modifier = Modifier.testTag(walletRowTag(wallet.id)).offset(y = if (index > 0) (-1).dp else 0.dp),
+                titleLift = 1.dp,
+                descriptionLift = (-2).dp,
             )
         }
         ClearAirTextAction(
             text = if (wallets.isEmpty()) "Pair a Wallet" else "Pair Another Wallet",
             onClick = onPair,
             icon = ClearAirGlyph.PLUS,
-            modifier = Modifier.padding(start = ClearAirSpacing.gutter, top = ClearAirSpacing.xs).testTag(PAIR_WALLET_TAG),
+            iconDrop = 2.dp,
+            modifier = Modifier.padding(start = ClearAirSpacing.gutter, top = ClearAirSpacing.xs).offset(y = (-12).dp).testTag(PAIR_WALLET_TAG),
         )
         Text(
             text = if (wallets.isEmpty()) "No wallets paired yet. Pair one from Lensly." else "Wallet and account names come from Lensly. Rename them there, then re-pair.",
             modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.sm),
-            style = ClearAirType.body,
+            style = CAPTION_STYLE,
             color = palette.ink2,
         )
     }
@@ -106,17 +114,17 @@ fun WalletSettingsPage(wallet: PairedWallet, tone: WalletEmblemTone, offline: St
     var removing by remember { mutableStateOf(DebugDemoData.flag("wallet:remove")) }
     SettingsFrame(title = wallet.name, offline = offline, onBack = onBack, onLock = onLock, backLabel = SettingsPage.WALLETS.title) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.xxs),
+            modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = 2.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ClearAirWalletEmblem(tile = 56.dp, tone = tone)
             Spacer(Modifier.width(14.dp))
             Column {
-                Text(text = wallet.name, style = ClearAirType.titleL, color = palette.ink)
-                Text(text = "Named on Lensly · can't be edited here", style = ClearAirType.body, color = palette.ink2)
+                Text(text = wallet.name, style = ClearAirType.titleL, color = palette.ink, modifier = Modifier.offset(y = (-1).dp))
+                Text(text = "Named on Lensly · can't be edited here", style = ClearAirType.body, color = palette.ink2, modifier = Modifier.offset(y = 2.dp))
             }
         }
-        Column(modifier = Modifier.padding(top = 14.dp)) {
+        Column(modifier = Modifier.padding(top = 7.dp)) {
             SettingsFact(label = "Paired", value = SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(Date(wallet.createdAtMs)))
             val apps = wallet.families.size
             SettingsFact(label = "Accounts", value = "${accountCount(wallet)} in ${plural(apps, "Lensly app")}")
@@ -128,7 +136,7 @@ fun WalletSettingsPage(wallet: PairedWallet, tone: WalletEmblemTone, offline: St
             description = "Adds new accounts, names and address-book entries. Keeps your watchlist and settings.",
             leading = { ClearAirGlyphDisc(ClearAirGlyph.REFRESH, size = 19.dp) },
             onClick = onRePair,
-            modifier = Modifier.padding(top = ClearAirSpacing.sm, bottom = ClearAirSpacing.xxs),
+            modifier = Modifier.padding(top = 14.dp, bottom = ClearAirSpacing.xxs),
         )
         RowDivider(indent = ROW_DIVIDER_INDENT)
         ClearAirRow(
@@ -136,7 +144,9 @@ fun WalletSettingsPage(wallet: PairedWallet, tone: WalletEmblemTone, offline: St
             description = "Lensly and your keys are not affected",
             leading = { ClearAirGlyphDisc(ClearAirGlyph.TRASH, color = LocalClearAirPalette.current.rose, size = 19.dp) },
             destructive = true,
-            modifier = Modifier.padding(top = ClearAirSpacing.xxs).testTag(DELETE_WALLET_TAG).lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = { removing = true }),
+            titleLift = 1.dp,
+            descriptionLift = (-2).dp,
+            modifier = Modifier.testTag(DELETE_WALLET_TAG).lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = { removing = true }),
         )
     }
     if (removing) {

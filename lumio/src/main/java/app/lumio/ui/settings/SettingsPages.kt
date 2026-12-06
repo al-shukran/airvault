@@ -3,6 +3,7 @@ package app.lumio.ui.settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -21,6 +22,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.lensly.ui.flow.PasswordCheck
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -30,7 +32,6 @@ import app.lumio.data.config.AutoLock
 import app.lumio.data.config.LockSettings
 import app.lumio.data.config.TransactionSettings
 import app.lumio.ui.home.LumioMark
-import app.lumio.ui.kit.ClearAirAlertNote
 import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirGlyphDisc
@@ -40,6 +41,7 @@ import app.lumio.ui.kit.ClearAirStopSlider
 import app.lumio.ui.kit.ClearAirSwitch
 import app.lumio.ui.kit.ClearAirSwitchRow
 import app.lumio.ui.kit.LocalPageScroll
+import app.lumio.ui.kit.NoteCard
 import app.lumio.ui.kit.PageScroll
 import app.lumio.ui.shell.LumioPageScreen
 import app.lumio.ui.wallets.ROW_DIVIDER_INDENT
@@ -110,8 +112,6 @@ data class BiometricSwitch(val on: Boolean, val canEnable: Boolean)
 /** Why Biometric Unlock cannot be turned on: the phone has no strong biometric enrolled. I9 says the same. */
 const val BIOMETRIC_UNAVAILABLE_REASON = "Set up a fingerprint or face unlock on this phone first."
 
-/** The help line of the Device Protection row while Biometric Unlock is on: the unlock page opens the prompt only from Done with nothing typed, and shows nothing of it. */
-const val BIOMETRIC_UNLOCK_HELP = "To use your fingerprint, leave the password empty and tap Done."
 
 /**
  * The Security page: the App Password, whose row opens its change, the Duress Password, whose row opens its set and reads "Set" once it is set, and Device Protection, whose switch turns Biometric Unlock off, or on after the App
@@ -159,16 +159,21 @@ fun SecuritySettingsPage(
         ClearAirRow(
             title = "Password",
             description = "Change your Lumio password",
-            leading = { ClearAirGlyphDisc(ClearAirGlyph.KEY, size = 19.dp) },
+            leading = { ClearAirGlyphDisc(ClearAirGlyph.KEY, size = 19.dp, modifier = Modifier.offset(y = (-3).dp)) },
             onClick = onChangePassword,
+            titleLift = 4.dp,
+            descriptionLift = 2.dp,
+            chevronDrop = (-3).dp,
         )
         RowDivider(indent = ROW_DIVIDER_INDENT)
         DuressRow(set = duressSet, onClick = onDuress)
         RowDivider(indent = ROW_DIVIDER_INDENT)
         ClearAirRow(
             title = "Device Protection",
+            compact = true,
+            titleLift = 2.dp,
             description = when {
-                biometric.on -> BIOMETRIC_UNLOCK_HELP
+                biometric.on -> "Fingerprint or face"
                 enabled -> "Fingerprint or face"
                 else -> BIOMETRIC_UNAVAILABLE_REASON
             },
@@ -182,9 +187,20 @@ fun SecuritySettingsPage(
             description = "How you open Lumio",
             leading = { ClearAirGlyphDisc(ClearAirGlyph.HAND, size = 19.dp) },
             onClick = onEntryGesture,
+            compact = true,
+            modifier = Modifier.offset(y = (-2).dp),
+            titleLift = 2.dp,
+            descriptionLift = (-2).dp,
         )
         RowDivider(indent = ROW_DIVIDER_INDENT)
-        AutoLockRow(current = lock.autoLock, onOpen = { sheetOpen = true })
+        AutoLockRow(
+            current = lock.autoLock,
+            onOpen = { sheetOpen = true },
+            compact = true,
+            modifier = Modifier.offset(y = (-3).dp),
+            titleLift = 1.dp,
+            descriptionLift = (-1).dp,
+        )
         ClearAirNote(text = "Every change except turning off Device Protection asks for your current password first.", modifier = Modifier.padding(top = ClearAirSpacing.sm))
     }
 }
@@ -197,8 +213,11 @@ private fun DuressRow(set: Boolean, onClick: () -> Unit) {
         title = "Duress Password",
         description = "Opens an empty Lumio if you're forced to unlock",
         leading = { ClearAirGlyphDisc(ClearAirGlyph.SHIELD, size = 19.dp) },
-        trailing = { Text(text = if (set) "Set" else "Not Set", style = ClearAirType.body, color = if (set) palette.ink else palette.sparkText) },
+        trailing = { Text(text = if (set) "Set" else "Not Set", style = ClearAirType.body.copy(fontSize = 13.sp, lineHeight = 18.sp), color = if (set) palette.ink else palette.sparkText) },
         onClick = onClick,
+        modifier = Modifier.offset(y = (-4).dp),
+        titleLift = 1.dp,
+        descriptionLift = (-4).dp,
     )
 }
 
@@ -215,17 +234,20 @@ fun AboutSettingsPage(version: String, offline: String?, onLicences: () -> Unit,
     val palette = LocalClearAirPalette.current
     SettingsFrame(title = "About Lumio", offline = offline, onBack = onBack, onLock = onLock, backLabel = SETTINGS_BACK) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.xl),
+            modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.xl - ClearAirSpacing.xxs),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             LumioMark(size = 72.dp)
-            Text(text = "Lumio", modifier = Modifier.padding(top = ClearAirSpacing.sm), style = ClearAirType.titleL, color = palette.ink)
-            Text(text = "The AirVault companion app", style = ClearAirType.body, color = palette.ink2)
-            Text(text = "Version $version", modifier = Modifier.padding(top = 6.dp), style = ClearAirType.address, color = palette.ink)
+            Text(text = "Lumio", modifier = Modifier.padding(top = 19.dp), style = ClearAirType.titleL, color = palette.ink)
+            Text(text = "The AirVault companion app", modifier = Modifier.padding(top = 4.dp), style = ClearAirType.body.copy(fontSize = 13.sp, lineHeight = 18.sp), color = palette.ink2)
+            Text(text = "Version $version", modifier = Modifier.padding(top = 7.dp), style = ClearAirType.address, color = palette.ink)
         }
-        ClearAirAlertNote(
+        NoteCard(
+            glyph = ClearAirGlyph.ALERT,
             text = "AirVault has no token, no sale and no support team. Anyone who says otherwise is trying to take your money.",
-            modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter).padding(top = ClearAirSpacing.lg),
+            modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter).padding(top = 25.dp),
+            textStyle = ClearAirType.body.copy(fontSize = 13.sp, lineHeight = 18.sp),
+            vertical = 14.dp,
         )
         ClearAirRow(
             title = stringResource(R.string.settings_licences_open),
@@ -233,6 +255,8 @@ fun AboutSettingsPage(version: String, offline: String?, onLicences: () -> Unit,
             leading = { ClearAirGlyphDisc(ClearAirGlyph.DOC, size = 19.dp) },
             onClick = onLicences,
             modifier = Modifier.padding(top = 10.dp),
+            titleLift = 2.dp,
+            descriptionLift = (-2).dp,
         )
         SettingsGroup(title = stringResource(R.string.settings_sources_heading)) {
             ClearAirRow(title = stringResource(R.string.settings_sources_bitcoin_title), description = stringResource(R.string.settings_sources_bitcoin_body))

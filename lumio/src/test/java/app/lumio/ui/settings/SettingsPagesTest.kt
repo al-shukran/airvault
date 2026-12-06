@@ -295,11 +295,9 @@ class SettingsPagesTest {
             }
         }
 
-        compose.onNodeWithText(BIOMETRIC_UNLOCK_HELP).assertDoesNotExist()
         compose.onNodeWithText("Fingerprint or face").performScrollTo().assertIsDisplayed()
         biometric = BiometricSwitch(on = true, canEnable = true)
-        compose.onNodeWithText(BIOMETRIC_UNLOCK_HELP).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Fingerprint or face").assertDoesNotExist()
+        compose.onNodeWithText("Fingerprint or face").performScrollTo().assertIsDisplayed()
     }
 
     @Test
