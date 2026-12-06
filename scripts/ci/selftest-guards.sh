@@ -99,6 +99,11 @@ rm "$work/tree/lumio/src/main/AndroidManifest.xml"
 expect_fail "XML that cannot be parsed" "$cleartext" "$work/tree"
 expect_pass "the repository sources" "$cleartext"
 
+# --- UPSTREAM.sha256 names the upstream c/ path of each vendored directory (#2095): a reviewer who follows it must not get a 404.
+for dir in common enc include/brotli; do
+    grep -q "c/$dir/" "$root/app/src/main/cpp/brotli/UPSTREAM.sha256" || fail "UPSTREAM.sha256 does not name the upstream path c/$dir/"
+done
+
 # --- check-java-sources.sh: each case is a copy of the vendored Brotli decoder plus one change (#2329).
 java=$root/scripts/ci/check-java-sources.sh
 java_tree() {
