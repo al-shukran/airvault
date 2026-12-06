@@ -171,7 +171,7 @@ names only `Vault` declares (`unlockWithVaultKey`, `setFailureLimits`, `finishPe
 counts except the test sets. A listed file also fails when it declares an exported component of an `AndroidManifest`, or lies under a QR,
 UR or network package that the list's header names. An exported component's file must not name a class declared in a listed file. A
 reviewed exception to that last rule goes in `scripts/ci/vault-entry-exemptions.txt`, and the guard refuses any path outside a debug source
-set there. The one exemption today is `DebugDemoActivity.kt`: it is debug only, exported only behind `android.permission.DUMP`, and starts
+set there. The one exemption today is `DebugDemoActivity.kt`: it is debug only, exported behind `android.permission.DUMP` and refusing any launch that is not from the shell's uid, and starts
 `DebugDemoSeed.kt`, which is a listed caller. The guard checks the callers only. FS-655 (`docs/formal-verification/fs-655-vault-fail-closed-wipe.md`)
 states why the callers matter, and a new caller needs a review under it before it is listed.
 
