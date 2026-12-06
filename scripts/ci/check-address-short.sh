@@ -3,7 +3,7 @@
 # Only app/, lumio/, shared/, vault/, vault-gate/, lumio-gate/, core/, chains/ and abi/ are checked. Fails when a Kotlin or Java file under a module's
 # shipped source set (src/main or src/release), outside the exceptions below, holds an ellipsis and cuts a string, which is how a local 4...4 helper is written:
 #   - an ellipsis is "…", "...", "..", a \u2026 escape, 0x2026, 8230 (also toChar, toChars or %c), dots built from characters or joined strings, any-case typography.ellipsis, or a name (val NAME(: Type)? =) set from one of these in any checked file;
-#   - a cut is two slicing calls (take, takeLast, drop, dropLast, substring, slice, removeRange, subSequence, chunked, windowed, a %.Ns width, a regex .{n} count, or a function reference such as String::takeLast) or a substring(0, ..);
+#   - a cut is two slicing calls (take, takeLast, drop, dropLast, substring, slice, removeRange, subSequence, chunked, windowed, replaceRange, a %.Ns width, a regex .{n} count, or a function reference such as String::takeLast) or a substring(0, ..);
 #   - one unit is one function (to its closing brace or the end of its expression body) or the code between functions, so a lambda or a val
 #     after a function is its own unit; a function that spreads the work over helpers is caught by the file rule: an ellipsis, a head slice
 #     (take, substring(0, ..), dropLast) and a tail slice (takeLast, drop, substring(n)) anywhere in the file's checked code (#1766-#1769).
@@ -42,10 +42,10 @@ ELLIPSIS_CONSTANT = re.compile(r"\b(?:val|var|String)\s+(\w+)\s*(?::\s*[\w.<>?]+
 TOP_LEVEL_CONSTANT = re.compile(r"^(?:(?:private|internal|public)\s+)?(?:const\s+)?val\s+(\w+)\s*(?::\s*[\w.<>?]+\s*)?=[^\n]*(?:" + ELLIPSIS + ")", re.M)
 UNICODE_ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})")
 REGEX_COUNT = r"\.\{\d+(?:,\d*)?\}"
-SLICE = re.compile(r"\b(?:take|takeLast|drop|dropLast|substring|slice|removeRange|subSequence|chunked|windowed)\s*\(|::\s*(?:take|takeLast|drop|dropLast|substring|slice|removeRange|subSequence|chunked|windowed)\b|%\.\d+s|" + REGEX_COUNT)
+SLICE = re.compile(r"\b(?:take|takeLast|drop|dropLast|substring|slice|removeRange|subSequence|chunked|windowed|replaceRange)\s*\(|::\s*(?:take|takeLast|drop|dropLast|substring|slice|removeRange|subSequence|chunked|windowed)\b|%\.\d+s|" + REGEX_COUNT)
 ZERO = r"0(?:[xX]0+)?[lL]?"
-HEAD = re.compile(r"\b(?:take|dropLast)\s*\(|::\s*(?:take|dropLast|substring)\b|\bsubstring\s*\(\s*" + ZERO + r"\s*,|%\.\d+s|" + REGEX_COUNT)
-TAIL = re.compile(r"\b(?:takeLast|drop)\s*\(|::\s*(?:takeLast|drop|substring)\b|\bsubstring\s*\((?!\s*" + ZERO + r"\s*,)|%\.\d+s|" + REGEX_COUNT)
+HEAD = re.compile(r"\b(?:take|dropLast|replaceRange)\s*\(|::\s*(?:take|dropLast|substring)\b|\bsubstring\s*\(\s*" + ZERO + r"\s*,|\bchunked\s*\([^)]*\)\s*\.\s*first\b|%\.\d+s|" + REGEX_COUNT)
+TAIL = re.compile(r"\b(?:takeLast|drop|replaceRange)\s*\(|::\s*(?:takeLast|drop|substring)\b|\bsubstring\s*\((?!\s*" + ZERO + r"\s*,)|\bchunked\s*\([^)]*\)\s*\.\s*last\b|%\.\d+s|" + REGEX_COUNT)
 SUBSTRING_FROM_ZERO = re.compile(r"\bsubstring\s*\(\s*0\s*,\s*(?:0[xX][0-9a-fA-F]+|\d+|[A-Z][A-Z0-9_]*)\s*\)")
 SKIP = re.compile(r'//[^\n]*|/\*.*?\*/|"""(?:.|\n)*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\\\'\n])\'', re.S)
 CONTINUES = re.compile(r"\s*(?:[.+\-*/%&|?:]|else\b)")
