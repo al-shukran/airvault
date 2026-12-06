@@ -147,10 +147,11 @@ class ChainTokenIconsTest {
     }
 
     @Test
-    fun theAlgorandMarkSitsOnALightDiscOnlyOnADarkPage() {
-        assertEquals(LogoTone.DARK, logoTone(R.drawable.ic_algorand))
-        assertEquals(LenslyLogoBackdrop, backdropColor(LogoTone.DARK, onDarkPage = true))
-        assertNull(backdropColor(LogoTone.DARK, onDarkPage = false))
+    fun theAlgorandLogoIsTheOfficialMarkAndSitsOnADarkDiscOnlyOnALightPage() {
+        assertTrue(File("src/main/res/drawable/ic_algorand.xml").readText().contains("raw-svgs/networks/branded/algorand.svg"))
+        assertEquals(LogoTone.PALE, logoTone(R.drawable.ic_algorand))
+        assertEquals(LenslyLogoDarkBackdrop, backdropColor(LogoTone.PALE, onDarkPage = false))
+        assertNull(backdropColor(LogoTone.PALE, onDarkPage = true))
     }
 
     @Test

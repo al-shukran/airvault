@@ -13,3 +13,7 @@ abstract, apechain, arbitrum-nova, arbitrum-one, aurora, avalanche, base, berach
 ## Not included
 
 No logo in the source set: opBNB, Hyperliquid L1, Story, Somnia, Eclipse, and most other pre-launch or niche L1s. If you need one, drop the official SVG here using the same kebab-case naming.
+
+## Converted outside the generated set
+
+- **Algorand:** `shared/src/main/res/drawable/ic_algorand.xml` is converted from `raw-svgs/networks/branded/algorand.svg` at commit d39b3e096ce9baf9eea714e711105f3cff7d4d94 (MIT). It is not in `RegistryIcons.kt`, so the Home collage does not show it.
