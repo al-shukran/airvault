@@ -330,8 +330,8 @@ fun SendAmountPage(
 }
 
 /**
- * The Review page, step 3 of 5, in order of risk: the heading in Lensly's own sentence, then the recipient with the full address in two rows of five
- * groups, then the amount, the most the fee can be, the network and the sender. [warnings] and [firstTime] say what to look at before signing.
+ * The Review page, step 3 of 5, in order of risk: the heading in Lensly's own sentence, then the recipient with the full address in groups of four,
+ * wrapped to as many rows as the width takes, then the amount, the most the fee can be, the network and the sender. [warnings] and [firstTime] say what to look at before signing.
  * Show to Lensly is the one primary action; Edit goes back to the Amount page with the send kept.
  */
 @Composable
