@@ -31,6 +31,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import app.lensly.app.export.AccountExportView
 import app.lensly.ui.components.AddressIcon
 import app.lensly.ui.components.AddressText
+import app.lensly.ui.components.ChainIcon
 import app.lensly.ui.components.LenslyScreen
 import app.lensly.ui.components.PillButton
 import app.lensly.ui.gate.PasswordBuffer
@@ -115,7 +116,12 @@ internal fun AccountExportScreen(
         } else {
             Spacer(Modifier.weight(1f))
             // A Single Key's code is its address in letter case, so it is encoded as written. A Mnemonic code is already uppercase UR.
-            AnimatedQr(parts = current.parts, modifier = Modifier.fillMaxWidth(), keepCase = current.derivationPath == null)
+            AnimatedQr(
+                parts = current.parts,
+                modifier = Modifier.fillMaxWidth(),
+                keepCase = current.derivationPath == null,
+                centreLogo = { logoSize -> ChainIcon(network = null, size = logoSize) },
+            )
             Spacer(Modifier.height(LenslySpacing.md))
             AccountAddressDetails(address = current.address, derivationPath = current.derivationPath)
             Spacer(Modifier.weight(1f))

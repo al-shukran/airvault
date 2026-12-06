@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -27,13 +29,25 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.components.PillChip
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import kotlinx.coroutines.delay
 
 private val CARD_CORNER = 24.dp
 private val CARD_PADDING = 16.dp
 private val CARD_PAPER = Color.White
+
+/** The white disc behind a centre logo, which keeps the modules around the logo clear. */
+private val CENTRE_DISC = 52.dp
+
+/** The size [centreLogo] is drawn at. */
+private val CENTRE_LOGO = 33.dp
+
+/** The test tag of the disc that holds a centre logo. */
+const val CENTRE_LOGO_TAG = "qr-centre-logo"
 
 /**
  * Shows one or more QR codes as a black-on-white card, the layout scanners expect.
@@ -41,7 +55,8 @@ private val CARD_PAPER = Color.White
  * With more than one part, the parts cycle every [frameMillis] and a "PART 3 OF 12" chip sits
  * under the card. Each part is encoded and rendered once per [parts] value and kept in memory.
  * The screen stays awake while this composable is shown. [keepCase] encodes the parts as written, see
- * [QrMatrix.encode].
+ * [QrMatrix.encode]. [centreLogo], when set, draws a logo on a white disc at the centre of every part, at [CENTRE_LOGO]; the parts
+ * then carry error correction H, so the logo hides some modules and the code still scans.
  *
  * Throws [com.google.zxing.WriterException] if a part does not fit in a QR code.
  */
@@ -51,9 +66,11 @@ fun AnimatedQr(
     modifier: Modifier = Modifier,
     frameMillis: Long = 200,
     keepCase: Boolean = false,
+    centreLogo: (@Composable (logoSize: Dp) -> Unit)? = null,
 ) {
-    val frames: List<ImageBitmap> = remember(parts, keepCase) {
-        parts.map { part -> QrMatrix.toPixels(QrMatrix.encode(part, keepCase)).toImageBitmap() }
+    val frames: List<ImageBitmap> = remember(parts, keepCase, centreLogo != null) {
+        val level = if (centreLogo != null) ErrorCorrectionLevel.H else ErrorCorrectionLevel.L
+        parts.map { part -> QrMatrix.toPixels(QrMatrix.encode(part, keepCase, level)).toImageBitmap() }
     }
     var index by remember(parts) { mutableIntStateOf(0) }
 
@@ -93,6 +110,19 @@ fun AnimatedQr(
                     filterQuality = FilterQuality.None,
                     modifier = Modifier.fillMaxSize(),
                 )
+                centreLogo?.let { logo ->
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(CENTRE_DISC)
+                            .testTag(CENTRE_LOGO_TAG)
+                            .clip(CircleShape)
+                            .background(CARD_PAPER),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        logo(CENTRE_LOGO)
+                    }
+                }
             }
         }
         if (frames.size > 1) {
