@@ -195,6 +195,7 @@ internal fun SendFactRow(
     value: String,
     modifier: Modifier = Modifier,
     text: Boolean = false,
+    amount: Boolean = false,
     figureSize: Float = 0f,
     hairline: Boolean = true,
     spoken: AnnotatedString? = null,
@@ -228,7 +229,7 @@ internal fun SendFactRow(
         horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.sm),
         verticalAlignment = Alignment.Top,
     ) {
-        LabelAmount(modifier = Modifier.weight(1f), amount = !text) {
+        LabelAmount(modifier = Modifier.weight(1f), amount = amount) {
             Text(
                 text = label,
                 style = ClearAirType.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
