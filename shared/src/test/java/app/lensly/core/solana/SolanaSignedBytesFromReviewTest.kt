@@ -32,7 +32,8 @@ import org.junit.Test
 /**
  * FS-656 property 1 for Solana: the bytes that get signed are rebuilt from the fields the review accounts for (its rows and its
  * exclusions), and every signed field of the message is one of those. Each fixture is one of the vectors in vectors/solana that the review
- * tests use. The values come from the decoded message, and the encoder is [SolanaTestEncoder].
+ * tests use. The values come from the decoded message. The bytes are rebuilt by [SolanaTestEncoder], which lays out the instruction data itself
+ * but frames the message with the production [SolanaMessageEncoder.encode], so the framing is not checked here.
  */
 class SolanaSignedBytesFromReviewTest {
     private val payer = Base58.decode(SolanaVectors.PAYER)
