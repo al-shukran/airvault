@@ -1,9 +1,10 @@
 name: master-red
 
-# Opens or comments on the one open `ci-red` issue when the gate (ci.yml) fails on master, and closes it once ci's latest run on
-# master is green. Nightly checks never reach this file: each one opens its own issue (nightly.yml). It reads run
-# data and writes issues; it gates nothing. As with every workflow_run workflow, GitHub runs only the copy of this file on the
-# default branch.
+# Opens or comments on the one open `ci-red` issue when the gate (ci.yml) fails on master, and closes it once the newest finished
+# ci run on master is green. Master runs of ci can finish out of order (each push has its own concurrency group), so a failed run
+# that a newer master run has already passed does not open or comment on the issue. Nightly checks never reach this file: each one
+# opens its own issue (nightly.yml). It reads run data and writes issues; it gates nothing. As with every workflow_run workflow,
+# GitHub runs only the copy of this file on the default branch.
 on:
   workflow_run:
     # Every master push runs ci, and its master runs decide whether master is red. The branch filter keeps pull request runs of
@@ -38,6 +39,7 @@ jobs:
       RUN_ID: ${{ github.event.workflow_run.id }}
       RUN_URL: ${{ github.event.workflow_run.html_url }}
       SHA: ${{ github.event.workflow_run.head_sha }}
+      CREATED: ${{ github.event.workflow_run.created_at }}
     steps:
       - name: Open, comment on, or close the ci-red issue
         run: |
@@ -51,6 +53,16 @@ jobs:
 
           case "$CONCLUSION" in
             failure)
+              # A newer ci run on master that already finished with success shows that master is green, so this failure is
+              # superseded and raises nothing. A failed lookup raises the alarm.
+              newer_ok=$(gh run list --repo "$REPO" --workflow ci.yml --branch master --limit 30 --json createdAt,status,conclusion \
+                | jq --arg since "$CREATED" '[.[] | select(.createdAt > $since and .status == "completed" and .conclusion == "success")] | length') \
+                || newer_ok=""
+              case "$newer_ok" in
+                '' | *[!0-9]*) echo "could not read the newer ci runs on master, so the alarm is raised" ;;
+                0) ;;
+                *) echo "a newer ci run on master finished with success ($newer_ok of them), so this failure is superseded: no issue is opened or commented on"; exit 0 ;;
+              esac
               failed=$(gh run view "$RUN_ID" --repo "$REPO" --json jobs \
                 --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")')
               [ -n "$failed" ] || failed="none listed; see the run"
@@ -66,7 +78,7 @@ jobs:
             success)
               n=$(open_issue)
               [ -n "$n" ] || exit 0
-              # The latest finished, non-cancelled run on master decides whether ci is red, so a newer failed push keeps the issue open.
+              # The newest finished, non-cancelled run on master (by creation) decides whether ci is red, so a newer failed push keeps the issue open.
               latest=$(gh run list --repo "$REPO" --workflow ci.yml --branch master --limit 10 --json conclusion,status \
                 --jq '[.[] | select(.status == "completed" and .conclusion != "cancelled" and .conclusion != "skipped")][0].conclusion // empty')
               if [ "$latest" = failure ]; then
