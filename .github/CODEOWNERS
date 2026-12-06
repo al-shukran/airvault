@@ -1,0 +1,3 @@
+# Changes to the pull request gate and its guards need the owner's review.
+/.github/ @heyaibi
+/scripts/ci/ @heyaibi
