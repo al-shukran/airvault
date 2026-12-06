@@ -129,6 +129,12 @@ jobs:
 
       # Kani is cached by its version, with the nightly Rust toolchain its setup installs and links from ~/.kani. A hit restores
       # the install, and the Kani step then runs no setup; a miss installs it in the Kani step (scripts/ci/run-step.sh kani).
+      - name: Read the Kani version
+        run: |
+          version=$(sed -n 's/^KANI_VERSION=//p' scripts/ci/run-step.sh)
+          test -n "$version" || { echo "error: scripts/ci/run-step.sh does not set KANI_VERSION" >&2; exit 1; }
+          echo "KANI_VERSION=$version" >> "$GITHUB_ENV"
+
       - name: Restore Kani
         id: kani-cache
         if: steps.kani-scope.outputs.islands == 'true'
@@ -140,7 +146,7 @@ jobs:
             ~/.cargo/bin/kani*
             ~/.rustup/toolchains/nightly-*
             ~/.rustup/update-hashes/nightly-*
-          key: kani-0.68.0-toolchain-${{ runner.os }}
+          key: kani-${{ env.KANI_VERSION }}-toolchain-${{ runner.os }}
 
       # The Rust toolchain that islands/rust-toolchain.toml pins, which rustup would otherwise install in each run: Kani builds the
       # islands with it, and so does Gradle for the host library the unit tests load. The runner's own toolchain is named stable,

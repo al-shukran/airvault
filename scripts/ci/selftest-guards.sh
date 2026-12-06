@@ -99,6 +99,19 @@ rm "$work/tree/lumio/src/main/AndroidManifest.xml"
 expect_fail "XML that cannot be parsed" "$cleartext" "$work/tree"
 expect_pass "the repository sources" "$cleartext"
 
+# --- kani-version.sh: a cargo-kani that reports another version, or none, is rejected (#2240).
+kanibin=$work/kani-bin
+mkdir -p "$kanibin"
+kani_stub() {
+    printf '#!/usr/bin/env bash\necho "Kani Rust Verifier %s (cargo plugin)"\n' "$1" >"$kanibin/cargo-kani"
+    chmod +x "$kanibin/cargo-kani"
+}
+kani_stub 0.67.0
+expect_fail "a cargo-kani of another version" env PATH="$kanibin:$PATH" "$root/scripts/ci/kani-version.sh" 0.68.0
+kani_stub 0.68.0
+expect_pass "a cargo-kani of the pinned version" env PATH="$kanibin:$PATH" "$root/scripts/ci/kani-version.sh" 0.68.0
+expect_fail "no cargo-kani on PATH" env PATH="$work/no-kani" /bin/bash "$root/scripts/ci/kani-version.sh" 0.68.0
+
 # --- check-java-sources.sh: each case is a copy of the vendored Brotli decoder plus one change (#2329).
 java=$root/scripts/ci/check-java-sources.sh
 java_tree() {
