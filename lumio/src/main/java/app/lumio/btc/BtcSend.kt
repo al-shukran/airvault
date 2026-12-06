@@ -261,6 +261,7 @@ object BtcSend {
         recipient: String,
         amountSats: Long,
         feeRateSatPerVb: Double,
+        chosen: List<BtcCoin>? = null,
     ): BtcSendPlan {
         require(amountSats >= DUST_SATS) { "The amount is below the dust limit of $DUST_SATS sat." }
         val network = account.network
@@ -270,13 +271,18 @@ object BtcSend {
             TxOut(Satoshi(amountSats), recipientScript),
             change?.let { TxOut(Satoshi(it), changeScript) },
         )
-        val pick = try {
-            chooseCoins(spendable.coins, amountSats, feeRateSatPerVb) { coins, withChange ->
-                BtcFeeRate.estimatedVsize(BtcUnsignedPsbt.transaction(coins, outputs(if (withChange) 0L else null)), account.scriptType)
+        fun vsizeOf(coins: List<BtcCoin>, withChange: Boolean): Long =
+            BtcFeeRate.estimatedVsize(BtcUnsignedPsbt.transaction(coins, outputs(if (withChange) 0L else null)), account.scriptType)
+        // The automatic choice, or the owner's own coins picked by the same rule of fee and change, so the Review plan and the amount page agree.
+        val pick = if (chosen == null) {
+            try {
+                chooseCoins(spendable.coins, amountSats, feeRateSatPerVb, ::vsizeOf)
+            } catch (e: IllegalArgumentException) {
+                if (!spendable.heldByPendingSend) throw e
+                throw IllegalArgumentException(PENDING_SPEND_WORDS, e)
             }
-        } catch (e: IllegalArgumentException) {
-            if (!spendable.heldByPendingSend) throw e
-            throw IllegalArgumentException(PENDING_SPEND_WORDS, e)
+        } else {
+            payWith(chosen.sortedWith(COIN_ORDER), amountSats, feeRateSatPerVb, ::vsizeOf) ?: throw IllegalArgumentException(SHORT_CHOICE_WORDS)
         }
         val withChange = pick.changeSats > 0
         val psbt = BtcUnsignedPsbt.build(account, pick.coins, outputs(if (withChange) pick.changeSats else null))
@@ -433,6 +439,12 @@ object BtcSend {
 /** A send's starting fee rate, and whether the server's estimate gave it. [satPerVb] is what the form starts at. */
 class FeeSuggestion(val satPerVb: Double, val fromEstimate: Boolean)
 
+/** The order a send takes coins in: unmarked first, largest first, so a coin the indexer marked is spent only when the unmarked ones do not cover it. */
+private val COIN_ORDER = compareBy<BtcCoin> { it.riskMarked }.thenByDescending { it.valueSats }
+
+/** The words for a coin choice that cannot pay the amount and the fee. */
+internal const val SHORT_CHOICE_WORDS = "These coins don't cover the amount and the fee."
+
 /**
  * Unmarked coins first, largest first, so a coin the indexer marked is spent only when the unmarked ones do not cover the amount and the fee.
  * Coins are added in that order until they cover the amount and the fee, which is the fee rate times the estimated vsize of the request,
@@ -447,19 +459,36 @@ internal fun chooseCoins(
 ): CoinPick {
     require(coins.isNotEmpty()) { "This account has no confirmed balance to send." }
     val chosen = mutableListOf<BtcCoin>()
-    var total = 0L
-    for (coin in coins.sortedWith(compareBy<BtcCoin> { it.riskMarked }.thenByDescending { it.valueSats })) {
+    for (coin in coins.sortedWith(COIN_ORDER)) {
         chosen += coin
-        total += coin.valueSats
-        val feeWithChange = feeFor(vsizeOf(chosen, true), feeRateSatPerVb)
-        val change = total - amountSats - feeWithChange
-        if (change >= DUST_SATS) return CoinPick(chosen.toList(), feeWithChange, change)
-        val feeWithout = feeFor(vsizeOf(chosen, false), feeRateSatPerVb)
-        if (total - amountSats >= feeWithout) return CoinPick(chosen.toList(), total - amountSats, 0L)
+        payWith(chosen, amountSats, feeRateSatPerVb, vsizeOf)?.let { return it }
     }
-    BtcSendInput.overBalance(amountSats, total)?.let { throw IllegalArgumentException(it) }
+    BtcSendInput.overBalance(amountSats, coins.sumOf { it.valueSats })?.let { throw IllegalArgumentException(it) }
     throw IllegalArgumentException("The confirmed balance does not cover this amount and its fee.")
 }
+
+/**
+ * The pick of exactly [coins], with the fee and change of its request, or null when they do not cover [amountSats] and the fee. Change is paid
+ * out only when it is at least [DUST_SATS]; a smaller remainder goes to the fee. [chooseCoins] and a coin choice both pick with this.
+ */
+internal fun payWith(
+    coins: List<BtcCoin>,
+    amountSats: Long,
+    feeRateSatPerVb: Double,
+    vsizeOf: (List<BtcCoin>, Boolean) -> Long,
+): CoinPick? {
+    if (coins.isEmpty()) return null
+    val total = coins.sumOf { it.valueSats }
+    val feeWithChange = feeFor(vsizeOf(coins, true), feeRateSatPerVb)
+    val change = total - amountSats - feeWithChange
+    if (change >= DUST_SATS) return CoinPick(coins.toList(), feeWithChange, change)
+    val feeWithout = feeFor(vsizeOf(coins, false), feeRateSatPerVb)
+    return if (total - amountSats >= feeWithout) CoinPick(coins.toList(), total - amountSats, 0L) else null
+}
+
+/** The address that holds [coin] of [account]: a receive or a change address, by the coin's branch. */
+internal fun coinAddress(account: BtcWatchOnlyAccount, coin: BtcCoin): String =
+    if (coin.branch == CHANGE_BRANCH) account.changeAddress(coin.index) else account.receiveAddress(coin.index)
 
 /** The fee of a request of [vsize] vbytes at [feeRateSatPerVb], rounded up to a whole satoshi. */
 internal fun feeFor(vsize: Long, feeRateSatPerVb: Double): Long = ceil(vsize * feeRateSatPerVb).toLong()

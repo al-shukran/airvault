@@ -1,6 +1,7 @@
 package app.lensly.ui.camera
 
 import androidx.camera.video.VideoRecordEvent
+import app.lensly.core.vault.overwriteInPlace
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -76,9 +77,14 @@ class RecordingFileTest {
     fun aScratchFileThatIsNotKeptIsShredded() {
         // The camera screen shreds the scratch file this way when a recording is not saved.
         val file = newFile(bytes = 16)
+        val original = file.readBytes()
+        val seen = mutableListOf<ByteArray>()
 
-        assertTrue(shredFile(file))
+        // The overwrite runs before the delete, and the bytes it leaves are read while the file still exists.
+        assertTrue(shredFile(file) { target -> overwriteInPlace(target); seen += target.readBytes() })
         assertFalse(file.exists())
+        assertEquals(1, seen.size, "the scratch file was overwritten once before it was deleted")
+        assertFalse(seen.single().contentEquals(original), "the overwrite left the original bytes in the file")
     }
 
     @Test
