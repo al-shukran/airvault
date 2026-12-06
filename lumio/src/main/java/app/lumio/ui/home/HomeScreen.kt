@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,10 +27,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,6 +47,7 @@ import app.lumio.ui.kit.PRIMARY_CAPSULE_HEIGHT
 import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.Gap
 import app.lumio.ui.kit.RowStack
+import app.lumio.ui.kit.uppercaseKeepingMints
 import app.lumio.ui.kit.designedHeight
 import app.lumio.watchlist.WatchedAsset
 import app.lumio.watchlist.WatchlistSort
@@ -67,6 +71,9 @@ private val HEADER_TOP = 18.dp
 private val HEADER_BOTTOM = 4.dp
 private val HEADER_LINE = 21.dp
 private val HEADER_GAP = 14.dp
+
+/** The gap between a stacked header's label and its actions. */
+private val HEADER_STACK_GAP = 4.dp
 private val HEADER_HEIGHT = HEADER_TOP + HEADER_LINE + HEADER_BOTTOM
 
 /** The glyph of a header action. */
@@ -154,20 +161,9 @@ fun HomeScreen(
                 EmptyWatchlist(width = width, onAdd = onAdd, onRestore = onRestore)
                 return@RowStack
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .designedHeight(HEADER_HEIGHT)
-                    .padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = HEADER_TOP, bottom = HEADER_BOTTOM)
-                    .height(HEADER_LINE),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ClearAirEyebrow(text = "Watchlist · ${rows.size}", top = 0.dp, bottom = 0.dp, modifier = Modifier.weight(1f).offset(y = HEADER_LABEL_DROP))
-                HeaderAction(text = sort.label, glyph = ClearAirGlyph.SORT, glyphFirst = false, onClick = onSort)
-                Spacer(Modifier.width(HEADER_GAP))
-                HeaderAction(text = "Add", glyph = ClearAirGlyph.PLUS, glyphFirst = true, onClick = onAdd)
-            }
+            WatchlistHeader(label = "Watchlist · ${rows.size}", sort = sort, width = width, onSort = onSort, onAdd = onAdd)
             val valueWidth = valueColumnWidth(rows.map { it.priceUsd }, rows.map { it.change24hPct })
+            val stacked = watchlistStacksValues(names = rows.map { it.name }, tickers = rows.mapNotNull { tickerLine(it.name, it.ticker) }, width = width, prices = !testnet, valueWidth = valueWidth)
             rows.forEachIndexed { index, row ->
                 WatchlistAssetRow(
                     name = row.name,
@@ -181,6 +177,7 @@ fun HomeScreen(
                     prices = !testnet,
                     valueWidth = valueWidth,
                     width = width,
+                    stacked = stacked,
                 )
             }
             AddToWatchlistRow(onClick = onAdd)
@@ -191,6 +188,62 @@ fun HomeScreen(
         }
     }
 }
+
+/**
+ * The watchlist header: its [label] with the sort and add actions beside it, on one line. When the whole label does not fit beside the actions, the actions move
+ * to a second line, aligned to the end and [HEADER_STACK_GAP] under the label, so the label is never broken.
+ */
+@Composable
+private fun WatchlistHeader(label: String, sort: WatchlistSort, width: Dp, onSort: () -> Unit, onAdd: () -> Unit) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val stacked = remember(label, sort.label, width, density) {
+        with(density) {
+            val labelWidth = measurer.measure(uppercaseKeepingMints(label), ClearAirType.eyebrow).size.width.toDp()
+            val actions = headerActionWidth(sort.label, measurer) + HEADER_GAP + headerActionWidth("Add", measurer)
+            labelWidth > width - ClearAirSpacing.gutter * 2 - actions
+        }
+    }
+    val actionLine = with(density) { headerActionStyle.lineHeight.toDp() }
+    if (stacked) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .designedHeight(with(density) { HEADER_TOP + ClearAirType.eyebrow.lineHeight.toDp() + HEADER_STACK_GAP + actionLine + HEADER_BOTTOM })
+                .padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = HEADER_TOP, bottom = HEADER_BOTTOM),
+        ) {
+            ClearAirEyebrow(text = label, top = 0.dp, bottom = 0.dp, modifier = Modifier.offset(y = HEADER_LABEL_DROP))
+            Spacer(Modifier.height(HEADER_STACK_GAP))
+            Row(
+                modifier = Modifier.fillMaxWidth().height(actionLine),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HeaderAction(text = sort.label, glyph = ClearAirGlyph.SORT, glyphFirst = false, onClick = onSort)
+                Spacer(Modifier.width(HEADER_GAP))
+                HeaderAction(text = "Add", glyph = ClearAirGlyph.PLUS, glyphFirst = true, onClick = onAdd)
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .designedHeight(HEADER_HEIGHT)
+                .padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = HEADER_TOP, bottom = HEADER_BOTTOM)
+                .height(HEADER_LINE),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ClearAirEyebrow(text = label, top = 0.dp, bottom = 0.dp, modifier = Modifier.weight(1f).offset(y = HEADER_LABEL_DROP))
+            HeaderAction(text = sort.label, glyph = ClearAirGlyph.SORT, glyphFirst = false, onClick = onSort)
+            Spacer(Modifier.width(HEADER_GAP))
+            HeaderAction(text = "Add", glyph = ClearAirGlyph.PLUS, glyphFirst = true, onClick = onAdd)
+        }
+    }
+}
+
+/** A header action's width at the header's text size: its words, the glyph and the 6 dp between them, or the touch target when that is wider. */
+private fun Density.headerActionWidth(text: String, measurer: TextMeasurer): Dp =
+    maxOf(ClearAirSpacing.touchTarget, HEADER_GLYPH + 6.dp + measurer.measure(text, headerActionStyle).size.width.toDp())
 
 /**
  * A text action of the watchlist header: the words in ink with a 14 dp glyph, before them or after. Its line is 21 dp, as the header's is, and its touch

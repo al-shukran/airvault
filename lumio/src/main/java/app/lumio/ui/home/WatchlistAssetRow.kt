@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,6 +24,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
@@ -53,6 +55,9 @@ private val DISC = 36.dp
 private val CHART_WIDTH = 56.dp
 private val CHART_HEIGHT = 22.dp
 private val VALUE_WIDTH = 88.dp
+
+/** The gap a stacked value keeps under its ticker: its price, then its change, start-aligned, as the mock sets them. */
+private val STACKED_VALUE_GAP = 2.dp
 
 /** The mock's browser sets the change about 0.3 dp higher than Compose does, measured on its PNGs: one pixel at 1.75 and 2 px a dp and none at 1. */
 private val CHANGE_LIFT = 0.3.dp
@@ -100,6 +105,9 @@ internal fun changeText(percent: Double): String {
     }
 }
 
+/** The break opportunities of a name: a space, a no-break space, and the zero-width break a hyphen gets. */
+private val BREAK_OPPORTUNITY = Regex("[ \u00A0\u200B]+")
+
 private val HYPHEN_BETWEEN_LETTERS = Regex("(?<=\\p{L})-(?=\\p{L})")
 
 /** [this] with a break opportunity after each hyphen between letters, as the mock's browser breaks "Short-Term" after "Short-": Android's line breaker does not. */
@@ -130,7 +138,7 @@ private fun chartColor(tone: ChangeTone): Color = if (tone == ChangeTone.FLAT) L
  * absent, never zero, and fewer than two [ticks] leave the slot empty. With [prices] false, as on a test network, the chart and the column are left out.
  * A [divider] is the hairline on the row's top edge, from the text to the gutter. A list passes the [valueWidth] of [valueColumnWidth], so a price
  * wider than the column widens it on every row, and no price is ever cut. A list passes its [width] too, so the row knows its name's lines and its designed
- * height before it is laid out.
+ * height before it is laid out. A [stacked] row puts its price over its change under its ticker, start-aligned, and keeps only its chart at the end.
  */
 @Composable
 fun WatchlistAssetRow(
@@ -146,17 +154,27 @@ fun WatchlistAssetRow(
     prices: Boolean = true,
     valueWidth: Dp = VALUE_WIDTH,
     width: Dp? = null,
+    stacked: Boolean = false,
 ) {
     // The name's column is the row less its gutters, its disc and the space after it, and the chart and the value column with their spaces, in whole pixels as
-    // the row lays them out.
+    // the row lays them out. A stacked row has no value column beside its name, only its chart at the end.
     val nameWidth = width?.let {
         with(LocalDensity.current) {
-            val values = if (prices) 2 * ClearAirSpacing.sm.roundToPx() + CHART_WIDTH.roundToPx() + valueWidth.roundToPx() else 0
+            val values = when {
+                !prices -> 0
+                stacked -> ClearAirSpacing.sm.roundToPx() + CHART_WIDTH.roundToPx()
+                else -> 2 * ClearAirSpacing.sm.roundToPx() + CHART_WIDTH.roundToPx() + valueWidth.roundToPx()
+            }
             it.roundToPx() - 2 * ClearAirSpacing.gutter.roundToPx() - DISC.roundToPx() - ClearAirSpacing.sm.roundToPx() - values
         }
     }
-    WatchRow(onClick = onClick, divider = divider, modifier = modifier, leading = logo, title = name, detail = tickerLine(name, ticker), nameWidth = nameWidth) {
-        if (prices) PriceColumns(price = price, change = change, ticks = ticks, valueWidth = valueWidth)
+    val stackValues = stacked && prices
+    WatchRow(
+        onClick = onClick, divider = divider, modifier = modifier, leading = logo, title = name, detail = tickerLine(name, ticker), nameWidth = nameWidth,
+        stacked = stackValues,
+        values = { ValueLines(price = price, change = change, end = false) },
+    ) {
+        if (prices) PriceColumns(price = price, change = change, ticks = ticks, valueWidth = valueWidth, stacked = stackValues)
     }
 }
 
@@ -170,6 +188,27 @@ fun valueColumnWidth(prices: List<String?>, changes: List<Double?>): Dp {
     return with(density) { maxOf(VALUE_WIDTH, (widest.maxOrNull() ?: 0).toDp()) }
 }
 
+/**
+ * Whether a watchlist stacks its values under the names: one name, or one ticker, would break inside a word in the name column that [WatchlistAssetRow] gives it at
+ * [width], with the [valueWidth] column beside it when [prices] show. A list passes every name and every ticker it shows.
+ */
+@Composable
+fun watchlistStacksValues(names: List<String>, tickers: List<String>, width: Dp, prices: Boolean, valueWidth: Dp): Boolean {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val column = width - ClearAirSpacing.gutter * 2 - DISC - ClearAirSpacing.sm - if (prices) ClearAirSpacing.sm * 2 + CHART_WIDTH + valueWidth else 0.dp
+    return remember(names, tickers, column, density) {
+        with(density) {
+            names.any { widestRun(it.breakableAfterHyphens(), nameStyle, measurer).toDp() > column } ||
+                tickers.any { widestRun(it, tickerStyle, measurer).toDp() > column }
+        }
+    }
+}
+
+/** The width in px of the widest run of [text] that has no break opportunity: the least a text column can be without breaking a word. */
+private fun widestRun(text: String, style: TextStyle, measurer: TextMeasurer): Int =
+    text.split(BREAK_OPPORTUNITY).maxOfOrNull { measurer.measure(it, style).size.width } ?: 0
+
 /** The row that ends a watchlist: a dashed disc with a plus, "Add to Watchlist" and what can be added. It opens the add. */
 @Composable
 fun AddToWatchlistRow(onClick: () -> Unit, modifier: Modifier = Modifier, divider: Boolean = true) {
@@ -177,7 +216,7 @@ fun AddToWatchlistRow(onClick: () -> Unit, modifier: Modifier = Modifier, divide
 }
 
 /**
- * The frame of a watchlist row: at least 62 dp, the gutter on each side, the disc, the two lines, then [trailing]. It scales to 0.98 while pressed. Its
+ * The frame of a watchlist row: at least 62 dp, the gutter on each side, the disc, the two lines, [values] under the ticker when [stacked], then [trailing]. It scales to 0.98 while pressed. Its
  * designed height is its name's lines at [nameWidth] px over the ticker's with 8 dp above and below, 93 dp for a three-line name as the mock's is, so a
  * row stack places the rows under a long name where the mock does at any density. With no [nameWidth] it is designed at 62 dp and grows with its name.
  */
@@ -190,15 +229,18 @@ private fun WatchRow(
     title: String,
     detail: String?,
     nameWidth: Int? = null,
+    stacked: Boolean = false,
+    values: @Composable () -> Unit = {},
     trailing: @Composable () -> Unit = {},
 ) {
     val palette = LocalClearAirPalette.current
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val designed = remember(title, detail != null, nameWidth, density) {
+    val designed = remember(title, detail != null, nameWidth, stacked, density) {
         with(density) {
             val lines = nameWidth?.let { measurer.measure(title.breakableAfterHyphens(), nameStyle, constraints = Constraints(maxWidth = it)).lineCount } ?: 1
-            maxOf(ROW_HEIGHT, nameStyle.lineHeight.toDp() * lines + (if (detail != null) tickerStyle.lineHeight.toDp() else 0.dp) + ClearAirSpacing.xs * 2)
+            val value = if (stacked) STACKED_VALUE_GAP + priceStyle.lineHeight.toDp() + changeStyle.lineHeight.toDp() else 0.dp
+            maxOf(ROW_HEIGHT, nameStyle.lineHeight.toDp() * lines + (if (detail != null) tickerStyle.lineHeight.toDp() else 0.dp) + value + ClearAirSpacing.xs * 2)
         }
     }
     Row(
@@ -221,24 +263,35 @@ private fun WatchRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(text = title.breakableAfterHyphens(), style = nameStyle, color = palette.ink)
             detail?.let { Text(text = it, style = tickerStyle, color = palette.ink2) }
+            if (stacked) {
+                Spacer(Modifier.height(STACKED_VALUE_GAP))
+                values()
+            }
         }
         trailing()
     }
 }
 
-/** The chart slot and the value column of a row. The chart takes the change's colour, or the day's direction when there is no change. */
+/** The chart slot of a row, and unless its value is [stacked] under the ticker, the value column of its price and change. The chart takes the change's colour, or the day's direction when there is no change. */
 @Composable
-private fun PriceColumns(price: String?, change: Double?, ticks: List<Double>, valueWidth: Dp) {
-    val palette = LocalClearAirPalette.current
+private fun PriceColumns(price: String?, change: Double?, ticks: List<Double>, valueWidth: Dp, stacked: Boolean) {
     val tone = change?.let(::changeTone) ?: ticks.takeIf { it.size >= 2 }?.let { changeTone((it.last() - it.first()) / it.first() * 100) } ?: ChangeTone.FLAT
     Spacer(Modifier.width(ClearAirSpacing.sm))
     TickChart(values = ticks, color = chartColor(tone), modifier = Modifier.testTag(CHART_TAG).size(CHART_WIDTH, CHART_HEIGHT))
-    Spacer(Modifier.width(ClearAirSpacing.sm))
-    Column(modifier = Modifier.width(valueWidth), horizontalAlignment = Alignment.End) {
-        price?.let { Text(text = it, style = priceStyle, color = palette.ink, textAlign = TextAlign.End, maxLines = 1) }
-        change?.let {
-            Text(text = changeText(it), style = changeStyle, color = changeColor(changeTone(it)), textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.offset(y = -CHANGE_LIFT))
-        }
+    if (!stacked) {
+        Spacer(Modifier.width(ClearAirSpacing.sm))
+        Column(modifier = Modifier.width(valueWidth), horizontalAlignment = Alignment.End) { ValueLines(price = price, change = change, end = true) }
+    }
+}
+
+/** A row's price over its 24 h change, aligned to the end of their column or, when [end] is false, to its start. */
+@Composable
+private fun ValueLines(price: String?, change: Double?, end: Boolean) {
+    val palette = LocalClearAirPalette.current
+    val align = if (end) TextAlign.End else TextAlign.Start
+    price?.let { Text(text = it, style = priceStyle, color = palette.ink, textAlign = align, maxLines = 1) }
+    change?.let {
+        Text(text = changeText(it), style = changeStyle, color = changeColor(changeTone(it)), textAlign = align, maxLines = 1, modifier = Modifier.offset(y = -CHANGE_LIFT))
     }
 }
 

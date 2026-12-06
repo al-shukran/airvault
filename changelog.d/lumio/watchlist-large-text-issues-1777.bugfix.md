@@ -1,0 +1,1 @@
+Lumio's Home watchlist keeps every name whole at large text: when a name would break inside a word, each row's price and change move under its ticker, and the header's sort and add actions move to a second line when the label does not fit beside them.
