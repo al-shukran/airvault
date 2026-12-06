@@ -1,5 +1,6 @@
 package app.lumio.ui.send
 
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
@@ -7,11 +8,17 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import app.lensly.core.wallet.AccountAddresses
 import app.lensly.core.wallet.HdWallet
 import app.lensly.ui.components.groupAddress
@@ -40,7 +47,7 @@ import org.robolectric.annotation.GraphicsMode
 class SendTextWrappingTest {
 
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val chain = EvmChain(10143L, "Monad Testnet", "MON", 18, true, "https://testnet.monadexplorer.com")
     private val from = AccountAddresses.addressAt(HdWallet(PairFixtures.seed).accountXpub(), 0)
@@ -77,12 +84,31 @@ class SendTextWrappingTest {
 
     @Test
     @Config(qualifiers = "w360dp-h740dp-xhdpi")
-    fun theFeeSheetLastLineIsInsideTheSheet() {
-        setAtFontScale { feeSheet() }
+    fun theFeeSheetLastLineClearsTheNavigationBar() {
+        setAtFontScale(bottomBar = BAR_PX) { feeSheet() }
 
+        assertLastLineClearsTheBar()
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h400dp-xhdpi")
+    fun theFeeSheetLastLineClearsTheNavigationBarWhenTheAdvancedFieldsMakeItTaller() {
+        setAtFontScale(bottomBar = BAR_PX) { feeSheet() }
+        compose.onNodeWithText("Advanced").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Priority Fee", substring = true, useUnmergedTree = true).assertExists("the advanced fields are shown")
+
+        assertLastLineClearsTheBar()
+    }
+
+    /** The last line is inside the sheet and above the navigation bar: its bottom is at or above the sheet's bottom less the bar. */
+    private fun assertLastLineClearsTheBar() {
         val line = compose.onNodeWithText("Changes apply when you close this sheet.", useUnmergedTree = true).fetchSemanticsNode()
-        val sheet = compose.onRoot(useUnmergedTree = true).fetchSemanticsNode()
-        assertTrue(line.boundsInRoot.bottom <= sheet.boundsInRoot.bottom, "the last line of the sheet is cut off")
+        val sheet = compose.onNodeWithTag("clearAirSheet", useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue(
+            line.boundsInRoot.bottom <= sheet.boundsInRoot.bottom - BAR_PX,
+            "the last line ends at ${line.boundsInRoot.bottom}px, under the navigation bar or past the sheet at ${sheet.boundsInRoot.bottom}px",
+        )
     }
 
     @Test
@@ -96,16 +122,22 @@ class SendTextWrappingTest {
     private fun assertRecipientGroupsStayWhole() {
         setAtFontScale { Review(rows = listOf(SummaryRow("Amount", "0.01 MON"))) }
 
+        // The address as groupAddress writes it: the 0x in a cell of its own, then the groups of four, in this order.
         val groups = to.removePrefix("0x").chunked(4)
-        val nodes = textNodes(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode()).filter { it.first in groups }
-        assertEquals(groups.size, nodes.size, "not every group of the recipient address is on the review")
+        val expected = groupAddress(to).split(' ').flatMap { if (it.startsWith("0x")) listOf("0x", it.removePrefix("0x")) else listOf(it) }
+        val nodes = textNodes(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode()).filter { it.first in expected }
+        // A later line starts with a transparent 0x of the same width (AddressGrid), so only the first line's 0x is shown text.
+        val shown = nodes
+            .sortedWith(compareBy({ it.second.positionInRoot.y }, { it.second.positionInRoot.x }))
+            .filterIndexed { index, (text) -> text != "0x" || index == 0 }
+        assertEquals(expected, shown.map { it.first }, "the recipient address is not on the review in order, with its 0x prefix")
         nodes.forEach { (group, node) ->
             val layout = layoutOf(node)
             assertEquals(1, layout.lineCount, "the group \"$group\" is split over ${layout.lineCount} lines")
             assertFitsItsBox(node, layout, "the group \"$group\"")
         }
         val first = nodes.first { it.first == groups.first() }.second
-        val secondLine = nodes.map { it.second }
+        val secondLine = shown.map { it.second }
             .filter { it.positionInRoot.y > first.positionInRoot.y + 1f }
             .minWith(compareBy({ it.positionInRoot.y }, { it.positionInRoot.x }))
         assertEquals(first.positionInRoot.x, secondLine.positionInRoot.x, 0.5f, "the second line does not start under the first line")
@@ -158,12 +190,25 @@ class SendTextWrappingTest {
         )
     }
 
-    private fun setAtFontScale(content: @Composable () -> Unit) {
+    private fun setAtFontScale(bottomBar: Int = 0, content: @Composable () -> Unit) {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(2f, 1.3f)) {
                 ClearAirTheme { content() }
             }
         }
+        if (bottomBar > 0) {
+            compose.runOnUiThread {
+                WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false)
+                val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, bottomBar)).build()
+                ViewCompat.dispatchApplyWindowInsets(compose.activity.window.decorView, insets)
+            }
+            compose.waitForIdle()
+        }
+    }
+
+    private companion object {
+        /** A navigation bar's height in pixels, as the window reports it to the test. */
+        const val BAR_PX = 96
     }
 
     /** Every line of the text is whole words: the lines, joined by one space, are the text. */
