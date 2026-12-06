@@ -16,6 +16,7 @@ class MainActivity : CoverActivity() {
         createdInProcess = true
         // A new task in a process that is still running starts locked. The owner comes back through the gate, never into an open vault.
         if (!firstInProcess && savedInstanceState == null) applicationContext.vaultGate().lock()
+        DebugDemoData.claim(intent)
         // A process that the system restores had locked its vault when it died, so the saved navigation could show a screen the vault
         // cannot serve. The app reopens on the camera instead, as it does after any lock.
         super.onCreate(if (firstInProcess) null else savedInstanceState)
@@ -23,6 +24,7 @@ class MainActivity : CoverActivity() {
     }
 
     override fun onNewIntent(intent: Intent) {
+        DebugDemoData.claim(intent)
         super.onNewIntent(intent)
         DebugEvmFunds.offer(intent)
     }

@@ -15,6 +15,9 @@ internal object DebugDemoData {
 
     fun offer(intent: Intent) = Unit
 
+    /** Nothing to end: this build has no demo mode. */
+    fun claim(intent: Intent) = Unit
+
     fun providers(real: List<Provider>): List<Provider> = real
 
     /** The logo of a demo coin, or null: this build has no demo coins. */
