@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decides what the pull request gate (ci.yml, job pr-ok) runs: only the checks whose inputs the change touches.
+"""Decides what the pull request gate (ci.yml, jobs checks and tests) runs: only the checks whose inputs the change touches.
 
 Usage: scripts/ci/scope.py --base <sha>   the files changed since <sha> (git diff base...HEAD)
        scripts/ci/scope.py --files        the changed file names on stdin, one per line (the self-test uses this)

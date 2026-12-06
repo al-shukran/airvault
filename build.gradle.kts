@@ -246,12 +246,16 @@ subprojects {
 val testPart = providers.gradleProperty("testPart").orNull
 if (testPart != null) {
     check(testPart == "1" || testPart == "2") { "-PtestPart must be 1 or 2, not '$testPart'" }
+    // A local, not the script's property: the configuration cache cannot store a reference to the build script.
+    val part = testPart.toInt()
     subprojects {
         tasks.withType<Test>().configureEach {
+            // A module whose classes all belong to the other part discovers no test here, and that is correct: the other part runs them.
+            failOnNoDiscoveredTests = false
             exclude { element ->
                 val path = element.relativePath.pathString
                 !element.isDirectory && path.endsWith(".class") &&
-                    Math.floorMod(path.removeSuffix(".class").substringBefore('$').hashCode(), 2) + 1 != testPart.toInt()
+                    Math.floorMod(path.removeSuffix(".class").substringBefore('$').hashCode(), 2) + 1 != part
             }
         }
     }

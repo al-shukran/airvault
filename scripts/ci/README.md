@@ -6,11 +6,12 @@ after one `./gradlew resolveAll` (online) fills the Gradle module cache.
 ## Gate steps — `run-step.sh <step>`
 
 `.github/workflows/ci.yml` is the gate for pull requests and master, so what a pull request verifies is what master builds after
-it lands. It is one job, `pr-ok`, the single required check. Its steps run in this order and the job stops at the first failure,
-so the cheapest checks that catch the most mistakes report first:
+it lands. It has two gate jobs that run side by side, `checks` (no Gradle) and `tests` (two matrix parts), and `pr-ok`, the single
+required check, which passes only when both succeed. Each job runs its steps in this order and stops at its first failure, so the
+cheapest checks that catch the most mistakes report first. These are the steps of `checks`:
 
-`pr-ok` is never skipped: a skipped required check counts as passing, so the job has no `if`, and `ci.yml` does not run on `closed`
-(`check-workflow-guards.sh` enforces both). A gate still running when its pull request closes runs to its end, and a retarget to
+`pr-ok` is never skipped: a skipped required check counts as passing, so it runs with `if: always()` and passes only when `checks`
+and `tests` both succeed. The gate jobs have no `if`, and `ci.yml` does not run on `closed` (`check-workflow-guards.sh` enforces these). A gate still running when its pull request closes runs to its end, and a retarget to
 master starts no run, so push a commit to start the gate.
 
 0. The scope decision (`scope.py`, below): what the change needs. Every later step reads it.
@@ -24,7 +25,13 @@ master starts no run, so push a commit to start the gate.
 4. The secrets scan (gitleaks over the commits of the event) and dependency review (pull requests only, once
    `DEPENDENCY_GRAPH_ENABLED=true`).
 5. The dependency cache, and `resolve` on a miss.
-6. `manifest`, `compile`, `unit`, `fuzz`.
+6. `tests`, after its own scope decision: `manifest` in part 2, `compile`, `unit` or `selected` for its part, `fuzz` in part 1.
+
+`tests` is a matrix of two parts that run side by side. Each part compiles the Gradle modules and runs its half of the test classes:
+`-PtestPart=1|2` (root `build.gradle.kts`) excludes the class files of the other part. A class's part is the parity of the hash of its
+class-file path, so a nested class stays with its outer class and every class is in exactly one part. `run-step.sh` passes the
+property from `CI_TEST_PART`, which `ci.yml` sets from the matrix. A local or nightly run has no property and runs every test. Each
+part uploads its JUnit results as `junit-1` or `junit-2`.
 
 ## What a Pull Request Runs
 
@@ -78,12 +85,12 @@ New tests need no CI change: `unit` runs the whole test task of each module, `sc
 
 ## Load
 
-One job per pull request push (plus the `CLA` status job, which takes seconds). A newer push to the same pull request, or closing
-it, cancels the running gate. With 15 open pull requests that is at most 15 gate jobs, under the account's ceiling of 20
-concurrent jobs. A master push adds the `ci` run, then nightly `build` and `screenshots` side by side, CodeQL one language at a time,
+Per pull request push: three gate jobs (`checks`, and the two `tests` parts) and the `pr-ok` job, which takes seconds, plus the `CLA`
+status job. A newer push to the same pull request, or closing it, cancels the running gate. With five open pull requests that is at most
+20 jobs, the account's ceiling of 20 concurrent jobs. A master push adds the `ci` run, then nightly `build` and `screenshots` side by side, CodeQL one language at a time,
 and the dependency-graph submission: about four jobs at once.
 
-Master pushes do not queue behind each other: each push has its own concurrency group, so a push starts when it arrives, and a newer push does not cancel it. Two master gates can therefore run beside the pull requests' gates, so keep the open pull requests at 15 or fewer, under the account's 20-job ceiling.
+Master pushes do not queue behind each other: each push has its own concurrency group, so a push starts when it arrives, and a newer push does not cancel it. Two master gates can therefore run beside the pull requests' gates, so keep the open pull requests at five or fewer, under the account's 20-job ceiling.
 
 Runs that never start a job:
 
@@ -102,9 +109,10 @@ Runs that never start a job:
   properties, every `*.gradle.kts`, `settings.gradle.kts` and `gradle.properties`. A miss resolves online and saves the key at the
   end of a green job, so a pull request that changes the dependency files saves its own key, which `cache-cleanup.yml` deletes when
   the pull request closes.
-- `bc-master-<run id>` entries hold `~/.gradle/caches/build-cache-1`. Only a push to master saves one, even when a step fails. A pull
-  request and a push restore the newest `bc-master-` entry (restore-keys), and a pull request saves nothing. The scheduled
-  `prune-build-cache` job of `nightly.yml` deletes all but the newest entry, the only build-cache pruning job with `actions: write`. A master push saves only the entries its run
+- `bc-master-p<part>-<run id>` entries (one per test part) hold `~/.gradle/caches/build-cache-1`. Only a push to master saves them, even
+  when a step fails. A pull request and a push restore the newest entry of their own part (`bc-master-p<part>-`, then `bc-master-`), and
+  a pull request saves nothing. The scheduled `prune-build-cache` job of `nightly.yml` keeps the newest entry of each part and deletes
+  the rest, the only build-cache pruning job with `actions: write`. A master push saves only the entries its run
   read or stored (`prune-build-cache.sh`: every entry gets an access time of 1970 after the restore, and the entries not read since
   are deleted before the save). Unpruned, an entry grew to 2.3 GB in two days (#1115).
 - GitHub evicts least recently used entries over 10 GB per repository. After an eviction the next run compiles cold, which is
@@ -139,7 +147,7 @@ to one of its files updates the line with `shasum -a 256 <file>`.
 ## Guard self-test — `selftest-guards.sh`
 
 Runs in the `static` step. It feeds `check-cleartext-sources.sh` and `check-workflow-guards.sh` broken copies (single quotes, upper case,
-a shared resource, a bare `author_association`, a commented-out or late release refusal, an extra step in a sign job, a quoted `gr""adlew`, a command added to `sign-release.sh`, an `if` on `pr-ok`, a `closed` pull request type, a push group that another push shares, a screenshots job that needs build) and expects each to fail, it checks that `require_unit_tests` in `run-step.sh` fails for a module whose only `*Test.kt` is under `src/test/resources`, and it runs
+a shared resource, a bare `author_association`, a commented-out or late release refusal, an extra step in a sign job, a quoted `gr""adlew`, a command added to `sign-release.sh`, an `if` on `pr-ok` or on a gate job, a `pr-ok` step that passes any result but success, a second `pr-ok` step, a `tests` matrix other than parts 1 and 2, a `closed` pull request type, a push group that another push shares, a screenshots job that needs build) and expects each to fail, it checks that `require_unit_tests` in `run-step.sh` fails for a module whose only `*Test.kt` is under `src/test/resources`, and it runs
 `close-refresh-pr.sh` against a stub `gh` whose first close fails and expects one comment. Add a case here with every change to a guard.
 
 ## Release classpath guard — `check-release-classpath.sh`
