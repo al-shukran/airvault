@@ -9,11 +9,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
@@ -35,6 +37,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.geometry.Offset
@@ -230,7 +233,7 @@ fun SendOnItsWayPage(
         bottomAction = {
             ClearAirPrimaryButton(text = "Done", onClick = onDone)
             explorerLabel?.let {
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.fillMaxWidth().offset(y = (-6).dp), contentAlignment = Alignment.Center) {
                     ClearAirTextAction(text = it, onClick = onExplorer)
                 }
             }
@@ -244,9 +247,9 @@ fun SendOnItsWayPage(
             style = ClearAirType.small,
             color = palette.ink2,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 7.5.dp),
         )
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(18.5.dp))
         ClearAirTimeline(
             steps = listOf(
                 ClearAirTimelineStep("Signed on Lensly", "Your keys never left it", ClearAirStepState.Done, clockOf(signedAtMs)),
@@ -275,7 +278,7 @@ fun SendOnItsWayPage(
     }
 }
 
-private val ADDRESS_TAIL = Regex("""\(([^()]+)\)$|(?<= )(?:0x)?[0-9A-Za-z]{4}(?: [0-9A-Za-z]{1,4}){5,}$""")
+private val ADDRESS_TAIL = Regex("""\(([^()]+)\)$|(?<= )(?:0x)?[0-9A-Za-z]{4}(?: [0-9A-Za-z]{1,4}){5,}$|(?<= )[0-9A-Za-z]{6}…[0-9A-Za-z]{4}$""")
 
 /**
  * [text] with its address set in the mono face of the mock's recipient line: the part in brackets at the end, as in "Name (0x12 34 ...)", or a bare
@@ -354,6 +357,8 @@ fun SendOutcomePage(
     onBack: () -> Unit,
     onLock: () -> Unit,
     failed: Boolean = true,
+    bodyMinHeight: Dp = 0.dp,
+    noteMinHeights: List<Dp> = emptyList(),
 ) {
     val palette = LocalClearAirPalette.current
     SendPage(
@@ -366,9 +371,11 @@ fun SendOutcomePage(
         bottomAction = {
             ClearAirPrimaryButton(text = primary, onClick = onPrimary)
             if (secondary != null && onSecondary != null) {
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.fillMaxWidth().offset(y = (-6).dp), contentAlignment = Alignment.Center) {
                     ClearAirTextAction(text = secondary, onClick = onSecondary)
                 }
+            } else {
+                Spacer(Modifier.height(18.dp))
             }
         },
     ) {
@@ -395,25 +402,32 @@ fun SendOutcomePage(
             style = ClearAirType.body,
             color = palette.ink,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = bodyMinHeight),
         )
         notes.forEachIndexed { index, (label, text) ->
-            OutcomeNote(label = label, text = text, detail = detail.takeIf { index == 0 }, modifier = Modifier.padding(top = if (index == 0) 16.dp else 10.dp))
+            OutcomeNote(
+                label = label,
+                text = text,
+                detail = detail.takeIf { index == 0 },
+                modifier = Modifier.padding(top = if (index == 0) 21.dp else 10.dp),
+                minHeight = noteMinHeights.getOrElse(index) { 0.dp },
+            )
         }
     }
 }
 
 /** A note of the outcome page: a [label] over its [text] on the sunk layer, with the Technical Details of [detail] folded under the text. */
 @Composable
-private fun OutcomeNote(label: String, text: String, detail: String?, modifier: Modifier = Modifier) {
+private fun OutcomeNote(label: String, text: String, detail: String?, modifier: Modifier = Modifier, minHeight: Dp = 0.dp) {
     val palette = LocalClearAirPalette.current
     var open by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = minHeight)
             .clip(RoundedCornerShape(NOTE_CORNER))
             .background(palette.raised)
-            .padding(horizontal = 14.dp, vertical = ClearAirSpacing.sm),
+            .padding(horizontal = 14.dp, vertical = ClearAirSpacing.sm + 3.dp),
     ) {
         ClearAirEyebrow(text = label, top = 0.dp, bottom = 4.dp)
         Text(text = text, style = ClearAirType.label.copy(fontWeight = FontWeight.Normal), color = palette.ink)

@@ -291,8 +291,10 @@ run_kani() {
         selected_words CI_KANI_MODULES '^[a-z0-9_]+$'
         modules=("${SELECTED[@]}")
     fi
-    if ! command -v cargo-kani >/dev/null 2>&1; then
-        cargo install --locked kani-verifier --version "$KANI_VERSION"
+    # A cargo-kani of another version (on the runner, or restored from a cache) is reinstalled at the pinned version before setup (#2240).
+    if ! "$ROOT/scripts/ci/kani-version.sh" "$KANI_VERSION"; then
+        cargo install --locked --force kani-verifier --version "$KANI_VERSION"
+        "$ROOT/scripts/ci/kani-version.sh" "$KANI_VERSION"
     fi
     # Setup unpacks the CBMC bundle into ~/.kani/kani-<version> and installs Kani's Rust toolchain, which that directory links to.
     # ci.yml caches both, so a restored install whose toolchain link resolves needs no download and no setup.

@@ -42,11 +42,6 @@ private const val NO_ADDRESS_NOTE = "No address. The script is not paid to an ad
 private const val VERSION_REASON = "the version does not change the amounts or where they go"
 private const val PREVOUT_REASON = "the previous output names the coin the input spends, and its amount is shown"
 private const val SIGHASH_REASON = "Lensly signs only with the standard signature type, which covers all inputs and outputs"
-private const val OWNED_SCRIPT_REASON =
-    "the signer signs this input only when its spent script is this account's own key script, so the reviewed account fixes it"
-private const val FOREIGN_SCRIPT_REASON =
-    "this wallet does not sign it; a script other than the real one makes the signature invalid rather than changing what it pays " +
-        "(BIP-341 sha_scriptpubkeys / the input's own signer)"
 private const val OP_RETURN_OPCODE: Byte = 0x6a
 private const val OP_PUSHDATA1_OPCODE: Byte = 0x4c
 private const val OP_PUSHDATA2_OPCODE: Byte = 0x4d
@@ -112,9 +107,9 @@ private fun BtcReview.accounted(field: BtcSignedField, chain: ChainId): Accounte
     is BtcSignedField.Version -> Accounted.Excluded(VERSION, VERSION_REASON)
     is BtcSignedField.Prevout -> Accounted.Excluded(inputField(field.input, "prevout"), PREVOUT_REASON)
     is BtcSignedField.Sighash -> Accounted.Excluded(inputField(field.input, "sighash"), SIGHASH_REASON)
-    is BtcSignedField.SpentScript -> Accounted.Excluded(
-        inputField(field.input, "script"),
-        if (inputs[field.input].ownerPath != null) OWNED_SCRIPT_REASON else FOREIGN_SCRIPT_REASON,
+    is BtcSignedField.SpentScript -> Accounted.Shown(
+        Section.INPUTS,
+        scriptRow(field.paid, chain, inputField(field.input, scriptFieldName(field.paid)), notes = emptyList()),
     )
     is BtcSignedField.InputAmount -> Accounted.Shown(
         Section.INPUTS,
@@ -131,7 +126,9 @@ private fun BtcReview.accounted(field: BtcSignedField, chain: ChainId): Accounte
             notes = if (field.paid is BtcOutputScript.Raw) listOf(NO_ADDRESS_NOTE) else emptyList(),
         ),
     )
-    is BtcSignedField.OutputScript -> Accounted.Shown(Section.OUTPUTS, scriptRow(field, outputs[field.output], chain))
+    is BtcSignedField.OutputScript -> outputs[field.output].let { output ->
+        Accounted.Shown(Section.OUTPUTS, scriptRow(field.paid, chain, outputField(output.index, scriptFieldName(field.paid)), changeNotes(output)))
+    }
     is BtcSignedField.LockTime -> Accounted.Shown(
         Section.TRANSACTION,
         ReviewRow(
@@ -182,18 +179,17 @@ private fun BtcReview.facts(): List<ReviewRow> {
 }
 
 /**
- * The row of an output's script: the address of a [BtcOutputScript.Paid] script, which encodes back to exactly the signed script, or the
- * script itself. The change note comes from the review's output, which says whether the output is the owner's own change.
+ * The row of a script: the address of a [BtcOutputScript.Paid] script, which encodes back to exactly the signed script, or the script itself.
+ * [field] is the row's path, which [BtcSignedField.path] decodes.
  */
-private fun scriptRow(field: BtcSignedField.OutputScript, output: BtcReviewOutput, chain: ChainId): ReviewRow = when (val paid = field.paid) {
-    is BtcOutputScript.Raw -> ReviewRow("Script", DisplayValue.Text(scriptText(paid.script.toByteArray())), outputField(output.index, "script"))
-    is BtcOutputScript.Paid -> ReviewRow(
-        "Address",
-        DisplayValue.Address(chain, paid.address),
-        outputField(output.index, "address"),
-        notes = if (output.isOwnChange) listOf("Your change, at change index ${output.changeIndex}") else emptyList(),
-    )
+private fun scriptRow(paid: BtcOutputScript, chain: ChainId, field: FieldPath, notes: List<String>): ReviewRow = when (paid) {
+    is BtcOutputScript.Raw -> ReviewRow("Script", DisplayValue.Text(scriptText(paid.script.toByteArray())), field)
+    is BtcOutputScript.Paid -> ReviewRow("Address", DisplayValue.Address(chain, paid.address), field, notes = notes)
 }
+
+/** The note an output's address row carries: that the output is the owner's own change. */
+private fun changeNotes(output: BtcReviewOutput): List<String> =
+    if (output.isOwnChange) listOf("Your change, at change index ${output.changeIndex}") else emptyList()
 
 /** The Transaction section's rows that show no signed value: the script type, the fee and the size. The locktime row follows them. */
 private fun BtcReview.transactionRows(scriptType: String): List<ReviewRow> = listOf(

@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import app.lensly.app.isolated
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.data.provider.ProviderError
@@ -94,6 +95,11 @@ class SignedSendStepsTest {
         compose.onAllNodesWithText("We Couldn't Confirm It Was Sent", ignoreCase = true).assertCountEquals(1)
         compose.onAllNodesWithText("Nothing Left Your Account", ignoreCase = true).assertCountEquals(0)
         compose.onAllNodesWithText("Nothing was sent.", substring = true, ignoreCase = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Your 0.25 MON may have left ${isolated("Account 1")}. Check its activity before you try again.").assertCountEquals(1)
+        compose.onAllNodesWithText(
+            "The network may have taken the transaction. Check the account's activity before you try again. " +
+                "Try again sends the same signed transaction, and the network may answer that it already has it.",
+        ).assertCountEquals(1)
     }
 
     @Test
@@ -105,6 +111,27 @@ class SignedSendStepsTest {
         compose.mainClock.advanceTimeBy(500L)
         compose.onAllNodesWithText("Nothing Left Your Account", ignoreCase = true).assertCountEquals(1)
         compose.onAllNodesWithText("We Couldn't Confirm It Was Sent", ignoreCase = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Your 0.25 MON is still in ${isolated("Account 1")}. The network did not take this send.").assertCountEquals(1)
+        compose.onAllNodesWithText("Try Again sends the same signed transaction. Lensly does not need to sign it again.").assertCountEquals(1)
+    }
+
+    @Test
+    fun aRefusedSendThatCanNeverBeSentAgainSaysItCanNoLongerBeSent() {
+        compose.mainClock.autoAdvance = false
+        val refused = SubmitMachine<Unit, String>(
+            Unit,
+            { throw ProviderError.Fatal("The endpoint returned a JSON-RPC error.") },
+            { SubmitFailure("The endpoint returned a JSON-RPC error.", retryable = false) },
+            clock = { 0L },
+        )
+        show(refused, seconds = 0)
+
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(500L)
+        compose.onAllNodesWithText("Nothing Left Your Account", ignoreCase = true).assertCountEquals(1)
+        compose.onAllNodesWithText("Your 0.25 MON is still in ${isolated("Account 1")}. The network did not take this send.").assertCountEquals(1)
+        compose.onAllNodesWithText("This signed transaction can no longer be sent. Start the send again, and Lensly signs it afresh.").assertCountEquals(1)
+        compose.onAllNodesWithText("Try Again sends the same signed transaction", substring = true).assertCountEquals(0)
     }
 
     @Test
@@ -134,6 +161,11 @@ class SignedSendStepsTest {
         compose.onAllNodesWithText("Check the account's activity", substring = true, ignoreCase = true).assertCountEquals(1)
         compose.onAllNodesWithText("can no longer be sent", substring = true, ignoreCase = true).assertCountEquals(1)
         compose.onAllNodesWithText("same signed transaction", substring = true, ignoreCase = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Your 0.25 MON may have left ${isolated("Account 1")}. Check its activity before you try again.").assertCountEquals(1)
+        compose.onAllNodesWithText(
+            "The network may have taken the transaction. Check the account's activity before you try again. " +
+                "This signed transaction can no longer be sent. Start the send again, and Lensly signs it afresh.",
+        ).assertCountEquals(1)
     }
 
     @Test

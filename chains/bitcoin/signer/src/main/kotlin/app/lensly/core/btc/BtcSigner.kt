@@ -99,6 +99,8 @@ class BtcSigner(
                 refuse(BtcRefusal.SegwitWithoutWitness(index))
             }
             if (owner != null && !sighashIsAll(input)) refuse(BtcRefusal.SighashNotAll(index))
+            val parsedSpent = requireNotNull(scripts.spentOf(index, network.chain.chainHash)) { NOT_THIS_REQUEST }
+            require(parsedSpent.script == ByteVector(spent.script)) { NOT_THIS_REQUEST }
             BtcReviewInput(
                 index,
                 txIn.outPoint,
@@ -107,7 +109,7 @@ class BtcSigner(
                 owner,
                 txIn.sequence,
                 riskMarked = BtcPsbt.isRiskMarked(input),
-                spentScript = ByteVector(spent.script),
+                spentScript = parsedSpent,
                 sighash = input.sighashType,
             )
         }

@@ -99,6 +99,19 @@ rm "$work/tree/lumio/src/main/AndroidManifest.xml"
 expect_fail "XML that cannot be parsed" "$cleartext" "$work/tree"
 expect_pass "the repository sources" "$cleartext"
 
+# --- kani-version.sh: a cargo-kani that reports another version, or none, is rejected (#2240).
+kanibin=$work/kani-bin
+mkdir -p "$kanibin"
+kani_stub() {
+    printf '#!/usr/bin/env bash\necho "Kani Rust Verifier %s (cargo plugin)"\n' "$1" >"$kanibin/cargo-kani"
+    chmod +x "$kanibin/cargo-kani"
+}
+kani_stub 0.67.0
+expect_fail "a cargo-kani of another version" env PATH="$kanibin:$PATH" "$root/scripts/ci/kani-version.sh" 0.68.0
+kani_stub 0.68.0
+expect_pass "a cargo-kani of the pinned version" env PATH="$kanibin:$PATH" "$root/scripts/ci/kani-version.sh" 0.68.0
+expect_fail "no cargo-kani on PATH" env PATH="$work/no-kani" /bin/bash "$root/scripts/ci/kani-version.sh" 0.68.0
+
 # --- check-java-sources.sh: each case is a copy of the vendored Brotli decoder plus one change (#2329).
 java=$root/scripts/ci/check-java-sources.sh
 java_tree() {
@@ -325,8 +338,14 @@ mutate comment-run.yml 'sed:s/-\${{ startsWith(/-${{ true || startsWith(/'
 expect_fail "a true || prefix in the group" guard_with
 mutate comment-run.yml 'sed:s/-\${{ startsWith(/-${{ !startsWith(/'
 expect_fail "a negated /run- test in the group" guard_with
+mutate ci.yml 'del(.jobs["pr-ok"].steps[] | select(.name == "Gradle wrapper") | .with)'
+expect_fail "a wrapper-validation step with no allow-checksums" guard_with
 mutate nightly.yml 'del(.jobs.prune-build-cache.steps[].shell)'
 expect_fail "a build-cache prune that pipes without shell: bash" guard_with
+mutate ci.yml 'del(.jobs["pr-ok"].steps[] | select(.name == "DCO"))'
+expect_fail "a pr-ok gate with no DCO step" guard_with
+mutate ci.yml '(.jobs["pr-ok"].steps[] | select(.name == "DCO") | .run) = "true"'
+expect_fail "a DCO step whose run is true" guard_with
 # A secret read before the refusal, in any form the old text match and an env/with scan would miss.
 for read in 'echo ${{ secrets.LENSLY_KEYSTORE_PASS }}' "echo \${{ secrets['LENSLY_KEYSTORE_PASS'] }}" 'echo ${{ secrets.lensly_keystore_pass }}' \
     'echo # ${{ secrets.LENSLY_KEYSTORE_PASS }}' 'echo ${{ toJSON(secrets) }}'; do
@@ -1761,6 +1780,25 @@ log_tree lumio/src/release/java/app/lumio/Probe.kt 'class Probe { fun f(snapshot
 expect_fail "an account key in a lumio release source set" "$logids" "$work/tree"
 log_tree app/src/benchmark/java/app/lensly/Probe.kt 'Log.d("P", "account $address")'
 expect_fail "an address in a benchmark source set" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'Log.println(Log.WARN, "P", "scan of ${snapshot.key}")'
+expect_fail "an account key in a println" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'if (BuildConfig.DEBUG) Log.println(Log.WARN, "P", "scan of ${snapshot.key}")'
+expect_pass "a println inside a BuildConfig.DEBUG statement" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'import android.util.Log as AndroidLog
+class Probe { fun f(walletId: String) { AndroidLog.w("P", "account ${walletId}") } }'
+expect_fail "a wallet id through an import alias of Log" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'val log = Log
+class Probe { fun f(address: String) { log.d("P", "to $address") } }'
+expect_fail "an address through a variable alias of Log" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'fun logit(m: String) { Log.w("P", m) }
+class Probe { fun f(snapshot: Any) { logit("scan of ${snapshot.key}") } }'
+expect_fail "an account key passed to a helper that writes to Log" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'fun logit(m: String) { Log.w("P", m) }
+class Probe { fun f(snapshot: Any) { logit("scan of ${snapshot.size}") } }'
+expect_pass "a non-sensitive literal passed to a helper that writes to Log" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'fun dbg(m: String) { if (BuildConfig.DEBUG) Log.d("P", m) }
+class Probe { fun f(walletId: String) { dbg("account ${walletId}") } }'
+expect_pass "a helper whose Log call is gated by BuildConfig.DEBUG" "$logids" "$work/tree"
 expect_pass "the repository sources" "$logids"
 
 # --- check-fs-claims.sh (#660, plan 3.7): each case changes one file of a fresh tree that holds the seven legacy FS documents,

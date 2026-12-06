@@ -4,6 +4,7 @@ import app.airvault.core.islands.RequestAcceptance
 import app.airvault.core.signer.Path
 import app.lensly.core.btc.BtcAccount
 import app.lensly.core.btc.BtcNetwork
+import app.airvault.chains.bitcoin.signer.BtcOutputScript
 import app.airvault.chains.bitcoin.signer.BtcReview
 import app.lensly.core.btc.ScriptType
 import app.lensly.core.ur.PathStep
@@ -91,3 +92,9 @@ internal fun nextBitcoinIndex(existing: List<BitcoinAccountRecord>, scriptType: 
 
 /** Why a Single Key wallet refuses a Bitcoin account. It has no seed to derive one from. */
 internal const val SINGLE_KEY_NO_BITCOIN = "A Single Key wallet has no seed, so it cannot hold Bitcoin accounts."
+
+/**
+ * The addresses the inputs of this review spend from, in input order. An input whose spent script pays no address adds none. The
+ * Address Book and the wallet's own accounts name them as they name the outputs' addresses.
+ */
+fun BtcReview.inputAddresses(): List<String> = inputs.mapNotNull { (it.spentScript as? BtcOutputScript.Paid)?.address }

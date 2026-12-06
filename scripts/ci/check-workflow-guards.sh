@@ -346,6 +346,8 @@ def check_ci(doc):
         errors.append("ci.yml pr-ok has no kani-scope step that runs scripts/ci/islands-needed.sh, so nothing decides whether Kani runs")
     if not any(s.get("id") == "scope" and "scripts/ci/scope.py" in str(s.get("run", "")) for s in steps):
         errors.append("ci.yml pr-ok has no scope step that runs scripts/ci/scope.py, so nothing decides what a pull request checks")
+    if not any(s.get("name") == "DCO" and 'python3 -I "$RUNNER_TEMP/dco_check.py"' in str(s.get("run", "")) for s in steps):
+        errors.append("ci.yml pr-ok has no DCO step that runs the base copy of scripts/dco_check.py, so a pull request could drop the Signed-off-by check (#2092)")
     for s in steps:
         for output, no in re.findall(r"steps\.scope\.outputs\.(\w+)\s*==\s*'([^']*)'", str(s.get("if", ""))):
             if (output, no) != ("gradle", "selected"):
@@ -359,6 +361,19 @@ def check_ci(doc):
             errors.append("ci.yml pr-ok step %s sets continue-on-error, so its failure passes the required check" % (s.get("name") or s.get("id") or s.get("uses")))
         if s.get("run") == "scripts/ci/run-step.sh kani" and s.get("if") != "steps.kani-scope.outputs.islands == 'true'":
             errors.append("ci.yml pr-ok Kani step has if %r, not the kani-scope output check, so Kani can be skipped when it is needed" % (s.get("if"),))
+
+
+# The wrapper step validates the jar against the action's own checksum list, which lacks this Gradle version, so without allow-checksums
+# the action fetches services.gradle.org on every run (#2093). The step must allow the SHA-256 of the committed jar.
+def check_wrapper(doc):
+    jobs = doc.get("jobs") if isinstance(doc, dict) else None
+    job = jobs.get("pr-ok") if isinstance(jobs, dict) else None
+    steps = job.get("steps") if isinstance(job, dict) else None
+    uses = [s for s in steps or [] if isinstance(s, dict) and str(s.get("uses", "")).startswith("gradle/actions/wrapper-validation@")]
+    jar = Path("gradle/wrapper/gradle-wrapper.jar")
+    jar_hash = hashlib.sha256(jar.read_bytes()).hexdigest() if jar.is_file() else None
+    if len(uses) != 1 or jar_hash is None or (uses[0].get("with") or {}).get("allow-checksums") != jar_hash:
+        errors.append("ci.yml's wrapper-validation step must set with.allow-checksums to the SHA-256 of gradle/wrapper/gradle-wrapper.jar (%s), so validation needs no network (#2093)" % jar_hash)
 
 
 directory = Path(sys.argv[1])
@@ -402,6 +417,7 @@ for path in files:
         check_prune(docs[0])
     if path.name == "ci.yml":
         check_ci(docs[0] if len(docs) == 1 else None)
+        check_wrapper(docs[0] if len(docs) == 1 else None)
 try:
     sign_hash = hashlib.sha256(Path(sys.argv[2]).read_bytes()).hexdigest()
 except OSError as e:
