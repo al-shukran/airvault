@@ -1,6 +1,8 @@
 package app.lumio.ui.screenshot
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import app.lumio.ui.firstrun.DeviceProtectionScreen
 import app.lumio.ui.firstrun.DuressScreen
@@ -32,8 +34,10 @@ class FirstRunScreenshotTest {
     @get:Rule
     val compose = createComposeRule()
 
+    private val frame = DpSize(360.dp, 740.dp)
+
     @Test
-    fun welcome() = compose.lumioSnapshot("first_run_welcome") { WelcomeScreen(onNext = {}) }
+    fun welcome() = compose.lumioSnapshot("first_run_welcome", frame = frame) { WelcomeScreen(onNext = {}) }
 
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
@@ -49,7 +53,7 @@ class FirstRunScreenshotTest {
     fun providedAsIs() = compose.lumioSnapshot("first_run_provided_as_is") { ProvidedAsIsScreen(onNext = {}) }
 
     @Test
-    fun notice() = compose.lumioSnapshot("first_run_notice") { NoticeScreen(agreed = false, onAgreedChange = {}, onContinue = {}) }
+    fun notice() = compose.lumioSnapshot("first_run_notice", frame = frame) { NoticeScreen(agreed = true, onAgreedChange = {}, onContinue = {}) }
 
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
@@ -61,8 +65,8 @@ class FirstRunScreenshotTest {
     fun prepareLensly() = compose.lumioSnapshot("first_run_prepare_lensly") { PrepareScreen(onNext = {}) }
 
     @Test
-    fun createPassword() = compose.lumioSnapshot("first_run_create_password") {
-        PasswordScreen(password = "", repeat = "", problem = null)
+    fun createPassword() = compose.lumioSnapshot("first_run_create_password", frame = frame) {
+        PasswordScreen(password = "Gh5%Rt8!Yu2#", repeat = "Gh5%Rt8!Yu", problem = NewPasswordProblem.Mismatch)
     }
 
     @Test
@@ -72,7 +76,7 @@ class FirstRunScreenshotTest {
     }
 
     @Test
-    fun duress() = compose.lumioSnapshot("first_run_duress") { DuressScreen(onSetUp = {}, onMaybeLater = {}) }
+    fun duress() = compose.lumioSnapshot("first_run_duress", frame = frame) { DuressScreen(onSetUp = {}, onMaybeLater = {}) }
 
     @Test
     fun duressPassword() = compose.lumioSnapshot("first_run_duress_password") {

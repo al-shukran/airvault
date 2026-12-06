@@ -185,6 +185,7 @@ private fun FactPage(
     title: String,
     body: String,
     action: String,
+    actionStyle: TextStyle = ClearAirType.rowTitle,
     onNext: () -> Unit,
     art: @Composable () -> Unit,
 ) {
@@ -193,7 +194,7 @@ private fun FactPage(
         step = step,
         eyebrow = eyebrow,
         title = title,
-        footer = { ClearAirPrimaryButton(text = action, onClick = onNext) },
+        footer = { ClearAirPrimaryButton(text = action, onClick = onNext, labelStyle = actionStyle) },
         art = { Box(modifier = Modifier.fillMaxWidth().height(FACT_ART_SLOT), contentAlignment = Alignment.Center) { art() } },
         spacing = PageSpacing(artTop = 96.dp, eyebrowTop = 33.1.dp, titleTop = 9.8.dp, bodyTop = 15.dp, centered = true, titleStyle = FactTitle),
     ) {
@@ -210,6 +211,7 @@ fun WelcomeScreen(onNext: () -> Unit) = FactPage(
     body = "Lumio is the online half of AirVault. It shows your balances and carries what Lensly signs to the network. " +
         "Your keys stay with Lensly.",
     action = "Get Started",
+    actionStyle = ClearAirType.button,
     onNext = onNext,
     art = { AirVaultMark(size = 132.dp) },
 )
@@ -259,7 +261,7 @@ fun NoticeScreen(agreed: Boolean, onAgreedChange: (Boolean) -> Unit, onContinue:
         eyebrow = "Understand · 5 of 5",
         title = "Important Notice",
         footer = {
-            ClearAirPrimaryButton(text = "Agree and Continue", onClick = onContinue, enabled = agreed)
+            ClearAirPrimaryButton(text = "Agree and Continue", onClick = onContinue, enabled = agreed, labelStyle = ClearAirType.button)
             if (!agreed) {
                 Text(
                     text = "Tick the box above to continue",
@@ -353,7 +355,7 @@ fun DuressScreen(onSetUp: () -> Unit, onMaybeLater: () -> Unit) {
         eyebrow = "Protect · 2 of 3",
         title = "Create Duress Password Now?",
         footer = {
-            ClearAirPrimaryButton(text = "Set Up Now", onClick = onSetUp)
+            ClearAirPrimaryButton(text = "Set Up Now", onClick = onSetUp, labelStyle = ClearAirType.button)
             FirstRunTextAction(text = "Maybe Later", onClick = onMaybeLater)
         },
         art = { Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { DuressArt() } },

@@ -346,7 +346,7 @@ private fun CheckCard(eyebrow: String, address: String, line: PartyLine, onClick
         Row(verticalAlignment = Alignment.CenterVertically) {
             Monogram(text = monogramOf(line.name, named = line.named), known = line.named)
             Spacer(Modifier.width(ClearAirSpacing.sm))
-            AddressText(line = line, modifier = Modifier.weight(1f))
+            AddressText(line = line, modifier = Modifier.weight(1f), wrapName = true)
             ClearAirIcon(glyph = ClearAirGlyph.CHEVRON, color = palette.ink3)
         }
         ClearAirAddressGrid(address = address, modifier = Modifier.padding(top = ClearAirSpacing.xs, bottom = ClearAirSpacing.xxs))
@@ -370,12 +370,21 @@ private fun PartyRow(line: PartyLine, onClick: () -> Unit) {
     }
 }
 
-/** The name of an address with the line under it, as a column that wraps to a second line rather than clipping. */
+/**
+ * The name of an address with the line under it, as a column. The name is one line cut with an ellipsis, or with [wrapName] it wraps at word boundaries
+ * to as many lines as it needs (#1801).
+ */
 @Composable
-private fun AddressText(line: PartyLine, modifier: Modifier = Modifier) {
+private fun AddressText(line: PartyLine, modifier: Modifier = Modifier, wrapName: Boolean = false) {
     val palette = LocalClearAirPalette.current
     Column(modifier = modifier) {
-        Text(text = line.name, style = ClearAirType.rowTitle, color = palette.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            text = line.name,
+            style = ClearAirType.rowTitle,
+            color = palette.ink,
+            maxLines = if (wrapName) Int.MAX_VALUE else 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         Text(text = line.detail, style = ClearAirType.body, color = palette.ink2)
     }
 }
