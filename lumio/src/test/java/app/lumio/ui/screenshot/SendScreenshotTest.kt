@@ -316,19 +316,28 @@ class SendScreenshotTest {
         )
     }
 
-    /** The fee sheet on the Normal stop, over the Amount page as the frame has it, with the fee cap and the tip in gwei under Advanced. */
+    /**
+     * The fee sheet on the Normal stop, over the Amount page as the frame has it, with the fee cap and the tip in gwei under Advanced. The sheet
+     * runs from the frame's top gap to the bottom of the frame, over the gesture strip too, so it is drawn over the whole frame.
+     */
     @Test
-    fun ethereumSendFeeSheet() = compose.sendFrame("ethereum_send_fee_sheet") {
-        FrameAmountPage()
-        SendFeeSheet(
-            visible = true,
-            suggested = feeSend(),
-            current = feeSend(),
-            timing = "Arrives in about 1 second on Monad Testnet",
-            initiallyAdvanced = true,
-            onApply = {},
-            onClose = {},
-        )
+    fun ethereumSendFeeSheet() = compose.lumioSnapshot(name = "ethereum_send_fee_sheet", frame = DpSize(360.dp, 740.dp)) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                ClearAirTestnetHatch(text = "TESTNET · TEST FUNDS HAVE NO VALUE")
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) { FrameAmountPage() }
+                Box(modifier = Modifier.height(24.dp))
+            }
+            SendFeeSheet(
+                visible = true,
+                suggested = feeSend(),
+                current = feeSend(),
+                timing = "Arrives in about 1 second on Monad Testnet",
+                initiallyAdvanced = true,
+                onApply = {},
+                onClose = {},
+            )
+        }
     }
 
     @Test

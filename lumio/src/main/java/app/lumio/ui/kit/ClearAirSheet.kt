@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -50,7 +51,7 @@ private val sheetShape = RoundedCornerShape(topStart = SHEET_CORNER, topEnd = SH
  * sheet, so a sheet never opens over another one. Reduced motion cuts the rise to a cross-fade.
  */
 @Composable
-fun ClearAirSheet(visible: Boolean, onClose: () -> Unit, modifier: Modifier = Modifier, top: Dp = SHEET_TOP, content: @Composable () -> Unit) {
+fun ClearAirSheet(visible: Boolean, onClose: () -> Unit, modifier: Modifier = Modifier, top: Dp = SHEET_TOP, fill: Boolean = false, content: @Composable () -> Unit) {
     val palette = LocalClearAirPalette.current
     val reduced = LocalReducedMotion.current
     val transition = updateTransition(visible, label = "ClearAirSheet")
@@ -74,6 +75,7 @@ fun ClearAirSheet(visible: Boolean, onClose: () -> Unit, modifier: Modifier = Mo
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(if (fill) Modifier.fillMaxHeight() else Modifier)
                     .then(if (isSystemInDarkTheme()) Modifier else Modifier.shadow(SHEET_SHADOW, sheetShape, ambientColor = SHADOW_INK, spotColor = SHADOW_INK))
                     .clip(sheetShape)
                     .background(palette.sheet),

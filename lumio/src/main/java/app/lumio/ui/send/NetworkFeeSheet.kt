@@ -18,6 +18,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -69,9 +71,11 @@ fun SendFeeSheet(
             valid?.send?.let(onApply)
             onClose()
         },
+        top = 222.dp,
+        fill = true,
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(ClearAirSpacing.lg)) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.fillMaxWidth().padding(top = 11.dp)) {
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter), verticalAlignment = Alignment.CenterVertically) {
                 // The title is measured first at its own width, so the amount takes only the room left and wraps between words, never the title.
                 Text(text = "Network Fee", style = ClearAirType.titleL, color = palette.ink)
                 Text(
@@ -82,17 +86,19 @@ fun SendFeeSheet(
                     modifier = Modifier.weight(1f),
                 )
             }
-            Text(text = timing, style = ClearAirType.body, color = palette.ink2, modifier = Modifier.padding(top = ClearAirSpacing.xxs))
-            Spacer(Modifier.height(ClearAirSpacing.md))
+            Text(text = timing, style = ClearAirType.small, color = palette.ink2, modifier = Modifier.padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = 6.dp))
+            Spacer(Modifier.height(10.dp))
             ClearAirStopSlider(
                 labels = FeeStop.entries.map { it.label },
                 selected = stop.ordinal,
                 onSelect = { index -> fields = fieldsFor(suggested, FeeStop.entries[index]) },
+                modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter),
+                labelLift = 2.dp,
             )
-            Spacer(Modifier.height(ClearAirSpacing.md))
+            Spacer(Modifier.height(3.dp))
             ClearAirRow(
                 title = "Advanced",
-                description = "Max fee and priority fee, in gwei",
+                compact = true,
                 onClick = { advanced = !advanced },
             )
             if (advanced) {
@@ -102,7 +108,8 @@ fun SendFeeSheet(
                     onValueChange = { fields = fields.copy(maxFeeGwei = it) },
                     error = errors[EvmField.MAX_FEE],
                     keyboard = KeyboardType.Decimal,
-                    modifier = Modifier.padding(top = ClearAirSpacing.sm),
+                    trailing = { GweiUnit() },
+                    modifier = Modifier.padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter),
                 )
                 ClearAirField(
                     label = "Priority Fee",
@@ -110,15 +117,23 @@ fun SendFeeSheet(
                     onValueChange = { fields = fields.copy(maxPriorityGwei = it) },
                     error = errors[EvmField.MAX_PRIORITY],
                     keyboard = KeyboardType.Decimal,
-                    modifier = Modifier.padding(top = ClearAirSpacing.sm),
+                    trailing = { GweiUnit() },
+                    modifier = Modifier.padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.xs),
                 )
             }
             valid?.warnings?.forEach { warning ->
                 Spacer(Modifier.height(ClearAirSpacing.xs))
-                ClearAirStatusMark(glyph = "!", text = warning, tone = ClearAirTone.Pending)
+                ClearAirStatusMark(glyph = "!", text = warning, tone = ClearAirTone.Pending, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
+            }
+            valid?.let { ok ->
+                Row(modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.md), verticalAlignment = Alignment.CenterVertically) {
+                    Text(text = "Max Fee", style = ClearAirType.body.copy(fontSize = 14.sp, lineHeight = 21.sp), color = palette.ink2)
+                    Spacer(Modifier.weight(1f))
+                    Text(text = EvmFormat.amount(ok.send.maxFeeWei, ok.send.chain.decimals, ok.send.chain.symbol), style = ClearAirType.rowValue.copy(fontSize = 13.5.sp, lineHeight = 21.sp), color = palette.ink)
+                }
             }
             Spacer(Modifier.height(ClearAirSpacing.md))
-            Text(text = "Changes apply when you close this sheet.", style = ClearAirType.body, color = palette.ink2)
+            Text(text = "Changes apply when you close this sheet.", style = ClearAirType.small, color = palette.ink2, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
         }
     }
 }
@@ -154,3 +169,8 @@ private fun gweiText(wei: BigInteger): String = BigDecimal(wei).movePointLeft(GW
 private val TWO = BigInteger.valueOf(2)
 private val THREE = BigInteger.valueOf(3)
 private val FOUR = BigInteger.valueOf(4)
+/** The unit at the end of a gwei field, in the frame's mono face. */
+@Composable
+private fun GweiUnit() {
+    Text(text = "gwei", style = ClearAirType.rowValue.copy(fontSize = 13.sp), color = LocalClearAirPalette.current.ink2)
+}
