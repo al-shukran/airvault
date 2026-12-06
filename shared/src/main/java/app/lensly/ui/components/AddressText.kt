@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.airvault.core.model.AddressGroups
 import app.lensly.ui.theme.LenslySpacing
 import app.lensly.ui.theme.LocalMonoFamily
@@ -51,7 +52,7 @@ fun AddressText(
     address: String,
     modifier: Modifier = Modifier,
     shown: String = groupAddress(address),
-    style: TextStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = LocalMonoFamily.current),
+    style: TextStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = LocalMonoFamily.current, fontSize = 13.5.sp, lineHeight = 20.sp),
     color: Color = MaterialTheme.colorScheme.onSurface,
     icon: Boolean = false,
     textAlign: TextAlign = TextAlign.Start,
