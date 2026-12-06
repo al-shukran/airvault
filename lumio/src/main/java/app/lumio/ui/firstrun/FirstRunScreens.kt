@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -252,6 +253,9 @@ fun ProvidedAsIsScreen(onNext: () -> Unit) = FactPage(
     art = { ProvidedAsIsArt() },
 )
 
+/** The test tag of each check tick on the Important Notice. */
+internal const val NoticeTickTag = "notice.tick"
+
 /** Step I5: the three facts as ticks, and the owner's sentence behind a checkbox. Agree stays disabled until the box is ticked. */
 @Composable
 fun NoticeScreen(agreed: Boolean, onAgreedChange: (Boolean) -> Unit, onContinue: () -> Unit) {
@@ -278,8 +282,15 @@ fun NoticeScreen(agreed: Boolean, onAgreedChange: (Boolean) -> Unit, onContinue:
             "Never share your keys with anyone",
             "The software is provided as is",
         ).forEach { fact ->
-            Row(modifier = Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                ClearAirIcon(glyph = ClearAirGlyph.CHECK, color = palette.vaultBlue, size = 15.dp, stroke = 2.2f)
+            // The tick starts 2 dp below the top of the line of text, as the approved frame draws it (a centred tick sat 1 dp lower).
+            Row(modifier = Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
+                ClearAirIcon(
+                    glyph = ClearAirGlyph.CHECK,
+                    color = palette.vaultBlue,
+                    modifier = Modifier.padding(top = 2.dp).testTag(NoticeTickTag),
+                    size = 15.dp,
+                    stroke = 2.2f,
+                )
                 Spacer(Modifier.width(ClearAirSpacing.xs))
                 Text(text = fact, style = ClearAirType.body.copy(fontSize = 14.sp, lineHeight = 21.sp, lineHeightStyle = ClearAirLineBox), color = palette.ink)
             }

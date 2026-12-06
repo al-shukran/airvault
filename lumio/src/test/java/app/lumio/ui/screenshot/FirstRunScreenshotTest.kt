@@ -57,7 +57,7 @@ class FirstRunScreenshotTest {
 
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
-    fun noticeAgreedLight() = compose.lumioSnapshot("first_run_notice_agreed_light") {
+    fun noticeAgreedLight() = compose.lumioSnapshot("first_run_notice_agreed_light", frame = frame) {
         NoticeScreen(agreed = true, onAgreedChange = {}, onContinue = {})
     }
 
