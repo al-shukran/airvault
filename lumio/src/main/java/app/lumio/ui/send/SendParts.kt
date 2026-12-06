@@ -22,6 +22,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.semantics
@@ -32,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -192,6 +195,7 @@ internal fun SendFactRow(
     value: String,
     modifier: Modifier = Modifier,
     text: Boolean = false,
+    amount: Boolean = false,
     figureSize: Float = 0f,
     hairline: Boolean = true,
     spoken: AnnotatedString? = null,
@@ -225,19 +229,20 @@ internal fun SendFactRow(
         horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.sm),
         verticalAlignment = Alignment.Top,
     ) {
-        Text(
-            text = label,
-            modifier = Modifier.alignByBaseline(),
-            style = ClearAirType.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
-            color = palette.ink2,
-        )
-        Text(
-            text = value,
-            modifier = Modifier.weight(1f).alignByBaseline().let { if (spoken != null) it.semantics { this[SemanticsProperties.Text] = listOf(spoken, AnnotatedString(value)) } else it.spokenMint(value) },
-            style = if (figureSize > 0f) base.copy(fontSize = figureSize.sp) else base,
-            color = palette.ink,
-            textAlign = TextAlign.End,
-        )
+        LabelAmount(modifier = Modifier.weight(1f), amount = amount) {
+            Text(
+                text = label,
+                style = ClearAirType.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
+                color = palette.ink2,
+            )
+            Text(
+                text = value,
+                modifier = Modifier.let { if (spoken != null) it.semantics { this[SemanticsProperties.Text] = listOf(spoken, AnnotatedString(value)) } else it.spokenMint(value) },
+                style = if (figureSize > 0f) base.copy(fontSize = figureSize.sp) else base,
+                color = palette.ink,
+                textAlign = TextAlign.End,
+            )
+        }
         if (onClick != null) ClearAirIcon(glyph = ClearAirGlyph.CHEVRON, color = palette.ink, size = 18.dp)
     }
 }
@@ -281,3 +286,50 @@ private const val AMOUNT_LINE = 52f
 private const val AMOUNT_MIN = 24f
 private const val AMOUNT_WIDTH = 300f
 private const val AMOUNT_ADVANCE = 0.55f
+
+/** The gap between a label and an amount that moves to a line of its own. */
+private val AMOUNT_LINE_GAP = 2.dp
+
+/**
+ * The label and the value of a line, [content] emitting the label first and the value second. An [amount] sits at the end of the label's line when it fits
+ * beside the label. Otherwise it moves whole to a line of its own, right-aligned, and is measured at its natural width, so it is never broken inside its
+ * digits or between its number and unit (#2287). A value that is not an amount, such as a name or an address, stays beside the label and wraps in the room
+ * the label leaves. The two share a baseline when [baseline] is set, and are otherwise centred on each other, as a row is.
+ */
+@Composable
+internal fun LabelAmount(modifier: Modifier = Modifier, baseline: Boolean = true, amount: Boolean = true, content: @Composable () -> Unit) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val width = constraints.maxWidth
+        val gap = ClearAirSpacing.sm.roundToPx()
+        val name = measurables[0].measure(loose)
+        val room = (width - name.width - gap).coerceAtLeast(0)
+        val value = measurables[1].measure(if (amount) loose.copy(maxWidth = Constraints.Infinity) else Constraints(minWidth = room, maxWidth = room))
+        if (!amount || name.width + gap + value.width <= width) {
+            val nameY: Int
+            val valueY: Int
+            val height: Int
+            if (baseline) {
+                val top = maxOf(name[FirstBaseline], value[FirstBaseline])
+                nameY = top - name[FirstBaseline]
+                valueY = top - value[FirstBaseline]
+                height = maxOf(nameY + name.height, valueY + value.height)
+            } else {
+                height = maxOf(name.height, value.height)
+                nameY = (height - name.height) / 2
+                valueY = (height - value.height) / 2
+            }
+            val x = if (amount) width - value.width else name.width + gap
+            layout(width, height) {
+                name.place(0, nameY)
+                value.place(x, valueY)
+            }
+        } else {
+            val valueTop = name.height + AMOUNT_LINE_GAP.roundToPx()
+            layout(width, valueTop + value.height) {
+                name.place(0, 0)
+                value.place(width - value.width, valueTop)
+            }
+        }
+    }
+}

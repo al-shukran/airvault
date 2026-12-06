@@ -374,7 +374,7 @@ fun SendAmountPage(
         Spacer(Modifier.height(ClearAirSpacing.xxs))
         SendFactRow(label = "Network", value = networkName, text = true, modifier = Modifier.offset(y = if (amountError == null) (-7).dp else (-5).dp))
         if (asset != null && onAsset != null) SendFactRow(label = "Asset", value = asset, text = true, onClick = onAsset)
-        SendFactRow(label = "Network Fee", value = feeText ?: "Reading the network", hairline = spends != null, onClick = onFee, modifier = Modifier.offset(y = if (amountError == null) (-2).dp else 0.dp))
+        SendFactRow(label = "Network Fee", value = feeText ?: "Reading the network", amount = true, hairline = spends != null, onClick = onFee, modifier = Modifier.offset(y = if (amountError == null) (-2).dp else 0.dp))
         spends?.let { SendFactRow(label = "Spends", value = it, text = true, hairline = false, onClick = onSpends) }
         note?.let { NoteCard(glyph = ClearAirGlyph.INFO, text = it, modifier = Modifier.padding(top = ClearAirSpacing.xs), vertical = 14.dp) }
     }
@@ -477,6 +477,7 @@ fun SendReviewPage(
                 value = row.value,
                 modifier = Modifier.heightIn(min = 40.dp),
                 text = !figure,
+                amount = row.label in AMOUNT_ROWS,
                 figureSize = if (index == 0 && figure) 16f else 0f,
                 hairline = index < rows.lastIndex,
                 spoken = row.spoken,
@@ -497,6 +498,9 @@ fun SendReviewPage(
 
 /** The facts of a review that are words, not figures: the network and the accounts are set in the heading face. */
 private val TEXT_ROWS = setOf("Network", "From", "Asset")
+
+/** The facts of a review that are amounts: each moves whole to a line of its own when it does not fit beside its label (#2287). */
+private val AMOUNT_ROWS = setOf("Amount", "Change", "Fee", "Max Fee", "Network Fee", "Priority Fee", "Rent", "Total at Most")
 
 /**
  * An address in the groups of four that every screen breaks an address into, so Lensly and Lumio break it in the same places. Rows of five groups, as the

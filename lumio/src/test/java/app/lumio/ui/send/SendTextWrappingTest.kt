@@ -109,6 +109,63 @@ class SendTextWrappingTest {
         assertLastLineClearsTheBar()
     }
 
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun theAmountPageFeeStaysOnOneLineAt360AndLargeText() {
+        setAtFontScale { amountPage() }
+
+        assertAmountsAreOneLine(" ETH")
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun theFeeSheetAmountsStayOnOneLineWhenTheFeeIsLong() {
+        setAtFontScale { feeSheet(longFee()) }
+
+        assertAmountsAreOneLine(" MON")
+    }
+
+    /** Every amount in ETH on the screen is one line: it moves whole to a line of its own and no digit or unit breaks away from it (#2287). */
+    private fun assertAmountsAreOneLine(suffix: String) {
+        val amounts = textNodes(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode()).filter { it.first.endsWith(suffix) }
+        assertTrue(amounts.isNotEmpty(), "no amount ending in \"$suffix\" is on the screen")
+        amounts.forEach { (text, node) ->
+            val layout = layoutOf(node)
+            assertEquals(1, layout.lineCount, "\"$text\" is split over ${layout.lineCount} lines")
+            assertFitsItsBox(node, layout, "\"$text\"")
+        }
+    }
+
+    @Composable
+    private fun amountPage() {
+        SendAmountPage(
+            symbol = "ETH",
+            toTitle = "Long Term Savings for the Family",
+            toDetail = "Your account",
+            toAddress = to,
+            fromTitle = "PulsarNova",
+            fromDetail = "12.5 ETH available",
+            asset = null,
+            onAsset = null,
+            amount = "0.25",
+            onAmount = {},
+            amountError = null,
+            leaves = "Leaves 12.2466001 ETH after the fee",
+            onUseMax = {},
+            networkName = "Ethereum",
+            feeText = "Up to 0.0033999 ETH",
+            onFee = {},
+            note = null,
+            canReview = true,
+            onReview = {},
+            onChangeRecipient = {},
+            backLabel = "Recipient",
+            offline = null,
+            onBack = {},
+            onLock = {},
+        )
+    }
+
     /** The last line is inside the sheet and above the navigation bar: its bottom is at or above the sheet's bottom less the bar. */
     private fun assertLastLineClearsTheBar() {
         val line = compose.onNodeWithText("Changes apply when you close this sheet.", useUnmergedTree = true).fetchSemanticsNode()

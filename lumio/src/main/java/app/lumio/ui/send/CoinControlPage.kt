@@ -46,7 +46,7 @@ fun SendCoinControlPage(
             ClearAirPrimaryButton(text = "Review", onClick = onReview, enabled = canReview && offline == null)
         },
     ) {
-        SendFactRow(label = "Amount", value = amount)
+        SendFactRow(label = "Amount", value = amount, amount = true)
         SendGroupHeading(text = "Coins", top = ClearAirSpacing.md)
         coins.forEachIndexed { index, coin ->
             ClearAirRow(
@@ -64,7 +64,7 @@ fun SendCoinControlPage(
             ClearAirStatusMark(glyph = "!", text = it, tone = ClearAirTone.Failed, modifier = Modifier.padding(top = ClearAirSpacing.xs))
         }
         Spacer(Modifier.height(ClearAirSpacing.xxs))
-        SendFactRow(label = "Change to Return", value = change)
-        SendFactRow(label = "Network Fee", value = fee, hairline = false)
+        SendFactRow(label = "Change to Return", value = change, amount = true)
+        SendFactRow(label = "Network Fee", value = fee, amount = true, hairline = false)
     }
 }

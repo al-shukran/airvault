@@ -3,7 +3,6 @@ package app.lumio.ui.send
 import app.lumio.DebugDemoData
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,7 +15,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -79,15 +77,14 @@ fun SendFeeSheet(
         // The sheet is as tall as the screen allows, so on a short screen the content scrolls and the Advanced fields stay reachable.
         val scroll = rememberScrollState()
         Column(modifier = Modifier.fillMaxWidth().verticalScroll(scroll).padding(top = 11.dp)) {
-            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter), verticalAlignment = Alignment.CenterVertically) {
-                // The title is measured first at its own width, so the amount takes only the room left and wraps between words, never the title.
+            // The amount sits at the end of the title's line, or moves whole to a line of its own when it does not fit beside the title (#2287).
+            LabelAmount(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter), baseline = false) {
                 Text(text = "Network Fee", style = ClearAirType.titleL, color = palette.ink)
                 Text(
                     text = valid?.let { "Up to ${EvmFormat.amount(it.send.maxFeeWei, it.send.chain.decimals, it.send.chain.symbol)}" } ?: "Check the fees",
                     style = ClearAirType.rowValue,
                     color = palette.ink,
                     textAlign = TextAlign.End,
-                    modifier = Modifier.weight(1f),
                 )
             }
             Text(text = timing, style = ClearAirType.small, color = palette.ink2, modifier = Modifier.padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = 6.dp))
@@ -130,10 +127,9 @@ fun SendFeeSheet(
                 ClearAirStatusMark(glyph = "!", text = warning, tone = ClearAirTone.Pending, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
             }
             valid?.let { ok ->
-                Row(modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.md), verticalAlignment = Alignment.CenterVertically) {
+                LabelAmount(modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.md), baseline = false) {
                     Text(text = "Max Fee", style = ClearAirType.body.copy(fontSize = 14.sp, lineHeight = 21.sp), color = palette.ink2)
-                    Spacer(Modifier.weight(1f))
-                    Text(text = EvmFormat.amount(ok.send.maxFeeWei, ok.send.chain.decimals, ok.send.chain.symbol), style = ClearAirType.rowValue.copy(fontSize = 13.5.sp, lineHeight = 21.sp), color = palette.ink)
+                    Text(text = EvmFormat.amount(ok.send.maxFeeWei, ok.send.chain.decimals, ok.send.chain.symbol), style = ClearAirType.rowValue.copy(fontSize = 13.5.sp, lineHeight = 21.sp), color = palette.ink, textAlign = TextAlign.End)
                 }
             }
             Spacer(Modifier.height(ClearAirSpacing.md))
