@@ -1,6 +1,7 @@
 package app.airvault.chains.evm.signer
 
 import app.airvault.abi.AbiDecoder
+import app.airvault.abi.AbiValue
 import app.airvault.abi.DecodedParam
 import app.airvault.core.islands.BatchSum
 import app.airvault.core.islands.Islands
@@ -69,8 +70,21 @@ class FundedBatch private constructor(val checked: CheckedBatch, val value: BigI
  */
 class CheckedArguments private constructor(val arguments: List<DecodedParam>, val calldata: ByteArray) {
     companion object {
-        /** The checked arguments of [calldata], or null when [arguments] do not encode back to exactly its argument bytes. */
-        fun of(arguments: List<DecodedParam>, calldata: ByteArray): CheckedArguments? =
-            if (AbiDecoder.encode(arguments)?.contentEquals(argumentsOf(calldata)) == true) CheckedArguments(arguments, calldata.copyOf()) else null
+        /**
+         * The checked arguments of [calldata], or null when [arguments] do not encode back to exactly its argument bytes. The arguments hold a
+         * deep copy of [arguments], so no later change to the caller's lists changes them.
+         */
+        fun of(arguments: List<DecodedParam>, calldata: ByteArray): CheckedArguments? {
+            val copy = arguments.map { it.deepCopy() }
+            return if (AbiDecoder.encode(copy)?.contentEquals(argumentsOf(calldata)) == true) CheckedArguments(copy, calldata.copyOf()) else null
+        }
     }
+}
+
+/** A copy that shares no mutable state with this argument: its value, and every item of that value. */
+private fun DecodedParam.deepCopy(): DecodedParam = copy(value = value.deepCopy())
+
+private fun AbiValue.deepCopy(): AbiValue = when (this) {
+    is AbiValue.Items -> AbiValue.Items(items.map { it.deepCopy() })
+    is AbiValue.Word, is AbiValue.Dynamic -> this
 }
