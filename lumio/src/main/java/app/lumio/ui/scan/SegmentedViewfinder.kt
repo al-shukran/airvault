@@ -69,7 +69,7 @@ private const val BRACKET_ALPHA = 0.9f
 private val BAR_SIDE = 24.dp
 private val BAR_BOTTOM = 20.dp
 private val BAR_HEIGHT = 4.dp
-private const val BAR_TRACK_ALPHA = 0.22f
+private const val BAR_TRACK_ALPHA = 0.2f
 
 /**
  * The scrim under the caption and the bar, so they read over any picture, even a white page in sunlight: the camera's edge colour, clear 96 dp above the
@@ -79,9 +79,9 @@ private val SCRIM_CLEAR = 96.dp
 private val SCRIM_FULL = 48.dp
 private const val SCRIM_ALPHA = 0.8f
 
-/** The caption: one line across the camera, 30 dp up from its foot, under the brackets and over the bar, in paper at 85 percent. */
+/** The caption: one line across the camera, 30 dp up from its foot, under the brackets and over the bar, in full paper. */
 private val CAPTION_BOTTOM = 30.dp
-private const val CAPTION_ALPHA = 0.85f
+private const val CAPTION_ALPHA = 1f
 
 /**
  * The viewfinder of the pairing scan, as the mock draws its frame: the camera in [viewport] over a dark backdrop, with rounded corners, four paper

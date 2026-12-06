@@ -1,9 +1,22 @@
 package app.lumio.ui.screenshot
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import app.lensly.ui.qr.AnimatedQr
 import app.lumio.ui.pair.PairChrome
 import app.lumio.ui.pair.PairWithLensly
 import app.lumio.ui.scan.CameraDeniedNote
@@ -32,11 +45,11 @@ class PairScreensScreenshotTest {
     private val frame = DpSize(360.dp, 740.dp)
 
     @Test
-    fun pairOnboarding() = compose.lumioSnapshot("pair_onboarding", frame = frame) { Page(PairChrome.Onboarding) }
+    fun pairOnboarding() = compose.lumioSnapshot("pair_onboarding", frame = frame) { Page(PairChrome.Onboarding, camera = { SampleCode(it) }) }
 
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
-    fun pairOnboardingLight() = compose.lumioSnapshot("pair_onboarding_light") { Page(PairChrome.Onboarding) }
+    fun pairOnboardingLight() = compose.lumioSnapshot("pair_onboarding_light", frame = frame) { Page(PairChrome.Onboarding, camera = { SampleCode(it) }) }
 
     @Test
     fun pairOnboardingCameraDenied() = compose.lumioSnapshot("pair_onboarding_camera_denied", frame = frame) { Page(PairChrome.Onboarding, denied = true) }
@@ -76,10 +89,31 @@ class PairScreensScreenshotTest {
         }
     }
 
+    /**
+     * The camera's picture in the frame: Lensly's code on a white card, turned four degrees and set 22.5 dp right of and 5 dp below the camera's
+     * centre. Off the device the camera has no picture, so the Onboarding goldens draw this sample in its place.
+     */
+    @Composable
+    private fun SampleCode(modifier: Modifier) {
+        Box(modifier = modifier) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .offset(x = 22.5.dp, y = 5.dp)
+                    .graphicsLayer { rotationZ = -4f }
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White)
+                    .padding(horizontal = 18.dp, vertical = 7.dp),
+            ) {
+                AnimatedQr(parts = listOf("LUMIO PAIR SAMPLE"), modifier = Modifier.width(152.dp))
+            }
+        }
+    }
+
     private fun manual(title: String) = PairChrome.Page(title = title, onBack = {}, onLock = {})
 
     @Composable
-    private fun Page(chrome: PairChrome, denied: Boolean = false) {
+    private fun Page(chrome: PairChrome, denied: Boolean = false, camera: @Composable (Modifier) -> Unit = {}) {
         PairWithLensly(
             chrome = chrome,
             progress = 0.6f,
@@ -87,6 +121,7 @@ class PairScreensScreenshotTest {
             complete = false,
             denied = denied,
             onOpenSettings = {},
-        ) { }
+            viewport = camera,
+        )
     }
 }
