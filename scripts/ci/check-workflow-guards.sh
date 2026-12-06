@@ -346,6 +346,8 @@ def check_ci(doc):
         errors.append("ci.yml pr-ok has no kani-scope step that runs scripts/ci/islands-needed.sh, so nothing decides whether Kani runs")
     if not any(s.get("id") == "scope" and "scripts/ci/scope.py" in str(s.get("run", "")) for s in steps):
         errors.append("ci.yml pr-ok has no scope step that runs scripts/ci/scope.py, so nothing decides what a pull request checks")
+    if not any(s.get("name") == "DCO" and 'python3 -I "$RUNNER_TEMP/dco_check.py"' in str(s.get("run", "")) for s in steps):
+        errors.append("ci.yml pr-ok has no DCO step that runs the base copy of scripts/dco_check.py, so a pull request could drop the Signed-off-by check (#2092)")
     for s in steps:
         for output, no in re.findall(r"steps\.scope\.outputs\.(\w+)\s*==\s*'([^']*)'", str(s.get("if", ""))):
             if (output, no) != ("gradle", "selected"):
@@ -361,12 +363,36 @@ def check_ci(doc):
             errors.append("ci.yml pr-ok Kani step has if %r, not the kani-scope output check, so Kani can be skipped when it is needed" % (s.get("if"),))
 
 
+# The wrapper step validates the jar against the action's own checksum list, which lacks this Gradle version, so without allow-checksums
+# the action fetches services.gradle.org on every run (#2093). The step must allow the SHA-256 of the committed jar.
+def check_wrapper(doc):
+    jobs = doc.get("jobs") if isinstance(doc, dict) else None
+    job = jobs.get("pr-ok") if isinstance(jobs, dict) else None
+    steps = job.get("steps") if isinstance(job, dict) else None
+    uses = [s for s in steps or [] if isinstance(s, dict) and str(s.get("uses", "")).startswith("gradle/actions/wrapper-validation@")]
+    jar = Path("gradle/wrapper/gradle-wrapper.jar")
+    jar_hash = hashlib.sha256(jar.read_bytes()).hexdigest() if jar.is_file() else None
+    if len(uses) != 1 or jar_hash is None or (uses[0].get("with") or {}).get("allow-checksums") != jar_hash:
+        errors.append("ci.yml's wrapper-validation step must set with.allow-checksums to the SHA-256 of gradle/wrapper/gradle-wrapper.jar (%s), so validation needs no network (#2093)" % jar_hash)
+
+
 directory = Path(sys.argv[1])
 files = sorted(p for p in directory.iterdir() if p.suffix in (".yml", ".yaml") and p.is_file())
 if not (directory / "release.yml").is_file():
     errors.append("release.yml is missing from %s" % directory)
 if not (directory / "ci.yml").is_file():
     errors.append("ci.yml is missing from %s" % directory)
+# The build-cache prune lists the caches in a pipe. A run step with no shell: bash runs as `bash -e {0}`, which does not set pipefail,
+# so a failed listing passes the step and prunes nothing (#2099). The step needs shell: bash or its own set -o pipefail.
+def check_prune(doc):
+    jobs = doc.get("jobs") if isinstance(doc, dict) else None
+    job = jobs.get("prune-build-cache") if isinstance(jobs, dict) else None
+    for step in (job.get("steps") or []) if isinstance(job, dict) else []:
+        run = step.get("run") if isinstance(step, dict) else None
+        if isinstance(run, str) and "gh cache list" in run and step.get("shell") != "bash" and "pipefail" not in run:
+            errors.append("nightly.yml prune-build-cache lists the caches in a pipe without shell: bash, so a failed listing passes the step (#2099)")
+
+
 for path in files:
     allowed = ALLOW.get(path.name, set())
     try:
@@ -387,8 +413,11 @@ for path in files:
             check_release(docs[0])
         else:
             errors.append("release.yml is not a single YAML mapping")
+    if path.name == "nightly.yml" and len(docs) == 1:
+        check_prune(docs[0])
     if path.name == "ci.yml":
         check_ci(docs[0] if len(docs) == 1 else None)
+        check_wrapper(docs[0] if len(docs) == 1 else None)
 try:
     sign_hash = hashlib.sha256(Path(sys.argv[2]).read_bytes()).hexdigest()
 except OSError as e:

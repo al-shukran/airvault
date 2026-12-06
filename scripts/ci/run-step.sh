@@ -119,8 +119,8 @@ run_guard() {
             done < <(find "$ROOT/scripts" -type f -name '*.sh' | sort)
             echo "run-step: bash -n passed for $scripts script(s)"
             ;;
-        # The vendored brotli tree matches the checksums recorded for upstream v1.2.1 (app/src/main/cpp/brotli/UPSTREAM.sha256).
-        brotli) (cd app/src/main/cpp/brotli && shasum -a 256 -c --quiet UPSTREAM.sha256) ;;
+        # The vendored brotli tree matches the checksums recorded for upstream v1.2.1, with no unlisted file (app/src/main/cpp/brotli/UPSTREAM.sha256, #2094).
+        brotli) "$ROOT/scripts/ci/check-brotli.sh" "$ROOT" ;;
         test-network | mnemonics | cleartext-sources | java-sources | release-log-identifiers | address-short | vault-entry-callers | \
             unlock-stretch | key-access-callers | chains-dependencies | fs-claims | workflow-guards)
             "scripts/ci/check-$1.sh"
@@ -291,8 +291,10 @@ run_kani() {
         selected_words CI_KANI_MODULES '^[a-z0-9_]+$'
         modules=("${SELECTED[@]}")
     fi
-    if ! command -v cargo-kani >/dev/null 2>&1; then
-        cargo install --locked kani-verifier --version "$KANI_VERSION"
+    # A cargo-kani of another version (on the runner, or restored from a cache) is reinstalled at the pinned version before setup (#2240).
+    if ! "$ROOT/scripts/ci/kani-version.sh" "$KANI_VERSION"; then
+        cargo install --locked --force kani-verifier --version "$KANI_VERSION"
+        "$ROOT/scripts/ci/kani-version.sh" "$KANI_VERSION"
     fi
     # Setup unpacks the CBMC bundle into ~/.kani/kani-<version> and installs Kani's Rust toolchain, which that directory links to.
     # ci.yml caches both, so a restored install whose toolchain link resolves needs no download and no setup.

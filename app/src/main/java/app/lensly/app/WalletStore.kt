@@ -794,7 +794,7 @@ class WalletStore(
                 walletName = owner?.name.orEmpty(),
                 address = record.firstReceiveAddress,
             )
-            val notes = addressNotesOf(listOf(signer.address) + review.outputs.mapNotNull { it.address }, BITCOIN_FAMILY, internal, book)
+            val notes = addressNotesOf(listOf(signer.address) + review.inputAddresses() + review.outputs.mapNotNull { it.address }, BITCOIN_FAMILY, internal, book)
             return BitcoinReviewed(record, review, signer, acceptance, notes)
         } finally {
             seed.fill(0)

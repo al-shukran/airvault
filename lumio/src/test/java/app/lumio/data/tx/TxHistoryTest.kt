@@ -11,9 +11,11 @@ import app.lumio.data.ETH
 import app.lumio.data.FakeClock
 import app.lumio.data.FakeProvider
 import app.lumio.data.db.LumioDatabase
+import app.lumio.data.db.writeLumio110Database
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.provider.Http
+import app.lumio.data.provider.MAX_TX_PAGE
 import app.lumio.data.provider.Ops
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.Trait
@@ -137,6 +139,31 @@ class TxHistoryTest {
         assertEquals(listOf(hash1), store.page(TxQuery(accounts = setOf(me)), 0, 10).map { it.hash })
         assertEquals(2, store.count(TxQuery(accounts = setOf(me), includeSpam = true)))
     }
+
+    /**
+     * Lumio 1.1.0 stored one page of an account's history, so its store holds the first page only. The update drops those rows, and the refill that
+     * follows must read every page of the history, not only the first one.
+     */
+    @Test
+    fun aLumio110HistoryIsRefilledInFullAfterTheUpdate() = runBlocking {
+        database.close()
+        val upgraded = File(tmp.root, "lumio-data.db")
+        writeLumio110Database(upgraded, account = ByteArray(32) { 2 }, rows = 150)
+        database = LumioDatabase.open(context, upgraded)
+        store = TxStore(database.txs(), TxKeys.from(VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it * 5 + 1).toByte() })))
+        assertEquals(0, store.count(TxQuery(accounts = setOf(me), includeSpam = true)), "the update drops the 1.1.0 rows")
+
+        val explorer = explorer()
+        explorer.outcomes.add(normals(0 until MAX_TX_PAGE))
+        explorer.outcomes.add(normals(MAX_TX_PAGE until 150))
+        val history = history(scheduler(this, explorer))
+
+        assertEquals(150, history.refresh(ETH, me))
+        assertEquals(150, store.count(TxQuery(accounts = setOf(me), includeSpam = true)))
+    }
+
+    /** One normal transaction of [me] to [friend] for each index in [range], with a hash that is distinct for each index. */
+    private fun normals(range: IntRange): List<ExplorerTx> = range.map { normal("0x" + "%064x".format(it), me, friend) }
 
     @Test
     fun withPreferRpcOnNoExplorerIsAskedAndTheHistoryIsRefused() = runBlocking {

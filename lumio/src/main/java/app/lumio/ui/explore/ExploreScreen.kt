@@ -227,7 +227,7 @@ private fun StatusMark(status: ProviderStatus, color: Color) {
 private fun ExploreGroup(title: String, top: Dp, action: String?, onAction: () -> Unit, content: @Composable () -> Unit) {
     Gap(top)
     Row(
-        modifier = Modifier.fillMaxWidth().designedHeight(HEADER_HEIGHT, exact = true).padding(horizontal = ClearAirSpacing.gutter),
+        modifier = Modifier.fillMaxWidth().designedHeight(HEADER_HEIGHT, exact = true, grows = true).padding(horizontal = ClearAirSpacing.gutter),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ClearAirEyebrow(text = title, modifier = Modifier.weight(1f).offset(y = if (action != null) EYEBROW_DROP else 0.dp), top = 0.dp, bottom = 0.dp)

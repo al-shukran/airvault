@@ -1,5 +1,6 @@
 package app.lensly.core.btc
 
+import app.airvault.chains.bitcoin.signer.BtcOutputScript
 import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.airvault.chains.bitcoin.signer.BtcReview
 import app.airvault.chains.bitcoin.signer.InputVerificationPolicy
@@ -123,6 +124,7 @@ class BtcSignedBytesFromReviewTest {
     private fun signedFields(psbt: Psbt, signed: List<Int>, account: BtcAccount): Set<FieldPath> {
         val tx = psbt.global.tx
         val scripted = if (account.scriptType == ScriptType.TAPROOT) tx.txIn.indices.toList() else signed
+        val spent = BtcPsbt.spentOutputs(psbt).map { checkNotNull(it) }
         return buildSet {
             add(FieldPath("bitcoin.version"))
             add(FieldPath("bitcoin.locktime"))
@@ -136,7 +138,7 @@ class BtcSignedBytesFromReviewTest {
                 add(FieldPath("bitcoin.output.$j.amount"))
                 add(outputField(account, j, txOut))
             }
-            scripted.forEach { add(FieldPath("bitcoin.input.$it.script")) }
+            scripted.forEach { add(inputScriptField(account, it, spent[it].publicKeyScript.toByteArray())) }
         }
     }
 
@@ -156,7 +158,8 @@ class BtcSignedBytesFromReviewTest {
                 put(FieldPath("bitcoin.input.$i.sequence"), txIn.sequence)
                 put(FieldPath("bitcoin.input.$i.amount"), spent[i].amount.sat)
                 put(FieldPath("bitcoin.input.$i.sighash"), psbt.inputs[i].sighashType ?: defaultSighash(account.scriptType))
-                put(FieldPath("bitcoin.input.$i.script"), spent[i].publicKeyScript.toByteArray())
+                val script = spent[i].publicKeyScript.toByteArray()
+                put(inputScriptField(account, i, script), script)
             }
             tx.txOut.forEachIndexed { j, txOut ->
                 put(FieldPath("bitcoin.output.$j.amount"), txOut.amount.sat)
@@ -173,7 +176,8 @@ class BtcSignedBytesFromReviewTest {
     private fun rebuiltDigest(values: Map<FieldPath, Any>, index: Int, fixture: SignedFixture, btc: BtcReview): ByteArray {
         fun value(path: String): Any = checkNotNull(values[FieldPath(path)]) { "signed field $path is not among the reviewed fields" }
         val inputs = btc.inputs.indices.map { i ->
-            Pair(value("bitcoin.input.$i.amount") as Long, value("bitcoin.input.$i.script") as ByteArray)
+            val field = if (btc.inputs[i].spentScript is BtcOutputScript.Paid) "address" else "script"
+            Pair(value("bitcoin.input.$i.amount") as Long, value("bitcoin.input.$i.$field") as ByteArray)
         }
         val txIn = btc.inputs.indices.map { i ->
             TxIn(value("bitcoin.input.$i.prevout") as OutPoint, ByteVector.empty, value("bitcoin.input.$i.sequence") as Long)
@@ -201,6 +205,12 @@ class BtcSignedBytesFromReviewTest {
                 tx.hashForSigning(index, p2pkhOf(program), sighash, Satoshi(amount), SIGVERSION_WITNESS_V0)
             }
         }
+    }
+
+    /** The script of input [index] as the review names it: its address when it pays one, else its script, the same rule as [outputField]. */
+    private fun inputScriptField(account: BtcAccount, index: Int, script: ByteArray): FieldPath {
+        val address = Bitcoin.addressFromPublicKeyScript(account.network.chain.chainHash, script).right
+        return FieldPath("bitcoin.input.$index.${if (address != null) "address" else "script"}")
     }
 
     /** The script of output [index] as the review names it: its address when it has one, else its script. */

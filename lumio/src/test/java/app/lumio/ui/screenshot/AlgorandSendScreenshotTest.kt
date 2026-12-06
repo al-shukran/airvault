@@ -1,6 +1,7 @@
 package app.lumio.ui.screenshot
 
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.AnnotatedString
 import app.airvault.chains.algorand.AlgoAddress
 import app.lensly.core.algorand.AlgoSignedTxn
 import app.lumio.data.provider.AlgorandSuggestedParams
@@ -170,7 +171,7 @@ class AlgorandSendScreenshotTest {
     @Test
     fun algorandSendReview() = compose.lumioSnapshot("algorand_send_review") {
         SendReviewPage(
-            heading = "Send 1.5 ALGO from Account 1 to ${groupAddress(recipientAddress)}?",
+            heading = AnnotatedString("Send 1.5 ALGO from Account 1 to ${groupAddress(recipientAddress)}?"),
             toTitle = groupAddress(recipientAddress),
             toDetail = "",
             toAddress = recipientAddress,
@@ -196,7 +197,7 @@ class AlgorandSendScreenshotTest {
     @Test
     fun algorandSendReviewAsset() = compose.lumioSnapshot("algorand_send_review_asset") {
         SendReviewPage(
-            heading = "Send 1.5 USDC from Account 1 to ${groupAddress(recipientAddress)}?",
+            heading = AnnotatedString("Send 1.5 USDC from Account 1 to ${groupAddress(recipientAddress)}?"),
             toTitle = groupAddress(recipientAddress),
             toDetail = "",
             toAddress = recipientAddress,
@@ -222,7 +223,7 @@ class AlgorandSendScreenshotTest {
     @Test
     fun algorandSendReviewOptIn() = compose.lumioSnapshot("algorand_send_review_opt_in") {
         SendReviewPage(
-            heading = "Opt In to USDC (ASA $usdc)?",
+            heading = AnnotatedString("Opt In to USDC (ASA $usdc)?"),
             toTitle = "Account 1",
             toDetail = "Your account",
             toAddress = optInPlan.fromAddress,

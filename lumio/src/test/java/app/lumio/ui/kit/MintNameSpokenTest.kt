@@ -153,7 +153,7 @@ class MintNameSpokenTest {
         compose.setContent {
             ClearAirTheme {
                 SendReviewPage(
-                    heading = "Send 1.5 $name from Felix to Ana?",
+                    heading = AnnotatedString("Send 1.5 $name from Felix to Ana?"),
                     toTitle = "Ana",
                     toDetail = "",
                     toAddress = "7tark5iZaRrMfGKtKy1aqpGuRgoxbE6ec7Z5Qa4Jc5xr",

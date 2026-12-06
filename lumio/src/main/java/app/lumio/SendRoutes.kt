@@ -17,12 +17,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.navigation.NavHostController
 import app.airvault.chains.evm.CALLDATA_HASH_LABEL
 import app.airvault.chains.evm.calldataHash
 import app.airvault.chains.evm.signer.showsCalldataHash
 import app.airvault.core.islands.PairedSignature
 import app.airvault.core.model.AccountId
+import app.airvault.core.model.AddressGroups
 import app.lensly.DebugBtcFixture
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.AddressNotes
@@ -34,10 +39,12 @@ import app.lensly.app.addressNotesOf
 import app.lensly.app.addressEnds
 import app.lensly.app.isolated
 import app.lensly.app.lookalikeWarningText
+import app.lensly.app.placeMark
 import app.lensly.app.plainLabel
 import app.lensly.app.plainName
 import app.lensly.app.plainNameOrNull
 import app.lensly.app.export.partsOf
+import app.lensly.app.reviewDetail
 import app.lensly.core.registry.Amounts
 import app.lensly.core.ur.EthSignRequestEncoder
 import app.lensly.core.vault.VaultSession
@@ -72,9 +79,11 @@ import app.lumio.send.SubmitMachine
 import app.lumio.tokens.TokenBalanceCache
 import app.lumio.tokens.TokenHolding
 import app.lumio.tokens.TokenPortfolio
+import app.lumio.ui.kit.spokenMintName
 import app.lumio.ui.send.RECIPIENT_SCAN_HINT
 import app.lumio.ui.send.RecipientScanScreen
 import app.lumio.ui.send.SendAmountPage
+import app.lumio.ui.send.monoStyle
 import app.lumio.ui.send.recipientError
 import app.lumio.ui.send.SendChangeRecipientDialog
 import app.lumio.ui.send.SendChoice
@@ -91,6 +100,7 @@ import app.lumio.ui.send.SignatureScanScreen
 import app.lumio.ui.send.SignedSendSteps
 import app.lumio.ui.send.SummaryRow
 import app.lumio.ui.send.rememberSendOffline
+import app.lumio.ui.kit.canonicalAddress
 import app.lumio.wallets.WalletAccounts
 import com.sparrowwallet.hummingbird.UR
 import java.math.BigInteger
@@ -541,11 +551,12 @@ internal fun SendRoute(
             SendReviewPage(
                 heading = reviewHeading(now.send, fromName, nameWithEnds(notes, now.send.to)),
                 toTitle = toName,
+                toIndex = notes?.internal?.placeMark(),
                 toDetail = notes?.let(::notesDetail).orEmpty(),
                 toAddress = now.send.to,
                 validLine = "Address is valid on ${now.send.chain.name}",
                 firstTime = if (isFirstTime(notes)) "First time sending here. Compare every group with where you got it." else null,
-                rows = reviewRows(now.send, fromName),
+                rows = reviewRows(now.send, fromName, fromRowOf(ready.from, ready.accounts[addressKeyOf(ready.from)], fromName, ready.index, ready.wallet.name)),
                 warnings = lookalikeWarnings(notes) + EvmAdvanced.warnings(suggested ?: now.send, now.send),
                 notice = notice,
                 onShow = { confirm(now.send) },
@@ -581,11 +592,8 @@ internal fun SendRoute(
             val toName = nameWithAddress(notesFor(now.send.to, ready.accounts, ready.wallet.addressBook), now.send.to)
             SendOutcomePage(
                 heading = "This Signature Is for a Different Send",
-                body = "Lensly's reply doesn't match this send. Nothing was sent, and your ${amountText(now.send)} is still in ${isolated(fromName)}.",
-                notes = listOf(
-                    "What Happened" to "Lensly's reply doesn't match this send. Lumio never sends a signature that doesn't match.",
-                    "What You Can Do" to "On Lensly, check that it shows ${amountText(now.send)} to $toName, then scan its reply again.",
-                ),
+                body = mismatchBody(amountText(now.send), fromName),
+                notes = mismatchNotes(amountText(now.send), toName),
                 detail = null,
                 primary = "Scan Again",
                 onPrimary = { startScan(now.send, now.requestId, now.parts) },
@@ -608,6 +616,8 @@ internal fun SendRoute(
             headline = "Your ${now.send.chain.symbol} Is on Its Way",
             amount = amountText(now.send),
             recipient = nameWithAddress(notesFor(now.send.to, ready.accounts, ready.wallet.addressBook), now.send.to),
+            address = now.send.to,
+            summary = sendSummary(amountText(now.send), notesFor(now.send.to, ready.accounts, ready.wallet.addressBook), now.send.to),
             network = now.send.chain.name,
             timing = "Usually about 1 second on ${now.send.chain.name}",
             fromName = fromName,
@@ -655,9 +665,37 @@ internal fun nameOrAddress(notes: AddressNotes?, address: String): String =
 internal fun nameWithAddress(notes: AddressNotes?, address: String): String =
     notes?.let(::notesName)?.takeIf { it.isNotEmpty() }?.let { "${isolated(it)} (${groupAddress(address)})" } ?: groupAddress(address)
 
-/** The recipient in a heading: "Name (start and end of the address)" when [notes] name it, else the address in groups. The full address is on the page. */
-internal fun nameWithEnds(notes: AddressNotes?, address: String): String =
-    notes?.let(::notesName)?.takeIf { it.isNotEmpty() }?.let { "${isolated(it)} (${addressEnds(address)})" } ?: groupAddress(address)
+/**
+ * The On Its Way line of an Ethereum send: the amount to the name the notes give, then the short form of the recipient's address, as the frame writes
+ * it, "0.25 MON to Name · 0x1020…122D". With no name, the amount to the short form alone.
+ */
+internal fun sendSummary(amount: String, notes: AddressNotes?, address: String): String {
+    val short = AddressGroups.compact(canonicalAddress(address))
+    return notes?.let(::notesName)?.takeIf { it.isNotEmpty() }?.let { "$amount to ${isolated(it)} · $short" } ?: "$amount to $short"
+}
+
+/**
+ * The recipient in a heading: "Name (start and end of the address)" when [notes] name it, else the address in groups. The address is in the mono face,
+ * and the full address is on the page.
+ */
+internal fun nameWithEnds(notes: AddressNotes?, address: String): AnnotatedString {
+    val name = notes?.let(::notesName)?.takeIf { it.isNotEmpty() } ?: return monoText(groupAddress(address))
+    return buildAnnotatedString {
+        append("${isolated(name)} (")
+        withStyle(monoStyle(TextUnit.Unspecified)) { append(addressEnds(address)) }
+        append(")")
+    }
+}
+
+/** [text] in the mono face. */
+private fun monoText(text: String): AnnotatedString = buildAnnotatedString { withStyle(monoStyle(TextUnit.Unspecified)) { append(text) } }
+
+/** A review heading: [before] as it is, then [recipient] with its address in the mono face (see [nameWithEnds]), then the question mark. */
+internal fun headingWithRecipient(before: String, recipient: AnnotatedString): AnnotatedString = buildAnnotatedString {
+    append(before)
+    append(recipient)
+    append("?")
+}
 
 /** Whether neither the device nor the Address Book names the address, so it is the first time it shows here. */
 internal fun isFirstTime(notes: AddressNotes?): Boolean = notes?.internal == null && notes?.entry == null
@@ -667,7 +705,7 @@ internal fun lookalikeWarnings(notes: AddressNotes?): List<String> =
     notes?.lookalike?.let { listOf("${lookalikeWarningText(it)}. ${isolated(it.plainName())} is saved as ${groupAddress(it.address)}.") }.orEmpty()
 
 internal fun notesDetail(notes: AddressNotes): String {
-    if (notes.internal != null) return "Your account"
+    notes.internal?.let { return it.reviewDetail() }
     val entry = notes.entry ?: return ""
     val saved = entry.plainLabel()
     return if (entry.chain?.namespace == EVM_FAMILY.namespace) "$saved\n$SAVED_FOR_ALL_EVM" else saved
@@ -685,22 +723,46 @@ private fun amountText(send: PreparedSend): String {
     }
 }
 
-private fun reviewHeading(send: PreparedSend, fromName: String, toName: String): String =
-    "Send ${amountText(send)} from ${isolated(fromName)} to $toName?"
+private fun reviewHeading(send: PreparedSend, fromName: String, toName: AnnotatedString): AnnotatedString =
+    headingWithRecipient("Send ${amountText(send)} from ${isolated(fromName)} to ", toName)
+
+/** The signature-mismatch page's body: Lensly's reply answers another send, so this one is still in the account. */
+internal fun mismatchBody(amount: String, fromName: String): String = "Nothing was sent, and your $amount is still in ${isolated(fromName)}."
+
+/** The signature-mismatch page's notes: Lumio never sends a signature that does not match the send, so it sends none here. */
+internal fun mismatchNotes(amount: String, toName: String): List<Pair<String, String>> = listOf(
+    "What Happened" to "Lensly's reply doesn't match this send. Lumio never sends a signature that doesn't match.",
+    "What You Can Do" to "On Lensly, check that it shows $amount to $toName, then scan its reply again.",
+)
 
 /**
  * The rows under the recipient on the Review page, in the order Lensly shows them: the amount, the most the fee can be, the network and the sender,
  * named with its full address.
  * A send ends with the hash of its calldata only when Lensly cannot read that calldata, the same condition under which Lensly shows the hash row.
  */
-internal fun reviewRows(send: PreparedSend, fromName: String): List<SummaryRow> = buildList {
+internal fun reviewRows(
+    send: PreparedSend,
+    fromName: String,
+    from: SummaryRow = SummaryRow("From", "${isolated(fromName)} (${groupAddress(send.from)})"),
+): List<SummaryRow> = buildList {
     add(SummaryRow("Amount", amountText(send)))
     add(SummaryRow("Max Fee", EvmFormat.amount(send.maxFeeWei, send.chain.decimals, send.chain.symbol)))
     if (send.token == null) add(SummaryRow("Total at Most", EvmFormat.amount(send.maxCostWei, send.chain.decimals, send.chain.symbol)))
     add(SummaryRow("Network", "${send.chain.name} · ID ${send.chain.chainId}"))
-    add(SummaryRow("From", "${isolated(fromName)} (${groupAddress(send.from)})"))
+    add(from)
     val calldata = Numeric.hexStringToByteArray(send.tx.data)
     if (showsCalldataHash(calldata)) add(SummaryRow(CALLDATA_HASH_LABEL, calldataHash(calldata), mono = true))
+}
+
+/**
+ * The From row of a review. A named account of this device reads "Name #place · Wallet", as its frame does, and its full address is spoken in full; an
+ * unnamed one keeps "Name (address)".
+ */
+internal fun fromRowOf(from: String, account: InternalAccount?, fromName: String, index: Int, walletName: String): SummaryRow {
+    if (account?.let { plainNameOrNull(it.displayName) } == null) return SummaryRow("From", "${isolated(fromName)} (${groupAddress(from)})")
+    val line = "${isolated(fromName)} #$index · ${isolated(walletName)}"
+    val address = groupAddress(from)
+    return SummaryRow("From", line, spoken = AnnotatedString("$line, ") + (spokenMintName(address) ?: AnnotatedString(address)))
 }
 
 private fun assetDetail(asset: SendAsset): String {

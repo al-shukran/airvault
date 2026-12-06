@@ -75,6 +75,14 @@ class ActivityViewTest {
     }
 
     @Test
+    fun aTimeAfterTheClockShowsItsDateAndTimeNotAnAge() {
+        val hour = 60 * 60 * 1000L
+
+        assertEquals("21 Nov 16:00", ActivityText.age(now + hour, now, zone, dayHeaders = true))
+        assertEquals("21 Nov 16:00", ActivityText.age(now + hour, now, zone, dayHeaders = false))
+    }
+
+    @Test
     fun aRowAWeekOldOnTheAssetPageSaysItsDateNotItsClockTime() {
         val week = 7 * 24 * 60 * 60 * 1000L
         val line = ActivityText.line(tx(TxDirection.IN, "1000000000000000000", timestampMs = now - week), chain = "Base", usd = null, party = "Exchange Deposit", zone = zone, nowMs = now)

@@ -1,6 +1,7 @@
 package app.lumio.ui.screenshot
 
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.AnnotatedString
 import app.lensly.core.solana.SolanaAccount
 import app.lensly.core.solana.SolanaNonce
 import app.lensly.core.solana.SolanaTokenAccounts
@@ -140,7 +141,7 @@ class SolanaSendScreenshotTest {
     @Test
     fun solanaSendReview() = compose.lumioSnapshot("solana_send_review") {
         SendReviewPage(
-            heading = "Send 1.5 SOL from Account 1 to ${groupAddress(recipientText)}?",
+            heading = AnnotatedString("Send 1.5 SOL from Account 1 to ${groupAddress(recipientText)}?"),
             toTitle = groupAddress(recipientText),
             toDetail = "",
             toAddress = recipientText,
@@ -166,7 +167,7 @@ class SolanaSendScreenshotTest {
     @Test
     fun solanaSendReviewToken() = compose.lumioSnapshot("solana_send_review_token") {
         SendReviewPage(
-            heading = "Send 1.5 USDC from Account 1 to ${groupAddress(recipientText)}?",
+            heading = AnnotatedString("Send 1.5 USDC from Account 1 to ${groupAddress(recipientText)}?"),
             toTitle = groupAddress(recipientText),
             toDetail = "",
             toAddress = recipientText,
@@ -218,7 +219,7 @@ class SolanaSendScreenshotTest {
     @Test
     fun solanaSetupReview() = compose.lumioSnapshot("solana_setup_review") {
         SendReviewPage(
-            heading = "Offline Signing",
+            heading = AnnotatedString("Offline Signing"),
             toTitle = "Nonce account",
             toDetail = "Created once for this account",
             toAddress = Base58.encode(SolanaNonce.accountOf(senderKey)),
