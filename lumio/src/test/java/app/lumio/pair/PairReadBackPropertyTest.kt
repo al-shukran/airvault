@@ -26,6 +26,7 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -144,6 +145,23 @@ class PairReadBackPropertyTest {
         for (candidate in chosen) File(out, "seed-${candidate.seed}.txt").writeText(candidate.frames.joinToString("\n", postfix = "\n"))
         File(out, "seeds.txt").writeText(chosen.joinToString("\n", postfix = "\n") { it.seed.toString() })
         assertEquals(BROTLI_FIXTURES, chosen.size)
+    }
+
+    /** A host encoder that never finishes fails within its timeout, and the caller does not wait for it (#2211). */
+    @Test
+    fun aHungHostEncoderFailsWithinItsTimeout() {
+        val hung = tmp.newFile("hung-encoder")
+        hung.writeText("#!/bin/sh\nexec sleep 600\n")
+        hung.setExecutable(true)
+        val encoder = HostBrotli(hung.path, timeoutMs = 1_000L)
+        var failure: Throwable? = null
+        val caller = Thread { failure = runCatching { encoder.compress(ByteArray(16)) }.exceptionOrNull() }
+        caller.isDaemon = true
+        caller.start()
+        caller.join(30_000L)
+
+        assertFalse("compress did not return within 30 s", caller.isAlive)
+        assertTrue("a hung encoder is a failure", failure is IllegalStateException)
     }
 
     /** The pairing that Lensly exported for a labelled wallet, read back the same way. */
@@ -369,7 +387,7 @@ private fun cut(text: String): String {
  * Brotli through the repo's own encoder, built for this host by scripts/fixtures/make-pairing-brotli-fixtures.sh. It is used only to write the
  * fixtures; the tests read them and never run an encoder. [lastInput] and [lastOutput] are the sizes of the last body it compressed.
  */
-private class HostBrotli(private val binary: String) : BrotliCompressor {
+private class HostBrotli(private val binary: String, private val timeoutMs: Long = 60_000L) : BrotliCompressor {
     var lastInput = 0
         private set
     var lastOutput = 0
@@ -377,12 +395,23 @@ private class HostBrotli(private val binary: String) : BrotliCompressor {
 
     override fun compress(bytes: ByteArray): ByteArray {
         val process = ProcessBuilder(binary).redirectError(ProcessBuilder.Redirect.INHERIT).start()
-        process.outputStream.use { it.write(bytes) }
-        val packed = process.inputStream.readBytes()
-        check(process.waitFor(60, TimeUnit.SECONDS) && process.exitValue() == 0) { "The host Brotli encoder failed." }
+        val packed = ByteArrayOutputStream()
+        // The writing and the reading run on their own thread, so the timeout covers both and a hung encoder cannot hold the caller (#2211).
+        val copier = Thread {
+            process.outputStream.use { it.write(bytes) }
+            process.inputStream.use { it.copyTo(packed) }
+        }
+        copier.isDaemon = true
+        copier.start()
+        copier.join(timeoutMs)
+        if (copier.isAlive) {
+            process.destroyForcibly()
+            error("The host Brotli encoder did not finish within $timeoutMs ms.")
+        }
+        check(process.waitFor(timeoutMs, TimeUnit.MILLISECONDS) && process.exitValue() == 0) { "The host Brotli encoder failed." }
         lastInput = bytes.size
-        lastOutput = packed.size
-        return packed
+        lastOutput = packed.size()
+        return packed.toByteArray()
     }
 }
 
