@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -110,7 +112,7 @@ private val ARROW_RISE = 2.dp
 /** The no-break space that keeps "step 3 of 3" on one line. */
 private const val NO_BREAK_SPACE = '\u00A0'
 
-/** The initials of an account: the label face, bold, at 12.5 sp, as the frame sets them. */
+/** The initials of an account: the label face, bold, at 12.5 dp, as the frame sets them. Their size is not scaled by the system font scale (see [Monogram]). */
 private val MONOGRAM = ClearAirType.label.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
 
 /**
@@ -130,10 +132,11 @@ internal fun ReceiveFlowSheet(
     onClose: () -> Unit,
 ) {
     val flow = remember(opening) { ReceiveFlow(assets, start) }
-    // The eyebrow counts the questions this Receive asks: the asset, the network and the account, each unless it is known.
-    val asksAsset = start.coin == null
-    val total = listOf(asksAsset, start.network == null, start.account == null).count { it }
-    val networkNumber = if (asksAsset) 2 else 1
+    // The eyebrows count the steps this Receive shows, decided as receiveStep decides them: the asset step when no coin is known and the picker lists more
+    // than one coin, the network step when no network is known and the coin has more than one, and the account step when no account is known. The account
+    // step is always the last one.
+    val assetSteps = if (start.coin == null && assets.singleOrNull() == null) 1 else 0
+    val accountSteps = if (start.account == null) 1 else 0
     ClearAirSheet(visible = visible, onClose = onClose) {
         when (val step = flow.step) {
             is ReceiveStep.ChooseAsset -> ReceiveAssetStep(
@@ -144,18 +147,23 @@ internal fun ReceiveFlowSheet(
             is ReceiveStep.ChooseNetwork -> ReceiveNetworkStep(
                 coin = step.coin,
                 context = "Receive ${step.coin.symbol}",
-                position = "Step $networkNumber of $total",
+                position = "Step ${assetSteps + 1} of ${assetSteps + 1 + accountSteps}",
                 onBack = if (flow.canGoBack) flow::back else null,
                 onPick = { network -> flow.choose(flow.answers.copy(network = network)) },
             )
 
-            is ReceiveStep.ChooseAccount -> ReceiveAccountStep(
-                network = step.network,
-                context = "Receive ${step.coin.symbol} on ${step.network.label}",
-                position = "Step $total of $total",
-                onBack = if (flow.canGoBack) flow::back else null,
-                onPick = { account -> flow.choose(flow.answers.copy(account = account)) },
-            )
+            is ReceiveStep.ChooseAccount -> {
+                // The network step is shown only when no network is known and the coin has more than one.
+                val networkSteps = if (start.network == null && step.coin.networks.singleOrNull() == null) 1 else 0
+                val number = assetSteps + networkSteps + 1
+                ReceiveAccountStep(
+                    network = step.network,
+                    context = "Receive ${step.coin.symbol} on ${step.network.label}",
+                    position = "Step ${number} of ${number}",
+                    onBack = if (flow.canGoBack) flow::back else null,
+                    onPick = { account -> flow.choose(flow.answers.copy(account = account)) },
+                )
+            }
 
             is ReceiveStep.Receive -> ReceiveSheetStep(
                 step = step,
@@ -436,11 +444,19 @@ private fun LogoDisc(spec: AssetIconSpec) {
     ClearAirDisc(modifier = Modifier.offset(y = 2.dp).testTag(RECEIVE_LOGO_TAG)) { AssetIcon(spec = spec, size = LOGO_IN_DISC) }
 }
 
-/** The initials of an account, in its disc, where a logo would be. */
+/**
+ * The initials of an account, in its disc, where a logo would be. The letters are sized in the disc's own pixels, not the system font scale, so they stay
+ * 12.5 dp at a large font scale (#1779, as the shared monogram does).
+ */
 @Composable
 private fun Monogram(initials: String) {
     val palette = LocalClearAirPalette.current
-    ClearAirDisc(modifier = Modifier.offset(y = 2.dp)) { Text(text = initials, style = MONOGRAM, color = palette.ink) }
+    val density = LocalDensity.current
+    ClearAirDisc(modifier = Modifier.offset(y = 2.dp)) {
+        CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
+            Text(text = initials, style = MONOGRAM, color = palette.ink)
+        }
+    }
 }
 
 /**

@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
@@ -178,5 +179,41 @@ class ReceiveRadioStepsTest {
         showAccounts(ReceiveNetwork(name = "Ethereum", icon = AssetIconSpec.Letter("E"), accounts = listOf(plain, felix)))
 
         compose.onNodeWithText("No label · 0x1020…7080").assertIsDisplayed()
+    }
+
+    /** A coin with one network that has two accounts: the network step is skipped and the account step is the one asked. */
+    private val solana = ReceiveCoin(
+        symbol = "SOL",
+        name = "Solana",
+        subtitle = "",
+        held = true,
+        icon = AssetIconSpec.Letter("S"),
+        networks = listOf(ReceiveNetwork(name = "Solana", icon = AssetIconSpec.Letter("S"), accounts = listOf(pulsar, felix))),
+    )
+
+    private fun showStart(start: ReceiveAnswers, assets: List<ReceiveCoin>) {
+        compose.setContent {
+            ClearAirTheme {
+                ReceiveFlowSheet(visible = true, opening = 0, start = start, assets = assets, onClose = {})
+            }
+        }
+    }
+
+    @Test
+    fun aOneNetworkCoinPickedFromTheAssetsCountsOnlyTheStepsItShows() {
+        showStart(ReceiveAnswers(), listOf(usdc, solana))
+
+        compose.onNodeWithText("Solana").performClick()
+
+        compose.onNodeWithText("Into Which Account?").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Receive SOL on Solana, step 2 of 2").fetchSemanticsNode()
+    }
+
+    @Test
+    fun aKnownOneNetworkCoinAsksOnlyTheAccountStep() {
+        showStart(ReceiveAnswers(coin = solana), emptyList())
+
+        compose.onNodeWithText("Into Which Account?").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Receive SOL on Solana, step 1 of 1").fetchSemanticsNode()
     }
 }
