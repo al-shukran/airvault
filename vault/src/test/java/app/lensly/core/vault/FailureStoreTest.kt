@@ -1023,7 +1023,7 @@ class FailureStoreTest {
     }
 
     @Test
-    fun aCopyInTheVersionFiveLayoutIsNotACopy() {
+    fun aRecordOfTheCurrentLengthWithVersionFiveIsNotAccepted() {
         val dir = File(tmp.root, "vault")
         val clock = FakeClock()
         open(dir).initialize(clock)
@@ -1043,7 +1043,7 @@ class FailureStoreTest {
         FailureStore.forget(dir)
         assertFalse(FailureDelay.unverified(open(dir).load(clock)))
 
-        // A version 5 copy has the same length and a valid MAC, so only the version keeps it from being read.
+        // A copy whose version byte is 5 has this build's length and a valid MAC, so only the version byte keeps it from being accepted.
         val old = recordWithVersion(5)
         dir.primary().writeBytes(old)
         dir.backup().writeBytes(old)
