@@ -255,12 +255,30 @@ def after_type_parameters(text, index):
     return index
 
 
+def after_receiver(text, index):
+    """The index after the receiver of the Kotlin function declared at index: a parenthesised receiver type and the '.' after it, or index
+    when there is none. A function-type receiver such as (() -> Unit) holds parentheses of its own, so the parameter list is read after it."""
+    opening = re.compile(r"\s*\(").match(text, index)
+    if opening is None:
+        return index
+    depth = 0
+    for position in range(opening.end() - 1, len(text)):
+        if text[position] == "(":
+            depth += 1
+        elif text[position] == ")":
+            depth -= 1
+            if depth == 0:
+                dot = re.compile(r"\s*\.").match(text, position + 1)
+                return dot.end() if dot else index
+    return index
+
+
 def kotlin_key_access_returns(text):
     """The (start, end) of each Kotlin function whose return type is KeyAccess. The return type follows the parameter list, which is
     read to its balancing ')', so a default value or a wrapped line inside the list does not hide it."""
     found = []
     for match in KOTLIN_FUN.finditer(text):
-        opening = PARAMETERS_START.search(text, after_type_parameters(text, match.end()))
+        opening = PARAMETERS_START.search(text, after_receiver(text, after_type_parameters(text, match.end())))
         if opening is None or opening.group() != "(":
             continue
         depth = 0

@@ -207,6 +207,13 @@ kotlin lumio/src/main/java/A.kt 'fun s(a: String) = a.slice(0..5) + "…" + a.re
 expect_fail "a slice and removeRange helper" "$address_short" "$work/tree"
 kotlin lumio/src/main/java/A.kt $'fun head(a: String) = a.take(6)\nfun tail(a: String) = a.takeLast(4)\nfun s(a: String) = head(a) + "…" + tail(a)'
 expect_fail "a helper split over head, tail and joiner functions" "$address_short" "$work/tree"
+# A chunked head and tail (#2007) and a replaceRange cut (#2007).
+kotlin lumio/src/main/java/A.kt $'fun head(a: String) = a.chunked(4).first()\nfun tail(a: String) = a.chunked(4).last()\nfun s(a: String) = head(a) + "…" + tail(a)'
+expect_fail "a chunked first and last helper" "$address_short" "$work/tree"
+kotlin app/src/main/java/A.kt 'fun s(a: String) = a.replaceRange(6, a.length - 4, "…")'
+expect_fail "a replaceRange helper" "$address_short" "$work/tree"
+kotlin app/src/main/java/A.kt 'fun groups(a: String) = a.chunked(4).joinToString(" ")'
+expect_pass "chunked groups with no ellipsis" "$address_short" "$work/tree"
 kotlin "$reviewblocks" $'internal fun shortAddress(a: String) = "${a.take(10)}...${a.takeLast(6)}"\nval shortEvm = { a: String -> a.take(6) + "…" + a.takeLast(4) }'
 expect_fail "a lambda after an exempt function" "$address_short" "$work/tree"
 kotlin "$reviewblocks" $'internal fun shortAddress(a: String) = "${a.take(10)}...${a.takeLast(6)}"\nval o = fun(a: String) = a.take(6) + "…" + a.takeLast(4)'
@@ -1488,6 +1495,10 @@ key_fail "a Java method returning KeyAccess" app/src/main/java/app/lensly/app/M.
 key_fail "a KeyAccess return after a type parameter whose bound holds parentheses" app/src/main/java/app/lensly/app/G1.kt 'fun <T : () -> Unit> keys(): KeyAccess = unscoped()'
 key_fail "a KeyAccess return after a type parameter with nested angle brackets" app/src/main/java/app/lensly/app/G2.kt 'fun <T : Comparable<T>> keys(x: T = y): KeyAccess = unscoped()'
 key_fail "a KeyAccess return from an extension with a type parameter" app/src/main/java/app/lensly/app/G3.kt 'fun <T> String.keys(): KeyAccess = unscoped()'
+# A function-type receiver has parentheses of its own, so the return type is still read after the parameter list (#2070).
+key_fail "a KeyAccess return from an extension on a function-type receiver" app/src/main/java/app/lensly/app/G5.kt 'fun (() -> Unit).keys(): KeyAccess = unscoped()'
+key_fail "a KeyAccess return from an extension on a function-type receiver with a type parameter" app/src/main/java/app/lensly/app/G7.kt 'fun <T> (() -> T).keys(): KeyAccess = unscoped()'
+key_pass "an extension on a function-type receiver returning another type" app/src/main/java/app/lensly/app/G6.kt 'fun (() -> Unit).keys(): Store = store()'
 key_pass "a generic function returning another type" app/src/main/java/app/lensly/app/G4.kt 'fun <T : () -> Unit> keys(): Store<T> = store()'
 # alias: import aliases and typealiases of KeyAccess types everywhere, and of signing types under chains/.
 key_fail "an alias of KeyAccess used as a supertype" app/src/main/java/app/lensly/app/A2.kt $'import app.airvault.core.signer.KeyAccess as KA\nabstract class Evil : KA'
@@ -1737,6 +1748,17 @@ log_tree lumio/src/main/java/app/lumio/Probe.kt '// Log.w("P", "${walletId}")'
 expect_pass "a commented-out log line" "$logids" "$work/tree"
 log_tree lumio/src/debug/java/app/lumio/Probe.kt 'Log.w("P", "${walletId}")'
 expect_pass "a src/debug source set" "$logids" "$work/tree"
+# A sensitive template outside the logged message is not a hit (#2019); release and benchmark source sets are shipped code (#2017).
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'Log.d("P", "ok") // ${walletId}'
+expect_pass "a wallet id in a comment after a log call" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'val t = "${snapshot.key}"; Log.d("P", "hello")'
+expect_pass "a key in a string before a log call" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'Log.d("a", "x"); Log.d("b", "${walletId}")'
+expect_fail "a wallet id in a second log call on the line" "$logids" "$work/tree"
+log_tree lumio/src/release/java/app/lumio/Probe.kt 'class Probe { fun f(snapshot: Any) { Log.w("P", "scan of ${snapshot.key} is big") } }'
+expect_fail "an account key in a lumio release source set" "$logids" "$work/tree"
+log_tree app/src/benchmark/java/app/lensly/Probe.kt 'Log.d("P", "account $address")'
+expect_fail "an address in a benchmark source set" "$logids" "$work/tree"
 expect_pass "the repository sources" "$logids"
 
 # --- check-fs-claims.sh (#660, plan 3.7): each case changes one file of a fresh tree that holds the seven legacy FS documents,

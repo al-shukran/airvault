@@ -13,9 +13,9 @@ import androidx.sqlite.db.SupportSQLiteQuery
 
 /**
  * One transaction in one account's history. [txId] and [accountKey] are keyed hashes, so no column names a transaction or an account. [payload] is the
- * whole transaction sealed under the vault's key, so the file holds no network, time, amount, asset symbol, direction or status in the clear: filter and
- * sort read them from the opened payload. [assetKey] is a keyed hash of the asset. [spam] is set by the spam heuristic. [settled] is set once the
- * transaction is final, so a later read never replaces it.
+ * whole transaction sealed under the vault's key, so the row holds no network, time, amount, asset symbol, direction or status in the clear, apart
+ * from [settled]: filter and sort read the rest from the opened payload. [assetKey] is a keyed hash of the asset. [spam] is set by the spam
+ * heuristic. [settled] is set once the transaction is final, so a later read never replaces it.
  */
 @Entity(tableName = "tx", primaryKeys = ["txId", "accountKey"], indices = [Index(value = ["accountKey"])])
 class TxRow(
