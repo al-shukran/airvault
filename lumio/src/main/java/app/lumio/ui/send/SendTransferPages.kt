@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import app.lensly.app.isolated
+import app.lensly.ui.components.groupAddress
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -73,6 +74,7 @@ import java.util.Locale
 @Composable
 fun SendLastChancePage(
     recipient: String,
+    address: String,
     amount: String,
     remaining: Int,
     total: Int,
@@ -96,33 +98,36 @@ fun SendLastChancePage(
             ClearAirPrimaryButton(text = "Send Now", onClick = onSendNow, enabled = !sendingNow && offline == null)
             if (offline != null) Text(text = "Sending needs a connection", style = ClearAirType.label, color = palette.ink2)
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                ClearAirTextAction(text = "Stop, Don't Send", onClick = onStop, enabled = !sendingNow)
+                ClearAirTextAction(text = "Stop, Don't Send", onClick = onStop, enabled = !sendingNow, labelLift = 6.dp)
             }
         },
     ) {
         SendStepper(current = STEP_SEND)
-        SendStepLabel(name = "Send", number = STEP_SEND + 1)
-        Box(modifier = Modifier.fillMaxWidth().padding(top = 28.dp), contentAlignment = Alignment.Center) {
+        SendStepLabel(name = "Send", number = STEP_SEND + 1, modifier = Modifier.padding(top = 5.dp))
+        Box(modifier = Modifier.fillMaxWidth().padding(top = 33.dp), contentAlignment = Alignment.Center) {
             CountdownRing(remaining = remaining, total = total)
         }
         SendHeading(text = "Signed by Lensly", top = 22.dp, bottom = 0.dp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
         Text(
-            text = if (sendingNow) {
-                "Sending $amount to $recipient."
-            } else {
-                "Sending $amount to $recipient in $remaining ${if (remaining == 1) "second" else "seconds"}."
-            },
+            text = sentenceWithAddress(
+                if (sendingNow) {
+                    "Sending $amount to $recipient."
+                } else {
+                    "Sending $amount to $recipient in $remaining ${if (remaining == 1) "second" else "seconds"}."
+                },
+                address,
+            ),
             style = ClearAirType.body,
             color = palette.ink,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.xs),
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
         )
         Text(
             text = "Changed your mind? This is the last moment you can stop it. After this, no one can.",
-            style = ClearAirType.small,
+            style = ClearAirType.small.copy(fontSize = 13.sp, lineHeight = 18.sp),
             color = palette.ink2,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.xxs),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         )
     }
 }
@@ -279,9 +284,21 @@ private val ADDRESS_TAIL = Regex("""\(([^()]+)\)$|(?<= )(?:0x)?[0-9A-Za-z]{4}(?:
  */
 internal fun withMonoAddress(text: String, size: TextUnit = TextUnit.Unspecified): AnnotatedString {
     val address = ADDRESS_TAIL.find(text)?.let { it.groups[1]?.range ?: it.range } ?: return AnnotatedString(text)
-    val mono = SpanStyle(fontFamily = ClearAirType.address.fontFamily, fontWeight = FontWeight.Normal, fontSize = size, letterSpacing = (-0.02).em, fontFeatureSettings = "tnum")
-    return AnnotatedString(text, listOf(AnnotatedString.Range(mono, address.first, address.last + 1)))
+    return AnnotatedString(text, listOf(AnnotatedString.Range(monoStyle(size), address.first, address.last + 1)))
 }
+
+/**
+ * [text] with the group form of [address] set in the mono face, wherever it stands in the sentence. The address is a value, so every chain's address is
+ * set, and the words around it stay as they are. A text that does not hold the group form is left as it is.
+ */
+internal fun sentenceWithAddress(text: String, address: String): AnnotatedString {
+    val run = groupAddress(address)
+    val start = text.indexOf(run)
+    if (start < 0) return AnnotatedString(text)
+    return AnnotatedString(text, listOf(AnnotatedString.Range(monoStyle(TextUnit.Unspecified), start, start + run.length)))
+}
+
+internal fun monoStyle(size: TextUnit) = SpanStyle(fontFamily = ClearAirType.address.fontFamily, fontWeight = FontWeight.Normal, fontSize = size, letterSpacing = (-0.02).em, fontFeatureSettings = "tnum")
 
 private val NAMED_RECIPIENT = Regex("""^(\u2068?.+?\u2069?) \([^()]+\)$""")
 

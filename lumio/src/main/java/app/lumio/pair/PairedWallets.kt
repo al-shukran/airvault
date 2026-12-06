@@ -86,7 +86,10 @@ data class PairedWallet(
     fun bitcoinNameAt(index: Int): String? = bitcoinNames.getOrElse(index) { return null } ?: bitcoinAutoNameAt(index)
 
     /** The Auto-Name of the Bitcoin account at [index]: [autoNameBase] and the account number in its path. */
-    fun bitcoinAutoNameAt(index: Int): String = autoAccountName(autoNameBase, (bitcoin[index].path.path[ACCOUNT_STEP] and INDEX_MASK).toInt())
+    /** The place of the Bitcoin account at [index] among the wallet's accounts, as its path numbers it. */
+    fun bitcoinPlaceAt(index: Int): Int = (bitcoin[index].path.path[ACCOUNT_STEP] and INDEX_MASK).toInt()
+
+    fun bitcoinAutoNameAt(index: Int): String = autoAccountName(autoNameBase, bitcoinPlaceAt(index))
 
     /** The name that the Solana account at [index] shows: its custom name or its Auto-Name. Null for a wallet built without names. */
     fun solanaNameAt(index: Int): String? = solanaNames.getOrElse(index) { return null } ?: autoAccountName(autoNameBase, index)
@@ -141,17 +144,17 @@ fun ownAccountsOf(wallets: List<PairedWallet>): Map<String, InternalAccount> = b
     wallets.forEach { wallet ->
         wallet.evmAccounts.forEach { account ->
             val autoName = autoAccountName(wallet.autoNameBase, account.index)
-            put(addressKeyOf(account.address), InternalAccount(displayName = account.name, autoName = autoName, label = account.label))
+            put(addressKeyOf(account.address), InternalAccount(displayName = account.name, autoName = autoName, label = account.label, walletName = wallet.name, index = account.index))
         }
         wallet.bitcoin.forEachIndexed { index, _ ->
-            val named = InternalAccount(wallet.bitcoinNames.getOrNull(index), wallet.bitcoinAutoNameAt(index), null)
+            val named = InternalAccount(wallet.bitcoinNames.getOrNull(index), wallet.bitcoinAutoNameAt(index), null, wallet.name, wallet.bitcoinPlaceAt(index))
             wallet.bitcoinKeys[index].forEach { put(it, named) }
         }
         wallet.solana.forEachIndexed { index, key ->
-            put(addressKeyOf(SolanaAccount.addressOf(key)), InternalAccount(wallet.solanaNames.getOrNull(index), autoAccountName(wallet.autoNameBase, index), null))
+            put(addressKeyOf(SolanaAccount.addressOf(key)), InternalAccount(wallet.solanaNames.getOrNull(index), autoAccountName(wallet.autoNameBase, index), null, wallet.name, index))
         }
         wallet.algorand.forEachIndexed { index, key ->
-            put(addressKeyOf(AlgorandAccount.addressOf(key)), InternalAccount(wallet.algorandNames.getOrNull(index), autoAccountName(wallet.autoNameBase, index), null))
+            put(addressKeyOf(AlgorandAccount.addressOf(key)), InternalAccount(wallet.algorandNames.getOrNull(index), autoAccountName(wallet.autoNameBase, index), null, wallet.name, index))
         }
     }
 }
