@@ -1488,6 +1488,10 @@ key_fail "a Java method returning KeyAccess" app/src/main/java/app/lensly/app/M.
 key_fail "a KeyAccess return after a type parameter whose bound holds parentheses" app/src/main/java/app/lensly/app/G1.kt 'fun <T : () -> Unit> keys(): KeyAccess = unscoped()'
 key_fail "a KeyAccess return after a type parameter with nested angle brackets" app/src/main/java/app/lensly/app/G2.kt 'fun <T : Comparable<T>> keys(x: T = y): KeyAccess = unscoped()'
 key_fail "a KeyAccess return from an extension with a type parameter" app/src/main/java/app/lensly/app/G3.kt 'fun <T> String.keys(): KeyAccess = unscoped()'
+# A function-type receiver has parentheses of its own, so the return type is still read after the parameter list (#2070).
+key_fail "a KeyAccess return from an extension on a function-type receiver" app/src/main/java/app/lensly/app/G5.kt 'fun (() -> Unit).keys(): KeyAccess = unscoped()'
+key_fail "a KeyAccess return from an extension on a function-type receiver with a type parameter" app/src/main/java/app/lensly/app/G7.kt 'fun <T> (() -> T).keys(): KeyAccess = unscoped()'
+key_pass "an extension on a function-type receiver returning another type" app/src/main/java/app/lensly/app/G6.kt 'fun (() -> Unit).keys(): Store = store()'
 key_pass "a generic function returning another type" app/src/main/java/app/lensly/app/G4.kt 'fun <T : () -> Unit> keys(): Store<T> = store()'
 # alias: import aliases and typealiases of KeyAccess types everywhere, and of signing types under chains/.
 key_fail "an alias of KeyAccess used as a supertype" app/src/main/java/app/lensly/app/A2.kt $'import app.airvault.core.signer.KeyAccess as KA\nabstract class Evil : KA'
