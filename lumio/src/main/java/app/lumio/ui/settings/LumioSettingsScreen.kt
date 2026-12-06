@@ -30,7 +30,7 @@ enum class SettingsPage(val title: String) {
     WALLETS("Wallets"),
     ADDRESS_BOOK("Address Book"),
     SECURITY("Security"),
-    ABOUT("About"),
+    ABOUT("About Lumio"),
 }
 
 /** The glyph on the disc of a page's row. */

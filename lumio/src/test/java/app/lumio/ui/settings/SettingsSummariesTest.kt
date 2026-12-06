@@ -71,7 +71,7 @@ class SettingsSummariesTest {
 
     @Test
     fun theAboutRowNamesTheVersion() {
-        assertEquals("Version 0.1.0", aboutSummary("0.1.0"))
+        assertEquals("Version 0.1.0 · Licences", aboutSummary("0.1.0"))
     }
 
     @Test
@@ -130,6 +130,6 @@ class SettingsSummariesTest {
         assertEquals("3 chains on · Bitcoin default", rows.getValue(SettingsPage.NETWORKS).summary)
         assertEquals("7 of 9 sources on", rows.getValue(SettingsPage.PROVIDERS).summary)
         assertEquals("1 wallet · 2 saved addresses", rows.getValue(SettingsPage.ADDRESS_BOOK).summary)
-        assertEquals("Version 0.1.0", rows.getValue(SettingsPage.ABOUT).summary)
+        assertEquals("Version 0.1.0 · Licences", rows.getValue(SettingsPage.ABOUT).summary)
     }
 }

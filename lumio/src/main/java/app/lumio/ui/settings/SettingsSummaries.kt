@@ -56,7 +56,7 @@ fun shortGestureName(gesture: EntryGesture): String = when (gesture) {
 }
 
 /** The one-line state under the About row. */
-fun aboutSummary(version: String): String = "Version $version"
+fun aboutSummary(version: String): String = "Version $version · Licences"
 
 /**
  * The providers that are on, and how many providers there are, under the [saved] settings. A provider with no saved setting takes its default, which is on.

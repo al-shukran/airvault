@@ -28,8 +28,8 @@ private val NOTE_CORNER = 14.dp
  * next, and it never blocks the page around it. It sits inside the page gutter. A frame that sets the text in a full line box passes it as [textStyle].
  */
 @Composable
-fun ClearAirNote(text: String, modifier: Modifier = Modifier, textStyle: TextStyle = NOTE_TEXT) {
-    NoteCard(glyph = ClearAirGlyph.INFO, text = text, modifier = modifier.padding(horizontal = ClearAirSpacing.gutter), textStyle = textStyle)
+fun ClearAirNote(text: String, modifier: Modifier = Modifier, textStyle: TextStyle = NOTE_TEXT, vertical: Dp = ClearAirSpacing.sm) {
+    NoteCard(glyph = ClearAirGlyph.INFO, text = text, modifier = modifier.padding(horizontal = ClearAirSpacing.gutter), textStyle = textStyle, vertical = vertical)
 }
 
 /** The text of a note: the body face at 13 on 18, regular. */

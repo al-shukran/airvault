@@ -152,6 +152,9 @@ private fun DisplaySheets(
     ClearAirSheet(visible = picker == DisplayPicker.CURRENCY, onClose = onClose) {
         ClearAirChoiceSheet(
             title = "Currency",
+            titleTop = 10.dp,
+            titleBottom = 6.dp,
+            bottom = 50.dp,
             groups = listOf(
                 ChoiceGroup(
                     null,
