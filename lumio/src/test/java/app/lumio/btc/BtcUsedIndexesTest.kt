@@ -24,6 +24,32 @@ class BtcUsedIndexesTest {
     }
 
     @Test
+    fun aWindowStaysBoundedWhateverIndexIsStored() {
+        assertEquals(BtcUsed.MAX_INDEX + 1 + BtcAccount.GAP_LIMIT, BtcUsed(receive = Int.MAX_VALUE).window, "a huge index must not overflow the window")
+        assertEquals(BtcUsed.MAX_INDEX + 1 + BtcAccount.GAP_LIMIT, BtcUsed(change = Int.MAX_VALUE - 1).window)
+    }
+
+    @Test
+    fun aStoredIndexPastTheMaximumReadsAsTheMaximum() {
+        BtcUsedIndexes(session).raise("wallet-1_MAINNET", BtcUsed(receive = Int.MAX_VALUE, change = 3))
+
+        assertEquals(BtcUsed(receive = BtcUsed.MAX_INDEX, change = 3), BtcUsedIndexes.read(session)["wallet-1_MAINNET"])
+    }
+
+    @Test
+    fun aRecordThatFailsAuthenticationReadsAsNoIndexAndTheVaultStillOpens() {
+        BtcUsedIndexes(session).raise("wallet-1_MAINNET", BtcUsed(receive = 20))
+        // Every file of the record folder is damaged, so the one record of the vault fails its tag.
+        VaultLayout(tmp.root).vaultRecords.listFiles().orEmpty().forEach { file ->
+            file.writeBytes(file.readBytes().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() })
+        }
+
+        assertEquals(emptyMap<String, BtcUsed>(), BtcUsedIndexes.read(session))
+        // Building the instance is what opens the vault, and it must not throw.
+        BtcUsedIndexes(session)
+    }
+
+    @Test
     fun aMissingRecordReadsAsNoIndexForAnyAccount() {
         assertEquals(emptyMap<String, BtcUsed>(), BtcUsedIndexes.read(session))
     }
