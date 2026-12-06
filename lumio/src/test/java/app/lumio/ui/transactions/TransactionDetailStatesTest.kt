@@ -25,6 +25,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
+import org.web3j.crypto.Keys
 
 /** The states of the transaction page: its title, a pending and a failed status, an unknown counterparty, and the explorer's question. */
 @RunWith(RobolectricTestRunner::class)
@@ -137,7 +138,7 @@ class TransactionDetailStatesTest {
         val tapped = mutableListOf<String>()
         show(detail(), onAddress = { tapped += it })
 
-        compose.onNodeWithText(groupAddress(friend)).performClick()
+        compose.onNodeWithText(groupAddress(Keys.toChecksumAddress(friend))).performClick()
 
         assertEquals(listOf(friend), tapped)
     }

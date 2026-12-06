@@ -57,6 +57,7 @@ data class ActivityLine(
 object ActivityText {
     private val CLOCK = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
     private val DAY = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+    private val DATE_TIME = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.ENGLISH)
     private const val MINUTE_MS = 60_000L
     private const val MINUTES_PER_HOUR = 60L
     private const val MINUTES_PER_DAY = 24 * 60L
@@ -80,7 +81,9 @@ object ActivityText {
      * section ([dayHeaders]), and the day otherwise, such as "18 Nov", as on the Asset page, which has no day sections.
      */
     fun age(timestampMs: Long, nowMs: Long, zone: ZoneId, dayHeaders: Boolean): String {
-        val minutes = (nowMs - timestampMs).coerceAtLeast(0L) / MINUTE_MS
+        // A time after the clock is not an age: it shows its date and time, never "1 min" (#1980).
+        if (timestampMs > nowMs) return DATE_TIME.format(Instant.ofEpochMilli(timestampMs).atZone(zone))
+        val minutes = (nowMs - timestampMs) / MINUTE_MS
         return when {
             minutes < MINUTES_PER_HOUR -> "${minutes.coerceAtLeast(1L)} min"
             minutes < MINUTES_PER_DAY -> "${minutes / MINUTES_PER_HOUR} h"

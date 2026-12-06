@@ -9,6 +9,7 @@ import app.airvault.core.model.FieldPath
 import app.airvault.core.model.Review
 import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.text
+import app.lensly.app.bitcoinNetworkName
 import app.lensly.core.btc.BtcSignedFixtures.chainOf
 import app.lensly.core.btc.BtcSignedFixtures.fixtures
 import app.lensly.core.btc.BtcSignedFixtures.mainnetVectors
@@ -45,9 +46,9 @@ import org.junit.Test
  *
  * The fixtures and the signing helper are [BtcSignedFixtures], which [BtcSignedBytesFromReviewTest] shares.
  *
- * Named exclusions: no row shows the version, an input's previous output, an input's sighash type, or an input's spent script. Each is named
- * from the request, and the claim its exclusion makes is checked: the sighash is a standard one (SIGHASH_REASON), and an owned input spends the
- * script of the account's own key (OWNED_SCRIPT_REASON). A foreign input's script is the request's own (FOREIGN_SCRIPT_REASON).
+ * Named exclusions: no row shows the version, an input's previous output, or an input's sighash type. Each is named from the request, and the
+ * claim its exclusion makes is checked: the sighash is a standard one (SIGHASH_REASON). An input's spent script is shown as its address (or
+ * its bytes) and is not read back here.
  *
  * Display rounding, with its rule. The Network Fee row (BTC) and the Fee row (sat) are exact, and so is every input and output amount. The Fee
  * Rate row is derived and not signed: it is in tenths of a sat per vbyte, rounded up as islands/src/fee.rs computes it, ceil(10 * fee / vsize).
@@ -486,7 +487,7 @@ class BtcSignedBytesFromRowTextTest {
 
     private companion object {
         const val TESTNET4_NAME = "Bitcoin Testnet4"
-        const val MAINNET_NAME = "Bitcoin"
+        val MAINNET_NAME = bitcoinNetworkName(BtcNetwork.MAINNET)
 
         /** The address encodings the read-back knows, by the network name the review shows. */
         val ENCODINGS = mapOf(

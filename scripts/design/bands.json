@@ -7865,6 +7865,480 @@
 }
 ]
 },
+"ethereum_send_on_its_way": {
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740.0,
+"elements": [
+{
+"id": "e0",
+"what": "TESTNET \u00b7 TEST FUNDS HAVE NO VALUE",
+"x": 61,
+"top": 0.0,
+"bottom": 24.0
+},
+{
+"id": "e2",
+"what": "icon",
+"x": 19,
+"top": 43.0,
+"bottom": 57.0
+},
+{
+"id": "e3",
+"what": "icon",
+"x": 319,
+"top": 42.0,
+"bottom": 59.0
+},
+{
+"id": "e4",
+"what": "box",
+"x": 142,
+"top": 95.0,
+"bottom": 161.0
+},
+{
+"id": "e5",
+"what": "icon",
+"x": 165,
+"top": 90.0,
+"bottom": 166.0
+},
+{
+"id": "e6",
+"what": "box",
+"x": 197.93,
+"top": 94.0,
+"bottom": 161.0
+},
+{
+"id": "e8",
+"what": "0.25 MON to FelixStone \u00b7",
+"x": 69.78,
+"top": 223.0,
+"bottom": 234.0
+},
+{
+"id": "e9",
+"what": "0x1020\u2026122D",
+"x": 207.25,
+"top": 223.0,
+"bottom": 233.0
+},
+{
+"id": "e11",
+"what": "box",
+"x": 37,
+"top": 274.0,
+"bottom": 296.0
+},
+{
+"id": "e12",
+"what": "icon",
+"x": 41.5,
+"top": 274.0,
+"bottom": 296.0
+},
+{
+"id": "e13",
+"what": "Signed on Lensly",
+"x": 73,
+"top": 276.0,
+"bottom": 291.0
+},
+{
+"id": "e14",
+"what": "Your keys never left it",
+"x": 73,
+"top": 296.0,
+"bottom": 306.0
+},
+{
+"id": "e15",
+"what": "14:02",
+"x": 287,
+"top": 278.0,
+"bottom": 287.0
+},
+{
+"id": "e16",
+"what": "box",
+"x": 37,
+"top": 335.0,
+"bottom": 357.0
+},
+{
+"id": "e17",
+"what": "icon",
+"x": 41.5,
+"top": 335.0,
+"bottom": 357.0
+},
+{
+"id": "e18",
+"what": "Sent to Monad Testnet",
+"x": 73,
+"top": 337.0,
+"bottom": 350.0
+},
+{
+"id": "e19",
+"what": "The network accepted it",
+"x": 73,
+"top": 356.0,
+"bottom": 367.0
+},
+{
+"id": "e20",
+"what": "14:02",
+"x": 287,
+"top": 339.0,
+"bottom": 348.0
+},
+{
+"id": "e21",
+"what": "Confirming",
+"x": 73,
+"top": 398.0,
+"bottom": 411.0
+},
+{
+"id": "e22",
+"what": "Usually about 1 second on Monad",
+"x": 73,
+"top": 418.0,
+"bottom": 428.0
+},
+{
+"id": "e23",
+"what": "now",
+"x": 301.39,
+"top": 402.0,
+"bottom": 410.0
+},
+{
+"id": "e24",
+"what": "box",
+"x": 37,
+"top": 457.0,
+"bottom": 479.0
+},
+{
+"id": "e25",
+"what": "In FelixStone",
+"x": 73,
+"top": 460.0,
+"bottom": 471.0
+},
+{
+"id": "e26",
+"what": "Funds reach the recipient",
+"x": 73,
+"top": 479.0,
+"bottom": 489.0
+},
+{
+"id": "e28",
+"what": "Done",
+"x": 157.94,
+"top": 627.0,
+"bottom": 679.0
+},
+{
+"id": "e30",
+"what": "View on Monad Explorer",
+"x": 83.47,
+"top": 692.0,
+"bottom": 704.0
+}
+]
+},
+"ethereum_send_failed": {
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740.0,
+"elements": [
+{
+"id": "e0",
+"what": "TESTNET \u00b7 TEST FUNDS HAVE NO VALUE",
+"x": 61,
+"top": 0.0,
+"bottom": 24.0
+},
+{
+"id": "e2",
+"what": "icon",
+"x": 19,
+"top": 43.0,
+"bottom": 57.0
+},
+{
+"id": "e3",
+"what": "icon",
+"x": 319,
+"top": 42.0,
+"bottom": 59.0
+},
+{
+"id": "e4",
+"what": "box",
+"x": 142,
+"top": 94.0,
+"bottom": 162.0
+},
+{
+"id": "e5",
+"what": "icon",
+"x": 165,
+"top": 117.0,
+"bottom": 138.0
+},
+{
+"id": "e7",
+"what": "Your 0.25 MON is still in PulsarNova. Monad Testnet turned this send down before anything moved.",
+"x": 38.41,
+"top": 279.0,
+"bottom": 291.0
+},
+{
+"id": "e8",
+"what": "The fee was too low for how busy the network is right now.",
+"x": 34,
+"top": 334.0,
+"bottom": 438.0
+},
+{
+"id": "e10",
+"what": "WHAT HAPPENED",
+"x": 34,
+"top": 334.0,
+"bottom": 438.0
+},
+{
+"id": "e11",
+"what": "Technical Details",
+"x": 34,
+"top": 334.0,
+"bottom": 438.0
+},
+{
+"id": "e12",
+"what": "icon",
+"x": 310,
+"top": 334.0,
+"bottom": 438.0
+},
+{
+"id": "e13",
+"what": "Try again with the current fee (\u2248 0.0034 MON). Lensly signs once more, because the fee is part of what it signs.",
+"x": 34,
+"top": 448.0,
+"bottom": 544.0
+},
+{
+"id": "e15",
+"what": "WHAT YOU CAN DO",
+"x": 34,
+"top": 448.0,
+"bottom": 544.0
+},
+{
+"id": "e16",
+"what": "Try Again",
+"x": 141.23,
+"top": 627.0,
+"bottom": 679.0
+},
+{
+"id": "e18",
+"what": "Back to PulsarNova",
+"x": 101.41,
+"top": 693.0,
+"bottom": 705.0
+}
+]
+},
+"ethereum_send_lensly_didnt_sign": {
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740.0,
+"elements": [
+{
+"id": "e0",
+"what": "TESTNET \u00b7 TEST FUNDS HAVE NO VALUE",
+"x": 61,
+"top": 0.0,
+"bottom": 24.0
+},
+{
+"id": "e2",
+"what": "icon",
+"x": 19,
+"top": 43.0,
+"bottom": 57.0
+},
+{
+"id": "e3",
+"what": "icon",
+"x": 319,
+"top": 42.0,
+"bottom": 59.0
+},
+{
+"id": "e4",
+"what": "box",
+"x": 142,
+"top": 95.0,
+"bottom": 161.0
+},
+{
+"id": "e5",
+"what": "icon",
+"x": 165,
+"top": 90.0,
+"bottom": 166.0
+},
+{
+"id": "e8",
+"what": "You cancelled before Lensly's reply was scanned, so no signature reached Lumio.",
+"x": 34,
+"top": 310.0,
+"bottom": 388.0
+},
+{
+"id": "e10",
+"what": "WHAT HAPPENED",
+"x": 34,
+"top": 310.0,
+"bottom": 388.0
+},
+{
+"id": "e11",
+"what": "Start a new send whenever you're ready. Lensly shows every detail again before it signs.",
+"x": 34,
+"top": 398.0,
+"bottom": 476.0
+},
+{
+"id": "e13",
+"what": "WHAT YOU CAN DO",
+"x": 34,
+"top": 398.0,
+"bottom": 476.0
+},
+{
+"id": "e14",
+"what": "Back to PulsarNova",
+"x": 98.78,
+"top": 658.0,
+"bottom": 710.0
+}
+]
+},
+"ethereum_send_signature_mismatch": {
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740.0,
+"elements": [
+{
+"id": "e0",
+"what": "TESTNET \u00b7 TEST FUNDS HAVE NO VALUE",
+"x": 61,
+"top": 0.0,
+"bottom": 24.0
+},
+{
+"id": "e2",
+"what": "icon",
+"x": 19,
+"top": 43.0,
+"bottom": 57.0
+},
+{
+"id": "e3",
+"what": "icon",
+"x": 319,
+"top": 42.0,
+"bottom": 59.0
+},
+{
+"id": "e4",
+"what": "box",
+"x": 142,
+"top": 94.0,
+"bottom": 162.0
+},
+{
+"id": "e5",
+"what": "icon",
+"x": 165,
+"top": 117.0,
+"bottom": 138.0
+},
+{
+"id": "e8",
+"what": "Lensly's reply doesn't match this send. Lumio never broadcasts a signature that doesn't match.",
+"x": 34,
+"top": 310.0,
+"bottom": 388.0
+},
+{
+"id": "e10",
+"what": "WHAT HAPPENED",
+"x": 34,
+"top": 310.0,
+"bottom": 388.0
+},
+{
+"id": "e11",
+"what": "On Lensly, check that it shows 0.25 MON to FelixStone, then scan its reply again.",
+"x": 34,
+"top": 398.0,
+"bottom": 476.0
+},
+{
+"id": "e13",
+"what": "WHAT YOU CAN DO",
+"x": 34,
+"top": 398.0,
+"bottom": 476.0
+},
+{
+"id": "e14",
+"what": "Scan Again",
+"x": 145.94,
+"top": 627.0,
+"bottom": 679.0
+},
+{
+"id": "e16",
+"what": "icon",
+"x": 119.94,
+"top": 627.0,
+"bottom": 679.0
+},
+{
+"id": "e17",
+"what": "Cancel Send",
+"x": 129.23,
+"top": 692.0,
+"bottom": 705.0
+}
+]
+},
 "settings": {
   "ref": [
     21,
@@ -13360,6 +13834,715 @@
 "x": 277.36,
 "top": 583,
 "bottom": 596
+}
+]
+},
+"ethereum_send_review": {
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740.0,
+"elements": [
+{
+"id": "e0",
+"what": "TESTNET \u00b7 TEST FUNDS HAVE NO VALUE",
+"x": 61,
+"top": 0.0,
+"bottom": 24.0
+},
+{
+"id": "e2",
+"what": "icon",
+"x": 19,
+"top": 43.0,
+"bottom": 57.0
+},
+{
+"id": "e3",
+"what": "Review",
+"x": 58,
+"top": 43.0,
+"bottom": 56.0
+},
+{
+"id": "e4",
+"what": "icon",
+"x": 319,
+"top": 42.0,
+"bottom": 59.0
+},
+{
+"id": "e5",
+"what": "box",
+"x": 24.14,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e6",
+"what": "box",
+"x": 35,
+"top": 84.0,
+"bottom": 89.0
+},
+{
+"id": "e7",
+"what": "box",
+"x": 98.89,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e8",
+"what": "box",
+"x": 109.75,
+"top": 83.0,
+"bottom": 90.0
+},
+{
+"id": "e9",
+"what": "box",
+"x": 173.64,
+"top": 74.0,
+"bottom": 99.0
+},
+{
+"id": "e10",
+"what": "box",
+"x": 184.5,
+"top": 78.0,
+"bottom": 95.0
+},
+{
+"id": "e11",
+"what": "box",
+"x": 248.39,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e12",
+"what": "box",
+"x": 259.25,
+"top": 85.0,
+"bottom": 88.0
+},
+{
+"id": "e13",
+"what": "box",
+"x": 323.14,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e16",
+"what": "TO",
+"x": 35,
+"top": 187.0,
+"bottom": 196.0
+},
+{
+"id": "e17",
+"what": "FS",
+"x": 43.39,
+"top": 208.0,
+"bottom": 244.0
+},
+{
+"id": "e18",
+"what": "box",
+"x": 35,
+"top": 208.0,
+"bottom": 244.0
+},
+{
+"id": "e19",
+"what": "FelixStone",
+"x": 83,
+"top": 210.0,
+"bottom": 223.0
+},
+{
+"id": "e20",
+"what": "#0",
+"x": 180.2,
+"top": 213.0,
+"bottom": 223.0
+},
+{
+"id": "e21",
+"what": "Your account \u00b7 Air 1",
+"x": 83,
+"top": 232.0,
+"bottom": 242.0
+},
+{
+"id": "e22",
+"what": "0x",
+"x": 35,
+"top": 261.0,
+"bottom": 275.0
+},
+{
+"id": "e23",
+"what": "1020",
+"x": 65.2,
+"top": 261.0,
+"bottom": 275.0
+},
+{
+"id": "e24",
+"what": "3040",
+"x": 114.61,
+"top": 261.0,
+"bottom": 275.0
+},
+{
+"id": "e25",
+"what": "5060",
+"x": 164.02,
+"top": 261.0,
+"bottom": 275.0
+},
+{
+"id": "e26",
+"what": "7080",
+"x": 213.42,
+"top": 261.0,
+"bottom": 275.0
+},
+{
+"id": "e27",
+"what": "9011",
+"x": 262.83,
+"top": 261.0,
+"bottom": 275.0
+},
+{
+"id": "e28",
+"what": "2131",
+"x": 65.2,
+"top": 288.0,
+"bottom": 301.0
+},
+{
+"id": "e29",
+"what": "4151",
+"x": 114.61,
+"top": 289.0,
+"bottom": 301.0
+},
+{
+"id": "e30",
+"what": "6171",
+"x": 164.02,
+"top": 289.0,
+"bottom": 302.0
+},
+{
+"id": "e31",
+"what": "8191",
+"x": 213.42,
+"top": 288.0,
+"bottom": 302.0
+},
+{
+"id": "e32",
+"what": "122D",
+"x": 262.83,
+"top": 288.0,
+"bottom": 301.0
+},
+{
+"id": "e33",
+"what": "Address is valid on Monad Testnet",
+"x": 58,
+"top": 321.0,
+"bottom": 332.0
+},
+{
+"id": "e34",
+"what": "icon",
+"x": 35,
+"top": 324.0,
+"bottom": 331.0
+},
+{
+"id": "e36",
+"what": "Amount",
+"x": 20,
+"top": 371.0,
+"bottom": 381.0
+},
+{
+"id": "e37",
+"what": "0.25 MON",
+"x": 265.75,
+"top": 368.0,
+"bottom": 382.0
+},
+{
+"id": "e39",
+"what": "Max Fee",
+"x": 20,
+"top": 411.0,
+"bottom": 422.0
+},
+{
+"id": "e40",
+"what": "0.0034 MON",
+"x": 261.69,
+"top": 410.0,
+"bottom": 422.0
+},
+{
+"id": "e42",
+"what": "Total at Most",
+"x": 20,
+"top": 451.0,
+"bottom": 462.0
+},
+{
+"id": "e43",
+"what": "0.2534 MON",
+"x": 261.69,
+"top": 450.0,
+"bottom": 462.0
+},
+{
+"id": "e45",
+"what": "Network",
+"x": 20,
+"top": 491.0,
+"bottom": 502.0
+},
+{
+"id": "e46",
+"what": "Monad Testnet \u00b7 ID 10143",
+"x": 150.11,
+"top": 491.0,
+"bottom": 502.0
+},
+{
+"id": "e47",
+"what": "From",
+"x": 20,
+"top": 531.0,
+"bottom": 542.0
+},
+{
+"id": "e48",
+"what": "PulsarNova #5 \u00b7 Air 1",
+"x": 185.03,
+"top": 531.0,
+"bottom": 542.0
+},
+{
+"id": "e49",
+"what": "Lensly shows this same sentence, address and fee next.",
+"x": 36.34,
+"top": 601.0,
+"bottom": 611.0
+},
+{
+"id": "e50",
+"what": "Show to Lensly",
+"x": 117.67,
+"top": 627.0,
+"bottom": 679.0
+},
+{
+"id": "e52",
+"what": "Edit",
+"x": 164.19,
+"top": 692.0,
+"bottom": 705.0
+}
+]
+},
+"ethereum_send_show": {
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740.0,
+"elements": [
+{
+"id": "e0",
+"what": "TESTNET \u00b7 TEST FUNDS HAVE NO VALUE",
+"x": 61,
+"top": 0.0,
+"bottom": 24.0
+},
+{
+"id": "e2",
+"what": "icon",
+"x": 19,
+"top": 43.0,
+"bottom": 57.0
+},
+{
+"id": "e3",
+"what": "Lensly Signs",
+"x": 58,
+"top": 43.0,
+"bottom": 57.0
+},
+{
+"id": "e4",
+"what": "icon",
+"x": 319,
+"top": 42.0,
+"bottom": 59.0
+},
+{
+"id": "e5",
+"what": "box",
+"x": 24.14,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e6",
+"what": "box",
+"x": 35,
+"top": 84.0,
+"bottom": 89.0
+},
+{
+"id": "e7",
+"what": "box",
+"x": 98.89,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e8",
+"what": "box",
+"x": 109.75,
+"top": 83.0,
+"bottom": 90.0
+},
+{
+"id": "e9",
+"what": "box",
+"x": 173.64,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e10",
+"what": "box",
+"x": 184.5,
+"top": 83.0,
+"bottom": 90.0
+},
+{
+"id": "e11",
+"what": "box",
+"x": 248.39,
+"top": 74.0,
+"bottom": 99.0
+},
+{
+"id": "e12",
+"what": "box",
+"x": 259.25,
+"top": 79.0,
+"bottom": 94.0
+},
+{
+"id": "e13",
+"what": "box",
+"x": 323.14,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e14",
+"what": "LumioLensly",
+"x": 46,
+"top": 111.0,
+"bottom": 120.0
+},
+{
+"id": "e15",
+"what": "icon",
+"x": 20,
+"top": 108.0,
+"bottom": 124.0
+},
+{
+"id": "e16",
+"what": "box",
+"x": 88.8,
+"top": 114.0,
+"bottom": 117.0
+},
+{
+"id": "e17",
+"what": "box",
+"x": 123.33,
+"top": 114.0,
+"bottom": 117.0
+},
+{
+"id": "e18",
+"what": "box",
+"x": 156.19,
+"top": 110.0,
+"bottom": 122.0
+},
+{
+"id": "e19",
+"what": "box",
+"x": 197.38,
+"top": 114.0,
+"bottom": 117.0
+},
+{
+"id": "e20",
+"what": "box",
+"x": 231.89,
+"top": 114.0,
+"bottom": 117.0
+},
+{
+"id": "e21",
+"what": "box",
+"x": 266.42,
+"top": 114.0,
+"bottom": 117.0
+},
+{
+"id": "e22",
+"what": "icon",
+"x": 322,
+"top": 108.0,
+"bottom": 124.0
+},
+{
+"id": "e23",
+"what": "Show This to Lensly",
+"x": 20,
+"top": 143.0,
+"bottom": 163.0
+},
+{
+"id": "e24",
+"what": "box",
+"x": 62,
+"top": 182.0,
+"bottom": 418.0
+},
+{
+"id": "e25",
+"what": "icon",
+"x": 78,
+"top": 241.0,
+"bottom": 359.0
+},
+{
+"id": "e26",
+"what": "box",
+"x": 153,
+"top": 217.0,
+"bottom": 353.0
+},
+{
+"id": "e27",
+"what": "icon",
+"x": 162,
+"top": 182.0,
+"bottom": 353.0
+},
+{
+"id": "e29",
+"what": "Brightness raised while the code shows",
+"x": 85.5,
+"top": 453.0,
+"bottom": 466.0
+},
+{
+"id": "e30",
+"what": "icon",
+"x": 64.5,
+"top": 453.0,
+"bottom": 466.0
+},
+{
+"id": "e31",
+"what": "Next: Scan Lensly's Reply",
+"x": 73.86,
+"top": 627.0,
+"bottom": 679.0
+},
+{
+"id": "e33",
+"what": "Cancel Send",
+"x": 129.23,
+"top": 692.0,
+"bottom": 705.0
+}
+]
+},
+"ethereum_send_last_chance": {
+"ref": [
+21,
+19,
+23
+],
+"ymax": 740.0,
+"elements": [
+{
+"id": "e0",
+"what": "TESTNET \u00b7 TEST FUNDS HAVE NO VALUE",
+"x": 61,
+"top": 0.0,
+"bottom": 24.0
+},
+{
+"id": "e2",
+"what": "icon",
+"x": 19,
+"top": 43.0,
+"bottom": 57.0
+},
+{
+"id": "e3",
+"what": "Send",
+"x": 58,
+"top": 42.0,
+"bottom": 57.0
+},
+{
+"id": "e4",
+"what": "icon",
+"x": 319,
+"top": 42.0,
+"bottom": 59.0
+},
+{
+"id": "e5",
+"what": "box",
+"x": 24.14,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e6",
+"what": "box",
+"x": 35,
+"top": 84.0,
+"bottom": 89.0
+},
+{
+"id": "e7",
+"what": "box",
+"x": 98.89,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e8",
+"what": "box",
+"x": 109.75,
+"top": 83.0,
+"bottom": 90.0
+},
+{
+"id": "e9",
+"what": "box",
+"x": 173.64,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e10",
+"what": "box",
+"x": 184.5,
+"top": 83.0,
+"bottom": 90.0
+},
+{
+"id": "e11",
+"what": "box",
+"x": 248.39,
+"top": 80.0,
+"bottom": 93.0
+},
+{
+"id": "e12",
+"what": "box",
+"x": 259.25,
+"top": 84.0,
+"bottom": 89.0
+},
+{
+"id": "e13",
+"what": "box",
+"x": 323.14,
+"top": 74.0,
+"bottom": 99.0
+},
+{
+"id": "e14",
+"what": "\u00b7 5 OF 5",
+"x": 173.77,
+"top": 105.0,
+"bottom": 114.0
+},
+{
+"id": "e15",
+"what": "SEND",
+"x": 142.14,
+"top": 105.0,
+"bottom": 114.0
+},
+{
+"id": "e16",
+"what": "icon",
+"x": 114,
+"top": 174.0,
+"bottom": 255.0
+},
+{
+"id": "e17",
+"what": "2",
+"x": 165.44,
+"top": 212.0,
+"bottom": 233.0
+},
+{
+"id": "e18",
+"what": "Signed by Lensly",
+"x": 66.09,
+"top": 307.0,
+"bottom": 327.0
+},
+{
+"id": "e19",
+"what": "Sending 0.25 MON to FelixStone in 2 seconds.",
+"x": 36.41,
+"top": 344.0,
+"bottom": 357.0
+},
+{
+"id": "e21",
+"what": "Send Now",
+"x": 137.77,
+"top": 627.0,
+"bottom": 679.0
+},
+{
+"id": "e23",
+"what": "Stop, Don't Send",
+"x": 113.13,
+"top": 692.0,
+"bottom": 705.0
 }
 ]
 }

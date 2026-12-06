@@ -114,6 +114,8 @@ internal object PairRecords {
         require(names.all { list -> list.all { it.size <= PairingCodec.MAX_NAME_BYTES } }) {
             "A name holds at most ${PairingCodec.MAX_NAME_BYTES} bytes."
         }
+        // Each chain's name count is one byte, so a count above 255 would wrap and corrupt the record (#2216).
+        require(meta.otherNames.all { it.size <= UNSIGNED_BYTE_MASK }) { "A chain holds at most 255 account names." }
         val namesBytes = names.sumOf { list -> META_COUNT_BYTES + list.sumOf { 1 + it.size } }
         val sameBase = meta.autoNameBase == meta.name
         val baseBytes = if (sameBase) 0 else base.size

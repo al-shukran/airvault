@@ -60,6 +60,7 @@ object PairImport {
 
     /** The refusal of a code that is not a pairing of Lensly, shown for every such code, including one whose check fails unexpectedly. */
     internal const val NOT_A_PAIRING = "This is not a pairing code from Lensly."
+    internal const val CANNOT_BE_READ = "This code cannot be read. Scan it again."
     private const val NO_ACCOUNTS = "The code holds no account key."
     private const val NOT_IN_SCOPE = "The code's key is not a key of its chain: its path is outside the key scopes of the chain."
     private const val NOT_WATCH_ONLY = "The code's key does not match its chain: a chain code is for watch-only extended keys only."

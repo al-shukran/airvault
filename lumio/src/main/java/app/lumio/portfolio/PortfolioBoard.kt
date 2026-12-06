@@ -211,7 +211,10 @@ internal object PortfolioReads {
             )
             val store = vault.txs
             val chainNames = vaultChains(app, vault)
-            val rows = store.page(query, 0, PAGE)
+            // One read of the store: the spam that the board hides is counted from the same matches, not by a second read.
+            val matches = store.search(query.copy(includeSpam = true))
+            val shown = if (includeSpam) matches else matches.filterNot { it.spam }
+            val rows = shown.take(PAGE)
             val ids = rows.map { assetIdOf(it) }.distinct()
             val prices = if (live) app.prices.assetPrices(ids) else app.prices.lastPrices(ids)
             val items = rows.map { tx ->
@@ -222,8 +225,7 @@ internal object PortfolioReads {
                     chain = chainLabel(tx.network, chainNames),
                 )
             }
-            val hidden = if (includeSpam) 0 else store.count(query.copy(includeSpam = true)) - store.count(query)
-            ActivityPage(items, hidden, names)
+            ActivityPage(items, matches.size - shown.size, names)
         }
 
     /**

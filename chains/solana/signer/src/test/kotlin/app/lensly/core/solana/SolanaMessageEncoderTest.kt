@@ -1,11 +1,15 @@
 package app.lensly.core.solana
 
 import app.airvault.chains.solana.signer.SolanaInstruction
+import app.airvault.chains.solana.signer.COMPACT_U16_MAX
+import app.airvault.chains.solana.signer.MalformedSolanaMessageException
 import app.airvault.chains.solana.signer.SolanaMessage
 import app.airvault.chains.solana.signer.SolanaMessageAccount
+import app.airvault.chains.solana.signer.parseSolanaMessage
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class SolanaMessageEncoderTest {
     private val system = SolanaMessageAccount.Static("11111111111111111111111111111111")
@@ -39,6 +43,14 @@ class SolanaMessageEncoderTest {
             assertEquals(prefix, bytes.drop(3).take(prefix.size).map { it.toInt() and 0xFF }, "the key count of $count keys")
             assertEquals(3 + prefix.size + 32 * count + 32 + 1, bytes.size, "the length with $count keys")
         }
+    }
+
+    @Test
+    fun aKeyCountTheReaderRefusesIsRefusedByTheEncoderToo() {
+        // 65536 keys would frame as 0x80 0x80 0x04, which parseSolanaMessage refuses as above 65535: the encoder must not write it.
+        assertFailsWith<IllegalArgumentException> { SolanaMessageEncoder.encode(legacy(List(COMPACT_U16_MAX + 1) { ByteArray(32) })) }
+        // The reader refuses that same prefix, so the encoder refusing it is the one bound both sides share.
+        assertFailsWith<MalformedSolanaMessageException> { parseSolanaMessage(byteArrayOf(1, 0, 0, 0x80.toByte(), 0x80.toByte(), 0x04)) }
     }
 
     @Test

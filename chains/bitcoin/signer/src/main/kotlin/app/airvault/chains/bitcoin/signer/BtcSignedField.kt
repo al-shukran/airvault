@@ -24,8 +24,11 @@ sealed interface BtcSignedField {
 
     data class Sequence(val input: Int, val sequence: Long) : BtcSignedField
 
-    /** The script of the output the input spends: the script code of a legacy or P2WPKH digest, and part of every BIP341 digest. */
-    data class SpentScript(val input: Int, val script: ByteVector) : BtcSignedField
+    /**
+     * The script of the output the input spends: the script code of a legacy or P2WPKH digest, and part of every BIP341 digest. The review shows
+     * [paid]'s address or its bytes, as [OutputScript] does.
+     */
+    data class SpentScript(val input: Int, val paid: BtcOutputScript) : BtcSignedField
 
     /** The sighash type the input names, or null when it names none, so the signer's default applies. */
     data class Sighash(val input: Int, val sighash: Int?) : BtcSignedField
@@ -45,8 +48,8 @@ fun BtcReview.signedFields(): List<BtcSignedField> = buildList {
     inputs.forEach {
         add(BtcSignedField.Prevout(it.index, it.outPoint))
         add(BtcSignedField.InputAmount(it.index, it.amountSats))
-        add(BtcSignedField.Sequence(it.index, it.sequence))
         add(BtcSignedField.SpentScript(it.index, it.spentScript))
+        add(BtcSignedField.Sequence(it.index, it.sequence))
         add(BtcSignedField.Sighash(it.index, it.sighash))
     }
     outputs.forEach {
@@ -66,16 +69,18 @@ val BtcSignedField.path: FieldPath
         is BtcSignedField.Prevout -> inputField(input, "prevout")
         is BtcSignedField.InputAmount -> inputField(input, "amount")
         is BtcSignedField.Sequence -> inputField(input, "sequence")
-        is BtcSignedField.SpentScript -> inputField(input, "script")
+        is BtcSignedField.SpentScript -> inputField(input, scriptFieldName(paid))
         is BtcSignedField.Sighash -> inputField(input, "sighash")
         is BtcSignedField.OutputAmount -> outputField(output, "amount")
-        // An address that encodes back to the script is shown as the address, any other script as its bytes.
-        is BtcSignedField.OutputScript -> outputField(output, if (paid is BtcOutputScript.Paid) "address" else "script")
+        is BtcSignedField.OutputScript -> outputField(output, scriptFieldName(paid))
         is BtcSignedField.LockTime -> LOCK_TIME
     }
 
 internal val VERSION = FieldPath("bitcoin.version")
 internal val LOCK_TIME = FieldPath("bitcoin.locktime")
+
+/** The field of a script's row: "address" for a script that encodes back to its address, so the address is shown; "script" for any other. */
+internal fun scriptFieldName(paid: BtcOutputScript): String = if (paid is BtcOutputScript.Paid) "address" else "script"
 
 internal fun inputField(index: Int, name: String) = FieldPath("bitcoin.input.$index.$name")
 
@@ -109,7 +114,7 @@ class BtcSigned(fields: List<BtcSignedField>) {
             txOut = outputAmounts.map { TxOut(Satoshi(it.sats), outputScripts[it.output].paid.script) },
             lockTime = fields.filterIsInstance<BtcSignedField.LockTime>().single().lockTime,
         )
-        spent = amounts.map { TxOut(Satoshi(it.sats), scripts[it.input].script) }
+        spent = amounts.map { TxOut(Satoshi(it.sats), scripts[it.input].paid.script) }
         sighashes = types.map { it.sighash }
     }
 

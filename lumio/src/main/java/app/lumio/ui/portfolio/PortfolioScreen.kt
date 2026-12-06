@@ -193,13 +193,7 @@ fun PortfolioScreen(
             if (holdings == null) return@Column
             if (listed.isEmpty() && rows.isNotEmpty()) HiddenSmallLine(count = rows.size, onShow = { showSmall = true })
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.xl),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ClearAirEyebrow(text = "Activity", modifier = Modifier.weight(1f))
-            ClearAirTextAction(text = "All", onClick = onOpenActivity)
-        }
+        ActivityHeader(onOpenActivity = onOpenActivity)
         for (item in recent) {
             ActivityRowItem(item = item, names = names, zone = zone, shown = showBalance, onClick = { onOpenRow(item) })
         }
@@ -431,7 +425,7 @@ private fun AllocationLine(slices: List<AllocationSlice>, legend: Boolean) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(modifier = Modifier.size(LEGEND_SWATCH).clip(RoundedCornerShape(LEGEND_SWATCH_CORNER)).background(strength(index)))
                         Spacer(Modifier.width(LEGEND_SWATCH_GAP))
-                        Text(text = "${slice.label} ${Math.round(slice.share * PERCENT)}%", style = LEGEND, color = palette.ink2, maxLines = 1)
+                        Text(text = "${slice.label} ${Math.round(slice.share * PERCENT)}%", style = LEGEND, color = palette.ink2)
                     }
                 }
             }
@@ -685,3 +679,21 @@ private const val SLAB_GRID = 128f
 private val SLAB_STROKE = 2.dp
 private val DASH = 6.dp
 private val GAP = 5.dp
+
+/** The Activity heading of the Portfolio: its eyebrow, with the All link that opens the whole activity beside it. */
+@Composable
+internal fun ActivityHeader(onOpenActivity: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.xl),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ClearAirEyebrow(text = "Activity", modifier = Modifier.weight(1f))
+        ClearAirTextAction(text = "All", onClick = onOpenActivity, modifier = Modifier.offset(y = ALL_LINK_DROP))
+    }
+}
+
+/**
+ * The All link sat about 5 dp above the ACTIVITY eyebrow's baseline (measured at density 2.625 with the header 360 dp wide, 14 px), so it is set down by
+ * this much to share that baseline (#1804).
+ */
+private val ALL_LINK_DROP = 5.3.dp

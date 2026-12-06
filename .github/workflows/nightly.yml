@@ -83,6 +83,7 @@ jobs:
       actions: write
     steps:
       - name: Delete every build-cache entry but the newest
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -466,6 +467,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Read the Kani version
+        run: |
+          version=$(sed -n 's/^KANI_VERSION=//p' scripts/ci/run-step.sh)
+          test -n "$version" || { echo "error: scripts/ci/run-step.sh does not set KANI_VERSION" >&2; exit 1; }
+          echo "KANI_VERSION=$version" >> "$GITHUB_ENV"
+
       - name: Restore Kani
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -473,7 +480,7 @@ jobs:
             ~/.kani
             ~/.cargo/bin/cargo-kani
             ~/.cargo/bin/kani*
-          key: kani-0.68.0-${{ runner.os }}
+          key: kani-${{ env.KANI_VERSION }}-${{ runner.os }}
 
       - name: Restore Lean
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
