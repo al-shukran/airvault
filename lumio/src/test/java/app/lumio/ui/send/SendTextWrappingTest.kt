@@ -31,8 +31,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The send screens at a font scale of 1.3 (#1972): a title breaks only between words, an address breaks only between its groups of four, no
- * group is cut off, and the fee sheet's last line stays inside the sheet.
+ * The send screens at a font scale of 1.3 (#1972). At 360 dp the fee sheet's title breaks only between words and its last line is inside the
+ * compose root. At 360 dp and 412 dp each group of the recipient address stays on one line and the next line starts under the first. Other
+ * widths and font scales are not measured here.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -110,7 +111,7 @@ class SendTextWrappingTest {
         assertEquals(first.positionInRoot.x, secondLine.positionInRoot.x, 0.5f, "the second line does not start under the first line")
     }
 
-    /** A send whose fee cap is far above any fee a person pays, so the fee amount on the sheet is as long as a fee can read. */
+    /** A send whose fee cap is far above any fee a person pays, so the fee amount on the sheet is long. */
     private fun longFee() = PreparedSend(
         chain = chain,
         index = 0,
