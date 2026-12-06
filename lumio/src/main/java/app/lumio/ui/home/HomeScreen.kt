@@ -66,7 +66,7 @@ private val ACTIONS_GAP = 18.dp
 /** The 6 dp a text action keeps on each side of its words, which centres Send and Receive as the mock does. */
 private val TEXT_ACTION_SIDE = 6.dp
 
-/** The watchlist header: its space above and below, the height of its line, and the gap between its two actions. */
+/** The watchlist header: its space above and below, the height of its line, and the gap its label keeps from its first action and its two actions keep from each other. */
 private val HEADER_TOP = 18.dp
 private val HEADER_BOTTOM = 4.dp
 private val HEADER_LINE = 21.dp
@@ -190,7 +190,7 @@ fun HomeScreen(
 }
 
 /**
- * The watchlist header: its [label] with the sort and add actions beside it, on one line. When the whole label does not fit beside the actions, the actions move
+ * The watchlist header: its [label] with the sort and add actions beside it, on one line. When the label does not keep [HEADER_GAP] from the actions, the actions move
  * to a second line, aligned to the end and [HEADER_STACK_GAP] under the label, so the label is never broken.
  */
 @Composable
@@ -201,7 +201,7 @@ private fun WatchlistHeader(label: String, sort: WatchlistSort, width: Dp, onSor
         with(density) {
             val labelWidth = measurer.measure(uppercaseKeepingMints(label), ClearAirType.eyebrow).size.width.toDp()
             val actions = headerActionWidth(sort.label, measurer) + HEADER_GAP + headerActionWidth("Add", measurer)
-            labelWidth > width - ClearAirSpacing.gutter * 2 - actions
+            watchlistHeaderStacks(labelWidth, width - ClearAirSpacing.gutter * 2 - actions)
         }
     }
     val actionLine = with(density) { headerActionStyle.lineHeight.toDp() }
@@ -240,6 +240,9 @@ private fun WatchlistHeader(label: String, sort: WatchlistSort, width: Dp, onSor
         }
     }
 }
+
+/** Whether the watchlist header stacks its actions under its label: the label must keep [HEADER_GAP] to its first action, [space] being the width the label and the actions share. */
+internal fun watchlistHeaderStacks(labelWidth: Dp, space: Dp): Boolean = labelWidth + HEADER_GAP > space
 
 /** A header action's width at the header's text size: its words, the glyph and the 6 dp between them, or the touch target when that is wider. */
 private fun Density.headerActionWidth(text: String, measurer: TextMeasurer): Dp =
