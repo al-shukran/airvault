@@ -30,6 +30,10 @@ class PairScan {
 
     fun onText(text: String): ScanStep {
         if (finished || !scanner.receive(text)) return ScanStep.Ignored
+        if (scanner.failed) {
+            finished = true
+            return ScanStep.Refused(PairImport.CANNOT_BE_READ)
+        }
         val ur = scanner.result() ?: return ScanStep.Reading(scanner.progress.toFloat(), scanner.receivedParts, scanner.expectedParts)
         finished = true
         return try {
