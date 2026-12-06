@@ -671,8 +671,8 @@ internal fun btcRows(plan: BtcSendPlan, fromName: String, fromPath: String): Lis
 }
 
 /** The reason [text] is not a Bitcoin address on [network], or null when it is one. */
-/** The row that names the coins of a send, such as "Spends – 5 Inputs" or "Spends – 1 Input". */
-internal fun spendsRowText(count: Int): String = "Spends – $count ${if (count == 1) "Input" else "Inputs"}"
+/** The value of the row that names the coins of a send, such as "5 Inputs" or "1 Input". */
+internal fun spendsRowText(count: Int): String = "$count ${if (count == 1) "Input" else "Inputs"}"
 
 /** The key of [coin] in a coin choice: its previous transaction and output index. */
 private fun coinKey(coin: BtcCoin): String = "${coin.previous.txid}:${coin.vout}"
