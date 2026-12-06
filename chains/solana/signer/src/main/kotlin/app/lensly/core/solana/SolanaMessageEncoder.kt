@@ -1,5 +1,6 @@
 package app.lensly.core.solana
 
+import app.airvault.chains.solana.signer.COMPACT_U16_MAX
 import app.airvault.chains.solana.signer.Fields
 import app.airvault.chains.solana.signer.SYSTEM_PROGRAM
 import app.airvault.chains.solana.signer.SolanaInstruction
@@ -142,8 +143,12 @@ object SolanaMessageEncoder {
 
     private fun hexBytes(hex: String): ByteArray = ByteArray(hex.length / 2) { hex.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
 
-    /** A compact-u16 length: seven bits per byte, least significant first, with the top bit set on every byte but the last. */
+    /**
+     * A compact-u16 length: seven bits per byte, least significant first, with the top bit set on every byte but the last. Refuses
+     * what the reader refuses, a value above [COMPACT_U16_MAX], so the encoder never writes bytes it cannot parse back.
+     */
     private fun compactU16(out: ByteArrayOutputStream, value: Int) {
+        require(value in 0..COMPACT_U16_MAX) { "a length of $value does not fit a compact-u16" }
         var rest = value
         while (rest >= 0x80) {
             out.write((rest and 0x7F) or 0x80)
