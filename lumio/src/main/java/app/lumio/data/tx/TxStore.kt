@@ -24,7 +24,7 @@ data class TxNote(val txId: String, val text: String, val updatedAt: Long)
  * no transaction id, address, memo, comment text, network, transaction time, amount or status in the clear. Two values stay plain: a row's
  * [settled] flag, which says the transaction is final, and a comment's update time. [put] never replaces a settled
  * row, that is, one that is final on its network, so a later read cannot change it. A pending row is replaced by its newer form. [dropPending] removes the
- * pending rows that the network no longer lists, and no settled row.
+ * pending rows that the network no longer lists, and no settled row, including a pending row whose payload opens but does not decode.
  *
  * [page] and [count] apply a [TxQuery]. The SQL selects by account, asset, spam and the search words, which are keyed hashes. The opened payloads are then
  * filtered and sorted in memory. Each search word must match a term of the transaction or of its comment. Sorting is stable, so paging never repeats a row.
@@ -50,7 +50,12 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
         val net = networkKey(network)
         val kept = keep.mapTo(HashSet()) { keys.name(TX_LABEL, it).asList() }
         for (row in dao.rowsOf(accountKey)) {
-            val tx = open(row) ?: continue
+            val tx = open(row)
+            if (tx == null) {
+                // The network is sealed in a payload that does not decode, so such a row is removed for the account whatever its network. Settled rows stay.
+                if (!row.settled && opens(row)) dao.removeRow(row.txId, row.accountKey)
+                continue
+            }
             if (networkKey(tx.network) == net && tx.status == TxStatus.PENDING && row.txId.asList() !in kept) dao.removeRow(row.txId, row.accountKey)
         }
     }
