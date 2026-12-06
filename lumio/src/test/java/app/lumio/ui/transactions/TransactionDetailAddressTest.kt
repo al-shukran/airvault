@@ -1,11 +1,16 @@
 package app.lumio.ui.transactions
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.lensly.app.AddressBookEntry
@@ -33,6 +38,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.web3j.crypto.Keys
 
@@ -225,4 +231,40 @@ class TransactionDetailAddressTest {
         assertEquals(AccountFace(title = "Account 1", monogram = "B1"), unnamedFaceOf(wallet, first.changeAddress(2)))
         assertEquals(AccountFace.UNKNOWN, unnamedFaceOf(wallet, second.receiveAddress(BtcAccount.GAP_LIMIT)))
     }
+
+    /** A To card whose name is longer than its box: the whole name must be on the page, wrapped, and never cut with an ellipsis (#1801). */
+    private fun assertLongNameIsShownWhole(fontScale: Float) {
+        val name = "Grandmother Margaret's Savings"
+        val book = listOf(AddressBookEntry(id = "entry-1", address = friend, name = name, label = null))
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                ClearAirTheme {
+                    TransactionDetailScreen(
+                        detail = detail(),
+                        accountNames = emptyMap(),
+                        book = book,
+                        backLabel = "Activity",
+                        showBalance = true,
+                        onAddress = {},
+                        onExplorer = {},
+                        onBack = {},
+                        onLock = {},
+                    )
+                }
+            }
+        }
+
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(name, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val layout = layouts.single()
+        assertEquals(name.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true), "\"$name\" is cut at font scale $fontScale")
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-port-420dpi")
+    fun aLongToCardNameIsShownWholeAtLargeText() = assertLongNameIsShownWhole(fontScale = 1.3f)
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-port-420dpi")
+    fun aLongToCardNameIsShownWholeAtLargestText() = assertLongNameIsShownWhole(fontScale = 2f)
 }
