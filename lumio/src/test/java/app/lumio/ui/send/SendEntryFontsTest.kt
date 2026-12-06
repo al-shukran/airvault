@@ -19,6 +19,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 
+private const val WORD_JOINER = "\u2060"
+
 /**
  * The send entry screens follow their approved frames' fonts (owner ruling 2026-12-06): the placeholder and an account's address line are in the
  * body face, and an address typed into the field is in the address face. Each test reads the face the text is laid out in, not the colour or the size.
@@ -52,8 +54,8 @@ class SendEntryFontsTest {
     @Test
     fun anAccountsAddressRunIsInTheMonoFaceAndItsDetailInTheSansFace() {
         compose.setContent { ClearAirTheme { recipientPage(value = "", accounts = listOf(SendChoice(title = "FelixStone", detail = "Air 1", address = evm, index = "#0"))) } }
-        val row = compose.onNodeWithText("Air 1 · 0x1020…1234", useUnmergedTree = true)
-        assertEquals(ClearAirType.address.fontFamily, row.addressRunFamily("0x1020…1234"))
+        val row = compose.onNodeWithText("Air 1 · 0x1020" + WORD_JOINER + "…" + WORD_JOINER + "1234", useUnmergedTree = true)
+        assertEquals(ClearAirType.address.fontFamily, row.addressRunFamily("0x1020" + WORD_JOINER + "…" + WORD_JOINER + "1234"))
         assertEquals(ClearAirType.body.fontFamily, row.fontFamily())
     }
 
@@ -68,8 +70,8 @@ class SendEntryFontsTest {
     @Test
     fun theAmountPagesToAddressLineIsInTheBodyFace() {
         amount()
-        val row = compose.onNodeWithText("Your account · 0x1020…1234", useUnmergedTree = true)
-        assertEquals(ClearAirType.address.fontFamily, row.addressRunFamily("0x1020…1234"))
+        val row = compose.onNodeWithText("Your account · 0x1020" + WORD_JOINER + "…" + WORD_JOINER + "1234", useUnmergedTree = true)
+        assertEquals(ClearAirType.address.fontFamily, row.addressRunFamily("0x1020" + WORD_JOINER + "…" + WORD_JOINER + "1234"))
         assertEquals(ClearAirType.body.fontFamily, row.fontFamily())
     }
 

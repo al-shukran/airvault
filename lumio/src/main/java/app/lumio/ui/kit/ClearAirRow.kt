@@ -212,8 +212,11 @@ fun ClearAirRow(
 /** [description] and then [address] after a " · ": the address in the address face, and the rest in the description's face. */
 private fun addressRun(description: String?, address: String): AnnotatedString = buildAnnotatedString {
     if (!description.isNullOrEmpty()) append("$description · ")
-    withStyle(SpanStyle(fontFamily = ClearAirType.address.fontFamily)) { append(address) }
+    withStyle(SpanStyle(fontFamily = ClearAirType.address.fontFamily)) { append(unbreakable(address)) }
 }
+
+/** [address] with no line break inside it: a word joiner on each side of its ellipsis, so the address moves whole to a line of its own. */
+private fun unbreakable(address: String): String = address.replace("…", "$WORD_JOINER…$WORD_JOINER")
 
 /** Says [spoken] for this node instead of its text; a null [spoken] leaves the node as it is. */
 private fun Modifier.spokenAs(spoken: String?): Modifier =

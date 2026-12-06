@@ -3,8 +3,10 @@ package app.lumio.ui.send
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import app.lensly.ui.theme.ClearAirTheme
+import app.lumio.ui.kit.ADDRESS_LINE_TAG
 import app.lumio.ui.kit.spokenAddress
 import kotlin.test.assertEquals
 import org.junit.Rule
@@ -13,6 +15,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 import org.web3j.crypto.Keys
+
+private const val WORD_JOINER = "\u2060"
 
 /**
  * The Recipient page's rows follow the approved frame (owner ruling 2026-12-06): one line under a name reads "detail · short address", as "Air 1 · 0x9414…6598",
@@ -50,9 +54,9 @@ class RecipientRowsTest {
             }
         }
 
-        compose.onNodeWithText("Your account · 0x9414…6598", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Address Book · bc1qw5…f3t4", useUnmergedTree = true).fetchSemanticsNode()
-        val spoken = compose.onNodeWithText("Your account · 0x9414…6598", useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
+        compose.onNodeWithText("Your account · 0x9414" + WORD_JOINER + "…" + WORD_JOINER + "6598", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag(ADDRESS_LINE_TAG, useUnmergedTree = true).assertExists()
+        val spoken = compose.onNodeWithText("Your account · 0x9414" + WORD_JOINER + "…" + WORD_JOINER + "6598", useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
         assertEquals("Your account, " + spokenAddress(Keys.toChecksumAddress(lower), lead = null).text, spoken)
     }
 }

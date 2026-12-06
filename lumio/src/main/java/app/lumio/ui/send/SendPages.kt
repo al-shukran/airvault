@@ -80,8 +80,17 @@ internal const val STEP_SEND = 4
 class SendChoice(val title: String, val detail: String, val address: String, val index: String? = null)
 
 /** What a screen reader says of a send row's detail and address: the [detail], then the whole address character by character. */
-private fun rowDetailSpoken(detail: String, address: String): String =
-    listOf(detail, spokenAddress(address, lead = null).text).filter { it.isNotBlank() }.joinToString(", ")
+private fun rowDetailSpoken(detail: String, address: String): String? =
+    if (!isEvm(address)) null else listOf(detail, spokenAddress(address, lead = null).text).filter { it.isNotBlank() }.joinToString(", ")
+
+/** An EVM address is drawn after its detail, in the compact form the approved Ethereum frames show. */
+private fun isEvm(address: String): Boolean = address.startsWith("0x")
+
+/** The compact address after a row's detail, for an EVM address; null for any other. */
+private fun rowDetailAddress(address: String): String? = if (isEvm(address)) AddressGroups.compact(canonicalAddress(address)) else null
+
+/** The grouped address line under a row's header, for an address that is not EVM, as master draws it; null for an EVM address. */
+private fun rowFooterAddress(address: String): String? = if (isEvm(address)) null else address
 
 /** One line of the Review page's facts, under the recipient: its [label], its [value], and whether the value is set in the mono figures. */
 class SummaryRow(val label: String, val value: String, val mono: Boolean = false, val spoken: AnnotatedString? = null)
@@ -231,7 +240,8 @@ fun SendRecipientPage(
                     title = choice.title,
                     index = choice.index,
                     description = choice.detail.ifBlank { null },
-                    descriptionAddress = AddressGroups.compact(canonicalAddress(choice.address)),
+                    descriptionAddress = rowDetailAddress(choice.address),
+                    address = rowFooterAddress(choice.address),
                     descriptionSpoken = rowDetailSpoken(choice.detail, choice.address),
                     descriptionLift = (-1).dp,
                     leading = { ClearAirMonogram(text = monogramOf(choice.title)) },
@@ -249,7 +259,8 @@ fun SendRecipientPage(
                     title = choice.title,
                     index = choice.index,
                     description = choice.detail.ifBlank { null },
-                    descriptionAddress = AddressGroups.compact(canonicalAddress(choice.address)),
+                    descriptionAddress = rowDetailAddress(choice.address),
+                    address = rowFooterAddress(choice.address),
                     descriptionSpoken = rowDetailSpoken(choice.detail, choice.address),
                     descriptionLift = (-1).dp,
                     leading = { ClearAirMonogram(text = monogramOf(choice.title)) },
@@ -320,7 +331,8 @@ fun SendAmountPage(
             title = toTitle,
             index = toIndex,
             description = toDetail.ifBlank { null },
-            descriptionAddress = AddressGroups.compact(canonicalAddress(toAddress)),
+            descriptionAddress = rowDetailAddress(toAddress),
+            address = rowFooterAddress(toAddress),
             descriptionSpoken = rowDetailSpoken(toDetail, toAddress),
             titleLift = 2.dp,
             indexLift = 2.5.dp,
