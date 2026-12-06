@@ -1816,6 +1816,12 @@ log_tree app/src/benchmark/java/app/lensly/Probe.kt 'Log.d("P", "account $addres
 expect_fail "an address in a benchmark source set" "$logids" "$work/tree"
 log_tree lumio/src/main/java/app/lumio/Probe.kt 'Log.println(Log.WARN, "P", "scan of ${snapshot.key}")'
 expect_fail "an account key in a println" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'Log.w("P", "scan of ${snapshot.identity} is big")'
+expect_fail "an account identity in a release log" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'Log.w("P", "balance ${snapshot.confirmedSats} sats")'
+expect_fail "a balance in sats in a release log" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'Log.d("P", "tx ${tx.netSats}")'
+expect_fail "a transaction net amount in sats in a release log" "$logids" "$work/tree"
 log_tree lumio/src/main/java/app/lumio/Probe.kt 'if (BuildConfig.DEBUG) Log.println(Log.WARN, "P", "scan of ${snapshot.key}")'
 expect_pass "a println inside a BuildConfig.DEBUG statement" "$logids" "$work/tree"
 log_tree lumio/src/main/java/app/lumio/Probe.kt 'import android.util.Log as AndroidLog

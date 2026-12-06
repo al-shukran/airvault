@@ -2,7 +2,7 @@
 # A Log call in a source set's main code must not name an account identifier (a wallet id, account key, derivation path, address, xpub,
 # txid or amount) unless it sits under BuildConfig.DEBUG, because release logs can be read through adb and shared bug reports (#1905).
 # Fails when a Kotlin or Java file under any module's src/main, src/release or src/benchmark has a Log.v/d/i/w/e/wtf/println call whose
-# message interpolates an identifier whose name ends in key, walletId, path, address, xpub, txid or amount ("${snapshot.key}" and
+# message interpolates an identifier whose name ends in key, walletId, path, address, xpub, txid, amount, identity, sats or balance ("${snapshot.key}" and
 # "$walletId" are hits, "${keystore}" is not). The call is checked across its continuation lines, and it is exempt when an enclosing
 # block or the same statement is gated by "if (BuildConfig.DEBUG)". Log is also matched through an import alias
 # (import android.util.Log as X) or a variable alias (val X = Log). A fun with a block body that passes one of its parameters to an
@@ -28,7 +28,7 @@ ALIAS = re.compile(r"^\s*import\s+android\.util\.Log\s+as\s+(\w+)\s*$|^\s*(?:(?:
 STRING = re.compile(r'"(?:\\.|[^"\\])*"')
 TEMPLATE = re.compile(r"\$\{([^}]*)\}|\$([A-Za-z_]\w*)")
 IDENTIFIER = re.compile(r"[A-Za-z_]\w*")
-SENSITIVE = re.compile(r"(?i)(key|walletid|path|address|xpub|txid|amount)$")
+SENSITIVE = re.compile(r"(?i)(key|walletid|path|address|xpub|txid|amount|identity|sats|balance)$")
 root = sys.argv[1]
 
 
