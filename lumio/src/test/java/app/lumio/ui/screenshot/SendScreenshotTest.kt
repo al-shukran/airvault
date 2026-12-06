@@ -1,6 +1,16 @@
 package app.lumio.ui.screenshot
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import app.airvault.chains.evm.CALLDATA_HASH_LABEL
 import app.airvault.chains.evm.calldataHash
 import app.lensly.core.wallet.AccountAddresses
@@ -12,6 +22,7 @@ import app.lumio.evm.PreparedSend
 import app.lumio.pair.PairFixtures
 import app.lumio.tokens.Erc20
 import app.lumio.tokens.Token
+import app.lumio.ui.kit.ClearAirTestnetHatch
 import app.lumio.ui.send.SendAmountPage
 import app.lumio.ui.send.SendChoice
 import app.lumio.ui.send.SendDeclinedPage
@@ -49,6 +60,8 @@ class SendScreenshotTest {
     private val from = AccountAddresses.addressAt(HdWallet(PairFixtures.seed).accountXpub(), 0)
     private val to = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
     private val usdc = Token(1L, "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", "USDC", "USD Coin", 6)
+    /** The recipient of the approved review frame, whose groups are 1020 3040 5060 7080 9011 2131 4151 6171 8191 122D. */
+    private val frameTo = "0x102030405060708090112131415161718191122D"
     private val longName = "Savings for the house in the countryside and the boat"
     private val signPart = "ur:eth-sign-request/golden"
     private val accounts = listOf(SendChoice(title = "NothingLess", detail = "Your account", address = "0x" + "b2".repeat(20)))
@@ -67,6 +80,15 @@ class SendScreenshotTest {
         maxPriorityFeePerGas = BigInteger.valueOf(2_000_000_000L),
         balanceWei = BigInteger.valueOf(125).multiply(BigInteger.TEN.pow(17)),
     )
+
+    /** The approved frame's 360 x 740 dp, with the testnet band above the page as the app draws it on Monad Testnet. */
+    private fun ComposeContentTestRule.sendFrame(name: String, content: @Composable () -> Unit) =
+        lumioSnapshot(name = name, frame = DpSize(360.dp, 740.dp)) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                ClearAirTestnetHatch(text = "TESTNET · TEST FUNDS HAVE NO VALUE")
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) { content() }
+            }
+        }
 
     @Test
     fun ethereumSendRecipient() = compose.lumioSnapshot("ethereum_send_recipient") {
@@ -223,15 +245,22 @@ class SendScreenshotTest {
     }
 
     @Test
-    fun ethereumSendReview() = compose.lumioSnapshot("ethereum_send_review") {
+    fun ethereumSendReview() = compose.sendFrame("ethereum_send_review") {
         SendReviewPage(
-            heading = "Send 0.25 MON from PulsarNova to FelixStone?",
+            heading = AnnotatedString("Send 0.25 MON from PulsarNova to FelixStone?"),
             toTitle = "FelixStone",
-            toDetail = "Your account",
-            toAddress = to,
+            toIndex = "#0",
+            toDetail = "Your account · Air 1",
+            toAddress = frameTo,
             validLine = "Address is valid on Monad Testnet",
             firstTime = null,
-            rows = reviewRows(fromName = "PulsarNova"),
+            rows = listOf(
+                SummaryRow("Amount", "0.25 MON"),
+                SummaryRow("Max Fee", "0.0034 MON"),
+                SummaryRow("Total at Most", "0.2534 MON"),
+                SummaryRow("Network", "Monad Testnet · ID 10143"),
+                SummaryRow("From", "PulsarNova #5 · Air 1"),
+            ),
             warnings = emptyList(),
             notice = null,
             onShow = {},
@@ -247,7 +276,7 @@ class SendScreenshotTest {
     @Test
     fun ethereumSendReviewFirstTime() = compose.lumioSnapshot("ethereum_send_review_first_time") {
         SendReviewPage(
-            heading = "Send 0.25 MON from PulsarNova to ${groupAddress(to)}?",
+            heading = AnnotatedString("Send 0.25 MON from PulsarNova to ${groupAddress(to)}?"),
             toTitle = "Not in address book",
             toDetail = "",
             toAddress = to,
@@ -269,7 +298,7 @@ class SendScreenshotTest {
     @Test
     fun ethereumSendReviewLongNames() = compose.lumioSnapshot("ethereum_send_review_long_names") {
         SendReviewPage(
-            heading = "Send 0.25 MON from PulsarNova to $longName?",
+            heading = AnnotatedString("Send 0.25 MON from PulsarNova to $longName?"),
             toTitle = longName,
             toDetail = "Address book",
             toAddress = to,
@@ -292,7 +321,7 @@ class SendScreenshotTest {
     fun ethereumTokenSendReview() = compose.lumioSnapshot("ethereum_token_send_review") {
         val calldata = Numeric.hexStringToByteArray(Erc20.transfer(to, BigInteger.valueOf(12_500_000)))
         SendReviewPage(
-            heading = "Send 12.5 USDC from PulsarNova to FelixStone?",
+            heading = AnnotatedString("Send 12.5 USDC from PulsarNova to FelixStone?"),
             toTitle = "FelixStone",
             toDetail = "Your account",
             toAddress = to,
@@ -317,7 +346,7 @@ class SendScreenshotTest {
     }
 
     @Test
-    fun ethereumSendShow() = compose.lumioSnapshot("ethereum_send_show") {
+    fun ethereumSendShow() = compose.sendFrame("ethereum_send_show") {
         SendShowPage(
             parts = listOf(signPart),
             onNext = {},
@@ -343,11 +372,12 @@ class SendScreenshotTest {
     }
 
     @Test
-    fun ethereumSendLastChance() = compose.lumioSnapshot("ethereum_send_last_chance") {
+    fun ethereumSendLastChance() = compose.sendFrame("ethereum_send_last_chance") {
         SendLastChancePage(
             recipient = "FelixStone",
+            address = frameTo,
             amount = "0.25 MON",
-            remaining = 42,
+            remaining = 2,
             total = TransactionSettings.DEFAULT_LAST_CHANCE_SECONDS,
             sending = false,
             onSendNow = {},

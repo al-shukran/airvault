@@ -367,6 +367,17 @@ if not (directory / "release.yml").is_file():
     errors.append("release.yml is missing from %s" % directory)
 if not (directory / "ci.yml").is_file():
     errors.append("ci.yml is missing from %s" % directory)
+# The build-cache prune lists the caches in a pipe. A run step with no shell: bash runs as `bash -e {0}`, which does not set pipefail,
+# so a failed listing passes the step and prunes nothing (#2099). The step needs shell: bash or its own set -o pipefail.
+def check_prune(doc):
+    jobs = doc.get("jobs") if isinstance(doc, dict) else None
+    job = jobs.get("prune-build-cache") if isinstance(jobs, dict) else None
+    for step in (job.get("steps") or []) if isinstance(job, dict) else []:
+        run = step.get("run") if isinstance(step, dict) else None
+        if isinstance(run, str) and "gh cache list" in run and step.get("shell") != "bash" and "pipefail" not in run:
+            errors.append("nightly.yml prune-build-cache lists the caches in a pipe without shell: bash, so a failed listing passes the step (#2099)")
+
+
 for path in files:
     allowed = ALLOW.get(path.name, set())
     try:
@@ -387,6 +398,8 @@ for path in files:
             check_release(docs[0])
         else:
             errors.append("release.yml is not a single YAML mapping")
+    if path.name == "nightly.yml" and len(docs) == 1:
+        check_prune(docs[0])
     if path.name == "ci.yml":
         check_ci(docs[0] if len(docs) == 1 else None)
 try:

@@ -7,9 +7,10 @@ import app.lensly.ui.components.groupAddress
 /**
  * The internal account of this device that an address is: its Display Name when it has one, its Auto-Name, and its label when it has
  * one. The Auto-Name is always there, so an account without a Display Name still has a name to show. [walletName] names the wallet the
- * account belongs to when that is another wallet of the vault. It is null for an account of the signing wallet.
+ * account belongs to when that is another wallet of the vault. It is null for an account of the signing wallet. [index] is the place of the account
+ * among its wallet's accounts, the number its Auto-Name ends with; it is null when the caller does not carry it.
  */
-data class InternalAccount(val displayName: String?, val autoName: String, val label: String?, val walletName: String? = null)
+data class InternalAccount(val displayName: String?, val autoName: String, val label: String?, val walletName: String? = null, val index: Int? = null)
 
 /**
  * What the device's accounts and the Address Book say of one address. Either part can be absent, and both can be present. A review shows
@@ -59,6 +60,13 @@ fun AddressNotes.headline(): String? {
     return listOfNotNull(YOUR_ACCOUNT, account.plainName(), plainNameOrNull(account.label))
         .joinToString(" · ")
 }
+
+/** The line under an account's name on a review: "Your account", and "· <wallet name>" after it for a named account whose wallet is known. An unnamed account keeps "Your account". */
+fun InternalAccount.reviewDetail(): String =
+    if (plainNameOrNull(displayName) == null) YOUR_ACCOUNT else listOfNotNull(YOUR_ACCOUNT, plainNameOrNull(walletName)).joinToString(" · ")
+
+/** The place of a named account, as "#0", to draw beside its name. Null for an unnamed account, whose Auto-Name already ends with its place, and when no place is carried. */
+fun InternalAccount.placeMark(): String? = index?.takeIf { plainNameOrNull(displayName) != null }?.let { "#$it" }
 
 /** The name of an account as plain text: its Display Name, or its Auto-Name when the Display Name has nothing visible left. */
 fun InternalAccount.plainName(): String? = plainNameOrNull(displayName) ?: plainNameOrNull(autoName)

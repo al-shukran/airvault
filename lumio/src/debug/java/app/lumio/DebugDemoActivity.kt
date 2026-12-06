@@ -3,14 +3,16 @@ package app.lumio
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.os.Process
 
 /**
  * Debug-only: the shell's entry to the demo seed and the demo data mode. It takes the extras that a launch of Lumio took before, for example:
  *
  *     adb shell am start -n app.lumio/.DebugDemoActivity --es debugDemoSeed "'<24 words>'"
  *
- * It is exported only behind `android.permission.DUMP`, which adb's shell holds and no app can hold, so no other app can start it. The launcher
- * does not read these extras, so an intent from another app never reaches the demo vault (#1822). This activity starts Lumio with the same
+ * It is exported behind `android.permission.DUMP`, and it seeds only a launch from the shell's uid. DUMP alone is not enough: an app signed with
+ * the platform key can hold it on an emulator (#1986). The launcher does not read these extras, so an intent from another app never reaches the
+ * demo vault (#1822). This activity starts Lumio with the same
  * extras, applies the demo data mode and seeds the demo vault. Then it opens the hidden area on the seeded wallet, as a debug launch with
  * `debugHidden` does, and finishes.
  *
@@ -19,16 +21,23 @@ import android.os.Bundle
 class DebugDemoActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (launchedFromUid != Process.SHELL_UID) {
+            // Any other caller finishes here, before the demo data mode or the seed sees the intent.
+            finish()
+            return
+        }
         DebugDemoData.offer(intent)
         // Lumio starts first. A fresh launch in a running process locks its vault, as a launch does, and the seed must open the vault after that.
-        startActivity(Intent(this, MainActivity::class.java).putExtras(intent))
+        startActivity(DebugDemoData.tokenFor(Intent(this, MainActivity::class.java).putExtras(intent)))
         val mnemonic = DebugDemoSeed.mnemonicOf(intent)
         if (mnemonic != null) {
             val app = application as LumioApp
             app.runInAppScope {
                 DebugDemoSeed.seed(app, mnemonic) {
                     // The running Lumio receives this launch in onNewIntent, as its singleTop launch mode asks, and opens the hidden area.
-                    app.startActivity(Intent(app, MainActivity::class.java).putExtra(EXTRA_HIDDEN, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    app.startActivity(
+                        DebugDemoData.tokenFor(Intent(app, MainActivity::class.java).putExtra(EXTRA_HIDDEN, true)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
                 }
             }
         }

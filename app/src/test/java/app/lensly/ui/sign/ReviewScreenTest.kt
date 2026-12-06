@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,6 +47,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -215,6 +217,8 @@ class ReviewScreenTest {
         val none = ReviewRow("(none)", value = null, field = FieldPath("eip712.items"), depth = 1, spokenLabel = "items, none")
         setScreen(review(sections = listOf(ReviewSection("Message", listOf(heading, none)))))
         compose.onNodeWithContentDescription("items, none").assertExists()
+        // The visible text must not reach the tree beside the spoken label, or a screen reader reads the heading twice.
+        assertFalse(compose.onNodeWithContentDescription("items, none").fetchSemanticsNode().config.contains(SemanticsProperties.Text))
     }
 
     @Test

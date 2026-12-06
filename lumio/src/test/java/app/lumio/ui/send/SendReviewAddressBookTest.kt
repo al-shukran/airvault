@@ -53,9 +53,9 @@ class SendReviewAddressBookTest {
         assertEquals("0x1234 5678", nameOrAddress(notes, "0x12345678"))
         assertEquals("Looks like \u2068Alice\u2069 but differs. \u2068Alice\u2069 is saved as ${groupAddress(alice.address)}.", lookalikeWarnings(notes).single())
         assertEquals("\u2068Alice\u2069 (0x1234 5678)", nameWithAddress(AddressNotes(null, alice), "0x12345678"))
-        assertEquals("\u2068Alice\u2069 (0x1234 5678 … 1234 5678)", nameWithEnds(AddressNotes(null, alice), LONG))
-        assertEquals("\u2068Alice\u2069 (0x1234 5678 90ab cdef)", nameWithEnds(AddressNotes(null, alice), "0x1234567890abcdef"))
-        assertEquals("0x1234 5678 90ab cdef 1234 5678 90ab cdef 1234 5678", nameWithEnds(notes, LONG))
+        assertEquals("\u2068Alice\u2069 (0x1234 5678 … 1234 5678)", nameWithEnds(AddressNotes(null, alice), LONG).text)
+        assertEquals("\u2068Alice\u2069 (0x1234 5678 90ab cdef)", nameWithEnds(AddressNotes(null, alice), "0x1234567890abcdef").text)
+        assertEquals("0x1234 5678 90ab cdef 1234 5678 90ab cdef 1234 5678", nameWithEnds(notes, LONG).text)
     }
 
     @Test
@@ -81,7 +81,7 @@ class SendReviewAddressBookTest {
         listOf(arabic, hebrew).forEach { name ->
             // A direction character in the saved name is removed, so the two isolates are the only ones in the sentence.
             val notes = AddressNotes(null, alice.copy(name = "\u202E$name\u2067"))
-            assertEquals("\u2068$name\u2069 (0x1234 5678 … 1234 5678)", nameWithEnds(notes, LONG))
+            assertEquals("\u2068$name\u2069 (0x1234 5678 … 1234 5678)", nameWithEnds(notes, LONG).text)
             assertEquals("\u2068$name\u2069 (0x1234 5678)", nameWithAddress(notes, "0x12345678"))
         }
     }
@@ -90,6 +90,6 @@ class SendReviewAddressBookTest {
     fun anAddressLikeNameShowsTheGroupedAddressAndNoName() {
         val notes = AddressNotes(null, alice.copy(name = "0x71C7 656E \u2026 976F"))
         assertEquals("", notesName(notes))
-        assertEquals("0x1234 5678 90ab cdef 1234 5678 90ab cdef 1234 5678", nameWithEnds(notes, LONG))
+        assertEquals("0x1234 5678 90ab cdef 1234 5678 90ab cdef 1234 5678", nameWithEnds(notes, LONG).text)
     }
 }

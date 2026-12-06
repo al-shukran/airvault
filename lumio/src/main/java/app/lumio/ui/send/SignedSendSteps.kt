@@ -37,6 +37,7 @@ internal fun SignedSendSteps(
     headline: String,
     amount: String,
     recipient: String,
+    address: String,
     network: String,
     timing: String,
     fromName: String,
@@ -67,6 +68,7 @@ internal fun SignedSendSteps(
             }
             SendLastChancePage(
                 recipient = recipient,
+                address = address,
                 amount = amount,
                 remaining = remaining,
                 total = lastChanceSeconds,
