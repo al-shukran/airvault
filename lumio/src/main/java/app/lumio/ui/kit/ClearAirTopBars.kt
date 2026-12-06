@@ -56,13 +56,13 @@ private val topBarTitle
 
 /**
  * The root top bar of a tab: the wallet emblem, the tab's [title], the search and the lock. The emblem, in the [emblem] tone of the active wallet, opens the profile panel, search opens the
- * search sheet, and the lock locks Lumio at once. Only Home's title is the wallet switcher, so only it ([switcher]) has the ▾ and opens the panel.
+ * search sheet (no search icon when [onSearch] is null), and the lock locks Lumio at once. Only Home's title is the wallet switcher, so only it ([switcher]) has the ▾ and opens the panel.
  */
 @Composable
 fun ClearAirRootTopBar(
     title: String,
     onPanel: () -> Unit,
-    onSearch: () -> Unit,
+    onSearch: (() -> Unit)?,
     onLock: () -> Unit,
     modifier: Modifier = Modifier,
     switcher: Boolean = false,
@@ -92,7 +92,7 @@ fun ClearAirRootTopBar(
                 ClearAirIcon(glyph = ClearAirGlyph.DOWN, size = SWITCHER_CHEVRON, color = palette.ink2)
             }
         }
-        ClearAirIconButton(glyph = ClearAirGlyph.SEARCH, label = "Search", onClick = onSearch)
+        if (onSearch != null) ClearAirIconButton(glyph = ClearAirGlyph.SEARCH, label = "Search", onClick = onSearch)
         ClearAirIconButton(glyph = ClearAirGlyph.LOCK, label = "Lock", onClick = onLock)
     }
 }
