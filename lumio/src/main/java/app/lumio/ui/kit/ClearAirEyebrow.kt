@@ -1,9 +1,17 @@
 package app.lumio.ui.kit
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -13,10 +21,10 @@ import app.lensly.ui.theme.LocalClearAirPalette
 
 /**
  * An eyebrow: the small capitals that name a group of rows. Eyebrows are all caps by design, so [text] is set in capitals here, but for a mint address, which keeps its case. [top] and [bottom]
- * are its space above and below, which a panel's sections set to their own mock values.
+ * are its space above and below, which a panel's sections set to their own mock values. A [maxLines] of 1 keeps it on one line.
  */
 @Composable
-fun ClearAirEyebrow(text: String, modifier: Modifier = Modifier, top: Dp = 18.dp, bottom: Dp = ClearAirSpacing.xxs, textAlign: TextAlign? = null) {
+fun ClearAirEyebrow(text: String, modifier: Modifier = Modifier, top: Dp = 18.dp, bottom: Dp = ClearAirSpacing.xxs, textAlign: TextAlign? = null, maxLines: Int = Int.MAX_VALUE) {
     val shown = uppercaseKeepingMints(text)
     Text(
         text = shown,
@@ -24,5 +32,44 @@ fun ClearAirEyebrow(text: String, modifier: Modifier = Modifier, top: Dp = 18.dp
         style = ClearAirType.eyebrow,
         color = LocalClearAirPalette.current.ink2,
         textAlign = textAlign,
+        maxLines = maxLines,
     )
+}
+
+/**
+ * An eyebrow with a [total] at the end of its line, such as a group heading "ALGORAND APP · 2" with its value. The eyebrow never wraps: when the label and the total do
+ * not fit on one line, the total moves under the label, aligned to the start. A null [total] is left out. The label's numbers stay on their words.
+ */
+@Composable
+fun ClearAirEyebrowTotal(
+    text: String,
+    total: String?,
+    totalHidden: Boolean,
+    totalStyle: TextStyle,
+    modifier: Modifier = Modifier,
+    top: Dp = 18.dp,
+    totalTop: Dp = 0.dp,
+    verticalAlignment: Alignment.Vertical = Alignment.Top,
+) {
+    val measurer = rememberTextMeasurer()
+    val gapPx = with(LocalDensity.current) { ClearAirSpacing.sm.roundToPx() }
+    val shown = keepNumbersWithWords(text)
+    val labelPx = measurer.lineWidth(uppercaseKeepingMints(shown), ClearAirType.eyebrow)
+    val totalPx = total?.let { measurer.lineWidth(if (totalHidden) HIDDEN_AMOUNT else it, totalStyle) } ?: 0
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val rowPx = with(LocalDensity.current) { maxWidth.roundToPx() }
+        if (total == null || labelPx + gapPx + totalPx <= rowPx) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = verticalAlignment) {
+                ClearAirEyebrow(text = shown, modifier = Modifier.weight(1f), top = top, maxLines = 1)
+                if (total != null) {
+                    ClearAirAmount(text = total, hidden = totalHidden, style = totalStyle, modifier = Modifier.padding(top = totalTop))
+                }
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                ClearAirEyebrow(text = shown, top = top, maxLines = 1)
+                ClearAirAmount(text = total, hidden = totalHidden, style = totalStyle, modifier = Modifier.padding(top = totalTop))
+            }
+        }
+    }
 }

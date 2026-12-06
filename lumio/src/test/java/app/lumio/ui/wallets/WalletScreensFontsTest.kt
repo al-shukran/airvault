@@ -60,9 +60,9 @@ class WalletScreensFontsTest {
             }
         }
 
-        assertEquals(ClearAirType.eyebrow.fontFamily, compose.onNodeWithText("LENSLY WALLETS · 1").fontFamily())
+        assertEquals(ClearAirType.eyebrow.fontFamily, compose.onNodeWithText("LENSLY WALLETS", substring = true).fontFamily())
         assertEquals(ClearAirType.body.fontFamily, compose.onNodeWithText(CAPTION).fontFamily())
-        assertNotEquals(ClearAirType.address.fontFamily, compose.onNodeWithText("Air 1").fontFamily())
+        assertNotEquals(ClearAirType.address.fontFamily, compose.onNodeWithText("Air", substring = true).fontFamily())
     }
 
     @Test
@@ -81,7 +81,7 @@ class WalletScreensFontsTest {
             }
         }
 
-        assertEquals(ClearAirType.body.fontFamily, compose.onNodeWithText("Air 1").fontFamily())
+        assertEquals(ClearAirType.body.fontFamily, compose.onNodeWithText("Air", substring = true).fontFamily())
         // The address line clears its semantics to speak the address, so its laid-out face is read from the style it is drawn with.
         compose.onNodeWithTag(ADDRESS_LINE_TAG, useUnmergedTree = true).assertExists()
         assertEquals(ClearAirType.address.fontFamily, ADDRESS_LINE_STYLE.fontFamily)
