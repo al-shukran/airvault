@@ -62,8 +62,9 @@ android {
             // Debug-only dependencies fall back to their debug variant; this app has none yet.
             matchingFallbacks += "debug"
             signingConfig = signingConfigs.getByName("debug")
-            // Non-debuggable, like release: a debuggable APK cannot be profiled, so its timings would not be
-            // comparable to shipped code.
+            // Non-debuggable, like release: a debuggable build gives timings that do not match shipped code, and
+            // Macrobenchmark rejects it, so the benchmark build is non-debuggable and needs the profileable flag to stay
+            // inspectable.
             isDebuggable = false
             isMinifyEnabled = false
         }
