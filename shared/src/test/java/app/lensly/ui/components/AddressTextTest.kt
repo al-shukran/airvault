@@ -3,6 +3,7 @@ package app.lensly.ui.components
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -10,6 +11,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.sp
 import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
 import app.lensly.ui.theme.LumenTheme
 import kotlin.test.assertEquals
@@ -54,6 +57,17 @@ class AddressTextTest {
 
         assertEquals(ADDRESS, clipboardText())
         assertEquals(ADDRESS_COPIED, ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test
+    fun theFullAddressIsSetInMonoThirteenAndAHalfOverTwenty() {
+        setAddress()
+
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag(ADDRESS_TEXT_TAG).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+
+        assertEquals(13.5.sp, layouts.single().layoutInput.style.fontSize)
+        assertEquals(20.sp, layouts.single().layoutInput.style.lineHeight)
     }
 
     @Test

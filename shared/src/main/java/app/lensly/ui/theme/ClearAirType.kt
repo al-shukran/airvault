@@ -93,7 +93,7 @@ private object ClearAirScale {
     val caption = ClearAirStep(size = 12.5f, line = 17f)
 
     /** An address, set in groups of four. */
-    val address = ClearAirStep(size = 13f, line = 19f, tracking = -0.01f)
+    val address = ClearAirStep(size = 13.5f, line = 20f, tracking = -0.01f)
 
     /** A status in words, and the testnet band. */
     val label = ClearAirStep(size = 13f, line = 18f)
