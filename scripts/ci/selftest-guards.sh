@@ -325,6 +325,8 @@ mutate comment-run.yml 'sed:s/-\${{ startsWith(/-${{ true || startsWith(/'
 expect_fail "a true || prefix in the group" guard_with
 mutate comment-run.yml 'sed:s/-\${{ startsWith(/-${{ !startsWith(/'
 expect_fail "a negated /run- test in the group" guard_with
+mutate ci.yml 'del(.jobs["pr-ok"].steps[] | select(.name == "Gradle wrapper") | .with)'
+expect_fail "a wrapper-validation step with no allow-checksums" guard_with
 mutate nightly.yml 'del(.jobs.prune-build-cache.steps[].shell)'
 expect_fail "a build-cache prune that pipes without shell: bash" guard_with
 # A secret read before the refusal, in any form the old text match and an env/with scan would miss.
