@@ -762,6 +762,7 @@ mod tests {
         RAISE.with(|raise| raise.set(true));
         let answer = export(env);
         RAISE.with(|raise| raise.set(false));
+        assert!(!PENDING.with(|pending| pending.get()), "an exception is pending when the export returns");
         (answer, CALLS.with(|calls| calls.get()))
     }
 
@@ -809,6 +810,42 @@ mod tests {
         RAISE.with(|raise| raise.set(true));
         assert_eq!(unsafe { copy_bytes(env, array) }, None);
         assert!(!PENDING.with(|pending| pending.get()), "the refused copy leaves its exception pending");
+    }
+
+    /// Fills the long buffer, then leaves an exception pending when `RAISE` is set, as a failing JVM copy does.
+    unsafe extern "system" fn long_region_copy(
+        _env: *mut c_void,
+        _array: *mut c_void,
+        _start: i32,
+        _len: i32,
+        buffer: *mut i64,
+    ) {
+        *buffer = 7;
+        *buffer.add(1) = -1;
+        let raise = RAISE.with(|raise| raise.get());
+        PENDING.with(|pending| pending.set(raise));
+    }
+
+    #[test]
+    fn copy_longs_refuses_when_the_region_copy_leaves_an_exception_pending() {
+        let mut table = vec![std::ptr::null::<c_void>(); EXCEPTION_CHECK + 1];
+        table[GET_ARRAY_LENGTH] = length_of_two as *const c_void;
+        table[GET_LONG_ARRAY_REGION] = long_region_copy as *const c_void;
+        table[EXCEPTION_CHECK] = exception_check as *const c_void;
+        table[EXCEPTION_CLEAR] = exception_clear as *const c_void;
+        let table_ptr = table.as_ptr();
+        let env = std::ptr::addr_of!(table_ptr) as *mut c_void;
+        let array = std::ptr::NonNull::<c_void>::dangling().as_ptr();
+
+        RAISE.with(|raise| raise.set(false));
+        assert_eq!(unsafe { copy_longs(env, array) }, Some(vec![7, u64::MAX]));
+
+        RAISE.with(|raise| raise.set(true));
+        assert_eq!(unsafe { copy_longs(env, array) }, None);
+        assert!(
+            !PENDING.with(|pending| pending.get()),
+            "the refused copy leaves its exception pending"
+        );
     }
 
     #[test]
