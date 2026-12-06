@@ -302,13 +302,16 @@ class BiometricUnlockTest {
 
         assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session.close()
 
-        // The lock still holds after the biometric unlock: a password try is refused during the wait.
+        // The lock still holds after the biometric unlock: the full wait runs, and a password try is refused during it.
         assertEquals(1, vault.failureCountForTesting())
+        assertEquals(FailureDelay.DEFAULT_CAP_MS, runBlocking { vault.waitRemainingMs() })
+        clock.advance(10_000)
         assertEquals(UnlockResult.Rejected, runBlocking { vault.unlock(APP.toCharArray()) })
         // The wait ends, and a right App Password clears the lock and the count.
         clock.advance(FailureDelay.MAX_CAP_MS + 1)
         assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(APP.toCharArray()) }).session.close()
         assertEquals(0, vault.failureCountForTesting())
+        assertEquals(0L, runBlocking { vault.waitRemainingMs() })
     }
 
     /**
