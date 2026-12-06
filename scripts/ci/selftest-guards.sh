@@ -380,6 +380,12 @@ mutate ci.yml 'del(.jobs["pr-ok"].steps[] | select(.name == "DCO"))'
 expect_fail "a pr-ok gate with no DCO step" guard_with
 mutate ci.yml '(.jobs["pr-ok"].steps[] | select(.name == "DCO") | .run) = "true"'
 expect_fail "a DCO step whose run is true" guard_with
+# ci.yml: a push to master has a concurrency group of its own (its run id), so no master run queues behind another one.
+mutate ci.yml 'sed:s/|| github.run_id }}/|| github.ref }}/'
+expect_fail "a ci.yml push group that another push shares" guard_with
+# nightly.yml: screenshots runs beside build, so it does not need build.
+mutate nightly.yml '.jobs.screenshots.needs = "build"'
+expect_fail "a nightly screenshots job that needs build" guard_with
 # A secret read before the refusal, in any form the old text match and an env/with scan would miss.
 for read in 'echo ${{ secrets.LENSLY_KEYSTORE_PASS }}' "echo \${{ secrets['LENSLY_KEYSTORE_PASS'] }}" 'echo ${{ secrets.lensly_keystore_pass }}' \
     'echo # ${{ secrets.LENSLY_KEYSTORE_PASS }}' 'echo ${{ toJSON(secrets) }}'; do

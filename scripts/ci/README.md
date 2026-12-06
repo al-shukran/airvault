@@ -55,7 +55,7 @@ which is what a local run does. The first log line of the "Decide what the chang
 
 | Step | Runs | Where |
 |---|---|---|
-| `resolve` | `./gradlew resolveAll`, the only online step; retried when a repository is unreachable | `ci.yml` and nightly `build`, on a dependency-cache miss |
+| `resolve` | `./gradlew resolveAll`, the only online step; retried when a repository is unreachable | `ci.yml` and nightly `build` and `screenshots`, on a dependency-cache miss |
 | `guards`, `selftest`, `static` | `static` runs both. `guards`: `bash -n` on every script, `check-test-network.sh`, `check-mnemonics.sh`, `check-cleartext-sources.sh`, `check-brotli.sh`, `check-java-sources.sh`, `check-release-log-identifiers.sh`, `check-address-short.sh`, `check-vault-entry-callers.sh`, `check-unlock-stretch.sh`, `check-key-access-callers.sh`, `check-chains-dependencies.sh`, the `shasum` check of `app/src/main/cpp/brotli/UPSTREAM.sha256`, `check-workflow-guards.sh`, `selftest-guards.sh` | `ci.yml` |
 | `kani` | `cargo kani list` names the harnesses of `islands/`, and `kani-gate.sh check` fails unless they are exactly the names that `islands/kani-gate.txt` commits with their class; `cargo kani --exact --output-format=terse -j $KANI_GATE_JOBS` (4 harnesses at once, one per CPU of the runner; none peaks above 3.1 GB, #2579) runs every one except the names in `islands/kani-nightly.txt` and `islands/kani-heavy.txt`. `kani-nightly` runs only the names in `islands/kani-nightly.txt`, one at a time (`KANI_NIGHTLY_JOBS`; several at once starved the runner of memory, #2037); `kani-heavy` runs only the names in `islands/kani-heavy.txt`, one at a time, by hand (no workflow runs it); nightly `kani` runs `kani` and then `kani-nightly`. Installs Kani 0.68.0 with `cargo install --locked kani-verifier` when `cargo-kani` is missing, then runs `cargo kani setup --use-local-bundle` on the release bundle, whose SHA-256 is checked first (`KANI_BUNDLE_SHA256` in `run-step.sh`, #1943); `ci.yml` caches `~/.kani` and the cargo-kani binaries by version. Runs only when `islands-needed.sh` finds a changed file under `islands/` other than Lean (`islands/lean/`) or `.md`, or a change to `run-step.sh`, `islands-needed.sh` or `ci.yml`; the call runs under GNU `/usr/bin/time -v` when it exists, and prints `Maximum resident set size`, the peak of its largest single process, then `kani-gate.sh low` prints the least free memory of the whole runner during the call (`MemAvailable`, read every 2 s by `kani-gate.sh watch`; warning below 2 GB), and `kani-gate.sh budget` fails the step when the call took longer than `KANI_GATE_BUDGET_SECONDS` (540 s): move the slowest harnesses to `islands/kani-nightly.txt` then; `ci.yml` gives the step `timeout-minutes: 15` so a hung run fails there | `ci.yml`; `kani` and `kani-nightly` in nightly `kani` |
 | `lean` | `lean` on each file of `islands/lean/`, from `islands/`: the Lean 4 proofs that the FS-658 Kani proofs build on. Downloads the Lean 4.35.0 Linux release and checks its SHA-256 first (`LEAN_BUNDLE_SHA256` in `run-step.sh`). The files run side by side, one per CPU. A pull request checks only the files `scope.py` selects. `ci.yml` saves it under `~/.cache/lean-4.35.0` by version, nightly `kani` only restores it, and a hit skips the download | `ci.yml`; nightly `kani` |
@@ -80,8 +80,10 @@ New tests need no CI change: `unit` runs the whole test task of each module, `sc
 
 One job per pull request push (plus the `CLA` status job, which takes seconds). A newer push to the same pull request, or closing
 it, cancels the running gate. With 15 open pull requests that is at most 15 gate jobs, under the account's ceiling of 20
-concurrent jobs. A master push adds the `ci` run, then nightly `build` followed by `screenshots`, CodeQL one language at a time,
+concurrent jobs. A master push adds the `ci` run, then nightly `build` and `screenshots` side by side, CodeQL one language at a time,
 and the dependency-graph submission: about four jobs at once.
+
+Master pushes do not queue behind each other: each push has its own concurrency group, so a push starts when it arrives, and a newer push does not cancel it. Two master gates can therefore run beside the pull requests' gates, so keep the open pull requests at 15 or fewer, under the account's 20-job ceiling.
 
 Runs that never start a job:
 
@@ -109,7 +111,7 @@ Runs that never start a job:
   slower but correct.
 - Nightly saves no build cache: its setup-gradle steps run with `cache-disabled` or `cache-read-only`. Its `build` job restores the
   dependency cache under the key master saved (#770) and saves it only on a miss. `record-goldens` runs setup-gradle with
-  `cache-disabled` and restores only the dependency cache.
+  `cache-disabled` and restores only the dependency cache. On a push, nightly `build` and `screenshots` also restore the newest `bc-master-` entry read-only; `build` does not on the schedule, where its unit tests must really run. `screenshots` runs `--rerun` on its two test tasks: the Roborazzi plugin declares the screenshot directories as outputs of those tasks, so a cache hit would restore PNGs instead of recording them.
 - The configuration cache is never saved or restored. It records the JDK home path of the runner that stored it, and runner images
   install the same Temurin build under different directories (`21.0.13-9` and `21.0.13-9.0.LTS`), so a restored entry failed
   `:shared:compileDebugKotlin` with "JDK home directory does not exist". Each run configures from scratch.
@@ -137,7 +139,7 @@ to one of its files updates the line with `shasum -a 256 <file>`.
 ## Guard self-test — `selftest-guards.sh`
 
 Runs in the `static` step. It feeds `check-cleartext-sources.sh` and `check-workflow-guards.sh` broken copies (single quotes, upper case,
-a shared resource, a bare `author_association`, a commented-out or late release refusal, an extra step in a sign job, a quoted `gr""adlew`, a command added to `sign-release.sh`, an `if` on `pr-ok`, a `closed` pull request type) and expects each to fail, it checks that `require_unit_tests` in `run-step.sh` fails for a module whose only `*Test.kt` is under `src/test/resources`, and it runs
+a shared resource, a bare `author_association`, a commented-out or late release refusal, an extra step in a sign job, a quoted `gr""adlew`, a command added to `sign-release.sh`, an `if` on `pr-ok`, a `closed` pull request type, a push group that another push shares, a screenshots job that needs build) and expects each to fail, it checks that `require_unit_tests` in `run-step.sh` fails for a module whose only `*Test.kt` is under `src/test/resources`, and it runs
 `close-refresh-pr.sh` against a stub `gh` whose first close fails and expects one comment. Add a case here with every change to a guard.
 
 ## Release classpath guard — `check-release-classpath.sh`
@@ -290,8 +292,8 @@ the tests read them through `@MethodSource`. A crash a nightly run finds lands i
 
 ## Nightly and comment runs — one report each
 
-`nightly.yml` runs `build` first (lint, the Lumio APK and the androidTest compile; on the schedule also the unit tests), then
-`screenshots` (records the goldens, and proposes changes in the `goldens-refresh` pull request). On the schedule `fuzz` (real
+`nightly.yml` runs `build` (lint, the Lumio APK and the androidTest compile; on the schedule also the unit tests) and
+`screenshots` (records the goldens, and proposes changes in the `goldens-refresh` pull request) side by side with it. On the schedule `fuzz` (real
 fuzzing) and `emulator` (the instrumented tests, which include the end-to-end sign flows, then the microbenchmarks, on one
 emulator) also need `build`, and `full` (R8 and OWASP) runs on its own so a broken build never hides a CVE. A single `report` job
 (`needs` them all, `if: failure()`) opens or comments on one issue per failing check, titled `Nightly check failing: <check>` and
