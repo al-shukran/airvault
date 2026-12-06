@@ -185,5 +185,5 @@ fun SolanaIcon(size: Dp, modifier: Modifier = Modifier) {
 /** The Algorand logo beside an Algorand account. It is decorative: the text beside it names the account. */
 @Composable
 fun AlgorandIcon(size: Dp, modifier: Modifier = Modifier) {
-    BackdropLogo(painter = painterResource(R.drawable.ic_algorand), size = size, tone = logoTone(R.drawable.ic_algorand), modifier = modifier)
+    BackdropLogo(painter = painterResource(R.drawable.chain_algorand), size = size, tone = logoTone(R.drawable.chain_algorand), modifier = modifier)
 }

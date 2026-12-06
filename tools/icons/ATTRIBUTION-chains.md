@@ -1,6 +1,6 @@
 # Chain icons (SVG)
 
-62 full-colour SVG logos for Bitcoin, Ethereum and popular EVM chains.
+63 full-colour SVG logos for Bitcoin, Ethereum and popular EVM chains.
 
 - **Source:** [0xa3k5/web3icons](https://github.com/0xa3k5/web3icons), `raw-svgs/networks/branded` (MIT licence; logos and trademarks remain property of their owners).
 - **Naming:** kebab-case slug of the chain name, matching the source file name. One file per chain: `<slug>.svg`.
@@ -8,7 +8,7 @@
 
 ## Included
 
-abstract, apechain, arbitrum-nova, arbitrum-one, aurora, avalanche, base, berachain, binance-smart-chain, bitcoin, blast, bob, celo, cronos, cronos-zkevm, ethereum, ethereum-classic, fantom, fraxtal, fuse, gnosis, harmony, hyper-evm, immutable, ink, kaia, katana, kava, kroma, lens, linea, lisk, manta-pacific, mantle, mega-eth, metis-andromeda, mint, mode, monad, moonbeam, moonriver, okex, optimism, peaq, plasma, polygon, polygon-zkevm, pulsechain, ronin, rootstock, scroll, sei-network, soneium, sonic, taiko, telos, unichain, world, x-layer, zircuit, zksync, zora
+abstract, algorand, apechain, arbitrum-nova, arbitrum-one, aurora, avalanche, base, berachain, binance-smart-chain, bitcoin, blast, bob, celo, cronos, cronos-zkevm, ethereum, ethereum-classic, fantom, fraxtal, fuse, gnosis, harmony, hyper-evm, immutable, ink, kaia, katana, kava, kroma, lens, linea, lisk, manta-pacific, mantle, mega-eth, metis-andromeda, mint, mode, monad, moonbeam, moonriver, okex, optimism, peaq, plasma, polygon, polygon-zkevm, pulsechain, ronin, rootstock, scroll, sei-network, soneium, sonic, taiko, telos, unichain, world, x-layer, zircuit, zksync, zora
 
 ## Not included
 
