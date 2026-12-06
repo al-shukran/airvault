@@ -64,7 +64,7 @@ app	wallet_name	Wallet name	wallet_name_*
 app	wallet_profile	Wallet profile	profile_edit_wallet
 app	wallet_start	Wallet start	wallet_start_screen
 app	wallets	Wallets	wallets_*
-lumio	home	Home	home_empty home_testnet home_total_shown home_total_hidden home_sort_sheet
+lumio	home	Home	home_empty home_testnet home_total_shown home_total_hidden home_sort_sheet home_top_bar_long_name_*
 lumio	ethereum_portfolio	Ethereum portfolio	ethereum_portfolio ethereum_portfolio_empty ethereum_portfolio_loading ethereum_portfolio_error
 lumio	bitcoin_portfolio	Bitcoin portfolio	bitcoin_portfolio bitcoin_portfolio_testnet bitcoin_portfolio_empty bitcoin_portfolio_loading bitcoin_portfolio_error
 lumio	bitcoin_account	Bitcoin account	bitcoin_account
