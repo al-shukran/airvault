@@ -10,7 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
@@ -178,12 +177,13 @@ private fun AddressBookFormRoute(navController: NavHostController, gate: VaultGa
         return
     }
     val scope = rememberCoroutineScope()
-    val id by rememberSaveable(entryId) { mutableStateOf(entry?.id ?: UUID.randomUUID().toString()) }
-    var address by rememberSaveable(entryId) { mutableStateOf(entry?.address ?: prefilled) }
-    var name by rememberSaveable(entryId) { mutableStateOf(entry?.name.orEmpty()) }
-    var group by rememberSaveable(entryId) { mutableStateOf(entry?.group.orEmpty()) }
-    var label by rememberSaveable(entryId) { mutableStateOf(entry?.label.orEmpty()) }
-    var notes by rememberSaveable(entryId) { mutableStateOf(entry?.notes.orEmpty()) }
+    // Plain remember, not rememberSaveable: the entry must not be written to saved instance state (#1959).
+    val id by remember(entryId) { mutableStateOf(entry?.id ?: UUID.randomUUID().toString()) }
+    var address by remember(entryId) { mutableStateOf(entry?.address ?: prefilled) }
+    var name by remember(entryId) { mutableStateOf(entry?.name.orEmpty()) }
+    var group by remember(entryId) { mutableStateOf(entry?.group.orEmpty()) }
+    var label by remember(entryId) { mutableStateOf(entry?.label.orEmpty()) }
+    var notes by remember(entryId) { mutableStateOf(entry?.notes.orEmpty()) }
     var focused by remember { mutableStateOf<AddressBookField?>(null) }
     var error by remember { mutableStateOf(if (loaded.isFailure) "The Address Book could not be read." else null) }
     var confirmDelete by remember { mutableStateOf(false) }
