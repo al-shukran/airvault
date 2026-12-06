@@ -83,6 +83,7 @@ jobs:
       actions: write
     steps:
       - name: Delete every build-cache entry but the newest
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
