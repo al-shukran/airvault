@@ -55,10 +55,12 @@ class PhotoStoreTest {
         val store = keyedStore(folder.root, key)
         val bytes = Random(3).nextBytes(500)
         val recording = folder.newFile("recording.mp4").apply { writeBytes(bytes) }
+        val kept = Files.createLink(File(folder.root, "kept.mp4").toPath(), recording.toPath())
 
         assertTrue(store.saveVideo(recording, nowMs = 2_000L))
 
         assertFalse(recording.exists())
+        assertFalse(Files.readAllBytes(kept).contentEquals(bytes), "the recording was deleted without being overwritten")
         val video = store.list().single()
         assertTrue(video.isVideo)
         assertFalse(video.file.readBytes().holds(bytes))
