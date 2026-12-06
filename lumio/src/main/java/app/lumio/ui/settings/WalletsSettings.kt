@@ -87,16 +87,18 @@ fun WalletsSettings(wallets: List<PairedWallet>, activeId: String?, onOpen: (Pai
                 descriptionLift = (-2).dp,
             )
         }
+        // The frame sets the plus at 26 dp, so the action starts 5 dp past the gutter.
         ClearAirTextAction(
             text = if (wallets.isEmpty()) "Pair a Wallet" else "Pair Another Wallet",
             onClick = onPair,
             icon = ClearAirGlyph.PLUS,
             iconDrop = 2.dp,
-            modifier = Modifier.padding(start = ClearAirSpacing.gutter, top = ClearAirSpacing.xs).offset(y = (-12).dp).testTag(PAIR_WALLET_TAG),
+            modifier = Modifier.padding(start = ClearAirSpacing.gutter + 5.dp, top = ClearAirSpacing.xs).offset(y = (-12).dp).testTag(PAIR_WALLET_TAG),
         )
         Text(
             text = if (wallets.isEmpty()) "No wallets paired yet. Pair one from Lensly." else "Wallet and account names come from Lensly. Rename them there, then re-pair.",
-            modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.sm),
+            // The frame sets the first line of the caption 11 dp higher than the padding alone puts it.
+            modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.sm).offset(y = (-11).dp),
             style = CAPTION_STYLE,
             color = palette.ink2,
         )
