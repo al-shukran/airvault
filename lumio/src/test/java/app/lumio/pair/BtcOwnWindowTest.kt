@@ -7,6 +7,7 @@ import app.lensly.core.btc.ScriptType
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lensly.core.vault.WalletRecordNames
 import app.lumio.btc.BtcAccountRef
 import app.lumio.btc.BtcSnapshot
 import app.lumio.btc.BtcStore
@@ -108,6 +109,33 @@ class BtcOwnWindowTest {
         assertEquals("Cold storage", nameOf(bitcoin.changeAddress(BtcAccount.GAP_LIMIT - 1)))
         assertNull(nameOf(bitcoin.receiveAddress(BtcAccount.GAP_LIMIT)))
         assertNull(nameOf(bitcoin.changeAddress(BtcAccount.GAP_LIMIT)))
+    }
+
+    @Test
+    fun aPairingThatBecomesUnreadableKeepsItsWindowThroughARefresh() {
+        val walletId = pair()
+        scanFound(walletId, BtcUsed(receive = 20))
+        val intact = checkNotNull(session.getRecord(walletId, WalletRecordNames.BITCOIN))
+        session.putRecords(walletId, mapOf(WalletRecordNames.BITCOIN to "not a record".encodeToByteArray()), emptyList())
+        assertNull("the pairing no longer reads", nameOf(bitcoin.receiveAddress(25)))
+
+        // The refresh at launch keeps the stores of the accounts that the paired wallets read, which is none here.
+        val refresh = Cache(FakeKvDao(), CacheKeys(ByteArray(32) { 1 }, ByteArray(32) { 2 }), FakeClock(1_000L))
+        runBlocking { BtcStore(refresh, used).retain(PairedWallets.list(session).flatMap { w -> w.bitcoin.map { BtcAccountRef(w.id, it).key } }.toSet()) }
+
+        assertEquals(BtcUsed(receive = 20), BtcUsedIndexes.read(session)[BtcAccountRef(walletId, bitcoin).key])
+        session.putRecords(walletId, mapOf(WalletRecordNames.BITCOIN to intact), emptyList())
+        assertEquals("the window is back once the pairing reads", "Cold storage", nameOf(bitcoin.receiveAddress(25)))
+    }
+
+    @Test
+    fun deletingThePairingDropsItsWindow() {
+        val walletId = pair()
+        scanFound(walletId, BtcUsed(receive = 20))
+
+        PairedWallets.delete(session, walletId)
+
+        assertEquals(emptyMap<String, BtcUsed>(), BtcUsedIndexes.read(session))
     }
 
     @Test
