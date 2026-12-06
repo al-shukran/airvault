@@ -1,5 +1,6 @@
 package app.lensly.tools.registrypack
 
+import app.airvault.abi.AbiTypes
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.PrintStream
@@ -467,6 +468,29 @@ class PackTest {
         assertNull(AbiSyntax.type("(".repeat(9) + "uint256" + ")".repeat(9)))
         assertEquals("uint256[${AbiSyntax.MAX_ARRAY_LENGTH}]", AbiSyntax.type("uint256[${AbiSyntax.MAX_ARRAY_LENGTH}]")?.canonical)
         assertNull(AbiSyntax.type("uint256[${AbiSyntax.MAX_ARRAY_LENGTH + 1}]"))
+    }
+
+    @Test
+    fun aFixedArrayOfADynamicTypeOrOfATupleOrOfMoreItemsThanTheApplicationAllowsIsRefused() {
+        val refused = listOf(
+            "string[2]", "bytes[2]", "uint256[][2]", "(uint256,uint256)[2]", "(uint256,bool)[1]", "uint256[33]", "uint256[512]",
+        )
+        for (type in refused) {
+            assertFailsWith<IllegalArgumentException>(type) {
+                Pack.build(entriesJson(withEntry(listOf(ParamDto("v", type)))), seed)
+            }
+        }
+    }
+
+    @Test
+    fun theTypeParserAgreesWithTheApplicationOnEveryShapeTheIssueNames() {
+        val shapes = listOf(
+            "string[2]", "bytes[2]", "uint256[][2]", "(uint256,uint256)[2]", "(uint256,bool)[1]", "uint256[32]", "uint256[33]",
+            "uint256[512]", "string[]", "(uint256,bool)[]", "uint256[2][3]", "(" + List(33) { "uint256" }.joinToString(",") + ")",
+        )
+        for (type in shapes) {
+            assertEquals(AbiTypes.parse(type)?.canonical, AbiSyntax.type(type)?.canonical, type)
+        }
     }
 
     @Test

@@ -1,7 +1,7 @@
 package app.lensly.tools.registrypack
 
 /**
- * An ABI type as a whitelist entry spells it. Only the canonical spelling is accepted, and the application (`AbiTypes` in `:shared`)
+ * An ABI type as a whitelist entry spells it. Only the canonical spelling is accepted, and the application (`AbiTypes` in `:abi`)
  * accepts the same spellings: `uint256` and never `uint`, `address[]`, `bytes32[2]`, and `(address,uint24)` with no spaces. A
  * signature hashes to its selector only in that spelling, so a second spelling would name another function.
  */
@@ -9,36 +9,45 @@ internal sealed class AbiType(val canonical: String) {
     /** The nesting of arrays and tuples: 0 for a word or bytes, 1 for `uint256[]`, 2 for `(uint256[],bool)[]`. */
     abstract val depth: Int
 
+    /** True when the value is encoded behind an offset: bytes, string, a dynamic array, or a tuple or array that holds one. */
+    abstract val dynamic: Boolean
+
     /** One 32-byte word: address, bool, uintN, intN or bytesN. */
     class Atomic(canonical: String) : AbiType(canonical) {
         override val depth = 0
+        override val dynamic = false
     }
 
     /** `bytes` or `string`: a length word, then the data. */
     class DynamicBytes(canonical: String) : AbiType(canonical) {
         override val depth = 0
+        override val dynamic = true
     }
 
     /** `T[k]`, or `T[]` when [length] is null. */
     class ArrayOf(val element: AbiType, val length: Int?) :
         AbiType(element.canonical + "[" + (length?.toString() ?: "") + "]") {
         override val depth = element.depth + 1
+        override val dynamic = length == null || element.dynamic
     }
 
     /** `(T1,...,Tn)`: a struct of its fields, in order. */
     class TupleOf(val components: List<AbiType>) :
         AbiType(components.joinToString(",", "(", ")") { it.canonical }) {
         override val depth = 1 + (components.maxOfOrNull { it.depth } ?: 0)
+        override val dynamic = components.any { it.dynamic }
     }
 }
 
 /**
- * Strict parsing of canonical ABI types and signatures. The limits are the application's (`ParserLimits` in `:shared`): a type nests at
- * most [MAX_DEPTH] levels, and a fixed array holds at most [MAX_ARRAY_LENGTH] items. Anything else parses to null.
+ * Strict parsing of canonical ABI types and signatures. The limits are the application's (`ParserLimits` in `:core:signer-api`): a
+ * type nests at most [MAX_DEPTH] levels, and a fixed array holds at most [MAX_ARRAY_LENGTH] items. A fixed array of a dynamic type or
+ * of a tuple, such as `string[2]` or `(uint256,uint256)[2]`, does not parse, nor does a static tuple of more than [MAX_ARRAY_LENGTH]
+ * fields. Anything else parses to null.
  */
 internal object AbiSyntax {
     const val MAX_DEPTH = 8
-    const val MAX_ARRAY_LENGTH = 512
+    const val MAX_ARRAY_LENGTH = 32
     private const val WORD_BYTES = 32
 
     /** The type [text] spells in canonical form, or null when it is not one. */
@@ -95,6 +104,7 @@ internal object AbiSyntax {
                 val digits = text.substring(start, pos)
                 val length = if (digits.isEmpty()) null else canonicalNumber(digits, 1, MAX_ARRAY_LENGTH) ?: return null
                 if (!consume(']')) return null
+                if (length != null && (type.dynamic || type is AbiType.TupleOf)) return null
                 type = AbiType.ArrayOf(type, length)
                 if (type.depth > MAX_DEPTH) return null
             }
@@ -108,7 +118,7 @@ internal object AbiSyntax {
                 components += type(depth + 1) ?: return null
             } while (consume(','))
             if (!consume(')')) return null
-            return AbiType.TupleOf(components)
+            return AbiType.TupleOf(components).takeIf { it.dynamic || components.size <= MAX_ARRAY_LENGTH }
         }
 
         /** A word or bytes type. A width is written in decimal with no leading zero, and the name alone is `bytes` or `string`. */
