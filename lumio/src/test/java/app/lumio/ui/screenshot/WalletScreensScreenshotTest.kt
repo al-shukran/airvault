@@ -450,7 +450,7 @@ class WalletScreensScreenshotTest {
     fun walletAccountsFoldOpen() = compose.lumioSnapshot(
         name = "wallet_accounts_fold_open",
         beforeCapture = {
-            onNodeWithText(moreAccountsTitle(FOLDED_COUNT)).performTouchInput { click() }
+            onNodeWithText("More Accounts", substring = true).performTouchInput { click() }
             // Idle the looper before the paused clock moves: advancing the clock first left the fold row's ripple pressed at the capture (#720).
             waitForIdle()
             mainClock.advanceTimeBy(SETTLE_MS)

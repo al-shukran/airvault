@@ -2,6 +2,7 @@ package app.lumio.ui.wallets
 
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -44,6 +45,18 @@ import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.ClearAirWalletEmblem
 import app.lumio.ui.kit.WalletEmblemTone
 import app.lumio.ui.kit.LocalFiat
+import app.lumio.ui.kit.keepNumbersWithWords
+import app.lumio.ui.kit.LocalValueStacked
+import app.lumio.ui.kit.ClearAirEyebrowTotal
+import app.lumio.ui.kit.HIDDEN_AMOUNT
+import app.lumio.ui.kit.ValueLayout
+import app.lumio.ui.kit.ValueRow
+import app.lumio.ui.kit.valueWidthPx
+import app.lumio.ui.kit.valuesStack
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import app.lumio.ui.network.label
 import app.lumio.wallets.BalanceSlot
 import app.lumio.wallets.WalletAccount
@@ -218,15 +231,19 @@ private fun ChainIsland(
 ) {
     val fold = foldAccounts(group, usdOf, tokenUsdOf = { tokenUsd[it] })
     var expanded by rememberSaveable(family) { mutableStateOf(false) }
+    val measurer = rememberTextMeasurer()
+    val amountOf: (Double) -> String = LocalFiat.current::amount
+    val foldUsd = groupUsd(fold.folded, usdOf)
     val rows = if (expanded) group else fold.shown
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = ClearAirSpacing.sm)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter),
+        ClearAirEyebrowTotal(
+            text = "${familyLabel(family)} App · ${group.size}",
+            total = groupUsd(group, usdOf)?.let { LocalFiat.current.amount(it) },
+            totalHidden = !showTotal,
+            totalStyle = ClearAirType.rowValue,
+            modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter),
             verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ClearAirEyebrow(text = "${familyLabel(family)} App · ${group.size}", modifier = Modifier.weight(1f))
-            groupUsd(group, usdOf)?.let { usd -> ClearAirAmount(text = LocalFiat.current.amount(usd), hidden = !showTotal, style = ClearAirType.rowValue) }
-        }
+        )
         // A chain that did not answer says so once, under the eyebrow, with a Retry. It says so only while a value is missing, last known or incomplete
         // because of it. The rest of the island stays live. The Retry waits while a refresh runs, since that refresh reads the chain already.
         if (failureShown(group, family, reads)) {
@@ -237,29 +254,45 @@ private fun ChainIsland(
                 modifier = Modifier.padding(bottom = ClearAirSpacing.xs),
             )
         }
-        rows.forEachIndexed { index, account ->
-            AccountItem(
-                account = account,
-                tokens = tokenCounts[account] ?: 0,
-                topToken = topTokens[account],
-                usd = usdOf(account),
-                showTotal = showTotal,
-                showBalances = showBalances,
-                slot = balanceSlotOf(account, reads),
-                clock = clock,
-                divider = index > 0,
-                onClick = { onAccount(account) },
-            )
-        }
-        if (fold.folded.isNotEmpty()) {
-            FoldRow(
-                count = fold.folded.size,
-                summary = foldSummary(fold),
-                usd = groupUsd(fold.folded, usdOf),
-                showTotal = showTotal,
-                divider = rows.isNotEmpty(),
-                onClick = { expanded = !expanded },
-            )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val widthPx = with(LocalDensity.current) { maxWidth.roundToPx() }
+            val valuePxs = rows.map { account ->
+                measurer.valueWidthPx(accountValueLines(account, topTokens[account], usdOf(account), showTotal, showBalances, balanceSlotOf(account, reads), amountOf))
+            }
+            val foldPx = foldUsd?.let { measurer.valueWidthPx(listOf((if (showTotal) amountOf(it) else HIDDEN_AMOUNT) to ClearAirType.rowValue)) }
+            val valueRows = rows.mapIndexed { index, account ->
+                ValueRow(title = accountTitle(account), index = accountIndex(account), description = accountSummary(account, tokenCounts[account] ?: 0), descriptionRun = accountAddressRun(account), valuePx = valuePxs[index], chevron = false)
+            }
+            val foldRows = if (fold.folded.isEmpty()) emptyList() else listOf(ValueRow(title = moreAccountsTitle(fold.folded.size), description = foldSummary(fold), valuePx = foldPx, chevron = false))
+            val stacked = valuesStack(valueRows + foldRows, widthPx)
+            Column {
+                rows.forEachIndexed { index, account ->
+                    AccountItem(
+                        account = account,
+                        tokens = tokenCounts[account] ?: 0,
+                        topToken = topTokens[account],
+                        usd = usdOf(account),
+                        showTotal = showTotal,
+                        showBalances = showBalances,
+                        slot = balanceSlotOf(account, reads),
+                        clock = clock,
+                        divider = index > 0,
+                        valueLayout = ValueLayout(widthPx, valuePxs[index], stacked),
+                        onClick = { onAccount(account) },
+                    )
+                }
+                if (fold.folded.isNotEmpty()) {
+                    FoldRow(
+                        count = fold.folded.size,
+                        summary = foldSummary(fold),
+                        usd = foldUsd,
+                        showTotal = showTotal,
+                        divider = rows.isNotEmpty(),
+                        valueLayout = ValueLayout(widthPx, foldPx, stacked),
+                        onClick = { expanded = !expanded },
+                    )
+                }
+            }
         }
     }
 }
@@ -273,7 +306,7 @@ private fun AccountLine(account: WalletAccount, tokens: Int) {
     val summary = accountSummary(account, tokens)
     val text = buildAnnotatedString {
         withStyle(SpanStyle(fontFamily = ClearAirType.address.fontFamily)) { append(AddressGroups.compact(canonicalAddress(account.address))) }
-        if (summary != null) append(" · $summary")
+        if (summary != null) append(" · ${keepNumbersWithWords(summary)}")
     }
     Text(
         text = text,
@@ -281,6 +314,11 @@ private fun AccountLine(account: WalletAccount, tokens: Int) {
         color = LocalClearAirPalette.current.ink2,
         modifier = Modifier.semantics { contentDescription = accountSpoken(account, tokens) },
     )
+}
+
+/** The compact address of an account, in the address face, as its line draws it: the widest run that its description cannot break. */
+private fun accountAddressRun(account: WalletAccount): AnnotatedString = buildAnnotatedString {
+    withStyle(SpanStyle(fontFamily = ClearAirType.address.fontFamily)) { append(AddressGroups.compact(canonicalAddress(account.address))) }
 }
 
 /** The same line for a screen reader: the whole address spoken group by group, then the summary. */
@@ -302,12 +340,15 @@ private fun AccountItem(
     slot: BalanceSlot,
     clock: Clock,
     divider: Boolean,
+    valueLayout: ValueLayout,
     onClick: () -> Unit,
 ) {
     ClearAirRow(
         title = accountTitle(account),
         index = accountIndex(account),
         descriptionLine = { AccountLine(account = account, tokens = tokens) },
+        descriptionRun = accountAddressRun(account),
+        valueLayout = valueLayout,
         leading = { ClearAirMonogram(text = monogramOf(account)) },
         trailing = { AccountValue(account = account, topToken = topToken, usd = usd, showTotal = showTotal, showBalances = showBalances, slot = slot, clock = clock) },
         onClick = onClick,
@@ -324,7 +365,7 @@ private fun AccountItem(
 @Composable
 private fun AccountValue(account: WalletAccount, topToken: String?, usd: Double?, showTotal: Boolean, showBalances: Boolean, slot: BalanceSlot, clock: Clock) {
     val balance = account.balance
-    Column(horizontalAlignment = Alignment.End) {
+    Column(horizontalAlignment = if (LocalValueStacked.current) Alignment.Start else Alignment.End) {
         if (balance == null) {
             when (slot) {
                 BalanceSlot.Checking -> ShimmerText(text = "Checking…", style = ClearAirType.label)
@@ -347,12 +388,26 @@ private fun AccountValue(account: WalletAccount, topToken: String?, usd: Double?
     }
 }
 
+/** The lines an account's value draws, each with its style, as [AccountValue] sets them: the dollars (or the coins, without a price) over the coins, masked when hidden. */
+private fun accountValueLines(account: WalletAccount, topToken: String?, usd: Double?, showTotal: Boolean, showBalances: Boolean, slot: BalanceSlot, amountOf: (Double) -> String): List<Pair<String, TextStyle>> {
+    val balance = account.balance ?: return when (slot) {
+        BalanceSlot.Checking -> listOf("Checking…" to ClearAirType.label)
+        BalanceSlot.NotChecked -> listOf("Not checked" to ClearAirType.label)
+        else -> emptyList()
+    }
+    val coins = if (showBalances) coinsLine(balance, topToken) else HIDDEN_AMOUNT
+    if (usd == null) return listOf(coins to ClearAirType.rowValue)
+    val dollars = if (showTotal) amountOf(usd) else HIDDEN_AMOUNT
+    return listOf(dollars to ClearAirType.rowValue, coins to ROW_COINS)
+}
+
 /** The row that holds an island's folded accounts: "+7" as its monogram, "7 More Accounts", what they hold, and their total. Opening it shows them. */
 @Composable
-private fun FoldRow(count: Int, summary: String, usd: Double?, showTotal: Boolean, divider: Boolean, onClick: () -> Unit) {
+private fun FoldRow(count: Int, summary: String, usd: Double?, showTotal: Boolean, divider: Boolean, valueLayout: ValueLayout?, onClick: () -> Unit) {
     ClearAirRow(
         title = moreAccountsTitle(count),
         description = summary,
+        valueLayout = valueLayout,
         leading = { ClearAirMonogram(text = "+$count") },
         trailing = if (usd == null) null else ({ ClearAirAmount(text = LocalFiat.current.amount(usd), hidden = !showTotal, style = ClearAirType.rowValue) }),
         onClick = onClick,
