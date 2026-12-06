@@ -34,8 +34,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -303,9 +303,10 @@ internal fun MessageBlock(label: String, text: String, modifier: Modifier = Modi
 internal fun ReviewHeading(label: String, modifier: Modifier = Modifier, spokenLabel: String? = null) {
     Text(
         text = label,
-        modifier = modifier.fillMaxWidth().clipToRow().padding(vertical = LenslySpacing.xxs).semantics {
-            if (spokenLabel != null) contentDescription = spokenLabel
-        },
+        modifier = modifier.fillMaxWidth().clipToRow().padding(vertical = LenslySpacing.xxs).then(
+            // The spoken label replaces the visible text in the tree, so the heading is read once.
+            if (spokenLabel == null) Modifier else Modifier.clearAndSetSemantics { contentDescription = spokenLabel },
+        ),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
