@@ -33,6 +33,7 @@ import app.lumio.ui.send.SendOutcomePage
 import app.lumio.ui.send.SendRecipientPage
 import app.lumio.ui.send.SendReviewPage
 import app.lumio.ui.send.SendShowPage
+import app.lumio.ui.kit.ClearAirTestnetHatch
 import app.lumio.ui.send.SummaryRow
 import java.math.BigInteger
 import org.junit.Rule
@@ -66,6 +67,18 @@ class SendScreenshotTest {
     private val signPart = "ur:eth-sign-request/golden"
     private val accounts = listOf(SendChoice(title = "NothingLess", detail = "Your account", address = "0x" + "b2".repeat(20)))
     private val book = listOf(SendChoice(title = "Lena Park", detail = "Friends", address = "0x4b1e" + "c3".repeat(16)))
+
+    /** The approved frames of the result screens: 360 x 740 dp, the page drawn bare, with no tab bar or navigation. */
+    private val SEND_FRAME = DpSize(360.dp, 740.dp)
+
+    /** The testnet band over a page, as the navigation draws it on the testnet side. The goldens draw the page bare, so the result pages wear it here. */
+    @Composable
+    private fun OnTestnet(page: @Composable () -> Unit) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            ClearAirTestnetHatch(text = "TESTNET · TEST FUNDS HAVE NO VALUE")
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) { page() }
+        }
+    }
 
     /** 0.25 MON to a known recipient, from an account holding 12.5 MON, at a suggested fee cap of 161.9 gwei and a tip of 2 gwei. */
     private fun send(): PreparedSend = PreparedSend(
@@ -390,10 +403,10 @@ class SendScreenshotTest {
     }
 
     @Test
-    fun ethereumSendOnItsWay() = compose.lumioSnapshot("ethereum_send_on_its_way") {
-        SendOnItsWayPage(
+    fun ethereumSendOnItsWay() = compose.lumioSnapshot("ethereum_send_on_its_way", frame = SEND_FRAME) {
+        OnTestnet { SendOnItsWayPage(
             headline = "Your MON Is on Its Way",
-            summary = "0.25 MON to FelixStone (0x1020 7a3e 98bc 41d5 e62f 0b87 c3a1 5d94 6e2b 122D)",
+            summary = "0.25 MON to FelixStone · 0x1020…122D",
             network = monad.name,
             timing = "Usually about 1 second on Monad Testnet",
             recipient = "FelixStone (0x1020 7a3e 98bc 41d5 e62f 0b87 c3a1 5d94 6e2b 122D)",
@@ -406,20 +419,22 @@ class SendScreenshotTest {
             backLabel = "",
             onBack = {},
             onLock = {},
-        )
+        ) }
     }
 
     /** The network refused the transaction and the same bytes can be sent again: Try Again is the one action. */
     @Test
-    fun ethereumSendFailed() = compose.lumioSnapshot("ethereum_send_failed") {
-        SendOutcomePage(
+    fun ethereumSendFailed() = compose.lumioSnapshot("ethereum_send_failed", frame = SEND_FRAME) {
+        OnTestnet { SendOutcomePage(
             heading = "Nothing Left Your Account",
-            body = "The transaction could not be sent. Check the balance, then try again.",
+            body = "Your 0.25 MON is still in PulsarNova. The network did not take this send.",
             notes = listOf(
                 "What Happened" to "The transaction could not be sent. Check the balance, then try again.",
-                "What You Can Do" to "Try again sends the same signed transaction. Nothing was sent.",
+                "What You Can Do" to "Try Again sends the same signed transaction. Lensly does not need to sign it again.",
             ),
             detail = "replacement transaction underpriced",
+            bodyMinHeight = 62.dp,
+            noteMinHeights = listOf(104.dp, 96.dp),
             primary = "Try Again",
             onPrimary = {},
             secondary = "Back to PulsarNova",
@@ -427,20 +442,20 @@ class SendScreenshotTest {
             backLabel = "",
             onBack = {},
             onLock = {},
-        )
+        ) }
     }
 
     @Test
-    fun ethereumSendLenslyDidntSign() = compose.lumioSnapshot("ethereum_send_lensly_didnt_sign") {
-        SendDeclinedPage(amount = "0.25 MON", fromName = "PulsarNova", backLabel = "", onBack = {}, onLock = {})
+    fun ethereumSendLenslyDidntSign() = compose.lumioSnapshot("ethereum_send_lensly_didnt_sign", frame = SEND_FRAME) {
+        OnTestnet { SendDeclinedPage(amount = "0.25 MON", fromName = "PulsarNova", backLabel = "", onBack = {}, onLock = {}) }
     }
 
     /** Lensly's reply answers another send, so the page says so and never broadcasts it. Scan Again is the one way on. */
     @Test
-    fun ethereumSendSignatureMismatch() = compose.lumioSnapshot("ethereum_send_signature_mismatch") {
-        SendOutcomePage(
+    fun ethereumSendSignatureMismatch() = compose.lumioSnapshot("ethereum_send_signature_mismatch", frame = SEND_FRAME) {
+        OnTestnet { SendOutcomePage(
             heading = "This Signature Is for a Different Send",
-            body = "Lensly's reply doesn't match this send. Nothing was sent, and your 0.25 MON is still in PulsarNova.",
+            body = "Nothing was sent, and your 0.25 MON is still in PulsarNova.",
             notes = listOf(
                 "What Happened" to "Lensly's reply doesn't match this send. Lumio never sends a signature that doesn't match.",
                 "What You Can Do" to "On Lensly, check that it shows 0.25 MON to FelixStone, then scan its reply again.",
@@ -453,7 +468,7 @@ class SendScreenshotTest {
             backLabel = "",
             onBack = {},
             onLock = {},
-        )
+        ) }
     }
 
     private fun reviewRows(fromName: String): List<SummaryRow> = listOf(
