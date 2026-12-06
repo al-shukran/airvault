@@ -2,6 +2,7 @@
 # Checks the CI guards against broken inputs: each case must make its guard fail, and the real files must still pass. Needs yq and
 # python3, no Gradle and no network. Runs in ci.yml when a script or a workflow changed (run-step.sh selftest), so a guard that stops rejecting a case fails a pull request.
 #   check-cleartext-sources.sh   cleartext allowed outside src/debug/ (#1406, #1441)
+#   check-brotli.sh              the vendored Brotli tree: every listed file matches, no file is unlisted, every C file CMake compiles is listed (#2094)
 #   check-java-sources.sh        a Java source file the allowlist does not name with its exact SHA-256 (#2329)
 #   check-release-log-identifiers.sh a release Log call naming a wallet id, key, path, address, xpub, txid or amount outside BuildConfig.DEBUG (#1905)
 #   check-address-short.sh       a local short-address helper outside AddressGroups (#1684, #1766, #1767, #1768, #1769)
@@ -98,6 +99,35 @@ echo '<broken' >"$work/tree/lumio/src/main/res.xml"
 rm "$work/tree/lumio/src/main/AndroidManifest.xml"
 expect_fail "XML that cannot be parsed" "$cleartext" "$work/tree"
 expect_pass "the repository sources" "$cleartext"
+
+# --- check-brotli.sh: each case is a copy of the vendored Brotli tree and its CMakeLists.txt plus one change (#2094).
+brotli=$root/scripts/ci/check-brotli.sh
+brotli_tree() {
+    rm -rf "$work/tree"
+    mkdir -p "$work/tree/app/src/main/cpp"
+    cp -R "$root/app/src/main/cpp/brotli" "$root/app/src/main/cpp/CMakeLists.txt" "$work/tree/app/src/main/cpp/"
+}
+brotli_tree
+expect_pass "the vendored Brotli tree" "$brotli" "$work/tree"
+brotli_tree
+printf 'int extra;\n' >"$work/tree/app/src/main/cpp/brotli/enc/extra.c"
+expect_fail "an unlisted C file in the encoder directory that CMake compiles" "$brotli" "$work/tree"
+brotli_tree
+printf 'int extra;\n' >"$work/tree/app/src/main/cpp/brotli/include/brotli/extra.h"
+expect_fail "an unlisted header in the public include directory" "$brotli" "$work/tree"
+brotli_tree
+mkdir -p "$work/tree/app/src/main/cpp/brotli/dec"
+printf 'int extra;\n' >"$work/tree/app/src/main/cpp/brotli/dec/extra.c"
+expect_fail "an unlisted file in a directory CMake does not compile" "$brotli" "$work/tree"
+brotli_tree
+printf '// changed\n' >>"$work/tree/app/src/main/cpp/brotli/common/context.c"
+expect_fail "a listed file that differs from upstream" "$brotli" "$work/tree"
+brotli_tree
+rm "$work/tree/app/src/main/cpp/brotli/common/context.c"
+expect_fail "a listed file that is missing" "$brotli" "$work/tree"
+brotli_tree
+rm "$work/tree/app/src/main/cpp/CMakeLists.txt"
+expect_fail "a tree without its CMakeLists.txt" "$brotli" "$work/tree"
 
 # --- check-java-sources.sh: each case is a copy of the vendored Brotli decoder plus one change (#2329).
 java=$root/scripts/ci/check-java-sources.sh
