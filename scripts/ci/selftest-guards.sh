@@ -1737,6 +1737,17 @@ log_tree lumio/src/main/java/app/lumio/Probe.kt '// Log.w("P", "${walletId}")'
 expect_pass "a commented-out log line" "$logids" "$work/tree"
 log_tree lumio/src/debug/java/app/lumio/Probe.kt 'Log.w("P", "${walletId}")'
 expect_pass "a src/debug source set" "$logids" "$work/tree"
+# A sensitive template outside the logged message is not a hit (#2019); release and benchmark source sets are shipped code (#2017).
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'Log.d("P", "ok") // ${walletId}'
+expect_pass "a wallet id in a comment after a log call" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'val t = "${snapshot.key}"; Log.d("P", "hello")'
+expect_pass "a key in a string before a log call" "$logids" "$work/tree"
+log_tree lumio/src/main/java/app/lumio/Probe.kt 'Log.d("a", "x"); Log.d("b", "${walletId}")'
+expect_fail "a wallet id in a second log call on the line" "$logids" "$work/tree"
+log_tree lumio/src/release/java/app/lumio/Probe.kt 'class Probe { fun f(snapshot: Any) { Log.w("P", "scan of ${snapshot.key} is big") } }'
+expect_fail "an account key in a lumio release source set" "$logids" "$work/tree"
+log_tree app/src/benchmark/java/app/lensly/Probe.kt 'Log.d("P", "account $address")'
+expect_fail "an address in a benchmark source set" "$logids" "$work/tree"
 expect_pass "the repository sources" "$logids"
 
 # --- check-fs-claims.sh (#660, plan 3.7): each case changes one file of a fresh tree that holds the seven legacy FS documents,
