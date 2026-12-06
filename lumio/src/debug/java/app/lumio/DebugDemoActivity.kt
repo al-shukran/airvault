@@ -28,14 +28,16 @@ class DebugDemoActivity : Activity() {
         }
         DebugDemoData.offer(intent)
         // Lumio starts first. A fresh launch in a running process locks its vault, as a launch does, and the seed must open the vault after that.
-        startActivity(Intent(this, MainActivity::class.java).putExtras(intent))
+        startActivity(DebugDemoData.tokenFor(Intent(this, MainActivity::class.java).putExtras(intent)))
         val mnemonic = DebugDemoSeed.mnemonicOf(intent)
         if (mnemonic != null) {
             val app = application as LumioApp
             app.runInAppScope {
                 DebugDemoSeed.seed(app, mnemonic) {
                     // The running Lumio receives this launch in onNewIntent, as its singleTop launch mode asks, and opens the hidden area.
-                    app.startActivity(Intent(app, MainActivity::class.java).putExtra(EXTRA_HIDDEN, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    app.startActivity(
+                        DebugDemoData.tokenFor(Intent(app, MainActivity::class.java).putExtra(EXTRA_HIDDEN, true)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
                 }
             }
         }
