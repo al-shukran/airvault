@@ -9,18 +9,27 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -56,13 +65,13 @@ private val topBarTitle
 
 /**
  * The root top bar of a tab: the wallet emblem, the tab's [title], the search and the lock. The emblem, in the [emblem] tone of the active wallet, opens the profile panel, search opens the
- * search sheet, and the lock locks Lumio at once. Only Home's title is the wallet switcher, so only it ([switcher]) has the ▾ and opens the panel.
+ * search sheet (no search icon when [onSearch] is null), and the lock locks Lumio at once. Only Home's title is the wallet switcher, so only it ([switcher]) has the ▾ and opens the panel.
  */
 @Composable
 fun ClearAirRootTopBar(
     title: String,
     onPanel: () -> Unit,
-    onSearch: () -> Unit,
+    onSearch: (() -> Unit)?,
     onLock: () -> Unit,
     modifier: Modifier = Modifier,
     switcher: Boolean = false,
@@ -70,7 +79,7 @@ fun ClearAirRootTopBar(
 ) {
     val palette = LocalClearAirPalette.current
     Row(
-        modifier = modifier.fillMaxWidth().height(TOP_BAR_HEIGHT).padding(horizontal = TOP_BAR_SIDE),
+        modifier = modifier.fillMaxWidth().heightIn(min = TOP_BAR_HEIGHT).padding(horizontal = TOP_BAR_SIDE),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -86,13 +95,25 @@ fun ClearAirRootTopBar(
                 .padding(start = TITLE_START),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(text = title, style = topBarTitle, color = palette.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            if (switcher) {
-                Spacer(Modifier.width(TITLE_GAP))
-                ClearAirIcon(glyph = ClearAirGlyph.DOWN, size = SWITCHER_CHEVRON, color = palette.ink2)
+            // The title wraps at word breaks and is never cut. On a switcher the ▾ is inline content after the last word, joined to it by a word joiner.
+            val titleText = if (switcher) {
+                buildAnnotatedString {
+                    append(title)
+                    append(WORD_JOINER)
+                    appendInlineContent(SWITCHER)
+                }
+            } else {
+                AnnotatedString(title)
             }
+            Text(
+                text = titleText,
+                inlineContent = if (switcher) mapOf(SWITCHER to switcherChevron(palette.ink2)) else emptyMap(),
+                style = topBarTitle,
+                color = palette.ink,
+                modifier = Modifier.weight(1f, fill = false).then(if (switcher) Modifier.semantics { text = AnnotatedString(title) } else Modifier),
+            )
         }
-        ClearAirIconButton(glyph = ClearAirGlyph.SEARCH, label = "Search", onClick = onSearch)
+        if (onSearch != null) ClearAirIconButton(glyph = ClearAirGlyph.SEARCH, label = "Search", onClick = onSearch)
         ClearAirIconButton(glyph = ClearAirGlyph.LOCK, label = "Lock", onClick = onLock)
     }
 }
@@ -136,6 +157,24 @@ fun ClearAirPageTopBar(
             }
         }
         ClearAirIconButton(glyph = ClearAirGlyph.LOCK, label = "Lock", onClick = onLock)
+    }
+}
+
+/** The inline id of a switcher's ▾, and the word joiner that keeps the ▾ on the title's last word. */
+private const val SWITCHER = "switcher"
+private const val WORD_JOINER = '\u2060'
+
+/** The layout tag of a switcher's ▾, for the layout tests. */
+private const val SWITCHER_CHEVRON_TAG = "clearair-top-bar-switcher-chevron"
+
+/** A switcher's ▾ as inline content: 16 dp in [color], after a [TITLE_GAP] space, centred on the line that ends with the title's last word. */
+@Composable
+private fun switcherChevron(color: Color): InlineTextContent {
+    val placeholder = with(LocalDensity.current) { Placeholder((TITLE_GAP + SWITCHER_CHEVRON).toSp(), SWITCHER_CHEVRON.toSp(), PlaceholderVerticalAlign.Center) }
+    return InlineTextContent(placeholder) {
+        Box(modifier = Modifier.padding(start = TITLE_GAP).testTag(SWITCHER_CHEVRON_TAG)) {
+            ClearAirIcon(glyph = ClearAirGlyph.DOWN, size = SWITCHER_CHEVRON, color = color)
+        }
     }
 }
 

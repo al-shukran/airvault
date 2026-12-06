@@ -1,0 +1,1 @@
+Lumio no longer pairs with Lensly 1.0.0, 1.1.0 or 1.2.0, which write a pairing format that Lumio does not read, and it shows an update message instead. Update Lensly to 1.3.0 or later, then pair again. Updating Lensly from those versions erases its vault, so have the recovery phrase, and the passphrase if one is set, at hand first.

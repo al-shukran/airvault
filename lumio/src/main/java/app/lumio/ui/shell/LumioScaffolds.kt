@@ -36,7 +36,7 @@ import java.util.Date
 
 /**
  * The root of a tab: the root top bar, the offline band under it when [offline] is set, the tab's [content], and the tab bar. The top bar's emblem
- * and title open the profile panel, and its search icon opens the search sheet. Both overlays belong to this root, and only one of them is open at a
+ * and title open the profile panel, and its search icon, on the tabs that have one, opens the search sheet. Both overlays belong to this root, and only one of them is open at a
  * time, so a sheet never opens over the panel or over another sheet. [sheet] is the tab's own sheet, drawn over the whole root, top bar and tab bar
  * included.
  */
@@ -65,6 +65,8 @@ fun LumioRootScreen(
 ) {
     var panelOpen by remember { mutableStateOf(DebugDemoData.flag("panel")) }
     var searchOpen by remember { mutableStateOf(DebugDemoData.flag("search")) }
+    // The Settings tab draws no search icon, as its frame p1-26 shows (#1431).
+    val openSearch: (() -> Unit)? = if (tab == LumioTab.SETTINGS) null else ({ searchOpen = true })
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             ClearAirRootTopBar(
@@ -72,7 +74,7 @@ fun LumioRootScreen(
                 switcher = tab == LumioTab.HOME,
                 emblem = panelWallets.firstOrNull { it.id == activeWalletId }?.tone ?: WalletEmblemTone.BLUE,
                 onPanel = { panelOpen = true },
-                onSearch = { searchOpen = true },
+                onSearch = openSearch,
                 onLock = onLock,
             )
             offline?.let { ClearAirStatusBand(text = it) }

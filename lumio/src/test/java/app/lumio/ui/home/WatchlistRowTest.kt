@@ -301,4 +301,52 @@ class WatchlistRowTest {
 
     @Test
     fun theHeaderActionsAndTheChangeStayWholeAtTheLargestText() = assertHeaderAndChangeWholeAt(2.0f)
+
+    @Test
+    fun aLargeNameStacksEachRowsPriceAndChangeUnderItsTickerAndKeepsTheChartAtTheEnd() {
+        home(listOf(row("Bitcoin", "BTC", price = "\$108,420.35", change = 1.82)), fontScale = 2f)
+        val name = compose.onNodeWithText("Bitcoin", useUnmergedTree = true)
+        assertEquals("the name stays whole at large text", 1, name.layout().lineCount)
+        val nameBox = name.getUnclippedBoundsInRoot()
+        val ticker = compose.onNodeWithText("BTC", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val price = compose.onNodeWithText("\$108,420.35", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val change = compose.onNodeWithText("▲ 1.82%", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val chart = compose.onNodeWithTag(CHART_TAG, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("the price sits under the ticker", price.top >= ticker.bottom - 0.5.dp)
+        assertEquals("the price starts where the name does", nameBox.left.value, price.left.value, 0.5f)
+        assertTrue("the change sits under the price", change.top >= price.bottom - 0.5.dp)
+        assertTrue("the chart stays at the end of the row, past the name", chart.left > nameBox.right)
+        assertEquals(
+            "the chart is centred on the row's stacked lines",
+            ((nameBox.top + change.bottom) / 2).value,
+            ((chart.top + chart.bottom) / 2).value,
+            1f,
+        )
+    }
+
+    @Test
+    fun aLargeLabelMovesTheHeaderActionsToASecondLineAtTheEnd() {
+        home(listOf(row("Bitcoin", "BTC")), fontScale = 2f)
+        val label = compose.onNodeWithText("WATCHLIST · 1", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val sort = compose.onNodeWithText("Market Cap", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val add = compose.onNodeWithText("Add", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("the actions sit under the label, not beside it", sort.top >= label.bottom - 0.5.dp)
+        assertEquals("the add action ends at the gutter", 340f, add.right.value, 1f)
+    }
+
+    @Test
+    fun aRowKeepsItsPriceBesideItsNameAtTheDesignSize() {
+        home(listOf(row("Bitcoin", "BTC", price = "\$108,420.35", change = 1.82)))
+        val name = compose.onNodeWithText("Bitcoin", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val price = compose.onNodeWithText("\$108,420.35", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("the price stays beside the name at the design size", price.left > name.right)
+    }
+
+    @Test
+    fun theHeaderKeepsItsLabelBesideItsActionsAtTheDesignSize() {
+        home(listOf(row("Bitcoin", "BTC")))
+        val label = compose.onNodeWithText("WATCHLIST · 1", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val sort = compose.onNodeWithText("Market Cap", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("the label and the sort action share a line at the design size", sort.top < label.bottom)
+    }
 }
