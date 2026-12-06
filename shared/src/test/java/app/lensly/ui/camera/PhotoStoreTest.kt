@@ -3,6 +3,7 @@ package app.lensly.ui.camera
 import app.lensly.core.vault.MediaEnvelope
 import app.lensly.core.vault.VaultLayout
 import java.io.File
+import java.nio.file.Files
 import kotlin.random.Random
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -54,10 +55,12 @@ class PhotoStoreTest {
         val store = keyedStore(folder.root, key)
         val bytes = Random(3).nextBytes(500)
         val recording = folder.newFile("recording.mp4").apply { writeBytes(bytes) }
+        val kept = Files.createLink(File(folder.root, "kept.mp4").toPath(), recording.toPath())
 
         assertTrue(store.saveVideo(recording, nowMs = 2_000L))
 
         assertFalse(recording.exists())
+        assertFalse(Files.readAllBytes(kept).contentEquals(bytes), "the recording was deleted without being overwritten")
         val video = store.list().single()
         assertTrue(video.isVideo)
         assertFalse(video.file.readBytes().holds(bytes))
@@ -66,13 +69,17 @@ class PhotoStoreTest {
 
     @Test
     fun aVideoThatCannotBeSealedIsStillShreddedFromTheRecording() {
-        // No key file yet, so the seal fails. The plain recording must go anyway.
+        // No key file yet, so the seal fails. The plain recording must go anyway, overwritten first.
         val store = PhotoStore.of(layout(), side = 0)
-        val recording = folder.newFile("recording.mp4").apply { writeBytes(Random(7).nextBytes(500)) }
+        val bytes = Random(7).nextBytes(500)
+        val recording = folder.newFile("recording.mp4").apply { writeBytes(bytes) }
+        // A hard link keeps the file's bytes readable after the delete, so the test sees what the shred left in the blocks.
+        val kept = Files.createLink(File(folder.root, "kept.mp4").toPath(), recording.toPath())
 
         assertFalse(store.saveVideo(recording, nowMs = 2_000L))
 
         assertFalse(recording.exists())
+        assertFalse(Files.readAllBytes(kept).contentEquals(bytes), "the plain recording was deleted without being overwritten")
     }
 
     @Test
