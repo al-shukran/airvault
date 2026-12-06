@@ -1,7 +1,7 @@
 package app.lumio.ui.kit
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,14 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -36,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
-import kotlinx.coroutines.launch
 
 /** The five tabs of the shell, in the order of the tab bar. A tab's root screen is a place of its own, with its own history. */
 enum class LumioTab(val label: String, val glyph: ClearAirGlyph) {
@@ -69,16 +62,14 @@ private val LABEL_LINE_CAP = 16.9.dp
 
 /**
  * The tab bar at the foot of a tab's root screen. The active tab is ink with the amber spark above its icon; the others are ink2. Each tab is a
- * tab in TalkBack, and the bar clears the navigation bar. A long-press shows the tab's full label above it.
+ * tab in TalkBack, and the bar clears the navigation bar.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ClearAirTabBar(selected: LumioTab, onSelect: (LumioTab) -> Unit, modifier: Modifier = Modifier) {
     val palette = LocalClearAirPalette.current
     val density = LocalDensity.current
     val labelSize = with(density) { minOf(11f, LABEL_SIZE_CAP.toSp().value).sp }
     val labelLine = with(density) { minOf(13f, LABEL_LINE_CAP.toSp().value).sp }
-    val scope = rememberCoroutineScope()
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -91,40 +82,26 @@ fun ClearAirTabBar(selected: LumioTab, onSelect: (LumioTab) -> Unit, modifier: M
         LumioTab.entries.forEach { tab ->
             val active = tab == selected
             val tint = if (active) palette.ink else palette.ink2
-            val tooltipState = rememberTooltipState()
-            Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-            TooltipBox(
-                positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                tooltip = { PlainTooltip { Text(text = tab.label, style = ClearAirType.label.copy(fontSize = 11.sp, lineHeight = 13.sp)) } },
-                state = tooltipState,
-                modifier = Modifier.fillMaxSize(),
-                enableUserInput = false,
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+                    .clickable(role = Role.Tab, onClick = { onSelect(tab) })
+                    .semantics { this.selected = active },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Top,
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .combinedClickable(
-                            role = Role.Tab,
-                            onClick = { onSelect(tab) },
-                            onLongClick = { scope.launch { tooltipState.show() } },
-                        )
-                        .semantics { this.selected = active },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Top,
-                ) {
-                    Spacer(Modifier.height(SPARK_TOP))
-                    Box(modifier = Modifier.size(SPARK_SIZE).rotate(45f).background(if (active) palette.spark else Color.Transparent))
-                    Spacer(Modifier.height(SPARK_TO_ICON))
-                    ClearAirIcon(glyph = tab.glyph, color = tint, size = TAB_ICON)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = tab.label,
-                        style = ClearAirType.label.copy(fontSize = labelSize, lineHeight = labelLine, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium),
-                        color = tint,
-                        maxLines = 1,
-                    )
-                }
-            }
+                Spacer(Modifier.height(SPARK_TOP))
+                Box(modifier = Modifier.size(SPARK_SIZE).rotate(45f).background(if (active) palette.spark else Color.Transparent))
+                Spacer(Modifier.height(SPARK_TO_ICON))
+                ClearAirIcon(glyph = tab.glyph, color = tint, size = TAB_ICON)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = tab.label,
+                    style = ClearAirType.label.copy(fontSize = labelSize, lineHeight = labelLine, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium),
+                    color = tint,
+                    maxLines = 1,
+                )
             }
         }
     }

@@ -8,10 +8,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import app.lensly.ui.theme.ClearAirTheme
@@ -24,8 +21,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The tab labels stay whole at a large font scale (#1778, D4 A). Each label stops growing at its 130% size, so each one fits its tab, and a
- * long-press shows the full label.
+ * The tab labels stay whole at a large font scale (#1778, D4 A). Each label stops growing at its 130% size, so each one fits its tab.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w360dp-h800dp-mdpi")
@@ -58,15 +54,6 @@ class ClearAirTabBarFontScaleTest {
             val slot = tabNodes()[tab.ordinal].fetchSemanticsNode().size.width
             val natural = labelLayout(tab.label).multiParagraph.maxIntrinsicWidth
             assertTrue(tab.label + " fits its tab: " + natural + " px of text in a " + slot + " px tab", natural <= slot)
-        }
-    }
-
-    @Test
-    fun aLongPressShowsTheFullLabel() {
-        setTabBar(fontScale = 2f)
-        tabNodes()[LumioTab.ACCOUNTS.ordinal].performTouchInput { longClick() }
-        compose.waitUntil(timeoutMillis = 5_000) {
-            compose.onAllNodesWithText("Accounts").fetchSemanticsNodes().size == 2
         }
     }
 }
