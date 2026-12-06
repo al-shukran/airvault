@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * The Bitcoin fee stops: Slow is half the suggested rate rounded down and never below one sat/vB, so it never exceeds half the suggestion.
+ * The Bitcoin fee stops: Slow is half the suggested rate rounded down and never below one sat/vB, so it exceeds half the suggestion only where that floor applies.
  */
 class FeeRateSheetTest {
 
