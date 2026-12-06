@@ -98,8 +98,8 @@ fun AddressInfoSheet(
 ) {
     val palette = LocalClearAirPalette.current
     val copy = rememberCopyAction(value = address, label = "Address")
-    // The dark frame of an unknown address (p2-13) is the only approved look of this sheet: its question mark is in the muted ink and its capsule label
-    // is 15.5 sp. No light frame exists, so the light theme keeps its tokens (coordinator ruling 2026-12-07).
+    // The dark frame of an unknown address (p2-13) sets its question mark in the muted ink. Copy Address is the shared button type in every frame that draws it
+    // (coordinator ruling 2026-12-07).
     val frameDark = entry == null && isSystemInDarkTheme()
     ClearAirSheet(visible = true, onClose = onClose) {
         // The footer sits at the bottom of a sheet that is at least the frame's height, and at least FOOTER_GAP under the note.
@@ -153,7 +153,7 @@ fun AddressInfoSheet(
                     text = if (copy.copied) "Address Copied" else "Copy Address",
                     onClick = copy.copy,
                     icon = ClearAirGlyph.COPY,
-                    labelStyle = if (frameDark) ClearAirType.button else ClearAirType.rowTitle,
+                    labelStyle = ClearAirType.button,
                 )
                 ClearAirTextAction(
                     text = if (entry != null) "Edit on Lensly" else "Add on Lensly",

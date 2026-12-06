@@ -88,23 +88,49 @@ class AddressSheetFontsTest {
     }
 
     /**
-     * The dark frame of an unknown address (p2-13) sets its question mark in the muted ink and its capsule label at 15.5 sp. It is the only approved
-     * look of this sheet, so the light theme keeps its tokens (the next test).
+     * The dark frame of an unknown address (p2-13) sets its question mark in the muted ink. The light theme keeps its tokens (the next test).
      */
     @Test
     @Config(qualifiers = "night")
-    fun theDarkUnknownSheetSetsItsQuestionMarkAndCapsuleLabelAsTheFrameDoes() {
+    fun theDarkUnknownSheetSetsItsQuestionMarkAsTheFrameDoes() {
         sheet(entry = null)
         assertEquals(Color(0xFFABA3AE), compose.onNodeWithText("?", useUnmergedTree = true).textStyle().color)
+    }
+
+    @Test
+    @Config(qualifiers = "notnight")
+    fun theLightUnknownSheetKeepsItsQuestionMarkToken() {
+        sheet(entry = null)
+        assertEquals(Color(0xFF2B2530), compose.onNodeWithText("?", useUnmergedTree = true).textStyle().color)
+    }
+
+    /** Copy Address is the shared button type, 15.5 sp, on every frame that draws it (coordinator ruling 2026-12-07). */
+    @Test
+    @Config(qualifiers = "night")
+    fun copyAddressIsTheButtonTypeOnTheDarkUnknownSheet() {
+        sheet(entry = null)
         assertEquals(15.5.sp, compose.onNodeWithText("Copy Address", useUnmergedTree = true).textStyle().fontSize)
     }
 
     @Test
     @Config(qualifiers = "notnight")
-    fun theLightUnknownSheetKeepsItsTokens() {
+    fun copyAddressIsTheButtonTypeOnTheLightUnknownSheet() {
         sheet(entry = null)
-        assertEquals(Color(0xFF2B2530), compose.onNodeWithText("?", useUnmergedTree = true).textStyle().color)
-        assertEquals(15.sp, compose.onNodeWithText("Copy Address", useUnmergedTree = true).textStyle().fontSize)
+        assertEquals(15.5.sp, compose.onNodeWithText("Copy Address", useUnmergedTree = true).textStyle().fontSize)
+    }
+
+    @Test
+    @Config(qualifiers = "night")
+    fun copyAddressIsTheButtonTypeOnTheDarkKnownSheet() {
+        sheet(entry = AddressBookEntry(id = "entry-1", address = address, name = "Lena Park", label = "Monad test buddy", notes = "Splits test MON", group = "Friends"))
+        assertEquals(15.5.sp, compose.onNodeWithText("Copy Address", useUnmergedTree = true).textStyle().fontSize)
+    }
+
+    @Test
+    @Config(qualifiers = "notnight")
+    fun copyAddressIsTheButtonTypeOnTheLightKnownSheet() {
+        sheet(entry = AddressBookEntry(id = "entry-1", address = address, name = "Lena Park", label = "Monad test buddy", notes = "Splits test MON", group = "Friends"))
+        assertEquals(15.5.sp, compose.onNodeWithText("Copy Address", useUnmergedTree = true).textStyle().fontSize)
     }
 
     /** The frame's key and value rows are 40 dp apart. */
