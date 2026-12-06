@@ -49,7 +49,7 @@ class PairScreensScreenshotTest {
 
     @Test
     @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
-    fun pairOnboardingLight() = compose.lumioSnapshot("pair_onboarding_light") { Page(PairChrome.Onboarding, camera = { SampleCode(it) }) }
+    fun pairOnboardingLight() = compose.lumioSnapshot("pair_onboarding_light", frame = frame) { Page(PairChrome.Onboarding, camera = { SampleCode(it) }) }
 
     @Test
     fun pairOnboardingCameraDenied() = compose.lumioSnapshot("pair_onboarding_camera_denied", frame = frame) { Page(PairChrome.Onboarding, denied = true) }
