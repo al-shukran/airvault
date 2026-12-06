@@ -15,7 +15,9 @@ import java.io.RandomAccessFile
 
 /**
  * The database under the cache, the scan queue and the transaction history. Every value in it is sealed, is a keyed hash, or is a plain scalar that
- * names no wallet, such as a time, an amount or a network. The file lives in the vault's own folder, so a vault wipe deletes it with the rest of the vault.
+ * names no wallet: the cache's policy codes and entry times, the comments' update times, and a transaction row's spam and settled flags. The scalars
+ * of a transaction (its network, time, amount, asset symbol, direction and status) are sealed in its payload. The file lives in the vault's own
+ * folder, so a vault wipe deletes it with the rest of the vault.
  */
 @Database(
     entities = [KvRow::class, ScanJobRow::class, TxRow::class, TxTermRow::class, TxComment::class],

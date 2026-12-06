@@ -262,6 +262,9 @@ fun SendAmountPage(
     feeText: String?,
     /** Opens the fee sheet. Null when the chain has no fee to choose, and the fee is then a plain line. */
     onFee: (() -> Unit)?,
+    /** The row that opens coin control, with its words, such as "Spends – 5 Inputs". Null when the chain has no coins to choose, and no row shows. */
+    spends: String? = null,
+    onSpends: (() -> Unit)? = null,
     note: String?,
     canReview: Boolean,
     onReview: () -> Unit,
@@ -324,14 +327,15 @@ fun SendAmountPage(
         Spacer(Modifier.height(ClearAirSpacing.xxs))
         SendFactRow(label = "Network", value = networkName, text = true)
         if (asset != null && onAsset != null) SendFactRow(label = "Asset", value = asset, text = true, onClick = onAsset)
-        SendFactRow(label = "Network Fee", value = feeText ?: "Reading the network", hairline = false, onClick = onFee)
+        SendFactRow(label = "Network Fee", value = feeText ?: "Reading the network", hairline = spends != null, onClick = onFee)
+        spends?.let { SendFactRow(label = it, value = "", hairline = false, onClick = onSpends) }
         note?.let { NoteCard(glyph = ClearAirGlyph.INFO, text = it, modifier = Modifier.padding(top = ClearAirSpacing.xs)) }
     }
 }
 
 /**
- * The Review page, step 3 of 5, in order of risk: the heading in Lensly's own sentence, then the recipient with the full address in two rows of five
- * groups, then the amount, the most the fee can be, the network and the sender. [warnings] and [firstTime] say what to look at before signing.
+ * The Review page, step 3 of 5, in order of risk: the heading in Lensly's own sentence, then the recipient with the full address in groups of four,
+ * wrapped to as many rows as the width takes, then the amount, the most the fee can be, the network and the sender. [warnings] and [firstTime] say what to look at before signing.
  * Show to Lensly is the one primary action; Edit goes back to the Amount page with the send kept.
  */
 @Composable

@@ -5,6 +5,7 @@ import app.airvault.core.model.AccountId
 import app.lensly.core.btc.BtcMultiAddressSpend
 import app.lensly.ui.components.groupAddress
 import app.lumio.btc.BtcSend
+import app.lumio.btc.coinAddress
 import app.lumio.btc.BtcSendInput
 import app.lumio.btc.BtcSpendable
 import app.lumio.btc.btcText
@@ -12,8 +13,11 @@ import app.lumio.btc.networkId
 import app.lumio.btcNetworkName
 import app.lumio.data.Clock
 import app.lumio.home.NativeAsset
+import app.lumio.spendsRowText
 import app.lumio.ui.pair.PairLabels
 import app.lumio.ui.send.SendAmountPage
+import app.lumio.ui.send.SendCoin
+import app.lumio.ui.send.SendCoinControlPage
 import app.lumio.ui.wallets.AccountScreen
 import app.lumio.ui.wallets.AssetRows
 import app.lumio.wallets.AccountCoin
@@ -144,11 +148,42 @@ class LumioMultiAddressSpendScreenshotTest {
                 networkName = btcNetworkName(plan.network),
                 feeText = btcText(plan.feeSats),
                 onFee = {},
+                spends = spendsRowText(plan.coins.size),
+                onSpends = {},
                 note = null,
                 canReview = true,
                 onReview = {},
                 onChangeRecipient = {},
                 backLabel = "Recipient",
+                offline = null,
+                onBack = {},
+                onLock = {},
+            )
+        }
+    }
+
+    /**
+     * The Coin control page of the same payment: the five coins of the account, each with its address and amount, all ticked because the automatic
+     * choice spends them, with the change and the fee that choice makes.
+     */
+    @Test
+    fun bitcoinCoinControlFromSeveralAddresses() {
+        val watch = spend.account.watchOnly()
+        val plan = BtcSend.plan(watch, BtcSpendable(spend.coins, nextChangeIndex = spend.changeIndex), spend.recipient, spend.amountSats, spend.feeRateSatPerVb)
+        assertEquals(5, plan.coins.size, "the payment spends all five coins")
+        compose.lumioSnapshot("bitcoin_coin_control_multi_address") {
+            SendCoinControlPage(
+                amount = btcText(plan.amountSats),
+                coins = spend.coins.map { coin ->
+                    SendCoin(value = btcText(coin.valueSats), address = coinAddress(watch, coin), ticked = coin in plan.coins)
+                },
+                onToggle = {},
+                change = btcText(plan.changeSats),
+                fee = btcText(plan.feeSats),
+                refusal = null,
+                canReview = true,
+                onReview = {},
+                backLabel = "Amount",
                 offline = null,
                 onBack = {},
                 onLock = {},

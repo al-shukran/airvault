@@ -6,6 +6,7 @@ import app.lensly.core.btc.BtcFixtures
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
 import app.lumio.pair.PairFixtures
+import app.lumio.spendsRowText
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -221,5 +222,47 @@ class BtcSendPlanTest {
         assertEquals("", BtcSend.fieldAfterSuggestion(current = "", edited = true, suggestion = 3.0))
         assertEquals("3", BtcSend.fieldAfterSuggestion(current = "", edited = false, suggestion = 3.0))
         assertEquals("2", BtcSend.fieldAfterSuggestion(current = "2", edited = false, suggestion = 2.0))
+    }
+
+    @Test
+    fun aCoinChoiceThatPicksTheAutomaticCoinsPlansTheSameSend() {
+        val coins = listOf(coin(50_000, 0, 1), coin(20_000, 1, 2), coin(15_000, 2, 3))
+        val spendable = BtcSpendable(coins, nextChangeIndex = 4)
+        val automatic = BtcSend.plan(watch, spendable, other, amountSats = 30_000, feeRateSatPerVb = 1.0)
+        val ticked = BtcSend.plan(watch, spendable, other, 30_000, 1.0, chosen = listOf(coins[0]))
+        assertEquals(automatic.tx, ticked.tx)
+        assertEquals(automatic.feeSats, ticked.feeSats)
+        assertEquals(automatic.changeSats, ticked.changeSats)
+        assertEquals(automatic.changeIndex, ticked.changeIndex)
+    }
+
+    @Test
+    fun tickingACoinChangesTheCountTheFeeAndTheChangeOfThePlanThatReviewShows() {
+        val coins = listOf(coin(50_000, 0, 1), coin(20_000, 1, 2))
+        val spendable = BtcSpendable(coins, nextChangeIndex = 4)
+        val one = BtcSend.plan(watch, spendable, other, 30_000, 1.0, listOf(coins[0]))
+        val two = BtcSend.plan(watch, spendable, other, 30_000, 1.0, listOf(coins[0], coins[1]))
+        assertEquals(1, one.coins.size)
+        assertEquals(2, two.coins.size)
+        assertEquals(2, two.tx.txIn.size, "the Review plan spends as many inputs as the choice ticks")
+        assertTrue(two.feeSats > one.feeSats)
+        assertEquals(feeFor(two.vsize, 1.0), two.feeSats)
+        assertEquals(50_000L + 20_000L - 30_000L - two.feeSats, two.changeSats)
+        assertEquals(4, two.changeIndex, "the change still goes to the first unused change address")
+    }
+
+    @Test
+    fun aCoinChoiceThatCannotPayTheAmountAndTheFeeIsRefusedInWords() {
+        val coins = listOf(coin(50_000, 0, 1), coin(10_000, 1, 2))
+        val spendable = BtcSpendable(coins, nextChangeIndex = 0)
+        val refused = assertFailsWith<IllegalArgumentException> { BtcSend.plan(watch, spendable, other, 30_000, 1.0, listOf(coins[1])) }
+        assertEquals(SHORT_CHOICE_WORDS, refused.message)
+        assertFailsWith<IllegalArgumentException> { BtcSend.plan(watch, spendable, other, 30_000, 1.0, emptyList()) }
+    }
+
+    @Test
+    fun theSpendsRowCountsItsInputsInWords() {
+        assertEquals("Spends – 1 Input", spendsRowText(1))
+        assertEquals("Spends – 5 Inputs", spendsRowText(5))
     }
 }

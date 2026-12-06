@@ -72,9 +72,9 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
-  # The only job with actions: write. ci.yml runs pull request code and never deletes a cache, so the master pushes save one
-  # bc-master-<run id> entry each and this scheduled run deletes all but the newest. It needs no other job, so a failure here
-  # cannot skip the checks.
+  # The only build-cache pruning job with actions: write. ci.yml runs pull request code and never deletes a cache, so the master
+  # pushes save one bc-master-<run id> entry each and this scheduled run deletes all but the newest. It needs no other job, so a
+  # failure here cannot skip the checks.
   prune-build-cache:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-24.04
