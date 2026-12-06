@@ -11,6 +11,8 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)
+    // Test only: the comparison test checks AbiSyntax against the application's parser. The signing tool itself does not run it.
+    testImplementation(project(":abi"))
 }
 
 application {

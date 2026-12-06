@@ -399,7 +399,7 @@ internal object Pack {
                 "whitelist contract must be 0x followed by 40 lowercase hex digits: ${entry.contract}"
             }
             val (_, types) = requireNotNull(AbiSyntax.signature(entry.signature)) {
-                "whitelist signature must be a canonical ABI signature, such as name(type,type): ${entry.signature}"
+                "whitelist signature must be a canonical ABI signature the app accepts, such as name(type,type): ${entry.signature}"
             }
             require(SELECTOR.matches(entry.selector) && entry.selector == selectorOf(entry.signature)) {
                 "whitelist selector ${entry.selector} is not the Keccak-256 selector of ${entry.signature}"
