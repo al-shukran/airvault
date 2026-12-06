@@ -22,6 +22,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.semantics
@@ -32,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -225,19 +228,20 @@ internal fun SendFactRow(
         horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.sm),
         verticalAlignment = Alignment.Top,
     ) {
-        Text(
-            text = label,
-            modifier = Modifier.alignByBaseline(),
-            style = ClearAirType.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
-            color = palette.ink2,
-        )
-        Text(
-            text = value,
-            modifier = Modifier.weight(1f).alignByBaseline().let { if (spoken != null) it.semantics { this[SemanticsProperties.Text] = listOf(spoken, AnnotatedString(value)) } else it.spokenMint(value) },
-            style = if (figureSize > 0f) base.copy(fontSize = figureSize.sp) else base,
-            color = palette.ink,
-            textAlign = TextAlign.End,
-        )
+        LabelAmount(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = ClearAirType.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
+                color = palette.ink2,
+            )
+            Text(
+                text = value,
+                modifier = Modifier.let { if (spoken != null) it.semantics { this[SemanticsProperties.Text] = listOf(spoken, AnnotatedString(value)) } else it.spokenMint(value) },
+                style = if (figureSize > 0f) base.copy(fontSize = figureSize.sp) else base,
+                color = palette.ink,
+                textAlign = TextAlign.End,
+            )
+        }
         if (onClick != null) ClearAirIcon(glyph = ClearAirGlyph.CHEVRON, color = palette.ink, size = 18.dp)
     }
 }
@@ -281,3 +285,47 @@ private const val AMOUNT_LINE = 52f
 private const val AMOUNT_MIN = 24f
 private const val AMOUNT_WIDTH = 300f
 private const val AMOUNT_ADVANCE = 0.55f
+
+/** The gap between a label and an amount that moves to a line of its own. */
+private val AMOUNT_LINE_GAP = 2.dp
+
+/**
+ * The label and the amount of a line, [content] emitting the label first and the amount second. The amount sits at the end of the label's line when it fits
+ * beside the label, and moves whole to a line of its own, right-aligned, when it does not (#2287). It is measured at its natural width, so it is never broken
+ * inside its digits or between its number and unit. The two share a baseline when [baseline] is set, and are otherwise centred on each other, as a row is.
+ */
+@Composable
+internal fun LabelAmount(modifier: Modifier = Modifier, baseline: Boolean = true, content: @Composable () -> Unit) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val width = constraints.maxWidth
+        val name = measurables[0].measure(loose)
+        val amount = measurables[1].measure(loose.copy(maxWidth = Constraints.Infinity))
+        val gap = ClearAirSpacing.sm.roundToPx()
+        if (name.width + gap + amount.width <= width) {
+            val nameY: Int
+            val amountY: Int
+            val height: Int
+            if (baseline) {
+                val top = maxOf(name[FirstBaseline], amount[FirstBaseline])
+                nameY = top - name[FirstBaseline]
+                amountY = top - amount[FirstBaseline]
+                height = maxOf(nameY + name.height, amountY + amount.height)
+            } else {
+                height = maxOf(name.height, amount.height)
+                nameY = (height - name.height) / 2
+                amountY = (height - amount.height) / 2
+            }
+            layout(width, height) {
+                name.place(0, nameY)
+                amount.place(width - amount.width, amountY)
+            }
+        } else {
+            val amountTop = name.height + AMOUNT_LINE_GAP.roundToPx()
+            layout(width, amountTop + amount.height) {
+                name.place(0, 0)
+                amount.place(width - amount.width, amountTop)
+            }
+        }
+    }
+}

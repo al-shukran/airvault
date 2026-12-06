@@ -1,7 +1,6 @@
 package app.lumio.ui.send
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -12,7 +11,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import app.lensly.ui.theme.ClearAirSpacing
@@ -61,8 +59,8 @@ fun SendFeeRateSheet(
         },
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(ClearAirSpacing.lg)) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(text = "Network Fee", style = ClearAirType.titleL, color = palette.ink, modifier = Modifier.weight(1f))
+            LabelAmount(modifier = Modifier.fillMaxWidth(), baseline = false) {
+                Text(text = "Network Fee", style = ClearAirType.titleL, color = palette.ink)
                 Text(text = networkFee.orEmpty(), style = ClearAirType.rowValue, color = palette.ink)
             }
             Text(text = timing, style = ClearAirType.body, color = palette.ink2, modifier = Modifier.padding(top = ClearAirSpacing.xxs))
