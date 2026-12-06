@@ -1,6 +1,7 @@
 package app.lumio.ui.kit
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -21,7 +21,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,6 +56,10 @@ private val SPARK_SIZE = 6.dp
 private val SPARK_TOP = 4.dp
 private val SPARK_TO_ICON = 4.dp
 
+/** The label stops growing at its 130% size, 14.3 dp of text on a 16.9 dp line, so all five labels stay whole at larger text (#1778). */
+private val LABEL_SIZE_CAP = 14.3.dp
+private val LABEL_LINE_CAP = 16.9.dp
+
 /**
  * The tab bar at the foot of a tab's root screen. The active tab is ink with the amber spark above its icon; the others are ink2. Each tab is a
  * tab in TalkBack, and the bar clears the navigation bar.
@@ -60,6 +67,9 @@ private val SPARK_TO_ICON = 4.dp
 @Composable
 fun ClearAirTabBar(selected: LumioTab, onSelect: (LumioTab) -> Unit, modifier: Modifier = Modifier) {
     val palette = LocalClearAirPalette.current
+    val density = LocalDensity.current
+    val labelSize = with(density) { minOf(11f, LABEL_SIZE_CAP.toSp().value).sp }
+    val labelLine = with(density) { minOf(13f, LABEL_LINE_CAP.toSp().value).sp }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -76,7 +86,8 @@ fun ClearAirTabBar(selected: LumioTab, onSelect: (LumioTab) -> Unit, modifier: M
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxSize()
-                    .selectable(selected = active, role = Role.Tab, onClick = { onSelect(tab) }),
+                    .clickable(role = Role.Tab, onClick = { onSelect(tab) })
+                    .semantics { this.selected = active },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Top,
             ) {
@@ -87,7 +98,7 @@ fun ClearAirTabBar(selected: LumioTab, onSelect: (LumioTab) -> Unit, modifier: M
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = tab.label,
-                    style = ClearAirType.label.copy(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium),
+                    style = ClearAirType.label.copy(fontSize = labelSize, lineHeight = labelLine, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium),
                     color = tint,
                     maxLines = 1,
                 )
