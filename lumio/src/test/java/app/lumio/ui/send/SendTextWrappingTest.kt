@@ -13,6 +13,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -98,9 +100,11 @@ class SendTextWrappingTest {
     @Config(qualifiers = "w360dp-h400dp-xhdpi")
     fun theFeeSheetLastLineClearsTheNavigationBarWhenTheAdvancedFieldsMakeItTaller() {
         setAtFontScale(bottomBar = BAR_PX) { feeSheet() }
+        compose.onNodeWithText("Advanced").performScrollTo()
         compose.onNodeWithText("Advanced").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Priority Fee", substring = true, useUnmergedTree = true).assertExists("the advanced fields are shown")
+        compose.onNodeWithText("Changes apply when you close this sheet.", useUnmergedTree = true).performScrollTo()
 
         assertLastLineClearsTheBar()
     }

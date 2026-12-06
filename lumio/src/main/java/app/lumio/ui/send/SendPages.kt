@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,6 +49,7 @@ import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.evm.SendInput
 import app.lumio.receive.monogramOf
+import app.airvault.core.model.AddressGroups
 import app.lumio.ui.kit.ClearAirField
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
@@ -60,6 +62,8 @@ import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirStatusMark
 import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.ClearAirTone
+import app.lumio.ui.kit.canonicalAddress
+import app.lumio.ui.kit.spokenAddress
 import app.lumio.ui.shell.LumioPageScreen
 import kotlin.math.floor
 import kotlin.math.max
@@ -73,7 +77,20 @@ internal const val STEP_SIGN = 3
 internal const val STEP_SEND = 4
 
 /** An address the recipient can be picked from: its [title], its [detail] line and the [address] it sends to. */
-class SendChoice(val title: String, val detail: String, val address: String)
+class SendChoice(val title: String, val detail: String, val address: String, val index: String? = null)
+
+/** What a screen reader says of a send row's detail and address: the [detail], then the whole address character by character. */
+private fun rowDetailSpoken(detail: String, address: String): String? =
+    if (!isEvm(address)) null else listOf(detail, spokenAddress(address, lead = null).text).filter { it.isNotBlank() }.joinToString(", ")
+
+/** An EVM address is drawn after its detail, in the compact form the approved Ethereum frames show. */
+private fun isEvm(address: String): Boolean = address.startsWith("0x")
+
+/** The compact address after a row's detail, for an EVM address; null for any other. */
+private fun rowDetailAddress(address: String): String? = if (isEvm(address)) AddressGroups.compact(canonicalAddress(address)) else null
+
+/** The grouped address line under a row's header, for an address that is not EVM, as master draws it; null for an EVM address. */
+private fun rowFooterAddress(address: String): String? = if (isEvm(address)) null else address
 
 /** One line of the Review page's facts, under the recipient: its [label], its [value], and whether the value is set in the mono figures. */
 class SummaryRow(val label: String, val value: String, val mono: Boolean = false, val spoken: AnnotatedString? = null)
@@ -138,7 +155,7 @@ private fun SendPageFrame(bottomAction: (@Composable () -> Unit)?, content: @Com
         )
         bottomAction?.let {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.sm),
+                modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, top = ClearAirSpacing.sm, bottom = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) { it() }
         }
@@ -188,13 +205,13 @@ fun SendRecipientPage(
         onBack = onBack,
         onLock = onLock,
         bottomAction = {
-            SendHint(text = hint ?: "Tap a name, or paste or scan an address.")
+            SendHint(text = "Tap a name, or paste or scan an address.", bottom = 13.5.dp)
             ClearAirPrimaryButton(text = "Continue", onClick = onContinue, enabled = canContinue)
         },
     ) {
         SendStepper(current = STEP_RECIPIENT)
-        SendStepLabel(name = "Recipient", number = STEP_RECIPIENT + 1)
-        SendHeading(text = "Who Are You Sending To?", top = 18.dp, bottom = 18.dp)
+        SendStepLabel(name = "Recipient", number = STEP_RECIPIENT + 1, modifier = Modifier.padding(top = 5.dp))
+        SendHeading(text = "Who Are You Sending To?", top = 23.dp, bottom = 11.dp)
         ClearAirField(
             label = "Address or Name",
             value = value,
@@ -205,7 +222,7 @@ fun SendRecipientPage(
             keyboard = KeyboardType.Uri,
             trailing = {
                 if (value.isNotEmpty()) ClearAirIconButton(glyph = ClearAirGlyph.CLOSE, label = "Clear", onClick = { onValueChange("") })
-                ClearAirIconButton(
+                if (value.isEmpty()) ClearAirIconButton(
                     glyph = ClearAirGlyph.PASTE,
                     label = "Paste",
                     onClick = { clipboard.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let(onValueChange) },
@@ -213,13 +230,20 @@ fun SendRecipientPage(
                 ClearAirIconButton(glyph = ClearAirGlyph.SCAN, label = "Scan", onClick = onScan)
             },
         )
+        hint?.let {
+            Text(text = it, modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.xs), style = ClearAirType.body.copy(fontSize = 12.5.sp, lineHeight = 18.sp), color = palette.ink2)
+        }
         if (accounts.isNotEmpty()) {
-            SendGroupHeading(text = "Your Accounts", top = 22.dp)
+            SendGroupHeading(text = "Your Accounts", top = if (hint != null) 21.dp else 23.dp)
             accounts.forEachIndexed { index, choice ->
                 ClearAirRow(
                     title = choice.title,
+                    index = choice.index,
                     description = choice.detail.ifBlank { null },
-                    address = choice.address,
+                    descriptionAddress = rowDetailAddress(choice.address),
+                    address = rowFooterAddress(choice.address),
+                    descriptionSpoken = rowDetailSpoken(choice.detail, choice.address),
+                    descriptionLift = (-1).dp,
                     leading = { ClearAirMonogram(text = monogramOf(choice.title)) },
                     onClick = { onPick(choice) },
                     divider = index > 0,
@@ -228,12 +252,17 @@ fun SendRecipientPage(
             }
         }
         if (addressBook.isNotEmpty()) {
-            SendGroupHeading(text = "Address Book", top = ClearAirSpacing.lg, note = "from Lensly")
+            SendGroupHeading(text = "Address Book", top = 21.dp, note = "from Lensly")
+            Spacer(Modifier.height(2.dp))
             addressBook.forEachIndexed { index, choice ->
                 ClearAirRow(
                     title = choice.title,
+                    index = choice.index,
                     description = choice.detail.ifBlank { null },
-                    address = choice.address,
+                    descriptionAddress = rowDetailAddress(choice.address),
+                    address = rowFooterAddress(choice.address),
+                    descriptionSpoken = rowDetailSpoken(choice.detail, choice.address),
+                    descriptionLift = (-1).dp,
                     leading = { ClearAirMonogram(text = monogramOf(choice.title)) },
                     onClick = { onPick(choice) },
                     divider = index > 0,
@@ -255,7 +284,9 @@ fun SendAmountPage(
     toTitle: String,
     toDetail: String,
     toAddress: String,
+    toIndex: String? = null,
     fromTitle: String,
+    fromIndex: String? = null,
     fromDetail: String,
     /** The coin the send moves, when the owner can pick among several; the row opens [onAsset]. Null when the coin is chosen for them. */
     asset: String?,
@@ -294,26 +325,35 @@ fun SendAmountPage(
         },
     ) {
         SendStepper(current = STEP_AMOUNT)
-        SendStepLabel(name = "Amount", number = STEP_AMOUNT + 1)
-        SendGroupHeading(text = "To", top = ClearAirSpacing.md)
+        SendStepLabel(name = "Amount", number = STEP_AMOUNT + 1, modifier = Modifier.padding(top = 5.dp))
+        SendGroupHeading(text = "To", top = 22.dp)
         ClearAirRow(
             title = toTitle,
+            index = toIndex,
             description = toDetail.ifBlank { null },
-            address = toAddress,
+            descriptionAddress = rowDetailAddress(toAddress),
+            address = rowFooterAddress(toAddress),
+            descriptionSpoken = rowDetailSpoken(toDetail, toAddress),
+            titleLift = 2.dp,
+            indexLift = 2.5.dp,
             leading = { ClearAirMonogram(text = monogramOf(toTitle)) },
             trailing = { ClearAirTextAction(text = "Change", onClick = onChangeRecipient) },
             compact = true,
             modifier = Modifier.fullBleed(),
         )
-        SendGroupHeading(text = "From", top = ClearAirSpacing.xs)
+        SendGroupHeading(text = "From", top = 5.dp)
         ClearAirRow(
             title = fromTitle,
+            index = fromIndex,
             description = fromDetail,
             leading = { ClearAirMonogram(text = monogramOf(fromTitle)) },
+            titleLift = 2.dp,
+            descriptionLift = (-2).dp,
+            indexLift = 2.5.dp,
             compact = true,
-            modifier = Modifier.fullBleed(),
+            modifier = Modifier.fullBleed().padding(top = 4.dp),
         )
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(18.dp))
         SendAmountInput(value = amount, onValueChange = onAmount, symbol = symbol, error = amountError)
         amountError?.let {
             ClearAirStatusMark(glyph = "!", text = it, tone = ClearAirTone.Failed, modifier = Modifier.padding(top = ClearAirSpacing.xxs))
@@ -327,16 +367,16 @@ fun SendAmountPage(
             )
         }
         onUseMax?.let {
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.fillMaxWidth().offset(y = if (amountError == null) (-4).dp else (-2).dp), contentAlignment = Alignment.Center) {
                 ClearAirTextAction(text = "Use Max", onClick = it)
             }
         }
         Spacer(Modifier.height(ClearAirSpacing.xxs))
-        SendFactRow(label = "Network", value = networkName, text = true)
+        SendFactRow(label = "Network", value = networkName, text = true, modifier = Modifier.offset(y = if (amountError == null) (-7).dp else (-5).dp))
         if (asset != null && onAsset != null) SendFactRow(label = "Asset", value = asset, text = true, onClick = onAsset)
-        SendFactRow(label = "Network Fee", value = feeText ?: "Reading the network", hairline = spends != null, onClick = onFee)
+        SendFactRow(label = "Network Fee", value = feeText ?: "Reading the network", hairline = spends != null, onClick = onFee, modifier = Modifier.offset(y = if (amountError == null) (-2).dp else 0.dp))
         spends?.let { SendFactRow(label = "Spends", value = it, text = true, hairline = false, onClick = onSpends) }
-        note?.let { NoteCard(glyph = ClearAirGlyph.INFO, text = it, modifier = Modifier.padding(top = ClearAirSpacing.xs)) }
+        note?.let { NoteCard(glyph = ClearAirGlyph.INFO, text = it, modifier = Modifier.padding(top = ClearAirSpacing.xs), vertical = 14.dp) }
     }
 }
 
@@ -620,3 +660,4 @@ fun SendReadingPage(title: String, notice: String?, backLabel: String, onBack: (
         Text(text = notice ?: "Reading the network", style = ClearAirType.body, color = palette.ink2)
     }
 }
+

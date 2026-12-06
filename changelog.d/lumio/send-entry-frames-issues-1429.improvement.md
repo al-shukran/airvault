@@ -1,0 +1,1 @@
+Lumio's Ethereum send entry steps (recipient, amount, network fee sheet) are drawn as their approved frames: the account rows show the index and the shortened address, the Bitcoin-address hint sits under the field, and the amount page's rows and spacing follow the frame.

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -104,19 +105,19 @@ class SendScreenshotTest {
         }
 
     @Test
-    fun ethereumSendRecipient() = compose.lumioSnapshot("ethereum_send_recipient") {
+    fun ethereumSendRecipient() = compose.gestureFrame("ethereum_send_recipient") {
         SendRecipientPage(
             value = "",
             onValueChange = {},
             error = null,
             hint = null,
             canContinue = false,
-            accounts = accounts,
-            addressBook = book,
+            accounts = frameAccounts,
+            addressBook = frameBook,
             onPick = {},
             onScan = {},
             onContinue = {},
-            backLabel = "Account",
+            backLabel = "",
             offline = null,
             onBack = {},
             onLock = {},
@@ -125,19 +126,19 @@ class SendScreenshotTest {
 
     /** The recipient is not an address: the field says why under it, and Continue stays disabled. */
     @Test
-    fun ethereumSendRecipientInvalidAddress() = compose.lumioSnapshot("ethereum_send_recipient_invalid_address") {
+    fun ethereumSendRecipientInvalidAddress() = compose.gestureFrame("ethereum_send_recipient_invalid_address") {
         SendRecipientPage(
-            value = "0x5aAeb6053F3E",
+            value = "bc1q9h7w3kx0g2lz8f5yt6v4r0d8qsm3p2a7kxw5e",
             onValueChange = {},
             error = "This isn't a Monad Testnet address",
-            hint = null,
+            hint = "It looks like a Bitcoin address. To send BTC, start from a Bitcoin account.",
             canContinue = false,
-            accounts = accounts,
-            addressBook = book,
+            accounts = frameAccounts,
+            addressBook = emptyList(),
             onPick = {},
             onScan = {},
             onContinue = {},
-            backLabel = "Account",
+            backLabel = "",
             offline = null,
             onBack = {},
             onLock = {},
@@ -166,44 +167,19 @@ class SendScreenshotTest {
     }
 
     @Test
-    fun ethereumSendAmount() = compose.lumioSnapshot("ethereum_send_amount") {
-        SendAmountPage(
-            symbol = "MON",
-            toTitle = "FelixStone",
-            toDetail = "Your account",
-            toAddress = to,
-            fromTitle = "PulsarNova",
-            fromDetail = "12.5 MON available",
-            asset = null,
-            onAsset = null,
-            amount = "0.25",
-            onAmount = {},
-            amountError = null,
-            leaves = "Leaves 12.2466001 MON after the fee",
-            onUseMax = {},
-            networkName = monad.name,
-            feeText = "Up to 0.0033999 MON",
-            onFee = {},
-            note = "Chosen for you: Monad Testnet, the network this account sends on.",
-            canReview = true,
-            onReview = {},
-            onChangeRecipient = {},
-            backLabel = "Recipient",
-            offline = null,
-            onBack = {},
-            onLock = {},
-        )
-    }
+    fun ethereumSendAmount() = compose.gestureFrame("ethereum_send_amount") { FrameAmountPage() }
 
     /** The amount is more than the balance: the error takes the line under the amount, and Review is disabled. */
     @Test
-    fun ethereumSendAmountInsufficientFunds() = compose.lumioSnapshot("ethereum_send_amount_insufficient_funds") {
+    fun ethereumSendAmountInsufficientFunds() = compose.gestureFrame("ethereum_send_amount_insufficient_funds") {
         SendAmountPage(
             symbol = "MON",
             toTitle = "FelixStone",
             toDetail = "Your account",
-            toAddress = to,
+            toAddress = frameTo,
+            toIndex = "#0",
             fromTitle = "PulsarNova",
+            fromIndex = "#5",
             fromDetail = "12.5 MON available",
             asset = null,
             onAsset = null,
@@ -213,13 +189,13 @@ class SendScreenshotTest {
             leaves = null,
             onUseMax = {},
             networkName = monad.name,
-            feeText = null,
+            feeText = "Up to 0.0033999 MON",
             onFee = {},
             note = null,
             canReview = false,
             onReview = {},
             onChangeRecipient = {},
-            backLabel = "Recipient",
+            backLabel = "",
             offline = null,
             onBack = {},
             onLock = {},
@@ -371,17 +347,28 @@ class SendScreenshotTest {
         )
     }
 
-    /** The fee sheet on the Normal stop, with the fee cap and the tip in gwei under Advanced. */
+    /**
+     * The fee sheet on the Normal stop, over the Amount page as the frame has it, with the fee cap and the tip in gwei under Advanced. The sheet
+     * runs from the frame's top gap to the bottom of the frame, over the gesture strip too, so it is drawn over the whole frame.
+     */
     @Test
-    fun ethereumSendFeeSheet() = compose.lumioSnapshot("ethereum_send_fee_sheet") {
-        SendFeeSheet(
-            visible = true,
-            suggested = send(),
-            current = send(),
-            timing = "Arrives in about 1 second on Monad Testnet",
-            onApply = {},
-            onClose = {},
-        )
+    fun ethereumSendFeeSheet() = compose.lumioSnapshot(name = "ethereum_send_fee_sheet", frame = DpSize(360.dp, 740.dp)) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                ClearAirTestnetHatch(text = "TESTNET · TEST FUNDS HAVE NO VALUE")
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) { FrameAmountPage() }
+                Box(modifier = Modifier.height(24.dp))
+            }
+            SendFeeSheet(
+                visible = true,
+                suggested = feeSend(),
+                current = feeSend(),
+                timing = "Arrives in about 1 second on Monad Testnet",
+                initiallyAdvanced = true,
+                onApply = {},
+                onClose = {},
+            )
+        }
     }
 
     @Test
@@ -471,6 +458,72 @@ class SendScreenshotTest {
         ) }
     }
 
+    private val frameAccounts = listOf(
+        SendChoice(title = "FelixStone", detail = "Air 1", address = frameTo, index = "#0"),
+        SendChoice(title = "NothingLess", detail = "Air 1", address = "0x10207a3e98bc41d5e62f0b87c3a15d946e2b127a", index = "#1"),
+    )
+    private val frameBook = listOf(
+        SendChoice(title = "Exchange Deposit", detail = "Group Exchanges", address = "0x9f3c8a1e0d7c5b29f46e3a8d1c0b7e5f2a9c41d0"),
+        SendChoice(title = "Lena Park", detail = "Group Friends", address = "0x4b1e" + "c3".repeat(16) + "a07c"),
+    )
+
+    /** A golden of a send page in the approved frame's 360 x 740 dp, with the testnet band over the page as the nav host draws it on a testnet. */
+    private fun ComposeContentTestRule.gestureFrame(name: String, settleMs: Long = 0L, content: @Composable () -> Unit) =
+        lumioSnapshot(name = name, settleMs = settleMs, frame = DpSize(360.dp, 740.dp)) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                ClearAirTestnetHatch(text = "TESTNET · TEST FUNDS HAVE NO VALUE")
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) { content() }
+                Box(modifier = Modifier.height(24.dp))
+            }
+        }
+
+    /** The Amount page of the approved frames: 0.25 MON from PulsarNova to FelixStone, with the Monad Testnet fee and its note. */
+    @Composable
+    private fun FrameAmountPage() {
+        SendAmountPage(
+            symbol = "MON",
+            toTitle = "FelixStone",
+            toDetail = "Your account",
+            toAddress = frameTo,
+            toIndex = "#0",
+            fromTitle = "PulsarNova",
+            fromIndex = "#5",
+            fromDetail = "12.5 MON available",
+            asset = null,
+            onAsset = null,
+            amount = "0.25",
+            onAmount = {},
+            amountError = null,
+            leaves = "Leaves 12.2479 MON after the fee",
+            onUseMax = {},
+            networkName = monad.name,
+            feeText = "Up to 0.0033999 MON",
+            onFee = {},
+            note = "Chosen for you: Monad Testnet, the network this account sends on.",
+            canReview = true,
+            onReview = {},
+            onChangeRecipient = {},
+            backLabel = "",
+            offline = null,
+            onBack = {},
+            onLock = {},
+        )
+    }
+
+    /** The send of the fee sheet: the fee cap and the tip the frame shows under Advanced, 52 and 2 gwei. */
+    private fun feeSend(): PreparedSend = PreparedSend(
+        chain = monad,
+        index = 0,
+        from = from,
+        to = to,
+        valueWei = BigInteger.valueOf(25).multiply(BigInteger.TEN.pow(16)),
+        nonce = 7,
+        gasLimit = BigInteger.valueOf(21_000),
+        maxFeePerGas = BigInteger.valueOf(52_000_000_000L),
+        maxPriorityFeePerGas = BigInteger.valueOf(2_000_000_000L),
+        balanceWei = BigInteger.valueOf(125).multiply(BigInteger.TEN.pow(17)),
+    )
+
     private fun reviewRows(fromName: String): List<SummaryRow> = listOf(
         SummaryRow("Amount", "0.25 MON"),
         SummaryRow("Max Fee", "0.0033999 MON"),
@@ -479,3 +532,4 @@ class SendScreenshotTest {
         SummaryRow("From", fromName),
     )
 }
+

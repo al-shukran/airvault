@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,6 +30,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -52,6 +54,7 @@ fun ClearAirStopSlider(
     modifier: Modifier = Modifier,
     showStops: Boolean = true,
     surface: Color? = null,
+    labelLift: Dp = 0.dp,
 ) {
     val palette = LocalClearAirPalette.current
     val last = (labels.size - 1).coerceAtLeast(1)
@@ -99,7 +102,7 @@ fun ClearAirStopSlider(
                 drawCircle(color = palette.ink, radius = inset, center = thumb)
             }
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(modifier = Modifier.fillMaxWidth().offset(y = -labelLift), horizontalArrangement = Arrangement.SpaceBetween) {
             labels.forEachIndexed { index, label ->
                 Text(
                     text = label,
