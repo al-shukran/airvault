@@ -115,7 +115,7 @@ New test classes and new pure JVM modules need no CI change: the unit step runs 
 ### 2.3 Speed levers
 
 - `org.gradle.configuration-cache=true` and the build cache are on. CI never saves the configuration cache (it records the runner's JDK path).
-- The dependency cache is keyed on the build files; master saves one pruned build cache (`bc-master`) that pull requests restore (`scripts/ci/README.md`).
+- The dependency cache is keyed on the build files; each master push saves one pruned build cache (`bc-master-<run id>`) that pull requests restore (`scripts/ci/README.md`).
 - Gradle runs the modules' tasks in parallel inside the one job (`org.gradle.parallel=true`), so splitting the gate into more jobs would only add queueing.
 
 ### 2.4 Master and the ci-red alarm

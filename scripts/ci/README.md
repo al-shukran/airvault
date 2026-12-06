@@ -102,7 +102,7 @@ Runs that never start a job:
   the pull request closes.
 - `bc-master-<run id>` entries hold `~/.gradle/caches/build-cache-1`. Only a push to master saves one, even when a step fails. A pull
   request and a push restore the newest `bc-master-` entry (restore-keys), and a pull request saves nothing. The scheduled
-  `prune-build-cache` job of `nightly.yml` deletes all but the newest entry, the only job with `actions: write`. A master push saves only the entries its run
+  `prune-build-cache` job of `nightly.yml` deletes all but the newest entry, the only build-cache pruning job with `actions: write`. A master push saves only the entries its run
   read or stored (`prune-build-cache.sh`: every entry gets an access time of 1970 after the restore, and the entries not read since
   are deleted before the save). Unpruned, an entry grew to 2.3 GB in two days (#1115).
 - GitHub evicts least recently used entries over 10 GB per repository. After an eviction the next run compiles cold, which is
