@@ -10,9 +10,13 @@ import org.junit.Test
 import org.web3j.utils.Numeric
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+
+private const val UNSUPPORTED_TYPE = "This request names a signing type Lensly does not read."
 
 class SolSignRequestTest {
 
@@ -44,9 +48,13 @@ class SolSignRequestTest {
     fun signTypeOneAndTwoDecodeAndOtherValuesAreRefused() {
         assertEquals(SolSignType.TRANSACTION, okOf(SolSignRequest.decode(payload(signType = Cbor.Uint(1)))).signType)
         assertEquals(SolSignType.MESSAGE, okOf(SolSignRequest.decode(payload(signType = Cbor.Uint(2)))).signType)
-        for (wire in listOf(0L, 3L, 255L)) {
-            assertTrue(rejectedReason(payload(signType = Cbor.Uint(wire))).contains("unsupported signType"), "signType $wire")
+        // The refusal names the rule only: the scanned value never reaches the text the owner reads (#2021).
+        for (wire in listOf(0L, 3L, 255L, 987_654_321L)) {
+            val reason = rejectedReason(payload(signType = Cbor.Uint(wire)))
+            assertEquals(UNSUPPORTED_TYPE, reason, "signType $wire")
+            assertFalse(reason.contains(wire.toString()), reason)
         }
+        assertNotEquals(UNSUPPORTED_TYPE, rejectedReason(payload(signType = null)))
     }
 
     @Test

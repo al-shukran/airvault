@@ -96,7 +96,7 @@ class EthSignRequest(
             if (signData.size > MAX_SIGN_DATA_BYTES) malformed("signData exceeds $MAX_SIGN_DATA_BYTES bytes")
 
             val typeValue = uintOf(fields[3L] ?: malformed("dataType is missing"), "dataType")
-            val dataType = DataType.fromWire(typeValue) ?: malformed("unsupported dataType $typeValue")
+            val dataType = DataType.fromWire(typeValue) ?: malformed("This request names a signing type Lensly does not read.")
 
             val chainId = fields[4L]?.let { uintOf(it, "chainId") }
 

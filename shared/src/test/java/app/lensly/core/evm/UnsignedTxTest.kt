@@ -6,11 +6,15 @@ import app.airvault.chains.evm.signer.UnsignedTx
 import app.lensly.core.parse.ParserLimits
 import java.math.BigInteger
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import org.junit.Test
 import org.web3j.crypto.RawTransaction
 import org.web3j.crypto.TransactionEncoder
 import org.web3j.utils.Numeric
+
+private const val NOT_A_TRANSACTION_TYPE = "This request marks a transaction with a signing type that is not for transactions."
 
 class UnsignedTxTest {
 
@@ -118,8 +122,14 @@ class UnsignedTxTest {
     @Test
     fun refusesDataTypesOtherThanTransactions() {
         val legacy = TxSamples.legacyPayload()
-        assertRejected(UnsignedTx.decode(legacy, DataType.PERSONAL_MESSAGE))
-        assertRejected(UnsignedTx.decode(legacy, DataType.TYPED_DATA))
+        // The refusal names the rule only: the request's dataType never reaches the text the owner reads (#2021).
+        for (dataType in listOf(DataType.PERSONAL_MESSAGE, DataType.TYPED_DATA)) {
+            val rejected = assertIs<UnsignedTx.Result.Rejected>(UnsignedTx.decode(legacy, dataType))
+            assertEquals(NOT_A_TRANSACTION_TYPE, rejected.reason)
+            assertFalse(rejected.reason.contains(dataType.wire.toString()), rejected.reason)
+        }
+        val malformed = assertIs<UnsignedTx.Result.Rejected>(UnsignedTx.decode(EvmFixtures.rlpString(byteArrayOf(1, 2, 3)), DataType.TRANSACTION))
+        assertNotEquals(NOT_A_TRANSACTION_TYPE, malformed.reason)
     }
 
     @Test

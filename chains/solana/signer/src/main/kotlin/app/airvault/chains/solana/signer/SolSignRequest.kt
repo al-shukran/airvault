@@ -126,7 +126,7 @@ class SolSignRequest(
             }
 
             val typeValue = uintOf(fields[6L] ?: malformed("signType is missing"), "signType")
-            val signType = SolSignType.fromWire(typeValue) ?: malformed("unsupported signType $typeValue")
+            val signType = SolSignType.fromWire(typeValue) ?: malformed("This request names a signing type Lensly does not read.")
 
             // The cluster is optional. A name Lensly does not hold is refused, so the review never shows a network it cannot name.
             val cluster = fields[7L]?.let { SolCluster.fromWire(textOf(it, "cluster")) ?: malformed("unsupported cluster") }

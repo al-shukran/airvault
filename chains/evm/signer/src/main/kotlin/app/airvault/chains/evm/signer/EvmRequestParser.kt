@@ -49,6 +49,9 @@ internal fun reviewChainId(parsed: ParsedRequest): Long? =
  * that a parse refuses still carries the refusal in its body, so the review shows it.
  */
 object EvmRequestParser : RequestParser {
+    /** The refusal of a chain ID that is not a valid CAIP-2 reference. It names the rule only, never the scanned value (#2021). */
+    internal const val INVALID_CHAIN_ID = "This request names a chain ID that is not valid."
+
     override fun parse(urType: String, cbor: ByteArray, limits: ParserLimits): ParseOutcome {
         if (urType != EthSignRequest.UR_TYPE) return ParseOutcome.Refused(EthSignRequest.WRONG_UR_TYPE)
         val effective = limits.lowerTo(EVM_LIMITS)
@@ -61,7 +64,7 @@ object EvmRequestParser : RequestParser {
             return ParseOutcome.Refused("signData exceeds ${effective.maxSignDataBytes} bytes")
         }
         request.chainId?.let { id ->
-            runCatching { ChainId("eip155:$id") }.getOrNull() ?: return ParseOutcome.Refused("chain id $id is not valid")
+            runCatching { ChainId("eip155:$id") }.getOrNull() ?: return ParseOutcome.Refused(INVALID_CHAIN_ID)
         }
         val kind = when (request.dataType) {
             DataType.TRANSACTION, DataType.TYPED_TRANSACTION -> RequestKind.TRANSACTION

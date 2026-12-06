@@ -3,9 +3,11 @@ package app.airvault.chains.evm.signer
 import app.airvault.core.signer.ParseOutcome
 import app.lensly.core.parse.ParserLimits
 import app.lensly.core.parse.WireException
+import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.PathStep
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 
@@ -70,5 +72,44 @@ class EvmRequestParserTest {
         val outcome = EvmRequestParser.parse(EthSignRequest.UR_TYPE, payload, ParserLimits())
 
         assertIs<ParseOutcome.Refused>(outcome)
+    }
+
+    // The refusal names the rule only: the scanned chain ID never reaches the text the owner reads (#2021). No scanned
+    // request reaches it today, because a CBOR unsigned integer is at most 19 digits and so always a valid CAIP-2 reference.
+    @Test
+    fun theChainIdRefusalNamesTheRuleAndNoScannedValue() {
+        assertEquals("This request names a chain ID that is not valid.", EvmRequestParser.INVALID_CHAIN_ID)
+        assertFalse(EvmRequestParser.INVALID_CHAIN_ID.any { it.isDigit() }, EvmRequestParser.INVALID_CHAIN_ID)
+    }
+
+    @Test
+    fun theLargestChainIdARequestCanCarryIsReadNotRefused() {
+        for (chainId in listOf(0L, 1L, Long.MAX_VALUE)) {
+            val outcome = EvmRequestParser.parse(EthSignRequest.UR_TYPE, messageRequest(chainId), ParserLimits())
+
+            assertIs<ParseOutcome.Parsed>(outcome, "chain id $chainId: $outcome")
+        }
+    }
+
+    private fun messageRequest(chainId: Long): ByteArray {
+        val path = Cbor.Tagged(
+            304,
+            Cbor.Dict(
+                listOf(
+                    Cbor.Uint(1) to Cbor.Arr(listOf(Cbor.Uint(44), Cbor.Bool(true), Cbor.Uint(60), Cbor.Bool(true))),
+                    Cbor.Uint(2) to Cbor.Uint(0x12345678),
+                ),
+            ),
+        )
+        return Cbor.encode(
+            Cbor.Dict(
+                listOf(
+                    Cbor.Uint(2) to Cbor.Bytes("hello".toByteArray()),
+                    Cbor.Uint(3) to Cbor.Uint(DataType.PERSONAL_MESSAGE.wire.toLong()),
+                    Cbor.Uint(4) to Cbor.Uint(chainId),
+                    Cbor.Uint(5) to path,
+                ),
+            ),
+        )
     }
 }

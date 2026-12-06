@@ -7,12 +7,16 @@ import app.lensly.core.wallet.toHex
 import com.sparrowwallet.hummingbird.UR
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
 import org.web3j.utils.Numeric
+
+private const val UNSUPPORTED_TYPE = "This request names a signing type Lensly does not read."
 
 class EthSignRequestTest {
 
@@ -46,10 +50,14 @@ class EthSignRequestTest {
         for (wire in 1..4) {
             assertEquals(wire, okOf(EthSignRequest.decode(payload(dataType = Cbor.Uint(wire.toLong())))).dataType.wire)
         }
-        for (wire in listOf(0L, 5L, 255L)) {
+        // The refusal names the rule only: the scanned value never reaches the text the owner reads (#2021).
+        for (wire in listOf(0L, 5L, 255L, 987_654_321L)) {
             val rejected = assertIs<EthSignRequest.Result.Rejected>(EthSignRequest.decode(payload(dataType = Cbor.Uint(wire))))
-            assertTrue(rejected.reason.contains("unsupported dataType"), rejected.reason)
+            assertEquals(UNSUPPORTED_TYPE, rejected.reason)
+            assertFalse(rejected.reason.contains(wire.toString()), rejected.reason)
         }
+        val missing = assertIs<EthSignRequest.Result.Rejected>(EthSignRequest.decode(payload(dataType = null)))
+        assertNotEquals(UNSUPPORTED_TYPE, missing.reason)
     }
 
     @Test
