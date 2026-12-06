@@ -11,6 +11,7 @@ import app.airvault.core.model.Review
 import app.airvault.core.signer.EcdsaSignature
 import app.airvault.core.signer.KeyAccess
 import app.airvault.core.signer.Path
+import app.lensly.app.bitcoinNetworkName
 import app.lensly.core.wallet.WalletKeyAccess
 import fr.acinq.bitcoin.ByteVector
 import fr.acinq.bitcoin.Satoshi
@@ -52,11 +53,12 @@ internal object BtcSignedFixtures {
         ),
     )
 
-    /** The chain and the network label a review of [network] shows, as the manifest names them. */
+    /** The chain a review of [network] shows, as the manifest names it. */
     fun chainOf(network: BtcNetwork) = manifestOf(network).chainId
 
+    /** The network label a review of [network] shows: the name the screens show, from bitcoinNetworkName (#2160). */
     fun labelOf(network: BtcNetwork): NetworkLabel =
-        manifestOf(network).let { NetworkLabel(name = it.name, testnet = it.testnet, detail = null) }
+        NetworkLabel(name = bitcoinNetworkName(network), testnet = network == BtcNetwork.TESTNET4, detail = null)
 
     private fun manifestOf(network: BtcNetwork) = bitcoinManifest.networks.single { it.testnet == (network == BtcNetwork.TESTNET4) }
 
