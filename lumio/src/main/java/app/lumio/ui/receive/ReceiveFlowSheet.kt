@@ -2,6 +2,7 @@ package app.lumio.ui.receive
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -20,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,12 +31,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,6 +62,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.withStyle
 import app.lumio.ui.kit.spokenFullAddress
 import app.lumio.ui.kit.ClearAirEyebrow
+import app.lumio.ui.kit.uppercaseKeepingMints
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
 import app.lumio.ui.kit.ClearAirIconButton
@@ -87,6 +94,21 @@ private val SEARCH_CORNER = 24.dp
 
 /** The inset of a step's back arrow, whose 48 dp target starts here. */
 private val BACK_INSET = 6.dp
+
+/** The box of a step's back arrow, as the icon button lays it out. */
+private val BACK_BOX = 44.dp
+
+/** The space above a step's label, as the eyebrow sets it. */
+private val EYEBROW_TOP = 18.dp
+
+/**
+ * The split back arrow is raised this far above where the layout centres it on the label's first line: at 130% and 200% text, without the rise the arrow's
+ * centre sits about 2 dp below the first line's centre (ReceiveStepHeaderTest measures it).
+ */
+private val ARROW_RISE = 2.dp
+
+/** The no-break space that keeps "step 3 of 3" on one line. */
+private const val NO_BREAK_SPACE = '\u00A0'
 
 /** The initials of an account: the label face, bold, at 12.5 sp, as the frame sets them. */
 private val MONOGRAM = ClearAirType.label.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
@@ -121,14 +143,16 @@ internal fun ReceiveFlowSheet(
 
             is ReceiveStep.ChooseNetwork -> ReceiveNetworkStep(
                 coin = step.coin,
-                label = "Receive ${step.coin.symbol} · Step $networkNumber of $total",
+                context = "Receive ${step.coin.symbol}",
+                position = "Step $networkNumber of $total",
                 onBack = if (flow.canGoBack) flow::back else null,
                 onPick = { network -> flow.choose(flow.answers.copy(network = network)) },
             )
 
             is ReceiveStep.ChooseAccount -> ReceiveAccountStep(
                 network = step.network,
-                label = "Receive ${step.coin.symbol} on ${step.network.label} · Step $total of $total",
+                context = "Receive ${step.coin.symbol} on ${step.network.label}",
+                position = "Step $total of $total",
                 onBack = if (flow.canGoBack) flow::back else null,
                 onPick = { account -> flow.choose(flow.answers.copy(account = account)) },
             )
@@ -261,13 +285,14 @@ private fun CoinRow(coin: ReceiveCoin, divider: Boolean, onPick: (ReceiveCoin) -
 @Composable
 private fun ReceiveNetworkStep(
     coin: ReceiveCoin,
-    label: String,
+    context: String,
+    position: String,
     onBack: (() -> Unit)?,
     onPick: (ReceiveNetwork) -> Unit,
 ) {
     val palette = LocalClearAirPalette.current
     ReceiveSheetFrame(height = CHOICE_SHEET_HEIGHT) {
-        StepHeader(label = label, onBack = onBack)
+        StepHeader(context = context, position = position, onBack = onBack)
         Text(
             text = "On Which Network?",
             style = ClearAirType.titleL,
@@ -291,13 +316,14 @@ private fun ReceiveNetworkStep(
 @Composable
 private fun ReceiveAccountStep(
     network: ReceiveNetwork,
-    label: String,
+    context: String,
+    position: String,
     onBack: (() -> Unit)?,
     onPick: (ReceiveAccount) -> Unit,
 ) {
     val palette = LocalClearAirPalette.current
     ReceiveSheetFrame(height = ACCOUNT_SHEET_HEIGHT) {
-        StepHeader(label = label, onBack = onBack)
+        StepHeader(context = context, position = position, onBack = onBack)
         Text(
             text = "Into Which Account?",
             style = ClearAirType.titleL,
@@ -349,18 +375,46 @@ private fun RadioRow(
     )
 }
 
-/** The eyebrow of a step, with a back arrow in front of it when the step has one to go back to. */
+/**
+ * The eyebrow of a step, with a back arrow in front of it when the step has one to go back to. The label is one line while all of it fits beside the arrow.
+ * Otherwise [position] moves to a line of its own, with no break inside it and without the dot, and [context] wraps only between words. The arrow is centred
+ * on the label's first line, and TalkBack reads the same label in both forms.
+ */
 @Composable
-private fun StepHeader(label: String, onBack: (() -> Unit)?) {
-    // With a back arrow, its 48 dp target starts 6 dp in, which puts the arrow's glyph at 19 dp as the frame does, and the eyebrow after it.
-    Row(
+private fun StepHeader(context: String, position: String, onBack: (() -> Unit)?) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    // The style the label is drawn in, so the layout measured here is the one on screen.
+    val textStyle = LocalTextStyle.current.merge(ClearAirType.eyebrow)
+    val spoken = "$context, ${position.replaceFirstChar { it.lowercaseChar() }}"
+    BoxWithConstraints(
         modifier = Modifier.padding(start = if (onBack != null) BACK_INSET else ClearAirSpacing.gutter, end = ClearAirSpacing.gutter).offset(y = EYEBROW_LIFT),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (onBack != null) {
-            ClearAirIconButton(glyph = ClearAirGlyph.BACK, label = "Back", onClick = onBack, modifier = Modifier.offset(y = 7.dp))
+        val whole = "$context · $position"
+        val beside = (constraints.maxWidth - (if (onBack != null) with(density) { BACK_BOX.roundToPx() } else 0)).coerceAtLeast(0)
+        val fit = measurer.measure(text = uppercaseKeepingMints(whole), style = textStyle, constraints = Constraints(maxWidth = beside))
+        val oneLine = fit.lineCount == 1
+        // At one line the label is centred in the row, and the arrow keeps its 100% drop of half a line. Split, the label starts at the top of the row,
+        // and the arrow is centred on the label's first line.
+        val label = if (oneLine) whole else context + "\n" + position.replace(' ', NO_BREAK_SPACE)
+        val shown = if (oneLine) fit else measurer.measure(text = uppercaseKeepingMints(label), style = textStyle, constraints = Constraints(maxWidth = beside))
+        val arrowDrop = if (oneLine) {
+            with(density) { ClearAirType.eyebrow.lineHeight.toDp() / 2 }
+        } else {
+            with(density) { ((shown.getLineTop(0) + shown.getLineBottom(0)) / 2f).toDp() } + EYEBROW_TOP - BACK_BOX / 2 - ARROW_RISE
         }
-        ClearAirEyebrow(text = label)
+        Row(verticalAlignment = if (oneLine) Alignment.CenterVertically else Alignment.Top) {
+            if (onBack != null) {
+                ClearAirIconButton(glyph = ClearAirGlyph.BACK, label = "Back", onClick = onBack, modifier = Modifier.offset(y = arrowDrop))
+            }
+            ClearAirEyebrow(
+                text = label,
+                top = 0.dp,
+                modifier = Modifier.padding(top = EYEBROW_TOP).semantics(mergeDescendants = true) {
+                    contentDescription = spoken
+                },
+            )
+        }
     }
 }
 
