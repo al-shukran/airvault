@@ -30,4 +30,16 @@ class ReviewNetworkLogoTest {
 
         compose.onNodeWithText("E").assertDoesNotExist()
     }
+
+    @Test
+    fun aNetworkNamedOtherThanEthereumNeverShowsTheEthereumLogo() {
+        // A history record's chain is only its address's family, so chain 1 is not proof of Ethereum mainnet (#2075).
+        compose.setContent {
+            LumenTheme {
+                ChainNetworkLogo(chain = ChainId("eip155:1"), networkName = "Monad Testnet", networks = emptyList(), size = 16.dp)
+            }
+        }
+
+        compose.onNodeWithText("M").assertExists()
+    }
 }
