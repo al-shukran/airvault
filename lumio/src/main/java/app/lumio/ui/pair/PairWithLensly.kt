@@ -45,6 +45,12 @@ const val PAIR_PUBLIC_ONLY = "Lumio reads public addresses only. Your keys stay 
 /** What the page says when the owner asks where Pair is on Lensly. */
 private const val PAIR_HELP = "On Lensly, open Pair and choose the wallet to share. Hold Lensly's code inside the frame."
 
+/**
+ * The width of the Camera Denied words on Pair. The approved frame breaks them after "read" (Lumio needs the camera to read / Lensly's code. Nothing is
+ * recorded.), which a 250 dp line does not do.
+ */
+internal val PAIR_CAMERA_DENIED_WIDTH = 220.dp
+
 /** The height of the frame's camera: the page's scan frame is the same size when the camera is refused. */
 private val CAMERA_FRAME_HEIGHT = 300.dp
 
@@ -80,7 +86,12 @@ fun PairWithLensly(
         PAIR_STEPS.forEachIndexed { index, step -> NumberedStep(number = index + 1, text = step) }
         Spacer(Modifier.height(5.dp))
         if (denied) {
-            CameraDeniedNote(onOpenSettings = null, text = PAIR_CAMERA_DENIED_TEXT, modifier = Modifier.fillMaxWidth().height(CAMERA_FRAME_HEIGHT))
+            CameraDeniedNote(
+                onOpenSettings = null,
+                text = PAIR_CAMERA_DENIED_TEXT,
+                modifier = Modifier.fillMaxWidth().height(CAMERA_FRAME_HEIGHT),
+                textWidth = PAIR_CAMERA_DENIED_WIDTH,
+            )
         } else {
             SegmentedViewfinder(progress = progress, complete = complete, caption = status, viewport = viewport)
             Spacer(Modifier.height(12.dp))
