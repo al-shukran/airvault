@@ -86,6 +86,20 @@ class HomeScreenshotTest {
     fun narrowEndLight() = frame("home_narrow_360_end_light", width = NARROW) { Home(rows = mockRows(), end = true) }
 
     @Test
+    fun narrowFont13Light() = frame("home_narrow_360_font_1_3_light", width = NARROW, fontScale = 1.3f) { Home(rows = mockRows()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_DARK_QUALIFIERS)
+    fun narrowFont13Dark() = frame("home_narrow_360_font_1_3_dark", width = NARROW, fontScale = 1.3f) { Home(rows = mockRows()) }
+
+    @Test
+    fun narrowFont20Light() = frame("home_narrow_360_font_2_light", width = NARROW, fontScale = 2f) { Home(rows = mockRows()) }
+
+    @Test
+    @Config(qualifiers = LUMIO_DARK_QUALIFIERS)
+    fun narrowFont20Dark() = frame("home_narrow_360_font_2_dark", width = NARROW, fontScale = 2f) { Home(rows = mockRows()) }
+
+    @Test
     fun fallLight() = frame("home_fall_light") { Home(rows = fallingRows()) }
 
     @Test
@@ -106,8 +120,8 @@ class HomeScreenshotTest {
     }
 
     /** A golden of [content] in the mock's frame, with the mock's 24 dp gesture area under the tab bar, which a phone's navigation inset gives it. */
-    private fun frame(name: String, width: Int = WIDE, content: @Composable () -> Unit) =
-        compose.lumioSnapshot(name = name, frame = DpSize(width.dp, HEIGHT.dp)) {
+    private fun frame(name: String, width: Int = WIDE, fontScale: Float = 1f, content: @Composable () -> Unit) =
+        compose.lumioSnapshot(name = name, frame = DpSize(width.dp, HEIGHT.dp), fontScale = fontScale) {
             Column(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.weight(1f)) { content() }
                 Spacer(Modifier.height(GESTURE_AREA.dp))
