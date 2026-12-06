@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -164,7 +165,8 @@ fun ExploreScreen(
 /**
  * The line under a provider: its status mark and word in the colour of its state, blue for Working, amber for Rate-Limited and the quiet grey for Off, then the
  * note that says why when there is one, or else what the provider supplies. The mark is drawn, so the word is the line's one text for the status, and the
- * colour is never alone.
+ * colour is never alone. Above [NOTE_UNDER_STATUS_SCALE] the note goes under the status and wraps between words, so a large font never squeezes it beside
+ * the status (#1794).
  */
 @Composable
 private fun RowScope.ProviderLine(row: ProviderRow) {
@@ -175,15 +177,26 @@ private fun RowScope.ProviderLine(row: ProviderRow) {
         is ProviderStatus.CircuitOpen, is ProviderStatus.CoolingDown -> palette.sparkText
         ProviderStatus.Off, ProviderStatus.NotActive, ProviderStatus.NeedsKey -> palette.ink2
     }
-    StatusMark(status, color)
-    Text(
-        text = providerStatusName(status),
-        style = ROW_DESCRIPTION.copy(fontFamily = ClearAirType.rowTitle.fontFamily, fontWeight = FontWeight.SemiBold).inLineBox(),
-        color = color,
-    )
-    (providerStatusNote(status) ?: providerCoverage(row.id))?.let { note ->
-        Spacer(Modifier.width(NOTE_GAP))
-        Text(text = "· $note", style = ROW_DESCRIPTION.inLineBox(), color = palette.ink2)
+    val statusLine: @Composable RowScope.() -> Unit = {
+        StatusMark(status, color)
+        Text(
+            text = providerStatusName(status),
+            style = ROW_DESCRIPTION.copy(fontFamily = ClearAirType.rowTitle.fontFamily, fontWeight = FontWeight.SemiBold).inLineBox(),
+            color = color,
+        )
+    }
+    val note = providerStatusNote(status) ?: providerCoverage(row.id)
+    when {
+        note == null -> statusLine()
+        LocalDensity.current.fontScale > NOTE_UNDER_STATUS_SCALE -> Column {
+            Row(verticalAlignment = Alignment.CenterVertically, content = statusLine)
+            Text(text = "· $note", style = ROW_DESCRIPTION.inLineBox(), color = palette.ink2)
+        }
+        else -> {
+            statusLine()
+            Spacer(Modifier.width(NOTE_GAP))
+            Text(text = "· $note", style = ROW_DESCRIPTION.inLineBox(), color = palette.ink2)
+        }
     }
 }
 
@@ -266,3 +279,6 @@ private val CHECK_BOX_WIDTH = 14.5.dp
 private val MARK_BOX_WIDTH = 12.4.dp
 private val MARK_BOX_HEIGHT = 14.dp
 private val NOTE_GAP = 3.5.dp
+
+/** Above this font scale the provider note goes under its status. At 100% and 130% it stays beside the status. */
+private const val NOTE_UNDER_STATUS_SCALE = 1.3f

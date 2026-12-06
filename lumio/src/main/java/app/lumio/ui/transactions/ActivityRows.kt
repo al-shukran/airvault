@@ -104,8 +104,6 @@ fun ActivityRowItem(item: TxFeedItem, names: Map<String, String>, zone: ZoneId, 
                     text = line.detail,
                     style = if (frame) ClearAirType.caption.inLineBox() else ClearAirType.body,
                     color = palette.ink2,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
             }
