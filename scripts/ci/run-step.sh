@@ -119,8 +119,8 @@ run_guard() {
             done < <(find "$ROOT/scripts" -type f -name '*.sh' | sort)
             echo "run-step: bash -n passed for $scripts script(s)"
             ;;
-        # The vendored brotli tree matches the checksums recorded for upstream v1.2.1 (app/src/main/cpp/brotli/UPSTREAM.sha256).
-        brotli) (cd app/src/main/cpp/brotli && shasum -a 256 -c --quiet UPSTREAM.sha256) ;;
+        # The vendored brotli tree matches the checksums recorded for upstream v1.2.1, with no unlisted file (app/src/main/cpp/brotli/UPSTREAM.sha256, #2094).
+        brotli) "$ROOT/scripts/ci/check-brotli.sh" "$ROOT" ;;
         test-network | mnemonics | cleartext-sources | java-sources | release-log-identifiers | address-short | vault-entry-callers | \
             unlock-stretch | key-access-callers | chains-dependencies | fs-claims | workflow-guards)
             "scripts/ci/check-$1.sh"
