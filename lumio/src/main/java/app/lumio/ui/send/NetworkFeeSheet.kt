@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -74,7 +76,9 @@ fun SendFeeSheet(
         top = 222.dp,
         fill = true,
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(top = 11.dp)) {
+        // The sheet is as tall as the screen allows, so on a short screen the content scrolls and the Advanced fields stay reachable.
+        val scroll = rememberScrollState()
+        Column(modifier = Modifier.fillMaxWidth().verticalScroll(scroll).padding(top = 11.dp)) {
             Row(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter), verticalAlignment = Alignment.CenterVertically) {
                 // The title is measured first at its own width, so the amount takes only the room left and wraps between words, never the title.
                 Text(text = "Network Fee", style = ClearAirType.titleL, color = palette.ink)
