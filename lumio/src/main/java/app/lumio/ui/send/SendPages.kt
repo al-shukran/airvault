@@ -262,6 +262,9 @@ fun SendAmountPage(
     feeText: String?,
     /** Opens the fee sheet. Null when the chain has no fee to choose, and the fee is then a plain line. */
     onFee: (() -> Unit)?,
+    /** The row that opens coin control, with its words, such as "Spends – 5 Inputs". Null when the chain has no coins to choose, and no row shows. */
+    spends: String? = null,
+    onSpends: (() -> Unit)? = null,
     note: String?,
     canReview: Boolean,
     onReview: () -> Unit,
@@ -324,7 +327,8 @@ fun SendAmountPage(
         Spacer(Modifier.height(ClearAirSpacing.xxs))
         SendFactRow(label = "Network", value = networkName, text = true)
         if (asset != null && onAsset != null) SendFactRow(label = "Asset", value = asset, text = true, onClick = onAsset)
-        SendFactRow(label = "Network Fee", value = feeText ?: "Reading the network", hairline = false, onClick = onFee)
+        SendFactRow(label = "Network Fee", value = feeText ?: "Reading the network", hairline = spends != null, onClick = onFee)
+        spends?.let { SendFactRow(label = it, value = "", hairline = false, onClick = onSpends) }
         note?.let { NoteCard(glyph = ClearAirGlyph.INFO, text = it, modifier = Modifier.padding(top = ClearAirSpacing.xs)) }
     }
 }
