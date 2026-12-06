@@ -228,7 +228,7 @@ internal fun SendFactRow(
         horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.sm),
         verticalAlignment = Alignment.Top,
     ) {
-        LabelAmount(modifier = Modifier.weight(1f)) {
+        LabelAmount(modifier = Modifier.weight(1f), amount = !text) {
             Text(
                 text = label,
                 style = ClearAirType.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
@@ -290,41 +290,44 @@ private const val AMOUNT_ADVANCE = 0.55f
 private val AMOUNT_LINE_GAP = 2.dp
 
 /**
- * The label and the amount of a line, [content] emitting the label first and the amount second. The amount sits at the end of the label's line when it fits
- * beside the label, and moves whole to a line of its own, right-aligned, when it does not (#2287). It is measured at its natural width, so it is never broken
- * inside its digits or between its number and unit. The two share a baseline when [baseline] is set, and are otherwise centred on each other, as a row is.
+ * The label and the value of a line, [content] emitting the label first and the value second. An [amount] sits at the end of the label's line when it fits
+ * beside the label. Otherwise it moves whole to a line of its own, right-aligned, and is measured at its natural width, so it is never broken inside its
+ * digits or between its number and unit (#2287). A value that is not an amount, such as a name or an address, stays beside the label and wraps in the room
+ * the label leaves. The two share a baseline when [baseline] is set, and are otherwise centred on each other, as a row is.
  */
 @Composable
-internal fun LabelAmount(modifier: Modifier = Modifier, baseline: Boolean = true, content: @Composable () -> Unit) {
+internal fun LabelAmount(modifier: Modifier = Modifier, baseline: Boolean = true, amount: Boolean = true, content: @Composable () -> Unit) {
     Layout(content = content, modifier = modifier) { measurables, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val width = constraints.maxWidth
-        val name = measurables[0].measure(loose)
-        val amount = measurables[1].measure(loose.copy(maxWidth = Constraints.Infinity))
         val gap = ClearAirSpacing.sm.roundToPx()
-        if (name.width + gap + amount.width <= width) {
+        val name = measurables[0].measure(loose)
+        val room = (width - name.width - gap).coerceAtLeast(0)
+        val value = measurables[1].measure(if (amount) loose.copy(maxWidth = Constraints.Infinity) else Constraints(minWidth = room, maxWidth = room))
+        if (!amount || name.width + gap + value.width <= width) {
             val nameY: Int
-            val amountY: Int
+            val valueY: Int
             val height: Int
             if (baseline) {
-                val top = maxOf(name[FirstBaseline], amount[FirstBaseline])
+                val top = maxOf(name[FirstBaseline], value[FirstBaseline])
                 nameY = top - name[FirstBaseline]
-                amountY = top - amount[FirstBaseline]
-                height = maxOf(nameY + name.height, amountY + amount.height)
+                valueY = top - value[FirstBaseline]
+                height = maxOf(nameY + name.height, valueY + value.height)
             } else {
-                height = maxOf(name.height, amount.height)
+                height = maxOf(name.height, value.height)
                 nameY = (height - name.height) / 2
-                amountY = (height - amount.height) / 2
+                valueY = (height - value.height) / 2
             }
+            val x = if (amount) width - value.width else name.width + gap
             layout(width, height) {
                 name.place(0, nameY)
-                amount.place(width - amount.width, amountY)
+                value.place(x, valueY)
             }
         } else {
-            val amountTop = name.height + AMOUNT_LINE_GAP.roundToPx()
-            layout(width, amountTop + amount.height) {
+            val valueTop = name.height + AMOUNT_LINE_GAP.roundToPx()
+            layout(width, valueTop + value.height) {
                 name.place(0, 0)
-                amount.place(width - amount.width, amountTop)
+                value.place(width - value.width, valueTop)
             }
         }
     }
