@@ -255,7 +255,8 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_keyScopeAll
     path: *mut c_void,
     scopes: *mut c_void,
 ) -> u8 {
-    let (Some(path), Some(scopes)) = (copy_ints(env, path), copy_longs(env, scopes)) else {
+    let copied = (|| Some((copy_ints(env, path)?, copy_longs(env, scopes)?)))();
+    let Some((path, scopes)) = copied else {
         return 0;
     };
     crate::scope::allows(curve as u32, &path, &scopes) as u8
@@ -511,7 +512,8 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_solanaOffch
     signers: *mut c_void,
 ) -> i32 {
     use crate::solana_offchain::{offchain_signers, NOT_FIRST, NOT_NAMED};
-    let (Some(account), Some(signers)) = (copy_bytes(env, account), copy_bytes(env, signers)) else {
+    let copied = (|| Some((copy_bytes(env, account)?, copy_bytes(env, signers)?)))();
+    let Some((account, signers)) = copied else {
         return (NOT_FIRST | NOT_NAMED) as i32;
     };
     offchain_signers(&account, &signers) as i32
@@ -531,7 +533,8 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_coverageUnc
     excluded: *mut c_void,
 ) -> i32 {
     // A null array cannot be checked, so nothing is accounted for: the review is blocked, never signed.
-    let (Some(decoded), Some(shown), Some(excluded)) = (copy_ints(env, decoded), copy_ints(env, shown), copy_ints(env, excluded)) else {
+    let copied = (|| Some((copy_ints(env, decoded)?, copy_ints(env, shown)?, copy_ints(env, excluded)?)))();
+    let Some((decoded, shown, excluded)) = copied else {
         return i32::MAX;
     };
     crate::coverage::uncovered(&decoded, &shown, &excluded).min(i32::MAX as u32) as i32
@@ -550,7 +553,8 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_approvalVer
     requested: *mut c_void,
 ) -> i32 {
     // A null digest cannot be checked, so the request is refused and nothing is signed.
-    let (Some(approved), Some(requested)) = (copy_bytes(env, approved), copy_bytes(env, requested)) else {
+    let copied = (|| Some((copy_bytes(env, approved)?, copy_bytes(env, requested)?)))();
+    let Some((approved, requested)) = copied else {
         return crate::approval::NOT_APPROVED_REQUEST as i32;
     };
     crate::approval::verdict(&approved, &requested) as i32
@@ -636,7 +640,8 @@ pub unsafe extern "system" fn Java_app_airvault_core_islands_Islands_continuesRu
     run_len: i64,
     next: *mut c_void,
 ) -> u8 {
-    let (Some(head), Some(next)) = (copy_longs(env, head), copy_longs(env, next)) else {
+    let copied = (|| Some((copy_longs(env, head)?, copy_longs(env, next)?)))();
+    let Some((head, next)) = copied else {
         return 0;
     };
     let (Ok(head), Ok(next)) = (<[u64; 9]>::try_from(head), <[u64; 9]>::try_from(next)) else {
@@ -705,6 +710,8 @@ mod tests {
         static RAISE: Cell<bool> = const { Cell::new(false) };
         /// Whether an exception is pending in the fake JVM.
         static PENDING: Cell<bool> = const { Cell::new(false) };
+        /// The array JNI calls (length and region copies) that the fake JVM has answered.
+        static CALLS: Cell<u32> = const { Cell::new(0) };
     }
 
     unsafe extern "system" fn length_of_two(_env: *mut c_void, _array: *mut c_void) -> i32 {
@@ -725,6 +732,37 @@ mod tests {
 
     unsafe extern "system" fn exception_clear(_env: *mut c_void) {
         PENDING.with(|pending| pending.set(false));
+    }
+
+    /// Counts the call and answers an array of two elements.
+    unsafe extern "system" fn counted_length(_env: *mut c_void, _array: *mut c_void) -> i32 {
+        CALLS.with(|calls| calls.set(calls.get() + 1));
+        2
+    }
+
+    /// Counts the call. Leaves an exception pending when `RAISE` is set, whatever the element type (only the pointer is used).
+    unsafe extern "system" fn counted_region_copy(_env: *mut c_void, _array: *mut c_void, _start: i32, _len: i32, _buffer: *mut c_void) {
+        CALLS.with(|calls| calls.set(calls.get() + 1));
+        let raise = RAISE.with(|raise| raise.get());
+        PENDING.with(|pending| pending.set(raise));
+    }
+
+    /// Runs `export` in a fake JVM whose array copies all raise an exception. Returns the export's answer and the JNI array calls it made.
+    fn run_with_raising_copies<R>(export: impl FnOnce(*mut c_void) -> R) -> (R, u32) {
+        let mut table = vec![std::ptr::null::<c_void>(); EXCEPTION_CHECK + 1];
+        table[GET_ARRAY_LENGTH] = counted_length as *const c_void;
+        table[GET_BYTE_ARRAY_REGION] = counted_region_copy as *const c_void;
+        table[GET_INT_ARRAY_REGION] = counted_region_copy as *const c_void;
+        table[GET_LONG_ARRAY_REGION] = counted_region_copy as *const c_void;
+        table[EXCEPTION_CHECK] = exception_check as *const c_void;
+        table[EXCEPTION_CLEAR] = exception_clear as *const c_void;
+        let table_ptr = table.as_ptr();
+        let env = std::ptr::addr_of!(table_ptr) as *mut c_void;
+        CALLS.with(|calls| calls.set(0));
+        RAISE.with(|raise| raise.set(true));
+        let answer = export(env);
+        RAISE.with(|raise| raise.set(false));
+        (answer, CALLS.with(|calls| calls.get()))
     }
 
     #[test]
@@ -810,6 +848,41 @@ mod tests {
         let null = std::ptr::null_mut::<c_void>();
         let refused = unsafe { Java_app_airvault_core_islands_Islands_acceptPathRequest(null, null, 7, null, null) };
         assert_eq!(refused, (DIFFERENT_WALLET | UNKNOWN_ACCOUNT | ADDRESS_MISMATCH) as i32);
+    }
+
+    /// A failed copy stops its export at once, so the other arrays are not copied. Each call below fails its first copy, which is one
+    /// length call and one region call: exactly two JNI array calls are made, and the answer is the refusal.
+    #[test]
+    fn exports_stop_at_the_first_failed_copy() {
+        use crate::approval::NOT_APPROVED_REQUEST;
+        use crate::solana_offchain::{NOT_FIRST, NOT_NAMED};
+        let null = std::ptr::null_mut::<c_void>();
+        let array = std::ptr::NonNull::<c_void>::dangling().as_ptr();
+
+        let (answer, calls) = run_with_raising_copies(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_keyScopeAllows(env, null, 0, array, array)
+        });
+        assert_eq!((answer, calls), (0, 2), "keyScopeAllows");
+
+        let (answer, calls) = run_with_raising_copies(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_solanaOffchainSigners(env, null, array, array)
+        });
+        assert_eq!((answer, calls), ((NOT_FIRST | NOT_NAMED) as i32, 2), "solanaOffchainSigners");
+
+        let (answer, calls) = run_with_raising_copies(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_coverageUncovered(env, null, array, array, array)
+        });
+        assert_eq!((answer, calls), (i32::MAX, 2), "coverageUncovered");
+
+        let (answer, calls) = run_with_raising_copies(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_approvalVerdict(env, null, array, array)
+        });
+        assert_eq!((answer, calls), (NOT_APPROVED_REQUEST as i32, 2), "approvalVerdict");
+
+        let (answer, calls) = run_with_raising_copies(|env| unsafe {
+            Java_app_airvault_core_islands_Islands_continuesRun(env, null, array, 1, array)
+        });
+        assert_eq!((answer, calls), (0, 2), "continuesRun");
     }
 }
 
