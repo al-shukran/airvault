@@ -13,14 +13,10 @@ import app.airvault.core.signer.SignerRef
 import app.lensly.core.parse.ParserLimits
 
 /** The limits Algorand asks for: the codec's own. The parser lowers the core's limits to these, so it reads no more than either allows. */
-private val ALGORAND_LIMITS = ParserLimits(
+internal val ALGORAND_LIMITS = ParserLimits(
     maxSignDataBytes = AlgoSignRequest.MAX_SIGN_DATA_BYTES,
     maxPayloadBytes = AlgoSignRequest.MAX_PAYLOAD_BYTES,
 )
-
-/** The same refusal as the review's unknown-network check, which names the networks Lensly signs for. */
-private const val UNKNOWN_NETWORK =
-    "This transaction is for a network Lensly does not sign for. Lensly signs for Algorand testnet and mainnet."
 
 /**
  * The parser of algo-sign-request (spec 3.2). It reads the request, and for a transaction the transaction too. A transaction names its
@@ -34,7 +30,7 @@ object AlgorandRequestParser : RequestParser {
         if (cbor.size > effective.maxPayloadBytes) return ParseOutcome.Refused("payload exceeds ${effective.maxPayloadBytes} bytes")
         val request = when (val decoded = AlgoSignRequest.decode(cbor)) {
             is AlgoSignRequest.Result.Ok -> decoded.request
-            is AlgoSignRequest.Result.Rejected -> return ParseOutcome.Refused(decoded.reason)
+            is AlgoSignRequest.Result.Rejected -> return ParseOutcome.Refused(AlgorandRefusals.shown(decoded.reason))
         }
         if (request.signData.size > effective.maxSignDataBytes) {
             return ParseOutcome.Refused("signData exceeds ${effective.maxSignDataBytes} bytes")
@@ -45,12 +41,12 @@ object AlgorandRequestParser : RequestParser {
             AlgoSignType.TRANSACTION -> {
                 val txn = try {
                     AlgoTxnDecoder.decode(request.signData)
-                } catch (_: AlgoTxnException) {
-                    // The decoder's text can hold a value read from the transaction, so the refusal is the fixed sentence (#2021).
-                    return ParseOutcome.Refused(AlgorandRequestCheck.UNREADABLE_TRANSACTION)
+                } catch (e: AlgoTxnException) {
+                    // The decoder's text can hold a value read from the transaction, so only a fixed sentence of the closed list is shown (#2021).
+                    return ParseOutcome.Refused(AlgorandRefusals.shown(e.message))
                 }
                 kind = RequestKind.TRANSACTION
-                chain = runCatching { algorandChainId(txn.genesisHash) }.getOrNull() ?: return ParseOutcome.Refused(UNKNOWN_NETWORK)
+                chain = runCatching { algorandChainId(txn.genesisHash) }.getOrNull() ?: return ParseOutcome.Refused(AlgorandRequestCheck.UNKNOWN_NETWORK)
             }
             AlgoSignType.MESSAGE -> {
                 kind = RequestKind.MESSAGE

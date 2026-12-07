@@ -95,9 +95,9 @@ internal class CanonicalMsgpackReader(private val bytes: ByteArray) {
 }
 
 private const val TRUNCATED = "transaction ends in the middle of a value"
-private const val TOO_LONG = "This transaction has a value longer than its limit."
-private const val NOT_SHORTEST = "This transaction has a number that is not in its shortest form."
-private const val WRONG_TYPE = "This transaction has a value of the wrong type."
+internal const val TOO_LONG = "This transaction has a value longer than its limit."
+internal const val NOT_SHORTEST = "This transaction has a number that is not in its shortest form."
+internal const val WRONG_TYPE = "This transaction has a value of the wrong type."
 
 /** Orders two map keys as the canonical encoding does: unsigned bytes left to right, a shorter prefix first. */
 internal fun lexicographicOrder(a: ByteArray, b: ByteArray): Int {

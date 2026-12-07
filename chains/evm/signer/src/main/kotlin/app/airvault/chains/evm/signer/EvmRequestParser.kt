@@ -13,7 +13,7 @@ import app.lensly.core.parse.WireException
 import org.web3j.utils.Numeric
 
 /** The limits EVM asks for: the codec's own. The parser lowers the core's limits to these, so it reads no more than either allows. */
-private val EVM_LIMITS = ParserLimits(
+internal val EVM_LIMITS = ParserLimits(
     maxSignDataBytes = EthSignRequest.MAX_SIGN_DATA_BYTES,
     maxPayloadBytes = EthSignRequest.MAX_PAYLOAD_BYTES,
 )
@@ -56,7 +56,7 @@ object EvmRequestParser : RequestParser {
      * The refusal of a request that breaks a size or nesting limit of the body. The exception text is not used: it can hold a size read
      * from the request (#2021).
      */
-    private const val TOO_LARGE = "This request is larger or more deeply nested than Lensly reads."
+    internal const val TOO_LARGE = "This request is larger or more deeply nested than Lensly reads."
 
     override fun parse(urType: String, cbor: ByteArray, limits: ParserLimits): ParseOutcome {
         if (urType != EthSignRequest.UR_TYPE) return ParseOutcome.Refused(EthSignRequest.WRONG_UR_TYPE)
@@ -64,7 +64,7 @@ object EvmRequestParser : RequestParser {
         if (cbor.size > effective.maxPayloadBytes) return ParseOutcome.Refused("payload exceeds ${effective.maxPayloadBytes} bytes")
         val request = when (val decoded = EthSignRequest.decode(cbor)) {
             is EthSignRequest.Result.Ok -> decoded.request
-            is EthSignRequest.Result.Rejected -> return ParseOutcome.Refused(decoded.reason)
+            is EthSignRequest.Result.Rejected -> return ParseOutcome.Refused(EvmRefusals.shown(decoded.reason))
         }
         if (request.signData.size > effective.maxSignDataBytes) {
             return ParseOutcome.Refused("signData exceeds ${effective.maxSignDataBytes} bytes")

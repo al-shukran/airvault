@@ -305,7 +305,7 @@ class AlgoTxnDecoderTest {
     fun `first valid round after last valid round is refused`() {
         assertRefused(
             paymentWith("fv" to uint(50_002_000)),
-            "first valid round 50002000 is after last valid round 50001000",
+            "The first valid round is after the last valid round.",
         )
     }
 

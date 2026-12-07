@@ -98,6 +98,12 @@ class SolanaMessage(
         /** The largest message a transaction can carry, which is the Solana packet size. */
         const val MAX_BYTES = 1232
 
+        /** The refusal of a message above [MAX_BYTES]. It names the limit, never the size the scan gave (#2021). */
+        const val TOO_LARGE = "The Solana message is larger than $MAX_BYTES bytes."
+
+        /** The refusal of a message whose version prefix names a version Lensly does not read. It names no version (#2021). */
+        const val UNREAD_VERSION = "This Solana message has a version Lensly does not read."
+
         /** Parses a serialized message. Any input that is not a well-formed message is [Result.Rejected]. */
         fun decode(bytes: ByteArray): Result = try {
             Result.Ok(parseSolanaMessage(bytes))

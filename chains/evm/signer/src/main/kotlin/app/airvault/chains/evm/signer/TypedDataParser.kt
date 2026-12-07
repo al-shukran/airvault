@@ -47,7 +47,7 @@ object TypedDataParser {
         Result.Rejected(CANNOT_BE_READ)
     }
 
-    private const val NOT_MATCHING_ITS_TYPES = "This typed data does not match the types it declares."
+    internal const val NOT_MATCHING_ITS_TYPES = "This typed data does not match the types it declares."
 }
 
 private val ROOT_MEMBERS = setOf("types", "primaryType", "domain", "message")

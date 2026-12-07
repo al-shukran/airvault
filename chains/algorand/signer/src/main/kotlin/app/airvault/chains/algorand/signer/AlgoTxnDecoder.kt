@@ -3,7 +3,6 @@ package app.airvault.chains.algorand.signer
 import app.airvault.chains.algorand.AlgoTxn
 import app.airvault.chains.algorand.AssetTransfer
 import app.airvault.chains.algorand.Payment
-import app.airvault.core.model.unsignedText
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 
@@ -47,12 +46,15 @@ object AlgoTxnDecoder {
     private enum class Kind { UINT, BYTES32, NOTE, TEXT }
 
     // The refusals name no key, type or field of the request: the request chooses those words, so a fixed sentence is shown instead.
-    private const val UNKNOWN_FIELD = "This request has a field Lensly does not read."
-    private const val UNSUPPORTED_TYPE = "This transaction type is not supported."
-    private const val FIELD_NOT_USED = "This transaction has a field its type does not use."
-    private const val ZERO_OR_EMPTY = "This transaction has a zero or empty field, which canonical encoding leaves out."
-    private const val WRONG_LENGTH = "This transaction has a field of the wrong length."
-    private const val NOT_UTF8 = "This transaction has text that is not valid UTF-8."
+    internal const val UNKNOWN_FIELD = "This request has a field Lensly does not read."
+    internal const val UNSUPPORTED_TYPE = "This transaction type is not supported."
+    internal const val FIELD_NOT_USED = "This transaction has a field its type does not use."
+    internal const val ZERO_OR_EMPTY = "This transaction has a zero or empty field, which canonical encoding leaves out."
+    internal const val WRONG_LENGTH = "This transaction has a field of the wrong length."
+    internal const val NOT_UTF8 = "This transaction has text that is not valid UTF-8."
+
+    /** The refusal of a first valid round after the last valid round. It names neither round (#2021). */
+    internal const val ROUND_ORDER = "The first valid round is after the last valid round."
 
     /** Every field this decoder knows, with the value shape it must have. */
     private val FIELD_KINDS: Map<String, Kind> = mapOf(
@@ -120,7 +122,7 @@ object AlgoTxnDecoder {
         val firstValid = f.requiredUInt("fv")
         val lastValid = f.requiredUInt("lv")
         if (firstValid > lastValid) {
-            throw AlgoTxnException("first valid round ${unsignedText(firstValid)} is after last valid round ${unsignedText(lastValid)}")
+            throw AlgoTxnException(ROUND_ORDER)
         }
         val sender = f.requiredBytes("snd")
         val genesisHash = f.requiredBytes("gh")

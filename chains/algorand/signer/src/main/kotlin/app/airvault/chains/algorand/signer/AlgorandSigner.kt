@@ -17,6 +17,7 @@ import app.airvault.core.signer.Path
 import app.airvault.core.signer.RequestParser
 import app.airvault.core.signer.SignResponse
 import app.airvault.core.signer.SignerApp
+import app.lensly.core.parse.READER_FALLBACK
 
 /**
  * The Lensly side of the Algorand chain app: its manifest, its request parser, its address rules every Algorand side shares, and the signing of
@@ -36,13 +37,13 @@ object AlgorandSigner : SignerApp<AlgorandDecoded> {
     override fun decode(request: AppRequest): AlgorandDecoded {
         val algo = when (val decoded = AlgoSignRequest.decode(request.body)) {
             is AlgoSignRequest.Result.Ok -> decoded.request
-            is AlgoSignRequest.Result.Rejected -> return AlgorandDecoded.Rejected(decoded.reason)
+            is AlgoSignRequest.Result.Rejected -> return AlgorandDecoded.Rejected(AlgorandRefusals.shown(decoded.reason))
         }
         if (algo.signType != AlgoSignType.TRANSACTION) return AlgorandDecoded.Rejected(AlgorandRequestCheck.NOT_A_TRANSACTION)
         val txn = try {
             AlgoTxnDecoder.decode(algo.signData)
         } catch (e: AlgoTxnException) {
-            return AlgorandDecoded.Rejected(e.message ?: AlgorandRequestCheck.UNREADABLE_TRANSACTION)
+            return AlgorandDecoded.Rejected(AlgorandRefusals.shown(e.message))
         }
         return AlgorandDecoded.Ok(request, algo, txn)
     }
@@ -55,7 +56,7 @@ object AlgorandSigner : SignerApp<AlgorandDecoded> {
     override fun sign(decoded: AlgorandDecoded, approval: Approval, keys: KeyAccess): SignResponse {
         val ok = when (decoded) {
             is AlgorandDecoded.Ok -> decoded
-            is AlgorandDecoded.Rejected -> throw IllegalArgumentException(decoded.reason)
+            is AlgorandDecoded.Rejected -> throw IllegalArgumentException(AlgorandRefusals.shown(decoded.reason))
         }
         val request = ok.request
         val algo = ok.algo
@@ -72,9 +73,9 @@ object AlgorandSigner : SignerApp<AlgorandDecoded> {
         val signed = try {
             AlgoSigned(review.signedFields()).bytes
         } catch (e: AlgoTxnException) {
-            throw IllegalArgumentException(AlgorandRequestCheck.UNREADABLE_TRANSACTION, e)
+            throw IllegalArgumentException(READER_FALLBACK, e)
         }
-        require(signed.contentEquals(algo.signData)) { AlgorandRequestCheck.UNREADABLE_TRANSACTION }
+        require(signed.contentEquals(algo.signData)) { READER_FALLBACK }
         val signature = keys.signEd25519(Curve.ED25519_BIP32, path, bytesToSign(signed))
         return SignResponse(AlgoSignResponse.UR_TYPE, AlgoSignResponse.cbor(algo.requestId, signature, account))
     }

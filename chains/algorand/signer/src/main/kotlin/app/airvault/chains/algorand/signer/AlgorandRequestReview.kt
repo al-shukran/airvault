@@ -83,9 +83,6 @@ object AlgorandRequestCheck {
     /** The reason for an account N that the wallet does not have. */
     const val UNKNOWN_ACCOUNT = "This wallet has no such Algorand account."
 
-    /** The reason for bytes that are not a transaction Lensly can read, when the decoder gives no reason of its own. */
-    const val UNREADABLE_TRANSACTION = "The transaction could not be read."
-
     /** The reason for a sender that is not the account the request signs with. */
     const val NOT_THIS_SENDER = "The sender is not the account this request signs with."
 
@@ -168,9 +165,9 @@ object AlgorandRequestCheck {
     ): Result {
         val txn = try {
             AlgoTxnDecoder.decode(signData)
-        } catch (_: AlgoTxnException) {
-            // The decoder's text can hold a value read from the transaction, so the refusal is the fixed sentence (#2021).
-            return Result.Refused(UNREADABLE_TRANSACTION)
+        } catch (e: AlgoTxnException) {
+            // The decoder's text can hold a value read from the transaction, so only a fixed sentence of the closed list is shown (#2021).
+            return Result.Refused(AlgorandRefusals.shown(e.message))
         }
         return checkSigner(signData, txn, index, signer, requestId, assets, origin)
     }

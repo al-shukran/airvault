@@ -15,16 +15,19 @@ import app.airvault.chains.evm.signer.AccessListEntry
 import app.airvault.chains.evm.signer.ContractCall
 import app.airvault.chains.evm.signer.DataType
 import app.airvault.chains.evm.signer.EthSignRequest
+import app.airvault.chains.evm.signer.EvmRefusals
 import app.airvault.chains.evm.signer.EvmRequestParser
 import app.airvault.chains.evm.signer.InnerCall
 import app.airvault.chains.evm.signer.Multicall
 import app.airvault.chains.evm.signer.ParsedRequest
+import app.airvault.chains.evm.signer.Rlp
 import app.airvault.chains.evm.signer.TxType
 import app.airvault.chains.evm.signer.UnsignedTx
 import app.lensly.core.evm.EvmFixtures
 import app.lensly.core.parse.CANNOT_BE_READ
 import app.lensly.core.parse.InProcessSandbox
 import app.lensly.core.parse.ParserWire
+import app.lensly.core.parse.READER_FALLBACK
 import app.lensly.core.parse.RequestParser
 import app.lensly.core.parse.SandboxTransport
 import app.lensly.core.parse.SandboxedParser
@@ -332,6 +335,17 @@ class SignPipelineTest {
     /** Under Warn an unknown call is signable only once the owner ticks that Lensly cannot say what it does, as a Solana unknown is. */
     /** Under Refuse an undecodable call is refused; under Warn it is reviewed with its raw data shown in full and nothing else changed. */
     /** A transaction for another chain than the request is still refused under Warn: the chain check comes before the call check. */
+    /** The transaction reader's own text names the field count the sender wrote; the app shows the fallback sentence of the list (#2021). */
+    @Test
+    fun aTransactionTheReaderRefusesIsRefusedWithAMemberOfTheClosedList() {
+        val signData = Rlp.encodeList(listOf(byteArrayOf(1), byteArrayOf(2), byteArrayOf(3)).map { Rlp.encodeString(it) })
+
+        val reason = refusal(requestCbor(signData, dataType = 1, chainId = 1))
+
+        assertEquals(READER_FALLBACK, reason)
+        assertTrue(reason in EvmRefusals.LIST, reason)
+    }
+
     @Test
     fun aChainIdMismatchIsStillRefusedUnderWarn() {
         val data = erc20Call(SELECTOR_BALANCE_OF, RECIPIENT, BigInteger.ZERO) + "ab"

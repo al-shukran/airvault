@@ -11,7 +11,7 @@
 #   check-key-access-callers.sh  a shipped file calls withPrivateKey, builds an unscoped KeyAccess or signs with a chain primitive without being listed (FS-657)
 #   check-chains-dependencies.sh a chain module depends on an unlisted module or library, reaches shared, app or lumio, or puts testFixtures on main (FS-657)
 #   check-fs-claims.sh           an FS document breaks a rule of the claims format, its evidence names, its README row or its issue text's citations (rules 1 to 9, #660)
-#   check-refusal-echo.sh        a refusal text that repeats a value read from the request, or a refusal that passes on an exception text (#2021)
+#   check-refusal-echo.sh        a refusal text that repeats a value read from the request, a refusal that passes on an exception text, or a reader text handed on without its closed list (#2021)
 #   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the always-run pr-ok (#1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493)
 #   close-refresh-pr.sh          the refresh pull request is closed and the comment posted once (#1396, #1443)
@@ -352,6 +352,24 @@ mkdir -p "$work/echo/chains/evm/signer/src/test/kotlin"
 printf 'val r = Refused("chain id $id is not valid")\n' >"$work/echo/chains/evm/signer/src/test/kotlin/T.kt"
 expect_pass "a test source" "$refusal_echo" "$work/echo"
 expect_pass "the repository sources" "$refusal_echo"
+# One-file trees for the hand-on rule: a copy of the real file, changed in one place.
+one_file_tree() {
+    # one_file_tree <path> <python expression of t>: a tree that holds the changed copy of <path> alone.
+    rm -rf "$work/hand"
+    mkdir -p "$work/hand/$(dirname "$1")"
+    python3 -I -c 'import sys; t = open(sys.argv[1]).read(); u = eval(sys.argv[3]); assert u != t or sys.argv[3] == "t"; open(sys.argv[2], "w").write(u)' \
+        "$root/$1" "$work/hand/$1" "$2"
+}
+solana_parser=chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaRequestParser.kt
+evm_review=chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmReview.kt
+one_file_tree "$solana_parser" 't'
+expect_pass "the real SolanaRequestParser.kt" "$refusal_echo" "$work/hand"
+one_file_tree "$solana_parser" 't.replace("ParseOutcome.Refused(SolanaRefusals.shown(decoded.reason))", "ParseOutcome.Refused(decoded.reason)")'
+expect_fail "SolanaRequestParser passing the reader text on again" "$refusal_echo" "$work/hand"
+one_file_tree "$evm_review" 't'
+expect_pass "the real EvmReview.kt" "$refusal_echo" "$work/hand"
+one_file_tree "$evm_review" 't.replace("throw Refusal(EvmRefusals.shown(result.reason))", "throw Refusal(result.reason)", 1)'
+expect_fail "EvmReview rethrowing result.reason" "$refusal_echo" "$work/hand"
 
 # --- check-workflow-guards.sh: each mutation is applied to a copy of the real workflows.
 guards=$root/scripts/ci/check-workflow-guards.sh

@@ -12,6 +12,7 @@ import app.airvault.chains.evm.signer.TypedDataParser
 import app.airvault.chains.evm.signer.UnsignedTx
 import app.airvault.chains.evm.signer.signedFields
 import app.airvault.chains.solana.signer.SolSignRequest
+import app.airvault.chains.solana.signer.SolanaRefusals
 import app.airvault.chains.solana.signer.SolanaRequestCheck
 import app.airvault.chains.solana.signer.SolanaRequestParser
 import app.airvault.core.model.Approval
@@ -187,6 +188,27 @@ class VaultSignPortsTest {
                 "This Solana request could not be reviewed. Nothing was signed.",
                 assertIs<AppPrepared.Refused>(prepared).reason,
             )
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * A Solana message of a version Lensly does not read: the review answers with the sentence of the closed list, which names no version
+     * (#2021). The parser refuses it first; the review reads the request the refusal carries.
+     */
+    @Test
+    fun aSolanaMessageOfAnUnreadVersionIsRefusedWithAMemberOfTheClosedList() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val cbor = SolanaRequestFixtures.requestCbor(byteArrayOf(0xFF.toByte()), fingerprintOf(ports), listOf(44L to true, 501L to true, 0L to true), REQUEST_ID, null)
+            val request = assertNotNull(assertIs<ParseOutcome.Refused>(SolanaRequestParser.parse(SolSignRequest.UR_TYPE, cbor, ParserLimits())).request)
+
+            val reason = assertIs<AppPrepared.Refused>(runBlocking { ports.appPrepare(id, request) }).reason
+
+            assertEquals("This Solana message has a version Lensly does not read.", reason)
+            assertTrue(reason in SolanaRefusals.LIST, reason)
         } finally {
             session.close()
         }

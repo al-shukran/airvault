@@ -280,9 +280,6 @@ object SolanaRequestCheck {
     /** The reason for a request whose signer address is not the account's key. */
     const val DIFFERENT_ADDRESS = "This request is for a different address."
 
-    /** The reason for a transaction that cannot be read. */
-    const val UNREADABLE_TRANSACTION = "The transaction could not be read."
-
     /** The reason for a transaction that sets its compute limit or its compute price more than once. */
     const val DUPLICATE_COMPUTE_BUDGET = "The transaction sets its compute limit or its compute price more than once."
 
@@ -435,7 +432,7 @@ object SolanaRequestCheck {
     ): Result {
         val message = when (decoded) {
             is SolanaMessage.Result.Ok -> decoded.message
-            is SolanaMessage.Result.Rejected -> return Result.Refused(UNREADABLE_TRANSACTION)
+            is SolanaMessage.Result.Rejected -> return Result.Refused(SolanaRefusals.shown(decoded.reason))
         }
         val keys = message.accountKeys
         if (keys.map { it.toList() }.toSet().size != keys.size) return Result.Refused(DUPLICATE_ACCOUNT)
@@ -505,7 +502,7 @@ object SolanaRequestCheck {
         if (signData.asTransaction) return Result.Refused(TRANSACTION_AS_MESSAGE)
         val offchain = when (val parsed = signData.offchain) {
             is SolanaOffchainMessage.Result.Ok -> parsed.message
-            is SolanaOffchainMessage.Result.Rejected -> return Result.Refused(parsed.reason)
+            is SolanaOffchainMessage.Result.Rejected -> return Result.Refused(SolanaRefusals.shown(parsed.reason))
         }
         val reasons = Islands.solanaOffchainSigners(signer, offchain.signers.fold(ByteArray(0), ByteArray::plus))
         if (reasons and Islands.OFFCHAIN_NOT_NAMED != 0) return Result.Refused(SIGNER_NOT_NAMED)

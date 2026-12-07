@@ -207,7 +207,7 @@ class EvmReviewBuilder(
         private fun typed(): Review {
             val typed = when (val result = parsed.typed) {
                 is TypedDataParser.Result.Ok -> result
-                is TypedDataParser.Result.Rejected -> throw Refusal(result.reason)
+                is TypedDataParser.Result.Rejected -> throw Refusal(EvmRefusals.shown(result.reason))
                 null -> throw Refusal(CANNOT_BE_READ)
             }
             val typedData = typed.data
@@ -302,7 +302,7 @@ class EvmReviewBuilder(
         private fun transaction(): Review {
             val fields = when (val result = parsed.tx) {
                 is UnsignedTx.Result.Ok -> result.tx.signedFields()
-                is UnsignedTx.Result.Rejected -> throw Refusal(result.reason)
+                is UnsignedTx.Result.Rejected -> throw Refusal(EvmRefusals.shown(result.reason))
                 null -> throw Refusal(CANNOT_BE_READ)
             }
             // The review shows the transaction that the signature covers: EvmSigned builds it from the fields of the decoded one. Those fields
@@ -310,10 +310,10 @@ class EvmReviewBuilder(
             val tx = EvmSigned(fields).tx
             if (tx.encode()?.contentEquals(request.signData) != true) throw Refusal(CANNOT_BE_READ)
             if (tx.chainId != BigInteger.valueOf(chainId)) {
-                throw Refusal("The transaction and the request are for different chains.")
+                throw Refusal(CHAIN_MISMATCH)
             }
-            if (tx.nonce.bitLength() >= Long.SIZE_BITS) throw Refusal("The transaction nonce is too large to show")
-            val to = tx.to ?: throw Refusal("Contract creation is not supported")
+            if (tx.nonce.bitLength() >= Long.SIZE_BITS) throw Refusal(NONCE_TOO_LARGE)
+            val to = tx.to ?: throw Refusal(CONTRACT_CREATION)
             val calldata = Numeric.hexStringToByteArray(tx.data)
             // A batch is read only on a contract known to run it. On any other contract the same calldata is an unknown call.
             val multicall = parsed.multicall?.takeIf { isBatchContract(to, calldata) }
@@ -367,7 +367,7 @@ class EvmReviewBuilder(
         ): Triple<String, List<SummaryPart>, CalldataRead> {
             // The labels are shown only when the decoded call is exactly the calldata that gets signed.
             val checked = CheckedCall.of(call, calldata) ?: throw Refusal(CANNOT_BE_READ)
-            if (tx.value.signum() != 0) throw Refusal("Token calls must not send native currency")
+            if (tx.value.signum() != 0) throw Refusal(TOKEN_CALL_VALUE)
             targetRow("Contract", to)
             functionRow(call.signature)
             valueRow(tx.value, always = false)
@@ -590,7 +590,7 @@ class EvmReviewBuilder(
             refuseProxy(entry, details)
             val arguments = when (val result = decodeCall(calldata, entry.params)) {
                 is CallDecode.Ok -> result.params
-                is CallDecode.Refused -> throw Refusal(result.reason, details)
+                is CallDecode.Refused -> throw Refusal(EvmRefusals.shown(result.reason), details)
             }
             // The decoder must answer with exactly the params the entry declares, in their order.
             if (arguments.map { it.param } != entry.params) throw Refusal(CANNOT_BE_READ, details)
@@ -1335,13 +1335,17 @@ internal const val MESSAGE_HASH_WARNING = "This message is 32 bytes long, so it 
 internal const val ACK_MESSAGE_HASH = "I understand this signature may approve a transaction Lensly cannot show."
 private const val CODE_BIP44_ADDRESS = "evm.bip44-address"
 
-private const val SIGN_DATA_TOO_LARGE = "The data to sign is larger than 64 KiB"
+internal const val SIGN_DATA_TOO_LARGE = "The data to sign is larger than 64 KiB"
+internal const val CHAIN_MISMATCH = "The transaction and the request are for different chains."
+internal const val NONCE_TOO_LARGE = "The transaction nonce is too large to show"
+internal const val CONTRACT_CREATION = "Contract creation is not supported"
+internal const val TOKEN_CALL_VALUE = "Token calls must not send native currency"
 internal const val NO_NETWORK = "The request does not name a network"
-private const val UNREADABLE_ORIGIN = "The request names an origin with a character Lensly cannot show."
-private const val UNKNOWN_CALL_REFUSAL = "Unknown Contract Call"
-private const val BOUND_PROXY_REFUSAL = "This contract is an upgradeable proxy. Lensly cannot confirm offline that its code is still the " +
+internal const val UNREADABLE_ORIGIN = "The request names an origin with a character Lensly cannot show."
+internal const val UNKNOWN_CALL_REFUSAL = "Unknown Contract Call"
+internal const val BOUND_PROXY_REFUSAL = "This contract is an upgradeable proxy. Lensly cannot confirm offline that its code is still the " +
     "approved version, so your Proxy Policy refuses it."
-private const val ANY_PROXY_REFUSAL = "This contract is an upgradeable proxy, and your Proxy Policy refuses every proxy."
+internal const val ANY_PROXY_REFUSAL = "This contract is an upgradeable proxy, and your Proxy Policy refuses every proxy."
 private const val PROXY_WARNING = "This contract is an upgradeable proxy. Lensly cannot confirm offline that its code is still the " +
     "version the signed list approves."
 private const val NETWORK_UNREGISTERED = "This network is not in Lensly's registry, so Lensly cannot check its coin or decimals."
@@ -1427,9 +1431,9 @@ private const val ASSUMED_DECIMALS = 18
 private const val SELECTOR_BYTES = 4
 private const val WORD_BYTES = 32
 private val AMOUNT_PARAMS = setOf("amount", "value", "wad")
-private const val VALUE_MISMATCH_REFUSAL =
+internal const val VALUE_MISMATCH_REFUSAL =
     "The values of the calls do not add up to the amount the batch sends, so the contract would reject it and Lensly cannot show it."
-private const val UNATTRIBUTED_VALUE_REFUSAL =
+internal const val UNATTRIBUTED_VALUE_REFUSAL =
     "Lensly cannot tell how this batch splits the amount it sends among its calls, so it cannot show what each call receives."
-private val TOO_DEEP_REFUSAL = "The calls nest deeper than ${ParserLimits.MAX_NESTED_DEPTH} levels, so Lensly cannot show every call."
-private val TOO_MANY_CALLS_REFUSAL = "The transaction holds more than ${ParserLimits.MAX_NESTED_CALLS} calls, so Lensly cannot show every call."
+internal val TOO_DEEP_REFUSAL = "The calls nest deeper than ${ParserLimits.MAX_NESTED_DEPTH} levels, so Lensly cannot show every call."
+internal val TOO_MANY_CALLS_REFUSAL = "The transaction holds more than ${ParserLimits.MAX_NESTED_CALLS} calls, so Lensly cannot show every call."
