@@ -5,6 +5,7 @@ import app.airvault.abi.DecodedParam
 import app.airvault.abi.WhitelistParam
 import app.airvault.core.islands.Islands
 import app.airvault.core.islands.StepsVerdict
+import java.io.File
 import java.math.BigInteger
 import kotlin.random.Random
 import kotlin.test.assertEquals
@@ -39,6 +40,25 @@ class StepLedgerTest {
 
     private fun describe(params: List<DecodedParam>, signature: String = aaveSupplySignature): ShownSteps =
         CallSteps.describe(STEP_REGISTRY, 1, aavePool, aaveSupply, signature, SIGNER, BigInteger.ZERO, params)
+
+    /**
+     * #2306: an [Exemption] held in a property is the same instance at every value it is attached to, so the values of two permits, two
+     * commands or two settles in one call would share one line. Every Exemption is made at the value it exempts, so no property holds one:
+     * this scans every source file of the registry that makes one.
+     */
+    @Test
+    fun noExemptionIsSharedByTwoSignedValues() {
+        val sources = File("src/main/kotlin/app/lensly/core/registry").listFiles { f -> f.extension == "kt" && f.name != "StepLedger.kt" }.orEmpty()
+        val makers = sources.filter { "Exemption(" in it.readText() }
+        assertTrue(makers.size >= 5, "the files that make an Exemption: ${makers.map { it.name }}")
+        val held = Regex("""\b(val|var)\s+\w+\s*(:\s*Exemption\b|=\s*\w*Exemption\()""")
+
+        val properties = makers.flatMap { f ->
+            f.readLines().mapIndexedNotNull { i, line -> "${f.name}:${i + 1}: ${line.trim()}".takeIf { held.containsMatchIn(line) } }
+        }
+
+        assertEquals(emptyList(), properties)
+    }
 
     @Test
     fun aWhitelistedCallWithNoMatchingDescriberIsShownAsUnreadable() {
