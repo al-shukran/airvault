@@ -164,6 +164,15 @@ class EvmReviewTest {
         assertTrue(review.warnings.isEmpty())
     }
 
+    /** A transaction names its chain, so its header names the network and its chain ID exclusion says so (#2247). */
+    @Test
+    fun aTransactionKeepsTheHeaderChainIdReason() {
+        val review = reviewOf(txParsed(SPENDER, ByteArray(0), value = BigInteger("10000000000000000")))
+
+        assertNotEquals("Any Chain", review.network.name)
+        assertEquals("the header names the network by its chain ID", review.coverage.excluded[FieldPath("evm.chainId")])
+    }
+
     @Test
     fun anUnlimitedApprovalIsDangerAndNamesItsCheck() {
         val review = reviewOf(txParsed(USDC, ContractCall.Approve(SPENDER, MAX_UINT256).encode()!!))

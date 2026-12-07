@@ -86,12 +86,31 @@ class EvmTypedDataSignedBytesFromReviewTest {
         }
     }
 
-    /** The only exclusion of a typed data review is its chain ID, which the header names. Nothing else is left out. */
+    /** The only exclusion of a typed data review is its chain ID. Nothing else is left out. */
     @Test
     fun theOnlyExclusionOfEveryTypedDataReviewIsTheChainId() {
         for ((name, json) in fixtures()) {
             assertEquals(setOf(FieldPath("evm.chainId")), reviewOf(json).coverage.excluded.keys, "$name: the exclusions differ")
         }
+    }
+
+    /**
+     * The chain ID exclusion gives the reason of the header it sits under (#2247): a domain that names no chain shows Any Chain and says that
+     * the signed domain names no chain ID; a domain that names a chain shows its network and gets the reason of that header form. The fixtures
+     * hold both kinds.
+     */
+    @Test
+    fun theChainIdExclusionReasonIsTrueForItsDomain() {
+        val kinds = HashSet<Boolean>()
+        for ((name, json) in fixtures()) {
+            val review = reviewOf(json)
+            val chainless = typedOf(json).domainChainId == null
+            kinds += chainless
+            assertEquals(chainless, review.network.name == "Any Chain", "$name: the header shows ${review.network.name}")
+            val reason = review.coverage.excluded[FieldPath("evm.chainId")]
+            assertEquals(HeaderChainIdReasons.of(review, typedData = true), reason, "$name: the chain ID reason is not the one of its header")
+        }
+        assertEquals(setOf(true, false), kinds, "the fixtures do not hold both a chainless domain and a domain with a chain")
     }
 
     /** A signed integer shows its signed value: a negative one keeps its minus sign. The rebuild of its bytes is in the fixture test. */

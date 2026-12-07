@@ -19,6 +19,7 @@ import app.lensly.core.ur.PathStep
 import java.nio.charset.StandardCharsets
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -79,6 +80,24 @@ class EvmPersonalMessageSignedBytesFromReviewTest {
                 )
             }
         }
+    }
+
+    /**
+     * The chain ID exclusion gives the reason of the header it sits under (#2247): a message that names no chain shows Any Chain, and its
+     * reason says Lensly read no chain ID; a message that names a chain gets the reason of that header form. The fixtures hold both kinds.
+     */
+    @Test
+    fun theChainIdExclusionReasonIsTrueForItsHeader() {
+        val kinds = HashSet<Boolean>()
+        for ((name, message, chainId) in fixtures()) {
+            val review = reviewOf(message, chainId)
+            val chainless = chainId == null
+            kinds += chainless
+            assertEquals(chainless, review.network.name == "Any Chain", "$name: the header shows ${review.network.name}")
+            val reason = review.coverage.excluded[FieldPath("evm.chainId")]
+            assertEquals(HeaderChainIdReasons.of(review, typedData = false), reason, "$name: the chain ID reason is not the one of its header")
+        }
+        assertEquals(setOf(true, false), kinds, "the fixtures do not hold both a message that names no chain and one that names a chain")
     }
 
     private fun reviewOf(message: ByteArray, chainId: Long?): Review =

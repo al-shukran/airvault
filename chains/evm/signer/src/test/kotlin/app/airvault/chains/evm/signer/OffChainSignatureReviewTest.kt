@@ -4,6 +4,7 @@ import app.airvault.core.model.AddressGroups
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.Danger
 import app.airvault.core.model.DisplayValue
+import app.airvault.core.model.FieldPath
 import app.airvault.core.model.Review
 import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.Warning
@@ -136,6 +137,10 @@ private fun sendAsset(destination: String) = userSigned(
     """"type":"sendAsset","destination":"$destination","sourceDex":"spot","destinationDex":"","token":"HYPE:0x0d01dc56dcaaca66ad901c959b4011ec",""" +
         """"amount":"1","fromSubAccount":"","nonce":1687816341423,"signatureChainId":"0x66eee","hyperliquidChain":"Mainnet"""",
 )
+
+/** A note on a domain that declares only a name, so it names no chain. */
+private const val CHAINLESS_NOTE = """{"types":{"Note":[{"name":"text","type":"string"}],"EIP712Domain":[{"name":"name","type":"string"}]},""" +
+    """"primaryType":"Note","domain":{"name":"Lensly"},"message":{"text":"hi"}}"""
 
 private const val USDC_MAINNET = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
 
@@ -666,11 +671,8 @@ class OffChainSignatureReviewTest {
 
     @Test
     fun aDomainThatNamesNoChainIsSignableUnderAnyRequestAndSaysSo() {
-        val json = """{"types":{"Note":[{"name":"text","type":"string"}],"EIP712Domain":[{"name":"name","type":"string"}]},""" +
-            """"primaryType":"Note","domain":{"name":"Lensly"},"message":{"text":"hi"}}"""
-
         for (chain in listOf(ARBITRUM, null)) {
-            val review = reviewed(json, chain)
+            val review = reviewed(CHAINLESS_NOTE, chain)
             assertTrue(rowsOf(review).any { it.label == "Signature for Any Chain" })
             assertEquals(listOf(ANY_CHAIN_NOTE), cautionTexts(review))
             assertNoStoppingWarning(review)
@@ -1097,6 +1099,71 @@ class OffChainSignatureReviewTest {
             assertNoStoppingWarning(review)
         }
         assertTrue(cautionsOf(reviewed(USD_SEND, ARBITRUM)).none { it.code == "evm.typed.other-type" })
+    }
+
+    /** A usdSend on Hyperliquid Mainnet, signed on the domain of Arbitrum One (42161). */
+    private val usdSendOnArbitrumOne = USD_SEND.replace("\"chainId\":421614", "\"chainId\":$ARBITRUM")
+        .replace("\"hyperliquidChain\":\"Testnet\"", "\"hyperliquidChain\":\"Mainnet\"")
+
+    /**
+     * A Hyperliquid header names the network that the message names, with or without a chain ID line, so the chain ID exclusion says that
+     * (#2247): on the L1 agent of chain 1337, on a user-signed action of 421614, and on one of 42161, where the header shows the chain ID too.
+     */
+    @Test
+    fun aHyperliquidReviewGivesTheHyperliquidChainIdReason() {
+        val l1 = reviewed(l1Agent("a", DUMMY_CONNECTION_ID), 1337L)
+        val sepolia = reviewed(USD_SEND, 421614L)
+        val arbitrumOne = reviewed(usdSendOnArbitrumOne, ARBITRUM)
+
+        assertEquals("Hyperliquid Mainnet" to null, l1.network.name to l1.network.detail)
+        assertEquals("Hyperliquid Testnet" to null, sepolia.network.name to sepolia.network.detail)
+        assertEquals("Hyperliquid Mainnet" to "Chain ID $ARBITRUM", arbitrumOne.network.name to arbitrumOne.network.detail)
+        for (review in listOf(l1, sepolia, arbitrumOne)) {
+            assertEquals(HeaderChainIdReasons.HYPERLIQUID, review.coverage.excluded[FieldPath("evm.chainId")], review.network.name)
+        }
+    }
+
+    /** Each request of this class, with whether it is typed data: Hyperliquid, AsterDex, other typed data, and Lighter messages. */
+    private fun headerFormFixtures(): List<Triple<String, Review, Boolean>> {
+        fun typed(name: String, json: String, chainId: Long?) = Triple(name, reviewed(json, chainId), true)
+        fun message(name: String, text: String, chainId: Long?) = Triple(
+            name,
+            assertIs<EvmReviewResult.Ok>(reviewOf(text.toByteArray(Charsets.UTF_8), chainId, DataType.PERSONAL_MESSAGE)).review,
+            false,
+        )
+        return listOf(
+            typed("a Hyperliquid L1 agent on mainnet", l1Agent("a", DUMMY_CONNECTION_ID), 1337L),
+            typed("a Hyperliquid L1 agent on testnet", l1Agent("b", DUMMY_CONNECTION_ID), 1337L),
+            typed("a Hyperliquid L1 agent with a source the SDK does not write", l1Agent("c", DUMMY_CONNECTION_ID), 1337L),
+            typed("a Hyperliquid L1 agent under a request that names no chain", l1Agent("a", DUMMY_CONNECTION_ID), null),
+            typed("a usdSend on chain 421614", USD_SEND, 421614L),
+            typed("a usdSend under a request for Arbitrum One", USD_SEND, ARBITRUM),
+            typed("a usdSend on chain 42161", usdSendOnArbitrumOne, ARBITRUM),
+            typed("a spotSend", spotSend(AGENT), ARBITRUM),
+            typed("a sendAsset", sendAsset(AGENT), ARBITRUM),
+            typed("an L1 agent domain with another verifying contract", l1Agent("a", DUMMY_CONNECTION_ID).replace(ZERO, AGENT), ARBITRUM),
+            typed("an AsterDex agent approval on BNB Smart Chain", asterMessage(56, ASTER_APPROVE_MESSAGE), BNB),
+            typed("an AsterDex master account message", asterMessage(56, ASTER_MASTER_MESSAGE), BNB),
+            typed("a permit on another chain than the request", PERMIT_ON_MAINNET, ARBITRUM),
+            typed("a nested batch", NESTED_BATCH, ARBITRUM),
+            typed("a domain that names no chain", CHAINLESS_NOTE, ARBITRUM),
+            typed("a domain that names no chain under a request that names none", CHAINLESS_NOTE, null),
+            message("the Lighter API key message under a request that names no chain", LIGHTER_MESSAGE, null),
+            message("the Lighter API key message on Ethereum", LIGHTER_MESSAGE, 1L),
+        )
+    }
+
+    /** Every request of this class gets the chain ID reason of the header form it shows (#2247), and the fixtures hold all four reasons. */
+    @Test
+    fun everyFixtureGetsTheChainIdReasonOfItsHeaderForm() {
+        val reasons = HashSet<String>()
+        for ((name, review, typedData) in headerFormFixtures()) {
+            val expected = HeaderChainIdReasons.of(review, typedData)
+            reasons += expected
+            assertEquals(expected, review.coverage.excluded[FieldPath("evm.chainId")], "$name: the chain ID reason is not the one of its header")
+        }
+        val all = with(HeaderChainIdReasons) { setOf(CHAINLESS_DOMAIN, NO_CHAIN_READ, HYPERLIQUID, CHAIN_ID) }
+        assertEquals(all, reasons, "the fixtures do not hold every header form")
     }
 
     // The badge comes from the action's own network, not from the registry entry of the chain that only carries the signature (issue 1665).

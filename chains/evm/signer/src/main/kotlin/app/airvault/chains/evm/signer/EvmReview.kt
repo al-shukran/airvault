@@ -115,6 +115,9 @@ class EvmReviewBuilder(
             DataType.TYPED_DATA -> (parsed.typed as? TypedDataParser.Result.Ok)?.data?.domainChainId == null
             else -> false
         }
+        // Typed data whose signed domain names no chain. Its header shows Any Chain (bindsNoChain), and its chain ID exclusion says so.
+        private val domainNamesNoChain = request.dataType == DataType.TYPED_DATA &&
+            (parsed.typed as? TypedDataParser.Result.Ok)?.data?.let { it.domainChainId == null } == true
         // A Hyperliquid action runs on the network its own message names. Its domain chain only carries the signature, so it sets neither the header's name nor its badge.
         private val hyperliquidNetwork = (parsed.typed as? TypedDataParser.Result.Ok)?.data
             ?.let { offChainLabelOf(it.domain, it.primaryType)?.hyperliquidNetwork(it.message) }
@@ -126,6 +129,13 @@ class EvmReviewBuilder(
                 testnet = hyperliquidNetwork?.let { it == HyperliquidNetwork.TESTNET } ?: (network?.testnet == true),
                 detail = network?.let { "Chain ID $chainId" },
             )
+        }
+        // The chain ID exclusion says what the header shows, so it is chosen from the facts that choose the header, in the same order:
+        // Any Chain first, then a Hyperliquid network that the message names, then the network of the chain ID.
+        private val chainIdReason = when {
+            bindsNoChain -> if (domainNamesNoChain) CHAINLESS_DOMAIN_CHAIN_ID_REASON else NO_CHAIN_READ_REASON
+            hyperliquidNetwork != null -> HYPERLIQUID_CHAIN_ID_REASON
+            else -> HEADER_CHAIN_ID_REASON
         }
         private val chain = ChainId("eip155:$chainId")
         private val header = ArrayList<ReviewRow>()
@@ -980,7 +990,7 @@ class EvmReviewBuilder(
         private fun assemble(title: String, summary: List<SummaryPart>, heading: String): Review {
             val chainField = FieldPath("evm.chainId")
             decoded += chainField
-            excluded[chainField] = "the header names the network by its chain ID"
+            excluded[chainField] = chainIdReason
             if (network == null) warnings += registryWarning(NETWORK_UNREGISTERED, field = null)
             sections.add(0, ReviewSection(heading, header))
             return Review(
@@ -1355,6 +1365,10 @@ private const val UNKNOWN_NETWORK = "Unknown Network"
 private const val ANY_CHAIN_LABEL = "Signature for Any Chain"
 private const val ANY_CHAIN_NAME = "Any Chain"
 private const val ANY_CHAIN_NOTE = "The domain names no chain ID, so this signature is valid on any chain."
+private const val HEADER_CHAIN_ID_REASON = "the header names the network by its chain ID"
+private const val CHAINLESS_DOMAIN_CHAIN_ID_REASON = "the signed domain names no chain ID; the header shows Any Chain"
+private const val NO_CHAIN_READ_REASON = "Lensly read no chain ID in this request; the header shows Any Chain"
+private const val HYPERLIQUID_CHAIN_ID_REASON = "the header names the Hyperliquid network that the message names"
 
 /** The note under a member that a message adds beside its typed fields. The signature does not cover it. */
 private const val NOT_SIGNED_NOTE = "Not signed. The signature covers only the typed fields above."
