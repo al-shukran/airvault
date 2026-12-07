@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -37,6 +38,7 @@ import app.lumio.ui.kit.ClearAirIcon
 import app.lumio.ui.kit.ClearAirMonogram
 import app.lumio.ui.kit.ClearAirNote
 import app.lumio.ui.kit.ClearAirRow
+import app.lumio.ui.kit.canonicalAddress
 import app.lumio.ui.shell.LumioPageScreen
 import app.lumio.ui.transactions.AddressInfoSheet
 import app.lumio.ui.transactions.monogramOf
@@ -85,7 +87,7 @@ fun AddressBookScreen(entries: List<AddressBookEntry>, offline: String?, onEdit:
         },
     ) {
         Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-            ClearAirNote(text = READ_ONLY, modifier = Modifier.padding(top = ClearAirSpacing.xxs))
+            ClearAirNote(text = READ_ONLY, modifier = Modifier.padding(top = 2.dp))
             SearchField(query = query, onQuery = { query = it })
             when {
                 entries.isEmpty() -> Text(
@@ -105,7 +107,8 @@ fun AddressBookScreen(entries: List<AddressBookEntry>, offline: String?, onEdit:
                 ClearAirEyebrow(
                     text = "$group · ${inGroup.size}",
                     modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter),
-                    top = ClearAirSpacing.md,
+                    top = ClearAirSpacing.md + 1.dp,
+                    bottom = ClearAirSpacing.xxs + 1.dp,
                 )
                 EntryRows(inGroup) { opened = it }
             }
@@ -124,8 +127,8 @@ private fun EntryRows(entries: List<AddressBookEntry>, onOpen: (AddressBookEntry
         if (index > 0) RowDivider(indent = ROW_DIVIDER_INDENT)
         ClearAirRow(
             title = entry.name,
-            description = entry.subtitle(),
-            address = entry.address,
+            description = entry.label ?: addressChainLabel(entry.address),
+            descriptionAddress = frameShortAddress(entry.address),
             leading = { ClearAirMonogram(text = monogramOf(entry.name, named = true)) },
             onClick = { onOpen(entry) },
         )
@@ -146,9 +149,9 @@ private fun SearchField(query: String, onQuery: (String) -> Unit) {
             .padding(horizontal = ClearAirSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ClearAirIcon(glyph = ClearAirGlyph.SEARCH, color = palette.ink2)
-        Spacer(Modifier.width(ClearAirSpacing.xs))
-        Box(modifier = Modifier.weight(1f)) {
+        ClearAirIcon(glyph = ClearAirGlyph.SEARCH, color = palette.ink2, size = 20.dp)
+        Spacer(Modifier.width(9.dp))
+        Box(modifier = Modifier.weight(1f).offset(y = (-1).dp)) {
             if (query.isEmpty()) {
                 Text(text = "Search names and addresses", style = ClearAirType.body, color = palette.ink2, maxLines = 1)
             }
@@ -170,11 +173,13 @@ private fun AddressBookEntry.matches(query: String): Boolean {
     return text.isEmpty() || listOfNotNull(name, label, address).any { it.contains(text, ignoreCase = true) }
 }
 
-/**
- * The line under a name: the chain the address is on (a testnet4 address names its network) and the label, or null when it has neither. An EVM address is one account on every EVM network, so
- * it names the family, Ethereum. The address is a line of its own.
- */
-private fun AddressBookEntry.subtitle(): String? = listOfNotNull(addressChainLabel(address), label).joinToString(" · ").ifEmpty { null }
+/** The address as the approved frame p2-48 writes it: the first four characters after any "0x", an ellipsis and the last four. */
+private fun frameShortAddress(address: String): String {
+    val shown = canonicalAddress(address)
+    val prefix = if (shown.startsWith("0x")) "0x" else ""
+    val body = shown.removePrefix(prefix)
+    return prefix + body.take(4) + "…" + body.takeLast(4)
+}
 
 /** The note under the top bar: the book is edited on Lensly, so it cannot be changed here. */
 private const val READ_ONLY = "Read only · edited on Lensly"
