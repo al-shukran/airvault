@@ -51,7 +51,10 @@ import app.lumio.data.provider.FeeEstimates
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.Tx
 import app.lumio.data.sched.Priority
+import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.BTC_ASSET
+import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.recordBroadcast
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
@@ -354,8 +357,7 @@ internal fun BtcSendRoute(
                         broadcast = { signedTx ->
                             withContext(Dispatchers.IO) {
                                 BtcSend.broadcastPlan(app.scheduler, current.plan, signedTx, vault.addressStatsOf(planNetwork.networkId())).also { txid ->
-                                    val inputs = current.plan.coins.map { "${it.previous.txid}:${it.vout}" }
-                                    attempts.recordBroadcast(current.plan.sendId, current.plan.account.receiveAddress(0), planNetwork.networkId(), txid, BigInteger.valueOf(current.plan.feeSats), AttemptSlot.Bitcoin(inputs))
+                                    attempts.recordBtcBroadcast(current.plan, txid)
                                 }
                             }
                         },
@@ -701,4 +703,13 @@ private fun ownerWords(error: Throwable, fallback: String): String = when (error
     is ProviderError.Fatal -> error.message ?: fallback
     is ProviderError -> NETWORK_FAILED
     else -> fallback
+}
+
+/** Stores the broadcast of a Bitcoin send: the inputs it spends as the slot, what it pays and to whom, and its virtual size. */
+internal suspend fun TxAttemptStore?.recordBtcBroadcast(plan: BtcSendPlan, txid: String) {
+    val inputs = plan.coins.map { "${it.previous.txid}:${it.vout}" }
+    recordBroadcast(
+        plan.sendId, plan.account.receiveAddress(0), plan.network.networkId(), txid, BigInteger.valueOf(plan.feeSats), AttemptSlot.Bitcoin(inputs),
+        amount = BigInteger.valueOf(plan.amountSats), asset = BTC_ASSET, recipient = plan.recipient, feeDetail = AttemptFeeDetail.Bitcoin(plan.vsize),
+    )
 }

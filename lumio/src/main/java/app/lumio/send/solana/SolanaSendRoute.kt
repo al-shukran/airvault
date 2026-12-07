@@ -46,7 +46,9 @@ import app.lumio.data.provider.solana.SOLANA_DEVNET
 import app.lumio.data.provider.solana.SOLANA_MAINNET
 import app.lumio.data.rpc.JsonRpc
 import app.lumio.data.sched.Priority
+import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.recordBroadcast
 import app.lumio.evm.SignatureScan
@@ -376,7 +378,7 @@ internal fun SolanaSendRoute(
                                 // A setup whose blockhash has run out is not sent: the owner is told so, and the setup is started again.
                                 current.plan.window?.let { SolanaSend.requireUnexpired(scheduler, network, it) }
                                 SolanaSend.broadcast(scheduler, network, signedSend).also { txid ->
-                                    attempts.recordSolanaBroadcast(current.plan, current.setup, txid)
+                                    attempts.recordSolanaBroadcast(current.plan, current.setup, txid, selected)
                                 }
                             }
                         },
@@ -793,9 +795,21 @@ private fun assetDetail(asset: SolanaSendAsset): String {
 
 /**
  * Stores the broadcast of a Solana transaction. A one-time setup creates the nonce account and is not a send, so it stores no attempt. A send's slot is
- * its durable nonce value, which its plan carries as the blockhash.
+ * its durable nonce value, which its plan carries as the blockhash. A token send's asset is the token, by its mint, named as [shown] names it, or by its mint
+ * when [shown] is another coin; a SOL send's asset is SOL.
  */
-internal suspend fun TxAttemptStore?.recordSolanaBroadcast(plan: SolanaSendPlan, setup: Boolean, txid: String) {
+internal suspend fun TxAttemptStore?.recordSolanaBroadcast(plan: SolanaSendPlan, setup: Boolean, txid: String, shown: SolanaSendAsset) {
     if (setup) return
-    recordBroadcast(plan.sendId, plan.senderAddress, plan.network, txid, BigInteger.valueOf(plan.feeLamports), AttemptSlot.Solana(plan.blockhash.toHex()))
+    val token = plan.token
+    val asset = if (token == null) {
+        TxAsset(contract = null, symbol = SolanaAssets.native.symbol, name = "Solana", decimals = SolanaAssets.native.decimals)
+    } else {
+        val symbol = shown.symbol.takeIf { shown.token?.mint == token.mint } ?: ChainHoldings.mintName(token.mint)
+        TxAsset(contract = token.mint, symbol = symbol, name = symbol, decimals = token.decimals)
+    }
+    val amount = token?.amount?.toString()?.let(::BigInteger) ?: BigInteger.valueOf(plan.lamports)
+    recordBroadcast(
+        plan.sendId, plan.senderAddress, plan.network, txid, BigInteger.valueOf(plan.feeLamports), AttemptSlot.Solana(plan.blockhash.toHex()),
+        amount = amount, asset = asset, recipient = plan.recipientAddress, feeDetail = AttemptFeeDetail.Solana(plan.priorityFeeLamports),
+    )
 }

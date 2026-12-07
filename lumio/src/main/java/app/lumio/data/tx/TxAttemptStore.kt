@@ -12,7 +12,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
-/** What a broadcast attempt is. Only [SEND] is written so far: a cancel and a replacement are attempts of the same send, written later. */
+/** What a broadcast attempt is: the send itself, a cancel that takes the send's slot, or a replacement placed in the send's slot. All three are attempts of the same send. */
 enum class AttemptKind { SEND, CANCEL, REPLACE }
 
 /** Where an attempt stands. Attempts are written [PENDING] at broadcast; the landing states are written later. */
@@ -42,7 +42,39 @@ sealed interface AttemptSlot {
     data class Algorand(val lease: String?, val firstValid: Long, val lastValid: Long) : AttemptSlot
 }
 
-/** One broadcast of a send as the store reads it: its place among the send's attempts, and what the attempt holds. */
+/**
+ * The fee terms of an attempt, beyond its planned fee. [Evm] holds the fee cap and the priority fee per gas, in wei, and the gas limit; a [Evm.legacy]
+ * transaction pays one gas price, held in both fields. [Bitcoin] holds the virtual size in vbytes. [Solana] holds the priority fee in lamports, zero when the
+ * Priority Fee switch was off. [Algorand] holds nothing more.
+ */
+@Serializable
+sealed interface AttemptFeeDetail {
+    @Serializable
+    @SerialName("evm")
+    data class Evm(
+        @Serializable(with = BigIntegerSerializer::class) val maxFeePerGas: BigInteger,
+        @Serializable(with = BigIntegerSerializer::class) val maxPriorityFeePerGas: BigInteger,
+        @Serializable(with = BigIntegerSerializer::class) val gasLimit: BigInteger,
+        val legacy: Boolean,
+    ) : AttemptFeeDetail
+
+    @Serializable
+    @SerialName("bitcoin")
+    data class Bitcoin(val vsize: Long) : AttemptFeeDetail
+
+    @Serializable
+    @SerialName("solana")
+    data class Solana(val priorityLamports: Long) : AttemptFeeDetail
+
+    @Serializable
+    @SerialName("algorand")
+    data object Algorand : AttemptFeeDetail
+}
+
+/**
+ * One broadcast of a send as the store reads it: its place among the send's attempts, and what the attempt holds. [amount] is in base units of [asset],
+ * which [recipient] receives. [amount], [asset], [recipient] and [feeDetail] are null for an attempt stored before they were kept.
+ */
 data class SendAttempt(
     val index: Int,
     val kind: AttemptKind,
@@ -52,9 +84,16 @@ data class SendAttempt(
     val status: AttemptStatus,
     val chain: String,
     val slot: AttemptSlot,
+    val amount: BigInteger? = null,
+    val asset: TxAsset? = null,
+    val recipient: String? = null,
+    val feeDetail: AttemptFeeDetail? = null,
 )
 
-/** The payload of an attempt, sealed as a whole. [plannedFee] is the decimal count of base units of the chain's native coin. */
+/**
+ * The payload of an attempt, sealed as a whole. [plannedFee] is the decimal count of base units of the chain's native coin, and [amount] the decimal count
+ * of base units of [asset]. The fields after [slot] have defaults, so a payload stored before they were kept still opens.
+ */
 @Serializable
 private class AttemptPayload(
     val kind: AttemptKind,
@@ -64,6 +103,10 @@ private class AttemptPayload(
     val status: AttemptStatus,
     val chain: String,
     val slot: AttemptSlot,
+    val amount: String? = null,
+    val asset: TxAsset? = null,
+    val recipient: String? = null,
+    val feeDetail: AttemptFeeDetail? = null,
 )
 
 /**
@@ -72,18 +115,35 @@ private class AttemptPayload(
  * moved to another send, account or index. [record] writes an attempt after its broadcast; the reads return a send's attempts in broadcast order.
  */
 class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
-    /** Stores one broadcast of the send [sendId] from the account [account], as its next attempt. */
-    suspend fun record(sendId: String, account: String, network: NetworkId, txid: String, plannedFee: BigInteger, slot: AttemptSlot, sentAtMs: Long) {
+    /** Stores one broadcast of the send [sendId] from the account [account], as its next attempt, of the kind [kind]. */
+    suspend fun record(
+        sendId: String,
+        account: String,
+        network: NetworkId,
+        txid: String,
+        plannedFee: BigInteger,
+        slot: AttemptSlot,
+        sentAtMs: Long,
+        kind: AttemptKind = AttemptKind.SEND,
+        amount: BigInteger? = null,
+        asset: TxAsset? = null,
+        recipient: String? = null,
+        feeDetail: AttemptFeeDetail? = null,
+    ) {
         val sendKey = sendKeyOf(sendId)
         val accountKey = keys.accountKey(account)
         val payload = AttemptPayload(
-            kind = AttemptKind.SEND,
+            kind = kind,
             txid = txid,
             plannedFee = plannedFee.toString(),
             sentAtMs = sentAtMs,
             status = AttemptStatus.PENDING,
             chain = TxStore.networkKey(network),
             slot = slot,
+            amount = amount?.toString(),
+            asset = asset,
+            recipient = recipient,
+            feeDetail = feeDetail,
         )
         val plain = json.encodeToString(AttemptPayload.serializer(), payload).encodeToByteArray()
         dao.append(sendKey, accountKey) { index -> Aead.seal(keys.encKey, attemptAad(sendKey, accountKey, index), plain) }
@@ -130,6 +190,10 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
             status = payload.status,
             chain = payload.chain,
             slot = payload.slot,
+            amount = payload.amount?.let(::BigInteger),
+            asset = payload.asset,
+            recipient = payload.recipient,
+            feeDetail = payload.feeDetail,
         )
     } catch (e: GeneralSecurityException) {
         null
@@ -155,10 +219,22 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
  * Stores the broadcast of a send that the network accepted. The network holds the transaction by then, so a failure to store its attempt is not raised:
  * the send still reads as sent and only its history lacks the attempt. A null store, which is no open vault, stores nothing.
  */
-internal suspend fun TxAttemptStore?.recordBroadcast(sendId: String, account: String, network: NetworkId, txid: String, plannedFee: BigInteger, slot: AttemptSlot) {
+internal suspend fun TxAttemptStore?.recordBroadcast(
+    sendId: String,
+    account: String,
+    network: NetworkId,
+    txid: String,
+    plannedFee: BigInteger,
+    slot: AttemptSlot,
+    kind: AttemptKind = AttemptKind.SEND,
+    amount: BigInteger? = null,
+    asset: TxAsset? = null,
+    recipient: String? = null,
+    feeDetail: AttemptFeeDetail? = null,
+) {
     val store = this ?: return
     try {
-        store.record(sendId, account, network, txid, plannedFee, slot, System.currentTimeMillis())
+        store.record(sendId, account, network, txid, plannedFee, slot, System.currentTimeMillis(), kind, amount, asset, recipient, feeDetail)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

@@ -10,13 +10,37 @@ import app.lumio.data.db.LumioDatabase
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.provider.solana.SOLANA_MAINNET
+import app.lensly.core.btc.BtcAccount
+import app.lensly.core.btc.BtcCoin
+import app.lensly.core.btc.BtcFixtures
+import app.lensly.core.btc.BtcNetwork
+import app.lensly.core.btc.ScriptType
+import app.lensly.core.vault.Aead
+import app.lumio.btc.BtcSend
+import app.lumio.btc.BtcSpendable
+import app.lumio.data.provider.AlgorandSuggestedParams
+import app.lumio.data.provider.algorand.ALGORAND_TESTNET
+import app.lumio.evm.EvmChain
+import app.lumio.evm.PreparedSend
+import app.lumio.pair.PairFixtures
+import app.lumio.recordBtcBroadcast
+import app.lumio.recordEvmBroadcast
+import app.lumio.send.algorand.AlgorandAssets
+import app.lumio.send.algorand.AlgorandFunds
+import app.lumio.send.algorand.AlgorandSend
+import app.lumio.send.algorand.recordAlgorandBroadcast
+import app.lumio.send.solana.SolanaAssets
 import app.lumio.send.solana.SolanaSendAccount
+import app.lumio.send.solana.SolanaSendAsset
 import app.lumio.send.solana.SolanaSendPlan
+import app.lumio.send.solana.SplSendToken
 import app.lumio.send.solana.recordSolanaBroadcast
+import app.lumio.tokens.Token
 import java.io.File
 import java.math.BigInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -60,16 +84,36 @@ class TxAttemptStoreTest {
 
     private fun hashOf(n: Int): String = "0x" + n.toString(16).padStart(64, '0')
 
-    private fun solanaPlan(send: String = SEND): SolanaSendPlan = SolanaSendPlan(
+    private fun solanaPlan(send: String = SEND, token: SplSendToken? = null): SolanaSendPlan = SolanaSendPlan(
         network = SOLANA_MAINNET,
         account = SolanaSendAccount(index = 0, key = ByteArray(32) { 3 }, sourceFingerprint = null),
         recipient = ByteArray(32) { 4 },
-        lamports = 1_000_000L,
+        lamports = if (token == null) 1_000_000L else 0L,
         feeLamports = 5_000L,
+        priorityFeeLamports = 100_000L,
         blockhash = ByteArray(32) { 9 },
         requestId = ByteArray(16) { 1 },
         message = ByteArray(0),
+        token = token,
         sendId = send,
+    )
+
+    private val sepolia = EvmChain(chainId = 11_155_111L, name = "Sepolia", symbol = "ETH", decimals = 18, testnet = true, explorerUrl = null)
+
+    private fun evmSend(token: Token? = null): PreparedSend = PreparedSend(
+        chain = sepolia,
+        index = 0,
+        from = EVM_FROM,
+        to = EVM_TO,
+        valueWei = BigInteger.valueOf(4_850_000L),
+        nonce = 41,
+        gasLimit = BigInteger.valueOf(65_000L),
+        maxFeePerGas = BigInteger.valueOf(2_400_000_000L),
+        maxPriorityFeePerGas = BigInteger.valueOf(1_000_000_000L),
+        balanceWei = BigInteger.TEN.pow(18),
+        token = token,
+        tokenBalance = token?.let { BigInteger.TEN.pow(12) },
+        sendId = SEND,
     )
 
     @Test
@@ -107,8 +151,8 @@ class TxAttemptStoreTest {
     @Test
     fun solanaBroadcastsOfOneSendAreTwoAttemptsInOrderWithTheDurableNonceValue() = runBlocking {
         val plan = solanaPlan()
-        store.recordSolanaBroadcast(plan, setup = false, txid = hashOf(1))
-        store.recordSolanaBroadcast(plan, setup = false, txid = hashOf(2))
+        store.recordSolanaBroadcast(plan, setup = false, txid = hashOf(1), shown = SolanaAssets.native)
+        store.recordSolanaBroadcast(plan, setup = false, txid = hashOf(2), shown = SolanaAssets.native)
 
         val nonce = AttemptSlot.Solana(ByteArray(32) { 9 }.toHex())
         val attempts = store.attempts(SEND)
@@ -118,7 +162,7 @@ class TxAttemptStoreTest {
 
     @Test
     fun aSolanaSetupBroadcastIsNotASendAttempt() = runBlocking {
-        store.recordSolanaBroadcast(solanaPlan(), setup = true, txid = hashOf(1))
+        store.recordSolanaBroadcast(solanaPlan(), setup = true, txid = hashOf(1), shown = SolanaAssets.native)
 
         assertEquals(0, store.countOf(SEND))
         assertEquals(emptyList<SendAttempt>(), store.attempts(SEND))
@@ -126,7 +170,7 @@ class TxAttemptStoreTest {
 
     @Test
     fun aSolanaSendBroadcastIsAnAttempt() = runBlocking {
-        store.recordSolanaBroadcast(solanaPlan(), setup = false, txid = hashOf(1))
+        store.recordSolanaBroadcast(solanaPlan(), setup = false, txid = hashOf(1), shown = SolanaAssets.native)
 
         assertEquals(1, store.countOf(SEND))
     }
@@ -164,6 +208,153 @@ class TxAttemptStoreTest {
         assertEquals(AttemptSlot.Evm(9), attempt.slot)
     }
 
+@Test
+    fun aCancelAttemptReadsBackWithItsKindAndFields() = runBlocking {
+        val evm = AttemptFeeDetail.Evm(BigInteger.valueOf(14_000_000_000L), BigInteger.valueOf(2_000_000_000L), BigInteger.valueOf(21_000L), legacy = false)
+        store.record(SEND, ACCOUNT, ETH, hashOf(1), fee, AttemptSlot.Evm(41), 1_000L)
+        store.record(
+            SEND, ACCOUNT, ETH, hashOf(2), fee, AttemptSlot.Evm(41), 2_000L,
+            kind = AttemptKind.CANCEL, amount = BigInteger.ZERO, asset = ETH_ASSET, recipient = ACCOUNT, feeDetail = evm,
+        )
+
+        val attempts = store.attempts(SEND)
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), attempts.map { it.kind })
+        val cancel = attempts[1]
+        assertEquals(BigInteger.ZERO, cancel.amount)
+        assertEquals(ETH_ASSET, cancel.asset)
+        assertEquals(ACCOUNT, cancel.recipient)
+        assertEquals(evm, cancel.feeDetail)
+    }
+
+    @Test
+    fun eachChainsFeeDetailReadsBack() = runBlocking {
+        val details = listOf(
+            AttemptFeeDetail.Evm(BigInteger.valueOf(3), BigInteger.valueOf(3), BigInteger.valueOf(21_000L), legacy = true),
+            AttemptFeeDetail.Bitcoin(vsize = 209L),
+            AttemptFeeDetail.Solana(priorityLamports = 100_000L),
+            AttemptFeeDetail.Algorand,
+        )
+        for ((n, detail) in details.withIndex()) {
+            store.record(SEND, ACCOUNT, ETH, hashOf(n), fee, AttemptSlot.Evm(1), n.toLong(), kind = AttemptKind.REPLACE, feeDetail = detail)
+        }
+
+        assertEquals(details, store.attempts(SEND).map { it.feeDetail })
+        assertEquals(List(details.size) { AttemptKind.REPLACE }, store.attempts(SEND).map { it.kind })
+    }
+
+    @Test
+    fun aPayloadStoredBeforeTheNewFieldsStillOpens() = runBlocking {
+        val keys = keys()
+        val sendKey = keys.name("send", SEND)
+        val accountKey = keys.accountKey(ACCOUNT)
+        // The payload as Lumio wrote it before the attempt kept its amount, asset, recipient and fee detail.
+        val earlier = """{"kind":"SEND","txid":"${hashOf(1)}","plannedFee":"420","sentAtMs":5,"status":"PENDING",""" +
+            """"chain":"${TxStore.networkKey(ETH)}","slot":{"type":"evm","nonce":3}}"""
+        database.attempts().append(sendKey, accountKey) { index ->
+            val aad = "lumio-tx-attempt-v1".toByteArray() + sendKey + accountKey + index.toString().toByteArray()
+            Aead.seal(keys.encKey, aad, earlier.encodeToByteArray())
+        }
+
+        val attempt = store.attempts(SEND).single()
+        assertEquals(AttemptKind.SEND, attempt.kind)
+        assertEquals(BigInteger.valueOf(420L), attempt.plannedFee)
+        assertEquals(AttemptSlot.Evm(3), attempt.slot)
+        assertNull(attempt.amount)
+        assertNull(attempt.asset)
+        assertNull(attempt.recipient)
+        assertNull(attempt.feeDetail)
+    }
+
+    @Test
+    fun anEvmCoinBroadcastKeepsItsAmountAssetRecipientAndFeeTerms() = runBlocking {
+        store.recordEvmBroadcast(evmSend(), hashOf(1))
+
+        val attempt = store.attempts(SEND).single()
+        assertEquals(AttemptKind.SEND, attempt.kind)
+        assertEquals(AttemptSlot.Evm(41), attempt.slot)
+        assertEquals(BigInteger.valueOf(4_850_000L), attempt.amount)
+        assertEquals(TxAsset(contract = null, symbol = "ETH", name = "Sepolia", decimals = 18), attempt.asset)
+        assertEquals(EVM_TO, attempt.recipient)
+        val expected = AttemptFeeDetail.Evm(BigInteger.valueOf(2_400_000_000L), BigInteger.valueOf(1_000_000_000L), BigInteger.valueOf(65_000L), legacy = false)
+        assertEquals(expected, attempt.feeDetail)
+    }
+
+    @Test
+    fun anEvmTokenBroadcastKeepsTheTokenWithItsContractInLowerCase() = runBlocking {
+        val usdc = Token(chainId = sepolia.chainId, contract = USDC, symbol = "USDC", name = "USD Coin", decimals = 6)
+        store.recordEvmBroadcast(evmSend(usdc), hashOf(1))
+
+        val attempt = store.attempts(SEND).single()
+        assertEquals(TxAsset(contract = USDC.lowercase(), symbol = "USDC", name = "USD Coin", decimals = 6), attempt.asset)
+        assertEquals(EVM_TO, attempt.recipient)
+    }
+
+    @Test
+    fun aBitcoinBroadcastKeepsItsAmountRecipientAndVsize() = runBlocking {
+        val net = BtcNetwork.TESTNET4
+        val account = BtcAccount.fromSeed(PairFixtures.seed, net, ScriptType.NATIVE_SEGWIT)
+        val other = BtcAccount.fromSeed(PairFixtures.seed, net, ScriptType.NATIVE_SEGWIT, accountIndex = 1).receiveAddress(5)
+        val coin = BtcCoin(BtcFixtures.funding(account, 0, 0, 100_000L, 1), 0, 0, 0)
+        val plan = BtcSend.plan(account.watchOnly(), BtcSpendable(listOf(coin), nextChangeIndex = 3), other, amountSats = 30_000, feeRateSatPerVb = 2.0)
+        store.recordBtcBroadcast(plan, hashOf(1))
+
+        val attempt = store.attempts(plan.sendId).single()
+        assertEquals(AttemptSlot.Bitcoin(plan.coins.map { "${it.previous.txid}:${it.vout}" }), attempt.slot)
+        assertEquals(BigInteger.valueOf(30_000L), attempt.amount)
+        assertEquals(BTC_ASSET, attempt.asset)
+        assertEquals(other, attempt.recipient)
+        assertEquals(AttemptFeeDetail.Bitcoin(plan.vsize), attempt.feeDetail)
+        assertEquals(BigInteger.valueOf(plan.feeSats), attempt.plannedFee)
+    }
+
+    @Test
+    fun anAlgorandBroadcastKeepsItsAmountAssetAndRecipient() = runBlocking {
+        val params = AlgorandSuggestedParams(
+            genesisId = "testnet-v1.0",
+            genesisHash = java.util.Base64.getDecoder().decode("SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI="),
+            lastRound = 61_000_000L,
+            feePerByte = 0L,
+            minFee = 1_000L,
+        )
+        val funds = AlgorandFunds(balance = BigInteger.valueOf(2_000_000L), params = params)
+        val plan = AlgorandSend.plan(
+            ALGORAND_TESTNET, funds, fingerprint = 0x1234_5678L, accountIndex = 3, signer = ByteArray(32) { 7 }, to = ByteArray(32) { 0x42 },
+            amount = BigInteger.valueOf(1_000_000L),
+        )
+        store.recordAlgorandBroadcast(plan, AlgorandAssets.native, hashOf(1))
+
+        val attempt = store.attempts(plan.sendId).single()
+        assertEquals(BigInteger.valueOf(1_000_000L), attempt.amount)
+        assertEquals(TxAsset(contract = null, symbol = "ALGO", name = "Algorand", decimals = 6), attempt.asset)
+        assertEquals(plan.toAddress, attempt.recipient)
+        assertEquals(AttemptFeeDetail.Algorand, attempt.feeDetail)
+    }
+
+    @Test
+    fun aSolanaBroadcastKeepsItsAmountAssetRecipientAndPriorityFee() = runBlocking {
+        val plan = solanaPlan()
+        store.recordSolanaBroadcast(plan, setup = false, txid = hashOf(1), shown = SolanaAssets.native)
+
+        val attempt = store.attempts(SEND).single()
+        assertEquals(BigInteger.valueOf(1_000_000L), attempt.amount)
+        assertEquals(TxAsset(contract = null, symbol = "SOL", name = "Solana", decimals = 9), attempt.asset)
+        assertEquals(plan.recipientAddress, attempt.recipient)
+        assertEquals(AttemptFeeDetail.Solana(100_000L), attempt.feeDetail)
+    }
+
+    @Test
+    fun aSolanaTokenBroadcastKeepsTheTokenByItsMint() = runBlocking {
+        val token = SplSendToken(mint = MINT, decimals = 6, amount = 25_000_000_000uL)
+        val shown = SolanaSendAsset(null, "USDC", 6)
+        store.recordSolanaBroadcast(solanaPlan(token = token), setup = false, txid = hashOf(1), shown = shown)
+
+        val attempt = store.attempts(SEND).single()
+        assertEquals(BigInteger.valueOf(25_000_000_000L), attempt.amount)
+        // The shown coin is not this token, so the asset is named by its mint.
+        assertEquals(MINT, attempt.asset?.contract)
+        assertEquals(6, attempt.asset?.decimals)
+    }
+
     @Test
     fun countOfCountsEachSendOnItsOwn() = runBlocking {
         store.record(SEND, ACCOUNT, ETH, hashOf(1), fee, AttemptSlot.Evm(1), 1L)
@@ -190,5 +381,10 @@ class TxAttemptStoreTest {
         const val SEND = "5b2e8f10-7c3a-4d9e-9a61-2f0c4e8b7d13"
         const val OTHER = "0a0b0c0d-0000-4000-8000-00000000beef"
         const val ACCOUNT = "0x00000000000000000000000000000000000000aa"
+        const val EVM_FROM = "0x00000000000000000000000000000000000000Aa"
+        const val EVM_TO = "0x9f8F72aA9304c8B593d555F12eF6589cC3A579A2"
+        const val USDC = "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238"
+        const val MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+        val ETH_ASSET = TxAsset(contract = null, symbol = "ETH", name = "Ethereum", decimals = 18)
     }
 }

@@ -53,7 +53,10 @@ import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
+import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.TxAsset
+import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.recordBroadcast
 import app.lumio.evm.EvmAdvanced
 import app.lumio.evm.EvmCatalog
@@ -349,8 +352,7 @@ internal fun SendRoute(
                         broadcast = { sent ->
                             withContext(Dispatchers.IO) {
                                 EvmSend.broadcast(reads, chain, sent).also { txid ->
-                                    val send = scanning.send
-                                    attempts.recordBroadcast(send.sendId, send.from, NetworkId(Networks.evm(chain.chainId), chain.testnet), txid, send.maxFeeWei, AttemptSlot.Evm(send.nonce))
+                                    attempts.recordEvmBroadcast(scanning.send, txid)
                                 }
                             }
                         },
@@ -823,4 +825,27 @@ private fun ownerWords(error: Throwable, fallback: String): String = when (error
     is IllegalArgumentException -> error.message ?: fallback
     is RpcFailure -> error.message ?: fallback
     else -> fallback
+}
+
+/**
+ * Stores the broadcast of an EVM send: its nonce as the slot, what it moves and to whom, and its fee terms. A token send's asset is the token, its contract in
+ * lower case as the history holds it; a coin send's asset is the chain's native coin. A transaction with one gas price is stored as legacy, that price in both
+ * fee fields.
+ */
+internal suspend fun TxAttemptStore?.recordEvmBroadcast(send: PreparedSend, txid: String) {
+    val chain = send.chain
+    val asset = send.token?.let { TxAsset(contract = it.contract.lowercase(), symbol = it.symbol, name = it.name, decimals = it.decimals) }
+        ?: TxAsset(contract = null, symbol = chain.symbol, name = chain.name, decimals = chain.decimals)
+    val gasPrice = send.tx.gasPrice
+    val fee = AttemptFeeDetail.Evm(
+        maxFeePerGas = gasPrice ?: send.maxFeePerGas,
+        maxPriorityFeePerGas = gasPrice ?: send.maxPriorityFeePerGas,
+        gasLimit = send.gasLimit,
+        legacy = gasPrice != null,
+    )
+    val network = NetworkId(Networks.evm(chain.chainId), chain.testnet)
+    recordBroadcast(
+        send.sendId, send.from, network, txid, send.maxFeeWei, AttemptSlot.Evm(send.nonce),
+        amount = send.valueWei, asset = asset, recipient = send.to, feeDetail = fee,
+    )
 }
