@@ -41,6 +41,7 @@ import app.lumio.data.price.ChartFrame
 import app.lumio.data.price.PricePoint
 import app.lumio.data.price.PriceSeries
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -75,6 +76,7 @@ class AssetFrameTest {
         priceText: String? = "$4,285.70",
         density: Float = 3f,
         fontScale: Float = 1f,
+        name: String = "Ethereum",
     ) {
         logoSizes.clear()
         allTaps = 0
@@ -85,7 +87,7 @@ class AssetFrameTest {
                     paper = palette.background
                     primary = palette.primary
                     Box(Modifier.requiredSize(page.width, page.height).background(palette.background)) {
-                        Page(held, priceOnly, senders, range, priceText)
+                        Page(held, priceOnly, senders, range, priceText, name)
                     }
                 }
             }
@@ -94,9 +96,9 @@ class AssetFrameTest {
     }
 
     @Composable
-    private fun Page(held: CoinHeld?, priceOnly: Boolean, senders: Boolean, range: ChartFrame, priceText: String?) {
+    private fun Page(held: CoinHeld?, priceOnly: Boolean, senders: Boolean, range: ChartFrame, priceText: String?, name: String) {
         AssetPage(
-            name = "Ethereum",
+            name = name,
             symbol = "ETH",
             icon = { size ->
                 logoSizes += size
@@ -294,7 +296,7 @@ class AssetFrameTest {
     }
 
     @Test
-    fun aLongAmountWrapsInsteadOfClippingAndALongSummaryEndsInAnEllipsis() {
+    fun aLongAmountWrapsInsteadOfClippingAndALongSummaryWrapsWithoutAnEllipsis() {
         val amount = "123,456,789,012,345.123456789012 ETH"
         show(held = CoinHeld(amount = amount, summary = "Savings, Spending, Vault, Travel, Joint and 5 more accounts · 3 chains", value = "$95,271.11"))
 
@@ -303,13 +305,68 @@ class AssetFrameTest {
         val layout = title.textLayout()
         assertTrue(!layout.didOverflowWidth && !layout.didOverflowHeight, "the amount is clipped")
         val summary = compose.onNode(hasText("Savings", substring = true), useUnmergedTree = true).fetchSemanticsNode().textLayout()
-        assertTrue(summary.isLineEllipsized(summary.lineCount - 1), "the summary is cut without a mark")
+        assertNoEllipsis(summary, "the summary")
+        assertTrue(summary.breaksOnlyAtWords(), "the summary breaks inside a word")
+    }
+
+    @Test
+    fun theSummaryWrapsAtWordBreaksAtAFontOf1Point3() = assertSummaryWraps(1.3f)
+
+    @Test
+    fun theSummaryWrapsAtWordBreaksAtAFontOf2Point0() = assertSummaryWraps(2f)
+
+    private fun assertSummaryWraps(fontScale: Float) {
+        show(fontScale = fontScale)
+        val summary = compose.onNode(hasText("5 accounts", substring = true), useUnmergedTree = true).fetchSemanticsNode().textLayout()
+        assertFalse(summary.didOverflowHeight, "the summary is cut at font $fontScale")
+        assertNoEllipsis(summary, "the summary at font $fontScale")
+        assertTrue(summary.breaksOnlyAtWords(), "the summary breaks inside a word at font $fontScale")
+    }
+
+    @Test
+    fun aBalanceStaysWithItsUnitAtAFontOf2Point0() {
+        show(fontScale = 2f)
+        val amount = compose.onNode(hasText("22.23", substring = true), useUnmergedTree = true).fetchSemanticsNode().textLayout()
+        assertEquals(1, amount.lineCount, "the balance wraps at font 2.0")
+    }
+
+    @Test
+    fun theValueMovesUnderTheNamesAtAFontOf2Point0() {
+        show(fontScale = 2f)
+        val title = compose.onNode(hasText("22.23", substring = true), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val summary = compose.onNode(hasText("5 accounts", substring = true), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val value = compose.onNodeWithText("\$95,271.11", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue(value.top >= summary.bottom - 1f, "the value is not under the summary")
+        assertEquals(title.left / 3f, value.left / 3f, 1f, "the value is not start-aligned with the name")
+    }
+
+    @Test
+    fun aLongNameWrapsInTheTopBarAtAFontOf2Point0() {
+        show(fontScale = 2f, name = "Wrapped Wallet Asset Name")
+        val title = compose.onNode(hasText("Wrapped Wallet Asset Name"), useUnmergedTree = true).fetchSemanticsNode().textLayout()
+        assertFalse(title.didOverflowHeight, "the name is cut in the top bar")
+        assertNoEllipsis(title, "the top bar name")
+        assertTrue(title.lineCount > 1, "the name does not wrap in the top bar")
+        assertTrue(title.breaksOnlyAtWords(), "the top bar name breaks inside a word")
     }
 
     private fun SemanticsNode.textLayout(): TextLayoutResult {
         val results = mutableListOf<TextLayoutResult>()
         config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
         return results.single()
+    }
+
+    private fun assertNoEllipsis(layout: TextLayoutResult, what: String) {
+        assertTrue((0 until layout.lineCount).none { layout.isLineEllipsized(it) }, "$what ends in an ellipsis")
+    }
+
+    /** Whether every line of [this] ends at a word break: a space on one side of the break, never a break inside a word. */
+    private fun TextLayoutResult.breaksOnlyAtWords(): Boolean {
+        val text = layoutInput.text.text
+        return (0 until lineCount - 1).all { line ->
+            val end = getLineEnd(line)
+            text[end - 1].isWhitespace() || text[end].isWhitespace()
+        }
     }
 
     /** The colour of the pixel [dx], [dy] dp inside the top left corner of the node with [text]. */
