@@ -19,6 +19,7 @@ import app.lensly.core.ur.PathStep
 import java.nio.charset.StandardCharsets
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -82,13 +83,27 @@ class EvmPersonalMessageSignedBytesFromReviewTest {
         }
     }
 
-    /** A personal message has no signed domain, so its chain ID exclusion never gives the reason of a typed data domain that names no chain (#2247). */
+    /**
+     * The chain ID exclusion reason is true for the header it sits under (#2247): a message that names no chain shows Any Chain, and its
+     * reason says Lensly read no chain ID; a message that names a chain gets the header reason. The fixtures hold both kinds.
+     */
     @Test
-    fun noPersonalMessageGivesTheChainlessDomainReason() {
+    fun theChainIdExclusionReasonIsTrueForItsHeader() {
+        val kinds = HashSet<Boolean>()
         for ((name, message, chainId) in fixtures()) {
-            val reason = reviewOf(message, chainId).coverage.excluded[FieldPath("evm.chainId")]
-            assertNotEquals("the signed domain names no chain ID; the header shows Any Chain", reason, "$name: gives the typed data domain reason")
+            val review = reviewOf(message, chainId)
+            val chainless = chainId == null
+            kinds += chainless
+            val reason = review.coverage.excluded[FieldPath("evm.chainId")]
+            if (chainless) {
+                assertEquals(NO_CHAIN_READ_REASON, reason, "$name: the chain ID reason differs")
+                assertEquals("Any Chain", review.network.name, "$name: the header does not show Any Chain")
+            } else {
+                assertEquals(HEADER_REASON, reason, "$name: the chain ID reason differs")
+                assertNotEquals("Any Chain", review.network.name, "$name: the header shows Any Chain")
+            }
         }
+        assertEquals(setOf(true, false), kinds, "the fixtures do not hold both a message that names no chain and one that names a chain")
     }
 
     private fun reviewOf(message: ByteArray, chainId: Long?): Review =
@@ -152,6 +167,8 @@ class EvmPersonalMessageSignedBytesFromReviewTest {
 
     private companion object {
         const val SENDER = "0x3333333333333333333333333333333333333333"
+        const val NO_CHAIN_READ_REASON = "Lensly read no chain ID in this request; the header shows Any Chain"
+        const val HEADER_REASON = "the header names the network by its chain ID"
         val PATH = listOf(PathStep(44, true), PathStep(60, true), PathStep(0, true), PathStep(0, false), PathStep(0, false))
 
         val REGISTRY = Registry(

@@ -1,1 +1,1 @@
-For typed data whose domain names no chain, the coverage reason for the excluded chain ID now reads "the signed domain names no chain ID; the header shows Any Chain" instead of saying that the header names the network by its chain ID.
+When the header shows Any Chain, the coverage reason for the excluded chain ID now says so: "the signed domain names no chain ID; the header shows Any Chain" for typed data, and "Lensly read no chain ID in this request; the header shows Any Chain" for a message. It no longer says that the header names the network by its chain ID.

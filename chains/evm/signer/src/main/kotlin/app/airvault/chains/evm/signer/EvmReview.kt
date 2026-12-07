@@ -983,7 +983,11 @@ class EvmReviewBuilder(
         private fun assemble(title: String, summary: List<SummaryPart>, heading: String): Review {
             val chainField = FieldPath("evm.chainId")
             decoded += chainField
-            excluded[chainField] = if (domainNamesNoChain) CHAINLESS_DOMAIN_CHAIN_ID_REASON else HEADER_CHAIN_ID_REASON
+            excluded[chainField] = when {
+                !bindsNoChain -> HEADER_CHAIN_ID_REASON
+                domainNamesNoChain -> CHAINLESS_DOMAIN_CHAIN_ID_REASON
+                else -> NO_CHAIN_READ_REASON
+            }
             if (network == null) warnings += registryWarning(NETWORK_UNREGISTERED, field = null)
             sections.add(0, ReviewSection(heading, header))
             return Review(
@@ -1360,6 +1364,7 @@ private const val ANY_CHAIN_NAME = "Any Chain"
 private const val ANY_CHAIN_NOTE = "The domain names no chain ID, so this signature is valid on any chain."
 private const val HEADER_CHAIN_ID_REASON = "the header names the network by its chain ID"
 private const val CHAINLESS_DOMAIN_CHAIN_ID_REASON = "the signed domain names no chain ID; the header shows Any Chain"
+private const val NO_CHAIN_READ_REASON = "Lensly read no chain ID in this request; the header shows Any Chain"
 
 /** The note under a member that a message adds beside its typed fields. The signature does not cover it. */
 private const val NOT_SIGNED_NOTE = "Not signed. The signature covers only the typed fields above."
