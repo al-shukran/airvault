@@ -535,7 +535,7 @@ def typeDecl : String := "\n".intercalate [
   "                    canonicalNumber(digits, 1, ParserLimits.MAX_ABI_ARRAY_LENGTH) ?: return null",
   "                }",
   "                if (!consume(']')) return null",
-  "                if (length != null && (type.dynamic || type is TupleType)) return null",
+  "                if (length != null && type.dynamic) return null",
   "                type = ArrayType(type, length)",
   "                if (type.depth > ParserLimits.MAX_ABI_DEPTH) return null",
   "            }",

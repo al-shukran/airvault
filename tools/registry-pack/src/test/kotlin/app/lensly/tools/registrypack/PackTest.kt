@@ -471,9 +471,9 @@ class PackTest {
     }
 
     @Test
-    fun aFixedArrayOfADynamicTypeOrOfATupleOrOfMoreItemsThanTheApplicationAllowsIsRefused() {
+    fun aFixedArrayOfADynamicTypeOrOfMoreItemsThanTheApplicationAllowsIsRefused() {
         val refused = listOf(
-            "string[2]", "bytes[2]", "uint256[][2]", "(uint256,uint256)[2]", "(uint256,bool)[1]", "uint256[33]", "uint256[512]",
+            "string[2]", "bytes[2]", "uint256[][2]", "(uint256,bytes)[2]", "(string,bool)[1]", "uint256[33]", "uint256[512]",
         )
         for (type in refused) {
             assertFailsWith<IllegalArgumentException>(type) {
@@ -487,6 +487,7 @@ class PackTest {
         val shapes = listOf(
             "string[2]", "bytes[2]", "uint256[][2]", "(uint256,uint256)[2]", "(uint256,bool)[1]", "uint256[32]", "uint256[33]",
             "uint256[512]", "string[]", "(uint256,bool)[]", "uint256[2][3]", "(" + List(33) { "uint256" }.joinToString(",") + ")",
+            "(uint256,bytes)[2]", "((uint256,bool),address)[2]", "(uint256,uint256)[2][]",
         )
         for (type in shapes) {
             assertEquals(AbiTypes.parse(type)?.canonical, AbiSyntax.type(type)?.canonical, type)
