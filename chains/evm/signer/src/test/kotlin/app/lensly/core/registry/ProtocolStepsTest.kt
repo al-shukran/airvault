@@ -1044,12 +1044,55 @@ class ProtocolStepsTest {
 
         assertEquals(
             listOf(
-                "Permit deadline not shown. The pool checks it before it uses the permit.",
-                "Permit signature not shown. The pool checks it against the permit.",
+                "Permit deadline not shown. It is the permit's deadline, not an amount, a token or a recipient.",
+                "Permit signature not shown. It is the permit's signature, not an amount, a token or a recipient.",
                 "Referral code not shown. It is 0, no referral, and it does not change the action.",
             ),
             steps.unshown,
         )
+    }
+
+    @Test
+    fun anAaveRepaymentWithAPermitNamesItsDeadlineAndSignatureAndClaimsNoCheckByThePool() {
+        // Transaction 0x37c2db38 (#2304): the pool passes the permit to the token inside a try, so the rows say what each value is and
+        // nothing about a check the pool makes.
+        val steps = assertNotNull(
+            stepsOf(
+                StepVectors.POOL_REPAY_WITH_PERMIT,
+                AAVE_POOL,
+                "0xee3e210b",
+                "repayWithPermit(address,uint256,uint256,address,uint256,uint8,bytes32,bytes32)",
+                AAVE_REPAY_WITH_PERMIT,
+                from = "0xc468315a2df54f9c076bd5cfe5002ba211f74ca6",
+            ),
+        )
+
+        assertEquals(
+            listOf(
+                "Permit deadline not shown. It is the permit's deadline, not an amount, a token or a recipient.",
+                "Permit signature not shown. It is the permit's signature, not an amount, a token or a recipient.",
+            ),
+            steps.unshown,
+        )
+    }
+
+    @Test
+    fun anAaveGatewayCallShowsItsGatewayRowAndNoPermitRow() {
+        // The other direction of #2304: a call with no permit shows neither permit row; the gateway's unused first argument keeps its row.
+        val steps = assertNotNull(
+            stepsOf(
+                StepVectors.GW_DEPOSIT_ETH,
+                AAVE_GATEWAY,
+                "0x474cf53d",
+                "depositETH(address,address,uint16)",
+                AAVE_GATEWAY_DEPOSIT,
+                from = "0xf135fbe76eb10c7c74e21b30e1ce61bd1feec1c5",
+                sent = BigInteger("5000000000000000000"),
+            ),
+        )
+
+        assertTrue("Gateway argument not shown. The gateway does not use it." in steps.unshown, steps.unshown.toString())
+        assertTrue(steps.unshown.none { it.startsWith("Permit ") }, steps.unshown.toString())
     }
 
     private companion object {

@@ -32,11 +32,11 @@ internal object ProtocolSteps {
     private const val REPAYS_DEBT_OF = "repays the debt of"
     internal const val NO_ADDRESS = "0x0000000000000000000000000000000000000000"
 
-    /** The deadline (index 4) and the signature (v, r, s: indices 5..7) of a permit, which the pool checks against the approval. */
+    /** The deadline (index 4) and the signature (v, r, s: indices 5..7) of a permit. */
     private const val PERMIT_DEADLINE = 4
     private val PERMIT_SIGNATURE = 5..7
-    private val PERMIT_DEADLINE_EXEMPTION = Exemption("Permit deadline", "The pool checks it before it uses the permit.")
-    private val PERMIT_SIGNATURE_EXEMPTION = Exemption("Permit signature", "The pool checks it against the permit.")
+    private val PERMIT_DEADLINE_EXEMPTION = Exemption("Permit deadline", "It is the permit's deadline, not an amount, a token or a recipient.")
+    private val PERMIT_SIGNATURE_EXEMPTION = Exemption("Permit signature", "It is the permit's signature, not an amount, a token or a recipient.")
     private val GATEWAY_EXEMPTION = Exemption("Gateway argument", "The gateway does not use it.")
     /** Each withdrawal hint is one value, so each gets its own [Exemption] at its call. */
     private const val HINT_NAME = "Withdrawal hint"
