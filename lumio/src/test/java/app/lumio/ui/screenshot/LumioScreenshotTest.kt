@@ -299,7 +299,14 @@ class LumioScreenshotTest {
     }
 
     @Test
-    fun settingsNetworks() = compose.lumioSnapshot("settings_networks", frame = frameSize) {
+    fun settingsNetworks() = compose.lumioSnapshot("settings_networks", frame = frameSize, content = networksScreen)
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun settingsNetworksLight() = compose.lumioSnapshot("settings_networks_light", frame = frameSize, content = networksScreen)
+
+    /** The Networks page of the approved frames: Base has its own RPC, Optimism is off, and Monad Testnet is where Send starts. */
+    private val networksScreen: @Composable () -> Unit = {
         NetworksSettingsPage(
             offline = null, onLock = {}, onBack = {},
         ) {
