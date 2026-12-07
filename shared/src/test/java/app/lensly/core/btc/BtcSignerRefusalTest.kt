@@ -92,6 +92,10 @@ class BtcSignerRefusalTest {
         val psbt = BtcFixtures.psbt(listOf(spend), outputs(native, 90_000L))
         assertRefusal(BtcRefusal.SourceExcluded) { signer.review(psbt) }
         assertRefusal(BtcRefusal.SourceExcluded) { signer.sign(psbt, BtcParsedScripts.of(psbt)) }
+        assertEquals(
+            "This request does not carry Lumio's mark. Lensly is set to sign only Bitcoin requests that carry it.",
+            BtcRefusal.SourceExcluded.reason,
+        )
 
         val marked = BtcPsbt.withCompanionMarker(psbt)
         assertEquals(10_000L, signer.review(marked).feeSats)

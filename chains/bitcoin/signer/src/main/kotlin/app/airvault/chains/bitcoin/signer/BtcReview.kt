@@ -111,9 +111,12 @@ data class BtcReviewOutput(
 sealed class BtcRefusal {
     abstract val reason: String
 
-    /** The Signing Source Policy is Companion only, and this request does not carry the Companion App's marker. */
+    /**
+     * The Signing Source Policy is Lumio Mark Only, and this request does not carry Lumio's mark. The mark is public, so the policy
+     * is a filter on a public mark, not a check of the source.
+     */
     data object SourceExcluded : BtcRefusal() {
-        override val reason: String = "Only the Companion Application may ask for a Bitcoin signature, and this request is not from it."
+        override val reason: String = "This request does not carry Lumio's mark. Lensly is set to sign only Bitcoin requests that carry it."
     }
 
     /** The input has no previous transaction, or under the active policy its amount cannot be verified. */
