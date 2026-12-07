@@ -8,6 +8,7 @@ import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.airvault.chains.bitcoin.signer.BtcRefusal
 import app.airvault.chains.bitcoin.signer.BtcRefusedException
 import app.airvault.chains.bitcoin.signer.NOT_A_PSBT
+import app.airvault.chains.bitcoin.signer.chainOfAccount
 import app.airvault.chains.bitcoin.bitcoinManifest
 import app.airvault.chains.evm.evmManifest
 import app.airvault.chains.evm.signer.DataType
@@ -391,7 +392,7 @@ internal class VaultSignPorts(
 
     /**
      * Reviews the Bitcoin [appRequest] against wallet [walletId], under the owner's Bitcoin policies. The request keeps the signer references of
-     * wallet [walletId] alone, so its signature names the one account it was reviewed under. A request whose claimed inputs belong to two vault
+     * wallet [walletId] alone, so its signature names the one account it was reviewed under, and its header names the chain of the first of them. A request whose claimed inputs belong to two vault
      * wallets is refused as [BtcRefusal.SeveralAccounts], since one signature cannot cover both. A request the rules refuse is [AppPrepared.Refused].
      */
     private suspend fun bitcoinPrepare(walletId: String, appRequest: AppRequest): AppPrepared = withContext(Dispatchers.IO) {
@@ -408,9 +409,10 @@ internal class VaultSignPorts(
         }
         val claimed = appRequest.header.signers.mapNotNull { it.fingerprint }.filter { it in vaultFingerprints }.distinct()
         if (claimed.size > 1) return@withContext AppPrepared.Refused(BtcRefusal.SeveralAccounts.reason)
-        val request = appRequest.copy(
-            header = appRequest.header.copy(signers = appRequest.header.signers.filter { it.fingerprint == masterFingerprint }),
-        )
+        val signers = appRequest.header.signers.filter { it.fingerprint == masterFingerprint }
+        // The network is the routed wallet's own account path's, not a cosigner's whose path the parser met first (#1953).
+        val chain = signers.firstOrNull()?.let(::chainOfAccount) ?: appRequest.header.chain
+        val request = appRequest.copy(header = appRequest.header.copy(signers = signers, chain = chain))
         val session = gate.openSession() ?: throw WalletUnavailable()
         try {
             val settings = SettingsStore(session).load()
