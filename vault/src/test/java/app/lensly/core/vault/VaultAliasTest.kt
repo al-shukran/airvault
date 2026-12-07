@@ -9,7 +9,7 @@ import org.junit.Test
 class VaultAliasTest {
     @Test
     fun theVaultsKeysAreErased() {
-        listOf("k1", "k2", "k3", "k4", "k5", "k6", "k7.4", "k8.abc").forEach { assertTrue(VaultKeystore.isVaultAlias(it), it) }
+        listOf("k1", "k2", "k3", "k4", "k5", "k6", "k7.4", "k8.abc", "k11").forEach { assertTrue(VaultKeystore.isVaultAlias(it), it) }
     }
 
     @Test

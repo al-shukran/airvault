@@ -2,6 +2,9 @@ package app.lensly.core.vault
 
 import java.io.File
 import java.security.GeneralSecurityException
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -33,8 +36,8 @@ class BiometricUnlockTest {
     fun setUp() {
         layout = VaultLayout(File(tmp.root, "vault"), File(tmp.root, "photos"))
         keystore = MemoryKeystore()
-        vault = Vault(layout, keystore, clock, KDF)
         biometric = FakeBiometric()
+        vault = Vault(layout, SharedBiometricKeys(), clock, KDF)
         unlock = BiometricUnlock(File(layout.root, BiometricUnlock.BLOB_FILE_NAME), biometric)
         assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
     }
@@ -338,13 +341,170 @@ class BiometricUnlockTest {
         assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(CHANGED.toCharArray()) }).session.close()
     }
 
+    @Test
+    fun aBlobOfTheReleasedFormOpensAndIsStoredAgainInTheCurrentForm() {
+        val session = openApp()
+        val vaultKey = session.copyOfVaultKey()
+        val wallet = session.createWallet()
+        installReleasedForm(session)
+        session.close()
+        val file = File(layout.root, BiometricUnlock.BLOB_FILE_NAME)
+        var fileWhenReleasedKeyDeleted: ByteArray? = null
+        biometric.onReleasedKeyDeleted = { fileWhenReleasedKeyDeleted = file.readBytes() }
+
+        val opened = assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session
+
+        assertEquals(0, opened.side)
+        assertEquals(listOf(wallet), opened.listWallets())
+        opened.close()
+        assertContentEquals(vaultKey + 0.toByte(), FakeBiometricSeal.open(file.readBytes()), "aux.bin is now in the current form")
+        assertFalse(biometric.releasedKeyPresent(), "the Lumio 1.1.0 key is deleted")
+        assertTrue(biometric.keyMade)
+        assertContentEquals(file.readBytes(), fileWhenReleasedKeyDeleted, "the 1.1.0 key is deleted only after the new file is written")
+        val again = assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session
+        assertContentEquals(vaultKey, again.copyOfVaultKey())
+        again.close()
+    }
+
+    @Test
+    fun aDeclinedPromptLeavesTheReleasedBlobAsItIs() {
+        val session = openApp()
+        val blob = installReleasedForm(session)
+        session.close()
+        biometric.passes = false
+
+        assertEquals(BiometricOutcome.Declined, runBlocking { unlock.unlock(vault) })
+
+        assertContentEquals(blob, File(layout.root, BiometricUnlock.BLOB_FILE_NAME).readBytes())
+        assertTrue(biometric.releasedKeyPresent())
+        assertFalse(biometric.keyMade)
+        assertTrue(unlock.isOn())
+        biometric.passes = true
+        assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session.close()
+    }
+
+    @Test
+    fun aFailedMoveToTheCurrentFormKeepsTheReleasedBlobWorking() {
+        val session = openApp()
+        val vaultKey = session.copyOfVaultKey()
+        val blob = installReleasedForm(session)
+        session.close()
+        val file = File(layout.root, BiometricUnlock.BLOB_FILE_NAME)
+        biometric.sealFails = true
+
+        val opened = assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session
+        assertContentEquals(vaultKey, opened.copyOfVaultKey(), "the vault opens this time")
+        opened.close()
+
+        assertContentEquals(blob, file.readBytes(), "the 1.1.0 file stays")
+        assertTrue(biometric.releasedKeyPresent(), "the 1.1.0 key stays")
+        biometric.sealFails = false
+        assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session.close()
+        assertContentEquals(vaultKey + 0.toByte(), FakeBiometricSeal.open(file.readBytes()), "the next unlock moves it")
+        assertFalse(biometric.releasedKeyPresent())
+    }
+
+    @Test
+    fun anInvalidatedReleasedKeyTurnsItOff() {
+        val session = openApp()
+        installReleasedForm(session)
+        session.close()
+        biometric.failure = GeneralSecurityException("The Lumio 1.1.0 key was invalidated by a new enrollment.")
+
+        assertEquals(BiometricOutcome.TurnedOff, runBlocking { unlock.unlock(vault) })
+
+        assertFalse(unlock.isOn())
+        assertFalse(File(layout.root, BiometricUnlock.BLOB_FILE_NAME).exists())
+        assertFalse(biometric.releasedKeyPresent())
+        assertFalse(biometric.keyMade)
+        assertEquals(BiometricOutcome.Declined, runBlocking { unlock.unlock(vault) })
+    }
+
+    @Test
+    fun aDuressUnlockReplacesAReleasedBlobWithACurrentOneForThePromotedVault() {
+        val real = openApp()
+        installReleasedForm(real)
+        assertEquals(DuressResult.Enabled, runBlocking { vault.setDuress(real, DURESS.toCharArray()) { decoy -> decoy.createWallet() } })
+        real.close()
+
+        val promoted = assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(DURESS.toCharArray()) }).session
+        val promotedKey = promoted.copyOfVaultKey()
+        promoted.close()
+        runBlocking { vault.awaitCleanup() }
+
+        assertTrue(unlock.isOn(), "biometric unlock stays on for the promoted vault")
+        assertContentEquals(promotedKey + 1.toByte(), FakeBiometricSeal.open(File(layout.root, BiometricUnlock.BLOB_FILE_NAME).readBytes()))
+        assertFalse(biometric.releasedKeyPresent(), "the Lumio 1.1.0 key is deleted")
+        val opened = assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session
+        assertEquals(1, opened.side)
+        assertContentEquals(promotedKey, opened.copyOfVaultKey())
+        opened.close()
+    }
+
+    @Test
+    fun theReleasedBlobLayoutIsReadAsItWasWritten() {
+        val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        val plain = ByteArray(VaultKeyFile.KEY_BYTES + 1) { (it * 7 + 1).toByte() }
+
+        val blob = releasedSeal(key, plain)
+        val wrapped = BiometricUnlock.releasedWrapped(blob)
+
+        // lumio-v1.1.0: a 12-byte GCM IV from the cipher, then the ciphertext with its 128-bit tag.
+        assertEquals(12 + plain.size + 16, blob.size)
+        assertContentEquals(blob.copyOf(12), wrapped.iv)
+        assertContentEquals(blob.copyOfRange(12, blob.size), wrapped.ciphertext)
+        assertContentEquals(plain, VaultKeystore.releasedBiometricDecryptCipher(key, wrapped.iv).doFinal(wrapped.ciphertext))
+    }
+
+    /**
+     * Puts biometric unlock of the vault that [session] has open in the Lumio 1.1.0 form: the 1.1.0 AES key, no current key, and the file
+     * as lumio-v1.1.0 sealed the Vault Key and side. Returns the file's bytes.
+     */
+    private fun installReleasedForm(session: VaultSession): ByteArray {
+        val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        biometric.releasedKey = key
+        keystore.biometricKeyPresent = false
+        val blob = releasedSeal(key, session.copyOfVaultKey() + session.side.toByte())
+        File(layout.root, BiometricUnlock.BLOB_FILE_NAME).writeBytes(blob)
+        return blob
+    }
+
+    /**
+     * The seal of lumio-v1.1.0 (`AndroidBiometricCrypto.wrap`, then `BiometricUnlock.enable`): AES/GCM/NoPadding under [key] with the IV
+     * that the cipher picks and the default 128-bit tag, written as the IV, then the ciphertext.
+     */
+    private fun releasedSeal(key: SecretKey, plain: ByteArray): ByteArray {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key) }
+        return cipher.iv + cipher.doFinal(plain)
+    }
+
+    /** The vault's in-memory Keystore, sharing the biometric keys that [FakeBiometric] holds, as the app's one Keystore does. */
+    private inner class SharedBiometricKeys : VaultKeys by keystore {
+        override fun createBiometricKey() {
+            keystore.createBiometricKey()
+            biometric.createKey()
+        }
+
+        override fun hasReleasedBiometricKey(): Boolean = biometric.releasedKeyPresent()
+
+        override fun deleteReleasedBiometricKey() = biometric.deleteReleasedKey()
+
+        override fun deleteBiometricKey() {
+            keystore.deleteBiometricKey()
+            biometric.deleteKey()
+        }
+    }
+
     private fun openApp(): VaultSession = assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(APP.toCharArray()) }).session
 
     private fun ByteArray.holds(part: ByteArray): Boolean = (0..size - part.size).any { start ->
         part.indices.all { this[start + it] == part[it] }
     }
 
-    /** Stands in for the biometric key: [FakeBiometricSeal] in place of the RSA seal, and a prompt that passes or fails as the test says. */
+    /**
+     * Stands in for the biometric key: [FakeBiometricSeal] in place of the RSA seal, and a prompt that passes or fails as the test says. The
+     * Lumio 1.1.0 key is a real AES key, opened with the app's own 1.1.0 cipher.
+     */
     private class FakeBiometric : BiometricCrypto {
         var canUse = true
         var passes = true
@@ -355,6 +515,8 @@ class BiometricUnlockTest {
         var substitute: ByteArray? = null
         var wrappedPlain: ByteArray? = null
         var plainArray = ByteArray(0)
+        var releasedKey: SecretKey? = null
+        var onReleasedKeyDeleted: (() -> Unit)? = null
 
         override fun available(): Boolean = canUse
 
@@ -374,11 +536,27 @@ class BiometricUnlockTest {
         override suspend fun unwrap(wrapped: WrappedKey): ByteArray? {
             onPrompt?.invoke()
             failure?.let { throw it }
+            if (!keyMade) throw GeneralSecurityException("No biometric key.")
             return if (passes) substitute ?: FakeBiometricSeal.open(wrapped.ciphertext) else null
         }
 
         override fun deleteKey() {
             keyMade = false
+            releasedKey = null
+        }
+
+        override fun releasedKeyPresent(): Boolean = releasedKey != null
+
+        override suspend fun unwrapReleased(wrapped: WrappedKey): ByteArray? {
+            onPrompt?.invoke()
+            failure?.let { throw it }
+            val key = releasedKey ?: throw GeneralSecurityException("No Lumio 1.1.0 biometric key.")
+            return if (passes) VaultKeystore.releasedBiometricDecryptCipher(key, wrapped.iv).doFinal(wrapped.ciphertext) else null
+        }
+
+        override fun deleteReleasedKey() {
+            releasedKey = null
+            onReleasedKeyDeleted?.invoke()
         }
     }
 

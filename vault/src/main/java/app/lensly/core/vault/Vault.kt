@@ -705,16 +705,23 @@ class Vault constructor(
     }
 
     /**
-     * Seals [plain], the promoted Vault Key and its side, in place of the old vault's sealed key, when there is one. A seal that fails
-     * drops the old file and its key instead, so no sealed key of the old vault is left. Nothing is written when biometric unlock is off.
+     * Seals [plain], the promoted Vault Key and its side, in place of the old vault's sealed key, when there is one. A sealed key of the
+     * Lumio 1.1.0 form has only the 1.1.0 biometric key: the current key is created for the new seal, and the 1.1.0 key is deleted once the
+     * new file is written (see [BiometricUnlock]). A seal that fails drops the old file and its keys instead, so no sealed key of the old
+     * vault is left. Nothing is written when biometric unlock is off.
      */
     private fun resealBiometricUnlock(plain: ByteArray) {
         val sealedKey = File(layout.root, BiometricUnlock.BLOB_FILE_NAME)
         if (!sealedKey.exists()) return
-        val sealed = keystoreOrNull { keys.biometricSeal(plain) }
+        val released = keystoreOrNull { keys.hasReleasedBiometricKey() } ?: false
+        val sealed = keystoreOrNull {
+            if (released) keys.createBiometricKey()
+            keys.biometricSeal(plain)
+        }
         if (sealed != null) {
             try {
                 writeAtomically(sealedKey, sealed)
+                if (released) keystoreOrNull { keys.deleteReleasedBiometricKey() }
                 return
             } catch (e: IOException) {
                 // Dropped below, as a seal that fails is.
