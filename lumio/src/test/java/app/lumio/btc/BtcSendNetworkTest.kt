@@ -326,8 +326,8 @@ class BtcSendNetworkTest {
         val memo = ConcurrentHashMap<String, MemoStats>()
         val recipient = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1).receiveAddress(5)
         val coin = BtcCoin(spend.funding, 0, 0, 0)
-        val spendable = BtcSpendable(listOf(coin), nextChangeIndex = 0)
-        val plan = BtcSend.plan(watch, spendable, recipient, BtcSend.maxAmountSats(watch, spendable, recipient, 2.0), 2.0)
+        val spendable = BtcSpendable(listOf(coin), nextChangeIndex = 0, states = mapOf((coin.previous.txid.toString() to coin.vout) to OrdState.PLAIN))
+        val plan = BtcSend.plan(watch, spendable, recipient, BtcSend.maxAmountSats(watch, spendable, recipient, 2.0)!!, 2.0)
 
         BtcSend.reserveChange(plan, memo, nowMs = 1_000L)
 

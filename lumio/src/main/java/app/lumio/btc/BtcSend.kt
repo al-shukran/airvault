@@ -144,6 +144,34 @@ class BtcSpendable(
 ) {
     /** The [OrdState] of [coin]. A coin with no recorded state is never plain: it is marked when it carries the mark, else unchecked. */
     fun stateOf(coin: BtcCoin): OrdState = states[coin.previous.txid.toString() to coin.vout] ?: unrecordedState(coin)
+
+    /** The coins that are plain: the only coins Use Max counts (issue #1924). */
+    val plainCoins: List<BtcCoin> get() = coins.filter { stateOf(it) == OrdState.PLAIN }
+
+    /** The held coins, marked or unchecked, that Use Max leaves out, counted with their total (issue #1924). */
+    val heldLeftOut: HeldCoins get() = HeldCoins.of(coins, ::stateOf)
+}
+
+/**
+ * Held coins: coins that are marked, so they carry an inscription or a rune, or unchecked, so the ordinals check failed, timed out or could not
+ * be read. [marked] and [unchecked] count them, and [sats] is their total. A send that spends one needs the owner's tick on the review, and Use
+ * Max never counts one (issue #1924).
+ */
+data class HeldCoins(val marked: Int, val unchecked: Int, val sats: Long) {
+    /** True when no coin is held. */
+    fun isEmpty(): Boolean = marked == 0 && unchecked == 0
+
+    companion object {
+        /** No held coin. */
+        val NONE = HeldCoins(0, 0, 0L)
+
+        /** The held coins among [coins], as [stateOf] gives each coin's state. */
+        fun of(coins: List<BtcCoin>, stateOf: (BtcCoin) -> OrdState): HeldCoins {
+            val marked = coins.filter { stateOf(it) == OrdState.MARKED }
+            val unchecked = coins.filter { stateOf(it) == OrdState.UNCHECKED }
+            return HeldCoins(marked.size, unchecked.size, (marked + unchecked).sumOf { it.valueSats })
+        }
+    }
 }
 
 /** The state of a coin that no indexer answer was recorded for: marked when it carries the mark, else unchecked, never plain. */
@@ -170,6 +198,8 @@ class BtcSendPlan(
     val psbt: Psbt,
     /** The ID of the send, made when the send is prepared. Its broadcast attempts are stored under it. */
     val sendId: String = UUID.randomUUID().toString(),
+    /** The held coins, marked or unchecked, among [coins]. When there is one, the review shows a Coins row and needs the owner's tick. */
+    val heldSpent: HeldCoins = HeldCoins.NONE,
 ) {
     /** The unsigned transaction. A signed request must carry it unchanged. */
     val tx: Transaction get() = psbt.global.tx
@@ -316,6 +346,7 @@ object BtcSend {
             feeSats = pick.feeSats,
             vsize = BtcFeeRate.estimatedVsize(psbt.global.tx, account.scriptType),
             psbt = psbt,
+            heldSpent = HeldCoins.of(pick.coins, spendable::stateOf),
         )
     }
 
@@ -434,14 +465,17 @@ object BtcSend {
     fun formatAmount(sats: Long): String = BigDecimal.valueOf(sats, SAT_DECIMALS).stripTrailingZeros().toPlainString()
 
     /**
-     * The most a send of all of [spendable] to [recipient] at [feeRateSatPerVb] can pay: every coin, no change, less the fee of that request.
-     * Throws IllegalArgumentException, with the owner's words, when the fee takes all of it.
+     * The most a send of the plain coins of [spendable] to [recipient] at [feeRateSatPerVb] can pay: every plain coin, no change, less the fee
+     * of that request. A held coin, marked or unchecked, is never counted (issue #1924), so the result is null when no coin is plain. Throws
+     * IllegalArgumentException, with the owner's words, when the fee takes all of it.
      */
-    fun maxAmountSats(account: BtcWatchOnlyAccount, spendable: BtcSpendable, recipient: String, feeRateSatPerVb: Double): Long {
-        val total = spendable.coins.sumOf { it.valueSats }
+    fun maxAmountSats(account: BtcWatchOnlyAccount, spendable: BtcSpendable, recipient: String, feeRateSatPerVb: Double): Long? {
+        val coins = spendable.plainCoins
         val recipientScript = scriptOf(account.network, recipient)
+        if (coins.isEmpty()) return null
+        val total = coins.sumOf { it.valueSats }
         val outputs = listOf(TxOut(Satoshi(total), recipientScript))
-        val vsize = BtcFeeRate.estimatedVsize(BtcUnsignedPsbt.transaction(spendable.coins, outputs), account.scriptType)
+        val vsize = BtcFeeRate.estimatedVsize(BtcUnsignedPsbt.transaction(coins, outputs), account.scriptType)
         val max = total - feeFor(vsize, feeRateSatPerVb)
         require(max >= DUST_SATS) { if (spendable.heldByPendingSend) PENDING_SPEND_WORDS else "The confirmed balance does not cover the fee." }
         return max

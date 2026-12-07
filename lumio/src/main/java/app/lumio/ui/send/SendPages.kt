@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -50,6 +52,7 @@ import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.evm.SendInput
 import app.lumio.receive.monogramOf
 import app.airvault.core.model.AddressGroups
+import app.lumio.ui.kit.ClearAirCheckbox
 import app.lumio.ui.kit.ClearAirField
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
@@ -398,7 +401,8 @@ fun SendAmountPage(
 /**
  * The Review page, step 3 of 5, in order of risk: the heading in Lensly's own sentence, then the recipient with the full address in groups of four,
  * wrapped to as many rows as the width takes, then the amount, the most the fee can be, the network and the sender. [warnings] and [firstTime] say what to look at before signing.
- * Show to Lensly is the one primary action; Edit goes back to the Amount page with the send kept.
+ * Show to Lensly is the one primary action; Edit goes back to the Amount page with the send kept. With a [confirm], the warning and its tick row
+ * close the page, and Show to Lensly stays disabled, with [CONFIRM_HINT] under it, until the box is ticked.
  */
 @Composable
 fun SendReviewPage(
@@ -418,8 +422,10 @@ fun SendReviewPage(
     offline: String?,
     onBack: () -> Unit,
     onLock: () -> Unit,
+    confirm: SendConfirm? = null,
 ) {
     val palette = LocalClearAirPalette.current
+    val held = confirm != null && !confirm.ticked
     SendPage(
         title = "Review",
         backLabel = backLabel,
@@ -428,7 +434,8 @@ fun SendReviewPage(
         onLock = onLock,
         bottomAction = {
             SendHint(text = "Lensly shows this same sentence, address and fee next.", bottom = 14.dp)
-            ClearAirPrimaryButton(text = "Show to Lensly", onClick = onShow)
+            ClearAirPrimaryButton(text = "Show to Lensly", onClick = onShow, enabled = !held)
+            if (held) Text(text = CONFIRM_HINT, style = ClearAirType.label, color = palette.ink2, modifier = Modifier.padding(top = ClearAirSpacing.xs))
             ClearAirTextAction(text = "Edit", onClick = onEdit, modifier = Modifier.padding(top = 1.dp), labelLift = 6.dp)
         },
     ) {
@@ -504,10 +511,44 @@ fun SendReviewPage(
             Spacer(Modifier.height(ClearAirSpacing.xs))
             ClearAirStatusMark(glyph = "!", text = warning, tone = ClearAirTone.Pending)
         }
+        confirm?.let { SendConfirmRow(it) }
         notice?.let {
             Spacer(Modifier.height(ClearAirSpacing.sm))
             ClearAirStatusMark(glyph = "!", text = it, tone = ClearAirTone.Failed)
         }
+    }
+}
+
+/**
+ * A warning on the review that the owner ticks before the send is shown to Lensly: [warning] says what can happen, and [tick] is the words beside
+ * the box. [ticked] is the box's state, which the caller owns and clears when the send it was ticked for changes.
+ */
+class SendConfirm(val warning: String, val tick: String, val ticked: Boolean, val onTick: (Boolean) -> Unit)
+
+/** The line under a disabled Show to Lensly while a [SendConfirm] is not ticked. */
+const val CONFIRM_HINT = "Tick the box to show this send."
+
+/** The confirm row: the warning, then the standard checkbox with its words, the whole row one touch target that toggles the box. */
+@Composable
+private fun SendConfirmRow(confirm: SendConfirm) {
+    val palette = LocalClearAirPalette.current
+    Spacer(Modifier.height(ClearAirSpacing.xs))
+    // The warning wraps to as many lines as it takes, its lines hung after the mark, so no word of it is cut (a status mark keeps to one line).
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        Text(text = "! ", style = ClearAirType.label, color = palette.sparkText)
+        Text(text = confirm.warning, style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.weight(1f))
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = ClearAirSpacing.xs)
+            .heightIn(min = ClearAirSpacing.touchTarget)
+            .toggleable(value = confirm.ticked, role = Role.Checkbox, onValueChange = confirm.onTick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ClearAirCheckbox(checked = confirm.ticked)
+        Spacer(Modifier.width(ClearAirSpacing.sm))
+        Text(text = confirm.tick, style = ClearAirType.body, color = palette.ink)
     }
 }
 
