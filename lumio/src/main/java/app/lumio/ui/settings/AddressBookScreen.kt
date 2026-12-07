@@ -39,6 +39,7 @@ import app.lumio.ui.kit.ClearAirMonogram
 import app.lumio.ui.kit.ClearAirNote
 import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.canonicalAddress
+import app.lumio.ui.kit.spokenAddress
 import app.lumio.ui.shell.LumioPageScreen
 import app.lumio.ui.transactions.AddressInfoSheet
 import app.lumio.ui.transactions.monogramOf
@@ -125,10 +126,12 @@ fun AddressBookScreen(entries: List<AddressBookEntry>, offline: String?, onEdit:
 private fun EntryRows(entries: List<AddressBookEntry>, onOpen: (AddressBookEntry) -> Unit) {
     entries.forEachIndexed { index, entry ->
         if (index > 0) RowDivider(indent = ROW_DIVIDER_INDENT)
+        val network = entry.label ?: addressChainLabel(entry.address)
         ClearAirRow(
             title = entry.name,
-            description = entry.label ?: addressChainLabel(entry.address),
+            description = network,
             descriptionAddress = frameShortAddress(entry.address),
+            descriptionSpoken = listOfNotNull(network, spokenAddress(entry.address).text).joinToString(" · "),
             leading = { ClearAirMonogram(text = monogramOf(entry.name, named = true)) },
             onClick = { onOpen(entry) },
         )

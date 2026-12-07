@@ -1,9 +1,8 @@
 package app.lumio.ui.settings
 
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -15,7 +14,6 @@ import app.lensly.ui.theme.ClearAirTheme
 import app.lumio.pair.ADDRESS_BOOK_ALICE
 import app.lumio.pair.ADDRESS_BOOK_COLD
 import app.lumio.pair.ADDRESS_BOOK_FAUCET
-import app.lumio.ui.kit.ADDRESS_LINE_TAG
 import app.lumio.ui.kit.spokenAddress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -51,14 +49,14 @@ class AddressBookScreenTest {
     }
 
     @Test
-    fun aTestnet4EntryNamesItsNetworkSoItIsNotTakenForBitcoin() {
+    fun aTestnet4EntryWithoutALabelNamesItsNetworkSoItIsNotTakenForBitcoin() {
         compose.setContent {
             ClearAirTheme {
-                AddressBookScreen(entries = listOf(ADDRESS_BOOK_FAUCET), offline = null, onEdit = {}, onBack = {}, onLock = {})
+                AddressBookScreen(entries = listOf(ADDRESS_BOOK_FAUCET.copy(label = null)), offline = null, onEdit = {}, onBack = {}, onLock = {})
             }
         }
 
-        compose.onNodeWithText("Bitcoin Testnet4 · Testnet4", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Bitcoin Testnet4", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -74,7 +72,7 @@ class AddressBookScreenTest {
     }
 
     @Test
-    fun everyRowNamesTheChainOfItsAddressBesideTheLabel() {
+    fun everyRowNamesItsLabelOrElseItsNetwork() {
         val solana = ADDRESS_BOOK_COLD.copy(id = "5f0c2a1e-0005", name = "Sol", address = "11111111111111111111111111111111", label = null)
         compose.setContent {
             ClearAirTheme {
@@ -82,7 +80,7 @@ class AddressBookScreenTest {
             }
         }
 
-        compose.onNodeWithText("Ethereum", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Savings", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Bitcoin", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Solana", substring = true).performScrollTo().assertIsDisplayed()
     }
@@ -117,16 +115,16 @@ class AddressBookScreenTest {
     }
 
     @Test
-    fun everyRowHasItsAddressOnALineOfItsOwnInGroupsOfFourWhateverTheChain() {
+    fun everyRowShowsItsShortAddressAndTalkBackSaysTheAddressInFull() {
         compose.setContent {
             ClearAirTheme {
                 AddressBookScreen(entries = listOf(ADDRESS_BOOK_ALICE, ADDRESS_BOOK_COLD), offline = null, onEdit = {}, onBack = {}, onLock = {})
             }
         }
 
-        val spoken = compose.onAllNodesWithTag(ADDRESS_LINE_TAG, useUnmergedTree = true).fetchSemanticsNodes().map { it.config[SemanticsProperties.Text].first().text }
-        assertEquals(listOf(ADDRESS_BOOK_ALICE.address, ADDRESS_BOOK_COLD.address).map { spokenAddress(it).text }.toSet(), spoken.toSet())
-        compose.onNodeWithText("Ethereum · Savings", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Bitcoin", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("0x5aAe", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("bc1q", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Savings · " + spokenAddress(ADDRESS_BOOK_ALICE.address).text).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Bitcoin · " + spokenAddress(ADDRESS_BOOK_COLD.address).text).assertIsDisplayed()
     }
 }
