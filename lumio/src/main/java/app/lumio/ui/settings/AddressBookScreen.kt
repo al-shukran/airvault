@@ -2,11 +2,11 @@ package app.lumio.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import app.airvault.core.model.AddressGroups
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.addressChainLabel
 import app.lensly.ui.theme.ClearAirSpacing
@@ -37,11 +38,12 @@ import app.lumio.ui.kit.ClearAirIcon
 import app.lumio.ui.kit.ClearAirMonogram
 import app.lumio.ui.kit.ClearAirNote
 import app.lumio.ui.kit.ClearAirRow
+import app.lumio.ui.kit.RowStack
+import app.lumio.ui.kit.canonicalAddress
+import app.lumio.ui.kit.spokenAddress
 import app.lumio.ui.shell.LumioPageScreen
 import app.lumio.ui.transactions.AddressInfoSheet
 import app.lumio.ui.transactions.monogramOf
-import app.lumio.ui.wallets.ROW_DIVIDER_INDENT
-import app.lumio.ui.wallets.RowDivider
 
 /** The test tag of the search field. */
 const val ADDRESS_SEARCH_TAG = "address-search"
@@ -84,8 +86,8 @@ fun AddressBookScreen(entries: List<AddressBookEntry>, offline: String?, onEdit:
             }
         },
     ) {
-        Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-            ClearAirNote(text = READ_ONLY, modifier = Modifier.padding(top = ClearAirSpacing.xxs))
+        RowStack(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            ClearAirNote(text = READ_ONLY, modifier = Modifier.padding(top = 2.dp))
             SearchField(query = query, onQuery = { query = it })
             when {
                 entries.isEmpty() -> Text(
@@ -105,7 +107,8 @@ fun AddressBookScreen(entries: List<AddressBookEntry>, offline: String?, onEdit:
                 ClearAirEyebrow(
                     text = "$group · ${inGroup.size}",
                     modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter),
-                    top = ClearAirSpacing.md,
+                    top = ClearAirSpacing.md + 1.dp,
+                    bottom = ClearAirSpacing.xxs + 1.dp,
                 )
                 EntryRows(inGroup) { opened = it }
             }
@@ -117,16 +120,18 @@ fun AddressBookScreen(entries: List<AddressBookEntry>, offline: String?, onEdit:
     }
 }
 
-/** The rows of [entries], each with a hairline under the one above it that begins where its text does. */
+/** The rows of [entries], each with a hairline on its top edge from the second row on, which begins where its text does. */
 @Composable
 private fun EntryRows(entries: List<AddressBookEntry>, onOpen: (AddressBookEntry) -> Unit) {
     entries.forEachIndexed { index, entry ->
-        if (index > 0) RowDivider(indent = ROW_DIVIDER_INDENT)
+        val network = entry.label ?: addressChainLabel(entry.address)
         ClearAirRow(
             title = entry.name,
-            description = entry.subtitle(),
-            address = entry.address,
+            description = network,
+            descriptionAddress = AddressGroups.frameShort(canonicalAddress(entry.address)),
+            descriptionSpoken = listOfNotNull(network, spokenAddress(entry.address).text).joinToString(" · "),
             leading = { ClearAirMonogram(text = monogramOf(entry.name, named = true)) },
+            divider = index > 0,
             onClick = { onOpen(entry) },
         )
     }
@@ -146,9 +151,9 @@ private fun SearchField(query: String, onQuery: (String) -> Unit) {
             .padding(horizontal = ClearAirSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ClearAirIcon(glyph = ClearAirGlyph.SEARCH, color = palette.ink2)
-        Spacer(Modifier.width(ClearAirSpacing.xs))
-        Box(modifier = Modifier.weight(1f)) {
+        ClearAirIcon(glyph = ClearAirGlyph.SEARCH, color = palette.ink2, size = 20.dp)
+        Spacer(Modifier.width(9.dp))
+        Box(modifier = Modifier.weight(1f).offset(y = (-1).dp)) {
             if (query.isEmpty()) {
                 Text(text = "Search names and addresses", style = ClearAirType.body, color = palette.ink2, maxLines = 1)
             }
@@ -169,12 +174,6 @@ private fun AddressBookEntry.matches(query: String): Boolean {
     val text = query.trim()
     return text.isEmpty() || listOfNotNull(name, label, address).any { it.contains(text, ignoreCase = true) }
 }
-
-/**
- * The line under a name: the chain the address is on (a testnet4 address names its network) and the label, or null when it has neither. An EVM address is one account on every EVM network, so
- * it names the family, Ethereum. The address is a line of its own.
- */
-private fun AddressBookEntry.subtitle(): String? = listOfNotNull(addressChainLabel(address), label).joinToString(" · ").ifEmpty { null }
 
 /** The note under the top bar: the book is edited on Lensly, so it cannot be changed here. */
 private const val READ_ONLY = "Read only · edited on Lensly"
