@@ -40,7 +40,7 @@ data class ClearAirPalette(
     val vaultBlue: Color,
     /** Losses and errors. */
     val rose: Color,
-    /** A price that rose: the change line and the tick chart of a watchlist row. */
+    /** An outcome the user wanted: a price that rose (the change line and the tick chart of a watchlist row), or a send that arrived. */
     val gain: Color,
     /** The veil over the page beneath a sheet or the profile panel. */
     val scrim: Color,

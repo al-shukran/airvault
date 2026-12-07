@@ -16,8 +16,12 @@ class TxKeys(val macKey: ByteArray, val encKey: ByteArray, val exportKey: ByteAr
         return mac.doFinal("$label\u0000$value".toByteArray(Charsets.UTF_8))
     }
 
+    /** The keyed name of the account [account]. A 0x address is lowercased, so its case does not split one account into two names. */
+    fun accountKey(account: String): ByteArray = name(ACCOUNT_LABEL, if (account.startsWith("0x")) account.lowercase() else account)
+
     companion object {
         private const val HMAC = "HmacSHA256"
+        private const val ACCOUNT_LABEL = "account"
 
         /** The keys of [session], which hold while the vault is open. */
         fun from(session: VaultSession): TxKeys = TxKeys(

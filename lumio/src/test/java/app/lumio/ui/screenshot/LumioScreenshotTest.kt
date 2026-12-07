@@ -454,7 +454,13 @@ class LumioScreenshotTest {
 
     @Test
     fun settingsAbout() = compose.lumioSnapshot("settings_about", frame = frameSize) {
-        AboutSettingsPage(version = "0.1.0", onLicences = {}, offline = null, onLock = {}, onBack = {})
+        AboutSettingsPage(version = "0.1.0", onLicences = {}, onAirGap = {}, offline = null, onLock = {}, onBack = {})
+    }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun settingsAboutLight() = compose.lumioSnapshot("settings_about_light", frame = frameSize) {
+        AboutSettingsPage(version = "0.1.0", onLicences = {}, onAirGap = {}, offline = null, onLock = {}, onBack = {})
     }
 
     @Test

@@ -14,6 +14,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
+import app.airvault.chains.algorand.wallet.AlgorandWallet
+import app.airvault.chains.solana.wallet.SolanaWallet
 import app.airvault.core.model.AccountId
 import app.lensly.app.VaultGate
 import app.lensly.core.vault.VaultSession
@@ -564,12 +566,17 @@ internal fun pairedWallets(navController: NavHostController, gate: VaultGate, li
 }
 
 /**
- * Removes the cached transactions and comments of [wallet]: those of its Ethereum accounts, and of the Bitcoin addresses its last scans found. The
- * watchlist belongs to the app and stays.
+ * Removes the cached transactions, comments and send attempts of [wallet]: those of its Ethereum accounts, of the Bitcoin addresses its last scans found, and
+ * the attempts of its Bitcoin, Solana and Algorand accounts. The watchlist belongs to the app and stays.
  */
 internal suspend fun removeWalletHistory(vault: LumioVault, wallet: PairedWallet) {
     val bitcoin = wallet.bitcoin.flatMap { vault.store.snapshot(BtcAccountRef(wallet.id, it).key)?.addresses.orEmpty() }
     vault.txs.removeAccounts(wallet.evmAddresses + bitcoin)
+    // The accounts that a send spends from, each as its send names it: the first receive address of a Bitcoin account, and the address of a Solana or Algorand key.
+    val sending = wallet.evmAddresses + wallet.bitcoin.map { it.receiveAddress(0) } +
+        wallet.solana.map { SolanaWallet.addresses.fromPublicKey(Networks.SOL_MAINNET, it) } +
+        wallet.algorand.map { AlgorandWallet.addresses.fromPublicKey(Networks.ALGO_MAINNET, it) }
+    vault.attempts.removeAccounts(sending)
 }
 
 /** The Wallets page of Settings: the paired wallets, each opening its own settings, and the pairing of one more. [selection] says which wallet is the active one. */

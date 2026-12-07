@@ -797,5 +797,5 @@ private fun assetDetail(asset: SolanaSendAsset): String {
  */
 internal suspend fun TxAttemptStore?.recordSolanaBroadcast(plan: SolanaSendPlan, setup: Boolean, txid: String) {
     if (setup) return
-    recordBroadcast(plan.sendId, plan.network, txid, BigInteger.valueOf(plan.feeLamports), AttemptSlot.Solana(plan.blockhash.toHex()))
+    recordBroadcast(plan.sendId, plan.senderAddress, plan.network, txid, BigInteger.valueOf(plan.feeLamports), AttemptSlot.Solana(plan.blockhash.toHex()))
 }

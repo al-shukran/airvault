@@ -333,6 +333,7 @@ private fun AboutSettingsRoute(navController: NavHostController, onLock: () -> U
         version = BuildConfig.VERSION_NAME,
         offline = rememberSettingsOffline(),
         onLicences = { navController.navigate(LumioRoute.LICENCES) },
+        onAirGap = { navController.navigate(LumioRoute.article("air-gap")) },
         onBack = { navController.popBackStack() },
         onLock = onLock,
     )
