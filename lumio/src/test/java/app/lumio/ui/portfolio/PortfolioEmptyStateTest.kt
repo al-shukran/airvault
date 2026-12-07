@@ -111,7 +111,8 @@ class PortfolioEmptyStateTest {
         show(testnet = true, otherSide = null, onReceive = null, holdings = listOf(coin("15", usd = null)))
 
         compose.onNodeWithText("Nothing on Testnet Yet").assertDoesNotExist()
-        compose.onNodeWithText("15 ETH").assertIsDisplayed()
+        // The word joiner after the space keeps "ETH" with "15" (#1795), so the text is matched with it.
+        compose.onNodeWithText("15 \u2060ETH").assertIsDisplayed()
     }
 
     @Test
