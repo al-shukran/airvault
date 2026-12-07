@@ -87,14 +87,16 @@ abstract class LumioDatabase : RoomDatabase() {
         }
 
         /**
-         * Version 4 to 5: `tx_attempt` is created empty. Each send's attempts are written from now on, so no earlier send has any.
+         * Version 4 to 5: `tx_attempt` is created empty. Each send's attempts are written from now on, so no earlier send has any. Its index on the account
+         * key finds the attempts of a removed wallet.
          */
         private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(connection: SQLiteConnection) {
                 connection.execSQL(
-                    "CREATE TABLE IF NOT EXISTS `tx_attempt` (`sendKey` BLOB NOT NULL, `attemptIndex` INTEGER NOT NULL, `payload` BLOB NOT NULL, " +
-                        "PRIMARY KEY(`sendKey`, `attemptIndex`))",
+                    "CREATE TABLE IF NOT EXISTS `tx_attempt` (`sendKey` BLOB NOT NULL, `accountKey` BLOB NOT NULL, `attemptIndex` INTEGER NOT NULL, " +
+                        "`payload` BLOB NOT NULL, PRIMARY KEY(`sendKey`, `attemptIndex`))",
                 )
+                connection.execSQL("CREATE INDEX IF NOT EXISTS `index_tx_attempt_accountKey` ON `tx_attempt` (`accountKey`)")
             }
         }
 

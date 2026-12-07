@@ -67,14 +67,15 @@ private class AttemptPayload(
 )
 
 /**
- * The broadcast attempts of each send, in Room. A send's ID is random, made when the send is prepared, and it is stored as a keyed hash, so the table
- * holds no send ID in the clear. Each attempt is sealed under the vault's encryption key and bound to its send and its index, so an attempt cannot be
- * moved to another send or another index. [record] writes an attempt after its broadcast; the reads return a send's attempts in broadcast order.
+ * The broadcast attempts of each send, in Room. A send's ID is random, made when the send is prepared, and both are stored as keyed hashes, so the table
+ * holds neither in the clear. Each attempt is sealed under the vault's encryption key and bound to its send, its account and its index, so an attempt cannot be
+ * moved to another send, account or index. [record] writes an attempt after its broadcast; the reads return a send's attempts in broadcast order.
  */
 class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
-    /** Stores one broadcast of the send [sendId], as its next attempt. */
-    suspend fun record(sendId: String, network: NetworkId, txid: String, plannedFee: BigInteger, slot: AttemptSlot, sentAtMs: Long) {
+    /** Stores one broadcast of the send [sendId] from the account [account], as its next attempt. */
+    suspend fun record(sendId: String, account: String, network: NetworkId, txid: String, plannedFee: BigInteger, slot: AttemptSlot, sentAtMs: Long) {
         val sendKey = sendKeyOf(sendId)
+        val accountKey = keys.accountKey(account)
         val payload = AttemptPayload(
             kind = AttemptKind.SEND,
             txid = txid,
@@ -85,7 +86,12 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
             slot = slot,
         )
         val plain = json.encodeToString(AttemptPayload.serializer(), payload).encodeToByteArray()
-        dao.append(sendKey) { index -> Aead.seal(keys.encKey, attemptAad(sendKey, index), plain) }
+        dao.append(sendKey, accountKey) { index -> Aead.seal(keys.encKey, attemptAad(sendKey, accountKey, index), plain) }
+    }
+
+    /** Deletes every attempt broadcast from the accounts [accounts], as the transaction store deletes the rows of an account. */
+    suspend fun removeAccounts(accounts: Collection<String>) {
+        for (account in accounts) dao.deleteAccount(keys.accountKey(account))
     }
 
     /** The attempts of the send [sendId], in the order they were broadcast. An attempt that does not open under the key is left out. */
@@ -113,7 +119,7 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
     }
 
     private fun open(row: TxAttemptRow): SendAttempt? = try {
-        val plain = Aead.open(keys.encKey, attemptAad(row.sendKey, row.attemptIndex), row.payload)
+        val plain = Aead.open(keys.encKey, attemptAad(row.sendKey, row.accountKey, row.attemptIndex), row.payload)
         val payload = json.decodeFromString(AttemptPayload.serializer(), plain.decodeToString())
         SendAttempt(
             index = row.attemptIndex,
@@ -135,7 +141,8 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
 
     private fun sendKeyOf(sendId: String): ByteArray = keys.name(SEND_LABEL, sendId)
 
-    private fun attemptAad(sendKey: ByteArray, index: Int): ByteArray = ATTEMPT_AAD + sendKey + index.toString().toByteArray(Charsets.UTF_8)
+    private fun attemptAad(sendKey: ByteArray, accountKey: ByteArray, index: Int): ByteArray =
+        ATTEMPT_AAD + sendKey + accountKey + index.toString().toByteArray(Charsets.UTF_8)
 
     companion object {
         private const val SEND_LABEL = "send"
@@ -148,10 +155,10 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
  * Stores the broadcast of a send that the network accepted. The network holds the transaction by then, so a failure to store its attempt is not raised:
  * the send still reads as sent and only its history lacks the attempt. A null store, which is no open vault, stores nothing.
  */
-internal suspend fun TxAttemptStore?.recordBroadcast(sendId: String, network: NetworkId, txid: String, plannedFee: BigInteger, slot: AttemptSlot) {
+internal suspend fun TxAttemptStore?.recordBroadcast(sendId: String, account: String, network: NetworkId, txid: String, plannedFee: BigInteger, slot: AttemptSlot) {
     val store = this ?: return
     try {
-        store.record(sendId, network, txid, plannedFee, slot, System.currentTimeMillis())
+        store.record(sendId, account, network, txid, plannedFee, slot, System.currentTimeMillis())
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

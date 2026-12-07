@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +54,12 @@ fun backdropColor(tone: LogoTone, onDarkPage: Boolean): Color? = when {
     else -> null
 }
 
+/**
+ * True inside a chain dot. A dot has no night backdrop: a logo that is dark on a dark page sits on the dot's own page-coloured disc, as the approved
+ * frames draw it.
+ */
+val LocalInChainDot = compositionLocalOf { false }
+
 /** Whether the page of the theme in composition is dark: its background is. The cover is always dark, and the hidden area follows the system. */
 @Composable
 fun onDarkPage(): Boolean = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -63,7 +70,8 @@ fun onDarkPage(): Boolean = MaterialTheme.colorScheme.background.luminance() < 0
  */
 @Composable
 fun BackdropLogo(painter: Painter, size: Dp, tone: LogoTone, modifier: Modifier = Modifier) {
-    val disc = backdropColor(tone, onDarkPage = onDarkPage())
+    val onDark = onDarkPage()
+    val disc = backdropColor(tone, onDarkPage = onDark)?.takeUnless { LocalInChainDot.current && onDark }
     if (disc != null) {
         Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
             Box(modifier = Modifier.fillMaxSize().clip(CircleShape).background(disc))
