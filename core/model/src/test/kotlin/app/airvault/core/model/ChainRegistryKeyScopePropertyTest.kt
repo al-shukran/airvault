@@ -8,7 +8,7 @@ import kotlin.test.fail
  * Spec 2.2 as a property of [ChainRegistry] construction (fs-657-key-scope-boundaries.md, property 1), checked on seeded random sets
  * of apps.
  *
- * [specViolations] states rules 1 to 5, 7 and 8 from the spec text and never calls the registry. Rule 6 is enforced at signing time,
+ * [specViolations] states rules 1 to 5 and 7 to 9 from the spec text and never calls the registry. Rule 6 is enforced at signing time,
  * so it is not a construction rule here. The registry must refuse a set exactly when the spec breaks a rule, every refusal must cite
  * a rule that the set breaks, and every accepted set must keep the paths each app can request on its own scopes and its own coin types.
  */
@@ -151,8 +151,8 @@ class ChainRegistryKeyScopePropertyTest {
         const val MIN_REFUSED = 200
         const val MIN_BREACHES = 20
         const val MIN_CHECKED_PATHS = 10_000
-        const val SPEC_RULE_LIMIT = 8
-        val CHECKED_RULES = listOf(1, 2, 3, 4, 5, 7, 8)
+        const val SPEC_RULE_LIMIT = 9
+        val CHECKED_RULES = listOf(1, 2, 3, 4, 5, 7, 8, 9)
 
         val WILDCARD_INSTANCES = listOf(0, 1)
         val SUFFIX_STEPS = listOf(Step(0, hardened = false), Step(0, hardened = true))

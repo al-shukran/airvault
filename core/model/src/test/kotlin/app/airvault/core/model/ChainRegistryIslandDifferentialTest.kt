@@ -43,10 +43,14 @@ class ChainRegistryIslandDifferentialTest {
         }
     }
 
-    /** The first rule the island refuses for [manifests], in the order ChainRegistry checks them, or 0 when none. */
+    /**
+     * The first rule the island refuses for [manifests], in the order ChainRegistry checks them, or 0 when none. Rule 9 is decided in
+     * Kotlin by [coinTypeRefusal] before the island runs, so it is taken from there.
+     */
     private fun islandRule(manifests: List<ChainManifest>): Int {
         val at = LongArray(4)
         for (manifest in manifests) {
+            if (manifest.networks.any { coinTypeRefusal(manifest, it) != null }) return 9
             val rule = Islands.registryManifestRule(encodeManifest(manifest), at)
             if (rule != 0) return rule
         }

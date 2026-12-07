@@ -12,6 +12,17 @@ private val CURVES_BY_NAMESPACE: Map<String, Set<Curve>> = mapOf(
     "algorand" to setOf(Curve.ED25519_BIP32),
 )
 
+/**
+ * The coin types (SLIP-44) each CAIP-2 namespace allows its networks (spec 2.2 rule 9): the values the bundled apps use. A namespace
+ * missing here is refused, so a new namespace or coin type needs its entry added here.
+ */
+private val COIN_TYPES_BY_NAMESPACE: Map<String, Set<Int>> = mapOf(
+    "bip122" to setOf(0, 1),
+    "eip155" to setOf(60),
+    "solana" to setOf(501),
+    "algorand" to setOf(283),
+)
+
 /** The purpose levels a key path may start with: BIP-44, BIP-49, BIP-84 and BIP-86 (spec 2.2). */
 private val PURPOSE_LEVELS = setOf(44, 49, 84, 86)
 
@@ -64,6 +75,7 @@ class ChainRegistry<A : ChainApp>(private val apps: List<A>) {
             require(network.chainId.namespace in m.namespaces) {
                 "${m.id}: network ${network.chainId} uses a namespace the app does not declare"
             }
+            coinTypeRefusal(m, network)?.let { throw it }
             val asset = network.nativeAsset
             require(asset.chain == network.chainId) {
                 "${m.id}: network ${network.chainId} has its native asset on ${asset.chain}"
@@ -188,6 +200,23 @@ internal fun sharedRefusal(manifests: List<ChainManifest>, rule: Int, at: LongAr
         IllegalArgumentException("${a.id} and ${b.id} overlap on ${scopeA.curve}: ${pa.text}, ${pb.text} (spec 2.2 rule 5)")
     }
     else -> throw IllegalStateException("the island returned rule $rule for the installed apps")
+}
+
+/**
+ * Spec 2.2 rule 9 for [network] of [m]: the refusal when its namespace has no entry in COIN_TYPES_BY_NAMESPACE or the entry does not list
+ * its coin type, or null when it lists it. ChainRegistry checks it before rules 1 to 8.
+ */
+internal fun coinTypeRefusal(m: ChainManifest, network: NetworkSpec): IllegalArgumentException? {
+    val chain = network.chainId
+    val namespace = chain.namespace
+    val allowed = COIN_TYPES_BY_NAMESPACE[namespace]
+        ?: return IllegalArgumentException(
+            "${m.id}: network $chain uses namespace $namespace, which has no coin type in COIN_TYPES_BY_NAMESPACE (spec 2.2 rule 9)",
+        )
+    if (network.slip44 in allowed) return null
+    return IllegalArgumentException(
+        "${m.id}: network $chain has coin type ${network.slip44}, which namespace $namespace does not allow; it allows $allowed (spec 2.2 rule 9)",
+    )
 }
 
 /** Spec 2.2 rule 8 for network [network] of [m]: its namespace has a key curve, and key scope [scope] uses one of them (NO_LOCATION: none). */
