@@ -23,8 +23,9 @@ internal const val DEFAULT_CHAIN_ID = 1L
 
 /**
  * The chain a request is read on: the chain it names. A personal message names none and is read on [DEFAULT_CHAIN_ID]. Typed data that
- * names none is read on the chain its domain names, or on [DEFAULT_CHAIN_ID] when the domain names none. Any other request that names none
- * has no chain, and the review refuses it.
+ * names none is read on the chain its domain names, or on [DEFAULT_CHAIN_ID] when the domain names none. A transaction that names none is
+ * read on the chain its own signed bytes name: the EIP-155 chain of a legacy transaction, the chain field of a typed one (#1950). A
+ * transaction whose bytes name no chain, or none that fits a Long, has no chain, and the review refuses it.
  */
 internal fun readChainId(parsed: ParsedRequest): Long? {
     val request = parsed.request
@@ -32,8 +33,26 @@ internal fun readChainId(parsed: ParsedRequest): Long? {
     return when (request.dataType) {
         DataType.PERSONAL_MESSAGE -> DEFAULT_CHAIN_ID
         DataType.TYPED_DATA -> (parsed.typed as? TypedDataParser.Result.Ok)?.data?.domainChainId?.longValueExact() ?: DEFAULT_CHAIN_ID
-        DataType.TRANSACTION, DataType.TYPED_TRANSACTION -> null
+        DataType.TRANSACTION, DataType.TYPED_TRANSACTION -> txChainId(parsed)
     }
+}
+
+/** The chain the decoded transaction of [parsed] names, or null when it did not decode or its chain does not fit a Long. */
+private fun txChainId(parsed: ParsedRequest): Long? =
+    (parsed.tx as? UnsignedTx.Result.Ok)?.tx?.chainId?.takeIf { it.bitLength() < Long.SIZE_BITS }?.toLong()
+
+/** The reason [UnsignedTx.decode] rejects a transaction whose chain is 0 with. */
+private const val CHAIN_NOT_POSITIVE = "chainId must be positive"
+
+/**
+ * True when the transaction of [parsed] names a chain that is not a valid eip155 chain Lensly reads on: 0, which the transaction reader
+ * rejects, or one that does not fit a Long or a CAIP-2 reference. False when it names a valid chain or none.
+ */
+private fun namesAnInvalidChain(parsed: ParsedRequest): Boolean = when (val tx = parsed.tx) {
+    is UnsignedTx.Result.Ok -> txChainId(parsed)?.let { runCatching { ChainId("eip155:$it") }.isFailure } ?: true
+    // The reader's text is read through the closed list, as every reader text in this file is (check-refusal-echo.sh).
+    is UnsignedTx.Result.Rejected -> EvmRefusals.shown(tx.reason) == CHAIN_NOT_POSITIVE
+    null -> false
 }
 
 /**
@@ -83,6 +102,10 @@ object EvmRequestParser : RequestParser {
             parsedOf(request)
         } catch (_: WireException) {
             return ParseOutcome.Refused(TOO_LARGE)
+        }
+        // A transaction that names no chain is read on the chain of its own bytes (readChainId), so that chain is checked as the header's is.
+        if (request.chainId == null && kind == RequestKind.TRANSACTION && namesAnInvalidChain(parsed)) {
+            return ParseOutcome.Refused(INVALID_CHAIN_ID)
         }
         val chain = ChainId("eip155:${readChainId(parsed) ?: DEFAULT_CHAIN_ID}")
         val header = RequestHeader(
