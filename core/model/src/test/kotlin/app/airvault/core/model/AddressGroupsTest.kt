@@ -35,6 +35,13 @@ class AddressGroupsTest {
     }
 
     @Test
+    fun aFrameShortAddressKeepsItsFirstFourAndLastFourCharactersAfterThe0xPrefix() {
+        assertEquals("0x1a2B…9a0B", AddressGroups.frameShort(evm))
+        assertEquals("bc1q…5mdq", AddressGroups.frameShort("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"))
+        assertEquals("1A1z…eP5Q", AddressGroups.frameShort("1A1zP1eP5Q"))
+    }
+
+    @Test
     fun aCompactAddressIsItsFirstSixAndLastFourCharactersAroundAnEllipsis() {
         assertEquals("0x1020…122D", AddressGroups.compact("0x1020" + "0".repeat(32) + "122D"))
         assertEquals("bc1qar…5mdq", AddressGroups.compact("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"))

@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import app.airvault.core.model.AddressGroups
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.addressChainLabel
 import app.lensly.ui.theme.ClearAirSpacing
@@ -130,7 +131,7 @@ private fun EntryRows(entries: List<AddressBookEntry>, onOpen: (AddressBookEntry
         ClearAirRow(
             title = entry.name,
             description = network,
-            descriptionAddress = frameShortAddress(entry.address),
+            descriptionAddress = AddressGroups.frameShort(canonicalAddress(entry.address)),
             descriptionSpoken = listOfNotNull(network, spokenAddress(entry.address).text).joinToString(" · "),
             leading = { ClearAirMonogram(text = monogramOf(entry.name, named = true)) },
             onClick = { onOpen(entry) },
@@ -174,14 +175,6 @@ private fun SearchField(query: String, onQuery: (String) -> Unit) {
 private fun AddressBookEntry.matches(query: String): Boolean {
     val text = query.trim()
     return text.isEmpty() || listOfNotNull(name, label, address).any { it.contains(text, ignoreCase = true) }
-}
-
-/** The address as the approved frame p2-48 writes it: the first four characters after any "0x", an ellipsis and the last four. */
-private fun frameShortAddress(address: String): String {
-    val shown = canonicalAddress(address)
-    val prefix = if (shown.startsWith("0x")) "0x" else ""
-    val body = shown.removePrefix(prefix)
-    return prefix + body.take(4) + "…" + body.takeLast(4)
 }
 
 /** The note under the top bar: the book is edited on Lensly, so it cannot be changed here. */

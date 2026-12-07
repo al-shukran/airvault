@@ -38,4 +38,11 @@ object AddressGroups {
     /** The frame's short form of [address]: its first 6 characters, an ellipsis and its last 4. Pass the checksum form for a 0x address. */
     fun compact(address: String): String =
         if (address.length <= SHORT_HEAD + SHORT_TAIL) address else address.take(SHORT_HEAD) + "…" + address.takeLast(SHORT_TAIL)
+
+    /** The approved frame p2-48 short form of [address]: the first four characters after any `0x`, an ellipsis and the last four. Pass the checksum form for a 0x address. */
+    fun frameShort(address: String): String {
+        val prefix = if (address.startsWith("0x")) "0x" else ""
+        val body = address.removePrefix(prefix)
+        return prefix + body.take(4) + "…" + body.takeLast(4)
+    }
 }
