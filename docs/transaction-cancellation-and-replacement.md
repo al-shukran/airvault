@@ -1,6 +1,27 @@
 # Transaction Cancellation and Replacement
 
-A send that has not confirmed yet can be cancelled or replaced. This page explains what that means on each chain, which transaction the network confirms, and what AirVault's screens show. Lensly is the offline signer app. Lumio is the companion app. Lumio builds and broadcasts transactions and holds no key.
+A send that has not confirmed yet can be cancelled or replaced. The pre-signed cancel is the main protection: Lensly signs it together with the send, so Lumio can cancel at once without a trip to Lensly.
+
+This page explains the pre-signed cancel, its limits, and each chain. Lensly is the offline signer app. Lumio is the companion app: it builds and broadcasts transactions and holds no key.
+
+## The pre-signed cancel
+
+When Lensly signs a send, it also signs a cancel for the same slot (the part of the chain that only one transaction can take; see Terms below). Lumio stores the signed cancel. If the user panics after a send, Cancel is one tap in Lumio: there is no trip to Lensly, and the cancel is broadcast at once.
+
+A cancel must reuse the send's slot, and keys stay offline, so a cancel made only after the mistake would need Lensly. The pre-signed cancel removes that trip.
+
+What the pre-signed cancel is on each chain:
+
+- **EVM:** a transfer of zero to the sender's own address, at the same nonce.
+- **Bitcoin:** the same coins sent back to the sender's own address.
+- **Solana:** a transaction with the same durable nonce.
+- **Algorand:** the same lease and rounds. This needs a lease on the send. Lumio does not set one yet, so Algorand sends have no pre-signed cancel until leases ship (#2796).
+
+Limits:
+
+- **The fee is fixed when the cancel is signed.** After a fee rise, the stored cancel can be too low to replace the send. Lumio then offers a fresh cancel, signed by Lensly at the network's current Fast fee, raised if needed to the minimum a replacement must pay. Change Fee stays available on that cancel.
+- **A cancel can still lose.** If the original confirms first, the cancel cannot confirm. On EVM and Bitcoin the higher fee most likely wins. On Solana the first one the network processes wins. On Algorand the docs do not say which one confirms (see Algorand below).
+- **A confirmed send cannot be cancelled.**
 
 ## Terms
 
@@ -9,7 +30,7 @@ A send that has not confirmed yet can be cancelled or replaced. This page explai
 - **Replace.** A second signed transaction in the same slot that pays a new recipient or amount, or a new fee.
 - **Pending.** Broadcast, not yet confirmed.
 
-## Verdict
+## Support by chain
 
 | Chain | Cancel | Replace | Which transaction confirms |
 |---|---|---|---|
@@ -18,26 +39,28 @@ A send that has not confirmed yet can be cancelled or replaced. This page explai
 | Solana | Yes, through a durable nonce | Yes, through a durable nonce | The first one the network processes wins. The fee does not decide it. |
 | Algorand | Yes, only if the original has a lease | Yes, only if the original has a lease | Only one can confirm. The docs do not say which. The higher-fee case is not yet run on testnet. |
 
-## What the screens do
+## What the screens show
 
-These rules are AirVault's, decided on 2026-12-07.
+Decision (2026-12-07): the screens follow these rules.
 
-- When a user may have made a costly mistake, the product does the thinking.
 - Cancel comes first and is straight-through. Every field is prefilled. The user reads once, top to bottom, taps Cancel, and the cancel is broadcast at once. The path has the fewest taps the chain allows.
 - Replace is the advanced path. It is supported and less prominent than Cancel. It is used for a send stuck on a low fee or after a sudden fee rise.
-- Every transaction broadcast for a send is shown, with its transaction ID, fee, time and status. After the outcome, the history shows which one confirmed.
+- The cancel fee for a fresh cancel is the network's current Fast fee, raised if needed to the minimum a replacement must pay. Change Fee stays available.
+- Every transaction broadcast for a send is shown, with its transaction ID, fee, time and status. Each attempt is green when its outcome is the one the user wanted and red when it is the opposite. After the outcome, the history shows which one confirmed.
 - The screens say plainly that both transactions are signed and that only one can confirm.
 - A sentence about what can happen says "can", never "will".
 - Keys stay offline. Lensly signs every cancel and every replacement.
 
+Replace through a new transaction: any transaction can reuse the pending send's slot. The mechanism differs by chain (see each chain below).
+
 ## EVM
 
-An EVM account numbers its transactions with a nonce. The node's transaction pool, the list of transactions waiting to be included, keeps one pending transaction per nonce. A second transaction with the same nonce replaces the pending one only if it pays at least `PriceBump` percent more.
+An EVM account numbers its transactions with a nonce. The node's transaction pool, the list of transactions waiting to be included, keeps one pending transaction per nonce. A second transaction with the same nonce replaces the pending one only if it pays at least `PriceBump` percent more, the pool's price-bump setting.
 
 The default is 10. The go-ethereum source describes the setting as the "minimum price bump percentage to replace an already existing transaction (nonce)" (core/txpool/legacypool/legacypool.go:147, default at :163, at commit 91bc0a9482cbab7c2f05696eb73dd4b9a0fea5b1, https://github.com/ethereum/go-ethereum/blob/91bc0a9482cbab7c2f05696eb73dd4b9a0fea5b1/core/txpool/legacypool/legacypool.go).
 
 - **Cancel:** a transfer of zero to the sender's own address, at the same nonce, with the higher fee.
-- **Replace:** a transfer to a new recipient or amount, at the same nonce, with the higher fee.
+- **Replace:** a transfer to a new recipient or amount, at the same nonce, with the higher fee. A new transaction reuses the pending send's nonce through the custom nonce field (#2763).
 - **Which one confirms:** the higher fee most likely wins, because it takes the pool slot. Once a block includes one of them, the other cannot confirm. Other clients' pool rules were not checked.
 - **Limit:** a replacement must be broadcast before a block includes the original.
 - **Lumio today:** Lumio's nonce reader returns the pending transaction count when asked for it (lumio/src/main/java/app/lumio/data/rpc/EvmCalls.kt:121-127). Cancel and replace are not built yet.
@@ -50,18 +73,23 @@ BIP125 is the Bitcoin rule for replace-by-fee (RBF). It sets when a transaction 
 
 A replacement must pay an absolute fee at least equal to the sum paid by the originals, plus the bandwidth of its own size at the node's minimum relay fee. A replacement may include an unconfirmed input only if one of the originals spent that input.
 
-Lumio sets nSequence to 0xFFFFFFFD on every input (shared/src/main/java/app/lensly/core/btc/BtcUnsignedPsbt.kt:17 and :49). That value is below 0xFFFFFFFE, so every Lumio Bitcoin transaction signals replaceability. Bitcoin Core 28.0 changed the default of `-mempoolfullrbf` from 0 to 1, so a node on that default accepts a replacement even of a transaction that does not signal (https://bitcoincore.org/en/releases/28.0/). The signal still matters for nodes that do not run full-RBF.
+Lumio sets nSequence to 0xFFFFFFFD on every input (shared/src/main/java/app/lensly/core/btc/BtcUnsignedPsbt.kt:17 and :49). That value is below 0xFFFFFFFE, so every Lumio Bitcoin transaction signals replaceability.
+
+Bitcoin Core 28.0 changed the default of `-mempoolfullrbf` from 0 to 1, so a node on that default accepts a replacement even of a transaction that does not signal (https://bitcoincore.org/en/releases/28.0/). The signal still matters for nodes that do not run full-RBF.
 
 - **Cancel:** spend the same coins to an address of the sender, at a higher absolute fee.
-- **Replace:** spend at least one of the same coins to a new recipient or amount, at a higher absolute fee.
+- **Replace:** spend at least one of the same coins to a new recipient or amount, at a higher absolute fee. The fee sheet offers this as "Coins of Your Pending Send".
 - **Which one confirms:** the higher fee most likely wins, because a replacement must pay more than the original. Once a block includes the original, no replacement can confirm.
 - **Lumio today:** no code builds a replacement. The advanced sheet's comment says a request is rebuilt at a new rate with the same coins (lumio/src/main/java/app/lumio/btc/BtcAdvanced.kt:5-6).
 
 ## Solana
 
-A Solana transaction names a recent blockhash. The network rejects it once the blockhash is more than 150 slots old. That limit is the 150 slot expiry window (https://solana.com/docs/core/transactions/durable-nonces). A durable nonce replaces the blockhash with a stored nonce value that has no such window (same page). Lumio's sends after the one-time setup use a durable nonce (lumio/src/main/java/app/lumio/send/solana/SolanaSend.kt:97 and :141-145).
+A Solana transaction names a recent blockhash. The network rejects it once the blockhash is more than 150 slots old (https://solana.com/docs/core/transactions/durable-nonces).
+
+A durable nonce replaces the blockhash with a stored nonce value that has no such window (same page). Lumio's sends after the one-time setup use a durable nonce (lumio/src/main/java/app/lumio/send/solana/SolanaSend.kt:97 and :141-145).
 
 - **Cancel and replace:** a second transaction signed with the same nonce value. The docs say that a transaction signed with the previous nonce cannot be submitted again, and that the account must be refetched before the next transaction is built (durable nonces page). Only one of the two can land.
+- **Replace through a new transaction:** the send's one nonce is reused automatically. The screen shows this as "Nonce Reused".
 - **How the nonce is used:** when the first transaction with a nonce is processed, the nonce advances before execution begins (durable nonces page). The second transaction with that nonce is then no longer valid.
 - **Which one lands:** the first one the network processes. The fee does not decide it. The durable nonces page describes no fee-based replacement.
 - **Sends on a recent blockhash:** these have no slot to share. They expire at the 150 slot window and cannot be cancelled or replaced. The one-time setup is refused once the chain passes its last valid block height (lumio/src/main/java/app/lumio/send/solana/SolanaSend.kt:55).
@@ -74,7 +102,8 @@ An Algorand transaction can carry a lease: a 32-byte value. Once the transaction
 The docs give the case of a resend with a higher fee and the same lease. They say that only one of those transactions gets confirmed during the validity period. They do not say which one. The higher-fee outcome is not yet run on testnet, so the screens do not yet state which transaction wins.
 
 - **Cancel and replace:** possible only if the original carries a lease. The new transaction uses the same lease and the same first and last valid rounds.
-- **Lumio today:** every ALGO and ASA send has no lease (lumio/src/main/java/app/lumio/send/algorand/AlgorandSend.kt:288 and lumio/src/main/java/app/lumio/send/algorand/AsaSend.kt:137). Each send's validity window is 1,000 rounds from its first valid round (AlgorandSend.kt:92 and :284; AsaSend.kt:133). Issue #2796 plans a lease on every send. Until it ships, no Lumio send has one.
+- **Replace through a new transaction:** the lease field is reused (#2797).
+- **Lumio today:** every ALGO and ASA send has no lease (lumio/src/main/java/app/lumio/send/algorand/AlgorandSend.kt:288 and lumio/src/main/java/app/lumio/send/algorand/AsaSend.kt:137). Each send's validity window is 1,000 rounds from its first valid round (AlgorandSend.kt:92 and :284; AsaSend.kt:133). Issue #2796 plans a lease on every send. Until it ships, no Lumio send has one. Cancel and replace are not built yet.
 - **Sends with no lease:** these cannot be cancelled or replaced.
 
 ## Reference
@@ -83,13 +112,15 @@ The docs give the case of a resend with a higher fee and the same lease. They sa
 |---|---|---|---|---|
 | Slot | Account nonce | Spent coins | Durable nonce value | Sender and lease pair |
 | Lumio sets today | Pending nonce | Replaceable signal on every input | Durable nonce after setup | No lease |
+| Pre-signed cancel | Zero transfer at the same nonce | Same coins back to the sender | Same durable nonce | Same lease and rounds, after #2796 |
+| Replace through a new transaction | Custom nonce field (#2763) | "Coins of Your Pending Send" | Automatic "Nonce Reused" | Lease field (#2797) |
 | Cancel and replace built | Not yet | Not yet | Not yet | Not yet |
 | Lensly signs them | Yes, offline | Yes, offline | Yes, offline | Yes, offline |
 | Evidence | go-ethereum source; Lumio source | BIP125; Bitcoin Core 28.0 notes; Lumio source | Solana durable nonces page; Lumio source | Algorand developer docs; testnet run not yet run |
 
 ## Related
 
-Issue #2764 covers the Pending Send screen. Issue #2796 covers Algorand leases.
+Issue #2764 covers the Pending Send screen. Issue #2796 covers Algorand leases. Issue #2797 covers cancel and replace through the Algorand lease. Issue #2763 covers the custom nonce field in the network fee sheet.
 
 ## Sources
 
