@@ -15,6 +15,7 @@ import app.lumio.receive.ReceiveCoin
 import app.lumio.receive.ReceiveNetwork
 import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.receive.ReceiveFlowSheet
+import app.lumio.ui.settings.AboutSettingsPage
 import app.lumio.ui.settings.SettingsFrame
 import app.lumio.ui.settings.SettingsGroup
 import kotlin.math.abs
@@ -82,6 +83,35 @@ class RowPitchTest {
     @Config(qualifiers = AT_2_75)
     fun receiveNetworkRowsKeepTheirPitchAtTwoPointSevenFiveDensity() = assertPitch(2.75f, networks.map { it.label }) {
         ReceiveFlowSheet(visible = true, opening = 0, start = ReceiveAnswers(coin = coin), assets = listOf(coin), onClose = {})
+    }
+
+    @Test
+    @Config(qualifiers = AT_1_75)
+    fun aboutLicencesRowKeepsItsTitlePitchAtOnePointSevenFiveDensity() = assertAboutTitlePitch(1.75f)
+
+    @Test
+    @Config(qualifiers = AT_2_75)
+    fun aboutLicencesRowKeepsItsTitlePitchAtTwoPointSevenFiveDensity() = assertAboutTitlePitch(2.75f)
+
+    /**
+     * The Air Gap title must sit 62 dp under the Licences title. The gap above Licences is a spacer of its own, not padding on the row, so the row keeps its
+     * 62 dp design (#2816).
+     */
+    private fun assertAboutTitlePitch(density: Float) {
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(density), LocalReducedMotion provides true) {
+                LumenTheme {
+                    ClearAirTheme {
+                        AboutSettingsPage(version = "1.0", offline = null, onLicences = {}, onAirGap = {}, onBack = {}, onLock = {})
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        val licences = compose.onNodeWithText("Licences", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+        val airGap = compose.onNodeWithText("How the Air Gap Works", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+        val dp = (airGap - licences) / density
+        assertTrue(abs(dp - 62f) <= 0.5f, "the Air Gap title starts $dp dp under the Licences title, not 62 dp")
     }
 
     /** Shows [content] at [density], then asserts that the rows titled [rows] start within half a dp of N times 62 dp below the first row. */

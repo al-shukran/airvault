@@ -40,6 +40,7 @@ import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.ClearAirStopSlider
 import app.lumio.ui.kit.ClearAirSwitch
 import app.lumio.ui.kit.ClearAirSwitchRow
+import app.lumio.ui.kit.Gap
 import app.lumio.ui.kit.LocalPageScroll
 import app.lumio.ui.kit.NoteCard
 import app.lumio.ui.kit.PageScroll
@@ -251,12 +252,12 @@ fun AboutSettingsPage(version: String, offline: String?, onLicences: () -> Unit,
             textStyle = ClearAirType.body.copy(fontSize = 13.sp, lineHeight = 18.sp),
             vertical = 14.dp,
         )
+        Gap(10.dp)
         ClearAirRow(
             title = stringResource(R.string.settings_licences_open),
             description = stringResource(R.string.settings_licences_body),
             leading = { ClearAirGlyphDisc(ClearAirGlyph.DOC, size = 19.dp) },
             onClick = onLicences,
-            modifier = Modifier.padding(top = 10.dp),
             titleLift = 2.dp,
             descriptionLift = (-2).dp,
         )
