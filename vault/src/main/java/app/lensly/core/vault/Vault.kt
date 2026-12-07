@@ -1390,7 +1390,7 @@ class Vault constructor(
         } catch (e: Exception) {
             return dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real])
         }
-        // The decoy is whole unless its photo key or photo mark cannot be made (see below). A purge that fails leaves the old decoy's files
+        // The decoy is whole unless its photo key, photo mark or photo copies cannot be made (see below). A purge that fails leaves the old decoy's files
         // for a later one.
         var setupFails = false
         bestEffort {
@@ -1443,7 +1443,9 @@ class Vault constructor(
             try {
                 dropSidePhotos(layout, decoySide, photoKey, realPhotoKey, if (marked) clearMarkAfter(vaultKey.copyOf().tracked(), side, photoKey) else { _ -> })
             } catch (e: RejectedExecutionException) {
-                // The decoy is whole and the keys are zeroed. The mark stays, so the next unlock of the real vault makes the copies.
+                // The sealer refused the run, so no copy is made now, and the keys are zeroed. With a mark, the next unlock of the real vault
+                // makes the copies, so the decoy is kept. Without one, nothing would ever make them, so the setup fails.
+                if (!marked) setupFails = true
             }
             if (realPhotoKey != null && !marked) while (photoCopiesRunning.get() > 0) PhotoStore.whileNoSaveRuns {}
         }
@@ -1474,9 +1476,13 @@ class Vault constructor(
     }
 
     /**
-     * Undoes a committed decoy whose record files, photo key or photo mark could not be made or cleared: the decoy slot becomes random
-     * bytes, and the files that no key owns turn back into spares. Always [DuressResult.Failed]. A slot that cannot be replaced leaves a
-     * decoy without record files, which cannot be verified, so the vault is erased (see [eraseLocked]) instead of kept.
+     * Undoes a committed decoy whose record files, photo key, photo mark or photo copies could not be made or cleared: the decoy slot
+     * becomes random bytes, and the files that no key owns turn back into spares. Always [DuressResult.Failed]. A slot that cannot be
+     * replaced leaves a decoy without record files, which cannot be verified, so the vault is erased (see [eraseLocked]) instead of kept.
+     *
+     * No slot opens the decoy's key any longer, so the photo copies mark of the real vault is cleared too: the next unlock would otherwise
+     * make copies for that key. A clear that fails is tried once more with a fresh session. One that fails again leaves the vault as it
+     * is: the next unlock makes one round of copies for the dead key, and that round clears the mark (see [resumePhotoCopies]).
      */
     private fun dropDecoyAfterFailedClaim(vaultKey: ByteArray, side: Int, realSlot: ByteArray): DuressResult {
         try {
@@ -1485,8 +1491,21 @@ class Vault constructor(
             eraseLocked()
             return DuressResult.Failed
         }
+        if (!clearPhotoCopiesMark(vaultKey, side)) clearPhotoCopiesMark(vaultKey, side)
         bestEffort { purgeUnowned(listOf(vaultKey), side) }
         return DuressResult.Failed
+    }
+
+    /** Clears the photo copies mark of the real vault of [vaultKey] in a session of its own. True when no mark is left. */
+    private fun clearPhotoCopiesMark(vaultKey: ByteArray, side: Int): Boolean = try {
+        val session = VaultSession(layout, keys, vaultKey.copyOf(), side = side)
+        try {
+            !hasPhotoCopiesMark(session) || setPhotoCopiesMark(session, null)
+        } finally {
+            session.close()
+        }
+    } catch (e: Exception) {
+        false
     }
 
     private fun removeDuressLocked(session: VaultSession) {
