@@ -6,7 +6,11 @@ This page explains the pre-signed cancel, its limits, and each chain. Lensly is 
 
 ## The pre-signed cancel
 
-When Lensly signs a send, it also signs a cancel for the same slot (the part of the chain that only one transaction can take; see Terms below). Lumio stores the signed cancel. If the user panics after a send, Cancel is one tap in Lumio: there is no trip to Lensly, and the cancel is broadcast at once.
+When Lensly signs a send, it also signs a cancel for the same slot (the part of the chain that only one transaction can take; see Terms below). Lumio stores the signed cancel.
+
+The user signs once in Lensly. A single "Hold to Sign Both" signs the send and its cancel together. There is no second signing step and no second QR round trip.
+
+If the user panics after a send, Cancel is one tap in Lumio: there is no trip to Lensly, and the cancel is broadcast at once.
 
 A cancel must reuse the send's slot, and keys stay offline, so a cancel made only after the mistake would need Lensly. The pre-signed cancel removes that trip.
 
