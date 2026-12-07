@@ -71,7 +71,7 @@ fun ActivityRowItem(item: TxFeedItem, names: Map<String, String>, zone: ZoneId, 
     val palette = LocalClearAirPalette.current
     val tx = item.tx
     val party = tx.counterparty?.let { names[addressKeyOf(it)] }
-    val line = remember(item, party, zone, nowMs, dayHeaders) { ActivityText.line(tx, chain = item.chain, usd = item.usd, party = party, zone = zone, nowMs = nowMs, dayHeaders = dayHeaders) }
+    val line = remember(item, party, zone, nowMs, dayHeaders) { ActivityText.line(tx, chain = item.chain, usd = item.usd, party = party, zone = zone, nowMs = nowMs, dayHeaders = dayHeaders, attempts = item.attempts) }
     AddressRow(
         minHeight = if (frame) FRAME_ROW_MIN_HEIGHT else ROW_MIN_HEIGHT,
         addressInset = DISC + ClearAirSpacing.sm,

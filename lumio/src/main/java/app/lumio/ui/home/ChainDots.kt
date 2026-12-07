@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -14,11 +15,11 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import app.lensly.ui.components.LocalInChainDot
 import app.lensly.ui.theme.LocalClearAirPalette
 
-/** A chain's dot: 15 dp, its logo at the 20 of 24 units that the logo art fills, and the ring of the page's own colour that sets it off the dot before it. */
+/** A chain's dot: 15 dp, with its logo filling the same 15 dp (the logo art covers 20 of its 24 units), and the ring of the page's own colour that sets it off the dot before it. */
 private val DOT = 15.dp
-private val LOGO = 12.5.dp
 private val RING = 1.5.dp
 
 /** The tag of a row of [ChainDots], for tests that read where the dots sit. */
@@ -47,7 +48,7 @@ fun ChainDots(icons: List<AssetIconSpec>) {
                     .background(page),
                 contentAlignment = Alignment.Center,
             ) {
-                AssetIcon(spec = icon, size = LOGO)
+                CompositionLocalProvider(LocalInChainDot provides true) { AssetIcon(spec = icon, size = DOT) }
             }
         }
     }

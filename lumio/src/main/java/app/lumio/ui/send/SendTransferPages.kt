@@ -59,6 +59,7 @@ import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirPrimaryButton
 import app.lumio.ui.kit.ClearAirStepState
+import app.lumio.ui.kit.ClearAirStepTone
 import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.ClearAirTimeline
 import app.lumio.ui.kit.ClearAirTimelineStep
@@ -260,7 +261,7 @@ fun SendOnItsWayPage(
                     ClearAirTimelineStep("Confirming", timing, ClearAirStepState.Now, time = "now")
                 },
                 if (arrived) {
-                    ClearAirTimelineStep(recipientStep(recipient), "Funds reached the recipient", ClearAirStepState.Done)
+                    ClearAirTimelineStep(recipientStep(recipient), "Funds reached the recipient", ClearAirStepState.Done, tone = ClearAirStepTone.Wanted)
                 } else {
                     ClearAirTimelineStep(recipientStep(recipient), "Funds reach the recipient", ClearAirStepState.Todo)
                 },

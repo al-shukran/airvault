@@ -31,6 +31,7 @@ import app.lumio.R
 import app.lumio.data.config.AutoLock
 import app.lumio.data.config.LockSettings
 import app.lumio.data.config.TransactionSettings
+import app.lumio.ui.explore.LearnArticles
 import app.lumio.ui.home.LumioMark
 import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirGlyph
@@ -230,8 +231,9 @@ private fun SecurityGlyph(glyph: ClearAirGlyph) = ClearAirGlyphDisc(glyph, size 
  * what the app ships, and the sources of its data.
  */
 @Composable
-fun AboutSettingsPage(version: String, offline: String?, onLicences: () -> Unit, onBack: () -> Unit, onLock: () -> Unit) {
+fun AboutSettingsPage(version: String, offline: String?, onLicences: () -> Unit, onAirGap: () -> Unit, onBack: () -> Unit, onLock: () -> Unit) {
     val palette = LocalClearAirPalette.current
+    val airGap = checkNotNull(LearnArticles.find("air-gap"))
     SettingsFrame(title = "About Lumio", offline = offline, onBack = onBack, onLock = onLock, backLabel = SETTINGS_BACK) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.xl - ClearAirSpacing.xxs),
@@ -255,6 +257,15 @@ fun AboutSettingsPage(version: String, offline: String?, onLicences: () -> Unit,
             leading = { ClearAirGlyphDisc(ClearAirGlyph.DOC, size = 19.dp) },
             onClick = onLicences,
             modifier = Modifier.padding(top = 10.dp),
+            titleLift = 2.dp,
+            descriptionLift = (-2).dp,
+        )
+        ClearAirRow(
+            title = airGap.title,
+            description = airGap.readTime,
+            leading = { ClearAirGlyphDisc(ClearAirGlyph.BOOK, size = 19.dp) },
+            onClick = onAirGap,
+            divider = true,
             titleLift = 2.dp,
             descriptionLift = (-2).dp,
         )

@@ -20,7 +20,7 @@ import java.io.RandomAccessFile
  * folder, so a vault wipe deletes it with the rest of the vault.
  */
 @Database(
-    entities = [KvRow::class, ScanJobRow::class, TxRow::class, TxTermRow::class, TxComment::class],
+    entities = [KvRow::class, ScanJobRow::class, TxRow::class, TxTermRow::class, TxComment::class, TxAttemptRow::class],
     version = LumioDatabase.VERSION,
     exportSchema = false,
 )
@@ -31,16 +31,19 @@ abstract class LumioDatabase : RoomDatabase() {
 
     abstract fun txs(): TxDao
 
+    abstract fun attempts(): TxAttemptDao
+
     companion object {
         /** The file name of the database, inside the vault's folder. */
         const val FILE_NAME = "lumio-data.db"
 
         /**
          * The schema number. Version 4 seals a transaction's network, time, amounts, asset symbol, direction and status into its payload, so no plain
-         * column names them (see [TxRow]). A version 3 file is migrated (see [MIGRATION_3_4]). Lumio 1.0.0 wrote its database as number 2, before it zeroed
-         * deleted content, so a file of an older number is replaced at open (see [open]).
+         * column names them (see [TxRow]). Version 5 adds the broadcast attempts of each send (see [TxAttemptRow]). A version 3 or 4 file is migrated
+         * (see [MIGRATION_3_4] and [MIGRATION_4_5]). Lumio 1.0.0 wrote its database as number 2, before it zeroed content, so a file of an older number
+         * is replaced at open (see [open]).
          */
-        const val VERSION = 4
+        const val VERSION = 5
 
         /** The oldest schema number that [open] keeps. A file of an older number holds free pages that Lumio 1.0.0 did not zero, so it is replaced. */
         private const val OLDEST_KEPT_VERSION = 3
@@ -57,7 +60,7 @@ abstract class LumioDatabase : RoomDatabase() {
         fun open(context: Context, file: File, configure: RoomDatabase.Builder<LumioDatabase>.() -> Unit = {}): LumioDatabase {
             eraseIfOfAnotherVersion(file)
             return Room.databaseBuilder(context.applicationContext, LumioDatabase::class.java, file.absolutePath)
-                .addMigrations(MIGRATION_3_4)
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
                 .apply(configure)
                 .build()
                 .also { it.openHelper.writableDatabase.overwriteDeletedContent() }
@@ -80,6 +83,20 @@ abstract class LumioDatabase : RoomDatabase() {
                         "`spam` INTEGER NOT NULL, `settled` INTEGER NOT NULL, `payload` BLOB NOT NULL, PRIMARY KEY(`txId`, `accountKey`))",
                 )
                 connection.execSQL("CREATE INDEX IF NOT EXISTS `index_tx_accountKey` ON `tx` (`accountKey`)")
+            }
+        }
+
+        /**
+         * Version 4 to 5: `tx_attempt` is created empty. Each send's attempts are written from now on, so no earlier send has any. Its index on the account
+         * key finds the attempts of a removed wallet.
+         */
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `tx_attempt` (`sendKey` BLOB NOT NULL, `accountKey` BLOB NOT NULL, `attemptIndex` INTEGER NOT NULL, " +
+                        "`payload` BLOB NOT NULL, PRIMARY KEY(`sendKey`, `attemptIndex`))",
+                )
+                connection.execSQL("CREATE INDEX IF NOT EXISTS `index_tx_attempt_accountKey` ON `tx_attempt` (`accountKey`)")
             }
         }
 

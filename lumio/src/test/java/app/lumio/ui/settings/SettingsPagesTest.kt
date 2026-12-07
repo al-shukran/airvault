@@ -515,7 +515,7 @@ class SettingsPagesTest {
 
     @Test
     fun theAboutPageHasNoSave() = assertNoSave {
-        AboutSettingsPage(version = "0.1.0", onLicences = {}, offline = null, onLock = {}, onBack = {})
+        AboutSettingsPage(version = "0.1.0", onLicences = {}, onAirGap = {}, offline = null, onLock = {}, onBack = {})
     }
 
     @Test

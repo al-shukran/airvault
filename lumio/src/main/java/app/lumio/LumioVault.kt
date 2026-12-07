@@ -18,6 +18,7 @@ import app.lumio.data.config.TransactionSettings
 import app.lumio.data.config.TransactionSettingsStore
 import app.lumio.data.db.LumioDatabase
 import app.lumio.data.scan.ScanRows
+import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.TxKeys
 import app.lumio.data.tx.TxStore
 import app.lumio.pair.FirstSyncImports
@@ -55,6 +56,9 @@ class LumioVault(
 
     /** The transaction history of this vault: its rows, their search index and the comments, under keys derived from [session]. */
     val txs: TxStore = TxStore(database.txs(), TxKeys.from(session))
+
+    /** The broadcast attempts of each send, sealed under keys derived from [session]. */
+    val attempts: TxAttemptStore = TxAttemptStore(database.attempts(), TxKeys.from(session))
 
     /** The address readings that this session's scans, transaction feed and sends have taken. Memory only, and it goes with the vault. */
     val addressStats = AddressStatsCache()

@@ -51,6 +51,8 @@ import app.lumio.data.provider.FeeEstimates
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.Tx
 import app.lumio.data.sched.Priority
+import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.recordBroadcast
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
 import app.lumio.network.NetworkMode
@@ -89,6 +91,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.math.BigInteger
 
 /**
  * The steps of a Bitcoin send, in the order the owner goes through them: Recipient, Amount, Review, Lensly Signs, the scan of Lensly's reply, and the
@@ -345,11 +348,15 @@ internal fun BtcSendRoute(
                 },
                 onSuccess = { paired ->
                     val planNetwork = current.plan.network
+                    val attempts = vault?.attempts
                     val machine = SubmitMachine(
                         signed = paired,
                         broadcast = { signedTx ->
                             withContext(Dispatchers.IO) {
-                                BtcSend.broadcastPlan(app.scheduler, current.plan, signedTx, vault.addressStatsOf(planNetwork.networkId()))
+                                BtcSend.broadcastPlan(app.scheduler, current.plan, signedTx, vault.addressStatsOf(planNetwork.networkId())).also { txid ->
+                                    val inputs = current.plan.coins.map { "${it.previous.txid}:${it.vout}" }
+                                    attempts.recordBroadcast(current.plan.sendId, current.plan.account.receiveAddress(0), planNetwork.networkId(), txid, BigInteger.valueOf(current.plan.feeSats), AttemptSlot.Bitcoin(inputs))
+                                }
                             }
                         },
                         describe = { error -> SubmitFailure(ownerWords(error, BROADCAST_FAILED)) },

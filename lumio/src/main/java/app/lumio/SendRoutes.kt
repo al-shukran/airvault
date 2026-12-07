@@ -53,6 +53,8 @@ import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
+import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.recordBroadcast
 import app.lumio.evm.EvmAdvanced
 import app.lumio.evm.EvmCatalog
 import app.lumio.evm.EvmChain
@@ -341,9 +343,17 @@ internal fun SendRoute(
                 onSuccess = { paired ->
                     val reads = app.evmReadsFor(checkNotNull(session))
                     val chain = scanning.send.chain
+                    val attempts = app.lumioVault()?.takeIf { it.session === session }?.attempts
                     val machine = SubmitMachine(
                         signed = paired,
-                        broadcast = { sent -> withContext(Dispatchers.IO) { EvmSend.broadcast(reads, chain, sent) } },
+                        broadcast = { sent ->
+                            withContext(Dispatchers.IO) {
+                                EvmSend.broadcast(reads, chain, sent).also { txid ->
+                                    val send = scanning.send
+                                    attempts.recordBroadcast(send.sendId, send.from, NetworkId(Networks.evm(chain.chainId), chain.testnet), txid, send.maxFeeWei, AttemptSlot.Evm(send.nonce))
+                                }
+                            }
+                        },
                         describe = { error -> SubmitFailure(ownerWords(error, BROADCAST_FAILED)) },
                     )
                     notice = null
@@ -533,7 +543,7 @@ internal fun SendRoute(
                     visible = feeSheet,
                     suggested = base,
                     current = send,
-                    timing = "Arrives in about 1 second on ${send.chain.name}",
+                    timing = EVM_FEE_TIMING,
                     onApply = { applied -> edited = applied },
                     onClose = { feeSheet = false },
                 )
@@ -624,7 +634,7 @@ internal fun SendRoute(
             address = now.send.to,
             summary = sendSummary(amountText(now.send), notesFor(now.send.to, ready.accounts, ready.wallet.addressBook), now.send.to),
             network = now.send.chain.name,
-            timing = "Usually about 1 second on ${now.send.chain.name}",
+            timing = EVM_SENT_TIMING,
             fromName = fromName,
             arrival = app.arrivalsOf(session)?.let { arrivals ->
                 ArrivalWatch(
@@ -647,6 +657,12 @@ internal fun SendRoute(
         )
     }
 }
+
+/** The timing line of the Sent screen on every EVM chain. Lumio holds no block time per chain, so the line states only what the network is doing. */
+internal const val EVM_SENT_TIMING = "Waiting for the network to confirm the transaction."
+
+/** The timing line of the fee sheet on every EVM chain. It states only that arrival depends on the network and the fee, because Lumio holds no block time per chain. */
+internal const val EVM_FEE_TIMING = "Arrival time depends on the network and the fee."
 
 /** The notes of [address]: the device's own accounts first, then the Address Book. Null when neither knows the address. */
 private fun notesFor(address: String, accounts: Map<String, InternalAccount>, addressBook: List<AddressBookEntry>): AddressNotes? =

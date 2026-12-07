@@ -3,8 +3,10 @@ package app.lumio.ui.settings
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.ClearAirSpacing
+import app.lensly.ui.theme.ClearAirType
 import app.lumio.data.config.TransactionSettings
 import app.lumio.ui.kit.ClearAirAlertNote
 import app.lumio.ui.kit.ClearAirNote
@@ -40,14 +42,15 @@ fun TransactionsSettingsPage(
             descriptionLift = (-3).dp,
         )
         val choices = TransactionSettings.LAST_CHANCE_CHOICES
-        SettingsValueLine(title = "Last Chance before Sending", value = "${settings.lastChanceSeconds} s", top = 28.dp)
+        SettingsValueLine(title = "Last Chance before Sending", value = "${settings.lastChanceSeconds} s", top = 26.dp)
         ClearAirStopSlider(
             // Only the ends are labelled. The line above carries the value, and the track has a stop for each choice.
             labels = choices.map { if (it == choices.first() || it == choices.last()) "$it s" else "" },
             selected = choices.indexOf(settings.lastChanceSeconds).coerceAtLeast(0),
             onSelect = { index -> onLastChance(choices[index]) },
             labelLift = 3.dp,
-            modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter).padding(top = 2.dp),
+            labelStyle = ClearAirType.label.copy(fontWeight = FontWeight.Normal),
+            modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter).padding(top = 4.dp),
         )
         SettingsExplainer(
             text = "After Lensly signs, Lumio waits this long before sending, so you can still stop it. At 0 s it sends at once.",

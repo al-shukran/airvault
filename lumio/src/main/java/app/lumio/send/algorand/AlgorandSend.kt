@@ -30,6 +30,7 @@ import app.lumio.send.algorandLanding
 import com.sparrowwallet.hummingbird.UR
 import java.math.BigDecimal
 import java.math.BigInteger
+import java.util.UUID
 
 /**
  * What the network says before a send: the balance of the sending account, the parameters of the next transaction, and the assets the account has
@@ -58,6 +59,15 @@ sealed interface AlgorandSendPlan {
 
     /** The last round the transaction is valid in. */
     val lastValid: ULong
+
+    /** The first round the transaction is valid in. */
+    val firstValid: ULong
+
+    /** The lease that the transaction holds, or null when it has none. */
+    val lease: ByteArray?
+
+    /** The ID of the send, made when the send is prepared. Its broadcast attempts are stored under it. */
+    val sendId: String
 }
 
 /** A payment of ALGO from [signer] to [toAddress], whose transaction is [txn]. */
@@ -72,8 +82,11 @@ class AlgorandPaymentPlan(
     override val fee: BigInteger,
     val txn: Payment,
     override val txnBytes: ByteArray,
+    override val sendId: String = UUID.randomUUID().toString(),
 ) : AlgorandSendPlan {
     override val lastValid: ULong get() = txn.lastValid
+    override val firstValid: ULong get() = txn.firstValid
+    override val lease: ByteArray? get() = txn.lease
 }
 
 /**
