@@ -533,7 +533,7 @@ internal fun SendRoute(
                     visible = feeSheet,
                     suggested = base,
                     current = send,
-                    timing = "Arrives in about 1 second on ${send.chain.name}",
+                    timing = EVM_FEE_TIMING,
                     onApply = { applied -> edited = applied },
                     onClose = { feeSheet = false },
                 )
@@ -650,6 +650,9 @@ internal fun SendRoute(
 
 /** The timing line of the Sent screen on every EVM chain. Lumio holds no block time per chain, so the line states only what the network is doing. */
 internal const val EVM_SENT_TIMING = "Waiting for the network to confirm the transaction."
+
+/** The timing line of the fee sheet on every EVM chain. It states only that arrival depends on the network and the fee, because Lumio holds no block time per chain. */
+internal const val EVM_FEE_TIMING = "Arrival time depends on the network and the fee."
 
 /** The notes of [address]: the device's own accounts first, then the Address Book. Null when neither knows the address. */
 private fun notesFor(address: String, accounts: Map<String, InternalAccount>, addressBook: List<AddressBookEntry>): AddressNotes? =

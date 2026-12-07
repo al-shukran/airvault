@@ -15,4 +15,14 @@ class SendTimingCopyTest {
     fun theSentScreenUsesTheNeutralLineOnEveryEvmChain() {
         assertEquals("Waiting for the network to confirm the transaction.", EVM_SENT_TIMING)
     }
+
+    @Test
+    fun theFeeSheetDoesNotSayAboutOneSecondOnEvmChains() {
+        assertFalse(EVM_FEE_TIMING.contains("1 second"), EVM_FEE_TIMING)
+    }
+
+    @Test
+    fun theFeeSheetStatesOnlyThatArrivalDependsOnTheNetworkAndFee() {
+        assertEquals("Arrival time depends on the network and the fee.", EVM_FEE_TIMING)
+    }
 }
