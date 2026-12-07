@@ -517,18 +517,30 @@ class BtcSendNetworkTest {
     private fun ordIndexer(): OrdIndexer = OrdIndexer(Http(OkHttpClient()), server.url("/ord"), budgetMs = 2_000L)
 
     @Test
-    fun aFailingIndexerMarksNothingAndTheSendStillPlansAndSigns() = runBlocking<Unit> {
+    fun aFailingIndexerLeavesEveryCoinUnchecked() = runBlocking<Unit> {
         val spend = fund()
 
         val spendable = BtcSend.spendable(watch, scheduler(), indexer = ordIndexer())
 
         assertEquals(listOf("/ord/output/${spend.funding.txid}:0"), ordAsked.toList())
+        assertEquals(listOf(OrdState.UNCHECKED), spendable.coins.map(spendable::stateOf))
         assertEquals(listOf(false), spendable.coins.map { it.riskMarked })
         val recipient = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1).receiveAddress(5)
         val plan = BtcSend.plan(watch, spendable, recipient, 30_000L, 2.0)
         assertTrue(plan.psbt.inputs.single().unknown.isEmpty(), "an unmarked input carries no mark, so Lensly shows its caution")
         val tx = BtcSend.signed(plan, URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(plan.psbt, BtcParsedScripts.of(plan.psbt)).ur))
         assertEquals(plan.tx.txOut, tx.value.txOut)
+    }
+
+    @Test
+    fun withoutAnIndexerEveryCoinIsPlain() = runBlocking<Unit> {
+        fund()
+
+        val spendable = BtcSend.spendable(watch, scheduler(), indexer = null)
+
+        assertEquals(emptyList(), ordAsked.toList())
+        assertEquals(listOf(OrdState.PLAIN), spendable.coins.map(spendable::stateOf))
+        assertEquals(listOf(false), spendable.coins.map { it.riskMarked })
     }
 
     @Test
@@ -541,6 +553,7 @@ class BtcSendNetworkTest {
 
         val spendable = BtcSend.spendable(watch, scheduler(), indexer = ordIndexer())
 
+        assertEquals(listOf(OrdState.MARKED), spendable.coins.map(spendable::stateOf))
         assertEquals(listOf(true), spendable.coins.map { it.riskMarked })
         val recipient = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1).receiveAddress(5)
         val plan = BtcSend.plan(watch, spendable, recipient, 30_000L, 2.0)

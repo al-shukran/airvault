@@ -134,8 +134,20 @@ private suspend fun <T> attempt(read: suspend () -> T): T = try {
 /**
  * The unspent outputs of one account that a send may spend, and the change index a send pays its change to: the first unused change address.
  * [heldByPendingSend] is true when a confirmed output was left out, because an unconfirmed transaction of the account already spends it.
+ * [states] holds the [OrdState] of each coin, keyed by transaction id and output index; see [stateOf].
  */
-class BtcSpendable(val coins: List<BtcCoin>, val nextChangeIndex: Int, val heldByPendingSend: Boolean = false)
+class BtcSpendable(
+    val coins: List<BtcCoin>,
+    val nextChangeIndex: Int,
+    val heldByPendingSend: Boolean = false,
+    private val states: Map<Pair<String, Int>, OrdState> = emptyMap(),
+) {
+    /** The [OrdState] of [coin]. A coin with no recorded state is never plain: it is marked when it carries the mark, else unchecked. */
+    fun stateOf(coin: BtcCoin): OrdState = states[coin.previous.txid.toString() to coin.vout] ?: unrecordedState(coin)
+}
+
+/** The state of a coin that no indexer answer was recorded for: marked when it carries the mark, else unchecked, never plain. */
+internal fun unrecordedState(coin: BtcCoin): OrdState = if (coin.riskMarked) OrdState.MARKED else OrdState.UNCHECKED
 
 /** The refusal when the coins that are left cannot pay a send, because an unconfirmed send of the account already spends the others. */
 private const val PENDING_SPEND_WORDS = "A send that hasn't confirmed yet is using these coins. Wait for it, or speed it up."
@@ -181,11 +193,12 @@ object BtcSend {
      * The confirmed unspent outputs of [account], each with the derivation of its key, and the first change index that has never been used.
      * It reads the same chains as the scan, with the gap limit, and never a balance that the scan would not reach. Unconfirmed outputs are
      * left out, so a send never spends an output that a node may not yet relay. Confirmed outputs that an unconfirmed transaction of the account
-     * already spends are left out too, so a send never replaces one that is still pending. With an [indexer], each output that it marks is a coin
-     * with the risk mark (spec 5.5). Without one, no coin is marked.
+     * already spends are left out too, so a send never replaces one that is still pending. With an [indexer], each coin gets the [OrdState] that
+     * the indexer's answer gives its output, and a marked coin carries the risk mark (spec 5.5); an unchecked coin does not carry it, as the request
+     * has no third state, and Lensly shows its caution for an input that is not marked. Without an indexer, every coin is plain and none is marked.
      *
-     * Trust: an output that the indexer does not mark is a plain bitcoin coin for the send, so an indexer that answers wrongly can make the send spend
-     * an inscribed or rune coin. See [OrdIndexer] for the trust placed in its answers (issue #1898).
+     * Trust: an output that the indexer answers is plain is a plain bitcoin coin for the send, so an indexer that answers wrongly can make the send
+     * spend an inscribed or rune coin. See [OrdIndexer] for the trust placed in its answers (issue #1898).
      */
     suspend fun spendable(
         account: BtcWatchOnlyAccount,
@@ -232,16 +245,18 @@ object BtcSend {
             require(tx.txid.toString() == txid) { "The server's transaction does not match the id it was asked for." }
             tx
         }
-        val marked = indexer?.markedOutputs(listed.map { it.third.txid to it.third.vout }).orEmpty()
+        val outputs = listed.map { it.third.txid to it.third.vout }
+        // No indexer for the network means no check was configured, so none failed: every coin is plain (issue #1898, Decision 1).
+        val states = indexer?.states(outputs) ?: outputs.associateWith { OrdState.PLAIN }
         val coins = listed.map { (branch, index, utxo) ->
-            BtcCoin(previous.getValue(utxo.txid), utxo.vout, branch, index, riskMarked = (utxo.txid to utxo.vout) in marked)
+            BtcCoin(previous.getValue(utxo.txid), utxo.vout, branch, index, riskMarked = states[utxo.txid to utxo.vout] == OrdState.MARKED)
         }
         // The walk above may trust a reading a minute old, so the address that the change goes to is asked of the server itself, as other wallets
         // do at send time: a send that another send or another wallet has just paid change to must not pay change there again.
         val usedChange = change.used.map { it.index }.toSet()
         val fresh = statsOf(cached = false)
         val nextChangeIndex = generateSequence(0) { it + 1 }.first { it !in usedChange && !fresh(account.changeAddress(it)).used }
-        return BtcSpendable(coins, nextChangeIndex, heldByPendingSend = listed.size < confirmed.size)
+        return BtcSpendable(coins, nextChangeIndex, heldByPendingSend = listed.size < confirmed.size, states = states)
     }
 
     /**
@@ -279,13 +294,13 @@ object BtcSend {
         // The automatic choice, or the owner's own coins picked by the same rule of fee and change, so the Review plan and the amount page agree.
         val pick = if (chosen == null) {
             try {
-                chooseCoins(spendable.coins, amountSats, feeRateSatPerVb, ::vsizeOf)
+                chooseCoins(spendable.coins, amountSats, feeRateSatPerVb, ::vsizeOf, spendable::stateOf)
             } catch (e: IllegalArgumentException) {
                 if (!spendable.heldByPendingSend) throw e
                 throw IllegalArgumentException(PENDING_SPEND_WORDS, e)
             }
         } else {
-            payWith(chosen.sortedWith(COIN_ORDER), amountSats, feeRateSatPerVb, ::vsizeOf) ?: throw IllegalArgumentException(SHORT_CHOICE_WORDS)
+            payWith(chosen.sortedWith(coinOrder(spendable::stateOf)), amountSats, feeRateSatPerVb, ::vsizeOf) ?: throw IllegalArgumentException(SHORT_CHOICE_WORDS)
         }
         val withChange = pick.changeSats > 0
         val psbt = BtcUnsignedPsbt.build(account, pick.coins, outputs(if (withChange) pick.changeSats else null))
@@ -442,14 +457,24 @@ object BtcSend {
 /** A send's starting fee rate, and whether the server's estimate gave it. [satPerVb] is what the form starts at. */
 class FeeSuggestion(val satPerVb: Double, val fromEstimate: Boolean)
 
-/** The order a send takes coins in: unmarked first, largest first, so a coin the indexer marked is spent only when the unmarked ones do not cover it. */
-private val COIN_ORDER = compareBy<BtcCoin> { it.riskMarked }.thenByDescending { it.valueSats }
+/**
+ * The order a send takes coins in, given each coin's state: plain first, then unchecked, then marked, and largest first within each state, so a
+ * coin the indexer marked is spent only when the others do not cover it.
+ */
+private fun coinOrder(stateOf: (BtcCoin) -> OrdState): Comparator<BtcCoin> = compareBy<BtcCoin> {
+    when (stateOf(it)) {
+        OrdState.PLAIN -> 0
+        OrdState.UNCHECKED -> 1
+        OrdState.MARKED -> 2
+    }
+}.thenByDescending { it.valueSats }
 
 /** The words for a coin choice that cannot pay the amount and the fee. */
 internal const val SHORT_CHOICE_WORDS = "These coins don't cover the amount and the fee."
 
 /**
- * Unmarked coins first, largest first, so a coin the indexer marked is spent only when the unmarked ones do not cover the amount and the fee.
+ * Plain coins first, then unchecked ones, then marked ones, largest first within each, as [stateOf] gives each coin's state; so a coin the
+ * indexer marked is spent only when the others do not cover the amount and the fee.
  * Coins are added in that order until they cover the amount and the fee, which is the fee rate times the estimated vsize of the request,
  * rounded up. Change is paid out only when it is at least [DUST_SATS]. A smaller remainder goes to the fee.
  * [vsizeOf] gives the vsize of a request that spends the coins it is given, with or without its change output.
@@ -459,10 +484,11 @@ internal fun chooseCoins(
     amountSats: Long,
     feeRateSatPerVb: Double,
     vsizeOf: (List<BtcCoin>, Boolean) -> Long,
+    stateOf: (BtcCoin) -> OrdState = ::unrecordedState,
 ): CoinPick {
     require(coins.isNotEmpty()) { "This account has no confirmed balance to send." }
     val chosen = mutableListOf<BtcCoin>()
-    for (coin in coins.sortedWith(COIN_ORDER)) {
+    for (coin in coins.sortedWith(coinOrder(stateOf))) {
         chosen += coin
         payWith(chosen, amountSats, feeRateSatPerVb, vsizeOf)?.let { return it }
     }

@@ -86,6 +86,23 @@ class BtcSendPlanTest {
     }
 
     @Test
+    fun plainCoinsAreSpentFirstThenUncheckedOnesThenMarkedOnes() {
+        val marked = BtcCoin(BtcFixtures.funding(account, 0, 0, 50_000L, salt = 4), 0, 0, 0, riskMarked = true)
+        val unchecked = coin(40_000, 1, 5)
+        val plain = coin(20_000, 2, 6)
+        fun key(c: BtcCoin) = c.previous.txid.toString() to c.vout
+        val states = mapOf(key(marked) to OrdState.MARKED, key(unchecked) to OrdState.UNCHECKED, key(plain) to OrdState.PLAIN)
+        val spendable = BtcSpendable(listOf(marked, unchecked, plain), nextChangeIndex = 0, states = states)
+
+        assertEquals(listOf(20_000L), BtcSend.plan(watch, spendable, other, 10_000, 1.0).coins.map { it.valueSats })
+        assertEquals(listOf(20_000L, 40_000L), BtcSend.plan(watch, spendable, other, 50_000, 1.0).coins.map { it.valueSats })
+        assertEquals(listOf(20_000L, 40_000L, 50_000L), BtcSend.plan(watch, spendable, other, 70_000, 1.0).coins.map { it.valueSats })
+        // The owner's own choice is taken in the same order.
+        val chosen = BtcSend.plan(watch, spendable, other, 70_000, 1.0, chosen = listOf(marked, unchecked, plain))
+        assertEquals(listOf(20_000L, 40_000L, 50_000L), chosen.coins.map { it.valueSats })
+    }
+
+    @Test
     fun theFeeIsTheRateTimesTheVsizeRoundedUp() {
         assertEquals(212L, feeFor(141, 1.5))
         assertEquals(141L, feeFor(141, 1.0))
