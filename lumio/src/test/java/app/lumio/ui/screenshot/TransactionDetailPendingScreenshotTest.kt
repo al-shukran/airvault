@@ -2,6 +2,7 @@ package app.lumio.ui.screenshot
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import app.lensly.app.addressKeyOf
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.tx.LumioTx
@@ -64,7 +65,7 @@ class TransactionDetailPendingScreenshotTest {
     @Composable
     private fun page() = TransactionDetailScreen(
         detail = detail(),
-        accountNames = mapOf(me to "PulsarNova #5"),
+        accountNames = mapOf(addressKeyOf(me) to "PulsarNova #5"),
         book = emptyList(),
         backLabel = "Activity",
         showBalance = true,
