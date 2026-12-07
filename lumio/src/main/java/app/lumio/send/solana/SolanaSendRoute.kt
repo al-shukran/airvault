@@ -28,6 +28,7 @@ import app.lensly.app.plainLabel
 import app.lensly.app.plainName
 import app.lensly.core.solana.SolanaNonce
 import app.lensly.core.solana.SolanaTokenAccounts
+import app.lensly.core.wallet.toHex
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
@@ -45,6 +46,9 @@ import app.lumio.data.provider.solana.SOLANA_DEVNET
 import app.lumio.data.provider.solana.SOLANA_MAINNET
 import app.lumio.data.rpc.JsonRpc
 import app.lumio.data.sched.Priority
+import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.TxAttemptStore
+import app.lumio.data.tx.recordBroadcast
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
 import app.lumio.headingWithRecipient
@@ -364,13 +368,16 @@ internal fun SolanaSendRoute(
                     scanNotice = ownerWords(error, SIGNATURE_FAILED)
                 },
                 onSuccess = { send ->
+                    val attempts = app.lumioVault()?.takeIf { it.session === session }?.attempts
                     val machine = SubmitMachine(
                         signed = send,
                         broadcast = { signedSend ->
                             withContext(io) {
                                 // A setup whose blockhash has run out is not sent: the owner is told so, and the setup is started again.
                                 current.plan.window?.let { SolanaSend.requireUnexpired(scheduler, network, it) }
-                                SolanaSend.broadcast(scheduler, network, signedSend)
+                                SolanaSend.broadcast(scheduler, network, signedSend).also { txid ->
+                                    attempts.recordSolanaBroadcast(current.plan, current.setup, txid)
+                                }
                             }
                         },
                         describe = { error -> solanaFailure(error, setup = current.setup) },
@@ -784,3 +791,11 @@ private fun assetDetail(asset: SolanaSendAsset): String {
     return "Balance ${SolanaAssets.text(token.amount, asset.decimals)} ${asset.symbol}"
 }
 
+/**
+ * Stores the broadcast of a Solana transaction. A one-time setup creates the nonce account and is not a send, so it stores no attempt. A send's slot is
+ * its durable nonce value, which its plan carries as the blockhash.
+ */
+internal suspend fun TxAttemptStore?.recordSolanaBroadcast(plan: SolanaSendPlan, setup: Boolean, txid: String) {
+    if (setup) return
+    recordBroadcast(plan.sendId, plan.network, txid, BigInteger.valueOf(plan.feeLamports), AttemptSlot.Solana(plan.blockhash.toHex()))
+}

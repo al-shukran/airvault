@@ -32,6 +32,7 @@ import fr.acinq.bitcoin.psbt.Psbt
 import fr.acinq.bitcoin.utils.Either
 import java.math.BigDecimal
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentMap
 import kotlin.math.ceil
@@ -155,6 +156,8 @@ class BtcSendPlan(
     val feeSats: Long,
     val vsize: Long,
     val psbt: Psbt,
+    /** The ID of the send, made when the send is prepared. Its broadcast attempts are stored under it. */
+    val sendId: String = UUID.randomUUID().toString(),
 ) {
     /** The unsigned transaction. A signed request must carry it unchanged. */
     val tx: Transaction get() = psbt.global.tx

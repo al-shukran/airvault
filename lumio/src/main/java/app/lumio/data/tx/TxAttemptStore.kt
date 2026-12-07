@@ -1,0 +1,150 @@
+package app.lumio.data.tx
+
+import app.lensly.core.vault.Aead
+import app.lumio.data.db.TxAttemptDao
+import app.lumio.data.db.TxAttemptRow
+import app.lumio.data.net.NetworkId
+import java.math.BigInteger
+import java.security.GeneralSecurityException
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+
+/** What a broadcast attempt is. Only [SEND] is written so far: a cancel and a replacement are attempts of the same send, written later. */
+enum class AttemptKind { SEND, CANCEL, REPLACE }
+
+/** Where an attempt stands. Attempts are written [PENDING] at broadcast; the landing states are written later. */
+enum class AttemptStatus { PENDING }
+
+/**
+ * The slot an attempt spends: the part of the chain that a second attempt of the same send shares with the first. [Evm] is the account's nonce.
+ * [Bitcoin] is the inputs spent, each as txid and vout joined by a colon. [Solana] is the durable nonce value, as hex. [Algorand] is the lease as hex,
+ * null when the transaction has none, and the first and last rounds it is valid in.
+ */
+@Serializable
+sealed interface AttemptSlot {
+    @Serializable
+    @SerialName("evm")
+    data class Evm(val nonce: Long) : AttemptSlot
+
+    @Serializable
+    @SerialName("bitcoin")
+    data class Bitcoin(val inputs: List<String>) : AttemptSlot
+
+    @Serializable
+    @SerialName("solana")
+    data class Solana(val nonceValue: String) : AttemptSlot
+
+    @Serializable
+    @SerialName("algorand")
+    data class Algorand(val lease: String?, val firstValid: Long, val lastValid: Long) : AttemptSlot
+}
+
+/** One broadcast of a send as the store reads it: its place among the send's attempts, and what the attempt holds. */
+data class SendAttempt(
+    val index: Int,
+    val kind: AttemptKind,
+    val txid: String,
+    val plannedFee: BigInteger,
+    val sentAtMs: Long,
+    val status: AttemptStatus,
+    val chain: String,
+    val slot: AttemptSlot,
+)
+
+/** The payload of an attempt, sealed as a whole. [plannedFee] is the decimal count of base units of the chain's native coin. */
+@Serializable
+private class AttemptPayload(
+    val kind: AttemptKind,
+    val txid: String,
+    val plannedFee: String,
+    val sentAtMs: Long,
+    val status: AttemptStatus,
+    val chain: String,
+    val slot: AttemptSlot,
+)
+
+/**
+ * The broadcast attempts of each send, in Room. A send's ID is random, made when the send is prepared, and it is stored as a keyed hash, so the table
+ * holds no send ID in the clear. Each attempt is sealed under the vault's encryption key and bound to its send and its index, so an attempt cannot be
+ * moved to another send or another index. [record] writes an attempt after its broadcast; the reads return a send's attempts in broadcast order.
+ */
+class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
+    /** Stores one broadcast of the send [sendId], as its next attempt. */
+    suspend fun record(sendId: String, network: NetworkId, txid: String, plannedFee: BigInteger, slot: AttemptSlot, sentAtMs: Long) {
+        val sendKey = sendKeyOf(sendId)
+        val payload = AttemptPayload(
+            kind = AttemptKind.SEND,
+            txid = txid,
+            plannedFee = plannedFee.toString(),
+            sentAtMs = sentAtMs,
+            status = AttemptStatus.PENDING,
+            chain = TxStore.networkKey(network),
+            slot = slot,
+        )
+        val plain = json.encodeToString(AttemptPayload.serializer(), payload).encodeToByteArray()
+        dao.append(sendKey) { index -> Aead.seal(keys.encKey, attemptAad(sendKey, index), plain) }
+    }
+
+    /** The attempts of the send [sendId], in the order they were broadcast. An attempt that does not open under the key is left out. */
+    suspend fun attempts(sendId: String): List<SendAttempt> = dao.rowsOf(sendKeyOf(sendId)).mapNotNull { open(it) }
+
+    /** The number of attempts of the send [sendId]. */
+    suspend fun countOf(sendId: String): Int = dao.countOf(sendKeyOf(sendId))
+
+    /**
+     * Deletes every attempt that does not open under the key: those of a vault that a Duress Password unlock replaced, whose key no session holds.
+     * The caller truncates the log after it, as TxStore.purgeUnreadable does.
+     */
+    suspend fun purgeUnreadable() {
+        for (row in dao.all()) if (open(row) == null) dao.delete(row.sendKey, row.attemptIndex)
+    }
+
+    private fun open(row: TxAttemptRow): SendAttempt? = try {
+        val plain = Aead.open(keys.encKey, attemptAad(row.sendKey, row.attemptIndex), row.payload)
+        val payload = json.decodeFromString(AttemptPayload.serializer(), plain.decodeToString())
+        SendAttempt(
+            index = row.attemptIndex,
+            kind = payload.kind,
+            txid = payload.txid,
+            plannedFee = BigInteger(payload.plannedFee),
+            sentAtMs = payload.sentAtMs,
+            status = payload.status,
+            chain = payload.chain,
+            slot = payload.slot,
+        )
+    } catch (e: GeneralSecurityException) {
+        null
+    } catch (e: IllegalArgumentException) {
+        null
+    } catch (e: SerializationException) {
+        null
+    }
+
+    private fun sendKeyOf(sendId: String): ByteArray = keys.name(SEND_LABEL, sendId)
+
+    private fun attemptAad(sendKey: ByteArray, index: Int): ByteArray = ATTEMPT_AAD + sendKey + index.toString().toByteArray(Charsets.UTF_8)
+
+    companion object {
+        private const val SEND_LABEL = "send"
+        private val ATTEMPT_AAD = "lumio-tx-attempt-v1".toByteArray(Charsets.UTF_8)
+        private val json = Json
+    }
+}
+
+/**
+ * Stores the broadcast of a send that the network accepted. The network holds the transaction by then, so a failure to store its attempt is not raised:
+ * the send still reads as sent and only its history lacks the attempt. A null store, which is no open vault, stores nothing.
+ */
+internal suspend fun TxAttemptStore?.recordBroadcast(sendId: String, network: NetworkId, txid: String, plannedFee: BigInteger, slot: AttemptSlot) {
+    val store = this ?: return
+    try {
+        store.record(sendId, network, txid, plannedFee, slot, System.currentTimeMillis())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // The attempt is history only: the network has the transaction already.
+    }
+}

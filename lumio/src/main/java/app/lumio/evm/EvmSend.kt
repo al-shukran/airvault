@@ -24,6 +24,7 @@ import java.math.BigInteger
 import org.web3j.crypto.Hash
 import org.web3j.crypto.Keys
 import org.web3j.utils.Numeric
+import java.util.UUID
 
 /**
  * A send as far as Lumio can build it without a key: the inputs the owner gave, checked, and the unsigned EIP-1559 transaction they make.
@@ -56,6 +57,8 @@ class PreparedSend(
     val token: Token? = null,
     /** The balance of [token] that [from] holds at the read, in its base units. Null for the native coin. */
     val tokenBalance: BigInteger? = null,
+    /** The ID of the send, made when the send is prepared. Its broadcast attempts are stored under it. */
+    val sendId: String = UUID.randomUUID().toString(),
 ) {
     private val call = callOf(to, valueWei, token)
 
