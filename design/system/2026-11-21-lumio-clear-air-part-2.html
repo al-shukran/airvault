@@ -1,0 +1,1726 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lumio Clear Air Part 2</title>
+<meta name="description" content="Clear Air Part 2: every remaining Lumio screen, sheet, dialog and state, grouped by the work package that builds it. Part 1 is locked.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@100..800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--pg:#FBF6EC;--pg2:#F3EDE1;--card:#FFFDF8;--tx:#2B2530;--tx2:#665E6B;--rule:#E3DACA;--em:#94500C;--emf:#F2A14A;--bl:#2A56A8;--ro:#B3261E;--shadow:0 34px 60px -36px rgba(43,37,48,.55);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--pg:#0F0D11;--pg2:#19161C;--card:#19161C;--tx:#F5EFE4;--tx2:#ABA3AE;--rule:#2C2830;--em:#F2A14A;--bl:#8DBBFF;--ro:#FF8A80;--shadow:0 34px 60px -30px rgba(0,0,0,.9);color-scheme:dark}}
+:root[data-theme="dark"]{--pg:#0F0D11;--pg2:#19161C;--card:#19161C;--tx:#F5EFE4;--tx2:#ABA3AE;--rule:#2C2830;--em:#F2A14A;--bl:#8DBBFF;--ro:#FF8A80;--shadow:0 34px 60px -30px rgba(0,0,0,.9);color-scheme:dark}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--pg);color:var(--tx);font-family:Archivo,system-ui,sans-serif;font-stretch:92%;font-size:16px;line-height:1.55;overflow-x:hidden}
+.wrap{max-width:1220px;margin:0 auto;padding:0 28px}
+@media(max-width:600px){.wrap{padding:0 16px}}
+h1,h2,h3,h4{font-stretch:114%;font-weight:700;letter-spacing:-.015em;line-height:1.12}
+h1{font-size:clamp(52px,10vw,112px);letter-spacing:-.045em;line-height:.95}
+h2{font-size:clamp(28px,4.2vw,42px);letter-spacing:-.03em;margin-bottom:14px}
+h3{font-size:20px;margin:28px 0 10px}
+h4{font-size:16.5px;margin-bottom:6px}
+p{max-width:70ch;margin:0 0 12px}
+section{padding:80px 0 72px;border-top:1px solid var(--rule)}
+.k{font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--tx2);margin-bottom:14px;display:flex;align-items:center;gap:10px}
+.k::before{content:"";width:7px;height:7px;background:var(--emf);transform:rotate(45deg)}
+.lede{font-size:clamp(18px,2.1vw,22px);line-height:1.5;max-width:62ch}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:.92em}
+.dim{color:var(--tx2)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:20px}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:18px}
+.card{background:var(--card);border:1px solid var(--rule);border-radius:18px;padding:20px 22px}
+.card p:last-child{margin:0}
+.tblw{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:8px 0 4px}
+table{width:100%;border-collapse:collapse;font-size:14px;min-width:560px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-size:11.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--tx2)}
+ul.plain{list-style:none}
+ul.dash{padding-left:18px} ul.dash li{margin:5px 0}
+.hero{padding:56px 0 64px}
+.hero .meta{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:28px;font-size:14px;color:var(--tx2)}
+.hero .meta b{color:var(--tx);font-weight:600}
+.status{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;border:1px solid var(--rule);border-radius:99px;padding:6px 12px;margin-bottom:26px}
+.status::before{content:"";width:7px;height:7px;background:var(--emf);transform:rotate(45deg)}
+.persona{display:flex;flex-wrap:wrap;gap:10px;margin:22px 0 4px}
+.persona span{font-stretch:114%;font-weight:600;font-size:15px;border-bottom:2px solid var(--emf);padding-bottom:2px}
+.princ{counter-reset:p;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:18px;margin-top:26px}
+.princ .card{position:relative;padding-top:22px}
+.princ .card::before{counter-increment:p;content:"P" counter(p);font-family:'JetBrains Mono';font-size:12px;font-weight:600;color:var(--em);display:block;margin-bottom:8px}
+.trace{font-size:12.5px;color:var(--tx2);border-top:1px dashed var(--rule);margin-top:12px;padding-top:10px}
+.trace q{font-style:italic}
+.toggle{position:fixed;top:14px;right:14px;z-index:99;display:flex;background:var(--card);border:1px solid var(--rule);border-radius:99px;padding:3px;font-size:12.5px;font-weight:600;box-shadow:0 6px 18px -10px rgba(0,0,0,.35)}
+.toggle button{all:unset;cursor:pointer;padding:6px 11px;border-radius:99px;color:var(--tx2)}
+.toggle button[aria-pressed="true"]{background:var(--tx);color:var(--pg)}
+.toggle button:focus-visible{outline:2px solid var(--emf)}
+/* swatches */
+.sw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.swc{border-radius:14px;overflow:hidden;border:1px solid var(--rule);background:var(--card);font-size:12.5px}
+.swc i{display:block;height:58px}
+.swc div{padding:8px 10px 10px}
+.swc b{display:block;font-stretch:114%;font-size:13px}
+.swc code{font-family:'JetBrains Mono';font-size:11.5px;color:var(--tx2)}
+.pass{font-family:'JetBrains Mono';font-size:12.5px}
+.pass::after{content:" AA";color:var(--tx2);font-size:11px}
+.pass.aaa::after{content:" AAA"}
+.pass.ui::after{content:" UI ≥3:1"}
+/* type specimen */
+.spec{display:grid;grid-template-columns:150px 1fr;gap:6px 18px;align-items:baseline;border-top:1px solid var(--rule);padding:14px 0}
+.spec small{font-family:'JetBrains Mono';font-size:11.5px;color:var(--tx2);line-height:1.5}
+@media(max-width:600px){.spec{grid-template-columns:1fr}}
+.tH{font-stretch:114%;font-weight:700}
+.tN{font-family:'JetBrains Mono';font-variant-numeric:tabular-nums}
+/* motion specimens */
+.mspec{display:flex;flex-wrap:wrap;gap:18px;margin-top:16px}
+.mbox{width:170px;height:200px;border-radius:22px;background:var(--pg2);border:1px solid var(--rule);position:relative;overflow:hidden}
+.mbox .mcap{position:absolute;left:12px;right:12px;bottom:10px;font-size:11.5px;color:var(--tx2);text-align:center}
+.m-home{position:absolute;inset:0;padding:16px}
+.m-home i{display:block;height:8px;border-radius:4px;background:var(--rule);margin:8px 0}
+.m-scr{position:absolute;inset:0;background:rgba(20,16,24,.35);animation:mscr 3.2s infinite}
+.m-sheet{position:absolute;left:0;right:0;top:46px;bottom:0;background:var(--card);border-radius:18px 18px 0 0;box-shadow:0 -6px 18px rgba(0,0,0,.12);animation:msheet 3.2s infinite cubic-bezier(.05,.7,.1,1)}
+.m-sheet::before{content:"";display:block;width:28px;height:3px;border-radius:2px;background:var(--rule);margin:7px auto}
+@keyframes msheet{0%,12%{transform:translateY(100%)}24%,78%{transform:translateY(0)}92%,100%{transform:translateY(100%)}}
+@keyframes mscr{0%,12%{opacity:0}24%,78%{opacity:1}92%,100%{opacity:0}}
+.m-odo{position:absolute;top:58px;left:0;right:0;text-align:center;font-family:'JetBrains Mono';font-weight:300;font-size:30px;letter-spacing:-.04em}
+.m-odo .dg{display:inline-block;height:38px;overflow:hidden;vertical-align:top}
+.m-odo .dg span{display:block;animation:modo 3.2s infinite cubic-bezier(.2,.9,.25,1)}
+.m-odo .dg span i{display:block;font-style:normal;height:38px;line-height:38px}
+@keyframes modo{0%,30%{transform:translateY(0)}40%,80%{transform:translateY(-38px)}90%,100%{transform:translateY(0)}}
+.m-x{position:absolute;top:70px;left:18px;right:18px;height:40px}
+.m-x b{position:absolute;top:0;width:34px;height:40px;border:1.5px solid var(--tx2);border-radius:7px}
+.m-x b:first-child{left:0}.m-x b:last-of-type{right:0}
+.m-x i{position:absolute;top:17px;width:6px;height:6px;background:var(--emf);transform:rotate(45deg);animation:mx 1.6s infinite linear;opacity:0}
+.m-x i:nth-of-type(2){animation-delay:.53s}.m-x i:nth-of-type(3){animation-delay:1.06s}
+@keyframes mx{0%{left:40px;opacity:0}15%{opacity:1}85%{opacity:1}100%{left:calc(100% - 46px);opacity:0}}
+.m-dm{position:absolute;top:84px;left:50%;width:14px;height:14px;margin-left:-7px;background:var(--emf);transform:rotate(45deg);animation:mdm 2.4s infinite ease-in-out}
+@keyframes mdm{0%,100%{opacity:.5}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.m-sheet,.m-scr,.m-odo .dg span,.m-x i,.m-dm{animation:none}.m-x i{opacity:1;left:50%}}
+/* IA map */
+.map{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:18px 0}
+@media(max-width:820px){.map{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){.map{grid-template-columns:1fr}}
+.map .col{border:1px solid var(--rule);border-radius:16px;padding:14px;background:var(--card);font-size:13.5px}
+.map .col h4{font-size:15px;display:flex;align-items:center;gap:8px}
+.map .col ul{list-style:none;margin-top:8px}
+.map .col li{padding:5px 0;border-top:1px dashed var(--rule)}
+.map .col li em{font-style:normal;font-family:'JetBrains Mono';font-size:11px;color:var(--em);margin-left:4px}
+.layers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px;margin-top:14px}
+.stackviz{position:relative;height:170px;margin-top:8px}
+.stackviz div{position:absolute;left:0;right:0;border-radius:16px 16px 0 0;border:1px solid var(--rule);border-bottom:0;padding:9px 14px;font-size:12.5px;font-weight:600;font-stretch:114%;background:var(--card)}
+.stackviz div span{float:right;font-family:'JetBrains Mono';font-weight:400;color:var(--tx2)}
+/* shots */
+.shots{display:flex;flex-wrap:wrap;gap:56px 40px;margin-top:34px;align-items:flex-start}
+.shot{width:376px;max-width:100%}
+.shot figcaption{margin-top:18px;padding:0 4px}
+.shot figcaption h4 small{font-family:'JetBrains Mono';font-weight:500;font-size:11.5px;color:var(--tx2);margin-left:6px;letter-spacing:0}
+.shot figcaption ul{padding-left:17px;font-size:14px;line-height:1.5;color:var(--tx2)}
+.shot figcaption li{margin:5px 0}
+.shot figcaption li b{color:var(--tx);font-weight:600}
+.pt{font-family:'JetBrains Mono';font-size:11px;color:var(--em);white-space:nowrap}
+.strip{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 0;font-size:13px}
+.strip span{border:1px solid var(--rule);border-radius:10px;padding:6px 10px;background:var(--card)}
+.strip span b{font-family:'JetBrains Mono';font-size:11px;color:var(--em);margin-right:6px}
+.strip span.ch{border:0;background:none;font-weight:700;font-stretch:114%;padding-left:0}
+@media(max-width:430px){.dev{zoom:.86}.shot{width:auto}}
+@media(max-width:350px){.dev{zoom:.76}}
+
+/* ============ PHONE KIT ============ */
+.dev{width:376px;height:796px;border-radius:56px;padding:8px;background:#0C0B0E;box-shadow:var(--shadow),inset 0 0 0 1.5px #3A3540;flex:none}
+.ph{--bg:#FBF6EC;--sh:#FFFDF8;--sh2:#FFFFFF;--sunk:#F2ECE0;--line:#E6DDCC;--ink:#2B2530;--ink2:#665E6B;--ink3:#8E8692;--pri:#2B2530;--onpri:#FBF6EC;--em:#F2A14A;--emt:#94500C;--up:#2A56A8;--dn:#B3261E;--scrim:rgba(43,37,48,.34);--hatch:rgba(43,37,48,.08);--shd:0 -10px 30px rgba(43,37,48,.10);--fb:var(--bg);--sunk2:#F2ECE0;
+position:relative;width:360px;height:780px;border-radius:48px;overflow:hidden;background:var(--bg);color:var(--ink);font-family:Archivo,system-ui,sans-serif;font-stretch:92%;font-size:15px;line-height:21px;isolation:isolate;text-align:left}
+.ph.dk,:root[data-theme="dark"] .ph:not(.lt){--bg:#151317;--sh:#1F1C22;--sh2:#2B2530;--sunk:#2A262E;--line:#36313B;--ink:#F5EFE4;--ink2:#ABA3AE;--ink3:#8A828D;--pri:#FBF6EC;--onpri:#2B2530;--em:#F2A14A;--emt:#F2A14A;--up:#8DBBFF;--dn:#FF8A80;--scrim:rgba(5,4,6,.58);--hatch:rgba(245,239,228,.075);--shd:none;--sunk2:#3A3440}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .ph:not(.lt){--bg:#151317;--sh:#1F1C22;--sh2:#2B2530;--sunk:#2A262E;--line:#36313B;--ink:#F5EFE4;--ink2:#ABA3AE;--ink3:#8A828D;--pri:#FBF6EC;--onpri:#2B2530;--em:#F2A14A;--emt:#F2A14A;--up:#8DBBFF;--dn:#FF8A80;--scrim:rgba(5,4,6,.58);--hatch:rgba(245,239,228,.075);--shd:none;--sunk2:#3A3440}}
+.ph svg.i{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.sb{display:flex;justify-content:space-between;align-items:center;height:40px;padding:8px 30px 0;font:600 13px 'JetBrains Mono',monospace;letter-spacing:-.02em;position:relative;z-index:2}
+.sb svg{width:54px;height:12px}
+.tb{display:flex;align-items:center;height:52px;padding:0 8px;gap:0;position:relative;z-index:2}
+.tb .t{flex:1;font-stretch:114%;font-weight:700;font-size:18px;letter-spacing:-.015em;padding-left:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px}
+.tb .t svg{width:16px;height:16px;color:var(--ink2)}
+.ib{width:44px;height:44px;display:grid;place-items:center;border-radius:22px;color:var(--ink);flex:none}
+.ib svg{width:22px;height:22px}
+.av{width:36px;height:36px;border-radius:12px;background:var(--sunk);display:grid;place-items:center}
+.av svg{width:28px;height:28px}
+.h1{font-stretch:114%;font-weight:700;font-size:26px;line-height:30px;letter-spacing:-.025em}
+.h2{font-stretch:114%;font-weight:700;font-size:20px;line-height:25px;letter-spacing:-.02em}
+.e{font-size:11px;line-height:14px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--ink2)}
+.s{font-size:13px;line-height:18px;color:var(--ink2)}
+.b{font-size:15px;line-height:22px}
+.n{font-family:'JetBrains Mono',monospace;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.nx{font-family:'JetBrains Mono',monospace;font-weight:300;font-size:50px;line-height:56px;letter-spacing:-.06em;white-space:nowrap}
+.nl{font-family:'JetBrains Mono',monospace;font-weight:300;font-size:38px;line-height:44px;letter-spacing:-.05em;white-space:nowrap}
+.nx .c,.nl .c{font-family:Archivo,sans-serif;font-stretch:92%;font-weight:400;letter-spacing:0;font-size:.46em;vertical-align:.95em;margin-right:3px}
+.nx .f,.nl .f{color:var(--ink2)}
+.up{color:var(--up)}.dn{color:var(--dn)}
+.ctr{text-align:center}
+.px{padding-left:20px;padding-right:20px}
+.dlt{font:500 13px 'JetBrains Mono',monospace;letter-spacing:-.02em;margin-top:4px}
+.fresh{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink2);margin-top:2px}
+.fresh::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ink3)}
+.row{display:flex;align-items:center;gap:12px;min-height:62px;padding:8px 20px;position:relative}
+.row+.row::before{content:"";position:absolute;top:0;left:68px;right:20px;height:1px;background:var(--line)}
+.row.nl0+.row::before{left:20px}
+.row .m{flex:1;min-width:0}
+.row .m b{display:block;font-stretch:114%;font-weight:600;font-size:15px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .m>span{display:block;font-size:12.5px;line-height:17px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .v{text-align:right;flex:none}
+.row .v b{display:block;font-family:'JetBrains Mono',monospace;font-variant-numeric:tabular-nums;font-weight:500;font-size:14px;line-height:20px;letter-spacing:-.02em}
+.row .v span{display:block;font-family:'JetBrains Mono',monospace;font-size:12px;line-height:17px;color:var(--ink2);letter-spacing:-.02em}
+.row .chev{width:16px;height:16px;color:var(--ink3);flex:none}
+.idx{font-family:'JetBrains Mono';font-size:11.5px;color:var(--ink2);font-weight:500;margin-left:4px}
+.tg{display:inline-block;font-size:10.5px;font-weight:600;letter-spacing:.04em;border:1px solid var(--ink3);color:var(--ink2);border-radius:6px;padding:0 5px;line-height:16px;margin-left:6px;vertical-align:1px}
+.sec{display:flex;justify-content:space-between;align-items:center;padding:18px 20px 4px}
+.sec .ta{padding:0;font-size:13px}
+.lg{width:36px;height:36px;flex:none;border-radius:50%;background:var(--sunk);display:grid;place-items:center;position:relative;color:var(--ink)}
+.lg>svg{width:21px;height:21px}
+.lg .cb{position:absolute;right:-4px;bottom:-4px;width:18px;height:18px;border-radius:50%;background:var(--fb);display:grid;place-items:center}
+.lg .cb svg{width:13px;height:13px}
+.lg.big{width:48px;height:48px}.lg.big>svg{width:28px;height:28px}
+.act{display:flex;align-items:center;justify-content:center;gap:18px;padding:6px 20px}
+.cap{display:flex;align-items:center;justify-content:center;gap:8px;height:52px;padding:0 30px;border-radius:26px;background:var(--pri);color:var(--onpri);font-stretch:114%;font-weight:600;font-size:15.5px;white-space:nowrap;flex:none}
+.cap svg{width:18px;height:18px}
+.cap.w{width:100%}
+.cap.off{background:var(--sunk);color:var(--ink2)}
+.ta{display:inline-flex;align-items:center;gap:6px;font-stretch:114%;font-weight:600;font-size:15px;color:var(--ink);padding:12px 6px;white-space:nowrap}
+.ta svg{width:18px;height:18px}
+.ta.ro{color:var(--dn)}
+.foot{position:absolute;left:0;right:0;bottom:0;padding:16px 20px 30px;display:flex;flex-direction:column;align-items:center;gap:0;background:linear-gradient(to bottom,transparent,var(--fb) 16px);z-index:4}
+.foot .hint{font-size:12.5px;color:var(--ink2);margin-bottom:10px;text-align:center}
+.hi{position:absolute;bottom:8px;left:50%;width:120px;height:4px;margin-left:-60px;border-radius:2px;background:var(--ink);opacity:.8;z-index:40}
+.nav{position:absolute;left:0;right:0;bottom:0;height:82px;padding:9px 4px 24px;display:flex;background:var(--bg);border-top:1px solid var(--line);z-index:5}
+.nav a{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;line-height:13px;font-weight:500;color:var(--ink2);position:relative;padding-top:4px}
+.nav a svg{width:23px;height:23px}
+.nav a.on{color:var(--ink);font-weight:700}
+.nav a.on::before{content:"";position:absolute;top:-6px;width:6px;height:6px;background:var(--em);transform:rotate(45deg)}
+.tn{height:24px;display:flex;align-items:center;justify-content:center;gap:8px;font:600 10px/1 'JetBrains Mono',monospace;letter-spacing:.1em;color:var(--ink2);background:repeating-linear-gradient(135deg,var(--hatch) 0 5px,transparent 5px 10px);border-bottom:1px solid var(--line);position:relative;z-index:2}
+.scr{position:absolute;inset:0;background:var(--scrim);z-index:10}
+.scr.s2{z-index:12}
+.sh{position:absolute;left:0;right:0;bottom:0;background:var(--sh);border-radius:28px 28px 0 0;z-index:11;box-shadow:var(--shd);--fb:var(--sh)}
+.sh.l2{background:var(--sh2);z-index:13;--fb:var(--sh2);--sunk:var(--sunk2)}
+.gr{width:36px;height:4px;border-radius:2px;background:var(--ink3);opacity:.55;margin:8px auto 2px}
+.peek{display:flex;align-items:center;gap:10px;padding:6px 20px 0;height:40px}
+.peek b{font-stretch:114%;font-size:15px;flex:1}
+.peek span{font-family:'JetBrains Mono';font-size:13px;color:var(--ink2)}
+.ad{font-family:'JetBrains Mono',monospace;font-size:13px;line-height:19px;letter-spacing:-.01em}
+.ad i{font-style:normal;color:var(--ink2)}
+.tt{display:flex;gap:24px;padding:0 20px;border-bottom:1px solid var(--line)}
+.tt a{padding:12px 0 10px;font-stretch:114%;font-weight:600;font-size:15px;color:var(--ink2);position:relative;white-space:nowrap}
+.tt a.on{color:var(--ink)}
+.tt a.on::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--ink);border-radius:1px}
+.rg{display:flex;justify-content:space-between;padding:4px 18px 2px}
+.rg a{font:500 12.5px 'JetBrains Mono',monospace;color:var(--ink2);padding:8px 5px;position:relative}
+.rg a.on{color:var(--ink);font-weight:700}
+.rg a.on::after{content:"";position:absolute;left:50%;bottom:0;width:5px;height:5px;margin-left:-2.5px;background:var(--em);transform:rotate(45deg)}
+.tick{display:block;margin:0 auto}
+.tick path{stroke-width:1.7;stroke-linecap:round;fill:none}
+.tick.up path{stroke:var(--up)}.tick.dn path{stroke:var(--dn)}
+.tick .now{fill:var(--em)}
+.spk{flex:none;margin-right:2px}
+.spk path{stroke-width:1.4;stroke-linecap:round;fill:none}
+.spk.up path{stroke:var(--up)}.spk.dn path{stroke:var(--dn)}.spk.flat path{stroke:var(--ink3)}
+.xl{display:flex;align-items:center;padding:6px 26px 0}
+.xl .d{width:9px;height:9px;transform:rotate(45deg);border:1.5px solid var(--ink3);flex:none}
+.xl .d.ok{background:var(--ink);border-color:var(--ink)}
+.xl .d.now{background:var(--em);border-color:var(--em);box-shadow:0 0 0 4px rgba(242,161,74,.25)}
+.xl .l{flex:1;height:1.5px;background:var(--line)}.xl .l.ok{background:var(--ink)}
+.xlab{padding:8px 20px 0;font-size:10.5px;font-weight:600;letter-spacing:.09em;color:var(--ink2);text-transform:uppercase;text-align:center}
+.xlab b{color:var(--emt);font-weight:700}
+.fld{margin:0 20px;border:1.5px solid var(--ink3);border-radius:16px;min-height:56px;padding:6px 6px 6px 16px;display:flex;align-items:center;gap:2px;position:relative}
+.fld.on{border:2px solid var(--ink)}
+.fld .lab{position:absolute;top:-9px;left:12px;background:var(--fb);padding:0 5px;font-size:11.5px;font-weight:600;color:var(--ink2)}
+.fld .val{flex:1;font-size:15px;color:var(--ink3)}
+.cbx{width:22px;height:22px;border-radius:6px;border:2px solid var(--ink);flex:none;display:grid;place-items:center;margin-top:1px}
+.cbx.on{background:var(--ink)}
+.cbx svg{width:15px;height:15px;stroke:var(--bg);stroke-width:2.4;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.swt{width:46px;height:28px;border-radius:14px;background:var(--sunk);border:1.5px solid var(--ink3);position:relative;flex:none}
+.swt::after{content:"";position:absolute;top:3.5px;left:4px;width:18px;height:18px;border-radius:50%;background:var(--ink3)}
+.swt.on{background:var(--ink);border-color:var(--ink)}
+.swt.on::after{left:21px;background:var(--fb)}
+.rd{width:22px;height:22px;border-radius:50%;border:2px solid var(--ink3);flex:none}
+.rd.on{border-color:var(--ink);background:radial-gradient(var(--ink) 0 5px,transparent 5.6px)}
+.qrc{background:#fff;border-radius:24px;padding:16px;position:relative;margin:0 auto}
+.qrc>svg{display:block;width:100%;height:auto}
+.qlogo{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:#fff;display:grid;place-items:center;color:#2B2530}
+.qlogo svg{width:36px;height:36px}
+.tl{margin:0 20px;border-radius:20px;background:var(--sh);border:1px solid var(--line);padding:4px 16px}
+.tli{display:flex;gap:14px;padding:12px 0;position:relative;align-items:flex-start}
+.tli:not(:last-child)::after{content:"";position:absolute;left:10.5px;top:38px;bottom:-10px;width:1.5px;background:var(--line)}
+.tli.ok:not(:last-child)::after{background:var(--ink)}
+.mk{width:22px;height:22px;border-radius:50%;flex:none;display:grid;place-items:center;border:1.5px solid var(--ink3);margin-top:1px}
+.tli.ok .mk{background:var(--ink);border-color:var(--ink)}
+.tli.ok .mk svg{width:13px;height:13px;stroke:var(--bg);stroke-width:2.6;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.tli.now .mk{border:0}
+.tli.now .mk::before{content:"";width:10px;height:10px;background:var(--em);transform:rotate(45deg);box-shadow:0 0 0 5px rgba(242,161,74,.22)}
+.tli .m{flex:1}
+.tli .m b{display:block;font-stretch:114%;font-weight:600;font-size:15px;line-height:20px}
+.tli .m span{font-size:12.5px;color:var(--ink2);line-height:17px;display:block}
+.tli .tm{font:500 12px 'JetBrains Mono';color:var(--ink2);margin-top:2px}
+.tli.todo .m b{color:var(--ink2)}
+.tli.now .tm{color:var(--emt)}
+.cam{margin:6px 20px 0;height:316px;border-radius:26px;background:radial-gradient(120% 90% at 50% 40%,#2a2630,#0b0a0d 70%);position:relative;overflow:hidden}
+.cam .cn{position:absolute;width:34px;height:34px;border:3px solid #FBF6EC;opacity:.9}
+.cam .c1{top:46px;left:62px;border-right:0;border-bottom:0;border-radius:12px 0 0 0}
+.cam .c2{top:46px;right:62px;border-left:0;border-bottom:0;border-radius:0 12px 0 0}
+.cam .c3{bottom:62px;left:62px;border-right:0;border-top:0;border-radius:0 0 0 12px}
+.cam .c4{bottom:62px;right:62px;border-left:0;border-top:0;border-radius:0 0 12px 0}
+.cam .lens{position:absolute;left:84px;top:66px;width:192px;height:170px;border-radius:14px;background:#f4f1ea;transform:perspective(500px) rotateX(9deg) rotateZ(-3deg);opacity:.92;padding:14px 38px;filter:blur(.4px)}
+.cam .lens svg{width:100%;height:100%}
+.cam .bar{position:absolute;left:24px;right:24px;bottom:20px;display:flex;gap:3px}
+.cam .bar i{flex:1;height:4px;border-radius:2px;background:rgba(251,246,236,.22)}
+.cam .bar i.f{background:#F2A14A}
+.cam .cl{position:absolute;left:0;right:0;bottom:30px;text-align:center;font:500 12px 'JetBrains Mono';color:#FBF6EC;opacity:.85}
+.note{margin:0 20px;padding:12px 14px;border-radius:14px;background:var(--sunk);font-size:13px;line-height:18px;color:var(--ink);display:flex;gap:10px}
+.note svg{width:18px;height:18px;flex:none;color:var(--ink2);margin-top:1px}
+.kv{margin:0 20px}
+.kv div{display:flex;justify-content:space-between;align-items:baseline;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px;gap:12px}
+.kv div:last-child{border-bottom:0}
+.kv span{color:var(--ink2)}
+.kv b{font-family:'JetBrains Mono';font-weight:500;font-size:13.5px;letter-spacing:-.02em;text-align:right}
+.kv b.t{font-family:Archivo;font-stretch:114%;font-weight:600;font-size:14px;letter-spacing:0}
+.okl{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink2);padding:3px 0}
+.okl svg{width:15px;height:15px;color:var(--up);stroke-width:2.2}
+.fs{padding:10px 20px 6px;font-size:14px;line-height:24px;color:var(--ink2)}
+.fs u{color:var(--ink);font-weight:600;text-decoration:underline dotted 1.5px;text-underline-offset:4px;font-stretch:114%}
+.alloc{display:flex;gap:3px;margin:14px 20px 8px;height:6px}
+.alloc i{border-radius:3px;background:var(--ink)}
+.alegend{display:flex;justify-content:center;gap:12px;font:500 11.5px 'JetBrains Mono';color:var(--ink2)}
+.alegend span::before{content:"";display:inline-block;width:7px;height:7px;border-radius:2px;background:var(--ink);margin-right:5px;vertical-align:0}
+.emp{width:120px;height:120px;margin:0 auto}
+.drw{position:absolute;top:0;left:0;bottom:0;width:304px;background:var(--sh);z-index:11;border-radius:0 28px 28px 0;box-shadow:var(--shd)}
+.srch{margin:6px 16px 0;height:48px;border-radius:24px;background:var(--sunk);display:flex;align-items:center;gap:10px;padding:0 16px;font-size:15px;color:var(--ink)}
+.srch svg{width:20px;height:20px;color:var(--ink2)}
+.caret{display:inline-block;width:1.5px;height:20px;background:var(--em);vertical-align:-4px;margin-left:1px}
+.steps{margin:0 20px;counter-reset:st}
+.steps div{display:flex;gap:12px;padding:7px 0;font-size:14px;line-height:20px}
+.steps div::before{counter-increment:st;content:counter(st);font:600 12px 'JetBrains Mono';width:22px;height:22px;border-radius:50%;border:1.5px solid var(--ink3);display:grid;place-items:center;flex:none;color:var(--ink2)}
+.prog{display:flex;gap:6px;padding:6px 20px 0}
+.prog i{flex:1;height:3px;border-radius:2px;background:var(--line)}
+.prog i.f{background:var(--ink)}
+.prog i.h{background:linear-gradient(90deg,var(--ink) 40%,var(--line) 40%)}
+.chk{display:flex;gap:12px;align-items:flex-start;padding:10px 0;font-size:14.5px;line-height:21px}
+.chain-dots{display:inline-flex;margin-left:6px;vertical-align:-3px}
+.chain-dots svg{width:15px;height:15px;border-radius:50%;background:var(--fb);margin-left:-4px;box-shadow:0 0 0 1.5px var(--fb)}
+.grp{padding:12px 20px 2px;display:flex;justify-content:space-between;font-stretch:114%;font-weight:700;font-size:14px}
+.grp span{font-family:'JetBrains Mono';font-weight:500;font-size:13px}
+.ar{display:flex;justify-content:space-between;padding:6px 20px 6px 32px;font-size:13.5px;gap:10px}
+.ar .who b{font-stretch:114%;font-weight:600;display:block;line-height:19px}
+.ar .who span{font-family:'JetBrains Mono';font-size:11.5px;color:var(--ink2);display:block}
+.ar .amt{font-family:'JetBrains Mono';font-size:13px;font-weight:500;white-space:nowrap}
+
+/* ===== Revision 1 ===== */
+.nt{font-family:'JetBrains Mono',monospace;font-weight:300;font-size:28px;line-height:34px;letter-spacing:-.04em;white-space:nowrap}
+.nt .c{font-family:Archivo,sans-serif;font-stretch:92%;font-weight:400;letter-spacing:0;font-size:15px;vertical-align:10px;margin-right:2px}
+.nt .f{color:var(--ink2)}
+.cap.sm{height:44px;padding:0 22px;border-radius:22px;font-size:15px}
+.row .m b,.row .m>span,.tb .t,.peek b{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:break-word}
+.idx,.tg,.dim-badge{white-space:nowrap}
+.peek{height:auto;min-height:40px;padding-bottom:4px}
+.seg{display:flex;margin:4px 20px 0;padding:3px;border-radius:14px;background:var(--sunk);gap:3px}
+.seg a{flex:1;text-align:center;padding:8px 0;border-radius:11px;font-stretch:114%;font-weight:600;font-size:14px;color:var(--ink2)}
+.seg a.on{background:var(--ink);color:var(--bg)}
+.vcard{margin:12px 20px 0;border-radius:18px;border:1.5px solid var(--ink);padding:12px 14px 10px;background:var(--sh)}
+.agrid{display:grid;grid-template-columns:auto repeat(5,auto);justify-content:start;column-gap:11px;row-gap:2px;font:500 16px/25px 'JetBrains Mono',monospace;margin:10px 0 6px;color:var(--ink2)}
+.agrid .ka{color:var(--ink);font-weight:700}
+.agrid .px0{color:var(--ink3)}
+.trail{display:flex;align-items:center;flex-wrap:wrap;gap:2px 6px;padding:8px 20px 6px;min-height:40px;font-size:13.5px;line-height:19px;color:var(--ink2);position:relative;z-index:9}
+.trail b{color:var(--ink);font-stretch:114%;font-weight:600}
+.trail svg{width:16px;height:16px;color:var(--ink2)}
+.trail .more{font:600 12px 'JetBrains Mono';border:1px dashed var(--ink3);border-radius:6px;padding:0 6px;color:var(--ink)}
+.tbf{outline:3px solid #34A853;outline-offset:-2px;border-radius:12px}
+.toast{position:absolute;left:14px;right:14px;bottom:30px;background:#202124;color:#F1F3F4;border-radius:14px;padding:10px 14px;font-size:13px;line-height:18px;z-index:60;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.toast b{color:#81C995;font-weight:600}
+.pbk{position:absolute;left:4px;top:330px;width:34px;height:34px;border-radius:50%;background:var(--sh2);display:grid;place-items:center;z-index:30;box-shadow:0 4px 14px rgba(0,0,0,.25);color:var(--ink)}
+.pbk svg{width:18px;height:18px}
+.dev.s640{height:656px}.dev.s640 .ph{height:640px}
+.shot.wide{width:796px}
+.dev.land{width:796px;height:376px;border-radius:48px}.dev.land .ph{width:780px;height:360px;border-radius:40px}
+.dim-badge{display:inline-block;font:600 10.5px 'JetBrains Mono';letter-spacing:.06em;color:var(--emt);border:1px solid currentColor;border-radius:6px;padding:0 6px;line-height:16px;margin-left:6px}
+.rules{counter-reset:r;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:12px;margin-top:18px}
+.rules .card{padding:16px 18px}
+.rules .card h4::before{counter-increment:r;content:"N" counter(r) "  ";font-family:'JetBrains Mono';font-size:12px;color:var(--em)}
+.rules .card p{font-size:14px;color:var(--tx2);margin:0}
+.rev{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;margin-top:20px}
+.rev .card a{color:var(--tx);font-weight:600;font-size:14px;text-decoration:underline;text-underline-offset:3px}
+.rev .card p{font-size:14.5px;color:var(--tx2)}
+.rev .card h4 b{font-family:'JetBrains Mono';font-size:12px;color:var(--em);margin-right:6px}
+@media(max-width:860px){.dev.land{zoom:.62}.shot.wide{width:auto}}
+@media(max-width:560px){.dev.land{zoom:.42}}
+</style>
+<style>
+.okic{width:76px;height:76px;border-radius:50%;background:var(--sunk);display:grid;place-items:center;margin:0 auto;position:relative;color:var(--ink)}
+.okic svg{width:30px;height:30px}
+.okic .sp{position:absolute;top:6px;right:8px;width:10px;height:10px;background:var(--em);transform:rotate(45deg);box-shadow:0 0 0 4px var(--bg)}
+.okic.bad{background:transparent;border:2px solid var(--dn);color:var(--dn)}
+.xing{display:flex;align-items:center;gap:8px;padding:14px 20px 0;font-size:11.5px;color:var(--ink2);font-weight:600}
+.xing svg{width:18px;height:18px;color:var(--ink)}
+.xing .dots{flex:1;display:flex;justify-content:space-between;align-items:center;padding:0 4px}
+.xing .dots i{width:3px;height:3px;border-radius:50%;background:var(--ink3)}
+.xing .dots b{width:8px;height:8px;background:var(--em);transform:rotate(45deg)}
+.ft{margin:14px 20px 4px;border-radius:18px;background:var(--sh);border:1px solid var(--line);padding:2px 0;position:relative}
+.ft .row{padding:8px 14px}
+.ft .row+.row::before{left:14px;right:14px}
+.ft .arrow{position:absolute;left:30px;top:50%;width:22px;height:22px;margin-top:-11px;border-radius:50%;background:var(--sh);border:1px solid var(--line);display:grid;place-items:center;z-index:1;color:var(--ink2)}
+.ft .arrow svg{width:13px;height:13px}
+.alegend span:nth-child(2)::before{opacity:.6}.alegend span:nth-child(3)::before{opacity:.38}.alegend span:nth-child(4)::before{opacity:.2}
+.mono-d{width:36px;height:36px;border-radius:50%;background:var(--sunk);display:grid;place-items:center;flex:none;font-stretch:114%;font-weight:700;font-size:12.5px;color:var(--ink);letter-spacing:.02em}
+.mono-d.big{width:48px;height:48px;font-size:15px}
+.ring{width:132px;height:132px;margin:28px auto 0;position:relative}
+.ring svg{width:132px;height:132px;transform:rotate(-90deg)}
+.ring b{position:absolute;inset:0;display:grid;place-items:center;font-family:'JetBrains Mono';font-weight:300;font-size:52px;letter-spacing:-.04em}
+.tabsfade{-webkit-mask-image:linear-gradient(90deg,#000 80%,transparent);mask-image:linear-gradient(90deg,#000 80%,transparent);overflow:hidden}
+.setrow{min-height:56px}
+.setrow .lg svg.i{width:19px;height:19px}
+.burst{position:relative;width:96px;height:96px;margin:0 auto}
+.burst i{position:absolute;background:var(--em);transform:rotate(45deg)}
+.ph .h1.ctr{padding:0 20px}
+</style>
+<style>
+/* ===== Part 2 additions: same tokens, new kit parts ===== */
+.p2bar{position:sticky;top:0;z-index:999;background:#1a1a1a;color:#fff;font:600 13px/1.4 system-ui,sans-serif;padding:8px 16px}
+.p2bar a{color:#F2A14A;text-underline-offset:3px}
+.toc td{font-size:14px}
+.toc td:first-child{white-space:nowrap;font-stretch:114%;font-weight:700}
+.toc a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--tx2);text-underline-offset:3px}
+.toc .mono{color:var(--em);font-size:11.5px}
+.band{height:28px;display:flex;align-items:center;gap:8px;padding:0 20px;background:var(--sunk);font-size:12.5px;line-height:16px;color:var(--ink2);position:relative;z-index:2}
+.band svg{width:15px;height:15px;flex:none}
+.sk{display:block;height:11px;border-radius:6px;background:var(--sunk)}
+.row .v .sk{margin:4px 0 4px auto}
+.dlg{position:absolute;left:22px;right:22px;top:50%;transform:translateY(-50%);background:var(--sh);border-radius:28px;padding:24px 22px 10px;z-index:11;box-shadow:var(--shd);--fb:var(--sh);display:flex;flex-direction:column}
+.dlg .cap{margin-top:20px}
+.dlg>.ta{align-self:center;padding:12px 6px 8px}
+.cap.ro{background:var(--dn);color:var(--onpri)}
+.sldv{font:500 15px/20px 'JetBrains Mono',monospace;letter-spacing:-.02em;color:var(--ink)}
+.sld{position:relative;height:40px;margin:6px 20px 0}
+.sld .tr,.sld .fl{position:absolute;left:11px;top:18px;height:4px;border-radius:2px}
+.sld .tr{right:11px;background:var(--line)}
+.sld .fl{background:var(--ink)}
+.sld .tk{position:absolute;top:17px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:var(--ink3)}
+.sld .th{position:absolute;top:9px;width:22px;height:22px;margin-left:-11px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 4px var(--fb)}
+.sldl{display:flex;justify-content:space-between;margin:0 20px;font-size:13px;line-height:18px;color:var(--ink2)}
+.sldl b{color:var(--ink);font-weight:600;font-stretch:114%}
+.fld.bad{border:2px solid var(--dn)}
+.fld.bad .lab{color:var(--dn)}
+.fld .val.ty{color:var(--ink)}
+.fld .unit{font:500 13px 'JetBrains Mono',monospace;color:var(--ink2);padding-right:12px}
+.ferr{display:flex;gap:6px;align-items:flex-start;margin:6px 20px 0 22px;font-size:13px;line-height:18px;color:var(--dn)}
+.ferr svg{width:15px;height:15px;flex:none;margin-top:1.5px}
+.fhint{margin:6px 20px 0 22px;font-size:12.5px;line-height:17px;color:var(--ink2)}
+.str{display:flex;gap:4px;margin:8px 20px 0}
+.str i{flex:1;height:3px;border-radius:2px;background:var(--line)}
+.str i.f{background:var(--ink)}
+.ph svg.drag{width:20px;height:20px;color:var(--ink3);flex:none}
+.num{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--ink3);display:grid;place-items:center;font:600 11.5px 'JetBrains Mono',monospace;color:var(--ink2);flex:none}
+.stw{font-weight:600;font-stretch:114%;white-space:nowrap}
+.stw.ok{color:var(--up)}.stw.wait{color:var(--emt)}.stw.off{color:var(--ink2)}
+.stw.ok::before{content:"✓ "}.stw.wait::before{content:"◆ "}.stw.off::before{content:"– "}
+.idcard{margin:12px 20px 0;border-radius:18px;border:1px solid var(--line);padding:12px 14px 10px;background:var(--sh)}
+.idhead{display:flex;align-items:center;gap:12px;margin-top:8px}
+.idhead .nm{flex:1;min-width:0}
+.idhead .nm b{display:block;font-stretch:114%;font-weight:700;font-size:16px;line-height:21px;overflow-wrap:anywhere}
+.idhead svg.chev{width:16px;height:16px;color:var(--ink3);flex:none}
+.sd{display:inline-block;width:7px;height:7px;background:var(--em);transform:rotate(45deg);margin:0 6px 0 1px;vertical-align:1px}
+.pull{display:flex;justify-content:center;padding:4px 0 10px}
+.pull i{width:10px;height:10px;background:var(--em);transform:rotate(45deg);box-shadow:0 0 0 5px rgba(242,161,74,.2)}
+.camx{margin:6px 20px 0;height:300px;border-radius:26px;border:1.5px dashed var(--ink3);background:var(--sunk);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;gap:12px}
+.camx svg{width:40px;height:40px;color:var(--ink2)}
+.shhd{display:flex;align-items:center;gap:2px;padding:2px 8px 0}
+.mono-d.ghost{background:none;border:1.5px dashed var(--ink3);color:var(--ink2)}
+.row.dis .m b{color:var(--ink2)}
+.row.dis .rd{border-style:dashed}
+.vr{font-size:13px;line-height:18px;color:var(--ink);white-space:nowrap;flex:none}
+/* Font scale 2.0 sample. Android non-linear scaling: 11→22, 13→25, 15→27, 18→30, 20→34, 26→37 */
+.x2 .tn{height:auto;padding:6px 16px;font-size:20px;line-height:24px;text-align:center;flex-wrap:wrap}
+.x2 .tb{height:auto;min-height:52px;align-items:flex-start;padding-top:4px}
+.x2 .tb .t{font-size:30px;line-height:36px;padding-top:4px}
+.x2 .h2{font-size:34px;line-height:40px}
+.x2 .s{font-size:25px;line-height:31px}
+.x2 .e{font-size:22px;line-height:27px}
+.x2 .idhead .nm b{font-size:28px;line-height:34px}
+.x2 .agrid{font-size:26px;line-height:36px;grid-template-columns:auto repeat(3,auto);column-gap:14px}
+.x2 .kv div{display:block}
+.x2 .kv span{display:block;font-size:25px;line-height:31px}
+.x2 .kv b,.x2 .kv b.t{display:block;text-align:left;font-size:27px;line-height:33px}
+</style>
+</head>
+<body><div style="position:sticky;top:0;z-index:999;background:#1a1a1a;color:#fff;font:600 13px/1.4 system-ui;padding:8px 16px">LOCKED 2026-11-22 &mdash; Part 2, owner-approved. Do not edit. Part 1: 2026-11-21-lumio-clear-air-part-1.html</div>
+<div class="p2bar">Part 2 — screens not in Part 1. Part 1 is locked. <a href="./locked/2026-11-21-lumio-clear-air-part-1.html">Open Part 1</a> · <a href="screens.html">Screen specs</a></div>
+<div class="toggle" role="group" aria-label="Theme">
+<button type="button" data-t="system" aria-pressed="true">Auto</button><button type="button" data-t="light" aria-pressed="false">Light</button><button type="button" data-t="dark" aria-pressed="false">Dark</button>
+</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+<linearGradient id="solg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#9945FF"/><stop offset="1" stop-color="#14F195"/></linearGradient>
+</defs>
+<symbol id="sbi" viewBox="0 0 54 12"><g fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="4.5" y="5.5" width="3" height="6.5" rx="1"/><rect x="9" y="3" width="3" height="9" rx="1"/><rect x="13.5" y="0.5" width="3" height="11.5" rx="1"/><path d="M27 11.5l-2.4-2.6a3.4 3.4 0 0 1 4.8 0zM22.6 6.8a6.3 6.3 0 0 1 8.8 0l-1.3 1.4a4.4 4.4 0 0 0-6.2 0zM20.4 4.5a9.4 9.4 0 0 1 13.2 0l-1.3 1.4a7.5 7.5 0 0 0-10.6 0z"/><rect x="38" y="1" width="13" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="39.8" y="2.8" width="8.4" height="6.4" rx="1.2"/><rect x="51.8" y="4" width="1.6" height="4" rx=".8"/></g></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.6"/><path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M19.5 12H5M11 6l-6 6 6 6"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5.5l6.5 6.5L9 18.5"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.6l2.6 5.4 5.9.7-4.4 4 1.2 5.9L12 16.7l-5.3 2.9 1.2-5.9-4.4-4 5.9-.7z"/></symbol>
+<symbol id="i-starf" viewBox="0 0 24 24"><path d="M12 3.6l2.6 5.4 5.9.7-4.4 4 1.2 5.9L12 16.7l-5.3 2.9 1.2-5.9-4.4-4 5.9-.7z" fill="currentColor"/></symbol>
+<symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 9V6.5A2.5 2.5 0 0 1 6.5 4H9M15 4h2.5A2.5 2.5 0 0 1 20 6.5V9M20 15v2.5a2.5 2.5 0 0 1-2.5 2.5H15M9 20H6.5A2.5 2.5 0 0 1 4 17.5V15M7.5 12h9"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.4"/><path d="M15.5 8.5V6.4A2.4 2.4 0 0 0 13.1 4H6.4A2.4 2.4 0 0 0 4 6.4v6.7a2.4 2.4 0 0 0 2.4 2.4h2.1"/></symbol>
+<symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3.5v11M7.5 8L12 3.5 16.5 8M5 13v4.6A2.4 2.4 0 0 0 7.4 20h9.2a2.4 2.4 0 0 0 2.4-2.4V13"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M7 17L17 7M9 7h8v8"/></symbol>
+<symbol id="i-recv" viewBox="0 0 24 24"><path d="M17 7L7 17M15 17H7V9"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.8l8-6.3 8 6.3v8a1.7 1.7 0 0 1-1.7 1.7H5.7A1.7 1.7 0 0 1 4 18.8z"/><path d="M10 20.5v-5.2h4v5.2"/></symbol>
+<symbol id="i-acct" viewBox="0 0 24 24"><path d="M12 3.6l8.2 4.6-8.2 4.6-8.2-4.6z"/><path d="M3.8 12.4l8.2 4.6 8.2-4.6M3.8 16.4l8.2 4.6 8.2-4.6"/></symbol>
+<symbol id="i-port" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-8-8v8z"/><path d="M15 4.6A8 8 0 0 1 19.4 9H15z"/></symbol>
+<symbol id="i-expl" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M15.2 8.8l-1.8 4.6-4.6 1.8 1.8-4.6z"/></symbol>
+<symbol id="i-set" viewBox="0 0 24 24"><path d="M4 7.5h9M18 7.5h2M4 16.5h2M11 16.5h9"/><circle cx="15.5" cy="7.5" r="2.4"/><circle cx="8.5" cy="16.5" r="2.4"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.1"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l8.5 15H3.5z"/><path d="M12 10v4M12 16.8v.1"/></symbol>
+<symbol id="i-paste" viewBox="0 0 24 24"><rect x="5.5" y="5" width="13" height="15.5" rx="2.4"/><path d="M9 5V3.8h6V5M9 11h6M9 14.5h4"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></symbol>
+<symbol id="i-sort" viewBox="0 0 24 24"><path d="M12 5v14M7 14l5 5 5-5"/></symbol>
+<symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="3" width="11" height="18" rx="2.6"/><path d="M10.5 18h3"/></symbol>
+<symbol id="l-btc" viewBox="0 0 24 24"><path fill="#F7931A" d="M15.9 11.4c1.2-.5 1.8-1.4 1.6-2.8-.3-1.9-1.9-2.5-3.9-2.7V3.5H12v2.3h-1.3V3.5H9.2v2.4H6.5v1.7h1.2c.6 0 .8.3.8.7v7.4c0 .4-.2.7-.6.7H6.7l-.3 1.9h2.8v2.4h1.5v-2.4H12v2.4h1.6v-2.4c2.7-.2 4.5-.9 4.7-3.4.2-2-.8-2.9-2.4-3.2zm-5.2-3.7h2c1 0 2.3.3 2.3 1.6s-1.3 1.6-2.3 1.6h-2zm2.4 8.2h-2.4v-3.5h2.4c1.2 0 2.7.3 2.7 1.8s-1.5 1.7-2.7 1.7z"/></symbol>
+<symbol id="l-eth" viewBox="0 0 24 24"><g fill="currentColor"><path d="M12 2.5l5.9 9.7L12 15.7l-5.9-3.5z" opacity=".95"/><path d="M12 16.9l5.9-3.5L12 21.5l-5.9-8.1z" opacity=".7"/></g></symbol>
+<symbol id="l-sol" viewBox="0 0 24 24"><g fill="url(#solg)"><path d="M7 6h12.5l-2.5 2.6H4.5z"/><path d="M4.5 10.7H17l2.5 2.6H7z"/><path d="M7 15.4h12.5L17 18H4.5z"/></g></symbol>
+<symbol id="l-algo" viewBox="0 0 24 24"><path fill="currentColor" d="M5 20l5.6-10 1.1 3.9L9.3 20zm5-16h2.7l5.8 16h-2.8l-1.4-4.6-2.6 4.6H9.4l4.6-8.1z"/></symbol>
+<symbol id="l-mon" viewBox="0 0 24 24"><rect x="6.2" y="6.2" width="11.6" height="11.6" rx="3.6" transform="rotate(45 12 12)" fill="none" stroke="#836EF9" stroke-width="3.4"/></symbol>
+<symbol id="l-usdc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="#2775CA"/><path d="M14.4 9.6c-.3-1-1.2-1.5-2.4-1.5-1.4 0-2.3.7-2.3 1.7 0 2.4 4.8 1.3 4.8 4 0 1.1-1 1.9-2.5 1.9-1.3 0-2.3-.6-2.6-1.6M12 6.6v1.5M12 15.7v1.6" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></symbol>
+<symbol id="l-arb" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#213147"/><path d="M8 17l4.2-10 1.5 0L9.6 17zM11.6 17l2.4-5.6 2.9 5.6z" fill="#28A0F0"/></symbol>
+<symbol id="l-base" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#0052FF"/><path d="M12 18.4a6.4 6.4 0 1 0-6.4-7.2h8.6v1.6H5.6a6.4 6.4 0 0 0 6.4 5.6z" fill="#fff"/></symbol>
+<symbol id="l-op" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#FF0420"/><circle cx="9" cy="12" r="2.4" fill="none" stroke="#fff" stroke-width="1.7"/><path d="M13.4 15.2V8.8h2.1a1.9 1.9 0 0 1 0 3.8h-2.1" fill="none" stroke="#fff" stroke-width="1.7"/></symbol>
+<symbol id="l-avax" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#E84142"/><path d="M8 16.3l3.3-6.2 1.1 2-2 4.2zm5.3 0l1.6-2.9 1.6 2.9z" fill="#fff"/></symbol>
+<symbol id="emb-b" viewBox="0 0 36 36"><path d="M18 6.5l11.2 6.4L18 19.3 6.8 12.9z" fill="#8DBBFF"/><path d="M6.8 12.9L18 19.3v10.2L6.8 23.1z" fill="#3F7BE0"/><path d="M29.2 12.9L18 19.3v10.2l11.2-6.4z" fill="#2A56A8"/><path d="M18 16.3l1.7 2.6-1.7 2.6-1.7-2.6z" fill="#F2A14A"/></symbol>
+<symbol id="emb-s" viewBox="0 0 36 36"><path d="M18 6.5l11.2 6.4L18 19.3 6.8 12.9z" fill="#D8CDBB"/><path d="M6.8 12.9L18 19.3v10.2L6.8 23.1z" fill="#9C8F7E"/><path d="M29.2 12.9L18 19.3v10.2l11.2-6.4z" fill="#6E6357"/><path d="M18 16.3l1.7 2.6-1.7 2.6-1.7-2.6z" fill="#F2A14A"/></symbol>
+<symbol id="mark" viewBox="0 0 96 96"><path d="M48 25.6L82.64 45.6L48 65.6L13.36 45.6Z" fill="#8DBBFF"/><path d="M13.36 45.6L48 65.6L48 88L13.36 68Z" fill="#3F7BE0"/><path d="M82.64 45.6L48 65.6L48 88L82.64 68Z" fill="#2A56A8"/><path d="M20.29 55.2L27.91 59.6L27.91 68.4L20.29 64Z" fill="#8DBBFF"/><path d="M33.45 62.8L41.07 67.2L41.07 76L33.45 71.6Z" fill="#8DBBFF"/><path d="M20.29 66.4L27.91 70.8L27.91 73.2L20.29 68.8Z" fill="#8DBBFF"/><path d="M75.71 55.2L68.09 59.6L68.09 68.4L75.71 64Z" fill="#8DBBFF" opacity=".55"/><path d="M48 8L82.64 28L48 48L13.36 28Z" fill="#8DBBFF"/><path d="M13.36 28L48 48L48 56L13.36 36Z" fill="#3F7BE0"/><path d="M82.64 28L48 48L48 56L82.64 36Z" fill="#2A56A8"/><path d="M48 47L50.88 51.5L48 56L45.12 51.5Z" fill="#F2A14A"/></symbol>
+</svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-drag" viewBox="0 0 24 24"><path d="M5 9h14M5 15h14"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-off" viewBox="0 0 24 24"><path d="M4.5 9.6a11 11 0 0 1 4.2-2.5M14 6.6a11 11 0 0 1 5.5 3M7.6 12.9a6.5 6.5 0 0 1 2.7-1.7M16.4 12.9a6.5 6.5 0 0 0-1.4-1M10.4 16.2a2.4 2.4 0 0 1 3.2 0M4 4l16 16"/></symbol>
+<symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4.5h5.5V10M19.5 4.5L11 13M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></symbol>
+<symbol id="i-book" viewBox="0 0 24 24"><path d="M5 18.5V6a2 2 0 0 1 2-2h12v13H7a2 2 0 0 0-2 2 2 2 0 0 0 2 2h12"/></symbol>
+<symbol id="i-finger" viewBox="0 0 24 24"><path d="M7.4 18.6c-.8-1.9-1.2-3.9-1.2-6.1a5.8 5.8 0 0 1 9.7-4.3M17.6 10.3c.1.7.2 1.4.2 2.2 0 1.6-.2 3.2-.6 4.6M9.7 20.1c-.7-1.7-1-3.5-1-5.4v-2.2a3.3 3.3 0 0 1 6.6 0v1.9M12 12.5v2.2c0 2 .4 3.9 1.1 5.6"/></symbol>
+<symbol id="i-camoff" viewBox="0 0 24 24"><path d="M9.2 5h5.6l1.6 2.5h2.1a2 2 0 0 1 2 2v7.3M17.6 19.5H5.5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h1.3M10 10.3a3.4 3.4 0 0 0 4.7 4.7M4 4l16 16"/></symbol>
+<symbol id="i-call" viewBox="0 0 24 24"><path d="M9 7.5L4.5 12 9 16.5M15 7.5l4.5 4.5-4.5 4.5"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.3-5.4M19.5 4.5V9H15"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5l7.5 3v5.3c0 4.4-3.1 7.8-7.5 9.2-4.4-1.4-7.5-4.8-7.5-9.2V6.5z"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+<symbol id="i-hand" viewBox="0 0 24 24"><path d="M9 12V6.5a1.5 1.5 0 0 1 3 0V11M12 10.5V9a1.5 1.5 0 0 1 3 0v2M15 10.5a1.5 1.5 0 0 1 3 0V14c0 3.6-2.6 6.5-6.2 6.5-2.3 0-3.8-1-5-2.8l-2.2-3.3a1.5 1.5 0 0 1 2.5-1.6L9 15"/></symbol>
+<symbol id="i-doc" viewBox="0 0 24 24"><path d="M7 3.5h7l4.5 4.5v12.5H7zM14 3.5V8h4.5M9.5 12.5h6M9.5 16h6"/></symbol>
+<symbol id="i-node" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="6" rx="2"/><rect x="4" y="13" width="16" height="6" rx="2"/><path d="M7.5 8h.5M7.5 16h.5"/></symbol>
+<symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="3.5"/><path d="M10.5 13L19 4.5M16 7.5l2.5 2.5M13.5 10l1.8 1.8"/></symbol>
+<symbol id="tk-home" viewBox="0 0 320 92"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" d="M1.0 81.7V86.0M5.5 78.9V84.3M10.0 73.8V78.1M14.5 75.6V80.0M19.0 75.4V79.7M23.5 67.0V75.4M28.0 66.5V71.3M32.4 63.1V70.8M36.9 61.5V67.2M41.4 62.8V66.3M45.9 65.0V71.9M50.4 64.9V69.5M54.9 61.3V68.9M59.4 63.8V68.6M63.9 67.0V71.7M68.4 65.6V68.5M72.9 60.3V63.8M77.4 54.8V59.5M81.9 54.7V58.1M86.4 51.7V56.5M90.9 52.1V58.9M95.3 50.6V54.2M99.8 48.4V51.3M104.3 52.5V56.9M108.8 48.0V56.5M113.3 43.6V54.8M117.8 42.3V53.1M122.3 43.7V51.1M126.8 50.4V59.2M131.3 56.6V60.6M135.8 57.6V64.9M140.3 52.2V54.5M144.8 49.6V52.4M149.3 52.0V55.3M153.8 48.3V50.7M158.2 45.5V49.4M162.7 45.9V52.1M167.2 45.8V57.0M171.7 40.4V44.9M176.2 42.1V47.2M180.7 41.7V49.0M185.2 43.2V50.7M189.7 38.2V44.8M194.2 39.9V43.6M198.7 33.4V41.1M203.2 34.3V40.8M207.7 33.7V38.9M212.2 34.8V42.0M216.7 36.6V39.8M221.1 25.3V35.6M225.6 28.6V34.9M230.1 34.2V40.3M234.6 34.1V40.0M239.1 29.2V32.3M243.6 21.0V24.4M248.1 21.3V25.1M252.6 16.8V20.9M257.1 14.1V20.8M261.6 9.8V17.8M266.1 14.8V17.2M270.6 12.7V17.1M275.1 15.5V22.1M279.6 14.7V18.9M284.0 14.1V22.5M288.5 20.2V23.3M293.0 17.6V23.7M297.5 14.1V20.3M302.0 13.8V19.2M306.5 7.6V10.3M311.0 6.0V11.0"/></symbol>
+<symbol id="qr29" viewBox="0 0 29 29"><path d="M0 0h7v1h-7zM8 0h5v1h-5zM14 0h2v1h-2zM19 0h1v1h-1zM22 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h2v1h-2zM11 1h2v1h-2zM15 1h1v1h-1zM20 1h1v1h-1zM22 1h1v1h-1zM28 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM10 2h1v1h-1zM12 2h1v1h-1zM17 2h2v1h-2zM20 2h1v1h-1zM22 2h1v1h-1zM24 2h3v1h-3zM28 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM8 3h2v1h-2zM12 3h4v1h-4zM18 3h3v1h-3zM22 3h1v1h-1zM24 3h3v1h-3zM28 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM8 4h11v1h-11zM22 4h1v1h-1zM24 4h3v1h-3zM28 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM10 5h1v1h-1zM12 5h1v1h-1zM17 5h3v1h-3zM22 5h1v1h-1zM28 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h7v1h-7zM8 7h2v1h-2zM12 7h3v1h-3zM17 7h1v1h-1zM0 8h1v1h-1zM3 8h4v1h-4zM8 8h3v1h-3zM12 8h2v1h-2zM16 8h1v1h-1zM21 8h4v1h-4zM26 8h2v1h-2zM1 9h1v1h-1zM5 9h1v1h-1zM7 9h2v1h-2zM14 9h1v1h-1zM19 9h1v1h-1zM21 9h1v1h-1zM26 9h1v1h-1zM1 10h6v1h-6zM22 10h2v1h-2zM25 10h3v1h-3zM0 11h1v1h-1zM2 11h3v1h-3zM7 11h1v1h-1zM20 11h2v1h-2zM25 11h2v1h-2zM28 11h1v1h-1zM0 12h1v1h-1zM4 12h1v1h-1zM6 12h1v1h-1zM8 12h2v1h-2zM19 12h3v1h-3zM23 12h1v1h-1zM25 12h4v1h-4zM0 13h1v1h-1zM3 13h2v1h-2zM8 13h1v1h-1zM19 13h5v1h-5zM25 13h3v1h-3zM2 14h7v1h-7zM20 14h1v1h-1zM22 14h7v1h-7zM0 15h1v1h-1zM7 15h2v1h-2zM19 15h1v1h-1zM0 16h5v1h-5zM6 16h1v1h-1zM19 16h3v1h-3zM23 16h1v1h-1zM27 16h2v1h-2zM4 17h2v1h-2zM8 17h1v1h-1zM19 17h2v1h-2zM22 17h1v1h-1zM25 17h2v1h-2zM0 18h3v1h-3zM4 18h1v1h-1zM6 18h1v1h-1zM9 18h1v1h-1zM19 18h6v1h-6zM26 18h1v1h-1zM0 19h1v1h-1zM4 19h2v1h-2zM9 19h5v1h-5zM15 19h1v1h-1zM17 19h2v1h-2zM22 19h1v1h-1zM1 20h1v1h-1zM3 20h1v1h-1zM6 20h2v1h-2zM9 20h4v1h-4zM15 20h1v1h-1zM17 20h2v1h-2zM20 20h1v1h-1zM22 20h1v1h-1zM25 20h1v1h-1zM28 20h1v1h-1zM10 21h2v1h-2zM13 21h4v1h-4zM18 21h1v1h-1zM22 21h5v1h-5zM0 22h7v1h-7zM8 22h1v1h-1zM13 22h3v1h-3zM18 22h5v1h-5zM24 22h1v1h-1zM26 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM9 23h2v1h-2zM12 23h3v1h-3zM18 23h3v1h-3zM23 23h2v1h-2zM27 23h2v1h-2zM0 24h1v1h-1zM2 24h3v1h-3zM6 24h1v1h-1zM11 24h1v1h-1zM13 24h1v1h-1zM15 24h2v1h-2zM18 24h1v1h-1zM21 24h3v1h-3zM26 24h3v1h-3zM0 25h1v1h-1zM2 25h3v1h-3zM6 25h1v1h-1zM10 25h2v1h-2zM14 25h1v1h-1zM16 25h7v1h-7zM24 25h1v1h-1zM26 25h2v1h-2zM0 26h1v1h-1zM2 26h3v1h-3zM6 26h1v1h-1zM9 26h2v1h-2zM13 26h3v1h-3zM17 26h1v1h-1zM20 26h2v1h-2zM24 26h1v1h-1zM26 26h3v1h-3zM0 27h1v1h-1zM6 27h1v1h-1zM9 27h3v1h-3zM14 27h1v1h-1zM20 27h3v1h-3zM24 27h2v1h-2zM27 27h2v1h-2zM0 28h7v1h-7zM8 28h1v1h-1zM11 28h3v1h-3zM19 28h1v1h-1zM21 28h1v1h-1zM23 28h1v1h-1zM25 28h4v1h-4z" fill="#1A1620"/></symbol>
+</svg>
+
+<header class="wrap hero">
+<div class="status">Part 2 · Remaining Screens · No App Code Changed</div>
+<div class="k">AirVault · Lumio Redesign · Part 2</div>
+<h1>Clear Air</h1>
+<p class="lede" style="margin-top:26px">Part 1 set the direction and drew the key screens. Part 2 draws every remaining screen, sheet, dialog and state from the screen specs, using the same kit, palette and type. Screens are grouped by the work package that builds them, so each implementer finds all of theirs in one place.</p>
+<div class="meta"><span>Companion to <a href="./locked/2026-11-21-lumio-clear-air-part-1.html"><b>Part 1 (locked)</b></a></span><span>Specs: <a href="screens.html"><b>Lumio Screen Specs</b></a></span><span>Date <b>21 Nov 2026</b></span><span>Drawn <b>39 spec rows · 55 phones</b></span></div>
+</header>
+
+<section id="rules"><div class="wrap">
+<div class="k">00 · Before You Build</div>
+<h2>Same Kit, Same Rules</h2>
+<p class="dim">Data matches Part 1: the wallet <b>Air 1</b>, the accounts <b>PulsarNova</b>, <b>FelixStone</b> and <b>NothingLess</b>, and <b>MON on Monad Testnet (10143)</b> for every test-side send. Phones without a fixed theme follow the switch at the top right. Where a row has art, a QR code or a dense layout, light and dark are both shown.</p>
+<div class="grid2" style="margin-top:18px">
+<div class="card"><h4>Rules Every Screen Here Passes</h4><ul class="dash dim" style="font-size:14.5px">
+<li><b>One layer at most.</b> One sheet or one dialog over a page. Anything deeper is a full-screen push (address-book info → Add on Lensly).</li>
+<li><b>Totals at 28 sp, left-aligned</b> on wallet and account pages. The 50 sp hero stays on Home and Portfolio only.</li>
+<li><b>Choices are radio rows, numbers are sliders or number fields.</b> No pill walls, no keypads, no Save buttons.</li>
+<li><b>Frame 1 is populated.</b> Skeleton bars appear only where a value has never loaded. No overlay spinners.</li>
+<li><b>Addresses are 0x plus groups of four.</b> Full where you verify, short (<span class="mono">0x1020…122b</span>) in lists.</li>
+<li><b>Every address in Activity Detail is tappable.</b> It shows its address-book info and leads to adding or editing the entry on Lensly.</li>
+<li><b>Nothing clips.</b> Text wraps and rows grow. One font-scale 2.0 sample is drawn on Activity Detail, the densest screen.</li>
+</ul></div>
+<div class="card"><h4>Copy Changed for CMOS Title Case</h4><p class="dim" style="font-size:14.5px">Five spec strings break the owner's heading rule. The mockups use the fixed form, and the spec rows should follow.</p><div class="tblw"><table>
+<tr><th>Row</th><th>Spec</th><th>Drawn</th></tr>
+<tr><td class="mono">F10</td><td>Lensly Didn't Sign. That's Fine.</td><td>Lensly Didn't Sign, and That's Fine</td></tr>
+<tr><td class="mono">B5</td><td>Works Without API Key</td><td>Works without an API Key</td></tr>
+<tr><td class="mono">J3</td><td>Last Chance Before Sending</td><td>Last Chance before Sending</td></tr>
+<tr><td class="mono">I14</td><td>Looking for more accounts…</td><td>Looking for More Accounts (a timeline title, like I12)</td></tr>
+<tr><td class="mono">C1 · B3</td><td><span class="mono">titleXL</span> title in the body</td><td>Title in the root top bar, as on Part 1's Portfolio and Settings</td></tr>
+</table></div></div>
+</div>
+</div></section>
+
+<section id="toc"><div class="wrap">
+<div class="k">Contents</div>
+<h2>Find Your Screens by Work Package</h2>
+<div class="tblw"><table class="toc">
+<tr><th>Work Package</th><th>Screens (spec row)</th><th>Phones</th></tr>
+<tr><td>WP1 · Foundation</td><td class="dim">No screens. It builds the parts used below: Skeleton, StatusBand, Slider, Dialog, field error and status words.</td><td>—</td></tr>
+<tr><td><a href="#wp2">WP2 · Shell</a></td><td><a href="#a8">Offline Band</a> <span class="mono">A8</span> · <a href="#k2">Offline</a> <span class="mono">K2</span></td><td>2</td></tr>
+<tr><td><a href="#wp3">WP3 · Accounts Path</a></td><td><a href="#c1">Accounts</a> <span class="mono">C1</span> · <a href="#c6">Wallet Loading</a> <span class="mono">C6</span> · <a href="#k1">Loading</a> <span class="mono">K1</span></td><td>3</td></tr>
+<tr><td><a href="#wp4">WP4 · Consolidated Views</a></td><td><a href="#d2">Filter Pickers</a> <span class="mono">D2</span> · <a href="#e1">Activity List</a> <span class="mono">E1</span> · <a href="#e2">Activity Detail</a> <span class="mono">E2</span> · <a href="#e3">Address-Book Info</a> <span class="mono">E3</span> · <a href="#k3">Provider Error</a> <span class="mono">K3</span></td><td>11</td></tr>
+<tr><td><a href="#wp5">WP5 · Asset</a></td><td class="dim">No new screens. Asset and Holdings are in Part 1.</td><td>—</td></tr>
+<tr><td><a href="#wp6">WP6 · Send</a></td><td><a href="#f3">Fee</a> <span class="mono">F3</span> · <a href="#f10">Lensly Didn't Sign</a> <span class="mono">F10</span> · <a href="#f11">Signature Mismatch</a> <span class="mono">F11</span> · <a href="#f12">Change Recipient</a> <span class="mono">F12</span> · <a href="#k5">Field Errors</a> <span class="mono">K5</span></td><td>7</td></tr>
+<tr><td><a href="#wp7">WP7 · Receive</a></td><td><a href="#h1">Choose Asset</a> <span class="mono">H1</span> · <a href="#h2">Choose Network and Account</a> <span class="mono">H2</span></td><td>3</td></tr>
+<tr><td><a href="#wp8">WP8 · First Run</a></td><td><a href="#i6">Prepare Lensly</a> <span class="mono">I6</span> · <a href="#i7">Create Password</a> <span class="mono">I7</span> · <a href="#i9">Device Protection</a> <span class="mono">I9</span> · <a href="#i11">Pair Review</a> <span class="mono">I11</span> · <a href="#i14">Find More Accounts</a> <span class="mono">I14</span> · <a href="#i15">Re-Pair</a> <span class="mono">I15</span> · <a href="#k6">Camera Denied</a> <span class="mono">K6</span></td><td>10</td></tr>
+<tr><td><a href="#wp9">WP9 · Home and Search</a></td><td><a href="#b2">Watchlist Sort</a> <span class="mono">B2</span></td><td>1</td></tr>
+<tr><td><a href="#wp10">WP10 · Finish</a></td><td><a href="#b3">Explore</a> <span class="mono">B3</span> · <a href="#b4">Network</a> <span class="mono">B4</span> · <a href="#b5">Provider</a> <span class="mono">B5</span> · <a href="#j2">Display</a> <span class="mono">J2</span> · <a href="#j3">Transactions</a> <span class="mono">J3</span> · <a href="#j4">Networks</a> <span class="mono">J4</span> · <a href="#j5">Data Providers</a> <span class="mono">J5</span> · <a href="#j6">Wallets</a> <span class="mono">J6</span> · <a href="#j7">Address Book</a> <span class="mono">J7</span> · <a href="#j8">Security</a> <span class="mono">J8</span> · <a href="#j9">Change Password</a> <span class="mono">J9</span> · <a href="#j10">Add Token</a> <span class="mono">J10</span> · <a href="#j11">About and Licences</a> <span class="mono">J11</span> · <a href="#j12">Reset Lumio</a> <span class="mono">J12</span></td><td>18</td></tr>
+</table></div>
+</div></section>
+<section id="wp2"><div class="wrap">
+<div class="k">WP2 · Shell</div>
+<h2>Offline, Without Alarm</h2>
+<p class="dim">The status band is the shell's only status chrome. It sits under the top bar, never animates, and leaves the page usable. Only actions that need the network are disabled, and each one says why.</p>
+<div class="shots">
+<figure class="shot" id="a8"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><div class="av"><svg><use href="#emb-b"/></svg></div></div><div class="t">Portfolio</div><div class="ib"><svg class="i"><use href="#i-search"/></svg></div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="band"><svg class="i"><use href="#i-off"/></svg>Offline · showing balances from 14:02</div>
+<div class="ctr" style="padding-top:12px"><div class="e">Air 1 · Total Balance</div><div class="nx" style="margin-top:6px"><span class="c">$</span>149,769<span class="f">.10</span></div><div class="dlt dn">▼ 1.15% · −$1,728.13 Today</div><div class="fresh">Last updated 14:02</div></div>
+<div class="alloc"><i style="flex:66"></i><i style="flex:15.2;opacity:.6"></i><i style="flex:14.6;opacity:.38"></i><i style="flex:4.2;opacity:.2"></i></div>
+<div class="alegend"><span>ETH 66%</span><span>BTC 15%</span><span>USDC 15%</span><span>Other 4%</span></div>
+<p class="fs">Showing <u>all chains</u>, <u>grouped by asset</u>, largest <u>balance</u> first.</p>
+<div class="row"><div class="lg"><svg><use href="#l-eth"/></svg></div><div class="m"><b>Ethereum</b><span>22.23 ETH · 3 chains</span></div><div class="v"><b>$95,271.11</b><span class="dn">▼ 2.41%</span></div></div>
+<div class="row"><div class="lg"><svg><use href="#l-btc"/></svg></div><div class="m"><b>Bitcoin</b><span>0.2104 BTC · 2 accounts</span></div><div class="v"><b>$22,811.64</b><span class="up">▲ 1.82%</span></div></div>
+<div class="row"><div class="lg"><svg><use href="#l-usdc"/></svg></div><div class="m"><b>USD Coin</b><span>20,100 USDC · 2 chains</span></div><div class="v"><b>$20,100.00</b><span>0.00%</span></div></div>
+<nav class="nav"><a><svg class="i"><use href="#i-home"/></svg>Home</a><a><svg class="i"><use href="#i-acct"/></svg>Accounts</a><a class="on"><svg class="i"><use href="#i-port"/></svg>Portfolio</a><a><svg class="i"><use href="#i-expl"/></svg>Explore</a><a><svg class="i"><use href="#i-set"/></svg>Settings</a></nav><div class="hi"></div>
+</div></div>
+<figcaption><h4>Offline Band <small>A8 · band</small></h4><ul>
+<li><b>Copy:</b> “Offline · showing balances from 14:02”.</li>
+<li><b>One quiet line under the top bar</b>, 28 dp, sunk fill, secondary text. The icon is static and nothing pulses. The band leaves on its own when the connection returns. <span class="pt">P6</span></li>
+<li><b>The page stays whole.</b> Every value is the last one Lumio fetched, and the freshness line gives its age ("Last updated 14:02") instead of "Live".</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="k2"><div class="dev"><div class="ph dk">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">PulsarNova<span class="idx">#5</span></div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="band"><svg class="i"><use href="#i-off"/></svg>Offline · showing balances from 14:02</div>
+<div class="px" style="margin-top:10px"><div class="s">Trading · Group DeFi · Air 1</div><div style="display:flex;align-items:center;gap:8px;margin-top:6px"><span class="ad">0x1020 <i>3040</i> … <i>8191</i> 122b</span><svg class="i" style="width:16px;height:16px;color:var(--ink2)"><use href="#i-copy"/></svg></div></div>
+<div class="px" style="margin-top:16px"><div class="e">Total</div><div class="nt" style="margin-top:2px"><span class="c">$</span>70,885<span class="f">.55</span></div><div class="fresh">Last updated 14:02</div></div>
+<div class="act" style="justify-content:flex-start;padding:14px 20px 0"><div class="cap sm off"><svg class="i"><use href="#i-send"/></svg>Send</div><div class="ta"><svg class="i"><use href="#i-recv"/></svg>Receive</div></div>
+<div class="s px" style="margin-top:2px">Sending needs a connection</div>
+<div class="tt" style="margin-top:12px"><a>Assets</a><a class="on">Activity</a></div>
+<div class="row"><div class="lg"><svg class="i" style="width:18px;height:18px"><use href="#i-recv"/></svg></div><div class="m"><b>Received</b><span>From Exchange Deposit · Base · 2 h</span></div><div class="v"><b class="up">+1.00 ETH</b><span>$4,285.70</span></div></div>
+<div class="row"><div class="lg"><svg class="i" style="width:18px;height:18px"><use href="#i-send"/></svg></div><div class="m"><b>Sent</b><span>To FelixStone · Arbitrum · yesterday</span></div><div class="v"><b>−0.50 ETH</b><span>$2,142.85</span></div></div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Offline <small>K2 · state · dark</small></h4><ul>
+<li><b>Copy:</b> “Offline · showing balances from 14:02” · “Sending needs a connection”.</li>
+<li><b>Send is disabled, and the reason sits right under it.</b> Receive stays live, because the address and its QR code are already on the phone. <span class="pt">P4</span></li>
+<li><b>History, the address book and every page stay readable</b> from cache. The 28 sp total keeps its age line.</li>
+</ul></figcaption></figure>
+</div>
+</div></section>
+
+<section id="wp3"><div class="wrap">
+<div class="k">WP3 · Accounts Path</div>
+<h2>Every Page Has Numbers on Frame 1</h2>
+<p class="dim">Wallet and account data is hoisted above the navigation host, so a push never waits. Refreshing changes a word, not the page. Skeleton bars appear only where Lumio has never had a value.</p>
+<div class="shots">
+<figure class="shot" id="c1"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><div class="av"><svg><use href="#emb-b"/></svg></div></div><div class="t">Accounts</div><div class="ib"><svg class="i"><use href="#i-search"/></svg></div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="sec" style="padding-top:10px"><span class="e">Lensly Wallets · 2</span><span class="n s">$151,909.65</span></div>
+<div class="row"><div class="av"><svg><use href="#emb-b"/></svg></div><div class="m"><b>Air 1<span class="dim-badge">ACTIVE</span></b><span>30 accounts · 4 apps</span></div><div class="v"><b>$149,769.10</b><span class="dn">▼ 1.15%</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="av"><svg><use href="#emb-s"/></svg></div><div class="m"><b>Air 2</b><span>3 accounts · 2 apps</span></div><div class="v"><b>$2,140.55</b><span class="up">▲ 0.62%</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="px" style="margin-top:4px"><span class="ta"><svg class="i"><use href="#i-plus"/></svg>Pair Another Wallet</span></div>
+<p class="s px" style="margin-top:12px">Each wallet is one Lensly vault. Open it to see its accounts, grouped by the Lensly app that owns them.</p>
+<nav class="nav"><a><svg class="i"><use href="#i-home"/></svg>Home</a><a class="on"><svg class="i"><use href="#i-acct"/></svg>Accounts</a><a><svg class="i"><use href="#i-port"/></svg>Portfolio</a><a><svg class="i"><use href="#i-expl"/></svg>Explore</a><a><svg class="i"><use href="#i-set"/></svg>Settings</a></nav><div class="hi"></div>
+</div></div>
+<figcaption><h4>Accounts <small>C1 · tab root</small></h4><ul>
+<li><b>Copy:</b> “Accounts” · “30 accounts · 4 apps” · “Pair Another Wallet”.</li>
+<li><b>The uniform root top bar carries the title</b>, as on Portfolio and Settings in Part 1, instead of a second in-body title.</li>
+<li><b>The active wallet comes first</b> and is tagged ACTIVE. Each row shows its total and today's change. Tapping a row pushes Wallet (C2, Part 1). <span class="pt">P2</span></li>
+<li><b>"Pair Another Wallet" is a text action</b>, so the tab root has no competing filled button.</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="c6"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Air 1</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="pull"><i></i></div>
+<div class="px" style="display:flex;align-items:center;gap:10px"><svg width="24" height="24" style="flex:none"><use href="#emb-b"/></svg><span class="s">32 accounts in 4 Lensly apps · re-paired 21 Nov</span></div>
+<div class="px" style="margin-top:14px"><div class="e">Total</div><div class="nt" style="margin-top:2px"><span class="c">$</span>149,769<span class="f">.10</span></div><div class="fresh">Updating…</div></div>
+<div class="sec" style="padding-top:18px"><span class="e">Ethereum App · 11</span><span class="n s">$120,728.66</span></div>
+<div class="row"><div class="mono-d">PN</div><div class="m"><b>PulsarNova<span class="idx">#5</span></b><span>0x1020…122b · 3 assets</span></div><div class="v"><b>$70,885.55</b><span>11 ETH · 20.1K USDC</span></div></div>
+<div class="row"><div class="mono-d">NL</div><div class="m"><b>NothingLess<span class="idx">#1</span></b><span>0x1020…127a · Ethereum</span></div><div class="v"><b>$17,142.80</b><span>4 ETH</span></div></div>
+<div class="row"><div class="mono-d">CS</div><div class="m"><b>Cold Storage<span class="idx">#11</span></b><span>0x5a2c…e81f · added just now</span></div><div class="v"><span class="sk" style="width:76px"></span><span class="sk" style="width:44px;height:9px"></span></div></div>
+<div class="sec"><span class="e">Bitcoin App · 3</span><span class="n s">$22,811.64</span></div>
+<div class="row"><div class="mono-d">SV</div><div class="m"><b>Savings<span class="idx">#0</span></b><span>bc1q…7k2m · Native SegWit</span></div><div class="v"><b>$21,684.07</b><span>0.2000 BTC</span></div></div>
+<div class="row"><div class="mono-d">TR</div><div class="m"><b>Travel<span class="idx">#2</span></b><span>bc1q…a3d9 · added just now</span></div><div class="v"><span class="sk" style="width:70px"></span><span class="sk" style="width:48px;height:9px"></span></div></div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Wallet Loading <small>C6 · state · after a re-pair</small></h4><ul>
+<li><b>Copy:</b> “Updated 3 min ago” → “Updating…” → “Updated just now”. The status is text only.</li>
+<li><b>Cached values on frame 1.</b> The only bars are the two accounts the re-pair just added (I15), because Lumio has never read their balances. Each bar is the size of the value that will replace it. <span class="pt">P6</span></li>
+<li><b>Pull to refresh draws the spark</b> under the top bar. Nothing spins over the content and rows don't shift when values arrive.</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="k1"><div class="dev"><div class="ph dk">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Cold Storage<span class="idx">#11</span></div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="px"><div class="s">Ethereum App · Air 1</div><div style="display:flex;align-items:center;gap:8px;margin-top:6px"><span class="ad">0x5a2c <i>71d0</i> … <i>b4c6</i> e81f</span><svg class="i" style="width:16px;height:16px;color:var(--ink2)"><use href="#i-copy"/></svg></div></div>
+<div class="px" style="margin-top:16px"><div class="e">Total</div><span class="sk" style="width:150px;height:26px;border-radius:8px;margin:5px 0 6px"></span><div class="fresh">Updating…</div></div>
+<div class="act" style="justify-content:flex-start;padding:14px 20px 6px"><div class="cap sm"><svg class="i"><use href="#i-send"/></svg>Send</div><div class="ta"><svg class="i"><use href="#i-recv"/></svg>Receive</div></div>
+<div class="tt" style="margin-top:4px"><a class="on">Assets</a><a>Activity</a></div>
+<div class="row"><div class="lg"></div><div class="m"><span class="sk" style="width:104px;height:12px"></span><span class="sk" style="width:66px;height:9px;margin-top:8px"></span></div><div class="v"><span class="sk" style="width:74px"></span><span class="sk" style="width:42px;height:9px"></span></div></div>
+<div class="row"><div class="lg"></div><div class="m"><span class="sk" style="width:84px;height:12px"></span><span class="sk" style="width:58px;height:9px;margin-top:8px"></span></div><div class="v"><span class="sk" style="width:64px"></span><span class="sk" style="width:40px;height:9px"></span></div></div>
+<div class="row"><div class="lg"></div><div class="m"><span class="sk" style="width:96px;height:12px"></span><span class="sk" style="width:50px;height:9px;margin-top:8px"></span></div><div class="v"><span class="sk" style="width:58px"></span><span class="sk" style="width:36px;height:9px"></span></div></div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Loading <small>K1 · state · never loaded · dark</small></h4><ul>
+<li><b>Copy:</b> “Updating…” → “Updated just now”.</li>
+<li><b>What Lumio knows is real on frame 1:</b> name, app, wallet and address come from pairing. Only the balances, which have never loaded, are bars.</li>
+<li><b>Bars use the sunk fill.</b> A slow sheen crosses them every 1.6 s, and under reduced motion they stay static. Pushes never show an overlay spinner or a blank page. <span class="pt">P6</span></li>
+</ul></figcaption></figure>
+</div>
+</div></section>
+<section id="wp4"><div class="wrap">
+<div class="k">WP4 · Consolidated Views</div>
+<h2>Balances and Activity, Filtered in Words</h2>
+<p class="dim">Each underlined phrase in a filter sentence opens one short radio sheet over the page. A choice applies and closes the sheet, and the sentence rewrites itself to match. Activity Detail is a full page, and its address-book sheet is the only layer above it.</p>
+<div class="shots">
+<figure class="shot" id="d2"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><div class="av"><svg><use href="#emb-b"/></svg></div></div><div class="t">Portfolio</div><div class="ib"><svg class="i"><use href="#i-search"/></svg></div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="ctr" style="padding-top:8px"><div class="e">Air 1 · Total Balance</div><div class="nx" style="margin-top:6px"><span class="c">$</span>149,769<span class="f">.10</span></div><div class="dlt dn">▼ 1.15% · −$1,728.13 Today</div></div>
+<div class="alloc"><i style="flex:66"></i><i style="flex:15.2;opacity:.6"></i><i style="flex:14.6;opacity:.38"></i><i style="flex:4.2;opacity:.2"></i></div>
+<p class="fs">Showing <u>all chains</u>, <u>grouped by asset</u>, largest <u>balance</u> first.</p>
+<div class="scr"></div>
+<div class="sh" style="top:352px">
+<div class="gr"></div>
+<div class="h2 px" style="margin:12px 0 4px">Chains</div>
+<div class="row"><div class="lg"><svg class="i" style="width:19px;height:19px"><use href="#i-expl"/></svg></div><div class="m"><b>All Chains</b><span>Grouped by asset</span></div><div class="v"><b>$149,769.10</b></div><div class="rd on"></div></div>
+<div class="row"><div class="lg"><svg><use href="#l-eth"/></svg></div><div class="m"><b>Ethereum</b><span>Ethereum and its L2s</span></div><div class="v"><b>$120,728.66</b></div><div class="rd"></div></div>
+<div class="row"><div class="lg"><svg><use href="#l-btc"/></svg></div><div class="m"><b>Bitcoin</b><span>2 accounts</span></div><div class="v"><b>$22,811.64</b></div><div class="rd"></div></div>
+<div class="row"><div class="lg"><svg><use href="#l-sol"/></svg></div><div class="m"><b>Solana</b><span>1 account</span></div><div class="v"><b>$5,802.30</b></div><div class="rd"></div></div>
+<div class="row"><div class="lg"><svg><use href="#l-algo"/></svg></div><div class="m"><b>Algorand</b><span>17 accounts</span></div><div class="v"><b>$426.50</b></div><div class="rd"></div></div>
+</div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Filter Picker · Chain <small>D2 · sheet 1 of 3</small></h4><ul>
+<li><b>Copy:</b> “Chains” · “All Chains” · “Ethereum” · “Bitcoin” · “Solana” · “Algorand” and more below.</li>
+<li><b>Radio rows with each chain's balance</b>, largest first, so the choice also answers "where is my money?". <span class="pt">P3</span></li>
+<li><b>Picking one chain applies, closes the sheet and turns grouping off.</b> The sentence then reads "Showing <u>Solana</u> only (grouping is off for a single chain)."</li>
+</ul></figcaption></figure>
+
+<figure class="shot"><div class="dev"><div class="ph dk">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><div class="av"><svg><use href="#emb-b"/></svg></div></div><div class="t">Portfolio</div><div class="ib"><svg class="i"><use href="#i-search"/></svg></div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="ctr" style="padding-top:8px"><div class="e">Air 1 · Total Balance</div><div class="nx" style="margin-top:6px"><span class="c">$</span>149,769<span class="f">.10</span></div><div class="dlt dn">▼ 1.15% · −$1,728.13 Today</div></div>
+<div class="alloc"><i style="flex:66"></i><i style="flex:15.2;opacity:.6"></i><i style="flex:14.6;opacity:.38"></i><i style="flex:4.2;opacity:.2"></i></div>
+<p class="fs">Showing <u>Solana</u> only (grouping is off for a single chain).</p>
+<div class="row"><div class="lg"><svg><use href="#l-sol"/></svg></div><div class="m"><b>Solana</b><span>31.5 SOL</span></div><div class="v"><b>$5,802.30</b><span class="up">▲ 4.10%</span></div></div>
+<div class="scr"></div>
+<div class="sh" style="top:536px">
+<div class="gr"></div>
+<div class="h2 px" style="margin:12px 0 4px">Grouping</div>
+<div class="row nl0 dis"><div class="m"><b>Grouped by Asset</b><span>Grouping needs all chains</span></div><div class="rd"></div></div>
+<div class="row"><div class="m"><b>Not Grouped</b><span>Each chain's balance on its own row</span></div><div class="rd on"></div></div>
+</div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Filter Picker · Grouping <small>D2 · sheet 2 of 3 · dark</small></h4><ul>
+<li><b>Copy:</b> “Grouping” · “Grouped by Asset” · “Not Grouped” · reason “Grouping needs all chains”.</li>
+<li><b>A disabled choice keeps its reason in full-contrast secondary text.</b> Only the title dims and the radio turns dashed, so the reason stays readable. <span class="pt">P4</span></li>
+<li><b>WETH, USDC.e, bridged and unofficial assets never merge</b>, even with grouping on. The rule lives in the component, not the sheet.</li>
+</ul></figcaption></figure>
+
+<figure class="shot"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><div class="av"><svg><use href="#emb-b"/></svg></div></div><div class="t">Portfolio</div><div class="ib"><svg class="i"><use href="#i-search"/></svg></div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="ctr" style="padding-top:8px"><div class="e">Air 1 · Total Balance</div><div class="nx" style="margin-top:6px"><span class="c">$</span>149,769<span class="f">.10</span></div><div class="dlt dn">▼ 1.15% · −$1,728.13 Today</div></div>
+<div class="alloc"><i style="flex:66"></i><i style="flex:15.2;opacity:.6"></i><i style="flex:14.6;opacity:.38"></i><i style="flex:4.2;opacity:.2"></i></div>
+<p class="fs">Showing <u>all chains</u>, <u>grouped by asset</u>, largest <u>balance</u> first.</p>
+<div class="scr"></div>
+<div class="sh" style="top:356px">
+<div class="gr"></div>
+<div class="h2 px" style="margin:12px 0 0">Sort Balances</div>
+<div class="sec" style="padding-top:10px"><span class="e">Sort By</span></div>
+<div class="row nl0"><div class="m"><b>Balance</b><span>Value in USD</span></div><div class="rd on"></div></div>
+<div class="row"><div class="m"><b>Name</b><span>Alphabetical</span></div><div class="rd"></div></div>
+<div class="sec"><span class="e">Order</span></div>
+<div class="row nl0"><div class="m"><b>Largest First</b></div><div class="rd on"></div></div>
+<div class="row"><div class="m"><b>Smallest First</b></div><div class="rd"></div></div>
+</div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Filter Picker · Sort <small>D2 · sheet 3 of 3</small></h4><ul>
+<li><b>Copy:</b> “Sort Balances” · “Balance” · “Name” · “Largest First” · “Smallest First”.</li>
+<li><b>Two short radio groups in one sheet</b>, not a toggle row. Any choice applies and closes the sheet. Largest First is the default. <span class="pt">P3</span></li>
+<li><b>With Name chosen, the order rows read "A to Z" and "Z to A"</b>, and the sentence ends "…sorted by <u>name</u>, A to Z."</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="e1"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Activity</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<p class="fs" style="padding-top:2px">Showing <u>all chains</u>, <u>all accounts</u>, <u>newest</u> first.</p>
+<div class="px" style="display:flex;justify-content:space-between;align-items:center"><span class="s">3 spam transactions hidden</span><span class="ta" style="padding:6px 0;font-size:13.5px">Show</span></div>
+<div class="sec" style="padding-top:8px"><span class="e">Today</span></div>
+<div class="row"><div class="lg"><svg class="i" style="width:18px;height:18px"><use href="#i-send"/></svg></div><div class="m"><b>Sent</b><span><i class="sd"></i>Confirming · To FelixStone · Arbitrum</span></div><div class="v"><b>−0.50 ETH</b><span>$2,142.85</span></div></div>
+<div class="row"><div class="lg"><svg class="i" style="width:18px;height:18px"><use href="#i-recv"/></svg></div><div class="m"><b>Received</b><span>From Exchange Deposit · Base · 2 h</span></div><div class="v"><b class="up">+1.00 ETH</b><span>$4,285.70</span></div></div>
+<div class="row"><div class="lg"><svg class="i" style="width:18px;height:18px"><use href="#i-call"/></svg></div><div class="m"><b>Contract Call</b><span>Approve USDC · Ethereum · 6 h</span></div><div class="v"><b>0.0012 ETH</b><span>Fee only</span></div></div>
+<div class="sec"><span class="e">Yesterday</span></div>
+<div class="row"><div class="lg"><svg class="i" style="width:18px;height:18px"><use href="#i-plus"/></svg></div><div class="m"><b>Opt-In</b><span>USDC · Algorand · 18:20</span></div><div class="v"><b>0.001 ALGO</b><span>Fee only</span></div></div>
+<div class="row"><div class="lg"><svg class="i" style="width:18px;height:18px"><use href="#i-recv"/></svg></div><div class="m"><b>Received</b><span>From Lena Park · Solana · 09:12</span></div><div class="v"><b class="up">+12.5 SOL</b><span>$2,302.50</span></div></div>
+<div class="sec"><span class="e">18 Nov</span></div>
+<div class="row"><div class="lg"><svg class="i" style="width:18px;height:18px"><use href="#i-send"/></svg></div><div class="m"><b>Sent</b><span>To Exchange Deposit · Ethereum · 16:45</span></div><div class="v"><b>−5,000 USDC</b><span>$5,000.00</span></div></div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Activity List <small>E1 · page</small></h4><ul>
+<li><b>Copy:</b> “Showing all chains, all accounts, newest first.” · “Received” “Sent” “Contract Call” “Opt-In” · “Confirming” · “3 spam transactions hidden” + “Show”.</li>
+<li><b>One component everywhere.</b> This full page opens from Portfolio and from Asset's "All". On an Account or Asset it drops the fixed phrase ("Showing all chains, newest first."). Sort is <u>newest</u> or <u>largest</u>.</li>
+<li><b>Direction icons in sunk discs; received in vault blue, sent in ink, never red.</b> A pending row carries the spark and "Confirming" and settles in place. <span class="pt">P4</span></li>
+<li><b>Spam is hidden by default</b> and counted, with "Show" as a text action. Tapping a row pushes Activity Detail.</li>
+</ul></figcaption></figure>
+<figure class="shot" id="e2"><div class="dev"><div class="ph lt">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tn">TESTNET · TEST FUNDS HAVE NO VALUE</div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Transaction</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="px" style="display:flex;gap:14px;align-items:center;margin-top:4px"><div class="okic" style="width:56px;height:56px;margin:0;flex:none"><svg class="i" style="width:24px;height:24px;color:var(--up);stroke-width:2"><use href="#i-check"/></svg></div><div style="min-width:0"><div class="h2">Sent 0.25 MON</div><div class="s" style="margin-top:2px">21 Nov · 14:02 · Confirmed</div></div></div>
+<div class="vcard"><div class="e">To</div>
+<div class="idhead"><div class="mono-d">LP</div><div class="nm"><b>Lena Park</b><span class="s">Address book · Group Friends</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="agrid"><span class="px0">0x</span><span class="ka">4b1e</span><span>2c90</span><span>f7a3</span><span>66d1</span><span>08be</span><span></span><span>9a4c</span><span>13f5</span><span>e2d8</span><span>7b6a</span><span class="ka">a07c</span></div></div>
+<div class="sec" style="padding-top:14px"><span class="e">From</span></div>
+<div class="row" style="min-height:54px"><div class="mono-d">PN</div><div class="m"><b>PulsarNova<span class="idx">#5</span></b><span>Your account · 0x1020…122b</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="kv" style="margin-top:6px"><div><span>Network</span><b class="t">Monad Testnet · ID 10143</b></div><div><span>Fee</span><b>0.0021 MON</b></div><div><span>Block</span><b>41,208,337</b></div><div><span>Hash</span><b>0x8c1f…9e02 <svg class="i" style="width:14px;height:14px;vertical-align:-2px;color:var(--ink2)"><use href="#i-copy"/></svg></b></div></div>
+<div class="px" style="margin-top:2px"><span class="ta"><svg class="i"><use href="#i-ext"/></svg>View on Monad Explorer</span></div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Activity Detail · Sent <small>E2 · page · light</small></h4><ul>
+<li><b>Copy:</b> “Sent 0.25 MON” · “21 Nov · 14:02” · “To” “From” · “Network” “Fee” “Block” “Hash” · “View on Monad Explorer”.</li>
+<li><b>The other side gets the card; your side is a row.</b> The card shows the name above the full address (0x plus two rows of five groups), as on Review. <span class="pt">P4</span></li>
+<li><b>Every address is tappable</b>, and the chevron says so. Each one states how Lumio knows it: "Address book · Group Friends", "Your account" or "Not in address book". Tapping opens Address-Book Info (E3).</li>
+<li><b>The hash copies on tap</b> ("Hash copied", 1.5 s, with a haptic). Explorer links ask first: "Open testnet.monadexplorer.com in Your Browser?"</li>
+</ul></figcaption></figure>
+
+<figure class="shot"><div class="dev"><div class="ph dk">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Transaction</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="px" style="display:flex;gap:14px;align-items:center;margin-top:4px"><div class="okic" style="width:56px;height:56px;margin:0;flex:none"><svg class="i" style="width:24px;height:24px;color:var(--up)"><use href="#i-recv"/></svg></div><div style="min-width:0"><div class="h2">Received 5,000 USDC</div><div class="s" style="margin-top:2px">20 Nov · 09:41 · Confirmed · $5,000.00</div></div></div>
+<div class="vcard"><div class="e">From</div>
+<div class="idhead"><div class="mono-d">ED</div><div class="nm"><b>Exchange Deposit</b><span class="s">Address book · Group Exchanges</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="agrid"><span class="px0">0x</span><span class="ka">9f3c</span><span>81a2</span><span>7d04</span><span>e5b9</span><span>0c6f</span><span></span><span>3a18</span><span>d2e7</span><span>5b40</span><span>c9a1</span><span class="ka">41d0</span></div></div>
+<div class="sec" style="padding-top:14px"><span class="e">To</span></div>
+<div class="row" style="min-height:54px"><div class="mono-d">PN</div><div class="m"><b>PulsarNova<span class="idx">#5</span></b><span>Your account · 0x1020…122b</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="sec" style="padding-top:6px"><span class="e">Token Contract</span></div>
+<div class="row" style="min-height:54px"><div class="lg"><svg><use href="#l-usdc"/></svg><span class="cb"><svg><use href="#l-base"/></svg></span></div><div class="m"><b>USD Coin</b><span>Not in address book · 0x8335…2913</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="kv" style="margin-top:6px"><div><span>Network</span><b class="t">Base · ID 8453</b></div><div><span>Fee</span><b class="t">Paid by sender</b></div><div><span>Hash</span><b>0x3f9a…b71c <svg class="i" style="width:14px;height:14px;vertical-align:-2px;color:var(--ink2)"><use href="#i-copy"/></svg></b></div></div>
+<div class="px" style="margin-top:2px"><span class="ta"><svg class="i"><use href="#i-ext"/></svg>View on Basescan</span></div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Activity Detail · Received Token <small>E2 · page · dark</small></h4><ul>
+<li><b>Contract addresses count too.</b> The token contract is a tappable row with its own address-book state, so any address on the page can be saved on Lensly.</li>
+<li><b>Fiat appears once, in the date line</b>, and only on mainnet. Received amounts use vault blue in the list and plain ink here.</li>
+<li><b>A pending item updates live without a spinner:</b> the status line reads "Confirming" with the spark, then "Confirmed", and nothing else moves.</li>
+</ul></figcaption></figure>
+
+<figure class="shot"><div class="dev"><div class="ph x2">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tn">TESTNET · TEST FUNDS HAVE NO VALUE</div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Transaction</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="px" style="margin-top:6px"><div class="okic" style="width:56px;height:56px;margin:0"><svg class="i" style="width:24px;height:24px"><use href="#i-recv"/></svg><i class="sp" style="top:2px;right:2px;width:9px;height:9px"></i></div><div class="h2" style="margin-top:12px">Received 12.5 MON</div><div class="s" style="margin-top:4px"><i class="sd"></i>Confirming · 21 Nov · 14:06</div></div>
+<div class="vcard"><div class="e">From</div>
+<div class="idhead" style="align-items:flex-start"><div class="mono-d ghost">?</div><div class="nm"><b>Not in Address Book</b><span class="s">Tap to add it on Lensly</span></div><svg class="i chev" style="margin-top:8px"><use href="#i-chev"/></svg></div>
+<div class="agrid"><span class="px0">0x</span><span class="ka">7e21</span><span>5ac3</span><span>90d4</span><span></span><span>b8f1</span><span>26e0</span><span>4c7a</span><span></span><span>5d93</span><span>e1b2</span><span>0f68</span><span></span><span class="ka">3c5e</span></div></div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Font Scale 2.0 <small>E2 · densest screen · 200%</small></h4><ul>
+<li><b>Android's non-linear scale</b> (body 15 → 27, title 20 → 34, eyebrow 11 → 22). Text reflows, and the page scrolls instead of shrinking.</li>
+<li><b>Nothing clips.</b> The hatch wraps to two lines. The status icon moves above the title. Names wrap. Address groups flow three to a row and never split. Key-value rows stack the label above the value.</li>
+<li><b>The unknown-sender state:</b> a dashed "?" monogram, "Not in Address Book" and "Tap to add it on Lensly".</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="e3"><div class="dev"><div class="ph lt">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tn">TESTNET · TEST FUNDS HAVE NO VALUE</div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Transaction</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="px" style="display:flex;gap:14px;align-items:center;margin-top:4px"><div class="okic" style="width:56px;height:56px;margin:0;flex:none"><svg class="i" style="width:24px;height:24px;color:var(--up);stroke-width:2"><use href="#i-check"/></svg></div><div><div class="h2">Sent 0.25 MON</div><div class="s" style="margin-top:2px">21 Nov · 14:02 · Confirmed</div></div></div>
+<div class="vcard"><div class="e">To</div><div class="idhead"><div class="mono-d">LP</div><div class="nm"><b>Lena Park</b><span class="s">Address book · Group Friends</span></div></div></div>
+<div class="scr"></div>
+<div class="sh" style="top:262px">
+<div class="gr"></div>
+<div class="px" style="display:flex;align-items:center;gap:12px;margin-top:14px"><div class="mono-d big">LP</div><div style="min-width:0"><div class="h2">Lena Park</div><div class="s">Address book · from Lensly</div></div></div>
+<div class="kv" style="margin-top:10px"><div><span>Group</span><b class="t">Friends</b></div><div><span>Label</span><b class="t">Monad test buddy</b></div><div><span>Notes</span><b class="t" style="font-weight:400">Splits test MON for app trials</b></div></div>
+<div class="px" style="margin-top:10px"><div class="e">Address</div><div class="agrid"><span class="px0">0x</span><span class="ka">4b1e</span><span>2c90</span><span>f7a3</span><span>66d1</span><span>08be</span><span></span><span>9a4c</span><span>13f5</span><span>e2d8</span><span>7b6a</span><span class="ka">a07c</span></div></div>
+<div class="note" style="margin-top:6px"><svg class="i"><use href="#i-info"/></svg><span>Address-book entries are made on Lensly. Add or edit it there, then re-pair to update Lumio.</span></div>
+<div class="foot"><div class="cap w"><svg class="i"><use href="#i-copy"/></svg>Copy Address</div><span class="ta" style="padding:10px 6px 0">Edit on Lensly</span></div>
+</div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Address-Book Info · Known <small>E3 · sheet · light</small></h4><ul>
+<li><b>Copy:</b> name · “Group” · “Label” · “Notes” · full address · “Address-book entries are made on Lensly. Add or edit it there, then re-pair to update Lumio.” · “Copy Address” · “Edit on Lensly”.</li>
+<li><b>Everything Lensly knows about the address</b>, read only: name, group, label and notes, plus the full address with bold ends. <span class="pt">P1</span></li>
+<li><b>Copy Address is the capsule</b>, as specified. "Edit on Lensly" closes the sheet and pushes the handoff page (third phone), so there is never a second layer.</li>
+</ul></figcaption></figure>
+
+<figure class="shot"><div class="dev"><div class="ph dk">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tn">TESTNET · TEST FUNDS HAVE NO VALUE</div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Transaction</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="px" style="display:flex;gap:14px;align-items:center;margin-top:4px"><div class="okic" style="width:56px;height:56px;margin:0;flex:none"><svg class="i" style="width:24px;height:24px"><use href="#i-recv"/></svg></div><div><div class="h2">Received 12.5 MON</div><div class="s" style="margin-top:2px"><i class="sd"></i>Confirming · 21 Nov · 14:06</div></div></div>
+<div class="vcard"><div class="e">From</div><div class="idhead"><div class="mono-d ghost">?</div><div class="nm"><b>Not in Address Book</b><span class="s">Tap to add it on Lensly</span></div></div><div class="agrid"><span class="px0">0x</span><span class="ka">7e21</span><span>5ac3</span><span>90d4</span><span>b8f1</span><span>26e0</span></div></div>
+<div class="scr"></div>
+<div class="sh" style="top:372px">
+<div class="gr"></div>
+<div class="px" style="display:flex;align-items:center;gap:12px;margin-top:14px"><div class="mono-d big ghost">?</div><div style="min-width:0"><div class="h2">Not in Address Book</div><div class="s">Seen in 2 transactions with Air 1</div></div></div>
+<div class="px" style="margin-top:12px"><div class="e">Address</div><div class="agrid"><span class="px0">0x</span><span class="ka">7e21</span><span>5ac3</span><span>90d4</span><span>b8f1</span><span>26e0</span><span></span><span>4c7a</span><span>5d93</span><span>e1b2</span><span>0f68</span><span class="ka">3c5e</span></div></div>
+<div class="note" style="margin-top:6px"><svg class="i"><use href="#i-info"/></svg><span>Address-book entries are made on Lensly. Add or edit it there, then re-pair to update Lumio.</span></div>
+<div class="foot"><div class="cap w"><svg class="i"><use href="#i-copy"/></svg>Copy Address</div><span class="ta" style="padding:10px 6px 0">Add on Lensly</span></div>
+</div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Address-Book Info · Unknown <small>E3 · sheet · dark</small></h4><ul>
+<li><b>Copy:</b> “Not in Address Book” · the note as specified · “Copy Address” · “Add on Lensly”.</li>
+<li><b>It still tells you something useful:</b> how often this address has appeared in your wallet's history ("Seen in 2 transactions with Air 1").</li>
+<li><b>"Add on Lensly" fixes the owner's pain point:</b> nobody has to type a 42-character address on an offline phone. Lumio shows it as a code, and Lensly reads it.</li>
+</ul></figcaption></figure>
+
+<figure class="shot"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tn">TESTNET · TEST FUNDS HAVE NO VALUE</div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Add on Lensly</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="h1 px" style="margin-top:6px">Show This Address to Lensly</div>
+<div class="steps" style="margin-top:10px"><div>On Lensly, open Address Book and choose Add by Scanning.</div><div>Hold Lensly over this code, then name the entry there.</div><div>Re-pair Lumio to see the new name here.</div></div>
+<div class="qrc" style="width:196px;margin-top:12px;box-shadow:0 0 0 1px var(--line)"><svg viewBox="0 0 29 29" shape-rendering="crispEdges"><use href="#qr29"/></svg><div class="qlogo"><svg><use href="#mark"/></svg></div></div>
+<div class="agrid" style="justify-content:center;font-size:14px;line-height:21px;column-gap:9px;margin:12px 20px 0"><span class="px0">0x</span><span class="ka">7e21</span><span>5ac3</span><span>90d4</span><span>b8f1</span><span>26e0</span><span></span><span>4c7a</span><span>5d93</span><span>e1b2</span><span>0f68</span><span class="ka">3c5e</span></div>
+<div class="foot"><div class="hint">This code holds only the public address.</div><div class="cap w">Done</div></div><div class="hi"></div>
+</div></div>
+<figcaption><h4>Add on Lensly <small>E3 · handoff · full-screen push</small></h4><ul>
+<li><b>Copy:</b> “Show This Address to Lensly” · three numbered steps · “This code holds only the public address.” · “Done”.</li>
+<li><b>A push, not a second sheet.</b> It opens from either E3 action and goes back to Activity Detail. "Edit on Lensly" uses the same page with step 1 reading "open the entry and choose Update by Scanning".</li>
+<li><b>The AirVault mark sits at the centre</b>, as on every QR code except pairing. Brightness rises while the code shows, as on Show to Lensly.</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="k3"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tn">TESTNET · TEST FUNDS HAVE NO VALUE</div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Air 1</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="px" style="display:flex;align-items:center;gap:10px"><svg width="24" height="24" style="flex:none"><use href="#emb-b"/></svg><span class="s">30 accounts in 4 Lensly apps · test side</span></div>
+<p class="s px" style="margin-top:8px">Test funds have no value, so the test side shows no total.</p>
+<div class="sec" style="padding-top:14px"><span class="e">Ethereum App · 10</span></div>
+<div class="row"><div class="mono-d">PN</div><div class="m"><b>PulsarNova<span class="idx">#5</span></b><span>0x1020…122b · Monad Testnet</span></div><div class="v"><b>12.5 MON</b></div></div>
+<div class="row"><div class="mono-d">FS</div><div class="m"><b>FelixStone<span class="idx">#0</span></b><span>0x1020…122D · Monad Testnet</span></div><div class="v"><b>0.75 MON</b></div></div>
+<div class="sec"><span class="e">Solana App · 1</span></div>
+<div class="note" style="margin-top:6px"><svg class="i"><use href="#i-alert"/></svg><span>Couldn't reach Solana Devnet. Lumio will retry.</span></div>
+<div class="row"><div class="mono-d">TS</div><div class="m"><b>Treasury<span class="idx">#0</span></b><span>7Hn4…xQ2e · Solana Devnet</span></div><div class="v"><b>2.5 SOL</b><span>as of 13:40</span></div></div>
+<div class="sec"><span class="e">Bitcoin App · 2</span></div>
+<div class="row"><div class="mono-d">SV</div><div class="m"><b>Savings<span class="idx">#0</span></b><span>tb1q…7k2m · Testnet4</span></div><div class="v"><b>0.0150 BTC</b></div></div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Provider Error <small>K3 · state · inline</small></h4><ul>
+<li><b>Copy:</b> “Couldn't reach Solana Devnet. Lumio will retry.”</li>
+<li><b>The note sits in the affected group, not over the page.</b> Every other group stays live, and the Solana row keeps its last value with its age ("as of 13:40"). <span class="pt">P4</span></li>
+<li><b>Retries back off within each provider's rate limit.</b> When one succeeds, the note disappears and the value updates in place.</li>
+</ul></figcaption></figure>
+</div>
+</div></section>
+
+<section id="wp5"><div class="wrap">
+<div class="k">WP5 · Asset</div>
+<h2>Nothing New Here</h2>
+<p class="dim">Asset (C4) and Holdings Breakdown (C5) are fully drawn in Part 1. The Asset page's Activity list reuses Activity List (E1, in WP4), and its watchlist sort is Watchlist Sort (B2, in WP9).</p>
+</div></section>
+<section id="wp6"><div class="wrap">
+<div class="k">WP6 · Send</div>
+<h2>The Crossing, Every Branch</h2>
+<p class="dim">These are the branches off Part 1's main path. The fee sheet is the only sheet in Send, and it opens over Amount. Outcomes are full pages that start with where your money is. Field errors follow one pattern on every form.</p>
+<div class="shots">
+<figure class="shot" id="f3"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tn">TESTNET · TEST FUNDS HAVE NO VALUE</div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Send MON</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="xl"><i class="d ok"></i><i class="l ok"></i><i class="d now"></i><i class="l"></i><i class="d"></i><i class="l"></i><i class="d"></i><i class="l"></i><i class="d"></i></div>
+<div class="xlab"><b>Amount</b> · 2 of 5</div>
+<div class="sec" style="padding-top:16px"><span class="e">To</span></div>
+<div class="row" style="min-height:54px"><div class="mono-d">FS</div><div class="m"><b>FelixStone<span class="idx">#0</span></b><span>Your account · 0x1020…122D</span></div></div>
+<div class="scr"></div>
+<div class="sh" style="top:262px">
+<div class="gr"></div>
+<div class="px" style="margin-top:12px;display:flex;justify-content:space-between;align-items:baseline;gap:10px"><span class="h2">Network Fee</span><span class="sldv">≈ 0.0021 MON</span></div>
+<div class="s px" style="margin-top:2px">Arrives in about 1 second on Monad</div>
+<div class="sld" style="margin-top:12px"><i class="tr"></i><i class="fl" style="width:calc((100% - 22px)*.5)"></i><i class="tk" style="left:11px"></i><i class="tk" style="left:50%"></i><i class="tk" style="left:calc(100% - 11px)"></i><i class="th" style="left:50%"></i></div>
+<div class="sldl"><span>Slow</span><b>Normal</b><span>Fast</span></div>
+<div class="row nl0" style="min-height:52px;margin-top:6px"><div class="m"><b>Advanced</b></div><svg class="i chev" style="transform:rotate(-90deg)"><use href="#i-chev"/></svg></div>
+<div class="fld on" style="margin-top:10px"><span class="lab">Max Fee per Gas</span><span class="val ty n">52</span><span class="unit">gwei</span></div>
+<div class="fld" style="margin-top:18px"><span class="lab">Priority Fee</span><span class="val ty n">2</span><span class="unit">gwei</span></div>
+<div class="kv" style="margin-top:6px"><div><span>Max Fee</span><b>0.0034 MON</b></div></div>
+<div class="s px" style="margin-top:2px">Changes apply when you close this sheet.</div>
+</div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Fee · EVM <small>F3 · sheet · Advanced open</small></h4><ul>
+<li><b>Copy:</b> “Network Fee” · “Slow” “Normal” “Fast” · “Arrives in about 1 second on Monad” · “Advanced” · “Max Fee per Gas” “Priority Fee” (gwei).</li>
+<li><b>A three-stop slider, not three pills.</b> The estimate sits above it and updates as the thumb moves. Normal is the default. <span class="pt">P3</span></li>
+<li><b>Advanced opens in place</b> with two number fields that use the system keyboard. Typing a value moves the thumb to the nearest stop, or off the stops when it's custom.</li>
+<li><b>No Save.</b> Changes apply when the sheet closes, and Amount's fee line updates.</li>
+</ul></figcaption></figure>
+
+<figure class="shot"><div class="dev"><div class="ph dk">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tn">TESTNET · TEST FUNDS HAVE NO VALUE</div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Send BTC</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="xl"><i class="d ok"></i><i class="l ok"></i><i class="d now"></i><i class="l"></i><i class="d"></i><i class="l"></i><i class="d"></i><i class="l"></i><i class="d"></i></div>
+<div class="xlab"><b>Amount</b> · 2 of 5</div>
+<div class="sec" style="padding-top:16px"><span class="e">To</span></div>
+<div class="row" style="min-height:54px"><div class="mono-d">TR</div><div class="m"><b>Travel<span class="idx">#2</span></b><span>Your account · tb1q…a3d9</span></div></div>
+<div class="sec" style="padding-top:6px"><span class="e">From</span></div>
+<div class="row" style="min-height:54px"><div class="mono-d">SV</div><div class="m"><b>Savings<span class="idx">#0</span></b><span>0.0150 BTC available</span></div></div>
+<div class="scr"></div>
+<div class="sh" style="top:352px">
+<div class="gr"></div>
+<div class="px" style="margin-top:12px;display:flex;justify-content:space-between;align-items:baseline;gap:10px"><span class="h2">Network Fee</span><span class="sldv">≈ 0.00000208 BTC</span></div>
+<div class="s px" style="margin-top:2px">Usually 10–60 minutes for the first confirmation</div>
+<div class="sld" style="margin-top:12px"><i class="tr"></i><i class="tk" style="left:11px"></i><i class="tk" style="left:50%"></i><i class="tk" style="left:calc(100% - 11px)"></i><i class="th" style="left:11px"></i></div>
+<div class="sldl"><b>Slow</b><span>Normal</span><span>Fast</span></div>
+<div class="fld on" style="margin-top:16px"><span class="lab">Fee Rate</span><span class="val ty n">1</span><span class="unit">sat/vB</span></div>
+<div class="fhint">Any whole number from 1 to 10,000</div>
+<div class="note" style="margin-top:10px"><svg class="i"><use href="#i-alert"/></svg><span>A slow fee can take hours to confirm when Bitcoin is busy.</span></div>
+</div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Fee · Bitcoin <small>F3 · sheet · dark</small></h4><ul>
+<li><b>Same sheet, chain fields swapped</b> (spec G): a sat/vB number field with the slider, and fee warnings collected into one note.</li>
+<li><b>Solana</b> replaces the slider with one "Priority Fee" switch, off by default. <b>Algorand</b> has no sheet: the fixed "0.001 ALGO" shows as a plain line on Amount.</li>
+<li><b>Amounts never truncate.</b> An eight-decimal fee keeps all its digits and steps down a size when it needs room.</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="f10"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tn">TESTNET · TEST FUNDS HAVE NO VALUE</div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-close"/></svg></div><div class="t"></div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="okic" style="margin-top:14px"><svg class="i"><use href="#i-phone"/></svg></div>
+<div class="h1 ctr" style="margin-top:18px;font-size:24px;line-height:29px">Lensly Didn't Sign, and That's Fine</div>
+<p class="b ctr px" style="margin-top:8px">Nothing was sent. Your 0.25 MON is still in PulsarNova.</p>
+<div class="note" style="margin-top:16px;display:block"><div class="e" style="margin-bottom:4px">What Happened</div>You cancelled before Lensly's reply was scanned, so no signature reached Lumio.</div>
+<div class="note" style="margin-top:10px;display:block"><div class="e" style="margin-bottom:4px">What You Can Do</div>Start a new send whenever you're ready. Lensly shows every detail again before it signs.</div>
+<div class="foot"><div class="cap w">Back to PulsarNova</div></div><div class="hi"></div>
+</div></div>
+<figcaption><h4>Lensly Didn't Sign <small>F10 · page</small></h4><ul>
+<li><b>Copy:</b> “Lensly Didn't Sign, and That's Fine” · “Nothing was sent. Your 0.25 MON is still in PulsarNova.” · “Back to PulsarNova”.</li>
+<li><b>Same layout as Failure, but calm:</b> an ink Lensly glyph on a sunk disc, not a rose ring. Declining is a normal, safe choice. <span class="pt">P4</span></li>
+<li><b>The heading is one phrase</b>, as CMOS title case requires. The spec's two-sentence heading is rewritten.</li>
+<li>Reached from "Cancel Send" on Show to Lensly or Scan Reply. It has one capsule and no Try Again.</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="f11"><div class="dev"><div class="ph dk">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tn">TESTNET · TEST FUNDS HAVE NO VALUE</div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-close"/></svg></div><div class="t"></div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="okic bad" style="margin-top:14px"><svg class="i"><use href="#i-alert"/></svg></div>
+<div class="h1 ctr" style="margin-top:18px;font-size:24px;line-height:29px">This Signature Is for a Different Send</div>
+<p class="b ctr px" style="margin-top:8px">It signs 1.00 MON to Lena Park. Nothing was sent, and your 0.25 MON is still in PulsarNova.</p>
+<div class="note" style="margin-top:16px;display:block"><div class="e" style="margin-bottom:4px">What Happened</div>Lensly's reply doesn't match this send. Lumio never broadcasts a signature that doesn't match.</div>
+<div class="note" style="margin-top:10px;display:block"><div class="e" style="margin-bottom:4px">What You Can Do</div>On Lensly, check that it shows 0.25 MON to FelixStone, then scan its reply again.</div>
+<div class="foot"><div class="cap w"><svg class="i"><use href="#i-scan"/></svg>Scan Again</div><span class="ta" style="padding:10px 6px 0">Cancel Send</span></div><div class="hi"></div>
+</div></div>
+<figcaption><h4>Signature Mismatch <small>F11 · page · dark</small></h4><ul>
+<li><b>Copy:</b> “This Signature Is for a Different Send” · “It signs {other summary}. Nothing was sent.” · “Scan Again”.</li>
+<li><b>Money first, then the cause:</b> the body names what the wrong signature would have done and where your money is now. <span class="pt">P4</span></li>
+<li><b>It never broadcasts.</b> Scan Again returns to Scan Reply with the same request still on Lensly. Cancel Send leads to F10.</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="f12"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tn">TESTNET · TEST FUNDS HAVE NO VALUE</div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Send MON</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="xl"><i class="d ok"></i><i class="l ok"></i><i class="d now"></i><i class="l"></i><i class="d"></i><i class="l"></i><i class="d"></i><i class="l"></i><i class="d"></i></div>
+<div class="xlab"><b>Amount</b> · 2 of 5</div>
+<div class="sec" style="padding-top:16px"><span class="e">To</span></div>
+<div class="row" style="min-height:54px"><div class="mono-d">FS</div><div class="m"><b>FelixStone<span class="idx">#0</span></b><span>Your account · 0x1020…122D</span></div><span class="ta" style="font-size:13.5px">Change</span></div>
+<div class="sec" style="padding-top:6px"><span class="e">From</span></div>
+<div class="row" style="min-height:54px"><div class="mono-d">PN</div><div class="m"><b>PulsarNova<span class="idx">#5</span></b><span>12.5 MON available</span></div><span class="ta" style="font-size:13.5px">Change</span></div>
+<div class="ctr" style="margin-top:22px"><div class="nl" style="font-size:46px;line-height:52px">0.25 <span class="f">MON</span></div><div class="s" style="margin-top:4px">Leaves 12.2479 MON after the fee</div></div>
+<div class="scr"></div>
+<div class="dlg">
+<div class="h2">Change the Recipient?</div>
+<p class="b" style="margin-top:8px;color:var(--ink2)">You'll pick someone new. The amount stays.</p>
+<div class="cap w">Change</div>
+<span class="ta">Keep FelixStone</span>
+</div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Change Recipient? <small>F12 · dialog</small></h4><ul>
+<li><b>Copy:</b> “Change the Recipient?” · “You'll pick someone new. The amount stays.” · “Change” · “Keep FelixStone”.</li>
+<li><b>Required by the send-and-receive flow</b> before a chosen recipient is replaced. It's the only dialog in Send, opened from To's "Change". <span class="pt">P4</span></li>
+<li><b>The safe choice names the person</b> ("Keep FelixStone"), so you can answer without rereading the page. Change returns to Recipient with the amount kept.</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="k5"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tn">TESTNET · TEST FUNDS HAVE NO VALUE</div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Send</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="xl"><i class="d now"></i><i class="l"></i><i class="d"></i><i class="l"></i><i class="d"></i><i class="l"></i><i class="d"></i><i class="l"></i><i class="d"></i></div>
+<div class="xlab"><b>Recipient</b> · 1 of 5</div>
+<div class="h1 px" style="margin:18px 0 18px">Who Are You Sending To?</div>
+<div class="fld bad"><span class="lab">Address or Name</span><span class="val ty" style="font-family:'JetBrains Mono',monospace;font-size:13.5px;line-height:20px;word-break:break-all;padding:8px 0">bc1q9h7w3kx0g2lz8f5yt6v4r0d8qsm3p2a7kxw5e</span><div class="ib"><svg class="i"><use href="#i-close"/></svg></div><div class="ib"><svg class="i"><use href="#i-scan"/></svg></div></div>
+<div class="ferr"><svg class="i"><use href="#i-alert"/></svg>This isn't a Monad Testnet address</div>
+<div class="fhint">It looks like a Bitcoin address. To send BTC, start from a Bitcoin account.</div>
+<div class="sec" style="padding-top:20px"><span class="e">Your Accounts</span></div>
+<div class="row"><div class="mono-d">FS</div><div class="m"><b>FelixStone<span class="idx">#0</span></b><span>Air 1 · 0x1020…122D</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="mono-d">NL</div><div class="m"><b>NothingLess<span class="idx">#1</span></b><span>Air 1 · 0x1020…127a</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="foot"><div class="hint">Tap a name, or paste or scan an address.</div><div class="cap w off">Continue</div></div><div class="hi"></div>
+</div></div>
+<figcaption><h4>Field Errors · Recipient <small>K5 · state</small></h4><ul>
+<li><b>Copy:</b> “This isn't a {network} address”, plus a hint when Lumio can tell what the text is.</li>
+<li><b>One pattern on every form:</b> the field border turns rose, a small rose line with an icon sits under the field (colour is never the only signal), the field shakes 4 dp for 240 ms, and you feel the REJECT haptic.</li>
+<li><b>Shown on blur or submit</b>, never while you type the first character. Long values wrap inside the field instead of clipping.</li>
+</ul></figcaption></figure>
+
+<figure class="shot"><div class="dev"><div class="ph dk">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tn">TESTNET · TEST FUNDS HAVE NO VALUE</div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Send MON</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="xl"><i class="d ok"></i><i class="l ok"></i><i class="d now"></i><i class="l"></i><i class="d"></i><i class="l"></i><i class="d"></i><i class="l"></i><i class="d"></i></div>
+<div class="xlab"><b>Amount</b> · 2 of 5</div>
+<div class="sec" style="padding-top:16px"><span class="e">To</span></div>
+<div class="row" style="min-height:54px"><div class="mono-d">FS</div><div class="m"><b>FelixStone<span class="idx">#0</span></b><span>Your account · 0x1020…122D</span></div><span class="ta" style="font-size:13.5px">Change</span></div>
+<div class="sec" style="padding-top:6px"><span class="e">From</span></div>
+<div class="row" style="min-height:54px"><div class="mono-d">PN</div><div class="m"><b>PulsarNova<span class="idx">#5</span></b><span>12.5 MON available</span></div><span class="ta" style="font-size:13.5px">Change</span></div>
+<div class="ctr" style="margin-top:22px"><div class="nl" style="font-size:46px;line-height:52px">14<span class="caret" style="height:40px;vertical-align:-4px"></span> <span class="f">MON</span></div><div class="ferr" style="justify-content:center;margin:6px 20px 0"><svg class="i"><use href="#i-alert"/></svg>More than your available 12.5 MON</div><span class="ta" style="font-size:13.5px;padding:8px">Use Max</span></div>
+<div class="kv" style="margin-top:4px"><div><span>Network</span><b class="t">Monad Testnet</b></div><div><span>Network Fee</span><b>≈ 0.0021 MON ›</b></div></div>
+<div class="foot"><div class="cap w off">Review</div></div><div class="hi"></div>
+</div></div>
+<figcaption><h4>Field Errors · Amount <small>K5 · state · dark</small></h4><ul>
+<li><b>Copy:</b> “More than your available 12.5 MON” · “Enter an amount above 0”.</li>
+<li><b>The error replaces the "Leaves …" line</b>, so the layout doesn't jump. Use Max stays one tap away, and Review is disabled until the amount fits.</li>
+<li><b>Other forms reuse the pattern:</b> I7 “The passwords don't match”, J9 “That isn't your current password”, J10 “No token found at this address on {network}”, B4 “This isn't a valid https address”.</li>
+</ul></figcaption></figure>
+</div>
+</div></section>
+<section id="wp7"><div class="wrap">
+<div class="k">WP7 · Receive</div>
+<h2>Receive, One Question at a Time</h2>
+<p class="dim">The global Receive asks up to three questions in one sheet. Each answer moves the same sheet to the next step, a back arrow inside it goes one step back, and any step with only one possible answer is skipped. The last step becomes the Receive sheet from Part 1, still one layer.</p>
+<div class="shots">
+<figure class="shot" id="h1"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><div class="av"><svg><use href="#emb-b"/></svg></div></div><div class="t">Air 1<svg class="i"><use href="#i-down"/></svg></div><div class="ib"><svg class="i"><use href="#i-search"/></svg></div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="ctr" style="padding-top:10px"><div class="e">Total Market Cap</div><div class="nx" style="margin-top:6px"><span class="c">$</span>3.41<span class="f">T</span></div></div>
+<div class="scr"></div>
+<div class="sh" style="top:186px">
+<div class="gr"></div>
+<div class="h2 px" style="margin-top:12px">Receive What?</div>
+<div class="srch" style="margin-top:12px"><svg class="i"><use href="#i-search"/></svg><span style="color:var(--ink2)">Search assets</span></div>
+<div class="sec" style="padding-top:14px"><span class="e">Your Assets</span></div>
+<div class="row"><div class="lg"><svg><use href="#l-eth"/></svg></div><div class="m"><b>Ethereum</b><span>ETH · on 3 networks you use</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="lg"><svg><use href="#l-usdc"/></svg></div><div class="m"><b>USD Coin</b><span>USDC · on 6 networks</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="lg"><svg><use href="#l-btc"/></svg></div><div class="m"><b>Bitcoin</b><span>BTC · 2 accounts</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="lg"><svg><use href="#l-sol"/></svg></div><div class="m"><b>Solana</b><span>SOL · 1 account</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="sec"><span class="e">Other Assets</span></div>
+<div class="row"><div class="lg"><svg><use href="#l-algo"/></svg></div><div class="m"><b>Algorand</b><span>ALGO · 17 accounts</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="lg"><svg><use href="#l-mon"/></svg></div><div class="m"><b>Monad</b><span>MON · Ethereum App accounts</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+</div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Choose Asset <small>H1 · sheet · step 1 of 3</small></h4><ul>
+<li><b>Copy:</b> “Receive What?” · “Search assets” · “Your Assets” · “Other Assets”.</li>
+<li><b>Global entry only.</b> From an asset or an account, the asset is already known and this step is skipped. <span class="pt">P3</span></li>
+<li><b>Assets you hold come first.</b> Every row is one supported asset, and bridged lookalikes (USDC.e) are separate rows further down, never merged.</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="h2"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><div class="av"><svg><use href="#emb-b"/></svg></div></div><div class="t">Air 1<svg class="i"><use href="#i-down"/></svg></div><div class="ib"><svg class="i"><use href="#i-search"/></svg></div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="ctr" style="padding-top:10px"><div class="e">Total Market Cap</div><div class="nx" style="margin-top:6px"><span class="c">$</span>3.41<span class="f">T</span></div></div>
+<div class="scr"></div>
+<div class="sh" style="top:186px">
+<div class="gr"></div>
+<div class="shhd"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><span class="e">Receive USDC · Step 2 of 3</span></div>
+<div class="h2 px">On Which Network?</div>
+<div class="row" style="margin-top:4px"><div class="lg"><svg><use href="#l-eth"/></svg></div><div class="m"><b>Ethereum</b><span>Layer 1</span></div><div class="rd"></div></div>
+<div class="row"><div class="lg"><svg><use href="#l-base"/></svg></div><div class="m"><b>Base</b><span>L2 on Ethereum</span></div><div class="rd"></div></div>
+<div class="row"><div class="lg"><svg><use href="#l-arb"/></svg></div><div class="m"><b>Arbitrum</b><span>L2 on Ethereum</span></div><div class="rd"></div></div>
+<div class="row"><div class="lg"><svg><use href="#l-op"/></svg></div><div class="m"><b>Optimism</b><span>L2 on Ethereum</span></div><div class="rd"></div></div>
+<div class="row"><div class="lg"><svg><use href="#l-sol"/></svg></div><div class="m"><b>Solana</b><span>SPL token</span></div><div class="rd"></div></div>
+<div class="row"><div class="lg"><svg><use href="#l-algo"/></svg></div><div class="m"><b>Algorand</b><span>ASA 31566704</span></div><div class="rd"></div></div>
+<p class="s px" style="margin-top:8px">Bridged USDC, such as USDC.e, is a different asset and isn't listed here.</p>
+</div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Choose Network <small>H2 · same sheet · step 2 of 3</small></h4><ul>
+<li><b>Copy:</b> “On Which Network?” · “Receive USDC · Step 2 of 3”.</li>
+<li><b>The same sheet changes its content.</b> It never stacks, and the back arrow inside it returns to step 1. Tapping a network goes on to step 3.</li>
+<li><b>Only networks where USDC is native</b>, with logos and plain names. The bridged-asset line states the aggregation rule out loud. <span class="pt">P4</span></li>
+</ul></figcaption></figure>
+
+<figure class="shot"><div class="dev"><div class="ph dk">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><div class="av"><svg><use href="#emb-b"/></svg></div></div><div class="t">Air 1<svg class="i"><use href="#i-down"/></svg></div><div class="ib"><svg class="i"><use href="#i-search"/></svg></div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="ctr" style="padding-top:10px"><div class="e">Total Market Cap</div><div class="nx" style="margin-top:6px"><span class="c">$</span>3.41<span class="f">T</span></div></div>
+<div class="scr"></div>
+<div class="sh" style="top:338px">
+<div class="gr"></div>
+<div class="shhd"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><span class="e">Receive USDC on Base · Step 3 of 3</span></div>
+<div class="h2 px">Into Which Account?</div>
+<div class="row" style="margin-top:4px"><div class="mono-d">PN</div><div class="m"><b>PulsarNova<span class="idx">#5</span></b><span>Trading · Group DeFi · 0x1020…122b</span></div><div class="rd"></div></div>
+<div class="row"><div class="mono-d">FS</div><div class="m"><b>FelixStone<span class="idx">#0</span></b><span>Savings · Group Core · 0x1020…122D</span></div><div class="rd"></div></div>
+<div class="row"><div class="mono-d">NL</div><div class="m"><b>NothingLess<span class="idx">#1</span></b><span>No label · 0x1020…127a</span></div><div class="rd"></div></div>
+<p class="s px" style="margin-top:8px">Only accounts that can hold USDC on Base are listed.</p>
+</div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Choose Account <small>H2 · same sheet · step 3 of 3 · dark</small></h4><ul>
+<li><b>Copy:</b> “Into Which Account?” · rows show name, label, group and short address.</li>
+<li><b>Names are shown to you only.</b> Picking an account turns the sheet into Receive (H3, Part 1), whose Share text never includes names, labels or groups.</li>
+<li><b>Skipped when one account fits</b>, as when Receive opens from an account page. <span class="pt">P3</span></li>
+</ul></figcaption></figure>
+</div>
+</div></section>
+
+<section id="wp8"><div class="wrap">
+<div class="k">WP8 · First Run</div>
+<h2>The Rest of the Onboarding Steps</h2>
+<p class="dim">These steps sit between Part 1's Important Notice, Duress Password, Pair with Lensly and Import Progress. They use the same chapter bar, eyebrow, Title XL, one capsule and an optional text action.</p>
+<div class="shots">
+<figure class="shot" id="i6"><div class="dev"><div class="ph lt">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="prog" style="margin-top:8px"><i class="f"></i><i></i><i></i></div>
+<div class="ctr" style="margin-top:52px"><svg width="220" height="120" viewBox="0 0 220 120" aria-hidden="true"><g fill="none" stroke="var(--ink)" stroke-width="1.6"><rect x="14" y="8" width="60" height="104" rx="12"/><rect x="146" y="8" width="60" height="104" rx="12"/></g><path d="M37 102h14M169 102h14" stroke="var(--ink3)" stroke-width="1.6" stroke-linecap="round"/><use href="#mark" x="26" y="26" width="36" height="36"/><text x="44" y="82" text-anchor="middle" font-family="Archivo" font-size="10" font-weight="600" fill="var(--ink2)">Lumio</text><g fill="none" stroke="var(--ink2)" stroke-width="1.6"><rect x="159" y="28" width="12" height="12" rx="2"/><rect x="181" y="28" width="12" height="12" rx="2"/><rect x="159" y="50" width="12" height="12" rx="2"/></g><g fill="var(--ink2)"><rect x="183" y="52" width="4" height="4"/><rect x="189" y="58" width="4" height="4"/><rect x="176" y="45" width="4" height="4"/></g><text x="176" y="82" text-anchor="middle" font-family="Archivo" font-size="10" font-weight="600" fill="var(--ink2)">Lensly</text><g fill="var(--ink3)"><circle cx="86" cy="60" r="1.6"/><circle cx="96" cy="60" r="1.6"/><circle cx="124" cy="60" r="1.6"/><circle cx="134" cy="60" r="1.6"/></g><path d="M110 53l7 7-7 7-7-7z" fill="var(--em)"/></svg></div>
+<div class="e px" style="margin-top:30px">Pair · 1 of 2</div>
+<div class="h1 px" style="margin-top:8px">Prepare Lensly for Pairing</div>
+<p class="b px" style="margin-top:10px;color:var(--ink2)">Keep Lensly nearby. You'll show its pairing code to this phone in a minute.</p>
+<div class="steps" style="margin-top:10px"><div>Have your Lensly phone with you, charged and unlocked.</div><div>Set a password for Lumio on the next screens.</div><div>Then hold Lensly's pairing code up to this phone.</div></div>
+<div class="foot"><div class="cap w">Next</div></div><div class="hi"></div>
+</div></div>
+<figcaption><h4>Prepare Lensly for Pairing <small>I6 · page · light</small></h4><ul>
+<li><b>Copy:</b> “Prepare Lensly for Pairing” · “Keep Lensly nearby. You'll show its pairing code to this phone in a minute.” · “Next”.</li>
+<li><b>The art is the crossing in reverse:</b> Lensly's code, shown as its three corner squares, travels as light to Lumio, with the spark in the gap.</li>
+<li><b>Three numbered steps say what's coming</b>, so the pairing scan isn't a surprise after the password steps. <span class="pt">P7</span></li>
+</ul></figcaption></figure>
+
+<figure class="shot"><div class="dev"><div class="ph dk">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="prog" style="margin-top:8px"><i class="f"></i><i></i><i></i></div>
+<div class="ctr" style="margin-top:52px"><svg width="220" height="120" viewBox="0 0 220 120" aria-hidden="true"><g fill="none" stroke="var(--ink)" stroke-width="1.6"><rect x="14" y="8" width="60" height="104" rx="12"/><rect x="146" y="8" width="60" height="104" rx="12"/></g><path d="M37 102h14M169 102h14" stroke="var(--ink3)" stroke-width="1.6" stroke-linecap="round"/><use href="#mark" x="26" y="26" width="36" height="36"/><text x="44" y="82" text-anchor="middle" font-family="Archivo" font-size="10" font-weight="600" fill="var(--ink2)">Lumio</text><g fill="none" stroke="var(--ink2)" stroke-width="1.6"><rect x="159" y="28" width="12" height="12" rx="2"/><rect x="181" y="28" width="12" height="12" rx="2"/><rect x="159" y="50" width="12" height="12" rx="2"/></g><g fill="var(--ink2)"><rect x="183" y="52" width="4" height="4"/><rect x="189" y="58" width="4" height="4"/><rect x="176" y="45" width="4" height="4"/></g><text x="176" y="82" text-anchor="middle" font-family="Archivo" font-size="10" font-weight="600" fill="var(--ink2)">Lensly</text><g fill="var(--ink3)"><circle cx="86" cy="60" r="1.6"/><circle cx="96" cy="60" r="1.6"/><circle cx="124" cy="60" r="1.6"/><circle cx="134" cy="60" r="1.6"/></g><path d="M110 53l7 7-7 7-7-7z" fill="var(--em)"/></svg></div>
+<div class="e px" style="margin-top:30px">Pair · 1 of 2</div>
+<div class="h1 px" style="margin-top:8px">Prepare Lensly for Pairing</div>
+<p class="b px" style="margin-top:10px;color:var(--ink2)">Keep Lensly nearby. You'll show its pairing code to this phone in a minute.</p>
+<div class="steps" style="margin-top:10px"><div>Have your Lensly phone with you, charged and unlocked.</div><div>Set a password for Lumio on the next screens.</div><div>Then hold Lensly's pairing code up to this phone.</div></div>
+<div class="foot"><div class="cap w">Next</div></div><div class="hi"></div>
+</div></div>
+<figcaption><h4>Prepare Lensly for Pairing <small>I6 · page · dark</small></h4><ul>
+<li><b>Chapter label:</b> Part 1's Pair page reads "Pair · 2 of 2", so this is "Pair · 1 of 2". The bar's Pair segment stays empty until scanning starts, because Protect comes in between. This is open question 3.</li>
+<li><b>No crypto wording is needed here</b>, and the cover rule is untouched: this screen is only reachable inside Lumio.</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="i7"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="prog" style="margin-top:8px"><i class="f"></i><i style="background:linear-gradient(90deg,var(--ink) 15%,var(--line) 15%)"></i><i></i></div>
+<div class="e px" style="margin-top:24px">Protect · 1 of 3</div>
+<div class="h1 px" style="margin-top:8px">Create Password</div>
+<p class="b px" style="margin-top:8px;color:var(--ink2)">It opens Lumio and locks the pairing data on this phone.</p>
+<div class="fld" style="margin-top:22px"><span class="lab">Password</span><span class="val ty n" style="letter-spacing:.14em">••••••••••••</span><div class="ib"><svg class="i"><use href="#i-eye"/></svg></div></div>
+<div class="str"><i class="f"></i><i class="f"></i><i class="f"></i><i></i></div>
+<div class="fhint" style="display:flex;justify-content:space-between;gap:10px"><span>Use at least 12 characters</span><span style="color:var(--ink)">Strong</span></div>
+<div class="fld bad" style="margin-top:20px"><span class="lab">Repeat Password</span><span class="val ty n" style="letter-spacing:.14em">••••••••••</span><div class="ib"><svg class="i"><use href="#i-eye"/></svg></div></div>
+<div class="ferr"><svg class="i"><use href="#i-alert"/></svg>The passwords don't match</div>
+<div class="note" style="margin-top:18px"><svg class="i"><use href="#i-info"/></svg><span>Lumio can't recover this password. If you forget it, reset Lumio and pair again. Your keys stay safe on Lensly.</span></div>
+<div class="foot"><div class="cap w">Next</div></div><div class="hi"></div>
+</div></div>
+<figcaption><h4>Create Password <small>I7 · page</small></h4><ul>
+<li><b>Copy:</b> “Create Password” · “Password” “Repeat Password” · “Use at least 12 characters” · “Next” · error “The passwords don't match”.</li>
+<li><b>Two fields with show and hide</b>, and a four-step strength line in ink with its word ("Strong"). The keyboard is the system one, with no in-app keypad.</li>
+<li><b>The mismatch appears when the second field loses focus</b>, using the K5 pattern. Next stays tappable and moves focus to the first problem.</li>
+<li><b>All pairing data sits behind this password</b>, and the note says plainly what can't be recovered. <span class="pt">P4</span></li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="i9"><div class="dev"><div class="ph lt">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="prog" style="margin-top:8px"><i class="f"></i><i style="background:linear-gradient(90deg,var(--ink) 80%,var(--line) 80%)"></i><i></i></div>
+<div class="ctr" style="margin-top:60px"><div class="okic" style="width:120px;height:120px"><svg class="i" style="width:66px;height:66px;stroke-width:1.3"><use href="#i-finger"/></svg><i class="sp" style="top:12px;right:14px;width:12px;height:12px"></i></div></div>
+<div class="e px" style="margin-top:38px">Protect · 3 of 3</div>
+<div class="h1 px" style="margin-top:8px">Enable Device Protection</div>
+<p class="b px" style="margin-top:10px;color:var(--ink2)">Use your fingerprint or face to open Lumio.</p>
+<p class="s px" style="margin-top:6px">Your password still works whenever the sensor doesn't. You can change this later in Settings → Security.</p>
+<div class="foot"><div class="cap w">Enable</div><span class="ta" style="padding:10px 6px 0">Not Now</span></div><div class="hi"></div>
+</div></div>
+<figcaption><h4>Enable Device Protection <small>I9 · page · light</small></h4><ul>
+<li><b>Copy:</b> “Enable Device Protection” · “Use your fingerprint or face to open Lumio.” · “Enable” · “Not Now”.</li>
+<li><b>Enable opens the system biometric prompt</b>. Lumio draws nothing over it. A failure or cancel returns here with no error. <span class="pt">P4</span></li>
+<li><b>"Not Now" is a calm text action.</b> Skipping adds a step to Settings' "Finish Setting Up" checklist, like Duress.</li>
+</ul></figcaption></figure>
+
+<figure class="shot"><div class="dev"><div class="ph dk">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="prog" style="margin-top:8px"><i class="f"></i><i style="background:linear-gradient(90deg,var(--ink) 80%,var(--line) 80%)"></i><i></i></div>
+<div class="ctr" style="margin-top:60px"><div class="okic" style="width:120px;height:120px"><svg class="i" style="width:66px;height:66px;stroke-width:1.3"><use href="#i-finger"/></svg><i class="sp" style="top:12px;right:14px;width:12px;height:12px"></i></div></div>
+<div class="e px" style="margin-top:38px">Protect · 3 of 3</div>
+<div class="h1 px" style="margin-top:8px">Enable Device Protection</div>
+<p class="b px" style="margin-top:10px;color:var(--ink2)">Use your fingerprint or face to open Lumio.</p>
+<p class="s px" style="margin-top:6px">Your password still works whenever the sensor doesn't. You can change this later in Settings → Security.</p>
+<div class="foot"><div class="cap w">Enable</div><span class="ta" style="padding:10px 6px 0">Not Now</span></div><div class="hi"></div>
+</div></div>
+<figcaption><h4>Enable Device Protection <small>I9 · page · dark</small></h4><ul>
+<li><b>The art is one glyph on a sunk disc</b> with the spark at its edge. The spark marks the step that needs you. It isn't decoration.</li>
+</ul></figcaption></figure>
+<figure class="shot" id="i11"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="prog" style="margin-top:8px"><i class="f"></i><i class="f"></i><i style="background:linear-gradient(90deg,var(--ink) 80%,var(--line) 80%)"></i></div>
+<div class="e px" style="margin-top:24px">Pair · 2 of 2</div>
+<div class="px" style="display:flex;align-items:center;gap:14px;margin-top:10px"><div class="av" style="width:56px;height:56px;border-radius:16px;flex:none"><svg style="width:44px;height:44px"><use href="#emb-b"/></svg></div><div style="min-width:0"><div class="h1">Add Air 1?</div><div class="s">Read from Lensly just now</div></div></div>
+<div class="kv" style="margin-top:16px"><div><span>Ethereum App</span><b class="t">10 accounts</b></div><div><span>Bitcoin App</span><b class="t">2 accounts</b></div><div><span>Solana App</span><b class="t">1 account</b></div><div><span>Algorand App</span><b class="t">17 accounts</b></div><div><span>Address Book</span><b class="t">14 entries</b></div></div>
+<div class="px" style="margin-top:10px"><div class="okl"><svg class="i"><use href="#i-check"/></svg>Public addresses and names only</div><div class="okl"><svg class="i"><use href="#i-check"/></svg>Saved behind your Lumio password</div></div>
+<div class="note" style="margin-top:12px"><svg class="i"><use href="#i-info"/></svg><span>Check that the wallet name matches the one Lensly shows. Your keys stay on Lensly.</span></div>
+<div class="foot"><div class="cap w">Save Wallet</div><span class="ta" style="padding:10px 6px 0">Cancel</span></div><div class="hi"></div>
+</div></div>
+<figcaption><h4>Pair Review <small>I11 · page</small></h4><ul>
+<li><b>Copy:</b> “Add Air 1?” · “Ethereum App · 10 accounts” and one row per app · “Save Wallet” · “Cancel”.</li>
+<li><b>The question is the title</b>, and the wallet emblem matches the one the Accounts tab will use. <span class="pt">P1</span></li>
+<li><b>It says what crossed the gap:</b> public addresses and names only, kept behind the password. All pairing data is behind the password, as the owner requires.</li>
+<li><b>Save Wallet leads into Import Progress</b> (I12, Part 1). Cancel discards the scan and nothing is stored.</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="i14"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="burst" style="margin-top:34px"><i style="left:38px;top:38px;width:20px;height:20px"></i><i style="left:14px;top:20px;width:8px;height:8px;opacity:.6"></i><i style="left:74px;top:16px;width:10px;height:10px;opacity:.8"></i><i style="left:70px;top:70px;width:7px;height:7px;opacity:.5"></i><i style="left:18px;top:68px;width:6px;height:6px;opacity:.4"></i></div>
+<div class="tl" style="margin-top:16px">
+<div class="tli ok"><div class="mk"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></div><div class="m"><b>Finding Accounts</b></div><div class="tm">done</div></div>
+<div class="tli ok"><div class="mk"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></div><div class="m"><b>30 Accounts Imported</b><span>Across 4 blockchains</span></div><div class="tm">done</div></div>
+<div class="tli ok"><div class="mk"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></div><div class="m"><b>Importing Complete</b></div><div class="tm">done</div></div>
+<div class="tli now"><div class="mk"></div><div class="m"><b>Looking for More Accounts</b><span>Checked 52 of 80 addresses · 1 found</span></div><div class="tm">now</div></div>
+</div>
+<p class="b ctr px" style="margin-top:18px;font-size:17px;line-height:25px">Your 10 accounts with balances have been imported successfully.</p>
+<div style="margin:12px 20px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><div class="row" style="padding:8px 0"><div class="lg"><svg class="i" style="width:19px;height:19px"><use href="#i-acct"/></svg></div><div class="m"><b>View Accounts</b><span>11 with balances · 4 blockchains</span></div><svg class="i chev"><use href="#i-chev"/></svg></div></div>
+<div class="foot"><div class="hint">You can continue. Lumio finishes the search in the background.</div><div class="cap w">Continue</div></div><div class="hi"></div>
+</div></div>
+<figcaption><h4>Find More Accounts · Searching <small>I14 · state on Import Progress</small></h4><ul>
+<li><b>Copy:</b> “Looking for More Accounts” · “Checked 52 of 80 addresses · 1 found”.</li>
+<li><b>A fourth timeline row, not a spinner.</b> Its counts tick up as it scans, and the spark marks it as the live step. <span class="pt">P6</span></li>
+<li><b>Results land where you already look:</b> View Accounts' count goes up (10 → 11), and the Find More Accounts text action is hidden while the search runs.</li>
+</ul></figcaption></figure>
+
+<figure class="shot"><div class="dev"><div class="ph dk">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="burst" style="margin-top:34px"><i style="left:38px;top:38px;width:20px;height:20px"></i><i style="left:14px;top:20px;width:8px;height:8px;opacity:.6"></i><i style="left:74px;top:16px;width:10px;height:10px;opacity:.8"></i><i style="left:70px;top:70px;width:7px;height:7px;opacity:.5"></i><i style="left:18px;top:68px;width:6px;height:6px;opacity:.4"></i></div>
+<div class="tl" style="margin-top:16px">
+<div class="tli ok"><div class="mk"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></div><div class="m"><b>Finding Accounts</b></div><div class="tm">done</div></div>
+<div class="tli ok"><div class="mk"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></div><div class="m"><b>30 Accounts Imported</b><span>Across 4 blockchains</span></div><div class="tm">done</div></div>
+<div class="tli ok"><div class="mk"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></div><div class="m"><b>Importing Complete</b></div><div class="tm">done</div></div>
+<div class="tli ok"><div class="mk"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></div><div class="m"><b>Search Complete</b><span>Checked 80 more addresses</span></div><div class="tm">done</div></div>
+</div>
+<div class="note" style="margin-top:18px"><svg class="i"><use href="#i-info"/></svg><span>No accounts found. Please manually select accounts and tokens from your Accounts screen.</span></div>
+<div style="margin:12px 20px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><div class="row" style="padding:8px 0"><div class="lg"><svg class="i" style="width:19px;height:19px"><use href="#i-acct"/></svg></div><div class="m"><b>View Accounts</b><span>10 with balances · 4 blockchains</span></div><svg class="i chev"><use href="#i-chev"/></svg></div></div>
+<div class="foot"><div class="cap w">Continue</div></div><div class="hi"></div>
+</div></div>
+<figcaption><h4>Find More Accounts · None Found <small>I14 · state · dark</small></h4><ul>
+<li><b>Copy, the owner's text verbatim:</b> “No accounts found. Please manually select accounts and tokens from your Accounts screen.”</li>
+<li><b>The row completes, then the note appears.</b> It never reads as an error: it's an answer with a next step. <span class="pt">P7</span></li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="i15"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-close"/></svg></div><div class="t"></div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="okic" style="margin-top:10px"><svg class="i" style="color:var(--up);stroke-width:2"><use href="#i-check"/></svg></div>
+<div class="h1 ctr" style="margin-top:18px">Air 1 Updated</div>
+<p class="b ctr px" style="margin-top:6px;color:var(--ink2)">2 accounts added, 0 removed</p>
+<div class="sec" style="padding-top:18px"><span class="e">Added</span></div>
+<div class="row"><div class="mono-d">CS</div><div class="m"><b>Cold Storage<span class="idx">#11</span></b><span>Ethereum App · 0x5a2c…e81f</span></div><span class="tg">NEW</span></div>
+<div class="row"><div class="mono-d">TR</div><div class="m"><b>Travel<span class="idx">#2</span></b><span>Bitcoin App · bc1q…a3d9</span></div><span class="tg">NEW</span></div>
+<div class="sec"><span class="e">Kept</span></div>
+<div class="px"><div class="okl" style="font-size:14px;color:var(--ink)"><svg class="i"><use href="#i-check"/></svg>Watchlist · 8 assets</div><div class="okl" style="font-size:14px;color:var(--ink)"><svg class="i"><use href="#i-check"/></svg>Settings and network choices</div><div class="okl" style="font-size:14px;color:var(--ink)"><svg class="i"><use href="#i-check"/></svg>Address book · now 15 entries</div></div>
+<div class="foot"><div class="cap w">Done</div></div><div class="hi"></div>
+</div></div>
+<figcaption><h4>Re-Pair Result <small>I15 · flow end</small></h4><ul>
+<li><b>Copy:</b> “Re-Pair with Lensly” (J6 row and scan title) · “Air 1 Updated” · “2 accounts added, 0 removed”.</li>
+<li><b>Flow:</b> Settings → Wallets → Air 1 → Re-Pair with Lensly → the Part 1 pairing scan, titled "Re-Pair with Lensly" → this page. Done returns to the Air 1 wallet page.</li>
+<li><b>What changed, then what didn't.</b> New accounts are tagged NEW, and their balances load as in C6. The watchlist and settings are kept. <span class="pt">P4</span></li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="k6"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="prog" style="margin-top:8px"><i class="f"></i><i class="f"></i><i class="h"></i></div>
+<div class="e px" style="margin-top:24px">Pair · 2 of 2</div>
+<div class="h1 px" style="margin-top:8px">Pair with Lensly</div>
+<div class="steps" style="margin-top:10px"><div>On Lensly, open Pair and choose the wallet to share.</div><div>Hold Lensly's code inside the frame.</div></div>
+<div class="camx"><svg class="i"><use href="#i-camoff"/></svg><div class="b" style="max-width:250px">Lumio needs the camera to read Lensly's code. Nothing is recorded.</div><div class="s">Allow Camera in Settings, then come back here.</div></div>
+<div class="foot"><div class="cap w">Open Settings</div><span class="ta" style="padding:10px 6px 0">Where Is Pair on Lensly?</span></div><div class="hi"></div>
+</div></div>
+<figcaption><h4>Camera Denied <small>K6 · state · on Pair with Lensly</small></h4><ul>
+<li><b>Copy:</b> “Lumio needs the camera to read Lensly's code. Nothing is recorded.” · “Open Settings”. Elsewhere it reads “Lumio needs the camera to read codes. Nothing is recorded.”</li>
+<li><b>The note takes the frame's exact place and size</b>, dashed like an empty slot, so the page doesn't jump when permission arrives and the camera starts by itself.</li>
+<li><b>The same state applies to Scan Reply (F6) and Scan to Pay.</b> On F6, Cancel Send stays as the text action.</li>
+</ul></figcaption></figure>
+</div>
+</div></section>
+
+<section id="wp9"><div class="wrap">
+<div class="k">WP9 · Home and Search</div>
+<h2>One Short Sheet</h2>
+<p class="dim">Home and Search are drawn in Part 1. The only remaining piece is the watchlist sort, opened from the "Market Cap ↓" text control.</p>
+<div class="shots">
+<figure class="shot" id="b2"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><div class="av"><svg><use href="#emb-b"/></svg></div></div><div class="t">Air 1<svg class="i"><use href="#i-down"/></svg></div><div class="ib"><svg class="i"><use href="#i-search"/></svg></div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="ctr" style="padding-top:10px"><div class="e">Total Market Cap</div><div class="nx" style="margin-top:6px"><span class="c">$</span>3.41<span class="f">T</span></div><div class="dlt up">▲ 2.14% Today</div><div class="fresh">Live · updated 8 s ago</div></div>
+<div style="margin-top:10px"><svg class="tick" viewBox="0 0 320 92" width="320" height="92" style="color:var(--up)" aria-hidden="true"><use href="#tk-home"/><rect x="307" y="5.4" width="8" height="8" transform="rotate(45 311 9.4)" fill="var(--em)"/></svg></div>
+<div class="act" style="margin-top:10px"><div class="cap"><svg class="i"><use href="#i-send"/></svg>Send</div><div class="ta"><svg class="i"><use href="#i-recv"/></svg>Receive</div></div>
+<div class="sec"><span class="e">Watchlist · 8</span><span class="ta">Market Cap<svg class="i" style="width:14px;height:14px"><use href="#i-sort"/></svg></span></div>
+<div class="row"><div class="lg"><svg><use href="#l-btc"/></svg></div><div class="m"><b>Bitcoin</b><span>BTC · 0.2104 held</span></div><div class="v"><b>$108,420.35</b><span class="up">▲ 1.82%</span></div></div>
+<div class="row"><div class="lg"><svg><use href="#l-eth"/></svg></div><div class="m"><b>Ethereum</b><span>ETH · 22.23 held</span></div><div class="v"><b>$4,285.70</b><span class="dn">▼ 2.41%</span></div></div>
+<div class="scr"></div>
+<div class="sh" style="top:556px">
+<div class="gr"></div>
+<div class="h2 px" style="margin:12px 0 4px">Sort Watchlist</div>
+<div class="row nl0"><div class="m"><b>Market Cap</b><span>Largest first</span></div><div class="rd on"></div></div>
+<div class="row"><div class="m"><b>24h Change</b><span>Biggest gain first</span></div><div class="rd"></div></div>
+</div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Watchlist Sort <small>B2 · sheet</small></h4><ul>
+<li><b>Copy:</b> “Sort Watchlist” · “Market Cap” · “24h Change”.</li>
+<li><b>Two radio rows. A choice applies and closes the sheet</b>, and the text control under the hero renames itself ("24h Change ↓"). <span class="pt">P3</span></li>
+<li><b>Market Cap is the smart default.</b> The choice is saved per wallet, like the watchlist itself.</li>
+</ul></figcaption></figure>
+</div>
+</div></section>
+<section id="wp10"><div class="wrap">
+<div class="k">WP10 · Finish</div>
+<h2>Explore, Settings and the Last Dialogs</h2>
+<p class="dim">Each settings page is a plain push from the Settings tab (J1, Part 1): back, title and lock in the bar, one subject per page, and changes that apply at once with no Save. Pickers are one radio sheet, and destructive steps are one dialog.</p>
+<div class="shots">
+<figure class="shot" id="b3"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><div class="av"><svg><use href="#emb-b"/></svg></div></div><div class="t">Explore</div><div class="ib"><svg class="i"><use href="#i-search"/></svg></div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="sec" style="padding-top:10px"><span class="e">Chains and L2s</span><span class="ta">All 55</span></div>
+<div class="row"><div class="lg"><svg><use href="#l-eth"/></svg></div><div class="m"><b>Ethereum</b><span>Layer 1 · 4 of your accounts</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="lg"><svg><use href="#l-base"/></svg></div><div class="m"><b>Base</b><span>L2 on Ethereum · ID 8453</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="lg"><svg><use href="#l-sol"/></svg></div><div class="m"><b>Solana</b><span>Layer 1 · 1 of your accounts</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="sec"><span class="e">Data Providers</span><span class="ta">All 9</span></div>
+<div class="row"><div class="lg"><svg class="i" style="width:19px;height:19px"><use href="#i-node"/></svg></div><div class="m"><b>Blockscout</b><span><span class="stw ok">Working</span> · EVM balances and history</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="lg"><svg class="i" style="width:19px;height:19px"><use href="#i-node"/></svg></div><div class="m"><b>mempool.space</b><span><span class="stw wait">Rate-Limited</span> · Bitcoin</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="sec"><span class="e">Learn AirVault</span></div>
+<div class="row"><div class="lg"><svg class="i" style="width:19px;height:19px"><use href="#i-book"/></svg></div><div class="m"><b>How the Air Gap Works</b><span>4 min read</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="lg"><svg class="i" style="width:19px;height:19px"><use href="#i-book"/></svg></div><div class="m"><b>Reading a Review on Lensly</b><span>3 min read</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<nav class="nav"><a><svg class="i"><use href="#i-home"/></svg>Home</a><a><svg class="i"><use href="#i-acct"/></svg>Accounts</a><a><svg class="i"><use href="#i-port"/></svg>Portfolio</a><a class="on"><svg class="i"><use href="#i-expl"/></svg>Explore</a><a><svg class="i"><use href="#i-set"/></svg>Settings</a></nav><div class="hi"></div>
+</div></div>
+<figcaption><h4>Explore <small>B3 · tab root · landing</small></h4><ul>
+<li><b>Copy:</b> “Explore” · “Chains and L2s” · “Data Providers” · “Learn AirVault” · “How the Air Gap Works” · “Reading a Review on Lensly”.</li>
+<li><b>Three short groups, each with a way to see everything</b> ("All 55" as a text action). Chains push Network (B4), providers push Provider (B5), and reading pages are plain pushes. <span class="pt">P1</span></li>
+<li><b>Status is a word with a glyph</b> (✓ Working, ◆ Rate-Limited, – Off), never colour alone. Links to outside sites first ask "Open {site} in Your Browser?"</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="b4"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Base</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="px" style="display:flex;align-items:center;gap:14px;margin-top:2px"><div class="lg big"><svg><use href="#l-base"/></svg></div><div style="min-width:0"><div class="h2">Base</div><div class="s">L2 on Ethereum · Chain ID 8453 · ETH</div></div></div>
+<div class="sec" style="padding-top:18px"><span class="e">Default RPC</span></div>
+<div class="row"><div class="lg"><svg class="i" style="width:19px;height:19px"><use href="#i-node"/></svg></div><div class="m"><b>base-rpc.publicnode.com<span class="tg">Built In</span></b><span>Can't be deleted</span></div><div class="rd"></div></div>
+<div class="sec"><span class="e">Custom RPCs</span></div>
+<div class="row"><div class="lg"><svg class="i" style="width:19px;height:19px"><use href="#i-node"/></svg></div><div class="m"><b>base.my-node.example</b><span><span class="stw ok">Working</span> · in use since 19 Nov</span></div><div class="rd on"></div></div>
+<div class="fld bad" style="margin-top:16px"><span class="lab">Add Custom RPC</span><span class="val ty" style="font-family:'JetBrains Mono',monospace;font-size:13.5px;word-break:break-all">http://192.168.1.20:8545</span><span class="ta" style="padding:8px 10px;font-size:14px">Add</span></div>
+<div class="ferr"><svg class="i"><use href="#i-alert"/></svg>This isn't a valid https address</div>
+<div class="sec" style="padding-top:16px"><span class="e">Data Provider Order</span></div>
+<div class="row nl0"><span class="num">1</span><div class="m"><b>Blockscout</b><span><span class="stw ok">Working</span> · balances and history</span></div><svg class="i drag"><use href="#i-drag"/></svg></div>
+<div class="row"><span class="num">2</span><div class="m"><b>Etherscan</b><span><span class="stw off">Off</span> · needs an API key</span></div><svg class="i drag"><use href="#i-drag"/></svg></div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Network <small>B4 · page</small></h4><ul>
+<li><b>Copy:</b> “Default RPC” (tag “Built In”) · “Custom RPCs” · “Add Custom RPC” · “Data Provider Order” · error “This isn't a valid https address”.</li>
+<li><b>The active RPC is a radio choice</b> that applies immediately. The default can't be deleted, and its row says so instead of hiding a menu.</li>
+<li><b>Adding is inline:</b> the field validates on Add or blur (K5 pattern), and a valid address becomes a new radio row.</li>
+<li><b>Provider order uses drag handles</b>, with numbers so the order reads without dragging. Long-press anywhere on the row also drags.</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="b5"><div class="dev"><div class="ph dk">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Blockscout</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="px" style="display:flex;align-items:center;gap:14px;margin-top:2px"><div class="lg big"><svg class="i" style="width:26px;height:26px"><use href="#i-node"/></svg></div><div style="min-width:0"><div class="h2">Blockscout</div><div class="s"><span class="stw ok">Working</span> · open-source explorer</div></div></div>
+<div class="px" style="margin-top:14px"><div class="okl" style="font-size:14px;color:var(--ink)"><svg class="i"><use href="#i-check"/></svg>Works without an API Key</div></div>
+<div class="px" style="margin-top:6px"><span class="tg" style="margin:0">Anonymous</span></div>
+<div class="kv" style="margin-top:12px"><div><span>Website</span><b class="t">blockscout.com ↗</b></div><div><span>Used For</span><b class="t">Balances, history, tokens</b></div><div><span>Limits</span><b class="t">Shared public limit</b></div></div>
+<div class="sec" style="padding-top:16px"><span class="e">Supported Networks · 14</span></div>
+<div class="px" style="display:flex;align-items:center;gap:10px"><span class="chain-dots" style="margin-left:4px"><svg><use href="#l-eth"/></svg><svg><use href="#l-base"/></svg><svg><use href="#l-arb"/></svg><svg><use href="#l-op"/></svg></span><span class="s" style="color:var(--ink)">Ethereum, Base, Arbitrum, Optimism and 10 more</span></div>
+<div class="sec" style="padding-top:18px"><span class="e">Configure API Key</span></div>
+<div class="fld" style="margin-top:10px"><span class="lab">API Key (Optional)</span><span class="val">Paste a key for higher limits</span><div class="ib"><svg class="i"><use href="#i-paste"/></svg></div></div>
+<div class="fhint">Stored in the vault on this phone. Lumio sends it only to Blockscout.</div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Provider <small>B5 · page · dark</small></h4><ul>
+<li><b>Copy:</b> “Works without an API Key” · tags “Privacy First” “Anonymous” “MEV Protection” · “Supported Networks” · “Configure API Key” · status “Working” “Rate-Limited” “Off”.</li>
+<li><b>Tags appear only when they're true.</b> Blockscout gets "Anonymous" (no sign-up). It doesn't broadcast transactions, so it gets no MEV tag. Provider facts are samples until WP10 checks each one against its docs.</li>
+<li><b>The key is optional and kept in the vault.</b> The field never shows a saved key back in full: it shows "Saved · ends in 7f3a" with a text action to remove it.</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="j2"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Display</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="row nl0"><div class="m"><b>Hide Balances</b><span>Shows •••• in place of every amount</span></div><div class="swt"></div></div>
+<div class="row"><div class="m"><b>Currency</b><span>Prices and totals</span></div><span class="vr n">USD</span><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="m"><b>Theme</b><span>Light, dark or as the phone is set</span></div><span class="vr">Follow System</span><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="sec" style="padding-top:22px"><span class="e">Hide Small Balances</span><span class="sldv">$1.00</span></div>
+<div class="sld"><i class="tr"></i><i class="fl" style="width:calc((100% - 22px)*.1)"></i><i class="th" style="left:calc(11px + (100% - 22px)*.1)"></i></div>
+<div class="sldl"><span>$0</span><span>$10</span></div>
+<p class="s px" style="margin-top:10px">Assets worth less than $1.00 are left out of balance lists. At $0, everything shows.</p>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Display <small>J2 · page</small></h4><ul>
+<li><b>Copy:</b> “Hide Balances” · “Currency” (USD, EUR, GBP, JPY, CHF) · “Theme” · “Hide Small Balances” with “$0–$10” and the value above the slider.</li>
+<li><b>One control per choice:</b> a switch for on/off, a row that opens a radio sheet for lists, and a slider for amounts. Everything applies at once. <span class="pt">P3</span></li>
+<li><b>The slider moves in $0.50 steps</b>, and its live value sits on the section line, where your eye already is.</li>
+</ul></figcaption></figure>
+
+<figure class="shot"><div class="dev"><div class="ph dk">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Display</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="row nl0"><div class="m"><b>Hide Balances</b><span>Shows •••• in place of every amount</span></div><div class="swt"></div></div>
+<div class="row"><div class="m"><b>Currency</b><span>Prices and totals</span></div><span class="vr n">USD</span><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="m"><b>Theme</b><span>Light, dark or as the phone is set</span></div><span class="vr">Follow System</span><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="scr"></div>
+<div class="sh" style="top:368px">
+<div class="gr"></div>
+<div class="h2 px" style="margin:12px 0 4px">Currency</div>
+<div class="row nl0"><div class="m"><b>US Dollar</b><span>USD · $</span></div><div class="rd on"></div></div>
+<div class="row"><div class="m"><b>Euro</b><span>EUR · €</span></div><div class="rd"></div></div>
+<div class="row"><div class="m"><b>British Pound</b><span>GBP · £</span></div><div class="rd"></div></div>
+<div class="row"><div class="m"><b>Japanese Yen</b><span>JPY · ¥</span></div><div class="rd"></div></div>
+<div class="row"><div class="m"><b>Swiss Franc</b><span>CHF</span></div><div class="rd"></div></div>
+</div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Display · Currency <small>J2 · radio sheet · dark</small></h4><ul>
+<li><b>Five radio rows, and a choice applies and closes the sheet.</b> Every total and price redraws in the new currency without an odometer roll, because it isn't a change in value.</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="j3"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Transactions</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="row nl0"><div class="m"><b>Hide Spam</b><span>Keeps spam and scam transfers out of Activity. You can still show them there.</span></div><div class="swt on"></div></div>
+<div class="sec" style="padding-top:22px"><span class="e">Last Chance before Sending</span><span class="sldv">3 s</span></div>
+<div class="sld"><i class="tr"></i><i class="fl" style="width:calc((100% - 22px)*.3)"></i><i class="tk" style="left:calc(11px + (100% - 22px)*.4)"></i><i class="tk" style="left:calc(11px + (100% - 22px)*.5)"></i><i class="tk" style="left:calc(11px + (100% - 22px)*.6)"></i><i class="tk" style="left:calc(11px + (100% - 22px)*.7)"></i><i class="tk" style="left:calc(11px + (100% - 22px)*.8)"></i><i class="tk" style="left:calc(11px + (100% - 22px)*.9)"></i><i class="tk" style="left:calc(100% - 11px)"></i><i class="th" style="left:calc(11px + (100% - 22px)*.3)"></i></div>
+<div class="sldl"><span>0 s</span><span>10 s</span></div>
+<p class="s px" style="margin-top:10px">After Lensly signs, Lumio waits this long before sending, so you can still stop it. At 0 s it sends at once.</p>
+<div class="note" style="margin-top:16px"><svg class="i"><use href="#i-info"/></svg><span>The countdown shows on "Signed by Lensly", with Send Now and Stop, Don't Send. The default is 3 seconds.</span></div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Transactions <small>J3 · page</small></h4><ul>
+<li><b>Copy:</b> “Hide Spam” · “Last Chance before Sending” (0–10 s, default 3 s).</li>
+<li><b>A discrete slider with a tick for every second.</b> The live value sits on the section line. Each step gives a soft tick haptic.</li>
+<li><b>It explains its effect in one sentence</b>, including what 0 s means, so nobody turns off the only real undo by accident. <span class="pt">P4</span></li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="j4"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Networks</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<p class="s px" style="margin-top:2px">55 EVM networks · 4 test networks</p>
+<div class="srch" style="margin-top:10px"><svg class="i"><use href="#i-search"/></svg><span style="color:var(--ink2)">Search networks</span></div>
+<div class="sec" style="padding-top:16px"><span class="e">Mainnet</span><span class="s">12 on</span></div>
+<div class="row"><div class="lg"><svg><use href="#l-eth"/></svg></div><div class="m"><b>Ethereum</b><span>ID 1 · built-in RPC</span></div><div class="swt on"></div></div>
+<div class="row"><div class="lg"><svg><use href="#l-base"/></svg></div><div class="m"><b>Base</b><span>ID 8453 · custom RPC in use</span></div><div class="swt on"></div></div>
+<div class="row"><div class="lg"><svg><use href="#l-arb"/></svg></div><div class="m"><b>Arbitrum</b><span>ID 42161 · built-in RPC</span></div><div class="swt on"></div></div>
+<div class="row"><div class="lg"><svg><use href="#l-op"/></svg></div><div class="m"><b>Optimism</b><span>ID 10 · off</span></div><div class="swt"></div></div>
+<div class="sec"><span class="e">Testnet</span><span class="s">4 on</span></div>
+<div class="row"><div class="lg"><svg><use href="#l-mon"/></svg></div><div class="m"><b>Monad Testnet<span class="dim-badge">DEFAULT</span></b><span>ID 10143 · where Send starts</span></div><div class="swt on"></div></div>
+<div class="px"><span class="ta"><svg class="i"><use href="#i-plus"/></svg>Add Custom Network</span></div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Networks <small>J4 · page</small></h4><ul>
+<li><b>Copy:</b> “55 EVM networks · 4 test networks” · “Mainnet” · “Testnet” · “Add Custom Network”.</li>
+<li><b>The switch turns a network on or off. Tapping the rest of the row pushes Network (B4)</b> for RPCs and provider order. The switches are the same ones as on Test Networks (A5).</li>
+<li><b>A search field instead of a long scroll</b>, because 55 networks is too many to scan. Bitcoin, Solana and Algorand follow below without switches, because each has a single network per side.</li>
+</ul></figcaption></figure>
+<figure class="shot" id="j5"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Data Providers</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<p class="s px" style="margin-top:2px">Lumio asks providers in this order and moves to the next one if a provider fails. Drag to change the order.</p>
+<div class="sec" style="padding-top:12px"><span class="e">EVM Networks</span></div>
+<div class="row nl0"><span class="num">1</span><div class="m"><b>Blockscout</b><span><span class="stw ok">Working</span> · balances and history</span></div><svg class="i drag"><use href="#i-drag"/></svg></div>
+<div class="row"><span class="num">2</span><div class="m"><b>PublicNode</b><span><span class="stw ok">Working</span> · RPC for most networks</span></div><svg class="i drag"><use href="#i-drag"/></svg></div>
+<div class="row"><span class="num">3</span><div class="m"><b>Etherscan</b><span><span class="stw off">Off</span> · needs an API key</span></div><svg class="i drag"><use href="#i-drag"/></svg></div>
+<div class="sec"><span class="e">Bitcoin</span></div>
+<div class="row nl0"><span class="num">1</span><div class="m"><b>mempool.space</b><span><span class="stw wait">Rate-Limited</span> · retrying in 20 s</span></div><svg class="i drag"><use href="#i-drag"/></svg></div>
+<div class="row"><span class="num">2</span><div class="m"><b>Blockstream Esplora</b><span><span class="stw ok">Working</span> · in use now</span></div><svg class="i drag"><use href="#i-drag"/></svg></div>
+<div class="sec"><span class="e">Solana and Algorand</span></div>
+<div class="row nl0"><span class="num">1</span><div class="m"><b>Solana Public RPC</b><span><span class="stw ok">Working</span> · Solana</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Data Providers <small>J5 · page</small></h4><ul>
+<li><b>Copy:</b> status words “Working” “Rate-Limited” “Off”, each with its glyph.</li>
+<li><b>Grouped by what they serve, numbered and draggable.</b> The order applies immediately. A rate-limited provider says when it will retry, and the next one takes over. <span class="pt">P4</span></li>
+<li><b>Tapping a row pushes Provider (B5).</b> A group with a single provider has a chevron instead of a drag handle.</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="j6"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Wallets</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="row"><div class="av"><svg><use href="#emb-b"/></svg></div><div class="m"><b>Air 1<span class="dim-badge">ACTIVE</span></b><span>30 accounts · paired 21 Nov</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="av"><svg><use href="#emb-s"/></svg></div><div class="m"><b>Air 2</b><span>3 accounts · paired 18 Nov</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="px"><span class="ta"><svg class="i"><use href="#i-plus"/></svg>Pair Another Wallet</span></div>
+<p class="s px" style="margin-top:10px">Wallet and account names come from Lensly. Rename them there, then re-pair.</p>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Wallets <small>J6 · page 1 of 2</small></h4><ul>
+<li><b>Copy:</b> “Wallets” · “Pair Another Wallet” · the naming rule in one line.</li>
+<li><b>The same rows as the Accounts tab</b>, but each one opens the wallet's settings, not its accounts. Part 1's Settings has no Wallets row, which is open question 2.</li>
+</ul></figcaption></figure>
+
+<figure class="shot"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Air 1</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="px" style="display:flex;align-items:center;gap:14px;margin-top:2px"><div class="av" style="width:56px;height:56px;border-radius:16px;flex:none"><svg style="width:44px;height:44px"><use href="#emb-b"/></svg></div><div style="min-width:0"><div class="h2">Air 1</div><div class="s">Named on Lensly · can't be edited here</div></div></div>
+<div class="kv" style="margin-top:14px"><div><span>Paired</span><b class="t">21 Nov 2026</b></div><div><span>Accounts</span><b class="t">30 in 4 Lensly apps</b></div><div><span>Address Book</span><b class="t">14 entries</b></div></div>
+<div class="row" style="margin-top:12px"><div class="lg"><svg class="i" style="width:19px;height:19px"><use href="#i-refresh"/></svg></div><div class="m"><b>Re-Pair with Lensly</b><span>Adds new accounts, names and address-book entries. Keeps your watchlist and settings.</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="lg" style="color:var(--dn)"><svg class="i" style="width:19px;height:19px"><use href="#i-trash"/></svg></div><div class="m"><b style="color:var(--dn)">Remove from Lumio</b><span>Lensly and your keys are not affected</span></div></div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Wallet Settings <small>J6 · page 2 of 2</small></h4><ul>
+<li><b>Copy:</b> “Re-Pair with Lensly” · “Remove from Lumio”.</li>
+<li><b>Facts, then the two actions.</b> Re-pair leads into I15. The destructive row is rose, sits last, and states what it leaves untouched.</li>
+</ul></figcaption></figure>
+
+<figure class="shot"><div class="dev"><div class="ph dk">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Air 1</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="px" style="display:flex;align-items:center;gap:14px;margin-top:2px"><div class="av" style="width:56px;height:56px;border-radius:16px;flex:none"><svg style="width:44px;height:44px"><use href="#emb-b"/></svg></div><div style="min-width:0"><div class="h2">Air 1</div><div class="s">Named on Lensly · can't be edited here</div></div></div>
+<div class="kv" style="margin-top:14px"><div><span>Paired</span><b class="t">21 Nov 2026</b></div><div><span>Accounts</span><b class="t">30 in 4 Lensly apps</b></div><div><span>Address Book</span><b class="t">14 entries</b></div></div>
+<div class="scr"></div>
+<div class="dlg">
+<div class="h2">Remove Air 1 from Lumio?</div>
+<p class="b" style="margin-top:8px;color:var(--ink2)">Lensly and your keys are not affected. You can pair Air 1 again at any time.</p>
+<div class="cap w ro">Remove Air 1</div>
+<span class="ta">Cancel</span>
+</div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Remove Wallet <small>J6 · dialog · dark</small></h4><ul>
+<li><b>Copy:</b> “Remove Air 1 from Lumio?” · “Lensly and your keys are not affected.”</li>
+<li><b>The one rose capsule in the kit</b> (rose fill, ink label, over 6:1 contrast in both themes). Cancel is the text action. No checkbox is needed, because pairing again restores everything.</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="j7"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Address Book</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="note" style="margin-top:2px"><svg class="i"><use href="#i-info"/></svg><span>Read only · edited on Lensly</span></div>
+<div class="srch" style="margin-top:12px"><svg class="i"><use href="#i-search"/></svg><span style="color:var(--ink2)">Search names and addresses</span></div>
+<div class="sec" style="padding-top:16px"><span class="e">Exchanges · 2</span></div>
+<div class="row"><div class="mono-d">ED</div><div class="m"><b>Exchange Deposit</b><span>ETH and USDC deposits · 0x9f3c…41d0</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="mono-d">KB</div><div class="m"><b>Kraken BTC</b><span>Bitcoin · bc1q…8m4t</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="sec"><span class="e">Friends · 3</span></div>
+<div class="row"><div class="mono-d">LP</div><div class="m"><b>Lena Park</b><span>Monad test buddy · 0x4b1e…a07c</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="mono-d">OH</div><div class="m"><b>Omar Haddad</b><span>Solana · 9wQf…Lk3T</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="mono-d">MS</div><div class="m"><b>Mika Sato</b><span>Algorand · 5QXV…ZK7A</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Address Book <small>J7 · page</small></h4><ul>
+<li><b>Copy:</b> banner “Read only · edited on Lensly” · empty “No entries yet. Add them on Lensly, then re-pair.”</li>
+<li><b>Grouped by the Lensly group</b>, with a count in each eyebrow. All four chain families sit side by side, and the subtitle names the chain when it isn't EVM.</li>
+<li><b>Tapping a row opens Address-Book Info (E3)</b> as the one sheet, with Edit on Lensly leading to the handoff page.</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="j8"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Security</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="row setrow"><div class="lg"><svg class="i"><use href="#i-key"/></svg></div><div class="m"><b>Password</b><span>Change your Lumio password</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row setrow"><div class="lg"><svg class="i"><use href="#i-shield"/></svg></div><div class="m"><b>Duress Password</b><span>Opens an empty Lumio if you're forced to unlock</span></div><span class="vr" style="color:var(--emt)">Not Set</span><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row setrow"><div class="lg"><svg class="i"><use href="#i-finger"/></svg></div><div class="m"><b>Device Protection</b><span>Fingerprint or face</span></div><div class="swt on"></div></div>
+<div class="row setrow"><div class="lg"><svg class="i"><use href="#i-hand"/></svg></div><div class="m"><b>Hidden Entry Gesture</b><span>How you open Lumio</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row setrow"><div class="lg"><svg class="i"><use href="#i-clock"/></svg></div><div class="m"><b>Auto-Lock</b><span>When Lumio locks itself</span></div><span class="vr">After 1 Minute</span><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="note" style="margin-top:12px"><svg class="i"><use href="#i-info"/></svg><span>Each change asks for your current password first.</span></div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Security <small>J8 · page</small></h4><ul>
+<li><b>Copy:</b> “Password” · “Duress Password” (“Not Set”) · “Device Protection” · “Hidden Entry Gesture” · “Auto-Lock” (“Immediately” “After 1 Minute” “After 5 Minutes”).</li>
+<li><b>Values on the right, in words.</b> "Not Set" uses spark text because it needs you, the same item as in Finish Setting Up. Auto-Lock opens a three-row radio sheet like Currency.</li>
+<li><b>Every change asks for the current password first</b>, and the page says so before you try. <span class="pt">P4</span></li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="j9"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Change Password</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="fld bad" style="margin-top:20px"><span class="lab">Current Password</span><span class="val ty n" style="letter-spacing:.14em">••••••••</span><div class="ib"><svg class="i"><use href="#i-eye"/></svg></div></div>
+<div class="ferr"><svg class="i"><use href="#i-alert"/></svg>That isn't your current password</div>
+<div class="fld" style="margin-top:22px"><span class="lab">New Password</span><span class="val">At least 12 characters</span><div class="ib"><svg class="i"><use href="#i-eye"/></svg></div></div>
+<div class="fld" style="margin-top:22px"><span class="lab">Repeat New Password</span><span class="val"></span><div class="ib"><svg class="i"><use href="#i-eye"/></svg></div></div>
+<div class="foot"><div class="hint">Fill in all three fields to continue</div><div class="cap w off">Change Password</div></div><div class="hi"></div>
+</div></div>
+<figcaption><h4>Change Password <small>J9 · page</small></h4><ul>
+<li><b>Copy:</b> “Current Password” “New Password” “Repeat New Password” · “Change Password” · error “That isn't your current password”.</li>
+<li><b>Wrong tries follow the shared lockout rules</b> used by unlock. The error stays in the K5 pattern and never says how close you are to a lockout.</li>
+<li><b>The disabled capsule says why</b>, as everywhere in the kit.</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="j10"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tn">TESTNET · TEST FUNDS HAVE NO VALUE</div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Add Token</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="row nl0" style="min-height:54px"><div class="lg"><svg><use href="#l-mon"/></svg></div><div class="m"><b>Monad Testnet</b><span>Network for this token</span></div><span class="ta" style="font-size:13.5px">Change</span></div>
+<div class="fld on" style="margin-top:14px"><span class="lab">Token Contract Address</span><span class="val agrid" style="font-size:13px;line-height:20px;column-gap:7px;margin:8px 0;color:var(--ink)"><span class="px0">0x</span><span>3a98</span><span>f1c2</span><span>7b40</span><span>d6e5</span><span>9c13</span><span></span><span>08af</span><span>52d7</span><span>e4b1</span><span>6c0e</span><span>a2f7</span></span><div class="ib"><svg class="i"><use href="#i-paste"/></svg></div></div>
+<div class="px" style="margin-top:8px"><div class="okl"><svg class="i"><use href="#i-check"/></svg>Found on Monad Testnet</div></div>
+<div class="kv" style="margin-top:2px"><div><span>Name</span><b class="t">Tiny Test Token</b></div><div><span>Symbol</span><b>TINY</b></div><div><span>Decimals</span><b>18</b></div><div><span>PulsarNova Holds</span><b>1,200 TINY</b></div></div>
+<div class="note" style="margin-top:10px"><svg class="i"><use href="#i-alert"/></svg><span>Anyone can create a token with any name. Add only tokens you trust.</span></div>
+<div class="foot"><div class="cap w">Add Token</div></div><div class="hi"></div>
+</div></div>
+<figcaption><h4>Add Token <small>J10 · page · sample token</small></h4><ul>
+<li><b>Copy:</b> “Token Contract Address” · fetched “Symbol” “Decimals” · “Add Token” · error “No token found at this address on {network}”.</li>
+<li><b>The address is formatted as you paste:</b> 0x plus groups of four, wrapped onto two lines in the field. Details are fetched once the address is valid, and nothing is typed by hand. <span class="pt">P5</span></li>
+<li><b>A spoofing warning sits above the capsule</b>, because a token's name proves nothing.</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="j11"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">About Lumio</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="ctr" style="margin-top:28px"><svg width="72" height="72" aria-hidden="true"><use href="#mark"/></svg><div class="h2" style="margin-top:12px">Lumio</div><div class="s">The AirVault companion app</div><div class="n s" style="margin-top:6px;color:var(--ink)">Version 0.1.0</div></div>
+<div class="note" style="margin-top:24px"><svg class="i"><use href="#i-alert"/></svg><span>AirVault has no token, no sale and no support team. Anyone who says otherwise is trying to take your money.</span></div>
+<div class="row" style="margin-top:10px"><div class="lg"><svg class="i" style="width:19px;height:19px"><use href="#i-doc"/></svg></div><div class="m"><b>Licences</b><span>Open-source software in Lumio</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="lg"><svg class="i" style="width:19px;height:19px"><use href="#i-book"/></svg></div><div class="m"><b>How the Air Gap Works</b><span>4 min read</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>About Lumio <small>J11 · page 1 of 2</small></h4><ul>
+<li><b>Copy:</b> “Version 0.1.0” · “AirVault has no token, no sale and no support team.” · “Licences”.</li>
+<li><b>The anti-scam line is a note, not small print.</b> It repeats the onboarding promise where people look when someone contacts them. <span class="pt">P4</span></li>
+</ul></figcaption></figure>
+
+<figure class="shot"><div class="dev"><div class="ph dk">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><svg class="i"><use href="#i-back"/></svg></div><div class="t">Licences</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<p class="s px" style="margin-top:2px">Lumio is built with these open-source projects. Tap one to read its licence.</p>
+<div class="row nl0" style="margin-top:6px"><div class="m"><b>Archivo</b><span>SIL Open Font License 1.1</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="m"><b>JetBrains Mono</b><span>SIL Open Font License 1.1</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="m"><b>Jetpack Compose</b><span>Apache License 2.0</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="m"><b>Kotlin</b><span>Apache License 2.0</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="m"><b>AndroidX</b><span>Apache License 2.0</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row"><div class="m"><b>18 More</b><span>Generated from the build's dependency list</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="hi"></div>
+</div></div>
+<figcaption><h4>Licences <small>J11 · page 2 of 2 · dark</small></h4><ul>
+<li><b>Plain rows, generated at build time</b>, so the list can't drift from what ships. Each row pushes the full licence text as a reading page.</li>
+</ul></figcaption></figure>
+
+<figure class="shot" id="j12"><div class="dev"><div class="ph">
+<div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div>
+<div class="tb"><div class="ib"><div class="av"><svg><use href="#emb-b"/></svg></div></div><div class="t">Settings</div><div class="ib"><svg class="i"><use href="#i-lock"/></svg></div></div>
+<div class="row setrow"><div class="lg"><svg class="i"><use href="#i-sun"/></svg></div><div class="m"><b>Display</b><span>Balances shown · USD · Follow system theme</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row setrow"><div class="lg"><svg class="i"><use href="#i-send"/></svg></div><div class="m"><b>Transactions</b><span>Spam hidden · 3 s last chance before sending</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row setrow"><div class="lg"><svg class="i"><use href="#i-expl"/></svg></div><div class="m"><b>Networks</b><span>55 EVM networks · 4 test networks</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row setrow"><div class="lg"><svg class="i"><use href="#i-lock"/></svg></div><div class="m"><b>Security</b><span>Password · Duress not set · Fingerprint</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row setrow"><div class="lg"><svg class="i"><use href="#i-info"/></svg></div><div class="m"><b>About Lumio</b><span>Version 0.1.0 · Licences</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+<div class="row setrow nl0"><div class="lg" style="color:var(--dn)"><svg class="i"><use href="#i-alert"/></svg></div><div class="m"><b style="color:var(--dn)">Reset Lumio</b><span>Erase pairings and settings on this phone</span></div></div>
+<div class="scr"></div>
+<div class="dlg">
+<div class="h2">Reset Lumio?</div>
+<p class="b" style="margin-top:8px;color:var(--ink2)">Erases pairings, settings and cached balances on this phone. Lensly and your keys are not affected.</p>
+<div class="chk" style="margin-top:8px"><div class="cbx"></div><span>I understand this can't be undone</span></div>
+<div class="cap w off" style="margin-top:12px">Reset Lumio</div>
+<div class="s ctr" style="margin-top:8px">Tick the box above to continue</div>
+<span class="ta">Cancel</span>
+</div>
+<nav class="nav"><a><svg class="i"><use href="#i-home"/></svg>Home</a><a><svg class="i"><use href="#i-acct"/></svg>Accounts</a><a><svg class="i"><use href="#i-port"/></svg>Portfolio</a><a><svg class="i"><use href="#i-expl"/></svg>Explore</a><a class="on"><svg class="i"><use href="#i-set"/></svg>Settings</a></nav><div class="hi"></div>
+</div></div>
+<figcaption><h4>Reset Lumio? <small>J12 · dialog</small></h4><ul>
+<li><b>Copy:</b> “Reset Lumio?” · “Erases pairings, settings and cached balances on this phone. Lensly and your keys are not affected.” · “I understand this can't be undone” · “Reset Lumio” · “Cancel”.</li>
+<li><b>A standard checkbox, then the rose capsule.</b> Until the box is ticked the capsule is disabled and says why. Once ticked, it fills rose like Remove Air 1. <span class="pt">P4</span></li>
+<li><b>After reset, onboarding starts again at Welcome (I1).</b> The camera cover and gesture are unchanged.</li>
+</ul></figcaption></figure>
+</div>
+</div></section>
+
+<footer class="wrap" style="padding:40px 28px 80px;border-top:1px solid var(--rule);font-size:13.5px;color:var(--tx2)">
+<div style="display:flex;align-items:center;gap:12px"><svg width="28" height="28" aria-hidden="true"><use href="#mark"/></svg><span><b style="color:var(--tx);font-stretch:114%">Clear Air · Part 2</b> · Remaining Lumio screens · 21 Nov 2026 · No repository changes. <a href="./locked/2026-11-21-lumio-clear-air-part-1.html" style="color:var(--tx)">Part 1</a> is locked.</span></div>
+</footer>
+
+<script>
+(function(){var r=document.documentElement,b=document.querySelectorAll('.toggle button');
+function set(t){if(t==='system'){r.removeAttribute('data-theme')}else{r.setAttribute('data-theme',t)}b.forEach(function(x){x.setAttribute('aria-pressed',String(x.getAttribute('data-t')===t))});try{localStorage.setItem('clearair-theme',t)}catch(e){}}
+b.forEach(function(x){x.addEventListener('click',function(){set(x.getAttribute('data-t'))})});
+var s='system';try{s=localStorage.getItem('clearair-theme')||'system'}catch(e){}set(s)})();
+</script>
+</body>
+</html>
