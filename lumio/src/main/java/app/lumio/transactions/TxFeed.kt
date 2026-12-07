@@ -11,8 +11,11 @@ import app.lumio.evm.EvmCatalog
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmSettingsStore
 
-/** One row of the feed: the transaction, its value in dollars when a price is known, its comment, and the chain it is on. */
-data class TxFeedItem(val tx: LumioTx, val usd: Double? = null, val comment: String? = null, val chain: String = "")
+/**
+ * One row of the feed: the transaction, its value in dollars when a price is known, its comment, the chain it is on, and how many broadcast
+ * attempts its send has ([attempts]; one for a send that was broadcast once).
+ */
+data class TxFeedItem(val tx: LumioTx, val usd: Double? = null, val comment: String? = null, val chain: String = "", val attempts: Int = 1)
 
 /** A page of the feed, with the number of transactions that the filter matches in all. */
 data class TxPage(val items: List<TxFeedItem>, val count: Int) {
@@ -51,9 +54,10 @@ internal suspend fun accountPage(app: LumioApp, vault: LumioVault, addresses: Se
     val query = TxQuery(accounts = addresses, networks = networks)
     val chains = vaultChains(app, vault)
     val notes = store.comments().associate { it.txId to it.text }
+    val attemptCounts = vault.attempts.countsByTxid()
     val matches = store.search(query)
     val items = matches.take(limit).map { tx ->
-        TxFeedItem(tx = tx, comment = notes[tx.id], chain = chainLabel(tx.network, chains))
+        TxFeedItem(tx = tx, comment = notes[tx.id], chain = chainLabel(tx.network, chains), attempts = attemptCounts[tx.hash] ?: 1)
     }
     return TxPage(items = items, count = matches.size)
 }

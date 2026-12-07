@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -55,6 +56,7 @@ fun ClearAirStopSlider(
     showStops: Boolean = true,
     surface: Color? = null,
     labelLift: Dp = 0.dp,
+    labelStyle: TextStyle = ClearAirType.label,
 ) {
     val palette = LocalClearAirPalette.current
     val last = (labels.size - 1).coerceAtLeast(1)
@@ -106,7 +108,7 @@ fun ClearAirStopSlider(
             labels.forEachIndexed { index, label ->
                 Text(
                     text = label,
-                    style = ClearAirType.label,
+                    style = labelStyle,
                     color = if (index == selected) palette.ink else palette.ink2,
                 )
             }

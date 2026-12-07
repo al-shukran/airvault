@@ -287,6 +287,19 @@ class LumioScreenshotTest {
     }
 
     @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun settingsTransactionsLight() = compose.lumioSnapshot("settings_transactions_light", frame = frameSize) {
+        TransactionsSettingsPage(
+            settings = TransactionSettings(),
+            notice = null,
+            onHideSpam = {},
+            onLastChance = {},
+            offline = null, onLock = {}, onBack = {},
+            comments = { CommentBackupRows(onExport = {}, onImport = {}, notice = null) },
+        )
+    }
+
+    @Test
     fun settingsTransactionsSpamShownSendAtOnce() = compose.lumioSnapshot("settings_transactions_spam_shown") {
         TransactionsSettingsPage(
             settings = TransactionSettings(hideSpam = false, lastChanceSeconds = 0),
