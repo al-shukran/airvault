@@ -217,6 +217,7 @@ internal object PortfolioReads {
             )
             val store = vault.txs
             val chainNames = vaultChains(app, vault)
+            val attemptCounts = vault.attempts.countsByTxid()
             // One read of the store: the spam that the board hides is counted from the same matches, not by a second read.
             val matches = store.search(query.copy(includeSpam = true))
             val shown = if (includeSpam) matches else matches.filterNot { it.spam }
@@ -229,6 +230,7 @@ internal object PortfolioReads {
                     tx = tx,
                     usd = price?.let { BigDecimal(tx.amount).movePointLeft(tx.asset.decimals).toDouble() * it.usd },
                     chain = chainLabel(tx.network, chainNames),
+                    attempts = attemptCounts[tx.hash] ?: 1,
                 )
             }
             ActivityPage(items, matches.size - shown.size, names)

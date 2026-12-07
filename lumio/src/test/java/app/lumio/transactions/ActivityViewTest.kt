@@ -130,6 +130,34 @@ class ActivityViewTest {
     }
 
     @Test
+    fun aPendingSendBroadcastTwiceSaysItsAttemptsAfterConfirming() {
+        val line = ActivityText.line(
+            tx(TxDirection.OUT, "250000000000000000", TxStatus.PENDING),
+            chain = "Bitcoin",
+            usd = null,
+            party = "Lena Park",
+            zone = zone,
+            attempts = 2,
+        )
+
+        assertEquals("Confirming · 2 attempts · To Lena Park · Bitcoin", line.detail)
+    }
+
+    @Test
+    fun aPendingSendBroadcastOnceSaysNoCount() {
+        val line = ActivityText.line(tx(TxDirection.OUT, "250000000000000000", TxStatus.PENDING), chain = "Bitcoin", usd = null, party = "Lena Park", zone = zone, attempts = 1)
+
+        assertEquals("Confirming · To Lena Park · Bitcoin", line.detail)
+    }
+
+    @Test
+    fun aConfirmedSendSaysNoCountEvenWithSeveralAttempts() {
+        val line = ActivityText.line(tx(TxDirection.OUT, "250000000000000000"), chain = "Bitcoin", usd = null, party = "Lena Park", zone = zone, attempts = 2)
+
+        assertEquals("To Lena Park · Bitcoin · 15:00", line.detail)
+    }
+
+    @Test
     fun aZeroAmountIsTheFeeOnly() {
         val line = ActivityText.line(tx(TxDirection.OUT, "0", input = "0x"), chain = "Base", usd = null, party = "FelixStone", zone = zone)
 
