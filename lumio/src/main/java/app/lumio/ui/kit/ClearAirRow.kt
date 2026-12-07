@@ -211,7 +211,7 @@ fun ClearAirRow(
                     // The word joiner keeps the suffix on its last word's line; the description is spoken without the suffix's placeholder.
                     Text(
                         text = buildAnnotatedString {
-                            append(description)
+                            append(shownDescription ?: description)
                             append(WORD_JOINER)
                             appendInlineContent(SUFFIX)
                         },

@@ -1,5 +1,8 @@
 package app.lumio.ui.portfolio
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import app.lumio.DebugDemoData
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -94,11 +97,16 @@ import app.lumio.ui.kit.Designed
 import app.lumio.ui.kit.Gap
 import app.lumio.ui.kit.HiddenSmallLine
 import app.lumio.ui.kit.LocalFiat
+import app.lumio.ui.kit.LocalValueStacked
 import app.lumio.ui.kit.ROW_DESCRIPTION
 import app.lumio.ui.kit.RowStack
 import app.lumio.ui.kit.TESTNET_HATCH_HEIGHT
+import app.lumio.ui.kit.ValueLayout
+import app.lumio.ui.kit.ValueRow
 import app.lumio.ui.kit.designedHeight
 import app.lumio.ui.kit.inLineBox
+import app.lumio.ui.kit.valueWidthPx
+import app.lumio.ui.kit.valuesStack
 import app.lumio.ui.transactions.ActivityRowItem
 import java.time.ZoneId
 import kotlin.math.ceil
@@ -142,51 +150,62 @@ fun PortfolioScreen(
             val rows = holdings?.let { PortfolioView.rows(it, filter) }.orEmpty()
             val listed = if (showSmall) rows else rows.filterNot { hidesSmall(it.usd) }
             // The blocks and rows are stacked by their designed heights, so a half pixel of each does not add up down the page at a fractional density.
-            RowStack(modifier = Modifier.fillMaxWidth()) {
-                // The hero is centred over its numerals, with its eyebrow over it.
-                Gap(EYEBROW_TOP)
-                Block(EYEBROW_LINE) {
-                    ClearAirEyebrow(text = "$walletName · Total Balance", modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter), top = 0.dp, bottom = 0.dp)
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val widthPx = with(LocalDensity.current) { maxWidth.roundToPx() }
+                val measurer = rememberTextMeasurer()
+                // The list's values stack under their names together, when one name would break (#1795, D3 C).
+                val valuePxs = listed.map { measurer.valueWidthPx(valueLinesOf(it, showBalance, zone, nowMs)) }
+                val valueRows = listed.mapIndexed { index, row ->
+                    ValueRow(title = row.title, description = describe(row, showBalance, networkName), valuePx = valuePxs[index], chevron = false)
                 }
-                if (holdings != null) {
-                    val total = PortfolioView.total(holdings)
-                    Gap(HERO_TOP)
-                    Block(HERO_LINE) {
-                        ClearAirAmount(
-                            // Funds with no price have no total, so the hero says so and the rows below show the coins.
-                            text = total.usd?.let { LocalFiat.current.amount(it) } ?: "—",
-                            hidden = !showBalance,
-                            style = ClearAirType.hero.inLineBox(),
-                            modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter),
-                        )
+                val stacked = valuesStack(valueRows, widthPx)
+                RowStack(modifier = Modifier.fillMaxWidth()) {
+                    // The hero is centred over its numerals, with its eyebrow over it.
+                    Gap(EYEBROW_TOP)
+                    Block(EYEBROW_LINE) {
+                        ClearAirEyebrow(text = "$walletName · Total Balance", modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter), top = 0.dp, bottom = 0.dp)
                     }
-                    if (total.changePct != null && total.changeUsd != null) {
-                        Block(CHANGE_LINE) {
-                            ClearAirChangeLine(
-                                changePct = total.changePct,
-                                changeUsd = total.changeUsd,
-                                shown = showBalance,
+                    if (holdings != null) {
+                        val total = PortfolioView.total(holdings)
+                        Gap(HERO_TOP)
+                        Block(HERO_LINE) {
+                            ClearAirAmount(
+                                // Funds with no price have no total, so the hero says so and the rows below show the coins.
+                                text = total.usd?.let { LocalFiat.current.amount(it) } ?: "—",
+                                hidden = !showBalance,
+                                style = ClearAirType.hero.inLineBox(),
                                 modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter),
                             )
                         }
-                    }
-                    AllocationLine(slices = PortfolioView.allocation(holdings), legend = !sheetOpen)
-                    Gap(SENTENCE_TOP)
-                    ClearAirFilterSentence(parts = filter.sentence(), onPick = onPick)
-                    Gap(LIST_TOP)
-                    listed.forEachIndexed { index, row ->
-                        val chains = if (row.merged) chainIconsOf(row) else emptyList()
-                        ClearAirRow(
-                            title = row.title,
-                            description = describe(row, showBalance, networkName),
-                            descriptionSuffix = if (chains.isEmpty()) null else chainDotsInline(chains),
-                            leading = { BadgedDisc(icon = iconOf(row), badge = badgeOf(row)) },
-                            trailing = { RowValue(row = row, shown = showBalance, zone = zone, nowMs = nowMs) },
-                            divider = index > 0,
-                            lineBox = true,
-                            titleLift = TITLE_LIFT,
-                            descriptionLift = DETAIL_LIFT,
-                        )
+                        if (total.changePct != null && total.changeUsd != null) {
+                            Block(CHANGE_LINE) {
+                                ClearAirChangeLine(
+                                    changePct = total.changePct,
+                                    changeUsd = total.changeUsd,
+                                    shown = showBalance,
+                                    modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter),
+                                )
+                            }
+                        }
+                        AllocationLine(slices = PortfolioView.allocation(holdings), legend = !sheetOpen)
+                        Gap(SENTENCE_TOP)
+                        ClearAirFilterSentence(parts = filter.sentence(), onPick = onPick)
+                        Gap(LIST_TOP)
+                        listed.forEachIndexed { index, row ->
+                            val chains = if (row.merged) chainIconsOf(row) else emptyList()
+                            ClearAirRow(
+                                title = row.title,
+                                description = describe(row, showBalance, networkName),
+                                descriptionSuffix = if (chains.isEmpty()) null else chainDotsInline(chains),
+                                leading = { BadgedDisc(icon = iconOf(row), badge = badgeOf(row)) },
+                                trailing = { RowValue(row = row, shown = showBalance, zone = zone, nowMs = nowMs) },
+                                divider = index > 0,
+                                lineBox = true,
+                                titleLift = TITLE_LIFT,
+                                descriptionLift = DETAIL_LIFT,
+                                valueLayout = ValueLayout(widthPx, valuePxs[index], stacked),
+                            )
+                        }
                     }
                 }
             }
@@ -457,27 +476,40 @@ private fun Modifier.designedLines(line: TextUnit): Modifier = layout { measurab
 /**
  * The value at the end of a row: its amount in dollars, and under it its change in the secondary colour. A value made from a last-known price shows in
  * the secondary colour, and the time of that price, such as "as of 14:05", is a line of its own under the change, so the value is no wider than its
- * amount and the row's description keeps its line.
+ * amount and the row's description keeps its line. Under its name, when the group's values stack, the value starts at the name's edge (#1795, D3 C).
  */
 @Composable
 private fun RowValue(row: PortfolioRow, shown: Boolean, zone: ZoneId, nowMs: Long) {
     val palette = LocalClearAirPalette.current
     val staleAsOfMs = row.staleAsOfMs
-    Column(horizontalAlignment = Alignment.End) {
+    val stacked = LocalValueStacked.current
+    val align = if (stacked) TextAlign.Start else TextAlign.End
+    Column(horizontalAlignment = if (stacked) Alignment.Start else Alignment.End) {
         Text(
-            text = Masking.amount(row.usd?.let { LocalFiat.current.amount(it) } ?: "—", hidden = !shown),
+            text = amountOf(row, shown),
             style = ClearAirType.rowValue.inLineBox(),
             color = if (staleAsOfMs == null) palette.ink else palette.ink2,
-            textAlign = TextAlign.End,
+            textAlign = align,
             modifier = Modifier.offset(y = -VALUE_LIFT),
         )
-        val change = row.change24h?.let(PortfolioFormat::change)
-        val asOf = staleAsOfMs?.let { PortfolioFormat.asOf(it, nowMs, zone) }
-        listOfNotNull(change, asOf).forEach { note ->
-            Text(text = note, style = ROW_CHANGE, color = palette.ink2, textAlign = TextAlign.End, modifier = Modifier.offset(y = -VALUE_LIFT))
+        notesOf(row, zone, nowMs).forEach { note ->
+            Text(text = note, style = ROW_CHANGE, color = palette.ink2, textAlign = align, modifier = Modifier.offset(y = -VALUE_LIFT))
         }
     }
 }
+
+/** The amount of a row's value: its dollars, a dash without a price, and hidden when the balances are. */
+@Composable
+private fun amountOf(row: PortfolioRow, shown: Boolean): String = Masking.amount(row.usd?.let { LocalFiat.current.amount(it) } ?: "—", hidden = !shown)
+
+/** The lines under a row's amount: its change over 24 hours and, for a last-known price, the time of that price. */
+private fun notesOf(row: PortfolioRow, zone: ZoneId, nowMs: Long): List<String> =
+    listOfNotNull(row.change24h?.let(PortfolioFormat::change), row.staleAsOfMs?.let { PortfolioFormat.asOf(it, nowMs, zone) })
+
+/** The lines a row's value draws, each with its style, for a group to measure. */
+@Composable
+private fun valueLinesOf(row: PortfolioRow, shown: Boolean, zone: ZoneId, nowMs: Long): List<Pair<String, TextStyle>> =
+    listOf(amountOf(row, shown) to ClearAirType.rowValue.inLineBox()) + notesOf(row, zone, nowMs).map { it to ROW_CHANGE }
 
 /**
  * The line under a row's title: its amount of coins with the coin, then how many networks it adds up, that it is bridged, how many accounts hold it on
@@ -492,7 +524,7 @@ private fun describe(row: PortfolioRow, shown: Boolean, networkName: (NetworkId)
         row.contract != null -> networkName(row.networks.first())
         else -> null
     }
-    return listOfNotNull("$coins ${row.coin}", where).joinToString(" · ")
+    return listOfNotNull("$coins ${row.coin}", where).joinToString("$NBSP· ")
 }
 
 /** The chain choices: all chains, then each family that holds something, largest first. */

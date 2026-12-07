@@ -63,6 +63,23 @@ class AssetScreenshotTest {
     fun assetPageNotHeld() = compose.clearAirSnapshot("asset_page_not_held") { EthereumPage(held = null) }
 
     @Test
+    fun holdingsBreakdownLargeFont() = compose.clearAirSnapshot("asset_holdings_font_1_3", frame = FRAME, fontScale = 1.3f) { HoldingsSample() }
+
+    @Test
+    fun holdingsBreakdownLargestFont() = compose.clearAirSnapshot("asset_holdings_font_2", frame = FRAME, fontScale = 2f) { HoldingsSample() }
+
+    @Composable
+    private fun HoldingsSample() = HoldingsPage(
+        title = "Your ETH",
+        symbol = "ETH",
+        chains = chains(),
+        showBalance = true,
+        onAccount = {},
+        onBack = {},
+        onLock = {},
+    )
+
+    @Test
     fun holdingsBreakdown() = compose.clearAirSnapshot("asset_holdings") {
         HoldingsPage(
             title = "Your ETH",

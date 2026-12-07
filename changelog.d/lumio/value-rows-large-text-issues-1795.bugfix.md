@@ -1,0 +1,1 @@
+At the largest text sizes, a Portfolio, Holdings or Send row moves its amount under its name when the name would break inside a word, and the · separator in a Portfolio row stays with the amount before it.
