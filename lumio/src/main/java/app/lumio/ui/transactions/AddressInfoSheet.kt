@@ -77,9 +77,12 @@ private val FOOTER_GAP = 50.dp
 private val FOOTER_BOTTOM = 13.dp
 private val ACTION_LIFT = 4.dp
 
-/** How Lumio says it knows a saved address: its group when the owner gave one, otherwise that the entry came from Lensly. */
+/** The line under a known name on the address sheet: the same words in both themes, whatever the entry's group (frame p2-12). */
+private const val SHEET_SOURCE = "Address book · from Lensly"
+
+/** How Lumio says it knows a saved address on a transaction page: its group when the owner gave one, otherwise that the entry came from Lensly. */
 internal fun addressBookSourceOf(entry: AddressBookEntry): String =
-    if (entry.group.isEmpty()) "Address book · from Lensly" else "Address book · Group ${entry.group}"
+    if (entry.group.isEmpty()) SHEET_SOURCE else "Address book · Group ${entry.group}"
 
 /**
  * The address-book sheet of an address on a transaction page. Its name, label and notes are shown as plain text. It is read only: a known address shows what Lensly holds for it, and an unknown one says
@@ -124,7 +127,7 @@ fun AddressInfoSheet(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(text = entry?.plainName() ?: "Not in Address Book", style = ClearAirType.titleL.inLineBox(), color = palette.ink)
                         val summary = when {
-                            entry != null -> addressBookSourceOf(entry)
+                            entry != null -> SHEET_SOURCE
                             seenIn != null && walletName != null -> "Seen in $seenIn ${if (seenIn == 1) "transaction" else "transactions"} with $walletName"
                             else -> "Tap to add it on Lensly"
                         }

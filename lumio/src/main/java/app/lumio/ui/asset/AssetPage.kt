@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,11 +15,14 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,14 +43,20 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -60,6 +70,7 @@ import app.lumio.data.price.ChartFrame
 import app.lumio.data.price.PriceSeries
 import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.home.ChainDots
+import app.lumio.ui.home.chainDotsSize
 import app.lumio.ui.kit.ChoiceGroup
 import app.lumio.ui.kit.ChoiceRow
 import app.lumio.ui.kit.ClearAirChangeLineStyle
@@ -80,6 +91,8 @@ import app.lumio.ui.kit.frameHeight
 import app.lumio.ui.kit.inLineBox
 import app.lumio.ui.kit.spacedLikeCss
 import app.lumio.ui.kit.splitAmount
+import app.lumio.ui.kit.keepNumbersWithWords
+import app.lumio.ui.kit.lineWidth
 
 /**
  * A coin's holdings across the wallet: the amount, the accounts and chains it sits on, the logo of each chain in the order the holdings list gives them,
@@ -326,17 +339,16 @@ private fun ChangeLine(change: PriceChange, modifier: Modifier = Modifier) {
 private fun AssetTopBar(name: String, watched: Boolean, onWatch: () -> Unit, onBack: () -> Unit, onLock: () -> Unit) {
     val palette = LocalClearAirPalette.current
     Row(
-        modifier = Modifier.fillMaxWidth().height(TOP_BAR_HEIGHT).padding(horizontal = TOP_BAR_SIDE),
+        modifier = Modifier.fillMaxWidth().heightIn(min = TOP_BAR_HEIGHT).padding(horizontal = TOP_BAR_SIDE),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ClearAirIconButton(glyph = ClearAirGlyph.BACK, label = "Back", onClick = onBack)
+        // The name wraps at word breaks and the bar grows from its 52 dp minimum (D1 A), so the icons stay centred on it.
         Text(
             text = name,
             modifier = Modifier.weight(1f).padding(start = TITLE_START),
             style = ClearAirType.topBar,
             color = palette.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         ClearAirIconButton(
             glyph = ClearAirGlyph.STAR,
@@ -351,45 +363,110 @@ private fun AssetTopBar(name: String, watched: Boolean, onWatch: () -> Unit, onB
 
 /**
  * The coin's holdings row, which opens Holdings Breakdown, as the approved frame sets it: a 36 dp disc, the amount in the mono face over the summary, its
- * chains' logos after the summary, the value in dollars when a price is read, and a chevron. The row is 62 dp at least.
+ * chains' logos after the summary's last word, the value in dollars when a price is read, and a chevron. The row is 62 dp at least and grows with its text.
+ * The amount stays with its unit, and the summary wraps at word breaks. When the amount and the summary cannot share the row with the value, the value moves
+ * under them, start-aligned and 2 dp below: the large-text group rule (D3 C), applied to this row in place.
  */
 @Composable
 private fun HeldRow(coin: CoinHeld, icon: @Composable (Dp) -> Unit, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val palette = LocalClearAirPalette.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = ROW_HEIGHT)
-            .lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = onClick)
-            .padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ClearAirDisc { icon(ROW_LOGO) }
-        Spacer(Modifier.width(ClearAirSpacing.sm))
-        Column(modifier = Modifier.weight(1f).align(CssCentre).offset(y = FONT_ROUNDING)) {
-            Text(text = coin.amount, style = HELD_TITLE, color = palette.ink)
-            Row(verticalAlignment = Alignment.Top) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val fit = heldFit(coin, measurer, density, constraints.maxWidth)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = ROW_HEIGHT)
+                .lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = onClick)
+                .padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ClearAirDisc { icon(ROW_LOGO) }
+            Spacer(Modifier.width(ClearAirSpacing.sm))
+            Column(modifier = Modifier.weight(1f).align(CssCentre).offset(y = FONT_ROUNDING)) {
                 Text(
-                    text = coin.summary,
-                    style = HELD_CAPTION,
-                    color = palette.ink2,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    text = keepNumbersWithWords(coin.amount),
+                    style = HELD_TITLE,
+                    color = palette.ink,
+                    modifier = Modifier.semantics { text = AnnotatedString(coin.amount) },
                 )
-                if (coin.chainIcons.isNotEmpty()) {
-                    Spacer(Modifier.width(CHAINS_GAP))
-                    ChainDots(coin.chainIcons)
+                if (fit.summaryOneLine) {
+                    // On one line the summary and its logos sit as the frame draws them, the logos at the summary's top.
+                    Row(verticalAlignment = Alignment.Top) {
+                        Text(text = coin.summary, style = HELD_CAPTION, color = palette.ink2, modifier = Modifier.weight(1f, fill = false))
+                        if (coin.chainIcons.isNotEmpty()) {
+                            Spacer(Modifier.width(CHAINS_GAP))
+                            ChainDots(coin.chainIcons)
+                        }
+                    }
+                } else {
+                    // When the summary wraps, its logos follow its last word, inline.
+                    Text(
+                        text = summaryText(coin),
+                        inlineContent = if (coin.chainIcons.isEmpty()) emptyMap() else mapOf(CHAINS_ID to chainsInline(coin.chainIcons)),
+                        style = HELD_CAPTION,
+                        color = palette.ink2,
+                        modifier = Modifier.semantics { text = AnnotatedString(coin.summary) },
+                    )
+                }
+                if (fit.stacked) {
+                    coin.value?.let { value -> Text(text = value, style = HELD_VALUE, color = palette.ink, modifier = Modifier.padding(top = HELD_STACK_GAP)) }
                 }
             }
-        }
-        coin.value?.let { value ->
+            if (!fit.stacked) {
+                coin.value?.let { value ->
+                    Spacer(Modifier.width(ClearAirSpacing.sm))
+                    Text(text = value, style = HELD_VALUE, color = palette.ink)
+                }
+            }
             Spacer(Modifier.width(ClearAirSpacing.sm))
-            Text(text = value, style = HELD_VALUE, color = palette.ink)
+            val mirrored = LocalLayoutDirection.current == LayoutDirection.Rtl
+            ClearAirIcon(glyph = ClearAirGlyph.CHEVRON, color = palette.ink3, size = CHEVRON, modifier = Modifier.graphicsLayer { scaleX = if (mirrored) -1f else 1f })
         }
-        Spacer(Modifier.width(ClearAirSpacing.sm))
-        val mirrored = LocalLayoutDirection.current == LayoutDirection.Rtl
-        ClearAirIcon(glyph = ClearAirGlyph.CHEVRON, color = palette.ink3, size = CHEVRON, modifier = Modifier.graphicsLayer { scaleX = if (mirrored) -1f else 1f })
+    }
+}
+
+/** How a holding's row lays out at its width: whether its value moves under its amount and summary, and whether the summary and its logos fit on one line. */
+private class HeldFit(val stacked: Boolean, val summaryOneLine: Boolean)
+
+/**
+ * The layout of a holding's row in a [rowWidthPx] row (the group rule of D3 C, for this row). The value moves under the amount and summary when they cannot share the
+ * row beside the value: when the widest unbreakable run of either, measured in the face the row draws it in, is wider than the text column left beside the value.
+ */
+private fun heldFit(coin: CoinHeld, measurer: TextMeasurer, density: Density, rowWidthPx: Int): HeldFit = with(density) {
+    // The row's fixed parts: both gutters, the disc, the gap after it, the gap before the chevron and the chevron.
+    val fullPx = rowWidthPx - (ClearAirSpacing.gutter * 2 + HELD_DISC + ClearAirSpacing.sm * 2 + CHEVRON).roundToPx()
+    val gapPx = ClearAirSpacing.sm.roundToPx()
+    val value = coin.value
+    val valuePx = if (value == null) 0 else gapPx + measurer.lineWidth(value, HELD_VALUE)
+    val run = maxOf(measurer.widestRun(keepNumbersWithWords(coin.amount), HELD_TITLE), measurer.widestRun(keepNumbersWithWords(coin.summary), HELD_CAPTION))
+    val stacked = value != null && fullPx - valuePx < run
+    val textPx = if (stacked) fullPx else fullPx - valuePx
+    val dotsPx = if (coin.chainIcons.isEmpty()) 0 else (CHAINS_GAP + chainDotsSize(coin.chainIcons.size).width).roundToPx()
+    HeldFit(stacked = stacked, summaryOneLine = measurer.lineWidth(coin.summary, HELD_CAPTION) + dotsPx <= textPx)
+}
+
+/** The widest run of [text] that a line cannot break inside, in pixels: a word, or a number with the unit it stays with. */
+private fun TextMeasurer.widestRun(text: String, style: TextStyle): Int =
+    text.split(Regex(" (?!" + WORD_JOINER + ")")).filter { it.isNotEmpty() }.maxOfOrNull { lineWidth(it, style) } ?: 0
+
+/** The summary with its numbers kept on their words, and the chains' logos after its last word: the word joiner keeps the logos on that word's line. */
+private fun summaryText(coin: CoinHeld): AnnotatedString = buildAnnotatedString {
+    append(keepNumbersWithWords(coin.summary))
+    if (coin.chainIcons.isNotEmpty()) {
+        append(WORD_JOINER)
+        appendInlineContent(CHAINS_ID)
+    }
+}
+
+/** The chains' logos as inline content: a placeholder as wide as the gap and the dots, top-aligned on the summary's line, where the row drew them. */
+@Composable
+private fun chainsInline(icons: List<AssetIconSpec>): InlineTextContent {
+    val dots = chainDotsSize(icons.size)
+    val placeholder = with(LocalDensity.current) { Placeholder((CHAINS_GAP + dots.width).toSp(), dots.height.toSp(), PlaceholderVerticalAlign.Top) }
+    return InlineTextContent(placeholder) {
+        Box(modifier = Modifier.padding(start = CHAINS_GAP)) { ChainDots(icons) }
     }
 }
 
@@ -495,6 +572,16 @@ private val HELD_VALUE = ClearAirType.rowValue.inLineBox()
 private val HELD_CAPTION = ClearAirType.caption.inLineBox()
 private val ROW_HEIGHT = 62.dp
 private val CHAINS_GAP = 2.dp
+
+/** The gap between a stacked value and the amount and summary above it. */
+private val HELD_STACK_GAP = 2.dp
+
+/** The holding's disc, as ClearAirDisc draws it by default. */
+private val HELD_DISC = 36.dp
+
+/** The inline id of the chains' logos in the summary, and the word joiner that keeps them on the summary's last word. */
+private const val CHAINS_ID = "chains"
+private const val WORD_JOINER = '\u2060'
 
 private val CHEVRON = 16.dp
 

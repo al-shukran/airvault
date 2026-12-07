@@ -1,0 +1,1 @@
+The Asset page keeps its text whole at a large font: the coin's name wraps in the top bar and the bar grows, the summary wraps at word breaks without an ellipsis, a balance stays with its unit, and the value moves under the balance and summary when they cannot share the row.

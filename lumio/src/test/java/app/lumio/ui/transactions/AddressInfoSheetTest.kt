@@ -66,7 +66,7 @@ class AddressInfoSheetTest {
             }
         }
 
-        compose.onNodeWithText("Address book · Group Friends").assertIsDisplayed()
+        compose.onNodeWithText("Address book · from Lensly").assertIsDisplayed()
         compose.onNodeWithText("Friends").assertIsDisplayed()
     }
 
