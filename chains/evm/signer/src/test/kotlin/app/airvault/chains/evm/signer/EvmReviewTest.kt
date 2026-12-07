@@ -18,6 +18,7 @@ import app.airvault.core.model.stopsSigning
 import app.airvault.core.model.text
 import app.airvault.core.model.unaccounted
 import app.airvault.core.model.uncoveredCount
+import app.lensly.core.parse.DECODE_TIME_UP
 import app.lensly.core.registry.DenylistCondition
 import app.lensly.core.registry.DenylistEntry
 import app.lensly.core.registry.DenylistSeverity
@@ -117,10 +118,16 @@ private fun builder(
 ) = EvmReviewBuilder(registry, { calldata, params -> AbiDecoder.decode(calldata, params) }, proxyPolicy, unknownCalls)
 
 /** The parsed request of a legacy transaction to [to] with [data], as a wallet sends it. */
-private fun txParsed(to: String, data: ByteArray, value: BigInteger = BigInteger.ZERO, chainId: Long = 1): ParsedRequest {
+private fun txParsed(
+    to: String,
+    data: ByteArray,
+    value: BigInteger = BigInteger.ZERO,
+    chainId: Long = 1,
+    txChainId: BigInteger = BigInteger.valueOf(chainId),
+): ParsedRequest {
     val tx = UnsignedTx(
         type = TxType.LEGACY_EIP155,
-        chainId = BigInteger.valueOf(chainId),
+        chainId = txChainId,
         nonce = BigInteger.valueOf(7),
         to = to,
         value = value,
@@ -154,6 +161,15 @@ private fun refusalOf(parsed: ParsedRequest, builder: EvmReviewBuilder = builder
     assertIs<EvmReviewResult.Refused>(builder.review(parsed, SENDER))
 
 class EvmReviewTest {
+    // The refusal names the rule only: neither chain ID, both read from the scanned request, reaches the text (#2021).
+    @Test
+    fun aChainMismatchRefusalNamesNoChainId() {
+        val refused = refusalOf(txParsed(SPENDER, ByteArray(0), chainId = 1, txChainId = MAX_UINT256))
+
+        assertEquals("The transaction and the request are for different chains.", refused.reason)
+        assertFalse(refused.reason.any { it.isDigit() }, refused.reason)
+    }
+
     @Test
     fun aNativeTransferOnMonadTestnetIsLabelledWithItsRegistryNetwork() {
         val review = reviewOf(txParsed(SPENDER, ByteArray(0), value = BigInteger("10000000000000000"), chainId = 10143))
@@ -433,6 +449,20 @@ class EvmReviewTest {
         val approved = review.warnings.single { it.code == "evm.whitelisted-call" }
         assertEquals(Danger.CAUTION, approved.level)
         assertEquals(ACK_WHITELIST, approved.acknowledge)
+    }
+
+    /**
+     * The decode of a call the signed whitelist decides runs past its time budget: the review shows the time sentence, not the fallback, which
+     * would call a valid call invalid (#2021). With the clock still, the decoder reads the same call.
+     */
+    @Test
+    fun aCallWhoseDecodeRunsOutOfTimeIsRefusedWithTheTimeSentence() {
+        val registry = REGISTRY.withWhitelist(listOf(fooEntry()))
+        val slow = EvmReviewBuilder(registry, { calldata, params -> withMovingClock { AbiDecoder.decode(calldata, params) } })
+
+        assertEquals(DECODE_TIME_UP, refusalOf(txParsed(NFT, fooCalldata()), slow).reason)
+        val still = EvmReviewBuilder(registry, { calldata, params -> withStillClock { AbiDecoder.decode(calldata, params) } })
+        assertEquals("foo", reviewOf(txParsed(NFT, fooCalldata()), still).title)
     }
 
     @Test

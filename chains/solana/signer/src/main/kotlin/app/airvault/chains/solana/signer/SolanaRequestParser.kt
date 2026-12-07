@@ -14,7 +14,7 @@ import app.airvault.core.signer.SignerRef
 import app.lensly.core.parse.ParserLimits
 
 /** The limits Solana asks for: the codec's own. The parser lowers the core's limits to these, so it reads no more than either allows. */
-private val SOLANA_LIMITS = ParserLimits(
+internal val SOLANA_LIMITS = ParserLimits(
     maxSignDataBytes = SolSignRequest.MAX_SIGN_DATA_BYTES,
     maxPayloadBytes = SolSignRequest.MAX_PAYLOAD_BYTES,
 )
@@ -31,7 +31,7 @@ object SolanaRequestParser : RequestParser {
         if (cbor.size > effective.maxPayloadBytes) return ParseOutcome.Refused("payload exceeds ${effective.maxPayloadBytes} bytes")
         val request = when (val decoded = SolSignRequest.decode(cbor)) {
             is SolSignRequest.Result.Ok -> decoded.request
-            is SolSignRequest.Result.Rejected -> return ParseOutcome.Refused(decoded.reason)
+            is SolSignRequest.Result.Rejected -> return ParseOutcome.Refused(SolanaRefusals.shown(decoded.reason))
         }
         val kind = when (request.signType) {
             SolSignType.TRANSACTION -> RequestKind.TRANSACTION
@@ -49,8 +49,8 @@ object SolanaRequestParser : RequestParser {
             return ParseOutcome.Refused("signData exceeds ${effective.maxSignDataBytes} bytes", AppRequest(header, cbor))
         }
         val rejection = when (request.signType) {
-            SolSignType.TRANSACTION -> (SolanaMessage.decode(request.signData) as? SolanaMessage.Result.Rejected)?.reason
-            SolSignType.MESSAGE -> (SolanaOffchainMessage.parse(request.signData) as? SolanaOffchainMessage.Result.Rejected)?.reason
+            SolSignType.TRANSACTION -> (SolanaMessage.decode(request.signData) as? SolanaMessage.Result.Rejected)?.let { SolanaRefusals.shown(it.reason) }
+            SolSignType.MESSAGE -> (SolanaOffchainMessage.parse(request.signData) as? SolanaOffchainMessage.Result.Rejected)?.let { SolanaRefusals.shown(it.reason) }
         }
         if (rejection != null) return ParseOutcome.Refused(rejection, AppRequest(header, cbor))
         return ParseOutcome.Parsed(AppRequest(header, cbor))

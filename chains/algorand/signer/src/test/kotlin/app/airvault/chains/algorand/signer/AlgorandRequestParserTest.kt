@@ -6,6 +6,7 @@ import app.airvault.core.signer.ParseOutcome
 import app.airvault.core.signer.RequestKind
 import app.airvault.core.signer.SignerRef
 import app.lensly.core.parse.ParserLimits
+import app.lensly.core.parse.READER_FALLBACK
 import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.PathStep
 import kotlin.test.Test
@@ -83,7 +84,7 @@ class AlgorandRequestParserTest {
         val key = "Call Lensly support now".encodeToByteArray()
         val transaction = byteArrayOf(0x81.toByte(), (0xa0 or key.size).toByte()) + key + byteArrayOf(0x01)
         val refused = assertIs<ParseOutcome.Refused>(parse(requestCbor(signData = transaction, signType = 1L)))
-        assertEquals("This request has a field Lensly does not read.", refused.reason)
+        assertEquals(AlgoTxnDecoder.UNKNOWN_FIELD, refused.reason)
         assertFalse(refused.reason.contains("Call"))
     }
 
@@ -94,8 +95,20 @@ class AlgorandRequestParserTest {
         val transaction = byteArrayOf(0x81.toByte(), 0xa4.toByte()) + "type".encodeToByteArray() +
             byteArrayOf((0xa0 or type.size).toByte()) + type
         val refused = assertIs<ParseOutcome.Refused>(parse(requestCbor(signData = transaction, signType = 1L)))
-        assertEquals("This transaction type is not supported.", refused.reason)
+        assertEquals(AlgoTxnDecoder.UNSUPPORTED_TYPE, refused.reason)
         assertFalse(refused.reason.contains("Call"))
+    }
+
+    /**
+     * The decoder's own text can hold a number read from the transaction (here the entry count of a map16 header), so the refusal is the
+     * fixed sentence and holds no digit (#2021).
+     */
+    @Test
+    fun aTransactionTheDecoderRefusesIsRefusedWithNoScannedValue() {
+        val transaction = byteArrayOf(0xde.toByte(), 0x00, 0x0f)
+        val refused = assertIs<ParseOutcome.Refused>(parse(requestCbor(signData = transaction, signType = 1L)))
+        assertEquals(READER_FALLBACK, refused.reason)
+        assertFalse(refused.reason.any { it.isDigit() }, refused.reason)
     }
 
     private fun parse(payload: ByteArray): ParseOutcome = AlgorandRequestParser.parse(AlgoSignRequest.UR_TYPE, payload, ParserLimits())

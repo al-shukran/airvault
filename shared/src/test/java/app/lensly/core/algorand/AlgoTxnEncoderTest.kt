@@ -74,7 +74,7 @@ class AlgoTxnEncoderTest {
     @Test
     fun `a payment the decoder refuses is not encoded`() {
         val error = assertFailsWith<AlgoTxnException> { AlgoTxnEncoder.encodePayment(payment(firstValid = 50_002_000UL)) }
-        assertTrue(checkNotNull(error.message).contains("first valid round 50002000 is after last valid round 50001000"))
+        assertTrue(checkNotNull(error.message).contains("The first valid round is after the last valid round."))
     }
 
     @Test

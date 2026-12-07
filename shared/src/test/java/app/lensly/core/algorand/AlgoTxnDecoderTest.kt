@@ -305,7 +305,7 @@ class AlgoTxnDecoderTest {
     fun `first valid round after last valid round is refused`() {
         assertRefused(
             paymentWith("fv" to uint(50_002_000)),
-            "first valid round 50002000 is after last valid round 50001000",
+            "The first valid round is after the last valid round.",
         )
     }
 
@@ -418,7 +418,7 @@ private fun mapBytes(entries: List<Pair<String, ByteArray>>): ByteArray {
 private fun encodedEntries(pairs: List<Pair<String, ByteArray>>): ByteArray =
     pairs.fold(ByteArray(0)) { acc, (key, value) -> acc + str(key) + value }
 
-private fun uint(value: Long): ByteArray = when {
+internal fun uint(value: Long): ByteArray = when {
     value < 0x80 -> byteArrayOf(value.toByte())
     value < 0x100 -> byteArrayOf(0xcc.toByte()) + be(value, 1)
     value < 0x1_0000 -> byteArrayOf(0xcd.toByte()) + be(value, 2)

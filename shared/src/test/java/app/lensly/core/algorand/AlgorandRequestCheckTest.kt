@@ -69,7 +69,7 @@ class AlgorandRequestCheckTest {
 
     @Test
     fun anUnknownTransactionTypeIsRefused() {
-        assertTrue(refusalOf(paymentWith("type" to str("keyreg"))).contains("This transaction type is not supported."))
+        assertEquals("This transaction type is not supported.", refusalOf(paymentWith("type" to str("keyreg"))))
         assertIs<AlgorandRequestCheck.Result.Refused>(checkOf(AlgoTxnVectors.refused("appl_noop"), listOf(KEY_A)))
     }
 
@@ -297,6 +297,15 @@ class AlgorandRequestCheckTest {
     @Test
     fun anAccountTheWalletDoesNotHaveIsRefused() {
         assertEquals(UNKNOWN_ACCOUNT, refusalOf(paymentWith(), keys = listOf(KEY_A), account = 1))
+    }
+
+    // The decoder's own text names neither round read from the transaction: the refusal is the sentence of the rule (#2021).
+    @Test
+    fun aTransactionTheDecoderRefusesIsRefusedWithNoScannedValue() {
+        val reason = refusalOf(paymentWith("fv" to uint(50_002_000)))
+
+        assertEquals("The first valid round is after the last valid round.", reason)
+        assertFalse(reason.contains("50002000"), reason)
     }
 
     @Test

@@ -8,12 +8,16 @@ import app.lensly.app.export.partsOf
 import com.sparrowwallet.hummingbird.UR
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
+
+private const val UNSUPPORTED_TYPE = "This request names a signing type Lensly does not read."
 
 class AlgoSignRequestTest {
 
@@ -102,9 +106,27 @@ class AlgoSignRequestTest {
     fun signTypeOneAndTwoDecodeAndOtherValuesAreRefused() {
         assertEquals(AlgoSignType.TRANSACTION, okOf(AlgoSignRequest.decode(payload(6L to Cbor.Uint(1)))).signType)
         assertEquals(AlgoSignType.MESSAGE, okOf(AlgoSignRequest.decode(payload(6L to Cbor.Uint(2)))).signType)
-        for (wire in listOf(0L, 3L, 255L)) {
-            assertTrue(rejectedReason(payload(6L to Cbor.Uint(wire))).contains("unsupported signType"), "signType $wire")
+        // The refusal names the rule only: the scanned value never reaches the text the owner reads (#2021).
+        for (wire in listOf(0L, 3L, 255L, 987_654_321L)) {
+            val reason = rejectedReason(payload(6L to Cbor.Uint(wire)))
+            assertEquals(UNSUPPORTED_TYPE, reason, "signType $wire")
+            assertFalse(reason.contains(wire.toString()), reason)
         }
+        assertNotEquals(UNSUPPORTED_TYPE, rejectedReason(payload(6L to null)))
+    }
+
+    // A repeated key is refused by the key-order check of the CBOR reader, and the scanned key never reaches the text (#2021).
+    @Test
+    fun aRepeatedMapKeyIsRefusedWithNoScannedValue() {
+        val fields = assertIs<Cbor.Dict>(Cbor.decode(payload())).entries
+        val key = Cbor.Uint(987_654_321L)
+
+        val reason = assertIs<AlgoSignRequest.Result.Rejected>(
+            AlgoSignRequest.decode(Cbor.encode(Cbor.Dict(fields + (key to Cbor.Uint(1L)) + (key to Cbor.Uint(1L))))),
+        ).reason
+
+        assertEquals("CBOR map keys are not in strictly increasing order", reason)
+        assertFalse(reason.contains("987654321"), reason)
     }
 
     @Test

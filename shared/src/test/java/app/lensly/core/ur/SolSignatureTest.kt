@@ -3,6 +3,7 @@ package app.lensly.core.ur
 import com.sparrowwallet.hummingbird.UR
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -58,6 +59,27 @@ class SolSignatureTest {
         val request = UR("sol-sign-request", Numeric.hexStringToByteArray(keystoneCbor))
 
         assertEquals("This QR code is not a Solana signature.", assertIs<SolSignature.Result.Rejected>(SolSignature.decode(request)).reason)
+    }
+
+    // The refusal names the rule only: the scanned key never reaches the text the owner reads (#2021).
+    @Test
+    fun aRepeatedMapKeyIsRefusedWithNoScannedValue() {
+        val key = Cbor.Uint(987_654_321L)
+        val bytes = Cbor.encode(
+            Cbor.Dict(
+                listOf(
+                    Cbor.Uint(1) to Cbor.Tagged(37, Cbor.Bytes(requestId)),
+                    Cbor.Uint(2) to Cbor.Bytes(signature),
+                    key to Cbor.Uint(1),
+                    key to Cbor.Uint(1),
+                ),
+            ),
+        )
+
+        val reason = assertIs<SolSignature.Result.Rejected>(SolSignature.decode(UR(SolSignatureEncoder.UR_TYPE, bytes))).reason
+
+        assertEquals("duplicate map key", reason)
+        assertFalse(reason.contains("987654321"), reason)
     }
 
     @Test

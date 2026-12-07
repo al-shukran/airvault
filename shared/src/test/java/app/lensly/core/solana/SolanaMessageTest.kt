@@ -84,7 +84,7 @@ class SolanaMessageTest {
         for (prefix in 0x81..0xFF) {
             val bytes = SolanaVectors["v0-sol-transfer-alt"]
             bytes[0] = prefix.toByte()
-            assertContains(refusal(bytes), "unsupported message version ${prefix and 0x7F}")
+            assertContains(refusal(bytes), SolanaMessage.UNREAD_VERSION)
         }
     }
 
@@ -155,7 +155,7 @@ class SolanaMessageTest {
     fun theSizeLimitIsInclusive() {
         assertEquals(1233, SolanaVectors["legacy-over-size"].size)
         parsed("legacy-max-size")
-        assertContains(refusal(SolanaVectors["legacy-over-size"]), "the message is 1233 bytes; the limit is 1232")
+        assertContains(refusal(SolanaVectors["legacy-over-size"]), "The Solana message is larger than 1232 bytes.")
         assertIs<SolanaMessage.Result.Rejected>(SolanaMessage.decode(SolanaVectors["legacy-over-size"]))
     }
 

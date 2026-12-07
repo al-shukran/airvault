@@ -11,12 +11,14 @@ import app.airvault.chains.bitcoin.signer.NOT_A_PSBT
 import app.airvault.chains.bitcoin.bitcoinManifest
 import app.airvault.chains.evm.evmManifest
 import app.airvault.chains.evm.signer.DataType
+import app.airvault.chains.evm.signer.EvmRefusals
 import app.airvault.chains.evm.signer.EvmSigner
 import app.airvault.chains.evm.signer.EvmRequestBody
 import app.airvault.chains.evm.signer.ParsedRequest
 import app.airvault.chains.evm.signer.TypedDataParser
 import app.airvault.chains.solana.signer.SolSignRequest
 import app.airvault.chains.solana.signer.SolanaDecoded
+import app.airvault.chains.solana.signer.SolanaRefusals
 import app.airvault.chains.solana.signer.toReview
 import app.airvault.chains.solana.solanaManifest
 import app.airvault.core.model.Approval
@@ -77,6 +79,7 @@ import app.lensly.app.visualIdentity
 import app.lensly.chains.installedSignerOf
 import app.lensly.ui.sign.bitcoinReviewOf
 import app.airvault.chains.algorand.signer.AlgorandDecoded
+import app.airvault.chains.algorand.signer.AlgorandRefusals
 import app.airvault.chains.algorand.signer.AlgorandRequestCheck
 import app.airvault.chains.algorand.signer.AsaCatalog
 import app.lensly.core.parse.CANNOT_BE_READ
@@ -172,7 +175,7 @@ private fun typedDataRefusalOf(parsed: ParsedRequest): String? {
     val carried = (parsed.typed as? TypedDataParser.Result.Ok)?.data ?: return EVM_UNREADABLE
     val read = guardedDecode(TypedDataParser.Result.Rejected(EVM_UNREADABLE)) { TypedDataParser.parse(parsed.request.signData) }
     return when (read) {
-        is TypedDataParser.Result.Rejected -> read.reason
+        is TypedDataParser.Result.Rejected -> EvmRefusals.shown(read.reason)
         is TypedDataParser.Result.Ok -> {
             val same = read.data.domainSeparator().contentEquals(carried.domainSeparator()) &&
                 read.data.messageHash().contentEquals(carried.messageHash())
@@ -270,7 +273,7 @@ internal class VaultSignPorts(
         val decoded = guardedDecode(AlgoSignRequest.Result.Rejected(ALGORAND_UNREADABLE)) { AlgoSignRequest.decode(appRequest.body) }
         val request = when (decoded) {
             is AlgoSignRequest.Result.Ok -> decoded.request
-            is AlgoSignRequest.Result.Rejected -> return@withContext AppPrepared.Refused(decoded.reason)
+            is AlgoSignRequest.Result.Rejected -> return@withContext AppPrepared.Refused(AlgorandRefusals.shown(decoded.reason))
         }
         val wallet = readWallet { session ->
             val listed = WalletStore(session).list()
@@ -332,7 +335,7 @@ internal class VaultSignPorts(
         val decoded = guardedDecode(SolSignRequest.Result.Rejected(SOLANA_UNREADABLE)) { SolSignRequest.decode(appRequest.body) }
         val request = when (decoded) {
             is SolSignRequest.Result.Ok -> decoded.request
-            is SolSignRequest.Result.Rejected -> return@withContext AppPrepared.Refused(decoded.reason)
+            is SolSignRequest.Result.Rejected -> return@withContext AppPrepared.Refused(SolanaRefusals.shown(decoded.reason))
         }
         if (request.requestId == null) return@withContext AppPrepared.Refused(SOLANA_NO_REQUEST_ID)
         val wallet = readWallet { session ->

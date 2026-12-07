@@ -12,6 +12,7 @@ import app.airvault.core.signer.Path
 import app.airvault.core.signer.RequestParser
 import app.airvault.core.signer.SignResponse
 import app.airvault.core.signer.SignerApp
+import app.lensly.core.parse.READER_FALLBACK
 
 /** The reason for a request that names no requestId, which the response must echo. */
 private const val NO_REQUEST_ID = "The request has no requestId to echo."
@@ -32,7 +33,7 @@ object SolanaSigner : SignerApp<SolanaDecoded> {
     override fun decode(request: AppRequest): SolanaDecoded {
         val sol = when (val decoded = SolSignRequest.decode(request.body)) {
             is SolSignRequest.Result.Ok -> decoded.request
-            is SolSignRequest.Result.Rejected -> return SolanaDecoded.Rejected(decoded.reason)
+            is SolSignRequest.Result.Rejected -> return SolanaDecoded.Rejected(SolanaRefusals.shown(decoded.reason))
         }
         val signData = SolanaRequestCheck.readSignData(sol)
         return SolanaDecoded.Ok(request, sol, signData, SolanaRequestCheck.instructionsOf(signData))
@@ -46,7 +47,7 @@ object SolanaSigner : SignerApp<SolanaDecoded> {
     override fun sign(decoded: SolanaDecoded, approval: Approval, keys: KeyAccess): SignResponse {
         val ok = when (decoded) {
             is SolanaDecoded.Ok -> decoded
-            is SolanaDecoded.Rejected -> throw IllegalArgumentException(decoded.reason)
+            is SolanaDecoded.Rejected -> throw IllegalArgumentException(SolanaRefusals.shown(decoded.reason))
         }
         val request = ok.request
         val sol = ok.sol
@@ -67,7 +68,7 @@ object SolanaSigner : SignerApp<SolanaDecoded> {
             SolSignType.TRANSACTION -> SolanaSigned(review.signedFields()).bytes
             SolSignType.MESSAGE -> OffchainSigned(checkNotNull(review.offchainMessage).signedFields()).bytes
         }
-        require(signed.contentEquals(sol.signData)) { SolanaRequestCheck.UNREADABLE_TRANSACTION }
+        require(signed.contentEquals(sol.signData)) { READER_FALLBACK }
         val signature = keys.signEd25519(Curve.ED25519_SLIP10, path, signed)
         return SignResponse(SolSignResponse.UR_TYPE, SolSignResponse.cbor(requestId, signature))
     }

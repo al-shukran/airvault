@@ -116,7 +116,7 @@ object EvmSigner : SignerApp<EvmDecoded> {
                 // The signature covers the typed data of the body, which the approved review shows. It is not parsed from signData here.
                 val typed = when (val result = parsed.typed) {
                     is TypedDataParser.Result.Ok -> result.data
-                    is TypedDataParser.Result.Rejected -> throw IllegalArgumentException(result.reason)
+                    is TypedDataParser.Result.Rejected -> throw IllegalArgumentException(EvmRefusals.shown(result.reason))
                     null -> throw IllegalArgumentException(CANNOT_BE_READ)
                 }
                 requireReviewedHashes(approval.review, typed)
@@ -158,6 +158,6 @@ private fun hashRowOf(review: Review, label: String): String? =
 /** The transaction of [parsed], which the request must decode to. */
 private fun txOf(parsed: ParsedRequest): UnsignedTx = when (val tx = parsed.tx) {
     is UnsignedTx.Result.Ok -> tx.tx
-    is UnsignedTx.Result.Rejected -> throw IllegalArgumentException(tx.reason)
+    is UnsignedTx.Result.Rejected -> throw IllegalArgumentException(EvmRefusals.shown(tx.reason))
     null -> throw IllegalArgumentException(CANNOT_BE_READ)
 }

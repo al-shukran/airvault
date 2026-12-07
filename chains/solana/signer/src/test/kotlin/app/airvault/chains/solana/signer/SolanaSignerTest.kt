@@ -16,6 +16,7 @@ import app.airvault.core.signer.Path
 import app.airvault.core.signer.PublicKey
 import app.airvault.core.signer.ScopedKeyAccess
 import app.lensly.core.parse.ParserLimits
+import app.lensly.core.parse.READER_FALLBACK
 import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.PathStep
 import kotlin.test.Test
@@ -121,7 +122,7 @@ class SolanaSignerTest {
             SolanaSigner.sign(SolanaDecoded.Ok(original, sol, changed, emptyList()), approval(original), keys)
         }
 
-        assertEquals(SolanaRequestCheck.UNREADABLE_TRANSACTION, refused.message)
+        assertEquals(READER_FALLBACK, refused.message)
         assertTrue(keys.signed.isEmpty(), "A refused request signs nothing")
     }
 

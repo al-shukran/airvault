@@ -52,6 +52,7 @@ GUARDS = [  # name, the files it reads
     ("key-access-callers", r"(?i)\.(kt|java)$"),
     ("chains-dependencies", r"\.gradle\.kts$|^gradle/libs\.versions\.toml$"),
     ("fs-claims", r"^docs/formal-verification/|^islands/|\.(kt|java)$|^README\.md$"),
+    ("refusal-echo", r"(?i)\.kt$|^scripts/ci/check-refusal-echo\.sh$"),
     ("brotli", r"^app/src/main/cpp/(brotli/|CMakeLists\.txt$)|^scripts/ci/check-brotli\.sh$"),
     ("workflow-guards", r"^\.github/"),
 ]

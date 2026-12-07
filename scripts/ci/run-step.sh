@@ -109,7 +109,7 @@ selected_words() {
 
 # The static guards, by the names scripts/ci/scope.py selects them with (its GUARDS table names the files each one reads).
 GUARD_NAMES=(bash-n test-network mnemonics cleartext-sources java-sources release-log-identifiers address-short vault-entry-callers
-    unlock-stretch key-access-callers chains-dependencies fs-claims brotli workflow-guards)
+    unlock-stretch key-access-callers chains-dependencies fs-claims refusal-echo brotli workflow-guards)
 
 run_guard() {
     case "$1" in
@@ -124,7 +124,7 @@ run_guard() {
         # The vendored brotli tree matches the checksums recorded for upstream v1.2.1, with no unlisted file (app/src/main/cpp/brotli/UPSTREAM.sha256, #2094).
         brotli) "$ROOT/scripts/ci/check-brotli.sh" "$ROOT" ;;
         test-network | mnemonics | cleartext-sources | java-sources | release-log-identifiers | address-short | vault-entry-callers | \
-            unlock-stretch | key-access-callers | chains-dependencies | fs-claims | workflow-guards)
+            unlock-stretch | key-access-callers | chains-dependencies | fs-claims | refusal-echo | workflow-guards)
             "scripts/ci/check-$1.sh"
             ;;
         *) echo "run-step: unknown guard: $1" >&2; exit 1 ;;

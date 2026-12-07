@@ -13,7 +13,7 @@ import app.lensly.core.parse.WireException
 import org.web3j.utils.Numeric
 
 /** The limits EVM asks for: the codec's own. The parser lowers the core's limits to these, so it reads no more than either allows. */
-private val EVM_LIMITS = ParserLimits(
+internal val EVM_LIMITS = ParserLimits(
     maxSignDataBytes = EthSignRequest.MAX_SIGN_DATA_BYTES,
     maxPayloadBytes = EthSignRequest.MAX_PAYLOAD_BYTES,
 )
@@ -49,19 +49,30 @@ internal fun reviewChainId(parsed: ParsedRequest): Long? =
  * that a parse refuses still carries the refusal in its body, so the review shows it.
  */
 object EvmRequestParser : RequestParser {
+    /** The refusal of a chain ID that is not a valid CAIP-2 reference. It names the rule only, never the scanned value (#2021). */
+    internal const val INVALID_CHAIN_ID = "This request names a chain ID that is not valid."
+
+    /**
+     * The refusal of a request that breaks a size or nesting limit of the body. The exception text is not used: it can hold a size read
+     * from the request (#2021).
+     */
+    internal const val TOO_LARGE = "This request is larger or more deeply nested than Lensly reads."
+
     override fun parse(urType: String, cbor: ByteArray, limits: ParserLimits): ParseOutcome {
         if (urType != EthSignRequest.UR_TYPE) return ParseOutcome.Refused(EthSignRequest.WRONG_UR_TYPE)
         val effective = limits.lowerTo(EVM_LIMITS)
         if (cbor.size > effective.maxPayloadBytes) return ParseOutcome.Refused("payload exceeds ${effective.maxPayloadBytes} bytes")
         val request = when (val decoded = EthSignRequest.decode(cbor)) {
             is EthSignRequest.Result.Ok -> decoded.request
-            is EthSignRequest.Result.Rejected -> return ParseOutcome.Refused(decoded.reason)
+            is EthSignRequest.Result.Rejected -> return ParseOutcome.Refused(EvmRefusals.shown(decoded.reason))
         }
         if (request.signData.size > effective.maxSignDataBytes) {
             return ParseOutcome.Refused("signData exceeds ${effective.maxSignDataBytes} bytes")
         }
+        // No scanned request reaches this refusal: a CBOR unsigned integer is at most 2^63-1, which is always a valid CAIP-2
+        // reference. It stays so a wider chain ID type fails closed; scripts/ci/check-refusal-echo.sh guards its text.
         request.chainId?.let { id ->
-            runCatching { ChainId("eip155:$id") }.getOrNull() ?: return ParseOutcome.Refused("chain id $id is not valid")
+            runCatching { ChainId("eip155:$id") }.getOrNull() ?: return ParseOutcome.Refused(INVALID_CHAIN_ID)
         }
         val kind = when (request.dataType) {
             DataType.TRANSACTION, DataType.TYPED_TRANSACTION -> RequestKind.TRANSACTION
@@ -70,8 +81,8 @@ object EvmRequestParser : RequestParser {
         }
         val parsed = try {
             parsedOf(request)
-        } catch (e: WireException) {
-            return ParseOutcome.Refused(e.message ?: "The request is too large to read.")
+        } catch (_: WireException) {
+            return ParseOutcome.Refused(TOO_LARGE)
         }
         val chain = ChainId("eip155:${readChainId(parsed) ?: DEFAULT_CHAIN_ID}")
         val header = RequestHeader(
@@ -83,8 +94,8 @@ object EvmRequestParser : RequestParser {
         )
         val body = try {
             EvmRequestBody.encode(parsed)
-        } catch (e: WireException) {
-            return ParseOutcome.Refused(e.message ?: "The request is too large to read.")
+        } catch (_: WireException) {
+            return ParseOutcome.Refused(TOO_LARGE)
         }
         return ParseOutcome.Parsed(AppRequest(header, body))
     }

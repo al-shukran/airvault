@@ -8,6 +8,7 @@ import app.airvault.chains.solana.signer.SolanaOffchainMessage
 import app.airvault.chains.solana.signer.SolanaRequestCheck
 import app.airvault.chains.solana.signer.SolanaRequestReview
 import app.airvault.chains.solana.signer.SolanaWarning
+import app.lensly.core.parse.READER_FALLBACK
 import app.lensly.core.registry.SolanaFees
 import app.lensly.core.registry.UnknownCallPolicy
 import app.lensly.core.ur.Cbor
@@ -92,7 +93,7 @@ class SolanaRequestCheckTest {
 
     @Test
     fun aTransactionThatCannotBeReadIsRefused() {
-        assertEquals(SolanaRequestCheck.UNREADABLE_TRANSACTION, refusal(request(byteArrayOf(0x7f, 1, 2)), listOf(key(1))))
+        assertEquals(READER_FALLBACK, refusal(request(byteArrayOf(0x7f, 1, 2)), listOf(key(1))))
     }
 
     /** WI-24: a transaction that lists an account twice is refused, not shown. */

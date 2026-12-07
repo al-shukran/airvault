@@ -6,7 +6,7 @@ package app.airvault.chains.solana.signer
  */
 fun parseSolanaMessage(bytes: ByteArray): SolanaMessage {
     if (bytes.size > SolanaMessage.MAX_BYTES) {
-        malformedSolanaMessage("the message is ${bytes.size} bytes; the limit is ${SolanaMessage.MAX_BYTES}")
+        malformedSolanaMessage(SolanaMessage.TOO_LARGE)
     }
     val reader = SolanaMessageReader(bytes)
     val version = when (val first = reader.peek("the first byte")) {
@@ -16,7 +16,7 @@ fun parseSolanaMessage(bytes: ByteArray): SolanaMessage {
             reader.u8("the version prefix")
             SolanaMessage.Version.V0
         }
-        else -> malformedSolanaMessage("unsupported message version ${first and 0x7F}")
+        else -> malformedSolanaMessage(SolanaMessage.UNREAD_VERSION)
     }
 
     val header = SolanaMessage.Header(

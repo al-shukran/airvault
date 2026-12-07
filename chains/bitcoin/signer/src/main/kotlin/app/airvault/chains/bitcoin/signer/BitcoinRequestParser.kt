@@ -64,9 +64,15 @@ private fun pathStep(child: Long): PathStep =
  * when it names none. It also names the accounts the inputs claim, and the wallet is found from those accounts, not from the PSBT alone.
  */
 object BitcoinRequestParser : RequestParser {
+    /** The refusal of a scanned UR of another type. */
+    const val WRONG_UR_TYPE = "This QR code is not a Bitcoin signing request."
+
+    /** The refusal of a PSBT whose inputs claim more accounts than one request may name. */
+    const val TOO_MANY_ACCOUNTS = "The PSBT claims more than $MAX_ACCOUNTS Bitcoin accounts."
+
     override fun parse(urType: String, cbor: ByteArray, limits: ParserLimits): ParseOutcome {
         if (urType !in BtcPsbt.REQUEST_UR_TYPES) {
-            return ParseOutcome.Refused("This QR code is not a Bitcoin signing request.")
+            return ParseOutcome.Refused(WRONG_UR_TYPE)
         }
         // The size is checked before the PSBT is decoded, as the other parsers do, so an oversized payload is never read.
         if (cbor.size > limits.maxPayloadBytes) return ParseOutcome.Refused("payload exceeds ${limits.maxPayloadBytes} bytes")
@@ -80,7 +86,7 @@ object BitcoinRequestParser : RequestParser {
             return ParseOutcome.Refused("The PSBT is larger than ${limits.maxSignDataBytes} bytes.")
         }
         val accounts = accountRefsOf(psbt)
-        if (accounts.size > MAX_ACCOUNTS) return ParseOutcome.Refused("The PSBT claims more than $MAX_ACCOUNTS Bitcoin accounts.")
+        if (accounts.size > MAX_ACCOUNTS) return ParseOutcome.Refused(TOO_MANY_ACCOUNTS)
         val header = RequestHeader(
             app = bitcoinManifest.id,
             chain = chainOf(psbt),

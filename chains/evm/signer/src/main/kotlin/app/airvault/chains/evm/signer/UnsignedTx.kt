@@ -125,7 +125,7 @@ data class UnsignedTx(
             when (dataType) {
                 DataType.TRANSACTION -> Result.Ok(legacy(signData))
                 DataType.TYPED_TRANSACTION -> Result.Ok(typed(signData))
-                else -> Result.Rejected("transactions use dataType 1 or 4, not dataType ${dataType.wire}")
+                else -> Result.Rejected("This request marks a transaction with a signing type that is not for transactions.")
             }
         } catch (e: MalformedTxException) {
             Result.Rejected(e.message ?: "malformed transaction")

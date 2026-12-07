@@ -206,10 +206,10 @@ sealed class BtcRefusal {
         override val reason: String = "The inputs belong to more than one Bitcoin account of this wallet."
     }
 
-    /** The signing library refused an input that the review accepted. */
+    /** The signing library refused an input that the review accepted. [detail] is a run-time text of the library, so it is not shown (#2021). */
     data class SigningFailed(val inputIndex: Int, val detail: String) : BtcRefusal() {
         override val reason: String
-            get() = "Input $inputIndex could not be signed: $detail"
+            get() = "Input $inputIndex could not be signed."
     }
 
     /** The request's body is not a PSBT that the signer can read. */
