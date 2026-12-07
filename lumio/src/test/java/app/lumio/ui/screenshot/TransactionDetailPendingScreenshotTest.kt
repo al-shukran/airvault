@@ -31,8 +31,8 @@ class TransactionDetailPendingScreenshotTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private val me = "0x" + "a1".repeat(20)
-    private val friend = "0x9f8F72aA9304c8B593d55F12eF6589cC3A579A2"
+    private val me = "0x10203040" + "5060708090a0b0c0d0e0f010" + "8191122D"
+    private val friend = "0x9f8F72aA9304c8B593d555F12eF6589cC3A579A2"
     private val hash = "0x9c689365" + "0".repeat(48) + "dba9957f"
 
     private fun detail(): TxDetail = TxDetail(
@@ -41,7 +41,7 @@ class TransactionDetailPendingScreenshotTest {
             network = NetworkId(Networks.evm(1), testnet = false),
             account = me,
             hash = hash,
-            timestampMs = 1_700_000_000_000L,
+            timestampMs = 1_796_652_120_000L,
             asset = TxAsset(contract = null, symbol = "ETH", name = "Ether", decimals = 18),
             amount = BigInteger("4850000000000000000"),
             direction = TxDirection.OUT,
@@ -56,7 +56,7 @@ class TransactionDetailPendingScreenshotTest {
         comment = null,
         chain = "Ethereum",
         feeText = null,
-        explorerUrl = null,
+        explorerUrl = "https://etherscan.io/tx/" + hash,
         flags = emptyList(),
         attempt = PendingAttempt(number = 1, attempts = 1, maxFee = "0.0000504 ETH", gwei = "2.4"),
     )
