@@ -6,6 +6,7 @@ import com.sparrowwallet.hummingbird.UR
 import java.util.Random
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -60,6 +61,17 @@ class EthSignatureDecoderTest {
             val ur = urOf(1L to Cbor.Tagged(37L, Cbor.Bytes(requestId)), 2L to Cbor.Bytes(ByteArray(size)))
             assertIs<EthSignature.Result.Rejected>(EthSignature.decode(ur), "signature of $size bytes")
         }
+    }
+
+    // The refusal names the rule only: the scanned key never reaches the text the owner reads (#2021).
+    @Test
+    fun aRepeatedMapKeyIsRefusedWithNoScannedValue() {
+        val ur = urOf(1L to Cbor.Tagged(37L, Cbor.Bytes(requestId)), 2L to Cbor.Bytes(signature), 987_654_321L to Cbor.Uint(1), 987_654_321L to Cbor.Uint(1))
+
+        val reason = assertIs<EthSignature.Result.Rejected>(EthSignature.decode(ur)).reason
+
+        assertEquals("duplicate map key", reason)
+        assertFalse(reason.contains("987654321"), reason)
     }
 
     @Test

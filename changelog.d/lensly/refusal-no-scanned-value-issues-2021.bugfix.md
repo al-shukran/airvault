@@ -1,1 +1,1 @@
-A refused request no longer repeats values from the scanned QR code in the refusal: an unknown signing type, a chain ID that is not valid, or a transaction marked with a signing type that is not for transactions is refused with a fixed sentence that names the rule only.
+A refused request no longer repeats numbers from the scanned QR code in the refusal. This covers an unknown signing type, a transaction that is for another chain than its request, a repeated or unknown map key, an unknown CBOR length encoding, and a request that breaks a size or nesting limit.

@@ -339,7 +339,7 @@ class SignPipelineTest {
 
         val reason = assertIs<Prepared.Refused>(underPolicy(UnknownCallPolicy.WARN, requestCbor(tx, chainId = MONAD_TESTNET))).reason
 
-        assertTrue(reason.startsWith("The transaction is for chain 1, but the request is for chain 10143"), reason)
+        assertEquals("The transaction and the request are for different chains.", reason)
     }
 
     /**
@@ -666,7 +666,7 @@ class SignPipelineTest {
         val tx = legacyTx(chainId = ETHEREUM)
 
         assertEquals(
-            "The transaction is for chain 1, but the request is for chain 10143",
+            "The transaction and the request are for different chains.",
             refusal(requestCbor(tx, dataType = 1, chainId = MONAD_TESTNET)),
         )
     }

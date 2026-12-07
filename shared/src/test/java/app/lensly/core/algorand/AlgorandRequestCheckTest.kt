@@ -20,6 +20,7 @@ import app.airvault.chains.algorand.signer.AlgorandRequestCheck.PATH_REFUSED
 import app.airvault.chains.algorand.signer.AlgorandRequestCheck.REKEY_REFUSED
 import app.airvault.chains.algorand.signer.AlgorandRequestCheck.UNKNOWN_ACCOUNT
 import app.airvault.chains.algorand.signer.AlgorandRequestCheck.UNKNOWN_NETWORK
+import app.airvault.chains.algorand.signer.AlgorandRequestCheck.UNREADABLE_TRANSACTION
 import app.lensly.core.ur.PathStep
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -69,7 +70,7 @@ class AlgorandRequestCheckTest {
 
     @Test
     fun anUnknownTransactionTypeIsRefused() {
-        assertTrue(refusalOf(paymentWith("type" to str("keyreg"))).contains("This transaction type is not supported."))
+        assertEquals(UNREADABLE_TRANSACTION, refusalOf(paymentWith("type" to str("keyreg"))))
         assertIs<AlgorandRequestCheck.Result.Refused>(checkOf(AlgoTxnVectors.refused("appl_noop"), listOf(KEY_A)))
     }
 
@@ -297,6 +298,15 @@ class AlgorandRequestCheckTest {
     @Test
     fun anAccountTheWalletDoesNotHaveIsRefused() {
         assertEquals(UNKNOWN_ACCOUNT, refusalOf(paymentWith(), keys = listOf(KEY_A), account = 1))
+    }
+
+    // The decoder's own text names both rounds read from the transaction, so the refusal is the fixed sentence (#2021).
+    @Test
+    fun aTransactionTheDecoderRefusesIsRefusedWithNoScannedValue() {
+        val reason = refusalOf(paymentWith("fv" to uint(50_002_000)))
+
+        assertEquals(UNREADABLE_TRANSACTION, reason)
+        assertFalse(reason.contains("50002000"), reason)
     }
 
     @Test

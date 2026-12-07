@@ -74,12 +74,14 @@ class EvmRequestParserTest {
         assertIs<ParseOutcome.Refused>(outcome)
     }
 
-    // The refusal names the rule only: the scanned chain ID never reaches the text the owner reads (#2021). No scanned
-    // request reaches it today, because a CBOR unsigned integer is at most 19 digits and so always a valid CAIP-2 reference.
+    // The refusal names the rule only: the scanned signing type never reaches the text the owner reads (#2021).
     @Test
-    fun theChainIdRefusalNamesTheRuleAndNoScannedValue() {
-        assertEquals("This request names a chain ID that is not valid.", EvmRequestParser.INVALID_CHAIN_ID)
-        assertFalse(EvmRequestParser.INVALID_CHAIN_ID.any { it.isDigit() }, EvmRequestParser.INVALID_CHAIN_ID)
+    fun anUnknownSigningTypeIsRefusedThroughTheParserWithNoScannedValue() {
+        val outcome = EvmRequestParser.parse(EthSignRequest.UR_TYPE, messageRequest(1L, dataType = 987_654_321L), ParserLimits())
+
+        val reason = assertIs<ParseOutcome.Refused>(outcome).reason
+        assertEquals("This request names a signing type Lensly does not read.", reason)
+        assertFalse(reason.contains("987654321"), reason)
     }
 
     @Test
@@ -91,7 +93,7 @@ class EvmRequestParserTest {
         }
     }
 
-    private fun messageRequest(chainId: Long): ByteArray {
+    private fun messageRequest(chainId: Long, dataType: Long = DataType.PERSONAL_MESSAGE.wire.toLong()): ByteArray {
         val path = Cbor.Tagged(
             304,
             Cbor.Dict(
@@ -105,7 +107,7 @@ class EvmRequestParserTest {
             Cbor.Dict(
                 listOf(
                     Cbor.Uint(2) to Cbor.Bytes("hello".toByteArray()),
-                    Cbor.Uint(3) to Cbor.Uint(DataType.PERSONAL_MESSAGE.wire.toLong()),
+                    Cbor.Uint(3) to Cbor.Uint(dataType),
                     Cbor.Uint(4) to Cbor.Uint(chainId),
                     Cbor.Uint(5) to path,
                 ),

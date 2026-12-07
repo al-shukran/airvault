@@ -168,8 +168,9 @@ object AlgorandRequestCheck {
     ): Result {
         val txn = try {
             AlgoTxnDecoder.decode(signData)
-        } catch (e: AlgoTxnException) {
-            return Result.Refused(e.message ?: UNREADABLE_TRANSACTION)
+        } catch (_: AlgoTxnException) {
+            // The decoder's text can hold a value read from the transaction, so the refusal is the fixed sentence (#2021).
+            return Result.Refused(UNREADABLE_TRANSACTION)
         }
         return checkSigner(signData, txn, index, signer, requestId, assets, origin)
     }

@@ -117,10 +117,16 @@ private fun builder(
 ) = EvmReviewBuilder(registry, { calldata, params -> AbiDecoder.decode(calldata, params) }, proxyPolicy, unknownCalls)
 
 /** The parsed request of a legacy transaction to [to] with [data], as a wallet sends it. */
-private fun txParsed(to: String, data: ByteArray, value: BigInteger = BigInteger.ZERO, chainId: Long = 1): ParsedRequest {
+private fun txParsed(
+    to: String,
+    data: ByteArray,
+    value: BigInteger = BigInteger.ZERO,
+    chainId: Long = 1,
+    txChainId: BigInteger = BigInteger.valueOf(chainId),
+): ParsedRequest {
     val tx = UnsignedTx(
         type = TxType.LEGACY_EIP155,
-        chainId = BigInteger.valueOf(chainId),
+        chainId = txChainId,
         nonce = BigInteger.valueOf(7),
         to = to,
         value = value,
@@ -154,6 +160,15 @@ private fun refusalOf(parsed: ParsedRequest, builder: EvmReviewBuilder = builder
     assertIs<EvmReviewResult.Refused>(builder.review(parsed, SENDER))
 
 class EvmReviewTest {
+    // The refusal names the rule only: neither chain ID, both read from the scanned request, reaches the text (#2021).
+    @Test
+    fun aChainMismatchRefusalNamesNoChainId() {
+        val refused = refusalOf(txParsed(SPENDER, ByteArray(0), chainId = 1, txChainId = MAX_UINT256))
+
+        assertEquals("The transaction and the request are for different chains.", refused.reason)
+        assertFalse(refused.reason.any { it.isDigit() }, refused.reason)
+    }
+
     @Test
     fun aNativeTransferOnMonadTestnetIsLabelledWithItsRegistryNetwork() {
         val review = reviewOf(txParsed(SPENDER, ByteArray(0), value = BigInteger("10000000000000000"), chainId = 10143))

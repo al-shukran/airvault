@@ -55,6 +55,16 @@ class CborTest {
         }
     }
 
+    // Additional information 28 to 30 is refused by the canonical check of the islands CBOR reader, before the Kotlin reader and its
+    // "unsupported CBOR length encoding" text; scripts/ci/check-refusal-echo.sh guards that text. Neither names the scanned value (#2021).
+    @Test
+    fun aReservedLengthEncodingIsRefusedWithNoScannedValue() {
+        for (hex in listOf("1c", "1d", "1e")) {
+            val error = assertFailsWith<MalformedPayloadException>(hex) { Cbor.decode(Numeric.hexStringToByteArray(hex)) }
+            assertEquals("unsupported CBOR type or simple value", error.message, hex)
+        }
+    }
+
     @Test
     fun rejectsNestingDeeperThanEight() {
         // Nine array headers put the leaf at depth 9; eight are allowed.

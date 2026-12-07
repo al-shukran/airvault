@@ -45,8 +45,9 @@ object AlgorandRequestParser : RequestParser {
             AlgoSignType.TRANSACTION -> {
                 val txn = try {
                     AlgoTxnDecoder.decode(request.signData)
-                } catch (e: AlgoTxnException) {
-                    return ParseOutcome.Refused(e.message ?: "The transaction could not be read.")
+                } catch (_: AlgoTxnException) {
+                    // The decoder's text can hold a value read from the transaction, so the refusal is the fixed sentence (#2021).
+                    return ParseOutcome.Refused(AlgorandRequestCheck.UNREADABLE_TRANSACTION)
                 }
                 kind = RequestKind.TRANSACTION
                 chain = runCatching { algorandChainId(txn.genesisHash) }.getOrNull() ?: return ParseOutcome.Refused(UNKNOWN_NETWORK)

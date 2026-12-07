@@ -135,6 +135,20 @@ class EthSignRequestTest {
         }
     }
 
+    // A repeated key is refused by the key-order check of the CBOR reader, and the scanned key never reaches the text (#2021).
+    @Test
+    fun aRepeatedMapKeyIsRefusedWithNoScannedValue() {
+        val fields = assertIs<Cbor.Dict>(Cbor.decode(payload())).entries
+        val key = Cbor.Uint(987_654_321L)
+
+        val reason = assertIs<EthSignRequest.Result.Rejected>(
+            EthSignRequest.decode(Cbor.encode(Cbor.Dict(fields + (key to Cbor.Uint(1L)) + (key to Cbor.Uint(1L))))),
+        ).reason
+
+        assertEquals("CBOR map keys are not in strictly increasing order", reason)
+        assertFalse(reason.contains("987654321"), reason)
+    }
+
     @Test
     fun refusesAKeyOutsideTheSevenFields() {
         for (key in listOf(0L, 8L, 100L, 999L, 1000L)) {

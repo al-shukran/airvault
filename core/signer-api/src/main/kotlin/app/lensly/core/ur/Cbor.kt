@@ -195,7 +195,7 @@ sealed class Cbor {
                 25 -> unsigned(2)
                 26 -> unsigned(4)
                 27 -> unsigned(8)
-                else -> malformed("unsupported CBOR length encoding $info")
+                else -> malformed("unsupported CBOR length encoding")
             }
             if (value < 0) malformed("CBOR integer exceeds 2^63")
             return value

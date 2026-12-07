@@ -138,7 +138,7 @@ class AlgoSignRequest(
                 val number = uintOf(key, "map key")
                 // Refused, not ignored: the owner must not sign a request with a field the review does not show.
                 if (number !in 1L..6L) malformed(UNKNOWN_REQUEST)
-                if (fields.put(number, value) != null) malformed("duplicate map key $number")
+                if (fields.put(number, value) != null) malformed("duplicate map key")
             }
             return fields
         }

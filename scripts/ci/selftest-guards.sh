@@ -11,6 +11,7 @@
 #   check-key-access-callers.sh  a shipped file calls withPrivateKey, builds an unscoped KeyAccess or signs with a chain primitive without being listed (FS-657)
 #   check-chains-dependencies.sh a chain module depends on an unlisted module or library, reaches shared, app or lumio, or puts testFixtures on main (FS-657)
 #   check-fs-claims.sh           an FS document breaks a rule of the claims format, its evidence names, its README row or its issue text's citations (rules 1 to 9, #660)
+#   check-refusal-echo.sh        a refusal text that repeats a value read from the request, or a refusal that passes on an exception text (#2021)
 #   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the always-run pr-ok (#1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493)
 #   close-refresh-pr.sh          the refresh pull request is closed and the comment posted once (#1396, #1443)
@@ -325,6 +326,32 @@ expect_pass "chunked with no ellipsis" "$address_short" "$work/tree"
 kotlin lumio/src/main/java/A.kt 'fun s(a: String) = Regex("^(.{6}).*(.{4})$").replace(a, "$1…$2")'
 expect_fail "a regex replace with capture groups" "$address_short" "$work/tree"
 expect_pass "the repository sources" "$address_short"
+
+# --- check-refusal-echo.sh: each case is a fresh tree that holds a copy of the real EvmRequestParser.kt, changed in one place.
+refusal_echo=$root/scripts/ci/check-refusal-echo.sh
+parser=chains/evm/signer/src/main/kotlin/app/airvault/chains/evm/signer/EvmRequestParser.kt
+echo_tree() {
+    # echo_tree <python expression of t, the text of EvmRequestParser.kt>: a tree with the changed copy.
+    rm -rf "$work/echo"
+    mkdir -p "$work/echo/$(dirname "$parser")" "$work/echo/core" "$work/echo/shared/src/main" "$work/echo/app/src/main"
+    python3 -I -c 'import sys; t = open(sys.argv[1]).read(); u = eval(sys.argv[3]); assert u != t or sys.argv[3] == "t"; open(sys.argv[2], "w").write(u)' \
+        "$root/$parser" "$work/echo/$parser" "$1"
+}
+echo_tree 't'
+expect_pass "the real EvmRequestParser.kt" "$refusal_echo" "$work/echo"
+echo_tree 't.replace("ParseOutcome.Refused(INVALID_CHAIN_ID)", "ParseOutcome.Refused(\"chain id $id is not valid\")")'
+expect_fail "a chain ID refusal that repeats the scanned chain ID" "$refusal_echo" "$work/echo"
+echo_tree 't.replace("ParseOutcome.Refused(INVALID_CHAIN_ID)", "ParseOutcome.Refused(\n                \"chain id $id is not valid\",\n            )")'
+expect_fail "a refusal whose text starts on the next line" "$refusal_echo" "$work/echo"
+echo_tree 't.replace("ParseOutcome.Refused(INVALID_CHAIN_ID)", "ParseOutcome.Refused(\"chain id ${request.chainId} is not valid\")")'
+expect_fail "a refusal that repeats a scanned value in braces" "$refusal_echo" "$work/echo"
+echo_tree 't.replace("catch (_: WireException) {\n            return ParseOutcome.Refused(TOO_LARGE)", "catch (e: WireException) {\n            return ParseOutcome.Refused(e.message ?: TOO_LARGE)", 1)'
+expect_fail "a refusal that passes on an exception text" "$refusal_echo" "$work/echo"
+echo_tree 't'
+mkdir -p "$work/echo/chains/evm/signer/src/test/kotlin"
+printf 'val r = Refused("chain id $id is not valid")\n' >"$work/echo/chains/evm/signer/src/test/kotlin/T.kt"
+expect_pass "a test source" "$refusal_echo" "$work/echo"
+expect_pass "the repository sources" "$refusal_echo"
 
 # --- check-workflow-guards.sh: each mutation is applied to a copy of the real workflows.
 guards=$root/scripts/ci/check-workflow-guards.sh

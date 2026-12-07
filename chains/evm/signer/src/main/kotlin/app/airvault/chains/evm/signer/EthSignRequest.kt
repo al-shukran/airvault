@@ -120,7 +120,7 @@ class EthSignRequest(
             for ((key, value) in dict.entries) {
                 val number = uintOf(key, "map key")
                 if (number !in 1L..7L) malformed(UNKNOWN_REQUEST)
-                if (fields.put(number, value) != null) malformed("duplicate map key $number")
+                if (fields.put(number, value) != null) malformed("duplicate map key")
             }
             return fields
         }

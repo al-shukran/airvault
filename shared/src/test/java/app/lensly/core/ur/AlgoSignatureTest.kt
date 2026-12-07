@@ -5,6 +5,7 @@ import com.sparrowwallet.hummingbird.UR
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -75,7 +76,23 @@ class AlgoSignatureTest {
 
     @Test
     fun aKeyOutsideOneToThreeIsRefusedNotIgnored() {
-        assertTrue(rejectedReason(payload(4L to Cbor.Uint(0))).contains("unknown map key 4"))
+        assertEquals("unknown map key", rejectedReason(payload(4L to Cbor.Uint(0))))
+        // The refusal names the rule only: the scanned key never reaches the text the owner reads (#2021).
+        val fields = assertIs<Cbor.Dict>(Cbor.decode(payload())).entries
+        val key = Cbor.Uint(987_654_321L)
+        for (times in 1..2) {
+            val reason = rejectedReason(Cbor.encode(Cbor.Dict(fields + List(times) { key to Cbor.Uint(0) })))
+            assertEquals("unknown map key", reason, "key repeated $times times")
+            assertFalse(reason.contains("987654321"), reason)
+        }
+    }
+
+    // The refusal names the rule only: the scanned key never reaches the text the owner reads (#2021).
+    @Test
+    fun aRepeatedMapKeyIsRefusedWithNoScannedValue() {
+        val repeated = assertIs<Cbor.Dict>(Cbor.decode(payload())).entries + (Cbor.Uint(1) to Cbor.Tagged(37, Cbor.Bytes(requestId)))
+
+        assertEquals("duplicate map key", rejectedReason(Cbor.encode(Cbor.Dict(repeated))))
     }
 
     @Test

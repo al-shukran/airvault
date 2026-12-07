@@ -310,7 +310,7 @@ class EvmReviewBuilder(
             val tx = EvmSigned(fields).tx
             if (tx.encode()?.contentEquals(request.signData) != true) throw Refusal(CANNOT_BE_READ)
             if (tx.chainId != BigInteger.valueOf(chainId)) {
-                throw Refusal("The transaction is for chain ${tx.chainId}, but the request is for chain $chainId")
+                throw Refusal("The transaction and the request are for different chains.")
             }
             if (tx.nonce.bitLength() >= Long.SIZE_BITS) throw Refusal("The transaction nonce is too large to show")
             val to = tx.to ?: throw Refusal("Contract creation is not supported")
