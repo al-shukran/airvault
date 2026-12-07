@@ -7,6 +7,7 @@ import app.lensly.core.algorand.AlgoTxnEncoder
 import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.AlgorandSuggestedParams
 import java.math.BigInteger
+import java.util.UUID
 
 /** The ALGO that an account must keep for each asset it holds beyond the asset it opts in to: 0.1 ALGO, in microAlgos. */
 const val ASSET_MIN_BALANCE = 100_000L
@@ -28,8 +29,11 @@ class AsaSendPlan(
     override val fee: BigInteger,
     val txn: AssetTransfer,
     override val txnBytes: ByteArray,
+    override val sendId: String = UUID.randomUUID().toString(),
 ) : AlgorandSendPlan {
     override val lastValid: ULong get() = txn.lastValid
+    override val firstValid: ULong get() = txn.firstValid
+    override val lease: ByteArray? get() = txn.lease
 
     /** An opt-in moves no units: it is a zero transfer to the signer, which holds the asset from then on. */
     val isOptIn: Boolean get() = amount.signum() == 0
