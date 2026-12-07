@@ -130,6 +130,13 @@ class EvmReviewBuilder(
                 detail = network?.let { "Chain ID $chainId" },
             )
         }
+        // The chain ID exclusion says what the header shows, so it is chosen from the facts that choose the header, in the same order:
+        // Any Chain first, then a Hyperliquid network that the message names, then the network of the chain ID.
+        private val chainIdReason = when {
+            bindsNoChain -> if (domainNamesNoChain) CHAINLESS_DOMAIN_CHAIN_ID_REASON else NO_CHAIN_READ_REASON
+            hyperliquidNetwork != null -> HYPERLIQUID_CHAIN_ID_REASON
+            else -> HEADER_CHAIN_ID_REASON
+        }
         private val chain = ChainId("eip155:$chainId")
         private val header = ArrayList<ReviewRow>()
         private val sections = ArrayList<ReviewSection>()
@@ -983,11 +990,7 @@ class EvmReviewBuilder(
         private fun assemble(title: String, summary: List<SummaryPart>, heading: String): Review {
             val chainField = FieldPath("evm.chainId")
             decoded += chainField
-            excluded[chainField] = when {
-                !bindsNoChain -> HEADER_CHAIN_ID_REASON
-                domainNamesNoChain -> CHAINLESS_DOMAIN_CHAIN_ID_REASON
-                else -> NO_CHAIN_READ_REASON
-            }
+            excluded[chainField] = chainIdReason
             if (network == null) warnings += registryWarning(NETWORK_UNREGISTERED, field = null)
             sections.add(0, ReviewSection(heading, header))
             return Review(
@@ -1365,6 +1368,7 @@ private const val ANY_CHAIN_NOTE = "The domain names no chain ID, so this signat
 private const val HEADER_CHAIN_ID_REASON = "the header names the network by its chain ID"
 private const val CHAINLESS_DOMAIN_CHAIN_ID_REASON = "the signed domain names no chain ID; the header shows Any Chain"
 private const val NO_CHAIN_READ_REASON = "Lensly read no chain ID in this request; the header shows Any Chain"
+private const val HYPERLIQUID_CHAIN_ID_REASON = "the header names the Hyperliquid network that the message names"
 
 /** The note under a member that a message adds beside its typed fields. The signature does not cover it. */
 private const val NOT_SIGNED_NOTE = "Not signed. The signature covers only the typed fields above."
