@@ -1105,6 +1105,48 @@ class VaultSignPortsTest {
     }
 
     /**
+     * #2252, through the one sign flow with the real ports: a scan not tied to a wallet, of an Algorand request naming another wallet's fingerprint,
+     * matches no wallet of the vault, so it is refused as matching none and not with the reason of a flow tied to one wallet.
+     */
+    @Test
+    fun aScanNotTiedToAWalletOfARequestForAnotherWalletMatchesNoWallet() {
+        val (session, _) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val flow = SignFlow(scanningAs(ports, algorandRequest(fingerprintOf(ports) xor 1)), walletId = null)
+
+            runBlocking { flow.onScanned("algo-sign-request") }
+
+            val refused = assertIs<SignStep.Refused>(flow.state.value)
+            assertEquals("No wallet in this vault can sign this request", refused.reason)
+            assertFalse("This request is for a different wallet" in refused.toString(), refused.toString())
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * #2252, through the one sign flow with the real ports: a flow tied to one wallet, given an Algorand request naming another wallet's fingerprint,
+     * is refused as a request for a different wallet, and not as matching no wallet of the vault.
+     */
+    @Test
+    fun aFlowTiedToOneWalletRefusesARequestForAnotherWalletAsForADifferentWallet() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val flow = SignFlow(scanningAs(ports, algorandRequest(fingerprintOf(ports) xor 1)), id)
+
+            runBlocking { flow.onScanned("algo-sign-request") }
+
+            val refused = assertIs<SignStep.Refused>(flow.state.value)
+            assertEquals("This request is for a different wallet", refused.reason)
+            assertFalse("No wallet in this vault can sign this request" in refused.toString(), refused.toString())
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
      * A Solana request for an account the wallet does not hold is refused even when the request check accepts it, because the island decides the account.
      * The check is replaced by one that skips the account and address rules, so only the island can refuse the request.
      */
