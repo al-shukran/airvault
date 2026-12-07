@@ -104,6 +104,12 @@ private fun callOf(to: String, valueWei: BigInteger, token: Token?): Call =
         Call(Keys.toChecksumAddress(token.contract), BigInteger.ZERO, Erc20.transfer(to, valueWei))
     }
 
+/**
+ * A signed transaction that the island accepted for [send]: [raw] is [send]'s transaction with [signature]. The broadcast uses [send]'s chain, so
+ * no chain is passed beside it.
+ */
+class EvmSignedSend(val send: PreparedSend, val signature: ByteArray, val raw: ByteArray)
+
 /** A send from one address of a paired wallet, as the owner builds it, and the sign request and answer that go with it. */
 object EvmSend {
     private const val MISMATCH = "The endpoint reported a different transaction hash. Check the explorer before you send again."
@@ -181,7 +187,7 @@ object EvmSend {
      * EIP-1559 signature, or a signer other than the account that sends. A signature for another request or another account throws
      * [SignatureForAnotherSend].
      */
-    fun signed(send: PreparedSend, requestId: ByteArray, ur: UR): PairedSignature<ByteArray> {
+    fun signed(send: PreparedSend, requestId: ByteArray, ur: UR): PairedSignature<EvmSignedSend> {
         val answer = when (val parsed = EthSignature.decode(ur)) {
             is EthSignature.Result.Ok -> parsed.signature
             is EthSignature.Result.Rejected -> throw IllegalArgumentException("This code is not a signature from Lensly.")
@@ -193,7 +199,7 @@ object EvmSend {
             answersThisRequest = answer.requestId.contentEquals(requestId),
             signatureVerifies = signer != null,
             signerIsPairedAccount = signer == send.from,
-        ) { raw ?: throw IllegalArgumentException(NOT_EIP1559) }
+        ) { EvmSignedSend(send, answer.signature, raw ?: throw IllegalArgumentException(NOT_EIP1559)) }
         return when (verdict) {
             is Verdict.Accepted -> verdict.acceptance
             is Verdict.Refused -> throw refusalOf(verdict.reasons, isEip1559 = raw != null)
@@ -211,14 +217,17 @@ object EvmSend {
     }
 
     /**
-     * Broadcasts the signed transaction [signed] on [chain] and returns its hash. The endpoint must report the hash of its bytes, so the
-     * owner is never sent to a transaction that Lumio did not sign. The broadcast is routed by the scheduler: with an MEV-protected
-     * provider healthy, only such a provider receives it.
+     * Broadcasts the signed transaction [signed] on the chain of its send and returns its hash. Before any call, its bytes must be the encoding
+     * of its send's transaction with its signature; otherwise nothing is sent. The endpoint must report the hash of its bytes, so the owner is
+     * never sent to a transaction that Lumio did not sign. The broadcast is routed by the scheduler: with an MEV-protected provider healthy, only
+     * such a provider receives it.
      */
-    suspend fun broadcast(reads: EvmReads, chain: EvmChain, signed: PairedSignature<ByteArray>): String {
-        val raw = signed.value
+    suspend fun broadcast(reads: EvmReads, signed: PairedSignature<EvmSignedSend>): String {
+        val send = signed.value.send
+        val raw = signed.value.raw
+        check(send.tx.encodeSigned(signed.value.signature)?.contentEquals(raw) == true) { "A broadcast sends only the transaction of its own send." }
         val expected = "0x" + Hash.sha3(raw).toHex()
-        val reported = reads.broadcast(chain, raw)
+        val reported = reads.broadcast(send.chain, raw)
         if (reported != expected) {
             // The endpoint accepted the broadcast, so the transaction may be on the network: the cause marks the outcome unknown.
             throw RpcFailure(RpcFailure.Reason.MALFORMED, MISMATCH, ProviderError.Unreadable(MISMATCH))

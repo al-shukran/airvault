@@ -60,7 +60,7 @@ class BtcSendRoundTripTest {
             assertTrue(BtcPsbt.hasCompanionMarker(plan.psbt), type.name)
 
             val answer = URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(plan.psbt, BtcParsedScripts.of(plan.psbt)).ur)
-            val tx = BtcSend.signed(plan, answer).value
+            val tx = BtcSend.signed(plan, answer).value.tx
             val prevouts = listOf(coin.previous.txOut[0])
             assertTrue(BtcFixtures.verifies(tx, prevouts), "${type.name}: the interpreter rejects the signed transaction")
             assertEquals(plan.tx.txOut, tx.txOut, type.name)
@@ -101,7 +101,7 @@ class BtcSendRoundTripTest {
 
         val answer = URDecoder.decode(signer.sign(plan.psbt, BtcParsedScripts.of(plan.psbt)).ur)
         assertEquals(listOf(BtcPsbt.RISK_MARK), BtcPsbt.fromUr(answer).inputs.single().unknown)
-        assertTrue(BtcFixtures.verifies(BtcSend.signed(plan, answer).value, listOf(coin.previous.txOut[0])))
+        assertTrue(BtcFixtures.verifies(BtcSend.signed(plan, answer).value.tx, listOf(coin.previous.txOut[0])))
     }
 
     @Test
@@ -272,7 +272,7 @@ class BtcSendRoundTripTest {
         val (account, coin) = funded(ScriptType.NATIVE_SEGWIT)
         val plan = planOf(account, coin)
         val answer = URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(plan.psbt, BtcParsedScripts.of(plan.psbt)).ur)
-        assertTrue(BtcFixtures.verifies(BtcSend.signed(plan, answer).value, listOf(coin.previous.txOut[0])))
+        assertTrue(BtcFixtures.verifies(BtcSend.signed(plan, answer).value.tx, listOf(coin.previous.txOut[0])))
     }
 
     @Test

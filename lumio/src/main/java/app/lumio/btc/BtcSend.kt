@@ -168,6 +168,9 @@ class BtcSendPlan(
     fun parts(): List<String> = BtcPsbt.encodeUrParts(psbt)
 }
 
+/** A transaction that the island accepted as [plan]'s, signed. The broadcast uses [plan]'s network, so no network or plan is passed beside it. */
+class BtcSignedSend(val plan: BtcSendPlan, val tx: Transaction)
+
 /** The coins a send spends, the fee they pay, and the change that comes back (0 when there is none). */
 internal class CoinPick(val coins: List<BtcCoin>, val feeSats: Long, val changeSats: Long)
 
@@ -310,7 +313,7 @@ object BtcSend {
      * outputs the answer itself carries. Every input must then carry Lensly's signature. Throws IllegalArgumentException, with the owner's
      * words, for any other answer.
      */
-    fun signed(plan: BtcSendPlan, ur: UR): PairedSignature<Transaction> {
+    fun signed(plan: BtcSendPlan, ur: UR): PairedSignature<BtcSignedSend> {
         val psbt = try {
             BtcPsbt.fromUr(ur)
         } catch (e: IllegalArgumentException) {
@@ -330,7 +333,7 @@ object BtcSend {
             answersThisRequest = answers,
             signatureVerifies = finalized.isSuccess,
             signerIsPairedAccount = spendsAccountCoins,
-        ) { finalized.getOrThrow() }) {
+        ) { BtcSignedSend(plan, finalized.getOrThrow()) }) {
             is Verdict.Accepted -> verdict.acceptance
             is Verdict.Refused -> {
                 if ((verdict.reasons and (Islands.OTHER_REQUEST or Islands.NOT_PAIRED_ACCOUNT)) != 0) {
@@ -342,7 +345,7 @@ object BtcSend {
                 }
             }
         }
-        val tx = signed.value
+        val tx = signed.value.tx
         require(tx.txOut == plan.tx.txOut && tx.txIn.map { it.outPoint } == plan.tx.txIn.map { it.outPoint }) {
             "The signed transaction does not pay the outputs that you made."
         }
@@ -350,14 +353,21 @@ object BtcSend {
     }
 
     /**
-     * Broadcasts [signed] on [network] and returns its id. The server must report the id of its transaction, so the owner is never sent to
-     * a transaction that Lumio did not sign. The broadcast is routed by the scheduler, as every Bitcoin call is.
+     * Broadcasts [signed] on its plan's network and returns its id. Before any call, the transaction must be the plan's: the same version, lock
+     * time, inputs (outpoint and sequence, in order) and outputs; otherwise nothing is sent. The server must report the id of its transaction, so
+     * the owner is never sent to a transaction that Lumio did not sign. The broadcast is routed by the scheduler, as every Bitcoin call is.
      */
-    suspend fun broadcast(scheduler: Scheduler, network: BtcNetwork, signed: PairedSignature<Transaction>): String {
-        val tx = signed.value
+    suspend fun broadcast(scheduler: Scheduler, signed: PairedSignature<BtcSignedSend>): String {
+        val plan = signed.value.plan
+        val tx = signed.value.tx
+        val unsigned = plan.tx
+        check(
+            tx.version == unsigned.version && tx.lockTime == unsigned.lockTime &&
+                tx.txIn.map { it.outPoint to it.sequence } == unsigned.txIn.map { it.outPoint to it.sequence } && tx.txOut == unsigned.txOut,
+        ) { "A broadcast sends only the transaction of its own plan." }
         val expected = tx.txid.toString()
         val reported = readStep(BtcReadStep.BROADCAST, retry = false) {
-            scheduler.run(Broadcast(network.networkId(), Transaction.write(tx)), Priority.FOREGROUND)
+            scheduler.run(Broadcast(plan.network.networkId(), Transaction.write(tx)), Priority.FOREGROUND)
         }
         if (reported != expected) {
             // The server accepted the broadcast, so the transaction may be on the network: the cause marks the outcome unknown.
@@ -368,19 +378,19 @@ object BtcSend {
     }
 
     /**
-     * Broadcasts [signed], the signed transaction of [plan], and returns its id. The plan's change address is reserved in [memo] when the
+     * Broadcasts [signed] and returns its id. The change address of its plan is reserved in [memo] when the
      * broadcast succeeds, and also when its outcome is unknown, because the transaction may have reached the network. A refusal by the
      * server reserves nothing.
      */
     suspend fun broadcastPlan(
         scheduler: Scheduler,
-        plan: BtcSendPlan,
-        signed: PairedSignature<Transaction>,
+        signed: PairedSignature<BtcSignedSend>,
         memo: ConcurrentMap<String, MemoStats>,
         nowMs: Long = System.currentTimeMillis(),
     ): String {
+        val plan = signed.value.plan
         val reported = try {
-            broadcast(scheduler, plan.network, signed)
+            broadcast(scheduler, signed)
         } catch (e: Exception) {
             if (mayHaveBroadcast(e)) reserveChange(plan, memo, nowMs)
             throw e

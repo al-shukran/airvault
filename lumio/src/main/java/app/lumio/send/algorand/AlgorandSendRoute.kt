@@ -344,7 +344,7 @@ internal fun AlgorandSendRoute(
                         signed = paired,
                         broadcast = { sent ->
                             withContext(Dispatchers.IO) {
-                                AlgorandSend.broadcast(scheduler, current.plan, sent).also { txid ->
+                                AlgorandSend.broadcast(scheduler, sent).also { txid ->
                                     val plan = current.plan
                                     val slot = AttemptSlot.Algorand(plan.lease?.toHex(), plan.firstValid.toLong(), plan.lastValid.toLong())
                                     attempts.recordBroadcast(plan.sendId, plan.fromAddress, plan.network, txid, plan.fee, slot)
