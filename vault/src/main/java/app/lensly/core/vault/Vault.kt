@@ -1642,9 +1642,11 @@ class Vault constructor(
         }
         try {
             onDigest(digest)
-        } catch (e: IOException) {
+        } catch (e: Exception) {
+            // Whatever the failure, the new file was never put in place, so no temp copy of it stays behind.
             temp.delete()
-            throw VaultException("The new vault key file could not be announced, so the vault was not changed.", e)
+            if (e is IOException) throw VaultException("The new vault key file could not be announced, so the vault was not changed.", e)
+            throw e
         }
         // The failure state names the new file before the file replaces the old one, so an older copy put back later does not match. A
         // failed save or replace names the old file again, as far as it can: a save that wrote one copy leaves the new name behind. A crash
