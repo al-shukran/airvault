@@ -38,6 +38,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
@@ -55,6 +56,9 @@ import org.junit.rules.TemporaryFolder
 
 /** The chain tip that the fake Electrum server reports, apart from the 850000 of the fake Esplora. */
 private const val ELECTRUM_TIP = 850_123L
+
+/** The whole coin supply in sats, written out here so these tests do not lean on the constant they check. */
+private const val SUPPLY = 2_100_000_000_000_000L
 
 /**
  * The gap-limit scan through the scheduler, against two local Esplora servers that stand in for mempool.space and blockstream.info. The scan's
@@ -427,12 +431,16 @@ class BtcScanTest {
 
     /**
      * An Electrum server for the account's receive addresses. Index 0 holds 120,000 sats confirmed, in one unspent output. Index 2 holds 30,000 sats
-     * unconfirmed, in one unspent output. [refused] names a method that the server answers with an error.
+     * unconfirmed, in one unspent output. [refused] names a method that the server answers with an error. [override] answers a method for a
+     * receive index in place of the server, when it returns an answer.
      */
-    private fun electrumServer(refused: String? = null): FakeElectrum = FakeElectrum(TestIdentities.server, answer = { method, params ->
+    private fun electrumServer(
+        refused: String? = null,
+        override: (method: String, index: Int?) -> Answer? = { _, _ -> null },
+    ): FakeElectrum = FakeElectrum(TestIdentities.server, answer = { method, params ->
         val index = params.firstOrNull()?.let { indexOfScripthash[it.jsonPrimitive.content] }
         val txid = if (index == 0) "a".repeat(64) else "b".repeat(64)
-        when (method) {
+        override(method, index) ?: when (method) {
             refused -> Answer.Fail("refused")
             "blockchain.headers.subscribe" -> Answer.Reply(
                 buildJsonObject {
@@ -468,9 +476,10 @@ class BtcScanTest {
         }
     })
 
-    private fun historyItem(txid: String, height: Int) = buildJsonObject {
+    private fun historyItem(txid: String, height: Int, fee: Long? = null) = buildJsonObject {
         put("tx_hash", JsonPrimitive(txid))
         put("height", JsonPrimitive(height))
+        if (fee != null) put("fee", JsonPrimitive(fee))
     }
 
     private fun unspentItem(txid: String, vout: Int, height: Int, sats: Long) = buildJsonObject {
@@ -661,6 +670,106 @@ class BtcScanTest {
             val walked = receive.take(BtcAccount.GAP_LIMIT + 1)
             assertEquals(walked, walked.filter { it in asked }, "Esplora was asked for every address of the fallback walk")
         }
+    }
+
+    /**
+     * A scan whose Electrum server answers as [electrumServer] does, except where [override] answers. Esplora holds 70,000 sats at receive index 0,
+     * and Electrum 120,000, so the confirmed balance shows which source the scan read.
+     */
+    private suspend fun scanWithElectrum(override: (method: String, index: Int?) -> Answer?): BtcSnapshot = coroutineScope {
+        fund(sats = 70_000L)
+        electrumServer(override = override).use { fake ->
+            val pool = ElectrumPool(servers = listOf(ElectrumServer("localhost", Trust.Pinned(TestIdentities.server.spkiSha256), port = fake.port)))
+            scanAccount(ref, scheduler(), Priority.VISIBLE, nowMs = 1L, electrum = pool)
+        }
+    }
+
+    /** An Electrum `get_balance` answer for receive index 0 of [confirmed] and [unconfirmed]; the other indexes answer as [electrumServer]. */
+    private fun balanceAtIndex0(confirmed: Long, unconfirmed: Long): (String, Int?) -> Answer? = { method, index ->
+        if (method == "blockchain.scripthash.get_balance" && index == 0) {
+            Answer.Reply(
+                buildJsonObject {
+                    put("confirmed", JsonPrimitive(confirmed))
+                    put("unconfirmed", JsonPrimitive(unconfirmed))
+                },
+            )
+        } else {
+            null
+        }
+    }
+
+    @Test
+    fun electrumBalanceRefusesAnAmountOutsideTheCoinSupply() = runBlocking {
+        val refused = listOf(SUPPLY + 1 to 0L, -1L to 0L, SUPPLY to -SUPPLY - 1, 0L to SUPPLY + 1, SUPPLY to 1L)
+        for ((confirmed, unconfirmed) in refused) {
+            val snapshot = scanWithElectrum(balanceAtIndex0(confirmed, unconfirmed))
+            assertEquals(70_000L, snapshot.confirmedSats, "confirmed $confirmed, unconfirmed $unconfirmed: the Electrum answer is unreadable, Esplora is read")
+        }
+        // The bounds themselves are amounts: the whole supply confirmed, and a pending spend of all of it.
+        val atSupply = scanWithElectrum(balanceAtIndex0(SUPPLY, 0L))
+        assertEquals(SUPPLY, atSupply.confirmedSats)
+        val spentInMempool = scanWithElectrum(balanceAtIndex0(SUPPLY, -SUPPLY))
+        assertEquals(SUPPLY, spentInMempool.confirmedSats)
+        assertEquals(-SUPPLY + 30_000L, spentInMempool.unconfirmedSats)
+    }
+
+    @Test
+    fun electrumUnspentRefusesAnAmountOutsideTheCoinSupply() = runBlocking {
+        fun unspentAtIndex0(sats: Long): (String, Int?) -> Answer? = { method, index ->
+            if (method == "blockchain.scripthash.listunspent" && index == 0) {
+                Answer.Reply(JsonArray(listOf(unspentItem("a".repeat(64), vout = 0, height = 850_000, sats = sats))))
+            } else {
+                null
+            }
+        }
+        for (sats in listOf(SUPPLY + 1, -1L)) {
+            val snapshot = scanWithElectrum(unspentAtIndex0(sats))
+            assertEquals(70_000L, snapshot.confirmedSats, "value $sats: the Electrum answer is unreadable, Esplora is read")
+            assertEquals(listOf(70_000L), snapshot.utxos.map { it.valueSats })
+        }
+        val atSupply = scanWithElectrum(unspentAtIndex0(SUPPLY))
+        assertEquals(120_000L, atSupply.confirmedSats)
+        assertEquals(listOf(SUPPLY, 30_000L), atSupply.utxos.map { it.valueSats })
+    }
+
+    @Test
+    fun electrumHistoryRefusesAnAmountOutsideTheCoinSupply() = runBlocking {
+        fun feeAtIndex2(fee: Long): (String, Int?) -> Answer? = { method, index ->
+            if (method == "blockchain.scripthash.get_history" && index == 2) {
+                Answer.Reply(JsonArray(listOf(historyItem("b".repeat(64), 0, fee = fee))))
+            } else {
+                null
+            }
+        }
+        for (fee in listOf(SUPPLY + 1, -1L)) {
+            assertEquals(70_000L, scanWithElectrum(feeAtIndex2(fee)).confirmedSats, "fee $fee: the Electrum answer is unreadable, Esplora is read")
+        }
+        assertEquals(120_000L, scanWithElectrum(feeAtIndex2(SUPPLY)).confirmedSats)
+        assertEquals(120_000L, scanWithElectrum(feeAtIndex2(0L)).confirmedSats)
+    }
+
+    @Test
+    fun addressReadingRefusesAnAmountOutsideTheCoinSupply() {
+        val refused = listOf(SUPPLY + 1 to 0L, -1L to 0L, 0L to -SUPPLY - 1, SUPPLY to -SUPPLY - 1, 0L to SUPPLY + 1, SUPPLY to 1L)
+        for ((confirmed, unconfirmed) in refused) {
+            assertFailsWith<IllegalArgumentException>("confirmed $confirmed, unconfirmed $unconfirmed") {
+                AddressReading(used = true, confirmedSats = confirmed, unconfirmedSats = unconfirmed)
+            }
+        }
+        for ((confirmed, unconfirmed) in listOf(0L to 0L, SUPPLY to 0L, SUPPLY to -SUPPLY, 0L to SUPPLY)) {
+            assertEquals(confirmed + unconfirmed, AddressReading(used = true, confirmedSats = confirmed, unconfirmedSats = unconfirmed).balance)
+        }
+    }
+
+    @Test
+    fun aCombinedBalanceBelowZeroIsRefusedOnEveryPath() = runBlocking {
+        // Each side is inside its range, and their sum is below zero.
+        assertEquals(70_000L, scanWithElectrum(balanceAtIndex0(100L, -101L)).confirmedSats, "Electrum: the answer is unreadable, Esplora is read")
+        assertFailsWith<IllegalArgumentException> { AddressReading(used = true, confirmedSats = 100L, unconfirmedSats = -101L) }
+        assertFailsWith<EsploraException> {
+            EsploraParse.addressStats(addressJson(chain = side(fundedSum = 100, txCount = 1), mempool = side(spentSum = 101, txCount = 1)))
+        }
+        Unit
     }
 
     @Test

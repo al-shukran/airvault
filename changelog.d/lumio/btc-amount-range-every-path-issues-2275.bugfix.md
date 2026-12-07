@@ -1,0 +1,1 @@
+Lumio refuses a Bitcoin server answer whose balance, unspent output or fee lies outside the coin supply on every provider it reads, Electrum and Blockchair included, as it already did for Esplora; a balance below zero is refused on every path too.

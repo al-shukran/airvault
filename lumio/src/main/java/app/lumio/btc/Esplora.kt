@@ -86,17 +86,16 @@ data class EsploraTxStatus(
 /** A server answer that Lumio cannot use: a body that is not the Esplora format, or a body that is too large. */
 class EsploraException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
-/** The most sats any amount in an Esplora answer may hold: the whole supply of 21 million bitcoin. */
-private const val MAX_SATS = 2_100_000_000_000_000L
-
 /** The parsers of the Esplora answers. Each one rejects an answer that lacks a field it needs, rather than guessing at it. */
 internal object EsploraParse {
     fun addressStats(text: String): EsploraAddressStats = guard(text) { root ->
         val chain = side(root.obj("chain_stats"))
         val mempool = side(root.obj("mempool_stats"))
-        // A mempool side may spend more than it funds (a pending spend of confirmed coins), but the confirmed chain may not, and the total may not be negative.
-        require(chain.net >= 0) { "the confirmed spend is more than was funded" }
-        require(chain.net + mempool.net >= 0) { "the balance is negative" }
+        // A mempool side may spend more than it funds (a pending spend of confirmed coins), but the confirmed chain may not, and the total may not
+        // be negative or more than the coin supply.
+        requireAmount(chain.net, "the confirmed balance")
+        requireUnconfirmed(mempool.net, "the unconfirmed balance")
+        requireBalance(chain.net + mempool.net, "the balance")
         EsploraAddressStats(chain, mempool)
     }
 
@@ -245,7 +244,7 @@ internal object EsploraParse {
         (this[key] as? JsonPrimitive)?.longOrNull ?: throw IllegalArgumentException("missing number $key")
 
     /** An amount in sats, which is never negative and never more than the coin supply. */
-    private fun JsonObject.sats(key: String): Long = long(key).also { require(it in 0..MAX_SATS) { "amount $key is out of range" } }
+    private fun JsonObject.sats(key: String): Long = requireAmount(long(key), "amount $key")
 
     private fun JsonObject.optLong(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
 

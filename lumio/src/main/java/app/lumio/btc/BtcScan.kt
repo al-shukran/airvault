@@ -50,6 +50,13 @@ internal class UsedAddress(val index: Int, val address: String, val reading: Add
 
 /** What a scan read of one address: whether a transaction names it, and the coins it holds, confirmed and unconfirmed. */
 class AddressReading(val used: Boolean, val confirmedSats: Long, val unconfirmedSats: Long) {
+    // Whichever server the reading came from, an amount that no coin supply allows never enters a scan.
+    init {
+        requireAmount(confirmedSats, "the confirmed balance")
+        requireUnconfirmed(unconfirmedSats, "the unconfirmed balance")
+        requireBalance(confirmedSats + unconfirmedSats, "the balance")
+    }
+
     val balance: Long get() = confirmedSats + unconfirmedSats
 }
 
