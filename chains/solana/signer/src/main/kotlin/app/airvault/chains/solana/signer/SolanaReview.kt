@@ -279,7 +279,7 @@ private fun SolanaRequestReview.detailRows(instruction: SolanaInstruction, chain
     is SolanaInstruction.AssociatedTokenCreate -> {
         val token = tokenOf(instruction.mint)
         listOf(
-            textRow("Create Token Account", if (instruction.idempotent) "only if missing" else "fails if it exists", Fields.idempotent),
+            textRow("Create Token Account", createFormText(instruction.form), Fields.idempotent),
             accountRow("Owner", chain, instruction.owner, Fields.owner),
             textRow("Token", tokenNameText(token), Fields.mint),
             accountRow("Mint", chain, instruction.mint, Fields.mint),
@@ -485,6 +485,13 @@ private fun warningOf(warning: SolanaWarning): Warning = when (warning) {
 /** The signers of an off-chain message other than the signing account, in the order the message gives them. */
 private fun SolanaRequestReview.offchainOtherSigners(keys: List<ByteArray>): List<ByteArray> =
     keys.filterNot { it.contentEquals(signer) }
+
+/** The Create Token Account row: each data form of the create has its own text, so the row reads back to the signed bytes. */
+private fun createFormText(form: CreateForm): String = when (form) {
+    CreateForm.BARE -> "fails if it exists"
+    CreateForm.CREATE -> "fails if it exists (form 0)"
+    CreateForm.IDEMPOTENT -> "only if missing"
+}
 
 /** The format of an off-chain message, as the review names it. */
 private fun formatText(format: SolanaOffchainMessage.Format): String = when (format) {

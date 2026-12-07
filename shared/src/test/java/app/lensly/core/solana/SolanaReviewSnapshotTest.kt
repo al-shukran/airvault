@@ -125,7 +125,10 @@ class SolanaReviewSnapshotTest {
             }
         }
 
-    /** Every case in the order the snapshot records them: 14 vectors, 4 built messages, 15 instruction kinds and 1 off-chain message. */
+    /**
+     * Every case in the order the snapshot records them: 14 vectors, 4 built messages, 15 instruction kinds, the tag-0 form of an Associated
+     * Token Account create and 1 off-chain message.
+     */
     private fun cases(): List<Pair<String, SolSignRequest>> = buildList {
         for (name in SolanaVectors.WELL_FORMED + NONCE_VECTORS) add(name to request(SolanaVectors[name]))
 
@@ -262,6 +265,17 @@ class SolanaReviewSnapshotTest {
                 "token-close-account",
                 SolanaInstruction.TokenCloseAccount(programId = acc(TOKEN), account = acc(ACCOUNT), destination = acc(DESTINATION), owner = acc(OWNER)),
                 TOKEN to listOf(ACCOUNT, DESTINATION, OWNER),
+            ),
+        )
+        // An Associated Token Account create with the Create tag 0 as its data, written as bytes so the case does not rest on the encoder.
+        add(
+            "ata-create-form-0" to request(
+                transaction(
+                    LEGACY,
+                    SolanaMessage.Header(1, 0, 4),
+                    listOf(SolanaVectors.PAYER, ACCOUNT, OWNER, MINT, SYSTEM, TOKEN, SolanaVectors.ATA),
+                    listOf(SolanaMessage.CompiledInstruction(6, listOf(0, 1, 2, 3, 4, 5), byteArrayOf(0))),
+                ),
             ),
         )
 

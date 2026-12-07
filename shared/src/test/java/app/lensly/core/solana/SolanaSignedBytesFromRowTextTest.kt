@@ -1,5 +1,6 @@
 package app.lensly.core.solana
 
+import app.airvault.chains.solana.signer.CreateForm
 import app.airvault.chains.solana.signer.SolSignRequest
 import app.airvault.chains.solana.signer.SolSignType
 import app.airvault.chains.solana.signer.SolanaInstruction
@@ -57,6 +58,22 @@ class SolanaSignedBytesFromRowTextTest {
         assertTrue(failures.isEmpty(), failures.joinToString("\n"))
     }
 
+    /**
+     * An Associated Token Account create in each of its three data forms (no data, the Create tag 0, the CreateIdempotent tag 1) is rebuilt
+     * from its rows as it was sent, and the three forms show three texts (#2197).
+     */
+    @Test
+    fun eachFormOfAnAssociatedTokenCreateIsRebuiltFromItsRows() {
+        val texts = listOf(byteArrayOf(), byteArrayOf(0), byteArrayOf(1)).map { data ->
+            val signed = ataCreate(data)
+            val review = checkNotNull(reviewedBytes(signed)) { "the create with data ${data.toList()} is refused" }
+            val shown = review.toReview()
+            assertContentEquals(signed, rebuildFrom(review, shown), "the create with data ${data.toList()} is rebuilt as other bytes")
+            shown.textOf("Create Token Account")
+        }
+        assertEquals(listOf("fails if it exists", "fails if it exists (form 0)", "only if missing"), texts)
+    }
+
     /** One character of a shown recipient changed names no account of its instruction, so the rebuild refuses. */
     @Test
     fun aChangedCharacterOfAShownRecipientIsRefused() {
@@ -104,6 +121,33 @@ class SolanaSignedBytesFromRowTextTest {
                 null
             }
         }
+
+    /** The review of the message [signed], or null when the review refuses it. */
+    private fun reviewedBytes(signed: ByteArray): SolanaRequestReview? =
+        (SolanaRequestCheck.check(request(signed), listOf(payer)) as? SolanaRequestCheck.Result.Ok)?.review
+
+    /**
+     * A legacy message whose one instruction is an Associated Token Account create paid by the payer, with the instruction data [data]
+     * written as bytes, so the fixture does not rest on the encoder's choice of form.
+     */
+    private fun ataCreate(data: ByteArray): ByteArray = SolanaMessageEncoder.encode(
+        SolanaMessage(
+            version = SolanaMessage.Version.LEGACY,
+            header = SolanaMessage.Header(1, 0, 4),
+            accountKeys = listOf(
+                SolanaVectors.PAYER,
+                SolanaVectors.ATA_DST,
+                SolanaVectors.OWNER,
+                SolanaVectors.MINT,
+                SolanaVectors.SYSTEM,
+                SolanaVectors.TOKEN,
+                SolanaVectors.ATA,
+            ).map { Base58.decode(it) },
+            recentBlockhash = Base58.decode(SolanaVectors.BLOCKHASH),
+            instructions = listOf(SolanaMessage.CompiledInstruction(6, listOf(0, 1, 2, 3, 4, 5), data)),
+            addressTableLookups = emptyList(),
+        ),
+    )
 
     /** The text with its first digit changed to the next digit, so the number it shows changes and stays a number. */
     private fun bumpFirstDigit(text: String): String {
@@ -207,7 +251,7 @@ class SolanaSignedBytesFromRowTextTest {
                 rows.account("Authority")
             }
             is SolanaInstruction.AssociatedTokenCreate -> {
-                values.field("solana.idempotent", idempotentOf(rows.text("Create Token Account")))
+                values.field("solana.idempotent", createFormOf(rows.text("Create Token Account")))
                 rows.account("Owner")
                 rows.account("Mint")
                 rows.account("Token Account")
@@ -414,10 +458,12 @@ class SolanaSignedBytesFromRowTextTest {
         /** A decimal amount, written with [decimals] places, as its exact integer count. */
         fun scaled(number: String, decimals: Int): ULong = BigDecimal(number).movePointRight(decimals).toBigIntegerExact().toString().toULong()
 
-        fun idempotentOf(text: String): Boolean = when (text) {
-            "only if missing" -> true
-            "fails if it exists" -> false
-            else -> error("\"$text\" is not a create mode the review shows")
+        /** The data form a Create Token Account row names: each of the three forms has its own text. */
+        fun createFormOf(text: String): CreateForm = when (text) {
+            "fails if it exists" -> CreateForm.BARE
+            "fails if it exists (form 0)" -> CreateForm.CREATE
+            "only if missing" -> CreateForm.IDEMPOTENT
+            else -> error("\"$text\" is not a create form the review shows")
         }
 
         /** The authority type a SetAuthority row names: the four SPL types by name, and any other by its number. */

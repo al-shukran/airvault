@@ -17,8 +17,10 @@ import app.airvault.core.signer.PublicKey
 import app.airvault.core.signer.ScopedKeyAccess
 import app.lensly.core.parse.ParserLimits
 import app.lensly.core.parse.READER_FALLBACK
+import app.lensly.core.solana.SolanaMessageEncoder
 import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.PathStep
+import fr.acinq.bitcoin.Base58
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -127,6 +129,20 @@ class SolanaSignerTest {
     }
 
     /**
+     * An Associated Token Account create that carries the Create tag 0 is signed as it was sent: the review keeps the tag, so the bytes it
+     * rebuilds are the request's bytes (#2197).
+     */
+    @Test
+    fun aCreateWithItsTypeByteIsSigned() {
+        val create = request(message = ataCreate(byteArrayOf(0)))
+        val keys = FakeKeys(derived = SIGNER)
+
+        SolanaSigner.sign(SolanaSigner.decode(create), approval(create), keys)
+
+        assertContentEquals(ataCreate(byteArrayOf(0)), keys.signed.single())
+    }
+
+    /**
      * The request as the parser reads it: a legacy transaction for account 0 of [PATH], which is [MESSAGE] unless [message] is given, with the
      * given [address] or [cluster] when set.
      */
@@ -202,6 +218,29 @@ class SolanaSignerTest {
         /** The key of the second account of [twoAccounts], and the key that a changed message gives that account instead. */
         val ACCOUNT = ByteArray(32) { 0x33 }
         val CHANGED_ACCOUNT = ByteArray(32) { 0x44 }
+
+        /**
+         * A legacy transaction whose one instruction is an Associated Token Account create paid by [SIGNER] for a classic Token account,
+         * with the instruction data [data].
+         */
+        fun ataCreate(data: ByteArray): ByteArray = SolanaMessageEncoder.encode(
+            SolanaMessage(
+                version = SolanaMessage.Version.LEGACY,
+                header = SolanaMessage.Header(1, 0, 4),
+                accountKeys = listOf(
+                    SIGNER,
+                    ByteArray(32) { 0x21 },
+                    ByteArray(32) { 0x22 },
+                    ByteArray(32) { 0x23 },
+                    ByteArray(32),
+                    Base58.decode("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"),
+                    Base58.decode("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"),
+                ),
+                recentBlockhash = ByteArray(32),
+                instructions = listOf(SolanaMessage.CompiledInstruction(6, listOf(0, 1, 2, 3, 4, 5), data)),
+                addressTableLookups = emptyList(),
+            ),
+        )
 
         /** A legacy transaction with one signer, [SIGNER], one read-only account, [second], and no instruction. */
         fun twoAccounts(second: ByteArray): ByteArray = byteArrayOf(1, 0, 1, 2) + SIGNER + second + ByteArray(32) + byteArrayOf(0)
