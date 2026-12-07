@@ -624,7 +624,7 @@ internal fun SendRoute(
             address = now.send.to,
             summary = sendSummary(amountText(now.send), notesFor(now.send.to, ready.accounts, ready.wallet.addressBook), now.send.to),
             network = now.send.chain.name,
-            timing = "Usually about 1 second on ${now.send.chain.name}",
+            timing = EVM_SENT_TIMING,
             fromName = fromName,
             arrival = app.arrivalsOf(session)?.let { arrivals ->
                 ArrivalWatch(
@@ -647,6 +647,9 @@ internal fun SendRoute(
         )
     }
 }
+
+/** The timing line of the Sent screen on every EVM chain. Lumio holds no block time per chain, so the line states only what the network is doing. */
+internal const val EVM_SENT_TIMING = "Waiting for the network to confirm the transaction."
 
 /** The notes of [address]: the device's own accounts first, then the Address Book. Null when neither knows the address. */
 private fun notesFor(address: String, accounts: Map<String, InternalAccount>, addressBook: List<AddressBookEntry>): AddressNotes? =
