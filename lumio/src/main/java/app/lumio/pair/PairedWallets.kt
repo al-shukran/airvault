@@ -20,6 +20,7 @@ import app.lumio.btc.BtcUsedIndexes
 import app.lumio.data.net.Networks
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /** The chain families a paired wallet can hold. */
 enum class PairChain { EVM, BITCOIN, SOLANA, ALGORAND }
@@ -121,18 +122,41 @@ internal object BtcAddressKeys {
     private val keys = ConcurrentHashMap<Key, List<String>>()
     private val count = AtomicInteger()
 
+    /** How many times [clear] ran. A call to [of] that began before a clear does not keep what it derived. */
+    private val generation = AtomicLong()
+
+    /** How many derived keys are kept. A test reads it to show that a wipe keeps none. */
+    internal val size: Int get() = keys.size
+
+    /** Internal for tests only: runs in [of] after it notes the generation and before it derives, so a test can hold a call there. */
+    @Volatile
+    internal var onDerive: (() -> Unit)? = null
+
     /** How many derivations have run, one per account and window. A test reads it to show that a read derives nothing again. */
     internal val derivations: Int get() = count.get()
 
     /** The keys of [account] on wallet [walletId] within [window] indexes. The first call for a key derives them; later calls read them. */
-    fun of(walletId: String, account: BtcWatchOnlyAccount, window: Int = BtcAccount.GAP_LIMIT): List<String> =
-        keys.computeIfAbsent(Key(walletId, account.descriptor, window)) {
+    fun of(walletId: String, account: BtcWatchOnlyAccount, window: Int = BtcAccount.GAP_LIMIT): List<String> {
+        val key = Key(walletId, account.descriptor, window)
+        val seen = generation.get()
+        onDerive?.invoke()
+        val derived = keys.computeIfAbsent(key) {
             count.incrementAndGet()
             (0 until window).flatMap { index -> listOf(addressKeyOf(account.receiveAddress(index)), addressKeyOf(account.changeAddress(index))) }
         }
+        // A clear since this call began: what it derived predates the wipe, so the caller gets it and the cache does not keep it.
+        if (generation.get() != seen) keys.remove(key, derived)
+        return derived
+    }
 
-    /** Forgets every derived key, so a wipe keeps none. */
-    fun clear() = keys.clear()
+    /**
+     * Forgets every derived key. It moves the generation first, so a call to [of] that began before it and stores its keys after it removes them
+     * again: once it returns, every kept key was derived by a call that began after it.
+     */
+    fun clear() {
+        generation.incrementAndGet()
+        keys.clear()
+    }
 }
 
 /**
@@ -213,8 +237,8 @@ object PairedWallets {
         synchronized(kept) {
             forgets++
             kept.remove(session)
+            BtcAddressKeys.clear()
         }
-        BtcAddressKeys.clear()
     }
 
     internal fun isKept(session: VaultSession): Boolean = synchronized(kept) { kept.containsKey(session) }

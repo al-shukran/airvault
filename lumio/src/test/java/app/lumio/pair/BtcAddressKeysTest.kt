@@ -5,13 +5,32 @@ import app.lensly.core.btc.BtcAccount
 import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.BtcWatchOnlyAccount
 import app.lensly.core.btc.ScriptType
+import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.VaultLayout
+import app.lensly.core.vault.VaultSession
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.junit.After
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /** The Bitcoin address keys of a paired wallet: each account is derived once, and reading the wallet again derives nothing. */
 class BtcAddressKeysTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val session by lazy { VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it * 7 + 3).toByte() }) }
+
+    @After
+    fun noHookOutlivesATest() {
+        BtcAddressKeys.onDerive = null
+    }
+
     private val seed = PairFixtures.seed
     private val bitcoin = PairFixtures.account(seed, BtcNetwork.MAINNET, ScriptType.NATIVE_SEGWIT)
     private val testnet = PairFixtures.account(seed, BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT)
@@ -61,6 +80,44 @@ class BtcAddressKeysTest {
 
         assertEquals(listOf(BtcAddressKeys.of("copy-keys", testnet)), copied.bitcoinKeys)
         assertTrue(addressKeyOf(testnet.receiveAddress(0)) in copied.bitcoinKeys.single())
+    }
+
+    @Test
+    fun aDerivationThatEndsAfterAForgetIsNotKept() {
+        val held = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        BtcAddressKeys.onDerive = {
+            BtcAddressKeys.onDerive = null
+            held.countDown()
+            resume.await(10, TimeUnit.SECONDS)
+        }
+        var derived: List<String>? = null
+        val reader = thread { derived = BtcAddressKeys.of("forgotten-while-deriving", bitcoin, window = 2) }
+        try {
+            assertTrue(held.await(10, TimeUnit.SECONDS), "the derivation reached the hook")
+            PairedWallets.forget(session)
+        } finally {
+            resume.countDown()
+            reader.join(10_000)
+        }
+
+        assertFalse(reader.isAlive, "the derivation ended")
+        assertEquals((0 until 2).flatMap { listOf(addressKeyOf(bitcoin.receiveAddress(it)), addressKeyOf(bitcoin.changeAddress(it))) }, derived)
+        assertEquals(0, BtcAddressKeys.size, "a derivation that began before the forget is not kept")
+    }
+
+    @Test
+    fun forgetLeavesNoDerivedAddress() {
+        wallet("forgotten", bitcoin, testnet)
+        assertTrue(BtcAddressKeys.size > 0)
+
+        PairedWallets.forget(session)
+
+        assertEquals(0, BtcAddressKeys.size)
+        val before = BtcAddressKeys.derivations
+        wallet("forgotten", bitcoin)
+        assertEquals(1, BtcAddressKeys.derivations - before, "a read after the forget derives again and is kept")
+        assertEquals(1, BtcAddressKeys.size)
     }
 
     @Test
