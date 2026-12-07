@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -369,8 +370,10 @@ private fun AssetTopBar(name: String, watched: Boolean, onWatch: () -> Unit, onB
 @Composable
 private fun HeldRow(coin: CoinHeld, icon: @Composable (Dp) -> Unit, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val palette = LocalClearAirPalette.current
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val stacked = valueStacks(coin, constraints.maxWidth)
+        val fit = heldFit(coin, measurer, density, constraints.maxWidth)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -388,18 +391,30 @@ private fun HeldRow(coin: CoinHeld, icon: @Composable (Dp) -> Unit, onClick: () 
                     color = palette.ink,
                     modifier = Modifier.semantics { text = AnnotatedString(coin.amount) },
                 )
-                Text(
-                    text = summaryText(coin),
-                    inlineContent = if (coin.chainIcons.isEmpty()) emptyMap() else mapOf(CHAINS_ID to chainsInline(coin.chainIcons)),
-                    style = HELD_CAPTION,
-                    color = palette.ink2,
-                    modifier = Modifier.semantics { text = AnnotatedString(coin.summary) },
-                )
-                if (stacked) {
+                if (fit.summaryOneLine) {
+                    // On one line the summary and its logos sit as the frame draws them, the logos at the summary's top.
+                    Row(verticalAlignment = Alignment.Top) {
+                        Text(text = coin.summary, style = HELD_CAPTION, color = palette.ink2, modifier = Modifier.weight(1f, fill = false))
+                        if (coin.chainIcons.isNotEmpty()) {
+                            Spacer(Modifier.width(CHAINS_GAP))
+                            ChainDots(coin.chainIcons)
+                        }
+                    }
+                } else {
+                    // When the summary wraps, its logos follow its last word, inline.
+                    Text(
+                        text = summaryText(coin),
+                        inlineContent = if (coin.chainIcons.isEmpty()) emptyMap() else mapOf(CHAINS_ID to chainsInline(coin.chainIcons)),
+                        style = HELD_CAPTION,
+                        color = palette.ink2,
+                        modifier = Modifier.semantics { text = AnnotatedString(coin.summary) },
+                    )
+                }
+                if (fit.stacked) {
                     coin.value?.let { value -> Text(text = value, style = HELD_VALUE, color = palette.ink, modifier = Modifier.padding(top = HELD_STACK_GAP)) }
                 }
             }
-            if (!stacked) {
+            if (!fit.stacked) {
                 coin.value?.let { value ->
                     Spacer(Modifier.width(ClearAirSpacing.sm))
                     Text(text = value, style = HELD_VALUE, color = palette.ink)
@@ -412,20 +427,24 @@ private fun HeldRow(coin: CoinHeld, icon: @Composable (Dp) -> Unit, onClick: () 
     }
 }
 
+/** How a holding's row lays out at its width: whether its value moves under its amount and summary, and whether the summary and its logos fit on one line. */
+private class HeldFit(val stacked: Boolean, val summaryOneLine: Boolean)
+
 /**
- * Whether the holding's value moves under its amount and summary (the large-text group rule, D3 C, for this row): they cannot share the row beside the value
- * when the widest unbreakable run of either, measured in the face the row draws it in, is wider than the text column left beside the value.
+ * The layout of a holding's row in a [rowWidthPx] row (the group rule of D3 C, for this row). The value moves under the amount and summary when they cannot share the
+ * row beside the value: when the widest unbreakable run of either, measured in the face the row draws it in, is wider than the text column left beside the value.
  */
-@Composable
-private fun valueStacks(coin: CoinHeld, rowWidthPx: Int): Boolean {
-    val measurer = rememberTextMeasurer()
-    val value = coin.value ?: return false
-    val density = LocalDensity.current
-    // The row's fixed parts: both gutters, the disc, the gap after it, the gap before the chevron and the chevron. The value takes its gap and its width.
-    val fixedPx = with(density) { (ClearAirSpacing.gutter * 2 + HELD_DISC + ClearAirSpacing.sm * 2 + CHEVRON).roundToPx() }
-    val besidePx = rowWidthPx - fixedPx - with(density) { ClearAirSpacing.sm.roundToPx() } - measurer.lineWidth(value, HELD_VALUE)
+private fun heldFit(coin: CoinHeld, measurer: TextMeasurer, density: Density, rowWidthPx: Int): HeldFit = with(density) {
+    // The row's fixed parts: both gutters, the disc, the gap after it, the gap before the chevron and the chevron.
+    val fullPx = rowWidthPx - (ClearAirSpacing.gutter * 2 + HELD_DISC + ClearAirSpacing.sm * 2 + CHEVRON).roundToPx()
+    val gapPx = ClearAirSpacing.sm.roundToPx()
+    val value = coin.value
+    val valuePx = if (value == null) 0 else gapPx + measurer.lineWidth(value, HELD_VALUE)
     val run = maxOf(measurer.widestRun(keepNumbersWithWords(coin.amount), HELD_TITLE), measurer.widestRun(keepNumbersWithWords(coin.summary), HELD_CAPTION))
-    return besidePx < run
+    val stacked = value != null && fullPx - valuePx < run
+    val textPx = if (stacked) fullPx else fullPx - valuePx
+    val dotsPx = if (coin.chainIcons.isEmpty()) 0 else (CHAINS_GAP + chainDotsSize(coin.chainIcons.size).width).roundToPx()
+    HeldFit(stacked = stacked, summaryOneLine = measurer.lineWidth(coin.summary, HELD_CAPTION) + dotsPx <= textPx)
 }
 
 /** The widest run of [text] that a line cannot break inside, in pixels: a word, or a number with the unit it stays with. */
