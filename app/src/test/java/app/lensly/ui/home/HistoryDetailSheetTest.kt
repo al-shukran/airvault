@@ -201,6 +201,15 @@ class HistoryDetailSheetTest {
         assertEquals(listOf(algorandCreator to ALGORAND_FAMILY), opened)
     }
 
+    /** The record row of an empty array of a typed message shows the array's label with the text "(none)", as a text row. */
+    @Test
+    fun anEmptyArrayShowsAsNone() {
+        setSheet(record(kind = ReviewKind.MESSAGE, networkName = "Ethereum", address = sender, params = listOf("items (uint256[])" to "(none)")))
+
+        compose.onNodeWithText("items (uint256[])").assertIsDisplayed()
+        compose.onNodeWithText("(none)").assertIsDisplayed()
+    }
+
     @Test
     fun anAccountOfTheVaultIsTheBoldLineAndItsAddressBookNameStillShows() {
         val accounts = mapOf(addressKeyOf(sender) to InternalAccount(displayName = "Savings", autoName = "Seed 0", label = "Cold"))

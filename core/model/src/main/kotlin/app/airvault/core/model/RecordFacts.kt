@@ -11,7 +11,10 @@ data class RecordFacts(
     val title: String,
     /** The summary facts with a value, as label and text, in order. The network's header row comes first. */
     val facts: List<Pair<String, String>>,
-    /** The section rows with a value, as label and text, in display order. Headings and steps show no value and are left out. */
+    /**
+     * The section rows with a value, as label and text, in display order. Headings and steps show no value and are left out. The
+     * [EMPTY_ARRAY_LABEL] row of an empty array is kept where the review showed it, as the label of the array's heading with the text "(none)".
+     */
     val rows: List<Pair<String, String>>,
     /** Every address the review shows, in full. */
     val addresses: List<String>,
@@ -37,5 +40,16 @@ fun Review.recordFacts(acknowledged: Collection<String> = emptyList()): RecordFa
     )
 }
 
+/**
+ * The rows that show a value, as label and text. A row without a value is left out, except the [EMPTY_ARRAY_LABEL] row of an empty array. It is
+ * kept as the label of its heading, the nearest earlier row of smaller depth, with the text "(none)", so the record says which array was empty.
+ */
 private fun List<ReviewRow>.withValue(): List<Pair<String, String>> =
-    mapNotNull { row -> row.value?.let { row.label to it.text() } }
+    mapIndexedNotNull { index, row ->
+        val value = row.value
+        when {
+            value != null -> row.label to value.text()
+            row.label == EMPTY_ARRAY_LABEL -> (subList(0, index).lastOrNull { it.depth < row.depth }?.label ?: row.label) to EMPTY_ARRAY_LABEL
+            else -> null
+        }
+    }

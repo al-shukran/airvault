@@ -8,6 +8,12 @@ import app.airvault.chains.algorand.algorandManifest
 import app.airvault.chains.algorand.bytesToSign
 import app.airvault.chains.algorand.signer.AlgorandRequestCheck
 import app.airvault.chains.algorand.signer.toReview
+import app.airvault.chains.evm.signer.DataType
+import app.airvault.chains.evm.signer.EthSignRequest
+import app.airvault.chains.evm.signer.EvmRequestParser
+import app.airvault.chains.evm.signer.EvmReviewBuilder
+import app.airvault.chains.evm.signer.EvmReviewResult
+import app.airvault.core.model.ChainId
 import app.airvault.core.model.Danger
 import app.airvault.core.model.Warning
 import app.airvault.core.signer.AppRequest
@@ -16,9 +22,11 @@ import app.airvault.core.signer.RequestKind
 import app.airvault.core.signer.SignerRef
 import app.lensly.app.SigningAccount
 import app.lensly.app.export.partsOf
+import app.lensly.core.parse.InProcessParser
 import app.lensly.core.ur.PathStep
 import app.lensly.core.ur.UrScanner
 import app.lensly.core.wallet.toHex
+import app.lensly.ui.shippedRegistry
 import java.security.MessageDigest
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -101,6 +109,55 @@ class AppReviewRecordTest {
         assertEquals(listOf(Danger.CAUTION to "Unknown asset"), record.warnings)
     }
 
+    /**
+     * A typed message with an empty array at the top level, in a struct and in an array item: the record keeps one "(none)" row for each, under
+     * the label of its own heading and where the review showed it.
+     */
+    @Test
+    fun aTypedMessageWithAnEmptyArrayRecordsIt() {
+        val request = EthSignRequest(
+            requestId = REQUEST_ID,
+            signData = EMPTY_ARRAYS_ORDER.toByteArray(Charsets.UTF_8),
+            dataType = DataType.TYPED_DATA,
+            chainId = 1,
+            derivationPath = EVM_PATH,
+            sourceFingerprint = 0x1234_5678,
+            address = null,
+            origin = null,
+        )
+        val review = assertIs<EvmReviewResult.Ok>(
+            EvmReviewBuilder(shippedRegistry(), InProcessParser::decodeCall).review(EvmRequestParser.parsedOf(request), EVM_OWNER),
+        ).review
+        val appRequest = appRequestOf(request)
+        val reviewed = AppPrepared.Ready(
+            walletId = WALLET,
+            request = appRequest,
+            review = review,
+            accountIndex = 0,
+            signer = SigningAccount(name = "Test 0", walletName = "Test", address = EVM_OWNER),
+            addressChain = ChainId("eip155:1"),
+            counterparties = emptyList(),
+            addressNotes = emptyMap(),
+            acceptance = acceptedRequest(),
+        )
+
+        val record = appReviewRecordOf(
+            AppReviewEntry(WALLET, ReviewOutcome.SIGNED, appRequest, reviewed, acknowledged = emptyList(), refusal = null),
+            atMs = 1L,
+            origin = null,
+            dataHash = "00",
+            displayName = "Ethereum",
+        )
+
+        assertEquals(
+            listOf("items (uint256[])" to "(none)", "tags (string[])" to "(none)", "ids (uint256[])" to "(none)"),
+            record.params.filter { it.second == "(none)" },
+        )
+        assertEquals("items (uint256[])" to "(none)", record.params[record.params.indexOfFirst { it.first == "owner (address)" } + 1])
+        // The headings of the struct, the array and its item show no value, so the record still leaves them out.
+        assertTrue(record.params.none { it.first == "detail (Detail)" || it.first == "groups (Group[])" || it.first == "[0] (Group)" })
+    }
+
     @Test
     fun aRefusalBeforeAReviewRecordsTheReasonWithoutAnAccount() {
         val record = appReviewRecordOf(
@@ -177,6 +234,17 @@ class AppReviewRecordTest {
         const val RECEIVER_ADDRESS = "YEO767URJECB5BKVVIH4ZOBCN5EHGHLU5RCQPRBSCPQ3OBPVMFOYGSM47U"
         val REQUEST_ID = ByteArray(16) { 0x11 }
         val PATH = listOf(PathStep(44, true), PathStep(283, true), PathStep(0, true), PathStep(0, false), PathStep(0, false))
+        const val EVM_OWNER = "0x0bf93ea5a1fa4ce3dd22c7ffd314462d3869777f"
+        val EVM_PATH = listOf(PathStep(44, true), PathStep(60, true), PathStep(0, true), PathStep(0, false), PathStep(0, false))
+
+        /** A typed Order with an empty array at the top level (items), in a struct (detail.tags) and in an array item (groups[0].ids). */
+        const val EMPTY_ARRAYS_ORDER =
+            """{"types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"chainId","type":"uint256"}],""" +
+                """"Order":[{"name":"owner","type":"address"},{"name":"items","type":"uint256[]"},{"name":"detail","type":"Detail"},""" +
+                """{"name":"groups","type":"Group[]"}],"Detail":[{"name":"tags","type":"string[]"}],""" +
+                """"Group":[{"name":"ids","type":"uint256[]"}]},"primaryType":"Order","domain":{"name":"Sample Order","chainId":1},""" +
+                """"message":{"owner":"$EVM_OWNER","items":[],"detail":{"tags":[]},"groups":[{"ids":[]}]}}"""
+
         val SENDER_KEY = hex("7491ae7345271b581e36e46aba59dd0179b9bd1467c72e3c660fc8c2bd2c6538")
 
         /** The `pay_basic` vector of the SDK: 1.5 ALGO from [SENDER_KEY] to [RECEIVER_ADDRESS] on testnet-v1.0. */
