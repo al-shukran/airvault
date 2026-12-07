@@ -1313,7 +1313,14 @@ internal const val ACK_FOREIGN_FROM = "I understand these tokens move out of ano
 /** The check the owner ticks for a whitelisted proxy under Warn and confirm. */
 internal const val ACK_UPGRADE = "I accept that this proxy's code cannot be checked offline."
 
+/** The DANGER on a typed message whose primary type names a permit that matches no layout Lensly reads (#1948). */
+internal const val UNREAD_PERMIT_WARNING = "Lensly cannot read this permit. It can let another address spend your tokens."
+
+/** The check ticked for [UNREAD_PERMIT_WARNING], by name. */
+internal const val ACK_UNREAD_PERMIT = "I understand Lensly cannot read this permit."
+
 internal const val CODE_UNLIMITED = "evm.unlimited-approval"
+internal const val CODE_UNREAD_PERMIT = "evm.unread-permit"
 internal const val CODE_ALL_NFTS = "evm.approval-for-all"
 internal const val CODE_FOREIGN_FROM = "evm.foreign-from"
 internal const val CODE_UNKNOWN_CALL = "evm.unknown-call"

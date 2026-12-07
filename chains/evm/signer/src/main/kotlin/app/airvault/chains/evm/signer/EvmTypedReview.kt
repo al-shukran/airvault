@@ -49,11 +49,17 @@ internal fun typedPart(
         messageRow(chain, stringAddressMembers, path, type, value)
     })
     val permit = permitSummary(typed, registry, chainId, chain)
+    // A primary type named a permit that matches no layout Lensly reads can still grant an allowance, so it is never shown without a warning.
+    val unread = if (permit == null && typed.primaryType.contains("permit", ignoreCase = true)) {
+        listOf(Warning(Danger.DANGER, CODE_UNREAD_PERMIT, UNREAD_PERMIT_WARNING, acknowledge = ACK_UNREAD_PERMIT))
+    } else {
+        emptyList()
+    }
     return TypedPart(
         domain = domain,
         summary = permit?.rows.orEmpty(),
         fields = fields,
-        warnings = permit?.warnings.orEmpty(),
+        warnings = permit?.warnings.orEmpty() + unread,
         unknownToken = permit?.unknownToken == true,
     )
 }
@@ -216,10 +222,24 @@ private class PermitSummary(private val registry: Registry, private val chainId:
         text(label, dateText(seconds), field)
     }
 
+    /** A DAI-style `allowed` flag: true grants the spender every token, so it carries the unlimited warning; false grants nothing. */
+    fun allowed(label: String, allowed: Boolean, token: TokenEntry?, field: FieldPath) {
+        text(label, if (allowed) "Yes, unlimited" else "No", field)
+        if (allowed) warnings += Warning(Danger.DANGER, CODE_UNLIMITED, unlimitedApprovalWarning(token?.symbol), field, ACK_UNLIMITED)
+    }
+
+    /** A DAI-style expiry: the contract reads 0 as no expiry, so 0 says so instead of a 1970 date that reads as expired. */
+    fun expiry(label: String, seconds: BigInteger, field: FieldPath) {
+        if (seconds.signum() == 0) text(label, "No expiry", field) else date(label, seconds, field)
+    }
+
     fun build() = PermitRows(rows, warnings, unknownToken)
 }
 
-/** The Permit and Permit2 layouts a review reads: the members each primary type holds, and the members of the structs it uses. */
+/**
+ * The Permit and Permit2 layouts a review reads: the members each primary type holds, and the members of the structs it uses. A Permit2 witness
+ * transfer has the layout of its plain transfer plus a witness member, whose type and members are free and are shown as rows of the message.
+ */
 private val PERMIT_LAYOUTS: Map<String, List<Pair<String, String>>> = mapOf(
     "Permit" to listOf(
         "owner" to "address",
@@ -242,7 +262,31 @@ private val PERMIT_LAYOUTS: Map<String, List<Pair<String, String>>> = mapOf(
         "nonce" to "uint256",
         "deadline" to "uint256",
     ),
+    "PermitWitnessTransferFrom" to listOf(
+        "permitted" to "TokenPermissions",
+        "spender" to "address",
+        "nonce" to "uint256",
+        "deadline" to "uint256",
+    ),
+    "PermitBatchWitnessTransferFrom" to listOf(
+        "permitted" to "TokenPermissions[]",
+        "spender" to "address",
+        "nonce" to "uint256",
+        "deadline" to "uint256",
+    ),
 )
+
+/** The DAI-style `Permit(holder, spender, nonce, expiry, allowed)`, read when a primary type `Permit` lacks the ERC-2612 layout. */
+private val DAI_PERMIT_LAYOUT: List<Pair<String, String>> = listOf(
+    "holder" to "address",
+    "spender" to "address",
+    "nonce" to "uint256",
+    "expiry" to "uint256",
+    "allowed" to "bool",
+)
+
+/** The layout key of a DAI-style permit. It is no identifier, so no primary type names it. */
+private const val DAI_PERMIT = "Permit (DAI)"
 
 private val PERMIT_NESTED_LAYOUTS: Map<String, List<Pair<String, String>>> = mapOf(
     "PermitDetails" to listOf("token" to "address", "amount" to "uint160", "expiration" to "uint48", "nonce" to "uint48"),
@@ -250,23 +294,31 @@ private val PERMIT_NESTED_LAYOUTS: Map<String, List<Pair<String, String>>> = map
 )
 
 /**
- * The summary of a Permit (ERC-2612) or Permit2 payload: its token, spender, amount and deadline. Null for any other payload, and for a
- * payload that lacks a member of the layout of its primary type, so every field of it is still shown and nothing is guessed.
+ * The summary of a Permit (ERC-2612 or DAI-style) or Permit2 payload: its token, spender, amount or grant, and deadline. Null for any other
+ * payload, and for a payload that lacks a member of the layout of its primary type, so every field of it is still shown and nothing is guessed.
  */
 private fun permitSummary(typed: TypedData, registry: Registry, chainId: Long, chain: ChainId): PermitRows? {
-    if (!hasPermitLayout(typed)) return null
+    val layout = permitLayoutOf(typed) ?: return null
     // A domain that names no chain is valid on every chain, so its tokens are not looked up on the chain the request is read on.
     val summary = PermitSummary(registry, if (typed.domainChainId == null) null else chainId, chain)
     val message = typed.message.fields
     fun field(path: String) = FieldPath("eip712.$path")
-    when (typed.primaryType) {
+    // A Permit names no token: the token is the contract that verifies it, the domain's verifying contract.
+    fun domainToken() = (typed.domain.fields["verifyingContract"] as? TypedValue.BytesValue)?.bytes
+        ?.let { summary.token("Token", it, field("domain.verifyingContract")) }
+    when (layout) {
         "Permit" -> {
-            val token = (typed.domain.fields["verifyingContract"] as? TypedValue.BytesValue)?.bytes
-                ?.let { summary.token("Token", it, field("domain.verifyingContract")) }
+            val token = domainToken()
             summary.address("Owner", bytesOf(message, "owner"), field("owner"))
             summary.address("Spender", bytesOf(message, "spender"), field("spender"))
             summary.amount("Amount", uintOf(message, "value"), bits = 256, token = token, field = field("value"))
             summary.date("Deadline", uintOf(message, "deadline"), field("deadline"))
+        }
+        DAI_PERMIT -> {
+            val token = domainToken()
+            summary.address("Spender", bytesOf(message, "spender"), field("spender"))
+            summary.allowed("Allowed", flagOf(message, "allowed"), token, field("allowed"))
+            summary.expiry("Expiry", uintOf(message, "expiry"), field("expiry"))
         }
         "PermitSingle" -> {
             val details = fieldsOf(message, "details")
@@ -289,14 +341,14 @@ private fun permitSummary(typed: TypedData, registry: Registry, chainId: Long, c
             }
             summary.date("Signature Deadline", uintOf(message, "sigDeadline"), field("sigDeadline"))
         }
-        "PermitTransferFrom" -> {
+        "PermitTransferFrom", "PermitWitnessTransferFrom" -> {
             summary.address("Spender", bytesOf(message, "spender"), field("spender"))
             val permitted = fieldsOf(message, "permitted")
             val token = summary.token("Token", bytesOf(permitted, "token"), field("permitted.token"))
             summary.amount("Amount", uintOf(permitted, "amount"), bits = 256, token = token, field = field("permitted.amount"))
             summary.date("Deadline", uintOf(message, "deadline"), field("deadline"))
         }
-        "PermitBatchTransferFrom" -> {
+        "PermitBatchTransferFrom", "PermitBatchWitnessTransferFrom" -> {
             summary.address("Spender", bytesOf(message, "spender"), field("spender"))
             val permitted = itemsOf(message, "permitted")
             permitted.forEachIndexed { index, item ->
@@ -315,13 +367,19 @@ private fun permitSummary(typed: TypedData, registry: Registry, chainId: Long, c
 /** " 1", " 2" and so on for the items of a list of more than one, and nothing for a list of one. */
 private fun numbered(index: Int, count: Int): String = if (count > 1) " ${index + 1}" else ""
 
-/** True when the primary type is a Permit or Permit2 type, and its members and the structs it uses declare that type's layout. */
-private fun hasPermitLayout(typed: TypedData): Boolean {
-    val layout = PERMIT_LAYOUTS[typed.primaryType] ?: return false
-    if (!declaresLayout(typed.types, typed.primaryType, layout)) return false
-    return PERMIT_NESTED_LAYOUTS.all { (name, members) ->
+/**
+ * The layout of [typed]: its primary type when that is a Permit or Permit2 type whose members declare its layout, or [DAI_PERMIT] for a
+ * `Permit` that declares the DAI layout instead. Null for any other payload, and when a struct it uses lacks its own layout.
+ */
+private fun permitLayoutOf(typed: TypedData): String? {
+    val nested = PERMIT_NESTED_LAYOUTS.all { (name, members) ->
         typed.types[name]?.let { declaresLayout(typed.types, name, members) } ?: true
     }
+    if (!nested) return null
+    val primary = typed.primaryType
+    val layout = PERMIT_LAYOUTS[primary] ?: return null
+    if (declaresLayout(typed.types, primary, layout)) return primary
+    return if (primary == "Permit" && declaresLayout(typed.types, primary, DAI_PERMIT_LAYOUT)) DAI_PERMIT else null
 }
 
 /** True when the struct [name] declares every member of [layout] with its type. A member beyond the layout does not change the summary. */
@@ -338,6 +396,9 @@ private fun itemsOf(fields: Map<String, TypedValue>, name: String): List<TypedVa
 
 private fun bytesOf(fields: Map<String, TypedValue>, name: String): ByteArray =
     (fields.getValue(name) as TypedValue.BytesValue).bytes
+
+private fun flagOf(fields: Map<String, TypedValue>, name: String): Boolean =
+    (fields.getValue(name) as TypedValue.FlagValue).value
 
 private fun uintOf(fields: Map<String, TypedValue>, name: String): BigInteger =
     (fields.getValue(name) as TypedValue.IntValue).value

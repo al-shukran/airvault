@@ -1,0 +1,1 @@
+Lensly's typed-data review now reads DAI-style permits and Permit2 witness transfers, and warns on an unlimited grant. A permit it cannot read shows a DANGER that must be ticked: "Lensly cannot read this permit. It can let another address spend your tokens."
