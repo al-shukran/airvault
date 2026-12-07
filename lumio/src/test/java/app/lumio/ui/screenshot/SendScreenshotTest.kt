@@ -477,15 +477,26 @@ class SendScreenshotTest {
             }
         }
 
+    /** The Amount page at 130% and 200% with a To name that would break inside a word: its Change action moves under the name (#1795). */
+    @Test
+    fun sendAmountLargeFont() = compose.clearAirSnapshot("send_amount_font_1_3", frame = DpSize(360.dp, 740.dp), fontScale = 1.3f) {
+        FrameAmountPage(toTitle = "Family Savings and Travel Wallet", toIndex = "#1")
+    }
+
+    @Test
+    fun sendAmountLargestFont() = compose.clearAirSnapshot("send_amount_font_2", frame = DpSize(360.dp, 740.dp), fontScale = 2f) {
+        FrameAmountPage(toTitle = "Family Savings and Travel Wallet", toIndex = "#1")
+    }
+
     /** The Amount page of the approved frames: 0.25 MON from PulsarNova to FelixStone, with the Monad Testnet fee and its note. */
     @Composable
-    private fun FrameAmountPage() {
+    private fun FrameAmountPage(toTitle: String = "FelixStone", toIndex: String = "#0") {
         SendAmountPage(
             symbol = "MON",
-            toTitle = "FelixStone",
+            toTitle = toTitle,
             toDetail = "Your account",
             toAddress = frameTo,
-            toIndex = "#0",
+            toIndex = toIndex,
             fromTitle = "PulsarNova",
             fromIndex = "#5",
             fromDetail = "12.5 MON available",

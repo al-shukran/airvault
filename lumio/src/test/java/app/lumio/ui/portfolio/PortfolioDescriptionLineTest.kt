@@ -9,9 +9,11 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -49,7 +51,13 @@ class PortfolioDescriptionLineTest {
         }
     }
 
-    private fun description(start: String): SemanticsNode = compose.onAllNodesWithText(start, substring = true, useUnmergedTree = true).fetchSemanticsNodes().single()
+    /** The one description that starts with [start]; the word joiner that keeps an amount with its coin (#1795) is left out of the match. */
+    private fun description(start: String): SemanticsNode = compose.onAllNodes(
+        SemanticsMatcher("a description starting with $start") { node ->
+            node.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text.filterNot { it.code == 0x2060 }.startsWith(start) } == true
+        },
+        useUnmergedTree = true,
+    ).fetchSemanticsNodes().single()
 
     private fun SemanticsNode.layout(): TextLayoutResult {
         val results = mutableListOf<TextLayoutResult>()

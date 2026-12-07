@@ -1,6 +1,7 @@
 package app.lumio.ui.asset
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +13,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -20,6 +23,10 @@ import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirMonogram
 import app.lumio.ui.kit.ClearAirPageTopBar
 import app.lumio.ui.kit.ClearAirRow
+import app.lumio.ui.kit.ValueLayout
+import app.lumio.ui.kit.ValueRow
+import app.lumio.ui.kit.valueWidthPx
+import app.lumio.ui.kit.valuesStack
 import app.lumio.ui.transactions.monogramOf
 
 /**
@@ -38,6 +45,7 @@ internal fun HoldingsPage(
     onLock: () -> Unit,
 ) {
     val palette = LocalClearAirPalette.current
+    fun amountOf(holding: AccountHolding): String = Masking.amount(amountText(holding.amount, symbol), hidden = !showBalance)
     Column(modifier = Modifier.fillMaxSize().padding(vertical = ClearAirSpacing.md)) {
         ClearAirPageTopBar(title = title, backLabel = "Asset", onBack = onBack, onLock = onLock)
         Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
@@ -54,21 +62,32 @@ internal fun HoldingsPage(
                         color = palette.ink2,
                     )
                 }
-                chain.accounts.forEach { holding ->
-                    ClearAirRow(
-                        title = holding.name,
-                        description = holding.detail,
-                        address = holding.address,
-                        leading = { ClearAirMonogram(text = monogramOf(holding.name, named = true)) },
-                        trailing = {
-                            Text(
-                                text = Masking.amount(amountText(holding.amount, symbol), hidden = !showBalance),
-                                style = ClearAirType.rowValue,
-                                color = palette.ink,
+                // The accounts of a chain stack their amounts under their names together, when one name would break (#1795, D3 C).
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val widthPx = with(LocalDensity.current) { maxWidth.roundToPx() }
+                    val measurer = rememberTextMeasurer()
+                    val valuePxs = chain.accounts.map { measurer.valueWidthPx(listOf(amountOf(it) to ClearAirType.rowValue)) }
+                    val rows = chain.accounts.mapIndexed { index, holding -> ValueRow(title = holding.name, description = holding.detail, valuePx = valuePxs[index]) }
+                    val stacked = valuesStack(rows, widthPx)
+                    Column {
+                        chain.accounts.forEachIndexed { index, holding ->
+                            ClearAirRow(
+                                title = holding.name,
+                                description = holding.detail,
+                                address = holding.address,
+                                leading = { ClearAirMonogram(text = monogramOf(holding.name, named = true)) },
+                                trailing = {
+                                    Text(
+                                        text = amountOf(holding),
+                                        style = ClearAirType.rowValue,
+                                        color = palette.ink,
+                                    )
+                                },
+                                onClick = { onAccount(holding) },
+                                valueLayout = ValueLayout(widthPx, valuePxs[index], stacked),
                             )
-                        },
-                        onClick = { onAccount(holding) },
-                    )
+                        }
+                    }
                 }
             }
         }
