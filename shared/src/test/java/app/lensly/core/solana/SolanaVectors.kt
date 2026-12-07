@@ -62,5 +62,7 @@ internal object SolanaVectors {
         "spl-compute-transfer-checked",
         "spl-token2022-transfer-checked",
         "spl-unknown-program-usdc",
+        "ed25519-verify-transfer",
+        "spl-two-signer-transfer-checked",
     )
 }

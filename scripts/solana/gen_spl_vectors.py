@@ -131,6 +131,36 @@ def advance_nonce(nonce: Pubkey, authority: Pubkey) -> Instruction:
     )
 
 
+ED25519_PROGRAM = Pubkey.from_string("Ed25519SigVerify111111111111111111111111111")
+
+
+def system_transfer(source: Pubkey, destination: Pubkey, lamports: int) -> Instruction:
+    return Instruction(
+        SYSTEM,
+        struct.pack("<IQ", 2, lamports),
+        [AccountMeta(source, True, True), AccountMeta(destination, False, True)],
+    )
+
+
+def ed25519_verify(entries: list) -> Instruction:
+    """An Ed25519 verify instruction over (keypair, message) pairs, laid out as the SDK's new_ed25519_instruction lays out one.
+
+    The data is the signature count, a padding byte, one 14-byte offsets entry per signature, then each public key, signature and message.
+    Each entry points into this instruction (instruction index 0xFFFF).
+    """
+    head = bytes([len(entries), 0])
+    offsets = b""
+    body = b""
+    start = 2 + 14 * len(entries)
+    for key, text in entries:
+        public_key_offset = start + len(body)
+        signature_offset = public_key_offset + 32
+        message_offset = signature_offset + 64
+        offsets += struct.pack("<HHHHHHH", signature_offset, 0xFFFF, public_key_offset, 0xFFFF, message_offset, len(text), 0xFFFF)
+        body += bytes(key.pubkey()) + bytes(key.sign_message(text)) + text
+    return Instruction(ED25519_PROGRAM, head + offsets + body, [])
+
+
 def main() -> None:
     compute_transfer = message(
         [
@@ -174,6 +204,14 @@ def main() -> None:
     rows += [
         ("spl-send-nonce-create-ata", message([advance, create_recipient, send_transfer], SEND_NONCE_VALUE)),
         ("spl-send-nonce-existing-ata", message([advance, send_transfer], SEND_NONCE_VALUE)),
+    ]
+    # Appended after the rows above (#2219): a transfer behind an Ed25519 verify instruction of 2 signatures, which the network charges
+    # as 3 signatures with 1 required signer, and a token transfer whose authority is a second required signer.
+    verify_keys = [Keypair.from_seed(hashlib.sha256(f"lensly verify key {i}".encode()).digest()) for i in range(2)]
+    verify = ed25519_verify([(key, f"lensly verify message {i}".encode()) for i, key in enumerate(verify_keys)])
+    rows += [
+        ("ed25519-verify-transfer", message([verify, system_transfer(PAYER, RECIPIENT, 1_000_000)])),
+        ("spl-two-signer-transfer-checked", message([transfer_checked(SOURCE, USDC, DESTINATION, OWNER, 1_500_000, 6)])),
     ]
     for name, built in rows:
         data = bytes(built)
