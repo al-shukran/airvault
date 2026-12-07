@@ -584,7 +584,7 @@ private fun instructionExclusions(decodedPaths: Set<FieldPath>): Map<FieldPath, 
 /** The reason for an amount's decimal places: the amount row shows the amount in the places the instruction names. */
 private const val DECIMALS_REASON =
     "the amount row (Token Transfer, Token Approval or Token Burn) shows the amount in the decimal places the instruction names: " +
-        "a known token by its symbol, an unknown token in brackets"
+        "a known token by its symbol, an unknown token as 'an unknown token' with its decimal count in brackets"
 
 /**
  * The reason for the header counts, the account roles and the writable flags. They decide only whether an account may be written. The
