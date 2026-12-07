@@ -252,8 +252,9 @@ private fun ReceiveSearchField(query: String, onQueryChange: (String) -> Unit) {
                     .padding(horizontal = ClearAirSpacing.md),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ClearAirIcon(glyph = ClearAirGlyph.SEARCH, color = palette.ink2)
-                Spacer(Modifier.width(ClearAirSpacing.xs))
+                // As the approved frame sets them: a 20 dp glyph, and the text 10 dp after it, so the text starts at 62 dp.
+                ClearAirIcon(glyph = ClearAirGlyph.SEARCH, color = palette.ink2, size = 20.dp)
+                Spacer(Modifier.width(10.dp))
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (query.isEmpty()) {
                         Text(text = "Search assets", style = ClearAirType.body, color = palette.ink2, maxLines = 1)
