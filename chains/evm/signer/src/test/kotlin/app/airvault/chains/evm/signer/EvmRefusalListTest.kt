@@ -2,6 +2,8 @@ package app.airvault.chains.evm.signer
 
 import app.airvault.abi.AbiDecoder
 import app.airvault.core.signer.ParseOutcome
+import app.lensly.core.parse.DECODE_TIME_UP
+import app.lensly.core.parse.DecodeClock
 import app.lensly.core.parse.ParserLimits
 import app.lensly.core.registry.FeeModel
 import app.lensly.core.registry.NetworkEntry
@@ -13,6 +15,8 @@ import java.util.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -72,6 +76,29 @@ internal fun mutated(base: ByteArray, seed: Int): ByteArray {
     }
 }
 
+/** Runs [block] with the decode clock moving 2 s at each read, so every decode runs past its time budget, then gives the clock back. */
+internal fun <T> withMovingClock(block: () -> T): T {
+    val saved = DecodeClock.nanoTime
+    var t = 0L
+    DecodeClock.nanoTime = { t += 2_000_000_000L; t }
+    try {
+        return block()
+    } finally {
+        DecodeClock.nanoTime = saved
+    }
+}
+
+/** Runs [block] with the decode clock still, so no decode runs past its time budget on a loaded runner, then gives the clock back. */
+internal fun <T> withStillClock(block: () -> T): T {
+    val saved = DecodeClock.nanoTime
+    DecodeClock.nanoTime = { 0L }
+    try {
+        return block()
+    } finally {
+        DecodeClock.nanoTime = saved
+    }
+}
+
 private const val MAIL = """{"types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"chainId","type":"uint256"}],""" +
     """"Mail":[{"name":"contents","type":"string"}]},"primaryType":"Mail","domain":{"name":"Example","chainId":1},"message":{"contents":"hello"}}"""
 
@@ -81,7 +108,7 @@ class EvmRefusalListTest {
     fun aLegacyTransactionOfThreeItemsIsRefusedWithTheFallbackSentence() {
         val signData = Rlp.encodeList(listOf(byteArrayOf(1), byteArrayOf(2), byteArrayOf(3)).map { Rlp.encodeString(it) })
 
-        val reason = assertNotNull(evmRefusalOf(ethRequestCbor(signData, DataType.TRANSACTION)))
+        val reason = assertNotNull(withStillClock { evmRefusalOf(ethRequestCbor(signData, DataType.TRANSACTION)) })
 
         assertEquals(FALLBACK, reason)
         assertFalse(reason.contains("found"), reason)
@@ -93,7 +120,37 @@ class EvmRefusalListTest {
     fun aWellFormedTransferIsNotRefused() {
         val tx = EvmTxFixtures.transaction(to = EvmTxFixtures.SPENDER, value = EvmTxFixtures.TEN_MILLI_ETHER)
 
-        assertEquals(null, evmRefusalOf(ethRequestCbor(tx.encode()!!, DataType.TRANSACTION)))
+        assertEquals(null, withStillClock { evmRefusalOf(ethRequestCbor(tx.encode()!!, DataType.TRANSACTION)) })
+    }
+
+    /** A valid request whose reading runs past the time budget is refused with the time sentence: the fallback would call valid data invalid. */
+    @Test
+    fun aRequestWhoseReadingRunsOutOfTimeIsRefusedWithTheTimeSentence() {
+        val tx = EvmTxFixtures.transaction(to = EvmTxFixtures.SPENDER, value = EvmTxFixtures.TEN_MILLI_ETHER)
+        val payload = ethRequestCbor(tx.encode()!!, DataType.TRANSACTION)
+
+        val outcome = withMovingClock { EvmRequestParser.parse(EthSignRequest.UR_TYPE, payload, ParserLimits()) }
+
+        assertEquals(DECODE_TIME_UP, assertIs<ParseOutcome.Refused>(outcome).reason)
+        assertNotEquals(FALLBACK, outcome.reason)
+    }
+
+    /** The transaction's RLP decode runs past the time budget; the review shows the time sentence it carries in the body. */
+    @Test
+    fun aTransactionWhoseReadingRunsOutOfTimeIsRefusedWithTheTimeSentence() {
+        val tx = EvmTxFixtures.transaction(to = EvmTxFixtures.SPENDER, value = EvmTxFixtures.TEN_MILLI_ETHER)
+        val request = assertIs<EthSignRequest.Result.Ok>(EthSignRequest.decode(ethRequestCbor(tx.encode()!!, DataType.TRANSACTION))).request
+
+        val parsed = withMovingClock { EvmRequestParser.parsedOf(request) }
+        val result = withStillClock { BUILDER.review(EvmRequestBody.decode(EvmRequestBody.encode(parsed)), SENDER) }
+
+        assertEquals(DECODE_TIME_UP, assertIs<EvmReviewResult.Refused>(result).reason)
+    }
+
+    /** The time sentence is a member of the list, so a path that maps a reason twice shows it unchanged. */
+    @Test
+    fun theTimeSentenceIsShownUnchanged() {
+        assertEquals(DECODE_TIME_UP, EvmRefusals.shown(DECODE_TIME_UP))
     }
 
     /** The typed-data reader would name a member the document chose; the refusal is a member of the list, and the name is absent (#2021). */
@@ -122,20 +179,24 @@ class EvmRefusalListTest {
         )
         var refused = 0
         var cases = 0
-        for (seed in 0 until 400) {
-            val (signData, type) = bases[seed % bases.size]
-            // Half the cases change the data to sign, the other half the whole request.
-            val payload = if (seed % 8 < 4) ethRequestCbor(mutated(signData, seed), type) else mutated(ethRequestCbor(signData, type), seed)
-            val reason = try {
-                evmRefusalOf(payload)
-            } catch (e: RuntimeException) {
-                // The app answers a throw with its own fixed sentence; no reader text reaches it.
-                continue
-            }
-            cases++
-            if (reason != null) {
-                refused++
-                assertTrue(reason in EvmRefusals.LIST, "seed $seed: $reason")
+        // The clock is still for the whole run, so no reason is a time-up of a loaded runner.
+        withStillClock {
+            for (seed in 0 until 400) {
+                val (signData, type) = bases[seed % bases.size]
+                // Half the cases change the data to sign, the other half the whole request.
+                val payload = if (seed % 8 < 4) ethRequestCbor(mutated(signData, seed), type) else mutated(ethRequestCbor(signData, type), seed)
+                val reason = try {
+                    evmRefusalOf(payload)
+                } catch (e: RuntimeException) {
+                    // The app answers a throw with its own fixed sentence; no reader text reaches it.
+                    continue
+                }
+                cases++
+                if (reason != null) {
+                    refused++
+                    assertTrue(reason in EvmRefusals.LIST, "seed $seed: $reason")
+                    assertNotEquals(DECODE_TIME_UP, reason, "seed $seed")
+                }
             }
         }
         println("EVM seeded changes: $cases cases, $refused refused")

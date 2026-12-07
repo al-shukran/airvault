@@ -1,11 +1,14 @@
 package app.airvault.chains.solana.signer
 
 import app.airvault.core.signer.ParseOutcome
+import app.lensly.core.parse.DECODE_TIME_UP
+import app.lensly.core.parse.DecodeClock
 import app.lensly.core.parse.ParserLimits
 import app.lensly.core.ur.Cbor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -74,6 +77,29 @@ internal fun offchainHello(): ByteArray {
         byteArrayOf(text.size.toByte(), 0) + text
 }
 
+/** Runs [block] with the decode clock moving 2 s at each read, so every decode runs past its time budget, then gives the clock back. */
+private fun <T> withMovingClock(block: () -> T): T {
+    val saved = DecodeClock.nanoTime
+    var t = 0L
+    DecodeClock.nanoTime = { t += 2_000_000_000L; t }
+    try {
+        return block()
+    } finally {
+        DecodeClock.nanoTime = saved
+    }
+}
+
+/** Runs [block] with the decode clock still, so no decode runs past its time budget on a loaded runner, then gives the clock back. */
+private fun <T> withStillClock(block: () -> T): T {
+    val saved = DecodeClock.nanoTime
+    DecodeClock.nanoTime = { 0L }
+    try {
+        return block()
+    } finally {
+        DecodeClock.nanoTime = saved
+    }
+}
+
 class SolanaRefusalListTest {
     @Test
     fun aMessageVersionLenslyDoesNotReadIsRefusedWithItsOwnSentence() {
@@ -107,26 +133,48 @@ class SolanaRefusalListTest {
         assertEquals(null, solanaRefusalOf(solRequestCbor(offchainHello(), signType = 2L)))
     }
 
+    /**
+     * A valid request whose reading runs past the time budget is refused with the time sentence, not the fallback, which would call valid data
+     * invalid (#2021). With the clock still, the same request is read.
+     */
+    @Test
+    fun aRequestWhoseReadingRunsOutOfTimeIsRefusedWithTheTimeSentence() {
+        val payload = solRequestCbor(legacyTransfer())
+
+        assertEquals(DECODE_TIME_UP, withMovingClock { solanaRefusalOf(payload) })
+        assertEquals(null, withStillClock { solanaRefusalOf(payload) })
+    }
+
+    /** The time sentence is a member of the list, so a path that maps a reason twice (the signer's decode, then its sign) shows it unchanged. */
+    @Test
+    fun theTimeSentenceIsShownUnchanged() {
+        assertEquals(DECODE_TIME_UP, SolanaRefusals.shown(DECODE_TIME_UP))
+    }
+
     /** Seeded changes to well-formed requests, through the parser and the check: every refusal is a member of the list. */
     @Test
     fun everyRefusalOfAChangedRequestIsAMemberOfTheList() {
         val bases = listOf(legacyTransfer() to 1L, offchainHello() to 2L)
         var refused = 0
         var cases = 0
-        for (seed in 0 until 400) {
-            val (signData, type) = bases[seed % bases.size]
-            // Half the cases change the data to sign, the other half the whole request.
-            val payload = if (seed % 8 < 4) solRequestCbor(mutated(signData, seed), type) else mutated(solRequestCbor(signData, type), seed)
-            val reason = try {
-                solanaRefusalOf(payload)
-            } catch (e: RuntimeException) {
-                // The app answers a throw with its own fixed sentence; no reader text reaches it.
-                continue
-            }
-            cases++
-            if (reason != null) {
-                refused++
-                assertTrue(reason in SolanaRefusals.LIST, "seed $seed: $reason")
+        // The clock is still for the whole run, so no reason is a time-up of a loaded runner.
+        withStillClock {
+            for (seed in 0 until 400) {
+                val (signData, type) = bases[seed % bases.size]
+                // Half the cases change the data to sign, the other half the whole request.
+                val payload = if (seed % 8 < 4) solRequestCbor(mutated(signData, seed), type) else mutated(solRequestCbor(signData, type), seed)
+                val reason = try {
+                    solanaRefusalOf(payload)
+                } catch (e: RuntimeException) {
+                    // The app answers a throw with its own fixed sentence; no reader text reaches it.
+                    continue
+                }
+                cases++
+                if (reason != null) {
+                    refused++
+                    assertTrue(reason in SolanaRefusals.LIST, "seed $seed: $reason")
+                    assertNotEquals(DECODE_TIME_UP, reason, "seed $seed")
+                }
             }
         }
         println("Solana seeded changes: $cases cases, $refused refused")

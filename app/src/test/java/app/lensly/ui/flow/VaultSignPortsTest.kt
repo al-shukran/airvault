@@ -32,6 +32,8 @@ import app.lensly.app.testVaultGate
 import app.lensly.core.evm.EvmFixtures
 import app.lensly.core.evm.TxSigner
 import app.lensly.core.evm.TypedDataSigner
+import app.lensly.core.parse.DECODE_TIME_UP
+import app.lensly.core.parse.DecodeClock
 import app.lensly.core.parse.ScanReply
 import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.DEFAULT_MAX_FRAGMENT
@@ -57,6 +59,7 @@ import app.airvault.chains.algorand.AlgoAddress
 import app.airvault.chains.algorand.AlgoSignRequest
 import app.airvault.chains.algorand.bytesToSign
 import app.airvault.chains.algorand.AlgoSignType
+import app.airvault.chains.algorand.signer.AlgorandRefusals
 import app.airvault.chains.algorand.signer.AlgorandRequestCheck
 import app.airvault.chains.algorand.signer.AlgorandRequestParser
 import app.airvault.core.signer.canonicalBytes
@@ -211,6 +214,58 @@ class VaultSignPortsTest {
             assertTrue(reason in SolanaRefusals.LIST, reason)
         } finally {
             session.close()
+        }
+    }
+
+    /**
+     * A valid Solana request whose reading runs past the time budget at review is refused with the time sentence, not the fallback, which would
+     * call valid data invalid (#2021).
+     */
+    @Test
+    fun aSolanaRequestWhoseReadingRunsOutOfTimeIsRefusedWithTheTimeSentence() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val request = solanaRequest(legacyTransfer(SolanaAccount.publicKey(seed(), 0)), fingerprintOf(ports))
+
+            val reason = assertIs<AppPrepared.Refused>(withMovingClock { runBlocking { ports.appPrepare(id, request) } }).reason
+
+            assertEquals(DECODE_TIME_UP, reason)
+            assertTrue(reason in SolanaRefusals.LIST, reason)
+        } finally {
+            session.close()
+        }
+    }
+
+    /**
+     * A valid Algorand request whose reading runs past the time budget at review is refused with the time sentence, not the fallback, which would
+     * call valid data invalid (#2021).
+     */
+    @Test
+    fun anAlgorandRequestWhoseReadingRunsOutOfTimeIsRefusedWithTheTimeSentence() {
+        val (session, id) = sessionWithWallet()
+        try {
+            val ports = VaultSignPorts(context, holderOf(session))
+            val request = algorandRequest(fingerprintOf(ports))
+
+            val reason = assertIs<AppPrepared.Refused>(withMovingClock { runBlocking { ports.appPrepare(id, request) } }).reason
+
+            assertEquals(DECODE_TIME_UP, reason)
+            assertTrue(reason in AlgorandRefusals.LIST, reason)
+        } finally {
+            session.close()
+        }
+    }
+
+    /** Runs [block] with the decode clock moving 2 s at each read, so every decode runs past its time budget, then gives the clock back. */
+    private fun <T> withMovingClock(block: () -> T): T {
+        val saved = DecodeClock.nanoTime
+        var t = 0L
+        DecodeClock.nanoTime = { t += 2_000_000_000L; t }
+        try {
+            return block()
+        } finally {
+            DecodeClock.nanoTime = saved
         }
     }
 

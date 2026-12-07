@@ -18,6 +18,7 @@ import app.airvault.core.model.stopsSigning
 import app.airvault.core.model.text
 import app.airvault.core.model.unaccounted
 import app.airvault.core.model.uncoveredCount
+import app.lensly.core.parse.DECODE_TIME_UP
 import app.lensly.core.registry.DenylistCondition
 import app.lensly.core.registry.DenylistEntry
 import app.lensly.core.registry.DenylistSeverity
@@ -448,6 +449,20 @@ class EvmReviewTest {
         val approved = review.warnings.single { it.code == "evm.whitelisted-call" }
         assertEquals(Danger.CAUTION, approved.level)
         assertEquals(ACK_WHITELIST, approved.acknowledge)
+    }
+
+    /**
+     * The decode of a call the signed whitelist decides runs past its time budget: the review shows the time sentence, not the fallback, which
+     * would call a valid call invalid (#2021). With the clock still, the decoder reads the same call.
+     */
+    @Test
+    fun aCallWhoseDecodeRunsOutOfTimeIsRefusedWithTheTimeSentence() {
+        val registry = REGISTRY.withWhitelist(listOf(fooEntry()))
+        val slow = EvmReviewBuilder(registry, { calldata, params -> withMovingClock { AbiDecoder.decode(calldata, params) } })
+
+        assertEquals(DECODE_TIME_UP, refusalOf(txParsed(NFT, fooCalldata()), slow).reason)
+        val still = EvmReviewBuilder(registry, { calldata, params -> withStillClock { AbiDecoder.decode(calldata, params) } })
+        assertEquals("foo", reviewOf(txParsed(NFT, fooCalldata()), still).title)
     }
 
     @Test

@@ -3,6 +3,7 @@ package app.airvault.chains.algorand.signer
 import app.airvault.chains.algorand.AlgoSignRequest
 import app.airvault.core.signer.UNKNOWN_REQUEST
 import app.lensly.core.parse.CBOR_READER_TEXTS
+import app.lensly.core.parse.DECODE_TIME_UP
 import app.lensly.core.parse.ParserLimits
 import app.lensly.core.parse.READER_FALLBACK
 import app.lensly.core.parse.shownRefusal
@@ -17,6 +18,7 @@ object AlgorandRefusals {
 
     val LIST: Set<String> = CBOR_READER_TEXTS + setOf(
         READER_FALLBACK,
+        DECODE_TIME_UP,
         "malformed payload",
         "requestId is missing",
         "signData is missing",

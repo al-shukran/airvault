@@ -5,10 +5,17 @@ const val CANNOT_BE_READ = "This code could not be read safely."
 
 /**
  * The reason shown for a request that a reader or decoder of scanned bytes refused with a text that is not on its chain's closed list of fixed
- * sentences (#2021). A reader builds some of its texts at run time from what it read, so such a text is never shown. A reader refuses data that
- * breaks its format or that is in a form Lensly does not support, so this sentence is true for every reader refusal.
+ * sentences (#2021). A reader builds some of its texts at run time from what it read, so such a text is never shown. A decode that ran past its
+ * time budget is shown as [DECODE_TIME_UP] instead, so this sentence is shown only where the data breaks a reader's format or is in a form Lensly
+ * does not support, and it is true there.
  */
 const val READER_FALLBACK = "This request holds data that is not valid, or that is in a form Lensly does not read."
+
+/**
+ * The reason shown for a request whose CBOR, RLP or ABI decode ran past its time budget ([DecodeBudget], wall clock), whatever the cause: the
+ * data may be valid (#2021).
+ */
+const val DECODE_TIME_UP = "Reading this request took longer than Lensly allows."
 
 /**
  * The fixed texts of the CBOR and keypath readers ([app.lensly.core.ur.Cbor] and its keypath reader), which every chain's request reader passes
@@ -38,8 +45,18 @@ val CBOR_READER_TEXTS: Set<String> = setOf(
 )
 
 /**
- * The reason shown for a reader's refusal text [readerText]: the text itself when it is on [closedList], or else [READER_FALLBACK]. A text that
- * is not on the list may hold a value the scan chose, so it never reaches the screen or the history. This is the one place where a reader's
- * text is looked at before it is shown; scripts/ci/check-refusal-echo.sh holds every other refusal to it.
+ * The texts [DecodeBudget] gives when a decode of a request's CBOR, RLP or ABI runs past its time budget, made by [DecodeBudget]'s own code so they
+ * cannot drift from it.
  */
-fun shownRefusal(readerText: String?, closedList: Set<String>): String = readerText?.takeIf { it in closedList } ?: READER_FALLBACK
+private val DECODE_TIME_UP_TEXTS: Set<String> = setOf("CBOR", "RLP", "ABI").map(DecodeBudget::timeUpReason).toSet()
+
+/**
+ * The reason shown for a reader's refusal text [readerText]: [DECODE_TIME_UP] when it is exactly a time-up text of [DecodeBudget], the text itself
+ * when it is on [closedList], or else [READER_FALLBACK]. A text that is not on the list may hold a value the scan chose, so it never reaches the
+ * screen or the history. This is the one place where a reader's text is looked at before it is shown; scripts/ci/check-refusal-echo.sh holds
+ * every other refusal to it.
+ */
+fun shownRefusal(readerText: String?, closedList: Set<String>): String = when {
+    readerText != null && readerText in DECODE_TIME_UP_TEXTS -> DECODE_TIME_UP
+    else -> readerText?.takeIf { it in closedList } ?: READER_FALLBACK
+}

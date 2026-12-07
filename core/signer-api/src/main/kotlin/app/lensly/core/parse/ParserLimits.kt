@@ -126,8 +126,13 @@ class DecodeBudget(
     fun charge(): String? {
         items++
         if (items > maxItems) return "$name has more than $maxItems items"
-        if (nanoTime() - started > maxNanos) return "$name decoding ran past its time budget"
+        if (nanoTime() - started > maxNanos) return timeUpReason(name)
         return null
+    }
+
+    companion object {
+        /** The reason [charge] gives when a decode named [name] runs past its time budget. [shownRefusal] reads it to recognise a time-up. */
+        fun timeUpReason(name: String): String = "$name decoding ran past its time budget"
     }
 }
 
