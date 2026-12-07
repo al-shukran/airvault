@@ -10,6 +10,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import app.lensly.ui.theme.ClearAirTheme
 import app.lumio.pair.ADDRESS_BOOK_ALICE
 import app.lumio.pair.ADDRESS_BOOK_COLD
@@ -46,6 +49,25 @@ class AddressBookScreenTest {
         val inOrder = listOf("EXCHANGES · 1", "Testnet faucet", "FRIENDS · 2", "Alice", "Bob", "Cold storage")
         val tops = inOrder.map { compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
         assertTrue("Expected $inOrder top to bottom, found $tops", tops.zipWithNext().all { (a, b) -> a < b })
+    }
+
+    @Test
+    fun threeRowsSpanOneHundredAndTwentyFourDpAsTheFrameDrawsThem() {
+        // At 1.75 px a dp a row is 108.5 px, so one row is 109 or 108 px and two rows are 217 px: the frame's 62 dp pitch, with no drift.
+        val friends = listOf("Cold storage", "Spare keys", "Third keys").mapIndexed { i, name ->
+            ADDRESS_BOOK_COLD.copy(id = "5f0c2a1e-000$i", name = name, group = "Friends")
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1.75f)) {
+                ClearAirTheme {
+                    AddressBookScreen(entries = friends, offline = null, onEdit = {}, onBack = {}, onLock = {})
+                }
+            }
+        }
+
+        val first = compose.onNodeWithText("Cold storage").fetchSemanticsNode().positionInRoot.y
+        val third = compose.onNodeWithText("Third keys").fetchSemanticsNode().positionInRoot.y
+        assertEquals("Two row pitches in px", 124f * 1.75f, third - first, 0.5f)
     }
 
     @Test

@@ -2,7 +2,6 @@ package app.lumio.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,13 +38,12 @@ import app.lumio.ui.kit.ClearAirIcon
 import app.lumio.ui.kit.ClearAirMonogram
 import app.lumio.ui.kit.ClearAirNote
 import app.lumio.ui.kit.ClearAirRow
+import app.lumio.ui.kit.RowStack
 import app.lumio.ui.kit.canonicalAddress
 import app.lumio.ui.kit.spokenAddress
 import app.lumio.ui.shell.LumioPageScreen
 import app.lumio.ui.transactions.AddressInfoSheet
 import app.lumio.ui.transactions.monogramOf
-import app.lumio.ui.wallets.ROW_DIVIDER_INDENT
-import app.lumio.ui.wallets.RowDivider
 
 /** The test tag of the search field. */
 const val ADDRESS_SEARCH_TAG = "address-search"
@@ -88,7 +86,7 @@ fun AddressBookScreen(entries: List<AddressBookEntry>, offline: String?, onEdit:
             }
         },
     ) {
-        Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        RowStack(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             ClearAirNote(text = READ_ONLY, modifier = Modifier.padding(top = 2.dp))
             SearchField(query = query, onQuery = { query = it })
             when {
@@ -122,11 +120,10 @@ fun AddressBookScreen(entries: List<AddressBookEntry>, offline: String?, onEdit:
     }
 }
 
-/** The rows of [entries], each with a hairline under the one above it that begins where its text does. */
+/** The rows of [entries], each with a hairline on its top edge from the second row on, which begins where its text does. */
 @Composable
 private fun EntryRows(entries: List<AddressBookEntry>, onOpen: (AddressBookEntry) -> Unit) {
     entries.forEachIndexed { index, entry ->
-        if (index > 0) RowDivider(indent = ROW_DIVIDER_INDENT)
         val network = entry.label ?: addressChainLabel(entry.address)
         ClearAirRow(
             title = entry.name,
@@ -134,6 +131,7 @@ private fun EntryRows(entries: List<AddressBookEntry>, onOpen: (AddressBookEntry
             descriptionAddress = AddressGroups.frameShort(canonicalAddress(entry.address)),
             descriptionSpoken = listOfNotNull(network, spokenAddress(entry.address).text).joinToString(" · "),
             leading = { ClearAirMonogram(text = monogramOf(entry.name, named = true)) },
+            divider = index > 0,
             onClick = { onOpen(entry) },
         )
     }
