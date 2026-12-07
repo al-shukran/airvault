@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lumio Clear Air Gate</title>
+<meta name="description" content="Clear Air mocks for the Lumio hidden-area gate: Unlock (idle, unlocking, wrong password, failure delay) and Unavailable, with spec rows A9a to A9e.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@100..800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--pg:#FBF6EC;--pg2:#F3EDE1;--card:#FFFDF8;--tx:#2B2530;--tx2:#665E6B;--rule:#E3DACA;--em:#94500C;--emf:#F2A14A;--bl:#2A56A8;--ro:#B3261E;--shadow:0 34px 60px -36px rgba(43,37,48,.55);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--pg:#0F0D11;--pg2:#19161C;--card:#19161C;--tx:#F5EFE4;--tx2:#ABA3AE;--rule:#2C2830;--em:#F2A14A;--bl:#8DBBFF;--ro:#FF8A80;--shadow:0 34px 60px -30px rgba(0,0,0,.9);color-scheme:dark}}
+:root[data-theme="dark"]{--pg:#0F0D11;--pg2:#19161C;--card:#19161C;--tx:#F5EFE4;--tx2:#ABA3AE;--rule:#2C2830;--em:#F2A14A;--bl:#8DBBFF;--ro:#FF8A80;--shadow:0 34px 60px -30px rgba(0,0,0,.9);color-scheme:dark}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--pg);color:var(--tx);font-family:Archivo,system-ui,sans-serif;font-stretch:92%;font-size:16px;line-height:1.55;overflow-x:hidden}
+.wrap{max-width:1220px;margin:0 auto;padding:0 28px}
+@media(max-width:600px){.wrap{padding:0 16px}}
+h1,h2,h3,h4{font-stretch:114%;font-weight:700;letter-spacing:-.015em;line-height:1.12}
+h1{font-size:clamp(52px,10vw,112px);letter-spacing:-.045em;line-height:.95}
+h2{font-size:clamp(28px,4.2vw,42px);letter-spacing:-.03em;margin-bottom:14px}
+h3{font-size:20px;margin:28px 0 10px}
+h4{font-size:16.5px;margin-bottom:6px}
+p{max-width:70ch;margin:0 0 12px}
+section{padding:80px 0 72px;border-top:1px solid var(--rule)}
+.k{font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--tx2);margin-bottom:14px;display:flex;align-items:center;gap:10px}
+.k::before{content:"";width:7px;height:7px;background:var(--emf);transform:rotate(45deg)}
+.lede{font-size:clamp(18px,2.1vw,22px);line-height:1.5;max-width:62ch}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:.92em}
+.dim{color:var(--tx2)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:20px}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:18px}
+.card{background:var(--card);border:1px solid var(--rule);border-radius:18px;padding:20px 22px}
+.card p:last-child{margin:0}
+.tblw{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:8px 0 4px}
+table{width:100%;border-collapse:collapse;font-size:14px;min-width:560px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-size:11.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--tx2)}
+ul.plain{list-style:none}
+ul.dash{padding-left:18px} ul.dash li{margin:5px 0}
+.hero{padding:56px 0 64px}
+.hero .meta{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:28px;font-size:14px;color:var(--tx2)}
+.hero .meta b{color:var(--tx);font-weight:600}
+.status{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;border:1px solid var(--rule);border-radius:99px;padding:6px 12px;margin-bottom:26px}
+.status::before{content:"";width:7px;height:7px;background:var(--emf);transform:rotate(45deg)}
+.persona{display:flex;flex-wrap:wrap;gap:10px;margin:22px 0 4px}
+.persona span{font-stretch:114%;font-weight:600;font-size:15px;border-bottom:2px solid var(--emf);padding-bottom:2px}
+.princ{counter-reset:p;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:18px;margin-top:26px}
+.princ .card{position:relative;padding-top:22px}
+.princ .card::before{counter-increment:p;content:"P" counter(p);font-family:'JetBrains Mono';font-size:12px;font-weight:600;color:var(--em);display:block;margin-bottom:8px}
+.trace{font-size:12.5px;color:var(--tx2);border-top:1px dashed var(--rule);margin-top:12px;padding-top:10px}
+.trace q{font-style:italic}
+.toggle{position:fixed;top:14px;right:14px;z-index:99;display:flex;background:var(--card);border:1px solid var(--rule);border-radius:99px;padding:3px;font-size:12.5px;font-weight:600;box-shadow:0 6px 18px -10px rgba(0,0,0,.35)}
+.toggle button{all:unset;cursor:pointer;padding:6px 11px;border-radius:99px;color:var(--tx2)}
+.toggle button[aria-pressed="true"]{background:var(--tx);color:var(--pg)}
+.toggle button:focus-visible{outline:2px solid var(--emf)}
+/* swatches */
+.sw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.swc{border-radius:14px;overflow:hidden;border:1px solid var(--rule);background:var(--card);font-size:12.5px}
+.swc i{display:block;height:58px}
+.swc div{padding:8px 10px 10px}
+.swc b{display:block;font-stretch:114%;font-size:13px}
+.swc code{font-family:'JetBrains Mono';font-size:11.5px;color:var(--tx2)}
+.pass{font-family:'JetBrains Mono';font-size:12.5px}
+.pass::after{content:" AA";color:var(--tx2);font-size:11px}
+.pass.aaa::after{content:" AAA"}
+.pass.ui::after{content:" UI ≥3:1"}
+/* type specimen */
+.spec{display:grid;grid-template-columns:150px 1fr;gap:6px 18px;align-items:baseline;border-top:1px solid var(--rule);padding:14px 0}
+.spec small{font-family:'JetBrains Mono';font-size:11.5px;color:var(--tx2);line-height:1.5}
+@media(max-width:600px){.spec{grid-template-columns:1fr}}
+.tH{font-stretch:114%;font-weight:700}
+.tN{font-family:'JetBrains Mono';font-variant-numeric:tabular-nums}
+/* motion specimens */
+.mspec{display:flex;flex-wrap:wrap;gap:18px;margin-top:16px}
+.mbox{width:170px;height:200px;border-radius:22px;background:var(--pg2);border:1px solid var(--rule);position:relative;overflow:hidden}
+.mbox .mcap{position:absolute;left:12px;right:12px;bottom:10px;font-size:11.5px;color:var(--tx2);text-align:center}
+.m-home{position:absolute;inset:0;padding:16px}
+.m-home i{display:block;height:8px;border-radius:4px;background:var(--rule);margin:8px 0}
+.m-scr{position:absolute;inset:0;background:rgba(20,16,24,.35);animation:mscr 3.2s infinite}
+.m-sheet{position:absolute;left:0;right:0;top:46px;bottom:0;background:var(--card);border-radius:18px 18px 0 0;box-shadow:0 -6px 18px rgba(0,0,0,.12);animation:msheet 3.2s infinite cubic-bezier(.05,.7,.1,1)}
+.m-sheet::before{content:"";display:block;width:28px;height:3px;border-radius:2px;background:var(--rule);margin:7px auto}
+@keyframes msheet{0%,12%{transform:translateY(100%)}24%,78%{transform:translateY(0)}92%,100%{transform:translateY(100%)}}
+@keyframes mscr{0%,12%{opacity:0}24%,78%{opacity:1}92%,100%{opacity:0}}
+.m-odo{position:absolute;top:58px;left:0;right:0;text-align:center;font-family:'JetBrains Mono';font-weight:300;font-size:30px;letter-spacing:-.04em}
+.m-odo .dg{display:inline-block;height:38px;overflow:hidden;vertical-align:top}
+.m-odo .dg span{display:block;animation:modo 3.2s infinite cubic-bezier(.2,.9,.25,1)}
+.m-odo .dg span i{display:block;font-style:normal;height:38px;line-height:38px}
+@keyframes modo{0%,30%{transform:translateY(0)}40%,80%{transform:translateY(-38px)}90%,100%{transform:translateY(0)}}
+.m-x{position:absolute;top:70px;left:18px;right:18px;height:40px}
+.m-x b{position:absolute;top:0;width:34px;height:40px;border:1.5px solid var(--tx2);border-radius:7px}
+.m-x b:first-child{left:0}.m-x b:last-of-type{right:0}
+.m-x i{position:absolute;top:17px;width:6px;height:6px;background:var(--emf);transform:rotate(45deg);animation:mx 1.6s infinite linear;opacity:0}
+.m-x i:nth-of-type(2){animation-delay:.53s}.m-x i:nth-of-type(3){animation-delay:1.06s}
+@keyframes mx{0%{left:40px;opacity:0}15%{opacity:1}85%{opacity:1}100%{left:calc(100% - 46px);opacity:0}}
+.m-dm{position:absolute;top:84px;left:50%;width:14px;height:14px;margin-left:-7px;background:var(--emf);transform:rotate(45deg);animation:mdm 2.4s infinite ease-in-out}
+@keyframes mdm{0%,100%{opacity:.5}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.m-sheet,.m-scr,.m-odo .dg span,.m-x i,.m-dm{animation:none}.m-x i{opacity:1;left:50%}}
+/* IA map */
+.map{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:18px 0}
+@media(max-width:820px){.map{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){.map{grid-template-columns:1fr}}
+.map .col{border:1px solid var(--rule);border-radius:16px;padding:14px;background:var(--card);font-size:13.5px}
+.map .col h4{font-size:15px;display:flex;align-items:center;gap:8px}
+.map .col ul{list-style:none;margin-top:8px}
+.map .col li{padding:5px 0;border-top:1px dashed var(--rule)}
+.map .col li em{font-style:normal;font-family:'JetBrains Mono';font-size:11px;color:var(--em);margin-left:4px}
+.layers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px;margin-top:14px}
+.stackviz{position:relative;height:170px;margin-top:8px}
+.stackviz div{position:absolute;left:0;right:0;border-radius:16px 16px 0 0;border:1px solid var(--rule);border-bottom:0;padding:9px 14px;font-size:12.5px;font-weight:600;font-stretch:114%;background:var(--card)}
+.stackviz div span{float:right;font-family:'JetBrains Mono';font-weight:400;color:var(--tx2)}
+/* shots */
+.shots{display:flex;flex-wrap:wrap;gap:56px 40px;margin-top:34px;align-items:flex-start}
+.shot{width:376px;max-width:100%}
+.shot figcaption{margin-top:18px;padding:0 4px}
+.shot figcaption h4 small{font-family:'JetBrains Mono';font-weight:500;font-size:11.5px;color:var(--tx2);margin-left:6px;letter-spacing:0}
+.shot figcaption ul{padding-left:17px;font-size:14px;line-height:1.5;color:var(--tx2)}
+.shot figcaption li{margin:5px 0}
+.shot figcaption li b{color:var(--tx);font-weight:600}
+.pt{font-family:'JetBrains Mono';font-size:11px;color:var(--em);white-space:nowrap}
+.strip{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 0;font-size:13px}
+.strip span{border:1px solid var(--rule);border-radius:10px;padding:6px 10px;background:var(--card)}
+.strip span b{font-family:'JetBrains Mono';font-size:11px;color:var(--em);margin-right:6px}
+.strip span.ch{border:0;background:none;font-weight:700;font-stretch:114%;padding-left:0}
+@media(max-width:430px){.dev{zoom:.86}.shot{width:auto}}
+@media(max-width:350px){.dev{zoom:.76}}
+
+/* ============ PHONE KIT ============ */
+.dev{width:376px;height:796px;border-radius:56px;padding:8px;background:#0C0B0E;box-shadow:var(--shadow),inset 0 0 0 1.5px #3A3540;flex:none}
+.ph{--bg:#FBF6EC;--sh:#FFFDF8;--sh2:#FFFFFF;--sunk:#F2ECE0;--line:#E6DDCC;--ink:#2B2530;--ink2:#665E6B;--ink3:#8E8692;--pri:#2B2530;--onpri:#FBF6EC;--em:#F2A14A;--emt:#94500C;--up:#2A56A8;--dn:#B3261E;--scrim:rgba(43,37,48,.34);--hatch:rgba(43,37,48,.08);--shd:0 -10px 30px rgba(43,37,48,.10);--fb:var(--bg);--sunk2:#F2ECE0;
+position:relative;width:360px;height:780px;border-radius:48px;overflow:hidden;background:var(--bg);color:var(--ink);font-family:Archivo,system-ui,sans-serif;font-stretch:92%;font-size:15px;line-height:21px;isolation:isolate;text-align:left}
+.ph.dk,:root[data-theme="dark"] .ph:not(.lt){--bg:#151317;--sh:#1F1C22;--sh2:#2B2530;--sunk:#2A262E;--line:#36313B;--ink:#F5EFE4;--ink2:#ABA3AE;--ink3:#8A828D;--pri:#FBF6EC;--onpri:#2B2530;--em:#F2A14A;--emt:#F2A14A;--up:#8DBBFF;--dn:#FF8A80;--scrim:rgba(5,4,6,.58);--hatch:rgba(245,239,228,.075);--shd:none;--sunk2:#3A3440}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .ph:not(.lt){--bg:#151317;--sh:#1F1C22;--sh2:#2B2530;--sunk:#2A262E;--line:#36313B;--ink:#F5EFE4;--ink2:#ABA3AE;--ink3:#8A828D;--pri:#FBF6EC;--onpri:#2B2530;--em:#F2A14A;--emt:#F2A14A;--up:#8DBBFF;--dn:#FF8A80;--scrim:rgba(5,4,6,.58);--hatch:rgba(245,239,228,.075);--shd:none;--sunk2:#3A3440}}
+.ph svg.i{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.sb{display:flex;justify-content:space-between;align-items:center;height:40px;padding:8px 30px 0;font:600 13px 'JetBrains Mono',monospace;letter-spacing:-.02em;position:relative;z-index:2}
+.sb svg{width:54px;height:12px}
+.tb{display:flex;align-items:center;height:52px;padding:0 8px;gap:0;position:relative;z-index:2}
+.tb .t{flex:1;font-stretch:114%;font-weight:700;font-size:18px;letter-spacing:-.015em;padding-left:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px}
+.tb .t svg{width:16px;height:16px;color:var(--ink2)}
+.ib{width:44px;height:44px;display:grid;place-items:center;border-radius:22px;color:var(--ink);flex:none}
+.ib svg{width:22px;height:22px}
+.av{width:36px;height:36px;border-radius:12px;background:var(--sunk);display:grid;place-items:center}
+.av svg{width:28px;height:28px}
+.h1{font-stretch:114%;font-weight:700;font-size:26px;line-height:30px;letter-spacing:-.025em}
+.h2{font-stretch:114%;font-weight:700;font-size:20px;line-height:25px;letter-spacing:-.02em}
+.e{font-size:11px;line-height:14px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--ink2)}
+.s{font-size:13px;line-height:18px;color:var(--ink2)}
+.b{font-size:15px;line-height:22px}
+.n{font-family:'JetBrains Mono',monospace;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.nx{font-family:'JetBrains Mono',monospace;font-weight:300;font-size:50px;line-height:56px;letter-spacing:-.06em;white-space:nowrap}
+.nl{font-family:'JetBrains Mono',monospace;font-weight:300;font-size:38px;line-height:44px;letter-spacing:-.05em;white-space:nowrap}
+.nx .c,.nl .c{font-family:Archivo,sans-serif;font-stretch:92%;font-weight:400;letter-spacing:0;font-size:.46em;vertical-align:.95em;margin-right:3px}
+.nx .f,.nl .f{color:var(--ink2)}
+.up{color:var(--up)}.dn{color:var(--dn)}
+.ctr{text-align:center}
+.px{padding-left:20px;padding-right:20px}
+.dlt{font:500 13px 'JetBrains Mono',monospace;letter-spacing:-.02em;margin-top:4px}
+.fresh{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink2);margin-top:2px}
+.fresh::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ink3)}
+.row{display:flex;align-items:center;gap:12px;min-height:62px;padding:8px 20px;position:relative}
+.row+.row::before{content:"";position:absolute;top:0;left:68px;right:20px;height:1px;background:var(--line)}
+.row.nl0+.row::before{left:20px}
+.row .m{flex:1;min-width:0}
+.row .m b{display:block;font-stretch:114%;font-weight:600;font-size:15px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .m>span{display:block;font-size:12.5px;line-height:17px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .v{text-align:right;flex:none}
+.row .v b{display:block;font-family:'JetBrains Mono',monospace;font-variant-numeric:tabular-nums;font-weight:500;font-size:14px;line-height:20px;letter-spacing:-.02em}
+.row .v span{display:block;font-family:'JetBrains Mono',monospace;font-size:12px;line-height:17px;color:var(--ink2);letter-spacing:-.02em}
+.row .chev{width:16px;height:16px;color:var(--ink3);flex:none}
+.idx{font-family:'JetBrains Mono';font-size:11.5px;color:var(--ink2);font-weight:500;margin-left:4px}
+.tg{display:inline-block;font-size:10.5px;font-weight:600;letter-spacing:.04em;border:1px solid var(--ink3);color:var(--ink2);border-radius:6px;padding:0 5px;line-height:16px;margin-left:6px;vertical-align:1px}
+.sec{display:flex;justify-content:space-between;align-items:center;padding:18px 20px 4px}
+.sec .ta{padding:0;font-size:13px}
+.lg{width:36px;height:36px;flex:none;border-radius:50%;background:var(--sunk);display:grid;place-items:center;position:relative;color:var(--ink)}
+.lg>svg{width:21px;height:21px}
+.lg .cb{position:absolute;right:-4px;bottom:-4px;width:18px;height:18px;border-radius:50%;background:var(--fb);display:grid;place-items:center}
+.lg .cb svg{width:13px;height:13px}
+.lg.big{width:48px;height:48px}.lg.big>svg{width:28px;height:28px}
+.act{display:flex;align-items:center;justify-content:center;gap:18px;padding:6px 20px}
+.cap{display:flex;align-items:center;justify-content:center;gap:8px;height:52px;padding:0 30px;border-radius:26px;background:var(--pri);color:var(--onpri);font-stretch:114%;font-weight:600;font-size:15.5px;white-space:nowrap;flex:none}
+.cap svg{width:18px;height:18px}
+.cap.w{width:100%}
+.cap.off{background:var(--sunk);color:var(--ink2)}
+.ta{display:inline-flex;align-items:center;gap:6px;font-stretch:114%;font-weight:600;font-size:15px;color:var(--ink);padding:12px 6px;white-space:nowrap}
+.ta svg{width:18px;height:18px}
+.ta.ro{color:var(--dn)}
+.foot{position:absolute;left:0;right:0;bottom:0;padding:16px 20px 30px;display:flex;flex-direction:column;align-items:center;gap:0;background:linear-gradient(to bottom,transparent,var(--fb) 16px);z-index:4}
+.foot .hint{font-size:12.5px;color:var(--ink2);margin-bottom:10px;text-align:center}
+.hi{position:absolute;bottom:8px;left:50%;width:120px;height:4px;margin-left:-60px;border-radius:2px;background:var(--ink);opacity:.8;z-index:40}
+.nav{position:absolute;left:0;right:0;bottom:0;height:82px;padding:9px 4px 24px;display:flex;background:var(--bg);border-top:1px solid var(--line);z-index:5}
+.nav a{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;line-height:13px;font-weight:500;color:var(--ink2);position:relative;padding-top:4px}
+.nav a svg{width:23px;height:23px}
+.nav a.on{color:var(--ink);font-weight:700}
+.nav a.on::before{content:"";position:absolute;top:-6px;width:6px;height:6px;background:var(--em);transform:rotate(45deg)}
+.tn{height:24px;display:flex;align-items:center;justify-content:center;gap:8px;font:600 10px/1 'JetBrains Mono',monospace;letter-spacing:.1em;color:var(--ink2);background:repeating-linear-gradient(135deg,var(--hatch) 0 5px,transparent 5px 10px);border-bottom:1px solid var(--line);position:relative;z-index:2}
+.scr{position:absolute;inset:0;background:var(--scrim);z-index:10}
+.scr.s2{z-index:12}
+.sh{position:absolute;left:0;right:0;bottom:0;background:var(--sh);border-radius:28px 28px 0 0;z-index:11;box-shadow:var(--shd);--fb:var(--sh)}
+.sh.l2{background:var(--sh2);z-index:13;--fb:var(--sh2);--sunk:var(--sunk2)}
+.gr{width:36px;height:4px;border-radius:2px;background:var(--ink3);opacity:.55;margin:8px auto 2px}
+.peek{display:flex;align-items:center;gap:10px;padding:6px 20px 0;height:40px}
+.peek b{font-stretch:114%;font-size:15px;flex:1}
+.peek span{font-family:'JetBrains Mono';font-size:13px;color:var(--ink2)}
+.ad{font-family:'JetBrains Mono',monospace;font-size:13px;line-height:19px;letter-spacing:-.01em}
+.ad i{font-style:normal;color:var(--ink2)}
+.tt{display:flex;gap:24px;padding:0 20px;border-bottom:1px solid var(--line)}
+.tt a{padding:12px 0 10px;font-stretch:114%;font-weight:600;font-size:15px;color:var(--ink2);position:relative;white-space:nowrap}
+.tt a.on{color:var(--ink)}
+.tt a.on::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--ink);border-radius:1px}
+.rg{display:flex;justify-content:space-between;padding:4px 18px 2px}
+.rg a{font:500 12.5px 'JetBrains Mono',monospace;color:var(--ink2);padding:8px 5px;position:relative}
+.rg a.on{color:var(--ink);font-weight:700}
+.rg a.on::after{content:"";position:absolute;left:50%;bottom:0;width:5px;height:5px;margin-left:-2.5px;background:var(--em);transform:rotate(45deg)}
+.tick{display:block;margin:0 auto}
+.tick path{stroke-width:1.7;stroke-linecap:round;fill:none}
+.tick.up path{stroke:var(--up)}.tick.dn path{stroke:var(--dn)}
+.tick .now{fill:var(--em)}
+.spk{flex:none;margin-right:2px}
+.spk path{stroke-width:1.4;stroke-linecap:round;fill:none}
+.spk.up path{stroke:var(--up)}.spk.dn path{stroke:var(--dn)}.spk.flat path{stroke:var(--ink3)}
+.xl{display:flex;align-items:center;padding:6px 26px 0}
+.xl .d{width:9px;height:9px;transform:rotate(45deg);border:1.5px solid var(--ink3);flex:none}
+.xl .d.ok{background:var(--ink);border-color:var(--ink)}
+.xl .d.now{background:var(--em);border-color:var(--em);box-shadow:0 0 0 4px rgba(242,161,74,.25)}
+.xl .l{flex:1;height:1.5px;background:var(--line)}.xl .l.ok{background:var(--ink)}
+.xlab{padding:8px 20px 0;font-size:10.5px;font-weight:600;letter-spacing:.09em;color:var(--ink2);text-transform:uppercase;text-align:center}
+.xlab b{color:var(--emt);font-weight:700}
+.fld{margin:0 20px;border:1.5px solid var(--ink3);border-radius:16px;min-height:56px;padding:6px 6px 6px 16px;display:flex;align-items:center;gap:2px;position:relative}
+.fld.on{border:2px solid var(--ink)}
+.fld .lab{position:absolute;top:-9px;left:12px;background:var(--fb);padding:0 5px;font-size:11.5px;font-weight:600;color:var(--ink2)}
+.fld .val{flex:1;font-size:15px;color:var(--ink3)}
+.cbx{width:22px;height:22px;border-radius:6px;border:2px solid var(--ink);flex:none;display:grid;place-items:center;margin-top:1px}
+.cbx.on{background:var(--ink)}
+.cbx svg{width:15px;height:15px;stroke:var(--bg);stroke-width:2.4;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.swt{width:46px;height:28px;border-radius:14px;background:var(--sunk);border:1.5px solid var(--ink3);position:relative;flex:none}
+.swt::after{content:"";position:absolute;top:3.5px;left:4px;width:18px;height:18px;border-radius:50%;background:var(--ink3)}
+.swt.on{background:var(--ink);border-color:var(--ink)}
+.swt.on::after{left:21px;background:var(--fb)}
+.rd{width:22px;height:22px;border-radius:50%;border:2px solid var(--ink3);flex:none}
+.rd.on{border-color:var(--ink);background:radial-gradient(var(--ink) 0 5px,transparent 5.6px)}
+.qrc{background:#fff;border-radius:24px;padding:16px;position:relative;margin:0 auto}
+.qrc>svg{display:block;width:100%;height:auto}
+.qlogo{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:#fff;display:grid;place-items:center;color:#2B2530}
+.qlogo svg{width:36px;height:36px}
+.tl{margin:0 20px;border-radius:20px;background:var(--sh);border:1px solid var(--line);padding:4px 16px}
+.tli{display:flex;gap:14px;padding:12px 0;position:relative;align-items:flex-start}
+.tli:not(:last-child)::after{content:"";position:absolute;left:10.5px;top:38px;bottom:-10px;width:1.5px;background:var(--line)}
+.tli.ok:not(:last-child)::after{background:var(--ink)}
+.mk{width:22px;height:22px;border-radius:50%;flex:none;display:grid;place-items:center;border:1.5px solid var(--ink3);margin-top:1px}
+.tli.ok .mk{background:var(--ink);border-color:var(--ink)}
+.tli.ok .mk svg{width:13px;height:13px;stroke:var(--bg);stroke-width:2.6;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.tli.now .mk{border:0}
+.tli.now .mk::before{content:"";width:10px;height:10px;background:var(--em);transform:rotate(45deg);box-shadow:0 0 0 5px rgba(242,161,74,.22)}
+.tli .m{flex:1}
+.tli .m b{display:block;font-stretch:114%;font-weight:600;font-size:15px;line-height:20px}
+.tli .m span{font-size:12.5px;color:var(--ink2);line-height:17px;display:block}
+.tli .tm{font:500 12px 'JetBrains Mono';color:var(--ink2);margin-top:2px}
+.tli.todo .m b{color:var(--ink2)}
+.tli.now .tm{color:var(--emt)}
+.cam{margin:6px 20px 0;height:316px;border-radius:26px;background:radial-gradient(120% 90% at 50% 40%,#2a2630,#0b0a0d 70%);position:relative;overflow:hidden}
+.cam .cn{position:absolute;width:34px;height:34px;border:3px solid #FBF6EC;opacity:.9}
+.cam .c1{top:46px;left:62px;border-right:0;border-bottom:0;border-radius:12px 0 0 0}
+.cam .c2{top:46px;right:62px;border-left:0;border-bottom:0;border-radius:0 12px 0 0}
+.cam .c3{bottom:62px;left:62px;border-right:0;border-top:0;border-radius:0 0 0 12px}
+.cam .c4{bottom:62px;right:62px;border-left:0;border-top:0;border-radius:0 0 12px 0}
+.cam .lens{position:absolute;left:84px;top:66px;width:192px;height:170px;border-radius:14px;background:#f4f1ea;transform:perspective(500px) rotateX(9deg) rotateZ(-3deg);opacity:.92;padding:14px 38px;filter:blur(.4px)}
+.cam .lens svg{width:100%;height:100%}
+.cam .bar{position:absolute;left:24px;right:24px;bottom:20px;display:flex;gap:3px}
+.cam .bar i{flex:1;height:4px;border-radius:2px;background:rgba(251,246,236,.22)}
+.cam .bar i.f{background:#F2A14A}
+.cam .cl{position:absolute;left:0;right:0;bottom:30px;text-align:center;font:500 12px 'JetBrains Mono';color:#FBF6EC;opacity:.85}
+.note{margin:0 20px;padding:12px 14px;border-radius:14px;background:var(--sunk);font-size:13px;line-height:18px;color:var(--ink);display:flex;gap:10px}
+.note svg{width:18px;height:18px;flex:none;color:var(--ink2);margin-top:1px}
+.kv{margin:0 20px}
+.kv div{display:flex;justify-content:space-between;align-items:baseline;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px;gap:12px}
+.kv div:last-child{border-bottom:0}
+.kv span{color:var(--ink2)}
+.kv b{font-family:'JetBrains Mono';font-weight:500;font-size:13.5px;letter-spacing:-.02em;text-align:right}
+.kv b.t{font-family:Archivo;font-stretch:114%;font-weight:600;font-size:14px;letter-spacing:0}
+.okl{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink2);padding:3px 0}
+.okl svg{width:15px;height:15px;color:var(--up);stroke-width:2.2}
+.fs{padding:10px 20px 6px;font-size:14px;line-height:24px;color:var(--ink2)}
+.fs u{color:var(--ink);font-weight:600;text-decoration:underline dotted 1.5px;text-underline-offset:4px;font-stretch:114%}
+.alloc{display:flex;gap:3px;margin:14px 20px 8px;height:6px}
+.alloc i{border-radius:3px;background:var(--ink)}
+.alegend{display:flex;justify-content:center;gap:12px;font:500 11.5px 'JetBrains Mono';color:var(--ink2)}
+.alegend span::before{content:"";display:inline-block;width:7px;height:7px;border-radius:2px;background:var(--ink);margin-right:5px;vertical-align:0}
+.emp{width:120px;height:120px;margin:0 auto}
+.drw{position:absolute;top:0;left:0;bottom:0;width:304px;background:var(--sh);z-index:11;border-radius:0 28px 28px 0;box-shadow:var(--shd)}
+.srch{margin:6px 16px 0;height:48px;border-radius:24px;background:var(--sunk);display:flex;align-items:center;gap:10px;padding:0 16px;font-size:15px;color:var(--ink)}
+.srch svg{width:20px;height:20px;color:var(--ink2)}
+.caret{display:inline-block;width:1.5px;height:20px;background:var(--em);vertical-align:-4px;margin-left:1px}
+.steps{margin:0 20px;counter-reset:st}
+.steps div{display:flex;gap:12px;padding:7px 0;font-size:14px;line-height:20px}
+.steps div::before{counter-increment:st;content:counter(st);font:600 12px 'JetBrains Mono';width:22px;height:22px;border-radius:50%;border:1.5px solid var(--ink3);display:grid;place-items:center;flex:none;color:var(--ink2)}
+.prog{display:flex;gap:6px;padding:6px 20px 0}
+.prog i{flex:1;height:3px;border-radius:2px;background:var(--line)}
+.prog i.f{background:var(--ink)}
+.prog i.h{background:linear-gradient(90deg,var(--ink) 40%,var(--line) 40%)}
+.chk{display:flex;gap:12px;align-items:flex-start;padding:10px 0;font-size:14.5px;line-height:21px}
+.chain-dots{display:inline-flex;margin-left:6px;vertical-align:-3px}
+.chain-dots svg{width:15px;height:15px;border-radius:50%;background:var(--fb);margin-left:-4px;box-shadow:0 0 0 1.5px var(--fb)}
+.grp{padding:12px 20px 2px;display:flex;justify-content:space-between;font-stretch:114%;font-weight:700;font-size:14px}
+.grp span{font-family:'JetBrains Mono';font-weight:500;font-size:13px}
+.ar{display:flex;justify-content:space-between;padding:6px 20px 6px 32px;font-size:13.5px;gap:10px}
+.ar .who b{font-stretch:114%;font-weight:600;display:block;line-height:19px}
+.ar .who span{font-family:'JetBrains Mono';font-size:11.5px;color:var(--ink2);display:block}
+.ar .amt{font-family:'JetBrains Mono';font-size:13px;font-weight:500;white-space:nowrap}
+
+/* ===== Revision 1 ===== */
+.nt{font-family:'JetBrains Mono',monospace;font-weight:300;font-size:28px;line-height:34px;letter-spacing:-.04em;white-space:nowrap}
+.nt .c{font-family:Archivo,sans-serif;font-stretch:92%;font-weight:400;letter-spacing:0;font-size:15px;vertical-align:10px;margin-right:2px}
+.nt .f{color:var(--ink2)}
+.cap.sm{height:44px;padding:0 22px;border-radius:22px;font-size:15px}
+.row .m b,.row .m>span,.tb .t,.peek b{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:break-word}
+.idx,.tg,.dim-badge{white-space:nowrap}
+.peek{height:auto;min-height:40px;padding-bottom:4px}
+.seg{display:flex;margin:4px 20px 0;padding:3px;border-radius:14px;background:var(--sunk);gap:3px}
+.seg a{flex:1;text-align:center;padding:8px 0;border-radius:11px;font-stretch:114%;font-weight:600;font-size:14px;color:var(--ink2)}
+.seg a.on{background:var(--ink);color:var(--bg)}
+.vcard{margin:12px 20px 0;border-radius:18px;border:1.5px solid var(--ink);padding:12px 14px 10px;background:var(--sh)}
+.agrid{display:grid;grid-template-columns:auto repeat(5,auto);justify-content:start;column-gap:11px;row-gap:2px;font:500 16px/25px 'JetBrains Mono',monospace;margin:10px 0 6px;color:var(--ink2)}
+.agrid .ka{color:var(--ink);font-weight:700}
+.agrid .px0{color:var(--ink3)}
+.trail{display:flex;align-items:center;flex-wrap:wrap;gap:2px 6px;padding:8px 20px 6px;min-height:40px;font-size:13.5px;line-height:19px;color:var(--ink2);position:relative;z-index:9}
+.trail b{color:var(--ink);font-stretch:114%;font-weight:600}
+.trail svg{width:16px;height:16px;color:var(--ink2)}
+.trail .more{font:600 12px 'JetBrains Mono';border:1px dashed var(--ink3);border-radius:6px;padding:0 6px;color:var(--ink)}
+.tbf{outline:3px solid #34A853;outline-offset:-2px;border-radius:12px}
+.toast{position:absolute;left:14px;right:14px;bottom:30px;background:#202124;color:#F1F3F4;border-radius:14px;padding:10px 14px;font-size:13px;line-height:18px;z-index:60;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.toast b{color:#81C995;font-weight:600}
+.pbk{position:absolute;left:4px;top:330px;width:34px;height:34px;border-radius:50%;background:var(--sh2);display:grid;place-items:center;z-index:30;box-shadow:0 4px 14px rgba(0,0,0,.25);color:var(--ink)}
+.pbk svg{width:18px;height:18px}
+.dev.s640{height:656px}.dev.s640 .ph{height:640px}
+.shot.wide{width:796px}
+.dev.land{width:796px;height:376px;border-radius:48px}.dev.land .ph{width:780px;height:360px;border-radius:40px}
+.dim-badge{display:inline-block;font:600 10.5px 'JetBrains Mono';letter-spacing:.06em;color:var(--emt);border:1px solid currentColor;border-radius:6px;padding:0 6px;line-height:16px;margin-left:6px}
+.rules{counter-reset:r;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:12px;margin-top:18px}
+.rules .card{padding:16px 18px}
+.rules .card h4::before{counter-increment:r;content:"N" counter(r) "  ";font-family:'JetBrains Mono';font-size:12px;color:var(--em)}
+.rules .card p{font-size:14px;color:var(--tx2);margin:0}
+.rev{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;margin-top:20px}
+.rev .card a{color:var(--tx);font-weight:600;font-size:14px;text-decoration:underline;text-underline-offset:3px}
+.rev .card p{font-size:14.5px;color:var(--tx2)}
+.rev .card h4 b{font-family:'JetBrains Mono';font-size:12px;color:var(--em);margin-right:6px}
+@media(max-width:860px){.dev.land{zoom:.62}.shot.wide{width:auto}}
+@media(max-width:560px){.dev.land{zoom:.42}}
+
+/* ===== Gate (2026-11-24) ===== */
+.gtb{display:flex;align-items:center;height:52px;padding:0 8px;position:relative;z-index:2}
+.gbody{padding:28px 20px 0}
+.gbody .e{margin-bottom:8px}
+.gbody .bd{margin-top:14px;font-size:15px;line-height:22px}
+.gbody .bd2{margin-top:10px;font-size:13px;line-height:18px;color:var(--ink2)}
+.pfld{margin:0 20px;border:2px solid var(--ink);border-radius:16px;height:56px;padding:0 16px;display:flex;align-items:center;gap:9px;position:relative}
+.pfld.idle{border:1.5px solid var(--ink3)}
+.pfld .lab{position:absolute;top:-9px;left:12px;background:var(--bg);padding:0 5px;font-size:11.5px;font-weight:600;color:var(--ink2)}
+.pfld i{width:9px;height:9px;border-radius:50%;background:var(--ink);flex:none}
+.pfld .ph0{font-size:15px;color:var(--ink3)}
+.pfld.dim{border-color:var(--line)}
+.pfld.dim i{background:var(--ink3)}
+.gst{height:24px;margin:8px 20px 0;display:flex;align-items:center;gap:8px;font-size:13px;line-height:18px;font-weight:600;color:var(--ink2)}
+.gst svg{width:16px;height:16px;flex:none}
+.gst.ro{color:var(--dn)}
+.gst .t{font-family:'JetBrains Mono',monospace;font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums}
+.gsp{width:9px;height:9px;background:var(--em);transform:rotate(45deg);flex:none;margin:0 3px;animation:gsp 2.4s infinite ease-in-out}
+@keyframes gsp{0%,100%{opacity:.45}50%{opacity:1}}
+.shake .pfld{animation:gshk 3s infinite}
+@keyframes gshk{0%,8%,100%{transform:none}2%{transform:translateX(-4px)}4%{transform:translateX(4px)}6%{transform:translateX(-2px)}}
+@media (prefers-reduced-motion:reduce){.gsp,.shake .pfld{animation:none}}
+.kb{position:absolute;left:0;right:0;bottom:0;padding:8px 3px 30px;background:var(--bg);border-top:1px solid var(--line)}
+.kr{display:flex;gap:0;margin-bottom:6px}
+.kr.in{padding:0 5%}
+.k1{flex:1;margin:0 2.5px;height:42px;border-radius:9px;background:var(--sunk);display:grid;place-items:center;font:500 16px 'JetBrains Mono',monospace;color:var(--ink)}
+.k1.w15{flex:1.5}.k1.w4{flex:4;font:600 12px Archivo,sans-serif;font-stretch:114%}
+.k1.inv{background:var(--ink);color:var(--bg)}
+.k1.sm{font-size:13px}
+.k1 svg{width:18px;height:18px}
+.kb.off .k1{opacity:.4}
+.kb.hold .k1.done{opacity:.35}
+.hookgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:18px;margin-top:20px}
+.hookgrid pre{font:12.5px/1.55 'JetBrains Mono',monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--tx);margin-top:8px}
+code{font-family:'JetBrains Mono',monospace;font-size:.88em}
+td code{white-space:nowrap}
+
+</style>
+</head>
+<body>
+<div class="toggle" role="group" aria-label="Theme">
+<button type="button" data-t="system" aria-pressed="true">Auto</button><button type="button" data-t="light" aria-pressed="false">Light</button><button type="button" data-t="dark" aria-pressed="false">Dark</button>
+</div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+<linearGradient id="solg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#9945FF"/><stop offset="1" stop-color="#14F195"/></linearGradient>
+</defs>
+<symbol id="sbi" viewBox="0 0 54 12"><g fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="4.5" y="5.5" width="3" height="6.5" rx="1"/><rect x="9" y="3" width="3" height="9" rx="1"/><rect x="13.5" y="0.5" width="3" height="11.5" rx="1"/><path d="M27 11.5l-2.4-2.6a3.4 3.4 0 0 1 4.8 0zM22.6 6.8a6.3 6.3 0 0 1 8.8 0l-1.3 1.4a4.4 4.4 0 0 0-6.2 0zM20.4 4.5a9.4 9.4 0 0 1 13.2 0l-1.3 1.4a7.5 7.5 0 0 0-10.6 0z"/><rect x="38" y="1" width="13" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="39.8" y="2.8" width="8.4" height="6.4" rx="1.2"/><rect x="51.8" y="4" width="1.6" height="4" rx=".8"/></g></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.6"/><path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M19.5 12H5M11 6l-6 6 6 6"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5.5l6.5 6.5L9 18.5"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.6l2.6 5.4 5.9.7-4.4 4 1.2 5.9L12 16.7l-5.3 2.9 1.2-5.9-4.4-4 5.9-.7z"/></symbol>
+<symbol id="i-starf" viewBox="0 0 24 24"><path d="M12 3.6l2.6 5.4 5.9.7-4.4 4 1.2 5.9L12 16.7l-5.3 2.9 1.2-5.9-4.4-4 5.9-.7z" fill="currentColor"/></symbol>
+<symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 9V6.5A2.5 2.5 0 0 1 6.5 4H9M15 4h2.5A2.5 2.5 0 0 1 20 6.5V9M20 15v2.5a2.5 2.5 0 0 1-2.5 2.5H15M9 20H6.5A2.5 2.5 0 0 1 4 17.5V15M7.5 12h9"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.4"/><path d="M15.5 8.5V6.4A2.4 2.4 0 0 0 13.1 4H6.4A2.4 2.4 0 0 0 4 6.4v6.7a2.4 2.4 0 0 0 2.4 2.4h2.1"/></symbol>
+<symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3.5v11M7.5 8L12 3.5 16.5 8M5 13v4.6A2.4 2.4 0 0 0 7.4 20h9.2a2.4 2.4 0 0 0 2.4-2.4V13"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M7 17L17 7M9 7h8v8"/></symbol>
+<symbol id="i-recv" viewBox="0 0 24 24"><path d="M17 7L7 17M15 17H7V9"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.8l8-6.3 8 6.3v8a1.7 1.7 0 0 1-1.7 1.7H5.7A1.7 1.7 0 0 1 4 18.8z"/><path d="M10 20.5v-5.2h4v5.2"/></symbol>
+<symbol id="i-acct" viewBox="0 0 24 24"><path d="M12 3.6l8.2 4.6-8.2 4.6-8.2-4.6z"/><path d="M3.8 12.4l8.2 4.6 8.2-4.6M3.8 16.4l8.2 4.6 8.2-4.6"/></symbol>
+<symbol id="i-port" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-8-8v8z"/><path d="M15 4.6A8 8 0 0 1 19.4 9H15z"/></symbol>
+<symbol id="i-expl" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M15.2 8.8l-1.8 4.6-4.6 1.8 1.8-4.6z"/></symbol>
+<symbol id="i-set" viewBox="0 0 24 24"><path d="M4 7.5h9M18 7.5h2M4 16.5h2M11 16.5h9"/><circle cx="15.5" cy="7.5" r="2.4"/><circle cx="8.5" cy="16.5" r="2.4"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.1"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l8.5 15H3.5z"/><path d="M12 10v4M12 16.8v.1"/></symbol>
+<symbol id="i-paste" viewBox="0 0 24 24"><rect x="5.5" y="5" width="13" height="15.5" rx="2.4"/><path d="M9 5V3.8h6V5M9 11h6M9 14.5h4"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></symbol>
+<symbol id="i-sort" viewBox="0 0 24 24"><path d="M12 5v14M7 14l5 5 5-5"/></symbol>
+<symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="3" width="11" height="18" rx="2.6"/><path d="M10.5 18h3"/></symbol>
+<symbol id="l-btc" viewBox="0 0 24 24"><path fill="#F7931A" d="M15.9 11.4c1.2-.5 1.8-1.4 1.6-2.8-.3-1.9-1.9-2.5-3.9-2.7V3.5H12v2.3h-1.3V3.5H9.2v2.4H6.5v1.7h1.2c.6 0 .8.3.8.7v7.4c0 .4-.2.7-.6.7H6.7l-.3 1.9h2.8v2.4h1.5v-2.4H12v2.4h1.6v-2.4c2.7-.2 4.5-.9 4.7-3.4.2-2-.8-2.9-2.4-3.2zm-5.2-3.7h2c1 0 2.3.3 2.3 1.6s-1.3 1.6-2.3 1.6h-2zm2.4 8.2h-2.4v-3.5h2.4c1.2 0 2.7.3 2.7 1.8s-1.5 1.7-2.7 1.7z"/></symbol>
+<symbol id="l-eth" viewBox="0 0 24 24"><g fill="currentColor"><path d="M12 2.5l5.9 9.7L12 15.7l-5.9-3.5z" opacity=".95"/><path d="M12 16.9l5.9-3.5L12 21.5l-5.9-8.1z" opacity=".7"/></g></symbol>
+<symbol id="l-sol" viewBox="0 0 24 24"><g fill="url(#solg)"><path d="M7 6h12.5l-2.5 2.6H4.5z"/><path d="M4.5 10.7H17l2.5 2.6H7z"/><path d="M7 15.4h12.5L17 18H4.5z"/></g></symbol>
+<symbol id="l-algo" viewBox="0 0 24 24"><path fill="currentColor" d="M5 20l5.6-10 1.1 3.9L9.3 20zm5-16h2.7l5.8 16h-2.8l-1.4-4.6-2.6 4.6H9.4l4.6-8.1z"/></symbol>
+<symbol id="l-mon" viewBox="0 0 24 24"><rect x="6.2" y="6.2" width="11.6" height="11.6" rx="3.6" transform="rotate(45 12 12)" fill="none" stroke="#836EF9" stroke-width="3.4"/></symbol>
+<symbol id="l-usdc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="#2775CA"/><path d="M14.4 9.6c-.3-1-1.2-1.5-2.4-1.5-1.4 0-2.3.7-2.3 1.7 0 2.4 4.8 1.3 4.8 4 0 1.1-1 1.9-2.5 1.9-1.3 0-2.3-.6-2.6-1.6M12 6.6v1.5M12 15.7v1.6" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></symbol>
+<symbol id="l-arb" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#213147"/><path d="M8 17l4.2-10 1.5 0L9.6 17zM11.6 17l2.4-5.6 2.9 5.6z" fill="#28A0F0"/></symbol>
+<symbol id="l-base" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#0052FF"/><path d="M12 18.4a6.4 6.4 0 1 0-6.4-7.2h8.6v1.6H5.6a6.4 6.4 0 0 0 6.4 5.6z" fill="#fff"/></symbol>
+<symbol id="l-op" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#FF0420"/><circle cx="9" cy="12" r="2.4" fill="none" stroke="#fff" stroke-width="1.7"/><path d="M13.4 15.2V8.8h2.1a1.9 1.9 0 0 1 0 3.8h-2.1" fill="none" stroke="#fff" stroke-width="1.7"/></symbol>
+<symbol id="l-avax" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#E84142"/><path d="M8 16.3l3.3-6.2 1.1 2-2 4.2zm5.3 0l1.6-2.9 1.6 2.9z" fill="#fff"/></symbol>
+<symbol id="emb-b" viewBox="0 0 36 36"><path d="M18 6.5l11.2 6.4L18 19.3 6.8 12.9z" fill="#8DBBFF"/><path d="M6.8 12.9L18 19.3v10.2L6.8 23.1z" fill="#3F7BE0"/><path d="M29.2 12.9L18 19.3v10.2l11.2-6.4z" fill="#2A56A8"/><path d="M18 16.3l1.7 2.6-1.7 2.6-1.7-2.6z" fill="#F2A14A"/></symbol>
+<symbol id="emb-s" viewBox="0 0 36 36"><path d="M18 6.5l11.2 6.4L18 19.3 6.8 12.9z" fill="#D8CDBB"/><path d="M6.8 12.9L18 19.3v10.2L6.8 23.1z" fill="#9C8F7E"/><path d="M29.2 12.9L18 19.3v10.2l11.2-6.4z" fill="#6E6357"/><path d="M18 16.3l1.7 2.6-1.7 2.6-1.7-2.6z" fill="#F2A14A"/></symbol>
+<symbol id="mark" viewBox="0 0 96 96"><path d="M48 25.6L82.64 45.6L48 65.6L13.36 45.6Z" fill="#8DBBFF"/><path d="M13.36 45.6L48 65.6L48 88L13.36 68Z" fill="#3F7BE0"/><path d="M82.64 45.6L48 65.6L48 88L82.64 68Z" fill="#2A56A8"/><path d="M20.29 55.2L27.91 59.6L27.91 68.4L20.29 64Z" fill="#8DBBFF"/><path d="M33.45 62.8L41.07 67.2L41.07 76L33.45 71.6Z" fill="#8DBBFF"/><path d="M20.29 66.4L27.91 70.8L27.91 73.2L20.29 68.8Z" fill="#8DBBFF"/><path d="M75.71 55.2L68.09 59.6L68.09 68.4L75.71 64Z" fill="#8DBBFF" opacity=".55"/><path d="M48 8L82.64 28L48 48L13.36 28Z" fill="#8DBBFF"/><path d="M13.36 28L48 48L48 56L13.36 36Z" fill="#3F7BE0"/><path d="M82.64 28L48 48L48 56L82.64 36Z" fill="#2A56A8"/><path d="M48 47L50.88 51.5L48 56L45.12 51.5Z" fill="#F2A14A"/></symbol>
+</svg>
+
+<header class="wrap hero">
+<div class="status">Design Addendum · 24 Nov 2026 · Issue #910</div>
+<div class="k">AirVault · Lumio · Clear Air</div>
+<h1 style="font-size:clamp(44px,8vw,88px)">The Gate</h1>
+<p class="lede" style="margin-top:22px">The gate is the first Lumio page after the gesture: the App Password, then the wallets. Until now it kept the camera cover’s look (black, red accent, capitals) while every other Lumio page moved to Clear Air. This addendum draws it in Clear Air and replaces spec row A9’s <q>out of scope</q> with rows A9a to A9e.</p>
+<div class="meta"><span>Scope <b>Lumio gate only</b></span><span>Cover <b>unchanged</b></span><span>Lensly gate <b>unchanged</b></span><span>Components <b>existing Clear Air kit</b> + one field display</span></div>
+</header>
+
+<section id="rules"><div class="wrap">
+<div class="k">01 · Boundaries</div>
+<h2>What Changes and What Must Not</h2>
+<div class="grid3" style="margin-top:18px">
+<div class="card"><h4>The Cover Stays Exactly as It Is</h4><p class="dim">The camera, its gesture and everything reachable without the gesture keep today’s look and words. Nothing here is visible before the gesture.</p></div>
+<div class="card"><h4>Lensly Keeps Its Gate</h4><p class="dim">The gate is shared code. Lumio passes its own look through a theme hook; Lensly passes nothing and keeps the cover look.</p></div>
+<div class="card"><h4>Same Security Behaviour</h4><p class="dim">The in-app keyboard stays, so the password never reaches the system keyboard. The field gets only a length. No error text names a factor. Only A9d adds behaviour, and it needs a security check first.</p></div>
+</div>
+</div></section>
+
+<section id="screens"><div class="wrap">
+<div class="k">02 · Screens</div>
+<h2>Five States, Light and Dark</h2>
+<p class="dim">Each pair shows the same state in Paper and Ink. The wrong-password pair replays its shake every 3 s; it stops under reduced motion.</p>
+<h3>A9a · Unlock · Idle</h3>
+<div class="shots">
+<figure class="shot" id="a9a"><div class="dev"><div class="ph lt"><div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div><div class="gtb"><div class="ib" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></div></div><div class="gbody"><div class="e">App Password</div><div class="h1">Unlock Lumio</div></div><div style="margin-top:96px"><div class="pfld "><span class="lab">Password</span><i></i><i></i><i></i><i></i><i></i><span class="caret" style="margin-left:-4px"></span></div></div><div class="gst"></div><div class="kb "><div class="kr"><div class="k1">1</div><div class="k1">2</div><div class="k1">3</div><div class="k1">4</div><div class="k1">5</div><div class="k1">6</div><div class="k1">7</div><div class="k1">8</div><div class="k1">9</div><div class="k1">0</div></div><div class="kr"><div class="k1">q</div><div class="k1">w</div><div class="k1">e</div><div class="k1">r</div><div class="k1">t</div><div class="k1">y</div><div class="k1">u</div><div class="k1">i</div><div class="k1">o</div><div class="k1">p</div></div><div class="kr in"><div class="k1">a</div><div class="k1">s</div><div class="k1">d</div><div class="k1">f</div><div class="k1">g</div><div class="k1">h</div><div class="k1">j</div><div class="k1">k</div><div class="k1">l</div></div><div class="kr"><div class="k1 w15"><svg class="i" viewBox="0 0 24 24"><path d="M12 4l7.5 8H15v7H9v-7H4.5z"/></svg></div><div class="k1">z</div><div class="k1">x</div><div class="k1">c</div><div class="k1">v</div><div class="k1">b</div><div class="k1">n</div><div class="k1">m</div><div class="k1 w15 inv"><svg class="i" viewBox="0 0 24 24"><path d="M9 5.5h10.5A1.5 1.5 0 0 1 21 7v10a1.5 1.5 0 0 1-1.5 1.5H9L3 12z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/></svg></div></div><div class="kr"><div class="k1"><svg class="i" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></svg></div><div class="k1 sm">123</div><div class="k1">,</div><div class="k1 w4">Space</div><div class="k1">.</div><div class="k1 inv done"><svg class="i" viewBox="0 0 24 24"><path d="M19 6v5.5a2 2 0 0 1-2 2H5M9 9.5l-4 4 4 4"/></svg></div></div></div><div class="hi"></div></div></div><figcaption><h4>A9a · Unlock · Idle · Light</h4><ul><li><b>One task, nothing else.</b> Eyebrow, title, the password field and the keyboard. No logo, no art, no buttons: Done on the keyboard is Unlock.</li><li><b>Same page shape as first run.</b> Gutter 20, <code>titleXL</code> title under a <code>eyebrow</code>, so the gate reads as the first Lumio page, not a different app.</li><li><b>Dots, never characters.</b> The field gets only a length, so the plaintext never reaches the UI. There is no Show toggle on the gate.</li></ul></figcaption></figure>
+<figure class="shot"><div class="dev"><div class="ph dk"><div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div><div class="gtb"><div class="ib" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></div></div><div class="gbody"><div class="e">App Password</div><div class="h1">Unlock Lumio</div></div><div style="margin-top:96px"><div class="pfld "><span class="lab">Password</span><span class="ph0">Type your password</span><span class="caret" style="margin-left:-4px"></span></div></div><div class="gst"></div><div class="kb "><div class="kr"><div class="k1">1</div><div class="k1">2</div><div class="k1">3</div><div class="k1">4</div><div class="k1">5</div><div class="k1">6</div><div class="k1">7</div><div class="k1">8</div><div class="k1">9</div><div class="k1">0</div></div><div class="kr"><div class="k1">q</div><div class="k1">w</div><div class="k1">e</div><div class="k1">r</div><div class="k1">t</div><div class="k1">y</div><div class="k1">u</div><div class="k1">i</div><div class="k1">o</div><div class="k1">p</div></div><div class="kr in"><div class="k1">a</div><div class="k1">s</div><div class="k1">d</div><div class="k1">f</div><div class="k1">g</div><div class="k1">h</div><div class="k1">j</div><div class="k1">k</div><div class="k1">l</div></div><div class="kr"><div class="k1 w15"><svg class="i" viewBox="0 0 24 24"><path d="M12 4l7.5 8H15v7H9v-7H4.5z"/></svg></div><div class="k1">z</div><div class="k1">x</div><div class="k1">c</div><div class="k1">v</div><div class="k1">b</div><div class="k1">n</div><div class="k1">m</div><div class="k1 w15 inv"><svg class="i" viewBox="0 0 24 24"><path d="M9 5.5h10.5A1.5 1.5 0 0 1 21 7v10a1.5 1.5 0 0 1-1.5 1.5H9L3 12z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/></svg></div></div><div class="kr"><div class="k1"><svg class="i" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></svg></div><div class="k1 sm">123</div><div class="k1">,</div><div class="k1 w4">Space</div><div class="k1">.</div><div class="k1 inv done"><svg class="i" viewBox="0 0 24 24"><path d="M19 6v5.5a2 2 0 0 1-2 2H5M9 9.5l-4 4 4 4"/></svg></div></div></div><div class="hi"></div></div></div><figcaption><h4>A9a · Unlock · Idle · Dark</h4><ul><li><b>Empty field, keyboard up.</b> Placeholder in <code>ink3</code>. The keyboard opens with the page; a tap outside hides it, a tap on the field brings it back.</li><li><b>The status line is reserved.</b> 24 high and empty here, so nothing moves when a notice comes.</li></ul></figcaption></figure>
+</div>
+<h3>A9b · Unlock · Unlocking</h3>
+<div class="shots">
+<figure class="shot" id="a9b"><div class="dev"><div class="ph lt"><div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div><div class="gtb"><div class="ib" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></div></div><div class="gbody"><div class="e">App Password</div><div class="h1">Unlock Lumio</div></div><div style="margin-top:96px"><div class="pfld dim"><span class="lab">Password</span><span class="ph0">Type your password</span></div></div><div class="gst"><span class="gsp"></span>Unlocking</div><div class="kb off"><div class="kr"><div class="k1">1</div><div class="k1">2</div><div class="k1">3</div><div class="k1">4</div><div class="k1">5</div><div class="k1">6</div><div class="k1">7</div><div class="k1">8</div><div class="k1">9</div><div class="k1">0</div></div><div class="kr"><div class="k1">q</div><div class="k1">w</div><div class="k1">e</div><div class="k1">r</div><div class="k1">t</div><div class="k1">y</div><div class="k1">u</div><div class="k1">i</div><div class="k1">o</div><div class="k1">p</div></div><div class="kr in"><div class="k1">a</div><div class="k1">s</div><div class="k1">d</div><div class="k1">f</div><div class="k1">g</div><div class="k1">h</div><div class="k1">j</div><div class="k1">k</div><div class="k1">l</div></div><div class="kr"><div class="k1 w15"><svg class="i" viewBox="0 0 24 24"><path d="M12 4l7.5 8H15v7H9v-7H4.5z"/></svg></div><div class="k1">z</div><div class="k1">x</div><div class="k1">c</div><div class="k1">v</div><div class="k1">b</div><div class="k1">n</div><div class="k1">m</div><div class="k1 w15 inv"><svg class="i" viewBox="0 0 24 24"><path d="M9 5.5h10.5A1.5 1.5 0 0 1 21 7v10a1.5 1.5 0 0 1-1.5 1.5H9L3 12z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/></svg></div></div><div class="kr"><div class="k1"><svg class="i" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></svg></div><div class="k1 sm">123</div><div class="k1">,</div><div class="k1 w4">Space</div><div class="k1">.</div><div class="k1 inv done"><svg class="i" viewBox="0 0 24 24"><path d="M19 6v5.5a2 2 0 0 1-2 2H5M9 9.5l-4 4 4 4"/></svg></div></div></div><div class="hi"></div></div></div><figcaption><h4>A9b · Unlock · Unlocking · Light</h4><ul><li><b>The field clears at once</b> and the spark breathes on the status line while the key is derived (about a second).</li><li><b>Keys dim to 40 % and ignore input</b>; nothing moves, nothing overlays. No spinner, no dot-matrix.</li></ul></figcaption></figure>
+<figure class="shot"><div class="dev"><div class="ph dk"><div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div><div class="gtb"><div class="ib" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></div></div><div class="gbody"><div class="e">App Password</div><div class="h1">Unlock Lumio</div></div><div style="margin-top:96px"><div class="pfld dim"><span class="lab">Password</span><span class="ph0">Type your password</span></div></div><div class="gst"><span class="gsp"></span>Unlocking</div><div class="kb off"><div class="kr"><div class="k1">1</div><div class="k1">2</div><div class="k1">3</div><div class="k1">4</div><div class="k1">5</div><div class="k1">6</div><div class="k1">7</div><div class="k1">8</div><div class="k1">9</div><div class="k1">0</div></div><div class="kr"><div class="k1">q</div><div class="k1">w</div><div class="k1">e</div><div class="k1">r</div><div class="k1">t</div><div class="k1">y</div><div class="k1">u</div><div class="k1">i</div><div class="k1">o</div><div class="k1">p</div></div><div class="kr in"><div class="k1">a</div><div class="k1">s</div><div class="k1">d</div><div class="k1">f</div><div class="k1">g</div><div class="k1">h</div><div class="k1">j</div><div class="k1">k</div><div class="k1">l</div></div><div class="kr"><div class="k1 w15"><svg class="i" viewBox="0 0 24 24"><path d="M12 4l7.5 8H15v7H9v-7H4.5z"/></svg></div><div class="k1">z</div><div class="k1">x</div><div class="k1">c</div><div class="k1">v</div><div class="k1">b</div><div class="k1">n</div><div class="k1">m</div><div class="k1 w15 inv"><svg class="i" viewBox="0 0 24 24"><path d="M9 5.5h10.5A1.5 1.5 0 0 1 21 7v10a1.5 1.5 0 0 1-1.5 1.5H9L3 12z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/></svg></div></div><div class="kr"><div class="k1"><svg class="i" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></svg></div><div class="k1 sm">123</div><div class="k1">,</div><div class="k1 w4">Space</div><div class="k1">.</div><div class="k1 inv done"><svg class="i" viewBox="0 0 24 24"><path d="M19 6v5.5a2 2 0 0 1-2 2H5M9 9.5l-4 4 4 4"/></svg></div></div></div><div class="hi"></div></div></div><figcaption><h4>A9b · Unlock · Unlocking · Dark</h4><ul><li><b>Next frame is the wallet list</b>, already populated: the warm-up ran while the key was derived.</li></ul></figcaption></figure>
+</div>
+<h3>A9c · Unlock · Wrong Password</h3>
+<div class="shots">
+<figure class="shot shake" id="a9c"><div class="dev"><div class="ph lt"><div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div><div class="gtb"><div class="ib" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></div></div><div class="gbody"><div class="e">App Password</div><div class="h1">Unlock Lumio</div></div><div style="margin-top:96px"><div class="pfld "><span class="lab">Password</span><span class="ph0">Type your password</span><span class="caret" style="margin-left:-4px"></span></div></div><div class="gst ro"><svg class="i"><use href="#i-alert"/></svg>2 tries left before Lumio is erased</div><div class="kb "><div class="kr"><div class="k1">1</div><div class="k1">2</div><div class="k1">3</div><div class="k1">4</div><div class="k1">5</div><div class="k1">6</div><div class="k1">7</div><div class="k1">8</div><div class="k1">9</div><div class="k1">0</div></div><div class="kr"><div class="k1">q</div><div class="k1">w</div><div class="k1">e</div><div class="k1">r</div><div class="k1">t</div><div class="k1">y</div><div class="k1">u</div><div class="k1">i</div><div class="k1">o</div><div class="k1">p</div></div><div class="kr in"><div class="k1">a</div><div class="k1">s</div><div class="k1">d</div><div class="k1">f</div><div class="k1">g</div><div class="k1">h</div><div class="k1">j</div><div class="k1">k</div><div class="k1">l</div></div><div class="kr"><div class="k1 w15"><svg class="i" viewBox="0 0 24 24"><path d="M12 4l7.5 8H15v7H9v-7H4.5z"/></svg></div><div class="k1">z</div><div class="k1">x</div><div class="k1">c</div><div class="k1">v</div><div class="k1">b</div><div class="k1">n</div><div class="k1">m</div><div class="k1 w15 inv"><svg class="i" viewBox="0 0 24 24"><path d="M9 5.5h10.5A1.5 1.5 0 0 1 21 7v10a1.5 1.5 0 0 1-1.5 1.5H9L3 12z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/></svg></div></div><div class="kr"><div class="k1"><svg class="i" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></svg></div><div class="k1 sm">123</div><div class="k1">,</div><div class="k1 w4">Space</div><div class="k1">.</div><div class="k1 inv done"><svg class="i" viewBox="0 0 24 24"><path d="M19 6v5.5a2 2 0 0 1-2 2H5M9 9.5l-4 4 4 4"/></svg></div></div></div><div class="hi"></div></div></div><figcaption><h4>A9c · Unlock · Wrong Password · Light</h4><ul><li><b>The field clears and shakes once</b> (4 dp, 240 ms) with the reject haptic, as every Clear Air field error does (K5).</li><li><b>No error text.</b> The page never says which factor failed. The only words are the tries-left notice, and only near the erase.</li><li><b>Mark plus rose</b>, so colour is never the only signal.</li></ul></figcaption></figure>
+<figure class="shot shake"><div class="dev"><div class="ph dk"><div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div><div class="gtb"><div class="ib" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></div></div><div class="gbody"><div class="e">App Password</div><div class="h1">Unlock Lumio</div></div><div style="margin-top:96px"><div class="pfld "><span class="lab">Password</span><span class="ph0">Type your password</span><span class="caret" style="margin-left:-4px"></span></div></div><div class="gst ro"><svg class="i"><use href="#i-alert"/></svg>1 try left before Lumio is erased</div><div class="kb "><div class="kr"><div class="k1">1</div><div class="k1">2</div><div class="k1">3</div><div class="k1">4</div><div class="k1">5</div><div class="k1">6</div><div class="k1">7</div><div class="k1">8</div><div class="k1">9</div><div class="k1">0</div></div><div class="kr"><div class="k1">q</div><div class="k1">w</div><div class="k1">e</div><div class="k1">r</div><div class="k1">t</div><div class="k1">y</div><div class="k1">u</div><div class="k1">i</div><div class="k1">o</div><div class="k1">p</div></div><div class="kr in"><div class="k1">a</div><div class="k1">s</div><div class="k1">d</div><div class="k1">f</div><div class="k1">g</div><div class="k1">h</div><div class="k1">j</div><div class="k1">k</div><div class="k1">l</div></div><div class="kr"><div class="k1 w15"><svg class="i" viewBox="0 0 24 24"><path d="M12 4l7.5 8H15v7H9v-7H4.5z"/></svg></div><div class="k1">z</div><div class="k1">x</div><div class="k1">c</div><div class="k1">v</div><div class="k1">b</div><div class="k1">n</div><div class="k1">m</div><div class="k1 w15 inv"><svg class="i" viewBox="0 0 24 24"><path d="M9 5.5h10.5A1.5 1.5 0 0 1 21 7v10a1.5 1.5 0 0 1-1.5 1.5H9L3 12z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/></svg></div></div><div class="kr"><div class="k1"><svg class="i" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></svg></div><div class="k1 sm">123</div><div class="k1">,</div><div class="k1 w4">Space</div><div class="k1">.</div><div class="k1 inv done"><svg class="i" viewBox="0 0 24 24"><path d="M19 6v5.5a2 2 0 0 1-2 2H5M9 9.5l-4 4 4 4"/></svg></div></div></div><div class="hi"></div></div></div><figcaption><h4>A9c · Unlock · Wrong Password · Dark</h4><ul><li><b>One try left</b> reads <q>1 try left before Lumio is erased</q>. The notice is hidden after any success until the next wrong try, so it never tells the Decoy Vault apart.</li></ul></figcaption></figure>
+</div>
+<h3>A9d · Unlock · Failure Delay</h3>
+<div class="shots">
+<figure class="shot" id="a9d"><div class="dev"><div class="ph lt"><div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div><div class="gtb"><div class="ib" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></div></div><div class="gbody"><div class="e">App Password</div><div class="h1">Unlock Lumio</div></div><div style="margin-top:96px"><div class="pfld "><span class="lab">Password</span><i></i><i></i><i></i><i></i><span class="caret" style="margin-left:-4px"></span></div></div><div class="gst"><svg class="i"><use href="#i-info"/></svg>Next try in <span class="t">38 s</span></div><div class="kb hold"><div class="kr"><div class="k1">1</div><div class="k1">2</div><div class="k1">3</div><div class="k1">4</div><div class="k1">5</div><div class="k1">6</div><div class="k1">7</div><div class="k1">8</div><div class="k1">9</div><div class="k1">0</div></div><div class="kr"><div class="k1">q</div><div class="k1">w</div><div class="k1">e</div><div class="k1">r</div><div class="k1">t</div><div class="k1">y</div><div class="k1">u</div><div class="k1">i</div><div class="k1">o</div><div class="k1">p</div></div><div class="kr in"><div class="k1">a</div><div class="k1">s</div><div class="k1">d</div><div class="k1">f</div><div class="k1">g</div><div class="k1">h</div><div class="k1">j</div><div class="k1">k</div><div class="k1">l</div></div><div class="kr"><div class="k1 w15"><svg class="i" viewBox="0 0 24 24"><path d="M12 4l7.5 8H15v7H9v-7H4.5z"/></svg></div><div class="k1">z</div><div class="k1">x</div><div class="k1">c</div><div class="k1">v</div><div class="k1">b</div><div class="k1">n</div><div class="k1">m</div><div class="k1 w15 inv"><svg class="i" viewBox="0 0 24 24"><path d="M9 5.5h10.5A1.5 1.5 0 0 1 21 7v10a1.5 1.5 0 0 1-1.5 1.5H9L3 12z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/></svg></div></div><div class="kr"><div class="k1"><svg class="i" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></svg></div><div class="k1 sm">123</div><div class="k1">,</div><div class="k1 w4">Space</div><div class="k1">.</div><div class="k1 inv done"><svg class="i" viewBox="0 0 24 24"><path d="M19 6v5.5a2 2 0 0 1-2 2H5M9 9.5l-4 4 4 4"/></svg></div></div></div><div class="hi"></div></div></div><figcaption><h4>A9d · Unlock · Failure Delay · Light</h4><ul><li><b>Typing stays open; only Done waits.</b> The owner can type ahead while the wait runs out. Done shows at 35 % and does nothing.</li><li><b>The seconds count down in place</b> in JetBrains Mono, rolling digit by digit. At zero the line fades out and Done wakes.</li><li><b>Why show it:</b> today a right password typed during the wait is rejected silently. Saying the wait removes that trap.</li></ul></figcaption></figure>
+<figure class="shot"><div class="dev"><div class="ph dk"><div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div><div class="gtb"><div class="ib" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></div></div><div class="gbody"><div class="e">App Password</div><div class="h1">Unlock Lumio</div></div><div style="margin-top:96px"><div class="pfld "><span class="lab">Password</span><span class="ph0">Type your password</span><span class="caret" style="margin-left:-4px"></span></div></div><div class="gst"><svg class="i"><use href="#i-info"/></svg>Next try in <span class="t">4 min 10 s</span></div><div class="kb hold"><div class="kr"><div class="k1">1</div><div class="k1">2</div><div class="k1">3</div><div class="k1">4</div><div class="k1">5</div><div class="k1">6</div><div class="k1">7</div><div class="k1">8</div><div class="k1">9</div><div class="k1">0</div></div><div class="kr"><div class="k1">q</div><div class="k1">w</div><div class="k1">e</div><div class="k1">r</div><div class="k1">t</div><div class="k1">y</div><div class="k1">u</div><div class="k1">i</div><div class="k1">o</div><div class="k1">p</div></div><div class="kr in"><div class="k1">a</div><div class="k1">s</div><div class="k1">d</div><div class="k1">f</div><div class="k1">g</div><div class="k1">h</div><div class="k1">j</div><div class="k1">k</div><div class="k1">l</div></div><div class="kr"><div class="k1 w15"><svg class="i" viewBox="0 0 24 24"><path d="M12 4l7.5 8H15v7H9v-7H4.5z"/></svg></div><div class="k1">z</div><div class="k1">x</div><div class="k1">c</div><div class="k1">v</div><div class="k1">b</div><div class="k1">n</div><div class="k1">m</div><div class="k1 w15 inv"><svg class="i" viewBox="0 0 24 24"><path d="M9 5.5h10.5A1.5 1.5 0 0 1 21 7v10a1.5 1.5 0 0 1-1.5 1.5H9L3 12z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/></svg></div></div><div class="kr"><div class="k1"><svg class="i" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></svg></div><div class="k1 sm">123</div><div class="k1">,</div><div class="k1 w4">Space</div><div class="k1">.</div><div class="k1 inv done"><svg class="i" viewBox="0 0 24 24"><path d="M19 6v5.5a2 2 0 0 1-2 2H5M9 9.5l-4 4 4 4"/></svg></div></div></div><div class="hi"></div></div></div><figcaption><h4>A9d · Unlock · Failure Delay · Dark</h4><ul><li><b>Long waits read in minutes</b>: <q>Next try in 4 min 10 s</q>, the same format as the Failure Delay setting.</li><li><b>Security check needed</b> before building: the wait comes from a read-only query, never from the unlock result.</li></ul></figcaption></figure>
+</div>
+<h3>A9e · Unavailable</h3>
+<div class="shots">
+<figure class="shot" id="a9e"><div class="dev"><div class="ph lt"><div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div><div class="gtb"><div class="ib" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></div></div><div class="gbody"><div class="h1">Not Available</div><p class="bd">Lumio can’t open on this device.</p></div><div class="foot"><div class="cap w">Close</div></div><div class="hi"></div></div></div><figcaption><h4>A9e · Unavailable · Light</h4><ul><li><b>Neutral and short.</b> It never says why the device can’t hold a vault, so it gives nothing away.</li><li><b>One action.</b> Close locks and returns to the camera, the same as the top bar’s close and system back.</li></ul></figcaption></figure>
+<figure class="shot"><div class="dev"><div class="ph dk"><div class="sb"><span>9:41</span><svg><use href="#sbi"/></svg></div><div class="gtb"><div class="ib" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></div></div><div class="gbody"><div class="h1">Not Available</div><p class="bd">Lumio can’t open on this device.</p><p class="bd2">This build allows Android to back up its data, so Lumio does not create a vault in it. A release must set android:allowBackup to false.</p></div><div class="foot"><div class="cap w">Close</div></div><div class="hi"></div></div></div><figcaption><h4>A9e · Unavailable · Dark</h4><ul><li><b>A build that allows backups</b> adds its reason in <code>ink2</code> under the sentence. Only a developer ever sees this one.</li></ul></figcaption></figure>
+</div>
+</div></section>
+
+<section id="spec"><div class="wrap">
+<div class="k">03 · Spec Rows</div>
+<h2>A9a to A9e</h2>
+<p class="dim">These rows replace A9 for Lumio in the screen specs. Composables named here exist in the Lumio kit or the shared theme, except <code>ClearAirPasswordDisplay</code> and the two page composables.</p>
+<div class="tblw"><table>
+<tr><th>ID</th><th>State</th><th>Element → composable</th><th>Tokens</th><th>Exact copy</th><th>Motion</th></tr>
+<tr><td>A9</td><td><b>Gate Page</b> · all states</td><td>Page: <code>LumioUnlockScreen</code> / <code>LumioUnavailableScreen</code> (new, <code>lumio/ui/gate</code>) inside <code>ClearAirTheme</code> · close: <code>ClearAirIconButton(CLOSE)</code> in a 52 bar · eyebrow: <code>ClearAirEyebrow</code> · title: <code>Text(ClearAirType.titleXL)</code></td><td><code>bg</code> · <code>ink</code> · <code>ink2</code> · gutter 20 · title 28 below bar</td><td>Close a11y <q>Close</q> · eyebrow <q>App Password</q> · title <q>Unlock Lumio</q></td><td>Enters with the hidden-area push (240 ms, push easing); never a blank frame.</td></tr>
+<tr><td>A9a</td><td><b>Unlock · Idle</b></td><td>Field: <code>ClearAirPasswordDisplay(length, onClick)</code> (new, same frame as <code>ClearAirField</code>: label above, radius 16, 2 dp <code>ink</code> when the keyboard is up, 1.5 dp <code>ink3</code> when hidden) · status: <code>GateStatusLine</code> (themed) · keyboard: <code>SecureKeyboard</code> in <code>KeyboardHost</code>/<code>BottomSlot</code> (unchanged code; colours from the Clear Air scheme)</td><td>Dots 9 <code>ink</code>, pitch 18 · caret <code>spark</code> · keys <code>sunk</code>, radius 9, JBM 16 · Backspace and Done <code>pri</code>/<code>onPri</code></td><td>Label <q>Password</q> · placeholder <q>Type your password</q> · biometric-off notice <q>Biometric unlock is off. Type your password.</q></td><td>Dot appears with 100 ms cross-fade; key press 0.98 scale spring (press); no sound, one haptic tap per key.</td></tr>
+<tr><td>A9b</td><td><b>Unlock · Unlocking</b></td><td>Status: spark (make <code>ClearAirSpark</code> in <code>ClearAirRefreshBox.kt</code> internal and reuse it, breathing) + text · field: <code>ClearAirPasswordDisplay(0)</code> dimmed · keyboard <code>enabled = false</code></td><td>Spark <code>spark</code> 9 · text <code>label</code> <code>ink2</code> · field border <code>line</code> · keys alpha 0.4</td><td><q>Unlocking</q></td><td>Spark breath 2400 ms ease-in-out (static under reduced motion). Keys fade to 0.4 in 100 ms. On success the wallet list pushes, populated.</td></tr>
+<tr><td>A9c</td><td><b>Unlock · Wrong Password</b></td><td>Field cleared + shake · status: <code>ClearAirIcon(ALERT)</code> 16 + text</td><td>Mark and text <code>down</code> (rose) · <code>label</code> 13/18 600</td><td><q>2 tries left before Lumio is erased</q> · <q>1 try left before Lumio is erased</q> · nothing when more tries are left</td><td>Shake 4 dp, 240 ms, REJECT haptic (as K5). Notice cross-fades in 100 ms, polite live region.</td></tr>
+<tr><td>A9d</td><td><b>Unlock · Failure Delay</b></td><td>Status: <code>ClearAirIcon(INFO)</code> 16 + text + seconds in <code>ClearAirType.time</code> · keyboard typing on, Done held</td><td>Text <code>ink2</code> · seconds <code>ink</code> JBM 500 · Done alpha 0.35</td><td><q>Next try in 38 s</q> · <q>Next try in 4 min 10 s</q> (same <code>formatWait</code> words as the Failure Delay setting)</td><td>Seconds tick once a second, digits roll with the numbers spring; at zero the line fades (100 ms) and Done returns to full. Announced once at start, not every tick.</td></tr>
+<tr><td>A9e</td><td><b>Unavailable</b></td><td>Title <code>Text(titleXL)</code> · sentence <code>Text(ClearAirType.body)</code> · detail <code>Text(ClearAirType.label, ink2)</code> · footer <code>ClearAirPrimaryButton</code> full width</td><td><code>ink</code> · <code>ink2</code> · footer padding 20/16</td><td>Title <q>Not Available</q> · <q>Lumio can’t open on this device.</q> · build detail: the refusal sentence with the app’s name · button <q>Close</q></td><td>No motion beyond the push. Close locks and returns to the camera.</td></tr>
+</table></div>
+</div></section>
+
+<section id="hook"><div class="wrap">
+<div class="k">04 · Theme Hook</div>
+<h2>How Lumio Gets Its Look</h2>
+<div class="hookgrid">
+<div class="card"><h4>Shared: One Optional Parameter</h4><p class="dim">The hidden area takes the gate’s two pages as a small interface. The default draws today’s screens, so Lensly does not change.</p>
+<pre>interface GateLook {
+  @Composable fun Unlock(state: UnlockUi)
+  @Composable fun Unavailable(detail: String?, onClose: () -&gt; Unit)
+}
+object CoverGateLook : GateLook  // today's screens
+
+fun NavGraphBuilder.hiddenArea(
+  ..., gateLook: GateLook = CoverGateLook, ...)</pre></div>
+<div class="card"><h4>Lumio: Clear Air Pages</h4><p class="dim">Lumio passes its look, wrapped in Clear Air as the rest of Lumio is. <code>UnlockUi</code> carries length, busy, notice, wait and the four callbacks.</p>
+<pre>object ClearAirGateLook : GateLook {
+  @Composable override fun Unlock(state: UnlockUi) =
+    ClearAirTheme { LumioUnlockScreen(state) }
+  @Composable override fun Unavailable(detail, onClose) =
+    ClearAirTheme { LumioUnavailableScreen(detail, onClose) }
+}</pre></div>
+</div>
+</div></section>
+
+<footer class="wrap" style="padding:30px 28px 70px;border-top:1px solid var(--rule);font-size:13px;color:var(--tx2)">Clear Air · Lumio gate addendum · 24 Nov 2026 · Design only; see the screen specs for every other row.</footer>
+<script>
+(function(){var r=document.documentElement,b=document.querySelectorAll('.toggle button');
+function set(t){if(t==='system'){r.removeAttribute('data-theme')}else{r.setAttribute('data-theme',t)}b.forEach(function(x){x.setAttribute('aria-pressed',String(x.getAttribute('data-t')===t))});try{localStorage.setItem('clearair-theme',t)}catch(e){}}
+b.forEach(function(x){x.addEventListener('click',function(){set(x.getAttribute('data-t'))})});
+var s='system';try{s=localStorage.getItem('clearair-theme')||'system'}catch(e){}set(s)})();
+</script>
+</body>
+</html>
