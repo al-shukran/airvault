@@ -196,6 +196,62 @@ class AlgorandSendTest {
     }
 
     @Test
+    fun useMaxOnABalanceAboveTheSignedRangeFillsAnAmountTheReviewAccepts() {
+        // A transaction carries an amount of at most 2^63 - 1 microAlgos. A provider that reports a balance at or above that range must not make
+        // Use Max fill an amount that the plan then refuses.
+        val balances = listOf(
+            SIGNED_LIMIT + BigInteger.ONE,
+            SIGNED_LIMIT + BigInteger.valueOf(AlgorandSend.MIN_BALANCE),
+            SIGNED_LIMIT.shiftLeft(1),
+        )
+        for (balance in balances) {
+            for (feePerByte in listOf(0L, 10L)) {
+                val huge = AlgorandFunds(balance = balance, params = params.copy(feePerByte = feePerByte))
+                val max = AlgorandSend.maxSendable(huge, signer, recipient)
+
+                assertTrue(max <= SIGNED_LIMIT, "at balance $balance, fee $feePerByte: $max")
+                assertTrue(max.signum() > 0, "at balance $balance, fee $feePerByte")
+                assertEquals(max, plan(max, huge).amount, "at balance $balance, fee $feePerByte")
+                assertTrue(AlgorandSend.maxMicro(huge, BigInteger.valueOf(1_000L)) <= SIGNED_LIMIT, "at balance $balance")
+            }
+        }
+    }
+
+    @Test
+    fun useMaxNeverPricesANarrowedAmount() {
+        // At 2^64 microAlgos or more, the low 64 bits of an amount are a different, small amount with a different fee.
+        val balances = listOf(
+            BigInteger.ONE.shiftLeft(64),
+            BigInteger.ONE.shiftLeft(64) + BigInteger.valueOf(5_000_000L),
+            BigInteger.ONE.shiftLeft(80),
+        )
+        for (balance in balances) {
+            val huge = AlgorandFunds(balance = balance, params = params.copy(feePerByte = 10L))
+            val max = AlgorandSend.maxSendable(huge, signer, recipient)
+            val signed = plan(max, huge)
+
+            assertEquals(SIGNED_LIMIT, max, "at balance $balance")
+            assertEquals(signed.fee, AlgorandSend.estimateFee(huge, signer, recipient, max), "at balance $balance")
+            assertEquals(max, BigInteger((AlgoTxnDecoder.decode(signed.txnBytes) as Payment).amount.toString()), "at balance $balance")
+        }
+    }
+
+    @Test
+    fun theFeeTemplateRefusesAnAmountAboveTheSignedRange() {
+        val costly = AlgorandFunds(balance = BigInteger.valueOf(10_000_000L), params = params.copy(feePerByte = 10L))
+        AlgorandSend.estimateFee(costly, signer, recipient, SIGNED_LIMIT)
+        val outside = listOf(
+            SIGNED_LIMIT + BigInteger.ONE,
+            BigInteger.ONE.shiftLeft(64) - BigInteger.ONE,
+            BigInteger.ONE.shiftLeft(64),
+            BigInteger.ONE.shiftLeft(64) + BigInteger.valueOf(1_000L),
+        )
+        for (amount in outside) {
+            assertFailsWith<IllegalArgumentException>("$amount") { AlgorandSend.estimateFee(costly, signer, recipient, amount) }
+        }
+    }
+
+    @Test
     fun aValidAddressIsARecipientAndAChangedCharacterIsNot() {
         val address = AlgoAddress.encode(recipient)
         assertEquals(null, AlgorandSend.recipientError(address))
@@ -498,3 +554,6 @@ class AlgorandSendTest {
         scope = scope,
     )
 }
+
+/** The largest amount a transaction carries: 2^63 - 1 base units. */
+private val SIGNED_LIMIT: BigInteger = BigInteger.valueOf(Long.MAX_VALUE)

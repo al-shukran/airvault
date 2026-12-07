@@ -115,6 +115,7 @@ object AlgorandSend {
     private const val WRONG_ACCOUNT = "This signature is from another account."
     private const val WRONG_SIGNATURE = "This signature does not match this transaction. Scan the signature again."
     private const val WRONG_TXID = "The network reported a different transaction id. Check the explorer before you send again."
+    internal const val OUTSIDE_SIGNED_RANGE = "An Algorand amount is at most 2^63 - 1 base units."
     private const val NOT_ENOUGH = "The account cannot pay this amount, the fee and the minimum balance that must stay in it. Lower the amount."
 
     /** The reason [text] is not an Algorand address, or null when it is one. A valid address has 58 characters and a checksum that matches. */
@@ -135,19 +136,25 @@ object AlgorandSend {
     /** The ALGO text of [micro] as the amount field takes it: the digits, with no trailing zeros. */
     fun algoText(micro: BigInteger): String = BigDecimal(micro).movePointLeft(DECIMALS).stripTrailingZeros().toPlainString()
 
-    /** The most that can be sent from [funds] with [fee]: the balance less the fee and the minimum balance. Zero when nothing can. */
+    /** The largest amount a transaction carries: 2^63 - 1 microAlgos, the most that [plan] accepts. */
+    private val SIGNED_LIMIT: BigInteger = BigInteger.valueOf(Long.MAX_VALUE)
+
+    /**
+     * The most that can be sent from [funds] with [fee]: the balance less the fee and the minimum balance, and never more than a transaction carries.
+     * Zero when nothing can.
+     */
     fun maxMicro(funds: AlgorandFunds, fee: BigInteger): BigInteger =
-        (funds.balance - funds.minimum - fee).max(BigInteger.ZERO)
+        (funds.balance - funds.minimum - fee).min(SIGNED_LIMIT).max(BigInteger.ZERO)
 
     /**
      * The most that can be sent from [funds] by [signer] to [to]: the largest amount whose amount and fee together fit in the balance above the
      * minimum. The fee grows with the size of the amount, so the amount and its fee need not settle on an exact balance; the largest that fits is
-     * found by bisection. Zero when nothing can be sent.
+     * found by bisection, never above the largest amount a transaction carries. Zero when nothing can be sent.
      */
     fun maxSendable(funds: AlgorandFunds, signer: ByteArray, to: ByteArray): BigInteger {
         val available = funds.balance - funds.minimum
         var low = BigInteger.ZERO
-        var high = available.max(BigInteger.ZERO)
+        var high = available.min(SIGNED_LIMIT).max(BigInteger.ZERO)
         while (low < high) {
             val mid = (low + high + BigInteger.ONE).shiftRight(1)
             if (mid + estimateFee(funds, signer, to, mid) <= available) low = mid else high = mid - BigInteger.ONE
@@ -288,7 +295,11 @@ object AlgorandSend {
     /** The network could not be read: the owner tries again. */
     private const val NETWORK_FAILED = "The Algorand network could not be read. Try again."
 
+    /**
+     * The payment of [amount] at [fee]. An amount that a transaction cannot carry is refused, not narrowed, so no fee is worked out for another amount.
+     */
     private fun template(params: AlgorandSuggestedParams, signer: ByteArray, to: ByteArray, amount: BigInteger, fee: ULong): Payment {
+        require(amount.signum() >= 0 && amount.bitLength() < Long.SIZE_BITS) { OUTSIDE_SIGNED_RANGE }
         val first = params.lastRound.toULong()
         return Payment(
             sender = signer,

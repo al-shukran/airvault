@@ -50,6 +50,16 @@ class AsaSendTest {
     )
 
     @Test
+    fun theAssetTemplateRefusesAnAmountAboveTheSignedRange() {
+        val limit = BigInteger.valueOf(Long.MAX_VALUE)
+        assertEquals(Long.MAX_VALUE.toULong(), AsaSend.template(params, signer, recipient, usdc, limit, fee = 0UL).amount)
+        val outside = listOf(limit + BigInteger.ONE, BigInteger.ONE.shiftLeft(64), BigInteger.ONE.shiftLeft(64) + BigInteger.valueOf(1_000L))
+        for (amount in outside) {
+            assertFailsWith<IllegalArgumentException>("$amount") { AsaSend.template(params, signer, recipient, usdc, amount, fee = 0UL) }
+        }
+    }
+
+    @Test
     fun aTransferToAnOptedInRecipientIsTheAssetTransferOfThePlanWithTheMinimumFee() {
         val plan = transfer()
 
