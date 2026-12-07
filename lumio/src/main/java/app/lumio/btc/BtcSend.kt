@@ -6,7 +6,6 @@ import app.lensly.core.btc.BtcNetwork
 import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.airvault.core.islands.Islands
 import app.airvault.core.islands.PairedSignature
-import app.airvault.core.islands.ResponseAcceptance
 import app.airvault.core.islands.Verdict
 import app.lensly.core.btc.BtcUnsignedPsbt
 import app.lensly.core.btc.BtcWatchOnlyAccount
@@ -327,11 +326,11 @@ object BtcSend {
         val spendsAccountCoins = carried.size == planned.size &&
             carried.indices.all { carried[it]?.publicKeyScript == planned[it]?.publicKeyScript }
         val finalized = runCatching { BtcPsbt.finalizeAndExtract(psbt) }
-        val acceptance = when (val verdict = ResponseAcceptance.decide(
+        val signed = when (val verdict = PairedSignature.decide(
             answersThisRequest = answers,
             signatureVerifies = finalized.isSuccess,
             signerIsPairedAccount = spendsAccountCoins,
-        )) {
+        ) { finalized.getOrThrow() }) {
             is Verdict.Accepted -> verdict.acceptance
             is Verdict.Refused -> {
                 if ((verdict.reasons and (Islands.OTHER_REQUEST or Islands.NOT_PAIRED_ACCOUNT)) != 0) {
@@ -343,11 +342,11 @@ object BtcSend {
                 }
             }
         }
-        val tx = finalized.getOrThrow()
+        val tx = signed.value
         require(tx.txOut == plan.tx.txOut && tx.txIn.map { it.outPoint } == plan.tx.txIn.map { it.outPoint }) {
             "The signed transaction does not pay the outputs that you made."
         }
-        return PairedSignature.of(acceptance, tx)
+        return signed
     }
 
     /**

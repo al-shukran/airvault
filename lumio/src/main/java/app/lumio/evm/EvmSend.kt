@@ -7,7 +7,6 @@ import app.airvault.chains.evm.signer.UnsignedTx
 import app.airvault.chains.evm.wallet.EvmWallet
 import app.airvault.core.islands.Islands
 import app.airvault.core.islands.PairedSignature
-import app.airvault.core.islands.ResponseAcceptance
 import app.airvault.core.islands.Verdict
 import app.lensly.core.evm.TxSigner
 import app.lensly.core.ur.EthSignature
@@ -190,13 +189,13 @@ object EvmSend {
         val raw = send.tx.encodeSigned(answer.signature)
         // The signer is the address the signature recovers to. Only a signature of the EIP-1559 form, which encodeSigned checks, is recovered.
         val signer = raw?.let { TxSigner.recoverSigner(send.payload, answer.signature) }
-        val verdict = ResponseAcceptance.decide(
+        val verdict = PairedSignature.decide(
             answersThisRequest = answer.requestId.contentEquals(requestId),
             signatureVerifies = signer != null,
             signerIsPairedAccount = signer == send.from,
-        )
+        ) { raw ?: throw IllegalArgumentException(NOT_EIP1559) }
         return when (verdict) {
-            is Verdict.Accepted -> PairedSignature.of(verdict.acceptance, raw ?: throw IllegalArgumentException(NOT_EIP1559))
+            is Verdict.Accepted -> verdict.acceptance
             is Verdict.Refused -> throw refusalOf(verdict.reasons, isEip1559 = raw != null)
         }
     }

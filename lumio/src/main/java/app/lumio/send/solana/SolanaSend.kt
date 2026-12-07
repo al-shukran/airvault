@@ -3,7 +3,6 @@ package app.lumio.send.solana
 import app.airvault.chains.solana.signer.SolCluster
 import app.airvault.core.islands.Islands
 import app.airvault.core.islands.PairedSignature
-import app.airvault.core.islands.ResponseAcceptance
 import app.airvault.core.islands.Verdict
 import app.airvault.chains.solana.wallet.SolanaWallet
 import app.airvault.chains.solana.signer.SolSignRequest
@@ -301,20 +300,19 @@ object SolanaSend {
             is SolSignature.Result.Ok -> decoded.signature
             is SolSignature.Result.Rejected -> throw IllegalArgumentException("This code is not a signature from Lensly.")
         }
-        val verdict = ResponseAcceptance.decide(
+        val verdict = PairedSignature.decide(
             answersThisRequest = answer.requestId.contentEquals(plan.requestId),
             // The signature is checked against the account's own key, so a valid signature is by the paired account.
             signatureVerifies = Ed25519Signer.verify(plan.account.key, plan.message, answer.signature),
             signerIsPairedAccount = true,
-        )
-        return when (verdict) {
-            is Verdict.Accepted -> PairedSignature.of(
-                verdict.acceptance,
-                SolanaSignedSend(
-                    raw = SolanaTransaction.signed(listOf(answer.signature), plan.message),
-                    signature = Base58.encode(answer.signature),
-                ),
+        ) {
+            SolanaSignedSend(
+                raw = SolanaTransaction.signed(listOf(answer.signature), plan.message),
+                signature = Base58.encode(answer.signature),
             )
+        }
+        return when (verdict) {
+            is Verdict.Accepted -> verdict.acceptance
             is Verdict.Refused -> throw refusalOf(verdict.reasons)
         }
     }

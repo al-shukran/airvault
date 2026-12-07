@@ -9,7 +9,6 @@ import app.lensly.app.export.partsOf
 import app.airvault.chains.algorand.AlgoAddress
 import app.airvault.core.islands.Islands
 import app.airvault.core.islands.PairedSignature
-import app.airvault.core.islands.ResponseAcceptance
 import app.airvault.core.islands.Verdict
 import app.lensly.core.algorand.AlgoSignedTxn
 import app.lensly.core.algorand.AlgoTxnEncoder
@@ -226,14 +225,14 @@ object AlgorandSend {
             is AlgoSignature.Result.Ok -> result.signature
             is AlgoSignature.Result.Rejected -> throw IllegalArgumentException(NOT_A_SIGNATURE)
         }
-        val verdict = ResponseAcceptance.decide(
+        val verdict = PairedSignature.decide(
             answersThisRequest = answer.requestId.contentEquals(requestId),
             signatureVerifies = AlgoSignedTxn.verify(plan.signer, plan.txnBytes, answer.signature),
             // An answer that names a public key must name the account's. One that names none is checked by its signature alone.
             signerIsPairedAccount = answer.publicKey?.contentEquals(plan.signer) ?: true,
-        )
+        ) { AlgoSignedTxn.assemble(plan.txnBytes, answer.signature) }
         return when (verdict) {
-            is Verdict.Accepted -> PairedSignature.of(verdict.acceptance, AlgoSignedTxn.assemble(plan.txnBytes, answer.signature))
+            is Verdict.Accepted -> verdict.acceptance
             is Verdict.Refused -> throw refusalOf(verdict.reasons)
         }
     }
