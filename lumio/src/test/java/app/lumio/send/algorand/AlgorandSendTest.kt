@@ -23,6 +23,7 @@ import app.lumio.data.provider.algorand.ALGORAND_MAINNET
 import app.lumio.data.provider.algorand.ALGORAND_TESTNET
 import app.lumio.data.provider.algorand.AlgorandAlgod
 import app.lumio.data.sched.Scheduler
+import app.lumio.data.tx.AttemptSlot
 import com.sparrowwallet.hummingbird.UR
 import java.math.BigInteger
 import kotlin.random.Random
@@ -226,6 +227,45 @@ class AlgorandSendTest {
         assertEquals(BigInteger.valueOf(1_000L), plan.fee)
         assertEquals(AlgoAddress.encode(signer), plan.fromAddress)
         assertEquals(AlgoAddress.encode(recipient), plan.toAddress)
+    }
+
+    /** #2796: every send carries its own 32-byte lease, which the transaction that Lensly signs holds, so a later cancel or replacement can reuse it. */
+    @Test
+    fun aSendCarriesA32ByteLeaseThatTheSignedTransactionHolds() {
+        val plan = plan()
+
+        val lease = checkNotNull(plan.lease) { "the send carries a lease" }
+        assertEquals(32, lease.size)
+        val txn = AlgoTxnDecoder.decode(plan.txnBytes) as Payment
+        assertContentEquals(lease, txn.lease, "the encoded lx is the plan's lease")
+    }
+
+    @Test
+    fun twoSendsPreparedInARowHaveDifferentLeases() {
+        val first = checkNotNull(plan().lease)
+        val second = checkNotNull(plan().lease)
+        assertTrue(!first.contentEquals(second), "each send gets a new lease")
+    }
+
+    @Test
+    fun theRecordedAttemptSlotHoldsThePlansLeaseAndRounds() {
+        val plan = plan()
+        val txn = AlgoTxnDecoder.decode(plan.txnBytes) as Payment
+
+        val hex = checkNotNull(txn.lease).joinToString("") { "%02x".format(it) }
+        assertEquals(AttemptSlot.Algorand(hex, 61_000_000L, 61_001_000L), AlgorandSend.attemptSlot(plan))
+    }
+
+    @Test
+    fun theFeeCoversTheSignedSizeWithTheLease() {
+        val costly = AlgorandFunds(balance = BigInteger.valueOf(10_000_000L), params = params.copy(feePerByte = 10L))
+
+        val plan = plan(at = costly)
+
+        assertEquals(32, (AlgoTxnDecoder.decode(plan.txnBytes) as Payment).lease?.size, "the measured transaction holds the lease")
+        val size = AlgoSignedTxn.assemble(plan.txnBytes, ByteArray(AlgoSignedTxn.SIGNATURE_BYTES)).size
+        assertEquals(BigInteger.valueOf(10L * size), plan.fee, "the fee is the signed size with the lease at 10 per byte")
+        assertEquals(plan.fee, AlgorandSend.estimateFee(costly, signer, recipient, BigInteger.valueOf(1_000_000L)))
     }
 
     @Test

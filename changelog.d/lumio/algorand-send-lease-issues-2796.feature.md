@@ -1,0 +1,1 @@
+Every ALGO send, asset send and asset opt-in that Lumio builds now carries its own random 32-byte lease, which a later cancel or replacement of that send can reuse; Lensly shows it in its Lease row, with the lease caution, when it reviews the send.
