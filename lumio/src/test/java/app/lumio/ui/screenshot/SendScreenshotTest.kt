@@ -19,6 +19,7 @@ import app.lensly.core.wallet.HdWallet
 import app.lensly.ui.components.groupAddress
 import app.lumio.data.config.TransactionSettings
 import app.lumio.evm.EvmChain
+import app.lumio.evm.EvmOwnPending
 import app.lumio.evm.PreparedSend
 import app.lumio.pair.PairFixtures
 import app.lumio.tokens.Erc20
@@ -26,6 +27,7 @@ import app.lumio.tokens.Token
 import app.lumio.ui.kit.ClearAirTestnetHatch
 import app.lumio.ui.send.SendAmountPage
 import app.lumio.ui.send.SendChoice
+import app.lumio.ui.send.SendConfirm
 import app.lumio.ui.send.SendDeclinedPage
 import app.lumio.ui.send.SendFeeSheet
 import app.lumio.ui.send.SET_GAS_LIMIT
@@ -249,6 +251,7 @@ class SendScreenshotTest {
                 SummaryRow("Amount", "0.25 MON"),
                 SummaryRow("Max Fee", "0.0034 MON"),
                 SummaryRow("Total at Most", "0.2534 MON"),
+                SummaryRow("Nonce", "7"),
                 SummaryRow("Network", "Monad Testnet · ID 10143"),
                 SummaryRow("From", "PulsarNova #5 · Air 1"),
             ),
@@ -260,6 +263,30 @@ class SendScreenshotTest {
             offline = null,
             onBack = {},
             onLock = {},
+        )
+    }
+
+    /** The send uses the nonce of a send Lumio broadcast that is still pending: the warning, the tick box, and Show to Lensly off with its hint (#1894). */
+    @Test
+    fun ethereumSendReviewOwnPending() = compose.lumioSnapshot("ethereum_send_review_own_pending") {
+        SendReviewPage(
+            heading = AnnotatedString("Send 0.25 MON from PulsarNova to FelixStone?"),
+            toTitle = "FelixStone",
+            toIndex = "#0",
+            toDetail = "Your account · Air 1",
+            toAddress = frameTo,
+            validLine = "Address is valid on Monad Testnet",
+            firstTime = null,
+            rows = reviewRows(fromName = "PulsarNova #5 · Air 1"),
+            warnings = emptyList(),
+            notice = null,
+            onShow = {},
+            onEdit = {},
+            backLabel = "Amount",
+            offline = null,
+            onBack = {},
+            onLock = {},
+            confirm = SendConfirm(EvmOwnPending.warning(7L), EvmOwnPending.TICK, EvmOwnPending.HINT, ticked = false, onTick = {}),
         )
     }
 
@@ -321,6 +348,7 @@ class SendScreenshotTest {
             rows = listOf(
                 SummaryRow("Amount", "12.5 USDC"),
                 SummaryRow("Max Fee", "0.0033999 MON"),
+                SummaryRow("Nonce", "7"),
                 SummaryRow("Network", "Monad Testnet · ID 10143"),
                 SummaryRow("From", "PulsarNova"),
                 SummaryRow(CALLDATA_HASH_LABEL, calldataHash(calldata), mono = true),
@@ -579,6 +607,7 @@ class SendScreenshotTest {
         SummaryRow("Amount", "0.25 MON"),
         SummaryRow("Max Fee", "0.0033999 MON"),
         SummaryRow("Total at Most", "0.2533999 MON"),
+        SummaryRow("Nonce", "7"),
         SummaryRow("Network", "Monad Testnet · ID 10143"),
         SummaryRow("From", fromName),
     )

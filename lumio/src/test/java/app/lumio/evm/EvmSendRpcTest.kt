@@ -119,6 +119,17 @@ class EvmSendRpcTest {
     }
 
     @Test
+    fun aPreparedSendCarriesTheConfirmedCountReadWithThePendingOne() {
+        answers["eth_getTransactionCount latest"] = "\"0x5\""
+
+        val send = runBlocking { EvmSend.prepare(reads(), chain, from, 0, to, oneCent) }.ready()
+
+        assertEquals(5L, send.confirmedNonce)
+        assertEquals("a fee edit keeps it", 5L, send.withFees(9L, send.gasLimit, send.maxFeePerGas, send.maxPriorityFeePerGas).confirmedNonce)
+        assertEquals("no read beyond the latest and the pending count", 2, methodsCalled().count { it == "eth_getTransactionCount" })
+    }
+
+    @Test
     fun theGasLimitIsTheEstimateTimesOneAndAHalfRoundedUp() {
         answers["eth_estimateGas"] = "\"0x" + 21_000L.toString(16) + "\""
         assertEquals(BigInteger.valueOf(31_500L), runBlocking { EvmSend.prepare(reads(), chain, from, 0, to, oneCent) }.ready().gasLimit)

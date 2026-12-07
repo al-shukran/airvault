@@ -59,6 +59,8 @@ class PreparedSend(
     val tokenBalance: BigInteger? = null,
     /** The ID of the send, made when the send is prepared. Its broadcast attempts are stored under it. */
     val sendId: String = UUID.randomUUID().toString(),
+    /** The confirmed transaction count of [from], read with the pending count from the same endpoint. Each nonce below it is used up. */
+    val confirmedNonce: Long = 0L,
 ) {
     private val call = callOf(to, valueWei, token)
 
@@ -91,6 +93,7 @@ class PreparedSend(
     /** This send with the nonce, the gas limit and the fees replaced, as the owner edits them. The amount and the parties stay. */
     fun withFees(nonce: Long, gasLimit: BigInteger, maxFeePerGas: BigInteger, maxPriorityFeePerGas: BigInteger): PreparedSend = PreparedSend(
         chain, index, from, to, valueWei, nonce, gasLimit, maxFeePerGas, maxPriorityFeePerGas, balanceWei, token, tokenBalance,
+        confirmedNonce = confirmedNonce,
     )
 }
 
@@ -170,12 +173,12 @@ object EvmSend {
         if (token == null && valueWei > balance) {
             throw IllegalArgumentException("More than your available ${EvmFormat.amount(balance, chain.decimals, chain.symbol)}")
         }
-        val nonce = reads.nonce(chain, from, pending = true, Priority.FOREGROUND)
+        val counts = reads.pendingNonce(chain, from, Priority.FOREGROUND)
         val fees = reads.fees(chain, Priority.FOREGROUND)
         val gas = gasFor(reads, chain, from, callOf(to, valueWei, token))
         val send = PreparedSend(
-            chain, index, from, to, valueWei, nonce, gas ?: suggestedGas(token), fees.baseFee * TWO + fees.priorityFee, fees.priorityFee, balance, token,
-            tokenBalance,
+            chain, index, from, to, valueWei, counts.pending, gas ?: suggestedGas(token), fees.baseFee * TWO + fees.priorityFee, fees.priorityFee, balance,
+            token, tokenBalance, confirmedNonce = counts.confirmed,
         )
         // No estimate: the owner sets the gas limit, and the fee sheet's check holds its cost against the balance.
         if (gas == null) return SendPreparation.NeedsGasLimit(send)

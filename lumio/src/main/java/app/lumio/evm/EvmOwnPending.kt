@@ -1,0 +1,59 @@
+package app.lumio.evm
+
+import app.lensly.core.vault.VaultException
+import app.lensly.core.vault.VaultSession
+import app.lumio.send.outcomeUnknown
+import kotlinx.coroutines.CancellationException
+
+/**
+ * The check that a new EVM send can replace a send that Lumio itself broadcast and has not seen confirmed (#1894). The review needs the tick [TICK]
+ * exactly when [EvmSentNonces] holds a send from the same account on the same chain with the same nonce, and the account's confirmed count is not
+ * above that nonce. Lumio records each send it broadcasts, or whose broadcast had an unknown outcome, through [recordingBroadcast].
+ */
+object EvmOwnPending {
+    /** The label of the tick box that lets a send that can replace an own pending send go to Lensly. */
+    const val TICK = "I understand it can replace my pending send."
+
+    /** The hint under Show to Lensly while the box is not ticked. */
+    const val HINT = "Tick the box to show this send."
+
+    /** The warning of a send with [nonce] that an own pending send also uses. */
+    fun warning(nonce: Long): String = "This send uses nonce $nonce, the same as a send you made that is still pending. It can replace that send."
+
+    /**
+     * True when [send] uses the nonce of a send that Lumio broadcast from the same account on the same chain and has not seen confirmed. It first drops
+     * the recorded nonces below the confirmed count of [send], which the network has used up, so only a nonce at or above that count can warn.
+     */
+    fun replacesOwnPending(session: VaultSession, send: PreparedSend): Boolean {
+        EvmSentNonces.dropConfirmed(session, send.chain.chainId, send.from, send.confirmedNonce)
+        return EvmSentNonces.holds(session, send.chain.chainId, send.from, send.nonce)
+    }
+
+    /**
+     * Runs [broadcast] and calls [record] when the network accepted the send, or when the outcome is unknown, since the send can then be pending. A
+     * refusal by the network records nothing. A record that cannot be written does not change the outcome of the broadcast.
+     */
+    suspend fun <T> recordingBroadcast(record: () -> Unit, broadcast: suspend () -> T): T {
+        val sent = try {
+            broadcast()
+        } catch (e: CancellationException) {
+            safely(record)
+            throw e
+        } catch (e: Exception) {
+            if (outcomeUnknown(e)) safely(record)
+            throw e
+        }
+        safely(record)
+        return sent
+    }
+
+    private fun safely(record: () -> Unit) {
+        try {
+            record()
+        } catch (e: VaultException) {
+            // The vault refused the write: the send itself stands.
+        } catch (e: IllegalStateException) {
+            // The vault locked during the broadcast: the send itself stands.
+        }
+    }
+}
