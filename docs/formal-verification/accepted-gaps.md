@@ -84,7 +84,7 @@
 - fs-655-vault-fail-closed-wipe.md P2.4 2026-12-05 No unlock path names a raw stretch outside `unlockSoftKey`.
 - fs-655-vault-fail-closed-wipe.md P3.3 2026-12-05 The callers of the vault entry points are a fixed list, none in a QR, UR or network package.
 - fs-655-vault-fail-closed-wipe.md P4.5 2026-12-05 `FailureDelay.packed` writes the 13 numbers in the order `delay::from_longs` reads.
-- fs-656-shown-equals-signed.md P1.7 2026-12-05 The Bitcoin exclusions (version, previous output, sighash, spent script) are made only for the stated reasons.
+- superseded 2026-12-07, new text waits for acceptance: fs-656-shown-equals-signed.md P1.7 2026-12-05 The Bitcoin exclusions (version, previous output, sighash, spent script) are made only for the stated reasons.
 - fs-656-shown-equals-signed.md P3.3 2026-12-05 The approved digest is the SHA-256 of a contract that names the wallet, the account and the whole request.
 - superseded 2026-12-05, reworded and accepted in Round 6 below: fs-656-shown-equals-signed.md P3.4 2026-12-05 The approval is made from the reviewed request and `appSign` checks it before any key is opened.
 - fs-657-key-scope-boundaries.md P1.5 2026-12-05 `check_manifest` and `check_shared` apply those rules to every prefix, network and pair, and return the first one broken.

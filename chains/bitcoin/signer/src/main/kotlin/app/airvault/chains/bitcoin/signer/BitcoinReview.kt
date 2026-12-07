@@ -39,7 +39,6 @@ private const val UNKNOWN_FEE_NOTE = "Unknown until every input amount is verifi
 private const val SIZE_NOTE = "Estimated from the unsigned request, so the signed size may differ by a few vbytes."
 private const val NOT_ENFORCED_NOTE = "Not enforced, because every input is final."
 private const val NO_ADDRESS_NOTE = "No address. The script is not paid to an address."
-private const val VERSION_REASON = "the version does not change the amounts or where they go"
 private const val PREVOUT_REASON = "the previous output names the coin the input spends, and its amount is shown"
 private const val SIGHASH_REASON = "Lensly signs only with the standard signature type, which covers all inputs and outputs"
 private const val OP_RETURN_OPCODE: Byte = 0x6a
@@ -104,7 +103,7 @@ private sealed interface Accounted {
  * until it is shown or excluded. Each row shows the value [field] holds, the very value the signer hashes ([BtcSigned]).
  */
 private fun BtcReview.accounted(field: BtcSignedField, chain: ChainId): Accounted = when (field) {
-    is BtcSignedField.Version -> Accounted.Excluded(VERSION, VERSION_REASON)
+    is BtcSignedField.Version -> Accounted.Shown(Section.TRANSACTION, ReviewRow("Version", DisplayValue.Text(field.version.toString()), VERSION))
     is BtcSignedField.Prevout -> Accounted.Excluded(inputField(field.input, "prevout"), PREVOUT_REASON)
     is BtcSignedField.Sighash -> Accounted.Excluded(inputField(field.input, "sighash"), SIGHASH_REASON)
     is BtcSignedField.SpentScript -> Accounted.Shown(
@@ -116,7 +115,7 @@ private fun BtcReview.accounted(field: BtcSignedField, chain: ChainId): Accounte
         ReviewRow("Input ${field.input}", amount(field.sats), inputField(field.input, "amount"), notes = inputNotes(inputs[field.input])),
     )
     is BtcSignedField.Sequence ->
-        Accounted.Shown(Section.INPUTS, ReviewRow("Sequence", DisplayValue.Text(sequenceText(field.sequence)), inputField(field.input, "sequence")))
+        Accounted.Shown(Section.INPUTS, ReviewRow("Sequence", DisplayValue.Text(sequenceText(field.sequence, version)), inputField(field.input, "sequence")))
     is BtcSignedField.OutputAmount -> Accounted.Shown(
         Section.OUTPUTS,
         ReviewRow(
@@ -191,7 +190,7 @@ private fun scriptRow(paid: BtcOutputScript, chain: ChainId, field: FieldPath, n
 private fun changeNotes(output: BtcReviewOutput): List<String> =
     if (output.isOwnChange) listOf("Your change, at change index ${output.changeIndex}") else emptyList()
 
-/** The Transaction section's rows that show no signed value: the script type, the fee and the size. The locktime row follows them. */
+/** The Transaction section's rows that show no signed value: the script type, the fee and the size. The version and locktime rows follow them. */
 private fun BtcReview.transactionRows(scriptType: String): List<ReviewRow> = listOf(
     ReviewRow("Script Type", DisplayValue.Text(scriptType), SCRIPT_TYPE),
     ReviewRow(
@@ -279,6 +278,7 @@ private fun warningOf(warning: BtcWarning, confirmation: Boolean, riskCheck: Str
     is BtcWarning.ExternalInputs -> Warning(Danger.CAUTION, "bitcoin.external-inputs", warningText(warning))
     is BtcWarning.UnknownChange -> Warning(Danger.CAUTION, "bitcoin.unknown-change", warningText(warning))
     is BtcWarning.LockTime -> Warning(Danger.CAUTION, "bitcoin.lock-time", warningText(warning))
+    is BtcWarning.RelativeLock -> Warning(Danger.CAUTION, "bitcoin.relative-lock", warningText(warning))
     is BtcWarning.DustOutputs -> Warning(Danger.CAUTION, "bitcoin.dust", warningText(warning))
     is BtcWarning.HighFeeRate -> Warning(Danger.CAUTION, "bitcoin.high-fee-rate", warningText(warning))
     is BtcWarning.HighFeeShare -> Warning(Danger.CAUTION, "bitcoin.high-fee-share", warningText(warning))
@@ -301,6 +301,9 @@ fun warningText(warning: BtcWarning): String = when (warning) {
     is BtcWarning.DustOutputs ->
         "${warning.count} output(s) pay less than $DUST_LIMIT_SATS sats, the dust limit. The network may not relay them."
     is BtcWarning.LockTime -> "The transaction cannot confirm before ${lockTimePoint(warning.lockTime)}."
+    is BtcWarning.RelativeLock ->
+        "This transaction has a relative lock: it cannot confirm until ${relativeLockText(warning.kind)} after the coin of input " +
+            "${warning.input} confirmed."
     is BtcWarning.RiskMarkedInput ->
         "Input ${warning.index} (${outPointText(warning.outPoint)}) is marked as carrying an inscription or rune. Spending it may burn it."
     is BtcWarning.RiskUnchecked -> "Inputs were not checked for inscriptions or runes."
@@ -317,11 +320,28 @@ internal fun lockTimePoint(lockTime: Long): String =
 internal fun lockTimeText(lockTime: Long): String =
     if (lockTime == 0L) "None" else lockTimePoint(lockTime).replaceFirstChar { it.uppercaseChar() }
 
-/** An input's sequence and its replace-by-fee state, for the input's row. */
-internal fun sequenceText(sequence: Long): String {
+/** An input's sequence, its replace-by-fee state and the relative lock it holds in a transaction of [version], for the input's row. */
+internal fun sequenceText(sequence: Long, version: Long): String {
     val hex = "0x" + hex32Upper(sequence)
-    return "$hex, replace-by-fee ${if (sequence < NO_RBF_SEQUENCE) "on" else "off"}"
+    val text = "$hex, replace-by-fee ${if (sequence < NO_RBF_SEQUENCE) "on" else "off"}"
+    return relativeLock(version, sequence)?.let { "$text, relative lock ${relativeLockText(it)}" } ?: text
 }
+
+/**
+ * The length of a relative lock: "N blocks", or a time in days, hours and minutes. A time is cut down to whole minutes, never rounded up, so
+ * "cannot confirm until" stays true; a unit of 0 is left out, and a unit of 1 is singular.
+ */
+internal fun relativeLockText(lock: RelativeLock): String = when (lock) {
+    is RelativeLock.Blocks -> countText(lock.blocks, "block")
+    is RelativeLock.Time -> {
+        val minutes = lock.seconds / 60
+        listOf(minutes / (24 * 60) to "day", minutes / 60 % 24 to "hour", minutes % 60 to "minute")
+            .filter { it.first > 0 }
+            .joinToString(", ") { (count, unit) -> countText(count, unit) }
+    }
+}
+
+private fun countText(count: Long, unit: String): String = if (count == 1L) "1 $unit" else "$count ${unit}s"
 
 /** An amount in satoshis as BTC, with all eight decimal places. */
 fun btcText(sats: Long): String = amount(sats).text()

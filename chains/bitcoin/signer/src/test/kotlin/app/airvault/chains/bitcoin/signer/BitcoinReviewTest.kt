@@ -122,8 +122,8 @@ class BitcoinReviewTest {
     fun aSequenceShowsItsHexAndItsReplaceByFeeState() {
         val rbf = BtcReviewInput(0, first, 100_000L, amountVerified = true, ownerPath = null, sequence = 0xFFFFFFFDL)
         val final = rbf.copy(sequence = 0xFFFFFFFFL)
-        assertEquals("0xFFFFFFFD, replace-by-fee on", sequenceText(rbf.sequence))
-        assertEquals("0xFFFFFFFF, replace-by-fee off", sequenceText(final.sequence))
+        assertEquals("0xFFFFFFFD, replace-by-fee on", sequenceText(rbf.sequence, DEFAULT_VERSION))
+        assertEquals("0xFFFFFFFF, replace-by-fee off", sequenceText(final.sequence, DEFAULT_VERSION))
     }
 
     /** The sequence text is the one `String.format("0x%08X")` wrote before it moved to hex32Upper, for sequences of every value. */
@@ -132,7 +132,7 @@ class BitcoinReviewTest {
         val random = Random(656)
         repeat(20_000) {
             val sequence = random.nextLong(0, 1L shl 32)
-            assertEquals(String.format(Locale.ROOT, "0x%08X", sequence), sequenceText(sequence).substringBefore(","), "$sequence")
+            assertEquals(String.format(Locale.ROOT, "0x%08X", sequence), sequenceText(sequence, DEFAULT_VERSION).substringBefore(","), "$sequence")
         }
     }
 
@@ -341,19 +341,19 @@ class BitcoinReviewTest {
     }
 
     /**
-     * The version, and each input's previous output and sighash type, are in the signed bytes, so the review decodes them and the coverage
-     * check sees them. Each one is excluded with its reason, so the review is not blocked for it. With the exclusions removed, the check
-     * blocks the review for exactly those three fields. The spent script is shown (see [eachInputShowsTheAddressOfItsSpentScript]).
+     * Each input's previous output and sighash type are in the signed bytes, so the review decodes them and the coverage check sees them. Each
+     * one is excluded with its reason, so the review is not blocked for it. With the exclusions removed, the check blocks the review for exactly
+     * those two fields. The spent script is shown (see [eachInputShowsTheAddressOfItsSpentScript]), and so is the version
+     * (see [theVersionIsShownAsARow]).
      */
     @Test
-    fun theVersionAndEachInputsPreviousOutputAndSighashAreDecodedAndExcluded() {
+    fun eachInputsPreviousOutputAndSighashAreDecodedAndExcluded() {
         val review = reviewOf(request(feeSats = 10_000L).copy(inputs = listOf(BtcReviewInput(0, first, 40_000L, true, owned, 0xFFFFFFFDL, spentScript = paid(RECEIVER)))))
         val fields = setOf(
-            FieldPath("bitcoin.version"),
             FieldPath("bitcoin.input.0.prevout"),
             FieldPath("bitcoin.input.0.sighash"),
         )
-        assertTrue(review.coverage.decoded.containsAll(fields + FieldPath("bitcoin.input.0.address")), review.coverage.decoded.toString())
+        assertTrue(review.coverage.decoded.containsAll(fields + FieldPath("bitcoin.input.0.address") + FieldPath("bitcoin.version")), review.coverage.decoded.toString())
         assertEquals(fields, review.coverage.excluded.keys)
         assertTrue(review.unaccounted().isEmpty())
         val unexcluded = review.copy(warnings = emptyList(), coverage = Coverage(review.coverage.decoded, emptyMap())).checked()
@@ -395,6 +395,142 @@ class BitcoinReviewTest {
         val row = review.sections.single { it.heading == "Inputs" }.rows.single { it.field?.value == "bitcoin.input.0.script" }
         assertEquals("Script", row.label)
         assertEquals("OP_RETURN 68656c6c6f (hello)", row.value?.text())
+    }
+
+    /**
+     * A review at [version] whose input 0 is final, then one input for each of [sequences], so the first of them is input 1, as the review's
+     * input rows number it. Input 0 holds no relative lock.
+     */
+    private fun lockedReview(version: Long, vararg sequences: Long): Review = reviewOf(
+        request(feeSats = 10_000L).copy(
+            version = version,
+            inputs = (listOf(FINAL_SEQUENCE) + sequences.toList()).mapIndexed { i, sequence ->
+                BtcReviewInput(i, OutPoint(first.txid, i.toLong()), 10_000L, true, owned, sequence)
+            },
+        ),
+    )
+
+    private fun Review.relativeLocks() = warnings.filter { it.code == "bitcoin.relative-lock" }
+
+    private fun Review.sequenceRow(input: Int): String? =
+        sections.single { it.heading == "Inputs" }.rows.single { it.field?.value == "bitcoin.input.$input.sequence" }.value?.text()
+
+    private fun lockText(until: String, input: Int) =
+        "This transaction has a relative lock: it cannot confirm until $until after the coin of input $input confirmed."
+
+    @Test
+    fun aBlockRelativeLockIsACautionAndIsNamedOnItsSequenceRow() {
+        val review = lockedReview(2L, 0x0000FFFFL)
+        val warning = review.relativeLocks().single()
+        assertEquals(Danger.CAUTION, warning.level)
+        assertEquals(lockText("65535 blocks", 1), warning.message)
+        assertNull(warning.acknowledge)
+        assertEquals(emptyList(), review.checkLabels())
+        assertNotNull(Approval.of(review, emptySet(), "wallet", 0, ByteArray(0)))
+        assertEquals("0x0000FFFF, replace-by-fee on, relative lock 65535 blocks", review.sequenceRow(1))
+        assertEquals("0xFFFFFFFF, replace-by-fee off", review.sequenceRow(0))
+    }
+
+    @Test
+    fun aTimeRelativeLockIsACautionInDaysHoursAndMinutes() {
+        // 3 x 512 s is 1536 s, 25 minutes and 36 seconds, cut down to whole minutes.
+        val review = lockedReview(2L, 0x00400003L)
+        val warning = review.relativeLocks().single()
+        assertEquals(Danger.CAUTION, warning.level)
+        assertEquals(lockText("25 minutes", 1), warning.message)
+        assertNull(warning.acknowledge)
+        assertEquals("0x00400003, replace-by-fee on, relative lock 25 minutes", review.sequenceRow(1))
+    }
+
+    @Test
+    fun theLongestTimeLockReadsInDaysHoursAndMinutes() {
+        // 65535 x 512 s is 33553920 s: 388 days, 8 hours, 32 minutes and 0 seconds.
+        val review = lockedReview(2L, 0x0040FFFFL)
+        assertEquals(lockText("388 days, 8 hours, 32 minutes", 1), review.relativeLocks().single().message)
+        assertEquals("0x0040FFFF, replace-by-fee on, relative lock 388 days, 8 hours, 32 minutes", review.sequenceRow(1))
+    }
+
+    @Test
+    fun aUnitOfOneIsSingularAndAUnitOfZeroIsLeftOut() {
+        assertEquals("1 block", relativeLockText(RelativeLock.Blocks(1L)))
+        assertEquals("1 day, 1 hour, 1 minute", relativeLockText(RelativeLock.Time(86_400L + 3_600L + 60L + 59L)))
+        assertEquals("2 days, 5 minutes", relativeLockText(RelativeLock.Time(2 * 86_400L + 5 * 60L)))
+        assertEquals("1 hour", relativeLockText(RelativeLock.Time(3_600L)))
+        assertEquals(lockText("1 block", 1), lockedReview(2L, 0x00000001L).relativeLocks().single().message)
+        // 0x00400070 is 112 x 512 s = 57344 s: 15 hours, 55 minutes and 44 seconds, with no day.
+        assertEquals(lockText("15 hours, 55 minutes", 1), lockedReview(2L, 0x00400070L).relativeLocks().single().message)
+    }
+
+    @Test
+    fun oneCautionPerKindNamesTheInputWithTheLongestLock() {
+        val review = lockedReview(2L, 0x00000005L, 0x00000090L, 0x00400002L)
+        assertEquals(
+            listOf(Danger.CAUTION to lockText("144 blocks", 2), Danger.CAUTION to lockText("17 minutes", 3)),
+            review.relativeLocks().map { it.level to it.message },
+        )
+        assertEquals("0x00000005, replace-by-fee on, relative lock 5 blocks", review.sequenceRow(1))
+        assertEquals("0x00000090, replace-by-fee on, relative lock 144 blocks", review.sequenceRow(2))
+        assertEquals("0x00400002, replace-by-fee on, relative lock 17 minutes", review.sequenceRow(3))
+    }
+
+    @Test
+    fun equalLocksNameTheFirstInput() {
+        val review = lockedReview(2L, 0x0000000AL, 0x0000000AL, 0x00400004L, 0x00400004L)
+        assertEquals(listOf(lockText("10 blocks", 1), lockText("34 minutes", 3)), review.relativeLocks().map { it.message })
+    }
+
+    @Test
+    fun versionOneHasNoRelativeLock() {
+        val review = lockedReview(1L, 0x0000FFFFL)
+        assertEquals(emptyList(), review.relativeLocks())
+        assertEquals("0x0000FFFF, replace-by-fee on", review.sequenceRow(1))
+    }
+
+    @Test
+    fun theDisableBitMeansNoRelativeLock() {
+        val review = lockedReview(2L, 0x8000FFFFL)
+        assertEquals(emptyList(), review.relativeLocks())
+        assertEquals("0x8000FFFF, replace-by-fee on", review.sequenceRow(1))
+    }
+
+    @Test
+    fun aLockOfZeroIsNoLock() {
+        val review = lockedReview(2L, 0x00400000L, 0x00000000L)
+        assertEquals(emptyList(), review.relativeLocks())
+        assertEquals("0x00400000, replace-by-fee on", review.sequenceRow(1))
+        assertEquals("0x00000000, replace-by-fee on", review.sequenceRow(2))
+    }
+
+    @Test
+    fun ordinarySequencesHaveNoRelativeLock() {
+        val review = lockedReview(2L, 0xFFFFFFFEL, 0xFFFFFFFFL, 0xFFFFFFFDL)
+        assertEquals(emptyList(), review.relativeLocks())
+        assertEquals("0xFFFFFFFE, replace-by-fee off", review.sequenceRow(1))
+        assertEquals("0xFFFFFFFF, replace-by-fee off", review.sequenceRow(2))
+        assertEquals("0xFFFFFFFD, replace-by-fee on", review.sequenceRow(3))
+    }
+
+    @Test
+    fun aVersionAboveTwoKeepsTheRelativeLock() {
+        val review = lockedReview(3L, 0x00000005L)
+        assertEquals(listOf(Danger.CAUTION to lockText("5 blocks", 1)), review.relativeLocks().map { it.level to it.message })
+        assertEquals("0x00000005, replace-by-fee on, relative lock 5 blocks", review.sequenceRow(1))
+    }
+
+    /** The version is a row "Version" with its number, directly before the Locktime row, and it is shown, not excluded. */
+    @Test
+    fun theVersionIsShownAsARow() {
+        for (version in listOf(1L, 2L)) {
+            val review = lockedReview(version, 0xFFFFFFFDL)
+            val rows = review.sections.single { it.heading == "Transaction" }.rows
+            assertEquals(listOf("Script Type", "Fee", "Estimated Size", "Version", "Locktime"), rows.map { it.label })
+            val row = rows.single { it.label == "Version" }
+            assertEquals("$version", row.value?.text())
+            assertEquals(FieldPath("bitcoin.version"), row.field)
+            assertTrue(FieldPath("bitcoin.version") in review.coverage.decoded)
+            assertFalse(FieldPath("bitcoin.version") in review.coverage.excluded)
+            assertEquals(emptySet(), review.unaccounted())
+        }
     }
 }
 
