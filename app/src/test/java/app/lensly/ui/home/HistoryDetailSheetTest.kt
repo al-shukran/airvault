@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.airvault.core.model.ChainId
+import app.airvault.core.model.RecordRow
 import app.lensly.app.ALGORAND_FAMILY
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.BITCOIN_FAMILY
@@ -14,6 +15,7 @@ import app.lensly.app.EVM_FAMILY
 import app.lensly.app.InternalAccount
 import app.lensly.app.SOLANA_FAMILY
 import app.lensly.app.addressKeyOf
+import app.lensly.app.canonicalAddressOn
 import app.lensly.app.sign.BitcoinRecordFacts
 import app.lensly.app.sign.BitcoinRecordOutput
 import app.lensly.app.sign.ReviewKind
@@ -23,6 +25,7 @@ import app.lensly.core.registry.NetworkEntry
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.theme.LumenTheme
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,7 +64,7 @@ class HistoryDetailSheetTest {
         address: String? = null,
         to: String? = null,
         amount: String? = null,
-        params: List<Pair<String, String>> = emptyList(),
+        params: List<RecordRow> = emptyList(),
         bitcoin: BitcoinRecordFacts? = null,
     ) = ReviewRecord(
         atMs = 1_700_000_000_000L,
@@ -182,7 +185,7 @@ class HistoryDetailSheetTest {
     @Test
     fun aTapOnASolanaProgramOpensItOnSolana() {
         val opened = mutableListOf<Pair<String, ChainId>>()
-        val rec = record(networkName = "Solana", address = sender, params = listOf("Program" to solanaProgram))
+        val rec = record(networkName = "Solana", address = sender, params = listOf(RecordRow("Program", solanaProgram, isAddress = true)))
 
         setSheet(rec, onOpen = { a, c -> opened += a to c })
         compose.onNodeWithText(groupAddress(solanaProgram)).performClick()
@@ -193,7 +196,7 @@ class HistoryDetailSheetTest {
     @Test
     fun aTapOnAnAlgorandCreatorOpensItOnAlgorand() {
         val opened = mutableListOf<Pair<String, ChainId>>()
-        val rec = record(networkName = "Algorand Testnet", address = algorandSender, params = listOf("Asset creator" to algorandCreator))
+        val rec = record(networkName = "Algorand Testnet", address = algorandSender, params = listOf(RecordRow("Asset creator", algorandCreator, isAddress = true)))
 
         setSheet(rec, onOpen = { a, c -> opened += a to c })
         compose.onNodeWithText(groupAddress(algorandCreator)).performClick()
@@ -204,10 +207,44 @@ class HistoryDetailSheetTest {
     /** The record row of an empty array of a typed message shows the array's label with the text "(none)", as a text row. */
     @Test
     fun anEmptyArrayShowsAsNone() {
-        setSheet(record(kind = ReviewKind.MESSAGE, networkName = "Ethereum", address = sender, params = listOf("items (uint256[])" to "(none)")))
+        setSheet(record(kind = ReviewKind.MESSAGE, networkName = "Ethereum", address = sender, params = listOf(RecordRow("items (uint256[])", "(none)", isAddress = false))))
 
         compose.onNodeWithText("items (uint256[])").assertIsDisplayed()
         compose.onNodeWithText("(none)").assertIsDisplayed()
+    }
+
+    /**
+     * A typed-data string the review showed as text stays a text row in the history, in the same characters, even when it reads as an address.
+     * A value the review showed as an address stays an address row (#2307).
+     */
+    @Test
+    fun aTextRowThatReadsAsAnAddressStaysText() {
+        val owner = "0x1111111254eeb25477b68fb85ed929f73a960582"
+        val rows = listOf(RecordRow("note (string)", recipient, isAddress = false), RecordRow("owner (address)", owner, isAddress = true))
+
+        setSheet(record(kind = ReviewKind.MESSAGE, networkName = "Ethereum", address = sender, params = rows))
+
+        compose.onNodeWithText(recipient).assertExists()
+        compose.onAllNodesWithText(groupAddress(recipient)).assertCountEquals(0)
+        compose.onNodeWithText(groupAddress(owner)).assertExists()
+        compose.onAllNodesWithText(owner).assertCountEquals(0)
+    }
+
+    /**
+     * A string member the review showed as an address, in the letter case it was signed in and not the checksum case, is an address row in the
+     * history with the same characters as the review (#2307).
+     */
+    @Test
+    fun anAddressShownInItsSignedCaseIsShownTheSameInHistory() {
+        val signedCase = "0x9F8F72AA9304c8b593d555f12ef6589cc3a579a2"
+        // The signed case is not the checksum case, so the text alone does not read as an address.
+        assertNull(canonicalAddressOn(signedCase, EVM_FAMILY))
+        val rows = listOf(RecordRow("destination (string)", signedCase, isAddress = true))
+
+        setSheet(record(kind = ReviewKind.MESSAGE, networkName = "Ethereum", address = sender, params = rows))
+
+        compose.onNodeWithText(groupAddress(signedCase)).assertExists()
+        compose.onAllNodesWithText(signedCase).assertCountEquals(0)
     }
 
     @Test

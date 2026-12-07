@@ -10,6 +10,7 @@ import app.airvault.chains.solana.signer.SolSignRequest
 import app.airvault.chains.solana.solanaManifest
 import app.airvault.core.islands.RequestAcceptance
 import app.airvault.core.model.ChainId
+import app.airvault.core.model.RecordRow
 import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.recordFacts
 import app.airvault.core.model.text
@@ -141,9 +142,9 @@ internal fun requestHashOf(request: AppRequest): String = sha256Hex(request.cano
  * The rows a record keeps: the facts, such as the network's cluster and the fees, then the rows the owner read. All of them up to
  * [MAX_RECORD_ROWS]; otherwise the first rows and a note of how many were left out.
  */
-private fun keptRows(rows: List<Pair<String, String>>): List<Pair<String, String>> =
+private fun keptRows(rows: List<RecordRow>): List<RecordRow> =
     if (rows.size > MAX_RECORD_ROWS) {
-        rows.take(MAX_RECORD_ROWS - 1) + ("More" to "${rows.size - MAX_RECORD_ROWS + 1} rows not kept")
+        rows.take(MAX_RECORD_ROWS - 1) + RecordRow("More", "${rows.size - MAX_RECORD_ROWS + 1} rows not kept", isAddress = false)
     } else {
         rows
     }

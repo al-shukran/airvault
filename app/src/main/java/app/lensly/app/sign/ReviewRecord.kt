@@ -3,6 +3,7 @@ package app.lensly.app.sign
 import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.airvault.chains.bitcoin.signer.btcText
 import app.airvault.core.model.Danger
+import app.airvault.core.model.RecordRow
 import app.airvault.core.model.Review
 import app.lensly.app.BitcoinReviewed
 import app.lensly.core.wallet.toHex
@@ -88,7 +89,7 @@ data class BitcoinRecordFacts(
  *
  * The facts are the ones the owner saw. A refusal before any review keeps what the request named: its network, its origin and the
  * reason. Every address is kept in full, and so is the text of a message or the decoded arguments of a call, in [params]. [fee]
- * and [params] are label and value rows, in the order they were shown.
+ * and [params] are [RecordRow]s in the order they were shown, each with the kind the review gave it: address or text.
  */
 data class ReviewRecord(
     val atMs: Long,
@@ -108,9 +109,9 @@ data class ReviewRecord(
     val amount: String?,
     /** The contract of the token that moves, in full. Null for a native transfer and for a message. */
     val tokenContract: String?,
-    val fee: List<Pair<String, String>>,
+    val fee: List<RecordRow>,
     /** The decoded arguments of a call, or the text of a message. */
-    val params: List<Pair<String, String>>,
+    val params: List<RecordRow>,
     val origin: String?,
     /** The reason the request was refused. Null when it was not refused. */
     val refusal: String?,

@@ -34,7 +34,7 @@ class AppRecordFactsTest {
                 "Max Fee" to "5100 lamports",
                 "Amount" to "1 SOL",
             ),
-            record.params,
+            record.params.map { it.label to it.text },
         )
     }
 

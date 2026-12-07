@@ -12,6 +12,7 @@ import app.airvault.chains.solana.signer.toReview
 import app.airvault.chains.solana.solanaManifest
 import app.airvault.core.model.Danger
 import app.airvault.core.model.FieldPath
+import app.airvault.core.model.RecordRow
 import app.airvault.core.model.SummaryPart
 import app.airvault.core.model.text
 import app.airvault.core.model.unaccounted
@@ -309,7 +310,7 @@ class SolanaReviewRowsTest {
         val record = recordOf(appRequest(sol), review(sol))
 
         assertEquals(ReviewKind.MESSAGE, record.kind)
-        assertContains(record.params, "Message" to "hello")
+        assertContains(record.params, RecordRow("Message", "hello", isAddress = false))
         assertEquals(MessageDigest.getInstance("SHA-256").digest(signData).toHex(), record.dataHash)
     }
 
@@ -343,7 +344,7 @@ class SolanaReviewRowsTest {
         // The record keeps the header (the cluster and the facts) before the rows the owner read.
         val reviewed = review.toReview()
         val header = (listOfNotNull(reviewed.network.row) + reviewed.facts).map { it.label to it.value.text() }
-        assertEquals(header + solanaRows(review), record.params)
+        assertEquals(header + solanaRows(review), record.params.map { it.label to it.text })
         assertEquals(MessageDigest.getInstance("SHA-256").digest(signData).toHex(), record.dataHash)
     }
 
@@ -369,8 +370,8 @@ class SolanaReviewRowsTest {
         val record = recordOf(appRequest(request(signData)), review)
 
         assertEquals(200, record.params.size)
-        assertEquals("More", record.params.last().first)
-        assertContains(record.params.last().second, "rows not kept")
+        assertEquals("More", record.params.last().label)
+        assertContains(record.params.last().text, "rows not kept")
     }
 
     @Test

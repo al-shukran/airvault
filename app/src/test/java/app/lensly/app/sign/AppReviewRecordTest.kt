@@ -15,6 +15,7 @@ import app.airvault.chains.evm.signer.EvmReviewBuilder
 import app.airvault.chains.evm.signer.EvmReviewResult
 import app.airvault.core.model.ChainId
 import app.airvault.core.model.Danger
+import app.airvault.core.model.RecordRow
 import app.airvault.core.model.Warning
 import app.airvault.core.signer.AppRequest
 import app.airvault.core.signer.RequestHeader
@@ -70,12 +71,12 @@ class AppReviewRecordTest {
         assertNull(record.refusal)
         assertEquals(
             listOf(
-                "Sender" to SENDER_ADDRESS,
-                "Receiver" to RECEIVER_ADDRESS,
-                "Amount" to "1.500000 ALGO",
-                "Fee" to "0.001000 ALGO",
-                "Valid from Round" to "50000000",
-                "Valid until Round" to "50001000",
+                RecordRow("Sender", SENDER_ADDRESS, isAddress = true),
+                RecordRow("Receiver", RECEIVER_ADDRESS, isAddress = true),
+                RecordRow("Amount", "1.500000 ALGO", isAddress = false),
+                RecordRow("Fee", "0.001000 ALGO", isAddress = false),
+                RecordRow("Valid from Round", "50000000", isAddress = false),
+                RecordRow("Valid until Round", "50001000", isAddress = false),
             ),
             record.params,
         )
@@ -150,12 +151,12 @@ class AppReviewRecordTest {
         )
 
         assertEquals(
-            listOf("items (uint256[])" to "(none)", "tags (string[])" to "(none)", "ids (uint256[])" to "(none)"),
-            record.params.filter { it.second == "(none)" },
+            listOf("items (uint256[])", "tags (string[])", "ids (uint256[])").map { RecordRow(it, "(none)", isAddress = false) },
+            record.params.filter { it.text == "(none)" },
         )
-        assertEquals("items (uint256[])" to "(none)", record.params[record.params.indexOfFirst { it.first == "owner (address)" } + 1])
+        assertEquals(RecordRow("items (uint256[])", "(none)", isAddress = false), record.params[record.params.indexOfFirst { it.label == "owner (address)" } + 1])
         // The headings of the struct, the array and its item show no value, so the record still leaves them out.
-        assertTrue(record.params.none { it.first == "detail (Detail)" || it.first == "groups (Group[])" || it.first == "[0] (Group)" })
+        assertTrue(record.params.none { it.label == "detail (Detail)" || it.label == "groups (Group[])" || it.label == "[0] (Group)" })
     }
 
     @Test
