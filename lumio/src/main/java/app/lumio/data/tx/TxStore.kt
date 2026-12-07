@@ -34,7 +34,7 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
     suspend fun put(txs: List<LumioTx>) {
         for (tx in txs) {
             val txId = keys.name(TX_LABEL, tx.id)
-            val accountKey = accountKeyOf(tx.account)
+            val accountKey = keys.accountKey(tx.account)
             if (dao.row(txId, accountKey)?.settled == true) continue
             val terms = termsOf(tx).map { TxTermRow(txId, accountKey, keys.name(TERM_LABEL, it)) }
             dao.writeRow(rowOf(tx, txId, accountKey), terms)
@@ -46,7 +46,7 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
      * that is settled, is not removed here: only a pending row that the network no longer lists goes.
      */
     suspend fun dropPending(account: String, network: NetworkId, keep: Set<String>) {
-        val accountKey = accountKeyOf(account)
+        val accountKey = keys.accountKey(account)
         val net = networkKey(network)
         val kept = keep.mapTo(HashSet()) { keys.name(TX_LABEL, it).asList() }
         for (row in dao.rowsOf(accountKey)) {
@@ -65,7 +65,7 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
      * it with the wallet's accounts, so the database keeps no history of a wallet that is no longer paired.
      */
     suspend fun removeAccounts(accounts: Collection<String>) {
-        val txIds = accounts.flatMap { account -> dao.rowsOf(accountKeyOf(account)).onEach { dao.removeRow(it.txId, it.accountKey) }.map { it.txId } }
+        val txIds = accounts.flatMap { account -> dao.rowsOf(keys.accountKey(account)).onEach { dao.removeRow(it.txId, it.accountKey) }.map { it.txId } }
         txIds.distinctBy { it.asList() }.filterNot { dao.hasRow(it) }.forEach { dao.writeComment(it, COMMENT_KEY, comment = null, terms = emptyList()) }
     }
 
@@ -90,7 +90,7 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
 
     /** The counterparties of the account's transactions that are not spam: the addresses the account has dealt with. */
     suspend fun counterparties(account: String): Set<String> =
-        dao.rowsOf(accountKeyOf(account)).asSequence().filter { !it.spam }.mapNotNull { open(it)?.counterparty }.toSet()
+        dao.rowsOf(keys.accountKey(account)).asSequence().filter { !it.spam }.mapNotNull { open(it)?.counterparty }.toSet()
 
     /**
      * The transactions that [query] matches, in its order. The store is read once for the call, so a screen that shows a page and counts the matches
@@ -138,7 +138,7 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
 
     /** The transaction [txId] of [account] as the store holds it, or null when it is not there or does not open. */
     suspend fun tx(account: String, txId: String): LumioTx? =
-        dao.row(keys.name(TX_LABEL, txId), accountKeyOf(account))?.let { open(it) }
+        dao.row(keys.name(TX_LABEL, txId), keys.accountKey(account))?.let { open(it) }
 
     /** Every comment in the store. A comment that does not open under the key is left out. */
     suspend fun comments(): List<TxNote> = dao.comments().mapNotNull { openComment(it) }
@@ -161,7 +161,7 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
         val clauses = ArrayList<String>()
         if (query.accounts.isNotEmpty()) {
             clauses += "t.accountKey IN (${marks(query.accounts.size)})"
-            query.accounts.forEach { args += accountKeyOf(it) }
+            query.accounts.forEach { args += keys.accountKey(it) }
         }
         if (query.assets.isNotEmpty()) {
             clauses += "t.assetKey IN (${marks(query.assets.size)})"
@@ -249,9 +249,6 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
         return TxNote(payload.txId, payload.text, row.updatedAt)
     }
 
-    private fun accountKeyOf(account: String): ByteArray =
-        keys.name(ACCOUNT_LABEL, if (account.startsWith("0x")) account.lowercase() else account)
-
     private fun assetNameOf(ref: TxAssetRef): String = "${networkKey(ref.network)}|${ref.contract?.lowercase() ?: NATIVE}"
 
     private fun rowAad(txId: ByteArray, accountKey: ByteArray): ByteArray = ROW_AAD + txId + accountKey
@@ -268,7 +265,6 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
     companion object {
         private const val NATIVE = "native"
         private const val TX_LABEL = "tx"
-        private const val ACCOUNT_LABEL = "account"
         private const val ASSET_LABEL = "asset"
         private const val TERM_LABEL = "term"
         private const val PURGE_PAGE = 200

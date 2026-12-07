@@ -32,6 +32,7 @@ import fr.acinq.bitcoin.Base58
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.security.SecureRandom
+import java.util.UUID
 
 /** The fee of a one-signature transfer: 5000 lamports. */
 const val SOLANA_FEE_LAMPORTS = 5_000L
@@ -76,6 +77,8 @@ class SolanaSendPlan(
     val window: SetupWindow? = null,
     /** The SPL token that the send moves, or null for a SOL send. A token send moves [SplSendToken.amount] and no lamports. */
     val token: SplSendToken? = null,
+    /** The ID of the send, made when the send is prepared. Its broadcast attempts are stored under it. */
+    val sendId: String = UUID.randomUUID().toString(),
 ) {
     /** The sender's address, in base58. */
     val senderAddress: String get() = account.address

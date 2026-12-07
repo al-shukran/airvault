@@ -53,6 +53,8 @@ import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
+import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.recordBroadcast
 import app.lumio.evm.EvmAdvanced
 import app.lumio.evm.EvmCatalog
 import app.lumio.evm.EvmChain
@@ -341,9 +343,17 @@ internal fun SendRoute(
                 onSuccess = { paired ->
                     val reads = app.evmReadsFor(checkNotNull(session))
                     val chain = scanning.send.chain
+                    val attempts = app.lumioVault()?.takeIf { it.session === session }?.attempts
                     val machine = SubmitMachine(
                         signed = paired,
-                        broadcast = { sent -> withContext(Dispatchers.IO) { EvmSend.broadcast(reads, chain, sent) } },
+                        broadcast = { sent ->
+                            withContext(Dispatchers.IO) {
+                                EvmSend.broadcast(reads, chain, sent).also { txid ->
+                                    val send = scanning.send
+                                    attempts.recordBroadcast(send.sendId, send.from, NetworkId(Networks.evm(chain.chainId), chain.testnet), txid, send.maxFeeWei, AttemptSlot.Evm(send.nonce))
+                                }
+                            }
+                        },
                         describe = { error -> SubmitFailure(ownerWords(error, BROADCAST_FAILED)) },
                     )
                     notice = null

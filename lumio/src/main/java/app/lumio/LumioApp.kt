@@ -311,6 +311,7 @@ class LumioApp : Application(), VaultApplication {
             receiveShareDir(this@LumioApp).deleteRecursively()
             vault.cache.purgeUnreadable()
             scanQueue.purgeUnreadable()
+            vault.attempts.purgeUnreadable()
             // Last, because it also empties the database log, which holds the rows that the purges before it deleted.
             vault.txs.purgeUnreadable()
             vault.store.retain(bitcoinRefs(session).map { it.key }.toSet())
