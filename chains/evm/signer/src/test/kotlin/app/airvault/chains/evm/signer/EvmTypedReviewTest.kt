@@ -155,6 +155,9 @@ private fun typedReview(json: String, registry: Registry = TYPED_REGISTRY, chain
     return review
 }
 
+/** The note of a row whose signed text holds a character outside basic Latin. */
+private const val BASIC_LATIN_NOTE = "Has letters or marks outside basic Latin. Other text can look the same."
+
 /** The row of [label] in the section [heading]. */
 private fun rowOf(review: Review, heading: String, label: String): ReviewRow =
     review.sections.single { it.heading == heading }.rows.single { it.label == label }
@@ -513,6 +516,50 @@ class EvmTypedReviewTest {
         assertEquals("\"x\"", plain)
         assertEquals("\"x\\\"\"", withQuote)
         assertTrue(plain != withQuote)
+    }
+
+    @Test
+    fun aLatinOnlyStringHasNoNote() {
+        val row = rowOf(typedReview(mailJson(contents = "Hello, world 1.0")), "Message", "contents (string)")
+
+        assertEquals("\"Hello, world 1.0\"", row.value.text())
+        assertEquals(emptyList(), row.notes)
+    }
+
+    @Test
+    fun aStringWithACombiningMarkHasTheNote() {
+        val row = rowOf(typedReview(mailJson(contents = "Cafe\u0301")), "Message", "contents (string)")
+
+        assertEquals("\"Cafe\u0301\"", row.value.text())
+        assertEquals(listOf(BASIC_LATIN_NOTE), row.notes)
+    }
+
+    /** "Pay" with the Cyrillic a, U+0430, reads like the Latin word but is other signed text. */
+    @Test
+    fun aStringWithACyrillicLetterHasTheNote() {
+        val row = rowOf(typedReview(mailJson(contents = "P\u0430y")), "Message", "contents (string)")
+
+        assertEquals("\"P\u0430y\"", row.value.text())
+        assertEquals(listOf(BASIC_LATIN_NOTE), row.notes)
+    }
+
+    @Test
+    fun aDomainNameOutsideBasicLatinHasTheNote() {
+        val latin = rowOf(typedReview(mailJson()), "Domain", "Name")
+        val row = rowOf(typedReview(mailJson().replace("\"Mailer\"", "\"M\u0430iler\"")), "Domain", "Name")
+
+        assertEquals(emptyList(), latin.notes)
+        assertEquals("\"M\u0430iler\"", row.value.text())
+        assertEquals(listOf(BASIC_LATIN_NOTE), row.notes)
+    }
+
+    /** A string shown as hex shows no letters that could look like others, so it carries only the not-printable note. */
+    @Test
+    fun aNotPrintableStringHasOnlyTheNotPrintableNote() {
+        val row = rowOf(typedReview(mailJson(contents = "caf\u00e9" + String(Character.toChars(0xE0001)))), "Message", "contents (string)")
+
+        assertEquals("0x636166c3a9f3a08081", row.value.text())
+        assertEquals(listOf("Not printable"), row.notes)
     }
 
     @Test

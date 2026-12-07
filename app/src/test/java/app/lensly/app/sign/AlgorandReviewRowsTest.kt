@@ -13,6 +13,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import org.junit.Test
 
+/** The note of a row whose signed text holds a character outside basic Latin. */
+private const val BASIC_LATIN_NOTE = "Has letters or marks outside basic Latin. Other text can look the same."
+
 /** A catalog that names USDC on mainnet and on testnet, as the bundled catalog does. */
 private val CATALOG: AsaCatalog = AsaCatalog.parse(
     """
@@ -90,6 +93,21 @@ class AlgorandReviewRowsTest {
         val review = reviewOf(PAY_NOTE_CLOSE.replace(NOTE_BIN, "c4020001"))
 
         assertEquals("0x0001", algorandRows(review).single { it.first == "Note (Hex)" }.second)
+    }
+
+    /** "rent for March" with the Cyrillic a, U+0430, has the note; the note of the vector, in Latin letters, has none. */
+    @Test
+    fun aNoteOutsideBasicLatinHasTheNote() {
+        val text = "rent for M\u0430rch"
+        val note = text.toByteArray(Charsets.UTF_8)
+        val bin = "c4" + "%02x".format(note.size) + note.joinToString("") { "%02x".format(it) }
+        fun noteRow(review: AlgorandRequestReview) = review.toReview().sections.flatMap { it.rows }.single { it.label == "Note (Text)" }
+        val cyrillic = noteRow(reviewOf(PAY_NOTE_CLOSE.replace(NOTE_BIN, bin)))
+        val latin = noteRow(reviewOf(PAY_NOTE_CLOSE))
+
+        assertEquals(text, cyrillic.value.text())
+        assertEquals(listOf(BASIC_LATIN_NOTE), cyrillic.notes)
+        assertEquals(emptyList(), latin.notes)
     }
 
     @Test

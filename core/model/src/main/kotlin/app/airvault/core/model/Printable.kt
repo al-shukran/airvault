@@ -83,6 +83,17 @@ fun isPrintableText(text: String): Boolean {
 /** The note a row carries when its text is shown as hex, because a character of the text is not printable. */
 const val NOT_PRINTABLE_NOTE = "Not printable"
 
+/**
+ * The note a row carries when the signed text it shows holds a character [outsideBasicLatin]: a letter or mark that can look like another, so
+ * other text can look the same on screen.
+ */
+const val OUTSIDE_BASIC_LATIN_NOTE = "Has letters or marks outside basic Latin. Other text can look the same."
+
+/** True when [text] holds a code point outside U+0020 to U+007E other than a line feed, a carriage return or a tab. */
+fun outsideBasicLatin(text: String): Boolean = text.codePoints().anyMatch {
+    it !in 0x20..0x7E && it != '\n'.code && it != '\r'.code && it != '\t'.code
+}
+
 /** [text]'s UTF-8 bytes as hex with a 0x prefix: how a review shows text that is not printable. */
 fun utf8Hex(text: String): String = "0x" + hexText(text.toByteArray(StandardCharsets.UTF_8))
 
