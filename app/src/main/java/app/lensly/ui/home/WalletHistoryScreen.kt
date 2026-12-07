@@ -66,6 +66,7 @@ import app.lensly.ui.sign.MutedText
 import app.lensly.ui.sign.ChainNetworkLogo
 import app.lensly.ui.sign.ReviewAddress
 import app.airvault.chains.bitcoin.signer.btcText
+import app.airvault.chains.bitcoin.signer.tenthsText
 import app.lensly.ui.sign.groupHex
 import app.lensly.ui.theme.LenslySpacing
 import app.lensly.ui.theme.LocalLumenPalette
@@ -78,7 +79,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.Locale
 
 
 private const val EMPTY_BODY =
@@ -426,12 +426,15 @@ private fun BitcoinFacts(
         MonoText(facts.feeSats?.let { "$it sat (${btcText(it)})" } ?: "Unknown")
     }
     FactRow("Fee Rate") {
-        MonoText(facts.feeRateSatPerVb?.let { String.format(Locale.ROOT, "%.1f sat/vB", it) } ?: "Unknown")
+        MonoText(feeRateText(facts.feeRateTenths))
     }
     facts.notices.forEach { notice ->
         FactRow(if (notice.level == NoticeLevel.BLOCK) "Blocked" else "Warning") { FactText(notice.text) }
     }
 }
+
+/** A recorded fee rate in the review's own text, such as "12.3 sat/vB", or "Unknown" when the fee was not known. */
+internal fun feeRateText(tenths: Long?): String = tenths?.let { "${tenthsText(it)} sat/vB" } ?: "Unknown"
 
 /**
  * Label and value rows, as the review showed them. A value that is an address on [chain] is an address row, and any other value is in the

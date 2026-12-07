@@ -167,7 +167,7 @@ class HistoryDetailSheetTest {
                 BitcoinRecordOutput(address = bitcoinChange, amountSats = 60_000, isOwnChange = true),
             ),
             feeSats = 500,
-            feeRateSatPerVb = 2.0,
+            feeRateTenths = 20L,
             notices = emptyList(),
         )
         val opened = mutableListOf<Pair<String, ChainId>>()
@@ -225,7 +225,7 @@ class HistoryDetailSheetTest {
             accountAddress = "tb1qaccount",
             outputs = listOf(BitcoinRecordOutput(address = bitcoinPaid, amountSats = 30_000, isOwnChange = false)),
             feeSats = 500,
-            feeRateSatPerVb = 2.0,
+            feeRateTenths = 20L,
             notices = emptyList(),
         )
 
@@ -247,7 +247,7 @@ class HistoryDetailSheetTest {
                 BitcoinRecordOutput(address = bitcoinChange, amountSats = 60_000, isOwnChange = true),
             ),
             feeSats = 500,
-            feeRateSatPerVb = 2.0,
+            feeRateTenths = 20L,
             notices = emptyList(),
         )
 

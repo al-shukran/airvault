@@ -65,7 +65,7 @@ class RecordAddressesTest {
                 BitcoinRecordOutput(address = bitcoinChange, amountSats = 60_000, isOwnChange = true),
             ),
             feeSats = 500,
-            feeRateSatPerVb = 2.0,
+            feeRateTenths = 20L,
             notices = emptyList(),
         )
         val rec = record(kind = ReviewKind.BITCOIN_TRANSACTION, networkName = "Bitcoin Testnet4", bitcoin = facts)

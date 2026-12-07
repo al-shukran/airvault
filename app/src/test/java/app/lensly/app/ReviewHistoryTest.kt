@@ -310,7 +310,7 @@ class ReviewHistoryTest {
                 BitcoinRecordOutput(address = "tb1qchange", amountSats = 60_000L, isOwnChange = true),
             ),
             feeSats = 10_000L,
-            feeRateSatPerVb = 71.4,
+            feeRateTenths = 714L,
             notices = listOf(
                 BitcoinRecordNotice(NoticeLevel.WARN, "The fee is 33.3% of the amount sent to others."),
                 BitcoinRecordNotice(NoticeLevel.BLOCK, "Input 0 has no previous transaction."),
@@ -318,20 +318,25 @@ class ReviewHistoryTest {
         ),
     )
 
+    /** Every fact is read back as written, the fee rate's tenths too, up to the largest Long, far above 2^53. */
     @Test
     fun aBitcoinRecordIsListedWithEveryFactUnchanged() {
         val wallet = newWallet("MAIN")
+        val large = listOf((1L shl 53) + 1, Long.MAX_VALUE).mapIndexed { i, tenths ->
+            bitcoinReviewOf(atMs = 6_001L + i).let { it.copy(bitcoin = it.bitcoin?.copy(feeRateTenths = tenths)) }
+        }
 
         history.append(wallet, bitcoinReviewOf(atMs = 6_000L))
+        large.forEach { history.append(wallet, it) }
 
-        assertEquals(listOf(bitcoinReviewOf(atMs = 6_000L)), history.list(wallet))
+        assertEquals(large.reversed() + bitcoinReviewOf(atMs = 6_000L), history.list(wallet))
     }
 
     @Test
     fun aBitcoinRecordWithAnUnknownFeeKeepsItsNullsAndKindInTheWallet() {
         val wallet = newWallet("MAIN")
         val unknownFee = bitcoinReviewOf(atMs = 7_000L).copy(
-            bitcoin = bitcoinReviewOf(atMs = 7_000L).bitcoin?.copy(feeSats = null, feeRateSatPerVb = null, notices = emptyList()),
+            bitcoin = bitcoinReviewOf(atMs = 7_000L).bitcoin?.copy(feeSats = null, feeRateTenths = null, notices = emptyList()),
         )
 
         history.append(wallet, unknownFee)
