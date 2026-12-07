@@ -224,10 +224,11 @@ private fun AlgorandRequestReview.accounted(field: AlgoSignedField, chain: Chain
         Fields.lastValid,
         listOf(ReviewRow("Valid until Round", DisplayValue.Number(field.round.toBig()), Fields.lastValid)),
     )
+    // An omitted genesis ID is not signed, so it needs no exclusion. The network is then the one its genesis hash names.
     is AlgoSignedField.GenesisId -> Accounted(
         Fields.genesisId,
         emptyList(),
-        exclusion = "the header names the network by its genesis ID",
+        exclusion = "the header names the network by its genesis ID".takeIf { field.id.isNotEmpty() },
     )
     is AlgoSignedField.GenesisHash -> Accounted(
         Fields.genesisHash,

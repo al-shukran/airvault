@@ -7,6 +7,7 @@ import app.lensly.core.wallet.toHex
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
@@ -78,10 +79,10 @@ class AlgoTxnEncoderTest {
     }
 
     @Test
-    fun `an all-zero receiver is refused`() {
-        val txn = payment().copy(receiver = ByteArray(32))
-        val error = assertFailsWith<AlgoTxnException> { AlgoTxnEncoder.encodePayment(txn) }
-        assertTrue(checkNotNull(error.message).contains("This transaction has a zero or empty field"))
+    fun `an all-zero receiver is left out and decodes to the zero address`() {
+        val encoded = AlgoTxnEncoder.encodePayment(payment(amount = 0UL).copy(receiver = ByteArray(32)))
+        assertFalse(AlgoTxnEncoder.writtenKeys(AlgoTxnDecoder.decode(encoded)).contains("rcv"))
+        assertContentEquals(ByteArray(32), (AlgoTxnDecoder.decode(encoded) as Payment).receiver)
     }
 
     @Test

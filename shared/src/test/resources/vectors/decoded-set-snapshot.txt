@@ -72,6 +72,21 @@ excluded algorand.genesisHash=the genesis hash is checked against the network, a
 == algorand axfer_unknown_asset
 decoded algorand.amount,algorand.assetId,algorand.fee,algorand.firstValid,algorand.genesisHash,algorand.genesisId,algorand.lastValid,algorand.receiver,algorand.sender,algorand.type
 excluded algorand.genesisHash=the genesis hash is checked against the network, and a transaction for another network is refused | algorand.genesisId=the header names the network by its genesis ID | algorand.type=the title and the summary name the transaction type
+== algorand pay_closeout_no_receiver
+decoded algorand.closeTo,algorand.fee,algorand.firstValid,algorand.genesisHash,algorand.genesisId,algorand.lastValid,algorand.sender,algorand.type
+excluded algorand.genesisHash=the genesis hash is checked against the network, and a transaction for another network is refused | algorand.genesisId=the header names the network by its genesis ID | algorand.type=the title and the summary name the transaction type
+== algorand pay_no_receiver
+decoded algorand.fee,algorand.firstValid,algorand.genesisHash,algorand.genesisId,algorand.lastValid,algorand.sender,algorand.type
+excluded algorand.genesisHash=the genesis hash is checked against the network, and a transaction for another network is refused | algorand.genesisId=the header names the network by its genesis ID | algorand.type=the title and the summary name the transaction type
+== algorand axfer_no_receiver
+decoded algorand.assetId,algorand.fee,algorand.firstValid,algorand.genesisHash,algorand.genesisId,algorand.lastValid,algorand.sender,algorand.type
+excluded algorand.genesisHash=the genesis hash is checked against the network, and a transaction for another network is refused | algorand.genesisId=the header names the network by its genesis ID | algorand.type=the title and the summary name the transaction type
+== algorand pay_no_genesis_id
+decoded algorand.amount,algorand.fee,algorand.firstValid,algorand.genesisHash,algorand.lastValid,algorand.receiver,algorand.sender,algorand.type
+excluded algorand.genesisHash=the genesis hash is checked against the network, and a transaction for another network is refused | algorand.type=the title and the summary name the transaction type
+== algorand pay_no_genesis_id_mainnet
+decoded algorand.amount,algorand.fee,algorand.firstValid,algorand.genesisHash,algorand.lastValid,algorand.receiver,algorand.sender,algorand.type
+excluded algorand.genesisHash=the genesis hash is checked against the network, and a transaction for another network is refused | algorand.type=the title and the summary name the transaction type
 == algorand a payment with a lease, a group, a note and a close-to
 decoded algorand.amount,algorand.closeTo,algorand.fee,algorand.firstValid,algorand.genesisHash,algorand.genesisId,algorand.group,algorand.lastValid,algorand.lease,algorand.note,algorand.receiver,algorand.sender,algorand.type
 excluded algorand.genesisHash=the genesis hash is checked against the network, and a transaction for another network is refused | algorand.genesisId=the header names the network by its genesis ID | algorand.type=the title and the summary name the transaction type
