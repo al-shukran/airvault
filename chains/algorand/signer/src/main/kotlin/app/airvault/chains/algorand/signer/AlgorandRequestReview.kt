@@ -25,7 +25,13 @@ enum class AlgorandWarning {
 
     /** The transaction carries a lease, which holds the sender's transaction with that lease until its last valid round. */
     LEASE,
+
+    /** The fee is above [HIGH_FEE_MICRO_ALGOS] (0.1 ALGO). A fee of exactly that much is not warned about. */
+    HIGH_FEE,
 }
+
+/** The fee above which the review warns: 100,000 microAlgos (0.1 ALGO). Exactly this fee does not warn (#1955). */
+const val HIGH_FEE_MICRO_ALGOS: ULong = 100_000UL
 
 /**
  * An Algorand request as Lensly reviews it before it signs. [accountIndex] is N of the account `m/44'/283'/N'/0/0` that signs, and
@@ -59,6 +65,7 @@ class AlgorandRequestReview internal constructor(
     val warnings: List<AlgorandWarning>
         get() = buildList {
             if (closeTo != null) add(AlgorandWarning.CLOSE_TO)
+            if (txn.fee > HIGH_FEE_MICRO_ALGOS) add(AlgorandWarning.HIGH_FEE)
             if (txn is AssetTransfer && asset == null) add(AlgorandWarning.UNKNOWN_ASSET)
             if (txn.group != null) add(AlgorandWarning.GROUP)
             if (txn.lease != null) add(AlgorandWarning.LEASE)
