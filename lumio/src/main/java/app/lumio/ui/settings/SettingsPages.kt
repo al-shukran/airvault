@@ -1,7 +1,6 @@
 package app.lumio.ui.settings
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -44,13 +43,14 @@ import app.lumio.ui.kit.ClearAirSwitchRow
 import app.lumio.ui.kit.LocalPageScroll
 import app.lumio.ui.kit.NoteCard
 import app.lumio.ui.kit.PageScroll
+import app.lumio.ui.kit.RowStack
 import app.lumio.ui.shell.LumioPageScreen
 import app.lumio.ui.wallets.ROW_DIVIDER_INDENT
 import app.lumio.ui.wallets.RowDivider
 
 /**
  * The frame of a settings screen: a Clear Air page under [title], with its back arrow to the list, the offline band when [offline] is set, and the lock.
- * The page's controls apply as the owner changes them. The content scrolls as one column.
+ * The page's controls apply as the owner changes them. The content scrolls as one stack of rows, each placed at its designed height.
  */
 @Composable
 fun SettingsFrame(
@@ -60,13 +60,13 @@ fun SettingsFrame(
     onLock: () -> Unit,
     backLabel: String = SETTINGS_BACK,
     sheet: @Composable () -> Unit = {},
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable () -> Unit,
 ) {
     LumioPageScreen(title = title, backLabel = backLabel, offline = offline, onBack = onBack, onLock = onLock, sheet = sheet) {
         val scroll = rememberScrollState()
         val page = remember(scroll) { PageScroll(scroll) }
         CompositionLocalProvider(LocalPageScroll provides page) {
-            Column(
+            RowStack(
                 modifier = Modifier
                     .fillMaxWidth()
                     .onGloballyPositioned { page.viewport = it.boundsInWindow() }
@@ -86,15 +86,15 @@ fun SettingsPageScreen(
     onLock: () -> Unit,
     backLabel: String = SETTINGS_BACK,
     sheet: @Composable () -> Unit = {},
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable () -> Unit,
 ) {
     SettingsFrame(title = page.title, offline = offline, onBack = onBack, onLock = onLock, backLabel = backLabel, sheet = sheet, content = content)
 }
 
 /** A group of a settings page: its eyebrow, then its rows. */
 @Composable
-fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.lg)) {
+fun SettingsGroup(title: String, content: @Composable () -> Unit) {
+    RowStack(modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.lg)) {
         ClearAirEyebrow(text = title, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter))
         content()
     }
