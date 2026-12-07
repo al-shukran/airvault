@@ -26,11 +26,11 @@ import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
 
 /**
- * The Pending Send card under the sent screen's close line, shown while the send is not confirmed. Its first row, Pending Send, is the list of
- * attempts. Its second row, Cancel This Send, calls [onCancel]. The first row takes no action yet: the Pending Send screen is not built.
+ * The Pending Send card of a send that is not confirmed: under the sent screen's close line, or under the hero of the transaction page. Its first row, Pending
+ * Send, has [summary] under its title. Its second row, Cancel This Send, calls [onCancel]. The first row takes no action yet: the Pending Send screen is not built.
  */
 @Composable
-fun PendingSendCard(onCancel: () -> Unit, modifier: Modifier = Modifier) {
+fun PendingSendCard(summary: String, onCancel: () -> Unit, modifier: Modifier = Modifier) {
     val palette = LocalClearAirPalette.current
     Column(
         modifier = modifier
@@ -47,7 +47,7 @@ fun PendingSendCard(onCancel: () -> Unit, modifier: Modifier = Modifier) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = "Pending Send", style = ClearAirType.rowTitle, color = palette.ink)
                 Text(
-                    text = "Every attempt, and what you can still change",
+                    text = summary,
                     style = ClearAirType.caption,
                     color = palette.ink2,
                     modifier = Modifier.padding(top = 2.dp),

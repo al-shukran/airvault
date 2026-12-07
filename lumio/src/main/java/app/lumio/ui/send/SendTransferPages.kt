@@ -276,7 +276,7 @@ fun SendOnItsWayPage(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
             )
-            PendingSendCard(onCancel = onCancel)
+            PendingSendCard(summary = "Every attempt, and what you can still change", onCancel = onCancel)
         }
     }
 }
