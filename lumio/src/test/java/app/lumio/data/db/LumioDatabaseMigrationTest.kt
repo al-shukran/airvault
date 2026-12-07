@@ -80,7 +80,7 @@ class LumioDatabaseMigrationTest {
         val db = LumioDatabase.open(context, file)
         assertEquals(0, db.txs().rowsPage(10, 0).size)
         assertEquals(0, attemptRows(db))
-        db.attempts().insertRow(TxAttemptRow(ByteArray(32), 0, byteArrayOf(1)))
+        db.attempts().insertRow(TxAttemptRow(ByteArray(32), ByteArray(32), 0, byteArrayOf(1)))
         assertEquals(1, attemptRows(db))
         db.close()
     }

@@ -19,7 +19,9 @@ import app.lumio.data.net.Networks
 import app.lumio.data.price.PriceRepository
 import app.lumio.data.price.Price
 import app.lumio.data.scan.ScanEvent
+import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.LumioTx
+import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxDirection
 import app.lumio.data.tx.TxStatus
@@ -42,6 +44,7 @@ import java.io.File
 import java.math.BigInteger
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -328,12 +331,39 @@ class WalletsBoardTest {
     }
 
     /** A paired wallet with one Ethereum account, as the pairing carries it. */
-    private fun pairing(): PairingPayload {
+    @Test
+    fun removingAWalletDeletesItsSendAttemptsAndKeepsTheOthers() {
+        val session = VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it * 5 + 4).toByte() })
+        val database = LumioDatabase.open(RuntimeEnvironment.getApplication(), File(tmp.root, "attempts.db"))
+        val vault = LumioVault(session, database)
+        PairedWallets.save(session, pairing(), nowMs = 100L)
+        val otherSeed = ByteArray(32) { (it * 7 + 3).toByte() }
+        PairedWallets.save(session, pairing(otherSeed), nowMs = 150L)
+        val removed = PairedWallets.list(session).single { it.fingerprint == PairFixtures.fingerprint(PairFixtures.seed).toLong() and 0xFFFFFFFFL }
+        val kept = PairedWallets.list(session).single { it.fingerprint == PairFixtures.fingerprint(otherSeed).toLong() and 0xFFFFFFFFL }
+        assertNotEquals(removed.evmAddresses, kept.evmAddresses)
+        val monad = NetworkId(Networks.evm(10143), testnet = true)
+        val removedSend = "5b2e8f10-7c3a-4d9e-9a61-2f0c4e8b7d13"
+        val keptSend = "0a0b0c0d-0000-4000-8000-00000000beef"
+        runBlocking {
+            vault.attempts.record(removedSend, removed.evmAddresses.single(), monad, "0x01", BigInteger.ONE, AttemptSlot.Evm(0), 1_000L)
+            vault.attempts.record(keptSend, kept.evmAddresses.single(), monad, "0x02", BigInteger.ONE, AttemptSlot.Evm(0), 2_000L)
+
+            removeWalletHistory(vault, removed)
+
+            assertEquals(emptyList<SendAttempt>(), vault.attempts.attempts(removedSend))
+            assertEquals(listOf("0x02"), vault.attempts.attempts(keptSend).map { it.txid })
+        }
+        database.close()
+        session.close()
+    }
+
+    private fun pairing(seed: ByteArray = PairFixtures.seed, fingerprint: Long = PairFixtures.fingerprint(seed).toLong() and 0xFFFFFFFFL): PairingPayload {
         val payload = PairingPayload(
-            fingerprint = 0x5436D724L,
+            fingerprint = fingerprint,
             name = "Demo",
             autoNameBase = "Demo",
-            accounts = listOf(PairFixtures.ethereumAccount(0, "Main")),
+            accounts = listOf(PairFixtures.ethereumAccount(0, "Main", seed = seed)),
         )
         return PairImport.of(UR(PairingCodec.UR_TYPE, PairingCodec.encode(payload, null)))
     }

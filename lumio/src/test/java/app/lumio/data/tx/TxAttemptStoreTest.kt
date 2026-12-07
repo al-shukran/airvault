@@ -74,8 +74,8 @@ class TxAttemptStoreTest {
 
     @Test
     fun evmBroadcastsOfOneSendAreTwoAttemptsInOrderWithTheirNonce() = runBlocking {
-        store.record(SEND, ETH, hashOf(1), fee, AttemptSlot.Evm(7), 1_000L)
-        store.record(SEND, ETH, hashOf(2), fee * BigInteger.valueOf(2), AttemptSlot.Evm(7), 2_000L)
+        store.record(SEND, ACCOUNT, ETH, hashOf(1), fee, AttemptSlot.Evm(7), 1_000L)
+        store.record(SEND, ACCOUNT, ETH, hashOf(2), fee * BigInteger.valueOf(2), AttemptSlot.Evm(7), 2_000L)
 
         val attempts = store.attempts(SEND)
         assertEquals(listOf(0, 1), attempts.map { it.index })
@@ -87,8 +87,8 @@ class TxAttemptStoreTest {
     @Test
     fun bitcoinBroadcastsOfOneSendAreTwoAttemptsInOrderWithTheInputsTheySpend() = runBlocking {
         val inputs = listOf(hashOf(3) + ":0", hashOf(3) + ":2")
-        store.record(SEND, bitcoin, hashOf(1), fee, AttemptSlot.Bitcoin(inputs), 1_000L)
-        store.record(SEND, bitcoin, hashOf(2), fee, AttemptSlot.Bitcoin(inputs), 2_000L)
+        store.record(SEND, ACCOUNT, bitcoin, hashOf(1), fee, AttemptSlot.Bitcoin(inputs), 1_000L)
+        store.record(SEND, ACCOUNT, bitcoin, hashOf(2), fee, AttemptSlot.Bitcoin(inputs), 2_000L)
 
         val attempts = store.attempts(SEND)
         assertEquals(listOf(0, 1), attempts.map { it.index })
@@ -125,8 +125,8 @@ class TxAttemptStoreTest {
     @Test
     fun algorandBroadcastsOfOneSendAreTwoAttemptsInOrderWithTheLeaseAndRounds() = runBlocking {
         val lease = "ab".repeat(32)
-        store.record(SEND, algorand, hashOf(1), fee, AttemptSlot.Algorand(lease, 40_000L, 41_000L), 1_000L)
-        store.record(SEND, algorand, hashOf(2), fee, AttemptSlot.Algorand(null, 40_500L, 41_500L), 2_000L)
+        store.record(SEND, ACCOUNT, algorand, hashOf(1), fee, AttemptSlot.Algorand(lease, 40_000L, 41_000L), 1_000L)
+        store.record(SEND, ACCOUNT, algorand, hashOf(2), fee, AttemptSlot.Algorand(null, 40_500L, 41_500L), 2_000L)
 
         val attempts = store.attempts(SEND)
         assertEquals(listOf(0, 1), attempts.map { it.index })
@@ -140,7 +140,7 @@ class TxAttemptStoreTest {
     fun theAttemptIsSealedAndReadsBackWhole() = runBlocking {
         val marker = "TXID-MARKER-2804"
         val plannedFee = BigInteger("1234567890123")
-        store.record(SEND, ETH, marker, plannedFee, AttemptSlot.Evm(9), 555L)
+        store.record(SEND, ACCOUNT, ETH, marker, plannedFee, AttemptSlot.Evm(9), 555L)
 
         for (file in listOf(dbFile, File(tmp.root, "tx.db-wal")).filter { it.exists() }) {
             assertFalse(file.readBytes().containsBytes(marker.toByteArray()), file.name + " holds the transaction id in the clear")
@@ -157,9 +157,9 @@ class TxAttemptStoreTest {
 
     @Test
     fun countOfCountsEachSendOnItsOwn() = runBlocking {
-        store.record(SEND, ETH, hashOf(1), fee, AttemptSlot.Evm(1), 1L)
-        store.record(SEND, ETH, hashOf(2), fee, AttemptSlot.Evm(1), 2L)
-        store.record(OTHER, ETH, hashOf(3), fee, AttemptSlot.Evm(4), 3L)
+        store.record(SEND, ACCOUNT, ETH, hashOf(1), fee, AttemptSlot.Evm(1), 1L)
+        store.record(SEND, ACCOUNT, ETH, hashOf(2), fee, AttemptSlot.Evm(1), 2L)
+        store.record(OTHER, ACCOUNT, ETH, hashOf(3), fee, AttemptSlot.Evm(4), 3L)
 
         assertEquals(2, store.countOf(SEND))
         assertEquals(1, store.countOf(OTHER))
@@ -168,7 +168,7 @@ class TxAttemptStoreTest {
 
     @Test
     fun purgeRemovesOnlyTheAttemptsOfAnotherVault() = runBlocking {
-        store.record(SEND, ETH, hashOf(1), fee, AttemptSlot.Evm(1), 1L)
+        store.record(SEND, ACCOUNT, ETH, hashOf(1), fee, AttemptSlot.Evm(1), 1L)
 
         store.purgeUnreadable()
         assertEquals(1, database.attempts().all().size)
@@ -180,5 +180,6 @@ class TxAttemptStoreTest {
     private companion object {
         const val SEND = "5b2e8f10-7c3a-4d9e-9a61-2f0c4e8b7d13"
         const val OTHER = "0a0b0c0d-0000-4000-8000-00000000beef"
+        const val ACCOUNT = "0x00000000000000000000000000000000000000aa"
     }
 }
