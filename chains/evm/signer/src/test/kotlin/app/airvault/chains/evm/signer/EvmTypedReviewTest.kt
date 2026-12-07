@@ -317,6 +317,26 @@ class EvmTypedReviewTest {
         assertEquals(listOf("Not printable"), row.notes)
     }
 
+    /**
+     * A no-break space, a Hangul filler and a variation selector draw nothing or only blank space, so "Hello" with one reads like "Hello"
+     * or "Hello world" while the signed bytes differ: the string shows its UTF-8 bytes with the note, never the same row as without it.
+     */
+    @Test
+    fun aStringWithACharacterThatDrawsNothingIsShownAsHex() {
+        val without = rowOf(typedReview(mailJson(contents = "Helloworld")), "Message", "contents (string)")
+        assertEquals("\"Helloworld\"", without.value.text())
+        assertEquals(emptyList(), without.notes)
+        for (codePoint in listOf(0x00A0, 0x3164, 0xFE0F)) {
+            val text = "Hello" + String(Character.toChars(codePoint)) + "world"
+            val row = rowOf(typedReview(mailJson(contents = text)), "Message", "contents (string)")
+            val hex = "0x" + text.toByteArray(Charsets.UTF_8).joinToString("") { "%02x".format(it) }
+
+            assertEquals(hex, row.value.text(), "U+" + codePoint.toString(16))
+            assertEquals(listOf("Not printable"), row.notes, "U+" + codePoint.toString(16))
+            assertTrue(row.value.text() != without.value.text())
+        }
+    }
+
     /** (b) A printable string that reads like the hex form of a non-printable one shows in quotes and no note, so the two never match. */
     @Test
     fun aPrintableStringShownInQuotesDiffersFromANonPrintableOneShownAsHex() {

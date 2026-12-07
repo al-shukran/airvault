@@ -833,6 +833,26 @@ class OffChainSignatureReviewTest {
     }
 
     @Test
+    fun aTextWithACharacterThatDrawsNothingIsShownAsHex() {
+        for (codePoint in listOf(0x00A0, 0x3164, 0xFE0F)) {
+            val character = String(Character.toChars(codePoint))
+            val hex = "0x" + character.toByteArray(Charsets.UTF_8).joinToString("") { "%02x".format(it) }
+            val name = "U+" + codePoint.toString(16)
+            // An unsigned (Not Signed) member: its value shows as hex with the note, as other non-printable text does.
+            val json = USD_SEND.replace("\"hyperliquidChain\":\"Testnet\"", "\"hyperliquidChain\":\"Testnet\",\"memo\":\"hi$character\"")
+            val notSigned = reviewed(json, ARBITRUM).sections.single { it.heading == "Not Signed" }.rows.associate { it.label to it.value.text() }
+            assertEquals("0x6869" + hex.removePrefix("0x") + " (not printable)", notSigned["Unsigned: memo"], name)
+
+            // A personal message: its bytes, not its text.
+            val message = "Sign in$character".toByteArray(Charsets.UTF_8)
+            val review = assertIs<EvmReviewResult.Ok>(reviewOf(message, null, DataType.PERSONAL_MESSAGE)).review
+            val row = review.sections.flatMap { it.rows }.single { it.field == FieldPath("evm.message") && it.label.startsWith("Message (") }
+            assertEquals("Message (Hex)", row.label, name)
+            assertTrue(assertIs<DisplayValue.Bytes>(row.value, name).bytes.contentEquals(message), name)
+        }
+    }
+
+    @Test
     fun aNotSignedLineBreakCannotStartARowAndALongNameOrValueIsCapped() {
         // A line break in an unsigned value is shown as an escape, so it cannot start a row. A name is capped at 128 bytes and a value at 512.
         val name = "n".repeat(200)
