@@ -42,7 +42,7 @@ fun TransactionsSettingsPage(
             descriptionLift = (-3).dp,
         )
         val choices = TransactionSettings.LAST_CHANCE_CHOICES
-        SettingsValueLine(title = "Last Chance before Sending", value = "${settings.lastChanceSeconds} s", top = 28.dp)
+        SettingsValueLine(title = "Last Chance before Sending", value = "${settings.lastChanceSeconds} s", top = 26.dp)
         ClearAirStopSlider(
             // Only the ends are labelled. The line above carries the value, and the track has a stop for each choice.
             labels = choices.map { if (it == choices.first() || it == choices.last()) "$it s" else "" },
@@ -50,7 +50,7 @@ fun TransactionsSettingsPage(
             onSelect = { index -> onLastChance(choices[index]) },
             labelLift = 3.dp,
             labelStyle = ClearAirType.label.copy(fontWeight = FontWeight.Normal),
-            modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter).padding(top = 2.dp),
+            modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter).padding(top = 4.dp),
         )
         SettingsExplainer(
             text = "After Lensly signs, Lumio waits this long before sending, so you can still stop it. At 0 s it sends at once.",
