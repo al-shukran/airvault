@@ -85,7 +85,7 @@ The docs give the case of a resend with a higher fee and the same lease. They sa
 | Lumio sets today | Pending nonce | Replaceable signal on every input | Durable nonce after setup | No lease |
 | Cancel and replace built | Not yet | Not yet | Not yet | Not yet |
 | Lensly signs them | Yes, offline | Yes, offline | Yes, offline | Yes, offline |
-| Evidence | go-ethereum source; BIP125; Bitcoin Core 28.0 notes | BIP125; Bitcoin Core 28.0 notes; Lumio source | Solana durable nonces page; Lumio source | Algorand developer docs; testnet run not yet run |
+| Evidence | go-ethereum source; Lumio source | BIP125; Bitcoin Core 28.0 notes; Lumio source | Solana durable nonces page; Lumio source | Algorand developer docs; testnet run not yet run |
 
 ## Related
 
