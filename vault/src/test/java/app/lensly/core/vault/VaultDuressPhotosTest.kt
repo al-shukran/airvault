@@ -4,6 +4,7 @@ import app.lensly.ui.camera.PhotoStore
 import java.io.File
 import java.io.IOException
 import java.math.BigInteger
+import java.security.GeneralSecurityException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
@@ -476,6 +477,97 @@ class VaultDuressPhotosTest {
         val opened = runBlocking { vault.unlock(DURESS_TWO.toCharArray()) }
         assertTrue(opened !is UnlockResult.Unlocked, "the failed Duress Password opens nothing")
         unlocked(APP).close()
+    }
+
+    @Test
+    fun aNewDuressPasswordWhoseRealPhotoKeyCannotBeReadIsNotEnabled() {
+        val session = unlocked(APP)
+        session.createWallet()
+        shoot()
+        val failures = listOf(IOException("forced"), GeneralSecurityException("forced"), VaultException("forced"), IllegalStateException("forced"))
+        for (failure in failures) {
+            // Only the real side's read fails; the decoy's own photo key is made as usual.
+            photoPrivateKeyHookForTesting = { side -> if (side == session.side) throw failure; true }
+            try {
+                assertEquals(DuressResult.Failed, runBlocking { vault.setDuress(session, DURESS.toCharArray()) { it.createWallet() } }, "$failure")
+            } finally {
+                photoPrivateKeyHookForTesting = null
+            }
+            awaitSealer()
+            assertNull(session.photoCopiesPending(), "no mark is left after $failure")
+        }
+        session.close()
+
+        val opened = runBlocking { vault.unlock(DURESS.toCharArray()) }
+        assertTrue(opened !is UnlockResult.Unlocked, "the failed Duress Password opens nothing")
+        unlocked(APP).close()
+    }
+
+    @Test
+    fun aFailedReadOfTheRealPhotoKeyLeavesNoMarkOfTheEarlierDuressPassword() {
+        val session = unlocked(APP)
+        session.createWallet()
+        shoot()
+        // Duress Password A is set and its copies never finish, so the real vault keeps A's mark.
+        photoCopiesKilledForTesting = true
+        try {
+            assertEquals(DuressResult.Enabled, runBlocking { vault.setDuress(session, DURESS.toCharArray()) { it.createWallet() } })
+            awaitSealer()
+        } finally {
+            photoCopiesKilledForTesting = false
+        }
+        assertNotNull(session.photoCopiesPending(), "the real vault holds A's mark")
+
+        // B's setup cannot read the real photo key, so B is not enabled, and A's mark goes with the failed setup.
+        photoPrivateKeyHookForTesting = { side -> if (side == session.side) throw IOException("forced"); true }
+        try {
+            assertEquals(DuressResult.Failed, runBlocking { vault.setDuress(session, DURESS_TWO.toCharArray()) { it.createWallet() } })
+        } finally {
+            photoPrivateKeyHookForTesting = null
+        }
+        awaitSealer()
+        assertNull(session.photoCopiesPending(), "no mark for A remains")
+        session.close()
+
+        // The next normal unlock finds no mark, so no copy is sealed to A's key.
+        val copies = AtomicInteger()
+        resealHookForTesting = { copies.incrementAndGet() }
+        try {
+            unlocked(APP).close()
+            awaitSealer()
+        } finally {
+            resealHookForTesting = null
+        }
+        assertEquals(0, copies.get(), "no copy is made for A's key")
+        val opened = runBlocking { vault.unlock(DURESS_TWO.toCharArray()) }
+        assertTrue(opened !is UnlockResult.Unlocked, "the failed Duress Password opens nothing")
+    }
+
+    @Test
+    fun aVaultWithoutPhotosClearsTheMarkOfTheEarlierDuressPassword() {
+        val session = unlocked(APP)
+        session.createWallet()
+        shoot()
+        // Duress Password A is set and its copies never finish, so the real vault keeps A's mark.
+        photoCopiesKilledForTesting = true
+        try {
+            assertEquals(DuressResult.Enabled, runBlocking { vault.setDuress(session, DURESS.toCharArray()) { it.createWallet() } })
+            awaitSealer()
+        } finally {
+            photoCopiesKilledForTesting = false
+        }
+        assertNotNull(session.photoCopiesPending(), "the real vault holds A's mark")
+
+        // B's setup reads no real photo key, so B has no copies to make and is enabled, and A's mark is cleared.
+        photoPrivateKeyHookForTesting = { side -> side != session.side }
+        try {
+            assertEquals(DuressResult.Enabled, runBlocking { vault.setDuress(session, DURESS_TWO.toCharArray()) { it.createWallet() } })
+        } finally {
+            photoPrivateKeyHookForTesting = null
+        }
+        awaitSealer()
+        assertNull(session.photoCopiesPending(), "no mark for A remains")
+        session.close()
     }
 
     @Test

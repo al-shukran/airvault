@@ -1418,19 +1418,19 @@ class Vault constructor(
             // The copies are only in the sealer's queue, which a kill empties. The real vault holds a mark first, which the last copy clears
             // and the next unlock finds (see [resumePhotoCopies]). Without a mark the setup waits for the copies, as it would for a file it
             // must not lose. The mark of an earlier Duress Password must not outlive this decoy, so when the new mark is not written, that
-            // one is cleared first, and when it cannot be cleared the setup fails.
+            // one is cleared first, and when it cannot be cleared the setup fails. A real photo key that cannot be read, whatever the
+            // failure, fails the setup too: the copies could not be made. The mark step runs after the read for every outcome of it.
             var marked = false
             val realPhotoKey = try {
-                realSession.photoPrivateKey()?.tracked()?.also {
-                    marked = photoKey != null && setPhotoCopiesMark(realSession, photoKey)
-                    if (!marked && !setPhotoCopiesMark(realSession, null)) setupFails = true
+                val key = try {
+                    realSession.photoPrivateKey()?.tracked()
+                } catch (e: Exception) {
+                    setupFails = true
+                    null
                 }
-            } catch (e: IOException) {
-                null
-            } catch (e: GeneralSecurityException) {
-                null
-            } catch (e: VaultException) {
-                null
+                marked = key != null && photoKey != null && setPhotoCopiesMark(realSession, photoKey)
+                if (!marked && hasPhotoCopiesMark(realSession) && !setPhotoCopiesMark(realSession, null)) setupFails = true
+                key
             } finally {
                 realSession.close()
             }
@@ -1464,6 +1464,13 @@ class Vault constructor(
         false
     } catch (e: VaultException) {
         false
+    }
+
+    /** Whether the real vault holds a photo copies mark. True when the mark cannot be read, so the caller clears it or fails. */
+    private fun hasPhotoCopiesMark(session: VaultSession): Boolean = try {
+        session.photoCopiesPending()?.also { it.fill(0) } != null
+    } catch (e: Exception) {
+        true
     }
 
     /**
