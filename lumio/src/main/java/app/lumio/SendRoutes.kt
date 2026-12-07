@@ -68,6 +68,7 @@ import app.lumio.evm.RpcFailure
 import app.lumio.evm.SendAsset
 import app.lumio.evm.SendAssets
 import app.lumio.evm.SendInput
+import app.lumio.evm.SendPreparation
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
 import app.lumio.network.NetworkMode
@@ -83,6 +84,8 @@ import app.lumio.tokens.TokenHolding
 import app.lumio.tokens.TokenPortfolio
 import app.lumio.ui.kit.spokenMintName
 import app.lumio.ui.send.RECIPIENT_SCAN_HINT
+import app.lumio.ui.send.SET_GAS_LIMIT
+import app.lumio.ui.send.noEstimateAmountNote
 import app.lumio.ui.send.RecipientScanScreen
 import app.lumio.ui.send.SendAmountPage
 import app.lumio.ui.send.monoStyle
@@ -233,10 +236,8 @@ internal fun SendRoute(
     var scanBusy by remember { mutableStateOf(false) }
     var changeRecipient by remember { mutableStateOf(false) }
     var assetSheet by remember { mutableStateOf(false) }
-    var feeSheet by remember { mutableStateOf(false) }
-    // The send the network prepared for the amount as typed, and the send with the owner's fee edits. Review and Lensly both take the edited one.
-    var suggested by remember { mutableStateOf<PreparedSend?>(null) }
-    var edited by remember { mutableStateOf<PreparedSend?>(null) }
+    // The send the network prepared for the amount as typed, the send with the owner's fee edits, and the fee sheet. Review and Lensly both take the edited one.
+    val fee = remember { EvmAmountFee() }
     var preparing by remember { mutableStateOf(false) }
     var amountError by remember { mutableStateOf<String?>(null) }
 
@@ -253,8 +254,7 @@ internal fun SendRoute(
     LaunchedEffect(step is SendStep.Amount, recipient, amount, contract) {
         if (step !is SendStep.Amount) return@LaunchedEffect
         val selected = asset ?: return@LaunchedEffect
-        suggested = null
-        edited = null
+        fee.clear()
         amountError = null
         if (amount.isBlank()) return@LaunchedEffect
         val problem = runCatching { SendInput.amountWei(amount, selected.decimals, selected.symbol) }.exceptionOrNull()
@@ -273,10 +273,7 @@ internal fun SendRoute(
         }
         preparing = false
         outcome.fold(
-            onSuccess = { send ->
-                suggested = send
-                edited = send
-            },
+            onSuccess = { preparation -> fee.onPrepared(preparation) },
             onFailure = { error -> amountError = ownerWords(error, PREPARE_FAILED) },
         )
     }
@@ -389,14 +386,14 @@ internal fun SendRoute(
         amount = if (demoStage == "amountError") "9999" else "0.25"
         step = SendStep.Amount
     }
-    LaunchedEffect(edited, step, demoStage) {
-        val send = edited
+    LaunchedEffect(fee.edited, step, demoStage) {
+        val send = fee.edited
         val now = step
         when {
             demoStage == null -> Unit
             send != null && now is SendStep.Amount -> when (demoStage) {
                 "changeRecipient" -> changeRecipient = true
-                "feeAdvanced" -> feeSheet = true
+                "feeAdvanced" -> fee.sheetOpen = true
                 "amount", "amountError" -> Unit
                 else -> step = SendStep.Review(send)
             }
@@ -487,7 +484,7 @@ internal fun SendRoute(
         )
         SendStep.Amount -> {
             val chain = selectedChain
-            val send = edited
+            val send = fee.edited
             val notes = remember(recipient, ready.accounts, ready.wallet.addressBook) { notesFor(recipient, ready.accounts, ready.wallet.addressBook) }
             val toName = nameOrAddress(notes, recipient)
             val leaves = send?.takeIf { asset?.token == null }?.let { s ->
@@ -514,9 +511,10 @@ internal fun SendRoute(
                     }
                 },
                 networkName = chain?.name.orEmpty(),
-                feeText = send?.let { "Up to ${EvmFormat.amount(it.maxFeeWei, it.chain.decimals, it.chain.symbol)}" },
-                onFee = { feeSheet = true },
+                feeText = fee.feeText,
+                onFee = { fee.sheetOpen = true },
                 note = if (assets.size > 1) null else chain?.let { if (chosenByCode) "Chosen by the code: ${it.name}." else "Chosen for you: ${it.name}, the network this account sends on." },
+                feeAlert = fee.feeAlert,
                 canReview = send != null && !preparing && amountError == null,
                 onReview = { send?.let { step = SendStep.Review(it) } },
                 onChangeRecipient = { changeRecipient = true },
@@ -537,17 +535,7 @@ internal fun SendRoute(
                     onClose = { assetSheet = false },
                 )
             }
-            val base = suggested
-            if (send != null && base != null) {
-                SendFeeSheet(
-                    visible = feeSheet,
-                    suggested = base,
-                    current = send,
-                    timing = EVM_FEE_TIMING,
-                    onApply = { applied -> edited = applied },
-                    onClose = { feeSheet = false },
-                )
-            }
+            EvmFeeSheet(fee = fee, timing = EVM_FEE_TIMING)
             if (changeRecipient) {
                 SendChangeRecipientDialog(
                     keepLabel = toName,
@@ -572,7 +560,7 @@ internal fun SendRoute(
                 validLine = "Address is valid on ${now.send.chain.name}",
                 firstTime = if (isFirstTime(notes)) "First time sending here. Compare every group with where you got it." else null,
                 rows = reviewRows(now.send, fromName, fromRowOf(ready.from, ready.accounts[addressKeyOf(ready.from)], fromName, ready.index, ready.wallet.name)),
-                warnings = lookalikeWarnings(notes) + EvmAdvanced.warnings(suggested ?: now.send, now.send),
+                warnings = lookalikeWarnings(notes) + EvmAdvanced.warnings(fee.suggested ?: now.send, now.send),
                 notice = notice,
                 onShow = { confirm(now.send) },
                 onEdit = {
@@ -823,4 +811,84 @@ private fun ownerWords(error: Throwable, fallback: String): String = when (error
     is IllegalArgumentException -> error.message ?: fallback
     is RpcFailure -> error.message ?: fallback
     else -> fallback
+}
+
+/**
+ * The fee of the Amount step of an EVM send: the send the network prepared, the send with the owner's fee edits, and the fee sheet. When the gas
+ * could not be estimated (#1927), nothing is prepared: the Network Fee row reads Set Gas Limit, a note says why, the fee sheet opens by itself once
+ * with Advanced open and the suggested gas limit filled in, and Review stays off until the owner applies a valid gas limit there.
+ */
+internal class EvmAmountFee {
+    /** The send the fee sheet starts from: the prepared send, or, with no estimate, the reads at the suggested gas limit, which is never reviewed. */
+    var suggested by mutableStateOf<PreparedSend?>(null)
+        private set
+
+    /** The send that Review and Lensly take. Null until a gas limit is applied when the gas could not be estimated. */
+    var edited by mutableStateOf<PreparedSend?>(null)
+        private set
+
+    /** Set while the gas could not be estimated, so the owner sets the gas limit. */
+    var needsGas by mutableStateOf<SendPreparation.NeedsGasLimit?>(null)
+        private set
+
+    /** True while the fee sheet is open. */
+    var sheetOpen by mutableStateOf(false)
+
+    /** The sheet opens by itself only the first time the gas cannot be estimated; after that the row opens it. */
+    private var openedByItself = false
+
+    /** Drops the prepared send while the amount is read again. */
+    fun clear() {
+        suggested = null
+        edited = null
+        needsGas = null
+    }
+
+    fun onPrepared(preparation: SendPreparation) {
+        when (preparation) {
+            is SendPreparation.Ready -> {
+                suggested = preparation.send
+                edited = preparation.send
+                needsGas = null
+            }
+            is SendPreparation.NeedsGasLimit -> {
+                suggested = EvmSend.withGasLimit(preparation, preparation.suggestedGas)
+                edited = null
+                needsGas = preparation
+                if (!openedByItself) {
+                    openedByItself = true
+                    sheetOpen = true
+                }
+            }
+        }
+    }
+
+    /** The send with the fees the owner applied in the sheet, which checked them. */
+    fun apply(send: PreparedSend) {
+        edited = send
+    }
+
+    /** The Network Fee row's value: the most the fee can be, Set Gas Limit while the owner must set one, or null while the network is read. */
+    val feeText: String?
+        get() = edited?.let { "Up to ${EvmFormat.amount(it.maxFeeWei, it.chain.decimals, it.chain.symbol)}" } ?: needsGas?.let { SET_GAS_LIMIT }
+
+    /** The alert note under the fee row while the owner must set a gas limit. */
+    val feeAlert: String?
+        get() = needsGas?.takeIf { edited == null }?.let { noEstimateAmountNote(it.suggestedGas) }
+}
+
+/** The fee sheet of [fee], once the network has been read. With no gas estimate it opens on Advanced, with its note. */
+@Composable
+internal fun EvmFeeSheet(fee: EvmAmountFee, timing: String) {
+    val base = fee.suggested ?: return
+    SendFeeSheet(
+        visible = fee.sheetOpen,
+        suggested = base,
+        current = fee.edited ?: base,
+        timing = timing,
+        initiallyAdvanced = fee.needsGas != null || DebugDemoData.flag("fee:advanced"),
+        noEstimate = fee.needsGas != null,
+        onApply = fee::apply,
+        onClose = { fee.sheetOpen = false },
+    )
 }

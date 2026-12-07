@@ -50,6 +50,7 @@ import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.evm.SendInput
 import app.lumio.receive.monogramOf
 import app.airvault.core.model.AddressGroups
+import app.lumio.ui.kit.ClearAirAlertNote
 import app.lumio.ui.kit.ClearAirField
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
@@ -72,6 +73,8 @@ import app.lumio.ui.shell.LumioPageScreen
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import java.math.BigInteger
+import java.util.Locale
 
 /** The five steps of a send, in the order the owner goes through them: Recipient, Amount, Review, Lensly Signs, Send. */
 internal const val STEP_RECIPIENT = 0
@@ -277,10 +280,19 @@ fun SendRecipientPage(
     }
 }
 
+/** The Network Fee row's value while an EVM send has no gas limit, because the gas could not be estimated (#1927). */
+internal const val SET_GAS_LIMIT = "Set Gas Limit"
+
+/** The Amount page's note while an EVM send has no gas limit: the fee sheet opens with [suggestedGas] (#1927). */
+internal fun noEstimateAmountNote(suggestedGas: BigInteger): String =
+    "Gas could not be estimated, so Lumio will not guess a limit. Set Gas Limit opens with ${String.format(Locale.US, "%,d", suggestedGas)} gas, " +
+        "a starting point you can change. Unused gas is refunded."
+
 /**
  * The Amount page, step 2 of 5: the owner's amount set large and typed on the system's decimal keyboard, the To and From accounts, and the network
  * fee, which opens the fee sheet. [leaves] is what stays after the fee, and [amountError] replaces it, so the line under the amount never jumps.
- * Use Max is a text action. [note] says what the app chose for the owner, when it chose anything.
+ * Use Max is a text action. [note] says what the app chose for the owner, when it chose anything. [feeAlert] is an alert note under the fee row,
+ * such as the one that asks for a gas limit when the gas could not be estimated.
  */
 @Composable
 fun SendAmountPage(
@@ -308,6 +320,7 @@ fun SendAmountPage(
     spends: String? = null,
     onSpends: (() -> Unit)? = null,
     note: String?,
+    feeAlert: String? = null,
     canReview: Boolean,
     onReview: () -> Unit,
     onChangeRecipient: () -> Unit,
@@ -391,6 +404,7 @@ fun SendAmountPage(
         if (asset != null && onAsset != null) SendFactRow(label = "Asset", value = asset, text = true, onClick = onAsset)
         SendFactRow(label = "Network Fee", value = feeText ?: "Reading the network", amount = true, hairline = spends != null, onClick = onFee, modifier = Modifier.offset(y = if (amountError == null) (-2).dp else 0.dp))
         spends?.let { SendFactRow(label = "Spends", value = it, text = true, hairline = false, onClick = onSpends) }
+        feeAlert?.let { ClearAirAlertNote(text = it, modifier = Modifier.padding(top = ClearAirSpacing.xs)) }
         note?.let { NoteCard(glyph = ClearAirGlyph.INFO, text = it, modifier = Modifier.padding(top = ClearAirSpacing.xs), vertical = 14.dp) }
     }
 }
