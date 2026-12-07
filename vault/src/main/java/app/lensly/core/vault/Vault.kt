@@ -1437,6 +1437,7 @@ class Vault constructor(
             // No copy is queued when the setup fails: the decoy is dropped below.
             if (photoKey == null || setupFails) {
                 setupFails = true
+                realPhotoKey?.fill(0)
                 return@bestEffort
             }
             try {

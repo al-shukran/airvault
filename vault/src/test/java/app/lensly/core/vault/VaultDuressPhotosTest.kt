@@ -426,13 +426,17 @@ class VaultDuressPhotosTest {
         }
 
         photoMarkHookForTesting = { throw IOException("forced") }
+        val keys = trackKeyCopies()
         try {
             assertEquals(DuressResult.Failed, runBlocking { vault.setDuress(session, DURESS_TWO.toCharArray()) { it.createWallet() } })
         } finally {
             photoMarkHookForTesting = null
+            keyCopyForTesting = null
         }
         awaitSealer()
         session.close()
+        // The failed setup leaves before any copy run, so it zeroes its copy of the real photo key itself.
+        assertAllZero(keys, atLeast = 1)
 
         val opened = runBlocking { vault.unlock(DURESS_TWO.toCharArray()) }
         assertTrue(opened !is UnlockResult.Unlocked, "the failed Duress Password opens nothing")
@@ -456,13 +460,17 @@ class VaultDuressPhotosTest {
 
         // B's own photo key cannot be made, so B is not enabled, and A's mark goes with the failed setup.
         photoKeyHookForTesting = { throw IOException("forced") }
+        val keys = trackKeyCopies()
         try {
             assertEquals(DuressResult.Failed, runBlocking { vault.setDuress(session, DURESS_TWO.toCharArray()) { it.createWallet() } })
         } finally {
             photoKeyHookForTesting = null
+            keyCopyForTesting = null
         }
         awaitSealer()
         assertNull(session.photoCopiesPending(), "no mark for A remains")
+        // The failed setup leaves before any copy run, so it zeroes its copy of the real photo key itself.
+        assertAllZero(keys, atLeast = 1)
         session.close()
 
         val opened = runBlocking { vault.unlock(DURESS_TWO.toCharArray()) }
@@ -576,8 +584,8 @@ class VaultDuressPhotosTest {
         return keys
     }
 
-    private fun assertAllZero(keys: List<ByteArray>) {
-        assertTrue(keys.size >= 2, "the vault key copy and the photo key copy were made")
+    private fun assertAllZero(keys: List<ByteArray>, atLeast: Int = 2) {
+        assertTrue(keys.size >= atLeast, "at least $atLeast key copies were made, the photo key copy among them")
         keys.forEach { assertTrue(it.all { b -> b == 0.toByte() }, "a key copy was left in memory") }
     }
 
