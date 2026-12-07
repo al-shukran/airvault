@@ -74,9 +74,9 @@ class TxAttemptStoreTest {
 
     @Test
     fun countsByTxidGiveEachBroadcastTheAttemptsOfItsSend() = runBlocking {
-        store.record(SEND, ETH, hashOf(1), fee, AttemptSlot.Evm(7), 1_000L)
-        store.record(SEND, ETH, hashOf(2), fee, AttemptSlot.Evm(7), 2_000L)
-        store.record(OTHER, ETH, hashOf(3), fee, AttemptSlot.Evm(4), 3_000L)
+        store.record(SEND, ACCOUNT, ETH, hashOf(1), fee, AttemptSlot.Evm(7), 1_000L)
+        store.record(SEND, ACCOUNT, ETH, hashOf(2), fee, AttemptSlot.Evm(7), 2_000L)
+        store.record(OTHER, ACCOUNT, ETH, hashOf(3), fee, AttemptSlot.Evm(4), 3_000L)
 
         assertEquals(mapOf(hashOf(1) to 2, hashOf(2) to 2, hashOf(3) to 1), store.countsByTxid())
     }
