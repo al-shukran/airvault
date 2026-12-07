@@ -3,8 +3,11 @@ package app.lensly.ui.camera
 import androidx.camera.video.VideoRecordEvent
 import app.lensly.core.vault.overwriteInPlace
 import java.io.File
+import java.io.IOException
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -85,6 +88,30 @@ class RecordingFileTest {
         assertFalse(file.exists())
         assertEquals(1, seen.size, "the scratch file was overwritten once before it was deleted")
         assertFalse(seen.single().contentEquals(original), "the overwrite left the original bytes in the file")
+    }
+
+    @Test
+    fun aFileWhoseOverwriteFailsIsStillDeleted() {
+        // An overwrite can fail with a checked IOException, a RuntimeException (such as SecurityException on open), or an
+        // OutOfMemoryError for its buffer. In every case the plain file is still deleted.
+        val failures = listOf<Throwable>(IOException("disk"), SecurityException("denied"), OutOfMemoryError("buffer"))
+        for (failure in failures) {
+            val file = newFile(bytes = 16)
+
+            assertTrue(shredFile(file) { throw failure }, "shredFile reports the file gone after ${failure::class.simpleName}")
+            assertFalse(file.exists(), "the file survived an overwrite that threw ${failure::class.simpleName}")
+            file.delete()
+        }
+    }
+
+    @Test
+    fun anErrorInTheOverwriteStillDeletesTheFileAndIsRethrown() {
+        val file = newFile(bytes = 16)
+        val error = InternalError("vm")
+
+        val thrown = assertFailsWith<InternalError> { shredFile(file) { throw error } }
+        assertSame(error, thrown)
+        assertFalse(file.exists(), "the file survived an overwrite that threw an Error")
     }
 
     @Test
