@@ -95,8 +95,9 @@ object ActivityText {
      * The line of [tx]. [party] names the other side of a transfer, from the address book or the wallet's own accounts, or null when neither
      * knows it, and the line then carries the address, on a line of its own, after the direction word. [chain] is the network's name and [usd] the value in dollars, or null without a price.
      * The line ends with the clock time, or with the [age] at [nowMs] when it is given; [dayHeaders] says the row is under a day's section.
+     * A pending row whose send was broadcast more than once says its [attempts] after "Confirming".
      */
-    fun line(tx: LumioTx, chain: String, usd: Double?, party: String?, zone: ZoneId, nowMs: Long? = null, dayHeaders: Boolean = false): ActivityLine {
+    fun line(tx: LumioTx, chain: String, usd: Double?, party: String?, zone: ZoneId, nowMs: Long? = null, dayHeaders: Boolean = false, attempts: Int = 1): ActivityLine {
         val incoming = tx.direction == TxDirection.IN
         val title = when {
             incoming -> "Received"
@@ -110,6 +111,7 @@ object ActivityText {
         val direction = party?.let { "$word $it" }
         val parts = listOfNotNull(
             if (pending) "Confirming" else null,
+            if (pending && attempts > 1) "$attempts attempts" else null,
             direction,
             chain,
             if (pending) null else time,

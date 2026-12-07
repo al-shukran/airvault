@@ -101,6 +101,16 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
     suspend fun countOf(sendId: String): Int = dao.countOf(sendKeyOf(sendId))
 
     /**
+     * The number of attempts of the send that each broadcast transaction ID belongs to, for every attempt that opens under the key. A row of the
+     * activity reads its count here by its hash, since a transaction row holds no send ID.
+     */
+    suspend fun countsByTxid(): Map<String, Int> {
+        val opened = dao.all().mapNotNull { row -> open(row)?.let { row.sendKey.toList() to it.txid } }
+        val perSend = opened.groupingBy { it.first }.eachCount()
+        return opened.associate { (send, txid) -> txid to perSend.getValue(send) }
+    }
+
+    /**
      * Deletes every attempt that does not open under the key: those of a vault that a Duress Password unlock replaced, whose key no session holds.
      * The caller truncates the log after it, as TxStore.purgeUnreadable does.
      */
