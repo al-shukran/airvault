@@ -59,8 +59,10 @@ import app.lumio.evm.EvmAdvanced
 import app.lumio.evm.EvmCatalog
 import app.lumio.evm.EvmChain
 import app.lumio.evm.EvmFormat
+import app.lumio.evm.EvmOwnPending
 import app.lumio.evm.EvmSend
 import app.lumio.evm.EvmSendLanding
+import app.lumio.evm.EvmSentNonces
 import app.lumio.evm.EvmSettings
 import app.lumio.evm.EvmSettingsStore
 import app.lumio.evm.PreparedSend
@@ -92,6 +94,7 @@ import app.lumio.ui.send.monoStyle
 import app.lumio.ui.send.recipientError
 import app.lumio.ui.send.SendChangeRecipientDialog
 import app.lumio.ui.send.SendChoice
+import app.lumio.ui.send.SendConfirm
 import app.lumio.ui.send.SendDeclinedPage
 import app.lumio.ui.send.SendFeeSheet
 import app.lumio.ui.send.SendOption
@@ -345,8 +348,11 @@ internal fun SendRoute(
                         signed = paired,
                         broadcast = { sent ->
                             withContext(Dispatchers.IO) {
-                                EvmSend.broadcast(reads, chain, sent).also { txid ->
-                                    val send = scanning.send
+                                val send = scanning.send
+                                // The nonce is recorded once the network accepted the send, or may hold it, so a later send with it warns (#1894).
+                                EvmOwnPending.recordingBroadcast(record = { EvmSentNonces.add(session, walletId, chain.chainId, send.from, send.nonce) }) {
+                                    EvmSend.broadcast(reads, chain, sent)
+                                }.also { txid ->
                                     attempts.recordBroadcast(send.sendId, send.from, NetworkId(Networks.evm(chain.chainId), chain.testnet), txid, send.maxFeeWei, AttemptSlot.Evm(send.nonce))
                                 }
                             }
@@ -551,6 +557,17 @@ internal fun SendRoute(
         is SendStep.Review -> {
             val notes = remember(now.send.to, ready.accounts, ready.wallet.addressBook) { notesFor(now.send.to, ready.accounts, ready.wallet.addressBook) }
             val toName = nameOrAddress(notes, now.send.to)
+            // Null while the vault is read: Show to Lensly stays off until the check of an own pending send with this nonce is done (#1894).
+            val ownPending by produceState<Boolean?>(initialValue = null, now.send) {
+                value = withContext(Dispatchers.IO) { runCatching { EvmOwnPending.replacesOwnPending(session, now.send) }.getOrNull() }
+            }
+            var ownPendingTicked by remember(now.send) { mutableStateOf(false) }
+            val confirmRow = if (ownPending == true) {
+                SendConfirm(EvmOwnPending.warning(now.send.nonce), EvmOwnPending.TICK, EvmOwnPending.HINT, ownPendingTicked) { ownPendingTicked = it }
+            } else {
+                null
+            }
+            val canShow = ownPending == false || (ownPending == true && ownPendingTicked)
             SendReviewPage(
                 heading = reviewHeading(now.send, fromName, nameWithEnds(notes, now.send.to)),
                 toTitle = toName,
@@ -562,11 +579,13 @@ internal fun SendRoute(
                 rows = reviewRows(now.send, fromName, fromRowOf(ready.from, ready.accounts[addressKeyOf(ready.from)], fromName, ready.index, ready.wallet.name)),
                 warnings = lookalikeWarnings(notes) + EvmAdvanced.warnings(fee.suggested ?: now.send, now.send),
                 notice = notice,
-                onShow = { confirm(now.send) },
+                onShow = { if (canShow) confirm(now.send) },
                 onEdit = {
                     notice = null
                     step = SendStep.Amount
                 },
+                confirm = confirmRow,
+                canShow = canShow,
                 backLabel = backLabel,
                 offline = offline,
                 onBack = { step = SendStep.Amount },
@@ -745,8 +764,8 @@ internal fun mismatchNotes(amount: String, toName: String): List<Pair<String, St
 )
 
 /**
- * The rows under the recipient on the Review page, in the order Lensly shows them: the amount, the most the fee can be, the network and the sender,
- * named with its full address.
+ * The rows under the recipient on the Review page, in the order Lensly shows them: the amount, the most the fee can be, the nonce the send uses (#1894),
+ * the network and the sender, named with its full address.
  * A send ends with the hash of its calldata only when Lensly cannot read that calldata, the same condition under which Lensly shows the hash row.
  */
 internal fun reviewRows(
@@ -757,6 +776,7 @@ internal fun reviewRows(
     add(SummaryRow("Amount", amountText(send)))
     add(SummaryRow("Max Fee", EvmFormat.amount(send.maxFeeWei, send.chain.decimals, send.chain.symbol)))
     if (send.token == null) add(SummaryRow("Total at Most", EvmFormat.amount(send.maxCostWei, send.chain.decimals, send.chain.symbol)))
+    add(SummaryRow("Nonce", send.nonce.toString()))
     add(SummaryRow("Network", "${send.chain.name} · ID ${send.chain.chainId}"))
     add(from)
     val calldata = Numeric.hexStringToByteArray(send.tx.data)

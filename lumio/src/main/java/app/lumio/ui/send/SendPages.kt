@@ -20,11 +20,13 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -51,6 +53,7 @@ import app.lumio.evm.SendInput
 import app.lumio.receive.monogramOf
 import app.airvault.core.model.AddressGroups
 import app.lumio.ui.kit.ClearAirAlertNote
+import app.lumio.ui.kit.ClearAirCheckbox
 import app.lumio.ui.kit.ClearAirField
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
@@ -171,10 +174,10 @@ private fun SendPageFrame(bottomAction: (@Composable () -> Unit)?, content: @Com
 
 /** The line above a page's action, such as what to do next. */
 @Composable
-private fun SendHint(text: String, bottom: Dp = 10.dp) {
+private fun SendHint(text: String, bottom: Dp = 10.dp, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        modifier = Modifier.fillMaxWidth().padding(bottom = bottom),
+        modifier = modifier.fillMaxWidth().padding(bottom = bottom),
         style = ClearAirType.body.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
         color = LocalClearAirPalette.current.ink2,
         textAlign = TextAlign.Center,
@@ -432,8 +435,11 @@ fun SendReviewPage(
     offline: String?,
     onBack: () -> Unit,
     onLock: () -> Unit,
+    confirm: SendConfirm? = null,
+    canShow: Boolean = true,
 ) {
     val palette = LocalClearAirPalette.current
+    val waitsForTick = confirm != null && !confirm.ticked
     SendPage(
         title = "Review",
         backLabel = backLabel,
@@ -442,7 +448,8 @@ fun SendReviewPage(
         onLock = onLock,
         bottomAction = {
             SendHint(text = "Lensly shows this same sentence, address and fee next.", bottom = 14.dp)
-            ClearAirPrimaryButton(text = "Show to Lensly", onClick = onShow)
+            ClearAirPrimaryButton(text = "Show to Lensly", onClick = onShow, enabled = canShow && !waitsForTick)
+            if (waitsForTick) SendHint(text = confirm!!.hint, bottom = 0.dp, modifier = Modifier.padding(top = ClearAirSpacing.xs))
             ClearAirTextAction(text = "Edit", onClick = onEdit, modifier = Modifier.padding(top = 1.dp), labelLift = 6.dp)
         },
     ) {
@@ -518,10 +525,36 @@ fun SendReviewPage(
             Spacer(Modifier.height(ClearAirSpacing.xs))
             ClearAirStatusMark(glyph = "!", text = warning, tone = ClearAirTone.Pending)
         }
+        confirm?.let { SendConfirmRow(it) }
         notice?.let {
             Spacer(Modifier.height(ClearAirSpacing.sm))
             ClearAirStatusMark(glyph = "!", text = it, tone = ClearAirTone.Failed)
         }
+    }
+}
+
+/**
+ * A warning on the Review page that needs a tick before Show to Lensly turns on: [text] is the warning, [tick] the label of the box, and [hint] the
+ * line under Show to Lensly while the box is not [ticked]. [onTick] gets the new state of the box.
+ */
+class SendConfirm(val text: String, val tick: String, val hint: String, val ticked: Boolean, val onTick: (Boolean) -> Unit)
+
+/** The confirm row of [confirm]: its warning in full as an alert note, then the standard checkbox with its label in body type. */
+@Composable
+private fun SendConfirmRow(confirm: SendConfirm) {
+    val palette = LocalClearAirPalette.current
+    ClearAirAlertNote(text = confirm.text, modifier = Modifier.padding(top = ClearAirSpacing.sm))
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = ClearAirSpacing.xs)
+            .heightIn(min = ClearAirSpacing.touchTarget)
+            .toggleable(value = confirm.ticked, role = Role.Checkbox, onValueChange = confirm.onTick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ClearAirCheckbox(checked = confirm.ticked)
+        Spacer(Modifier.width(ClearAirSpacing.sm))
+        Text(text = confirm.tick, style = ClearAirType.body.copy(fontSize = 14.5.sp, lineHeight = 21.sp), color = palette.ink)
     }
 }
 
