@@ -1,5 +1,6 @@
 package app.lensly.core.vault
 
+import java.nio.CharBuffer
 import java.text.Normalizer as JavaNormalizer
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -50,6 +51,50 @@ class PasswordFormTest {
         assertEquals(2, seen.size, "one buffer for each call")
         assertZeroedAndUngrown(seen[0], changesUnderNfc.size, expectedLength = 4)
         assertZeroedAndUngrown(seen[1], changesUnderNfd.size, expectedLength = 5)
+    }
+
+    @Test
+    fun noCharacterIsLeftPastTheLengthEither() {
+        watchBuffers()
+        // NFC of "cafe" + U+0301 composes to 4 characters in place and leaves U+0301 in slot 4, past the final length.
+        PasswordForm.nfcOrNull("cafe\u0301".toCharArray())
+        PasswordForm.nfcOrNull("e\u0301\u0301".toCharArray())
+
+        assertEquals(2, seen.size)
+        val value = Class.forName("java.lang.AbstractStringBuilder").getDeclaredField("value").apply { isAccessible = true }
+        for ((n, buffer) in seen.withIndex()) {
+            val backing = value.get(buffer)
+            val nonZero = when (backing) {
+                is ByteArray -> backing.indices.filter { backing[it].toInt() != 0 }
+                is CharArray -> backing.indices.filter { backing[it] != '\u0000' }
+                else -> error("unexpected backing array ${backing?.javaClass}")
+            }
+            assertTrue(nonZero.isEmpty(), "buffer $n (length ${buffer.length}, capacity ${buffer.capacity()}) keeps non-zero slots $nonZero")
+        }
+    }
+
+    /**
+     * The known limit (#2913): the "already in this form" check, java.text.Normalizer.isNormalized, copies its argument into a String.
+     * The KDoc and changelog name this copy; when #2913 removes it, this test fails and that text must change with it.
+     */
+    @Test
+    fun theFormCheckStillCopiesThePasswordIntoAString() {
+        val spy = ToStringSpy("password".toCharArray())
+
+        JavaNormalizer.isNormalized(spy, JavaNormalizer.Form.NFC)
+
+        assertTrue(spy.toStringCalls > 0, "isNormalized no longer makes a String: update PasswordForm's KDoc, the changelog and #2913")
+    }
+
+    private class ToStringSpy(private val chars: CharArray) : CharSequence {
+        var toStringCalls = 0
+        override val length get() = chars.size
+        override fun get(index: Int) = chars[index]
+        override fun subSequence(startIndex: Int, endIndex: Int): CharSequence = CharBuffer.wrap(chars, startIndex, endIndex - startIndex)
+        override fun toString(): String {
+            toStringCalls++
+            return String(chars)
+        }
     }
 
     @Test

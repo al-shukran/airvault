@@ -12,7 +12,10 @@ object PasswordForm {
     /** Test seam: receives the buffer a normalisation used, after it was wiped. */
     internal var bufferSeen: ((StringBuilder) -> Unit)? = null
 
-    /** True when [password] is NFC already. Nothing is copied, so the common case, ASCII or NFC text, leaves no copy of the password. */
+    /**
+     * True when [password] is NFC already. Limit (#2913): java.text.Normalizer.isNormalized copies its argument into a String, so this
+     * check, and the NFD check in [nfdOrNull], leave a String copy of the password that is not wiped.
+     */
     fun isNfc(password: CharArray): Boolean = Normalizer.isNormalized(CharBuffer.wrap(password), Normalizer.Form.NFC)
 
     /** The NFC form of [password] as a new array, or null when [password] is NFC already. The caller zeroes the result. */
@@ -29,8 +32,8 @@ object PasswordForm {
 
     /**
      * The [normalizer] form of [password] as a new array. ICU writes into a buffer pre-sized to four times the input plus 16 (the largest
-     * NFD growth in 16-bit units), so it never re-allocates; the buffer is overwritten with zeros before it is dropped. No String of the
-     * password is made.
+     * NFD growth in 16-bit units), so it never re-allocates; the buffer and its whole capacity are overwritten with zeros before it is
+     * dropped. This step makes no String of the password; the form checks before it do (#2913).
      */
     private fun normalised(password: CharArray, normalizer: Normalizer2): CharArray {
         val buffer = StringBuilder(4 * password.size + 16)

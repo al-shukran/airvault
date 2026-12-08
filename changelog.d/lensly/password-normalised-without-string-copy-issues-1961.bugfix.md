@@ -1,1 +1,1 @@
-The app password is no longer copied into text that stays in memory when it is converted to its standard Unicode form; the converted copy is erased after use.
+When the app password is converted to its standard Unicode form, the converted copy is now kept only in memory that is erased after use. The check for whether the password needs converting still leaves a copy that is not erased.
