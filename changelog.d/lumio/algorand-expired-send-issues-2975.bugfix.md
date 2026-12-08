@@ -1,0 +1,1 @@
+Lumio no longer sends an Algorand transaction that is past its last valid round. The failure page says the signed transaction can no longer be sent, and Try Again starts the send again from its form instead of sending the same bytes.

@@ -22,6 +22,7 @@ import app.lumio.data.provider.AlgorandSuggestedParams
 import app.lumio.data.provider.AsaHolding
 import app.lumio.data.provider.Broadcast
 import app.lumio.data.provider.NativeBalance
+import app.lumio.data.provider.NotSent
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
@@ -96,6 +97,9 @@ class AlgorandPaymentPlan(
  * or plan is passed beside it.
  */
 class AlgorandSignedSend(val plan: AlgorandSendPlan, val signature: ByteArray)
+
+/** Thrown before a signed transaction is sent, when the network has passed its last valid round. The network would refuse it, so it is not sent. */
+class AlgorandSendExpired : Exception("The transaction is past its last valid round.")
 
 /**
  * An Algorand payment from one account: the amount rules, the fee, the plan that Lensly signs, the check of the signature that comes back, and the
@@ -313,6 +317,28 @@ object AlgorandSend {
         }
         val indexed = if (pool == null) scheduler.run(AlgorandIndexedTx(network, txid), Priority.BACKGROUND) else null
         return algorandLanding(pool, indexed, lastValid)
+    }
+
+    /**
+     * True once a transaction whose last valid round is [lastValid] can no longer be accepted. algod checks a transaction against the round it builds
+     * next, the round after [lastRound], so the transaction is refused once [lastRound] has reached [lastValid].
+     */
+    fun expired(lastRound: Long, lastValid: ULong): Boolean = lastRound.toULong() >= lastValid
+
+    /**
+     * Reads the round of [plan]'s network before its signed transaction is sent, and throws [AlgorandSendExpired] when the transaction is past its last
+     * valid round, so nothing is sent. A failed read throws its [ProviderError], marked [NotSent] when it could read as an unknown outcome, and the same
+     * signed transaction can be sent again.
+     */
+    suspend fun requireUnexpired(scheduler: Scheduler, plan: AlgorandSendPlan) {
+        val round = try {
+            scheduler.run(AlgorandParams(plan.network), Priority.FOREGROUND).lastRound
+        } catch (e: ProviderError.Transient) {
+            throw ProviderError.Transient(NotSent("The round was not read.", e))
+        } catch (e: ProviderError.Unreadable) {
+            throw ProviderError.Transient(NotSent("The round was not read.", e))
+        }
+        if (expired(round, plan.lastValid)) throw AlgorandSendExpired()
     }
 
     /** The page on Lora, the explorer that Algorand testnet and mainnet both use, for the transaction [txid] on [network]. */

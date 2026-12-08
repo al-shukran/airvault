@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.core.net.toUri
 import androidx.navigation.NavHostController
+import app.airvault.core.islands.PairedSignature
 import app.airvault.core.model.AccountId
 import app.lensly.app.ALGORAND_FAMILY
 import app.lensly.app.VaultGate
@@ -133,12 +134,34 @@ private const val BROADCAST_FAILED = "The network did not accept the transaction
 
 /**
  * The words of a failed Algorand submission. A refusal by the node keeps [BROADCAST_FAILED]. An answer that cannot be read is a [ProviderError.Fatal]
- * too, but the node may have taken the transaction, so it gets its own words, which agree with the page's "couldn't confirm" heading.
+ * too, but the node may have taken the transaction, so it gets its own words, which agree with the page's "couldn't confirm" heading. A transaction
+ * past its last valid round ([AlgorandSendExpired]) can never be accepted, so the screen offers no retry of the same bytes.
  */
-internal fun algorandFailure(error: Throwable): SubmitFailure =
-    SubmitFailure(
-        if (error is ProviderError.Fatal && error !is ProviderError.Unreadable) BROADCAST_FAILED else AlgorandSend.ownerWords(error, BROADCAST_FAILED),
-    )
+internal fun algorandFailure(error: Throwable): SubmitFailure = when {
+    error is AlgorandSendExpired -> SubmitFailure(BROADCAST_FAILED, retryable = false)
+    error is ProviderError.Fatal && error !is ProviderError.Unreadable -> SubmitFailure(BROADCAST_FAILED)
+    else -> SubmitFailure(AlgorandSend.ownerWords(error, BROADCAST_FAILED))
+}
+
+/**
+ * The submission of the signed Algorand send [signed]. Each broadcast first reads the round of the network, so a transaction past its last valid round
+ * is not sent and fails with no retry ([algorandFailure]). [record] stores the ID of a broadcast the network took.
+ */
+internal fun algorandSubmit(
+    scheduler: Scheduler,
+    signed: PairedSignature<AlgorandSignedSend>,
+    record: suspend (String) -> Unit,
+): SubmitMachine<PairedSignature<AlgorandSignedSend>, String> = SubmitMachine(
+    signed = signed,
+    broadcast = { sent ->
+        withContext(Dispatchers.IO) {
+            // A transaction past its last valid round is not sent: the owner is told so, and the send is started again.
+            AlgorandSend.requireUnexpired(scheduler, sent.value.plan)
+            AlgorandSend.broadcast(scheduler, sent).also { txid -> record(txid) }
+        }
+    },
+    describe = ::algorandFailure,
+)
 
 private const val READ_FAILED = "The Algorand network could not be read. Try again."
 private const val PENDING_TEXT = "Waiting for the network to confirm the transaction."
@@ -315,6 +338,19 @@ internal fun AlgorandSendRoute(
         }
     }
 
+    /**
+     * Leaves a submit that did not send. A transaction the network can no longer accept is not reviewed again: the send starts again from its form,
+     * whose review plans from the round the network is at now. Every other failure goes back to the review, as before.
+     */
+    fun leaveUnsent(current: AlgorandSendStep.Submit) {
+        if ((current.machine.state.value as? SubmitState.Failed)?.retryable == false) {
+            backToStart()
+        } else {
+            notice = null
+            step = AlgorandSendStep.Review(current.plan)
+        }
+    }
+
     fun confirm(plan: AlgorandSendPlan) {
         val requestId = ByteArray(REQUEST_ID_BYTES).also { SecureRandom().nextBytes(it) }
         runCatching { AlgorandSend.requestParts(plan, requestId) }
@@ -362,17 +398,7 @@ internal fun AlgorandSendRoute(
                 },
                 onSuccess = { paired ->
                     val attempts = app.lumioVault()?.takeIf { it.session === session }?.attempts
-                    val machine = SubmitMachine(
-                        signed = paired,
-                        broadcast = { sent ->
-                            withContext(Dispatchers.IO) {
-                                AlgorandSend.broadcast(scheduler, sent).also { txid ->
-                                    attempts.recordAlgorandBroadcast(current.plan, selected, txid)
-                                }
-                            }
-                        },
-                        describe = ::algorandFailure,
-                    )
+                    val machine = algorandSubmit(scheduler, paired) { txid -> attempts.recordAlgorandBroadcast(current.plan, selected, txid) }
                     notice = null
                     step = AlgorandSendStep.Submit(current.plan, current.requestId, current.parts, machine)
                 },
@@ -419,10 +445,7 @@ internal fun AlgorandSendRoute(
             is AlgorandSendStep.Submit -> when (current.machine.state.value) {
                 SubmitState.Submitting -> Unit
                 is SubmitState.Sent -> navController.popBackStack()
-                else -> {
-                    notice = null
-                    step = AlgorandSendStep.Review(current.plan)
-                }
+                else -> leaveUnsent(current)
             }
         }
     }
@@ -616,10 +639,7 @@ internal fun AlgorandSendRoute(
             onSent = {},
             onStop = { navController.popBackStack() },
             onDone = { navController.popBackStack() },
-            onReview = {
-                notice = null
-                step = AlgorandSendStep.Review(current.plan)
-            },
+            onReview = { leaveUnsent(current) },
             lastChanceSeconds = transactions.lastChanceSeconds,
             backLabel = backLabel,
             offline = offline,
