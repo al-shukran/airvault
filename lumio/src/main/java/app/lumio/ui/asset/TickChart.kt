@@ -1,5 +1,6 @@
 package app.lumio.ui.asset
 
+import android.content.res.Resources
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -9,10 +10,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.LocalClearAirPalette
+import app.lumio.R
 import app.lumio.data.price.PriceSeries
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToLong
 
 /** The chart's box as the mock draws it: 120 dp high, with the ticks 6 dp inside its top and bottom. */
 private val CHART_HEIGHT: Dp = 120.dp
@@ -46,6 +54,35 @@ internal fun ticksOf(prices: List<Double>, width: Float, height: Float): List<Ti
     }
 }
 
+private const val HOUR_MS = 3_600_000L
+private const val DAY_MS = 86_400_000L
+
+/** The spoken description of [series]: its direction and its change over its window, or that it has no data to show. */
+internal fun chartDescriptionOf(series: PriceSeries, resources: Resources): String {
+    val first = series.points.firstOrNull()
+    val last = series.points.lastOrNull()
+    if (series.points.size < 2 || first == null || last == null || first.usd <= 0.0) {
+        return resources.getString(R.string.chart_description_no_data)
+    }
+    val percent = (last.usd - first.usd) / first.usd * 100
+    val window = windowOf(last.timeMs - first.timeMs, resources)
+    val size = String.format(Locale.getDefault(), "%.1f", abs(percent))
+    return when {
+        (abs(percent) * 10).roundToLong() == 0L -> resources.getString(R.string.chart_description_flat, window)
+        percent > 0 -> resources.getString(R.string.chart_description_up, size, window)
+        else -> resources.getString(R.string.chart_description_down, size, window)
+    }
+}
+
+/** A window as the description writes it: whole hours under 48 hours, else whole days, each rounded to the nearest. */
+private fun windowOf(windowMs: Long, resources: Resources): String = if (windowMs < 2 * DAY_MS) {
+    val hours = ((windowMs + HOUR_MS / 2) / HOUR_MS).toInt()
+    resources.getQuantityString(R.plurals.chart_window_hours, hours, hours)
+} else {
+    val days = ((windowMs + DAY_MS / 2) / DAY_MS).toInt()
+    resources.getQuantityString(R.plurals.chart_window_days, days, days)
+}
+
 /**
  * The price chart of an asset: a tick for each price of [series], with a solid spark diamond on the last point. The ticks take the vault blue when the
  * price rose over the window, and the rose when it fell.
@@ -53,8 +90,9 @@ internal fun ticksOf(prices: List<Double>, width: Float, height: Float): List<Ti
 @Composable
 fun TickChart(series: PriceSeries, modifier: Modifier = Modifier) {
     val palette = LocalClearAirPalette.current
+    val description = chartDescriptionOf(series, LocalContext.current.resources)
     val tint = if (series.rising) palette.vaultBlue else palette.rose
-    Canvas(modifier = modifier.fillMaxWidth().height(CHART_HEIGHT)) {
+    Canvas(modifier = modifier.fillMaxWidth().height(CHART_HEIGHT).semantics { contentDescription = description }) {
         val left = CHART_PAD_START.toPx()
         val top = CHART_PAD_Y.toPx()
         val ticks = ticksOf(
