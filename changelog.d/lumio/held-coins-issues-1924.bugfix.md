@@ -1,0 +1,1 @@
+Lumio's Bitcoin Use Max no longer spends coins that hold an inscription or rune, or coins whose ordinals check failed, timed out or could not be read; a note under the amount names the coins it left out and their total. A send that still spends such a coin shows a Coins row and a warning on the review, and Show to Lensly waits for the tick "I accept spending these coins."
