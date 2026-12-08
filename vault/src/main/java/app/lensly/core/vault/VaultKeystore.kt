@@ -25,6 +25,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.Mac
 import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.OAEPParameterSpec
 import javax.crypto.spec.PSource
 
@@ -51,9 +52,12 @@ import javax.crypto.spec.PSource
  *   the folder's key file (see [WalletFolder]). Deleting the key makes that folder's key file unreadable, even with the Vault Key.
  * - `k5`: AES-256-GCM. It wraps the private photo key of photos taken before the first setup
  *   (see [PendingPhotoKey]). The vault takes that key over when it is created, and the key is deleted with it.
- * - `k6`: RSA-2048 key pair. It seals the Vault Key for Lumio's biometric unlock (see [BiometricUnlock]). Sealing uses the public
+ * - `k11`: RSA-2048 key pair. It seals the Vault Key for Lumio's biometric unlock (see [BiometricUnlock]). Sealing uses the public
  *   half in software, so it needs no prompt. Unsealing uses the private half, and each use needs a strong biometric. A new
  *   enrollment invalidates the key.
+ * - `k6`: AES-256-GCM, the biometric unlock key of Lumio 1.1.0. Each use needs a strong biometric, and a new enrollment invalidates
+ *   it. Nothing creates it any more: it is only read, to open a sealed Vault Key of the 1.1.0 form, and deleted once that key is sealed
+ *   under `k11` (see [BiometricUnlock]).
  *
  * It is declared in :vault, so only :vault and :vault-gate can name it: no :shared or :app code can name [deleteAll] or another call that
  * deletes or replaces a vault key (FS-655 property 3).
@@ -80,7 +84,14 @@ object VaultKeystore {
     private const val HEADER_KEY_ALIAS = "k3"
     private const val PENDING_PHOTO_ALIAS = "k5"
     private const val PROBE_ALIAS = "k4"
-    private const val BIOMETRIC_KEY_ALIAS = "k6"
+    private const val BIOMETRIC_KEY_ALIAS = "k11"
+
+    /** The biometric unlock key of Lumio 1.1.0. Read only: see [releasedBiometricCipher]. */
+    private const val RELEASED_BIOMETRIC_KEY_ALIAS = "k6"
+
+    /** The cipher of Lumio 1.1.0's biometric unlock, and its GCM tag length, as `AndroidBiometricCrypto` of lumio-v1.1.0 used them. */
+    private const val RELEASED_BIOMETRIC_TRANSFORMATION = "AES/GCM/NoPadding"
+    private const val RELEASED_BIOMETRIC_TAG_BITS = 128
     private const val PROVIDER = "AndroidKeyStore"
     private const val BIOMETRIC_TRANSFORMATION = "RSA/ECB/OAEPWithSHA-256AndMGF1Padding"
 
@@ -175,8 +186,32 @@ object VaultKeystore {
     fun biometricPrivateKey(): PrivateKey = keyStore().getKey(BIOMETRIC_KEY_ALIAS, null) as? PrivateKey
         ?: throw VaultException("The biometric unlock key is missing from the Keystore.")
 
-    /** Deletes the biometric unlock key, if the Keystore holds one. */
-    fun deleteBiometricKey() = delete(BIOMETRIC_KEY_ALIAS)
+    /**
+     * Deletes the biometric unlock key in both forms, the current one and Lumio 1.1.0's, whichever the Keystore holds. Each one is tried even
+     * after the other is refused, and the first refusal is rethrown at the end.
+     */
+    fun deleteBiometricKey() = forEachKeepingFirstFailure(BIOMETRIC_KEY_ALIASES) { delete(it) }
+
+    /** The aliases [deleteBiometricKey] deletes: the current biometric key, then Lumio 1.1.0's. */
+    internal val BIOMETRIC_KEY_ALIASES = listOf(BIOMETRIC_KEY_ALIAS, RELEASED_BIOMETRIC_KEY_ALIAS)
+
+    /**
+     * The cipher that opens a sealed Vault Key of the Lumio 1.1.0 form with [iv], under Lumio 1.1.0's biometric key. Throws if that key is
+     * missing or is not an AES key.
+     */
+    fun releasedBiometricCipher(iv: ByteArray): Cipher = releasedBiometricDecryptCipher(
+        get(RELEASED_BIOMETRIC_KEY_ALIAS) ?: throw VaultException("The Lumio 1.1.0 biometric unlock key is missing from the Keystore."),
+        iv,
+    )
+
+    /** The Lumio 1.1.0 cipher, initialized to open with [key] and [iv]. Separate from the Keystore, so a unit test can run it. */
+    internal fun releasedBiometricDecryptCipher(key: SecretKey, iv: ByteArray): Cipher =
+        Cipher.getInstance(RELEASED_BIOMETRIC_TRANSFORMATION).apply {
+            init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(RELEASED_BIOMETRIC_TAG_BITS, iv))
+        }
+
+    /** Deletes Lumio 1.1.0's biometric unlock key, if the Keystore holds one. The current key stays. */
+    fun deleteReleasedBiometricKey() = delete(RELEASED_BIOMETRIC_KEY_ALIAS)
 
     /**
      * Creates the Delay State MAC key for [seq], replacing any key under that number. It is StrongBox when the device has one,
@@ -335,12 +370,13 @@ object VaultKeystore {
     }
 
     /**
-     * True for every alias the vault uses: the hardware key, the slot key, the probe, the pending photo key, the biometric key, and
+     * True for every alias the vault uses: the hardware key, the slot key, the probe, the pending photo key, the biometric key in both forms, and
      * every other folder or MAC key.
      */
     internal fun isVaultAlias(alias: String): Boolean =
         alias == HARDWARE_KEY_ALIAS || alias == SLOT_KEY_ALIAS || alias == HEADER_KEY_ALIAS || alias == PROBE_ALIAS ||
-            alias == PENDING_PHOTO_ALIAS || alias == BIOMETRIC_KEY_ALIAS || alias.startsWith(FAILURE_MAC_PREFIX) ||
+            alias == PENDING_PHOTO_ALIAS || alias == BIOMETRIC_KEY_ALIAS || alias == RELEASED_BIOMETRIC_KEY_ALIAS ||
+            alias.startsWith(FAILURE_MAC_PREFIX) ||
             alias.startsWith(FOLDER_KEY_PREFIX)
 
     private fun failureMacAlias(seq: Long): String = "$FAILURE_MAC_PREFIX.$seq"
