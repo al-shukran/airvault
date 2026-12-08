@@ -28,7 +28,7 @@ sealed interface BiometricOutcome {
     data object TurnedOff : BiometricOutcome
 }
 
-/** The Vault Key sealed under the biometric key: the IV (empty for RSA), then the ciphertext. */
+/** The Vault Key sealed under the biometric key: the IV (empty for RSA, the GCM IV for the Lumio 1.1.0 form), then the ciphertext. */
 class WrappedKey(val iv: ByteArray, val ciphertext: ByteArray)
 
 /**
@@ -50,15 +50,32 @@ interface BiometricCrypto {
      */
     suspend fun unwrap(wrapped: WrappedKey): ByteArray?
 
-    /** Deletes the biometric key, if there is one. */
+    /** Deletes the biometric key in both forms, the current one and Lumio 1.1.0's, whichever there is. */
     fun deleteKey()
+
+    /**
+     * Asks for the owner's biometric, then unwraps [wrapped], sealed in the Lumio 1.1.0 form under Lumio 1.1.0's key. Null when the owner
+     * does not pass. Throws if that key is missing or invalidated.
+     */
+    suspend fun unwrapReleased(wrapped: WrappedKey): ByteArray? = throw VaultException("There is no Lumio 1.1.0 biometric key.")
+
+    /** Deletes Lumio 1.1.0's biometric key, if there is one. The current key stays. */
+    fun deleteReleasedKey() {}
 }
 
 /**
  * Lumio's opt-in biometric unlock. The real Vault Key is sealed under the public half of a Keystore key pair, and its private half needs a
  * strong biometric for every use. Only the ciphertext is kept, in [BLOB_FILE_NAME] in the vault's folder. That file exists exactly while
- * biometric unlock is on: it is written only once the owner's biometric has opened the seal, and it is deleted when the setting goes off, when the key is
- * invalidated, or when the vault is wiped. The password always works, and it is never replaced.
+ * biometric unlock is on. It is written in three places: by [enable], once the owner's biometric has opened the seal; by [unlock], when it
+ * seals again in the current form a Vault Key that the owner's biometric opened from the Lumio 1.1.0 form; and by the Duress promotion,
+ * which seals the promoted Vault Key without a prompt. It is deleted when the setting goes off, when the key is invalidated, or when the
+ * vault is wiped. The password always works, and it is never replaced.
+ *
+ * Lumio 1.1.0 sealed the same value under an AES key of its own (see [VaultKeystore]), and kept the GCM IV, then the ciphertext. The form
+ * of the file is read from its length alone (see [isReleasedForm]), never from which key the Keystore holds: a file of that form opens
+ * with the 1.1.0 key, any other with the current key. The first biometric unlock opens a 1.1.0 file with the prompt, seals the Vault Key
+ * again in the current form, and only after the new file is written deletes the 1.1.0 key if the Keystore lets it. Every writer of the
+ * current form deletes that key the same way, and a key the Keystore keeps opens nothing.
  *
  * The Vault Key is the secret the password opens. It is copied only to seal it and to unlock, and each copy is zeroed after use. A Duress
  * Password unlock promotes the Decoy Vault and seals the promoted Vault Key in the file again, so biometric unlock stays on for it when
@@ -83,7 +100,9 @@ class BiometricUnlock internal constructor(
     /**
      * Turns biometric unlock on for the real vault that [session] has open. The Vault Key and the session's side (see [VaultSession.side]) are
      * sealed, and then the owner's biometric must open the seal, which proves the sensor and the key work. Nothing is written unless it does.
-     * Returns false, and leaves it off, when the device has no strong biometric or the owner does not pass.
+     * Returns false, and leaves it off, when the device has no strong biometric or the owner does not pass. A Lumio 1.1.0 key left over (a
+     * 1.1.0 enable stopped during its prompt, or a delete the Keystore refused) is deleted first if the Keystore lets it; one it keeps does
+     * not change the result.
      */
     suspend fun enable(session: VaultSession): Boolean {
         if (!crypto.available()) return false
@@ -92,6 +111,9 @@ class BiometricUnlock internal constructor(
         try {
             // Built inside the lock from the session's own key, so no separate copy of the Vault Key exists to be left behind.
             plain = session.withKeyLocked { key -> key.copyOf(key.size + 1).also { it[key.size] = session.side.toByte() } }
+            // With no file, a Lumio 1.1.0 key is left over and opens nothing. It is deleted if the Keystore lets it; either way the form of
+            // the file is read from its length (see isReleasedForm), so what happens to that key decides nothing here.
+            withContext(Dispatchers.IO) { deleteReleasedKeyQuietly() }
             if (!withContext(Dispatchers.IO) { crypto.createKey() }) return false
             val wrapped = withContext(Dispatchers.IO) { crypto.wrap(plain) }
             // The owner's biometric must open the seal before anything is written. The opened copy is zeroed whatever it holds.
@@ -118,6 +140,15 @@ class BiometricUnlock internal constructor(
         }
     }
 
+    /** Deletes Lumio 1.1.0's key if the Keystore lets it. A key it keeps, or any failure, is left: it decides nothing. */
+    private fun deleteReleasedKeyQuietly() {
+        try {
+            crypto.deleteReleasedKey()
+        } catch (e: Exception) {
+            // Left: see above.
+        }
+    }
+
     /**
      * Turns biometric unlock off: the sealed Vault Key and the biometric key are deleted.
      */
@@ -135,6 +166,7 @@ class BiometricUnlock internal constructor(
      * such as a key that Android invalidated after a new enrollment, or a sealed key that does not name this vault, turns biometric unlock
      * off and is [BiometricOutcome.TurnedOff]. So does a promotion marker that a stop left (see [Vault.promotionMarkerPresent]): the sealed key
      * may be the one of the vault from before the promotion, so it is deleted without being opened, and the password is the way in.
+     * A sealed key of the Lumio 1.1.0 form that opens the vault is sealed again in the current form (see [moveToCurrentForm]).
      */
     suspend fun unlock(vault: Vault): BiometricOutcome {
         if (!isOn()) return BiometricOutcome.Declined
@@ -149,8 +181,12 @@ class BiometricUnlock internal constructor(
             deleteSealedKey()
             return BiometricOutcome.TurnedOff
         }
+        var released = false
         val plain = try {
-            crypto.unwrap(readWrapped()) ?: return BiometricOutcome.Declined
+            val bytes = withContext(Dispatchers.IO) { file.readBytes() }
+            released = isReleasedForm(bytes.size.toLong())
+            (if (released) crypto.unwrapReleased(releasedWrapped(bytes)) else crypto.unwrap(currentWrapped(bytes)))
+                ?: return BiometricOutcome.Declined
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -173,26 +209,67 @@ class BiometricUnlock internal constructor(
                 deleteSealedKey()
                 return BiometricOutcome.TurnedOff
             }
+            if (released) moveToCurrentForm(key, side!!)
             return BiometricOutcome.Unlocked(session)
         } finally {
             key.fill(0)
         }
     }
 
-    private suspend fun readWrapped(): WrappedKey = withContext(Dispatchers.IO) {
-        val bytes = file.readBytes()
-        require(bytes.isNotEmpty()) { "The sealed Vault Key is damaged." }
-        WrappedKey(ByteArray(0), bytes)
+    /**
+     * Seals [key] and its [side] again in the current form, after the owner's biometric opened them from the Lumio 1.1.0 form and they
+     * opened the vault. The new file is written atomically, and only then is the 1.1.0 key deleted. If the key, the seal or the write
+     * fails, the 1.1.0 file and key stay as they were, so this unlock still opens the vault and the next one tries again. If the Keystore
+     * keeps the 1.1.0 key, or the process stops between the write and that delete, the key is left and opens nothing: the next unlock reads
+     * the file by its length as the current form. It runs to its end once started, so the session that the caller gets back is never
+     * dropped.
+     */
+    private suspend fun moveToCurrentForm(key: ByteArray, side: Int) {
+        val plain = key.copyOf(KEY_BYTES + 1).also { it[KEY_BYTES] = side.toByte() }
+        try {
+            withContext(NonCancellable + Dispatchers.IO) {
+                if (crypto.createKey()) {
+                    val wrapped = crypto.wrap(plain)
+                    writeAtomically(file, wrapped.iv + wrapped.ciphertext)
+                    deleteReleasedKeyQuietly()
+                }
+            }
+        } catch (e: Exception) {
+            // The 1.1.0 file and key are left as they were: see above.
+        } finally {
+            plain.fill(0)
+        }
     }
 
     /** Deletes the biometric key after a seal that did not finish, so nothing is left that a later unlock could use. */
     private suspend fun discardKey() = withContext(NonCancellable + Dispatchers.IO) { crypto.deleteKey() }
 
     companion object {
-        /** The sealed Vault Key, in the vault's folder: the RSA ciphertext. */
+        /** The sealed Vault Key, in the vault's folder: the RSA ciphertext, or in the Lumio 1.1.0 form the GCM IV, then the ciphertext. */
         const val BLOB_FILE_NAME = "aux.bin"
 
+        /** The length of the GCM IV that the Keystore cipher of Lumio 1.1.0 generated, and that starts a file of that form. */
+        private const val RELEASED_IV_BYTES = 12
+
+        /** The length of every file of the Lumio 1.1.0 form: the 12-byte IV, the Vault Key and its side (33 bytes), the 16-byte GCM tag. */
+        private const val RELEASED_FILE_BYTES = 61L
+
+        /** True when a file of [size] bytes is in the Lumio 1.1.0 form. The current form (RSA-2048) is always 256 bytes long. */
+        internal fun isReleasedForm(size: Long): Boolean = size == RELEASED_FILE_BYTES
+
         private const val KEY_BYTES = VaultKeyFile.KEY_BYTES
+
+        /** The current form of the file: the RSA ciphertext alone. */
+        internal fun currentWrapped(bytes: ByteArray): WrappedKey {
+            require(bytes.isNotEmpty()) { "The sealed Vault Key is damaged." }
+            return WrappedKey(ByteArray(0), bytes)
+        }
+
+        /** The Lumio 1.1.0 form of the file, as lumio-v1.1.0 wrote it: the GCM IV, then the ciphertext with its tag. */
+        internal fun releasedWrapped(bytes: ByteArray): WrappedKey {
+            require(bytes.size > RELEASED_IV_BYTES) { "The sealed Vault Key is damaged." }
+            return WrappedKey(bytes.copyOf(RELEASED_IV_BYTES), bytes.copyOfRange(RELEASED_IV_BYTES, bytes.size))
+        }
     }
 }
 
@@ -229,6 +306,23 @@ internal class AndroidBiometricCrypto(private val context: Context) : BiometricC
         // A key the Keystore cannot delete is left. Without its sealed Vault Key it opens nothing, and the next enable replaces it.
         try {
             VaultKeystore.deleteBiometricKey()
+        } catch (e: GeneralSecurityException) {
+            // See above.
+        } catch (e: ProviderException) {
+            // See above.
+        }
+    }
+
+    override suspend fun unwrapReleased(wrapped: WrappedKey): ByteArray? {
+        val cipher = withContext(Dispatchers.IO) { VaultKeystore.releasedBiometricCipher(wrapped.iv) }
+        val authorized = authorize(cipher) ?: return null
+        return authorized.doFinal(wrapped.ciphertext)
+    }
+
+    override fun deleteReleasedKey() {
+        // Left as deleteKey leaves a key it cannot delete. It opens nothing: unlock reads the form of the file from its length.
+        try {
+            VaultKeystore.deleteReleasedBiometricKey()
         } catch (e: GeneralSecurityException) {
             // See above.
         } catch (e: ProviderException) {
