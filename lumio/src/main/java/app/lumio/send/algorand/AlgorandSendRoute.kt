@@ -704,7 +704,7 @@ private fun balanceText(funds: AlgorandFunds?, asset: AlgorandAsset): String? = 
 /**
  * What the Amount page shows from [funds] for a send of [amount] in [selected] to [to]: the fee of an ALGO send ([fee]), the most that can be sent,
  * which Use Max fills ([max]), what an ALGO send leaves after its fee ([leaves]), and the balance line ([balance]). Each is null until the funds are
- * read, or when it does not apply. An asset's most is what the account holds.
+ * read, or when it does not apply. An asset's most is what the account holds, never more than a transaction carries.
  */
 internal class AlgorandAmountValues(val fee: BigInteger?, val max: BigInteger?, val leaves: String?, val balance: String?)
 
@@ -715,7 +715,7 @@ internal fun algorandAmountValues(funds: AlgorandFunds?, signer: ByteArray, to: 
     val max = when {
         funds == null -> null
         isAlgo -> to?.let { AlgorandSend.maxSendable(funds, signer, it) }
-        else -> selected.held
+        else -> selected.held?.min(AlgorandSend.SIGNED_LIMIT)
     }
     val leaves = if (funds != null && fee != null) {
         runCatching { AlgorandAssets.units(amount, selected.decimals, selected.symbol) }.getOrNull()
@@ -735,11 +735,17 @@ private fun assetDetail(asset: AlgorandAsset): String = when (val held = asset.h
 
 /**
  * The fee the Amount page shows for an ALGO send of the amount typed as [amount]: the fee of that amount, which the signed transaction carries, since
- * the size of the transaction and so its fee grow with the amount. Before an amount is typed, the fee of 1 microAlgo is shown.
+ * the size of the transaction and so its fee grow with the amount. The amount is read as the review reads it, with [AlgorandAssets.units], so the fee
+ * shown is the fee of the plan that is signed. Before an amount is typed, and for text that does not parse, the fee of 1 microAlgo is shown.
  */
 @VisibleForTesting
 internal fun algorandAmountFee(funds: AlgorandFunds, signer: ByteArray, to: ByteArray, amount: String): BigInteger =
-    AlgorandSend.estimateFee(funds, signer, to, runCatching { AlgorandSend.microAlgos(amount) }.getOrDefault(BigInteger.ONE))
+    AlgorandSend.estimateFee(
+        funds,
+        signer,
+        to,
+        runCatching { AlgorandAssets.units(amount, AlgorandAssets.native.decimals, AlgorandAssets.native.symbol) }.getOrDefault(BigInteger.ONE),
+    )
 
 /** The reason [text] cannot be sent in [asset], given the most that can be: null when it can, or when nothing is typed yet. */
 internal fun amountError(text: String, asset: AlgorandAsset, max: BigInteger?): String? {

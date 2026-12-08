@@ -253,8 +253,8 @@ class EvmReviewBuilder(
                     "Not Signed",
                     typed.unsigned.map { (name, text) ->
                         ReviewRow(
-                            "Unsigned: ${unsignedShown(name, UNSIGNED_NAME_BYTES)}",
-                            DisplayValue.Text(unsignedShown(text, UNSIGNED_VALUE_BYTES)),
+                            "Unsigned: ${printableOrHex(name)}",
+                            DisplayValue.Text(printableOrHex(text)),
                             null,
                             notes = listOf(NOT_SIGNED_NOTE),
                         )
@@ -1074,19 +1074,6 @@ private fun registryWarning(message: String, field: FieldPath?): Warning =
 private fun denylistWarning(entry: DenylistEntry, field: FieldPath?): Warning =
     Warning(Danger.DANGER, CODE_DENYLIST, entry.reason, field, ACK_DENYLIST)
 
-/**
- * An unsigned name or text as the review shows it, as [printableOrHex] shows it, so a line break is an escape and cannot start a row. A text
- * longer than [limit] bytes is cut between characters, and the bytes left out are counted.
- */
-private fun unsignedShown(text: String, limit: Int): String {
-    val shown = printableOrHex(text)
-    val bytes = shown.toByteArray(StandardCharsets.UTF_8)
-    if (bytes.size <= limit) return shown
-    var cut = limit
-    while ((bytes[cut].toInt() and 0xC0) == 0x80) cut-- // a continuation byte: the cut would split a character
-    return String(bytes, 0, cut, StandardCharsets.UTF_8) + "... ${bytes.size - cut} more bytes"
-}
-
 /** The note under the header row of an off-chain signature: what its domain matches, and what Lensly cannot tell. */
 private fun offChainNote(label: String): String =
     "The domain matches $label's published message format. Lensly cannot tell what the requester does with the signature."
@@ -1396,10 +1383,6 @@ private const val HYPERLIQUID_CHAIN_ID_REASON = "the header names the Hyperliqui
 
 /** The note under a member that a message adds beside its typed fields. The signature does not cover it. */
 private const val NOT_SIGNED_NOTE = "Not signed. The signature covers only the typed fields above."
-
-/** The most bytes of an unsigned member's name and of its text that the review shows. The rest is counted, not shown. */
-private const val UNSIGNED_NAME_BYTES = 128
-private const val UNSIGNED_VALUE_BYTES = 512
 
 /** The codes and ticks of a typed-data CAUTION or DANGER: its chain, its off-chain product and its action. */
 private const val CODE_TYPED_CHAIN = "evm.typed.chain"

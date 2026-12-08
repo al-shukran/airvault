@@ -2,6 +2,7 @@ package app.airvault.core.model
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -51,6 +52,16 @@ class ChainRegistryRefusalTest {
     fun anAcceptedVerdictGivesNoRefusal() {
         assertNull(manifestRefusal(manifest, ACCEPTED, LongArray(4) { -1L }))
         assertNull(sharedRefusal(listOf(manifest), ACCEPTED, LongArray(4) { -1L }))
+    }
+
+    @Test
+    fun aRuleNineVerdictNamesTheNetworkAndIsADefectForAnAllowedCoinType() {
+        val foreign = manifest.copy(networks = manifest.networks.map { it.copy(slip44 = 501) })
+        assertEquals(
+            "gen-test: network eip155:1 has coin type 501, which namespace eip155 does not allow; it allows [60] (spec 2.2 rule 9)",
+            manifestRefusal(foreign, 9, longArrayOf(-1L, 0L, -1L, -1L))?.message,
+        )
+        assertFailsWith<IllegalStateException> { manifestRefusal(manifest, 9, longArrayOf(-1L, 0L, -1L, -1L)) }
     }
 
     @Test

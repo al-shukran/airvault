@@ -43,14 +43,17 @@ internal object UniversalRouterSteps {
      * It is also the first output no v3 pool pays out, so an exact input whose minimum output is this or more always reverts (#2482).
      */
     private val INT256_LIMIT: BigInteger = BigInteger.ONE.shiftLeft(255)
-    private val DEADLINE_EXEMPTION = Exemption("Router deadline", "The router checks it before it runs the commands.")
-    private val PERMIT_SIGNATURE_EXEMPTION = Exemption("Permit signature", "Permit2 checks it against the permit.")
-    private val SIG_DEADLINE_EXEMPTION = Exemption("Permit signature deadline", "Permit2 checks it when the permit is used.")
-    private val COMMAND_FLAGS_EXEMPTION = Exemption(
+    /*
+     * Each value the steps leave unshown gets an [Exemption] of its own, made where it is exempted: each permit of a call has its own
+     * signature and signature deadline, each detail of a batch permit its own nonce, and each flagged command its own flags (#2306).
+     */
+    private fun deadlineExemption() = Exemption("Router deadline", "The router checks it before it runs the commands.")
+    private fun permitSignatureExemption() = Exemption("Permit signature", "Permit2 checks it against the permit.")
+    private fun sigDeadlineExemption() = Exemption("Permit signature deadline", "Permit2 checks it when the permit is used.")
+    private fun commandFlagsExemption() = Exemption(
         "Command flags",
         "The router reads only the allow-revert flag from them, and a line notes it where it lets the rest of the batch run after a failure.",
     )
-    /** Each detail of a batch permit has its own nonce, so each gets its own [Exemption]. */
     private fun nonceExemption() = Exemption("Permit nonce", "Permit2 checks it against its stored nonce.")
 
     /**
@@ -130,7 +133,7 @@ internal object UniversalRouterSteps {
     fun describe(call: StepCall, selector: String, signature: String): Step? {
         val dialect = DEPLOYMENTS[call.chainId to call.contract] ?: return null
         if (selector != EXECUTE_SELECTOR || signature != EXECUTE_SIGNATURE) return null
-        call.exempt(2, DEADLINE_EXEMPTION)
+        call.exempt(2, deadlineExemption())
         val commands = call.arg(0)
         val inputs = call.items(1)
         val count = commands.peekBytes().size
@@ -162,7 +165,7 @@ internal object UniversalRouterSteps {
     private fun commandType(part: StepValue, mask: Int): StepValue {
         if (part.peekWord().toInt() and mask.inv() == 0) return part
         val (type, flags) = part.split(BigInteger.valueOf(mask.toLong()))
-        flags.exempt(COMMAND_FLAGS_EXEMPTION)
+        flags.exempt(commandFlagsExemption())
         return type
     }
 
@@ -303,8 +306,8 @@ internal object UniversalRouterSteps {
         val values = input.arguments(PERMIT2_BATCH) ?: return null
         // The batch is (details, spender, sigDeadline), and each detail is (token, amount, expiration, nonce).
         val batch = values[0].items()
-        batch[2].exempt(SIG_DEADLINE_EXEMPTION)
-        values[1].exempt(PERMIT_SIGNATURE_EXEMPTION)
+        batch[2].exempt(sigDeadlineExemption())
+        values[1].exempt(permitSignatureExemption())
         val details = batch[0].items()
         if (details.isEmpty()) {
             // A permit of no details approves nothing, so its spender changes nothing.
@@ -321,8 +324,8 @@ internal object UniversalRouterSteps {
         val values = input.arguments(PERMIT2_SINGLE) ?: return null
         // The single permit is (details, spender, sigDeadline), and the details are (token, amount, expiration, nonce).
         val single = values[0].items()
-        single[2].exempt(SIG_DEADLINE_EXEMPTION)
-        values[1].exempt(PERMIT_SIGNATURE_EXEMPTION)
+        single[2].exempt(sigDeadlineExemption())
+        values[1].exempt(permitSignatureExemption())
         return permitLine(call, part, single[1], single[0].items(), inBatch = false)
     }
 

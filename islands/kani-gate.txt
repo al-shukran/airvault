@@ -130,7 +130,9 @@ gate pairing::proofs::without_the_lensly_limit_the_names_would_not_fit
 gate registry::proofs::allows_equals_the_spec_for_every_mask_and_curve
 gate registry::proofs::an_accepted_prefix_takes_only_its_own_coin_type
 nightly registry::proofs::check_manifest_never_panics_on_any_words
+gate registry::proofs::check_manifest_refuses_a_coin_flag_of_zero_first
 gate registry::proofs::prefix_rules_equal_the_spec_for_every_bounded_prefix
+gate registry::proofs::rule_nine_changes_nothing_when_every_flag_is_set
 gate registry::proofs::two_prefixes_overlap_exactly_when_some_path_covers_both
 gate scope::proofs::allows_equals_the_rule_for_a_scope_list_of_any_length
 gate scope::proofs::an_entry_is_read_by_the_rule
