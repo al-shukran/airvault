@@ -467,7 +467,7 @@ internal fun BtcSendRoute(
         )
         BtcSendStep.Amount -> {
             val pool = spendable
-            val total = pool?.coins?.sumOf { it.valueSats }
+            val total = pool?.availableSats
             val notes = remember(recipient, own, addressBook) { addressNotesOf(recipient, BITCOIN_FAMILY, own, addressBook) }
             val toName = nameOrAddress(notes, recipient)
             val sent = preview

@@ -1,0 +1,1 @@
+Bitcoin totals are exact sums inside the coin supply: a scan whose account, unspent or transaction total leaves it is unreadable and is not stored, a network total over the supply shows no amount, and coins that add up past it cannot be sent.

@@ -26,6 +26,7 @@ import app.lumio.data.provider.Http
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.scan.QueuedJob
 import app.lumio.data.scan.ScanJob
+import app.lumio.data.scan.ScanRunner
 import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
 import app.lumio.pair.PairFixtures
@@ -727,9 +728,13 @@ class BtcScanTest {
             assertEquals(70_000L, snapshot.confirmedSats, "value $sats: the Electrum answer is unreadable, Esplora is read")
             assertEquals(listOf(70_000L), snapshot.utxos.map { it.valueSats })
         }
-        val atSupply = scanWithElectrum(unspentAtIndex0(SUPPLY))
+        // Index 2 lists nothing here, so the unspent total is the supply itself, not past it (issue #2276).
+        val onlyIndex0 = unspentAtIndex0(SUPPLY)
+        val atSupply = scanWithElectrum { method, index ->
+            if (method == "blockchain.scripthash.listunspent" && index == 2) Answer.Reply(JsonArray(emptyList())) else onlyIndex0(method, index)
+        }
         assertEquals(120_000L, atSupply.confirmedSats)
-        assertEquals(listOf(SUPPLY, 30_000L), atSupply.utxos.map { it.valueSats })
+        assertEquals(listOf(SUPPLY), atSupply.utxos.map { it.valueSats })
     }
 
     @Test
@@ -770,6 +775,115 @@ class BtcScanTest {
             EsploraParse.addressStats(addressJson(chain = side(fundedSum = 100, txCount = 1), mempool = side(spentSum = 101, txCount = 1)))
         }
         Unit
+    }
+
+    /**
+     * A complete scan stores 120,000 sats on receive address 0. Then [change] sets what both servers answer, and the next scan of the account must
+     * fail as unreadable, with the words of any failed scan, and leave the stored scan as it was.
+     */
+    private suspend fun CoroutineScope.assertUnreadableAndStoredScanStays(change: () -> Unit) {
+        fund(sats = 120_000L)
+        val store = storeOf()
+        val job = QueuedJob(1L, ScanJob("wallet-1", ref.account.network.networkId(), ref.key, Priority.FOREGROUND))
+        scanJob(job, listOf(ref), scheduler(), store, AddressStatsCache(), nowMs = { 1_000L }, step = {})
+        val stored = store.snapshot(ref.key)
+        assertEquals(120_000L, stored?.confirmedSats)
+
+        change()
+        val failed = assertFailsWith<ProviderError.Unreadable> {
+            scanJob(job, listOf(ref), scheduler(), store, AddressStatsCache(), nowMs = { 2_000L }, step = {})
+        }
+
+        assertEquals(ScanRunner.messageOf(Exception()), ScanRunner.messageOf(failed), "no new text: the words of any failed scan")
+        assertEquals(stored, store.snapshot(ref.key), "the stored scan stays")
+    }
+
+    @Test
+    fun aScanWhoseTotalLeavesTheCoinSupplyIsUnreadable() = runBlocking {
+        // Receive addresses 0 and 2 each hold the whole supply: each reading is an amount, and their sum is not.
+        assertUnreadableAndStoredScanStays {
+            for (server in listOf(first, second)) {
+                server.stats[account.receiveAddress(0)] = addressJson(chain = side(fundedSum = SUPPLY, fundedCount = 1, txCount = 1))
+                server.stats[account.receiveAddress(2)] = addressJson(chain = side(fundedSum = SUPPLY, fundedCount = 1, txCount = 1))
+            }
+        }
+        // Electrum: the whole supply confirmed at index 0, and its fake's 30,000 sats pending at index 2.
+        assertFailsWith<ProviderError.Unreadable> {
+            scanWithElectrum { method, index ->
+                if (method == "blockchain.scripthash.get_balance" && index == 2) {
+                    Answer.Reply(buildJsonObject { put("confirmed", JsonPrimitive(SUPPLY)); put("unconfirmed", JsonPrimitive(0L)) })
+                } else {
+                    balanceAtIndex0(SUPPLY, 0L)(method, index)
+                }
+            }
+        }
+        // The sum is exact: a sum past Long.MAX_VALUE that a 64-bit sum would wrap back to 0, or below 0, is no amount.
+        assertNull(sumSats(listOf(Long.MAX_VALUE, Long.MAX_VALUE, 2L)))
+        assertNull(sumSats(listOf(-1L)))
+        assertNull(sumUnconfirmedSats(listOf(-SUPPLY, -1L)))
+        assertNull(sumUnconfirmedSats(listOf(SUPPLY, 1L)))
+
+        // No false refusal: two addresses that hold the supply together, and a pending spend of all of it.
+        for (server in listOf(first, second)) {
+            server.stats[account.receiveAddress(0)] = addressJson(chain = side(fundedSum = SUPPLY - 1, fundedCount = 1, txCount = 1))
+            server.stats[account.receiveAddress(2)] = addressJson(chain = side(fundedSum = 1, fundedCount = 1, txCount = 1))
+        }
+        assertEquals(SUPPLY, scanAccount(ref, this.scheduler(), Priority.VISIBLE, nowMs = 3_000L).confirmedSats)
+        assertEquals(-SUPPLY, sumUnconfirmedSats(listOf(-SUPPLY + 1, -1L)))
+        assertEquals(0L, sumSats(emptyList()))
+    }
+
+    @Test
+    fun aScanWhoseUnspentTotalLeavesTheCoinSupplyIsUnreadable() = runBlocking {
+        fun outputs(vararg sats: Long) = sats.withIndex().joinToString(",", "[", "]") { (vout, value) ->
+            """{"txid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","vout":$vout,"value":$value,"status":{"confirmed":true,"block_height":850000}}"""
+        }
+        // Address 0 lists two outputs of the whole supply each: each is an amount, and their sum is not.
+        assertUnreadableAndStoredScanStays {
+            for (server in listOf(first, second)) server.utxos[account.receiveAddress(0)] = outputs(SUPPLY, SUPPLY)
+        }
+        // Electrum: the whole supply at index 0, and its fake's 30,000 sats at index 2.
+        assertFailsWith<ProviderError.Unreadable> {
+            scanWithElectrum { method, index ->
+                if (method == "blockchain.scripthash.listunspent" && index == 0) {
+                    Answer.Reply(JsonArray(listOf(unspentItem("a".repeat(64), vout = 0, height = 850_000, sats = SUPPLY))))
+                } else {
+                    null
+                }
+            }
+        }
+
+        // No false refusal: outputs that add up to the supply itself.
+        for (server in listOf(first, second)) server.utxos[account.receiveAddress(0)] = outputs(SUPPLY - 1, 1L)
+        val atSupply = scanAccount(ref, this.scheduler(), Priority.VISIBLE, nowMs = 3_000L)
+        assertEquals(listOf(SUPPLY - 1, 1L), atSupply.utxos.map { it.valueSats })
+    }
+
+    @Test
+    fun aScanWithATransactionTotalOutsideTheCoinSupplyIsUnreadable() = runBlocking {
+        val mine = account.receiveAddress(0)
+        val stranger = account.receiveAddress(40)
+        fun tx(inputs: List<Long>, outputs: List<Long>) = EsploraTx(
+            txid = "c".repeat(64),
+            inputs = inputs.map { EsploraInput(EsploraPrevout(mine, it)) } + EsploraInput(EsploraPrevout(stranger, 1_000L)),
+            outputs = outputs.map { EsploraOutput(mine, it) } + EsploraOutput(stranger, 500L),
+            blockHeight = 850_000L,
+            blockTimeSec = 1L,
+        )
+        // Received or spent past the supply: each amount is one, and their sum is not.
+        assertFailsWith<ProviderError.Unreadable> { netSats(tx(inputs = emptyList(), outputs = listOf(SUPPLY, SUPPLY)), setOf(mine)) }
+        assertFailsWith<ProviderError.Unreadable> { netSats(tx(inputs = listOf(SUPPLY, SUPPLY), outputs = emptyList()), setOf(mine)) }
+        // A server that lists such a transaction for the open account: the scan is unreadable. The Esplora parse refuses that answer before any
+        // sum (EsploraParse.checkTotals), so this half held before issue #2276; netSats above is the sum that the scan itself takes.
+        fund(sats = 120_000L)
+        val json = """[{"txid":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","vin":[],"vout":[{"scriptpubkey_address":"$mine","value":$SUPPLY},""" +
+            """{"scriptpubkey_address":"$mine","value":$SUPPLY}],"status":{"confirmed":true,"block_height":850000,"block_time":1}}]"""
+        for (server in listOf(first, second)) server.txs[mine] = json
+        assertFailsWith<ProviderError.Unreadable> { scanAccount(ref, this.scheduler(), Priority.FOREGROUND, nowMs = 1L, detail = true) }
+
+        // No false refusal: received and spent totals at the supply itself.
+        assertEquals(SUPPLY, netSats(tx(inputs = emptyList(), outputs = listOf(SUPPLY - 1, 1L)), setOf(mine)))
+        assertEquals(-SUPPLY, netSats(tx(inputs = listOf(SUPPLY - 1, 1L), outputs = emptyList()), setOf(mine)))
     }
 
     @Test
