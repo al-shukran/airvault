@@ -29,6 +29,10 @@ import kotlin.test.assertIs
 /** The master fingerprint that the PSBTs of these tests claim. */
 private const val FINGERPRINT = 0xD0E1F2A3L
 
+/** The chains a Bitcoin request header names. */
+private val MAINNET = ChainId("bip122:000000000019d6689c085ae165831e93")
+private val TESTNET4 = ChainId("bip122:00000000da84f2bafbbc53dee25a72ae")
+
 class BitcoinRequestParserTest {
     private val bytes = Psbt.write(
         Psbt(
@@ -97,6 +101,30 @@ class BitcoinRequestParserTest {
         assertEquals(ChainId("bip122:000000000019d6689c085ae165831e93"), request.header.chain)
     }
 
+    /** The chain comes from the first input path that reaches account depth, though a later input names another network (#1953). */
+    @Test
+    fun theChainComesFromTheFirstInputPathThatNamesAnAccount() {
+        val psbt = psbtClaiming(listOf(keyPath(0, 0, coinType = 1L), keyPath(0, 0, coinType = 0L)))
+        val request = assertIs<ParseOutcome.Parsed>(parseOf(psbt)).request
+        assertEquals(TESTNET4, request.header.chain)
+    }
+
+    /**
+     * A first path shorter than an account path, or a path on an output, names no account, so it does not decide the chain: a testnet coin type
+     * there leaves a request whose first account is on mainnet, or which claims none, on mainnet (#1953).
+     */
+    @Test
+    fun aShortPathOrAnOutputPathDoesNotDecideTheChain() {
+        val short = KeyPath(listOf(0x8000_0000L + 84L, 0x8000_0000L + 1L))
+        val shortFirst = psbtClaiming(listOf(short, keyPath(0, 0, coinType = 0L)))
+        assertEquals(MAINNET, assertIs<ParseOutcome.Parsed>(parseOf(shortFirst)).request.header.chain)
+
+        val key = PublicKey(hexBytes("0279BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798"))
+        val onOutput = mapOf(key to KeyPathWithMaster(FINGERPRINT, keyPath(0, 0, coinType = 1L)))
+        val outputOnly = checkNotNull(psbtClaiming(emptyList()).updateWitnessOutput(0, derivationPaths = onOutput).right)
+        assertEquals(MAINNET, assertIs<ParseOutcome.Parsed>(parseOf(outputOnly)).request.header.chain)
+    }
+
     /** A PSBT with one input, derived under BIP44-style path m/84'/[coinType]'/0' for the generator point's key. */
     private fun psbtDerivedUnder(coinType: Long): Psbt {
         val outPoint = OutPoint(TxHash(ByteVector32(ByteArray(32) { 1 })), 0L)
@@ -134,9 +162,9 @@ class BitcoinRequestParserTest {
         assertEquals(ParseOutcome.Refused("The PSBT claims more than 16 Bitcoin accounts."), parseOf(seventeen))
     }
 
-    /** The BIP84 key path m/84'/0'/[account]'/0/[index] on mainnet, under the fingerprint of [FINGERPRINT]. */
-    private fun keyPath(account: Long, index: Long): KeyPath =
-        KeyPath(listOf(0x8000_0000L + 84L, 0x8000_0000L, 0x8000_0000L + account, 0L, index))
+    /** The BIP84 key path m/84'/[coinType]'/[account]'/0/[index], mainnet unless [coinType] says otherwise. */
+    private fun keyPath(account: Long, index: Long, coinType: Long = 0L): KeyPath =
+        KeyPath(listOf(0x8000_0000L + 84L, 0x8000_0000L + coinType, 0x8000_0000L + account, 0L, index))
 
     /** The account reference the header names for account [account] of BIP84 on mainnet. */
     private fun accountRef(account: Int): SignerRef = SignerRef(

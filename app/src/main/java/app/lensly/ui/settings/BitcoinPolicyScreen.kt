@@ -10,8 +10,8 @@ import app.lensly.ui.components.RadioRow
 import app.lensly.ui.components.SettingsIsland
 
 /**
- * The Bitcoin policies, in two islands of radio rows: how input amounts are verified, and which online side may ask for a Bitcoin
- * signature. Each option has its own one-line description. A tap applies the choice at once, so there is no Save. [ready] is false
+ * The Bitcoin policies, in two islands of radio rows: how input amounts are verified, and whether a Bitcoin request must carry
+ * Lumio's public mark (a filter, not a check of the source). Each option has its own one-line description. A tap applies the choice at once, so there is no Save. [ready] is false
  * until the saved choices have been read, and the rows are off until then.
  */
 @Composable
@@ -71,11 +71,12 @@ internal fun inputPolicyDescription(policy: InputVerificationPolicy): String = w
 /** The name of a signing source policy, as its radio row shows it. */
 internal fun signingSourceLabel(source: SigningSourcePolicy): String = when (source) {
     SigningSourcePolicy.ANY -> "Any Online Wallet"
-    SigningSourcePolicy.COMPANION_ONLY -> "Lumio Only"
+    SigningSourcePolicy.COMPANION_ONLY -> "Lumio Mark Only"
 }
 
 /** What a signing source policy means, in one line under its name. */
 internal fun signingSourceDescription(source: SigningSourcePolicy): String = when (source) {
     SigningSourcePolicy.ANY -> "Any online wallet whose code the vault reads."
-    SigningSourcePolicy.COMPANION_ONLY -> "Only requests marked by Lumio are signed; the mark is not checked."
+    SigningSourcePolicy.COMPANION_ONLY ->
+        "Signs only Bitcoin requests that carry Lumio's mark. Any app can add this mark, so this is a filter, not a security check."
 }

@@ -104,7 +104,7 @@ object EvmAdvanced {
         return gwei.movePointRight(GWEI_DECIMALS).toBigIntegerExact()
     }
 
-    private fun gwei(wei: BigInteger): String = BigDecimal(wei).movePointLeft(GWEI_DECIMALS).stripTrailingZeros().toPlainString()
+    internal fun gwei(wei: BigInteger): String = BigDecimal(wei).movePointLeft(GWEI_DECIMALS).stripTrailingZeros().toPlainString()
 
     /** Runs [parse]. A refusal is recorded under [key] and the value is null, so the other fields are still checked. */
     private inline fun <T : Any> field(errors: MutableMap<EvmField, String>, key: EvmField, parse: () -> T): T? = try {

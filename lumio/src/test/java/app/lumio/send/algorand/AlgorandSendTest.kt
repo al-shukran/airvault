@@ -12,6 +12,7 @@ import app.lensly.core.algorand.AlgorandAccount
 import app.lensly.core.ur.AlgoSignatureEncoder
 import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.UrScanner
+import app.lumio.BroadcastRecorder
 import app.lumio.acceptedSignature
 import app.lumio.data.MonotonicClock
 import app.lumio.data.provider.AlgorandSuggestedParams
@@ -23,12 +24,14 @@ import app.lumio.data.provider.algorand.ALGORAND_MAINNET
 import app.lumio.data.provider.algorand.ALGORAND_TESTNET
 import app.lumio.data.provider.algorand.AlgorandAlgod
 import app.lumio.data.sched.Scheduler
+import app.lumio.data.tx.AttemptSlot
 import com.sparrowwallet.hummingbird.UR
 import java.math.BigInteger
 import kotlin.random.Random
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
@@ -166,6 +169,33 @@ class AlgorandSendTest {
     }
 
     @Test
+    fun theFeeRowPricesAThirteenDigitAmountAsTheReviewDoes() {
+        // A whole part of 13 to 18 digits is an amount the review signs (#2285): the fee row prices that amount, not the fee of 1 microAlgo.
+        val rich = AlgorandFunds(balance = BigInteger.TEN.pow(19), params = params.copy(feePerByte = 10L))
+        for (text in listOf("1234567890123", "1234567890123.5", "9000000000000")) {
+            val units = AlgorandAssets.units(text, AlgorandAssets.native.decimals, AlgorandAssets.native.symbol)
+            val signed = plan(units, rich)
+
+            val shown = algorandAmountFee(rich, signer, recipient, text)
+
+            assertEquals(AlgorandSend.estimateFee(rich, signer, recipient, units), shown, text)
+            assertEquals(signed.fee, shown, text)
+            assertTrue(shown > AlgorandSend.estimateFee(rich, signer, recipient, BigInteger.ONE), text)
+        }
+    }
+
+    @Test
+    fun theFeeRowOfAnUnreadableAmountIsUnchanged() {
+        // Text that does not parse keeps the released fallback, the fee of 1 microAlgo. An amount of 2^63 microAlgos or more is such text.
+        val costly = AlgorandFunds(balance = BigInteger.TEN.pow(19), params = params.copy(feePerByte = 10L))
+        val smallest = AlgorandSend.estimateFee(costly, signer, recipient, BigInteger.ONE)
+        val tooLarge = AlgorandSend.algoText(BigInteger.ONE.shiftLeft(63))
+        for (text in listOf("", "  ", "abc", "1.2345678", "0", tooLarge, "999999999999999999")) {
+            assertEquals(smallest, algorandAmountFee(costly, signer, recipient, text), text)
+        }
+    }
+
+    @Test
     fun useMaxIsTheLargestAmountThatFitsAndTheBuilderAcceptsIt() {
         // The amount and the fee are msgpack integers, and each one's width changes at 2^7, 2^8, 2^16 and 2^32 microAlgos. Each balance puts
         // the largest amount on either side of one of those sizes, so its fee changes there. A fee per byte of 260 with a minimum fee of
@@ -284,6 +314,45 @@ class AlgorandSendTest {
         assertEquals(AlgoAddress.encode(recipient), plan.toAddress)
     }
 
+    /** #2796: every send carries its own 32-byte lease, which the transaction that Lensly signs holds, so a later cancel or replacement can reuse it. */
+    @Test
+    fun aSendCarriesA32ByteLeaseThatTheSignedTransactionHolds() {
+        val plan = plan()
+
+        val lease = checkNotNull(plan.lease) { "the send carries a lease" }
+        assertEquals(32, lease.size)
+        val txn = AlgoTxnDecoder.decode(plan.txnBytes) as Payment
+        assertContentEquals(lease, txn.lease, "the encoded lx is the plan's lease")
+    }
+
+    @Test
+    fun twoSendsPreparedInARowHaveDifferentLeases() {
+        val first = checkNotNull(plan().lease)
+        val second = checkNotNull(plan().lease)
+        assertTrue(!first.contentEquals(second), "each send gets a new lease")
+    }
+
+    @Test
+    fun theRecordedAttemptSlotHoldsThePlansLeaseAndRounds() {
+        val plan = plan()
+        val txn = AlgoTxnDecoder.decode(plan.txnBytes) as Payment
+
+        val hex = checkNotNull(txn.lease).joinToString("") { "%02x".format(it) }
+        assertEquals(AttemptSlot.Algorand(hex, 61_000_000L, 61_001_000L), AlgorandSend.attemptSlot(plan))
+    }
+
+    @Test
+    fun theFeeCoversTheSignedSizeWithTheLease() {
+        val costly = AlgorandFunds(balance = BigInteger.valueOf(10_000_000L), params = params.copy(feePerByte = 10L))
+
+        val plan = plan(at = costly)
+
+        assertEquals(32, (AlgoTxnDecoder.decode(plan.txnBytes) as Payment).lease?.size, "the measured transaction holds the lease")
+        val size = AlgoSignedTxn.assemble(plan.txnBytes, ByteArray(AlgoSignedTxn.SIGNATURE_BYTES)).size
+        assertEquals(BigInteger.valueOf(10L * size), plan.fee, "the fee is the signed size with the lease at 10 per byte")
+        assertEquals(plan.fee, AlgorandSend.estimateFee(costly, signer, recipient, BigInteger.valueOf(1_000_000L)))
+    }
+
     @Test
     fun theFeeIsTheMinimumFeeWhenTheFeePerByteGivesLess() {
         assertEquals(BigInteger.valueOf(1_000L), plan().fee)
@@ -342,7 +411,8 @@ class AlgorandSendTest {
 
         val signed = AlgorandSend.signed(plan, requestId, signatureUr(requestId, signature))
 
-        assertContentEquals(AlgoSignedTxn.assemble(plan.txnBytes, signature), signed.value)
+        assertSame(plan, signed.value.plan)
+        assertContentEquals(signature, signed.value.signature)
     }
 
     @Test
@@ -412,22 +482,63 @@ class AlgorandSendTest {
     @Test
     fun theBroadcastReturnsTheIdTheNetworkReportsForThePlanTransaction() = runBlocking {
         val plan = plan()
-        val signed = AlgoSignedTxn.assemble(plan.txnBytes, ByteArray(64) { 1 })
+        val signature = sign(bytesToSign(plan.txnBytes))
+        val signed = AlgoSignedTxn.assemble(plan.txnBytes, signature)
         server.enqueue(MockResponse.Builder().body("""{"txId":"${AlgoSignedTxn.txid(plan.txnBytes)}"}""").build())
 
-        val txid = AlgorandSend.broadcast(scheduler(this), plan, acceptedSignature(signed))
+        val txid = AlgorandSend.broadcast(scheduler(this), acceptedSignature(AlgorandSignedSend(plan, signature)))
 
         assertEquals(AlgoSignedTxn.txid(plan.txnBytes), txid)
         assertContentEquals(signed, server.takeRequest().body?.toByteArray() ?: ByteArray(0))
     }
 
+    /** An accepted value that holds plan B with the signed bytes of plan A is never sent: nothing reaches the network. */
+    @Test
+    fun aSignedSendOfAnotherPlanIsNeverSent() = runBlocking {
+        val planA = plan()
+        val planB = plan(BigInteger.TEN)
+        val recorder = BroadcastRecorder { AlgoSignedTxn.txid(planB.txnBytes) }
+        val signedA = AlgorandSignedSend(planB, sign(bytesToSign(planA.txnBytes)))
+
+        assertFailsWith<IllegalStateException> { AlgorandSend.broadcast(recorder.scheduler(this), acceptedSignature(signedA)) }
+
+        assertEquals(0, recorder.sent.size)
+    }
+
+    /** The broadcast goes to the network of the plan the signature was accepted for, here mainnet. */
+    @Test
+    fun theBroadcastUsesTheNetworkOfItsPlan() = runBlocking {
+        val plan = AlgorandSend.plan(ALGORAND_MAINNET, funds, fingerprint = 0x1234_5678L, accountIndex = 3, signer = signer, to = recipient, amount = BigInteger.ONE)
+        val recorder = BroadcastRecorder { AlgoSignedTxn.txid(plan.txnBytes) }
+
+        AlgorandSend.broadcast(recorder.scheduler(this), acceptedSignature(AlgorandSignedSend(plan, sign(bytesToSign(plan.txnBytes)))))
+
+        assertEquals(ALGORAND_MAINNET, recorder.sent.single().net)
+    }
+
+    /** The bytes sent carry the plan's transaction ID before the call, and the ID the network reports is still compared after it. */
+    @Test
+    fun theAlgorandIdIsCheckedBeforeTheTransactionIsSent() = runBlocking {
+        val plan = plan()
+        val expected = AlgoSignedTxn.txid(plan.txnBytes)
+        val accepted = acceptedSignature(AlgorandSignedSend(plan, sign(bytesToSign(plan.txnBytes))))
+        val honest = BroadcastRecorder { expected }
+
+        assertEquals(expected, AlgorandSend.broadcast(honest.scheduler(this), accepted))
+        assertEquals(expected, AlgoSignedTxn.signedTxid(honest.sent.single().raw))
+
+        val lying = BroadcastRecorder { AlgoSignedTxn.txid(plan(BigInteger.TEN).txnBytes) }
+        assertFailsWith<IllegalArgumentException> { AlgorandSend.broadcast(lying.scheduler(this), accepted) }
+        assertEquals(1, lying.sent.size)
+    }
+
     @Test
     fun theBroadcastIsRefusedWhenTheNetworkReportsAnotherTransaction() = runBlocking {
         val plan = plan()
-        val signed = AlgoSignedTxn.assemble(plan.txnBytes, ByteArray(64) { 1 })
+        val signed = AlgorandSignedSend(plan, sign(bytesToSign(plan.txnBytes)))
         server.enqueue(MockResponse.Builder().body("""{"txId":"${AlgoSignedTxn.txid(plan(BigInteger.TEN).txnBytes)}"}""").build())
 
-        val error = assertFailsWith<IllegalArgumentException> { AlgorandSend.broadcast(scheduler(this), plan, acceptedSignature(signed)) }
+        val error = assertFailsWith<IllegalArgumentException> { AlgorandSend.broadcast(scheduler(this), acceptedSignature(signed)) }
 
         assertTrue(checkNotNull(error.message).contains("different transaction id"))
     }
@@ -476,7 +587,7 @@ class AlgorandSendTest {
     fun theUnalteredSignatureOfItsPairingIsAcceptedAsTheControl() {
         val plan = plan()
         val signature = sign(bytesToSign(plan.txnBytes))
-        assertContentEquals(AlgoSignedTxn.assemble(plan.txnBytes, signature), AlgorandSend.signed(plan, requestId, signatureUr(requestId, signature)).value)
+        assertContentEquals(signature, AlgorandSend.signed(plan, requestId, signatureUr(requestId, signature)).value.signature)
     }
 
     @Test
@@ -521,7 +632,7 @@ class AlgorandSendTest {
         val plan = reviewPlan(
             scheduler(this), ALGORAND_TESTNET, AlgorandAccount.addressOf(signer), AlgorandAssets.native, AlgoAddress.encode(recipient),
             "1", 0x1234_5678L, 3, signer,
-        )
+        ).plan.getOrThrow()
 
         val txn = AlgoTxnDecoder.decode(plan.txnBytes) as Payment
         assertEquals(61_001_200UL, txn.firstValid)
@@ -540,7 +651,7 @@ class AlgorandSendTest {
                 reviewPlan(
                     scheduler(this), ALGORAND_TESTNET, AlgorandAccount.addressOf(signer), AlgorandAssets.native, AlgoAddress.encode(recipient),
                     "1", 0x1234_5678L, 3, signer,
-                )
+                ).plan.getOrThrow()
             }
         }
     }

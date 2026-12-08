@@ -69,6 +69,10 @@ private const val ACK_WHITELIST = "I have read what this call is approved to do.
 private const val ACK_UPGRADE = "I accept that this proxy's code cannot be checked offline."
 private const val IMPLEMENTATION = "0x4444444444444444444444444444444444444444"
 
+/** The banner of a cancel of nonce 7 on Ethereum, word for word from the approved frame lensly-eth (#2807). */
+private const val CANCEL_ETH_NONCE_7 = "Cancel of nonce 7. This sends 0 ETH to this same account. It can stop a pending transaction that uses " +
+    "nonce 7, but only if this one confirms first."
+
 private val MAX_UINT256: BigInteger = BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE)
 private val PATH = listOf(
     PathStep(44, true),
@@ -782,6 +786,81 @@ class EvmReviewTest {
         assertTrue(review.sections.single { it.heading == "Request" }.rows.any { it.label == "Signature for Any Chain" })
     }
 
+    // #2807 T1: a cancel has one exact shape, a transaction of value 0 and no calldata to the account that signs it. Anything else keeps
+    // today's review, with no cancel banner.
+    @Test
+    fun aTransactionOfNothingToTheSigningAccountIsReviewedAsACancel() {
+        val review = reviewOf(txParsed(SENDER, ByteArray(0)))
+
+        assertEquals("Cancel Transaction", review.title)
+        val cancel = review.warnings.single { it.code == "evm.cancel" }
+        assertEquals(Danger.CAUTION, cancel.level)
+        assertNull(cancel.acknowledge)
+        assertEquals(CANCEL_ETH_NONCE_7, cancel.message)
+        assertEquals("0 ETH", review.sections.single { it.heading == "Transaction" }.rows.single { it.label == "Amount" }.value.text())
+    }
+
+    @Test
+    fun aCancelMatchesTheSigningAccountInAnyLetterCaseAndNamesTheNetworksCoin() {
+        val signer = "0x9858EfFD232B4033E47d90003D41EC34EcaEda94"
+        val parsed = txParsed(signer, ByteArray(0), chainId = 10143)
+
+        val review = assertIs<EvmReviewResult.Ok>(builder().review(parsed, signer.lowercase())).review
+
+        assertEquals("Cancel Transaction", review.title)
+        assertEquals(
+            "Cancel of nonce 7. This sends 0 MON to this same account. It can stop a pending transaction that uses nonce 7, but only if " +
+                "this one confirms first.",
+            review.warnings.single { it.code == "evm.cancel" }.message,
+        )
+    }
+
+    @Test
+    fun aSendOfOneWeiToTheSigningAccountIsNotACancel() {
+        val review = reviewOf(txParsed(SENDER, ByteArray(0), BigInteger.ONE))
+
+        assertEquals("Native Transfer", review.title)
+        assertTrue(review.warnings.none { it.code == "evm.cancel" })
+    }
+
+    @Test
+    fun aTransactionWithOneDataByteToTheSigningAccountIsNotACancel() {
+        val review = reviewOf(txParsed(SENDER, byteArrayOf(0)), builder(unknownCalls = UnknownCallPolicy.WARN))
+
+        assertNotEquals("Cancel Transaction", review.title)
+        assertTrue(review.warnings.none { it.code == "evm.cancel" }, review.warnings.joinToString { it.message })
+    }
+
+    @Test
+    fun aSendOfNothingToAnotherAddressIsNotACancel() {
+        val review = reviewOf(txParsed(SPENDER, ByteArray(0)))
+
+        assertEquals("Native Transfer", review.title)
+        assertTrue(review.warnings.none { it.code == "evm.cancel" })
+    }
+
+    @Test
+    fun typedDataThatDescribesACancelIsNotACancel() {
+        val json = """{"types":{"Tx":[{"name":"to","type":"address"},{"name":"value","type":"uint256"},{"name":"nonce","type":"uint256"}],""" +
+            """"EIP712Domain":[{"name":"name","type":"string"},{"name":"chainId","type":"uint256"}]},""" +
+            """"primaryType":"Tx","domain":{"name":"Lensly","chainId":1},"message":{"to":"$SENDER","value":"0","nonce":"7"}}"""
+        val request = EthSignRequest(
+            requestId = null,
+            signData = json.toByteArray(Charsets.UTF_8),
+            dataType = DataType.TYPED_DATA,
+            chainId = 1,
+            derivationPath = PATH,
+            sourceFingerprint = null,
+            address = null,
+            origin = "dapp.example",
+        )
+
+        val review = reviewOf(EvmRequestParser.parsedOf(request))
+
+        assertEquals("Tx", review.title)
+        assertTrue(review.warnings.none { it.code == "evm.cancel" })
+    }
+
     @Test
     fun aTransactionThatNamesNoChainIsStillRefused() {
         val request = EthSignRequest(
@@ -1358,6 +1437,46 @@ class EvmReviewTest {
 
         assertTrue(review.warnings.none { it.message.startsWith("Lensly cannot read command") }, "${review.warnings}")
         assertTrue(review.warnings.filter { it.code == "evm.steps" }.all { it.acknowledge == null }, "${review.warnings}")
+    }
+
+    @Test
+    fun everyRouterPartLenslyCannotReadNeedsATick() {
+        // #2203: one row per path that makes a Universal Router part Lensly cannot read. Each row names the ticks its warnings must carry.
+        val registry = REGISTRY.withWhitelist(UR_ROUTERS.map { urEntry().copy(contract = it) })
+        val rows = unreadRouterPaths()
+        val failures = rows.mapNotNull { row ->
+            val result = builder(registry).review(txParsed(row.to, row.calldata), SENDER)
+            val review = (result as? EvmReviewResult.Ok)?.review ?: return@mapNotNull "${row.name}: $result"
+            val missing = row.ticks.filter { it !in review.checkLabels() }
+            val gap = unreadTickGap(review)
+            when {
+                missing.isNotEmpty() -> "${row.name}: no tick $missing; warnings ${review.warnings.map { it.message to it.acknowledge }}"
+                gap != null -> "${row.name}: $gap"
+                else -> null
+            }
+        }
+        assertTrue(rows.size >= 60, "${rows.size} rows")
+        assertEquals(emptyList(), failures, "${failures.size} of ${rows.size} paths fail")
+    }
+
+    @Test
+    fun aRandomRouterCallWithAPartLenslyCannotReadNeverLacksATick() {
+        // #2203: 2,000 router calls from a fixed seed, a quarter of them inside a Multicall3 batch, each command a byte and an input that is
+        // read, cut short, changed in one byte or random. Every call whose review holds a part Lensly cannot read needs that part's tick.
+        val registry = REGISTRY.withWhitelist(UR_ROUTERS.map { urEntry().copy(contract = it) })
+        val random = kotlin.random.Random(2203)
+        var reviewed = 0
+        var unread = 0
+        val failures = (0 until 2_000).mapNotNull { index ->
+            val (to, calldata) = randomRouterRequest(random)
+            val review = (builder(registry).review(txParsed(to, calldata), SENDER) as? EvmReviewResult.Ok)?.review ?: return@mapNotNull null
+            reviewed++
+            if (unreadMarkers(review).isNotEmpty()) unread++
+            unreadTickGap(review)?.let { "call $index to $to, 0x${calldata.toHex()}: $it" }
+        }
+        assertEquals(emptyList(), failures.take(5), "${failures.size} of $reviewed reviewed calls fail")
+        // The generator reaches both kinds of review, so the property is not met by reviews that hold no part Lensly cannot read.
+        assertTrue(reviewed >= 1_500 && unread >= 500 && reviewed - unread >= 200, "$reviewed reviewed, $unread with an unread part")
     }
 
     @Test
@@ -2246,4 +2365,261 @@ private fun aaveBorrowBatch(): ByteArray {
         word(BigInteger.TWO) + word(BigInteger.ZERO) + word(BigInteger(SENDER.removePrefix("0x"), 16))
     val call = InnerCall(target = null, allowFailure = null, value = null, calldata = borrow, call = null, nested = null)
     return encodeMulticall(MulticallShape.BYTES_ARRAY, deadline = null, calls = listOf(call))!!
+}
+
+private const val UR_2_1_1 = "0x4c82d1fbfe28c977cbb58d8c7ff8fcf9f70a2cca"
+private const val UR_2_1_2 = "0x23617e59a5925b2a4bf75d73ff6711cd0b29de85"
+private val UR_2_1 = listOf(UR_2_1_1, UR_2_1_2)
+
+/** Every Universal Router deployment Lensly reads: V1.2, V2, 2.1.1 and 2.1.2. */
+private val UR_ROUTERS = listOf(UR_V1_2, UR_V2) + UR_2_1
+
+/** One path to a Universal Router part Lensly cannot read (#2203): the request's target and calldata, and the ticks its review must name. */
+private class UnreadPath(val name: String, val to: String, val calldata: ByteArray, val ticks: List<String>)
+
+/** The tick of a router command Lensly cannot read, by its command type. */
+private fun commandTick(type: Int): String = "I understand Lensly cannot read command 0x%02x in this router call.".format(type)
+
+/** The command types [router] reads: V1.2 has no 0x07 and runs marketplace commands at 0x10, V2 has no 0x07, and 2.1.x reads both. */
+private fun knownTypes(router: String): List<Int> = when (router) {
+    UR_V1_2 -> (0x00..0x06) + (0x08..0x0e)
+    UR_V2 -> (0x00..0x06) + (0x08..0x0e) + 0x10
+    else -> (0x00..0x0e) + 0x10
+}
+
+private fun addressWord(address: String): ByteArray = word(BigInteger(address.removePrefix("0x"), 16))
+
+private fun numberWord(value: Long): ByteArray = word(BigInteger.valueOf(value))
+
+/** The ABI encoding of [data] as a bytes value: its length, then its bytes padded to whole words. */
+private fun abiBytes(data: ByteArray): ByteArray = numberWord(data.size.toLong()) + data + ByteArray((32 - data.size % 32) % 32)
+
+/**
+ * A v3 swap (0x00, 0x01) of WETH for USDC through the 0.05% pool, or a v2 swap (0x08, 0x09) along [v2Path], paid by the router and sent to
+ * the signer, in the layout of [router]: 2.1.x reads a sixth argument, the minimum price of each hop, which is [prices].
+ */
+private fun routerSwap(
+    router: String,
+    amount: BigInteger = ONE_ETH,
+    limit: BigInteger = BigInteger.valueOf(3_000_000_000),
+    prices: List<BigInteger> = emptyList(),
+    v2Path: List<String>? = null,
+): ByteArray {
+    val path = v2Path?.let { tokens -> tokens.fold(numberWord(tokens.size.toLong())) { out, token -> out + addressWord(token) } }
+        ?: abiBytes(Numeric.hexStringToByteArray(WETH_ADDRESS) + byteArrayOf(0, 1, 0xf4.toByte()) + Numeric.hexStringToByteArray(USDC_LOWER))
+    val hopPrices = router in UR_2_1
+    val heads = if (hopPrices) 6L else 5L
+    val head = addressWord(SENDER) + word(amount) + word(limit) + numberWord(heads * 32) + numberWord(0)
+    if (!hopPrices) return head + path
+    val priceList = prices.fold(numberWord(prices.size.toLong())) { out, price -> out + word(price) }
+    return head + numberWord(heads * 32 + path.size) + path + priceList
+}
+
+/** The input of command 0x10: the ABI encoding of (bytes actions, bytes[] params). */
+private fun routerV4Input(actions: ByteArray, params: List<ByteArray>): ByteArray {
+    val actionBytes = abiBytes(actions)
+    var offset = params.size * 32L
+    var heads = ByteArray(0)
+    var tails = ByteArray(0)
+    params.map(::abiBytes).forEach {
+        heads += numberWord(offset)
+        tails += it
+        offset += it.size
+    }
+    return numberWord(64) + numberWord(64L + actionBytes.size) + actionBytes + numberWord(params.size.toLong()) + heads + tails
+}
+
+/**
+ * The argument of a v4 single-pool swap (action 0x06 to 0x08) of 1 USDC through the pool of [currency0], [currency1] and [fee], with no
+ * hook: (poolKey, zeroForOne, amount, limit, hookData), and on [router] 2.1.x minHopPriceX36 [price] before the hook data.
+ */
+private fun v4SinglePool(router: String, currency0: String = USDC_LOWER, currency1: String = WETH_ADDRESS, fee: Long = 500, price: Long = 0): ByteArray {
+    val key = addressWord(currency0) + addressWord(currency1) + numberWord(fee) + numberWord(60) + numberWord(0)
+    val swap = key + numberWord(1) + numberWord(1_000_000) + numberWord(0)
+    return if (router in UR_2_1) {
+        numberWord(32) + swap + numberWord(price) + numberWord(10L * 32) + numberWord(0)
+    } else {
+        numberWord(32) + swap + numberWord(9L * 32) + numberWord(0)
+    }
+}
+
+/** The argument of a v4 swap along a path (action 0x07, 0x09) from USDC through [hops] pools, on V2's v4-periphery (no hop prices). */
+private fun v4PathOnV2(hops: Int): ByteArray {
+    val hop = addressWord(WETH_ADDRESS) + numberWord(500) + numberWord(60) + numberWord(0) + numberWord(5L * 32) + numberWord(0)
+    var offset = hops * 32L
+    var heads = ByteArray(0)
+    repeat(hops) {
+        heads += numberWord(offset)
+        offset += hop.size
+    }
+    val path = (0 until hops).fold(numberWord(hops.toLong()) + heads) { out, _ -> out + hop }
+    return numberWord(32) + addressWord(USDC_LOWER) + numberWord(4L * 32) + numberWord(1_000_000) + numberWord(0) + path
+}
+
+/** A v4 take or take-portion argument: (currency, recipient, amount or bips). */
+private fun v4Take(amount: Long): ByteArray = addressWord(USDC_LOWER) + addressWord(UR_MSG_SENDER) + numberWord(amount)
+
+/** A token, recipient and amount input, as Permit2 transfer, sweep, transfer and pay-portion commands read it. */
+private fun tokenRecipientAmount(token: String, amount: BigInteger, recipient: String = SENDER): ByteArray =
+    addressWord(token) + addressWord(recipient) + word(amount)
+
+/** The paths of #2203's private list, one row each, built over every router deployment Lensly reads. */
+private fun unreadRouterPaths(): List<UnreadPath> = buildList {
+    fun direct(name: String, router: String, commands: List<Int>, inputs: List<ByteArray>, ticks: List<String>) =
+        add(UnreadPath("$name on $router", Keys.toChecksumAddress(router), urExecute(commands.map { it.toByte() }.toByteArray(), inputs), ticks))
+    val unwrap = addressWord(SENDER) + numberWord(0)
+    val cannotDecode = byteArrayOf(1)
+    UR_ROUTERS.forEach { router ->
+        val unknown = when (router) {
+            UR_V1_2 -> listOf(0x07, 0x0f, 0x10, 0x11, 0x3f)
+            UR_V2 -> listOf(0x07, 0x0f, 0x11, 0x3f)
+            else -> listOf(0x0f, 0x11, 0x3f, 0x7f)
+        }
+        val mask = if (router in UR_2_1) 0x7f else 0x3f
+        unknown.forEach { direct("unknown command 0x%02x".format(it), router, listOf(it), listOf(ByteArray(32) { 1 }), listOf(commandTick(it))) }
+        // The allow-revert flag, and on V1.2 and V2 a flag bit the router does not read, around a command Lensly cannot read.
+        direct("an unknown command with flags", router, listOf(0x80 or unknown.first()), listOf(ByteArray(32) { 1 }), listOf(commandTick(unknown.first())))
+        if (mask == 0x3f) direct("an unknown command with bit 0x40", router, listOf(0x40 or 0x0f), listOf(ByteArray(32)), listOf(commandTick(0x0f)))
+        knownTypes(router).forEach { type ->
+            direct("command 0x%02x whose input does not decode".format(type), router, listOf(type), listOf(cannotDecode), listOf(commandTick(type)))
+            direct("command 0x%02x with the allow-revert flag whose input does not decode".format(type), router, listOf(0x80 or type), listOf(cannotDecode), listOf(commandTick(type)))
+        }
+        // Commands the router always reverts on, which Lensly shows raw.
+        direct("a v3 swap of 0", router, listOf(0x00), listOf(routerSwap(router, amount = BigInteger.ZERO)), listOf(commandTick(0x00)))
+        direct("a v3 swap whose minimum no pool pays", router, listOf(0x00), listOf(routerSwap(router, limit = BigInteger.ONE.shiftLeft(255))), listOf(commandTick(0x00)))
+        direct("a v3 exact output of maximum input 0", router, listOf(0x01), listOf(routerSwap(router, limit = BigInteger.ZERO)), listOf(commandTick(0x01)))
+        direct("a v2 swap along one token", router, listOf(0x08), listOf(routerSwap(router, v2Path = listOf(WETH_ADDRESS))), listOf(commandTick(0x08)))
+        direct("a pay portion above the whole", router, listOf(0x06), listOf(tokenRecipientAmount(USDC_LOWER, BigInteger.valueOf(10_001))), listOf(commandTick(0x06)))
+        direct("a transfer of ETH of 2^255 wei", router, listOf(0x05), listOf(tokenRecipientAmount("0x0000000000000000000000000000000000000000", BigInteger.ONE.shiftLeft(255))), listOf(commandTick(0x05)))
+        // A readable command before one Lensly cannot read, and two it cannot read: each part keeps its own tick.
+        direct("a read command, then an unread one", router, listOf(0x0c, unknown.first()), listOf(unwrap, ByteArray(32)), listOf(commandTick(unknown.first())))
+        direct("two unread commands", router, listOf(unknown[0], 0x00), listOf(ByteArray(32), cannotDecode), listOf(commandTick(unknown[0]), commandTick(0x00)))
+        // A whole call Lensly cannot read keeps its whole-call tick: a count of commands that is not the count of inputs, and a call that
+        // may leave more tokens in the router than Lensly tracks.
+        direct("a count mismatch", router, listOf(0x0c, 0x0c), listOf(unwrap), listOf(ACK_WHITELIST))
+        val tokens = (1..9).map { "0x" + "%040x".format(0x1000 + it) }
+        direct("nine tokens kept in the router", router, List(9) { 0x02 }, tokens.map { tokenRecipientAmount(it, BigInteger.ONE, UR_ADDRESS_THIS) }, listOf(ACK_WHITELIST))
+    }
+    direct("a pay portion of 0 bips", UR_V1_2, listOf(0x06), listOf(tokenRecipientAmount(USDC_LOWER, BigInteger.ZERO)), listOf(commandTick(0x06)))
+    UR_2_1.forEach { router ->
+        direct("a full-precision portion above the whole", router, listOf(0x07), listOf(tokenRecipientAmount(USDC_LOWER, BigInteger.TEN.pow(18) + BigInteger.ONE)), listOf(commandTick(0x07)))
+        direct("a v3 swap with hop prices", router, listOf(0x00), listOf(routerSwap(router, prices = listOf(BigInteger.ONE))), listOf(commandTick(0x00)))
+        direct("a v2 swap with hop prices", router, listOf(0x08), listOf(routerSwap(router, prices = listOf(BigInteger.ONE), v2Path = listOf(WETH_ADDRESS, USDC_LOWER))), listOf(commandTick(0x08)))
+        direct("a v4 swap with a hop price", router, listOf(0x10), listOf(routerV4Input(byteArrayOf(0x06), listOf(v4SinglePool(router, price = 1)))), listOf(commandTick(0x10)))
+        direct("a v4 swap in V2's layout", router, listOf(0x10), listOf(routerV4Input(byteArrayOf(0x06), listOf(v4SinglePool(UR_V2)))), listOf(commandTick(0x10)))
+    }
+    // Actions nested in a v4 swap (0x10) that Lensly cannot read make the command one it cannot read.
+    (listOf(UR_V2) + UR_2_1).forEach { router ->
+        val v4 = { name: String, actions: ByteArray, params: List<ByteArray> -> direct(name, router, listOf(0x10), listOf(routerV4Input(actions, params)), listOf(commandTick(0x10))) }
+        v4("an unknown v4 action", byteArrayOf(0x00), listOf(ByteArray(32) { 1 }))
+        v4("a v4 action whose params do not decode", byteArrayOf(0x0e), listOf(cannotDecode))
+        v4("v4 actions and params of different counts", byteArrayOf(0x0e, 0x0e), listOf(v4Take(1)))
+        v4("17 v4 actions", ByteArray(17) { 0x0e }, List(17) { v4Take(1) })
+        v4("a v4 take portion above the whole", byteArrayOf(0x10), listOf(v4Take(10_001)))
+        v4("a v4 pool whose currencies are out of order", byteArrayOf(0x06), listOf(v4SinglePool(router, currency0 = WETH_ADDRESS, currency1 = USDC_LOWER)))
+        v4("a v4 pool of a dynamic fee", byteArrayOf(0x06), listOf(v4SinglePool(router, fee = 0x800000)))
+        v4("a read v4 action, then an unknown one", byteArrayOf(0x06, 0x00), listOf(v4SinglePool(router), ByteArray(32)))
+    }
+    direct("a v4 swap along no pool", UR_V2, listOf(0x10), listOf(routerV4Input(byteArrayOf(0x07), listOf(v4PathOnV2(0)))), listOf(commandTick(0x10)))
+    direct("a v4 swap along five pools", UR_V2, listOf(0x10), listOf(routerV4Input(byteArrayOf(0x07), listOf(v4PathOnV2(5)))), listOf(commandTick(0x10)))
+    // A router call inside a Multicall3 batch.
+    fun nested(name: String, calls: List<Pair<String, ByteArray>>, ticks: List<String>) {
+        val inner = calls.map { (router, calldata) ->
+            InnerCall(Keys.toChecksumAddress(router), allowFailure = false, value = null, calldata = calldata, call = null, nested = null)
+        }
+        add(UnreadPath("$name in a Multicall3 batch", MULTICALL3, encodeMulticall(MulticallShape.AGGREGATE3, deadline = null, calls = inner)!!, ticks))
+    }
+    nested("an unknown command", listOf(UR_V2 to urExecute(byteArrayOf(0x07), listOf(ByteArray(32)))), listOf(commandTick(0x07)))
+    nested("a known command whose input does not decode", listOf(UR_V1_2 to urExecute(byteArrayOf(0x0c), listOf(cannotDecode))), listOf(commandTick(0x0c)))
+    nested("a v4 swap with a hop price", listOf(UR_2_1_1 to urExecute(byteArrayOf(0x10), listOf(routerV4Input(byteArrayOf(0x06), listOf(v4SinglePool(UR_2_1_1, price = 1)))))), listOf(commandTick(0x10)))
+    nested("a count mismatch", listOf(UR_V2 to urExecute(byteArrayOf(0x0c, 0x0c), listOf(unwrap))), listOf(ACK_WHITELIST))
+    nested(
+        "two router calls, each with a command Lensly cannot read",
+        listOf(UR_V2 to urExecute(byteArrayOf(0x07), listOf(ByteArray(32))), UR_2_1_2 to urExecute(byteArrayOf(0x0f), listOf(ByteArray(32)))),
+        listOf(commandTick(0x07), commandTick(0x0f)),
+    )
+}
+
+/** "command 0x.." in a row or warning, which names the router command it is about. */
+private val COMMAND_NAMED = Regex("[Cc]ommand (0x[0-9a-f]{2})")
+
+/** The rows and warnings of [review] that say Lensly cannot read a part of a call: a raw input, a "cannot read" or a "does not show yet". */
+private fun unreadMarkers(review: Review): List<String> =
+    review.sections.flatMap { it.rows }.map { it.label }.filter { ": raw input " in it || it.startsWith("Lensly cannot read") } +
+        review.warnings.map { it.message }.filter { "cannot read" in it || "does not show yet" in it }
+
+/**
+ * Why [review] could be signed without the tick of a part it cannot read, or null when it cannot (#2203). A part named by its command needs
+ * that command's tick, any other the whole call's tick. Every tick approves the review, no tick does not, and neither does every tick but
+ * one of a "cannot read" warning.
+ */
+private fun unreadTickGap(review: Review): String? {
+    val markers = unreadMarkers(review)
+    if (markers.isEmpty()) return null
+    val checks = review.checkLabels().toSet()
+    markers.forEach { marker ->
+        val tick = COMMAND_NAMED.find(marker)?.let { commandTick(it.groupValues[1].removePrefix("0x").toInt(16)) } ?: ACK_WHITELIST
+        if (tick !in checks) return "\"$marker\" has no tick \"$tick\"; checks $checks"
+    }
+    if (Approval.of(review, checks, "wallet", 0, ByteArray(0)) == null) return "every tick does not approve it: ${review.warnings}"
+    if (Approval.of(review, emptySet(), "wallet", 0, ByteArray(0)) != null) return "no tick approves it"
+    val unreadTicks = review.warnings.filter { it.message.startsWith("Lensly cannot read") }.mapNotNull { it.acknowledge }.toSet()
+    if (unreadTicks.isEmpty()) return "no \"Lensly cannot read\" warning has a tick: ${review.warnings}"
+    unreadTicks.forEach { if (Approval.of(review, checks - it, "wallet", 0, ByteArray(0)) != null) return "approved without \"$it\"" }
+    return null
+}
+
+/** A random input for a command of [type] on [router]: a read template, the template cut short or with one byte changed, or random bytes. */
+private fun randomCommandInput(random: kotlin.random.Random, router: String, type: Int): ByteArray {
+    val template: ByteArray? = when (type) {
+        0x00, 0x01 -> routerSwap(router, prices = if (random.nextInt(4) == 0) listOf(BigInteger.ONE) else emptyList())
+        0x02, 0x05 -> tokenRecipientAmount(USDC_LOWER, BigInteger.ONE)
+        0x04 -> tokenRecipientAmount(USDC_LOWER, BigInteger.ZERO)
+        0x06 -> tokenRecipientAmount(USDC_LOWER, BigInteger.valueOf(random.nextLong(12_000)))
+        0x07 -> tokenRecipientAmount(USDC_LOWER, BigInteger.valueOf(random.nextLong(2_000_000_000_000_000_000)))
+        0x08, 0x09 -> routerSwap(router, v2Path = listOf(WETH_ADDRESS, USDC_LOWER))
+        0x0b -> urWrapInput(if (random.nextBoolean()) SENDER else UR_ADDRESS_THIS)
+        0x0c -> addressWord(SENDER) + numberWord(0)
+        0x0e -> addressWord(SENDER) + addressWord(USDC_LOWER) + numberWord(1)
+        0x10 -> {
+            val pool = listOf<() -> Pair<Byte, ByteArray>>(
+                { 0x06.toByte() to v4SinglePool(router, price = if (random.nextInt(4) == 0) 1 else 0) },
+                { 0x0c.toByte() to addressWord(USDC_LOWER) + numberWord(1_000_000) },
+                { 0x0f.toByte() to addressWord(WETH_ADDRESS) + numberWord(0) },
+                { 0x10.toByte() to v4Take(random.nextLong(12_000)) },
+                { random.nextInt(256).toByte() to random.nextBytes(32 * random.nextInt(4)) },
+            )
+            val actions = List(1 + random.nextInt(3)) { pool.random(random)() }
+            routerV4Input(actions.map { it.first }.toByteArray(), actions.map { it.second })
+        }
+        else -> null
+    }
+    return when (val kind = random.nextInt(10)) {
+        in 0..5 -> template ?: random.nextBytes(random.nextInt(161))
+        6 -> template?.let { it.copyOf(random.nextInt(it.size)) } ?: random.nextBytes(random.nextInt(161))
+        7, 8 -> template?.copyOf()?.also { if (it.isNotEmpty()) it[random.nextInt(it.size)] = random.nextInt(256).toByte() } ?: random.nextBytes(kind * 8)
+        else -> random.nextBytes(random.nextInt(161))
+    }
+}
+
+/** A random router execute call to a random router: one to four commands, each a byte the router reads or any byte, with its input. */
+private fun randomRouterCall(random: kotlin.random.Random): Pair<String, ByteArray> {
+    val router = UR_ROUTERS.random(random)
+    val mask = if (router in UR_2_1) 0x7f else 0x3f
+    val commands = List(1 + random.nextInt(4)) {
+        if (random.nextInt(4) != 0) knownTypes(router).random(random) or (if (random.nextInt(8) == 0) 0x80 else 0) else random.nextInt(256)
+    }
+    val inputs = commands.map { randomCommandInput(random, router, it and mask) }.toMutableList()
+    // A count of inputs that is not the count of commands, now and then.
+    if (random.nextInt(20) == 0) inputs.removeAt(0)
+    return router to urExecute(commands.map { it.toByte() }.toByteArray(), inputs)
+}
+
+/** A random request: a router call, or, one time in four, one or two router calls inside a Multicall3 batch. */
+private fun randomRouterRequest(random: kotlin.random.Random): Pair<String, ByteArray> {
+    if (random.nextInt(4) != 0) return randomRouterCall(random).let { (router, calldata) -> Keys.toChecksumAddress(router) to calldata }
+    val calls = List(1 + random.nextInt(2)) { randomRouterCall(random) }.map { (router, calldata) ->
+        InnerCall(Keys.toChecksumAddress(router), allowFailure = false, value = null, calldata = calldata, call = null, nested = null)
+    }
+    return MULTICALL3 to encodeMulticall(MulticallShape.AGGREGATE3, deadline = null, calls = calls)!!
 }

@@ -1,6 +1,7 @@
 package app.lensly.app
 
 import app.airvault.core.model.Danger
+import app.airvault.core.model.RecordRow
 import app.lensly.app.sign.BitcoinRecordFacts
 import app.lensly.app.sign.BitcoinRecordNotice
 import app.lensly.app.sign.BitcoinRecordOutput
@@ -13,6 +14,7 @@ import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lensly.core.vault.wipeVault
 import java.io.File
+import java.nio.ByteBuffer
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -38,8 +40,8 @@ private fun reviewOf(atMs: Long, outcome: ReviewOutcome = ReviewOutcome.SIGNED) 
     to = RECIPIENT,
     amount = "1.5 USDC",
     tokenContract = CONTRACT_ADDR,
-    fee = listOf("Gas Limit" to "21000", "Max Fee" to "0.0021 MON"),
-    params = listOf("to" to RECIPIENT, "value" to "1500000 (1.5 USDC)"),
+    fee = listOf(RecordRow("Gas Limit", "21000", isAddress = false), RecordRow("Max Fee", "0.0021 MON", isAddress = false)),
+    params = listOf(RecordRow("to", RECIPIENT, isAddress = true), RecordRow("value", "1500000 (1.5 USDC)", isAddress = false)),
     origin = "https://app.example",
     refusal = null,
     dataHash = "ab".repeat(32),
@@ -90,6 +92,20 @@ class ReviewHistoryTest {
         history.append(wallet, reviewOf(atMs = 1_000L))
 
         assertEquals(listOf(reviewOf(atMs = 1_000L)), history.list(wallet))
+    }
+
+    /** Each row keeps its kind when written and read back: a text row that reads as an address stays text, and an address row stays one. */
+    @Test
+    fun eachRowKeepsItsKindWhenReadBack() {
+        val wallet = newWallet("MAIN")
+        val rows = listOf(RecordRow("note (string)", RECIPIENT, isAddress = false), RecordRow("owner (address)", RECIPIENT, isAddress = true))
+        val record = reviewOf(atMs = 1_000L).copy(fee = rows.reversed(), params = rows)
+
+        history.append(wallet, record)
+
+        val read = history.list(wallet).single()
+        assertEquals(rows, read.params)
+        assertEquals(rows.reversed(), read.fee)
     }
 
     @Test
@@ -145,7 +161,7 @@ class ReviewHistoryTest {
     fun aLongMessageAndUnicodeTextAreKept() {
         val wallet = newWallet("MAIN")
         val message = "Sign in · 署名 " + "x".repeat(70_000)
-        val record = reviewOf(atMs = 7L).copy(params = listOf("message" to message), function = "Sign message 署名")
+        val record = reviewOf(atMs = 7L).copy(params = listOf(RecordRow("message", message, isAddress = false)), function = "Sign message 署名")
 
         history.append(wallet, record)
 
@@ -305,12 +321,12 @@ class ReviewHistoryTest {
             scriptType = "Native Segwit P2WPKH",
             accountAddress = "tb1qaccount",
             outputs = listOf(
-                BitcoinRecordOutput(address = "tb1qpaid", amountSats = 30_000L, isOwnChange = false),
-                BitcoinRecordOutput(address = null, amountSats = 0L, isOwnChange = false),
-                BitcoinRecordOutput(address = "tb1qchange", amountSats = 60_000L, isOwnChange = true),
+                BitcoinRecordOutput(address = "tb1qpaid", script = null, amountSats = 30_000L, isOwnChange = false),
+                BitcoinRecordOutput(address = null, script = "OP_RETURN 68656c6c6f (hello)", amountSats = 0L, isOwnChange = false),
+                BitcoinRecordOutput(address = "tb1qchange", script = null, amountSats = 60_000L, isOwnChange = true),
             ),
             feeSats = 10_000L,
-            feeRateSatPerVb = 71.4,
+            feeRateTenths = 714L,
             notices = listOf(
                 BitcoinRecordNotice(NoticeLevel.WARN, "The fee is 33.3% of the amount sent to others."),
                 BitcoinRecordNotice(NoticeLevel.BLOCK, "Input 0 has no previous transaction."),
@@ -318,20 +334,46 @@ class ReviewHistoryTest {
         ),
     )
 
+    /** Every fact is read back as written, the fee rate's tenths too, up to the largest Long, far above 2^53. */
     @Test
     fun aBitcoinRecordIsListedWithEveryFactUnchanged() {
         val wallet = newWallet("MAIN")
+        val large = listOf((1L shl 53) + 1, Long.MAX_VALUE).mapIndexed { i, tenths ->
+            bitcoinReviewOf(atMs = 6_001L + i).let { it.copy(bitcoin = it.bitcoin?.copy(feeRateTenths = tenths)) }
+        }
 
         history.append(wallet, bitcoinReviewOf(atMs = 6_000L))
+        large.forEach { history.append(wallet, it) }
 
-        assertEquals(listOf(bitcoinReviewOf(atMs = 6_000L)), history.list(wallet))
+        assertEquals(large.reversed() + bitcoinReviewOf(atMs = 6_000L), history.list(wallet))
+        // The output with no address keeps the script text the review showed.
+        assertEquals(listOf(null, "OP_RETURN 68656c6c6f (hello)", null), history.list(wallet).last().bitcoin?.outputs?.map { it.script })
+    }
+
+/**
+     * A record in the version-9 layout kept the fee rate as a Double. Read as tenths, its bits give a rate nobody saw
+     * (71.4 sat/vB read as 463472474527115509.8 sat/vB), so the version gate leaves it out.
+     */
+    @Test
+    fun aVersion9RecordWithADoubleFeeRateIsLeftOut() {
+        val wallet = newWallet("MAIN")
+        val marker = 0x0123456789ABCDEFL
+        val record = bitcoinReviewOf(atMs = 8_000L).let { it.copy(bitcoin = it.bitcoin?.copy(feeRateTenths = marker)) }
+        val bytes = ReviewRecordCodec.encode(record)
+        val markerBytes = ByteBuffer.allocate(8).putLong(marker).array()
+        val at = (0..bytes.size - 8).single { i -> (0 until 8).all { bytes[i + it] == markerBytes[it] } }
+        ByteBuffer.wrap(bytes).put(0, 9.toByte()).putLong(at, java.lang.Double.doubleToLongBits(71.4))
+
+        session.putReview(wallet, "review-version-9", bytes)
+
+        assertEquals(emptyList(), history.list(wallet))
     }
 
     @Test
     fun aBitcoinRecordWithAnUnknownFeeKeepsItsNullsAndKindInTheWallet() {
         val wallet = newWallet("MAIN")
         val unknownFee = bitcoinReviewOf(atMs = 7_000L).copy(
-            bitcoin = bitcoinReviewOf(atMs = 7_000L).bitcoin?.copy(feeSats = null, feeRateSatPerVb = null, notices = emptyList()),
+            bitcoin = bitcoinReviewOf(atMs = 7_000L).bitcoin?.copy(feeSats = null, feeRateTenths = null, notices = emptyList()),
         )
 
         history.append(wallet, unknownFee)

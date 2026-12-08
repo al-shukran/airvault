@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.airvault.core.model.ChainId
+import app.airvault.core.model.RecordRow
 import app.airvault.core.model.isSingleLinePrintable
 import app.lensly.app.AddressBookEntry
 import app.lensly.app.BITCOIN_FAMILY
@@ -45,7 +46,6 @@ import app.lensly.app.VisualIdentity
 import app.lensly.app.addressKeyOf
 import app.lensly.app.addressNotesOf
 import app.lensly.app.plainName
-import app.lensly.app.canonicalAddressOn
 import app.lensly.app.sign.BitcoinRecordFacts
 import app.lensly.app.sign.NoticeLevel
 import app.lensly.app.sign.ReviewKind
@@ -65,7 +65,9 @@ import app.lensly.ui.sign.MonoText
 import app.lensly.ui.sign.MutedText
 import app.lensly.ui.sign.ChainNetworkLogo
 import app.lensly.ui.sign.ReviewAddress
+import app.lensly.ui.sign.ReviewField
 import app.airvault.chains.bitcoin.signer.btcText
+import app.airvault.chains.bitcoin.signer.tenthsText
 import app.lensly.ui.sign.groupHex
 import app.lensly.ui.theme.LenslySpacing
 import app.lensly.ui.theme.LocalLumenPalette
@@ -78,7 +80,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.Locale
 
 
 private const val EMPTY_BODY =
@@ -333,10 +334,10 @@ private fun tapOf(
     }
 }
 
-/** Whether [value] is an address on [chain], so it is shown as an address row. */
-private fun isAddressOn(value: String, chain: ChainId?): Boolean = chain != null && canonicalAddressOn(value, chain) != null
-
-/** A fact whose value is an address on [chain] is an address row. Any other value is text. */
+/**
+ * A fact that holds an address by its kind: the account, the recipient or the token contract of a record. It is an address row on [chain], and
+ * text only when the record names no chain. The text is never read to decide it.
+ */
 @Composable
 private fun AddressFact(
     label: String,
@@ -348,7 +349,7 @@ private fun AddressFact(
     logo: @Composable () -> Unit,
 ) {
     FactRow(label) {
-        if (chain != null && isAddressOn(value, chain)) {
+        if (chain != null) {
             AddressBlock(address = value, chain = chain, book = book, accounts = accounts, open = open, logo = logo)
         } else {
             FactText(value)
@@ -393,7 +394,8 @@ internal fun historyOrigin(origin: String): String =
 
 /**
  * What a Bitcoin review showed: the account and its Script Type, each output with its address and amount, the fee and its rate, and every
- * notice the review gave, as a warning or as the reason it was blocked. Each output address is an address row, and so is a change output.
+ * notice the review gave, as a warning or as the reason it was blocked. Each output address is an address row, and so is a change output. An
+ * output with no address shows the script text the review showed, as the review's Script row does.
  */
 @Composable
 private fun BitcoinFacts(
@@ -412,6 +414,7 @@ private fun BitcoinFacts(
                 AddressBlock(address = address, chain = BITCOIN_FAMILY, book = book, accounts = accounts, open = open, logo = logo)
             } else {
                 MutedText("No address. The script is not paid to an address.")
+                ReviewField(label = "Script", value = output.script.orEmpty(), logo = logo, isAddress = false)
             }
             MonoText(btcText(output.amountSats))
             if (output.isOwnChange) {
@@ -426,33 +429,36 @@ private fun BitcoinFacts(
         MonoText(facts.feeSats?.let { "$it sat (${btcText(it)})" } ?: "Unknown")
     }
     FactRow("Fee Rate") {
-        MonoText(facts.feeRateSatPerVb?.let { String.format(Locale.ROOT, "%.1f sat/vB", it) } ?: "Unknown")
+        MonoText(feeRateText(facts.feeRateTenths))
     }
     facts.notices.forEach { notice ->
         FactRow(if (notice.level == NoticeLevel.BLOCK) "Blocked" else "Warning") { FactText(notice.text) }
     }
 }
 
+/** A recorded fee rate in the review's own text, such as "12.3 sat/vB", or "Unknown" when the fee was not known. */
+internal fun feeRateText(tenths: Long?): String = tenths?.let { "${tenthsText(it)} sat/vB" } ?: "Unknown"
+
 /**
- * Label and value rows, as the review showed them. A value that is an address on [chain] is an address row, and any other value is in the
- * monospace face, so each character can be compared by eye.
+ * The record's rows, as the review showed them. A row the review showed as an address is an address row on [chain]. Any other row is text in
+ * the monospace face, so each character can be compared by eye. The kind comes from [RecordRow.isAddress] alone, never from the text.
  */
 @Composable
 private fun LabelledRows(
-    rows: List<Pair<String, String>>,
+    rows: List<RecordRow>,
     chain: ChainId?,
     book: List<AddressBookEntry>,
     accounts: Map<String, InternalAccount>,
     open: ((String) -> Unit)?,
     logo: @Composable () -> Unit,
 ) {
-    rows.forEachIndexed { index, (label, value) ->
+    rows.forEachIndexed { index, row ->
         if (index > 0) Spacer(Modifier.height(LenslySpacing.sm))
-        MutedText(label)
-        if (isAddressOn(value, chain)) {
-            AddressBlock(address = value, chain = requireNotNull(chain), book = book, accounts = accounts, open = open, logo = logo)
+        MutedText(row.label)
+        if (row.isAddress && chain != null) {
+            AddressBlock(address = row.text, chain = chain, book = book, accounts = accounts, open = open, logo = logo)
         } else {
-            MonoText(value)
+            MonoText(row.text)
         }
     }
 }

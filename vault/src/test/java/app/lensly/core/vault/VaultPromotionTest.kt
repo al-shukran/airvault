@@ -6,6 +6,7 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.security.MessageDigest
+import java.security.ProviderException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -321,6 +322,74 @@ class VaultPromotionTest {
     }
 
     @Test
+    fun aPromotionWhoseMarkerCannotBeMadeLeavesNoTempKeyFile() {
+        val keystore = MarkerRefusingKeystore { ProviderException("The Keystore refused the MAC.") }
+        vault = Vault(layout, keystore, clock, KDF)
+        val (keyFile, decoy) = setUpForPromotion()
+
+        keystore.armed = true
+        assertRejected(attempt(P2))
+        keystore.armed = false
+
+        assertTrue(keystore.refused, "the marker MAC was not asked for while the new key file was a temp file")
+        assertEquals(emptyList(), keyFileTemps())
+        assertContentEquals(keyFile, layout.vaultKey.readBytes())
+        unlocked(P1).close()
+        decoy.key.fill(0)
+    }
+
+    @Test
+    fun aPromotionWhoseMarkerCannotBeWrittenLeavesNoTempKeyFile() {
+        val (keyFile, decoy) = setUpForPromotion()
+        // A folder with a file in it stands where the marker goes, so the marker cannot be written.
+        layout.promotionMarker.delete()
+        File(layout.promotionMarker, "in-the-way").apply { parentFile.mkdirs() }.writeBytes(byteArrayOf(1))
+
+        assertRejected(attempt(P2))
+
+        assertEquals(emptyList(), keyFileTemps())
+        assertContentEquals(keyFile, layout.vaultKey.readBytes())
+        layout.promotionMarker.deleteRecursively()
+        unlocked(P1).close()
+        decoy.key.fill(0)
+    }
+
+    @Test
+    fun anyFailureOfTheMarkerStepRemovesTheTempKeyFile() {
+        val boom = IllegalStateException("The marker step failed.")
+        val keystore = MarkerRefusingKeystore { boom }
+        vault = Vault(layout, keystore, clock, KDF)
+        val (keyFile, decoy) = setUpForPromotion()
+
+        keystore.armed = true
+        val thrown = assertFailsWith<IllegalStateException> { attempt(P2) }
+        keystore.armed = false
+
+        // The failure is the one the marker step threw (coroutine stack-trace recovery may wrap a copy around it).
+        assertTrue(generateSequence<Throwable>(thrown) { it.cause }.any { it === boom }, "Expected the marker step's exception but was $thrown")
+        assertEquals(emptyList(), keyFileTemps())
+        assertContentEquals(keyFile, layout.vaultKey.readBytes())
+        decoy.key.fill(0)
+    }
+
+    /**
+     * The in-memory keystore, but the MAC of a pending promotion marker throws [failure] while [armed] and a temp `unlock.bin` waits for
+     * its rename, which is the moment the commit asks for it.
+     */
+    private inner class MarkerRefusingKeystore(private val failure: () -> Exception) : VaultKeys by keys {
+        var armed = false
+        var refused = false
+
+        override fun slotMac(message: ByteArray): ByteArray {
+            if (armed && String(message, Charsets.US_ASCII).startsWith("lensly-promote-v1|pending|") && keyFileTemps().isNotEmpty()) {
+                refused = true
+                throw failure()
+            }
+            return keys.slotMac(message)
+        }
+    }
+
+    @Test
     fun theDuressPasswordPromotesNothingWhereItIsOnlyChecked() {
         create(P1)
         val real = unlocked(P1)
@@ -621,6 +690,34 @@ class VaultPromotionTest {
         assertTrue(promotionMarked())
         assertContentEquals(damaged, file.readBytes(), "a later unlock leaves a damaged record alone")
         assertTrue(runCatching { again.getVaultRecord("settings") }.exceptionOrNull() is VaultException)
+        again.close()
+        decoy.key.fill(0)
+    }
+
+    /** A leftover claimed marker alone erases nothing: the next unlock opens the vault and every record reads as written. */
+    @Test
+    fun aLeftoverClaimedMarkerAloneErasesNothing() {
+        create(P1)
+        val real = unlocked(P1)
+        val decoy = setDuress(real, P2)
+        real.close()
+        // The cleanup never runs, so the claimed marker stays for the unlock below.
+        vault.skipCleanupForTesting = true
+        val first = unlocked(P2)
+        first.putVaultRecord("settings", byteArrayOf(7))
+        val wallets = first.listWallets()
+        val file = File(layout.vaultRecords, VaultRecordNames.fileName(first.copyOfVaultKey(), "settings"))
+        val written = file.readBytes()
+        first.close()
+        assertTrue(markIs("claimed"))
+
+        val again = unlocked(P2)
+
+        assertTrue(vault.exists(), "nothing is erased")
+        assertTrue(markIs("claimed"), "the marker is still present")
+        assertContentEquals(written, file.readBytes(), "the record file is untouched")
+        assertContentEquals(byteArrayOf(7), again.getVaultRecord("settings"))
+        assertEquals(wallets, again.listWallets())
         again.close()
         decoy.key.fill(0)
     }

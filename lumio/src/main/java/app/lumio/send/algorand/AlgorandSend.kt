@@ -9,11 +9,11 @@ import app.lensly.app.export.partsOf
 import app.airvault.chains.algorand.AlgoAddress
 import app.airvault.core.islands.Islands
 import app.airvault.core.islands.PairedSignature
-import app.airvault.core.islands.ResponseAcceptance
 import app.airvault.core.islands.Verdict
 import app.lensly.core.algorand.AlgoSignedTxn
 import app.lensly.core.algorand.AlgoTxnEncoder
 import app.lensly.core.ur.AlgoSignature
+import app.lensly.core.wallet.toHex
 import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.AlgorandIndexedTx
 import app.lumio.data.provider.AlgorandParams
@@ -25,11 +25,13 @@ import app.lumio.data.provider.NativeBalance
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
+import app.lumio.data.tx.AttemptSlot
 import app.lumio.send.Landing
 import app.lumio.send.algorandLanding
 import com.sparrowwallet.hummingbird.UR
 import java.math.BigDecimal
 import java.math.BigInteger
+import java.security.SecureRandom
 import java.util.UUID
 
 /**
@@ -90,6 +92,12 @@ class AlgorandPaymentPlan(
 }
 
 /**
+ * A signature that the island accepted for [plan]. The broadcast sends [plan]'s transaction with [signature], on [plan]'s network, so no network
+ * or plan is passed beside it.
+ */
+class AlgorandSignedSend(val plan: AlgorandSendPlan, val signature: ByteArray)
+
+/**
  * An Algorand payment from one account: the amount rules, the fee, the plan that Lensly signs, the check of the signature that comes back, and the
  * broadcast. Lumio holds no key. It builds the transaction from public reads, and it sends only a signed transaction whose signature checks against
  * the account's public key over "TX" and the transaction bytes.
@@ -106,6 +114,21 @@ object AlgorandSend {
 
     /** The fee is worked out again this many times at most, since the size of the signed transaction depends on the fee. */
     private const val FEE_ROUNDS = 3
+
+    /** A lease (msgpack "lx") is this many bytes. */
+    internal const val LEASE_BYTES = 32
+
+    private val leases = SecureRandom()
+
+    /**
+     * A new lease: [LEASE_BYTES] bytes from SecureRandom. Each send gets its own when it is prepared, so a later cancel or replacement can take its
+     * place with the same lease and rounds, and the reviewed and the signed transaction carry the same lease.
+     */
+    internal fun newLease(): ByteArray = ByteArray(LEASE_BYTES).also(leases::nextBytes)
+
+    /** The slot a broadcast of [plan] spends: its lease as hex, and the first and last rounds it is valid in. */
+    fun attemptSlot(plan: AlgorandSendPlan): AttemptSlot.Algorand =
+        AttemptSlot.Algorand(plan.lease?.toHex(), plan.firstValid.toLong(), plan.lastValid.toLong())
 
     private const val DECIMALS = 6
     private val AMOUNT = Regex("[0-9]{1,12}(\\.[0-9]{1,6})?")
@@ -174,11 +197,14 @@ object AlgorandSend {
      * than the minimum fee. The size depends on the fee, so the fee is worked out again until it settles.
      */
     fun estimateFee(funds: AlgorandFunds, signer: ByteArray, to: ByteArray, amount: BigInteger): BigInteger =
-        feeOf(template(funds.params, signer, to, amount, fee = 0UL), funds.params).toBigInteger()
+        // The size of a lease depends only on its length, so any lease of LEASE_BYTES gives the fee of the send's own. An all-zero lease is
+        // no lease to the canonical encoding, so the stand-in is not zero.
+        feeOf(template(funds.params, signer, to, amount, fee = 0UL, lease = ByteArray(LEASE_BYTES) { 1 }), funds.params).toBigInteger()
 
     /**
      * The plan of a payment of [amount] from account [accountIndex] of the wallet with [fingerprint] to [to], on [network], at [funds]. Throws
-     * IllegalArgumentException with the owner's words when the account cannot pay the amount, the fee and the minimum balance.
+     * IllegalArgumentException with the owner's words when the account cannot pay the amount, the fee and the minimum balance. The transaction carries
+     * [lease], a new one for each send.
      */
     fun plan(
         network: NetworkId,
@@ -188,10 +214,12 @@ object AlgorandSend {
         signer: ByteArray,
         to: ByteArray,
         amount: BigInteger,
+        lease: ByteArray = newLease(),
     ): AlgorandPaymentPlan {
         require(amount.signum() > 0 && amount.bitLength() < Long.SIZE_BITS) { "Enter an amount above 0" }
-        val fee = feeOf(template(funds.params, signer, to, amount, fee = 0UL), funds.params)
-        val txn = template(funds.params, signer, to, amount, fee = fee)
+        require(lease.size == LEASE_BYTES) { "A lease is $LEASE_BYTES bytes." }
+        val fee = feeOf(template(funds.params, signer, to, amount, fee = 0UL, lease = lease), funds.params)
+        val txn = template(funds.params, signer, to, amount, fee = fee, lease = lease)
         val total = amount + fee.toBigInteger()
         require(total <= funds.balance - funds.minimum) { NOT_ENOUGH }
         return AlgorandPaymentPlan(
@@ -228,19 +256,19 @@ object AlgorandSend {
      * public key over "TX" and the transaction bytes before anything is sent: a signature for another request, another account, or another
      * transaction is refused, with the reason.
      */
-    fun signed(plan: AlgorandSendPlan, requestId: ByteArray, ur: UR): PairedSignature<ByteArray> {
+    fun signed(plan: AlgorandSendPlan, requestId: ByteArray, ur: UR): PairedSignature<AlgorandSignedSend> {
         val answer: AlgoSignature = when (val result = AlgoSignature.decode(ur)) {
             is AlgoSignature.Result.Ok -> result.signature
             is AlgoSignature.Result.Rejected -> throw IllegalArgumentException(NOT_A_SIGNATURE)
         }
-        val verdict = ResponseAcceptance.decide(
+        val verdict = PairedSignature.decide(
             answersThisRequest = answer.requestId.contentEquals(requestId),
             signatureVerifies = AlgoSignedTxn.verify(plan.signer, plan.txnBytes, answer.signature),
             // An answer that names a public key must name the account's. One that names none is checked by its signature alone.
             signerIsPairedAccount = answer.publicKey?.contentEquals(plan.signer) ?: true,
-        )
+        ) { AlgorandSignedSend(plan, answer.signature) }
         return when (verdict) {
-            is Verdict.Accepted -> PairedSignature.of(verdict.acceptance, AlgoSignedTxn.assemble(plan.txnBytes, answer.signature))
+            is Verdict.Accepted -> verdict.acceptance
             is Verdict.Refused -> throw refusalOf(verdict.reasons)
         }
     }
@@ -255,12 +283,19 @@ object AlgorandSend {
     )
 
     /**
-     * Sends [signed] on the plan's network and returns the transaction ID. The network must report the ID of the plan's transaction, so the owner is
-     * never sent to a transaction that Lumio did not sign.
+     * Sends the transaction of [signed]'s plan, with its signature, on the plan's network and returns the transaction ID. Before any call, the ID of
+     * the bytes must be the ID of the plan's transaction and the signature must be the account's over it; otherwise nothing is sent. The network must
+     * then report the ID of the plan's transaction, so the owner is never sent to a transaction that Lumio did not sign.
      */
-    suspend fun broadcast(scheduler: Scheduler, plan: AlgorandSendPlan, signed: PairedSignature<ByteArray>): String {
+    suspend fun broadcast(scheduler: Scheduler, signed: PairedSignature<AlgorandSignedSend>): String {
+        val plan = signed.value.plan
+        val signature = signed.value.signature
+        val raw = AlgoSignedTxn.assemble(plan.txnBytes, signature)
         val expected = AlgoSignedTxn.txid(plan.txnBytes)
-        val reported = scheduler.run(Broadcast(plan.network, signed.value), Priority.FOREGROUND)
+        check(AlgoSignedTxn.signedTxid(raw) == expected && AlgoSignedTxn.verify(plan.signer, plan.txnBytes, signature)) {
+            "A broadcast sends only the transaction of its own plan, with the account's signature over it."
+        }
+        val reported = scheduler.run(Broadcast(plan.network, raw), Priority.FOREGROUND)
         // The network accepted the broadcast, so the transaction may be on it: the cause marks the outcome unknown.
         if (reported != expected) throw IllegalArgumentException(WRONG_TXID, ProviderError.Unreadable(WRONG_TXID))
         return reported
@@ -298,7 +333,7 @@ object AlgorandSend {
     /**
      * The payment of [amount] at [fee]. An amount that a transaction cannot carry is refused, not narrowed, so no fee is worked out for another amount.
      */
-    private fun template(params: AlgorandSuggestedParams, signer: ByteArray, to: ByteArray, amount: BigInteger, fee: ULong): Payment {
+    private fun template(params: AlgorandSuggestedParams, signer: ByteArray, to: ByteArray, amount: BigInteger, fee: ULong, lease: ByteArray): Payment {
         require(amount.signum() >= 0 && amount.bitLength() < Long.SIZE_BITS) { OUTSIDE_SIGNED_RANGE }
         val first = params.lastRound.toULong()
         return Payment(
@@ -309,7 +344,7 @@ object AlgorandSend {
             genesisId = params.genesisId,
             genesisHash = params.genesisHash,
             note = ByteArray(0),
-            lease = null,
+            lease = lease,
             group = null,
             rekeyTo = null,
             receiver = to,

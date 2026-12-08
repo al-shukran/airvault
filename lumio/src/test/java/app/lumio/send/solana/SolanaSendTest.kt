@@ -15,6 +15,8 @@ import app.lensly.core.ur.SolSignatureEncoder
 import app.lensly.core.ur.UrScanner
 import app.lensly.core.wallet.Ed25519Signer
 import app.lensly.core.wallet.Mnemonic
+import app.lumio.BroadcastRecorder
+import app.lumio.acceptedSignature
 import app.lumio.data.MonotonicClock
 import app.lumio.data.config.ProviderConfig
 import app.lumio.data.provider.Http
@@ -134,7 +136,7 @@ class SolanaSendTest {
     /** A submit of [plan] whose broadcast failed with [failure], as the route holds it once the owner has submitted it. */
     private fun failedSubmit(plan: SolanaSendPlan, setup: Boolean, failure: Throwable): SolanaSendStep.Submit = runBlocking {
         val machine = SubmitMachine<SolanaSignedSend, String>(
-            signed = SolanaSignedSend(raw = ByteArray(0), signature = "sig"),
+            signed = SolanaSignedSend(plan, raw = ByteArray(0), signature = "sig"),
             broadcast = { throw failure },
             describe = { solanaFailure(it, setup) },
         )
@@ -394,7 +396,7 @@ class SolanaSendTest {
     @Test
     fun aSetupNotYetSubmittedLeavesToItsRequest() {
         val machine = SubmitMachine<SolanaSignedSend, String>(
-            signed = SolanaSignedSend(raw = ByteArray(0), signature = "sig"),
+            signed = SolanaSignedSend(setupPlan(window), raw = ByteArray(0), signature = "sig"),
             broadcast = { it.signature },
             describe = { solanaFailure(it, setup = true) },
         )
@@ -411,7 +413,7 @@ class SolanaSendTest {
 
         SolanaSend.requireUnexpired(scheduler(), SOLANA_DEVNET, assertNotNull(plan.window))
 
-        assertEquals(signed.value.signature, SolanaSend.broadcast(scheduler(), SOLANA_DEVNET, signed))
+        assertEquals(signed.value.signature, SolanaSend.broadcast(scheduler(), signed))
         assertEquals(2, server.requestCount)
     }
 
@@ -505,12 +507,38 @@ class SolanaSendTest {
         val signed = SolanaSend.signed(plan, answerOf(requestId, Ed25519Signer.sign(privateKeyOf(accountIndex), plan.message)))
         server.enqueue(answer("\"${signed.value.signature}\""))
 
-        val reported = SolanaSend.broadcast(scheduler(), SOLANA_DEVNET, signed)
+        val reported = SolanaSend.broadcast(scheduler(), signed)
 
         assertEquals(signed.value.signature, reported)
         val body = server.takeRequest().body?.utf8().orEmpty()
         assertTrue(body.contains("\"method\":\"sendTransaction\""))
         assertTrue(body.contains("[\"${Base64.getEncoder().encodeToString(signed.value.raw)}\",{\"encoding\":\"base64\"}]"))
+    }
+
+    /** An accepted value that holds plan B with the signed bytes of plan A is never sent: nothing reaches the network. */
+    @Test
+    fun aSignedSendOfAnotherPlanIsNeverSent() = runBlocking {
+        val planA = plan()
+        val planB = SolanaSend.plan(SOLANA_MAINNET, account, recipient, lamports - 1, neededBalance, blockhash, requestId)
+        val signedA = SolanaSend.signed(planA, answerOf(requestId, Ed25519Signer.sign(privateKeyOf(accountIndex), planA.message)))
+        val recorder = BroadcastRecorder { signedA.value.signature }
+        val planBWithBytesOfA = acceptedSignature(SolanaSignedSend(planB, signedA.value.raw, signedA.value.signature))
+
+        assertFailsWith<IllegalStateException> { SolanaSend.broadcast(recorder.scheduler(this), planBWithBytesOfA) }
+
+        assertEquals(0, recorder.sent.size)
+    }
+
+    /** The broadcast goes to the network of the plan the signature was accepted for, here mainnet-beta. */
+    @Test
+    fun theBroadcastUsesTheNetworkOfItsPlan() = runBlocking {
+        val plan = SolanaSend.plan(SOLANA_MAINNET, account, recipient, lamports, neededBalance, blockhash, requestId)
+        val signed = SolanaSend.signed(plan, answerOf(requestId, Ed25519Signer.sign(privateKeyOf(accountIndex), plan.message)))
+        val recorder = BroadcastRecorder { signed.value.signature }
+
+        SolanaSend.broadcast(recorder.scheduler(this), signed)
+
+        assertEquals(SOLANA_MAINNET, recorder.sent.single().net)
     }
 
     @Test
@@ -520,7 +548,7 @@ class SolanaSendTest {
         server.enqueue(answer("\"${"2".repeat(88)}\""))
 
         runBlocking {
-            assertFailsWith<IllegalArgumentException> { SolanaSend.broadcast(scheduler(), SOLANA_DEVNET, signed) }
+            assertFailsWith<IllegalArgumentException> { SolanaSend.broadcast(scheduler(), signed) }
         }
     }
 
@@ -534,7 +562,7 @@ class SolanaSendTest {
             ).build(),
         )
 
-        val failure = assertFailsWith<ProviderError.Fatal> { SolanaSend.broadcast(scheduler(), SOLANA_DEVNET, signed) }
+        val failure = assertFailsWith<ProviderError.Fatal> { SolanaSend.broadcast(scheduler(), signed) }
 
         assertEquals(JsonRpc.BLOCKHASH_REFUSED_MESSAGE, failure.message)
     }

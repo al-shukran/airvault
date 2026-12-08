@@ -73,24 +73,34 @@ object AsaSend {
         amount: BigInteger,
         held: BigInteger,
         recipientOptedIn: Boolean,
+        lease: ByteArray = AlgorandSend.newLease(),
     ): AsaSendPlan {
         require(amount.signum() > 0 && amount.bitLength() < Long.SIZE_BITS) { "Enter an amount above 0" }
         require(held >= amount) { NOT_HELD }
         require(recipientOptedIn) { NOT_OPTED_IN }
-        return build(network, funds, fingerprint, accountIndex, signer, to, assetId, amount, keep = funds.minimum)
+        return build(network, funds, fingerprint, accountIndex, signer, to, assetId, amount, keep = funds.minimum, lease = lease)
     }
 
     /**
      * The opt-in of [signer] to [assetId]: zero units from the signer to the signer. Holding a new asset raises the minimum balance by
      * [ASSET_MIN_BALANCE] on top of the minimum the account already has for its held assets, so the ALGO balance must cover that as well as the fee.
      */
-    fun optIn(network: NetworkId, funds: AlgorandFunds, fingerprint: Long, accountIndex: Int, signer: ByteArray, assetId: ULong): AsaSendPlan =
+    fun optIn(
+        network: NetworkId,
+        funds: AlgorandFunds,
+        fingerprint: Long,
+        accountIndex: Int,
+        signer: ByteArray,
+        assetId: ULong,
+        lease: ByteArray = AlgorandSend.newLease(),
+    ): AsaSendPlan =
         build(
             network, funds, fingerprint, accountIndex, signer, signer, assetId, BigInteger.ZERO,
             keep = funds.minimum + BigInteger.valueOf(ASSET_MIN_BALANCE),
+            lease = lease,
         )
 
-    /** The plan of a transfer or an opt-in, which must leave [keep] of ALGO in the account besides the fee. */
+    /** The plan of a transfer or an opt-in, which must leave [keep] of ALGO in the account besides the fee. The transaction carries [lease]. */
     private fun build(
         network: NetworkId,
         funds: AlgorandFunds,
@@ -101,10 +111,12 @@ object AsaSend {
         assetId: ULong,
         amount: BigInteger,
         keep: BigInteger,
+        lease: ByteArray,
     ): AsaSendPlan {
         require(assetId > 0UL) { "An asset ID is more than 0." }
-        val fee = feeOf(template(funds.params, signer, to, assetId, amount, fee = 0UL), funds.params)
-        val txn = template(funds.params, signer, to, assetId, amount, fee)
+        require(lease.size == AlgorandSend.LEASE_BYTES) { "A lease is ${AlgorandSend.LEASE_BYTES} bytes." }
+        val fee = feeOf(template(funds.params, signer, to, assetId, amount, fee = 0UL, lease = lease), funds.params)
+        val txn = template(funds.params, signer, to, assetId, amount, fee, lease)
         require(funds.balance >= fee.toBigInteger() + keep) { NOT_ENOUGH_ALGO }
         return AsaSendPlan(
             network = network,
@@ -129,6 +141,7 @@ object AsaSend {
         assetId: ULong,
         amount: BigInteger,
         fee: ULong,
+        lease: ByteArray,
     ): AssetTransfer {
         require(amount.signum() >= 0 && amount.bitLength() < Long.SIZE_BITS) { AlgorandSend.OUTSIDE_SIGNED_RANGE }
         val first = params.lastRound.toULong()
@@ -140,7 +153,7 @@ object AsaSend {
             genesisId = params.genesisId,
             genesisHash = params.genesisHash,
             note = ByteArray(0),
-            lease = null,
+            lease = lease,
             group = null,
             rekeyTo = null,
             assetId = assetId,
