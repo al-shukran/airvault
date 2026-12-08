@@ -98,8 +98,8 @@ internal fun recordOutputsOf(outputs: List<BitcoinRecordOutput>): List<BitcoinRe
 
 /**
  * What a Bitcoin review showed of its PSBT. A record of any other request has none. [scriptType] is the Script Type of the account, as
- * shown. [accountAddress] is that account's first receive address, which names the account the change went to without the seed. The fee is null while an input amount is unverified, and so is its rate. [outputsNotKept] counts the outputs past
- * [MAX_RECORD_OUTPUTS] that [outputs] leaves out.
+ * shown. [accountAddress] is that account's first receive address, which names the account the change went to without the seed. The fee is null while an input amount is unverified, and so is its rate. [outputsNotKept] counts the outputs
+ * that [outputs] leaves out (see [recordOutputsOf]).
  */
 data class BitcoinRecordFacts(
     val scriptType: String,
@@ -204,7 +204,7 @@ fun bitcoinReviewRecordOf(entry: AppReviewEntry, atMs: Long): ReviewRecord {
         address = null,
         function = null,
         to = null,
-        amount = facts?.let { btcText(it.outputs.filterNot { output -> output.isOwnChange }.sumOf { output -> output.amountSats }) },
+        amount = facts?.let(::bitcoinRecordAmountOf),
         tokenContract = null,
         fee = emptyList(),
         params = emptyList(),
@@ -216,6 +216,16 @@ fun bitcoinReviewRecordOf(entry: AppReviewEntry, atMs: Long): ReviewRecord {
         // The checks the owner ticked: on a signed request, the approval's checks, which are the review's checkLabels.
         acknowledged = entry.acknowledged,
     )
+}
+
+/**
+ * The Amount a Bitcoin record shows: the sum of its outputs that are not change. A record that leaves outputs out shows no sum, since the sum of
+ * the kept outputs would be short; it says how many outputs it does not keep.
+ */
+internal fun bitcoinRecordAmountOf(facts: BitcoinRecordFacts): String = when (val left = facts.outputsNotKept) {
+    0 -> btcText(facts.outputs.filterNot { it.isOwnChange }.sumOf { it.amountSats })
+    1 -> "Incomplete: 1 output not kept"
+    else -> "Incomplete: $left outputs not kept"
 }
 
 /** The SHA-256 of the PSBT bytes [psbt], in hex. */

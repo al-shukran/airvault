@@ -1,1 +1,1 @@
-The history of a Bitcoin signature now shows, for an output with no address such as an OP_RETURN output, the script text the review showed, under a Script line.
+The history of a Bitcoin signature now shows, for an output with no address such as an OP_RETURN output, the script text the review showed, under a Script line. When the record leaves outputs out, its Amount reads "Incomplete" with the count of outputs not kept, instead of a sum of only the kept outputs.

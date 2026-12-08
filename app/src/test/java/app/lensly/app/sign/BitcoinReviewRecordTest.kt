@@ -147,4 +147,29 @@ class BitcoinReviewRecordTest {
 
         assertEquals(other, facts.outputs[0].address)
     }
+
+    /**
+     * The Amount of a record that keeps every output is the sum of the outputs that are not change, as before. A record that leaves outputs out
+     * shows no sum, since it would be short: it says how many outputs it does not show. That covers a first output whose script text is over
+     * [MAX_RECORD_OUTPUT_TEXT_BYTES], which leaves every output out, so the Amount does not read 0.00000000 BTC.
+     */
+    @Test
+    fun theAmountIsIncompleteWheneverAnOutputIsNotKept() {
+        val (paid, change) = BtcFixtures.paying(account, paid = 30_000L, change = 60_000L)
+        // OP_RETURN with an OP_PUSHDATA2 of 17,000 bytes: its Script row text is over the record's 32 KiB of output text.
+        val large = TxOut(Satoshi(0L), ByteVector.fromHex("6a4d" + "6842" + "00".repeat(17_000)))
+        fun recordOf(outputs: List<TxOut>): ReviewRecord =
+            bitcoinReviewRecordOf(AppReviewEntry("wallet", ReviewOutcome.REFUSED, request, reviewed(outputs), emptyList(), refusal = "No"), 1L)
+
+        val complete = recordOf(listOf(paid, change))
+        val twoLeftOut = recordOf(listOf(paid, large, change))
+        val noneKept = recordOf(listOf(large, paid, change))
+
+        assertEquals("0.00030000 BTC", complete.amount)
+        assertEquals(0, complete.bitcoin?.outputsNotKept)
+        assertEquals(listOf(1, 2), listOf(twoLeftOut.bitcoin?.outputs?.size, twoLeftOut.bitcoin?.outputsNotKept))
+        assertEquals("Incomplete: 2 outputs not kept", twoLeftOut.amount)
+        assertEquals(listOf(0, 3), listOf(noneKept.bitcoin?.outputs?.size, noneKept.bitcoin?.outputsNotKept))
+        assertEquals("Incomplete: 3 outputs not kept", noneKept.amount)
+    }
 }
