@@ -391,6 +391,10 @@ class Vault constructor(
      * the new decoy is complete. A failure removes what [populate] wrote, so the vault is as it was. [populate] must not use
      * the real session. Call this from a non-cancellable context, so that a cancelled call cannot leave decoy wallets behind.
      *
+     * [fillRecords] receives a decoy session once the decoy owns its record files and they hold no value, and writes the decoy's
+     * records there: a record that [populate] writes is reset before the setup ends. A [fillRecords] that throws fails the setup, and
+     * the decoy is dropped. [fillRecords] must not use the real session.
+     *
      * Unlocking with the Duress Password promotes the Decoy Vault to be the vault (see [unlock]). A promoted vault holds no Duress
      * Password, so setting one makes an ordinary decoy.
      */
@@ -398,10 +402,15 @@ class Vault constructor(
         session: VaultSession,
         duressPassword: CharArray,
         populate: (VaultSession) -> Unit,
+        fillRecords: (VaultSession) -> Unit,
     ): DuressResult =
         withContext(Dispatchers.IO) {
-            mutex.withLock { setDuressLocked(session, duressPassword, populate) }
+            mutex.withLock { setDuressLocked(session, duressPassword, populate, fillRecords) }
         }
+
+    /** Like [setDuress], with no record written into the decoy: each of its records holds no value. */
+    suspend fun setDuress(session: VaultSession, duressPassword: CharArray, populate: (VaultSession) -> Unit): DuressResult =
+        setDuress(session, duressPassword, populate) {}
 
     /**
      * Removes the Duress Password. The decoy slot becomes random bytes again, so the Duress Password opens nothing from then on,
@@ -1300,6 +1309,7 @@ class Vault constructor(
         session: VaultSession,
         duressPassword: CharArray,
         populate: (VaultSession) -> Unit,
+        fillRecords: (VaultSession) -> Unit,
     ): DuressResult {
         try {
             val policy = PasswordPolicy.check(duressPassword)
@@ -1317,7 +1327,7 @@ class Vault constructor(
                 try {
                     // The Duress Password may not open the slot of the session that sets it: one password must never open both vaults.
                     if (opensSlot(duressPassword, softKey, header, contents, own)) return DuressResult.SameAsAppPassword
-                    return installDecoy(vaultKey, session.side, decoyKey, softKey, contents, own, populate)
+                    return installDecoy(vaultKey, session.side, decoyKey, softKey, contents, own, populate, fillRecords)
                 } finally {
                     Arrays.fill(softKey, 0)
                 }
@@ -1335,7 +1345,8 @@ class Vault constructor(
     /**
      * Makes the new decoy with [populate], then commits its slot in place of the old one. The decoy sits on the side that the vault on
      * [side] does not use. Nothing is committed unless the decoy holds a wallet, and a failure deletes the new decoy's files and nothing
-     * else. After a commit, the old decoy's files are purged, since no password opens them any longer.
+     * else. After a commit, the decoy's record files are claimed and reset, and [fillRecords] writes its records. Then the old decoy's
+     * files are purged, since no password opens them any longer.
      */
     private suspend fun installDecoy(
         vaultKey: ByteArray,
@@ -1345,6 +1356,7 @@ class Vault constructor(
         contents: VaultKeyFile.Contents,
         real: Int,
         populate: (VaultSession) -> Unit,
+        fillRecords: (VaultSession) -> Unit,
     ): DuressResult {
         // The new decoy starts with unused slots lent from the real vault, so populating it does not grow the store.
         val decoySide = 1 - side
@@ -1383,10 +1395,17 @@ class Vault constructor(
         }
         // The decoy takes the spare record files over only now, so a try that fails touches no record file of the old decoy, and writing a
         // record never adds one. They start with no value under its key. No unlock can repeat this (it holds one key, and the spares are
-        // told by the real key), so a decoy that lacks a record file is not kept: its slot goes, and the setup fails.
+        // told by the real key), so a decoy that lacks a record file is not kept: its slot goes, and the setup fails. The decoy's records are
+        // written only after the reset, which would clear them; a decoy whose records cannot be written is not kept either.
         try {
             claimSpareRecords(vaultKey, decoyKey)
             resetDecoyRecords(decoyKey)
+            val filling = VaultSession(layout, keys, decoyKey.copyOf(), side = decoySide)
+            try {
+                fillRecords(filling)
+            } finally {
+                filling.close()
+            }
         } catch (e: Exception) {
             return dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real])
         }
