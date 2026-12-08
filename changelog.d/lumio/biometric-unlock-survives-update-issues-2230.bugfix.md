@@ -1,0 +1,1 @@
+Biometric unlock that was on in Lumio 1.1.0 keeps working after an update: the first biometric unlock opens the 1.1.0 sealed key with the prompt and stores it again in the current form, and a Duress unlock keeps biometric unlock on for the promoted vault.

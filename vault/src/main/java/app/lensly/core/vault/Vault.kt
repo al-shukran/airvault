@@ -186,12 +186,36 @@ class Vault constructor(
     internal var promotionCommitted: () -> Unit = {}
 
     /**
-     * Waits for the cleanup that the last unlock started. A caller that opens a session only to read from it keeps the session open until
-     * this returns, since the cleanup needs that session (see [startPromotionCleanup]).
+     * Waits for the cleanup that the last unlock started, for a caller that reads the vault's files right after a promotion, such as a test
+     * or a benchmark. A caller that opens a session only to read from it hands the session to [closeAfterCleanup] instead, since the cleanup
+     * needs that session (see [startPromotionCleanup]).
      */
     suspend fun awaitCleanup() {
         cleanup?.join()
     }
+
+    /**
+     * Closes [session] once the cleanup that the last unlock started has ended, or at once when no cleanup was started or it has ended. A
+     * caller that opens a session only to read from it calls this instead of waiting in [awaitCleanup], so it returns as soon as the unlock
+     * has, for every password, while the cleanup still has the session it needs (see [startPromotionCleanup]). A cleanup that fails still
+     * closes the session.
+     */
+    fun closeAfterCleanup(session: VaultSession) {
+        val close = {
+            session.close()
+            sessionClosedForTesting?.invoke(session)
+        }
+        val job = cleanup
+        if (job == null) close() else job.invokeOnCompletion { close() }
+    }
+
+    /** Runs at the start of a promotion cleanup, under the vault's lock. Tests hold the cleanup open with it, or make it fail. For tests only. */
+    @Volatile
+    var cleanupStartForTesting: (() -> Unit)? = null
+
+    /** Runs after [closeAfterCleanup] has closed a session, with that session. For tests only. */
+    @Volatile
+    var sessionClosedForTesting: ((VaultSession) -> Unit)? = null
 
     /** The job that clears the mark of the last Duress Password set's photo copies (see [clearMarkAfter]). */
     @Volatile
@@ -760,25 +784,36 @@ class Vault constructor(
     private fun dropBiometricUnlock() {
         val sealedKey = File(layout.root, BiometricUnlock.BLOB_FILE_NAME)
         if (sealedKey.exists()) {
-            overwriteBestEffort(sealedKey)
-            sealedKey.delete()
+            try {
+                overwriteBestEffort(sealedKey)
+            } finally {
+                sealedKey.delete()
+            }
         }
         keystoreOrNull { keys.deleteBiometricKey() }
     }
 
     /**
-     * Seals the promoted [vaultKey] and its [side] in place of the old vault's sealed key, when there is one. A seal that fails, with any
-     * exception, drops the old file and its key instead, so no sealed key of the old vault is left. Nothing is written when biometric unlock
-     * is off.
+     * Seals the promoted [vaultKey] and its [side] in place of the old vault's sealed key, when there is one. A sealed key of the Lumio 1.1.0
+     * form, read from the file's length (see [BiometricUnlock.isReleasedForm]), has only the 1.1.0 biometric key: the current key is created
+     * for the new seal. After every write the 1.1.0 key is deleted if the Keystore lets it; a key it keeps, or any failure of that delete,
+     * leaves the new file in place, since that key opens nothing. A seal that fails before the write, with any exception, drops the old file
+     * and its keys instead, so no sealed key of the old vault is left. Nothing is written when biometric unlock is off.
      */
     private fun resealBiometricUnlock(vaultKey: ByteArray, side: Int) {
         val sealedKey = File(layout.root, BiometricUnlock.BLOB_FILE_NAME)
         if (!sealedKey.exists()) return
         val plain = vaultKey + side.toByte()
         try {
+            if (BiometricUnlock.isReleasedForm(sealedKey.length())) keys.createBiometricKey()
             val sealed = keys.biometricSeal(plain)
             if (sealed != null) {
                 writeAtomically(sealedKey, sealed)
+                try {
+                    keys.deleteReleasedBiometricKey()
+                } catch (e: Exception) {
+                    // A Lumio 1.1.0 key the Keystore keeps opens nothing: the file is read by its length (see BiometricUnlock.isReleasedForm).
+                }
                 return
             }
         } catch (e: Exception) {
@@ -943,6 +978,7 @@ class Vault constructor(
         cleanup = cleanupScope.launch {
             mutex.withLock {
                 try {
+                    cleanupStartForTesting?.invoke()
                     finishPromotionLocked(session)
                 } catch (e: CancellationException) {
                     throw e
@@ -1014,8 +1050,11 @@ class Vault constructor(
         }
         pool.forEach { file ->
             session.withKeyLocked {
-                overwriteBestEffort(file)
-                file.delete()
+                try {
+                    overwriteBestEffort(file)
+                } finally {
+                    file.delete()
+                }
             }
         }
     }
@@ -2251,8 +2290,11 @@ fun wipeVault(layout: VaultLayout, deleteKeys: () -> Unit) {
     // promotion over what is left, and without the key file nothing opens, so its absence records the erase as the marker does (see
     // [Vault.eraseLocked]). The folder is synced so the delete outlives a power cut; one that cannot be synced does not stop the erase.
     listOf(layout.promotionMarker, layout.vaultKey).forEach {
-        overwriteBestEffort(it)
-        it.delete()
+        try {
+            overwriteBestEffort(it)
+        } finally {
+            it.delete()
+        }
     }
     try {
         syncDirectory(layout.root)
