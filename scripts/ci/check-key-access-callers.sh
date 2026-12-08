@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Fails when a file that ships reaches raw private key bytes, builds or returns an unscoped KeyAccess, or, under chains/, uses a
-# signing primitive, and the file is not listed in scripts/ci/key-access-callers.txt (FS-657, properties 3 and 4).
+# signing primitive, or, under chains/bitcoin/, casts or tests a key holder for a KeyAccess type, and the file is not listed in
+# scripts/ci/key-access-callers.txt (FS-657, properties 3 and 4; FS-656 P3.5).
 #
 # What is scanned: every .kt and .java file of the repository (the extension is matched case-insensitively), except files under a test
 # source set: src/test, src/androidTest, src/testFixtures and their Debug, Release and Benchmark variants. A build directory or a dot
@@ -27,6 +28,9 @@
 #   chain-secp256k1      under chains/: any use of Secp256k1, the raw-key signer, whatever the member or the call form
 #   chain-key-type       under chains/: the simple names PrivateKey, Signature, KeyPairGenerator, KeyFactory, ECPrivateKey, Cipher and
 #                        PKCS8EncodedKeySpec, in every form (simple, qualified, imported, wildcard or aliased)
+#   keyaccess-cast       under chains/bitcoin/: 'as', 'as?', 'is', '!is' or 'instanceof' with a KeyAccess type, or its class literal
+#                        ('KeyAccess::class'), where a KeyAccess type is any name ending in KeyAccess except PublicKeyAccess. The Bitcoin
+#                        review holds its keys as PublicKeyAccess, and a cast would give it the signing members back (#2658)
 #   chain-library        under chains/: the web3j Credentials, ECKeyPair, Bip32ECKeyPair and TransactionEncoder types, bouncycastle signers
 #                        and private key parameters, java.security signatures and keys, javax.crypto, and a wildcard java.security import.
 #                        The bare web3j Sign and bitcoin-kmp Crypto are not listed: their non-signing members (recovery, message hashes,
@@ -61,6 +65,7 @@ TEST_SETS = {"test", "androidTest", "testFixtures"} | {
 }
 KEY_HOLDERS = {"KeyAccess", "WalletKeyAccess", "SingleKeyAccess", "StoredKeyAccess"}
 SIGNING_PATHS = ("chains/", "core/", "abi/")
+BITCOIN_PATHS = ("chains/bitcoin/",)
 SIGNING_TYPES = {
     "ECKeyPair", "Bip32ECKeyPair", "Credentials", "Sign", "TransactionEncoder", "Secp256k1", "Crypto", "Ed25519Signer",
     "Ed25519PrivateKeyParameters", "ECDSASigner", "ECPrivateKeyParameters", "Signature", "PrivateKey", "KeyFactory",
@@ -88,6 +93,12 @@ CHAIN_RULES = {
         r"|\bjava\.security\.(?:Signature|PrivateKey|KeyFactory)\b"
         r"|\bimport\s+java\.security\.\*"
         r"|\bjavax\.crypto\."
+    ),
+}
+BITCOIN_RULES = {
+    "keyaccess-cast": re.compile(
+        r"\b(?:as\??|is|instanceof)\s+(?:[\w.]+\.)?(?!PublicKeyAccess\b)\w*KeyAccess\b"
+        r"|\b(?!PublicKeyAccess\b)\w*KeyAccess::class\b"
     ),
 }
 IMPORT_ALIAS = re.compile(r"\bimport\s+(?:[\w.]+\.)?(\w+)\s+as\s+\w+")
@@ -307,6 +318,8 @@ def scan(relative, text):
     rules = dict(RULES)
     if relative.startswith(SIGNING_PATHS):
         rules.update(CHAIN_RULES)
+    if relative.startswith(BITCOIN_PATHS):
+        rules.update(BITCOIN_RULES)
     found = []
 
     def add(offset, rule, shown):
