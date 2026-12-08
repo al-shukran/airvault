@@ -103,10 +103,6 @@ object EvmRequestParser : RequestParser {
         } catch (_: WireException) {
             return ParseOutcome.Refused(TOO_LARGE)
         }
-        // A transaction that names no chain is read on the chain of its own bytes (readChainId), so that chain is checked as the header's is.
-        if (request.chainId == null && kind == RequestKind.TRANSACTION && namesAnInvalidChain(parsed)) {
-            return ParseOutcome.Refused(INVALID_CHAIN_ID)
-        }
         val chain = ChainId("eip155:${readChainId(parsed) ?: DEFAULT_CHAIN_ID}")
         val header = RequestHeader(
             app = evmManifest.id,
@@ -119,6 +115,11 @@ object EvmRequestParser : RequestParser {
             EvmRequestBody.encode(parsed)
         } catch (_: WireException) {
             return ParseOutcome.Refused(TOO_LARGE)
+        }
+        // A transaction that names no chain is read on the chain of its own bytes (readChainId), so that chain is checked as the header's is.
+        // The refusal names the request it read, so the sign flow records it under the wallet, as it records a refusal of the review.
+        if (request.chainId == null && kind == RequestKind.TRANSACTION && namesAnInvalidChain(parsed)) {
+            return ParseOutcome.Refused(INVALID_CHAIN_ID, AppRequest(header, body))
         }
         return ParseOutcome.Parsed(AppRequest(header, body))
     }

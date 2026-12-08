@@ -13,6 +13,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import java.math.BigInteger
 import org.web3j.rlp.RlpEncoder
 import org.web3j.rlp.RlpList
@@ -145,7 +146,10 @@ class EvmRequestParserTest {
         for ((name, request) in cases) {
             val outcome = EvmRequestParser.parse(EthSignRequest.UR_TYPE, request, ParserLimits())
 
-            assertEquals(EvmRequestParser.INVALID_CHAIN_ID, assertIs<ParseOutcome.Refused>(outcome, name).reason, name)
+            val refused = assertIs<ParseOutcome.Refused>(outcome, name)
+            assertEquals(EvmRequestParser.INVALID_CHAIN_ID, refused.reason, name)
+            // The refusal names the request it read, so the sign flow records it under the wallet, as it did when the review refused it.
+            assertNotNull(refused.request, name)
         }
     }
 
