@@ -135,7 +135,10 @@ private suspend fun <T> attempt(read: suspend () -> T): T = try {
  * The unspent outputs of one account that a send may spend, and the change index a send pays its change to: the first unused change address.
  * [heldByPendingSend] is true when a confirmed output was left out, because an unconfirmed transaction of the account already spends it.
  */
-class BtcSpendable(val coins: List<BtcCoin>, val nextChangeIndex: Int, val heldByPendingSend: Boolean = false)
+class BtcSpendable(val coins: List<BtcCoin>, val nextChangeIndex: Int, val heldByPendingSend: Boolean = false) {
+    /** The total of [coins] in satoshis. Coins that add up past the coin supply are not real: their total is 0, and nothing is planned from them. */
+    val availableSats: Long get() = sumSats(coins.map { it.valueSats }) ?: 0L
+}
 
 /** The refusal when the coins that are left cannot pay a send, because an unconfirmed send of the account already spends the others. */
 private const val PENDING_SPEND_WORDS = "A send that hasn't confirmed yet is using these coins. Wait for it, or speed it up."
@@ -163,7 +166,7 @@ class BtcSendPlan(
     val tx: Transaction get() = psbt.global.tx
 
     /** The total of the coins the send spends, in satoshis. */
-    val inputSats: Long get() = coins.sumOf { it.valueSats }
+    val inputSats: Long get() = checkNotNull(sumSats(coins.map { it.valueSats })) { "A plan's coins add up past the coin supply." }
 
     /** The sign request as the frames of a `ur:crypto-psbt`: one QR code, or the frames of an animated one. */
     fun parts(): List<String> = BtcPsbt.encodeUrParts(psbt)
@@ -267,6 +270,8 @@ object BtcSend {
         chosen: List<BtcCoin>? = null,
     ): BtcSendPlan {
         require(amountSats >= DUST_SATS) { "The amount is below the dust limit of $DUST_SATS sat." }
+        // Coins that add up past the coin supply are not real: their available total is 0, so no amount is planned from them.
+        if (sumSats(spendable.coins.map { it.valueSats }) == null) throw IllegalArgumentException(BtcSendInput.overBalance(amountSats, 0L))
         val network = account.network
         val recipientScript = scriptOf(network, recipient)
         val changeScript = scriptOf(network, account.changeAddress(spendable.nextChangeIndex))
@@ -423,7 +428,7 @@ object BtcSend {
      * Throws IllegalArgumentException, with the owner's words, when the fee takes all of it.
      */
     fun maxAmountSats(account: BtcWatchOnlyAccount, spendable: BtcSpendable, recipient: String, feeRateSatPerVb: Double): Long {
-        val total = spendable.coins.sumOf { it.valueSats }
+        val total = spendable.availableSats
         val recipientScript = scriptOf(account.network, recipient)
         val outputs = listOf(TxOut(Satoshi(total), recipientScript))
         val vsize = BtcFeeRate.estimatedVsize(BtcUnsignedPsbt.transaction(spendable.coins, outputs), account.scriptType)
@@ -466,7 +471,7 @@ internal fun chooseCoins(
         chosen += coin
         payWith(chosen, amountSats, feeRateSatPerVb, vsizeOf)?.let { return it }
     }
-    BtcSendInput.overBalance(amountSats, coins.sumOf { it.valueSats })?.let { throw IllegalArgumentException(it) }
+    BtcSendInput.overBalance(amountSats, sumSats(coins.map { it.valueSats }) ?: 0L)?.let { throw IllegalArgumentException(it) }
     throw IllegalArgumentException("The confirmed balance does not cover this amount and its fee.")
 }
 
@@ -481,7 +486,7 @@ internal fun payWith(
     vsizeOf: (List<BtcCoin>, Boolean) -> Long,
 ): CoinPick? {
     if (coins.isEmpty()) return null
-    val total = coins.sumOf { it.valueSats }
+    val total = sumSats(coins.map { it.valueSats }) ?: return null
     val feeWithChange = feeFor(vsizeOf(coins, true), feeRateSatPerVb)
     val change = total - amountSats - feeWithChange
     if (change >= DUST_SATS) return CoinPick(coins.toList(), feeWithChange, change)

@@ -12,6 +12,7 @@ import app.lumio.data.net.Networks
 import app.lumio.data.provider.AddressStats
 import app.lumio.data.provider.AddressTxs
 import app.lumio.data.provider.AddressUtxos
+import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.TipHeight
 import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
@@ -222,13 +223,17 @@ suspend fun scanAccount(
         val owned = used.map { it.address }.toSet()
         val usedReceive = receiveUsed.map { it.index }.toSet()
         val nextIndex = generateSequence(0) { it + 1 }.first { it !in usedReceive }
+        // A balance or unspent total outside the coin supply is not real: the scan is unreadable, and nothing of it is kept.
+        val confirmed = sumSats(used.map { it.reading.confirmedSats }) ?: throw totalOutsideSupply()
+        val unconfirmed = sumUnconfirmedSats(used.map { it.reading.unconfirmedSats }) ?: throw totalOutsideSupply()
+        sumSats(utxos.map { it.valueSats }) ?: throw totalOutsideSupply()
         return BtcSnapshot(
             key = ref.key,
             identity = account.receiveAddress(0),
             scannedAtMs = nowMs,
             tipHeight = tipHeight,
-            confirmedSats = used.sumOf { it.reading.confirmedSats },
-            unconfirmedSats = used.sumOf { it.reading.unconfirmedSats },
+            confirmedSats = confirmed,
+            unconfirmedSats = unconfirmed,
             nextReceiveIndex = nextIndex,
             utxos = utxos.toList(),
             transactions = if (!detail) emptyList() else txs.values
@@ -283,7 +288,13 @@ suspend fun scanAccount(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        onPartial(snapshot())
+        // A partial read whose totals leave the coin supply is not kept, and the failure that stopped the scan is the one reported.
+        val partial = try {
+            snapshot()
+        } catch (unreadable: ProviderError.Unreadable) {
+            null
+        }
+        partial?.let { onPartial(it) }
         throw e
     }
     return snapshot()
@@ -292,12 +303,19 @@ suspend fun scanAccount(
 /**
  * What [tx] does to an account that owns the addresses in [owned]: the value of the outputs paid to those addresses, minus the value of
  * the previous outputs the account spends. A positive net means the account receives on balance, a negative one that it sends. The fee is
- * paid by the spending side, so it shows only as the gap between what is spent and what comes back as change.
+ * paid by the spending side, so it shows only as the gap between what is spent and what comes back as change. A received or spent total outside the
+ * coin supply makes the scan unreadable.
  */
 internal fun netSats(tx: EsploraTx, owned: Set<String>): Long {
-    val received = tx.outputs.filter { it.address.isIn(owned) }.sumOf { it.valueSats }
-    val spent = tx.inputs.mapNotNull { it.prevout }.filter { it.address.isIn(owned) }.sumOf { it.valueSats }
+    val received = sumSats(tx.outputs.filter { it.address.isIn(owned) }.map { it.valueSats }) ?: throw totalOutsideSupply()
+    val spent = sumSats(tx.inputs.mapNotNull { it.prevout }.filter { it.address.isIn(owned) }.map { it.valueSats }) ?: throw totalOutsideSupply()
     return received - spent
 }
+
+/**
+ * The failure of a scan whose total leaves the coin supply. Each answer alone was readable, so no server is named: the words are those that
+ * [app.lumio.data.scan.ScanRunner] shows for any failed scan.
+ */
+private fun totalOutsideSupply(): ProviderError.Unreadable = ProviderError.Unreadable("The scan failed.")
 
 private fun String?.isIn(owned: Set<String>): Boolean = this != null && this in owned
