@@ -4,6 +4,12 @@
 [extend]
 useDefault = true
 
+# Keystore passphrase assigned a literal value. CI references such as ${{ secrets.X }} and $VAR do not match.
+[[rules]]
+id = "airvault-keystore-pass-literal"
+description = "Lensly or Lumio keystore passphrase assigned a literal value"
+regex = '''(LENSLY|LUMIO)_KEYSTORE_PASS\s*[=:]\s*['"]?[^\s$'"{][^\s'"]{3,}'''
+
 [[allowlists]]
 description = "Published test vectors: public material only (guideline 1.8)"
 paths = [
