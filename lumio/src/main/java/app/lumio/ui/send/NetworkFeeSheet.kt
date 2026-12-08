@@ -77,12 +77,13 @@ fun SendFeeSheet(
             valid?.send?.let(onApply)
             onClose()
         },
-        top = 222.dp,
+        // As the approved frame us-sheet-eth draws it: the sheet starts 112 dp below the screen's top and runs to the bottom.
+        top = 112.dp,
         fill = true,
     ) {
         // The sheet is as tall as the screen allows, so on a short screen the content scrolls and the Advanced fields stay reachable.
         val scroll = rememberScrollState()
-        Column(modifier = Modifier.fillMaxWidth().verticalScroll(scroll).padding(top = 11.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().verticalScroll(scroll).padding(top = 12.dp)) {
             // The amount sits at the end of the title's line, or moves whole to a line of its own when it does not fit beside the title (#2287).
             LabelAmount(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter), baseline = false) {
                 Text(text = "Fee and Nonce", style = ClearAirType.titleL, color = palette.ink)
