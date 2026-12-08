@@ -81,6 +81,8 @@ val fuzzLane = providers.gradleProperty("fuzzLane").isPresent
 
 tasks.withType<Test>().configureEach {
     jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED")
+    // PasswordFormTest reads a StringBuilder's backing array, past its length, to show the wipe leaves no password character.
+    jvmArgs("--add-opens=java.base/java.lang=ALL-UNNAMED")
     useJUnitPlatform()
     if (!fuzzLane) {
         filter { excludeTestsMatching("app.lensly.fuzz.*") }
