@@ -1,5 +1,9 @@
 package app.lensly.ui.home
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -7,6 +11,10 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import app.airvault.chains.bitcoin.signer.tenthsText
+import app.lensly.app.sign.BitcoinRecordFacts
+import app.lensly.app.sign.ReviewKind
+import app.lensly.app.sign.ReviewOutcome
 import app.lensly.app.sign.ReviewRecord
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
@@ -15,11 +23,14 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlin.test.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+
+private const val BITCOIN_AMOUNT = "0.00030000 BTC"
 
 /** The History screen: its empty state, its days and rows, and the sheet that opens every fact of a record. */
 @RunWith(RobolectricTestRunner::class)
@@ -81,4 +92,64 @@ class WalletHistoryScreenTest {
         compose.onAllNodesWithText(groupAddress(SAMPLE_RECIPIENT)).onFirst().assertIsDisplayed()
         compose.onNodeWithText("Sign Data Hash (SHA-256)").performScrollTo().assertIsDisplayed()
     }
+    /**
+     * The history prints a Bitcoin record's fee rate with the review's own tenths text, so it is never below the rate the review
+     * showed, even far above 2^53 tenths.
+     */
+    @Test
+    fun theFeeRateIsTheReviewsText() {
+        val cases = listOf(
+            123L to "12.3 sat/vB",
+            (1L shl 53) + 1 to "900719925474099.3 sat/vB",
+            Long.MAX_VALUE to "922337203685477580.7 sat/vB",
+        )
+        var tenths by mutableLongStateOf(cases.first().first)
+        compose.setContent {
+            LumenTheme {
+                key(tenths) {
+                    WalletHistoryScreen(
+                        walletName = "Seed wallet",
+                        records = listOf(bitcoinRecord(tenths)),
+                        networks = sampleNetworks,
+                        onBack = {},
+                    )
+                }
+            }
+        }
+
+        cases.forEach { (rate, shown) ->
+            compose.runOnIdle { tenths = rate }
+            compose.onNodeWithText(BITCOIN_AMOUNT).performClick()
+            compose.waitForIdle()
+
+            compose.onNodeWithText(shown).performScrollTo().assertIsDisplayed()
+            assertEquals(shown, "${tenthsText(rate)} sat/vB")
+        }
+    }
+
+    private fun bitcoinRecord(tenths: Long) = ReviewRecord(
+        atMs = 1_700_000_000_000L,
+        outcome = ReviewOutcome.SIGNED,
+        kind = ReviewKind.BITCOIN_TRANSACTION,
+        networkName = "Bitcoin Testnet4",
+        accountIndex = 0,
+        address = null,
+        function = null,
+        to = null,
+        amount = BITCOIN_AMOUNT,
+        tokenContract = null,
+        fee = emptyList(),
+        params = emptyList(),
+        origin = null,
+        refusal = null,
+        dataHash = "cd".repeat(32),
+        bitcoin = BitcoinRecordFacts(
+            scriptType = "Native Segwit P2WPKH",
+            accountAddress = "tb1qaccount",
+            outputs = emptyList(),
+            feeSats = 10_000L,
+            feeRateTenths = tenths,
+            notices = emptyList(),
+        ),
+    )
 }

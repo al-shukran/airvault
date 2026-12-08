@@ -329,6 +329,40 @@ class EsploraProtocolTest {
         assertEquals(0L, EsploraProtocol.execute(AddressStats(testnet4, address), base(), http).balance)
     }
 
+    @Test
+    fun aCombinedBalanceAboveTheMoneyRangeIsRefused(): Unit = runBlocking {
+        // Confirmed and pending are each inside the range; together they hold more than every coin.
+        reply(200, addressJson(chain = side(fundedSum = SUPPLY), mempool = side(fundedSum = 1)))
+        assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(AddressStats(testnet4, address), base(), http) }
+    }
+
+    @Test
+    fun aCombinedBalanceOfExactlyTheMoneyRangeIsAccepted(): Unit = runBlocking {
+        reply(200, addressJson(chain = side(fundedSum = SUPPLY - 1), mempool = side(fundedSum = 1)))
+        assertEquals(SUPPLY, EsploraProtocol.execute(AddressStats(testnet4, address), base(), http).balance)
+    }
+
+    @Test
+    fun aConfirmedBalanceAboveTheMoneyRangeIsRefused(): Unit = runBlocking {
+        reply(200, addressJson(chain = side(fundedSum = SUPPLY + 2, spentSum = 1)))
+        assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(AddressStats(testnet4, address), base(), http) }
+    }
+
+    @Test
+    fun anAnswerWhoseSumsDoNotFitIsRefused(): Unit = runBlocking {
+        reply(200, addressJson(chain = side(fundedSum = Long.MAX_VALUE, spentSum = -1)))
+        assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(AddressStats(testnet4, address), base(), http) }
+
+        reply(200, addressJson(chain = side(fundedSum = Long.MAX_VALUE), mempool = side(fundedSum = Long.MAX_VALUE)))
+        assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(AddressStats(testnet4, address), base(), http) }
+    }
+
+    @Test
+    fun aPendingReceiveInsideTheRangeIsAccepted(): Unit = runBlocking {
+        reply(200, addressJson(chain = side(fundedSum = 1_000), mempool = side(fundedSum = 500)))
+        assertEquals(1_500L, EsploraProtocol.execute(AddressStats(testnet4, address), base(), http).balance)
+    }
+
     /** `GET /address/{address}/txs` with one transaction: one input of [inputSats] and one output of [outputSats]. */
     private fun transactionsJson(inputSats: Long, outputSats: Long): String =
         """[{"txid":"$txid","status":{"confirmed":false},"vin":[{"prevout":{"scriptpubkey_address":"$address","value":$inputSats}}],""" +
