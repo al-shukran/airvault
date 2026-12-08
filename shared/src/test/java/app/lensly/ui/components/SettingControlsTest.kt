@@ -1,11 +1,13 @@
 package app.lensly.ui.components
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -101,6 +103,24 @@ class SettingControlsTest {
         assertEquals(listOf("30 s"), chosen)
         compose.onNodeWithText("30 s").assertIsDisplayed()
         compose.onNodeWithText("Default").assertDoesNotExist()
+    }
+
+    @Test
+    fun aSliderIsNamedByItsTitleForEachSettingsScreen() {
+        compose.setContent {
+            LumenTheme {
+                Column {
+                    SliderSetting(title = "Longest Wait", options = WAITS, selected = "10 s", label = { it }, onSelect = {})
+                    SliderSetting(title = "Erase After", options = WAITS, selected = "1 s", label = { it }, onSelect = {})
+                    SliderSetting(title = "Fee Share Above", options = WAITS, selected = "5 s", label = { it }, onSelect = {})
+                }
+            }
+        }
+
+        for (title in listOf("Longest Wait", "Erase After", "Fee Share Above")) {
+            compose.onNode(hasContentDescription(title) and SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+                .assertIsDisplayed()
+        }
     }
 
     @Test
