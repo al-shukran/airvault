@@ -215,6 +215,9 @@ private fun typedReview(json: String, registry: Registry = TYPED_REGISTRY, chain
     return review
 }
 
+/** The note of a row whose signed text holds a character outside basic Latin. */
+private const val BASIC_LATIN_NOTE = "Has letters or marks outside basic Latin. Other text can look the same."
+
 /** The row of [label] in the section [heading]. */
 private fun rowOf(review: Review, heading: String, label: String): ReviewRow =
     review.sections.single { it.heading == heading }.rows.single { it.label == label }
@@ -375,6 +378,26 @@ class EvmTypedReviewTest {
 
         assertEquals("0x48656c6c6ff3a08081", row.value.text())
         assertEquals(listOf("Not printable"), row.notes)
+    }
+
+    /**
+     * A no-break space, a Hangul filler and a variation selector draw nothing or only blank space, so "Hello" with one reads like "Hello"
+     * or "Hello world" while the signed bytes differ: the string shows its UTF-8 bytes with the note, never the same row as without it.
+     */
+    @Test
+    fun aStringWithACharacterThatDrawsNothingIsShownAsHex() {
+        val without = rowOf(typedReview(mailJson(contents = "Helloworld")), "Message", "contents (string)")
+        assertEquals("\"Helloworld\"", without.value.text())
+        assertEquals(emptyList(), without.notes)
+        for (codePoint in listOf(0x00A0, 0x3164, 0xFE0F)) {
+            val text = "Hello" + String(Character.toChars(codePoint)) + "world"
+            val row = rowOf(typedReview(mailJson(contents = text)), "Message", "contents (string)")
+            val hex = "0x" + text.toByteArray(Charsets.UTF_8).joinToString("") { "%02x".format(it) }
+
+            assertEquals(hex, row.value.text(), "U+" + codePoint.toString(16))
+            assertEquals(listOf("Not printable"), row.notes, "U+" + codePoint.toString(16))
+            assertTrue(row.value.text() != without.value.text())
+        }
     }
 
     /** (b) A printable string that reads like the hex form of a non-printable one shows in quotes and no note, so the two never match. */
@@ -553,6 +576,50 @@ class EvmTypedReviewTest {
         assertEquals("\"x\"", plain)
         assertEquals("\"x\\\"\"", withQuote)
         assertTrue(plain != withQuote)
+    }
+
+    @Test
+    fun aLatinOnlyStringHasNoNote() {
+        val row = rowOf(typedReview(mailJson(contents = "Hello, world 1.0")), "Message", "contents (string)")
+
+        assertEquals("\"Hello, world 1.0\"", row.value.text())
+        assertEquals(emptyList(), row.notes)
+    }
+
+    @Test
+    fun aStringWithACombiningMarkHasTheNote() {
+        val row = rowOf(typedReview(mailJson(contents = "Cafe\u0301")), "Message", "contents (string)")
+
+        assertEquals("\"Cafe\u0301\"", row.value.text())
+        assertEquals(listOf(BASIC_LATIN_NOTE), row.notes)
+    }
+
+    /** "Pay" with the Cyrillic a, U+0430, reads like the Latin word but is other signed text. */
+    @Test
+    fun aStringWithACyrillicLetterHasTheNote() {
+        val row = rowOf(typedReview(mailJson(contents = "P\u0430y")), "Message", "contents (string)")
+
+        assertEquals("\"P\u0430y\"", row.value.text())
+        assertEquals(listOf(BASIC_LATIN_NOTE), row.notes)
+    }
+
+    @Test
+    fun aDomainNameOutsideBasicLatinHasTheNote() {
+        val latin = rowOf(typedReview(mailJson()), "Domain", "Name")
+        val row = rowOf(typedReview(mailJson().replace("\"Mailer\"", "\"M\u0430iler\"")), "Domain", "Name")
+
+        assertEquals(emptyList(), latin.notes)
+        assertEquals("\"M\u0430iler\"", row.value.text())
+        assertEquals(listOf(BASIC_LATIN_NOTE), row.notes)
+    }
+
+    /** A string shown as hex shows no letters that could look like others, so it carries only the not-printable note. */
+    @Test
+    fun aNotPrintableStringHasOnlyTheNotPrintableNote() {
+        val row = rowOf(typedReview(mailJson(contents = "caf\u00e9" + String(Character.toChars(0xE0001)))), "Message", "contents (string)")
+
+        assertEquals("0x636166c3a9f3a08081", row.value.text())
+        assertEquals(listOf("Not printable"), row.notes)
     }
 
     @Test

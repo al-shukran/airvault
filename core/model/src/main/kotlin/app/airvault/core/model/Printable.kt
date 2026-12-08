@@ -21,9 +21,37 @@ fun printableText(bytes: ByteArray): String? = try {
 }
 
 /**
+ * The code points, beyond the categories [isPrintableCodePoint] refuses, that draw nothing or draw only blank space, as sorted inclusive
+ * ranges: every blank space other than the ordinary space U+0020, fillers that draw nothing, and marks that draw nothing or only choose how
+ * the character before them is drawn. A text with one of them can look the same as a text without it.
+ */
+private val DRAWS_NOTHING: List<IntRange> = listOf(
+    0x00A0..0x00A0, // no-break space
+    0x034F..0x034F, // combining grapheme joiner
+    0x115F..0x1160, // Hangul choseong and jungseong fillers
+    0x1680..0x1680, // Ogham space mark
+    0x17B4..0x17B5, // Khmer inherent vowels, which draw nothing
+    0x180B..0x180D, // Mongolian free variation selectors one to three
+    0x180F..0x180F, // Mongolian free variation selector four
+    0x2000..0x200A, // en quad to hair space
+    0x202F..0x202F, // narrow no-break space
+    0x205F..0x205F, // medium mathematical space
+    0x2800..0x2800, // Braille pattern blank
+    0x3000..0x3000, // ideographic space
+    0x3164..0x3164, // Hangul filler
+    0xFE00..0xFE0F, // variation selectors 1 to 16
+    0xFFA0..0xFFA0, // halfwidth Hangul filler
+    0x16FE4..0x16FE4, // Khitan small script filler
+    0x1BC9D..0x1BC9D, // Duployan thick letter selector
+    0x1D159..0x1D159, // musical symbol null notehead
+    0xE0100..0xE01EF, // variation selectors 17 to 256
+)
+
+/**
  * True for a code point a reader can check by eye. Line breaks and tabs are fine. Controls, invisible format characters such as a
  * right-to-left override or a tag character, private-use and unassigned characters, and an unpaired surrogate are not, so the text shows
- * its bytes. Text is checked code point by code point, so a character outside the Basic Multilingual Plane is classified as one character.
+ * its bytes. Nor is a character of [DRAWS_NOTHING]: a blank space other than the ordinary space, a filler, or a mark that draws nothing.
+ * Text is checked code point by code point, so a character outside the Basic Multilingual Plane is classified as one character.
  */
 fun isPrintableCodePoint(codePoint: Int): Boolean = when (codePoint) {
     '\n'.code, '\r'.code, '\t'.code -> true
@@ -34,7 +62,7 @@ fun isPrintableCodePoint(codePoint: Int): Boolean = when (codePoint) {
         Character.UNASSIGNED.toInt(),
         Character.SURROGATE.toInt(),
         -> false
-        else -> true
+        else -> DRAWS_NOTHING.none { codePoint in it }
     }
 }
 
@@ -54,6 +82,17 @@ fun isPrintableText(text: String): Boolean {
 
 /** The note a row carries when its text is shown as hex, because a character of the text is not printable. */
 const val NOT_PRINTABLE_NOTE = "Not printable"
+
+/**
+ * The note a row carries when the signed text it shows holds a character [outsideBasicLatin]: a letter or mark that can look like another, so
+ * other text can look the same on screen.
+ */
+const val OUTSIDE_BASIC_LATIN_NOTE = "Has letters or marks outside basic Latin. Other text can look the same."
+
+/** True when [text] holds a code point outside U+0020 to U+007E other than a line feed, a carriage return or a tab. */
+fun outsideBasicLatin(text: String): Boolean = text.codePoints().anyMatch {
+    it !in 0x20..0x7E && it != '\n'.code && it != '\r'.code && it != '\t'.code
+}
 
 /** [text]'s UTF-8 bytes as hex with a 0x prefix: how a review shows text that is not printable. */
 fun utf8Hex(text: String): String = "0x" + hexText(text.toByteArray(StandardCharsets.UTF_8))

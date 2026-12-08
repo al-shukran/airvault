@@ -689,6 +689,22 @@ class EvmReviewTest {
         assertEquals("40 bytes: 0x" + payload.toHex().take(64) + "…", arguments.single { it.label == "data (bytes)" }.value.text())
     }
 
+    /** A string argument of an approved call is signed text: outside basic Latin, its row carries the note (#2396). */
+    @Test
+    fun aStringArgumentOutsideBasicLatinHasTheNote() {
+        val signature = "setName(string)"
+        val entry = bytesEntry().copy(selector = WhitelistEntry.selectorOf(signature), signature = signature, params = listOf(WhitelistParam("name", "string")))
+        fun nameRow(text: String) = reviewOf(txParsed(NFT, bytesCall(entry.selector, text.toByteArray(Charsets.UTF_8))), builder(REGISTRY.withWhitelist(listOf(entry))))
+            .sections.single { it.heading == "Arguments" }.rows.single { it.label == "name (string)" }
+
+        val cyrillic = nameRow("Pay \u0410lice") // the Cyrillic A, U+0410
+        val latin = nameRow("Pay Alice")
+
+        assertEquals("\"Pay \u0410lice\"", cyrillic.value.text())
+        assertEquals(listOf("Has letters or marks outside basic Latin. Other text can look the same."), cyrillic.notes)
+        assertEquals(emptyList(), latin.notes)
+    }
+
     @Test
     fun anApprovedCallInsideAMulticallShowsEveryByteOfItsBytesArgument() {
         val inner = bytesCall(bytesEntry().selector, ByteArray(40) { (it + 1).toByte() })

@@ -6,10 +6,12 @@ import app.airvault.core.model.DisplayValue
 import app.airvault.core.model.EMPTY_ARRAY_LABEL
 import app.airvault.core.model.FieldPath
 import app.airvault.core.model.NOT_PRINTABLE_NOTE
+import app.airvault.core.model.OUTSIDE_BASIC_LATIN_NOTE
 import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.Warning
 import app.airvault.core.model.boolText
 import app.airvault.core.model.dateText
+import app.airvault.core.model.outsideBasicLatin
 import app.airvault.core.model.printableEscaped
 import app.airvault.core.model.utf8Hex
 import app.lensly.core.registry.Amounts
@@ -153,10 +155,18 @@ private fun valueText(type: String, value: TypedValue): String = when (value) {
     is TypedValue.StructValue, is TypedValue.ArrayValue -> error("the parser reads only atomic values here")
 }
 
-/** The note a value's row carries: a text the review shows as hex says so under its value, outside the value. */
+/**
+ * The note a value's row carries: a text the review shows as hex says so under its value, outside the value. A text shown as text that holds a
+ * character outside basic Latin says that other text can look the same.
+ */
 private fun notesOf(value: TypedValue): List<String> {
     val text = (value as? TypedValue.TextValue)?.value ?: return emptyList()
-    return if (text.isNotEmpty() && printableEscaped(text) == null) listOf(NOT_PRINTABLE_NOTE) else emptyList()
+    return when {
+        text.isEmpty() -> emptyList()
+        printableEscaped(text) == null -> listOf(NOT_PRINTABLE_NOTE)
+        outsideBasicLatin(text) -> listOf(OUTSIDE_BASIC_LATIN_NOTE)
+        else -> emptyList()
+    }
 }
 
 /**
