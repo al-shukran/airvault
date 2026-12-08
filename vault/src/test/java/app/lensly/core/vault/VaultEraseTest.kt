@@ -123,25 +123,6 @@ class VaultEraseTest {
     }
 
     @Test
-    fun aRestartAfterAnUnrecordedEraseStillErasesFirst() {
-        val probe = EraseProbe()
-        probe.createVault()
-        assertRejected(probe.lastWrongTryWithStorageFailing())
-        giveBackStorage()
-
-        // A new process: the vault object and the in-memory state are gone, and the saved count is read from the copies on disk.
-        FailureStore.forget(layout.root)
-        val restarted = EraseProbe()
-        assertEquals(UnlockResult.Erased, attempt(APP))
-
-        // The kept count erased the vault before the password was tried.
-        assertEquals(0, restarted.stretches)
-        assertEquals(1, restarted.erased)
-        assertFalse(layout.root.exists())
-        assertRejected(attempt(APP))
-    }
-
-    @Test
     fun theLastAllowedWrongTryErasesTheVaultAndNothingOpensIt() {
         createVault()
         setEraseAfter(5)

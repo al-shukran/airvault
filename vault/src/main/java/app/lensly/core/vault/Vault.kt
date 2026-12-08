@@ -298,8 +298,8 @@ class Vault constructor(
                 } catch (e: IOException) {
                     null
                 }
-                // A count at the erase count is a last wrong try whose erase left no record, here or before a restart: it runs again.
-                if (state != null && !FailureDelay.unverified(state) && FailureDelay.erases(state)) {
+                // A count above the erase count is an erase that is owed, here or before a restart: it runs again.
+                if (state != null && !FailureDelay.unverified(state) && FailureDelay.eraseOwed(state)) {
                     eraseLocked()
                     return@withLock null
                 }
@@ -432,11 +432,14 @@ class Vault constructor(
      */
     fun wipe() {
         wipeVault(layout) { keys.deleteAll() }
+        // Nothing is left on disk, so no erase is owed.
+        eraseOwed = false
     }
 
     /**
      * True when the last erase of this process left no durable record of itself (see [eraseLocked]): the vault may still be on disk, so every
-     * later gate runs the erase again before it looks at a password or a key, and nothing opens until an erase is recorded.
+     * later gate runs the erase again before it looks at a password or a key, and nothing opens until an erase is recorded. A [wipe] that
+     * finishes and a [create] clear it, since neither leaves anything that owes an erase. A new process reads the owed count instead.
      */
     private var eraseOwed = false
 
@@ -564,6 +567,8 @@ class Vault constructor(
                             session.close()
                         }
                     }
+                    // A vault made now owes no erase.
+                    eraseOwed = false
                     return CreateResult.Created
                 } finally {
                     Arrays.fill(softKey, 0)
@@ -1213,9 +1218,9 @@ class Vault constructor(
         // erased before the password is checked (FailureDelay threat 15). A vault that does not exist returned above, so a fresh
         // install is not erased.
         if (FailureDelay.unverified(check.state)) return erasedFailureCheck()
-        // A count that has reached the erase count is a last wrong try whose erase left no record, before a restart or in this process
-        // (see [eraseLocked]). The erase runs again before any password is tried, and before a delay could refuse the try.
-        if (FailureDelay.erases(check.state)) return erasedFailureCheck()
+        // A count above the erase count is an erase that is owed, saved before it started (see [eraseLocked]). It runs again before any
+        // password is tried, and before a delay could refuse the try. A count at the erase count is not owed: it gets one verdict below.
+        if (FailureDelay.eraseOwed(check.state)) return erasedFailureCheck()
         // A promotion that a crash cut short is finished or undone before the key file is read (see [recoverPromotionLocked]).
         recoverPromotionLocked(check.state.keyFileDigest)
         // A key file that is not the one last written, or that cannot be read as a key file, is unverifiable too (see [verifiedKeyFile]).
@@ -1262,11 +1267,21 @@ class Vault constructor(
      * wipe does not reach. Returns true when the erase is recorded for good: the erase marker is there ([VaultLayout.wipeMarker]), or the key
      * file is gone, without which nothing opens. Only then does [onErased] run, and only then may a caller report the vault as erased. A file
      * that could not be deleted, such as the plain recording, is not kept silently: the marker stays, so the next gate finishes the erase
-     * (see [finishPendingWipe]), and the app start shreds the recording. An erase that left neither record is owed ([eraseOwed]): every later
-     * gate runs it again before it tries a password or a key, and the saved count, which reached the erase count, does the same after a
-     * restart (see [checkFailureStateLocked]).
+     * (see [finishPendingWipe]), and the app start shreds the recording. Before the wipe, the erase is saved as owed: the failure count goes
+     * above the erase count (see [FailureStore.recordEraseOwed]), so a new process erases before any password or key is tried (see
+     * [checkFailureStateLocked] and [unlockWithVaultKey]). An erase that left neither record is owed in this process too ([eraseOwed]):
+     * every later gate runs it again before it tries a password or a key.
      */
     private fun eraseLocked(): Boolean {
+        // The erase is saved as owed before it starts, so a new process erases first even when the erase below leaves no record. Any failure
+        // of that save, not only a Keystore or storage one, still lets the erase run.
+        if (layout.exists()) {
+            try {
+                failureStore().recordEraseOwed(clock)
+            } catch (e: Exception) {
+                // The erase runs below whatever happened; this process keeps it owed if it leaves no record.
+            }
+        }
         try {
             wipe()
         } catch (e: VaultException) {
