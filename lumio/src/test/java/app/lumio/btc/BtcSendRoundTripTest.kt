@@ -15,6 +15,7 @@ import app.airvault.core.model.Danger
 import app.airvault.core.model.NetworkLabel
 import app.airvault.core.model.Review
 import app.lensly.core.btc.ScriptType
+import app.lensly.core.wallet.WalletKeyAccess
 import app.lumio.pair.PairFixtures
 import com.sparrowwallet.hummingbird.UR
 import com.sparrowwallet.hummingbird.URDecoder
@@ -59,7 +60,7 @@ class BtcSendRoundTripTest {
             val plan = planOf(account, coin)
             assertTrue(BtcPsbt.hasCompanionMarker(plan.psbt), type.name)
 
-            val answer = URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(plan.psbt, BtcParsedScripts.of(plan.psbt)).ur)
+            val answer = URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(plan.psbt, BtcParsedScripts.of(plan.psbt), WalletKeyAccess(PairFixtures.seed)).ur)
             val tx = BtcSend.signed(plan, answer).value
             val prevouts = listOf(coin.previous.txOut[0])
             assertTrue(BtcFixtures.verifies(tx, prevouts), "${type.name}: the interpreter rejects the signed transaction")
@@ -99,7 +100,7 @@ class BtcSendRoundTripTest {
         assertEquals(Danger.DANGER, review.warnings.single { it.code == "bitcoin.risk-marked" }.level)
         assertNull(Approval.of(review, emptySet(), "wallet", 0, ByteArray(0)), "the owner ticks the mark before the request signs")
 
-        val answer = URDecoder.decode(signer.sign(plan.psbt, BtcParsedScripts.of(plan.psbt)).ur)
+        val answer = URDecoder.decode(signer.sign(plan.psbt, BtcParsedScripts.of(plan.psbt), WalletKeyAccess(PairFixtures.seed)).ur)
         assertEquals(listOf(BtcPsbt.RISK_MARK), BtcPsbt.fromUr(answer).inputs.single().unknown)
         assertTrue(BtcFixtures.verifies(BtcSend.signed(plan, answer).value, listOf(coin.previous.txOut[0])))
     }
@@ -119,7 +120,7 @@ class BtcSendRoundTripTest {
         val (account, coin) = funded(ScriptType.NATIVE_SEGWIT)
         val plan = planOf(account, coin, amount = 30_000L)
         val other = planOf(account, coin, amount = 31_000L)
-        val answer = URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(other.psbt, BtcParsedScripts.of(other.psbt)).ur)
+        val answer = URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(other.psbt, BtcParsedScripts.of(other.psbt), WalletKeyAccess(PairFixtures.seed)).ur)
         val refusal = assertFailsWith<IllegalArgumentException> { BtcSend.signed(plan, answer) }
         assertEquals("This signature is for a different transaction.", refusal.message)
     }
@@ -142,7 +143,7 @@ class BtcSendRoundTripTest {
         val forged = withPreviousOutput(request, TxOut(Satoshi(real.amount.sat + 1), real.publicKeyScript))
         val signer = BtcFixtures.signerOf(account, PairFixtures.seed, inputPolicy = InputVerificationPolicy.SEGWIT_WITNESS_UTXO_WITH_WARNING)
         // The owner ticks the unverified amounts, as the review asks, before Lensly signs an amount it cannot check.
-        val answer = URDecoder.decode(signer.sign(forged, BtcParsedScripts.of(forged), unverifiedAmountsConfirmed = true).ur)
+        val answer = URDecoder.decode(signer.sign(forged, BtcParsedScripts.of(forged), WalletKeyAccess(PairFixtures.seed), unverifiedAmountsConfirmed = true).ur)
 
         val refusal = assertFailsWith<IllegalArgumentException> { BtcSend.signed(plan, answer) }
         assertEquals("This signature is for a different transaction.", refusal.message)
@@ -163,7 +164,7 @@ class BtcSendRoundTripTest {
         val forged = withPreviousOutput(request, TxOut(real.amount, otherScript))
         val signer = BtcFixtures.signerOf(other, PairFixtures.seed, inputPolicy = InputVerificationPolicy.SEGWIT_WITNESS_UTXO_WITH_WARNING)
         // The owner ticks the unverified amounts, as the review asks, before Lensly signs an amount it cannot check.
-        val answer = URDecoder.decode(signer.sign(forged, BtcParsedScripts.of(forged), unverifiedAmountsConfirmed = true).ur)
+        val answer = URDecoder.decode(signer.sign(forged, BtcParsedScripts.of(forged), WalletKeyAccess(PairFixtures.seed), unverifiedAmountsConfirmed = true).ur)
 
         val refusal = assertFailsWith<IllegalArgumentException> { BtcSend.signed(plan, answer) }
         assertEquals("This signature is for a different transaction.", refusal.message)
@@ -194,9 +195,9 @@ class BtcSendRoundTripTest {
             val request = BtcFixtures.psbt(listOf(BtcFixtures.Spend(coin.previous, other, 0, 0)), plan.tx.txOut, withPreviousTransaction = false)
             val forged = withPreviousOutput(request, TxOut(real.amount, otherScript))
             val otherSigner = BtcFixtures.signerOf(other, PairFixtures.seed, inputPolicy = InputVerificationPolicy.SEGWIT_WITNESS_UTXO_WITH_WARNING)
-            val anotherAccount = URDecoder.decode(otherSigner.sign(forged, BtcParsedScripts.of(forged), unverifiedAmountsConfirmed = true).ur)
+            val anotherAccount = URDecoder.decode(otherSigner.sign(forged, BtcParsedScripts.of(forged), WalletKeyAccess(PairFixtures.seed), unverifiedAmountsConfirmed = true).ur)
             val anotherRequest = planOf(account, coin, amount = 30_000L + 1 + random.nextInt(5_000))
-            val answerToAnotherRequest = URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(anotherRequest.psbt, BtcParsedScripts.of(anotherRequest.psbt)).ur)
+            val answerToAnotherRequest = URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(anotherRequest.psbt, BtcParsedScripts.of(anotherRequest.psbt), WalletKeyAccess(PairFixtures.seed)).ur)
             try {
                 for ((case, answer) in listOf("another account" to anotherAccount, "another request" to answerToAnotherRequest)) {
                     val refusal = assertFailsWith<IllegalArgumentException>(case) { BtcSend.signed(plan, answer) }
@@ -217,7 +218,7 @@ class BtcSendRoundTripTest {
         val (account, coin) = funded(ScriptType.NATIVE_SEGWIT)
         for (seed in 0 until pairingCases) {
             val plan = planOf(account, coin, amount = 30_000L + Random(seed).nextInt(5_000))
-            val answer = URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(plan.psbt, BtcParsedScripts.of(plan.psbt)).ur)
+            val answer = URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(plan.psbt, BtcParsedScripts.of(plan.psbt), WalletKeyAccess(PairFixtures.seed)).ur)
             val withoutPrevious = CryptoPSBT(withoutPreviousOutputs(Psbt.write(BtcPsbt.fromUr(answer)).toByteArray())).toUR()
             try {
                 val refusal = assertFailsWith<IllegalArgumentException> { BtcSend.signed(plan, withoutPrevious) }
@@ -271,7 +272,7 @@ class BtcSendRoundTripTest {
     fun theUnalteredAnswerOfItsPairingIsAcceptedAsTheControl() {
         val (account, coin) = funded(ScriptType.NATIVE_SEGWIT)
         val plan = planOf(account, coin)
-        val answer = URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(plan.psbt, BtcParsedScripts.of(plan.psbt)).ur)
+        val answer = URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(plan.psbt, BtcParsedScripts.of(plan.psbt), WalletKeyAccess(PairFixtures.seed)).ur)
         assertTrue(BtcFixtures.verifies(BtcSend.signed(plan, answer).value, listOf(coin.previous.txOut[0])))
     }
 
