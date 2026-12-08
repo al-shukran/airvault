@@ -1,6 +1,5 @@
 package app.lumio.evm
 
-import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultSession
 import app.lumio.send.outcomeUnknown
 import kotlinx.coroutines.CancellationException
@@ -50,10 +49,10 @@ object EvmOwnPending {
     private fun safely(record: () -> Unit) {
         try {
             record()
-        } catch (e: VaultException) {
-            // The vault refused the write: the send itself stands.
-        } catch (e: IllegalStateException) {
-            // The vault locked during the broadcast: the send itself stands.
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The vault refused or could not write the record, or locked during the broadcast: the send itself stands.
         }
     }
 }

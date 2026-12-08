@@ -19,10 +19,15 @@ import app.lumio.data.provider.ProviderError
 import app.lumio.ui.send.SendConfirm
 import app.lumio.ui.send.SendReviewPage
 import app.lumio.ui.send.SummaryRow
+import app.lumio.send.SubmitFailure
+import app.lumio.send.SubmitMachine
+import app.lumio.send.SubmitState
+import java.io.IOException
 import java.math.BigInteger
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -170,5 +175,38 @@ class EvmOwnPendingTest {
         assertThrows(RpcFailure::class.java) { runBlocking { EvmOwnPending.recordingBroadcast(recordOf(refused)) { throw failure } } }
 
         assertEquals(emptyList<EvmSentNonce>(), EvmSentNonces.read(session))
+    }
+
+    /** A submit machine whose broadcast the network accepts, with [record] as the nonce record. */
+    private fun acceptedSubmit(record: () -> Unit) = SubmitMachine<String, String>(
+        signed = "raw",
+        broadcast = { _ -> EvmOwnPending.recordingBroadcast(record = record) { "0xsent" } },
+        describe = { SubmitFailure("The transaction could not be sent. Check the balance, then try again.") },
+    )
+
+    private fun shown(state: SubmitState<String>): String =
+        (state as? SubmitState.Failed)?.let { "Failed(unknown=${it.unknown}, retryable=${it.retryable}) '${it.message}' detail=${it.detail}" } ?: state.toString()
+
+    @Test
+    fun aSentBroadcastStaysSentWhenTheVaultFolderRefusesTheWrite() = runBlocking {
+        EvmSentNonces.add(session, wallet, chain.chainId, from, 6L)
+        val dir = VaultLayout(tmp.root).vaultRecords
+        check(dir.setWritable(false, false))
+        try {
+            val machine = acceptedSubmit(recordOf(send(nonce = 7L)))
+            machine.submit()
+            val state = machine.state.value
+            assertTrue("the network accepted the send, but the machine reads " + shown(state), state is SubmitState.Sent)
+        } finally {
+            dir.setWritable(true, false)
+        }
+    }
+
+    @Test
+    fun aSentBroadcastStaysSentWhenTheRecordThrowsAnIoError() = runBlocking {
+        val machine = acceptedSubmit { throw IOException("No space left on device") }
+        machine.submit()
+        val state = machine.state.value
+        assertTrue("the network accepted the send, but the machine reads " + shown(state), state is SubmitState.Sent)
     }
 }
