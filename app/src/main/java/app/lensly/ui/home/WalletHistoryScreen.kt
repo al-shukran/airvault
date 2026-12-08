@@ -65,6 +65,7 @@ import app.lensly.ui.sign.MonoText
 import app.lensly.ui.sign.MutedText
 import app.lensly.ui.sign.ChainNetworkLogo
 import app.lensly.ui.sign.ReviewAddress
+import app.lensly.ui.sign.ReviewField
 import app.airvault.chains.bitcoin.signer.btcText
 import app.lensly.ui.sign.groupHex
 import app.lensly.ui.theme.LenslySpacing
@@ -393,7 +394,8 @@ internal fun historyOrigin(origin: String): String =
 
 /**
  * What a Bitcoin review showed: the account and its Script Type, each output with its address and amount, the fee and its rate, and every
- * notice the review gave, as a warning or as the reason it was blocked. Each output address is an address row, and so is a change output.
+ * notice the review gave, as a warning or as the reason it was blocked. Each output address is an address row, and so is a change output. An
+ * output with no address shows the script text the review showed, as the review's Script row does.
  */
 @Composable
 private fun BitcoinFacts(
@@ -412,6 +414,7 @@ private fun BitcoinFacts(
                 AddressBlock(address = address, chain = BITCOIN_FAMILY, book = book, accounts = accounts, open = open, logo = logo)
             } else {
                 MutedText("No address. The script is not paid to an address.")
+                ReviewField(label = "Script", value = output.script.orEmpty(), logo = logo, isAddress = false)
             }
             MonoText(btcText(output.amountSats))
             if (output.isOwnChange) {

@@ -91,11 +91,17 @@ class VaultEraseOrderTest {
             // A new process: a new store over the same files, which still do not verify, and a save that still fails.
             restart()
 
-            assertEquals(UnlockResult.Erased, attempt(APP))
+            // The erase runs, but in a folder that takes no change it can record itself neither by its marker nor by removing the key
+            // file, so it is not reported, and it is owed.
+            assertEquals(UnlockResult.Rejected, attempt(APP))
             assertEquals(0, stretches.get())
         } finally {
             layout.root.setWritable(true)
         }
+        // With the folder writable again, the next try finishes the owed erase, before any password is stretched.
+        assertEquals(UnlockResult.Erased, attempt(APP))
+        assertEquals(0, stretches.get())
+        assertFalse(layout.root.exists())
     }
 
     /**

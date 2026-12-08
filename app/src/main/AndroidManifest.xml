@@ -35,8 +35,10 @@
             </intent-filter>
         </activity>
         <!--
-            Parser Sandbox: every parser of scanned input runs here. An isolated process has no permissions, no app
-            files and no Keystore, so a parser bug cannot reach the vault.
+            Parser Sandbox: raw scanned parts are parsed only here. The main process decodes only the request body the
+            sandbox returned (already inside ParserLimits), every such decode runs inside guardedDecode, and none runs
+            while keys are open. An isolated process has no permissions, no app files and no Keystore, so a parser bug
+            here cannot reach the vault.
         -->
         <service
             android:name=".core.parse.ParserSandboxService"
