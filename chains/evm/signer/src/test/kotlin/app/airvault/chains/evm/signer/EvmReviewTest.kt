@@ -27,6 +27,7 @@ import app.lensly.core.registry.NetworkEntry
 import app.lensly.core.registry.NetworkKind
 import app.lensly.core.registry.ProxyBinding
 import app.lensly.core.registry.ProxyPolicy
+import app.lensly.core.registry.UniversalRouterSteps
 import app.lensly.core.registry.Registry
 import app.lensly.core.registry.StepVectors
 import app.lensly.core.registry.TokenEntry
@@ -1441,16 +1442,154 @@ class EvmReviewTest {
 
         val review = reviewOf(txParsed(Keys.toChecksumAddress(UNISWAP_ROUTER02), calldata), builder(REGISTRY.withWhitelist(listOf(entry))))
 
+        // Two calls Lensly cannot read: each has its own warning, and they share the one check that counts them (#2659).
         val checks = review.checkLabels().toSet()
+        val tick = unreadPartsTick(2)
         for (command in listOf("0x12345678", "0xac9650d8")) {
-            val tick = "I understand Lensly cannot read router call $command."
-            val unread = review.warnings.single { it.code == "evm.steps" && it.acknowledge == tick }
+            val unread = review.warnings.single { it.code == "evm.steps" && it.message == "Lensly cannot read router call $command. Its raw input is under Details." }
             assertEquals(Danger.CAUTION, unread.level)
-            assertEquals("Lensly cannot read router call $command. Its raw input is under Details.", unread.message)
-            // Every other check is ticked, and the review still cannot be signed.
-            assertNull(Approval.of(review, checks - assertNotNull(unread.acknowledge), "wallet", 0, ByteArray(0)))
+            assertEquals(tick, unread.acknowledge)
         }
+        // Every other check is ticked, and the review still cannot be signed.
+        assertNull(Approval.of(review, checks - tick, "wallet", 0, ByteArray(0)))
         assertNotNull(Approval.of(review, checks, "wallet", 0, ByteArray(0)))
+    }
+
+
+    @Test
+    fun twoUnreadableActionsOfOneNameShareOneTickThatCountsTwo() {
+        // #2659: two Compound V3 bulker actions Lensly does not read, both ACTION_CLAIM_REWARD, with different data.
+        val calldata = bulkerInvoke(listOf("ACTION_CLAIM_REWARD", "ACTION_CLAIM_REWARD"), listOf(ByteArray(32) { 1 }, ByteArray(32) { 2 }))
+
+        val review = reviewOf(txParsed(Keys.toChecksumAddress(COMPOUND_BULKER), calldata), builder(REGISTRY.withWhitelist(listOf(bulkerEntry()))))
+
+        // Each action keeps its own line with its raw input, and its own warning.
+        val lines = review.sections.flatMap { it.rows }.map { it.label }.filter { it.startsWith("Unknown bulker action ACTION_CLAIM_REWARD: raw input ") }
+        assertEquals(2, lines.size, "${review.sections}")
+        assertNotEquals(lines[0], lines[1])
+        val unread = review.warnings.filter { it.code == "evm.steps" && it.acknowledge != null }
+        assertEquals(List(2) { "Lensly cannot read bulker action ACTION_CLAIM_REWARD in this call. Its raw input is under Details." }, unread.map { it.message })
+        // Both carry the one check that states the count, and the review names it once.
+        val tick = unreadPartsTick(2)
+        assertEquals(List(2) { tick }, unread.map { it.acknowledge })
+        val checks = review.checkLabels()
+        assertEquals(listOf(ACK_LISTED_CONTRACT, tick), checks)
+        assertNull(Approval.of(review, checks.toSet() - tick, "wallet", 0, ByteArray(0)))
+        assertNotNull(Approval.of(review, checks.toSet(), "wallet", 0, ByteArray(0)))
+    }
+
+    @Test
+    fun twoUnreadableActionsOfDifferentNamesShareOneTickThatCountsTwo() {
+        val calldata = bulkerInvoke(listOf("ACTION_CLAIM_REWARD", "ACTION_TRANSFER_ASSET"), listOf(ByteArray(32) { 1 }, ByteArray(32) { 2 }))
+
+        val review = reviewOf(txParsed(Keys.toChecksumAddress(COMPOUND_BULKER), calldata), builder(REGISTRY.withWhitelist(listOf(bulkerEntry()))))
+
+        val unread = review.warnings.filter { it.code == "evm.steps" && it.acknowledge != null }
+        assertEquals(
+            listOf("ACTION_CLAIM_REWARD", "ACTION_TRANSFER_ASSET").map { "Lensly cannot read bulker action $it in this call. Its raw input is under Details." },
+            unread.map { it.message },
+        )
+        val tick = unreadPartsTick(2)
+        assertEquals(List(2) { tick }, unread.map { it.acknowledge })
+        // One box, not two.
+        assertEquals(listOf(ACK_LISTED_CONTRACT, tick), review.checkLabels())
+        assertNull(Approval.of(review, setOf(ACK_LISTED_CONTRACT), "wallet", 0, ByteArray(0)))
+    }
+
+    @Test
+    fun threeUnreadRouterCommandsCountThree() {
+        // Three commands Lensly does not read in one router call, two of them 0x07.
+        val registry = REGISTRY.withWhitelist(listOf(urEntry().copy(contract = UR_V1_2)))
+        val calldata = urExecute(byteArrayOf(0x07, 0x0f, 0x07), listOf(ByteArray(32) { 1 }, ByteArray(32) { 2 }, ByteArray(32) { 3 }))
+
+        val review = reviewOf(txParsed(UR_V1_2_TX, calldata), builder(registry))
+
+        val unread = review.warnings.filter { it.code == "evm.steps" && it.message.startsWith("Lensly cannot read command") }
+        assertEquals(listOf(0x07, 0x0f, 0x07).map { UniversalRouterSteps.unreadCommandWarning("command 0x%02x in this router call".format(it)) }, unread.map { it.message })
+        val tick = unreadPartsTick(3)
+        assertEquals(List(3) { tick }, unread.map { it.acknowledge })
+        assertEquals(1, review.checkLabels().count { it == tick })
+        assertNull(Approval.of(review, review.checkLabels().toSet() - tick, "wallet", 0, ByteArray(0)))
+        assertNotNull(Approval.of(review, review.checkLabels().toSet(), "wallet", 0, ByteArray(0)))
+    }
+
+    @Test
+    fun unreadPartsAreCountedOverTheWholeTransaction() {
+        // A Multicall3 batch of three calls, each with one part Lensly cannot read: two router calls with a command Lensly does not read
+        // (0x07, then 0x0f) and a bulker call with an action it does not read (ACTION_CLAIM_REWARD). A SwapRouter02 call cannot sit in such
+        // a batch with a part Lensly cannot read: the batch reader reads its multicall as a nested batch. aSwapRouterCallLenslyCannotReadNeedsItsOwnTick
+        // counts the SwapRouter02 calls of one transaction.
+        val registry = REGISTRY.withWhitelist(listOf(urEntry().copy(contract = UR_V1_2), bulkerEntry()))
+        val calls = listOf(
+            UR_V1_2_TX to urExecute(byteArrayOf(0x07), listOf(ByteArray(32) { 1 })),
+            UR_V1_2_TX to urExecute(byteArrayOf(0x0f), listOf(ByteArray(32) { 2 })),
+            Keys.toChecksumAddress(COMPOUND_BULKER) to bulkerInvoke(listOf("ACTION_CLAIM_REWARD"), listOf(ByteArray(32) { 1 })),
+        ).map { (to, calldata) -> InnerCall(to, allowFailure = false, value = null, calldata = calldata, call = null, nested = null) }
+        val batch = encodeMulticall(MulticallShape.AGGREGATE3, deadline = null, calls = calls)!!
+
+        val review = reviewOf(txParsed(MULTICALL3, batch), builder(registry))
+
+        val unread = review.warnings.filter { it.code == "evm.steps" && it.acknowledge?.startsWith("I understand Lensly cannot read") == true }
+        assertEquals(
+            listOf("command 0x07 in this router call", "command 0x0f in this router call", "bulker action ACTION_CLAIM_REWARD in this call")
+                .map { UniversalRouterSteps.unreadCommandWarning(it) },
+            unread.map { it.message },
+        )
+        val tick = unreadPartsTick(3)
+        assertEquals(List(3) { tick }, unread.map { it.acknowledge })
+        val checks = review.checkLabels().toSet()
+        assertEquals(1, review.checkLabels().count { it == tick })
+        assertNull(Approval.of(review, checks - tick, "wallet", 0, ByteArray(0)))
+        assertNotNull(Approval.of(review, checks, "wallet", 0, ByteArray(0)))
+    }
+
+    @Test
+    fun twoUnreadPartsInAPayingBatchKeepThePayeeTick() {
+        // 0x0c unwraps the router's WETH to another account, and 0x07 and 0x0f are commands Lensly does not read. Inside a batch all three
+        // warnings are DANGER.
+        val unwrap = word(BigInteger(FOREIGN.removePrefix("0x"), 16)) + word(BigInteger.ZERO)
+        val registry = REGISTRY.withWhitelist(listOf(urEntry().copy(contract = UR_V1_2)))
+        val routerCall = urExecute(byteArrayOf(0x0c, 0x07, 0x0f), listOf(unwrap, ByteArray(32) { 1 }, ByteArray(32) { 2 }))
+        val call = InnerCall(UR_V1_2_TX, allowFailure = false, value = null, calldata = routerCall, call = null, nested = null)
+        val batch = encodeMulticall(MulticallShape.AGGREGATE3, deadline = null, calls = listOf(call))!!
+
+        val review = reviewOf(txParsed(MULTICALL3, batch), builder(registry))
+
+        val steps = review.warnings.filter { it.code == "evm.steps" }
+        val unread = steps.filter { it.message.startsWith("Lensly cannot read command") }
+        assertEquals(listOf(Danger.DANGER, Danger.DANGER), unread.map { it.level })
+        assertEquals(List(2) { unreadPartsTick(2) }, unread.map { it.acknowledge })
+        val payee = steps.single { it.message.startsWith("This sends the unwrapped") }
+        assertEquals(Danger.DANGER, payee.level)
+        assertEquals(ACK_STEP_PAYEE, payee.acknowledge)
+        // Two separate checks, so the owner ticks both before the review can be signed.
+        val checks = review.checkLabels().toSet()
+        assertTrue(ACK_STEP_PAYEE in checks && unreadPartsTick(2) in checks, "$checks")
+        assertNull(Approval.of(review, checks - ACK_STEP_PAYEE, "wallet", 0, ByteArray(0)))
+        assertNull(Approval.of(review, checks - unreadPartsTick(2), "wallet", 0, ByteArray(0)))
+        assertNotNull(Approval.of(review, checks, "wallet", 0, ByteArray(0)))
+    }
+
+    @Test
+    fun otherTicksAreNotCountedAsUnreadParts() {
+        // A Multicall3 batch of one router command Lensly does not read (0x07), a router call it cannot read as a whole (two commands, one
+        // input) and an upgradeable contract under Warn and confirm. Only the command is a part Lensly cannot read, so it keeps its own tick.
+        val proxy = fooEntry().copy(upgradeable = true, proxy = ProxyBinding(implementationAddress = IMPLEMENTATION))
+        val registry = REGISTRY.withWhitelist(listOf(urEntry().copy(contract = UR_V1_2), proxy))
+        val unwrap = word(BigInteger(SENDER.removePrefix("0x"), 16)) + word(BigInteger.ZERO)
+        val calls = listOf(
+            InnerCall(UR_V1_2_TX, allowFailure = false, value = null, calldata = urExecute(byteArrayOf(0x07), listOf(ByteArray(32) { 1 })), call = null, nested = null),
+            InnerCall(UR_V1_2_TX, allowFailure = false, value = null, calldata = urExecute(byteArrayOf(0x0c, 0x0c), listOf(unwrap)), call = null, nested = null),
+            InnerCall(NFT, allowFailure = false, value = null, calldata = fooCalldata(), call = null, nested = null),
+        )
+        val batch = encodeMulticall(MulticallShape.AGGREGATE3, deadline = null, calls = calls)!!
+
+        val review = reviewOf(txParsed(MULTICALL3, batch), builder(registry, proxyPolicy = ProxyPolicy.WARN_AND_CONFIRM))
+
+        val checks = review.checkLabels()
+        assertTrue(ACK_WHITELIST in checks && ACK_UPGRADE in checks && ACK_LISTED_CONTRACT in checks, "$checks")
+        assertTrue(commandTick(0x07) in checks, "$checks")
+        assertTrue(checks.none { it.endsWith("parts of this transaction.") }, "$checks")
     }
 
     @Test
@@ -2301,6 +2440,32 @@ private class UnreadPath(val name: String, val to: String, val calldata: ByteArr
 /** The tick of a router command Lensly cannot read, by its command type. */
 private fun commandTick(type: Int): String = "I understand Lensly cannot read command 0x%02x in this router call.".format(type)
 
+/** The one tick of a transaction with [n] parts Lensly cannot read, [n] being 2 or more (#2659). */
+private fun unreadPartsTick(n: Int): String = "I understand Lensly cannot read $n parts of this transaction."
+
+/** The Compound V3 bulker's `invoke(bytes32[],bytes[])` on mainnet, as the signed list approves it. */
+private fun bulkerEntry(): WhitelistEntry {
+    val signature = "invoke(bytes32[],bytes[])"
+    return WhitelistEntry(
+        chainId = 1,
+        contract = COMPOUND_BULKER,
+        selector = WhitelistEntry.selectorOf(signature),
+        signature = signature,
+        meaning = "Runs the bulker actions in order.",
+        params = listOf(WhitelistParam("actions", "bytes32[]"), WhitelistParam("data", "bytes[]")),
+        upgradeable = false,
+    )
+}
+
+/** The calldata of the bulker's `invoke` with the actions [names] (ASCII, zero-padded to 32 bytes) and their [data]. */
+private fun bulkerInvoke(names: List<String>, data: List<ByteArray>): ByteArray {
+    val entry = bulkerEntry()
+    val words = names.map { AbiValue.Word(it.toByteArray(Charsets.US_ASCII).copyOf(32).toHex()) }
+    return Numeric.hexStringToByteArray(entry.selector) + AbiDecoder.encode(
+        listOf(DecodedParam(entry.params[0], AbiValue.Items(words)), DecodedParam(entry.params[1], AbiValue.Items(data.map { AbiValue.Dynamic(it.toHex()) }))),
+    )!!
+}
+
 /** The command types [router] reads: V1.2 has no 0x07 and runs marketplace commands at 0x10, V2 has no 0x07, and 2.1.x reads both. */
 private fun knownTypes(router: String): List<Int> = when (router) {
     UR_V1_2 -> (0x00..0x06) + (0x08..0x0e)
@@ -2412,9 +2577,9 @@ private fun unreadRouterPaths(): List<UnreadPath> = buildList {
         direct("a v2 swap along one token", router, listOf(0x08), listOf(routerSwap(router, v2Path = listOf(WETH_ADDRESS))), listOf(commandTick(0x08)))
         direct("a pay portion above the whole", router, listOf(0x06), listOf(tokenRecipientAmount(USDC_LOWER, BigInteger.valueOf(10_001))), listOf(commandTick(0x06)))
         direct("a transfer of ETH of 2^255 wei", router, listOf(0x05), listOf(tokenRecipientAmount("0x0000000000000000000000000000000000000000", BigInteger.ONE.shiftLeft(255))), listOf(commandTick(0x05)))
-        // A readable command before one Lensly cannot read, and two it cannot read: each part keeps its own tick.
+        // A readable command before one Lensly cannot read keeps that part's own tick; two it cannot read share the tick that counts them (#2659).
         direct("a read command, then an unread one", router, listOf(0x0c, unknown.first()), listOf(unwrap, ByteArray(32)), listOf(commandTick(unknown.first())))
-        direct("two unread commands", router, listOf(unknown[0], 0x00), listOf(ByteArray(32), cannotDecode), listOf(commandTick(unknown[0]), commandTick(0x00)))
+        direct("two unread commands", router, listOf(unknown[0], 0x00), listOf(ByteArray(32), cannotDecode), listOf(unreadPartsTick(2)))
         // A whole call Lensly cannot read keeps its whole-call tick: a count of commands that is not the count of inputs, and a call that
         // may leave more tokens in the router than Lensly tracks.
         direct("a count mismatch", router, listOf(0x0c, 0x0c), listOf(unwrap), listOf(ACK_WHITELIST))
@@ -2457,7 +2622,7 @@ private fun unreadRouterPaths(): List<UnreadPath> = buildList {
     nested(
         "two router calls, each with a command Lensly cannot read",
         listOf(UR_V2 to urExecute(byteArrayOf(0x07), listOf(ByteArray(32))), UR_2_1_2 to urExecute(byteArrayOf(0x0f), listOf(ByteArray(32)))),
-        listOf(commandTick(0x07), commandTick(0x0f)),
+        listOf(unreadPartsTick(2)),
     )
 }
 
@@ -2471,15 +2636,18 @@ private fun unreadMarkers(review: Review): List<String> =
 
 /**
  * Why [review] could be signed without the tick of a part it cannot read, or null when it cannot (#2203). A part named by its command needs
- * that command's tick, any other the whole call's tick. Every tick approves the review, no tick does not, and neither does every tick but
+ * that command's tick, or, when the review holds two or more parts Lensly cannot read, the tick that counts them (#2659); any other part
+ * needs the whole call's tick. Every tick approves the review, no tick does not, and neither does every tick but
  * one of a "cannot read" warning.
  */
 private fun unreadTickGap(review: Review): String? {
     val markers = unreadMarkers(review)
     if (markers.isEmpty()) return null
     val checks = review.checkLabels().toSet()
+    val parts = review.warnings.count { it.code == "evm.steps" && it.acknowledge?.startsWith("I understand Lensly cannot read ") == true }
     markers.forEach { marker ->
-        val tick = COMMAND_NAMED.find(marker)?.let { commandTick(it.groupValues[1].removePrefix("0x").toInt(16)) } ?: ACK_WHITELIST
+        val tickOf = { type: Int -> if (parts >= 2) unreadPartsTick(parts) else commandTick(type) }
+        val tick = COMMAND_NAMED.find(marker)?.let { tickOf(it.groupValues[1].removePrefix("0x").toInt(16)) } ?: ACK_WHITELIST
         if (tick !in checks) return "\"$marker\" has no tick \"$tick\"; checks $checks"
     }
     if (Approval.of(review, checks, "wallet", 0, ByteArray(0)) == null) return "every tick does not approve it: ${review.warnings}"

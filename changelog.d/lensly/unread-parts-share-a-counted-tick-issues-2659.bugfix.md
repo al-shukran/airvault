@@ -1,0 +1,1 @@
+When one transaction holds two or more parts Lensly cannot read (Bulker actions, Universal Router commands, SwapRouter calls), the review now asks for one tick that states how many there are, so two unreadable actions with the same name are no longer approved by a tick that names only one.

@@ -143,6 +143,9 @@ class EvmReviewBuilder(
         private val facts = ArrayList<ReviewRow>()
         private val warnings = ArrayList<Warning>()
 
+        // The warnings made for parts Lensly cannot read (Bulker actions, router commands, SwapRouter calls), by identity (#2659).
+        private val unreadParts: MutableSet<Warning> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
+
         /**
          * The decoded set (FS-656-P1): the paths of the signed values ([EvmTxField.paths], [EvmMessageField.path] or [typedPaths]), and the origin
          * and the chain ID the request names beside them. No row adds to it, so a signed value that no row shows and no exclusion names blocks
@@ -695,10 +698,13 @@ class EvmReviewBuilder(
             gap.steps.warnings.forEach {
                 add(if (paysOther) Warning(Danger.DANGER, CODE_STEPS, it, field, ACK_STEP_PAYEE) else Warning(Danger.CAUTION, CODE_STEPS, it, field))
             }
-            // A command Lensly does not read keeps the level its warning has, and it gets its own check, which the owner ticks.
+            // A command Lensly does not read keeps the level its warning has, and it gets a check, which the owner ticks: its own, or with
+            // more such parts in the transaction the one that counts them (see assemble, #2659).
             gap.steps.unreadCommands.forEach { command ->
                 val level = if (paysOther) Danger.DANGER else Danger.CAUTION
-                add(Warning(level, CODE_STEPS, UniversalRouterSteps.unreadCommandWarning(command), field, unreadCommandAck(command)))
+                val warning = Warning(level, CODE_STEPS, UniversalRouterSteps.unreadCommandWarning(command), field, unreadCommandAck(command))
+                unreadParts += warning
+                add(warning)
             }
         }
 
@@ -992,6 +998,9 @@ class EvmReviewBuilder(
             decoded += chainField
             excluded[chainField] = chainIdReason
             if (network == null) warnings += registryWarning(NETWORK_UNREGISTERED, field = null)
+            // Two or more parts Lensly cannot read, over the whole transaction, share one check that states their number (#2659).
+            val unreadCount = warnings.count { it in unreadParts }
+            if (unreadCount >= 2) warnings.replaceAll { if (it in unreadParts) it.copy(acknowledge = unreadPartsAck(unreadCount)) else it }
             sections.add(0, ReviewSection(heading, header))
             return Review(
                 title = title,
@@ -1096,6 +1105,9 @@ private fun offChainAck(label: String): String = "I understand this signature go
 
 /** The tick of a call Lensly does not read, by the phrase its check names. */
 private fun unreadCommandAck(command: String): String = "I understand Lensly cannot read $command."
+
+/** The one tick of a transaction with [n] parts Lensly cannot read, [n] being 2 or more (#2659). */
+private fun unreadPartsAck(n: Int): String = "I understand Lensly cannot read $n parts of this transaction."
 
 /** The top label of a transfer that moves an asset from HyperCore to HyperEVM. */
 private const val MOVE_TO_HYPEREVM = "Move to HyperEVM"
