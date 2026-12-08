@@ -10,6 +10,8 @@ import app.lensly.core.btc.BtcNetwork
 import app.lensly.core.btc.ScriptType
 import app.lensly.core.wallet.WalletKeyAccess
 import app.lensly.core.wallet.toHex
+import app.lumio.BroadcastRecorder
+import app.lumio.acceptedSignature
 import app.lumio.data.Clock
 import app.lumio.data.MonotonicClock
 import app.lumio.data.cache.DEFAULT_SHORT_TTL_MS
@@ -161,8 +163,59 @@ class BtcSendNetworkTest {
         return BtcFixtures.Spend(funding, account, 0, 0)
     }
 
+    /** Receive address 0 listed as holding one confirmed output of 100,000 sat, whose raw transaction pays [rawValue] at that output. */
+    private fun fundListedAt100kWithRawValue(rawValue: Long) {
+        val funding = BtcFixtures.funding(account, 0, 0, rawValue)
+        raw[funding.txid.toString()] = Transaction.write(funding).toHex()
+        val address = watch.receiveAddress(0)
+        fake.stats[address] = addressJson(chain = side(fundedSum = 100_000L, fundedCount = 1, txCount = 1))
+        fake.utxos[address] = """[{"txid":"${funding.txid}","vout":0,"value":100000,"status":{"confirmed":true,"block_height":850000}}]"""
+    }
+
+    private fun assertPreviousTransactionUnreadable(rawValue: Long) = runBlocking<Unit> {
+        fundListedAt100kWithRawValue(rawValue)
+        val error = assertFailsWith<BtcReadException> { BtcSend.spendable(watch, scheduler()) }
+        assertEquals(BtcReadStep.PREVIOUS_TRANSACTIONS, error.step)
+        assertTrue(error.failure is ProviderError.Unreadable, error.failure.toString())
+    }
+
+    @Test
+    fun aPreviousOutputAboveTheCoinSupplyIsUnreadable() = assertPreviousTransactionUnreadable(MAX_SATS + 1)
+
+    @Test
+    fun aNegativePreviousOutputIsUnreadable() = assertPreviousTransactionUnreadable(-2L)
+
+    @Test
+    fun aPreviousOutputThatDiffersFromTheListedValueIsUnreadable() = assertPreviousTransactionUnreadable(100_001L)
+
+    /** Receive addresses 0 and 1 each listed as holding one confirmed output, of [first] and [second] sat, with their raw transactions. */
+    private fun fundTwoAddresses(first: Long, second: Long) {
+        listOf(first, second).forEachIndexed { index, value ->
+            val funding = BtcFixtures.funding(account, 0, index, value)
+            raw[funding.txid.toString()] = Transaction.write(funding).toHex()
+            val address = watch.receiveAddress(index)
+            fake.stats[address] = addressJson(chain = side(fundedSum = value, fundedCount = 1, txCount = 1))
+            fake.utxos[address] = """[{"txid":"${funding.txid}","vout":0,"value":$value,"status":{"confirmed":true,"block_height":850000}}]"""
+        }
+    }
+
+    @Test
+    fun coinsThatAddUpPastTheCoinSupplyAreUnreadableNotZeroAvailable() = runBlocking<Unit> {
+        // Each coin is an amount; their sum is not. Decision (2026-12-08, #2276): an unreadable answer, never "0 BTC available".
+        fundTwoAddresses(MAX_SATS, 1_000_000L)
+        val error = assertFailsWith<BtcReadException> { BtcSend.spendable(watch, scheduler()) }
+        assertEquals(BtcReadStep.UNSPENT_OUTPUTS, error.step)
+        assertTrue(error.failure is ProviderError.Unreadable, error.failure.toString())
+    }
+
+    @Test
+    fun coinsThatAddUpToTheCoinSupplyAreAvailable() = runBlocking<Unit> {
+        fundTwoAddresses(MAX_SATS - 1_000_000L, 1_000_000L)
+        assertEquals(MAX_SATS, BtcSend.spendable(watch, scheduler()).availableSats)
+    }
+
     /** A plan that spends the funding and its signed transaction, as Lensly answers it. */
-    private fun signedSend(): Pair<BtcSendPlan, PairedSignature<Transaction>> {
+    private fun signedSend(): Pair<BtcSendPlan, PairedSignature<BtcSignedSend>> {
         val spend = fund()
         val coin = BtcCoin(spend.funding, 0, 0, 0)
         val recipient = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT, accountIndex = 1).receiveAddress(5)
@@ -189,28 +242,52 @@ class BtcSendNetworkTest {
     @Test
     fun aSignedTransactionIsPostedAsHexAndItsIdIsChecked() = runBlocking<Unit> {
         val (_, signed) = signedSend()
-        val tx = signed.value
+        val tx = signed.value.tx
         posted.clear()
         answerToPost = { MockResponse.Builder().body("${tx.txid}\n").build() }
 
-        val txid = BtcSend.broadcast(scheduler(), testnet4, signed)
+        val txid = BtcSend.broadcast(scheduler(), signed)
 
         assertEquals(tx.txid.toString(), txid)
         assertEquals(listOf(Transaction.write(tx).toHex()), posted.toList())
+    }
+
+    /** An accepted value that holds plan B with the signed bytes of plan A is never sent: nothing reaches the network. */
+    @Test
+    fun aSignedSendOfAnotherPlanIsNeverSent() = runBlocking<Unit> {
+        val (planA, signedA) = signedSend()
+        val planB = BtcSend.plan(watch, BtcSpendable(planA.coins, nextChangeIndex = 0), planA.recipient, 40_000L, 2.0)
+        val recorder = BroadcastRecorder { signedA.value.tx.txid.toString() }
+        val planBWithBytesOfA = acceptedSignature(BtcSignedSend(planB, signedA.value.tx))
+
+        assertFailsWith<IllegalStateException> { BtcSend.broadcast(recorder.scheduler(this), planBWithBytesOfA) }
+
+        assertEquals(0, recorder.sent.size)
+    }
+
+    /** The broadcast goes to the network of the plan the signature was accepted for. */
+    @Test
+    fun theBroadcastUsesTheNetworkOfItsPlan() = runBlocking<Unit> {
+        val (plan, signed) = signedSend()
+        val recorder = BroadcastRecorder { signed.value.tx.txid.toString() }
+
+        BtcSend.broadcast(recorder.scheduler(this), signed)
+
+        assertEquals(plan.network.networkId(), recorder.sent.single().net)
     }
 
     @Test
     fun aServerThatReportsAnotherIdIsRefused() = runBlocking<Unit> {
         val (_, tx) = signedSend()
         answerToPost = { MockResponse.Builder().body("${"f".repeat(64)}\n").build() }
-        assertFailsWith<IllegalArgumentException> { BtcSend.broadcast(scheduler(), testnet4, tx) }
+        assertFailsWith<IllegalArgumentException> { BtcSend.broadcast(scheduler(), tx) }
     }
 
     @Test
     fun aServerThatRefusesTheTransactionFailsTheBroadcast() = runBlocking<Unit> {
         val (_, tx) = signedSend()
         answerToPost = { MockResponse.Builder().code(400).body("bad-txns-inputs-missingorspent").build() }
-        val error = assertFailsWith<BtcReadException> { BtcSend.broadcast(scheduler(), testnet4, tx) }
+        val error = assertFailsWith<BtcReadException> { BtcSend.broadcast(scheduler(), tx) }
         assertEquals(BtcReadStep.BROADCAST, error.step)
         assertTrue(error.message.orEmpty().contains("sending the transaction"), error.message)
     }
@@ -494,23 +571,23 @@ class BtcSendNetworkTest {
 
     @Test
     fun aBroadcastWhoseOutcomeIsUnknownReservesTheChangeAddress() = runBlocking<Unit> {
-        val (plan, tx) = signedSend()
+        val (_, tx) = signedSend()
         // The server answers with another transaction id, so the outcome of the broadcast cannot be read.
         answerToPost = { MockResponse.Builder().body("${"f".repeat(64)}\n").build() }
         val memo = ConcurrentHashMap<String, MemoStats>()
 
-        assertFailsWith<IllegalArgumentException> { BtcSend.broadcastPlan(scheduler(), plan, tx, memo, nowMs = 1_000L) }
+        assertFailsWith<IllegalArgumentException> { BtcSend.broadcastPlan(scheduler(), tx, memo, nowMs = 1_000L) }
 
         assertEquals(true, memo.getValue(watch.changeAddress(0)).reading.used)
     }
 
     @Test
     fun aBroadcastThatTheServerRefusesReservesNoChangeAddress() = runBlocking<Unit> {
-        val (plan, tx) = signedSend()
+        val (_, tx) = signedSend()
         answerToPost = { MockResponse.Builder().code(400).body("bad-txns-inputs-missingorspent").build() }
         val memo = ConcurrentHashMap<String, MemoStats>()
 
-        assertFailsWith<BtcReadException> { BtcSend.broadcastPlan(scheduler(), plan, tx, memo, nowMs = 1_000L) }
+        assertFailsWith<BtcReadException> { BtcSend.broadcastPlan(scheduler(), tx, memo, nowMs = 1_000L) }
 
         assertEquals(emptyMap(), memo.toMap())
     }
@@ -529,7 +606,7 @@ class BtcSendNetworkTest {
         val plan = BtcSend.plan(watch, spendable, recipient, 30_000L, 2.0)
         assertTrue(plan.psbt.inputs.single().unknown.isEmpty(), "an unmarked input carries no mark, so Lensly shows its caution")
         val tx = BtcSend.signed(plan, URDecoder.decode(BtcFixtures.signerOf(account, PairFixtures.seed).sign(plan.psbt, BtcParsedScripts.of(plan.psbt), WalletKeyAccess(PairFixtures.seed)).ur))
-        assertEquals(plan.tx.txOut, tx.value.txOut)
+        assertEquals(plan.tx.txOut, tx.value.tx.txOut)
     }
 
     @Test

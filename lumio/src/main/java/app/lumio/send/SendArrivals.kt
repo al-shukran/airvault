@@ -131,8 +131,12 @@ internal fun evmLanding(receipt: EvmReceipt?, nonceUsed: Boolean): Landing = whe
     else -> Landing.PENDING
 }
 
-/** Bitcoin: the first confirmation puts the coins in the recipient's wallet. */
-internal fun bitcoinLanding(status: EsploraTxStatus): Landing = if (status.confirmed) Landing.LANDED else Landing.PENDING
+/**
+ * Bitcoin: the first confirmation puts the coins in the recipient's wallet, once [blockAtHeight] says the provider reports the block that the status
+ * names as the block at its height.
+ */
+internal fun bitcoinLanding(status: EsploraTxStatus, blockAtHeight: Boolean): Landing =
+    if (status.confirmed && blockAtHeight) Landing.LANDED else Landing.PENDING
 
 /**
  * Solana: a status that failed on chain is refused, and a confirmed status has landed. Without a status, [dropped] says whether the network can no

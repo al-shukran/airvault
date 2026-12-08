@@ -82,7 +82,7 @@ internal object AccountReadsLoader {
     suspend fun addressesOf(vault: LumioVault, session: VaultSession, mode: NetworkMode, account: WalletAccount): Set<String> = when (account.namespace) {
         Networks.EIP155 -> setOf(account.address)
         Networks.BIP122 -> bitcoinAccountRef(session, account.walletId, account.index, mode)
-            ?.let { vault.store.snapshot(it.key)?.addresses?.toSet() }
+            ?.let { vault.store.addresses(it.key).toSet() }
             .orEmpty()
         else -> emptySet()
     }

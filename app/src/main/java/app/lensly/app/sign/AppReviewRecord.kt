@@ -10,6 +10,7 @@ import app.airvault.chains.solana.signer.SolSignRequest
 import app.airvault.chains.solana.solanaManifest
 import app.airvault.core.islands.RequestAcceptance
 import app.airvault.core.model.ChainId
+import app.airvault.core.model.RecordRow
 import app.airvault.core.model.ReviewRow
 import app.airvault.core.model.recordFacts
 import app.airvault.core.model.text
@@ -117,13 +118,13 @@ fun appReviewRecordOf(entry: AppReviewEntry, atMs: Long, origin: String?, dataHa
  */
 private fun fittedToSlot(record: ReviewRecord): ReviewRecord {
     if (ReviewRecordCodec.encode(record).size <= REVIEW_RECORD_MAX_BYTES) return record
-    // The bytes of the record with every row empty: its other fields and the length of each label and value.
-    val frame = ReviewRecordCodec.encode(record.copy(params = record.params.map { "" to "" })).size
+    // The bytes of the record with every row empty: its other fields, the length of each label and text, and each address flag.
+    val frame = ReviewRecordCodec.encode(record.copy(params = record.params.map { it.copy(label = "", text = "") })).size
     var left = REVIEW_RECORD_MAX_BYTES - frame - CUT_RESERVE_BYTES * 2 * record.params.size
-    val params = record.params.map { (label, value) ->
-        val keptLabel = cutTo(label, left).also { left -= utf8Size(it) }
-        val keptValue = cutTo(value, left).also { left -= utf8Size(it) }
-        keptLabel to keptValue
+    val params = record.params.map { row ->
+        val label = cutTo(row.label, left).also { left -= utf8Size(it) }
+        val text = cutTo(row.text, left).also { left -= utf8Size(it) }
+        RecordRow(label, text, isAddress = row.isAddress)
     }
     return record.copy(params = params)
 }
@@ -179,9 +180,9 @@ internal fun requestHashOf(request: AppRequest): String = sha256Hex(request.cano
  * The rows a record keeps: the facts, such as the network's cluster and the fees, then the rows the owner read. All of them up to
  * [MAX_RECORD_ROWS]; otherwise the first rows and a note of how many were left out.
  */
-private fun keptRows(rows: List<Pair<String, String>>): List<Pair<String, String>> =
+private fun keptRows(rows: List<RecordRow>): List<RecordRow> =
     if (rows.size > MAX_RECORD_ROWS) {
-        rows.take(MAX_RECORD_ROWS - 1) + ("More" to "${rows.size - MAX_RECORD_ROWS + 1} rows not kept")
+        rows.take(MAX_RECORD_ROWS - 1) + RecordRow("More", "${rows.size - MAX_RECORD_ROWS + 1} rows not kept", isAddress = false)
     } else {
         rows
     }

@@ -18,8 +18,26 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class BtcStore(private val cache: Cache, private val usedIndexes: BtcUsedIndexes) {
 
-    /** The last scan of the account [key], or null when there is none, or the stored copy does not read. */
+    /**
+     * The last scan of the account [key], or null when there is none, or the stored copy does not read. A stored scan is used only when it passes
+     * the checks a fresh scan passes (issues #2275, #2277): one whose balance, unspent values, unspent total or transaction totals leave the coin
+     * supply reads as no scan yet, until a scan replaces it. The used-address window lives in [BtcUsedIndexes] and stays.
+     */
     suspend fun snapshot(key: String): BtcSnapshot? = try {
+        stored(key)?.also { it.requireAmounts() }
+    } catch (e: IllegalArgumentException) {
+        null
+    }
+
+    /**
+     * The addresses that the last scan of the account [key] found in use, or none when there is no stored scan or it does not read. They are read
+     * whether or not the scan's amounts pass the checks of [snapshot]: an address is not an amount, and removing a wallet or reading an account's
+     * activity needs them while its balance reads as no scan yet.
+     */
+    suspend fun addresses(key: String): List<String> = stored(key)?.addresses.orEmpty()
+
+    /** The stored scan of [key] as written, its amounts not checked; null when there is none or it does not read. */
+    private suspend fun stored(key: String): BtcSnapshot? = try {
         cache.get(CachePolicy.LastKnown, nameOf(key))?.let { SnapshotCodec.decode(it.value).values.firstOrNull() }
     } catch (e: IOException) {
         null
@@ -66,7 +84,23 @@ class BtcStore(private val cache: Cache, private val usedIndexes: BtcUsedIndexes
     private fun nameOf(key: String): String = "btc-scan/$key"
 }
 
-/** The snapshot record: a version byte, the count, then each snapshot in full, in DataOutputStream style. */
+/**
+ * Refuses, with an [IllegalArgumentException], a stored scan with an amount that a fresh scan cannot hold: a balance, an unspent value, the unspent total
+ * or a transaction's total outside the coin supply. A scan stored by Lumio 1.1.0, whose server answers were not range-checked, can hold any value.
+ */
+private fun BtcSnapshot.requireAmounts() {
+    requireAmount(confirmedSats, "the stored confirmed balance")
+    requireUnconfirmed(unconfirmedSats, "the stored unconfirmed balance")
+    requireBalance(confirmedSats + unconfirmedSats, "the stored balance")
+    for (utxo in utxos) requireAmount(utxo.valueSats, "a stored unspent value")
+    requireNotNull(sumSats(utxos.map { it.valueSats })) { "the stored unspent total is out of range" }
+    for (tx in transactions) requireNet(tx.netSats, "a stored transaction total")
+}
+
+/**
+ * The snapshot record: a version byte, the count, then each snapshot in full, in DataOutputStream style. [decode] checks the shape only; the amounts are
+ * checked when [BtcStore.snapshot] reads a scan, so [BtcStore.addresses] and [BtcStore.retain] still read a record whose amounts fail.
+ */
 private object SnapshotCodec {
     private const val VERSION = 5
     private const val MAX_ENTRIES = 256

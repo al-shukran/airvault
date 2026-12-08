@@ -30,7 +30,7 @@ internal const val MAX_ANSWER_BYTES = 4L * 1024 * 1024
  */
 internal const val MAX_RETRY_AFTER_S = 3_600L
 
-private const val SHAPE_MESSAGE = "The answer does not have the documented shape."
+internal const val SHAPE_MESSAGE = "The answer does not have the documented shape."
 private val DIGITS = Regex("[0-9]{1,80}")
 private val WHOLE = Regex("-?[0-9]{1,19}")
 private val HEX64 = Regex("[0-9a-fA-F]{64}")
