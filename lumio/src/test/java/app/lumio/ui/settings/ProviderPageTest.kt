@@ -1,5 +1,8 @@
 package app.lumio.ui.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsOn
@@ -14,6 +17,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.AnnotatedString
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
+import app.lumio.data.provider.ProviderInfos
+import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -34,6 +39,7 @@ class ProviderPageTest {
 
     private val saved = mutableListOf<String>()
     private val switched = mutableListOf<Boolean>()
+    private val opened = mutableListOf<String>()
 
     private fun show(
         savedTail: String? = null,
@@ -48,10 +54,10 @@ class ProviderPageTest {
                 ClearAirTheme {
                     ProviderPage(
                         name = "Blockscout",
-                        status = "Working",
-                        statusNote = null,
+                        status = ProviderStatus.Ready,
                         enabled = enabled,
                         onEnabled = { switched += it },
+                        info = ProviderInfos.of("blockscout"),
                         tags = emptyList(),
                         networks = networks,
                         keyed = true,
@@ -60,6 +66,7 @@ class ProviderPageTest {
                         keyError = keyError,
                         offline = null,
                         onSaveKey = { saved += it },
+                        onOpenWebsite = { opened += it },
                         onBack = {},
                         onLock = {},
                         backLabel = backLabel,
@@ -83,6 +90,37 @@ class ProviderPageTest {
         compose.onNodeWithTag("provider-enabled").assertIsOn().performClick()
 
         assertEquals(listOf(false), switched)
+    }
+
+    @Test
+    fun theWebsiteRowOpensTheProvidersSite() {
+        show()
+
+        compose.onNodeWithTag(PROVIDER_WEBSITE_TAG).performClick()
+
+        assertEquals(listOf("https://blockscout.com"), opened)
+    }
+
+    @Test
+    fun eachFactRowComesFromTheProviderRecord() {
+        show()
+
+        compose.onNodeWithText("blockscout.com", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Balances, history").assertExists()
+        compose.onNodeWithText("✓ Working · explorer").assertExists()
+    }
+
+    @Test
+    fun aPastedKeyIsSavedTrimmedAtOnce() {
+        show()
+        compose.runOnIdle {
+            val clipboard = ApplicationProvider.getApplicationContext<Context>().getSystemService(ClipboardManager::class.java)
+            clipboard.setPrimaryClip(ClipData.newPlainText("key", "  7f3a9c12  "))
+        }
+
+        compose.onNodeWithTag("api-key-paste").performClick()
+
+        assertEquals(listOf("7f3a9c12"), saved)
     }
 
     @Test

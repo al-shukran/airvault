@@ -2,6 +2,7 @@ package app.lumio
 
 import app.lensly.app.SessionAttachment
 import app.lensly.core.vault.VaultSession
+import app.lensly.core.vault.VaultSessionClosed
 import app.lumio.btc.AddressStatsCache
 import app.lumio.btc.BtcStore
 import app.lumio.btc.BtcUsedIndexes
@@ -29,6 +30,7 @@ import app.lumio.send.ArrivalNotice
 import app.lumio.send.NoArrivalNotice
 import app.lumio.send.SendArrivals
 import app.lumio.wallets.WalletsBoard
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -149,8 +151,20 @@ class LumioVault(
     /**
      * The scope of the work that reads or writes through this vault: scan passes, the first sync, the coin activity preload and the arrival watches. Such work copies keys
      * from [session], and closing the session zeroes only the Vault Key, so [wipe] cancels this scope: a locked vault holds nothing that is still running.
+     *
+     * A lock does not wait for this work. Work that was blocked outside a suspension point when the scope was cancelled can reach [session] after it closed, and
+     * then fails with [VaultSessionClosed]: once the scope is cancelled, that failure ends the work quietly, as a cancellation. Every other failure, and a
+     * closed-session failure while the scope is still active, goes to the thread's uncaught-exception handler.
      */
-    internal val scans = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    internal val scans: CoroutineScope = SupervisorJob().let { job ->
+        CoroutineScope(
+            job + Dispatchers.Default + CoroutineExceptionHandler { _, failure ->
+                if (failure is VaultSessionClosed && !job.isActive) return@CoroutineExceptionHandler
+                val thread = Thread.currentThread()
+                thread.uncaughtExceptionHandler?.uncaughtException(thread, failure)
+            },
+        )
+    }
 
     /**
      * The sent transactions this vault watches. They poll on [scans] and read through this vault, so a watch ends with the vault and never reads through
@@ -158,6 +172,7 @@ class LumioVault(
      */
     internal val arrivals = SendArrivals(scans, arrivalNotice, foreground)
 
+    /** Cancels [scans] and drops what this vault keeps. [app.lensly.app.VaultHolder] calls it while [session] is still open, then closes the session. */
     override fun wipe() {
         scans.cancel()
         arrivals.clear()

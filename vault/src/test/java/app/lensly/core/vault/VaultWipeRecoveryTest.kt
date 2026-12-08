@@ -1,6 +1,10 @@
 package app.lensly.core.vault
 
+import app.lensly.ui.camera.PhotoStore
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -80,7 +84,14 @@ class VaultWipeRecoveryTest {
     @Test
     fun anEraseThatCannotWriteItsMarkerIsNotAnEraseThatKeepsTheVault() {
         var erased = 0
-        val withHook = Vault(layout, keys, clock, KDF, onErased = { erased++ })
+        // The folder takes no new file, so the marker cannot be written. It takes changes again once the keys are deleted, so the files go.
+        val filesGoAfterTheKeys = object : VaultKeys by keys {
+            override fun deleteAll() {
+                giveBack(layout.root)
+                keys.deleteAll()
+            }
+        }
+        val withHook = Vault(layout, filesGoAfterTheKeys, clock, KDF, onErased = { erased++ })
         createVault()
         // Neither failure copy verifies, so the next try erases the vault before it checks the password.
         File(layout.root, "failures.bin").writeBytes(ByteArray(64))
@@ -93,8 +104,40 @@ class VaultWipeRecoveryTest {
         giveBack(layout.root)
         assertTrue(result is UnlockResult.Erased, "Expected Erased but was $result")
         assertEquals(1, erased)
+        // No marker records the erase: the key file that is gone does.
+        assertFalse(layout.wipeMarker.exists())
+        assertFalse(layout.vaultKey.exists())
         assertNull(keys.folderKeyIds().firstOrNull())
         assertNeverOpens(attempt(APP))
+    }
+
+    @Test
+    fun theEraseRemovesThePromotionMarkerAndTheKeyFileFirst() {
+        createVault()
+        unlocked(attempt(APP)).close()
+        assertTrue(layout.promotionMarker.exists())
+        // A task on the sealer holds the erase at its wait for the photo copies, before the other files.
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        PhotoStore.sealer.execute {
+            started.countDown()
+            release.await(30, TimeUnit.SECONDS)
+        }
+        assertTrue(started.await(10, TimeUnit.SECONDS))
+        val erase = thread { vault.wipe() }
+        try {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            while (layout.vaultKey.exists() && System.nanoTime() < deadline) Thread.sleep(10)
+
+            assertFalse(layout.vaultKey.exists(), "The key file is still there while the erase waits for the photo copies")
+            assertFalse(layout.promotionMarker.exists())
+            assertTrue(layout.header.exists())
+            assertTrue(layout.wipeMarker.exists())
+        } finally {
+            release.countDown()
+            erase.join(30_000)
+        }
+        assertFalse(layout.root.exists())
     }
 
     @Test
