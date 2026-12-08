@@ -59,6 +59,7 @@ internal object Fields {
     val format = FieldPath("solana.format")
     val recentBlockhash = FieldPath("solana.recentBlockhash")
     val numRequiredSignatures = FieldPath("solana.numRequiredSignatures")
+    val baseFee = FieldPath("solana.baseFee")
     val instructions = FieldPath("solana.instructions")
     val maxFee = FieldPath("solana.maxFee")
     val program = FieldPath("solana.program")
@@ -236,7 +237,7 @@ private fun SolanaRequestReview.facts(): List<ReviewRow> {
     return buildList {
         add(ReviewRow("Instructions", DisplayValue.Text(messageInstructionCount().toString()), Fields.instructions))
         add(ReviewRow("Fee Payer", DisplayValue.Text(shortAddress(feePayer), mono = true), Fields.feePayer))
-        add(ReviewRow("Base Fee", DisplayValue.Text("${unsignedText(baseFeeLamports)} lamports", mono = true), Fields.numRequiredSignatures))
+        add(ReviewRow("Base Fee", DisplayValue.Text("${unsignedText(baseFeeLamports)} lamports", mono = true), Fields.baseFee))
         add(ReviewRow("Priority Fee", DisplayValue.Text("$bound${unsignedText(priorityFeeLamports)} lamports", mono = true), Fields.microLamports))
         add(ReviewRow("Max Fee", DisplayValue.Text("$bound${unsignedText(maxFeeLamports)} lamports", mono = true), Fields.maxFee))
         mints.singleOrNull()?.let { add(ReviewRow("Mint", DisplayValue.Text(mintText(it), mono = true), Fields.mint)) }
@@ -525,7 +526,7 @@ private fun SolanaRequestReview.accounted(field: SolanaSignedField, chain: Chain
     } else {
         Accounted(emptyList(), mapOf(Fields.version to VERSION_REASON))
     }
-    is SolanaSignedField.RequiredSignatures -> Accounted(emptyList())
+    is SolanaSignedField.RequiredSignatures -> Accounted(emptyList(), mapOf(Fields.numRequiredSignatures to REQUIRED_SIGNATURES_REASON))
     is SolanaSignedField.ReadonlySigned -> Accounted(emptyList(), mapOf(Fields.numReadonlySigned to ROLE_REASON))
     is SolanaSignedField.ReadonlyUnsigned -> Accounted(emptyList(), mapOf(Fields.numReadonlyUnsigned to ROLE_REASON))
     is SolanaSignedField.AccountKeys -> keysAccounted(field, chain)
@@ -593,12 +594,18 @@ private const val DECIMALS_REASON =
         "a known token by its symbol, an unknown token as 'an unknown token' with its decimal count in brackets"
 
 /**
- * The reason for the header counts, the account roles and the writable flags. They decide only whether an account may be written. The
- * decoded programs never branch on the flag, so another flag makes the transaction fail or leaves its effect unchanged.
+ * The reason for the read-only header counts, the account roles and the writable flags. They decide only whether an account may be
+ * written. The decoded programs never branch on the flag, so another flag makes the transaction fail or leaves its effect unchanged.
  */
 private const val ROLE_REASON =
     "these decide only whether an account may be written; the shown program, data and accounts decide what each instruction does, " +
         "so another flag either makes the transaction fail or leaves its effect unchanged; it cannot change where value goes"
+
+/**
+ * The reason for the header's count of required signatures: the signer, fee payer and other required signer rows show each required
+ * signer's address once, so their number is the count (#2219).
+ */
+private const val REQUIRED_SIGNATURES_REASON = "the count of required signers is the number of signer addresses this review shows"
 
 /** The reason for the key table and the indices: each key is shown by its row or excluded under its own reason. */
 private const val KEY_ORDER_REASON =
