@@ -25,7 +25,6 @@ import androidx.navigation.NavHostController
 import app.airvault.chains.evm.CALLDATA_HASH_LABEL
 import app.airvault.chains.evm.calldataHash
 import app.airvault.chains.evm.signer.showsCalldataHash
-import app.airvault.core.islands.PairedSignature
 import app.airvault.core.model.AccountId
 import app.airvault.core.model.AddressGroups
 import app.lensly.DebugBtcFixture
@@ -167,7 +166,7 @@ private sealed interface SendStep {
     class Mismatch(val send: PreparedSend, val requestId: ByteArray, val parts: List<String>) : SendStep
 
     /** Lensly's signature is held in memory, and the transaction waits for Last Chance. Leaving the page discards it. */
-    class Signed(val send: PreparedSend, val machine: SubmitMachine<PairedSignature<ByteArray>, String>) : SendStep
+    class Signed(val send: PreparedSend, val machine: SubmitMachine<*, String>) : SendStep
 
     /** The owner ended the send before Lensly's signature was scanned, so nothing reached Lumio. */
     class Declined(val send: PreparedSend) : SendStep
@@ -351,7 +350,7 @@ internal fun SendRoute(
                                 val send = scanning.send
                                 // The nonce is recorded once the network accepted the send, or may hold it, so a later send with it warns (#1894).
                                 EvmOwnPending.recordingBroadcast(record = { EvmSentNonces.add(session, walletId, chain.chainId, send.from, send.nonce) }) {
-                                    EvmSend.broadcast(reads, chain, sent)
+                                    EvmSend.broadcast(reads, sent)
                                 }.also { txid ->
                                     attempts.recordBroadcast(send.sendId, send.from, NetworkId(Networks.evm(chain.chainId), chain.testnet), txid, send.maxFeeWei, AttemptSlot.Evm(send.nonce), maxFeePerGas = send.maxFeePerGas)
                                 }
