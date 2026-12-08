@@ -85,14 +85,14 @@ class TxAttemptStoreTest {
 
     private fun hashOf(n: Int): String = "0x" + n.toString(16).padStart(64, '0')
 
-    private fun solanaPlan(send: String = SEND, token: SplSendToken? = null): SolanaSendPlan = SolanaSendPlan(
+    private fun solanaPlan(send: String = SEND, token: SplSendToken? = null, nonce: ByteArray = ByteArray(32) { 9 }): SolanaSendPlan = SolanaSendPlan(
         network = SOLANA_MAINNET,
         account = SolanaSendAccount(index = 0, key = ByteArray(32) { 3 }, sourceFingerprint = null),
         recipient = ByteArray(32) { 4 },
         lamports = if (token == null) 1_000_000L else 0L,
         feeLamports = 5_000L,
         priorityFeeLamports = 100_000L,
-        blockhash = ByteArray(32) { 9 },
+        blockhash = nonce,
         requestId = ByteArray(16) { 1 },
         message = ByteArray(0),
         token = token,
@@ -372,6 +372,45 @@ class TxAttemptStoreTest {
         // The shown coin is not this token, so the asset is named by its mint.
         assertEquals(MINT, attempt.asset?.contract)
         assertEquals(6, attempt.asset?.decimals)
+    }
+
+    @Test
+    fun attemptsOfGivesTheAttemptsOfThatAccountOnly() = runBlocking {
+        store.record(SEND, ACCOUNT, ETH, hashOf(1), fee, AttemptSlot.Evm(1), 1L)
+        store.record(OTHER, ACCOUNT, ETH, hashOf(2), fee, AttemptSlot.Evm(2), 2L)
+        store.record(SEND, EVM_TO, ETH, hashOf(3), fee, AttemptSlot.Evm(3), 3L)
+
+        assertEquals(setOf(hashOf(1), hashOf(2)), store.attemptsOf(ACCOUNT).map { it.txid }.toSet())
+        assertEquals(listOf(hashOf(3)), store.attemptsOf(EVM_TO).map { it.txid })
+        assertEquals(emptyList<SendAttempt>(), store.attemptsOf("0x00000000000000000000000000000000000000bb"))
+    }
+
+    @Test
+    fun anAttemptKeepsItsSendId() = runBlocking {
+        store.record(SEND, ACCOUNT, ETH, hashOf(1), fee, AttemptSlot.Evm(1), 1L)
+
+        assertEquals(SEND, store.attempts(SEND).single().sendId)
+        assertEquals(SEND, store.attemptsOf(ACCOUNT).single().sendId)
+    }
+
+    @Test
+    fun aSolanaSendThatNamesAPendingSendsNonceIsThatSendsNextAttemptOfKindReplace() = runBlocking {
+        store.recordSolanaBroadcast(solanaPlan(send = SEND), setup = false, txid = hashOf(1), shown = SolanaAssets.native)
+        store.recordSolanaBroadcast(solanaPlan(send = OTHER), setup = false, txid = hashOf(2), shown = SolanaAssets.native)
+
+        val attempts = store.attempts(SEND)
+        assertEquals(listOf(hashOf(1), hashOf(2)), attempts.map { it.txid })
+        assertEquals(listOf(AttemptKind.SEND, AttemptKind.REPLACE), attempts.map { it.kind })
+        assertEquals(0, store.countOf(OTHER))
+    }
+
+    @Test
+    fun aSolanaSendWithAnotherNonceIsANewSend() = runBlocking {
+        store.recordSolanaBroadcast(solanaPlan(send = SEND), setup = false, txid = hashOf(1), shown = SolanaAssets.native)
+        store.recordSolanaBroadcast(solanaPlan(send = OTHER, nonce = ByteArray(32) { 8 }), setup = false, txid = hashOf(2), shown = SolanaAssets.native)
+
+        assertEquals(listOf(AttemptKind.SEND), store.attempts(SEND).map { it.kind })
+        assertEquals(listOf(AttemptKind.SEND), store.attempts(OTHER).map { it.kind })
     }
 
     @Test

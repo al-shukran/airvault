@@ -19,6 +19,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.core.net.toUri
 import androidx.navigation.NavHostController
 import app.airvault.core.model.AccountId
+import app.airvault.core.model.AddressGroups
 import app.lensly.app.SOLANA_FAMILY
 import app.lensly.app.VaultGate
 import app.lensly.app.addressNotesOf
@@ -47,7 +48,9 @@ import app.lumio.data.provider.solana.SOLANA_MAINNET
 import app.lumio.data.rpc.JsonRpc
 import app.lumio.data.sched.Priority
 import app.lumio.data.tx.AttemptFeeDetail
+import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.SendAttempt
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxAttemptStore
 import app.lumio.data.tx.afterBroadcast
@@ -61,6 +64,7 @@ import app.lumio.isFirstTime
 import app.lumio.lookalikeWarnings
 import app.lumio.nameOrAddress
 import app.lumio.nameWithEnds
+import app.lumio.notesName
 import app.lumio.onVault
 import app.lumio.pair.PairedWallet
 import app.lumio.pair.PairedWallets
@@ -86,6 +90,7 @@ import app.lumio.ui.send.SendShowPage
 import app.lumio.ui.scan.ReplyReading
 import app.lumio.ui.send.SignatureScanScreen
 import app.lumio.ui.send.SignedSendSteps
+import app.lumio.ui.send.PendingNonceRow
 import app.lumio.ui.send.SolanaFeeSheet
 import app.lumio.ui.send.SummaryRow
 import app.lumio.ui.send.rememberSendOffline
@@ -95,6 +100,10 @@ import fr.acinq.bitcoin.Base58
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.math.RoundingMode
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -218,6 +227,8 @@ internal fun SolanaSendRoute(
     // The Priority Fee switch of the fee sheet. It is saved, so that a rotation keeps the owner's choice.
     var priorityFee by rememberSaveable { mutableStateOf(false) }
     var feeSheet by remember { mutableStateOf(false) }
+    // The pending attempt of this account whose nonce value the send names, read with the nonce account. The fee sheet says this send takes its place.
+    var reused by remember { mutableStateOf<SendAttempt?>(null) }
 
     // The chosen coin is offered once the account's coins are read. Until then, and for a token that the send does not offer, the send goes no further.
     val coinOffered = assets.any { it.key == selectedKey }
@@ -236,27 +247,36 @@ internal fun SolanaSendRoute(
     val networkLabel = solanaNetworkName(network)
     val feeText = "${SolanaSendInput.format(BigInteger.valueOf(SOLANA_FEE_LAMPORTS))} SOL"
 
-    /** The rent of the one-time setup while [from] has no nonce account, or null once it has one or when the chain cannot be read. */
-    suspend fun setupRentOf(from: SolanaSendAccount): Long? = runCatching {
+    /** The nonce path of [from], or null when the chain cannot be read or its nonce account cannot be used. */
+    suspend fun noncePathOf(from: SolanaSendAccount): SolanaNoncePath? = runCatching {
         val state = scheduler.run(SolanaAccountRead(network, Base58.encode(SolanaNonce.accountOf(from.key))), Priority.FOREGROUND)
-        if (SolanaSend.noncePath(state, from.key) == SolanaNoncePath.Setup) {
-            scheduler.run(RentExemptMinimum(network, SolanaNonce.ACCOUNT_BYTES), Priority.FOREGROUND)
-        } else {
-            null
-        }
+        SolanaSend.noncePath(state, from.key)
     }.getOrNull()
 
-    // The balance, the coins and the setup's rent are read once the account is known: SOL, then the SPL tokens that the account holds. A failed token read leaves SOL alone.
+    /** The rent of the one-time setup while [path] is the setup, or null once the account has a nonce account or when the chain cannot be read. */
+    suspend fun setupRentOf(path: SolanaNoncePath?): Long? = if (path != SolanaNoncePath.Setup) {
+        null
+    } else {
+        runCatching { scheduler.run(RentExemptMinimum(network, SolanaNonce.ACCOUNT_BYTES), Priority.FOREGROUND) }.getOrNull()
+    }
+
+    // The balance, the coins, the setup's rent and a pending send that names the same nonce are read once the account is known: SOL, then the SPL tokens
+    // that the account holds. A failed token read leaves SOL alone.
     LaunchedEffect(account) {
         val from = account ?: return@LaunchedEffect
+        val attempts = app.lumioVault()?.takeIf { it.session === session }?.attempts
         val read = withContext(io) {
             val sol = runCatching { scheduler.run(NativeBalance(network, from.address), Priority.FOREGROUND) }.getOrNull()
             val tokens = runCatching { scheduler.run(SplTokenBalances(network, from.address), Priority.FOREGROUND) }.getOrDefault(emptyList())
-            Triple(sol, SolanaAssets.choices(tokens, ChainHoldings.solanaNames(app)), setupRentOf(from))
+            Triple(sol, SolanaAssets.choices(tokens, ChainHoldings.solanaNames(app)), noncePathOf(from))
         }
+        val path = read.third
         balance = read.first
         assets = read.second
-        setupRent = read.third
+        setupRent = withContext(io) { setupRentOf(path) }
+        reused = withContext(io) {
+            runCatching { attempts?.attemptsOf(from.address) }.getOrNull()?.let { reusedNonceAttempt(it, (path as? SolanaNoncePath.Durable)?.nonceValue) }
+        }
         coinsRead = true
     }
 
@@ -438,7 +458,7 @@ internal fun SolanaSendRoute(
             balance = withContext(io) {
                 runCatching { scheduler.run(NativeBalance(network, from.address), Priority.FOREGROUND) }.getOrNull()
             }
-            setupRent = withContext(io) { setupRentOf(from) }
+            setupRent = withContext(io) { setupRentOf(noncePathOf(from)) }
         }
     }
 
@@ -549,13 +569,22 @@ internal fun SolanaSendRoute(
                 onBack = { step = SolanaSendStep.Recipient },
                 onLock = onLock,
             )
+            val pending = remember(reused, own, addressBook) {
+                reused?.let { attempt ->
+                    val name = attempt.recipient?.let { addressNotesOf(it, SOLANA_FAMILY, own, addressBook) }?.let(::notesName)?.takeIf { it.isNotEmpty() }
+                    PendingNonceRow(pendingNonceLine(attempt, name, ZoneId.systemDefault()))
+                }
+            }
             SolanaFeeSheet(
                 visible = feeSheet,
                 networkFee = "${SolanaSendInput.format(BigInteger.valueOf(SOLANA_FEE_LAMPORTS))} SOL",
                 timing = "About 1 second on $networkLabel",
                 priority = priorityFee,
+                // A token send's fee counts the recipient's token account as new: whether it exists is read at review, and the line never names less.
+                priorityFee = "${SolanaSendInput.format(BigInteger.valueOf(if (token == null) SolanaSend.sendPriorityFee(true) else SolanaSplSend.sendPriorityFee(true, recipientAccountExists = false)))} SOL",
                 onApply = { priorityFee = it },
                 onClose = { feeSheet = false },
+                pending = pending,
             )
             if (assets.size > 1) {
                 SendOptionSheet(
@@ -795,9 +824,26 @@ private fun assetDetail(asset: SolanaSendAsset): String {
 }
 
 /**
+ * The line of a pending send in the fee sheet's Nonce section: its amount and asset, to [name] or else the short form of its recipient, and the time it was
+ * sent in [zone], as "12.5 SOL to Lena Park · sent 14:02". A part the attempt does not hold, as one stored before it kept them, is left out.
+ */
+internal fun pendingNonceLine(attempt: SendAttempt, name: String?, zone: ZoneId): String {
+    val sent = "sent ${PENDING_CLOCK.format(Instant.ofEpochMilli(attempt.sentAtMs).atZone(zone))}"
+    val amount = attempt.amount
+    val asset = attempt.asset
+    val what = if (amount != null && asset != null) "${SolanaAssets.text(amount, asset.decimals)} ${asset.symbol}" else null
+    val to = attempt.recipient?.let { "to ${name?.let(::isolated) ?: AddressGroups.compact(it)}" }
+    val head = listOfNotNull(what, to).joinToString(" ")
+    return if (head.isEmpty()) sent else "$head · $sent"
+}
+
+private val PENDING_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
+
+/**
  * Stores the broadcast of a Solana transaction. A one-time setup creates the nonce account and is not a send, so it stores no attempt. A send's slot is
- * its durable nonce value, which its plan carries as the blockhash. A token send's asset is the token, by its mint, named as [shown] names it, or by its mint
- * when [shown] is another coin; a SOL send's asset is SOL.
+ * its durable nonce value, which its plan carries as the blockhash. A send that names the nonce value of another send's pending attempt takes that send's
+ * place, so it is stored as that send's next attempt, of the kind REPLACE. A token send's asset is the token, by its mint, named as [shown] names it, or by
+ * its mint when [shown] is another coin; a SOL send's asset is SOL.
  */
 internal suspend fun TxAttemptStore?.recordSolanaBroadcast(plan: SolanaSendPlan, setup: Boolean, txid: String, shown: SolanaSendAsset) {
     if (setup) return
@@ -810,8 +856,10 @@ internal suspend fun TxAttemptStore?.recordSolanaBroadcast(plan: SolanaSendPlan,
             TxAsset(contract = token.mint, symbol = symbol, name = symbol, decimals = token.decimals)
         }
         val amount = token?.amount?.toString()?.let(::BigInteger) ?: BigInteger.valueOf(plan.lamports)
+        val replaced = this?.let { store -> reusedNonceAttempt(store.attemptsOf(plan.senderAddress).filter { it.sendId != plan.sendId }, plan.blockhash) }?.sendId
         recordBroadcast(
-            plan.sendId, plan.senderAddress, plan.network, txid, BigInteger.valueOf(plan.feeLamports), AttemptSlot.Solana(plan.blockhash.toHex()),
+            replaced ?: plan.sendId, plan.senderAddress, plan.network, txid, BigInteger.valueOf(plan.feeLamports), AttemptSlot.Solana(plan.blockhash.toHex()),
+            kind = if (replaced != null) AttemptKind.REPLACE else AttemptKind.SEND,
             amount = amount, asset = asset, recipient = plan.recipientAddress, feeDetail = AttemptFeeDetail.Solana(plan.priorityFeeLamports),
         )
     }

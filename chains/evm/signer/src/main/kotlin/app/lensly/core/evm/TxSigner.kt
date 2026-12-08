@@ -23,8 +23,7 @@ object TxSigner {
      */
     fun signatureOf(signData: ByteArray, signed: EvmSigned, signDigest: (ByteArray) -> EcdsaSignature): ByteArray {
         val tx = signed.tx
-        val payload = tx.encode()
-        require(payload != null && payload.contentEquals(signData)) { CANNOT_BE_READ }
+        val payload = payloadOf(signData, signed)
         val signature = signDigest(Hash.sha3(payload))
         val v = when (tx.type) {
             TxType.LEGACY_EIP155 -> BigInteger.valueOf(signature.recoveryId.toLong())
@@ -34,6 +33,13 @@ object TxSigner {
             TxType.EIP1559, TxType.EIP2930 -> byteArrayOf(signature.recoveryId.toByte())
         }
         return signature.r + signature.s + v
+    }
+
+    /** The payload that [signed] rebuilds, which must be [signData]: when they differ, it refuses. It reads no key, so a signer runs it first. */
+    fun payloadOf(signData: ByteArray, signed: EvmSigned): ByteArray {
+        val payload = signed.tx.encode()
+        require(payload != null && payload.contentEquals(signData)) { CANNOT_BE_READ }
+        return payload
     }
 
     /**

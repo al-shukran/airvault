@@ -14,6 +14,7 @@ import app.lensly.core.solana.SolanaTransaction
 import app.lensly.core.ur.SolSignRequestEncoder
 import app.lensly.core.ur.SolSignature
 import app.lensly.core.wallet.Ed25519Signer
+import app.lensly.core.wallet.toHex
 import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.Broadcast
 import app.lumio.data.provider.NativeBalance
@@ -26,6 +27,8 @@ import app.lumio.data.provider.SolanaBlockHeight
 import app.lumio.data.provider.solana.SOLANA_MAINNET
 import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
+import app.lumio.data.tx.AttemptSlot
+import app.lumio.data.tx.SendAttempt
 import com.sparrowwallet.hummingbird.UR
 import fr.acinq.bitcoin.Base58
 import java.math.BigDecimal
@@ -104,6 +107,16 @@ sealed interface SolanaNoncePath {
 
 /** What the owner reads when the one-time setup is refused because its blockhash has aged out. Nothing was created, so the setup is started again. */
 internal const val SETUP_EXPIRED = "The setup is too old for the network, so no nonce account was made. Start the setup again. Sign and scan back within about a minute."
+
+/**
+ * The attempt among [attempts] that a new send naming [nonceValue] would reuse the nonce of: an attempt whose durable nonce value is [nonceValue], the one
+ * sent last when there are several. A durable transaction that lands advances the nonce, so an attempt with the same value has not landed and can still
+ * land, and only one of the two can go through. Null when no attempt names it, and when [nonceValue] is null, as for the one-time setup, which names no nonce.
+ */
+fun reusedNonceAttempt(attempts: List<SendAttempt>, nonceValue: ByteArray?): SendAttempt? {
+    val value = nonceValue?.toHex() ?: return null
+    return attempts.filter { (it.slot as? AttemptSlot.Solana)?.nonceValue == value }.maxByOrNull { it.sentAtMs }
+}
 
 /** What the owner reads when a send is refused because the nonce it names has moved since the send was prepared. */
 internal const val NONCE_MOVED = "The nonce no longer matches this send. Prepare the send again."
