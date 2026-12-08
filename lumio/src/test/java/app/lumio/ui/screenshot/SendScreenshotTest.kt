@@ -389,6 +389,33 @@ class SendScreenshotTest {
         )
     }
 
+    /** The approved sent frame for Ethereum (sent-eth, 411 dp at 100 % font), with its copy. */
+    @Composable
+    private fun EthereumSentFrame() = SendOnItsWayPage(
+        headline = "Your ETH Is on Its Way",
+        summary = "4.85 ETH to 0x9f8F 72aA 9304 c8B5 93d5 55F1 2eF6 589c C3A5 79A2",
+        network = "Ethereum",
+        timing = "Waiting for the network to confirm the transaction.",
+        recipient = "0x9f8F 72aA 9304 c8B5 93d5 55F1 2eF6 589c C3A5 79A2",
+        signedAtMs = GOLDEN_CLOCK_MS,
+        sentAtMs = GOLDEN_CLOCK_MS,
+        arrived = false,
+        explorerLabel = "View on Explorer",
+        onExplorer = {},
+        onDone = {},
+        onCancel = {},
+        backLabel = "",
+        onBack = {},
+        onLock = {},
+    )
+
+    @Test
+    fun ethereumSendOnItsWayFrame() = compose.lumioSnapshot("ethereum_send_on_its_way_frame") { EthereumSentFrame() }
+
+    @Test
+    @Config(qualifiers = LUMIO_LIGHT_QUALIFIERS)
+    fun ethereumSendOnItsWayFrameLight() = compose.lumioSnapshot("ethereum_send_on_its_way_frame_light") { EthereumSentFrame() }
+
     @Test
     fun ethereumSendOnItsWay() = compose.lumioSnapshot("ethereum_send_on_its_way", frame = SEND_FRAME) {
         OnTestnet { SendOnItsWayPage(
@@ -403,6 +430,7 @@ class SendScreenshotTest {
             explorerLabel = "View on Explorer",
             onExplorer = {},
             onDone = {},
+            onCancel = {},
             backLabel = "",
             onBack = {},
             onLock = {},
@@ -477,15 +505,26 @@ class SendScreenshotTest {
             }
         }
 
+    /** The Amount page at 130% and 200% with a To name that would break inside a word: its Change action moves under the name (#1795). */
+    @Test
+    fun sendAmountLargeFont() = compose.clearAirSnapshot("send_amount_font_1_3", frame = DpSize(360.dp, 740.dp), fontScale = 1.3f) {
+        FrameAmountPage(toTitle = "Family Savings and Travel Wallet", toIndex = "#1")
+    }
+
+    @Test
+    fun sendAmountLargestFont() = compose.clearAirSnapshot("send_amount_font_2", frame = DpSize(360.dp, 740.dp), fontScale = 2f) {
+        FrameAmountPage(toTitle = "Family Savings and Travel Wallet", toIndex = "#1")
+    }
+
     /** The Amount page of the approved frames: 0.25 MON from PulsarNova to FelixStone, with the Monad Testnet fee and its note. */
     @Composable
-    private fun FrameAmountPage() {
+    private fun FrameAmountPage(toTitle: String = "FelixStone", toIndex: String = "#0") {
         SendAmountPage(
             symbol = "MON",
-            toTitle = "FelixStone",
+            toTitle = toTitle,
             toDetail = "Your account",
             toAddress = frameTo,
-            toIndex = "#0",
+            toIndex = toIndex,
             fromTitle = "PulsarNova",
             fromIndex = "#5",
             fromDetail = "12.5 MON available",

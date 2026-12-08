@@ -62,8 +62,12 @@ import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirStatusMark
 import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.ClearAirTone
+import app.lumio.ui.kit.ValueLayout
+import app.lumio.ui.kit.ValueRow
 import app.lumio.ui.kit.canonicalAddress
+import app.lumio.ui.kit.lineWidth
 import app.lumio.ui.kit.spokenAddress
+import app.lumio.ui.kit.valuesStack
 import app.lumio.ui.shell.LumioPageScreen
 import kotlin.math.floor
 import kotlin.math.max
@@ -327,20 +331,31 @@ fun SendAmountPage(
         SendStepper(current = STEP_AMOUNT)
         SendStepLabel(name = "Amount", number = STEP_AMOUNT + 1, modifier = Modifier.padding(top = 5.dp))
         SendGroupHeading(text = "To", top = 22.dp)
-        ClearAirRow(
-            title = toTitle,
-            index = toIndex,
-            description = toDetail.ifBlank { null },
-            descriptionAddress = rowDetailAddress(toAddress),
-            address = rowFooterAddress(toAddress),
-            descriptionSpoken = rowDetailSpoken(toDetail, toAddress),
-            titleLift = 2.dp,
-            indexLift = 2.5.dp,
-            leading = { ClearAirMonogram(text = monogramOf(toTitle)) },
-            trailing = { ClearAirTextAction(text = "Change", onClick = onChangeRecipient) },
-            compact = true,
-            modifier = Modifier.fullBleed(),
-        )
+        // The To row's Change action stacks under the name when the name would break inside a word (#1795, D3 C).
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val widthPx = with(LocalDensity.current) { (maxWidth + ClearAirSpacing.gutter + ClearAirSpacing.gutter).roundToPx() }
+            val changePx = with(LocalDensity.current) { ClearAirSpacing.touchTarget.roundToPx() }
+            val valuePx = maxOf(rememberTextMeasurer().lineWidth("Change", ClearAirType.rowTitle), changePx)
+            // The address under the name is one unbreakable run: a row whose address cannot fit beside the Change action stacks it (#1795, D3 C).
+            val addressRun = buildAnnotatedString { withStyle(SpanStyle(fontFamily = ClearAirType.address.fontFamily)) { append(rowDetailAddress(toAddress).orEmpty()) } }
+            val row = ValueRow(title = toTitle, index = toIndex, description = toDetail.ifBlank { null }, descriptionRun = addressRun, valuePx = valuePx, chevron = false)
+            val stacked = valuesStack(listOf(row), widthPx)
+            ClearAirRow(
+                title = toTitle,
+                index = toIndex,
+                description = toDetail.ifBlank { null },
+                descriptionAddress = rowDetailAddress(toAddress),
+                address = rowFooterAddress(toAddress),
+                descriptionSpoken = rowDetailSpoken(toDetail, toAddress),
+                titleLift = 2.dp,
+                indexLift = 2.5.dp,
+                leading = { ClearAirMonogram(text = monogramOf(toTitle)) },
+                trailing = { ClearAirTextAction(text = "Change", onClick = onChangeRecipient) },
+                compact = true,
+                modifier = Modifier.fullBleed(),
+                valueLayout = ValueLayout(widthPx, valuePx, stacked),
+            )
+        }
         SendGroupHeading(text = "From", top = 5.dp)
         ClearAirRow(
             title = fromTitle,

@@ -5,8 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -28,6 +29,9 @@ import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
+
+/** The height of a provider row, as the frame draws it: the rows of a group sit 62 dp apart. */
+private val ROW_HEIGHT = 62.dp
 
 /**
  * A row of an ordered list of providers: its [number] in a ring, the provider's [title], and under it the status word in the colour of its state, with a
@@ -59,8 +63,8 @@ internal fun ProviderOrderRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 62.dp)
-            .padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.xs),
+            .height(ROW_HEIGHT)
+            .padding(horizontal = ClearAirSpacing.gutter),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(modifier = Modifier.size(22.dp).border(1.5.dp, palette.ink3, CircleShape), contentAlignment = Alignment.Center) {
@@ -87,7 +91,7 @@ internal fun ProviderOrderRow(
         }
         if (dragHandle != null) {
             Spacer(Modifier.width(ClearAirSpacing.xs))
-            Box(modifier = dragHandle.size(ClearAirSpacing.touchTarget), contentAlignment = Alignment.Center) {
+            Box(modifier = dragHandle.size(ClearAirSpacing.touchTarget).testTag("provider-handle"), contentAlignment = Alignment.CenterEnd) {
                 ClearAirIcon(glyph = ClearAirGlyph.DRAG, color = palette.ink3, size = 20.dp)
             }
         } else if (onClick != null) {

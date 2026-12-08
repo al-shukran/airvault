@@ -1,10 +1,10 @@
 package app.lumio.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,8 +33,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import app.lensly.core.registry.NetworkEntry
 import app.lensly.ui.components.ChainIcon
 import app.lensly.ui.components.lumioPress
@@ -50,7 +54,6 @@ import app.lumio.ui.kit.ClearAirMonogram
 import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.ClearAirStatusMark
 import app.lumio.ui.kit.ClearAirSwitch
-import app.lumio.ui.kit.ClearAirTag
 import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.ClearAirTone
 import app.lumio.ui.wallets.ROW_DIVIDER_INDENT
@@ -62,7 +65,7 @@ fun NetworksSettingsPage(
     onBack: () -> Unit,
     onLock: () -> Unit,
     backLabel: String = SETTINGS_BACK,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable () -> Unit,
 ) {
     SettingsPageScreen(SettingsPage.NETWORKS, offline, onBack, onLock, backLabel = backLabel, content = content)
 }
@@ -254,7 +257,7 @@ internal fun ChainRow(
             }
             Spacer(Modifier.width(ClearAirSpacing.sm))
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.Top) {
                     Text(
                         text = chain.name,
                         modifier = Modifier.weight(1f, fill = false).offset(y = (-1.5).dp),
@@ -263,7 +266,7 @@ internal fun ChainRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (default) ClearAirTag(text = "DEFAULT", modifier = Modifier.padding(start = 6.dp, top = 2.dp, bottom = 2.dp))
+                    if (default) DefaultTag(modifier = Modifier.padding(start = 6.dp).offset(y = (-1.5).dp))
                 }
                 Text(text = "ID ${chain.chainId} · $line", modifier = Modifier.offset(y = 2.dp), style = ClearAirType.caption, color = palette.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -280,5 +283,27 @@ internal fun ChainRow(
         ) {
             ClearAirSwitch(checked = on, enabled = !busy)
         }
+    }
+}
+
+/**
+ * The DEFAULT tag of the network that Send starts on: its word in capitals in the mono face, inside a 1 dp spark border that is 18 dp high, as the frame
+ * draws it. The tag hangs from the top of the title line and takes no height of its own, so the ID line under the title sits where it does on every row.
+ * The call site lifts it by the title's 1.5 dp, so the border and the title share one top edge.
+ */
+@Composable
+private fun DefaultTag(modifier: Modifier = Modifier) {
+    val color = LocalClearAirPalette.current.sparkText
+    Box(modifier = modifier.height(0.dp)) {
+        Text(
+            text = "DEFAULT",
+            modifier = Modifier
+                .wrapContentHeight(align = Alignment.Top, unbounded = true)
+                .border(1.dp, color, RoundedCornerShape(6.dp))
+                .padding(horizontal = 7.dp, vertical = 2.dp),
+            style = ClearAirType.address.copy(fontSize = 10.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.06.em),
+            color = color,
+            maxLines = 1,
+        )
     }
 }

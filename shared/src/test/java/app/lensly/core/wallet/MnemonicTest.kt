@@ -1,5 +1,6 @@
 package app.lensly.core.wallet
 
+import java.io.File
 import java.security.SecureRandom
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -111,5 +112,83 @@ class MnemonicTest {
         } finally {
             mnemonic.wipe()
         }
+    }
+
+    /**
+     * The path from the word and passphrase arrays to the seed builds no String of them and never reads the word list, whose get makes
+     * one (#1916). WalletStoreSecretWipeTest scans the store's side of the path.
+     */
+    @Test
+    fun theCharArrayPathBuildsNoString() {
+        val file = File(MNEMONIC)
+        assertTrue(file.isFile, "$MNEMONIC is not found from ${File("").absolutePath}")
+
+        assertEquals(
+            emptyList(),
+            SecretStringScan.findings(file.readText(), CHAR_ARRAY_PATH, SecretStringScan.stringCopies + SecretStringScan.insideMnemonic),
+            "$MNEMONIC builds a String on the CharArray path",
+        )
+    }
+
+    @Test
+    fun theStringScanFlagsAPlantedCopy() {
+        val clean = """
+            class Store {
+                fun use(words: CharArray, out: java.nio.CharBuffer) {
+                    // String(words) in a comment is not a call
+                    check(words.isNotEmpty()) { "String(words) in a message is not a call" }
+                    out.get(words)
+                    words.fill(' ')
+                }
+
+                fun other(words: CharArray) = String(words)
+            }
+        """.trimIndent()
+        val use = listOf("fun use(")
+        val all = SecretStringScan.stringCopies + SecretStringScan.insideMnemonic
+        assertEquals(emptyList(), SecretStringScan.findings(clean, use, all), "comments, literals, other functions and out.get are not flagged")
+
+        val planted = listOf(
+            "val copy = String(words)" to "String(",
+            "val copy = String.valueOf(words)" to "String.valueOf(",
+            "val copy = words.toString()" to ".toString(",
+            "val copy = words.joinToString()" to "joinToString",
+            "val copy = words.concatToString()" to "concatToString",
+            "val copy = StringBuilder().append(words)" to "StringBuilder",
+            "val copy = Mnemonic.of(listOf())" to "Mnemonic.of(",
+            "val copy = Mnemonic.toSeed(listOf())" to "Mnemonic.toSeed(",
+            "val copy = mnemonic.deriveSeed()" to "deriveSeed( with a String",
+            "val copy = mnemonic.deriveSeed(\"\")" to "deriveSeed( with a String",
+            "val copy = mnemonic.deriveSeed(passphrase.orEmpty())" to "deriveSeed( with a String",
+            "val copy = get(0)" to "get(",
+            "val copy = this[0]" to "get(",
+            "val copy = of(listOf())" to "of(",
+            "val copy = toSeed(listOf())" to "toSeed(",
+        )
+        for ((call, label) in planted) {
+            val source = clean.replace("words.fill(' ')", call)
+            assertEquals(listOf("line 6: $label"), SecretStringScan.findings(source, use, all), call)
+        }
+        assertEquals(emptyList(), SecretStringScan.findings(clean.replace("words.fill(' ')", "mnemonic.deriveSeed(words)"), use, all))
+        assertFailsWith<IllegalStateException> { SecretStringScan.findings(clean, listOf("fun gone(")) }
+    }
+
+    private companion object {
+        const val MNEMONIC = "src/main/java/app/lensly/core/wallet/Mnemonic.kt"
+
+        /** The declarations of the functions that carry the word and passphrase arrays to the seed. */
+        val CHAR_ARRAY_PATH = listOf(
+            "fun ofChars(words: List<CharArray>)",
+            "fun deriveSeed(passphrase: CharArray)",
+            "fun text(): CharArray",
+            "fun wipe()",
+            "fun checkLive()",
+            "fun seedOf(joinedWords: CharArray, passphrase: CharArray)",
+            "fun saltOf(passphrase: CharArray)",
+            "fun utf8Of(text: CharSequence)",
+            "fun pbkdf2HmacSha512(password: ByteArray, salt: ByteArray)",
+            "fun joined(words: List<CharArray>)",
+            "fun entropyOf(words: List<CharArray>)",
+        )
     }
 }
