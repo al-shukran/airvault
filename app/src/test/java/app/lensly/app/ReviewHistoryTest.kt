@@ -305,9 +305,9 @@ class ReviewHistoryTest {
             scriptType = "Native Segwit P2WPKH",
             accountAddress = "tb1qaccount",
             outputs = listOf(
-                BitcoinRecordOutput(address = "tb1qpaid", amountSats = 30_000L, isOwnChange = false),
-                BitcoinRecordOutput(address = null, amountSats = 0L, isOwnChange = false),
-                BitcoinRecordOutput(address = "tb1qchange", amountSats = 60_000L, isOwnChange = true),
+                BitcoinRecordOutput(address = "tb1qpaid", script = null, amountSats = 30_000L, isOwnChange = false),
+                BitcoinRecordOutput(address = null, script = "OP_RETURN 68656c6c6f (hello)", amountSats = 0L, isOwnChange = false),
+                BitcoinRecordOutput(address = "tb1qchange", script = null, amountSats = 60_000L, isOwnChange = true),
             ),
             feeSats = 10_000L,
             feeRateSatPerVb = 71.4,
@@ -325,6 +325,8 @@ class ReviewHistoryTest {
         history.append(wallet, bitcoinReviewOf(atMs = 6_000L))
 
         assertEquals(listOf(bitcoinReviewOf(atMs = 6_000L)), history.list(wallet))
+        // The output with no address keeps the script text the review showed.
+        assertEquals(listOf(null, "OP_RETURN 68656c6c6f (hello)", null), history.list(wallet).single().bitcoin?.outputs?.map { it.script })
     }
 
     @Test
