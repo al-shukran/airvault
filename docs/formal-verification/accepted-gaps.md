@@ -185,7 +185,7 @@ The owner said yes to every line below with the question tool on 2026-12-05 at 1
 - fs-657-key-scope-boundaries.md P1.7 2026-12-05 `ChainRegistry` throws when the island names a rule that a manifest or a pair of manifests breaks. (TESTED)
 - fs-657-key-scope-boundaries.md P2.4 2026-12-05 `ScopedKeyAccess` throws before its delegate sees a `publicKey` or signing call whose curve and path the island does not allow. (TESTED)
 - fs-657-key-scope-boundaries.md P2.5 2026-12-05 `appSign` hands a signer the wallet's keys inside a `ScopedKeyAccess` with that signer's scopes: an approved EVM request for a key outside the EVM scopes fails with `KeyScopeViolation`. (TESTED)
-- fs-658-fee-and-amount-arithmetic.md P3 2026-12-05 The fee can never be larger than the amount being sent. — NOT: Lensly does not stop such a fee. On Bitcoin it warns when every input amount is verified, some amount goes to others, and the fee is above the share limit of that amount (P4.1). With nothing sent to others, or an unverified input amount, there is no share warning. No other chain has a fee warning. (NOT)
+- superseded 2026-12-07, reworded and accepted in the #1955 section below: fs-658-fee-and-amount-arithmetic.md P3 2026-12-05 The fee can never be larger than the amount being sent. — NOT: Lensly does not stop such a fee. On Bitcoin it warns when every input amount is verified, some amount goes to others, and the fee is above the share limit of that amount (P4.1). With nothing sent to others, or an unverified input amount, there is no share warning. No other chain has a fee warning. (NOT)
 - fs-658-fee-and-amount-arithmetic.md P2.4 2026-12-05 A Solana priority fee and maximum fee above the signed 64-bit range show as their exact unsigned number, and above the largest u64 as 18446744073709551615, in the review's fee rows. (TESTED)
 - fs-658-fee-and-amount-arithmetic.md P2.5 2026-12-05 The Solana fees are computed from the required signatures plus those of each signature-verify instruction, and from the set unit limit or, with none, the default units. (TESTED)
 - fs-658-fee-and-amount-arithmetic.md P2.6 2026-12-05 The Bitcoin fee check and the shown fee rate get the review's fee, the amount it sends to others without the owner's change, and its estimated size. (TESTED)
@@ -208,3 +208,9 @@ The owner said yes to every line below with the question tool on 2026-12-05 at 1
 The owner's decision of 2026-12-07 on issue #2391 accepts this line.
 
 - fs-656-shown-equals-signed.md P2.3b 2026-12-07 An Algorand asset with no catalog entry shows its amount in base units with no decimal count, because the signed bytes hold no decimals. (TESTED)
+
+## #1955 Algorand fee warning, 2026-12-07
+
+Decision (2026-12-07) on #1955: the Algorand review warns when the fee is above 0.1 ALGO, and FS-658 P3 says so. The line below replaces the P3 line of Round 4 and 5.
+
+- fs-658-fee-and-amount-arithmetic.md P3 2026-12-07 The fee can never be larger than the amount being sent. — NOT: Lensly does not stop such a fee. On Bitcoin it warns when every input amount is verified, some amount goes to others, and the fee is above the share limit of that amount (P4.1). With nothing sent to others, or an unverified input amount, there is no share warning. Algorand warns above 0.1 ALGO. Ethereum and Solana have no fee warning. (NOT)

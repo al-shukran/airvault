@@ -7,6 +7,7 @@ import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.provider.AddressStats
 import app.lumio.data.provider.AddressTxs
+import app.lumio.data.provider.AddressUtxos
 import app.lumio.data.provider.Block
 import app.lumio.data.provider.BlockHashAt
 import app.lumio.data.provider.Broadcast
@@ -276,7 +277,7 @@ class EsploraProtocolTest {
     }
 
     @Test
-    fun anAmountOutsideTheCoinSupplyIsRefusedAndTheSupplyItselfIsNot(): Unit = runBlocking {
+    fun addressTxsRefusesAnAmountOutsideTheCoinSupply(): Unit = runBlocking {
         reply(200, transactionsJson(inputSats = SUPPLY, outputSats = SUPPLY))
         assertEquals(SUPPLY, EsploraProtocol.execute(AddressTxs(testnet4, address), base(), http).single().outputs.single().valueSats)
 
@@ -304,6 +305,40 @@ class EsploraProtocolTest {
         reply(200, addressJson(chain = side(fundedSum = SUPPLY + 1)))
         assertFailsWith<ProviderError.Unreadable> { EsploraProtocol.execute(AddressStats(testnet4, address), base(), http) }
     }
+
+    @Test
+    fun addressStatsRefusesAnAmountOutsideTheCoinSupply(): Unit = runBlocking {
+        val refused = listOf(
+            addressJson(chain = side(fundedSum = SUPPLY + 1)),
+            addressJson(mempool = side(spentSum = -1)),
+            // Each count is inside the supply, and the balance they add up to is not.
+            addressJson(chain = side(fundedSum = SUPPLY), mempool = side(fundedSum = 1)),
+            addressJson(chain = side(fundedSum = 1), mempool = side(fundedSum = SUPPLY)),
+        )
+        for (answer in refused) {
+            reply(200, answer)
+            assertFailsWith<ProviderError.Unreadable>(answer) { EsploraProtocol.execute(AddressStats(testnet4, address), base(), http) }
+        }
+        // The bounds themselves: the whole supply confirmed, and a pending spend of all of it.
+        reply(200, addressJson(chain = side(fundedSum = SUPPLY)))
+        assertEquals(SUPPLY, EsploraProtocol.execute(AddressStats(testnet4, address), base(), http).balance)
+        reply(200, addressJson(chain = side(fundedSum = SUPPLY), mempool = side(spentSum = SUPPLY)))
+        assertEquals(0L, EsploraProtocol.execute(AddressStats(testnet4, address), base(), http).balance)
+    }
+
+    @Test
+    fun addressUtxosRefusesAnAmountOutsideTheCoinSupply(): Unit = runBlocking {
+        for (sats in listOf(SUPPLY + 1, -1L)) {
+            reply(200, utxosJson(sats))
+            assertFailsWith<ProviderError.Unreadable>("value $sats") { EsploraProtocol.execute(AddressUtxos(testnet4, address), base(), http) }
+        }
+        reply(200, utxosJson(SUPPLY))
+        assertEquals(SUPPLY, EsploraProtocol.execute(AddressUtxos(testnet4, address), base(), http).single().valueSats)
+    }
+
+    /** `GET /address/{address}/utxo` with one confirmed output of [sats]. */
+    private fun utxosJson(sats: Long): String =
+        """[{"txid":"$txid","vout":0,"value":$sats,"status":{"confirmed":true,"block_height":850000}}]"""
 
     @Test
     fun aConfirmedSpendOfMoreThanWasFundedIsRefused(): Unit = runBlocking {

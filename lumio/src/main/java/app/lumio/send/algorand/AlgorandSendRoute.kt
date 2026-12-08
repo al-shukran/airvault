@@ -28,7 +28,6 @@ import app.lensly.app.placeMark
 import app.lensly.app.plainLabel
 import app.lensly.app.plainName
 import app.lensly.core.algorand.AlgorandAccount
-import app.lensly.core.wallet.toHex
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
@@ -45,7 +44,6 @@ import app.lumio.data.provider.algorand.ALGORAND_TESTNET
 import app.lumio.data.provider.algorand.AlgorandFormat
 import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
-import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.recordBroadcast
 import app.lumio.evm.SignatureScan
 import app.lumio.evm.SignatureStep
@@ -366,8 +364,7 @@ internal fun AlgorandSendRoute(
                             withContext(Dispatchers.IO) {
                                 AlgorandSend.broadcast(scheduler, sent).also { txid ->
                                     val plan = current.plan
-                                    val slot = AttemptSlot.Algorand(plan.lease?.toHex(), plan.firstValid.toLong(), plan.lastValid.toLong())
-                                    attempts.recordBroadcast(plan.sendId, plan.fromAddress, plan.network, txid, plan.fee, slot)
+                                    attempts.recordBroadcast(plan.sendId, plan.fromAddress, plan.network, txid, plan.fee, AlgorandSend.attemptSlot(plan))
                                 }
                             }
                         },

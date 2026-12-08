@@ -81,6 +81,17 @@ class BlockchairProviderTest {
     }
 
     @Test
+    fun blockchairUtxosRefusesAnAmountOutsideTheCoinSupply() {
+        val supply = 2_100_000_000_000_000L
+        server.enqueue(MockResponse.Builder().body(outputPage(listOf(output(1, 812_345, supply + 1)))).build())
+        assertFailsWith<ProviderError.Fatal> { call(AddressUtxos(BTC, btcAddress)) }
+
+        server.enqueue(MockResponse.Builder().body(outputPage(listOf(output(1, 812_345, supply)))).build())
+        server.enqueue(MockResponse.Builder().body(outputPage(emptyList())).build())
+        assertEquals(listOf(supply), call(AddressUtxos(BTC, btcAddress)).map { it.valueSats })
+    }
+
+    @Test
     fun aKeyGoesInTheKeyParameterOnEveryCall() {
         server.enqueue(MockResponse.Builder().body(outputPage(emptyList())).build())
 

@@ -13,6 +13,7 @@ import app.airvault.core.islands.Verdict
 import app.lensly.core.algorand.AlgoSignedTxn
 import app.lensly.core.algorand.AlgoTxnEncoder
 import app.lensly.core.ur.AlgoSignature
+import app.lensly.core.wallet.toHex
 import app.lumio.data.net.NetworkId
 import app.lumio.data.provider.AlgorandIndexedTx
 import app.lumio.data.provider.AlgorandParams
@@ -24,11 +25,13 @@ import app.lumio.data.provider.NativeBalance
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
+import app.lumio.data.tx.AttemptSlot
 import app.lumio.send.Landing
 import app.lumio.send.algorandLanding
 import com.sparrowwallet.hummingbird.UR
 import java.math.BigDecimal
 import java.math.BigInteger
+import java.security.SecureRandom
 import java.util.UUID
 
 /**
@@ -112,6 +115,21 @@ object AlgorandSend {
     /** The fee is worked out again this many times at most, since the size of the signed transaction depends on the fee. */
     private const val FEE_ROUNDS = 3
 
+    /** A lease (msgpack "lx") is this many bytes. */
+    internal const val LEASE_BYTES = 32
+
+    private val leases = SecureRandom()
+
+    /**
+     * A new lease: [LEASE_BYTES] bytes from SecureRandom. Each send gets its own when it is prepared, so a later cancel or replacement can take its
+     * place with the same lease and rounds, and the reviewed and the signed transaction carry the same lease.
+     */
+    internal fun newLease(): ByteArray = ByteArray(LEASE_BYTES).also(leases::nextBytes)
+
+    /** The slot a broadcast of [plan] spends: its lease as hex, and the first and last rounds it is valid in. */
+    fun attemptSlot(plan: AlgorandSendPlan): AttemptSlot.Algorand =
+        AttemptSlot.Algorand(plan.lease?.toHex(), plan.firstValid.toLong(), plan.lastValid.toLong())
+
     private const val DECIMALS = 6
     private val AMOUNT = Regex("[0-9]{1,12}(\\.[0-9]{1,6})?")
 
@@ -172,11 +190,14 @@ object AlgorandSend {
      * than the minimum fee. The size depends on the fee, so the fee is worked out again until it settles.
      */
     fun estimateFee(funds: AlgorandFunds, signer: ByteArray, to: ByteArray, amount: BigInteger): BigInteger =
-        feeOf(template(funds.params, signer, to, amount, fee = 0UL), funds.params).toBigInteger()
+        // The size of a lease depends only on its length, so any lease of LEASE_BYTES gives the fee of the send's own. An all-zero lease is
+        // no lease to the canonical encoding, so the stand-in is not zero.
+        feeOf(template(funds.params, signer, to, amount, fee = 0UL, lease = ByteArray(LEASE_BYTES) { 1 }), funds.params).toBigInteger()
 
     /**
      * The plan of a payment of [amount] from account [accountIndex] of the wallet with [fingerprint] to [to], on [network], at [funds]. Throws
-     * IllegalArgumentException with the owner's words when the account cannot pay the amount, the fee and the minimum balance.
+     * IllegalArgumentException with the owner's words when the account cannot pay the amount, the fee and the minimum balance. The transaction carries
+     * [lease], a new one for each send.
      */
     fun plan(
         network: NetworkId,
@@ -186,10 +207,12 @@ object AlgorandSend {
         signer: ByteArray,
         to: ByteArray,
         amount: BigInteger,
+        lease: ByteArray = newLease(),
     ): AlgorandPaymentPlan {
         require(amount.signum() > 0 && amount.bitLength() < Long.SIZE_BITS) { "Enter an amount above 0" }
-        val fee = feeOf(template(funds.params, signer, to, amount, fee = 0UL), funds.params)
-        val txn = template(funds.params, signer, to, amount, fee = fee)
+        require(lease.size == LEASE_BYTES) { "A lease is $LEASE_BYTES bytes." }
+        val fee = feeOf(template(funds.params, signer, to, amount, fee = 0UL, lease = lease), funds.params)
+        val txn = template(funds.params, signer, to, amount, fee = fee, lease = lease)
         val total = amount + fee.toBigInteger()
         require(total <= funds.balance - funds.minimum) { NOT_ENOUGH }
         return AlgorandPaymentPlan(
@@ -300,7 +323,7 @@ object AlgorandSend {
     /** The network could not be read: the owner tries again. */
     private const val NETWORK_FAILED = "The Algorand network could not be read. Try again."
 
-    private fun template(params: AlgorandSuggestedParams, signer: ByteArray, to: ByteArray, amount: BigInteger, fee: ULong): Payment {
+    private fun template(params: AlgorandSuggestedParams, signer: ByteArray, to: ByteArray, amount: BigInteger, fee: ULong, lease: ByteArray): Payment {
         val first = params.lastRound.toULong()
         return Payment(
             sender = signer,
@@ -310,7 +333,7 @@ object AlgorandSend {
             genesisId = params.genesisId,
             genesisHash = params.genesisHash,
             note = ByteArray(0),
-            lease = null,
+            lease = lease,
             group = null,
             rekeyTo = null,
             receiver = to,

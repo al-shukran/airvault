@@ -19,6 +19,7 @@ import app.lumio.data.provider.AddressUtxos
 import app.lumio.data.provider.Broadcast
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.RawTx
+import app.lumio.data.provider.SHAPE_MESSAGE
 import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
 import com.sparrowwallet.hummingbird.UR
@@ -141,6 +142,15 @@ class BtcSpendable(
     val heldByPendingSend: Boolean = false,
     private val states: Map<Pair<String, Int>, OrdState> = emptyMap(),
 ) {
+    init {
+        // Coins that add up past the coin supply are not real, so they are never shown as an available total (#2276). [BtcSend.spendable]
+        // reads such a listing as an unreadable answer before it gets here.
+        require(sumSats(coins.map { it.valueSats }) != null) { "The coins add up past the coin supply." }
+    }
+
+    /** The total of [coins] in satoshis. */
+    val availableSats: Long get() = checkNotNull(sumSats(coins.map { it.valueSats }))
+
     /** The [OrdState] of [coin]. A coin with no recorded state is never plain: it is marked when it carries the mark, else unchecked. */
     fun stateOf(coin: BtcCoin): OrdState = states[coin.previous.txid.toString() to coin.vout] ?: unrecordedState(coin)
 
@@ -212,7 +222,7 @@ class BtcSendPlan(
     val tx: Transaction get() = psbt.global.tx
 
     /** The total of the coins the send spends, in satoshis. */
-    val inputSats: Long get() = coins.sumOf { it.valueSats }
+    val inputSats: Long get() = checkNotNull(sumSats(coins.map { it.valueSats })) { "A plan's coins add up past the coin supply." }
 
     /** The sign request as the frames of a `ur:crypto-psbt`: one QR code, or the frames of an animated one. */
     fun parts(): List<String> = BtcPsbt.encodeUrParts(psbt)
@@ -287,6 +297,19 @@ object BtcSend {
             val tx = Transaction.read(raw)
             require(tx.txid.toString() == txid) { "The server's transaction does not match the id it was asked for." }
             tx
+        }
+        // A coin's value is taken from the server's raw transaction, so the output it spends must be an amount and equal the listed value, which the
+        // listing's parse already checked against the coin supply (issue #2275). Any other answer is an unreadable one.
+        for ((_, _, utxo) in listed) {
+            val value = previous.getValue(utxo.txid).txOut.getOrNull(utxo.vout)?.amount?.sat
+            if (value == null || value !in 0..MAX_SATS || value != utxo.valueSats) {
+                throw BtcReadException(BtcReadStep.PREVIOUS_TRANSACTIONS, ProviderError.Unreadable(SHAPE_MESSAGE))
+            }
+        }
+        // Each listed value is an amount, but the coins of several addresses may still add up past the coin supply. Such a listing is an
+        // unreadable answer, never a total of 0 available (decision 2026-12-08, #2276).
+        if (sumSats(listed.map { it.third.valueSats }) == null) {
+            throw BtcReadException(BtcReadStep.UNSPENT_OUTPUTS, ProviderError.Unreadable(SHAPE_MESSAGE))
         }
         val outputs = listed.map { it.third.txid to it.third.vout }
         // No indexer for the network means no check was configured, so none failed: every coin is plain (issue #1898, Decision 1).
@@ -547,7 +570,7 @@ internal fun chooseCoins(
         chosen += coin
         payWith(chosen, amountSats, feeRateSatPerVb, vsizeOf)?.let { return it }
     }
-    BtcSendInput.overBalance(amountSats, coins.sumOf { it.valueSats })?.let { throw IllegalArgumentException(it) }
+    BtcSendInput.overBalance(amountSats, sumSats(coins.map { it.valueSats }) ?: 0L)?.let { throw IllegalArgumentException(it) }
     throw IllegalArgumentException("The confirmed balance does not cover this amount and its fee.")
 }
 
@@ -562,7 +585,7 @@ internal fun payWith(
     vsizeOf: (List<BtcCoin>, Boolean) -> Long,
 ): CoinPick? {
     if (coins.isEmpty()) return null
-    val total = coins.sumOf { it.valueSats }
+    val total = sumSats(coins.map { it.valueSats }) ?: return null
     val feeWithChange = feeFor(vsizeOf(coins, true), feeRateSatPerVb)
     val change = total - amountSats - feeWithChange
     if (change >= DUST_SATS) return CoinPick(coins.toList(), feeWithChange, change)
