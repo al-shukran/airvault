@@ -44,6 +44,10 @@ class MemoryKeystore : VaultKeys, RegistryKeys {
 
     override fun biometricSeal(plain: ByteArray): ByteArray? = if (biometricKeyPresent) FakeBiometricSeal.seal(plain) else null
 
+    override fun createBiometricKey() {
+        biometricKeyPresent = true
+    }
+
     override fun createHardwareKey(): SecretKey = newAesKey().also { hardware = it }
 
     override fun hardwareKey(): SecretKey {

@@ -1,11 +1,14 @@
 package app.lensly.app
 
+import app.airvault.chains.bitcoin.bitcoinManifest
 import app.airvault.chains.evm.signer.EvmSigner
 import app.airvault.core.islands.Islands
 import app.airvault.core.islands.RequestAcceptance
 import app.airvault.core.islands.Verdict
 import app.airvault.core.signer.KeyAccess
 import app.airvault.core.signer.Path
+import app.airvault.core.signer.PublicKeyAccess
+import app.airvault.core.signer.ScopedPublicKeyAccess
 import app.lensly.app.export.BrotliCompressor
 import app.lensly.app.export.BrotliEncoder
 import app.lensly.app.export.PairingCodec
@@ -51,6 +54,13 @@ import java.util.Arrays
 
 /** The mask of an unsigned 32-bit value, which a master fingerprint is when it is read as a Long. */
 private const val UINT32_MASK = 0xFFFFFFFFL
+
+/**
+ * The keys a Bitcoin review reads, from [seed]: the wallet's public keys behind the core's scope check for the Bitcoin app (spec 2.2 rule 6),
+ * as signing gets them in `VaultSignPorts.appSign`. A curve or path outside `bitcoinManifest.keys` throws `KeyScopeViolation` before the
+ * wallet's keys see the call (#2656). The object is a `ScopedPublicKeyAccess`, not a `KeyAccess`, so the review cannot sign (#2658).
+ */
+internal fun bitcoinReviewKeys(seed: ByteArray): PublicKeyAccess = ScopedPublicKeyAccess(bitcoinManifest.keys, WalletKeyAccess(seed))
 
 /** The name a pairing carries for a wallet that has none. */
 private const val DEFAULT_PAIRING_NAME = "Lensly"
@@ -178,8 +188,8 @@ sealed interface WalletSecret {
  * (see [installedApps]).
  *
  * Encoded bytes are zeroed after they are written or parsed, including the internal buffer of the stream
- * that produced them. The Strings for the words and the passphrase cannot be zeroed. They are dropped as soon
- * as the wallet has been used. The private key of a Single Key secret is the caller's to zero.
+ * that produced them. The words and the passphrase are read from the record into character arrays, never Strings, and carried in them to
+ * the seed; every key use zeroes them with the seed (see [withKeys]). The private key of a Single Key secret is the caller's to zero.
  *
  * Every call does file or crypto work, so none of them belongs on the main thread.
  */
@@ -770,7 +780,7 @@ class WalletStore(
                 throw chosen.exceptionOrNull() ?: error("A rejected request has a refusal from the selection")
             }
             val account = chosen.getOrThrow()
-            val keys = WalletKeyAccess(seed)
+            val keys = bitcoinReviewKeys(seed)
             val review = BtcSigner(
                 account.network,
                 account.scriptType,
@@ -1656,7 +1666,9 @@ internal object WalletRecords {
 
     /**
      * Reads one string that writeUTF wrote, from the same bytes readUTF reads, into a character array the caller
-     * zeroes. No String is made, because a String cannot be zeroed.
+     * zeroes. No String is made, because a String cannot be zeroed. Bytes writeUTF cannot have written (a lead byte
+     * it never writes, a byte that is not 10xxxxxx where a continuation byte is due, an overlong form other than
+     * C0 80 for U+0000) throw UTFDataFormatException.
      */
     private fun readUtfChars(input: DataInputStream): CharArray {
         val length = input.readUnsignedShort()
@@ -1675,12 +1687,18 @@ internal object WalletRecords {
                     else -> throw UTFDataFormatException("Malformed UTF-8 in a wallet secret.")
                 }
                 if (at + size > length) throw UTFDataFormatException("Malformed UTF-8 in a wallet secret.")
+                for (next in at + 1 until at + size) {
+                    if ((bytes[next].toInt() and 0xc0) != 0x80) throw UTFDataFormatException("Malformed UTF-8 in a wallet secret.")
+                }
                 val code = when (size) {
                     1 -> lead
                     2 -> ((lead and 0x1f) shl 6) or (bytes[at + 1].toInt() and 0x3f)
                     else -> ((lead and 0x0f) shl 12) or ((bytes[at + 1].toInt() and 0x3f) shl 6) or
                         (bytes[at + 2].toInt() and 0x3f)
                 }
+                // writeUTF writes U+0000 as C0 80 and every other character in its shortest form: refuse any other overlong form.
+                val overlong = (size == 2 && code in 0x01..0x7f) || (size == 3 && code < 0x800)
+                if (overlong) throw UTFDataFormatException("Malformed UTF-8 in a wallet secret.")
                 chars[count++] = code.toChar()
                 at += size
             }

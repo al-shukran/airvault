@@ -55,6 +55,38 @@ class FailureStoreTest {
     }
 
     @Test
+    fun anOwedEraseIsSavedAboveTheEraseCount() {
+        val dir = File(tmp.root, "vault")
+        val clock = FakeClock()
+        val store = open(dir)
+        store.initialize(clock)
+        store.recordFailure(store.load(clock), clock)
+
+        store.recordEraseOwed(clock)
+        val owed = open(dir).load(clock)
+        assertEquals(FailureDelay.DEFAULT_WIPE_AFTER + 1, owed.failures)
+        assertTrue(FailureDelay.eraseOwed(owed))
+
+        // A count that owes the erase already is left as it is.
+        store.recordEraseOwed(clock)
+        assertEquals(owed.seq, open(dir).load(clock).seq)
+    }
+
+    @Test
+    fun anOwedEraseIsNotSavedOverAStateThatDoesNotVerify() {
+        val dir = File(tmp.root, "vault")
+        val clock = FakeClock()
+        open(dir).initialize(clock)
+        dir.primary().delete()
+        dir.backup().delete()
+        FailureStore.forget(dir)
+
+        open(dir).recordEraseOwed(clock)
+
+        assertEquals(FailureStore.TAMPER_FAILURES, open(dir).load(clock).failures)
+    }
+
+    @Test
     fun initialStateLoadsFromAFreshInstance() {
         val dir = File(tmp.root, "vault")
         val clock = FakeClock()
