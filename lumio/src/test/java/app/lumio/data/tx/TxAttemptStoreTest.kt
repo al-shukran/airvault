@@ -42,6 +42,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -406,4 +407,30 @@ class TxAttemptStoreTest {
         const val MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
         val ETH_ASSET = TxAsset(contract = null, symbol = "ETH", name = "Ethereum", decimals = 18)
     }
+
+    /** The database file and its log: what a copy of the database holds at this moment. */
+    private fun databaseFiles(): List<File> = listOf(dbFile, File(tmp.root, "tx.db-wal")).filter { it.exists() }
+
+    /** Truncates the log, so the writes so far are in the file, as they are after a checkpoint. */
+    private fun checkpoint() {
+        database.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
+    }
+
+    /**
+     * Issue #2938: a deleted attempt leaves none of its sealed payload in the database file or its log when the delete returns. The file is read while
+     * the database is open, as a copy taken right after the delete would be.
+     */
+    @Test
+    fun removeAccountsLeavesNoDeletedAttemptInTheDatabaseOrItsLog() = runBlocking {
+        store.record(SEND, ACCOUNT, ETH, hashOf(1), fee, AttemptSlot.Evm(41), 1_000L)
+        val payload = database.attempts().all().single().payload
+        checkpoint()
+        assertTrue(databaseFiles().any { it.readBytes().containsBytes(payload) }, "the fixture holds the attempt before the delete")
+
+        store.removeAccounts(listOf(ACCOUNT))
+
+        assertEquals(0, store.countOf(SEND))
+        databaseFiles().forEach { assertFalse(it.readBytes().containsBytes(payload), "${it.name} holds a deleted attempt") }
+    }
+
 }

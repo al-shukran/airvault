@@ -17,6 +17,7 @@ import java.util.concurrent.Executor
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -421,4 +422,44 @@ class TxStoreTest {
         cursor.moveToFirst()
         cursor.getInt(0)
     }
+
+    /** The database file and its log: what a copy of the database holds at this moment. */
+    private fun databaseFiles(): List<File> = listOf(File(tmp.root, "tx.db"), File(tmp.root, "tx.db-wal")).filter { it.exists() }
+
+    /** Truncates the log, so the writes so far are in the file, as they are after a checkpoint. */
+    private fun checkpoint() {
+        database.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
+    }
+
+    /**
+     * Issue #2938: a deleted row leaves none of its keyed transaction id in the database file or its log when the delete returns. The file is read while
+     * the database is open, as a copy taken right after the delete would be.
+     */
+    @Test
+    fun removeAccountsLeavesNoDeletedRowInTheDatabaseOrItsLog() = runBlocking {
+        store.put(listOf(rows[0]))
+        val txId = database.txs().rowsPage(10, 0).single().txId
+        checkpoint()
+        assertTrue(databaseFiles().any { it.readBytes().containsBytes(txId) }, "the fixture holds the row's id before the delete")
+
+        store.removeAccounts(listOf(me))
+
+        assertEquals(0, database.txs().rowsPage(10, 0).size)
+        databaseFiles().forEach { assertFalse(it.readBytes().containsBytes(txId), "${it.name} holds a deleted row's id") }
+    }
+
+    /** Issue #2938, for the pending rows that the network no longer lists: see [removeAccountsLeavesNoDeletedRowInTheDatabaseOrItsLog]. */
+    @Test
+    fun dropPendingLeavesNoDeletedRowInTheDatabaseOrItsLog() = runBlocking {
+        store.put(listOf(rows[6]))
+        val txId = database.txs().rowsPage(10, 0).single().txId
+        checkpoint()
+        assertTrue(databaseFiles().any { it.readBytes().containsBytes(txId) }, "the fixture holds the row's id before the delete")
+
+        store.dropPending(me, ETH, keep = emptySet())
+
+        assertEquals(0, database.txs().rowsPage(10, 0).size)
+        databaseFiles().forEach { assertFalse(it.readBytes().containsBytes(txId), "${it.name} holds a deleted row's id") }
+    }
+
 }

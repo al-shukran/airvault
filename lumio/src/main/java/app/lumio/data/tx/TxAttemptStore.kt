@@ -1,5 +1,6 @@
 package app.lumio.data.tx
 
+import androidx.sqlite.db.SimpleSQLiteQuery
 import app.lensly.core.vault.Aead
 import app.lumio.data.db.TxAttemptDao
 import app.lumio.data.db.TxAttemptRow
@@ -156,9 +157,13 @@ class TxAttemptStore(private val dao: TxAttemptDao, private val keys: TxKeys) {
         dao.append(sendKey, accountKey) { index -> Aead.seal(keys.encKey, attemptAad(sendKey, accountKey, index), plain) }
     }
 
-    /** Deletes every attempt broadcast from the accounts [accounts], as the transaction store deletes the rows of an account. */
+    /**
+     * Deletes every attempt broadcast from the accounts [accounts], as the transaction store deletes the rows of an account. The log is then truncated,
+     * so it holds no copy of the deleted attempts.
+     */
     suspend fun removeAccounts(accounts: Collection<String>) {
         for (account in accounts) dao.deleteAccount(keys.accountKey(account))
+        TxStore.truncateLog { dao.truncateLog(SimpleSQLiteQuery(TxStore.CHECKPOINT_SQL)) }
     }
 
     /** The attempts of the send [sendId], in the order they were broadcast. An attempt that does not open under the key is left out. */

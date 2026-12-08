@@ -58,15 +58,18 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
             }
             if (networkKey(tx.network) == net && tx.status == TxStatus.PENDING && row.txId.asList() !in kept) dao.removeRow(row.txId, row.accountKey)
         }
+        checkpointLog()
     }
 
     /**
      * Removes every transaction of [accounts], with its terms, and the comment on each transaction that no other account still lists. Remove Wallet calls
-     * it with the wallet's accounts, so the database keeps no history of a wallet that is no longer paired.
+     * it with the wallet's accounts, so the database keeps no history of a wallet that is no longer paired. The log is then truncated, so it holds no copy
+     * of the deleted rows.
      */
     suspend fun removeAccounts(accounts: Collection<String>) {
         val txIds = accounts.flatMap { account -> dao.rowsOf(keys.accountKey(account)).onEach { dao.removeRow(it.txId, it.accountKey) }.map { it.txId } }
         txIds.distinctBy { it.asList() }.filterNot { dao.hasRow(it) }.forEach { dao.writeComment(it, COMMENT_KEY, comment = null, terms = emptyList()) }
+        checkpointLog()
     }
 
     /**
@@ -85,7 +88,7 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
         }
         for (row in dao.comments()) if (!opensComment(row)) dao.writeComment(row.txId, COMMENT_KEY, comment = null, terms = emptyList())
         dao.deleteOrphanTerms(COMMENT_KEY)
-        truncateLog { dao.truncateLog(SimpleSQLiteQuery("PRAGMA wal_checkpoint(TRUNCATE)")) }
+        checkpointLog()
     }
 
     /** The counterparties of the account's transactions that are not spam: the addresses the account has dealt with. */
@@ -142,6 +145,9 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
 
     /** Every comment in the store. A comment that does not open under the key is left out. */
     suspend fun comments(): List<TxNote> = dao.comments().mapNotNull { openComment(it) }
+
+    /** Truncates the log, so the pages of the rows deleted before it are not left in it (see [truncateLog]). */
+    private suspend fun checkpointLog() = truncateLog { dao.truncateLog(SimpleSQLiteQuery(CHECKPOINT_SQL)) }
 
     private fun rowOf(tx: LumioTx, txId: ByteArray, accountKey: ByteArray): TxRow = TxRow(
         txId = txId,
@@ -270,6 +276,9 @@ class TxStore(private val dao: TxDao, private val keys: TxKeys) {
         private const val PURGE_PAGE = 200
         private const val CHECKPOINT_TRIES = 3
         private const val CHECKPOINT_RETRY_MS = 50L
+
+        /** The checkpoint that empties the log: the log's pages go into the file, and the log is truncated. */
+        internal const val CHECKPOINT_SQL = "PRAGMA wal_checkpoint(TRUNCATE)"
 
         /** The key that a comment's terms are filed under. No keyed hash is all zeros, so it never names a row. */
         private val COMMENT_KEY = ByteArray(32)

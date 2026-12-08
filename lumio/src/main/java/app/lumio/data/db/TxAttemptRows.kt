@@ -5,7 +5,9 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.RawQuery
 import androidx.room.Transaction
+import androidx.sqlite.db.SupportSQLiteQuery
 
 /**
  * One broadcast of a send. [sendKey] is the keyed hash of the send's ID, and [accountKey] the keyed hash of the account the send spends from, as the
@@ -50,4 +52,8 @@ abstract class TxAttemptDao {
 
     @Query("DELETE FROM tx_attempt WHERE sendKey = :sendKey AND attemptIndex = :attemptIndex")
     abstract suspend fun delete(sendKey: ByteArray, attemptIndex: Int)
+
+    /** Runs the checkpoint of [query], which truncates the log (see [TxDao.truncateLog]). */
+    @RawQuery
+    abstract suspend fun truncateLog(query: SupportSQLiteQuery): Int
 }
