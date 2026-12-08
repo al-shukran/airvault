@@ -43,7 +43,6 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -58,8 +57,8 @@ import app.lensly.ui.components.chainIconDrawables
 import app.lensly.ui.components.logoTone
 import app.lensly.ui.components.onDarkPage
 import app.lensly.ui.components.tokenIconDrawables
-import app.lensly.ui.settings.animatorsDisabled
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.LocalReducedMotion
 import app.lensly.ui.wallet.WALLET_GUTTER
 import kotlin.math.roundToInt
 
@@ -125,8 +124,7 @@ internal fun LogoCollageSection(
     // The logos are composed one frame after the rest of Home, so Home's first frame is not held up by them.
     var logosReady by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { withFrameNanos { logosReady = true } }
-    val context = LocalContext.current
-    val still = remember(context) { animatorsDisabled(context) }
+    val still = LocalReducedMotion.current
     val caption = "${counted(networkCount, "network")} · ${counted(tokenCount, "token")}"
     Column(modifier = modifier.fillMaxWidth()) {
         Box(

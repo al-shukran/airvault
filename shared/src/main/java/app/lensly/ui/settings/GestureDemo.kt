@@ -39,7 +39,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -50,6 +49,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.camera.EntryGesture
 import app.lensly.ui.theme.LenslySpacing
+import app.lensly.ui.theme.LocalReducedMotion
 import java.util.Locale
 
 /** One full loop of a demo, in milliseconds: the gesture, then a short rest before it starts again. */
@@ -149,8 +149,7 @@ fun gestureScript(gesture: EntryGesture): GestureScript = when (gesture) {
 @Composable
 fun GestureDemo(gesture: EntryGesture, modifier: Modifier = Modifier) {
     val script = remember(gesture) { gestureScript(gesture) }
-    val context = LocalContext.current
-    val reduceMotion = remember(context) { animatorsDisabled(context) }
+    val reduceMotion = LocalReducedMotion.current
     val windowSize = LocalWindowInfo.current.containerSize
     var onScreen by remember { mutableStateOf(false) }
     val shape = MaterialTheme.shapes.medium
