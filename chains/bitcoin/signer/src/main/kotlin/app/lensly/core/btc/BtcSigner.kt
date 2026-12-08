@@ -190,7 +190,12 @@ class BtcSigner(
      */
     private fun signInput(psbt: Psbt, index: Int, owner: KeyPath, fields: BtcSigned, signingKeys: KeyAccess): Psbt {
         val path = toPath(owner.path)
-        val publicKey = PublicKey(keys.publicKey(Curve.SECP256K1, path).bytes)
+        val reviewed = keys.publicKey(Curve.SECP256K1, path).bytes
+        // The signature goes under the review's public key, so it must be made by that key: signing keys of another seed are refused.
+        check(signingKeys.publicKey(Curve.SECP256K1, path).bytes.contentEquals(reviewed)) {
+            "the signing keys do not hold the reviewed key"
+        }
+        val publicKey = PublicKey(reviewed)
         val signed: Input = when (val input = psbt.inputs[index]) {
             is Input.NonWitnessInput.PartiallySignedNonWitnessInput -> signNonWitness(index, input, path, publicKey, fields, signingKeys)
             is Input.WitnessInput.PartiallySignedWitnessInput -> signWitness(index, input, path, publicKey, fields, signingKeys)

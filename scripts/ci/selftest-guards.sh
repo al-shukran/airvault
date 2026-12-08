@@ -1604,6 +1604,8 @@ key_rule chain-library chains/evm/signer/src/main/kotlin/app/lensly/core/evm/L1.
 key_rule keyaccess-cast chains/bitcoin/signer/src/main/kotlin/app/lensly/core/btc/X1.kt 'fun x1(keys: PublicKeyAccess, p: Path, d: ByteArray) = (keys as KeyAccess).signEcdsaSecp256k1(p, d)'
 # keyaccess-cast (#2658): every form of a cast or a type test that turns the Bitcoin review's PublicKeyAccess back into signing keys.
 key_fail "a safe cast to KeyAccess under chains/bitcoin" chains/bitcoin/signer/src/main/kotlin/app/lensly/core/btc/X2.kt 'fun x2(keys: PublicKeyAccess) = keys as? KeyAccess'
+key_fail "a safe cast to KeyAccess with no space under chains/bitcoin" chains/bitcoin/signer/src/main/kotlin/app/lensly/core/btc/X2b.kt 'fun x2b(keys: PublicKeyAccess) = keys as?KeyAccess'
+key_fail "a cast to a parenthesized KeyAccess under chains/bitcoin" chains/bitcoin/signer/src/main/kotlin/app/lensly/core/btc/X2c.kt 'fun x2c(keys: PublicKeyAccess) = keys as(KeyAccess)'
 key_fail "an is test for KeyAccess under chains/bitcoin" chains/bitcoin/signer/src/main/kotlin/app/lensly/core/btc/X3.kt 'fun x3(keys: PublicKeyAccess, p: Path, d: ByteArray) = if (keys is KeyAccess) keys.signEcdsaSecp256k1(p, d) else null'
 key_fail "a negated is test for KeyAccess under chains/bitcoin" chains/bitcoin/signer/src/main/kotlin/app/lensly/core/btc/X4.kt 'fun x4(keys: PublicKeyAccess) { if (keys !is KeyAccess) return }'
 key_fail "a cast to a fully qualified KeyAccess under chains/bitcoin" chains/bitcoin/signer/src/main/kotlin/app/lensly/core/btc/X5.kt 'fun x5(keys: PublicKeyAccess) = keys as app.airvault.core.signer.KeyAccess'

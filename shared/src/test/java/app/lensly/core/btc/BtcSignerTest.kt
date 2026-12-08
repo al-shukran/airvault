@@ -56,6 +56,20 @@ class BtcSignerTest {
     }
 
     @Test
+    fun signingKeysOfAnotherSeedThanTheReviewKeysAreRefusedForEveryScriptType() {
+        val otherSeed = seed.copyOf().also { it[0] = (it[0] + 1).toByte() }
+        for (type in ScriptType.entries) {
+            val account = BtcAccount.fromSeed(seed, testnet4, type)
+            val spend = BtcFixtures.Spend(BtcFixtures.funding(account, 0, 0, 100_000L), account, 0, 0)
+            val psbt = BtcFixtures.psbt(listOf(spend), paying(account, paid = 30_000L, change = 60_000L))
+            val signer = BtcFixtures.signerOf(account, seed)
+            assertFailsWith<IllegalStateException>(type.name) {
+                signer.sign(psbt, BtcParsedScripts.of(psbt), WalletKeyAccess(otherSeed))
+            }
+        }
+    }
+
+    @Test
     fun twoOwnedInputsOfOneAccountAreBothSigned() {
         val account = BtcAccount.fromSeed(seed, testnet4, ScriptType.NATIVE_SEGWIT)
         val spends = listOf(

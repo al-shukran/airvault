@@ -102,7 +102,7 @@ CHAIN_RULES = {
 }
 BITCOIN_RULES = {
     "keyaccess-cast": re.compile(
-        r"\b(?:as\??|is|instanceof)\s+(?:[\w.]+\.)?(?!PublicKeyAccess\b)\w*KeyAccess\b"
+        r"(?:\bas\?|\b(?:as|is|instanceof)(?=[\s(]))[\s(]*(?:[\w.]+\.)?(?!PublicKeyAccess\b)\w*KeyAccess\b"
         r"|\b(?!PublicKeyAccess\b)\w*KeyAccess::class\b"
     ),
 }
