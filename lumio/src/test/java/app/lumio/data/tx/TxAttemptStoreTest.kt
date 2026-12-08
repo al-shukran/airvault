@@ -17,6 +17,8 @@ import java.io.File
 import java.math.BigInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -79,6 +81,21 @@ class TxAttemptStoreTest {
         store.record(OTHER, ACCOUNT, ETH, hashOf(3), fee, AttemptSlot.Evm(4), 3_000L)
 
         assertEquals(mapOf(hashOf(1) to 2, hashOf(2) to 2, hashOf(3) to 1), store.countsByTxid())
+    }
+
+    @Test
+    fun attemptOfGivesTheAttemptOfATransactionWithTheAttemptsOfItsSendAndItsMaxFee() = runBlocking {
+        store.record(SEND, ACCOUNT, ETH, hashOf(1), fee, AttemptSlot.Evm(7), 1_000L, maxFeePerGas = BigInteger.valueOf(2_400_000_000L))
+        store.record(SEND, ACCOUNT, ETH, hashOf(2), fee * BigInteger.valueOf(2), AttemptSlot.Evm(7), 2_000L, maxFeePerGas = BigInteger.valueOf(4_800_000_000L))
+        store.record(OTHER, ACCOUNT, ETH, hashOf(3), fee, AttemptSlot.Evm(4), 3_000L)
+
+        val second = assertNotNull(store.attemptOf(hashOf(2)))
+        assertEquals(1, second.attempt.index)
+        assertEquals(2, second.attempts)
+        assertEquals(fee * BigInteger.valueOf(2), second.attempt.plannedFee)
+        assertEquals(BigInteger.valueOf(4_800_000_000L), second.attempt.maxFeePerGas)
+        assertEquals(1, assertNotNull(store.attemptOf(hashOf(3))).attempts)
+        assertNull(store.attemptOf(hashOf(9)))
     }
 
     @Test

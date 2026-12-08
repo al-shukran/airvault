@@ -92,7 +92,7 @@ class ReviewHistory(private val session: VaultSession) {
  * warnings shown.
  */
 internal object ReviewRecordCodec {
-    private const val VERSION = 9
+    private const val VERSION = 11
     private const val MAX_TEXT_BYTES = 1 shl 20
     private const val MAX_ROWS = 256
     private const val MAX_OUTPUTS = 4096
@@ -194,12 +194,13 @@ internal object ReviewRecordCodec {
         writeInt(facts.outputs.size)
         facts.outputs.forEach { output ->
             writeOptional(output.address) { writeText(it) }
+            writeOptional(output.script) { writeText(it) }
             writeLong(output.amountSats)
             writeBoolean(output.isOwnChange)
         }
         writeInt(facts.outputsNotKept)
         writeOptional(facts.feeSats) { writeLong(it) }
-        writeOptional(facts.feeRateSatPerVb) { writeDouble(it) }
+        writeOptional(facts.feeRateTenths) { writeLong(it) }
         writeInt(facts.notices.size)
         facts.notices.forEach { notice ->
             writeByte(notice.level.wire)
@@ -213,18 +214,23 @@ internal object ReviewRecordCodec {
         val outputCount = readInt()
         require(outputCount in 0..MAX_OUTPUTS) { "Too many outputs." }
         val outputs = List(outputCount) {
-            BitcoinRecordOutput(address = readOptional { readText() }, amountSats = readLong(), isOwnChange = readBoolean())
+            BitcoinRecordOutput(
+                address = readOptional { readText() },
+                script = readOptional { readText() },
+                amountSats = readLong(),
+                isOwnChange = readBoolean(),
+            )
         }
         val outputsNotKept = readInt()
         require(outputsNotKept in 0..MAX_OUTPUTS) { "Too many outputs." }
         val feeSats = readOptional { readLong() }
-        val feeRateSatPerVb = readOptional { readDouble() }
+        val feeRateTenths = readOptional { readLong() }
         val noticeCount = readInt()
         require(noticeCount in 0..MAX_NOTICES) { "Too many notices." }
         val notices = List(noticeCount) {
             BitcoinRecordNotice(level = NoticeLevel.fromWire(readUnsignedByte()), text = readText())
         }
-        return BitcoinRecordFacts(scriptType, accountAddress, outputs, feeSats, feeRateSatPerVb, notices, outputsNotKept)
+        return BitcoinRecordFacts(scriptType, accountAddress, outputs, feeSats, feeRateTenths, notices, outputsNotKept)
     }
 
     private fun DataOutputStream.writeRows(rows: List<RecordRow>) {
