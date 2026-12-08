@@ -186,12 +186,36 @@ class Vault constructor(
     internal var promotionCommitted: () -> Unit = {}
 
     /**
-     * Waits for the cleanup that the last unlock started. A caller that opens a session only to read from it keeps the session open until
-     * this returns, since the cleanup needs that session (see [startPromotionCleanup]).
+     * Waits for the cleanup that the last unlock started, for a caller that reads the vault's files right after a promotion, such as a test
+     * or a benchmark. A caller that opens a session only to read from it hands the session to [closeAfterCleanup] instead, since the cleanup
+     * needs that session (see [startPromotionCleanup]).
      */
     suspend fun awaitCleanup() {
         cleanup?.join()
     }
+
+    /**
+     * Closes [session] once the cleanup that the last unlock started has ended, or at once when no cleanup was started or it has ended. A
+     * caller that opens a session only to read from it calls this instead of waiting in [awaitCleanup], so it returns as soon as the unlock
+     * has, for every password, while the cleanup still has the session it needs (see [startPromotionCleanup]). A cleanup that fails still
+     * closes the session.
+     */
+    fun closeAfterCleanup(session: VaultSession) {
+        val close = {
+            session.close()
+            sessionClosedForTesting?.invoke(session)
+        }
+        val job = cleanup
+        if (job == null) close() else job.invokeOnCompletion { close() }
+    }
+
+    /** Runs at the start of a promotion cleanup, under the vault's lock. Tests hold the cleanup open with it, or make it fail. For tests only. */
+    @Volatile
+    var cleanupStartForTesting: (() -> Unit)? = null
+
+    /** Runs after [closeAfterCleanup] has closed a session, with that session. For tests only. */
+    @Volatile
+    var sessionClosedForTesting: ((VaultSession) -> Unit)? = null
 
     /** The job that clears the mark of the last Duress Password set's photo copies (see [clearMarkAfter]). */
     @Volatile
@@ -947,6 +971,7 @@ class Vault constructor(
         cleanup = cleanupScope.launch {
             mutex.withLock {
                 try {
+                    cleanupStartForTesting?.invoke()
                     finishPromotionLocked(session)
                 } catch (e: CancellationException) {
                     throw e
