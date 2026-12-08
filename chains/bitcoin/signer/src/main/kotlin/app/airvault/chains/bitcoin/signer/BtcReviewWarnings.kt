@@ -1,5 +1,6 @@
 package app.airvault.chains.bitcoin.signer
 
+import app.airvault.chains.bitcoin.signer.RelativeLock as LockKind
 import fr.acinq.bitcoin.OutPoint
 
 /** The dust limit in satoshis: an output of an address below it costs more to spend than it holds, and nodes do not relay it. */
@@ -46,6 +47,13 @@ sealed class BtcWarning {
      * the warning does not say whether that point has passed: the review works offline and cannot see the current block or time.
      */
     data class LockTime(val lockTime: Long) : BtcWarning()
+
+    /**
+     * Input [input]'s sequence holds a relative lock of [kind] (BIP68), the longest of that kind in the request: the transaction cannot confirm
+     * until that long after the coin the input spends confirmed. Offline, the review cannot see when that coin confirmed, so it does not judge
+     * whether the lock has passed.
+     */
+    data class RelativeLock(val kind: LockKind, val input: Int) : BtcWarning()
 }
 
 /** The warnings of this review, in the order the review shows them. An empty list is a review with nothing to point out. */
@@ -62,5 +70,17 @@ fun BtcReview.warnings(): List<BtcWarning> = buildList {
     val dust = outputs.count { it.address != null && it.amountSats < DUST_LIMIT_SATS }
     if (dust > 0) add(BtcWarning.DustOutputs(dust))
     if (lockTimeEnforced) add(BtcWarning.LockTime(lockTime))
+    addAll(relativeLockWarnings())
     addAll(feeWarnings)
+}
+
+/**
+ * One relative-lock warning per kind, blocks then time, for the input with the longest lock of that kind, and the first of them on a tie. Every
+ * input counts, signed by this wallet or not: a relative lock on any input holds the whole transaction back.
+ */
+private fun BtcReview.relativeLockWarnings(): List<BtcWarning.RelativeLock> {
+    val locked = inputs.mapNotNull { input -> input.relativeLock(version)?.let { BtcWarning.RelativeLock(it, input.index) } }
+    val longestBlocks = locked.filter { it.kind is LockKind.Blocks }.maxByOrNull { (it.kind as LockKind.Blocks).blocks }
+    val longestTime = locked.filter { it.kind is LockKind.Time }.maxByOrNull { (it.kind as LockKind.Time).seconds }
+    return listOfNotNull(longestBlocks, longestTime)
 }

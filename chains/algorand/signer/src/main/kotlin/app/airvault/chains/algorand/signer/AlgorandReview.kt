@@ -105,13 +105,19 @@ fun AlgorandRequestReview.warningText(warning: AlgorandWarning): String = when (
     }
     AlgorandWarning.GROUP -> "Part of a group: other transactions in the group are not shown"
     AlgorandWarning.LEASE -> "This transaction carries a lease: another transaction with the same lease cannot be confirmed until round ${unsignedText(txn.lastValid)}."
+    AlgorandWarning.HIGH_FEE -> "High fee: this transaction pays ${feeText()} ALGO to the network. Lensly warns above 0.1 ALGO."
 }
+
+/** The fee's number exactly as the Fee row prints it, without the unit, so the warning, its tick and the row show the same digits. */
+private fun AlgorandRequestReview.feeText(): String = algoAmount(txn.fee).text().removeSuffix(" ALGO")
 
 private fun AlgorandRequestReview.warningOf(warning: AlgorandWarning): Warning = when (warning) {
     AlgorandWarning.CLOSE_TO -> Warning(Danger.DANGER, "algorand.close-to", warningText(warning), Fields.closeTo, acknowledge = ACK_CLOSE_TO)
     AlgorandWarning.UNKNOWN_ASSET -> Warning(Danger.CAUTION, "algorand.unknown-asset", warningText(warning), Fields.assetId)
     AlgorandWarning.GROUP -> Warning(Danger.CAUTION, "algorand.group", warningText(warning), Fields.group)
     AlgorandWarning.LEASE -> Warning(Danger.CAUTION, "algorand.lease", warningText(warning), Fields.lease)
+    AlgorandWarning.HIGH_FEE ->
+        Warning(Danger.DANGER, "algorand.high-fee", warningText(warning), Fields.fee, acknowledge = "I understand the fee is ${feeText()} ALGO.")
 }
 
 /**
@@ -226,10 +232,11 @@ private fun AlgorandRequestReview.accounted(field: AlgoSignedField, chain: Chain
         Fields.lastValid,
         listOf(ReviewRow("Valid until Round", DisplayValue.Number(field.round.toBig()), Fields.lastValid)),
     )
+    // An omitted genesis ID is not signed, so it needs no exclusion. The network is then the one its genesis hash names.
     is AlgoSignedField.GenesisId -> Accounted(
         Fields.genesisId,
         emptyList(),
-        exclusion = "the header names the network by its genesis ID",
+        exclusion = "the header names the network by its genesis ID".takeIf { field.id.isNotEmpty() },
     )
     is AlgoSignedField.GenesisHash -> Accounted(
         Fields.genesisHash,

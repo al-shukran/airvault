@@ -257,8 +257,8 @@ class EvmReviewBuilder(
                     "Not Signed",
                     typed.unsigned.map { (name, text) ->
                         ReviewRow(
-                            "Unsigned: ${unsignedShown(name, UNSIGNED_NAME_BYTES)}",
-                            DisplayValue.Text(unsignedShown(text, UNSIGNED_VALUE_BYTES)),
+                            "Unsigned: ${printableOrHex(name)}",
+                            DisplayValue.Text(printableOrHex(text)),
                             null,
                             notes = listOf(NOT_SIGNED_NOTE),
                         )
@@ -334,6 +334,10 @@ class EvmReviewBuilder(
                 else -> callTransaction(tx, to, calldata, call)
             }
             fields.forEach { decoded += it.paths(read) }
+            // A cancel (#2807) has one exact shape: no calldata, no value, and the account that signs it as its recipient. Lensly cannot see the
+            // chain, so the sentence says only what any transaction with this nonce does to another one, never that a send is pending.
+            val cancel = calldata.isEmpty() && tx.value.signum() == 0 && sameAddress(to, sender)
+            if (cancel) warnings += Warning(Danger.CAUTION, CODE_CANCEL, cancelWarning(tx.nonce, nativeAmount(BigInteger.ZERO)))
             // The denylist is checked after the call, as the sign pipeline checks it: a BLOCK match refuses, and a WARN match needs the owner's check.
             val denied = registry.denylistMatches(chainId, to, calldata)
             // The refusal keeps the call's rows built so far, so a call Lensly cannot decode still shows its raw data.
@@ -348,7 +352,7 @@ class EvmReviewBuilder(
             } else {
                 excluded[FieldPath("evm.accessList")] = "the transaction has no access list"
             }
-            return assemble(title, summary, heading = "Transaction")
+            return assemble(if (cancel) CANCEL_TITLE else title, summary, heading = "Transaction")
         }
 
         /** A native transfer: its value in the network's coin, to [to]. A native transfer shows its value even at zero. */
@@ -1074,19 +1078,6 @@ private fun registryWarning(message: String, field: FieldPath?): Warning =
 private fun denylistWarning(entry: DenylistEntry, field: FieldPath?): Warning =
     Warning(Danger.DANGER, CODE_DENYLIST, entry.reason, field, ACK_DENYLIST)
 
-/**
- * An unsigned name or text as the review shows it, as [printableOrHex] shows it, so a line break is an escape and cannot start a row. A text
- * longer than [limit] bytes is cut between characters, and the bytes left out are counted.
- */
-private fun unsignedShown(text: String, limit: Int): String {
-    val shown = printableOrHex(text)
-    val bytes = shown.toByteArray(StandardCharsets.UTF_8)
-    if (bytes.size <= limit) return shown
-    var cut = limit
-    while ((bytes[cut].toInt() and 0xC0) == 0x80) cut-- // a continuation byte: the cut would split a character
-    return String(bytes, 0, cut, StandardCharsets.UTF_8) + "... ${bytes.size - cut} more bytes"
-}
-
 /** The note under the header row of an off-chain signature: what its domain matches, and what Lensly cannot tell. */
 private fun offChainNote(label: String): String =
     "The domain matches $label's published message format. Lensly cannot tell what the requester does with the signature."
@@ -1339,6 +1330,22 @@ internal const val MESSAGE_HASH_WARNING = "This message is 32 bytes long, so it 
 internal const val ACK_MESSAGE_HASH = "I understand this signature may approve a transaction Lensly cannot show."
 private const val CODE_BIP44_ADDRESS = "evm.bip44-address"
 
+/** The title of a cancel (#2807): a transaction of no value and no calldata to the account that signs it. */
+internal const val CANCEL_TITLE = "Cancel Transaction"
+internal const val CODE_CANCEL = "evm.cancel"
+
+/**
+ * The CAUTION of a cancel (#2807), word for word from the approved frame. [zero] is the zero amount as the Amount row shows it, with the
+ * network's coin. It is true in every case shown: the shape fixes value 0 and this account as the recipient, and only one transaction can
+ * confirm with this account's nonce [nonce].
+ */
+private fun cancelWarning(nonce: BigInteger, zero: String): String =
+    "Cancel of nonce $nonce. This sends $zero to this same account. It can stop a pending transaction that uses nonce $nonce, but only if " +
+        "this one confirms first."
+
+/** Whether [a] and [b] are the same EVM address, in any letter case. */
+private fun sameAddress(a: String, b: String): Boolean = Numeric.cleanHexPrefix(a).equals(Numeric.cleanHexPrefix(b), ignoreCase = true)
+
 internal const val SIGN_DATA_TOO_LARGE = "The data to sign is larger than 64 KiB"
 internal const val CHAIN_MISMATCH = "The transaction and the request are for different chains."
 internal const val NONCE_TOO_LARGE = "The transaction nonce is too large to show"
@@ -1380,10 +1387,6 @@ private const val HYPERLIQUID_CHAIN_ID_REASON = "the header names the Hyperliqui
 
 /** The note under a member that a message adds beside its typed fields. The signature does not cover it. */
 private const val NOT_SIGNED_NOTE = "Not signed. The signature covers only the typed fields above."
-
-/** The most bytes of an unsigned member's name and of its text that the review shows. The rest is counted, not shown. */
-private const val UNSIGNED_NAME_BYTES = 128
-private const val UNSIGNED_VALUE_BYTES = 512
 
 /** The codes and ticks of a typed-data CAUTION or DANGER: its chain, its off-chain product and its action. */
 private const val CODE_TYPED_CHAIN = "evm.typed.chain"

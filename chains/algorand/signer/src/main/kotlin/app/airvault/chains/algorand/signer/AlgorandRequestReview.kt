@@ -25,7 +25,13 @@ enum class AlgorandWarning {
 
     /** The transaction carries a lease, which holds the sender's transaction with that lease until its last valid round. */
     LEASE,
+
+    /** The fee is above [HIGH_FEE_MICRO_ALGOS] (0.1 ALGO). A fee of exactly that much is not warned about. */
+    HIGH_FEE,
 }
+
+/** The fee above which the review warns: 100,000 microAlgos (0.1 ALGO). Exactly this fee does not warn (#1955). */
+const val HIGH_FEE_MICRO_ALGOS: ULong = 100_000UL
 
 /**
  * An Algorand request as Lensly reviews it before it signs. [accountIndex] is N of the account `m/44'/283'/N'/0/0` that signs, and
@@ -59,6 +65,7 @@ class AlgorandRequestReview internal constructor(
     val warnings: List<AlgorandWarning>
         get() = buildList {
             if (closeTo != null) add(AlgorandWarning.CLOSE_TO)
+            if (txn.fee > HIGH_FEE_MICRO_ALGOS) add(AlgorandWarning.HIGH_FEE)
             if (txn is AssetTransfer && asset == null) add(AlgorandWarning.UNKNOWN_ASSET)
             if (txn.group != null) add(AlgorandWarning.GROUP)
             if (txn.lease != null) add(AlgorandWarning.LEASE)
@@ -92,11 +99,22 @@ object AlgorandRequestCheck {
     /** The reason for an asset transfer that takes assets from another account. */
     const val CLAWBACK_REFUSED = "This asset transfer takes assets from another account (clawback). Lensly refuses to sign it."
 
-    /** The reason for a genesis ID other than the testnet and mainnet ones. */
+    /** The reason for a genesis ID other than the testnet and mainnet ones, or, without a genesis ID, a genesis hash other than theirs. */
     const val UNKNOWN_NETWORK = "This transaction is for a network Lensly does not sign for. Lensly signs for Algorand testnet and mainnet."
 
     /** The reason for a genesis hash that is not the one its genesis ID names. Such a transaction is for another network. */
     const val GENESIS_HASH_MISMATCH = "The genesis hash does not match the network. Lensly refuses to sign it."
+
+    /**
+     * The reason for a payment of an amount above zero to the Algorand zero address. A payment without a receiver names the zero address, and
+     * only one of no amount, such as a close-out, is signed.
+     */
+    const val ZERO_ADDRESS_PAYMENT =
+        "This payment sends ALGO to the Algorand zero address. Funds sent there cannot be spent again. Lensly does not sign it."
+
+    /** The reason for an asset transfer of an amount above zero to the Algorand zero address, as for [ZERO_ADDRESS_PAYMENT]. */
+    const val ZERO_ADDRESS_TRANSFER =
+        "This transfer sends tokens to the Algorand zero address. Tokens sent there cannot be spent again. Lensly does not sign it."
 
     /** The reason for a request to sign a message. Lensly signs only transactions. */
     const val NOT_A_TRANSACTION = "Lensly signs Algorand transactions only. This request is a message."
@@ -133,9 +151,11 @@ object AlgorandRequestCheck {
      * Checks a request to sign [signData] with the account at [derivationPath], for the request [requestId]. [signData] is the canonical
      * msgpack of the transaction without the "TX" tag: Lensly adds the tag when it signs, as the Ledger app does. A request is refused when
      * its path is not m/44'/283'/N', when the wallet has no account N, when [signData] is not a payment or an asset transfer that Lensly
-     * can read, when it rekeys the sender, when the sender is not account N's key, when it is a clawback, when its genesis ID is not the
-     * testnet or the mainnet one, or when its genesis hash is not that network's. [assets] only names the asset of an asset transfer for the
-     * review: an asset it does not name is warned about, not refused. [origin] is the origin the request names, shown as a claim.
+     * can read, when it rekeys the sender, when the sender is not account N's key, when it is a clawback, when it sends an amount above zero
+     * to the zero address (which a transaction without a receiver names), when its genesis ID is not the testnet or the mainnet one, or when
+     * its genesis hash is not that network's. A transaction without a genesis ID is on the network its genesis hash names, if any. [assets]
+     * only names the asset of an asset transfer for the review: an asset it does not name is warned about, not refused. [origin] is the
+     * origin the request names, shown as a claim.
      */
     fun check(
         signData: ByteArray,
@@ -188,10 +208,28 @@ object AlgorandRequestCheck {
         if (txn.rekeyTo != null) return Result.Refused(REKEY_REFUSED)
         if (!txn.sender.contentEquals(signer)) return Result.Refused(NOT_THIS_SENDER)
         if (txn is AssetTransfer && txn.assetSender != null) return Result.Refused(CLAWBACK_REFUSED)
-        val network = AlgorandNetwork.ofGenesisId(txn.genesisId) ?: return Result.Refused(UNKNOWN_NETWORK)
+        zeroAddressRefusal(txn)?.let { return Result.Refused(it) }
+        // A transaction without a genesis ID names its network by the genesis hash alone; one with an ID must name a known network.
+        val network = if (txn.genesisId.isEmpty()) {
+            AlgorandNetwork.ofGenesisHash(txn.genesisHash)
+        } else {
+            AlgorandNetwork.ofGenesisId(txn.genesisId)
+        } ?: return Result.Refused(UNKNOWN_NETWORK)
         if (!txn.genesisHash.contentEquals(network.genesisHash)) return Result.Refused(GENESIS_HASH_MISMATCH)
         val asset = (txn as? AssetTransfer)?.let { assets.lookup(network, it.assetId) }
         return Result.Ok(AlgorandRequestReview(index, signer, txn, network, signData, requestId, asset, origin))
+    }
+
+    /**
+     * The refusal of an amount above zero sent to the zero address, or null. The decoder reads an omitted receiver as the zero address, so a
+     * close-out or any other transaction of no amount without a receiver is signed, and one of an amount is refused.
+     */
+    private fun zeroAddressRefusal(txn: AlgoTxn): String? {
+        val (receiver, amount, refusal) = when (txn) {
+            is Payment -> Triple(txn.receiver, txn.amount, ZERO_ADDRESS_PAYMENT)
+            is AssetTransfer -> Triple(txn.receiver, txn.amount, ZERO_ADDRESS_TRANSFER)
+        }
+        return refusal.takeIf { amount > 0UL && receiver.all { it == 0.toByte() } }
     }
 
     /**

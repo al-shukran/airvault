@@ -17,9 +17,11 @@ import app.lensly.core.vault.WalletRecordNames
 import app.lumio.btc.BtcAccountRef
 import app.lumio.btc.BtcUsed
 import app.lumio.btc.BtcUsedIndexes
+import app.lumio.evm.EvmSentNonces
 import app.lumio.data.net.Networks
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /** The chain families a paired wallet can hold. */
 enum class PairChain { EVM, BITCOIN, SOLANA, ALGORAND }
@@ -121,18 +123,64 @@ internal object BtcAddressKeys {
     private val keys = ConcurrentHashMap<Key, List<String>>()
     private val count = AtomicInteger()
 
+    /** How many times [clear] ran. A call to [of] that began before a clear does not keep what it derived. */
+    private val generation = AtomicLong()
+
+    /** How many derived keys are kept. A test reads it to check how many a wipe keeps. */
+    internal val size: Int get() = keys.size
+
+    /** Internal for tests only: runs in [of] after it notes the generation and before it derives, so a test can hold a call there. */
+    @Volatile
+    internal var onDerive: (() -> Unit)? = null
+
+    /** Internal for tests only: runs in [clear] between the generation move and the map clear, so a test can hold a clear there. */
+    @Volatile
+    internal var onClear: (() -> Unit)? = null
+
     /** How many derivations have run, one per account and window. A test reads it to show that a read derives nothing again. */
     internal val derivations: Int get() = count.get()
 
+    /** The generation that the wallet read running on this thread noted when it began, or null outside a read (see [inOneRead]). */
+    private val readGeneration = ThreadLocal<Long?>()
+
+    /**
+     * Runs [read], a wallet read, with the generation noted once at its start: every call to [of] it makes, also one that builds a copy of a
+     * wallet at its end, checks against that generation, so an account it derives after a [clear] is not kept either. A nested read keeps the outer
+     * read's generation.
+     */
+    fun <T> inOneRead(read: () -> T): T {
+        if (readGeneration.get() != null) return read()
+        readGeneration.set(generation.get())
+        try {
+            return read()
+        } finally {
+            readGeneration.remove()
+        }
+    }
+
     /** The keys of [account] on wallet [walletId] within [window] indexes. The first call for a key derives them; later calls read them. */
-    fun of(walletId: String, account: BtcWatchOnlyAccount, window: Int = BtcAccount.GAP_LIMIT): List<String> =
-        keys.computeIfAbsent(Key(walletId, account.descriptor, window)) {
+    fun of(walletId: String, account: BtcWatchOnlyAccount, window: Int = BtcAccount.GAP_LIMIT): List<String> {
+        val key = Key(walletId, account.descriptor, window)
+        val seen = readGeneration.get() ?: generation.get()
+        onDerive?.invoke()
+        val derived = keys.computeIfAbsent(key) {
             count.incrementAndGet()
             (0 until window).flatMap { index -> listOf(addressKeyOf(account.receiveAddress(index)), addressKeyOf(account.changeAddress(index))) }
         }
+        // A clear since this call, or the wallet read that made it, began: what it derived predates the wipe, so the caller gets it and the cache does not keep it.
+        if (generation.get() != seen) keys.remove(key, derived)
+        return derived
+    }
 
-    /** Forgets every derived key, so a wipe keeps none. */
-    fun clear() = keys.clear()
+    /**
+     * Forgets every derived key. It moves the generation first, so a call to [of] that began before it and stores its keys after it removes them
+     * again: once it returns, every kept key was derived by a call that began after it.
+     */
+    fun clear() {
+        generation.incrementAndGet()
+        onClear?.invoke()
+        keys.clear()
+    }
 }
 
 /**
@@ -177,7 +225,9 @@ object PairedWallets {
      * The paired wallets, oldest first, each with its Address Book. A folder with no META record is left out, and so is one whose pairing record
      * does not read in full, which is kept as it is (see [readOrNull]). A book record that does not read is wiped, and the pairings are kept.
      */
-    fun list(session: VaultSession): List<PairedWallet> {
+    fun list(session: VaultSession): List<PairedWallet> = BtcAddressKeys.inOneRead { listInOneRead(session) }
+
+    private fun listInOneRead(session: VaultSession): List<PairedWallet> {
         val books = try {
             PairAddressBooks.load(session)
         } catch (e: VaultException) {
@@ -213,8 +263,8 @@ object PairedWallets {
         synchronized(kept) {
             forgets++
             kept.remove(session)
+            BtcAddressKeys.clear()
         }
-        BtcAddressKeys.clear()
     }
 
     internal fun isKept(session: VaultSession): Boolean = synchronized(kept) { kept.containsKey(session) }
@@ -224,8 +274,9 @@ object PairedWallets {
      * without reading its key. It reads that folder only, where [list] reads every folder. Its [PairedWallet.addressBook] is empty: [list] is the
      * read that holds the Address Book.
      */
-    fun get(session: VaultSession, id: String): PairedWallet? =
+    fun get(session: VaultSession, id: String): PairedWallet? = BtcAddressKeys.inOneRead {
         if (id in session.listWallets()) readOrNull(session, id, BtcUsedIndexes.read(session)) else null
+    }
 
     /**
      * Stores [pairing], as Lensly exported it. Lensly is the source of truth: the names, labels and groups, the accounts, the keys and the
@@ -247,13 +298,15 @@ object PairedWallets {
     }
 
     /**
-     * Erases the paired wallet [id], its records, its Address Book and the highest used indexes of its Bitcoin accounts. The folder keeps its shape, as
-     * every wallet folder does. Deleting is the only signal that the pairing is gone, since an unreadable pairing keeps its indexes.
+     * Erases the paired wallet [id], its records, its Address Book, the highest used indexes of its Bitcoin accounts and the nonces of its EVM sends.
+     * The folder keeps its shape, as every wallet folder does. Deleting is the only signal that the pairing is gone, since an unreadable pairing keeps
+     * its indexes.
      */
     fun delete(session: VaultSession, id: String) {
         session.deleteWallet(id)
         PairAddressBooks.replace(session, id, emptyList())
         BtcUsedIndexes.dropWallet(session, id)
+        EvmSentNonces.dropWallet(session, id)
     }
 
     /**

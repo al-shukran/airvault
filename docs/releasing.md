@@ -13,10 +13,13 @@ laptop, and the signing keys never enter the repository.
    git push origin lensly-v1.3.0
    ```
 
-3. The workflow runs three kinds of job on separate runners:
+3. The workflow runs these jobs on separate runners:
    - `build` builds `:app:assembleRelease` or `:lumio:assembleRelease` with R8. It has no secrets and read-only permissions, and
      uploads the unsigned APK with its SHA-256.
-   - `sign_lensly` or `sign_lumio` (the one for the tag) runs no Gradle. It checks the APK against that SHA-256, refuses version
+   - `rebuild` runs the same steps as `build` on a fresh runner of its own, with no cache, no artifact and no secrets, and reports the
+     SHA-256 of the unsigned APK it built. It uploads nothing.
+   - `verify_rebuild` fails unless `build` and `rebuild` reported the same SHA-256. Nothing is signed after it fails.
+   - `sign_lensly` or `sign_lumio` (the one for the tag) needs `build`, `rebuild` and `verify_rebuild`, and runs no Gradle. It checks the APK against that SHA-256, refuses version
      code 1, then aligns and signs it with the keystore of the `release` environment, using `scripts/ci/sign-release.sh`.
    - `publish` has no secrets. It verifies the signed APK and creates a GitHub release with the APK, `SHA256SUMS`, a build
      provenance attestation, and the APK and signing-certificate SHA-256 digests in the notes.
@@ -43,7 +46,8 @@ never print them, and each sign job gets the two secrets of its own app only.
 | `LUMIO_KEYSTORE_B64` | The Lumio keystore, base64 encoded. Its key alias is `lumio`. |
 | `LUMIO_KEYSTORE_PASS` | The Lumio keystore password, with no trailing newline. The key password must be the same. |
 
-`scripts/ci/check-workflow-guards.sh` fails a pull request when a job that reads one of these secrets lacks `environment: release`,
+`scripts/ci/check-workflow-guards.sh` fails a pull request when a sign job does not need `build`, `rebuild` and `verify_rebuild`, when
+a job that reads one of these secrets lacks `environment: release`,
 has more than `contents: read`, names Gradle, reads the secrets of both apps, or has any step other than these six, in this order:
 a checkout pinned by SHA, the refusal of a tag that is not on master, `actions/download-artifact` of the unsigned APK,
 `bash scripts/ci/sign-release.sh`, the keystore cleanup and `actions/upload-artifact` of the signed APK. Changing a sign job
@@ -51,22 +55,36 @@ means changing the allowlist in the guard (`SIGN_STEPS`) in the same pull reques
 needs the same scrutiny, because it runs with the signing secrets, and the guard pins its SHA-256 (`SIGN_SCRIPT_SHA256`), so the
 same pull request updates that constant.
 
+The guard holds `rebuild`, and `build` without its upload, to an allow-list, so no cache, artifact or output of another job or run
+reaches the rebuild. `rebuild` has only the job keys `name`, `runs-on`, `timeout-minutes`, `permissions`, `outputs` and
+`steps`. Each step is a run step or one of `actions/checkout`, `actions/setup-java` and `gradle/actions/setup-gradle`, pinned by
+SHA, with exactly the inputs of `REBUILD_ACTIONS` (`cache-disabled: true` for Gradle, no cache input for Java). The only expressions
+are `github.ref_name` and step outputs, and the only runner variables are `GITHUB_OUTPUT`, `GITHUB_SHA` and `GITHUB_REF_NAME`.
+A new action, input, expression or variable in the release build means changing that list in the same pull request.
+
 ## What the Build and Sign Split Protects
 
 The split keeps the signing keys away from project build code. Gradle, the build plugins and every dependency run in the `build`
 job, which has no secrets. A sign job reads the keys but runs no Gradle and only the allowlisted steps above (its one script is
 `scripts/ci/sign-release.sh`), so a poisoned dependency or build script cannot read a keystore.
 
-The split does not protect the integrity of the APK:
+The rebuild match protects the APK against one tampered build runner, and nothing more:
 
 - The `build` job controls both the unsigned APK and the SHA-256 it reports. The sign job compares the two, which catches a
-  swap in transit and nothing else. A malicious build can produce a malicious APK with a matching hash, and the sign job signs it.
+  swap in transit. `verify_rebuild` compares that SHA-256 with the one `rebuild` computed from the same commit on a second runner,
+  so a runner that changed the APK, or reported a hash of its own, is caught and nothing is signed.
+- Malicious code in the commit's own source or in a dependency it resolves is not caught: both runners build it, both APKs carry
+  it, and the hashes match. The sign job signs that APK.
+- The match needs a build whose bytes do not depend on the build folder. `app/src/main/cpp/CMakeLists.txt` maps the source and
+  build folders to `.` and uses a content build id; `scripts/ci/check-workflow-guards.sh` fails a pull request that removes
+  those flags, and `scripts/ci/check-reproducible-build.sh` builds both APKs twice locally and compares them.
 - `aapt2`, `zipalign` and `apksigner` parse that APK. A malicious APK reaches those tools on the runner
   that holds the keys.
 - The `publish` job checks that the APK is signed with the v2 and v3 schemes by a single certificate. It does not compare the
   certificate with an expected fingerprint.
 
-What keeps the build honest is review: only commits on master are released, and the refusal step refuses a tag whose commit is not.
+What keeps the source and its dependencies honest is review: only commits on master are released, and the refusal step refuses a
+tag whose commit is not.
 
 Keep the keystore files and their passwords in a password manager or another secure store, never in the repository, a
 release note, an issue or a pull request. A lost keystore means installed copies can never be updated, because Android

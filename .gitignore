@@ -21,6 +21,12 @@ seed.md
 registry-release.*
 *.passphrase
 
+# Signing and keystore secrets (release keystores and their passphrase files); never commit
+*.jks
+*.p12
+*.pass
+*.keystore
+
 # Generated screen gallery (tools/gallery/build-gallery.sh)
 /out/
 

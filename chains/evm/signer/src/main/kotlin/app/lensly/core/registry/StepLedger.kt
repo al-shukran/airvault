@@ -275,8 +275,9 @@ private fun ordinal(n: Int): String = ORDINAL_WORDS.getOrNull(n - 1) ?: when {
  * A reason a step leaves a value unshown. [name] is what the owner sees the value called, such as "Permit nonce", and [reason] says in one
  * plain sentence why the steps do not show it. The review shows each Exemption as one line under the call's details, "<name> not shown. <reason>".
  *
- * Exemptions compare by identity: the values that hold one instance share one row, such as a permit's v, r and s. A value that needs a row
- * of its own gets a new instance at its call, such as each nonce of a batch permit.
+ * Exemptions compare by identity: the values that hold one instance share one row, such as a permit's v, r and s. A step makes a new
+ * instance where it exempts a value and never holds one in a property, so the values of two permits or two commands in one call each get a
+ * row of their own (#2306, StepLedgerTest.noExemptionIsSharedByTwoSignedValues).
  */
 internal class Exemption(val name: String, val reason: String) {
     init {

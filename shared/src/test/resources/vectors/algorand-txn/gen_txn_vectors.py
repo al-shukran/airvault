@@ -19,7 +19,7 @@ from collections import OrderedDict
 from importlib.metadata import version
 
 import msgpack
-from algosdk import encoding, transaction
+from algosdk import constants, encoding, transaction
 
 GEN = "testnet-v1.0"
 # Testnet block 0 "gen" and "gh", read from https://testnet-api.algonode.cloud/v2/blocks/0.
@@ -31,6 +31,9 @@ GH = base64.b64decode(GH_B64)
 GEN_MAIN = "mainnet-v1.0"
 GH_MAIN_B64 = "wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8="
 SP_MAIN = transaction.SuggestedParams(fee=FEE, first=FIRST, last=LAST, gh=GH_MAIN_B64, gen=GEN_MAIN, flat_fee=True)
+# The same networks named by their genesis hash alone: the SDK leaves out an empty genesis ID.
+SP_NO_GEN = transaction.SuggestedParams(fee=FEE, first=FIRST, last=LAST, gh=GH_B64, gen=None, flat_fee=True)
+SP_MAIN_NO_GEN = transaction.SuggestedParams(fee=FEE, first=FIRST, last=LAST, gh=GH_MAIN_B64, gen=None, flat_fee=True)
 GH_MAIN = base64.b64decode(GH_MAIN_B64)
 
 # Arbitrary 32-byte public keys, used only as account addresses.
@@ -40,6 +43,8 @@ PK_C = "8d3ed18cb82bd72eab9a1bc21a77eeb097b7fd68f973f706036d219a165d006d"
 A = encoding.encode_address(bytes.fromhex(PK_A))
 B = encoding.encode_address(bytes.fromhex(PK_B))
 C = encoding.encode_address(bytes.fromhex(PK_C))
+# The zero address. Canonical msgpack leaves out a zero value, so a receiver that is the zero address has no rcv or arcv.
+ZERO = constants.ZERO_ADDRESS
 ASSET = 10458941  # USDC on testnet
 ASSET_MAIN_USDC = 31566704  # USDC on mainnet
 UNKNOWN_ASSET = 1_234_567  # an ID that no bundled catalog names
@@ -59,10 +64,10 @@ def canonical(txn):
     return base64.b64decode(encoding.msgpack_encode(txn))
 
 
-def pay_expect(receiver, amount, *, close=None, note=b"", rekey=None):
+def pay_expect(receiver, amount, *, close=None, note=b"", rekey=None, gen=GEN, gh=GH):
     return {
         "type": "pay", "sender": addr_hex(A), "fee": FEE, "firstValid": FIRST, "lastValid": LAST,
-        "genesisId": GEN, "genesisHash": GH.hex(), "note": note.hex(),
+        "genesisId": gen, "genesisHash": gh.hex(), "note": note.hex(),
         "lease": None, "group": None, "rekeyTo": opt_hex(rekey),
         "receiver": addr_hex(receiver), "amount": amount, "closeTo": opt_hex(close),
     }
@@ -91,11 +96,11 @@ def decoded_fields(raw):
         "rekeyTo": d["rekey"].hex() if "rekey" in d else None,
     }
     if d["type"] == "pay":
-        out["receiver"] = d["rcv"].hex()
+        out["receiver"] = d.get("rcv", bytes(32)).hex()
         out["amount"] = d.get("amt", 0)
         out["closeTo"] = d["close"].hex() if "close" in d else None
     else:
-        out["receiver"] = d["arcv"].hex()
+        out["receiver"] = d.get("arcv", bytes(32)).hex()
         out["amount"] = d.get("aamt", 0)
         out["closeTo"] = d["aclose"].hex() if "aclose" in d else None
         out["assetId"] = d["xaid"]
@@ -130,6 +135,15 @@ def main():
     axfer_mainnet_usdc = transaction.AssetTransferTxn(A, SP_MAIN, B, 1_000_000, ASSET_MAIN_USDC)
     axfer_optin_mainnet_usdc = transaction.AssetTransferTxn(A, SP_MAIN, A, 0, ASSET_MAIN_USDC)
     axfer_unknown_asset = transaction.AssetTransferTxn(A, SP, B, 42, UNKNOWN_ASSET)
+    # A close-out to the zero address: no amount, so the SDK writes neither rcv nor amt.
+    pay_closeout_no_receiver = transaction.PaymentTxn(A, SP, ZERO, 0, close_remainder_to=C)
+    # No receiver, no amount and no close-to.
+    pay_no_receiver = transaction.PaymentTxn(A, SP, ZERO, 0)
+    # An asset transfer of no units to the zero address: no arcv and no aamt.
+    axfer_no_receiver = transaction.AssetTransferTxn(A, SP, ZERO, 0, ASSET)
+    # Transactions without a genesis ID: the genesis hash alone names the network.
+    pay_no_genesis_id = transaction.PaymentTxn(A, SP_NO_GEN, B, 1_500_000)
+    pay_no_genesis_id_mainnet = transaction.PaymentTxn(A, SP_MAIN_NO_GEN, B, 1_500_000)
 
     positive_specs = [
         ("pay_basic", pay_basic, pay_expect(B, 1_500_000), "payment, no note, no close-to"),
@@ -162,6 +176,16 @@ def main():
          "mainnet USDC opt-in: the receiver is the sender and the amount 0 is omitted"),
         ("axfer_unknown_asset", axfer_unknown_asset, axfer_expect(B, 42, asset=UNKNOWN_ASSET),
          "asset transfer of 42 units of an asset that no bundled catalog names"),
+        ("pay_closeout_no_receiver", pay_closeout_no_receiver, pay_expect(ZERO, 0, close=C),
+         "close-out whose receiver is the zero address: rcv and amt are omitted"),
+        ("pay_no_receiver", pay_no_receiver, pay_expect(ZERO, 0),
+         "payment of no ALGO to the zero address: rcv and amt are omitted"),
+        ("axfer_no_receiver", axfer_no_receiver, axfer_expect(ZERO, 0),
+         "asset transfer of no units to the zero address: arcv and aamt are omitted"),
+        ("pay_no_genesis_id", pay_no_genesis_id, pay_expect(B, 1_500_000, gen=""),
+         "testnet payment without a genesis ID: gen is omitted"),
+        ("pay_no_genesis_id_mainnet", pay_no_genesis_id_mainnet, pay_expect(B, 1_500_000, gen="", gh=GH_MAIN),
+         "mainnet payment without a genesis ID: gen is omitted"),
     ]
 
     positive = []

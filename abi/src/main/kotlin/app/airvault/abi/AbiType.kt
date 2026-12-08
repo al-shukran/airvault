@@ -63,8 +63,10 @@ private fun saturate(size: Long): Long = minOf(size, SIZE_CAP)
 /**
  * Strict parsing of ABI types and signatures. Only the canonical spelling parses, a type nests at most [ParserLimits.MAX_ABI_DEPTH]
  * levels deep, and a fixed array, and a static tuple, holds at most [ParserLimits.MAX_ABI_ARRAY_LENGTH] items. A fixed array of a
- * dynamic type or of a tuple, such as `string[2]`, `uint256[][2]` or `(uint256,uint256)[2]`, does not parse: web3j's encoder, which
- * writes every encoding Lensly signs ([AbiDecoder.encode]), lays those out unlike the Solidity ABI spec. Anything else is null.
+ * dynamic type, a dynamic tuple included, such as `string[2]`, `uint256[][2]` or `(uint256,bytes)[2]`, does not parse: web3j's
+ * encoder, which writes every encoding Lensly signs ([AbiDecoder.encode]), lays those out unlike the Solidity ABI spec. A fixed array of
+ * a static tuple, such as `(uint256,uint256)[2]`, parses: web3j lays it out as the spec does (`AbiEncodingDifferentialTest`).
+ * Anything else is null.
  */
 object AbiTypes {
 
@@ -129,7 +131,7 @@ object AbiTypes {
                     canonicalNumber(digits, 1, ParserLimits.MAX_ABI_ARRAY_LENGTH) ?: return null
                 }
                 if (!consume(']')) return null
-                if (length != null && (type.dynamic || type is TupleType)) return null
+                if (length != null && type.dynamic) return null
                 type = ArrayType(type, length)
                 if (type.depth > ParserLimits.MAX_ABI_DEPTH) return null
             }

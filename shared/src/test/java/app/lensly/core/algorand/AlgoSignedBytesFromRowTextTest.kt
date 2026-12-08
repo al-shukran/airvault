@@ -33,15 +33,17 @@ import org.junit.Test
  * and nothing else. The rebuilt canonical msgpack, under the "TX" tag the signer adds, must equal the signed bytes.
  *
  * Every signed field is in the rebuilt map. A row or an exclusion gives it, or the encoding leaves it out (no lease, group or close-to, an
- * empty note, a zero amount), and a signed field that is neither shown nor left out fails with its path named. The keys of the map are the
- * paths of the signed fields, and nothing else.
+ * empty note, a zero amount, no genesis ID), and a signed field that is neither shown nor left out fails with its path named. The keys of the
+ * map are the paths of the signed fields, and nothing else.
  *
  * The fixtures are those of [AlgoSignedBytesFromReviewTest] (the py-algorand-sdk vectors and [AlgoReviewCorpus]), which covers property 1, and
  * a small catalog names the mainnet USDC, so one asset amount is read at its asset's decimals. Every amount is exact on screen (an ALGO amount
  * has six places, an asset amount its asset's places), so a rounded amount would not parse and would need an explicit exception here.
  *
  * Fields with no row: the type is named by the rows (an asset transfer shows an Asset ID row, a payment does not), the genesis ID and the
- * genesis hash come from the network the header names, and an opt-in's receiver is its sender, as the review's exclusion says.
+ * genesis hash come from the network the header names, and an opt-in's receiver is its sender, as the review's exclusion says. A transaction
+ * without a genesis ID has no exclusion for it, so none is rebuilt. A Receiver row that shows the zero address is the receiver the encoding
+ * leaves out, as it leaves out every zero value.
  */
 class AlgoSignedBytesFromRowTextTest {
 
@@ -217,7 +219,8 @@ class AlgoSignedBytesFromRowTextTest {
     )
 
     /**
-     * Whether the encoding leaves the value out, so that no row needs to show it: no lease, group or close-to, an empty note, and a zero amount.
+     * Whether the encoding leaves the value out, so that no row needs to show it: no lease, group or close-to, an empty note, a zero amount, and
+     * no genesis ID.
      * Every other signed value has a row or an exclusion, so it is never left out.
      */
     private fun AlgoSignedField.leftOutByEncoding(): Boolean = when (this) {
@@ -226,6 +229,7 @@ class AlgoSignedBytesFromRowTextTest {
         is AlgoSignedField.Note -> note.isEmpty()
         is AlgoSignedField.CloseTo -> address == null
         is AlgoSignedField.Amount -> units == 0UL
+        is AlgoSignedField.GenesisId -> id.isEmpty()
         else -> false
     }
 
@@ -270,12 +274,12 @@ class AlgoSignedBytesFromRowTextTest {
         fun required(name: String): Any = checkNotNull(value(name)) { "signed field algorand.$name is shown empty" }
         val type = required("type") as String
         val transfer: Map<String, Any?> = if (type == "pay") {
-            mapOf("rcv" to required("receiver"), "amt" to value("amount"), "close" to value("closeTo"))
+            mapOf("rcv" to unlessZeroAddress(required("receiver")), "amt" to value("amount"), "close" to value("closeTo"))
         } else {
             mapOf(
                 "xaid" to required("assetId"),
                 "aamt" to value("amount"),
-                "arcv" to required("receiver"),
+                "arcv" to unlessZeroAddress(required("receiver")),
                 "aclose" to value("closeTo"),
             )
         }
@@ -286,7 +290,7 @@ class AlgoSignedBytesFromRowTextTest {
                 "fee" to value("fee"),
                 "fv" to value("firstValid"),
                 "lv" to value("lastValid"),
-                "gen" to required("genesisId"),
+                "gen" to value("genesisId"),
                 "gh" to required("genesisHash"),
                 "note" to value("note"),
                 "lx" to value("lease"),
@@ -294,6 +298,10 @@ class AlgoSignedBytesFromRowTextTest {
             ) + transfer,
         )
     }
+
+    /** [address], or null for the zero address, which the canonical encoding leaves out as it leaves out every zero value. */
+    private fun unlessZeroAddress(address: Any): Any? =
+        address.takeUnless { it is ByteArray && it.size == KEY_BYTES && it.all { b -> b == 0.toByte() } }
 
     /** Canonical msgpack of a map: string keys in byte order, each value in its shortest form, and a zero or empty value left out. */
     private fun canonicalMsgpack(fields: Map<String, Any?>): ByteArray {

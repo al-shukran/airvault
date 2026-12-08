@@ -73,6 +73,7 @@ internal class DemoProvider(private val profile: () -> DemoProfile) : Provider {
             is SplTokenBalances, is AsaHoldings, is SolanaAddressHistory -> emptyList<Any>()
             is ContractCall -> tokenBalance(req, emptyMainnet)
             is Nonce -> 7L
+            is PendingNonce -> NonceCounts(confirmed = 7L, pending = 7L)
             is TxReceipt -> EvmReceipt(success = true)
             is EstimateGas -> if (req.data == "0x") BigInteger.valueOf(21_000) else BigInteger.valueOf(65_000)
             is GasFees -> GasQuote(baseFee = gwei(80), priorityFee = gwei(1.9))

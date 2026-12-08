@@ -52,6 +52,9 @@ class AlgorandSendScreenshotTest {
         ),
     )
     private val usdc = 10458941UL
+
+    /** A fixed lease in place of a random one, so the sign request and the transaction ID are the same on every run. */
+    private val lease = ByteArray(32) { 5 }
     private val algo = AlgorandAssets.native
     private val usdcHeld = AlgorandAsset(usdc, "USDC", 6, BigInteger("2500000000"))
     private val plan = AlgorandSend.plan(
@@ -62,6 +65,7 @@ class AlgorandSendScreenshotTest {
         signer = signer,
         to = recipient,
         amount = BigInteger.valueOf(1_500_000L),
+        lease = lease,
     )
     private val assetPlan = AsaSend.plan(
         network = ALGORAND_TESTNET,
@@ -74,8 +78,9 @@ class AlgorandSendScreenshotTest {
         amount = BigInteger("1500000"),
         held = BigInteger("2500000000"),
         recipientOptedIn = true,
+        lease = lease,
     )
-    private val optInPlan = AsaSend.optIn(ALGORAND_TESTNET, funds, fingerprint = 0x1234_5678L, accountIndex = 0, signer = signer, assetId = usdc)
+    private val optInPlan = AsaSend.optIn(ALGORAND_TESTNET, funds, fingerprint = 0x1234_5678L, accountIndex = 0, signer = signer, assetId = usdc, lease = lease)
     private val txid = AlgoSignedTxn.txid(plan.txnBytes)
 
     @Test

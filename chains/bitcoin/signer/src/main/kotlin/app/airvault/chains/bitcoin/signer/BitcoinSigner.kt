@@ -63,7 +63,7 @@ class BitcoinSigner(
         val account = accountOf(request.header.signers)
         require(chainIdOf(account.network) == request.header.chain) { ACCOUNT_CHAIN_REFUSED }
         val signer = BtcSigner(account.network, account.scriptType, account.accountIndex, account.fingerprint, keys, inputPolicy, sourcePolicy, feeThresholds)
-        val signed = signer.sign(decoded.psbt, decoded.scripts, unverifiedAmountsConfirmed = UNVERIFIED_CHECK in approval.acknowledged)
+        val signed = signer.sign(decoded.psbt, decoded.scripts, keys, unverifiedAmountsConfirmed = UNVERIFIED_CHECK in approval.acknowledged)
         return SignResponse(decoded.urType, BtcPsbt.cborOf(signed.psbt))
     }
 }
@@ -85,7 +85,11 @@ private const val UNSIGNED_INT_MASK = 0xFFFF_FFFFL
 /** The account a request names: the master fingerprint of its signer, and the purpose, network and index of its account path. */
 private class NamedAccount(val fingerprint: Long, val network: BtcNetwork, val scriptType: ScriptType, val accountIndex: Int)
 
-/** The one account [signers] names. A request names none when no input claims a key, and several when its inputs claim several accounts. */
+/**
+ * The one account [signers] names. A request names none when no input claims a key, and several when its inputs claim several accounts. The app
+ * narrows [signers] to the routed wallet's fingerprint first (`VaultSignPorts.bitcoinPrepare`), so another party's input that carries its own
+ * derivation is not a second account here (#1954).
+ */
 private fun accountOf(signers: List<SignerRef>): NamedAccount {
     val signer = when (signers.size) {
         0 -> throw BtcRefusedException(BtcRefusal.NothingToSign)
