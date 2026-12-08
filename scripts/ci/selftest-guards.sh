@@ -857,6 +857,41 @@ mutate release.yml '.jobs.publish.steps += [{"name": "Late", "run": "true", "env
 expect_environment_error "the publish job reading a keystore secret" 'without environment: release'
 mutate release.yml '.jobs.build.if = "always()"'
 expect_environment_error "a build job that runs on always()" 'not one of the expressions listed in JOB_IF'
+# release-needs-rebuild (#1944): a sign job needs build, rebuild and verify_rebuild; rebuild repeats build's steps on a runner of its own,
+# with no cache, artifact or secret; verify_rebuild fails unless both jobs reported the same unsigned SHA-256.
+for job in sign_lensly sign_lumio; do
+    mutate release.yml ".jobs.$job.needs = \"build\""
+    expect_environment_error "$job that needs only build" 'runs-on must be'
+    mutate release.yml ".jobs.$job.needs = [\"build\", \"rebuild\"]"
+    expect_environment_error "$job that does not need verify_rebuild" 'runs-on must be'
+done
+for job in rebuild verify_rebuild; do
+    mutate release.yml "del(.jobs.$job)"
+    expect_environment_error "no $job job" 'release-needs-rebuild: release.yml must have the jobs'
+done
+verify_step='.jobs.verify_rebuild.steps[0]'
+for run in 'true' 'test -n "$BUILD_SHA256"' '[ "$BUILD_SHA256" = "$REBUILD_SHA256" ] || echo differ' '[ "$BUILD_SHA256" = "$REBUILD_SHA256" ]'; do
+    mutate release.yml "($verify_step.run) = \"${run//\"/\\\"}\""
+    expect_environment_error "verify_rebuild with the run: $run" 'verify_rebuild.s step exits'
+done
+mutate release.yml "$verify_step.env.REBUILD_SHA256 = \"\${{ needs.build.outputs.sha256 }}\""
+expect_environment_error "verify_rebuild comparing build with itself" 'verify_rebuild must have exactly one step'
+mutate release.yml "$verify_step += {\"continue-on-error\": true}"
+expect_environment_error "verify_rebuild with continue-on-error on its step" 'verify_rebuild must have exactly one step'
+mutate release.yml '.jobs.verify_rebuild.needs = ["rebuild"]'
+expect_environment_error "verify_rebuild that does not need build" 'verify_rebuild must need exactly build and rebuild'
+mutate release.yml '.jobs.rebuild.needs = "build"'
+expect_environment_error "rebuild that needs build" 'rebuild has needs'
+mutate release.yml '.jobs.rebuild.runs-on = "self-hosted"'
+expect_environment_error "rebuild on a self-hosted runner" 'rebuild must run on the GitHub-hosted image'
+mutate release.yml '.jobs.rebuild.outputs.sha256 = "${{ needs.build.outputs.sha256 }}"'
+expect_environment_error "rebuild reporting the hash of build" "rebuild's outputs must be build's"
+mutate release.yml 'del(.jobs.rebuild.steps[] | select(.name == "Build the release APK with R8"))'
+expect_environment_error "rebuild without the Gradle build step" "rebuild's steps must be exactly build's"
+mutate release.yml '.jobs.rebuild.steps |= [.[0], {"uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333", "with": {"name": "unsigned-apk", "path": "unsigned"}}] + .[1:]'
+expect_environment_error "rebuild that downloads the artifact of build" 'rebuild uses actions/download-artifact'
+mutate release.yml '(.jobs.build.steps, .jobs.rebuild.steps) |= map(select(.uses // "" | test("^gradle/actions/setup-gradle@")) |= (.with.cache-disabled = false))'
+expect_environment_error "build and rebuild that restore the Gradle cache" 'rebuild sets up Gradle without cache-disabled'
 
 # --- A job that reads a signing secret has exactly the allowlisted steps (#1531): checkout, refusal, download-artifact, the sign script,
 # the keystore cleanup, upload-artifact. Each extra or changed step is rejected, wherever it sits.

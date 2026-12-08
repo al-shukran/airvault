@@ -9,7 +9,9 @@
 # than GITHUB_TOKEN, in the same job, so an off-master tag is never signed (#624, #1408). Every job that reads a signing secret
 # also has environment: release (whose tag rules keep a branch workflow from reading the secrets), contents: read as its only
 # permission, no Gradle, the secrets of one app only (#1493, GitHub advisory on repository-level signing secrets) and no step
-# other than the six of SIGN_STEPS (#1531, #1532).
+# other than the six of SIGN_STEPS (#1531, #1532). release-needs-rebuild (check_rebuild): each sign job needs build, rebuild and
+# verify_rebuild; rebuild repeats build's steps on its own runner with no cache, artifact or secret; verify_rebuild fails unless both
+# reported the same unsigned SHA-256 (#1944).
 #
 # ci.yml: the required check pr-ok never ends as skipped. It runs with if: always() and passes only when both gate jobs succeed, because
 # GitHub counts a skipped required check as passing and matches checks by name and commit, so a skipped pr-ok would count as verified for
@@ -148,10 +150,17 @@ SIGN_RUN = "bash scripts/ci/sign-release.sh"
 # of the trust boundary as the workflow. After a deliberate edit of the script, replace this with `shasum -a 256 scripts/ci/sign-release.sh`.
 SIGN_SCRIPT_SHA256 = "42b3599188ad65a4fed0f0f4e7eebca67b968547bdc343ceab963dd40a7bd302"
 SIGN_ENV = {"APP", "EXPECTED_SHA256", "KEYSTORE_B64", "KEYSTORE_PASS"}
-# A sign job runs on the GitHub-hosted runner image and needs the build job, as release.yml does today; a self-hosted runner
-# would keep the decoded keystore. The env values of its sign step are exactly these, with the app and the secret names of the job.
+# A sign job runs on the GitHub-hosted runner image and needs build, rebuild and verify_rebuild, as release.yml does today; a
+# self-hosted runner would keep the decoded keystore. The env values of its sign step are exactly these, with the app and the secret names of the job.
 SIGN_RUNS_ON = "ubuntu-24.04"
-SIGN_NEEDS = "build"
+SIGN_NEEDS = ["build", "rebuild", "verify_rebuild"]
+# release-needs-rebuild (#1944): rebuild repeats the steps of build, without its upload, on a fresh hosted runner (no needs, no cache, no
+# artifact, no secret), and verify_rebuild passes only when both jobs reported the same unsigned SHA-256. verify_rebuild's step is run
+# here with each pair of hashes in HASH_CASES.
+BUILD_HASH = "$" + "{{ needs.build.outputs.sha256 }}"
+REBUILD_HASH = "$" + "{{ needs.rebuild.outputs.sha256 }}"
+ARTIFACT_OR_CACHE = re.compile(r"actions/(upload-artifact|download-artifact|cache)@")
+HASH_CASES = [("a" * 64, "a" * 64), ("a" * 64, "b" * 64), ("b" * 64, "a" * 64), ("", ""), ("a" * 64, ""), ("", "a" * 64)]
 DOWNLOAD = re.compile(r"actions/download-artifact@[0-9a-f]{40}")
 UPLOAD = re.compile(r"actions/upload-artifact@[0-9a-f]{40}")
 DOWNLOAD_WITH = {"name": "unsigned-apk", "path": "unsigned"}
@@ -339,6 +348,59 @@ def check_release(doc):
         refused = refused or refuse is not None
     if not refused:
         errors.append("release.yml has no valid step that refuses a tag not on master (only name, run and id keys; if ! git merge-base --is-ancestor against origin/master, then exit 1)")
+    check_rebuild(doc.get("jobs", {}))
+
+
+def check_rebuild(jobs):
+    def bad(message):
+        errors.append("release-needs-rebuild: release.yml " + message)
+
+    build, rebuild, verify = (jobs.get(name) for name in ("build", "rebuild", "verify_rebuild"))
+    if not all(isinstance(job, dict) for job in (build, rebuild, verify)):
+        bad("must have the jobs build, rebuild and verify_rebuild, so no APK is signed before a second runner built the same bytes")
+        return
+    if "needs" in rebuild:
+        bad("rebuild has needs %r: it must start from nothing another job made" % (rebuild["needs"],))
+    if rebuild.get("runs-on") != SIGN_RUNS_ON:
+        bad("rebuild must run on the GitHub-hosted image %s, a fresh runner of its own (it has %r)" % (SIGN_RUNS_ON, rebuild.get("runs-on")))
+    if rebuild.get("permissions") != {"contents": "read"}:
+        bad("rebuild's permissions must be exactly contents: read")
+    if reads_secret(rebuild):
+        bad("rebuild reads a secret")
+    if rebuild.get("outputs") != build.get("outputs"):
+        bad("rebuild's outputs must be build's (%r), so its hash is the one its own steps computed" % (build.get("outputs"),))
+    build_steps = [step for step in build.get("steps") or [] if not (isinstance(step, dict) and UPLOAD.fullmatch(str(step.get("uses", ""))))]
+    if rebuild.get("steps") != build_steps:
+        bad("rebuild's steps must be exactly build's steps without its upload-artifact step")
+    for step in job_steps(rebuild):
+        uses = str(step.get("uses", ""))
+        if ARTIFACT_OR_CACHE.match(uses):
+            bad("rebuild uses %s: no artifact or cache may pass between the builds" % uses)
+        if uses.startswith("gradle/actions/setup-gradle@") and (step.get("with") or {}).get("cache-disabled") is not True:
+            bad("rebuild sets up Gradle without cache-disabled: true, so it could restore a cache another run wrote")
+    needs = verify.get("needs")
+    needs = [needs] if isinstance(needs, str) else needs
+    if not isinstance(needs, list) or sorted(needs) != ["build", "rebuild"]:
+        bad("verify_rebuild must need exactly build and rebuild (it needs %r)" % (verify.get("needs"),))
+    if reads_secret(verify):
+        bad("verify_rebuild reads a secret")
+    steps = verify.get("steps")
+    step = steps[0] if isinstance(steps, list) and len(steps) == 1 else None
+    env = step.get("env") if isinstance(step, dict) else None
+    if not isinstance(env, dict) or set(step) != {"name", "env", "run"} or not isinstance(step["run"], str) or sorted(env.values()) != sorted([BUILD_HASH, REBUILD_HASH]):
+        bad("verify_rebuild must have exactly one step, with the keys name, env and run, whose env holds only %s and %s" % (BUILD_HASH, REBUILD_HASH))
+        return
+    names = {value: key for key, value in env.items()}
+    for built, rebuilt in HASH_CASES:
+        run_env = {"PATH": os.environ.get("PATH", ""), names[BUILD_HASH]: built, names[REBUILD_HASH]: rebuilt}
+        try:
+            proc = subprocess.run(["bash", "-e", "-c", step["run"]], env=run_env, capture_output=True, text=True, timeout=30)
+        except subprocess.TimeoutExpired:
+            bad("verify_rebuild's step did not end within 30 s")
+            return
+        if (proc.returncode == 0) != (built != "" and built == rebuilt):
+            bad("verify_rebuild's step exits %d for the hashes '%s' and '%s': it must pass only when both are the same and not empty" % (proc.returncode, built, rebuilt))
+            return
 
 
 GATE_RESULTS = ("success", "failure", "cancelled", "skipped", "")
@@ -517,4 +579,4 @@ PY
 if [ "$failed" -ne 0 ]; then
     exit 1
 fi
-echo "check-workflow-guards: comment-run concurrency gate, release refusal order, signing environment, the always-run pr-ok hold, the ci.yml push groups and the nightly screenshots needs"
+echo "check-workflow-guards: comment-run concurrency gate, release refusal order, signing environment, release-needs-rebuild, the always-run pr-ok hold, the ci.yml push groups and the nightly screenshots needs"

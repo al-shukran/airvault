@@ -7,7 +7,7 @@
 # Needs what a release build needs: the Android SDK with the pinned NDK and CMake (sdk.dir in local.properties, or ANDROID_HOME), the
 # Rust toolchain of islands/ with the Android targets, and a JDK in JAVA_HOME (CI pins Temurin 21.0.13+9: use it). Each build starts
 # from an empty Gradle home, so it downloads every dependency; the two builds take about 15 min each.
-# KEEP=1 keeps the two folders (under build/reproducible-build) for a closer look.
+# KEEP=1 keeps the two folders (under build/reproducible-build) for a closer look; a failed build or comparison keeps them too.
 
 set -euo pipefail
 
@@ -20,13 +20,17 @@ folders=(first second-folder)
 apks=("app/build/outputs/apk/release/app-release-unsigned.apk" "lumio/build/outputs/apk/release/lumio-release-unsigned.apk")
 
 cleanup() {
+    if [ "${KEEP:-0}" = 1 ]; then
+        echo "check-reproducible-build: kept $work (the next run removes it)"
+        return
+    fi
     for name in "${folders[@]}"; do
         git worktree remove --force "$work/$name/src" 2>/dev/null || true
     done
     git worktree prune
-    [ "${KEEP:-0}" = 1 ] || rm -rf "$work"
+    rm -rf "$work"
 }
-cleanup
+KEEP=0 cleanup
 trap cleanup EXIT
 mkdir -p "$work"
 
