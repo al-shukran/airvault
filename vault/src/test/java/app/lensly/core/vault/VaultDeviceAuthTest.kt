@@ -20,6 +20,8 @@ import org.robolectric.RobolectricTestRunner
  * The hardware key's device authentication. A key that needs one asks the owner once, after the password checks out. A cancel
  * stops the step, and a key that Android has deleted is reported as such. [MemoryKeystore] stands in for the Keystore.
  */
+// One test unlocks with an NFD password, which reaches android.icu: only Robolectric provides it on the JVM.
+@RunWith(RobolectricTestRunner::class)
 class VaultDeviceAuthTest {
 
     @get:Rule

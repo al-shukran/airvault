@@ -81,6 +81,19 @@ class BtcOwnWindowTest {
     }
 
     @Test
+    fun aTransactionUnderReceive25AndChange22IsNamedAfterTheScan() {
+        val walletId = pair()
+        assertNull("before the scan, receive 25 is outside the gap from index 0", nameOf(bitcoin.receiveAddress(25)))
+        assertNull("before the scan, change 22 is outside the gap from index 0", nameOf(bitcoin.changeAddress(22)))
+
+        scanFound(walletId, BtcUsed(receive = 25, change = 22))
+
+        assertEquals("Cold storage", nameOf(bitcoin.receiveAddress(25)))
+        assertEquals("Cold storage", nameOf(bitcoin.changeAddress(22)))
+        assertNull("25 + 1 + 20 is the first index outside the window", nameOf(bitcoin.receiveAddress(46)))
+    }
+
+    @Test
     fun aChangeAddressPastTheGapIsRecognisedToo() {
         val walletId = pair()
 

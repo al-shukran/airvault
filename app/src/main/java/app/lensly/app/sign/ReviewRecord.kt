@@ -4,6 +4,7 @@ import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.airvault.chains.bitcoin.signer.btcText
 import app.airvault.core.model.Danger
 import app.airvault.core.model.Review
+import app.airvault.core.model.text
 import app.lensly.app.BitcoinReviewed
 import app.lensly.core.wallet.toHex
 import app.lensly.ui.flow.guardedDecode
@@ -61,23 +62,52 @@ enum class NoticeLevel(val wire: Int) {
 /** One notice a Bitcoin review showed, with its words as shown. */
 data class BitcoinRecordNotice(val level: NoticeLevel, val text: String)
 
-/** One output of a Bitcoin request, as the review showed it. [address] is null for a script with no address. */
-data class BitcoinRecordOutput(val address: String?, val amountSats: Long, val isOwnChange: Boolean)
+/**
+ * One output of a Bitcoin request, as the review showed it: [address] is the text of its Address row, and for an output with no address
+ * [script] is the text of its Script row. Exactly one of them is set.
+ */
+data class BitcoinRecordOutput(val address: String?, val script: String?, val amountSats: Long, val isOwnChange: Boolean) {
+    init {
+        require((address == null) != (script == null)) { "A record output keeps its address or its script." }
+    }
+}
 
 /** The most outputs a Bitcoin record keeps. A PSBT with more keeps its first outputs and counts the rest in [BitcoinRecordFacts.outputsNotKept]. */
 const val MAX_RECORD_OUTPUTS = 200
 
 /**
+ * The most bytes of address and script text a Bitcoin record keeps for its outputs. A script can be far longer than an address, and the
+ * whole record must fit one Review Record pool slot, so the record keeps its leading outputs up to this size.
+ */
+const val MAX_RECORD_OUTPUT_TEXT_BYTES = 32 * 1024
+
+/**
+ * The leading [outputs] a record keeps: as many as fit, at most [MAX_RECORD_OUTPUTS] and at most [MAX_RECORD_OUTPUT_TEXT_BYTES] of address and
+ * script text.
+ */
+internal fun recordOutputsOf(outputs: List<BitcoinRecordOutput>): List<BitcoinRecordOutput> {
+    var textBytes = 0
+    val kept = ArrayList<BitcoinRecordOutput>()
+    for (output in outputs) {
+        textBytes += (output.address ?: output.script).orEmpty().toByteArray(Charsets.UTF_8).size
+        if (kept.size == MAX_RECORD_OUTPUTS || textBytes > MAX_RECORD_OUTPUT_TEXT_BYTES) break
+        kept += output
+    }
+    return kept
+}
+
+/**
  * What a Bitcoin review showed of its PSBT. A record of any other request has none. [scriptType] is the Script Type of the account, as
- * shown. [accountAddress] is that account's first receive address, which names the account the change went to without the seed. The fee is null while an input amount is unverified, and so is its rate. [outputsNotKept] counts the outputs past
- * [MAX_RECORD_OUTPUTS] that [outputs] leaves out.
+ * shown. [accountAddress] is that account's first receive address, which names the account the change went to without the seed. The fee is null while an input amount is unverified, and so is its rate. [feeRateTenths] is the rate in tenths of a sat/vB, the whole number the
+ * review computed, so no floating-point value is on its path. [outputsNotKept] counts the outputs
+ * that [outputs] leaves out (see [recordOutputsOf]).
  */
 data class BitcoinRecordFacts(
     val scriptType: String,
     val accountAddress: String,
     val outputs: List<BitcoinRecordOutput>,
     val feeSats: Long?,
-    val feeRateSatPerVb: Double?,
+    val feeRateTenths: Long?,
     val notices: List<BitcoinRecordNotice>,
     val outputsNotKept: Int = 0,
 )
@@ -134,19 +164,25 @@ data class ReviewRecord(
 
 /**
  * What the Bitcoin review [reviewed] showed of its PSBT, as the record keeps it: the Script Type, each output, the fee and its rate, and a WARN
- * notice for each warning of [review], the review the owner read.
+ * notice for each warning of [review], the review the owner read. Each output keeps the text of its Address row or its Script row in [review].
  */
 fun bitcoinRecordFactsOf(reviewed: BitcoinReviewed, review: Review): BitcoinRecordFacts {
     val outputs = reviewed.review.outputs
+    // The text of each row of the review, by the path of the signed value it shows: "bitcoin.output.<index>.address" or ".script".
+    val shown = review.sections.flatMap { it.rows }.mapNotNull { row -> row.field?.let { it.value to row.value.text() } }.toMap()
+    val kept = recordOutputsOf(
+        outputs.map {
+            BitcoinRecordOutput(shown["bitcoin.output.${it.index}.address"], shown["bitcoin.output.${it.index}.script"], it.amountSats, it.isOwnChange)
+        },
+    )
     return BitcoinRecordFacts(
         scriptType = scriptTypeName(reviewed.account.scriptType),
         accountAddress = reviewed.account.firstReceiveAddress,
-        outputs = outputs.take(MAX_RECORD_OUTPUTS).map { BitcoinRecordOutput(it.address, it.amountSats, it.isOwnChange) },
+        outputs = kept,
         feeSats = reviewed.review.feeSats,
-        // Tenths over ten: the rate the review shows, which the history's "%.1f" writes back exactly.
-        feeRateSatPerVb = reviewed.review.feeRateTenths?.let { it / 10.0 },
+        feeRateTenths = reviewed.review.feeRateTenths,
         notices = review.warnings.map { BitcoinRecordNotice(NoticeLevel.WARN, it.message) },
-        outputsNotKept = (outputs.size - MAX_RECORD_OUTPUTS).coerceAtLeast(0),
+        outputsNotKept = outputs.size - kept.size,
     )
 }
 
@@ -168,7 +204,7 @@ fun bitcoinReviewRecordOf(entry: AppReviewEntry, atMs: Long): ReviewRecord {
         address = null,
         function = null,
         to = null,
-        amount = facts?.let { btcText(it.outputs.filterNot { output -> output.isOwnChange }.sumOf { output -> output.amountSats }) },
+        amount = facts?.let(::bitcoinRecordAmountOf),
         tokenContract = null,
         fee = emptyList(),
         params = emptyList(),
@@ -180,6 +216,16 @@ fun bitcoinReviewRecordOf(entry: AppReviewEntry, atMs: Long): ReviewRecord {
         // The checks the owner ticked: on a signed request, the approval's checks, which are the review's checkLabels.
         acknowledged = entry.acknowledged,
     )
+}
+
+/**
+ * The Amount a Bitcoin record shows: the sum of its outputs that are not change. A record that leaves outputs out shows no sum, since the sum of
+ * the kept outputs would be short; it says how many outputs it does not keep.
+ */
+internal fun bitcoinRecordAmountOf(facts: BitcoinRecordFacts): String = when (val left = facts.outputsNotKept) {
+    0 -> btcText(facts.outputs.filterNot { it.isOwnChange }.sumOf { it.amountSats })
+    1 -> "Incomplete: 1 output not kept"
+    else -> "Incomplete: $left outputs not kept"
 }
 
 /** The SHA-256 of the PSBT bytes [psbt], in hex. */
