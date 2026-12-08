@@ -888,7 +888,7 @@ class VaultSession constructor(
         if (stored) PendingPhotoKey.discard(layout, keys) else PendingPhotoKey.erase(layout, keys)
     }
 
-    /** Zeroes the Vault Key and the pad key. Any later call on this session throws [IllegalStateException]. */
+    /** Zeroes the Vault Key and the pad key. Any later call on this session throws [VaultSessionClosed]. */
     fun close() {
         synchronized(this) {
             vaultKey?.let { Arrays.fill(it, 0) }
@@ -922,7 +922,7 @@ class VaultSession constructor(
         ReviewPool(layout.reviewPool, requireOpen()).use { it.fileOf(walletId, name) }
     }
 
-    private fun requireOpen(): ByteArray = vaultKey ?: throw IllegalStateException("The VaultSession is closed.")
+    private fun requireOpen(): ByteArray = vaultKey ?: throw VaultSessionClosed()
 
     /**
      * Checks every wallet folder once and returns the ids this session owns, sorted. A folder the Keystore cannot check is left out, and
@@ -1001,3 +1001,6 @@ fun decodeBlob(bytes: ByteArray): ByteArray {
     }
     return bytes.copyOfRange(1, bytes.size)
 }
+
+/** Thrown by a call on a [VaultSession] after [VaultSession.close]. */
+class VaultSessionClosed : IllegalStateException("The VaultSession is closed.")
