@@ -545,6 +545,32 @@ class SettingsPagesTest {
         compose.onNodeWithText("Hide Spam").performScrollTo().performClick()
         assertEquals(false, hide)
     }
+
+    /** The explainer says what 0 s means, and the countdown note shows only when there is a countdown. */
+    @Test
+    fun theExplainerSaysZeroWaitsAndTheCountdownNoteShowsOnlyAboveZero() {
+        var seconds by mutableStateOf(0)
+        compose.setContent {
+            ClearAirHarness {
+                TransactionsSettingsPage(
+                    settings = TransactionSettings(lastChanceSeconds = seconds), notice = null,
+                    onHideSpam = {}, onLastChance = {},
+                    offline = null, onLock = {}, onBack = {}, comments = {},
+                )
+            }
+        }
+        val explainer = "After Lensly signs, Lumio waits this long before sending, so you can still stop it. " +
+            "At 0 s, Lumio waits for Send Now and never sends on its own."
+        val note = "The countdown shows on \"Signed by Lensly\", with Send Now and Stop, Don't Send. The default is 60 seconds."
+
+        compose.onAllNodesWithText(explainer).assertCountEquals(1)
+        compose.onAllNodesWithText(note).assertCountEquals(0)
+
+        seconds = 5
+        compose.waitForIdle()
+        compose.onAllNodesWithText(explainer).assertCountEquals(1)
+        compose.onAllNodesWithText(note).assertCountEquals(1)
+    }
 }
 
 /** The theme a settings page is drawn in in the app: the Clear Air theme, under the Lumen theme that wraps Lumio. */

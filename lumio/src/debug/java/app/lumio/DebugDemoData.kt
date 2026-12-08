@@ -145,10 +145,10 @@ internal object DebugDemoData {
         return (verdict as Verdict.Accepted<PairedSignature<ByteArray>>).acceptance
     }
 
-    /** The Last Chance countdown: held long while the frame is Last Chance, so the page can be captured, and zero for the frames after it, which send at once. */
+    /** The Last Chance countdown: held long while the frame is Last Chance, so the page can be captured, and one second for the frames after it, which send when it ends (zero would wait for Send Now). */
     fun lastChanceSeconds(seconds: Int, stage: String?): Int = when (stage) {
         "signed" -> HOLD_SECONDS
-        "sent", "failed" -> 0
+        "sent", "failed" -> 1
         else -> seconds
     }
 
