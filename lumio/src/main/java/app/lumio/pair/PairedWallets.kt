@@ -132,19 +132,41 @@ internal object BtcAddressKeys {
     @Volatile
     internal var onDerive: (() -> Unit)? = null
 
+    /** Internal for tests only: runs in [clear] between the generation move and the map clear, so a test can hold a clear there. */
+    @Volatile
+    internal var onClear: (() -> Unit)? = null
+
     /** How many derivations have run, one per account and window. A test reads it to show that a read derives nothing again. */
     internal val derivations: Int get() = count.get()
+
+    /** The generation that the wallet read running on this thread noted when it began, or null outside a read (see [inOneRead]). */
+    private val readGeneration = ThreadLocal<Long?>()
+
+    /**
+     * Runs [read], a wallet read, with the generation noted once at its start: every call to [of] it makes, also one that builds a copy of a
+     * wallet at its end, checks against that generation, so an account it derives after a [clear] is not kept either. A nested read keeps the outer
+     * read's generation.
+     */
+    fun <T> inOneRead(read: () -> T): T {
+        if (readGeneration.get() != null) return read()
+        readGeneration.set(generation.get())
+        try {
+            return read()
+        } finally {
+            readGeneration.remove()
+        }
+    }
 
     /** The keys of [account] on wallet [walletId] within [window] indexes. The first call for a key derives them; later calls read them. */
     fun of(walletId: String, account: BtcWatchOnlyAccount, window: Int = BtcAccount.GAP_LIMIT): List<String> {
         val key = Key(walletId, account.descriptor, window)
-        val seen = generation.get()
+        val seen = readGeneration.get() ?: generation.get()
         onDerive?.invoke()
         val derived = keys.computeIfAbsent(key) {
             count.incrementAndGet()
             (0 until window).flatMap { index -> listOf(addressKeyOf(account.receiveAddress(index)), addressKeyOf(account.changeAddress(index))) }
         }
-        // A clear since this call began: what it derived predates the wipe, so the caller gets it and the cache does not keep it.
+        // A clear since this call, or the wallet read that made it, began: what it derived predates the wipe, so the caller gets it and the cache does not keep it.
         if (generation.get() != seen) keys.remove(key, derived)
         return derived
     }
@@ -155,6 +177,7 @@ internal object BtcAddressKeys {
      */
     fun clear() {
         generation.incrementAndGet()
+        onClear?.invoke()
         keys.clear()
     }
 }
@@ -201,7 +224,9 @@ object PairedWallets {
      * The paired wallets, oldest first, each with its Address Book. A folder with no META record is left out, and so is one whose pairing record
      * does not read in full, which is kept as it is (see [readOrNull]). A book record that does not read is wiped, and the pairings are kept.
      */
-    fun list(session: VaultSession): List<PairedWallet> {
+    fun list(session: VaultSession): List<PairedWallet> = BtcAddressKeys.inOneRead { listInOneRead(session) }
+
+    private fun listInOneRead(session: VaultSession): List<PairedWallet> {
         val books = try {
             PairAddressBooks.load(session)
         } catch (e: VaultException) {
@@ -248,8 +273,9 @@ object PairedWallets {
      * without reading its key. It reads that folder only, where [list] reads every folder. Its [PairedWallet.addressBook] is empty: [list] is the
      * read that holds the Address Book.
      */
-    fun get(session: VaultSession, id: String): PairedWallet? =
+    fun get(session: VaultSession, id: String): PairedWallet? = BtcAddressKeys.inOneRead {
         if (id in session.listWallets()) readOrNull(session, id, BtcUsedIndexes.read(session)) else null
+    }
 
     /**
      * Stores [pairing], as Lensly exported it. Lensly is the source of truth: the names, labels and groups, the accounts, the keys and the

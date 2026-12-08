@@ -29,6 +29,7 @@ class BtcAddressKeysTest {
     @After
     fun noHookOutlivesATest() {
         BtcAddressKeys.onDerive = null
+        BtcAddressKeys.onClear = null
     }
 
     private val seed = PairFixtures.seed
@@ -104,6 +105,104 @@ class BtcAddressKeysTest {
         assertFalse(reader.isAlive, "the derivation ended")
         assertEquals((0 until 2).flatMap { listOf(addressKeyOf(bitcoin.receiveAddress(it)), addressKeyOf(bitcoin.changeAddress(it))) }, derived)
         assertEquals(0, BtcAddressKeys.size, "a derivation that began before the forget is not kept")
+    }
+
+    @Test
+    fun aWalletReadThatBeganBeforeAForgetKeepsNoAccountItDerivesAfterIt() {
+        PairedWallets.save(
+            session,
+            PairFixtures.payloadOf(listOf(PairFixtures.bitcoinAccount(bitcoin, "A"), PairFixtures.bitcoinAccount(testnet, "B"))),
+            nowMs = 1L,
+        )
+        PairedWallets.forget(session)
+        assertEquals(0, BtcAddressKeys.size, "the test starts with no derived address")
+
+        val held = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        BtcAddressKeys.onDerive = {
+            BtcAddressKeys.onDerive = null // hold only the first account's derivation
+            held.countDown()
+            resume.await(10, TimeUnit.SECONDS)
+        }
+        var listed: List<PairedWallet>? = null
+        val reader = thread { listed = PairedWallets.list(session) }
+        try {
+            assertTrue(held.await(10, TimeUnit.SECONDS), "the read reached the first account's derivation")
+            PairedWallets.forget(session)
+        } finally {
+            resume.countDown()
+            reader.join(20_000)
+        }
+
+        assertFalse(reader.isAlive, "the read ended")
+        assertEquals(2, listed!!.single().bitcoinKeys.size, "the read still returns both accounts' addresses")
+        assertEquals(0, BtcAddressKeys.size, "a wallet read that began before the forget keeps no address it derived, before or after the forget")
+    }
+
+    @Test
+    fun aSingleWalletReadThatBeganBeforeAForgetKeepsNoAccountItDerivesAfterIt() {
+        val id = PairedWallets.save(
+            session,
+            PairFixtures.payloadOf(listOf(PairFixtures.bitcoinAccount(bitcoin, "A"), PairFixtures.bitcoinAccount(testnet, "B"))),
+            nowMs = 1L,
+        ).id
+        PairedWallets.forget(session)
+
+        val held = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        BtcAddressKeys.onDerive = {
+            BtcAddressKeys.onDerive = null
+            held.countDown()
+            resume.await(10, TimeUnit.SECONDS)
+        }
+        var read: PairedWallet? = null
+        val reader = thread { read = PairedWallets.get(session, id) }
+        try {
+            assertTrue(held.await(10, TimeUnit.SECONDS), "the read reached the first account's derivation")
+            PairedWallets.forget(session)
+        } finally {
+            resume.countDown()
+            reader.join(20_000)
+        }
+
+        assertFalse(reader.isAlive, "the read ended")
+        assertEquals(2, read!!.bitcoinKeys.size)
+        assertEquals(0, BtcAddressKeys.size, "a read of one wallet that began before the forget keeps no address it derived")
+    }
+
+    @Test
+    fun aDerivationThatStoresWhileAClearIsBetweenItsStepsIsNotKept() {
+        BtcAddressKeys.clear()
+        val inDerive = CountDownLatch(1)
+        val goDerive = CountDownLatch(1)
+        BtcAddressKeys.onDerive = {
+            BtcAddressKeys.onDerive = null
+            inDerive.countDown()
+            goDerive.await(10, TimeUnit.SECONDS)
+        }
+        val reader = thread { BtcAddressKeys.of("cleared-mid-step", bitcoin, window = 2) }
+        assertTrue(inDerive.await(10, TimeUnit.SECONDS), "the call noted the generation before the clear")
+        val inClear = CountDownLatch(1)
+        val goClear = CountDownLatch(1)
+        BtcAddressKeys.onClear = {
+            inClear.countDown()
+            goClear.await(10, TimeUnit.SECONDS)
+        }
+        val clearer = thread { BtcAddressKeys.clear() }
+        try {
+            assertTrue(inClear.await(10, TimeUnit.SECONDS), "the clear is between its two steps")
+            goDerive.countDown()
+            reader.join(10_000) // the call stores and checks the generation while the clear waits between its steps
+            assertFalse(reader.isAlive, "the derivation ended")
+        } finally {
+            goDerive.countDown()
+            goClear.countDown()
+            clearer.join(10_000)
+            reader.join(10_000)
+        }
+
+        assertFalse(clearer.isAlive, "the clear ended")
+        assertEquals(0, BtcAddressKeys.size, "once the clear returns, nothing derived by a call that began before it is kept")
     }
 
     @Test
