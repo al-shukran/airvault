@@ -349,7 +349,7 @@ internal fun SendRoute(
                             withContext(Dispatchers.IO) {
                                 EvmSend.broadcast(reads, sent).also { txid ->
                                     val send = scanning.send
-                                    attempts.recordBroadcast(send.sendId, send.from, NetworkId(Networks.evm(chain.chainId), chain.testnet), txid, send.maxFeeWei, AttemptSlot.Evm(send.nonce))
+                                    attempts.recordBroadcast(send.sendId, send.from, NetworkId(Networks.evm(chain.chainId), chain.testnet), txid, send.maxFeeWei, AttemptSlot.Evm(send.nonce), maxFeePerGas = send.maxFeePerGas)
                                 }
                             }
                         },
