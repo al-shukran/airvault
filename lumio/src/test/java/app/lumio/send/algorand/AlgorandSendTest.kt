@@ -12,6 +12,7 @@ import app.lensly.core.algorand.AlgorandAccount
 import app.lensly.core.ur.AlgoSignatureEncoder
 import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.UrScanner
+import app.lumio.BroadcastRecorder
 import app.lumio.acceptedSignature
 import app.lumio.data.MonotonicClock
 import app.lumio.data.provider.AlgorandSuggestedParams
@@ -29,6 +30,7 @@ import kotlin.random.Random
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
@@ -286,7 +288,8 @@ class AlgorandSendTest {
 
         val signed = AlgorandSend.signed(plan, requestId, signatureUr(requestId, signature))
 
-        assertContentEquals(AlgoSignedTxn.assemble(plan.txnBytes, signature), signed.value)
+        assertSame(plan, signed.value.plan)
+        assertContentEquals(signature, signed.value.signature)
     }
 
     @Test
@@ -356,22 +359,63 @@ class AlgorandSendTest {
     @Test
     fun theBroadcastReturnsTheIdTheNetworkReportsForThePlanTransaction() = runBlocking {
         val plan = plan()
-        val signed = AlgoSignedTxn.assemble(plan.txnBytes, ByteArray(64) { 1 })
+        val signature = sign(bytesToSign(plan.txnBytes))
+        val signed = AlgoSignedTxn.assemble(plan.txnBytes, signature)
         server.enqueue(MockResponse.Builder().body("""{"txId":"${AlgoSignedTxn.txid(plan.txnBytes)}"}""").build())
 
-        val txid = AlgorandSend.broadcast(scheduler(this), plan, acceptedSignature(signed))
+        val txid = AlgorandSend.broadcast(scheduler(this), acceptedSignature(AlgorandSignedSend(plan, signature)))
 
         assertEquals(AlgoSignedTxn.txid(plan.txnBytes), txid)
         assertContentEquals(signed, server.takeRequest().body?.toByteArray() ?: ByteArray(0))
     }
 
+    /** An accepted value that holds plan B with the signed bytes of plan A is never sent: nothing reaches the network. */
+    @Test
+    fun aSignedSendOfAnotherPlanIsNeverSent() = runBlocking {
+        val planA = plan()
+        val planB = plan(BigInteger.TEN)
+        val recorder = BroadcastRecorder { AlgoSignedTxn.txid(planB.txnBytes) }
+        val signedA = AlgorandSignedSend(planB, sign(bytesToSign(planA.txnBytes)))
+
+        assertFailsWith<IllegalStateException> { AlgorandSend.broadcast(recorder.scheduler(this), acceptedSignature(signedA)) }
+
+        assertEquals(0, recorder.sent.size)
+    }
+
+    /** The broadcast goes to the network of the plan the signature was accepted for, here mainnet. */
+    @Test
+    fun theBroadcastUsesTheNetworkOfItsPlan() = runBlocking {
+        val plan = AlgorandSend.plan(ALGORAND_MAINNET, funds, fingerprint = 0x1234_5678L, accountIndex = 3, signer = signer, to = recipient, amount = BigInteger.ONE)
+        val recorder = BroadcastRecorder { AlgoSignedTxn.txid(plan.txnBytes) }
+
+        AlgorandSend.broadcast(recorder.scheduler(this), acceptedSignature(AlgorandSignedSend(plan, sign(bytesToSign(plan.txnBytes)))))
+
+        assertEquals(ALGORAND_MAINNET, recorder.sent.single().net)
+    }
+
+    /** The bytes sent carry the plan's transaction ID before the call, and the ID the network reports is still compared after it. */
+    @Test
+    fun theAlgorandIdIsCheckedBeforeTheTransactionIsSent() = runBlocking {
+        val plan = plan()
+        val expected = AlgoSignedTxn.txid(plan.txnBytes)
+        val accepted = acceptedSignature(AlgorandSignedSend(plan, sign(bytesToSign(plan.txnBytes))))
+        val honest = BroadcastRecorder { expected }
+
+        assertEquals(expected, AlgorandSend.broadcast(honest.scheduler(this), accepted))
+        assertEquals(expected, AlgoSignedTxn.signedTxid(honest.sent.single().raw))
+
+        val lying = BroadcastRecorder { AlgoSignedTxn.txid(plan(BigInteger.TEN).txnBytes) }
+        assertFailsWith<IllegalArgumentException> { AlgorandSend.broadcast(lying.scheduler(this), accepted) }
+        assertEquals(1, lying.sent.size)
+    }
+
     @Test
     fun theBroadcastIsRefusedWhenTheNetworkReportsAnotherTransaction() = runBlocking {
         val plan = plan()
-        val signed = AlgoSignedTxn.assemble(plan.txnBytes, ByteArray(64) { 1 })
+        val signed = AlgorandSignedSend(plan, sign(bytesToSign(plan.txnBytes)))
         server.enqueue(MockResponse.Builder().body("""{"txId":"${AlgoSignedTxn.txid(plan(BigInteger.TEN).txnBytes)}"}""").build())
 
-        val error = assertFailsWith<IllegalArgumentException> { AlgorandSend.broadcast(scheduler(this), plan, acceptedSignature(signed)) }
+        val error = assertFailsWith<IllegalArgumentException> { AlgorandSend.broadcast(scheduler(this), acceptedSignature(signed)) }
 
         assertTrue(checkNotNull(error.message).contains("different transaction id"))
     }
@@ -420,7 +464,7 @@ class AlgorandSendTest {
     fun theUnalteredSignatureOfItsPairingIsAcceptedAsTheControl() {
         val plan = plan()
         val signature = sign(bytesToSign(plan.txnBytes))
-        assertContentEquals(AlgoSignedTxn.assemble(plan.txnBytes, signature), AlgorandSend.signed(plan, requestId, signatureUr(requestId, signature)).value)
+        assertContentEquals(signature, AlgorandSend.signed(plan, requestId, signatureUr(requestId, signature)).value.signature)
     }
 
     @Test

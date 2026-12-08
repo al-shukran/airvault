@@ -3,7 +3,8 @@ package app.airvault.core.islands
 /**
  * The island's answer to one message. [Verdict.Accepted] holds the token that proves the island accepted it. [Verdict.Refused] holds the
  * reason bits of the rule that refused it, which are never [Islands.ACCEPT]. The only factories are those of [RequestAcceptance] and
- * [ResponseAcceptance], so code that requires a token cannot be given a message the island did not accept.
+ * [PairedSignature], so code that requires a token cannot be given a message the island did not accept. The constructors of [Accepted] and
+ * [Refused] are internal: they wrap a token that a factory made and create none, so they carry no authority of their own.
  */
 sealed interface Verdict<out A> {
     /** The island answered ACCEPT for the facts of the message. [acceptance] is the proof. */
@@ -61,26 +62,24 @@ class RequestAcceptance private constructor() {
 }
 
 /**
- * Proof that the island accepted a signature that answers a request on Lumio. The constructor is private, so only [decide] makes one.
- * [PairedSignature] carries it to the broadcast.
+ * A signature that Lumio may broadcast. The constructor is private, so only [decide] makes one, and [decide] builds the value in the same
+ * step as the island's verdict on its facts. No acceptance exists apart from the value it was given for, so none can be reused for other
+ * bytes. A broadcast therefore takes only a signature the island accepted.
  */
-class ResponseAcceptance private constructor() {
+class PairedSignature<out T> private constructor(val value: T) {
     companion object {
-        /** The island's verdict on a signature with these facts, as [Islands.acceptResponse] states them. */
-        fun decide(answersThisRequest: Boolean, signatureVerifies: Boolean, signerIsPairedAccount: Boolean): Verdict<ResponseAcceptance> {
+        /**
+         * The island's verdict on a signature with these facts, as [Islands.acceptResponse] states them. On acceptance it holds the paired
+         * signature of [value], the signed bytes or transaction that the facts describe; [value] runs only then, once.
+         */
+        fun <T> decide(
+            answersThisRequest: Boolean,
+            signatureVerifies: Boolean,
+            signerIsPairedAccount: Boolean,
+            value: () -> T,
+        ): Verdict<PairedSignature<T>> {
             val reasons = Islands.acceptResponse(answersThisRequest, signatureVerifies, signerIsPairedAccount)
-            return if (reasons == Islands.ACCEPT) Verdict.Accepted(ResponseAcceptance()) else Verdict.Refused(reasons)
+            return if (reasons == Islands.ACCEPT) Verdict.Accepted(PairedSignature(value())) else Verdict.Refused(reasons)
         }
-    }
-}
-
-/**
- * A signature that Lumio may broadcast, with the [acceptance] that the island gave for it. The constructor is private, so only [of] makes
- * one, and [of] needs the token. A broadcast therefore takes only a signature the island accepted.
- */
-class PairedSignature<out T> private constructor(val value: T, val acceptance: ResponseAcceptance) {
-    companion object {
-        /** [value], the signed bytes or transaction that [acceptance] proves. */
-        fun <T> of(acceptance: ResponseAcceptance, value: T): PairedSignature<T> = PairedSignature(value, acceptance)
     }
 }
