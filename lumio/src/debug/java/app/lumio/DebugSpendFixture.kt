@@ -7,6 +7,7 @@ import app.lensly.core.btc.BtcWatchOnlyAccount
 import app.lensly.core.btc.ScriptType
 import app.lensly.core.wallet.Mnemonic
 import app.lumio.btc.BtcSpendable
+import app.lumio.btc.OrdState
 import app.lumio.btc.scriptOf
 import fr.acinq.bitcoin.ByteVector
 import fr.acinq.bitcoin.ByteVector32
@@ -42,6 +43,7 @@ internal object DebugSpendFixture {
             txOut = listOf(TxOut(Satoshi(SATS), ByteVector(scriptOf(BtcNetwork.TESTNET4, account.receiveAddress(0))))),
             lockTime = 0L,
         )
-        return BtcSpendable(listOf(BtcCoin(funding, 0, 0, 0)), nextChangeIndex = 0)
+        // No indexer serves the fixture, so its coin is plain, as every coin of a network without an indexer is (issue #1898, Decision 1).
+        return BtcSpendable(listOf(BtcCoin(funding, 0, 0, 0)), nextChangeIndex = 0, states = mapOf((funding.txid.toString() to 0) to OrdState.PLAIN))
     }
 }

@@ -26,6 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import app.lensly.ui.theme.LenslySpacing
 import kotlin.math.roundToInt
@@ -119,6 +121,7 @@ fun <T> SliderSetting(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Slider(
+            modifier = Modifier.semantics { contentDescription = title },
             value = position,
             onValueChange = { position = it },
             onValueChangeFinished = { onSelect(options[position.roundToInt().coerceIn(0, options.lastIndex)]) },

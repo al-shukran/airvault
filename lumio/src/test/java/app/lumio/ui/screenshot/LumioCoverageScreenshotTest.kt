@@ -43,9 +43,16 @@ import app.lumio.btc.BtcSend
 import app.lumio.btc.btcText
 import app.lumio.btcNetworkName
 import app.lumio.btcRows
+import app.lumio.coinsConfirm
+import app.lumio.COINS_TICK
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import app.lumio.useMaxNote
+import app.lumio.btc.HeldCoins
 import app.lumio.ui.settings.ResetLumioDialog
 import app.lumio.btc.BtcSendPlan
 import app.lumio.btc.BtcSpendable
+import app.lumio.btc.OrdState
 import app.lumio.evm.CustomChain
 import app.lumio.evm.CustomChainInput
 import app.lumio.evm.EvmChain
@@ -68,6 +75,7 @@ import app.lumio.ui.scan.ReplyReading
 import app.lumio.ui.send.SignatureScanScreen
 import app.lumio.ui.send.SendFeeRateSheet
 import app.lumio.ui.send.SendReviewPage
+import app.lumio.ui.send.SendAmountPage
 import app.lumio.ui.send.SendShowPage
 import app.lumio.ui.send.SummaryRow
 import app.lumio.ui.settings.AddCustomNetworkScreen
@@ -288,6 +296,113 @@ class LumioCoverageScreenshotTest {
     }
 
     /**
+     * The review of a send whose remainder is too small to pay out as change (issue #1925): 330 sats go to the fee, so the Effective Rate row and
+     * its note show after Fee.
+     */
+    @Test
+    fun bitcoinSendReviewEffectiveRate() {
+        val coin = BtcCoin(BtcFixtures.funding(btcAccount, 0, 0, 100_000L), 0, 0, 0)
+        val spendable = BtcSpendable(listOf(coin), nextChangeIndex = 0, states = mapOf((coin.previous.txid.toString() to coin.vout) to OrdState.PLAIN))
+        val amount = BtcSend.maxAmountSats(btcAccount.watchOnly(), spendable, btcPlan.recipient, 12.0)!! - 330
+        val plan = BtcSend.plan(btcAccount.watchOnly(), spendable, btcPlan.recipient, amount, 12.0)
+        val rows = btcRows(plan, "Native SegWit", "m/84'/0'/0'")
+        assertEquals("Change of 330 sats was too small to send back, so it was added to the fee.", rows.single { it.label == "Effective Rate" }.note)
+        compose.lumioSnapshot("bitcoin_send_review_effective_rate") {
+            SendReviewPage(
+                heading = AnnotatedString("Send ${btcText(plan.amountSats)} from Native SegWit to ${groupAddress(plan.recipient)}?"),
+                toTitle = groupAddress(plan.recipient),
+                toDetail = "",
+                toAddress = plan.recipient,
+                validLine = "Address is valid on Bitcoin Mainnet",
+                firstTime = null,
+                rows = rows,
+                warnings = emptyList(),
+                notice = null,
+                onShow = {},
+                onEdit = {},
+                backLabel = "Amount",
+                offline = null,
+                onBack = {},
+                onLock = {},
+            )
+        }
+    }
+
+    /**
+     * The review of a send that spends held coins (issue #1924): two marked and one unchecked are needed on top of the plain one, so the Coins row,
+     * the warning and the unticked box show, and Show to Lensly is disabled with the hint under it.
+     */
+    @Test
+    fun bitcoinSendReviewHeldCoins() {
+        val coins = listOf(20_000L, 40_000L, 50_000L, 45_000L).mapIndexed { index, sats ->
+            BtcCoin(BtcFixtures.funding(btcAccount, 0, index, sats, salt = index + 1), 0, 0, index, riskMarked = index >= 2)
+        }
+        val states = listOf(OrdState.PLAIN, OrdState.UNCHECKED, OrdState.MARKED, OrdState.MARKED)
+        val spendable = BtcSpendable(coins, nextChangeIndex = 0, states = coins.zip(states).associate { (coin, state) -> (coin.previous.txid.toString() to coin.vout) to state })
+        val plan = BtcSend.plan(btcAccount.watchOnly(), spendable, btcPlan.recipient, 140_000L, 2.0)
+        val rows = btcRows(plan, "Native SegWit", "m/84'/0'/0'")
+        assertEquals("2 Marked, 1 Unchecked", rows.single { it.label == "Coins" }.value)
+        compose.lumioSnapshot("bitcoin_send_review_held_coins", beforeCapture = {
+            // The tick row closes the page: scroll it into view, with the clock running so the scroll can run.
+            mainClock.autoAdvance = true
+            onNodeWithText(COINS_TICK).performScrollTo()
+            waitForIdle()
+        }) {
+            SendReviewPage(
+                heading = AnnotatedString("Send ${btcText(plan.amountSats)} from Native SegWit to ${groupAddress(plan.recipient)}?"),
+                toTitle = groupAddress(plan.recipient),
+                toDetail = "",
+                toAddress = plan.recipient,
+                validLine = "Address is valid on Bitcoin Mainnet",
+                firstTime = null,
+                rows = rows,
+                warnings = emptyList(),
+                notice = null,
+                onShow = {},
+                onEdit = {},
+                backLabel = "Amount",
+                offline = null,
+                onBack = {},
+                onLock = {},
+                confirm = coinsConfirm(plan, tickedFor = null) {},
+            )
+        }
+    }
+
+    /** The Amount page after Use Max left out held coins (issue #1924): the note names them and their total. */
+    @Test
+    fun bitcoinSendAmountUseMaxNote() = compose.lumioSnapshot("bitcoin_send_amount_use_max_note") {
+        SendAmountPage(
+            symbol = "BTC",
+            toTitle = groupAddress(btcPlan.recipient),
+            toDetail = "",
+            toAddress = btcPlan.recipient,
+            fromTitle = "Native SegWit",
+            fromDetail = "0.0026 BTC available",
+            asset = null,
+            onAsset = null,
+            amount = "0.00169718",
+            onAmount = {},
+            amountError = null,
+            leaves = "Leaves 0.0009 BTC after the fee",
+            onUseMax = {},
+            networkName = "Bitcoin Mainnet",
+            feeText = "0.00000282 BTC",
+            onFee = {},
+            spends = "3 Inputs",
+            onSpends = {},
+            note = useMaxNote(HeldCoins(marked = 1, unchecked = 1, sats = 90_000L)),
+            canReview = true,
+            onReview = {},
+            onChangeRecipient = {},
+            backLabel = "Recipient",
+            offline = null,
+            onBack = {},
+            onLock = {},
+        )
+    }
+
+    /**
      * The review of a send that spends five coins at four addresses of one account, so it reads "Spends: 5 Inputs". The rows are the app's
      * own. The same unsigned payment is the one in Lensly's review screenshot, `bitcoin_review_multi_address` in :app, and the checks below
      * keep the two pictures on one payment: the same five coins, fee, change and transaction.
@@ -297,7 +412,8 @@ class LumioCoverageScreenshotTest {
         val spend = BtcMultiAddressSpend.of()
         val plan = BtcSend.plan(
             spend.account.watchOnly(),
-            BtcSpendable(spend.coins, nextChangeIndex = spend.changeIndex),
+            // Plain coins, as an indexer's answers give them, so the review shows no Coins row (issue #1924).
+            BtcSpendable(spend.coins, nextChangeIndex = spend.changeIndex, states = spend.coins.associate { (it.previous.txid.toString() to it.vout) to OrdState.PLAIN }),
             spend.recipient,
             spend.amountSats,
             spend.feeRateSatPerVb,
