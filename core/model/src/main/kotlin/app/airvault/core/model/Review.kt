@@ -85,6 +85,12 @@ data class ReviewSection(val heading: String, val rows: List<ReviewRow>, val sty
 enum class SectionStyle { Rows, Steps }
 
 /**
+ * The label of the row a typed-data review shows under the heading of an empty array, since the array's length is signed. That row has no value,
+ * and the record keeps it under the heading's label with this text (see [recordFacts]).
+ */
+const val EMPTY_ARRAY_LABEL = "(none)"
+
+/**
  * One label and the value it shows. [value] is null for a row that shows only its label: a heading over the rows under it, or a step. [field]
  * is the decoded field the row shows, which the coverage check reads. It is null for a row that shows no decoded field, so a heading or a step
  * never accounts for one. [depth] indents the row under the rows above it; 0 is the section's own level. [notes] are short sentences under

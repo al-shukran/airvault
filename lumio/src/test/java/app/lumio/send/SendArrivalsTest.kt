@@ -1,23 +1,40 @@
 package app.lumio.send
 
 import app.lumio.btc.EsploraTxStatus
+import app.lumio.btc.settlement
+import app.lumio.data.FakeClock
+import app.lumio.data.FakeKvDao
+import app.lumio.data.FakeProvider
+import app.lumio.data.MonotonicClock
+import app.lumio.data.cache.Cache
+import app.lumio.data.cache.CacheKeys
 import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.provider.AlgorandIndexed
 import app.lumio.data.provider.AlgorandPendingInfo
 import app.lumio.data.provider.EvmReceipt
+import app.lumio.data.provider.Http
+import app.lumio.data.provider.Ops
+import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.SolanaStatus
+import app.lumio.data.sched.Priority
+import app.lumio.data.sched.Scheduler
+import java.io.File
 import java.io.IOException
+import kotlin.random.Random
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -258,8 +275,84 @@ class SendArrivalsTest {
         val unconfirmed = EsploraTxStatus("tx", confirmed = false, blockHeight = null, blockHash = null, blockTimeSec = null)
         val confirmed = EsploraTxStatus("tx", confirmed = true, blockHeight = 100L, blockHash = "hash", blockTimeSec = 1L)
 
-        assertEquals(Landing.PENDING, bitcoinLanding(unconfirmed))
-        assertEquals(Landing.LANDED, bitcoinLanding(confirmed))
+        assertEquals(Landing.PENDING, bitcoinLanding(unconfirmed, blockAtHeight = true))
+        assertEquals(Landing.LANDED, bitcoinLanding(confirmed, blockAtHeight = true))
+        assertEquals(Landing.PENDING, bitcoinLanding(confirmed, blockAtHeight = false))
+    }
+
+    private val btc = NetworkId(Networks.BTC_TESTNET4, testnet = true)
+    private val txid = "e".repeat(64)
+    private val blockHash = "f".repeat(64)
+
+    /** A Bitcoin provider that answers the status and block reads from [outcomes], in order, and a scheduler over it. */
+    private fun bitcoinChain(scope: CoroutineScope, vararg outcomes: Any): Pair<FakeProvider, Scheduler> {
+        val provider = FakeProvider("blockstream", networks = setOf(btc), ops = setOf(Ops.BTC_TX, Ops.BTC_BLOCK))
+        provider.outcomes.addAll(outcomes)
+        val cache = Cache(FakeKvDao(), CacheKeys(ByteArray(32) { 1 }, ByteArray(32) { 2 }), FakeClock(1_000L))
+        val scheduler = Scheduler(
+            providers = listOf(provider),
+            configs = { emptyMap() },
+            http = Http(OkHttpClient()),
+            clock = MonotonicClock,
+            random = Random(4),
+            scope = scope,
+            cache = { cache },
+        )
+        return provider to scheduler
+    }
+
+    private fun confirmedIn(hash: String?, height: Long? = 100L) =
+        EsploraTxStatus(txid, confirmed = true, blockHeight = height, blockHash = hash, blockTimeSec = 1L)
+
+    @Test
+    fun aConfirmedStatusWhoseBlockIsAtItsHeightHasArrived() = runBlocking {
+        val (provider, scheduler) = bitcoinChain(this, confirmedIn(blockHash), blockHash)
+
+        assertEquals(Landing.LANDED, scheduler.settlement(btc, txid, Priority.BACKGROUND))
+        assertEquals(2, provider.calls)
+    }
+
+    @Test
+    fun aConfirmedStatusWhoseBlockIsNotAtItsHeightHasNotArrived() = runBlocking {
+        val notice = FakeNotice(permitted = true)
+        val (_, scheduler) = bitcoinChain(this, confirmedIn(blockHash), "0".repeat(64))
+        val watchScope = CoroutineScope(coroutineContext + Job())
+        val firstRead = CompletableDeferred<Landing>()
+
+        val landing = SendArrivals(watchScope, notice, foreground = { false }).watch(btc, txid, notify = true) {
+            scheduler.settlement(btc, txid, Priority.BACKGROUND).also { firstRead.complete(it) }
+        }
+        firstRead.await()
+        watchScope.cancel()
+
+        assertEquals(Landing.PENDING, landing.value)
+        assertTrue("a send that has not arrived posts no arrival notice", notice.posted.isEmpty())
+    }
+
+    @Test
+    fun aConfirmedStatusThatNamesNoBlockHasNotArrived() = runBlocking {
+        val (provider, scheduler) = bitcoinChain(this, confirmedIn(hash = null, height = null), confirmedIn(hash = null), confirmedIn(blockHash, height = null))
+
+        repeat(3) { assertEquals(Landing.PENDING, scheduler.settlement(btc, txid, Priority.BACKGROUND)) }
+        assertEquals("a status without both a block hash and a height reads no block", 3, provider.calls)
+    }
+
+    @Test
+    fun aFailedBlockReadKeepsThePaymentPending() = runBlocking {
+        val (provider, scheduler) = bitcoinChain(this, confirmedIn(blockHash), ProviderError.NotFound(), confirmedIn(blockHash), blockHash)
+
+        assertEquals(Landing.PENDING, scheduler.settlement(btc, txid, Priority.BACKGROUND))
+        assertEquals("the next poll reads the status and the block again", Landing.LANDED, scheduler.settlement(btc, txid, Priority.BACKGROUND))
+        assertEquals(4, provider.calls)
+    }
+
+    @Test
+    fun theBitcoinSettlementWatchUsesTheCheckedRead() {
+        val routes = File("src/main/java/app/lumio/BtcSendRoutes.kt").readText()
+
+        assertTrue("the watch reads settlement through the checked function", "app.scheduler.settlement(" in routes)
+        assertFalse("no unchecked status read decides a landing", "bitcoinLanding(" in routes)
+        assertFalse("no unchecked status read decides a landing", Regex("""run\(\s*Tx\(""").containsMatchIn(routes))
     }
 
     @Test

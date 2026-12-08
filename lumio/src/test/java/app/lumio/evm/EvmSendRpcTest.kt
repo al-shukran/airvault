@@ -1,13 +1,18 @@
 package app.lumio.evm
 
 import app.lensly.core.wallet.toHex
+import app.airvault.core.islands.PairedSignature
+import app.lumio.BroadcastRecorder
 import app.lumio.acceptedSignature
+import app.lumio.data.net.NetworkId
+import app.lumio.data.net.Networks
 import app.lumio.send.Landing
 import app.lumio.send.outcomeUnknown
 import app.lumio.tokens.Erc20
 import app.lumio.tokens.Token
 import java.math.BigInteger
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -31,6 +36,7 @@ import org.web3j.crypto.Keys
 class EvmSendRpcTest {
     private val server = MockWebServer()
     private val chain = EvmChain(1L, "Ethereum", "ETH", 18, testnet = false, explorerUrl = null)
+    private val OPTIMISM = EvmChain(10L, "OP Mainnet", "ETH", 18, testnet = false, explorerUrl = null)
     private val from = "0x" + "11".repeat(20)
     private val to = "0x" + "22".repeat(20)
     private val HASH = "0x" + "ab".repeat(32)
@@ -40,6 +46,9 @@ class EvmSendRpcTest {
     private var failureMessage = "nope"
     private val usdc = Token(1L, "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", "USDC", "USD Coin", 6)
     private val bodies = CopyOnWriteArrayList<String>()
+
+    /** A signature of the EIP-1559 shape (r, s, yParity 0). It does not have to verify: a broadcast reads only the bytes it makes. */
+    private val SIGNATURE = ByteArray(64) { 1 } + byteArrayOf(0)
 
     @Before
     fun start() {
@@ -140,18 +149,53 @@ class EvmSendRpcTest {
 
     @Test
     fun aBroadcastReturnsTheHashWhenItIsTheHashOfTheSignedTransaction() {
-        val raw = byteArrayOf(0x02, 0x01, 0x02)
-        val expected = "0x" + Hash.sha3(raw).toHex()
+        val accepted = accepted()
+        val expected = "0x" + Hash.sha3(accepted.value.raw).toHex()
         answers["eth_sendRawTransaction"] = "\"$expected\""
 
-        assertEquals(expected, runBlocking { EvmSend.broadcast(reads(), chain, acceptedSignature(raw)) })
+        assertEquals(expected, runBlocking { EvmSend.broadcast(reads(), accepted) })
     }
+
+    /** An accepted value that holds the send of chain B with the signed bytes of the send of chain A is never sent: nothing reaches the network. */
+    @Test
+    fun aSignedSendOfAnotherPlanIsNeverSent() = runBlocking {
+        val signedA = accepted(plainSend(chain)).value
+        val planBWithBytesOfA = acceptedSignature(EvmSignedSend(plainSend(OPTIMISM), signedA.signature, signedA.raw))
+        val recorder = BroadcastRecorder { "0x" + Hash.sha3(signedA.raw).toHex() }
+
+        assertThrows(IllegalStateException::class.java) { runBlocking { EvmSend.broadcast(recordingReads(recorder, this), planBWithBytesOfA) } }
+
+        assertEquals(0, recorder.sent.size)
+    }
+
+    /** The broadcast goes to the chain of the send the signature was accepted for, here OP Mainnet. */
+    @Test
+    fun theBroadcastUsesTheNetworkOfItsPlan() = runBlocking {
+        val accepted = accepted(plainSend(OPTIMISM))
+        val recorder = BroadcastRecorder { "0x" + Hash.sha3(accepted.value.raw).toHex() }
+
+        EvmSend.broadcast(recordingReads(recorder, this), accepted)
+
+        assertEquals(NetworkId(Networks.evm(OPTIMISM.chainId), testnet = false), recorder.sent.single().net)
+    }
+
+    /** A native send of one cent on [on], from the test account. */
+    private fun plainSend(on: EvmChain): PreparedSend =
+        PreparedSend(on, 0, from, to, oneCent, 7L, BigInteger.valueOf(21_000L), BigInteger.TEN, BigInteger.ONE, BigInteger.TEN.pow(18))
+
+    /** [send] signed with [SIGNATURE], with the island's acceptance. */
+    private fun accepted(send: PreparedSend = plainSend(chain)): PairedSignature<EvmSignedSend> =
+        acceptedSignature(EvmSignedSend(send, SIGNATURE, checkNotNull(send.tx.encodeSigned(SIGNATURE))))
+
+    /** Reads whose only provider is [recorder], with no address of the owner's, so every chain is served by it. */
+    private fun recordingReads(recorder: BroadcastRecorder, scope: CoroutineScope): EvmReads =
+        EvmReads(pool = recorder.scheduler(scope), newOwner = { error("No chain has an address of the owner's.") }, settings = { EvmSettings() })
 
     @Test
     fun aBroadcastThatReportsAnotherHashIsRefused() {
         answers["eth_sendRawTransaction"] = "\"0x" + "ab".repeat(32) + "\""
 
-        val failure = assertThrows(RpcFailure::class.java) { runBlocking { EvmSend.broadcast(reads(), chain, acceptedSignature(byteArrayOf(0x02))) } }
+        val failure = assertThrows(RpcFailure::class.java) { runBlocking { EvmSend.broadcast(reads(), accepted()) } }
         assertEquals(RpcFailure.Reason.MALFORMED, failure.reason)
         assertTrue(outcomeUnknown(failure))
     }
@@ -160,18 +204,18 @@ class EvmSendRpcTest {
     fun aBroadcastThatTheEndpointRefusesIsAnRpcError() {
         failing.add("eth_sendRawTransaction")
 
-        val failure = assertThrows(RpcFailure::class.java) { runBlocking { EvmSend.broadcast(reads(), chain, acceptedSignature(byteArrayOf(0x02))) } }
+        val failure = assertThrows(RpcFailure::class.java) { runBlocking { EvmSend.broadcast(reads(), accepted()) } }
         assertEquals(RpcFailure.Reason.ERROR, failure.reason)
         assertFalse(outcomeUnknown(failure))
     }
 
     @Test
     fun aBroadcastThatTheNodeAlreadyHoldsIsSentWithTheHashOfTheSignedTransaction() {
-        val raw = byteArrayOf(0x02, 0x01, 0x02)
+        val accepted = accepted()
         failing.add("eth_sendRawTransaction")
         for (wording in listOf("already known", "ALREADY KNOWN", "known transaction", "already imported", "AlreadyKnown")) {
             failureMessage = wording
-            assertEquals(wording, "0x" + Hash.sha3(raw).toHex(), runBlocking { EvmSend.broadcast(reads(), chain, acceptedSignature(raw)) })
+            assertEquals(wording, "0x" + Hash.sha3(accepted.value.raw).toHex(), runBlocking { EvmSend.broadcast(reads(), accepted) })
         }
         assertEquals(5, bodies.count { it.contains("eth_sendRawTransaction") })
     }
@@ -181,7 +225,7 @@ class EvmSendRpcTest {
         failing.add("eth_sendRawTransaction")
         for (wording in listOf("replacement transaction underpriced", "nonce too low")) {
             failureMessage = wording
-            val failure = assertThrows(RpcFailure::class.java) { runBlocking { EvmSend.broadcast(reads(), chain, acceptedSignature(byteArrayOf(0x02))) } }
+            val failure = assertThrows(RpcFailure::class.java) { runBlocking { EvmSend.broadcast(reads(), accepted()) } }
             assertEquals(wording, RpcFailure.Reason.ERROR, failure.reason)
         }
     }
@@ -191,7 +235,7 @@ class EvmSendRpcTest {
         failing.add("eth_sendRawTransaction")
         failureMessage = "unknown transaction"
 
-        val failure = assertThrows(RpcFailure::class.java) { runBlocking { EvmSend.broadcast(reads(), chain, acceptedSignature(byteArrayOf(0x02))) } }
+        val failure = assertThrows(RpcFailure::class.java) { runBlocking { EvmSend.broadcast(reads(), accepted()) } }
         assertEquals(RpcFailure.Reason.ERROR, failure.reason)
     }
 
@@ -199,7 +243,7 @@ class EvmSendRpcTest {
     fun aBroadcastAnswerThatIsNotAHashIsRefused() {
         answers["eth_sendRawTransaction"] = "\"0x1234\""
 
-        val failure = assertThrows(RpcFailure::class.java) { runBlocking { EvmSend.broadcast(reads(), chain, acceptedSignature(byteArrayOf(0x02))) } }
+        val failure = assertThrows(RpcFailure::class.java) { runBlocking { EvmSend.broadcast(reads(), accepted()) } }
         assertEquals(RpcFailure.Reason.ERROR, failure.reason)
     }
 

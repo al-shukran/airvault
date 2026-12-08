@@ -25,7 +25,6 @@ import androidx.navigation.NavHostController
 import app.airvault.chains.evm.CALLDATA_HASH_LABEL
 import app.airvault.chains.evm.calldataHash
 import app.airvault.chains.evm.signer.showsCalldataHash
-import app.airvault.core.islands.PairedSignature
 import app.airvault.core.model.AccountId
 import app.airvault.core.model.AddressGroups
 import app.lensly.DebugBtcFixture
@@ -161,7 +160,7 @@ private sealed interface SendStep {
     class Mismatch(val send: PreparedSend, val requestId: ByteArray, val parts: List<String>) : SendStep
 
     /** Lensly's signature is held in memory, and the transaction waits for Last Chance. Leaving the page discards it. */
-    class Signed(val send: PreparedSend, val machine: SubmitMachine<PairedSignature<ByteArray>, String>) : SendStep
+    class Signed(val send: PreparedSend, val machine: SubmitMachine<*, String>) : SendStep
 
     /** The owner ended the send before Lensly's signature was scanned, so nothing reached Lumio. */
     class Declined(val send: PreparedSend) : SendStep
@@ -348,9 +347,9 @@ internal fun SendRoute(
                         signed = paired,
                         broadcast = { sent ->
                             withContext(Dispatchers.IO) {
-                                EvmSend.broadcast(reads, chain, sent).also { txid ->
+                                EvmSend.broadcast(reads, sent).also { txid ->
                                     val send = scanning.send
-                                    attempts.recordBroadcast(send.sendId, send.from, NetworkId(Networks.evm(chain.chainId), chain.testnet), txid, send.maxFeeWei, AttemptSlot.Evm(send.nonce))
+                                    attempts.recordBroadcast(send.sendId, send.from, NetworkId(Networks.evm(chain.chainId), chain.testnet), txid, send.maxFeeWei, AttemptSlot.Evm(send.nonce), maxFeePerGas = send.maxFeePerGas)
                                 }
                             }
                         },
