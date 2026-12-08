@@ -163,8 +163,8 @@ class HistoryDetailSheetTest {
             scriptType = "Native SegWit",
             accountAddress = "tb1qaccount",
             outputs = listOf(
-                BitcoinRecordOutput(address = bitcoinPaid, amountSats = 30_000, isOwnChange = false),
-                BitcoinRecordOutput(address = bitcoinChange, amountSats = 60_000, isOwnChange = true),
+                BitcoinRecordOutput(address = bitcoinPaid, script = null, amountSats = 30_000, isOwnChange = false),
+                BitcoinRecordOutput(address = bitcoinChange, script = null, amountSats = 60_000, isOwnChange = true),
             ),
             feeSats = 500,
             feeRateTenths = 20L,
@@ -177,6 +177,28 @@ class HistoryDetailSheetTest {
         compose.onNodeWithText(groupAddress(bitcoinChange)).performClick()
 
         assertEquals(listOf(bitcoinChange to BITCOIN_FAMILY), opened)
+    }
+
+    /** An output with no address shows a Script line with the script text the review showed, under the review's label. */
+    @Test
+    fun anOutputWithNoAddressShowsItsScript() {
+        val script = "OP_RETURN 68656c6c6f (hello)"
+        val facts = BitcoinRecordFacts(
+            scriptType = "Native SegWit",
+            accountAddress = "tb1qaccount",
+            outputs = listOf(
+                BitcoinRecordOutput(address = null, script = script, amountSats = 0, isOwnChange = false),
+                BitcoinRecordOutput(address = bitcoinPaid, script = null, amountSats = 30_000, isOwnChange = false),
+            ),
+            feeSats = 500,
+            feeRateTenths = 20L,
+            notices = emptyList(),
+        )
+
+        setSheet(record(kind = ReviewKind.BITCOIN_TRANSACTION, networkName = "Bitcoin Testnet4", bitcoin = facts))
+
+        compose.onNodeWithText("Script").assertIsDisplayed()
+        compose.onNodeWithText(script).assertIsDisplayed()
     }
 
     @Test
@@ -223,7 +245,7 @@ class HistoryDetailSheetTest {
         val facts = BitcoinRecordFacts(
             scriptType = "Native SegWit",
             accountAddress = "tb1qaccount",
-            outputs = listOf(BitcoinRecordOutput(address = bitcoinPaid, amountSats = 30_000, isOwnChange = false)),
+            outputs = listOf(BitcoinRecordOutput(address = bitcoinPaid, script = null, amountSats = 30_000, isOwnChange = false)),
             feeSats = 500,
             feeRateTenths = 20L,
             notices = emptyList(),
@@ -243,8 +265,8 @@ class HistoryDetailSheetTest {
             scriptType = "Native SegWit",
             accountAddress = "tb1qaccount",
             outputs = listOf(
-                BitcoinRecordOutput(address = bitcoinPaid, amountSats = 30_000, isOwnChange = false),
-                BitcoinRecordOutput(address = bitcoinChange, amountSats = 60_000, isOwnChange = true),
+                BitcoinRecordOutput(address = bitcoinPaid, script = null, amountSats = 30_000, isOwnChange = false),
+                BitcoinRecordOutput(address = bitcoinChange, script = null, amountSats = 60_000, isOwnChange = true),
             ),
             feeSats = 500,
             feeRateTenths = 20L,

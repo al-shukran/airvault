@@ -91,7 +91,7 @@ class ReviewHistory(private val session: VaultSession) {
  * warnings shown.
  */
 internal object ReviewRecordCodec {
-    private const val VERSION = 8
+    private const val VERSION = 9
     private const val MAX_TEXT_BYTES = 1 shl 20
     private const val MAX_ROWS = 256
     private const val MAX_OUTPUTS = 4096
@@ -193,6 +193,7 @@ internal object ReviewRecordCodec {
         writeInt(facts.outputs.size)
         facts.outputs.forEach { output ->
             writeOptional(output.address) { writeText(it) }
+            writeOptional(output.script) { writeText(it) }
             writeLong(output.amountSats)
             writeBoolean(output.isOwnChange)
         }
@@ -212,7 +213,12 @@ internal object ReviewRecordCodec {
         val outputCount = readInt()
         require(outputCount in 0..MAX_OUTPUTS) { "Too many outputs." }
         val outputs = List(outputCount) {
-            BitcoinRecordOutput(address = readOptional { readText() }, amountSats = readLong(), isOwnChange = readBoolean())
+            BitcoinRecordOutput(
+                address = readOptional { readText() },
+                script = readOptional { readText() },
+                amountSats = readLong(),
+                isOwnChange = readBoolean(),
+            )
         }
         val outputsNotKept = readInt()
         require(outputsNotKept in 0..MAX_OUTPUTS) { "Too many outputs." }

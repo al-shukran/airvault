@@ -12,12 +12,16 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
 /**
  * The same visible password, typed as NFC or as NFD, opens the same vault. A new or changed password is stored from its NFC form. An unlock
  * tries the typed text as it came and then its NFC form, and the whole check is one try toward the erase. A vault made by 1.2.0 from the raw
  * text still opens with that text.
  */
+// Passwords not in NFC or NFD reach android.icu, which only Robolectric provides on the JVM.
+@RunWith(RobolectricTestRunner::class)
 class VaultPasswordFormTest {
 
     @get:Rule
