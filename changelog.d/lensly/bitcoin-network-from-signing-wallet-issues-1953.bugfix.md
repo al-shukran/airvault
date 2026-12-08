@@ -1,0 +1,1 @@
+A Bitcoin request whose first key path is another cosigner's, or too short to name an account, is no longer refused at signing for naming the wrong network: Lensly now takes the network from the account path of the wallet that signs it.

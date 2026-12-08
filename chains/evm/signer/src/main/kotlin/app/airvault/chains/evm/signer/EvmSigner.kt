@@ -93,7 +93,8 @@ object EvmSigner : SignerApp<EvmDecoded> {
      * Signs the request that [decoded] holds, which [approval] reviewed, with the key at the path its header names, and answers with the
      * `eth-signature`. The key must be the sender the review shows, so a key of another account signs nothing. The signature covers the data the
      * review shows: the transaction or message of the body, and the typed data of the body. The app checks, before any key is opened, that
-     * signData reads to that typed data, so signData is not read here (#1910).
+     * signData reads to that typed data, so signData is not read here (#1910). The caller, VaultSignPorts.appSign, checks before any key is opened
+     * that [approval] was given for this request's exact bytes, its wallet and its account, for every kind of request (#656, #1949).
      */
     override fun sign(decoded: EvmDecoded, approval: Approval, keys: KeyAccess): SignResponse {
         val request = decoded.request

@@ -13,6 +13,8 @@ import app.lumio.data.provider.Tx
 import app.lumio.data.scan.QueuedJob
 import app.lumio.data.sched.Priority
 import app.lumio.data.sched.Scheduler
+import app.lumio.send.Landing
+import app.lumio.send.bitcoinLanding
 
 /** A transaction is final, and cached for good, once it has this many confirmations. */
 const val FINAL_CONFIRMATIONS = 6L
@@ -101,10 +103,19 @@ suspend fun Scheduler.transaction(net: NetworkId, txid: String, tipHeight: Long,
     )
 
 /**
- * True when the provider reports the block that [status] names as the block at the status's height. A provider that does not answer, or answers
- * another hash, leaves the status unkept: it is still returned, but read again next time.
+ * Where the sent transaction [txid] of [net] stands. A confirmed status lands it only when the provider also reports the block that the status names as
+ * the block at its height. Until then, and when that block read fails, it stays pending, and the watch reads it again.
  */
-private suspend fun Scheduler.isBlockAtItsHeight(net: NetworkId, status: EsploraTxStatus, priority: Priority): Boolean {
+internal suspend fun Scheduler.settlement(net: NetworkId, txid: String, priority: Priority): Landing {
+    val status = run(Tx(net, txid), priority)
+    return bitcoinLanding(status, blockAtHeight = status.confirmed && isBlockAtItsHeight(net, status, priority))
+}
+
+/**
+ * True when the provider reports the block that [status] names as the block at the status's height. A provider that does not answer, or answers
+ * another hash, leaves the status unkept by [transaction] and the payment pending in [settlement]: the status is read again next time.
+ */
+internal suspend fun Scheduler.isBlockAtItsHeight(net: NetworkId, status: EsploraTxStatus, priority: Priority): Boolean {
     val height = status.blockHeight ?: return false
     val hash = status.blockHash ?: return false
     return try {
